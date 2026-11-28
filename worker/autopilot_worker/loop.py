@@ -786,7 +786,7 @@ def tick(cfg: Config, repo: PgRepo, *, launch, inspect, namer, driver: Driver, d
 
 def run_job(cfg: Config, repo: PgRepo, job: dict, *, inspect, namer, driver: Driver, download, page_for=None, put_blob=None, side_check=None, now=time.monotonic, forget_files=None, relogin_ready: bool = False) -> str:
     """Run one claimed job to its end and write its outcome. With WORKER_SLOTS > 1 this runs in the job's own thread, with its own
-    repo, driver copy and Playwright connection (pool.py); the module state it shares with the main thread is changed under SESSION_LOCK."""
+    driver copy and Playwright connection (pool.py; no Playwright object crosses threads) and the one shared repo; the module state it shares with the main thread is changed under SESSION_LOCK."""
     relogin = True if relogin_ready else None
     _at("job")
     case = repo.load(job["case_id"])

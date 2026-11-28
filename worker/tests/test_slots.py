@@ -2201,26 +2201,31 @@ def test_a_holder_file_that_cannot_be_removed_is_tried_again(tmp_path, fresh, mo
 
 
 @needs_pg
-def test_the_claim_cost_seed_claims_nothing_until_the_one_row_is_added():
-    """egm r21: the step 3 claim-cost script (worker/autopilot_worker/claim_cost.py) runs as written: its seed loads, the claim on
-    it returns nothing, and after `one` it returns that intake job."""
+def test_the_claim_cost_seed_claims_nothing_until_the_one_row_is_added(capsys):
+    """egm r21-r23: the step 3 claim-cost script (worker/autopilot_worker/claim_cost.py) runs as printed: its seed loads, `empty`
+    claims nothing (its check prints no row), `one` claims its intake job (its check prints only cc4_x), and both can run twice."""
     from autopilot_worker import claim_cost as cc
 
-    steps = [{"sql": "EXPLAIN ANALYZE " + cc.claim_sql()}, {"sql": cc.claim_sql()}]
-    steps += [{"sql": s} for s in cc.one_sql()] + [{"sql": cc.claim_sql()}]
-    r = run(steps, seed=cc.seed_sql())
-    assert r[1] == []
-    assert len(r[-1]) == 1 and r[-1][0][2] == "intake"
-    # egm r22: the seeded rows reach the per-job subqueries (no_create is off) and are stopped there: lift one stop, and that
-    # org's create is claimed
-    r = run([{"sql": "DELETE FROM jobs WHERE case_id = 'cc1_2' AND state = 'running'"}, {"sql": cc.claim_sql()}], seed=cc.seed_sql())
-    assert len(r[-1]) == 1 and r[-1][0][4] == "cc1" and r[-1][0][2] == "phase_a" and r[-1][0][5] is True
-    r = run([{"sql": "DELETE FROM merimen_workshops WHERE org_id = 'cc3' AND slot = 2"}, {"sql": cc.claim_sql()}], seed=cc.seed_sql())
-    assert len(r[-1]) == 1 and r[-1][0][4] == "cc3" and r[-1][0][2] == "phase_a"
-    r = run([{"sql": "DELETE FROM worker_sessions WHERE org_id = 'cc1'"}, {"sql": "UPDATE worker_sessions SET status = 'connected' WHERE org_id = 'cc2'"},
-             {"sql": "UPDATE jobs SET state = 'done' WHERE case_id = 'cc1_1'"}, {"sql": cc.claim_sql()}], seed=cc.seed_sql())
-    assert len(r[-1]) == 1 and r[-1][0][4] == "cc2"
+    def printed(what):
+        assert cc.main(["claim_cost", what]) == 0
+        out = capsys.readouterr().out.strip()
+        assert out.endswith(";")
+        return [x.strip() for x in out[:-1].split(";\n")]
 
+    seed, empty, one = printed("seed"), printed("empty"), printed("one")
+    assert seed == cc.seed_sql() and empty[0].startswith("EXPLAIN ANALYZE ") and one[-2].startswith("EXPLAIN ANALYZE ")
+    steps = [{"sql": x} for x in empty + empty + one + one]
+    r = run(steps, seed=seed)
+    n_e, n_o = len(empty), len(one)
+    assert r[n_e - 1] == [] and r[2 * n_e - 1] == []
+    assert [tuple(x) for x in r[2 * n_e + n_o - 1]] == [("cc4_x",)] and [tuple(x) for x in r[-1]] == [("cc4_x",)]
+    # every seeded user reaches its per-job subquery (no_create is off) and is stopped there: lift that one stop, and that
+    # user's create is claimed
+    for lift, org in (("DELETE FROM jobs WHERE case_id = 'cc1_2' AND state = 'running'", "cc1"),  # jobs-per-org count
+                      ("DELETE FROM worker_sessions WHERE org_id = 'cc1'", "cc2"),  # Chrome ownership (cc1 no longer on 9222)
+                      ("DELETE FROM merimen_workshops WHERE org_id = 'cc3' AND slot = 2", "cc3")):  # workshop gate
+        r = run([{"sql": lift}, {"sql": cc.claim_sql()}], seed=seed)
+        assert len(r[-1]) == 1 and r[-1][0][4] == org and r[-1][0][2] == "phase_a" and r[-1][0][5] is True, (org, r[-1])
 
 def test_a_holder_file_that_cannot_be_removed_is_reported_again_each_hour(tmp_path, fresh, monkeypatch, capsys):
     """egm r22: while the removal keeps failing the line comes back at most once an hour, so every hourly log check sees it."""

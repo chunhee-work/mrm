@@ -31,6 +31,7 @@ def _fresh_login_seen():
         case_guard.FUSE.clear()
         loop.SESSION_HOLDER.clear()
         loop._holder_file[0] = ""
+        loop._holder_warned[0] = 0.0
         case_guard._ON_USE[0] = None
         main_mod._job_tabs.pages = []
         pool._CURRENT.job = None
