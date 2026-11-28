@@ -69,7 +69,7 @@ HTTP 方式下没有长连接，所以：领取 job 是**一条** `UPDATE … WH
 
 ### 同时做几单（`WORKER_SLOTS`，计划 #150）
 
-- `WORKER_SLOTS=1`（默认）：一次一单，和以前一样（只有这几点不同：按案子上传顺序领；同一案子不同时跑两个 job；启动时关掉上次开槽位留下的步骤标签页；记下的步骤标签页不算会话标签页；同一个 state 文件夹或同一个 Chrome 上已有 worker 在跑时拒绝启动；打开写入且 `ORG_CONCURRENCY` 大于 1 时拒绝启动；会话同步找已登录地址时不算记下的步骤标签页；worker 自己启动的 Chrome 带三个后台不降速参数；保存的登录被判错误时只暂停排队中的 job）。`2` 到 `8`：一个 worker 进程同时跑这么多 job，每个 job 一个线程，自己的 Playwright 连接，每个 Merimen 步骤开自己的标签页（playbook 00「one tab per case」）。
+- `WORKER_SLOTS=1`（默认）：一次一单，和以前一样（主要不同点：按案子上传顺序领；同一案子不同时跑两个 job；启动时关掉上次开槽位留下的步骤标签页；记下的步骤标签页不算会话标签页；同一个 state 文件夹或同一个 Chrome 上已有 worker 在跑时拒绝启动；打开写入且 `ORG_CONCURRENCY` 大于 1 时拒绝启动；会话同步找已登录地址时不算记下的步骤标签页；worker 自己启动的 Chrome 带三个后台不降速参数；保存的登录被判错误时只暂停排队中的 job）。`2` 到 `8`：一个 worker 进程同时跑这么多 job，每个 job 一个线程，自己的 Playwright 连接，每个 Merimen 步骤开自己的标签页（playbook 00「one tab per case」）。
 - 顺序：**先上传的案子先做**，包括它后面的步骤（`ORDER BY cases.created_at, cases.id, jobs.created_at, jobs.id`）。用户 1 先上传，用户 1 的案子先占满空位；用户 2 的照片模型可以用剩下的空位。
 - 同一个案子永远不会同时跑两个 job。
 - 一个 Chrome 只装一个 Merimen 登录（只在开槽位时检查）：几个有 Merimen 登录的机构共用同一个 Chrome 端口时，只有拥有它的机构能跑 Merimen 步骤：现在正有 Merimen 步骤在跑的机构优先（跑着的时候归属不会换，就算它保存的登录在这期间被锁、或者会话行丢了端口也一样），都没有或都有时，第一个（未删除）案子最早的那个（还没有案子的排最后，时间一样按机构 id；做完的案子也算，所以实际上第一个机构一直拥有）；别的机构不会被自动登录到这个 Chrome（会话 `waiting_login`，detail `shared_chrome`），登录检查也跳过它（不输入密码、不算一次尝试；只要这个 Chrome 上已经有别的机构，不管谁拥有，新保存的登录都不在这里检查，免得碰上别人还活着的会话就算通过；别的机构的会话行还没写端口时（刚启动，端口在登录检查之后才写），只要配置会把它放到这个 Chrome（只有这一个 Chrome，或者 `WORKER_ORG_ACCOUNTS` 把它对到这个端口）就算在这个 Chrome 上，等它有了端口再说；用别的 Chrome 的机构不会挡住这里；领 job 和会话同步对「没有端口但有 Merimen 步骤在跑」的机构也用同一条配置规则）；会话已停止（stopped）的机构会话行还留着旧端口，但只在它还有 Merimen 步骤在跑时才算在这个 Chrome 上，跑完就把 Chrome 让出来），它的 Merimen 步骤一直排队，直到它有自己的 Chrome 配置（`WORKER_ACCOUNTS` + `WORKER_ORG_ACCOUNTS`）。不会把一个用户的案子写进另一个用户的 Merimen 账号。
