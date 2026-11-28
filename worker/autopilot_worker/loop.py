@@ -778,13 +778,20 @@ def housekeeping(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _por
     return relogin
 
 
+SLOW_CLAIM_S = 2.0  # a claim slower than this prints `slow claim S s` at every slot count (hourly grep)
+
+
 def tick(cfg: Config, repo: PgRepo, *, launch, inspect, namer, driver: Driver, download, keep=lambda _port: None, fetch_page=None, master: bytes = b"", page_for=None, put_blob=None, delete_blob=None, side_check=None, now=time.monotonic, forget_files=None, relogin_fetch=None) -> str | None:
     """One pass with one job at a time (WORKER_SLOTS=1, the default): housekeeping, then claim one job and run it here."""
     relogin = housekeeping(cfg, repo, launch=launch, inspect=inspect, keep=keep, fetch_page=fetch_page, master=master, delete_blob=delete_blob,
                            now=now, relogin_fetch=relogin_fetch)
     _at("claim")
     # the fuse (a case_mismatch at any slot count) stops every later Merimen claim here too, until a restart (egm r17)
+    t0 = time.monotonic()
     job = repo.claim(ext_connect=cfg.ext_connect and not case_guard.FUSE.is_set(), worker_id=cfg.worker_id, org_limit=cfg.org_limit)
+    took = time.monotonic() - t0
+    if took > SLOW_CLAIM_S:  # the new claim runs from the 1-slot deploy on, before step 3 measures it (egm r29)
+        print(f"slow claim {took:.1f} s", file=sys.stderr, flush=True)
     if not job:
         return None
     return run_job(cfg, repo, job, inspect=inspect, namer=namer, driver=driver, download=download, page_for=page_for, put_blob=put_blob,

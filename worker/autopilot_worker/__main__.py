@@ -468,7 +468,7 @@ def load_step_tabs(state_dir: str) -> list[str]:
     return got
 
 
-SLOW_CLAIM_S = 2.0
+from .loop import SLOW_CLAIM_S  # noqa: E402  (one threshold for both loops)
 
 
 def fill_slots(cfg, repo, pool, stopping, *, relogin_ready: bool, skip_orgs) -> None:
