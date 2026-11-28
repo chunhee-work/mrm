@@ -505,14 +505,17 @@ def forget_holders(cfg) -> None:
     path = _holder_path(cfg)
     if _holder_file[0] == "1slot:" + path:
         return
-    _holder_file[0] = "1slot:" + path
     SESSION_HOLDER.clear()
     try:
         os.remove(path)
     except FileNotFoundError:
         pass
-    except Exception as e:  # noqa: BLE001
-        print(f"chrome holder file not removed ({type(e).__name__})", file=sys.stderr, flush=True)
+    except Exception as e:  # noqa: BLE001  (tried again next pass: a stale record must never be trusted later, egm r21)
+        if _holder_file[0] != "1slot-failed:" + path:
+            print(f"chrome holder file not removed ({type(e).__name__})", file=sys.stderr, flush=True)
+        _holder_file[0] = "1slot-failed:" + path
+        return
+    _holder_file[0] = "1slot:" + path
 
 
 def holder_other(port, org) -> bool:
@@ -534,16 +537,29 @@ def others_on_port(cfg, repo, org, port) -> bool | None:
     if get is None:
         return False
     try:
-        orgs = get()
+        rows = get()
     except Exception:  # noqa: BLE001
         return None
-    for o in orgs:
+    for row in rows:
+        o, row_port = (row[0], row[1]) if isinstance(row, (tuple, list)) else (row, None)
         if o == org:
             continue
+        if row_port is not None and int(row_port) == int(port):
+            return True  # its row still names this port (e.g. a mapping changed since): it may have been logged in here
         acc = account_for(o, cfg.accounts, cfg.org_accounts)
         if acc and cfg.accounts.get(acc) == port:
             return True
     return False
+
+
+def _not_known(repo, org, account, port, now) -> None:
+    """Whether this org may use that Chrome is not known this pass (a DB error): its row is set to not connected, so an earlier
+    `connected` can never let the claim take a Merimen step into a Chrome that may hold another org's session (egm r21)."""
+    try:
+        repo.set_session(org, status="waiting_login", wanted="start", account=account, port=port, detail="chrome_not_known")
+    except Exception:  # noqa: BLE001  (the DB is down: the claim fails too)
+        pass
+    note(org, "chrome_not_known", now)
 
 
 # what relogin(org, port) returns when it really ran a try (anything else: refused, throttled, pending, nothing typed or opened)
@@ -577,7 +593,8 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
         if getattr(cfg, "slots", 1) > 1 and hasattr(repo, "chrome_taken_by_other"):
             try:
                 taken = repo.chrome_taken_by_other(org, port)
-            except Exception:  # noqa: BLE001  (not known: this org is left as it is this pass, no login, no status written)
+            except Exception:  # noqa: BLE001  (not known: no login, and the row is set to not connected)
+                _not_known(repo, org, account, port, now)
                 continue
             if taken:  # one Chrome holds one Merimen login: never log it in as this org, never count it connected (plan #150)
                 repo.set_session(org, status="waiting_login", wanted="start", account=account, port=port, detail="shared_chrome")
@@ -596,7 +613,8 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
             if port not in SESSION_HOLDER:
                 others = others_on_port(cfg, repo, org, port)
                 if others is None:
-                    continue  # not known this pass: this org is left as it is, no login, no status written
+                    _not_known(repo, org, account, port, now)  # not known this pass: no login, and the row is set to not connected
+                    continue
                 if others:
                     # no record, and another org's login may sit in that Chrome (e.g. typed in at 1 slot): whose session it is
                     # cannot be read, so nobody is counted connected or logged in there until each org has its own Chrome

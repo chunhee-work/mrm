@@ -2087,7 +2087,9 @@ def test_an_unknown_login_list_leaves_the_org_as_it_is(tmp_path, fresh):
 
     r = R("oA", [])
     loop.sync_sessions(cfg, r, launch=lambda a_: None, inspect=lambda p: LIVE_PAGE)
-    assert loop.SESSION_HOLDER == {} and r.sessions == []
+    # egm r21: never left as it was: an earlier `connected` would let the claim take a Merimen step into that Chrome
+    assert loop.SESSION_HOLDER == {} and r.sessions[-1][1]["status"] == "waiting_login"
+    assert r.sessions[-1][1]["detail"] == "chrome_not_known"
 
 
 def test_a_login_check_with_no_holder_and_another_login_types_nothing(tmp_path, fresh):
@@ -2140,4 +2142,72 @@ def test_the_login_orgs_query_lists_every_session_row_and_saved_login():
             "INSERT INTO merimen_credentials (org_id, username_hint, wrapped_dek, dek_nonce, username_ct, username_nonce, password_ct, "
             "password_nonce, verify_state, blocked) VALUES ('o2','h','x','x','x','x','x','x','bad', true)"]
     r = run([{"sql": sql}], seed=seed)
-    assert sorted(x[0] for x in r[0]) == ["o1", "o2"] and not _re.search(r"%\(", sql)
+    assert sorted((x[0], x[1]) for x in r[0]) == [("o1", None), ("o2", None)] and not _re.search(r"%\(", sql)
+
+
+# ---------- egm round 21 ----------
+
+def test_an_ownership_read_that_fails_sets_the_row_not_connected(tmp_path, fresh):
+    cfg = _slots_cfg(tmp_path)
+
+    class R(_PortOrgs):
+        def chrome_taken_by_other(self, org, port):
+            raise RuntimeError("db down")
+
+    r = R("oA", ["oA"])
+    loop.sync_sessions(cfg, r, launch=lambda a_: None, inspect=lambda p: LIVE_PAGE)
+    assert r.sessions[-1][1]["status"] == "waiting_login" and r.sessions[-1][1]["detail"] == "chrome_not_known"
+
+
+def test_a_row_that_still_names_this_port_blocks_the_record(tmp_path, fresh):
+    """egm r21: oB is mapped to another Chrome now, but its row still names 9222, where it may have been logged in."""
+    cfg = Config.from_env({"EXT_CONNECT": "on", "WORKER_STATE": str(tmp_path), "CHROME_BIN": "/usr/bin/true", "WORKER_SLOTS": "2",
+                           "WORKER_ACCOUNTS": "a:9222,b:9223", "WORKER_ORG_ACCOUNTS": "oA:a,oB:b"})
+
+    class R(_PortOrgs):
+        def wanted(self):
+            return [{"org_id": "oA", "account_key": "a", "status": "waiting_login", "wanted": "start", "port": 9222}]
+
+    r = R("oA", [("oA", 9222), ("oB", 9222)])
+    loop.sync_sessions(cfg, r, launch=lambda a_: None, inspect=lambda p: LIVE_PAGE)
+    assert loop.SESSION_HOLDER == {} and r.sessions[-1][1]["detail"] == "shared_chrome"
+    r2 = R("oA", [("oA", 9222), ("oB", 9223)])
+    loop.sync_sessions(cfg, r2, launch=lambda a_: None, inspect=lambda p: LIVE_PAGE)
+    assert loop.SESSION_HOLDER == {9222: "oA"}
+
+
+def test_a_holder_file_that_cannot_be_removed_is_tried_again(tmp_path, fresh, monkeypatch):
+    import json
+    import os as _os
+
+    (tmp_path / "chrome_holder.json").write_text(json.dumps({"9222": "oB"}))
+    cfg = Config.from_env({"EXT_CONNECT": "on", "WORKER_STATE": str(tmp_path), "CHROME_BIN": "/usr/bin/true"})
+    real = _os.remove
+    calls = []
+
+    def fail_once(path):
+        calls.append(path)
+        if len(calls) == 1:
+            raise PermissionError("no")
+        real(path)
+
+    monkeypatch.setattr(loop.os, "remove", fail_once)
+    loop.forget_holders(cfg)
+    assert (tmp_path / "chrome_holder.json").exists()
+    loop.forget_holders(cfg)
+    assert not (tmp_path / "chrome_holder.json").exists() and len(calls) == 2
+    loop.forget_holders(cfg)
+    assert len(calls) == 2  # removed: not tried again
+
+
+@needs_pg
+def test_the_claim_cost_seed_claims_nothing_until_the_one_row_is_added():
+    """egm r21: the step 3 claim-cost script (worker/autopilot_worker/claim_cost.py) runs as written: its seed loads, the claim on
+    it returns nothing, and after `one` it returns that intake job."""
+    from autopilot_worker import claim_cost as cc
+
+    steps = [{"sql": "EXPLAIN ANALYZE " + cc.claim_sql()}, {"sql": cc.claim_sql()}]
+    steps += [{"sql": s} for s in cc.one_sql()] + [{"sql": cc.claim_sql()}]
+    r = run(steps, seed=cc.seed_sql())
+    assert r[1] == []
+    assert len(r[-1]) == 1 and r[-1][0][2] == "intake"
