@@ -26,9 +26,13 @@ class LeaseKeeper:
     the website calls the worker gone after 90 s without one and would then name the photos with Claude while the photo model
     still runs (one main thread: tick's own heartbeat waits for the job)."""
 
-    def __init__(self, repo: PgRepo, job_id: int, worker_id: str, lease_seconds: int, model: str | None = None):
+    def __init__(self, repo: PgRepo, job_id: int, worker_id: str, lease_seconds: int, model: str | None = None,
+                 step: str = "", warn_after: float | None = None, every: float | None = None):
         self.repo, self.job_id, self.worker_id, self.model = repo, job_id, worker_id, model
-        self.every = min(30.0, max(5.0, lease_seconds / 3))
+        self.every = every if every is not None else min(30.0, max(5.0, lease_seconds / 3))
+        # egm r24: the late-job line comes from this thread too, so it shows at every slot count (the one-job loop has no pool)
+        # and also while the main loop is stuck (the pool's own line is printed only by the main loop)
+        self.step, self.warn_after, self._t0 = step, warn_after, time.monotonic()
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True)
 
@@ -36,6 +40,9 @@ class LeaseKeeper:
         if self.model is not None:  # one beat at once: the tick's own heartbeat may already be a while ago
             self._beat()
         while not self._stop.wait(self.every):
+            if self.warn_after is not None and time.monotonic() - self._t0 > self.warn_after:
+                print(f"job {self.job_id} {self.step} still running after {int(self.warn_after)} s (lease thread)", file=sys.stderr, flush=True)
+                self.warn_after = None  # once per run
             try:
                 self.repo.touch_job(self.job_id, self.worker_id)
             except Exception:
@@ -809,7 +816,8 @@ def run_job(cfg: Config, repo: PgRepo, job: dict, *, inspect, namer, driver: Dri
         if step not in emitted and shooter.shoot(job, case, step):
             emitted.add(step)
 
-    keeper = LeaseKeeper(repo, job["id"], cfg.worker_id, cfg.lease_seconds, cfg.hf_repo)  # from here: the downloads take time too
+    keeper = LeaseKeeper(repo, job["id"], cfg.worker_id, cfg.lease_seconds, cfg.hf_repo, step=job["step"],
+                         warn_after=getattr(cfg, "job_max_seconds", None))  # from here: the downloads take time too
     keeper.__enter__()
     try:
         try:

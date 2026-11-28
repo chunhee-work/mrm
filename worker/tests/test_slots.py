@@ -2248,3 +2248,21 @@ def test_a_holder_file_that_cannot_be_removed_is_reported_again_each_hour(tmp_pa
     clock[0] += 3600
     loop.forget_holders(cfg)
     assert capsys.readouterr().err.count("chrome holder file not removed") == 1
+
+
+def test_the_lease_thread_prints_the_late_job_line_once_at_every_slot_count(capsys):
+    """egm r24: a job past WORKER_JOB_MAX_SECONDS is named by its own lease thread, so the line also shows in the one-job loop
+    (no pool) and while the main loop is stuck; once per run."""
+    import time as _t
+
+    class R:
+        def touch_job(self, *a):
+            pass
+
+        def heartbeat(self, *a, **k):
+            pass
+
+    with loop.LeaseKeeper(R(), 7, "w1", 900, step="phase_a", warn_after=0.02, every=0.01):
+        _t.sleep(0.2)
+    err = capsys.readouterr().err
+    assert err.count("job 7 phase_a still running after 0 s (lease thread)") == 1
