@@ -144,6 +144,10 @@ class HttpDb:
         return [self._rows(r) for r in res.get("results") or []]
 
 
+TCP_OPTS = dict(connect_timeout=30, keepalives=1, keepalives_idle=30, keepalives_interval=10,
+                keepalives_count=3, tcp_user_timeout=60000)
+
+
 class TcpDb:
     """psycopg errors come out as DbError (short message + SQLSTATE), like the HTTP transport, so a log line or
     a caller sees one name for a database failure: psycopg names subclasses (AdminShutdown, QueryCanceled, ...)."""
@@ -156,7 +160,9 @@ class TcpDb:
     def _conn(self):
         import psycopg
 
-        return psycopg.connect(self.url)
+        # A silent far end fails in about a minute (as DbError) instead of hanging a pass until the kernel's
+        # TCP timeout (2 h+): at slots > 1 the slot threads keep the heartbeat fresh, so a hung main loop would hide.
+        return psycopg.connect(self.url, **TCP_OPTS)
 
     @staticmethod
     def _wrap(e: Exception) -> DbError:

@@ -146,7 +146,7 @@ def test_tcp_errors_come_out_as_dberror_with_the_sqlstate(monkeypatch):
 
     fake.Error = Error
 
-    def connect(url):
+    def connect(url, **kw):
         raise AdminShutdown("terminating connection due to administrator command\nSSL connection closed")
 
     fake.connect = connect
@@ -156,3 +156,35 @@ def test_tcp_errors_come_out_as_dberror_with_the_sqlstate(monkeypatch):
         with pytest.raises(DbError) as e:
             call()
         assert e.value.code == "57P01" and str(e.value) == "terminating connection due to administrator command"
+
+
+def test_tcp_connect_has_timeouts_so_a_silent_neon_fails_fast(monkeypatch):
+    """A silent far end must fail in about a minute (DbError), not hang a main-loop pass until the kernel TCP timeout."""
+    import sys
+    import types
+
+    fake = types.ModuleType("psycopg")
+    fake.Error = type("Error", (Exception,), {})
+    seen = {}
+
+    class Conn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def execute(self, sql, params=()):
+            return types.SimpleNamespace(description=None)
+
+    def connect(url, **kw):
+        seen.update(kw)
+        return Conn()
+
+    fake.connect = connect
+    monkeypatch.setitem(sys.modules, "psycopg", fake)
+    TcpDb("postgresql://x").execute("SELECT 1")
+    assert seen["connect_timeout"] == 30
+    assert seen["keepalives"] == 1 and seen["keepalives_idle"] == 30
+    assert seen["keepalives_interval"] == 10 and seen["keepalives_count"] == 3
+    assert seen["tcp_user_timeout"] == 60000

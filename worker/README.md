@@ -45,7 +45,7 @@
 
 ## 数据库连接（`DB_TRANSPORT`）
 
-默认 `DB_TRANSPORT=http`：worker 用 Neon 的 SQL-over-HTTPS（`POST https://<主机>/sql`，请求头 `Neon-Connection-String`），不需要出站 5432 端口，也不用 WebSocket。`DB_TRANSPORT=tcp` 改回普通 psycopg 连接（要能连 5432）。`DATABASE_URL` 两种方式都一样；角色用 `autopilot_worker`。
+默认 `DB_TRANSPORT=http`：worker 用 Neon 的 SQL-over-HTTPS（`POST https://<主机>/sql`，请求头 `Neon-Connection-String`），不需要出站 5432 端口，也不用 WebSocket。`DB_TRANSPORT=tcp` 改回普通 psycopg 连接（要能连 5432；连接超时 30 秒，并开 TCP keepalive，Neon 没回应时约 1 分钟报 `DbError`，不会卡 2 小时）。`DATABASE_URL` 两种方式都一样；角色用 `autopilot_worker`。
 
 HTTP 方式下没有长连接，所以：领取 job 是**一条** `UPDATE … WHERE id = (SELECT … FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING …`，多个 worker 进程不会领到同一个 job。一次结果的多条写入走一个事务（一次 HTTPS 请求）。只有 `SELECT` 在网络中断时会自动重试，写入不会盲目重发。
 
