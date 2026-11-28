@@ -460,6 +460,7 @@ LAUNCH_WAIT = 30.0
 # (`shared_chrome`): fail-closed. Kept in <state>/chrome_holder.json across restarts.
 SESSION_HOLDER: dict[int, str] = {}
 _holder_file: list = [""]
+_holder_warned: list = [0.0]
 
 
 def _holder_path(cfg) -> str:
@@ -511,8 +512,11 @@ def forget_holders(cfg) -> None:
     except FileNotFoundError:
         pass
     except Exception as e:  # noqa: BLE001  (tried again next pass: a stale record must never be trusted later, egm r21)
-        if _holder_file[0] != "1slot-failed:" + path:
+        # printed again at most once an hour while it keeps failing, so every hourly log check sees it (egm r22)
+        t = time.monotonic()
+        if _holder_file[0] != "1slot-failed:" + path or t - _holder_warned[0] >= 3600:
             print(f"chrome holder file not removed ({type(e).__name__})", file=sys.stderr, flush=True)
+            _holder_warned[0] = t
         _holder_file[0] = "1slot-failed:" + path
         return
     _holder_file[0] = "1slot:" + path

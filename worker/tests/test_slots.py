@@ -2211,3 +2211,35 @@ def test_the_claim_cost_seed_claims_nothing_until_the_one_row_is_added():
     r = run(steps, seed=cc.seed_sql())
     assert r[1] == []
     assert len(r[-1]) == 1 and r[-1][0][2] == "intake"
+    # egm r22: the seeded rows reach the per-job subqueries (no_create is off) and are stopped there: lift one stop, and that
+    # org's create is claimed
+    r = run([{"sql": "DELETE FROM jobs WHERE case_id = 'cc1_2' AND state = 'running'"}, {"sql": cc.claim_sql()}], seed=cc.seed_sql())
+    assert len(r[-1]) == 1 and r[-1][0][4] == "cc1" and r[-1][0][2] == "phase_a" and r[-1][0][5] is True
+    r = run([{"sql": "DELETE FROM merimen_workshops WHERE org_id = 'cc3' AND slot = 2"}, {"sql": cc.claim_sql()}], seed=cc.seed_sql())
+    assert len(r[-1]) == 1 and r[-1][0][4] == "cc3" and r[-1][0][2] == "phase_a"
+    r = run([{"sql": "DELETE FROM worker_sessions WHERE org_id = 'cc1'"}, {"sql": "UPDATE worker_sessions SET status = 'connected' WHERE org_id = 'cc2'"},
+             {"sql": "UPDATE jobs SET state = 'done' WHERE case_id = 'cc1_1'"}, {"sql": cc.claim_sql()}], seed=cc.seed_sql())
+    assert len(r[-1]) == 1 and r[-1][0][4] == "cc2"
+
+
+def test_a_holder_file_that_cannot_be_removed_is_reported_again_each_hour(tmp_path, fresh, monkeypatch, capsys):
+    """egm r22: while the removal keeps failing the line comes back at most once an hour, so every hourly log check sees it."""
+    import json
+
+    (tmp_path / "chrome_holder.json").write_text(json.dumps({"9222": "oB"}))
+    cfg = Config.from_env({"EXT_CONNECT": "on", "WORKER_STATE": str(tmp_path), "CHROME_BIN": "/usr/bin/true"})
+
+    def fail(path):
+        raise PermissionError("no")
+
+    clock = [10_000.0]
+    monkeypatch.setattr(loop.os, "remove", fail)
+    monkeypatch.setattr(loop.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(loop, "_holder_warned", [0.0])
+    loop.forget_holders(cfg)
+    clock[0] += 60
+    loop.forget_holders(cfg)
+    assert capsys.readouterr().err.count("chrome holder file not removed") == 1
+    clock[0] += 3600
+    loop.forget_holders(cfg)
+    assert capsys.readouterr().err.count("chrome holder file not removed") == 1
