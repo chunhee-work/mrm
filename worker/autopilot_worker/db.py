@@ -145,6 +145,9 @@ class HttpDb:
 
 
 class TcpDb:
+    """psycopg errors come out as DbError (short message + SQLSTATE), like the HTTP transport, so a log line or
+    a caller sees one name for a database failure: psycopg names subclasses (AdminShutdown, QueryCanceled, ...)."""
+
     def __init__(self, url: str):
         if not url:
             raise RuntimeError("DATABASE_URL is not set")
@@ -155,19 +158,38 @@ class TcpDb:
 
         return psycopg.connect(self.url)
 
+    @staticmethod
+    def _wrap(e: Exception) -> DbError:
+        text = (str(e).strip().splitlines() or [type(e).__name__])[0]
+        return DbError(text, getattr(e, "sqlstate", None))
+
+    def _run(self, fn):
+        import psycopg
+
+        try:
+            return fn()
+        except psycopg.Error as e:
+            raise self._wrap(e) from None
+
     def execute(self, sql: str, params=()) -> list[tuple]:
-        with self._conn() as conn:
-            cur = conn.execute(sql, params)
-            return cur.fetchall() if cur.description else []
+        def go():
+            with self._conn() as conn:
+                cur = conn.execute(sql, params)
+                return cur.fetchall() if cur.description else []
+
+        return self._run(go)
 
     def batch(self, statements: list[tuple[str, object]]) -> list[list[tuple]]:
-        out: list[list[tuple]] = []
-        with self._conn() as conn:
-            with conn.transaction():
-                for sql, params in statements:
-                    cur = conn.execute(sql, params)
-                    out.append(cur.fetchall() if cur.description else [])
-        return out
+        def go():
+            out: list[list[tuple]] = []
+            with self._conn() as conn:
+                with conn.transaction():
+                    for sql, params in statements:
+                        cur = conn.execute(sql, params)
+                        out.append(cur.fetchall() if cur.description else [])
+            return out
+
+        return self._run(go)
 
 
 def make_db(url: str, transport: str = "http"):

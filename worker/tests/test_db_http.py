@@ -126,3 +126,33 @@ def test_a_cut_off_or_broken_answer_is_a_database_error():
     for answer in (Cut(), Cut(b"{not json")):
         with pytest.raises(DbError):
             HttpDb(URL, opener=lambda req, timeout, a=answer: a, sleep=lambda s: None).execute("SELECT 1")
+
+
+def test_tcp_errors_come_out_as_dberror_with_the_sqlstate(monkeypatch):
+    """psycopg reports subclass names (AdminShutdown on a Neon restart); the tcp transport turns every one into DbError."""
+    import sys
+    import types
+
+    fake = types.ModuleType("psycopg")
+
+    class Error(Exception):
+        sqlstate = None
+
+    class OperationalError(Error):
+        pass
+
+    class AdminShutdown(OperationalError):
+        sqlstate = "57P01"
+
+    fake.Error = Error
+
+    def connect(url):
+        raise AdminShutdown("terminating connection due to administrator command\nSSL connection closed")
+
+    fake.connect = connect
+    monkeypatch.setitem(sys.modules, "psycopg", fake)
+    db = TcpDb("postgresql://x")
+    for call in (lambda: db.execute("SELECT 1"), lambda: db.batch([("SELECT 1", ())])):
+        with pytest.raises(DbError) as e:
+            call()
+        assert e.value.code == "57P01" and str(e.value) == "terminating connection due to administrator command"
