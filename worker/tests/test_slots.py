@@ -404,6 +404,18 @@ def test_a_paused_org_gets_no_new_merimen_step_but_keeps_its_photo_work():
     assert r[0][0][0] == 2 and r[1] == []
 
 
+
+@needs_pg
+def test_a_waiting_user_does_not_hold_back_the_next_users_job():
+    """Goal 3 exception: user 1's older case waits (re-login or pause), so a free slot takes user 2's job."""
+    from autopilot_worker.db import to_numbered
+    from autopilot_worker.jobs import CLAIM_SQL, claim_params
+
+    seed = ORGS_CASES + READY + sessions(9222, 9223) + ["INSERT INTO jobs (id, case_id, step, state) VALUES (1,'c1','phase_a','queued'), (2,'c3','phase_a','queued')"]
+    sql, args = to_numbered(CLAIM_SQL, claim_params(True, 3, "w", skip_orgs=["o1"], one_chrome=True))
+    r = run([{"sql": sql, "params": args}], seed=seed)
+    assert r[0][0][0] == 2
+
 # ---------- a job that hangs, the lease, the tabs a job leaves ----------
 
 def test_a_job_past_its_time_limit_keeps_its_slot_and_gets_one_warning(capsys):
