@@ -447,8 +447,8 @@ def _save_step_tabs() -> None:
             with open(tmp, "w") as f:
                 json.dump(sorted(STEP_TABS), f)
             os.replace(tmp, path)
-    except OSError:
-        pass
+    except OSError as e:  # a lost id counts as a logged-in tab after a restart (several_tabs): say why
+        print(f"step tabs file not saved ({type(e).__name__}): check the state folder", file=sys.stderr, flush=True)
 
 
 def load_step_tabs(state_dir: str) -> list[str]:

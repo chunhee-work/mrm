@@ -596,6 +596,18 @@ def test_an_unreadable_step_tabs_file_starts_empty(tmp_path, capsys):
     m._step_tabs_dir[0] = ""
 
 
+def test_a_step_tabs_file_that_cannot_be_saved_prints_a_line(tmp_path, capsys):
+    """A full or read-only state folder must show in the log (a lost id later counts as several_tabs)."""
+    from autopilot_worker import __main__ as m
+
+    m._step_tabs_dir[0] = str(tmp_path / "missing")
+    try:
+        m._save_step_tabs()
+    finally:
+        m._step_tabs_dir[0] = ""
+    assert "step tabs file not saved" in capsys.readouterr().err
+
+
 @needs_pg
 def test_while_a_create_runs_no_second_create_is_claimed_but_later_steps_are():
     seed = ORGS_CASES + READY + sessions() + [
