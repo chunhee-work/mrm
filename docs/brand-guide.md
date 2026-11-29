@@ -1,6 +1,7 @@
 # Autopilot Claim — website brand guide
 
 > Owner (Chun Hee) 2026-11-29: every page of the website (landing, public pages, the signed-in app) follows this guide.
+> Owner changes on top of the guide (2026-11-29): **buttons are black (#1D1D1F), not blue**; links stay blue #0066CC; heading strips inside white cards use #ECEFF4; the 3D landing page (autopilotclaim.com home) keeps its dark night-bay look.
 > Our notes: SF Pro is shown through the system font stack (-apple-system / BlinkMacSystemFont), because it may not be shipped as a web font; other devices fall back to Inter / Helvetica Neue / Arial as listed. Green (done) and amber (needs attention / working) stay as status colours only.
 
 ---
