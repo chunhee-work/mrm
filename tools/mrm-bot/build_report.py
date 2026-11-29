@@ -17,7 +17,7 @@ for p,c in C.items():
     dn=cl.get("driverName") or cl["name"];dnr=cl.get("driverNric") or cl["nric"];mdob,mg=dg(dnr)
     # playbook 04 (owner 2026-11-29, DCD4004): Insured + Insured Driver take the at-fault DRIVER's police-report address; the policy only fills
     # what it lacks, street and town chosen apart (the report's town first, never a town from another state), each fill said in the output
-    if not af.get("driverCity") and af.get("driverPostcode") and (hit:=MP.lookup(af["driverPostcode"])) and (not af.get("driverState") or MP._key(hit[1])==MP._key(af["driverState"])):
+    if not af.get("driverCity") and af.get("driverPostcode") and (hit:=MP.lookup(af["driverPostcode"])) and (not af.get("driverState") or re.sub(r"\s+darul.*$","",hit[1].strip().lower())==re.sub(r"\s+darul.*$","",af["driverState"].strip().lower())):
         af["driverCity"],af["driverState"]=hit[0],af.get("driverState") or hit[1]; print(p,"| check by hand: insured town from the police report's postcode")
     k="driver" if af.get("driverAddr") else "owner"
     # street and town chosen apart: the police report's town first (even with no street), the policy's only when the report has none, same state

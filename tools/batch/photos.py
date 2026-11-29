@@ -120,6 +120,7 @@ def upload(b, plates):
         # 2026-11-29 (DCD4004: 7 photos up twice): ONE re-upload round, only from a chkorder read that two reads 10 s apart agree on,
         # never from an empty read. A re-sent photo lands at the end, so a second round would read it as MISSING again and send it
         # twice: whatever is still short after the one round is for a hand fix (playbook 06)
+        resent = []
         out = settled() if start < len(names) else None
         n = re.search(r"photos (\d+) plan (\d+)", out or "")
         m = re.search(r"MISSING ([\d,]+)", out or "")
@@ -143,6 +144,7 @@ def upload(b, plates):
                         wait_login()
                     print(p, "re-upload stopped at", i, "(logout or page not loaded): the rest NOT sent", flush=True); break
                 sent.append(i)
+            resent = sent
             print(p, "re-uploaded missing photos", ",".join(sent) or "none", "(once; anything still short = hand fix)", flush=True)
         last = settled()
         print(p, (last or "photo list unreadable").splitlines()[-1], flush=True)
@@ -152,7 +154,10 @@ def upload(b, plates):
         elif f and int(f.group(1)) < int(f.group(2)):
             print(p, "photos still short: hand fix (playbook 06)", flush=True)
         elif f and int((re.search(r"mismatch (\d+)", last or "") or [0, "0"])[1]):  # same count, but not the plan's photos in its order
-            print(p, "photo count is right but some do not match the plan: check by hand (playbook 06)", flush=True)
+            if resent:  # a re-sent photo lands at the end: phase_b.py puts it back in order (playbook 06)
+                print(p, "every photo is there, a re-sent one is out of order: Phase B reorders it", flush=True)
+            else:
+                print(p, "photo count is right but some do not match the plan: check by hand (playbook 06)", flush=True)
     par(one, plates)
     close_tabs_if_alone()
 
