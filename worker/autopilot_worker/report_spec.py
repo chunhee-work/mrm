@@ -159,18 +159,18 @@ def address_set(report: dict, policy: dict) -> tuple[dict, list[str]]:
     has_street = lambda x: x["addr"] not in ("", "-")  # noqa: E731
     # a city read off the source's own street or postcode is its town; only the state-capital guess is no town
     has_town = lambda x: bool(x["state"] and x["city"] and x["cityGuessed"] != "state")  # noqa: E731
-    street = report if has_street(report) or not has_street(policy) else policy
-    other = policy if street is report else report
-    town = street if has_town(street) or not has_town(other) else other
+    street = report if has_street(report) or not has_street(policy) else policy  # street and town are chosen apart:
+    # the report's town wins even when its street is missing; the policy's town only when the report has none, and never across states
+    same_state = not report["state"] or not policy["state"] or report["state"] == policy["state"]
+    town = report if has_town(report) or not has_town(policy) or not same_state else policy
     out = {"addr": street["addr"]} | {k: town[k] for k in ADDR_KEYS if k != "addr"}
-    if town is not street:  # its guess notes speak of the other source's street: the note below says where the town came from
-        out["cityGuessed"] = out["pcGuessed"] = ""
+    if town is not street:  # its city note speaks of the other source's street; the note below says where the town came from
+        out["cityGuessed"] = ""
     notes = []
     if street is policy:
-        notes.append("insured address from the policy (the at-fault police report gives no street)")
-    if town is not street:
-        notes.append("insured town from the " + ("policy" if town is policy else "at-fault police report")
-                     + " (the " + ("police report" if street is report else "policy") + " gives no town): check it")
+        notes.append("insured street from the policy (the at-fault police report gives no street)")
+    if town is policy:
+        notes.append("insured town from the policy (the at-fault police report gives no town): check it")
     return out, notes
 
 
@@ -263,7 +263,8 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     if not colour:
         raise SpecError("colour_unknown", "the car colour comes from the photos and is not stored yet")
     # whole km: a tenths digit after a point ("169199.5", "169,199.5 km") is cut, never glued on (10x too large)
-    odo = re.sub(r"[^0-9]", "", _s(str(ex.get("odometer") or veh.get("odometer") or "")).split(".")[0]).lstrip("0")
+    # whole km: decimals after a point ("169199.5", "169,199.50 km") are cut; a point before 3 digits ("169.199") is a thousands mark
+    odo = re.sub(r"[^0-9]", "", re.sub(r"\.\d{1,2}(?!\d).*$", "", _s(str(ex.get("odometer") or veh.get("odometer") or "")))).lstrip("0")
     if not odo:  # playbook 04: 0 ONLY when the dashboard photo is really unreadable, and then a person looks (owner 2026-11-29, DCD4004)
         guessed.append("odometer 0 (no reading from the dashboard photo: check it)")
     pol = af.get("policy") or {}

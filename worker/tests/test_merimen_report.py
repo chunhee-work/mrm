@@ -51,11 +51,12 @@ def test_dcd4004_owner_fixes_2026_11_29():
         assert D[who]["state"] == "Terengganu Darul Iman"
     assert D["inspectAt"] == "Bengkel Kereta Sinar Gemilang, Kemaman"
     assert not any("odometer" in g or "Inspected" in g for g in D["cityGuessed"])
-    # the police report gives no street: the whole policy address, said on the case (never half policy, half report)
+    # the police report gives no street: the policy street, said on the case
     d["at_fault"]["driver"].update(address="")
     D = build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)
-    assert (D["insured"]["city"], D["insured"]["postcode"]) == ("Cyberjaya", "63000") and D["insured"]["addr"].startswith("CT-15-11")
-    assert any(g.startswith("insured address from the policy") for g in D["cityGuessed"])
+    # the report's town still wins (Kemaman), only the missing street comes from the policy, said on the case
+    assert (D["insured"]["city"], D["insured"]["postcode"]) == ("Kemaman", "24000") and D["insured"]["addr"].startswith("CT-15-11")
+    assert any(g.startswith("insured street from the policy") for g in D["cityGuessed"])
     # photo unreadable: 0, and the case says so; workshop town unknown: name without (HQ), and the case says so
     d = report_case()
     d["client_vehicle"]["odometer"] = ""
@@ -69,7 +70,7 @@ def test_dcd4004_owner_fixes_2026_11_29():
     assert inspect_at_of({"name": "Bengkel B", "place": "Bengkel A, Kemaman"}) == ("Bengkel B", False)
     assert inspect_at_of({"name": "Sinar Gemilang", "place": "Bengkel Kereta Sinar Gemilang, Kemaman"}) == ("Bengkel Kereta Sinar Gemilang, Kemaman", True)
     assert inspect_at_of({"name": "Bengkel Kereta Sinar", "place": "Bengkel Kereta Sinar Gemilang, Kemaman"}) == ("Bengkel Kereta Sinar Gemilang, Kemaman", True)
-    # a policy street without state / city keeps the street, takes the town from the report, and says so
+    # a policy street without state / city keeps the street and takes the report's town
     d2 = report_case()
     d2["at_fault"]["owner"] = {"name": "Ali Bin Abu", "nric": "900101-03-5531", "address": "No 5 Jalan X", "state": "", "city": "", "postcode": "",
                                "phone": "", "dob": "", "gender": ""}
@@ -77,8 +78,7 @@ def test_dcd4004_owner_fixes_2026_11_29():
     D2 = build_report(d2, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)
     assert D2["insured"]["city"] == D2["insDriver"]["city"] and D2["insured"]["state"] == D2["insDriver"]["state"]
     assert D2["insured"]["addr"] == D2["insDriver"]["addr"] == "No 5 Jalan X"
-    assert any(g.startswith("insured address from the policy") for g in D2["cityGuessed"])
-    assert any(g.startswith("insured town from the at-fault police report") for g in D2["cityGuessed"])
+    assert any(g.startswith("insured street from the policy") for g in D2["cityGuessed"])
     from autopilot_worker.report_spec import address_set
     rep = {"addr": "Lot 2 Kg Dua", "state": "", "city": "", "postcode": "", "cityGuessed": "", "pcGuessed": ""}
     pol = {"addr": "CT-15-11", "state": "Selangor", "city": "Cyberjaya", "postcode": "63000", "cityGuessed": "", "pcGuessed": ""}
@@ -92,6 +92,10 @@ def test_dcd4004_owner_fixes_2026_11_29():
            "city": "Kuala Terengganu", "postcode": "21300", "cityGuessed": "postcode", "pcGuessed": ""}
     out, _n = address_set(dcd, pol)
     assert (out["city"], out["postcode"]) == ("Kuala Terengganu", "21300")
+    # report: Terengganu street, state only (city = the state-capital guess); policy in Selangor: never a Selangor town on a Terengganu street
+    ter = dict(rep, state="Terengganu Darul Iman", city="Kuala Terengganu", postcode="20000", cityGuessed="state")
+    out, notes = address_set(ter, pol)
+    assert out["state"] == "Terengganu Darul Iman" and out["city"] == "Kuala Terengganu" and notes == []
     D = build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, extras={"odometer": "169199"}, today=TODAY)
     assert D["veh"]["odo"] == "169199"
     for raw in ("169199.5", "169,199.5 km", "169,199", "169199.5km", "169,199.50"):
