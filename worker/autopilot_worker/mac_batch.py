@@ -29,12 +29,18 @@ def _s(v) -> str:
     return re.sub(r"\s+", " ", v).strip() if isinstance(v, str) else ""
 
 
+_RX = re.compile(r"([.^$*+?()\[\]{}|\\/])")
+
+
 def workshop_keys(name: str) -> tuple[str, str]:
     """(Lookup keyword, row match) for createpar2_sinar.mjs. The keyword is typed into the Lookup filter, which matches from the start
     of the name, so the first three words; the match must hit exactly the user's workshop row, so the whole name (playbook 02:
-    plain "Extreme" picked another workshop)."""
-    words = _s(name).split()
-    return " ".join(words[:3]).lower(), " ".join(words)
+    plain "Extreme" picked another workshop). createpar2 builds a RegExp from the match and clicks the FIRST tr/a/td it hits, so the
+    match is the escaped whole name anchored at both ends (a cell or link holding exactly that name, with an optional "(HQ)"):
+    "Bengkel Ali" never picks "Bengkel Ali Jaya". Hyphens stay as they are (the script turns them into "."); spaces stay plain so
+    phase_a.py's check of the owner's workshops still finds their names in it. No cell matching -> no repairer -> phase_a.py stops."""
+    words = re.sub(r"\s*\(HQ\)\s*$", "", _s(name), flags=re.I).split()
+    return " ".join(words[:3]).lower(), r"^\s*" + _RX.sub(r"\\\1", " ".join(words)) + r"( \(HQ\))?\s*$"
 
 
 def side_of(impact: str, photo_names: list[str]) -> str:
@@ -104,6 +110,17 @@ def data_json(case: dict, *, profile: dict, workshop: dict, photo_names: list[st
     return {"case": c, "report": rep, "missing": [], "notes": list(dict.fromkeys(notes))}
 
 
+def _id_key(r: dict) -> tuple:
+    i = str(r.get("id") or "")
+    return (0, int(i), "") if i.isdigit() else (1, 0, i)  # numeric ids by number: "100" after "99"
+
+
+def photo_file(r: dict) -> str:
+    """The photo's file name in <batch>/<PLATE>/: the desk id in front, so two photos the web kept (different content) that share a
+    name (iOS image.jpg, WhatsApp WA0001 from two chats) never overwrite each other and upload as one image twice."""
+    return f"{r.get('id')}_{os.path.basename(str(r['src_name']))}"
+
+
 def desk_layout(plate: str, desk: list[dict], extras: list | None = None) -> tuple[list[dict], dict, dict, list[str]]:
     """(rows_<PLATE>.json, names {n: final name the user changed}, order [n, ...], extras) from the desk rows.
 
@@ -111,11 +128,11 @@ def desk_layout(plate: str, desk: list[dict], extras: list | None = None) -> tup
     user reordered the desk; the desk's current order is written as the user's order. The model's name is the row's name (what
     Phase A uploads); a final name that differs is a user edit (what Phase B relabels to)."""
     rows = [r for r in desk or [] if r.get("src_name")]
-    by_id = sorted(rows, key=lambda r: (str(r.get("id") or "")))
+    by_id = sorted(rows, key=_id_key)
     num = {id(r): k for k, r in enumerate(by_id, 1)}
     # img: the photo itself, relative to report/ (naming.py build reads it for the page thumbnails; the worker never publishes them)
     out = [{"n": num[id(r)], "name": r.get("model_name") or r.get("final_name") or "", "conf": 1.0, "how": "desk",
-            "src": r["src_name"], "img": os.path.join("..", plate, os.path.basename(r["src_name"]))} for r in by_id]
+            "src": photo_file(r), "img": os.path.join("..", plate, photo_file(r))} for r in by_id]
     names = {num[id(r)]: r["final_name"] for r in by_id if r.get("final_name") and r["final_name"] != (r.get("model_name") or r["final_name"])}
     order = [num[id(r)] for r in rows]  # the desk rows come in the user's order (ORDER BY position)
     ex = sorted({_s(x.get("name") if isinstance(x, dict) else x) for x in extras or []} - {""})
@@ -124,14 +141,20 @@ def desk_layout(plate: str, desk: list[dict], extras: list | None = None) -> tup
 
 def write_batch(root: str, case: dict, data: dict, *, desk: list[dict], files: list[tuple[str, bytes]], photos: dict[str, bytes],
                 extras: list | None = None, ids: tuple[str, str] | None = None, model_text: str = "") -> str:
-    """Write the batch folder; returns its path. `files` = [(file name, bytes)] of the PDFs; `photos` = {src_name: bytes}."""
+    """Write the batch folder; returns its path. `files` = [(file name, bytes)] of the PDFs; `photos` = {photo_file(desk row): bytes}."""
     plate = _s(case.get("plate")).upper().replace(" ", "")
     b = os.path.join(root, str(case["id"]))
     for d in (plate, "data", "report", "db/names", "db/orders", "db/extras"):
         os.makedirs(os.path.join(b, d), exist_ok=True)
+    used: set[str] = set()
     for name, raw in list(files) + list(photos.items()):
         safe = os.path.basename(name)
         if safe and raw:
+            stem, ext = os.path.splitext(safe)
+            k = 1
+            while safe.lower() in used:  # two PDFs with one name: both kept (phase_a.py uploads every PDF in the folder)
+                k += 1; safe = f"{stem}_{k}{ext}"
+            used.add(safe.lower())
             with open(os.path.join(b, plate, safe), "wb") as f:
                 f.write(raw)
     _dump(os.path.join(b, "data", f"{plate}.json"), data)

@@ -49,7 +49,7 @@ def test_values_follow_the_mac_formats():
     d = data_json(_case(), profile=PROFILE, workshop=WORKSHOP, photo_names=NAMES)
     c, r = d["case"], d["report"]
     assert len(c["acc"]["time"]) == 2 and c["acc"]["time"].isdigit()  # the hour, as the Mac writes it ("18")
-    assert c["workshopKeyword"] == "bengkel kereta sinar" and c["workshopMatch"] == "Bengkel Kereta Sinar Gemilang"
+    assert c["workshopKeyword"] == "bengkel kereta sinar" and c["workshopMatch"] == r"^\s*Bengkel Kereta Sinar Gemilang( \(HQ\))?\s*$"
     assert r["afplate"] == c["atfault"]["plate"] and r["tpKind"] in ("m/car", "m/cycle")
     assert r["veh"]["body"] and "labour" not in r["veh"]  # reportpar reads the labour type as veh.body
     assert not {"cid", "extid", "adjFile"} & set(r)  # placeholders never reach Merimen: phase_a sets them
@@ -71,7 +71,7 @@ def test_side_takes_the_side_most_photos_name(names, out):
 
 
 def test_workshop_keys():
-    assert workshop_keys("Extreme Auto Car Care") == ("extreme auto car", "Extreme Auto Car Care")
+    assert workshop_keys("Extreme Auto Car Care") == ("extreme auto car", r"^\s*Extreme Auto Car Care( \(HQ\))?\s*$")
 
 
 DESK = [  # the desk in the user's order (ORDER BY position): photo 3 moved first, photo 2 renamed
@@ -83,21 +83,21 @@ DESK = [  # the desk in the user's order (ORDER BY position): photo 3 moved firs
 
 def test_desk_numbers_by_arrival_and_keeps_the_users_order_and_edits():
     rows, names, order, ex = desk_layout("BNN6055", DESK, [{"name": "Bumper Clips"}, "Bumper Clips", ""])
-    assert [(r["n"], r["src"], r["name"]) for r in rows] == [(1, "a.jpg", "Front View Right"), (2, "b.jpg", "Fender Front LH"), (3, "c.jpg", "Bonnet")]
+    assert [(r["n"], r["src"], r["name"]) for r in rows] == [(1, "p1_a.jpg", "Front View Right"), (2, "p2_b.jpg", "Fender Front LH"), (3, "p3_c.jpg", "Bonnet")]
     assert names == {2: "Fender Front RH"} and order == [3, 1, 2] and ex == ["Bumper Clips"]
 
 
 def test_the_batch_folder_is_what_phase_a_and_naming_py_read(tmp_path):
     d = data_json(_case(), profile=PROFILE, workshop=WORKSHOP, photo_names=NAMES)
     b = write_batch(str(tmp_path), _case(), d, desk=DESK, files=[("BNN6055 SINAR.pdf", b"%PDF")],
-                    photos={"a.jpg": b"1", "b.jpg": b"2", "c.jpg": b"3", "../x.jpg": b"4"}, ids=("22322999", "9800111"))
+                    photos={"p1_a.jpg": b"1", "p2_b.jpg": b"2", "p3_c.jpg": b"3", "../x.jpg": b"4"}, ids=("22322999", "9800111"))
     ls = sorted(os.listdir(os.path.join(b, "BNN6055")))
-    assert ls == ["BNN6055 SINAR.pdf", "a.jpg", "b.jpg", "c.jpg", "x.jpg"]  # a path in a name never leaves the folder
+    assert ls == ["BNN6055 SINAR.pdf", "p1_a.jpg", "p2_b.jpg", "p3_c.jpg", "x.jpg"]  # a path in a name never leaves the folder
     assert json.load(open(os.path.join(b, "data", "BNN6055.json")))["case"]["insCOID"] == d["case"]["insCOID"]
     assert open(os.path.join(b, "ids.txt")).read() == "BNN6055 22322999 9800111\n"
     assert os.path.exists(os.path.join(b, "db", "orders", ".listed"))
     assert json.load(open(os.path.join(b, "db", "names", "BNN6055-02.json"))) == {"case": "BNN6055", "n": 2, "name": "Fender Front RH"}
-    assert json.load(open(os.path.join(b, "report", "rows_BNN6055.json")))[0]["src"] == "a.jpg"
+    assert json.load(open(os.path.join(b, "report", "rows_BNN6055.json")))[0]["src"] == "p1_a.jpg"
 
 
 def test_the_real_naming_py_reads_the_desk_edits_and_order(tmp_path):
@@ -106,10 +106,30 @@ def test_the_real_naming_py_reads_the_desk_edits_and_order(tmp_path):
 
     nd = os.path.join(os.path.dirname(__file__), "..", "..", "tools", "naming-desk", "naming.py")
     d = data_json(_case(), profile=PROFILE, workshop=WORKSHOP, photo_names=NAMES)
-    b = write_batch(str(tmp_path), _case(), d, desk=DESK, files=[], photos={"a.jpg": b"1", "b.jpg": b"2", "c.jpg": b"3"})
+    b = write_batch(str(tmp_path), _case(), d, desk=DESK, files=[], photos={"p1_a.jpg": b"1", "p2_b.jpg": b"2", "p3_c.jpg": b"3"})
     subprocess.run([sys.executable, nd, "final", b + "/report", b + "/db", "BNN6055"], check=True, capture_output=True)
     fin = json.load(open(b + "/report/final_BNN6055.json"))
-    assert [(r["src"], r["name"]) for r in fin] == [("c.jpg", "Bonnet"), ("a.jpg", "Front View Right"), ("b.jpg", "Fender Front RH")]
+    assert [(r["src"], r["name"]) for r in fin] == [("p3_c.jpg", "Bonnet"), ("p1_a.jpg", "Front View Right"), ("p2_b.jpg", "Fender Front RH")]
     pp = str(tmp_path / "pp.json")
     subprocess.run([sys.executable, nd, "plan", b + "/report", b, "BNN6055"], check=True, capture_output=True, env={**os.environ, "PHOTOPLAN": pp})
     assert [x[2] for x in json.load(open(pp))["BNN6055"]] == ["Bonnet", "Front View Right", "Fender Front RH"]
+
+
+def test_two_photos_with_one_name_and_two_pdfs_with_one_name_are_all_kept(tmp_path):
+    desk = [{"id": "100", "src_name": "image.jpg", "model_name": "Bonnet"}, {"id": "99", "src_name": "image.jpg", "model_name": "Bumper Front"}]
+    rows = desk_layout("BNN6055", desk)[0]
+    assert [(r["n"], r["src"]) for r in rows] == [(1, "99_image.jpg"), (2, "100_image.jpg")]  # numeric ids by number
+    d = data_json(_case(), profile=PROFILE, workshop=WORKSHOP, photo_names=NAMES)
+    b = write_batch(str(tmp_path), _case(), d, desk=desk, files=[("POLICE.pdf", b"%PDF1"), ("POLICE.pdf", b"%PDF2")],
+                    photos={"99_image.jpg": b"1", "100_image.jpg": b"2"})
+    assert sorted(os.listdir(os.path.join(b, "BNN6055"))) == ["100_image.jpg", "99_image.jpg", "POLICE.pdf", "POLICE_2.pdf"]
+
+
+def test_the_workshop_match_is_the_exact_escaped_name():
+    import re as _re
+
+    kw, mt = workshop_keys("Bengkel A.B (HQ)")
+    rx = _re.compile(mt.replace("-", "."), _re.I)
+    assert kw == "bengkel a.b"
+    assert rx.search("BENGKEL A.B") and rx.search(" Bengkel A.B (HQ) ")
+    assert not rx.search("Bengkel A.B Jaya") and not rx.search("Bengkel AxB") and not rx.search("Ah Bengkel A.B")

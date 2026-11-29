@@ -148,7 +148,7 @@ def test_mac_phase_a_lays_out_the_batch_runs_and_stores_the_new_case(tmp_path):
     def runner(batch, plate, **k):
         seen.update(batch=batch, plate=plate, **k)
         assert os.path.exists(os.path.join(batch, "BNN6055", "POLICE REPORT.pdf")) and not os.path.exists(os.path.join(batch, "BNN6055", "x.zip"))
-        assert os.path.exists(os.path.join(batch, "data", "BNN6055.json")) and os.path.exists(os.path.join(batch, "BNN6055", "a.jpg"))
+        assert os.path.exists(os.path.join(batch, "data", "BNN6055.json")) and os.path.exists(os.path.join(batch, "BNN6055", "p1_a.jpg"))
         return mac_run.parse("A", plate, 0, A_OUT, _batch_ids(batch))
 
     drv = FakeDriver()
@@ -374,3 +374,17 @@ def test_fields_that_never_save_do_not_count_as_pink(tmp_path):
     f = sorted(NEVER_SAVES)[0]
     out = A_OUT + '   BNN6055: dsp_selection ✅\n   BNN6055 {"pink":["%s"]}\n' % f + RATES
     assert mac_run.phase_a(_batch(tmp_path), "BNN6055", runner=lambda c, e, t: (0, out)).ok
+
+
+def test_mac_phase_a_stops_on_no_pdf_and_puts_back_an_unreadable_file_with_its_own_error(tmp_path):
+    never = lambda *a, **k: pytest.fail("the scripts must not run")  # noqa: E731
+    o = mac_phase.phase_a(_case(files=[]), writes=True, driver=FakeDriver(), base=str(tmp_path), runner=never)
+    assert o.job_state == "failed" and o.case_status == "pending_doc" and o.pending_doc == "documents"
+    drv = FakeDriver()
+    drv.fetch_bytes = lambda url: None if url == "u1" else b"x"
+    o = mac_phase.phase_a(_case(), writes=True, driver=drv, base=str(tmp_path / "d"), runner=never)
+    assert o.job_state == "requeue" and o.error == o.stop_error == "mac_file_read" and "document" in o.event
+    drv.fetch_bytes = lambda url: None if url == "b/a.jpg" else b"x"
+    o = mac_phase.phase_a(_case(), writes=True, driver=drv, base=str(tmp_path / "p"), runner=never)
+    assert o.job_state == "requeue" and o.error == "mac_file_read" and "photo" in o.event and "a.jpg" in o.event
+    assert not o.error.startswith("photos")  # followup_steps would let Phase B start on a Phase A that never ran

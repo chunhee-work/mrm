@@ -97,7 +97,24 @@ def _lock(_account: str) -> threading.Lock:
 
 
 class PhotoUnreadable(Exception):
-    """A desk photo could not be read from the Blob: the scripts would skip it without a word, so the job is tried again later."""
+    """A desk photo or a case PDF could not be read from the Blob: the scripts would skip it without a word, so the job is tried again
+    later. Its error code is NOT "photos": a Phase A that gave up on it never ran, and followup_steps lets Phase B start on top of a
+    Phase A whose error starts with "photos"."""
+
+    def __init__(self, what: str, names: str):
+        super().__init__(names)
+        self.what = what
+
+
+class NoDocuments(Exception):
+    """The case has no PDF: Phase A would end clean with no documents in Merimen (the worker's own run_docs stops: no_documents)."""
+
+
+def _unreadable(e: PhotoUnreadable, phase: str):
+    from .pipeline import Outcome
+
+    return Outcome("requeue", error="mac_file_read", stop_error="mac_file_read",
+                   event=f"Phase {phase} paused. A {e.what} could not be read ({e}); trying again shortly"[:EVENT_MAX])
 
 
 def _no_account(case: dict, phase: str):
@@ -124,8 +141,9 @@ def _keep_model(batch: str, plate: str, data: dict) -> dict:
     return data
 
 
-def build(case: dict, *, driver, lock: bool, base: str | None = None) -> str:
-    """Write the case's batch folder; returns its path. Raises SpecError like the worker's own create step."""
+def build(case: dict, *, driver, lock: bool, base: str | None = None, need_docs: bool = False) -> str:
+    """Write the case's batch folder; returns its path. Raises SpecError like the worker's own create step, PhotoUnreadable for a
+    photo or PDF that did not read, NoDocuments (need_docs: Phase A uploads them) for a case with no PDF."""
     plate = _plate(case)
     desk = case.get("desk") or []
     names = [d.get("final_name") or d.get("model_name") or "" for d in desk]
@@ -136,10 +154,15 @@ def build(case: dict, *, driver, lock: bool, base: str | None = None) -> str:
     data = _keep_model(b, plate, data)
     fetch = getattr(driver, "fetch_bytes", None)
     files = [(f.get("name") or "", _bytes(f, "url", fetch)) for f in case.get("files") or [] if str(f.get("name") or "").lower().endswith(".pdf")]
-    photos = {d["src_name"]: _bytes(d, "blob_path", fetch) for d in desk if d.get("src_name")}
-    gone = [k for k, v in photos.items() if not v]
+    photos = {mac_batch.photo_file(d): _bytes(d, "blob_path", fetch) for d in desk if d.get("src_name")}
+    if need_docs and not files:
+        raise NoDocuments()
+    bad = [n for n, r in files if not r]
+    if bad:
+        raise PhotoUnreadable("document", ", ".join(bad)[:120])
+    gone = [k.split("_", 1)[-1] for k, v in photos.items() if not v]
     if gone:
-        raise PhotoUnreadable(", ".join(gone)[:120])
+        raise PhotoUnreadable("photo", ", ".join(gone)[:120])
     ids = (str(case["merimen_caseid"]), str(case["merimen_extid"])) if case.get("merimen_caseid") and case.get("merimen_extid") else None
     return mac_batch.write_batch(base or root(), case, data, desk=desk, files=[(n, r) for n, r in files if r],
                                  photos={k: v for k, v in photos.items() if v}, extras=case.get("extras") or [], ids=ids,
@@ -182,11 +205,13 @@ def phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runner
     if writes and only and str(case.get("id")) != only:
         writes = False  # the supervised first live case: every other case is only tested (as the worker's own steps leave it alone)
     try:
-        batch = build(case, driver=driver, lock=writes, base=base)
+        batch = build(case, driver=driver, lock=writes, base=base, need_docs=True)
     except SpecError as e:
         return _spec_stop(e, case, "A")
+    except NoDocuments:
+        return Outcome("failed", case_status="pending_doc", pending_doc="documents", error="documents", event=f"{_plate(case)} pending documents".strip())
     except PhotoUnreadable as e:
-        return Outcome("requeue", error="photos", stop_error="photos", event=f"Phase A paused. A photo could not be read ({e}); trying again shortly"[:EVENT_MAX])
+        return _unreadable(e, "A")
     acc = _account(driver, case)
     if not acc:
         return _no_account(case, "A")
@@ -230,7 +255,7 @@ def phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runner
     except SpecError as e:
         return _spec_stop(e, case, "B")
     except PhotoUnreadable as e:
-        return Outcome("requeue", error="photos", stop_error="photos", event=f"Phase B paused. A photo could not be read ({e}); trying again shortly"[:EVENT_MAX])
+        return _unreadable(e, "B")
     acc = _account(driver, case)
     if not acc:
         return _no_account(case, "B")

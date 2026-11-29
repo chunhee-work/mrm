@@ -239,6 +239,9 @@ def main():
                     continue
                 desc = "P.REPORT" if re.search(r"POLICE", f, re.I) else ("JPJ SEARCH" if re.search(r"JPJ|SEARCH", f, re.I) else "DOC")
                 src = os.path.join(b, p, f); dst = os.path.join(b, "up", f"{p}_{desc.replace('.', '').replace(' ', '_')}.pdf")
+                k = 1
+                while any(x["path"] == dst for x in files):  # 2026-11-29: two police reports / two DOCs must not overwrite each other
+                    k += 1; dst = os.path.join(b, "up", f"{p}_{desc.replace('.', '').replace(' ', '_')}_{k}.pdf")
                 if os.path.getsize(src) > 5_000_000:
                     # user 2026-11-03 (CEW7805): one pass at 150 dpi left 14.7 MB and Merimen dropped it silently -> step down until < 4.8 MB
                     for dpi, jq in ((150, 70), (120, 60), (100, 55), (85, 50), (72, 45), (60, 40)):
