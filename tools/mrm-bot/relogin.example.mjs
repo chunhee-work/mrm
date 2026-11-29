@@ -1,3 +1,4 @@
+import './ensurewin.mjs';   // 2026-11-19: opens a window if the 9222 Chrome has none
 // Merimen login for the AUTOMATION Chrome (port 9222) -> writes ~/mrm-bot/session_base.txt for every other script.
 // THE USER RUNS THIS in their own Terminal. Agents never run it and never handle the password.
 //

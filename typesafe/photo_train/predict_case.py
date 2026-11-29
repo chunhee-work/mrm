@@ -93,8 +93,23 @@ def fix_make(p):
 # = Tailgate…  Move each name's probability to its counterpart (Tailgate Hinge LH <-> Boot Lid Hinge LH). Striker follows
 # the doors too (user 2026-10-16); while the model only knows "Tailgate Striker", rename it for 4-door cars.
 _V = os.environ.get("VEHICLE", "")
-_DOORS = "boot" if re.search(r"\b4 ?D(r|oor)?\b|\bsal(oon)?\b|\bsedan\b", _V, re.I) else \
+_DOORS = "tail" if re.search(r"\bpick ?-?up\b|\bdbl\.? ?cab\b|\bdouble cab\b", _V, re.I) else \
+         "boot" if re.search(r"\b4 ?D(r|oor)?\b|\bsal(oon)?\b|\bsedan\b", _V, re.I) else \
          "tail" if re.search(r"\b[35] ?D(r|oor)?\b|\bhatch|\bMPV\b|\bSUV\b|\bwagon\b", _V, re.I) else None
+# user 2026-11-29 (TCT5203 Myvi got "Boot Lid"): the RC text ("PERODUA MYVI - 1500 X (CVT)") names no body -> take the body
+# that past cases of the same make + model family had (lamp_models.json; Myvi 1150/1150 Tailgate), when >= 90% agree.
+if _DOORS is None and _V:
+    try:
+        from build_priors import family as _fam
+        _C = collections.Counter()
+        for _v in json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "lamp_models.json"))).values():
+            if not _v or _v == "-" or _fam(_v) != _fam(_V): continue
+            _C["boot" if re.search(r"\b4 ?D(r|oor)?\b|\bsal(oon)?\b|\bsedan\b", _v, re.I) else
+               "tail" if re.search(r"\b[35] ?D(r|oor)?\b|\bhatch|\bMPV\b|\bSUV\b|\bwagon\b", _v, re.I) else "-"] += 1
+        _b, _n = (_C - collections.Counter({"-": 10**9})).most_common(1)[0] if (_C - collections.Counter({"-": 10**9})) else (None, 0)
+        if _b and _n >= 5 and _n >= 0.9 * (_C["boot"] + _C["tail"]): _DOORS = _b
+    except Exception as e:
+        print("body family lookup skipped:", e, file=sys.stderr)
 _LI0 = {n: k for k, n in enumerate(labels)}
 _SWAP = []
 if _DOORS == "boot" and "Boot Lid Striker" not in _LI0 and "Tailgate Striker" in _LI0:

@@ -1,0 +1,203 @@
+# plan.md — Build the MRM website (hand-over to a new AI agent)
+
+Written 2026-11-14 by the agent that built the current system, for the agent that will build the website.
+Read this file in full before you write any code.
+
+---
+
+## 0. Start here
+
+```bash
+git clone https://github.com/chunhee00/mrm.git
+cd mrm
+```
+
+Then read, in this order:
+1. `CLAUDE.md` — the rules of this repo. The **Never** list applies to you too (see §8).
+2. This file.
+3. `playbook/00-start-and-rules.md` … `playbook/12-model-choices.md` — the full Merimen workflow, one file per step. Every rule the user gave in two months of real cases is in there. The website must follow them exactly; do not "simplify" a rule away.
+4. `tools/mrm-bot/README.md` — every Merimen script and its arguments.
+5. `memory/website-stage0-cloud-browser.md` — the cloud-browser test results this plan is based on.
+
+Do **not** read `TUTORIAL.md` / `HANDOVER.md` unless you set up a new Mac for the case workflow itself.
+
+Talk to the user (the owner) in **Simplified Chinese**, short. Merimen part/field names stay in English.
+
+---
+
+## 1. What exists today (the "manual" service, keep it working)
+
+The owner runs a service for Malaysian motor-claim **adjusters** (third-party property damage, TPPD claims). Every case is keyed into **Merimen** (merimen.com.my), the industry's claims platform. By hand an adjuster needs 15–20 min per case; this system does it in ~5 min of machine time and ~1 min of the owner's time.
+
+Pipeline, all on one Mac mini, driven by Claude Code:
+
+| Step | What | Code |
+|---|---|---|
+| Intake | WhatsApp zip → case folders, RC pages | `tools/whatsapp/`, `tools/batch/intake.py`, `page_index.py` |
+| 1 Read docs | RC, insurance, police reports, I-SEARCH → case data JSON | Claude (vision) + `playbook/01` |
+| 2 Photo model | names every photo (ViT-B + ViT-L vote, 83.7 % top-1) | `typesafe/photo_train/predict_case.py`, `tools/batch/photos.py` |
+| 照片命名台 | web page where the owner confirms/edits photo names, presses 「完成」 per case | `tools/naming-desk/` (`naming.py`, `template.html`, `names.json`) — today a claude.ai Artifact with a small db |
+| Phase A | create case, Adjuster Report, rates, narratives, DOC upload, photo upload | `tools/batch/phase_a.py` → `~/mrm-bot/*.mjs` |
+| Phase B | final names → relabel/reorder, Select Parts + Labour plan, apply, estimate details, checks | `tools/batch/phase_b.py`, `tools/step2/apply_plan.py`, `finish.py`, `tools/naming-desk/sync_check.py` |
+| Report | car-model table + totals, Google Sheet row | `tools/batch/final_report.py`, `checkall.py` |
+
+The Merimen scripts (`tools/mrm-bot/*.mjs`, live copy `~/mrm-bot`) are Playwright scripts that connect to a Chrome over **CDP** (`process.env.CDP`, default `http://127.0.0.1:9222`). They never log in; they read Merimen's session params (`CFID/CFTOKEN/USID/RID`) from a session file (`SESSF` env or an argument).
+
+Photo model weights (~11 GB, not in git): private Hugging Face repo `chunhee00/mrm-photo-model`, folder `production/`. Restore with `python3 typesafe/photo_train/backup_model.py restore` after the **owner** runs `hf auth login` (never handle the token yourself).
+
+Measured: batch 11 = 12 cases, 60 min end to end (5.0 min/case). API-equivalent AI cost in the current long Claude Code session ≈ USD 10.6/case — too high for a product (see §6).
+
+---
+
+## 2. What to build
+
+A website where an adjuster company signs up, connects **its own** Merimen account, uploads a case, and gets the case fully keyed into its Merimen — the same quality as today — paying per case.
+
+### Decisions already made by the owner
+- Hosting: **Vercel** (Next.js). Database: **Neon** (Postgres). Email: **Resend**. Sign-up = email + password the user sets themselves, with email verification and password reset.
+- Merimen access: **cloud browser** (Browserbase today). The adjuster logs in to Merimen **themselves** inside an embedded live view; our worker then drives that same browser with the existing scripts.
+- Price idea: ~RM25–30 per case, cheaper at volume. Billing comes in Stage 3.
+- The manual service (§1) keeps running; the website reuses its code, it does not replace it yet.
+
+### Stage-0 facts (2026-11-14, already proven — do not redo, build on them)
+- Browserbase session, region `ap-southeast-1` (IP: Singapore, AWS). Merimen login page loads, the owner logged in through the live view, **no extra verification**.
+- `caselist.mjs` read 126 cases in 11 s; `rows.mjs` read a case in 7 s; 3 cases in parallel tabs in 7 s. **Scripts unchanged**, only `CDP=<Browserbase connectUrl>` and `SESSF=<session file>`.
+- Writes on the spare case 22322366: `uploadphotos.mjs` (2 photos, 14 s, chkorder mismatch 0), relabel (11 s), `revokephotos.mjs` (11 s). Case restored.
+- Logging in from the cloud did **not** sign the owner out of Merimen elsewhere.
+- Test script: `tools/cloud-test/bb.mjs` (`start | ip | check | cdp | stop`; key in `~/.browserbase.env`, never printed).
+- Not yet tested: Select Parts/estimate writes, DOC upload, one full case end to end through the cloud.
+
+---
+
+## 3. Architecture
+
+```
+ Adjuster's browser
+   │  sign up / log in (email+password, Resend emails)
+   ▼
+ Next.js app on Vercel  ──────────────  Neon Postgres (users, orgs, cases, jobs, events, credits)
+   │  uploads → Vercel Blob                      ▲
+   │  "Connect Merimen" → creates a Browserbase  │ poll / claim jobs, write status + events
+   │   session, embeds its live view (iframe)    │
+   ▼                                             │
+ Browserbase cloud Chrome  ◄── CDP ──  Worker (Node + Python; first on the owner's Mac mini)
+   (adjuster's Merimen session)          runs intake → step 1 → photo model → Phase A
+                                          → waits for 「完成」 → Phase B → checks → report
+                                          AI: Anthropic API (key in worker env), fresh context per step
+```
+
+Why a separate worker: a case runs for minutes, needs Python, PyTorch (photo model) and the Playwright scripts. Vercel functions are for the web app only. Start the worker on the Mac mini (it already has everything); move it to a cloud container with a GPU in Stage 4.
+
+Recommended stack (change only with a reason you write down): Next.js App Router + TypeScript, Drizzle ORM on Neon, Better Auth (email+password, verification, reset) with Resend for the emails, Vercel Blob (client uploads) for files, a `jobs` table polled by the worker (`SELECT … FOR UPDATE SKIP LOCKED`) as the queue.
+
+Folder layout to add to this repo:
+```
+web/        Next.js app (Vercel project root = web/)
+worker/     job runner: claims jobs from Neon, calls the existing tools/ scripts per case
+```
+Keep `tools/`, `playbook/`, `typesafe/` where they are; the worker imports/calls them.
+
+---
+
+## 4. Data model (first cut)
+
+- `users` (auth tables from Better Auth), `organizations` (an adjuster company), `memberships` (user ↔ org, role owner/member).
+- `merimen_connections` — org_id, browserbase_session_id, status (`none | waiting_login | connected | expired`), connected_at, last_check_at. The captured Merimen session params are **secret**: store encrypted (AES-GCM, key in env), keep them only while the connection is live, never log them, never send them to the browser.
+- `cases` — org_id, plate, status (`uploaded | reading | naming | phase_a | waiting_user | phase_b | checking | done | failed | pending_doc`), merimen_caseid, merimen_extid, insurer, car model, total (RM), created_at, done_at, error.
+- `case_files` — case_id, kind (`bundle_zip | pdf | photo`), blob_url, original name, size.
+- `case_photos` — case_id, position, model_name, confidence, final_name, confirmed (the 照片命名台 data: names / orders / extras).
+- `jobs` — case_id, step, state (`queued | running | done | failed`), attempts, locked_by, locked_at.
+- `case_events` — case_id, at, step, message (user-visible timeline; no personal data beyond what the adjuster uploaded).
+- `usage` — case_id, input/output/cache tokens, USD cost, browser minutes (cost per case is a key metric).
+- `credits_ledger` — org_id, delta, reason, case_id (Stage 3).
+- `audit_log` — who did what (connect Merimen, start case, delete data).
+
+---
+
+## 5. Stages, tasks, and how each is accepted
+
+### Stage 1 — Foundation (target 3–5 days)
+Build:
+1. `web/` Next.js app deployed on Vercel (preview + production), Neon database attached, migrations in git.
+2. Sign up → verification email (Resend) → set password → log in; forgot password → reset email; log out. Org created at sign-up.
+3. Dashboard: case list with status. "New case": upload a zip, or PDFs + photos (Vercel Blob client upload), plate number field. Case row created with status `uploaded`, a `jobs` row queued.
+4. Privacy policy + terms page placeholders (PDPA: Malaysia's Personal Data Protection Act applies — case files contain NRIC numbers, addresses, phones). Owner fills in the legal text.
+Accepted when:
+- A Playwright e2e test on the preview URL signs up a new user (test inbox), verifies, logs in, uploads a sample bundle, sees the case as `uploaded`.
+- No secret in git (`git grep` for key prefixes is clean); all keys come from Vercel env vars set by the owner.
+
+### Stage 2 — Merimen connection + worker running a real case (target 1–2 weeks)
+Build:
+1. "Connect Merimen" page: create a Browserbase session (region `ap-southeast-1`, keepAlive), open `https://www.merimen.com.my/claims/`, embed the live view, tell the user to log in. Detect login like `bb.mjs check` does (a Merimen tab whose URL has `CFID=`), capture the session params (encrypted), mark `connected`. Release the session when idle.
+2. `worker/`: claims jobs, makes a per-case working directory, writes the per-case session file there, sets `CDP` and `SESSF`, and runs the existing pipeline steps for that case.
+   - Today several scripts assume the cwd is `~/mrm-bot` (they read `session_base.txt` / `photoplan.json` from cwd) and `tools/batch/mrm.py` has paths under `$HOME`. Make them take a working dir / env var **without changing their behaviour for the manual service**. Run the existing checks after every change.
+   - `relabel_ui.mjs` and `revokephotos.mjs` only accept a photo page with > 20 photos (heuristic to find the photo section). Replace with a check that does not depend on the photo count.
+   - Steps that are owner-specific today are skipped for website cases: the Google Sheet row (Cari Makan), WhatsApp messages, the workshop-name sheet mapping. Replace with a downloadable report.
+3. Case page: live status timeline from `case_events`; the 照片命名台 ported into the app (from `tools/naming-desk/template.html` + `naming.py`), with a 「完成」 button that moves the case to Phase B.
+4. "Pending" handling exactly as playbook 00/01: a missing document → status `pending_doc` with the missing item named; the other cases continue.
+Accepted when:
+- One **real** case, chosen by the owner, runs end to end through the website on the owner's Merimen account, and the result passes the same checks as the manual flow (`checkall.py`, `sync_check.py` all OK, totals as playbook 09), and the owner confirms it in Merimen.
+- The Merimen session params never appear in logs, the DB in plain text, or the browser.
+- A second org cannot see or touch the first org's cases, files or Merimen connection (test it).
+
+### Stage 3 — Cost, naming page polish, billing (target ~1 week)
+1. AI cost per case **≤ USD 2.5** (today ≈ USD 10.6 in a long chat context). How: one fresh, short Anthropic API context per step per case (Claude Agent SDK or plain Messages API), give each call only the playbook file of that step + the case data; scripts do the deterministic work; prompt caching for the playbooks. Keep Opus for Step 1 (reading documents) and Step 2 (Select Parts planning) — the owner tested Sonnet/Haiku there and they missed items (`memory/step2-model-ab-test.md`). Other steps may use a cheaper model if the checks still pass.
+2. Record usage per case (`usage` table) and show the owner a cost dashboard.
+3. Credits: org buys a pack (e.g. 50 cases), each finished case deducts 1. Payment provider with Malaysian FPX (e.g. Billplz / ToyyibPay) — **owner decides**, do not sign up for anything yourself.
+Accepted when: 10 cases in a row through the website, cost per case shown, all checks OK, credits deducted correctly.
+
+### Stage 4 — Later (do not start without the owner)
+- Worker in the cloud (container + GPU for the photo model).
+- Self-hosted browser on a Malaysian server (local IP, no per-minute fee) if Browserbase cost or Singapore IP becomes a problem.
+- WhatsApp Business API intake (adjusters forward the zip to a company number).
+- Chrome-extension mode for clients who want the Merimen login to stay on their own PC.
+
+---
+
+## 6. Expected outcome (definition of done for the MVP = Stages 1–3)
+
+- An adjuster company can, without the owner's help: sign up, verify email, set a password, connect its own Merimen in the embedded browser, upload a case, confirm photo names, and get the case fully keyed in its own Merimen (case created, Adjuster Report, rates, narratives, DOCs, photos named and ordered, Select Parts + Labour, estimate details) with a final report.
+- Quality equals the manual service: every check in `tools/batch/checkall.py` and `tools/naming-desk/sync_check.py` passes; no missed parts the playbooks would have caught.
+- Time: ≤ 10 min machine time per case after the user presses 「完成」; adjuster effort ≈ 1–2 min (photo-name confirmation).
+- AI cost ≤ USD 2.5 per case, browser cost shown per case.
+- Each company's data is isolated; Merimen session params are encrypted and short-lived; no passwords are ever stored or seen by us.
+- The owner's existing manual service still works unchanged (run its checks before every merge).
+
+---
+
+## 7. Accounts and secrets (the owner creates them; you never see the values)
+
+Env var names (set in Vercel / worker env by the owner):
+`DATABASE_URL` (Neon), `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM`, `BLOB_READ_WRITE_TOKEN`, `BROWSERBASE_API_KEY`, `BROWSERBASE_PROJECT_ID`, `ANTHROPIC_API_KEY`, `SESSION_ENC_KEY` (32-byte key for Merimen session params).
+
+- When you need a key, tell the owner the variable name and where to paste it. Never ask them to paste it in chat; never print it; never commit `.env*`.
+- The owner's Claude **subscription** must not power the website. The website uses an Anthropic **API key**.
+- Domain / brand name: not decided yet — ask the owner before buying or configuring a domain.
+
+---
+
+## 8. Rules you must not break
+
+From `CLAUDE.md` (they protect the owner's live Merimen accounts):
+- Never log in to Merimen with a password, never type a password anywhere. Users log in themselves in the live view.
+- Never build Merimen URLs for `dsp_docmanage` / `act_docinfo`, and never fetch files of other accounts' cases — both log the session out.
+- Don't close the owner's automation Chrome on the Mac mini (port 9222) or stop `keepalive.mjs`; the manual service uses it. Use your own Browserbase sessions for website work.
+- Never pipe a script that saves into `| head` (it dies before Save).
+- Never touch a case in "Pending for Approval" without the owner's OK. Never send WhatsApp messages.
+- Write tests on Merimen only on the spare case **22322366** (extid 9812654; a "WRONG CASE" Lonpac case kept for reuse) and restore it afterwards — or on a real case the owner names. Never create new Merimen cases for testing (they cannot be deleted).
+- No personal data (names, NRIC, addresses, phones, plates of real cases) in git, test fixtures, logs or screenshots you commit.
+
+Working rules:
+- Commit small, push often, on a branch per stage; open a PR to `main` for the owner. End commit messages with the attribution lines your harness gives you.
+- After each stage: a short report to the owner in Chinese — what works (with the test that proves it), what doesn't, cost per case, what you need them to decide.
+- Ask the owner only for decisions that are theirs (brand/domain, payment provider, prices, data retention period, which real case to test on). Everything technical: decide, write the reason in `web/DECISIONS.md`, continue.
+
+---
+
+## 9. Open questions to raise with the owner at the start
+
+1. Brand name and domain.
+2. Browserbase paid plan (free tier: 1 concurrent browser, short sessions) — needed from Stage 2.
+3. Payment provider for Stage 3 (FPX).
+4. Data retention: how long to keep uploaded case files (suggest 90 days, then delete; Merimen keeps the official copy).
+5. Which real case to use for the Stage-2 end-to-end test.

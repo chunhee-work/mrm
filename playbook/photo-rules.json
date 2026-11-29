@@ -18,7 +18,7 @@
     "default": "Photographs of Damaged Parts"
   },
   "modelBans": [
-    { "vehicle": "\\bViva\\b", "name": "^Quarter Liner" },
+    { "vehicle": "\\b(Viva|Kelisa)\\b", "name": "^Quarter Liner" },
     { "vehicle": "^PERODUA\\b", "name": "^Front Panel Assembly$" }
   ],
   "modelSwaps": [

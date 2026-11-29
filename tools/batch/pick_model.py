@@ -5,8 +5,9 @@
   python3 pick_model.py test                               # accuracy test against batch 3 + 4 (known answers)
 
 Order (02): TRIM -> engine + body + transmission -> date bracket containing the registration date -> green.
-Returns the best option + score + the top 3, and "UNSURE" when the top two are too close or nothing fits —
-then Claude checks it by hand (as before).
+Returns the best option + score + the top 3. Status OK, UNSURE (top two too close) or CLOSEST (nothing fits well).
+User 2026-11-29: never stop on the model: UNSURE/CLOSEST still return the closest option, which is used and flagged
+⚠️ in the car-model report.
 """
 import json, os, re, sys
 
@@ -193,10 +194,12 @@ def pick(opts, c, stats=None):
         return {"pick": None, "status": "UNSURE", "top": top3(cands), "closest": None, "basis": ""}
     (s1, w1), o1 = cands[0]
     s2 = cands[1][0][0] if len(cands) > 1 else -99
-    st = "OK" if s1 >= 12 and s1 - s2 >= 2 else "UNSURE"
+    # user 2026-11-29: never stop on the model: UNSURE (top two close) and CLOSEST (nothing fits well, score < 12) still give
+    # `closest`, which phase_a uses and the car-model report flags ⚠️
+    st = "OK" if s1 >= 12 and s1 - s2 >= 2 else ("CLOSEST" if s1 < 12 else "UNSURE")
     res = {"pick": o1["v"] if s1 >= 12 else None, "text": o1["t"], "score": s1, "why": w1, "status": st, "top": top3(cands),
            "closest": o1["v"], "closest_text": o1["t"], "basis": "RC"}
-    if st == "UNSURE":
+    if st != "OK":
         extra = history_prior(make, scored, stats)
         if extra:
             again = sorted(scored, key=lambda x: order(x, extra))

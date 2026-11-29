@@ -185,7 +185,7 @@ def test_every_family_gives_a_closest_option_and_never_one_of_another_family():
             none.append(key)
             continue
         chosen = texts[int(r["closest"])].upper()
-        assert r["status"] in ("OK", "UNSURE") and r["basis"] in ("RC", "history")
+        assert r["status"] in ("OK", "UNSURE", "CLOSEST") and r["basis"] in ("RC", "history")
         assert chosen.startswith(fam.split("-")[0][:3]) or fam in chosen.split()[:2] or r["score"] > -99, (key, chosen)
     assert ran >= 370  # every key of the stats file
     # a family whose RC word is not Merimen's first word (e.g. "C200" vs "C-Class") has nothing of the family: a stop by the plan

@@ -141,6 +141,7 @@ Start as soon as the Merimen model variant is chosen; don't wait for the user's 
 - Bonnet Hinge = a different layer from the bonnet. [photo-center-crosshair-rule]
 
 ## Part rules — rear
+- ⭐ **Boot Lid vs Tailgate follows the body even when the RC text names none (user 2026-11-29, TCT5203 Myvi got "Boot Lid")**: 4-door saloon = Boot Lid…, hatch / 5-door / SUV / MPV / **pickup (Triton, Hilux… = Tailgate)** = Tailgate…. When the vehicle text has no body word (RC "PERODUA MYVI - 1500 X (CVT)"), `predict_case.py` takes the body that ≥ 90% of past cases of the same make + model family had (`lamp_models.json`).
 - **Bumper Rear Treadplate LH / RH** (user 2026-10-31): the step plate ON TOP of the rear bumper (black ribbed plastic/rubber, sometimes chrome), normally on 4x4 / pickups / SUVs (Hilux, D-Max, Triton, Navara, Ranger, Fortuner, Pajero…). Middle piece = Bumper Rear Treadplate Centre. Spellings Rear Bumper Tread Plate / Bumper Rear Tread Plate → Bumper Rear Treadplate.
 - Rear Bumper = the main cover; Rear Bumper Spoiler = extra piece at the LOW part (only some models); Rear Bumper Moulding = finisher strip on the UPPER part. A strip at the edge never beats the part at the centre. [photo-center-crosshair-rule]
 - Close-ups of the bumper under a tailgate = Rear Bumper, not Tailgate. [photo-center-crosshair-rule]

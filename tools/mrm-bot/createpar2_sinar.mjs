@@ -15,7 +15,11 @@ async function createOne(ctx,PLATE){
  const SVhour=(n,hh)=>page.evaluate(({n,hh})=>{var s=document.querySelector('select[name='+n+']');if(!s){var t=document.querySelector('input[name='+n+']');if(!t)return 0;t.value=(hh.length>2?hh:hh+':00');t.dispatchEvent(new Event('change',{bubbles:true}));if(t.onblur)t.onblur();return 'txt';}var o=[...s.options].find(x=>new RegExp('^'+hh+':').test(x.text.trim()));if(!o)return 0;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return 1;},{n,hh});
  const log=[];
  try{
-  await page.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRclaim&fuseaction=dsp_clmreg&${SESS}`,{waitUntil:'domcontentloaded'});
+  // REUSE="PLATE=cid:ext": fill an EXISTING case's create form instead of a new one (spare Lonpac case, playbook 02; user 2026-11-12)
+  const RU=(process.env.REUSE||'').split(',').map(x=>x.split('=')).find(x=>x[0]===PLATE);
+  const RUQ=RU?`&caseid=${RU[1].split(':')[0]}&extid=${RU[1].split(':')[1]}`:'';
+  if(RU) log.push('reuse='+RU[1]);
+  await page.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRclaim&fuseaction=dsp_clmreg${RUQ}&${SESS}`,{waitUntil:'domcontentloaded'});
   await page.waitForTimeout(3000);
   await SVval('ddlbInsurer',D.insCOID); await page.waitForTimeout(2800);
   log.push('branch='+await SV('ddlbINSCOID',D.branchMatch||'HQ|Head')); await page.waitForTimeout(1500);
