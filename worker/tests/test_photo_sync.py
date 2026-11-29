@@ -106,13 +106,13 @@ def test_phase_a_unreadable_merimen_writes_nothing():
     assert m.writes == [] and rep.code == "unreadable" and not rep.ok
 
 
-def test_phase_a_retries_dropped_photos_then_gives_up_for_a_hand_fix():
+def test_phase_a_resends_dropped_photos_once_then_gives_up_for_a_hand_fix():
     def v(plan):
         return {"count": 2, "mismatch": 0, "missing": [2]}
 
     m = Fake(held=[], verify=v, land=lambda plan: [p["name"] for p in plan][:2] if len(plan) == 3 else [])
     rep = ps.phase_a({}, THREE, writes=True, merimen=m)
-    assert m.writes == ["upload:3:1", "upload:1:1", "upload:1:1"] and rep.code == "hand_fix"
+    assert m.writes == ["upload:3:1", "upload:1:1"] and rep.code == "hand_fix"  # ONE re-send round (playbook 06)
 
 
 def compare_fake(m):

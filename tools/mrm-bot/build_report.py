@@ -1,5 +1,5 @@
 # usage: python3 build_report.py <cases.json> <extract.json> <extmap.json> <out_report.json>
-import json,sys
+import json,re,sys
 C=json.load(open(sys.argv[1]));X=json.load(open(sys.argv[2]));E=json.load(open(sys.argv[3]))
 def dg(n):
     n=''.join(c for c in str(n) if c.isdigit())
@@ -22,15 +22,15 @@ for p,c in C.items():
     pc=af.get(t+"Postcode") or (af.get(o+"Postcode") if (af.get(t+"City") or "") and (af.get(o+"City") or "").lower()==(af.get(t+"City") or "").lower() else "") or ""  # same town only
     addr=(af.get(k+"Addr") or "-",af.get(t+"State") or "",af.get(t+"City") or "",pc)
     if not pc: print(p,"| check by hand: insured postcode missing")
+    if not (addr[1] and addr[2]): print(p,"| STOP: insured state/city missing in both the police report and the policy: report NOT built"); continue
     if k=="owner": print(p,"| check by hand: insured address from the policy (no street in the at-fault police report)")
     if t!=k: print(p,"| check by hand: insured town from the",("policy" if t=="owner" else "police report"))
-    if not (addr[1] and addr[2]): print(p,"| check by hand: insured state/city missing")
     drv={"name":af["driverName"],"nric":af["driverNric"],"idType":"NRIC","dob":idob,"gender":ig,"addr":addr[0],"state":addr[1],"city":addr[2],"postcode":addr[3],"phone":""}
     ins=dict(drv)
     if af.get("ownerNric"):
         od,og=dg(af["ownerNric"]);ins.update(name=af["ownerName"],nric=af["ownerNric"],dob=od,gender=og)
     # playbook 04: the odometer is READ from the dashboard photo (ve/xv "odo"), never made up from the year; 0 only when unreadable, said
-    odo=''.join(ch for ch in str(ve.get("odo") or xv.get("odo") or "") if ch.isdigit()).lstrip("0") or "0"
+    odo=''.join(ch for ch in re.sub(r"\.\d\b.*$","",str(ve.get("odo") or xv.get("odo") or "")) if ch.isdigit()).lstrip("0") or "0"  # whole km: a tenths digit is cut
     if odo=="0": print(p,"| check by hand: odometer 0 (no reading from the dashboard photo)")
     tm=c["insCOID"]=="72"
     R[p]={"cid":E[p]["cid"],"extid":E[p]["extid"],"TL":"No","adjFile":"EXT/"+E[p]["cid"]+"/TP","reserve":"10000.00","repdays":"25",

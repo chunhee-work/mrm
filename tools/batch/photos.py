@@ -70,7 +70,7 @@ def upload(b, plates):
             if k == len(names):
                 print(p, "already has every photo of the plan -> nothing to upload", flush=True); return k
             if k == 0 and not zero_ok:  # photos were there (or were just sent): a 0 now is a page that loaded badly, never "upload from 0"
-                print(p, "the photo list now reads 0 after photos were there: NOT uploaded, check by hand (playbook 06)", flush=True); return None
+                print(p, "the photo list now reads 0 after photos were there or were sent: NOT uploaded, check by hand (playbook 06)", flush=True); return None
             tail = [str(i) for i in range(k, len(names))]
             if k and ((mm.group(1).split(",") if mm else []) != tail or set(names[:k]) & set(names[k:])):
                 print(p, "photos already there are not a clean start of the plan: NOT uploaded, check by hand (playbook 06)", flush=True); return None
@@ -82,7 +82,7 @@ def upload(b, plates):
             if not any(x in o for x in LOGOUT) and "reading 'value'" not in o:
                 return True
             wait_login()
-            k = resume_point(False)
+            k = resume_point(frm == 0)  # a first upload that a logout stopped before anything landed may start from 0
             if k is None:
                 return False
             if k >= min(to, len(names)):  # all there after all: the checks below still run

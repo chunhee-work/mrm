@@ -157,7 +157,8 @@ def address_set(report: dict, policy: dict) -> tuple[dict, list[str]]:
     lacks. Street: the report's, else the policy's. Town (state, city, postcode): from the street's own source when it has state AND city,
     else from the other one. Each policy part is said on the case. Never a real street replaced by "-", never an empty town when one source has it."""
     has_street = lambda x: x["addr"] not in ("", "-")  # noqa: E731
-    has_town = lambda x: bool(x["state"] and x["city"] and not x["cityGuessed"])  # noqa: E731  a guessed city is no town
+    # a city read off the source's own street or postcode is its town; only the state-capital guess is no town
+    has_town = lambda x: bool(x["state"] and x["city"] and x["cityGuessed"] != "state")  # noqa: E731
     street = report if has_street(report) or not has_street(policy) else policy
     other = policy if street is report else report
     town = street if has_town(street) or not has_town(other) else other
@@ -259,7 +260,8 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     colour = _s(ex.get("colour")) or _s(veh.get("colour"))
     if not colour:
         raise SpecError("colour_unknown", "the car colour comes from the photos and is not stored yet")
-    odo = re.sub(r"[^0-9]", "", _s(str(ex.get("odometer") or veh.get("odometer") or ""))).lstrip("0")
+    # whole km: a tenths digit after a point ("169199.5", "169,199.5 km") is cut, never glued on (10x too large)
+    odo = re.sub(r"[^0-9]", "", re.sub(r"\.\d\b.*$", "", _s(str(ex.get("odometer") or veh.get("odometer") or "")))).lstrip("0")
     if not odo:  # playbook 04: 0 ONLY when the dashboard photo is really unreadable, and then a person looks (owner 2026-11-29, DCD4004)
         guessed.append("odometer 0 (no reading from the dashboard photo: check it)")
     pol = af.get("policy") or {}

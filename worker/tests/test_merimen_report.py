@@ -87,8 +87,15 @@ def test_dcd4004_owner_fixes_2026_11_29():
     guessed = dict(rep, state="Terengganu Darul Iman", city="Kuala Terengganu", postcode="20000", cityGuessed="state", pcGuessed="x")
     out, _n = address_set(guessed, dict(pol, state="Terengganu Darul Iman", city="Kemaman", postcode="24000"))
     assert (out["city"], out["postcode"]) == ("Kemaman", "24000")  # a guessed town never beats the policy's real one
+    # DCD4004: the town only inside the police report's street text is the report's town, never the policy's Cyberjaya
+    dcd = {"addr": "LOT 20673K TAMAN PERMINT PERDANA KG BATIN SEBERANG TAKIR, 21300 KUALA TERENGGANU, TERENGGANU", "state": "Terengganu Darul Iman",
+           "city": "Kuala Terengganu", "postcode": "21300", "cityGuessed": "postcode", "pcGuessed": ""}
+    out, _n = address_set(dcd, pol)
+    assert (out["city"], out["postcode"]) == ("Kuala Terengganu", "21300")
     D = build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, extras={"odometer": "169199"}, today=TODAY)
     assert D["veh"]["odo"] == "169199"
+    for raw in ("169199.5", "169,199.5 km", "169,199"):
+        assert build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, extras={"odometer": raw}, today=TODAY)["veh"]["odo"] == "169199"
 
 
 def test_report_stops_instead_of_guessing():

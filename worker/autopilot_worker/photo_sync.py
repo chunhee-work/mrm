@@ -323,7 +323,7 @@ def _upload(rep: PhotoReport, case: dict, plan: list[dict], merimen: MerimenPhot
     merimen.upload(case, rest, chunked(rest))
     resent = False
     have = _settled(merimen, case)
-    for _ in range(2):  # dropped photos: send the ones Merimen does not hold (playbook 06, up to 2 rounds)
+    for _ in range(1):  # dropped photos: ONE re-send round (playbook 06): a re-sent photo still landing would read short again and go twice
         if not have:
             # unreadable, or the known "0 photos" page blip read twice right after an upload: never a reason to send the whole set
             # again (that would double it); the check below reads again and stops for a person
