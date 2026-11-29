@@ -975,7 +975,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   const head = (
     // one raised card holds everything about this case: the cases, the case, its extra parts
     // in a line of the first page this bar stays at the top of the screen (under the phone's top bar) while the page scrolls the photos
-    <div ref={headRef} className={`shrink-0 pb-2.5 pt-2.5 max-sm:pb-2 max-sm:pt-2 ${embedded ? "sticky top-[60px] z-30 bg-panel lg:top-0 [[data-desk-scroll]_&]:top-0" : ""}`} data-testid="desk-head">
+    <div ref={headRef} className={`shrink-0 pb-2.5 pt-2.5 max-sm:pb-2 max-sm:pt-2 ${embedded ? "sticky top-[60px] z-30 bg-panel lg:top-0 [[data-desk-scroll]_&]:top-0 [[data-desk-scroll]_&]:-mx-2 [[data-desk-scroll]_&]:px-2 sm:[[data-desk-scroll]_&]:-mx-4 sm:[[data-desk-scroll]_&]:px-4" : ""}`} data-testid="desk-head">
       <div className="wrap max-sm:px-3">
         {st && !embedded && <div className="mb-2"><CaseSteps caseId={caseId} status={st.status} photos={st.photos.length} photosDone={st.done} here="photos" hint={false} /></div>}
         <div className={`rounded-[28px] bg-panel ${embedded ? "ring-1 ring-hairsoft" : ""}`}>
