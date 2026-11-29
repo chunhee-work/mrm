@@ -146,6 +146,9 @@ def write_batch(root: str, case: dict, data: dict, *, desk: list[dict], files: l
     b = os.path.join(root, str(case["id"]))
     for d in (plate, "data", "report", "db/names", "db/orders", "db/extras"):
         os.makedirs(os.path.join(b, d), exist_ok=True)
+    for f in os.listdir(os.path.join(b, plate)):  # a PDF the user removed on the site must not be uploaded by a later Phase A
+        if f.lower().endswith(".pdf"):
+            os.remove(os.path.join(b, plate, f))
     used: set[str] = set()
     for name, raw in list(files) + list(photos.items()):
         safe = os.path.basename(name)

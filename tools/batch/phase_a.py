@@ -20,6 +20,7 @@ from pick_model import pick
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 TEST = os.environ.get("TEST") == "1"
+WORKER = os.environ.get("MRM_WORKER") == "1"   # 2026-11-29 website worker: the Mac runs as before when this is not set
 T = {}
 
 
@@ -95,8 +96,9 @@ def main():
                 print(f"   {p}: {res['status']} {res.get('text')}  -> {ok}")
             else:
                 print(f"   {p}: {res['status']} {res.get('text')}" + ("" if res["status"] == "OK" else f"   top3 {res['top']}"))
-                # owner 2026-11-29: an UNSURE model is never a stop; the closest option of the family is taken and said (playbook 12 rule 9)
-                chosen = res["pick"] or res.get("closest")
+                # owner 2026-11-29 (website worker only, playbook 12 rule 9): an UNSURE model is never a stop; the closest option of the
+                # family is taken and said - but never over a model already chosen for this case (the Mac keeps its hand-set value)
+                chosen = res["pick"] or (res.get("closest") if WORKER and not v.get("modelValue") else None)
                 if chosen:
                     v["modelValue"] = chosen
                     if not res["pick"]:
@@ -139,16 +141,25 @@ def main():
             print(f"   {', '.join(old)}: already in ids.txt, not created again")
         todo = [p for p in plates if p not in have]
         if not todo: return
-        # 2026-11-29 (website worker): a run cut off after the submit leaves no ids.txt line, but the case is in the worklist -> never again
-        wl = safe("wl.mjs")
-        # under the website worker an EMPTY read also stops (a blank page prints nothing; the accounts always have open cases)
-        if not any(len(l.split()) == 3 for l in wl.splitlines()) and (re.search(r"Error|Timeout", wl) or os.environ.get("MRM_WORKER") == "1"):
-            print(f"   STOP: {', '.join(todo)} not created: the worklist could not be read ({wl.strip()[-80:]})"); sys.exit(1)
-        for l in wl.splitlines():
-            x = l.split()
-            if len(x) == 3 and x[0] in todo:
-                print(f"   {x[0]}: already in the worklist ({x[1]}), not created again"); todo.remove(x[0])
-        if not todo: return
+        if WORKER:
+            # 2026-11-29 (website worker): a run cut off after the submit leaves no ids.txt line, but the case is in the worklist ->
+            # never again. Only a case THIS batch submitted (create_submitted_<P>) is taken from the worklist, and only when the
+            # plate has one row: another open case of the same plate (another claim, another website case) is never taken over.
+            wl = safe("wl.mjs")
+            if not any(len(l.split()) == 3 for l in wl.splitlines()):   # a blank page prints nothing; the accounts always have open cases
+                print(f"   STOP: {', '.join(todo)} not created: the worklist could not be read ({wl.strip()[-80:]})"); sys.exit(1)
+            rows = {}
+            for l in wl.splitlines():
+                x = l.split()
+                if len(x) == 3: rows.setdefault(x[0], []).append(x[1])
+            for p in list(todo):
+                if p not in rows: continue
+                if os.path.exists(os.path.join(b, f"create_submitted_{p}")) and len(rows[p]) == 1:
+                    print(f"   {p}: already in the worklist ({rows[p][0]}), made by this batch, not created again"); todo.remove(p)
+                else:
+                    print(f"   STOP: {p} not created: the worklist already has an open case of this plate ({', '.join(rows[p])}) that this batch did not make, check by hand (playbook 02)")
+                    todo.remove(p); plates.remove(p)
+            if not todo: return
         # user 2026-11-12: Lonpac cases cannot be deleted; the spare case 22322366 (marked WRONG CASE, insurer Lonpac
         # Insurance Bhd (HQ), Sinar) is REUSED for the next Lonpac claim instead of creating a new one (playbook 02).
         lon = [p for p in todo if "lonpac" in str(data[p]["case"].get("insName", "")).lower()]
@@ -167,6 +178,8 @@ def main():
                 bad.append(l)
         if bad:
             print("   STOP: workshop not matched ->", bad); sys.exit(1)
+        if WORKER:
+            for p in todo: open(os.path.join(b, f"create_submitted_{p}"), "w").close()
         out = safe("createpar2_sinar.mjs", ",".join(todo), "session_base.txt", cf, "submit", timeout=2400)
         print("\n".join("   " + l for l in out.splitlines() if "=>" in l))
         # 2026-11-04: retry a failed create once at once (batch 9 TDG7387 failed then worked on a manual re-run, ~10 min lost).
@@ -183,9 +196,11 @@ def main():
         wl = safe("wl.mjs"); I = ids(os.path.join(b, "ids.txt")) if os.path.exists(os.path.join(b, "ids.txt")) else {}
         for l in wl.splitlines():
             x = l.split()
-            if len(x) == 3 and x[0] in plates:
+            # website worker: a worklist row is this case only when this batch submitted it (s3) - never another open case of the plate
+            if len(x) == 3 and x[0] in plates and not (WORKER and (x[0] in I or TEST or not os.path.exists(os.path.join(b, f"create_submitted_{x[0]}")))):
                 I[x[0]] = (x[1], x[2])
-        open(os.path.join(b, "ids.txt"), "w").write("".join(f"{p} {c} {e}\n" for p, (c, e) in I.items()))
+        if not (WORKER and TEST):   # a worker TEST run never leaves ids for a later live run to trust
+            open(os.path.join(b, "ids.txt"), "w").write("".join(f"{p} {c} {e}\n" for p, (c, e) in I.items()))
         miss = [p for p in plates if p not in I]
         if miss:
             print("   not in the worklist (create failed?):", miss)
@@ -207,7 +222,7 @@ def main():
 
     @step("6 rates + betterment")
     def s6():
-        if TEST:
+        if TEST and WORKER:
             print("   TEST: rates not saved"); return
         out = safe("disclabourpar.mjs", ",".join(ok), "session_base.txt", rf, timeout=1800)
         rep = json.load(open(rf))
@@ -222,7 +237,7 @@ def main():
 
     @step("7 narratives")
     def s7():
-        if TEST:
+        if TEST and WORKER:
             print("   TEST: narratives not saved"); return
         out = safe("narrpar.mjs", ",".join(ok), "session_base.txt", rf, timeout=1800)
         print("\n".join("   " + l for l in out.splitlines() if "VERIFY" in l or "STOP" in l or ": ERR " in l))

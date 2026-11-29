@@ -339,8 +339,12 @@ def test_a_put_back_phase_b_applies_the_same_plan_again_not_a_new_one(tmp_path, 
     mac_run.phase_b(b, "BNN6055", planner=planner, runner=runner)
     assert made == [1]
     open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bumper Front"}]')  # the user changed a name
-    mac_run.phase_b(b, "BNN6055", planner=planner, runner=runner)
-    assert made == [1, 1]
+    run = mac_run.phase_b(b, "BNN6055", planner=planner, runner=runner)
+    # the parts were already ticked for "Bonnet": a person removes what only it needed, then 完成 again plans the new names
+    assert made == [1] and not run.ok and "already ticked" in run.stops[-1]
+    calls = []
+    mac_run.phase_b(b, "BNN6055", planner=planner, runner=lambda cmd, env, t: (calls.append(cmd), (0, B_OK))[1])
+    assert made == [1, 1] and any("apply_plan" in " ".join(c) for c in calls)
 
 
 def test_live_phase_a_needs_the_report_saved_and_no_pink_fields(tmp_path):

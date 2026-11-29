@@ -246,6 +246,11 @@ def phase_a(batch: str, plate: str, *, account: str = "TC0607", test: bool = Fal
     return run
 
 
+def applied_mark(batch: str, plate: str) -> str:
+    """The names hash apply_plan.py last ran with, or that a person was asked to fix the estimate for (the stop below)."""
+    return os.path.join(batch, f"plan_applied_{plate}.txt")
+
+
 def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: bool = False, manager: str = "", adjuster: str = "",
             timeout: int = 7200, runner=_run) -> MacRun:
     """phase_b.py, then the planner (REVISE on the changed names, or the full plan when Phase A wrote none), then apply_plan.py.
@@ -267,6 +272,14 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
         # a put-back of the same Phase B (same final names): the plan already applied is used again, never a new one on top of it
         # (ticking only adds ticks and a manual row is skipped only on the same wording, so a second plan would add to the first)
         run.lines.append("Step 2 plan: the plan made for these names is used again")
+    elif not test and names and _read(applied_mark(batch, plate)) not in ("", names):
+        # the parts were already ticked for OTHER names (a second 完成 after a check stop, names changed during the run): ticking only
+        # adds and a plan made in full again would leave what only the old names needed on the estimate -> a person fixes it
+        run.stops.append(f"{plate}: the photo names changed after the parts were already ticked in Merimen: remove what the old names "
+                         f"needed by hand, then press 完成 again (playbook 07)")
+        with open(applied_mark(batch, plate), "w", encoding="utf-8") as f:
+            f.write(names)  # the next 完成 (a new press, after that hand fix) plans and ticks these names
+        return run
     else:
         ok, note = planner(batch, plate, out, test=test)
         run.lines.append(f"Step 2 plan: {note}"[:400])
@@ -279,6 +292,9 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
     if test:
         run.lines.append("TEST: the plan is not applied in Merimen")
         return run
+    if names:  # before the run: a run cut off half way has ticked some parts too
+        with open(applied_mark(batch, plate), "w", encoding="utf-8") as f:
+            f.write(names)
     code, out = runner([sys.executable, APPLY, plate], env, timeout)
     applied = parse("B", plate, code, out, batch, test=test)
     if applied.ok and os.environ.get("FINISH", "1") == "1":
