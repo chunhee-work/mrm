@@ -57,6 +57,10 @@ def upload(b, plates):
         if not m:
             print(p, "photo list unreadable: NOT uploaded, check by hand (playbook 06)", flush=True); return
         start = 0
+        if m.group(1) == "0":  # a page that loaded badly also reads 0: upload from 0 only when two reads agree on 0 (playbook 06)
+            z = re.search(r"photos (\d+)", settled() or "")
+            if not z or z.group(1) != "0":
+                print(p, "first read said 0 photos but a second read does not agree: NOT uploaded, run again", flush=True); return
         if m.group(1) != "0":   # 2026-11-04: never upload twice (batch 8 duplicated 3 cases)
             if os.environ.get("FORCE") != "1":
                 print(p, "already has", m.group(1), "photos -> skipped (FORCE=1 to resume after them)", flush=True); return
@@ -95,7 +99,13 @@ def upload(b, plates):
             for i in miss:
                 safe("uploadphotos.mjs", p, c, e, i, str(int(i) + 1), timeout=600)
             print(p, "re-uploaded missing photos", m.group(1), "(once; anything still short = hand fix)", flush=True)
-        print(p, safe("chkorder.mjs", p, c, e).strip().splitlines()[-1], flush=True)
+        last = settled()
+        print(p, (last or "photo list unreadable").splitlines()[-1], flush=True)
+        f = re.search(r"photos (\d+) plan (\d+)", last or "")
+        if f and int(f.group(1)) > int(f.group(2)):
+            print(p, "more photos than files: some are there twice, delete the copies by hand (same label + same size, playbook 06)", flush=True)
+        elif f and int(f.group(1)) < int(f.group(2)):
+            print(p, "photos still short: hand fix (playbook 06)", flush=True)
     par(one, plates)
     close_tabs_if_alone()
 

@@ -13,11 +13,18 @@ for p,c in C.items():
     af=c["atfault"];cl=c["client"];ac=c["acc"];ve=c["veh"];xv=X[p]["veh"]
     idob,ig=dg(af["driverNric"]);cdob,cg=dg(cl["nric"])
     dn=cl.get("driverName") or cl["name"];dnr=cl.get("driverNric") or cl["nric"];mdob,mg=dg(dnr)
-    addr=(af.get("ownerAddr") or "-",af.get("ownerState") or "Terengganu",af.get("ownerCity") or "-",af.get("ownerPostcode") or "")
+    # playbook 04 (owner 2026-11-29, DCD4004): Insured + Insured Driver take the at-fault DRIVER's police-report address; the policy's only when
+    # the police report gives no street (the whole set from one source, said in the output)
+    k="driver" if af.get("driverAddr") else "owner"
+    addr=(af.get(k+"Addr") or "-",af.get(k+"State") or "Terengganu",af.get(k+"City") or "-",af.get(k+"Postcode") or "")
+    if k=="owner": print(p,"| check by hand: insured address from the policy (no street in the at-fault police report)")
     drv={"name":af["driverName"],"nric":af["driverNric"],"idType":"NRIC","dob":idob,"gender":ig,"addr":addr[0],"state":addr[1],"city":addr[2],"postcode":addr[3],"phone":""}
     ins=dict(drv)
     if af.get("ownerNric"):
         od,og=dg(af["ownerNric"]);ins.update(name=af["ownerName"],nric=af["ownerNric"],dob=od,gender=og)
+    # playbook 04: the odometer is READ from the dashboard photo (ve/xv "odo"), never made up from the year; 0 only when unreadable, said
+    odo=''.join(ch for ch in str(ve.get("odo") or xv.get("odo") or "") if ch.isdigit()).lstrip("0") or "0"
+    if odo=="0": print(p,"| check by hand: odometer 0 (no reading from the dashboard photo)")
     tm=c["insCOID"]=="72"
     R[p]={"cid":E[p]["cid"],"extid":E[p]["extid"],"TL":"No","adjFile":"EXT/"+E[p]["cid"]+"/TP","reserve":"10000.00","repdays":"25",
      "inspectAt":"Bengkel Kereta Sinar Gemilang, Kemaman",
@@ -27,7 +34,7 @@ for p,c in C.items():
      "insured":ins,"insDriver":dict(drv,exp=ex(idob)),
      "claimant":{"isCompany":bool(cl.get("isCompany")),"name":cl["name"],"nric":cl["nric"],"dob":cdob,"gender":cg,"addr":cl["addr"],"state":cl["state"],"city":cl["city"],"postcode":cl["postcode"],"phone":cl["phone"]},
      "clmDriver":{"name":dn,"nric":dnr,"idType":"NRIC","dob":mdob,"gender":mg,"exp":ex(mdob)},
-     "veh":{"eng":ve["engine"],"jpjLogbook":"-","jpjReg":xv["regDate"],"manYear":ve["year"],"cc":ve["cc"],"assembly":"Locally Assembled","vehClass":"Private","colour":ve["colour"],"fuel":"Petrol","odo":str(min((2026-int(ve["year"]))*12000+8000,260000)),"body":xv["body"]},
+     "veh":{"eng":ve["engine"],"jpjLogbook":"-","jpjReg":xv["regDate"],"manYear":ve["year"],"cc":ve["cc"],"assembly":"Locally Assembled","vehClass":"Private","colour":ve["colour"],"fuel":"Petrol","odo":odo,"body":xv["body"]},
      "afplate":af["plate"],"impact":ac["impact"],"betterment":"","isCompanyInsured":False}
     if tm: R[p].update(damType="THIRD PARTY PROPERTY DAMAGE",lossSelect="Collision")
     print(p,"| insured",ins["name"],"| drv",drv["name"],"| tm" if tm else "")

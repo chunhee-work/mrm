@@ -194,12 +194,19 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     # never the policy's address (that one was Cyberjaya, the police report said Kuala Terengganu).
     # The whole set from ONE source (never half policy, half report): the report when it gives a street, else the policy when IT has one
     # (said on the case), else whatever the report gives
-    # the policy is used only when IT is complete (street, state, city): never a half-empty policy address with the report's parts filled in
-    from_report = ins_driver["addr"] not in ("", "-") or insured["addr"] in ("", "-") or not insured["state"] or not insured["city"]
+    # The policy is only the fallback when the police report gives no street; a policy street without its town keeps the street and takes
+    # the town from the report, said on the case (never a real street replaced by "-")
+    from_report = ins_driver["addr"] not in ("", "-") or insured["addr"] in ("", "-")
+    policy_addr_note = ""
     if from_report:
         for k in ("addr", "state", "city", "postcode", "cityGuessed", "pcGuessed"):
             insured[k] = ins_driver[k]
-    policy_addr_note = "" if from_report else "insured address from the policy (the at-fault police report gives no street)"
+    elif insured["state"] and insured["city"]:
+        policy_addr_note = "insured address from the policy (the at-fault police report gives no street)"
+    else:
+        for k in ("state", "city", "postcode", "cityGuessed", "pcGuessed"):
+            insured[k] = ins_driver[k]
+        policy_addr_note = "insured street from the policy, its town from the at-fault police report (the policy gives no town): check it"
     loss_state, loss_city = state_name(_s(police.get("loss_state"))), city_name(_s(police.get("loss_city")))
     loss_pc = (re.search(r"\b\d{5}\b", _s(police.get("loss_postcode"))) or [""])[0]
     loss_guessed = ""
