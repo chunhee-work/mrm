@@ -84,6 +84,10 @@ Kept as stops (they guard something that cannot be undone, they are not question
 - Docstrings that say "never a guessed direction / colour" (`report_spec.impact_of`, `jev_colour`) and the UNSURE note in `pick_model.py` are updated.
 - The worker's bundled playbook copies are refreshed by `node scripts/sync-playbook.mjs` (CI runs `--check`).
 
+### Addendum (owner decisions after rev 4, 2026-11-29; PR A)
+- **Family alias** (decision card «加进计划:自动对上»): `pick_model.family_alias(fam, first_word, make)` lets an RC family word that Merimen writes differently still count as the family, only in the four shapes of playbook 12 rule 23 (glued engine/code or missing hyphen, make glued in front, Mercedes class code, BMW series number). The family check also needs a word boundary, so "C" never matches "CLA-Class". Both copies (`worker/`, `tools/batch/`) stay the same. Measured on the 472 RC rows of playbook 12, each run against the make's full option list: `model_not_found` 16 → 1, right picks 318 → 331, wrong-family picks 6 → 2.
+- **Completion line** («yes do this» point 4): at the end of Phase A the case timeline gets the playbook 09 completion table as one line, `Done: Case ID … · Adjuster Report ✅ · Documents ✅ n · Photos ✅ n · Rates — · Narratives — · Betterment —` (`case_lines.completion_line`, `DriveResult.done`, `Outcome.summary` written as its own `case_events` row). `—` = not done by the worker yet (owned by #175).
+
 ## Tests
 - PR A: a `missing_data` stop becomes `pending_doc` and is not put back after a logout; `_pick_model` against the stand-in page (UNSURE picks `top[0]`, no problem; wrong family / empty list still a problem); prior never lifts a bracket-out option; tie → green → shorter; each stops-table row; impact tie rule; colour below 0.6 used; car-model line and timing suffix helpers; a pipeline test that a closest-model case runs on to the report, documents and photos.
 - PR B: one test per rule term; the golden corpus; the two-copies test.

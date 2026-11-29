@@ -270,3 +270,43 @@ def test_live_save_records_the_report_and_document_counts(monkeypatch):
     d._docs = lambda *a: DocReport(ok=True, code="", uploaded=5, skipped=2, planned=7)
     r = d.save("A", ())
     assert r.ok and r.done == {"report": True, "docs": 7}
+
+
+# --- addendum (owner 2026-11-29 decision card): an RC family written differently from Merimen's first word is still the family ---
+
+@pytest.mark.parametrize("fam,first,make", [
+    ("XV2.0I", "XV", "SUBARU"), ("SERENA2.0L", "Serena", "NISSAN"), ("GLC200-X253", "GLC", "MERCEDES-BENZ"), ("NPR81UKH", "NPR81", "ISUZU"),
+    ("CX5", "CX-5", "MAZDA"), ("MAZDA2", "2", "MAZDA"), ("E300", "E-Class", "MERCEDES-BENZ"), ("C", "C-Class", "MERCEDES-BENZ"),
+    ("C200-W205A", "C-Class", "MERCEDES-BENZ"), ("330E", "3-Series", "BMW"), ("320I", "3-Series", "BMW")])
+def test_family_alias_takes_the_four_shapes(fam, first, make):
+    from autopilot_worker.pick_model import family_alias
+    assert family_alias(fam, first, make)
+
+
+@pytest.mark.parametrize("fam,first", [("X50", "X5"), ("X5", "X50"), ("CITY", "Civic"), ("SAGAFL", "Saga"), ("GLC200", "G-Class"), ("3", "3-Series"), ("CXX", "CX-5")])
+def test_family_alias_never_joins_two_families(fam, first):
+    from autopilot_worker.pick_model import family_alias
+    assert not family_alias(fam, first, "")
+
+
+def test_a_330e_rc_takes_a_3_series_option_and_c_300_never_a_cla():
+    opts = {"BMW": [{"v": "1", "t": "3-Series 2012 To 2019 4 Dr Sal 2 330e M Sport 184Bhp (A) [02/17-02/19]", "c": "clsMTRModelLevel1"},
+                    {"v": "2", "t": "X5 5 DR SUV 3.0 xDrive45e (G05) (A) [18-]", "c": "clsMTRModelLevel1"}]}
+    r = pick(opts, {"make": "BMW", "rcModel": "BMW / BMW 330E", "cc": "1998", "transmission": "", "body": "", "jpjReg": "08/12/2017", "year": "2017"})
+    assert r["closest"] == "1"
+    opts = {"MERCEDES-BENZ": [{"v": "1", "t": "CLA-Class 2014 On 4 Dr Sal 2 CLA 45 AMG 360Bhp (A) [01/14-]", "c": "clsMTRModelLevel1"},
+                              {"v": "2", "t": "C-Class 2018 On 4 Dr Sal 2 C300 AMG Line 258Bhp (A) [11/18-]", "c": "clsMTRModelLevel1"}]}
+    r = pick(opts, {"make": "MERCEDES-BENZ", "rcModel": "MERCEDES-BENZ / C 300", "cc": "1991", "transmission": "", "body": "", "jpjReg": "18/09/2020", "year": "2020"})
+    assert r["closest"] == "2"
+
+
+def test_the_two_family_alias_copies_are_the_same():
+    import inspect
+    import importlib.util
+    from pathlib import Path
+    from autopilot_worker import pick_model as w
+
+    spec = importlib.util.spec_from_file_location("tb_pick", Path(__file__).resolve().parents[2] / "tools/batch/pick_model.py")
+    t = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(t)
+    assert inspect.getsource(w.family_alias) == inspect.getsource(t.family_alias)

@@ -32,6 +32,35 @@ def bracket(t):
     return s, e
 
 
+def family_alias(fam, first, make=""):
+    """Plan #178 §1 (owner 2026-11-29): the RC family word written differently from Merimen's first word is still the family.
+    `fam` = the RC family word, `first` = the option's first word. Only these four shapes, nothing guessed beyond them:
+    glued engine or code after the name (XV2.0I -> XV, SERENA2.0L -> Serena, GLC200-X253 -> GLC, NPR81UKH -> NPR81) or a missing
+    hyphen (CX5 -> CX-5); the make glued in front (MAZDA2 -> 2); a Mercedes class code (E300, C 300, C200-W205A -> E-/C-Class);
+    a BMW series number (330E, 320I -> 3-Series)."""
+    f, w = fam.upper().replace("-", ""), first.upper()
+    if not f or not w:
+        return False
+    m = re.match(r"^([A-Z])-CLASS$", w)
+    if m:
+        return bool(re.match(rf"^{m.group(1)}(?:\d|$)", f))
+    m = re.match(r"^(\d)-SERIES$", w)
+    if m:
+        return bool(re.match(rf"^{m.group(1)}\d\d", f))
+    mk = re.sub(r"[^A-Z]", "", make.upper())
+    if mk and f.startswith(mk) and f[len(mk):] == w.replace("-", ""):
+        return True
+    w = w.replace("-", "")
+    if len(w) < 2 or not f.startswith(w):
+        return False
+    if len(f) == len(w):
+        return True
+    nxt = f[len(w)]
+    if w[-1].isdigit():  # NPR81UKH -> NPR81, but X50 is never X5
+        return not nxt.isdigit()
+    return not nxt.isalpha()  # XV2.0I -> XV, but SAGAFL is never SAGA
+
+
 def score(opt, c):
     t = opt["t"]; T = t.upper(); sc = 0.0; why = []
     rc = re.sub(r"^[A-Z][A-Z\-]*(?: [A-Z][A-Z\-]*)?\s*/\s*", "", c["rcModel"].upper())   # drop "PERODUA / ", "MERCEDES-BENZ / ", "LAND ROVER / "
@@ -39,7 +68,7 @@ def score(opt, c):
     fam = rct[0] if rct else ""
     while fam in ("MAZDA", "TOYOTA", "HONDA", "PROTON", "PERODUA", "MINI", "BMW", "NISSAN", "MITSUBISHI") and len(rct) > 1:   # "BMW / MINI COOPER S" -> COOPER
         rct = rct[1:]; fam = rct[0]
-    if not T.startswith(fam.replace("-", "-")) and fam not in T.split()[0:2]:
+    if not re.match(re.escape(fam) + r"(?![A-Z])", T) and fam not in T.split()[0:2] and not family_alias(fam, T.split()[0] if T.split() else "", c["make"]):
         return -99, ["family"]
     sc += 10; why.append("family")
     # engine size

@@ -150,6 +150,12 @@ Read with playbook 02 "Vehicle model" before every create. **The RC always wins*
     - Diesel → the D option. Petrol xDrive20i ≠ diesel xDrive20d.
     - Turbo 1.5 TGDI ≠ 1.8.
 22. **Local assembly vs CBU** ("PEMASANGAN TEMPATAN" on the RC): choose the locally assembled (CKD) option and bracket for BMW and Mercedes, not the imported CBU line.
+23. **The RC family word written differently from Merimen's is still the same family** (owner 2026-11-29). Only these shapes:
+    - engine or code glued to the name: XV2.0I → XV, SERENA2.0L → Serena, GLC200-X253 → GLC, NPR81UKH → NPR81; a missing hyphen: CX5 → CX-5
+    - the make glued in front: MAZDA2 → 2
+    - a Mercedes class code: E300, C 300, C200-W205A → E-Class / C-Class (never CLA-Class for "C")
+    - a BMW series number: 330E, 320I → 3-Series
+    Two different families never join: X50 is not X5, City is not Civic.
 
 ## All RCs read → model chosen in the case
 ### TC0607
