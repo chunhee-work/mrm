@@ -37,3 +37,29 @@ def took(seconds: float) -> str:
     """` (41 s)` / ` (2 min 05 s)`: how long one step took, added to the end of its timeline line."""
     s = max(0, int(round(seconds)))
     return f" ({s} s)" if s < 60 else f" ({s // 60} min {s % 60:02d} s)"
+
+
+def completion_line(case_id, done: dict | None, photos=None) -> str:
+    """Playbook 09 completion table as one line, at the end of Phase A:
+    `Done: Case ID 123 · Adjuster Report ✅ · Documents ✅ 7 · Photos ✅ 24 · Rates — · Narratives — · Betterment —`.
+    ✅ done, ❌ not done, — not done by the worker (yet). `done` = DriveResult.done: {"report": bool, "docs": int, ...};
+    `photos` = the photo step's report (upload / relabel counts), or None."""
+    d = done or {}
+
+    def mark(key):
+        if key not in d:
+            return "—"
+        v = d[key]
+        if isinstance(v, bool):
+            return "✅" if v else "❌"
+        return f"✅ {v}" if v else "❌"
+
+    if photos is None:
+        ph = "—"
+    else:
+        n = int(getattr(photos, "upload", 0) or 0) + int(getattr(photos, "relabel", 0) or 0)
+        ok = bool(getattr(photos, "ok", True))
+        ph = (f"✅ {n}" if n else "✅") if ok else "❌"
+    bits = [f"Case ID {case_id}" if case_id else "Case ID —", f"Adjuster Report {mark('report')}", f"Documents {mark('docs')}",
+            f"Photos {ph}", f"Rates {mark('rates')}", f"Narratives {mark('narratives')}", f"Betterment {mark('betterment')}"]
+    return "Done: " + " · ".join(bits)

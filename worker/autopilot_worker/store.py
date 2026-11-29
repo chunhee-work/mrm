@@ -408,6 +408,11 @@ class PgRepo:
                 "INSERT INTO case_events (case_id, step, message) SELECT %s, %s, %s WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + ")",
                 (job["case_id"], job["step"], outcome.event[:400], job["case_id"]) + final_args,
             ))
+        if outcome.summary:  # the playbook 09 completion line: its own row, under the same final-state check as `event`
+            st.append((
+                "INSERT INTO case_events (case_id, step, message) SELECT %s, %s, %s WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + ")",
+                (job["case_id"], job["step"], outcome.summary[:400], job["case_id"]) + final_args,
+            ))
         if gave_up:
             st.append((
                 "INSERT INTO case_events (case_id, step, message) SELECT %s, %s, %s WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s)",

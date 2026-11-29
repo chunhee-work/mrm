@@ -230,3 +230,43 @@ def test_the_live_create_line_carries_the_car_model_and_its_seconds():
     r = run_create_step(c, profile=lambda: PROFILE, workshop=lambda lock: WORKSHOP, page_for=lambda o: object(), live=True, factory=Run)
     assert r.ok and "Car model: Registration Date 📅 24/11/2015" in r.line and "closest match (history); also close: x" in r.line
     assert re.search(r"\(\d+ s\)$", r.line)
+
+
+# --- addendum (owner 2026-11-29, "yes do this" point 4): the playbook 09 completion table on the case page ---
+
+def test_completion_line_marks_each_playbook_09_column():
+    from types import SimpleNamespace
+    from autopilot_worker.case_lines import completion_line
+
+    ph = SimpleNamespace(upload=20, relabel=4, ok=True)
+    assert completion_line("22322999", {"report": True, "docs": 7}, ph) == \
+        "Done: Case ID 22322999 · Adjuster Report ✅ · Documents ✅ 7 · Photos ✅ 24 · Rates — · Narratives — · Betterment —"
+    line = completion_line(None, {"report": False, "docs": 0}, SimpleNamespace(upload=0, relabel=0, ok=False))
+    assert "Case ID —" in line and "Adjuster Report ❌" in line and "Documents ❌" in line and "Photos ❌" in line
+    assert completion_line("1", {}, None).count("—") == 6  # nothing known: never a ✅ it did not see
+
+
+def test_phase_a_writes_the_completion_line_as_its_own_row():
+    from test_create_step import D, case
+
+    saved = DriveResult(ok=True, case_id="22322999", ext_id="9800111", partial=True, done={"report": True, "docs": 6})
+    o = run_phase("A", case(), writes=True, driver=D(save=saved))
+    assert o.summary.startswith("Done: Case ID 22322999 · Adjuster Report ✅ · Documents ✅ 6")
+    o = run_phase("A", case(status="phase_a", merimen_caseid="22322999"), writes=True, driver=D(save=saved))
+    assert o.summary and "Case ID 22322999" in o.summary  # a run that finds the case made still reports what is done
+
+
+def test_live_save_records_the_report_and_document_counts(monkeypatch):
+    from autopilot_worker.__main__ import _CdpDriver
+    from autopilot_worker.merimen_docs import DocReport
+
+    for k, v in (("MERIMEN_WRITES", "on"), ("WORKER_SUBMIT", "on")):
+        monkeypatch.setenv(k, v)
+    monkeypatch.delenv("MERIMEN_DRYRUN", raising=False)
+    d = _CdpDriver("x.mjs")
+    d._create = lambda live: DriveResult(ok=True, case_id="22322999", ext_id="9800111", partial=True)
+    d._report = lambda live, cid, ext: (True, False, "Adjuster Report saved")
+    d.case = {"id": "c1"}
+    d._docs = lambda *a: DocReport(ok=True, code="", uploaded=5, skipped=2, planned=7)
+    r = d.save("A", ())
+    assert r.ok and r.done == {"report": True, "docs": 7}

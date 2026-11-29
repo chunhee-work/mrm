@@ -205,11 +205,13 @@ class _CdpDriver(Driver):
                 ok, retry, line = self._report(True, res.case_id, res.ext_id)  # step 2: the Adjuster Report (playbook order: before documents)
                 line += took(time.monotonic() - t0)  # the seconds of this step only (speed doc §4)
                 res.line = ((res.line + "; ") if res.line else "") + line
+                res.done["report"] = bool(ok)
                 if not ok:  # the case number is already stored: the next run skips the create and starts at the report
                     return DriveResult(ok=False, fatal=not retry, error="report", line=res.line, case_id=res.case_id, ext_id=res.ext_id)
                 t0 = time.monotonic()
                 d = self._docs(True, res.case_id, res.ext_id)  # step 2: the documents (skips what Merimen already has)
                 res.line = ((res.line + "; ") if res.line else "") + d.line() + took(time.monotonic() - t0)
+                res.done["docs"] = (d.uploaded + d.skipped) if d.ok else 0
                 if not d.ok and d.uploaded > 0:
                     # stopped after some documents went up (a logout too, whatever code it shows): never guess which are missing and
                     # never go on to the photos as if the set were complete, a person looks (playbook 06). Checked first: a re-login

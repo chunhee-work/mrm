@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 from . import learning, photo_sync, step2_run
 from .photos import ModelError
-from .case_lines import took
+from .case_lines import completion_line, took
 from .plan import plan_case, steps_for
 
 
@@ -24,6 +24,7 @@ class DriveResult:
     line: str | None = None  # one English line for the case's timeline: why it stopped, or what the dry run checked
     partial: bool = False  # saved, but only the first step of the phase is automated (the case was created; the rest is not ported yet)
     pending_doc: str | None = None  # the bundle lacks a document the step needs: the case waits for the user to upload it (owner 2026-11-29)
+    done: dict = field(default_factory=dict)  # what Phase A finished, for the playbook 09 completion line: {"report": bool, "docs": int}
 
 
 class _NoMerimenPhotos:
@@ -105,6 +106,7 @@ class Outcome:
     # same transaction as the write, so a name changed after the last check cannot be carried on to checks)
     require_snapshot: str | None = None
     extra_events: list[str] | None = None  # Jev page-check lines (step jev_check); each written once per case, never makes a job fail
+    summary: str | None = None  # the playbook 09 completion line, written as its own timeline row after `event`
     stale_event: str | None = None  # with require_snapshot: written instead of `event` when 完成 or the names changed meanwhile
     # Merimen logged the worker out during the job (owner 2026-11-28): put back WITHOUT using a try, the session marked for a re-login;
     # the job then goes on from where it stopped (every step skips what Merimen already has). Set only by loop.session_lost_outcome
@@ -259,18 +261,19 @@ def run_phase(phase: str, case: dict, *, writes: bool, driver: Driver) -> Outcom
                 return stop
         photo_note = f" {ln(rep)}" if rep and (rep.photos or not rep.ok) else ""
         tail = ""
+        summary = completion_line(saved.case_id or case.get("merimen_caseid"), saved.done, rep)
         if existed:
             # a case still in Phase A (the run that made it was cut off, e.g. Merimen logged out after the create): it moves on as
             # after a first create; a case already further along keeps its status
             moves = case.get("status") == "phase_a"
             nxt = ("phase_b" if case.get("photos_done_at") else "waiting_user") if moves else None
             return _o("done", event=f"The case already exists in Merimen, nothing was made again. {saved.line or ''}{photo_note}{tail}".strip()[:400],
-                      partial=True, photo_log=_log(rep), case_status=nxt, enqueue=(["phase_b"] if nxt == "phase_b" else []))
+                      partial=True, photo_log=_log(rep), case_status=nxt, enqueue=(["phase_b"] if nxt == "phase_b" else []), summary=summary)
         return _o(
             "done", case_status=("phase_b" if case.get("photos_done_at") else "waiting_user"), partial=True,
             enqueue=(["phase_b"] if case.get("photos_done_at") else []),  # 完成 was already pressed: Phase B still gets its turn
             event=("Case created in Merimen. " + (f"{saved.line}. " if saved.line else "") + photo_note.strip() + tail)[:400],
-            merimen_caseid=saved.case_id, merimen_extid=saved.ext_id, browser_minutes=saved.minutes, photo_log=_log(rep),
+            merimen_caseid=saved.case_id, merimen_extid=saved.ext_id, browser_minutes=saved.minutes, photo_log=_log(rep), summary=summary,
         )
     if phase == "A":
         if desk is not None:
