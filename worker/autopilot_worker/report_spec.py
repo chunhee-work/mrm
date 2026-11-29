@@ -192,10 +192,13 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     # playbook 04 (owner 2026-11-29, DCD4004): the Insured AND the Insured Driver take the address of the at-fault DRIVER's police report,
     # never the policy's address (that one was Cyberjaya, the police report said Kuala Terengganu). The owner's (policy) address is only
     # the fallback when the driver's report gave none.
-    from_report = any(ins_driver[k] not in ("", "-") for k in ("addr", "state", "city", "postcode"))
-    if from_report:  # any address part in the driver's report: the whole set comes from it (never half policy, half report)
+    # the whole set from ONE source (never half policy, half report): the report when it gives a street, else the policy when IT has one
+    # (said on the case), else whatever the report gives
+    from_report = ins_driver["addr"] not in ("", "-") or insured["addr"] in ("", "-")
+    if from_report:
         for k in ("addr", "state", "city", "postcode", "cityGuessed", "pcGuessed"):
             insured[k] = ins_driver[k]
+    policy_addr_note = "" if from_report else "insured address from the policy (the at-fault police report gives no street)"
     for k in ("addr", "state", "city", "postcode"):
         if insured[k] in ("", "-"):
             insured[k] = ins_driver[k]
@@ -208,6 +211,8 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
         loss_city, loss_state, loss_guessed = guess_city(postcode=loss_pc, state=loss_state, address=_s(police.get("place")))
     parties = [("at-fault driver", ins_driver)] + ([] if from_report else [("insured", insured)]) + [("claimant", claimant), ("claimant driver", clm_driver)]
     guessed = [f"{who} city {p['city']} (from the {p['cityGuessed']})" for who, p in parties if p.get("cityGuessed")]
+    if policy_addr_note:
+        guessed.append(policy_addr_note)
     if loss_guessed:
         guessed.append(f"accident city {loss_city} (from the {loss_guessed})")
     if not loss_pc and loss_city:  # DCD4004: "KM 362.8 LPT2", Dungun, no postcode; Merimen refuses an empty sleAPcode

@@ -113,7 +113,17 @@ def test_only_asked_fields_come_back_and_a_failed_fetch_is_asked_again():
     jev_colour._cache.clear()
     j = OdoJev(list("991961"))
     desk = ODO_DESK
-    jev_colour._cache["o10"] = {"colour": "Silver"}
+    jev_colour._cache["o10"] = {("colour", "b/2.jpg"): "Silver"}
     assert jev_colour.read(j, {"id": "o10", "desk": desk}, lambda p: None, want=("odometer",)) == {}  # empty fetch: not kept
-    assert "odometer" not in jev_colour._cache["o10"]
+    assert ("odometer", "b/odo.jpg") not in jev_colour._cache["o10"]
     assert jev_colour.read(j, {"id": "o10", "desk": desk}, lambda p: jpg(), want=("odometer",)) == {"odometer": "169199"}  # no colour back
+
+
+def test_a_dashboard_photo_renamed_later_is_asked_again():
+    jev_colour._cache.clear()
+    j = OdoJev(list("991961"), check=0.1)
+    first = [{"id": 1, "final_name": "Dashboard", "blob_path": "b/dash.jpg"}]
+    assert jev_colour.read(j, {"id": "o11", "desk": first}, lambda p: jpg(), want=("odometer",)) == {}
+    j.check = 0.95
+    later = first + [{"id": 2, "final_name": "Odometer Reading", "blob_path": "b/odo.jpg"}]
+    assert jev_colour.read(j, {"id": "o11", "desk": later}, lambda p: jpg(), want=("odometer",)) == {"odometer": "169199"}

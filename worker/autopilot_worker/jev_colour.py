@@ -105,35 +105,39 @@ def _asset(jpg: bytes) -> tuple[str, dict]:
 
 
 def read(jev: Jev | None, case: dict, fetch, *, want: tuple[str, ...] = ("colour", "odometer")) -> dict:
-    """{"colour": "Silver", "odometer": "169199"}: only fields in `want`, each only when read with confidence. Per field, only a real Jev
-    answer is kept for this process (sure or not); no photo, an empty fetch or an error is asked again next time."""
+    """{"colour": "Silver", "odometer": "169199"}: only fields in `want`, each only when read with confidence. Per field and per PHOTO, only
+    a real Jev answer is kept for this process (sure or not): another photo (renamed on the desk) is asked again, and no photo, an empty
+    fetch or an error is asked again next time."""
     cid = str(case.get("id") or "")
-    kept = _cache.get(cid, {}) if cid else {}
-    if jev is None:
-        return {f: kept[f] for f in want if kept.get(f)}
+    kept = _cache.setdefault(cid, {}) if cid else {}
     over, dash = pick_photos(case.get("desk") or [])
-    answered: dict = {}
-    if "odometer" in want and "odometer" not in kept and dash:
+    src = {"odometer": dash, "colour": over}
+    have: dict = {}
+    for f in want:
+        d = src.get(f)
+        k = (f, (d or {}).get("blob_path"))
+        if d and k in kept:
+            have[f] = kept[k]
+            continue
+        if jev is None or not d:
+            continue
         try:
-            raw = fetch(dash["blob_path"])
-            if raw:
-                answered["odometer"] = read_odometer(jev, raw, cid)
-        except Exception:  # noqa: BLE001  (the odometer then goes in as 0 with "check by hand"; asked again next time)
-            pass
-    if "colour" in want and "colour" not in kept and over:
-        try:
-            raw = fetch(over["blob_path"])
-            if raw:
+            raw = fetch(d["blob_path"])
+            if not raw:
+                continue
+            if f == "odometer":
+                val = read_odometer(jev, raw, cid)
+            else:
                 ref, assets = _asset(_small_jpg(raw))
                 ans = jev.ask({"photo": ref}, {"colour": {"type": "choice", "criteria": COLOURS,
                                                           "instructions": "`photo` shows a car from a motor claim. What is the main body colour of the car?"}},
                               purpose="photo_colour", case_id=cid or None, assets=assets, model=MODEL).get("answers") or {}
                 a = ans.get("colour") or {}
                 sure = a.get("choice") in COLOURS and isinstance(a.get("confidence"), (int, float)) and a["confidence"] >= MIN_CONF
-                answered["colour"] = a["choice"] if sure else None
-        except Exception:  # noqa: BLE001  (nothing here may stop a case: the report then stops at colour_unknown for a person)
-            pass
-    if cid and answered:
-        _cache.setdefault(cid, {}).update(answered)
-    have = {**kept, **answered}
-    return {f: have[f] for f in want if have.get(f)}
+                val = a["choice"] if sure else None
+        except Exception:  # noqa: BLE001  (nothing here may stop a case: colour_unknown / odometer 0 + check by hand; asked again next time)
+            continue
+        if cid:
+            kept[k] = val
+        have[f] = val
+    return {f: v for f, v in have.items() if v}

@@ -254,6 +254,16 @@ def _checked(check: dict) -> dict:
     return check
 
 
+def _one_way(names: list[str], have: list[str]) -> bool:
+    """`have` fits the plan, in order with photos left out, in exactly ONE way (counted up to 2)."""
+    ways = [1] + [0] * len(have)  # ways[j]: ways to place have[:j] in the names seen so far
+    for n in names:
+        for j in range(len(have), 0, -1):
+            if have[j - 1] == n:
+                ways[j] = min(2, ways[j] + ways[j - 1])
+    return ways[len(have)] == 1
+
+
 def still_to_send(plan: list[dict], have: list[str]) -> list[dict] | None:
     """The planned photos Merimen does NOT hold yet, from the captions it holds now (owner 2026-11-29, DCD4004: 7 photos went up twice).
     The normal case: Merimen holds the first k photos in order -> exactly plan[k:] (resume from that index). Captions in another order:
@@ -266,9 +276,9 @@ def still_to_send(plan: list[dict], have: list[str]) -> list[dict] | None:
     if len(have) > len(plan):
         return None
     need, got = Counter(names), Counter(have)
-    if have == names[:len(have)] and all(got[n] == need[n] for n in got if need[n] > 1):
-        # a name the plan uses twice proves nothing about WHICH copy is there: the prefix counts only when every such name is
-        # complete in it (plan [X, Lock, Lock, Y] with [X, Lock] held: #1 or #2? a person looks, never a second copy of one)
+    if have == names[:len(have)] and _one_way(names, have):
+        # photos go up in plan order, so the captions held are the first k photos unless they ALSO read as another in-order pick of
+        # the plan (plan [X, Lock, Lock, Y] with [X, Lock] held: #1 or #2? a person looks, never a second copy of one)
         return plan[len(have):]
     if any(got[n] > need[n] for n in got):
         return None
@@ -311,6 +321,7 @@ def _upload(rep: PhotoReport, case: dict, plan: list[dict], merimen: MerimenPhot
         return rep
     rest = plan[start:]
     merimen.upload(case, rest, chunked(rest))
+    resent = False
     have = _settled(merimen, case)
     for _ in range(2):  # dropped photos: send the ones Merimen does not hold (playbook 06, up to 2 rounds)
         if not have:
@@ -325,11 +336,13 @@ def _upload(rep: PhotoReport, case: dict, plan: list[dict], merimen: MerimenPhot
             rep.action, rep.note, rep.code = "refused", "the case changed during the upload", "undone"
             return rep
         merimen.upload(case, todo, chunked(todo))
+        resent = True
         have = _settled(merimen, case)  # the check (and the next round) work only from a list that stopped moving
     check = _checked(merimen.verify(case, plan))
-    if check.get("count") == len(plan) and check.get("mismatch") and have and sorted(have) == sorted(p["name"] for p in plan) \
-            and len(set(have)) == len(have):
-        # every photo is there once, only a re-sent one landed at the end: Phase B puts the order right (matched by label, `heal`)
+    if rep.phase == "A" and resent and check.get("count") == len(plan) and check.get("mismatch") and have \
+            and sorted(have) == sorted(p["name"] for p in plan) and len(set(have)) == len(have):
+        # Phase A only: every photo is there once, only a re-sent one landed at the end; Phase B puts the order right (`heal`).
+        # A Phase B upload has no later step to reorder it, so it stops for a person as before
         rep.note = "a dropped photo was sent again and sits at the end: Phase B fixes the order"
         return rep
     if check.get("count") != len(plan) or check.get("mismatch"):

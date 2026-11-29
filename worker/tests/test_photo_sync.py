@@ -150,6 +150,8 @@ def test_a_retry_with_photos_out_of_order_sends_only_the_missing_unique_ones():
     four = [{"id": 1, "name": "X"}, {"id": 2, "name": "Lock"}, {"id": 3, "name": "Lock"}, {"id": 4, "name": "Y"}]
     assert ps.still_to_send(four, ["X", "Lock"]) is None  # a prefix that holds only one of two same-name photos: #1 or #2?
     assert ps.still_to_send(four, ["X", "Lock", "Lock"]) == four[3:]  # both copies there: the prefix counts
+    apart = [{"id": 1, "name": "X"}, {"id": 2, "name": "Lock"}, {"id": 3, "name": "Y"}, {"id": 4, "name": "Lock"}]
+    assert ps.still_to_send(apart, ["X", "Lock", "Y"]) == apart[3:]  # the second Lock comes after Y: only the first can be there
 
 
 def test_an_empty_list_read_after_an_upload_never_sends_the_set_again():
@@ -576,3 +578,18 @@ def test_a_resent_photo_at_the_end_is_left_for_phase_b_to_reorder():
     m._verify = compare_fake(m)
     rep = ps.phase_a({}, THREE, writes=True, merimen=m)
     assert m.writes == ["upload:3:1", "upload:1:1"] and rep.ok and "Phase B" in rep.note and m.held == ["Front Bumper", "Grille", "Bonnet"]
+
+
+def test_a_phase_b_upload_with_a_photo_at_the_end_still_stops():
+    m = Fake(held=[], land=lambda plan: [p["name"] for p in plan if p["name"] != "Bonnet"] if len(plan) == 3 else [p["name"] for p in plan])
+    m._verify = compare_fake(m)
+    rep = ps.PhotoReport("B", "live", "upload", photos=a_plan(THREE))
+    out = ps._upload(rep, {}, a_plan(THREE), m, lambda: True)
+    assert out.code == "hand_fix"  # no later Phase B to reorder it
+
+
+def test_order_only_wrong_without_a_resend_is_not_called_a_resend():
+    m = Fake(held=[], land=lambda plan: [p["name"] for p in reversed(plan)])
+    m._verify = compare_fake(m)
+    rep = ps.phase_a({}, THREE, writes=True, merimen=m)
+    assert rep.code == "hand_fix" and m.writes == ["upload:3:1"]

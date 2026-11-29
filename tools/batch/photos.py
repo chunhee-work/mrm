@@ -6,7 +6,7 @@
 
 <batch_dir> holds <PLATE>/ (original photos), meta.json {PLATE: "<Merimen model text>"}, ids.txt (PLATE cid ext), report/ (case_report output).
 """
-import re, json, os, subprocess, sys
+import re, json, os, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mrm import safe, par, ids, wait_login, close_tabs_if_alone
@@ -41,8 +41,22 @@ def upload(b, plates):
             print(p, "already has", m.group(1), "photos -> skipped (FORCE=1 to upload anyway)", flush=True); return
         safe("uploadphotos.mjs", p, c, e, "0", "999", timeout=3600)
         # 2026-11-04: re-upload photos Merimen dropped (batch 9: SYG7166 #3, VFT4204 #4 #19 found by hand); Phase B relabel puts them in order
+        # 2026-11-29 (DCD4004: 7 photos up twice): never re-upload from a list that is still landing. Wait, read chkorder until two
+        # reads agree, and only then re-upload the MISSING positions of THAT read; a list that never settles stops for a hand fix
+        def settled():
+            last = None
+            for _ in range(4):
+                time.sleep(10)
+                out = safe("chkorder.mjs", p, c, e)
+                if out == last:
+                    return out
+                last = out
+            return None
         for _ in range(2):
-            out = safe("chkorder.mjs", p, c, e)
+            out = settled()
+            if out is None:
+                print(p, "photo list still moving: NOT re-uploaded, check by hand (playbook 06)", flush=True)
+                break
             m = re.search(r"MISSING ([\d,]+)", out)
             if not m:
                 break
