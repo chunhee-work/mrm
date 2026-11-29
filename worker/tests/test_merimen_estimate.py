@@ -318,3 +318,38 @@ def test_the_miscellaneous_tab_is_opened_before_the_paint_edit(browser):  # noqa
     assert r.ok, r.line()
     assert r.paint == "Paint Manufacturer: anything" and _stored(ctx)["man"] == "anything"
     ctx.close()
+
+
+RATES_HTML = SAVE_SPAN + """<input name=PARTDISCPC value=""><input name=SPCDISCPC value="">
+<a href="#" onclick="window.tab = 'labour'; return false;">Labour</a>
+<input name=LRPRATE value=""><input name=LMTRATE value=""><input name=LPNRATE value=""><input name=LPARATE value="">
+<script>for (const kv of JSON.parse(localStorage.getItem('R') || '[]')) { const [n, v] = kv.split('='); document.querySelector('[name=' + n + ']').value = v; }</script>"""
+RATES_GATE = ("const pd = document.querySelector('[name=PARTDISCPC]'); if (!pd.value) { document.body.insertAdjacentHTML('beforeend', "
+              "'<div>Std Parts Discount (%) must be specified.</div>'); return; } "
+              "localStorage.setItem('R', JSON.stringify([...document.querySelectorAll('[name$=DISCPC],[name$=RATE]')].map(e => e.name + '=' + e.value)));")
+
+
+def test_rates_are_set_first_so_merimen_keeps_the_save(browser):  # noqa: F811
+    # NCH5773 2026-11-29: "Std Parts Discount (%) must be specified." refused every Save; playbook 05 rates go in first
+    ctx, base, _ = site(browser, ["Bumper Rear Cover", "Tail Lamp LH"], savebtn=RATES_HTML, skip=RATES_GATE)
+    r = MerimenEstimate(lambda: base, timeout_scale=0.05).fill(CASE)
+    assert r.ok, r.line()
+    assert "PARTDISCPC=set" in r.rates and "LPARATE=set" in r.rates
+    p = ctx.new_page()
+    p.goto("https://www.merimen.com.my/claims/index.cfm?fusebox=x")
+    saved = p.evaluate("() => JSON.parse(localStorage.getItem('R') || '[]')")
+    p.close()
+    assert saved == ["PARTDISCPC=10", "SPCDISCPC=0", "LRPRATE=30", "LMTRATE=30", "LPNRATE=30", "LPARATE=30"]
+    assert _stored(ctx)["PDC1"] == "Broken"
+    ctx.close()
+
+
+def test_rates_already_set_are_left_alone(browser):  # noqa: F811
+    html = RATES_HTML.replace('name=PARTDISCPC value=""', 'name=PARTDISCPC value="10.00"').replace('name=SPCDISCPC value=""', 'name=SPCDISCPC value="0.00"')
+    for n in ("LRPRATE", "LMTRATE", "LPNRATE", "LPARATE"):
+        html = html.replace(f'name={n} value=""', f'name={n} value="30.00"')
+    ctx, base, _ = site(browser, ["Bumper Rear Cover"], savebtn=html)
+    r = MerimenEstimate(lambda: base, timeout_scale=0.05).fill(CASE)
+    assert r.ok, r.line() and r.rates == "ok"
+    assert r.rates == "ok"
+    ctx.close()

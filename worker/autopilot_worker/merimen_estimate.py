@@ -154,6 +154,16 @@ _BOX = """(i) => { const e = document.querySelector('[name=PDC' + i + ']'); if (
   const o = t === 'select' ? ' opts=' + [...e.options].slice(0, 6).map(x => x.value + '/' + x.text.trim()).join('|') : '';
   return t + (e.type ? ':' + e.type : '') + (e.readOnly ? ' ro' : '') + (e.disabled ? ' dis' : '') + ' val=' + JSON.stringify(e.value || '').slice(0, 20) +
     (e.getAttribute('list') ? ' list' : '') + (e.onchange || e.getAttribute('onchange') ? ' onchange' : '') + o; }"""
+# playbook 05 (disclabourpar.mjs): Part Discount 10 / Special Discount 0 on the Parts tab, the four Labour rates 30 on the Labour tab.
+# NCH5773 2026-11-29: the Save said "Std Parts Discount (%) must be specified." and kept nothing; the rewritten worker never set the rates.
+RATES = {"PARTDISCPC": "10", "SPCDISCPC": "0", "LRPRATE": "30", "LMTRATE": "30", "LPNRATE": "30", "LPARATE": "30"}
+_LABOUR_TAB = r"""() => { const t = [...document.querySelectorAll('a,td,span,div,li,input[type=button]')]
+  .filter(e => /^labour$/i.test((e.innerText || e.value || '').replace(/\s+/g, ' ').trim()) && (e.onclick || e.getAttribute('href') || e.tagName === 'A'));
+  if (!t.length) return ''; t[0].click(); return (t[0].tagName || '').toLowerCase(); }"""
+_RATES = """(R) => { const fire = e => { e.dispatchEvent(new Event('input', {bubbles: true})); e.dispatchEvent(new Event('change', {bubbles: true})); if (e.onblur) e.onblur(); };
+  const out = {}; for (const [n, v] of Object.entries(R)) { const e = document.querySelector('[name=' + n + ']'); if (!e) { out[n] = 'none'; continue; }
+    if (parseFloat(e.value) === parseFloat(v)) { out[n] = 'ok'; continue; } e.readOnly = false; e.value = v; fire(e); out[n] = 'set'; }
+  return out; }"""
 _NOIMG = "() => document.querySelectorAll('img').forEach(im => im.style.pointerEvents = 'none')"
 # the paint popup's own messages ("Unsaved values will be reset...", "Retrieval completed!") are the only questions it may accept
 _PAINT_OK = re.compile(r"unsaved values will be reset|retrieval completed", re.I)
@@ -174,6 +184,7 @@ class EstimateResult:
     empty: int = 0  # part rows still without a Damage Condition after the save (live) / before (dry)
     misc: dict = field(default_factory=dict)  # misc row name -> price set (or planned)
     paint: str = ""  # the Paint Manufacturer line after the popup
+    rates: str = ""  # playbook 05 discounts + labour rates: "ok" when already set, else what was set / missing
     notes: list = field(default_factory=list)
     fixed: int = 0  # quantities / comments set by the playbook 08 rules
     review: list = field(default_factory=list)  # read-only findings for the person who submits (quantities, comments: playbook 08)
@@ -332,6 +343,20 @@ class MerimenEstimate:
             self._oks(box, rounds)
         self._oks(page, rounds)
 
+    def _rates(self, page) -> str:
+        """disclabourpar.mjs: discounts on the Parts tab, then the Labour tab rates, one Save. Skipped when every rate already holds its value."""
+        got = page.evaluate(_RATES, {k: v for k, v in RATES.items() if not k.startswith("L")})
+        try:
+            if page.evaluate(_LABOUR_TAB):
+                page.wait_for_timeout(self._ms(1500))
+        except Exception:  # noqa: BLE001
+            pass
+        got.update(page.evaluate(_RATES, {k: v for k, v in RATES.items() if k.startswith("L")}))
+        if "set" in got.values():
+            self._save(page)
+            self._reload(page)
+        return " ".join(f"{k}={v}" for k, v in got.items() if v != "ok") or "ok"
+
     def _paint(self, page) -> str:
         """pwset.mjs: Edit -> Paint Manufacturer Other + "anything" -> consumables unticked -> Submit -> OK -> Save. Done FIRST: its confirm
         resets unsaved values."""
@@ -397,6 +422,8 @@ class MerimenEstimate:
             if not first["parts"]:
                 res.code = "no_rows"
                 return res
+            res.rates = self._rates(page)  # playbook 05 first: without the discount Merimen refuses every later Save
+            first = self._settled(page)
             nopop = ""
             try:
                 res.paint = self._paint(page) if first["pw"] else ""
@@ -435,7 +462,7 @@ class MerimenEstimate:
                 except Exception:  # noqa: BLE001
                     after = "?"
                 fa = (re.search(r"fuseaction=(\w+)", page.url or "") or [None, "?"])[1]
-                pre = (f"paint popup not opened (misc tab {self.tab or 'none'}); " if nopop else "") + (f"alerts {'|'.join(a[:60] for a in self.alerts[-2:])}; " if self.alerts else "")
+                pre = (f"rates {res.rates[:60]}; " if res.rates and res.rates != "ok" else "") + (f"paint popup not opened (misc tab {self.tab or 'none'}); " if nopop else "") + (f"alerts {'|'.join(a[:60] for a in self.alerts[-2:])}; " if self.alerts else "")
                 res.notes.append(redact(f"{pre}saved via {' / '.join(x.replace('a MAClk(event,this) ', '') for x in self.saves[:3])}; typed {self.typed}; "
                                         f"after reload row{gone[0] if gone else '?'} '{(gone[1] if gone else '')[:24]}' {after}; rows {len(r['parts'])}; fa={fa}")[:320])
                 return res
