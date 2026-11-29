@@ -131,8 +131,12 @@ export function StepTrack({ c, busy = false, className = "", one = ONE_WINDOW }:
             <li key={s.id} className="relative flex min-w-0 flex-1 justify-center" data-state={failedHere ? "failed" : s.state}>
               {i > 0 && <span aria-hidden="true" className={`absolute left-0 top-1/2 h-[3px] w-1/2 -translate-y-1/2 ${steps[i - 1].state === "complete" ? "bg-go" : "bg-hair2"}`} />}
               {i < steps.length - 1 && (
-                <span aria-hidden="true" className={`absolute right-0 top-1/2 h-[3px] w-1/2 -translate-y-1/2 overflow-hidden ${s.state === "complete" ? "bg-go" : "bg-hair2"}`}>
-                  {busy && s.state === "current" && <span className="step-flow absolute inset-y-0 left-0 w-2/5 bg-gradient-to-r from-transparent via-amber to-transparent" />}
+                <span aria-hidden="true" className={`absolute right-0 top-1/2 h-[3px] w-1/2 -translate-y-1/2 ${s.state === "complete" ? "bg-go" : "bg-hair2"}`} />
+              )}
+              {/* owner 2026-11-29: the moving light runs the whole line to the next step (centre to centre), not half of it */}
+              {busy && s.state === "current" && i < steps.length - 1 && (
+                <span aria-hidden="true" className="absolute left-1/2 top-1/2 z-[1] h-[3px] w-full -translate-y-1/2 overflow-hidden">
+                  <span className="step-flow absolute inset-y-0 left-0 w-2/5 bg-gradient-to-r from-transparent via-amber to-transparent" />
                 </span>
               )}
               {/* the step itself is the button: 40 px to tap, the circle stays 24 px */}
@@ -166,7 +170,7 @@ export function StepTrack({ c, busy = false, className = "", one = ONE_WINDOW }:
             {STEP_IDS.map((id, i) => (
               <div key={id} className={`min-w-0 rounded-[6px] p-2 ${id === open.step ? "bg-panel2" : ""}`} data-step={id}>
                 <StepHead n={i + 1} id={id} tasks={tasks[id]} here={id === open.step} stack />
-                <TaskList tasks={tasks[id]} loading={id === "merimen" && events === null} />
+                <TaskList tasks={tasks[id]} loading={id === "merimen" && events === null} working={busy && cur?.id === id} />
               </div>
             ))}
           </div>
@@ -174,7 +178,7 @@ export function StepTrack({ c, busy = false, className = "", one = ONE_WINDOW }:
       ) : (
         <Float ref={pop} id={`tasks-${c.id}`} label={`${STEP_IDS.indexOf(open.step) + 1}. ${t(`steps.${open.step}`)}`} anchor={btns.current[STEP_IDS.indexOf(open.step)]} point={null} width={MENU_W} onEnter={() => window.clearTimeout(leave.current)} onLeave={hide}>
           <StepHead n={STEP_IDS.indexOf(open.step) + 1} id={open.step} tasks={tasks[open.step]} here />
-          <TaskList tasks={tasks[open.step]} loading={open.step === "merimen" && events === null} />
+          <TaskList tasks={tasks[open.step]} loading={open.step === "merimen" && events === null} working={busy && cur?.id === open.step} />
         </Float>
       ))}
     </>
@@ -223,18 +227,22 @@ const Float = forwardRef<HTMLDivElement, { id: string; label: string; anchor: HT
 );
 
 /** One job: a green tick and green words once done, a grey ring and grey words before. */
-function TaskList({ tasks, loading }: { tasks: { id: string; done: boolean }[]; loading: boolean }) {
+function TaskList({ tasks, loading, working = false }: { tasks: { id: string; done: boolean }[]; loading: boolean; working?: boolean }) {
   const { t } = useT();
+  // owner 2026-11-29: the job the system is doing now spins, so the user sees it is working (the first job not done yet)
+  const now = working && !loading ? tasks.find((x) => !x.done)?.id : undefined;
   return (
     <ul className="space-y-1.5" data-testid="step-tasks">
       {tasks.map((x) => (
         <li key={x.id} className="flex items-start gap-2.5 text-[13.5px] leading-[20px]" data-done={x.done || undefined}>
           {x.done ? (
             <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-go text-white"><Tick className="h-2.5 w-2.5" /></span>
+          ) : x.id === now ? (
+            <span aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 rounded-full border-[1.5px] border-hair2 border-t-amber motion-safe:animate-spin" data-testid="task-now" />
           ) : (
             <span aria-hidden="true" className={`mt-0.5 h-4 w-4 shrink-0 rounded-full border-[1.5px] border-hair2 ${loading ? "animate-pulse" : ""}`} />
           )}
-          <span className={x.done ? "font-medium text-go" : "text-mute"}>
+          <span className={x.done ? "font-medium text-go" : x.id === now ? "font-medium text-fg" : "text-mute"}>
             <span className="sr-only">{t(x.done ? "ev.s.ok" : "steps.notYet")}: </span>{t(`task.${x.id}`)}
           </span>
         </li>
