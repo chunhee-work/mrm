@@ -179,8 +179,8 @@ def phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runner
     from .pipeline import Outcome
 
     only = os.environ.get("MERIMEN_CREATE_ONLY_CASE") or ""
-    if writes and only and str(case.get("id")) != only and not case.get("merimen_caseid"):
-        writes = False  # the supervised first live create: every other new case is only tested
+    if writes and only and str(case.get("id")) != only:
+        writes = False  # the supervised first live case: every other case is only tested (as the worker's own steps leave it alone)
     try:
         batch = build(case, driver=driver, lock=writes, base=base)
     except SpecError as e:
@@ -220,6 +220,9 @@ def phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runner
 def phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runner=mac_run.phase_b, planner=mac_plan.plan):
     from .pipeline import Outcome
 
+    only = os.environ.get("MERIMEN_CREATE_ONLY_CASE") or ""
+    if writes and only and str(case.get("id")) != only:
+        writes = False  # the supervised first live case: every other case is only tested in Phase B too
     if not case.get("merimen_caseid"):
         return Outcome("failed", case_status="waiting_user", error="mac_phase_b", event="Phase B stopped. The case is not in Merimen yet (Phase A did not finish).")
     try:

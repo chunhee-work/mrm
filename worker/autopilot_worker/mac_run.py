@@ -228,7 +228,7 @@ def _checks_b_finish(plate: str, out: str) -> list[str]:
     if not stops and len(re.findall(rf"^\s*{p}: OK\b", out, re.M)) < 2:
         stops.append(f"{plate}: the final checks did not run (finish.py)")
     # the full photo-vs-estimate check (FULL=1 sync_check): its ADD? lines stop in parse(); its header must be there
-    if "PHOTO ITEMS NOT ON THE ESTIMATE" not in out:
+    if "PHOTO ITEMS NOT ON THE ESTIMATE" not in out or f"FULL CHECK {plate}: ran" not in out:
         stops.append(f"{plate}: the photo-vs-estimate check did not run (finish.py)")
     return stops
 

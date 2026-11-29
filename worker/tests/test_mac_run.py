@@ -26,6 +26,7 @@ BNN6055: OK
 BNN6055: OK
 PHOTO ITEMS NOT ON THE ESTIMATE (resolve every line):
   none
+FULL CHECK BNN6055: ran
 """
 
 
