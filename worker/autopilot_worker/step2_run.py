@@ -108,6 +108,66 @@ def tyre_misc(names: list[str], misc: list[str]) -> dict:
     return out
 
 
+# playbook 07 "Misc ticks" (owner 2026-11-29 MISC-PROMPT): the misc set follows where the car was hit. One catalogue line per rule,
+# only lines Merimen lists; never a line it does not.
+_M = {
+    "electrical": r"electrical",
+    "carol": r"car-?o-?liner|frame aligner|aligner bench|frame bench",
+    "other": r"^other items",
+    "underseal": r"underseal",
+    "plate_rear": r"number plate.*rear|rear.*number plate",
+    "plate_front": r"number plate.*front|front.*number plate",
+    "floor": r"floor ?board sealant",
+    "taillamp": r"tail ?lamp sealant",
+    "screen_rear": r"windscreen sealant.*rear|rear.*windscreen sealant",
+    "road_test": r"road test",
+    "align": r"wheel align|alignment",
+    "balance": r"balancing",
+    "ac_check": r"air ?-?cond.*system check",
+    "ac_gas": r"air ?-?cond.*gas.*normal",
+    "coolant": r"radiator coolant",
+}
+MISC_SETS = {
+    "rear": ["electrical", "floor", "carol", "plate_rear", "other", "taillamp", "underseal", "screen_rear"],
+    "front": ["electrical", "carol", "plate_front", "other", "underseal"],
+    "side": ["electrical", "carol", "other", "road_test", "align", "balance", "underseal"],
+}
+_WHEEL = re.compile(r"absorber|control arm|tie rod|knuckle|\bhub\b|suspension|drive ?shaft|stabili[sz]er|\brim\b|\bwheel\b|\btyre\b", re.I)
+_SIDE = re.compile(r"^(door (front|rear)|runningboard|centre pillar|front pillar|side ?step|door mirror)", re.I)
+
+
+def hit_areas(names: list[str]) -> list[str]:
+    """Front / rear / side from the photo names (a side hit is a door, runningboard or pillar on its own side)."""
+    out = []
+    low = [n.lower() for n in names]
+    if any(re.search(r"\bfront\b|bonnet|headlamp|radiator|grille", n) and not _SIDE.match(n) and not re.search(r"tyre|wheel|rim", n) for n in low):
+        out.append("front")
+    if any(re.search(r"\brear\b|boot|tailgate|tail ?lamp", n) and not _SIDE.match(n) and not re.search(r"tyre|wheel|rim", n) for n in low):
+        out.append("rear")
+    if any(_SIDE.match(n) or re.match(r"(quarter panel|fender front)", n) for n in low):
+        out.append("side")
+    return out
+
+
+def area_misc(names: list[str], parts: list[str], misc: list[str]) -> list[str]:
+    """The misc lines to tick for this hit (playbook 07): the set of each hit area, Air-cond gas (Normal) / Air cond system checking /
+    Radiator coolant only with a Radiator or A/C Condenser in the parts, Road test + alignment + balancing with any wheel or
+    suspension part. Only lines Merimen lists."""
+    want = []
+    for a in hit_areas(names):
+        want += MISC_SETS[a]
+    if any(_WHEEL.search(x) for x in list(names) + list(parts)):
+        want += ["road_test", "align", "balance"]
+    if any(re.search(r"radiator|condenser", x, re.I) and not re.search(r"coolant", x, re.I) for x in parts):
+        want += ["ac_check", "ac_gas", "coolant"]
+    out = []
+    for k in dict.fromkeys(want):
+        hit = next((m for m in misc if re.search(_M[k], re.sub(r"\s+", " ", m).strip(), re.I)), None)
+        if hit and hit not in out:
+            out.append(hit)
+    return out
+
+
 def impact_of(case: dict, names: list[str]) -> str:
     """The loss description's impact when the read gave one, else what the photo names show (the rule text only tests front / rear)."""
     d = case.get("case_data") or {}
@@ -202,7 +262,7 @@ def run(
     plan = build_plan([n for n in names if n not in tyres], cat, impact_of(case, names), labour_rules(), vehicle=case.get("car_model") or "",
                       make=str(((case.get("case_data") or {}).get("client_vehicle") or {}).get("make") or cat.get("make") or ""))
     rep.ai = review(plan, names, cat, reviewer)
-    plan["CM"] = sorted(set(tyres.values()))
+    plan["CM"] = sorted(set(tyres.values()) | set(area_misc(names, [plan["pick"][v] for v in plan["CP"]] + plan["missing"], cat.get("misc") or [])))
     rep.plan = summary(plan)
     rep.action = "plan"
     changed = [r["model_name"] for r in desk if r.get("final_name") and r.get("model_name") and r["final_name"] != r["model_name"]]
@@ -210,7 +270,7 @@ def run(
     changed += [p["name"] for p in case.get("phase_a_photos") or [] if p.get("name")]
     if not writes:
         # a dry run cannot read the rows: check the plan against the names (every photo name has a planned row, nothing changed is kept)
-        rows = [(plan["pick"][v], "1") for v in plan["CP"]] + [(m, "1") for m in plan["missing"]] + [(m, "1") for m in plan["CM"]]
+        rows = [(plan["pick"][v], "1") for v in plan["CP"]] + [(m, "1") for m in plan["missing"]] + [(m, "1") for m in sorted(set(tyres.values()))]
         rep.check = two_way(names, rows, changed, jev, case.get("id"))
         rep.note = "the plan only: nothing was ticked in Merimen"
         return rep
@@ -222,7 +282,7 @@ def run(
     if got is None:
         rep.action, rep.code, rep.note = "unreadable", "unreadable", "the rows could not be read back after ticking"
         return rep
-    got = list(got) + [(m, "1") for m in plan["CM"]]  # a ticked misc line (Tyre LH, rear) covers its photo; it is not a part row
+    got = list(got) + [(m, "1") for m in sorted(set(tyres.values()))]  # a ticked misc line (Tyre LH, rear) covers its photo; it is not a part row
     rep.check = two_way(names, got, changed, jev, case.get("id"))
     rep.action = "applied" if rep.check["ok"] else "refused"
     if not rep.check["ok"]:
@@ -231,4 +291,4 @@ def run(
     return rep
 
 
-__all__ = ["MerimenStep2", "Step2Reviewer", "Step2Report", "NotPorted", "run", "review", "prompt", "impact_of", "labour_rules"]
+__all__ = ["area_misc", "hit_areas", "MerimenStep2", "Step2Reviewer", "Step2Report", "NotPorted", "run", "review", "prompt", "impact_of", "labour_rules"]
