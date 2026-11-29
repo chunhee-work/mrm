@@ -9,7 +9,7 @@ export default function BackLink({ href, children, className = "", testid }: { h
   return (
     <Link
       href={href} data-testid={testid}
-      className={`inline-flex h-11 items-center gap-2 self-start rounded-[3px] border border-hair2 bg-panel pl-3 pr-4 text-[15px] font-semibold text-fg transition-colors duration-150 hover:border-ice hover:bg-panel2 ${className}`}
+      className={`inline-flex h-11 items-center gap-2 self-start rounded-full border border-hair2 bg-panel pl-3.5 pr-5 text-[15px] font-medium text-fg transition-colors duration-150 hover:border-fg ${className}`}
     >
       <Chevron className="rotate-90 text-mute" />{children}
     </Link>

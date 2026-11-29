@@ -40,7 +40,7 @@ export default function CaseSteps({ caseId, status, photos, photosDone, here, hi
               {s.state === "locked" && !on && !s.open && <span className="sr-only"> ({t("steps.locked")})</span>}
             </>
           );
-          const cls = "flex min-w-0 flex-col items-center rounded-[4px] py-1 outline-offset-2 ";
+          const cls = "flex min-w-0 flex-col items-center rounded-[12px] py-1 outline-offset-2";
           return (
             <li key={s.id} className="relative flex min-w-0 flex-1 justify-center">
               {/* the line to the previous and the next step: green once the step it leaves is done */}
@@ -168,7 +168,7 @@ export function StepTrack({ c, busy = false, className = "", one = ONE_WINDOW }:
           {/* one window for the four steps: a column per step, under its dot (two by two on a phone) */}
           <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
             {STEP_IDS.map((id, i) => (
-              <div key={id} className={`min-w-0 rounded-[6px] p-2 ${id === open.step ? "bg-panel2" : ""}`} data-step={id}>
+              <div key={id} className={`min-w-0 rounded-[14px] p-3 ${id === open.step ? "bg-panel2" : ""}`} data-step={id}>
                 <StepHead n={i + 1} id={id} tasks={tasks[id]} here={id === open.step} stack />
                 <TaskList tasks={tasks[id]} loading={id === "merimen" && events === null} working={busy && cur?.id === id} />
               </div>
@@ -215,10 +215,10 @@ const Float = forwardRef<HTMLDivElement, { id: string; label: string; anchor: HT
         ref={(el) => { box.current = el; if (typeof ref === "function") ref(el); else if (ref) ref.current = el; }}
         id={id} role="region" aria-label={label} onPointerEnter={onEnter} onPointerLeave={onLeave}
         style={pos ? { left: pos.left, top: pos.top, width: pos.w, maxHeight: pos.maxH, overflowY: pos.maxH ? "auto" : undefined } : { left: 0, top: 0, width: Math.min(width, 9999), visibility: "hidden" }}
-        className="fixed z-50 rounded-[8px] border border-hair bg-panel p-3 text-left shadow-[0_14px_36px_-12px_rgba(15,23,42,0.35)]"
+        className="fixed z-50 rounded-[20px] bg-panel p-4 text-left shadow-[0_12px_32px_-12px_rgba(0,0,0,0.12)] ring-1 ring-hairsoft"
         data-testid="step-menu"
       >
-        {pos && <span aria-hidden="true" style={{ left: pos.arrow - 6 }} className={`absolute h-3 w-3 rotate-45 bg-panel ${pos.up ? "-bottom-[7px] border-b border-r border-hair" : "-top-[7px] border-l border-t border-hair"}`} />}
+        {pos && <span aria-hidden="true" style={{ left: pos.arrow - 6 }} className={`absolute h-3 w-3 rotate-45 bg-panel ${pos.up ? "-bottom-[7px] border-b border-r border-hairsoft" : "-top-[7px] border-l border-t border-hairsoft"}`} />}
         {children}
       </div>,
       document.body,
@@ -257,7 +257,7 @@ function StepHead({ n, id, tasks, here = false, stack = false }: { n: number; id
   const done = tasks.filter((x) => x.done).length;
   return (
     <div className={`mb-2 border-b border-hairsoft pb-2 ${stack ? "" : "flex items-baseline justify-between gap-3"}`}>
-      <p className={`text-[14px] font-semibold ${here ? "text-fg" : "text-fg/80"}`}><span className="num mr-1.5 font-mono text-mute">{n}</span>{t(`steps.${id}`)}</p>
+      <p className={`font-display text-[14px] font-semibold tracking-tight ${here ? "text-fg" : "text-fg/80"}`}><span className="num mr-1.5 font-mono text-mute">{n}</span>{t(`steps.${id}`)}</p>
       <p className={`num shrink-0 text-[12.5px] ${done === tasks.length ? "text-go" : "text-mute"}`}>{t("steps.tasks", { done: String(done), n: String(tasks.length) })}</p>
     </div>
   );

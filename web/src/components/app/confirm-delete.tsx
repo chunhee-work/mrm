@@ -38,8 +38,8 @@ export default function ConfirmDelete({ row, onClose, onGone, onStale }: { row: 
       // Owner 2026-11-29: the pop-up sits in the middle of the whole screen, phone too. The dialog fills the screen and centres its card with flex,
       // so it does not depend on each browser's own dialog margins (Safari left it at the top). A click on the dim area outside closes it.
       className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none items-center justify-center bg-transparent p-4 text-fg backdrop:bg-black/40 open:flex">
-      <div className="max-h-full w-[min(440px,calc(100vw-32px))] overflow-y-auto rounded-[6px] border border-hair bg-white p-5 shadow-xl" data-testid="del-card">
-        <h3 className="mb-2 text-[20px] font-semibold leading-tight text-fg [overflow-wrap:anywhere]">{title}</h3>
+      <div className="max-h-full w-[min(440px,calc(100vw-32px))] overflow-y-auto rounded-[28px] bg-white p-6 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.12)] ring-1 ring-hairsoft sm:p-7" data-testid="del-card">
+        <h3 className="mb-2 font-display text-[21px] font-semibold leading-tight tracking-tight text-fg [overflow-wrap:anywhere]">{title}</h3>
         {open && <p className="mb-5 text-[15px] leading-snug text-mute [text-wrap:pretty]" data-testid="del-body">{t(row?.inMerimen ? "del.bodyMerimen" : "del.body")}</p>}
         {err && <p role="alert" className="mb-4 text-[14px] font-semibold text-amber" data-testid="del-error">{err}</p>}
         <div className="flex flex-wrap gap-3">
