@@ -46,7 +46,8 @@ export default function CaseFiles({ caseId, files: all, testid, only, look = "la
   // documents, and any picture the desk left out
   // documents first (short cards), then the photos (two in a line, like the photo desk); Previous / Next follow the same order
   const docs = all.filter((f) => kindOf(f.name) !== "img");
-  const files = only === "docs" ? [...docs, ...all.filter((f) => kindOf(f.name) === "img" && !f.onDesk)] : [...docs, ...all.filter((f) => kindOf(f.name) === "img")];
+  // the desk's Files chip (look "chip"): the documents only, never photos (owner 2026-11-29: "only show file here")
+  const files = look === "chip" ? docs : only === "docs" ? [...docs, ...all.filter((f) => kindOf(f.name) === "img" && !f.onDesk)] : [...docs, ...all.filter((f) => kindOf(f.name) === "img")];
   const nDocs = docs.length; // documents first as short cards, pictures after them as tiles
   const { t } = useT();
   const [open, setOpen] = useState(false);
@@ -93,7 +94,7 @@ export default function CaseFiles({ caseId, files: all, testid, only, look = "la
 
   // a large window over the page on a computer, the whole screen on a phone
   // (a short list of documents only: as tall as the list, until a file opens)
-  const tall = cur || only !== "docs";
+  const tall = cur || (only !== "docs" && look !== "chip");
   const frame = `m-auto ${tall ? "h-[min(88dvh,860px)]" : "h-fit max-h-[min(88dvh,860px)]"} w-[min(96vw,1100px)] rounded-[20px] ring-1 ring-hairsoft shadow-[0_12px_32px_-12px_rgba(0,0,0,0.12)] max-sm:h-dvh max-sm:max-h-dvh max-sm:w-full max-sm:max-w-full max-sm:rounded-none`;
 
   return (
@@ -157,11 +158,10 @@ export default function CaseFiles({ caseId, files: all, testid, only, look = "la
                     </div>
                   )}
                 </div>
-                {/* bottom bar: previous / next, and the file in a tab of its own */}
+                {/* bottom bar: previous / next (owner 2026-11-29: no "open in a new tab" link) */}
                 <div className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-t border-hair px-2 sm:px-3">
                   <button type="button" disabled={at === 0} onClick={() => setAt(at! - 1)} data-testid="files-prev" className="inline-flex h-11 items-center gap-1 rounded-full border border-hair2 px-4 text-[14.5px] font-medium text-fg hover:border-fg disabled:opacity-35"><Chev left />{t("files.prev")}</button>
                   <span className="num note text-mute sm:hidden">{at! + 1} / {files.length}</span>
-                  <a href={href(cur)} target="_blank" rel="noopener" className="note text-link hover:underline max-sm:hidden">{t("files.newTab")} ↗</a>
                   <button type="button" disabled={at === files.length - 1} onClick={() => setAt(at! + 1)} data-testid="files-next" className="inline-flex h-11 items-center gap-1 rounded-full border border-hair2 px-4 text-[14.5px] font-medium text-fg hover:border-fg disabled:opacity-35">{t("files.next")}<Chev /></button>
                 </div>
               </>

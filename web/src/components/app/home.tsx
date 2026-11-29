@@ -205,13 +205,16 @@ function DeskWindow({ title, onClose, children }: { title: string; onClose: () =
       onClose={(e) => { if (e.target === e.currentTarget) onClose(); }}
       // Escape belongs to the desk (it clears a selection, closes its own lists): only the × closes the window
       onCancel={(e) => e.preventDefault()}
-      className="h-[min(94dvh,1100px)] w-[min(97vw,1280px)] max-w-none overflow-hidden rounded-[28px] bg-panel2 p-0 text-fg shadow-[0_12px_32px_-12px_rgba(0,0,0,0.12)] ring-1 ring-hairsoft backdrop:bg-black/60 max-sm:!m-0 max-sm:h-dvh max-sm:max-h-none max-sm:w-screen max-sm:max-w-none max-sm:rounded-none">
+      // owner 2026-11-30: always 6 photos (3 lines of 2) in the window on any screen: a line's height comes from the window's height,
+      // and the window is only as wide as two cards of that height
+      style={{ "--desk-row": "calc((min(94dvh, 1100px) - 216px) / 3)", "--desk-ph": "calc(var(--desk-row) - 58px)" } as React.CSSProperties}
+      className="h-[min(94dvh,1100px)] w-[min(97vw,calc((var(--desk-ph)*4/3+270px)*2+48px))] max-w-none overflow-hidden rounded-[28px] bg-panel2 p-0 text-fg shadow-[0_12px_32px_-12px_rgba(0,0,0,0.12)] ring-1 ring-hairsoft backdrop:bg-black/60 max-sm:!m-0 max-sm:h-dvh max-sm:max-h-none max-sm:w-screen max-sm:max-w-none max-sm:rounded-none">
       <div className="flex h-full flex-col">
         <div className="flex min-h-14 shrink-0 items-center gap-3 border-b border-hair bg-panel px-5">
           <p className="min-w-0 flex-1 truncate font-display text-[17px] font-semibold tracking-tight">{title}</p>
           <button type="button" onClick={() => dlg.current?.close()} aria-label={t("shots.close")} data-testid="desk-window-close" className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-[24px] leading-none text-mute hover:bg-panel2 hover:text-fg">×</button>
         </div>
-        <div ref={body} tabIndex={-1} className="app-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 outline-none sm:p-4" data-desk-scroll data-testid="home-desk">{children}</div>
+        <div ref={body} tabIndex={-1} className="app-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2 outline-none sm:px-4 sm:pb-4" data-desk-scroll data-testid="home-desk">{children}</div>
       </div>
     </dialog>
   );

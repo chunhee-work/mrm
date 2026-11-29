@@ -975,7 +975,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   const head = (
     // one raised card holds everything about this case: the cases, the case, its extra parts
     // in a line of the first page this bar stays at the top of the screen (under the phone's top bar) while the page scrolls the photos
-    <div ref={headRef} className={`shrink-0 pb-2.5 pt-2.5 max-sm:pb-2 max-sm:pt-2 ${embedded ? "sticky top-[60px] z-30 bg-panel lg:top-0 [[data-desk-scroll]_&]:top-0" : ""}`} data-testid="desk-head">
+    <div ref={headRef} className={`shrink-0 pb-2.5 pt-2.5 max-sm:pb-2 max-sm:pt-2 ${embedded ? "sticky top-[60px] z-30 bg-panel lg:top-0 [[data-desk-scroll]_&]:top-0 [[data-desk-scroll]_&]:-mx-2 [[data-desk-scroll]_&]:px-2 sm:[[data-desk-scroll]_&]:-mx-4 sm:[[data-desk-scroll]_&]:px-4" : ""}`} data-testid="desk-head">
       <div className="wrap max-sm:px-3">
         {st && !embedded && <div className="mb-2"><CaseSteps caseId={caseId} status={st.status} photos={st.photos.length} photosDone={st.done} here="photos" hint={false} /></div>}
         <div className={`rounded-[28px] bg-panel ${embedded ? "ring-1 ring-hairsoft" : ""}`}>
@@ -1094,23 +1094,23 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
             <button type="button" className="link text-[15px]" onClick={() => pickFilter("all")}>{t("empty.showAll")}</button>
           </div>
         ) : (
-          // owner 2026-11-22: always two photos in a line, on every screen, so each photo is big enough to name from
-          <div className={`wrap grid grid-cols-2 gap-2 pt-3 max-sm:px-3 sm:gap-4 sm:pt-4 ${embedded ? "pb-4" : "pb-24"}`} data-testid="photo-grid">
+          // owner 2026-11-22: two photos in a line on the photos page; owner 2026-11-29: in the first page's window, flat cards so three lines (six photos) fit on a computer screen
+          <div className={`wrap grid grid-cols-2 gap-2 pt-3 max-sm:px-3 sm:gap-4 sm:pt-4 ${embedded ? "pb-4 sm:auto-rows-[var(--desk-row)] sm:!px-0" : "pb-24"}`} data-testid="photo-grid">
             {list.map((p, i) => (
               <PhotoCard
                 key={p.id} p={p} n={indexOf.get(p.id) ?? 0} total={st.photos.length} src={img(p.id)} eager={i < 4}
                 current={cur === p.id} editing={editing?.id === p.id ? editing : null}
-                canDrag={filter === "all" && !editing} flash={flashId === p.id} hl={hl === p.id} a={actions} t={t}
+                compact={embedded} canDrag={filter === "all" && !editing} flash={flashId === p.id} hl={hl === p.id} a={actions} t={t}
               />
             ))}
-            {/* the end of a long list: Done is here too, with what it does, so nobody has to scroll back up (owner 2026-11-27) */}
-            <div className={`col-span-2 mt-2 flex flex-wrap items-center justify-between gap-4 rounded-[28px] bg-panel px-5 py-5 sm:px-7 ${embedded ? "border border-hair" : "max-sm:mb-16"}`} data-testid="finish-card">
+            {/* owner 2026-11-29: not in the first page's window, where the top bar already has Finished. The end of a long list: Done is here too, with what it does, so nobody has to scroll back up (owner 2026-11-27) */}
+            {!embedded && <div className={`col-span-full mt-2 flex flex-wrap items-center justify-between gap-4 rounded-[28px] bg-panel px-5 py-5 sm:px-7 max-sm:mb-16`} data-testid="finish-card">
               <p className="min-w-0 flex-1 text-[14.5px] text-fg [text-wrap:pretty]">{n && n.naming > 0 && !st.done ? t("block.naming", { n: n.naming }) : st.done ? t(st.status === "phase_b" ? "finish.done" : st.status === "pending_doc" ? "finish.doneDocs" : st.status === "done" || st.status === "checking" ? "finish.doneOnly" : "finish.doneLater") : n && n.unnamed > 0 ? t("finish.unnamed", { n: n.unnamed }) : n && n.confirm > 0 ? t("finish.todo", { n: n.confirm }) : t("finish.ready")}</p>
               <button type="button" data-testid="done-btn-end" aria-pressed={st.done} title={st.done ? t("doneUndo") : undefined} onClick={() => void pressDone()} className={`flex h-12 items-center justify-center gap-2 rounded-full px-6 text-[16px] font-medium leading-none max-sm:w-full ${st.done ? "bg-go text-onice" : "bg-ice text-onice hover:bg-icehi"}`}>
                 {st.done && <Tick className="h-4 w-4" />}{st.done ? t("doneOn") : t("doneBtn", { plate: st.plate || "" })}
               </button>
-              {st.done && !embedded && <a href={`/cases/${caseId}`} data-testid="finish-next" className="btn-primary max-sm:w-full">{t("finish.next")}</a>}
-            </div>
+              {st.done && <a href={`/cases/${caseId}`} data-testid="finish-next" className="btn-primary max-sm:w-full">{t("finish.next")}</a>}
+            </div>}
           </div>
         )}
       </div>
