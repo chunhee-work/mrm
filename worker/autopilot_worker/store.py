@@ -657,10 +657,30 @@ class PgRepo:
     def record_merimen_id(self, case_id: str, merimen_caseid: str, merimen_extid: str | None = None) -> None:
         """Write the Merimen case number the moment the case exists, before the manager and adjuster are set and before the job ends.
         A crash after this can never make a second case: the next run sees the number and skips the create. Never overwrites a number."""
+        # plan #175: the same statement marks the case as made by this worker version (narratives_fresh), so its rates and narratives
+        # are the worker's to fill until narratives_done; a failed mark fails the case-number write, which the create step handles
         self.db.execute(
-            "UPDATE cases SET merimen_caseid = %s, merimen_extid = COALESCE(%s, merimen_extid) WHERE id = %s AND merimen_caseid IS NULL",
+            "WITH u AS (UPDATE cases SET merimen_caseid = %s, merimen_extid = COALESCE(%s, merimen_extid) WHERE id = %s AND merimen_caseid IS NULL "
+            "RETURNING id) INSERT INTO case_events (case_id, step, message) SELECT id, 'narratives_fresh', '' FROM u",
             (merimen_caseid, merimen_extid, case_id),
         )
+
+    def narratives_state(self, case_id: str) -> tuple[bool, bool]:
+        """(fresh, done): fresh = numbered by this worker version (plan #175), done = the rates + narratives step has finished."""
+        rows = self.db.execute(
+            "SELECT step FROM case_events WHERE case_id = %s AND step IN ('narratives_fresh', 'narratives_done')", (case_id,))
+        steps = {r[0] for r in rows or []}
+        return "narratives_fresh" in steps, "narratives_done" in steps
+
+    def mark_narratives_done(self, case_id: str) -> None:
+        self.db.execute(
+            "INSERT INTO case_events (case_id, step, message) SELECT %s, 'narratives_done', '' "
+            "WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s AND deleted_at IS NULL) "
+            "AND NOT EXISTS (SELECT 1 FROM case_events WHERE case_id = %s AND step = 'narratives_done')", (case_id, case_id, case_id))
+
+    def other_job_running(self, case_id: str, job_id) -> bool:
+        rows = self.db.execute("SELECT 1 FROM jobs WHERE case_id = %s AND state = 'running' AND id <> %s LIMIT 1", (case_id, job_id))
+        return bool(rows)
 
     def remember_workshop_place(self, case_id: str, text: str) -> None:
         """The workshop's "<name>, <town>" as Merimen's Lookup row listed it when the case was made (Inspected At, owner 2026-11-29).

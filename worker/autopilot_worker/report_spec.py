@@ -12,6 +12,7 @@ from datetime import date
 
 from .create_spec import SpecError, date_dmy, hour_of, insurer_of, is_company, _s
 from .my_postcode import guess_city, postcode_for
+from .narrative_spec import is_total_loss
 
 DEFAULT_PHONE = "0123456789"  # user rule 2026-08-17: never NOPHONE, a valid MY mobile placeholder
 
@@ -318,7 +319,7 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     if not has_town:
         guessed.append("Inspected At: add the workshop's town")
     out = {
-        "cid": str(case_id), "extid": str(ext_id), "TL": "Yes" if d.get("total_loss") else "No", "adjFile": f"EXT/{case_id}/TP",
+        "cid": str(case_id), "extid": str(ext_id), "TL": "Yes" if is_total_loss(d.get("total_loss")) else "No", "adjFile": f"EXT/{case_id}/TP",
         "reserve": "10000.00", "repdays": "25", "inspectAt": inspect_at,
         "police": _s(police.get("report_no")).replace(" ", "").upper(),
         "policeDate": date_dmy(rep_dt) or date_dmy(_s(police.get("accident_datetime"))) or "",

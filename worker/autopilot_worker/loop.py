@@ -868,6 +868,9 @@ def run_job(cfg: Config, repo: PgRepo, job: dict, *, inspect, namer, driver: Dri
             driver.record = _record
             driver.remember_place = lambda text: repo.remember_workshop_place(job["case_id"], text)
             driver.workshop_place = lambda: repo.workshop_place(job["case_id"])
+            driver.narr_state = lambda: repo.narratives_state(job["case_id"])  # plan #175: (fresh, done)
+            driver.narr_done = lambda: repo.mark_narratives_done(job["case_id"])
+            driver.case_busy = lambda: repo.other_job_running(job["case_id"], job["id"])
             driver.workshop = lambda lock: repo.claim_workshop_for_case(job["case_id"]) if lock else repo.peek_workshop_for_case(job["case_id"])
             # asked before every photo write in Merimen: Done must still be pressed on the same version of the names
             driver.guard = lambda: repo.still_final(job["case_id"], case.get("photos_snapshot")) if job["step"] == "phase_b" else True

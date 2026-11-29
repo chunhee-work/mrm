@@ -20,7 +20,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   if (new URL(req.url).searchParams.has("status")) return NextResponse.json({ status: c.status }, { headers: { "cache-control": "no-store" } });
   // the newest 30 events, shown oldest first like the case page
   const ev = await db.select({ at: schema.caseEvents.at, message: schema.caseEvents.message }).from(schema.caseEvents)
-    .where(and(eq(schema.caseEvents.caseId, id), sql`${schema.caseEvents.step} IS DISTINCT FROM 'workshop_place'`)).orderBy(desc(schema.caseEvents.at), desc(schema.caseEvents.id)).limit(30);
+    .where(and(eq(schema.caseEvents.caseId, id), sql`COALESCE(${schema.caseEvents.step}, '') NOT IN ('workshop_place', 'narratives_fresh', 'narratives_done')`)).orderBy(desc(schema.caseEvents.at), desc(schema.caseEvents.id)).limit(30);
   const files = await db.select({ id: schema.caseFiles.id, name: schema.caseFiles.originalName, size: schema.caseFiles.size }).from(schema.caseFiles)
     .where(eq(schema.caseFiles.caseId, id)).orderBy(asc(schema.caseFiles.id)).limit(400);
   // which uploaded pictures are on the photo desk: the first page lists only the others beside the desk (a picture the desk

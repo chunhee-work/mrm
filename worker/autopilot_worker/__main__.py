@@ -136,6 +136,7 @@ class _CdpDriver(Driver):
         page = self.page_for(case.get("org_id") or "", strict=True)
         if page is None:
             return False, True, "Adjuster Report: no logged-in Merimen tab"
+        self._report_d = D  # the rates + narratives step uses the same impact as the report (plan #175)
         run = MerimenReport(page)
         try:
             res = run.save(D) if live else run.fill(D)
@@ -145,6 +146,40 @@ class _CdpDriver(Driver):
         if live:
             return res.saved, retry, ("Adjuster Report saved" if res.saved else "Adjuster Report not saved") + (f": {res.line()}" if res.line() else "")
         return (res.ok or res.code == "report_not_ready"), retry, "Adjuster Report filled, not saved" + (f": {res.line()}" if res.line() else "")
+
+    def _narratives(self, case_id, ext_id):
+        """Phase A steps 5-6 (plan #175): rates 10/0/30, the betterment read, the 5 narratives. Returns (ok, retry, line).
+        Only for a case this worker version numbered (narratives_fresh) and not finished yet (narratives_done)."""
+        from .create_spec import SpecError
+        from .merimen_narratives import MerimenNarratives
+        from . import narrative_spec as ns
+
+        case = self.case or {}
+        cid, ext = str(case_id or case.get("merimen_caseid") or ""), str(ext_id or case.get("merimen_extid") or "")
+        state = getattr(self, "narr_state", None)
+        fresh, done = state() if state else (False, False)
+        if done:
+            return True, False, ""
+        if not fresh:
+            return True, False, "Rates and narratives not filled by the worker (case not made by this worker version): fill them by hand"
+        busy = getattr(self, "case_busy", None)
+        if busy and busy():
+            return False, True, "Rates and narratives not done: case_busy"
+        try:
+            inp = ns.inputs(case.get("case_data"), (getattr(self, "_report_d", None) or {}).get("impact") or "")
+        except SpecError as e:
+            return False, False, f"Rates and narratives not done: {e.code} ({e.detail})"
+        names = [d.get("final_name") or d.get("model_name") or "" for d in (case.get("desk") or [])]
+        page = self.page_for(case.get("org_id") or "", strict=True)
+        if page is None:
+            return False, True, "Rates and narratives not done: not_logged_in"
+        res = MerimenNarratives(page).run(cid, ext, lambda age, pct: ns.narratives(inp, names, age, pct))
+        if res.code:
+            return False, res.transient, res.line()
+        mark = getattr(self, "narr_done", None)
+        if mark:
+            mark()
+        return True, False, res.line()
 
     def dry_run(self, phase: str, steps: tuple):
         from .pipeline import DriveResult
@@ -220,6 +255,11 @@ class _CdpDriver(Driver):
                 res.line = ((res.line + "; ") if res.line else "") + line
                 if not ok:  # the case number is already stored: the next run skips the create and starts at the report
                     return DriveResult(ok=False, fatal=not retry, error="report", line=res.line, case_id=res.case_id, ext_id=res.ext_id)
+                ok, retry, line = self._narratives(res.case_id, res.ext_id)  # steps 5-6: rates, betterment, narratives (plan #175)
+                if line:
+                    res.line = ((res.line + "; ") if res.line else "") + line
+                if not ok:  # documents and photos wait; the next run skips the create, saves the report again, then this step
+                    return DriveResult(ok=False, fatal=not retry, error="narratives", line=res.line, case_id=res.case_id, ext_id=res.ext_id)
                 d = self._docs(True, res.case_id, res.ext_id)  # step 2: the documents (skips what Merimen already has)
                 res.line = ((res.line + "; ") if res.line else "") + d.line()
                 if not d.ok and d.uploaded > 0:
