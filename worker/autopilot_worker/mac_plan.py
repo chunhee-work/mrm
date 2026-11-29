@@ -46,7 +46,7 @@ def plan(batch: str, plate: str, _phase_b_out: str = "", *, test: bool = False, 
     out = plan_path(plate, test)
     t0 = now()
     cmd = shlex.split(os.environ.get("WORKER_PLANNER_CMD") or "claude") + [
-        "-p", prompt(batch, plate, out), "--allowedTools", TOOLS, "--permission-mode", "acceptEdits", "--output-format", "text"]
+        "-p", prompt(batch, plate, out), "--add-dir", MRM_BOT, "--add-dir", batch, "--allowedTools", TOOLS, "--permission-mode", "acceptEdits", "--output-format", "text"]
     try:
         r = runner(cmd, cwd=REPO, capture_output=True, text=True, timeout=int(os.environ.get("WORKER_PLANNER_TIMEOUT") or 900))
     except FileNotFoundError:

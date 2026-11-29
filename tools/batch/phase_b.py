@@ -132,7 +132,15 @@ def main():
         print(f"3 {p}: " + ("upload with final names" if p in up else f"relabel {len(lab)} · reorder {sum(1 for k, v in ordm.items() if int(k) != v[1])}"))
         json.dump(lab, open(os.path.join(b, f"relabel_{p}.json"), "w")); json.dump(ordm, open(os.path.join(b, f"reorder_{p}.json"), "w"))
         if p in up and WORKER and not TEST:
-            done_clean(p, safe("chkorder.mjs", p, *I[p]), len(newplan[p]))
+            last = safe("chkorder.mjs", p, *I[p])
+            done_clean(p, last, len(newplan[p]))
+            m = re.search(r"photos (\d+) plan (\d+) mismatch (\d+)", last or "")
+            if m and int(m.group(1)) == int(m.group(2)) == len(newplan[p]) and int(m.group(3)) > 0:
+                # every photo is in, but a re-sent one landed at the end: they carry the FINAL names, so the next 完成 compares
+                # Merimen with this plan and reorders by label (heal) instead of uploading again
+                json.dump(newplan[p], open(os.path.join(b, f"oldplan_{p}.json"), "w"))
+                try: os.remove(os.path.join(b, f"phase_b_upload_{p}"))
+                except OSError: pass
         if TEST or p in up:
             continue
         n, bad = have[p]

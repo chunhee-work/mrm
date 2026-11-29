@@ -179,6 +179,9 @@ def main():
             # confidence >= 0.70 it was right 7/7; low-confidence answers were often wrong -> only a high-confidence DISAGREEMENT is flagged.
             jo = jev_options(data[p]["case"], data[p]["report"])
             if jo: print("   " + p + ": " + jo)
+            if WORKER and not v.get("modelValue"):   # no Merimen option in the family at all: a person picks it (never a guess)
+                print(f"   STOP: {p} no Merimen model option in the {v.get('make', '')} {v.get('rcModel', '')} family, pick it by hand (playbook 12)")
+                sys.exit(1)
             mk = v["make"].upper(); txt = next((o["t"] for o in opts.get(mk, []) if o["v"] == v["modelValue"]), res.get("text") or "")
             v["modelText"] = f"{mk} {txt}"; meta[p] = v["modelText"]
         # 2026-11-04: MERGE with what is already there (a re-run for 1-2 plates wiped the other cases' meta 3 times in batches 8-9)
@@ -398,7 +401,9 @@ def main():
         print("   " + (subprocess.run([sys.executable, nd, "build", os.path.join(b, "report"), os.path.join(b, "meta.json")], capture_output=True, text=True).stdout.strip().splitlines() or ["naming page not built"])[-1][:120])
         db0 = os.path.join(b, "db0"); os.makedirs(os.path.join(db0, "names"), exist_ok=True); os.makedirs(os.path.join(db0, "orders"), exist_ok=True)
         open(os.path.join(db0, "orders", ".listed"), "w").close()   # 2026-11-04: Phase A has no user edits yet; naming.py final refuses to run without this (batch 8 photo upload crashed)
-        if not TEST:
+        # website worker: no plate left (a STOP above) -> naming.py with no plates would mean EVERY rows_*.json and rewrite
+        # ~/mrm-bot/photoplan.json for a plate whose case belongs to another batch
+        if not TEST and (ok or not WORKER):
             subprocess.run([sys.executable, nd, "final", os.path.join(b, "report"), db0, *ok], capture_output=True)
             subprocess.run([sys.executable, nd, "plan", os.path.join(b, "report"), b, *ok], capture_output=True)
         print("   -> Claude publishes report/naming.html to the 照片命名台 URL (Artifact tool)")
