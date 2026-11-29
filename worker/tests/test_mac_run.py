@@ -24,6 +24,8 @@ B_OK = """4 BNN6055: new names ['Bonnet'] | removed -
    BNN6055 photos 3 plan 3 mismatch 0
 BNN6055: OK
 BNN6055: OK
+PHOTO ITEMS NOT ON THE ESTIMATE (resolve every line):
+  none
 """
 
 
@@ -359,3 +361,13 @@ def test_live_phase_b_needs_the_final_photos_and_clean_final_checks(tmp_path):
     assert not run.ok and "EMPTY COND" in run.stops[-1]
     run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=lambda c, e, t: (0, B_OK.replace("BNN6055: OK\nBNN6055: OK\n", "")))
     assert not run.ok and "did not run" in run.stops[-1]
+    run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=lambda c, e, t: (0, B_OK.split("PHOTO ITEMS")[0]))
+    assert not run.ok and "photo-vs-estimate" in run.stops[-1]
+
+
+def test_fields_that_never_save_do_not_count_as_pink(tmp_path):
+    from autopilot_worker.merimen_report import NEVER_SAVES
+
+    f = sorted(NEVER_SAVES)[0]
+    out = A_OUT + '   BNN6055: dsp_selection ✅\n   BNN6055 {"pink":["%s"]}\n' % f
+    assert mac_run.phase_a(_batch(tmp_path), "BNN6055", runner=lambda c, e, t: (0, out)).ok

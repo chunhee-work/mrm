@@ -199,7 +199,11 @@ def _checks_a(plate: str, out: str) -> list[str]:
         left = None
     if left is None:
         stops.append(f"{plate}: the pink-box check did not run")
-    elif left:
+    else:
+        from .merimen_report import NEVER_SAVES  # playbook 04: these stay pink whatever is saved
+
+        left = [f for f in left if f not in NEVER_SAVES]
+    if left:
         stops.append(f"{plate}: Adjuster Report fields still pink: {', '.join(map(str, left))[:200]}")
     return stops
 
@@ -223,6 +227,9 @@ def _checks_b_finish(plate: str, out: str) -> list[str]:
              if re.match(rf"^\s*{p}:(\s{{2,}}\S| \d+ to check)", l)]
     if not stops and len(re.findall(rf"^\s*{p}: OK\b", out, re.M)) < 2:
         stops.append(f"{plate}: the final checks did not run (finish.py)")
+    # the full photo-vs-estimate check (FULL=1 sync_check): its ADD? lines stop in parse(); its header must be there
+    if "PHOTO ITEMS NOT ON THE ESTIMATE" not in out:
+        stops.append(f"{plate}: the photo-vs-estimate check did not run (finish.py)")
     return stops
 
 
