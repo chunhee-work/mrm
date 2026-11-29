@@ -77,6 +77,9 @@ def from_wire(value, oid: int):
     return value
 
 
+from .deadline import within  # noqa: E402
+
+
 class HttpDb:
     def __init__(self, url: str, *, opener=None, retries: int = 3, sleep=time.sleep):
         if not url:
@@ -104,8 +107,11 @@ class HttpDb:
                 },
             )
             try:
-                with self._open(req, timeout=30) as r:
-                    return json.loads(r.read() or b"{}")
+                def once(req=req):
+                    with self._open(req, timeout=30) as r:
+                        return r.read()
+                # hard limit: the socket time-out bounds single reads only, a stuck TLS handshake once held the loop 30+ min
+                return json.loads(within(once, 90) or b"{}")
             except urllib.error.HTTPError as e:
                 try:
                     detail = json.loads(e.read() or b"{}")

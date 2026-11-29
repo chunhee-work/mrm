@@ -49,3 +49,32 @@ def test_a_file_a_former_try_got_is_reused(tmp_path):
     calls = []
     assert fetch_private(str(target), "https://x", {}, opener=opener_failing(0, calls)) == str(target)
     assert calls == []
+
+
+def test_a_hung_read_is_cut_off_and_tried_again(tmp_path):
+    import threading
+    hold = threading.Event()
+    calls, slept = [], []
+
+    def op(req, timeout):
+        calls.append(timeout)
+        if len(calls) == 1:
+            hold.wait(5)  # a TLS handshake that never finishes
+        return Resp(b"%PDF data")
+
+    target = str(tmp_path / "c" / "j" / "f1-a.pdf")
+    assert fetch_private(target, "https://x", {}, opener=op, sleep=slept.append, deadline=0.2) == target
+    hold.set()
+    assert len(calls) == 2 and slept == [3] and open(target, "rb").read() == b"%PDF data"
+
+
+def test_within_cuts_off_a_hung_call_and_passes_results_and_errors():
+    import threading
+    from autopilot_worker.deadline import within
+    hold = threading.Event()
+    with pytest.raises(TimeoutError):
+        within(lambda: hold.wait(5), 0.2)
+    hold.set()
+    assert within(lambda: 7, 1) == 7
+    with pytest.raises(ValueError):
+        within(lambda: (_ for _ in ()).throw(ValueError("x")), 1)
