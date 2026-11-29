@@ -134,8 +134,7 @@ def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool
     if run.logged_out:
         return _ids_timing(run, phase, batch)  # not a stop for a person: the worker logs in again and puts the job back
     if code not in (0,) and not run.stops:
-        run.stops.append(f"{script or os.path.basename(PHASE_A if phase == 'A' else PHASE_B)} ended with code {code}"
-                         + (" (the next 完成 ticks the plan again: a part you unticked comes back)" if script == "apply_plan.py" else ""))
+        run.stops.append(f"{script or os.path.basename(PHASE_A if phase == 'A' else PHASE_B)} ended with code {code}")
     if phase == "A" and not test and narr_step and run.narratives_ok is None and not run.stops:
         run.narratives_ok = False  # a live run reached the narratives and printed no VERIFY for this case
     if phase == "A" and run.narratives_ok is False and not any("narrative" in s.lower() for s in run.stops):
@@ -372,20 +371,27 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
         except (OSError, ValueError, AttributeError):
             pass
         clean = plan_now is not None and _apply_clean(plate, out, plan_now, rows_now)
-    unloaded = bool(re.search(rf"^\s*{re.escape(plate)} tick \[\]\s*$|^\s*{re.escape(plate)} tick \['ticked 0\|0\|0\|0'\]", out or "", re.M))
+    # the stops below go FIRST: the case's event is its first stop, and a raw line (`P tick []`, a Traceback) tells a person nothing
+    say = lambda msg: applied.stops.insert(0, f"{plate}: {msg}"[:400])  # noqa: E731
+    cp_n = len(set((plan_now or {}).get("CP") or [])) if done_branch is False else 0
+    unloaded = bool(re.search(rf"^\s*{re.escape(plate)} tick \[\]\s*$", out or "", re.M)) or (
+        cp_n > 0 and bool(re.search(rf"^\s*{re.escape(plate)} tick \['ticked 0\|\d+\|\d+\|\d+'\]", out or "", re.M)))
+    if done_branch is False and code != 0 and not applied.logged_out:
+        say(f"apply_plan.py ended with code {code}: check the estimate; the next 完成 ticks the plan again (a part you unticked comes back)")
     if done_branch is False and code == 0 and not applied.logged_out and not clean and unloaded:
         # the Select Parts page never loaded: nothing was ticked that a person could have removed, so the next 完成 applies again
-        applied.stops.append(f"{plate}: the Select Parts page did not load, nothing was ticked: press 完成 again")
+        say("the Select Parts page did not load, the parts were not ticked (manual rows and details were saved): press 完成 again "
+            "without changing anything")
     elif done_branch is False and code == 0 and not applied.logged_out and not clean:
         # never applied again by itself: a cause that repeats (a part code not on the page, a row Merimen stores in other words) would
         # tick back what a person removed and add the manual row once more on every press -> the next 完成 runs only the final checks
-        applied.stops.append(f"{plate}: Step 2 did not fully land in Merimen (ticks, manual rows or PDC): add what is missing by hand, "
-                             f"then press 完成 again (only the final checks run then)")
+        say("Step 2 did not fully land in Merimen (ticks, manual rows, PDC, misc or paint): add what is missing by hand, "
+            "then press 完成 again (only the final checks run then)")
         if names:
             with open(done_mark, "w", encoding="utf-8") as f:
                 f.write(names)
     if done_branch is False and os.environ.get("FINISH", "1") != "1":
-        applied.stops.append(f"{plate}: FINISH=0: the final auto-fix and checks did not run, check the estimate by hand")
+        say("FINISH=0: the final auto-fix and checks did not run, check the estimate by hand")
     if names and code == 0 and not applied.logged_out and clean and done_branch is False:
         # ran to its end and every apply step landed (a crash, a timeout, a logout or a step that came back empty applies again)
         with open(done_mark, "w", encoding="utf-8") as f:

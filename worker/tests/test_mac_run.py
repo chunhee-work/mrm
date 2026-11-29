@@ -500,4 +500,14 @@ def test_a_select_parts_page_that_never_loaded_is_applied_again(tmp_path):
     open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
     zero = B_OK.replace("ticked 3|1|1|0", "ticked 0|0|0|0")
     run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=lambda c, e, t: (0, zero))
-    assert not run.ok and "did not load" in run.stops[-1] and not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+    assert not run.ok and "did not load" in run.stops[0] and not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                          runner=lambda c, e, t: (0, B_OK.replace("BNN6055 tick ['ticked 3|1|1|0']", "BNN6055 tick []") if "apply_plan" in " ".join(c) else B_OK))
+    assert "did not load" in run.stops[0]  # the event a person reads, not the raw line
+    crash = B_OK + "Traceback (most recent call last):\n  File x\nsubprocess.TimeoutExpired: node\n"
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                          runner=lambda c, e, t: (1, crash) if "apply_plan" in " ".join(c) else (0, B_OK))
+    assert "ticks the plan again" in run.stops[0]
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                          runner=lambda c, e, t: (0, B_OK.replace("est ['PDC filled=3", "est []\n  x ['PDC filled=3") if "apply_plan" in " ".join(c) else B_OK))
+    assert "add what is missing by hand" in run.stops[0]
