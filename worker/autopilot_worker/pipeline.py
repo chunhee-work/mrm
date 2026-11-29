@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import time
 from dataclasses import dataclass, field
@@ -486,6 +487,8 @@ def followup_steps(case: dict, jobs: list[dict], *, writes: bool) -> list[str]:
         out.append("phase_a")
         return out
     dry_done = any(j["step"] == "phase_a" and j["state"] == "done" for j in jobs)
-    if writes and case.get("status") == "phase_a" and not case.get("merimen_caseid") and dry_done and "phase_a" not in open_steps:
+    only = os.environ.get("MERIMEN_CREATE_ONLY_CASE") or ""  # the supervised first live case: the others stay tested, not re-run for ever
+    if writes and case.get("status") == "phase_a" and not case.get("merimen_caseid") and dry_done and "phase_a" not in open_steps \
+            and (not only or str(case.get("id")) == only):
         out.append("phase_a")
     return out

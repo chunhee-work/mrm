@@ -345,6 +345,10 @@ def test_a_put_back_phase_b_applies_the_same_plan_again_not_a_new_one(tmp_path, 
     calls = []
     mac_run.phase_b(b, "BNN6055", planner=planner, runner=lambda cmd, env, t: (calls.append(cmd), (0, B_OK))[1])
     assert made == [1, 1] and any("apply_plan" in " ".join(c) for c in calls)
+    # a person fixed the estimate by hand and pressed 完成 again with the same names: only finish.py runs, nothing is ticked again
+    calls.clear()
+    run = mac_run.phase_b(b, "BNN6055", planner=planner, runner=lambda cmd, env, t: (calls.append(cmd), (0, B_OK))[1])
+    assert made == [1, 1] and not any("apply_plan" in " ".join(c) for c in calls) and any("finish.py" in " ".join(c) for c in calls)
 
 
 def test_live_phase_a_needs_the_report_saved_and_no_pink_fields(tmp_path):

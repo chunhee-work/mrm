@@ -25,6 +25,7 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 PHASE_A = os.path.join(REPO, "tools", "batch", "phase_a.py")
 PHASE_B = os.path.join(REPO, "tools", "batch", "phase_b.py")
 APPLY = os.path.join(REPO, "tools", "step2", "apply_plan.py")
+FINISH = os.path.join(REPO, "tools", "step2", "finish.py")
 
 # the account each Chrome debug port serves in the scripts (tools/batch/mrm.py ACCOUNTS)
 ACCOUNT_OF_PORT = {"9222": "TC0607", "9223": "NVISSAC", "9224": "YUSTRI", "9225": "CHONGAIAI"}
@@ -299,11 +300,21 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
     if test:
         run.lines.append("TEST: the plan is not applied in Merimen")
         return run
-    if names:  # before the run: a run cut off half way has ticked some parts too
-        with open(applied_mark(batch, plate), "w", encoding="utf-8") as f:
-            f.write(names)
-    code, out = runner([sys.executable, APPLY, plate], env, timeout)
+    done_mark = os.path.join(batch, f"plan_done_{plate}.txt")
+    if names and _read(done_mark) == names:
+        # apply_plan.py already ran to its end for these names: a new 完成 after a person fixed the estimate by hand runs only the
+        # final auto-fix + checks (finish.py) - ticking the whole plan again would undo the hand fix (a removed part ticked again)
+        run.lines.append("Step 2: the plan is already in Merimen for these names, only the final checks run again")
+        code, out = runner([sys.executable, FINISH, plate], env, timeout)
+    else:
+        if names:  # before the run: a run cut off half way has ticked some parts too
+            with open(applied_mark(batch, plate), "w", encoding="utf-8") as f:
+                f.write(names)
+        code, out = runner([sys.executable, APPLY, plate], env, timeout)
     applied = parse("B", plate, code, out, batch, test=test)
+    if names and code == 0 and not applied.logged_out:  # ran to its end (a crash, a timeout or a logout ticks again next time)
+        with open(done_mark, "w", encoding="utf-8") as f:
+            f.write(names)
     if applied.ok and os.environ.get("FINISH", "1") == "1":
         applied.stops += _checks_b_finish(plate, out)
     run.code = applied.code
