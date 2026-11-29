@@ -81,7 +81,7 @@ function MenuLang({ lang, label, pick }: { lang: Lang; label: string; pick: (l: 
           {LANGS.map((l) => (
             <button
               key={l} type="button" lang={l === "zh" ? "zh-CN" : l} aria-label={LANG_LABEL[l]} aria-pressed={l === lang} onClick={() => pick(l)}
-              className={`flex h-11 min-w-0 flex-1 items-center justify-center rounded-[3px] border px-2 text-[14px] ${l === lang ? "border-ice bg-ice font-semibold text-onice" : "border-hair font-medium text-fg"}`}
+              className={`flex h-11 min-w-0 flex-1 items-center justify-center rounded-full border px-2 text-[14px] ${l === lang ? "border-ice bg-ice font-medium text-onice" : "border-hair2 font-medium text-fg"}`}
             >
               <span className="truncate">{MENU_LANG[l]}</span>
             </button>

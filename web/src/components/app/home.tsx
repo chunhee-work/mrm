@@ -130,9 +130,9 @@ function ActButton({ r, onHere }: { r: CaseRow; onHere: () => void }) {
   ) : <span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" />}<span className="truncate">{a.say}</span></span>;
   // owner 2026-11-28: "CTA button more bigger and more like CTA button ... the whole middle": a solid button across the line
   const look = a.tone === "red"
-    ? "bg-[#b91c1c] text-white shadow-[0_6px_16px_-6px_rgba(185,28,28,0.55)] hover:bg-[#991b1b]"
-    : "bg-[#b45309] text-white shadow-[0_6px_16px_-6px_rgba(180,83,9,0.55)] hover:bg-[#92400e]";
-  const cls = `pointer-events-auto relative z-10 inline-flex h-12 w-full min-w-0 items-center justify-center gap-2.5 rounded-[6px] px-5 text-[16px] font-semibold transition-[background-color,transform] duration-150 active:translate-y-px ${look}`;
+    ? "bg-[#b91c1c] text-white hover:bg-[#991b1b]"
+    : "bg-[#b45309] text-white hover:bg-[#92400e]";
+  const cls = `pointer-events-auto relative z-10 inline-flex h-12 w-full min-w-0 items-center justify-center gap-2.5 rounded-full px-5 text-[16px] font-medium transition-[background-color,transform] duration-150 active:translate-y-px ${look}`;
   return <button type="button" onClick={onHere} className={cls} data-testid="home-act" data-act="here"><ActIcon icon={a.icon} white /><span className="truncate">{a.say}</span><span aria-hidden="true" className="ml-0.5 shrink-0 text-[18px] leading-none">→</span></button>;
 }
 
@@ -171,7 +171,7 @@ function RetryHere({ r, look, relist }: { r: CaseRow; look: () => void; relist: 
     relist(); // whatever became of the request, the line shows what the server has (a read it did start, the new result)
   }
   return (
-    <div className="rounded-[4px] border border-[#dc2626]/30 bg-[#fef2f2] px-4 py-3">
+    <div className="rounded-[18px] border border-[#dc2626]/30 bg-[#fef2f2] px-5 py-4">
       <p className="text-[15px] font-semibold text-[#991b1b]">{t("tray.here.failed")}</p>
       <p className="mt-0.5 text-[14px] text-fg/80">{t(failTr(r.error ?? null).key, failTr(r.error ?? null).vars)}</p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -204,11 +204,11 @@ function DeskWindow({ title, onClose, children }: { title: string; onClose: () =
       onClose={(e) => { if (e.target === e.currentTarget) onClose(); }}
       // Escape belongs to the desk (it clears a selection, closes its own lists): only the × closes the window
       onCancel={(e) => e.preventDefault()}
-      className="h-[min(94dvh,1100px)] w-[min(97vw,1280px)] max-w-none overflow-hidden rounded-[6px] bg-panel2 p-0 text-fg backdrop:bg-black/60 max-sm:!m-0 max-sm:h-dvh max-sm:max-h-none max-sm:w-screen max-sm:max-w-none max-sm:rounded-none">
+      className="h-[min(94dvh,1100px)] w-[min(97vw,1280px)] max-w-none overflow-hidden rounded-[28px] bg-panel2 p-0 text-fg shadow-[0_12px_32px_-12px_rgba(0,0,0,0.12)] ring-1 ring-hairsoft backdrop:bg-black/60 max-sm:!m-0 max-sm:h-dvh max-sm:max-h-none max-sm:w-screen max-sm:max-w-none max-sm:rounded-none">
       <div className="flex h-full flex-col">
-        <div className="flex min-h-14 shrink-0 items-center gap-3 border-b border-hair bg-panel px-4">
-          <p className="min-w-0 flex-1 truncate text-[16px] font-semibold">{title}</p>
-          <button type="button" onClick={() => dlg.current?.close()} aria-label={t("shots.close")} data-testid="desk-window-close" className="grid h-11 w-11 shrink-0 place-items-center rounded-[3px] text-[24px] leading-none text-mute hover:bg-panel2 hover:text-fg">×</button>
+        <div className="flex min-h-14 shrink-0 items-center gap-3 border-b border-hair bg-panel px-5">
+          <p className="min-w-0 flex-1 truncate font-display text-[17px] font-semibold tracking-tight">{title}</p>
+          <button type="button" onClick={() => dlg.current?.close()} aria-label={t("shots.close")} data-testid="desk-window-close" className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-[24px] leading-none text-mute hover:bg-panel2 hover:text-fg">×</button>
         </div>
         <div ref={body} tabIndex={-1} className="app-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 outline-none sm:p-4" data-desk-scroll data-testid="home-desk">{children}</div>
       </div>
@@ -244,7 +244,7 @@ function LineDesk({ r, orgId, onDesk, relist, onClose }: { r: CaseRow; orgId: st
 function NamesInLine({ onOpen }: { onOpen: () => void }) {
   const { t } = useT();
   return (
-    <button type="button" onClick={onOpen} aria-haspopup="dialog" className="pointer-events-auto inline-flex h-10 items-center gap-2 rounded-[6px] border border-fg/25 bg-panel px-3.5 text-[14.5px] font-semibold text-fg transition-colors duration-150 hover:border-fg hover:bg-panel2 max-md:w-full max-md:justify-center" data-testid="home-names-open">
+    <button type="button" onClick={onOpen} aria-haspopup="dialog" className="pointer-events-auto inline-flex h-10 items-center gap-2 rounded-full border border-hair2 bg-panel px-4 text-[14.5px] font-medium text-fg transition-colors duration-150 hover:border-fg max-md:w-full max-md:justify-center" data-testid="home-names-open">
       <Photo className="h-4 w-4 shrink-0" /><span className="truncate">{t("tray.names.open")}</span>
     </button>
   );
@@ -284,7 +284,7 @@ function More({ r, orgId, onDesk, workshops, ctl }: { r: CaseRow; orgId: string;
   // owner 2026-11-29: just the button, no card around it (no tick, no count, no sentence)
   const namesCard = hasDesk && !sent && !DESK_WAITS.includes(r.status) && r.status !== "pending_doc" && (
     <div data-testid="home-names">
-      <button type="button" onClick={() => setDeskOpen(true)} aria-haspopup="dialog" className="inline-flex h-11 shrink-0 items-center gap-2 rounded-[6px] border border-fg/25 bg-panel px-4 text-[15px] font-semibold text-fg transition-colors duration-150 hover:border-fg hover:bg-panel2 max-sm:w-full max-sm:justify-center" data-testid="home-names-open">
+      <button type="button" onClick={() => setDeskOpen(true)} aria-haspopup="dialog" className="inline-flex h-11 shrink-0 items-center gap-2 rounded-full border border-hair2 bg-panel px-5 text-[15px] font-medium text-fg transition-colors duration-150 hover:border-fg max-sm:w-full max-sm:justify-center" data-testid="home-names-open">
         <Photo className="h-4 w-4 shrink-0" />{t("tray.names.open")}
       </button>
     </div>
@@ -292,17 +292,17 @@ function More({ r, orgId, onDesk, workshops, ctl }: { r: CaseRow; orgId: string;
   const job = sent || r.status === "pending_doc" || (r.status === "failed" && userFixable(r.error ?? null))
     ? (
       <>
-        <ul className="overflow-hidden rounded-[4px]"><NeedCard row={r} orgId={orgId} sent={sent ? "files" : undefined} onSent={() => setSent(true)} onBusy={ctl.onUpload} onPhotos={() => { if (!DESK_WAITS.includes(r.status)) setDeskOpen((v) => !v); }} /></ul>
+        <ul className="overflow-hidden rounded-[18px]"><NeedCard row={r} orgId={orgId} sent={sent ? "files" : undefined} onSent={() => setSent(true)} onBusy={ctl.onUpload} onPhotos={() => { if (!DESK_WAITS.includes(r.status)) setDeskOpen((v) => !v); }} /></ul>
       </>
     )
     : r.status === "failed" ? <RetryHere r={r} look={ctl.look} relist={ctl.relist} />
     : namesCard || null;
   const reading = r.status === "uploaded" || r.status === "reading";
   return (
-    <div id={`more-${r.id}`} className="space-y-4 border-t border-hairsoft bg-panel2/60 px-4 pb-4 pt-3 lg:px-5" data-testid="home-more">
+    <div id={`more-${r.id}`} className="space-y-4 border-t border-hairsoft bg-panel2/60 px-5 pb-5 pt-4 md:px-7" data-testid="home-more">
       {/* documents being read: say so here, nothing to press (owner 2026-11-27: everything stays on the first page) */}
       {reading && (
-        <div role="status" className="flex items-start gap-3 rounded-[4px] border border-hair bg-panel px-4 py-3" data-testid="home-reading">
+        <div role="status" className="flex items-start gap-3 rounded-[18px] bg-panel px-5 py-4" data-testid="home-reading">
           <Working className="mt-[3px] shrink-0 text-scan" />
           <div className="min-w-0"><p className="text-[15px] font-medium text-fg">{t("case.h.reading")}</p><p className="mt-0.5 text-[14px] text-mute">{t("case.reading")}</p></div>
         </div>
@@ -406,9 +406,9 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
   // Tablet and small laptop: narrower step and action tracks, so the case info keeps its room.
   const COLS = "md:grid md:grid-cols-[minmax(170px,1fr)_240px_160px_20px] md:items-center md:gap-x-4 xl:grid-cols-[minmax(150px,1fr)_260px_220px_20px] xl:gap-x-6";
   return (
-    <section aria-labelledby="open-title" className="sheet overflow-clip rounded-[4px] border border-hair bg-panel" data-testid="home-open">
-      <div className={`border-b border-hair bg-panel2 px-4 py-3 md:px-5 ${COLS}`}>
-        <h2 id="open-title" className="whitespace-nowrap text-[15px] font-semibold leading-none text-fg">{t("tray.open")} <span className="num ml-1 font-mono text-[13px] font-medium text-mute">{total}</span></h2>
+    <section aria-labelledby="open-title" className="sheet overflow-clip rounded-[28px] bg-panel" data-testid="home-open">
+      <div className={`border-b border-hair bg-panel px-5 pb-4 pt-5 md:px-7 ${COLS}`}>
+        <h2 id="open-title" className="whitespace-nowrap font-display text-[19px] font-semibold leading-none tracking-tight text-fg">{t("tray.open")} <span className="num ml-1 font-mono text-[13px] font-medium text-mute">{total}</span></h2>
         <StepHeads className="mt-3 pr-8 text-[12px] font-medium text-mute md:mt-0 md:pr-0 md:text-[11.5px] md:[&>span]:[overflow-wrap:normal] xl:text-[12px]" />
       </div>
       {rows.length === 0 ? <Empty needle={needle} blocked={blocked} /> : (
@@ -419,7 +419,7 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
             const quiet = !on && act(r).kind === null && (r.deskTotal ?? 0) > 0 && !DESK_WAITS.includes(r.status) && r.status !== "pending_doc";
             return (
               <li key={r.id} className="scroll-mt-20 border-b border-hairsoft last:border-b-0" data-line={r.id} data-bucket={bucketOf(r)} data-open={on || undefined}>
-                <div className={`relative px-4 py-3 transition-colors duration-150 hover:bg-panel2 md:px-5 ${on ? "bg-panel2" : ""} ${COLS} ${quiet ? "md:grid-rows-[1fr_auto_auto_1fr]" : ""}`}>
+                <div className={`relative px-5 py-4 transition-colors duration-150 hover:bg-panel2 md:px-7 ${on ? "bg-panel2" : ""} ${COLS} ${quiet ? "md:grid-rows-[1fr_auto_auto_1fr]" : ""}`}>
                   {/* the whole line is one button that opens the details; the action button sits on top of it */}
                   {!quiet && <button
                     type="button" aria-expanded={on} aria-controls={`more-${r.id}`} onClick={() => toggle(on ? null : r.id)}
@@ -444,7 +444,7 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
         </ul>
       )}
       {total > rows.length && !needle && (
-        <Link href="/dashboard?view=open" className="block border-t border-hair px-4 py-3 text-[14px] font-semibold text-fg hover:bg-panel2 md:px-5">{t("tray.more.all", { n: String(total) })} →</Link>
+        <Link href="/dashboard?view=open" className="block border-t border-hair px-5 py-4 text-[14px] font-medium text-link hover:bg-panel2 md:px-7">{t("tray.more.all", { n: String(total) })} →</Link>
       )}
     </section>
   );
@@ -588,18 +588,18 @@ export default function Home({ name, counts, cases, busy = false, waiting = fals
       <div className={`mx-auto grid items-start gap-8 ${cred.complete ? "max-w-[1240px]" : "max-w-[760px]"}`}>
       <div className="min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-4">
-          <h1 className="display-3 text-[22px] text-fg [text-wrap:balance] lg:text-[26px]" data-testid="home-welcome">{t("tray.welcome", { name })}</h1>
+          <h1 className="display-3 text-[26px] text-fg [text-wrap:balance] lg:text-[34px]" data-testid="home-welcome">{t("tray.welcome", { name })}</h1>
           <div className="flex w-full min-w-0 flex-wrap items-center gap-3 sm:w-auto sm:flex-nowrap">
           <form
             role="search" className="flex w-full min-w-0 gap-2 sm:w-[320px]" data-testid="home-search"
             onSubmit={(e) => e.preventDefault()} // the list filters as the user types; Enter stays on this page (owner 2026-11-27: no Go button, no other page)
           >
             <div className="relative min-w-0 flex-1">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-mute" />
+              <Search className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-mute" />
               <input
                 type="text" inputMode="search" enterKeyHint="search" name="q" value={q} onChange={(e) => setQ(e.target.value)}
                 aria-label={t("dash.search")} placeholder={t("dash.search")} autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false}
-                className="input !pl-[42px] placeholder:!text-mute"
+                className="input !rounded-full !pl-[42px] !pr-5 placeholder:!text-mute"
               />
             </div>
           </form>

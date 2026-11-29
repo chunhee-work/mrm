@@ -95,18 +95,18 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
     <div className="wrap pb-14 pt-5 lg:pb-20 lg:pt-8">
       <BackLink href="/dashboard" testid="list-back">{t("nav.home")}</BackLink>
       <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3">
-        <h1 className="display-3 min-w-0 text-[24px] text-fg [overflow-wrap:anywhere] lg:text-[28px]" data-testid="list-title">{title}</h1>
+        <h1 className="display-3 min-w-0 text-[28px] text-fg [overflow-wrap:anywhere] lg:text-[34px]" data-testid="list-title">{title}</h1>
         <p className="num text-[15px] text-mute" data-testid="list-count">{t("list.n", { n: String(shown.length) })}</p>
         <div className="relative ml-auto w-full min-w-0 sm:w-[280px]">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-mute" />
+          <Search className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-mute" />
           <input
             ref={searchRef} type="text" inputMode="search" enterKeyHint="search" value={q} onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Escape" && q) { e.stopPropagation(); setQ(""); } }}
             aria-label={t("dash.search")} placeholder={t("dash.search")} autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false}
-            className="input !h-11 !pl-[42px] !pr-11 placeholder:!text-mute"
+            className="input !h-11 !rounded-full !pl-[42px] !pr-11 placeholder:!text-mute"
           />
           {q && (
-            <button type="button" aria-label={t("dash.clear")} onClick={() => { setQ(""); searchRef.current?.focus(); }} className="absolute right-0 top-0 flex h-11 w-11 items-center justify-center text-mute transition-colors hover:text-ice">
+            <button type="button" aria-label={t("dash.clear")} onClick={() => { setQ(""); searchRef.current?.focus(); }} className="absolute right-0 top-0 flex h-11 w-11 items-center justify-center rounded-full text-mute transition-colors hover:text-ice">
               <Cross />
             </button>
           )}
@@ -122,8 +122,8 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
             : <Link href="/dashboard" className="btn-quiet mt-1">{t("nav.home")}</Link>}
         </div>
       ) : (
-        <div className="sheet mt-5 overflow-hidden rounded-[4px] border border-hair bg-panel" data-testid="case-table">
-          <div aria-hidden="true" className={`hidden border-b border-hair bg-panel2 px-6 py-3 text-[13px] font-semibold leading-none text-mute ${COLS}`}>
+        <div className="sheet mt-5 overflow-hidden rounded-[28px] bg-panel" data-testid="case-table">
+          <div aria-hidden="true" className={`hidden border-b border-hair bg-panel px-7 pb-3 pt-5 text-[13px] font-semibold leading-none text-mute ${COLS}`}>
             <span>{t("list.col.plate")}</span><span>{t("list.col.car")}</span><span>{t("list.col.insurer")}</span><span>{t("list.col.when")}</span><span>{t("list.col.status")}</span><span /><span />
           </div>
           <ul>
@@ -132,7 +132,7 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
               const plateCls = `num min-w-0 truncate text-left font-mono text-[16px] font-semibold tracking-[0.01em] text-fg underline-offset-4 before:absolute before:inset-0 before:content-[''] hover:underline`;
               const plate = r.plate || <span className="font-sans text-[15px] font-normal text-mute">{r.firstFile || t("dash.noPlate")}</span>;
               return (
-                <li key={r.id} className={`relative border-b border-hairsoft px-4 py-3 transition-colors duration-150 last:border-b-0 hover:bg-panel2 lg:min-h-[56px] lg:px-6 lg:py-2 ${COLS}`} data-bucket={bucketOf(r)}>
+                <li key={r.id} className={`relative border-b border-hairsoft px-5 py-3.5 transition-colors duration-150 last:border-b-0 hover:bg-panel2 lg:min-h-[56px] lg:px-7 lg:py-2 ${COLS}`} data-bucket={bucketOf(r)}>
                   <div className="flex items-center justify-between gap-4 lg:contents">
                     {/* an open case opens in its line on the Cases page (everything stays on the first page); a closed one has its record page */}
                     <Link href={r.status === "done" ? `/cases/${r.id}` : `/dashboard?open=${encodeURIComponent(r.id)}`} className={plateCls}>{plate}</Link>
@@ -144,7 +144,7 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
                     <Chevron className="hidden -rotate-90 text-mute lg:order-6 lg:block" />
                     {r.canDelete && (
                       <button type="button" aria-label={t("del.aria", { plate: label(r) || t("dash.noPlate") })} title={t("del.btn")} data-testid="del-open" onClick={() => setAsk(r)}
-                        className="relative z-10 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-[3px] text-mute transition-colors hover:bg-panel hover:text-fg lg:order-7 lg:mr-0 lg:h-9 lg:w-9">
+                        className="relative z-10 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-mute transition-colors hover:bg-panel hover:text-fg lg:order-7 lg:mr-0 lg:h-9 lg:w-9">
                         <Bin />
                       </button>
                     )}
