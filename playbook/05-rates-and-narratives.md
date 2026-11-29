@@ -9,6 +9,7 @@
 - Plain JS `.value` + `input`/`change` events + a REAL Save click persists (verified by reload) (was: "only Playwright `.fill()` persists" [merimen-az-progress]). [merimen-session-timeout-workflow]
 - Leaving the page fires a native confirm ("Remember to save…") → OK (or call `LinkBack(1,0,…)` to bypass). [merimen-create-case-procedure]
 - Verify by reload: PD 10.00 / SP 0.00 / L 30/30/30/30. [merimen-az-progress]
+- Worker (stopgap until it runs these scripts, owner 2026-11-29): the estimate-details step sets these rates first, then saves. Without the Part Discount, Merimen refuses every later Save ("Std Parts Discount (%) must be specified.", NCH5773).
 
 ## Betterment read-back
 - READ `Std Betterment [<X> yr(s) - <Y>%]` off the estimate page; never compute it (Merimen's value wins: CCX3911 = 14.5 yr - 40%, not 14.6). Caps at 40% for 10+ year cars. [merimen-adjuster-report-fields] [merimen-create-case-procedure]
