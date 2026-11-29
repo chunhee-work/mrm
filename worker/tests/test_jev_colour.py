@@ -107,3 +107,13 @@ def test_a_failed_odometer_read_is_not_kept():
 def test_the_odometer_photo_wins_over_a_damaged_dashboard():
     _o, dash = jev_colour.pick_photos([{"final_name": "Dashboard", "blob_path": "a"}, {"final_name": "Odometer Reading", "blob_path": "b"}])
     assert dash["blob_path"] == "b"
+
+
+def test_only_asked_fields_come_back_and_a_failed_fetch_is_asked_again():
+    jev_colour._cache.clear()
+    j = OdoJev(list("991961"))
+    desk = ODO_DESK
+    jev_colour._cache["o10"] = {"colour": "Silver"}
+    assert jev_colour.read(j, {"id": "o10", "desk": desk}, lambda p: None, want=("odometer",)) == {}  # empty fetch: not kept
+    assert "odometer" not in jev_colour._cache["o10"]
+    assert jev_colour.read(j, {"id": "o10", "desk": desk}, lambda p: jpg(), want=("odometer",)) == {"odometer": "169199"}  # no colour back

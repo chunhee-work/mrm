@@ -568,3 +568,11 @@ def test_followup_cases_skips_deleted_cases():
 
     PgRepo("x", db=Db()).followup_cases()
     assert len(seen) == 2 and all("deleted_at IS NULL" in q for q in seen)  # the cases and the jobs query both
+
+
+def test_a_resent_photo_at_the_end_is_left_for_phase_b_to_reorder():
+    # Merimen dropped the middle photo; the retry puts it at the end. Every photo is there once: no hand fix
+    m = Fake(held=[], land=lambda plan: [p["name"] for p in plan if p["name"] != "Bonnet"] if len(plan) == 3 else [p["name"] for p in plan])
+    m._verify = compare_fake(m)
+    rep = ps.phase_a({}, THREE, writes=True, merimen=m)
+    assert m.writes == ["upload:3:1", "upload:1:1"] and rep.ok and "Phase B" in rep.note and m.held == ["Front Bumper", "Grille", "Bonnet"]

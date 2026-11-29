@@ -105,27 +105,23 @@ def _asset(jpg: bytes) -> tuple[str, dict]:
 
 
 def read(jev: Jev | None, case: dict, fetch, *, want: tuple[str, ...] = ("colour", "odometer")) -> dict:
-    """{"colour": "Silver", "odometer": "169199"}: each field only when read with confidence (and asked for in `want`)."""
+    """{"colour": "Silver", "odometer": "169199"}: only fields in `want`, each only when read with confidence. Per field, only a real Jev
+    answer is kept for this process (sure or not); no photo, an empty fetch or an error is asked again next time."""
     cid = str(case.get("id") or "")
-    kept = _cache.get(cid, {}) if cid else {}  # per field: {"colour": "Silver" | None, ...}; a field whose read failed is not kept
-    if cid and all(f in kept for f in want):
-        return {f: kept[f] for f in want if kept[f]}
+    kept = _cache.get(cid, {}) if cid else {}
     if jev is None:
-        return {}
-    want = tuple(f for f in want if f not in kept)
+        return {f: kept[f] for f in want if kept.get(f)}
     over, dash = pick_photos(case.get("desk") or [])
-    out: dict = {f: kept[f] for f in kept if kept[f]}
-    failed = False
-    try:
-        if dash and "odometer" in want:
+    answered: dict = {}
+    if "odometer" in want and "odometer" not in kept and dash:
+        try:
             raw = fetch(dash["blob_path"])
-            num = read_odometer(jev, raw, cid) if raw else None
-            if num:
-                out["odometer"] = num
-    except Exception:  # noqa: BLE001  (the odometer then goes in as 0 with "check by hand"; the colour is still read)
-        failed = True  # not kept: the next run asks again
-    try:
-        if over and "colour" in want:
+            if raw:
+                answered["odometer"] = read_odometer(jev, raw, cid)
+        except Exception:  # noqa: BLE001  (the odometer then goes in as 0 with "check by hand"; asked again next time)
+            pass
+    if "colour" in want and "colour" not in kept and over:
+        try:
             raw = fetch(over["blob_path"])
             if raw:
                 ref, assets = _asset(_small_jpg(raw))
@@ -133,16 +129,11 @@ def read(jev: Jev | None, case: dict, fetch, *, want: tuple[str, ...] = ("colour
                                                           "instructions": "`photo` shows a car from a motor claim. What is the main body colour of the car?"}},
                               purpose="photo_colour", case_id=cid or None, assets=assets, model=MODEL).get("answers") or {}
                 a = ans.get("colour") or {}
-                if a.get("choice") in COLOURS and isinstance(a.get("confidence"), (int, float)) and a["confidence"] >= MIN_CONF:
-                    out["colour"] = a["choice"]
-    except Exception:  # noqa: BLE001  (nothing here may stop a case: the report then stops at colour_unknown for a person)
-        if cid and "odometer" in want and not failed:
-            _cache.setdefault(cid, {})["odometer"] = out.get("odometer")
-        return out
-    if cid:
-        mine = _cache.setdefault(cid, {})
-        for f in want:
-            if f == "odometer" and failed:
-                continue  # asked again next time
-            mine[f] = out.get(f)
-    return out
+                sure = a.get("choice") in COLOURS and isinstance(a.get("confidence"), (int, float)) and a["confidence"] >= MIN_CONF
+                answered["colour"] = a["choice"] if sure else None
+        except Exception:  # noqa: BLE001  (nothing here may stop a case: the report then stops at colour_unknown for a person)
+            pass
+    if cid and answered:
+        _cache.setdefault(cid, {}).update(answered)
+    have = {**kept, **answered}
+    return {f: have[f] for f in want if have.get(f)}

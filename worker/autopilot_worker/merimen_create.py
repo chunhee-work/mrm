@@ -64,13 +64,21 @@ def pick_person(options: list[tuple[str, str]], name: str) -> str | None:
     return partial[0] if len(partial) == 1 and len(want.split()) >= 2 else None  # a one-word name ("Tan") never picks by partial match
 
 
+HQ_TAG = re.compile(r"^\s*\((?:hq|head office|ho)\)\s*|\s*\((?:hq|head office|ho)\)\s*$", re.I)
+
+
+def strip_hq(name: str) -> str:
+    """'Bengkel X (HQ)' / '(HQ) Bengkel X' -> 'Bengkel X' (Inspected At never shows the branch tag, owner 2026-11-29)."""
+    return HQ_TAG.sub("", name or "").strip()
+
+
 def place_from_row(row: str) -> str:
     """'Motor Repairer - Bengkel Kereta Sinar Gemilang - Kemaman' -> 'Bengkel Kereta Sinar Gemilang, Kemaman' (the workshop's name and town
     as Merimen lists it: what "Inspected At" needs, owner 2026-11-29 DCD4004). '' when the row does not have the <type> - <name> - <town> shape."""
     parts = [p.strip() for p in " ".join((row or "").split()).split(" - ")]
     if len(parts) < 3 or not parts[-1] or not all(parts[1:-1]):
         return ""
-    name = re.sub(r"\s*\((?:hq|head office|ho)\)\s*$", "", " - ".join(parts[1:-1]), flags=re.I).strip()
+    name = strip_hq(" - ".join(parts[1:-1]))
     return f"{name}, {parts[-1]}" if name else ""
 
 
@@ -579,12 +587,12 @@ class MerimenCreate:
 
         def got(c, e):
             rep.case_id, rep.ext_id, rep.ok = c, e, True
-            self._place(rep)
             if self.on_created:  # the number is written BEFORE any other page read: nothing below can lose it
                 try:
                     self.on_created(rep.case_id, rep.ext_id)
                 except Exception:  # noqa: BLE001  (the end of the job writes the number again; a failed early write must not stop the manager step)
                     pass
+            self._place(rep)  # after the number is stored (egm r3)
 
         if cid:
             got(cid.group(1), ext.group(1) if ext else None)

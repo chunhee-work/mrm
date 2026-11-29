@@ -73,8 +73,8 @@ def run_create_step(case: dict, *, profile, workshop, page_for, live: bool, prog
 
     def place(text: str) -> None:
         if remember_place and text and not sent:
-            sent.append(text)
             remember_place(text)
+            sent.append(text)  # only once it is stored: a failed store is tried again after the run
 
     kw = {"on_created": record, "before_submit": before_submit, **({"on_place": place} if remember_place else {})} if live else {}
     run = factory(page, **kw)

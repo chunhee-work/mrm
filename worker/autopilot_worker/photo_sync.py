@@ -311,8 +311,8 @@ def _upload(rep: PhotoReport, case: dict, plan: list[dict], merimen: MerimenPhot
         return rep
     rest = plan[start:]
     merimen.upload(case, rest, chunked(rest))
+    have = _settled(merimen, case)
     for _ in range(2):  # dropped photos: send the ones Merimen does not hold (playbook 06, up to 2 rounds)
-        have = _settled(merimen, case)
         if not have:
             # unreadable, or the known "0 photos" page blip read twice right after an upload: never a reason to send the whole set
             # again (that would double it); the check below reads again and stops for a person
@@ -325,8 +325,13 @@ def _upload(rep: PhotoReport, case: dict, plan: list[dict], merimen: MerimenPhot
             rep.action, rep.note, rep.code = "refused", "the case changed during the upload", "undone"
             return rep
         merimen.upload(case, todo, chunked(todo))
-        _settled(merimen, case)  # the last round too: the check reads only once the list stopped moving
+        have = _settled(merimen, case)  # the check (and the next round) work only from a list that stopped moving
     check = _checked(merimen.verify(case, plan))
+    if check.get("count") == len(plan) and check.get("mismatch") and have and sorted(have) == sorted(p["name"] for p in plan) \
+            and len(set(have)) == len(have):
+        # every photo is there once, only a re-sent one landed at the end: Phase B puts the order right (matched by label, `heal`)
+        rep.note = "a dropped photo was sent again and sits at the end: Phase B fixes the order"
+        return rep
     if check.get("count") != len(plan) or check.get("mismatch"):
         rep.action, rep.code, rep.snapshot = "refused", "hand_fix", None
         extra = " (more photos than files: some are there twice, delete the copies)" if (check.get("count") or 0) > len(plan) else ""

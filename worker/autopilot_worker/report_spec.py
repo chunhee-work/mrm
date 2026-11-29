@@ -132,15 +132,14 @@ def labour_from_model(model: str) -> str | None:
     return None
 
 
-HQ_TAG = re.compile(r"\s*\((?:hq|head office|ho)\)\s*$", re.I)
-
-
 def inspect_at_of(workshop: dict) -> tuple[str, bool]:
     """playbook 04: Inspected At = the workshop's name AND address, e.g. "Bengkel Kereta Sinar Gemilang, Kemaman" (owner 2026-11-29, DCD4004 had
     only "Bengkel Kereta Sinar Gemilang (HQ)"). From an address stored with the workshop, else the name + town Merimen's Lookup row showed
     when the case was made (`place`), else the name alone. Never a "(HQ)" tag. -> (text, has a town or address)."""
     name, addr, place = _s(workshop.get("name")), _s(workshop.get("address")), _s(workshop.get("place"))
-    bare = HQ_TAG.sub("", name).strip() or name
+    from .merimen_create import strip_hq
+
+    bare = strip_hq(name) or name
     if addr:
         return f"{bare}, {addr}", True
     if place:
