@@ -19,7 +19,7 @@ export function AutoRefresh({ every = 30 }: { every?: number }) {
   }, [on, every, router]);
   const time = at ? at.toLocaleTimeString("en-GB", { timeZone: "Asia/Kuala_Lumpur", hour12: false }) : "";
   return (
-    <button type="button" onClick={() => setOn((v) => !v)} aria-pressed={on} className="inline-flex items-center gap-2 rounded-full border border-hair px-3 py-1 text-[13px] text-mute hover:bg-panel2">
+    <button type="button" onClick={() => setOn((v) => !v)} aria-pressed={on} className="inline-flex items-center gap-2 rounded-full border border-hair2 px-3 py-1 text-[13px] text-fg transition-colors hover:border-fg">
       <span className={`h-2 w-2 rounded-full ${on ? "animate-pulse bg-go" : "bg-hair"}`} aria-hidden="true" />
       {on ? `Live · updated ${time}` : "Paused"}
     </button>

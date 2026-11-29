@@ -24,13 +24,13 @@ export default function LoginAlert({ cred, setCred, onSaved }: { cred: Cred; set
   if (!cred.complete || !needsUser(cred)) return null;
   return (
     <div className="grid gap-3" data-testid="login-alert">
-      <div role="alert" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[4px] border border-[#dc2626]/45 bg-[#fef2f2] px-4 py-3">
+      <div role="alert" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[18px] border border-[#dc2626]/45 bg-[#fef2f2] px-5 py-3.5">
         <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#dc2626] text-[12px] font-bold leading-none text-white">!</span>
         <p className="min-w-0 flex-1 text-[14.5px] leading-snug text-[#7f1d1d]">
           <span className="font-semibold">{t("la.title")}</span> <span className="text-[#991b1b]">{t(loginLine(cred))}</span>
         </p>
         <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
-          className="inline-flex h-9 shrink-0 items-center rounded-full border border-[#dc2626]/60 bg-white px-4 text-[14px] font-semibold text-[#991b1b] transition-colors hover:bg-[#fee2e2]" data-testid="login-fix">
+          className="inline-flex h-9 shrink-0 items-center rounded-full border border-[#dc2626]/60 bg-white px-4 text-[14px] font-medium text-[#991b1b] transition-colors hover:bg-[#fee2e2]" data-testid="login-fix">
           {t(open ? "la.close" : "la.fix")}
         </button>
       </div>

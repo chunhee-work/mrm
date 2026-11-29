@@ -6,7 +6,7 @@ import type { Extra } from "@/lib/photos/desk-rules";
 import type { PT } from "@/lib/photos/strings";
 
 const Kbd = ({ children }: { children: React.ReactNode }) => (
-  <kbd className="inline-flex h-[22px] min-w-[22px] items-center justify-center rounded-[2px] border border-hair bg-panel2 px-1.5 font-mono text-[11.5px] text-fg">{children}</kbd>
+  <kbd className="inline-flex h-[22px] min-w-[22px] items-center justify-center rounded-full border border-hair bg-panel2 px-1.5 font-mono text-[11.5px] text-fg">{children}</kbd>
 );
 
 /** A dialog over the desk. `place` = where it sits: top (palette), bottom (phone sheet) or centre. Escape and a press on the dark area close it. */
@@ -31,10 +31,10 @@ function Sheet({ label, place, onClose, children }: { label: string; place: "top
   }, []);
   const pos = place === "top" ? "items-start justify-center px-3 pt-[10vh]" : place === "bottom" ? "items-end justify-center sm:items-center sm:px-4" : "items-center justify-center px-3";
   return (
-    <div className={`fixed inset-0 z-50 flex bg-[#04060A]/75 ${pos}`} onPointerDown={(e) => { if (e.target === e.currentTarget) closeRef.current(); }}>
+    <div className={`fixed inset-0 z-50 flex bg-black/40 ${pos}`} onPointerDown={(e) => { if (e.target === e.currentTarget) closeRef.current(); }}>
       <div
         ref={box} role="dialog" aria-modal="true" aria-label={label}
-        className={`relative flex max-h-[80dvh] w-full flex-col border border-hair bg-panel shadow-[0_24px_48px_-24px_rgba(0,0,0,0.9)] motion-safe:animate-[deskrise_0.18s_ease-out] ${place === "bottom" ? "max-w-[520px] rounded-t-[3px] pb-[env(safe-area-inset-bottom)] sm:rounded-[3px]" : "max-w-[560px] rounded-[3px]"}`}
+        className={`relative flex max-h-[80dvh] w-full flex-col overflow-hidden bg-panel ring-1 ring-hairsoft shadow-[0_12px_32px_-12px_rgba(0,0,0,0.12)] motion-safe:animate-[deskrise_0.18s_ease-out] ${place === "bottom" ? "max-w-[520px] rounded-t-[20px] pb-[env(safe-area-inset-bottom)] sm:rounded-[20px]" : "max-w-[560px] rounded-[20px]"}`}
       >
         <span className="scan-edge" aria-hidden="true" />
         {children}
@@ -78,7 +78,7 @@ export function Palette({ extras, photoNames, onAdd, onRemove, onClose, t }: {
 
   return (
     <Sheet label={t("pal.title")} place="top" onClose={onClose}>
-      <div className="flex items-center gap-3 border-b border-hair px-3.5">
+      <div className="flex items-center gap-3 border-b border-hair px-5">
         <Plus className="shrink-0 text-ice" />
         <input
           ref={input} value={q} onChange={(e) => setQ(e.target.value)}
@@ -93,10 +93,10 @@ export function Palette({ extras, photoNames, onAdd, onRemove, onClose, t }: {
           }}
           className="h-[52px] min-w-0 flex-1 bg-transparent text-[16px] text-fg outline-none placeholder:text-mute/60"
         />
-        <button type="button" onClick={onClose} aria-label={t("close")} className="-mr-2 flex h-11 w-11 shrink-0 items-center justify-center text-mute transition-colors hover:text-ice"><Cross /></button>
+        <button type="button" onClick={onClose} aria-label={t("close")} className="-mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-mute transition-colors hover:bg-panel2 hover:text-fg"><Cross /></button>
       </div>
 
-      <div ref={list} id="desk-pal-list" role="listbox" aria-label={t("pal.title")} className="app-scroll h-[min(42dvh,340px)] overflow-y-auto overscroll-contain p-1.5">
+      <div ref={list} id="desk-pal-list" role="listbox" aria-label={t("pal.title")} className="app-scroll h-[min(42dvh,340px)] overflow-y-auto overscroll-contain p-2">
         {rows.length === 0 && (
           <p className="px-2.5 py-3 text-[14px] text-mute">{q.trim() ? t("pal.none") : t("pal.stays")}</p>
         )}
@@ -108,7 +108,7 @@ export function Palette({ extras, photoNames, onAdd, onRemove, onClose, t }: {
               key={r.custom ? `c:${r.name}` : r.name} id={`desk-pal-${i}`} data-i={i} type="button" role="option" aria-selected={i === at}
               onPointerMove={() => { if (at !== i) setAt(i); }}
               onClick={() => add(r.name)}
-              className={`flex min-h-[44px] w-full items-center justify-between gap-3 rounded-[2px] px-2.5 py-2 text-left text-[15px] leading-snug ${i === at ? "bg-icetint text-ice" : "text-fg"}`}
+              className={`flex min-h-[44px] w-full items-center justify-between gap-3 rounded-[12px] px-3 py-2 text-left text-[15px] leading-snug ${i === at ? "bg-icetint text-ice" : "text-fg"}`}
             >
               <span className="min-w-0 [overflow-wrap:anywhere]">{r.custom ? t("pal.custom", { name: r.name }) : r.name}</span>
               {added ? <span className="flex shrink-0 items-center gap-1.5 font-mono text-[11.5px] text-go"><Tick className="h-3.5 w-3.5" />{t("pal.added")}</span>
@@ -119,11 +119,11 @@ export function Palette({ extras, photoNames, onAdd, onRemove, onClose, t }: {
       </div>
 
       {extras.length > 0 && (
-        <div className="app-scroll flex max-h-[84px] flex-wrap gap-1.5 overflow-y-auto border-t border-hair px-3 py-2.5">
+        <div className="app-scroll flex max-h-[84px] flex-wrap gap-1.5 overflow-y-auto border-t border-hair px-5 py-3">
           {extras.map((e) => <ExtraChip key={e.id} e={e} onRemove={onRemove} t={t} />)}
         </div>
       )}
-      <div className="hidden items-center gap-4 border-t border-hair px-3.5 py-2.5 text-[12.5px] text-mute sm:flex">
+      <div className="hidden items-center gap-4 border-t border-hair px-5 py-3 text-[12.5px] text-mute sm:flex">
         <span className="flex items-center gap-1.5"><Kbd>↑</Kbd><Kbd>↓</Kbd>{t("pal.hint.move")}</span>
         <span className="flex items-center gap-1.5"><Kbd>Enter</Kbd>{t("pal.hint.add")}</span>
         <span className="flex items-center gap-1.5"><Kbd>Esc</Kbd>{t("pal.hint.close")}</span>
@@ -134,9 +134,9 @@ export function Palette({ extras, photoNames, onAdd, onRemove, onClose, t }: {
 
 export function ExtraChip({ e, onRemove, t }: { e: Extra; onRemove: (e: Extra) => void; t: PT }) {
   return (
-    <span className="inline-flex h-8 shrink-0 items-center rounded-[3px] border border-hair bg-panel2 pl-2.5 text-[13px] font-medium text-fg">
+    <span className="inline-flex h-8 shrink-0 items-center rounded-full bg-panel2 pl-3.5 text-[13px] font-medium text-fg">
       <span className="max-w-[220px] truncate">{e.name}</span>
-      <button type="button" aria-label={t("removePart", { name: e.name })} onClick={() => onRemove(e)} className="flex h-8 w-8 items-center justify-center text-mute transition-colors hover:text-amber">
+      <button type="button" aria-label={t("removePart", { name: e.name })} onClick={() => onRemove(e)} className="flex h-8 w-8 items-center justify-center rounded-full text-mute transition-colors hover:text-amber">
         <Cross className="h-3 w-3" />
       </button>
     </span>
@@ -149,26 +149,26 @@ export function MoveSheet({ n, total, name, src, onMove, onClose, t }: {
 }) {
   const [to, setTo] = useState(String(n));
   const target = Math.min(total, Math.max(1, Math.round(Number(to)) || n));
-  const step = "flex h-12 items-center justify-center rounded-[3px] border border-hair text-[15px] font-semibold text-ice transition-colors hover:border-ice active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40";
+  const step = "flex h-12 items-center justify-center rounded-full border border-hair2 text-[15px] font-medium text-fg transition-colors hover:border-fg active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40";
   return (
     <Sheet label={t("mv.title")} place="bottom" onClose={onClose}>
-      <div className="flex items-center gap-3 border-b border-hair p-3">
+      <div className="flex items-center gap-3 border-b border-hair px-5 py-3">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={src} alt="" className="h-[54px] w-[72px] shrink-0 rounded-[2px] object-cover" />
+        <img src={src} alt="" className="h-[54px] w-[72px] shrink-0 rounded-[10px] object-cover" />
         <div className="min-w-0 flex-1">
           <p className="font-mono text-[12px] text-mute">{n}/{total}</p>
-          <p className="text-[15px] font-semibold leading-snug [overflow-wrap:anywhere]">{name ?? t("nameNeeded")}</p>
+          <p className="font-display text-[15px] font-semibold leading-snug tracking-tight [overflow-wrap:anywhere]">{name ?? t("nameNeeded")}</p>
         </div>
-        <button type="button" onClick={onClose} aria-label={t("close")} className="-mr-1 flex h-11 w-11 shrink-0 items-center justify-center text-mute hover:text-ice"><Cross /></button>
+        <button type="button" onClick={onClose} aria-label={t("close")} className="-mr-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-mute hover:bg-panel2 hover:text-fg"><Cross /></button>
       </div>
-      <div className="app-scroll grid gap-3 overflow-y-auto p-3">
+      <div className="app-scroll grid gap-3 overflow-y-auto p-5">
         <form className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2" onSubmit={(e) => { e.preventDefault(); onMove(target - 1); }}>
           <label className="grid gap-1.5 text-[13px] font-semibold text-fg">
             {t("mv.to")}
             <input
               value={to} onChange={(e) => setTo(e.target.value.replace(/[^0-9]/g, "").slice(0, 3))}
               inputMode="numeric" pattern="[0-9]*" autoComplete="off" onFocus={(e) => e.target.select()}
-              className="h-12 w-full rounded-[3px] border border-hair bg-bay px-3 font-mono text-[18px] text-fg outline-none focus:border-ice focus:ring-2 focus:ring-ice/20"
+              className="h-12 w-full rounded-[12px] border border-hair2 bg-panel px-3.5 font-mono text-[18px] text-fg outline-none focus:border-ice focus:ring-2 focus:ring-ice/20"
             />
           </label>
           <button type="submit" disabled={target === n} className="btn-primary !px-5 disabled:cursor-not-allowed disabled:opacity-50">{t("mv.go")}</button>
@@ -199,15 +199,15 @@ export function HelpSheet({ onClose, t }: { onClose: () => void; t: PT }) {
     [<Kbd>A</Kbd>, t("h.part")],
     [<Kbd>?</Kbd>, t("h.help")],
   ];
-  const mark = "inline-flex h-6 items-center rounded-[2px] px-2 font-mono text-[11.5px] font-semibold";
+  const mark = "inline-flex h-6 items-center rounded-full px-2.5 font-mono text-[11.5px] font-semibold";
   return (
     <Sheet label={t("help")} place="center" onClose={onClose}>
-      <div className="flex items-center justify-between border-b border-hair py-1 pl-4 pr-1.5">
-        <h2 className="display-3 text-[17px]">{t("help")}</h2>
-        <button type="button" onClick={onClose} aria-label={t("close")} className="flex h-11 w-11 items-center justify-center text-mute hover:text-ice"><Cross /></button>
+      <div className="flex items-center justify-between border-b border-hair py-1.5 pl-5 pr-2">
+        <h2 className="display-3 text-[17px] tracking-tight">{t("help")}</h2>
+        <button type="button" onClick={onClose} aria-label={t("close")} className="flex h-11 w-11 items-center justify-center rounded-full text-mute hover:bg-panel2 hover:text-fg"><Cross /></button>
       </div>
       <div className="app-scroll overflow-y-auto">
-        <dl className="hidden px-4 py-2 lg:block">
+        <dl className="hidden px-5 py-2 lg:block">
           {keys.map(([k, label], i) => (
             <div key={i} className="flex items-center justify-between gap-4 border-b border-hairsoft py-2 last:border-0">
               <dt className="text-[14.5px] text-fg">{label}</dt>
@@ -215,13 +215,13 @@ export function HelpSheet({ onClose, t }: { onClose: () => void; t: PT }) {
             </div>
           ))}
         </dl>
-        <div className="border-t border-hair px-4 py-3">
+        <div className="border-t border-hair px-5 py-4">
           <h3 className="mb-2.5 font-mono text-[11.5px] uppercase tracking-wider text-mute">{t("legend")}</h3>
           <ul className="grid gap-2 text-[14px] text-fg">
             <li className="flex items-center gap-3"><span className={`${mark} bg-bay text-go`}>96%</span>{t("lg.sure")}</li>
-            <li className="flex items-center gap-3"><span className={`${mark} bg-amber text-bay`}>72%</span>{t("lg.low")}</li>
+            <li className="flex items-center gap-3"><span className={`${mark} bg-amber text-onice`}>72%</span>{t("lg.low")}</li>
             <li className="flex items-center gap-3"><span className={`${mark} border border-ice/70 uppercase text-ice`}>{t("fixed")}</span>{t("lg.fixed")}</li>
-            <li className="flex items-center gap-3"><span className={`${mark} bg-ice text-bay`}>{t("edited")}</span>{t("lg.edited")}</li>
+            <li className="flex items-center gap-3"><span className={`${mark} bg-ice text-onice`}>{t("edited")}</span>{t("lg.edited")}</li>
           </ul>
         </div>
       </div>

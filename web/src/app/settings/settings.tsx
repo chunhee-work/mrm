@@ -43,14 +43,14 @@ export default function Settings({ email, company }: { email: string; company: s
     document.cookie = `lang=${l}; path=/; max-age=31536000; samesite=lax`;
     router.refresh();
   }
-  const row = "flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-hair px-4 py-3 last:border-b-0";
+  const row = "flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-hair px-5 py-3.5 last:border-b-0 sm:px-7";
   return (
     <div className="wrap py-8 lg:py-12">
-      <h1 className="display-2 mb-6 text-[30px] text-fg lg:text-[36px]">{t("set.title")}</h1>
+      <h1 className="display-2 mb-6 font-display text-[30px] font-semibold tracking-tight text-fg lg:text-[40px]">{t("set.title")}</h1>
       <div className="grid max-w-[720px] gap-8">
         <section aria-labelledby="set-acct">
           <h2 id="set-acct" className="label mb-3">{t("set.account")}</h2>
-          <dl className="rounded-[4px] border border-hair bg-panel">
+          <dl className="rounded-[28px] bg-panel py-1">
             <div className={row}><dt className="note text-mute">{t("set.email")}</dt><dd className="min-w-0 text-[15px] text-fg [overflow-wrap:anywhere]">{email}</dd></div>
             {company && <div className={row}><dt className="note text-mute">{t("set.company")}</dt><dd className="min-w-0 text-[15px] text-fg [overflow-wrap:anywhere]">{company}</dd></div>}
           </dl>
@@ -71,12 +71,12 @@ export default function Settings({ email, company }: { email: string; company: s
           <h2 id="set-pw" className="label mb-3">{t("set.password")}</h2>
           {/* rarely needed: one row with one button until it is opened */}
           {!pwOpen ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-hair bg-panel px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[28px] bg-panel px-5 py-4 sm:px-7">
               <p className="min-w-0 font-mono text-[15px] tracking-[0.2em] text-mute" aria-hidden="true">••••••••</p>
               <button type="button" className="btn-line !h-11" onClick={() => setPwOpen(true)} data-testid="pw-open">{t("set.pwChange")}</button>
             </div>
           ) : (
-          <form onSubmit={changePw} noValidate className="grid gap-4 rounded-[4px] border border-hair bg-panel p-4">
+          <form onSubmit={changePw} noValidate className="grid gap-4 rounded-[28px] bg-panel p-5 sm:p-7">
             <label className="field"><span className="label">{t("set.pwCurrent")}</span>
               <input type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} className="input" /></label>
             <label className="field"><span className="label">{t("set.pwNew")}</span>
@@ -91,7 +91,7 @@ export default function Settings({ email, company }: { email: string; company: s
 
         <section aria-labelledby="set-delete">
           <h2 id="set-delete" className="label mb-3">{t("set.delete")}</h2>
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-hair bg-panel px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[28px] bg-panel px-5 py-4 sm:px-7">
             <p className="min-w-0 flex-1 basis-[260px] text-[14.5px] text-mute">{t("set.deleteSub")}</p>
             <Link href="/contact" className="btn-line !h-11">{t("nav.contact")}</Link>
           </div>

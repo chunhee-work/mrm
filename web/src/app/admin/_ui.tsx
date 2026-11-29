@@ -53,7 +53,7 @@ export function StatusBars({ rows }: { rows: { status: string; n: number }[] }) 
         return (
           <li key={r.status} className="grid grid-cols-[minmax(0,11rem)_1fr_3rem] items-center gap-3 text-[14px]">
             <Status s={r.status} />
-            <span className="h-2 rounded-[2px] bg-panel2"><span className={`block h-2 rounded-[2px] ${st.tone === "done" ? "bg-go" : st.tone === "run" ? "bg-scan" : "bg-amber"}`} style={{ width: `${(r.n / max) * 100}%` }} /></span>
+            <span className="h-2 rounded-full bg-panel2"><span className={`block h-2 rounded-full ${st.tone === "done" ? "bg-go" : st.tone === "run" ? "bg-scan" : "bg-amber"}`} style={{ width: `${(r.n / max) * 100}%` }} /></span>
             <span className="num text-right font-medium">{int(r.n)}</span>
           </li>
         );
@@ -87,11 +87,11 @@ export async function Shell({ current, scope, title, back, children }: { current
   const brand = (
     <Link href={href("")} className="flex items-center gap-2.5 lg:flex-col lg:items-start lg:gap-2">
       <Brand />
-      <span className="note rounded-[3px] border border-hair bg-transparent px-1.5 py-0.5 font-medium uppercase text-mute">Admin</span>
+      <span className="note rounded-full border border-hair bg-transparent px-2 py-0.5 font-medium text-mute">Admin</span>
     </Link>
   );
   const exit = (
-    <Link href="/dashboard" title="Back to the app" className="flex h-10 items-center gap-2 rounded-[3px] px-2 text-[14px] font-medium text-mute hover:bg-panel2 hover:text-fg">
+    <Link href="/dashboard" title="Back to the app" className="flex h-10 items-center gap-2 rounded-full px-3 text-[14px] font-medium text-mute hover:bg-panel2 hover:text-fg">
       <IconExit /><span className="hidden xl:inline">Exit admin</span>
     </Link>
   );
@@ -99,7 +99,7 @@ export async function Shell({ current, scope, title, back, children }: { current
     <div className="mb-5 flex min-h-10 flex-wrap items-center justify-between gap-x-4 gap-y-1">
       <div className="min-w-0">
         {back ? <Link href={back.href} className="mb-1 flex items-center gap-1.5 text-[13px] font-medium text-mute hover:text-fg"><IconBack size={14} />{back.label}</Link> : null}
-        <h1 className="display-3 truncate text-[24px] text-fg">{title}</h1>
+        <h1 className="display-3 truncate font-display text-[28px] font-semibold tracking-tight text-fg">{title}</h1>
       </div>
       <TestToggle scope={scope} />
     </div>
@@ -113,14 +113,14 @@ export async function Shell({ current, scope, title, back, children }: { current
         <nav aria-label="Admin" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-7 border-t border-hair bg-panel pb-[env(safe-area-inset-bottom)] lg:static lg:mt-2 lg:block lg:border-t-0 lg:px-3">
           {NAV.map(([slug, label, Icon]) => (
             <Link key={slug} href={href(slug)} aria-current={current === slug ? "page" : undefined}
-              className={`flex flex-col items-center gap-1 py-2 text-[11px] font-medium lg:mb-0.5 lg:h-11 lg:flex-row lg:gap-3 lg:rounded-[3px] lg:px-3 lg:py-0 lg:text-[15px] ${current === slug ? "text-ice lg:bg-ice lg:text-bay" : "text-mute hover:text-fg lg:hover:bg-panel2"}`}>
+              className={`flex flex-col items-center gap-1 py-2 text-[11px] font-medium lg:mb-0.5 lg:h-11 lg:flex-row lg:gap-3 lg:rounded-full lg:px-4 lg:py-0 lg:text-[15px] ${current === slug ? "text-ice lg:bg-ice lg:text-onice" : "text-mute hover:text-fg lg:hover:bg-panel2"}`}>
               <Icon />{label}
             </Link>
           ))}
         </nav>
         <div className="mt-auto hidden border-t border-hair p-3 lg:block">
           <form method="POST" action="/api/admin/logout">
-            <button type="submit" className="flex h-10 w-full items-center gap-2 rounded-[3px] px-2 text-[14px] font-medium text-mute hover:bg-panel2 hover:text-fg"><IconExit /><span className="hidden xl:inline">Sign out</span></button>
+            <button type="submit" className="flex h-10 w-full items-center gap-2 rounded-full px-3 text-[14px] font-medium text-mute hover:bg-panel2 hover:text-fg"><IconExit /><span className="hidden xl:inline">Sign out</span></button>
           </form>
           {exit}
         </div>
@@ -140,26 +140,26 @@ export function Stat({ icon, label, value, sub, alert, href }: { icon?: ReactNod
   const body = (
     <>
       <p className="flex items-center gap-2 text-[13px] font-medium text-mute">{icon}{label}{href ? <IconNext size={14} className="ml-auto opacity-0 transition-opacity group-hover:opacity-100" /> : null}</p>
-      <p className="num display-3 mt-2 text-[30px] leading-none text-fg">{value}</p>
+      <p className="num display-3 mt-2 font-display text-[30px] font-semibold leading-none tracking-tight text-fg">{value}</p>
       {alert ? <p className="mt-2.5 flex items-center gap-1.5 text-[13px] font-medium text-amber"><span className="h-1.5 w-1.5 rounded-full bg-amber" aria-hidden="true" />{alert}</p>
         : sub ? <p className="mt-2.5 text-[13px] text-mute">{sub}</p> : null}
     </>
   );
-  const box = "block rounded-[4px] border border-hair bg-panel p-4";
-  return href ? <Link href={href} className={`group ${box} transition-colors hover:border-ice`}>{body}</Link> : <div className={box}>{body}</div>;
+  const box = "block rounded-[20px] bg-panel p-4 sm:p-5";
+  return href ? <Link href={href} className={`group ${box} transition-colors hover:bg-panel2`}>{body}</Link> : <div className={box}>{body}</div>;
 }
 
 export function Card({ icon, title, count, children, info }: { icon?: ReactNode; title: string; count?: number; children: ReactNode; /** the fine print, folded behind an (i) */ info?: ReactNode }) {
   return (
-    <section className="rounded-[4px] border border-hair bg-panel p-4">
+    <section className="rounded-[28px] bg-panel p-4 sm:p-6">
       <div className="mb-3 flex items-center gap-2">
         <span className="text-mute">{icon}</span>
-        <h2 className="display-3 text-[17px] text-fg">{title}</h2>
+        <h2 className="display-3 font-display text-[17px] font-semibold tracking-tight text-fg">{title}</h2>
         {count ? <span className="num rounded-full bg-ambertint px-2 py-0.5 text-[12px] font-semibold text-amber">{int(count)}</span> : null}
         {info ? (
           <details className="group/info relative ml-auto">
             <summary aria-label={`About ${title}`} className="flex h-7 w-7 items-center justify-center rounded-full text-mute hover:bg-panel2 hover:text-fg"><IconInfo /></summary>
-            <div className="menu absolute right-0 top-9 z-30 w-[min(320px,80vw)] rounded-[4px] border border-hair bg-panel p-3 text-[13px] leading-relaxed text-mute">{info}</div>
+            <div className="menu absolute right-0 top-9 z-30 w-[min(320px,80vw)] rounded-[20px] bg-panel p-4 text-[13px] leading-relaxed text-mute">{info}</div>
           </details>
         ) : null}
       </div>
@@ -193,9 +193,9 @@ export function Table<T>({ cols, rows, empty = "Nothing yet", ok, height = "max-
   if (!rows.length) return <Empty ok={ok}>{empty}</Empty>;
   const [first, ...rest] = cols;
   return (
-    <div className={`${height} app-scroll overflow-auto rounded-[4px] border border-hairsoft`}>
+    <div className={`${height} app-scroll overflow-auto rounded-[18px] border border-hairsoft`}>
       <table className="hidden w-full text-left text-[14px] md:table">
-        <thead className="sticky top-0 z-10 bg-panel2"><tr>{cols.map((c) => <th key={c.label} className={`whitespace-nowrap px-3 py-2 text-[12px] font-semibold uppercase tracking-wide text-mute ${c.right ? "text-right" : ""}`}>{c.label}</th>)}</tr></thead>
+        <thead className="sticky top-0 z-10 bg-panel2"><tr>{cols.map((c) => <th key={c.label} className={`whitespace-nowrap px-3 py-2 text-[12px] font-semibold text-mute ${c.right ? "text-right" : ""}`}>{c.label}</th>)}</tr></thead>
         <tbody>{rows.map((r) => (
           <tr key={rowKey(r)} className="border-t border-hairsoft hover:bg-bay">{cols.map((c) => <td key={c.label} className={`num px-3 py-2.5 align-middle ${c.right ? "text-right" : ""}`}>{c.cell(r)}</td>)}</tr>
         ))}</tbody>
@@ -228,12 +228,12 @@ export type Todo = { n: number; text: string; href: string; icon: ReactNode };
 /** What needs a look, one line each, each line the way to its page. Nothing to do reads as one green line. */
 export function Attention({ items }: { items: Todo[] }) {
   const open = items.filter((i) => i.n > 0);
-  if (!open.length) return <div className="flex items-center gap-2.5 rounded-[4px] border border-go/40 bg-gotint px-4 py-3 text-[15px] font-medium text-go"><IconOk />All clear</div>;
+  if (!open.length) return <div className="flex items-center gap-2.5 rounded-[18px] bg-gotint px-5 py-3 text-[15px] font-medium text-go"><IconOk />All clear</div>;
   return (
-    <ul className="divide-y divide-hairsoft overflow-hidden rounded-[4px] border border-amber/50 bg-panel">
+    <ul className="divide-y divide-hairsoft overflow-hidden rounded-[18px] border border-amber/50 bg-panel">
       {open.map((i) => (
         <li key={i.text}>
-          <Link href={i.href} className="group flex h-12 items-center gap-3 px-4 text-[15px] hover:bg-ambertint">
+          <Link href={i.href} className="group flex h-12 items-center gap-3 px-5 text-[15px] hover:bg-ambertint">
             <span className="text-amber">{i.icon}</span>
             <span className="num w-8 font-semibold">{int(i.n)}</span>
             <span className="min-w-0 flex-1 truncate">{i.text}</span>

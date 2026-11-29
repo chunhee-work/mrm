@@ -174,9 +174,9 @@ export default function CaseView({ c }: { c: CaseDetail }) {
   ) : null;
 
   const Facts = () => facts.length ? (
-    <dl className="rounded-[4px] border border-hair">
+    <dl className="rounded-[18px] border border-hair">
       {facts.map(([k, v]) => (
-        <div key={k} className="flex items-baseline justify-between gap-4 border-b border-hair px-4 py-3 last:border-b-0">
+        <div key={k} className="flex items-baseline justify-between gap-4 border-b border-hair px-5 py-3 last:border-b-0">
           <dt className="note shrink-0 text-mute">{k}</dt>
           <dd className="min-w-0 text-right text-[15px] text-fg [overflow-wrap:anywhere]">{v}</dd>
         </div>
@@ -191,7 +191,7 @@ export default function CaseView({ c }: { c: CaseDetail }) {
   const Log = () => (
     // always open (owner 2026-11-27: "must be always showing, not I open then only show"); the 5 newest, then "Show all"
     <section aria-labelledby="case-log-title" data-testid="case-log">
-      <h2 id="case-log-title" className="label mb-3 flex items-center gap-2">{t("case.log")}<span className="note text-mute">· {c.events.length}</span></h2>
+      <h2 id="case-log-title" className="label mb-3 flex items-center gap-2 font-display tracking-tight">{t("case.log")}<span className="note text-mute">· {c.events.length}</span></h2>
       <CaseLog events={shownLog} live={working} waiting={c.status === "waiting_user"} />
       {newest.length > LOG_SHORT && (
         <button type="button" className="btn-quiet mt-2 !text-[15px] !font-medium !text-mute hover:!text-fg" data-testid="log-more" onClick={() => setAllLog((v) => !v)}>{allLog ? t("case.showLess") : t("case.showAll")}</button>
@@ -218,8 +218,8 @@ export default function CaseView({ c }: { c: CaseDetail }) {
   // on the user's turn the banner already says "check the photo names" with the button: no second box saying it again
   const DeskLink = () => ((deskShown && !photoTurn) || c.photoPlan) ? (
     <section aria-labelledby="case-photos" className="min-w-0">
-      <h2 id="case-photos" className="label mb-3">{t("case.photoPlan")}</h2>
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-[4px] border border-hair px-4 py-3">
+      <h2 id="case-photos" className="label mb-3 font-display tracking-tight">{t("case.photoPlan")}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-[18px] bg-panel2 px-5 py-4">
         <p className="min-w-0 text-[14.5px] text-fg [text-wrap:pretty]" data-testid="photo-plan-line" suppressHydrationWarning>
           {c.desk ? deskStatus() : c.photoPlan ? t("case.photoPlan.dry", { upload: String(c.photoPlan.upload), relabel: String(c.photoPlan.relabel), reorder: String(c.photoPlan.reorder) }) : ""}
         </p>
@@ -239,11 +239,11 @@ export default function CaseView({ c }: { c: CaseDetail }) {
   const Busy = () => <Working className="shrink-0 text-scan" />;
   const Next = () => (
     // A: one line of what is happening now, one line of what comes next, and the button when it is the user's turn
-    <div className={`flex flex-wrap items-center justify-between gap-4 border-b border-hair px-5 py-4 sm:px-8 ${yourTurn ? "bg-ambertint" : "bg-panel2"}`} role="status" data-testid="case-next">
+    <div className={`flex flex-wrap items-center justify-between gap-4 border-b border-hair px-5 py-4 sm:px-8 ${yourTurn ? "bg-ambertint" : "bg-band"}`} role="status" data-testid="case-next">
       <div className="flex min-w-0 items-start gap-3">
         <span className="mt-[3px]">{yourTurn ? <span aria-hidden="true" className="block h-[10px] w-[10px] rounded-full bg-amber" /> : Busy()}</span>
         <div className="min-w-0">
-          <p className="text-[17px] font-medium leading-snug text-fg">{t(nowKey!)}</p>
+          <p className="font-display text-[17px] font-semibold leading-snug tracking-tight text-fg">{t(nowKey!)}</p>
           {nextKey && <p className="mt-1 text-[14px] text-mute">{t(nextKey)}</p>}
           {!yourTurn && <p className="mt-1 text-[14px] text-mute">{t("case.idle")}</p>}
         </div>
@@ -253,9 +253,9 @@ export default function CaseView({ c }: { c: CaseDetail }) {
   );
 
   const Header = () => (
-    <div className="flex min-h-[60px] flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-hair px-5 py-3 sm:min-h-[68px] sm:px-8">
+    <div className="flex min-h-[60px] flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-hair px-5 py-4 sm:min-h-[76px] sm:px-8 sm:py-5">
       <div className="min-w-0">
-        <h1 className={`text-fg [overflow-wrap:anywhere] ${c.plate ? "display-2 num font-mono text-[24px] sm:text-[28px]" : "text-[20px] font-semibold leading-tight sm:text-[22px]"}`}>{title}</h1>
+        <h1 className={`text-fg [overflow-wrap:anywhere] ${c.plate ? "display-2 num font-mono text-[26px] sm:text-[32px]" : "font-display text-[22px] font-semibold leading-tight tracking-tight sm:text-[26px]"}`}>{title}</h1>
         {c.createdAt && <p className="mt-2 text-[13.5px] leading-none text-mute" suppressHydrationWarning>{t("case.uploaded", { when: whenOf(c.createdAt, lang) })}</p>}
       </div>
       {/* the banner right below already says what is wrong or that the files are being read (owner 2026-11-27: "remove top
@@ -268,8 +268,8 @@ export default function CaseView({ c }: { c: CaseDetail }) {
     <div className="wrap flex flex-1 flex-col pb-10 pt-6 lg:pb-14 lg:pt-9">
       <BackLink href="/dashboard" className="mb-4" testid="case-back">{t("nav.home")}</BackLink>
       <div className="relative mx-auto w-full max-w-[860px]">
-        <ScanEdge />
-        <div className="sheet rounded-[3px] border border-hair bg-panel">{children}</div>
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-[28px]"><ScanEdge /></div>
+        <div className="sheet rounded-[28px] bg-panel">{children}</div>
       </div>
     </div>
   );
@@ -304,11 +304,11 @@ export default function CaseView({ c }: { c: CaseDetail }) {
         // what is missing and the button that sends it, once, right under the title (it used to be said four times on this page)
         MissingList()
       ) : later && nowKey ? Next() : (
-        <div className={`flex flex-wrap items-center justify-between gap-4 border-b border-hair px-5 py-4 sm:px-8 ${failed || pending ? "bg-ambertint" : working ? "bg-panel2" : ""}`} role={failed ? "alert" : "status"}>
+        <div className={`flex flex-wrap items-center justify-between gap-4 border-b border-hair px-5 py-4 sm:px-8 ${failed || pending ? "bg-ambertint" : working ? "bg-band" : ""}`} role={failed ? "alert" : "status"}>
           <div className="flex min-w-0 items-start gap-3">
             <span className="mt-[3px]">{Mark()}</span>
             <div className="min-w-0">
-              <p className="text-[17px] font-medium leading-snug text-fg">{headline}</p>
+              <p className="font-display text-[17px] font-semibold leading-snug tracking-tight text-fg">{headline}</p>
               {sub && !pending && <p className="mt-1 text-[14px] text-mute">{sub}</p>}
             </div>
           </div>
@@ -319,7 +319,7 @@ export default function CaseView({ c }: { c: CaseDetail }) {
       <div className="grid grid-cols-1 gap-6 px-5 py-6 sm:px-8 sm:py-8">
         {(facts.length > 0 || (deskShown && !photoTurn) || c.photoPlan) && (
           <div className="grid min-w-0 grid-cols-1 items-start gap-6 lg:grid-cols-2">
-            {facts.length > 0 && <section aria-labelledby="case-found" className="min-w-0"><h2 id="case-found" className="label mb-3">{t("case.found")}</h2>{Facts()}</section>}
+            {facts.length > 0 && <section aria-labelledby="case-found" className="min-w-0"><h2 id="case-found" className="label mb-3 font-display tracking-tight">{t("case.found")}</h2>{Facts()}</section>}
             {DeskLink()}
             {recordBeside && <div className={`${record} lg:pt-8`}>{Log()}{Files()}</div>}
           </div>
