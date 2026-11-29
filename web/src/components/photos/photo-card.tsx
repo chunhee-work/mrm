@@ -31,6 +31,9 @@ type Props = {
 function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, flash, hl, a, t, compact }: Props) {
   const [over, setOver] = useState(false);
   const [dragging, setDragging] = useState(false);
+  // owner 2026-11-30: a pressed Copy / Paste turns into a green tick for a moment, so the user sees it worked
+  const [done, setDone] = useState<"copy" | "paste" | null>(null);
+  useEffect(() => { if (!done) return; const id = setTimeout(() => setDone(null), 1200); return () => clearTimeout(id); }, [done]);
   const input = useRef<HTMLInputElement>(null);
   const name = shownName(p);
   const naming = isNaming(p);
@@ -55,13 +58,13 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
       onDragOver={canDrag ? (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; if (!over) setOver(true); } : undefined}
       onDragLeave={canDrag ? () => setOver(false) : undefined}
       onDrop={canDrag ? (e) => { e.preventDefault(); setOver(false); a.dropOn(p.id); } : undefined}
-      className={`relative flex min-w-0 flex-col ${compact ? "sm:grid sm:h-[var(--desk-row)] sm:grid-cols-[auto_minmax(0,1fr)] sm:grid-rows-[auto_auto]" : ""} overflow-hidden rounded-[18px] border bg-panel transition-[border-color,box-shadow,opacity] duration-150 ${compact ? "[contain-intrinsic-size:auto_200px]" : "[contain-intrinsic-size:auto_420px]"} [content-visibility:auto] ${tone} ${dragging ? "opacity-40" : ""} ${over ? "outline-dashed outline-2 -outline-offset-2 outline-ice" : ""} ${flash ? "motion-safe:animate-[deskflash_0.9s_ease-out]" : ""} ${hl ? "outline outline-[3px] outline-offset-2 outline-amber motion-safe:animate-[deskpulse_1s_ease-in-out_3]" : ""}`}
+      className={`relative flex min-w-0 flex-col overflow-hidden rounded-[18px] border bg-panel transition-[border-color,box-shadow,opacity] duration-150 ${compact ? "[contain-intrinsic-size:auto_200px]" : "[contain-intrinsic-size:auto_420px]"} [content-visibility:auto] ${tone} ${dragging ? "opacity-40" : ""} ${over ? "outline-dashed outline-2 -outline-offset-2 outline-ice" : ""} ${flash ? "motion-safe:animate-[deskflash_0.9s_ease-out]" : ""} ${hl ? "outline outline-[3px] outline-offset-2 outline-amber motion-safe:animate-[deskpulse_1s_ease-in-out_3]" : ""}`}
     >
 
       {edited && <span aria-hidden="true" className="absolute inset-y-0 left-0 z-[1] w-[3px] bg-ice" />}
 
       <div
-        className={`relative aspect-[4/3] bg-panel2 ${compact ? "sm:col-start-1 sm:row-start-1 sm:h-[var(--desk-ph)] sm:w-auto" : ""} ${canDrag ? "cursor-grab active:cursor-grabbing" : ""}`}
+        className={`relative aspect-[4/3] bg-panel2 ${canDrag ? "cursor-grab active:cursor-grabbing" : ""}`}
         draggable={canDrag}
         title={canDrag ? t("dragHint") : undefined}
         onDragStart={canDrag ? (e) => { e.dataTransfer.setData("text/plain", String(p.id)); e.dataTransfer.effectAllowed = "move"; setDragging(true); a.dragStart(p.id); } : undefined}
@@ -89,12 +92,12 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
         {edited && <span className="absolute right-2 top-2 inline-flex h-6 items-center rounded-full bg-ice px-2.5 font-mono text-[11.5px] font-semibold leading-none tracking-wide text-onice">{t("edited")}</span>}
       </div>
 
-      <div className={`flex min-w-0 flex-1 flex-col gap-2 p-2 ${compact ? "sm:contents" : "sm:gap-2.5 sm:p-3"}`}>
-        <div className={`grid gap-2 ${compact ? "grid-cols-[auto_minmax(0,1fr)] items-center sm:col-span-2 sm:row-start-2 sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] sm:px-2.5 sm:pb-2.5 sm:pt-2" : "grid-cols-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]"}`}>
+      <div className={`flex min-w-0 flex-1 flex-col gap-2 p-2 ${compact ? "sm:gap-1 sm:p-2" : "sm:gap-2.5 sm:p-3"}`}>
+        <div className={`grid gap-2 ${compact ? "grid-cols-[auto_minmax(0,1fr)] items-center sm:grid-cols-[auto_minmax(0,1fr)_auto_auto]" : "grid-cols-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]"}`}>
           {/* in the window the number sits before the name, as in the Merimen photo list (owner 2026-11-29), not on the photo */}
           {compact && (
             <button type="button" aria-label={t("move", { n })} title={t("move", { n })} onClick={(e) => { e.stopPropagation(); a.openMove(p.id); }}
-              className="rounded-full px-1 font-mono text-[13px] font-semibold text-fg hover:text-link">
+              className="rounded-full px-1 font-mono text-[12px] font-semibold text-fg hover:text-link">
               {n}<span className="text-mute">/{total}:</span>
             </button>
           )}
@@ -127,55 +130,54 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
               type="button" data-pname
               aria-label={t("editName", { n })}
               onClick={(e) => { e.stopPropagation(); a.startEdit(p.id); }}
-              className={`${compact ? "" : "col-span-2"} min-h-[48px] min-w-0 cursor-text rounded-[12px] border border-transparent bg-panel2 px-3 py-2 text-left text-[15px] font-semibold leading-snug transition-colors duration-150 [overflow-wrap:anywhere] hover:border-ice ${compact ? "!min-h-[40px] py-1.5 text-[14.5px]" : "sm:col-span-1 sm:px-3.5 sm:text-[16px]"} ${name ? "text-fg" : naming ? "text-mute" : "text-amber"}`}
+              className={`${compact ? "" : "col-span-2"} min-h-[48px] min-w-0 cursor-text rounded-[12px] border border-transparent bg-panel2 px-3 py-2 text-left text-[15px] font-semibold leading-snug transition-colors duration-150 [overflow-wrap:anywhere] hover:border-ice ${compact ? "!min-h-[32px] !rounded-[10px] !px-2.5 py-1 !text-[13px]" : "sm:col-span-1 sm:px-3.5 sm:text-[16px]"} ${name ? "text-fg" : naming ? "text-mute" : "text-amber"}`}
             >
               {name ?? (naming ? <span className="block h-[10px] w-2/3 rounded-full bg-hair motion-safe:animate-pulse" aria-label={t("namingOne")} /> : t("nameNeeded"))}
             </button>
           )}
           <button
             type="button" disabled={!name}
-            onClick={(e) => { e.stopPropagation(); a.copy(p.id); }}
+            onClick={(e) => { e.stopPropagation(); a.copy(p.id); setDone("copy"); }}
             aria-label={compact ? t("copy") : undefined} title={compact ? t("copy") : undefined}
-            className={`rounded-full border border-hair2 text-[14px] font-medium text-fg transition-colors duration-150 hover:border-fg active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 ${compact ? "grid h-10 w-10 place-items-center" : "h-11 px-3.5 sm:h-auto sm:min-h-[48px] sm:px-4"}`}
-          >{compact ? <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 5.5v-2a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3.5V9A1.5 1.5 0 0 0 4 10.5h1.5" /></svg> : t("copy")}</button>
+            className={`rounded-full border border-hair2 text-[14px] font-medium text-fg transition-colors duration-150 hover:border-fg active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 ${compact ? `grid h-8 w-8 place-items-center ${done === "copy" ? "!border-go bg-go text-white" : ""}` : "h-11 px-3.5 sm:h-auto sm:min-h-[48px] sm:px-4"}`}
+          >{compact ? done === "copy" ? <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3.5 8.5l3 3 6-7" /></svg> : <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 5.5v-2a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3.5V9A1.5 1.5 0 0 0 4 10.5h1.5" /></svg> : t("copy")}</button>
           <button
             type="button"
-            onClick={(e) => { e.stopPropagation(); a.paste(p.id); }}
+            onClick={(e) => { e.stopPropagation(); a.paste(p.id); setDone("paste"); }}
             aria-label={compact ? t("paste") : undefined} title={compact ? t("paste") : undefined}
-            className={`rounded-full border border-hair2 text-[14px] font-medium text-fg transition-colors duration-150 hover:border-fg active:translate-y-px ${compact ? "grid h-10 w-10 place-items-center" : "h-11 px-3.5 sm:h-auto sm:min-h-[48px] sm:px-4"}`}
-          >{compact ? <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round"><rect x="3" y="3" width="10" height="11.5" rx="1.5" /><path d="M6 3V2h4v1.5H6z" /><path d="M5.5 8h5M5.5 10.5h3.5" /></svg> : t("paste")}</button>
+            className={`rounded-full border border-hair2 text-[14px] font-medium text-fg transition-colors duration-150 hover:border-fg active:translate-y-px ${compact ? `grid h-8 w-8 place-items-center ${done === "paste" ? "!border-go bg-go text-white" : ""}` : "h-11 px-3.5 sm:h-auto sm:min-h-[48px] sm:px-4"}`}
+          >{compact ? done === "paste" ? <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3.5 8.5l3 3 6-7" /></svg> : <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round"><rect x="3" y="3" width="10" height="11.5" rx="1.5" /><path d="M6 3V2h4v1.5H6z" /><path d="M5.5 8h5M5.5 10.5h3.5" /></svg> : t("paste")}</button>
         </div>
 
-        {/* in the window Restore and the other options sit beside the photo and the name line under both, so 6 photos always fit (owner 2026-11-30) */}
-        <div className={compact ? "flex min-w-0 flex-col gap-1.5 max-sm:contents sm:relative sm:col-start-2 sm:row-start-1 sm:min-h-0 sm:overflow-y-auto sm:p-2.5" : "contents"}>
+        {/* owner 2026-11-29: Restore and the other options under the name line, so the photo takes the card's full width */}
+        <div className={compact ? "flex min-w-0 flex-col gap-1.5" : "contents"}>
         {/* owner 2026-11-29: no Merimen type line and no original file name on the card */}
         {edited && (
-          // in the window Restore sits at the right end of the "Other options :" line, so all options fit beside the photo
-          <div className={`flex min-h-6 items-center gap-2 ${compact ? "sm:absolute sm:right-2.5 sm:top-2 sm:min-h-0" : ""}`}>
+          <div className="flex min-h-6 items-center gap-2">
             {edited && (
               <button
                 type="button"
                 onClick={(e) => { e.stopPropagation(); a.restore(p.id); }}
-                className="inline-flex min-h-[44px] items-center gap-2 text-[13px] font-medium text-link underline decoration-transparent decoration-1 underline-offset-4 transition-colors hover:decoration-link sm:min-h-[28px]"
+                className={`inline-flex min-h-[44px] items-center gap-2 font-medium text-link underline decoration-transparent decoration-1 underline-offset-4 transition-colors hover:decoration-link ${compact ? "text-[12px] sm:min-h-[22px]" : "text-[13px] sm:min-h-[28px]"}`}
               ><svg aria-hidden="true" viewBox="0 0 16 16" className="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9" /><path d="M2.5 2.5v3h3" /></svg>{t("restore")}</button>
             )}
             {/* R3-U03: what the model suggested, next to the way back to it */}
-            {edited && p.modelName && <span className={`min-w-0 truncate text-[12.5px] text-mute ${compact ? "sm:hidden" : ""}`} data-testid="was-name">{t("was", { name: p.modelName })}</span>}
+            {edited && p.modelName && <span className="min-w-0 truncate text-[12.5px] text-mute" data-testid="was-name">{t("was", { name: p.modelName })}</span>}
           </div>
         )}
 
         {alts.length > 0 && (
           // owner 2026-11-29: a second line of options starts under the first option, not under the label
-          <div className={`flex flex-col gap-1.5 ${compact ? "" : "sm:flex-row sm:items-start sm:gap-2"}`}>
-            <span className={`shrink-0 text-[13px] font-medium text-mute ${compact ? "" : "sm:leading-[30px]"}`}>{t("alts")}{compact ? " :" : ""}</span>
+          <div className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:gap-2">
+            <span className={`shrink-0 text-mute ${compact ? "text-[12px] sm:leading-[24px]" : "font-mono text-[11.5px] tracking-wide sm:leading-[30px]"}`}>{t("alts")}{compact ? " :" : ""}</span>
             <div className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:items-center">
             {alts.map((alt, i) => (
               <button
                 key={alt} type="button"
                 onClick={(e) => { e.stopPropagation(); a.pick(p.id, alt); }}
-                className={`flex ${compact ? "min-h-[28px] whitespace-nowrap py-0.5 text-[13px]" : "min-h-[40px] py-1.5 text-[13.5px]"} items-center gap-2 rounded-full border border-hair2 px-3 text-left leading-snug text-fg transition-colors duration-150 [overflow-wrap:anywhere] hover:border-fg active:translate-y-px ${compact ? "" : "sm:min-h-[34px]"} sm:px-3`}
+                className={`flex ${compact ? "min-h-[24px] whitespace-nowrap !px-2.5 py-0 text-[12px]" : "min-h-[40px] py-1.5 text-[13.5px]"} items-center gap-2 rounded-full border border-hair2 px-3 text-left leading-snug text-fg transition-colors duration-150 [overflow-wrap:anywhere] hover:border-fg active:translate-y-px ${compact ? "" : "sm:min-h-[34px]"} sm:px-3`}
               >
-                {current && <kbd className="hidden rounded-full border border-hair px-1.5 font-mono text-[11px] text-mute lg:inline">{i + 1}</kbd>}
+                {current && !compact && <kbd className="hidden rounded-full border border-hair px-1.5 font-mono text-[11px] text-mute lg:inline">{i + 1}</kbd>}
                 {alt}
               </button>
             ))}
