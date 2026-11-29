@@ -80,7 +80,7 @@ const repairerOf = (r: CaseRow, team: Team) => r.wsName || team.workshops.find((
  * the other car's plate in [brackets] beside it, then adjuster, manager, insurer and repairer. No file reference and no person's
  * name: only what tells the cases apart at a glance. Anything not known yet is left out, never a dash.
  */
-function Who({ r, team }: { r: CaseRow; team: Team }) {
+function Who({ r, team, className = "" }: { r: CaseRow; team: Team; className?: string }) {
   const { t } = useT();
   const plate = (
     <p className="num max-w-full truncate font-mono text-[16px] font-semibold tracking-[0.01em] text-fg" data-testid="home-case">
@@ -96,7 +96,7 @@ function Who({ r, team }: { r: CaseRow; team: Team }) {
   const main = known([["insurer", insurer], ["repairer", repairer]]);
   const team2 = known([["adjuster", team.adjuster], ["manager", team.manager]]);
   return (
-    <div className="min-w-0">
+    <div className={`min-w-0 ${className}`}>
       {/* the plate is never cut for the other car's: in a narrow column [TP] goes to the next line */}
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">{plate}{tp}</div>
       {main.length + team2.length > 0 && (
@@ -423,14 +423,14 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
                     className="absolute inset-0 z-0 w-full rounded-none outline-offset-[-2px]" data-testid="home-row"
                   />}
                   <div className="pointer-events-none relative flex items-start justify-between gap-3 md:contents">
-                    <Who r={r} team={team} />
+                    <Who r={r} team={team} className={quiet ? "md:row-span-2" : ""} />
                     <Chevron className={`${quiet ? "invisible " : ""}mt-1 shrink-0 text-mute transition-transform duration-200 md:order-4 md:mt-0 md:col-start-4 md:row-start-1 ${on ? "" : "-rotate-90"}`} />
                   </div>
-<StepTrack c={r} busy={systemBusy(r) && !wsTurn(r)} className="pointer-events-none relative my-3 pr-8 md:my-0 md:pr-0" />
+<StepTrack c={r} busy={systemBusy(r) && !wsTurn(r)} className={`pointer-events-none relative my-3 pr-8 md:my-0 md:pr-0 ${quiet ? "md:col-start-2 md:row-start-1 md:self-start" : ""}`} />
                   {/* while the line is open the job is right below it: the button would only say it twice.
                       A job for the user: a wide button under the steps (on wide screens across the step and action columns) */}
-                  <div className={`pointer-events-none relative flex ${!on && act(r).kind ? "md:col-span-2 md:col-start-2 md:mt-3" : "md:justify-end"}`}>{!on && <ActButton r={r} onHere={() => toggle(r.id)} />}</div>
-                  {quiet && <div className="relative mt-3 md:col-span-2 md:col-start-3 md:row-start-2 md:mt-2 md:flex md:justify-end"><NamesInLine onOpen={() => setDeskFor(r.id)} /></div>}
+                  <div className={`pointer-events-none relative flex ${!on && act(r).kind ? "md:col-span-2 md:col-start-2 md:mt-3" : "md:justify-end"} ${quiet ? "md:col-start-3 md:row-start-1 md:self-start md:pt-0.5" : ""}`}>{!on && <ActButton r={r} onHere={() => toggle(r.id)} />}</div>
+                  {quiet && <div className="relative mt-3 md:col-span-2 md:col-start-3 md:row-start-2 md:mt-3 md:flex md:justify-end md:self-start"><NamesInLine onOpen={() => setDeskFor(r.id)} /></div>}
                 </div>
                 {deskFor === r.id && <LineDesk r={r} orgId={orgId} onDesk={onDesk} relist={ctl.relist} onClose={() => setDeskFor(null)} />}
                 {on && <More r={r} orgId={orgId} onDesk={onDesk} workshops={workshops} ctl={ctl} />}
