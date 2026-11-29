@@ -43,7 +43,7 @@ DET = """<html><body><input name=PROWCNT value=%(n)d><input name=MROWCNT value=2
 <div id=pop style="display:none"><select id=slePNTMAN><option value=1>Sikkens</option><option value=-1>Other</option></select>
 <input id=sleMANCUSTOM style="display:none"><input type=checkbox id=slePNTCONSUM checked>
 <input type=button value=Submit onclick="PWSubmitConfirm()"></div>
-<span onclick="save()">Save</span>
+%(savebtn)s
 <script>
 const S = JSON.parse(localStorage.getItem('S') || '{}'); const names = %(names)s; const late = %(late)s;
 function row(i, nm) { const tr = document.createElement('tr'); tr.innerHTML = '<td><input name=PPT' + i + '></td><td>' + nm + '</td><td><input name=PDC' + i + ' value="' + (S['PDC' + i] || '') + '"></td>'; document.getElementById('t').appendChild(tr); }
@@ -63,7 +63,10 @@ function save() { %(skip)s const o = {}; document.querySelectorAll('[name^=PDC],
 SHOW = "document.getElementById('pop').style.display = '';"
 
 
-def site(browser, names, *, late=0, ask="", skip="", pw=SHOW):  # noqa: F811
+SAVE_SPAN = '<span onclick="save()">Save</span>'
+
+
+def site(browser, names, *, late=0, ask="", skip="", pw=SHOW, savebtn=SAVE_SPAN):  # noqa: F811
     ctx = browser.new_context()
     seen = {"urls": []}
 
@@ -71,7 +74,7 @@ def site(browser, names, *, late=0, ask="", skip="", pw=SHOW):  # noqa: F811
         url = r.request.url
         seen["urls"].append(url)
         if "fuseaction=dsp_details" in url:
-            r.fulfill(content_type="text/html", body=DET % {"n": len(names), "names": json.dumps(names), "late": late, "ask": ask, "skip": skip, "pw": pw})
+            r.fulfill(content_type="text/html", body=DET % {"n": len(names), "names": json.dumps(names), "late": late, "ask": ask, "skip": skip, "pw": pw, "savebtn": savebtn})
         else:
             r.fulfill(content_type="text/html", body="<html><body>home</body></html>")
 
@@ -277,4 +280,18 @@ def test_a_question_from_the_edit_button_is_named_not_called_no_popup(browser): 
     ctx, base, _ = site(browser, ["Bumper Rear Cover"], pw="const p = window.pp = window.pp || document.getElementById('pop'); p.remove(); if (!confirm('Copy paint data from the previous estimate?')) return; document.body.appendChild(p); " + SHOW)
     r = MerimenEstimate(lambda: base, timeout_scale=0.05).fill(CASE)
     assert not r.ok and r.code == "unexpected_dialog"
+    ctx.close()
+
+
+# NCH5773 2026-11-29: on the worker box "Save" is a menu link (MAClk(event,this)) and a click at its position saved nothing.
+COVERED = ('<a href="#" onclick="MAClk(event,this); return false;" style="position:relative">Save</a>'
+           '<div style="position:fixed;inset:0;z-index:9;background:transparent"></div>'
+           '<script>function MAClk(ev, el) { if (ev && ev.type === "click") save(); }</script>')
+
+
+def test_a_save_link_under_a_cover_is_still_clicked_and_waited_for(browser):  # noqa: F811
+    ctx, base, _ = site(browser, ["Bumper Rear Cover"], savebtn=COVERED)
+    r = MerimenEstimate(lambda: base, timeout_scale=0.05).fill(CASE)
+    assert r.ok, r.line()
+    assert _stored(ctx)["PDC1"] == "Broken"
     ctx.close()

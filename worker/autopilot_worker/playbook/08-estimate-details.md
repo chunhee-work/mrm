@@ -80,6 +80,7 @@
 
 ## Save + verify
 - Set PDC + MMI + paint (fire `input` + `change`), make every `<img>` `pointer-events:none`, click the exact-text Save, accept up to 3 OK confirms, re-navigate and verify. [merimen-step2-estimate-detail-fill]
+- Worker (NCH5773 2026-11-29): "Save" on dsp_details is a menu link (`MAClk(event,this)`). Send the click to the link itself (not a click at its position), then wait for the page and its requests to finish (up to 30 s) before reloading: on the slow worker box a click + 5 s left all 29 conditions empty.
 - Done = 0 empty PDC rows AND Paintwork price 500.00. Save is idempotent; on session loss relogin and re-run. [merimen-step2-estimate-detail-fill]
 - ⭐ **The RM6,000 check uses the Adj Rpt total on the Claim Subfolder page** ("Adj Rpt RM10,668.09"), not the parts sum (user 2026-10-29). Read it with `node adjtotal.mjs ids.txt`.
 - ⭐ **How the user lifts a case under RM6,000 (JJL6007 Wira, 2026-10-29)** — copy this, in order:
