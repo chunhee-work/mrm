@@ -13,12 +13,12 @@ for p,c in C.items():
     af=c["atfault"];cl=c["client"];ac=c["acc"];ve=c["veh"];xv=X[p]["veh"]
     idob,ig=dg(af["driverNric"]);cdob,cg=dg(cl["nric"])
     dn=cl.get("driverName") or cl["name"];dnr=cl.get("driverNric") or cl["nric"];mdob,mg=dg(dnr)
-    # playbook 04 (owner 2026-11-29, DCD4004): Insured + Insured Driver take the at-fault DRIVER's police-report address; the policy's only when
-    # the police report gives no street (the whole set from one source, said in the output)
+    # playbook 04 (owner 2026-11-29, DCD4004): Insured + Insured Driver take the at-fault DRIVER's police-report address; the policy only fills
+    # what it lacks, street and town chosen apart (the report's town first, never a town from another state), each fill said in the output
     k="driver" if af.get("driverAddr") else "owner"
     # street and town chosen apart: the police report's town first (even with no street), the policy's only when the report has none, same state
     ds,os_=af.get("driverState") or "",af.get("ownerState") or ""
-    t="driver" if (ds and af.get("driverCity")) or not (os_ and af.get("ownerCity")) or (ds and os_ and ds!=os_) else "owner"
+    t="driver" if af.get("driverCity") or not (os_ and af.get("ownerCity")) or (ds and os_ and ds!=os_) else "owner"  # a report city is its town
     o="owner" if t=="driver" else "driver"
     pc=af.get(t+"Postcode") or (af.get(o+"Postcode") if (af.get(t+"City") or "") and (af.get(o+"City") or "").lower()==(af.get(t+"City") or "").lower() else "") or ""  # same town only
     addr=(af.get(k+"Addr") or "-",af.get(t+"State") or "",af.get(t+"City") or "",pc)

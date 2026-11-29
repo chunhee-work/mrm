@@ -343,7 +343,7 @@ def _upload(rep: PhotoReport, case: dict, plan: list[dict], merimen: MerimenPhot
             and sorted(have) == sorted(p["name"] for p in plan):
         # Phase A only: every photo is there once, only a re-sent one landed at the end; Phase B puts the order right (`heal`).
         # A Phase B upload has no later step to reorder it, so it stops for a person as before
-        rep.note = "a dropped photo was sent again and sits at the end: Phase B fixes the order"
+        rep.note = "; ".join(x for x in (rep.note, "a dropped photo was sent again and sits at the end: Phase B fixes the order") if x)  # a resume note stays
         return rep
     if check.get("count") != len(plan) or check.get("mismatch"):
         rep.action, rep.code, rep.snapshot = "refused", "hand_fix", None

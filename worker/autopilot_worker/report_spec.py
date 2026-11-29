@@ -162,7 +162,8 @@ def address_set(report: dict, policy: dict) -> tuple[dict, list[str]]:
     street = report if has_street(report) or not has_street(policy) else policy  # street and town are chosen apart:
     # the report's town wins even when its street is missing; the policy's town only when the report has none, and never across states
     same_state = not report["state"] or not policy["state"] or report["state"] == policy["state"]
-    town = report if has_town(report) or not has_town(policy) or not same_state else policy
+    report_city = bool(report["city"]) and report["cityGuessed"] != "state"  # a city with no state is still the report's town
+    town = report if has_town(report) or report_city or not has_town(policy) or not same_state else policy
     out = {"addr": street["addr"]} | {k: town[k] for k in ADDR_KEYS if k != "addr"}
     if town is not street:  # its city note speaks of the other source's street; the note below says where the town came from
         out["cityGuessed"] = ""
@@ -188,6 +189,8 @@ def _person(p: dict | None, today: date) -> dict:
     guessed = ""
     if not city and (addr or postcode):  # owner 2026-11-28: never stop on a missing city; the guess is said on the case
         city, state, guessed = guess_city(postcode=postcode, state=state, address=addr)
+    elif city and not state:  # "21300 Kuala Terengganu" with no state: the town's own state (never another source's)
+        state = state_name(guess_city(postcode=postcode, state="", address=f"{city} {addr}")[1])
     pc_guessed = ""
     if not postcode and city:  # Merimen requires the postcode too: the town's main one, said on the case
         postcode = postcode_for(city, state)
@@ -262,7 +265,6 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     colour = _s(ex.get("colour")) or _s(veh.get("colour"))
     if not colour:
         raise SpecError("colour_unknown", "the car colour comes from the photos and is not stored yet")
-    # whole km: a tenths digit after a point ("169199.5", "169,199.5 km") is cut, never glued on (10x too large)
     # whole km: decimals after a point ("169199.5", "169,199.50 km") are cut; a point before 3 digits ("169.199") is a thousands mark
     odo = re.sub(r"[^0-9]", "", re.sub(r"\.\d{1,2}(?!\d).*$", "", _s(str(ex.get("odometer") or veh.get("odometer") or "")))).lstrip("0")
     if not odo:  # playbook 04: 0 ONLY when the dashboard photo is really unreadable, and then a person looks (owner 2026-11-29, DCD4004)

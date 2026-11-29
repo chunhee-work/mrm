@@ -9,7 +9,7 @@ const DEFPHONE='0123456789'; // user rule 2026-08-17: never NOPHONE — use a va
 function fmtIC(s){s=(''+(s||'')).replace(/[^0-9]/g,'');return s.length==12?s.slice(0,6)+'-'+s.slice(6,8)+'-'+s.slice(8):(s||'-');}
 function ph(p){p=(''+(p||'')).replace(/[^0-9]/g,'');if(!p)return['',''];return[p.slice(0,3),p.slice(3)];}
 async function reportOne(ctx,PLATE){
- const D=ALL[PLATE]; const page=await ctx.newPage();
+ const D=ALL[PLATE]; if(!D) return PLATE+': no report built (build_report.py said STOP)'; const page=await ctx.newPage();
  const dialogs=[]; page.on('dialog',async d=>{dialogs.push(d.message().slice(0,90));await d.accept().catch(()=>{});});
  const T=(n,v)=>page.evaluate(({n,v})=>{var e=document.querySelector('[name='+n+']');if(!e)return 0;e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return 1;},{n,v});
  const SV=(n,rx)=>page.evaluate(({n,rx})=>{var s=document.querySelector('select[name='+n+']');if(!s)return 0;var o=[...s.options].find(x=>new RegExp(rx,'i').test(x.text.trim()));if(!o)return 0;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return 1;},{n,rx});

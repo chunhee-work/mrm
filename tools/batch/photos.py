@@ -120,7 +120,7 @@ def upload(b, plates):
         if start >= len(names):
             pass  # nothing was sent: only the final check below
         elif out is None or not n or n.group(1) == "0":
-            print(p, "photo list unreadable, empty or still moving: NOT re-uploaded, check by hand (playbook 06)", flush=True)
+            print(p, "photo list unreadable, empty or still moving: nothing re-uploaded (the final check below decides)", flush=True)
         elif miss and not all(once(int(i)) for i in miss):
             # chkorder's walk cannot tell which of two same-name photos dropped: re-sending its guess can store one twice
             print(p, "a missing photo shares its name with another: NOT re-uploaded, check by hand (playbook 06)", flush=True)

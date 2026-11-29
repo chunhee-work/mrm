@@ -96,6 +96,12 @@ def test_dcd4004_owner_fixes_2026_11_29():
     ter = dict(rep, state="Terengganu Darul Iman", city="Kuala Terengganu", postcode="20000", cityGuessed="state")
     out, notes = address_set(ter, pol)
     assert out["state"] == "Terengganu Darul Iman" and out["city"] == "Kuala Terengganu" and notes == []
+    # report city with no state field (the state is filled from the town by _person; even without it, a policy town is never taken)
+    nost = dict(rep, city="Kuala Terengganu", postcode="21300")
+    out, notes = address_set(nost, pol)
+    assert (out["city"], out["postcode"]) == ("Kuala Terengganu", "21300") and notes == []
+    from autopilot_worker.report_spec import _person
+    assert _person({"name": "A", "address": "LOT 20673K TAMAN PERMINT", "city": "Kuala Terengganu", "postcode": "21300"}, TODAY)["state"]
     D = build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, extras={"odometer": "169199"}, today=TODAY)
     assert D["veh"]["odo"] == "169199"
     for raw in ("169199.5", "169,199.5 km", "169,199", "169199.5km", "169,199.50"):
