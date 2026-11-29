@@ -41,6 +41,7 @@ _STOP = [
 ]
 # naming.py prints these without the plate (one case = one batch, so they are this case's): the photo list was not built
 _SOFT_PHOTOS = re.compile(r"original photos not found|run `final` first")
+LOGGED_OUT = 75  # tools/batch/mrm.py wait_login under MRM_WORKER=1
 _NARR = re.compile(r"VERIFY:\s*(.*)")
 _ERR = re.compile(r": ERR ")  # narrpar / reportpar: the page broke for this case
 # one case = one batch, so these lines (they name no plate) are this case's: apply_plan's manual rows or estimate details did not
@@ -53,20 +54,22 @@ _SOFT_OK = re.compile(r"Chassis Number|Engine Number|Tyre (Size|Brand)")  # fini
 class MacRun:
     phase: str
     code: int
+    plate: str = ""
     lines: list[str] = field(default_factory=list)  # every printed line that names this case or is a step header, in order
     stops: list[str] = field(default_factory=list)
     case_id: str | None = None
     ext_id: str | None = None
     timing: dict = field(default_factory=dict)
     narratives_ok: bool | None = None  # phase A: narrpar printed VERIFY with every slot ✓ and text
+    logged_out: bool = False  # Merimen logged out during the run (tools/batch/mrm.py wait_login with MRM_WORKER=1: exit 75)
 
     @property
     def ok(self) -> bool:
-        return self.code == 0 and not self.stops and self.narratives_ok is not False
+        return self.code == 0 and not self.stops and self.narratives_ok is not False and not self.logged_out
 
 
 def _env(*, batch: str, account: str, test: bool, done: bool, plate: str, manager: str, adjuster: str) -> dict:
-    e = {**os.environ, "BATCH_DIR": batch, "MRM_ACCOUNT": account, "PAR": "1", "PYTHONUNBUFFERED": "1"}
+    e = {**os.environ, "BATCH_DIR": batch, "MRM_ACCOUNT": account, "PAR": "1", "PYTHONUNBUFFERED": "1", "MRM_WORKER": "1"}
     if test:
         e["TEST"] = "1"
     else:
@@ -96,7 +99,7 @@ def _run(cmd: list[str], env: dict, timeout: int, cwd: str = REPO) -> tuple[int,
 
 
 def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool = False) -> MacRun:
-    run = MacRun(phase=phase, code=code)
+    run = MacRun(phase=phase, code=code, plate=plate)
     narr_step = False
     for raw in out.splitlines():
         line = raw.strip()
@@ -105,6 +108,9 @@ def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool
         mine = plate in line or line.startswith("==") or line.startswith("STOP") or line.startswith("Traceback")
         if mine:
             run.lines.append(line[:400])
+        if line.startswith("LOGGEDOUT"):
+            run.logged_out = True
+            continue
         if line.startswith("== 7 narratives"):
             narr_step = True
         worklist = "not in the worklist" in line
@@ -119,12 +125,21 @@ def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool
         if m and plate in line:
             slots = re.findall(r"(\d{3}):(\S)(\S)", m.group(1))
             run.narratives_ok = bool(slots) and all(c == "✓" and t == "T" for _, c, t in slots)
+    if code == LOGGED_OUT:
+        run.logged_out = True
+    if run.logged_out:
+        return _ids_timing(run, phase, batch)  # not a stop for a person: the worker logs in again and puts the job back
     if code not in (0,) and not run.stops:
         run.stops.append(f"{os.path.basename(PHASE_A if phase == 'A' else PHASE_B)} ended with code {code}")
     if phase == "A" and not test and narr_step and run.narratives_ok is None and not run.stops:
         run.narratives_ok = False  # a live run reached the narratives and printed no VERIFY for this case
     if phase == "A" and run.narratives_ok is False and not any("narrative" in s.lower() for s in run.stops):
         run.stops.append(f"{plate}: narratives did not verify (500-540)")
+    return _ids_timing(run, phase, batch)
+
+
+def _ids_timing(run: MacRun, phase: str, batch: str) -> MacRun:
+    plate = run.plate
     ids = os.path.join(batch, "ids.txt")
     if os.path.exists(ids):
         for l in open(ids, encoding="utf-8"):
@@ -185,6 +200,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
     run.code = applied.code
     run.lines += applied.lines
     run.stops += applied.stops
+    run.logged_out = applied.logged_out
     return run
 
 

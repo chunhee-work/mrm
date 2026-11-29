@@ -1,6 +1,6 @@
 // Before asking the user to log in: put the Merimen login page in front in the automation Chrome (user 2026-11-01).
 import { chromium } from 'playwright-core'; import { execSync } from 'child_process';
-const b=await chromium.connectOverCDP('http://127.0.0.1:9222');const ctx=b.contexts()[0];
+const b=await chromium.connectOverCDP(process.env.CDP||'http://127.0.0.1:9222');const ctx=b.contexts()[0];
 let pg=ctx.pages().find(p=>/merimen\.com\.my/.test(p.url()));
 if(!pg){pg=await ctx.newPage();}
 const txt=async()=>(await pg.evaluate(()=>document.body?document.body.innerText:'').catch(()=>''));

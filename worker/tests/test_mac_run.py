@@ -291,3 +291,19 @@ def test_a_test_phase_b_uses_its_own_photo_plan_and_plan_file(tmp_path, monkeypa
     assert seen["env"]["PHOTOPLAN"] == os.path.join(b, "photoplan_test.json") and seen["test"] is True
     monkeypatch.setattr(mac_plan, "MRM_BOT", "/x")
     assert mac_plan.plan_path("BNN6055", True) == "/x/s2/final_plan_BNN6055_test.json"
+
+
+def test_a_logout_puts_the_job_back_and_keeps_a_made_case(tmp_path):
+    from autopilot_worker import login_seen
+
+    out = A_OUT.split("== 7")[0] + "LOGGEDOUT: Merimen logged out (the worker logs in again and goes on)\n"
+    o = mac_phase.phase_a(_case(), writes=True, driver=FakeDriver(), base=str(tmp_path),
+                          runner=lambda batch, plate, **k: mac_run.parse("A", plate, 75, out, _batch_ids(batch)))
+    assert o.job_state == "requeue" and o.merimen_caseid == "22549300" and login_seen.seen() and o.case_status is None
+    login_seen._SEEN.on = False
+
+
+def test_the_scripts_are_told_they_run_under_the_worker(tmp_path):
+    seen = {}
+    mac_run.phase_a(_batch(tmp_path), "BNN6055", runner=lambda cmd, env, t: seen.update(env) or (0, ""))
+    assert seen["MRM_WORKER"] == "1"

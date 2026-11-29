@@ -117,7 +117,7 @@ async function reportOne(ctx,PLATE){
   return PLATE+': '+fa+(fa==='dsp_selection'||fa==='dsp_details'?' ✅':' ⛔')+(rounds.length?'\n   '+rounds.join('\n   '):'')+(dialogs.length?'\n   DIALOGS:'+JSON.stringify(dialogs.slice(0,4)):'');
  }catch(e){await page.close().catch(()=>{});return PLATE+': ERR '+e.message.slice(0,60);}
 }
-const b=await chromium.connectOverCDP('http://127.0.0.1:9222');
+const b=await chromium.connectOverCDP(process.env.CDP||'http://127.0.0.1:9222');
 const ctx=b.contexts()[0];
 const res=await Promise.all(PLATES.map(p=>reportOne(ctx,p)));
 res.forEach(r=>console.log(r));

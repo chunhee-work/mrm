@@ -94,7 +94,7 @@ async function createOne(ctx,PLATE){
   await page.close(); return res;
  }catch(e){await page.close().catch(()=>{});return PLATE+': ERR '+e.message.slice(0,50);}
 }
-const b=await chromium.connectOverCDP('http://127.0.0.1:9222');
+const b=await chromium.connectOverCDP(process.env.CDP||'http://127.0.0.1:9222');
 const ctx=b.contexts()[0];
 const res=await Promise.all(PLATES.map(p=>createOne(ctx,p)));
 res.forEach(r=>console.log(r));

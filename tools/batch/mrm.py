@@ -67,9 +67,12 @@ def logged_in():
 def wait_login():
     if logged_in():
         return
+    if os.environ.get("MRM_WORKER") == "1":
+        # 2026-11-29 website worker: it logs in by itself; the run ends here (exit 75) and the worker logs in again and puts the job back
+        print("LOGGEDOUT: Merimen logged out (the worker logs in again and goes on)", flush=True); sys.exit(75)
     f = os.path.join(H, SESSF)
     t0 = os.path.getmtime(f)
-    subprocess.run(["node", "ensuretab.mjs"], cwd=H, capture_output=True, timeout=120)   # user 2026-10-30: a merimen.com.my page must be open BEFORE login
+    subprocess.run(["node", "ensuretab.mjs"], cwd=H, capture_output=True, timeout=120, env=acc_env())   # user 2026-10-30: a merimen.com.my page must be open BEFORE login
     print("LOGGEDOUT: please run  cd ~/mrm-bot && node relogin.mjs   (waiting, will continue by itself)", flush=True)
     # user 2026-11-04: "when you get stuck on the login, just send me a notification" -> flag file; tools/mrm-bot/login_watch.sh
     # (running in the background) exits on it and Claude sends a push notification. Also a Mac banner.

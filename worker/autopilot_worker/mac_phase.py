@@ -156,6 +156,16 @@ def _spec_stop(e: SpecError, case: dict, phase: str):
                    event=f"Phase {phase} stopped. {e.code}" + (f" ({e.detail})" if e.detail else "")[:EVENT_MAX])
 
 
+def _logged_out(run: mac_run.MacRun, phase: str, common: dict):
+    """Merimen logged out during the run: put back (the loop sees the mark, logs in again and puts the job back without using a
+    try); every script skips what Merimen already has, and ids.txt keeps a made case from being made again."""
+    from . import login_seen
+    from .pipeline import Outcome
+
+    login_seen.mark()
+    return Outcome("requeue", stop_error="session", event=f"Phase {phase} paused. Merimen logged out during the batch scripts", **common)
+
+
 def _lines(run: mac_run.MacRun) -> list[str]:
     return [l[:EVENT_MAX] for l in run.lines[-TIMELINE_LINES:]]
 
@@ -193,6 +203,8 @@ def phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runner
         except Exception:  # noqa: BLE001  (the outcome below stores the ids too)
             pass
     common = dict(script_lines=_lines(run), browser_minutes=_minutes(run), **ids)
+    if run.logged_out:
+        return _logged_out(run, "A", common)
     if not run.ok:
         why = run.stops[0] if run.stops else f"phase_a.py ended with code {run.code}"
         return Outcome("failed", case_status="waiting_user", error="mac_phase_a", event=f"Phase A stopped. {why}"[:EVENT_MAX], **common)
@@ -224,6 +236,8 @@ def phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runner
         run = runner(batch, _plate(case), planner=planner, account=acc, test=not writes,
                      manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "")
     common = dict(script_lines=_lines(run))
+    if run.logged_out:
+        return _logged_out(run, "B", common)
     if not run.ok:
         why = run.stops[0] if run.stops else f"phase_b ended with code {run.code}"
         return Outcome("failed", case_status="waiting_user", error="mac_phase_b", event=f"Phase B stopped. {why}"[:EVENT_MAX], **common)
