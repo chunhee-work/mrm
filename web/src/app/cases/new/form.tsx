@@ -288,15 +288,15 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
 
   return (
     <form onSubmit={onSubmit} aria-busy={busy} className={`relative w-full max-w-[720px] ${embed ? "" : "mx-auto"}`} data-testid={embed ? "home-upload" : undefined}>
-      {!embed && <ScanEdge />}
-      <div className="sheet rounded-[3px] border border-hair bg-panel">
-        <div className="flex h-[60px] items-center border-b border-hair px-5 sm:h-[68px] sm:px-8">
+      {!embed && <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-[28px]"><ScanEdge /></div>}
+      <div className="sheet overflow-hidden rounded-[28px] bg-panel">
+        <div className="flex h-[64px] items-center border-b border-hair px-5 sm:h-[76px] sm:px-8">
           {embed
-            ? <h2 className="display-3 text-[20px] text-fg sm:text-[22px]">{t("new.title")}</h2>
-            : <h1 className="display-2 text-[24px] text-fg sm:text-[28px]">{t("new.title")}</h1>}
+            ? <h2 className="display-3 text-[20px] tracking-tight text-fg sm:text-[22px]">{t("new.title")}</h2>
+            : <h1 className="display-2 text-[26px] text-fg sm:text-[32px]">{t("new.title")}</h1>}
           {embed && !busy && (
             <button type="button" onClick={embed.onClose} aria-label={t("new.close")} title={t("new.close")} data-testid="home-upload-close"
-              className="ml-auto flex h-11 w-11 items-center justify-center text-mute transition-colors duration-150 hover:text-fg"><Cross /></button>
+              className="-mr-2 ml-auto flex h-11 w-11 items-center justify-center rounded-full text-mute transition-colors duration-150 hover:bg-panel2 hover:text-fg"><Cross /></button>
           )}
         </div>
 
@@ -324,7 +324,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
                 line; on a wider screen the items run on after each other (each still with its dot), so the box is 2 or 3 lines
                 tall, not 5. It sits under the drop zone, which comes first. */}
             {n === 0 && (
-              <div className="mt-1 rounded-[3px] border border-hair bg-panel2 px-4 py-3" data-testid="new-check">
+              <div className="mt-1 rounded-[18px] bg-panel2 px-5 py-4" data-testid="new-check">
                 <p className="label">{t("new.checkTitle")}</p>
                 <ul className="mt-2 grid gap-x-6 gap-y-1 text-[14px] text-mute sm:flex sm:flex-wrap">
                   {[1, 2, 3, 4, 5, 6, 7].map((i) => <li key={i} className="flex min-w-0 gap-2"><span aria-hidden="true">•</span><span className="min-w-0 [overflow-wrap:anywhere]">{t(`new.check${i}`)}</span></li>)}
@@ -332,7 +332,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
               </div>
             )}
             {(notes.length > 0 || skipped.length > 0) && (
-              <div role="status" className="rounded-[3px] border border-hair bg-ambertint px-4 py-3 text-[14px] text-fg">
+              <div role="status" className="rounded-[18px] bg-ambertint px-5 py-4 text-[14px] text-fg">
                 <p className="font-semibold">{t("new.leftOutTitle")}</p>
                 <ul className="mt-1 grid gap-1">
                   {notes.map((x) => <li key={x}>{x}</li>)}
@@ -363,7 +363,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
             )}
 
             {n > 0 && (
-              <ul ref={ledger} aria-label={t("new.files")} className="mt-1 rounded-[3px] border border-hair">
+              <ul ref={ledger} aria-label={t("new.files")} className="mt-1 overflow-hidden rounded-[18px] border border-hair">
                 {fold && (
                   <li className="flex h-12 items-center gap-3 border-b border-hair pl-3 sm:pl-4">
                     <button type="button" className="btn-quiet !h-11" aria-expanded={false} onClick={() => setShowPhotos(true)}>▸ {t("new.photosN", { n: String(nPhoto) })}</button>
@@ -377,7 +377,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
                   const pi = ups[i]; const state = failed === k ? "failed" : !busy ? "idle" : pi === 100 ? "done" : pi != null ? "up" : "wait";
                   return (
                     <li key={k} className={`relative flex h-12 items-center gap-3 border-b border-hair pl-3 last:border-b-0 sm:pl-4 ${state === "failed" ? "bg-ambertint" : ""}`}>
-                      <span className={`note flex h-[22px] w-[58px] shrink-0 items-center justify-center rounded-[2px] border !text-[11.5px] font-medium ${TAG[kind]}`}>
+                      <span className={`note flex h-[22px] w-[58px] shrink-0 items-center justify-center rounded-full border !text-[11.5px] font-medium ${TAG[kind]}`}>
                         {t(`new.kind.${kind}`)}
                       </span>
                       <span className={`flex min-w-0 flex-1 text-[15px] ${state === "wait" ? "text-mute" : "text-fg"}`} title={f.name}>
@@ -395,7 +395,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
                             onClick={() => remove(f)}
                             aria-label={`${t("new.remove")} ${f.name}`}
                             title={t("new.remove")}
-                            className="flex h-11 w-11 items-center justify-center text-mute transition-colors duration-150 hover:text-ice"
+                            className="flex h-11 w-11 items-center justify-center rounded-full text-mute transition-colors duration-150 hover:bg-panel2 hover:text-fg"
                           >
                             <Cross />
                           </button>
@@ -430,7 +430,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
         {noCredit && (
           <div role="alert" className="border-t border-hair bg-ambertint px-5 py-4 text-[15px] text-fg sm:px-8">
             <p>{t("new.noCredits")}</p>
-            <Link href="/billing" className="mt-1 inline-block font-semibold underline">{t("new.noCreditsBuy")}</Link>
+            <Link href="/billing" className="link mt-1 inline-block">{t("new.noCreditsBuy")}</Link>
           </div>
         )}
         {(n > 0 || msg) && (
