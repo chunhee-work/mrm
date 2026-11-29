@@ -63,5 +63,8 @@ full = subprocess.run([sys.executable, os.path.join(REPO, "tools/naming-desk/syn
                       capture_output=True, text=True, cwd=REPO, env={**os.environ, "FULL": "1"}).stdout
 miss = [l for l in full.splitlines() if "ADD?" in l and not re.search(r"Chassis Number|Engine Number|Tyre (Size|Brand)", l)]
 print("PHOTO ITEMS NOT ON THE ESTIMATE (resolve every line):\n" + ("\n".join(miss) if miss else "  none"))
+# 2026-11-29 (website worker): say per case whether the full check really ran (a bad rows read crashes sync_check: "none" alone is no pass)
+for p in plates:
+    print(f"FULL CHECK {p}: " + ("ran" if re.search(rf"^{p}: (OK|\d+ to check)", full, re.M) else "DID NOT RUN, check by hand"))
 d = datetime.date.today().strftime("%d/%m/%Y"); w = os.environ.get("WORKSHOP", "?")
 print("SHEET ROWS\n" + "\n".join(f"{d}\t{p}\t{w}\tD" for p in plates))

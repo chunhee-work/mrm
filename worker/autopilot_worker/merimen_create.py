@@ -5,7 +5,7 @@ never prints or stores the session marks (CFID / CFTOKEN / USID / RID live in th
 
 `fill` opens the create form in a new tab and fills every field, then reads it back. Nothing is saved. A dry run stops there.
 `create` is `fill`, then, only when every check passed, clicks Next, handles the pop-ups, sets the manager and the adjuster, and reads
-the case id. Anything unexpected (a duplicate warning, a rejected form, an unsure model, a workshop that is not exactly one row)
+the case id. Anything unexpected (a duplicate warning, a rejected form, no model option of the family, a workshop that is not exactly one row)
 stops with a short code instead of a guess, because a wrong case in Merimen costs the user money (model changes cost RM12)."""
 
 from __future__ import annotations
@@ -22,6 +22,25 @@ from .pick_model import pick
 CLAIMS = "https://www.merimen.com.my/claims/index.cfm"
 SESSION_KEYS = ("CFID", "CFTOKEN", "USID", "RID")
 DUP = re.compile(r"already an active claim|CONFIRM that this is NOT", re.I)
+
+
+_STATS: dict | None = None
+
+
+def choice_stats() -> dict:
+    """model_choice_stats.json (bundled by scripts/sync-playbook.mjs): what adjusters chose per model family, the prior for an unsure pick."""
+    global _STATS
+    if _STATS is None:
+        import json
+        import os
+
+        try:
+            with open(os.path.join(os.path.dirname(__file__), "playbook", "model_choice_stats.json"), encoding="utf-8") as f:
+                _STATS = json.load(f)
+        except (OSError, ValueError) as e:  # no prior this time (the RC score alone decides); read again on the next pick
+            print(f"model_choice_stats.json not read: {type(e).__name__}", flush=True)
+            return {}
+    return _STATS
 
 
 def session_query(url: str) -> str | None:
@@ -131,6 +150,8 @@ class CreateReport:
     cleared: bool = False  # Next was pressed but Merimen did not make a case (still on the form): a retry cannot duplicate anything
     readback: str = ""  # what the form held right before it was saved (or would have been): insurer, branch, workshop, model, cover
     white_model: bool = False  # the chosen model option has no parts/price data (playbook 02: say so)
+    model_status: str = ""  # pick_model's status: OK, or UNSURE when the closest option was taken
+    model_note: str = ""  # "model closest match (...)" when the pick was not a clear winner (said on the case, never a stop)
 
     def line(self) -> str:
         bits = [self.code] if self.code else []
@@ -457,15 +478,21 @@ class MerimenCreate:
         opts = cur.evaluate(_OPTS, "ddlbModel") or opts  # one last read after the final wait
         have = [{"v": v, "t": t, "c": c} for v, t, c in opts if v]
         r = pick({make: have}, {"make": make, "rcModel": spec.veh["rc_model"], "cc": spec.veh["cc"],
-                                "transmission": "", "body": spec.veh["body"], "jpjReg": spec.veh["reg_date"], "year": spec.veh["year"]})
-        if r["status"] != "OK" or not r["pick"]:
-            P.append("model_unsure: " + " / ".join(t for t, _s in r["top"][:3])[:200])
+                                "transmission": spec.veh.get("transmission") or "", "body": spec.veh["body"], "jpjReg": spec.veh["reg_date"], "year": spec.veh["year"]}, choice_stats())
+        if not r.get("closest"):  # no option of this family at all: nothing to choose from
+            P.append("model_not_found: " + " / ".join(t[0] for t in r["top"][:3])[:200])
             return
-        if not self._svv("ddlbModel", r["pick"]):
+        # owner 2026-11-29: an unsure model is not a stop. The closest option is used and the case says so (playbook 12 rule 9)
+        chosen = r["closest"]
+        if not self._svv("ddlbModel", chosen):
             P.append("model_option")
             return
-        rep.model = r.get("text") or ""
-        rep.white_model = not next((o["c"] for o in have if o["v"] == r["pick"]), "").endswith("1")
+        rep.model = r.get("closest_text") or r.get("text") or ""
+        rep.model_status = r["status"]
+        if r["status"] != "OK":
+            rep.model_note = (f"model closest match ({r.get('basis') or 'RC'}); also close: "
+                              + " / ".join(t[0] for t in r["top"][1:3] if t[2] != chosen))[:240]
+        rep.white_model = not next((o["c"] for o in have if o["v"] == chosen), "").endswith("1")
 
     # ---- save ----
     def create(self, spec: Spec) -> CreateReport:

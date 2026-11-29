@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import re
+import time
 from dataclasses import dataclass, field
 
 from . import learning, photo_sync, step2_run
 from .photos import ModelError
+from .case_lines import EVENT_MAX, completion_line, took
 from .plan import plan_case, steps_for
 
 
@@ -21,6 +24,9 @@ class DriveResult:
     minutes: str = "0"
     line: str | None = None  # one English line for the case's timeline: why it stopped, or what the dry run checked
     partial: bool = False  # saved, but only the first step of the phase is automated (the case was created; the rest is not ported yet)
+    pending_doc: str | None = None  # the bundle lacks a document the step needs: the case waits for the user to upload it (owner 2026-11-29)
+    created_line: str | None = None  # the create's own line (car model, guesses) of the run that made the case, kept on every outcome
+    done: dict = field(default_factory=dict)  # what Phase A finished, for the playbook 09 completion line: {"report": bool, "docs": int}
 
 
 class _NoMerimenPhotos:
@@ -102,6 +108,9 @@ class Outcome:
     # same transaction as the write, so a name changed after the last check cannot be carried on to checks)
     require_snapshot: str | None = None
     extra_events: list[str] | None = None  # Jev page-check lines (step jev_check); each written once per case, never makes a job fail
+    summary: str | None = None  # the playbook 09 completion line, written as its own timeline row after `event`
+    created: str | None = None  # the create line of the run that made the case (car model, guesses): its own row, before `event`
+    script_lines: list[str] | None = None  # WORKER_MAC_SCRIPTS: what the Mac batch scripts printed for the case, one timeline row each, before `event`
     stale_event: str | None = None  # with require_snapshot: written instead of `event` when 完成 or the names changed meanwhile
     # Merimen logged the worker out during the job (owner 2026-11-28): put back WITHOUT using a try, the session marked for a re-login;
     # the job then goes on from where it stopped (every step skips what Merimen already has). Set only by loop.session_lost_outcome
@@ -124,6 +133,13 @@ def run_phase(phase: str, case: dict, *, writes: bool, driver: Driver) -> Outcom
     if blocked:
         if any("documents" in s.missing for s in blocked):
             return Outcome("failed", case_status="pending_doc", pending_doc="documents", event="Phase stopped: document missing", error="documents")
+        from .create_spec import PLAN_FIELD, pending_doc
+
+        fields = [m for s in blocked for m in s.missing]
+        doc = pending_doc("missing_data", ", ".join(PLAN_FIELD[m] for m in fields), case.get("case_data")) if all(m in PLAN_FIELD for m in fields) else None
+        if doc:  # plan #178 §3: a field the bundle lacks waits for the document that holds it, never for a person
+            plate = str(case.get("plate") or "").upper().replace(" ", "")
+            return Outcome("failed", case_status="pending_doc", pending_doc=doc, error="documents", event=f"{plate} pending {doc}".strip())
         miss = ", ".join(blocked[0].missing)[:180]
         return Outcome("failed", case_status="failed", error=f"missing {miss}", event=f"Phase {phase} blocked: {miss}")
     # the photo step: B before the parts (they are chosen from the names Merimen holds), A after the case exists
@@ -141,6 +157,18 @@ def run_phase(phase: str, case: dict, *, writes: bool, driver: Driver) -> Outcom
 
     rep = None
     s2 = None
+    secs: dict = {}  # id(report) -> seconds its step took: each step line ends with them (speed doc §4)
+
+    def timed(fn, *a, **k):
+        t0 = time.monotonic()
+        out = fn(*a, **k)
+        if out is not None:
+            secs[id(out)] = time.monotonic() - t0
+        return out
+
+    def ln(x):
+        return x.line() + (took(secs[id(x)]) if id(x) in secs else "")
+
     side: dict = {}  # what Phase B adds to every outcome from here on: the Step 2 log and the learning rows
 
     def _o(*a, **k):
@@ -148,7 +176,7 @@ def run_phase(phase: str, case: dict, *, writes: bool, driver: Driver) -> Outcom
 
     if desk is not None and phase == "B":
         try:
-            rep = photo_b()
+            rep = timed(photo_b)
         except photo_sync.NotPorted:
             return Outcome("done", event=f"Phase {phase} checked. Merimen was not changed.")
         except Exception as e:  # noqa: BLE001
@@ -161,7 +189,7 @@ def run_phase(phase: str, case: dict, *, writes: bool, driver: Driver) -> Outcom
             if rep.mode == "live":  # Merimen now holds these names: log it on every outcome, so a Phase B run again compares with them
                 side["photo_log"] = _log(rep)
         try:
-            s2 = step2_run.run(case, desk, case.get("extras") or [], writes=writes, merimen=driver.merimen_step2(case), reviewer=driver.step2_reviewer, guard=driver.guard, jev=driver.jev)
+            s2 = timed(step2_run.run, case, desk, case.get("extras") or [], writes=writes, merimen=driver.merimen_step2(case), reviewer=driver.step2_reviewer, guard=driver.guard, jev=driver.jev)
         except photo_sync.NotPorted:
             s2 = None
         except Exception as e:  # noqa: BLE001  (the real Select Parts page broke: ticking only adds ticks, a person looks before it runs again)
@@ -179,7 +207,7 @@ def run_phase(phase: str, case: dict, *, writes: bool, driver: Driver) -> Outcom
         if s2 is not None and (s2.plan or not s2.ok):
             side["step2_log"] = s2.row()
         if s2 is not None and not s2.ok:
-            ev = f"Phase {phase} stopped. {s2.line()}"
+            ev = f"Phase {phase} stopped. {ln(s2)}"
             if s2.code == "undone":
                 return _o("cancelled", event=ev)
             from . import login_seen
@@ -188,37 +216,47 @@ def run_phase(phase: str, case: dict, *, writes: bool, driver: Driver) -> Outcom
                 return _o("requeue", error="step2", event=ev)
             return _o("failed", case_status="waiting_user", error="step2", event=ev)
     dry = driver.dry_run(phase, steps)
+    if not dry.ok and dry.pending_doc:  # a dry run that meets a missing document waits for it like a live run
+        return _o("failed", case_status="pending_doc", pending_doc=dry.pending_doc, error="documents",
+                  event=(dry.line or dry.pending_doc)[:400])  # playbook 00's copy line: "<PLATE> pending <doc>"
     if not dry.ok:
         if dry.fatal and dry.line:  # a case that cannot be entered as it is: say why on the case, wait for the user, never retry by itself
-            return _o("failed", case_status="waiting_user", error=dry.error or "dry_run", event=f"Phase {phase} stopped. {dry.line}"[:400])
-        return _o("failed" if dry.fatal else "requeue", error=dry.error or "dry_run", event=f"Phase {phase} dry-run failed. {dry.line or ''}".strip()[:400])
+            return _o("failed", case_status="waiting_user", error=dry.error or "dry_run", event=f"Phase {phase} stopped. {dry.line}"[:EVENT_MAX])
+        return _o("failed" if dry.fatal else "requeue", error=dry.error or "dry_run", event=f"Phase {phase} dry-run failed. {dry.line or ''}".strip()[:EVENT_MAX])
     if not writes:
         if desk is not None and phase == "A":
-            rep = photo_a(case)
-        note = (f" {rep.line()}" if rep and (rep.photos or not rep.ok) else "") + (f" {s2.line()}" if s2 and s2.plan else "") + (f" {dry.line}" if dry.line else "")
-        return _o("done", event=f"Phase {phase} dry-run only. Merimen was not changed.{note}"[:400], photo_log=_log(rep))
+            rep = timed(photo_a, case)
+        note = (f" {ln(rep)}" if rep and (rep.photos or not rep.ok) else "") + (f" {ln(s2)}" if s2 and s2.plan else "") + (f" {dry.line}" if dry.line else "")
+        return _o("done", event=f"Phase {phase} dry-run only. Merimen was not changed.{note}"[:EVENT_MAX], photo_log=_log(rep))
     saved = driver.save(phase, steps)
+    if saved.created_line:  # the case was made in this run: its car-model line and guesses reach the timeline whatever stops later
+        side["created"] = saved.created_line
     if not saved.ok:
         if saved.error == "step_not_ported":
             # a live photo step already wrote to Merimen: its list stays logged (side), only a dry one is logged here
             live = bool(rep and rep.mode == "live")
             ticked = bool(s2 is not None and s2.mode == "live" and s2.action == "applied")
             if ticked:
-                ev = f"Phase {phase}: {s2.line()}. {saved.line or 'Estimate details are not automated yet.'}"
+                ev = f"Phase {phase}: {ln(s2)}. {saved.line or 'Estimate details are not automated yet.'}"
             elif saved.line:  # the estimate details were saved (nothing new to tick): say so, never "not saved"
                 ev = f"Phase {phase}: {saved.line}"
             else:
                 ev = f"Phase {phase} checked. Merimen was not saved" + (" (photos were relabelled)." if live and side.get("photo_log") else ".")
-            return _o("done", event=ev[:400],
+            return _o("done", event=ev[:EVENT_MAX],
                       **({} if live else {"photo_log": _log(rep)}))
+        if saved.pending_doc:  # not a question for a person: the case waits for this document, then intake runs again
+            return _o("failed", case_status="pending_doc", pending_doc=saved.pending_doc, error="documents",
+                      event=(saved.line or saved.pending_doc)[:EVENT_MAX], browser_minutes=saved.minutes if saved.case_id else None,
+                      summary=completion_line(saved.case_id, saved.done, None) if saved.case_id else None,
+                      **({"merimen_caseid": saved.case_id, "merimen_extid": saved.ext_id} if saved.case_id else {}))
         if saved.fatal and saved.line:
             # "checks": Merimen was saved, but a check the owner set before submitting failed: the list waits for a person
             lead = f"Phase {phase}:" if saved.error == "checks" else f"Phase {phase} not saved."
-            return _o("failed", case_status="waiting_user", error=saved.error or "save", event=f"{lead} {saved.line}"[:400])
+            return _o("failed", case_status="waiting_user", error=saved.error or "save", event=f"{lead} {saved.line}"[:EVENT_MAX])
         if saved.error == "create_busy":  # another case's create held the one-at-a-time lock: nothing was done, try again soon
             return _o("requeue", error="create_busy", event="Waiting for another case to be created in Merimen first")
         why = f". {saved.line}" if saved.line and saved.error in ("docs", "estimate") else ""  # the case exists: say what is left
-        return _o("failed" if saved.fatal else "requeue", error=saved.error or "save", event=f"Phase {phase} not saved{why}"[:400])
+        return _o("failed" if saved.fatal else "requeue", error=saved.error or "save", event=f"Phase {phase} not saved{why}"[:EVENT_MAX])
     if phase == "A" and saved.partial:
         # the case exists in Merimen (made now, or by an earlier run: nothing is made twice). Its number is stored so no second case is made.
         # After the create come the Adjuster Report and the documents (done by the driver, in `saved.line`) and the photos here.
@@ -226,7 +264,7 @@ def run_phase(phase: str, case: dict, *, writes: bool, driver: Driver) -> Outcom
         done_case = {**case, "merimen_caseid": saved.case_id or case.get("merimen_caseid"), "merimen_extid": saved.ext_id or case.get("merimen_extid")}
         if desk is not None:
             try:
-                rep = photo_a(done_case)
+                rep = timed(photo_a, done_case)
             except photo_sync.NotPorted:
                 rep = None
             except Exception as e:  # noqa: BLE001
@@ -234,26 +272,28 @@ def run_phase(phase: str, case: dict, *, writes: bool, driver: Driver) -> Outcom
             stop = _photo_stop(phase, rep) if rep else None
             if stop:
                 stop.merimen_caseid, stop.merimen_extid = saved.case_id, saved.ext_id
+                stop.created = side.get("created")
                 return stop
-        photo_note = f" {rep.line()}" if rep and (rep.photos or not rep.ok) else ""
+        photo_note = f" {ln(rep)}" if rep and (rep.photos or not rep.ok) else ""
         tail = ""
+        summary = completion_line(saved.case_id or case.get("merimen_caseid"), saved.done, rep)
         if existed:
             # a case still in Phase A (the run that made it was cut off, e.g. Merimen logged out after the create): it moves on as
             # after a first create; a case already further along keeps its status
             moves = case.get("status") == "phase_a"
             nxt = ("phase_b" if case.get("photos_done_at") else "waiting_user") if moves else None
-            return _o("done", event=f"The case already exists in Merimen, nothing was made again. {saved.line or ''}{photo_note}{tail}".strip()[:400],
-                      partial=True, photo_log=_log(rep), case_status=nxt, enqueue=(["phase_b"] if nxt == "phase_b" else []))
+            return _o("done", event=f"The case already exists in Merimen, nothing was made again. {saved.line or ''}{photo_note}{tail}".strip()[:EVENT_MAX],
+                      partial=True, photo_log=_log(rep), case_status=nxt, enqueue=(["phase_b"] if nxt == "phase_b" else []), summary=summary)
         return _o(
             "done", case_status=("phase_b" if case.get("photos_done_at") else "waiting_user"), partial=True,
             enqueue=(["phase_b"] if case.get("photos_done_at") else []),  # 完成 was already pressed: Phase B still gets its turn
-            event=("Case created in Merimen. " + (f"{saved.line}. " if saved.line else "") + photo_note.strip() + tail)[:400],
-            merimen_caseid=saved.case_id, merimen_extid=saved.ext_id, browser_minutes=saved.minutes, photo_log=_log(rep),
+            event=("Case created in Merimen. " + (f"{saved.line}. " if saved.line else "") + photo_note.strip() + tail)[:EVENT_MAX], created=None,
+            merimen_caseid=saved.case_id, merimen_extid=saved.ext_id, browser_minutes=saved.minutes, photo_log=_log(rep), summary=summary,
         )
     if phase == "A":
         if desk is not None:
             try:
-                rep = photo_a({**case, "merimen_caseid": saved.case_id or case.get("merimen_caseid"), "merimen_extid": saved.ext_id or case.get("merimen_extid")})
+                rep = timed(photo_a, {**case, "merimen_caseid": saved.case_id or case.get("merimen_caseid"), "merimen_extid": saved.ext_id or case.get("merimen_extid")})
             except photo_sync.NotPorted:
                 rep = None
             except Exception as e:  # noqa: BLE001
@@ -263,12 +303,13 @@ def run_phase(phase: str, case: dict, *, writes: bool, driver: Driver) -> Outcom
                 return stop
         nxt = "phase_b" if case.get("photos_done_at") else "waiting_user"
         extra = ["phase_b"] if case.get("photos_done_at") else []
-        suffix = f". {rep.line()}" if rep and (rep.photos or not rep.ok) else ""
+        suffix = f". {ln(rep)}" if rep and (rep.photos or not rep.ok) else ""
         return _o(
             "done", case_status=nxt, enqueue=extra, event="Phase A saved" + suffix,
             merimen_caseid=saved.case_id, merimen_extid=saved.ext_id, browser_minutes=saved.minutes, photo_log=_log(rep),
+            summary=completion_line(saved.case_id or case.get("merimen_caseid"), saved.done, rep),
         )
-    suffix = (f". {rep.line()}" if rep and (rep.photos or not rep.ok) else "") + (f". {s2.line()}" if s2 and s2.plan else "")
+    suffix = (f". {ln(rep)}" if rep and (rep.photos or not rep.ok) else "") + (f". {ln(s2)}" if s2 and s2.plan else "")
     # The web app's naming desk locks a case once its `checks` job is queued, running, paused or done (web/src/lib/photos/server.ts,
     # CHECKS_QUEUED), and while the case is checking or done: queue `checks` only here, after the final names are saved.
     return _o(
@@ -361,6 +402,10 @@ def handle_job(job: dict, case: dict, photos: list[dict], *, gate: str, session:
             return Outcome("requeue", event="Waiting for you to log in on the worker Chrome")
         if step == "phase_b" and not case.get("photos_done_at"):
             return Outcome("requeue")
+        from . import mac_phase
+
+        if mac_phase.enabled():  # owner 2026-11-29: the worker runs the Mac batch scripts; off = the worker's own steps
+            return mac_phase.run("A" if step == "phase_a" else "B", case, writes=writes, driver=driver)
         return run_phase("A" if step == "phase_a" else "B", case, writes=writes, driver=driver)
     if step == "intake":
         if case.get("status") == "pending_doc":
@@ -430,7 +475,20 @@ def followup_steps(case: dict, jobs: list[dict], *, writes: bool) -> list[str]:
     ):
         out.append("phase_a")
         return out
+    # A Phase A that stopped for a document (pending_doc): the upload sets the case back to `uploaded`, the web reads it again and closes
+    # the new intake job, so a Phase A job is already there and the rule above does not fire. New files after the last Phase A (an
+    # intake job newer than it) queue Phase A again, also when the Merimen case already exists (it then goes on from the report).
+    last_intake = max((j.get("created_epoch") or 0.0 for j in jobs if j["step"] == "intake"), default=None)
+    if (
+        case.get("status") == "phase_a" and a_jobs and last_intake is not None
+        and last_intake > (a_jobs[-1].get("created_epoch") or 0.0)
+        and not open_steps & {"phase_a", "intake"}
+    ):
+        out.append("phase_a")
+        return out
     dry_done = any(j["step"] == "phase_a" and j["state"] == "done" for j in jobs)
-    if writes and case.get("status") == "phase_a" and not case.get("merimen_caseid") and dry_done and "phase_a" not in open_steps:
+    only = os.environ.get("MERIMEN_CREATE_ONLY_CASE") or ""  # the supervised first live case: the others stay tested, not re-run for ever
+    if writes and case.get("status") == "phase_a" and not case.get("merimen_caseid") and dry_done and "phase_a" not in open_steps \
+            and (not only or str(case.get("id")) == only):
         out.append("phase_a")
     return out

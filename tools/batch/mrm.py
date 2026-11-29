@@ -67,9 +67,12 @@ def logged_in():
 def wait_login():
     if logged_in():
         return
+    if os.environ.get("MRM_WORKER") == "1":
+        # 2026-11-29 website worker: it logs in by itself; the run ends here (exit 75) and the worker logs in again and puts the job back
+        print("LOGGEDOUT: Merimen logged out (the worker logs in again and goes on)", flush=True); sys.exit(75)
     f = os.path.join(H, SESSF)
     t0 = os.path.getmtime(f)
-    subprocess.run(["node", "ensuretab.mjs"], cwd=H, capture_output=True, timeout=120)   # user 2026-10-30: a merimen.com.my page must be open BEFORE login
+    subprocess.run(["node", "ensuretab.mjs"], cwd=H, capture_output=True, timeout=120, env=acc_env())   # user 2026-10-30: a merimen.com.my page must be open BEFORE login
     print("LOGGEDOUT: please run  cd ~/mrm-bot && node relogin.mjs   (waiting, will continue by itself)", flush=True)
     # user 2026-11-04: "when you get stuck on the login, just send me a notification" -> flag file; tools/mrm-bot/login_watch.sh
     # (running in the background) exits on it and Claude sends a push notification. Also a Mac banner.
@@ -85,13 +88,23 @@ def wait_login():
             return
 
 
+# scripts that only read Merimen: a page blip may still be read again inside one run under the website worker (MRM_WORKER=1)
+READ_ONLY = {"rows.mjs", "chkorder.mjs", "wl.mjs", "listdocs_pdf.mjs", "listphotos.mjs", "vmodel.mjs", "selstate.mjs", "cmtread.mjs",
+             "adjtotal.mjs", "esttotal.mjs", "emptycond.mjs", "selcat2.mjs", "miscread.mjs", "pinkchk.mjs", "chklogin.mjs",
+             "chklogin_passive.mjs"}
+
+
 def safe(*a, retries=2, timeout=900):
     """run a script; if the output shows a logout, wait for the user's relogin and run it again"""
     for _ in range(retries + 1):
         o = run(*a, timeout=timeout)
         if not any(x in o for x in LOGOUT) and "reading 'value'" not in o:
             return o
-        wait_login()
+        wait_login()   # under MRM_WORKER a logout ends the run here (exit 75)
+        if os.environ.get("MRM_WORKER") == "1" and a and a[0] not in READ_ONLY:
+            # 2026-11-29 website worker: never run a script again inside the same run (a create or an upload that broke after it
+            # wrote would write twice); a put-back runs the whole phase again, with its worklist / PDF / photo checks first
+            return o
     return o
 
 

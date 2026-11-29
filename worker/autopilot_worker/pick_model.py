@@ -5,8 +5,8 @@ Keep the two in step. opts = {"MAKE": [{"v": option value, "t": option text, "c"
 case = {"make","rcModel","cc","transmission","body","jpjReg","year"}.
 
 Order (02): TRIM -> engine + body + transmission -> date bracket containing the registration date -> green.
-Returns the best option + score + the top 3, and "UNSURE" when the top two are too close or nothing fits —
-then Claude checks it by hand (as before).
+Returns the best option + score + the top 3, and "UNSURE" when the top two are too close or nothing fits. The worker then
+takes `closest` (owner 2026-11-29) and says so on the case; only a wrong family or an empty list leaves nothing to take.
 """
 import re
 
@@ -32,20 +32,63 @@ def bracket(t):
     return s, e
 
 
+def strip_make(rc_model, make=""):
+    """The RC model text without a leading "MAKE / ". The make words are the case's own make (MERCEDES-BENZ also as MERCEDES BENZ),
+    else one word before the slash ("PERODUA/MYVI", "BMW / MINI COOPER"). A slash inside the model (HILUX D/C, VIOS A/T) is never a
+    make separator: the worker passes the model already without its make."""
+    t = str(rc_model or "").upper().strip()
+    mk = re.sub(r"[\s\-]+", " ", str(make or "").upper()).strip()
+    if mk:
+        rx = r"^" + r"[\s\-]+".join(re.escape(w) for w in mk.split()) + r"\s*/\s*"
+        if re.match(rx, t):
+            return re.sub(rx, "", t, count=1)
+    return re.sub(r"^[A-Z]{3,}\s*/\s*", "", t, count=1)  # a one-letter word before a slash is a code (D/C, A/T), not a make
+
+
+def family_alias(fam, first, make=""):
+    """Plan #178 §1 (owner 2026-11-29): the RC family word written differently from Merimen's first word is still the family.
+    `fam` = the RC family word, `first` = the option's first word. Only these four shapes, nothing guessed beyond them:
+    glued engine or code after the name (XV2.0I -> XV, SERENA2.0L -> Serena, GLC200-X253 -> GLC, NPR81UKH -> NPR81) or a missing
+    hyphen (CX5 -> CX-5); the make glued in front (MAZDA2 -> 2); a Mercedes class code (E300, C 300, C200-W205A -> E-/C-Class);
+    a BMW series number (330E, 320I -> 3-Series)."""
+    f, w = fam.upper().replace("-", ""), first.upper()
+    if not f or not w:
+        return False
+    m = re.match(r"^([A-Z])-CLASS$", w)
+    if m:
+        return bool(re.match(rf"^{m.group(1)}(?:\d|$)", f))
+    m = re.match(r"^(\d)-SERIES$", w)
+    if m:
+        return bool(re.match(rf"^{m.group(1)}\d\d", f))
+    mk = re.sub(r"[^A-Z]", "", make.upper())
+    if mk and f.startswith(mk) and f[len(mk):] == w.replace("-", ""):
+        return True
+    w = w.replace("-", "")
+    if len(w) < 2 or not f.startswith(w):
+        return False
+    if len(f) == len(w):
+        return True
+    nxt = f[len(w)]
+    if w[-1].isdigit():  # NPR81UKH -> NPR81, but X50 is never X5
+        return not nxt.isdigit()
+    return not nxt.isalpha()  # XV2.0I -> XV, but SAGAFL is never SAGA
+
+
 def score(opt, c):
     t = opt["t"]; T = t.upper(); sc = 0.0; why = []
-    rc = re.sub(r"^[A-Z]+\s*/\s*", "", c["rcModel"].upper())          # drop "PERODUA / "
+    rc = strip_make(c["rcModel"], c.get("make") or "")   # drop "PERODUA / ", "MERCEDES-BENZ / ", "LAND ROVER / ", never "HILUX D/"
     rct = [x for x in toks(rc) if x not in STOP]
     fam = rct[0] if rct else ""
     while fam in ("MAZDA", "TOYOTA", "HONDA", "PROTON", "PERODUA", "MINI", "BMW", "NISSAN", "MITSUBISHI") and len(rct) > 1:   # "BMW / MINI COOPER S" -> COOPER
         rct = rct[1:]; fam = rct[0]
-    if not T.startswith(fam.replace("-", "-")) and fam not in T.split()[0:2]:
+    if not re.match(re.escape(fam) + r"(?![A-Z0-9])", T) and fam not in T.split()[0:2] and not family_alias(fam, T.split()[0] if T.split() else "", c["make"]):
         return -99, ["family"]
     sc += 10; why.append("family")
     # engine size
     m = re.search(r"(?:Sal|Hatch|SUV|MPV|Van|Cab|Wagon|Coupe|Pickup|Conv)\.?\s+(\d(?:\.\d+)?)\s", t)
-    if m and c.get("cc"):
-        d = abs(float(m.group(1)) - int(c["cc"]) / 1000)
+    cc = re.sub(r"\D", "", str(c.get("cc") or ""))  # "1,495 cc" or junk from a misread RC never breaks the pick
+    if m and cc:
+        d = abs(float(m.group(1)) - int(cc) / 1000)
         sc += 4 if d <= 0.06 else (1 if d <= 0.15 else -6); why.append(f"eng{d:.2f}")
     # body
     if c.get("body"):
@@ -68,7 +111,7 @@ def score(opt, c):
         if f"({want})" in T or (want == "A" and "CVT" in T):
             sc += 3; why.append("trans")
         elif re.search(r"\((A|M)\)", T):
-            sc -= 4
+            sc -= 4; why.append("trans-out")
     # trim words (everything in the RC model after the family, minus engine/transmission words)
     trims = []
     for x in rct[1:]:
@@ -98,8 +141,9 @@ def score(opt, c):
         sc += 4 if inside else -5; why.append("date" if inside else "date-out")
     # model-name generation "2001 To 2018" / "2021 On" must contain the manufacture year (RC Tahun Dibuat)
     g = re.search(r"\b(19|20)(\d\d) (To (19|20)(\d\d)|On)\b", t)
-    if g and c.get("year"):
-        y0 = int(g.group(1) + g.group(2)); y1 = int(g.group(4) + g.group(5)) if g.group(4) else 2100; yr = int(str(c["year"])[:4])
+    yr = re.match(r"(?:19|20)\d\d", str(c.get("year") or ""))
+    if g and yr:
+        y0 = int(g.group(1) + g.group(2)); y1 = int(g.group(4) + g.group(5)) if g.group(4) else 2100; yr = int(yr.group(0))
         if y0 <= yr <= y1:
             sc += 2; why.append("gen")
         else:
@@ -109,11 +153,55 @@ def score(opt, c):
     return sc, why
 
 
-def pick(opts, c):
-    cands = sorted(((score(o, c), o) for o in opts.get(c["make"].upper(), []) if o.get("t")), key=lambda x: -x[0][0])
-    if not cands or cands[0][0][0] < 12:
-        return {"pick": None, "status": "UNSURE", "top": [(o["t"], s[0]) for s, o in cands[:3]]}
+HARD_OUT = ("date-out", "cab-out", "trans-out")  # an option that breaks one of these playbook 12 rules never wins on history
+
+
+def _norm(t):
+    return re.sub(r"\s+", " ", (t or "").strip().upper())
+
+
+def history_prior(make, opts_scored, stats):
+    """0-3 extra points per option from how often adjusters chose that exact option (model_choice_stats.json, 7,239 cases),
+    only for options that pass the hard rules. stats keys are "MAKE|FAMILY" -> {"MAKE <option text>": count}."""
+    if not stats:
+        return {}
+    out = {}
+    for (s, why), o in opts_scored:
+        if s <= -99 or any(w in why for w in HARD_OUT):
+            continue
+        fam = (o["t"].split() or [""])[0].upper()
+        counts = {_norm(k): n for k, n in (stats.get(f"{make.upper()}|{fam}") or {}).items()}
+        if not counts:
+            continue
+        top = max(counts.values())
+        n = counts.get(_norm(f"{make} {o['t']}"), 0)
+        if n:
+            out[o["v"]] = round(3 * n / top, 2)
+    return out
+
+
+def pick(opts, c, stats=None):
+    """The best option. status OK = clear winner. UNSURE = close or weak: then `closest` is still the option to use
+    (owner 2026-11-29: never stop for an unsure model, take the closest and say so). `basis` says whether the RC score
+    alone ("RC") or the adjusters' history ("history") decided it. A wrong family (score -99) is never taken."""
+    make = c["make"].upper()
+    scored = [(score(o, c), o) for o in opts.get(make, []) if o.get("t")]
+    order = lambda sc_o, extra: (-(sc_o[0][0] + extra.get(sc_o[1]["v"], 0)), not sc_o[1].get("c", "").endswith("1"), len(sc_o[1]["t"]))  # noqa: E731
+    cands = sorted(scored, key=lambda x: order(x, {}))
+    top3 = lambda cs, extra=None: [(o["t"], s[0] + (extra or {}).get(o["v"], 0), o["v"]) for s, o in cs[:3]]  # noqa: E731
+    if not cands or cands[0][0][0] <= -99:
+        return {"pick": None, "status": "UNSURE", "top": top3(cands), "closest": None, "basis": ""}
     (s1, w1), o1 = cands[0]
     s2 = cands[1][0][0] if len(cands) > 1 else -99
-    st = "OK" if s1 - s2 >= 2 else "UNSURE"
-    return {"pick": o1["v"], "text": o1["t"], "score": s1, "why": w1, "status": st, "top": [(o["t"], s[0]) for s, o in cands[:3]]}
+    st = "OK" if s1 >= 12 and s1 - s2 >= 2 else "UNSURE"
+    res = {"pick": o1["v"] if s1 >= 12 else None, "text": o1["t"], "score": s1, "why": w1, "status": st, "top": top3(cands),
+           "closest": o1["v"], "closest_text": o1["t"], "basis": "RC"}
+    if st == "UNSURE":
+        extra = history_prior(make, scored, stats)
+        if extra:
+            again = sorted(scored, key=lambda x: order(x, extra))
+            best = again[0][1]
+            if again[0][0][0] > -99:
+                res.update(closest=best["v"], closest_text=best["t"], top=top3(again, extra),
+                           basis="history" if best["v"] != o1["v"] else "RC")
+    return res

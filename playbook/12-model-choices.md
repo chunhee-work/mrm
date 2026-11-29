@@ -69,6 +69,7 @@ Read with playbook 02 "Vehicle model" before every create. **The RC always wins*
 7. **The make on the RC is not always the Merimen make.** "BMW / MINI COOPER S" → make `MINI`, `Cooper 2021 On 3 Dr Hatch 2 Cooper S`. "MERCEDES BENZ" → `MERCEDES-BENZ`. Inokom and Naza rebadges: see 11.
 8. **Two options mean the same variant** (e.g. `1.30 Premium X AUTO` and `1.3 Premium X`) → take the green one; if both are green, take the normal spelling, which is also the one most adjusters chose.
 9. **When pick_model says UNSURE**, use the lists below to see which option adjusters normally choose. Check the RC trim word, transmission, body and bracket first.
+   - **Website worker (owner 2026-11-29): UNSURE is not a stop.** It takes the closest option of the right family. When the top options are close, the adjusters' choice counts (`tools/batch/model_choice_stats.json`) add up to 3 points, never to an option outside the registration bracket or with the wrong transmission / cab. The case line says `closest match (RC)` or `closest match (history)` and the next two options.
 10. **Old-format card** ("Perakuan Pendaftaran Kenderaan") prints make and model on separate lines; read them as "MAKE / MODEL". The cc can carry "S.P" or "SP": ignore it.
 
 11. **Imports and commercial vehicles: match the chassis/model code on the RC, not the name.**
@@ -149,6 +150,12 @@ Read with playbook 02 "Vehicle model" before every create. **The RC always wins*
     - Diesel → the D option. Petrol xDrive20i ≠ diesel xDrive20d.
     - Turbo 1.5 TGDI ≠ 1.8.
 22. **Local assembly vs CBU** ("PEMASANGAN TEMPATAN" on the RC): choose the locally assembled (CKD) option and bracket for BMW and Mercedes, not the imported CBU line.
+23. **The RC family word written differently from Merimen's is still the same family** (owner 2026-11-29). Only these shapes:
+    - engine or code glued to the name: XV2.0I → XV, SERENA2.0L → Serena, GLC200-X253 → GLC, NPR81UKH → NPR81; a missing hyphen: CX5 → CX-5
+    - the make glued in front: MAZDA2 → 2
+    - a Mercedes class code: E300, C 300, C200-W205A → E-Class / C-Class (never CLA-Class for "C")
+    - a BMW series number: 330E, 320I → 3-Series
+    Two different families never join: X50 is not X5, City is not Civic.
 
 ## All RCs read → model chosen in the case
 ### TC0607

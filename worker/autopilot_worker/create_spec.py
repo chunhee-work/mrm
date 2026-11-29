@@ -29,8 +29,8 @@ INSURERS: list[tuple[re.Pattern, str, str]] = [
     (re.compile(r"ikhlas", re.I), "Takaful Ikhlas", "1713"),
     (re.compile(r"takaful\s+malaysia|syarikat\s+takaful", re.I), "Syarikat Takaful Malaysia Am", "72"),
     (re.compile(r"generali", re.I), "Generali", "37"),
-    (re.compile(r"sompo", re.I), "Berjaya Sompo", "32"),
-    (re.compile(r"msig", re.I), "MSIG", "44"),
+    (re.compile(r"sompo|berjaya\s+general", re.I), "Berjaya Sompo", "32"),
+    (re.compile(r"msig|mitsui\s+sumitomo", re.I), "MSIG", "44"),
     (re.compile(r"\brhb\b", re.I), "RHB", "67"),
     (re.compile(r"tokio", re.I), "Tokio Marine", "64"),
     (re.compile(r"\baig\b", re.I), "AIG", "29"),
@@ -48,6 +48,51 @@ LIBERTY_REGIONS: list[tuple[str, re.Pattern]] = [
 ]
 
 COMPANY = re.compile(r"sdn\.?\s*bhd|\bbhd\b|berhad|\bplt\b|\bltd\b|enterprise|trading|resources|holdings|\bco\.", re.I)
+
+
+# owner 2026-11-29: the worker waits for the user only for a missing document (and 完成). A create field the bundle does not give
+# is a document to upload, named the way playbook 00 writes the copy line: "<PLATE> pending <doc>".
+DOC_OF_FIELD = {
+    "plate": "RC", "client name": "RC", "client NRIC": "RC", "chassis": "RC", "vehicle model": "RC",
+    "accident date": "police report", "accident time": "police report",
+    "at-fault policy": "JPJ SEARCH", "at-fault insurer": "JPJ SEARCH", "policy start": "JPJ SEARCH", "policy end": "JPJ SEARCH",
+    "at-fault plate": "police report", "at-fault owner or driver": "JPJ SEARCH",
+    # the Adjuster Report's own fields (report_spec.build_report): the claimant is our client (RC); the at-fault driver is their police report
+    "engine no": "RC", "JPJ registration date": "RC", "cc": "RC", "claimant name": "RC", "claimant NRIC": "RC",
+    "claimant state": "RC", "claimant city": "RC",
+    "police report no": "police report", "police report date": "police report", "police report time": "police report",
+    "accident place": "police report", "accident state": "police report", "accident city": "police report",
+    "at-fault driver name": "police report", "at-fault driver NRIC": "police report", "at-fault state": "police report",
+    "at-fault city": "police report",
+}
+# the fields plan.plan_case checks before a phase starts, by their DOC_OF_FIELD name
+PLAN_FIELD = {"plate": "plate", "chassis_no": "chassis", "vehicle_model": "vehicle model", "police_report_no": "police report no",
+              "accident_datetime": "accident date", "policy": "at-fault policy", "police_place": "accident place"}
+
+
+def pending_doc(code: str, detail: str, case_data: dict | None) -> str | None:
+    """The document a create stop waits for, or None when the stop is not about a document (account setup, Lonpac)."""
+    d = case_data or {}
+    af = d.get("at_fault") or {}
+    afplate = _s(af.get("plate") or (d.get("police") or {}).get("blamed_plate")).upper().replace(" ", "")
+    jpj = f"{afplate} JPJ SEARCH" if afplate else "at-fault JPJ SEARCH"
+    if code == "missing_data":
+        docs: list[str] = []
+        for field in [f.strip() for f in (detail or "").split(",") if f.strip()]:
+            doc = DOC_OF_FIELD.get(field)
+            if doc is None:  # a field no table names: never send the user for a guessed document, a person looks
+                return None
+            doc = jpj if doc == "JPJ SEARCH" else doc
+            if doc not in docs:
+                docs.append(doc)
+        return " + ".join(docs) or None
+    if code == "insurer_unknown":
+        return f"{afplate or 'at-fault'} insurer name"
+    if code == "client_insurance":
+        return "claimant insurance policy"
+    if code == "liberty_branch":
+        return "police report (accident place)"
+    return None
 
 
 def insurer_of(text: str) -> tuple[str, str] | None:
@@ -139,9 +184,21 @@ def make_and_model(rc_model: str) -> tuple[str, str]:
             make, model = first.upper(), rest.strip() or t
     if make in ("MERCEDES BENZ", "MERCEDES"):  # playbook 12 rule 7: the RC make is not always Merimen's make
         make = "MERCEDES-BENZ"
+    elif re.match(r"^(INOKOM|NAZA)\b", make):  # rule 7 / playbook 11 rebadges: "INOKOM CORPORATION SDN. BHD." -> INOKOM, "NAZA KIA" -> NAZA
+        make = make.split()[0]
     elif make == "BMW" and model.upper().startswith("MINI"):
         make, model = "MINI", model[4:].strip()
     return make, model
+
+
+def transmission_of(rc_model: str) -> str:
+    """Playbook 12 rule 2 words on the RC: AUTO / AUTOMATIK / A/T / AT / CVT / (A) -> "Auto"; MANUAL / M/T / MT / (M) -> "Manual"."""
+    t = (rc_model or "").upper()
+    if re.search(r"MANUAL|M/T|\bMT\b|\(M\)", t):
+        return "Manual"
+    if re.search(r"\bAUTO(?:MATIK|MATIC)?\b|A/T|\bAT\b|\bCVT\b|\(A\)", t):
+        return "Auto"
+    return ""
 
 
 @dataclass(frozen=True)
@@ -185,12 +242,16 @@ def build_spec(case_data: dict | None, plate: str, profile: dict | None, worksho
     plate = _s(plate or d.get("plate")).upper().replace(" ", "")
     veh = d.get("client_vehicle") or {}
     owner = veh.get("owner") or {}
+    cp0 = d.get("client_policy") or {}
+    # playbook 12 rule 13: no model on the RC -> the insurance schedule's model, said on the case; nothing -> pending the RC
+    sched_model = "" if _s(veh.get("model")) else _s(cp0.get("vehicle_model") or cp0.get("model"))
+    model_text = _s(veh.get("model")) or sched_model
     police = d.get("police") or {}
     af = d.get("at_fault") or {}
     pol = af.get("policy") or {}
     miss = [k for k, v in (
         ("plate", plate), ("client name", _s(owner.get("name"))), ("client NRIC", _s(owner.get("nric"))), ("chassis", _s(veh.get("chassis_no"))),
-        ("vehicle model", _s(veh.get("model"))), ("accident date", date_dmy(_s(police.get("accident_datetime")))),
+        ("vehicle model", model_text), ("accident date", date_dmy(_s(police.get("accident_datetime")))),
         ("at-fault policy", _s(pol.get("policy_no"))), ("at-fault insurer", _s(pol.get("insurer"))),
         ("policy start", date_dmy(_s(pol.get("effective")))), ("policy end", date_dmy(_s(pol.get("expiry")))),
         ("at-fault plate", _s(af.get("plate") or police.get("blamed_plate"))),
@@ -211,9 +272,22 @@ def build_spec(case_data: dict | None, plate: str, profile: dict | None, worksho
     warnings: list[str] = []
     branch = "HQ|Head"
     if ins_name == "Liberty":
-        reg = liberty_region(_s(police.get("place")))
+        reg, src = liberty_region(_s(police.get("place"))), ""
+        if reg is None:  # owner 2026-11-29: not a stop while the bundle still tells where it happened
+            from .my_postcode import lookup
+
+            pc = (re.search(r"\b\d{5}\b", _s(police.get("loss_postcode")) + " " + _s(police.get("place"))) or [""])[0]
+            hit = lookup(pc) if pc else None
+            for txt, what in ((hit[1] if hit else "", "the accident postcode"), (_s(police.get("loss_state")), "the accident state"),
+                              (_s(police.get("station")), "the police station")):
+                reg = liberty_region(txt)
+                if reg:
+                    src = what
+                    break
         if reg is None:
             raise SpecError("liberty_branch", "cannot tell the Liberty region from the accident place")
+        if src:
+            warnings.append(f"Liberty branch {reg} (from {src})")
         branch = "^" + re.escape(reg)
     cp = d.get("client_policy") or {}
     cli_ins = insurer_of(_s(cp.get("insurer"))) if cp else None
@@ -229,7 +303,9 @@ def build_spec(case_data: dict | None, plate: str, profile: dict | None, worksho
             break
     atowner = af.get("owner") if _s((af.get("owner") or {}).get("name")) and _s((af.get("owner") or {}).get("nric")) else af.get("driver") or af.get("owner") or {}
     reg_date = date_dmy(_s(veh.get("registration_date")))
-    make, rc_model = make_and_model(_s(veh.get("model")))
+    make, rc_model = make_and_model(model_text)
+    if sched_model:
+        warnings.append("model from the insurance schedule (no model on the RC)")
     cn = _s(owner.get("name")).upper()
     cid = _s(owner.get("nric"))
     return Spec(
@@ -238,7 +314,7 @@ def build_spec(case_data: dict | None, plate: str, profile: dict | None, worksho
         client={"name": cn, "nric": cid, "phone": re.sub(r"[^0-9]", "", _s(owner.get("phone"))), "is_company": is_company(cn, cid),
                 "policy": own_ins[1] if own_ins else "", "ins_coid": own_ins[0] if own_ins else ""},
         veh={"make": make, "rc_model": rc_model, "cc": (re.search(r"\d{3,5}", _s(veh.get("cc")).replace(",", "")) or [""])[0], "body": _s(veh.get("body_type")), "chassis": _s(veh.get("chassis_no")).upper(),
-             "reg_date": reg_date or "", "year": (re.search(r"(?:19|20)\d{2}", _s(veh.get("year_body"))) or [(reg_date or "")[-4:]])[0]},
+             "transmission": transmission_of(rc_model), "reg_date": reg_date or "", "year": (re.search(r"(?:19|20)\d{2}", _s(veh.get("year_body"))) or [(reg_date or "")[-4:]])[0]},
         atfault={"plate": _s(af.get("plate") or police.get("blamed_plate")).upper().replace(" ", ""), "policy": _s(pol.get("policy_no")),
                  "from": date_dmy(_s(pol.get("effective"))) or "", "to": date_dmy(_s(pol.get("expiry"))) or "",
                  "is_cover_note": bool(_s(pol.get("cover_note_no"))) and _s(pol.get("cover_note_no")) == _s(pol.get("policy_no")) or bool(re.match(r"AEK[TN]", _s(pol.get("policy_no")), re.I)),

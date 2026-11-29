@@ -20,6 +20,75 @@ from pick_model import pick
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 TEST = os.environ.get("TEST") == "1"
+WORKER = os.environ.get("MRM_WORKER") == "1"   # 2026-11-29 website worker: the Mac runs as before when this is not set
+
+
+def wl_rows(wl):
+    """wl.mjs output -> {plate: {caseid: extid}} (in the worklist's order)."""
+    rows = {}
+    for l in wl.splitlines():
+        x = l.split()
+        if len(x) == 3: rows.setdefault(x[0], {})[x[1]] = x[2]
+    return rows
+
+
+def _mark(p):
+    return os.path.join(sys.argv[1], f"create_submitted_{p}")
+
+
+def sibling_cases(p, rows):
+    """{case id: batch folder} of the plate's worklist rows that another website case's batch (same root folder) made."""
+    root = os.path.dirname(os.path.abspath(sys.argv[1])); own = os.path.basename(os.path.abspath(sys.argv[1])); out = {}
+    for d in os.listdir(root):
+        if d == own or not os.path.isdir(os.path.join(root, d)): continue
+        try: got = {c for q, (c, _) in ids(os.path.join(root, d, "ids.txt")).items() if q == p}
+        except (OSError, ValueError): got = set()
+        try:
+            o = json.load(open(os.path.join(root, d, f"create_submitted_{p}")))
+            if isinstance(o, dict) and o.get("made"): got.add(o["made"])
+        except (OSError, ValueError): pass
+        out.update({c: d for c in got if c in rows.get(p, {})})
+    return out
+
+
+def new_rows(p, rows):
+    """This batch's case of the plate: [the case id the submit printed] when it printed one, else the plate's case ids that are new
+    since the submit (a run cut off before it printed), or None when no submit of this batch may have made one."""
+    try: m = json.load(open(_mark(p)))
+    except (OSError, ValueError): return None
+    if isinstance(m, list): m = {"before": m}
+    if m.get("made"): return [m["made"]]
+    before = set(m.get("before") or [])
+    # another website case's batch (same root folder) owns its case ids: never one of ours. A batch there that also submitted this
+    # plate with no known result makes a new row ambiguous ("?" -> two rows -> a person checks)
+    root = os.path.dirname(os.path.abspath(sys.argv[1])); own = os.path.basename(os.path.abspath(sys.argv[1])); others, open_ = set(), False
+    for d in os.listdir(root):
+        if d == own or not os.path.isdir(os.path.join(root, d)): continue
+        try: others |= {c for c, _ in ids(os.path.join(root, d, "ids.txt")).values()}
+        except (OSError, ValueError): pass
+        try:
+            o = json.load(open(os.path.join(root, d, f"create_submitted_{p}")))
+            if isinstance(o, dict) and o.get("made"): others.add(o["made"])
+            else: open_ = True
+        except (OSError, ValueError): pass
+    new = [c for c in rows.get(p, {}) if c not in before and c not in others]
+    return new + ["?"] if new and open_ else new
+
+
+def submit_result(p, lines):
+    """After the submit (and its retry): the printed case id -> kept in the mark; every try rejected by Merimen (still the form,
+    with a message) -> the mark is removed, so a case of the plate that appears later is never taken as this batch's."""
+    mine = [l for l in lines if " => " in l and re.match(rf"\s*{re.escape(p)}:?\s", l)]
+    made = next((m.group(1) for l in mine for m in [re.search(r"caseid=(\d+)", l)] if m), None)
+    if made:
+        try: m = json.load(open(_mark(p)))
+        except (OSError, ValueError): m = []
+        m = m if isinstance(m, dict) else {"before": m}
+        m["made"] = made; json.dump(m, open(_mark(p), "w"))
+    elif mine and all("caseid=?" in l and "MSG=" in l and "dsp_clmreg" in l for l in mine) \
+            and not any(re.match(rf"\s*{re.escape(p)}:+\s*ERR", l) for l in lines):   # a try that ended in ERR may have saved
+        try: os.remove(_mark(p))
+        except OSError: pass
 T = {}
 
 
@@ -83,6 +152,8 @@ def main():
         except Exception as e:
             return "Jev option check skipped: %s" % str(e)[:80]
 
+    made_ids = ids(os.path.join(b, "ids.txt")) if os.path.exists(os.path.join(b, "ids.txt")) else {}
+
     @step("1 model variant")
     def s1():
         meta = {}
@@ -95,12 +166,22 @@ def main():
                 print(f"   {p}: {res['status']} {res.get('text')}  -> {ok}")
             else:
                 print(f"   {p}: {res['status']} {res.get('text')}" + ("" if res["status"] == "OK" else f"   top3 {res['top']}"))
-                if res["pick"]:
-                    v["modelValue"] = res["pick"]
+                # owner 2026-11-29 (website worker only, playbook 12 rule 9): an UNSURE model is never a stop; the closest option of the
+                # family is taken and said - but never over a model already chosen for this case (the Mac keeps its hand-set value)
+                chosen = res["pick"] or (res.get("closest") if WORKER and not v.get("modelValue") else None)
+                if WORKER and v.get("modelValue") and p in made_ids:   # the case exists with this model: the batch keeps it
+                    chosen = None
+                if chosen:
+                    v["modelValue"] = chosen
+                    if not res["pick"]:
+                        print(f"   {p}: closest match ({res.get('basis', 'RC')}) {res.get('closest_text') or ''}")
             # 2026-11-10 (user: "jev is fast and cheap, add it in"): Jev second vote, ~0.3 s. Test on 16 past cases: when Jev's
             # confidence >= 0.70 it was right 7/7; low-confidence answers were often wrong -> only a high-confidence DISAGREEMENT is flagged.
             jo = jev_options(data[p]["case"], data[p]["report"])
             if jo: print("   " + p + ": " + jo)
+            if WORKER and not v.get("modelValue"):   # no Merimen option in the family at all: a person picks it (never a guess)
+                print(f"   STOP: {p} no Merimen model option in the {v.get('make', '')} {v.get('rcModel', '')} family, pick it by hand (playbook 12)")
+                sys.exit(1)
             mk = v["make"].upper(); txt = next((o["t"] for o in opts.get(mk, []) if o["v"] == v["modelValue"]), res.get("text") or "")
             v["modelText"] = f"{mk} {txt}"; meta[p] = v["modelText"]
         # 2026-11-04: MERGE with what is already there (a re-run for 1-2 plates wiped the other cases' meta 3 times in batches 8-9)
@@ -128,14 +209,45 @@ def main():
     def s3():
         if TEST:
             print("   TEST: no create"); return
+        # 2026-11-29 (website worker): a plate already in ids.txt exists in Merimen (an earlier run made it) -> never create it twice
+        idf = os.path.join(b, "ids.txt"); have = ids(idf) if WORKER and os.path.exists(idf) else {}
+        old = [p for p in plates if p in have]
+        if old:
+            print(f"   {', '.join(old)}: already in ids.txt, not created again")
+        todo = [p for p in plates if p not in have]
+        if not todo: return
+        rows = {}
+        if WORKER:
+            # 2026-11-29 (website worker): a run cut off after the submit leaves no ids.txt line, but the case is in the worklist ->
+            # never again. The submit records the plate's worklist rows from BEFORE it (create_submitted_<P>); a row that is new since
+            # then is this batch's case. Rows that were there before (an older claim on the car, another website case of the plate)
+            # are never taken over: the case is created as on the Mac (createpar2 confirms Merimen's "already an active claim").
+            wl = safe("wl.mjs")
+            if not any(len(l.split()) == 3 for l in wl.splitlines()):   # a blank page prints nothing; the accounts always have open cases
+                print(f"   STOP: {', '.join(todo)} not created: the worklist could not be read ({wl.strip()[-80:]})"); sys.exit(1)
+            rows = wl_rows(wl)
+            for p in list(todo):
+                new = new_rows(p, rows)
+                if new is None:
+                    sib = sibling_cases(p, rows)
+                    if sib:   # the same claim uploaded twice: createpar2 would click through Merimen's "already an active claim"
+                        print(f"   STOP: {p} not created: another website case already made open case {', '.join(f'{c} ({d})' for c, d in sib.items())} of this plate, check by hand (playbook 02)")
+                        todo.remove(p); plates.remove(p)
+                    continue
+                if len(new) == 1:
+                    print(f"   {p}: case {new[0]} made by this batch, not created again"); todo.remove(p)
+                elif len(new) > 1:
+                    print(f"   STOP: {p} not created: {len(new)} new open cases of this plate since this batch's submit ({', '.join(new)}), check by hand (playbook 02)")
+                    todo.remove(p); plates.remove(p)
+            if not todo: return
         # user 2026-11-12: Lonpac cases cannot be deleted; the spare case 22322366 (marked WRONG CASE, insurer Lonpac
         # Insurance Bhd (HQ), Sinar) is REUSED for the next Lonpac claim instead of creating a new one (playbook 02).
-        lon = [p for p in plates if "lonpac" in str(data[p]["case"].get("insName", "")).lower()]
+        lon = [p for p in todo if "lonpac" in str(data[p]["case"].get("insName", "")).lower()]
         if lon:
             print(f"   STOP: {', '.join(lon)} at-fault insurer = Lonpac -> reuse case 22322366 (playbook 02 'Spare Lonpac case'), not created here")
-            plates[:] = [p for p in plates if p not in lon]
-            if not plates: return
-        dry = safe("createpar2_sinar.mjs", ",".join(plates), "session_base.txt", cf, timeout=1800)
+            todo = [p for p in todo if p not in lon]; plates[:] = [p for p in plates if p not in lon]
+            if not todo: return
+        dry = safe("createpar2_sinar.mjs", ",".join(todo), "session_base.txt", cf, timeout=1800)
         WS = {"Sinar": "29709", "Extreme": "72619", "Lee Kean Hin": "70382", "Vp Airbresh": "22209"}
         bad = []
         for l in dry.splitlines():
@@ -146,7 +258,11 @@ def main():
                 bad.append(l)
         if bad:
             print("   STOP: workshop not matched ->", bad); sys.exit(1)
-        out = safe("createpar2_sinar.mjs", ",".join(plates), "session_base.txt", cf, "submit", timeout=2400)
+        if WORKER:
+            for p in todo:
+                if new_rows(p, rows) is None:   # a resubmit after a submit that made nothing keeps the first "before" list
+                    json.dump({"before": list(rows.get(p, {}))}, open(_mark(p), "w"))
+        out = safe("createpar2_sinar.mjs", ",".join(todo), "session_base.txt", cf, "submit", timeout=2400)
         print("\n".join("   " + l for l in out.splitlines() if "=>" in l))
         # 2026-11-04: retry a failed create once at once (batch 9 TDG7387 failed then worked on a manual re-run, ~10 min lost).
         # Only when Merimen REJECTED the form (MSG=... and still on dsp_clmreg): no case was made, so a retry cannot duplicate one.
@@ -155,17 +271,34 @@ def main():
             print("   retry create:", fail, flush=True)
             out2 = safe("createpar2_sinar.mjs", ",".join(fail), "session_base.txt", cf, "submit", timeout=1200)
             print("\n".join("   " + l for l in out2.splitlines() if "=>" in l))
+        if WORKER:
+            for p in todo: submit_result(p, out.splitlines() + (out2.splitlines() if fail else []))
     s3()
 
     @step("4 ids")
     def s4():
         wl = safe("wl.mjs"); I = ids(os.path.join(b, "ids.txt")) if os.path.exists(os.path.join(b, "ids.txt")) else {}
-        for l in wl.splitlines():
-            x = l.split()
-            if len(x) == 3 and x[0] in plates:
-                I[x[0]] = (x[1], x[2])
-        open(os.path.join(b, "ids.txt"), "w").write("".join(f"{p} {c} {e}\n" for p, (c, e) in I.items()))
+        if WORKER:
+            # website worker: a worklist row is this case only when it is the ONE row new since this batch's submit (s3); never
+            # another open case of the plate, and nothing in TEST (no submit)
+            for p in plates:
+                new = None if p in I or TEST else new_rows(p, wl_rows(wl))
+                if new and len(new) == 1 and new[0] in wl_rows(wl).get(p, {}):
+                    I[p] = (new[0], wl_rows(wl)[p][new[0]])
+                    m = json.load(open(_mark(p))); m = m if isinstance(m, dict) else {"before": m}
+                    m["made"] = new[0]; json.dump(m, open(_mark(p), "w"))   # settled: other batches of the plate now see it as ours
+        else:
+            for l in wl.splitlines():
+                x = l.split()
+                if len(x) == 3 and x[0] in plates:
+                    I[x[0]] = (x[1], x[2])
+        if not (WORKER and TEST):   # a worker TEST run never leaves ids for a later live run to trust
+            open(os.path.join(b, "ids.txt"), "w").write("".join(f"{p} {c} {e}\n" for p, (c, e) in I.items()))
         miss = [p for p in plates if p not in I]
+        for p in miss if WORKER and not TEST else []:
+            n = new_rows(p, {})
+            if n and len(n) == 1:
+                print(f"   STOP: {p} case {n[0]} was made by this batch but is not in the worklist: run Phase A again once the worklist shows it, or check the case's adjuster assignment (playbook 02)")
         if miss:
             print("   not in the worklist (create failed?):", miss)
         return I
@@ -186,19 +319,25 @@ def main():
 
     @step("6 rates + betterment")
     def s6():
+        if TEST and WORKER:
+            print("   TEST: rates not saved"); return
         out = safe("disclabourpar.mjs", ",".join(ok), "session_base.txt", rf, timeout=1800)
         rep = json.load(open(rf))
         for l in out.splitlines():
             m = re.match(r"(\S+): .*Betterment=(.+)$", l.strip())
             if m and m.group(1) in rep:
                 rep[m.group(1)]["betterment"] = m.group(2).strip(); print("   " + l.strip())
+            elif ": ERR " in l:
+                print("   " + l.strip())
         json.dump(rep, open(rf, "w"), indent=1)
     s6()
 
     @step("7 narratives")
     def s7():
+        if TEST and WORKER:
+            print("   TEST: narratives not saved"); return
         out = safe("narrpar.mjs", ",".join(ok), "session_base.txt", rf, timeout=1800)
-        print("\n".join("   " + l for l in out.splitlines() if "VERIFY" in l))
+        print("\n".join("   " + l for l in out.splitlines() if "VERIFY" in l or "STOP" in l or ": ERR " in l))
     s7()
 
     @step("8 DOC upload")
@@ -212,6 +351,9 @@ def main():
                     continue
                 desc = "P.REPORT" if re.search(r"POLICE", f, re.I) else ("JPJ SEARCH" if re.search(r"JPJ|SEARCH", f, re.I) else "DOC")
                 src = os.path.join(b, p, f); dst = os.path.join(b, "up", f"{p}_{desc.replace('.', '').replace(' ', '_')}.pdf")
+                k = 1
+                while any(x["path"] == dst for x in files):  # 2026-11-29: two police reports / two DOCs must not overwrite each other
+                    k += 1; dst = os.path.join(b, "up", f"{p}_{desc.replace('.', '').replace(' ', '_')}_{k}.pdf")
                 if os.path.getsize(src) > 5_000_000:
                     # user 2026-11-03 (CEW7805): one pass at 150 dpi left 14.7 MB and Merimen dropped it silently -> step down until < 4.8 MB
                     for dpi, jq in ((150, 70), (120, 60), (100, 55), (85, 50), (72, 45), (60, 40)):
@@ -229,7 +371,20 @@ def main():
         json.dump(U, open(uf, "w"), indent=1)
         if TEST:
             print("   TEST: upload list built, nothing uploaded:", {p: [x["fdesc"] for x in U[p]["files"]] for p in ok}); return
-        out = safe("uploadpar.mjs", ",".join(ok), "session_base.txt", uf, timeout=2400)
+        send = list(ok)
+        if os.environ.get("MRM_WORKER") == "1":
+            # 2026-11-29 website worker: a job put back after a logout runs this step again; uploadpar.mjs does not look first
+            for p in ok:
+                v = safe("listdocs_pdf.mjs", *I[p]).strip().splitlines()
+                n = int(v[-1]) if v and v[-1].strip().isdigit() else -1
+                if n >= len(U[p]["files"]):
+                    print(f"   {p}: {n} PDF rows already in Merimen, not uploaded again"); send.remove(p)
+                elif n != 0:
+                    print(f"   STOP: {p} has {n} of {len(U[p]['files'])} PDF rows in Merimen (or the list did not read): not uploaded again, check by hand (playbook 06)")
+                    send.remove(p)
+        if not send:
+            return
+        out = safe("uploadpar.mjs", ",".join(send), "session_base.txt", uf, timeout=2400)
         print("\n".join("   " + l for l in out.splitlines() if "uploaded" in l or "skip" in l.lower()))
         # verify: every case must now list a PDF row (docsInList counts photos too, so check PDF rows only)
         for p in ok:
@@ -243,10 +398,12 @@ def main():
         if photo_proc:
             photo_proc.wait()
         nd = os.path.join(REPO, "tools", "naming-desk", "naming.py")
-        print("   " + subprocess.run([sys.executable, nd, "build", os.path.join(b, "report"), os.path.join(b, "meta.json")], capture_output=True, text=True).stdout.strip().splitlines()[-1][:120])
+        print("   " + (subprocess.run([sys.executable, nd, "build", os.path.join(b, "report"), os.path.join(b, "meta.json")], capture_output=True, text=True).stdout.strip().splitlines() or ["naming page not built"])[-1][:120])
         db0 = os.path.join(b, "db0"); os.makedirs(os.path.join(db0, "names"), exist_ok=True); os.makedirs(os.path.join(db0, "orders"), exist_ok=True)
         open(os.path.join(db0, "orders", ".listed"), "w").close()   # 2026-11-04: Phase A has no user edits yet; naming.py final refuses to run without this (batch 8 photo upload crashed)
-        if not TEST:
+        # website worker: no plate left (a STOP above) -> naming.py with no plates would mean EVERY rows_*.json and rewrite
+        # ~/mrm-bot/photoplan.json for a plate whose case belongs to another batch
+        if not TEST and (ok or not WORKER):
             subprocess.run([sys.executable, nd, "final", os.path.join(b, "report"), db0, *ok], capture_output=True)
             subprocess.run([sys.executable, nd, "plan", os.path.join(b, "report"), b, *ok], capture_output=True)
         print("   -> Claude publishes report/naming.html to the 照片命名台 URL (Artifact tool)")
@@ -257,16 +414,27 @@ def main():
         # user 2026-11-04: upload in Phase A with the model's names (the user may name slowly); a case the user ALREADY marked
         # 完成 (Claude passes DONE_PLATES=P1,P2 after reading db status) is left for phase_b.py, which uploads it with the final names.
         done = set(filter(None, os.environ.get("DONE_PLATES", "").split(",")))
-        todo = []
-        for p in [x for x in ok if x not in done]:
+        todo, resume = [], []
+        worker = os.environ.get("MRM_WORKER") == "1"
+        # 2026-11-29 website worker: a case marked 完成 is still checked, so an upload cut off by a logout is finished (with the
+        # model's names; Phase B then relabels) instead of leaving Phase B a short list it cannot fix. On the Mac unchanged.
+        for p in [x for x in ok if worker or x not in done]:
             have = safe("chkorder.mjs", p, *I[p]).strip().splitlines()[-1]
             m = re.search(r"photos (\d+) plan (\d+)", have)
-            if TEST or (m and m.group(1) != "0"):   # 2026-11-04: ANY photo already in Merimen -> never upload again (batch 8: 3 cases got every photo twice)
+            if not TEST and worker and m and 0 < int(m.group(1)) < int(m.group(2)):
+                # 2026-11-29 website worker: an upload cut off by a logout is put back and run again: resume after a clean first k
+                # photos (photos.py FORCE=1), else it stops for a hand fix (playbook 06). Never a silent short list
+                print(f"   {p}: {have.strip()[:70]} — resuming after them"); resume.append(p)
+            elif p in done:
+                print(f"   {p}: marked 完成 — left for phase_b.py (final names)")
+            elif TEST or (m and m.group(1) != "0"):   # 2026-11-04: ANY photo already in Merimen -> never upload again (batch 8: 3 cases got every photo twice)
                 print(f"   {p}: {have.strip()[:70]} — skipped (already has photos)")
             else:
                 todo.append(p)
         if todo and not TEST:
             subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "photos.py"), "upload", b, *todo])
+        if resume:
+            subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "photos.py"), "upload", b, *resume], env={**os.environ, "FORCE": "1"})
     s10()
 
     @step("11 car-model report")

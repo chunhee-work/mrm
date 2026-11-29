@@ -15,13 +15,13 @@ from __future__ import annotations
 
 import time
 
-from .create_spec import SpecError, build_spec
+from .case_lines import car_model_line, took
+from .create_spec import SpecError, build_spec, pending_doc
 from .merimen_create import MerimenCreate
 from .pipeline import DriveResult
 
 # failures before Next, or where nothing was changed: tried again later (the job's 3 attempts). Everything else is for a person.
 RETRY = {"not_logged_in", "form_not_open", "form_error", "workshop_changed"}
-
 
 FOR_WS = " · case workshop: "  # timeline: "Workshop in Merimen: <name>, <town> · case workshop: <our name>"
 
@@ -39,6 +39,10 @@ def run_create_step(case: dict, *, profile, workshop, page_for, live: bool, prog
     try:
         spec = build_spec(case.get("case_data"), case.get("plate") or "", profile(), workshop(False))
     except SpecError as e:
+        doc = pending_doc(e.code, e.detail, case.get("case_data"))
+        if doc:  # owner 2026-11-29: a missing document is the only stop; say which one, as playbook 00 writes it
+            plate = str(case.get("plate") or "").upper().replace(" ", "")
+            return DriveResult(ok=False, fatal=True, error="documents", pending_doc=doc, line=f"{plate} pending {doc}".strip())
         return DriveResult(ok=False, fatal=True, error=e.code, line=f"Cannot create the case yet: {e.code}" + (f" ({e.detail})" if e.detail else ""))
     page = page_for(case["org_id"])
     if page is None:
@@ -87,8 +91,8 @@ def run_create_step(case: dict, *, profile, workshop, page_for, live: bool, prog
         run.close()
     if not live:
         if rep.ok:
-            warn = list(spec.warnings) + (["the model has no price data (white option)"] if rep.white_model else [])
-            return DriveResult(ok=True, line=f"Create form filled and checked, not saved ({rep.readback or spec.insurer}; workshop {spec.workshop_slot}; model {rep.model or 'unchecked'})" + (f"; {'; '.join(warn)}" if warn else ""))
+            warn = list(spec.warnings) + ([rep.model_note] if rep.model_note else []) + (["the model has no price data (white option)"] if rep.white_model else [])
+            return DriveResult(ok=True, line=f"Create form filled and checked, not saved ({rep.readback or spec.insurer}; workshop {spec.workshop_slot}; model {rep.model or 'unchecked'})" + (f"; {'; '.join(warn)}" if warn else "") + took(time.monotonic() - started))
         return DriveResult(ok=False, fatal=rep.code not in RETRY, error=rep.code or "form", line=f"Create form not ready: {rep.line()}")
     if rep.cleared and marks is not None:
         marks.clear()  # Merimen made no case: a retry is safe again
@@ -103,8 +107,12 @@ def run_create_step(case: dict, *, profile, workshop, page_for, live: bool, prog
         minutes = f"{(time.monotonic() - started) / 60:.2f}"
         line = {"manager_adjuster_not_set": "Manager or adjuster was not found in Merimen: set them by hand"}.get(rep.note or "", "")
         line = (line + "; " if line else "") + "check by hand: the claimant insurer and policy stored on the case, and the manager and adjuster"
-        if rep.white_model:
-            line = (line + "; " if line else "") + "the model has no price data (white option)"
-        return DriveResult(ok=True, case_id=rep.case_id, ext_id=rep.ext_id, minutes=minutes, partial=True, line=line or None)
+        for extra in spec.warnings:
+            line = (line + "; " if line else "") + extra
+        if rep.model:  # playbook 09 car-model report: carries the model guess and the price-data flag, so they are said once
+            line += ". " + car_model_line(spec.veh, rep.model, rep.model_status, rep.model_note, rep.white_model)
+        elif rep.white_model:
+            line += "; the model has no price data (white option)"
+        return DriveResult(ok=True, case_id=rep.case_id, ext_id=rep.ext_id, minutes=minutes, partial=True, line=(line + took(time.monotonic() - started)) if line else None)
     hint = " Look for this plate in Merimen's worklist before anything is tried again." if rep.code in ("create_unclear", "duplicate_warning", "unexpected_dialog", "mark_error") else ""
     return DriveResult(ok=False, fatal=rep.code not in RETRY, error=rep.code or "create", line=((rep.line() or "The case was not created") + hint).strip())

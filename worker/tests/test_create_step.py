@@ -1,4 +1,6 @@
 """The create-case step inside the pipeline, with a FAKE Merimen driver. Nothing here opens a browser."""
+import pytest
+
 from autopilot_worker.create_step import run_create_step
 from autopilot_worker.merimen_create import CreateReport
 from autopilot_worker.pipeline import DriveResult, Driver, run_phase
@@ -78,9 +80,18 @@ def test_a_live_save_looks_first_locks_the_workshop_only_right_before_next_then_
 
 def test_a_stop_before_next_locks_nothing_and_leaves_no_mark():
     m = Marks()
-    r, asked = step(case(), live=True, rep=CreateReport(code="form_not_ready", problems=["model_unsure: a / b"]), marks=m)
+    r, asked = step(case(), live=True, rep=CreateReport(code="form_not_ready", problems=["model_not_found: a / b"]), marks=m)
     # the fake only asks the hooks inside create(); a real MerimenCreate returns form_not_ready before it ever calls them
     assert not r.ok and r.fatal and r.error in ("form_not_ready", "workshop_changed", "create_unclear")
+
+
+@pytest.mark.parametrize("problem", ["model_not_found: a / b", "make_not_found:FOO", "dialog: Duplicate case?", "insurer_option",
+                                     "workshop_not_registered", "model_option"])
+def test_a_form_that_is_not_ready_stops_for_a_person_as_before(problem):
+    # plan #178 §3: "page and option failures stay as today": form_not_ready is not in RETRY
+    for live in (False, True):
+        r, _ = step(case(), live=live, rep=CreateReport(code="form_not_ready", problems=[problem]), marks=Marks())
+        assert not r.ok and r.fatal and r.error == "form_not_ready"
 
 
 def test_a_workshop_switched_while_the_form_was_filled_stops_before_next_and_is_tried_again():
@@ -118,10 +129,17 @@ def test_a_refused_form_clears_the_mark_so_a_retry_is_safe_but_an_unclear_landin
     assert m.calls == ["press"] and r.fatal and "landed on dsp_xyz" in r.line and "worklist" in r.line
 
 
-def test_missing_data_workshop_or_profile_stop_before_the_browser_is_touched():
-    for c, kw in ((case(case_data={}), {}), (case(), {"workshop": None}), (case(), {"profile": {}})):
+def test_workshop_or_profile_stop_before_the_browser_is_touched():
+    for c, kw in ((case(), {"workshop": None}), (case(), {"profile": {}})):
         r, _ = step(c, live=True, **kw)
-        assert not r.ok and r.fatal and r.line.startswith("Cannot create the case yet") and FakeRun.log == []
+        assert not r.ok and r.fatal and r.line.startswith("Cannot create the case yet") and FakeRun.log == [] and r.pending_doc is None
+
+
+def test_missing_bundle_data_waits_for_the_document_that_holds_it_before_the_browser_is_touched():
+    # owner 2026-11-29: a missing document is the only stop; the line is playbook 00's copy line "<PLATE> pending <doc>"
+    r, _ = step(case(case_data={}), live=True)
+    assert not r.ok and r.error == "documents" and FakeRun.log == []
+    assert r.pending_doc and "RC" in r.pending_doc and "police report" in r.pending_doc and " pending " in r.line
 
 
 def test_no_tab_is_retried_but_a_refused_form_is_not():
@@ -377,6 +395,49 @@ def test_phase_b_without_a_logged_in_tab_is_tried_again_not_done(monkeypatch):
     assert not r.ok and not r.fatal and r.error == "no_tab"
     d.case = {"id": "c1", "org_id": "o1"}  # not in Merimen: as before
     assert d.save("B", ()).error == "step_not_ported"
+
+
+def test_a_pending_document_from_the_create_makes_the_case_wait_for_it_and_is_never_put_back():
+    from autopilot_worker import loop
+    from autopilot_worker.pipeline import Driver, DriveResult, run_phase
+
+    class D(Driver):
+        def __init__(self, at):
+            self.at = at
+
+        def dry_run(self, phase, steps):
+            return DriveResult(ok=False, fatal=True, error="documents", pending_doc="RC", line="A1 pending RC") if self.at == "dry" else DriveResult(ok=True)
+
+        def save(self, phase, steps):
+            return DriveResult(ok=False, fatal=True, error="documents", pending_doc="RC", line="A1 pending RC")
+
+    data = {"plate": "A1", "client_vehicle": {"chassis_no": "c", "model": "m"}, "police": {"report_no": "r", "accident_datetime": "d", "place": "p"},
+            "at_fault": {"policy": {"policy_no": "p"}}}
+    for at in ("dry", "save"):
+        out = run_phase("A", {"id": "c1", "plate": "A1", "case_data": data, "file_count": 1, "photo_count": 1}, writes=True, driver=D(at))
+        assert out.case_status == "pending_doc" and out.pending_doc == "RC" and "A1 pending RC" in (out.event or "")
+        assert loop._not_merimen(out)
+
+
+def test_a_closest_model_case_runs_on_to_the_report_and_the_documents_and_each_says_its_seconds(monkeypatch):
+    import re
+
+    from autopilot_worker.merimen_docs import DocReport
+
+    for k, v in (("MERIMEN_WRITES", "on"), ("WORKER_SUBMIT", "on")):
+        monkeypatch.setenv(k, v)
+    monkeypatch.delenv("MERIMEN_DRYRUN", raising=False)
+    d = _CdpDriver("x.mjs")
+    d.case = {"id": "c1"}
+    made = "Case created. Car model: RC MYVI 1.5 SE · Merimen Myvi 2011 On 5 Dr Hatch 1.5 SE (A) · closest match (history); also close: x (3 s)"
+    d._create = lambda live: DriveResult(ok=True, case_id="22322999", ext_id="9800111", partial=True, line=made)
+    d._report = lambda live, cid, ext: (True, False, "Adjuster Report saved")
+    d._docs = lambda *a: DocReport(ok=True, planned=2, uploaded=2)
+    r = d.save("A", ())
+    assert r.ok and "closest match (history)" in r.line
+    assert re.search(r"Adjuster Report saved \(\d+ s\)", r.line) and re.search(r"; .*\(\d+ s\)$", r.line)  # the documents too
+    o = run_phase("A", case(), writes=True, driver=D(save=r))
+    assert o.job_state == "done" and o.merimen_caseid == "22322999" and "closest match (history)" in o.event
 
 
 def test_the_workshop_town_is_remembered_once_the_case_exists():

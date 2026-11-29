@@ -1,0 +1,427 @@
+"""Run the owner's Mac batch scripts on one case's batch folder and read back what they did (plan egm-mac §2-3).
+
+phase A: tools/batch/phase_a.py <batch> <PLATE>
+         (model pick, create, Adjuster Report + pink check, rates + betterment, narratives, documents, photos, car-model report,
+         Step 2 catalogue + draft plan)
+phase B: tools/batch/phase_b.py <batch> <batch>/db <PLATE>  (final names, photo relabel / reorder or upload, new Step 2 draft)
+         -> the Step 2 planner (tools/step2/brief.md, `planner`) writes ~/mrm-bot/s2/final_plan_<PLATE>.json
+         -> tools/step2/apply_plan.py <PLATE> (tick, misc, manual rows, estimate details, qty / comments; ends with finish.py)
+
+The scripts are run as they are, from the repo. Everything they print is kept for the case timeline; `stops` are the lines that
+mean the case must not go on (a STOP line, a create that did not land in the worklist, a document missing after the upload, a
+narrative that did not verify). Nothing here submits to the insurer (owner 2026-11-28): apply_plan / finish end before it."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+PHASE_A = os.path.join(REPO, "tools", "batch", "phase_a.py")
+PHASE_B = os.path.join(REPO, "tools", "batch", "phase_b.py")
+APPLY = os.path.join(REPO, "tools", "step2", "apply_plan.py")
+FINISH = os.path.join(REPO, "tools", "step2", "finish.py")
+
+# the account each Chrome debug port serves in the scripts (tools/batch/mrm.py ACCOUNTS)
+ACCOUNT_OF_PORT = {"9222": "TC0607", "9223": "NVISSAC", "9224": "YUSTRI", "9225": "CHONGAIAI"}
+
+_STOP = [
+    re.compile(r"\bSTOP\b"),
+    re.compile(r"not in the worklist"),
+    re.compile(r"<-- MISSING"),
+    re.compile(r"NEEDS A NAME"),
+    re.compile(r"Traceback \(most recent call last\)"),
+    # the photo scripts (photos.py, phase_b.py) never guess: a list they could not match is left for a hand fix (playbook 06)
+    re.compile(r"NOT (re-)?uploaded|NOT relabelled|NOT re-sent|by hand \(.*playbook"),
+    re.compile(r"not in photoplan\.json|NO head-start catalogue"),
+    re.compile(r"photos still short|hand fix \(playbook"),
+]
+# naming.py prints these without the plate (one case = one batch, so they are this case's): the photo list was not built
+_SOFT_PHOTOS = re.compile(r"original photos not found|run `final` first")
+LOGGED_OUT = 75  # tools/batch/mrm.py wait_login under MRM_WORKER=1
+_NARR = re.compile(r"VERIFY:\s*(.*)")
+_ERR = re.compile(r": ERR ")  # narrpar / reportpar: the page broke for this case
+# one case = one batch, so these lines (they name no plate) are this case's: apply_plan's manual rows or estimate details did not
+# land, or finish.py found a photo item that is not on the estimate (playbook 09: every ADD? line is resolved before the case is done)
+_SOFT = [re.compile(r"^manual \[\]$"), re.compile(r"^est \[\]$"), re.compile(r"^\S+ tick \[\]$"), re.compile(r"ADD\?")]
+_SOFT_OK = re.compile(r"Chassis Number|Engine Number|Tyre (Size|Brand)")  # finish.py skips these ADD? lines itself
+
+
+@dataclass
+class MacRun:
+    phase: str
+    code: int
+    plate: str = ""
+    lines: list[str] = field(default_factory=list)  # every printed line that names this case or is a step header, in order
+    stops: list[str] = field(default_factory=list)
+    case_id: str | None = None
+    ext_id: str | None = None
+    timing: dict = field(default_factory=dict)
+    narratives_ok: bool | None = None  # phase A: narrpar printed VERIFY with every slot ✓ and text
+    logged_out: bool = False  # Merimen logged out during the run (tools/batch/mrm.py wait_login with MRM_WORKER=1: exit 75)
+
+    @property
+    def ok(self) -> bool:
+        return self.code == 0 and not self.stops and self.narratives_ok is not False and not self.logged_out
+
+
+def _env(*, batch: str, account: str, test: bool, done: bool, plate: str, manager: str, adjuster: str) -> dict:
+    e = {**os.environ, "BATCH_DIR": batch, "MRM_ACCOUNT": account, "PAR": "1", "PYTHONUNBUFFERED": "1", "MRM_WORKER": "1"}
+    if test:
+        e["TEST"] = "1"
+    else:
+        e.pop("TEST", None)
+    e["DONE_PLATES"] = plate if done else ""
+    if manager:
+        e["MGR"] = manager
+    if adjuster:
+        e["ADJ"] = adjuster
+    return e
+
+
+def _run(cmd: list[str], env: dict, timeout: int, cwd: str = REPO) -> tuple[int, str]:
+    """The script in its own process group: on a timeout the node scripts it started are stopped too (a create left running
+    could still submit after the job ended)."""
+    p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+    try:
+        out, _ = p.communicate(timeout=timeout)
+        return p.returncode, out or ""
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        out, _ = p.communicate()
+        return 124, (out or "") + f"\nSTOP: {os.path.basename(cmd[1])} ran over {timeout} s"
+
+
+def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool = False, script: str = "") -> MacRun:
+    run = MacRun(phase=phase, code=code, plate=plate)
+    narr_step = False
+    for raw in out.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        mine = plate in line or line.startswith("==") or line.startswith("STOP") or line.startswith("Traceback")
+        if mine:
+            run.lines.append(line[:400])
+        if line.startswith("LOGGEDOUT"):
+            run.logged_out = True
+            continue
+        if line.startswith("== 7 narratives"):
+            narr_step = True
+        worklist = "not in the worklist" in line
+        if any(rx.search(line) for rx in _STOP) and (plate in line or line.startswith(("STOP", "Traceback"))) and not (test and worklist):
+            run.stops.append(line[:400])  # TEST makes no case, so a new case is never in the worklist
+        elif _ERR.search(line) and plate in line:
+            run.stops.append(line[:400])
+        elif _SOFT_PHOTOS.search(line) or (any(rx.search(line) for rx in _SOFT) and not _SOFT_OK.search(line)):
+            run.stops.append(f"{plate}: {line}"[:400])
+            run.lines.append(line[:400])
+        m = _NARR.search(line)
+        if m and plate in line:
+            slots = re.findall(r"(\d{3}):(\S)(\S)", m.group(1))
+            run.narratives_ok = bool(slots) and all(c == "✓" and t == "T" for _, c, t in slots)
+    if code == LOGGED_OUT:
+        run.logged_out = True
+    if run.logged_out:
+        return _ids_timing(run, phase, batch)  # not a stop for a person: the worker logs in again and puts the job back
+    if code not in (0,) and not run.stops:
+        run.stops.append(f"{script or os.path.basename(PHASE_A if phase == 'A' else PHASE_B)} ended with code {code}")
+    if phase == "A" and not test and narr_step and run.narratives_ok is None and not run.stops:
+        run.narratives_ok = False  # a live run reached the narratives and printed no VERIFY for this case
+    if phase == "A" and run.narratives_ok is False and not any("narrative" in s.lower() for s in run.stops):
+        run.stops.append(f"{plate}: narratives did not verify (500-540)")
+    return _ids_timing(run, phase, batch)
+
+
+def _ids_timing(run: MacRun, phase: str, batch: str) -> MacRun:
+    plate = run.plate
+    ids = os.path.join(batch, "ids.txt")
+    if os.path.exists(ids):
+        for l in open(ids, encoding="utf-8"):
+            x = l.split()
+            if len(x) == 3 and x[0] == plate:
+                run.case_id, run.ext_id = x[1], x[2]
+    t = os.path.join(batch, "phase_a_timing.json")
+    if phase == "A" and os.path.exists(t):
+        try:
+            run.timing = json.load(open(t, encoding="utf-8"))
+        except ValueError:
+            run.timing = {}
+    return run
+
+
+def _read(path: str) -> str:
+    try:
+        return open(path, encoding="utf-8").read().strip()
+    except OSError:
+        return ""
+
+
+def _names_hash(batch: str, plate: str) -> str:
+    """The final names and Space extras Phase B planned from (report/final_<P>.json, extras_<P>.json), as one hash."""
+    import hashlib
+
+    fin, ext = (_read(os.path.join(batch, "report", f"{k}_{plate}.json")) for k in ("final", "extras"))
+    if not fin and not ext:
+        return ""
+    try:  # the parts follow the names, not the photo order: a reorder alone is the same plan
+        rows = json.loads(fin) if fin else []
+        fin = json.dumps(sorted(str(r.get("name") or "") for r in rows if isinstance(r, dict)), ensure_ascii=False)
+    except ValueError:
+        pass
+    return hashlib.sha256((fin + ext).encode()).hexdigest()
+
+
+def test_photoplan(batch: str) -> str:
+    """<batch>/photoplan_test.json: the real ~/mrm-bot/photoplan.json as it is now (phase_b.py reads the old plan from it)."""
+    real, path = os.path.join(os.path.expanduser("~/mrm-bot"), "photoplan.json"), os.path.join(batch, "photoplan_test.json")
+    try:
+        raw = open(real, encoding="utf-8").read()
+        json.loads(raw)
+    except (OSError, ValueError):
+        raw = "{}"
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(raw)
+    return path
+
+
+def _checks_a(plate: str, out: str) -> list[str]:
+    """A live Phase A must show the Adjuster Report saved (reportpar: "PLATE: dsp_… ✅") and an empty pink-box list (pinkchk:
+    'PLATE {"pink": []…}'). A check that printed nothing did not run: that is a stop too, never a pass."""
+    p = re.escape(plate)
+    stops = []
+    rep = re.findall(rf"^\s*{p}: (dsp_\w+ (?:✅|⛔))", out, re.M)
+    if not rep or not rep[-1].endswith("✅"):
+        stops.append(f"{plate}: Adjuster Report not saved ({rep[-1] if rep else 'no save line'})")
+    rates = re.findall(rf"^\s*{p}: PD=(\S*) SP=(\S*) L=(\S*)", out, re.M)
+    if not rates or any(not v or "?" in v for v in rates[-1]):
+        stops.append(f"{plate}: discount and labour rates not read back (" + (" ".join(rates[-1]) if rates else "no rates line") + ")")
+    pink = re.findall(rf"^\s*{p} (\{{.*\}})\s*$", out, re.M)
+    try:
+        left = json.loads(pink[-1]).get("pink") if pink else None
+    except ValueError:
+        left = None
+    if left is None:
+        stops.append(f"{plate}: the pink-box check did not run")
+    else:
+        from .merimen_report import NEVER_SAVES  # playbook 04: these stay pink whatever is saved
+
+        left = [f for f in left if f not in NEVER_SAVES]
+    if left:
+        stops.append(f"{plate}: Adjuster Report fields still pink: {', '.join(map(str, left))[:200]}")
+    return stops
+
+
+def _checks_b_photos(plate: str, out: str) -> list[str]:
+    """After phase_b.py the photos in Merimen must be the final plan: the last "PLATE photos N plan N mismatch 0" (chkorder)."""
+    got = re.findall(rf"{re.escape(plate)} photos (\d+) plan (\d+)(?: mismatch (\d+))?", out)
+    if not got:
+        return [f"{plate}: the photo list in Merimen could not be checked after the final names"]
+    n, plan, bad = got[-1]
+    if n != plan or int(bad or 0):
+        msg = f"{plate}: photos in Merimen do not match the final names ({n} of {plan}, {bad or 0} out of place)"
+        if re.search(rf"HEALABLE {re.escape(plate)}\b", out):
+            return [msg + ": press 完成 twice (取消完成, then 完成) and the order is fixed by photo name on its own"]
+        return [msg + ": fix by hand in Merimen, then press 完成 again"]
+    return []
+
+
+def _checks_b_finish(plate: str, out: str) -> list[str]:
+    """finish.py's checks (checkall.py, sync_check.py) each print "PLATE: OK" when clean; problems, "N to check", or a check that
+    printed nothing (it broke) stop the case: a person looks before it is submitted."""
+    p = re.escape(plate)
+    stops = [f"{plate}: final check: {l.strip()}"[:400] for l in out.splitlines()
+             if re.match(rf"^\s*{p}:(\s{{2,}}\S| \d+ to check)", l)]
+    if not stops and len(re.findall(rf"^\s*{p}: OK\b", out, re.M)) < 2:
+        stops.append(f"{plate}: the final checks did not run (finish.py)")
+    # the full photo-vs-estimate check (FULL=1 sync_check): its ADD? lines stop in parse(); its header must be there
+    if "PHOTO ITEMS NOT ON THE ESTIMATE" not in out or f"FULL CHECK {plate}: ran" not in out:
+        stops.append(f"{plate}: the photo-vs-estimate check did not run (finish.py)")
+    return stops
+
+
+def phase_a(batch: str, plate: str, *, account: str = "TC0607", test: bool = False, done: bool = False, manager: str = "",
+            adjuster: str = "", timeout: int = 7200, runner=_run) -> MacRun:
+    env = _env(batch=batch, account=account, test=test, done=done, plate=plate, manager=manager, adjuster=adjuster)
+    code, out = runner([sys.executable, PHASE_A, batch, plate], env, timeout)
+    run = parse("A", plate, code, out, batch, test=test)
+    if not test and run.ok:
+        run.stops += _checks_a(plate, out)
+    return run
+
+
+def _norm_row(t: str) -> str:
+    return re.sub(r"\s+", " ", str(t or "")).strip()[:45].strip().lower()  # rows.mjs cuts at 45 (a cut can end in a space)
+
+
+def _apply_clean(plate: str, out: str, plan: dict | None = None, rows: list | None = None) -> bool:
+    """apply_plan.py exits 0 even when a step did not land. Checked against the case's plan:
+    - tickall: `ticked p|n|r|m`, where p counts the plan's part boxes FOUND (checked or not) -> p must equal the plan's CP count
+      (a page that was not ready finds none); n/r/m count only new clicks, so they may be 0 on a second apply;
+    - manual rows: every plan manual description is on the estimate (state/rows_<P>_now.json, read after the run), because addparts'
+      `existing` counts every part row, not the skipped manual ones;
+    - estfill: `PDC filled=k empty=0`, with k > 0 unless the plan has no part at all."""
+    plan = plan or {}
+    lines = [ln.strip() for ln in (out or "").splitlines()]
+    tick = [m for ln in lines if ln.startswith(f"{plate} tick ") for m in [re.search(r"ticked (\d+)\|(\d+)\|(\d+)\|(\d+)", ln)]]
+    if not tick or not all(tick) or any(int(m.group(1)) != len(set(plan.get("CP") or [])) for m in tick):
+        return False
+    manual = [_norm_row(m[1]) for m in plan.get("manual") or [] if isinstance(m, (list, tuple)) and len(m) > 1]
+    if manual:
+        on = {_norm_row(r[0]) for r in rows or [] if isinstance(r, (list, tuple)) and r}
+        if not rows or any(d not in on for d in manual):
+            return False
+    est = [ln for ln in lines if ln.startswith("est ")]
+    pdc = [re.search(r"PDC filled=(\d+) empty=(\d+)", ln) for ln in est]
+    some = bool(plan.get("CP") or manual)
+    # estfill's own count is taken before fillempty.mjs fills the rows a save brought in, and counts locked rows as empty: the
+    # state that counts is fillempty's "empty left N" (locked rows not counted), printed by apply_plan.py under the worker
+    left = [re.search(r"empty left (\d+)", ln) for ln in lines if ln.startswith("fillempty ")]
+    return bool(est) and all(m and (int(m.group(1)) > 0 or not some) for m in pdc) and bool(left) and all(m and m.group(1) == "0" for m in left)
+
+
+def applied_mark(batch: str, plate: str) -> str:
+    """The names hash apply_plan.py last ran with, or that a person was asked to fix the estimate for (the stop below)."""
+    return os.path.join(batch, f"plan_applied_{plate}.txt")
+
+
+def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: bool = False, manager: str = "", adjuster: str = "",
+            timeout: int = 7200, runner=_run) -> MacRun:
+    """phase_b.py, then the planner (REVISE on the changed names, or the full plan when Phase A wrote none), then apply_plan.py.
+    `planner(batch, plate, phase_b_output) -> (ok, note)` writes ~/mrm-bot/s2/final_plan_<PLATE>.json."""
+    env = _env(batch=batch, account=account, test=test, done=True, plate=plate, manager=manager, adjuster=adjuster)
+    env["NAMES_DIR"] = os.path.join(batch, "db", "names")
+    if test:  # TEST never changes the real photo plan: a copy in the batch folder (phase_b.py and naming.py read PHOTOPLAN)
+        env["PHOTOPLAN"] = test_photoplan(batch)
+    code, out = runner([sys.executable, PHASE_B, batch, os.path.join(batch, "db"), plate], env, timeout)
+    run = parse("B", plate, code, out, batch, test=test)
+    if re.search(rf"HEALABLE {re.escape(plate)}\b", out):  # every photo is in with the final names: only the order is off, and the
+        # stop from _checks_b_photos says the next 完成 fixes it, so photos.py's "do not match ... check by hand" would mislead
+        run.stops = [s for s in run.stops if not ("do not match" in s and "check by hand" in s)]
+    if not test and re.search(rf"HEALABLE {re.escape(plate)}\b", out):  # the 完成-twice advice first: the case event shows stops[0]
+        run.stops = _checks_b_photos(plate, out) + run.stops
+    elif not test and run.ok:
+        run.stops += _checks_b_photos(plate, out)
+    if not run.ok:
+        return run
+    mark = os.path.join(batch, f"plan_made_{plate}.txt")
+    names = _names_hash(batch, plate)
+    if not test and not names:  # every guard below is per names: without them a second plan would be ticked on top of the first
+        run.stops.append(f"{plate}: phase_b.py wrote no final photo names (report/final_{plate}.json): Step 2 not started")
+        return run
+    live = os.path.join(os.path.expanduser("~/mrm-bot"), "s2", f"final_plan_{plate}.json")
+    copy = os.path.join(batch, f"final_plan_{plate}.json")  # this case's own plan: ~/mrm-bot/s2 is keyed by plate only
+    if not test and os.path.exists(copy) and names and _read(mark) == names:
+        # a put-back of the same Phase B (same final names): the plan already applied is used again, never a new one on top of it
+        # (ticking only adds ticks and a manual row is skipped only on the same wording, so a second plan would add to the first).
+        # Put back first: another case of the plate (or a planner run that failed half way) may have written the plate's file since
+        shutil.copyfile(copy, live)
+        run.lines.append("Step 2 plan: the plan made for these names is used again")
+    elif not test and names and _read(applied_mark(batch, plate)) not in ("", names):
+        # the parts were already ticked for OTHER names (a second 完成 after a check stop, names changed during the run): ticking only
+        # adds and a plan made in full again would leave what only the old names needed on the estimate -> a person fixes it
+        run.stops.append(f"{plate}: the photo names changed after the parts were already ticked in Merimen: remove what the old names "
+                         f"needed by hand, then press 完成 again (playbook 07)")
+        with open(applied_mark(batch, plate), "w", encoding="utf-8") as f:
+            f.write(names)  # the next 完成 (a new press, after that hand fix) plans and ticks these names
+        return run
+    else:
+        ok, note = planner(batch, plate, out, test=test)
+        run.lines.append(f"Step 2 plan: {note}"[:400])
+        if not ok:
+            run.stops.append(f"{plate}: Step 2 plan not written ({note})"[:400])
+            return run
+        if not test and names:
+            shutil.copyfile(live, copy)
+            with open(mark, "w", encoding="utf-8") as f:
+                f.write(names)
+    if test:
+        run.lines.append("TEST: the plan is not applied in Merimen")
+        return run
+    done_mark = os.path.join(batch, f"plan_done_{plate}.txt")
+    done_branch = bool(names and _read(done_mark) == names)
+    if done_branch:
+        # apply_plan.py already ran to its end for these names: a new 完成 after a person fixed the estimate by hand runs only the
+        # final auto-fix + checks (finish.py) - ticking the whole plan again would undo the hand fix (a removed part ticked again)
+        run.lines.append("Step 2: the plan is already in Merimen for these names, only the final checks run again")
+        if os.environ.get("FINISH", "1") != "1":
+            run.stops.append(f"{plate}: FINISH=0 and the plan is already applied: nothing to run, check the estimate by hand")
+            return run
+        code, out = runner([sys.executable, FINISH, plate], env, timeout)
+    else:
+        if names:  # before the run: a run cut off half way has ticked some parts too
+            with open(applied_mark(batch, plate), "w", encoding="utf-8") as f:
+                f.write(names)
+        t_apply = time.time() - 1
+        code, out = runner([sys.executable, APPLY, plate], env, timeout)
+    applied = parse("B", plate, code, out, batch, test=test, script="finish.py" if done_branch else "apply_plan.py")
+    clean = True
+    if done_branch is False:
+        try:
+            plan_now = json.load(open(live, encoding="utf-8"))
+        except (OSError, ValueError):
+            plan_now = None
+        rows_f = os.path.join(os.path.expanduser("~/mrm-bot"), "state", f"rows_{plate}_now.json")
+        try:  # written at the end of this apply run (never an older one)
+            rows_now = json.load(open(rows_f, encoding="utf-8")) if os.path.getmtime(rows_f) >= t_apply else None
+        except (OSError, ValueError):
+            rows_now = None
+        try:  # what tickall really got: apply_plan.py's pair rule (Perodua) adds partner parts to CP in apply_<P>.json, not to the plan
+            af = os.path.join(os.path.expanduser("~/mrm-bot"), "s2", f"apply_{plate}.json")
+            if plan_now is not None and os.path.getmtime(af) >= t_apply:
+                plan_now = {**plan_now, "CP": json.load(open(af, encoding="utf-8")).get("CP") or []}
+        except (OSError, ValueError, AttributeError):
+            pass
+        clean = plan_now is not None and _apply_clean(plate, out, plan_now, rows_now)
+    # the stops below go FIRST: the case's event is its first stop, and a raw line (`P tick []`, a Traceback) tells a person nothing
+    say = lambda msg: applied.stops.insert(0, f"{plate}: {msg}"[:400])  # noqa: E731
+    cp_n = len(set((plan_now or {}).get("CP") or [])) if done_branch is False else 0
+    # tickall found nothing at all (`tick []`, or 0|0|0|0 while the plan had part boxes): the page was not there. Retried ONCE per
+    # names: a page that loads but never shows the plan's codes is a cause that repeats -> the "add by hand" path below
+    unloaded = bool(re.search(rf"^\s*{re.escape(plate)} tick \[\]\s*$", out or "", re.M)) or (
+        cp_n > 0 and bool(re.search(rf"^\s*{re.escape(plate)} tick \['ticked 0\|0\|0\|0'\]", out or "", re.M)))
+    unl_mark = os.path.join(batch, f"plan_unloaded_{plate}.txt")
+    if unloaded and names and _read(unl_mark) == names:
+        unloaded = False
+    elif unloaded and names and code == 0 and not applied.logged_out:  # a crash or a logout does not use up the one retry
+        with open(unl_mark, "w", encoding="utf-8") as f:
+            f.write(names)
+    if done_branch is False and code != 0 and not applied.logged_out:
+        say(f"apply_plan.py ended with code {code}: check the estimate; the next 完成 ticks the plan again (a part you unticked comes back)")
+    if done_branch is False and code == 0 and not applied.logged_out and not clean and unloaded:
+        # the Select Parts page never loaded: nothing was ticked that a person could have removed, so the next 完成 applies again
+        say("the Select Parts page did not load, the parts were not ticked (manual rows and details were saved): press 完成 again "
+            "without changing anything")
+    elif done_branch is False and code == 0 and not applied.logged_out and not clean:
+        # never applied again by itself: a cause that repeats (a part code not on the page, a row Merimen stores in other words) would
+        # tick back what a person removed and add the manual row once more on every press -> the next 完成 runs only the final checks
+        say("Step 2 did not fully land in Merimen (ticks, manual rows, PDC, misc or paint): add what is missing by hand, "
+            "then press 完成 again (only the final checks run then)")
+        if names:
+            with open(done_mark, "w", encoding="utf-8") as f:
+                f.write(names)
+    if done_branch is False and os.environ.get("FINISH", "1") != "1":
+        applied.stops.append(f"{plate}: FINISH=0: the final auto-fix and checks did not run, check the estimate by hand")
+    if names and code == 0 and not applied.logged_out and clean and done_branch is False:
+        # ran to its end and every apply step landed (a crash, a timeout, a logout or a step that came back empty applies again)
+        with open(done_mark, "w", encoding="utf-8") as f:
+            f.write(names)
+    if applied.ok and os.environ.get("FINISH", "1") == "1":
+        applied.stops += _checks_b_finish(plate, out)
+    run.code = applied.code
+    run.lines += applied.lines
+    run.stops += applied.stops
+    run.logged_out = applied.logged_out
+    return run
+
+
+__all__ = ["ACCOUNT_OF_PORT", "MacRun", "parse", "phase_a", "phase_b"]

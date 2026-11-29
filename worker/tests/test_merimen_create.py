@@ -155,12 +155,25 @@ def test_create_saves_sets_manager_and_adjuster_and_returns_the_ids(browser):
         ctx.close()
 
 
-def test_an_unsure_model_stops_before_saving(browser):
+def test_an_unsure_model_takes_the_closest_option_and_says_so(browser):
+    # owner 2026-11-29: an unsure model is not a stop; the closest option is used and the case line says so
     ctx, base, seen = site(browser, models=("Myvi 2015 To 2018 4 Dr Hatch 1.5 SE (A) [11/15-]", "Myvi 2015 To 2018 4 Dr Hatch 1.5 SE (A) [11/15-]"))
     run = MerimenCreate(base, timeout_scale=0.02)
     rep = run.create(spec())
     try:
-        assert not rep.ok and rep.code == "form_not_ready" and any(p.startswith("model_unsure") for p in rep.problems) and rep.case_id is None
+        assert rep.ok and rep.problems == [] and rep.case_id
+        assert rep.model_status == "UNSURE" and rep.model_note.startswith("model closest match (")
+        assert "Myvi 2015 To 2018" in rep.model
+    finally:
+        ctx.close()
+
+
+def test_no_option_of_the_family_still_stops_before_saving(browser):
+    ctx, base, seen = site(browser, models=("Kancil 1994 To 2009 5 Dr Hatch 0.66 EX (M) [01/94-]",))
+    run = MerimenCreate(base, timeout_scale=0.02)
+    rep = run.create(spec())
+    try:
+        assert not rep.ok and rep.code == "form_not_ready" and any(p.startswith("model_not_found") for p in rep.problems) and rep.case_id is None
         assert seen["saves"] == 0
     finally:
         ctx.close()
@@ -302,9 +315,9 @@ def test_pick_model_is_the_same_code_as_the_batch_tool():
     spec_ = importlib.util.spec_from_file_location("batch_pick_model", path)
     theirs = importlib.util.module_from_spec(spec_)
     spec_.loader.exec_module(theirs)
-    for name in ("toks", "bracket", "score", "pick"):
+    for name in ("toks", "bracket", "score", "_norm", "history_prior", "pick"):
         assert inspect.getsource(getattr(ours, name)) == inspect.getsource(getattr(theirs, name)), f"{name} drifted from tools/batch/pick_model.py"
-    assert (ours.SYN, ours.STOP) == (theirs.SYN, theirs.STOP)
+    assert (ours.SYN, ours.STOP, ours.HARD_OUT) == (theirs.SYN, theirs.STOP, theirs.HARD_OUT)
 
 
 def test_a_landing_that_is_neither_the_form_nor_the_manager_page_names_the_page_and_stores_nothing(browser):
