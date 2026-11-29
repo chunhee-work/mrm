@@ -130,17 +130,6 @@ def main():
                     and [x[2] for x in oldplan[p]] != [x[2] for x in fileplan[p]]:  # chkorder reads labels only: they must tell the plans apart
                 # Merimen holds exactly the plan file (a hand fix, or a put-back whose relabel had finished): that is the old plan now
                 oldplan[p] = fileplan[p]; json.dump(oldplan[p], open(os.path.join(b, f"oldplan_{p}.json"), "w"))
-            elif WORKER and m and int(m.group(1)) == int(m.group(2)) == len(fileplan[p]) == len(oldplan[p]) > 0 \
-                    and int(m.group(3)) > 0 and oldplan[p] != fileplan[p]:
-                # a put-back whose relabel had saved but whose reorder was cut off by a logout: Merimen holds the plan file's names
-                # in the OLD order -> that relabelled old order is the old plan now, so only the reorder runs below
-                try: ML = json.load(open(lf))
-                except (OSError, ValueError): ML = None
-                _, om = maps(oldplan[p], fileplan[p])
-                rl = [[x[0], x[1], om[str(i + 1)][0]] + list(x[3:]) for i, x in enumerate(oldplan[p])]
-                if ML == [x[2] for x in rl]:
-                    oldplan[p] = rl; json.dump(rl, open(os.path.join(b, f"oldplan_{p}.json"), "w"))
-                    print(f"   {p}: the names had been set, the order not yet (a logout cut the last run) -> only the order is fixed")
     o = subprocess.run([sys.executable, ND, "final", rep, db, *plates], capture_output=True, text=True)
     print("1 final names:", (o.stdout + o.stderr).strip()[-400:])
     o = subprocess.run([sys.executable, ND, "plan", rep, b, *plates], capture_output=True, text=True)
@@ -179,6 +168,10 @@ def main():
             ro = (safe("relabel_ui.mjs", *I[p], json.dumps(lab), "save") or "").strip().splitlines()
             print("   " + (ro[-1:] or [""])[0][:150])
             relabelled = bool(ro) and ro[-1].strip() == "saved" and any(re.match(r"set \d+ bad \[\]$", l.strip()) for l in ro)
+            if WORKER and relabelled and sorted(v[1] for v in ordm.values()) == list(range(1, len(newplan[p]) + 1)):
+                # the names are saved, the order not yet: Merimen now holds the final names in its current order. Kept as the old
+                # plan, so a put-back after a logout in the reorder below only reorders (maps() by file: no relabel)
+                json.dump([newplan[p][ordm[str(i)][1] - 1] for i in range(1, len(ordm) + 1)], open(os.path.join(b, f"oldplan_{p}.json"), "w"))
         if any(int(k) != v[1] for k, v in ordm.items()):
             print("   " + safe("reorder_ui.mjs", *I[p], os.path.join(b, f"reorder_{p}.json"), "save").strip().splitlines()[-1][:150])
         lf = os.path.join(b, f"merimen_labels_{p}.json")

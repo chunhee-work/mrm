@@ -67,4 +67,4 @@ A case is not done until BOTH its documents and its photos are in Merimen; say s
 - Photos missing, or the names in Merimen are not the final names: the stop says fix by hand.
 - A Phase A photo upload cut off by a logout is finished on the put-back even when the user already pressed 完成 (with the model's names); Phase B then relabels.
 - The "press 完成 twice" advice is given only when the relabel really saved, and only once: if the reorder by name did not land on the next try either, the stop says fix by hand. Photos that share one name may end in either order among themselves.
-- A logout after the new names saved but before the reorder: the put-back sees the final names in the old order and only fixes the order (no stop).
+- A logout after the new names saved but before the reorder: the worker wrote down, right after the names saved, what Merimen then held (final names, old order), so the put-back only fixes the order (no stop).
