@@ -74,6 +74,7 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
           loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : "auto"} decoding="async" draggable={false} // the first screen of photos loads at once
           className="h-full w-full select-none object-cover"
         />
+        {!compact && (
         <button
           type="button"
           aria-label={t("move", { n })}
@@ -84,12 +85,20 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
             {n}<span className="text-mute group-hover:text-onice">/{total}</span>
           </span>
         </button>
+        )}
         {/* owner 2026-11-29: the only tag on the top right is "Edited", on a photo you renamed */}
         {edited && <span className="absolute right-2 top-2 inline-flex h-6 items-center rounded-full bg-ice px-2.5 font-mono text-[11.5px] font-semibold leading-none tracking-wide text-onice">{t("edited")}</span>}
       </div>
 
       <div className={`flex min-w-0 flex-1 flex-col gap-2 p-2 ${compact ? "sm:contents" : "sm:gap-2.5 sm:p-3"}`}>
-        <div className={`grid gap-2 ${compact ? "grid-cols-[minmax(0,1fr)_auto_auto] sm:col-span-2 sm:row-start-2 sm:px-2.5 sm:pb-2.5 sm:pt-2" : "grid-cols-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]"}`}>
+        <div className={`grid gap-2 ${compact ? "grid-cols-[auto_minmax(0,1fr)] items-center sm:col-span-2 sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] sm:row-start-2 sm:px-2.5 sm:pb-2.5 sm:pt-2" : "grid-cols-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]"}`}>
+          {/* in the window the number sits before the name, as in the Merimen photo list (owner 2026-11-29), not on the photo */}
+          {compact && (
+            <button type="button" aria-label={t("move", { n })} title={t("move", { n })} onClick={(e) => { e.stopPropagation(); a.openMove(p.id); }}
+              className="rounded-full px-1 font-mono text-[13px] font-semibold text-fg hover:text-link">
+              {n}<span className="text-mute">/{total}:</span>
+            </button>
+          )}
           {editing ? (
             <div className={`min-w-0 ${compact ? "" : "col-span-2 sm:col-span-1"}`}>
               <input
