@@ -83,6 +83,7 @@ Read this at the start of every session/batch. Newer rules override older ones; 
 ## Keepalive + logout causes
 - Always run keepalive in the background: `cd ~/mrm-bot && nohup node keepalive.mjs >> keepalive.log &` (clicks "Continue Session" in every Merimen tab of the 9222 Chrome every 15 s). [merimen-logout-causes]
 - Check it with `ps aux | grep keepalive.mjs` at the start of every batch and after each relogin. [merimen-logout-causes]
+- Worker (NCH5773 2026-11-29): Merimen's inactivity timer counts only real mouse/key input, so a session driven by code is logged out ~30 min after each login even while a job is busy (re-login log: one every ~30 min all day). The worker clicks "Continue Session" from a background thread once a minute, during jobs too, not only between jobs.
 - On the "Session Expiration Warning" popup always click **Continue Session** (`#jquery-idle-hands-stay-logged-in-button`), never Logout. [merimen-session-warning] [photo-naming-two-step-jev]
 - `typesafe/photo_train/merimen_keepalive.py` only watches the user's normal Chrome (AppleScript), not the 9222 Chrome. [merimen-logout-causes]
 - Never build URLs for dsp_docmanage (Relabel/Reorder) or act_docinfo: it logs the session out at once ("suspected intrusion"). [merimen-logout-causes]
