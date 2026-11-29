@@ -284,6 +284,7 @@ def build_spec(case_data: dict | None, plate: str, profile: dict | None, worksho
         client={"name": cn, "nric": cid, "phone": re.sub(r"[^0-9]", "", _s(owner.get("phone"))), "is_company": is_company(cn, cid),
                 "policy": own_ins[1] if own_ins else "", "ins_coid": own_ins[0] if own_ins else ""},
         veh={"make": make, "rc_model": rc_model, "cc": (re.search(r"\d{3,5}", _s(veh.get("cc")).replace(",", "")) or [""])[0], "body": _s(veh.get("body_type")), "chassis": _s(veh.get("chassis_no")).upper(),
+             "status_asal": _s(veh.get("status_asal")).upper(), "assembly": _s(veh.get("assembly_type")),
              "reg_date": reg_date or "", "year": (re.search(r"(?:19|20)\d{2}", _s(veh.get("year_body"))) or [(reg_date or "")[-4:]])[0]},
         atfault={"plate": _s(af.get("plate") or police.get("blamed_plate")).upper().replace(" ", ""), "policy": _s(pol.get("policy_no")),
                  "from": date_dmy(_s(pol.get("effective"))) or "", "to": date_dmy(_s(pol.get("expiry"))) or "",
