@@ -281,16 +281,23 @@ def main():
         # user 2026-11-04: upload in Phase A with the model's names (the user may name slowly); a case the user ALREADY marked
         # 完成 (Claude passes DONE_PLATES=P1,P2 after reading db status) is left for phase_b.py, which uploads it with the final names.
         done = set(filter(None, os.environ.get("DONE_PLATES", "").split(",")))
-        todo = []
+        todo, resume = [], []
+        worker = os.environ.get("MRM_WORKER") == "1"
         for p in [x for x in ok if x not in done]:
             have = safe("chkorder.mjs", p, *I[p]).strip().splitlines()[-1]
             m = re.search(r"photos (\d+) plan (\d+)", have)
-            if TEST or (m and m.group(1) != "0"):   # 2026-11-04: ANY photo already in Merimen -> never upload again (batch 8: 3 cases got every photo twice)
+            if not TEST and worker and m and 0 < int(m.group(1)) < int(m.group(2)):
+                # 2026-11-29 website worker: an upload cut off by a logout is put back and run again: resume after a clean first k
+                # photos (photos.py FORCE=1), else it stops for a hand fix (playbook 06). Never a silent short list
+                print(f"   {p}: {have.strip()[:70]} — resuming after them"); resume.append(p)
+            elif TEST or (m and m.group(1) != "0"):   # 2026-11-04: ANY photo already in Merimen -> never upload again (batch 8: 3 cases got every photo twice)
                 print(f"   {p}: {have.strip()[:70]} — skipped (already has photos)")
             else:
                 todo.append(p)
         if todo and not TEST:
             subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "photos.py"), "upload", b, *todo])
+        if resume:
+            subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "photos.py"), "upload", b, *resume], env={**os.environ, "FORCE": "1"})
     s10()
 
     @step("11 car-model report")

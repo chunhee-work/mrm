@@ -38,6 +38,7 @@ _STOP = [
     # the photo scripts (photos.py, phase_b.py) never guess: a list they could not match is left for a hand fix (playbook 06)
     re.compile(r"NOT (re-)?uploaded|NOT relabelled|NOT re-sent|by hand \(.*playbook"),
     re.compile(r"not in photoplan\.json|NO head-start catalogue"),
+    re.compile(r"photos still short|hand fix \(playbook"),
 ]
 # naming.py prints these without the plate (one case = one batch, so they are this case's): the photo list was not built
 _SOFT_PHOTOS = re.compile(r"original photos not found|run `final` first")

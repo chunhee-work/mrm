@@ -275,7 +275,7 @@ def test_a_photo_that_cannot_be_read_puts_the_job_back(tmp_path):
 
 def test_photo_plan_lines_that_skip_photos_stop_the_case(tmp_path):
     b = _batch(tmp_path)
-    for line in ("BNN6055 not in photoplan.json: skipped", "original photos not found: BNN6055", "4 BNN6055: new names - | removed - | NO head-start catalogue"):
+    for line in ("BNN6055 photos still short: hand fix (playbook 06)", "BNN6055 not in photoplan.json: skipped", "original photos not found: BNN6055", "4 BNN6055: new names - | removed - | NO head-start catalogue"):
         assert not mac_run.parse("B", "BNN6055", 0, line + "\n", b).ok, line
 
 
