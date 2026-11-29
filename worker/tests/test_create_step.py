@@ -1,3 +1,4 @@
+import pytest
 """The create-case step inside the pipeline, with a FAKE Merimen driver. Nothing here opens a browser."""
 from autopilot_worker.create_step import run_create_step
 from autopilot_worker.merimen_create import CreateReport
@@ -77,9 +78,20 @@ def test_a_live_save_looks_first_locks_the_workshop_only_right_before_next_then_
 
 def test_a_stop_before_next_locks_nothing_and_leaves_no_mark():
     m = Marks()
-    r, asked = step(case(), live=True, rep=CreateReport(code="form_not_ready", problems=["model_unsure: a / b"]), marks=m)
+    r, asked = step(case(), live=True, rep=CreateReport(code="form_not_ready", problems=["model_not_found: a / b"]), marks=m)
     # the fake only asks the hooks inside create(); a real MerimenCreate returns form_not_ready before it ever calls them
     assert not r.ok and r.fatal and r.error in ("form_not_ready", "workshop_changed", "create_unclear")
+
+
+@pytest.mark.parametrize("problem,fatal", [
+    ("model_not_found: a / b", True), ("make_not_found:FOO", True), ("dialog: Duplicate case?", True),  # nothing to choose / a guard
+    ("insurer_option", False), ("branch_option", False), ("damage_type", False), ("model_option", False),  # plan #178 §3: retries
+    ("claimant_insurance_not_set", False), ("handling_insurer", False), ("accident_time", False),
+])
+def test_a_form_option_that_did_not_take_is_tried_again_and_only_nothing_to_choose_or_a_dialog_stops(problem, fatal):
+    for live in (False, True):
+        r, _ = step(case(), live=live, rep=CreateReport(code="form_not_ready", problems=[problem]), marks=Marks())
+        assert not r.ok and r.fatal is fatal and r.error == "form_not_ready"
 
 
 def test_a_workshop_switched_while_the_form_was_filled_stops_before_next_and_is_tried_again():

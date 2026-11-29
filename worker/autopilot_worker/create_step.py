@@ -22,6 +22,15 @@ from .pipeline import DriveResult
 
 # failures before Next, or where nothing was changed: tried again later (the job's 3 attempts). Everything else is for a person.
 RETRY = {"not_logged_in", "form_not_open", "form_error", "workshop_changed"}
+# plan #178 §3: a form option that did not take (nothing was pressed) is tried again like a page failure. These stay stops:
+# no option of the make or the family (nothing to choose) and a Merimen dialog (duplicate / confirm guards).
+STOP_PROBLEMS = ("make_not_found", "model_not_found", "dialog:")
+
+
+def _fatal(rep) -> bool:
+    if rep.code == "form_not_ready":
+        return any(str(p).startswith(STOP_PROBLEMS) for p in rep.problems)
+    return rep.code not in RETRY
 
 
 def run_create_step(case: dict, *, profile, workshop, page_for, live: bool, progress=None, factory=MerimenCreate, record=None, marks=None) -> DriveResult:
@@ -82,7 +91,7 @@ def run_create_step(case: dict, *, profile, workshop, page_for, live: bool, prog
         if rep.ok:
             warn = list(spec.warnings) + ([rep.model_note] if rep.model_note else []) + (["the model has no price data (white option)"] if rep.white_model else [])
             return DriveResult(ok=True, line=f"Create form filled and checked, not saved ({rep.readback or spec.insurer}; workshop {spec.workshop_slot}; model {rep.model or 'unchecked'})" + (f"; {'; '.join(warn)}" if warn else "") + took(time.monotonic() - started))
-        return DriveResult(ok=False, fatal=rep.code not in RETRY, error=rep.code or "form", line=f"Create form not ready: {rep.line()}")
+        return DriveResult(ok=False, fatal=_fatal(rep), error=rep.code or "form", line=f"Create form not ready: {rep.line()}")
     if rep.cleared and marks is not None:
         marks.clear()  # Merimen made no case: a retry is safe again
     if rep.case_id:
@@ -99,4 +108,4 @@ def run_create_step(case: dict, *, profile, workshop, page_for, live: bool, prog
             line += "; the model has no price data (white option)"
         return DriveResult(ok=True, case_id=rep.case_id, ext_id=rep.ext_id, minutes=minutes, partial=True, line=(line + took(time.monotonic() - started)) if line else None)
     hint = " Look for this plate in Merimen's worklist before anything is tried again." if rep.code in ("create_unclear", "duplicate_warning", "unexpected_dialog", "mark_error") else ""
-    return DriveResult(ok=False, fatal=rep.code not in RETRY, error=rep.code or "create", line=((rep.line() or "The case was not created") + hint).strip())
+    return DriveResult(ok=False, fatal=_fatal(rep), error=rep.code or "create", line=((rep.line() or "The case was not created") + hint).strip())

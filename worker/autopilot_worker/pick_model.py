@@ -34,7 +34,7 @@ def bracket(t):
 
 def score(opt, c):
     t = opt["t"]; T = t.upper(); sc = 0.0; why = []
-    rc = re.sub(r"^[A-Z]+\s*/\s*", "", c["rcModel"].upper())          # drop "PERODUA / "
+    rc = re.sub(r"^[A-Z][A-Z\-]*(?: [A-Z][A-Z\-]*)?\s*/\s*", "", c["rcModel"].upper())   # drop "PERODUA / ", "MERCEDES-BENZ / ", "LAND ROVER / "
     rct = [x for x in toks(rc) if x not in STOP]
     fam = rct[0] if rct else ""
     while fam in ("MAZDA", "TOYOTA", "HONDA", "PROTON", "PERODUA", "MINI", "BMW", "NISSAN", "MITSUBISHI") and len(rct) > 1:   # "BMW / MINI COOPER S" -> COOPER
@@ -44,8 +44,9 @@ def score(opt, c):
     sc += 10; why.append("family")
     # engine size
     m = re.search(r"(?:Sal|Hatch|SUV|MPV|Van|Cab|Wagon|Coupe|Pickup|Conv)\.?\s+(\d(?:\.\d+)?)\s", t)
-    if m and c.get("cc"):
-        d = abs(float(m.group(1)) - int(c["cc"]) / 1000)
+    cc = re.sub(r"\D", "", str(c.get("cc") or ""))  # "1,495 cc" or junk from a misread RC never breaks the pick
+    if m and cc:
+        d = abs(float(m.group(1)) - int(cc) / 1000)
         sc += 4 if d <= 0.06 else (1 if d <= 0.15 else -6); why.append(f"eng{d:.2f}")
     # body
     if c.get("body"):
@@ -98,8 +99,9 @@ def score(opt, c):
         sc += 4 if inside else -5; why.append("date" if inside else "date-out")
     # model-name generation "2001 To 2018" / "2021 On" must contain the manufacture year (RC Tahun Dibuat)
     g = re.search(r"\b(19|20)(\d\d) (To (19|20)(\d\d)|On)\b", t)
-    if g and c.get("year"):
-        y0 = int(g.group(1) + g.group(2)); y1 = int(g.group(4) + g.group(5)) if g.group(4) else 2100; yr = int(str(c["year"])[:4])
+    yr = re.match(r"(?:19|20)\d\d", str(c.get("year") or ""))
+    if g and yr:
+        y0 = int(g.group(1) + g.group(2)); y1 = int(g.group(4) + g.group(5)) if g.group(4) else 2100; yr = int(yr.group(0))
         if y0 <= yr <= y1:
             sc += 2; why.append("gen")
         else:

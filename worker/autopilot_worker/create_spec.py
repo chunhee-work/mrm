@@ -75,7 +75,7 @@ def pending_doc(code: str, detail: str, case_data: dict | None) -> str | None:
                 docs.append(doc)
         return " + ".join(docs) or None
     if code == "insurer_unknown":
-        return f"{afplate or 'at-fault'} insurer name (JPJ SEARCH)"
+        return f"{afplate or 'at-fault'} insurer name"
     if code == "client_insurance":
         return "claimant insurance policy"
     if code == "liberty_branch":

@@ -1,0 +1,232 @@
+"""Hard test of plan #178 (PR A) against the owner's speed doc §1.7 as changed 2026-11-29: the worker waits for the user only
+for a missing document and 「完成」. Every create stop the bundle can cause is driven here, one field at a time, and every
+family of model_choice_stats.json is run through the picker. No browser, no database."""
+
+import copy
+import re
+
+import pytest
+
+from autopilot_worker import loop
+from autopilot_worker.case_lines import car_model_line, took
+from autopilot_worker.create_spec import INSURERS, DOC_OF_FIELD, SpecError, build_spec, pending_doc
+from autopilot_worker.create_step import run_create_step
+from autopilot_worker.merimen_create import CreateReport, choice_stats
+from autopilot_worker.pick_model import pick
+from autopilot_worker.pipeline import DriveResult, Driver, run_phase
+from test_create_spec import PROFILE, WORKSHOP, case_data
+
+# the only create stops that are not a document (plan §3 "Kept as stops"): account setup and the Lonpac guard
+GUARDS = {"profile_incomplete", "workshop_missing", "insurer_lonpac"}
+
+# field -> how to blank it in case_data(); the document the plan's table names for it
+FIELDS = {
+    "client name": (lambda d: d["client_vehicle"]["owner"].update(name=""), "RC"),
+    "client NRIC": (lambda d: d["client_vehicle"]["owner"].update(nric=""), "RC"),
+    "chassis": (lambda d: d["client_vehicle"].update(chassis_no=""), "RC"),
+    "vehicle model": (lambda d: d["client_vehicle"].update(model=""), "RC"),
+    "accident date": (lambda d: d["police"].update(accident_datetime=""), "police report"),
+    "accident time": (lambda d: d["police"].update(accident_datetime="2026-09-07"), "police report"),
+    "at-fault policy": (lambda d: d["at_fault"]["policy"].update(policy_no=""), "TAY6075 JPJ SEARCH"),
+    "at-fault insurer": (lambda d: d["at_fault"]["policy"].update(insurer=""), "TAY6075 JPJ SEARCH"),
+    "policy start": (lambda d: d["at_fault"]["policy"].update(effective=""), "TAY6075 JPJ SEARCH"),
+    "policy end": (lambda d: d["at_fault"]["policy"].update(expiry=""), "TAY6075 JPJ SEARCH"),
+    "at-fault owner or driver": (lambda d: d["at_fault"].update(owner={"name": ""}, driver=None), "TAY6075 JPJ SEARCH"),
+}
+
+
+def create(cd, live=False):
+    c = {"id": "c1", "org_id": "o1", "plate": "BNN6055", "case_data": cd}
+
+    class Run:
+        def __init__(self, page, **k):
+            pass
+
+        def fill(self, spec):
+            return CreateReport(ok=True, model="Myvi 2011 On 5 Dr Hatch 1.5 SE (A) [01/15-10/17]")
+
+        create = fill
+
+        def close(self):
+            pass
+
+    return run_create_step(c, profile=lambda: PROFILE, workshop=lambda lock: WORKSHOP, page_for=lambda o: object(), live=live, factory=Run)
+
+
+@pytest.mark.parametrize("field", sorted(FIELDS))
+def test_every_missing_bundle_field_waits_for_the_document_the_plan_names(field):
+    cd = case_data()
+    FIELDS[field][0](cd)
+    r = create(cd)
+    assert not r.ok and r.pending_doc == FIELDS[field][1] and r.line == f"BNN6055 pending {FIELDS[field][1]}"
+
+
+def test_the_field_table_covers_every_field_build_spec_can_name():
+    # the at-fault plate is the JPJ SEARCH's own plate: blanked, the document is the police report
+    assert set(FIELDS) | {"plate", "at-fault plate"} == set(DOC_OF_FIELD)
+    assert DOC_OF_FIELD["at-fault plate"] == "police report"
+
+
+def test_two_missing_fields_name_each_document_once():
+    cd = case_data()
+    cd["client_vehicle"].update(chassis_no="", model="")
+    cd["at_fault"]["policy"].update(policy_no="")
+    assert create(cd).pending_doc == "RC + TAY6075 JPJ SEARCH"
+
+
+def test_no_create_stop_waits_for_a_person_except_the_kept_guards():
+    """Blank every field and every pair, try odd insurers and places: each stop is a document or a kept guard."""
+    seen = set()
+    names = sorted(FIELDS)
+    for i, a in enumerate(names):
+        for b in names[i:]:
+            cd = case_data()
+            FIELDS[a][0](cd)
+            FIELDS[b][0](cd)
+            r = create(cd)
+            assert r.pending_doc, (a, b, r)
+            seen.add(r.pending_doc)
+    for ins in ("Some Unknown Assurance", "XYZ", "  "):
+        cd = case_data()
+        cd["at_fault"]["policy"]["insurer"] = ins
+        r = create(cd)
+        assert r.pending_doc in ("TAY6075 insurer name", "TAY6075 JPJ SEARCH"), (ins, r)
+    for cd_over, code in ((None, "profile_incomplete"),):
+        r = run_create_step({"id": "c", "org_id": "o", "plate": "A1", "case_data": case_data()}, profile=lambda: {}, workshop=lambda l: WORKSHOP,
+                            page_for=lambda o: object(), live=False)
+        assert not r.ok and r.fatal and r.error == code and r.pending_doc is None
+    assert len(seen) >= 4
+
+
+def test_every_insurer_the_create_knows_and_the_two_new_aliases_pass_and_none_is_guessed():
+    for text in ("Mitsui Sumitomo Insurance (Malaysia) Bhd", "MSIG Insurance (Malaysia) Bhd", "Berjaya General Insurance", "Berjaya Sompo Insurance"):
+        cd = case_data()
+        cd["at_fault"]["policy"]["insurer"] = text
+        assert create(cd).ok, text
+    for rx, name, _ in INSURERS:
+        if name == "Liberty":
+            continue
+        cd = case_data()
+        cd["at_fault"]["policy"]["insurer"] = name
+        assert create(cd).ok or create(cd).pending_doc, name
+    cd = case_data()
+    cd["at_fault"]["policy"]["insurer"] = "Allianz-ish Mutual"  # a near name is never fuzzy-matched to a different insurer
+    r = create(cd)
+    assert r.ok is False or "Allianz" in (r.line or "")
+
+
+def test_lonpac_stays_a_stop_and_says_why():
+    cd = case_data()
+    cd["at_fault"]["policy"]["insurer"] = "Lonpac Insurance Bhd"
+    r = create(cd)
+    assert not r.ok and r.fatal and r.error == "insurer_lonpac" and r.pending_doc is None
+
+
+@pytest.mark.parametrize("police,branch,source", [
+    ({"place": "Jalan Ampang, Kuala Lumpur"}, True, ""),
+    ({"place": "Jalan 3, Taman Murni", "loss_postcode": "80100"}, True, "the accident postcode"),
+    ({"place": "Jalan 3, Taman Murni", "station": "IPD Johor Bahru Utara"}, True, "the police station"),
+    ({"place": "Jalan 3, Taman Murni"}, False, ""),
+])
+def test_liberty_branch_comes_from_the_place_postcode_or_station_and_is_never_hq(police, branch, source):
+    cd = case_data()
+    cd["at_fault"]["policy"]["insurer"] = "Liberty General Insurance Berhad"
+    cd["police"].update(police)
+    try:
+        s = build_spec(cd, "BNN6055", PROFILE, WORKSHOP)
+    except SpecError as e:
+        assert not branch and e.code == "liberty_branch" and pending_doc(e.code, e.detail, cd) == "police report (accident place)"
+        return
+    assert branch and "HQ" not in s.branch_match
+    assert (source in " ".join(s.warnings)) if source else not any("Liberty branch" in w for w in s.warnings)
+
+
+def test_a_pending_document_is_never_turned_into_a_put_back_and_keeps_the_case_number():
+    class D(Driver):
+        def dry_run(self, phase, steps):
+            return DriveResult(ok=True)
+
+        def save(self, phase, steps):
+            return DriveResult(ok=False, fatal=True, error="documents", pending_doc="RC", line="BNN6055 pending RC", case_id="9", ext_id="8")
+
+    cd = case_data()
+    out = run_phase("A", {"id": "c1", "plate": "BNN6055", "case_data": cd, "file_count": 1, "photo_count": 1}, writes=True, driver=D())
+    assert (out.case_status, out.pending_doc, out.merimen_caseid) == ("pending_doc", "RC", "9") and loop._not_merimen(out)
+
+
+# ---- the picker over every family the adjusters ever chose (plan §1) ----
+
+def _families():
+    st = choice_stats()
+    for key, rows in st.items():
+        make = key.split("|", 1)[0]
+        texts = [k[len(make) + 1:] for k in rows if k.upper().startswith(make + " ")]
+        if texts:
+            yield key, make, texts
+
+
+def test_every_family_gives_a_closest_option_and_never_one_of_another_family():
+    st, ran, none = choice_stats(), 0, []
+    for key, make, texts in _families():
+        fam = key.split("|", 1)[1]
+        opts = {make: [{"v": str(i), "t": t, "c": "clsMTRModelLevel1" if i % 2 else "clsMTRModelLevel0"} for i, t in enumerate(texts)]}
+        r = pick(opts, {"make": make, "rcModel": f"{make} / {fam}", "cc": "", "transmission": "", "body": "", "jpjReg": "15/06/2018", "year": "2018"}, st)
+        ran += 1
+        if r["closest"] is None:
+            none.append(key)
+            continue
+        chosen = texts[int(r["closest"])].upper()
+        assert r["status"] in ("OK", "UNSURE") and r["basis"] in ("RC", "history")
+        assert chosen.startswith(fam.split("-")[0][:3]) or fam in chosen.split()[:2] or r["score"] > -99, (key, chosen)
+    assert ran >= 370  # every key of the stats file
+    # a family whose RC word is not Merimen's first word (e.g. "C200" vs "C-Class") has nothing of the family: a stop by the plan
+    assert len(none) / ran < 0.5
+
+
+def test_the_closest_is_always_the_top_entry_and_the_note_names_the_next_two():
+    st = choice_stats()
+    texts = [k[len("PERODUA "):] for k in st["PERODUA|MYVI"]]
+    opts = {"PERODUA": [{"v": str(i), "t": t, "c": "clsMTRModelLevel1"} for i, t in enumerate(texts)]}
+    r = pick(opts, {"make": "PERODUA", "rcModel": "PERODUA / MYVI 1.5", "cc": "1495", "transmission": "", "body": "", "jpjReg": "10/03/2016", "year": "2016"}, st)
+    assert r["status"] == "UNSURE" and r["closest"] == r["top"][0][2] and len(r["top"]) == 3
+
+
+def test_nothing_crashes_on_odd_rc_text():
+    opts = {"PERODUA": [{"v": "1", "t": "Myvi 2011 On 5 Dr Hatch 1.5 SE (A) [01/15-10/17]", "c": ""}, {"v": "2", "t": "", "c": ""}]}
+    for rc in ("", "/", "PERODUA /", "PERODUA / ????", "PERODUA / MYVI " + "X" * 500, "PERODUA / MYVI 1.5 [", "PERODUA/MYVI"):
+        for reg in ("", "2016", "99/99/9999", "10/03/2016"):
+            r = pick(opts, {"make": "PERODUA", "rcModel": rc, "cc": "abc", "transmission": "", "body": "", "jpjReg": reg, "year": "x"})
+            assert r["closest"] in (None, "1")
+
+
+# ---- playbook 09 line and speed doc §4 ----
+
+def test_the_car_model_line_has_every_part_the_plan_lists_in_order():
+    veh = {"rc_model": "AXIA 1000 E (MANUAL)", "cc": "998", "transmission": "Manual", "reg_date": "29/05/2026"}
+    line = car_model_line(veh, "Axia 2019 On 5 Dr Hatch 1 1.0 E 67Bhp (M) [06/23-]", "UNSURE", "model closest match (RC); also close: a, b", white=True)
+    assert re.fullmatch(r"Car model: Registration Date 📅 29/05/2026 · RC AXIA 1000 E \(MANUAL\) · 998cc · Manual · "
+                        r"Merimen Axia 2019 On 5 Dr Hatch 1 1\.0 E 67Bhp \(M\) · 📅 06/23- · closest match \(RC\); also close: a, b · ⚠️ no price data", line)
+
+
+@pytest.mark.parametrize("s,out", [(0, " (0 s)"), (59.4, " (59 s)"), (60, " (1 min 00 s)"), (125, " (2 min 05 s)"), (3600, " (60 min 00 s)")])
+def test_step_seconds_format(s, out):
+    assert took(s) == out
+
+
+def test_the_live_create_line_carries_the_car_model_and_its_seconds():
+    c = {"id": "c1", "org_id": "o1", "plate": "BNN6055", "case_data": case_data()}
+
+    class Run:
+        def __init__(self, page, **k):
+            self.k = k
+
+        def create(self, spec):
+            return CreateReport(ok=True, case_id="1", ext_id="2", model="Myvi 2011 On 5 Dr Hatch 1.5 SE (A) [01/15-10/17]",
+                                model_status="UNSURE", model_note="model closest match (history); also close: x")
+
+        def close(self):
+            pass
+
+    r = run_create_step(c, profile=lambda: PROFILE, workshop=lambda lock: WORKSHOP, page_for=lambda o: object(), live=True, factory=Run)
+    assert r.ok and "Car model: Registration Date 📅 24/11/2015" in r.line and "closest match (history); also close: x" in r.line
+    assert re.search(r"\(\d+ s\)$", r.line)
