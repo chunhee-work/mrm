@@ -65,6 +65,17 @@ def test_dcd4004_owner_fixes_2026_11_29():
     from autopilot_worker.report_spec import inspect_at_of
     assert inspect_at_of({"name": "Bengkel Ali, Ahmad & Sons (HQ)"}) == ("Bengkel Ali, Ahmad & Sons", False)  # a comma is no town
     assert inspect_at_of({"name": "Bengkel X (HQ)", "address": "Kemaman"}) == ("Bengkel X, Kemaman", True)
+    # the stored Lookup row belongs to another workshop (the case's workshop changed after the create): never its name or town
+    assert inspect_at_of({"name": "Bengkel B", "place": "Bengkel A, Kemaman"}) == ("Bengkel B", False)
+    assert inspect_at_of({"name": "Sinar Gemilang", "place": "Bengkel Kereta Sinar Gemilang, Kemaman"}) == ("Bengkel Kereta Sinar Gemilang, Kemaman", True)
+    # a policy address without state / city is never used half-empty: the report's set is taken whole
+    d2 = report_case()
+    d2["at_fault"]["owner"] = {"name": "Ali Bin Abu", "nric": "900101-03-5531", "address": "No 5 Jalan X", "state": "", "city": "", "postcode": "",
+                               "phone": "", "dob": "", "gender": ""}
+    d2["at_fault"]["driver"].update(address="")
+    D2 = build_report(d2, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)
+    assert D2["insured"]["city"] == D2["insDriver"]["city"] and D2["insured"]["state"] == D2["insDriver"]["state"]
+    assert not any(g.startswith("insured address from the policy") for g in D2["cityGuessed"])
     D = build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, extras={"odometer": "169199"}, today=TODAY)
     assert D["veh"]["odo"] == "169199"
 

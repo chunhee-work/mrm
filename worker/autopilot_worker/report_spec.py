@@ -137,12 +137,13 @@ def inspect_at_of(workshop: dict) -> tuple[str, bool]:
     only "Bengkel Kereta Sinar Gemilang (HQ)"). From an address stored with the workshop, else the name + town Merimen's Lookup row showed
     when the case was made (`place`), else the name alone. Never a "(HQ)" tag. -> (text, has a town or address)."""
     name, addr, place = _s(workshop.get("name")), _s(workshop.get("address")), _s(workshop.get("place"))
-    from .merimen_create import strip_hq
+    from .merimen_create import norm, strip_hq
 
     bare = strip_hq(name) or name
     if addr:
         return f"{bare}, {addr}", True
-    if place:
+    # the Lookup row stored when the case was made: only while it is still this workshop (the case's workshop may have changed since)
+    if place and norm(bare) and f" {norm(bare)} " in f" {norm(place.rsplit(',', 1)[0])} ":  # same whole-word rule the Lookup pick used
         return place, True
     return bare, False
 
@@ -193,7 +194,8 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     # never the policy's address (that one was Cyberjaya, the police report said Kuala Terengganu).
     # The whole set from ONE source (never half policy, half report): the report when it gives a street, else the policy when IT has one
     # (said on the case), else whatever the report gives
-    from_report = ins_driver["addr"] not in ("", "-") or insured["addr"] in ("", "-")
+    # the policy is used only when IT is complete (street, state, city): never a half-empty policy address with the report's parts filled in
+    from_report = ins_driver["addr"] not in ("", "-") or insured["addr"] in ("", "-") or not insured["state"] or not insured["city"]
     if from_report:
         for k in ("addr", "state", "city", "postcode", "cityGuessed", "pcGuessed"):
             insured[k] = ins_driver[k]

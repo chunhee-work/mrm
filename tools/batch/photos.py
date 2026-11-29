@@ -9,7 +9,7 @@
 import re, json, os, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from mrm import safe, par, ids, wait_login, close_tabs_if_alone
+from mrm import H, safe, par, ids, wait_login, close_tabs_if_alone
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 PT = os.path.join(REPO, "typesafe", "photo_train")
@@ -35,15 +35,6 @@ def upload(b, plates):
     wait_login()
     def one(p):
         c, e = I[p]
-        have = safe("chkorder.mjs", p, c, e).strip().splitlines()[-1:] or [""]
-        m = re.search(r"photos (\d+)", have[0])
-        if m and m.group(1) != "0" and os.environ.get("FORCE") != "1":   # 2026-11-04: never upload twice (batch 8 duplicated 3 cases)
-            print(p, "already has", m.group(1), "photos -> skipped (FORCE=1 to upload anyway)", flush=True); return
-        safe("uploadphotos.mjs", p, c, e, "0", "999", timeout=3600)
-        # 2026-11-04: re-upload photos Merimen dropped (batch 9: SYG7166 #3, VFT4204 #4 #19 found by hand); Phase B relabel puts them in order
-        # 2026-11-29 (DCD4004: 7 photos up twice): ONE re-upload round, only from a chkorder read that two reads 10 s apart agree on,
-        # never from an empty read. A re-sent photo lands at the end, so a second round would read it as MISSING again and send it
-        # twice: whatever is still short after the one round is for a hand fix (playbook 06)
         def key(out):  # only chkorder's own lines: stderr noise (a Node warning with a pid) must not make two reads differ
             return tuple(l for l in (out or "").splitlines() if l.startswith(p + " MISSING") or l.startswith(p + " photos "))
         def settled():
@@ -55,12 +46,40 @@ def upload(b, plates):
                     return "\n".join(out)
                 last = out
             return None
+        names = [x[2] for x in json.load(open(os.path.join(H, "photoplan.json")))[p]]
+        once = lambda i: names.count(names[i]) == 1  # noqa: E731  a same-name photo that is short is never guessed (playbook 06)
+        have = safe("chkorder.mjs", p, c, e).strip().splitlines()[-1:] or [""]
+        m = re.search(r"photos (\d+)", have[0])
+        start = 0
+        if m and m.group(1) != "0":   # 2026-11-04: never upload twice (batch 8 duplicated 3 cases)
+            if os.environ.get("FORCE") != "1":
+                print(p, "already has", m.group(1), "photos -> skipped (FORCE=1 to resume after them)", flush=True); return
+            # FORCE=1 resumes after the photos already there, never from 0 (DCD4004): only when Merimen holds exactly the
+            # first k in order and none of those k names comes again later (else which copy is there is a guess)
+            out = settled()
+            k = re.search(r"photos (\d+) plan (\d+)", out or "")
+            mm = re.search(r"MISSING ([\d,]+)", out or "")
+            k = int(k.group(1)) if k else -1
+            if k >= len(names):
+                print(p, "already has every photo of the plan -> nothing to upload", flush=True); return
+            tail = [str(i) for i in range(k, len(names))]
+            if k < 1 or (mm.group(1).split(",") if mm else []) != tail or set(names[:k]) & set(names[k:]):
+                print(p, "photos already there are not a clean start of the plan: NOT uploaded, check by hand (playbook 06)", flush=True); return
+            start = k
+        safe("uploadphotos.mjs", p, c, e, str(start), "999", timeout=3600)
+        # 2026-11-04: re-upload photos Merimen dropped (batch 9: SYG7166 #3, VFT4204 #4 #19 found by hand); Phase B relabel puts them in order
+        # 2026-11-29 (DCD4004: 7 photos up twice): ONE re-upload round, only from a chkorder read that two reads 10 s apart agree on,
+        # never from an empty read. A re-sent photo lands at the end, so a second round would read it as MISSING again and send it
+        # twice: whatever is still short after the one round is for a hand fix (playbook 06)
         out = settled()
         n = re.search(r"photos (\d+) plan (\d+)", out or "")
         m = re.search(r"MISSING ([\d,]+)", out or "")
         miss = m.group(1).split(",") if m else []
         if out is None or not n or n.group(1) == "0":
             print(p, "photo list unreadable, empty or still moving: NOT re-uploaded, check by hand (playbook 06)", flush=True)
+        elif miss and not all(once(int(i)) for i in miss):
+            # chkorder's walk cannot tell which of two same-name photos dropped: re-sending its guess can store one twice
+            print(p, "a missing photo shares its name with another: NOT re-uploaded, check by hand (playbook 06)", flush=True)
         elif miss and len(miss) != int(n.group(2)) - int(n.group(1)):
             # more MISSING positions than photos short: some photos are there out of order, and re-sending them would store them twice
             print(p, "photos out of order AND short: NOT re-uploaded, check by hand (playbook 06)", flush=True)

@@ -51,7 +51,7 @@ def test_unsure_or_broken_answers_give_nothing():
 
 def test_overview_falls_back_to_the_first_photo():
     over, dash = jev_colour.pick_photos([{"final_name": "Bonnet", "blob_path": "a"}, {"final_name": "Dashboard", "blob_path": "b"}])
-    assert over["blob_path"] == "a" and dash["blob_path"] == "b"
+    assert over["blob_path"] == "a" and dash is None  # "Dashboard" is a damaged part, never read as the odometer photo
 
 
 class OdoJev:
@@ -119,11 +119,12 @@ def test_only_asked_fields_come_back_and_a_failed_fetch_is_asked_again():
     assert jev_colour.read(j, {"id": "o10", "desk": desk}, lambda p: jpg(), want=("odometer",)) == {"odometer": "169199"}  # no colour back
 
 
-def test_a_dashboard_photo_renamed_later_is_asked_again():
+def test_a_dashboard_photo_is_never_asked_and_the_odometer_photo_added_later_is():
     jev_colour._cache.clear()
     j = OdoJev(list("991961"), check=0.1)
     first = [{"id": 1, "final_name": "Dashboard", "blob_path": "b/dash.jpg"}]
     assert jev_colour.read(j, {"id": "o11", "desk": first}, lambda p: jpg(), want=("odometer",)) == {}
+    assert j.calls == []  # no Jev question on the broken-dashboard photo
     j.check = 0.95
     later = first + [{"id": 2, "final_name": "Odometer Reading", "blob_path": "b/odo.jpg"}]
     assert jev_colour.read(j, {"id": "o11", "desk": later}, lambda p: jpg(), want=("odometer",)) == {"odometer": "169199"}

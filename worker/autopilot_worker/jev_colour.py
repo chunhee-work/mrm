@@ -32,7 +32,6 @@ COLOURS = {c: f"The car body is {c.lower()}." for c in (
 _cache: dict[str, dict] = {}
 
 OVERVIEW = re.compile(r"overview|full|front\s*view|rear\s*view|view|45|plate|number\s*plate|whole", re.I)
-DASH = re.compile(r"odo|odometer|dashboard|meter|mileage", re.I)
 ODO = re.compile(r"odo|mileage", re.I)
 
 
@@ -41,8 +40,9 @@ def pick_photos(desk: list[dict]) -> tuple[dict | None, dict | None]:
     rows = [d for d in desk or [] if d.get("blob_path")]
     name = lambda d: d.get("final_name") or d.get("model_name") or ""  # noqa: E731
     over = next((d for d in rows if OVERVIEW.search(name(d))), rows[0] if rows else None)
-    # "Odometer Reading" first: "Dashboard" is also a damaged-part name (a broken dashboard shows no reading)
-    dash = next((d for d in rows if ODO.search(name(d))), None) or next((d for d in rows if DASH.search(name(d))), None)
+    # only "Odometer Reading" (playbook 03's name for it): "Dashboard" / "Meter" are also damaged-part names (a broken dashboard shows
+    # no reading, and 8 Jev questions on it are wasted); no odometer photo -> 0 with the "check it" note
+    dash = next((d for d in rows if ODO.search(name(d))), None)
     return over, dash
 
 
