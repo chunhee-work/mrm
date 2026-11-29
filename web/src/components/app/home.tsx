@@ -211,7 +211,7 @@ function DeskWindow({ title, onClose, children }: { title: string; onClose: () =
           <p className="min-w-0 flex-1 truncate font-display text-[17px] font-semibold tracking-tight">{title}</p>
           <button type="button" onClick={() => dlg.current?.close()} aria-label={t("shots.close")} data-testid="desk-window-close" className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-[24px] leading-none text-mute hover:bg-panel2 hover:text-fg">×</button>
         </div>
-        <div ref={body} tabIndex={-1} className="app-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 outline-none sm:p-4" data-desk-scroll data-testid="home-desk">{children}</div>
+        <div ref={body} tabIndex={-1} className="app-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2 outline-none sm:px-4 sm:pb-4" data-desk-scroll data-testid="home-desk">{children}</div>
       </div>
     </dialog>
   );
