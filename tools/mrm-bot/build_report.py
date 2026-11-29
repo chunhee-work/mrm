@@ -20,11 +20,13 @@ for p,c in C.items():
     stn=lambda x:re.sub(r"\s+darul.*$","",(x or "").strip().lower())  # "TERENGGANU" = "Terengganu Darul Iman"
     ds,os_=stn(af.get("driverState")),stn(af.get("ownerState"))
     t="driver" if af.get("driverCity") or not (os_ and af.get("ownerCity")) or (ds and os_ and ds!=os_) else "owner"  # a report city is its town
+    if t=="driver" and af.get("driverCity") and not ds and stn(af.get("ownerCity"))==stn(af.get("driverCity")):
+        af["driverState"]=af.get("ownerState"); print(p,"| check by hand: insured state from the policy (same town, no state in the police report)")
     o="owner" if t=="driver" else "driver"
     pc=af.get(t+"Postcode") or (af.get(o+"Postcode") if (af.get(t+"City") or "") and (af.get(o+"City") or "").lower()==(af.get(t+"City") or "").lower() else "") or ""  # same town only
     addr=(af.get(k+"Addr") or "-",af.get(t+"State") or "",af.get(t+"City") or "",pc)
     if not pc: print(p,"| check by hand: insured postcode missing")
-    if not (addr[1] and addr[2]): print(p,"| STOP: insured state/city missing in both the police report and the policy: report NOT built"); continue
+    if not (addr[1] and addr[2]): print(p,"| STOP: insured state or city missing (police report:",bool(af.get("driverState")),bool(af.get("driverCity")),"policy:",bool(af.get("ownerState")),bool(af.get("ownerCity")),"): fill the state in cases.json, report NOT built"); continue
     if k=="owner" and af.get("ownerAddr"): print(p,"| check by hand: insured address from the policy (no street in the at-fault police report)")
     if not af.get(k+"Addr"): print(p,"| check by hand: insured street missing in both the police report and the policy")
     if t=="owner": print(p,"| check by hand: insured town from the policy")
@@ -33,7 +35,7 @@ for p,c in C.items():
     if af.get("ownerNric"):
         od,og=dg(af["ownerNric"]);ins.update(name=af["ownerName"],nric=af["ownerNric"],dob=od,gender=og)
     # playbook 04: the odometer is READ from the dashboard photo (ve/xv "odo"), never made up from the year; 0 only when unreadable, said
-    odo=''.join(ch for ch in re.sub(r"\.\d{1,2}(?!\d).*$","",str(ve.get("odo") or xv.get("odo") or "")) if ch.isdigit()).lstrip("0") or "0"  # whole km: a tenths digit is cut
+    odo=''.join(ch for ch in re.sub(r"\.\d{1,2}(?!\d).*$","",(re.search(r"\d[\d,. ]*",str(ve.get("odo") or xv.get("odo") or "")) or [""])[0].strip()) if ch.isdigit()).lstrip("0") or "0"  # whole km: a tenths digit is cut
     if odo=="0": print(p,"| check by hand: odometer 0 (no reading from the dashboard photo)")
     tm=c["insCOID"]=="72"
     R[p]={"cid":E[p]["cid"],"extid":E[p]["extid"],"TL":"No","adjFile":"EXT/"+E[p]["cid"]+"/TP","reserve":"10000.00","repdays":"25",

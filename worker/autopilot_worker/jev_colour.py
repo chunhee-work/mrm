@@ -77,7 +77,8 @@ def odo_from(ans: dict) -> str | None:
 
 
 def read_odometer(jev: Jev, raw: bytes, cid: str, memo: dict | None = None, key=None) -> str | None:
-    """`memo[key]` keeps the digits read for this photo: a failed yes/no check asks only the check again, never the 7 paid digit questions."""
+    """`memo[key]` keeps the digits read for this photo: when the yes/no check errors (timeout), the next read asks only the check again,
+    never the 7 paid digit questions. A check that answers "no" is a real answer and is kept as the result (no re-ask in this process)."""
     ref, assets = _asset(_small_jpg(raw))
     num = memo.get(key) if memo is not None else None
     if not num:

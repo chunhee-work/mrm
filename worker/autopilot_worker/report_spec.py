@@ -165,7 +165,7 @@ def address_set(report: dict, policy: dict) -> tuple[dict, list[str]]:
     report_city = bool(report["city"]) and report["cityGuessed"] != "state"  # a city with no state is still the report's town
     town = report if has_town(report) or report_city or not has_town(policy) or not same_state else policy
     out = {"addr": street["addr"]} | {k: town[k] for k in ADDR_KEYS if k != "addr"}
-    if town is not street:  # its city note speaks of the other source's street; the note below says where the town came from
+    if town is not street and out["cityGuessed"] == "address":  # that note speaks of the other source's street; a postcode / town guess stays
         out["cityGuessed"] = ""
     notes = []
     if street is policy:
