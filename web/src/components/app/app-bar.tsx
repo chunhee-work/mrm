@@ -81,7 +81,7 @@ function MenuLang({ lang, label, pick }: { lang: Lang; label: string; pick: (l: 
           {LANGS.map((l) => (
             <button
               key={l} type="button" lang={l === "zh" ? "zh-CN" : l} aria-label={LANG_LABEL[l]} aria-pressed={l === lang} onClick={() => pick(l)}
-              className={`flex h-11 min-w-0 flex-1 items-center justify-center rounded-[3px] border px-2 text-[14px] ${l === lang ? "border-ice bg-ice font-semibold text-bay" : "border-hair font-medium text-fg"}`}
+              className={`flex h-11 min-w-0 flex-1 items-center justify-center rounded-full border px-2 text-[14px] ${l === lang ? "border-ice bg-ice font-medium text-onice" : "border-hair2 font-medium text-fg"}`}
             >
               <span className="truncate">{MENU_LANG[l]}</span>
             </button>
@@ -202,6 +202,7 @@ function NewCaseUnlessHome({ path, blocked }: { path: string; blocked: boolean }
   const sp = useSearchParams();
   const table = isTableView(sp);
   if (path === "/dashboard" && !table) return null;
+  if (path.startsWith("/billing")) return null; // owner 2026-11-29: no New case on the Billing page
   return <NewCase onNew={path === "/cases/new"} blocked={blocked} />;
 }
 
@@ -211,7 +212,7 @@ function NewCaseUnlessHome({ path, blocked }: { path: string; blocked: boolean }
  */
 export function WideNewCase({ blocked }: { blocked: boolean }) {
   const path = usePathname();
-  if (/^\/cases\/[^/]+\/photos$/.test(path)) return null;
+  if (/^\/cases\/[^/]+\/photos$/.test(path) || path.startsWith("/billing")) return null; // owner 2026-11-29: none on Billing
   return (
     <Suspense fallback={null}>
       <WideRow path={path} blocked={blocked} />
@@ -250,7 +251,7 @@ export default function AppBar({ email, newBlocked = false, needsYou = false }: 
         </Link>
         <div className="ml-auto flex items-center gap-1.5 lg:gap-4">
           {/* the one main action is in the bar at every width: on a phone it used to sit inside the menu, two presses away */}
-          <Suspense fallback={<NewCase onNew={onNew} blocked={newBlocked} />}><NewCaseUnlessHome path={path} blocked={newBlocked} /></Suspense>
+          {!path.startsWith("/billing") && <Suspense fallback={<NewCase onNew={onNew} blocked={newBlocked} />}><NewCaseUnlessHome path={path} blocked={newBlocked} /></Suspense>}
           <MobileMenu email={email} path={path} needsYou={needsYou} />
         </div>
       </div>

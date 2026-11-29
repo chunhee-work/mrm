@@ -4,7 +4,7 @@ import { GUIDE, type GuideCopy } from "@/lib/guide-copy";
 import { Bin, Chevron, Photo, Tick, Upload } from "@/components/app/marks";
 
 type Dot = "go" | "wait" | "fail" | "later";
-const DOT: Record<Dot, string> = { go: "bg-go text-bay", wait: "bg-amber text-bay", fail: "bg-[#dc2626] text-white", later: "border border-dashed border-mute bg-panel text-mute" };
+const DOT: Record<Dot, string> = { go: "bg-go text-onice", wait: "bg-amber text-onice", fail: "bg-[#dc2626] text-white", later: "border border-dashed border-mute bg-panel text-mute" };
 
 /** A small step bar, the same colours as the real one: green tick = done, amber = waits for you, red ! = failed, grey = later. */
 function Bar({ dots, labels }: { dots: Dot[]; labels?: string[] }) {
@@ -24,8 +24,8 @@ function Bar({ dots, labels }: { dots: Dot[]; labels?: string[] }) {
   );
 }
 
-const card = "rounded-[6px] border border-hair bg-panel";
-const chip = "inline-flex items-center rounded-[4px] border border-hair2 bg-bay px-2 py-1 text-[12px] font-medium text-fg";
+const card = "rounded-[28px] bg-panel";
+const chip = "inline-flex items-center rounded-full border border-hair bg-bay px-2 py-1 text-[12px] font-medium text-fg";
 
 /** The drawing for one step: plain shapes, no screenshot, so it follows the language and the light theme. */
 function Art({ id, c }: { id: "setup" | "docs" | "photos" | "merimen" | "done"; c: GuideCopy }) {
@@ -34,7 +34,7 @@ function Art({ id, c }: { id: "setup" | "docs" | "photos" | "merimen" | "done"; 
     return (
       <div className="grid gap-2" aria-hidden="true">
         {c.setup.fields.map((f) => (
-          <div key={f} className="flex items-center justify-between rounded-[4px] border border-hair2 bg-bay px-3 py-2 text-[13px]">
+          <div key={f} className="flex items-center justify-between rounded-[12px] border border-hair bg-panel px-3.5 py-2.5 text-[13px]">
             <span className="text-mute">{f}</span>
             <span className="h-2 w-16 rounded-full bg-hair2" />
           </div>
@@ -45,7 +45,7 @@ function Art({ id, c }: { id: "setup" | "docs" | "photos" | "merimen" | "done"; 
   if (id === "docs") {
     return (
       <div className="grid gap-3" aria-hidden="true">
-        <div className="flex flex-col items-center gap-2 rounded-[4px] border border-dashed border-mute px-3 py-4 text-[13px] text-mute">
+        <div className="flex flex-col items-center gap-2 rounded-[18px] border border-dashed border-hair2 px-3 py-5 text-[13px] text-mute">
           <Upload className="h-5 w-5 text-fg" />
           {d.drop}
         </div>
@@ -58,13 +58,13 @@ function Art({ id, c }: { id: "setup" | "docs" | "photos" | "merimen" | "done"; 
       <div className="grid gap-3" aria-hidden="true">
         <div className="grid grid-cols-2 gap-2">
           {["Front Bumper", "Bonnet"].map((n) => (
-            <div key={n} className="overflow-hidden rounded-[4px] border border-hair2 bg-bay">
+            <div key={n} className="overflow-hidden rounded-[14px] bg-bay">
               <div className="flex h-16 items-center justify-center bg-panel2 text-mute"><Photo className="h-6 w-6" /></div>
               <div className="px-2 py-1.5 text-[12px] font-medium text-fg">{n}</div>
             </div>
           ))}
         </div>
-        <div className="flex items-center justify-between text-[12.5px] text-mute"><span>{d.checkNames}</span><span className="rounded-[3px] bg-fg px-3 py-1 text-[12.5px] font-semibold text-bay">{d.doneBtn}</span></div>
+        <div className="flex items-center justify-between text-[12.5px] text-mute"><span>{d.checkNames}</span><span className="rounded-full bg-ice px-3.5 py-1 text-[12.5px] font-medium text-onice">{d.doneBtn}</span></div>
       </div>
     );
   }
@@ -72,8 +72,8 @@ function Art({ id, c }: { id: "setup" | "docs" | "photos" | "merimen" | "done"; 
     return (
       <div className="grid gap-1.5 text-[13px]" aria-hidden="true">
         {[d.signIn, d.parts, d.upload].map((s, i) => (
-          <div key={s} className="flex items-center gap-2 rounded-[4px] border border-hair2 bg-bay px-3 py-2">
-            <span className={`flex h-5 w-5 items-center justify-center rounded-full ${i < 2 ? "bg-go text-bay" : "border border-dashed border-mute text-mute"}`}>{i < 2 ? <Tick className="h-3 w-3" /> : <span className="text-[10px]">…</span>}</span>
+          <div key={s} className="flex items-center gap-2 rounded-[14px] bg-bay px-3.5 py-2.5">
+            <span className={`flex h-5 w-5 items-center justify-center rounded-full ${i < 2 ? "bg-go text-onice" : "border border-dashed border-mute text-mute"}`}>{i < 2 ? <Tick className="h-3 w-3" /> : <span className="text-[10px]">…</span>}</span>
             {s}
           </div>
         ))}
@@ -82,7 +82,7 @@ function Art({ id, c }: { id: "setup" | "docs" | "photos" | "merimen" | "done"; 
   }
   return (
     <div className="flex flex-col items-center gap-2 py-3" aria-hidden="true">
-      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-go text-bay"><Tick className="h-6 w-6" /></span>
+      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-go text-onice"><Tick className="h-6 w-6" /></span>
       <span className="text-[14px] font-semibold text-fg">{d.finished}</span>
     </div>
   );
@@ -94,11 +94,11 @@ function Lines({ lines }: { lines: string[] }) {
 
 function Block({ tag, name, lines, art, id, stack }: { tag?: string; name: string; lines: string[]; art?: React.ReactNode; id?: string; stack?: boolean }) {
   return (
-    <section id={id} className={`${card} grid content-start gap-5 p-5 sm:p-6 ${art && !stack ? "sm:grid-cols-[1fr_minmax(0,260px)] sm:items-center" : ""}`}>
+    <section id={id} className={`${card} grid content-start gap-5 p-5 sm:p-7 ${art && !stack ? "sm:grid-cols-[1fr_minmax(0,260px)] sm:items-center" : ""}`}>
       <div className="grid gap-3">
         <div>
           {tag && <div className="label mb-1">{tag}</div>}
-          <h2 className="text-[20px] font-semibold leading-tight text-fg">{name}</h2>
+          <h2 className="font-display text-[21px] font-semibold leading-tight tracking-tight text-fg">{name}</h2>
         </div>
         <Lines lines={lines} />
       </div>
@@ -114,11 +114,11 @@ export default function Guide({ lang }: { lang: Lang }) {
   return (
     <div className="wrap py-8 lg:py-12" data-testid="how-it-works"><div className="mx-auto w-full max-w-[760px]">
       <header className="mb-8 sm:text-center">
-        <h1 className="display-2 text-[30px] text-fg lg:text-[36px]">{c.title}</h1>
+        <h1 className="display-2 font-display font-semibold tracking-tight text-[32px] text-fg lg:text-[40px]">{c.title}</h1>
         <p className="mt-2 text-[16px] text-mute">{c.lead}</p>
       </header>
 
-      <div className={`${card} mb-6 px-4 py-5 sm:px-8`} role="img" aria-label={c.stepsLabel}>
+      <div className={`${card} mb-6 px-4 py-6 sm:px-8`} role="img" aria-label={c.stepsLabel}>
         <Bar dots={["go", "go", "wait", "later"]} labels={names} />
       </div>
 
@@ -135,11 +135,11 @@ export default function Guide({ lang }: { lang: Lang }) {
           id="list" name={c.list.name} lines={c.list.lines}
           art={
             <div className="grid gap-3" aria-hidden="true">
-              <div className="rounded-[4px] border border-hair2 bg-bay p-3">
+              <div className="rounded-[18px] bg-bay p-3.5">
                 <div className="mb-2 flex items-center justify-between text-[13px] font-semibold text-fg"><span>WXY 1234</span><Chevron className="text-mute" /></div>
                 <Bar dots={["go", "wait", "later", "later"]} />
               </div>
-              <div className="rounded-[4px] border border-hair2 bg-bay p-3">
+              <div className="rounded-[18px] bg-bay p-3.5">
                 <div className="mb-2 flex items-center justify-between text-[13px] font-semibold text-fg"><span>VBB 5678</span><Chevron className="text-mute" /></div>
                 <Bar dots={["go", "go", "go", "fail"]} />
               </div>
@@ -151,7 +151,7 @@ export default function Guide({ lang }: { lang: Lang }) {
         />
 
         <div className="grid gap-5 sm:grid-cols-2">
-          <Block name={c.credits.name} lines={c.credits.lines} id="credits" stack art={<div className="rounded-[4px] border border-hair2 bg-bay px-3 py-2.5 text-[14px] font-semibold text-fg" aria-hidden="true">{c.credits.unit}</div>} />
+          <Block name={c.credits.name} lines={c.credits.lines} id="credits" stack art={<div className="rounded-[14px] bg-bay px-3.5 py-2.5 text-[14px] font-semibold text-fg" aria-hidden="true">{c.credits.unit}</div>} />
           <Block name={c.remove.name} lines={c.remove.lines} id="remove" stack art={<div className="flex items-center gap-2 text-mute" aria-hidden="true"><Bin className="h-5 w-5" /><span className="text-[13px]">{c.draw.days}</span></div>} />
         </div>
       </div>

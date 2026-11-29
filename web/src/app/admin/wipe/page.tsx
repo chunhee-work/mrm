@@ -33,15 +33,15 @@ export default async function WipePage({ searchParams }: { searchParams: Sp }) {
             <p className="text-[15px]">The account is now empty and still there: {int(Number(one(sp.cases)))} cases and {int(Number(one(sp.files)))} stored files erased.{Number(one(sp.left)) ? ` ${int(Number(one(sp.left)))} files uploaded during the wipe were not removed. Run the white-out again to remove them.` : ""}</p>
           </Card>
         ) : null}
-        {err && WHY[err] ? <p role="alert" className="rounded-[4px] border border-amber bg-ambertint p-3 text-[14px] text-fg">{WHY[err]}</p> : null}
+        {err && WHY[err] ? <p role="alert" className="rounded-[18px] bg-ambertint px-4 py-3 text-[14px] text-fg">{WHY[err]}</p> : null}
         <Card title="Which user?" info="White out = empty the account but keep the user's sign-in. Empties: the saved Merimen username and password, manager, adjuster, workshops, every case with its files and photos, and the Merimen connection data. The account itself stays: email, password, sign-in and credit balance. This cannot be undone.">
           <form method="GET" className="flex gap-2">
-            <input name="email" type="email" required defaultValue={email} placeholder="user@example.com" aria-label="User email" className="h-10 min-w-0 flex-1 rounded-[3px] border border-hair bg-panel px-3 text-[15px]" />
-            <button type="submit" className="h-10 rounded-[3px] bg-ice px-4 text-[14px] font-medium text-bay">Check</button>
+            <input name="email" type="email" required defaultValue={email} placeholder="user@example.com" aria-label="User email" className="h-10 min-w-0 flex-1 rounded-[12px] border border-hair2 bg-panel px-3 text-[15px]" />
+            <button type="submit" className="h-10 rounded-full bg-ice px-5 text-[14px] font-medium text-onice hover:bg-icehi">Check</button>
           </form>
         </Card>
-        {email && p && !p.ok ? <p role="alert" className="rounded-[4px] border border-amber bg-ambertint p-3 text-[14px] text-fg">{WHY[p.reason]}</p> : null}
-        {email && !p ? <p role="alert" className="rounded-[4px] border border-amber bg-ambertint p-3 text-[14px] text-fg">Could not check this email (database or storage did not answer). Try again in a moment.</p> : null}
+        {email && p && !p.ok ? <p role="alert" className="rounded-[18px] bg-ambertint px-4 py-3 text-[14px] text-fg">{WHY[p.reason]}</p> : null}
+        {email && !p ? <p role="alert" className="rounded-[18px] bg-ambertint px-4 py-3 text-[14px] text-fg">Could not check this email (database or storage did not answer). Try again in a moment.</p> : null}
         {p && p.ok ? (
           <Card title={`Will be emptied: ${p.name || p.email}`}>
             <Table rowKey={(r) => r.k} rows={rowsOf(p.counts)} empty="" cols={[{ label: "What", cell: (r) => r.k }, { label: "How many", cell: (r) => r.v, right: true }]} />
@@ -53,8 +53,8 @@ export default async function WipePage({ searchParams }: { searchParams: Sp }) {
             <form action={wipeAction} className="mt-4 grid gap-2">
               <input type="hidden" name="email" value={p.email} />
               <label className="text-[14px] font-medium" htmlFor="confirm">Type <span className="num">{p.email}</span> again (not case-sensitive) to white out this account</label>
-              <input id="confirm" name="confirm" type="email" required autoComplete="off" placeholder={p.email} className="h-10 rounded-[3px] border border-hair bg-panel px-3 text-[15px]" />
-              <button type="submit" className="h-11 rounded-[3px] bg-amber px-4 text-[15px] font-semibold text-bay">White out, no undo</button>
+              <input id="confirm" name="confirm" type="email" required autoComplete="off" placeholder={p.email} className="h-10 rounded-[12px] border border-hair2 bg-panel px-3 text-[15px]" />
+              <button type="submit" className="h-11 rounded-full bg-amber px-5 text-[15px] font-semibold text-onice">White out, no undo</button>
             </form>
           </Card>
         ) : null}

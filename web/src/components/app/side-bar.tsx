@@ -50,7 +50,7 @@ function Account({ name, email, credits, thin }: { name: string; email: string; 
   }, [open]);
   const who = name.trim() || email;
   const initials = (who.split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((w) => Array.from(w)[0]).join("") || "?").toUpperCase();
-  const menuItem = "flex h-10 w-full items-center gap-3 rounded-[3px] px-3 text-left text-[14.5px] font-medium transition-colors duration-150 hover:bg-panel2";
+  const menuItem = "flex h-10 w-full items-center gap-3 rounded-[12px] px-3 text-left text-[14.5px] font-medium transition-colors duration-150 hover:bg-panel2";
   const [langOpen, setLangOpen] = useState(false);
   const router = useRouter();
   function pickLang(l: Lang) {
@@ -62,7 +62,7 @@ function Account({ name, email, credits, thin }: { name: string; email: string; 
   return (
     <div ref={ref} className={`relative border-t border-hair ${thin ? "p-2.5" : "p-2"}`} data-testid="side-account">
       {open && (
-        <div id="account-menu" role="menu" aria-label={email} onKeyDown={(e) => { if (e.key === "Tab") setOpen(false); }} className={`absolute bottom-[calc(100%+4px)] z-50 rounded-[4px] border border-hair bg-panel p-1 shadow-xl ${thin ? "left-2 w-[240px]" : "inset-x-2"}`}>
+        <div id="account-menu" role="menu" aria-label={email} onKeyDown={(e) => { if (e.key === "Tab") setOpen(false); }} className={`absolute bottom-[calc(100%+4px)] z-50 rounded-[20px] bg-panel p-1.5 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.12)] ring-1 ring-hairsoft ${thin ? "left-2 w-[240px]" : "inset-x-2"}`}>
           <p className="truncate px-3 pb-1 pt-2 text-[12.5px] text-mute">{email}</p>
           <Link href="/settings" role="menuitem" onClick={() => setOpen(false)} className={`${menuItem} text-fg`}><Gear className="shrink-0 text-mute" />{t("nav.settings")}</Link>
           <button type="button" role="menuitem" aria-expanded={langOpen} onClick={() => setLangOpen((v) => !v)} className={`${menuItem} text-fg`} data-testid="side-lang">
@@ -71,18 +71,18 @@ function Account({ name, email, credits, thin }: { name: string; email: string; 
           {langOpen && (
             <div className="pb-1 pl-9" role="group" aria-label={t("lang.label")}>
               {/* three quiet rows, a tick on the one in use (owner 2026-11-27: the three big buttons looked massive) */}
-              {LANGS.map((l) => <button key={l} type="button" lang={l === "zh" ? "zh-CN" : l} aria-pressed={l === lang} onClick={() => pickLang(l)} className={`flex h-8 w-full items-center justify-between rounded-[3px] px-3 text-left text-[13.5px] hover:bg-panel2 ${l === lang ? "font-semibold text-fg" : "text-mute"}`}>{MENU_LANG[l]}{l === lang && <Tick className="h-3.5 w-3.5" />}</button>)}
+              {LANGS.map((l) => <button key={l} type="button" lang={l === "zh" ? "zh-CN" : l} aria-pressed={l === lang} onClick={() => pickLang(l)} className={`flex h-8 w-full items-center justify-between rounded-[10px] px-3 text-left text-[13.5px] hover:bg-panel2 ${l === lang ? "font-semibold text-fg" : "text-mute"}`}>{MENU_LANG[l]}{l === lang && <Tick className="h-3.5 w-3.5" />}</button>)}
             </div>
           )}
           <Link href="/how-it-works" role="menuitem" onClick={() => setOpen(false)} className={`${menuItem} text-fg`} data-testid="side-how"><Icon d={HOW} />{t("side.how")}</Link>
           <a href={whatsappHref()} target="_blank" rel="noopener noreferrer" role="menuitem" onClick={() => setOpen(false)} className={`${menuItem} text-fg`}><Icon d={HELP} /><span className="flex-1">{t("side.help")}</span><Icon d={OUT} /></a>
-          <div className="my-1 border-t border-hair" />
+          <div className="my-1 border-t border-hairsoft" />
           <button type="button" role="menuitem" disabled={busy} onClick={() => { setBusy(true); setOutErr(null); void logOut().then((why) => { if (why) { setBusy(false); setOutErr(why); } }); }} className={`${menuItem} text-[#dc2626] disabled:opacity-55`} data-testid="side-logout"><Exit className="shrink-0" />{t("nav.logout")}</button>
           {outErr && <p role="alert" className="field-error px-3 py-2" data-testid="side-logout-error">{t(outErr)}</p>}
         </div>
       )}
       <button ref={trigger} type="button" aria-haspopup="menu" aria-expanded={open} aria-controls="account-menu" onClick={() => setOpen((v) => !v)} onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); } }} aria-label={thin ? `${who}${credits != null ? ` · ${credits}` : ""}` : undefined}
-        className={`flex w-full items-center gap-3 rounded-[4px] py-2 text-left transition-colors duration-150 hover:bg-panel2 ${thin ? "justify-center px-0" : "px-2.5"}`}>
+        className={`flex w-full items-center gap-3 rounded-[14px] py-2 text-left transition-colors duration-150 hover:bg-panel2 ${thin ? "justify-center px-0" : "px-2.5"}`}>
         <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-fg text-[12px] font-bold text-panel">{initials}</span>
         {!thin && <span className="min-w-0 flex-1 leading-tight">
           <span className="block truncate text-[15px] font-medium text-fg">{who}</span>
@@ -126,7 +126,7 @@ export default function SideBar({ email, name, credits: credits0, cred: cred0, c
   }
   const view = path === "/dashboard" ? sp.get("view") : null;
   const item = (here: boolean) =>
-    `relative flex h-10 items-center gap-3 rounded-[4px] text-[15px] transition-colors duration-150 ${thin ? "justify-center px-0" : "px-3"} ${here ? "bg-panel2 font-semibold text-fg" : "font-medium text-fg/80 hover:bg-panel2 hover:text-fg"}`;
+    `relative flex h-10 items-center gap-3 rounded-[12px] text-[15px] transition-colors duration-150 ${thin ? "justify-center px-0" : "px-3"} ${here ? "bg-panel2 font-semibold text-fg" : "font-medium text-fg/80 hover:bg-panel2 hover:text-fg"}`;
   const label = (text: string) => (thin ? <span className="sr-only">{text}</span> : <span className="min-w-0 flex-1 truncate">{text}</span>);
   // amber only while the details are not saved (owner 2026-11-27): a login check result never keeps it on; /details shows that
   const dot = cred ? (!cred.complete ? "bg-amber" : "") : "";
@@ -147,7 +147,7 @@ export default function SideBar({ email, name, credits: credits0, cred: cred0, c
             ? <button type="button" onClick={fold} aria-label={t("side.open")} title={t("side.open")} aria-expanded={false} className="rounded-full" data-testid="side-fold"><BrandMark size={30} /></button>
             : <Link href="/dashboard" aria-label={t("nav.cases")} className="flex h-9 items-center"><Brand small /></Link>}
           {!thin && <button type="button" onClick={fold} aria-label={t("side.close")} title={t("side.close")} aria-expanded
-            className="flex h-9 w-9 items-center justify-center rounded-[4px] text-mute transition-colors hover:bg-panel2 hover:text-fg" data-testid="side-fold"><Icon d={FOLD} /></button>}
+            className="flex h-9 w-9 items-center justify-center rounded-full text-mute transition-colors hover:bg-panel2 hover:text-fg" data-testid="side-fold"><Icon d={FOLD} /></button>}
         </div>
         <nav aria-label={t("nav.menu")} className="grid gap-0.5">
           {links.map((l) => (

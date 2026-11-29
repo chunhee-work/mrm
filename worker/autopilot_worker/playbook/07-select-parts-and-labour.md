@@ -175,6 +175,8 @@ The most error-prone step. Read this whole file before every case. Step 2 = sele
 - ⭐ **Air-cond gas (Normal), Air cond system checking and Radiator coolant ONLY when Radiator / A/C Condenser is in Select Parts** (user 2026-10-30). A front hit without Radiator/Condenser gets none of the three. checkall flags `AIRCON MISC`.
 - Suspension or wheel parts → add Road test, Road wheel alignment, Road wheel balancing. [labour-reference-sinar-batch]
 - ⭐ **A damaged tyre is a Misc tick, never a part row** (owner 2026-11-29, NCH5773): photo "Rear Tyre LH" → Misc "Tyre LH, rear" (Front Tyre RH → "Tyre RH, front"), priced 350.00 in step 10 (playbook 08). The two-way check counts the tick as covering the photo. "Tyre Tread Depth / Brand / Size" photos are evidence only. If Merimen lists no such Misc line, the photo stays a missing part and the case stops for a person.
+- ⭐ **Hit in two or more areas (rear + side, front + side, front + rear): tick the sets of EVERY hit area together, no duplicates** (user 2026-11-29). The side part adds no number plate; the air-cond rule still applies. Say "misc: rear + side combined" in the report.
+- Worker (NCH5773 2026-11-29): the website worker ticks the misc set of every hit area from the final photo names (rear / front / side sets, Air-cond lines only with Radiator or Condenser, Road test + alignment + balancing with any wheel or suspension part), only lines Merimen lists, in the same save as the parts. Before this it ticked only the Tyre line.
 - `labourfill.mjs` (08) adds misc/labour by 5 nearest past cases; it skips labour/misc if the case already has ticks. [labour-n-r-selection]
 
 ## Save my own choice (for learning)

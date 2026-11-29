@@ -50,9 +50,9 @@ const canRetry = (p: Photo) => p.state === "failed" && !p.finalName && p.error !
  * is bold and 15.5px; "n changed" is a soft round label, never a black block.
  */
 const TAB = {
-  base: "flex h-10 shrink-0 items-center gap-2 rounded-[5px] px-3.5 font-mono text-[15.5px] font-bold tracking-[0.06em] transition-colors duration-150",
-  here: "bg-ice text-bay",
-  rest: "bg-panel text-fg ring-1 ring-inset ring-hair2 hover:bg-panel2",
+  base: "flex h-10 shrink-0 items-center gap-2 rounded-full px-4 font-mono text-[15.5px] font-bold tracking-[0.06em] transition-colors duration-150",
+  here: "bg-ice text-onice",
+  rest: "bg-panel text-fg ring-1 ring-inset ring-hair2 hover:ring-fg",
   badge: "rounded-full px-2 py-[3px] font-sans text-[11.5px] font-semibold leading-none tracking-normal",
 };
 
@@ -899,7 +899,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   const noBar = "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
   // the changed count of this case is live; the other cases show what the page was opened with
   const tabEdited = (x: DeskTab) => (x.id === caseId && n ? n.edited : x.edited);
-  const stepBtn = "flex h-9 w-8 shrink-0 items-center justify-center rounded-[3px] text-mute transition-colors duration-150 hover:bg-panel2 hover:text-fg disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent";
+  const stepBtn = "flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-mute transition-colors duration-150 hover:bg-panel2 hover:text-fg disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent";
   const prev = <button type="button" className={stepBtn} aria-label={t("prevCase")} disabled={tabIndex <= 0} onClick={() => goCase(-1)}><Chevron className="rotate-90" /></button>;
   const next = <button type="button" className={stepBtn} aria-label={t("nextCase")} disabled={tabIndex < 0 || tabIndex >= tabs.length - 1} onClick={() => goCase(1)}><Chevron className="-rotate-90" /></button>;
   const doneCount = tabs.filter((x) => x.done).length;
@@ -907,8 +907,8 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
     <button
       type="button" data-testid="done-btn" disabled={!st} onClick={() => void pressDone()} aria-pressed={!!st?.done}
       title={st?.done ? t("doneUndo") : blocked ?? t("doneHint")}
-      className={`flex h-12 shrink-0 items-center justify-center gap-2 rounded-[4px] px-5 text-[16px] font-bold leading-none outline-offset-2 transition-[background-color,transform] duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-scan active:translate-y-px max-sm:h-14 max-sm:w-full max-sm:text-[17px] ${
-        st?.done ? "bg-go text-bay" : "bg-ice text-bay hover:bg-icehi"
+      className={`flex h-12 shrink-0 items-center justify-center gap-2 rounded-full px-6 text-[16px] font-medium leading-none outline-offset-2 transition-[background-color,transform] duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-scan active:translate-y-px max-sm:h-14 max-sm:w-full max-sm:text-[17px] ${
+        st?.done ? "bg-go text-onice" : "bg-ice text-onice hover:bg-icehi"
       }`}
     >
       {st?.done && <Tick className="h-4 w-4" />}
@@ -916,7 +916,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
       {!embedded && <span className={`text-[12px] font-medium tracking-normal ${st?.done ? "opacity-90" : "opacity-70"}`} data-testid="done-count">{t("doneCount", { d: doneCount, n: tabs.length })}</span>}
     </button>
   );
-  const quiet = "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[3px] px-3 text-[13.5px] font-semibold text-fg transition-colors duration-150 hover:bg-panel2 disabled:opacity-40";
+  const quiet = "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-hair2 px-3.5 text-[13.5px] font-medium text-fg transition-colors duration-150 hover:border-fg disabled:opacity-40";
   const addBtn = (
     <>
       <input
@@ -931,14 +931,14 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   const soft = (f: Filter, label: string, count: number | null, hot: boolean) => (
     <button
       key={f} type="button" aria-pressed={filter === f} onClick={() => pickFilter(f)}
-      className={`flex h-8 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[3px] px-3 text-[13px] font-semibold transition-colors duration-150 sm:flex-none ${filter === f ? "bg-panel text-fg shadow-[0_1px_2px_rgba(10,14,19,0.14)]" : "text-mute hover:text-fg"}`}
+      className={`flex h-8 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[13px] font-semibold transition-colors duration-150 sm:flex-none ${filter === f ? "bg-panel text-fg ring-1 ring-hairsoft" : "text-mute hover:text-fg"}`}
     >
       {label}
       {count != null && <span className={`font-mono text-[12px] font-normal ${hot ? "text-amber" : "text-mute"}`}>{count}</span>}
     </button>
   );
   const filterSoft = (
-    <div role="group" aria-label={t("filter")} className="flex min-w-0 rounded-[4px] bg-panel2 p-0.5 max-sm:flex-1" data-testid="desk-filter">
+    <div role="group" aria-label={t("filter")} className="flex min-w-0 rounded-full bg-panel2 p-0.5 max-sm:flex-1" data-testid="desk-filter">
       {soft("all", t("f.all"), n?.total ?? null, false)}
       {soft("confirm", t("f.confirm"), nUi?.confirm ?? null, !!nUi?.confirm)}
       {soft("edited", t("f.edited"), n?.edited ?? null, false)}
@@ -959,16 +959,16 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
       {st?.extras.map((e) => <ExtraChip key={e.id} e={e} onRemove={removeExtra} t={t} />)}
       <button
         type="button" disabled={!st} onClick={() => setPalette(true)}
-        className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[3px] px-2 text-[13px] font-semibold text-fg transition-colors duration-150 hover:bg-panel2 disabled:opacity-40"
+        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium text-link transition-colors duration-150 hover:bg-icetint disabled:opacity-40"
       >
         <Plus className="h-3 w-3" />{t("addPart")}
-        <kbd className="ml-1 hidden rounded-[2px] border border-hair px-1 font-mono text-[10.5px] font-normal text-mute lg:inline">A</kbd>
+        <kbd className="ml-1 hidden rounded-full border border-hair px-1.5 font-mono text-[10.5px] font-normal text-mute lg:inline">A</kbd>
       </button>
       {/* what "Add part" is for, on a mouse over (or a tap / the keyboard focus) on the ? (owner 2026-11-29) */}
       <span className="group relative inline-flex shrink-0">
         <button type="button" aria-label={t("addPartHelp")} data-testid="add-part-help"
           className="grid h-6 w-6 place-items-center rounded-full border border-hair text-[12px] font-bold leading-none text-mute transition-colors duration-150 hover:border-fg hover:text-fg focus-visible:border-fg focus-visible:text-fg">?</button>
-        <span role="tooltip" className="pointer-events-none invisible absolute left-1/2 top-full z-50 mt-2 w-[min(300px,80vw)] -translate-x-1/2 rounded-[4px] bg-fg px-3 py-2 text-[13px] font-normal leading-snug text-bay opacity-0 shadow-lg transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100">{t("addPartHelp")}</span>
+        <span role="tooltip" className="pointer-events-none invisible absolute left-1/2 top-full z-50 mt-2 w-[min(300px,80vw)] -translate-x-1/2 rounded-[14px] bg-panel px-3.5 py-2.5 text-[13px] font-normal leading-snug text-fg opacity-0 ring-1 ring-hairsoft shadow-[0_12px_32px_-12px_rgba(0,0,0,0.12)] transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100">{t("addPartHelp")}</span>
       </span>
     </div>
   );
@@ -978,14 +978,14 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
     <div ref={headRef} className={`shrink-0 pb-2.5 pt-2.5 max-sm:pb-2 max-sm:pt-2 ${embedded ? "sticky top-[60px] z-30 bg-panel lg:top-0 [[data-desk-scroll]_&]:top-0" : ""}`} data-testid="desk-head">
       <div className="wrap max-sm:px-3">
         {st && !embedded && <div className="mb-2"><CaseSteps caseId={caseId} status={st.status} photos={st.photos.length} photosDone={st.done} here="photos" hint={false} /></div>}
-        <div className="rounded-[6px] bg-panel shadow-[0_1px_2px_rgba(10,14,19,0.06),0_10px_28px_-14px_rgba(10,14,19,0.22)] ring-1 ring-hair">
-          {!embedded && <div className="flex items-center gap-1.5 border-b border-hair px-2.5 py-1.5">
+        <div className={`rounded-[28px] bg-panel ${embedded ? "ring-1 ring-hairsoft" : ""}`}>
+          {!embedded && <div className="flex items-center gap-1.5 border-b border-hair px-4 py-2.5">
             {prev}
             <nav ref={tabStrip} aria-label={t("cases")} className={`flex min-w-0 flex-1 gap-1.5 overflow-x-auto p-0.5 ${noBar}`}>
               {tabs.map((x) => {
                 const here = x.id === caseId;
                 // on the black plate the small words are white at 70%, on a white one they are grey
-                const sub = here ? "text-bay/70" : "text-mute";
+                const sub = here ? "text-onice/70" : "text-mute";
                 return (
                   <button
                     key={x.id} type="button" aria-current={here ? "true" : undefined} onClick={() => switchCase(x.id)}
@@ -993,9 +993,9 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
                   >
                     {x.plate}
                     {x.dup && <span className={`font-sans text-[12px] font-normal tracking-normal ${sub} ${here ? "max-sm:hidden" : ""}`} suppressHydrationWarning>{whenOf(x.at, lang)}</span>}
-                    {tabEdited(x) > 0 && <span className={`${TAB.badge} ${here ? "bg-bay/20 text-bay" : "bg-panel2 text-fg"}`} data-testid="tab-edited">{t("tabEdited", { n: tabEdited(x) })}</span>}
+                    {tabEdited(x) > 0 && <span className={`${TAB.badge} ${here ? "bg-bay/20 text-onice" : "bg-panel2 text-fg"}`} data-testid="tab-edited">{t("tabEdited", { n: tabEdited(x) })}</span>}
                     {x.done
-                      ? <Tick className={`h-4 w-4 ${here ? "text-bay" : "text-go"}`} />
+                      ? <Tick className={`h-4 w-4 ${here ? "text-onice" : "text-go"}`} />
                       : <span className={`font-sans text-[12.5px] font-normal tracking-normal ${sub}`}>{x.photos}</span>}
                   </button>
                 );
@@ -1005,8 +1005,8 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
           </div>}
           {/* inside a line of the first page: ONE line, the number of photos, the parts with no photo and 完成 (owner 2026-11-28: no To confirm / Edited, no Add photos) */}
           {embedded ? (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-1.5 lg:px-5" data-testid="desk-bar">
-              <div role="group" aria-label={t("filter")} className="flex shrink-0 rounded-[4px] bg-panel2 p-0.5" data-testid="desk-filter">{soft("all", t("f.all"), n?.total ?? null, false)}</div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-2.5 lg:px-6" data-testid="desk-bar">
+              <div role="group" aria-label={t("filter")} className="flex shrink-0 rounded-full bg-panel2 p-0.5" data-testid="desk-filter">{soft("all", t("f.all"), n?.total ?? null, false)}</div>
               {/* the case's documents (police report, insurance papers), beside the photos: given by the first page */}
               {barExtra}
               <div className="min-w-0 flex-1 max-sm:[&>div]:flex-wrap max-sm:[&>div]:overflow-visible">{extrasRow}</div>
@@ -1016,15 +1016,15 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
             </div>
           ) : <>
           {/* one row: the case, the filter with its three numbers, add photos, and 完成 at the right end (a phone gets 完成 as a bar along the bottom edge, R3-B03) */}
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-1.5 lg:px-5">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-2.5 lg:px-6">
             {/* inside a line of the first page the line already shows the vehicle no. and the car */}
             {!embedded && <div className="min-w-0 sm:max-w-[320px]">{title}</div>}
             <div className="flex min-w-0 items-center gap-2 max-sm:w-full sm:ml-auto">
               {filterSoft}{addBtn}
             </div>
-            <div className={embedded ? "max-sm:w-full" : "max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-40 max-sm:border-t max-sm:border-hair max-sm:bg-panel max-sm:p-2.5 max-sm:pb-[calc(10px+env(safe-area-inset-bottom))] max-sm:shadow-[0_-8px_20px_-12px_rgba(10,14,19,0.35)]"} data-testid="done-wrap">{doneBtn}</div>
+            <div className={embedded ? "max-sm:w-full" : "max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-40 max-sm:border-t max-sm:border-hair max-sm:bg-panel max-sm:p-2.5 max-sm:pb-[calc(10px+env(safe-area-inset-bottom))]"} data-testid="done-wrap">{doneBtn}</div>
           </div>
-          <div className="border-t border-hair px-4 py-1.5 max-sm:py-1 lg:px-5">{extrasRow}</div>
+          <div className="border-t border-hair px-5 py-2 max-sm:py-1.5 lg:px-6">{extrasRow}</div>
           </>}
         </div>
       </div>
@@ -1054,8 +1054,8 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
           <div className="wrap pb-2.5 max-sm:px-3 max-sm:pb-1" role="status" data-testid="naming-line">
             <div className="flex items-center gap-3">
               <span className="shrink-0 font-mono text-[12.5px] text-ice">{t("naming", { n: n.naming })}</span>
-              <span className="h-[2px] min-w-0 flex-1 overflow-hidden bg-hair" aria-hidden="true">
-                <span className="block h-full bg-ice transition-[width] duration-500" style={{ width: `${Math.round(((n.total - n.naming) / Math.max(1, n.total)) * 100)}%` }} />
+              <span className="h-[3px] min-w-0 flex-1 overflow-hidden rounded-full bg-hairsoft" aria-hidden="true">
+                <span className="block h-full rounded-full bg-ice transition-[width] duration-500" style={{ width: `${Math.round(((n.total - n.naming) / Math.max(1, n.total)) * 100)}%` }} />
               </span>
               <span className="num shrink-0 font-mono text-[12.5px] text-mute">{n.total - n.naming}/{n.total}</span>
             </div>
@@ -1073,16 +1073,16 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
         ) : !st ? (
           <div className="wrap grid grid-cols-2 gap-2 py-3 max-sm:px-3 sm:gap-4 sm:py-4" aria-busy="true">
             {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="overflow-hidden rounded-[3px] border border-hair bg-panel">
+              <div key={i} className="overflow-hidden rounded-[18px] bg-panel">
                 <div className="aspect-[4/3] bg-panel2 motion-safe:animate-pulse" />
-                <div className="p-3"><div className="h-12 rounded-[3px] bg-panel2 motion-safe:animate-pulse" /></div>
+                <div className="p-3"><div className="h-12 rounded-[12px] bg-panel2 motion-safe:animate-pulse" /></div>
               </div>
             ))}
           </div>
         ) : st.photos.length === 0 ? (
           <div className="wrap flex flex-col items-center px-4 py-14 text-center lg:py-20">
             <span className="text-ice"><UploadArt size={64} /></span>
-            <h2 className="display-3 mt-5 text-[20px] text-fg">{t("empty.title")}</h2>
+            <h2 className="display-3 mt-5 text-[22px] tracking-tight text-fg">{t("empty.title")}</h2>
             <p className="mt-2 max-w-[44ch] text-[15px] leading-relaxed text-mute">{t("empty.body")}</p>
             <button type="button" disabled={!!up} onClick={() => fileInput.current?.click()} className="btn-primary mt-6">
               <Plus />{up ? t("uploading", { done: up.done, total: up.total }) : t("addPhotos")}
@@ -1104,9 +1104,9 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
               />
             ))}
             {/* the end of a long list: Done is here too, with what it does, so nobody has to scroll back up (owner 2026-11-27) */}
-            <div className={`col-span-2 mt-2 flex flex-wrap items-center justify-between gap-4 rounded-[4px] border border-hair bg-panel px-4 py-4 ${embedded ? "" : "max-sm:mb-16"}`} data-testid="finish-card">
+            <div className={`col-span-2 mt-2 flex flex-wrap items-center justify-between gap-4 rounded-[28px] bg-panel px-5 py-5 sm:px-7 ${embedded ? "border border-hair" : "max-sm:mb-16"}`} data-testid="finish-card">
               <p className="min-w-0 flex-1 text-[14.5px] text-fg [text-wrap:pretty]">{n && n.naming > 0 && !st.done ? t("block.naming", { n: n.naming }) : st.done ? t(st.status === "phase_b" ? "finish.done" : st.status === "pending_doc" ? "finish.doneDocs" : st.status === "done" || st.status === "checking" ? "finish.doneOnly" : "finish.doneLater") : n && n.unnamed > 0 ? t("finish.unnamed", { n: n.unnamed }) : n && n.confirm > 0 ? t("finish.todo", { n: n.confirm }) : t("finish.ready")}</p>
-              <button type="button" data-testid="done-btn-end" aria-pressed={st.done} title={st.done ? t("doneUndo") : undefined} onClick={() => void pressDone()} className={`flex h-12 items-center justify-center gap-2 rounded-[4px] px-5 text-[16px] font-bold leading-none max-sm:w-full ${st.done ? "bg-go text-bay" : "bg-ice text-bay hover:bg-icehi"}`}>
+              <button type="button" data-testid="done-btn-end" aria-pressed={st.done} title={st.done ? t("doneUndo") : undefined} onClick={() => void pressDone()} className={`flex h-12 items-center justify-center gap-2 rounded-full px-6 text-[16px] font-medium leading-none max-sm:w-full ${st.done ? "bg-go text-onice" : "bg-ice text-onice hover:bg-icehi"}`}>
                 {st.done && <Tick className="h-4 w-4" />}{st.done ? t("doneOn") : t("doneBtn", { plate: st.plate || "" })}
               </button>
               {st.done && !embedded && <a href={`/cases/${caseId}`} data-testid="finish-next" className="btn-primary max-sm:w-full">{t("finish.next")}</a>}
@@ -1128,10 +1128,10 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
 
       <div aria-live="polite" className={`pointer-events-none fixed inset-x-0 z-[60] flex justify-center px-4 sm:bottom-[calc(16px+env(safe-area-inset-bottom))] ${embedded ? "bottom-[calc(16px+env(safe-area-inset-bottom))]" : "bottom-[calc(96px+env(safe-area-inset-bottom))]"}`}>
         {toast && (
-          <div key={toast.key} className="flex max-w-[560px] items-center rounded-[3px] border border-hair bg-fg px-4 py-2.5 text-[14px] font-medium leading-snug text-bay shadow-[0_12px_24px_-12px_rgba(0,0,0,0.8)] motion-safe:animate-[deskrise_0.18s_ease-out]">
+          <div key={toast.key} className="flex max-w-[560px] items-center rounded-[20px] bg-panel px-5 py-3 text-[14px] font-medium leading-snug text-fg ring-1 ring-hairsoft shadow-[0_12px_32px_-12px_rgba(0,0,0,0.12)] motion-safe:animate-[deskrise_0.18s_ease-out]">
             <span>{toast.msg}</span>
             {toast.action && (
-              <button type="button" data-testid="toast-action" onClick={toast.action.run} className="pointer-events-auto ml-4 rounded-[2px] border border-bay/40 px-2.5 py-1 text-[13px] font-bold uppercase tracking-wide hover:bg-bay/10">
+              <button type="button" data-testid="toast-action" onClick={toast.action.run} className="pointer-events-auto ml-4 rounded-full border border-hair2 px-3.5 py-1 text-[13px] font-medium text-fg hover:border-fg">
                 {toast.action.label}
               </button>
             )}

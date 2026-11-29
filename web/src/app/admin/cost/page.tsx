@@ -34,7 +34,7 @@ export default async function Cost({ searchParams }: { searchParams: Sp }) {
   return (
     <Shell current="cost" scope={scope} title={<>Cost <span className="ml-1 font-sans text-[14px] font-normal text-mute">Last 30 days</span> <span className="ml-2 align-middle font-sans"><AutoRefresh /></span></>}>
       {pricesStale() ? (
-        <details className="mb-4 rounded-[4px] border border-amber/50 bg-ambertint px-4 py-3 text-[14px]">
+        <details className="mb-4 rounded-[18px] bg-ambertint px-5 py-3 text-[14px]">
           <summary className="flex items-center gap-2.5 font-medium text-fg"><IconErrors className="text-amber" />AI prices have not been checked against Anthropic’s price list</summary>
           <p className="mt-2 pl-7 text-mute">{Object.entries(PRICES).map(([m, p]) => `${m}: ${p.lastVerified ? "last checked " + p.lastVerified : "never checked"}`).join("; ")}. The numbers below use these prices; a developer updates them in the price table.</p>
         </details>
@@ -109,7 +109,7 @@ export default async function Cost({ searchParams }: { searchParams: Sp }) {
         </Card>
         <Card icon={<IconUsers />} title="Top users">
           <Table rowKey={(r) => r.userId ?? "system"} rows={c.byUser} empty="No AI calls yet" height="max-h-[300px]" cols={[
-            { label: "User", cell: (r) => (r.userId ? <Link className="font-medium hover:underline" href={withScope(`/admin/users/${r.userId}`, scope)}>{r.email ?? r.userId}</Link> : "System") },
+            { label: "User", cell: (r) => (r.userId ? <Link className="font-medium text-link hover:underline" href={withScope(`/admin/users/${r.userId}`, scope)}>{r.email ?? r.userId}</Link> : "System") },
             { label: "Calls", cell: (r) => int(r.calls), right: true }, { label: "Cost", cell: (r) => usd(r.usd), right: true },
           ]} />
         </Card>

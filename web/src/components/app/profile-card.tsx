@@ -20,9 +20,9 @@ function Modal({ open, onClose, title, children }: { open: boolean; onClose: () 
   }, [open]);
   return (
     <dialog ref={ref} onClose={onClose} onClick={(e) => { if (e.target === ref.current) onClose(); }} aria-label={title}
-      className="m-auto w-[min(520px,calc(100vw-32px))] max-w-none rounded-[6px] border border-hair bg-white p-0 text-fg shadow-xl backdrop:bg-black/40 max-sm:mb-0 max-sm:w-full max-sm:rounded-b-none">
-      <div className="max-h-[calc(100dvh-48px)] overflow-y-auto p-5">
-        <h3 className="mb-4 text-[20px] font-semibold leading-tight text-fg">{title}</h3>
+      className="m-auto w-[min(520px,calc(100vw-32px))] max-w-none rounded-[20px] bg-panel p-0 text-fg shadow-[0_12px_32px_-12px_rgba(0,0,0,0.12)] ring-1 ring-hairsoft backdrop:bg-black/40 max-sm:mb-0 max-sm:w-full max-sm:rounded-b-none">
+      <div className="max-h-[calc(100dvh-48px)] overflow-y-auto p-5 sm:p-6">
+        <h3 className="mb-4 font-display text-[21px] font-semibold leading-tight tracking-tight text-fg">{title}</h3>
         {open && children}
       </div>
     </dialog>
@@ -173,7 +173,7 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
           <span className="relative block">
             <input value={pass} onChange={(e) => setPass(e.target.value)} type={showPass ? "text" : "password"} autoComplete="new-password" autoCapitalize="none" spellCheck={false} maxLength={200} className="input !pr-12" data-testid="pf-pass" disabled={!configured} placeholder={(editMode || cred.saved) ? "••••••••" : ""} />
             <button type="button" onClick={() => setShowPass(!showPass)} aria-label={t(showPass ? "pf.hidePass" : "pf.showPass")} title={t(showPass ? "pf.hidePass" : "pf.showPass")} disabled={!configured}
-              className="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-[4px] text-mute transition-colors duration-150 hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ice disabled:opacity-50" data-testid="pf-pass-eye">
+              className="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full text-mute transition-colors duration-150 hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ice disabled:opacity-50" data-testid="pf-pass-eye">
               {showPass
                 ? <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 3l18 18" /><path d="M10.6 5.1A9.9 9.9 0 0 1 12 5c5 0 9 4.5 10 7a12.6 12.6 0 0 1-3.2 4.2" /><path d="M6.6 6.6C4.3 8 2.7 10.3 2 12c1 2.5 5 7 10 7a9.7 9.7 0 0 0 4.2-.9" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></svg>
                 : <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 12c1-2.5 5-7 10-7s9 4.5 10 7c-1 2.5-5 7-10 7S3 14.5 2 12z" /><circle cx="12" cy="12" r="3" /></svg>}
@@ -221,7 +221,7 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
   const checking = isChecking(cred);
   // what Merimen said about the login (and the code box when it asks for one)
   const stateBlock = (
-      <div className="border-t border-hair px-4 py-2.5 text-[13.5px] text-mute">
+      <div className="border-t border-hair px-5 py-3 text-[13.5px] text-mute sm:px-7">
         {checking && <p role="status">{t("w.checking")}</p>}
         {good && <p role="status">{t("w.ok")}{cred.updatedAt ? ` · ${t("ml.when", { when: whenOf(cred.updatedAt, lang) })}` : ""}</p>}
         {bad && <p role="alert" className="field-error">{t(cred.verifyState === "locked" ? "w.locked" : cred.verifyState === "unknown" ? "w.unknown" : "w.bad")}</p>}
@@ -242,8 +242,8 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
   // not complete (or its own page): the whole form
   if (!compact || look === "page") {
     return (
-      <section aria-labelledby="pf-title" className="rounded-[4px] border border-hair bg-panel p-5" data-testid="pf-form">
-        <h2 id="pf-title" className="text-[18px] font-semibold leading-snug text-fg">{t("pf.title")}</h2>
+      <section aria-labelledby="pf-title" className="rounded-[28px] bg-panel p-5 sm:p-7" data-testid="pf-form">
+        <h2 id="pf-title" className="font-display text-[21px] font-semibold leading-snug tracking-tight text-fg">{t("pf.title")}</h2>
         {/* "no case until it is complete" only while it is not; the page itself is enough when it is */}
         {!cred.complete ? <p className="mb-4 mt-1 text-[14.5px] leading-snug text-mute [text-wrap:pretty]">{t("pf.lead")}</p> : <div className="mb-4" />}
         {note}
@@ -253,17 +253,17 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
             {cred.saved && <button type="button" onClick={remove} disabled={busy} className="btn-quiet !h-12 !text-mute sm:ml-3" data-testid="pf-delete">{sure ? t("ml.removeSure") : t("ml.remove")}</button>}
           </div>
         </form>
-      {look === "page" && cred.saved && <div className="-mx-5 -mb-5 mt-5">{stateBlock}</div>}
+      {look === "page" && cred.saved && <div className="-mx-5 -mb-5 mt-5 sm:-mx-7 sm:-mb-7">{stateBlock}</div>}
       {look === "page" && modals}
       </section>
     );
   }
 
-  const rowCls = "flex flex-wrap items-baseline justify-between gap-x-3 border-b border-hair px-4 py-2.5 last:border-b-0";
+  const rowCls = "flex flex-wrap items-baseline justify-between gap-x-3 border-b border-hair px-5 py-2.5 last:border-b-0 sm:px-7";
   return (
-    <section aria-labelledby="pf-title" className="rounded-[4px] border border-hair bg-panel" data-testid="pf-summary">
-      <div className="flex items-center justify-between gap-3 border-b border-hair bg-panel2 px-4 py-3">
-        <h2 id="pf-title" className="text-[15px] font-semibold leading-none text-fg">{t("pf.title")}</h2>
+    <section aria-labelledby="pf-title" className="overflow-hidden rounded-[28px] bg-panel" data-testid="pf-summary">
+      <div className="flex items-center justify-between gap-3 border-b border-hair bg-panel2 px-5 py-3.5 sm:px-7">
+        <h2 id="pf-title" className="font-display text-[15px] font-semibold leading-none tracking-tight text-fg">{t("pf.title")}</h2>
         <button type="button" onClick={openEdit} className="btn-line !h-9 !px-4 !text-[14px]" data-testid="pf-edit">{t("pf.edit")}</button>
       </div>
       <dl>

@@ -129,6 +129,10 @@ _SET = """(P) => { const fire = e => { e.dispatchEvent(new Event('input', {bubbl
   return [a, b]; }"""
 _EDIT = """() => { const b = [...document.querySelectorAll('input,button,a,img,td,span')].find(e => /PWEdit\\(\\s*0\\s*,\\s*0\\s*\\)/.test(e.getAttribute('onclick') || '') || /PWEdit\\(\\s*0\\s*,\\s*0\\s*\\)/.test(e.getAttribute('href') || ''));
   if (b) { b.click(); return 'button'; } if (typeof PWEdit === 'function') { PWEdit(0, 0); return 'call'; } return ''; }"""
+# the Miscellaneous tab of dsp_details (Parts / Labour / Miscellaneous): the Paintwork Materials Edit lives there
+_MISC_TAB = r"""() => { const t = [...document.querySelectorAll('a,td,span,div,li,input[type=button]')]
+  .filter(e => /^miscellaneous$/i.test((e.innerText || e.value || '').replace(/\s+/g, ' ').trim()) && (e.onclick || e.getAttribute('href') || e.tagName === 'A'));
+  if (!t.length) return ''; t[0].click(); return (t[0].tagName || '').toLowerCase(); }"""
 _POPUP = """() => { const m = document.getElementById('slePNTMAN'); if (!m) return 'noPopup'; m.value = '-1'; m.dispatchEvent(new Event('change', {bubbles: true}));
   const c = document.getElementById('sleMANCUSTOM'); if (!c) return 'noCustom'; c.style.display = ''; c.value = 'anything';
   c.dispatchEvent(new Event('change', {bubbles: true})); c.dispatchEvent(new Event('blur', {bubbles: true}));
@@ -150,6 +154,12 @@ _BOX = """(i) => { const e = document.querySelector('[name=PDC' + i + ']'); if (
   const o = t === 'select' ? ' opts=' + [...e.options].slice(0, 6).map(x => x.value + '/' + x.text.trim()).join('|') : '';
   return t + (e.type ? ':' + e.type : '') + (e.readOnly ? ' ro' : '') + (e.disabled ? ' dis' : '') + ' val=' + JSON.stringify(e.value || '').slice(0, 20) +
     (e.getAttribute('list') ? ' list' : '') + (e.onchange || e.getAttribute('onchange') ? ' onchange' : '') + o; }"""
+# playbook 05 (disclabourpar.mjs): Part Discount 10 / Special Discount 0 on the Parts tab, the four Labour rates 30 on the Labour tab.
+# NCH5773 2026-11-29: the Save said "Std Parts Discount (%) must be specified." and kept nothing; the rewritten worker never set the rates.
+RATES = {"PARTDISCPC": "10", "SPCDISCPC": "0", "LRPRATE": "30", "LMTRATE": "30", "LPNRATE": "30", "LPARATE": "30"}
+_LABOUR_TAB = r"""() => { const t = [...document.querySelectorAll('a,td,span,div,li,input[type=button]')]
+  .filter(e => /^labour$/i.test((e.innerText || e.value || '').replace(/\s+/g, ' ').trim()) && (e.onclick || e.getAttribute('href') || e.tagName === 'A'));
+  if (!t.length) return ''; t[0].click(); return (t[0].tagName || '').toLowerCase(); }"""
 _NOIMG = "() => document.querySelectorAll('img').forEach(im => im.style.pointerEvents = 'none')"
 # the paint popup's own messages ("Unsaved values will be reset...", "Retrieval completed!") are the only questions it may accept
 _PAINT_OK = re.compile(r"unsaved values will be reset|retrieval completed", re.I)
@@ -170,6 +180,7 @@ class EstimateResult:
     empty: int = 0  # part rows still without a Damage Condition after the save (live) / before (dry)
     misc: dict = field(default_factory=dict)  # misc row name -> price set (or planned)
     paint: str = ""  # the Paint Manufacturer line after the popup
+    rates: str = ""  # playbook 05 discounts + labour rates: "ok" when already set, else what was set / missing
     notes: list = field(default_factory=list)
     fixed: int = 0  # quantities / comments set by the playbook 08 rules
     review: list = field(default_factory=list)  # read-only findings for the person who submits (quantities, comments: playbook 08)
@@ -181,7 +192,7 @@ class EstimateResult:
                    "no_save_button": "the Save button was not found", "paint_popup": f"the paint popup did not finish ({self.paint or 'no popup'})",
                    "no_rows": "the estimate has no part rows yet"}.get(self.code, self.code)
             extra = f" [{self.notes[-1]}]" if self.code == "empty_conditions" and self.notes else ""
-            return (f"Estimate details stopped: {why}." + extra)[:380]
+            return (f"Estimate details stopped: {why}." + extra)[:395]
         verb = "set" if self.mode == "live" else "would set"
         m = ", ".join(f"{k} {v}" for k, v in list(self.misc.items())[:6])
         out = f"Estimate details {verb}: conditions on {self.parts} part rows, misc {len(self.misc)}" + (f" ({m})" if m else "") + (
@@ -202,6 +213,7 @@ class MerimenEstimate:
         self.alerts: list[str] = []
         self.saves: list[str] = []  # what each Save click hit (diagnosis)
         self.typed = ""  # what the first condition box held right after it was typed (diagnosis)
+        self.tab = ""  # the Miscellaneous tab click before the paint Edit (diagnosis)
 
     def _ms(self, ms):
         return max(0, int(ms * self.scale))
@@ -282,8 +294,12 @@ class MerimenEstimate:
         except Exception:  # noqa: BLE001
             how += "+busy"
         page.wait_for_timeout(self._ms(3000))
+        try:  # NCH5773 2026-11-29: the save "stayed" and nothing stuck: say what the page showed (a refusal, a required field)
+            said = page.evaluate(_SAID)
+        except Exception:  # noqa: BLE001
+            said = ""
         if self.saves:
-            self.saves[-1] += f" {how}" + ("" if page.url == before else " url-changed")
+            self.saves[-1] += f" {how}" + ("" if page.url == before else " url-changed") + (f" said '{said}'" if said else "")
         self._oks(page)
         if self.unexpected:
             raise EstimateError("unexpected_dialog")
@@ -323,9 +339,51 @@ class MerimenEstimate:
             self._oks(box, rounds)
         self._oks(page, rounds)
 
+    def _rates(self, page) -> str:
+        """disclabourpar.mjs: click each rate box and type into it like a person (Playwright fill), discounts on the Parts tab, then the
+        Labour tab rates, one Save. Never calls the page's own handlers: NCH5773 2026-11-29 a direct onblur() made LSetRate read an
+        undefined event and stopped the job. Skipped when every rate already holds its value."""
+        got = {}
+
+        def put(names):
+            for n in names:
+                loc = page.locator(f"[name={n}]").first
+                try:
+                    if page.locator(f"[name={n}]").count() == 0:
+                        got[n] = "none"
+                        continue
+                    have = loc.input_value(timeout=self._ms(2500) or 1)
+                    if have.strip() and float(have) == float(RATES[n]):
+                        got[n] = "ok"
+                        continue
+                    loc.click(timeout=max(self._ms(2500), 200))
+                    loc.fill(RATES[n], timeout=max(self._ms(2500), 200))
+                    got[n] = "set"
+                except Exception:  # noqa: BLE001 - a box that cannot be typed into is reported, the next one still goes in
+                    got[n] = "fail"
+
+        put([k for k in RATES if not k.startswith("L")])
+        try:
+            if page.evaluate(_LABOUR_TAB):
+                page.wait_for_timeout(self._ms(1500))
+        except Exception:  # noqa: BLE001
+            pass
+        put([k for k in RATES if k.startswith("L")])
+        if "set" in got.values():
+            self._save(page)
+            self._reload(page)
+        return " ".join(f"{k}={v}" for k, v in got.items() if v != "ok") or "ok"
+
     def _paint(self, page) -> str:
         """pwset.mjs: Edit -> Paint Manufacturer Other + "anything" -> consumables unticked -> Submit -> OK -> Save. Done FIRST: its confirm
         resets unsaved values."""
+        # playbook 08: Miscellaneous tab FIRST, then that row's Edit (owner 2026-11-29: "read the playbook how to add the Miscellaneous part")
+        try:
+            self.tab = page.evaluate(_MISC_TAB)
+        except Exception:  # noqa: BLE001
+            self.tab = "?"
+        if self.tab:
+            page.wait_for_timeout(self._ms(1500))
         how = page.evaluate(_EDIT)
         if not how:
             return ""
@@ -381,6 +439,8 @@ class MerimenEstimate:
             if not first["parts"]:
                 res.code = "no_rows"
                 return res
+            res.rates = self._rates(page)  # playbook 05 first: without the discount Merimen refuses every later Save
+            first = self._settled(page)
             nopop = ""
             try:
                 res.paint = self._paint(page) if first["pw"] else ""
@@ -419,8 +479,9 @@ class MerimenEstimate:
                 except Exception:  # noqa: BLE001
                     after = "?"
                 fa = (re.search(r"fuseaction=(\w+)", page.url or "") or [None, "?"])[1]
-                res.notes.append(redact(f"typed {self.typed}; saved via {' / '.join(self.saves[:3])}; after reload row{gone[0] if gone else '?'} "
-                                        f"'{(gone[1] if gone else '')[:30]}' {after}; rows {len(r['parts'])}; fa={fa}")[:300])
+                pre = (f"rates {res.rates[:60]}; " if res.rates and res.rates != "ok" else "") + (f"paint popup not opened (misc tab {self.tab or 'none'}); " if nopop else "") + (f"alerts {'|'.join(a[:60] for a in self.alerts[-2:])}; " if self.alerts else "")
+                res.notes.append(redact(f"{pre}saved via {' / '.join(x.replace('a MAClk(event,this) ', '') for x in self.saves[:3])}; typed {self.typed}; "
+                                        f"after reload row{gone[0] if gone else '?'} '{(gone[1] if gone else '')[:24]}' {after}; rows {len(r['parts'])}; fa={fa}")[:320])
                 return res
             if not _paint_ok(r["miscs"]):
                 res.code = "paint_not_set"
@@ -445,6 +506,13 @@ class MerimenEstimate:
             return res
         finally:
             _close(page)
+
+
+# what the page says after a Save: the newest alert-like text a person would read (a refusal or a required field)
+_SAID = r"""() => { const rx = /please|required|mandatory|must|invalid|cannot|not saved|error|select/i;
+  const els = [...document.querySelectorAll('div,span,td,font,p,b,li,label')].filter(e => e.offsetParent !== null && e.children.length === 0);
+  const t = els.map(e => (e.innerText || '').replace(/\s+/g, ' ').trim()).find(x => x.length > 6 && x.length < 200 && rx.test(x));
+  return (t || '').slice(0, 90); }"""
 
 
 _PAIR = re.compile(r"^(bonnet hinge|tailgate support strut|boot ?lid hinge|tailgate hinge|bumper (front|rear) sensor|door (front|rear) hinge)$")
