@@ -1,6 +1,5 @@
 "use client";
 import { memo, useEffect, useRef, useState } from "react";
-import { DEFAULT_FILE_TYPE, fileTypeOf } from "@/lib/photos/order-rules";
 import { altsOf, isEdited, isNaming, needsName, shownName, type Photo } from "@/lib/photos/desk-rules";
 import type { PT } from "@/lib/photos/strings";
 
@@ -149,15 +148,9 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
 
         {/* owner 2026-11-29: Restore and the other options under the name line, so the photo takes the card's full width */}
         <div className={compact ? "flex min-w-0 flex-col gap-1.5" : "contents"}>
-        {/* nearly every photo is the same Merimen type: only the odd ones say theirs, the count per type is in the legend */}
-        {name && fileTypeOf(name) !== DEFAULT_FILE_TYPE && (
-          <p className="truncate font-mono text-[11px] leading-none text-mute" title={`${t("fileType")}: ${fileTypeOf(name)}`} data-testid="file-type">
-            {t("fileType")}: {fileTypeOf(name)}
-          </p>
-        )}
-
-        {(edited || p.srcName) && (
-          <div className={`min-h-6 items-center gap-2 ${edited ? "flex" : "hidden sm:flex"}`}>
+        {/* owner 2026-11-29: no Merimen type line and no original file name on the card */}
+        {edited && (
+          <div className="flex min-h-6 items-center gap-2">
             {edited && (
               <button
                 type="button"
@@ -167,7 +160,6 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
             )}
             {/* R3-U03: what the model suggested, next to the way back to it */}
             {edited && p.modelName && <span className="min-w-0 truncate text-[12.5px] text-mute" data-testid="was-name">{t("was", { name: p.modelName })}</span>}
-            <span className="ml-auto hidden min-w-0 truncate font-mono text-[11.5px] text-mute sm:block">{p.srcName}</span>
           </div>
         )}
 
