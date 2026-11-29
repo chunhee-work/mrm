@@ -48,8 +48,10 @@ carry over; PR #180's Merimen rule ports do not.
 - `TEST=1` live run on one existing Merimen case (no create, report dry-run, skips uploads already there), then one new case live.
 
 ## Asked from the owner (Mac)
-`~/mrm-bot/cases_<batch>.json` + `report_<batch>.json` of one recent batch (= the data JSON the scripts read), and whether the
-worker host is the Mac mini that already has `~/mrm-bot` and Node.
+`~/mrm-bot/cases_<batch>.json` + `report_<batch>.json` of one recent batch (= the data JSON the scripts read).
+Host (coordinator 2026-11-29): the worker runs on the APC bot Linux machine (`/workspace/apc/mrm-work`, its own 9222 Chrome), not the
+Mac mini. So the scripts' `~/mrm-bot` is set up there from the repo's `tools/mrm-bot` plus the two Mac data files (model_opts_sinar,
+extmap_b4); Node and Python deps checked there; any Mac-only path (`/Users/chunhee/...` in brief.md, `~/Downloads`) gets a repo path.
 
 ## Risks
 - The mapping is the one new piece that can put wrong data in Merimen: golden test + the first live case watched end to end.
