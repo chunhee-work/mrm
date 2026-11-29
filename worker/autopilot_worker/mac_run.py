@@ -228,7 +228,7 @@ def _checks_b_photos(plate: str, out: str) -> list[str]:
         return [f"{plate}: the photo list in Merimen could not be checked after the final names"]
     n, plan, bad = got[-1]
     if n != plan or int(bad or 0):
-        return [f"{plate}: photos in Merimen do not match the final names ({n} of {plan}, {bad or 0} out of place)"]
+        return [f"{plate}: photos in Merimen do not match the final names ({n} of {plan}, {bad or 0} out of place). If all photos are in, press Undo and then 完成 again: the order is fixed by photo name on its own"]
     return []
 
 
