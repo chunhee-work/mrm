@@ -258,10 +258,15 @@ def test_an_edit_click_that_opens_nothing_calls_the_popup_once_more(browser):  #
     ctx.close()
 
 
-def test_no_popup_at_all_still_stops_and_says_so(browser):  # noqa: F811
-    ctx, base, _ = site(browser, ["Bumper Rear Cover"], pw="document.getElementById('pop')?.remove();")
+def test_no_popup_at_all_fills_the_rest_and_asks_the_person_to_set_the_paint_maker(browser):  # noqa: F811
+    pw = "document.getElementById('pop')?.remove(); alert('No paint data for this model');"
+    ctx, base, _ = site(browser, ["Bumper Rear Cover"], pw=pw)
     r = MerimenEstimate(lambda: base, timeout_scale=0.05).fill(CASE)
-    assert not r.ok and r.code == "paint_popup" and "(noPopup)" in r.line()
+    assert r.ok, r.line()  # owner "never stop": conditions + misc still go in
+    s = _stored(ctx)
+    assert s["PDC1"] == "Broken" and s["MMI1"] == "500.00" and "man" not in s
+    assert r.paint == "" and "paint popup did not open" in r.review[0] and "No paint data for this model" in r.review[0]
+    assert "Check before submit" in r.line()
     ctx.close()
 
 
