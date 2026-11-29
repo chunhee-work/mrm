@@ -1095,7 +1095,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
           </div>
         ) : (
           // owner 2026-11-22: two photos in a line on the photos page; owner 2026-11-29: in the first page's window, flat cards so three lines (six photos) fit on a computer screen
-          <div className={`wrap grid grid-cols-2 gap-2 pt-3 max-sm:px-3 sm:gap-4 sm:pt-4 ${embedded ? "pb-4" : "pb-24"}`} data-testid="photo-grid">
+          <div className={`wrap grid grid-cols-2 gap-2 pt-3 max-sm:px-3 sm:gap-4 sm:pt-4 ${embedded ? "pb-4 sm:auto-rows-[var(--desk-row)] sm:!px-0" : "pb-24"}`} data-testid="photo-grid">
             {list.map((p, i) => (
               <PhotoCard
                 key={p.id} p={p} n={indexOf.get(p.id) ?? 0} total={st.photos.length} src={img(p.id)} eager={i < 4}
