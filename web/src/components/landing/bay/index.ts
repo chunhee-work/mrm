@@ -10,12 +10,14 @@ import { buildFaceBot } from "./bot-face";
 import { buildLogo } from "./logo";
 import { buildCar, soundNormals, type Part } from "./car";
 import { FORM_H, buildConsole, type Viewer } from "./console";
-import { AMBER, BAY, GO, ICE, buildEnvironment, buildRoom, glow } from "./room";
+import { AMBER, BAY, GO, ICE, SCAN_BLUE, buildEnvironment, buildRoom, buildStudioEnvironment, glow, throughTone } from "./room";
 import { clamp01, lerp, pulse, rng, seg, smooth } from "./math";
-import { CAPPED, capSurfaces, guardBloom, guardMirror, guardOutput } from "./hdr";
+import { CAPPED, LIGHT_OUT, capSurfaces, guardBloom, guardMirror, guardOutput } from "./hdr";
 
 /**
- * The night bay. One function of `t`:
+ * The bay. On the landing page it is a white gallery: a bright studio on the page's own white, the car a silver render
+ * in the middle of it, the scan light in the site's blue. Drawn as a negative (`ink`, the account pages) it is the
+ * night bay it used to be, so that its negative comes out as ink on white paper. One function of `t`:
  *   0     the car at rest on its turntable, the scan ball waiting beside it
  *   0.2   Upload     the case file flies into the console; the ball watches it go in
  *   0.45  Scan       the ball flies round the car and reads every panel, then stops above its damaged corner
@@ -55,6 +57,8 @@ const MOBILE: Key[] = [
 const STOPS = [0, 0.2, 0.45, 0.7, 1];
 
 const TAU = Math.PI * 2;
+/** the working amber of the white pages: deep enough to read on silver and on white */
+const WARM = new THREE.Color(0xd97706);
 const RAD = Math.PI / 180;
 
 /** The turntable's heading in degrees: a little with every stretch, once all the way round while the car comes apart, then nose to the viewer. */
@@ -90,11 +94,11 @@ function orbit(theta: number, out: THREE.Vector3) {
 type Scan = { uDir: THREE.IUniform<THREE.Vector2>; uTheta0: THREE.IUniform<number>; uSwept: THREE.IUniform<number>; uOn: THREE.IUniform<number>; uTime: THREE.IUniform<number>; uSpin: THREE.IUniform<number> };
 
 /** `ink`: the frame will be shown as its negative, where the line of light across the car would be a hard black stripe; there the light on the car is only its soft, finer mesh. */
-function overlayMaterial(scan: Scan, amber: boolean, ink = false) {
+function overlayMaterial(scan: Scan, amber: boolean, ink = false, white = false) {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    blending: white ? THREE.NormalBlending : THREE.AdditiveBlending,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
@@ -107,8 +111,9 @@ function overlayMaterial(scan: Scan, amber: boolean, ink = false) {
       uSpin: scan.uSpin,
       uAmber: { value: 0 },
       uHold: { value: 0 },
-      uIce: { value: glow(ICE, 1) },
-      uAmberCol: { value: glow(AMBER, 1) },
+      uIce: { value: glow(white ? SCAN_BLUE : ICE, 1) },
+      uAmberCol: { value: glow(white ? WARM : AMBER, 1) },
+      uWhite: { value: white ? 1 : 0 },
       uIsAmber: { value: amber ? 1 : 0 },
       uLine: { value: ink ? 0 : 1 },
       uSoft: { value: ink ? 0.5 : 1 },
@@ -137,6 +142,7 @@ function overlayMaterial(scan: Scan, amber: boolean, ink = false) {
       // a square is written as a square: pow() of a number below zero is not defined, and some graphics cards answer "not a number"
       float sq(float x){ return x * x; }
       ${CAPPED}
+      ${LIGHT_OUT}
       void main(){
         // a survey mesh in the car's own coordinates: a line every 10 cm along, across and up the car
         vec3 p = vCar / 0.1;
@@ -188,7 +194,9 @@ function overlayMaterial(scan: Scan, amber: boolean, ink = false) {
         float belly = smoothstep(-0.35, -0.8, n.y) * (1.0 - clamp(uHold * 2.5, 0.0, 1.0));
         float under = 1.0 - smoothstep(0.42, 0.98, length(vec2(vCar.x / 2.05, vCar.z / 0.86)));
         col *= mix(1.0, under * 1.5, belly);
-        gl_FragColor = capped(vec4(col, 1.0));
+        // on silver in daylight the survey is a fine blue drawing, not a coat of light
+        if (uWhite > 0.5) col *= 0.6;
+        gl_FragColor = lightOut(col);
       }`,
   });
 }
@@ -339,6 +347,10 @@ function beamOnFloor(w: number, h: number) {
 
 export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Promise<Bay> {
   const mobile = opts.mobile;
+  // the landing page's white gallery; the account pages' negative keeps the night bay
+  const white = !opts.ink;
+  /** the colour of the scan's light */
+  const LIGHT = white ? SCAN_BLUE : ICE;
   const faceBot = (opts.bot ?? BOT_LOOK) === "face";
   // the two scanned models and the picture of the case file come first: without them there is no scene, and the caller shows the stills instead
   const loader = new GLTFLoader();
@@ -354,24 +366,29 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   capSurfaces();
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: "high-performance" });
   let maxRatio = mobile ? 1.5 : 2;
-  renderer.setClearColor(BAY, 1);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.25;
+  // the gallery: a tone curve that leaves colours as they are and only bends the very brightest, so the white ground
+  // lands on the page's #F5F5F7 and the silver paint keeps its greys
+  renderer.toneMapping = white ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = white ? 1 : 1.25;
+  const GROUND = white ? throughTone(0xf5f5f7, 1) : BAY.clone();
+  renderer.setClearColor(GROUND, 1);
 
   const scene = new THREE.Scene();
-  scene.background = BAY.clone();
-  scene.fog = new THREE.FogExp2(BAY.getHex(), 0.07);
-  const env = buildEnvironment(renderer);
+  scene.background = GROUND.clone();
+  // in the gallery the fog is only the white the floor goes into far off; near the car the air is clear
+  scene.fog = white ? new THREE.FogExp2(GROUND.clone(), 0.034) : new THREE.FogExp2(BAY.getHex(), 0.07);
+  const env = white ? buildStudioEnvironment(renderer) : buildEnvironment(renderer);
   scene.environment = env;
-  scene.environmentIntensity = 1.6;
+  scene.environmentIntensity = white ? 1.0 : 1.6;
 
   const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 80);
 
   // ── lights: the room is lit by its reflections (the environment); the key only casts the shadow
-  scene.add(new THREE.HemisphereLight(0x9fb4c8, 0x0a0c10, 0.4));
-  const key = new THREE.DirectionalLight(0xdff3ff, 0.2);
+  // (the gallery adds a bright sky and a key light that does some of the lighting as well)
+  scene.add(white ? new THREE.HemisphereLight(0xffffff, 0xd2d2d6, 0.6) : new THREE.HemisphereLight(0x9fb4c8, 0x0a0c10, 0.4));
+  const key = new THREE.DirectionalLight(white ? 0xffffff : 0xdff3ff, white ? 1.6 : 0.2);
   key.position.set(2.2, 6.5, -3.2);
   key.castShadow = true;
   key.shadow.mapSize.set(mobile ? 1024 : 2048, mobile ? 1024 : 2048);
@@ -379,7 +396,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   key.shadow.camera.near = 1; key.shadow.camera.far = 14;
   key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02;
   scene.add(key);
-  const rim = new THREE.DirectionalLight(0xbfe9ff, 0.3);
+  const rim = new THREE.DirectionalLight(white ? 0xffffff : 0xbfe9ff, white ? 0.5 : 0.3);
   rim.position.set(-5, 3, 5);
   scene.add(rim);
   const amberLight = new THREE.PointLight(AMBER, 0, 4.5, 1.6);
@@ -387,7 +404,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   // the green of the ending comes up from the ring on the floor, one light low at each side of the car: a light hung in
   // front of the nose burns a hot spot into the flat panel between the lamps
   const goLights = [-1, 1].map((sx) => {
-    const l = new THREE.PointLight(GO, 0, 9, 1.4);
+    const l = new THREE.PointLight(GO, 0, white ? 5 : 9, 1.4);
     l.position.set(sx * 2.5, 0.22, -1.5);
     scene.add(l);
     return l;
@@ -395,17 +412,25 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
 
   // ── things
   const scan: Scan = { uDir: { value: new THREE.Vector2(1, 0) }, uTheta0: { value: SCAN_FROM }, uSwept: { value: 0 }, uOn: { value: 0 }, uTime: { value: 0 }, uSpin: { value: 0 } };
-  const holo = overlayMaterial(scan, false, opts.ink);
-  const amberHolo = overlayMaterial(scan, true, opts.ink);
+  const holo = overlayMaterial(scan, false, opts.ink, white);
+  const amberHolo = overlayMaterial(scan, true, opts.ink, white);
   const car = buildCar(carFile, holo, amberHolo);
+  const paint = car.material;
+  if (white && paint) {
+    // a silver render on white: a light metallic grey under a deep clear coat
+    paint.color.setRGB(0.25, 0.255, 0.27);
+    paint.metalness = 0.85;
+    paint.roughness = 0.3;
+  }
   const moteGeo = skinPoints(car.parts, mobile ? 5200 : 12000);
   scene.add(car.group);
   const frameScale = car.frame ? car.frame.scale.x : 1;
-  const room = buildRoom(mobile);
+  const room = buildRoom(mobile, white, GROUND);
   scene.add(room.group);
-  const con = buildConsole(mobile, consoleFile, casefile, casefileHero);
+  const con = buildConsole(mobile, consoleFile, casefile, casefileHero, white);
   scene.add(con.group);
   const bot = botFile ? buildBot(botFile) : buildFaceBot(opts.ink);
+  if (white) bot.light.color.copy(LIGHT);
   scene.add(bot.group, bot.key);
 
   // ── the scan light. Everything in it starts at the ball:
@@ -415,13 +440,14 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   fanGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(9), 3));
   fanGeo.setAttribute("aB", new THREE.BufferAttribute(new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]), 3));
   const fanMat = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-    uniforms: { uColor: { value: glow(ICE, 1) }, uOn: scan.uOn, uTime: scan.uTime, uFace: { value: 1 }, uHot: { value: opts.ink ? 0 : 1 } },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: white ? THREE.NormalBlending : THREE.AdditiveBlending,
+    uniforms: { uColor: { value: glow(LIGHT, 1) }, uOn: scan.uOn, uTime: scan.uTime, uFace: { value: 1 }, uHot: { value: opts.ink ? 0 : 1 }, uWhite: { value: white ? 1 : 0 } },
     vertexShader: "attribute vec3 aB; varying vec3 vB; void main(){ vB = aB; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
     fragmentShader: `
       uniform vec3 uColor; uniform float uOn; uniform float uTime; uniform float uFace; uniform float uHot; varying vec3 vB;
       float hash(float n){ return fract(sin(n * 127.1) * 43758.5453); }
       ${CAPPED}
+      ${LIGHT_OUT}
       void main(){
         // rays from the ball: hair-fine threads, a few of them bright, and pulses of light running out along them
         float ray = vB.z / max(1e-4, vB.y + vB.z);
@@ -436,7 +462,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
         float bx = max(vB.x, 0.0);
         float nearBall = pow(bx, 2.2);
         float sheet = 0.035 + 0.05 * wide + thread * run * 0.26;
-        gl_FragColor = capped(vec4(uColor * uOn * uFace * (sheet * (0.45 + 1.6 * nearBall) + 0.5 * uHot * pow(bx, 7.0)) * edge, 1.0));
+        gl_FragColor = lightOut(uColor * uOn * uFace * (sheet * (0.45 + 1.6 * nearBall) + 0.5 * uHot * pow(bx, 7.0)) * edge);
       }`,
   });
   const fan = new THREE.Mesh(fanGeo, fanMat);
@@ -449,20 +475,21 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   beamGeo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 1, 0, 1, 1]), 2));
   beamGeo.setIndex([0, 2, 1, 1, 2, 3]);
   const beamMat = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: white ? THREE.NormalBlending : THREE.AdditiveBlending,
     // drawn as its negative on a white page, the bright core would be a hard black line: there the beam is only its soft body
-    uniforms: { uColor: { value: glow(ICE, 1) }, uOn: scan.uOn, uTime: scan.uTime, uCore: { value: opts.ink ? 0 : 1 } },
+    uniforms: { uColor: { value: glow(LIGHT, 1) }, uOn: scan.uOn, uTime: scan.uTime, uCore: { value: opts.ink ? 0 : 1 }, uWhite: { value: white ? 1 : 0 } },
     vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
     fragmentShader: `
       uniform vec3 uColor; uniform float uOn; uniform float uTime; uniform float uCore; varying vec2 vUv;
       ${CAPPED}
+      ${LIGHT_OUT}
       void main(){
         float ya = (vUv.y - 0.5) / 0.2, yc = (vUv.y - 0.5) / 0.045;
         float across = exp(-ya * ya);
         float core = uCore * exp(-yc * yc);
         float run = 0.75 + 0.25 * sin(vUv.x * 60.0 - uTime * 9.0);
         float fadeOut = smoothstep(1.0, 0.4, vUv.x) * smoothstep(0.0, 0.03, vUv.x);
-        gl_FragColor = capped(vec4(uColor * uOn * (across * 0.16 + core * 0.55 * run) * fadeOut, 1.0));
+        gl_FragColor = lightOut(uColor * uOn * (across * 0.16 + core * 0.55 * run) * fadeOut);
       }`,
   });
   const beam = new THREE.Mesh(beamGeo, beamMat);
@@ -471,7 +498,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   scene.add(beam);
   // the bright point on the ball's face where the light comes out
   const sparkTex = softDisc(64, [[0, "rgba(255,255,255,1)"], [0.1, "rgba(255,255,255,0.6)"], [0.35, "rgba(255,255,255,0.1)"], [1, "rgba(255,255,255,0)"]]);
-  const spark = new THREE.Sprite(new THREE.SpriteMaterial({ map: sparkTex, color: glow(ICE, 1), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false }));
+  const spark = new THREE.Sprite(new THREE.SpriteMaterial({ map: sparkTex, color: glow(LIGHT, 1), transparent: true, opacity: 0, blending: white ? THREE.NormalBlending : THREE.AdditiveBlending, depthWrite: false, depthTest: false }));
   spark.renderOrder = 7;
   spark.visible = false;
   scene.add(spark);
@@ -480,17 +507,18 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   traceGeo.rotateX(-Math.PI / 2);
   traceGeo.translate(0.5, 0, 0);
   const traceMat = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    uniforms: { uColor: { value: glow(ICE, 1.5) }, uA: { value: 0 } },
+    transparent: true, depthWrite: false, blending: white ? THREE.NormalBlending : THREE.AdditiveBlending,
+    uniforms: { uColor: { value: glow(LIGHT, 1.5) }, uA: { value: 0 }, uWhite: { value: white ? 1 : 0 } },
     vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
     fragmentShader: `
       uniform vec3 uColor; uniform float uA; varying vec2 vUv;
       ${CAPPED}
+      ${LIGHT_OUT}
       void main(){
         float ya = (vUv.y - 0.5) / 0.16;
         float across = exp(-ya * ya);
         float along = smoothstep(0.0, 0.3, vUv.x) * smoothstep(1.0, 0.7, vUv.x);
-        gl_FragColor = capped(vec4(uColor * uA * across * along, 1.0));
+        gl_FragColor = lightOut(uColor * uA * across * along);
       }`,
   });
   const trace = new THREE.Mesh(traceGeo, traceMat);
@@ -498,8 +526,8 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   trace.renderOrder = 3;
   scene.add(trace);
   const moteMat = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    uniforms: { uBall: { value: new THREE.Vector3() }, uDir: scan.uDir, uOn: scan.uOn, uTime: scan.uTime, uPx: { value: 1 }, uColor: { value: glow(ICE, 1.5) } },
+    transparent: true, depthWrite: false, blending: white ? THREE.NormalBlending : THREE.AdditiveBlending,
+    uniforms: { uBall: { value: new THREE.Vector3() }, uDir: scan.uDir, uOn: scan.uOn, uTime: scan.uTime, uPx: { value: 1 }, uColor: { value: glow(LIGHT, 1.5) }, uWhite: { value: white ? 1 : 0 } },
     vertexShader: `
       attribute vec3 aN; attribute vec2 aSeed;
       uniform vec3 uBall; uniform vec2 uDir; uniform float uOn; uniform float uTime; uniform float uPx;
@@ -524,9 +552,10 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     fragmentShader: `
       uniform vec3 uColor; varying float vA;
       ${CAPPED}
+      ${LIGHT_OUT}
       void main(){
         float r = length(gl_PointCoord - 0.5);
-        gl_FragColor = capped(vec4(uColor * vA * smoothstep(0.5, 0.08, r), 1.0));
+        gl_FragColor = lightOut(uColor * vA * smoothstep(0.5, 0.08, r));
       }`,
   });
   const motes = new THREE.Points(moteGeo, moteMat);
@@ -535,9 +564,9 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   car.group.add(motes);
 
   // leader lines: damaged part → its row on the form. Drawn over everything, like marks on a drawing.
-  const leadMat = new THREE.LineBasicMaterial({ color: glow(AMBER, 1.8), transparent: true, depthTest: false, depthWrite: false });
+  const leadMat = new THREE.LineBasicMaterial({ color: white ? WARM : glow(AMBER, 1.8), transparent: true, depthTest: false, depthWrite: false });
   const dotGeo = new THREE.SphereGeometry(0.008, 10, 8);
-  const dotMat = new THREE.MeshBasicMaterial({ color: glow(AMBER, 2.2), transparent: true, toneMapped: false, depthTest: false, depthWrite: false });
+  const dotMat = new THREE.MeshBasicMaterial({ color: white ? WARM : glow(AMBER, 2.2), transparent: true, toneMapped: false, depthTest: false, depthWrite: false });
   const leads = car.damaged.map(() => {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(9), 3));
@@ -608,12 +637,23 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   //    lamp of its own in front of it, the head lamps reach it from below, and a patch of dark hangs behind the words.
   // with the face ball the word has no "o" of its own: the ball is the "o". The lens ball keeps its ring, like a lens in its mount
   const logo = buildLogo({ ring: !faceBot });
+  if (white) {
+    // in the gallery the word is ink, the page's own: a matt graphite that the lights barely touch, so its faces stay even
+    logo.material.color.set(0x1d1d1f);
+    logo.material.emissive.set(0x1d1d1f);
+    logo.material.emissiveIntensity = 0.5;
+    logo.material.roughness = 0.7;
+    logo.material.metalness = 0;
+    logo.material.clearcoat = 0;
+    logo.material.envMapIntensity = 0.15;
+  }
   scene.add(logo.group);
   const logoKey = new THREE.PointLight(0xffffff, 0, 7, 1.4);
   const logoUnder = new THREE.PointLight(LAMP_WHITE, 0, 3.2, 1.4);
   scene.add(logoKey, logoUnder);
-  const shadeTex = softDisc(128, [[0, "rgba(0,0,0,1)"], [0.45, "rgba(0,0,0,0.72)"], [1, "rgba(0,0,0,0)"]]);
-  const shade = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: shadeTex, color: BAY, transparent: true, opacity: 0, depthWrite: false, fog: false, toneMapped: false }));
+  // in the gallery the patch behind the words is a breath of the white ground, not a dark
+  const shadeTex = white ? softDisc(128, [[0, "rgba(255,255,255,1)"], [0.45, "rgba(255,255,255,0.72)"], [1, "rgba(255,255,255,0)"]]) : softDisc(128, [[0, "rgba(0,0,0,1)"], [0.45, "rgba(0,0,0,0.72)"], [1, "rgba(0,0,0,0)"]]);
+  const shade = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: shadeTex, color: white ? GROUND : BAY, transparent: true, opacity: 0, depthWrite: false, fog: false, toneMapped: false }));
   shade.renderOrder = 9;
   shade.visible = false;
   scene.add(shade);
@@ -629,6 +669,8 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
   const BLOOM = mobile ? 0.42 : 0.5;
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), BLOOM, 0.6, 1.0);
   composer.addPass(bloom);
+  // the gallery has nothing that glows: a white ground would only bleed over the car
+  bloom.enabled = !white;
   const output = new OutputPass();
   composer.addPass(output);
   // one pixel that is not a number must stay one pixel: see hdr.ts
@@ -750,7 +792,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
       inFrame(dock.cx / W, dock.by / H, sd, shade.position);
       shade.quaternion.copy(camera.quaternion);
       shade.scale.set((Math.max(dock.w * 1.9, W * 0.5) * sd) / focal, (dock.bh * 2.1 * sd) / focal, 1);
-      (shade.material as THREE.MeshBasicMaterial).opacity = seg(t, 0.872, 0.94) * 0.88;
+      (shade.material as THREE.MeshBasicMaterial).opacity = seg(t, 0.872, 0.94) * (white ? 0.6 : 0.88);
     }
 
     // ── the ball: where it is
@@ -847,9 +889,10 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     const face: Face = { mode: mode as Face["mode"], open, phase: mode === 1 ? (t * 31 + time * 0.0006) % 1 : (t * 60 + time * 0.0011) % 1, look: [lookX, lookY] };
     bot.setFace(face);
     const done = seg(t, 0.9, 0.99);
-    bot.light.color.copy(eyeColour.copy(ICE).lerp(GO, seg(t, 0.862, 0.9) * (1 - toDock)));
-    bot.light.intensity = (0.7 + on * 8) * scale * scale;
-    bot.halo.opacity = (0.1 + on * 0.14) * (1 - toDock * 0.6);
+    bot.light.color.copy(eyeColour.copy(LIGHT).lerp(GO, seg(t, 0.862, 0.9) * (1 - toDock)));
+    bot.light.intensity = (0.7 + on * 8) * scale * scale * (white ? 0.5 : 1);
+    // a glow round the ball is a thing of the dark
+    bot.halo.opacity = white ? 0 : (0.1 + on * 0.14) * (1 - toDock * 0.6);
     bot.halo.color.copy(eyeColour);
     // its own small lamp stays up and to the viewer's side of it, wherever it goes
     va.subVectors(camera.position, ball).normalize();
@@ -943,7 +986,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
       }
     });
     amberHolo.uniforms.uAmber.value = amber;
-    holo.uniforms.uHold.value = apart * 0.4;
+    holo.uniforms.uHold.value = apart * (white ? 0.15 : 0.4);
     amberLight.intensity = lifted * 5;
     amberLight.position.set(1.9, 0.9, -1.0).applyMatrix4(car.group.matrixWorld);
 
@@ -953,7 +996,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     const dim = seg(t, 0.845, 0.925);
     room.tubes.color.copy(ICE).multiplyScalar(3.2 * (1 - dim));
     room.tubes.visible = dim < 0.995;
-    for (const l of goLights) l.intensity = done * 4;
+    for (const l of goLights) l.intensity = done * (white ? 0.5 : 4);
     const lit = seg(t, 0.925, 0.995);
     if (car.lampMaterial) car.lampMaterial.emissiveIntensity = 1.5 + lit * 5;
     car.lit?.(lit);
@@ -974,7 +1017,9 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
       vc.copy(fx.lamp.home).add(ve.set(0.06, 0, 0)).applyMatrix4(car.group.matrixWorld);
       const near = THREE.MathUtils.clamp(vb.subVectors(vc, car.group.position).dot(right) * 1.4, -1, 1) * ax;
       const k = lit * facing * flick * (1 + near * 0.22);
-      fx.core.visible = fx.halo.visible = fx.rays.visible = fx.flare.visible = fx.ring.visible = fx.ring2.visible = fx.ghost.visible = fx.pool.visible = k > 0.003;
+      fx.core.visible = k > 0.003;
+      // in daylight a lit lamp is a bright point on the car and nothing more: no flare, no rings, no beam on the floor
+      fx.halo.visible = fx.rays.visible = fx.flare.visible = fx.ring.visible = fx.ring2.visible = fx.ghost.visible = fx.pool.visible = k > 0.003 && !white;
       if (k <= 0.003) continue;
       vd.addScaledVector(vc, 1 / lampFx.length);
       fx.swing.rotation.y = -ax * side * LAMP_SWING;
@@ -991,7 +1036,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
       const depth = vb.subVectors(vc, camera.position).dot(fwd);
       inFrame(0.5, 0.5, depth, vb).addScaledVector(lean, -0.9);
       fx.ghost.position.copy(vc).lerp(vb, 0.4);
-      fx.core.scale.setScalar(0.3 + 0.1 * k);
+      fx.core.scale.setScalar((0.3 + 0.1 * k) * (white ? 0.45 : 1));
       fx.halo.scale.setScalar((mobile ? 4.4 : 6.4) * (0.7 + 0.3 * k));
       // the grain opens as the lamp comes up
       fx.rays.scale.setScalar((mobile ? 2.4 : 3.6) * (0.5 + 0.5 * k));
@@ -999,7 +1044,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
       fx.ring.scale.setScalar((mobile ? 1.7 : 2.4) * (0.8 + 0.2 * k));
       fx.ring2.scale.setScalar((mobile ? 2.9 : 4.2) * (0.8 + 0.2 * k));
       fx.ghost.scale.setScalar(mobile ? 0.12 : 0.17);
-      fx.core.material.opacity = k;
+      fx.core.material.opacity = k * (white ? 0.7 : 1);
       fx.halo.material.opacity = k * (mobile ? 0.3 : 0.34);
       fx.rays.material.opacity = k * 0.42;
       fx.flare.material.opacity = k * 0.2;
@@ -1010,7 +1055,7 @@ export async function createBay(canvas: HTMLCanvasElement, opts: BayOptions): Pr
     }
     // the light fills the room: a wide wash centred between the lamps, reaching every edge of the frame
     const veilK = lit * facing;
-    veil.visible = veilK > 0.003;
+    veil.visible = veilK > 0.003 && !white;
     if (veil.visible) {
       veil.position.copy(vd).addScaledVector(lean, mobile ? 0 : 2.2);
       veil.scale.set(mobile ? 13 : 30, mobile ? 15 : 15, 1);
