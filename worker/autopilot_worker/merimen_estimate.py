@@ -129,6 +129,10 @@ _SET = """(P) => { const fire = e => { e.dispatchEvent(new Event('input', {bubbl
   return [a, b]; }"""
 _EDIT = """() => { const b = [...document.querySelectorAll('input,button,a,img,td,span')].find(e => /PWEdit\\(\\s*0\\s*,\\s*0\\s*\\)/.test(e.getAttribute('onclick') || '') || /PWEdit\\(\\s*0\\s*,\\s*0\\s*\\)/.test(e.getAttribute('href') || ''));
   if (b) { b.click(); return 'button'; } if (typeof PWEdit === 'function') { PWEdit(0, 0); return 'call'; } return ''; }"""
+# the Miscellaneous tab of dsp_details (Parts / Labour / Miscellaneous): the Paintwork Materials Edit lives there
+_MISC_TAB = r"""() => { const t = [...document.querySelectorAll('a,td,span,div,li,input[type=button]')]
+  .filter(e => /^miscellaneous$/i.test((e.innerText || e.value || '').replace(/\s+/g, ' ').trim()) && (e.onclick || e.getAttribute('href') || e.tagName === 'A'));
+  if (!t.length) return ''; t[0].click(); return (t[0].tagName || '').toLowerCase(); }"""
 _POPUP = """() => { const m = document.getElementById('slePNTMAN'); if (!m) return 'noPopup'; m.value = '-1'; m.dispatchEvent(new Event('change', {bubbles: true}));
   const c = document.getElementById('sleMANCUSTOM'); if (!c) return 'noCustom'; c.style.display = ''; c.value = 'anything';
   c.dispatchEvent(new Event('change', {bubbles: true})); c.dispatchEvent(new Event('blur', {bubbles: true}));
@@ -181,7 +185,7 @@ class EstimateResult:
                    "no_save_button": "the Save button was not found", "paint_popup": f"the paint popup did not finish ({self.paint or 'no popup'})",
                    "no_rows": "the estimate has no part rows yet"}.get(self.code, self.code)
             extra = f" [{self.notes[-1]}]" if self.code == "empty_conditions" and self.notes else ""
-            return (f"Estimate details stopped: {why}." + extra)[:380]
+            return (f"Estimate details stopped: {why}." + extra)[:395]
         verb = "set" if self.mode == "live" else "would set"
         m = ", ".join(f"{k} {v}" for k, v in list(self.misc.items())[:6])
         out = f"Estimate details {verb}: conditions on {self.parts} part rows, misc {len(self.misc)}" + (f" ({m})" if m else "") + (
@@ -202,6 +206,7 @@ class MerimenEstimate:
         self.alerts: list[str] = []
         self.saves: list[str] = []  # what each Save click hit (diagnosis)
         self.typed = ""  # what the first condition box held right after it was typed (diagnosis)
+        self.tab = ""  # the Miscellaneous tab click before the paint Edit (diagnosis)
 
     def _ms(self, ms):
         return max(0, int(ms * self.scale))
@@ -282,8 +287,12 @@ class MerimenEstimate:
         except Exception:  # noqa: BLE001
             how += "+busy"
         page.wait_for_timeout(self._ms(3000))
+        try:  # NCH5773 2026-11-29: the save "stayed" and nothing stuck: say what the page showed (a refusal, a required field)
+            said = page.evaluate(_SAID)
+        except Exception:  # noqa: BLE001
+            said = ""
         if self.saves:
-            self.saves[-1] += f" {how}" + ("" if page.url == before else " url-changed")
+            self.saves[-1] += f" {how}" + ("" if page.url == before else " url-changed") + (f" said '{said}'" if said else "")
         self._oks(page)
         if self.unexpected:
             raise EstimateError("unexpected_dialog")
@@ -326,6 +335,13 @@ class MerimenEstimate:
     def _paint(self, page) -> str:
         """pwset.mjs: Edit -> Paint Manufacturer Other + "anything" -> consumables unticked -> Submit -> OK -> Save. Done FIRST: its confirm
         resets unsaved values."""
+        # playbook 08: Miscellaneous tab FIRST, then that row's Edit (owner 2026-11-29: "read the playbook how to add the Miscellaneous part")
+        try:
+            self.tab = page.evaluate(_MISC_TAB)
+        except Exception:  # noqa: BLE001
+            self.tab = "?"
+        if self.tab:
+            page.wait_for_timeout(self._ms(1500))
         how = page.evaluate(_EDIT)
         if not how:
             return ""
@@ -419,8 +435,9 @@ class MerimenEstimate:
                 except Exception:  # noqa: BLE001
                     after = "?"
                 fa = (re.search(r"fuseaction=(\w+)", page.url or "") or [None, "?"])[1]
-                res.notes.append(redact(f"typed {self.typed}; saved via {' / '.join(self.saves[:3])}; after reload row{gone[0] if gone else '?'} "
-                                        f"'{(gone[1] if gone else '')[:30]}' {after}; rows {len(r['parts'])}; fa={fa}")[:300])
+                pre = (f"paint popup not opened (misc tab {self.tab or 'none'}); " if nopop else "") + (f"alerts {'|'.join(a[:60] for a in self.alerts[-2:])}; " if self.alerts else "")
+                res.notes.append(redact(f"{pre}saved via {' / '.join(x.replace('a MAClk(event,this) ', '') for x in self.saves[:3])}; typed {self.typed}; "
+                                        f"after reload row{gone[0] if gone else '?'} '{(gone[1] if gone else '')[:24]}' {after}; rows {len(r['parts'])}; fa={fa}")[:320])
                 return res
             if not _paint_ok(r["miscs"]):
                 res.code = "paint_not_set"
@@ -445,6 +462,13 @@ class MerimenEstimate:
             return res
         finally:
             _close(page)
+
+
+# what the page says after a Save: the newest alert-like text a person would read (a refusal or a required field)
+_SAID = r"""() => { const rx = /please|required|mandatory|must|invalid|cannot|not saved|error|select/i;
+  const els = [...document.querySelectorAll('div,span,td,font,p,b,li,label')].filter(e => e.offsetParent !== null && e.children.length === 0);
+  const t = els.map(e => (e.innerText || '').replace(/\s+/g, ' ').trim()).find(x => x.length > 6 && x.length < 200 && rx.test(x));
+  return (t || '').slice(0, 90); }"""
 
 
 _PAIR = re.compile(r"^(bonnet hinge|tailgate support strut|boot ?lid hinge|tailgate hinge|bumper (front|rear) sensor|door (front|rear) hinge)$")

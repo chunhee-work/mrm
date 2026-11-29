@@ -129,7 +129,19 @@ def test_a_save_that_did_not_stick_stops_for_a_person(browser):  # noqa: F811
     assert not r.ok and r.code == "empty_conditions" and "1 part rows still have no Damage Condition" in r.line()
     # NCH5773 2026-11-29: the stop line says what was typed, what Save was and what the box holds after the reload
     assert "typed row1=Broken -> input:text val=\"Broken\"" in r.line() and "saved via span save()" in r.line(), r.line()
-    assert "after reload row1 'Bumper Rear Cover' input:text val=\"\"" in r.line() and "fa=dsp_details" in r.line() and len(r.line()) <= 380
+    assert "after reload row1 'Bumper Rear Cover' input:text val=\"\"" in r.line() and "fa=dsp_details" in r.line() and len(r.line()) <= 395
+    ctx.close()
+
+
+def test_a_refused_save_says_what_the_page_showed(browser):  # noqa: F811
+    # NCH5773 2026-11-29: the save stayed on the page and nothing stuck; the stop line carries the page's own message
+    refuse = ("const m = document.createElement('div'); m.innerText = 'Please select a Paint Manufacturer before saving.'; "
+              "document.body.appendChild(m); return;")
+    ctx, base, _ = site(browser, ["Bumper Rear Cover"], skip=refuse)
+    r = MerimenEstimate(lambda: base, timeout_scale=0.05).fill(CASE)
+    assert not r.ok and r.code == "empty_conditions"
+    assert "said 'Please select a Paint Manufacturer before saving.'" in r.line(), r.line()
+    assert len(r.line()) <= 395
     ctx.close()
 
 
@@ -294,4 +306,15 @@ def test_a_save_link_under_a_cover_is_still_clicked_and_waited_for(browser):  # 
     r = MerimenEstimate(lambda: base, timeout_scale=0.05).fill(CASE)
     assert r.ok, r.line()
     assert _stored(ctx)["PDC1"] == "Broken"
+    ctx.close()
+
+
+def test_the_miscellaneous_tab_is_opened_before_the_paint_edit(browser):  # noqa: F811
+    # playbook 08 (owner 2026-11-29): Miscellaneous tab -> Paintwork Materials row -> Edit. A popup that only opens on that tab.
+    tab = SAVE_SPAN + '<a href="#" onclick="window.tab = \'misc\'; return false;">Miscellaneous</a>'
+    pw = "const p = window.pp = window.pp || document.getElementById('pop'); if (window.tab !== 'misc') { p.remove(); return; } document.body.appendChild(p); " + SHOW
+    ctx, base, _ = site(browser, ["Bumper Rear Cover"], pw=pw, savebtn=tab)
+    r = MerimenEstimate(lambda: base, timeout_scale=0.05).fill(CASE)
+    assert r.ok, r.line()
+    assert r.paint == "Paint Manufacturer: anything" and _stored(ctx)["man"] == "anything"
     ctx.close()

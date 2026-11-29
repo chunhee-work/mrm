@@ -209,8 +209,9 @@ def test_a_tyre_photo_ticks_the_misc_tyre_line_and_passes_the_check():
     cat = {**CAT, "misc": ["Tyre LH, front", "Tyre LH, rear", "Tyre RH, rear", "Wheel Alignment"]}
     m = FakeStep2(cat)
     rep = step2_run.run(CASE, TYRE_DESK, [], writes=True, merimen=m)
-    assert m.applied["CM"] == ["Tyre LH, rear"] and "Rear Tyre LH" not in m.applied["manual"]
-    assert rep.check["ok"] and rep.plan["misc"] == ["Tyre LH, rear"]  # the tread depth photo is evidence, never a row
+    # playbook 07 misc sets (owner 2026-11-29): a tyre is a wheel item, so the alignment line comes with it
+    assert m.applied["CM"] == ["Tyre LH, rear", "Wheel Alignment"] and "Rear Tyre LH" not in m.applied["manual"]
+    assert rep.check["ok"] and rep.plan["misc"] == ["Tyre LH, rear", "Wheel Alignment"]  # the tread depth photo is evidence, never a row
     dry = step2_run.run(CASE, TYRE_DESK, [], writes=False, merimen=FakeStep2(cat))
     assert dry.check["ok"]
 
@@ -218,7 +219,7 @@ def test_a_tyre_photo_ticks_the_misc_tyre_line_and_passes_the_check():
 def test_without_a_misc_tyre_line_the_check_still_stops_for_a_person():
     m = FakeStep2({**CAT, "misc": ["Wheel Alignment"]}, selected=[("CT1 [Front Panel] Bumper Front Cover", "1")])  # no priced manual row came back
     rep = step2_run.run(CASE, TYRE_DESK, [], writes=True, merimen=m)
-    assert m.applied["CM"] == [] and "Rear Tyre LH" in m.applied["manual"] and not rep.check["ok"] and any("Rear Tyre LH" in a for a in rep.check["add"])
+    assert m.applied["CM"] == ["Wheel Alignment"] and "Rear Tyre LH" in m.applied["manual"] and not rep.check["ok"] and any("Rear Tyre LH" in a for a in rep.check["add"])
     assert rep.line().startswith("Parts and labour ticked, then the two-way check")
 
 
