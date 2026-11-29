@@ -414,3 +414,8 @@ def test_phase_a_takes_only_the_worklist_row_new_since_its_own_submit(tmp_path, 
     json.dump(["111"], open(tmp_path / "create_submitted_BNN6055", "w"))
     assert pa.new_rows("BNN6055", rows) == []  # the submit made nothing
     assert pa.new_rows("BNN6055", pa.wl_rows("BNN6055 333 9003\n" + wl)) == ["333"]
+    pa.submit_result("BNN6055", ["BNN6055: ws=clicked => dsp_clmreg caseid=? MSG=bad date", "VGL7278: x => dsp_x caseid=555"])
+    assert pa.new_rows("BNN6055", rows) is None  # every try rejected: a case of the plate that shows up later is not ours
+    json.dump({"before": ["111"]}, open(tmp_path / "create_submitted_BNN6055", "w"))
+    pa.submit_result("BNN6055", ["BNN6055: ws=clicked => dsp_clmreg caseid=? MSG=bad", "BNN6055: retry => dsp_estmain caseid=444"])
+    assert pa.new_rows("BNN6055", pa.wl_rows("BNN6055 333 9003\n" + wl)) == ["444"]  # the printed id, not any new row

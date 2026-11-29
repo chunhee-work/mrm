@@ -32,12 +32,34 @@ def wl_rows(wl):
     return rows
 
 
+def _mark(p):
+    return os.path.join(sys.argv[1], f"create_submitted_{p}")
+
+
 def new_rows(p, rows):
-    """The plate's case ids that are new since this batch's submit, or None when this batch never submitted it."""
-    f = os.path.join(sys.argv[1], f"create_submitted_{p}")
-    try: before = set(json.load(open(f)))
+    """This batch's case of the plate: [the case id the submit printed] when it printed one, else the plate's case ids that are new
+    since the submit (a run cut off before it printed), or None when no submit of this batch may have made one."""
+    try: m = json.load(open(_mark(p)))
     except (OSError, ValueError): return None
+    if isinstance(m, list): m = {"before": m}
+    if m.get("made"): return [m["made"]]
+    before = set(m.get("before") or [])
     return [c for c in rows.get(p, {}) if c not in before]
+
+
+def submit_result(p, lines):
+    """After the submit (and its retry): the printed case id -> kept in the mark; every try rejected by Merimen (still the form,
+    with a message) -> the mark is removed, so a case of the plate that appears later is never taken as this batch's."""
+    mine = [l for l in lines if " => " in l and re.match(rf"\s*{re.escape(p)}:?\s", l)]
+    made = next((m.group(1) for l in mine for m in [re.search(r"caseid=(\d+)", l)] if m), None)
+    if made:
+        try: m = json.load(open(_mark(p)))
+        except (OSError, ValueError): m = []
+        m = m if isinstance(m, dict) else {"before": m}
+        m["made"] = made; json.dump(m, open(_mark(p), "w"))
+    elif mine and all("caseid=?" in l and "MSG=" in l and "dsp_clmreg" in l for l in mine):
+        try: os.remove(_mark(p))
+        except OSError: pass
 T = {}
 
 
@@ -198,7 +220,7 @@ def main():
         if WORKER:
             for p in todo:
                 if new_rows(p, rows) is None:   # a resubmit after a submit that made nothing keeps the first "before" list
-                    json.dump(list(rows.get(p, {})), open(os.path.join(b, f"create_submitted_{p}"), "w"))
+                    json.dump({"before": list(rows.get(p, {}))}, open(_mark(p), "w"))
         out = safe("createpar2_sinar.mjs", ",".join(todo), "session_base.txt", cf, "submit", timeout=2400)
         print("\n".join("   " + l for l in out.splitlines() if "=>" in l))
         # 2026-11-04: retry a failed create once at once (batch 9 TDG7387 failed then worked on a manual re-run, ~10 min lost).
@@ -208,6 +230,8 @@ def main():
             print("   retry create:", fail, flush=True)
             out2 = safe("createpar2_sinar.mjs", ",".join(fail), "session_base.txt", cf, "submit", timeout=1200)
             print("\n".join("   " + l for l in out2.splitlines() if "=>" in l))
+        if WORKER:
+            for p in todo: submit_result(p, out.splitlines() + (out2.splitlines() if fail else []))
     s3()
 
     @step("4 ids")
@@ -218,7 +242,7 @@ def main():
             # another open case of the plate, and nothing in TEST (no submit)
             for p in plates:
                 new = None if p in I or TEST else new_rows(p, wl_rows(wl))
-                if new and len(new) == 1:
+                if new and len(new) == 1 and new[0] in wl_rows(wl).get(p, {}):
                     I[p] = (new[0], wl_rows(wl)[p][new[0]])
         else:
             for l in wl.splitlines():
