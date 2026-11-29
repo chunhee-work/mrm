@@ -319,7 +319,8 @@ def test_the_two_family_alias_copies_are_the_same():
     spec = importlib.util.spec_from_file_location("tb_pick", Path(__file__).resolve().parents[2] / "tools/batch/pick_model.py")
     t = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(t)
-    assert inspect.getsource(w.family_alias) == inspect.getsource(t.family_alias)
+    for name in ("family_alias", "strip_make"):
+        assert inspect.getsource(getattr(w, name)) == inspect.getsource(getattr(t, name)), name
 
 
 # --- §3 report side (after #174): impact and colour never stop the report ---
@@ -456,3 +457,128 @@ def test_event_rows_cut_between_steps_and_keep_every_character():
     assert " ".join(rows) == msg and all(r.endswith(";") or r == rows[-1] for r in rows)
     assert event_rows("", 10) == [] and event_rows("short", 10) == ["short"]
     assert event_rows("x" * 25, 10) == ["x" * 10, "x" * 10, "x" * 5]
+
+
+# --- egm round 2 fixes ---
+
+def test_new_files_after_a_document_stop_queue_phase_a_again_also_with_a_merimen_case():
+    from autopilot_worker.pipeline import followup_steps
+
+    stopped = [{"step": "intake", "state": "done", "created_epoch": 1.0}, {"step": "phase_a", "state": "failed", "created_epoch": 2.0}]
+    upload = stopped + [{"step": "intake", "state": "done", "created_epoch": 3.0}]  # the web read the new files and closed this job
+    for cid in (None, "22322999"):
+        c = {"status": "phase_a", "merimen_caseid": cid}
+        assert followup_steps(c, upload, writes=True) == ["phase_a"], cid
+        assert followup_steps(c, stopped, writes=True) == [], cid  # no new files: nothing to try again
+        assert followup_steps(c, upload + [{"step": "phase_a", "state": "queued", "created_epoch": 4.0}], writes=True) == []
+        assert followup_steps(c, upload[:-1] + [{"step": "intake", "state": "running", "created_epoch": 3.0}], writes=True) == []
+
+
+CREATED = "Case created: 22322999. Car model: Myvi 1.5 SE (A) · closest match (history); also close: Myvi 1.5 AV, Myvi 1.3 G (4.1s)"
+
+
+@pytest.mark.parametrize("saved, status", [
+    (DriveResult(ok=False, fatal=True, error="documents", pending_doc="police report", line="BNN6055 pending police report",
+                 case_id="22322999", ext_id="9", created_line=CREATED, done={"report": False}), "pending_doc"),
+    (DriveResult(ok=False, error="report", line="x", case_id="22322999", ext_id="9", created_line=CREATED), None),  # a retry
+    (DriveResult(ok=False, fatal=True, error="report", line="x", case_id="22322999", ext_id="9", created_line=CREATED), None),
+])
+def test_the_create_line_reaches_the_timeline_whatever_stops_after_it(saved, status):
+    from test_create_step import D, case
+
+    o = run_phase("A", case(), writes=True, driver=D(save=saved))
+    assert o.created == CREATED and (status is None or o.case_status == status)
+    if status == "pending_doc":
+        assert o.summary.startswith("Done: Case ID 22322999 · Adjuster Report ❌")
+
+
+def test_a_successful_create_says_its_line_once():
+    from test_create_step import D, case
+
+    saved = DriveResult(ok=True, case_id="22322999", ext_id="9", partial=True, line=CREATED, created_line=CREATED)
+    o = run_phase("A", case(), writes=True, driver=D(save=saved))
+    assert o.created is None and CREATED in o.event
+
+
+def test_live_save_keeps_the_create_line_when_the_report_waits_for_a_document(monkeypatch):
+    from autopilot_worker.__main__ import _CdpDriver
+
+    for k, v in (("MERIMEN_WRITES", "on"), ("WORKER_SUBMIT", "on")):
+        monkeypatch.setenv(k, v)
+    monkeypatch.delenv("MERIMEN_DRYRUN", raising=False)
+    d = _CdpDriver("x.mjs")
+    d._create = lambda live: DriveResult(ok=True, case_id="22322999", ext_id="9800111", partial=True, line=CREATED)
+
+    def report(live, cid, ext):
+        d.report_pending = "police report"
+        return False, False, "BNN6055 pending police report"
+
+    d._report = report
+    d.case = {"id": "c1"}
+    r = d.save("A", ())
+    assert r.pending_doc == "police report" and r.created_line == CREATED and r.done == {"report": False}
+    d.case = {"id": "c1", "merimen_caseid": "22322999"}  # a re-run on the made case makes nothing: no create line again
+    assert d.save("A", ()).created_line is None
+
+
+def test_store_writes_the_create_line_and_each_event_row():
+    from autopilot_worker.pipeline import Outcome
+    from autopilot_worker.store import PgRepo
+
+    class DB:
+        def __init__(self):
+            self.st = []
+
+        def batch(self, st):
+            self.st.extend(st)
+            return []
+
+        def execute(self, *a):
+            return []
+
+    db = DB()
+    ev = "; ".join(f"step {i} saved in {i}s" for i in range(40))
+    o = Outcome("failed", case_status="pending_doc", pending_doc="RC", error="documents", event=ev, created=CREATED, summary="Done: Case ID 1")
+    PgRepo("", db=db).apply({"id": 1, "case_id": "c1", "step": "phase_a", "org_id": "o1", "attempts": 1}, o)
+    rows = [p[2] for q, p in db.st if "INSERT INTO case_events" in q and "jev_check" not in q]
+    assert rows[0] == CREATED and rows[-1] == "Done: Case ID 1" and len(rows) > 3
+    assert " ".join(rows[1:-1]) == ev and all(len(r) <= 400 for r in rows)
+
+
+def test_an_unknown_missing_field_is_no_document():
+    assert pending_doc("missing_data", "some new field", case_data()) is None
+
+
+def test_the_rc_transmission_reaches_the_picker_and_history_never_lifts_a_wrong_one():
+    auto = "Vios 2013 On 4 Dr Sal 1.5 G (A) [01/14-12/18]"
+    manual = "Vios 2013 On 4 Dr Sal 1.5 G (M) [01/14-12/18]"
+    c = {"make": "TOYOTA", "rcModel": "VIOS 1.5G", "cc": "1496", "transmission": "", "body": "4 DR", "jpjReg": "10/03/2016", "year": "2016"}
+    opts = {"TOYOTA": [{"v": "a", "t": auto, "c": "x"}, {"v": "m", "t": manual, "c": "x"}]}
+    stats = {"TOYOTA|VIOS": {f"TOYOTA {manual}": 900, f"TOYOTA {auto}": 1}}
+    assert pick(opts, c, stats)["closest"] == "m"  # without the transmission the two tie and history takes the manual
+    assert pick(opts, {**c, "transmission": "Auto"}, stats)["closest"] == "a"
+    src = open(__import__("autopilot_worker.merimen_create", fromlist=["x"]).__file__).read()
+    assert '"transmission": spec.veh.get("transmission")' in src
+
+
+def test_no_overview_photo_or_a_colour_outside_the_list_is_final_and_jev_down_is_not():
+    from autopilot_worker import jev_colour
+
+    class Jev:
+        def __init__(self, choice=None, boom=False):
+            self.choice, self.boom = choice, boom
+
+        def ask(self, *a, **k):
+            if self.boom:
+                raise RuntimeError("jev down")
+            return {"answers": {"colour": {"choice": self.choice, "confidence": 0.9}}}
+
+    png = __import__("base64").b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+    jev_colour._cache.clear()
+    assert jev_colour.read(Jev("White"), {"id": "", "desk": []}, lambda p: png, want=("colour",)) == {}  # no desk yet: try again
+    assert jev_colour.read(Jev("White"), {"id": "", "desk": [{"x": 1}]}, lambda p: png, want=("colour",)) == {"colour_final": True}
+    one = {"id": "", "desk": [{"blob_path": "p1", "final_name": "Front View"}]}
+    assert jev_colour.read(Jev("Plaid"), one, lambda p: png, want=("colour",)) == {"colour_final": True}
+    assert jev_colour.read(Jev(boom=True), one, lambda p: png, want=("colour",)) == {}
+    assert jev_colour.read(Jev("White"), one, lambda p: png, want=("colour",))["colour"] == "White"

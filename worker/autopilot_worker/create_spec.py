@@ -79,7 +79,9 @@ def pending_doc(code: str, detail: str, case_data: dict | None) -> str | None:
     if code == "missing_data":
         docs: list[str] = []
         for field in [f.strip() for f in (detail or "").split(",") if f.strip()]:
-            doc = DOC_OF_FIELD.get(field, "police report")
+            doc = DOC_OF_FIELD.get(field)
+            if doc is None:  # a field no table names: never send the user for a guessed document, a person looks
+                return None
             doc = jpj if doc == "JPJ SEARCH" else doc
             if doc not in docs:
                 docs.append(doc)

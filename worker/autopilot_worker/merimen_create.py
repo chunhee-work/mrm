@@ -478,7 +478,7 @@ class MerimenCreate:
         opts = cur.evaluate(_OPTS, "ddlbModel") or opts  # one last read after the final wait
         have = [{"v": v, "t": t, "c": c} for v, t, c in opts if v]
         r = pick({make: have}, {"make": make, "rcModel": spec.veh["rc_model"], "cc": spec.veh["cc"],
-                                "transmission": "", "body": spec.veh["body"], "jpjReg": spec.veh["reg_date"], "year": spec.veh["year"]}, choice_stats())
+                                "transmission": spec.veh.get("transmission") or "", "body": spec.veh["body"], "jpjReg": spec.veh["reg_date"], "year": spec.veh["year"]}, choice_stats())
         if not r.get("closest"):  # no option of this family at all: nothing to choose from
             P.append("model_not_found: " + " / ".join(t[0] for t in r["top"][:3])[:200])
             return

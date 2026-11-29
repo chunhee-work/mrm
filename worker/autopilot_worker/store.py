@@ -404,6 +404,11 @@ class PgRepo:
                     outcome.pending_doc, error, bool(outcome.done), job["case_id"],
                 ) + final_args,
             ))
+        for row in event_rows(outcome.created or ""):  # the create line of the run that made the case, before what came after it
+            st.append((
+                "INSERT INTO case_events (case_id, step, message) SELECT %s, %s, %s WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + ")",
+                (job["case_id"], job["step"], row, job["case_id"]) + final_args,
+            ))
         for row in event_rows(outcome.event or ""):  # a long event is cut into rows between its step lines (plan #178 §4), in order
             st.append((
                 "INSERT INTO case_events (case_id, step, message) SELECT %s, %s, %s WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + ")",

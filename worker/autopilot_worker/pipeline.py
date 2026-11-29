@@ -24,6 +24,7 @@ class DriveResult:
     line: str | None = None  # one English line for the case's timeline: why it stopped, or what the dry run checked
     partial: bool = False  # saved, but only the first step of the phase is automated (the case was created; the rest is not ported yet)
     pending_doc: str | None = None  # the bundle lacks a document the step needs: the case waits for the user to upload it (owner 2026-11-29)
+    created_line: str | None = None  # the create's own line (car model, guesses) of the run that made the case, kept on every outcome
     done: dict = field(default_factory=dict)  # what Phase A finished, for the playbook 09 completion line: {"report": bool, "docs": int}
 
 
@@ -107,6 +108,7 @@ class Outcome:
     require_snapshot: str | None = None
     extra_events: list[str] | None = None  # Jev page-check lines (step jev_check); each written once per case, never makes a job fail
     summary: str | None = None  # the playbook 09 completion line, written as its own timeline row after `event`
+    created: str | None = None  # the create line of the run that made the case (car model, guesses): its own row, before `event`
     stale_event: str | None = None  # with require_snapshot: written instead of `event` when 完成 or the names changed meanwhile
     # Merimen logged the worker out during the job (owner 2026-11-28): put back WITHOUT using a try, the session marked for a re-login;
     # the job then goes on from where it stopped (every step skips what Merimen already has). Set only by loop.session_lost_outcome
@@ -225,6 +227,8 @@ def run_phase(phase: str, case: dict, *, writes: bool, driver: Driver) -> Outcom
         note = (f" {ln(rep)}" if rep and (rep.photos or not rep.ok) else "") + (f" {ln(s2)}" if s2 and s2.plan else "") + (f" {dry.line}" if dry.line else "")
         return _o("done", event=f"Phase {phase} dry-run only. Merimen was not changed.{note}"[:EVENT_MAX], photo_log=_log(rep))
     saved = driver.save(phase, steps)
+    if saved.created_line:  # the case was made in this run: its car-model line and guesses reach the timeline whatever stops later
+        side["created"] = saved.created_line
     if not saved.ok:
         if saved.error == "step_not_ported":
             # a live photo step already wrote to Merimen: its list stays logged (side), only a dry one is logged here
@@ -240,7 +244,8 @@ def run_phase(phase: str, case: dict, *, writes: bool, driver: Driver) -> Outcom
                       **({} if live else {"photo_log": _log(rep)}))
         if saved.pending_doc:  # not a question for a person: the case waits for this document, then intake runs again
             return _o("failed", case_status="pending_doc", pending_doc=saved.pending_doc, error="documents",
-                      event=(saved.line or saved.pending_doc)[:400],
+                      event=(saved.line or saved.pending_doc)[:EVENT_MAX], browser_minutes=saved.minutes if saved.case_id else None,
+                      summary=completion_line(saved.case_id, saved.done, None) if saved.case_id else None,
                       **({"merimen_caseid": saved.case_id, "merimen_extid": saved.ext_id} if saved.case_id else {}))
         if saved.fatal and saved.line:
             # "checks": Merimen was saved, but a check the owner set before submitting failed: the list waits for a person
@@ -249,7 +254,7 @@ def run_phase(phase: str, case: dict, *, writes: bool, driver: Driver) -> Outcom
         if saved.error == "create_busy":  # another case's create held the one-at-a-time lock: nothing was done, try again soon
             return _o("requeue", error="create_busy", event="Waiting for another case to be created in Merimen first")
         why = f". {saved.line}" if saved.line and saved.error in ("docs", "estimate") else ""  # the case exists: say what is left
-        return _o("failed" if saved.fatal else "requeue", error=saved.error or "save", event=f"Phase {phase} not saved{why}"[:400])
+        return _o("failed" if saved.fatal else "requeue", error=saved.error or "save", event=f"Phase {phase} not saved{why}"[:EVENT_MAX])
     if phase == "A" and saved.partial:
         # the case exists in Merimen (made now, or by an earlier run: nothing is made twice). Its number is stored so no second case is made.
         # After the create come the Adjuster Report and the documents (done by the driver, in `saved.line`) and the photos here.
@@ -265,6 +270,7 @@ def run_phase(phase: str, case: dict, *, writes: bool, driver: Driver) -> Outcom
             stop = _photo_stop(phase, rep) if rep else None
             if stop:
                 stop.merimen_caseid, stop.merimen_extid = saved.case_id, saved.ext_id
+                stop.created = side.get("created")
                 return stop
         photo_note = f" {ln(rep)}" if rep and (rep.photos or not rep.ok) else ""
         tail = ""
@@ -279,7 +285,7 @@ def run_phase(phase: str, case: dict, *, writes: bool, driver: Driver) -> Outcom
         return _o(
             "done", case_status=("phase_b" if case.get("photos_done_at") else "waiting_user"), partial=True,
             enqueue=(["phase_b"] if case.get("photos_done_at") else []),  # 完成 was already pressed: Phase B still gets its turn
-            event=("Case created in Merimen. " + (f"{saved.line}. " if saved.line else "") + photo_note.strip() + tail)[:EVENT_MAX],
+            event=("Case created in Merimen. " + (f"{saved.line}. " if saved.line else "") + photo_note.strip() + tail)[:EVENT_MAX], created=None,
             merimen_caseid=saved.case_id, merimen_extid=saved.ext_id, browser_minutes=saved.minutes, photo_log=_log(rep), summary=summary,
         )
     if phase == "A":
@@ -460,6 +466,17 @@ def followup_steps(case: dict, jobs: list[dict], *, writes: bool) -> list[str]:
     if (
         case.get("status") == "phase_a" and not case.get("merimen_caseid")
         and not any(j["step"] == "phase_a" for j in jobs) and "intake" not in open_steps
+    ):
+        out.append("phase_a")
+        return out
+    # A Phase A that stopped for a document (pending_doc): the upload sets the case back to `uploaded`, the web reads it again and closes
+    # the new intake job, so a Phase A job is already there and the rule above does not fire. New files after the last Phase A (an
+    # intake job newer than it) queue Phase A again, also when the Merimen case already exists (it then goes on from the report).
+    last_intake = max((j.get("created_epoch") or 0.0 for j in jobs if j["step"] == "intake"), default=None)
+    if (
+        case.get("status") == "phase_a" and a_jobs and last_intake is not None
+        and last_intake > (a_jobs[-1].get("created_epoch") or 0.0)
+        and not open_steps & {"phase_a", "intake"}
     ):
         out.append("phase_a")
         return out

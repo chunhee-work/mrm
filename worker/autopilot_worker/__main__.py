@@ -205,6 +205,15 @@ class _CdpDriver(Driver):
         return MerimenEstimate(lambda: self.page_for(case["org_id"], strict=True))
 
     def save(self, phase: str, steps: tuple):
+        """`_save`, with the create line of a case made in this run carried on whatever comes back (plan #178 §1: the car-model line
+        and the create's guesses are said on the case even when the report, documents or photos stop after it)."""
+        self._created = None
+        out = self._save(phase, steps)
+        if self._created and out is not None and not out.created_line:
+            out.created_line = self._created
+        return out
+
+    def _save(self, phase: str, steps: tuple):
         from .pipeline import DriveResult
 
         if os.environ.get("MERIMEN_WRITES") != "on" or os.environ.get("WORKER_SUBMIT") != "on" or os.environ.get("MERIMEN_DRYRUN") == "on":
@@ -230,6 +239,8 @@ class _CdpDriver(Driver):
                 from .pool import create_done
 
                 create_done()  # the claim may take the next create now; this job's report, documents and photos run beside it
+            if new and res.ok and res.case_id:
+                self._created = res.line or None
             if res.ok and (res.case_id or (self.case or {}).get("merimen_caseid")):
                 t0 = time.monotonic()
                 ok, retry, line = self._report(True, res.case_id, res.ext_id)  # step 2: the Adjuster Report (playbook order: before documents)
@@ -238,7 +249,7 @@ class _CdpDriver(Driver):
                 res.done["report"] = bool(ok)
                 if not ok and getattr(self, "report_pending", None):  # the case exists; it waits for the document, then goes on
                     return DriveResult(ok=False, fatal=True, error="documents", pending_doc=self.report_pending, line=line.rsplit(" (", 1)[0],
-                                       case_id=res.case_id, ext_id=res.ext_id)
+                                       case_id=res.case_id, ext_id=res.ext_id, done=res.done, minutes=res.minutes)
                 if not ok:  # the case number is already stored: the next run skips the create and starts at the report
                     return DriveResult(ok=False, fatal=not retry, error="report", line=res.line, case_id=res.case_id, ext_id=res.ext_id)
                 t0 = time.monotonic()

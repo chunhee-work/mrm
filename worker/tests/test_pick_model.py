@@ -50,6 +50,18 @@ def test_the_prior_never_lifts_an_option_outside_the_registration_bracket():
     stats = {"PERODUA|MYVI": {f"PERODUA {outside}": 500}}
     r = pick({"PERODUA": [opt("in", inside), opt("out", outside)]}, CASE, stats)
     assert r["closest"] == "in"
+    from autopilot_worker.pick_model import history_prior, score
+
+    both = {"PERODUA|MYVI": {f"PERODUA {outside}": 500, f"PERODUA {inside}": 50}}
+    prior = history_prior("PERODUA", [(score(o, CASE), o) for o in (opt("in", inside), opt("out", outside))], both)
+    assert "out" not in prior and prior["in"] > 0  # the prior itself skips a date-out option, however often it was chosen
+
+
+def test_a_plain_tie_takes_the_shorter_text_whatever_the_order():
+    a = "Myvi 2011 On 5 Dr Hatch 1.5 SE (A) [01/15-10/17]"
+    b = "Myvi 2011 On 5 Dr Hatch 1.5 SE Plus (A) [01/15-10/17]"
+    assert pick({"PERODUA": [opt("b", b), opt("a", a)]}, CASE)["closest"] == "a"
+    assert pick({"PERODUA": [opt("a", a), opt("b", b)]}, CASE)["closest"] == "a"
 
 
 def test_a_tie_takes_the_green_option_then_the_shorter_text():
