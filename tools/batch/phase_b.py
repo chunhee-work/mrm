@@ -152,7 +152,7 @@ def main():
             os.environ.pop("LABELS_OUT", None)
             print("   " + ((last or "").strip().splitlines() or [""])[-1][:150])
             done_clean(p, last, len(newplan[p]))
-            healable(p, last, lf, newplan[p])
+            healable(p, last, lf, newplan[p])   # the marker goes with it, so the next 完成 takes the relabel/reorder path below
         if TEST or p in up:
             continue
         n, bad = have[p]
@@ -163,8 +163,11 @@ def main():
             lab, ordm = healed
             json.dump(lab, open(os.path.join(b, f"relabel_{p}.json"), "w")); json.dump(ordm, open(os.path.join(b, f"reorder_{p}.json"), "w"))
             print(f"   {p}: {bad} photos were out of order after the upload -> matched by label: relabel {len(lab)} · reorder {sum(1 for k, v in ordm.items() if int(k) != v[1])}")
+        relabelled = not lab
         if lab:   # one case at a time: parallel relabel windows close each other's popups (batch 8)
-            print("   " + safe("relabel_ui.mjs", *I[p], json.dumps(lab), "save").strip().splitlines()[-1][:150])
+            ro = (safe("relabel_ui.mjs", *I[p], json.dumps(lab), "save") or "").strip().splitlines()
+            print("   " + (ro[-1:] or [""])[0][:150])
+            relabelled = bool(ro) and ro[-1].strip() == "saved" and any(re.match(r"set \d+ bad \[\]$", l.strip()) for l in ro)
         if any(int(k) != v[1] for k, v in ordm.items()):
             print("   " + safe("reorder_ui.mjs", *I[p], os.path.join(b, f"reorder_{p}.json"), "save").strip().splitlines()[-1][:150])
         lf = os.path.join(b, f"merimen_labels_{p}.json")
@@ -174,7 +177,10 @@ def main():
         print("   " + ((last or "").strip().splitlines() or [""])[-1][:150])
         if WORKER:
             done_clean(p, last, len(newplan[p]))
-            healable(p, last, lf, newplan[p])
+            # only when every label really is the final one (the relabel saved), and not again after a heal that did not land
+            # (the old plan was already this final plan): then the reorder cannot land on its own -> the stop says fix by hand
+            if relabelled and oldplan[p] != newplan[p]:
+                healable(p, last, lf, newplan[p])
     for p in plates:
         fin = os.path.join(rep, f"final_{p}.json"); after = names(fin)
         changed = sorted({n for n in after if n} - {n for n in before[p] if n})
