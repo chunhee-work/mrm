@@ -427,3 +427,4 @@ def test_the_workshop_town_comes_from_the_lookup_row():
     assert place_from_row("Motor Repairer - AB - Motor Works - Kuantan") == ""  # an extra " - ": name and town would be a guess (check by hand)
     assert place_from_row("Bengkel Kereta Sinar Gemilang") == ""
     assert place_from_row("Motor Repairer - Bengkel Kereta Sinar Gemilang (HQ) - Kemaman") == "Bengkel Kereta Sinar Gemilang, Kemaman"
+    assert place_from_row("Motor Repairer - Bengkel X (HQ) Sdn Bhd - Kemaman") == "Bengkel X Sdn Bhd, Kemaman"  # a tag inside the name too

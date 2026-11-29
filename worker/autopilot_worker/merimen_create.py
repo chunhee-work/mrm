@@ -64,12 +64,12 @@ def pick_person(options: list[tuple[str, str]], name: str) -> str | None:
     return partial[0] if len(partial) == 1 and len(want.split()) >= 2 else None  # a one-word name ("Tan") never picks by partial match
 
 
-HQ_TAG = re.compile(r"^\s*\((?:hq|head office|ho)\)\s*|\s*\((?:hq|head office|ho)\)\s*$", re.I)
+HQ_TAG = re.compile(r"\s*\((?:hq|head office|ho)\)\s*", re.I)
 
 
 def strip_hq(name: str) -> str:
     """'Bengkel X (HQ)' / '(HQ) Bengkel X' -> 'Bengkel X' (Inspected At never shows the branch tag, owner 2026-11-29)."""
-    return HQ_TAG.sub("", name or "").strip()
+    return HQ_TAG.sub(" ", name or "").strip()  # anywhere in the name: "Bengkel X (HQ) Sdn Bhd" -> "Bengkel X Sdn Bhd"
 
 
 def place_from_row(row: str) -> str:

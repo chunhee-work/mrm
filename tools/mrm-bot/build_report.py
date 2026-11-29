@@ -1,5 +1,7 @@
 # usage: python3 build_report.py <cases.json> <extract.json> <extmap.json> <out_report.json>
-import json,re,sys
+import json,re,sys,os,importlib.util
+_sp=importlib.util.spec_from_file_location("my_postcode",os.path.join(os.path.dirname(os.path.abspath(__file__)),"..","..","worker","autopilot_worker","my_postcode.py"))
+MP=importlib.util.module_from_spec(_sp);_sp.loader.exec_module(MP)  # the worker's postcode table: a police-report postcode names its town
 C=json.load(open(sys.argv[1]));X=json.load(open(sys.argv[2]));E=json.load(open(sys.argv[3]))
 def dg(n):
     n=''.join(c for c in str(n) if c.isdigit())
@@ -15,6 +17,8 @@ for p,c in C.items():
     dn=cl.get("driverName") or cl["name"];dnr=cl.get("driverNric") or cl["nric"];mdob,mg=dg(dnr)
     # playbook 04 (owner 2026-11-29, DCD4004): Insured + Insured Driver take the at-fault DRIVER's police-report address; the policy only fills
     # what it lacks, street and town chosen apart (the report's town first, never a town from another state), each fill said in the output
+    if not af.get("driverCity") and af.get("driverPostcode") and (hit:=MP.lookup(af["driverPostcode"])) and (not af.get("driverState") or MP._key(hit[1])==MP._key(af["driverState"])):
+        af["driverCity"],af["driverState"]=hit[0],af.get("driverState") or hit[1]; print(p,"| check by hand: insured town from the police report's postcode")
     k="driver" if af.get("driverAddr") else "owner"
     # street and town chosen apart: the police report's town first (even with no street), the policy's only when the report has none, same state
     stn=lambda x:re.sub(r"\s+darul.*$","",(x or "").strip().lower())  # "TERENGGANU" = "Terengganu Darul Iman"
@@ -35,8 +39,10 @@ for p,c in C.items():
     if af.get("ownerNric"):
         od,og=dg(af["ownerNric"]);ins.update(name=af["ownerName"],nric=af["ownerNric"],dob=od,gender=og)
     # playbook 04: the odometer is READ from the dashboard photo (ve/xv "odo"), never made up from the year; 0 only when unreadable, said
-    odo=''.join(ch for ch in ((re.search(r"\d{1,3}(?:[,.]\d{3})+(?!\d)|\d+",str(ve.get("odo") or xv.get("odo") or "")) or [""])[0]) if ch.isdigit()).lstrip("0") or "0"  # whole km: a tenths digit is cut
+    odo=''.join(ch for ch in ((re.search(r"\d{1,3}(?:[,.]\d{3})+(?!\d)|\d{1,3}(?: \d{3})+(?![\d.,])|\d+",str(ve.get("odo") or xv.get("odo") or "")) or [""])[0]) if ch.isdigit()).lstrip("0") or "0"  # whole km: a tenths digit is cut
     if odo=="0": print(p,"| check by hand: odometer 0 (no reading from the dashboard photo)")
+    _or=str(ve.get("odo") or xv.get("odo") or "");_om=re.search(r"\d{1,3}(?:[,.]\d{3})+(?!\d)|\d{1,3}(?: \d{3})+(?![\d.,])|\d+",_or)
+    if _om and re.search(r"\d",re.sub(r"^[.,]\d+","",_or[_om.end():])): print(p,"| check by hand: odometer",odo,"(the reading holds another number too)")
     tm=c["insCOID"]=="72"
     R[p]={"cid":E[p]["cid"],"extid":E[p]["extid"],"TL":"No","adjFile":"EXT/"+E[p]["cid"]+"/TP","reserve":"10000.00","repdays":"25",
      "inspectAt":"Bengkel Kereta Sinar Gemilang, Kemaman",

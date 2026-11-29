@@ -668,7 +668,9 @@ class PgRepo:
         msg = "Workshop in Merimen: " + (text or "")
         if not text or len(msg) > 600:  # never a cut text (a cut town reads as a town): the report then says "check by hand"
             return
-        self.db.execute("INSERT INTO case_events (case_id, step, message) VALUES (%s, 'workshop_place', %s)", (case_id, msg))
+        self.db.execute(
+            "INSERT INTO case_events (case_id, step, message) SELECT %s, 'workshop_place', %s "
+            "WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s AND deleted_at IS NULL)", (case_id, msg, case_id))
 
     def workshop_place(self, case_id: str) -> str | None:
         rows = self.db.execute(
