@@ -35,7 +35,7 @@ for p,c in C.items():
     if af.get("ownerNric"):
         od,og=dg(af["ownerNric"]);ins.update(name=af["ownerName"],nric=af["ownerNric"],dob=od,gender=og)
     # playbook 04: the odometer is READ from the dashboard photo (ve/xv "odo"), never made up from the year; 0 only when unreadable, said
-    odo=''.join(ch for ch in re.sub(r"\.\d{1,2}(?!\d).*$","",(re.search(r"\d[\d,. ]*",str(ve.get("odo") or xv.get("odo") or "")) or [""])[0].strip()) if ch.isdigit()).lstrip("0") or "0"  # whole km: a tenths digit is cut
+    odo=''.join(ch for ch in ((re.search(r"\d{1,3}(?:[,. ]\d{3})+(?!\d)|\d+",str(ve.get("odo") or xv.get("odo") or "")) or [""])[0]) if ch.isdigit()).lstrip("0") or "0"  # whole km: a tenths digit is cut
     if odo=="0": print(p,"| check by hand: odometer 0 (no reading from the dashboard photo)")
     tm=c["insCOID"]=="72"
     R[p]={"cid":E[p]["cid"],"extid":E[p]["extid"],"TL":"No","adjFile":"EXT/"+E[p]["cid"]+"/TP","reserve":"10000.00","repdays":"25",

@@ -90,7 +90,7 @@ def upload(b, plates):
             if not any(x in o for x in LOGOUT) and "reading 'value'" not in o:
                 return True
             wait_login()
-            k = resume_point(frm == 0)  # a first upload that a logout stopped before anything landed may start from 0
+            k = resume_point(False)  # after an upload ran, a 0 read is the page blip, never "upload from 0" (a hand fix instead)
             if k is None:
                 return False
             if k >= min(to, len(names)):  # all there after all: the checks below still run

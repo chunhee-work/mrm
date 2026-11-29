@@ -149,7 +149,18 @@ def inspect_at_of(workshop: dict) -> tuple[str, bool]:
     return bare, False
 
 
+def odo_number(text: str) -> str:
+    """The FIRST number only, whole km: thousands marks only between 3-digit groups ("169,199", "169.199", "169 199"), decimals and anything
+    after the number dropped ("169199.5km", "169199 345.6" -> 169199; a trip figure is never glued on). '' when there is none (or 0)."""
+    m = re.search(r"\d{1,3}(?:[,. ]\d{3})+(?!\d)|\d+", text or "")
+    return re.sub(r"[^0-9]", "", m.group(0) if m else "").lstrip("0")
+
+
 ADDR_KEYS = ("addr", "state", "city", "postcode", "cityGuessed", "pcGuessed")
+
+
+def _key(t: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (t or "").lower()).strip()
 
 
 def address_set(report: dict, policy: dict) -> tuple[dict, list[str]]:
@@ -165,6 +176,14 @@ def address_set(report: dict, policy: dict) -> tuple[dict, list[str]]:
     report_city = bool(report["city"]) and report["cityGuessed"] != "state"  # a city with no state is still the report's town
     town = report if has_town(report) or report_city or not has_town(policy) or not same_state else policy
     out = {"addr": street["addr"]} | {k: town[k] for k in ADDR_KEYS if k != "addr"}
+    same_town = town is report and report["city"] and _key(report["city"]) == _key(policy["city"])
+    borrowed = []
+    if same_town and not out["state"] and policy["state"]:  # the report names the town but not its state: the policy's state for that SAME town
+        out["state"] = policy["state"]
+        borrowed.append("state")
+    if same_town and not out["postcode"] and policy["postcode"]:
+        out["postcode"], out["pcGuessed"] = policy["postcode"], ""
+        borrowed.append("postcode")
     if town is not street and out["cityGuessed"] == "address":  # that note speaks of the other source's street; a postcode / town guess stays
         out["cityGuessed"] = ""
     notes = []
@@ -172,6 +191,8 @@ def address_set(report: dict, policy: dict) -> tuple[dict, list[str]]:
         notes.append("insured street from the policy (the at-fault police report gives no street)")
     if town is policy:
         notes.append("insured town from the policy (the at-fault police report gives no town): check it")
+    if borrowed:
+        notes.append(f"insured {' and '.join(borrowed)} from the policy (same town, the at-fault police report gives none): check it")
     return out, notes
 
 
@@ -268,8 +289,7 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     if not colour:
         raise SpecError("colour_unknown", "the car colour comes from the photos and is not stored yet")
     # whole km: decimals after a point ("169199.5", "169,199.50 km") are cut; a point before 3 digits ("169.199") is a thousands mark
-    first = re.search(r"\d[\d,. ]*", _s(str(ex.get("odometer") or veh.get("odometer") or "")))  # only the first number: never a trip figure after it
-    odo = re.sub(r"[^0-9]", "", re.sub(r"\.\d{1,2}(?!\d).*$", "", first.group(0).strip() if first else "")).lstrip("0")
+    odo = odo_number(_s(str(ex.get("odometer") or veh.get("odometer") or "")))
     if not odo:  # playbook 04: 0 ONLY when the dashboard photo is really unreadable, and then a person looks (owner 2026-11-29, DCD4004)
         guessed.append("odometer 0 (no reading from the dashboard photo: check it)")
     pol = af.get("policy") or {}

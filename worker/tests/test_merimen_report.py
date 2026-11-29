@@ -106,9 +106,12 @@ def test_dcd4004_owner_fixes_2026_11_29():
     pcg = dict(rep, addr="-", state="Terengganu Darul Iman", city="Kemaman", postcode="24000", cityGuessed="postcode")
     out, _n = address_set(pcg, pol)  # street from the policy, town guessed from the report's postcode: the guess note stays
     assert out["addr"] == "CT-15-11" and out["city"] == "Kemaman" and out["cityGuessed"] == "postcode"
+    kb = dict(rep, addr="LOT 1", city="Kampung Batin")  # a town the postcode table does not know, no state: the policy's state for the same town
+    out, notes = address_set(kb, dict(pol, city="Kampung Batin", state="Terengganu Darul Iman", postcode="21300"))
+    assert (out["state"], out["postcode"]) == ("Terengganu Darul Iman", "21300") and notes[0].startswith("insured state and postcode from the policy")
     D = build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, extras={"odometer": "169199"}, today=TODAY)
     assert D["veh"]["odo"] == "169199"
-    for raw in ("169199.5", "169,199.5 km", "169,199", "169199.5km", "169,199.50", "169.199", "169199 km (trip 12.3)", "ODO 169,199 / TRIP 45.6"):
+    for raw in ("169199.5", "169,199.5 km", "169,199", "169199.5km", "169,199.50", "169.199", "169199 km (trip 12.3)", "ODO 169,199 / TRIP 45.6", "169199 345.6", "169 199"):
         assert build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, extras={"odometer": raw}, today=TODAY)["veh"]["odo"] == "169199"
 
 
