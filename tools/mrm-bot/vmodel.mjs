@@ -1,5 +1,5 @@
-import { chromium } from '/Users/chunhee/mrm-bot/node_modules/playwright-core/index.mjs'; import { readFileSync } from 'fs';
-const SESS=readFileSync('/Users/chunhee/mrm-bot/session_base.txt','utf8').trim();
+import { chromium } from 'playwright-core'; import { readFileSync } from 'fs';
+const SESS=readFileSync(process.env.SESSF||'session_base.txt','utf8').trim();
 const ids=readFileSync(process.argv[2],'utf8').trim().split('\n').map(l=>l.split(' '));
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));const page=await b.contexts()[0].newPage();page.on('dialog',async d=>{await d.dismiss().catch(()=>{});});
 const out={};

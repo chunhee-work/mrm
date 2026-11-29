@@ -1,7 +1,7 @@
 // Open each case's DOC PDF in the Merimen viewer (no download) and screenshot pages 1-3 -> state/rcshot/<PLATE>_p<n>.png
-import { chromium } from '/Users/chunhee/mrm-bot/node_modules/playwright-core/index.mjs'; import { readFileSync, existsSync } from 'fs';
-const SESS=readFileSync(process.env.SESSF||'/Users/chunhee/mrm-bot/session_base.txt','utf8').trim();
-const [,,IDS]=process.argv;const PAR=+(process.env.PAR||3);const D='/Users/chunhee/mrm-bot/state/rcshot/';
+import { chromium } from 'playwright-core'; import { readFileSync, existsSync } from 'fs';
+const SESS=readFileSync(process.env.SESSF||'session_base.txt','utf8').trim();
+const [,,IDS]=process.argv;const PAR=+(process.env.PAR||3);const D=process.env.HOME+'/mrm-bot/state/rcshot/';
 const C=readFileSync(IDS,'utf8').trim().split('\n').map(l=>l.trim().split(/\s+/)).filter(x=>x.length===3);
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));const ctx=b.contexts()[0];
 async function one([pl,cid,ext]){if(existsSync(D+pl+'_p1.png')||existsSync(D+pl+'.none'))return;

@@ -87,15 +87,17 @@ def _account(driver, case: dict) -> str | None:
     return mac_run.ACCOUNT_OF_PORT.get(str(port)) if port else None
 
 
-# the scripts share files in ~/mrm-bot (photoplan.json, extmap_b4.json, model_opts_sinar.json, s2/) and one Chrome per account:
-# one script run per account at a time in this worker (two slots never read-modify-write those files together)
-_LOCKS: dict[str, threading.Lock] = {}
-_LOCKS_GUARD = threading.Lock()
+# the scripts share files in ~/mrm-bot for every account (photoplan.json, extmap_b4.json, model_opts_sinar.json, s2/): one
+# script run at a time on this host, so two slots never read-modify-write those files together (a lost photoplan entry = no photos)
+_RUN_LOCK = threading.Lock()
 
 
-def _lock(account: str) -> threading.Lock:
-    with _LOCKS_GUARD:
-        return _LOCKS.setdefault(account, threading.Lock())
+def _lock(_account: str) -> threading.Lock:
+    return _RUN_LOCK
+
+
+class PhotoUnreadable(Exception):
+    """A desk photo could not be read from the Blob: the scripts would skip it without a word, so the job is tried again later."""
 
 
 def _no_account(case: dict, phase: str):
@@ -135,6 +137,9 @@ def build(case: dict, *, driver, lock: bool, base: str | None = None) -> str:
     fetch = getattr(driver, "fetch_bytes", None)
     files = [(f.get("name") or "", _bytes(f, "url", fetch)) for f in case.get("files") or [] if str(f.get("name") or "").lower().endswith(".pdf")]
     photos = {d["src_name"]: _bytes(d, "blob_path", fetch) for d in desk if d.get("src_name")}
+    gone = [k for k, v in photos.items() if not v]
+    if gone:
+        raise PhotoUnreadable(", ".join(gone)[:120])
     ids = (str(case["merimen_caseid"]), str(case["merimen_extid"])) if case.get("merimen_caseid") and case.get("merimen_extid") else None
     return mac_batch.write_batch(base or root(), case, data, desk=desk, files=[(n, r) for n, r in files if r],
                                  photos={k: v for k, v in photos.items() if v}, extras=case.get("extras") or [], ids=ids,
@@ -170,6 +175,8 @@ def phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runner
         batch = build(case, driver=driver, lock=writes, base=base)
     except SpecError as e:
         return _spec_stop(e, case, "A")
+    except PhotoUnreadable as e:
+        return Outcome("requeue", error="photos", stop_error="photos", event=f"Phase A paused. A photo could not be read ({e}); trying again shortly"[:EVENT_MAX])
     acc = _account(driver, case)
     if not acc:
         return _no_account(case, "A")
@@ -207,6 +214,8 @@ def phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runner
         batch = build(case, driver=driver, lock=False, base=base)
     except SpecError as e:
         return _spec_stop(e, case, "B")
+    except PhotoUnreadable as e:
+        return Outcome("requeue", error="photos", stop_error="photos", event=f"Phase B paused. A photo could not be read ({e}); trying again shortly"[:EVENT_MAX])
     acc = _account(driver, case)
     if not acc:
         return _no_account(case, "B")

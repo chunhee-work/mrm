@@ -19,6 +19,8 @@ python3 -c "import PIL" 2>/dev/null && ok "Pillow (naming page thumbnails)" || b
 command -v "${WORKER_PLANNER_CMD:-claude}" >/dev/null && ok "Step 2 planner: ${WORKER_PLANNER_CMD:-claude}" || bad "the Claude Code CLI (claude) is not installed: the Step 2 plan cannot be made"
 [ -s "$LIVE/model_opts_sinar.json" ] && ok "model_opts_sinar.json" || bad "model_opts_sinar.json missing"
 n=$(bash "$REPO/tools/mrm-bot/sync.sh" diff | tail -1); [[ "$n" == 0* ]] && ok "~/mrm-bot = repo copy" || bad "$n (FORCE=1 bash tools/mrm-bot/sync.sh install)"
+mac=$(grep -l "/Users/" "$LIVE"/*.mjs 2>/dev/null | grep -v grabsess.mjs | xargs -r -n1 basename | tr '\n' ' ')
+[ -z "$mac" ] && ok "no Mac-only paths in the scripts" || bad "Mac-only paths in: $mac"
 port="${CDP_PORT:-9222}"
 curl -s --max-time 3 "http://127.0.0.1:$port/json/version" >/dev/null && ok "worker Chrome on $port" || bad "no Chrome on port $port"
 [ "$fail" = 0 ] && echo "Ready: set WORKER_MAC_SCRIPTS=on and restart the worker." || echo "Not ready: fix the lines marked FIX."

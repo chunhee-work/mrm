@@ -37,7 +37,10 @@ _STOP = [
     re.compile(r"Traceback \(most recent call last\)"),
     # the photo scripts (photos.py, phase_b.py) never guess: a list they could not match is left for a hand fix (playbook 06)
     re.compile(r"NOT (re-)?uploaded|NOT relabelled|NOT re-sent|by hand \(.*playbook"),
+    re.compile(r"not in photoplan\.json|NO head-start catalogue"),
 ]
+# naming.py prints these without the plate (one case = one batch, so they are this case's): the photo list was not built
+_SOFT_PHOTOS = re.compile(r"original photos not found|run `final` first")
 _NARR = re.compile(r"VERIFY:\s*(.*)")
 _ERR = re.compile(r": ERR ")  # narrpar / reportpar: the page broke for this case
 # one case = one batch, so these lines (they name no plate) are this case's: apply_plan's manual rows or estimate details did not
@@ -109,7 +112,7 @@ def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool
             run.stops.append(line[:400])  # TEST makes no case, so a new case is never in the worklist
         elif _ERR.search(line) and plate in line:
             run.stops.append(line[:400])
-        elif any(rx.search(line) for rx in _SOFT) and not _SOFT_OK.search(line):
+        elif _SOFT_PHOTOS.search(line) or (any(rx.search(line) for rx in _SOFT) and not _SOFT_OK.search(line)):
             run.stops.append(f"{plate}: {line}"[:400])
             run.lines.append(line[:400])
         m = _NARR.search(line)
@@ -137,6 +140,19 @@ def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool
     return run
 
 
+def test_photoplan(batch: str) -> str:
+    """<batch>/photoplan_test.json: the real ~/mrm-bot/photoplan.json as it is now (phase_b.py reads the old plan from it)."""
+    real, path = os.path.join(os.path.expanduser("~/mrm-bot"), "photoplan.json"), os.path.join(batch, "photoplan_test.json")
+    try:
+        raw = open(real, encoding="utf-8").read()
+        json.loads(raw)
+    except (OSError, ValueError):
+        raw = "{}"
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(raw)
+    return path
+
+
 def phase_a(batch: str, plate: str, *, account: str = "TC0607", test: bool = False, done: bool = False, manager: str = "",
             adjuster: str = "", timeout: int = 7200, runner=_run) -> MacRun:
     env = _env(batch=batch, account=account, test=test, done=done, plate=plate, manager=manager, adjuster=adjuster)
@@ -150,11 +166,13 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
     `planner(batch, plate, phase_b_output) -> (ok, note)` writes ~/mrm-bot/s2/final_plan_<PLATE>.json."""
     env = _env(batch=batch, account=account, test=test, done=True, plate=plate, manager=manager, adjuster=adjuster)
     env["NAMES_DIR"] = os.path.join(batch, "db", "names")
+    if test:  # TEST never changes the real photo plan: a copy in the batch folder (phase_b.py and naming.py read PHOTOPLAN)
+        env["PHOTOPLAN"] = test_photoplan(batch)
     code, out = runner([sys.executable, PHASE_B, batch, os.path.join(batch, "db"), plate], env, timeout)
     run = parse("B", plate, code, out, batch, test=test)
     if not run.ok:
         return run
-    ok, note = planner(batch, plate, out)
+    ok, note = planner(batch, plate, out, test=test)
     run.lines.append(f"Step 2 plan: {note}"[:400])
     if not ok:
         run.stops.append(f"{plate}: Step 2 plan not written ({note})"[:400])

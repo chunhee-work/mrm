@@ -140,7 +140,10 @@ def main():
         todo = [p for p in plates if p not in have]
         if not todo: return
         # 2026-11-29 (website worker): a run cut off after the submit leaves no ids.txt line, but the case is in the worklist -> never again
-        for l in safe("wl.mjs").splitlines():
+        wl = safe("wl.mjs")
+        if re.search(r"Error|Timeout", wl) and not any(len(l.split()) == 3 for l in wl.splitlines()):
+            print(f"   STOP: {', '.join(todo)} not created: the worklist could not be read ({wl.strip()[-80:]})"); sys.exit(1)
+        for l in wl.splitlines():
             x = l.split()
             if len(x) == 3 and x[0] in todo:
                 print(f"   {x[0]}: already in the worklist ({x[1]}), not created again"); todo.remove(x[0])

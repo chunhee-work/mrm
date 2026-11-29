@@ -81,13 +81,13 @@ def test_phase_b_runs_the_planner_then_apply_and_stops_when_no_plan(tmp_path):
         calls.append(os.path.basename(cmd[1]))
         return 0, "4 BNN6055: new names ['Bonnet'] | removed -\n"
 
-    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a: (True, "12 parts, 3 labour, 0 manual"), runner=runner)
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "12 parts, 3 labour, 0 manual"), runner=runner)
     assert run.ok and calls == ["phase_b.py", "apply_plan.py"] and any("Step 2 plan: 12 parts" in l for l in run.lines)
     calls.clear()
-    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a: (False, "the planning agent wrote no final plan"), runner=runner)
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (False, "the planning agent wrote no final plan"), runner=runner)
     assert not run.ok and calls == ["phase_b.py"] and "Step 2 plan not written" in run.stops[0]
     calls.clear()
-    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a: (True, "ok"), test=True, runner=runner)
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), test=True, runner=runner)
     assert run.ok and calls == ["phase_b.py"]  # TEST: the plan is not applied
 
 
@@ -186,7 +186,7 @@ def test_mac_phase_b_runs_on_a_made_case_and_moves_it_to_checks(tmp_path):
         assert open(os.path.join(batch, "ids.txt")).read().split() == ["BNN6055", "22549300", "998877"]
         return mac_run.MacRun(phase="B", code=0, lines=["4 BNN6055: new names - | removed -"])
 
-    o = mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path), runner=runner, planner=lambda *a: (True, "ok"))
+    o = mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path), runner=runner, planner=lambda *a, **k: (True, "ok"))
     assert o.case_status == "checking" and o.enqueue == ["checks"] and o.require_snapshot == "snap" and "planner" in seen
     o = mac_phase.phase_b(_case(), writes=True, driver=FakeDriver(), base=str(tmp_path), runner=runner)
     assert o.job_state == "failed" and "not in Merimen" in o.event
@@ -264,3 +264,30 @@ def test_a_desk_edit_undone_is_not_kept_in_the_db_dump(tmp_path):
     case["desk"][0]["final_name"] = "Bonnet"  # back to the model's name
     mac_phase.build(case, driver=FakeDriver(), lock=False, base=str(tmp_path))
     assert os.listdir(names) == []
+
+
+def test_a_photo_that_cannot_be_read_puts_the_job_back(tmp_path):
+    drv = FakeDriver()
+    drv.fetch_bytes = lambda url: None if url.startswith("b/") else b"%PDF"
+    o = mac_phase.phase_a(_case(), writes=True, driver=drv, base=str(tmp_path), runner=lambda *a, **k: 1 / 0)
+    assert o.job_state == "requeue" and "a.jpg" in o.event
+
+
+def test_photo_plan_lines_that_skip_photos_stop_the_case(tmp_path):
+    b = _batch(tmp_path)
+    for line in ("BNN6055 not in photoplan.json: skipped", "original photos not found: BNN6055", "4 BNN6055: new names - | removed - | NO head-start catalogue"):
+        assert not mac_run.parse("B", "BNN6055", 0, line + "\n", b).ok, line
+
+
+def test_a_test_phase_b_uses_its_own_photo_plan_and_plan_file(tmp_path, monkeypatch):
+    b = _batch(tmp_path)
+    seen = {}
+
+    def runner(cmd, env, timeout):
+        seen.setdefault("env", env)
+        return 0, ""
+
+    mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (seen.update(k) or True, "ok"), test=True, runner=runner)
+    assert seen["env"]["PHOTOPLAN"] == os.path.join(b, "photoplan_test.json") and seen["test"] is True
+    monkeypatch.setattr(mac_plan, "MRM_BOT", "/x")
+    assert mac_plan.plan_path("BNN6055", True) == "/x/s2/final_plan_BNN6055_test.json"
