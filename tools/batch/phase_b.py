@@ -70,6 +70,16 @@ def heal(p, old, new, labels_file):
     return lab, ordm
 
 
+def done_clean(p, chk, n):
+    """Website worker: Merimen now holds exactly the new plan -> the kept pre-Phase-B plan and the upload marker are spent (a later
+    完成 starts from photoplan.json). Kept when it does not match, so a put-back still compares with what Merimen had."""
+    m = re.search(r"photos (\d+) plan (\d+) mismatch (\d+)", chk or "")
+    if m and int(m.group(1)) == int(m.group(2)) == n and int(m.group(3)) == 0:
+        for f in (f"oldplan_{p}.json", f"phase_b_upload_{p}"):
+            try: os.remove(os.path.join(sys.argv[1], f))
+            except OSError: pass
+
+
 def main():
     b, db, plates = sys.argv[1], sys.argv[2], sys.argv[3:]
     rep = os.path.join(b, "report")
@@ -116,6 +126,8 @@ def main():
         lab, ordm = maps(oldplan[p], newplan[p])
         print(f"3 {p}: " + ("upload with final names" if p in up else f"relabel {len(lab)} · reorder {sum(1 for k, v in ordm.items() if int(k) != v[1])}"))
         json.dump(lab, open(os.path.join(b, f"relabel_{p}.json"), "w")); json.dump(ordm, open(os.path.join(b, f"reorder_{p}.json"), "w"))
+        if p in up and WORKER and not TEST:
+            done_clean(p, safe("chkorder.mjs", p, *I[p]), len(newplan[p]))
         if TEST or p in up:
             continue
         n, bad = have[p]
@@ -130,7 +142,10 @@ def main():
             print("   " + safe("relabel_ui.mjs", *I[p], json.dumps(lab), "save").strip().splitlines()[-1][:150])
         if any(int(k) != v[1] for k, v in ordm.items()):
             print("   " + safe("reorder_ui.mjs", *I[p], os.path.join(b, f"reorder_{p}.json"), "save").strip().splitlines()[-1][:150])
-        print("   " + safe("chkorder.mjs", p, *I[p]).strip().splitlines()[-1][:150])
+        last = safe("chkorder.mjs", p, *I[p])
+        print("   " + (last.strip().splitlines() or [""])[-1][:150])
+        if WORKER:
+            done_clean(p, last, len(newplan[p]))
     for p in plates:
         fin = os.path.join(rep, f"final_{p}.json"); after = names(fin)
         changed = sorted({n for n in after if n} - {n for n in before[p] if n})
