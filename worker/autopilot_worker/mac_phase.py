@@ -1,0 +1,200 @@
+"""A phase_a / phase_b job done by the owner's Mac scripts (plan egm-mac §3, owner 2026-11-29), switched on per worker host with
+WORKER_MAC_SCRIPTS=on. Off = the worker's own steps (pipeline.run_phase), so a rollback is one env change and a restart.
+
+Phase A: the case laid out as a batch folder (mac_batch) -> tools/batch/phase_a.py. Phase B (on 「完成」): the desk written again ->
+phase_b.py -> the Step 2 planner (mac_plan) -> apply_plan.py. The folder of a case stays at <WORKER_BATCH_ROOT>/<case id>/ between the
+two phases (its ids.txt keeps a made case from being made twice). Nothing submits to the insurer (owner 2026-11-28).
+
+Stops (owner 2026-11-29): a field the bundle lacks -> pending_doc naming the document; a script STOP line -> the case waits for a
+person with that line. Everything the scripts print for the case goes on its timeline."""
+
+from __future__ import annotations
+
+import json
+import os
+
+from . import mac_batch, mac_plan, mac_run
+from .case_lines import EVENT_MAX
+from .create_spec import SpecError, pending_doc
+
+TIMELINE_LINES = 20  # the last lines of a run written as their own timeline rows (step headers and this case's lines)
+
+
+def enabled(env=None) -> bool:
+    return (env if env is not None else os.environ).get("WORKER_MAC_SCRIPTS") == "on"
+
+
+def root(env=None) -> str:
+    e = env if env is not None else os.environ
+    return e.get("WORKER_BATCH_ROOT") or os.path.join(e.get("WORKER_STATE") or os.path.expanduser("~/.autopilot-worker"), "batches")
+
+
+def _plate(case: dict) -> str:
+    return str(case.get("plate") or "").upper().replace(" ", "")
+
+
+def _bytes(item: dict, url_key: str, fetch) -> bytes | None:
+    """A file the loop already downloaded (`local`), else the Blob read in memory."""
+    local = item.get("local")
+    if local and os.path.exists(local):
+        with open(local, "rb") as f:
+            return f.read()
+    url = item.get(url_key)
+    if not (url and fetch):
+        return None
+    try:
+        raw = fetch(url)
+    except Exception:  # noqa: BLE001  (a file that cannot be read now: the script's own check names what is missing)
+        return None
+    from .jev_pages import MAX_PDF_BYTES
+
+    return raw if raw and len(raw) <= MAX_PDF_BYTES else None  # fetch_bytes stops at the cap: a longer file would be cut
+
+
+def _workshop(driver, lock: bool):
+    if hasattr(driver, "_workshop_with_place") and not lock:
+        return driver._workshop_with_place()
+    w = driver.workshop(lock) if getattr(driver, "workshop", None) else None
+    return w
+
+
+def _extras(driver, case: dict) -> dict:
+    """Colour and odometer the documents lack, read from the photos by Jev (owner 2026-11-27 / 2026-11-29), as the report step does."""
+    veh = (case.get("case_data") or {}).get("client_vehicle") or {}
+    want = tuple(k for k in ("colour", "odometer") if not veh.get(k))
+    fetch = getattr(driver, "fetch_bytes", None)
+    if want and fetch:
+        from . import jev_colour
+
+        try:
+            veh = {**veh, **jev_colour.read(getattr(driver, "jev", None), case, fetch, want=want)}
+        except Exception:  # noqa: BLE001  (Jev down: build_report says which field is missing)
+            pass
+    return {"colour": veh.get("colour") or "", "colour_conf": veh.get("colour_conf"), "odometer": veh.get("odometer") or ""}
+
+
+def _account(driver, case: dict) -> str:
+    port = None
+    f = getattr(driver, "cdp_port_for", None)
+    if f:
+        try:
+            port = f(case.get("org_id") or "")
+        except Exception:  # noqa: BLE001
+            port = None
+    return mac_run.ACCOUNT_OF_PORT.get(str(port or 9222), "TC0607")
+
+
+def _keep_model(batch: str, plate: str, data: dict) -> dict:
+    """phase_a writes the model it picked (modelValue / modelText) into ~/mrm-bot/cases_<case id>.json and meta.json, not into
+    data/<PLATE>.json; phase_b and the Step 2 draft read data/<PLATE>.json. Carry it over (an earlier data file, then cases_*.json)."""
+    veh = data["case"]["veh"]
+    for path in (os.path.join(batch, "data", f"{plate}.json"),
+                 os.path.join(mac_plan.MRM_BOT, f"cases_{os.path.basename(os.path.normpath(batch))}.json")):
+        try:
+            got = json.load(open(path, encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        old = (got.get("case") or got.get(plate) or {}).get("veh") or {} if isinstance(got, dict) else {}
+        for k in ("modelValue", "modelText"):
+            if old.get(k) and not veh.get(k):
+                veh[k] = old[k]
+    return data
+
+
+def build(case: dict, *, driver, lock: bool, base: str | None = None) -> str:
+    """Write the case's batch folder; returns its path. Raises SpecError like the worker's own create step."""
+    plate = _plate(case)
+    desk = case.get("desk") or []
+    names = [d.get("final_name") or d.get("model_name") or "" for d in desk]
+    prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
+    ws = _workshop(driver, lock)
+    data = mac_batch.data_json(case, profile=prof, workshop=ws or {}, photo_names=names, extras=_extras(driver, case))
+    b = os.path.join(base or root(), str(case["id"]))
+    data = _keep_model(b, plate, data)
+    fetch = getattr(driver, "fetch_bytes", None)
+    files = [(f.get("name") or "", _bytes(f, "url", fetch)) for f in case.get("files") or [] if str(f.get("name") or "").lower().endswith(".pdf")]
+    photos = {d["src_name"]: _bytes(d, "blob_path", fetch) for d in desk if d.get("src_name")}
+    ids = (str(case["merimen_caseid"]), str(case["merimen_extid"])) if case.get("merimen_caseid") and case.get("merimen_extid") else None
+    return mac_batch.write_batch(base or root(), case, data, desk=desk, files=[(n, r) for n, r in files if r],
+                                 photos={k: v for k, v in photos.items() if v}, extras=case.get("extras") or [], ids=ids,
+                                 model_text=data["case"]["veh"].get("modelText", ""))
+
+
+def _spec_stop(e: SpecError, case: dict, phase: str):
+    from .pipeline import Outcome
+
+    doc = pending_doc(e.code, e.detail, case.get("case_data")) if e.code == "missing_data" else None
+    if doc:
+        return Outcome("failed", case_status="pending_doc", pending_doc=doc, error="documents", event=f"{_plate(case)} pending {doc}".strip())
+    return Outcome("failed", case_status="waiting_user", error=e.code,
+                   event=f"Phase {phase} stopped. {e.code}" + (f" ({e.detail})" if e.detail else "")[:EVENT_MAX])
+
+
+def _lines(run: mac_run.MacRun) -> list[str]:
+    return [l[:EVENT_MAX] for l in run.lines[-TIMELINE_LINES:]]
+
+
+def _minutes(run: mac_run.MacRun) -> str | None:
+    t = (run.timing or {}).get("TOTAL")
+    return f"{float(t) / 60:.1f}" if isinstance(t, (int, float)) else None
+
+
+def phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runner=mac_run.phase_a):
+    from .pipeline import Outcome
+
+    try:
+        batch = build(case, driver=driver, lock=writes, base=base)
+    except SpecError as e:
+        return _spec_stop(e, case, "A")
+    prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
+    run = runner(batch, _plate(case), account=_account(driver, case), test=not writes, done=bool(case.get("photos_done_at")),
+                 manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "")
+    ids = {"merimen_caseid": run.case_id, "merimen_extid": run.ext_id} if run.case_id and not case.get("merimen_caseid") else {}
+    if run.case_id and getattr(driver, "record", None) and not case.get("merimen_caseid"):
+        try:
+            driver.record(run.case_id, run.ext_id)
+        except Exception:  # noqa: BLE001  (the outcome below stores the ids too)
+            pass
+    common = dict(script_lines=_lines(run), browser_minutes=_minutes(run), **ids)
+    if not run.ok:
+        why = run.stops[0] if run.stops else f"phase_a.py ended with code {run.code}"
+        return Outcome("failed", case_status="waiting_user", error="mac_phase_a", event=f"Phase A stopped. {why}"[:EVENT_MAX], **common)
+    if not writes:
+        return Outcome("done", event="Phase A test run (TEST=1): Merimen was not changed.", **common)
+    done = bool(case.get("photos_done_at"))
+    moves = case.get("status") in ("phase_a", None)
+    nxt = ("phase_b" if done else "waiting_user") if moves else None
+    return Outcome("done", case_status=nxt, enqueue=(["phase_b"] if nxt == "phase_b" else []), partial=False,
+                   event="Phase A done by the batch scripts. 照片命名台 ready.", **common)
+
+
+def phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runner=mac_run.phase_b, planner=mac_plan.plan):
+    from .pipeline import Outcome
+
+    if not case.get("merimen_caseid"):
+        return Outcome("failed", case_status="waiting_user", error="mac_phase_b", event="Phase B stopped. The case is not in Merimen yet (Phase A did not finish).")
+    try:
+        batch = build(case, driver=driver, lock=False, base=base)
+    except SpecError as e:
+        return _spec_stop(e, case, "B")
+    prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
+    run = runner(batch, _plate(case), planner=planner, account=_account(driver, case), test=not writes,
+                 manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "")
+    common = dict(script_lines=_lines(run))
+    if not run.ok:
+        why = run.stops[0] if run.stops else f"phase_b ended with code {run.code}"
+        return Outcome("failed", case_status="waiting_user", error="mac_phase_b", event=f"Phase B stopped. {why}"[:EVENT_MAX], **common)
+    if not writes:
+        return Outcome("done", event="Phase B test run (TEST=1): the plan was made, Merimen was not changed.", **common)
+    return Outcome(
+        "done", case_status="checking", enqueue=["checks"], event="Ready to submit in Merimen by hand (Phase B done by the batch scripts)",
+        require_snapshot=case.get("photos_snapshot"),
+        stale_event="Phase B saved, but the names changed meanwhile. A new Phase B runs once 完成 is pressed on the new names", **common,
+    )
+
+
+def run(phase: str, case: dict, *, writes: bool, driver):
+    return phase_a(case, writes=writes, driver=driver) if phase == "A" else phase_b(case, writes=writes, driver=driver)
+
+
+__all__ = ["build", "enabled", "phase_a", "phase_b", "root", "run"]

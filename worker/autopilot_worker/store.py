@@ -6,6 +6,8 @@ import json
 import sys
 
 from .case_lines import event_rows
+
+SCRIPT_ROWS = 20  # rows a Mac script run may add to the case timeline
 from .db import make_db
 from .gate import worker_gate
 from .jobs import CLAIM_SQL, CLAIM_SQL_NO_WORKSHOPS, GIVE_BACK_SQL, RECLAIM_SQL, TOUCH_SQL, claim_params
@@ -408,6 +410,11 @@ class PgRepo:
             st.append((
                 "INSERT INTO case_events (case_id, step, message) SELECT %s, %s, %s WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + ")",
                 (job["case_id"], job["step"], row, job["case_id"]) + final_args,
+            ))
+        for row in (outcome.script_lines or [])[:SCRIPT_ROWS]:  # WORKER_MAC_SCRIPTS: the batch scripts' own lines for this case, in order
+            st.append((
+                "INSERT INTO case_events (case_id, step, message) SELECT %s, %s, %s WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + ")",
+                (job["case_id"], job["step"], row[:400], job["case_id"]) + final_args,
             ))
         for row in event_rows(outcome.event or ""):  # a long event is cut into rows between its step lines (plan #178 §4), in order
             st.append((

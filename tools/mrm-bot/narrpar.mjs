@@ -6,7 +6,10 @@ const R=JSON.parse(readFileSync(process.argv[4],'utf8'));
 const portionMap={'rear':'rear','front':'front','right-side':'right side','left-side':'left side','rear-left':'rear left','front-right':'front right','rear-right':'rear right','front-left':'front left'};
 function narrs(D){const portion=portionMap[D.impact]||'side';const m=(D.betterment||'').match(/([\d.]+)\s*yr\(s\)\s*-\s*(\d+)%/);const age=m?m[1]:'?',pct=m?m[2]:'0';var P='The accident occurred due to the subject vehicle was said to have knocked by a third party '+(D.tpKind||'m/car')+' reg. no. '+D.afplate+' on the '+portion+' portion.';var C='Our visual inspection of the subject vehicle upon sighting the police report No: '+D.police+' revealed that the damage noted is consistent with the reported accident.';var N={500:P,510:C,520:'We have recommended the parts pricing based on franchise parts prices where in a discount of 10% have been applied.',530:'This report is strictly on a Without Prejudice basis.',540:'In view that the age of the subject vehicle is '+age+' years, we have applied '+pct+'% betterment on all franchise parts recommended.'};if(D.TL==='Yes'||D.TL===true)N[550]='In view of the extent of damage sustained, the subject vehicle is deemed BEYOND ECONOMICAL REPAIR and we recommend this claim be settled on a TOTAL LOSS basis.';return N;}
 async function one(ctx,PLATE){
-  const D=R[PLATE]; const N=narrs(D); const url=`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRadjuster&fuseaction=dsp_estmain&caseid=${D.cid}&extid=${D.extid}&${SESS}`;
+  const D=R[PLATE];
+  // owner 2026-11-29 (DCD4004): no betterment read from Merimen -> never save the "? yr(s), 0%" text; this case stops for a look
+  if(!/([\d.]+)\s*yr\(s\)\s*-\s*(\d+)%/.test(D.betterment||'')) return PLATE+': STOP no betterment read from Merimen (narratives not saved)';
+  const N=narrs(D); const url=`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRadjuster&fuseaction=dsp_estmain&caseid=${D.cid}&extid=${D.extid}&${SESS}`;
   const page=await ctx.newPage(); page.on('dialog',async d=>{await d.accept().catch(()=>{});});
   try{
     for(let attempt=0;attempt<2;attempt++){

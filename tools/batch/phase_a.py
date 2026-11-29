@@ -95,8 +95,12 @@ def main():
                 print(f"   {p}: {res['status']} {res.get('text')}  -> {ok}")
             else:
                 print(f"   {p}: {res['status']} {res.get('text')}" + ("" if res["status"] == "OK" else f"   top3 {res['top']}"))
-                if res["pick"]:
-                    v["modelValue"] = res["pick"]
+                # owner 2026-11-29: an UNSURE model is never a stop; the closest option of the family is taken and said (playbook 12 rule 9)
+                chosen = res["pick"] or res.get("closest")
+                if chosen:
+                    v["modelValue"] = chosen
+                    if not res["pick"]:
+                        print(f"   {p}: closest match ({res.get('basis', 'RC')}) {res.get('closest_text') or ''}")
             # 2026-11-10 (user: "jev is fast and cheap, add it in"): Jev second vote, ~0.3 s. Test on 16 past cases: when Jev's
             # confidence >= 0.70 it was right 7/7; low-confidence answers were often wrong -> only a high-confidence DISAGREEMENT is flagged.
             jo = jev_options(data[p]["case"], data[p]["report"])
@@ -128,14 +132,21 @@ def main():
     def s3():
         if TEST:
             print("   TEST: no create"); return
+        # 2026-11-29 (website worker): a plate already in ids.txt exists in Merimen (an earlier run made it) -> never create it twice
+        idf = os.path.join(b, "ids.txt"); have = ids(idf) if os.path.exists(idf) else {}
+        old = [p for p in plates if p in have]
+        if old:
+            print(f"   {', '.join(old)}: already in ids.txt, not created again")
+        todo = [p for p in plates if p not in have]
+        if not todo: return
         # user 2026-11-12: Lonpac cases cannot be deleted; the spare case 22322366 (marked WRONG CASE, insurer Lonpac
         # Insurance Bhd (HQ), Sinar) is REUSED for the next Lonpac claim instead of creating a new one (playbook 02).
-        lon = [p for p in plates if "lonpac" in str(data[p]["case"].get("insName", "")).lower()]
+        lon = [p for p in todo if "lonpac" in str(data[p]["case"].get("insName", "")).lower()]
         if lon:
             print(f"   STOP: {', '.join(lon)} at-fault insurer = Lonpac -> reuse case 22322366 (playbook 02 'Spare Lonpac case'), not created here")
-            plates[:] = [p for p in plates if p not in lon]
-            if not plates: return
-        dry = safe("createpar2_sinar.mjs", ",".join(plates), "session_base.txt", cf, timeout=1800)
+            todo = [p for p in todo if p not in lon]; plates[:] = [p for p in plates if p not in lon]
+            if not todo: return
+        dry = safe("createpar2_sinar.mjs", ",".join(todo), "session_base.txt", cf, timeout=1800)
         WS = {"Sinar": "29709", "Extreme": "72619", "Lee Kean Hin": "70382", "Vp Airbresh": "22209"}
         bad = []
         for l in dry.splitlines():
@@ -146,7 +157,7 @@ def main():
                 bad.append(l)
         if bad:
             print("   STOP: workshop not matched ->", bad); sys.exit(1)
-        out = safe("createpar2_sinar.mjs", ",".join(plates), "session_base.txt", cf, "submit", timeout=2400)
+        out = safe("createpar2_sinar.mjs", ",".join(todo), "session_base.txt", cf, "submit", timeout=2400)
         print("\n".join("   " + l for l in out.splitlines() if "=>" in l))
         # 2026-11-04: retry a failed create once at once (batch 9 TDG7387 failed then worked on a manual re-run, ~10 min lost).
         # Only when Merimen REJECTED the form (MSG=... and still on dsp_clmreg): no case was made, so a retry cannot duplicate one.
@@ -198,7 +209,7 @@ def main():
     @step("7 narratives")
     def s7():
         out = safe("narrpar.mjs", ",".join(ok), "session_base.txt", rf, timeout=1800)
-        print("\n".join("   " + l for l in out.splitlines() if "VERIFY" in l))
+        print("\n".join("   " + l for l in out.splitlines() if "VERIFY" in l or "STOP" in l))
     s7()
 
     @step("8 DOC upload")

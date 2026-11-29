@@ -1,0 +1,199 @@
+"""mac_run / mac_plan / mac_phase: the Mac batch scripts run with a fake runner (no Merimen, no subprocess)."""
+
+import json
+import os
+
+from autopilot_worker import mac_phase, mac_plan, mac_run
+from test_create_spec import PROFILE, WORKSHOP
+from test_merimen_report import report_case
+
+A_OUT = """
+== 1 model variant
+   BNN6055: OK PERODUA MYVI 1.5 AV
+== 3 create
+   BNN6055 => caseid=22549300 ext=998877
+== 7 narratives
+   BNN6055 VERIFY: 500:✓T 510:✓T 520:✓T 530:✓T 540:✓T
+   OTHER1 VERIFY: 500:✗0
+== 8 DOC upload
+   BNN6055: PDF rows in Merimen = 3
+"""
+
+
+def _batch(tmp_path, ids=True):
+    b = tmp_path / "c1"
+    b.mkdir()
+    if ids:
+        (b / "ids.txt").write_text("BNN6055 22549300 998877\n")
+    (b / "phase_a_timing.json").write_text(json.dumps({"TOTAL": 222.0}))
+    return str(b)
+
+
+def test_parse_keeps_this_cases_lines_ids_timing_and_narratives(tmp_path):
+    b = _batch(tmp_path)
+    run = mac_run.parse("A", "BNN6055", 0, A_OUT, b)
+    assert run.ok and run.case_id == "22549300" and run.ext_id == "998877" and run.timing["TOTAL"] == 222.0
+    assert run.narratives_ok is True
+    assert not any("OTHER1" in l for l in run.lines) and any(l.startswith("== 3 create") for l in run.lines)
+
+
+def test_parse_stops_on_a_failed_narrative_a_missing_doc_and_a_stop_line(tmp_path):
+    b = _batch(tmp_path)
+    bad = A_OUT.replace("540:✓T", "540:✗T").replace("Merimen = 3", "Merimen = 1   <-- MISSING, re-upload!")
+    run = mac_run.parse("A", "BNN6055", 0, bad, b)
+    assert not run.ok and run.narratives_ok is False
+    assert any("MISSING" in s for s in run.stops) and any("narratives did not verify" in s for s in run.stops)
+    run = mac_run.parse("A", "BNN6055", 1, "   STOP: workshop not matched -> ['BNN6055 FILL rep=1']\n", b)
+    assert not run.ok and run.stops[0].startswith("STOP: workshop")
+
+
+def test_parse_a_nonzero_exit_is_a_stop_even_without_a_line(tmp_path):
+    run = mac_run.parse("B", "BNN6055", 2, "", _batch(tmp_path))
+    assert not run.ok and "ended with code 2" in run.stops[0]
+
+
+def test_phase_a_passes_the_mac_environment(tmp_path):
+    b = _batch(tmp_path)
+    seen = {}
+
+    def runner(cmd, env, timeout):
+        seen.update(cmd=cmd, env=env)
+        return 0, A_OUT
+
+    run = mac_run.phase_a(b, "BNN6055", account="NVISSAC", test=True, done=True, manager="M", adjuster="A", runner=runner)
+    assert run.ok and seen["cmd"][-2:] == [b, "BNN6055"]
+    e = seen["env"]
+    assert e["BATCH_DIR"] == b and e["MRM_ACCOUNT"] == "NVISSAC" and e["TEST"] == "1" and e["DONE_PLATES"] == "BNN6055"
+    assert e["MGR"] == "M" and e["ADJ"] == "A" and e["PAR"] == "1"
+
+
+def test_phase_b_runs_the_planner_then_apply_and_stops_when_no_plan(tmp_path):
+    b = _batch(tmp_path)
+    calls = []
+
+    def runner(cmd, env, timeout):
+        calls.append(os.path.basename(cmd[1]))
+        return 0, "4 BNN6055: new names ['Bonnet'] | removed -\n"
+
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a: (True, "12 parts, 3 labour, 0 manual"), runner=runner)
+    assert run.ok and calls == ["phase_b.py", "apply_plan.py"] and any("Step 2 plan: 12 parts" in l for l in run.lines)
+    calls.clear()
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a: (False, "the planning agent wrote no final plan"), runner=runner)
+    assert not run.ok and calls == ["phase_b.py"] and "Step 2 plan not written" in run.stops[0]
+    calls.clear()
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a: (True, "ok"), test=True, runner=runner)
+    assert run.ok and calls == ["phase_b.py"]  # TEST: the plan is not applied
+
+
+def test_planner_is_ok_only_when_it_wrote_the_plan_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(mac_plan, "MRM_BOT", str(tmp_path))
+    (tmp_path / "s2").mkdir()
+    out = tmp_path / "s2" / "final_plan_BNN6055.json"
+
+    class R:
+        returncode, stdout, stderr = 0, "plan written\n12 parts, 3 labour, 0 manual, flags: none\n", ""
+
+    def writes(cmd, **k):
+        assert "-p" in cmd and "--allowedTools" in cmd and "acceptEdits" in cmd
+        assert "BNN6055" in cmd[cmd.index("-p") + 1] and "/Users/chunhee" not in cmd[cmd.index("-p") + 1]
+        out.write_text("{}")
+        return R()
+
+    ok, note = mac_plan.plan("/b", "BNN6055", runner=writes)
+    assert ok and note.startswith("12 parts")
+    ok, note = mac_plan.plan("/b", "BNN6055", runner=lambda cmd, **k: R(), now=lambda: 4e9)  # the file is older than this run
+    assert not ok and "no final plan" in note
+
+
+class FakeDriver:
+    def __init__(self):
+        self.recorded = []
+        self.profile = lambda: PROFILE
+        self.workshop = lambda lock: WORKSHOP
+        self.record = lambda cid, ext: self.recorded.append((cid, ext))
+        self.fetch_bytes = lambda url: b"%PDF-1.4 " + url.encode()
+        self.cdp_port_for = lambda org: 9223
+
+
+def _case(**k):
+    d = report_case()
+    d["client_vehicle"]["colour"] = "Silver"
+    d["client_vehicle"]["odometer"] = "12345"
+    return {"id": "c1", "org_id": "o1", "plate": "BNN 6055", "status": "phase_a", "case_data": d,
+            "files": [{"id": 1, "name": "POLICE REPORT.pdf", "url": "u1"}, {"id": 2, "name": "x.zip", "url": "u2"}],
+            "desk": [{"id": "p1", "src_name": "a.jpg", "model_name": "Bonnet", "final_name": None, "blob_path": "b/a.jpg"}],
+            "extras": [], **k}
+
+
+def test_mac_phase_a_lays_out_the_batch_runs_and_stores_the_new_case(tmp_path):
+    seen = {}
+
+    def runner(batch, plate, **k):
+        seen.update(batch=batch, plate=plate, **k)
+        assert os.path.exists(os.path.join(batch, "BNN6055", "POLICE REPORT.pdf")) and not os.path.exists(os.path.join(batch, "BNN6055", "x.zip"))
+        assert os.path.exists(os.path.join(batch, "data", "BNN6055.json")) and os.path.exists(os.path.join(batch, "BNN6055", "a.jpg"))
+        return mac_run.parse("A", plate, 0, A_OUT, _batch_ids(batch))
+
+    drv = FakeDriver()
+    o = mac_phase.phase_a(_case(), writes=True, driver=drv, base=str(tmp_path), runner=runner)
+    assert seen["plate"] == "BNN6055" and seen["account"] == "NVISSAC" and seen["test"] is False and seen["done"] is False
+    assert o.job_state == "done" and o.case_status == "waiting_user" and o.merimen_caseid == "22549300" and o.browser_minutes == "3.7"
+    assert drv.recorded == [("22549300", "998877")] and o.script_lines and len(o.script_lines) <= mac_phase.TIMELINE_LINES
+
+
+def _batch_ids(batch):
+    with open(os.path.join(batch, "ids.txt"), "w") as f:
+        f.write("BNN6055 22549300 998877\n")
+    with open(os.path.join(batch, "phase_a_timing.json"), "w") as f:
+        f.write(json.dumps({"TOTAL": 222.0}))
+    return batch
+
+
+def test_mac_phase_a_done_already_queues_phase_b_and_a_stop_waits_for_a_person(tmp_path):
+    ok = lambda batch, plate, **k: mac_run.parse("A", plate, 0, A_OUT, _batch_ids(batch))  # noqa: E731
+    o = mac_phase.phase_a(_case(photos_done_at="2026-11-29T10:00:00"), writes=True, driver=FakeDriver(), base=str(tmp_path), runner=ok)
+    assert o.case_status == "phase_b" and o.enqueue == ["phase_b"]
+    stop = lambda batch, plate, **k: mac_run.parse("A", plate, 1, "   STOP: BNN6055 at-fault insurer = Lonpac -> reuse case\n", batch)  # noqa: E731
+    o = mac_phase.phase_a(_case(), writes=True, driver=FakeDriver(), base=str(tmp_path / "s"), runner=stop)
+    assert o.job_state == "failed" and o.case_status == "waiting_user" and "Lonpac" in o.event
+
+
+def test_mac_phase_a_missing_field_waits_for_its_document(tmp_path):
+    case = _case()
+    case["case_data"]["client_vehicle"]["chassis_no"] = ""
+    o = mac_phase.phase_a(case, writes=True, driver=FakeDriver(), base=str(tmp_path), runner=lambda *a, **k: 1 / 0)
+    assert o.case_status in ("pending_doc", "waiting_user") and o.job_state == "failed"
+
+
+def test_mac_phase_a_test_mode_never_moves_the_case(tmp_path):
+    o = mac_phase.phase_a(_case(), writes=False, driver=FakeDriver(), base=str(tmp_path),
+                          runner=lambda batch, plate, **k: (k["test"] is True or 1 / 0) and mac_run.parse("A", plate, 0, A_OUT, batch))
+    assert o.job_state == "done" and o.case_status is None and "TEST" in o.event
+
+
+def test_mac_phase_b_runs_on_a_made_case_and_moves_it_to_checks(tmp_path):
+    case = _case(merimen_caseid="22549300", merimen_extid="998877", photos_done_at="x", photos_snapshot="snap")
+    seen = {}
+
+    def runner(batch, plate, **k):
+        seen.update(k)
+        assert open(os.path.join(batch, "ids.txt")).read().split() == ["BNN6055", "22549300", "998877"]
+        return mac_run.MacRun(phase="B", code=0, lines=["4 BNN6055: new names - | removed -"])
+
+    o = mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path), runner=runner, planner=lambda *a: (True, "ok"))
+    assert o.case_status == "checking" and o.enqueue == ["checks"] and o.require_snapshot == "snap" and "planner" in seen
+    o = mac_phase.phase_b(_case(), writes=True, driver=FakeDriver(), base=str(tmp_path), runner=runner)
+    assert o.job_state == "failed" and "not in Merimen" in o.event
+
+
+def test_model_text_from_phase_a_is_kept_for_phase_b(tmp_path):
+    b = tmp_path / "c1"
+    (b / "data").mkdir(parents=True)
+    (b / "data" / "BNN6055.json").write_text(json.dumps({"case": {"veh": {"modelValue": "77", "modelText": "PERODUA MYVI 1.5 AV"}}}))
+    mac_phase.build(_case(merimen_caseid="1", merimen_extid="2"), driver=FakeDriver(), lock=False, base=str(tmp_path))
+    veh = json.load(open(b / "data" / "BNN6055.json"))["case"]["veh"]
+    assert veh["modelValue"] == "77" and veh["modelText"] == "PERODUA MYVI 1.5 AV"
+
+
+def test_switch_reads_the_env():
+    assert mac_phase.enabled({"WORKER_MAC_SCRIPTS": "on"}) and not mac_phase.enabled({})

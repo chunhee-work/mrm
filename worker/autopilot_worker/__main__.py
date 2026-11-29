@@ -886,6 +886,8 @@ def main() -> None:
     script = os.path.join(os.path.dirname(__file__), "..", "cdp.mjs")
     page_for = _page_provider(cfg)
     driver = _CdpDriver(script, page_for=page_for)
+    # WORKER_MAC_SCRIPTS: the batch scripts pick their Chrome by account name (tools/batch/mrm.py ACCOUNTS): the org's own port
+    driver.cdp_port_for = lambda org_id: cfg.accounts.get(account_for(org_id, cfg.accounts, cfg.org_accounts) or "")
     from . import step2_ai
 
     driver.step2_reviewer = step2_ai.from_env(dict(os.environ))  # None unless STEP2_AI=on and ANTHROPIC_API_KEY is set

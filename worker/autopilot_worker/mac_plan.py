@@ -1,0 +1,59 @@
+"""The Step 2 planning agent of the Mac flow, run on the worker host (plan egm-mac §3).
+
+On the Mac, Claude starts a planning agent with tools/step2/brief.md for each case; it reads the catalogue, the draft plan and the
+final photo names and writes ~/mrm-bot/s2/final_plan_<PLATE>.json, which apply_plan.py then applies. Here the same brief is handed
+to a headless Claude Code (`claude -p`, the same agent with the same tools) in the repo folder. The brief's Mac paths are given as
+this host's paths. The agent only plans: it never runs a .mjs script or touches Merimen (the brief says so; the allowed tools
+leave no way to).
+
+WORKER_PLANNER_CMD (default "claude") is the command; WORKER_PLANNER_TIMEOUT seconds (default 900)."""
+
+from __future__ import annotations
+
+import os
+import shlex
+import subprocess
+import time
+
+from .mac_run import REPO
+
+BRIEF = os.path.join(REPO, "tools", "step2", "brief.md")
+MRM_BOT = os.path.expanduser("~/mrm-bot")
+TOOLS = "Read,Write,Glob,Grep,WebSearch,Bash(python3 tools/price_lookup.py:*)"
+
+
+def prompt(batch: str, plate: str) -> str:
+    """The brief with this host's paths, for one case, in full-plan mode (Phase B runs once, after the user's 「完成」)."""
+    brief = open(BRIEF, encoding="utf-8").read()
+    mac = "/Users/chunhee/Documents/VS Code/gacha-smm-playbook/mrm"
+    brief = brief.replace(mac, REPO).replace("~/mrm-bot", MRM_BOT).replace("<BATCH_DIR>", batch)
+    return (
+        f"{brief}\n\n---\nCase: {plate}. B = {batch}. The user has pressed 完成: B/report/final_{plate}.json holds the user's final "
+        f"names and B/report/extras_{plate}.json the parts added with Space. Plan this case IN FULL (not REVISE: there is no earlier "
+        f"final plan on this host) and write {MRM_BOT}/s2/final_plan_{plate}.json in the format apply_plan.py reads "
+        f"(CP, N, R, CM, manual, qty, cmt, delete, after, flags, coverage). Then reply with one line: the number of parts, labour "
+        f"and manual rows, and every flag."
+    )
+
+
+def plan(batch: str, plate: str, _phase_b_out: str = "", *, runner=subprocess.run, now=time.time) -> tuple[bool, str]:
+    """(ok, one line). ok only when the agent finished and the plan file was (re)written by this run."""
+    out = os.path.join(MRM_BOT, "s2", f"final_plan_{plate}.json")
+    t0 = now()
+    cmd = shlex.split(os.environ.get("WORKER_PLANNER_CMD") or "claude") + [
+        "-p", prompt(batch, plate), "--allowedTools", TOOLS, "--permission-mode", "acceptEdits", "--output-format", "text"]
+    try:
+        r = runner(cmd, cwd=REPO, capture_output=True, text=True, timeout=int(os.environ.get("WORKER_PLANNER_TIMEOUT") or 900))
+    except FileNotFoundError:
+        return False, "the planning agent (claude) is not installed on the worker host"
+    except subprocess.TimeoutExpired:
+        return False, "the planning agent ran over its time"
+    last = ((r.stdout or "").strip().splitlines() or [""])[-1][:300]
+    if r.returncode != 0:
+        return False, f"the planning agent ended with code {r.returncode}: {((r.stderr or '').strip().splitlines() or [''])[-1][:200]}"
+    if not os.path.exists(out) or os.path.getmtime(out) < t0:
+        return False, "the planning agent wrote no final plan"
+    return True, last or "plan written"
+
+
+__all__ = ["plan", "prompt"]

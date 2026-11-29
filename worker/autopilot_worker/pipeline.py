@@ -109,6 +109,7 @@ class Outcome:
     extra_events: list[str] | None = None  # Jev page-check lines (step jev_check); each written once per case, never makes a job fail
     summary: str | None = None  # the playbook 09 completion line, written as its own timeline row after `event`
     created: str | None = None  # the create line of the run that made the case (car model, guesses): its own row, before `event`
+    script_lines: list[str] | None = None  # WORKER_MAC_SCRIPTS: what the Mac batch scripts printed for the case, one timeline row each, before `event`
     stale_event: str | None = None  # with require_snapshot: written instead of `event` when 完成 or the names changed meanwhile
     # Merimen logged the worker out during the job (owner 2026-11-28): put back WITHOUT using a try, the session marked for a re-login;
     # the job then goes on from where it stopped (every step skips what Merimen already has). Set only by loop.session_lost_outcome
@@ -400,6 +401,10 @@ def handle_job(job: dict, case: dict, photos: list[dict], *, gate: str, session:
             return Outcome("requeue", event="Waiting for you to log in on the worker Chrome")
         if step == "phase_b" and not case.get("photos_done_at"):
             return Outcome("requeue")
+        from . import mac_phase
+
+        if mac_phase.enabled():  # owner 2026-11-29: the worker runs the Mac batch scripts; off = the worker's own steps
+            return mac_phase.run("A" if step == "phase_a" else "B", case, writes=writes, driver=driver)
         return run_phase("A" if step == "phase_a" else "B", case, writes=writes, driver=driver)
     if step == "intake":
         if case.get("status") == "pending_doc":
