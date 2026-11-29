@@ -88,6 +88,12 @@ def wait_login():
             return
 
 
+# scripts that only read Merimen: a page blip may still be read again inside one run under the website worker (MRM_WORKER=1)
+READ_ONLY = {"rows.mjs", "chkorder.mjs", "wl.mjs", "listdocs_pdf.mjs", "listphotos.mjs", "vmodel.mjs", "selstate.mjs", "cmtread.mjs",
+             "adjtotal.mjs", "esttotal.mjs", "emptycond.mjs", "selcat2.mjs", "miscread.mjs", "pinkchk.mjs", "chklogin.mjs",
+             "chklogin_passive.mjs"}
+
+
 def safe(*a, retries=2, timeout=900):
     """run a script; if the output shows a logout, wait for the user's relogin and run it again"""
     for _ in range(retries + 1):
@@ -95,7 +101,7 @@ def safe(*a, retries=2, timeout=900):
         if not any(x in o for x in LOGOUT) and "reading 'value'" not in o:
             return o
         wait_login()   # under MRM_WORKER a logout ends the run here (exit 75)
-        if os.environ.get("MRM_WORKER") == "1":
+        if os.environ.get("MRM_WORKER") == "1" and a and a[0] not in READ_ONLY:
             # 2026-11-29 website worker: never run a script again inside the same run (a create or an upload that broke after it
             # wrote would write twice); a put-back runs the whole phase again, with its worklist / PDF / photo checks first
             return o

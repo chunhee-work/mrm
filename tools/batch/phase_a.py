@@ -141,7 +141,8 @@ def main():
         if not todo: return
         # 2026-11-29 (website worker): a run cut off after the submit leaves no ids.txt line, but the case is in the worklist -> never again
         wl = safe("wl.mjs")
-        if re.search(r"Error|Timeout", wl) and not any(len(l.split()) == 3 for l in wl.splitlines()):
+        # under the website worker an EMPTY read also stops (a blank page prints nothing; the accounts always have open cases)
+        if not any(len(l.split()) == 3 for l in wl.splitlines()) and (re.search(r"Error|Timeout", wl) or os.environ.get("MRM_WORKER") == "1"):
             print(f"   STOP: {', '.join(todo)} not created: the worklist could not be read ({wl.strip()[-80:]})"); sys.exit(1)
         for l in wl.splitlines():
             x = l.split()
