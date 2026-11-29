@@ -632,7 +632,7 @@ export default function Home({ name, counts, cases, busy = false, waiting = fals
       </div>
       {over && (
         <div aria-hidden="true" data-testid="home-overlay" className="pointer-events-none fixed inset-0 z-50 bg-panel/90 p-4 backdrop-blur-[2px]">
-          <div className="app-dash flex h-full flex-col items-center justify-center gap-4 bg-icetint text-center" data-over="true">
+          <div className="flex h-full rounded-[28px] border-2 border-dashed border-ice flex-col items-center justify-center gap-4 bg-icetint text-center" data-over="true">
             <span className="text-ice"><UploadArt size={72} lift /></span>
             <p className="display-3 px-6 text-[22px] text-fg">{t("tray.drop")}</p>
           </div>
