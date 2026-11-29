@@ -192,6 +192,9 @@ def _checks_a(plate: str, out: str) -> list[str]:
     rep = re.findall(rf"^\s*{p}: (dsp_\w+ (?:✅|⛔))", out, re.M)
     if not rep or not rep[-1].endswith("✅"):
         stops.append(f"{plate}: Adjuster Report not saved ({rep[-1] if rep else 'no save line'})")
+    rates = re.findall(rf"^\s*{p}: PD=(\S*) SP=(\S*) L=(\S*)", out, re.M)
+    if not rates or any(not v or "?" in v for v in rates[-1]):
+        stops.append(f"{plate}: discount and labour rates not read back (" + (" ".join(rates[-1]) if rates else "no rates line") + ")")
     pink = re.findall(rf"^\s*{p} (\{{.*\}})\s*$", out, re.M)
     try:
         left = json.loads(pink[-1]).get("pink") if pink else None

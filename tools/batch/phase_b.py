@@ -77,6 +77,16 @@ def main():
     before = {p: names(os.path.join(rep, f"final_{p}.json")) for p in plates}       # Phase A = the model's names
     PPF = os.environ.get("PHOTOPLAN") or os.path.join(H, "photoplan.json")
     oldplan = {p: json.load(open(PPF)).get(p, []) for p in plates}
+    WORKER = os.environ.get("MRM_WORKER") == "1"
+    if WORKER:
+        # 2026-11-29 website worker: a run put back after a logout must compare Merimen with the plan from BEFORE this Phase B
+        # (step 2 below already rewrote photoplan.json with the final names). Kept per case until the worker's Phase B ends clean.
+        for p in plates:
+            f = os.path.join(b, f"oldplan_{p}.json")
+            if os.path.exists(f):
+                oldplan[p] = json.load(open(f))
+            elif not TEST:
+                json.dump(oldplan[p], open(f, "w"))
     I = ids(os.path.join(b, "ids.txt")); have = {}
     if not TEST:
         wait_login()
@@ -96,6 +106,10 @@ def main():
     print("2 photoplan:", (o.stdout + o.stderr).strip()[-200:])
     newplan = {p: json.load(open(PPF)).get(p, []) for p in plates}
     up = [p for p in plates if not TEST and have[p][0] == 0]
+    if WORKER and not TEST:  # an upload of this Phase B cut off by a logout: photos.py resumes after the photos already there
+        up += [p for p in plates if p not in up and os.path.exists(os.path.join(b, f"phase_b_upload_{p}"))]
+        for p in up:
+            open(os.path.join(b, f"phase_b_upload_{p}"), "w").close()
     if up:
         subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "photos.py"), "upload", b, *up])
     for p in plates:

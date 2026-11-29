@@ -215,6 +215,8 @@ def main():
             m = re.match(r"(\S+): .*Betterment=(.+)$", l.strip())
             if m and m.group(1) in rep:
                 rep[m.group(1)]["betterment"] = m.group(2).strip(); print("   " + l.strip())
+            elif ": ERR " in l:
+                print("   " + l.strip())
         json.dump(rep, open(rf, "w"), indent=1)
     s6()
 

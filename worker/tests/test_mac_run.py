@@ -20,6 +20,7 @@ A_OUT = """
 """
 
 
+RATES = "   BNN6055: PD=15 SP=0 L=30/30/30/30 | Betterment=5 yr(s) - 15%\n"
 B_OK = """4 BNN6055: new names ['Bonnet'] | removed -
    BNN6055 photos 3 plan 3 mismatch 0
 BNN6055: OK
@@ -344,11 +345,12 @@ def test_a_put_back_phase_b_applies_the_same_plan_again_not_a_new_one(tmp_path, 
 
 def test_live_phase_a_needs_the_report_saved_and_no_pink_fields(tmp_path):
     b = _batch(tmp_path)
-    good = A_OUT + '   BNN6055: dsp_selection ✅\n   BNN6055 {"pink":[]}\n'
+    good = A_OUT + '   BNN6055: dsp_selection ✅\n   BNN6055 {"pink":[]}\n' + RATES
     assert mac_run.phase_a(b, "BNN6055", runner=lambda c, e, t: (0, good)).ok
-    for bad, why in ((A_OUT + '   BNN6055: dsp_estmain ⛔\n   BNN6055 {"pink":[]}\n', "not saved"),
-                     (A_OUT + '   BNN6055: dsp_selection ✅\n   BNN6055 {"pink":["sleX"]}\n', "pink"),
-                     (A_OUT + '   BNN6055: dsp_selection ✅\n', "did not run")):
+    for bad, why in ((A_OUT + '   BNN6055: dsp_estmain ⛔\n   BNN6055 {"pink":[]}\n' + RATES, "not saved"),
+                     (A_OUT + '   BNN6055: dsp_selection ✅\n   BNN6055 {"pink":[]}\n   BNN6055: PD=? SP=0 L=30/30/30/30 | Betterment=x\n', "rates"),
+                     (A_OUT + '   BNN6055: dsp_selection ✅\n   BNN6055 {"pink":["sleX"]}\n' + RATES, "pink"),
+                     (A_OUT + '   BNN6055: dsp_selection ✅\n' + RATES, "did not run")):
         run = mac_run.phase_a(b, "BNN6055", runner=lambda c, e, t, o=bad: (0, o))
         assert not run.ok and why in run.stops[-1]
 
@@ -370,5 +372,5 @@ def test_fields_that_never_save_do_not_count_as_pink(tmp_path):
     from autopilot_worker.merimen_report import NEVER_SAVES
 
     f = sorted(NEVER_SAVES)[0]
-    out = A_OUT + '   BNN6055: dsp_selection ✅\n   BNN6055 {"pink":["%s"]}\n' % f
+    out = A_OUT + '   BNN6055: dsp_selection ✅\n   BNN6055 {"pink":["%s"]}\n' % f + RATES
     assert mac_run.phase_a(_batch(tmp_path), "BNN6055", runner=lambda c, e, t: (0, out)).ok

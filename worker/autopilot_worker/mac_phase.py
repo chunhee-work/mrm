@@ -246,6 +246,11 @@ def phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runner
         return Outcome("failed", case_status="waiting_user", error="mac_phase_b", event=f"Phase B stopped. {why}"[:EVENT_MAX], **common)
     if not writes:
         return Outcome("done", event="Phase B test run (TEST=1): the plan was made, Merimen was not changed.", **common)
+    for f in (f"oldplan_{_plate(case)}.json", f"phase_b_upload_{_plate(case)}"):  # this Phase B ended clean: a new 完成 starts fresh
+        try:
+            os.remove(os.path.join(batch, f))
+        except OSError:
+            pass
     return Outcome(
         "done", case_status="checking", enqueue=["checks"], event="Ready to submit in Merimen by hand (Phase B done by the batch scripts)",
         require_snapshot=case.get("photos_snapshot"),
