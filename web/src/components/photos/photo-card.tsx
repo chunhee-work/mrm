@@ -56,13 +56,13 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
       onDragOver={canDrag ? (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; if (!over) setOver(true); } : undefined}
       onDragLeave={canDrag ? () => setOver(false) : undefined}
       onDrop={canDrag ? (e) => { e.preventDefault(); setOver(false); a.dropOn(p.id); } : undefined}
-      className={`relative flex min-w-0 flex-col overflow-hidden rounded-[18px] border bg-panel transition-[border-color,box-shadow,opacity] duration-150 ${compact ? "[contain-intrinsic-size:auto_200px]" : "[contain-intrinsic-size:auto_420px]"} [content-visibility:auto] ${tone} ${dragging ? "opacity-40" : ""} ${over ? "outline-dashed outline-2 -outline-offset-2 outline-ice" : ""} ${flash ? "motion-safe:animate-[deskflash_0.9s_ease-out]" : ""} ${hl ? "outline outline-[3px] outline-offset-2 outline-amber motion-safe:animate-[deskpulse_1s_ease-in-out_3]" : ""}`}
+      className={`relative flex min-w-0 flex-col ${compact ? "sm:grid sm:grid-cols-[auto_minmax(0,1fr)] sm:grid-rows-[auto_1fr]" : ""} overflow-hidden rounded-[18px] border bg-panel transition-[border-color,box-shadow,opacity] duration-150 ${compact ? "[contain-intrinsic-size:auto_200px]" : "[contain-intrinsic-size:auto_420px]"} [content-visibility:auto] ${tone} ${dragging ? "opacity-40" : ""} ${over ? "outline-dashed outline-2 -outline-offset-2 outline-ice" : ""} ${flash ? "motion-safe:animate-[deskflash_0.9s_ease-out]" : ""} ${hl ? "outline outline-[3px] outline-offset-2 outline-amber motion-safe:animate-[deskpulse_1s_ease-in-out_3]" : ""}`}
     >
 
       {edited && <span aria-hidden="true" className="absolute inset-y-0 left-0 z-[1] w-[3px] bg-ice" />}
 
       <div
-        className={`relative aspect-[4/3] bg-panel2 ${canDrag ? "cursor-grab active:cursor-grabbing" : ""}`}
+        className={`relative aspect-[4/3] bg-panel2 ${compact ? "sm:col-start-1 sm:row-start-1 sm:h-[150px]" : ""} ${canDrag ? "cursor-grab active:cursor-grabbing" : ""}`}
         draggable={canDrag}
         title={canDrag ? t("dragHint") : undefined}
         onDragStart={canDrag ? (e) => { e.dataTransfer.setData("text/plain", String(p.id)); e.dataTransfer.effectAllowed = "move"; setDragging(true); a.dragStart(p.id); } : undefined}
@@ -88,10 +88,10 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
         {edited && <span className="absolute right-2 top-2 inline-flex h-6 items-center rounded-full bg-ice px-2.5 font-mono text-[11.5px] font-semibold leading-none tracking-wide text-onice">{t("edited")}</span>}
       </div>
 
-      <div className={`flex min-w-0 flex-1 flex-col gap-2 p-2 ${compact ? "sm:p-2.5" : "sm:gap-2.5 sm:p-3"}`}>
-        <div className={`grid grid-cols-2 gap-2 ${compact ? "" : "sm:grid-cols-[minmax(0,1fr)_auto_auto]"}`}>
+      <div className={`flex min-w-0 flex-1 flex-col gap-2 p-2 ${compact ? "sm:contents" : "sm:gap-2.5 sm:p-3"}`}>
+        <div className={`grid gap-2 ${compact ? "grid-cols-[minmax(0,1fr)_auto_auto] sm:col-span-2 sm:row-start-2 sm:px-2.5 sm:pb-2.5 sm:pt-2" : "grid-cols-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]"}`}>
           {editing ? (
-            <div className={`col-span-2 min-w-0 ${compact ? "" : "sm:col-span-1"}`}>
+            <div className={`min-w-0 ${compact ? "" : "col-span-2 sm:col-span-1"}`}>
               <input
                 ref={input} data-pname
                 value={editing.text}
@@ -119,7 +119,7 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
               type="button" data-pname
               aria-label={t("editName", { n })}
               onClick={(e) => { e.stopPropagation(); a.startEdit(p.id); }}
-              className={`col-span-2 min-h-[48px] min-w-0 cursor-text rounded-[12px] border border-transparent bg-panel2 px-3 py-2 text-left text-[15px] font-semibold leading-snug transition-colors duration-150 [overflow-wrap:anywhere] hover:border-ice ${compact ? "min-h-[40px] text-[14.5px]" : "sm:col-span-1 sm:px-3.5 sm:text-[16px]"} ${name ? "text-fg" : naming ? "text-mute" : "text-amber"}`}
+              className={`${compact ? "" : "col-span-2"} min-h-[48px] min-w-0 cursor-text rounded-[12px] border border-transparent bg-panel2 px-3 py-2 text-left text-[15px] font-semibold leading-snug transition-colors duration-150 [overflow-wrap:anywhere] hover:border-ice ${compact ? "!min-h-[40px] py-1.5 text-[14.5px]" : "sm:col-span-1 sm:px-3.5 sm:text-[16px]"} ${name ? "text-fg" : naming ? "text-mute" : "text-amber"}`}
             >
               {name ?? (naming ? <span className="block h-[10px] w-2/3 rounded-full bg-hair motion-safe:animate-pulse" aria-label={t("namingOne")} /> : t("nameNeeded"))}
             </button>
@@ -127,15 +127,19 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
           <button
             type="button" disabled={!name}
             onClick={(e) => { e.stopPropagation(); a.copy(p.id); }}
-            className={`h-11 rounded-full border border-hair2 px-3.5 text-[14px] font-medium text-fg transition-colors duration-150 hover:border-fg active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 ${compact ? "sm:h-10 sm:text-[13.5px]" : "sm:h-auto sm:min-h-[48px] sm:px-4"}`}
-          >{t("copy")}</button>
+            aria-label={compact ? t("copy") : undefined} title={compact ? t("copy") : undefined}
+            className={`rounded-full border border-hair2 text-[14px] font-medium text-fg transition-colors duration-150 hover:border-fg active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 ${compact ? "grid h-10 w-10 place-items-center" : "h-11 px-3.5 sm:h-auto sm:min-h-[48px] sm:px-4"}`}
+          >{compact ? <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 5.5v-2a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3.5V9A1.5 1.5 0 0 0 4 10.5h1.5" /></svg> : t("copy")}</button>
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); a.paste(p.id); }}
-            className={`h-11 rounded-full border border-hair2 px-3.5 text-[14px] font-medium text-fg transition-colors duration-150 hover:border-fg active:translate-y-px ${compact ? "sm:h-10 sm:text-[13.5px]" : "sm:h-auto sm:min-h-[48px] sm:px-4"}`}
-          >{t("paste")}</button>
+            aria-label={compact ? t("paste") : undefined} title={compact ? t("paste") : undefined}
+            className={`rounded-full border border-hair2 text-[14px] font-medium text-fg transition-colors duration-150 hover:border-fg active:translate-y-px ${compact ? "grid h-10 w-10 place-items-center" : "h-11 px-3.5 sm:h-auto sm:min-h-[48px] sm:px-4"}`}
+          >{compact ? <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round"><rect x="3" y="3" width="10" height="11.5" rx="1.5" /><path d="M6 3V2h4v1.5H6z" /><path d="M5.5 8h5M5.5 10.5h3.5" /></svg> : t("paste")}</button>
         </div>
 
+        {/* in the window (compact) these sit beside the photo, the name line under it (owner 2026-11-29: like the Merimen photo list) */}
+        <div className={compact ? "flex min-w-0 flex-col gap-2 max-sm:contents sm:col-start-2 sm:row-start-1 sm:p-2.5" : "contents"}>
         {/* nearly every photo is the same Merimen type: only the odd ones say theirs, the count per type is in the legend */}
         {name && fileTypeOf(name) !== DEFAULT_FILE_TYPE && (
           <p className="truncate font-mono text-[11px] leading-none text-mute" title={`${t("fileType")}: ${fileTypeOf(name)}`} data-testid="file-type">
@@ -176,6 +180,7 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
             </div>
           </div>
         )}
+        </div>
       </div>
     </article>
   );
