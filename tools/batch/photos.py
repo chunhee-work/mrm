@@ -30,6 +30,12 @@ def model(b):
     print("NAMING PAGE BUILT -> publish report/naming.html now:", (o.stdout + o.stderr).strip().splitlines()[-1:], flush=True)
 
 
+def resume_ok():
+    """FORCE=1, or the website worker (MRM_WORKER=1, 2026-11-29): photos already in Merimen are resumed after (only from a clean first k,
+    two agreeing reads; else a hand fix), never skipped in silence: the worker has no one to read a "skipped" line."""
+    return os.environ.get("FORCE") == "1" or os.environ.get("MRM_WORKER") == "1"
+
+
 def upload(b, plates):
     I = ids(os.path.join(b, "ids.txt")); plates = plates or list(I)
     wait_login()
@@ -106,13 +112,13 @@ def upload(b, plates):
                     wait_login()
                 print(p, "the resumed upload stopped again (logout or page not loaded): NOT re-sent, run again (playbook 06)", flush=True); return False
             return True
-        if m.group(1) != "0" and os.environ.get("FORCE") != "1":   # 2026-11-04: never upload twice (batch 8 duplicated 3 cases)
+        if m.group(1) != "0" and not resume_ok():   # 2026-11-04: never upload twice (batch 8 duplicated 3 cases)
             print(p, "already has", m.group(1), "photos -> skipped (FORCE=1 to resume after them)", flush=True); return
         # a page that loaded badly also reads 0, and FORCE=1 never starts from 0 over photos that are there: two reads that agree decide
         start = resume_point(m.group(1) == "0")
         if start is None:
             return
-        if start and os.environ.get("FORCE") != "1":  # the first read's 0 was a blip: photos ARE there, and only FORCE=1 resumes after them
+        if start and not resume_ok():  # the first read's 0 was a blip: photos ARE there, and only FORCE=1 resumes after them
             print(p, "already has", start, "photos -> skipped (FORCE=1 to resume after them)", flush=True); return
         if start < len(names) and not send(start, 999):
             return

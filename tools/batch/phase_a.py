@@ -253,7 +253,20 @@ def main():
         json.dump(U, open(uf, "w"), indent=1)
         if TEST:
             print("   TEST: upload list built, nothing uploaded:", {p: [x["fdesc"] for x in U[p]["files"]] for p in ok}); return
-        out = safe("uploadpar.mjs", ",".join(ok), "session_base.txt", uf, timeout=2400)
+        send = list(ok)
+        if os.environ.get("MRM_WORKER") == "1":
+            # 2026-11-29 website worker: a job put back after a logout runs this step again; uploadpar.mjs does not look first
+            for p in ok:
+                v = safe("listdocs_pdf.mjs", *I[p]).strip().splitlines()
+                n = int(v[-1]) if v and v[-1].strip().isdigit() else -1
+                if n >= len(U[p]["files"]):
+                    print(f"   {p}: {n} PDF rows already in Merimen, not uploaded again"); send.remove(p)
+                elif n != 0:
+                    print(f"   STOP: {p} has {n} of {len(U[p]['files'])} PDF rows in Merimen (or the list did not read): not uploaded again, check by hand (playbook 06)")
+                    send.remove(p)
+        if not send:
+            return
+        out = safe("uploadpar.mjs", ",".join(send), "session_base.txt", uf, timeout=2400)
         print("\n".join("   " + l for l in out.splitlines() if "uploaded" in l or "skip" in l.lower()))
         # verify: every case must now list a PDF row (docsInList counts photos too, so check PDF rows only)
         for p in ok:
