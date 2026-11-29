@@ -36,6 +36,21 @@ def _mark(p):
     return os.path.join(sys.argv[1], f"create_submitted_{p}")
 
 
+def sibling_cases(p, rows):
+    """{case id: batch folder} of the plate's worklist rows that another website case's batch (same root folder) made."""
+    root = os.path.dirname(os.path.abspath(sys.argv[1])); own = os.path.basename(os.path.abspath(sys.argv[1])); out = {}
+    for d in os.listdir(root):
+        if d == own or not os.path.isdir(os.path.join(root, d)): continue
+        try: got = {c for q, (c, _) in ids(os.path.join(root, d, "ids.txt")).items() if q == p}
+        except (OSError, ValueError): got = set()
+        try:
+            o = json.load(open(os.path.join(root, d, f"create_submitted_{p}")))
+            if isinstance(o, dict) and o.get("made"): got.add(o["made"])
+        except (OSError, ValueError): pass
+        out.update({c: d for c in got if c in rows.get(p, {})})
+    return out
+
+
 def new_rows(p, rows):
     """This batch's case of the plate: [the case id the submit printed] when it printed one, else the plate's case ids that are new
     since the submit (a run cut off before it printed), or None when no submit of this batch may have made one."""
@@ -70,7 +85,8 @@ def submit_result(p, lines):
         except (OSError, ValueError): m = []
         m = m if isinstance(m, dict) else {"before": m}
         m["made"] = made; json.dump(m, open(_mark(p), "w"))
-    elif mine and all("caseid=?" in l and "MSG=" in l and "dsp_clmreg" in l for l in mine):
+    elif mine and all("caseid=?" in l and "MSG=" in l and "dsp_clmreg" in l for l in mine) \
+            and not any(re.match(rf"\s*{re.escape(p)}:+\s*ERR", l) for l in lines):   # a try that ended in ERR may have saved
         try: os.remove(_mark(p))
         except OSError: pass
 T = {}
@@ -209,9 +225,14 @@ def main():
             rows = wl_rows(wl)
             for p in list(todo):
                 new = new_rows(p, rows)
-                if new is None: continue
+                if new is None:
+                    sib = sibling_cases(p, rows)
+                    if sib:   # the same claim uploaded twice: createpar2 would click through Merimen's "already an active claim"
+                        print(f"   STOP: {p} not created: another website case already made open case {', '.join(f'{c} ({d})' for c, d in sib.items())} of this plate, check by hand (playbook 02)")
+                        todo.remove(p); plates.remove(p)
+                    continue
                 if len(new) == 1:
-                    print(f"   {p}: already in the worklist ({new[0]}), made by this batch, not created again"); todo.remove(p)
+                    print(f"   {p}: case {new[0]} made by this batch, not created again"); todo.remove(p)
                 elif len(new) > 1:
                     print(f"   STOP: {p} not created: {len(new)} new open cases of this plate since this batch's submit ({', '.join(new)}), check by hand (playbook 02)")
                     todo.remove(p); plates.remove(p)
@@ -274,7 +295,7 @@ def main():
         for p in miss if WORKER and not TEST else []:
             n = new_rows(p, {})
             if n and len(n) == 1:
-                print(f"   STOP: {p} case {n[0]} was made by this batch but is not in the worklist: put its ids in ids.txt by hand (playbook 02)")
+                print(f"   STOP: {p} case {n[0]} was made by this batch but is not in the worklist: run Phase A again once the worklist shows it, or check the case's adjuster assignment (playbook 02)")
         if miss:
             print("   not in the worklist (create failed?):", miss)
         return I

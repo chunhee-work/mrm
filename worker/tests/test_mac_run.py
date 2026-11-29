@@ -429,3 +429,9 @@ def test_phase_a_takes_only_the_worklist_row_new_since_its_own_submit(tmp_path, 
     assert pa.new_rows("BNN6055", pa.wl_rows("BNN6055 333 9003\n" + wl)) == []
     json.dump({"before": []}, open(other / "create_submitted_BNN6055", "w"))
     assert pa.new_rows("BNN6055", pa.wl_rows("BNN6055 666 9006\n" + wl)) == ["666", "?"]
+    # the same claim uploaded twice: the other website case's open case of the plate is reported, so s3 stops instead of creating
+    assert pa.sibling_cases("BNN6055", pa.wl_rows("BNN6055 333 9003\n" + wl)) == {"333": "c2"}
+    assert pa.sibling_cases("BNN6055", rows) == {}
+    json.dump({"before": []}, open(tmp_path / "create_submitted_BNN6055", "w"))
+    pa.submit_result("BNN6055", ["BNN6055: a => dsp_clmreg caseid=? MSG=bad", "BNN6055:: ERR timeout"])
+    assert pa.new_rows("BNN6055", rows) is not None  # a retry that ended in ERR may have saved: the mark stays
