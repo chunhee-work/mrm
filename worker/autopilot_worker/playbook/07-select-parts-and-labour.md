@@ -174,6 +174,7 @@ The most error-prone step. Read this whole file before every case. Step 2 = sele
 - Front hit: Air cond system checking, Air-cond gas (Normal), Electrical, Car-O-Liner, Number plate front, Other items, Radiator coolant, Underseal. [labour-reference-sinar-batch]
 - ⭐ **Air-cond gas (Normal), Air cond system checking and Radiator coolant ONLY when Radiator / A/C Condenser is in Select Parts** (user 2026-10-30). A front hit without Radiator/Condenser gets none of the three. checkall flags `AIRCON MISC`.
 - Suspension or wheel parts → add Road test, Road wheel alignment, Road wheel balancing. [labour-reference-sinar-batch]
+- ⭐ **A damaged tyre is a Misc tick, never a part row** (owner 2026-11-29, NCH5773): photo "Rear Tyre LH" → Misc "Tyre LH, rear" (Front Tyre RH → "Tyre RH, front"), priced 350.00 in step 10 (playbook 08). The two-way check counts the tick as covering the photo. "Tyre Tread Depth / Brand / Size" photos are evidence only. If Merimen lists no such Misc line, the photo stays a missing part and the case stops for a person.
 - `labourfill.mjs` (08) adds misc/labour by 5 nearest past cases; it skips labour/misc if the case already has ticks. [labour-n-r-selection]
 
 ## Save my own choice (for learning)

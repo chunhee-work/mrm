@@ -12,6 +12,8 @@ Nothing here opens a browser or logs in to Merimen; the real adapter is not wire
 
 from __future__ import annotations
 
+import re
+
 import json
 import os
 from dataclasses import dataclass, field
@@ -74,6 +76,8 @@ class Step2Report:
 
     def line(self) -> str:
         if not self.ok:
+            if self.action == "refused" and self.code == "check" and self.mode == "live":
+                return f"Parts and labour ticked, then the {self.note}"
             return f"Parts and labour not touched: {self.note}"
         p = self.plan
         what = f"{p.get('parts', 0)} parts · {p.get('manual', 0)} manual · labour N {p.get('n', 0)} R {p.get('r', 0)}"
@@ -84,6 +88,24 @@ class Step2Report:
             "mode": self.mode, "action": self.action, "plan": self.plan, "check": self.check, "ai": self.ai,
             "playbook": playbook.tag(), "note": self.note[:300],
         }
+
+
+TYRE = re.compile(r"^(Front|Rear) Tyre (LH|RH)$", re.I)
+
+
+def tyre_misc(names: list[str], misc: list[str]) -> dict:
+    """Owner 2026-11-29 (NCH5773): a damaged tyre is a Miscellaneous line, never a part row. "Rear Tyre LH" -> Merimen's misc tick
+    "Tyre LH, rear" (playbook 08 prices it 350.00). Only a label Merimen lists is used; without one the photo stays a missing part
+    and the two-way check stops for a person as before."""
+    have = {re.sub(r"\s+", " ", m).strip().lower(): m for m in misc}
+    out = {}
+    for n in names:
+        m = TYRE.match(n.strip())
+        if m:
+            want = f"tyre {m.group(2).lower()}, {m.group(1).lower()}"
+            if want in have:
+                out[n] = have[want]
+    return out
 
 
 def impact_of(case: dict, names: list[str]) -> str:
@@ -154,6 +176,7 @@ def summary(plan: dict) -> dict:
     return {
         "parts": len(plan["CP"]), "manual": len(plan["missing"]), "n": len(plan["N"]), "r": len(plan["R"]),
         "values": plan["CP"], "labels": [plan["pick"][v] for v in plan["CP"]], "missing": plan["missing"], "N": plan["N"], "R": plan["R"],
+        "misc": plan.get("CM") or [],
     }
 
 
@@ -175,9 +198,11 @@ def run(
         rep.code = "unreadable" if writes else ""
         rep.note = "the Merimen catalogue could not be read" + ("" if writes else " (dry run: no plan)")
         return rep
-    plan = build_plan(names, cat, impact_of(case, names), labour_rules(), vehicle=case.get("car_model") or "",
+    tyres = tyre_misc(names, cat.get("misc") or [])
+    plan = build_plan([n for n in names if n not in tyres], cat, impact_of(case, names), labour_rules(), vehicle=case.get("car_model") or "",
                       make=str(((case.get("case_data") or {}).get("client_vehicle") or {}).get("make") or cat.get("make") or ""))
     rep.ai = review(plan, names, cat, reviewer)
+    plan["CM"] = sorted(set(tyres.values()))
     rep.plan = summary(plan)
     rep.action = "plan"
     changed = [r["model_name"] for r in desk if r.get("final_name") and r.get("model_name") and r["final_name"] != r["model_name"]]
@@ -185,18 +210,19 @@ def run(
     changed += [p["name"] for p in case.get("phase_a_photos") or [] if p.get("name")]
     if not writes:
         # a dry run cannot read the rows: check the plan against the names (every photo name has a planned row, nothing changed is kept)
-        rows = [(plan["pick"][v], "1") for v in plan["CP"]] + [(m, "1") for m in plan["missing"]]
+        rows = [(plan["pick"][v], "1") for v in plan["CP"]] + [(m, "1") for m in plan["missing"]] + [(m, "1") for m in plan["CM"]]
         rep.check = two_way(names, rows, changed, jev, case.get("id"))
         rep.note = "the plan only: nothing was ticked in Merimen"
         return rep
     if not guard():
         rep.action, rep.code, rep.note = "refused", "undone", "Done was undone: stopped before ticking"
         return rep
-    merimen.apply(case, {"CP": plan["CP"], "N": plan["N"], "R": plan["R"], "manual": plan["missing"]})
+    merimen.apply(case, {"CP": plan["CP"], "N": plan["N"], "R": plan["R"], "CM": plan["CM"], "manual": plan["missing"]})
     got = merimen.selected(case)
     if got is None:
         rep.action, rep.code, rep.note = "unreadable", "unreadable", "the rows could not be read back after ticking"
         return rep
+    got = list(got) + [(m, "1") for m in plan["CM"]]  # a ticked misc line (Tyre LH, rear) covers its photo; it is not a part row
     rep.check = two_way(names, got, changed, jev, case.get("id"))
     rep.action = "applied" if rep.check["ok"] else "refused"
     if not rep.check["ok"]:

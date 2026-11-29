@@ -73,7 +73,7 @@ _MISC = [
     (r"tail ?lamp sealant", "15.00"),
     (r"sealant", "30.00"),
     (r"other items", "35.00"),
-    (r"\btyre\b", "350.00"),
+    (r"\btyres?\b", "350.00"),  # owner 2026-11-29: a damaged tyre is a misc line (Tyre LH, rear)
     (r"air.?cond|r134", "150.00"),
     (r"fogging", "45.00"),
     (r"radiator coolant|coolant", "35.00"),  # user 2026-10-10
