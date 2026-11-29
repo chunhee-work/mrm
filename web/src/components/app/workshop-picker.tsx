@@ -17,7 +17,7 @@ export default function WorkshopPicker({ workshops, value, onChange, disabled = 
         return (
           <button key={w.slot} type="button" role="radio" aria-checked={on} disabled={disabled} onClick={() => { if (!on) onChange(w.slot); }}
             data-slot={w.slot}
-            className={`min-h-[44px] max-w-full rounded-[4px] border px-4 py-2 text-left text-[15px] leading-snug transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60 ${on ? "border-fg bg-fg text-white" : "border-hair bg-panel text-fg hover:bg-panel2"}`}>
+            className={`min-h-[44px] max-w-full rounded-[18px] border px-4 py-2 text-left text-[15px] leading-snug transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60 ${on ? "border-ice bg-ice text-onice" : "border-hair2 bg-panel text-fg hover:border-fg"}`}>
             <span className="note block opacity-70">{t("pf.wsN", { n: String(w.slot) })}</span>
             <span className="block [overflow-wrap:anywhere]">{w.name}</span>
           </button>
@@ -58,7 +58,7 @@ export function WorkshopChoice({ caseId, workshops, state, onSaved, testid }: {
   }
   const ask = state.needsConfirm;
   return (
-    <div className={`grid gap-2 ${ask ? "rounded-[4px] border border-amber/40 bg-ambertint p-3 sm:p-4" : ""}`} data-testid={testid} data-confirmed={state.confirmed ? "1" : "0"}>
+    <div className={`grid gap-2 ${ask ? "rounded-[18px] bg-ambertint p-4 sm:p-5" : ""}`} data-testid={testid} data-confirmed={state.confirmed ? "1" : "0"}>
       <span className="label">{t("pf.caseWs")}</span>
       <WorkshopPicker workshops={workshops} value={slot} onChange={(n) => void send(n, false)} disabled={busy || state.locked} testid={`${testid}-picker`} always />
       {ask ? (

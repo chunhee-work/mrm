@@ -28,10 +28,10 @@ function Tile({ href, name, big }: { href: string; name: string; big?: boolean }
   const box = big ? "aspect-[4/3] w-full" : "h-10 w-10";
   if (k === "img") {
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={href} alt="" loading="lazy" decoding="async" className={`${box} shrink-0 rounded-[3px] border border-hair bg-panel2 object-cover`} />;
+    return <img src={href} alt="" loading="lazy" decoding="async" className={`${box} shrink-0 ${big ? "rounded-[14px]" : "rounded-[10px]"} bg-panel2 object-cover`} />;
   }
   return (
-    <span aria-hidden="true" className={`${box} grid shrink-0 place-items-center rounded-[3px] border border-hair bg-panel2 font-mono text-[11px] font-semibold uppercase tracking-wide ${k === "pdf" ? "text-ice" : "text-mute"}`}>
+    <span aria-hidden="true" className={`${box} grid shrink-0 place-items-center ${big ? "rounded-[14px]" : "rounded-[10px]"} bg-panel2 font-mono text-[11px] font-semibold uppercase tracking-wide ${k === "pdf" ? "text-ice" : "text-mute"}`}>
       {ext(name) || "file"}
     </span>
   );
@@ -94,21 +94,21 @@ export default function CaseFiles({ caseId, files: all, testid, only, look = "la
   // a large window over the page on a computer, the whole screen on a phone
   // (a short list of documents only: as tall as the list, until a file opens)
   const tall = cur || only !== "docs";
-  const frame = `m-auto ${tall ? "h-[min(88dvh,860px)]" : "h-fit max-h-[min(88dvh,860px)]"} w-[min(96vw,1100px)] rounded-[4px] border border-hair max-sm:h-dvh max-sm:max-h-dvh max-sm:w-full max-sm:max-w-full max-sm:rounded-none`;
+  const frame = `m-auto ${tall ? "h-[min(88dvh,860px)]" : "h-fit max-h-[min(88dvh,860px)]"} w-[min(96vw,1100px)] rounded-[20px] ring-1 ring-hairsoft shadow-[0_12px_32px_-12px_rgba(0,0,0,0.12)] max-sm:h-dvh max-sm:max-h-dvh max-sm:w-full max-sm:max-w-full max-sm:rounded-none`;
 
   return (
     <>
       {look === "chip" ? (
         // in the photo desk's bar, beside 全部: the same quiet grey look as that filter
         <button type="button" onClick={() => setOpen(true)} data-testid={testid} aria-haspopup="dialog"
-          className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] bg-panel2 px-3 text-[13px] font-semibold text-fg transition-colors duration-150 hover:bg-hair">
+          className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-panel2 px-3.5 text-[13px] font-semibold text-fg transition-colors duration-150 hover:bg-hairsoft">
           <Doc />{t("case.files")}<span className="font-mono text-[12px] font-normal text-mute">{files.length}</span>
         </button>
       ) : (
         <button type="button" onClick={() => setOpen(true)} data-testid={testid} aria-haspopup="dialog"
-          className="label flex min-h-11 items-center gap-2 rounded-[3px] text-left transition-colors hover:text-ice">
+          className="label flex min-h-11 items-center gap-2 rounded-full text-left font-display tracking-tight transition-colors hover:text-link">
           {t("case.files")}<span className="note text-mute">· {files.length}</span>
-          <span className="note ml-1 text-ice underline decoration-hair underline-offset-4">{t("files.view")}</span>
+          <span className="note ml-1 text-link">{t("files.view")}</span>
         </button>
       )}
       <dialog ref={dlg} aria-label={t("files.title")} data-testid="files-window"
@@ -119,17 +119,17 @@ export default function CaseFiles({ caseId, files: all, testid, only, look = "la
         {open && (
           <div className={`flex flex-col ${tall ? "h-full" : "max-h-[min(88dvh,860px)] max-sm:h-full"}`}>
             {/* top bar: Back on the left once a file is open, the title in the middle, Close on the right */}
-            <div className="flex min-h-14 shrink-0 items-center gap-3 border-b border-hair px-3 sm:px-4">
+            <div className="flex min-h-14 shrink-0 items-center gap-3 border-b border-hair px-3 sm:px-5">
               {cur ? (
-                <button ref={backRef} type="button" onClick={() => setAt(null)} data-testid="files-back" className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-[3px] pr-2 text-[15px] font-semibold text-ice hover:text-fg">
+                <button ref={backRef} type="button" onClick={() => setAt(null)} data-testid="files-back" className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full pr-2 text-[15px] font-medium text-link hover:underline">
                   <Chev left />{t("files.back")}
                 </button>
               ) : null}
-              <p className="min-w-0 flex-1 truncate text-[15px] font-semibold" title={cur?.name}>
+              <p className="min-w-0 flex-1 truncate font-display text-[15px] font-semibold tracking-tight" title={cur?.name}>
                 {cur ? cur.name : <>{t("files.title")} <span className="note font-normal text-mute">· {files.length}</span></>}
               </p>
               {cur && <span className="num note shrink-0 text-mute max-sm:hidden">{at! + 1} / {files.length}</span>}
-              <button type="button" onClick={close} aria-label={t("shots.close")} data-testid="files-close" className="grid h-11 w-11 shrink-0 place-items-center rounded-[3px] text-[22px] leading-none text-mute hover:bg-panel2 hover:text-fg">×</button>
+              <button type="button" onClick={close} aria-label={t("shots.close")} data-testid="files-close" className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-[22px] leading-none text-mute hover:bg-panel2 hover:text-fg">×</button>
             </div>
 
             {cur ? (
@@ -159,20 +159,20 @@ export default function CaseFiles({ caseId, files: all, testid, only, look = "la
                 </div>
                 {/* bottom bar: previous / next, and the file in a tab of its own */}
                 <div className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-t border-hair px-2 sm:px-3">
-                  <button type="button" disabled={at === 0} onClick={() => setAt(at! - 1)} data-testid="files-prev" className="inline-flex h-11 items-center gap-1 rounded-[3px] px-3 text-[14.5px] font-semibold text-fg hover:bg-panel2 disabled:opacity-35"><Chev left />{t("files.prev")}</button>
+                  <button type="button" disabled={at === 0} onClick={() => setAt(at! - 1)} data-testid="files-prev" className="inline-flex h-11 items-center gap-1 rounded-full border border-hair2 px-4 text-[14.5px] font-medium text-fg hover:border-fg disabled:opacity-35"><Chev left />{t("files.prev")}</button>
                   <span className="num note text-mute sm:hidden">{at! + 1} / {files.length}</span>
-                  <a href={href(cur)} target="_blank" rel="noopener" className="note text-mute underline decoration-hair underline-offset-4 hover:text-fg max-sm:hidden">{t("files.newTab")} ↗</a>
-                  <button type="button" disabled={at === files.length - 1} onClick={() => setAt(at! + 1)} data-testid="files-next" className="inline-flex h-11 items-center gap-1 rounded-[3px] px-3 text-[14.5px] font-semibold text-fg hover:bg-panel2 disabled:opacity-35">{t("files.next")}<Chev /></button>
+                  <a href={href(cur)} target="_blank" rel="noopener" className="note text-link hover:underline max-sm:hidden">{t("files.newTab")} ↗</a>
+                  <button type="button" disabled={at === files.length - 1} onClick={() => setAt(at! + 1)} data-testid="files-next" className="inline-flex h-11 items-center gap-1 rounded-full border border-hair2 px-4 text-[14.5px] font-medium text-fg hover:border-fg disabled:opacity-35">{t("files.next")}<Chev /></button>
                 </div>
               </>
             ) : (
               <div ref={scroller} className="app-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
-                <div className="grid gap-4 p-3 sm:p-4">
+                <div className="grid gap-4 p-4 sm:p-6">
                   {nDocs > 0 && (
                     <ul className="grid grid-cols-2 gap-2 sm:gap-3" data-testid="files-docs">
                       {files.slice(0, nDocs).map((f, i) => (
                         <li key={f.id} className="min-w-0">
-                          <button type="button" onClick={() => show(i)} data-testid="files-item" className="flex min-h-16 w-full items-center gap-3 rounded-[4px] border border-hair bg-panel px-3 py-2 text-left transition-colors hover:border-mute hover:bg-panel2">
+                          <button type="button" onClick={() => show(i)} data-testid="files-item" className="flex min-h-16 w-full items-center gap-3 rounded-[18px] border border-hair bg-panel px-3.5 py-2.5 text-left transition-colors hover:border-hair2 hover:bg-panel2">
                             <Tile href={href(f)} name={f.name} />
                             <span className="grid min-w-0 flex-1">
                               <span className="text-[14px] font-medium leading-snug [overflow-wrap:anywhere]">{f.name}</span>
@@ -187,7 +187,7 @@ export default function CaseFiles({ caseId, files: all, testid, only, look = "la
                     <ul className="grid grid-cols-2 gap-3 sm:gap-4" data-testid="files-photos">
                       {files.slice(nDocs).map((f, j) => (
                         <li key={f.id} className="min-w-0">
-                          <button type="button" onClick={() => show(nDocs + j)} data-testid="files-item" className="grid w-full gap-1.5 rounded-[4px] p-1 text-left hover:bg-panel2">
+                          <button type="button" onClick={() => show(nDocs + j)} data-testid="files-item" className="grid w-full gap-1.5 rounded-[18px] p-1.5 text-left hover:bg-panel2">
                             <Tile href={href(f)} name={f.name} big />
                             <span className="truncate text-[13.5px] font-medium" title={f.name}>{f.name}</span>
                             <span className="num note -mt-1 text-mute">{sizeOf(f.size)}</span>

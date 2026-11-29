@@ -53,7 +53,7 @@ export function SideChips({ sides, small }: { sides?: Side[]; small?: boolean })
   return (
     <ul className="flex flex-wrap gap-1.5">
       {SIDES.filter((s) => sides.includes(s)).map((s) => (
-        <li key={s} className={`rounded-[3px] bg-amber font-semibold leading-none text-white ${small ? "px-2.5 py-1.5 text-[14px]" : "px-3 py-2 text-[16px]"}`}>
+        <li key={s} className={`rounded-full bg-amber font-semibold leading-none text-white ${small ? "px-3 py-1.5 text-[14px]" : "px-3.5 py-2 text-[16px]"}`}>
           {t(`side.${s}`)}
         </li>
       ))}
