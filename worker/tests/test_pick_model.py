@@ -25,7 +25,7 @@ def test_an_unsure_result_still_names_the_closest_option():
 def test_a_weak_score_below_12_is_still_taken_when_the_family_fits():
     o = [opt("9", "Myvi 2005 To 2011 4 Dr Sal 1.0 X (M) [05/05-10/11]")]
     r = pick({"PERODUA": o}, CASE)
-    assert r["status"] == "UNSURE" and r["pick"] is None and r["closest"] == "9"
+    assert r["status"] == "CLOSEST" and r["pick"] is None and r["closest"] == "9"
 
 
 def test_a_wrong_family_is_never_taken():

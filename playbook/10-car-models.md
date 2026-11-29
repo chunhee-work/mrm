@@ -110,6 +110,7 @@ Format per model: Merimen model text · case(s) · photo name → catalogue item
 - ⭐ **Viva lessons (user 2026-11-11, TBH3142):** **Bodyside LH/RH (61112) = Quarter Panel ONLY** (user correction 2026-11-11: "Centre Pillar / Front Pillar / Bodyside are different things") — Centre Pillar Outer and Front Pillar get their OWN rows (manual when the catalogue has no outer pillar: Centre Pillar Outer ~912.80, Front Pillar Outer ~570.60 Myvi list). "Floor Panel" (cabin floor) = **Floor Pan Front** (58111), not Boot Floor. **No Bumper Rear Sensor** when the bumper has no sensor holes (pick Bumper Rear Cover [w/o Reverse Sensor Hole]). **No Suspension Lower Arm Rear** (torsion beam = Suspension Crossmember Rear). Wheel rim: the catalogue steel rim is fine even for alloy photos (user: no manual alloy row). Proton price refs are fine for Perodua manual rows (same price tier).
 - Photo "Quarter Panel LH/RH" = catalogue **Bodyside LH/RH** (60@/80@, 612.10); not the small Quarter Pnl Lower/Upper Extension. Heavy rear crush → also Rear Panel Inner [Assembly] + Rear Panel Inner Section LH/RH.
 - Viva parts are cheap: TAW8095 parts total only ~RM5,575 even with the full rear set.
+- ⭐ **Perodua Kelisa has NO quarter liner either** (user 2026-11-29, WLP3140: bare steel rear wheel arch). Same code rules as Viva (MODEL_BANS, step2_plan).
 - ⭐ **Perodua Viva has NO quarter liner** (user 2026-10-29): never name a photo Quarter Liner, never add the Quarter Liner companion for a quarter panel. TAW8095 #54/55/58/59 were wrongly "Quarter Liner" (the black plastic piece behind the rear bumper corner, and the inside of the rear bumper).
 
 ### Myvi 2005 On 1.3 EZ · TAW339
@@ -179,3 +180,8 @@ Format per model: Merimen model text · case(s) · photo name → catalogue item
 ## Toyota Vios NCP93 (2008, CCG1323) / Vios 2023 NGC102 (VLH9486) / Perodua Viva 1.0 EZ (CCJ3521), batch 12
 - Vios NCP93: photo Runningboard Panel RH = catalogue Centre Pillar & Runningboard RH (61411, rocker outer); Fender Front RH with signal-lamp hole option.
 - Vios 2023: Rear Bumper Inner Sensor LH/RH = one Bumper Rear Sensor row qty 2 "Rear LH & Rear RH (Inner)"; Boot Floor has no catalogue item (manual) next to Spare Wheel Well 58311BZ470.
+
+### Perodua Myvi 2011 On 1.5 SE (DCD4004, 2026-11-29, RH side hit)
+- Front Pillar RH photo = catalogue "Bodyside Front Section (Less Reinforcement) RH" 61131BZ320 (Toyota 61131 = Pillar, Front Body, Outer RH).
+- Runningboard Spoiler RH = "Spoiler Runningboard Extension RH" 75851BZ150. Door Front Outer Weatherstrip RH is not in the catalogue → manual row (few price refs).
+- Total RM7,552.73 after removing the auto-added windscreen.

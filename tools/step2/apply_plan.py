@@ -34,6 +34,17 @@ def one(p):
     c,e=ids[p]
     P=json.load(open(f'{H}/s2/final_plan_{p}.json'))
     pair_rule(p,P)
+    # 2026-11-29 (b13 PPT5678/TDA3796): a planning agent wrote 52155BZ270 for catalogue 52155BZ250 -> tickall skipped it silently.
+    # Every CP value must exist in the catalogue; a wrong suffix with ONE catalogue value of the same group + 5-char part root is
+    # corrected (printed), anything else stops this case before ticking.
+    try:
+        CV=[v for v,l,_ in json.load(open(f'{H}/s2/cat_{p}.json'))['cat']]
+        for i,v in enumerate(list(P['CP'])):
+            if v in CV: continue
+            g,pn=v.split('@',1); m=[x for x in CV if x.split('@')[0]==g and x.split('@',1)[1][:5]==pn[:5] and x not in P['CP']]
+            if len(m)==1: print(p,'CP fixed',v,'->',m[0],flush=True); P['CP'][i]=m[0]
+            else: print(p,'STOP: CP not in catalogue',v,'candidates',m,flush=True); return
+    except OSError: pass
     json.dump({'CP':P['CP'],'N':P['N'],'R':P['R'],'CM':P.get('CM',[])},open(f'{H}/s2/apply_{p}.json','w'))   # parts + labour + misc in ONE save
     o=run('tickall.mjs',c,e,'session_base.txt',f'{H}/s2/apply_{p}.json',log=f'{H}/s2/apply_{p}.log'); print(p,'tick',[l for l in o.splitlines() if 'ticked' in l][:1])
     open(f'{H}/state/sel_{p}_mine.json','w').write(run('selstate.mjs',c,e,'session_base.txt'))

@@ -10,6 +10,7 @@ The most error-prone step. Read this whole file before every case. Step 2 = sele
   4. `BATCH_DIR=$B NAMES_DIR=<dump>/names WORKSHOP="<sheet name>" PAR=6 python3 tools/step2/apply_plan.py <ALL PLATES>` in ONE run (never two runs at once). It ends with `tools/step2/finish.py`: plan "delete" rows (Thatcham Door Rear…), N/A prices, qty-2 comments, checkall, sync_check, and the sheet rows. Fix only what it still lists.
 - ⭐ **(2026-11-11 batch 10) Launch the planning agent the MOMENT its inputs exist** — if the user pressed 「完成」 before Phase A ended, start the FULL planning agent right after phase_a step 12 (catalogue dumped) and run phase_b's photo upload at the same time; TBH3142 lost ~7 min doing them one after the other.
 - (2026-11-10) Jev pre-fill `tools/step2/jev_prefill.py` was tested (48/48 right, ~40% of names) but is NOT used: user judged it 可有可无 (saves < ~1 min per batch). Kept only as a script.
+- ⭐⭐ **Apply each case as soon as its plan is final, up to 6 cases at once** (user 2026-11-29): see 00 "Step 2 apply". Never hold a ready case back to batch it with others.
 - ⭐ **Do Step 2 in parallel** (user 2026-10-29, "step 2 quite slow"): dump all catalogues at once (`selcat2.mjs` in parallel), run `step2_plan.py` for every case, then launch planning agents (2–3 cases each, `tools/step2/brief.md`) in one message, and apply with `tools/step2/apply_plan.py` (runs PAR=3 cases at once; parts + labour + misc are ticked in ONE save per case — `tickall.mjs` now takes `CM` too). See 00.
 - ⭐⭐ **Gate: start only after the user has said the 照片命名台 is finished** (user 2026-10-23). Build parts, labour and misc from the user's FINAL names, never from the model's first guesses. After ticking, run `tools/naming-desk/sync_check.py` and fix everything until all cases print OK.
 - Re-read the artifact's db `names`/`orders` (03): the user may have edited them. [merimen-batch-workflow]
@@ -92,7 +93,7 @@ The most error-prone step. Read this whole file before every case. Step 2 = sele
 - ⭐ **Front Bumper Fog Lamp (LH/RH) → ALWAYS also Front Bumper Fog Lamp Finisher (same side)** (user 2026-11-04, WQR9733). Catalogue "Fog Lamp Finisher" / "Bumper Front Fog Lamp Cover" item by part number; none → manual row "Front Bumper Fog Lamp Finisher LH/RH".
 - **Bonnet** → Bonnet Hinge LH + RH (separate items → tick both; else one row qty 2, comment "Front LH & Front RH"). [estimate-companion-parts-rule]
 - **Fender** LH/RH → Fender Liner, same side. [estimate-companion-parts-rule]
-- **Quarter Panel (Outer)** LH/RH → the quarter liner, same side — EXCEPT Perodua Viva, which has no quarter liner (user 2026-10-29) (both if both quarters). Tick the catalogue item as Merimen writes it (e.g. "Quarter Panel Liner Rear LH"); a manual row is named **Quarter Liner LH/RH**, never "Quarter Panel Liner" (user 2026-10-20). [estimate-select-parts-rules-2026-10-17] [estimate-companion-parts-rule]
+- **Quarter Panel (Outer)** LH/RH → the quarter liner, same side — EXCEPT Perodua Viva and Perodua Kelisa, which have no quarter liner (user 2026-10-29; Kelisa user 2026-11-29) (both if both quarters). Tick the catalogue item as Merimen writes it (e.g. "Quarter Panel Liner Rear LH"); a manual row is named **Quarter Liner LH/RH**, never "Quarter Panel Liner" (user 2026-10-20). [estimate-select-parts-rules-2026-10-17] [estimate-companion-parts-rule]
 - **Boot Lid** (sedan) → Boot Lid Lock + Boot Lid Striker + Boot Lid Hinge + Boot Lid Aperture Weatherstrip + Rear Number Plate (misc "Number plate, rear" if that misc row exists, else a part). NO Support Strut on a boot lid. [estimate-companion-parts-rule]
 - **Tailgate** (hatch/MPV) → Tailgate Lock + Striker + Hinge + Aperture Weatherstrip + Tailgate Support Strut LH & RH (separate items → both; else qty 2 "LH & RH") + Rear Number Plate. [estimate-companion-parts-rule]
 - ⭐⭐ **Boot Lid / Tailgate Hinge row ALWAYS qty 2 + comment "Rear LH & Rear RH"** when only one hinge row is in the estimate, even if its name says LH or RH (e.g. "Tailgate Hinge LH" qty 1 was wrong, user 2026-10-29).
@@ -167,6 +168,8 @@ The most error-prone step. Read this whole file before every case. Step 2 = sele
 - **Wheel arc finisher replaced → N its Wheel Arch Extension** (WVH6628 Hilux front + rear LH). [labour-diff-log]
 - Per model details: playbook 10.
 
+- ⭐⭐ **Bumper already off the car (not in the photos) → still select Bumper Sensor LH & RH for that bumper** (user 2026-11-29, WVF4608 Myvi: rear bumper removed, only side brackets photographed; the user added both sensors). The "no sensor hole" rule applies only when the bumper IS photographed and shows no holes.
+
 ## Misc ticks (Select Parts → Misc)
 - Side hit (BRS8642, TCB8444, WYN5733 final): Electrical, Car-O-Liner, Other items, Road test, Road wheel alignment, Road wheel balancing, Underseal materials. No number plate. [labour-diff-log]
 - Misc must match the impact: side hit → side misc, never the front set ("Number plate, front") (WYN5733 Alza side hit got front misc). Check misc on every case. [mistakes-log-sinar-batch2] [estimate-select-parts-rules-2026-10-17]
@@ -184,3 +187,6 @@ The most error-prone step. Read this whole file before every case. Step 2 = sele
 
 ## Website worker: 完成 pressed again after the parts were ticked (2026-11-29)
 Ticking only adds. When the final photo names change after `apply_plan.py` already ran, the worker stops: a person removes what only the old names needed (ticks, labour, manual rows), then presses 完成 again, and the worker plans and ticks the new names.
+## DCD4004 lessons (2026-11-29, Myvi 2011 RH side hit)
+- ⭐ **Shared catalogue value + manual copy (Door Striker, Door Outer Release Handle, Door Regulator Motor [LHF & RHR same]/[RHF & LHR same]):** a plain-name comment key ("Door Striker": "Front RH") hit BOTH rows, so the Front/Rear comments came out swapped. Always key these with `#1/#2` in details-page row order (rear-door group rows come BEFORE front-door rows on Myvi) and check the comments after apply.
+- ⭐ **Front Pillar Outer N labour pulled in `Windscreen Front [Tinted Glass]` (RM632.20) with no windscreen photo.** After apply, look for parts that no photo and no plan asked for and delete them (`delrow.mjs`).

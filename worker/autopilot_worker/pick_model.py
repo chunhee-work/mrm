@@ -193,10 +193,12 @@ def pick(opts, c, stats=None):
         return {"pick": None, "status": "UNSURE", "top": top3(cands), "closest": None, "basis": ""}
     (s1, w1), o1 = cands[0]
     s2 = cands[1][0][0] if len(cands) > 1 else -99
-    st = "OK" if s1 >= 12 and s1 - s2 >= 2 else "UNSURE"
+    # user 2026-11-29: never stop on the model: UNSURE (top two close) and CLOSEST (nothing fits well, score < 12) still give
+    # `closest`, which phase_a uses and the car-model report flags ⚠️
+    st = "OK" if s1 >= 12 and s1 - s2 >= 2 else ("CLOSEST" if s1 < 12 else "UNSURE")
     res = {"pick": o1["v"] if s1 >= 12 else None, "text": o1["t"], "score": s1, "why": w1, "status": st, "top": top3(cands),
            "closest": o1["v"], "closest_text": o1["t"], "basis": "RC"}
-    if st == "UNSURE":
+    if st != "OK":
         extra = history_prior(make, scored, stats)
         if extra:
             again = sorted(scored, key=lambda x: order(x, extra))

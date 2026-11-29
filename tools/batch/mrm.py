@@ -79,9 +79,12 @@ def wait_login():
     nf = os.path.join(H, "state", "NEED_LOGIN"); os.makedirs(os.path.dirname(nf), exist_ok=True)
     open(nf, "w").write(time.strftime("%H:%M:%S"))
     subprocess.run(["osascript", "-e", 'display notification "Merimen logged out: cd ~/mrm-bot && node relogin.mjs" with title "MRM: please log in" sound name "Glass"'], capture_output=True)
+    n = 0
     while True:
         time.sleep(10)
-        if os.path.getmtime(f) != t0 and logged_in():
+        n += 1
+        # 2026-11-19: the user may log in straight in the window (session file unchanged) -> passive check every 60 s too
+        if (os.path.getmtime(f) != t0 or n % 6 == 0) and logged_in():
             try: os.remove(nf)
             except OSError: pass
             print("login OK, continuing", flush=True)

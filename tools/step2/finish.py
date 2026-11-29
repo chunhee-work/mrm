@@ -19,7 +19,14 @@ B = os.environ["BATCH_DIR"]; I = ids(os.path.join(B, "ids.txt")); plates = sys.a
 
 
 def rows(c, e):
-    return json.loads(safe("rows.mjs", c, e, "session_base.txt") or "[]")
+    # 2026-11-29 (b13 TBD8129/TCT5203): rows.mjs sometimes prints nothing while other runs use Chrome -> read again, never crash
+    for _ in range(3):
+        o = (safe("rows.mjs", c, e, "session_base.txt") or "").strip()
+        try:
+            return json.loads(o[o.index("["):]) if "[" in o else json.loads("x")
+        except (ValueError, json.JSONDecodeError):
+            __import__("time").sleep(5)
+    print(f"   rows.mjs gave no rows for {c} after 3 tries", flush=True); return []
 
 
 def one(p):

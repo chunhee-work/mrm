@@ -6,7 +6,7 @@
                                                       # skips uploads that are already there; nothing new is written
 
 Steps (playbook 00 Phase A), every case in parallel inside each step; a case that fails stops only itself:
-  1 model variant (pick_model.py; UNSURE -> printed for Claude to check)   2 photo model in the background (photos.py model)
+  1 model variant (pick_model.py; UNSURE/CLOSEST -> the closest option is used, never a stop; flagged in the report)   2 photo model in the background (photos.py model)
   3 create (dry run, then submit; workshop COID checked)                     4 ids from the worklist
   5 Adjuster Report (+ pink-box check)    6 discount/labour rates + betterment    7 narratives (VERIFY)
   8 DOC upload (compress > 5 MB)          9 naming page build (publish = Claude, Artifact tool)    10 photo upload + chkorder
@@ -107,6 +107,9 @@ def main():
     # 2026-11-04: a missing CLAIMANT own insurance is not a blocker (playbook 01) -> never skip a case for it (VDV9302 was skipped)
     blocking = lambda d: [m for m in d.get("missing", []) if not re.search(r"own insurance|claimant.*insurance|\bINS\b", m, re.I)]
     plates = sys.argv[2:] or [p for p, d in data.items() if "case" in d and not blocking(d)]
+    # 2026-11-19: TM2555 was skipped with no word (its "missing" held notes, not missing documents) -> say it loudly
+    for p in sorted(set(data) - set(plates)):
+        print(f"   SKIPPED {p}: missing {blocking(data[p]) or 'no case key'}  (notes that are not missing documents go in 'notes')", flush=True)
     opts = json.load(open(os.path.join(H, "model_opts_sinar.json")))
     # 2026-11-04: a make with no model list (batch 9 SUZUKI) made the create fail -> dump it first (dumpmodels merges makes)
     need = sorted({data[p]["case"]["veh"]["make"].upper() for p in plates} - {k for k, v in opts.items() if v})
@@ -166,15 +169,17 @@ def main():
                 print(f"   {p}: {res['status']} {res.get('text')}  -> {ok}")
             else:
                 print(f"   {p}: {res['status']} {res.get('text')}" + ("" if res["status"] == "OK" else f"   top3 {res['top']}"))
-                # owner 2026-11-29 (website worker only, playbook 12 rule 9): an UNSURE model is never a stop; the closest option of the
-                # family is taken and said - but never over a model already chosen for this case (the Mac keeps its hand-set value)
-                chosen = res["pick"] or (res.get("closest") if WORKER and not v.get("modelValue") else None)
+                # user/owner 2026-11-29 (playbook 12 rule 9): an UNSURE / CLOSEST model is never a stop; the closest option of the
+                # family is taken, said and flagged ⚠️ in the car-model report (modelStatus). Website worker: never over a model
+                # already chosen for this case (a put-back keeps the value the case was created with)
+                chosen = res["pick"] or (res.get("closest") if not (WORKER and v.get("modelValue")) else None)
                 if WORKER and v.get("modelValue") and p in made_ids:   # the case exists with this model: the batch keeps it
                     chosen = None
                 if chosen:
                     v["modelValue"] = chosen
                     if not res["pick"]:
                         print(f"   {p}: closest match ({res.get('basis', 'RC')}) {res.get('closest_text') or ''}")
+                v["modelStatus"] = res["status"]
             # 2026-11-10 (user: "jev is fast and cheap, add it in"): Jev second vote, ~0.3 s. Test on 16 past cases: when Jev's
             # confidence >= 0.70 it was right 7/7; low-confidence answers were often wrong -> only a high-confidence DISAGREEMENT is flagged.
             jo = jev_options(data[p]["case"], data[p]["report"])
@@ -240,12 +245,17 @@ def main():
                     print(f"   STOP: {p} not created: {len(new)} new open cases of this plate since this batch's submit ({', '.join(new)}), check by hand (playbook 02)")
                     todo.remove(p); plates.remove(p)
             if not todo: return
-        # user 2026-11-12: Lonpac cases cannot be deleted; the spare case 22322366 (marked WRONG CASE, insurer Lonpac
-        # Insurance Bhd (HQ), Sinar) is REUSED for the next Lonpac claim instead of creating a new one (playbook 02).
-        lon = [p for p in todo if "lonpac" in str(data[p]["case"].get("insName", "")).lower()]
-        if lon:
-            print(f"   STOP: {', '.join(lon)} at-fault insurer = Lonpac -> reuse case 22322366 (playbook 02 'Spare Lonpac case'), not created here")
-            todo = [p for p in todo if p not in lon]; plates[:] = [p for p in plates if p not in lon]
+        # 2026-11-29: the spare Lonpac case 22322366 was used for TAP9700 (REUSE=PLATE=cid:ext in createpar2_sinar.mjs); no spare
+        # left -> Lonpac is created normally (playbook 02).
+        if not WORKER:
+            # Mac 2026-11-29: a plate already in the worklist is never created again (a re-run for 1-2 plates must not make
+            # duplicates). The website worker checks the worklist above by rows new since its own submit instead (an older claim
+            # on the same car must not block a new case there).
+            have_wl = {l.split()[0] for l in safe("wl.mjs").splitlines() if len(l.split()) == 3}
+            old = [p for p in todo if p in have_wl]
+            if old:
+                print(f"   already in the worklist, not created again: {', '.join(old)}")
+            todo = [p for p in todo if p not in have_wl]
             if not todo: return
         dry = safe("createpar2_sinar.mjs", ",".join(todo), "session_base.txt", cf, timeout=1800)
         WS = {"Sinar": "29709", "Extreme": "72619", "Lee Kean Hin": "70382", "Vp Airbresh": "22209"}
@@ -446,7 +456,7 @@ def main():
             m = vm.get(p, ""); rng = re.search(r"\[([^\]]+)\]\s*$", m); name = re.sub(r"\s*\[[^\]]+\]\s*$", "", m)
             green = any(o["v"] == v.get("modelValue") and o.get("c", "").endswith("1") for o in opts.get(v["make"].upper(), []))
             rc = f"{v.get('rcModel','')} · {v.get('cc','')}cc · {v.get('fuel','')} {v.get('transmission','')}".strip()
-            rows.append(f"| {p} | 📅 `{reg}` | {rc} | {name} | 📅 `{rng.group(1) if rng else ''}` | {'' if green else '⚠️ no price data '}(reason: Claude fills) |")
+            rows.append(f"| {p} | 📅 `{reg}` | {rc} | {name} | 📅 `{rng.group(1) if rng else ''}` | {'' if green else '⚠️ no price data '}{'' if v.get('modelStatus', 'OK') == 'OK' else '⚠️ closest option (not exact) '}(reason: Claude fills) |")
         # 2026-11-04: MERGE with the rows already there (a partial re-run for 1 plate wiped the other 7 cases' rows in batch 9)
         f = os.path.join(b, "car_model_report.md"); new = {r.split("|")[1].strip(): r for r in rows[2:]}
         old = [l for l in (open(f).read().splitlines() if os.path.exists(f) else []) if l.startswith("| ") and not l.startswith("| 车牌")]

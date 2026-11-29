@@ -34,6 +34,12 @@ def side(s):
 # photo name -> catalogue wording (playbook 07 / 10). ONLY pairs the USER confirmed (user 2026-11-04: never add a pair on my own
 # judgement — the PART NUMBER decides). An unconfirmed pair = check the part number first, never alias by name.
 ALIAS = [
+    (r"Rear Lamp Panel", "Quarter Panel Extension"),   # 2026-11-29 b13 TCT5203: Perodua 61031 = Rear Lamp Panel / Quarter Panel Extension [Rear]
+    (r"Tailgate Support Strut", "Tailgate Support"),   # 2026-11-29 b13 WLP3140 Kelisa: one value "Tailgate Support" qty 2
+    (r"Rear Bumper Bracket Side", "Bumper Rear Mounting Bracket|Bumper Bracket Rear|Bumper Rear Retainer"),   # 2026-11-29 b13 PPT5678/TDA3796 Ativa
+    (r"Rear Bumper (Inner |Outer |Centre )?Sensor", "Bumper Rear Sensor|Rear Bumper Sensor"),   # 2026-11-19 VLH9486: one qty-2 row "Rear LH & Rear RH (Inner)" covers both sides
+    (r"Front Bumper (Inner |Outer |Centre )?Sensor", "Bumper Front Sensor|Front Bumper Sensor"),
+    (r"Runningboard Panel (LH|RH)", "Centre Pillar & Runningboard|Runningboard Panel"),   # 2026-11-19 CCG1323 Vios NCP93: Toyota 61411/61412 = rocker outer panel (number not found online; flagged in report)
     (r"^Rear Panel$", "Rear Panel Lower|Rear Panel Assembly|Rear Panel$"),   # 2026-11-12 TCH1133/VGL7278 Yaris: the only rear panel part is Rear Panel Lower (58307)
     (r"Floor Panel", "Floor Pan Front|Floor Panel"),   # user 2026-11-11 TBH3142: cabin floor = Floor Pan Front (58111), not Boot Floor
     (r"Fender Inner (LH|RH)", "Fender Front Inner|Fender Inner"),   # 2026-11-11: playbook 07 pair rule (Fender Front Inner / Inner Upper / Inner Reinforcement)

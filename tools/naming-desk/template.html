@@ -38,6 +38,7 @@ button{font:inherit;color:inherit}
 .xsug button{display:flex;justify-content:space-between;gap:10px;text-align:left;border:0;background:transparent;padding:9px 12px;font-size:14px;border-radius:8px;cursor:pointer;color:var(--ink)}
 .xsug button[aria-selected="true"]{background:var(--addbg)}
 .xsug small{color:var(--mut);font:500 11.5px "IBM Plex Mono",monospace}
+.nsug{background:var(--surface);border:2px solid var(--acc);border-radius:10px;padding:4px;margin-top:-4px}
 .xhint{font-size:12px;color:var(--mut)}
 .kbd{font:600 11px "IBM Plex Mono",monospace;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px;background:var(--raised)}
 @media (hover:none){.card.kc{outline:none}}
@@ -209,13 +210,26 @@ function render(){const AN=anchor();if(!LQ)LQ=loadAll();else if(!PIC[CASE])getPi
 function anchor(){const cs=document.querySelectorAll("#grid .card");if(!cs.length)return null;const mid=innerHeight/2;let best=null,bd=1e9;
  cs.forEach(c=>{const r=c.getBoundingClientRect();const d=Math.abs(r.top+r.height/2-mid);if(d<bd){bd=d;best={id:c.id,top:r.top,y:scrollY}}});return best}
 function restore(a){if(!a)return;const c=document.getElementById(a.id);if(!c)return;const dy=c.getBoundingClientRect().top-a.top;if(Math.abs(dy)>1)window.scrollTo(0,scrollY+dy)}
-function edit(r,f,paste){const nm=f.querySelector(".nm");if(!nm)return;const inp=el("input","nmin");inp.setAttribute("list","names");inp.value=paste?"":cur(r);if(paste)inp.placeholder="按 ⌘V（或 Ctrl+V）粘贴";inp.id="in-"+CASE+"-"+r.n;inp.setAttribute("aria-label","照片 "+r.n+" 的名称");
- nm.replaceWith(inp);inp.focus({preventScroll:true});inp.select();let done=false;
+function edit(r,f,paste){const nm=f.querySelector(".nm");if(!nm)return;const inp=el("input","nmin");inp.autocomplete="off";inp.value=paste?"":cur(r);if(paste)inp.placeholder="按 ⌘V（或 Ctrl+V）粘贴";inp.id="in-"+CASE+"-"+r.n;inp.setAttribute("aria-label","照片 "+r.n+" 的名称");
+  nm.replaceWith(inp);inp.focus({preventScroll:true});inp.select();let done=false;
  const fin=ok=>{if(done)return;done=true;const v=inp.value.replace(/\s+/g," ").trim();if(ok&&v&&v!==cur(r))save(r,v===r.name?null:v);else render()};
+ // user 2026-11-29: the name box gets the same search list as "+ 加零件" (type any words, ↑/↓, Enter picks, click picks)
+ const box=el("div","xsug nsug");box.setAttribute("role","listbox");box.hidden=true;inp.setAttribute("aria-controls","nsug-"+r.n);box.id="nsug-"+r.n;
+ inp.closest(".namerow").after(box);let SI=0,SL=[];
+ const sug=()=>{const raw=inp.value.replace(/\s+/g," ").trim(),v=raw.toLowerCase(),w=v.split(" ").filter(Boolean);box.innerHTML="";
+  SL=w.length?NAMES.filter(n=>{const l=n.toLowerCase();return w.every(t=>l.includes(t))}).sort((a,b)=>a.length-b.length).slice(0,8):[];
+  if(v&&!SL.some(n=>n.toLowerCase()===v))SL.push(raw);SI=Math.min(SI,Math.max(0,SL.length-1));
+  SL.forEach((n,i)=>{const b=el("button");b.type="button";b.setAttribute("role","option");b.setAttribute("aria-selected",String(i===SI));
+   b.append(el("span",null,n),el("small",null,i===SI?"Enter":(NSET.has(n)?"":"新名称")));b.onmousedown=ev=>{ev.preventDefault();inp.value=n;fin(true)};box.append(b)});
+  box.hidden=!SL.length};
  inp.addEventListener("paste",ev=>{const tx=(ev.clipboardData&&ev.clipboardData.getData("text")||"").replace(/\s+/g," ").trim();if(!tx)return;ev.preventDefault();inp.value=tx;fin(true)});
- inp.onkeydown=ev=>{if(ev.key==="Enter"){ev.preventDefault();fin(true)}else if(ev.key==="Escape"){ev.preventDefault();fin(false)}};inp.onblur=()=>fin(true);
+ inp.onkeydown=ev=>{if(ev.key==="ArrowDown"&&SL.length){ev.preventDefault();SI=Math.min(SI+1,SL.length-1);sug()}
+  else if(ev.key==="ArrowUp"&&SL.length){ev.preventDefault();SI=Math.max(SI-1,0);sug()}
+  else if(ev.key==="Enter"){ev.preventDefault();if(!box.hidden&&SL[SI])inp.value=SL[SI];fin(true)}else if(ev.key==="Escape"){ev.preventDefault();fin(false)}};inp.onblur=()=>fin(true);
  // save without Enter: a name picked from the list saves at once; typed text saves 3 s after the last key (user 2026-10-23)
- let tm;inp.addEventListener("input",ev=>{clearTimeout(tm);const v=inp.value.replace(/\s+/g," ").trim();if(!v)return;if(NSET.has(v)&&(!ev.inputType||ev.inputType==="insertReplacementText")){fin(true);return}tm=setTimeout(()=>fin(true),3000)})}
+ let tm;inp.addEventListener("input",ev=>{clearTimeout(tm);SI=0;sug();const v=inp.value.replace(/\s+/g," ").trim();if(!v)return;
+  // the 3 s auto-save only when nothing else is offered (a new name or an exact one), never while choosing from the list
+  if(SL.length>1||(SL.length===1&&SL[0].toLowerCase()!==v.toLowerCase()))return;tm=setTimeout(()=>fin(true),3000)})}
 let CLIP="",UNDO=[];
 // 2026-11-04 (user: faster naming) keyboard on a computer: the card under the mouse (or moved to with J/K) is "current".
 // user 2026-11-04: J/↑ previous · K/↓ next · 1/2/3 = pick that "其他可能" option · E edit · Enter Enter = 完成 this case and go right · C copy · V paste · ⌘Z / Ctrl+Z undo the last change · < / > previous / next case

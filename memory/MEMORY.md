@@ -57,3 +57,5 @@
 - [Batch timing log](batch-timing-log.md) — minutes per case per batch (baseline for speed-up %)
 - [Training ETA = whole round](training-eta-full-round.md) — report final-score time (~27 h per ViT-L round), not one step
 - [worker-photo-model](worker-photo-model.md) — worker runs the shop's photo model (PR #152): weights, name_rules.py + photo-rules.json, heartbeat during long jobs, deploy check
+- [Website stage 0](website-stage0-cloud-browser.md) — cloud browser + Merimen test passed 11-14; website stack plan
+- [Never stop for prices](feedback-never-stop-for-prices.md) — key all prices, finish, flag in report; user previews

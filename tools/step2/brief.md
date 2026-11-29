@@ -17,6 +17,7 @@ Inputs per case <P> (B = <BATCH_DIR>):
 - Prices for manual rows: /Users/chunhee/Documents/VS Code/gacha-smm-playbook/mrm/tools/price-refs/*.tsv (Myvi 2017, Saga 2016, Vios 2016 — same brand/model first), then `python3 tools/price_lookup.py ref "<part name>" --model "<Merimen model text from meta.json>"` (run from the repo folder; it gives ONE price: same model -> same brand -> all models only if the brand has none). Note how many reference rows; flag < 5.
 
 Rules to apply that the draft often misses:
+- ⭐⭐ (user 2026-11-19, TM2555) Photos follow the photographer round the car: a name whose side/axle jumps away from its neighbours (Rear LH in a run of Front RH) is a naming mistake. Look at the photo; never add a whole suspension corner set from such a photo — flag it instead.
 - The row must carry the PHOTO'S NAME: a closest catalogue item is OK only when it is the SAME part under another name (Bonnet Lock = Bonnet Latch). Never a different kind of part (Bumper is NOT Bumper Spoiler; Bumper Spoiler is NOT Body Kit Skirt; Runningboard Spoiler is NOT Runningboard Panel/Side Skirt; a trim is never a lamp). Otherwise manual row with the photo name. Never a "closest match".
 - ⭐⭐ Manual row Suspension Crossmember Front / Rear: group "130" (Undercarriage), never another group (user 2026-11-04).
 - ⭐⭐ Headlamp Panel <side> and Fender Inner <side> (Fender Front Inner / Inner Upper / Inner Reinforcement) are ALWAYS picked together, same side (user 2026-11-04).
@@ -33,8 +34,9 @@ Rules to apply that the draft often misses:
 - qty-2 rows need comments "Front LH & Front RH"/"Rear LH & Rear RH"; door hinge rows without Upper/Lower+side in the name need "Upper RH" etc.; badge rows comment = logo in brackets e.g. "(MYVI)".
 - Proton Saga / Perodua Myvi: Thatcham auto-adds Door Rear when Quarter Panel Outer is ticked — put those auto-added rows in "delete" (display names, e.g. "Door Rear LH") when there is no Door Rear photo; finish.py deletes them.
 - Labour N/R: apply playbook 07 fully, including the "batch 3" lessons (tick MORE R on inner reinforcements, both sides for front/rear hits). Use ONLY labels that exist in cat.labs (exact text). N ticks pull in parts — only N what is replaced or an R&R job.
-- Misc labels by impact (07 "Misc ticks"); suspension/wheel parts → add Road test, Road wheel alignment, Road wheel balancing. A car hit at front AND rear gets both sets (no duplicates).
+- Misc labels by impact (07 "Misc ticks"); suspension/wheel parts → add Road test, Road wheel alignment, Road wheel balancing. A car hit in two or more areas (front + rear, rear + side, front + side …) gets the sets of every hit area together, no duplicates (user 2026-11-29); still no Number plate for the side part and the air-cond rule still applies. Write `misc: <areas> combined` in the plan's notes so it goes into the report.
 - Rear Panel Inner Trim manual row goes in group 70.
+- ⭐⭐ (user 2026-11-29 WVF4608) Bumper already OFF the car (not photographed) → still select Bumper Sensor LH & RH for it.
 - ⭐ (2026-11-11 TBH3142) Bumper sensors only when the photos show sensors or sensor holes (cover "[w/o … Sensor Hole]" = no sensor row). The "suspension SET per corner" companion rule skips parts the car does not have (torsion-beam rear: no Lower Arm Rear). Check playbook 10 for the model first.
 
 ## REVISE mode (2026-11-04: plan during the user's naming, fix after)
