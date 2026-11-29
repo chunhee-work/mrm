@@ -369,7 +369,13 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
             pass
         clean = plan_now is not None and _apply_clean(plate, out, plan_now, rows_now)
     if done_branch is False and code == 0 and not applied.logged_out and not clean:
-        applied.stops.append(f"{plate}: Step 2 did not fully land in Merimen (ticks, manual rows or PDC): check the estimate, then press 完成 again (the whole plan is ticked again then: a part you unticked comes back)")
+        # never applied again by itself: a cause that repeats (a part code not on the page, a row Merimen stores in other words) would
+        # tick back what a person removed and add the manual row once more on every press -> the next 完成 runs only the final checks
+        applied.stops.append(f"{plate}: Step 2 did not fully land in Merimen (ticks, manual rows or PDC): add what is missing by hand, "
+                             f"then press 完成 again (only the final checks run then)")
+        if names:
+            with open(done_mark, "w", encoding="utf-8") as f:
+                f.write(names)
     if done_branch is False and os.environ.get("FINISH", "1") != "1":
         applied.stops.append(f"{plate}: FINISH=0: the final auto-fix and checks did not run, check the estimate by hand")
     if names and code == 0 and not applied.logged_out and clean and done_branch is False:

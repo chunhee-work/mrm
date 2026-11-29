@@ -359,14 +359,9 @@ def test_a_put_back_phase_b_applies_the_same_plan_again_not_a_new_one(tmp_path, 
     calls = []
     applied = B_OK.replace("empty=0", "empty=1")
     run = mac_run.phase_b(b, "BNN6055", planner=planner, runner=lambda cmd, env, t: (calls.append(cmd), (0, applied if "apply_plan" in " ".join(cmd) else B_OK))[1])
-    assert made == [1, 1] and any("apply_plan" in " ".join(c) for c in calls) and not run.ok  # addparts added nothing: a stop
-    calls.clear()
-    mac_run.phase_b(b, "BNN6055", planner=planner, runner=lambda cmd, env, t: (calls.append(cmd), (0, B_OK.replace("empty=0", "empty=4")))[1])
-    assert any("apply_plan" in " ".join(c) for c in calls)  # ... so the next 完成 applies the plan again
-    calls.clear()
-    applied = B_OK
-    mac_run.phase_b(b, "BNN6055", planner=planner, runner=lambda cmd, env, t: (calls.append(cmd), (0, applied if "apply_plan" in " ".join(cmd) else B_OK))[1])
-    assert any("apply_plan" in " ".join(c) for c in calls)
+    assert made == [1, 1] and any("apply_plan" in " ".join(c) for c in calls) and not run.ok  # PDC not filled: a stop
+    assert "by hand" in run.stops[-1] or any("by hand" in x for x in run.stops)
+    # a cause that repeats must not tick back a person's fix or add a manual row again: the next 完成 only runs the checks
     # a person fixed the estimate by hand and pressed 完成 again with the same names: only finish.py runs, nothing is ticked again
     calls.clear()
     run = mac_run.phase_b(b, "BNN6055", planner=planner, runner=lambda cmd, env, t: (calls.append(cmd), (0, B_OK))[1])
