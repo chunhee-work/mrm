@@ -3,7 +3,7 @@ import { getT } from "@/lib/i18n-server";
 import { SITE, showCompany, whatsappHref } from "@/lib/site";
 import { Brand } from "./brand-mark";
 
-/** Malaysian business footer. The identity block reads from `lib/site.ts`. */
+/** Malaysian business footer, on the #F5F5F7 band. The identity block reads from `lib/site.ts`. */
 export default async function SiteFooter() {
   const { t } = await getT();
   const company = showCompany();
@@ -25,7 +25,7 @@ export default async function SiteFooter() {
           <Link href="/" aria-label={t("nav.home")} className="self-start"><Brand /></Link>
           <nav aria-label="Footer" className="flex flex-wrap gap-x-8">
             {links.map((l) => (
-              <Link key={l.href} href={l.href} className="flex h-11 items-center text-[15px] font-medium text-fg transition-colors hover:text-ice">
+              <Link key={l.href} href={l.href} className="flex h-11 items-center text-[15px] font-medium text-fg transition-colors hover:text-link">
                 {l.label}
               </Link>
             ))}
@@ -34,12 +34,12 @@ export default async function SiteFooter() {
 
         {/* company identity (Companies Act 2016 s.30) — drawn as the title block of the sheet */}
         {company && (
-          <address className="mt-8 grid gap-px border border-hair bg-hair text-[14px] not-italic leading-snug text-fg sm:grid-cols-2 lg:grid-cols-[1.15fr_1.6fr_1fr_1fr_1.25fr]">
+          <address className="mt-8 grid gap-px overflow-hidden rounded-[18px] bg-hair text-[14px] not-italic leading-snug text-fg sm:grid-cols-2 lg:grid-cols-[1.15fr_1.6fr_1fr_1fr_1.25fr]">
             <div className={`${cell} font-semibold`}>{SITE.legalName}</div>
             <div className={`${cell} num`}>{t("footer.reg")} {SITE.regNo}</div>
             <div className={cell}>{SITE.address}</div>
-            <a className={`${cell} transition-colors hover:text-ice`} href={`mailto:${SITE.email}`}>{SITE.email}</a>
-            <a className={`${cell} num transition-colors hover:text-ice whitespace-nowrap sm:col-span-2 lg:col-span-1`} href={whatsappHref()}>
+            <a className={`${cell} transition-colors hover:text-link`} href={`mailto:${SITE.email}`}>{SITE.email}</a>
+            <a className={`${cell} num transition-colors hover:text-link whitespace-nowrap sm:col-span-2 lg:col-span-1`} href={whatsappHref()}>
               WhatsApp {SITE.whatsapp}
             </a>
           </address>

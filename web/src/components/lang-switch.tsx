@@ -40,7 +40,7 @@ export default function LangSwitch() {
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen((v) => !v)}
-        className="relative flex h-9 min-w-[44px] items-center justify-center gap-1.5 rounded-[3px] border border-hair bg-panel px-2.5 text-mute transition-colors before:absolute before:-inset-1 before:content-[''] hover:text-ice"
+        className="relative flex h-9 min-w-[44px] items-center justify-center gap-1.5 rounded-full border border-hair2 bg-panel px-3 text-fg transition-colors before:absolute before:-inset-1 before:content-[''] hover:border-fg"
       >
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
           <circle cx="12" cy="12" r="9.25" />
@@ -50,7 +50,7 @@ export default function LangSwitch() {
         <span className="text-[12px] font-semibold leading-none" lang={lang === "zh" ? "zh-CN" : lang}>{SHORT[lang]}</span>
       </button>
       {open && (
-        <ul id={menuId} role="group" aria-label={t("lang.label")} className="absolute right-0 top-full z-50 mt-1 min-w-[148px] overflow-hidden rounded-[3px] border border-hair bg-panel shadow-lg">
+        <ul id={menuId} role="group" aria-label={t("lang.label")} className="absolute right-0 top-full z-50 mt-1.5 min-w-[160px] overflow-hidden rounded-[20px] bg-panel py-1.5 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.12)] ring-1 ring-hairsoft">
           {LANGS.map((l) => (
             <li key={l}>
               <button
@@ -58,7 +58,7 @@ export default function LangSwitch() {
                 lang={l === "zh" ? "zh-CN" : l}
                 aria-pressed={l === lang}
                 onClick={() => pick(l)}
-                className={`flex min-h-11 w-full items-center justify-between gap-3 px-3.5 text-left text-[14px] transition-colors hover:text-ice ${l === lang ? "font-semibold text-fg" : "text-mute"}`}
+                className={`flex min-h-11 w-full items-center justify-between gap-3 px-4 text-left text-[14px] transition-colors hover:bg-panel2 hover:text-fg ${l === lang ? "font-semibold text-fg" : "text-mute"}`}
               >
                 <span>{LANG_LABEL[l]}</span>
                 <span className="text-[12px] font-semibold">{SHORT[l]}</span>
