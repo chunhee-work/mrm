@@ -212,32 +212,37 @@ function DeskWindow({ title, onClose, children }: { title: string; onClose: () =
   );
 }
 
-/** "See photo names" right in the line (owner 2026-11-29: no drop-down for a line with nothing to do): it opens the photo window. */
-function NamesInLine({ r, orgId, onDesk, relist }: { r: CaseRow; orgId: string; onDesk: (on: boolean) => void; relist: () => void }) {
+/**
+ * The photo window opened from "See photo names" in a line (owner 2026-11-29: no drop-down for a line with nothing to do).
+ * Its life does not depend on what the line shows: naming again (a photo added, a name changed) can turn the line into one with
+ * a job, and the window must stay open while the user names.
+ */
+function LineDesk({ r, orgId, onDesk, relist, onClose }: { r: CaseRow; orgId: string; onDesk: (on: boolean) => void; relist: () => void; onClose: () => void }) {
   const { t } = useT();
-  const [open, setOpen] = useState(false);
   const [files, setFiles] = useState<CaseFile[]>([]);
   useEffect(() => {
-    if (!open) return;
     let live = true;
     fetch(`/api/cases/${r.id}/brief`, { cache: "no-store" }).then((x) => (x.ok ? x.json() : null)).then((j: { files?: CaseFile[] } | null) => { if (live && j?.files) setFiles(j.files); }, () => {});
     return () => { live = false; };
-  }, [open, r.id]);
+  }, [r.id]);
   // while the window is open a dropped file goes to the desk and does not start a new case
-  useEffect(() => { if (!open) return; onDesk(true); return () => onDesk(false); }, [open, onDesk]);
+  useEffect(() => { onDesk(true); return () => onDesk(false); }, [onDesk]);
   const plate = r.plate || t("dash.noPlate");
   return (
-    <>
-      <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" className="inline-flex h-10 items-center gap-2 rounded-[6px] border border-fg/25 bg-panel px-3.5 text-[14.5px] font-semibold text-fg transition-colors duration-150 hover:border-fg hover:bg-panel2 max-md:w-full max-md:justify-center" data-testid="home-names-open">
-        <Photo className="h-4 w-4 shrink-0" /><span className="truncate">{t("tray.names.open")}</span>
-      </button>
-      {open && (
-        <DeskWindow title={t("desk.window", { plate })} onClose={() => setOpen(false)}>
-          <NamingDesk orgId={orgId} initialId={r.id} embedded barExtra={files.length > 0 ? <CaseFiles caseId={r.id} files={files} look="chip" testid="desk-files" /> : undefined} onDone={relist}
-            tabs={[{ id: r.id, plate, carModel: r.carModel, done: !!r.photosDone, photos: r.deskTotal ?? 0, at: r.createdAt ?? "", dup: false, edited: 0 }]} />
-        </DeskWindow>
-      )}
-    </>
+    <DeskWindow title={t("desk.window", { plate })} onClose={onClose}>
+      <NamingDesk orgId={orgId} initialId={r.id} embedded barExtra={files.length > 0 ? <CaseFiles caseId={r.id} files={files} look="chip" testid="desk-files" /> : undefined} onDone={relist}
+        tabs={[{ id: r.id, plate, carModel: r.carModel, done: !!r.photosDone, photos: r.deskTotal ?? 0, at: r.createdAt ?? "", dup: false, edited: 0 }]} />
+    </DeskWindow>
+  );
+}
+
+/** "See photo names" right in the line: opens LineDesk. */
+function NamesInLine({ onOpen }: { onOpen: () => void }) {
+  const { t } = useT();
+  return (
+    <button type="button" onClick={onOpen} aria-haspopup="dialog" className="pointer-events-auto inline-flex h-10 items-center gap-2 rounded-[6px] border border-fg/25 bg-panel px-3.5 text-[14.5px] font-semibold text-fg transition-colors duration-150 hover:border-fg hover:bg-panel2 max-md:w-full max-md:justify-center" data-testid="home-names-open">
+      <Photo className="h-4 w-4 shrink-0" /><span className="truncate">{t("tray.names.open")}</span>
+    </button>
   );
 }
 
@@ -367,6 +372,8 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
   const [open, setOpen] = useState<string | null>(openId && all.some((x) => x.id === openId) ? openId : null);
   // while a line is open the list keeps its order: a case that moves on (完成 pressed in it) stays where the user is looking
   const [order, setOrder] = useState<string[] | null>(null);
+  // the line whose photo window is open from its own "See photo names" (kept open whatever the line turns into)
+  const [deskFor, setDeskFor] = useState<string | null>(null);
   // a search typed while a line is open keeps that line (and the photo desk in it) on screen
   const kept = open && !found.some((x) => x.id === open) ? all.find((x) => x.id === open) : undefined;
   const rows = kept ? [...found, kept] : found;
@@ -423,8 +430,9 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
                   {/* while the line is open the job is right below it: the button would only say it twice.
                       A job for the user: a wide button under the steps (on wide screens across the step and action columns) */}
                   <div className={`pointer-events-none relative flex ${!on && act(r).kind ? "md:col-span-2 md:col-start-2 md:mt-3" : "md:justify-end"}`}>{!on && <ActButton r={r} onHere={() => toggle(r.id)} />}</div>
-                  {quiet && <div className="relative mt-3 md:col-start-3 md:row-start-2 md:mt-2"><NamesInLine r={r} orgId={orgId} onDesk={onDesk} relist={ctl.relist} /></div>}
+                  {quiet && <div className="relative mt-3 md:col-start-3 md:row-start-2 md:mt-2"><NamesInLine onOpen={() => setDeskFor(r.id)} /></div>}
                 </div>
+                {deskFor === r.id && <LineDesk r={r} orgId={orgId} onDesk={onDesk} relist={ctl.relist} onClose={() => setDeskFor(null)} />}
                 {on && <More r={r} orgId={orgId} onDesk={onDesk} workshops={workshops} ctl={ctl} />}
               </li>
             );
