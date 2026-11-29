@@ -80,7 +80,7 @@ const repairerOf = (r: CaseRow, team: Team) => r.wsName || team.workshops.find((
  * the other car's plate in [brackets] beside it, then adjuster, manager, insurer and repairer. No file reference and no person's
  * name: only what tells the cases apart at a glance. Anything not known yet is left out, never a dash.
  */
-function Who({ r, team }: { r: CaseRow; team: Team }) {
+function Who({ r, team, className = "" }: { r: CaseRow; team: Team; className?: string }) {
   const { t } = useT();
   const plate = (
     <p className="num max-w-full truncate font-mono text-[16px] font-semibold tracking-[0.01em] text-fg" data-testid="home-case">
@@ -96,7 +96,7 @@ function Who({ r, team }: { r: CaseRow; team: Team }) {
   const main = known([["insurer", insurer], ["repairer", repairer]]);
   const team2 = known([["adjuster", team.adjuster], ["manager", team.manager]]);
   return (
-    <div className="min-w-0">
+    <div className={`min-w-0 ${className}`}>
       {/* the plate is never cut for the other car's: in a narrow column [TP] goes to the next line */}
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">{plate}{tp}</div>
       {main.length + team2.length > 0 && (
@@ -123,7 +123,11 @@ function ActIcon({ icon, white = false }: { icon: "retry" | "upload" | "photo" |
  */
 function ActButton({ r, onHere }: { r: CaseRow; onHere: () => void }) {
   const a = useAct()(r);
-  if (a.kind === null) return <span className="pointer-events-none flex min-w-0 items-center gap-2 text-[14px] text-mute">{a.busy ? <Working className="shrink-0 text-scan" /> : <span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" />}<span className="truncate">{a.say}</span></span>;
+  // owner 2026-11-29: while the worker is on the case the dot glows, so the user sees it is working
+  const live = systemBusy(r) && !wsTurn(r);
+  if (a.kind === null) return <span className="pointer-events-none flex min-w-0 items-center gap-2 text-[14px] text-mute" data-live={live || undefined}>{a.busy ? <Working className="shrink-0 text-scan" /> : live ? (
+    <span aria-hidden="true" className="relative flex h-[9px] w-[9px] shrink-0"><span className="absolute inline-flex h-full w-full rounded-full bg-amber opacity-60 motion-safe:animate-ping" /><span className="relative inline-flex h-[9px] w-[9px] rounded-full bg-amber" /></span>
+  ) : <span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" />}<span className="truncate">{a.say}</span></span>;
   // owner 2026-11-28: "CTA button more bigger and more like CTA button ... the whole middle": a solid button across the line
   const look = a.tone === "red"
     ? "bg-[#b91c1c] text-white shadow-[0_6px_16px_-6px_rgba(185,28,28,0.55)] hover:bg-[#991b1b]"
@@ -415,7 +419,7 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
             const quiet = !on && act(r).kind === null && (r.deskTotal ?? 0) > 0 && !DESK_WAITS.includes(r.status) && r.status !== "pending_doc";
             return (
               <li key={r.id} className="scroll-mt-20 border-b border-hairsoft last:border-b-0" data-line={r.id} data-bucket={bucketOf(r)} data-open={on || undefined}>
-                <div className={`relative px-4 py-3 transition-colors duration-150 hover:bg-panel2 md:px-5 ${on ? "bg-panel2" : ""} ${COLS}`}>
+                <div className={`relative px-4 py-3 transition-colors duration-150 hover:bg-panel2 md:px-5 ${on ? "bg-panel2" : ""} ${COLS} ${quiet ? "md:grid-rows-[1fr_auto_auto_1fr]" : ""}`}>
                   {/* the whole line is one button that opens the details; the action button sits on top of it */}
                   {!quiet && <button
                     type="button" aria-expanded={on} aria-controls={`more-${r.id}`} onClick={() => toggle(on ? null : r.id)}
@@ -423,14 +427,14 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
                     className="absolute inset-0 z-0 w-full rounded-none outline-offset-[-2px]" data-testid="home-row"
                   />}
                   <div className="pointer-events-none relative flex items-start justify-between gap-3 md:contents">
-                    <Who r={r} team={team} />
-                    <Chevron className={`${quiet ? "invisible " : ""}mt-1 shrink-0 text-mute transition-transform duration-200 md:order-4 md:mt-0 md:col-start-4 md:row-start-1 ${on ? "" : "-rotate-90"}`} />
+                    <Who r={r} team={team} className={quiet ? "md:row-span-4 md:row-start-1" : ""} />
+                    <Chevron className={`${quiet ? "invisible md:!row-start-2 " : ""}mt-1 shrink-0 text-mute transition-transform duration-200 md:order-4 md:mt-0 md:col-start-4 md:row-start-1 ${on ? "" : "-rotate-90"}`} />
                   </div>
-<StepTrack c={r} busy={systemBusy(r) && !wsTurn(r)} className="pointer-events-none relative my-3 pr-8 md:my-0 md:pr-0" />
+<StepTrack c={r} busy={systemBusy(r) && !wsTurn(r)} className={`pointer-events-none relative my-3 pr-8 md:my-0 md:pr-0 ${quiet ? "md:col-start-2 md:row-start-2" : ""}`} />
                   {/* while the line is open the job is right below it: the button would only say it twice.
                       A job for the user: a wide button under the steps (on wide screens across the step and action columns) */}
-                  <div className={`pointer-events-none relative flex ${!on && act(r).kind ? "md:col-span-2 md:col-start-2 md:mt-3" : "md:justify-end"}`}>{!on && <ActButton r={r} onHere={() => toggle(r.id)} />}</div>
-                  {quiet && <div className="relative mt-3 md:col-start-3 md:row-start-2 md:mt-2"><NamesInLine onOpen={() => setDeskFor(r.id)} /></div>}
+                  <div className={`pointer-events-none relative flex ${!on && act(r).kind ? "md:col-span-2 md:col-start-2 md:mt-3" : "md:justify-end"} ${quiet ? "md:col-start-3 md:row-start-2" : ""}`}>{!on && <ActButton r={r} onHere={() => toggle(r.id)} />}</div>
+                  {quiet && <div className="relative mt-3 md:col-span-2 md:col-start-3 md:row-start-3 md:mt-3 md:flex md:justify-end"><NamesInLine onOpen={() => setDeskFor(r.id)} /></div>}
                 </div>
                 {deskFor === r.id && <LineDesk r={r} orgId={orgId} onDesk={onDesk} relist={ctl.relist} onClose={() => setDeskFor(null)} />}
                 {on && <More r={r} orgId={orgId} onDesk={onDesk} workshops={workshops} ctl={ctl} />}

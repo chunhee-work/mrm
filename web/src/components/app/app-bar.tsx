@@ -202,6 +202,7 @@ function NewCaseUnlessHome({ path, blocked }: { path: string; blocked: boolean }
   const sp = useSearchParams();
   const table = isTableView(sp);
   if (path === "/dashboard" && !table) return null;
+  if (path.startsWith("/billing")) return null; // owner 2026-11-29: no New case on the Billing page
   return <NewCase onNew={path === "/cases/new"} blocked={blocked} />;
 }
 
@@ -211,7 +212,7 @@ function NewCaseUnlessHome({ path, blocked }: { path: string; blocked: boolean }
  */
 export function WideNewCase({ blocked }: { blocked: boolean }) {
   const path = usePathname();
-  if (/^\/cases\/[^/]+\/photos$/.test(path)) return null;
+  if (/^\/cases\/[^/]+\/photos$/.test(path) || path.startsWith("/billing")) return null; // owner 2026-11-29: none on Billing
   return (
     <Suspense fallback={null}>
       <WideRow path={path} blocked={blocked} />
@@ -250,7 +251,7 @@ export default function AppBar({ email, newBlocked = false, needsYou = false }: 
         </Link>
         <div className="ml-auto flex items-center gap-1.5 lg:gap-4">
           {/* the one main action is in the bar at every width: on a phone it used to sit inside the menu, two presses away */}
-          <Suspense fallback={<NewCase onNew={onNew} blocked={newBlocked} />}><NewCaseUnlessHome path={path} blocked={newBlocked} /></Suspense>
+          {!path.startsWith("/billing") && <Suspense fallback={<NewCase onNew={onNew} blocked={newBlocked} />}><NewCaseUnlessHome path={path} blocked={newBlocked} /></Suspense>}
           <MobileMenu email={email} path={path} needsYou={needsYou} />
         </div>
       </div>
