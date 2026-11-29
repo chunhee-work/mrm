@@ -415,7 +415,7 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
             const quiet = !on && act(r).kind === null && (r.deskTotal ?? 0) > 0 && !DESK_WAITS.includes(r.status) && r.status !== "pending_doc";
             return (
               <li key={r.id} className="scroll-mt-20 border-b border-hairsoft last:border-b-0" data-line={r.id} data-bucket={bucketOf(r)} data-open={on || undefined}>
-                <div className={`relative px-4 py-3 transition-colors duration-150 hover:bg-panel2 md:px-5 ${on ? "bg-panel2" : ""} ${COLS}`}>
+                <div className={`relative px-4 py-3 transition-colors duration-150 hover:bg-panel2 md:px-5 ${on ? "bg-panel2" : ""} ${COLS} ${quiet ? "md:grid-rows-[1fr_auto_auto_1fr]" : ""}`}>
                   {/* the whole line is one button that opens the details; the action button sits on top of it */}
                   {!quiet && <button
                     type="button" aria-expanded={on} aria-controls={`more-${r.id}`} onClick={() => toggle(on ? null : r.id)}
@@ -423,14 +423,14 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
                     className="absolute inset-0 z-0 w-full rounded-none outline-offset-[-2px]" data-testid="home-row"
                   />}
                   <div className="pointer-events-none relative flex items-start justify-between gap-3 md:contents">
-                    <Who r={r} team={team} className={quiet ? "md:row-span-2" : ""} />
-                    <Chevron className={`${quiet ? "invisible " : ""}mt-1 shrink-0 text-mute transition-transform duration-200 md:order-4 md:mt-0 md:col-start-4 md:row-start-1 ${on ? "" : "-rotate-90"}`} />
+                    <Who r={r} team={team} className={quiet ? "md:row-span-4 md:row-start-1" : ""} />
+                    <Chevron className={`${quiet ? "invisible md:!row-start-2 " : ""}mt-1 shrink-0 text-mute transition-transform duration-200 md:order-4 md:mt-0 md:col-start-4 md:row-start-1 ${on ? "" : "-rotate-90"}`} />
                   </div>
-<StepTrack c={r} busy={systemBusy(r) && !wsTurn(r)} className={`pointer-events-none relative my-3 pr-8 md:my-0 md:pr-0 ${quiet ? "md:col-start-2 md:row-start-1 md:self-start" : ""}`} />
+<StepTrack c={r} busy={systemBusy(r) && !wsTurn(r)} className={`pointer-events-none relative my-3 pr-8 md:my-0 md:pr-0 ${quiet ? "md:col-start-2 md:row-start-2" : ""}`} />
                   {/* while the line is open the job is right below it: the button would only say it twice.
                       A job for the user: a wide button under the steps (on wide screens across the step and action columns) */}
-                  <div className={`pointer-events-none relative flex ${!on && act(r).kind ? "md:col-span-2 md:col-start-2 md:mt-3" : "md:justify-end"} ${quiet ? "md:col-start-3 md:row-start-1 md:self-start md:pt-0.5" : ""}`}>{!on && <ActButton r={r} onHere={() => toggle(r.id)} />}</div>
-                  {quiet && <div className="relative mt-3 md:col-span-2 md:col-start-3 md:row-start-2 md:mt-3 md:flex md:justify-end md:self-start"><NamesInLine onOpen={() => setDeskFor(r.id)} /></div>}
+                  <div className={`pointer-events-none relative flex ${!on && act(r).kind ? "md:col-span-2 md:col-start-2 md:mt-3" : "md:justify-end"} ${quiet ? "md:col-start-3 md:row-start-2" : ""}`}>{!on && <ActButton r={r} onHere={() => toggle(r.id)} />}</div>
+                  {quiet && <div className="relative mt-3 md:col-span-2 md:col-start-3 md:row-start-3 md:mt-3 md:flex md:justify-end"><NamesInLine onOpen={() => setDeskFor(r.id)} /></div>}
                 </div>
                 {deskFor === r.id && <LineDesk r={r} orgId={orgId} onDesk={onDesk} relist={ctl.relist} onClose={() => setDeskFor(null)} />}
                 {on && <More r={r} orgId={orgId} onDesk={onDesk} workshops={workshops} ctl={ctl} />}
