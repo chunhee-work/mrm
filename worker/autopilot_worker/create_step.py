@@ -23,6 +23,9 @@ from .pipeline import DriveResult
 RETRY = {"not_logged_in", "form_not_open", "form_error", "workshop_changed"}
 
 
+FOR_WS = " · case workshop: "  # timeline: "Workshop in Merimen: <name>, <town> · case workshop: <our name>"
+
+
 def run_create_step(case: dict, *, profile, workshop, page_for, live: bool, progress=None, factory=MerimenCreate, record=None, marks=None,
                     remember_place=None) -> DriveResult:
     """`profile()` -> {"manager","adjuster",...} or None. `workshop(lock)` -> {"slot","name"} or None. `page_for(org_id)` -> the Merimen tab or None.
@@ -73,7 +76,7 @@ def run_create_step(case: dict, *, profile, workshop, page_for, live: bool, prog
 
     def place(text: str) -> None:
         if remember_place and text and not sent:
-            remember_place(text)
+            remember_place(f"{text}{FOR_WS}{spec.workshop_name}")  # tagged with the workshop the form was filled and locked with
             sent.append(text)  # only once it is stored: a failed store is tried again after the run
 
     kw = {"on_created": record, "before_submit": before_submit, **({"on_place": place} if remember_place else {})} if live else {}

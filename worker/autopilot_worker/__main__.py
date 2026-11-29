@@ -21,7 +21,6 @@ from .store import PgRepo
 # Making a NEW case in Merimen (duplicate warnings, the workshop popup, the "Next pressed" mark) runs one at a time in this process,
 # also with WORKER_SLOTS > 1. Every later step works on its own case by its Merimen case id, in its own tab.
 _CREATE_LOCK = __import__("threading").Lock()
-FOR_WS = " · case workshop: "  # timeline: "Workshop in Merimen: <name>, <town> · case workshop: <our name>"
 CREATE_WAIT = 600.0  # a create that finds another still running after this long goes back to the queue (nothing done in Merimen yet)
 
 
@@ -48,13 +47,8 @@ class _CdpDriver(Driver):
     def _create(self, live: bool):
         from .create_step import run_create_step
 
-        rp = getattr(self, "remember_place", None)
-        if rp:
-            # the case's workshop at create time goes with the town, so a later workshop change never reuses another workshop's town
-            w = self.workshop(False) or {}
-            rp = (lambda text, _rp=rp, _n=str(w.get("name") or ""): _rp(f"{text}{FOR_WS}{_n}")) if w.get("name") else None
         return run_create_step(self.case or {}, profile=self.profile, workshop=self.workshop, page_for=(lambda org: self.page_for(org, strict=True)) if getattr(self, 'strict_tabs', True) and live is not None else self.page_for, live=live, progress=self.progress, record=self.record, marks=self.marks() if live and self.marks else None,
-                               remember_place=rp)
+                               remember_place=getattr(self, "remember_place", None))
 
     def _workshop_with_place(self):
         """The case's workshop plus the "<name>, <town>" the create step read from Merimen's Lookup row (Inspected At, owner 2026-11-29)."""
@@ -65,9 +59,10 @@ class _CdpDriver(Driver):
                 got = place()
             except Exception:  # noqa: BLE001
                 got = None
-            place_text, _, made_for = (got or "").partition(FOR_WS)
+            from .create_step import FOR_WS
             from .merimen_create import norm
 
+            place_text, _, made_for = (got or "").partition(FOR_WS)
             if place_text and made_for and norm(made_for) == norm(str(w.get("name") or "")):  # still the workshop the case was made with
                 w = {**w, "place": place_text}
         return w

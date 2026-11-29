@@ -4,6 +4,7 @@ from autopilot_worker.merimen_create import CreateReport
 from autopilot_worker.pipeline import DriveResult, Driver, run_phase
 from autopilot_worker.screens import milestones_after
 from test_create_spec import PROFILE, WORKSHOP, case_data
+from autopilot_worker.create_step import FOR_WS
 
 
 def case(**over):
@@ -385,7 +386,7 @@ def test_the_workshop_town_is_remembered_once_the_case_exists():
     rep = CreateReport(ok=True, case_id="1", ext_id="2", workshop_place="Bengkel Kereta Sinar Gemilang, Kemaman")
     r = run_create_step(case(), profile=lambda: PROFILE, workshop=lambda lock: WORKSHOP, page_for=lambda o: object(), live=True,
                         factory=lambda pg, **kw: FakeRun(pg, rep, **kw), remember_place=got.append)
-    assert r.ok and got == ["Bengkel Kereta Sinar Gemilang, Kemaman"]
+    assert r.ok and got == ["Bengkel Kereta Sinar Gemilang, Kemaman" + FOR_WS + WORKSHOP["name"]]
 
     def boom(_t):
         raise RuntimeError("db")
@@ -408,4 +409,4 @@ def test_the_page_driver_hands_the_place_on_when_the_case_exists():
     rep = CreateReport(ok=True, case_id="1", ext_id="2", workshop_place="Bengkel X, Kemaman")
     r = run_create_step(case(), profile=lambda: PROFILE, workshop=lambda lock: WORKSHOP, page_for=lambda o: object(), live=True,
                         factory=lambda pg, **kw: Early(pg, rep, **kw), remember_place=got.append)
-    assert r.ok and got == ["Bengkel X, Kemaman"]  # once, not again after the return
+    assert r.ok and got == ["Bengkel X, Kemaman" + FOR_WS + WORKSHOP["name"]]  # once, not again after the return

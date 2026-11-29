@@ -56,7 +56,7 @@ def upload(b, plates):
         m = re.search(r"photos (\d+)", have[-1] if have else "")
         if not m:
             print(p, "photo list unreadable: NOT uploaded, check by hand (playbook 06)", flush=True); return
-        def resume_point():
+        def resume_point(zero_ok):
             """Where to go on when Merimen already holds photos: k when it holds exactly the first k in order and none of those k names comes
             again later (else which copy is there is a guess), 0 when two reads agree it holds none, else None (said why)."""
             out = settled()
@@ -69,6 +69,8 @@ def upload(b, plates):
                 print(p, "more photos than the plan: some are there twice, delete the copies by hand (playbook 06)", flush=True); return None
             if k == len(names):
                 print(p, "already has every photo of the plan -> nothing to upload", flush=True); return k
+            if k == 0 and not zero_ok:  # photos were there (or were just sent): a 0 now is a page that loaded badly, never "upload from 0"
+                print(p, "the photo list now reads 0 after photos were there: NOT uploaded, check by hand (playbook 06)", flush=True); return None
             tail = [str(i) for i in range(k, len(names))]
             if k and ((mm.group(1).split(",") if mm else []) != tail or set(names[:k]) & set(names[k:])):
                 print(p, "photos already there are not a clean start of the plan: NOT uploaded, check by hand (playbook 06)", flush=True); return None
@@ -80,7 +82,7 @@ def upload(b, plates):
             if not any(x in o for x in LOGOUT) and "reading 'value'" not in o:
                 return True
             wait_login()
-            k = resume_point()
+            k = resume_point(False)
             if k is None:
                 return False
             if k >= min(to, len(names)):  # all there after all: the checks below still run
@@ -95,20 +97,22 @@ def upload(b, plates):
         if m.group(1) != "0" and os.environ.get("FORCE") != "1":   # 2026-11-04: never upload twice (batch 8 duplicated 3 cases)
             print(p, "already has", m.group(1), "photos -> skipped (FORCE=1 to resume after them)", flush=True); return
         # a page that loaded badly also reads 0, and FORCE=1 never starts from 0 over photos that are there: two reads that agree decide
-        start = resume_point()
-        if start is None or start >= len(names):
+        start = resume_point(m.group(1) == "0")
+        if start is None:
             return
-        if not send(start, 999):
+        if start < len(names) and not send(start, 999):
             return
         # 2026-11-04: re-upload photos Merimen dropped (batch 9: SYG7166 #3, VFT4204 #4 #19 found by hand); Phase B relabel puts them in order
         # 2026-11-29 (DCD4004: 7 photos up twice): ONE re-upload round, only from a chkorder read that two reads 10 s apart agree on,
         # never from an empty read. A re-sent photo lands at the end, so a second round would read it as MISSING again and send it
         # twice: whatever is still short after the one round is for a hand fix (playbook 06)
-        out = settled()
+        out = settled() if start < len(names) else None
         n = re.search(r"photos (\d+) plan (\d+)", out or "")
         m = re.search(r"MISSING ([\d,]+)", out or "")
         miss = m.group(1).split(",") if m else []
-        if out is None or not n or n.group(1) == "0":
+        if start >= len(names):
+            pass  # nothing was sent: only the final check below
+        elif out is None or not n or n.group(1) == "0":
             print(p, "photo list unreadable, empty or still moving: NOT re-uploaded, check by hand (playbook 06)", flush=True)
         elif miss and not all(once(int(i)) for i in miss):
             # chkorder's walk cannot tell which of two same-name photos dropped: re-sending its guess can store one twice

@@ -19,7 +19,7 @@ for p,c in C.items():
     t=k if (af.get(k+"State") and af.get(k+"City")) else ("owner" if k=="driver" else "driver")  # the town from the other source only when this one has none
     if not (af.get(t+"State") and af.get(t+"City")): t=k
     o="owner" if t=="driver" else "driver"
-    pc=af.get(t+"Postcode") or (af.get(o+"Postcode") if (af.get(o+"City") or "").lower()==(af.get(t+"City") or "").lower() else "") or ""  # same town only
+    pc=af.get(t+"Postcode") or (af.get(o+"Postcode") if (af.get(t+"City") or "") and (af.get(o+"City") or "").lower()==(af.get(t+"City") or "").lower() else "") or ""  # same town only
     addr=(af.get(k+"Addr") or "-",af.get(t+"State") or "",af.get(t+"City") or "",pc)
     if not pc: print(p,"| check by hand: insured postcode missing")
     if k=="owner": print(p,"| check by hand: insured address from the policy (no street in the at-fault police report)")

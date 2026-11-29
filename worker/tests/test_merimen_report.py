@@ -84,6 +84,9 @@ def test_dcd4004_owner_fixes_2026_11_29():
     pol = {"addr": "CT-15-11", "state": "Selangor", "city": "Cyberjaya", "postcode": "63000", "cityGuessed": "", "pcGuessed": ""}
     out, notes = address_set(rep, pol)  # report street with no town: the street stays, the town comes from the policy, said
     assert (out["addr"], out["city"], out["postcode"]) == ("Lot 2 Kg Dua", "Cyberjaya", "63000") and notes[0].startswith("insured town from the policy")
+    guessed = dict(rep, state="Terengganu Darul Iman", city="Kuala Terengganu", postcode="20000", cityGuessed="state", pcGuessed="x")
+    out, _n = address_set(guessed, dict(pol, state="Terengganu Darul Iman", city="Kemaman", postcode="24000"))
+    assert (out["city"], out["postcode"]) == ("Kemaman", "24000")  # a guessed town never beats the policy's real one
     D = build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, extras={"odometer": "169199"}, today=TODAY)
     assert D["veh"]["odo"] == "169199"
 
@@ -262,7 +265,8 @@ def test_a_case_without_ids_never_opens_a_page(browser):  # noqa: F811
 def test_workshop_town_is_used_only_for_the_workshop_the_case_was_made_with():
     from types import SimpleNamespace
 
-    from autopilot_worker.__main__ import FOR_WS, _CdpDriver
+    from autopilot_worker.__main__ import _CdpDriver
+    from autopilot_worker.create_step import FOR_WS
 
     stored = "Bengkel Ali Jaya, Kuantan" + FOR_WS + "Bengkel Ali Jaya"
     same = SimpleNamespace(workshop=lambda _l: {"name": "Bengkel Ali Jaya"}, workshop_place=lambda: stored)

@@ -157,7 +157,7 @@ def address_set(report: dict, policy: dict) -> tuple[dict, list[str]]:
     lacks. Street: the report's, else the policy's. Town (state, city, postcode): from the street's own source when it has state AND city,
     else from the other one. Each policy part is said on the case. Never a real street replaced by "-", never an empty town when one source has it."""
     has_street = lambda x: x["addr"] not in ("", "-")  # noqa: E731
-    has_town = lambda x: bool(x["state"] and x["city"])  # noqa: E731
+    has_town = lambda x: bool(x["state"] and x["city"] and not x["cityGuessed"])  # noqa: E731  a guessed city is no town
     street = report if has_street(report) or not has_street(policy) else policy
     other = policy if street is report else report
     town = street if has_town(street) or not has_town(other) else other
