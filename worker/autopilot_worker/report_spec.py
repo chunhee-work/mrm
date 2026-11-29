@@ -143,9 +143,32 @@ def inspect_at_of(workshop: dict) -> tuple[str, bool]:
     if addr:
         return f"{bare}, {addr}", True
     # the Lookup row stored when the case was made: only while it is still this workshop (the case's workshop may have changed since)
-    if place and norm(bare) and f" {norm(bare)} " in f" {norm(place.rsplit(',', 1)[0])} ":  # same whole-word rule the Lookup pick used
+    # same start-of-name rule the Lookup search uses (keywords_for): "Gemilang" is another workshop, not "Bengkel Kereta Sinar Gemilang"
+    if place and norm(bare) and f"{norm(place.rsplit(',', 1)[0])} ".startswith(f"{norm(bare)} "):
         return place, True
     return bare, False
+
+
+ADDR_KEYS = ("addr", "state", "city", "postcode", "cityGuessed", "pcGuessed")
+
+
+def address_set(report: dict, policy: dict) -> tuple[dict, list[str]]:
+    """playbook 04: the at-fault police report's address (`report`, from _person) first, the policy's (`policy`) only to fill what the report
+    lacks. Street: the report's, else the policy's. Town (state, city, postcode): from the street's own source when it has state AND city,
+    else from the other one. Each policy part is said on the case. Never a real street replaced by "-", never an empty town when one source has it."""
+    has_street = lambda x: x["addr"] not in ("", "-")  # noqa: E731
+    has_town = lambda x: bool(x["state"] and x["city"])  # noqa: E731
+    street = report if has_street(report) or not has_street(policy) else policy
+    other = policy if street is report else report
+    town = street if has_town(street) or not has_town(other) else other
+    out = {"addr": street["addr"]} | {k: town[k] for k in ADDR_KEYS if k != "addr"}
+    notes = []
+    if street is policy:
+        notes.append("insured address from the policy (the at-fault police report gives no street)")
+    if town is not street:
+        notes.append("insured town from the " + ("policy" if town is policy else "at-fault police report")
+                     + " (the " + ("police report" if street is report else "policy") + " gives no town): check it")
+    return out, notes
 
 
 def _person(p: dict | None, today: date) -> dict:
@@ -191,31 +214,18 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     ins_driver = _person(drv, today)
     insured = _person(own, today)
     # playbook 04 (owner 2026-11-29, DCD4004): the Insured AND the Insured Driver take the address of the at-fault DRIVER's police report,
-    # never the policy's address (that one was Cyberjaya, the police report said Kuala Terengganu).
-    # The whole set from ONE source (never half policy, half report): the report when it gives a street, else the policy when IT has one
-    # (said on the case), else whatever the report gives
-    # The policy is only the fallback when the police report gives no street; a policy street without its town keeps the street and takes
-    # the town from the report, said on the case (never a real street replaced by "-")
-    from_report = ins_driver["addr"] not in ("", "-") or insured["addr"] in ("", "-")
-    policy_addr_note = ""
-    if from_report:
-        for k in ("addr", "state", "city", "postcode", "cityGuessed", "pcGuessed"):
-            insured[k] = ins_driver[k]
-    elif insured["state"] and insured["city"]:
-        policy_addr_note = "insured address from the policy (the at-fault police report gives no street)"
-    else:
-        for k in ("state", "city", "postcode", "cityGuessed", "pcGuessed"):
-            insured[k] = ins_driver[k]
-        policy_addr_note = "insured street from the policy, its town from the at-fault police report (the policy gives no town): check it"
+    # never the policy's address (that one was Cyberjaya, the police report said Kuala Terengganu). One set for both of them
+    insured_addr, addr_notes = address_set(ins_driver, insured)
+    insured.update(insured_addr)
+    ins_driver.update(insured_addr)
     loss_state, loss_city = state_name(_s(police.get("loss_state"))), city_name(_s(police.get("loss_city")))
     loss_pc = (re.search(r"\b\d{5}\b", _s(police.get("loss_postcode"))) or [""])[0]
     loss_guessed = ""
     if not loss_city and (loss_pc or _s(police.get("place"))):
         loss_city, loss_state, loss_guessed = guess_city(postcode=loss_pc, state=loss_state, address=_s(police.get("place")))
-    parties = [("at-fault driver", ins_driver)] + ([] if from_report else [("insured", insured)]) + [("claimant", claimant), ("claimant driver", clm_driver)]
+    parties = [("at-fault driver", ins_driver), ("claimant", claimant), ("claimant driver", clm_driver)]  # the insured shares the driver's set
     guessed = [f"{who} city {p['city']} (from the {p['cityGuessed']})" for who, p in parties if p.get("cityGuessed")]
-    if policy_addr_note:
-        guessed.append(policy_addr_note)
+    guessed += addr_notes
     if loss_guessed:
         guessed.append(f"accident city {loss_city} (from the {loss_guessed})")
     if not loss_pc and loss_city:  # DCD4004: "KM 362.8 LPT2", Dungun, no postcode; Merimen refuses an empty sleAPcode

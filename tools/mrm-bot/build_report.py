@@ -16,8 +16,12 @@ for p,c in C.items():
     # playbook 04 (owner 2026-11-29, DCD4004): Insured + Insured Driver take the at-fault DRIVER's police-report address; the policy's only when
     # the police report gives no street (the whole set from one source, said in the output)
     k="driver" if af.get("driverAddr") else "owner"
-    addr=(af.get(k+"Addr") or "-",af.get(k+"State") or "Terengganu",af.get(k+"City") or "-",af.get(k+"Postcode") or "")
+    t=k if (af.get(k+"State") and af.get(k+"City")) else ("owner" if k=="driver" else "driver")  # the town from the other source only when this one has none
+    if not (af.get(t+"State") and af.get(t+"City")): t=k
+    addr=(af.get(k+"Addr") or "-",af.get(t+"State") or "",af.get(t+"City") or "",af.get(t+"Postcode") or "")
     if k=="owner": print(p,"| check by hand: insured address from the policy (no street in the at-fault police report)")
+    if t!=k: print(p,"| check by hand: insured town from the",("policy" if t=="owner" else "police report"))
+    if not (addr[1] and addr[2]): print(p,"| check by hand: insured state/city missing")
     drv={"name":af["driverName"],"nric":af["driverNric"],"idType":"NRIC","dob":idob,"gender":ig,"addr":addr[0],"state":addr[1],"city":addr[2],"postcode":addr[3],"phone":""}
     ins=dict(drv)
     if af.get("ownerNric"):

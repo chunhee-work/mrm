@@ -67,7 +67,8 @@ def test_dcd4004_owner_fixes_2026_11_29():
     assert inspect_at_of({"name": "Bengkel X (HQ)", "address": "Kemaman"}) == ("Bengkel X, Kemaman", True)
     # the stored Lookup row belongs to another workshop (the case's workshop changed after the create): never its name or town
     assert inspect_at_of({"name": "Bengkel B", "place": "Bengkel A, Kemaman"}) == ("Bengkel B", False)
-    assert inspect_at_of({"name": "Sinar Gemilang", "place": "Bengkel Kereta Sinar Gemilang, Kemaman"}) == ("Bengkel Kereta Sinar Gemilang, Kemaman", True)
+    assert inspect_at_of({"name": "Gemilang", "place": "Bengkel Kereta Sinar Gemilang, Kemaman"}) == ("Gemilang", False)
+    assert inspect_at_of({"name": "Bengkel Kereta Sinar", "place": "Bengkel Kereta Sinar Gemilang, Kemaman"}) == ("Bengkel Kereta Sinar Gemilang, Kemaman", True)
     # a policy street without state / city keeps the street, takes the town from the report, and says so
     d2 = report_case()
     d2["at_fault"]["owner"] = {"name": "Ali Bin Abu", "nric": "900101-03-5531", "address": "No 5 Jalan X", "state": "", "city": "", "postcode": "",
@@ -75,8 +76,14 @@ def test_dcd4004_owner_fixes_2026_11_29():
     d2["at_fault"]["driver"].update(address="")
     D2 = build_report(d2, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)
     assert D2["insured"]["city"] == D2["insDriver"]["city"] and D2["insured"]["state"] == D2["insDriver"]["state"]
-    assert D2["insured"]["addr"] == "No 5 Jalan X"
-    assert any(g.startswith("insured street from the policy") for g in D2["cityGuessed"])
+    assert D2["insured"]["addr"] == D2["insDriver"]["addr"] == "No 5 Jalan X"
+    assert any(g.startswith("insured address from the policy") for g in D2["cityGuessed"])
+    assert any(g.startswith("insured town from the at-fault police report") for g in D2["cityGuessed"])
+    from autopilot_worker.report_spec import address_set
+    rep = {"addr": "Lot 2 Kg Dua", "state": "", "city": "", "postcode": "", "cityGuessed": "", "pcGuessed": ""}
+    pol = {"addr": "CT-15-11", "state": "Selangor", "city": "Cyberjaya", "postcode": "63000", "cityGuessed": "", "pcGuessed": ""}
+    out, notes = address_set(rep, pol)  # report street with no town: the street stays, the town comes from the policy, said
+    assert (out["addr"], out["city"], out["postcode"]) == ("Lot 2 Kg Dua", "Cyberjaya", "63000") and notes[0].startswith("insured town from the policy")
     D = build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, extras={"odometer": "169199"}, today=TODAY)
     assert D["veh"]["odo"] == "169199"
 
