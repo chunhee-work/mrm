@@ -46,11 +46,15 @@ default Manager/Adjuster (don't override).
   "insCOID": "37", "branchMatch": "HQ|Head", "polcover": "Comprehensive",
   "acc": {"date": "dd/mm/yyyy", "time": "19", "impact": "rear"},
   "client": {"name": "<OUR CLIENT>", "nric": "<NRIC>", "isCompany": false, "phone": "<digits>", "insCOID": "9616", "policy": "<CLIENT POLICY / COVER NOTE>"},
-  "veh": {"make": "PERODUA", "modelValue": "<ddlbModel value from model_opts>", "chassis": "<CHASSIS>"},
+  "veh": {"make": "PERODUA", "modelValue": "<ddlbModel value from model_opts>", "chassis": "<CHASSIS>", "odo": "<km read off the Odometer Reading photo, empty if unreadable>"},
   "atfault": {"plate": "<AT-FAULT PLATE>", "policy": "<POLICY>", "from": "dd/mm/yyyy", "to": "dd/mm/yyyy", "isCoverNote": false,
-              "ownerName": "<OWNER>", "ownerNric": "<NRIC or Co Reg No>", "ownerIsCompany": false, "driverName": "<DRIVER>", "driverNric": "<NRIC>"},
+              "ownerName": "<OWNER>", "ownerNric": "<NRIC or Co Reg No>", "ownerIsCompany": false, "driverName": "<DRIVER>", "driverNric": "<NRIC>",
+              "driverAddr": "<street from the AT-FAULT driver's police report>", "driverState": "<state>", "driverCity": "<town>", "driverPostcode": "<5 digits>",
+              "ownerAddr": "<policy street: fallback only>", "ownerState": "", "ownerCity": "", "ownerPostcode": ""},
   "workshopKeyword": "bengkel kereta sinar", "workshopMatch": "Sinar Gemilang"}}
 ```
+`driverAddr…` = the at-fault driver's OWN police report (playbook 04: Insured AND Insured Driver use it; the policy `owner…` address only fills what it lacks).
+`veh.odo` = the reading off the dashboard photo; empty → `build_report.py` writes 0 and says "check by hand" (never a figure from the year).
 `insCOID` = the AT-FAULT insurer (`ddlbInsurer`); `client.insCOID` = our client's insurer (`ddlb3INSCOID`, codes in
 playbook 01). `impact`: rear / front / right-side / left-side / rear-left / front-right … .
 

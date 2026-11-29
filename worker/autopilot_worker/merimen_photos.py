@@ -68,6 +68,12 @@ class RealPhotos:
         finally:
             self.mp.close()
 
+    def pause(self, seconds: float) -> None:
+        """photo_sync._settled: wait between two reads of the list (an upload that is still being registered)."""
+        import time
+
+        time.sleep(self.mp.ms(int(seconds * 1000)) / 1000)
+
     def verify(self, case: dict, plan: list[dict]) -> dict:
         got = self.labels(case)
         if got is None:

@@ -1,5 +1,7 @@
 # usage: python3 build_report.py <cases.json> <extract.json> <extmap.json> <out_report.json>
-import json,sys
+import json,re,sys,os,importlib.util
+_sp=importlib.util.spec_from_file_location("my_postcode",os.path.join(os.path.dirname(os.path.abspath(__file__)),"..","..","worker","autopilot_worker","my_postcode.py"))
+MP=importlib.util.module_from_spec(_sp);_sp.loader.exec_module(MP)  # the worker's postcode table: a police-report postcode names its town
 C=json.load(open(sys.argv[1]));X=json.load(open(sys.argv[2]));E=json.load(open(sys.argv[3]))
 def dg(n):
     n=''.join(c for c in str(n) if c.isdigit())
@@ -13,11 +15,34 @@ for p,c in C.items():
     af=c["atfault"];cl=c["client"];ac=c["acc"];ve=c["veh"];xv=X[p]["veh"]
     idob,ig=dg(af["driverNric"]);cdob,cg=dg(cl["nric"])
     dn=cl.get("driverName") or cl["name"];dnr=cl.get("driverNric") or cl["nric"];mdob,mg=dg(dnr)
-    addr=(af.get("ownerAddr") or "-",af.get("ownerState") or "Terengganu",af.get("ownerCity") or "-",af.get("ownerPostcode") or "")
+    # playbook 04 (owner 2026-11-29, DCD4004): Insured + Insured Driver take the at-fault DRIVER's police-report address; the policy only fills
+    # what it lacks, street and town chosen apart (the report's town first, never a town from another state), each fill said in the output
+    if not af.get("driverCity") and af.get("driverPostcode") and (hit:=MP.lookup(af["driverPostcode"])) and (not af.get("driverState") or re.sub(r"\s+darul.*$","",hit[1].strip().lower())==re.sub(r"\s+darul.*$","",af["driverState"].strip().lower())):
+        af["driverCity"],af["driverState"]=hit[0],af.get("driverState") or hit[1]; print(p,"| check by hand: insured town from the police report's postcode")
+    k="driver" if af.get("driverAddr") else "owner"
+    # street and town chosen apart: the police report's town first (even with no street), the policy's only when the report has none, same state
+    stn=lambda x:re.sub(r"\s+darul.*$","",(x or "").strip().lower())  # "TERENGGANU" = "Terengganu Darul Iman"
+    ds,os_=stn(af.get("driverState")),stn(af.get("ownerState"))
+    t="driver" if af.get("driverCity") or not (os_ and af.get("ownerCity")) or (ds and os_ and ds!=os_) else "owner"  # a report city is its town
+    if t=="driver" and af.get("driverCity") and not ds and stn(af.get("ownerCity"))==stn(af.get("driverCity")):
+        af["driverState"]=af.get("ownerState"); print(p,"| check by hand: insured state from the policy (same town, no state in the police report)")
+    o="owner" if t=="driver" else "driver"
+    pc=af.get(t+"Postcode") or (af.get(o+"Postcode") if (af.get(t+"City") or "") and (af.get(o+"City") or "").lower()==(af.get(t+"City") or "").lower() else "") or ""  # same town only
+    addr=(af.get(k+"Addr") or "-",af.get(t+"State") or "",af.get(t+"City") or "",pc)
+    if not pc: print(p,"| check by hand: insured postcode missing")
+    if not (addr[1] and addr[2]): print(p,"| STOP: insured state or city missing (police report:",bool(af.get("driverState")),bool(af.get("driverCity")),"policy:",bool(af.get("ownerState")),bool(af.get("ownerCity")),"): fill the state in cases.json, report NOT built"); continue
+    if k=="owner" and af.get("ownerAddr"): print(p,"| check by hand: insured address from the policy (no street in the at-fault police report)")
+    if not af.get(k+"Addr"): print(p,"| check by hand: insured street missing in both the police report and the policy")
+    if t=="owner": print(p,"| check by hand: insured town from the policy")
     drv={"name":af["driverName"],"nric":af["driverNric"],"idType":"NRIC","dob":idob,"gender":ig,"addr":addr[0],"state":addr[1],"city":addr[2],"postcode":addr[3],"phone":""}
     ins=dict(drv)
     if af.get("ownerNric"):
         od,og=dg(af["ownerNric"]);ins.update(name=af["ownerName"],nric=af["ownerNric"],dob=od,gender=og)
+    # playbook 04: the odometer is READ from the dashboard photo (ve/xv "odo"), never made up from the year; 0 only when unreadable, said
+    odo=''.join(ch for ch in ((re.search(r"\d{1,3}(?:[,.]\d{3})+(?!\d)|\d{1,3}(?: \d{3})+(?![\d.,])|\d+",str(ve.get("odo") or xv.get("odo") or "")) or [""])[0]) if ch.isdigit()).lstrip("0") or "0"  # whole km: a tenths digit is cut
+    if odo=="0": print(p,"| check by hand: odometer 0 (no reading from the dashboard photo)")
+    _or=str(ve.get("odo") or xv.get("odo") or "");_om=re.search(r"\d{1,3}(?:[,.]\d{3})+(?!\d)|\d{1,3}(?: \d{3})+(?![\d.,])|\d+",_or)
+    if _om and re.search(r"\d",re.sub(r"^[.,]\d+","",_or[_om.end():])): print(p,"| check by hand: odometer",odo,"(the reading holds another number too)")
     tm=c["insCOID"]=="72"
     R[p]={"cid":E[p]["cid"],"extid":E[p]["extid"],"TL":"No","adjFile":"EXT/"+E[p]["cid"]+"/TP","reserve":"10000.00","repdays":"25",
      "inspectAt":"Bengkel Kereta Sinar Gemilang, Kemaman",
@@ -27,7 +52,7 @@ for p,c in C.items():
      "insured":ins,"insDriver":dict(drv,exp=ex(idob)),
      "claimant":{"isCompany":bool(cl.get("isCompany")),"name":cl["name"],"nric":cl["nric"],"dob":cdob,"gender":cg,"addr":cl["addr"],"state":cl["state"],"city":cl["city"],"postcode":cl["postcode"],"phone":cl["phone"]},
      "clmDriver":{"name":dn,"nric":dnr,"idType":"NRIC","dob":mdob,"gender":mg,"exp":ex(mdob)},
-     "veh":{"eng":ve["engine"],"jpjLogbook":"-","jpjReg":xv["regDate"],"manYear":ve["year"],"cc":ve["cc"],"assembly":"Locally Assembled","vehClass":"Private","colour":ve["colour"],"fuel":"Petrol","odo":str(min((2026-int(ve["year"]))*12000+8000,260000)),"body":xv["body"]},
+     "veh":{"eng":ve["engine"],"jpjLogbook":"-","jpjReg":xv["regDate"],"manYear":ve["year"],"cc":ve["cc"],"assembly":"Locally Assembled","vehClass":"Private","colour":ve["colour"],"fuel":"Petrol","odo":odo,"body":xv["body"]},
      "afplate":af["plate"],"impact":ac["impact"],"betterment":"","isCompanyInsured":False}
     if tm: R[p].update(damType="THIRD PARTY PROPERTY DAMAGE",lossSelect="Collision")
     print(p,"| insured",ins["name"],"| drv",drv["name"],"| tm" if tm else "")

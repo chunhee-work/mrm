@@ -131,7 +131,7 @@ def test_fill_checks_every_field_and_saves_nothing(browser):
     run = MerimenCreate(base, timeout_scale=0.02)
     rep = run.fill(spec())
     try:
-        assert rep.ok and rep.problems == [] and rep.workshop_coid == "29709" and "Myvi 2015 To 2018" in rep.model
+        assert rep.ok and rep.problems == [] and rep.workshop_coid == "29709" and rep.workshop_place == "Bengkel Kereta Sinar Gemilang, Kemaman" and "Myvi 2015 To 2018" in rep.model
         form = run.cur
         assert form.input_value("[name=sleCURINSCOID]") == "35" and form.input_value("[name=sleREGNO]") == "BNN6055"
         assert form.input_value("[name=sleACCDATE]") == "07/09/2026" and form.input_value("[name=sleCLMID1]") == "770124-11-5274"
@@ -417,3 +417,14 @@ def test_a_one_word_manager_name_never_picks_by_partial_match():
     from autopilot_worker.merimen_create import pick_person
     assert pick_person([("1", "(HQ) Tan Ah Kow")], "Tan") is None
     assert pick_person([("1", "(HQ) Tan Ah Kow")], "Tan Ah") == "1"
+
+
+def test_the_workshop_town_comes_from_the_lookup_row():
+    """Owner 2026-11-29: Inspected At = workshop name + town, as Merimen's Lookup lists it."""
+    from autopilot_worker.merimen_create import place_from_row
+
+    assert place_from_row("Motor Repairer - Bengkel Kereta Sinar Gemilang - Kemaman") == "Bengkel Kereta Sinar Gemilang, Kemaman"
+    assert place_from_row("Motor Repairer - AB - Motor Works - Kuantan") == ""  # an extra " - ": name and town would be a guess (check by hand)
+    assert place_from_row("Bengkel Kereta Sinar Gemilang") == ""
+    assert place_from_row("Motor Repairer - Bengkel Kereta Sinar Gemilang (HQ) - Kemaman") == "Bengkel Kereta Sinar Gemilang, Kemaman"
+    assert place_from_row("Motor Repairer - Bengkel X (HQ) Sdn Bhd - Kemaman") == "Bengkel X Sdn Bhd, Kemaman"  # a tag inside the name too
