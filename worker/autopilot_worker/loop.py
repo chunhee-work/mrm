@@ -172,7 +172,7 @@ HOLD_KIND: dict[str, str] = {}
 ORG_PUTBACKS: dict[str, list[float]] = {}
 ORG_CAP = 4
 ORG_WINDOW = 3 * 3600.0
-SAME_LOGOUT = 120.0
+SAME_LOGOUT = 720.0  # the 10-min re-login wait (RELOGIN_BUSY_WAIT) plus 2 min: a step that meets the logout late in that wait is the same one
 RELOGIN_OK: dict[str, float] = {}  # org -> when its last re-login worked (ok / session_live): a logout after it is a new one
 
 

@@ -752,6 +752,30 @@ def test_jobs_that_find_the_same_logout_side_by_side_count_once_for_the_org_cap(
     assert len(loop.ORG_PUTBACKS["o1"]) == 1 and not loop.held("o1", now=lambda: t[0])
 
 
+def test_a_job_meeting_the_logout_late_in_the_relogin_wait_counts_once(tmp_path):
+    """egm r43: the re-login waits up to RELOGIN_BUSY_WAIT (10 min) for running steps; one that meets the logout 8 min after the
+    first is the same logout, not a second one toward the org cap."""
+    assert loop.SAME_LOGOUT > loop.RELOGIN_BUSY_WAIT
+    on = cfg(tmp_path, MERIMEN_RELOGIN="on", MERIMEN_LOGIN="on", WORKER_SLOTS="3")
+    retry = Outcome("requeue", error="report", event="Phase A not saved")
+    for st in (loop.ORG_PUTBACKS, loop.FORCE_RELOGIN, loop.RELOGIN_OK, loop.HELD_PAUSED, loop.RELOGIN_HELD, loop.HOLD_KIND):
+        st.clear()
+    t = [7000.0]
+    for i, gap in enumerate((0, 480, 60)):
+        t[0] += gap
+        got = loop.check_session_after(on, CountRepo(), {**JOB, "case_id": f"w{i}"}, retry, inspect=lambda p: LOGIN_PAGE,
+                                       page_for=None, seen_login=True, now=lambda: t[0])
+        assert got.session_lost
+    assert len(loop.ORG_PUTBACKS["o1"]) == 1
+    loop.RELOGIN_OK["o1"] = t[0] + 1  # the re-login worked: a logout after it is a new one
+    t[0] += 10
+    loop.check_session_after(on, CountRepo(), {**JOB, "case_id": "w9"}, retry, inspect=lambda p: LOGIN_PAGE,
+                             page_for=None, seen_login=True, now=lambda: t[0])
+    assert len(loop.ORG_PUTBACKS["o1"]) == 2
+    for st in (loop.ORG_PUTBACKS, loop.FORCE_RELOGIN, loop.RELOGIN_OK):
+        st.clear()
+
+
 def test_a_second_job_meeting_the_logout_just_counted_never_pushes_the_org_over_the_cap(tmp_path):
     """Codex #156: ORG_CAP - 1 earlier logouts, then two side-by-side jobs meet the next one. The second is that same logout: both
     are put back and the org is not held."""
