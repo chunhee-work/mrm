@@ -160,10 +160,6 @@ RATES = {"PARTDISCPC": "10", "SPCDISCPC": "0", "LRPRATE": "30", "LMTRATE": "30",
 _LABOUR_TAB = r"""() => { const t = [...document.querySelectorAll('a,td,span,div,li,input[type=button]')]
   .filter(e => /^labour$/i.test((e.innerText || e.value || '').replace(/\s+/g, ' ').trim()) && (e.onclick || e.getAttribute('href') || e.tagName === 'A'));
   if (!t.length) return ''; t[0].click(); return (t[0].tagName || '').toLowerCase(); }"""
-_RATES = """(R) => { const fire = e => { e.dispatchEvent(new Event('input', {bubbles: true})); e.dispatchEvent(new Event('change', {bubbles: true})); if (e.onblur) e.onblur(); };
-  const out = {}; for (const [n, v] of Object.entries(R)) { const e = document.querySelector('[name=' + n + ']'); if (!e) { out[n] = 'none'; continue; }
-    if (parseFloat(e.value) === parseFloat(v)) { out[n] = 'ok'; continue; } e.readOnly = false; e.value = v; fire(e); out[n] = 'set'; }
-  return out; }"""
 _NOIMG = "() => document.querySelectorAll('img').forEach(im => im.style.pointerEvents = 'none')"
 # the paint popup's own messages ("Unsaved values will be reset...", "Retrieval completed!") are the only questions it may accept
 _PAINT_OK = re.compile(r"unsaved values will be reset|retrieval completed", re.I)
@@ -344,14 +340,35 @@ class MerimenEstimate:
         self._oks(page, rounds)
 
     def _rates(self, page) -> str:
-        """disclabourpar.mjs: discounts on the Parts tab, then the Labour tab rates, one Save. Skipped when every rate already holds its value."""
-        got = page.evaluate(_RATES, {k: v for k, v in RATES.items() if not k.startswith("L")})
+        """disclabourpar.mjs: click each rate box and type into it like a person (Playwright fill), discounts on the Parts tab, then the
+        Labour tab rates, one Save. Never calls the page's own handlers: NCH5773 2026-11-29 a direct onblur() made LSetRate read an
+        undefined event and stopped the job. Skipped when every rate already holds its value."""
+        got = {}
+
+        def put(names):
+            for n in names:
+                loc = page.locator(f"[name={n}]").first
+                try:
+                    if page.locator(f"[name={n}]").count() == 0:
+                        got[n] = "none"
+                        continue
+                    have = loc.input_value(timeout=self._ms(2500) or 1)
+                    if have.strip() and float(have) == float(RATES[n]):
+                        got[n] = "ok"
+                        continue
+                    loc.click(timeout=max(self._ms(2500), 200))
+                    loc.fill(RATES[n], timeout=max(self._ms(2500), 200))
+                    got[n] = "set"
+                except Exception:  # noqa: BLE001 - a box that cannot be typed into is reported, the next one still goes in
+                    got[n] = "fail"
+
+        put([k for k in RATES if not k.startswith("L")])
         try:
             if page.evaluate(_LABOUR_TAB):
                 page.wait_for_timeout(self._ms(1500))
         except Exception:  # noqa: BLE001
             pass
-        got.update(page.evaluate(_RATES, {k: v for k, v in RATES.items() if k.startswith("L")}))
+        put([k for k in RATES if k.startswith("L")])
         if "set" in got.values():
             self._save(page)
             self._reload(page)
