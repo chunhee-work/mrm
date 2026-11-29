@@ -28,6 +28,9 @@ BNN6055: OK
 PHOTO ITEMS NOT ON THE ESTIMATE (resolve every line):
   none
 FULL CHECK BNN6055: ran
+BNN6055 tick ['ticked 3|1|1|0']
+  manual ['added 1 of 1 (existing 0)']
+  est ['PDC filled=3 empty=0 | PW[] | PaintMan=? custom= consum=0']
 """
 
 
@@ -343,14 +346,14 @@ def test_a_put_back_phase_b_applies_the_same_plan_again_not_a_new_one(tmp_path, 
     # the parts were already ticked for "Bonnet": a person removes what only it needed, then 完成 again plans the new names
     assert made == [1] and not run.ok and "already ticked" in run.stops[-1]
     calls = []
-    applied = B_OK + "BNN6055 tick ['BNN6055 ticked 5']\n  manual []\n  est ['BNN6055 PDC filled']\n"
+    applied = B_OK.replace("added 1 of 1", "added 0 of 1")
     run = mac_run.phase_b(b, "BNN6055", planner=planner, runner=lambda cmd, env, t: (calls.append(cmd), (0, applied if "apply_plan" in " ".join(cmd) else B_OK))[1])
     assert made == [1, 1] and any("apply_plan" in " ".join(c) for c in calls) and not run.ok  # addparts added nothing: a stop
     calls.clear()
-    mac_run.phase_b(b, "BNN6055", planner=planner, runner=lambda cmd, env, t: (calls.append(cmd), (0, B_OK))[1])
-    assert any("apply_plan" in " ".join(c) for c in calls)  # ... so the next 完成 applies the plan again (B_OK has no tick line either)
+    mac_run.phase_b(b, "BNN6055", planner=planner, runner=lambda cmd, env, t: (calls.append(cmd), (0, B_OK.replace("empty=0", "empty=4")))[1])
+    assert any("apply_plan" in " ".join(c) for c in calls)  # ... so the next 完成 applies the plan again
     calls.clear()
-    applied = B_OK + "BNN6055 tick ['BNN6055 ticked 5']\n  est ['BNN6055 PDC filled']\n"
+    applied = B_OK
     mac_run.phase_b(b, "BNN6055", planner=planner, runner=lambda cmd, env, t: (calls.append(cmd), (0, applied if "apply_plan" in " ".join(cmd) else B_OK))[1])
     assert any("apply_plan" in " ".join(c) for c in calls)
     # a person fixed the estimate by hand and pressed 完成 again with the same names: only finish.py runs, nothing is ticked again
@@ -380,7 +383,7 @@ def test_live_phase_b_needs_the_final_photos_and_clean_final_checks(tmp_path):
     assert not run.ok and "EMPTY COND" in run.stops[-1]
     run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=lambda c, e, t: (0, B_OK.replace("BNN6055: OK\nBNN6055: OK\n", "")))
     assert not run.ok and "did not run" in run.stops[-1]
-    run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=lambda c, e, t: (0, B_OK.split("PHOTO ITEMS")[0]))
+    run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=lambda c, e, t: (0, B_OK.replace("PHOTO ITEMS NOT ON THE ESTIMATE (resolve every line):\n  none\nFULL CHECK BNN6055: ran\n", "")))
     assert not run.ok and "photo-vs-estimate" in run.stops[-1]
 
 
@@ -447,3 +450,11 @@ def test_phase_a_takes_only_the_worklist_row_new_since_its_own_submit(tmp_path, 
     json.dump({"before": []}, open(tmp_path / "create_submitted_BNN6055", "w"))
     pa.submit_result("BNN6055", ["BNN6055: a => dsp_clmreg caseid=? MSG=bad", "BNN6055:: ERR timeout"])
     assert pa.new_rows("BNN6055", rows) is not None  # a retry that ended in ERR may have saved: the mark stays
+
+
+def test_apply_counts_must_show_the_steps_landed():
+    assert mac_run._apply_clean("BNN6055", B_OK)
+    for bad in (B_OK.replace("ticked 3|1|1|0", "ticked 0|0|0|0"), B_OK.replace("added 1 of 1", "added 0 of 1"),
+                B_OK.replace("empty=0", "empty=2"), B_OK.replace("PDC filled=3 empty=0", "set PDC=3 MISC=1"),
+                B_OK.replace("BNN6055 tick ['ticked 3|1|1|0']", "BNN6055 tick []")):
+        assert not mac_run._apply_clean("BNN6055", bad)

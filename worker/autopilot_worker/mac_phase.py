@@ -27,7 +27,8 @@ def enabled(env=None) -> bool:
 
 def root(env=None) -> str:
     e = env if env is not None else os.environ
-    return e.get("WORKER_BATCH_ROOT") or os.path.join(e.get("WORKER_STATE") or "/var/lib/autopilot-worker", "batches")
+    # one root per HOST (not per worker process): phase_a.py looks at its sibling batch folders for another case of the plate
+    return e.get("WORKER_BATCH_ROOT") or os.path.join(mac_plan.MRM_BOT, "worker_batches")
 
 
 def _plate(case: dict) -> str:
@@ -92,8 +93,35 @@ def _account(driver, case: dict) -> str | None:
 _RUN_LOCK = threading.Lock()
 
 
-def _lock(_account: str) -> threading.Lock:
-    return _RUN_LOCK
+class _HostLock:
+    """One script run per HOST: the thread lock for this process, plus a file lock for the other worker processes on the host
+    (they all write ~/mrm-bot/photoplan.json, extmap_b4.json and s2/)."""
+
+    def __enter__(self):
+        import fcntl
+
+        _RUN_LOCK.acquire()
+        try:
+            os.makedirs(os.path.join(mac_plan.MRM_BOT, "state"), exist_ok=True)
+            self.f = open(os.path.join(mac_plan.MRM_BOT, "state", "worker_run.lock"), "w")
+            fcntl.flock(self.f, fcntl.LOCK_EX)
+        except BaseException:
+            _RUN_LOCK.release()
+            raise
+        return self
+
+    def __exit__(self, *exc):
+        import fcntl
+
+        try:
+            fcntl.flock(self.f, fcntl.LOCK_UN)
+            self.f.close()
+        finally:
+            _RUN_LOCK.release()
+
+
+def _lock(_account: str) -> _HostLock:
+    return _HostLock()
 
 
 class PhotoUnreadable(Exception):

@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -259,9 +260,17 @@ def _apply_clean(plate: str, out: str) -> bool:
     (`manual []`), estfill set no PDC (`est` without "PDC filled"). Only a run where all of them landed counts as applied."""
     lines = [ln.strip() for ln in (out or "").splitlines()]
     tick = [ln for ln in lines if ln.startswith(f"{plate} tick ")]
+    counts = [sum(int(x) for x in m.groups()) for ln in tick for m in [re.search(r"ticked (\d+)\|(\d+)\|(\d+)\|(\d+)", ln)] if m]
+    if not tick or len(counts) != len(tick) or not all(counts):  # "ticked 0|0|0|0": the page was not ready, nothing was ticked
+        return False
+    for ln in lines:
+        if ln.startswith("manual "):
+            m = re.search(r"added (\d+) of (\d+) \(existing (\d+)\)", ln)
+            if not m or int(m.group(1)) + int(m.group(3)) < int(m.group(2)):
+                return False
     est = [ln for ln in lines if ln.startswith("est ")]
-    return bool(tick) and all(ln != f"{plate} tick []" for ln in tick) and "manual []" not in lines \
-        and bool(est) and all("PDC filled" in ln for ln in est)
+    pdc = [re.search(r"PDC filled=(\d+) empty=(\d+)", ln) for ln in est]
+    return bool(est) and all(m and int(m.group(1)) > 0 and m.group(2) == "0" for m in pdc)
 
 
 def applied_mark(batch: str, plate: str) -> str:
@@ -285,10 +294,13 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
         return run
     mark = os.path.join(batch, f"plan_made_{plate}.txt")
     names = _names_hash(batch, plate)
-    have = os.path.exists(os.path.join(os.path.expanduser("~/mrm-bot"), "s2", f"final_plan_{plate}.json"))
-    if not test and have and names and _read(mark) == names:
+    live = os.path.join(os.path.expanduser("~/mrm-bot"), "s2", f"final_plan_{plate}.json")
+    copy = os.path.join(batch, f"final_plan_{plate}.json")  # this case's own plan: ~/mrm-bot/s2 is keyed by plate only
+    if not test and os.path.exists(copy) and names and _read(mark) == names:
         # a put-back of the same Phase B (same final names): the plan already applied is used again, never a new one on top of it
-        # (ticking only adds ticks and a manual row is skipped only on the same wording, so a second plan would add to the first)
+        # (ticking only adds ticks and a manual row is skipped only on the same wording, so a second plan would add to the first).
+        # Put back first: another case of the plate (or a planner run that failed half way) may have written the plate's file since
+        shutil.copyfile(copy, live)
         run.lines.append("Step 2 plan: the plan made for these names is used again")
     elif not test and names and _read(applied_mark(batch, plate)) not in ("", names):
         # the parts were already ticked for OTHER names (a second 完成 after a check stop, names changed during the run): ticking only
@@ -305,13 +317,15 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
             run.stops.append(f"{plate}: Step 2 plan not written ({note})"[:400])
             return run
         if not test and names:
+            shutil.copyfile(live, copy)
             with open(mark, "w", encoding="utf-8") as f:
                 f.write(names)
     if test:
         run.lines.append("TEST: the plan is not applied in Merimen")
         return run
     done_mark = os.path.join(batch, f"plan_done_{plate}.txt")
-    if names and _read(done_mark) == names:
+    done_branch = bool(names and _read(done_mark) == names)
+    if done_branch:
         # apply_plan.py already ran to its end for these names: a new 完成 after a person fixed the estimate by hand runs only the
         # final auto-fix + checks (finish.py) - ticking the whole plan again would undo the hand fix (a removed part ticked again)
         run.lines.append("Step 2: the plan is already in Merimen for these names, only the final checks run again")
@@ -325,7 +339,12 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
                 f.write(names)
         code, out = runner([sys.executable, APPLY, plate], env, timeout)
     applied = parse("B", plate, code, out, batch, test=test)
-    if names and code == 0 and not applied.logged_out and _apply_clean(plate, out):
+    clean = _apply_clean(plate, out) if done_branch is False else True
+    if done_branch is False and code == 0 and not applied.logged_out and not clean:
+        applied.stops.append(f"{plate}: Step 2 did not fully land in Merimen (ticks, manual rows or PDC): check the estimate, then press 完成 again")
+    if done_branch is False and os.environ.get("FINISH", "1") != "1":
+        applied.stops.append(f"{plate}: FINISH=0: the final auto-fix and checks did not run, check the estimate by hand")
+    if names and code == 0 and not applied.logged_out and clean and done_branch is False:
         # ran to its end and every apply step landed (a crash, a timeout, a logout or a step that came back empty applies again)
         with open(done_mark, "w", encoding="utf-8") as f:
             f.write(names)
