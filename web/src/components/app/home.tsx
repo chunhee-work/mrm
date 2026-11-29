@@ -430,7 +430,7 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
                   {/* while the line is open the job is right below it: the button would only say it twice.
                       A job for the user: a wide button under the steps (on wide screens across the step and action columns) */}
                   <div className={`pointer-events-none relative flex ${!on && act(r).kind ? "md:col-span-2 md:col-start-2 md:mt-3" : "md:justify-end"}`}>{!on && <ActButton r={r} onHere={() => toggle(r.id)} />}</div>
-                  {quiet && <div className="relative mt-3 md:col-start-3 md:row-start-2 md:mt-2"><NamesInLine onOpen={() => setDeskFor(r.id)} /></div>}
+                  {quiet && <div className="relative mt-3 md:col-span-2 md:col-start-3 md:row-start-2 md:mt-2 md:flex md:justify-end"><NamesInLine onOpen={() => setDeskFor(r.id)} /></div>}
                 </div>
                 {deskFor === r.id && <LineDesk r={r} orgId={orgId} onDesk={onDesk} relist={ctl.relist} onClose={() => setDeskFor(null)} />}
                 {on && <More r={r} orgId={orgId} onDesk={onDesk} workshops={workshops} ctl={ctl} />}
