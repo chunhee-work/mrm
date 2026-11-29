@@ -168,7 +168,8 @@ def main():
             ro = (safe("relabel_ui.mjs", *I[p], json.dumps(lab), "save") or "").strip().splitlines()
             print("   " + (ro[-1:] or [""])[0][:150])
             relabelled = bool(ro) and ro[-1].strip() == "saved" and any(re.match(r"set \d+ bad \[\]$", l.strip()) for l in ro)
-            if WORKER and relabelled and sorted(v[1] for v in ordm.values()) == list(range(1, len(newplan[p]) + 1)):
+            if WORKER and relabelled and sorted(v[1] for v in ordm.values()) == list(range(1, len(newplan[p]) + 1)) \
+                    and sorted(x[0] for x in oldplan[p]) == sorted(x[0] for x in newplan[p]):  # every photo matched by its own file
                 # the names are saved, the order not yet: Merimen now holds the final names in its current order. Kept as the old
                 # plan, so a put-back after a logout in the reorder below only reorders (maps() by file: no relabel)
                 json.dump([newplan[p][ordm[str(i)][1] - 1] for i in range(1, len(ordm) + 1)], open(os.path.join(b, f"oldplan_{p}.json"), "w"))
