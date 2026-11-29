@@ -125,6 +125,10 @@ def test_make_aliases_and_number_parsing():
 
     assert make_and_model("BMW / MINI COOPER S") == ("MINI", "COOPER S") and make_and_model("MERCEDES BENZ / C180")[0] == "MERCEDES-BENZ"
     assert make_and_model("PERODUA / MYVI - 1500 SE")[0] == "PERODUA"
+    assert make_and_model("INOKOM CORPORATION SDN. BHD. / ELANTRA 1.6 AUTO") == ("INOKOM", "ELANTRA 1.6 AUTO")  # rule 7 rebadges (playbook 11)
+    assert make_and_model("NAZA KIA / RIA")[0] == "NAZA"
+    from autopilot_worker.create_spec import transmission_of
+    assert [transmission_of(x) for x in ("AXIA 1000 E (MANUAL)", "SAGA 1.3 AUTOMATIK", "VIOS 1.5G A/T", "MYVI 1.5 SE")] == ["Manual", "Auto", "Auto", ""]
     cd = case_data()
     cd["client_vehicle"].update({"cc": "1,495 cc", "year_body": "SALOON / 2015"})
     s = build_spec(cd, "BNN6055", PROFILE, WORKSHOP)
@@ -164,3 +168,15 @@ def test_insurer_aliases_resolve_without_guessing():
     assert insurer_of("Mitsui Sumitomo Insurance (Malaysia) Bhd") == ("MSIG", "44")
     assert insurer_of("BERJAYA GENERAL INSURANCE BERHAD") == ("Berjaya Sompo", "32")
     assert insurer_of("Unknown Assurance Bhd") is None
+
+
+def test_no_model_on_the_rc_takes_the_insurance_schedules_model_and_says_so():
+    cd = case_data()
+    cd["client_vehicle"]["model"] = ""
+    cd["client_policy"]["vehicle_model"] = "PERODUA / MYVI 1.5 SE"
+    s = build_spec(cd, "BNN6055", PROFILE, WORKSHOP)
+    assert s.veh["make"] == "PERODUA" and "insurance schedule" in " ".join(s.warnings)
+    del cd["client_policy"]["vehicle_model"]
+    with pytest.raises(SpecError) as e:  # nothing names the model: pending the RC (playbook 12 rule 13)
+        build_spec(cd, "BNN6055", PROFILE, WORKSHOP)
+    assert e.value.code == "missing_data" and "vehicle model" in e.value.detail

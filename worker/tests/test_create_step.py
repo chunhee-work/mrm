@@ -405,3 +405,24 @@ def test_a_pending_document_from_the_create_makes_the_case_wait_for_it_and_is_ne
         out = run_phase("A", {"id": "c1", "plate": "A1", "case_data": data, "file_count": 1, "photo_count": 1}, writes=True, driver=D(at))
         assert out.case_status == "pending_doc" and out.pending_doc == "RC" and "A1 pending RC" in (out.event or "")
         assert loop._not_merimen(out)
+
+
+def test_a_closest_model_case_runs_on_to_the_report_and_the_documents_and_each_says_its_seconds(monkeypatch):
+    import re
+
+    from autopilot_worker.merimen_docs import DocReport
+
+    for k, v in (("MERIMEN_WRITES", "on"), ("WORKER_SUBMIT", "on")):
+        monkeypatch.setenv(k, v)
+    monkeypatch.delenv("MERIMEN_DRYRUN", raising=False)
+    d = _CdpDriver("x.mjs")
+    d.case = {"id": "c1"}
+    made = "Case created. Car model: RC MYVI 1.5 SE · Merimen Myvi 2011 On 5 Dr Hatch 1.5 SE (A) · closest match (history); also close: x (3 s)"
+    d._create = lambda live: DriveResult(ok=True, case_id="22322999", ext_id="9800111", partial=True, line=made)
+    d._report = lambda live, cid, ext: (True, False, "Adjuster Report saved")
+    d._docs = lambda *a: DocReport(ok=True, planned=2, uploaded=2)
+    r = d.save("A", ())
+    assert r.ok and "closest match (history)" in r.line
+    assert re.search(r"Adjuster Report saved \(\d+ s\)", r.line) and re.search(r"; .*\(\d+ s\)$", r.line)  # the documents too
+    o = run_phase("A", case(), writes=True, driver=D(save=r))
+    assert o.job_state == "done" and o.merimen_caseid == "22322999" and "closest match (history)" in o.event

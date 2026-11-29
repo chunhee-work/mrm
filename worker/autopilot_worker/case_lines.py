@@ -11,12 +11,13 @@ _BRACKET = re.compile(r"\s*\[(\d\d/\d\d-(?:\d\d/\d\d)?)\]\s*")
 
 def car_model_line(veh: dict, model_text: str, status: str, note: str = "", white: bool = False) -> str:
     """`Car model: Registration Date 📅 dd/mm/yyyy · RC <model · cc> · Merimen <variant> · 📅 <bracket> · <reason>`.
-    veh = the create spec's vehicle block (rc_model, cc, reg_date). Reason: ✅ exact (a clear pick) / closest match (RC|history)."""
+    veh = the create spec's vehicle block (rc_model, cc, transmission, reg_date). Reason: ✅ exact (a clear pick) / closest match (RC|history)."""
     text = (model_text or "").strip()
     m = _BRACKET.search(text)
     bracket = m.group(1) if m else ""
     variant = _BRACKET.sub(" ", text).strip()
-    rc = " · ".join(x for x in (str(veh.get("rc_model") or "").strip(), f"{veh['cc']}cc" if veh.get("cc") else "") if x)
+    rc = " · ".join(x for x in (str(veh.get("rc_model") or "").strip(), f"{veh['cc']}cc" if veh.get("cc") else "",
+                                 str(veh.get("transmission") or "").strip()) if x)
     if status == "OK":
         reason = "✅ exact"
     else:

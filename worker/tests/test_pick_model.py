@@ -63,6 +63,8 @@ def test_the_car_model_line_follows_playbook_09():
     line = car_model_line(veh, "Myvi 2011 On 5 Dr Hatch 1.5 SE (A) 102Bhp (A) [01/15-10/17]", "OK")
     assert line == ("Car model: Registration Date 📅 10/03/2016 · RC MYVI 1.5 SE · 1495cc · Merimen Myvi 2011 On 5 Dr Hatch 1.5 SE (A) 102Bhp (A)"
                     " · 📅 01/15-10/17 · ✅ exact")
+    with_trans = car_model_line({**veh, "transmission": "Auto"}, "Myvi 2011 On 5 Dr Hatch 1.5 SE (A) [01/15-10/17]", "OK")
+    assert "RC MYVI 1.5 SE · 1495cc · Auto · Merimen" in with_trans
     unsure = car_model_line(veh, "Myvi 2011 On 5 Dr Hatch 1.5 SE (A) [01/15-]", "UNSURE", "model closest match (history); also close: x", white=True)
     assert unsure.endswith("📅 01/15- · closest match (history); also close: x · ⚠️ no price data")
 
