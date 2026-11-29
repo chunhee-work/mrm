@@ -528,3 +528,17 @@ def test_no_final_names_never_starts_step2(tmp_path):
     os.remove(os.path.join(b, "report", "final_BNN6055.json"))
     run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: pytest.fail("no plan without names"), runner=lambda c, e, t: (0, B_OK))
     assert not run.ok and "no final photo names" in run.stops[-1]
+
+
+def test_an_out_of_order_phase_b_says_whether_the_next_done_fixes_it(tmp_path):
+    b = _batch(tmp_path)
+    ok = lambda *a, **k: (True, "ok")  # noqa: E731
+    bad = B_OK.replace("mismatch 0", "mismatch 2")
+    run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=lambda c, e, t: (0, bad))
+    assert not run.ok and "fix by hand" in run.stops[0] and "取消完成" not in run.stops[0]
+    healed = bad.replace("   BNN6055 photos 3 plan 3 mismatch 2\n",
+                         "BNN6055 has as many photos as the plan but 2 do not match it: check by hand (playbook 06)\n"
+                         "   BNN6055 photos 3 plan 3 mismatch 2\n   HEALABLE BNN6055\n")
+    run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=lambda c, e, t: (0, healed))
+    assert not run.ok and len([s for s in run.stops if "do not match" in s]) == 1
+    assert "取消完成" in run.stops[0] and "check by hand" not in " ".join(run.stops)

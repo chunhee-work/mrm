@@ -80,6 +80,21 @@ def done_clean(p, chk, n):
             except OSError: pass
 
 
+def healable(p, chk, lf, newplan):
+    """Website worker: every photo is in but out of order, and Merimen already carries the FINAL names (a re-sent upload that
+    landed at the end, or a reorder that did not fully land): keep the final plan as the old plan, so the next 完成 reorders by
+    label (heal) instead of stopping for a hand fix. Prints HEALABLE <P> for the worker's stop text."""
+    m = re.search(r"photos (\d+) plan (\d+) mismatch (\d+)", chk or "")
+    try: ML = json.load(open(lf))
+    except (OSError, ValueError): ML = None
+    if m and int(m.group(1)) == int(m.group(2)) == len(newplan) and int(m.group(3)) > 0 \
+            and ML is not None and sorted(ML) == sorted(x[2] for x in newplan):
+        json.dump(newplan, open(os.path.join(sys.argv[1], f"oldplan_{p}.json"), "w"))
+        try: os.remove(os.path.join(sys.argv[1], f"phase_b_upload_{p}"))
+        except OSError: pass
+        print(f"   HEALABLE {p}")
+
+
 def main():
     b, db, plates = sys.argv[1], sys.argv[2], sys.argv[3:]
     rep = os.path.join(b, "report")
@@ -135,17 +150,9 @@ def main():
             lf = os.path.join(b, f"merimen_labels_{p}.json"); os.environ["LABELS_OUT"] = lf
             last = safe("chkorder.mjs", p, *I[p])
             os.environ.pop("LABELS_OUT", None)
+            print("   " + ((last or "").strip().splitlines() or [""])[-1][:150])
             done_clean(p, last, len(newplan[p]))
-            m = re.search(r"photos (\d+) plan (\d+) mismatch (\d+)", last or "")
-            try: ML = json.load(open(lf))
-            except (OSError, ValueError): ML = None
-            if m and int(m.group(1)) == int(m.group(2)) == len(newplan[p]) and int(m.group(3)) > 0 \
-                    and ML is not None and sorted(ML) == sorted(x[2] for x in newplan[p]):  # only when Merimen holds the FINAL names
-                # every photo is in, but a re-sent one landed at the end: they carry the FINAL names, so the next 完成 compares
-                # Merimen with this plan and reorders by label (heal) instead of uploading again
-                json.dump(newplan[p], open(os.path.join(b, f"oldplan_{p}.json"), "w"))
-                try: os.remove(os.path.join(b, f"phase_b_upload_{p}"))
-                except OSError: pass
+            healable(p, last, lf, newplan[p])
         if TEST or p in up:
             continue
         n, bad = have[p]
@@ -160,10 +167,14 @@ def main():
             print("   " + safe("relabel_ui.mjs", *I[p], json.dumps(lab), "save").strip().splitlines()[-1][:150])
         if any(int(k) != v[1] for k, v in ordm.items()):
             print("   " + safe("reorder_ui.mjs", *I[p], os.path.join(b, f"reorder_{p}.json"), "save").strip().splitlines()[-1][:150])
+        lf = os.path.join(b, f"merimen_labels_{p}.json")
+        if WORKER: os.environ["LABELS_OUT"] = lf
         last = safe("chkorder.mjs", p, *I[p])
-        print("   " + (last.strip().splitlines() or [""])[-1][:150])
+        os.environ.pop("LABELS_OUT", None)
+        print("   " + ((last or "").strip().splitlines() or [""])[-1][:150])
         if WORKER:
             done_clean(p, last, len(newplan[p]))
+            healable(p, last, lf, newplan[p])
     for p in plates:
         fin = os.path.join(rep, f"final_{p}.json"); after = names(fin)
         changed = sorted({n for n in after if n} - {n for n in before[p] if n})

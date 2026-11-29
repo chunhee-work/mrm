@@ -416,13 +416,17 @@ def main():
         done = set(filter(None, os.environ.get("DONE_PLATES", "").split(",")))
         todo, resume = [], []
         worker = os.environ.get("MRM_WORKER") == "1"
-        for p in [x for x in ok if x not in done]:
+        # 2026-11-29 website worker: a case marked 完成 is still checked, so an upload cut off by a logout is finished (with the
+        # model's names; Phase B then relabels) instead of leaving Phase B a short list it cannot fix. On the Mac unchanged.
+        for p in [x for x in ok if worker or x not in done]:
             have = safe("chkorder.mjs", p, *I[p]).strip().splitlines()[-1]
             m = re.search(r"photos (\d+) plan (\d+)", have)
             if not TEST and worker and m and 0 < int(m.group(1)) < int(m.group(2)):
                 # 2026-11-29 website worker: an upload cut off by a logout is put back and run again: resume after a clean first k
                 # photos (photos.py FORCE=1), else it stops for a hand fix (playbook 06). Never a silent short list
                 print(f"   {p}: {have.strip()[:70]} — resuming after them"); resume.append(p)
+            elif p in done:
+                print(f"   {p}: marked 完成 — left for phase_b.py (final names)")
             elif TEST or (m and m.group(1) != "0"):   # 2026-11-04: ANY photo already in Merimen -> never upload again (batch 8: 3 cases got every photo twice)
                 print(f"   {p}: {have.strip()[:70]} — skipped (already has photos)")
             else:

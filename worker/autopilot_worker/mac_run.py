@@ -228,7 +228,10 @@ def _checks_b_photos(plate: str, out: str) -> list[str]:
         return [f"{plate}: the photo list in Merimen could not be checked after the final names"]
     n, plan, bad = got[-1]
     if n != plan or int(bad or 0):
-        return [f"{plate}: photos in Merimen do not match the final names ({n} of {plan}, {bad or 0} out of place). If all photos are in, press Undo and then 完成 again: the order is fixed by photo name on its own"]
+        msg = f"{plate}: photos in Merimen do not match the final names ({n} of {plan}, {bad or 0} out of place)"
+        if re.search(rf"HEALABLE {re.escape(plate)}\b", out):
+            return [msg + ": press 完成 twice (取消完成, then 完成) and the order is fixed by photo name on its own"]
+        return [msg + ": fix by hand in Merimen, then press 完成 again"]
     return []
 
 
@@ -301,6 +304,9 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
         env["PHOTOPLAN"] = test_photoplan(batch)
     code, out = runner([sys.executable, PHASE_B, batch, os.path.join(batch, "db"), plate], env, timeout)
     run = parse("B", plate, code, out, batch, test=test)
+    if re.search(rf"HEALABLE {re.escape(plate)}\b", out):  # every photo is in with the final names: only the order is off, and the
+        # stop from _checks_b_photos says the next 完成 fixes it, so photos.py's "do not match ... check by hand" would mislead
+        run.stops = [s for s in run.stops if not ("do not match" in s and "check by hand" in s)]
     if not test and run.ok:
         run.stops += _checks_b_photos(plate, out)
     if not run.ok:

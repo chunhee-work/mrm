@@ -61,3 +61,8 @@ A case is not done until BOTH its documents and its photos are in Merimen; say s
 ## Photo upload timing (user 2026-11-04)
 - Upload in Phase A with the model's names (the user may be slow to name). Before phase_a's photo step, read db `status` on the 照片命名台: cases already marked 「完成」 go in `DONE_PLATES=P1,P2` → phase_a skips them and `phase_b.py` uploads them with the final names and order.
 - After a case's 「完成」: `python3 tools/batch/phase_b.py <batch> <db_dir> <PLATE>` checks Merimen = the Phase A plan (count + mismatch 0), then `relabel_ui.mjs` (changed names, positions in the current order) and `reorder_ui.mjs` (all positions, matched by the original file), then chkorder against the new plan. If Merimen ≠ the Phase A plan it does NOT relabel; fix by hand. One case at a time.
+
+## Website worker: photos out of order after Phase B (2026-11-29)
+- All photos are in Merimen with the FINAL names but some are out of order (a re-sent photo landed at the end, or the reorder did not fully land): the worker keeps the final plan as the old plan and tells the user to press 完成 twice (取消完成, then 完成). The next Phase B reorders by name on its own.
+- Photos missing, or the names in Merimen are not the final names: the stop says fix by hand.
+- A Phase A photo upload cut off by a logout is finished on the put-back even when the user already pressed 完成 (with the model's names); Phase B then relabels.
