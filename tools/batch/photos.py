@@ -44,22 +44,28 @@ def upload(b, plates):
         # 2026-11-29 (DCD4004: 7 photos up twice): ONE re-upload round, only from a chkorder read that two reads 10 s apart agree on,
         # never from an empty read. A re-sent photo lands at the end, so a second round would read it as MISSING again and send it
         # twice: whatever is still short after the one round is for a hand fix (playbook 06)
+        def key(out):  # only chkorder's own lines: stderr noise (a Node warning with a pid) must not make two reads differ
+            return tuple(l for l in (out or "").splitlines() if l.startswith(p + " MISSING") or l.startswith(p + " photos "))
         def settled():
             last = None
             for _ in range(4):
                 time.sleep(10)
-                out = safe("chkorder.mjs", p, c, e)
-                if out == last:
-                    return out
+                out = key(safe("chkorder.mjs", p, c, e))
+                if out and out == last:
+                    return "\n".join(out)
                 last = out
             return None
         out = settled()
-        n = re.search(r"photos (\d+)", out or "")
+        n = re.search(r"photos (\d+) plan (\d+)", out or "")
         m = re.search(r"MISSING ([\d,]+)", out or "")
+        miss = m.group(1).split(",") if m else []
         if out is None or not n or n.group(1) == "0":
             print(p, "photo list unreadable, empty or still moving: NOT re-uploaded, check by hand (playbook 06)", flush=True)
-        elif m:
-            for i in m.group(1).split(","):
+        elif miss and len(miss) != int(n.group(2)) - int(n.group(1)):
+            # more MISSING positions than photos short: some photos are there out of order, and re-sending them would store them twice
+            print(p, "photos out of order AND short: NOT re-uploaded, check by hand (playbook 06)", flush=True)
+        elif miss:
+            for i in miss:
                 safe("uploadphotos.mjs", p, c, e, i, str(int(i) + 1), timeout=600)
             print(p, "re-uploaded missing photos", m.group(1), "(once; anything still short = hand fix)", flush=True)
         print(p, safe("chkorder.mjs", p, c, e).strip().splitlines()[-1], flush=True)

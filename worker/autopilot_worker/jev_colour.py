@@ -53,7 +53,9 @@ DIGITS = {str(n): f"The digit is {n}." for n in range(10)} | {"-": "There is no 
 def odo_questions() -> dict:
     return {f"d{i}": {"type": "choice", "criteria": DIGITS, "instructions": (
         "`photo` shows a car's instrument cluster. Find the TOTAL odometer reading (ODO, in km), not the trip meter (TRIP A / TRIP B), "
-        f"not the speed, rpm, fuel or clock. What is its {_POS[i]} digit (position {i + 1} from the right)?")} for i in range(ODO_DIGITS)}
+        "not the speed, rpm, fuel or clock. "
+        "Whole km only: if the odometer shows a tenths digit (a last digit after a decimal point, or in a different colour or box), leave it out "
+        f"and count from the whole-km units digit. What is its {_POS[i]} digit (position {i + 1} from the right)?")} for i in range(ODO_DIGITS)}
 
 
 def odo_from(ans: dict) -> str | None:
@@ -81,7 +83,8 @@ def read_odometer(jev: Jev, raw: bytes, cid: str) -> str | None:
         return None
     q = {"same": {"type": "noul", "instructions": (
         "Does `photo` show a TOTAL odometer (ODO) reading of exactly `odometer` km? A trip meter (TRIP A / B) does not count. "
-        "Thousands separators do not matter; any other digit that differs means no.")}}
+        "Thousands separators do not matter, and a tenths digit after the whole km (decimal point, other colour or box) is ignored; "
+        "any other digit that differs means no.")}}
     a = (jev.ask({"photo": ref, "odometer": num}, q, purpose="photo_odometer_check", case_id=cid or None, assets=assets, model=MODEL)
          .get("answers") or {}).get("same") or {}
     p = a.get("noul") if isinstance(a, dict) else None

@@ -665,8 +665,10 @@ class PgRepo:
     def remember_workshop_place(self, case_id: str, text: str) -> None:
         """The workshop's "<name>, <town>" as Merimen's Lookup row listed it when the case was made (Inspected At, owner 2026-11-29).
         A case_events row (step workshop_place), so no migration and a re-read of the documents does not lose it."""
-        self.db.execute("INSERT INTO case_events (case_id, step, message) VALUES (%s, 'workshop_place', %s)",
-                        (case_id, ("Workshop in Merimen: " + (text or ""))[:200]))
+        msg = "Workshop in Merimen: " + (text or "")
+        if not text or len(msg) > 200:  # never a cut text (a cut town reads as a town): the report then says "check by hand"
+            return
+        self.db.execute("INSERT INTO case_events (case_id, step, message) VALUES (%s, 'workshop_place', %s)", (case_id, msg))
 
     def workshop_place(self, case_id: str) -> str | None:
         rows = self.db.execute(
