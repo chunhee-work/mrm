@@ -88,3 +88,17 @@ def test_an_unsure_or_unconfirmed_odometer_gives_nothing():
     assert jev_colour.odo_from({f"d{i}": {"choice": "-" if i else "0", "confidence": 0.9} for i in range(7)}) is None  # 0 is no reading
     jev_colour._cache.clear()
     assert jev_colour.read(OdoJev(list("991961")), {"id": "o3", "desk": DESK}, lambda p: jpg(), want=("odometer",)) == {}  # no dashboard photo
+
+
+def test_a_failed_odometer_read_is_not_kept():
+    jev_colour._cache.clear()
+
+    class Flaky(OdoJev):
+        def ask(self, state, questions, **kw):
+            if not self.calls:
+                self.calls.append(1)
+                raise RuntimeError("timeout")
+            return super().ask(state, questions, **kw)
+    j = Flaky(list("991961"))
+    assert jev_colour.read(j, {"id": "o9", "desk": ODO_DESK}, lambda p: jpg(), want=("odometer",)) == {}
+    assert jev_colour.read(j, {"id": "o9", "desk": ODO_DESK}, lambda p: jpg(), want=("odometer",)) == {"odometer": "169199"}

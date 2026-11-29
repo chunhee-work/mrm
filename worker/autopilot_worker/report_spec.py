@@ -132,16 +132,20 @@ def labour_from_model(model: str) -> str | None:
     return None
 
 
-def inspect_at_of(workshop: dict) -> str:
+HQ_TAG = re.compile(r"\s*\((?:hq|head office|ho)\)\s*$", re.I)
+
+
+def inspect_at_of(workshop: dict) -> tuple[str, bool]:
     """playbook 04: Inspected At = the workshop's name AND address, e.g. "Bengkel Kereta Sinar Gemilang, Kemaman" (owner 2026-11-29, DCD4004 had
     only "Bengkel Kereta Sinar Gemilang (HQ)"). From an address stored with the workshop, else the name + town Merimen's Lookup row showed
-    when the case was made (`place`), else the name alone without a "(HQ)" tag (the report then says "check by hand")."""
+    when the case was made (`place`), else the name alone. Never a "(HQ)" tag. -> (text, has a town or address)."""
     name, addr, place = _s(workshop.get("name")), _s(workshop.get("address")), _s(workshop.get("place"))
+    bare = HQ_TAG.sub("", name).strip() or name
     if addr:
-        return f"{name}, {addr}"
+        return f"{bare}, {addr}", True
     if place:
-        return place
-    return re.sub(r"\s*\((?:hq|head office|ho)\)\s*$", "", name, flags=re.I).strip() or name
+        return place, True
+    return bare, False
 
 
 def _person(p: dict | None, today: date) -> dict:
@@ -240,7 +244,7 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
         raise SpecError("colour_unknown", "the car colour comes from the photos and is not stored yet")
     odo = re.sub(r"[^0-9]", "", _s(str(ex.get("odometer") or veh.get("odometer") or ""))).lstrip("0")
     if not odo:  # playbook 04: 0 ONLY when the dashboard photo is really unreadable, and then a person looks (owner 2026-11-29, DCD4004)
-        guessed.append("odometer 0 (the dashboard photo could not be read)")
+        guessed.append("odometer 0 (no reading from the dashboard photo: check it)")
     pol = af.get("policy") or {}
     coid = (insurer_of(_s(pol.get("insurer"))) or ("", ""))[1]
     takaful_my = coid == "72"
@@ -254,8 +258,8 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     station = _s(police.get("station"))
     town = re.sub(r"^TRAFIK", "", (re.match(r"([A-Z ]+?)/", _s(police.get("report_no")).upper().replace(" ", "")) or ["", ""])[1] or "")
     year = (re.search(r"(?:19|20)\d{2}", _s(veh.get("year_body"))) or [(date_dmy(_s(veh.get("registration_date"))) or "")[-4:]])[0]
-    inspect_at = inspect_at_of(workshop)
-    if "," not in inspect_at:
+    inspect_at, has_town = inspect_at_of(workshop)
+    if not has_town:
         guessed.append("Inspected At: add the workshop's town (Merimen's workshop list was not read)")
     out = {
         "cid": str(case_id), "extid": str(ext_id), "TL": "Yes" if d.get("total_loss") else "No", "adjFile": f"EXT/{case_id}/TP",

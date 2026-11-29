@@ -60,6 +60,9 @@ def test_dcd4004_owner_fixes_2026_11_29():
     D = build_report(d, case_id="1", ext_id="2", workshop={"slot": 1, "name": "Bengkel Kereta Sinar Gemilang (HQ)"}, photo_names=NAMES, today=TODAY)
     assert D["veh"]["odo"] == "0" and any(g.startswith("odometer 0") for g in D["cityGuessed"])
     assert D["inspectAt"] == "Bengkel Kereta Sinar Gemilang" and any(g.startswith("Inspected At") for g in D["cityGuessed"])
+    from autopilot_worker.report_spec import inspect_at_of
+    assert inspect_at_of({"name": "Bengkel Ali, Ahmad & Sons (HQ)"}) == ("Bengkel Ali, Ahmad & Sons", False)  # a comma is no town
+    assert inspect_at_of({"name": "Bengkel X (HQ)", "address": "Kemaman"}) == ("Bengkel X, Kemaman", True)
     D = build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, extras={"odometer": "169199"}, today=TODAY)
     assert D["veh"]["odo"] == "169199"
 

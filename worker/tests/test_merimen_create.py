@@ -426,3 +426,4 @@ def test_the_workshop_town_comes_from_the_lookup_row():
     assert place_from_row("Motor Repairer - Bengkel Kereta Sinar Gemilang - Kemaman") == "Bengkel Kereta Sinar Gemilang, Kemaman"
     assert place_from_row("Motor Repairer - AB - Motor Works - Kuantan") == "AB - Motor Works, Kuantan"
     assert place_from_row("Bengkel Kereta Sinar Gemilang") == ""
+    assert place_from_row("Motor Repairer - Bengkel Kereta Sinar Gemilang (HQ) - Kemaman") == "Bengkel Kereta Sinar Gemilang, Kemaman"

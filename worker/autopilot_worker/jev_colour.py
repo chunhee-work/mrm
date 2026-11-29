@@ -112,6 +112,7 @@ def read(jev: Jev | None, case: dict, fetch, *, want: tuple[str, ...] = ("colour
         return {}
     over, dash = pick_photos(case.get("desk") or [])
     out: dict = {}
+    failed = False
     try:
         if dash and "odometer" in want:
             raw = fetch(dash["blob_path"])
@@ -119,7 +120,7 @@ def read(jev: Jev | None, case: dict, fetch, *, want: tuple[str, ...] = ("colour
             if num:
                 out["odometer"] = num
     except Exception:  # noqa: BLE001  (the odometer then goes in as 0 with "check by hand"; the colour is still read)
-        pass
+        failed = True  # not kept: the next run asks again
     try:
         if over and "colour" in want:
             raw = fetch(over["blob_path"])
@@ -133,6 +134,6 @@ def read(jev: Jev | None, case: dict, fetch, *, want: tuple[str, ...] = ("colour
                     out["colour"] = a["choice"]
     except Exception:  # noqa: BLE001  (nothing here may stop a case: the report then stops at colour_unknown for a person)
         return out
-    if cid:
+    if cid and not failed:
         _cache[key] = out
     return out

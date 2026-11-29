@@ -147,6 +147,25 @@ def test_a_retry_with_photos_out_of_order_sends_only_the_missing_unique_ones():
     assert ps.still_to_send(plan, ["Front Bumper", "Bonnet", "Grille"]) == []
     two = [{"id": 1, "name": "Door Front Lock RH"}, {"id": 2, "name": "Door Front Lock RH"}, {"id": 3, "name": "Bonnet"}]
     assert ps.still_to_send(two, ["Bonnet", "Door Front Lock RH"]) is None  # which of the two same-name photos is missing is never guessed
+    four = [{"id": 1, "name": "X"}, {"id": 2, "name": "Lock"}, {"id": 3, "name": "Lock"}, {"id": 4, "name": "Y"}]
+    assert ps.still_to_send(four, ["X", "Lock"]) is None  # a prefix that holds only one of two same-name photos: #1 or #2?
+    assert ps.still_to_send(four, ["X", "Lock", "Lock"]) == four[3:]  # both copies there: the prefix counts
+
+
+def test_an_empty_list_read_after_an_upload_never_sends_the_set_again():
+    m = Fake(held=[], land=lambda plan: [])
+    m.labels = lambda case: (m.calls.append("labels"), [])[1]
+    m._verify = lambda plan: {"count": 0, "mismatch": len(plan), "missing": []}
+    rep = ps.phase_a({}, THREE, writes=True, merimen=m)
+    assert m.writes == ["upload:3:1"] and rep.code == "hand_fix"
+
+
+def test_the_real_adapter_is_given_time_between_the_two_reads():
+    waits = []
+    m = Fake(held=[])
+    m.pause = waits.append
+    m._verify = compare_fake(m)
+    assert ps.phase_a({}, THREE, writes=True, merimen=m).ok and waits == [ps.SETTLE_S]
 
 
 def test_a_list_still_landing_is_read_until_it_settles():

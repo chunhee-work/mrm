@@ -265,9 +265,11 @@ def still_to_send(plan: list[dict], have: list[str]) -> list[dict] | None:
     names = [p["name"] for p in plan]
     if len(have) > len(plan):
         return None
-    if have == names[:len(have)]:
-        return plan[len(have):]
     need, got = Counter(names), Counter(have)
+    if have == names[:len(have)] and all(got[n] == need[n] for n in got if need[n] > 1):
+        # a name the plan uses twice proves nothing about WHICH copy is there: the prefix counts only when every such name is
+        # complete in it (plan [X, Lock, Lock, Y] with [X, Lock] held: #1 or #2? a person looks, never a second copy of one)
+        return plan[len(have):]
     if any(got[n] > need[n] for n in got):
         return None
     short = {n for n in need if got[n] < need[n]}
@@ -276,13 +278,19 @@ def still_to_send(plan: list[dict], have: list[str]) -> list[dict] | None:
     return [p for p in plan if p["name"] in short]
 
 
+SETTLE_S = 10  # seconds between the two reads that must agree after an upload
+
+
 def _settled(merimen: MerimenPhotos, case: dict) -> list[str] | None:
     """Merimen's captions once the list stops moving: two reads in a row that agree (an upload that was still landing reads short and a
     retry from that would send photos twice). None when it cannot be read or never settles in 3 tries."""
     last = merimen.labels(case)
+    pause = getattr(merimen, "pause", None)  # the real adapter waits between reads; photos still being registered show up meanwhile
     for _ in range(3):
         if last is None:
             return None
+        if pause:
+            pause(SETTLE_S)
         now = merimen.labels(case)
         if now == last:
             return now
@@ -305,8 +313,10 @@ def _upload(rep: PhotoReport, case: dict, plan: list[dict], merimen: MerimenPhot
     merimen.upload(case, rest, chunked(rest))
     for _ in range(2):  # dropped photos: send the ones Merimen does not hold (playbook 06, up to 2 rounds)
         have = _settled(merimen, case)
-        if have is None:
-            break  # the check below reads again and stops for a person
+        if not have:
+            # unreadable, or the known "0 photos" page blip read twice right after an upload: never a reason to send the whole set
+            # again (that would double it); the check below reads again and stops for a person
+            break
         todo = still_to_send(plan, have)
         if not todo:  # all there (or unclear: the check below decides)
             break

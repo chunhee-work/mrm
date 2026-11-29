@@ -70,7 +70,8 @@ def place_from_row(row: str) -> str:
     parts = [p.strip() for p in " ".join((row or "").split()).split(" - ")]
     if len(parts) < 3 or not parts[-1] or not all(parts[1:-1]):
         return ""
-    return f"{' - '.join(parts[1:-1])}, {parts[-1]}"
+    name = re.sub(r"\s*\((?:hq|head office|ho)\)\s*$", "", " - ".join(parts[1:-1]), flags=re.I).strip()
+    return f"{name}, {parts[-1]}" if name else ""
 
 
 def pick_workshop_row(rows: list[str], name: str) -> tuple[int | None, str]:
