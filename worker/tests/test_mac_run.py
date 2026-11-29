@@ -343,8 +343,16 @@ def test_a_put_back_phase_b_applies_the_same_plan_again_not_a_new_one(tmp_path, 
     # the parts were already ticked for "Bonnet": a person removes what only it needed, then 完成 again plans the new names
     assert made == [1] and not run.ok and "already ticked" in run.stops[-1]
     calls = []
+    applied = B_OK + "BNN6055 tick ['BNN6055 ticked 5']\n  manual []\n  est ['BNN6055 PDC filled']\n"
+    run = mac_run.phase_b(b, "BNN6055", planner=planner, runner=lambda cmd, env, t: (calls.append(cmd), (0, applied if "apply_plan" in " ".join(cmd) else B_OK))[1])
+    assert made == [1, 1] and any("apply_plan" in " ".join(c) for c in calls) and not run.ok  # addparts added nothing: a stop
+    calls.clear()
     mac_run.phase_b(b, "BNN6055", planner=planner, runner=lambda cmd, env, t: (calls.append(cmd), (0, B_OK))[1])
-    assert made == [1, 1] and any("apply_plan" in " ".join(c) for c in calls)
+    assert any("apply_plan" in " ".join(c) for c in calls)  # ... so the next 完成 applies the plan again (B_OK has no tick line either)
+    calls.clear()
+    applied = B_OK + "BNN6055 tick ['BNN6055 ticked 5']\n  est ['BNN6055 PDC filled']\n"
+    mac_run.phase_b(b, "BNN6055", planner=planner, runner=lambda cmd, env, t: (calls.append(cmd), (0, applied if "apply_plan" in " ".join(cmd) else B_OK))[1])
+    assert any("apply_plan" in " ".join(c) for c in calls)
     # a person fixed the estimate by hand and pressed 完成 again with the same names: only finish.py runs, nothing is ticked again
     calls.clear()
     run = mac_run.phase_b(b, "BNN6055", planner=planner, runner=lambda cmd, env, t: (calls.append(cmd), (0, B_OK))[1])

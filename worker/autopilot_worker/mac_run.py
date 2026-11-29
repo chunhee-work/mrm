@@ -48,7 +48,7 @@ _NARR = re.compile(r"VERIFY:\s*(.*)")
 _ERR = re.compile(r": ERR ")  # narrpar / reportpar: the page broke for this case
 # one case = one batch, so these lines (they name no plate) are this case's: apply_plan's manual rows or estimate details did not
 # land, or finish.py found a photo item that is not on the estimate (playbook 09: every ADD? line is resolved before the case is done)
-_SOFT = [re.compile(r"^manual \[\]$"), re.compile(r"^est \[\]$"), re.compile(r"ADD\?")]
+_SOFT = [re.compile(r"^manual \[\]$"), re.compile(r"^est \[\]$"), re.compile(r"^\S+ tick \[\]$"), re.compile(r"ADD\?")]
 _SOFT_OK = re.compile(r"Chassis Number|Engine Number|Tyre (Size|Brand)")  # finish.py skips these ADD? lines itself
 
 
@@ -254,6 +254,16 @@ def phase_a(batch: str, plate: str, *, account: str = "TC0607", test: bool = Fal
     return run
 
 
+def _apply_clean(plate: str, out: str) -> bool:
+    """apply_plan.py exits 0 even when a step did not land: tickall ticked nothing (`P tick []`), addparts added nothing
+    (`manual []`), estfill set no PDC (`est` without "PDC filled"). Only a run where all of them landed counts as applied."""
+    lines = [ln.strip() for ln in (out or "").splitlines()]
+    tick = [ln for ln in lines if ln.startswith(f"{plate} tick ")]
+    est = [ln for ln in lines if ln.startswith("est ")]
+    return bool(tick) and all(ln != f"{plate} tick []" for ln in tick) and "manual []" not in lines \
+        and bool(est) and all("PDC filled" in ln for ln in est)
+
+
 def applied_mark(batch: str, plate: str) -> str:
     """The names hash apply_plan.py last ran with, or that a person was asked to fix the estimate for (the stop below)."""
     return os.path.join(batch, f"plan_applied_{plate}.txt")
@@ -305,6 +315,9 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
         # apply_plan.py already ran to its end for these names: a new 完成 after a person fixed the estimate by hand runs only the
         # final auto-fix + checks (finish.py) - ticking the whole plan again would undo the hand fix (a removed part ticked again)
         run.lines.append("Step 2: the plan is already in Merimen for these names, only the final checks run again")
+        if os.environ.get("FINISH", "1") != "1":
+            run.stops.append(f"{plate}: FINISH=0 and the plan is already applied: nothing to run, check the estimate by hand")
+            return run
         code, out = runner([sys.executable, FINISH, plate], env, timeout)
     else:
         if names:  # before the run: a run cut off half way has ticked some parts too
@@ -312,7 +325,8 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
                 f.write(names)
         code, out = runner([sys.executable, APPLY, plate], env, timeout)
     applied = parse("B", plate, code, out, batch, test=test)
-    if names and code == 0 and not applied.logged_out:  # ran to its end (a crash, a timeout or a logout ticks again next time)
+    if names and code == 0 and not applied.logged_out and _apply_clean(plate, out):
+        # ran to its end and every apply step landed (a crash, a timeout, a logout or a step that came back empty applies again)
         with open(done_mark, "w", encoding="utf-8") as f:
             f.write(names)
     if applied.ok and os.environ.get("FINISH", "1") == "1":
