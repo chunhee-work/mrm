@@ -310,3 +310,48 @@ def test_the_two_family_alias_copies_are_the_same():
     t = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(t)
     assert inspect.getsource(w.family_alias) == inspect.getsource(t.family_alias)
+
+
+# --- §3 report side (after #174): impact and colour never stop the report ---
+
+def _rep(**kw):
+    from test_merimen_report import NAMES, TODAY, WS, report_case
+    from autopilot_worker.report_spec import build_report
+
+    d = kw.pop("data", None) or report_case()
+    return build_report(d, case_id="1234", ext_id="5678", workshop=WS, photo_names=kw.pop("names", NAMES), today=TODAY, **kw)
+
+
+def test_impact_order_police_words_then_names_then_first_damage_photo_then_side():
+    from autopilot_worker.report_spec import resolve_impact
+
+    assert resolve_impact({"police": {"impact": "Bahagian belakang"}}, ["Bonnet", "Front Bumper"]) == ("rear", "")  # police first
+    assert resolve_impact({}, ["Rear Bumper", "Bonnet", "Tail Lamp LH", "Front Bumper"])[0] == "rear"  # tie 2-2: the first damage photo
+    assert "tie" in resolve_impact({}, ["Interior", "Bonnet", "Rear Bumper"])[1]
+    assert resolve_impact({}, ["Interior", "Odometer Reading"]) == ("side", "impact side (no photo name shows where the car was hit)")
+    assert resolve_impact({}, ["Rear Bumper", "Tail Lamp", "Bonnet"]) == ("rear", "")  # a clear winner is no guess
+    assert resolve_impact({}, ["x"], {"impact": "front"}) == ("front", "")
+
+
+def test_the_report_says_the_impact_guess_and_a_low_colour_confidence():
+    from test_merimen_report import report_case
+
+    d = report_case()
+    d["client_vehicle"]["colour"] = ""
+    D = _rep(data=d, names=["Rear Bumper", "Bonnet"], extras={"colour": "Silver", "colour_conf": 0.42})
+    assert D["impact"] == "rear" and D["veh"]["colour"] == "Silver"
+    g = " | ".join(D["cityGuessed"])
+    assert "impact rear (photo names tie" in g and "colour Silver (from the photo, Jev 42% sure)" in g
+
+
+def test_no_colour_answer_is_tried_again_not_a_person_stop(monkeypatch):
+    from autopilot_worker.__main__ import _CdpDriver
+    from test_merimen_report import report_case
+
+    d = _CdpDriver("x.mjs")
+    data = report_case()
+    data["client_vehicle"]["colour"] = ""
+    d.case = {"id": "c1", "merimen_caseid": "1", "merimen_extid": "2", "case_data": data, "desk": []}
+    d.workshop = lambda lock=False: {"slot": 1, "name": "W"}
+    ok, retry, line = d._report(False, None, None)
+    assert not ok and retry and "colour_unknown" in line

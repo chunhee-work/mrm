@@ -126,10 +126,10 @@ def test_dcd4004_owner_fixes_2026_11_29():
     assert two["veh"]["odo"] == "199" and "another number" in str(two)  # two numbers: the first, and a person checks it
 
 
-def test_report_stops_instead_of_guessing():
-    with pytest.raises(SpecError) as e:
-        build_report(report_case(), case_id="1234", ext_id="5678", workshop=WS, photo_names=["Interior"], today=TODAY)
-    assert e.value.code == "impact_unknown"
+def test_report_stops_only_for_missing_data_and_no_colour_answer():
+    # plan #178 §3: no photo name shows the impact -> side, said in the report line (never impact_unknown)
+    D = build_report(report_case(), case_id="1234", ext_id="5678", workshop=WS, photo_names=["Interior"], today=TODAY)
+    assert D["impact"] == "side" and any("impact side" in g for g in D["cityGuessed"])
     d = report_case()
     d["client_vehicle"]["colour"] = ""
     with pytest.raises(SpecError) as e:

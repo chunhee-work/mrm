@@ -8,8 +8,9 @@ choices, not free numbers, so it is asked digit by digit (one choice per positio
 the photo shows exactly that total. Only a reading that passes both is used; anything else leaves the odometer out (the report then puts
 0 and says "check by hand", playbook 04: 0 only when it is really unreadable).
 
-Results are kept for this process so repeated dry runs do not pay again. Any error, a low confidence or Jev being off returns nothing for that
-field: the report then stops at `colour_unknown` for a person, never a guessed colour."""
+Results are kept for this process so repeated dry runs do not pay again. Colour (plan #178 §3, owner 2026-11-29: the worker stops only
+for a missing document and 「完成」): Jev's top answer is used at any confidence and returned with it (`colour_conf`), so the report line
+says how sure Jev was. No answer at all (an error, Jev off, no photo) returns no colour: the report step then tries again."""
 
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ import uuid
 from .jev import Jev
 
 MODEL = "jev-preview"  # image questions need the preview model (same as jev_pages)
-MIN_CONF = 0.6
+MIN_CONF = 0.6  # colour: below this the report line calls it a guess (it is still used)
 ODO_CONF = 0.6  # each digit
 ODO_CHECK = 0.8  # the yes/no check of the whole reading
 ODO_DIGITS = 7  # 9,999,999 km is more than any car; positions with no digit answer "-"
@@ -114,7 +115,8 @@ def _asset(jpg: bytes) -> tuple[str, dict]:
 
 
 def read(jev: Jev | None, case: dict, fetch, *, want: tuple[str, ...] = ("colour", "odometer")) -> dict:
-    """{"colour": "Silver", "odometer": "169199"}: only fields in `want`, each only when read with confidence. Per field and per PHOTO, only
+    """{"colour": "Silver", "colour_conf": 0.42, "odometer": "169199"}: only fields in `want`; the colour is Jev's top answer at any
+    confidence, the odometer only when read with confidence. Per field and per PHOTO, only
     a real Jev answer is kept for this process (sure or not): another photo (renamed on the desk) is asked again, and no photo, an empty
     fetch or an error is asked again next time."""
     cid = str(case.get("id") or "")
@@ -142,11 +144,17 @@ def read(jev: Jev | None, case: dict, fetch, *, want: tuple[str, ...] = ("colour
                                                           "instructions": "`photo` shows a car from a motor claim. What is the main body colour of the car?"}},
                               purpose="photo_colour", case_id=cid or None, assets=assets, model=MODEL).get("answers") or {}
                 a = ans.get("colour") or {}
-                sure = a.get("choice") in COLOURS and isinstance(a.get("confidence"), (int, float)) and a["confidence"] >= MIN_CONF
-                val = a["choice"] if sure else None
-        except Exception:  # noqa: BLE001  (nothing here may stop a case: colour_unknown / odometer 0 + check by hand; asked again next time)
+                conf = a.get("confidence")
+                val = (a["choice"], float(conf) if isinstance(conf, (int, float)) and not isinstance(conf, bool) else None) \
+                    if a.get("choice") in COLOURS else None
+        except Exception:  # noqa: BLE001  (nothing here may stop a case: no colour -> the report tries again; odometer 0 + check by hand)
             continue
-        if cid:
+        if cid and (val is not None or f != "colour"):  # a colour with no answer is asked again next time
             kept[k] = val
         have[f] = val
-    return {f: v for f, v in have.items() if v}
+    out = {f: v for f, v in have.items() if v and f != "colour"}
+    if have.get("colour"):
+        out["colour"], conf = have["colour"]
+        if conf is not None:
+            out["colour_conf"] = conf
+    return out

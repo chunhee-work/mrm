@@ -129,11 +129,11 @@ class _CdpDriver(Driver):
 
                 veh = {**veh, **jev_colour.read(getattr(self, "jev", None), case, self.fetch_bytes, want=want)}
             D = build_report(case.get("case_data"), case_id=str(cid), ext_id=str(ext or ""), workshop=self._workshop_with_place(), photo_names=names,
-                             extras={"colour": veh.get("colour") or "", "odometer": veh.get("odometer") or ""})
+                             extras={"colour": veh.get("colour") or "", "colour_conf": veh.get("colour_conf"), "odometer": veh.get("odometer") or ""})
             prof = self.profile() or {}
             D["manager"], D["adjuster"] = prof.get("manager") or "", prof.get("adjuster") or ""
-        except SpecError as e:
-            return False, False, f"Adjuster Report not filled: {e.code}" + (f" ({e.detail})" if e.detail else "")
+        except SpecError as e:  # colour_unknown = Jev gave no answer: tried again like any passing failure (plan #178 §3)
+            return False, e.code == "colour_unknown", f"Adjuster Report not filled: {e.code}" + (f" ({e.detail})" if e.detail else "")
         page = self.page_for(case.get("org_id") or "", strict=True)
         if page is None:
             return False, True, "Adjuster Report: no logged-in Merimen tab"

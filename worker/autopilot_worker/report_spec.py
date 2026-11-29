@@ -71,18 +71,30 @@ def phone(raw: str) -> str:
     return p if len(p) >= 9 else DEFAULT_PHONE
 
 
+_FRONT = re.compile(r"\b(front|bonnet|grille|grill|radiator|head\s*lamp|headlamp|fog\s*lamp)\b")
+_REAR = re.compile(r"\b(rear|tail|boot|trunk|back\s*door|tailgate)\b")
+_SIDE = re.compile(r"\b(door|fender|wing|side|quarter|sill|mirror|lh|rh)\b")
+
+
+def _direction(name: str) -> str | None:
+    t = (name or "").lower()
+    if _FRONT.search(t):
+        return "front"
+    if _REAR.search(t):
+        return "rear"
+    if _SIDE.search(t):
+        return "side"
+    return None
+
+
 def impact_of(names: list[str]) -> str | None:
     """playbook 04: the circumstances follow where OUR car was hit, read from the photos. The desk names (final, else the model's) are counted:
-    front / rear / side words. A clear winner, else None (a person picks: never a guessed direction)."""
+    front / rear / side words. A clear winner, else None; `resolve_impact` then breaks the tie (plan #178 §3)."""
     score = {"front": 0, "rear": 0, "side": 0}
     for n in names:
-        t = (n or "").lower()
-        if re.search(r"\b(front|bonnet|grille|grill|radiator|head\s*lamp|headlamp|fog\s*lamp)\b", t):
-            score["front"] += 1
-        elif re.search(r"\b(rear|tail|boot|trunk|back\s*door|tailgate)\b", t):
-            score["rear"] += 1
-        elif re.search(r"\b(door|fender|wing|side|quarter|sill|mirror|lh|rh)\b", t):
-            score["side"] += 1
+        d = _direction(n)
+        if d:
+            score[d] += 1
     best = sorted(score.items(), key=lambda kv: -kv[1])
     if best[0][1] == 0 or best[0][1] == best[1][1]:
         return None
@@ -90,6 +102,50 @@ def impact_of(names: list[str]) -> str | None:
     if best[0][0] == "front" and score["side"] >= score["front"] / 2 and score["side"] > 0:
         return "side"
     return best[0][0]
+
+
+_SAID = (("rear", re.compile(r"\b(rear|belakang|head\s*to\s*rear|from\s*behind)\b", re.I)),
+         ("side", re.compile(r"\b(side|sisi|tepi|head\s*to\s*side|kiri|kanan)\b", re.I)),
+         ("front", re.compile(r"\b(front|depan|head\s*on|hadapan)\b", re.I)))
+
+
+def _said_impact(d: dict) -> str | None:
+    """The impact the police report / loss description states (the keys `step2_run.impact_of` reads), as front / rear / side."""
+    for raw in (d.get("impact"), (d.get("police") or {}).get("impact"), (d.get("accident") or {}).get("impact")):
+        t = _s(raw).lower()
+        if t in LOSS:
+            return t
+        hits = [k for k, rx in _SAID if rx.search(t)]
+        if len(hits) == 1:
+            return hits[0]
+    return None
+
+
+def resolve_impact(case_data: dict | None, photo_names: list[str], extras: dict | None = None) -> tuple[str, str]:
+    """(impact, guess note) for the report and narrative 500 (plan #178 §3), computed fresh each time, nothing stored.
+    Order: the read's own value (extras) -> the police report's impact words -> the photo names (clear winner) -> on a tie,
+    the direction of the first damage photo in the naming-desk order -> `side` only when no photo name shows a direction.
+    The note is "" when nothing was guessed."""
+    ex, d = extras or {}, case_data or {}
+    given = _s(ex.get("impact")).lower()
+    if given in LOSS:
+        return given, ""
+    said = _said_impact(d)
+    if said:
+        return said, ""
+    clear = impact_of(photo_names)
+    if clear:
+        return clear, ""
+    counts = {"front": 0, "rear": 0, "side": 0}
+    dirs = [x for x in (_direction(n) for n in photo_names) if x]
+    for x in dirs:
+        counts[x] += 1
+    top = max(counts.values())
+    if top == 0:
+        return "side", "impact side (no photo name shows where the car was hit)"
+    tied = {k for k, v in counts.items() if v == top}
+    first = next(x for x in dirs if x in tied)
+    return first, f"impact {first} (photo names tie; the first damage photo)"
 
 
 LOSS = {"front": "Head on collision", "rear": "Head to Rear", "side": "Head to Side"}
@@ -281,9 +337,7 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     ) if not v]
     if miss:
         raise SpecError("missing_data", ", ".join(miss))
-    impact = _s(ex.get("impact")).lower() or impact_of(photo_names)
-    if impact not in LOSS:
-        raise SpecError("impact_unknown", "cannot tell from the photo names where our car was hit (front, rear or side)")
+    impact, impact_guess = resolve_impact(d, photo_names, ex)  # plan #178 §3: never a stop, a guess is said in the report line
     lab = labour_rx(_s(veh.get("body_type")))
     lab_guessed = ""
     if lab is None:  # RC "MOTOKAR" (DCD4004): from the model; a model we do not know is taken as a saloon and said on the case
@@ -291,8 +345,11 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
         lab_guessed = f"labour type {lab} (from the model)" if lab else "labour type 4 DR|SALOON (body type and model unknown)"
         lab = lab or "4 DR|SALOON"
     colour = _s(ex.get("colour")) or _s(veh.get("colour"))
-    if not colour:
-        raise SpecError("colour_unknown", "the car colour comes from the photos and is not stored yet")
+    if not colour:  # Jev gave no answer at all (down or no photo): the job tries again like any passing failure (plan #178 §3)
+        raise SpecError("colour_unknown", "the car colour comes from the photos and Jev gave no answer")
+    conf = ex.get("colour_conf")
+    colour_guess = (f"colour {colour} (from the photo, Jev {float(conf):.0%} sure)"
+                    if isinstance(conf, (int, float)) and not isinstance(conf, bool) and not _s(veh.get("colour")) else "")
     # whole km: decimals after a point ("169199.5", "169,199.50 km") are cut; a point before 3 digits ("169.199") is a thousands mark
     odo_raw = _s(str(ex.get("odometer") or veh.get("odometer") or ""))
     odo = odo_number(odo_raw)
@@ -330,7 +387,7 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
         "lossDescCat": "Motor Collision" if takaful_my else LOSS[impact], "impact": impact,
         "lossSelect": "Collision" if takaful_my else "",
         "accPlace": _s(police.get("place")), "lossState": loss_state, "lossCity": loss_city,
-        "lossPostcode": loss_pc, "cityGuessed": guessed + ([lab_guessed] if lab_guessed else []),
+        "lossPostcode": loss_pc, "cityGuessed": guessed + [g for g in (lab_guessed, impact_guess, colour_guess) if g],
         "isCompanyInsured": is_company(insured["name"]),
         "insured": insured,
         "insDriver": {**ins_driver, "exp": driving_exp(ins_driver["dob"], today)},

@@ -28,19 +28,23 @@ def test_one_overview_photo_is_sent_small_and_a_sure_answer_is_kept():
     jev_colour._cache.clear()
     j, asked = FakeJev({"choice": "Silver", "confidence": 0.93}), []
     out = jev_colour.read(j, {"id": "c1", "desk": DESK}, lambda p: asked.append(p) or jpg())
-    assert out == {"colour": "Silver"} and asked == ["b/2.jpg"] and len(j.calls) == 1
+    assert out == {"colour": "Silver", "colour_conf": 0.93} and asked == ["b/2.jpg"] and len(j.calls) == 1
     from PIL import Image
     import base64
     a = next(iter(j.calls[0][2]["assets"].values()))
     assert max(Image.open(io.BytesIO(base64.b64decode(a["data_base64"]))).size) <= jev_colour.MAX_SIDE
-    assert jev_colour.read(j, {"id": "c1", "desk": DESK}, lambda p: jpg()) == {"colour": "Silver"} and len(j.calls) == 1  # no second paid call
+    assert jev_colour.read(j, {"id": "c1", "desk": DESK}, lambda p: jpg())["colour"] == "Silver" and len(j.calls) == 1  # no second paid call
 
 
-def test_unsure_or_broken_answers_give_nothing():
+def test_an_unsure_colour_is_used_with_its_confidence_and_a_broken_answer_gives_nothing():
+    # plan #178 §3 (owner 2026-11-29): Jev's top answer at any confidence; the report line says how sure Jev was
     jev_colour._cache.clear()
-    assert jev_colour.read(FakeJev({"choice": "Silver", "confidence": 0.4}), {"id": "c2", "desk": DESK}, lambda p: jpg()) == {}
+    assert jev_colour.read(FakeJev({"choice": "Silver", "confidence": 0.4}), {"id": "c2", "desk": DESK}, lambda p: jpg()) == {"colour": "Silver", "colour_conf": 0.4}
     jev_colour._cache.clear()
-    assert jev_colour.read(FakeJev({"choice": "Plaid", "confidence": 0.99}), {"id": "c3", "desk": DESK}, lambda p: jpg()) == {}
+    j = FakeJev({"choice": "Plaid", "confidence": 0.99})
+    assert jev_colour.read(j, {"id": "c3", "desk": DESK}, lambda p: jpg()) == {}
+    jev_colour.read(j, {"id": "c3", "desk": DESK}, lambda p: jpg())
+    assert len(j.calls) == 2  # no usable answer is not kept: asked again next time
     assert jev_colour.read(None, {"id": "c4", "desk": DESK}, lambda p: jpg()) == {}
 
     class Boom(FakeJev):
