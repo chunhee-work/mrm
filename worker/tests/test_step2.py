@@ -201,6 +201,33 @@ def test_learning_rows_carry_the_final_name_and_flag_a_correction():
     assert got[1]["model_name"] == "Headlamp LH" and got[1]["content_hash"] == "h2"
 
 
+# ---------- tyres are a Miscellaneous line (owner 2026-11-29, NCH5773) ----------
+TYRE_DESK = rows((1, "a.jpg", "Front Bumper", None), (2, "b.jpg", "Rear Tyre LH", None), (3, "c.jpg", "Rear Tyre Tread Depth LH", None))
+
+
+def test_a_tyre_photo_ticks_the_misc_tyre_line_and_passes_the_check():
+    cat = {**CAT, "misc": ["Tyre LH, front", "Tyre LH, rear", "Tyre RH, rear", "Wheel Alignment"]}
+    m = FakeStep2(cat)
+    rep = step2_run.run(CASE, TYRE_DESK, [], writes=True, merimen=m)
+    assert m.applied["CM"] == ["Tyre LH, rear"] and "Rear Tyre LH" not in m.applied["manual"]
+    assert rep.check["ok"] and rep.plan["misc"] == ["Tyre LH, rear"]  # the tread depth photo is evidence, never a row
+    dry = step2_run.run(CASE, TYRE_DESK, [], writes=False, merimen=FakeStep2(cat))
+    assert dry.check["ok"]
+
+
+def test_without_a_misc_tyre_line_the_check_still_stops_for_a_person():
+    m = FakeStep2({**CAT, "misc": ["Wheel Alignment"]}, selected=[("CT1 [Front Panel] Bumper Front Cover", "1")])  # no priced manual row came back
+    rep = step2_run.run(CASE, TYRE_DESK, [], writes=True, merimen=m)
+    assert m.applied["CM"] == [] and "Rear Tyre LH" in m.applied["manual"] and not rep.check["ok"] and any("Rear Tyre LH" in a for a in rep.check["add"])
+    assert rep.line().startswith("Parts and labour ticked, then the two-way check")
+
+
+def test_the_misc_tyre_line_is_priced_350():
+    from autopilot_worker.merimen_estimate import misc
+
+    assert misc("Tyre LH, rear") == "350.00" and misc("Tyres") == "350.00"
+
+
 # ---------- Phase B end to end (fake Merimen) ----------
 def case_b():
     return {**CASE, "photos_done_at": "2026-11-21T10:00:00", "photo_count": 4, "file_count": 2,

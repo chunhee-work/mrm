@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 
-VIEWS = re.compile(r"\b(view|compartment|odometer|road tax|interior|chassis no|engine no|chassis number|engine number|tyre (?:brand|size))\b", re.I)
+VIEWS = re.compile(r"\b(view|compartment|odometer|road tax|interior|chassis no|engine no|chassis number|engine number|tyre (?:brand|size|tread(?: depth)?))\b", re.I)
 SKIP = {"lh", "rh", "front", "rear", "assy", "assembly", "the", "of", "and"}
 
 

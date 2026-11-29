@@ -18,6 +18,7 @@ _LAB = """c => { let t = ''; let n = c.nextSibling; while (n && !(n.tagName === 
 _READ = "() => { const lab = " + _LAB + """;
   return {cat: [...document.querySelectorAll('input[type=checkbox][name=CP]')].map(c => [c.value, lab(c), c.checked]),
           labs: [...document.querySelectorAll('input[type=checkbox][name=CL]')].map(c => [lab(c), c.checked]),
+          misc: [...document.querySelectorAll('input[type=checkbox][name=CM]')].map(c => lab(c)),
           veh: (document.body.innerText.match(/Vehicle Model:\\s*(.{0,90})/) || [])[1] || ''}; }"""
 _TICK = "(T) => { const lab = " + _LAB + """; let p = 0, n = 0, r = 0, m = 0, seen = {};
   document.querySelectorAll('input[type=checkbox][name=CP]').forEach(c => { if (T.CP.includes(c.value) && !seen[c.value]) { seen[c.value] = 1; if (!c.checked) c.click(); p++; } });
@@ -119,7 +120,7 @@ class RealStep2:
             if not r.get("cat"):
                 return None
             self._cat, self._veh = r["cat"], (r.get("veh") or "").strip()
-            return {"cat": r["cat"], "labs": r["labs"], "make": (r.get("veh") or "").split(" ")[0]}
+            return {"cat": r["cat"], "labs": r["labs"], "misc": r.get("misc") or [], "make": (r.get("veh") or "").split(" ")[0]}
         except Exception:  # noqa: BLE001
             return None
         finally:
