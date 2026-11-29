@@ -64,6 +64,15 @@ def pick_person(options: list[tuple[str, str]], name: str) -> str | None:
     return partial[0] if len(partial) == 1 and len(want.split()) >= 2 else None  # a one-word name ("Tan") never picks by partial match
 
 
+def place_from_row(row: str) -> str:
+    """'Motor Repairer - Bengkel Kereta Sinar Gemilang - Kemaman' -> 'Bengkel Kereta Sinar Gemilang, Kemaman' (the workshop's name and town
+    as Merimen lists it: what "Inspected At" needs, owner 2026-11-29 DCD4004). '' when the row does not have the <type> - <name> - <town> shape."""
+    parts = [p.strip() for p in " ".join((row or "").split()).split(" - ")]
+    if len(parts) < 3 or not parts[-1] or not all(parts[1:-1]):
+        return ""
+    return f"{' - '.join(parts[1:-1])}, {parts[-1]}"
+
+
 def pick_workshop_row(rows: list[str], name: str) -> tuple[int | None, str]:
     """Which Lookup row is the user's workshop: (index, "") for exactly one, else (None, reason). Never the first of several."""
     want = norm(name)
@@ -108,6 +117,7 @@ class CreateReport:
     note: str | None = None  # something to do by hand after the case exists (manager / adjuster not set)
     model: str = ""
     workshop_coid: str = ""
+    workshop_place: str = ""  # "<name>, <town>" from the Lookup row that was picked (Adjuster Report "Inspected At", owner 2026-11-29)
     messages: list[str] = field(default_factory=list)  # Merimen's own validation lines when it rejected the form
     cleared: bool = False  # Next was pressed but Merimen did not make a case (still on the form): a retry cannot duplicate anything
     readback: str = ""  # what the form held right before it was saved (or would have been): insurer, branch, workshop, model, cover
@@ -275,6 +285,8 @@ class MerimenCreate:
             cur.wait_for_timeout(self._ms(2500))
             if matching != "clicked":
                 rep.problems.append("workshop_not_found")
+            else:
+                rep.workshop_place = place_from_row(rows[idx])
             return
         rep.problems.append("workshop_not_found")
 

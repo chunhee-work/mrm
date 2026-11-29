@@ -376,3 +376,19 @@ def test_phase_b_without_a_logged_in_tab_is_tried_again_not_done(monkeypatch):
     assert not r.ok and not r.fatal and r.error == "no_tab"
     d.case = {"id": "c1", "org_id": "o1"}  # not in Merimen: as before
     assert d.save("B", ()).error == "step_not_ported"
+
+
+def test_the_workshop_town_is_remembered_once_the_case_exists():
+    """Owner 2026-11-29: the Adjuster Report's Inspected At needs the town Merimen's Lookup row showed; a failing store never stops the case."""
+    got = []
+    FakeRun.log = []
+    rep = CreateReport(ok=True, case_id="1", ext_id="2", workshop_place="Bengkel Kereta Sinar Gemilang, Kemaman")
+    r = run_create_step(case(), profile=lambda: PROFILE, workshop=lambda lock: WORKSHOP, page_for=lambda o: object(), live=True,
+                        factory=lambda pg, **kw: FakeRun(pg, rep, **kw), remember_place=got.append)
+    assert r.ok and got == ["Bengkel Kereta Sinar Gemilang, Kemaman"]
+
+    def boom(_t):
+        raise RuntimeError("db")
+    r = run_create_step(case(), profile=lambda: PROFILE, workshop=lambda lock: WORKSHOP, page_for=lambda o: object(), live=True,
+                        factory=lambda pg, **kw: FakeRun(pg, rep, **kw), remember_place=boom)
+    assert r.ok and r.case_id == "1"

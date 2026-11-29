@@ -52,3 +52,39 @@ def test_unsure_or_broken_answers_give_nothing():
 def test_overview_falls_back_to_the_first_photo():
     over, dash = jev_colour.pick_photos([{"final_name": "Bonnet", "blob_path": "a"}, {"final_name": "Dashboard", "blob_path": "b"}])
     assert over["blob_path"] == "a" and dash["blob_path"] == "b"
+
+
+class OdoJev:
+    """Digit answers for 169199 (units first), then the yes/no check."""
+
+    def __init__(self, digits, check=0.95, conf=0.9):
+        self.digits, self.check, self.conf, self.calls = digits, check, conf, []
+
+    def ask(self, state, questions, **kw):
+        self.calls.append((state, questions, kw))
+        if "same" in questions:
+            return {"answers": {"same": {"noul": self.check}}}
+        ans = {f"d{i}": {"choice": self.digits[i] if i < len(self.digits) else "-", "confidence": self.conf} for i in range(jev_colour.ODO_DIGITS)}
+        return {"answers": ans}
+
+
+ODO_DESK = [{"id": 1, "final_name": "Odometer Reading", "blob_path": "b/odo.jpg"}, {"id": 2, "final_name": "Front View", "blob_path": "b/2.jpg"}]
+
+
+def test_dcd4004_the_odometer_is_read_from_the_dashboard_photo():
+    """Owner 2026-11-29: DCD4004 went in as 0 while the photo read 169,199 km."""
+    jev_colour._cache.clear()
+    j, asked = OdoJev(list("991961")), []
+    out = jev_colour.read(j, {"id": "o1", "desk": ODO_DESK}, lambda p: asked.append(p) or jpg(), want=("odometer",))
+    assert out == {"odometer": "169199"} and asked == ["b/odo.jpg"]
+    assert j.calls[1][0]["odometer"] == "169199"  # the whole reading is checked once more
+
+
+def test_an_unsure_or_unconfirmed_odometer_gives_nothing():
+    for kw in ({"check": 0.3}, {"conf": 0.4}):
+        jev_colour._cache.clear()
+        assert jev_colour.read(OdoJev(list("991961"), **kw), {"id": "o2", "desk": ODO_DESK}, lambda p: jpg(), want=("odometer",)) == {}
+    assert jev_colour.odo_from({f"d{i}": {"choice": c, "confidence": 0.9} for i, c in enumerate(["1", "-", "2", "-", "-", "-", "-"])}) is None
+    assert jev_colour.odo_from({f"d{i}": {"choice": "-" if i else "0", "confidence": 0.9} for i in range(7)}) is None  # 0 is no reading
+    jev_colour._cache.clear()
+    assert jev_colour.read(OdoJev(list("991961")), {"id": "o3", "desk": DESK}, lambda p: jpg(), want=("odometer",)) == {}  # no dashboard photo

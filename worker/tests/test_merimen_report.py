@@ -10,13 +10,13 @@ from test_create_spec import case_data
 from test_merimen_create import LOGGED_IN, browser  # noqa: F401  (fixture)
 
 TODAY = date(2026, 11, 27)
-WS = {"slot": 1, "name": "Bengkel Kereta Sinar Gemilang"}
+WS = {"slot": 1, "name": "Bengkel Kereta Sinar Gemilang (HQ)", "place": "Bengkel Kereta Sinar Gemilang, Kemaman"}
 NAMES = ["Rear Bumper", "Boot Lid", "Rear Panel", "Tail Lamp LH"]
 
 
 def report_case():
     d = case_data()
-    d["client_vehicle"].update(engine_no="k3ve123456", jpj_log_book_no="", colour="Silver")
+    d["client_vehicle"].update(engine_no="k3ve123456", jpj_log_book_no="", colour="Silver", odometer="169,199")
     d["client_vehicle"]["owner"].update(address="No 1 Jalan Satu", state="Pahang", city="Kuantan", postcode="25000", dob="", gender="")
     d["police"].update(report_datetime="2026-09-07 23:10", station="", loss_state="Pahang Darul Makmur", loss_city="Kuantan", loss_postcode="25050")
     d["at_fault"]["driver"] = {"name": "Ali Bin Abu", "nric": "900101-03-5531", "address": "Lot 2 Kg Dua", "phone": "+60 13-999 8888",
@@ -37,7 +37,31 @@ def test_report_json_follows_playbook_04():
     assert (c["dob"], c["gender"], c["state"]) == ("24/01/1977", "Female", "Pahang Darul Makmur")
     assert D["clmDriver"]["name"] == c["name"]  # no separate driver: the claimant drove
     v = D["veh"]
-    assert (v["eng"], v["jpjLogbook"], v["jpjReg"], v["cc"], v["odo"], v["labour"]) == ("K3VE123456", "-", "24/11/2015", "1495", "0", "5 DR HATCH")
+    assert (v["eng"], v["jpjLogbook"], v["jpjReg"], v["cc"], v["odo"], v["labour"]) == ("K3VE123456", "-", "24/11/2015", "1495", "169199", "5 DR HATCH")
+
+
+def test_dcd4004_owner_fixes_2026_11_29():
+    """Owner's DCD4004 review: insured address from the at-fault driver's police report, odometer from the photo, Inspected At = name + town."""
+    d = report_case()
+    d["at_fault"]["owner"] = {"name": "Ali Bin Abu", "nric": "900101-03-5531", "address": "CT-15-11 CAMBRIDGE TOWER, 63000 CYBERJAYA",
+                              "state": "Selangor", "city": "Cyberjaya", "postcode": "63000", "phone": "", "dob": "", "gender": ""}
+    D = build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)
+    for who in ("insured", "insDriver"):  # never the policy's Cyberjaya address
+        assert (D[who]["addr"], D[who]["city"], D[who]["postcode"]) == ("Lot 2 Kg Dua", "Kemaman", "24000")
+        assert D[who]["state"] == "Terengganu Darul Iman"
+    assert D["inspectAt"] == "Bengkel Kereta Sinar Gemilang, Kemaman"
+    assert not any("odometer" in g or "Inspected" in g for g in D["cityGuessed"])
+    # no driver address in the police report: the policy address is the fallback
+    d["at_fault"]["driver"].update(address="")
+    assert build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)["insured"]["city"] == "Cyberjaya"
+    # photo unreadable: 0, and the case says so; workshop town unknown: name without (HQ), and the case says so
+    d = report_case()
+    d["client_vehicle"]["odometer"] = ""
+    D = build_report(d, case_id="1", ext_id="2", workshop={"slot": 1, "name": "Bengkel Kereta Sinar Gemilang (HQ)"}, photo_names=NAMES, today=TODAY)
+    assert D["veh"]["odo"] == "0" and any(g.startswith("odometer 0") for g in D["cityGuessed"])
+    assert D["inspectAt"] == "Bengkel Kereta Sinar Gemilang" and any(g.startswith("Inspected At") for g in D["cityGuessed"])
+    D = build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, extras={"odometer": "169199"}, today=TODAY)
+    assert D["veh"]["odo"] == "169199"
 
 
 def test_report_stops_instead_of_guessing():

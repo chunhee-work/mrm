@@ -13,11 +13,13 @@ ROOT = Path(__file__).resolve().parents[2]
 class Fake:
     """Records every call. `held` = the captions Merimen has (None = could not read)."""
 
-    def __init__(self, held=None, verify=None):
+    def __init__(self, held=None, verify=None, land=None):
         self.held = held
         self.calls: list[str] = []
         self._verify = verify
         self.after_write = lambda: None
+        # what an upload leaves in Merimen: land(plan) -> the names that arrive (default: all, in order)
+        self.land = land if land is not None else (lambda plan: [p["name"] for p in plan])
 
     def labels(self, case):
         self.calls.append("labels")
@@ -25,6 +27,8 @@ class Fake:
 
     def upload(self, case, plan, chunks):
         self.calls.append(f"upload:{len(plan)}:{len(chunks)}")
+        if self.held is not None:
+            self.held.extend(self.land(plan))
         self.after_write()
 
     def relabel(self, case, mapping):
@@ -103,15 +107,61 @@ def test_phase_a_unreadable_merimen_writes_nothing():
 
 
 def test_phase_a_retries_dropped_photos_then_gives_up_for_a_hand_fix():
-    state = {"n": 0}
-
     def v(plan):
-        state["n"] += 1
         return {"count": 2, "mismatch": 0, "missing": [2]}
 
-    m = Fake(held=[], verify=v)
+    m = Fake(held=[], verify=v, land=lambda plan: [p["name"] for p in plan][:2] if len(plan) == 3 else [])
     rep = ps.phase_a({}, THREE, writes=True, merimen=m)
     assert m.writes == ["upload:3:1", "upload:1:1", "upload:1:1"] and rep.code == "hand_fix"
+
+
+def compare_fake(m):
+    from autopilot_worker.merimen_photos import compare
+
+    return lambda plan: compare([p["name"] for p in plan], list(m.held))
+
+
+def test_dcd4004_a_retry_resumes_from_what_merimen_holds_and_never_sends_a_photo_twice():
+    """Owner 2026-11-29: 3 upload rounds put 7 photos up twice (85 for 78). Each retry must read Merimen and send only what is not there."""
+    many = rows(*[(i, f"{i}.jpg", f"Item {i}", None) for i in range(1, 79)])
+    first = {"n": 0}
+
+    def land(plan):  # the first round stops after 42 photos; later rounds land in full
+        first["n"] += 1
+        names = [p["name"] for p in plan]
+        return names[:42] if first["n"] == 1 else names
+
+    m = Fake(held=[], land=land)
+    m._verify = compare_fake(m)
+    rep = ps.phase_a({}, many, writes=True, merimen=m)
+    assert m.writes == ["upload:78:4", "upload:36:2"] and rep.ok
+    assert len(m.held) == 78 and len(set(m.held)) == 78  # count = local files, no copy
+
+
+def test_a_retry_with_photos_out_of_order_sends_only_the_missing_unique_ones():
+    plan = a_plan(THREE)
+    assert ps.still_to_send(plan, ["Bonnet", "Front Bumper"]) == [plan[2]]
+    assert ps.still_to_send(plan, ["Front Bumper"]) == plan[1:]
+    assert ps.still_to_send(plan, ["Front Bumper", "Front Bumper"]) is None  # a photo already there twice: a person looks
+    assert ps.still_to_send(plan, ["Front Bumper", "Bonnet", "Grille", "Grille"]) is None  # more than the plan
+    assert ps.still_to_send(plan, ["Front Bumper", "Bonnet", "Grille"]) == []
+    two = [{"id": 1, "name": "Door Front Lock RH"}, {"id": 2, "name": "Door Front Lock RH"}, {"id": 3, "name": "Bonnet"}]
+    assert ps.still_to_send(two, ["Bonnet", "Door Front Lock RH"]) is None  # which of the two same-name photos is missing is never guessed
+
+
+def test_a_list_still_landing_is_read_until_it_settles():
+    class Moving(Fake):
+        def labels(self, case):
+            self.calls.append("labels")
+            out = list(self.held)
+            if "upload:3:1" in self.calls and len(self.held) < 3:
+                self.held.append(["Front Bumper", "Bonnet", "Grille"][len(self.held)])  # a late photo lands between reads
+            return out
+
+    m = Moving(held=[], land=lambda plan: [])
+    m._verify = compare_fake(m)
+    rep = ps.phase_a({}, THREE, writes=True, merimen=m)
+    assert m.writes == ["upload:3:1"] and rep.ok  # no second copy of the photos that were still landing
 
 
 def test_phase_a_guard_false_stops_before_the_upload():

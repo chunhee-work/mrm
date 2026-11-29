@@ -23,9 +23,11 @@ from .pipeline import DriveResult
 RETRY = {"not_logged_in", "form_not_open", "form_error", "workshop_changed"}
 
 
-def run_create_step(case: dict, *, profile, workshop, page_for, live: bool, progress=None, factory=MerimenCreate, record=None, marks=None) -> DriveResult:
+def run_create_step(case: dict, *, profile, workshop, page_for, live: bool, progress=None, factory=MerimenCreate, record=None, marks=None,
+                    remember_place=None) -> DriveResult:
     """`profile()` -> {"manager","adjuster",...} or None. `workshop(lock)` -> {"slot","name"} or None. `page_for(org_id)` -> the Merimen tab or None.
-    `marks` -> the object from PgRepo.create_marks (pressed / press / clear), or None."""
+    `marks` -> the object from PgRepo.create_marks (pressed / press / clear), or None. `remember_place(text)` stores the workshop's
+    "<name>, <town>" from the Lookup row for the Adjuster Report's "Inspected At" (best effort: a failure never stops the case)."""
     if case.get("merimen_caseid"):  # dry run too: there is nothing to fill for a case that exists
         return DriveResult(ok=True, case_id=case["merimen_caseid"], partial=True, line="check by hand: the manager and adjuster, and the claimant insurer and policy")
     if live and marks is not None and marks.pressed():
@@ -81,6 +83,11 @@ def run_create_step(case: dict, *, profile, workshop, page_for, live: bool, prog
     if rep.cleared and marks is not None:
         marks.clear()  # Merimen made no case: a retry is safe again
     if rep.case_id:
+        if rep.workshop_place and remember_place:
+            try:
+                remember_place(rep.workshop_place)
+            except Exception:  # noqa: BLE001  (the report then says "check by hand: Inspected At")
+                pass
         if progress:
             progress("create_case")
         minutes = f"{(time.monotonic() - started) / 60:.2f}"

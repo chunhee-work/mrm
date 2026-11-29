@@ -254,30 +254,72 @@ def _checked(check: dict) -> dict:
     return check
 
 
+def still_to_send(plan: list[dict], have: list[str]) -> list[dict] | None:
+    """The planned photos Merimen does NOT hold yet, from the captions it holds now (owner 2026-11-29, DCD4004: 7 photos went up twice).
+    The normal case: Merimen holds the first k photos in order -> exactly plan[k:] (resume from that index). Captions in another order:
+    each name whose count is short, but only when that name appears once in the plan (two photos with the same name cannot be told
+    apart, so that is never guessed). None = stop for a person: more photos than the plan, a caption the plan does not have, a name
+    held more often than planned (a photo already stored twice), or a short name that appears more than once."""
+    from collections import Counter
+
+    names = [p["name"] for p in plan]
+    if len(have) > len(plan):
+        return None
+    if have == names[:len(have)]:
+        return plan[len(have):]
+    need, got = Counter(names), Counter(have)
+    if any(got[n] > need[n] for n in got):
+        return None
+    short = {n for n in need if got[n] < need[n]}
+    if any(need[n] > 1 for n in short):
+        return None
+    return [p for p in plan if p["name"] in short]
+
+
+def _settled(merimen: MerimenPhotos, case: dict) -> list[str] | None:
+    """Merimen's captions once the list stops moving: two reads in a row that agree (an upload that was still landing reads short and a
+    retry from that would send photos twice). None when it cannot be read or never settles in 3 tries."""
+    last = merimen.labels(case)
+    for _ in range(3):
+        if last is None:
+            return None
+        now = merimen.labels(case)
+        if now == last:
+            return now
+        last = now
+    return None
+
+
 def _upload(rep: PhotoReport, case: dict, plan: list[dict], merimen: MerimenPhotos, guard: Guard, start: int = 0) -> PhotoReport:
     """`start`: the first `start` photos of the plan are already in Merimen in order (prefix_done); only the rest goes up, the whole
-    list is verified."""
+    list is verified.
+
+    A retry (photos Merimen dropped) never works from where the last upload SHOULD have got to: it reads Merimen again (until two reads
+    agree), sends only `still_to_send` and stops for a person when that is unclear. After the last round the photo count must equal the
+    number of planned files (owner 2026-11-29, DCD4004: 85 photos for 78 files after two blind retries)."""
     if not guard():
         rep.snapshot = None
         rep.action, rep.upload, rep.note, rep.code = "refused", 0, "the case changed before the upload", "undone"
         return rep
     rest = plan[start:]
     merimen.upload(case, rest, chunked(rest))
-    check = _checked(merimen.verify(case, plan))
-    for _ in range(2):  # dropped photos: upload the missing positions again (playbook 06, up to 2 rounds)
-        miss = check.get("missing") or []
-        if not miss:
+    for _ in range(2):  # dropped photos: send the ones Merimen does not hold (playbook 06, up to 2 rounds)
+        have = _settled(merimen, case)
+        if have is None:
+            break  # the check below reads again and stops for a person
+        todo = still_to_send(plan, have)
+        if not todo:  # all there (or unclear: the check below decides)
             break
         if not guard():
             rep.snapshot = None
             rep.action, rep.note, rep.code = "refused", "the case changed during the upload", "undone"
             return rep
-        part = [plan[i] for i in miss if 0 <= i < len(plan)]
-        merimen.upload(case, part, chunked(part))
-        check = _checked(merimen.verify(case, plan))
+        merimen.upload(case, todo, chunked(todo))
+    check = _checked(merimen.verify(case, plan))
     if check.get("count") != len(plan) or check.get("mismatch"):
         rep.action, rep.code, rep.snapshot = "refused", "hand_fix", None
-        rep.note = f"after the upload Merimen has {check.get('count')} photos and {check.get('mismatch')} mismatches (plan {len(plan)})"
+        extra = " (more photos than files: some are there twice, delete the copies)" if (check.get("count") or 0) > len(plan) else ""
+        rep.note = f"after the upload Merimen has {check.get('count')} photos and {check.get('mismatch')} mismatches (plan {len(plan)}){extra}"
     return rep
 
 

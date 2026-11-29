@@ -1,10 +1,15 @@
 """Car colour for the Adjuster Report, read by Jev from one of the case's own photos.
 
 Owner decision 2026-11-27 (option A: the reader extracts the report fields from documents AND photos, extra AI cost accepted; playbook 04:
-the colour is what the photo shows). ONE overview photo per case is sent. The odometer stays 0 (playbook 04: unreadable -> 0): Jev here answers choices and
-probabilities, not free numbers. Results are
-kept for this process so repeated dry runs do not pay again. Any error, a low confidence or Jev being off returns nothing: the report
-then stops at `colour_unknown` for a person, never a guessed colour."""
+the colour is what the photo shows). ONE overview photo per case is sent.
+
+Odometer (owner 2026-11-29, DCD4004 was left at 0 while the dashboard photo read 169,199 km): the dashboard photo is sent too. Jev answers
+choices, not free numbers, so it is asked digit by digit (one choice per position, counted from the right), then asked once more whether
+the photo shows exactly that total. Only a reading that passes both is used; anything else leaves the odometer out (the report then puts
+0 and says "check by hand", playbook 04: 0 only when it is really unreadable).
+
+Results are kept for this process so repeated dry runs do not pay again. Any error, a low confidence or Jev being off returns nothing for that
+field: the report then stops at `colour_unknown` for a person, never a guessed colour."""
 
 from __future__ import annotations
 
@@ -17,6 +22,9 @@ from .jev import Jev
 
 MODEL = "jev-preview"  # image questions need the preview model (same as jev_pages)
 MIN_CONF = 0.6
+ODO_CONF = 0.6  # each digit
+ODO_CHECK = 0.8  # the yes/no check of the whole reading
+ODO_DIGITS = 7  # 9,999,999 km is more than any car; positions with no digit answer "-"
 MAX_SIDE = 1600
 COLOURS = {c: f"The car body is {c.lower()}." for c in (
     "White", "Black", "Silver", "Grey", "Red", "Maroon", "Blue", "Green", "Brown", "Gold", "Beige", "Yellow", "Orange", "Purple")}
@@ -36,6 +44,48 @@ def pick_photos(desk: list[dict]) -> tuple[dict | None, dict | None]:
     return over, dash
 
 
+_POS = ("units", "tens", "hundreds", "thousands", "ten-thousands", "hundred-thousands", "millions")
+DIGITS = {str(n): f"The digit is {n}." for n in range(10)} | {"-": "There is no digit at this position (the reading is shorter)."}
+
+
+def odo_questions() -> dict:
+    return {f"d{i}": {"type": "choice", "criteria": DIGITS, "instructions": (
+        "`photo` shows a car's instrument cluster. Find the TOTAL odometer reading (ODO, in km), not the trip meter (TRIP A / TRIP B), "
+        f"not the speed, rpm, fuel or clock. What is its {_POS[i]} digit (position {i + 1} from the right)?")} for i in range(ODO_DIGITS)}
+
+
+def odo_from(ans: dict) -> str | None:
+    """The reading from the digit answers, or None when a digit is unsure or the digits do not make one number."""
+    got = []
+    for i in range(ODO_DIGITS):
+        a = (ans or {}).get(f"d{i}") or {}
+        c = a.get("choice")
+        if c not in DIGITS or not isinstance(a.get("confidence"), (int, float)) or a["confidence"] < ODO_CONF:
+            return None
+        got.append(c)
+    n = 0
+    while n < len(got) and got[n] != "-":
+        n += 1
+    if n == 0 or any(c != "-" for c in got[n:]):  # no units digit, or a digit after a gap
+        return None
+    num = "".join(reversed(got[:n])).lstrip("0")
+    return num or None  # a reading of 0 is no reading
+
+
+def read_odometer(jev: Jev, raw: bytes, cid: str) -> str | None:
+    ref, assets = _asset(_small_jpg(raw))
+    num = odo_from(jev.ask({"photo": ref}, odo_questions(), purpose="photo_odometer", case_id=cid or None, assets=assets, model=MODEL).get("answers") or {})
+    if not num:
+        return None
+    q = {"same": {"type": "noul", "instructions": (
+        "Does `photo` show a TOTAL odometer (ODO) reading of exactly `odometer` km? A trip meter (TRIP A / B) does not count. "
+        "Thousands separators do not matter; any other digit that differs means no.")}}
+    a = (jev.ask({"photo": ref, "odometer": num}, q, purpose="photo_odometer_check", case_id=cid or None, assets=assets, model=MODEL)
+         .get("answers") or {}).get("same") or {}
+    p = a.get("noul") if isinstance(a, dict) else None
+    return num if isinstance(p, (int, float)) and not isinstance(p, bool) and p >= ODO_CHECK else None
+
+
 def _small_jpg(raw: bytes) -> bytes:
     from PIL import Image
 
@@ -52,17 +102,26 @@ def _asset(jpg: bytes) -> tuple[str, dict]:
     return ref, {ref: {"type": "image", "format": "jpg", "data_base64": base64.b64encode(jpg).decode()}}
 
 
-def read(jev: Jev | None, case: dict, fetch) -> dict:
-    """{"colour": "Silver"} when read with confidence; {} otherwise."""
+def read(jev: Jev | None, case: dict, fetch, *, want: tuple[str, ...] = ("colour", "odometer")) -> dict:
+    """{"colour": "Silver", "odometer": "169199"}: each field only when read with confidence (and asked for in `want`)."""
     cid = str(case.get("id") or "")
-    if cid in _cache:
-        return _cache[cid]
+    key = cid + "|" + ",".join(want)
+    if cid and key in _cache:
+        return _cache[key]
     if jev is None:
         return {}
-    over, _dash = pick_photos(case.get("desk") or [])
+    over, dash = pick_photos(case.get("desk") or [])
     out: dict = {}
     try:
-        if over:
+        if dash and "odometer" in want:
+            raw = fetch(dash["blob_path"])
+            num = read_odometer(jev, raw, cid) if raw else None
+            if num:
+                out["odometer"] = num
+    except Exception:  # noqa: BLE001  (the odometer then goes in as 0 with "check by hand"; the colour is still read)
+        pass
+    try:
+        if over and "colour" in want:
             raw = fetch(over["blob_path"])
             if raw:
                 ref, assets = _asset(_small_jpg(raw))
@@ -75,5 +134,5 @@ def read(jev: Jev | None, case: dict, fetch) -> dict:
     except Exception:  # noqa: BLE001  (nothing here may stop a case: the report then stops at colour_unknown for a person)
         return out
     if cid:
-        _cache[cid] = out
+        _cache[key] = out
     return out

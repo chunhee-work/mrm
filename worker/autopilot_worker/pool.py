@@ -133,7 +133,7 @@ class JobPool:
 # neither list, so a new one is always classified. SHARED: thread-safe, one for all slots. PER_JOB: set again by run_job /
 # handle_job for every job on the slot's own copy, so two jobs never see each other's.
 SHARED = frozenset({"script", "page_for", "jev", "step2_reviewer", "fetch_bytes"})
-PER_JOB = frozenset({"case", "progress", "profile", "marks", "record", "workshop", "guard", "relogin_ready"})
+PER_JOB = frozenset({"case", "progress", "profile", "marks", "record", "workshop", "guard", "relogin_ready", "remember_place", "workshop_place"})
 
 
 def slot_driver(base):

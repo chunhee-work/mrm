@@ -29,6 +29,7 @@ Side mapping: INSURED / Insured Driver = the AT-FAULT party; CLAIMANT = OUR clie
 ## Header (Adjuster's Claim Reference)
 - `sleFILENO` Adj File Ref No (from JSON `adjFile`); `sleASGMT` Assignment Date = today; `sleINSPECT` = today; 2nd/3rd inspection blank. [merimen-adjuster-report-fields] [merimen-batch-workflow]
 - `mleINSPECTAT` Inspected At = workshop name + address — never leave empty. [merimen-adjuster-report-fields]
+- **Name AND town, never the name alone (owner 2026-11-29, DCD4004 had only "Bengkel Kereta Sinar Gemilang (HQ)"):** e.g. "Bengkel Kereta Sinar Gemilang, Kemaman". Worker: the create step keeps the Lookup row it picked ("Motor Repairer - <name> - <town>") as a `workshop_place` timeline row; the report uses it. Without it: the name without "(HQ)" and "check by hand: Inspected At". `report_spec.inspect_at_of`.
 - `sleRESERVE` Recmd'ed Reserve = 10,000.00. [merimen-adjuster-report-fields]
 - Manager/Adjuster as in 02; Clerical blank. [merimen-adjuster-report-fields]
 
@@ -51,6 +52,7 @@ Side mapping: INSURED / Insured Driver = the AT-FAULT party; CLAIMANT = OUR clie
 ## Every party (Insured, Insured Driver, Claimant, Claimant Driver)
 - Name + NRIC + DOB + Gender (EXACT match: "Male" substring-hits "Female") + Address1 + State → City → Postcode. [merimen-adjuster-report-fields] [merimen-az-progress]
 - INSURED Address 1 is required (`sleIAddr1` + state/city/postcode): use the at-fault party's address (same as insured driver). [merimen-adjuster-report-fields]
+- **Insured AND Insured Driver = the address in the at-fault DRIVER's police report, never the policy address (owner 2026-11-29, DCD4004: Cyberjaya from the policy was wrong; the police report said LOT 20673K TAMAN PERMINT PERDANA KG BATIN SEBERANG TAKIR, 21300 Kuala Terengganu, Terengganu).** The policy address is only the fallback when that police report gives none. Worker: `report_spec.build_report`; reader: `at_fault.driver` = their own police report.
 - Marital = Unknown (`ddlbIMARITAL`, `ddlbDMARITAL`, `ddlbCLMMARITAL`, claimant-driver). [merimen-adjuster-report-fields]
 - Mobile phone for every party, from the police reports: prefix + number (`sleIPhone1pref`/`sleIPhone1`, `sleDPhone1pref`/`sleDPhone1`, `sleCLMPhone1pref`/`sleCLMPhone1`, `sleCMDPhone1pref`); claimant phone as fallback. [merimen-adjuster-report-fields] [merimen-az-progress]
 - Phone prefix values differ ("012" vs "6012-" on Allianz) → match by text with `^6?0?<digits without leading 0>-?$`. [merimen-pink-required-fields] [merimen-session-timeout-workflow]
@@ -74,6 +76,7 @@ Side mapping: INSURED / Insured Driver = the AT-FAULT party; CLAIMANT = OUR clie
 - Colour `ddlbCOLORID` = what the photo shows. [merimen-missing-photo-data-rules]
 - Worker (owner 2026-11-27): Jev reads the colour from ONE overview photo of the case; an unsure answer stops the report at `colour_unknown` for a person, never a guessed colour.
 - Odometer `sleODO` from the dashboard photo; unreadable → 0; units km. [merimen-missing-photo-data-rules] [merimen-az-progress]
+- **0 ONLY when the photo is really unreadable (owner 2026-11-29, DCD4004 was 0 while the photo read 169,199 km).** Worker: Jev reads the total (ODO, not TRIP) digit by digit from the "Odometer Reading" / dashboard photo, then confirms the whole number once; only a confirmed reading is used, else 0 + "check by hand: odometer". `jev_colour.read_odometer`.
 - Road Tax expiry `sleRoadTax` from the road-tax disc photo. [merimen-adjuster-report-fields]
 - `cbxFLAGS` (Air Cond / Wing Mirror / Clock / Radio / Seat Belts / Lamps) ticked. [merimen-adjuster-report-fields]
 

@@ -132,6 +132,18 @@ def labour_from_model(model: str) -> str | None:
     return None
 
 
+def inspect_at_of(workshop: dict) -> str:
+    """playbook 04: Inspected At = the workshop's name AND address, e.g. "Bengkel Kereta Sinar Gemilang, Kemaman" (owner 2026-11-29, DCD4004 had
+    only "Bengkel Kereta Sinar Gemilang (HQ)"). From an address stored with the workshop, else the name + town Merimen's Lookup row showed
+    when the case was made (`place`), else the name alone without a "(HQ)" tag (the report then says "check by hand")."""
+    name, addr, place = _s(workshop.get("name")), _s(workshop.get("address")), _s(workshop.get("place"))
+    if addr:
+        return f"{name}, {addr}"
+    if place:
+        return place
+    return re.sub(r"\s*\((?:hq|head office|ho)\)\s*$", "", name, flags=re.I).strip() or name
+
+
 def _person(p: dict | None, today: date) -> dict:
     p = p or {}
     nric = _s(p.get("nric"))
@@ -174,7 +186,13 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     clm_driver = _person(d.get("client_driver"), today) if _s((d.get("client_driver") or {}).get("name")) else dict(claimant)
     ins_driver = _person(drv, today)
     insured = _person(own, today)
-    for k in ("addr", "state", "city", "postcode"):  # playbook 04: the insured's address = the at-fault party's (same as the insured driver)
+    # playbook 04 (owner 2026-11-29, DCD4004): the Insured AND the Insured Driver take the address of the at-fault DRIVER's police report,
+    # never the policy's address (that one was Cyberjaya, the police report said Kuala Terengganu). The owner's (policy) address is only
+    # the fallback when the driver's report gave none.
+    if ins_driver["addr"] not in ("", "-"):
+        for k in ("addr", "state", "city", "postcode", "cityGuessed", "pcGuessed"):
+            insured[k] = ins_driver[k]
+    for k in ("addr", "state", "city", "postcode"):
         if insured[k] in ("", "-"):
             insured[k] = ins_driver[k]
             if k == "city":
@@ -220,7 +238,9 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     colour = _s(ex.get("colour")) or _s(veh.get("colour"))
     if not colour:
         raise SpecError("colour_unknown", "the car colour comes from the photos and is not stored yet")
-    odo = re.sub(r"[^0-9]", "", _s(str(ex.get("odometer") or veh.get("odometer") or "")))  # playbook 04: unreadable -> 0
+    odo = re.sub(r"[^0-9]", "", _s(str(ex.get("odometer") or veh.get("odometer") or ""))).lstrip("0")
+    if not odo:  # playbook 04: 0 ONLY when the dashboard photo is really unreadable, and then a person looks (owner 2026-11-29, DCD4004)
+        guessed.append("odometer 0 (the dashboard photo could not be read)")
     pol = af.get("policy") or {}
     coid = (insurer_of(_s(pol.get("insurer"))) or ("", ""))[1]
     takaful_my = coid == "72"
@@ -234,9 +254,12 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     station = _s(police.get("station"))
     town = re.sub(r"^TRAFIK", "", (re.match(r"([A-Z ]+?)/", _s(police.get("report_no")).upper().replace(" ", "")) or ["", ""])[1] or "")
     year = (re.search(r"(?:19|20)\d{2}", _s(veh.get("year_body"))) or [(date_dmy(_s(veh.get("registration_date"))) or "")[-4:]])[0]
+    inspect_at = inspect_at_of(workshop)
+    if "," not in inspect_at:
+        guessed.append("Inspected At: add the workshop's town (Merimen's workshop list was not read)")
     out = {
         "cid": str(case_id), "extid": str(ext_id), "TL": "Yes" if d.get("total_loss") else "No", "adjFile": f"EXT/{case_id}/TP",
-        "reserve": "10000.00", "repdays": "25", "inspectAt": _s(workshop.get("name")) + (f", {_s(workshop.get('address'))}" if _s(workshop.get("address")) else ""),
+        "reserve": "10000.00", "repdays": "25", "inspectAt": inspect_at,
         "police": _s(police.get("report_no")).replace(" ", "").upper(),
         "policeDate": date_dmy(rep_dt) or date_dmy(_s(police.get("accident_datetime"))) or "",
         "policeTimeBand": band,
