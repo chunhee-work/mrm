@@ -1,0 +1,159 @@
+"""One website case laid out as a Mac batch folder, so the owner's batch scripts run on it unchanged (plan egm-mac §1, owner 2026-11-29:
+"the worker runs the Mac scripts, not a rewritten workflow").
+
+<root>/<case id>/            the batch folder (one case = one batch: a batch-level stop never touches another case)
+  <PLATE>/<file>              the case's PDFs and the original photos (desk `src_name`), as intake.py lays them out
+  data/<PLATE>.json           {"case": createpar2 fields, "report": reportpar fields, "missing": [], "notes": []}: what the Mac's
+                              step-1 agents write by hand (playbook 01 / tools/mrm-bot/README.md); here it comes from the site's own
+                              read of the documents (`cases.case_data`) through the same rules the worker already holds
+  report/rows_<PLATE>.json    the naming desk in the shape photos.py/case_report.py writes (so phase_a skips its photo model)
+  db/names|orders|extras/     the desk's edits in the shape the 照片命名台 dump has (naming.py final reads it in Phase B)
+  meta.json, ids.txt          what phase_a writes on the Mac; ids.txt only once the Merimen case exists
+
+Nothing here touches Merimen. A field the bundle lacks raises SpecError like the worker's own steps, so the case waits for the
+document that holds it (create_spec.pending_doc)."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+
+from .create_spec import SpecError, Spec, build_spec
+from .report_spec import build_report, resolve_impact
+
+_TIME = re.compile(r"\b(\d{1,2}):(\d{2})\b")
+
+
+def _s(v) -> str:
+    return re.sub(r"\s+", " ", v).strip() if isinstance(v, str) else ""
+
+
+def workshop_keys(name: str) -> tuple[str, str]:
+    """(Lookup keyword, row match) for createpar2_sinar.mjs. The keyword is typed into the Lookup filter, which matches from the start
+    of the name, so the first three words; the match must hit exactly the user's workshop row, so the whole name (playbook 02:
+    plain "Extreme" picked another workshop)."""
+    words = _s(name).split()
+    return " ".join(words[:3]).lower(), " ".join(words)
+
+
+def side_of(impact: str, photo_names: list[str]) -> str:
+    """`side` as the Mac's step-1 agents write it: right-side / left-side when the damage photos name one side more (RH / LH), else
+    `side` (narrpar.mjs then writes "side portion"). Front and rear stay as they are."""
+    if impact != "side":
+        return impact
+    rh = sum(1 for n in photo_names if re.search(r"\bRH\b|\bright\b", n or "", re.I))
+    lh = sum(1 for n in photo_names if re.search(r"\bLH\b|\bleft\b", n or "", re.I))
+    return "right-side" if rh > lh else "left-side" if lh > rh else "side"
+
+
+def case_part(spec: Spec, case_data: dict, impact: str) -> dict:
+    """The `case` block createpar2_sinar.mjs and phase_a.py read (keys: playbook 02 line 4, tools/mrm-bot/README.md)."""
+    af = (case_data or {}).get("at_fault") or {}
+    drv, own = af.get("driver") or {}, af.get("owner") or {}
+    police = (case_data or {}).get("police") or {}
+    t = _TIME.search(_s(police.get("accident_datetime")))
+    kw, match = workshop_keys(spec.workshop_name)
+    addr = lambda p, d: {f"{p}Addr": _s(d.get("address")), f"{p}State": _s(d.get("state")), f"{p}City": _s(d.get("city")),  # noqa: E731
+                         f"{p}Postcode": _s(str(d.get("postcode") or ""))}
+    return {
+        "insCOID": spec.ins_coid, "insName": spec.insurer, "branchMatch": spec.branch_match, "polcover": spec.polcover,
+        "insVehClass": "Private/Company",
+        "acc": {"date": spec.acc_date, "time": spec.acc_hour or (f"{int(t.group(1)):02d}" if t else ""), "impact": impact},
+        "client": {"name": spec.client.get("name", ""), "nric": spec.client.get("nric", ""), "isCompany": bool(spec.client.get("is_company")),
+                   "phone": spec.client.get("phone", ""), "insCOID": spec.client.get("ins_coid", ""), "policy": spec.client.get("policy", ""),
+                   "insName": _s(((case_data or {}).get("client_policy") or {}).get("insurer"))},
+        "veh": {"make": spec.veh.get("make", ""), "rcModel": spec.veh.get("rc_model", ""), "cc": spec.veh.get("cc", ""),
+                "body": spec.veh.get("body", ""), "transmission": spec.veh.get("transmission", ""), "year": spec.veh.get("year", ""),
+                "chassis": spec.veh.get("chassis", ""), "regDate": spec.veh.get("reg_date", ""), "odo": ""},
+        "atfault": {"plate": spec.atfault.get("plate", ""), "policy": spec.atfault.get("policy", ""), "from": spec.atfault.get("from", ""),
+                    "to": spec.atfault.get("to", ""), "isCoverNote": bool(spec.atfault.get("is_cover_note")),
+                    "ownerName": _s(own.get("name")) or spec.atfault.get("owner_name", ""), "ownerNric": _s(own.get("nric")),
+                    "ownerIsCompany": bool(spec.atfault.get("owner_is_company")),
+                    "driverName": _s(drv.get("name")), "driverNric": _s(drv.get("nric")), **addr("driver", drv), **addr("owner", own)},
+        "workshopKeyword": kw, "workshopMatch": match,
+    }
+
+
+def report_part(case_data: dict, *, workshop: dict, photo_names: list[str], extras: dict | None, at_fault_plate: str) -> dict:
+    """The `report` block reportpar / disclabourpar / narrpar read. `cid`, `extid` and `adjFile` are set by phase_a.py itself once the
+    case exists (step 5), so the placeholders here never reach Merimen."""
+    r = build_report(case_data, case_id="0", ext_id="0", workshop=workshop, photo_names=photo_names, extras=extras)
+    for k in ("cid", "extid", "adjFile"):
+        r.pop(k, None)
+    veh = r.get("veh") or {}
+    if "labour" in veh:  # reportpar.mjs reads the labour type as veh.body (ddlbLABTYPE)
+        veh["body"] = veh.pop("labour")
+    r["afplate"] = at_fault_plate
+    r["tpKind"] = "m/cycle" if r.get("collType") == "Motor Cycle" else "m/car"  # narrpar: "a third party m/cycle reg. no. …"
+    return r
+
+
+def data_json(case: dict, *, profile: dict, workshop: dict, photo_names: list[str], extras: dict | None = None) -> dict:
+    """data/<PLATE>.json for one case. Raises SpecError (missing_data, insurer_unknown, ...) like the worker's create step."""
+    cd = case.get("case_data") or {}
+    plate = _s(case.get("plate")).upper().replace(" ", "")
+    spec = build_spec(cd, plate, profile, workshop)
+    impact, impact_note = resolve_impact(cd, photo_names, extras)
+    impact = side_of(impact, photo_names)
+    rep = report_part(cd, workshop=workshop, photo_names=photo_names, extras=extras, at_fault_plate=spec.atfault.get("plate", ""))
+    rep["impact"] = impact
+    c = case_part(spec, cd, impact)
+    c["veh"]["odo"] = _s(str((rep.get("veh") or {}).get("odo") or ""))
+    notes = list(spec.warnings) + [n for n in rep.get("cityGuessed") or [] if n] + ([impact_note] if impact_note else [])
+    return {"case": c, "report": rep, "missing": [], "notes": list(dict.fromkeys(notes))}
+
+
+def desk_layout(plate: str, desk: list[dict], extras: list | None = None) -> tuple[list[dict], dict, dict, list[str]]:
+    """(rows_<PLATE>.json, names {n: final name the user changed}, order [n, ...], extras) from the desk rows.
+
+    `n` is fixed by the photo's id (the order the photos arrived), so Phase A and Phase B number a photo the same way even after the
+    user reordered the desk; the desk's current order is written as the user's order. The model's name is the row's name (what
+    Phase A uploads); a final name that differs is a user edit (what Phase B relabels to)."""
+    rows = [r for r in desk or [] if r.get("src_name")]
+    by_id = sorted(rows, key=lambda r: (str(r.get("id") or "")))
+    num = {id(r): k for k, r in enumerate(by_id, 1)}
+    out = [{"n": num[id(r)], "name": r.get("model_name") or r.get("final_name") or "", "conf": 1.0, "how": "desk",
+            "src": r["src_name"], "img": ""} for r in by_id]
+    names = {num[id(r)]: r["final_name"] for r in by_id if r.get("final_name") and r["final_name"] != (r.get("model_name") or r["final_name"])}
+    order = [num[id(r)] for r in rows]  # the desk rows come in the user's order (ORDER BY position)
+    ex = sorted({_s(x.get("name") if isinstance(x, dict) else x) for x in extras or []} - {""})
+    return out, names, order, ex
+
+
+def write_batch(root: str, case: dict, data: dict, *, desk: list[dict], files: list[tuple[str, bytes]], photos: dict[str, bytes],
+                extras: list | None = None, ids: tuple[str, str] | None = None, model_text: str = "") -> str:
+    """Write the batch folder; returns its path. `files` = [(file name, bytes)] of the PDFs; `photos` = {src_name: bytes}."""
+    plate = _s(case.get("plate")).upper().replace(" ", "")
+    b = os.path.join(root, str(case["id"]))
+    for d in (plate, "data", "report", "db/names", "db/orders", "db/extras"):
+        os.makedirs(os.path.join(b, d), exist_ok=True)
+    for name, raw in list(files) + list(photos.items()):
+        safe = os.path.basename(name)
+        if safe and raw:
+            with open(os.path.join(b, plate, safe), "wb") as f:
+                f.write(raw)
+    _dump(os.path.join(b, "data", f"{plate}.json"), data)
+    rows, names, order, ex = desk_layout(plate, desk, extras)
+    _dump(os.path.join(b, "report", f"rows_{plate}.json"), rows)
+    for n, nm in names.items():
+        _dump(os.path.join(b, "db", "names", f"{plate}-{n:02d}.json"), {"case": plate, "n": n, "name": nm})
+    _dump(os.path.join(b, "db", "orders", f"{plate}.json"), {"case": plate, "order": order})
+    open(os.path.join(b, "db", "orders", ".listed"), "w").close()  # naming.py final refuses to run without it (both collections dumped)
+    for i, nm in enumerate(ex, 1):
+        _dump(os.path.join(b, "db", "extras", f"{plate}-{i:02d}.json"), {"case": plate, "name": nm})
+    meta = os.path.join(b, "meta.json")
+    if model_text or not os.path.exists(meta):
+        _dump(meta, {plate: model_text or data["case"]["veh"].get("rcModel", "")})
+    if ids:
+        with open(os.path.join(b, "ids.txt"), "w") as f:
+            f.write(f"{plate} {ids[0]} {ids[1]}\n")
+    return b
+
+
+def _dump(path: str, obj) -> None:
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=1)
+
+
+__all__ = ["SpecError", "case_part", "data_json", "desk_layout", "report_part", "workshop_keys", "write_batch"]
