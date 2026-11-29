@@ -81,7 +81,11 @@ def write_private(path: str, data: bytes) -> None:
 RETRY_WAITS = (3, 10)  # a passing network blip on the worker box (seen 2026-11-28: one URLError failed a whole Phase A)
 
 
-def fetch_private(target: str, req_url: str, headers: dict, *, opener=None, timeout: float = 60, waits=RETRY_WAITS, sleep=time.sleep) -> str:
+from .deadline import within  # noqa: E402
+
+
+def fetch_private(target: str, req_url: str, headers: dict, *, opener=None, timeout: float = 60, waits=RETRY_WAITS, sleep=time.sleep,
+                  deadline: float | None = None) -> str:
     """One Blob file to `target`. A file already there (a former try of the same job) is used as it is. A failed read is tried
     again after each wait in `waits`; the last failure is raised."""
     if os.path.isfile(target) and os.path.getsize(target) > 0:
@@ -89,12 +93,16 @@ def fetch_private(target: str, req_url: str, headers: dict, *, opener=None, time
     import urllib.request
 
     open_url = opener or urllib.request.urlopen
+
+    def once():
+        with open_url(urllib.request.Request(req_url, headers=headers), timeout=timeout) as r:
+            return r.read()
+
     for wait in (*waits, None):
         try:
-            with open_url(urllib.request.Request(req_url, headers=headers), timeout=timeout) as r:
-                write_private(target, r.read())
+            write_private(target, within(once, deadline if deadline is not None else timeout * 3))
             return target
-        except OSError:  # URLError, a time-out and a reset connection are all OSError
+        except OSError:  # URLError, a time-out, a reset connection and a hung read (TimeoutError) are all OSError
             if wait is None:
                 raise
             sleep(wait)
