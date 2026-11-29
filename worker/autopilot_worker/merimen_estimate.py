@@ -257,19 +257,46 @@ class MerimenEstimate:
         if self.unexpected:
             raise EstimateError("unexpected_dialog")
 
+    def _popup(self, page, tries: int = 12):
+        """The paint popup is loaded after PWEdit (it retrieves the paint data), so wait up to ~18 s for it, in the page or any frame."""
+        for _ in range(tries):
+            page.wait_for_timeout(self._ms(1500))
+            for fr in [page.main_frame] + [f for f in page.frames if f is not page.main_frame]:
+                try:
+                    if fr.evaluate("() => !!document.getElementById('slePNTMAN')"):
+                        return fr
+                except Exception:  # noqa: BLE001 - a frame that is navigating away
+                    continue
+            if self.unexpected:
+                return None
+        return None
+
+    def _oks_all(self, page, box, rounds):
+        if box is not page.main_frame:
+            self._oks(box, rounds)
+        self._oks(page, rounds)
+
     def _paint(self, page) -> str:
         """pwset.mjs: Edit -> Paint Manufacturer Other + "anything" -> consumables unticked -> Submit -> OK -> Save. Done FIRST: its confirm
         resets unsaved values."""
-        if not page.evaluate(_EDIT):
+        how = page.evaluate(_EDIT)
+        if not how:
             return ""
-        page.wait_for_timeout(self._ms(2000))
-        st = page.evaluate(_POPUP)
+        box = self._popup(page)
+        if box is None and how == "button":  # NCH5773 2026-11-29: the Edit click opened nothing in 2 s on the worker box; call PWEdit itself once
+            page.evaluate("() => { if (typeof PWEdit === 'function') PWEdit(0, 0); }")
+            box = self._popup(page)
+        if self.unexpected:  # PWEdit asked a question the worker never answers: say so, not "no popup"
+            raise EstimateError("unexpected_dialog")
+        if box is None:
+            raise EstimateError("paint_popup:noPopup")
+        st = box.evaluate(_POPUP)
         if st != "submitted":
             raise EstimateError("paint_popup:" + st)
         page.wait_for_timeout(self._ms(1500))
-        self._oks(page, 4)
+        self._oks_all(page, box, 4)
         page.wait_for_timeout(self._ms(4000))
-        self._oks(page, 4)
+        self._oks_all(page, box, 4)
         man = page.evaluate("() => (document.getElementById('pwm_man0') || {}).innerText || ''")
         self._save(page)
         return man.strip()[:60]

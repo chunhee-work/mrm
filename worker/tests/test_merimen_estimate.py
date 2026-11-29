@@ -51,7 +51,7 @@ names.forEach((nm, j) => { if (j < names.length - late) row(j + 1, nm); });
 setTimeout(() => names.forEach((nm, j) => { if (j >= names.length - late) row(j + 1, nm); }), 150);  // the render race
 for (const k of ['MMI1', 'MMI2']) if (S[k] !== undefined) document.querySelector('[name=' + k + ']').value = S[k];
 if (S.man) document.getElementById('pwm_man0').innerText = 'Paint Manufacturer: ' + S.man;
-function PWEdit(a, b) { document.getElementById('pop').style.display = ''; }
+function PWEdit(a, b) { %(pw)s }
 function PWSubmitConfirm() { if (!confirm('Unsaved values will be reset. Continue?')) return; window.man = document.getElementById('sleMANCUSTOM').value;
   window.consum = document.getElementById('slePNTCONSUM').checked; document.getElementById('pop').style.display = 'none';
   document.getElementById('pwm_man0').innerText = 'Paint Manufacturer: ' + window.man; %(ask)s }
@@ -60,7 +60,10 @@ function save() { %(skip)s const o = {}; document.querySelectorAll('[name^=PDC],
 </script></body></html>"""
 
 
-def site(browser, names, *, late=0, ask="", skip=""):  # noqa: F811
+SHOW = "document.getElementById('pop').style.display = '';"
+
+
+def site(browser, names, *, late=0, ask="", skip="", pw=SHOW):  # noqa: F811
     ctx = browser.new_context()
     seen = {"urls": []}
 
@@ -68,7 +71,7 @@ def site(browser, names, *, late=0, ask="", skip=""):  # noqa: F811
         url = r.request.url
         seen["urls"].append(url)
         if "fuseaction=dsp_details" in url:
-            r.fulfill(content_type="text/html", body=DET % {"n": len(names), "names": json.dumps(names), "late": late, "ask": ask, "skip": skip})
+            r.fulfill(content_type="text/html", body=DET % {"n": len(names), "names": json.dumps(names), "late": late, "ask": ask, "skip": skip, "pw": pw})
         else:
             r.fulfill(content_type="text/html", body="<html><body>home</body></html>")
 
@@ -232,3 +235,38 @@ def test_the_fix_script_sets_qty_and_comments_by_row_number_on_the_page(browser)
     p.evaluate(_FIX, {"qty": {"1": "15"}, "cmt": {"1": "(PROTON)", "2": ""}})
     assert p.evaluate("() => [document.querySelector('[name=PBT1]').value, document.getElementById('PCM1').value, document.getElementById('PCM2').value, made]") == ["15", "(PROTON)", "", ["P1"]]
     p.close()
+
+
+# NCH5773 2026-11-29: on the worker box the popup was not there 2 s after Edit ("noPopup"). Merimen builds it after PWEdit retrieves the paint data.
+LATE_POPUP = ("const pop = document.getElementById('pop'); pop.remove(); window.edits = (window.edits || 0) + 1;"
+              " setTimeout(() => { document.body.appendChild(pop); pop.style.display = ''; }, 400);")
+
+
+def test_a_paint_popup_that_comes_late_is_waited_for(browser):  # noqa: F811
+    ctx, base, _ = site(browser, ["Bumper Rear Cover"], pw=LATE_POPUP)
+    r = MerimenEstimate(lambda: base, timeout_scale=0.05).fill(CASE)
+    assert r.ok, r.line()
+    assert r.paint == "Paint Manufacturer: anything" and _stored(ctx)["man"] == "anything"
+    ctx.close()
+
+
+def test_an_edit_click_that_opens_nothing_calls_the_popup_once_more(browser):  # noqa: F811
+    once = "const p = document.getElementById('pop'); if (!window.tried) { window.tried = p; p.remove(); return; } document.body.appendChild(window.tried); " + SHOW  # the first Edit (the button click) does nothing
+    ctx, base, _ = site(browser, ["Bumper Rear Cover"], pw=once)
+    r = MerimenEstimate(lambda: base, timeout_scale=0.05).fill(CASE)
+    assert r.ok, r.line()
+    ctx.close()
+
+
+def test_no_popup_at_all_still_stops_and_says_so(browser):  # noqa: F811
+    ctx, base, _ = site(browser, ["Bumper Rear Cover"], pw="document.getElementById('pop')?.remove();")
+    r = MerimenEstimate(lambda: base, timeout_scale=0.05).fill(CASE)
+    assert not r.ok and r.code == "paint_popup" and "(noPopup)" in r.line()
+    ctx.close()
+
+
+def test_a_question_from_the_edit_button_is_named_not_called_no_popup(browser):  # noqa: F811
+    ctx, base, _ = site(browser, ["Bumper Rear Cover"], pw="const p = window.pp = window.pp || document.getElementById('pop'); p.remove(); if (!confirm('Copy paint data from the previous estimate?')) return; document.body.appendChild(p); " + SHOW)
+    r = MerimenEstimate(lambda: base, timeout_scale=0.05).fill(CASE)
+    assert not r.ok and r.code == "unexpected_dialog"
+    ctx.close()
