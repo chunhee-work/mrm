@@ -153,7 +153,7 @@
     @apply inline-flex h-12 items-center justify-center gap-2.5 whitespace-nowrap rounded-full border border-hair2 px-6 text-[15px] font-medium text-fg transition-colors duration-150 hover:border-fg;
   }
   .btn-quiet {
-    @apply inline-flex h-12 items-center gap-2 whitespace-nowrap text-[16px] font-semibold text-ice underline decoration-hair decoration-1 underline-offset-[6px] transition-colors duration-150 hover:decoration-ice;
+    @apply inline-flex h-12 items-center gap-2 whitespace-nowrap text-[16px] font-medium text-link underline decoration-transparent decoration-1 underline-offset-[6px] transition-colors duration-150 hover:decoration-link;
   }
 
   /* section divider: a hairline that brightens toward the middle, like the floor seam of the bay */
@@ -195,6 +195,7 @@
 
   /* ── the white working set: what a dark room does with light, a white page does with shadow ── */
   .theme-light .scan-edge { height: 2px; box-shadow: none; }
+  .theme-light .reg-rule { background: theme(colors.hair); }
   .theme-light .sheet { box-shadow: none; }
   .theme-light .menu { box-shadow: 0 0 0 1px rgb(230 230 232), 0 12px 32px -12px rgb(0 0 0 / 0.12); }
   .menu { box-shadow: 0 12px 24px -16px rgb(0 0 0 / 0.8); }
