@@ -143,6 +143,13 @@ _FIX = """(F) => { const fire = e => { e.dispatchEvent(new Event('input', {bubbl
   for (const [i, t] of Object.entries(F.cmt)) { let c = document.getElementById('PCM' + i); if (!c && typeof AddCmmt === 'function') c = AddCmmt('P', String(i));
     if (c) { c.value = t; if (typeof FormStoreUpdate === 'function') FormStoreUpdate(c); if (c.onblur) c.onblur(); fire(c); } }
   return 1; }"""
+_WHAT = """e => { const t = (e.tagName || '').toLowerCase(), o = (e.getAttribute('onclick') || e.getAttribute('href') || '').replace(/\\s+/g, ' ').slice(0, 40);
+  return t + (e.offsetParent === null ? ' hidden' : '') + (o ? ' ' + o : ''); }"""
+# the first empty condition box: what kind of box it is and what it holds, so a value that never sticks can be explained
+_BOX = """(i) => { const e = document.querySelector('[name=PDC' + i + ']'); if (!e) return 'none'; const t = e.tagName.toLowerCase();
+  const o = t === 'select' ? ' opts=' + [...e.options].slice(0, 6).map(x => x.value + '/' + x.text.trim()).join('|') : '';
+  return t + (e.type ? ':' + e.type : '') + (e.readOnly ? ' ro' : '') + (e.disabled ? ' dis' : '') + ' val=' + JSON.stringify(e.value || '').slice(0, 20) +
+    (e.getAttribute('list') ? ' list' : '') + (e.onchange || e.getAttribute('onchange') ? ' onchange' : '') + o; }"""
 _NOIMG = "() => document.querySelectorAll('img').forEach(im => im.style.pointerEvents = 'none')"
 # the paint popup's own messages ("Unsaved values will be reset...", "Retrieval completed!") are the only questions it may accept
 _PAINT_OK = re.compile(r"unsaved values will be reset|retrieval completed", re.I)
@@ -173,7 +180,8 @@ class EstimateResult:
                    "paint_not_set": "the Paintwork Materials price is not 500.00", "unexpected_dialog": "Merimen asked a question the worker never answers",
                    "no_save_button": "the Save button was not found", "paint_popup": f"the paint popup did not finish ({self.paint or 'no popup'})",
                    "no_rows": "the estimate has no part rows yet"}.get(self.code, self.code)
-            return f"Estimate details stopped: {why}."[:300]
+            extra = f" [{self.notes[-1]}]" if self.code == "empty_conditions" and self.notes else ""
+            return (f"Estimate details stopped: {why}." + extra)[:380]
         verb = "set" if self.mode == "live" else "would set"
         m = ", ".join(f"{k} {v}" for k, v in list(self.misc.items())[:6])
         out = f"Estimate details {verb}: conditions on {self.parts} part rows, misc {len(self.misc)}" + (f" ({m})" if m else "") + (
@@ -192,6 +200,8 @@ class MerimenEstimate:
         self.scale = timeout_scale
         self.unexpected: list[str] = []
         self.alerts: list[str] = []
+        self.saves: list[str] = []  # what each Save click hit (diagnosis)
+        self.typed = ""  # what the first condition box held right after it was typed (diagnosis)
 
     def _ms(self, ms):
         return max(0, int(ms * self.scale))
@@ -254,6 +264,10 @@ class MerimenEstimate:
         btn = page.get_by_text("Save", exact=True)
         if btn.count() == 0:
             raise EstimateError("no_save_button")
+        try:  # NCH5773 2026-11-29: conditions did not stick after two saves; say what "Save" was
+            self.saves.append(btn.first.evaluate(_WHAT) + f" of{btn.count()}")
+        except Exception:  # noqa: BLE001
+            self.saves.append("?")
         btn.first.click(force=True)
         page.wait_for_timeout(self._ms(5000))
         self._oks(page)
@@ -366,6 +380,12 @@ class MerimenEstimate:
             plan = plan_details(r["parts"], r["miscs"])
             names = {str(k): n for k, n, _ro, _v in r["miscs"]}
             page.evaluate(_SET, plan)
+            if plan["PDC"]:
+                first_i = next(iter(plan["PDC"]))
+                try:
+                    self.typed = f"row{first_i}={plan['PDC'][first_i]} -> " + page.evaluate(_BOX, first_i)
+                except Exception:  # noqa: BLE001
+                    self.typed = "?"
             self._save(page)
             res.parts, res.misc = len(plan["PDC"]), {names[k][:28]: v for k, v in plan["MMI"].items()}
             self._reload(page)
@@ -379,6 +399,14 @@ class MerimenEstimate:
             res.empty = sum(1 for p in r["parts"] if not p[2] and (p[1] or "").strip() and not (p[3] or "").strip())
             if res.empty:
                 res.code = "empty_conditions"
+                gone = next((p for p in r["parts"] if not p[2] and (p[1] or "").strip() and not (p[3] or "").strip()), None)
+                try:
+                    after = page.evaluate(_BOX, gone[0]) if gone else ""
+                except Exception:  # noqa: BLE001
+                    after = "?"
+                fa = (re.search(r"fuseaction=(\w+)", page.url or "") or [None, "?"])[1]
+                res.notes.append(redact(f"typed {self.typed}; saved via {' / '.join(self.saves[:3])}; after reload row{gone[0] if gone else '?'} "
+                                        f"'{(gone[1] if gone else '')[:30]}' {after}; rows {len(r['parts'])}; fa={fa}")[:300])
                 return res
             if not _paint_ok(r["miscs"]):
                 res.code = "paint_not_set"

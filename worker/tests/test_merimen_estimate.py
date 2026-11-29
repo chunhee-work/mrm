@@ -124,6 +124,9 @@ def test_a_save_that_did_not_stick_stops_for_a_person(browser):  # noqa: F811
     ctx, base, _ = site(browser, ["Bumper Rear Cover"], skip="return;")
     r = MerimenEstimate(lambda: base, timeout_scale=0.05).fill(CASE)
     assert not r.ok and r.code == "empty_conditions" and "1 part rows still have no Damage Condition" in r.line()
+    # NCH5773 2026-11-29: the stop line says what was typed, what Save was and what the box holds after the reload
+    assert "typed row1=Broken -> input:text val=\"Broken\"" in r.line() and "saved via span save()" in r.line(), r.line()
+    assert "after reload row1 'Bumper Rear Cover' input:text val=\"\"" in r.line() and "fa=dsp_details" in r.line() and len(r.line()) <= 380
     ctx.close()
 
 
