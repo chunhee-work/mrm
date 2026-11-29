@@ -111,7 +111,8 @@ def main():
                 o = [l for l in safe("chkorder.mjs", p, *I[p]).strip().splitlines() if " photos " in l][-1]; m = re.search(r"photos (\d+) plan (\d+) mismatch (\d+)", o)
                 os.environ.pop("LABELS_OUT", None)
                 have[p] = (int(m.group(1)), int(m.group(3))) if m else (0, 0)
-            if WORKER and m and int(m.group(1)) == int(m.group(2)) == len(fileplan[p]) > 0 and int(m.group(3)) == 0 and oldplan[p] != fileplan[p]:
+            if WORKER and m and int(m.group(1)) == int(m.group(2)) == len(fileplan[p]) > 0 and int(m.group(3)) == 0 \
+                    and [x[2] for x in oldplan[p]] != [x[2] for x in fileplan[p]]:  # chkorder reads labels only: they must tell the plans apart
                 # Merimen holds exactly the plan file (a hand fix, or a put-back whose relabel had finished): that is the old plan now
                 oldplan[p] = fileplan[p]; json.dump(oldplan[p], open(os.path.join(b, f"oldplan_{p}.json"), "w"))
     o = subprocess.run([sys.executable, ND, "final", rep, db, *plates], capture_output=True, text=True)
