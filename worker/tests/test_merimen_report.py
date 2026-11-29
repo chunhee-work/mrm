@@ -106,6 +106,9 @@ def test_dcd4004_owner_fixes_2026_11_29():
     pcg = dict(rep, addr="-", state="Terengganu Darul Iman", city="Kemaman", postcode="24000", cityGuessed="postcode")
     out, _n = address_set(pcg, pol)  # street from the policy, town guessed from the report's postcode: the guess note stays
     assert out["addr"] == "CT-15-11" and out["city"] == "Kemaman" and out["cityGuessed"] == "postcode"
+    kt = dict(rep, state="Terengganu Darul Iman", city="Kuala Terengganu", postcode="20000", pcGuessed="postcode 20000 (main postcode of Kuala Terengganu)")
+    out, _n = address_set(kt, dict(pol, city="Kuala Terengganu", state="Terengganu Darul Iman", postcode="21300"))
+    assert out["postcode"] == "21300" and out["pcGuessed"] == ""  # the policy's real postcode for the same town beats the main-postcode guess
     kb = dict(rep, addr="LOT 1", city="Kampung Batin")  # a town the postcode table does not know, no state: the policy's state for the same town
     out, notes = address_set(kb, dict(pol, city="Kampung Batin", state="Terengganu Darul Iman", postcode="21300"))
     assert (out["state"], out["postcode"]) == ("Terengganu Darul Iman", "21300") and notes[0].startswith("insured state and postcode from the policy")

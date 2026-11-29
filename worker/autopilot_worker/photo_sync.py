@@ -321,7 +321,7 @@ def _upload(rep: PhotoReport, case: dict, plan: list[dict], merimen: MerimenPhot
         return rep
     rest = plan[start:]
     merimen.upload(case, rest, chunked(rest))
-    resent = False
+    resent = unclear = False
     have = _settled(merimen, case)
     for _ in range(1):  # dropped photos: ONE re-send round (playbook 06): a re-sent photo still landing would read short again and go twice
         if not have:
@@ -329,7 +329,10 @@ def _upload(rep: PhotoReport, case: dict, plan: list[dict], merimen: MerimenPhot
             # again (that would double it); the check below reads again and stops for a person
             break
         todo = still_to_send(plan, have)
-        if not todo:  # all there (or unclear: the check below decides)
+        if todo is None:  # unclear (a same-name photo short, or a name held too often): nothing is guessed, the check below stops it
+            unclear = True
+            break
+        if not todo:  # all there
             break
         if not guard():
             rep.snapshot = None
@@ -347,7 +350,8 @@ def _upload(rep: PhotoReport, case: dict, plan: list[dict], merimen: MerimenPhot
         return rep
     if check.get("count") != len(plan) or check.get("mismatch"):
         rep.action, rep.code, rep.snapshot = "refused", "hand_fix", None
-        extra = " (more photos than files: some are there twice, delete the copies)" if (check.get("count") or 0) > len(plan) else ""
+        extra = " (more photos than files: some are there twice, delete the copies)" if (check.get("count") or 0) > len(plan) else \
+            " (which photo is short is unclear, e.g. two photos share its name: nothing was re-sent)" if unclear else ""
         rep.note = f"after the upload Merimen has {check.get('count')} photos and {check.get('mismatch')} mismatches (plan {len(plan)}){extra}"
     return rep
 

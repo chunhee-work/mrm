@@ -78,7 +78,7 @@ def upload(b, plates):
             if k == len(names):
                 print(p, "already has every photo of the plan -> nothing to upload", flush=True); return k
             if k == 0 and not zero_ok:  # photos were there (or were just sent): a 0 now is a page that loaded badly, never "upload from 0"
-                print(p, "the photo list now reads 0 after photos were there or were sent: NOT uploaded, check by hand (playbook 06)", flush=True); return None
+                print(p, "the photo list reads 0 after photos were there or an upload ran (a logout cut it): NOT re-sent. If Merimen really has none, run again (a first read of 0 confirmed twice uploads from 0), else check by hand (playbook 06)", flush=True); return None
             tail = [str(i) for i in range(k, len(names))]
             if k and ((mm.group(1).split(",") if mm else []) != tail or not one_way(names[:k])):
                 print(p, "photos already there are not a clean start of the plan: NOT uploaded, check by hand (playbook 06)", flush=True); return None

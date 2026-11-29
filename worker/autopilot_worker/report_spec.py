@@ -181,7 +181,7 @@ def address_set(report: dict, policy: dict) -> tuple[dict, list[str]]:
     if same_town and not out["state"] and policy["state"]:  # the report names the town but not its state: the policy's state for that SAME town
         out["state"] = policy["state"]
         borrowed.append("state")
-    if same_town and not out["postcode"] and policy["postcode"]:
+    if same_town and (not out["postcode"] or out["pcGuessed"]) and policy["postcode"] and not policy["pcGuessed"]:  # a real one beats a main-postcode guess
         out["postcode"], out["pcGuessed"] = policy["postcode"], ""
         borrowed.append("postcode")
     if town is not street and out["cityGuessed"] == "address":  # that note speaks of the other source's street; a postcode / town guess stays

@@ -601,3 +601,11 @@ def test_a_resent_photo_at_the_end_with_same_name_photos_elsewhere_goes_to_phase
     m._verify = compare_fake(m)
     rep = ps.phase_a({}, rs, writes=True, merimen=m)
     assert m.writes == ["upload:4:1", "upload:1:1"] and rep.ok and m.held.count("Bonnet") == 1
+
+
+def test_an_unclear_short_same_name_photo_is_never_resent_and_the_note_says_why():
+    two = rows((1, "a.jpg", "Door Front Lock RH", None), (2, "b.jpg", "Door Front Lock RH", None), (3, "c.jpg", "Bonnet", None))
+    m = Fake(held=[], land=lambda plan: ["Bonnet", "Door Front Lock RH"] if len(plan) == 3 else [p["name"] for p in plan])
+    m._verify = compare_fake(m)
+    rep = ps.phase_a({}, two, writes=True, merimen=m)
+    assert rep.code == "hand_fix" and "unclear" in rep.note and [w for w in m.writes if w.startswith("upload")] == ["upload:3:1"]

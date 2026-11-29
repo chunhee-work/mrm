@@ -76,7 +76,7 @@ Side mapping: INSURED / Insured Driver = the AT-FAULT party; CLAIMANT = OUR clie
 - Colour `ddlbCOLORID` = what the photo shows. [merimen-missing-photo-data-rules]
 - Worker (owner 2026-11-27): Jev reads the colour from ONE overview photo of the case; an unsure answer stops the report at `colour_unknown` for a person, never a guessed colour.
 - Odometer `sleODO` from the dashboard photo; unreadable → 0; units km. [merimen-missing-photo-data-rules] [merimen-az-progress]
-- **0 ONLY when the photo is really unreadable (owner 2026-11-29, DCD4004 was 0 while the photo read 169,199 km).** Worker: Jev reads the total (ODO, not TRIP) digit by digit from the "Odometer Reading" / dashboard photo, then confirms the whole number once; only a confirmed reading is used, else 0 + "check by hand: odometer". `jev_colour.read_odometer`.
+- **0 ONLY when the photo is really unreadable (owner 2026-11-29, DCD4004 was 0 while the photo read 169,199 km).** Worker: Jev reads the total (ODO, not TRIP) digit by digit from the photo named "Odometer Reading" (playbook 03's name for it; "Dashboard" / "Meter" are damaged-part names and are never read), then confirms the whole number once; only a confirmed reading is used, else 0 + "check by hand: odometer". `jev_colour.read_odometer`.
 - Road Tax expiry `sleRoadTax` from the road-tax disc photo. [merimen-adjuster-report-fields]
 - `cbxFLAGS` (Air Cond / Wing Mirror / Clock / Radio / Seat Belts / Lamps) ticked. [merimen-adjuster-report-fields]
 
