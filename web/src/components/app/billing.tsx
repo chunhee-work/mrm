@@ -70,15 +70,15 @@ export default function Billing(p: Props) {
   const wholeCases = Math.floor((p.balance / 1000) * 10) / 10; // how many cases the balance pays for
   const Banner = (
     <>
-      {p.testMode && <div role="note" className="mb-5 rounded-[3px] border border-ice bg-icetint px-4 py-3 text-[14px] font-semibold text-ice">{t("bill.test")}</div>}
-      {p.watching?.status === "paid" && <div role="status" className="mb-5 rounded-[3px] border border-hair bg-panel px-4 py-3 text-[14px] font-semibold text-fg">{t("bill.thanks")}</div>}
-      {p.watching?.status === "pending" && <div role="status" className="mb-5 rounded-[3px] border border-hair bg-panel px-4 py-3 text-[14px] text-fg">{t("bill.processing")}</div>}
+      {p.testMode && <div role="note" className="mb-5 rounded-[18px] bg-icetint px-5 py-3.5 text-[14px] font-semibold text-ice">{t("bill.test")}</div>}
+      {p.watching?.status === "paid" && <div role="status" className="mb-5 rounded-[18px] bg-panel px-5 py-3.5 text-[14px] font-semibold text-fg">{t("bill.thanks")}</div>}
+      {p.watching?.status === "pending" && <div role="status" className="mb-5 rounded-[18px] bg-panel px-5 py-3.5 text-[14px] text-fg">{t("bill.processing")}</div>}
     </>
   );
 
   // The customer thinks in cases, not credits: the number of cases is the headline, the credits are the small print
   const Balance = (
-    <div className="rounded-[3px] border border-hair bg-panel p-5">
+    <div className="rounded-[28px] bg-panel p-5 sm:p-7">
       <div className="text-[13px] font-medium text-mute">{t("bill.left")}</div>
       <div className="mt-1 flex items-baseline gap-2 text-fg" data-testid="bill-cases">
         <span className="text-[40px] font-semibold leading-none tabular-nums">{wholeCases.toLocaleString(localeOf(lang))}</span>
@@ -90,13 +90,13 @@ export default function Billing(p: Props) {
   );
 
   const ProviderPick = !p.providers.length ? (
-    <div className="rounded-[3px] border border-hair bg-panel p-5"><div className="font-semibold text-fg">{t("bill.none")}</div><div className="mt-1 text-[14px] text-mute">{t("bill.noneSub")}</div></div>
+    <div className="rounded-[28px] bg-panel p-5 sm:p-7"><div className="font-semibold text-fg">{t("bill.none")}</div><div className="mt-1 text-[14px] text-mute">{t("bill.noneSub")}</div></div>
   ) : p.providers.length === 1 ? null : (
     <fieldset className="min-w-0">
-      <legend className="mb-2 text-[13px] font-semibold uppercase tracking-wide text-mute">{t("bill.pay")}</legend>
+      <legend className="mb-2 text-[14px] font-semibold text-mute">{t("bill.pay")}</legend>
       <div className={"grid gap-2 sm:grid-cols-2"}>
         {p.providers.map((x) => (
-          <label key={x.id} className={`flex min-h-[56px] cursor-pointer items-center gap-3 rounded-[3px] border px-4 py-2 ${provider === x.id ? "border-ice bg-icetint" : "border-hair bg-panel hover:border-mute"}`}>
+          <label key={x.id} className={`flex min-h-[56px] cursor-pointer items-center gap-3 rounded-[18px] border px-5 py-2 ${provider === x.id ? "border-ice bg-icetint" : "border-hair bg-panel hover:border-mute"}`}>
             <input type="radio" name="provider" className="accent-ice" checked={provider === x.id} onChange={() => setProvider(x.id)} />
             <span><span className="block text-[15px] font-semibold text-fg">{t(`bill.provider.${x.id}`)}</span><span className="block text-[13px] text-mute">{t(`bill.provider.${x.id}.sub`)}</span></span>
           </label>
@@ -107,12 +107,12 @@ export default function Billing(p: Props) {
 
   const PackPick = cur ? (
     <fieldset className="min-w-0">
-      <legend className="mb-2 text-[13px] font-semibold uppercase tracking-wide text-mute">{t("bill.pick")}</legend>
+      <legend className="mb-2 text-[14px] font-semibold text-mute">{t("bill.pick")}</legend>
       <div className={"grid gap-2 sm:grid-cols-3"}>
         {p.packs.map((k) => {
           const ok = packAvail(k.id);
           return (
-            <label key={k.id} className={`flex cursor-pointer items-center justify-between gap-3 rounded-[3px] border px-4 py-3 sm:flex-col sm:items-start sm:gap-1 ${packId === k.id ? "border-ice bg-icetint" : "border-hair bg-panel hover:border-mute"} ${ok ? "" : "pointer-events-none opacity-45"}`}>
+            <label key={k.id} className={`flex cursor-pointer items-center justify-between gap-3 rounded-[18px] border px-5 py-3 sm:flex-col sm:items-start sm:gap-1 ${packId === k.id ? "border-ice bg-icetint" : "border-hair bg-panel hover:border-mute"} ${ok ? "" : "pointer-events-none opacity-45"}`}>
               <input type="radio" name="pack" className="sr-only" disabled={!ok} checked={packId === k.id} onChange={() => setPackId(k.id)} />
               <span className="text-[16px] font-semibold text-fg">{t(`bill.pack.${k.credits / 1000}`)}</span>
               <span className="text-[18px] font-semibold tabular-nums text-fg">{money(k.price[cur.currency], cur.currency, lang)}</span>
@@ -138,15 +138,15 @@ export default function Billing(p: Props) {
   const shownOrders = allOrders ? p.orders : p.orders.filter((o) => o.status !== "expired");
   const History = (
     <section aria-labelledby="bill-hist">
-      <h2 id="bill-hist" className="mb-2 text-[13px] font-semibold uppercase tracking-wide text-mute">{t("bill.history")}</h2>
-      {!shownOrders.length ? <div className="rounded-[3px] border border-hair bg-panel p-5 text-[14px] text-mute">{t("bill.noHistory")}</div> : (
-        <ul tabIndex={0} aria-labelledby="bill-hist" className="app-scroll max-h-[320px] overflow-y-auto overscroll-contain rounded-[3px] border border-hair bg-panel focus-visible:outline-offset-[-2px]">
+      <h2 id="bill-hist" className="mb-2 text-[14px] font-semibold text-mute">{t("bill.history")}</h2>
+      {!shownOrders.length ? <div className="rounded-[28px] bg-panel p-5 text-[14px] text-mute sm:p-7">{t("bill.noHistory")}</div> : (
+        <ul tabIndex={0} aria-labelledby="bill-hist" className="app-scroll max-h-[320px] overflow-y-auto overscroll-contain rounded-[28px] bg-panel focus-visible:outline-offset-[-2px]">
           {shownOrders.map((o) => (
-            <li key={o.id} className="flex items-center justify-between gap-4 border-b border-hairsoft px-4 py-3 last:border-b-0">
+            <li key={o.id} className="flex items-center justify-between gap-4 border-b border-hairsoft px-5 py-3 last:border-b-0 sm:px-6">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px] font-medium text-fg">
                   {t("bill.credits", { n: o.packCredits.toLocaleString(localeOf(lang)) })}
-                  {o.testMode && <span className="rounded-[2px] border border-hair px-1.5 py-px text-[11px] font-medium uppercase tracking-wide text-mute">{t("bill.tag.test")}</span>}
+                  {o.testMode && <span className="rounded-full border border-hair px-2 py-px text-[11px] font-medium text-mute">{t("bill.tag.test")}</span>}
                 </div>
                 <div className="mt-0.5 text-[13px] text-mute">{new Date(o.createdAt).toLocaleDateString(localeOf(lang), { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kuala_Lumpur" })}</div>
               </div>
@@ -173,10 +173,10 @@ export default function Billing(p: Props) {
           <p className="max-w-[360px] text-[14px] text-mute">{t("bill.goingSub")}</p>
         </div>
       )}
-      <h1 className="display-2 mb-6 text-[30px] text-fg lg:text-[36px]">{t("bill.title")}</h1>
+      <h1 className="display-2 mb-6 font-display text-[30px] font-semibold tracking-tight text-fg lg:text-[40px]">{t("bill.title")}</h1>
       {Banner}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)] lg:items-start">
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6"><h2 className="text-[20px] font-semibold text-fg">{t("bill.buy")}</h2>{ProviderPick}{PackPick}{p.providers.length > 0 && Go}</div>
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6"><h2 className="font-display text-[21px] font-semibold tracking-tight text-fg">{t("bill.buy")}</h2>{ProviderPick}{PackPick}{p.providers.length > 0 && Go}</div>
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6 lg:sticky lg:top-6">{Balance}{History}</div>
       </div>
     </div>

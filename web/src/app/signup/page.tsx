@@ -105,7 +105,7 @@ export default function Signup() {
                   aria-describedby={errors.agree ? "agree-note" : undefined}
                 />
                 <span
-                  className={`pointer-events-none flex h-5 w-5 items-center justify-center rounded-[2px] border-[1.5px] bg-panel text-onice transition-colors duration-150 peer-checked:border-ice peer-checked:bg-ice peer-hover:border-ice peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-[3px] peer-focus-visible:outline-ice [&>svg]:opacity-0 peer-checked:[&>svg]:opacity-100 ${
+                  className={`pointer-events-none flex h-5 w-5 items-center justify-center rounded-[6px] border-[1.5px] bg-panel text-onice transition-colors duration-150 peer-checked:border-ice peer-checked:bg-ice peer-hover:border-ice peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-[3px] peer-focus-visible:outline-ice [&>svg]:opacity-0 peer-checked:[&>svg]:opacity-100 ${
                     errors.agree ? "border-amber ring-2 ring-amber/25" : "border-mute"
                   }`}
                 >

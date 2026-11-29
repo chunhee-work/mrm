@@ -3,12 +3,12 @@ import type { ComponentProps, InputHTMLAttributes, ReactNode } from "react";
 
 /** The padded body of the sheet. */
 export function SheetBody({ children }: { children: ReactNode }) {
-  return <div className="px-5 pb-6 pt-7 sm:px-8 sm:pb-8 sm:pt-9">{children}</div>;
+  return <div className="px-5 pb-6 pt-7 sm:px-7 sm:pb-8 sm:pt-9">{children}</div>;
 }
 
 export function Title({ children, ...rest }: ComponentProps<"h1">) {
   return (
-    <h1 className="display-2 text-[30px] !leading-[1.06] text-fg outline-none sm:text-[32px]" {...rest}>
+    <h1 className="display-2 font-display font-semibold tracking-tight text-[30px] !leading-[1.06] text-fg outline-none sm:text-[32px]" {...rest}>
       {children}
     </h1>
   );
