@@ -179,3 +179,6 @@ The most error-prone step. Read this whole file before every case. Step 2 = sele
 
 ## Save my own choice (for learning)
 - Right after ticking and Merimen's auto/Thatcham adds: `node selstate.mjs <cid> <ext> session_base.txt > ~/mrm-bot/state/sel_<PLATE>_mine.json`. Do the same after labourfill (misc). Copy it into memory labour-diff-log.md. [merimen-batch-workflow] [labour-diff-log]
+
+## Website worker: 完成 pressed again after the parts were ticked (2026-11-29)
+Ticking only adds. When the final photo names change after `apply_plan.py` already ran, the worker stops: a person removes what only the old names needed (ticks, labour, manual rows), then presses 完成 again, and the worker plans and ticks the new names.

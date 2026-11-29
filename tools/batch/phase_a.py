@@ -21,6 +21,23 @@ from pick_model import pick
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 TEST = os.environ.get("TEST") == "1"
 WORKER = os.environ.get("MRM_WORKER") == "1"   # 2026-11-29 website worker: the Mac runs as before when this is not set
+
+
+def wl_rows(wl):
+    """wl.mjs output -> {plate: {caseid: extid}} (in the worklist's order)."""
+    rows = {}
+    for l in wl.splitlines():
+        x = l.split()
+        if len(x) == 3: rows.setdefault(x[0], {})[x[1]] = x[2]
+    return rows
+
+
+def new_rows(p, rows):
+    """The plate's case ids that are new since this batch's submit, or None when this batch never submitted it."""
+    f = os.path.join(sys.argv[1], f"create_submitted_{p}")
+    try: before = set(json.load(open(f)))
+    except (OSError, ValueError): return None
+    return [c for c in rows.get(p, {}) if c not in before]
 T = {}
 
 
@@ -135,29 +152,29 @@ def main():
         if TEST:
             print("   TEST: no create"); return
         # 2026-11-29 (website worker): a plate already in ids.txt exists in Merimen (an earlier run made it) -> never create it twice
-        idf = os.path.join(b, "ids.txt"); have = ids(idf) if os.path.exists(idf) else {}
+        idf = os.path.join(b, "ids.txt"); have = ids(idf) if WORKER and os.path.exists(idf) else {}
         old = [p for p in plates if p in have]
         if old:
             print(f"   {', '.join(old)}: already in ids.txt, not created again")
         todo = [p for p in plates if p not in have]
         if not todo: return
+        rows = {}
         if WORKER:
             # 2026-11-29 (website worker): a run cut off after the submit leaves no ids.txt line, but the case is in the worklist ->
-            # never again. Only a case THIS batch submitted (create_submitted_<P>) is taken from the worklist, and only when the
-            # plate has one row: another open case of the same plate (another claim, another website case) is never taken over.
+            # never again. The submit records the plate's worklist rows from BEFORE it (create_submitted_<P>); a row that is new since
+            # then is this batch's case. Rows that were there before (an older claim on the car, another website case of the plate)
+            # are never taken over: the case is created as on the Mac (createpar2 confirms Merimen's "already an active claim").
             wl = safe("wl.mjs")
             if not any(len(l.split()) == 3 for l in wl.splitlines()):   # a blank page prints nothing; the accounts always have open cases
                 print(f"   STOP: {', '.join(todo)} not created: the worklist could not be read ({wl.strip()[-80:]})"); sys.exit(1)
-            rows = {}
-            for l in wl.splitlines():
-                x = l.split()
-                if len(x) == 3: rows.setdefault(x[0], []).append(x[1])
+            rows = wl_rows(wl)
             for p in list(todo):
-                if p not in rows: continue
-                if os.path.exists(os.path.join(b, f"create_submitted_{p}")) and len(rows[p]) == 1:
-                    print(f"   {p}: already in the worklist ({rows[p][0]}), made by this batch, not created again"); todo.remove(p)
-                else:
-                    print(f"   STOP: {p} not created: the worklist already has an open case of this plate ({', '.join(rows[p])}) that this batch did not make, check by hand (playbook 02)")
+                new = new_rows(p, rows)
+                if new is None: continue
+                if len(new) == 1:
+                    print(f"   {p}: already in the worklist ({new[0]}), made by this batch, not created again"); todo.remove(p)
+                elif len(new) > 1:
+                    print(f"   STOP: {p} not created: {len(new)} new open cases of this plate since this batch's submit ({', '.join(new)}), check by hand (playbook 02)")
                     todo.remove(p); plates.remove(p)
             if not todo: return
         # user 2026-11-12: Lonpac cases cannot be deleted; the spare case 22322366 (marked WRONG CASE, insurer Lonpac
@@ -179,7 +196,9 @@ def main():
         if bad:
             print("   STOP: workshop not matched ->", bad); sys.exit(1)
         if WORKER:
-            for p in todo: open(os.path.join(b, f"create_submitted_{p}"), "w").close()
+            for p in todo:
+                if new_rows(p, rows) is None:   # a resubmit after a submit that made nothing keeps the first "before" list
+                    json.dump(list(rows.get(p, {})), open(os.path.join(b, f"create_submitted_{p}"), "w"))
         out = safe("createpar2_sinar.mjs", ",".join(todo), "session_base.txt", cf, "submit", timeout=2400)
         print("\n".join("   " + l for l in out.splitlines() if "=>" in l))
         # 2026-11-04: retry a failed create once at once (batch 9 TDG7387 failed then worked on a manual re-run, ~10 min lost).
@@ -194,11 +213,18 @@ def main():
     @step("4 ids")
     def s4():
         wl = safe("wl.mjs"); I = ids(os.path.join(b, "ids.txt")) if os.path.exists(os.path.join(b, "ids.txt")) else {}
-        for l in wl.splitlines():
-            x = l.split()
-            # website worker: a worklist row is this case only when this batch submitted it (s3) - never another open case of the plate
-            if len(x) == 3 and x[0] in plates and not (WORKER and (x[0] in I or TEST or not os.path.exists(os.path.join(b, f"create_submitted_{x[0]}")))):
-                I[x[0]] = (x[1], x[2])
+        if WORKER:
+            # website worker: a worklist row is this case only when it is the ONE row new since this batch's submit (s3); never
+            # another open case of the plate, and nothing in TEST (no submit)
+            for p in plates:
+                new = None if p in I or TEST else new_rows(p, wl_rows(wl))
+                if new and len(new) == 1:
+                    I[p] = (new[0], wl_rows(wl)[p][new[0]])
+        else:
+            for l in wl.splitlines():
+                x = l.split()
+                if len(x) == 3 and x[0] in plates:
+                    I[x[0]] = (x[1], x[2])
         if not (WORKER and TEST):   # a worker TEST run never leaves ids for a later live run to trust
             open(os.path.join(b, "ids.txt"), "w").write("".join(f"{p} {c} {e}\n" for p, (c, e) in I.items()))
         miss = [p for p in plates if p not in I]

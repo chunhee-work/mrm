@@ -151,7 +151,8 @@ def build(case: dict, *, driver, lock: bool, base: str | None = None, need_docs:
     ws = _workshop(driver, lock)
     data = mac_batch.data_json(case, profile=prof, workshop=ws or {}, photo_names=names, extras=_extras(driver, case))
     b = os.path.join(base or root(), str(case["id"]))
-    data = _keep_model(b, plate, data)
+    if case.get("merimen_caseid"):  # after the create only: before it, s1 picks the model again (the RC may have been replaced)
+        data = _keep_model(b, plate, data)
     fetch = getattr(driver, "fetch_bytes", None)
     files = [(f.get("name") or "", _bytes(f, "url", fetch)) for f in case.get("files") or [] if str(f.get("name") or "").lower().endswith(".pdf")]
     photos = {mac_batch.photo_file(d): _bytes(d, "blob_path", fetch) for d in desk if d.get("src_name")}

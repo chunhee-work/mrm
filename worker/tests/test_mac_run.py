@@ -392,3 +392,25 @@ def test_mac_phase_a_stops_on_no_pdf_and_puts_back_an_unreadable_file_with_its_o
     o = mac_phase.phase_a(_case(), writes=True, driver=drv, base=str(tmp_path / "p"), runner=never)
     assert o.job_state == "requeue" and o.error == "mac_file_read" and "photo" in o.event and "a.jpg" in o.event
     assert not o.error.startswith("photos")  # followup_steps would let Phase B start on a Phase A that never ran
+
+
+def test_phase_a_takes_only_the_worklist_row_new_since_its_own_submit(tmp_path, monkeypatch):
+    import importlib.util
+    import sys
+
+    tb = os.path.join(os.path.dirname(__file__), "..", "..", "tools", "batch")
+    monkeypatch.syspath_prepend(tb)
+    spec = importlib.util.spec_from_file_location("phase_a_t", os.path.join(tb, "phase_a.py"))
+    try:
+        pa = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(pa)
+    except Exception as e:  # noqa: BLE001  (needs the scripts' own imports)
+        pytest.skip(f"phase_a.py does not import here: {e}")
+    monkeypatch.setattr(sys, "argv", ["phase_a.py", str(tmp_path), "BNN6055"])
+    wl = "BNN6055 111 9001\nVGL7278 222 9002\n"
+    rows = pa.wl_rows(wl)
+    assert rows == {"BNN6055": {"111": "9001"}, "VGL7278": {"222": "9002"}}
+    assert pa.new_rows("BNN6055", rows) is None  # never submitted: an older open case of the plate is not ours
+    json.dump(["111"], open(tmp_path / "create_submitted_BNN6055", "w"))
+    assert pa.new_rows("BNN6055", rows) == []  # the submit made nothing
+    assert pa.new_rows("BNN6055", pa.wl_rows("BNN6055 333 9003\n" + wl)) == ["333"]

@@ -167,8 +167,15 @@ def _names_hash(batch: str, plate: str) -> str:
     """The final names and Space extras Phase B planned from (report/final_<P>.json, extras_<P>.json), as one hash."""
     import hashlib
 
-    raw = "".join(_read(os.path.join(batch, "report", f"{k}_{plate}.json")) for k in ("final", "extras"))
-    return hashlib.sha256(raw.encode()).hexdigest() if raw else ""
+    fin, ext = (_read(os.path.join(batch, "report", f"{k}_{plate}.json")) for k in ("final", "extras"))
+    if not fin and not ext:
+        return ""
+    try:  # the parts follow the names, not the photo order: a reorder alone is the same plan
+        rows = json.loads(fin) if fin else []
+        fin = json.dumps(sorted(str(r.get("name") or "") for r in rows if isinstance(r, dict)), ensure_ascii=False)
+    except ValueError:
+        pass
+    return hashlib.sha256((fin + ext).encode()).hexdigest()
 
 
 def test_photoplan(batch: str) -> str:
