@@ -20,6 +20,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 from dataclasses import dataclass, field
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -101,7 +102,7 @@ def _run(cmd: list[str], env: dict, timeout: int, cwd: str = REPO) -> tuple[int,
         return 124, (out or "") + f"\nSTOP: {os.path.basename(cmd[1])} ran over {timeout} s"
 
 
-def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool = False) -> MacRun:
+def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool = False, script: str = "") -> MacRun:
     run = MacRun(phase=phase, code=code, plate=plate)
     narr_step = False
     for raw in out.splitlines():
@@ -133,7 +134,7 @@ def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool
     if run.logged_out:
         return _ids_timing(run, phase, batch)  # not a stop for a person: the worker logs in again and puts the job back
     if code not in (0,) and not run.stops:
-        run.stops.append(f"{os.path.basename(PHASE_A if phase == 'A' else PHASE_B)} ended with code {code}")
+        run.stops.append(f"{script or os.path.basename(PHASE_A if phase == 'A' else PHASE_B)} ended with code {code}")
     if phase == "A" and not test and narr_step and run.narratives_ok is None and not run.stops:
         run.narratives_ok = False  # a live run reached the narratives and printed no VERIFY for this case
     if phase == "A" and run.narratives_ok is False and not any("narrative" in s.lower() for s in run.stops):
@@ -255,22 +256,31 @@ def phase_a(batch: str, plate: str, *, account: str = "TC0607", test: bool = Fal
     return run
 
 
-def _apply_clean(plate: str, out: str) -> bool:
-    """apply_plan.py exits 0 even when a step did not land: tickall ticked nothing (`P tick []`), addparts added nothing
-    (`manual []`), estfill set no PDC (`est` without "PDC filled"). Only a run where all of them landed counts as applied."""
+def _norm_row(t: str) -> str:
+    return re.sub(r"\s+", " ", str(t or "")).strip().lower()[:45]
+
+
+def _apply_clean(plate: str, out: str, plan: dict | None = None, rows: list | None = None) -> bool:
+    """apply_plan.py exits 0 even when a step did not land. Checked against the case's plan:
+    - tickall: `ticked p|n|r|m`, where p counts the plan's part boxes FOUND (checked or not) -> p must equal the plan's CP count
+      (a page that was not ready finds none); n/r/m count only new clicks, so they may be 0 on a second apply;
+    - manual rows: every plan manual description is on the estimate (state/rows_<P>_now.json, read after the run), because addparts'
+      `existing` counts every part row, not the skipped manual ones;
+    - estfill: `PDC filled=k empty=0`, with k > 0 unless the plan has no part at all."""
+    plan = plan or {}
     lines = [ln.strip() for ln in (out or "").splitlines()]
-    tick = [ln for ln in lines if ln.startswith(f"{plate} tick ")]
-    counts = [sum(int(x) for x in m.groups()) for ln in tick for m in [re.search(r"ticked (\d+)\|(\d+)\|(\d+)\|(\d+)", ln)] if m]
-    if not tick or len(counts) != len(tick) or not all(counts):  # "ticked 0|0|0|0": the page was not ready, nothing was ticked
+    tick = [m for ln in lines if ln.startswith(f"{plate} tick ") for m in [re.search(r"ticked (\d+)\|(\d+)\|(\d+)\|(\d+)", ln)]]
+    if not tick or not all(tick) or any(int(m.group(1)) != len(set(plan.get("CP") or [])) for m in tick):
         return False
-    for ln in lines:
-        if ln.startswith("manual "):
-            m = re.search(r"added (\d+) of (\d+) \(existing (\d+)\)", ln)
-            if not m or int(m.group(1)) + int(m.group(3)) < int(m.group(2)):
-                return False
+    manual = [_norm_row(m[1]) for m in plan.get("manual") or [] if isinstance(m, (list, tuple)) and len(m) > 1]
+    if manual:
+        on = {_norm_row(r[0]) for r in rows or [] if isinstance(r, (list, tuple)) and r}
+        if not rows or any(d not in on for d in manual):
+            return False
     est = [ln for ln in lines if ln.startswith("est ")]
     pdc = [re.search(r"PDC filled=(\d+) empty=(\d+)", ln) for ln in est]
-    return bool(est) and all(m and int(m.group(1)) > 0 and m.group(2) == "0" for m in pdc)
+    some = bool(plan.get("CP") or manual)
+    return bool(est) and all(m and m.group(2) == "0" and (int(m.group(1)) > 0 or not some) for m in pdc)
 
 
 def applied_mark(batch: str, plate: str) -> str:
@@ -337,9 +347,21 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
         if names:  # before the run: a run cut off half way has ticked some parts too
             with open(applied_mark(batch, plate), "w", encoding="utf-8") as f:
                 f.write(names)
+        t_apply = time.time() - 1
         code, out = runner([sys.executable, APPLY, plate], env, timeout)
-    applied = parse("B", plate, code, out, batch, test=test)
-    clean = _apply_clean(plate, out) if done_branch is False else True
+    applied = parse("B", plate, code, out, batch, test=test, script="finish.py" if done_branch else "apply_plan.py")
+    clean = True
+    if done_branch is False:
+        try:
+            plan_now = json.load(open(live, encoding="utf-8"))
+        except (OSError, ValueError):
+            plan_now = None
+        rows_f = os.path.join(os.path.expanduser("~/mrm-bot"), "state", f"rows_{plate}_now.json")
+        try:  # written at the end of this apply run (never an older one)
+            rows_now = json.load(open(rows_f, encoding="utf-8")) if os.path.getmtime(rows_f) >= t_apply else None
+        except (OSError, ValueError):
+            rows_now = None
+        clean = plan_now is not None and _apply_clean(plate, out, plan_now, rows_now)
     if done_branch is False and code == 0 and not applied.logged_out and not clean:
         applied.stops.append(f"{plate}: Step 2 did not fully land in Merimen (ticks, manual rows or PDC): check the estimate, then press 完成 again")
     if done_branch is False and os.environ.get("FINISH", "1") != "1":

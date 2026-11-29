@@ -3,6 +3,8 @@
 import json
 import os
 
+import pytest
+
 from autopilot_worker import mac_phase, mac_plan, mac_run
 from test_create_spec import PROFILE, WORKSHOP
 from test_merimen_report import report_case
@@ -32,6 +34,15 @@ BNN6055 tick ['ticked 3|1|1|0']
   manual ['added 1 of 1 (existing 0)']
   est ['PDC filled=3 empty=0 | PW[] | PaintMan=? custom= consum=0']
 """
+
+
+@pytest.fixture(autouse=True)
+def _home(tmp_path, monkeypatch):
+    """~/mrm-bot as apply_plan.py leaves it: the case's plan (3 parts) in s2/"""
+    home = tmp_path / "_home"
+    (home / "mrm-bot" / "s2").mkdir(parents=True)
+    (home / "mrm-bot" / "s2" / "final_plan_BNN6055.json").write_text(json.dumps({"CP": ["a", "b", "c"]}))
+    monkeypatch.setenv("HOME", str(home))
 
 
 def _batch(tmp_path, ids=True):
@@ -334,7 +345,7 @@ def test_a_put_back_phase_b_applies_the_same_plan_again_not_a_new_one(tmp_path, 
 
     def planner(*a, **k):
         made.append(1)
-        (home / "mrm-bot" / "s2" / "final_plan_BNN6055.json").write_text("{}")
+        (home / "mrm-bot" / "s2" / "final_plan_BNN6055.json").write_text(json.dumps({"CP": ["a", "b", "c"]}))
         return True, "ok"
 
     runner = lambda cmd, env, t: (0, B_OK)  # noqa: E731
@@ -346,7 +357,7 @@ def test_a_put_back_phase_b_applies_the_same_plan_again_not_a_new_one(tmp_path, 
     # the parts were already ticked for "Bonnet": a person removes what only it needed, then 完成 again plans the new names
     assert made == [1] and not run.ok and "already ticked" in run.stops[-1]
     calls = []
-    applied = B_OK.replace("added 1 of 1", "added 0 of 1")
+    applied = B_OK.replace("empty=0", "empty=1")
     run = mac_run.phase_b(b, "BNN6055", planner=planner, runner=lambda cmd, env, t: (calls.append(cmd), (0, applied if "apply_plan" in " ".join(cmd) else B_OK))[1])
     assert made == [1, 1] and any("apply_plan" in " ".join(c) for c in calls) and not run.ok  # addparts added nothing: a stop
     calls.clear()
@@ -453,8 +464,15 @@ def test_phase_a_takes_only_the_worklist_row_new_since_its_own_submit(tmp_path, 
 
 
 def test_apply_counts_must_show_the_steps_landed():
-    assert mac_run._apply_clean("BNN6055", B_OK)
-    for bad in (B_OK.replace("ticked 3|1|1|0", "ticked 0|0|0|0"), B_OK.replace("added 1 of 1", "added 0 of 1"),
+    plan, rows = {"CP": ["a", "b", "c"], "manual": [["130", "Bumper Clip", "10"]]}, [["Bumper Clip", "1", "10", "30"]]
+    assert mac_run._apply_clean("BNN6055", B_OK, plan, rows)
+    for bad in (B_OK.replace("ticked 3|1|1|0", "ticked 0|0|0|0"), B_OK.replace("ticked 3|1|1|0", "ticked 2|1|1|0"),
                 B_OK.replace("empty=0", "empty=2"), B_OK.replace("PDC filled=3 empty=0", "set PDC=3 MISC=1"),
                 B_OK.replace("BNN6055 tick ['ticked 3|1|1|0']", "BNN6055 tick []")):
-        assert not mac_run._apply_clean("BNN6055", bad)
+        assert not mac_run._apply_clean("BNN6055", bad, plan, rows)
+    assert not mac_run._apply_clean("BNN6055", B_OK, plan, [["Bonnet", "1", "900", "30"]])  # the manual row never landed
+    assert not mac_run._apply_clean("BNN6055", B_OK, plan, None)
+    # a second apply: everything already ticked (only the found part boxes count); a plan with no part at all fills no PDC
+    assert mac_run._apply_clean("BNN6055", B_OK.replace("ticked 3|1|1|0", "ticked 3|0|0|0"), plan, rows)
+    labour = B_OK.replace("ticked 3|1|1|0", "ticked 0|0|0|0").replace("PDC filled=3", "PDC filled=0")
+    assert mac_run._apply_clean("BNN6055", labour, {"CP": [], "N": ["x"]}, None)
