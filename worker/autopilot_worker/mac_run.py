@@ -34,6 +34,8 @@ _STOP = [
     re.compile(r"<-- MISSING"),
     re.compile(r"NEEDS A NAME"),
     re.compile(r"Traceback \(most recent call last\)"),
+    # the photo scripts (photos.py, phase_b.py) never guess: a list they could not match is left for a hand fix (playbook 06)
+    re.compile(r"NOT (re-)?uploaded|NOT relabelled|NOT re-sent|by hand \(.*playbook"),
 ]
 _NARR = re.compile(r"VERIFY:\s*(.*)")
 

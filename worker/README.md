@@ -181,3 +181,11 @@ Worker 用本机 Chrome 里已登录的 Merimen 标签页（Playwright 连本机
 - 没有真实的 Merimen 适配器：默认适配器读不到 catalogue、也不能点选。`MERIMEN_WRITES` 和 `WORKER_SUBMIT` 没有同时是 `on` 时只记录计划（dry run）。
 - `STEP2_AI=on` 且设了 `ANTHROPIC_API_KEY`（可选 `STEP2_MODEL`）时，AI 用 playbook 的 step2 文件复核计划：只能加 catalogue 里有的项、加手工行、去掉伴随件，不能去掉有照片的项。出错就用规则计划。
 - 用户的最终名字写进 `photo_learning`（改过的标 `changed`）。取走：`python -m autopilot_worker.learning export`（JSON lines，取走的行会标记）。
+
+## 跑 Mac 的批次脚本（`WORKER_MAC_SCRIPTS=on`，计划 egm-mac，owner 2026-11-29）
+开着时 phase_a / phase_b 不用 worker 自己的 Merimen 步骤，而是跑 repo 里的 `tools/batch/phase_a.py`、`phase_b.py`、`tools/step2/apply_plan.py`（结尾跑 `finish.py`），和 Mac 上一模一样。关掉（不设）就回到 worker 自己的步骤，回滚只要改这个变量再重启。
+- 先在这台机器跑一次 `bash worker/mac_host/setup.sh`：把 `tools/mrm-bot` 装到 `~/mrm-bot`、放好车型清单，并检查 node、playwright-core、PyMuPDF、`claude`（Step 2 规划用）和 Chrome。全部 OK 才开。
+- 每个案子一个批次文件夹：`<WORKER_BATCH_ROOT>/<case id>/`（默认 `<WORKER_STATE>/batches`）。两个 phase 之间保留，`ids.txt` 保证一个案子不会建两次。
+- Step 2 规划：`WORKER_PLANNER_CMD`（默认 `claude`）按 `tools/step2/brief.md` 写 `~/mrm-bot/s2/final_plan_<车牌>.json`，`WORKER_PLANNER_TIMEOUT` 秒（默认 900）。
+- 没开写入（或 `MERIMEN_DRYRUN=on`）时脚本以 `TEST=1` 跑：不建案子、报告只演练、不上传、不应用 Step 2 计划。
+- 脚本打印的这个案子的行会写进案子时间线（每次最多 20 行）。STOP、文件缺失、旁白没验证过、照片要手动处理，案子就停下等人。不会提交给保险公司。

@@ -26,7 +26,7 @@ def enabled(env=None) -> bool:
 
 def root(env=None) -> str:
     e = env if env is not None else os.environ
-    return e.get("WORKER_BATCH_ROOT") or os.path.join(e.get("WORKER_STATE") or os.path.expanduser("~/.autopilot-worker"), "batches")
+    return e.get("WORKER_BATCH_ROOT") or os.path.join(e.get("WORKER_STATE") or "/var/lib/autopilot-worker", "batches")
 
 
 def _plate(case: dict) -> str:
@@ -194,6 +194,7 @@ def phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runner
 
 
 def run(phase: str, case: dict, *, writes: bool, driver):
+    writes = writes and os.environ.get("MERIMEN_DRYRUN") != "on"  # MERIMEN_DRYRUN=on wins, as for the worker's own steps: TEST=1
     return phase_a(case, writes=writes, driver=driver) if phase == "A" else phase_b(case, writes=writes, driver=driver)
 
 

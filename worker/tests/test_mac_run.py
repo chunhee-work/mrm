@@ -47,6 +47,12 @@ def test_parse_stops_on_a_failed_narrative_a_missing_doc_and_a_stop_line(tmp_pat
     assert not run.ok and run.stops[0].startswith("STOP: workshop")
 
 
+def test_parse_a_photo_list_left_for_a_hand_fix_is_a_stop(tmp_path):
+    out = "BNN6055 photos already there are not a clean start of the plan: NOT uploaded, check by hand (playbook 06)\n"
+    run = mac_run.parse("B", "BNN6055", 0, out, _batch(tmp_path))
+    assert not run.ok and "NOT uploaded" in run.stops[0]
+
+
 def test_parse_a_nonzero_exit_is_a_stop_even_without_a_line(tmp_path):
     run = mac_run.parse("B", "BNN6055", 2, "", _batch(tmp_path))
     assert not run.ok and "ended with code 2" in run.stops[0]
