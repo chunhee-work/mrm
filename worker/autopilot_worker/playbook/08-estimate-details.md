@@ -58,6 +58,7 @@
 - If the estimate instead lists "Paintwork material (Solvent)" + "(Water-based)": Solvent = 500.00, Water-based stays 0.00, skip the generic row — never 500 twice. [step2-paint-popup-method]
 - Old cases keep their old paint values unless the user asks (the 2026-10-05 batch keeps MMI1 = 500). [step2-paint-popup-method]
 - Implemented in `~/mrm-bot/pwset.mjs` (`paintStep`), used by estfill.mjs. [step2-paint-popup-method]
+- Worker (NCH5773 2026-11-29): if the popup never opens (waits ~18 s, tries Edit twice), do NOT stop the case (owner "never stop"). Fill the rest (conditions, misc, Paintwork 500.00) and put "set Paint Manufacturer Other / anything" first in the check-before-submit list, with what Merimen showed instead.
 
 ## Manual parts + pricing
 - ⭐⭐ **Never stop to ask about prices (user 2026-11-19, TM2555 1980 W123 at ~RM73k): "moving forward u put all the price i will preview it, dont stop and ask me".** Put every price in (best reference, even if few rows or the total looks high), finish the case, and list the doubtful prices / totals in the final report for the user to review.
@@ -79,6 +80,7 @@
 
 ## Save + verify
 - Set PDC + MMI + paint (fire `input` + `change`), make every `<img>` `pointer-events:none`, click the exact-text Save, accept up to 3 OK confirms, re-navigate and verify. [merimen-step2-estimate-detail-fill]
+- Worker (NCH5773 2026-11-29): "Save" on dsp_details is a menu link (`MAClk(event,this)`). Send the click to the link itself (not a click at its position), then wait for the page and its requests to finish (up to 30 s) before reloading: on the slow worker box a click + 5 s left all 29 conditions empty.
 - Done = 0 empty PDC rows AND Paintwork price 500.00. Save is idempotent; on session loss relogin and re-run. [merimen-step2-estimate-detail-fill]
 - ⭐ **The RM6,000 check uses the Adj Rpt total on the Claim Subfolder page** ("Adj Rpt RM10,668.09"), not the parts sum (user 2026-10-29). Read it with `node adjtotal.mjs ids.txt`.
 - ⭐ **How the user lifts a case under RM6,000 (JJL6007 Wira, 2026-10-29)** — copy this, in order:

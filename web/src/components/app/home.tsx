@@ -212,6 +212,40 @@ function DeskWindow({ title, onClose, children }: { title: string; onClose: () =
   );
 }
 
+/**
+ * The photo window opened from "See photo names" in a line (owner 2026-11-29: no drop-down for a line with nothing to do).
+ * Its life does not depend on what the line shows: naming again (a photo added, a name changed) can turn the line into one with
+ * a job, and the window must stay open while the user names.
+ */
+function LineDesk({ r, orgId, onDesk, relist, onClose }: { r: CaseRow; orgId: string; onDesk: (on: boolean) => void; relist: () => void; onClose: () => void }) {
+  const { t } = useT();
+  const [files, setFiles] = useState<CaseFile[]>([]);
+  useEffect(() => {
+    let live = true;
+    fetch(`/api/cases/${r.id}/brief`, { cache: "no-store" }).then((x) => (x.ok ? x.json() : null)).then((j: { files?: CaseFile[] } | null) => { if (live && j?.files) setFiles(j.files); }, () => {});
+    return () => { live = false; };
+  }, [r.id]);
+  // while the window is open a dropped file goes to the desk and does not start a new case
+  useEffect(() => { onDesk(true); return () => onDesk(false); }, [onDesk]);
+  const plate = r.plate || t("dash.noPlate");
+  return (
+    <DeskWindow title={t("desk.window", { plate })} onClose={onClose}>
+      <NamingDesk orgId={orgId} initialId={r.id} embedded barExtra={files.length > 0 ? <CaseFiles caseId={r.id} files={files} look="chip" testid="desk-files" /> : undefined} onDone={relist}
+        tabs={[{ id: r.id, plate, carModel: r.carModel, done: !!r.photosDone, photos: r.deskTotal ?? 0, at: r.createdAt ?? "", dup: false, edited: 0 }]} />
+    </DeskWindow>
+  );
+}
+
+/** "See photo names" right in the line: opens LineDesk. */
+function NamesInLine({ onOpen }: { onOpen: () => void }) {
+  const { t } = useT();
+  return (
+    <button type="button" onClick={onOpen} aria-haspopup="dialog" className="pointer-events-auto inline-flex h-10 items-center gap-2 rounded-[6px] border border-fg/25 bg-panel px-3.5 text-[14.5px] font-semibold text-fg transition-colors duration-150 hover:border-fg hover:bg-panel2 max-md:w-full max-md:justify-center" data-testid="home-names-open">
+      <Photo className="h-4 w-4 shrink-0" /><span className="truncate">{t("tray.names.open")}</span>
+    </button>
+  );
+}
+
 /** What opens under a line when it is pressed: the job itself when it can be done here, then the facts, then the way into the full case page. */
 function More({ r, orgId, onDesk, workshops, ctl }: { r: CaseRow; orgId: string; onDesk: (on: boolean) => void; workshops: WorkshopOpt[]; ctl: ListCtl }) {
   const { t } = useT();
@@ -243,14 +277,9 @@ function More({ r, orgId, onDesk, workshops, ctl }: { r: CaseRow; orgId: string;
         tabs={[{ id: r.id, plate, carModel: r.carModel, done: !!r.photosDone, photos: r.deskTotal ?? 0, at: r.createdAt ?? "", dup: false, edited: 0 }]} />
     </DeskWindow>
   );
-  const named = !!finished || !!r.photosDone || bucket !== "photos";
+  // owner 2026-11-29: just the button, no card around it (no tick, no count, no sentence)
   const namesCard = hasDesk && !sent && !DESK_WAITS.includes(r.status) && r.status !== "pending_doc" && (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[4px] border border-hair bg-panel px-4 py-3" data-testid="home-names">
-      <span aria-hidden="true" className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${named ? "bg-go/10 text-go" : "bg-ambertint text-fg"}`}>{named ? <Tick className="h-4 w-4" /> : <Photo className="h-4 w-4" />}</span>
-      <div className="min-w-0 flex-1">
-        <p className="text-[15px] font-semibold text-fg">{t("tray.names.title")} <span className="num ml-1 font-mono text-[13px] font-medium text-mute">{r.deskTotal}</span></p>
-        <p className="mt-0.5 text-[14px] text-mute" data-testid="home-names-say">{finished || t(named ? "tray.names.done" : "tray.names.todo")}</p>
-      </div>
+    <div data-testid="home-names">
       <button type="button" onClick={() => setDeskOpen(true)} aria-haspopup="dialog" className="inline-flex h-11 shrink-0 items-center gap-2 rounded-[6px] border border-fg/25 bg-panel px-4 text-[15px] font-semibold text-fg transition-colors duration-150 hover:border-fg hover:bg-panel2 max-sm:w-full max-sm:justify-center" data-testid="home-names-open">
         <Photo className="h-4 w-4 shrink-0" />{t("tray.names.open")}
       </button>
@@ -321,7 +350,8 @@ function Brief({ r, workshops, relist, onFiles, filesInDesk }: { r: CaseRow; wor
   }, [reading]);
   useEffect(() => { if (d) onFiles(d.files); }, [d, onFiles]);
   if (!d) return null;
-  const showWs = !!d.workshop?.shown;
+  // owner 2026-11-29: once the workshop is confirmed (or fixed) the choice is gone from the line; the Repairer line above names it
+  const showWs = !!d.workshop?.shown && !d.workshop.locked;
   // the photo desk open above: the files are in its bar (documents) and in the desk itself (photos), not listed again here
   const filesHere = !filesInDesk && d.files.length > 0;
   if (!showWs && !filesHere) return null; // nothing to show: no empty box
@@ -342,6 +372,8 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
   const [open, setOpen] = useState<string | null>(openId && all.some((x) => x.id === openId) ? openId : null);
   // while a line is open the list keeps its order: a case that moves on (完成 pressed in it) stays where the user is looking
   const [order, setOrder] = useState<string[] | null>(null);
+  // the line whose photo window is open from its own "See photo names" (kept open whatever the line turns into)
+  const [deskFor, setDeskFor] = useState<string | null>(null);
   // a search typed while a line is open keeps that line (and the photo desk in it) on screen
   const kept = open && !found.some((x) => x.id === open) ? all.find((x) => x.id === open) : undefined;
   const rows = kept ? [...found, kept] : found;
@@ -379,24 +411,28 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
         <ul className={open ? "" : "max-h-[min(680px,72vh)] overflow-y-auto overscroll-contain"} data-testid="home-list">
           {lines.map((r) => {
             const on = open === r.id;
+            // owner 2026-11-29: a line with nothing for the user to do does not drop down; its "See photo names" sits in the line
+            const quiet = !on && act(r).kind === null && (r.deskTotal ?? 0) > 0 && !DESK_WAITS.includes(r.status) && r.status !== "pending_doc";
             return (
               <li key={r.id} className="scroll-mt-20 border-b border-hairsoft last:border-b-0" data-line={r.id} data-bucket={bucketOf(r)} data-open={on || undefined}>
                 <div className={`relative px-4 py-3 transition-colors duration-150 hover:bg-panel2 md:px-5 ${on ? "bg-panel2" : ""} ${COLS}`}>
                   {/* the whole line is one button that opens the details; the action button sits on top of it */}
-                  <button
+                  {!quiet && <button
                     type="button" aria-expanded={on} aria-controls={`more-${r.id}`} onClick={() => toggle(on ? null : r.id)}
                     aria-label={`${r.plate || r.firstFile || t("dash.noPlate")}: ${t(on ? "tray.more.hide" : "tray.more.show")}`}
                     className="absolute inset-0 z-0 w-full rounded-none outline-offset-[-2px]" data-testid="home-row"
-                  />
+                  />}
                   <div className="pointer-events-none relative flex items-start justify-between gap-3 md:contents">
                     <Who r={r} team={team} />
-                    <Chevron className={`mt-1 shrink-0 text-mute transition-transform duration-200 md:order-4 md:mt-0 md:col-start-4 md:row-start-1 ${on ? "" : "-rotate-90"}`} />
+                    <Chevron className={`${quiet ? "invisible " : ""}mt-1 shrink-0 text-mute transition-transform duration-200 md:order-4 md:mt-0 md:col-start-4 md:row-start-1 ${on ? "" : "-rotate-90"}`} />
                   </div>
 <StepTrack c={r} busy={systemBusy(r) && !wsTurn(r)} className="pointer-events-none relative my-3 pr-8 md:my-0 md:pr-0" />
                   {/* while the line is open the job is right below it: the button would only say it twice.
                       A job for the user: a wide button under the steps (on wide screens across the step and action columns) */}
                   <div className={`pointer-events-none relative flex ${!on && act(r).kind ? "md:col-span-2 md:col-start-2 md:mt-3" : "md:justify-end"}`}>{!on && <ActButton r={r} onHere={() => toggle(r.id)} />}</div>
+                  {quiet && <div className="relative mt-3 md:col-start-3 md:row-start-2 md:mt-2"><NamesInLine onOpen={() => setDeskFor(r.id)} /></div>}
                 </div>
+                {deskFor === r.id && <LineDesk r={r} orgId={orgId} onDesk={onDesk} relist={ctl.relist} onClose={() => setDeskFor(null)} />}
                 {on && <More r={r} orgId={orgId} onDesk={onDesk} workshops={workshops} ctl={ctl} />}
               </li>
             );

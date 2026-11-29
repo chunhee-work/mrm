@@ -143,6 +143,13 @@ _FIX = """(F) => { const fire = e => { e.dispatchEvent(new Event('input', {bubbl
   for (const [i, t] of Object.entries(F.cmt)) { let c = document.getElementById('PCM' + i); if (!c && typeof AddCmmt === 'function') c = AddCmmt('P', String(i));
     if (c) { c.value = t; if (typeof FormStoreUpdate === 'function') FormStoreUpdate(c); if (c.onblur) c.onblur(); fire(c); } }
   return 1; }"""
+_WHAT = """e => { const t = (e.tagName || '').toLowerCase(), o = (e.getAttribute('onclick') || e.getAttribute('href') || '').replace(/\\s+/g, ' ').slice(0, 40);
+  return t + (e.offsetParent === null ? ' hidden' : '') + (o ? ' ' + o : ''); }"""
+# the first empty condition box: what kind of box it is and what it holds, so a value that never sticks can be explained
+_BOX = """(i) => { const e = document.querySelector('[name=PDC' + i + ']'); if (!e) return 'none'; const t = e.tagName.toLowerCase();
+  const o = t === 'select' ? ' opts=' + [...e.options].slice(0, 6).map(x => x.value + '/' + x.text.trim()).join('|') : '';
+  return t + (e.type ? ':' + e.type : '') + (e.readOnly ? ' ro' : '') + (e.disabled ? ' dis' : '') + ' val=' + JSON.stringify(e.value || '').slice(0, 20) +
+    (e.getAttribute('list') ? ' list' : '') + (e.onchange || e.getAttribute('onchange') ? ' onchange' : '') + o; }"""
 _NOIMG = "() => document.querySelectorAll('img').forEach(im => im.style.pointerEvents = 'none')"
 # the paint popup's own messages ("Unsaved values will be reset...", "Retrieval completed!") are the only questions it may accept
 _PAINT_OK = re.compile(r"unsaved values will be reset|retrieval completed", re.I)
@@ -173,7 +180,8 @@ class EstimateResult:
                    "paint_not_set": "the Paintwork Materials price is not 500.00", "unexpected_dialog": "Merimen asked a question the worker never answers",
                    "no_save_button": "the Save button was not found", "paint_popup": f"the paint popup did not finish ({self.paint or 'no popup'})",
                    "no_rows": "the estimate has no part rows yet"}.get(self.code, self.code)
-            return f"Estimate details stopped: {why}."[:300]
+            extra = f" [{self.notes[-1]}]" if self.code == "empty_conditions" and self.notes else ""
+            return (f"Estimate details stopped: {why}." + extra)[:380]
         verb = "set" if self.mode == "live" else "would set"
         m = ", ".join(f"{k} {v}" for k, v in list(self.misc.items())[:6])
         out = f"Estimate details {verb}: conditions on {self.parts} part rows, misc {len(self.misc)}" + (f" ({m})" if m else "") + (
@@ -191,6 +199,9 @@ class MerimenEstimate:
         self.page_for = page_for
         self.scale = timeout_scale
         self.unexpected: list[str] = []
+        self.alerts: list[str] = []
+        self.saves: list[str] = []  # what each Save click hit (diagnosis)
+        self.typed = ""  # what the first condition box held right after it was typed (diagnosis)
 
     def _ms(self, ms):
         return max(0, int(ms * self.scale))
@@ -198,6 +209,8 @@ class MerimenEstimate:
     def _dialog(self, d):
         msg = d.message or ""
         if d.type in ("alert", "beforeunload") or _PAINT_OK.search(msg):
+            if d.type == "alert" and not _PAINT_OK.search(msg):
+                self.alerts.append(redact(msg[:120]))  # kept for the paint-popup diagnosis (NCH5773: no popup, reason unknown)
             d.accept()
             return
         self.unexpected.append(redact(msg[:120]))
@@ -251,25 +264,86 @@ class MerimenEstimate:
         btn = page.get_by_text("Save", exact=True)
         if btn.count() == 0:
             raise EstimateError("no_save_button")
-        btn.first.click(force=True)
-        page.wait_for_timeout(self._ms(5000))
+        try:  # NCH5773 2026-11-29: conditions did not stick after two saves; say what "Save" was
+            self.saves.append(btn.first.evaluate(_WHAT) + f" of{btn.count()}")
+        except Exception:  # noqa: BLE001
+            self.saves.append("?")
+        # NCH5773 2026-11-29: "Save" is a menu link (MAClk(event,this)); on the slow worker box a coordinate click 5 s before the reload
+        # saved nothing (29 empty rows, twice). Send the click to the link itself and wait for the save to finish before anything else.
+        before = page.url
+        try:
+            with page.expect_navigation(timeout=self._ms(30000)):
+                btn.first.evaluate("e => e.click()")
+            how = "nav"
+        except Exception:  # noqa: BLE001 - a save that stays on the page (no navigation) is fine: wait for its requests below
+            how = "stay"
+        try:
+            page.wait_for_load_state("networkidle", timeout=self._ms(30000))
+        except Exception:  # noqa: BLE001
+            how += "+busy"
+        page.wait_for_timeout(self._ms(3000))
+        if self.saves:
+            self.saves[-1] += f" {how}" + ("" if page.url == before else " url-changed")
         self._oks(page)
         if self.unexpected:
             raise EstimateError("unexpected_dialog")
 
+    def _popup(self, page, tries: int = 12):
+        """The paint popup is loaded after PWEdit (it retrieves the paint data), so wait up to ~18 s for it, in the page, any frame,
+        or a window it opened."""
+        for _ in range(tries):
+            page.wait_for_timeout(self._ms(1500))
+            wins = [p for p in page.context.pages if p is not page and not p.is_closed()]
+            for fr in [page.main_frame] + [f for f in page.frames if f is not page.main_frame] + [f for w in wins for f in w.frames]:
+                try:
+                    if fr.evaluate("() => !!document.getElementById('slePNTMAN')"):
+                        return fr
+                except Exception:  # noqa: BLE001 - a frame that is navigating away
+                    continue
+            if self.unexpected:
+                return None
+        return None
+
+    _IDS = """() => { const ids = [...document.querySelectorAll('[id]')].map(e => e.id).filter(i => /PNT|PWM|PW_|MAN|paint/i.test(i));
+      const m = [...document.querySelectorAll('[class*=modal],[class*=dialog],[class*=popup],[role=dialog]')].filter(e => e.offsetParent !== null)
+        .map(e => (e.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 80)).filter(Boolean);
+      return 'ids=' + ids.slice(0, 8).join(',') + (m.length ? ' box=' + m[0] : ''); }"""
+
+    def _diag(self, page) -> str:
+        """One short line on what the page showed instead of the popup: alerts, other windows, paint-like element ids, a visible box."""
+        try:
+            ids = page.evaluate(self._IDS)
+        except Exception:  # noqa: BLE001
+            ids = "ids=?"
+        wins = sum(1 for p in page.context.pages if p is not page and not p.is_closed())
+        return redact(f"(alerts={'|'.join(self.alerts[:2]) or '-'} windows={wins} {ids})")[:220]
+
+    def _oks_all(self, page, box, rounds):
+        if box is not page.main_frame:
+            self._oks(box, rounds)
+        self._oks(page, rounds)
+
     def _paint(self, page) -> str:
         """pwset.mjs: Edit -> Paint Manufacturer Other + "anything" -> consumables unticked -> Submit -> OK -> Save. Done FIRST: its confirm
         resets unsaved values."""
-        if not page.evaluate(_EDIT):
+        how = page.evaluate(_EDIT)
+        if not how:
             return ""
-        page.wait_for_timeout(self._ms(2000))
-        st = page.evaluate(_POPUP)
+        box = self._popup(page)
+        if box is None and how == "button":  # NCH5773 2026-11-29: the Edit click opened nothing in 2 s on the worker box; call PWEdit itself once
+            page.evaluate("() => { if (typeof PWEdit === 'function') PWEdit(0, 0); }")
+            box = self._popup(page)
+        if self.unexpected:  # PWEdit asked a question the worker never answers: say so, not "no popup"
+            raise EstimateError("unexpected_dialog")
+        if box is None:
+            raise EstimateError("paint_popup:noPopup " + self._diag(page))
+        st = box.evaluate(_POPUP)
         if st != "submitted":
             raise EstimateError("paint_popup:" + st)
         page.wait_for_timeout(self._ms(1500))
-        self._oks(page, 4)
+        self._oks_all(page, box, 4)
         page.wait_for_timeout(self._ms(4000))
-        self._oks(page, 4)
+        self._oks_all(page, box, 4)
         man = page.evaluate("() => (document.getElementById('pwm_man0') || {}).innerText || ''")
         self._save(page)
         return man.strip()[:60]
@@ -307,12 +381,25 @@ class MerimenEstimate:
             if not first["parts"]:
                 res.code = "no_rows"
                 return res
-            res.paint = self._paint(page) if first["pw"] else ""
+            nopop = ""
+            try:
+                res.paint = self._paint(page) if first["pw"] else ""
+            except EstimateError as e:  # owner 2026-11-28 "never stop": no popup -> the rest still goes in; the person sets the paint maker
+                if not e.code.startswith("paint_popup:noPopup"):
+                    raise
+                nopop, res.paint = e.code.split(":", 1)[1], ""
+                res.notes.append(nopop)
             self._reload(page)
             r = self._settled(page)
             plan = plan_details(r["parts"], r["miscs"])
             names = {str(k): n for k, n, _ro, _v in r["miscs"]}
             page.evaluate(_SET, plan)
+            if plan["PDC"]:
+                first_i = next(iter(plan["PDC"]))
+                try:
+                    self.typed = f"row{first_i}={plan['PDC'][first_i]} -> " + page.evaluate(_BOX, first_i)
+                except Exception:  # noqa: BLE001
+                    self.typed = "?"
             self._save(page)
             res.parts, res.misc = len(plan["PDC"]), {names[k][:28]: v for k, v in plan["MMI"].items()}
             self._reload(page)
@@ -326,6 +413,14 @@ class MerimenEstimate:
             res.empty = sum(1 for p in r["parts"] if not p[2] and (p[1] or "").strip() and not (p[3] or "").strip())
             if res.empty:
                 res.code = "empty_conditions"
+                gone = next((p for p in r["parts"] if not p[2] and (p[1] or "").strip() and not (p[3] or "").strip()), None)
+                try:
+                    after = page.evaluate(_BOX, gone[0]) if gone else ""
+                except Exception:  # noqa: BLE001
+                    after = "?"
+                fa = (re.search(r"fuseaction=(\w+)", page.url or "") or [None, "?"])[1]
+                res.notes.append(redact(f"typed {self.typed}; saved via {' / '.join(self.saves[:3])}; after reload row{gone[0] if gone else '?'} "
+                                        f"'{(gone[1] if gone else '')[:30]}' {after}; rows {len(r['parts'])}; fa={fa}")[:300])
                 return res
             if not _paint_ok(r["miscs"]):
                 res.code = "paint_not_set"
@@ -339,6 +434,9 @@ class MerimenEstimate:
                 res.fixed = len(fx["qty"]) + len(fx["cmt"])
             res.ok = True
             res.review = review_rows(r["parts"])
+            if nopop:
+                res.review.insert(0, "Paintwork Materials: the paint popup did not open, so Paint Manufacturer is not set; set it to Other / anything "
+                                     + nopop[len("noPopup "):][:160])
             return res
         except EstimateError as e:
             res.code = e.code.split(":")[0]

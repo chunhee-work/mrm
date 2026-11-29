@@ -1023,10 +1023,21 @@ def main() -> None:
         print(f"worker stopped: {'all jobs ended' if left else 'jobs still running were cut off'}", flush=True)
         return
 
+    from .keepalive import KeepAlive
+
+    # one slot: a job blocks the housekeeping pass for its whole length, so "Continue Session" is clicked from a thread too
+    # (Merimen logged a busy session out ~30 min after each login: keepalive.py)
+    alive = KeepAlive(_keep)
+    alive.start()
+
+    def _keep_and_track(port: int) -> None:
+        alive.add(port)
+        _keep(port)
+
     while True:
         sweep_files()
         try:
-            tick(cfg, repo, launch=_launch, inspect=_inspect, namer=namer, driver=driver, download=download, keep=_keep, fetch_page=fetch_page, master=master,
+            tick(cfg, repo, launch=_launch, inspect=_inspect, namer=namer, driver=driver, download=download, keep=_keep_and_track, fetch_page=fetch_page, master=master,
                  page_for=page_for if shots else None, put_blob=put_blob if shots else None, delete_blob=delete_blob if shots else None, side_check=side_check,
                  forget_files=forget_files, relogin_fetch=relogin_fetch)
         except Exception as e:

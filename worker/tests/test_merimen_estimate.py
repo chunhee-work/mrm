@@ -43,7 +43,7 @@ DET = """<html><body><input name=PROWCNT value=%(n)d><input name=MROWCNT value=2
 <div id=pop style="display:none"><select id=slePNTMAN><option value=1>Sikkens</option><option value=-1>Other</option></select>
 <input id=sleMANCUSTOM style="display:none"><input type=checkbox id=slePNTCONSUM checked>
 <input type=button value=Submit onclick="PWSubmitConfirm()"></div>
-<span onclick="save()">Save</span>
+%(savebtn)s
 <script>
 const S = JSON.parse(localStorage.getItem('S') || '{}'); const names = %(names)s; const late = %(late)s;
 function row(i, nm) { const tr = document.createElement('tr'); tr.innerHTML = '<td><input name=PPT' + i + '></td><td>' + nm + '</td><td><input name=PDC' + i + ' value="' + (S['PDC' + i] || '') + '"></td>'; document.getElementById('t').appendChild(tr); }
@@ -51,7 +51,7 @@ names.forEach((nm, j) => { if (j < names.length - late) row(j + 1, nm); });
 setTimeout(() => names.forEach((nm, j) => { if (j >= names.length - late) row(j + 1, nm); }), 150);  // the render race
 for (const k of ['MMI1', 'MMI2']) if (S[k] !== undefined) document.querySelector('[name=' + k + ']').value = S[k];
 if (S.man) document.getElementById('pwm_man0').innerText = 'Paint Manufacturer: ' + S.man;
-function PWEdit(a, b) { document.getElementById('pop').style.display = ''; }
+function PWEdit(a, b) { %(pw)s }
 function PWSubmitConfirm() { if (!confirm('Unsaved values will be reset. Continue?')) return; window.man = document.getElementById('sleMANCUSTOM').value;
   window.consum = document.getElementById('slePNTCONSUM').checked; document.getElementById('pop').style.display = 'none';
   document.getElementById('pwm_man0').innerText = 'Paint Manufacturer: ' + window.man; %(ask)s }
@@ -60,7 +60,13 @@ function save() { %(skip)s const o = {}; document.querySelectorAll('[name^=PDC],
 </script></body></html>"""
 
 
-def site(browser, names, *, late=0, ask="", skip=""):  # noqa: F811
+SHOW = "document.getElementById('pop').style.display = '';"
+
+
+SAVE_SPAN = '<span onclick="save()">Save</span>'
+
+
+def site(browser, names, *, late=0, ask="", skip="", pw=SHOW, savebtn=SAVE_SPAN):  # noqa: F811
     ctx = browser.new_context()
     seen = {"urls": []}
 
@@ -68,7 +74,7 @@ def site(browser, names, *, late=0, ask="", skip=""):  # noqa: F811
         url = r.request.url
         seen["urls"].append(url)
         if "fuseaction=dsp_details" in url:
-            r.fulfill(content_type="text/html", body=DET % {"n": len(names), "names": json.dumps(names), "late": late, "ask": ask, "skip": skip})
+            r.fulfill(content_type="text/html", body=DET % {"n": len(names), "names": json.dumps(names), "late": late, "ask": ask, "skip": skip, "pw": pw, "savebtn": savebtn})
         else:
             r.fulfill(content_type="text/html", body="<html><body>home</body></html>")
 
@@ -121,6 +127,9 @@ def test_a_save_that_did_not_stick_stops_for_a_person(browser):  # noqa: F811
     ctx, base, _ = site(browser, ["Bumper Rear Cover"], skip="return;")
     r = MerimenEstimate(lambda: base, timeout_scale=0.05).fill(CASE)
     assert not r.ok and r.code == "empty_conditions" and "1 part rows still have no Damage Condition" in r.line()
+    # NCH5773 2026-11-29: the stop line says what was typed, what Save was and what the box holds after the reload
+    assert "typed row1=Broken -> input:text val=\"Broken\"" in r.line() and "saved via span save()" in r.line(), r.line()
+    assert "after reload row1 'Bumper Rear Cover' input:text val=\"\"" in r.line() and "fa=dsp_details" in r.line() and len(r.line()) <= 380
     ctx.close()
 
 
@@ -232,3 +241,57 @@ def test_the_fix_script_sets_qty_and_comments_by_row_number_on_the_page(browser)
     p.evaluate(_FIX, {"qty": {"1": "15"}, "cmt": {"1": "(PROTON)", "2": ""}})
     assert p.evaluate("() => [document.querySelector('[name=PBT1]').value, document.getElementById('PCM1').value, document.getElementById('PCM2').value, made]") == ["15", "(PROTON)", "", ["P1"]]
     p.close()
+
+
+# NCH5773 2026-11-29: on the worker box the popup was not there 2 s after Edit ("noPopup"). Merimen builds it after PWEdit retrieves the paint data.
+LATE_POPUP = ("const pop = document.getElementById('pop'); pop.remove(); window.edits = (window.edits || 0) + 1;"
+              " setTimeout(() => { document.body.appendChild(pop); pop.style.display = ''; }, 400);")
+
+
+def test_a_paint_popup_that_comes_late_is_waited_for(browser):  # noqa: F811
+    ctx, base, _ = site(browser, ["Bumper Rear Cover"], pw=LATE_POPUP)
+    r = MerimenEstimate(lambda: base, timeout_scale=0.05).fill(CASE)
+    assert r.ok, r.line()
+    assert r.paint == "Paint Manufacturer: anything" and _stored(ctx)["man"] == "anything"
+    ctx.close()
+
+
+def test_an_edit_click_that_opens_nothing_calls_the_popup_once_more(browser):  # noqa: F811
+    once = "const p = document.getElementById('pop'); if (!window.tried) { window.tried = p; p.remove(); return; } document.body.appendChild(window.tried); " + SHOW  # the first Edit (the button click) does nothing
+    ctx, base, _ = site(browser, ["Bumper Rear Cover"], pw=once)
+    r = MerimenEstimate(lambda: base, timeout_scale=0.05).fill(CASE)
+    assert r.ok, r.line()
+    ctx.close()
+
+
+def test_no_popup_at_all_fills_the_rest_and_asks_the_person_to_set_the_paint_maker(browser):  # noqa: F811
+    pw = "document.getElementById('pop')?.remove(); alert('No paint data for this model');"
+    ctx, base, _ = site(browser, ["Bumper Rear Cover"], pw=pw)
+    r = MerimenEstimate(lambda: base, timeout_scale=0.05).fill(CASE)
+    assert r.ok, r.line()  # owner "never stop": conditions + misc still go in
+    s = _stored(ctx)
+    assert s["PDC1"] == "Broken" and s["MMI1"] == "500.00" and "man" not in s
+    assert r.paint == "" and "paint popup did not open" in r.review[0] and "No paint data for this model" in r.review[0]
+    assert "Check before submit" in r.line()
+    ctx.close()
+
+
+def test_a_question_from_the_edit_button_is_named_not_called_no_popup(browser):  # noqa: F811
+    ctx, base, _ = site(browser, ["Bumper Rear Cover"], pw="const p = window.pp = window.pp || document.getElementById('pop'); p.remove(); if (!confirm('Copy paint data from the previous estimate?')) return; document.body.appendChild(p); " + SHOW)
+    r = MerimenEstimate(lambda: base, timeout_scale=0.05).fill(CASE)
+    assert not r.ok and r.code == "unexpected_dialog"
+    ctx.close()
+
+
+# NCH5773 2026-11-29: on the worker box "Save" is a menu link (MAClk(event,this)) and a click at its position saved nothing.
+COVERED = ('<a href="#" onclick="MAClk(event,this); return false;" style="position:relative">Save</a>'
+           '<div style="position:fixed;inset:0;z-index:9;background:transparent"></div>'
+           '<script>function MAClk(ev, el) { if (ev && ev.type === "click") save(); }</script>')
+
+
+def test_a_save_link_under_a_cover_is_still_clicked_and_waited_for(browser):  # noqa: F811
+    ctx, base, _ = site(browser, ["Bumper Rear Cover"], savebtn=COVERED)
+    r = MerimenEstimate(lambda: base, timeout_scale=0.05).fill(CASE)
+    assert r.ok, r.line()
+    assert _stored(ctx)["PDC1"] == "Broken"
+    ctx.close()
