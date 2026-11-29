@@ -58,6 +58,7 @@
 - If the estimate instead lists "Paintwork material (Solvent)" + "(Water-based)": Solvent = 500.00, Water-based stays 0.00, skip the generic row — never 500 twice. [step2-paint-popup-method]
 - Old cases keep their old paint values unless the user asks (the 2026-10-05 batch keeps MMI1 = 500). [step2-paint-popup-method]
 - Implemented in `~/mrm-bot/pwset.mjs` (`paintStep`), used by estfill.mjs. [step2-paint-popup-method]
+- Worker (NCH5773 2026-11-29): if the popup never opens (waits ~18 s, tries Edit twice), do NOT stop the case (owner "never stop"). Fill the rest (conditions, misc, Paintwork 500.00) and put "set Paint Manufacturer Other / anything" first in the check-before-submit list, with what Merimen showed instead.
 
 ## Manual parts + pricing
 - ⭐⭐ **Never stop to ask about prices (user 2026-11-19, TM2555 1980 W123 at ~RM73k): "moving forward u put all the price i will preview it, dont stop and ask me".** Put every price in (best reference, even if few rows or the total looks high), finish the case, and list the doubtful prices / totals in the final report for the user to review.

@@ -191,6 +191,7 @@ class MerimenEstimate:
         self.page_for = page_for
         self.scale = timeout_scale
         self.unexpected: list[str] = []
+        self.alerts: list[str] = []
 
     def _ms(self, ms):
         return max(0, int(ms * self.scale))
@@ -198,6 +199,8 @@ class MerimenEstimate:
     def _dialog(self, d):
         msg = d.message or ""
         if d.type in ("alert", "beforeunload") or _PAINT_OK.search(msg):
+            if d.type == "alert" and not _PAINT_OK.search(msg):
+                self.alerts.append(redact(msg[:120]))  # kept for the paint-popup diagnosis (NCH5773: no popup, reason unknown)
             d.accept()
             return
         self.unexpected.append(redact(msg[:120]))
@@ -258,10 +261,12 @@ class MerimenEstimate:
             raise EstimateError("unexpected_dialog")
 
     def _popup(self, page, tries: int = 12):
-        """The paint popup is loaded after PWEdit (it retrieves the paint data), so wait up to ~18 s for it, in the page or any frame."""
+        """The paint popup is loaded after PWEdit (it retrieves the paint data), so wait up to ~18 s for it, in the page, any frame,
+        or a window it opened."""
         for _ in range(tries):
             page.wait_for_timeout(self._ms(1500))
-            for fr in [page.main_frame] + [f for f in page.frames if f is not page.main_frame]:
+            wins = [p for p in page.context.pages if p is not page and not p.is_closed()]
+            for fr in [page.main_frame] + [f for f in page.frames if f is not page.main_frame] + [f for w in wins for f in w.frames]:
                 try:
                     if fr.evaluate("() => !!document.getElementById('slePNTMAN')"):
                         return fr
@@ -270,6 +275,20 @@ class MerimenEstimate:
             if self.unexpected:
                 return None
         return None
+
+    _IDS = """() => { const ids = [...document.querySelectorAll('[id]')].map(e => e.id).filter(i => /PNT|PWM|PW_|MAN|paint/i.test(i));
+      const m = [...document.querySelectorAll('[class*=modal],[class*=dialog],[class*=popup],[role=dialog]')].filter(e => e.offsetParent !== null)
+        .map(e => (e.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 80)).filter(Boolean);
+      return 'ids=' + ids.slice(0, 8).join(',') + (m.length ? ' box=' + m[0] : ''); }"""
+
+    def _diag(self, page) -> str:
+        """One short line on what the page showed instead of the popup: alerts, other windows, paint-like element ids, a visible box."""
+        try:
+            ids = page.evaluate(self._IDS)
+        except Exception:  # noqa: BLE001
+            ids = "ids=?"
+        wins = sum(1 for p in page.context.pages if p is not page and not p.is_closed())
+        return redact(f"(alerts={'|'.join(self.alerts[:2]) or '-'} windows={wins} {ids})")[:220]
 
     def _oks_all(self, page, box, rounds):
         if box is not page.main_frame:
@@ -289,7 +308,7 @@ class MerimenEstimate:
         if self.unexpected:  # PWEdit asked a question the worker never answers: say so, not "no popup"
             raise EstimateError("unexpected_dialog")
         if box is None:
-            raise EstimateError("paint_popup:noPopup")
+            raise EstimateError("paint_popup:noPopup " + self._diag(page))
         st = box.evaluate(_POPUP)
         if st != "submitted":
             raise EstimateError("paint_popup:" + st)
@@ -334,7 +353,14 @@ class MerimenEstimate:
             if not first["parts"]:
                 res.code = "no_rows"
                 return res
-            res.paint = self._paint(page) if first["pw"] else ""
+            nopop = ""
+            try:
+                res.paint = self._paint(page) if first["pw"] else ""
+            except EstimateError as e:  # owner 2026-11-28 "never stop": no popup -> the rest still goes in; the person sets the paint maker
+                if not e.code.startswith("paint_popup:noPopup"):
+                    raise
+                nopop, res.paint = e.code.split(":", 1)[1], ""
+                res.notes.append(nopop)
             self._reload(page)
             r = self._settled(page)
             plan = plan_details(r["parts"], r["miscs"])
@@ -366,6 +392,9 @@ class MerimenEstimate:
                 res.fixed = len(fx["qty"]) + len(fx["cmt"])
             res.ok = True
             res.review = review_rows(r["parts"])
+            if nopop:
+                res.review.insert(0, "Paintwork Materials: the paint popup did not open, so Paint Manufacturer is not set; set it to Other / anything "
+                                     + nopop[len("noPopup "):][:160])
             return res
         except EstimateError as e:
             res.code = e.code.split(":")[0]
