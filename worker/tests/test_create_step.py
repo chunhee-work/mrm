@@ -117,10 +117,17 @@ def test_a_refused_form_clears_the_mark_so_a_retry_is_safe_but_an_unclear_landin
     assert m.calls == ["press"] and r.fatal and "landed on dsp_xyz" in r.line and "worklist" in r.line
 
 
-def test_missing_data_workshop_or_profile_stop_before_the_browser_is_touched():
-    for c, kw in ((case(case_data={}), {}), (case(), {"workshop": None}), (case(), {"profile": {}})):
+def test_workshop_or_profile_stop_before_the_browser_is_touched():
+    for c, kw in ((case(), {"workshop": None}), (case(), {"profile": {}})):
         r, _ = step(c, live=True, **kw)
-        assert not r.ok and r.fatal and r.line.startswith("Cannot create the case yet") and FakeRun.log == []
+        assert not r.ok and r.fatal and r.line.startswith("Cannot create the case yet") and FakeRun.log == [] and r.pending_doc is None
+
+
+def test_missing_bundle_data_waits_for_the_document_that_holds_it_before_the_browser_is_touched():
+    # owner 2026-11-29: a missing document is the only stop; the line is playbook 00's copy line "<PLATE> pending <doc>"
+    r, _ = step(case(case_data={}), live=True)
+    assert not r.ok and r.error == "documents" and FakeRun.log == []
+    assert r.pending_doc and "RC" in r.pending_doc and "police report" in r.pending_doc and " pending " in r.line
 
 
 def test_no_tab_is_retried_but_a_refused_form_is_not():
@@ -376,3 +383,25 @@ def test_phase_b_without_a_logged_in_tab_is_tried_again_not_done(monkeypatch):
     assert not r.ok and not r.fatal and r.error == "no_tab"
     d.case = {"id": "c1", "org_id": "o1"}  # not in Merimen: as before
     assert d.save("B", ()).error == "step_not_ported"
+
+
+def test_a_pending_document_from_the_create_makes_the_case_wait_for_it_and_is_never_put_back():
+    from autopilot_worker import loop
+    from autopilot_worker.pipeline import Driver, DriveResult, run_phase
+
+    class D(Driver):
+        def __init__(self, at):
+            self.at = at
+
+        def dry_run(self, phase, steps):
+            return DriveResult(ok=False, fatal=True, error="documents", pending_doc="RC", line="A1 pending RC") if self.at == "dry" else DriveResult(ok=True)
+
+        def save(self, phase, steps):
+            return DriveResult(ok=False, fatal=True, error="documents", pending_doc="RC", line="A1 pending RC")
+
+    data = {"plate": "A1", "client_vehicle": {"chassis_no": "c", "model": "m"}, "police": {"report_no": "r", "accident_datetime": "d", "place": "p"},
+            "at_fault": {"policy": {"policy_no": "p"}}}
+    for at in ("dry", "save"):
+        out = run_phase("A", {"id": "c1", "plate": "A1", "case_data": data, "file_count": 1, "photo_count": 1}, writes=True, driver=D(at))
+        assert out.case_status == "pending_doc" and out.pending_doc == "RC" and "A1 pending RC" in (out.event or "")
+        assert loop._not_merimen(out)

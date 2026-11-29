@@ -79,6 +79,19 @@ def test_liberty_needs_a_region_from_the_place_and_hq_never_goes_out():
     assert liberty_region("Selangor and Johor") is None  # two regions: not guessed
 
 
+def test_liberty_region_comes_from_the_postcode_state_or_station_and_says_so():
+    # owner 2026-11-29: not a stop while the bundle tells where it happened; never HQ (VDV9302)
+    for police, want, said in (({"loss_postcode": "21300"}, "^East\\ Coast", "postcode"),
+                               ({"loss_state": "Johor"}, "^Southern", "state"),
+                               ({"station": "IPD Kuantan"}, "^East\\ Coast", "station")):
+        cd = case_data()
+        cd["at_fault"]["policy"]["insurer"] = "Liberty General Insurance Berhad"
+        cd["police"]["place"] = "Jalan Besar"
+        cd["police"].update(police)
+        s = build_spec(cd, "BNN6055", PROFILE, WORKSHOP)
+        assert s.branch_match == want and any(said in w for w in s.warnings)
+
+
 def test_no_claimant_insurance_is_blank_but_an_unusable_one_stops():
     s = build_spec(case_data(client_policy=None), "BNN6055", PROFILE, WORKSHOP)
     assert s.client["ins_coid"] == "" and s.client["policy"] == ""  # the bundle has none: not a blocker (playbook 01)
@@ -128,3 +141,26 @@ def test_d_c_inside_a_model_is_not_a_make_separator_but_a_tight_make_is():
     from autopilot_worker.create_spec import make_and_model
     assert make_and_model("ISUZU D-MAX 3.0 D/C") == ("ISUZU", "D-MAX 3.0 D/C")
     assert make_and_model("PERODUA/MYVI 1.5") == ("PERODUA", "MYVI 1.5")
+
+
+def test_a_missing_field_names_the_document_that_holds_it():
+    from autopilot_worker.create_spec import pending_doc
+
+    d = {"at_fault": {"plate": "ABC 123"}}
+    assert pending_doc("missing_data", "chassis, vehicle model", d) == "RC"
+    assert pending_doc("missing_data", "accident time", d) == "police report"
+    assert pending_doc("missing_data", "at-fault policy, policy end", d) == "ABC123 JPJ SEARCH"
+    assert pending_doc("missing_data", "chassis, at-fault insurer", {}) == "RC + at-fault JPJ SEARCH"
+    assert pending_doc("insurer_unknown", "Some Insurer", d) == "ABC123 insurer name (JPJ SEARCH)"
+    assert pending_doc("client_insurance", "", d) == "claimant insurance policy"
+    assert pending_doc("liberty_branch", "", d) == "police report (accident place)"
+    for code in ("profile_incomplete", "workshop_missing", "insurer_lonpac"):  # account setup and Lonpac are not documents
+        assert pending_doc(code, "", d) is None
+
+
+def test_insurer_aliases_resolve_without_guessing():
+    from autopilot_worker.create_spec import insurer_of
+
+    assert insurer_of("Mitsui Sumitomo Insurance (Malaysia) Bhd") == ("MSIG", "44")
+    assert insurer_of("BERJAYA GENERAL INSURANCE BERHAD") == ("Berjaya Sompo", "32")
+    assert insurer_of("Unknown Assurance Bhd") is None

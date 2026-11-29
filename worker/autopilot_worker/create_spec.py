@@ -29,8 +29,8 @@ INSURERS: list[tuple[re.Pattern, str, str]] = [
     (re.compile(r"ikhlas", re.I), "Takaful Ikhlas", "1713"),
     (re.compile(r"takaful\s+malaysia|syarikat\s+takaful", re.I), "Syarikat Takaful Malaysia Am", "72"),
     (re.compile(r"generali", re.I), "Generali", "37"),
-    (re.compile(r"sompo", re.I), "Berjaya Sompo", "32"),
-    (re.compile(r"msig", re.I), "MSIG", "44"),
+    (re.compile(r"sompo|berjaya\s+general", re.I), "Berjaya Sompo", "32"),
+    (re.compile(r"msig|mitsui\s+sumitomo", re.I), "MSIG", "44"),
     (re.compile(r"\brhb\b", re.I), "RHB", "67"),
     (re.compile(r"tokio", re.I), "Tokio Marine", "64"),
     (re.compile(r"\baig\b", re.I), "AIG", "29"),
@@ -48,6 +48,39 @@ LIBERTY_REGIONS: list[tuple[str, re.Pattern]] = [
 ]
 
 COMPANY = re.compile(r"sdn\.?\s*bhd|\bbhd\b|berhad|\bplt\b|\bltd\b|enterprise|trading|resources|holdings|\bco\.", re.I)
+
+
+# owner 2026-11-29: the worker waits for the user only for a missing document (and 完成). A create field the bundle does not give
+# is a document to upload, named the way playbook 00 writes the copy line: "<PLATE> pending <doc>".
+DOC_OF_FIELD = {
+    "plate": "RC", "client name": "RC", "client NRIC": "RC", "chassis": "RC", "vehicle model": "RC",
+    "accident date": "police report", "accident time": "police report",
+    "at-fault policy": "JPJ SEARCH", "at-fault insurer": "JPJ SEARCH", "policy start": "JPJ SEARCH", "policy end": "JPJ SEARCH",
+    "at-fault plate": "police report", "at-fault owner or driver": "JPJ SEARCH",
+}
+
+
+def pending_doc(code: str, detail: str, case_data: dict | None) -> str | None:
+    """The document a create stop waits for, or None when the stop is not about a document (account setup, Lonpac)."""
+    d = case_data or {}
+    af = d.get("at_fault") or {}
+    afplate = _s(af.get("plate") or (d.get("police") or {}).get("blamed_plate")).upper().replace(" ", "")
+    jpj = f"{afplate} JPJ SEARCH" if afplate else "at-fault JPJ SEARCH"
+    if code == "missing_data":
+        docs: list[str] = []
+        for field in [f.strip() for f in (detail or "").split(",") if f.strip()]:
+            doc = DOC_OF_FIELD.get(field, "police report")
+            doc = jpj if doc == "JPJ SEARCH" else doc
+            if doc not in docs:
+                docs.append(doc)
+        return " + ".join(docs) or None
+    if code == "insurer_unknown":
+        return f"{afplate or 'at-fault'} insurer name (JPJ SEARCH)"
+    if code == "client_insurance":
+        return "claimant insurance policy"
+    if code == "liberty_branch":
+        return "police report (accident place)"
+    return None
 
 
 def insurer_of(text: str) -> tuple[str, str] | None:
@@ -211,9 +244,22 @@ def build_spec(case_data: dict | None, plate: str, profile: dict | None, worksho
     warnings: list[str] = []
     branch = "HQ|Head"
     if ins_name == "Liberty":
-        reg = liberty_region(_s(police.get("place")))
+        reg, src = liberty_region(_s(police.get("place"))), ""
+        if reg is None:  # owner 2026-11-29: not a stop while the bundle still tells where it happened
+            from .my_postcode import lookup
+
+            pc = (re.search(r"\b\d{5}\b", _s(police.get("loss_postcode")) + " " + _s(police.get("place"))) or [""])[0]
+            hit = lookup(pc) if pc else None
+            for txt, what in ((hit[1] if hit else "", "the accident postcode"), (_s(police.get("loss_state")), "the accident state"),
+                              (_s(police.get("station")), "the police station")):
+                reg = liberty_region(txt)
+                if reg:
+                    src = what
+                    break
         if reg is None:
             raise SpecError("liberty_branch", "cannot tell the Liberty region from the accident place")
+        if src:
+            warnings.append(f"Liberty branch {reg} (from {src})")
         branch = "^" + re.escape(reg)
     cp = d.get("client_policy") or {}
     cli_ins = insurer_of(_s(cp.get("insurer"))) if cp else None

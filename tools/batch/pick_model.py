@@ -68,7 +68,7 @@ def score(opt, c):
         if f"({want})" in T or (want == "A" and "CVT" in T):
             sc += 3; why.append("trans")
         elif re.search(r"\((A|M)\)", T):
-            sc -= 4
+            sc -= 4; why.append("trans-out")
     # trim words (everything in the RC model after the family, minus engine/transmission words)
     trims = []
     for x in rct[1:]:
@@ -109,14 +109,58 @@ def score(opt, c):
     return sc, why
 
 
-def pick(opts, c):
-    cands = sorted(((score(o, c), o) for o in opts.get(c["make"].upper(), []) if o.get("t")), key=lambda x: -x[0][0])
-    if not cands or cands[0][0][0] < 12:
-        return {"pick": None, "status": "UNSURE", "top": [(o["t"], s[0]) for s, o in cands[:3]]}
+HARD_OUT = ("date-out", "cab-out", "trans-out")  # an option that breaks one of these playbook 12 rules never wins on history
+
+
+def _norm(t):
+    return re.sub(r"\s+", " ", (t or "").strip().upper())
+
+
+def history_prior(make, opts_scored, stats):
+    """0-3 extra points per option from how often adjusters chose that exact option (model_choice_stats.json, 7,239 cases),
+    only for options that pass the hard rules. stats keys are "MAKE|FAMILY" -> {"MAKE <option text>": count}."""
+    if not stats:
+        return {}
+    out = {}
+    for (s, why), o in opts_scored:
+        if s <= -99 or any(w in why for w in HARD_OUT):
+            continue
+        fam = (o["t"].split() or [""])[0].upper()
+        counts = {_norm(k): n for k, n in (stats.get(f"{make.upper()}|{fam}") or {}).items()}
+        if not counts:
+            continue
+        top = max(counts.values())
+        n = counts.get(_norm(f"{make} {o['t']}"), 0)
+        if n:
+            out[o["v"]] = round(3 * n / top, 2)
+    return out
+
+
+def pick(opts, c, stats=None):
+    """The best option. status OK = clear winner. UNSURE = close or weak: then `closest` is still the option to use
+    (owner 2026-11-29: never stop for an unsure model, take the closest and say so). `basis` says whether the RC score
+    alone ("RC") or the adjusters' history ("history") decided it. A wrong family (score -99) is never taken."""
+    make = c["make"].upper()
+    scored = [(score(o, c), o) for o in opts.get(make, []) if o.get("t")]
+    order = lambda sc_o, extra: (-(sc_o[0][0] + extra.get(sc_o[1]["v"], 0)), not sc_o[1].get("c", "").endswith("1"), len(sc_o[1]["t"]))  # noqa: E731
+    cands = sorted(scored, key=lambda x: order(x, {}))
+    top3 = lambda cs, extra=None: [(o["t"], s[0] + (extra or {}).get(o["v"], 0), o["v"]) for s, o in cs[:3]]  # noqa: E731
+    if not cands or cands[0][0][0] <= -99:
+        return {"pick": None, "status": "UNSURE", "top": top3(cands), "closest": None, "basis": ""}
     (s1, w1), o1 = cands[0]
     s2 = cands[1][0][0] if len(cands) > 1 else -99
-    st = "OK" if s1 - s2 >= 2 else "UNSURE"
-    return {"pick": o1["v"], "text": o1["t"], "score": s1, "why": w1, "status": st, "top": [(o["t"], s[0]) for s, o in cands[:3]]}
+    st = "OK" if s1 >= 12 and s1 - s2 >= 2 else "UNSURE"
+    res = {"pick": o1["v"] if s1 >= 12 else None, "text": o1["t"], "score": s1, "why": w1, "status": st, "top": top3(cands),
+           "closest": o1["v"], "closest_text": o1["t"], "basis": "RC"}
+    if st == "UNSURE":
+        extra = history_prior(make, scored, stats)
+        if extra:
+            again = sorted(scored, key=lambda x: order(x, extra))
+            best = again[0][1]
+            if again[0][0][0] > -99:
+                res.update(closest=best["v"], closest_text=best["t"], top=top3(again, extra),
+                           basis="history" if best["v"] != o1["v"] else "RC")
+    return res
 
 
 def test():

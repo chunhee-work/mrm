@@ -21,6 +21,7 @@ class DriveResult:
     minutes: str = "0"
     line: str | None = None  # one English line for the case's timeline: why it stopped, or what the dry run checked
     partial: bool = False  # saved, but only the first step of the phase is automated (the case was created; the rest is not ported yet)
+    pending_doc: str | None = None  # the bundle lacks a document the step needs: the case waits for the user to upload it (owner 2026-11-29)
 
 
 class _NoMerimenPhotos:
@@ -188,6 +189,9 @@ def run_phase(phase: str, case: dict, *, writes: bool, driver: Driver) -> Outcom
                 return _o("requeue", error="step2", event=ev)
             return _o("failed", case_status="waiting_user", error="step2", event=ev)
     dry = driver.dry_run(phase, steps)
+    if not dry.ok and dry.pending_doc:  # a dry run that meets a missing document waits for it like a live run
+        return _o("failed", case_status="pending_doc", pending_doc=dry.pending_doc, error="documents",
+                  event=f"Phase {phase} waiting for a document: {dry.line or dry.pending_doc}"[:400])
     if not dry.ok:
         if dry.fatal and dry.line:  # a case that cannot be entered as it is: say why on the case, wait for the user, never retry by itself
             return _o("failed", case_status="waiting_user", error=dry.error or "dry_run", event=f"Phase {phase} stopped. {dry.line}"[:400])
@@ -211,6 +215,10 @@ def run_phase(phase: str, case: dict, *, writes: bool, driver: Driver) -> Outcom
                 ev = f"Phase {phase} checked. Merimen was not saved" + (" (photos were relabelled)." if live and side.get("photo_log") else ".")
             return _o("done", event=ev[:400],
                       **({} if live else {"photo_log": _log(rep)}))
+        if saved.pending_doc:  # not a question for a person: the case waits for this document, then intake runs again
+            return _o("failed", case_status="pending_doc", pending_doc=saved.pending_doc, error="documents",
+                      event=f"Phase {phase} waiting for a document: {saved.line or saved.pending_doc}"[:400],
+                      **({"merimen_caseid": saved.case_id, "merimen_extid": saved.ext_id} if saved.case_id else {}))
         if saved.fatal and saved.line:
             # "checks": Merimen was saved, but a check the owner set before submitting failed: the list waits for a person
             lead = f"Phase {phase}:" if saved.error == "checks" else f"Phase {phase} not saved."
