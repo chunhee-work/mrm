@@ -64,7 +64,8 @@ function useAct() {
       if (!r.deskTotal || r.deskConfirm) return { kind: "here", say: r.deskTotal ? t("tray.act.photosN", { n: String(r.deskConfirm) }) : t("tray.act.addPhotos"), tone: "amber", icon: "photo" };
       return { kind: "here", say: t("tray.act.press"), tone: "amber", icon: "tick" };
     }
-    return { kind: null, say: t(r.status === "checking" ? "list.s.checkingAlone" : "list.s.merimenAlone"), busy: false };
+    // with the system but nothing running right now (e.g. held for a Merimen login): not "Working..." (owner 2026-11-29)
+    return { kind: null, say: t(r.status === "checking" ? "list.s.checkingAlone" : systemBusy(r) ? "list.s.merimenAlone" : "list.s.waitingAlone"), busy: false };
   };
 }
 // the case is being worked on by the system right now (not waiting for the user): its step breathes
