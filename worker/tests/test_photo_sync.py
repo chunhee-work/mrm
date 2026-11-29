@@ -13,11 +13,13 @@ ROOT = Path(__file__).resolve().parents[2]
 class Fake:
     """Records every call. `held` = the captions Merimen has (None = could not read)."""
 
-    def __init__(self, held=None, verify=None):
+    def __init__(self, held=None, verify=None, land=None):
         self.held = held
         self.calls: list[str] = []
         self._verify = verify
         self.after_write = lambda: None
+        # what an upload leaves in Merimen: land(plan) -> the names that arrive (default: all, in order)
+        self.land = land if land is not None else (lambda plan: [p["name"] for p in plan])
 
     def labels(self, case):
         self.calls.append("labels")
@@ -25,6 +27,8 @@ class Fake:
 
     def upload(self, case, plan, chunks):
         self.calls.append(f"upload:{len(plan)}:{len(chunks)}")
+        if self.held is not None:
+            self.held.extend(self.land(plan))
         self.after_write()
 
     def relabel(self, case, mapping):
@@ -102,16 +106,83 @@ def test_phase_a_unreadable_merimen_writes_nothing():
     assert m.writes == [] and rep.code == "unreadable" and not rep.ok
 
 
-def test_phase_a_retries_dropped_photos_then_gives_up_for_a_hand_fix():
-    state = {"n": 0}
-
+def test_phase_a_resends_dropped_photos_once_then_gives_up_for_a_hand_fix():
     def v(plan):
-        state["n"] += 1
         return {"count": 2, "mismatch": 0, "missing": [2]}
 
-    m = Fake(held=[], verify=v)
+    m = Fake(held=[], verify=v, land=lambda plan: [p["name"] for p in plan][:2] if len(plan) == 3 else [])
     rep = ps.phase_a({}, THREE, writes=True, merimen=m)
-    assert m.writes == ["upload:3:1", "upload:1:1", "upload:1:1"] and rep.code == "hand_fix"
+    assert m.writes == ["upload:3:1", "upload:1:1"] and rep.code == "hand_fix"  # ONE re-send round (playbook 06)
+
+
+def compare_fake(m):
+    from autopilot_worker.merimen_photos import compare
+
+    return lambda plan: compare([p["name"] for p in plan], list(m.held))
+
+
+def test_dcd4004_a_retry_resumes_from_what_merimen_holds_and_never_sends_a_photo_twice():
+    """Owner 2026-11-29: 3 upload rounds put 7 photos up twice (85 for 78). Each retry must read Merimen and send only what is not there."""
+    many = rows(*[(i, f"{i}.jpg", f"Item {i}", None) for i in range(1, 79)])
+    first = {"n": 0}
+
+    def land(plan):  # the first round stops after 42 photos; later rounds land in full
+        first["n"] += 1
+        names = [p["name"] for p in plan]
+        return names[:42] if first["n"] == 1 else names
+
+    m = Fake(held=[], land=land)
+    m._verify = compare_fake(m)
+    rep = ps.phase_a({}, many, writes=True, merimen=m)
+    assert m.writes == ["upload:78:4", "upload:36:2"] and rep.ok
+    assert len(m.held) == 78 and len(set(m.held)) == 78  # count = local files, no copy
+
+
+def test_a_retry_with_photos_out_of_order_sends_only_the_missing_unique_ones():
+    plan = a_plan(THREE)
+    assert ps.still_to_send(plan, ["Bonnet", "Front Bumper"]) == [plan[2]]
+    assert ps.still_to_send(plan, ["Front Bumper"]) == plan[1:]
+    assert ps.still_to_send(plan, ["Front Bumper", "Front Bumper"]) is None  # a photo already there twice: a person looks
+    assert ps.still_to_send(plan, ["Front Bumper", "Bonnet", "Grille", "Grille"]) is None  # more than the plan
+    assert ps.still_to_send(plan, ["Front Bumper", "Bonnet", "Grille"]) == []
+    two = [{"id": 1, "name": "Door Front Lock RH"}, {"id": 2, "name": "Door Front Lock RH"}, {"id": 3, "name": "Bonnet"}]
+    assert ps.still_to_send(two, ["Bonnet", "Door Front Lock RH"]) is None  # which of the two same-name photos is missing is never guessed
+    four = [{"id": 1, "name": "X"}, {"id": 2, "name": "Lock"}, {"id": 3, "name": "Lock"}, {"id": 4, "name": "Y"}]
+    assert ps.still_to_send(four, ["X", "Lock"]) is None  # a prefix that holds only one of two same-name photos: #1 or #2?
+    assert ps.still_to_send(four, ["X", "Lock", "Lock"]) == four[3:]  # both copies there: the prefix counts
+    apart = [{"id": 1, "name": "X"}, {"id": 2, "name": "Lock"}, {"id": 3, "name": "Y"}, {"id": 4, "name": "Lock"}]
+    assert ps.still_to_send(apart, ["X", "Lock", "Y"]) == apart[3:]  # the second Lock comes after Y: only the first can be there
+
+
+def test_an_empty_list_read_after_an_upload_never_sends_the_set_again():
+    m = Fake(held=[], land=lambda plan: [])
+    m.labels = lambda case: (m.calls.append("labels"), [])[1]
+    m._verify = lambda plan: {"count": 0, "mismatch": len(plan), "missing": []}
+    rep = ps.phase_a({}, THREE, writes=True, merimen=m)
+    assert m.writes == ["upload:3:1"] and rep.code == "hand_fix"
+
+
+def test_the_real_adapter_is_given_time_between_the_two_reads():
+    waits = []
+    m = Fake(held=[])
+    m.pause = waits.append
+    m._verify = compare_fake(m)
+    assert ps.phase_a({}, THREE, writes=True, merimen=m).ok and waits == [ps.SETTLE_S]
+
+
+def test_a_list_still_landing_is_read_until_it_settles():
+    class Moving(Fake):
+        def labels(self, case):
+            self.calls.append("labels")
+            out = list(self.held)
+            if "upload:3:1" in self.calls and len(self.held) < 3:
+                self.held.append(["Front Bumper", "Bonnet", "Grille"][len(self.held)])  # a late photo lands between reads
+            return out
+
+    m = Moving(held=[], land=lambda plan: [])
+    m._verify = compare_fake(m)
+    rep = ps.phase_a({}, THREE, writes=True, merimen=m)
+    assert m.writes == ["upload:3:1"] and rep.ok  # no second copy of the photos that were still landing
 
 
 def test_phase_a_guard_false_stops_before_the_upload():
@@ -499,3 +570,42 @@ def test_followup_cases_skips_deleted_cases():
 
     PgRepo("x", db=Db()).followup_cases()
     assert len(seen) == 2 and all("deleted_at IS NULL" in q for q in seen)  # the cases and the jobs query both
+
+
+def test_a_resent_photo_at_the_end_is_left_for_phase_b_to_reorder():
+    # Merimen dropped the middle photo; the retry puts it at the end. Every photo is there once: no hand fix
+    m = Fake(held=[], land=lambda plan: [p["name"] for p in plan if p["name"] != "Bonnet"] if len(plan) == 3 else [p["name"] for p in plan])
+    m._verify = compare_fake(m)
+    rep = ps.phase_a({}, THREE, writes=True, merimen=m)
+    assert m.writes == ["upload:3:1", "upload:1:1"] and rep.ok and "Phase B" in rep.note and m.held == ["Front Bumper", "Grille", "Bonnet"]
+
+
+def test_a_phase_b_upload_with_a_photo_at_the_end_still_stops():
+    m = Fake(held=[], land=lambda plan: [p["name"] for p in plan if p["name"] != "Bonnet"] if len(plan) == 3 else [p["name"] for p in plan])
+    m._verify = compare_fake(m)
+    rep = ps.PhotoReport("B", "live", "upload", photos=a_plan(THREE))
+    out = ps._upload(rep, {}, a_plan(THREE), m, lambda: True)
+    assert out.code == "hand_fix"  # no later Phase B to reorder it
+
+
+def test_order_only_wrong_without_a_resend_is_not_called_a_resend():
+    m = Fake(held=[], land=lambda plan: [p["name"] for p in reversed(plan)])
+    m._verify = compare_fake(m)
+    rep = ps.phase_a({}, THREE, writes=True, merimen=m)
+    assert rep.code == "hand_fix" and m.writes == ["upload:3:1"]
+
+
+def test_a_resent_photo_at_the_end_with_same_name_photos_elsewhere_goes_to_phase_b():
+    rs = rows((1, "a.jpg", "Front Bumper", None), (2, "b.jpg", "Front Bumper", None), (3, "c.jpg", "Bonnet", None), (4, "d.jpg", "Grille", None))
+    m = Fake(held=[], land=lambda plan: [p["name"] for p in plan if p["name"] != "Bonnet"] if len(plan) == 4 else [p["name"] for p in plan])
+    m._verify = compare_fake(m)
+    rep = ps.phase_a({}, rs, writes=True, merimen=m)
+    assert m.writes == ["upload:4:1", "upload:1:1"] and rep.ok and m.held.count("Bonnet") == 1
+
+
+def test_an_unclear_short_same_name_photo_is_never_resent_and_the_note_says_why():
+    two = rows((1, "a.jpg", "Door Front Lock RH", None), (2, "b.jpg", "Door Front Lock RH", None), (3, "c.jpg", "Bonnet", None))
+    m = Fake(held=[], land=lambda plan: ["Bonnet", "Door Front Lock RH"] if len(plan) == 3 else [p["name"] for p in plan])
+    m._verify = compare_fake(m)
+    rep = ps.phase_a({}, two, writes=True, merimen=m)
+    assert rep.code == "hand_fix" and "unclear" in rep.note and [w for w in m.writes if w.startswith("upload")] == ["upload:3:1"]

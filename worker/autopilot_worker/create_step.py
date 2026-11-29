@@ -33,9 +33,14 @@ def _fatal(rep) -> bool:
     return rep.code not in RETRY
 
 
-def run_create_step(case: dict, *, profile, workshop, page_for, live: bool, progress=None, factory=MerimenCreate, record=None, marks=None) -> DriveResult:
+FOR_WS = " · case workshop: "  # timeline: "Workshop in Merimen: <name>, <town> · case workshop: <our name>"
+
+
+def run_create_step(case: dict, *, profile, workshop, page_for, live: bool, progress=None, factory=MerimenCreate, record=None, marks=None,
+                    remember_place=None) -> DriveResult:
     """`profile()` -> {"manager","adjuster",...} or None. `workshop(lock)` -> {"slot","name"} or None. `page_for(org_id)` -> the Merimen tab or None.
-    `marks` -> the object from PgRepo.create_marks (pressed / press / clear), or None."""
+    `marks` -> the object from PgRepo.create_marks (pressed / press / clear), or None. `remember_place(text)` stores the workshop's
+    "<name>, <town>" from the Lookup row for the Adjuster Report's "Inspected At" (best effort: a failure never stops the case)."""
     if case.get("merimen_caseid"):  # dry run too: there is nothing to fill for a case that exists
         return DriveResult(ok=True, case_id=case["merimen_caseid"], partial=True, line="check by hand: the manager and adjuster, and the claimant insurer and policy")
     if live and marks is not None and marks.pressed():
@@ -81,7 +86,14 @@ def run_create_step(case: dict, *, profile, workshop, page_for, live: bool, prog
         return None
 
     started = time.monotonic()
-    kw = {"on_created": record, "before_submit": before_submit} if live else {}
+    sent: list[str] = []
+
+    def place(text: str) -> None:
+        if remember_place and text and not sent:
+            remember_place(f"{text}{FOR_WS}{spec.workshop_name}")  # tagged with the workshop the form was filled and locked with
+            sent.append(text)  # only once it is stored: a failed store is tried again after the run
+
+    kw = {"on_created": record, "before_submit": before_submit, **({"on_place": place} if remember_place else {})} if live else {}
     run = factory(page, **kw)
     try:
         rep = run.create(spec) if live else run.fill(spec)
@@ -95,6 +107,11 @@ def run_create_step(case: dict, *, profile, workshop, page_for, live: bool, prog
     if rep.cleared and marks is not None:
         marks.clear()  # Merimen made no case: a retry is safe again
     if rep.case_id:
+        if rep.workshop_place and not sent:  # a page driver that did not call on_place
+            try:
+                place(rep.workshop_place)
+            except Exception:  # noqa: BLE001  (the report then says "check by hand: Inspected At")
+                pass
         if progress:
             progress("create_case")
         minutes = f"{(time.monotonic() - started) / 60:.2f}"

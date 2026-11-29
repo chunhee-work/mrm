@@ -132,6 +132,74 @@ def labour_from_model(model: str) -> str | None:
     return None
 
 
+def inspect_at_of(workshop: dict) -> tuple[str, bool]:
+    """playbook 04: Inspected At = the workshop's name AND address, e.g. "Bengkel Kereta Sinar Gemilang, Kemaman" (owner 2026-11-29, DCD4004 had
+    only "Bengkel Kereta Sinar Gemilang (HQ)"). From an address stored with the workshop, else the name + town Merimen's Lookup row showed
+    when the case was made (`place`), else the name alone. Never a "(HQ)" tag. -> (text, has a town or address)."""
+    name, addr, place = _s(workshop.get("name")), _s(workshop.get("address")), _s(workshop.get("place"))
+    from .merimen_create import norm, strip_hq
+
+    bare = strip_hq(name) or name
+    if addr:
+        return f"{bare}, {addr}", True
+    # the Lookup row stored when the case was made: only while it is still this workshop (the case's workshop may have changed since)
+    # the caller passes a place only for the workshop the case was made with (FOR_WS tag); the whole-word rule of pick_workshop_row on top
+    if place and norm(bare) and f" {norm(bare)} " in f" {norm(place.rsplit(',', 1)[0])} ":
+        return place, True
+    return bare, False
+
+
+# a space is a thousands mark only when the 3-digit group ends the number ("169 199 km"; "199 345.6" is two numbers)
+ODO_RE = r"\d{1,3}(?:[,.]\d{3})+(?![\d])|\d{1,3}(?: \d{3})+(?![\d.,])|\d+"
+
+
+def odo_number(text: str) -> str:
+    """The FIRST number only, whole km: thousands marks only between 3-digit groups ("169,199", "169.199", "169 199"; "199 345.6" -> 199, see ODO_RE), decimals and anything
+    after the number dropped ("169199.5km" -> 169199; a trip figure is never glued on). '' when there is none (or 0)."""
+    m = re.search(ODO_RE, text or "")
+    return re.sub(r"[^0-9]", "", m.group(0) if m else "").lstrip("0")
+
+
+ADDR_KEYS = ("addr", "state", "city", "postcode", "cityGuessed", "pcGuessed")
+
+
+def _key(t: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (t or "").lower()).strip()
+
+
+def address_set(report: dict, policy: dict) -> tuple[dict, list[str]]:
+    """playbook 04: the at-fault police report's address (`report`, from _person) first, the policy's (`policy`) only to fill what the report
+    lacks. Street: the report's, else the policy's. Town (state, city, postcode): from the street's own source when it has state AND city,
+    else from the other one. Each policy part is said on the case. Never a real street replaced by "-", never an empty town when one source has it."""
+    has_street = lambda x: x["addr"] not in ("", "-")  # noqa: E731
+    # a city read off the source's own street or postcode is its town; only the state-capital guess is no town
+    has_town = lambda x: bool(x["state"] and x["city"] and x["cityGuessed"] != "state")  # noqa: E731
+    street = report if has_street(report) or not has_street(policy) else policy  # street and town are chosen apart:
+    # the report's town wins even when its street is missing; the policy's town only when the report has none, and never across states
+    same_state = not report["state"] or not policy["state"] or report["state"] == policy["state"]
+    report_city = bool(report["city"]) and report["cityGuessed"] != "state"  # a city with no state is still the report's town
+    town = report if has_town(report) or report_city or not has_town(policy) or not same_state else policy
+    out = {"addr": street["addr"]} | {k: town[k] for k in ADDR_KEYS if k != "addr"}
+    same_town = town is report and report["city"] and _key(report["city"]) == _key(policy["city"])
+    borrowed = []
+    if same_town and not out["state"] and policy["state"]:  # the report names the town but not its state: the policy's state for that SAME town
+        out["state"] = policy["state"]
+        borrowed.append("state")
+    if same_town and (not out["postcode"] or out["pcGuessed"]) and policy["postcode"] and not policy["pcGuessed"]:  # a real one beats a main-postcode guess
+        out["postcode"], out["pcGuessed"] = policy["postcode"], ""
+        borrowed.append("postcode")
+    if town is not street and out["cityGuessed"] == "address":  # that note speaks of the other source's street; a postcode / town guess stays
+        out["cityGuessed"] = ""
+    notes = []
+    if street is policy:
+        notes.append("insured street from the policy (the at-fault police report gives no street)")
+    if town is policy:
+        notes.append("insured town from the policy (the at-fault police report gives no town): check it")
+    if borrowed:
+        notes.append(f"insured {' and '.join(borrowed)} from the policy (same town, the at-fault police report gives none): check it")
+    return out, notes
+
+
 def _person(p: dict | None, today: date) -> dict:
     p = p or {}
     nric = _s(p.get("nric"))
@@ -146,6 +214,10 @@ def _person(p: dict | None, today: date) -> dict:
     guessed = ""
     if not city and (addr or postcode):  # owner 2026-11-28: never stop on a missing city; the guess is said on the case
         city, state, guessed = guess_city(postcode=postcode, state=state, address=addr)
+    elif city and not state:  # "21300 Kuala Terengganu" with no state: the town's own state (never another source's), said on the case
+        # the city alone, else the postcode: a street named after another town ("Jalan Kuala Lumpur") never gives the state
+        state = state_name(guess_city(postcode="", state="", address=city)[1] or (guess_city(postcode=postcode, state="", address=postcode)[1] if postcode else ""))
+        guessed = "town" if state else ""
     pc_guessed = ""
     if not postcode and city:  # Merimen requires the postcode too: the town's main one, said on the case
         postcode = postcode_for(city, state)
@@ -174,26 +246,27 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     clm_driver = _person(d.get("client_driver"), today) if _s((d.get("client_driver") or {}).get("name")) else dict(claimant)
     ins_driver = _person(drv, today)
     insured = _person(own, today)
-    for k in ("addr", "state", "city", "postcode"):  # playbook 04: the insured's address = the at-fault party's (same as the insured driver)
-        if insured[k] in ("", "-"):
-            insured[k] = ins_driver[k]
-            if k == "city":
-                insured["cityGuessed"] = ins_driver["cityGuessed"]
+    # playbook 04 (owner 2026-11-29, DCD4004): the Insured AND the Insured Driver take the address of the at-fault DRIVER's police report,
+    # never the policy's address (that one was Cyberjaya, the police report said Kuala Terengganu). One set for both of them
+    insured_addr, addr_notes = address_set(ins_driver, insured)
+    insured.update(insured_addr)
+    ins_driver.update(insured_addr)
     loss_state, loss_city = state_name(_s(police.get("loss_state"))), city_name(_s(police.get("loss_city")))
     loss_pc = (re.search(r"\b\d{5}\b", _s(police.get("loss_postcode"))) or [""])[0]
     loss_guessed = ""
     if not loss_city and (loss_pc or _s(police.get("place"))):
         loss_city, loss_state, loss_guessed = guess_city(postcode=loss_pc, state=loss_state, address=_s(police.get("place")))
-    guessed = [f"{who} city {p['city']} (from the {p['cityGuessed']})" for who, p in (
-        ("at-fault driver", ins_driver), ("insured", insured), ("claimant", claimant), ("claimant driver", clm_driver)) if p.get("cityGuessed")]
+    parties = [("at-fault driver", ins_driver), ("claimant", claimant), ("claimant driver", clm_driver)]  # the insured shares the driver's set
+    guessed = [f"{who} state {p['state']} (from the town {p['city']})" if p["cityGuessed"] == "town" else
+               f"{who} city {p['city']} (from the {p['cityGuessed']})" for who, p in parties if p.get("cityGuessed")]
+    guessed += addr_notes
     if loss_guessed:
         guessed.append(f"accident city {loss_city} (from the {loss_guessed})")
     if not loss_pc and loss_city:  # DCD4004: "KM 362.8 LPT2", Dungun, no postcode; Merimen refuses an empty sleAPcode
         loss_pc = postcode_for(loss_city, loss_state)
         if loss_pc:
             guessed.append(f"accident postcode {loss_pc} (main postcode of {loss_city})")
-    guessed += [f"{who} {p['pcGuessed']}" for who, p in (
-        ("at-fault driver", ins_driver), ("claimant", claimant), ("claimant driver", clm_driver)) if p.get("pcGuessed")]
+    guessed += [f"{who} {p['pcGuessed']}" for who, p in parties if p.get("pcGuessed")]
     miss = [k for k, v in (
         ("police report no", _s(police.get("report_no")).replace(" ", "")),
         ("police report date", date_dmy(_s(police.get("report_datetime"))) or date_dmy(_s(police.get("accident_datetime")))),
@@ -220,7 +293,14 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     colour = _s(ex.get("colour")) or _s(veh.get("colour"))
     if not colour:
         raise SpecError("colour_unknown", "the car colour comes from the photos and is not stored yet")
-    odo = re.sub(r"[^0-9]", "", _s(str(ex.get("odometer") or veh.get("odometer") or "")))  # playbook 04: unreadable -> 0
+    # whole km: decimals after a point ("169199.5", "169,199.50 km") are cut; a point before 3 digits ("169.199") is a thousands mark
+    odo_raw = _s(str(ex.get("odometer") or veh.get("odometer") or ""))
+    odo = odo_number(odo_raw)
+    m_odo = re.search(ODO_RE, odo_raw)
+    if odo and m_odo and re.search(r"\d", re.sub(r"^[.,]\d+", "", odo_raw[m_odo.end():])):  # a decimal tail is fine, a second number is not
+        guessed.append(f"odometer {odo} (the reading holds another number too: check it)")
+    if not odo:  # playbook 04: 0 ONLY when the dashboard photo is really unreadable, and then a person looks (owner 2026-11-29, DCD4004)
+        guessed.append("odometer 0 (no reading from the dashboard photo: check it)")
     pol = af.get("policy") or {}
     coid = (insurer_of(_s(pol.get("insurer"))) or ("", ""))[1]
     takaful_my = coid == "72"
@@ -234,9 +314,12 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     station = _s(police.get("station"))
     town = re.sub(r"^TRAFIK", "", (re.match(r"([A-Z ]+?)/", _s(police.get("report_no")).upper().replace(" ", "")) or ["", ""])[1] or "")
     year = (re.search(r"(?:19|20)\d{2}", _s(veh.get("year_body"))) or [(date_dmy(_s(veh.get("registration_date"))) or "")[-4:]])[0]
+    inspect_at, has_town = inspect_at_of(workshop)
+    if not has_town:
+        guessed.append("Inspected At: add the workshop's town")
     out = {
         "cid": str(case_id), "extid": str(ext_id), "TL": "Yes" if d.get("total_loss") else "No", "adjFile": f"EXT/{case_id}/TP",
-        "reserve": "10000.00", "repdays": "25", "inspectAt": _s(workshop.get("name")) + (f", {_s(workshop.get('address'))}" if _s(workshop.get("address")) else ""),
+        "reserve": "10000.00", "repdays": "25", "inspectAt": inspect_at,
         "police": _s(police.get("report_no")).replace(" ", "").upper(),
         "policeDate": date_dmy(rep_dt) or date_dmy(_s(police.get("accident_datetime"))) or "",
         "policeTimeBand": band,

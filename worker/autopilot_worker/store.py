@@ -667,6 +667,22 @@ class PgRepo:
             (merimen_caseid, merimen_extid, case_id),
         )
 
+    def remember_workshop_place(self, case_id: str, text: str) -> None:
+        """The workshop's "<name>, <town>" as Merimen's Lookup row listed it when the case was made (Inspected At, owner 2026-11-29).
+        A case_events row (step workshop_place), so no migration and a re-read of the documents does not lose it."""
+        msg = "Workshop in Merimen: " + (text or "")
+        if not text or len(msg) > 600:  # never a cut text (a cut town reads as a town): the report then says "check by hand"
+            return
+        self.db.execute(
+            "INSERT INTO case_events (case_id, step, message) SELECT %s, 'workshop_place', %s "
+            "WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s AND deleted_at IS NULL)", (case_id, msg, case_id))
+
+    def workshop_place(self, case_id: str) -> str | None:
+        rows = self.db.execute(
+            "SELECT message FROM case_events WHERE case_id = %s AND step = 'workshop_place' ORDER BY id DESC LIMIT 1", (case_id,))
+        text = (rows[0][0] or "") if rows else ""
+        return text.removeprefix("Workshop in Merimen: ") or None
+
     def create_marks(self, case_id: str):
         """The three calls the create step needs to be safe after a crash. They only use case_events, so no migration:
         pressed() -> True if an earlier attempt pressed Next and nothing says it did not make a case (a retry could make a second case);

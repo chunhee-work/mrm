@@ -6,10 +6,10 @@
 
 <batch_dir> holds <PLATE>/ (original photos), meta.json {PLATE: "<Merimen model text>"}, ids.txt (PLATE cid ext), report/ (case_report output).
 """
-import re, json, os, subprocess, sys
+import re, json, os, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from mrm import safe, par, ids, wait_login, close_tabs_if_alone
+from mrm import H, LOGOUT, run, safe, par, ids, wait_login, close_tabs_if_alone
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 PT = os.path.join(REPO, "typesafe", "photo_train")
@@ -35,21 +35,129 @@ def upload(b, plates):
     wait_login()
     def one(p):
         c, e = I[p]
-        have = safe("chkorder.mjs", p, c, e).strip().splitlines()[-1:] or [""]
-        m = re.search(r"photos (\d+)", have[0])
-        if m and m.group(1) != "0" and os.environ.get("FORCE") != "1":   # 2026-11-04: never upload twice (batch 8 duplicated 3 cases)
-            print(p, "already has", m.group(1), "photos -> skipped (FORCE=1 to upload anyway)", flush=True); return
-        safe("uploadphotos.mjs", p, c, e, "0", "999", timeout=3600)
+        def key(out):  # only chkorder's own lines: stderr noise (a Node warning with a pid) must not make two reads differ
+            return tuple(l for l in (out or "").splitlines() if l.startswith(p + " MISSING") or l.startswith(p + " photos "))
+        def settled():
+            last = None
+            for _ in range(4):
+                time.sleep(10)
+                out = key(safe("chkorder.mjs", p, c, e))
+                if out and out == last:
+                    return "\n".join(out)
+                last = out
+            return None
+        with open(os.path.join(H, "photoplan.json")) as f:
+            plan = json.load(f).get(p)
+        if not plan:
+            print(p, "not in photoplan.json: skipped", flush=True); return
+        names = [x[2] for x in plan]
+        once = lambda i: names.count(names[i]) == 1  # noqa: E731  a same-name photo that is short is never guessed (playbook 06)
+        have = [l for l in key(safe("chkorder.mjs", p, c, e)) if l.startswith(p + " photos ")]  # never a stderr line read as "0 photos"
+        m = re.search(r"photos (\d+)", have[-1] if have else "")
+        if not m:
+            print(p, "photo list unreadable: NOT uploaded, check by hand (playbook 06)", flush=True); return
+        def one_way(have):
+            """True when `have` fits the plan in order in exactly ONE way (photo_sync._one_way): else which copy is there is a guess."""
+            ways = [1] + [0] * len(have)
+            for n in names:
+                for j in range(len(have), 0, -1):
+                    if have[j - 1] == n:
+                        ways[j] = min(2, ways[j] + ways[j - 1])
+            return ways[len(have)] == 1
+        def resume_point(zero_ok):
+            """Where to go on when Merimen already holds photos: k when it holds exactly the first k in order and none of those k names comes
+            again later (else which copy is there is a guess), 0 when two reads agree it holds none, else None (said why)."""
+            out = settled()
+            k = re.search(r"photos (\d+) plan (\d+)", out or "")
+            mm = re.search(r"MISSING ([\d,]+)", out or "")
+            if not k:
+                print(p, "photo list unreadable or still moving: NOT uploaded, run again (playbook 06)", flush=True); return None
+            k = int(k.group(1))
+            if k > len(names):
+                print(p, "more photos than the plan: some are there twice, delete the copies by hand (playbook 06)", flush=True); return None
+            if k == len(names):
+                bad = re.search(r"mismatch (\d+)", out or "")
+                if bad and int(bad.group(1)):  # the right count but not the plan's photos: never "nothing to upload" without a word
+                    print(p, "has as many photos as the plan but", bad.group(1), "do not match it: check by hand (playbook 06)", flush=True)
+                else:
+                    print(p, "already has every photo of the plan -> nothing to upload", flush=True)
+                return k
+            if k == 0 and not zero_ok:  # photos were there (or were just sent): a 0 now is a page that loaded badly, never "upload from 0"
+                print(p, "the photo list reads 0 after photos were there or an upload ran (a logout cut it): NOT re-sent. If Merimen really has none, run again (a first read of 0 confirmed twice uploads from 0), else check by hand (playbook 06)", flush=True); return None
+            tail = [str(i) for i in range(k, len(names))]
+            if k and ((mm.group(1).split(",") if mm else []) != tail or not one_way(names[:k])):
+                print(p, "photos already there are not a clean start of the plan: NOT uploaded, check by hand (playbook 06)", flush=True); return None
+            return k
+        def send(frm, to):
+            """Upload plan[frm:to] once. A logout is NEVER answered by running the same upload again (that re-sends what landed before it,
+            DCD4004): after the relogin the list is read and the upload goes on from what is there. -> False when it had to stop."""
+            o = run("uploadphotos.mjs", p, c, e, str(frm), str(to), timeout=3600)
+            if not any(x in o for x in LOGOUT) and "reading 'value'" not in o:
+                return True
+            wait_login()
+            k = resume_point(False)  # after an upload ran, a 0 read is the page blip, never "upload from 0" (a hand fix instead)
+            if k is None:
+                return False
+            if k >= min(to, len(names)):  # all there after all: the checks below still run
+                return True
+            o = run("uploadphotos.mjs", p, c, e, str(k), str(to), timeout=3600)
+            if any(x in o for x in LOGOUT) or "reading 'value'" in o:
+                if any(x in o for x in LOGOUT):
+                    wait_login()
+                print(p, "the resumed upload stopped again (logout or page not loaded): NOT re-sent, run again (playbook 06)", flush=True); return False
+            return True
+        if m.group(1) != "0" and os.environ.get("FORCE") != "1":   # 2026-11-04: never upload twice (batch 8 duplicated 3 cases)
+            print(p, "already has", m.group(1), "photos -> skipped (FORCE=1 to resume after them)", flush=True); return
+        # a page that loaded badly also reads 0, and FORCE=1 never starts from 0 over photos that are there: two reads that agree decide
+        start = resume_point(m.group(1) == "0")
+        if start is None:
+            return
+        if start and os.environ.get("FORCE") != "1":  # the first read's 0 was a blip: photos ARE there, and only FORCE=1 resumes after them
+            print(p, "already has", start, "photos -> skipped (FORCE=1 to resume after them)", flush=True); return
+        if start < len(names) and not send(start, 999):
+            return
         # 2026-11-04: re-upload photos Merimen dropped (batch 9: SYG7166 #3, VFT4204 #4 #19 found by hand); Phase B relabel puts them in order
-        for _ in range(2):
-            out = safe("chkorder.mjs", p, c, e)
-            m = re.search(r"MISSING ([\d,]+)", out)
-            if not m:
-                break
-            for i in m.group(1).split(","):
-                safe("uploadphotos.mjs", p, c, e, i, str(int(i) + 1), timeout=600)
-            print(p, "re-uploaded missing photos", m.group(1), flush=True)
-        print(p, safe("chkorder.mjs", p, c, e).strip().splitlines()[-1], flush=True)
+        # 2026-11-29 (DCD4004: 7 photos up twice): ONE re-upload round, only from a chkorder read that two reads 10 s apart agree on,
+        # never from an empty read. A re-sent photo lands at the end, so a second round would read it as MISSING again and send it
+        # twice: whatever is still short after the one round is for a hand fix (playbook 06)
+        resent = []
+        out = settled() if start < len(names) else None
+        n = re.search(r"photos (\d+) plan (\d+)", out or "")
+        m = re.search(r"MISSING ([\d,]+)", out or "")
+        miss = m.group(1).split(",") if m else []
+        if start >= len(names):
+            pass  # nothing was sent: only the final check below
+        elif out is None or not n or n.group(1) == "0":
+            print(p, "photo list unreadable, empty or still moving: nothing re-uploaded (the final check below decides)", flush=True)
+        elif miss and not all(once(int(i)) for i in miss):
+            # chkorder's walk cannot tell which of two same-name photos dropped: re-sending its guess can store one twice
+            print(p, "a missing photo shares its name with another: NOT re-uploaded, check by hand (playbook 06)", flush=True)
+        elif miss and len(miss) != int(n.group(2)) - int(n.group(1)):
+            # more MISSING positions than photos short: some photos are there out of order, and re-sending them would store them twice
+            print(p, "photos out of order AND short: NOT re-uploaded, check by hand (playbook 06)", flush=True)
+        elif miss:
+            sent = []
+            for i in miss:
+                o = run("uploadphotos.mjs", p, c, e, i, str(int(i) + 1), timeout=600)
+                if any(x in o for x in LOGOUT) or "reading 'value'" in o:  # never sent again blind: the check below says what is short
+                    if any(x in o for x in LOGOUT):
+                        wait_login()
+                    print(p, "re-upload stopped at", i, "(logout or page not loaded): the rest NOT sent", flush=True); break
+                sent.append(i)
+            resent = sent
+            print(p, "re-uploaded missing photos", ",".join(sent) or "none", "(once; anything still short = hand fix)", flush=True)
+        last = settled()
+        print(p, (last or "photo list unreadable").splitlines()[-1], flush=True)
+        f = re.search(r"photos (\d+) plan (\d+)", last or "")
+        if f and int(f.group(1)) > int(f.group(2)):
+            print(p, "more photos than files: some are there twice, delete the copies by hand (same label + same size, playbook 06)", flush=True)
+        elif f and int(f.group(1)) < int(f.group(2)):
+            print(p, "photos still short: hand fix (playbook 06)", flush=True)
+        elif f and int((re.search(r"mismatch (\d+)", last or "") or [0, "0"])[1]):  # same count, but not the plan's photos in its order
+            if resent:  # a re-sent photo lands at the end: phase_b.py puts it back in order (playbook 06)
+                print(p, "every photo is there, a re-sent one is out of order: Phase B reorders it", flush=True)
+            else:
+                print(p, "photo count is right but some do not match the plan: check by hand (playbook 06)", flush=True)
     par(one, plates)
     close_tabs_if_alone()
 

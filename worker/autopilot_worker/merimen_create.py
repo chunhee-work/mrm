@@ -82,6 +82,24 @@ def pick_person(options: list[tuple[str, str]], name: str) -> str | None:
     return partial[0] if len(partial) == 1 and len(want.split()) >= 2 else None  # a one-word name ("Tan") never picks by partial match
 
 
+HQ_TAG = re.compile(r"\s*\((?:hq|head office|ho)\)\s*", re.I)
+
+
+def strip_hq(name: str) -> str:
+    """'Bengkel X (HQ)' / '(HQ) Bengkel X' -> 'Bengkel X' (Inspected At never shows the branch tag, owner 2026-11-29)."""
+    return HQ_TAG.sub(" ", name or "").strip()  # anywhere in the name: "Bengkel X (HQ) Sdn Bhd" -> "Bengkel X Sdn Bhd"
+
+
+def place_from_row(row: str) -> str:
+    """'Motor Repairer - Bengkel Kereta Sinar Gemilang - Kemaman' -> 'Bengkel Kereta Sinar Gemilang, Kemaman' (the workshop's name and town
+    as Merimen lists it: what "Inspected At" needs, owner 2026-11-29 DCD4004). '' when the row does not have the <type> - <name> - <town> shape."""
+    parts = [p.strip() for p in " ".join((row or "").split()).split(" - ")]
+    if len(parts) != 3 or not all(parts):  # only the plain <type> - <name> - <town> shape: an extra " - " makes name and town a guess
+        return ""
+    name = strip_hq(" - ".join(parts[1:-1]))
+    return f"{name}, {parts[-1]}" if name else ""
+
+
 def pick_workshop_row(rows: list[str], name: str) -> tuple[int | None, str]:
     """Which Lookup row is the user's workshop: (index, "") for exactly one, else (None, reason). Never the first of several."""
     want = norm(name)
@@ -126,6 +144,7 @@ class CreateReport:
     note: str | None = None  # something to do by hand after the case exists (manager / adjuster not set)
     model: str = ""
     workshop_coid: str = ""
+    workshop_place: str = ""  # "<name>, <town>" from the Lookup row that was picked (Adjuster Report "Inspected At", owner 2026-11-29)
     messages: list[str] = field(default_factory=list)  # Merimen's own validation lines when it rejected the form
     cleared: bool = False  # Next was pressed but Merimen did not make a case (still on the form): a retry cannot duplicate anything
     readback: str = ""  # what the form held right before it was saved (or would have been): insurer, branch, workshop, model, cover
@@ -188,8 +207,9 @@ _CHK = """() => { function g(n) { var e = document.querySelector('[name=' + n + 
 class MerimenCreate:
     """One instance per org Chrome. `base_page` is the logged-in Merimen tab; every attempt opens (and closes) a tab of its own."""
 
-    def __init__(self, base_page, *, timeout_scale: float = 1.0, on_created=None, before_submit=None):
+    def __init__(self, base_page, *, timeout_scale: float = 1.0, on_created=None, before_submit=None, on_place=None):
         self.base = base_page
+        self.on_place = on_place  # called with the workshop's "<name>, <town>" as soon as the case exists (with on_created)
         self.before_submit = before_submit  # called after every check passed and right before Next; returns None to go on, or a stop code
         self.alerts: list[str] = []
         self.unexpected: list[str] = []  # confirm() / prompt() texts that were dismissed, not accepted
@@ -262,6 +282,15 @@ class MerimenCreate:
             return "form_not_open"
         return None
 
+    def _place(self, rep: CreateReport) -> None:
+        """Hand the workshop's place on once, the moment the case exists (a worker that dies after Next keeps it, egm r2)."""
+        if self.on_place and rep.workshop_place and not getattr(rep, "_place_sent", False):
+            rep._place_sent = True
+            try:
+                self.on_place(rep.workshop_place)
+            except Exception:  # noqa: BLE001  (the report then says "check by hand: Inspected At")
+                pass
+
     def _workshop(self, spec: Spec, rep: CreateReport) -> None:
         cur = self.cur
         for kw in keywords_for(spec.workshop_name):
@@ -295,6 +324,8 @@ class MerimenCreate:
             cur.wait_for_timeout(self._ms(2500))
             if matching != "clicked":
                 rep.problems.append("workshop_not_found")
+            else:
+                rep.workshop_place = place_from_row(rows[idx])
             return
         rep.problems.append("workshop_not_found")
 
@@ -492,6 +523,7 @@ class MerimenCreate:
                             rep.ext_id = e.group(1) if e else None
                             if self.on_created:
                                 self.on_created(rep.case_id, rep.ext_id)
+                            self._place(rep)
                     except Exception:  # noqa: BLE001
                         pass
                 if rep.case_id:
@@ -586,6 +618,7 @@ class MerimenCreate:
                     self.on_created(rep.case_id, rep.ext_id)
                 except Exception:  # noqa: BLE001  (the end of the job writes the number again; a failed early write must not stop the manager step)
                     pass
+            self._place(rep)  # after the number is stored (egm r3)
 
         if cid:
             got(cid.group(1), ext.group(1) if ext else None)

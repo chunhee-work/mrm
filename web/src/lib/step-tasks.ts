@@ -7,7 +7,7 @@ import { STEP_IDS, currentStepOf, type StepId } from "./case-steps";
  * itself (status, photo desk) and, for the Merimen jobs, from the worker's lines in the activity (`events`).
  */
 export const STEP_TASKS = {
-  docs: ["received", "read", "allIn"],
+  docs: ["received", "read"], // owner 2026-11-29: "All documents in" removed
   photos: ["added", "named", "pressed"],
   merimen: ["workshop", "created", "report", "docsUp", "photosUp", "parts", "estimate"],
   done: ["checked"],
@@ -44,7 +44,6 @@ export function stepTasks(c: CaseForTasks, events: { message: string }[] | null)
   const done: Record<TaskId, boolean> = {
     received: true, // a case exists only once files came in
     read,
-    allIn: read && c.status !== "pending_doc" && c.status !== "failed",
     added: total > 0 || pressed,
     named: pressed || (total > 0 && (c.deskConfirm ?? 1) === 0),
     pressed,

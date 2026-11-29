@@ -48,7 +48,25 @@ class _CdpDriver(Driver):
     def _create(self, live: bool):
         from .create_step import run_create_step
 
-        return run_create_step(self.case or {}, profile=self.profile, workshop=self.workshop, page_for=(lambda org: self.page_for(org, strict=True)) if getattr(self, 'strict_tabs', True) and live is not None else self.page_for, live=live, progress=self.progress, record=self.record, marks=self.marks() if live and self.marks else None)
+        return run_create_step(self.case or {}, profile=self.profile, workshop=self.workshop, page_for=(lambda org: self.page_for(org, strict=True)) if getattr(self, 'strict_tabs', True) and live is not None else self.page_for, live=live, progress=self.progress, record=self.record, marks=self.marks() if live and self.marks else None,
+                               remember_place=getattr(self, "remember_place", None))
+
+    def _workshop_with_place(self):
+        """The case's workshop plus the "<name>, <town>" the create step read from Merimen's Lookup row (Inspected At, owner 2026-11-29)."""
+        w = self.workshop(False)
+        place = getattr(self, "workshop_place", None)
+        if w and place:
+            try:
+                got = place()
+            except Exception:  # noqa: BLE001
+                got = None
+            from .create_step import FOR_WS
+            from .merimen_create import norm
+
+            place_text, _, made_for = (got or "").partition(FOR_WS)
+            if place_text and made_for and norm(made_for) == norm(str(w.get("name") or "")):  # still the workshop the case was made with
+                w = {**w, "place": place_text}
+        return w
 
     def merimen_photos(self, case: dict):
         """The real photo step (merimen_photos.py) when a logged-in tab exists; the "not ported" default otherwise. Reads are always safe;
@@ -105,11 +123,12 @@ class _CdpDriver(Driver):
         try:
             names = [d.get("final_name") or d.get("model_name") or "" for d in (case.get("desk") or [])]
             veh = (case.get("case_data") or {}).get("client_vehicle") or {}
-            if not veh.get("colour") and getattr(self, "fetch_bytes", None):
-                from . import jev_colour  # owner 2026-11-27: Jev reads the colour from one overview photo
+            want = tuple(k for k in ("colour", "odometer") if not veh.get(k))
+            if want and getattr(self, "fetch_bytes", None):
+                from . import jev_colour  # owner 2026-11-27: Jev reads the colour from one overview photo; 2026-11-29: the odometer from the dashboard photo
 
-                veh = {**veh, **jev_colour.read(getattr(self, "jev", None), case, self.fetch_bytes)}
-            D = build_report(case.get("case_data"), case_id=str(cid), ext_id=str(ext or ""), workshop=self.workshop(False), photo_names=names,
+                veh = {**veh, **jev_colour.read(getattr(self, "jev", None), case, self.fetch_bytes, want=want)}
+            D = build_report(case.get("case_data"), case_id=str(cid), ext_id=str(ext or ""), workshop=self._workshop_with_place(), photo_names=names,
                              extras={"colour": veh.get("colour") or "", "odometer": veh.get("odometer") or ""})
             prof = self.profile() or {}
             D["manager"], D["adjuster"] = prof.get("manager") or "", prof.get("adjuster") or ""
@@ -1015,10 +1034,21 @@ def main() -> None:
         print(f"worker stopped: {'all jobs ended' if left else 'jobs still running were cut off'}", flush=True)
         return
 
+    from .keepalive import KeepAlive
+
+    # one slot: a job blocks the housekeeping pass for its whole length, so "Continue Session" is clicked from a thread too
+    # (Merimen logged a busy session out ~30 min after each login: keepalive.py)
+    alive = KeepAlive(_keep)
+    alive.start()
+
+    def _keep_and_track(port: int) -> None:
+        alive.add(port)
+        _keep(port)
+
     while True:
         sweep_files()
         try:
-            tick(cfg, repo, launch=_launch, inspect=_inspect, namer=namer, driver=driver, download=download, keep=_keep, fetch_page=fetch_page, master=master,
+            tick(cfg, repo, launch=_launch, inspect=_inspect, namer=namer, driver=driver, download=download, keep=_keep_and_track, fetch_page=fetch_page, master=master,
                  page_for=page_for if shots else None, put_blob=put_blob if shots else None, delete_blob=delete_blob if shots else None, side_check=side_check,
                  forget_files=forget_files, relogin_fetch=relogin_fetch)
         except Exception as e:

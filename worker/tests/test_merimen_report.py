@@ -10,13 +10,13 @@ from test_create_spec import case_data
 from test_merimen_create import LOGGED_IN, browser  # noqa: F401  (fixture)
 
 TODAY = date(2026, 11, 27)
-WS = {"slot": 1, "name": "Bengkel Kereta Sinar Gemilang"}
+WS = {"slot": 1, "name": "Bengkel Kereta Sinar Gemilang (HQ)", "place": "Bengkel Kereta Sinar Gemilang, Kemaman"}
 NAMES = ["Rear Bumper", "Boot Lid", "Rear Panel", "Tail Lamp LH"]
 
 
 def report_case():
     d = case_data()
-    d["client_vehicle"].update(engine_no="k3ve123456", jpj_log_book_no="", colour="Silver")
+    d["client_vehicle"].update(engine_no="k3ve123456", jpj_log_book_no="", colour="Silver", odometer="169,199")
     d["client_vehicle"]["owner"].update(address="No 1 Jalan Satu", state="Pahang", city="Kuantan", postcode="25000", dob="", gender="")
     d["police"].update(report_datetime="2026-09-07 23:10", station="", loss_state="Pahang Darul Makmur", loss_city="Kuantan", loss_postcode="25050")
     d["at_fault"]["driver"] = {"name": "Ali Bin Abu", "nric": "900101-03-5531", "address": "Lot 2 Kg Dua", "phone": "+60 13-999 8888",
@@ -37,7 +37,93 @@ def test_report_json_follows_playbook_04():
     assert (c["dob"], c["gender"], c["state"]) == ("24/01/1977", "Female", "Pahang Darul Makmur")
     assert D["clmDriver"]["name"] == c["name"]  # no separate driver: the claimant drove
     v = D["veh"]
-    assert (v["eng"], v["jpjLogbook"], v["jpjReg"], v["cc"], v["odo"], v["labour"]) == ("K3VE123456", "-", "24/11/2015", "1495", "0", "5 DR HATCH")
+    assert (v["eng"], v["jpjLogbook"], v["jpjReg"], v["cc"], v["odo"], v["labour"]) == ("K3VE123456", "-", "24/11/2015", "1495", "169199", "5 DR HATCH")
+
+
+def test_dcd4004_owner_fixes_2026_11_29():
+    """Owner's DCD4004 review: insured address from the at-fault driver's police report, odometer from the photo, Inspected At = name + town."""
+    d = report_case()
+    d["at_fault"]["owner"] = {"name": "Ali Bin Abu", "nric": "900101-03-5531", "address": "CT-15-11 CAMBRIDGE TOWER, 63000 CYBERJAYA",
+                              "state": "Selangor", "city": "Cyberjaya", "postcode": "63000", "phone": "", "dob": "", "gender": ""}
+    D = build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)
+    for who in ("insured", "insDriver"):  # never the policy's Cyberjaya address
+        assert (D[who]["addr"], D[who]["city"], D[who]["postcode"]) == ("Lot 2 Kg Dua", "Kemaman", "24000")
+        assert D[who]["state"] == "Terengganu Darul Iman"
+    assert D["inspectAt"] == "Bengkel Kereta Sinar Gemilang, Kemaman"
+    assert not any("odometer" in g or "Inspected" in g for g in D["cityGuessed"])
+    # the police report gives no street: the policy street, said on the case
+    d["at_fault"]["driver"].update(address="")
+    D = build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)
+    # the report's town still wins (Kemaman), only the missing street comes from the policy, said on the case
+    assert (D["insured"]["city"], D["insured"]["postcode"]) == ("Kemaman", "24000") and D["insured"]["addr"].startswith("CT-15-11")
+    assert any(g.startswith("insured street from the policy") for g in D["cityGuessed"])
+    # photo unreadable: 0, and the case says so; workshop town unknown: name without (HQ), and the case says so
+    d = report_case()
+    d["client_vehicle"]["odometer"] = ""
+    D = build_report(d, case_id="1", ext_id="2", workshop={"slot": 1, "name": "Bengkel Kereta Sinar Gemilang (HQ)"}, photo_names=NAMES, today=TODAY)
+    assert D["veh"]["odo"] == "0" and any(g.startswith("odometer 0") for g in D["cityGuessed"])
+    assert D["inspectAt"] == "Bengkel Kereta Sinar Gemilang" and any(g.startswith("Inspected At") for g in D["cityGuessed"])
+    from autopilot_worker.report_spec import inspect_at_of
+    assert inspect_at_of({"name": "Bengkel Ali, Ahmad & Sons (HQ)"}) == ("Bengkel Ali, Ahmad & Sons", False)  # a comma is no town
+    assert inspect_at_of({"name": "Bengkel X (HQ)", "address": "Kemaman"}) == ("Bengkel X, Kemaman", True)
+    # the stored Lookup row belongs to another workshop (the case's workshop changed after the create): never its name or town
+    assert inspect_at_of({"name": "Bengkel B", "place": "Bengkel A, Kemaman"}) == ("Bengkel B", False)
+    assert inspect_at_of({"name": "Sinar Gemilang", "place": "Bengkel Kereta Sinar Gemilang, Kemaman"}) == ("Bengkel Kereta Sinar Gemilang, Kemaman", True)
+    assert inspect_at_of({"name": "Bengkel Kereta Sinar", "place": "Bengkel Kereta Sinar Gemilang, Kemaman"}) == ("Bengkel Kereta Sinar Gemilang, Kemaman", True)
+    # a policy street without state / city keeps the street and takes the report's town
+    d2 = report_case()
+    d2["at_fault"]["owner"] = {"name": "Ali Bin Abu", "nric": "900101-03-5531", "address": "No 5 Jalan X", "state": "", "city": "", "postcode": "",
+                               "phone": "", "dob": "", "gender": ""}
+    d2["at_fault"]["driver"].update(address="")
+    D2 = build_report(d2, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)
+    assert D2["insured"]["city"] == D2["insDriver"]["city"] and D2["insured"]["state"] == D2["insDriver"]["state"]
+    assert D2["insured"]["addr"] == D2["insDriver"]["addr"] == "No 5 Jalan X"
+    assert any(g.startswith("insured street from the policy") for g in D2["cityGuessed"])
+    from autopilot_worker.report_spec import address_set
+    rep = {"addr": "Lot 2 Kg Dua", "state": "", "city": "", "postcode": "", "cityGuessed": "", "pcGuessed": ""}
+    pol = {"addr": "CT-15-11", "state": "Selangor", "city": "Cyberjaya", "postcode": "63000", "cityGuessed": "", "pcGuessed": ""}
+    out, notes = address_set(rep, pol)  # report street with no town: the street stays, the town comes from the policy, said
+    assert (out["addr"], out["city"], out["postcode"]) == ("Lot 2 Kg Dua", "Cyberjaya", "63000") and notes[0].startswith("insured town from the policy")
+    guessed = dict(rep, state="Terengganu Darul Iman", city="Kuala Terengganu", postcode="20000", cityGuessed="state", pcGuessed="x")
+    out, _n = address_set(guessed, dict(pol, state="Terengganu Darul Iman", city="Kemaman", postcode="24000"))
+    assert (out["city"], out["postcode"]) == ("Kemaman", "24000")  # a guessed town never beats the policy's real one
+    # DCD4004: the town only inside the police report's street text is the report's town, never the policy's Cyberjaya
+    dcd = {"addr": "LOT 20673K TAMAN PERMINT PERDANA KG BATIN SEBERANG TAKIR, 21300 KUALA TERENGGANU, TERENGGANU", "state": "Terengganu Darul Iman",
+           "city": "Kuala Terengganu", "postcode": "21300", "cityGuessed": "postcode", "pcGuessed": ""}
+    out, _n = address_set(dcd, pol)
+    assert (out["city"], out["postcode"]) == ("Kuala Terengganu", "21300")
+    # report: Terengganu street, state only (city = the state-capital guess); policy in Selangor: never a Selangor town on a Terengganu street
+    ter = dict(rep, state="Terengganu Darul Iman", city="Kuala Terengganu", postcode="20000", cityGuessed="state")
+    out, notes = address_set(ter, pol)
+    assert out["state"] == "Terengganu Darul Iman" and out["city"] == "Kuala Terengganu" and notes == []
+    # report city with no state field (the state is filled from the town by _person; even without it, a policy town is never taken)
+    nost = dict(rep, city="Kuala Terengganu", postcode="21300")
+    out, notes = address_set(nost, pol)
+    assert (out["city"], out["postcode"]) == ("Kuala Terengganu", "21300") and notes == []
+    from autopilot_worker.report_spec import _person
+    kl = _person({"name": "A", "address": "No 3 Jalan Kuala Lumpur", "city": "Kuantan"}, TODAY)
+    kb = _person({"name": "A", "address": "No 3 Jalan Kuala Lumpur", "city": "Kampung Batin"}, TODAY)
+    assert kb["state"] == ""  # an unknown town with no postcode: no state from the street (the policy fills it for the same town)
+    assert kl["state"] == "Pahang Darul Makmur"  # the town's own state, never the town a street is named after
+    pz = _person({"name": "A", "address": "LOT 20673K TAMAN PERMINT", "city": "Kuala Terengganu", "postcode": "21300"}, TODAY)
+    assert pz["state"] and pz["cityGuessed"] == "town"  # filled from the town, and said on the case
+    pcg = dict(rep, addr="-", state="Terengganu Darul Iman", city="Kemaman", postcode="24000", cityGuessed="postcode")
+    out, _n = address_set(pcg, pol)  # street from the policy, town guessed from the report's postcode: the guess note stays
+    assert out["addr"] == "CT-15-11" and out["city"] == "Kemaman" and out["cityGuessed"] == "postcode"
+    kt = dict(rep, state="Terengganu Darul Iman", city="Kuala Terengganu", postcode="20000", pcGuessed="postcode 20000 (main postcode of Kuala Terengganu)")
+    out, _n = address_set(kt, dict(pol, city="Kuala Terengganu", state="Terengganu Darul Iman", postcode="21300"))
+    assert out["postcode"] == "21300" and out["pcGuessed"] == ""  # the policy's real postcode for the same town beats the main-postcode guess
+    kb = dict(rep, addr="LOT 1", city="Kampung Batin")  # a town the postcode table does not know, no state: the policy's state for the same town
+    out, notes = address_set(kb, dict(pol, city="Kampung Batin", state="Terengganu Darul Iman", postcode="21300"))
+    assert (out["state"], out["postcode"]) == ("Terengganu Darul Iman", "21300") and notes[0].startswith("insured state and postcode from the policy")
+    D = build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, extras={"odometer": "169199"}, today=TODAY)
+    assert D["veh"]["odo"] == "169199"
+    for raw in ("169199.5", "169,199.5 km", "169,199", "169199.5km", "169,199.50", "169.199", "169199 km (trip 12.3)", "ODO 169,199 / TRIP 45.6", "169199 345.6"):
+        assert build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, extras={"odometer": raw}, today=TODAY)["veh"]["odo"] == "169199"
+    for raw in ("169 199 km", "ODO 169 199"):
+        assert build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, extras={"odometer": raw}, today=TODAY)["veh"]["odo"] == "169199"
+    two = build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, extras={"odometer": "199 345.6"}, today=TODAY)
+    assert two["veh"]["odo"] == "199" and "another number" in str(two)  # two numbers: the first, and a person checks it
 
 
 def test_report_stops_instead_of_guessing():
@@ -209,3 +295,18 @@ def test_a_case_without_ids_never_opens_a_page(browser):  # noqa: F811
     res = MerimenReport(base, timeout_scale=0.05).fill(d)
     assert res.code == "no_case" and seen["opened"] == []
     ctx.close()
+
+
+def test_workshop_town_is_used_only_for_the_workshop_the_case_was_made_with():
+    from types import SimpleNamespace
+
+    from autopilot_worker.__main__ import _CdpDriver
+    from autopilot_worker.create_step import FOR_WS
+
+    stored = "Bengkel Ali Jaya, Kuantan" + FOR_WS + "Bengkel Ali Jaya"
+    same = SimpleNamespace(workshop=lambda _l: {"name": "Bengkel Ali Jaya"}, workshop_place=lambda: stored)
+    assert _CdpDriver._workshop_with_place(same)["place"] == "Bengkel Ali Jaya, Kuantan"
+    other = SimpleNamespace(workshop=lambda _l: {"name": "Bengkel Ali"}, workshop_place=lambda: stored)  # workshop changed later
+    assert "place" not in _CdpDriver._workshop_with_place(other)
+    old = SimpleNamespace(workshop=lambda _l: {"name": "Bengkel Ali Jaya"}, workshop_place=lambda: "Bengkel Ali Jaya, Kuantan")
+    assert "place" not in _CdpDriver._workshop_with_place(old)  # no record of which workshop: never guessed

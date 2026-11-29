@@ -5,6 +5,7 @@ from autopilot_worker.merimen_create import CreateReport
 from autopilot_worker.pipeline import DriveResult, Driver, run_phase
 from autopilot_worker.screens import milestones_after
 from test_create_spec import PROFILE, WORKSHOP, case_data
+from autopilot_worker.create_step import FOR_WS
 
 
 def case(**over):
@@ -15,7 +16,7 @@ def case(**over):
 class FakeRun:
     log = []
 
-    def __init__(self, page, rep=None, on_created=None, before_submit=None):
+    def __init__(self, page, rep=None, on_created=None, before_submit=None, on_place=None):
         self.rep, self.on_created, self.before_submit = rep or CreateReport(ok=True, model="Myvi 1.5 SE"), on_created, before_submit
 
     def fill(self, spec):
@@ -438,3 +439,36 @@ def test_a_closest_model_case_runs_on_to_the_report_and_the_documents_and_each_s
     assert re.search(r"Adjuster Report saved \(\d+ s\)", r.line) and re.search(r"; .*\(\d+ s\)$", r.line)  # the documents too
     o = run_phase("A", case(), writes=True, driver=D(save=r))
     assert o.job_state == "done" and o.merimen_caseid == "22322999" and "closest match (history)" in o.event
+
+
+def test_the_workshop_town_is_remembered_once_the_case_exists():
+    """Owner 2026-11-29: the Adjuster Report's Inspected At needs the town Merimen's Lookup row showed; a failing store never stops the case."""
+    got = []
+    FakeRun.log = []
+    rep = CreateReport(ok=True, case_id="1", ext_id="2", workshop_place="Bengkel Kereta Sinar Gemilang, Kemaman")
+    r = run_create_step(case(), profile=lambda: PROFILE, workshop=lambda lock: WORKSHOP, page_for=lambda o: object(), live=True,
+                        factory=lambda pg, **kw: FakeRun(pg, rep, **kw), remember_place=got.append)
+    assert r.ok and got == ["Bengkel Kereta Sinar Gemilang, Kemaman" + FOR_WS + WORKSHOP["name"]]
+
+    def boom(_t):
+        raise RuntimeError("db")
+    r = run_create_step(case(), profile=lambda: PROFILE, workshop=lambda lock: WORKSHOP, page_for=lambda o: object(), live=True,
+                        factory=lambda pg, **kw: FakeRun(pg, rep, **kw), remember_place=boom)
+    assert r.ok and r.case_id == "1"
+
+
+def test_the_page_driver_hands_the_place_on_when_the_case_exists():
+    got = []
+
+    class Early(FakeRun):
+        def __init__(self, page, rep=None, **kw):
+            super().__init__(page, rep, **kw)
+            self.on_place = kw.get("on_place")
+
+        def create(self, spec):
+            self.on_place("Bengkel X, Kemaman")  # as MerimenCreate does with on_created, before the job could die
+            return super().create(spec)
+    rep = CreateReport(ok=True, case_id="1", ext_id="2", workshop_place="Bengkel X, Kemaman")
+    r = run_create_step(case(), profile=lambda: PROFILE, workshop=lambda lock: WORKSHOP, page_for=lambda o: object(), live=True,
+                        factory=lambda pg, **kw: Early(pg, rep, **kw), remember_place=got.append)
+    assert r.ok and got == ["Bengkel X, Kemaman" + FOR_WS + WORKSHOP["name"]]  # once, not again after the return
