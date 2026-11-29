@@ -128,3 +128,21 @@ def test_a_dashboard_photo_is_never_asked_and_the_odometer_photo_added_later_is(
     j.check = 0.95
     later = first + [{"id": 2, "final_name": "Odometer Reading", "blob_path": "b/odo.jpg"}]
     assert jev_colour.read(j, {"id": "o11", "desk": later}, lambda p: jpg(), want=("odometer",)) == {"odometer": "169199"}
+
+
+def test_a_failed_check_asks_only_the_check_again():
+    jev_colour._cache.clear()
+
+    class CheckDown(OdoJev):
+        down = True
+
+        def ask(self, state, questions, **kw):
+            if "same" in questions and self.down:
+                self.down = False
+                raise RuntimeError("timeout")
+            return super().ask(state, questions, **kw)
+
+    j = CheckDown(list("991961"))
+    assert jev_colour.read(j, {"id": "o20", "desk": ODO_DESK}, lambda p: jpg(), want=("odometer",)) == {}
+    assert jev_colour.read(j, {"id": "o20", "desk": ODO_DESK}, lambda p: jpg(), want=("odometer",)) == {"odometer": "169199"}
+    assert sum(1 for _s, q, _k in j.calls if "d0" in q) == 1  # the 7 digit questions were paid once

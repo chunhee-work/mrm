@@ -17,7 +17,8 @@ for p,c in C.items():
     # what it lacks, street and town chosen apart (the report's town first, never a town from another state), each fill said in the output
     k="driver" if af.get("driverAddr") else "owner"
     # street and town chosen apart: the police report's town first (even with no street), the policy's only when the report has none, same state
-    ds,os_=af.get("driverState") or "",af.get("ownerState") or ""
+    stn=lambda x:re.sub(r"\s+darul.*$","",(x or "").strip().lower())  # "TERENGGANU" = "Terengganu Darul Iman"
+    ds,os_=stn(af.get("driverState")),stn(af.get("ownerState"))
     t="driver" if af.get("driverCity") or not (os_ and af.get("ownerCity")) or (ds and os_ and ds!=os_) else "owner"  # a report city is its town
     o="owner" if t=="driver" else "driver"
     pc=af.get(t+"Postcode") or (af.get(o+"Postcode") if (af.get(t+"City") or "") and (af.get(o+"City") or "").lower()==(af.get(t+"City") or "").lower() else "") or ""  # same town only

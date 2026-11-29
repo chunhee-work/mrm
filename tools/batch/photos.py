@@ -107,6 +107,8 @@ def upload(b, plates):
         start = resume_point(m.group(1) == "0")
         if start is None:
             return
+        if start and os.environ.get("FORCE") != "1":  # the first read's 0 was a blip: photos ARE there, and only FORCE=1 resumes after them
+            print(p, "already has", start, "photos -> skipped (FORCE=1 to resume after them)", flush=True); return
         if start < len(names) and not send(start, 999):
             return
         # 2026-11-04: re-upload photos Merimen dropped (batch 9: SYG7166 #3, VFT4204 #4 #19 found by hand); Phase B relabel puts them in order

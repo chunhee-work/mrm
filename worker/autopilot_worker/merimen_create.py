@@ -76,7 +76,7 @@ def place_from_row(row: str) -> str:
     """'Motor Repairer - Bengkel Kereta Sinar Gemilang - Kemaman' -> 'Bengkel Kereta Sinar Gemilang, Kemaman' (the workshop's name and town
     as Merimen lists it: what "Inspected At" needs, owner 2026-11-29 DCD4004). '' when the row does not have the <type> - <name> - <town> shape."""
     parts = [p.strip() for p in " ".join((row or "").split()).split(" - ")]
-    if len(parts) < 3 or not parts[-1] or not all(parts[1:-1]):
+    if len(parts) != 3 or not all(parts):  # only the plain <type> - <name> - <town> shape: an extra " - " makes name and town a guess
         return ""
     name = strip_hq(" - ".join(parts[1:-1]))
     return f"{name}, {parts[-1]}" if name else ""

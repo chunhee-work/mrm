@@ -76,9 +76,14 @@ def odo_from(ans: dict) -> str | None:
     return num or None  # a reading of 0 is no reading
 
 
-def read_odometer(jev: Jev, raw: bytes, cid: str) -> str | None:
+def read_odometer(jev: Jev, raw: bytes, cid: str, memo: dict | None = None, key=None) -> str | None:
+    """`memo[key]` keeps the digits read for this photo: a failed yes/no check asks only the check again, never the 7 paid digit questions."""
     ref, assets = _asset(_small_jpg(raw))
-    num = odo_from(jev.ask({"photo": ref}, odo_questions(), purpose="photo_odometer", case_id=cid or None, assets=assets, model=MODEL).get("answers") or {})
+    num = memo.get(key) if memo is not None else None
+    if not num:
+        num = odo_from(jev.ask({"photo": ref}, odo_questions(), purpose="photo_odometer", case_id=cid or None, assets=assets, model=MODEL).get("answers") or {})
+        if num and memo is not None:
+            memo[key] = num
     if not num:
         return None
     q = {"same": {"type": "noul", "instructions": (
@@ -129,7 +134,7 @@ def read(jev: Jev | None, case: dict, fetch, *, want: tuple[str, ...] = ("colour
             if not raw:
                 continue
             if f == "odometer":
-                val = read_odometer(jev, raw, cid)
+                val = read_odometer(jev, raw, cid, kept if cid else None, ("odometer_digits", d["blob_path"]))
             else:
                 ref, assets = _asset(_small_jpg(raw))
                 ans = jev.ask({"photo": ref}, {"colour": {"type": "choice", "criteria": COLOURS,

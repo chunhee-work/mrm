@@ -189,8 +189,9 @@ def _person(p: dict | None, today: date) -> dict:
     guessed = ""
     if not city and (addr or postcode):  # owner 2026-11-28: never stop on a missing city; the guess is said on the case
         city, state, guessed = guess_city(postcode=postcode, state=state, address=addr)
-    elif city and not state:  # "21300 Kuala Terengganu" with no state: the town's own state (never another source's)
+    elif city and not state:  # "21300 Kuala Terengganu" with no state: the town's own state (never another source's), said on the case
         state = state_name(guess_city(postcode=postcode, state="", address=f"{city} {addr}")[1])
+        guessed = "town" if state else ""
     pc_guessed = ""
     if not postcode and city:  # Merimen requires the postcode too: the town's main one, said on the case
         postcode = postcode_for(city, state)
@@ -230,7 +231,8 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     if not loss_city and (loss_pc or _s(police.get("place"))):
         loss_city, loss_state, loss_guessed = guess_city(postcode=loss_pc, state=loss_state, address=_s(police.get("place")))
     parties = [("at-fault driver", ins_driver), ("claimant", claimant), ("claimant driver", clm_driver)]  # the insured shares the driver's set
-    guessed = [f"{who} city {p['city']} (from the {p['cityGuessed']})" for who, p in parties if p.get("cityGuessed")]
+    guessed = [f"{who} state {p['state']} (from the town {p['city']})" if p["cityGuessed"] == "town" else
+               f"{who} city {p['city']} (from the {p['cityGuessed']})" for who, p in parties if p.get("cityGuessed")]
     guessed += addr_notes
     if loss_guessed:
         guessed.append(f"accident city {loss_city} (from the {loss_guessed})")
@@ -266,7 +268,8 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     if not colour:
         raise SpecError("colour_unknown", "the car colour comes from the photos and is not stored yet")
     # whole km: decimals after a point ("169199.5", "169,199.50 km") are cut; a point before 3 digits ("169.199") is a thousands mark
-    odo = re.sub(r"[^0-9]", "", re.sub(r"\.\d{1,2}(?!\d).*$", "", _s(str(ex.get("odometer") or veh.get("odometer") or "")))).lstrip("0")
+    first = re.search(r"\d[\d,. ]*", _s(str(ex.get("odometer") or veh.get("odometer") or "")))  # only the first number: never a trip figure after it
+    odo = re.sub(r"[^0-9]", "", re.sub(r"\.\d{1,2}(?!\d).*$", "", first.group(0).strip() if first else "")).lstrip("0")
     if not odo:  # playbook 04: 0 ONLY when the dashboard photo is really unreadable, and then a person looks (owner 2026-11-29, DCD4004)
         guessed.append("odometer 0 (no reading from the dashboard photo: check it)")
     pol = af.get("policy") or {}
