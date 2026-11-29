@@ -268,8 +268,22 @@ class MerimenEstimate:
             self.saves.append(btn.first.evaluate(_WHAT) + f" of{btn.count()}")
         except Exception:  # noqa: BLE001
             self.saves.append("?")
-        btn.first.click(force=True)
-        page.wait_for_timeout(self._ms(5000))
+        # NCH5773 2026-11-29: "Save" is a menu link (MAClk(event,this)); on the slow worker box a coordinate click 5 s before the reload
+        # saved nothing (29 empty rows, twice). Send the click to the link itself and wait for the save to finish before anything else.
+        before = page.url
+        try:
+            with page.expect_navigation(timeout=self._ms(30000)):
+                btn.first.evaluate("e => e.click()")
+            how = "nav"
+        except Exception:  # noqa: BLE001 - a save that stays on the page (no navigation) is fine: wait for its requests below
+            how = "stay"
+        try:
+            page.wait_for_load_state("networkidle", timeout=self._ms(30000))
+        except Exception:  # noqa: BLE001
+            how += "+busy"
+        page.wait_for_timeout(self._ms(3000))
+        if self.saves:
+            self.saves[-1] += f" {how}" + ("" if page.url == before else " url-changed")
         self._oks(page)
         if self.unexpected:
             raise EstimateError("unexpected_dialog")
