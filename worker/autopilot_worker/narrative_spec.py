@@ -57,14 +57,28 @@ def _sides(names: list[str]) -> str:
     return "left" if lh > rh else "right" if rh > lh else ""
 
 
+_FRONT = re.compile(r"\b(front|bonnet|grille|grill|radiator|head\s*lamp|headlamp|fog\s*lamp)\b", re.I)
+_REAR = re.compile(r"\b(rear|tail|boot|trunk|back\s*door|tailgate)\b", re.I)
+
+
 def portion(impact: str, names: list[str]) -> str:
     """rear / front / left side / right side / rear left / rear right / front left / front right, else 'side'. The base is the report's
-    impact; the side is a strict majority of whole LH vs RH tokens in the photo names (a tie or none: no side word)."""
+    impact; a 'side' impact (the report's Head to Side, e.g. a front corner) keeps front / rear when the photo names lean that way
+    (door names never count). The side is a strict majority of whole LH vs RH tokens in the names (a tie or none: no side word)."""
     side = _sides(names)
     base = (impact or "").lower()
+    if base == "side":
+        f = sum(1 for n in names if _FRONT.search(n or "") and not re.search(r"\bdoor\b", n or "", re.I))
+        r = sum(1 for n in names if _REAR.search(n or "") and not re.search(r"\bdoor\b", n or "", re.I))
+        base = "front" if f > r else "rear" if r > f else "side"
     if base in ("rear", "front"):
         return f"{base} {side}" if side else base
     return f"{side} side" if side else "side"
+
+
+def side_from_model(desk: list[dict]) -> bool:
+    """True when an LH / RH word comes from a photo the user has not named yet (the model's guess): the case says to check slot 500."""
+    return any(not d.get("final_name") and re.search(r"(?<![a-z])(lh|rh)(?![a-z])", (d.get("model_name") or "").lower()) for d in desk)
 
 
 def norm_text(s: str) -> str:
@@ -72,13 +86,14 @@ def norm_text(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
-def inputs(case_data: dict | None, impact: str) -> dict:
-    """What slots 500 and 510 need. SpecError('narratives_missing_data') before any write when the plate or police no is missing."""
+def inputs(case_data: dict | None, impact: str, police: str = "") -> dict:
+    """What slots 500 and 510 need. SpecError('narratives_missing_data') before any write when the plate or police no is missing.
+    `police`: the Adjuster Report's own Police Ref, so 510 always quotes the same number."""
     d = case_data or {}
-    police = d.get("police") or {}
+    police_ref, police = police, d.get("police") or {}
     af = d.get("at_fault") or {}
     plate = re.sub(r"\s+", "", str(af.get("plate") or police.get("blamed_plate") or "")).upper()
-    pno = re.sub(r"\s+", "", str(police.get("client_report_no") or police.get("report_no") or "")).upper()
+    pno = re.sub(r"\s+", "", str(police_ref or police.get("report_no") or police.get("client_report_no") or "")).upper()
     miss = [k for k, v in (("at-fault plate", plate), ("police report no", pno), ("impact", impact)) if not v]
     if miss:
         raise SpecError("narratives_missing_data", ", ".join(miss))

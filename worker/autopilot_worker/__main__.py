@@ -166,7 +166,8 @@ class _CdpDriver(Driver):
         if busy and busy():
             return False, True, "Rates and narratives not done: case_busy"
         try:
-            inp = ns.inputs(case.get("case_data"), (getattr(self, "_report_d", None) or {}).get("impact") or "")
+            rd = getattr(self, "_report_d", None) or {}
+            inp = ns.inputs(case.get("case_data"), rd.get("impact") or "", police=rd.get("police") or "")
         except SpecError as e:
             return False, False, f"Rates and narratives not done: {e.code} ({e.detail})"
         names = [d.get("final_name") or d.get("model_name") or "" for d in (case.get("desk") or [])]
@@ -174,12 +175,13 @@ class _CdpDriver(Driver):
         if page is None:
             return False, True, "Rates and narratives not done: not_logged_in"
         res = MerimenNarratives(page).run(cid, ext, lambda age, pct: ns.narratives(inp, names, age, pct))
+        model_side = ns.side_from_model(case.get("desk") or [])
         if res.code:
             return False, res.transient, res.line()
         mark = getattr(self, "narr_done", None)
         if mark:
             mark()
-        return True, False, res.line()
+        return True, False, res.line() + (". Narrative 500's side (LH/RH) is from the photo model's names: check it after naming" if model_side else "")
 
     def dry_run(self, phase: str, steps: tuple):
         from .pipeline import DriveResult
@@ -230,6 +232,7 @@ class _CdpDriver(Driver):
         if os.environ.get("MERIMEN_WRITES") != "on" or os.environ.get("WORKER_SUBMIT") != "on" or os.environ.get("MERIMEN_DRYRUN") == "on":
             return DriveResult(ok=False, error="step_not_ported")
         if phase == "A":
+            self._report_d = None  # set by this job's own report save, never an earlier job's
             only = os.environ.get("MERIMEN_CREATE_ONLY_CASE") or ""
             if only and str((self.case or {}).get("id")) != only:  # the supervised first live create: every other case is left alone
                 return DriveResult(ok=False, error="step_not_ported")

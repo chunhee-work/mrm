@@ -24,7 +24,9 @@ def test_the_five_texts():
     assert ns.timeline_line("13.8", "40", n) == "Rates 10/0/30 set, betterment 13.8 yr(s) - 40%, narratives 500-540 filled"
     assert ns.timeline_line("5", "15", tl).endswith("500-550 filled")
     pol = ns.inputs({"at_fault": {}, "police": {"blamed_plate": "ABC 1", "client_report_no": "x/1 /2", "report_no": "y"}}, "side")
-    assert (pol["plate"], pol["police"]) == ("ABC1", "X/1/2")  # our client's report no first, upper case, no spaces
+    assert (pol["plate"], pol["police"]) == ("ABC1", "Y")  # the same number as the report's Police Ref
+    assert ns.inputs(CASE, "rear", police="TRAFIKDUNGUN/002889/26")["police"] == "TRAFIKDUNGUN/002889/26"
+    assert ns.inputs({"at_fault": {"plate": "A1"}, "police": {"client_report_no": "k / 9"}}, "rear")["police"] == "K/9"
 
 
 def test_missing_inputs_stop_before_any_write():
@@ -40,6 +42,9 @@ def test_portion():
     assert ns.portion("side", ["Door LH", "Door RH"]) == "side"  # a tie: no side word
     assert ns.portion("rear", ["Rear THROUGH bar", "Tail lamp lh"]) == "rear left"  # "rh" inside a word is no token; case does not matter
     assert ns.portion("", []) == "side"
+    assert ns.portion("side", ["Front Bumper", "Head Lamp LH", "Fender LH"]) == "front left"  # a front corner the report calls Head to Side
+    assert ns.portion("side", ["Front Door LH", "Rear Door LH", "Fender LH"]) == "left side"  # door names never pick front / rear
+    assert ns.side_from_model([{"model_name": "Tail Lamp LH"}]) and not ns.side_from_model([{"model_name": "Tail Lamp LH", "final_name": "Tail Lamp"}])
 
 
 def test_betterment_is_read_never_computed():
@@ -145,6 +150,14 @@ def test_rates_betterment_and_narratives_are_written_and_verified(browser):  # n
 def test_a_reload_that_opens_on_labour_still_reads_back(browser):  # noqa: F811
     ctx, base, _st = site(browser, start_labour=True)
     assert run(base).code == ""
+    ctx.close()
+
+
+def test_a_labour_tab_that_never_shows_is_tried_again(browser):  # noqa: F811
+    ctx, base, st = site(browser)
+    base.context.add_init_script("document.addEventListener('DOMContentLoaded', () => { var l = document.getElementById('l'); if (l) l.remove(); })")
+    res = run(base)
+    assert res.code == "rates_page_missing" and res.transient and st["narr_saves"] == 0
     ctx.close()
 
 

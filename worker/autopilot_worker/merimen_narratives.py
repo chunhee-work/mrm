@@ -127,16 +127,16 @@ class MerimenNarratives:
         self._w(500)
         self._tab("Labour")
         if not self._visible("LRPRATE"):
-            return "rates_not_saved", None
+            return "rates_page_missing", None  # a slow page: tried again
         for n in ("LRPRATE", "LMTRATE", "LPNRATE", "LPARATE"):
             ok = self._fill(n, str(ns.LABOUR)) and ok
         if not ok:
-            return "rates_not_saved", None
+            return "rates_page_missing", None  # a box that took no value: nothing was saved yet, tried again
         self.cur.evaluate("() => { document.querySelectorAll('img').forEach(im => im.style.pointerEvents = 'none'); }")
         try:
             self.cur.get_by_text("Save", exact=True).first.click(force=True, timeout=max(200, int(2500 * self.scale)))
         except Exception:  # noqa: BLE001
-            return "rates_not_saved", None
+            return "rates_page_missing", None
         self._w(4500)
         self._oks()
         bad = self._goto("MTRestinterface", "dsp_details", cid, ext, "&tpins=0")
