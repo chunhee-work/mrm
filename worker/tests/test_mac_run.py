@@ -20,6 +20,13 @@ A_OUT = """
 """
 
 
+B_OK = """4 BNN6055: new names ['Bonnet'] | removed -
+   BNN6055 photos 3 plan 3 mismatch 0
+BNN6055: OK
+BNN6055: OK
+"""
+
+
 def _batch(tmp_path, ids=True):
     b = tmp_path / "c1"
     b.mkdir()
@@ -79,7 +86,7 @@ def test_phase_b_runs_the_planner_then_apply_and_stops_when_no_plan(tmp_path):
 
     def runner(cmd, env, timeout):
         calls.append(os.path.basename(cmd[1]))
-        return 0, "4 BNN6055: new names ['Bonnet'] | removed -\n"
+        return 0, B_OK
 
     run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "12 parts, 3 labour, 0 manual"), runner=runner)
     assert run.ok and calls == ["phase_b.py", "apply_plan.py"] and any("Step 2 plan: 12 parts" in l for l in run.lines)
@@ -323,10 +330,32 @@ def test_a_put_back_phase_b_applies_the_same_plan_again_not_a_new_one(tmp_path, 
         (home / "mrm-bot" / "s2" / "final_plan_BNN6055.json").write_text("{}")
         return True, "ok"
 
-    runner = lambda cmd, env, t: (0, "")  # noqa: E731
+    runner = lambda cmd, env, t: (0, B_OK)  # noqa: E731
     mac_run.phase_b(b, "BNN6055", planner=planner, runner=runner)
     mac_run.phase_b(b, "BNN6055", planner=planner, runner=runner)
     assert made == [1]
     open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bumper Front"}]')  # the user changed a name
     mac_run.phase_b(b, "BNN6055", planner=planner, runner=runner)
     assert made == [1, 1]
+
+
+def test_live_phase_a_needs_the_report_saved_and_no_pink_fields(tmp_path):
+    b = _batch(tmp_path)
+    good = A_OUT + '   BNN6055: dsp_selection ✅\n   BNN6055 {"pink":[]}\n'
+    assert mac_run.phase_a(b, "BNN6055", runner=lambda c, e, t: (0, good)).ok
+    for bad, why in ((A_OUT + '   BNN6055: dsp_estmain ⛔\n   BNN6055 {"pink":[]}\n', "not saved"),
+                     (A_OUT + '   BNN6055: dsp_selection ✅\n   BNN6055 {"pink":["sleX"]}\n', "pink"),
+                     (A_OUT + '   BNN6055: dsp_selection ✅\n', "did not run")):
+        run = mac_run.phase_a(b, "BNN6055", runner=lambda c, e, t, o=bad: (0, o))
+        assert not run.ok and why in run.stops[-1]
+
+
+def test_live_phase_b_needs_the_final_photos_and_clean_final_checks(tmp_path):
+    b = _batch(tmp_path)
+    ok = lambda *a, **k: (True, "ok")  # noqa: E731
+    run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=lambda c, e, t: (0, B_OK.replace("mismatch 0", "mismatch 4")))
+    assert not run.ok and "do not match" in run.stops[0]
+    run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=lambda c, e, t: (0, B_OK.replace("BNN6055: OK\nBNN6055: OK\n", "BNN6055:   EMPTY COND Bonnet\n")))
+    assert not run.ok and "EMPTY COND" in run.stops[-1]
+    run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=lambda c, e, t: (0, B_OK.replace("BNN6055: OK\nBNN6055: OK\n", "")))
+    assert not run.ok and "did not run" in run.stops[-1]

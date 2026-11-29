@@ -184,11 +184,56 @@ def test_photoplan(batch: str) -> str:
     return path
 
 
+def _checks_a(plate: str, out: str) -> list[str]:
+    """A live Phase A must show the Adjuster Report saved (reportpar: "PLATE: dsp_… ✅") and an empty pink-box list (pinkchk:
+    'PLATE {"pink": []…}'). A check that printed nothing did not run: that is a stop too, never a pass."""
+    p = re.escape(plate)
+    stops = []
+    rep = re.findall(rf"^\s*{p}: (dsp_\w+ (?:✅|⛔))", out, re.M)
+    if not rep or not rep[-1].endswith("✅"):
+        stops.append(f"{plate}: Adjuster Report not saved ({rep[-1] if rep else 'no save line'})")
+    pink = re.findall(rf"^\s*{p} (\{{.*\}})\s*$", out, re.M)
+    try:
+        left = json.loads(pink[-1]).get("pink") if pink else None
+    except ValueError:
+        left = None
+    if left is None:
+        stops.append(f"{plate}: the pink-box check did not run")
+    elif left:
+        stops.append(f"{plate}: Adjuster Report fields still pink: {', '.join(map(str, left))[:200]}")
+    return stops
+
+
+def _checks_b_photos(plate: str, out: str) -> list[str]:
+    """After phase_b.py the photos in Merimen must be the final plan: the last "PLATE photos N plan N mismatch 0" (chkorder)."""
+    got = re.findall(rf"{re.escape(plate)} photos (\d+) plan (\d+)(?: mismatch (\d+))?", out)
+    if not got:
+        return [f"{plate}: the photo list in Merimen could not be checked after the final names"]
+    n, plan, bad = got[-1]
+    if n != plan or int(bad or 0):
+        return [f"{plate}: photos in Merimen do not match the final names ({n} of {plan}, {bad or 0} out of place)"]
+    return []
+
+
+def _checks_b_finish(plate: str, out: str) -> list[str]:
+    """finish.py's checks (checkall.py, sync_check.py) each print "PLATE: OK" when clean; problems, "N to check", or a check that
+    printed nothing (it broke) stop the case: a person looks before it is submitted."""
+    p = re.escape(plate)
+    stops = [f"{plate}: final check: {l.strip()}"[:400] for l in out.splitlines()
+             if re.match(rf"^\s*{p}:(\s{{2,}}\S| \d+ to check)", l)]
+    if not stops and len(re.findall(rf"^\s*{p}: OK\b", out, re.M)) < 2:
+        stops.append(f"{plate}: the final checks did not run (finish.py)")
+    return stops
+
+
 def phase_a(batch: str, plate: str, *, account: str = "TC0607", test: bool = False, done: bool = False, manager: str = "",
             adjuster: str = "", timeout: int = 7200, runner=_run) -> MacRun:
     env = _env(batch=batch, account=account, test=test, done=done, plate=plate, manager=manager, adjuster=adjuster)
     code, out = runner([sys.executable, PHASE_A, batch, plate], env, timeout)
-    return parse("A", plate, code, out, batch, test=test)
+    run = parse("A", plate, code, out, batch, test=test)
+    if not test and run.ok:
+        run.stops += _checks_a(plate, out)
+    return run
 
 
 def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: bool = False, manager: str = "", adjuster: str = "",
@@ -201,6 +246,8 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
         env["PHOTOPLAN"] = test_photoplan(batch)
     code, out = runner([sys.executable, PHASE_B, batch, os.path.join(batch, "db"), plate], env, timeout)
     run = parse("B", plate, code, out, batch, test=test)
+    if not test and run.ok:
+        run.stops += _checks_b_photos(plate, out)
     if not run.ok:
         return run
     mark = os.path.join(batch, f"plan_made_{plate}.txt")
@@ -224,6 +271,8 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
         return run
     code, out = runner([sys.executable, APPLY, plate], env, timeout)
     applied = parse("B", plate, code, out, batch, test=test)
+    if applied.ok and os.environ.get("FINISH", "1") == "1":
+        applied.stops += _checks_b_finish(plate, out)
     run.code = applied.code
     run.lines += applied.lines
     run.stops += applied.stops
