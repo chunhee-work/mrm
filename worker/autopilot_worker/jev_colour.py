@@ -33,6 +33,7 @@ _cache: dict[str, dict] = {}
 
 OVERVIEW = re.compile(r"overview|full|front\s*view|rear\s*view|view|45|plate|number\s*plate|whole", re.I)
 DASH = re.compile(r"odo|odometer|dashboard|meter|mileage", re.I)
+ODO = re.compile(r"odo|mileage", re.I)
 
 
 def pick_photos(desk: list[dict]) -> tuple[dict | None, dict | None]:
@@ -40,7 +41,8 @@ def pick_photos(desk: list[dict]) -> tuple[dict | None, dict | None]:
     rows = [d for d in desk or [] if d.get("blob_path")]
     name = lambda d: d.get("final_name") or d.get("model_name") or ""  # noqa: E731
     over = next((d for d in rows if OVERVIEW.search(name(d))), rows[0] if rows else None)
-    dash = next((d for d in rows if DASH.search(name(d))), None)
+    # "Odometer Reading" first: "Dashboard" is also a damaged-part name (a broken dashboard shows no reading)
+    dash = next((d for d in rows if ODO.search(name(d))), None) or next((d for d in rows if DASH.search(name(d))), None)
     return over, dash
 
 
@@ -105,13 +107,14 @@ def _asset(jpg: bytes) -> tuple[str, dict]:
 def read(jev: Jev | None, case: dict, fetch, *, want: tuple[str, ...] = ("colour", "odometer")) -> dict:
     """{"colour": "Silver", "odometer": "169199"}: each field only when read with confidence (and asked for in `want`)."""
     cid = str(case.get("id") or "")
-    key = cid + "|" + ",".join(want)
-    if cid and key in _cache:
-        return _cache[key]
+    kept = _cache.get(cid, {}) if cid else {}  # per field: {"colour": "Silver" | None, ...}; a field whose read failed is not kept
+    if cid and all(f in kept for f in want):
+        return {f: kept[f] for f in want if kept[f]}
     if jev is None:
         return {}
+    want = tuple(f for f in want if f not in kept)
     over, dash = pick_photos(case.get("desk") or [])
-    out: dict = {}
+    out: dict = {f: kept[f] for f in kept if kept[f]}
     failed = False
     try:
         if dash and "odometer" in want:
@@ -133,7 +136,13 @@ def read(jev: Jev | None, case: dict, fetch, *, want: tuple[str, ...] = ("colour
                 if a.get("choice") in COLOURS and isinstance(a.get("confidence"), (int, float)) and a["confidence"] >= MIN_CONF:
                     out["colour"] = a["choice"]
     except Exception:  # noqa: BLE001  (nothing here may stop a case: the report then stops at colour_unknown for a person)
+        if cid and "odometer" in want and not failed:
+            _cache.setdefault(cid, {})["odometer"] = out.get("odometer")
         return out
-    if cid and not failed:
-        _cache[key] = out
+    if cid:
+        mine = _cache.setdefault(cid, {})
+        for f in want:
+            if f == "odometer" and failed:
+                continue  # asked again next time
+            mine[f] = out.get(f)
     return out

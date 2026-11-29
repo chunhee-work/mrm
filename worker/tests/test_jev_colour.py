@@ -102,3 +102,8 @@ def test_a_failed_odometer_read_is_not_kept():
     j = Flaky(list("991961"))
     assert jev_colour.read(j, {"id": "o9", "desk": ODO_DESK}, lambda p: jpg(), want=("odometer",)) == {}
     assert jev_colour.read(j, {"id": "o9", "desk": ODO_DESK}, lambda p: jpg(), want=("odometer",)) == {"odometer": "169199"}
+
+
+def test_the_odometer_photo_wins_over_a_damaged_dashboard():
+    _o, dash = jev_colour.pick_photos([{"final_name": "Dashboard", "blob_path": "a"}, {"final_name": "Odometer Reading", "blob_path": "b"}])
+    assert dash["blob_path"] == "b"

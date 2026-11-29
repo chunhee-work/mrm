@@ -325,6 +325,7 @@ def _upload(rep: PhotoReport, case: dict, plan: list[dict], merimen: MerimenPhot
             rep.action, rep.note, rep.code = "refused", "the case changed during the upload", "undone"
             return rep
         merimen.upload(case, todo, chunked(todo))
+        _settled(merimen, case)  # the last round too: the check reads only once the list stopped moving
     check = _checked(merimen.verify(case, plan))
     if check.get("count") != len(plan) or check.get("mismatch"):
         rep.action, rep.code, rep.snapshot = "refused", "hand_fix", None

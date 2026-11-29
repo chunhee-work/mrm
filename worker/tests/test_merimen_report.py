@@ -51,9 +51,10 @@ def test_dcd4004_owner_fixes_2026_11_29():
         assert D[who]["state"] == "Terengganu Darul Iman"
     assert D["inspectAt"] == "Bengkel Kereta Sinar Gemilang, Kemaman"
     assert not any("odometer" in g or "Inspected" in g for g in D["cityGuessed"])
-    # no driver address in the police report: the policy address is the fallback
+    # the police report gives the town but no street: the whole set still comes from the report, never half policy
     d["at_fault"]["driver"].update(address="")
-    assert build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)["insured"]["city"] == "Cyberjaya"
+    ins = build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)["insured"]
+    assert (ins["addr"], ins["city"], ins["postcode"]) == ("-", "Kemaman", "24000")
     # photo unreadable: 0, and the case says so; workshop town unknown: name without (HQ), and the case says so
     d = report_case()
     d["client_vehicle"]["odometer"] = ""

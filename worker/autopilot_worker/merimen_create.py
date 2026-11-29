@@ -179,8 +179,9 @@ _CHK = """() => { function g(n) { var e = document.querySelector('[name=' + n + 
 class MerimenCreate:
     """One instance per org Chrome. `base_page` is the logged-in Merimen tab; every attempt opens (and closes) a tab of its own."""
 
-    def __init__(self, base_page, *, timeout_scale: float = 1.0, on_created=None, before_submit=None):
+    def __init__(self, base_page, *, timeout_scale: float = 1.0, on_created=None, before_submit=None, on_place=None):
         self.base = base_page
+        self.on_place = on_place  # called with the workshop's "<name>, <town>" as soon as the case exists (with on_created)
         self.before_submit = before_submit  # called after every check passed and right before Next; returns None to go on, or a stop code
         self.alerts: list[str] = []
         self.unexpected: list[str] = []  # confirm() / prompt() texts that were dismissed, not accepted
@@ -252,6 +253,15 @@ class MerimenCreate:
         if not self.cur.locator("select[name=ddlbInsurer]").count():
             return "form_not_open"
         return None
+
+    def _place(self, rep: CreateReport) -> None:
+        """Hand the workshop's place on once, the moment the case exists (a worker that dies after Next keeps it, egm r2)."""
+        if self.on_place and rep.workshop_place and not getattr(rep, "_place_sent", False):
+            rep._place_sent = True
+            try:
+                self.on_place(rep.workshop_place)
+            except Exception:  # noqa: BLE001  (the report then says "check by hand: Inspected At")
+                pass
 
     def _workshop(self, spec: Spec, rep: CreateReport) -> None:
         cur = self.cur
@@ -479,6 +489,7 @@ class MerimenCreate:
                             rep.ext_id = e.group(1) if e else None
                             if self.on_created:
                                 self.on_created(rep.case_id, rep.ext_id)
+                            self._place(rep)
                     except Exception:  # noqa: BLE001
                         pass
                 if rep.case_id:
@@ -568,6 +579,7 @@ class MerimenCreate:
 
         def got(c, e):
             rep.case_id, rep.ext_id, rep.ok = c, e, True
+            self._place(rep)
             if self.on_created:  # the number is written BEFORE any other page read: nothing below can lose it
                 try:
                     self.on_created(rep.case_id, rep.ext_id)

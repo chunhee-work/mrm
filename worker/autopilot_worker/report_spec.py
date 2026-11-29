@@ -193,7 +193,8 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     # playbook 04 (owner 2026-11-29, DCD4004): the Insured AND the Insured Driver take the address of the at-fault DRIVER's police report,
     # never the policy's address (that one was Cyberjaya, the police report said Kuala Terengganu). The owner's (policy) address is only
     # the fallback when the driver's report gave none.
-    if ins_driver["addr"] not in ("", "-"):
+    from_report = any(ins_driver[k] not in ("", "-") for k in ("addr", "state", "city", "postcode"))
+    if from_report:  # any address part in the driver's report: the whole set comes from it (never half policy, half report)
         for k in ("addr", "state", "city", "postcode", "cityGuessed", "pcGuessed"):
             insured[k] = ins_driver[k]
     for k in ("addr", "state", "city", "postcode"):
@@ -206,16 +207,15 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     loss_guessed = ""
     if not loss_city and (loss_pc or _s(police.get("place"))):
         loss_city, loss_state, loss_guessed = guess_city(postcode=loss_pc, state=loss_state, address=_s(police.get("place")))
-    guessed = [f"{who} city {p['city']} (from the {p['cityGuessed']})" for who, p in (
-        ("at-fault driver", ins_driver), ("insured", insured), ("claimant", claimant), ("claimant driver", clm_driver)) if p.get("cityGuessed")]
+    parties = [("at-fault driver", ins_driver)] + ([] if from_report else [("insured", insured)]) + [("claimant", claimant), ("claimant driver", clm_driver)]
+    guessed = [f"{who} city {p['city']} (from the {p['cityGuessed']})" for who, p in parties if p.get("cityGuessed")]
     if loss_guessed:
         guessed.append(f"accident city {loss_city} (from the {loss_guessed})")
     if not loss_pc and loss_city:  # DCD4004: "KM 362.8 LPT2", Dungun, no postcode; Merimen refuses an empty sleAPcode
         loss_pc = postcode_for(loss_city, loss_state)
         if loss_pc:
             guessed.append(f"accident postcode {loss_pc} (main postcode of {loss_city})")
-    guessed += [f"{who} {p['pcGuessed']}" for who, p in (
-        ("at-fault driver", ins_driver), ("claimant", claimant), ("claimant driver", clm_driver)) if p.get("pcGuessed")]
+    guessed += [f"{who} {p['pcGuessed']}" for who, p in parties if p.get("pcGuessed")]
     miss = [k for k, v in (
         ("police report no", _s(police.get("report_no")).replace(" ", "")),
         ("police report date", date_dmy(_s(police.get("report_datetime"))) or date_dmy(_s(police.get("accident_datetime")))),

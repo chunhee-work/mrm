@@ -69,7 +69,14 @@ def run_create_step(case: dict, *, profile, workshop, page_for, live: bool, prog
         return None
 
     started = time.monotonic()
-    kw = {"on_created": record, "before_submit": before_submit} if live else {}
+    sent: list[str] = []
+
+    def place(text: str) -> None:
+        if remember_place and text and not sent:
+            sent.append(text)
+            remember_place(text)
+
+    kw = {"on_created": record, "before_submit": before_submit, **({"on_place": place} if remember_place else {})} if live else {}
     run = factory(page, **kw)
     try:
         rep = run.create(spec) if live else run.fill(spec)
@@ -83,9 +90,9 @@ def run_create_step(case: dict, *, profile, workshop, page_for, live: bool, prog
     if rep.cleared and marks is not None:
         marks.clear()  # Merimen made no case: a retry is safe again
     if rep.case_id:
-        if rep.workshop_place and remember_place:
+        if rep.workshop_place and not sent:  # a page driver that did not call on_place
             try:
-                remember_place(rep.workshop_place)
+                place(rep.workshop_place)
             except Exception:  # noqa: BLE001  (the report then says "check by hand: Inspected At")
                 pass
         if progress:
