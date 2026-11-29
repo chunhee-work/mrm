@@ -11,9 +11,6 @@ import { canonName, inList, MAX_EXTRAS, PART_NAMES } from "@/lib/photos/rules";
 import { photoT } from "@/lib/photos/strings";
 import { whenOf } from "@/lib/fmt-when";
 import { PhotoCard, type CardActions, type Editing } from "./photo-card";
-
-/** photos in a line inside the first page's window, by screen width */
-const DESK_COLS = "md:grid-cols-3 lg:grid-cols-4";
 import { ExtraChip, HelpSheet, MoveSheet, Palette } from "./sheets";
 import { uploadPhotos } from "./upload";
 import { loginUrl } from "@/lib/next-path";
@@ -1097,8 +1094,8 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
             <button type="button" className="link text-[15px]" onClick={() => pickFilter("all")}>{t("empty.showAll")}</button>
           </div>
         ) : (
-          // owner 2026-11-22: two photos in a line on the photos page; owner 2026-11-29: in the first page's window, at least six on screen on a computer
-          <div className={`wrap grid grid-cols-2 gap-2 pt-3 max-sm:px-3 sm:gap-4 sm:pt-4 ${embedded ? `${DESK_COLS} pb-4` : "pb-24"}`} data-testid="photo-grid">
+          // owner 2026-11-22: two photos in a line on the photos page; owner 2026-11-29: in the first page's window, flat cards so three lines (six photos) fit on a computer screen
+          <div className={`wrap grid grid-cols-2 gap-2 pt-3 max-sm:px-3 sm:gap-4 sm:pt-4 ${embedded ? "pb-4" : "pb-24"}`} data-testid="photo-grid">
             {list.map((p, i) => (
               <PhotoCard
                 key={p.id} p={p} n={indexOf.get(p.id) ?? 0} total={st.photos.length} src={img(p.id)} eager={i < 4}

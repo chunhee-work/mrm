@@ -25,7 +25,7 @@ type Props = {
   p: Photo; n: number; total: number; src: string; eager?: boolean;
   current: boolean; editing: Editing | null; canDrag: boolean; flash: boolean; hl: boolean;
   a: CardActions; t: PT;
-  /** smaller card for the first page's window (several photos in a line): the name on its own line, Copy / Paste under it */
+  /** flat card for the first page's window (owner 2026-11-29: two in a line, three lines on a computer screen): photo on the left, name, Copy / Paste on the right */
   compact?: boolean;
 };
 
@@ -56,13 +56,13 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
       onDragOver={canDrag ? (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; if (!over) setOver(true); } : undefined}
       onDragLeave={canDrag ? () => setOver(false) : undefined}
       onDrop={canDrag ? (e) => { e.preventDefault(); setOver(false); a.dropOn(p.id); } : undefined}
-      className={`relative flex min-w-0 flex-col overflow-hidden rounded-[18px] border bg-panel transition-[border-color,box-shadow,opacity] duration-150 [contain-intrinsic-size:auto_420px] [content-visibility:auto] ${tone} ${dragging ? "opacity-40" : ""} ${over ? "outline-dashed outline-2 -outline-offset-2 outline-ice" : ""} ${flash ? "motion-safe:animate-[deskflash_0.9s_ease-out]" : ""} ${hl ? "outline outline-[3px] outline-offset-2 outline-amber motion-safe:animate-[deskpulse_1s_ease-in-out_3]" : ""}`}
+      className={`relative flex min-w-0 flex-col ${compact ? "sm:flex-row" : ""} overflow-hidden rounded-[18px] border bg-panel transition-[border-color,box-shadow,opacity] duration-150 ${compact ? "[contain-intrinsic-size:auto_200px]" : "[contain-intrinsic-size:auto_420px]"} [content-visibility:auto] ${tone} ${dragging ? "opacity-40" : ""} ${over ? "outline-dashed outline-2 -outline-offset-2 outline-ice" : ""} ${flash ? "motion-safe:animate-[deskflash_0.9s_ease-out]" : ""} ${hl ? "outline outline-[3px] outline-offset-2 outline-amber motion-safe:animate-[deskpulse_1s_ease-in-out_3]" : ""}`}
     >
 
       {edited && <span aria-hidden="true" className="absolute inset-y-0 left-0 z-[1] w-[3px] bg-ice" />}
 
       <div
-        className={`relative aspect-[4/3] bg-panel2 ${canDrag ? "cursor-grab active:cursor-grabbing" : ""}`}
+        className={`relative aspect-[4/3] bg-panel2 ${compact ? "sm:w-[40%] sm:shrink-0 sm:self-start" : ""} ${canDrag ? "cursor-grab active:cursor-grabbing" : ""}`}
         draggable={canDrag}
         title={canDrag ? t("dragHint") : undefined}
         onDragStart={canDrag ? (e) => { e.dataTransfer.setData("text/plain", String(p.id)); e.dataTransfer.effectAllowed = "move"; setDragging(true); a.dragStart(p.id); } : undefined}
@@ -88,10 +88,10 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
         {edited && <span className="absolute right-2 top-2 inline-flex h-6 items-center rounded-full bg-ice px-2.5 font-mono text-[11.5px] font-semibold leading-none tracking-wide text-onice">{t("edited")}</span>}
       </div>
 
-      <div className={`flex flex-1 flex-col gap-2 p-2 ${compact ? "sm:p-2.5" : "sm:gap-2.5 sm:p-3"}`}>
-        <div className={`grid grid-cols-2 gap-2 ${compact ? "" : "sm:grid-cols-[minmax(0,1fr)_auto_auto]"}`}>
+      <div className={`flex min-w-0 flex-1 flex-col gap-2 p-2 ${compact ? "sm:p-2.5" : "sm:gap-2.5 sm:p-3"}`}>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
           {editing ? (
-            <div className={`col-span-2 min-w-0 ${compact ? "" : "sm:col-span-1"}`}>
+            <div className="col-span-2 min-w-0 sm:col-span-1">
               <input
                 ref={input} data-pname
                 value={editing.text}
@@ -119,7 +119,7 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
               type="button" data-pname
               aria-label={t("editName", { n })}
               onClick={(e) => { e.stopPropagation(); a.startEdit(p.id); }}
-              className={`col-span-2 min-h-[48px] min-w-0 cursor-text rounded-[12px] border border-transparent bg-panel2 px-3 py-2 text-left text-[15px] font-semibold leading-snug transition-colors duration-150 [overflow-wrap:anywhere] hover:border-ice ${compact ? "min-h-[42px] text-[14.5px]" : "sm:col-span-1 sm:px-3.5 sm:text-[16px]"} ${name ? "text-fg" : naming ? "text-mute" : "text-amber"}`}
+              className={`col-span-2 min-h-[48px] min-w-0 cursor-text rounded-[12px] border border-transparent bg-panel2 px-3 py-2 text-left text-[15px] font-semibold leading-snug transition-colors duration-150 [overflow-wrap:anywhere] hover:border-ice sm:col-span-1 ${compact ? "min-h-[40px] text-[14.5px]" : "sm:px-3.5 sm:text-[16px]"} ${name ? "text-fg" : naming ? "text-mute" : "text-amber"}`}
             >
               {name ?? (naming ? <span className="block h-[10px] w-2/3 rounded-full bg-hair motion-safe:animate-pulse" aria-label={t("namingOne")} /> : t("nameNeeded"))}
             </button>
@@ -127,12 +127,12 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
           <button
             type="button" disabled={!name}
             onClick={(e) => { e.stopPropagation(); a.copy(p.id); }}
-            className={`h-11 rounded-full border border-hair2 px-3.5 text-[14px] font-medium text-fg transition-colors duration-150 hover:border-fg active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 ${compact ? "sm:h-9 sm:text-[13.5px]" : "sm:h-auto sm:min-h-[48px] sm:px-4"}`}
+            className={`h-11 rounded-full border border-hair2 px-3.5 text-[14px] font-medium text-fg transition-colors duration-150 hover:border-fg active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 ${compact ? "sm:h-10 sm:text-[13.5px]" : "sm:h-auto sm:min-h-[48px] sm:px-4"}`}
           >{t("copy")}</button>
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); a.paste(p.id); }}
-            className={`h-11 rounded-full border border-hair2 px-3.5 text-[14px] font-medium text-fg transition-colors duration-150 hover:border-fg active:translate-y-px ${compact ? "sm:h-9 sm:text-[13.5px]" : "sm:h-auto sm:min-h-[48px] sm:px-4"}`}
+            className={`h-11 rounded-full border border-hair2 px-3.5 text-[14px] font-medium text-fg transition-colors duration-150 hover:border-fg active:translate-y-px ${compact ? "sm:h-10 sm:text-[13.5px]" : "sm:h-auto sm:min-h-[48px] sm:px-4"}`}
           >{t("paste")}</button>
         </div>
 
@@ -159,18 +159,21 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
         )}
 
         {alts.length > 0 && (
-          <div className="flex flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:items-center">
-            <span className="font-mono text-[11.5px] tracking-wide text-mute">{t("alts")}</span>
+          // owner 2026-11-29: a second line of options starts under the first option, not under the label
+          <div className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:gap-2">
+            <span className="shrink-0 font-mono text-[11.5px] tracking-wide text-mute sm:leading-[30px]">{t("alts")}</span>
+            <div className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:items-center">
             {alts.map((alt, i) => (
               <button
                 key={alt} type="button"
                 onClick={(e) => { e.stopPropagation(); a.pick(p.id, alt); }}
-                className={`flex ${compact ? "min-h-[32px] py-1 text-[13px]" : "min-h-[40px] py-1.5 text-[13.5px]"} items-center gap-2 rounded-full border border-hair2 px-3 text-left leading-snug text-fg transition-colors duration-150 [overflow-wrap:anywhere] hover:border-fg active:translate-y-px ${compact ? "" : "sm:min-h-[34px]"} sm:px-3`}
+                className={`flex ${compact ? "min-h-[30px] py-0.5 text-[13px]" : "min-h-[40px] py-1.5 text-[13.5px]"} items-center gap-2 rounded-full border border-hair2 px-3 text-left leading-snug text-fg transition-colors duration-150 [overflow-wrap:anywhere] hover:border-fg active:translate-y-px ${compact ? "" : "sm:min-h-[34px]"} sm:px-3`}
               >
                 {current && <kbd className="hidden rounded-full border border-hair px-1.5 font-mono text-[11px] text-mute lg:inline">{i + 1}</kbd>}
                 {alt}
               </button>
             ))}
+            </div>
           </div>
         )}
       </div>
