@@ -113,8 +113,9 @@ def desk_layout(plate: str, desk: list[dict], extras: list | None = None) -> tup
     rows = [r for r in desk or [] if r.get("src_name")]
     by_id = sorted(rows, key=lambda r: (str(r.get("id") or "")))
     num = {id(r): k for k, r in enumerate(by_id, 1)}
+    # img: the photo itself, relative to report/ (naming.py build reads it for the page thumbnails; the worker never publishes them)
     out = [{"n": num[id(r)], "name": r.get("model_name") or r.get("final_name") or "", "conf": 1.0, "how": "desk",
-            "src": r["src_name"], "img": ""} for r in by_id]
+            "src": r["src_name"], "img": os.path.join("..", plate, os.path.basename(r["src_name"]))} for r in by_id]
     names = {num[id(r)]: r["final_name"] for r in by_id if r.get("final_name") and r["final_name"] != (r.get("model_name") or r["final_name"])}
     order = [num[id(r)] for r in rows]  # the desk rows come in the user's order (ORDER BY position)
     ex = sorted({_s(x.get("name") if isinstance(x, dict) else x) for x in extras or []} - {""})
@@ -134,6 +135,10 @@ def write_batch(root: str, case: dict, data: dict, *, desk: list[dict], files: l
             with open(os.path.join(b, plate, safe), "wb") as f:
                 f.write(raw)
     _dump(os.path.join(b, "data", f"{plate}.json"), data)
+    for d in ("db/names", "db/extras"):  # the desk as it is NOW: a name changed back or an extra removed must not come back
+        for f in os.listdir(os.path.join(b, d)):
+            if f.endswith(".json"):
+                os.remove(os.path.join(b, d, f))
     rows, names, order, ex = desk_layout(plate, desk, extras)
     _dump(os.path.join(b, "report", f"rows_{plate}.json"), rows)
     for n, nm in names.items():

@@ -203,3 +203,64 @@ def test_model_text_from_phase_a_is_kept_for_phase_b(tmp_path):
 
 def test_switch_reads_the_env():
     assert mac_phase.enabled({"WORKER_MAC_SCRIPTS": "on"}) and not mac_phase.enabled({})
+
+
+def test_a_test_run_on_a_new_case_does_not_stop_on_the_worklist_line(tmp_path):
+    out = "== 4 ids\n   not in the worklist (create failed?): ['BNN6055']\n"
+    assert mac_run.parse("A", "BNN6055", 0, out, _batch(tmp_path, ids=False), test=True).ok
+    assert not mac_run.parse("A", "BNN6055", 0, out, str(tmp_path / "c1")).ok  # a live create that is not in the worklist stops
+
+
+def test_a_broken_narrative_page_or_no_verify_line_is_a_stop(tmp_path):
+    b = _batch(tmp_path)
+    run = mac_run.parse("A", "BNN6055", 0, "== 7 narratives\n   BNN6055: ERR page closed\n", b)
+    assert not run.ok and "ERR" in run.stops[0]
+    run = mac_run.parse("A", "BNN6055", 0, "== 7 narratives\n   (12.0 s)\n", b)
+    assert not run.ok and run.narratives_ok is False
+    assert mac_run.parse("A", "BNN6055", 0, "== 7 narratives\n   TEST: narratives not saved\n", b, test=True).ok
+
+
+def test_apply_lines_that_did_not_land_stop_the_case(tmp_path):
+    b = _batch(tmp_path)
+    for line in ("  manual []", "  est []", "  Bonnet RH ADD? (photo item not on the estimate)"):
+        assert not mac_run.parse("B", "BNN6055", 0, line + "\n", b).ok, line
+    assert mac_run.parse("B", "BNN6055", 0, "  Chassis Number ADD?\n  manual ['Clip']\n", b).ok
+
+
+def test_a_run_over_its_time_is_stopped_with_its_children(tmp_path):
+    import sys
+    code, out = mac_run._run([sys.executable, "-c", "import time; print('x', flush=True); time.sleep(30)"], dict(os.environ), 1)
+    assert code == 124 and "ran over 1 s" in out
+
+
+def test_an_org_without_a_known_chrome_is_never_run_in_another_account(tmp_path):
+    drv = FakeDriver()
+    drv.cdp_port_for = lambda org: None
+    o = mac_phase.phase_a(_case(), writes=True, driver=drv, base=str(tmp_path), runner=lambda *a, **k: 1 / 0)
+    assert o.job_state == "failed" and o.error == "no_account"
+
+
+def test_a_test_run_never_stores_a_case_id(tmp_path):
+    drv = FakeDriver()
+    o = mac_phase.phase_a(_case(), writes=False, driver=drv, base=str(tmp_path),
+                          runner=lambda batch, plate, **k: mac_run.parse("A", plate, 0, A_OUT, _batch_ids(batch), test=True))
+    assert o.merimen_caseid is None and drv.recorded == []
+
+
+def test_only_the_supervised_case_is_created_live(tmp_path, monkeypatch):
+    monkeypatch.setenv("MERIMEN_CREATE_ONLY_CASE", "other")
+    seen = {}
+    o = mac_phase.phase_a(_case(), writes=True, driver=FakeDriver(), base=str(tmp_path),
+                          runner=lambda batch, plate, **k: seen.update(k) or mac_run.parse("A", plate, 0, A_OUT, batch, test=True))
+    assert seen["test"] is True and o.merimen_caseid is None
+
+
+def test_a_desk_edit_undone_is_not_kept_in_the_db_dump(tmp_path):
+    case = _case(merimen_caseid="1", merimen_extid="2")
+    case["desk"][0]["final_name"] = "Bumper Front"
+    mac_phase.build(case, driver=FakeDriver(), lock=False, base=str(tmp_path))
+    names = tmp_path / "c1" / "db" / "names"
+    assert len(os.listdir(names)) == 1
+    case["desk"][0]["final_name"] = "Bonnet"  # back to the model's name
+    mac_phase.build(case, driver=FakeDriver(), lock=False, base=str(tmp_path))
+    assert os.listdir(names) == []

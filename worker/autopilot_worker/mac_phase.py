@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 
 from . import mac_batch, mac_plan, mac_run
 from .case_lines import EVENT_MAX
@@ -73,15 +74,35 @@ def _extras(driver, case: dict) -> dict:
     return {"colour": veh.get("colour") or "", "colour_conf": veh.get("colour_conf"), "odometer": veh.get("odometer") or ""}
 
 
-def _account(driver, case: dict) -> str:
-    port = None
+def _account(driver, case: dict) -> str | None:
+    """The scripts' account name for the org's own Chrome (tools/batch/mrm.py ACCOUNTS). None: the config gives the org no Chrome,
+    or one the scripts do not know: never guessed (another account's window would make the case in the wrong account)."""
     f = getattr(driver, "cdp_port_for", None)
-    if f:
-        try:
-            port = f(case.get("org_id") or "")
-        except Exception:  # noqa: BLE001
-            port = None
-    return mac_run.ACCOUNT_OF_PORT.get(str(port or 9222), "TC0607")
+    if not f:
+        return "TC0607"  # a driver without a port map (one Chrome on 9222)
+    try:
+        port = f(case.get("org_id") or "")
+    except Exception:  # noqa: BLE001
+        port = None
+    return mac_run.ACCOUNT_OF_PORT.get(str(port)) if port else None
+
+
+# the scripts share files in ~/mrm-bot (photoplan.json, extmap_b4.json, model_opts_sinar.json, s2/) and one Chrome per account:
+# one script run per account at a time in this worker (two slots never read-modify-write those files together)
+_LOCKS: dict[str, threading.Lock] = {}
+_LOCKS_GUARD = threading.Lock()
+
+
+def _lock(account: str) -> threading.Lock:
+    with _LOCKS_GUARD:
+        return _LOCKS.setdefault(account, threading.Lock())
+
+
+def _no_account(case: dict, phase: str):
+    from .pipeline import Outcome
+
+    return Outcome("failed", case_status="waiting_user", error="no_account",
+                   event=f"Phase {phase} stopped. This account has no worker Chrome the batch scripts know (9222-9225)")
 
 
 def _keep_model(batch: str, plate: str, data: dict) -> dict:
@@ -142,15 +163,24 @@ def _minutes(run: mac_run.MacRun) -> str | None:
 def phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runner=mac_run.phase_a):
     from .pipeline import Outcome
 
+    only = os.environ.get("MERIMEN_CREATE_ONLY_CASE") or ""
+    if writes and only and str(case.get("id")) != only and not case.get("merimen_caseid"):
+        writes = False  # the supervised first live create: every other new case is only tested
     try:
         batch = build(case, driver=driver, lock=writes, base=base)
     except SpecError as e:
         return _spec_stop(e, case, "A")
+    acc = _account(driver, case)
+    if not acc:
+        return _no_account(case, "A")
     prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
-    run = runner(batch, _plate(case), account=_account(driver, case), test=not writes, done=bool(case.get("photos_done_at")),
-                 manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "")
-    ids = {"merimen_caseid": run.case_id, "merimen_extid": run.ext_id} if run.case_id and not case.get("merimen_caseid") else {}
-    if run.case_id and getattr(driver, "record", None) and not case.get("merimen_caseid"):
+    with _lock(acc):
+        run = runner(batch, _plate(case), account=acc, test=not writes, done=bool(case.get("photos_done_at")),
+                     manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "")
+    # a test run makes no case: an id it read (the worklist, an old ids.txt) is never stored as this case's
+    new_ids = writes and run.case_id and not case.get("merimen_caseid")
+    ids = {"merimen_caseid": run.case_id, "merimen_extid": run.ext_id} if new_ids else {}
+    if new_ids and getattr(driver, "record", None):
         try:
             driver.record(run.case_id, run.ext_id)
         except Exception:  # noqa: BLE001  (the outcome below stores the ids too)
@@ -177,9 +207,13 @@ def phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runner
         batch = build(case, driver=driver, lock=False, base=base)
     except SpecError as e:
         return _spec_stop(e, case, "B")
+    acc = _account(driver, case)
+    if not acc:
+        return _no_account(case, "B")
     prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
-    run = runner(batch, _plate(case), planner=planner, account=_account(driver, case), test=not writes,
-                 manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "")
+    with _lock(acc):
+        run = runner(batch, _plate(case), planner=planner, account=acc, test=not writes,
+                     manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "")
     common = dict(script_lines=_lines(run))
     if not run.ok:
         why = run.stops[0] if run.stops else f"phase_b ended with code {run.code}"

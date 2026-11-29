@@ -139,6 +139,12 @@ def main():
             print(f"   {', '.join(old)}: already in ids.txt, not created again")
         todo = [p for p in plates if p not in have]
         if not todo: return
+        # 2026-11-29 (website worker): a run cut off after the submit leaves no ids.txt line, but the case is in the worklist -> never again
+        for l in safe("wl.mjs").splitlines():
+            x = l.split()
+            if len(x) == 3 and x[0] in todo:
+                print(f"   {x[0]}: already in the worklist ({x[1]}), not created again"); todo.remove(x[0])
+        if not todo: return
         # user 2026-11-12: Lonpac cases cannot be deleted; the spare case 22322366 (marked WRONG CASE, insurer Lonpac
         # Insurance Bhd (HQ), Sinar) is REUSED for the next Lonpac claim instead of creating a new one (playbook 02).
         lon = [p for p in todo if "lonpac" in str(data[p]["case"].get("insName", "")).lower()]
@@ -197,6 +203,8 @@ def main():
 
     @step("6 rates + betterment")
     def s6():
+        if TEST:
+            print("   TEST: rates not saved"); return
         out = safe("disclabourpar.mjs", ",".join(ok), "session_base.txt", rf, timeout=1800)
         rep = json.load(open(rf))
         for l in out.splitlines():
@@ -208,8 +216,10 @@ def main():
 
     @step("7 narratives")
     def s7():
+        if TEST:
+            print("   TEST: narratives not saved"); return
         out = safe("narrpar.mjs", ",".join(ok), "session_base.txt", rf, timeout=1800)
-        print("\n".join("   " + l for l in out.splitlines() if "VERIFY" in l or "STOP" in l))
+        print("\n".join("   " + l for l in out.splitlines() if "VERIFY" in l or "STOP" in l or ": ERR " in l))
     s7()
 
     @step("8 DOC upload")
@@ -254,7 +264,7 @@ def main():
         if photo_proc:
             photo_proc.wait()
         nd = os.path.join(REPO, "tools", "naming-desk", "naming.py")
-        print("   " + subprocess.run([sys.executable, nd, "build", os.path.join(b, "report"), os.path.join(b, "meta.json")], capture_output=True, text=True).stdout.strip().splitlines()[-1][:120])
+        print("   " + (subprocess.run([sys.executable, nd, "build", os.path.join(b, "report"), os.path.join(b, "meta.json")], capture_output=True, text=True).stdout.strip().splitlines() or ["naming page not built"])[-1][:120])
         db0 = os.path.join(b, "db0"); os.makedirs(os.path.join(db0, "names"), exist_ok=True); os.makedirs(os.path.join(db0, "orders"), exist_ok=True)
         open(os.path.join(db0, "orders", ".listed"), "w").close()   # 2026-11-04: Phase A has no user edits yet; naming.py final refuses to run without this (batch 8 photo upload crashed)
         if not TEST:

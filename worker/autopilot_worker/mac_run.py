@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -38,6 +39,11 @@ _STOP = [
     re.compile(r"NOT (re-)?uploaded|NOT relabelled|NOT re-sent|by hand \(.*playbook"),
 ]
 _NARR = re.compile(r"VERIFY:\s*(.*)")
+_ERR = re.compile(r": ERR ")  # narrpar / reportpar: the page broke for this case
+# one case = one batch, so these lines (they name no plate) are this case's: apply_plan's manual rows or estimate details did not
+# land, or finish.py found a photo item that is not on the estimate (playbook 09: every ADD? line is resolved before the case is done)
+_SOFT = [re.compile(r"^manual \[\]$"), re.compile(r"^est \[\]$"), re.compile(r"ADD\?")]
+_SOFT_OK = re.compile(r"Chassis Number|Engine Number|Tyre (Size|Brand)")  # finish.py skips these ADD? lines itself
 
 
 @dataclass
@@ -71,16 +77,24 @@ def _env(*, batch: str, account: str, test: bool, done: bool, plate: str, manage
 
 
 def _run(cmd: list[str], env: dict, timeout: int, cwd: str = REPO) -> tuple[int, str]:
+    """The script in its own process group: on a timeout the node scripts it started are stopped too (a create left running
+    could still submit after the job ended)."""
+    p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
     try:
-        r = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout)
-        return r.returncode, (r.stdout or "") + (r.stderr or "")
-    except subprocess.TimeoutExpired as e:
-        out = (e.stdout or b"").decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
-        return 124, out + f"\nSTOP: {os.path.basename(cmd[1])} ran over {timeout} s"
+        out, _ = p.communicate(timeout=timeout)
+        return p.returncode, out or ""
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        out, _ = p.communicate()
+        return 124, (out or "") + f"\nSTOP: {os.path.basename(cmd[1])} ran over {timeout} s"
 
 
-def parse(phase: str, plate: str, code: int, out: str, batch: str) -> MacRun:
+def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool = False) -> MacRun:
     run = MacRun(phase=phase, code=code)
+    narr_step = False
     for raw in out.splitlines():
         line = raw.strip()
         if not line:
@@ -88,14 +102,24 @@ def parse(phase: str, plate: str, code: int, out: str, batch: str) -> MacRun:
         mine = plate in line or line.startswith("==") or line.startswith("STOP") or line.startswith("Traceback")
         if mine:
             run.lines.append(line[:400])
-        if any(rx.search(line) for rx in _STOP) and (plate in line or line.startswith(("STOP", "Traceback"))):
+        if line.startswith("== 7 narratives"):
+            narr_step = True
+        worklist = "not in the worklist" in line
+        if any(rx.search(line) for rx in _STOP) and (plate in line or line.startswith(("STOP", "Traceback"))) and not (test and worklist):
+            run.stops.append(line[:400])  # TEST makes no case, so a new case is never in the worklist
+        elif _ERR.search(line) and plate in line:
             run.stops.append(line[:400])
+        elif any(rx.search(line) for rx in _SOFT) and not _SOFT_OK.search(line):
+            run.stops.append(f"{plate}: {line}"[:400])
+            run.lines.append(line[:400])
         m = _NARR.search(line)
         if m and plate in line:
             slots = re.findall(r"(\d{3}):(\S)(\S)", m.group(1))
             run.narratives_ok = bool(slots) and all(c == "✓" and t == "T" for _, c, t in slots)
     if code not in (0,) and not run.stops:
         run.stops.append(f"{os.path.basename(PHASE_A if phase == 'A' else PHASE_B)} ended with code {code}")
+    if phase == "A" and not test and narr_step and run.narratives_ok is None and not run.stops:
+        run.narratives_ok = False  # a live run reached the narratives and printed no VERIFY for this case
     if phase == "A" and run.narratives_ok is False and not any("narrative" in s.lower() for s in run.stops):
         run.stops.append(f"{plate}: narratives did not verify (500-540)")
     ids = os.path.join(batch, "ids.txt")
@@ -114,20 +138,20 @@ def parse(phase: str, plate: str, code: int, out: str, batch: str) -> MacRun:
 
 
 def phase_a(batch: str, plate: str, *, account: str = "TC0607", test: bool = False, done: bool = False, manager: str = "",
-            adjuster: str = "", timeout: int = 3600, runner=_run) -> MacRun:
+            adjuster: str = "", timeout: int = 7200, runner=_run) -> MacRun:
     env = _env(batch=batch, account=account, test=test, done=done, plate=plate, manager=manager, adjuster=adjuster)
     code, out = runner([sys.executable, PHASE_A, batch, plate], env, timeout)
-    return parse("A", plate, code, out, batch)
+    return parse("A", plate, code, out, batch, test=test)
 
 
 def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: bool = False, manager: str = "", adjuster: str = "",
-            timeout: int = 3600, runner=_run) -> MacRun:
+            timeout: int = 7200, runner=_run) -> MacRun:
     """phase_b.py, then the planner (REVISE on the changed names, or the full plan when Phase A wrote none), then apply_plan.py.
     `planner(batch, plate, phase_b_output) -> (ok, note)` writes ~/mrm-bot/s2/final_plan_<PLATE>.json."""
     env = _env(batch=batch, account=account, test=test, done=True, plate=plate, manager=manager, adjuster=adjuster)
     env["NAMES_DIR"] = os.path.join(batch, "db", "names")
     code, out = runner([sys.executable, PHASE_B, batch, os.path.join(batch, "db"), plate], env, timeout)
-    run = parse("B", plate, code, out, batch)
+    run = parse("B", plate, code, out, batch, test=test)
     if not run.ok:
         return run
     ok, note = planner(batch, plate, out)
@@ -139,7 +163,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
         run.lines.append("TEST: the plan is not applied in Merimen")
         return run
     code, out = runner([sys.executable, APPLY, plate], env, timeout)
-    applied = parse("B", plate, code, out, batch)
+    applied = parse("B", plate, code, out, batch, test=test)
     run.code = applied.code
     run.lines += applied.lines
     run.stops += applied.stops
