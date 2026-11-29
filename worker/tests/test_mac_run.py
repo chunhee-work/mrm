@@ -33,6 +33,7 @@ FULL CHECK BNN6055: ran
 BNN6055 tick ['ticked 3|1|1|0']
   manual ['added 1 of 1 (existing 0)']
   est ['PDC filled=3 empty=0 | PW[] | PaintMan=? custom= consum=0']
+  fillempty ['empty left 0']
 """
 
 
@@ -357,7 +358,7 @@ def test_a_put_back_phase_b_applies_the_same_plan_again_not_a_new_one(tmp_path, 
     # the parts were already ticked for "Bonnet": a person removes what only it needed, then 完成 again plans the new names
     assert made == [1] and not run.ok and "already ticked" in run.stops[-1]
     calls = []
-    applied = B_OK.replace("empty=0", "empty=1")
+    applied = B_OK.replace("empty left 0", "empty left 1")
     run = mac_run.phase_b(b, "BNN6055", planner=planner, runner=lambda cmd, env, t: (calls.append(cmd), (0, applied if "apply_plan" in " ".join(cmd) else B_OK))[1])
     assert made == [1, 1] and any("apply_plan" in " ".join(c) for c in calls) and not run.ok  # PDC not filled: a stop
     assert "by hand" in run.stops[-1] or any("by hand" in x for x in run.stops)
@@ -462,7 +463,8 @@ def test_apply_counts_must_show_the_steps_landed():
     plan, rows = {"CP": ["a", "b", "c"], "manual": [["130", "Bumper Clip", "10"]]}, [["Bumper Clip", "1", "10", "30"]]
     assert mac_run._apply_clean("BNN6055", B_OK, plan, rows)
     for bad in (B_OK.replace("ticked 3|1|1|0", "ticked 0|0|0|0"), B_OK.replace("ticked 3|1|1|0", "ticked 2|1|1|0"),
-                B_OK.replace("empty=0", "empty=2"), B_OK.replace("PDC filled=3 empty=0", "set PDC=3 MISC=1"),
+                B_OK.replace("empty left 0", "empty left 2"), B_OK.replace("PDC filled=3 empty=0", "set PDC=3 MISC=1"),
+                B_OK.replace("  fillempty ['empty left 0']\n", ""),
                 B_OK.replace("BNN6055 tick ['ticked 3|1|1|0']", "BNN6055 tick []")):
         assert not mac_run._apply_clean("BNN6055", bad, plan, rows)
     assert not mac_run._apply_clean("BNN6055", B_OK, plan, [["Bonnet", "1", "900", "30"]])  # the manual row never landed
@@ -471,6 +473,7 @@ def test_apply_counts_must_show_the_steps_landed():
     assert mac_run._apply_clean("BNN6055", B_OK.replace("ticked 3|1|1|0", "ticked 3|0|0|0"), plan, rows)
     long = "Bumper Front Lower Grille Moulding Chrome LH and RH"  # its 45th character is a space: rows.mjs keeps "...LH"
     assert mac_run._apply_clean("BNN6055", B_OK, {"CP": ["a", "b", "c"], "manual": [["130", long, "1"]]}, [[long[:44], "1", "1", ""]])
+    assert mac_run._apply_clean("BNN6055", B_OK.replace("empty=0", "empty=1"), plan, rows)  # estfill's count is before fillempty
     labour = B_OK.replace("ticked 3|1|1|0", "ticked 0|0|0|0").replace("PDC filled=3", "PDC filled=0")
     assert mac_run._apply_clean("BNN6055", labour, {"CP": [], "N": ["x"]}, None)
 
@@ -489,3 +492,12 @@ def test_the_pair_rule_partner_counts_from_apply_json(tmp_path):
 
     run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=runner)
     assert run.ok and os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+
+
+def test_a_select_parts_page_that_never_loaded_is_applied_again(tmp_path):
+    b = _batch(tmp_path)
+    os.makedirs(os.path.join(b, "report"))
+    open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+    zero = B_OK.replace("ticked 3|1|1|0", "ticked 0|0|0|0")
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=lambda c, e, t: (0, zero))
+    assert not run.ok and "did not load" in run.stops[-1] and not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))

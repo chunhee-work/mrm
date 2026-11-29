@@ -58,7 +58,8 @@ def one(p):
         for m in P.get('manual',[]):
             if len(m)>4 and m[4] and m[1] in C and C[m[1]]!=m[4]: C[m[1]+'#1']=C.pop(m[1]); C[m[1]+'#2']=m[4]
         json.dump(C,open(f'{H}/s2/cmt_{p}.json','w')); o=run('setcmt.mjs',c,e,'session_base.txt',f'{H}/s2/cmt_{p}.json'); print('  cmt',[l[:200] for l in o.splitlines() if 'VERIFY' in l][:1])
-    run('fillempty.mjs',c,e,'session_base.txt')
+    o=run('fillempty.mjs',c,e,'session_base.txt')
+    if os.environ.get('MRM_WORKER')=='1': print('  fillempty',[l.strip()[:80] for l in o.splitlines() if 'empty left' in l][-1:])   # 2026-11-29 website worker: the PDC state after the last fill
     open(f'{H}/state/rows_{p}_now.json','w').write(run('rows.mjs',c,e,'session_base.txt'))
 
 # several cases at once (one tab each). PAR=5 by default; lower it if Merimen gets unstable.

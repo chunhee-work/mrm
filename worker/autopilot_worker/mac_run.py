@@ -134,7 +134,8 @@ def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool
     if run.logged_out:
         return _ids_timing(run, phase, batch)  # not a stop for a person: the worker logs in again and puts the job back
     if code not in (0,) and not run.stops:
-        run.stops.append(f"{script or os.path.basename(PHASE_A if phase == 'A' else PHASE_B)} ended with code {code}")
+        run.stops.append(f"{script or os.path.basename(PHASE_A if phase == 'A' else PHASE_B)} ended with code {code}"
+                         + (" (the next 完成 ticks the plan again: a part you unticked comes back)" if script == "apply_plan.py" else ""))
     if phase == "A" and not test and narr_step and run.narratives_ok is None and not run.stops:
         run.narratives_ok = False  # a live run reached the narratives and printed no VERIFY for this case
     if phase == "A" and run.narratives_ok is False and not any("narrative" in s.lower() for s in run.stops):
@@ -280,7 +281,10 @@ def _apply_clean(plate: str, out: str, plan: dict | None = None, rows: list | No
     est = [ln for ln in lines if ln.startswith("est ")]
     pdc = [re.search(r"PDC filled=(\d+) empty=(\d+)", ln) for ln in est]
     some = bool(plan.get("CP") or manual)
-    return bool(est) and all(m and m.group(2) == "0" and (int(m.group(1)) > 0 or not some) for m in pdc)
+    # estfill's own count is taken before fillempty.mjs fills the rows a save brought in, and counts locked rows as empty: the
+    # state that counts is fillempty's "empty left N" (locked rows not counted), printed by apply_plan.py under the worker
+    left = [re.search(r"empty left (\d+)", ln) for ln in lines if ln.startswith("fillempty ")]
+    return bool(est) and all(m and (int(m.group(1)) > 0 or not some) for m in pdc) and bool(left) and all(m and m.group(1) == "0" for m in left)
 
 
 def applied_mark(batch: str, plate: str) -> str:
@@ -368,7 +372,11 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
         except (OSError, ValueError, AttributeError):
             pass
         clean = plan_now is not None and _apply_clean(plate, out, plan_now, rows_now)
-    if done_branch is False and code == 0 and not applied.logged_out and not clean:
+    unloaded = bool(re.search(rf"^\s*{re.escape(plate)} tick \[\]\s*$|^\s*{re.escape(plate)} tick \['ticked 0\|0\|0\|0'\]", out or "", re.M))
+    if done_branch is False and code == 0 and not applied.logged_out and not clean and unloaded:
+        # the Select Parts page never loaded: nothing was ticked that a person could have removed, so the next 完成 applies again
+        applied.stops.append(f"{plate}: the Select Parts page did not load, nothing was ticked: press 完成 again")
+    elif done_branch is False and code == 0 and not applied.logged_out and not clean:
         # never applied again by itself: a cause that repeats (a part code not on the page, a row Merimen stores in other words) would
         # tick back what a person removed and add the manual row once more on every press -> the next 完成 runs only the final checks
         applied.stops.append(f"{plate}: Step 2 did not fully land in Merimen (ticks, manual rows or PDC): add what is missing by hand, "
