@@ -495,19 +495,26 @@ def test_the_pair_rule_partner_counts_from_apply_json(tmp_path):
 
 
 def test_a_select_parts_page_that_never_loaded_is_applied_again(tmp_path):
-    b = _batch(tmp_path)
-    os.makedirs(os.path.join(b, "report"))
-    open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
-    zero = B_OK.replace("ticked 3|1|1|0", "ticked 0|0|0|0")
-    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=lambda c, e, t: (0, zero))
+    def batch(name):
+        (tmp_path / name).mkdir()
+        b = _batch(tmp_path / name)
+        os.makedirs(os.path.join(b, "report"))
+        open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+        return b
+
+    ok = lambda *a, **k: (True, "ok")  # noqa: E731
+    only_apply = lambda out: lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK)  # noqa: E731
+    b = batch("u")
+    run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=only_apply(B_OK.replace("ticked 3|1|1|0", "ticked 0|0|0|0")))
     assert not run.ok and "did not load" in run.stops[0] and not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
-    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
-                          runner=lambda c, e, t: (0, B_OK.replace("BNN6055 tick ['ticked 3|1|1|0']", "BNN6055 tick []") if "apply_plan" in " ".join(c) else B_OK))
-    assert "did not load" in run.stops[0]  # the event a person reads, not the raw line
+    # the second unloaded run for the same names: a cause that repeats goes to "add by hand", never a loop of re-applies
+    run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=only_apply(B_OK.replace("BNN6055 tick ['ticked 3|1|1|0']", "BNN6055 tick []")))
+    assert "by hand" in run.stops[0] and os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+    # the page loaded but showed none of the plan's codes (labour ticked): not "did not load"
+    run = mac_run.phase_b(batch("p"), "BNN6055", planner=ok, runner=only_apply(B_OK.replace("ticked 3|1|1|0", "ticked 0|1|1|0")))
+    assert "by hand" in run.stops[0]
     crash = B_OK + "Traceback (most recent call last):\n  File x\nsubprocess.TimeoutExpired: node\n"
-    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
-                          runner=lambda c, e, t: (1, crash) if "apply_plan" in " ".join(c) else (0, B_OK))
+    run = mac_run.phase_b(batch("c"), "BNN6055", planner=ok, runner=lambda c, e, t: (1, crash) if "apply_plan" in " ".join(c) else (0, B_OK))
     assert "ticks the plan again" in run.stops[0]
-    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
-                          runner=lambda c, e, t: (0, B_OK.replace("est ['PDC filled=3", "est []\n  x ['PDC filled=3") if "apply_plan" in " ".join(c) else B_OK))
+    run = mac_run.phase_b(batch("e"), "BNN6055", planner=ok, runner=only_apply(B_OK.replace("est ['PDC filled=3", "est []\n  x ['PDC filled=3")))
     assert "add what is missing by hand" in run.stops[0]

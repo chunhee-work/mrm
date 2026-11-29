@@ -374,8 +374,16 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
     # the stops below go FIRST: the case's event is its first stop, and a raw line (`P tick []`, a Traceback) tells a person nothing
     say = lambda msg: applied.stops.insert(0, f"{plate}: {msg}"[:400])  # noqa: E731
     cp_n = len(set((plan_now or {}).get("CP") or [])) if done_branch is False else 0
+    # tickall found nothing at all (`tick []`, or 0|0|0|0 while the plan had part boxes): the page was not there. Retried ONCE per
+    # names: a page that loads but never shows the plan's codes is a cause that repeats -> the "add by hand" path below
     unloaded = bool(re.search(rf"^\s*{re.escape(plate)} tick \[\]\s*$", out or "", re.M)) or (
-        cp_n > 0 and bool(re.search(rf"^\s*{re.escape(plate)} tick \['ticked 0\|\d+\|\d+\|\d+'\]", out or "", re.M)))
+        cp_n > 0 and bool(re.search(rf"^\s*{re.escape(plate)} tick \['ticked 0\|0\|0\|0'\]", out or "", re.M)))
+    unl_mark = os.path.join(batch, f"plan_unloaded_{plate}.txt")
+    if unloaded and names and _read(unl_mark) == names:
+        unloaded = False
+    elif unloaded and names:
+        with open(unl_mark, "w", encoding="utf-8") as f:
+            f.write(names)
     if done_branch is False and code != 0 and not applied.logged_out:
         say(f"apply_plan.py ended with code {code}: check the estimate; the next 完成 ticks the plan again (a part you unticked comes back)")
     if done_branch is False and code == 0 and not applied.logged_out and not clean and unloaded:
@@ -391,7 +399,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
             with open(done_mark, "w", encoding="utf-8") as f:
                 f.write(names)
     if done_branch is False and os.environ.get("FINISH", "1") != "1":
-        say("FINISH=0: the final auto-fix and checks did not run, check the estimate by hand")
+        applied.stops.append(f"{plate}: FINISH=0: the final auto-fix and checks did not run, check the estimate by hand")
     if names and code == 0 and not applied.logged_out and clean and done_branch is False:
         # ran to its end and every apply step landed (a crash, a timeout, a logout or a step that came back empty applies again)
         with open(done_mark, "w", encoding="utf-8") as f:
