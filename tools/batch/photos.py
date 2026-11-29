@@ -68,7 +68,7 @@ def upload(b, plates):
             if k > len(names):
                 print(p, "more photos than the plan: some are there twice, delete the copies by hand (playbook 06)", flush=True); return None
             if k == len(names):
-                print(p, "already has every photo of the plan -> nothing to upload", flush=True); return None
+                print(p, "already has every photo of the plan -> nothing to upload", flush=True); return k
             tail = [str(i) for i in range(k, len(names))]
             if k and ((mm.group(1).split(",") if mm else []) != tail or set(names[:k]) & set(names[k:])):
                 print(p, "photos already there are not a clean start of the plan: NOT uploaded, check by hand (playbook 06)", flush=True); return None
@@ -81,19 +81,22 @@ def upload(b, plates):
                 return True
             wait_login()
             k = resume_point()
-            if k is None or k >= to:
-                return k is not None
+            if k is None:
+                return False
+            if k >= min(to, len(names)):  # all there after all: the checks below still run
+                return True
             o = run("uploadphotos.mjs", p, c, e, str(k), str(to), timeout=3600)
-            if any(x in o for x in LOGOUT):
-                wait_login()
-                print(p, "logged out twice during the upload: NOT re-sent, run again after the login (playbook 06)", flush=True); return False
+            if any(x in o for x in LOGOUT) or "reading 'value'" in o:
+                if any(x in o for x in LOGOUT):
+                    wait_login()
+                print(p, "the resumed upload stopped again (logout or page not loaded): NOT re-sent, run again (playbook 06)", flush=True); return False
             return True
         start = 0
         if m.group(1) != "0" and os.environ.get("FORCE") != "1":   # 2026-11-04: never upload twice (batch 8 duplicated 3 cases)
             print(p, "already has", m.group(1), "photos -> skipped (FORCE=1 to resume after them)", flush=True); return
         # a page that loaded badly also reads 0, and FORCE=1 never starts from 0 over photos that are there: two reads that agree decide
         start = resume_point()
-        if start is None:
+        if start is None or start >= len(names):
             return
         if not send(start, 999):
             return
@@ -114,11 +117,15 @@ def upload(b, plates):
             # more MISSING positions than photos short: some photos are there out of order, and re-sending them would store them twice
             print(p, "photos out of order AND short: NOT re-uploaded, check by hand (playbook 06)", flush=True)
         elif miss:
+            sent = []
             for i in miss:
                 o = run("uploadphotos.mjs", p, c, e, i, str(int(i) + 1), timeout=600)
                 if any(x in o for x in LOGOUT) or "reading 'value'" in o:  # never sent again blind: the check below says what is short
-                    wait_login(); break
-            print(p, "re-uploaded missing photos", m.group(1), "(once; anything still short = hand fix)", flush=True)
+                    if any(x in o for x in LOGOUT):
+                        wait_login()
+                    print(p, "re-upload stopped at", i, "(logout or page not loaded): the rest NOT sent", flush=True); break
+                sent.append(i)
+            print(p, "re-uploaded missing photos", ",".join(sent) or "none", "(once; anything still short = hand fix)", flush=True)
         last = settled()
         print(p, (last or "photo list unreadable").splitlines()[-1], flush=True)
         f = re.search(r"photos (\d+) plan (\d+)", last or "")

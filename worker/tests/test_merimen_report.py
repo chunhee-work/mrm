@@ -257,3 +257,17 @@ def test_a_case_without_ids_never_opens_a_page(browser):  # noqa: F811
     res = MerimenReport(base, timeout_scale=0.05).fill(d)
     assert res.code == "no_case" and seen["opened"] == []
     ctx.close()
+
+
+def test_workshop_town_is_used_only_for_the_workshop_the_case_was_made_with():
+    from types import SimpleNamespace
+
+    from autopilot_worker.__main__ import FOR_WS, _CdpDriver
+
+    stored = "Bengkel Ali Jaya, Kuantan" + FOR_WS + "Bengkel Ali Jaya"
+    same = SimpleNamespace(workshop=lambda _l: {"name": "Bengkel Ali Jaya"}, workshop_place=lambda: stored)
+    assert _CdpDriver._workshop_with_place(same)["place"] == "Bengkel Ali Jaya, Kuantan"
+    other = SimpleNamespace(workshop=lambda _l: {"name": "Bengkel Ali"}, workshop_place=lambda: stored)  # workshop changed later
+    assert "place" not in _CdpDriver._workshop_with_place(other)
+    old = SimpleNamespace(workshop=lambda _l: {"name": "Bengkel Ali Jaya"}, workshop_place=lambda: "Bengkel Ali Jaya, Kuantan")
+    assert "place" not in _CdpDriver._workshop_with_place(old)  # no record of which workshop: never guessed
