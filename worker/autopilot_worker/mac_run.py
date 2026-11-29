@@ -156,6 +156,21 @@ def _ids_timing(run: MacRun, phase: str, batch: str) -> MacRun:
     return run
 
 
+def _read(path: str) -> str:
+    try:
+        return open(path, encoding="utf-8").read().strip()
+    except OSError:
+        return ""
+
+
+def _names_hash(batch: str, plate: str) -> str:
+    """The final names and Space extras Phase B planned from (report/final_<P>.json, extras_<P>.json), as one hash."""
+    import hashlib
+
+    raw = "".join(_read(os.path.join(batch, "report", f"{k}_{plate}.json")) for k in ("final", "extras"))
+    return hashlib.sha256(raw.encode()).hexdigest() if raw else ""
+
+
 def test_photoplan(batch: str) -> str:
     """<batch>/photoplan_test.json: the real ~/mrm-bot/photoplan.json as it is now (phase_b.py reads the old plan from it)."""
     real, path = os.path.join(os.path.expanduser("~/mrm-bot"), "photoplan.json"), os.path.join(batch, "photoplan_test.json")
@@ -188,11 +203,22 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
     run = parse("B", plate, code, out, batch, test=test)
     if not run.ok:
         return run
-    ok, note = planner(batch, plate, out, test=test)
-    run.lines.append(f"Step 2 plan: {note}"[:400])
-    if not ok:
-        run.stops.append(f"{plate}: Step 2 plan not written ({note})"[:400])
-        return run
+    mark = os.path.join(batch, f"plan_made_{plate}.txt")
+    names = _names_hash(batch, plate)
+    have = os.path.exists(os.path.join(os.path.expanduser("~/mrm-bot"), "s2", f"final_plan_{plate}.json"))
+    if not test and have and names and _read(mark) == names:
+        # a put-back of the same Phase B (same final names): the plan already applied is used again, never a new one on top of it
+        # (ticking only adds ticks and a manual row is skipped only on the same wording, so a second plan would add to the first)
+        run.lines.append("Step 2 plan: the plan made for these names is used again")
+    else:
+        ok, note = planner(batch, plate, out, test=test)
+        run.lines.append(f"Step 2 plan: {note}"[:400])
+        if not ok:
+            run.stops.append(f"{plate}: Step 2 plan not written ({note})"[:400])
+            return run
+        if not test and names:
+            with open(mark, "w", encoding="utf-8") as f:
+                f.write(names)
     if test:
         run.lines.append("TEST: the plan is not applied in Merimen")
         return run

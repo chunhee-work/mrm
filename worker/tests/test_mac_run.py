@@ -307,3 +307,26 @@ def test_the_scripts_are_told_they_run_under_the_worker(tmp_path):
     seen = {}
     mac_run.phase_a(_batch(tmp_path), "BNN6055", runner=lambda cmd, env, t: seen.update(env) or (0, ""))
     assert seen["MRM_WORKER"] == "1"
+
+
+def test_a_put_back_phase_b_applies_the_same_plan_again_not_a_new_one(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    (home / "mrm-bot" / "s2").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    b = _batch(tmp_path)
+    os.makedirs(os.path.join(b, "report"))
+    open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+    made = []
+
+    def planner(*a, **k):
+        made.append(1)
+        (home / "mrm-bot" / "s2" / "final_plan_BNN6055.json").write_text("{}")
+        return True, "ok"
+
+    runner = lambda cmd, env, t: (0, "")  # noqa: E731
+    mac_run.phase_b(b, "BNN6055", planner=planner, runner=runner)
+    mac_run.phase_b(b, "BNN6055", planner=planner, runner=runner)
+    assert made == [1]
+    open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bumper Front"}]')  # the user changed a name
+    mac_run.phase_b(b, "BNN6055", planner=planner, runner=runner)
+    assert made == [1, 1]

@@ -94,7 +94,11 @@ def safe(*a, retries=2, timeout=900):
         o = run(*a, timeout=timeout)
         if not any(x in o for x in LOGOUT) and "reading 'value'" not in o:
             return o
-        wait_login()
+        wait_login()   # under MRM_WORKER a logout ends the run here (exit 75)
+        if os.environ.get("MRM_WORKER") == "1":
+            # 2026-11-29 website worker: never run a script again inside the same run (a create or an upload that broke after it
+            # wrote would write twice); a put-back runs the whole phase again, with its worklist / PDF / photo checks first
+            return o
     return o
 
 
