@@ -15,7 +15,8 @@ import { failTr, userFixable } from "@/lib/case-text";
 import CaseLog from "@/components/app/case-log";
 import CaseFiles from "@/components/app/case-files";
 import BackLink from "@/components/app/back-link";
-import CaseSteps from "@/components/app/case-steps";
+import { StepBoard } from "@/components/app/case-steps";
+import { systemBusy } from "@/lib/case-steps";
 import { whenOf } from "@/lib/fmt-when";
 import type { Cred } from "@/components/app/profile-card";
 import { readAgain } from "./read-again";
@@ -282,7 +283,13 @@ export default function CaseView({ c }: { c: CaseDetail }) {
   return shell(
     <>
       {Header()}
-      <div className="border-b border-hair px-5 py-3 sm:px-8"><CaseSteps caseId={c.id} status={c.status} photos={c.desk?.total ?? c.photos} photosDone={!!c.desk?.doneAt} hint={false} /></div>
+      {/* owner 2026-11-29: the same four-column table of jobs as the first page's step window */}
+      <div className="border-b border-hair px-3 py-3 sm:px-5">
+        <StepBoard
+          c={{ status: c.status, photosDone: !!c.desk?.doneAt, deskTotal: c.desk?.total ?? c.photos, deskConfirm: c.desk?.confirm, wsAsk: !!c.workshop?.needsConfirm }}
+          events={c.events} busy={systemBusy({ status: c.status, photosDone: !!c.desk?.doneAt }) && !yourTurn}
+        />
+      </div>
       {c.workshop?.shown && c.workshops && (
         <div className="border-b border-hair px-5 py-3 sm:px-8">
           <WorkshopChoice caseId={c.id} workshops={c.workshops} state={c.workshop} onSaved={() => router.refresh()} testid="case-ws" />
@@ -303,7 +310,7 @@ export default function CaseView({ c }: { c: CaseDetail }) {
       {needsFiles ? (
         // what is missing and the button that sends it, once, right under the title (it used to be said four times on this page)
         MissingList()
-      ) : later && nowKey ? Next() : (
+      ) : later && nowKey ? (yourTurn ? Next() : null) /* the table above already spins on the job being done */ : (
         <div className={`flex flex-wrap items-center justify-between gap-4 border-b border-hair px-5 py-4 sm:px-8 ${failed || pending ? "bg-ambertint" : working ? "bg-band" : ""}`} role={failed ? "alert" : "status"}>
           <div className="flex min-w-0 items-start gap-3">
             <span className="mt-[3px]">{Mark()}</span>

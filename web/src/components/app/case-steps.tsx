@@ -185,6 +185,27 @@ export function StepTrack({ c, busy = false, className = "", one = ONE_WINDOW }:
   );
 }
 
+/**
+ * The four steps side by side with every job, laid flat on a page (owner 2026-11-29: the case page shows the same table as the
+ * first page's step window). The step the case is on is shaded; the job being done now spins while the system works.
+ */
+export function StepBoard({ c, events, busy = false, className = "" }: { c: CaseForTasks; events: { message: string }[] | null; busy?: boolean; className?: string }) {
+  const { t } = useT();
+  const steps = stepsOf({ status: c.status, photos: c.deskTotal ?? 0, photosDone: !!c.photosDone });
+  const cur = steps.find((s) => s.state === "current")?.id;
+  const tasks = stepTasks(c, events);
+  return (
+    <div className={`grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4 ${className}`} aria-label={t("steps.label")} data-testid="step-board">
+      {STEP_IDS.map((id, i) => (
+        <div key={id} className={`min-w-0 rounded-[14px] p-3 ${id === cur ? "bg-panel2" : ""}`} data-step={id} aria-current={id === cur ? "step" : undefined}>
+          <StepHead n={i + 1} id={id} tasks={tasks[id]} here={id === cur} stack />
+          <TaskList tasks={tasks[id]} loading={false} working={busy && cur === id} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 const MENU_W = 264;
 
 /**
