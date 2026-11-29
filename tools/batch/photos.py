@@ -46,12 +46,18 @@ def upload(b, plates):
                     return "\n".join(out)
                 last = out
             return None
-        names = [x[2] for x in json.load(open(os.path.join(H, "photoplan.json")))[p]]
+        with open(os.path.join(H, "photoplan.json")) as f:
+            plan = json.load(f).get(p)
+        if not plan:
+            print(p, "not in photoplan.json: skipped", flush=True); return
+        names = [x[2] for x in plan]
         once = lambda i: names.count(names[i]) == 1  # noqa: E731  a same-name photo that is short is never guessed (playbook 06)
-        have = safe("chkorder.mjs", p, c, e).strip().splitlines()[-1:] or [""]
-        m = re.search(r"photos (\d+)", have[0])
+        have = [l for l in key(safe("chkorder.mjs", p, c, e)) if l.startswith(p + " photos ")]  # never a stderr line read as "0 photos"
+        m = re.search(r"photos (\d+)", have[-1] if have else "")
+        if not m:
+            print(p, "photo list unreadable: NOT uploaded, check by hand (playbook 06)", flush=True); return
         start = 0
-        if m and m.group(1) != "0":   # 2026-11-04: never upload twice (batch 8 duplicated 3 cases)
+        if m.group(1) != "0":   # 2026-11-04: never upload twice (batch 8 duplicated 3 cases)
             if os.environ.get("FORCE") != "1":
                 print(p, "already has", m.group(1), "photos -> skipped (FORCE=1 to resume after them)", flush=True); return
             # FORCE=1 resumes after the photos already there, never from 0 (DCD4004): only when Merimen holds exactly the
@@ -60,7 +66,9 @@ def upload(b, plates):
             k = re.search(r"photos (\d+) plan (\d+)", out or "")
             mm = re.search(r"MISSING ([\d,]+)", out or "")
             k = int(k.group(1)) if k else -1
-            if k >= len(names):
+            if k > len(names):
+                print(p, "more photos than the plan: some are there twice, delete the copies by hand (playbook 06)", flush=True); return
+            if k == len(names):
                 print(p, "already has every photo of the plan -> nothing to upload", flush=True); return
             tail = [str(i) for i in range(k, len(names))]
             if k < 1 or (mm.group(1).split(",") if mm else []) != tail or set(names[:k]) & set(names[k:]):
