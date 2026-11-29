@@ -67,7 +67,7 @@ def test_dcd4004_owner_fixes_2026_11_29():
     assert inspect_at_of({"name": "Bengkel X (HQ)", "address": "Kemaman"}) == ("Bengkel X, Kemaman", True)
     # the stored Lookup row belongs to another workshop (the case's workshop changed after the create): never its name or town
     assert inspect_at_of({"name": "Bengkel B", "place": "Bengkel A, Kemaman"}) == ("Bengkel B", False)
-    assert inspect_at_of({"name": "Gemilang", "place": "Bengkel Kereta Sinar Gemilang, Kemaman"}) == ("Gemilang", False)
+    assert inspect_at_of({"name": "Sinar Gemilang", "place": "Bengkel Kereta Sinar Gemilang, Kemaman"}) == ("Bengkel Kereta Sinar Gemilang, Kemaman", True)
     assert inspect_at_of({"name": "Bengkel Kereta Sinar", "place": "Bengkel Kereta Sinar Gemilang, Kemaman"}) == ("Bengkel Kereta Sinar Gemilang, Kemaman", True)
     # a policy street without state / city keeps the street, takes the town from the report, and says so
     d2 = report_case()
@@ -94,7 +94,7 @@ def test_dcd4004_owner_fixes_2026_11_29():
     assert (out["city"], out["postcode"]) == ("Kuala Terengganu", "21300")
     D = build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, extras={"odometer": "169199"}, today=TODAY)
     assert D["veh"]["odo"] == "169199"
-    for raw in ("169199.5", "169,199.5 km", "169,199"):
+    for raw in ("169199.5", "169,199.5 km", "169,199", "169199.5km", "169,199.50"):
         assert build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, extras={"odometer": raw}, today=TODAY)["veh"]["odo"] == "169199"
 
 

@@ -143,8 +143,8 @@ def inspect_at_of(workshop: dict) -> tuple[str, bool]:
     if addr:
         return f"{bare}, {addr}", True
     # the Lookup row stored when the case was made: only while it is still this workshop (the case's workshop may have changed since)
-    # same start-of-name rule the Lookup search uses (keywords_for): "Gemilang" is another workshop, not "Bengkel Kereta Sinar Gemilang"
-    if place and norm(bare) and f"{norm(place.rsplit(',', 1)[0])} ".startswith(f"{norm(bare)} "):
+    # the caller passes a place only for the workshop the case was made with (FOR_WS tag); the whole-word rule of pick_workshop_row on top
+    if place and norm(bare) and f" {norm(bare)} " in f" {norm(place.rsplit(',', 1)[0])} ":
         return place, True
     return bare, False
 
@@ -163,6 +163,8 @@ def address_set(report: dict, policy: dict) -> tuple[dict, list[str]]:
     other = policy if street is report else report
     town = street if has_town(street) or not has_town(other) else other
     out = {"addr": street["addr"]} | {k: town[k] for k in ADDR_KEYS if k != "addr"}
+    if town is not street:  # its guess notes speak of the other source's street: the note below says where the town came from
+        out["cityGuessed"] = out["pcGuessed"] = ""
     notes = []
     if street is policy:
         notes.append("insured address from the policy (the at-fault police report gives no street)")
@@ -261,7 +263,7 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     if not colour:
         raise SpecError("colour_unknown", "the car colour comes from the photos and is not stored yet")
     # whole km: a tenths digit after a point ("169199.5", "169,199.5 km") is cut, never glued on (10x too large)
-    odo = re.sub(r"[^0-9]", "", re.sub(r"\.\d\b.*$", "", _s(str(ex.get("odometer") or veh.get("odometer") or "")))).lstrip("0")
+    odo = re.sub(r"[^0-9]", "", _s(str(ex.get("odometer") or veh.get("odometer") or "")).split(".")[0]).lstrip("0")
     if not odo:  # playbook 04: 0 ONLY when the dashboard photo is really unreadable, and then a person looks (owner 2026-11-29, DCD4004)
         guessed.append("odometer 0 (no reading from the dashboard photo: check it)")
     pol = af.get("policy") or {}
@@ -279,7 +281,7 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     year = (re.search(r"(?:19|20)\d{2}", _s(veh.get("year_body"))) or [(date_dmy(_s(veh.get("registration_date"))) or "")[-4:]])[0]
     inspect_at, has_town = inspect_at_of(workshop)
     if not has_town:
-        guessed.append("Inspected At: add the workshop's town (Merimen's workshop list was not read)")
+        guessed.append("Inspected At: add the workshop's town")
     out = {
         "cid": str(case_id), "extid": str(ext_id), "TL": "Yes" if d.get("total_loss") else "No", "adjFile": f"EXT/{case_id}/TP",
         "reserve": "10000.00", "repdays": "25", "inspectAt": inspect_at,

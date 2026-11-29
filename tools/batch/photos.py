@@ -56,6 +56,14 @@ def upload(b, plates):
         m = re.search(r"photos (\d+)", have[-1] if have else "")
         if not m:
             print(p, "photo list unreadable: NOT uploaded, check by hand (playbook 06)", flush=True); return
+        def one_way(have):
+            """True when `have` fits the plan in order in exactly ONE way (photo_sync._one_way): else which copy is there is a guess."""
+            ways = [1] + [0] * len(have)
+            for n in names:
+                for j in range(len(have), 0, -1):
+                    if have[j - 1] == n:
+                        ways[j] = min(2, ways[j] + ways[j - 1])
+            return ways[len(have)] == 1
         def resume_point(zero_ok):
             """Where to go on when Merimen already holds photos: k when it holds exactly the first k in order and none of those k names comes
             again later (else which copy is there is a guess), 0 when two reads agree it holds none, else None (said why)."""
@@ -72,7 +80,7 @@ def upload(b, plates):
             if k == 0 and not zero_ok:  # photos were there (or were just sent): a 0 now is a page that loaded badly, never "upload from 0"
                 print(p, "the photo list now reads 0 after photos were there or were sent: NOT uploaded, check by hand (playbook 06)", flush=True); return None
             tail = [str(i) for i in range(k, len(names))]
-            if k and ((mm.group(1).split(",") if mm else []) != tail or set(names[:k]) & set(names[k:])):
+            if k and ((mm.group(1).split(",") if mm else []) != tail or not one_way(names[:k])):
                 print(p, "photos already there are not a clean start of the plan: NOT uploaded, check by hand (playbook 06)", flush=True); return None
             return k
         def send(frm, to):
@@ -93,7 +101,6 @@ def upload(b, plates):
                     wait_login()
                 print(p, "the resumed upload stopped again (logout or page not loaded): NOT re-sent, run again (playbook 06)", flush=True); return False
             return True
-        start = 0
         if m.group(1) != "0" and os.environ.get("FORCE") != "1":   # 2026-11-04: never upload twice (batch 8 duplicated 3 cases)
             print(p, "already has", m.group(1), "photos -> skipped (FORCE=1 to resume after them)", flush=True); return
         # a page that loaded badly also reads 0, and FORCE=1 never starts from 0 over photos that are there: two reads that agree decide
