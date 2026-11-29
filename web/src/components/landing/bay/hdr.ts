@@ -83,3 +83,18 @@ export function guardMirror(mirror: { material: THREE.Material | THREE.Material[
 export function guardOutput(out: OutputPass) {
   return guard(out.material, OUTPUT_READ, "gl_FragColor.rgb = sane( gl_FragColor.rgb );");
 }
+
+/**
+ * GLSL ES 3.00, after CAPPED: what a light-drawing shader writes, on either ground. In the dark bay it is light added to
+ * the picture (additive blending). In the white gallery (`uWhite` 1) added light would vanish into the white, so the same
+ * colour is laid on as a tint instead (normal blending): its hue at a fixed depth, as opaque as the light was bright.
+ */
+export const LIGHT_OUT = `
+uniform float uWhite;
+vec4 lightOut( vec3 c ) {
+  if ( uWhite < 0.5 ) return capped( vec4( c, 1.0 ) );
+  float a = max( c.r, max( c.g, c.b ) );
+  vec3 hue = a > 1e-5 ? c / a : vec3( 0.0 );
+  return capped( vec4( hue * 0.8, min( a, 1.0 ) ) );
+}
+`;
