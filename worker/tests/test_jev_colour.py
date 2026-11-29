@@ -42,9 +42,9 @@ def test_an_unsure_colour_is_used_with_its_confidence_and_a_broken_answer_gives_
     assert jev_colour.read(FakeJev({"choice": "Silver", "confidence": 0.4}), {"id": "c2", "desk": DESK}, lambda p: jpg()) == {"colour": "Silver", "colour_conf": 0.4}
     jev_colour._cache.clear()
     j = FakeJev({"choice": "Plaid", "confidence": 0.99})
-    assert jev_colour.read(j, {"id": "c3", "desk": DESK}, lambda p: jpg()) == {}
+    assert jev_colour.read(j, {"id": "c3", "desk": DESK}, lambda p: jpg()) == {"colour_final": True}  # a real answer, no colour of the list
     jev_colour.read(j, {"id": "c3", "desk": DESK}, lambda p: jpg())
-    assert len(j.calls) == 2  # no usable answer is not kept: asked again next time
+    assert len(j.calls) == 1  # kept: the same photo is not paid for again, and the report does not retry it
     assert jev_colour.read(None, {"id": "c4", "desk": DESK}, lambda p: jpg()) == {}
 
     class Boom(FakeJev):

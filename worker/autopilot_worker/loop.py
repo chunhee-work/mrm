@@ -286,12 +286,12 @@ def session_lost_outcome(job: dict, outcome: Outcome, *, count: int) -> Outcome:
         lead = f"Merimen logged out {LOST_CAP} times in {LOST_WINDOW}: {phase} is not tried again by itself."
         # a put-back job's own outcome may be a bare requeue (no error, no status): the case still has to show it waits for a person
         return replace(outcome, job_state="failed", error=outcome.error or outcome.stop_error or "session_lost", case_status=outcome.case_status or "waiting_user",
-                       event=(lead + (f" {outcome.event}" if outcome.event else ""))[:400])
+                       event=(lead + (f" {outcome.event}" if outcome.event else ""))[:2000])
     return replace(
         outcome, job_state="requeue", session_lost=True, case_status=None, error=None, enqueue=[], done=False, pending_doc=None,
         require_snapshot=None, stale_event=None, invalidate=False, verify_state=None,
         event=(f"{LOST_EVENT} {phase}. Logging in again, then it goes on from where it stopped."
-               + (f" ({_where(outcome.event)})" if outcome.event else ""))[:400],
+               + (f" ({_where(outcome.event)})" if outcome.event else ""))[:2000],
     )
 
 

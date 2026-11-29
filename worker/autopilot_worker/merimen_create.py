@@ -37,8 +37,9 @@ def choice_stats() -> dict:
         try:
             with open(os.path.join(os.path.dirname(__file__), "playbook", "model_choice_stats.json"), encoding="utf-8") as f:
                 _STATS = json.load(f)
-        except (OSError, ValueError):
-            _STATS = {}
+        except (OSError, ValueError) as e:  # no prior this time (the RC score alone decides); read again on the next pick
+            print(f"model_choice_stats.json not read: {type(e).__name__}", flush=True)
+            return {}
     return _STATS
 
 

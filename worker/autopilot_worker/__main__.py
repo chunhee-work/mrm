@@ -117,6 +117,7 @@ class _CdpDriver(Driver):
         from .report_spec import build_report
 
         case = self.case or {}
+        self.report_pending = None
         cid, ext = case_id or case.get("merimen_caseid"), ext_id or case.get("merimen_extid")
         if not cid:
             return True, False, "Adjuster Report: after the case is made"
@@ -132,8 +133,16 @@ class _CdpDriver(Driver):
                              extras={"colour": veh.get("colour") or "", "colour_conf": veh.get("colour_conf"), "odometer": veh.get("odometer") or ""})
             prof = self.profile() or {}
             D["manager"], D["adjuster"] = prof.get("manager") or "", prof.get("adjuster") or ""
-        except SpecError as e:  # colour_unknown = Jev gave no answer: tried again like any passing failure (plan #178 §3)
-            return False, e.code == "colour_unknown", f"Adjuster Report not filled: {e.code}" + (f" ({e.detail})" if e.detail else "")
+        except SpecError as e:
+            from .create_spec import pending_doc
+
+            doc = pending_doc(e.code, e.detail, case.get("case_data")) if e.code == "missing_data" else None
+            if doc:  # plan #178 §3: a field the bundle lacks waits for its document (playbook 00 copy line), never for a person
+                self.report_pending = doc
+                return False, False, f"{str(case.get('plate') or '').upper().replace(' ', '')} pending {doc}".strip()
+            # colour_unknown with no Jev answer at all (Jev down): tried again like any passing failure (plan #178 §3)
+            retry = e.code == "colour_unknown" and not veh.get("colour_final")
+            return False, retry, f"Adjuster Report not filled: {e.code}" + (f" ({e.detail})" if e.detail else "")
         page = self.page_for(case.get("org_id") or "", strict=True)
         if page is None:
             return False, True, "Adjuster Report: no logged-in Merimen tab"
@@ -162,6 +171,8 @@ class _CdpDriver(Driver):
                     ok, retry, line = self._report(False, None, None)
                     line += took(time.monotonic() - t0)
                     res.line = ((res.line + "; ") if res.line else "") + line
+                    if not ok and getattr(self, "report_pending", None):
+                        return DriveResult(ok=False, fatal=True, error="documents", pending_doc=self.report_pending, line=line.rsplit(" (", 1)[0])
                     if not ok:
                         res.ok, res.fatal, res.error = False, not retry, "report"
                         return res
@@ -225,24 +236,27 @@ class _CdpDriver(Driver):
                 line += took(time.monotonic() - t0)  # the seconds of this step only (speed doc §4)
                 res.line = ((res.line + "; ") if res.line else "") + line
                 res.done["report"] = bool(ok)
+                if not ok and getattr(self, "report_pending", None):  # the case exists; it waits for the document, then goes on
+                    return DriveResult(ok=False, fatal=True, error="documents", pending_doc=self.report_pending, line=line.rsplit(" (", 1)[0],
+                                       case_id=res.case_id, ext_id=res.ext_id)
                 if not ok:  # the case number is already stored: the next run skips the create and starts at the report
                     return DriveResult(ok=False, fatal=not retry, error="report", line=res.line, case_id=res.case_id, ext_id=res.ext_id)
                 t0 = time.monotonic()
                 d = self._docs(True, res.case_id, res.ext_id)  # step 2: the documents (skips what Merimen already has)
                 res.line = ((res.line + "; ") if res.line else "") + d.line() + took(time.monotonic() - t0)
-                res.done["docs"] = (d.uploaded + d.skipped) if d.ok else 0
+                res.done["docs"] = (d.uploaded + d.skipped) if d.ok else False
                 if not d.ok and d.uploaded > 0:
                     # stopped after some documents went up (a logout too, whatever code it shows): never guess which are missing and
                     # never go on to the photos as if the set were complete, a person looks (playbook 06). Checked first: a re-login
                     # would only lead to the same stop
                     return DriveResult(ok=False, fatal=True, error="docs", case_id=res.case_id, ext_id=res.ext_id,
-                                       line=(res.line + ". Only some of the documents are in Merimen (the upload stopped half way): check them in Merimen by hand")[:380])
+                                       line=(res.line + ". Only some of the documents are in Merimen (the upload stopped half way): check them in Merimen by hand"))
                 if d.code == "not_logged_in" and self.relogin_ready:  # logged out during the documents: again after a re-login (owner 2026-11-28)
                     return DriveResult(ok=False, error="docs", line=res.line, case_id=res.case_id, ext_id=res.ext_id)
                 if d.code == "docs_partial":  # any run, any re-login state: a set found half there is never passed on
                     # an upload cut off by the logout left some of the documents: never guess which, a person looks (playbook 06)
                     return DriveResult(ok=False, fatal=True, error="docs", case_id=res.case_id, ext_id=res.ext_id,
-                                       line=(res.line + ". Only some of the documents are in Merimen (an upload cut off, e.g. by a logout): check them in Merimen by hand")[:380])
+                                       line=(res.line + ". Only some of the documents are in Merimen (an upload cut off, e.g. by a logout): check them in Merimen by hand"))
             return res
         if phase == "B":
             est = self._estimate()

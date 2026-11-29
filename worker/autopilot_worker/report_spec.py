@@ -76,8 +76,18 @@ _REAR = re.compile(r"\b(rear|tail|boot|trunk|back\s*door|tailgate)\b")
 _SIDE = re.compile(r"\b(door|fender|wing|side|quarter|sill|mirror|lh|rh)\b")
 
 
+_OVERVIEW = re.compile(r"\bview\b|overview|\bfull\b|number\s*plate")  # playbook 03 photos 1-4 (Front View Right ...): not damage
+_DOOR = re.compile(r"\bdoor\b(?<!back door)")
+
+
 def _direction(name: str) -> str | None:
+    """front / rear / side of one damage photo name, None for an overview or a name with no direction. A door (Door Front LH,
+    Door Rear RH) is the car's side (playbook 04); only the back door / tailgate is rear."""
     t = (name or "").lower()
+    if _OVERVIEW.search(t):
+        return None
+    if _DOOR.search(t) and not re.search(r"back\s*door|tailgate", t):
+        return "side"
     if _FRONT.search(t):
         return "front"
     if _REAR.search(t):
@@ -105,7 +115,7 @@ def impact_of(names: list[str]) -> str | None:
 
 
 _SAID = (("rear", re.compile(r"\b(rear|belakang|head\s*to\s*rear|from\s*behind)\b", re.I)),
-         ("side", re.compile(r"\b(side|sisi|tepi|head\s*to\s*side|kiri|kanan)\b", re.I)),
+         ("side", re.compile(r"\b(side|sisi|head\s*to\s*side|kiri|kanan)\b", re.I)),
          ("front", re.compile(r"\b(front|depan|head\s*on|hadapan)\b", re.I)))
 
 
@@ -131,9 +141,9 @@ def resolve_impact(case_data: dict | None, photo_names: list[str], extras: dict 
     if given in LOSS:
         return given, ""
     said = _said_impact(d)
-    if said:
-        return said, ""
     clear = impact_of(photo_names)
+    if said:
+        return said, (f"impact {said} (police report; the photo names say {clear})" if clear and clear != said else "")
     if clear:
         return clear, ""
     counts = {"front": 0, "rear": 0, "side": 0}
@@ -348,8 +358,9 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     if not colour:  # Jev gave no answer at all (down or no photo): the job tries again like any passing failure (plan #178 §3)
         raise SpecError("colour_unknown", "the car colour comes from the photos and Jev gave no answer")
     conf = ex.get("colour_conf")
-    colour_guess = (f"colour {colour} (from the photo, Jev {float(conf):.0%} sure)"
-                    if isinstance(conf, (int, float)) and not isinstance(conf, bool) and not _s(veh.get("colour")) else "")
+    colour_guess = "" if _s(veh.get("colour")) else (
+        f"colour {colour} (from the photo, Jev {float(conf):.0%} sure)" if isinstance(conf, (int, float)) and not isinstance(conf, bool)
+        else f"colour {colour} (from the photo)")
     # whole km: decimals after a point ("169199.5", "169,199.50 km") are cut; a point before 3 digits ("169.199") is a thousands mark
     odo_raw = _s(str(ex.get("odometer") or veh.get("odometer") or ""))
     odo = odo_number(odo_raw)

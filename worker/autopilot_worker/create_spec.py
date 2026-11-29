@@ -57,7 +57,17 @@ DOC_OF_FIELD = {
     "accident date": "police report", "accident time": "police report",
     "at-fault policy": "JPJ SEARCH", "at-fault insurer": "JPJ SEARCH", "policy start": "JPJ SEARCH", "policy end": "JPJ SEARCH",
     "at-fault plate": "police report", "at-fault owner or driver": "JPJ SEARCH",
+    # the Adjuster Report's own fields (report_spec.build_report): the claimant is our client (RC); the at-fault driver is their police report
+    "engine no": "RC", "JPJ registration date": "RC", "cc": "RC", "claimant name": "RC", "claimant NRIC": "RC",
+    "claimant state": "RC", "claimant city": "RC",
+    "police report no": "police report", "police report date": "police report", "police report time": "police report",
+    "accident place": "police report", "accident state": "police report", "accident city": "police report",
+    "at-fault driver name": "police report", "at-fault driver NRIC": "police report", "at-fault state": "police report",
+    "at-fault city": "police report",
 }
+# the fields plan.plan_case checks before a phase starts, by their DOC_OF_FIELD name
+PLAN_FIELD = {"plate": "plate", "chassis_no": "chassis", "vehicle_model": "vehicle model", "police_report_no": "police report no",
+              "accident_datetime": "accident date", "policy": "at-fault policy", "police_place": "accident place"}
 
 
 def pending_doc(code: str, detail: str, case_data: dict | None) -> str | None:
@@ -184,7 +194,7 @@ def transmission_of(rc_model: str) -> str:
     t = (rc_model or "").upper()
     if re.search(r"MANUAL|M/T|\bMT\b|\(M\)", t):
         return "Manual"
-    if re.search(r"AUTO|A/T|\bAT\b|\bCVT\b|\(A\)", t):
+    if re.search(r"\bAUTO(?:MATIK|MATIC)?\b|A/T|\bAT\b|\bCVT\b|\(A\)", t):
         return "Auto"
     return ""
 

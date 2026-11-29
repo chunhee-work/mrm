@@ -39,7 +39,7 @@ def plan_case(*, case_data: dict | None, files: int, photos: int, photos_done: b
     create = _miss([
         ("plate", d.get("plate")),
         ("chassis_no", veh.get("chassis_no")),
-        ("vehicle_model", veh.get("model")),
+        ("vehicle_model", veh.get("model") or (d.get("client_policy") or {}).get("vehicle_model") or (d.get("client_policy") or {}).get("model")),  # playbook 12 rule 13
         ("police_report_no", police.get("report_no")),
         ("accident_datetime", police.get("accident_datetime")),
         ("policy", policy.get("policy_no")),

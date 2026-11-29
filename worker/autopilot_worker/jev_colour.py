@@ -22,7 +22,6 @@ import uuid
 from .jev import Jev
 
 MODEL = "jev-preview"  # image questions need the preview model (same as jev_pages)
-MIN_CONF = 0.6  # colour: below this the report line calls it a guess (it is still used)
 ODO_CONF = 0.6  # each digit
 ODO_CHECK = 0.8  # the yes/no check of the whole reading
 ODO_DIGITS = 7  # 9,999,999 km is more than any car; positions with no digit answer "-"
@@ -124,12 +123,15 @@ def read(jev: Jev | None, case: dict, fetch, *, want: tuple[str, ...] = ("colour
     over, dash = pick_photos(case.get("desk") or [])
     src = {"odometer": dash, "colour": over}
     have: dict = {}
+    final = False  # colour: a retry cannot help (Jev answered with no colour of the list, or there is no photo)
     for f in want:
         d = src.get(f)
         k = (f, (d or {}).get("blob_path"))
         if d and k in kept:
             have[f] = kept[k]
             continue
+        if f == "colour" and not d and (case.get("desk") or []):
+            final = True  # no photo to read: asking again cannot help, the report stops for a person (plan #178 §3)
         if jev is None or not d:
             continue
         try:
@@ -145,16 +147,22 @@ def read(jev: Jev | None, case: dict, fetch, *, want: tuple[str, ...] = ("colour
                               purpose="photo_colour", case_id=cid or None, assets=assets, model=MODEL).get("answers") or {}
                 a = ans.get("colour") or {}
                 conf = a.get("confidence")
-                val = (a["choice"], float(conf) if isinstance(conf, (int, float)) and not isinstance(conf, bool) else None) \
-                    if a.get("choice") in COLOURS else None
+                val = (a["choice"] if a.get("choice") in COLOURS else None,
+                       float(conf) if isinstance(conf, (int, float)) and not isinstance(conf, bool) else None)  # a real answer, kept
         except Exception:  # noqa: BLE001  (nothing here may stop a case: no colour -> the report tries again; odometer 0 + check by hand)
             continue
-        if cid and (val is not None or f != "colour"):  # a colour with no answer is asked again next time
+        if cid:
             kept[k] = val
         have[f] = val
     out = {f: v for f, v in have.items() if v and f != "colour"}
     if have.get("colour"):
-        out["colour"], conf = have["colour"]
-        if conf is not None:
-            out["colour_conf"] = conf
+        choice, conf = have["colour"]
+        if choice:
+            out["colour"] = choice
+            if conf is not None:
+                out["colour_conf"] = conf
+        else:
+            final = True  # Jev answered, but with no colour of the list: the same photo gives the same answer
+    if final:
+        out["colour_final"] = True
     return out

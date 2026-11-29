@@ -32,6 +32,19 @@ def bracket(t):
     return s, e
 
 
+def strip_make(rc_model, make=""):
+    """The RC model text without a leading "MAKE / ". The make words are the case's own make (MERCEDES-BENZ also as MERCEDES BENZ),
+    else one word before the slash ("PERODUA/MYVI", "BMW / MINI COOPER"). A slash inside the model (HILUX D/C, VIOS A/T) is never a
+    make separator: the worker passes the model already without its make."""
+    t = str(rc_model or "").upper().strip()
+    mk = re.sub(r"[\s\-]+", " ", str(make or "").upper()).strip()
+    if mk:
+        rx = r"^" + r"[\s\-]+".join(re.escape(w) for w in mk.split()) + r"\s*/\s*"
+        if re.match(rx, t):
+            return re.sub(rx, "", t, count=1)
+    return re.sub(r"^[A-Z]{3,}\s*/\s*", "", t, count=1)  # a one-letter word before a slash is a code (D/C, A/T), not a make
+
+
 def family_alias(fam, first, make=""):
     """Plan #178 §1 (owner 2026-11-29): the RC family word written differently from Merimen's first word is still the family.
     `fam` = the RC family word, `first` = the option's first word. Only these four shapes, nothing guessed beyond them:
@@ -63,12 +76,12 @@ def family_alias(fam, first, make=""):
 
 def score(opt, c):
     t = opt["t"]; T = t.upper(); sc = 0.0; why = []
-    rc = re.sub(r"^[A-Z][A-Z\-]*(?: [A-Z][A-Z\-]*)?\s*/\s*", "", c["rcModel"].upper())   # drop "PERODUA / ", "MERCEDES-BENZ / ", "LAND ROVER / "
+    rc = strip_make(c["rcModel"], c.get("make") or "")   # drop "PERODUA / ", "MERCEDES-BENZ / ", "LAND ROVER / ", never "HILUX D/"
     rct = [x for x in toks(rc) if x not in STOP]
     fam = rct[0] if rct else ""
     while fam in ("MAZDA", "TOYOTA", "HONDA", "PROTON", "PERODUA", "MINI", "BMW", "NISSAN", "MITSUBISHI") and len(rct) > 1:   # "BMW / MINI COOPER S" -> COOPER
         rct = rct[1:]; fam = rct[0]
-    if not re.match(re.escape(fam) + r"(?![A-Z])", T) and fam not in T.split()[0:2] and not family_alias(fam, T.split()[0] if T.split() else "", c["make"]):
+    if not re.match(re.escape(fam) + r"(?![A-Z0-9])", T) and fam not in T.split()[0:2] and not family_alias(fam, T.split()[0] if T.split() else "", c["make"]):
         return -99, ["family"]
     sc += 10; why.append("family")
     # engine size

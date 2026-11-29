@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sys
 
+from .case_lines import event_rows
 from .db import make_db
 from .gate import worker_gate
 from .jobs import CLAIM_SQL, CLAIM_SQL_NO_WORKSHOPS, GIVE_BACK_SQL, RECLAIM_SQL, TOUCH_SQL, claim_params
@@ -403,10 +404,10 @@ class PgRepo:
                     outcome.pending_doc, error, bool(outcome.done), job["case_id"],
                 ) + final_args,
             ))
-        if outcome.event:
+        for row in event_rows(outcome.event or ""):  # a long event is cut into rows between its step lines (plan #178 §4), in order
             st.append((
                 "INSERT INTO case_events (case_id, step, message) SELECT %s, %s, %s WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + ")",
-                (job["case_id"], job["step"], outcome.event[:400], job["case_id"]) + final_args,
+                (job["case_id"], job["step"], row, job["case_id"]) + final_args,
             ))
         if outcome.summary:  # the playbook 09 completion line: its own row, under the same final-state check as `event`
             st.append((

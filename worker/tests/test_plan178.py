@@ -61,9 +61,18 @@ def test_every_missing_bundle_field_waits_for_the_document_the_plan_names(field)
     assert not r.ok and r.pending_doc == FIELDS[field][1] and r.line == f"BNN6055 pending {FIELDS[field][1]}"
 
 
+REPORT_FIELDS = {"engine no", "JPJ registration date", "cc", "claimant name", "claimant NRIC", "claimant state", "claimant city",
+                 "police report no", "police report date", "police report time", "accident place", "accident state", "accident city",
+                 "at-fault driver name", "at-fault driver NRIC", "at-fault state", "at-fault city"}
+
+
 def test_the_field_table_covers_every_field_build_spec_can_name():
     # the at-fault plate is the JPJ SEARCH's own plate: blanked, the document is the police report
-    assert set(FIELDS) | {"plate", "at-fault plate"} == set(DOC_OF_FIELD)
+    from autopilot_worker.create_spec import PLAN_FIELD
+
+    create_side = {k for k in DOC_OF_FIELD if k not in REPORT_FIELDS}
+    assert set(FIELDS) | {"plate", "at-fault plate"} == create_side
+    assert set(PLAN_FIELD.values()) <= set(DOC_OF_FIELD)
     assert DOC_OF_FIELD["at-fault plate"] == "police report"
 
 
@@ -242,7 +251,8 @@ def test_completion_line_marks_each_playbook_09_column():
     assert completion_line("22322999", {"report": True, "docs": 7}, ph) == \
         "Done: Case ID 22322999 · Adjuster Report ✅ · Documents ✅ 7 · Photos ✅ 24 · Rates — · Narratives — · Betterment —"
     line = completion_line(None, {"report": False, "docs": 0}, SimpleNamespace(upload=0, relabel=0, ok=False))
-    assert "Case ID —" in line and "Adjuster Report ❌" in line and "Documents ❌" in line and "Photos ❌" in line
+    assert "Case ID —" in line and "Adjuster Report ❌" in line and "Documents ✅ ·" in line and "Photos ❌" in line  # 0 documents = done
+    assert "Documents ❌" in completion_line("1", {"report": True, "docs": False}, None)
     assert completion_line("1", {}, None).count("—") == 6  # nothing known: never a ✅ it did not see
 
 
@@ -325,7 +335,9 @@ def _rep(**kw):
 def test_impact_order_police_words_then_names_then_first_damage_photo_then_side():
     from autopilot_worker.report_spec import resolve_impact
 
-    assert resolve_impact({"police": {"impact": "Bahagian belakang"}}, ["Bonnet", "Front Bumper"]) == ("rear", "")  # police first
+    assert resolve_impact({"police": {"impact": "Bahagian belakang"}}, ["Bonnet", "Front Bumper"]) == \
+        ("rear", "impact rear (police report; the photo names say front)")  # police first, a disagreement is said
+    assert resolve_impact({"police": {"impact": "rear"}}, ["Rear Bumper"]) == ("rear", "")
     assert resolve_impact({}, ["Rear Bumper", "Bonnet", "Tail Lamp LH", "Front Bumper"])[0] == "rear"  # tie 2-2: the first damage photo
     assert "tie" in resolve_impact({}, ["Interior", "Bonnet", "Rear Bumper"])[1]
     assert resolve_impact({}, ["Interior", "Odometer Reading"]) == ("side", "impact side (no photo name shows where the car was hit)")
@@ -355,3 +367,92 @@ def test_no_colour_answer_is_tried_again_not_a_person_stop(monkeypatch):
     d.workshop = lambda lock=False: {"slot": 1, "name": "W"}
     ok, retry, line = d._report(False, None, None)
     assert not ok and retry and "colour_unknown" in line
+
+
+# --- egm round 1 fixes ---
+
+@pytest.mark.parametrize("rc, make, out", [
+    ("HILUX D/C 2.4 AT", "TOYOTA", "HILUX D/C 2.4 AT"),  # a one-letter code before a slash is never a make
+    ("TOYOTA / HILUX D/C", "TOYOTA", "HILUX D/C"),
+    ("MERCEDES-BENZ / C 300", "MERCEDES BENZ", "C 300"),
+    ("LAND ROVER / DEFENDER", "LAND ROVER", "DEFENDER"),
+    ("PERODUA / MYVI", "", "MYVI"),
+    ("A/T MYVI", "", "A/T MYVI"),
+])
+def test_strip_make_drops_only_the_make(rc, make, out):
+    from autopilot_worker.pick_model import strip_make
+
+    assert strip_make(rc, make) == out
+
+
+def test_hilux_double_cab_keeps_the_cab_rule_when_the_rc_has_no_make():
+    from autopilot_worker.pick_model import score
+
+    c = {"rcModel": "HILUX D/C 2.4 AT", "make": "TOYOTA", "cc": "2393"}
+    dbl = score({"t": "HILUX Dbl.Cab Pickup 2.4 (A) GR"}, c)
+    sgl = score({"t": "HILUX 2 DR PICKUP 2.4 (M)"}, c)
+    assert "cab" in dbl[1] and "cab-out" in sgl[1] and dbl[0] > sgl[0]
+
+
+def test_cx3_is_never_a_cx30_option():
+    from autopilot_worker.pick_model import score
+
+    c = {"rcModel": "CX-3 2.0", "make": "MAZDA", "cc": "1998"}
+    assert score({"t": "CX-30 SUV 2.0 (A)"}, c)[0] == -99
+    assert score({"t": "CX-3 SUV 2.0 (A)"}, c)[0] > 0
+
+
+def test_overview_photos_have_no_direction_and_front_doors_are_side():
+    from autopilot_worker.report_spec import _direction, impact_of
+
+    for n in ("Front View", "Rear View", "Overview", "Full Front 45", "Number Plate"):
+        assert _direction(n) is None, n
+    assert _direction("Door Front LH") == "side" and _direction("Door Rear RH") == "side"
+    assert _direction("Back Door") == "rear" and _direction("Tailgate") == "rear"
+    assert impact_of(["Front View", "Rear View", "Rear Bumper"]) == "rear"
+
+
+def test_a_plan_block_on_a_bundle_field_waits_for_its_document():
+    cd = case_data()
+    cd["client_vehicle"]["chassis_no"] = ""
+    out = run_phase("A", {"id": "c1", "plate": "BNN6055", "case_data": cd, "file_count": 1, "photo_count": 1}, writes=True, driver=Driver())
+    assert (out.case_status, out.pending_doc, out.event) == ("pending_doc", "RC", "BNN6055 pending RC")
+
+
+def test_a_report_field_the_bundle_lacks_waits_for_its_document():
+    from autopilot_worker.__main__ import _CdpDriver
+    from test_merimen_report import report_case
+
+    d = _CdpDriver("x.mjs")
+    data = report_case()
+    data["police"]["report_no"] = ""
+    data["police"].pop("police_report_no", None)
+    d.case = {"id": "c1", "plate": "BNN6055", "merimen_caseid": "1", "merimen_extid": "2", "case_data": data, "desk": []}
+    d.workshop = lambda lock=False: {"slot": 1, "name": "W"}
+    ok, retry, line = d._report(False, None, None)
+    assert not ok and not retry and d.report_pending == "police report" and line == "BNN6055 pending police report"
+
+
+def test_colour_final_is_not_tried_again(monkeypatch):
+    from autopilot_worker.__main__ import _CdpDriver
+    from test_merimen_report import report_case
+
+    d = _CdpDriver("x.mjs")
+    data = report_case()
+    data["client_vehicle"]["colour"] = ""
+    data["client_vehicle"]["colour_final"] = True
+    d.case = {"id": "c1", "merimen_caseid": "1", "merimen_extid": "2", "case_data": data, "desk": []}
+    d.workshop = lambda lock=False: {"slot": 1, "name": "W"}
+    ok, retry, line = d._report(False, None, None)
+    assert not ok and not retry and "colour_unknown" in line
+
+
+def test_event_rows_cut_between_steps_and_keep_every_character():
+    from autopilot_worker.case_lines import event_rows
+
+    msg = "; ".join(f"step {i} done in {i}.{i}s" for i in range(60))
+    rows = event_rows(msg, 100)
+    assert all(len(r) <= 100 for r in rows) and len(rows) > 1
+    assert " ".join(rows) == msg and all(r.endswith(";") or r == rows[-1] for r in rows)
+    assert event_rows("", 10) == [] and event_rows("short", 10) == ["short"]
+    assert event_rows("x" * 25, 10) == ["x" * 10, "x" * 10, "x" * 5]

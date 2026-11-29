@@ -1,5 +1,6 @@
-import pytest
 """The create-case step inside the pipeline, with a FAKE Merimen driver. Nothing here opens a browser."""
+import pytest
+
 from autopilot_worker.create_step import run_create_step
 from autopilot_worker.merimen_create import CreateReport
 from autopilot_worker.pipeline import DriveResult, Driver, run_phase
@@ -84,15 +85,13 @@ def test_a_stop_before_next_locks_nothing_and_leaves_no_mark():
     assert not r.ok and r.fatal and r.error in ("form_not_ready", "workshop_changed", "create_unclear")
 
 
-@pytest.mark.parametrize("problem,fatal", [
-    ("model_not_found: a / b", True), ("make_not_found:FOO", True), ("dialog: Duplicate case?", True),  # nothing to choose / a guard
-    ("insurer_option", False), ("branch_option", False), ("damage_type", False), ("model_option", False),  # plan #178 §3: retries
-    ("claimant_insurance_not_set", False), ("handling_insurer", False), ("accident_time", False),
-])
-def test_a_form_option_that_did_not_take_is_tried_again_and_only_nothing_to_choose_or_a_dialog_stops(problem, fatal):
+@pytest.mark.parametrize("problem", ["model_not_found: a / b", "make_not_found:FOO", "dialog: Duplicate case?", "insurer_option",
+                                     "workshop_not_registered", "model_option"])
+def test_a_form_that_is_not_ready_stops_for_a_person_as_before(problem):
+    # plan #178 §3: "page and option failures stay as today": form_not_ready is not in RETRY
     for live in (False, True):
         r, _ = step(case(), live=live, rep=CreateReport(code="form_not_ready", problems=[problem]), marks=Marks())
-        assert not r.ok and r.fatal is fatal and r.error == "form_not_ready"
+        assert not r.ok and r.fatal and r.error == "form_not_ready"
 
 
 def test_a_workshop_switched_while_the_form_was_filled_stops_before_next_and_is_tried_again():
