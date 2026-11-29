@@ -56,13 +56,13 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
       onDragOver={canDrag ? (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; if (!over) setOver(true); } : undefined}
       onDragLeave={canDrag ? () => setOver(false) : undefined}
       onDrop={canDrag ? (e) => { e.preventDefault(); setOver(false); a.dropOn(p.id); } : undefined}
-      className={`relative flex min-w-0 flex-col ${compact ? "sm:flex-row" : ""} overflow-hidden rounded-[18px] border bg-panel transition-[border-color,box-shadow,opacity] duration-150 ${compact ? "[contain-intrinsic-size:auto_200px]" : "[contain-intrinsic-size:auto_420px]"} [content-visibility:auto] ${tone} ${dragging ? "opacity-40" : ""} ${over ? "outline-dashed outline-2 -outline-offset-2 outline-ice" : ""} ${flash ? "motion-safe:animate-[deskflash_0.9s_ease-out]" : ""} ${hl ? "outline outline-[3px] outline-offset-2 outline-amber motion-safe:animate-[deskpulse_1s_ease-in-out_3]" : ""}`}
+      className={`relative flex min-w-0 flex-col overflow-hidden rounded-[18px] border bg-panel transition-[border-color,box-shadow,opacity] duration-150 ${compact ? "[contain-intrinsic-size:auto_200px]" : "[contain-intrinsic-size:auto_420px]"} [content-visibility:auto] ${tone} ${dragging ? "opacity-40" : ""} ${over ? "outline-dashed outline-2 -outline-offset-2 outline-ice" : ""} ${flash ? "motion-safe:animate-[deskflash_0.9s_ease-out]" : ""} ${hl ? "outline outline-[3px] outline-offset-2 outline-amber motion-safe:animate-[deskpulse_1s_ease-in-out_3]" : ""}`}
     >
 
       {edited && <span aria-hidden="true" className="absolute inset-y-0 left-0 z-[1] w-[3px] bg-ice" />}
 
       <div
-        className={`relative aspect-[4/3] bg-panel2 ${compact ? "sm:w-[40%] sm:shrink-0 sm:self-start" : ""} ${canDrag ? "cursor-grab active:cursor-grabbing" : ""}`}
+        className={`relative aspect-[4/3] bg-panel2 ${canDrag ? "cursor-grab active:cursor-grabbing" : ""}`}
         draggable={canDrag}
         title={canDrag ? t("dragHint") : undefined}
         onDragStart={canDrag ? (e) => { e.dataTransfer.setData("text/plain", String(p.id)); e.dataTransfer.effectAllowed = "move"; setDragging(true); a.dragStart(p.id); } : undefined}
@@ -89,9 +89,9 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
       </div>
 
       <div className={`flex min-w-0 flex-1 flex-col gap-2 p-2 ${compact ? "sm:p-2.5" : "sm:gap-2.5 sm:p-3"}`}>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+        <div className={`grid grid-cols-2 gap-2 ${compact ? "" : "sm:grid-cols-[minmax(0,1fr)_auto_auto]"}`}>
           {editing ? (
-            <div className="col-span-2 min-w-0 sm:col-span-1">
+            <div className={`col-span-2 min-w-0 ${compact ? "" : "sm:col-span-1"}`}>
               <input
                 ref={input} data-pname
                 value={editing.text}
@@ -119,7 +119,7 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
               type="button" data-pname
               aria-label={t("editName", { n })}
               onClick={(e) => { e.stopPropagation(); a.startEdit(p.id); }}
-              className={`col-span-2 min-h-[48px] min-w-0 cursor-text rounded-[12px] border border-transparent bg-panel2 px-3 py-2 text-left text-[15px] font-semibold leading-snug transition-colors duration-150 [overflow-wrap:anywhere] hover:border-ice sm:col-span-1 ${compact ? "min-h-[40px] text-[14.5px]" : "sm:px-3.5 sm:text-[16px]"} ${name ? "text-fg" : naming ? "text-mute" : "text-amber"}`}
+              className={`col-span-2 min-h-[48px] min-w-0 cursor-text rounded-[12px] border border-transparent bg-panel2 px-3 py-2 text-left text-[15px] font-semibold leading-snug transition-colors duration-150 [overflow-wrap:anywhere] hover:border-ice ${compact ? "min-h-[40px] text-[14.5px]" : "sm:col-span-1 sm:px-3.5 sm:text-[16px]"} ${name ? "text-fg" : naming ? "text-mute" : "text-amber"}`}
             >
               {name ?? (naming ? <span className="block h-[10px] w-2/3 rounded-full bg-hair motion-safe:animate-pulse" aria-label={t("namingOne")} /> : t("nameNeeded"))}
             </button>
@@ -150,7 +150,7 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
                 type="button"
                 onClick={(e) => { e.stopPropagation(); a.restore(p.id); }}
                 className="inline-flex min-h-[44px] items-center gap-2 text-[13px] font-medium text-link underline decoration-transparent decoration-1 underline-offset-4 transition-colors hover:decoration-link sm:min-h-[28px]"
-              >{t("restore")}</button>
+              ><svg aria-hidden="true" viewBox="0 0 16 16" className="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9" /><path d="M2.5 2.5v3h3" /></svg>{t("restore")}</button>
             )}
             {/* R3-U03: what the model suggested, next to the way back to it */}
             {edited && p.modelName && <span className="min-w-0 truncate text-[12.5px] text-mute" data-testid="was-name">{t("was", { name: p.modelName })}</span>}
