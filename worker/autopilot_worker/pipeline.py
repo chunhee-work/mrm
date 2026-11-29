@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import dataclass, field
 
 from . import learning, photo_sync, step2_run
 from .photos import ModelError
+from .case_lines import took
 from .plan import plan_case, steps_for
 
 
@@ -142,6 +144,18 @@ def run_phase(phase: str, case: dict, *, writes: bool, driver: Driver) -> Outcom
 
     rep = None
     s2 = None
+    secs: dict = {}  # id(report) -> seconds its step took: each step line ends with them (speed doc §4)
+
+    def timed(fn, *a, **k):
+        t0 = time.monotonic()
+        out = fn(*a, **k)
+        if out is not None:
+            secs[id(out)] = time.monotonic() - t0
+        return out
+
+    def ln(x):
+        return x.line() + (took(secs[id(x)]) if id(x) in secs else "")
+
     side: dict = {}  # what Phase B adds to every outcome from here on: the Step 2 log and the learning rows
 
     def _o(*a, **k):
@@ -149,7 +163,7 @@ def run_phase(phase: str, case: dict, *, writes: bool, driver: Driver) -> Outcom
 
     if desk is not None and phase == "B":
         try:
-            rep = photo_b()
+            rep = timed(photo_b)
         except photo_sync.NotPorted:
             return Outcome("done", event=f"Phase {phase} checked. Merimen was not changed.")
         except Exception as e:  # noqa: BLE001
@@ -162,7 +176,7 @@ def run_phase(phase: str, case: dict, *, writes: bool, driver: Driver) -> Outcom
             if rep.mode == "live":  # Merimen now holds these names: log it on every outcome, so a Phase B run again compares with them
                 side["photo_log"] = _log(rep)
         try:
-            s2 = step2_run.run(case, desk, case.get("extras") or [], writes=writes, merimen=driver.merimen_step2(case), reviewer=driver.step2_reviewer, guard=driver.guard, jev=driver.jev)
+            s2 = timed(step2_run.run, case, desk, case.get("extras") or [], writes=writes, merimen=driver.merimen_step2(case), reviewer=driver.step2_reviewer, guard=driver.guard, jev=driver.jev)
         except photo_sync.NotPorted:
             s2 = None
         except Exception as e:  # noqa: BLE001  (the real Select Parts page broke: ticking only adds ticks, a person looks before it runs again)
@@ -180,7 +194,7 @@ def run_phase(phase: str, case: dict, *, writes: bool, driver: Driver) -> Outcom
         if s2 is not None and (s2.plan or not s2.ok):
             side["step2_log"] = s2.row()
         if s2 is not None and not s2.ok:
-            ev = f"Phase {phase} stopped. {s2.line()}"
+            ev = f"Phase {phase} stopped. {ln(s2)}"
             if s2.code == "undone":
                 return _o("cancelled", event=ev)
             from . import login_seen
@@ -198,8 +212,8 @@ def run_phase(phase: str, case: dict, *, writes: bool, driver: Driver) -> Outcom
         return _o("failed" if dry.fatal else "requeue", error=dry.error or "dry_run", event=f"Phase {phase} dry-run failed. {dry.line or ''}".strip()[:400])
     if not writes:
         if desk is not None and phase == "A":
-            rep = photo_a(case)
-        note = (f" {rep.line()}" if rep and (rep.photos or not rep.ok) else "") + (f" {s2.line()}" if s2 and s2.plan else "") + (f" {dry.line}" if dry.line else "")
+            rep = timed(photo_a, case)
+        note = (f" {ln(rep)}" if rep and (rep.photos or not rep.ok) else "") + (f" {ln(s2)}" if s2 and s2.plan else "") + (f" {dry.line}" if dry.line else "")
         return _o("done", event=f"Phase {phase} dry-run only. Merimen was not changed.{note}"[:400], photo_log=_log(rep))
     saved = driver.save(phase, steps)
     if not saved.ok:
@@ -208,7 +222,7 @@ def run_phase(phase: str, case: dict, *, writes: bool, driver: Driver) -> Outcom
             live = bool(rep and rep.mode == "live")
             ticked = bool(s2 is not None and s2.mode == "live" and s2.action == "applied")
             if ticked:
-                ev = f"Phase {phase}: {s2.line()}. {saved.line or 'Estimate details are not automated yet.'}"
+                ev = f"Phase {phase}: {ln(s2)}. {saved.line or 'Estimate details are not automated yet.'}"
             elif saved.line:  # the estimate details were saved (nothing new to tick): say so, never "not saved"
                 ev = f"Phase {phase}: {saved.line}"
             else:
@@ -234,7 +248,7 @@ def run_phase(phase: str, case: dict, *, writes: bool, driver: Driver) -> Outcom
         done_case = {**case, "merimen_caseid": saved.case_id or case.get("merimen_caseid"), "merimen_extid": saved.ext_id or case.get("merimen_extid")}
         if desk is not None:
             try:
-                rep = photo_a(done_case)
+                rep = timed(photo_a, done_case)
             except photo_sync.NotPorted:
                 rep = None
             except Exception as e:  # noqa: BLE001
@@ -243,7 +257,7 @@ def run_phase(phase: str, case: dict, *, writes: bool, driver: Driver) -> Outcom
             if stop:
                 stop.merimen_caseid, stop.merimen_extid = saved.case_id, saved.ext_id
                 return stop
-        photo_note = f" {rep.line()}" if rep and (rep.photos or not rep.ok) else ""
+        photo_note = f" {ln(rep)}" if rep and (rep.photos or not rep.ok) else ""
         tail = ""
         if existed:
             # a case still in Phase A (the run that made it was cut off, e.g. Merimen logged out after the create): it moves on as
@@ -261,7 +275,7 @@ def run_phase(phase: str, case: dict, *, writes: bool, driver: Driver) -> Outcom
     if phase == "A":
         if desk is not None:
             try:
-                rep = photo_a({**case, "merimen_caseid": saved.case_id or case.get("merimen_caseid"), "merimen_extid": saved.ext_id or case.get("merimen_extid")})
+                rep = timed(photo_a, {**case, "merimen_caseid": saved.case_id or case.get("merimen_caseid"), "merimen_extid": saved.ext_id or case.get("merimen_extid")})
             except photo_sync.NotPorted:
                 rep = None
             except Exception as e:  # noqa: BLE001
@@ -271,12 +285,12 @@ def run_phase(phase: str, case: dict, *, writes: bool, driver: Driver) -> Outcom
                 return stop
         nxt = "phase_b" if case.get("photos_done_at") else "waiting_user"
         extra = ["phase_b"] if case.get("photos_done_at") else []
-        suffix = f". {rep.line()}" if rep and (rep.photos or not rep.ok) else ""
+        suffix = f". {ln(rep)}" if rep and (rep.photos or not rep.ok) else ""
         return _o(
             "done", case_status=nxt, enqueue=extra, event="Phase A saved" + suffix,
             merimen_caseid=saved.case_id, merimen_extid=saved.ext_id, browser_minutes=saved.minutes, photo_log=_log(rep),
         )
-    suffix = (f". {rep.line()}" if rep and (rep.photos or not rep.ok) else "") + (f". {s2.line()}" if s2 and s2.plan else "")
+    suffix = (f". {ln(rep)}" if rep and (rep.photos or not rep.ok) else "") + (f". {ln(s2)}" if s2 and s2.plan else "")
     # The web app's naming desk locks a case once its `checks` job is queued, running, paused or done (web/src/lib/photos/server.ts,
     # CHECKS_QUEUED), and while the case is checking or done: queue `checks` only here, after the final names are saved.
     return _o(

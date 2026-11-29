@@ -11,6 +11,7 @@ import threading
 import time
 
 from .config import Config, account_for
+from .case_lines import took
 from .pipeline import Driver
 from .loop import _at, housekeeping, run_job, tick, tick_error_line
 from .photos import (ModelError, apply_name_rules, ensure_weights, names_for_photos, parse_predict_stdout, predict_command,
@@ -138,13 +139,16 @@ class _CdpDriver(Driver):
             create_done()  # the form was only filled, never saved: the next create may be claimed beside the rest of this one
             if res.ok:
                 if (self.case or {}).get("merimen_caseid"):  # the case exists: its report can be filled and read back (never saved here)
+                    t0 = time.monotonic()
                     ok, retry, line = self._report(False, None, None)
+                    line += took(time.monotonic() - t0)
                     res.line = ((res.line + "; ") if res.line else "") + line
                     if not ok:
                         res.ok, res.fatal, res.error = False, not retry, "report"
                         return res
+                t0 = time.monotonic()
                 d = self._docs(False, None, None)
-                res.line = ((res.line + "; ") if res.line else "") + d.line()
+                res.line = ((res.line + "; ") if res.line else "") + d.line() + took(time.monotonic() - t0)
             return res
         if phase == "B" and os.environ.get("MERIMEN_DRYRUN") == "on":
             est = self._estimate()
@@ -197,12 +201,15 @@ class _CdpDriver(Driver):
 
                 create_done()  # the claim may take the next create now; this job's report, documents and photos run beside it
             if res.ok and (res.case_id or (self.case or {}).get("merimen_caseid")):
+                t0 = time.monotonic()
                 ok, retry, line = self._report(True, res.case_id, res.ext_id)  # step 2: the Adjuster Report (playbook order: before documents)
+                line += took(time.monotonic() - t0)  # the seconds of this step only (speed doc §4)
                 res.line = ((res.line + "; ") if res.line else "") + line
                 if not ok:  # the case number is already stored: the next run skips the create and starts at the report
                     return DriveResult(ok=False, fatal=not retry, error="report", line=res.line, case_id=res.case_id, ext_id=res.ext_id)
+                t0 = time.monotonic()
                 d = self._docs(True, res.case_id, res.ext_id)  # step 2: the documents (skips what Merimen already has)
-                res.line = ((res.line + "; ") if res.line else "") + d.line()
+                res.line = ((res.line + "; ") if res.line else "") + d.line() + took(time.monotonic() - t0)
                 if not d.ok and d.uploaded > 0:
                     # stopped after some documents went up (a logout too, whatever code it shows): never guess which are missing and
                     # never go on to the photos as if the set were complete, a person looks (playbook 06). Checked first: a re-login
@@ -228,9 +235,11 @@ class _CdpDriver(Driver):
             from .photo_rules import plan_rows
 
             names = [x["name"] for x in plan_rows((self.case or {}).get("desk") or [])] + [str(x) for x in (self.case or {}).get("extras") or []]
+            t0 = time.monotonic()
             r = est.fill(self.case or {}, names)
+            spent = took(time.monotonic() - t0)
             if not r.ok:  # unreadable = try again later (setting the same values again is safe); anything else waits for a person
-                return DriveResult(ok=False, fatal=r.code != "unreadable", error="estimate", line=r.line())
+                return DriveResult(ok=False, fatal=r.code != "unreadable", error="estimate", line=r.line() + spent)
             from .merimen_estimate import gate, read_total
 
             case = self.case or {}
@@ -243,10 +252,10 @@ class _CdpDriver(Driver):
             left = gate(r, total)
             if left:  # the owner's rule: submit only when EVERY check passed; otherwise the case waits for a person with the list
                 return DriveResult(ok=False, fatal=True, error="checks", total_rm=f"{total:.2f}" if total else None,
-                                   line=(f"Estimate details saved. Not submitted, {len(left)} to fix: " + "; ".join(left[:5]))[:380])
+                                   line=(f"Estimate details saved{spent}. Not submitted, {len(left)} to fix: " + "; ".join(left[:5]))[:380])
             # all checks passed. Submitting to the insurer is deferred (owner 2026-11-28): a person submits in Merimen
             return DriveResult(ok=False, error="step_not_ported", total_rm=f"{total:.2f}",
-                               line=f"{r.line()} All checks passed (total RM{total:,.2f}). Ready to submit in Merimen by hand.")
+                               line=f"{r.line()}{spent} All checks passed (total RM{total:,.2f}). Ready to submit in Merimen by hand.")
         return DriveResult(ok=False, error="step_not_ported")
 
 

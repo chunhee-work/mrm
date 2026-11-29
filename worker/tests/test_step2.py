@@ -256,6 +256,14 @@ def test_phase_b_dry_run_logs_the_plan_and_the_learning_rows_and_changes_nothing
     assert "Parts and labour, dry run" in o.event
 
 
+def test_each_step_line_ends_with_the_seconds_that_step_took():
+    import re
+
+    o = run_phase("B", case_b(), writes=False, driver=D())
+    seg = o.event.split("Parts and labour, dry run", 1)[1]
+    assert re.search(r"\(\d+ s\)|\(\d+ min \d\d s\)", seg)  # speed doc §4: the Step 2 line says how long it took
+
+
 def test_phase_b_a_refused_photo_step_plans_nothing_and_learns_nothing():
     c = case_b(); c["photos_snapshot"] = "stale"
     d = D()
