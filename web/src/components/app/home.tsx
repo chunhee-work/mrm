@@ -321,7 +321,8 @@ function Brief({ r, workshops, relist, onFiles, filesInDesk }: { r: CaseRow; wor
   }, [reading]);
   useEffect(() => { if (d) onFiles(d.files); }, [d, onFiles]);
   if (!d) return null;
-  const showWs = !!d.workshop?.shown;
+  // owner 2026-11-29: once the workshop is confirmed (or fixed) the choice is gone from the line; the Repairer line above names it
+  const showWs = !!d.workshop?.shown && !d.workshop.locked;
   // the photo desk open above: the files are in its bar (documents) and in the desk itself (photos), not listed again here
   const filesHere = !filesInDesk && d.files.length > 0;
   if (!showWs && !filesHere) return null; // nothing to show: no empty box
