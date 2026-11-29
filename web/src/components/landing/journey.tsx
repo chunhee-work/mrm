@@ -266,7 +266,7 @@ export default function Journey({ c, cta, href, poster }: { c: JourneyCopy; cta:
 
   return (
     <section ref={sectionRef} aria-label={c.h1.join(" ")} className="relative h-[600svh]">
-      <a href="#after-journey" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-20 focus:z-50 focus:rounded-full focus:bg-ice focus:px-4 focus:py-3 focus:text-[15px] focus:font-semibold focus:text-onice">
+      <a href="#after-journey" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-20 focus:z-50 focus:rounded-[3px] focus:bg-ice focus:px-4 focus:py-3 focus:text-[15px] focus:font-semibold focus:text-bay">
         {c.skip}
       </a>
       <div className="sticky top-0 h-[100svh] overflow-hidden">
@@ -277,7 +277,7 @@ export default function Journey({ c, cta, href, poster }: { c: JourneyCopy; cta:
         </picture>
         <canvas ref={canvasRef} aria-hidden="true" className={`absolute inset-0 h-full w-full transition-opacity duration-700 ${mode === "live" ? "opacity-100" : "opacity-0"}`} />
 
-        {/* a breath of the gallery's white for each block of words to stand in, wherever in the frame that block is */}
+        {/* a shadow for each block of words to stand in, wherever in the frame that block is */}
         {[0, 1, 2, 3].map((i) => (
           <div key={i} ref={(el) => { shadeRefs.current[i] = el; }} aria-hidden="true" data-shade="" className={SHADE[i]} style={i === 0 ? undefined : { opacity: 0 }} />
         ))}
@@ -306,7 +306,7 @@ export default function Journey({ c, cta, href, poster }: { c: JourneyCopy; cta:
           </div>
 
           <div ref={hintRef} aria-hidden="true" className="note absolute bottom-[max(24px,env(safe-area-inset-bottom))] left-4 flex items-center gap-3 uppercase tracking-[0.18em] text-mute sm:left-8 lg:left-10">
-            <span className="scroll-hint block h-9 w-px bg-hair2" />
+            <span className="scroll-hint block h-9 w-px bg-gradient-to-b from-ice to-transparent" />
             {c.scroll}
           </div>
         </div>
@@ -325,31 +325,27 @@ const PLACE = [
   "top-[40%] md:top-[38%]",
 ];
 const INNER = ["md:-translate-y-[56%]", "md:-translate-y-[56%]", "", "", "-translate-y-1/2"];
-// The scene's ground is the page's own band (bay, #F5F5F7): the words stand in a soft wash of it, so they read wherever the car is.
-const SHADE_BASE = "pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgb(var(--c-bay)/0.9)_0%,rgb(var(--c-bay)/0.55)_30%,rgb(var(--c-bay)/0)_52%)]";
+const SHADE_BASE = "pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(7,9,12,0.92)_0%,rgba(7,9,12,0.6)_30%,rgba(7,9,12,0)_52%)]";
 const SHADE = [
-  `${SHADE_BASE} md:bg-[linear-gradient(90deg,rgb(var(--c-bay)/0.85)_0%,rgb(var(--c-bay)/0.5)_30%,rgb(var(--c-bay)/0)_56%)]`,
-  `${SHADE_BASE} md:bg-[linear-gradient(270deg,rgb(var(--c-bay)/0.85)_0%,rgb(var(--c-bay)/0.5)_28%,rgb(var(--c-bay)/0)_52%)]`,
-  `${SHADE_BASE} md:bg-[radial-gradient(ellipse_62%_58%_at_0%_100%,rgb(var(--c-bay)/0.9)_0%,rgb(var(--c-bay)/0.6)_45%,rgb(var(--c-bay)/0)_100%)]`,
-  `${SHADE_BASE} md:bg-[radial-gradient(ellipse_62%_58%_at_0%_0%,rgb(var(--c-bay)/0.9)_0%,rgb(var(--c-bay)/0.6)_45%,rgb(var(--c-bay)/0)_100%)]`,
-  // the ending: lightest behind the words, the car still showing round them
-  "pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_62%_44%_at_50%_34%,rgb(var(--c-bay)/0.75)_0%,rgb(var(--c-bay)/0.45)_55%,rgb(var(--c-bay)/0)_100%)]",
+  `${SHADE_BASE} md:bg-[linear-gradient(90deg,rgba(7,9,12,0.9)_0%,rgba(7,9,12,0.62)_30%,rgba(7,9,12,0)_58%)]`,
+  `${SHADE_BASE} md:bg-[linear-gradient(270deg,rgba(7,9,12,0.9)_0%,rgba(7,9,12,0.62)_28%,rgba(7,9,12,0)_54%)]`,
+  `${SHADE_BASE} md:bg-[radial-gradient(ellipse_62%_58%_at_0%_100%,rgba(7,9,12,0.94)_0%,rgba(7,9,12,0.7)_45%,rgba(7,9,12,0)_100%)]`,
+  `${SHADE_BASE} md:bg-[radial-gradient(ellipse_62%_58%_at_0%_0%,rgba(7,9,12,0.94)_0%,rgba(7,9,12,0.7)_45%,rgba(7,9,12,0)_100%)]`,
+  // the ending: darkest behind the words, the car still showing round them
+  "pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_62%_44%_at_50%_34%,rgba(7,9,12,0.8)_0%,rgba(7,9,12,0.55)_55%,rgba(7,9,12,0)_100%)]",
 ];
-// the lettering: the guide's display face, semibold, tracked tight, in ink
-const LETTER = "font-display font-semibold tracking-[-0.03em] leading-[1.04] text-fg";
 
 const Arrow = () => <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M2 8h11M9 4l4 4-4 4" /></svg>;
 
 function HeroText({ c, cta, href }: { c: JourneyCopy; cta: string; href: string }) {
   return (
     <div className="pointer-events-auto max-w-[720px]">
-      <h1 className={`${LETTER} jd-hero text-[clamp(3rem,13.4vw,4.8rem)] md:text-[clamp(3.8rem,6.6vw,7.8rem)]`}>
-        {/* a light line over a heavy one, both in the page's greys */}
-        <span className="block font-normal text-mute">{c.h1[0]}</span>
-        <span className="block">{c.h1[1]}</span>
+      <h1 className="jd jd-hero text-[clamp(3rem,13.4vw,4.8rem)] md:text-[clamp(3.8rem,6.6vw,7.8rem)]">
+        <span className="jd-thin block">{c.h1[0]}</span>
+        <span className="jd-steel block">{c.h1[1]}</span>
       </h1>
-      <p className="mt-5 text-[17px] leading-snug tracking-[-0.022em] text-mute md:mt-7 md:text-[21px]">{c.sub}</p>
-      <Link href={href} className="btn-primary mt-7 !h-12 !px-7 !text-[17px] md:mt-9">
+      <p className="mt-5 text-[17px] leading-snug text-mute md:mt-7 md:text-[19px]">{c.sub}</p>
+      <Link href={href} className="btn-hero mt-7 md:mt-9">
         {cta}
         <Arrow />
       </Link>
@@ -361,13 +357,13 @@ function HeroText({ c, cta, href }: { c: JourneyCopy; cta: string; href: string 
 const sentences = (line: string) => line.split(/(?<=[.。])\s*(?=\S)/).flatMap((x, i) => [i ? " " : "", <span key={i} className="inline-block">{x}</span>]);
 
 /** A word as letters, each in its own slot, so the page can raise them one after another. */
-function Letters({ text, tone = "text-fg" }: { text: string; tone?: string }) {
+function Letters({ text }: { text: string }) {
   return (
     <>
       <span className="sr-only">{text}</span>
       <span aria-hidden="true" className="inline-flex flex-wrap">
         {Array.from(text).map((ch, i) => (
-          <span key={i} className="jd-slot"><span data-ch="" className={`${tone} inline-block will-change-transform`}>{ch === " " ? " " : ch}</span></span>
+          <span key={i} className="jd-slot"><span data-ch="" className="jd-steel inline-block will-change-transform">{ch === " " ? " " : ch}</span></span>
         ))}
       </span>
     </>
@@ -378,15 +374,15 @@ function StepText({ n, word, line }: { n: number; word: string; line: string }) 
   return (
     <div className="max-w-[640px]">
       <div className="flex items-end gap-4 md:gap-6">
-        {/* the step's number: a grey outline that fills with ink */}
+        {/* the step's number: an outline that fills with light */}
         <span data-num="" aria-hidden="true" className="jd-num relative block text-[clamp(4.6rem,21vw,7rem)] md:text-[clamp(6.5rem,10.5vw,12.5rem)]">
-          <span className="text-transparent [-webkit-text-stroke:1.5px_rgb(var(--c-hair2))]">{n}</span>
-          <span data-fill="" className="absolute inset-0 text-fg">{n}</span>
+          <span className="jd-num-line">{n}</span>
+          <span data-fill="" className="jd-num-fill absolute inset-0">{n}</span>
         </span>
-        <h2 className={`${LETTER} pb-[0.14em] text-[clamp(2.6rem,11.6vw,4rem)] md:text-[clamp(3.3rem,5.5vw,6.6rem)]`}><span className="sr-only">{n}. </span><Letters text={word} /></h2>
+        <h2 className="jd pb-[0.14em] text-[clamp(2.6rem,11.6vw,4rem)] md:text-[clamp(3.3rem,5.5vw,6.6rem)]"><span className="sr-only">{n}. </span><Letters text={word} /></h2>
       </div>
-      <span data-rule="" aria-hidden="true" className="mt-4 block h-px w-full max-w-[420px] origin-left bg-hair md:mt-5" />
-      <p data-line="" className="mt-4 max-w-[26ch] text-balance text-[18px] leading-snug tracking-[-0.022em] text-fg/80 md:mt-5 md:text-[21px]">{sentences(line)}</p>
+      <span data-rule="" aria-hidden="true" className="mt-4 block h-px w-full max-w-[420px] origin-left bg-gradient-to-r from-ice/80 to-ice/0 md:mt-5" />
+      <p data-line="" className="mt-4 max-w-[26ch] text-balance text-[18px] leading-snug text-fg/85 md:mt-5 md:text-[21px]">{sentences(line)}</p>
     </div>
   );
 }
@@ -397,13 +393,13 @@ function EndText({ word, line, cta, href, oRef, live = false }: { word: string; 
     <div className="mx-auto flex max-w-[860px] flex-col items-center text-center">
       {/* the logo is the last picture; the word under it is a stamp on the finished job, not a second headline */}
       <Wordmark className={`h-[46px] w-auto text-fg sm:h-[60px] md:h-[clamp(72px,6.6vw,104px)] ${live ? "opacity-0" : ""}`} oRef={oRef} />
-      <h2 className="jd-tag mt-5 flex items-center gap-4 font-display text-[15px] leading-none md:mt-7 md:gap-5 md:text-[17px]">
-        <span aria-hidden="true" className="block h-px w-10 bg-go/40 md:w-16" />
-        <span className="jd-tag-word"><Letters text={word} tone="text-go" /></span>
-        <span aria-hidden="true" className="block h-px w-10 bg-go/40 md:w-16" />
+      <h2 className="jd jd-go jd-tag mt-5 flex items-center gap-4 text-[17px] md:mt-7 md:gap-5 md:text-[22px]">
+        <span aria-hidden="true" className="block h-px w-10 bg-gradient-to-r from-go/0 to-go/70 md:w-16" />
+        <span className="jd-tag-word"><Letters text={word} /></span>
+        <span aria-hidden="true" className="block h-px w-10 bg-gradient-to-r from-go/70 to-go/0 md:w-16" />
       </h2>
-      <p data-line="" className="mt-3 text-balance text-[17px] leading-snug tracking-[-0.022em] text-mute md:mt-4 md:text-[19px]">{sentences(line)}</p>
-      <Link href={href} className="btn-primary pointer-events-auto mt-7 !h-12 !px-7 !text-[17px] md:mt-9">
+      <p data-line="" className="mt-3 text-balance text-[15px] leading-snug text-fg/70 md:mt-4 md:text-[17px]">{sentences(line)}</p>
+      <Link href={href} className="btn-hero pointer-events-auto mt-7 md:mt-9">
         {cta}
         <Arrow />
       </Link>

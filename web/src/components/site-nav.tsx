@@ -22,8 +22,7 @@ export default async function SiteNav({ authed, overlay = false }: { authed: boo
     ? [{ href: `${app}/dashboard`, label: t("nav.myCases"), primary: true }]
     : [{ href: `${app}/login`, label: t("nav.login") }, { href: `${app}/signup`, label: t("nav.start"), primary: true }];
   return (
-    // white and translucent, a single hairline under it: the gallery shows through as you scroll
-    <header className={`${overlay ? "fixed inset-x-0" : "sticky"} top-0 z-40 border-b border-hairsoft bg-panel/80 backdrop-blur-xl backdrop-saturate-150`}>
+    <header className={`${overlay ? "fixed inset-x-0" : "sticky"} top-0 z-40 border-b border-hair/70 bg-bay/70 backdrop-blur-md`}>
       <div className="wrap relative flex h-[60px] items-center justify-between gap-2 sm:gap-4 lg:h-16">
         <Link href="/" className="-my-2 flex items-center py-2" aria-label={t("nav.home")}>
           <Brand />
@@ -33,15 +32,15 @@ export default async function SiteNav({ authed, overlay = false }: { authed: boo
           <div className="hidden items-center gap-5 lg:flex">
             {/* the three information pages sit in the bar where there is room for them; narrower, they are in the menu */}
             {info.map((l) => (
-              <Link key={l.href} href={l.href} className="hidden text-[14px] tracking-[-0.016em] text-fg/80 transition-colors hover:text-fg xl:block">{l.label}</Link>
+              <Link key={l.href} href={l.href} className="hidden text-[15px] font-medium text-mute transition-colors hover:text-fg xl:block">{l.label}</Link>
             ))}
             {authed ? (
-              <Link href={`${app}/dashboard`} className="btn-primary !h-9 !px-4 !text-[14px]">{t("nav.myCases")}</Link>
+              <Link href={`${app}/dashboard`} className="btn-primary !h-10 !px-5">{t("nav.myCases")}</Link>
             ) : (
               <>
-                <Link href="/contact" className="text-[14px] tracking-[-0.016em] text-fg/80 transition-colors hover:text-fg">{t("nav.contact")}</Link>
-                <Link href={`${app}/login`} className="text-[14px] font-medium tracking-[-0.016em] text-fg transition-colors hover:text-link">{t("nav.login")}</Link>
-                <Link href={`${app}/signup`} className="btn-primary !h-9 !px-4 !text-[14px]">{t("nav.start")}</Link>
+                <Link href="/contact" className="text-[15px] font-medium text-mute transition-colors hover:text-fg">{t("nav.contact")}</Link>
+                <Link href={`${app}/login`} className="text-[15px] font-medium text-fg transition-colors hover:text-ice">{t("nav.login")}</Link>
+                <Link href={`${app}/signup`} className="btn-primary !h-10 !px-5">{t("nav.start")}</Link>
               </>
             )}
           </div>

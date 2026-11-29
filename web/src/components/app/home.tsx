@@ -408,7 +408,7 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
   const COLS = "md:grid md:grid-cols-[minmax(170px,1fr)_240px_160px_20px] md:items-center md:gap-x-4 xl:grid-cols-[minmax(150px,1fr)_260px_220px_20px] xl:gap-x-6";
   return (
     <section aria-labelledby="open-title" className="sheet overflow-clip rounded-[28px] bg-panel" data-testid="home-open">
-      <div className={`border-b border-hair bg-panel px-5 pb-4 pt-5 md:px-7 ${COLS}`}>
+      <div className={`border-b border-hair bg-band px-5 pb-4 pt-5 md:px-7 ${COLS}`}>
         <h2 id="open-title" className="whitespace-nowrap font-display text-[19px] font-semibold leading-none tracking-tight text-fg">{t("tray.open")} <span className="num ml-1 font-mono text-[13px] font-medium text-mute">{total}</span></h2>
         <StepHeads className="mt-3 pr-8 text-[12px] font-medium text-mute md:mt-0 md:pr-0 md:text-[11.5px] md:[&>span]:[overflow-wrap:normal] xl:text-[12px]" />
       </div>
@@ -589,7 +589,7 @@ export default function Home({ name, counts, cases, busy = false, waiting = fals
       <div className={`mx-auto grid items-start gap-8 ${cred.complete ? "max-w-[1240px]" : "max-w-[760px]"}`}>
       <div className="min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-4">
-          <h1 className="display-3 text-[26px] text-fg [text-wrap:balance] lg:text-[34px]" data-testid="home-welcome">{t("tray.welcome", { name })}</h1>
+          <h1 className="display-3 text-[20px] text-fg [text-wrap:balance] lg:text-[24px]" data-testid="home-welcome">{t("tray.welcome", { name })}</h1>
           <div className="flex w-full min-w-0 flex-wrap items-center gap-3 sm:w-auto sm:flex-nowrap">
           <form
             role="search" className="flex w-full min-w-0 gap-2 sm:w-[320px]" data-testid="home-search"

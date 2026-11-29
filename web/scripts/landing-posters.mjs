@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 /**
- * Renders the landing page's five still frames (public/landing/gallery-{0..4}.jpg and -m.jpg) from the live 3D scene.
+ * Renders the landing page's five still frames (public/landing/bay-{0..4}.jpg and -m.jpg) from the live 3D scene.
  * They are what the page shows before the 3D has loaded, with reduced motion, or where WebGL is not available.
  * Run it again whenever the scene in src/components/landing/bay changes.
- * (public/landing/bay-2.jpg is not one of them: it is the night bay's frame that the account pages show as a negative.)
  *
  *   npm run dev            (in another terminal)
  *   node scripts/landing-posters.mjs [http://localhost:3000]
@@ -36,8 +35,8 @@ for (const { suffix, quality, ...ctxOpts } of SIZES) {
   for (let i = 0; i < STOPS.length; i++) {
     await page.evaluate((t) => new Promise((r) => { window.__setT(t); requestAnimationFrame(() => requestAnimationFrame(r)); }), STOPS[i]);
     await page.waitForTimeout(200);
-    await page.screenshot({ path: join(out, `gallery-${i}${suffix}.jpg`), type: "jpeg", quality });
-    console.log(`gallery-${i}${suffix}.jpg`);
+    await page.screenshot({ path: join(out, `bay-${i}${suffix}.jpg`), type: "jpeg", quality });
+    console.log(`bay-${i}${suffix}.jpg`);
   }
 }
 await browser.close();

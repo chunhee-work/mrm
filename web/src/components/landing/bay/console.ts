@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { clamp01, lerp, rng, seg, smooth } from "./math";
-import { AMBER, ICE, SCAN_BLUE, glow } from "./room";
+import { AMBER, ICE, glow } from "./room";
 import { CAPPED } from "./hdr";
 
 const RAD = Math.PI / 180;
@@ -115,15 +115,12 @@ function rr(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: num
 
 type FormState = { typed: number[]; ticked: number[]; closing: number };
 
-/** The claim form as one drawing. Rows, top to bottom: bonnet, left head lamp, grille, left wing, front bumper.
- *  `white`: drawn on a white card (the gallery): the pale lines are ink, the amber and green the pages' own. */
-function drawForm(g: CanvasRenderingContext2D, s: FormState, widths: number[][], white = false) {
-  const ice = (a: number) => (white ? `rgba(29,29,31,${(a * 0.7).toFixed(3)})` : `rgba(191,233,255,${a})`);
-  const AM = white ? [217, 119, 6] : [255, 176, 32];
-  const GR = white ? [8, 140, 88] : [61, 220, 151];
-  const amber = (a: number) => `rgba(${AM[0]},${AM[1]},${AM[2]},${a})`;
-  const go = (a: number) => `rgba(${GR[0]},${GR[1]},${GR[2]},${a})`;
-  const mixed = (k: number, a: number) => `rgba(${Math.round(lerp(AM[0], GR[0], k))},${Math.round(lerp(AM[1], GR[1], k))},${Math.round(lerp(AM[2], GR[2], k))},${a})`;
+/** The claim form as one drawing. Rows, top to bottom: bonnet, left head lamp, grille, left wing, front bumper. */
+function drawForm(g: CanvasRenderingContext2D, s: FormState, widths: number[][]) {
+  const ice = (a: number) => `rgba(191,233,255,${a})`;
+  const amber = (a: number) => `rgba(255,176,32,${a})`;
+  const go = (a: number) => `rgba(61,220,151,${a})`;
+  const mixed = (k: number, a: number) => `rgba(${Math.round(lerp(255, 61, k))},${Math.round(lerp(176, 220, k))},${Math.round(lerp(32, 151, k))},${a})`;
   const fill = (c: string) => { g.fillStyle = c; g.fill(); };
   const stroke = (c: string, w: number) => { g.strokeStyle = c; g.lineWidth = w; g.stroke(); };
   g.clearRect(0, 0, CW, CH);
@@ -158,7 +155,7 @@ function drawForm(g: CanvasRenderingContext2D, s: FormState, widths: number[][],
   g.lineTo(206, 366);
   g.bezierCurveTo(160, 366, 148, 330, 148, 275);
   g.bezierCurveTo(148, 220, 160, 184, 206, 184);
-  g.closePath(); fill(white ? "rgba(255,255,255,0.92)" : "rgba(8,14,20,0.85)"); stroke(ice(0.75), 2.5);
+  g.closePath(); fill("rgba(8,14,20,0.85)"); stroke(ice(0.75), 2.5);
   // glass: windscreen, roof, rear window
   g.beginPath(); g.moveTo(300, 204); g.quadraticCurveTo(280, 275, 300, 346); g.lineTo(338, 334); g.quadraticCurveTo(326, 275, 338, 216); g.closePath(); fill(ice(0.1)); stroke(ice(0.5), 1.5);
   rr(g, 346, 214, 170, 122, 16); stroke(ice(0.42), 1.5);
@@ -250,7 +247,7 @@ function drawForm(g: CanvasRenderingContext2D, s: FormState, widths: number[][],
   }
 }
 
-export function buildConsole(mobile: boolean, gltf: GLTF | null, casefile: THREE.Texture, hero: THREE.Texture, white = false): Console {
+export function buildConsole(mobile: boolean, gltf: GLTF | null, casefile: THREE.Texture, hero: THREE.Texture): Console {
   const group = new THREE.Group();
   group.position.set(-3.25, 0, -2.75);
   group.rotation.y = 0.5;
@@ -268,19 +265,10 @@ export function buildConsole(mobile: boolean, gltf: GLTF | null, casefile: THREE
       skin = m.material as THREE.MeshStandardMaterial;
       skin.envMapIntensity = 0.9;
       skin.emissive.setScalar(1);
-      if (white) {
-        // in the gallery the plinth is a white object like the room: no dark housing, its edge lines in the scan's blue
-        skin.map = null;
-        skin.color.setRGB(0.82, 0.82, 0.84);
-        skin.roughness = 0.42;
-        skin.metalness = 0.05;
-        skin.emissive.copy(SCAN_BLUE);
-        skin.needsUpdate = true;
-      }
     });
     group.add(gltf.scene);
   }
-  const slotLight = new THREE.PointLight(white ? SCAN_BLUE : ICE, 0.5, 2.2, 1.8);
+  const slotLight = new THREE.PointLight(ICE, 0.5, 2.2, 1.8);
   slotLight.position.set(0, 1.15, -0.2);
   group.add(slotLight);
 
@@ -322,7 +310,7 @@ export function buildConsole(mobile: boolean, gltf: GLTF | null, casefile: THREE
   const cardMat = keep(new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     transparent: true,
-    uniforms: { uMap: { value: casefile }, uHero: { value: hero }, uIce: { value: ICE.clone() }, uWhite: { value: white ? 1 : 0 } },
+    uniforms: { uMap: { value: casefile }, uHero: { value: hero }, uIce: { value: ICE.clone() } },
     vertexShader: `
       attribute float aCell; attribute float aSeed; attribute float aFade; attribute float aFlat; attribute vec2 aSoft;
       varying vec2 vUv; varying float vCell; varying float vSeed; varying float vFade; varying vec2 vSoft; varying vec3 vN; varying vec3 vV;
@@ -340,7 +328,7 @@ export function buildConsole(mobile: boolean, gltf: GLTF | null, casefile: THREE
         gl_Position = projectionMatrix * viewMatrix * w;
       }`,
     fragmentShader: `
-      uniform sampler2D uMap; uniform sampler2D uHero; uniform vec3 uIce; uniform float uWhite;
+      uniform sampler2D uMap; uniform sampler2D uHero; uniform vec3 uIce;
       varying vec2 vUv; varying float vCell; varying float vSeed; varying float vFade; varying vec2 vSoft; varying vec3 vN; varying vec3 vV;
       const vec3 PAPER = vec3(0.93, 0.95, 0.97);
       ${CAPPED}
@@ -394,8 +382,6 @@ export function buildConsole(mobile: boolean, gltf: GLTF | null, casefile: THREE
         vec3 h = normalize(v + normalize(vec3(-0.3, 1.0, -0.2)));
         float glint = pow(max(dot(n, h), 0.0), 60.0);
         vec3 lit = col * (0.2 + 0.5 * top + 0.22 * face) * vSoft.y + uIce * (0.06 * (1.0 - top) + 0.28 * glint) * vSoft.y;
-        // in the gallery a sheet is paper in daylight, and the far ones go pale into the white, not dark
-        if (uWhite > 0.5) lit = mix(vec3(1.15), col * (0.72 + 0.22 * top + 0.12 * face) + 0.12 * glint, vSoft.y);
         // a sheet out of focus has no hard edge either
         vec2 e = min(vUv, 1.0 - vUv);
         float w = max(blur * 1.6, 0.0012);
@@ -439,10 +425,10 @@ export function buildConsole(mobile: boolean, gltf: GLTF | null, casefile: THREE
   form.add(slab);
   const glassMat = keep(new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
-    uniforms: { uUp: { value: 0 }, uTime: { value: 0 }, uTint: { value: (LOOK >= 2 ? AMBER : ICE).clone() }, uWhite: { value: white ? 1 : 0 } },
+    uniforms: { uUp: { value: 0 }, uTime: { value: 0 }, uTint: { value: (LOOK >= 2 ? AMBER : ICE).clone() } },
     vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
     fragmentShader: `
-      uniform float uUp; uniform float uTime; uniform vec3 uTint; uniform float uWhite; varying vec2 vUv;
+      uniform float uUp; uniform float uTime; uniform vec3 uTint; varying vec2 vUv;
       ${CAPPED}
       void main(){
         vec2 p = vUv * vec2(${(FORM_W * 100).toFixed(1)}, ${(FORM_H * 100).toFixed(1)});
@@ -454,10 +440,7 @@ export function buildConsole(mobile: boolean, gltf: GLTF | null, casefile: THREE
         vec2 e = min(vUv, 1.0 - vUv) * vec2(${(FORM_W * 100).toFixed(1)}, ${(FORM_H * 100).toFixed(1)});
         float edge = 1.0 - smoothstep(0.0, 2.6, min(e.x, e.y));
         vec3 col = vec3(0.012, 0.02, 0.03) + uTint * (0.025 + 0.05 * dots + 0.05 * band + 0.12 * edge + 0.035 * vUv.y);
-        float a = 0.74 + 0.1 * edge;
-        // in the gallery: a white card of frosted glass, its dots a faint grey
-        if (uWhite > 0.5) { col = vec3(1.3) - vec3(0.12) * dots - vec3(0.03) * band; a = 0.92; }
-        gl_FragColor = capped(vec4(col, a * uUp));
+        gl_FragColor = capped(vec4(col, (0.74 + 0.1 * edge) * uUp));
       }`,
   }));
   const glass = new THREE.Mesh(keep(new THREE.PlaneGeometry(FORM_W, FORM_H)), glassMat);
@@ -473,7 +456,7 @@ export function buildConsole(mobile: boolean, gltf: GLTF | null, casefile: THREE
   const sheetTex = keep(new THREE.CanvasTexture(canvas));
   sheetTex.colorSpace = THREE.SRGBColorSpace;
   sheetTex.anisotropy = 4;
-  const sheetMat = keep(new THREE.MeshBasicMaterial({ map: sheetTex, color: glow(new THREE.Color(0xffffff), white ? 1 : 1.45), transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide, toneMapped: false }));
+  const sheetMat = keep(new THREE.MeshBasicMaterial({ map: sheetTex, color: glow(new THREE.Color(0xffffff), 1.45), transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide, toneMapped: false }));
   const sheet = new THREE.Mesh(keep(new THREE.PlaneGeometry(FORM_W, FORM_H)), sheetMat);
   sheet.position.set(0, -FORM_H / 2, 0);
   sheet.renderOrder = 21;
@@ -520,7 +503,7 @@ export function buildConsole(mobile: boolean, gltf: GLTF | null, casefile: THREE
   const hang = new THREE.Vector3();
   const eul = new THREE.Euler();
   const tint = new THREE.Color();
-  const GO_C = new THREE.Color(white ? 0x08744b : 0x3ddc97);
+  const GO_C = new THREE.Color(0x3ddc97);
 
   group.updateMatrixWorld(true);
   world.add(shades, cards);
@@ -599,7 +582,7 @@ export function buildConsole(mobile: boolean, gltf: GLTF | null, casefile: THREE
     // the slot: awake while the file is going in, steady afterwards
     const feeding = seg(t, FILE_OUT[0], FILE_OUT[0] + 0.03) * (1 - seg(t, FILE_OUT[1] - 0.005, FILE_OUT[1] + 0.025));
     const shimmer = 0.85 + 0.15 * Math.sin(time * 0.006);
-    if (skin) (skin as THREE.MeshStandardMaterial).emissiveIntensity = (1.3 + feeding * 3.4 * shimmer) * (white ? 0.45 : 1);
+    if (skin) (skin as THREE.MeshStandardMaterial).emissiveIntensity = 1.3 + feeding * 3.4 * shimmer;
     slotLight.intensity = 0.4 + feeding * 2.6;
 
     // ── glass form: opens for the keying; signed off, it rolls back up so the ending is clear
@@ -608,14 +591,14 @@ export function buildConsole(mobile: boolean, gltf: GLTF | null, casefile: THREE
     if (!form.visible) return;
     slab.scale.set(lerp(0.9, 1, up), Math.max(0.001, up), 1);
     const closing = seg(t, 0.83, 0.862); // signed off
-    tint.copy(white ? SCAN_BLUE : LOOK >= 2 ? AMBER : ICE).lerp(GO_C, closing);
+    tint.copy(LOOK >= 2 ? AMBER : ICE).lerp(GO_C, closing);
     glassMat.uniforms.uUp.value = up;
     glassMat.uniforms.uTime.value = time * 0.001;
     // amber glass goes muddy fast: the pane itself takes about half of the colour, the frame all of it
     glassMat.uniforms.uTint.value.copy(tint).multiplyScalar(LOOK >= 2 ? lerp(0.5, 1, closing) : 1);
-    frameMat.color.copy(tint).multiplyScalar(white ? 0.6 : 1.2);
-    frameMat.opacity = up * (white ? 0.5 : 1);
-    bracketMat.color.copy(tint).multiplyScalar(white ? 1 : 2);
+    frameMat.color.copy(tint).multiplyScalar(1.2);
+    frameMat.opacity = up;
+    bracketMat.color.copy(tint).multiplyScalar(2);
     bracketMat.opacity = up;
     sheetMat.opacity = seg(up, 0.55, 1);
     let key = closing.toFixed(2);
@@ -626,7 +609,7 @@ export function buildConsole(mobile: boolean, gltf: GLTF | null, casefile: THREE
       key += `|${state.typed[i].toFixed(2)}|${state.ticked[i].toFixed(1)}`;
     }
     state.closing = closing;
-    if (key !== drawn) { drawn = key; drawForm(g2, state, widths, white); sheetTex.needsUpdate = true; }
+    if (key !== drawn) { drawn = key; drawForm(g2, state, widths); sheetTex.needsUpdate = true; }
   }
 
   function rowAnchor(rIdx: number, out: THREE.Vector3) {

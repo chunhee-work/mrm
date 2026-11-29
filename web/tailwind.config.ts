@@ -28,6 +28,7 @@ export default {
         icetint: v("icetint"), // quiet fill
         onice: v("onice"), // text on a primary (ice) button
         link: v("link"), // inline links
+        band: v("band"), // heading strip inside a white card
         scan: v("scan"), // the scan light as a colour accent: progress, the lit edge of a panel
         amber: v("amber"), // damaged / needs attention / being keyed / error
         ambertint: v("ambertint"),

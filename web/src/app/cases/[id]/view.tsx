@@ -239,7 +239,7 @@ export default function CaseView({ c }: { c: CaseDetail }) {
   const Busy = () => <Working className="shrink-0 text-scan" />;
   const Next = () => (
     // A: one line of what is happening now, one line of what comes next, and the button when it is the user's turn
-    <div className={`flex flex-wrap items-center justify-between gap-4 border-b border-hair px-5 py-4 sm:px-8 ${yourTurn ? "bg-ambertint" : "bg-panel2"}`} role="status" data-testid="case-next">
+    <div className={`flex flex-wrap items-center justify-between gap-4 border-b border-hair px-5 py-4 sm:px-8 ${yourTurn ? "bg-ambertint" : "bg-band"}`} role="status" data-testid="case-next">
       <div className="flex min-w-0 items-start gap-3">
         <span className="mt-[3px]">{yourTurn ? <span aria-hidden="true" className="block h-[10px] w-[10px] rounded-full bg-amber" /> : Busy()}</span>
         <div className="min-w-0">
@@ -304,7 +304,7 @@ export default function CaseView({ c }: { c: CaseDetail }) {
         // what is missing and the button that sends it, once, right under the title (it used to be said four times on this page)
         MissingList()
       ) : later && nowKey ? Next() : (
-        <div className={`flex flex-wrap items-center justify-between gap-4 border-b border-hair px-5 py-4 sm:px-8 ${failed || pending ? "bg-ambertint" : working ? "bg-panel2" : ""}`} role={failed ? "alert" : "status"}>
+        <div className={`flex flex-wrap items-center justify-between gap-4 border-b border-hair px-5 py-4 sm:px-8 ${failed || pending ? "bg-ambertint" : working ? "bg-band" : ""}`} role={failed ? "alert" : "status"}>
           <div className="flex min-w-0 items-start gap-3">
             <span className="mt-[3px]">{Mark()}</span>
             <div className="min-w-0">

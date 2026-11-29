@@ -40,7 +40,7 @@ export default function LangSwitch() {
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen((v) => !v)}
-        className="relative flex h-9 min-w-[44px] items-center justify-center gap-1.5 rounded-full border border-hair2 bg-panel px-3 text-fg transition-colors before:absolute before:-inset-1 before:content-[''] hover:border-fg"
+        className="relative flex h-9 min-w-[44px] items-center justify-center gap-1.5 rounded-[var(--btn-r)] border border-hair2 bg-panel px-3 text-fg transition-colors before:absolute before:-inset-1 before:content-[''] hover:border-fg"
       >
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
           <circle cx="12" cy="12" r="9.25" />
