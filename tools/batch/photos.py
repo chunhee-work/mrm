@@ -76,7 +76,12 @@ def upload(b, plates):
             if k > len(names):
                 print(p, "more photos than the plan: some are there twice, delete the copies by hand (playbook 06)", flush=True); return None
             if k == len(names):
-                print(p, "already has every photo of the plan -> nothing to upload", flush=True); return k
+                bad = re.search(r"mismatch (\d+)", out or "")
+                if bad and int(bad.group(1)):  # the right count but not the plan's photos: never "nothing to upload" without a word
+                    print(p, "has as many photos as the plan but", bad.group(1), "do not match it: check by hand (playbook 06)", flush=True)
+                else:
+                    print(p, "already has every photo of the plan -> nothing to upload", flush=True)
+                return k
             if k == 0 and not zero_ok:  # photos were there (or were just sent): a 0 now is a page that loaded badly, never "upload from 0"
                 print(p, "the photo list reads 0 after photos were there or an upload ran (a logout cut it): NOT re-sent. If Merimen really has none, run again (a first read of 0 confirmed twice uploads from 0), else check by hand (playbook 06)", flush=True); return None
             tail = [str(i) for i in range(k, len(names))]
@@ -146,6 +151,8 @@ def upload(b, plates):
             print(p, "more photos than files: some are there twice, delete the copies by hand (same label + same size, playbook 06)", flush=True)
         elif f and int(f.group(1)) < int(f.group(2)):
             print(p, "photos still short: hand fix (playbook 06)", flush=True)
+        elif f and int((re.search(r"mismatch (\d+)", last or "") or [0, "0"])[1]):  # same count, but not the plan's photos in its order
+            print(p, "photo count is right but some do not match the plan: check by hand (playbook 06)", flush=True)
     par(one, plates)
     close_tabs_if_alone()
 

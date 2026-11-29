@@ -150,9 +150,9 @@ def inspect_at_of(workshop: dict) -> tuple[str, bool]:
 
 
 def odo_number(text: str) -> str:
-    """The FIRST number only, whole km: thousands marks only between 3-digit groups ("169,199", "169.199", "169 199"), decimals and anything
-    after the number dropped ("169199.5km", "169199 345.6" -> 169199; a trip figure is never glued on). '' when there is none (or 0)."""
-    m = re.search(r"\d{1,3}(?:[,. ]\d{3})+(?!\d)|\d+", text or "")
+    """The FIRST number only, whole km: thousands marks only between 3-digit groups ("169,199", "169.199"; a space is never one: "199 345.6" -> 199), decimals and anything
+    after the number dropped ("169199.5km" -> 169199; a trip figure is never glued on). '' when there is none (or 0)."""
+    m = re.search(r"\d{1,3}(?:[,.]\d{3})+(?!\d)|\d+", text or "")
     return re.sub(r"[^0-9]", "", m.group(0) if m else "").lstrip("0")
 
 
@@ -211,7 +211,8 @@ def _person(p: dict | None, today: date) -> dict:
     if not city and (addr or postcode):  # owner 2026-11-28: never stop on a missing city; the guess is said on the case
         city, state, guessed = guess_city(postcode=postcode, state=state, address=addr)
     elif city and not state:  # "21300 Kuala Terengganu" with no state: the town's own state (never another source's), said on the case
-        state = state_name(guess_city(postcode=postcode, state="", address=f"{city} {addr}")[1])
+        # the city alone first: a street named after another town ("Jalan Kuala Lumpur") never gives the state
+        state = state_name(guess_city(postcode="", state="", address=city)[1] or guess_city(postcode=postcode, state="", address=f"{city} {addr}")[1])
         guessed = "town" if state else ""
     pc_guessed = ""
     if not postcode and city:  # Merimen requires the postcode too: the town's main one, said on the case
