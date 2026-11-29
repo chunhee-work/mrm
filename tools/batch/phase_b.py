@@ -87,6 +87,7 @@ def main():
     before = {p: names(os.path.join(rep, f"final_{p}.json")) for p in plates}       # Phase A = the model's names
     PPF = os.environ.get("PHOTOPLAN") or os.path.join(H, "photoplan.json")
     oldplan = {p: json.load(open(PPF)).get(p, []) for p in plates}
+    fileplan = dict(oldplan)
     WORKER = os.environ.get("MRM_WORKER") == "1"
     if WORKER:
         # 2026-11-29 website worker: a run put back after a logout must compare Merimen with the plan from BEFORE this Phase B
@@ -110,6 +111,9 @@ def main():
                 o = [l for l in safe("chkorder.mjs", p, *I[p]).strip().splitlines() if " photos " in l][-1]; m = re.search(r"photos (\d+) plan (\d+) mismatch (\d+)", o)
                 os.environ.pop("LABELS_OUT", None)
                 have[p] = (int(m.group(1)), int(m.group(3))) if m else (0, 0)
+            if WORKER and m and int(m.group(1)) == int(m.group(2)) == len(fileplan[p]) > 0 and int(m.group(3)) == 0 and oldplan[p] != fileplan[p]:
+                # Merimen holds exactly the plan file (a hand fix, or a put-back whose relabel had finished): that is the old plan now
+                oldplan[p] = fileplan[p]; json.dump(oldplan[p], open(os.path.join(b, f"oldplan_{p}.json"), "w"))
     o = subprocess.run([sys.executable, ND, "final", rep, db, *plates], capture_output=True, text=True)
     print("1 final names:", (o.stdout + o.stderr).strip()[-400:])
     o = subprocess.run([sys.executable, ND, "plan", rep, b, *plates], capture_output=True, text=True)
