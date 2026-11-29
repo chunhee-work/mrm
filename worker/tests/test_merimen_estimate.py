@@ -320,10 +320,11 @@ def test_the_miscellaneous_tab_is_opened_before_the_paint_edit(browser):  # noqa
     ctx.close()
 
 
-RATES_HTML = SAVE_SPAN + """<input name=PARTDISCPC value=""><input name=SPCDISCPC value="">
+RATES_HTML = SAVE_SPAN + """<input name=PARTDISCPC value="" onblur="LSetRate(event)"><input name=SPCDISCPC value="">
 <a href="#" onclick="window.tab = 'labour'; return false;">Labour</a>
-<input name=LRPRATE value=""><input name=LMTRATE value=""><input name=LPNRATE value=""><input name=LPARATE value="">
-<script>for (const kv of JSON.parse(localStorage.getItem('R') || '[]')) { const [n, v] = kv.split('='); document.querySelector('[name=' + n + ']').value = v; }</script>"""
+<input name=LRPRATE value="" onblur="LSetRate(event)"><input name=LMTRATE value=""><input name=LPNRATE value=""><input name=LPARATE value="">
+<script>function LSetRate(ev) { return ev.target.name; }  // Merimen's handler reads the event: a direct onblur() call throws (NCH5773)
+for (const kv of JSON.parse(localStorage.getItem('R') || '[]')) { const [n, v] = kv.split('='); document.querySelector('[name=' + n + ']').value = v; }</script>"""
 RATES_GATE = ("const pd = document.querySelector('[name=PARTDISCPC]'); if (!pd.value) { document.body.insertAdjacentHTML('beforeend', "
               "'<div>Std Parts Discount (%) must be specified.</div>'); return; } "
               "localStorage.setItem('R', JSON.stringify([...document.querySelectorAll('[name$=DISCPC],[name$=RATE]')].map(e => e.name + '=' + e.value)));")
