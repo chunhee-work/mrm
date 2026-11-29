@@ -307,7 +307,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
     if re.search(rf"HEALABLE {re.escape(plate)}\b", out):  # every photo is in with the final names: only the order is off, and the
         # stop from _checks_b_photos says the next 完成 fixes it, so photos.py's "do not match ... check by hand" would mislead
         run.stops = [s for s in run.stops if not ("do not match" in s and "check by hand" in s)]
-    if not test and run.ok:
+    if not test and (run.ok or re.search(rf"HEALABLE {re.escape(plate)}\b", out)):  # the 完成-twice advice even beside other stops
         run.stops += _checks_b_photos(plate, out)
     if not run.ok:
         return run
