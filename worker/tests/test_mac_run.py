@@ -52,6 +52,8 @@ def _batch(tmp_path, ids=True):
     if ids:
         (b / "ids.txt").write_text("BNN6055 22549300 998877\n")
     (b / "phase_a_timing.json").write_text(json.dumps({"TOTAL": 222.0}))
+    (b / "report").mkdir()
+    (b / "report" / "final_BNN6055.json").write_text('[{"name": "Bonnet"}]')  # what phase_b.py's naming.py final writes
     return str(b)
 
 
@@ -110,7 +112,8 @@ def test_phase_b_runs_the_planner_then_apply_and_stops_when_no_plan(tmp_path):
     run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "12 parts, 3 labour, 0 manual"), runner=runner)
     assert run.ok and calls == ["phase_b.py", "apply_plan.py"] and any("Step 2 plan: 12 parts" in l for l in run.lines)
     calls.clear()
-    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (False, "the planning agent wrote no final plan"), runner=runner)
+    (tmp_path / "f").mkdir()
+    run = mac_run.phase_b(_batch(tmp_path / "f"), "BNN6055", planner=lambda *a, **k: (False, "the planning agent wrote no final plan"), runner=runner)
     assert not run.ok and calls == ["phase_b.py"] and "Step 2 plan not written" in run.stops[0]
     calls.clear()
     run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), test=True, runner=runner)
@@ -340,7 +343,7 @@ def test_a_put_back_phase_b_applies_the_same_plan_again_not_a_new_one(tmp_path, 
     (home / "mrm-bot" / "s2").mkdir(parents=True)
     monkeypatch.setenv("HOME", str(home))
     b = _batch(tmp_path)
-    os.makedirs(os.path.join(b, "report"))
+    os.makedirs(os.path.join(b, "report"), exist_ok=True)
     open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
     made = []
 
@@ -480,7 +483,7 @@ def test_apply_counts_must_show_the_steps_landed():
 
 def test_the_pair_rule_partner_counts_from_apply_json(tmp_path):
     b = _batch(tmp_path)
-    os.makedirs(os.path.join(b, "report"))
+    os.makedirs(os.path.join(b, "report"), exist_ok=True)
     open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
     s2 = os.path.join(os.environ["HOME"], "mrm-bot", "s2")
 
@@ -498,7 +501,7 @@ def test_a_select_parts_page_that_never_loaded_is_applied_again(tmp_path):
     def batch(name):
         (tmp_path / name).mkdir()
         b = _batch(tmp_path / name)
-        os.makedirs(os.path.join(b, "report"))
+        os.makedirs(os.path.join(b, "report"), exist_ok=True)
         open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
         return b
 
@@ -518,3 +521,10 @@ def test_a_select_parts_page_that_never_loaded_is_applied_again(tmp_path):
     assert "ticks the plan again" in run.stops[0]
     run = mac_run.phase_b(batch("e"), "BNN6055", planner=ok, runner=only_apply(B_OK.replace("est ['PDC filled=3", "est []\n  x ['PDC filled=3")))
     assert "add what is missing by hand" in run.stops[0]
+
+
+def test_no_final_names_never_starts_step2(tmp_path):
+    b = _batch(tmp_path)
+    os.remove(os.path.join(b, "report", "final_BNN6055.json"))
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: pytest.fail("no plan without names"), runner=lambda c, e, t: (0, B_OK))
+    assert not run.ok and "no final photo names" in run.stops[-1]

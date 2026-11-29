@@ -307,6 +307,9 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
         return run
     mark = os.path.join(batch, f"plan_made_{plate}.txt")
     names = _names_hash(batch, plate)
+    if not test and not names:  # every guard below is per names: without them a second plan would be ticked on top of the first
+        run.stops.append(f"{plate}: phase_b.py wrote no final photo names (report/final_{plate}.json): Step 2 not started")
+        return run
     live = os.path.join(os.path.expanduser("~/mrm-bot"), "s2", f"final_plan_{plate}.json")
     copy = os.path.join(batch, f"final_plan_{plate}.json")  # this case's own plan: ~/mrm-bot/s2 is keyed by plate only
     if not test and os.path.exists(copy) and names and _read(mark) == names:
@@ -381,7 +384,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
     unl_mark = os.path.join(batch, f"plan_unloaded_{plate}.txt")
     if unloaded and names and _read(unl_mark) == names:
         unloaded = False
-    elif unloaded and names:
+    elif unloaded and names and code == 0 and not applied.logged_out:  # a crash or a logout does not use up the one retry
         with open(unl_mark, "w", encoding="utf-8") as f:
             f.write(names)
     if done_branch is False and code != 0 and not applied.logged_out:
