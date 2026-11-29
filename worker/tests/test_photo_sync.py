@@ -593,3 +593,11 @@ def test_order_only_wrong_without_a_resend_is_not_called_a_resend():
     m._verify = compare_fake(m)
     rep = ps.phase_a({}, THREE, writes=True, merimen=m)
     assert rep.code == "hand_fix" and m.writes == ["upload:3:1"]
+
+
+def test_a_resent_photo_at_the_end_with_same_name_photos_elsewhere_goes_to_phase_b():
+    rs = rows((1, "a.jpg", "Front Bumper", None), (2, "b.jpg", "Front Bumper", None), (3, "c.jpg", "Bonnet", None), (4, "d.jpg", "Grille", None))
+    m = Fake(held=[], land=lambda plan: [p["name"] for p in plan if p["name"] != "Bonnet"] if len(plan) == 4 else [p["name"] for p in plan])
+    m._verify = compare_fake(m)
+    rep = ps.phase_a({}, rs, writes=True, merimen=m)
+    assert m.writes == ["upload:4:1", "upload:1:1"] and rep.ok and m.held.count("Bonnet") == 1

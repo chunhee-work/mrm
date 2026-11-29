@@ -340,7 +340,7 @@ def _upload(rep: PhotoReport, case: dict, plan: list[dict], merimen: MerimenPhot
         have = _settled(merimen, case)  # the check (and the next round) work only from a list that stopped moving
     check = _checked(merimen.verify(case, plan))
     if rep.phase == "A" and resent and check.get("count") == len(plan) and check.get("mismatch") and have \
-            and sorted(have) == sorted(p["name"] for p in plan) and len(set(have)) == len(have):
+            and sorted(have) == sorted(p["name"] for p in plan):
         # Phase A only: every photo is there once, only a re-sent one landed at the end; Phase B puts the order right (`heal`).
         # A Phase B upload has no later step to reorder it, so it stops for a person as before
         rep.note = "a dropped photo was sent again and sits at the end: Phase B fixes the order"

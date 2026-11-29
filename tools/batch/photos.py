@@ -41,8 +41,9 @@ def upload(b, plates):
             print(p, "already has", m.group(1), "photos -> skipped (FORCE=1 to upload anyway)", flush=True); return
         safe("uploadphotos.mjs", p, c, e, "0", "999", timeout=3600)
         # 2026-11-04: re-upload photos Merimen dropped (batch 9: SYG7166 #3, VFT4204 #4 #19 found by hand); Phase B relabel puts them in order
-        # 2026-11-29 (DCD4004: 7 photos up twice): never re-upload from a list that is still landing. Wait, read chkorder until two
-        # reads agree, and only then re-upload the MISSING positions of THAT read; a list that never settles stops for a hand fix
+        # 2026-11-29 (DCD4004: 7 photos up twice): ONE re-upload round, only from a chkorder read that two reads 10 s apart agree on,
+        # never from an empty read. A re-sent photo lands at the end, so a second round would read it as MISSING again and send it
+        # twice: whatever is still short after the one round is for a hand fix (playbook 06)
         def settled():
             last = None
             for _ in range(4):
@@ -52,17 +53,15 @@ def upload(b, plates):
                     return out
                 last = out
             return None
-        for _ in range(2):
-            out = settled()
-            if out is None:
-                print(p, "photo list still moving: NOT re-uploaded, check by hand (playbook 06)", flush=True)
-                break
-            m = re.search(r"MISSING ([\d,]+)", out)
-            if not m:
-                break
+        out = settled()
+        n = re.search(r"photos (\d+)", out or "")
+        m = re.search(r"MISSING ([\d,]+)", out or "")
+        if out is None or not n or n.group(1) == "0":
+            print(p, "photo list unreadable, empty or still moving: NOT re-uploaded, check by hand (playbook 06)", flush=True)
+        elif m:
             for i in m.group(1).split(","):
                 safe("uploadphotos.mjs", p, c, e, i, str(int(i) + 1), timeout=600)
-            print(p, "re-uploaded missing photos", m.group(1), flush=True)
+            print(p, "re-uploaded missing photos", m.group(1), "(once; anything still short = hand fix)", flush=True)
         print(p, safe("chkorder.mjs", p, c, e).strip().splitlines()[-1], flush=True)
     par(one, plates)
     close_tabs_if_alone()
