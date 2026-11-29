@@ -101,3 +101,90 @@ def test_transport_switch_and_default(monkeypatch):
     c = Config.from_env({"SCREENSHOT_RETENTION_DAYS": "30", "JOB_LEASE_SECONDS": "300", "WORKER_UI": "on"})
     assert (c.retention_days, c.lease_seconds, c.worker_ui) == (30, 300, True)
     assert Config.from_env({}).retention_days == 90
+
+
+def test_a_cut_off_or_broken_answer_is_a_database_error():
+    """egm r14: a body cut off mid-read or not JSON shows as DbError (a report line in the trial), never as a strange error that the
+    slot log would count as a code bug."""
+    import http.client
+
+    class Cut:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def __init__(self, body=None):
+            self.body = body
+
+        def read(self):
+            if self.body is None:
+                raise http.client.IncompleteRead(b"{")
+            return self.body
+
+    for answer in (Cut(), Cut(b"{not json")):
+        with pytest.raises(DbError):
+            HttpDb(URL, opener=lambda req, timeout, a=answer: a, sleep=lambda s: None).execute("SELECT 1")
+
+
+def test_tcp_errors_come_out_as_dberror_with_the_sqlstate(monkeypatch):
+    """psycopg reports subclass names (AdminShutdown on a Neon restart); the tcp transport turns every one into DbError."""
+    import sys
+    import types
+
+    fake = types.ModuleType("psycopg")
+
+    class Error(Exception):
+        sqlstate = None
+
+    class OperationalError(Error):
+        pass
+
+    class AdminShutdown(OperationalError):
+        sqlstate = "57P01"
+
+    fake.Error = Error
+
+    def connect(url, **kw):
+        raise AdminShutdown("terminating connection due to administrator command\nSSL connection closed")
+
+    fake.connect = connect
+    monkeypatch.setitem(sys.modules, "psycopg", fake)
+    db = TcpDb("postgresql://x")
+    for call in (lambda: db.execute("SELECT 1"), lambda: db.batch([("SELECT 1", ())])):
+        with pytest.raises(DbError) as e:
+            call()
+        assert e.value.code == "57P01" and str(e.value) == "terminating connection due to administrator command"
+
+
+def test_tcp_connect_has_timeouts_so_a_silent_neon_fails_fast(monkeypatch):
+    """A silent far end must fail in about a minute (DbError), not hang a main-loop pass until the kernel TCP timeout."""
+    import sys
+    import types
+
+    fake = types.ModuleType("psycopg")
+    fake.Error = type("Error", (Exception,), {})
+    seen = {}
+
+    class Conn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def execute(self, sql, params=()):
+            return types.SimpleNamespace(description=None)
+
+    def connect(url, **kw):
+        seen.update(kw)
+        return Conn()
+
+    fake.connect = connect
+    monkeypatch.setitem(sys.modules, "psycopg", fake)
+    TcpDb("postgresql://x").execute("SELECT 1")
+    assert seen["connect_timeout"] == 30
+    assert seen["keepalives"] == 1 and seen["keepalives_idle"] == 30
+    assert seen["keepalives_interval"] == 10 and seen["keepalives_count"] == 3
+    assert seen["tcp_user_timeout"] == 60000

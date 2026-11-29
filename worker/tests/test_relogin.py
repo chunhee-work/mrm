@@ -990,3 +990,19 @@ def test_a_put_back_logs_which_kind(tmp_path, capsys, page, word):
     out, _, _ = go(tmp_path, TryRepo(), page)
     assert out == "put_back"
     assert word in capsys.readouterr().err
+
+
+def test_the_one_slot_loop_prints_slow_claim_too(tmp_path, monkeypatch, capsys):
+    """The new claim runs from the 1-slot deploy on, before step 3 measures it: a slow one shows at 1 slot too (egm r29)."""
+    monkeypatch.setattr(loop, "sync_sessions", lambda *a, **k: None)
+    monkeypatch.setattr(loop, "SLOW_CLAIM_S", -1.0)
+
+    class R:
+        def __getattr__(self, name):
+            return lambda *a, **k: [] if name == "followup_cases" else None
+
+    loop.tick(cfg(tmp_path), R(), launch=None, inspect=None, namer=None, driver=None, download=None, fetch_page=None, master=b"k", relogin_fetch=lambda *a: {})
+    assert "slow claim " in capsys.readouterr().err
+    monkeypatch.setattr(loop, "SLOW_CLAIM_S", 60.0)
+    loop.tick(cfg(tmp_path), R(), launch=None, inspect=None, namer=None, driver=None, download=None, fetch_page=None, master=b"k", relogin_fetch=lambda *a: {})
+    assert "slow claim" not in capsys.readouterr().err

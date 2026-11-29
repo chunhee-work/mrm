@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import time
@@ -114,7 +115,7 @@ class HttpDb:
                     self._sleep(0.5 * (n + 1))
                     continue
                 raise DbError(str(detail.get("message") or f"http {e.code}"), detail.get("code")) from None
-            except (urllib.error.URLError, TimeoutError, OSError):
+            except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException, ValueError):  # also a cut-off or broken body
                 if n + 1 < attempts:
                     self._sleep(0.5 * (n + 1))
                     continue
@@ -143,7 +144,14 @@ class HttpDb:
         return [self._rows(r) for r in res.get("results") or []]
 
 
+TCP_OPTS = dict(connect_timeout=30, keepalives=1, keepalives_idle=30, keepalives_interval=10,
+                keepalives_count=3, tcp_user_timeout=60000)
+
+
 class TcpDb:
+    """psycopg errors come out as DbError (short message + SQLSTATE), like the HTTP transport, so a log line or
+    a caller sees one name for a database failure: psycopg names subclasses (AdminShutdown, QueryCanceled, ...)."""
+
     def __init__(self, url: str):
         if not url:
             raise RuntimeError("DATABASE_URL is not set")
@@ -152,21 +160,42 @@ class TcpDb:
     def _conn(self):
         import psycopg
 
-        return psycopg.connect(self.url)
+        # A silent far end fails in about a minute (as DbError) instead of hanging a pass until the kernel's
+        # TCP timeout (2 h+): at slots > 1 the slot threads keep the heartbeat fresh, so a hung main loop would hide.
+        return psycopg.connect(self.url, **TCP_OPTS)
+
+    @staticmethod
+    def _wrap(e: Exception) -> DbError:
+        text = (str(e).strip().splitlines() or [type(e).__name__])[0]
+        return DbError(text, getattr(e, "sqlstate", None))
+
+    def _run(self, fn):
+        import psycopg
+
+        try:
+            return fn()
+        except psycopg.Error as e:
+            raise self._wrap(e) from None
 
     def execute(self, sql: str, params=()) -> list[tuple]:
-        with self._conn() as conn:
-            cur = conn.execute(sql, params)
-            return cur.fetchall() if cur.description else []
+        def go():
+            with self._conn() as conn:
+                cur = conn.execute(sql, params)
+                return cur.fetchall() if cur.description else []
+
+        return self._run(go)
 
     def batch(self, statements: list[tuple[str, object]]) -> list[list[tuple]]:
-        out: list[list[tuple]] = []
-        with self._conn() as conn:
-            with conn.transaction():
-                for sql, params in statements:
-                    cur = conn.execute(sql, params)
-                    out.append(cur.fetchall() if cur.description else [])
-        return out
+        def go():
+            out: list[list[tuple]] = []
+            with self._conn() as conn:
+                with conn.transaction():
+                    for sql, params in statements:
+                        cur = conn.execute(sql, params)
+                        out.append(cur.fetchall() if cur.description else [])
+            return out
+
+        return self._run(go)
 
 
 def make_db(url: str, transport: str = "http"):
