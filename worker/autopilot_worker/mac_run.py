@@ -257,7 +257,7 @@ def phase_a(batch: str, plate: str, *, account: str = "TC0607", test: bool = Fal
 
 
 def _norm_row(t: str) -> str:
-    return re.sub(r"\s+", " ", str(t or "")).strip().lower()[:45]
+    return re.sub(r"\s+", " ", str(t or "")).strip()[:45].strip().lower()  # rows.mjs cuts at 45 (a cut can end in a space)
 
 
 def _apply_clean(plate: str, out: str, plan: dict | None = None, rows: list | None = None) -> bool:
@@ -361,9 +361,15 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
             rows_now = json.load(open(rows_f, encoding="utf-8")) if os.path.getmtime(rows_f) >= t_apply else None
         except (OSError, ValueError):
             rows_now = None
+        try:  # what tickall really got: apply_plan.py's pair rule (Perodua) adds partner parts to CP in apply_<P>.json, not to the plan
+            af = os.path.join(os.path.expanduser("~/mrm-bot"), "s2", f"apply_{plate}.json")
+            if plan_now is not None and os.path.getmtime(af) >= t_apply:
+                plan_now = {**plan_now, "CP": json.load(open(af, encoding="utf-8")).get("CP") or []}
+        except (OSError, ValueError, AttributeError):
+            pass
         clean = plan_now is not None and _apply_clean(plate, out, plan_now, rows_now)
     if done_branch is False and code == 0 and not applied.logged_out and not clean:
-        applied.stops.append(f"{plate}: Step 2 did not fully land in Merimen (ticks, manual rows or PDC): check the estimate, then press 完成 again")
+        applied.stops.append(f"{plate}: Step 2 did not fully land in Merimen (ticks, manual rows or PDC): check the estimate, then press 完成 again (the whole plan is ticked again then: a part you unticked comes back)")
     if done_branch is False and os.environ.get("FINISH", "1") != "1":
         applied.stops.append(f"{plate}: FINISH=0: the final auto-fix and checks did not run, check the estimate by hand")
     if names and code == 0 and not applied.logged_out and clean and done_branch is False:

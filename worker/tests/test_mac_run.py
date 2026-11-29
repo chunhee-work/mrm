@@ -474,5 +474,23 @@ def test_apply_counts_must_show_the_steps_landed():
     assert not mac_run._apply_clean("BNN6055", B_OK, plan, None)
     # a second apply: everything already ticked (only the found part boxes count); a plan with no part at all fills no PDC
     assert mac_run._apply_clean("BNN6055", B_OK.replace("ticked 3|1|1|0", "ticked 3|0|0|0"), plan, rows)
+    long = "Bumper Front Lower Grille Moulding Chrome LH and RH"  # its 45th character is a space: rows.mjs keeps "...LH"
+    assert mac_run._apply_clean("BNN6055", B_OK, {"CP": ["a", "b", "c"], "manual": [["130", long, "1"]]}, [[long[:44], "1", "1", ""]])
     labour = B_OK.replace("ticked 3|1|1|0", "ticked 0|0|0|0").replace("PDC filled=3", "PDC filled=0")
     assert mac_run._apply_clean("BNN6055", labour, {"CP": [], "N": ["x"]}, None)
+
+
+def test_the_pair_rule_partner_counts_from_apply_json(tmp_path):
+    b = _batch(tmp_path)
+    os.makedirs(os.path.join(b, "report"))
+    open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+    s2 = os.path.join(os.environ["HOME"], "mrm-bot", "s2")
+
+    def runner(cmd, env, t):
+        if "apply_plan" in " ".join(cmd):  # apply_plan.py's pair rule added a fourth part to what tickall got
+            open(os.path.join(s2, "apply_BNN6055.json"), "w").write(json.dumps({"CP": ["a", "b", "c", "d"]}))
+            return 0, B_OK.replace("ticked 3|1|1|0", "ticked 4|1|1|0")
+        return 0, B_OK
+
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=runner)
+    assert run.ok and os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
