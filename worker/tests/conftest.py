@@ -35,6 +35,7 @@ def _fresh_login_seen():
         case_guard._ON_USE[0] = None
         main_mod._job_tabs.pages = []
         pool._CURRENT.job = None
+        loop._launched.clear()
 
     _slots_state()
     login_seen.reset()
