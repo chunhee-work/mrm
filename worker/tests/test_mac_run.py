@@ -406,6 +406,8 @@ def test_phase_a_takes_only_the_worklist_row_new_since_its_own_submit(tmp_path, 
         spec.loader.exec_module(pa)
     except Exception as e:  # noqa: BLE001  (needs the scripts' own imports)
         pytest.skip(f"phase_a.py does not import here: {e}")
+    tmp_path = tmp_path / "c1"
+    tmp_path.mkdir()
     monkeypatch.setattr(sys, "argv", ["phase_a.py", str(tmp_path), "BNN6055"])
     wl = "BNN6055 111 9001\nVGL7278 222 9002\n"
     rows = pa.wl_rows(wl)
@@ -419,3 +421,11 @@ def test_phase_a_takes_only_the_worklist_row_new_since_its_own_submit(tmp_path, 
     json.dump({"before": ["111"]}, open(tmp_path / "create_submitted_BNN6055", "w"))
     pa.submit_result("BNN6055", ["BNN6055: ws=clicked => dsp_clmreg caseid=? MSG=bad", "BNN6055: retry => dsp_estmain caseid=444"])
     assert pa.new_rows("BNN6055", pa.wl_rows("BNN6055 333 9003\n" + wl)) == ["444"]  # the printed id, not any new row
+    # another website case's batch of the plate: its case is never ours, and its open submit makes a new row ambiguous
+    json.dump({"before": ["111"]}, open(tmp_path / "create_submitted_BNN6055", "w"))
+    other = tmp_path.parent / "c2"
+    other.mkdir()
+    (other / "ids.txt").write_text("BNN6055 333 9003\n")
+    assert pa.new_rows("BNN6055", pa.wl_rows("BNN6055 333 9003\n" + wl)) == []
+    json.dump({"before": []}, open(other / "create_submitted_BNN6055", "w"))
+    assert pa.new_rows("BNN6055", pa.wl_rows("BNN6055 666 9006\n" + wl)) == ["666", "?"]

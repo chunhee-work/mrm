@@ -44,7 +44,20 @@ def new_rows(p, rows):
     if isinstance(m, list): m = {"before": m}
     if m.get("made"): return [m["made"]]
     before = set(m.get("before") or [])
-    return [c for c in rows.get(p, {}) if c not in before]
+    # another website case's batch (same root folder) owns its case ids: never one of ours. A batch there that also submitted this
+    # plate with no known result makes a new row ambiguous ("?" -> two rows -> a person checks)
+    root = os.path.dirname(os.path.abspath(sys.argv[1])); own = os.path.basename(os.path.abspath(sys.argv[1])); others, open_ = set(), False
+    for d in os.listdir(root):
+        if d == own or not os.path.isdir(os.path.join(root, d)): continue
+        try: others |= {c for c, _ in ids(os.path.join(root, d, "ids.txt")).values()}
+        except (OSError, ValueError): pass
+        try:
+            o = json.load(open(os.path.join(root, d, f"create_submitted_{p}")))
+            if isinstance(o, dict) and o.get("made"): others.add(o["made"])
+            else: open_ = True
+        except (OSError, ValueError): pass
+    new = [c for c in rows.get(p, {}) if c not in before and c not in others]
+    return new + ["?"] if new and open_ else new
 
 
 def submit_result(p, lines):
@@ -123,6 +136,8 @@ def main():
         except Exception as e:
             return "Jev option check skipped: %s" % str(e)[:80]
 
+    made_ids = ids(os.path.join(b, "ids.txt")) if os.path.exists(os.path.join(b, "ids.txt")) else {}
+
     @step("1 model variant")
     def s1():
         meta = {}
@@ -138,6 +153,8 @@ def main():
                 # owner 2026-11-29 (website worker only, playbook 12 rule 9): an UNSURE model is never a stop; the closest option of the
                 # family is taken and said - but never over a model already chosen for this case (the Mac keeps its hand-set value)
                 chosen = res["pick"] or (res.get("closest") if WORKER and not v.get("modelValue") else None)
+                if WORKER and v.get("modelValue") and p in made_ids:   # the case exists with this model: the batch keeps it
+                    chosen = None
                 if chosen:
                     v["modelValue"] = chosen
                     if not res["pick"]:
@@ -244,6 +261,8 @@ def main():
                 new = None if p in I or TEST else new_rows(p, wl_rows(wl))
                 if new and len(new) == 1 and new[0] in wl_rows(wl).get(p, {}):
                     I[p] = (new[0], wl_rows(wl)[p][new[0]])
+                    m = json.load(open(_mark(p))); m = m if isinstance(m, dict) else {"before": m}
+                    m["made"] = new[0]; json.dump(m, open(_mark(p), "w"))   # settled: other batches of the plate now see it as ours
         else:
             for l in wl.splitlines():
                 x = l.split()
@@ -252,6 +271,10 @@ def main():
         if not (WORKER and TEST):   # a worker TEST run never leaves ids for a later live run to trust
             open(os.path.join(b, "ids.txt"), "w").write("".join(f"{p} {c} {e}\n" for p, (c, e) in I.items()))
         miss = [p for p in plates if p not in I]
+        for p in miss if WORKER and not TEST else []:
+            n = new_rows(p, {})
+            if n and len(n) == 1:
+                print(f"   STOP: {p} case {n[0]} was made by this batch but is not in the worklist: put its ids in ids.txt by hand (playbook 02)")
         if miss:
             print("   not in the worklist (create failed?):", miss)
         return I

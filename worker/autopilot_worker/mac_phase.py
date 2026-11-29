@@ -141,6 +141,14 @@ def _keep_model(batch: str, plate: str, data: dict) -> dict:
     return data
 
 
+def _ids_file(path: str) -> set[str]:
+    """The plates ids.txt holds a case for (an empty file, written by a run whose create made nothing, holds none)."""
+    try:
+        return {ln.split()[0] for ln in open(path, encoding="utf-8") if len(ln.split()) == 3}
+    except OSError:
+        return set()
+
+
 def build(case: dict, *, driver, lock: bool, base: str | None = None, need_docs: bool = False) -> str:
     """Write the case's batch folder; returns its path. Raises SpecError like the worker's own create step, PhotoUnreadable for a
     photo or PDF that did not read, NoDocuments (need_docs: Phase A uploads them) for a case with no PDF."""
@@ -151,7 +159,7 @@ def build(case: dict, *, driver, lock: bool, base: str | None = None, need_docs:
     ws = _workshop(driver, lock)
     data = mac_batch.data_json(case, profile=prof, workshop=ws or {}, photo_names=names, extras=_extras(driver, case))
     b = os.path.join(base or root(), str(case["id"]))
-    if case.get("merimen_caseid") or os.path.exists(os.path.join(b, "ids.txt")):  # after the create only: before it, s1 picks the model again (the RC may have been replaced)
+    if case.get("merimen_caseid") or plate in _ids_file(os.path.join(b, "ids.txt")):  # after the create only: before it, s1 picks the model again (the RC may have been replaced)
         data = _keep_model(b, plate, data)
     fetch = getattr(driver, "fetch_bytes", None)
     files = [(f.get("name") or "", _bytes(f, "url", fetch)) for f in case.get("files") or [] if str(f.get("name") or "").lower().endswith(".pdf")]
