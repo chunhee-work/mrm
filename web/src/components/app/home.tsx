@@ -123,7 +123,11 @@ function ActIcon({ icon, white = false }: { icon: "retry" | "upload" | "photo" |
  */
 function ActButton({ r, onHere }: { r: CaseRow; onHere: () => void }) {
   const a = useAct()(r);
-  if (a.kind === null) return <span className="pointer-events-none flex min-w-0 items-center gap-2 text-[14px] text-mute">{a.busy ? <Working className="shrink-0 text-scan" /> : <span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" />}<span className="truncate">{a.say}</span></span>;
+  // owner 2026-11-29: while the worker is on the case the dot glows, so the user sees it is working
+  const live = systemBusy(r) && !wsTurn(r);
+  if (a.kind === null) return <span className="pointer-events-none flex min-w-0 items-center gap-2 text-[14px] text-mute" data-live={live || undefined}>{a.busy ? <Working className="shrink-0 text-scan" /> : live ? (
+    <span aria-hidden="true" className="relative flex h-[9px] w-[9px] shrink-0"><span className="absolute inline-flex h-full w-full rounded-full bg-go opacity-60 motion-safe:animate-ping" /><span className="relative inline-flex h-[9px] w-[9px] rounded-full bg-go" /></span>
+  ) : <span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" />}<span className="truncate">{a.say}</span></span>;
   // owner 2026-11-28: "CTA button more bigger and more like CTA button ... the whole middle": a solid button across the line
   const look = a.tone === "red"
     ? "bg-[#b91c1c] text-white shadow-[0_6px_16px_-6px_rgba(185,28,28,0.55)] hover:bg-[#991b1b]"
