@@ -194,7 +194,7 @@
   .card { @apply rounded-[28px] bg-panel p-7; }
 
   /* ── the white working set: what a dark room does with light, a white page does with shadow ── */
-  .theme-light .scan-edge { height: 2px; box-shadow: none; }
+  .theme-light .scan-edge { display: none; } /* brand guide: no glow lines on white */
   .theme-light .reg-rule { background: theme(colors.hair); }
   .theme-light .sheet { box-shadow: none; }
   .theme-light .menu { box-shadow: 0 0 0 1px rgb(230 230 232), 0 12px 32px -12px rgb(0 0 0 / 0.12); }
