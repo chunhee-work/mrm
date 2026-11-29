@@ -3,6 +3,7 @@ import type { Config } from "tailwindcss";
 /** A colour token: an "r g b" triplet in a CSS variable, so opacity modifiers keep working. */
 const v = (name: string) => `rgb(var(--c-${name}) / <alpha-value>)`;
 
+const sf = (cut: string) => ["-apple-system", "BlinkMacSystemFont", `"SF Pro ${cut}"`, "var(--font-inter)", "system-ui", '"Helvetica Neue"', "Arial"];
 const cjk = ['"PingFang SC"', '"Noto Sans SC"', '"Microsoft YaHei"'];
 
 export default {
@@ -25,6 +26,8 @@ export default {
         ice: v("ice"), // primary buttons, links, focus (the scan light at night, ink on white)
         icehi: v("icehi"), // a primary button under the pointer
         icetint: v("icetint"), // quiet fill
+        onice: v("onice"), // text on a primary (ice) button
+        link: v("link"), // inline links
         scan: v("scan"), // the scan light as a colour accent: progress, the lit edge of a panel
         amber: v("amber"), // damaged / needs attention / being keyed / error
         ambertint: v("ambertint"),
@@ -32,11 +35,13 @@ export default {
         gotint: v("gotint"),
       },
       fontFamily: {
-        display: ["var(--font-display)", ...cjk, "system-ui", "sans-serif"],
+        // Brand guide: SF Pro, shown through the system stack (it may not be shipped as a web font);
+        // other devices fall back to Helvetica Neue / Arial. Chinese falls back to system CJK fonts.
+        display: [...sf("Display"), ...cjk, "sans-serif"],
         // the wordmark's own typeface, for the landing page's big lettering
         brand: ["var(--font-brand)", ...cjk, "system-ui", "sans-serif"],
-        sans: ["var(--font-sans)", ...cjk, "system-ui", "sans-serif"],
-        mono: ["var(--font-mono)", ...cjk, "ui-monospace", "monospace"],
+        sans: [...sf("Text"), ...cjk, "sans-serif"],
+        mono: ["ui-monospace", '"SF Mono"', "SFMono-Regular", "Menlo", "Consolas", ...cjk, "monospace"],
       },
       maxWidth: { sheet: "1320px" },
     },

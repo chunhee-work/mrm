@@ -4,7 +4,7 @@ import { GUIDE, type GuideCopy } from "@/lib/guide-copy";
 import { Bin, Chevron, Photo, Tick, Upload } from "@/components/app/marks";
 
 type Dot = "go" | "wait" | "fail" | "later";
-const DOT: Record<Dot, string> = { go: "bg-go text-bay", wait: "bg-amber text-bay", fail: "bg-[#dc2626] text-white", later: "border border-dashed border-mute bg-panel text-mute" };
+const DOT: Record<Dot, string> = { go: "bg-go text-onice", wait: "bg-amber text-onice", fail: "bg-[#dc2626] text-white", later: "border border-dashed border-mute bg-panel text-mute" };
 
 /** A small step bar, the same colours as the real one: green tick = done, amber = waits for you, red ! = failed, grey = later. */
 function Bar({ dots, labels }: { dots: Dot[]; labels?: string[] }) {
@@ -64,7 +64,7 @@ function Art({ id, c }: { id: "setup" | "docs" | "photos" | "merimen" | "done"; 
             </div>
           ))}
         </div>
-        <div className="flex items-center justify-between text-[12.5px] text-mute"><span>{d.checkNames}</span><span className="rounded-[3px] bg-fg px-3 py-1 text-[12.5px] font-semibold text-bay">{d.doneBtn}</span></div>
+        <div className="flex items-center justify-between text-[12.5px] text-mute"><span>{d.checkNames}</span><span className="rounded-[3px] bg-fg px-3 py-1 text-[12.5px] font-semibold text-onice">{d.doneBtn}</span></div>
       </div>
     );
   }
@@ -73,7 +73,7 @@ function Art({ id, c }: { id: "setup" | "docs" | "photos" | "merimen" | "done"; 
       <div className="grid gap-1.5 text-[13px]" aria-hidden="true">
         {[d.signIn, d.parts, d.upload].map((s, i) => (
           <div key={s} className="flex items-center gap-2 rounded-[4px] border border-hair2 bg-bay px-3 py-2">
-            <span className={`flex h-5 w-5 items-center justify-center rounded-full ${i < 2 ? "bg-go text-bay" : "border border-dashed border-mute text-mute"}`}>{i < 2 ? <Tick className="h-3 w-3" /> : <span className="text-[10px]">…</span>}</span>
+            <span className={`flex h-5 w-5 items-center justify-center rounded-full ${i < 2 ? "bg-go text-onice" : "border border-dashed border-mute text-mute"}`}>{i < 2 ? <Tick className="h-3 w-3" /> : <span className="text-[10px]">…</span>}</span>
             {s}
           </div>
         ))}
@@ -82,7 +82,7 @@ function Art({ id, c }: { id: "setup" | "docs" | "photos" | "merimen" | "done"; 
   }
   return (
     <div className="flex flex-col items-center gap-2 py-3" aria-hidden="true">
-      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-go text-bay"><Tick className="h-6 w-6" /></span>
+      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-go text-onice"><Tick className="h-6 w-6" /></span>
       <span className="text-[14px] font-semibold text-fg">{d.finished}</span>
     </div>
   );

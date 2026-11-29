@@ -23,7 +23,7 @@ function sizeOf(n: number) {
 }
 
 const TAG: Record<Kind, string> = {
-  bundle_zip: "border-ice bg-ice text-bay",
+  bundle_zip: "border-ice bg-ice text-onice",
   pdf: "border-ice text-ice",
   photo: "border-hair text-mute",
 };

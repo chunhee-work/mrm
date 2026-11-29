@@ -25,12 +25,12 @@ export type CardActions = {
 function Mark({ p, t }: { p: Photo; t: PT }) {
   const base = "inline-flex h-6 items-center rounded-[2px] px-2 font-mono text-[11.5px] font-semibold leading-none tracking-wide";
   if (isNaming(p)) return <span className={`${base} bg-bay/85 text-mute motion-safe:animate-pulse`}>{t("namingOne")}</span>;
-  if (isEdited(p)) return <span className={`${base} bg-ice text-bay`}>{t("edited")}</span>;
-  if (needsName(p)) return <span className={`${base} bg-amber text-bay`}>{p.state === "failed" ? t("failedOne") : "?"}</span>;
+  if (isEdited(p)) return <span className={`${base} bg-ice text-onice`}>{t("edited")}</span>;
+  if (needsName(p)) return <span className={`${base} bg-amber text-onice`}>{p.state === "failed" ? t("failedOne") : "?"}</span>;
   if (isFixed(p)) return <span className={`${base} border border-ice/70 bg-bay/85 uppercase text-ice`}>{t("fixed")}</span>;
   const pct = `${Math.round((p.confidence ?? 0) * 100)}%`;
   return isLow(p)
-    ? <span className={`${base} bg-amber text-bay`}>{pct}</span>
+    ? <span className={`${base} bg-amber text-onice`}>{pct}</span>
     : <span className={`${base} bg-bay/85 text-go`}>{pct}</span>;
 }
 
@@ -90,8 +90,8 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
           onClick={(e) => { e.stopPropagation(); a.openMove(p.id); }}
           className="group absolute left-0 top-0 flex h-11 min-w-11 items-start justify-start p-2"
         >
-          <span className="inline-flex h-6 items-center rounded-[2px] bg-bay/85 px-2 font-mono text-[11.5px] font-semibold leading-none text-fg transition-colors group-hover:bg-ice group-hover:text-bay">
-            {n}<span className="text-mute group-hover:text-bay">/{total}</span>
+          <span className="inline-flex h-6 items-center rounded-[2px] bg-bay/85 px-2 font-mono text-[11.5px] font-semibold leading-none text-fg transition-colors group-hover:bg-ice group-hover:text-onice">
+            {n}<span className="text-mute group-hover:text-onice">/{total}</span>
           </span>
         </button>
         <span className="absolute right-2 top-2"><Mark p={p} t={t} /></span>

@@ -37,7 +37,7 @@ export default async function WipePage({ searchParams }: { searchParams: Sp }) {
         <Card title="Which user?" info="White out = empty the account but keep the user's sign-in. Empties: the saved Merimen username and password, manager, adjuster, workshops, every case with its files and photos, and the Merimen connection data. The account itself stays: email, password, sign-in and credit balance. This cannot be undone.">
           <form method="GET" className="flex gap-2">
             <input name="email" type="email" required defaultValue={email} placeholder="user@example.com" aria-label="User email" className="h-10 min-w-0 flex-1 rounded-[3px] border border-hair bg-panel px-3 text-[15px]" />
-            <button type="submit" className="h-10 rounded-[3px] bg-ice px-4 text-[14px] font-medium text-bay">Check</button>
+            <button type="submit" className="h-10 rounded-[3px] bg-ice px-4 text-[14px] font-medium text-onice">Check</button>
           </form>
         </Card>
         {email && p && !p.ok ? <p role="alert" className="rounded-[4px] border border-amber bg-ambertint p-3 text-[14px] text-fg">{WHY[p.reason]}</p> : null}
@@ -54,7 +54,7 @@ export default async function WipePage({ searchParams }: { searchParams: Sp }) {
               <input type="hidden" name="email" value={p.email} />
               <label className="text-[14px] font-medium" htmlFor="confirm">Type <span className="num">{p.email}</span> again (not case-sensitive) to white out this account</label>
               <input id="confirm" name="confirm" type="email" required autoComplete="off" placeholder={p.email} className="h-10 rounded-[3px] border border-hair bg-panel px-3 text-[15px]" />
-              <button type="submit" className="h-11 rounded-[3px] bg-amber px-4 text-[15px] font-semibold text-bay">White out, no undo</button>
+              <button type="submit" className="h-11 rounded-[3px] bg-amber px-4 text-[15px] font-semibold text-onice">White out, no undo</button>
             </form>
           </Card>
         ) : null}

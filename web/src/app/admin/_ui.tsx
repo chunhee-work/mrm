@@ -113,7 +113,7 @@ export async function Shell({ current, scope, title, back, children }: { current
         <nav aria-label="Admin" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-7 border-t border-hair bg-panel pb-[env(safe-area-inset-bottom)] lg:static lg:mt-2 lg:block lg:border-t-0 lg:px-3">
           {NAV.map(([slug, label, Icon]) => (
             <Link key={slug} href={href(slug)} aria-current={current === slug ? "page" : undefined}
-              className={`flex flex-col items-center gap-1 py-2 text-[11px] font-medium lg:mb-0.5 lg:h-11 lg:flex-row lg:gap-3 lg:rounded-[3px] lg:px-3 lg:py-0 lg:text-[15px] ${current === slug ? "text-ice lg:bg-ice lg:text-bay" : "text-mute hover:text-fg lg:hover:bg-panel2"}`}>
+              className={`flex flex-col items-center gap-1 py-2 text-[11px] font-medium lg:mb-0.5 lg:h-11 lg:flex-row lg:gap-3 lg:rounded-[3px] lg:px-3 lg:py-0 lg:text-[15px] ${current === slug ? "text-ice lg:bg-ice lg:text-onice" : "text-mute hover:text-fg lg:hover:bg-panel2"}`}>
               <Icon />{label}
             </Link>
           ))}

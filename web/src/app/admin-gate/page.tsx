@@ -20,7 +20,7 @@ export default async function Gate({ searchParams }: { searchParams: Promise<{ e
           className="mt-1.5 h-11 w-full rounded-[3px] border border-hair bg-bay px-3 text-[15px] outline-none focus:border-ice" />
         {e === "1" ? <p role="alert" className="mt-2 text-[13px] font-medium text-amber">Wrong key.</p> : null}
         {e === "2" ? <p role="alert" className="mt-2 text-[13px] font-medium text-amber">Too many tries. Wait 15 minutes.</p> : null}
-        <button type="submit" className="mt-4 h-11 w-full rounded-[3px] bg-ice text-[15px] font-medium text-bay">Enter</button>
+        <button type="submit" className="mt-4 h-11 w-full rounded-[3px] bg-ice text-[15px] font-medium text-onice">Enter</button>
       </form>
     </main>
   );

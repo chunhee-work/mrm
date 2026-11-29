@@ -266,7 +266,7 @@ export default function Journey({ c, cta, href, poster }: { c: JourneyCopy; cta:
 
   return (
     <section ref={sectionRef} aria-label={c.h1.join(" ")} className="relative h-[600svh]">
-      <a href="#after-journey" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-20 focus:z-50 focus:rounded-[3px] focus:bg-ice focus:px-4 focus:py-3 focus:text-[15px] focus:font-semibold focus:text-bay">
+      <a href="#after-journey" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-20 focus:z-50 focus:rounded-[3px] focus:bg-ice focus:px-4 focus:py-3 focus:text-[15px] focus:font-semibold focus:text-onice">
         {c.skip}
       </a>
       <div className="sticky top-0 h-[100svh] overflow-hidden">

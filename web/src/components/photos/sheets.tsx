@@ -219,9 +219,9 @@ export function HelpSheet({ onClose, t }: { onClose: () => void; t: PT }) {
           <h3 className="mb-2.5 font-mono text-[11.5px] uppercase tracking-wider text-mute">{t("legend")}</h3>
           <ul className="grid gap-2 text-[14px] text-fg">
             <li className="flex items-center gap-3"><span className={`${mark} bg-bay text-go`}>96%</span>{t("lg.sure")}</li>
-            <li className="flex items-center gap-3"><span className={`${mark} bg-amber text-bay`}>72%</span>{t("lg.low")}</li>
+            <li className="flex items-center gap-3"><span className={`${mark} bg-amber text-onice`}>72%</span>{t("lg.low")}</li>
             <li className="flex items-center gap-3"><span className={`${mark} border border-ice/70 uppercase text-ice`}>{t("fixed")}</span>{t("lg.fixed")}</li>
-            <li className="flex items-center gap-3"><span className={`${mark} bg-ice text-bay`}>{t("edited")}</span>{t("lg.edited")}</li>
+            <li className="flex items-center gap-3"><span className={`${mark} bg-ice text-onice`}>{t("edited")}</span>{t("lg.edited")}</li>
           </ul>
         </div>
       </div>

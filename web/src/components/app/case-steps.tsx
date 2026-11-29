@@ -9,7 +9,7 @@ import { stepTasks, type CaseForTasks } from "@/lib/step-tasks";
 
 /** One colour rule for every step circle: green done, amber the step a case waits at, red a step that failed, grey later. */
 export const circleOf = (s: { state: StepState; open: boolean }, failedHere: boolean) =>
-  s.state === "complete" ? "bg-go text-bay" : failedHere ? "bg-[#dc2626] text-white" : s.state === "current" ? "bg-amber text-bay" : s.open ? "border border-dashed border-mute bg-panel text-fg" : "bg-panel2 text-mute";
+  s.state === "complete" ? "bg-go text-onice" : failedHere ? "bg-[#dc2626] text-white" : s.state === "current" ? "bg-amber text-onice" : s.open ? "border border-dashed border-mute bg-panel text-fg" : "bg-panel2 text-mute";
 
 const HREF = (id: string, step: StepId) => (step === "photos" ? `/cases/${id}/photos` : `/cases/${id}`);
 
