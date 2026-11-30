@@ -47,23 +47,39 @@ def next_pressed(p):
     return os.path.exists(_next(p))
 
 
-def sibling_cases(p, rows):
-    """{case id: batch folder} of the plate's worklist rows that another website case's batch (same root folder) made."""
-    root = os.path.dirname(os.path.abspath(sys.argv[1])); own = os.path.basename(os.path.abspath(sys.argv[1])); out = {}
+ACCOUNT = os.environ.get("MRM_ACCOUNT", "")
+OPEN_DAYS = 3   # how long another batch's submit with no known result and no visible case still holds the plate back
+
+
+def _others(p):
+    """(folder, its create_submitted_<P> or None, Next was pressed there) of every other website case's batch in the same root
+    folder that works for this Merimen account (a mark that names another account is another worklist: never looked at)."""
+    root = os.path.dirname(os.path.abspath(sys.argv[1])); own = os.path.basename(os.path.abspath(sys.argv[1]))
     for d in os.listdir(root):
         if d == own or not os.path.isdir(os.path.join(root, d)): continue
-        try: got = {c for q, (c, _) in ids(os.path.join(root, d, "ids.txt")).items() if q == p}
-        except (OSError, ValueError): got = set()
         try:
             o = json.load(open(os.path.join(root, d, f"create_submitted_{p}")))
-            if isinstance(o, dict) and o.get("made"): got.add(o["made"])
-            elif os.path.exists(os.path.join(root, d, f"create_next_{p}")):
-                # that batch pressed Next and its result is not known yet: a row new since its submit is its case, and with
-                # no such row its case may still be on the way ("?"): either way this plate is not submitted a second time
-                bef = set((o.get("before") if isinstance(o, dict) else o) or [])
-                fresh = {c for c in rows.get(p, {}) if c not in bef}
-                out.update({c: d for c in (fresh or {"?"})})
-        except (OSError, ValueError): pass
+            o = o if isinstance(o, dict) else {"before": o}
+        except (OSError, ValueError): o = None
+        if o and o.get("acc") and ACCOUNT and o["acc"] != ACCOUNT: continue
+        try: age = time.time() - os.path.getmtime(os.path.join(root, d, f"create_next_{p}"))
+        except OSError: age = None
+        yield d, o, age
+
+
+def sibling_cases(p, rows):
+    """{case id: batch folder} of the plate's worklist rows that another website case's batch (same root folder) made."""
+    root = os.path.dirname(os.path.abspath(sys.argv[1])); out = {}
+    for d, o, age in _others(p):
+        try: got = {c for q, (c, _) in ids(os.path.join(root, d, "ids.txt")).items() if q == p}
+        except (OSError, ValueError): got = set()
+        if o and o.get("made"): got.add(o["made"])
+        elif o and age is not None:
+            # that batch pressed Next and its result is not known: a row new since its submit is its case. With no such row its
+            # case may still be on the way, or sit in Merimen without an adjuster ("?"): the plate is held back for OPEN_DAYS,
+            # not for ever (a case that was dealt with by hand or deleted must not block the car's next claim)
+            fresh = {c for c in rows.get(p, {}) if c not in set(o.get("before") or [])}
+            out.update({c: d for c in (fresh or ({"?"} if age < OPEN_DAYS * 86400 else set()))})
         out.update({c: d for c in got if c in rows.get(p, {})})
     return out
 
@@ -84,16 +100,12 @@ def new_rows(p, rows):
     before = set(m.get("before") or [])
     # another website case's batch (same root folder) owns its case ids: never one of ours. A batch there that also submitted this
     # plate with no known result makes a new row ambiguous ("?" -> two rows -> a person checks)
-    root = os.path.dirname(os.path.abspath(sys.argv[1])); own = os.path.basename(os.path.abspath(sys.argv[1])); others, open_ = set(), False
-    for d in os.listdir(root):
-        if d == own or not os.path.isdir(os.path.join(root, d)): continue
+    root = os.path.dirname(os.path.abspath(sys.argv[1])); others, open_ = set(), False
+    for d, o, age in _others(p):
         try: others |= {c for c, _ in ids(os.path.join(root, d, "ids.txt")).values()}
         except (OSError, ValueError): pass
-        try:
-            o = json.load(open(os.path.join(root, d, f"create_submitted_{p}")))
-            if isinstance(o, dict) and o.get("made"): others.add(o["made"])
-            else: open_ = True
-        except (OSError, ValueError): pass
+        if o and o.get("made"): others.add(o["made"])
+        elif o and age is not None: open_ = True   # it pressed Next: without that nothing of it went out, no case of it can show
     new = [c for c in rows.get(p, {}) if c not in before and c not in others]
     return new + ["?"] if new and open_ else new
 
@@ -266,6 +278,9 @@ def main():
                     # the plate is created now, so the other website cases of the plate are looked at every time
                     sib = sibling_cases(p, rows)
                     if sib:   # the same claim uploaded twice: createpar2 would click through Merimen's "already an active claim"
+                        if list(sib) == ["?"]:
+                            print(f"   STOP: {p} not created: another website case ({sib['?']}) pressed Create for this plate and its result is not known, check Merimen by hand (playbook 02). To create this one, remove create_submitted_{p} from that batch folder")
+                            todo.remove(p); plates.remove(p); continue
                         print(f"   STOP: {p} not created: another website case already made open case {', '.join(f'{c} ({d})' for c, d in sib.items())} of this plate, check by hand (playbook 02)")
                         todo.remove(p); plates.remove(p)
                     continue
@@ -317,7 +332,7 @@ def main():
         if WORKER:
             for p in todo:
                 if new_rows(p, rows) is None:   # a resubmit after a submit that made nothing keeps the first "before" list
-                    json.dump({"before": list(rows.get(p, {}))}, open(_mark(p), "w"))
+                    json.dump({"before": list(rows.get(p, {})), "acc": ACCOUNT}, open(_mark(p), "w"))
                 try: os.remove(_next(p))   # this submit has not pressed Next yet
                 except OSError: pass
         out = safe("createpar2_sinar.mjs", ",".join(todo), "session_base.txt", cf, "submit", timeout=2400)

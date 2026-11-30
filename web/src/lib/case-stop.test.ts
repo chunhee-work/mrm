@@ -19,7 +19,7 @@ const LINES: [string, string, string | null][] = [
   ["Phase A stopped. XX1: reportpar.mjs in ~/mrm-bot is an old copy (no names line): FORCE=1 bash tools/mrm-bot/sync.sh install", "check", null],
   ["Phase A stopped. STOP: createpar2_sinar.mjs in ~/mrm-bot is an old copy (it writes no create_next mark), nothing was submitted", "check", null],
   ["Phase A stopped. STOP: XX1 case 123 was made by this batch but is not in the worklist: set the case's Adjuster in Merimen by hand (correct the name on the Details page too if Merimen does not have it), then press Try again (playbook 02)", "hand", null],
-  ["Phase B stopped. XX1: final check: XX1: 2 to check", "hand", null],
+  ["Phase B stopped. XX1: final check: XX1: 1 to check: REMOVE? 'BONNET' no photo any more, still selected", "hand", null],
   ["Phase B stopped. XX1: final check: XX1:   paint hours 0 on BONNET", "hand", null],
   ["Phase B stopped. XX1:   FENDER LINER RH  ADD?", "hand", null],
   ["Phase A stopped. XX1: Adjuster Report fields still pink: A, B", "hand", null],

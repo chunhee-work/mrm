@@ -322,8 +322,15 @@ def _checks_b_finish(plate: str, out: str) -> list[str]:
     """finish.py's checks (checkall.py, sync_check.py) each print "PLATE: OK" when clean; problems, "N to check", or a check that
     printed nothing (it broke) stop the case: a person looks before it is submitted."""
     p = re.escape(plate)
-    stops = [f"{plate}: final check: {l.strip()}"[:400] for l in out.splitlines()
-             if re.match(rf"^\s*{p}:(\s{{2,}}\S| \d+ to check)", l)]
+    L = out.splitlines(); stops = []
+    for i, l in enumerate(L):
+        if not re.match(rf"^\s*{p}:(\s{{2,}}\S| \d+ to check)", l): continue
+        what = []   # "N to check" says what on the lines under it (REMOVE? / ADD? ...): the person must read which
+        if re.search(r" \d+ to check\s*$", l):
+            for m in L[i + 1:i + 9]:
+                if not re.match(r"^\s+\S", m) or re.match(rf"^\s*{p}:", m): break
+                what.append(m.strip())
+        stops.append((f"{plate}: final check: {l.strip()}" + (": " + "; ".join(what) if what else ""))[:400])
     if not stops and len(re.findall(rf"^\s*{p}: OK\b", out, re.M)) < 2:
         stops.append(f"{plate}: the final checks did not run (finish.py)")
     # the full photo-vs-estimate check (FULL=1 sync_check): its ADD? lines stop in parse(); its header must be there

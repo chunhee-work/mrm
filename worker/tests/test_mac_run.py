@@ -2,6 +2,7 @@
 
 import json
 import os
+import time
 
 import pytest
 
@@ -552,7 +553,16 @@ def test_phase_a_takes_only_the_worklist_row_new_since_its_own_submit(tmp_path, 
     (other / "ids.txt").write_text("BNN6055 333 9003\n")
     assert pa.new_rows("BNN6055", pa.wl_rows("BNN6055 333 9003\n" + wl)) == []
     json.dump({"before": []}, open(other / "create_submitted_BNN6055", "w"))
+    assert pa.new_rows("BNN6055", pa.wl_rows("BNN6055 666 9006\n" + wl)) == ["666"]  # it never pressed Next: nothing of it went out
+    open(other / "create_next_BNN6055", "w").write("1")
     assert pa.new_rows("BNN6055", pa.wl_rows("BNN6055 666 9006\n" + wl)) == ["666", "?"]
+    json.dump({"before": [], "acc": "OTHER"}, open(other / "create_submitted_BNN6055", "w"))  # another Merimen account: another worklist
+    pa.ACCOUNT = "MINE"
+    assert pa.new_rows("BNN6055", pa.wl_rows("BNN6055 666 9006\n" + wl)) == ["666"]
+    assert pa.sibling_cases("BNN6055", {}) == {}
+    pa.ACCOUNT = ""
+    json.dump({"before": []}, open(other / "create_submitted_BNN6055", "w"))
+    os.remove(other / "create_next_BNN6055")
     # the same claim uploaded twice: the other website case's open case of the plate is reported, so s3 stops instead of creating
     assert pa.sibling_cases("BNN6055", pa.wl_rows("BNN6055 333 9003\n" + wl)) == {"333": "c2"}
     assert pa.sibling_cases("BNN6055", rows) == {}
@@ -562,6 +572,10 @@ def test_phase_a_takes_only_the_worklist_row_new_since_its_own_submit(tmp_path, 
     json.dump({"before": ["111"]}, open(other / "create_submitted_BNN6055", "w"))
     assert pa.sibling_cases("BNN6055", pa.wl_rows("BNN6055 333 9003\n" + wl)) == {"333": "c2"}
     assert pa.sibling_cases("BNN6055", {}) == {"?": "c2"}
+    old = time.time() - 4 * 86400
+    os.utime(other / "create_next_BNN6055", (old, old))
+    assert pa.sibling_cases("BNN6055", {}) == {}  # held back for 3 days, not for ever
+    assert pa.sibling_cases("BNN6055", pa.wl_rows("BNN6055 333 9003\n" + wl)) == {"333": "c2"}  # a case that shows always counts
     os.remove(other / "create_next_BNN6055")
     (other / "ids.txt").write_text("BNN6055 333 9003\n")
     json.dump({"before": []}, open(other / "create_submitted_BNN6055", "w"))
@@ -700,3 +714,9 @@ def test_lease_keeper_says_why_a_renewal_failed(capsys):
         _t.sleep(0.05)
     err = capsys.readouterr().err
     assert err.count("lease renewal failed: TimeoutError: call took over 90 s") == 1  # once a minute, not every 10 ms
+
+
+def test_final_check_stop_says_what_is_to_check():
+    out = "XX1: OK\nXX1: 1 to check\n  REMOVE? 'BONNET' no photo any more, still selected\nXX1: OK\nPHOTO ITEMS NOT ON THE ESTIMATE\nFULL CHECK XX1: ran\n"
+    stops = mac_run._checks_b_finish("XX1", out)
+    assert stops[0] == "XX1: final check: XX1: 1 to check: REMOVE? 'BONNET' no photo any more, still selected"
