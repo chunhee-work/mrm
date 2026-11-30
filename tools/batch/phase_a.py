@@ -62,6 +62,12 @@ def sibling_cases(p, rows):
     return out
 
 
+def creates_now(p, new):
+    """s3 will submit the plate in this run: no submit of this batch may have made a case (none went out, or the one that
+    did stopped before Next was pressed). `new` = new_rows(p, rows)."""
+    return new is None or (not new and not next_pressed(p))
+
+
 def new_rows(p, rows):
     """This batch's case of the plate: [the case id the submit printed] when it printed one, else the plate's case ids that are new
     since the submit (a run cut off before it printed), or None when no submit of this batch may have made one."""
@@ -249,7 +255,9 @@ def main():
             rows = wl_rows(wl)
             for p in list(todo):
                 new = new_rows(p, rows)
-                if new is None:
+                if creates_now(p, new):
+                    # no submit of this batch may have made a case (none went out, or one stopped before Next was pressed):
+                    # the plate is created now, so the other website cases of the plate are looked at every time
                     sib = sibling_cases(p, rows)
                     if sib:   # the same claim uploaded twice: createpar2 would click through Merimen's "already an active claim"
                         print(f"   STOP: {p} not created: another website case already made open case {', '.join(f'{c} ({d})' for c, d in sib.items())} of this plate, check by hand (playbook 02)")
@@ -365,7 +373,7 @@ def main():
         for p in miss if WORKER and not TEST else []:
             n = new_rows(p, {})
             if n and len(n) == 1:
-                print(f"   STOP: {p} case {n[0]} was made by this batch but is not in the worklist: run Phase A again once the worklist shows it, or check the case's adjuster assignment (playbook 02)")
+                print(f"   STOP: {p} case {n[0]} was made by this batch but is not in the worklist: set the case's Adjuster in Merimen by hand (correct the name on the Details page too if Merimen does not have it), then press Try again (playbook 02)")
         for p in miss if WORKER and not TEST else []:
             n = new_rows(p, {})
             if n and len(n) == 1: continue   # said above

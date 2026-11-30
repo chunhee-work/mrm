@@ -3,7 +3,7 @@
 // Pure: the page and the server share it. The sentences the worker writes are matched here and pinned in case-stop.test.ts.
 
 /** The worker lines that end a phase for a person (case_events.message). SQL (POSIX) and JS read the same pattern. */
-export const STOP_LINE = "^(Phase [AB] (stopped|blocked|not saved)|Stopped after [0-9]+ tries|Stopped: |Merimen logged out [0-9]+ times|Worker error$)";
+export const STOP_LINE = "^(Phase [AB] (stopped|blocked|not saved)|Stopped after [0-9]+ tries|Stopped: |Merimen logged out [0-9]+ times|Worker error$|Phase [AB]: .*Not submitted, [0-9]+ to fix)";
 
 export type StopKind =
   | "names" // Manager / Adjuster saved on the Details page is not in Merimen's list -> Details, then it runs again by itself
@@ -24,7 +24,7 @@ export function classifyStop(message: string | null | undefined, step: Stop["ste
   if (/not created again|a case may exist|insurer_lonpac|insurer_unknown|liberty_branch|client_insurance|missing_data|no Merimen model option|not in Merimen yet|not created: another website case|new open cases of this plate|case_mismatch|another Merimen case|change the logged-in Merimen tab|no worker Chrome|is an old copy/.test(m)) return { kind: "check", step, retry: false };
   if (/^Merimen logged out \d+ times|session_lost/.test(m)) return { kind: "login", step, retry: true };
   if (!m || /^Worker error$|^Stopped after \d+ tries| crashed: | ended with code | ran over \d+ s|could not be read/.test(m)) return { kind: "ours", step, retry: true };
-  if (/by hand|look at the case's photos/.test(m)) return { kind: "hand", step, note: m.replace(/^Phase [AB] (stopped|blocked|not saved)\.\s*/, "").slice(0, 300), retry: true };
+  if (/by hand|hand fix|look at the case's photos|Not submitted, \d+ to fix/.test(m)) return { kind: "hand", step, note: m.replace(/^Phase [AB](:| (stopped|blocked|not saved)\.)\s*/, "").slice(0, 400), retry: true };
   return { kind: "merimen", step, retry: true };
 }
 
