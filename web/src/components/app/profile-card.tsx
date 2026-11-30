@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "@/components/lang-provider";
-import { whenOf } from "@/lib/fmt-when";
+import { whenOf, logWhen } from "@/lib/fmt-when";
 
 export type Cred = {
   saved: boolean; usernameHint: string | null; verifyState: string; blocked: boolean; updatedAt?: string | null;
@@ -74,9 +74,12 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [sure, setSure] = useState(false);
+  const [delAsk, setDelAsk] = useState(false); // third step of "Delete saved login": a pop-up with Confirm / Cancel (owner 2026-11-30)
   const [code, setCode] = useState("");
   const [codeErr, setCodeErr] = useState<string | null>(null); // the code was not taken (shown under its box)
   const [showPass, setShowPass] = useState(false); // the eye on the password box
+  // when the last save went through (owner 2026-11-30: the page must say plainly that it was saved); cleared by the next typing
+  const [savedAt, setSavedAt] = useState<string | null>(null);
 
   // poll while the worker checks the login
   useEffect(() => {
@@ -113,14 +116,14 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
     if (first || !cred.complete) void send(); else setConfirming(true); // only a real edit of complete details asks "replace?"
   }
   async function send() {
-    setBusy(true); setErr(null);
+    setBusy(true); setErr(null); setSavedAt(null);
     try {
       const r = await fetch("/api/ext/worker/credentials", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ workshops: names.map((name, i) => ({ slot: i + 1, name })).filter((w, i) => i === 0 || w.name.trim()), manager, adjuster, ...(loginTyped ? { username: user, password: pass } : {}), consent: true }) });
       if (r.status === 409) { setErr(t("pf.wsInUse")); setConfirming(false); }
       else if (r.status === 503) { setErr(t("ml.notReady")); setConfirming(false); }
       else if (r.status === 429) { setErr(t("pf.tooMany")); setConfirming(false); }
       else if (!r.ok) { setErr(t("w.err")); setConfirming(false); }
-      else { const next: Cred = await r.json(); setCred(next); closeAll(); fill(next); onSaved?.(); }
+      else { const next: Cred = await r.json(); setCred(next); closeAll(); fill(next); setSavedAt(new Date().toISOString()); onSaved?.(); }
     } catch { setErr(t("w.err")); setConfirming(false); } finally { setPass(""); setShowPass(false); setBusy(false); }
   }
   async function sendCode(e: React.FormEvent) {
@@ -136,12 +139,13 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
   async function remove() {
     if (busy) return;
     if (!sure) { setSure(true); return; }
+    if (!delAsk) { setDelAsk(true); return; }
     setBusy(true); setErr(null);
     try {
       const r = await fetch("/api/ext/worker/credentials", { method: "DELETE" });
       if (r.ok) { const next: Cred = { ...cred, saved: false, usernameHint: null, verifyState: "none", blocked: false, updatedAt: null, manager: null, adjuster: null, complete: false, blocks: cred.keyOk && cred.storageOk }; setCred(next); closeAll(); fill(next); onSaved?.(); }
       else setErr(t("w.err")); // nothing was deleted: say so under the form
-    } catch { setErr(t("w.err")); } finally { setBusy(false); setSure(false); }
+    } catch { setErr(t("w.err")); } finally { setBusy(false); setSure(false); setDelAsk(false); }
   }
 
   const Fields = (editMode: boolean) => (
@@ -205,6 +209,13 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
           </div>
         </form>
       </Modal>
+      <Modal open={delAsk} onClose={() => { if (!busy) { setDelAsk(false); setSure(false); } }} title={t("ml.delTitle")}>
+        <p className="mb-5 text-[15px] leading-snug text-fg [text-wrap:pretty]" data-testid="pf-del-text">{t("ml.delBody")}</p>
+        <div className="flex flex-wrap gap-3">
+          <button type="button" onClick={remove} disabled={busy} className="btn-primary !h-11" data-testid="pf-del-confirm">{t("ml.delGo")}</button>
+          <button type="button" onClick={() => { setDelAsk(false); setSure(false); }} disabled={busy} className="btn-line !h-11" data-testid="pf-del-cancel">{t("ml.cancel")}</button>
+        </div>
+      </Modal>
       <Modal open={confirming} onClose={() => setConfirming(false)} title={t("pf.confirmTitle")}>
         <p className="mb-5 text-[15px] leading-snug text-fg [text-wrap:pretty]" data-testid="pf-confirm-text">{t("pf.confirmBody")}</p>
         <div className="flex flex-wrap gap-3">
@@ -239,6 +250,12 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
         {!checking && !good && !bad && !cred.blocked && cred.verifyState !== "otp" && cred.updatedAt && <p>{t("ml.when", { when: whenOf(cred.updatedAt, lang) })}</p>}
       </div>
   );
+  const tick = <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>;
+  const savedWhen = savedAt ? logWhen(savedAt, lang) : "";
+  // right next to the button the user just pressed, with the time; it stays until the next typing
+  const savedInline = (
+    <p role="status" className="flex h-12 items-center gap-2 rounded-full bg-gotint px-4 text-[14.5px] font-semibold text-go max-sm:w-full max-sm:justify-center sm:ml-1" data-testid="pf-saved">{tick}{t("pf.saved")} · {savedWhen}</p>
+  );
   // not complete (or its own page): the whole form
   if (!compact || look === "page") {
     return (
@@ -247,14 +264,15 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
         {/* "no case until it is complete" only while it is not; the page itself is enough when it is */}
         {!cred.complete ? <p className="mb-4 mt-1 text-[14.5px] leading-snug text-mute [text-wrap:pretty]">{t("pf.lead")}</p> : <div className="mb-4" />}
         {note}
-        <form onSubmit={submit} autoComplete="off" className="grid gap-4">
+        <form onSubmit={submit} onInput={() => setSavedAt(null)} autoComplete="off" className="grid gap-4">
           {Fields(false)}
           <div className="flex flex-wrap items-center gap-2"><button type="submit" disabled={!canSend} className="btn-primary !h-12 w-full sm:w-auto sm:px-8" data-testid="pf-save">{busy ? t("set.saving") : t("pf.save")}</button>
+            {savedAt && savedInline}
             {cred.saved && <button type="button" onClick={remove} disabled={busy} className="btn-quiet !h-12 !text-mute sm:ml-3" data-testid="pf-delete">{sure ? t("ml.removeSure") : t("ml.remove")}</button>}
           </div>
         </form>
       {look === "page" && cred.saved && <div className="-mx-5 -mb-5 mt-5 sm:-mx-7 sm:-mb-7">{stateBlock}</div>}
-      {look === "page" && modals}
+      {modals}
       </section>
     );
   }
