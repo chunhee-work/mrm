@@ -64,6 +64,9 @@ function useAct() {
       if (!r.deskTotal || r.deskConfirm) return { kind: "here", say: r.deskTotal ? t("tray.act.photosN", { n: String(r.deskConfirm) }) : t("tray.act.addPhotos"), tone: "amber", icon: "photo" };
       return { kind: "here", say: t("tray.act.press"), tone: "amber", icon: "tick" };
     }
+    // our side failed and nothing is running any more (the worker gave up after its tries): say so, never a "Working..." that
+    // goes on for ever. The line opens, and Delete case is inside (canDelete is exactly "faulted and not busy").
+    if (r.canDelete) return { kind: null, say: t("ev.w.error"), busy: false };
     // with the system but nothing running right now (e.g. held for a Merimen login): not "Working..." (owner 2026-11-29)
     return { kind: null, say: t(r.status === "checking" ? "list.s.checkingAlone" : systemBusy(r) ? "list.s.merimenAlone" : "list.s.waitingAlone"), busy: false };
   };
@@ -125,7 +128,7 @@ function ActIcon({ icon, white = false }: { icon: "retry" | "upload" | "photo" |
 function ActButton({ r, onHere }: { r: CaseRow; onHere: () => void }) {
   const a = useAct()(r);
   // owner 2026-11-29: while the worker is on the case the dot glows, so the user sees it is working
-  const live = systemBusy(r) && !wsTurn(r);
+  const live = systemBusy(r) && !wsTurn(r) && !r.canDelete;
   if (a.kind === null) return <span className="pointer-events-none flex min-w-0 items-center gap-2 text-[14px] text-mute" data-live={live || undefined}>{a.busy ? <Working className="shrink-0 text-scan" /> : live ? (
     <span aria-hidden="true" className="relative flex h-[9px] w-[9px] shrink-0"><span className="absolute inline-flex h-full w-full rounded-full bg-amber opacity-60 motion-safe:animate-ping" /><span className="relative inline-flex h-[9px] w-[9px] rounded-full bg-amber" /></span>
   ) : <span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" />}<span className="truncate">{a.say}</span></span>;
@@ -265,11 +268,12 @@ function More({ r, orgId, onDesk, workshops, ctl }: { r: CaseRow; orgId: string;
   // 完成 button turns green with a tick, as on the desk page); the line keeps a "Photo names" card to open it again.
   // It waits only while documents are being read or one is missing.
   const hasDesk = (r.deskTotal ?? 0) > 0;
-  const [deskOpen, setDeskOpen] = useState(bucketOf(r) === "photos");
+  // not while the workshop still waits for its Confirm: the line was opened for that, and the desk window would cover it
+  const [deskOpen, setDeskOpen] = useState(bucketOf(r) === "photos" && !r.wsAsk);
   // 完成 pressed in the desk: its message, read out below and shown on the card
   const [finished, setFinished] = useState("");
   const bucket = bucketOf(r);
-  useEffect(() => { if (bucket === "photos") setDeskOpen(true); else if (DESK_WAITS.includes(r.status)) setDeskOpen(false); }, [bucket, r.status]);
+  useEffect(() => { if (bucket === "photos" && !r.wsAsk) setDeskOpen(true); else if (DESK_WAITS.includes(r.status)) setDeskOpen(false); }, [bucket, r.status, r.wsAsk]);
   // while the desk is open, a dropped file goes to the desk and does not start a new case (the page-wide drop is off)
   const takesFiles = deskOpen;
   useEffect(() => { if (!takesFiles) return; onDesk(true); return () => onDesk(false); }, [onDesk, takesFiles]);
@@ -417,7 +421,7 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
           {lines.map((r) => {
             const on = open === r.id;
             // owner 2026-11-29: a line with nothing for the user to do does not drop down; its "See photo names" sits in the line
-            const quiet = !on && act(r).kind === null && (r.deskTotal ?? 0) > 0 && !DESK_WAITS.includes(r.status) && r.status !== "pending_doc";
+            const quiet = !on && !r.canDelete && act(r).kind === null && (r.deskTotal ?? 0) > 0 && !DESK_WAITS.includes(r.status) && r.status !== "pending_doc";
             return (
               <li key={r.id} className="scroll-mt-20 border-b border-hairsoft last:border-b-0" data-line={r.id} data-bucket={bucketOf(r)} data-open={on || undefined}>
                 <div className={`relative px-5 py-4 transition-colors duration-150 hover:bg-panel2 md:px-7 ${on ? "bg-panel2" : ""} ${COLS} ${quiet ? "md:grid-rows-[1fr_auto_auto_1fr]" : ""}`}>
@@ -431,7 +435,7 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
                     <Who r={r} team={team} className={quiet ? "md:row-span-4 md:row-start-1" : ""} />
                     <Chevron className={`${quiet ? "invisible md:!row-start-2 " : ""}mt-1 shrink-0 text-mute transition-transform duration-200 md:order-4 md:mt-0 md:col-start-4 md:row-start-1 ${on ? "" : "-rotate-90"}`} />
                   </div>
-<StepTrack c={r} busy={systemBusy(r) && !wsTurn(r)} className={`pointer-events-none relative my-3 pr-8 md:my-0 md:pr-0 ${quiet ? "md:col-start-2 md:row-start-2" : ""}`} />
+<StepTrack c={r} busy={systemBusy(r) && !wsTurn(r) && !r.canDelete} className={`pointer-events-none relative my-3 pr-8 md:my-0 md:pr-0 ${quiet ? "md:col-start-2 md:row-start-2" : ""}`} />
                   {/* while the line is open the job is right below it: the button would only say it twice.
                       A job for the user: a wide button under the steps (on wide screens across the step and action columns) */}
                   <div className={`pointer-events-none relative flex ${!on && act(r).kind ? "md:col-span-2 md:col-start-2 md:mt-3" : "md:justify-end"} ${quiet ? "md:col-start-3 md:row-start-2" : ""}`}>{!on && <ActButton r={r} onHere={() => toggle(r.id)} />}</div>

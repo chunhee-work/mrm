@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { personName } from "@/lib/ext/profile";
 import { useT } from "@/components/lang-provider";
 import { whenOf, logWhen } from "@/lib/fmt-when";
 
@@ -66,6 +67,9 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
   const [opened, setOpened] = useState<boolean[]>([true, false, false]); // rows the user opened with "add"
   const [manager, setManager] = useState("");
   const [adjuster, setAdjuster] = useState("");
+  // owner 2026-11-30: brackets and dots cannot be typed into Manager / Adjuster (the plain name is what Merimen's list is searched for)
+  const [badChar, setBadChar] = useState(false);
+  const person = (v: string, set: (s: string) => void) => { const clean = personName(v); setBadChar(clean !== v); set(clean); };
   const [user, setUser] = useState("");
   const [pass, setPass] = useState("");
   const [ok, setOk] = useState(false);
@@ -93,7 +97,7 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
   }, [cred.verifyState, setCred]);
 
   // `c`: what to put in the boxes, the saved answer right after a save (the `cred` prop is still the old one then)
-  function fill(c: Cred = cred) { const n = ["", "", ""]; for (const w of c.workshops ?? []) if (w.slot >= 1 && w.slot <= 3) n[w.slot - 1] = w.name; if (!n[0] && c.workshop) n[0] = c.workshop; setNames(n); setRemoved([false, false, false]); setOpened([true, false, false]); setManager(c.manager ?? ""); setAdjuster(c.adjuster ?? ""); setUser(""); setPass(""); setOk(false); setErr(null); setSure(false); }
+  function fill(c: Cred = cred) { const n = ["", "", ""]; for (const w of c.workshops ?? []) if (w.slot >= 1 && w.slot <= 3) n[w.slot - 1] = w.name; if (!n[0] && c.workshop) n[0] = c.workshop; setNames(n); setRemoved([false, false, false]); setOpened([true, false, false]); setManager(personName(c.manager ?? "")); setBadChar(false); setAdjuster(personName(c.adjuster ?? "")); setUser(""); setPass(""); setOk(false); setErr(null); setSure(false); }
   // the full form opens with what is saved (the workshop list outlives a deleted login), so a save never drops workshops the user cannot see
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (!compact) fill(); }, []);
@@ -166,10 +170,11 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="field"><span className="label">{t("pf.manager")}</span>
-          <input value={manager} onChange={(e) => setManager(e.target.value)} maxLength={120} autoComplete="off" className="input" data-testid="pf-manager" disabled={!configured} /></label>
+          <input value={manager} onChange={(e) => person(e.target.value, setManager)} maxLength={120} autoComplete="off" className="input" data-testid="pf-manager" disabled={!configured} /></label>
         <label className="field"><span className="label">{t("pf.adjuster")}</span>
-          <input value={adjuster} onChange={(e) => setAdjuster(e.target.value)} maxLength={120} autoComplete="off" className="input" data-testid="pf-adjuster" disabled={!configured} /></label>
+          <input value={adjuster} onChange={(e) => person(e.target.value, setAdjuster)} maxLength={120} autoComplete="off" className="input" data-testid="pf-adjuster" disabled={!configured} /></label>
       </div>
+      {badChar && <p role="alert" className="field-error -mt-2" data-testid="pf-person-bad">{t("pf.personBad")}</p>}
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="field"><span className="label">{t("w.user")}</span>
           <input value={user} onChange={(e) => setUser(e.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={80} className="input" data-testid="pf-user" disabled={!configured} placeholder={(editMode || cred.saved) ? (cred.usernameHint ?? "") : ""} /></label>

@@ -30,5 +30,11 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   if (r.noCredits) return NextResponse.json({ error: "no_credits" }, { status: 402 });
   // already reading (a double press, a second tab), changed since it was looked at, or nothing to retry
   if (!r.claimed) return NextResponse.json({ error: "busy" }, { status: 409 });
+  // A case the worker stopped after its Phase A job ("missing <field>") already has a Phase A job, so the worker's "never had one"
+  // rule does not start it again and the case sat at "Working..." for ever. This read is a new intake: a closed intake row newer
+  // than the last Phase A job is what the worker's follow-up rule looks for (the same row adding files leaves behind).
+  if (r.ok && c.status === "failed" && /^missing /.test(c.error ?? "")) {
+    await db.insert(schema.jobs).values({ caseId: id, step: "intake", state: "done" }).catch((e) => console.error("read again: intake row failed", id, e instanceof Error ? e.message : e));
+  }
   return r.ok ? NextResponse.json({ ok: true, missing: r.missing }) : NextResponse.json({ ok: false, failed: true }) /* the read ran and failed: the page shows the new state, this is not a server error */;
 }

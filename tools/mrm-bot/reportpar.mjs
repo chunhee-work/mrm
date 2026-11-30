@@ -13,6 +13,9 @@ async function reportOne(ctx,PLATE){
  const dialogs=[]; page.on('dialog',async d=>{dialogs.push(d.message().slice(0,90));await d.accept().catch(()=>{});});
  const T=(n,v)=>page.evaluate(({n,v})=>{var e=document.querySelector('[name='+n+']');if(!e)return 0;e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return 1;},{n,v});
  const SV=(n,rx)=>page.evaluate(({n,rx})=>{var s=document.querySelector('select[name='+n+']');if(!s)return 0;var o=[...s.options].find(x=>new RegExp(rx,'i').test(x.text.trim()));if(!o)return 0;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return 1;},{n,rx});
+// Manager / Adjuster by name (playbook 02: exact text, first match; the plain name, not the alternate spelling). 1 = set, 0 = no such name.
+// A name typed on the website is plain text, never a pattern. The Mac (no MRM_WORKER) falls back to the old loose match.
+ const SVname=(n,name)=>page.evaluate(({n,name,loose})=>{var s=document.querySelector('select[name='+n+']');if(!s)return 0;var norm=x=>(''+x).replace(/\s+/g,' ').trim().toLowerCase();var bare=x=>norm(x).replace(/^(\([^)]*\)\s*)+/,'');var os=[...s.options].filter(x=>x.value!=='');var o=os.find(x=>norm(x.text)===norm(name))||os.find(x=>bare(x.text)===bare(name));if(!o&&loose){try{o=os.find(x=>new RegExp(name,'i').test(x.text.trim()));}catch(e){}}if(!o)return 0;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return 1;},{n,name,loose:process.env.MRM_WORKER!=='1'});
  const SVexact=(n,val)=>page.evaluate(({n,val})=>{var s=document.querySelector('select[name='+n+']');if(!s)return 0;var o=[...s.options].find(x=>x.text.trim().toLowerCase()===val.toLowerCase());if(!o)return 0;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return 1;},{n,val});
  const SVhour=(n,hh)=>page.evaluate(({n,hh})=>{var s=document.querySelector('select[name='+n+']');if(!s){var t=document.querySelector('input[name='+n+']');if(!t)return 0;t.value=(hh.length>2?hh:hh+':00');t.dispatchEvent(new Event('change',{bubbles:true}));if(t.onblur)t.onblur();return 'txt';}var o=[...s.options].find(x=>new RegExp('^'+hh+':').test(x.text.trim()));if(!o)return 0;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return 1;},{n,hh});
  const SVany=(n)=>page.evaluate((n)=>{var s=document.querySelector('select[name='+n+']');if(!s)return 0;var o=[...s.options].find(x=>x.value&&x.value!=='');if(o){s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return 1;}return 0;},n);
@@ -32,7 +35,7 @@ async function reportOne(ctx,PLATE){
   await page.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRadjuster&fuseaction=dsp_estmain&caseid=${D.cid}&extid=${D.extid}&${SESS}`,{waitUntil:'domcontentloaded'});
   await page.waitForTimeout(4500);
   await T('sleFILENO',D.adjFile);await T('sleASGMT',TODAY);await T('sleINSPECT',TODAY);await T('sleNUM_REPDAYS','25');await T('mleINSPECTAT',D.inspectAt);await T('sleRESERVE',D.reserve);
-  await SV('ddlbMGRNAME',(process.env.MGR||'VINCENT KANG'));await SV('ddlbADJNAME',(process.env.ADJ||'Terrence Chia'));
+  const NM='mgr='+await SVname('ddlbMGRNAME',(process.env.MGR||'VINCENT KANG'))+' adj='+await SVname('ddlbADJNAME',(process.env.ADJ||'Terrence Chia'));
   await T('slePoliceRef',D.police);await T('slePOLICERPTDT',D.policeDate);await SVhour('slePOLICERPTTM',D.policeTimeBand);
   await T('vaCDPOLICESTATION',D.policeStation);await SVany('slePOLICEDCODE');
   await SV('ddlbFault','Third Party');await SV('ddlbDAMTYPE',D.damType||'Collision');await page.waitForTimeout(1200);await SV('ddlbCollType',D.collType||'Private');await page.waitForTimeout(800);await SV('ddlbLossDesc',D.lossDescCat);
@@ -89,7 +92,7 @@ async function reportOne(ctx,PLATE){
   // Some templates (e.g. Takaful Malaysia) require Driver License No + Address 2 for all parties — fill "-" (user 2026-08-17)
   for(const f of ['sleILicenseNo','sleDLicenseNo','sleCLMLicenseNo','sleCMDLicenseNo'])await T(f,'-');
   for(const f of ['sleIAddr2','sleDAddr2','sleCLMAddr2','sleCMDAddr2'])await T(f,'-');
-  if(!DO){await page.close();return PLATE+': filled (dry)';}
+  if(!DO){await page.close();return PLATE+': filled (dry)\n'+PLATE+': names '+NM;}
   let fa='',rounds=[];
   // GST Registered? = No for both Insured and TP/Claimant (user rule 2026-08-10)
   await radio('rdInsuredGstReg','No');await radio('rdTPGstReg','No');
@@ -114,7 +117,7 @@ async function reportOne(ctx,PLATE){
   }
   if(fa!=='dsp_selection'&&fa!=='dsp_details'){await page.screenshot({path:process.env.HOME+'/mrm-bot/rep_'+PLATE+'.png',fullPage:true}).catch(()=>{});var vis=await page.evaluate(()=>{var o=[];[...document.querySelectorAll('*')].forEach(e=>{var t=(e.childNodes[0]&&e.childNodes[0].nodeValue||'').trim();if(t&&/should|required|must|invalid|specified|cannot|please|format/i.test(t)&&e.offsetParent!==null&&t.length<130)o.push(t);});return [...new Set(o)].slice(0,8);});var phd=await page.evaluate(()=>{var o={};[...document.querySelectorAll("input,select")].forEach(e=>{if(/Phone/i.test(e.name||"")&&e.offsetParent!==null){o[e.name]=(e.value||"(EMPTY)");}});return o;});rounds.push('PHONES:'+JSON.stringify(phd));rounds.push('VIS:'+JSON.stringify(vis));}
   if(fa==='dsp_selection'||fa==='dsp_details')await page.close();
-  return PLATE+': '+fa+(fa==='dsp_selection'||fa==='dsp_details'?' ✅':' ⛔')+(rounds.length?'\n   '+rounds.join('\n   '):'')+(dialogs.length?'\n   DIALOGS:'+JSON.stringify(dialogs.slice(0,4)):'');
+  return PLATE+': '+fa+(fa==='dsp_selection'||fa==='dsp_details'?' ✅':' ⛔')+(rounds.length?'\n   '+rounds.join('\n   '):'')+(dialogs.length?'\n   DIALOGS:'+JSON.stringify(dialogs.slice(0,4)):'')+'\n'+PLATE+': names '+NM;
  }catch(e){await page.close().catch(()=>{});return PLATE+': ERR '+e.message.slice(0,60);}
 }
 const b=await chromium.connectOverCDP(process.env.CDP||'http://127.0.0.1:9222');

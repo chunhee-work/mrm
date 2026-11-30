@@ -150,7 +150,9 @@ export async function recheckToyyibPayOrder(orderId: string): Promise<CallbackOu
     testMode: isSandbox(),
   });
   if (wins.length > 1) await auditPayment("payment_duplicate_success", order.id, `${wins.length} rows`);
-  if (r === "ignored") await auditPayment("payment_amount_mismatch", order.id, "toyyibpay"); // test_in_live is written down by creditOrder
+  // "ignored" is also what the slower of two checks of the same paid order gets (the callback and the user's return arrive
+  // together): only an order that is still pending afterwards did not match
+  if (r === "ignored" && (await getOrder(order.id))?.status === "pending") await auditPayment("payment_amount_mismatch", order.id, "toyyibpay"); // test_in_live is written down by creditOrder
   if (r === "duplicate_ref") await auditPayment("payment_duplicate_ref", order.id, "toyyibpay");
   return { http: 200, note: r };
 }

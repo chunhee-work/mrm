@@ -259,6 +259,14 @@ def _checks_a(plate: str, out: str) -> list[str]:
     rep = re.findall(rf"^\s*{p}: (dsp_\w+ (?:✅|⛔))", out, re.M)
     if not rep or not rep[-1].endswith("✅"):
         stops.append(f"{plate}: Adjuster Report not saved ({rep[-1] if rep else 'no save line'})")
+    # reportpar picks the Manager and Adjuster by the exact names the user saved; 0 = Merimen's list has no such name (owner
+    # 2026-11-30: never carry on with the wrong or no person). An old script copy prints no such line: nothing to judge.
+    names = re.findall(rf"^\s*{p}: names mgr=(\d) adj=(\d)", out, re.M)
+    if names:
+        miss = [w for w, v in zip(("Manager", "Adjuster"), names[-1]) if v == "0"]
+        if miss:
+            stops.append(f"{plate}: Merimen's list has no {' or '.join(miss)} with the name saved on the Details page: "
+                         "correct the name there, then run the case again")
     rates = re.findall(rf"^\s*{p}: PD=(\S*) SP=(\S*) L=(\S*)", out, re.M)
     if not rates or any(not v or "?" in v for v in rates[-1]):
         stops.append(f"{plate}: discount and labour rates not read back (" + (" ".join(rates[-1]) if rates else "no rates line") + ")")

@@ -77,6 +77,7 @@ export function failTr(error: string | null): Tr {
   if (/no PDF/i.test(e)) return { key: "case.err.noPdf" };
   if (/timed out/i.test(e)) return { key: "case.err.timeout" };
   if (/request_too_large|too large|exceeds? (the )?(maximum|limit)|32 ?MB|too many (pages|tokens)/i.test(e)) return { key: "case.err.tooBigAny" }; // cases failed before the size check existed
+  if (/^missing /.test(e)) return { key: "ev.w.blocked" }; // the worker stopped: the documents were read, a detail the case needs is not in them
   return { key: "case.err.other" };
 }
 

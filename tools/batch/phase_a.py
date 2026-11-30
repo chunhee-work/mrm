@@ -258,12 +258,14 @@ def main():
             todo = [p for p in todo if p not in have_wl]
             if not todo: return
         dry = safe("createpar2_sinar.mjs", ",".join(todo), "session_base.txt", cf, timeout=1800)
+        # the Mac checks the owner's four workshops by COID. The website worker (any firm) matches the user's whole workshop name
+        # instead (mac_batch.workshop_keys), so there only "a repairer was chosen" is checked: another firm's "Sinar Motor" must not stop.
         WS = {"Sinar": "29709", "Extreme": "72619", "Lee Kean Hin": "70382", "Vp Airbresh": "22209"}
         bad = []
         for l in dry.splitlines():
             if "FILL" not in l:
                 continue
-            p_ = l.split()[0]; m = re.search(r"rep=(\d+)", l); want = next((v for k, v in WS.items() if k in data.get(p_, {}).get("case", {}).get("workshopMatch", "")), None)
+            p_ = l.split()[0]; m = re.search(r"rep=(\d+)", l); want = None if WORKER else next((v for k, v in WS.items() if k in data.get(p_, {}).get("case", {}).get("workshopMatch", "")), None)
             if not m or (want and m.group(1) != want):
                 bad.append(l)
         if bad:

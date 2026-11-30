@@ -394,6 +394,16 @@ def test_live_phase_a_needs_the_report_saved_and_no_pink_fields(tmp_path):
         assert not run.ok and why in run.stops[-1]
 
 
+def test_live_phase_a_stops_when_merimen_has_no_manager_or_adjuster_of_that_name(tmp_path):
+    """Owner 2026-11-30: a name typed on the Details page that Merimen's list does not have must stop the case, never be skipped."""
+    b = _batch(tmp_path)
+    good = A_OUT + '   BNN6055: dsp_selection ✅\n   BNN6055 {"pink":[]}\n' + RATES
+    assert mac_run.phase_a(b, "BNN6055", runner=lambda c, e, t: (0, good + "   BNN6055: names mgr=1 adj=1\n")).ok
+    for line, who in (("mgr=0 adj=1", "Manager"), ("mgr=1 adj=0", "Adjuster"), ("mgr=0 adj=0", "Manager or Adjuster")):
+        run = mac_run.phase_a(b, "BNN6055", runner=lambda c, e, t, o=good + f"   BNN6055: names {line}\n": (0, o))
+        assert not run.ok and f"no {who} with the name" in run.stops[-1] and "Details page" in run.stops[-1]
+
+
 def test_live_phase_b_needs_the_final_photos_and_clean_final_checks(tmp_path):
     b = _batch(tmp_path)
     ok = lambda *a, **k: (True, "ok")  # noqa: E731

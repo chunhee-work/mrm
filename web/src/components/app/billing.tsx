@@ -23,7 +23,7 @@ type Props = {
   providers: ProviderView[];
   packs: PackView[];
   orders: OrderView[];
-  watching: { id: string; status: OrderView["status"] } | null;
+  watching: { id: string; status: OrderView["status"]; gaveUp?: boolean } | null;
 };
 
 const money = (minor: number, cur: "MYR" | "USD", lang: string) =>
@@ -55,6 +55,14 @@ export default function Billing(p: Props) {
   const packAvail = (id: string) => !!cur?.packs.find((k) => k.id === id)?.available;
   useEffect(() => { if (cur && !packAvail(packId)) { const k = cur.packs.find((x) => x.available); if (k) setPackId(k.id); } }, [provider]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Back from the payment page with the browser's Back button: the page can come out of the back/forward cache exactly as it was
+  // left, with the full-screen "opening the payment page" cover on and nothing to press
+  useEffect(() => {
+    const back = (e: PageTransitionEvent) => { if (e.persisted) setBusy(false); };
+    window.addEventListener("pageshow", back);
+    return () => window.removeEventListener("pageshow", back);
+  }, []);
+
   async function go() {
     if (!provider || busy) return;
     setBusy(true); setErr(null);
@@ -72,7 +80,7 @@ export default function Billing(p: Props) {
     <>
       {p.testMode && <div role="note" className="mb-5 rounded-[18px] bg-icetint px-5 py-3.5 text-[14px] font-semibold text-ice">{t("bill.test")}</div>}
       {p.watching?.status === "paid" && <div role="status" className="mb-5 rounded-[18px] bg-panel px-5 py-3.5 text-[14px] font-semibold text-fg">{t("bill.thanks")}</div>}
-      {p.watching?.status === "pending" && <div role="status" className="mb-5 rounded-[18px] bg-panel px-5 py-3.5 text-[14px] text-fg">{t("bill.processing")}</div>}
+      {p.watching?.status === "pending" && <div role="status" className="mb-5 rounded-[18px] bg-panel px-5 py-3.5 text-[14px] text-fg">{t(p.watching.gaveUp ? "bill.notPaid" : "bill.processing")}</div>}
     </>
   );
 

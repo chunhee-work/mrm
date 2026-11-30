@@ -62,6 +62,7 @@
 
 ## Manager / Adjuster (dsp_adjclmref)
 - Manager `ddlbMGRNAME` = "(HQ) <fixed manager>"; Adjuster `ddlbADJNAME` = "(HQ) <the user>", the plain variant, not the alternate spelling. The scripts default to the right names (`MGR`/`ADJ` env). [merimen-manager-adjuster] [merimen-batch-workflow]
+- Website worker (2026-11-30): `MGR`/`ADJ` are the names the user saved on the Details page. The scripts pick the option whose text is exactly that name (the "(HQ)" prefix and letter case do not count), first match; no such option → the script prints `names mgr=0`/`adj=0` and the worker stops the case and tells the user to correct the name. Never skipped, never a near match.
 - Duplicate options exist → match exact text, take the first. Clerical `ddlbASSNAME` = default "(First Pick-up)". [merimen-manager-adjuster]
 - Click OK on the CHARGEADJ points modal, then Next (Save & Return) / `SaveReport(2)`. [merimen-manager-adjuster] [merimen-az-progress]
 
