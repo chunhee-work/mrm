@@ -31,22 +31,21 @@ jobs:
         with:
           fetch-depth: 0   # needed for the diff scope
 
-      - name: Pick a working AI key (names only)
-        env:
-          S_LLM: ${{ secrets.STRIX_LLM }}
-          S_KEY: ${{ secrets.LLM_API_KEY }}
-          A_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          O_KEY: ${{ secrets.OPENAI_API_KEY }}
-          X_KEY: ${{ secrets.XAI_API_KEY }}
-        run: bash .github/strix-pick-key.sh
-
       - name: Install Strix
         run: |
           curl -sSL https://strix.ai/install | bash
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Run Strix (changed files only)
-        run: strix -n -t ./ --scan-mode quick --diff-base origin/${{ github.base_ref }} --max-budget 10 --fail-on high
+        env:
+          S_LLM: ${{ secrets.STRIX_LLM }}
+          S_KEY: ${{ secrets.LLM_API_KEY }}
+          A_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          O_KEY: ${{ secrets.OPENAI_API_KEY }}
+          X_KEY: ${{ secrets.XAI_API_KEY }}
+        run: |
+          source .github/strix-pick-key.sh
+          strix -n -t ./ --scan-mode quick --diff-base origin/${{ github.base_ref }} --max-budget 10 --fail-on high
 
       # A run cut off by the budget can exit 0; make sure it really finished.
       - name: Fail unless the scan completed
@@ -86,15 +85,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Pick a working AI key (names only)
-        env:
-          S_LLM: ${{ secrets.STRIX_LLM }}
-          S_KEY: ${{ secrets.LLM_API_KEY }}
-          A_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          O_KEY: ${{ secrets.OPENAI_API_KEY }}
-          X_KEY: ${{ secrets.XAI_API_KEY }}
-        run: bash .github/strix-pick-key.sh
 
       - uses: actions/setup-node@v4
         with:
@@ -164,7 +154,14 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Deep scan (code + local app)
+        env:
+          S_LLM: ${{ secrets.STRIX_LLM }}
+          S_KEY: ${{ secrets.LLM_API_KEY }}
+          A_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          O_KEY: ${{ secrets.OPENAI_API_KEY }}
+          X_KEY: ${{ secrets.XAI_API_KEY }}
         run: |
+          source .github/strix-pick-key.sh
           code=0
           strix -n -t ./ -t "$TARGET" --scan-mode standard --scope-mode full --max-budget 25 \
             --instruction-file /tmp/strix-instructions.md || code=$?
