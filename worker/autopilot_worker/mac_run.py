@@ -23,11 +23,14 @@ import sys
 import time
 from dataclasses import dataclass, field
 
-REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-PHASE_A = os.path.join(REPO, "tools", "batch", "phase_a.py")
-PHASE_B = os.path.join(REPO, "tools", "batch", "phase_b.py")
-APPLY = os.path.join(REPO, "tools", "step2", "apply_plan.py")
-FINISH = os.path.join(REPO, "tools", "step2", "finish.py")
+from . import rules
+
+REPO = rules.REPO
+
+
+# the scripts come from the rules checkout (RULES_DIR, else this repo), looked up at run time
+def _script(*p: str) -> str:
+    return rules.path("tools", *p)
 
 # the account each Chrome debug port serves in the scripts (tools/batch/mrm.py ACCOUNTS)
 ACCOUNT_OF_PORT = {"9222": "TC0607", "9223": "NVISSAC", "9224": "YUSTRI", "9225": "CHONGAIAI"}
@@ -86,10 +89,10 @@ def _env(*, batch: str, account: str, test: bool, done: bool, plate: str, manage
     return e
 
 
-def _run(cmd: list[str], env: dict, timeout: int, cwd: str = REPO) -> tuple[int, str]:
+def _run(cmd: list[str], env: dict, timeout: int, cwd: str | None = None) -> tuple[int, str]:
     """The script in its own process group: on a timeout the node scripts it started are stopped too (a create left running
     could still submit after the job ended)."""
-    p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+    p = subprocess.Popen(cmd, cwd=cwd or rules.root(), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
     RUNNING.add(p.pid)
     try:
         out, _ = p.communicate(timeout=timeout)
@@ -175,7 +178,7 @@ def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool
     if run.logged_out:
         return _ids_timing(run, phase, batch)  # not a stop for a person: the worker logs in again and puts the job back
     if code not in (0,) and not run.stops:
-        run.stops.append(f"{script or os.path.basename(PHASE_A if phase == 'A' else PHASE_B)} ended with code {code}")
+        run.stops.append(f"{script or 'phase_a.py' if phase == 'A' else 'phase_b.py'} ended with code {code}")
     if phase == "A" and not test and narr_step and run.narratives_ok is None and not run.stops:
         run.narratives_ok = False  # a live run reached the narratives and printed no VERIFY for this case
     if phase == "A" and run.narratives_ok is False and not any("narrative" in s.lower() for s in run.stops):
@@ -309,7 +312,7 @@ def _checks_b_finish(plate: str, out: str) -> list[str]:
 def phase_a(batch: str, plate: str, *, account: str = "TC0607", test: bool = False, done: bool = False, manager: str = "",
             adjuster: str = "", timeout: int = 7200, runner=_run) -> MacRun:
     env = _env(batch=batch, account=account, test=test, done=done, plate=plate, manager=manager, adjuster=adjuster)
-    code, out = runner([sys.executable, PHASE_A, batch, plate], env, timeout)
+    code, out = runner([sys.executable, _script("batch", "phase_a.py"), batch, plate], env, timeout)
     run = parse("A", plate, code, out, batch, test=test)
     if not test and run.ok:
         run.stops += _checks_a(plate, out)
@@ -359,7 +362,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
     env["NAMES_DIR"] = os.path.join(batch, "db", "names")
     if test:  # TEST never changes the real photo plan: a copy in the batch folder (phase_b.py and naming.py read PHOTOPLAN)
         env["PHOTOPLAN"] = test_photoplan(batch)
-    code, out = runner([sys.executable, PHASE_B, batch, os.path.join(batch, "db"), plate], env, timeout)
+    code, out = runner([sys.executable, _script("batch", "phase_b.py"), batch, os.path.join(batch, "db"), plate], env, timeout)
     run = parse("B", plate, code, out, batch, test=test)
     if re.search(rf"HEALABLE {re.escape(plate)}\b", out):  # every photo is in with the final names: only the order is off, and the
         # stop from _checks_b_photos says the next 完成 fixes it, so photos.py's "do not match ... check by hand" would mislead
@@ -413,13 +416,13 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
         if os.environ.get("FINISH", "1") != "1":
             run.stops.append(f"{plate}: FINISH=0 and the plan is already applied: nothing to run, check the estimate by hand")
             return run
-        code, out = runner([sys.executable, FINISH, plate], env, timeout)
+        code, out = runner([sys.executable, _script("step2", "finish.py"), plate], env, timeout)
     else:
         if names:  # before the run: a run cut off half way has ticked some parts too
             with open(applied_mark(batch, plate), "w", encoding="utf-8") as f:
                 f.write(names)
         t_apply = time.time() - 1
-        code, out = runner([sys.executable, APPLY, plate], env, timeout)
+        code, out = runner([sys.executable, _script("step2", "apply_plan.py"), plate], env, timeout)
     applied = parse("B", plate, code, out, batch, test=test, script="finish.py" if done_branch else "apply_plan.py")
     clean = True
     if done_branch is False:

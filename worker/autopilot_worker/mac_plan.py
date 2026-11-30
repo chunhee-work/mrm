@@ -15,17 +15,16 @@ import shlex
 import subprocess
 import time
 
-from .mac_run import REPO
+from . import rules
 
-BRIEF = os.path.join(REPO, "tools", "step2", "brief.md")
 MRM_BOT = os.path.expanduser("~/mrm-bot")
 TOOLS = "Read,Write,Glob,Grep,WebSearch,Bash(python3 tools/price_lookup.py:*)"
 
 
 def _brief(batch: str) -> str:
-    brief = open(BRIEF, encoding="utf-8").read()
+    brief = open(rules.path("tools", "step2", "brief.md"), encoding="utf-8").read()
     mac = "/Users/chunhee/Documents/VS Code/gacha-smm-playbook/mrm"
-    return brief.replace(mac, REPO).replace("~/mrm-bot", MRM_BOT).replace("<BATCH_DIR>", batch)
+    return brief.replace(mac, rules.root()).replace("~/mrm-bot", MRM_BOT).replace("<BATCH_DIR>", batch)
 
 
 def prompt(batch: str, plate: str, out: str | None = None, *, head_start: bool = False) -> str:
@@ -58,7 +57,7 @@ def plan(batch: str, plate: str, _phase_b_out: str = "", *, test: bool = False, 
     cmd = shlex.split(os.environ.get("WORKER_PLANNER_CMD") or "claude") + [
         "-p", text or prompt(batch, plate, out), "--add-dir", MRM_BOT, "--add-dir", batch, "--allowedTools", TOOLS, "--permission-mode", "acceptEdits", "--output-format", "text"]
     try:
-        r = runner(cmd, cwd=REPO, capture_output=True, text=True, timeout=int(os.environ.get("WORKER_PLANNER_TIMEOUT") or 900))
+        r = runner(cmd, cwd=rules.root(), capture_output=True, text=True, timeout=int(os.environ.get("WORKER_PLANNER_TIMEOUT") or 900))
     except FileNotFoundError:
         return False, "the planning agent (claude) is not installed on the worker host"
     except subprocess.TimeoutExpired:

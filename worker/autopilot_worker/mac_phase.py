@@ -15,7 +15,7 @@ import os
 import subprocess
 import threading
 
-from . import mac_batch, mac_headstart, mac_plan, mac_run
+from . import mac_batch, mac_headstart, mac_plan, mac_run, rules
 from .case_lines import EVENT_MAX
 from .create_spec import SpecError, pending_doc
 
@@ -307,6 +307,10 @@ def phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runner
     if not acc:
         return _no_account(case, "A")
     prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
+    try:
+        rules_line = rules.refresh()
+    except rules.RulesMissing as e:
+        return Outcome("failed", case_status="waiting_user", error="rules_missing", event=f"Phase A stopped. {e}"[:EVENT_MAX])
     with _lock(acc):
         run = runner(batch, _plate(case), account=acc, test=not writes, done=bool(case.get("photos_done_at")),
                      manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "")
@@ -318,7 +322,7 @@ def phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runner
             driver.record(run.case_id, run.ext_id)
         except Exception:  # noqa: BLE001  (the outcome below stores the ids too)
             pass
-    common = dict(script_lines=_lines(run), browser_minutes=_minutes(run), **ids)
+    common = dict(script_lines=[rules_line] + _lines(run), browser_minutes=_minutes(run), **ids)
     if run.logged_out:
         return _logged_out(run, "A", common)
     if not run.ok:
@@ -355,10 +359,14 @@ def phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runner
     if not acc:
         return _no_account(case, "B")
     prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
+    try:
+        rules_line = rules.refresh()
+    except rules.RulesMissing as e:
+        return Outcome("failed", case_status="waiting_user", error="rules_missing", event=f"Phase B stopped. {e}"[:EVENT_MAX])
     with _lock(acc):
         run = runner(batch, _plate(case), planner=planner, account=acc, test=not writes,
                      manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "")
-    common = dict(script_lines=_lines(run))
+    common = dict(script_lines=[rules_line] + _lines(run))
     if run.logged_out:
         return _logged_out(run, "B", common)
     if not run.ok:
