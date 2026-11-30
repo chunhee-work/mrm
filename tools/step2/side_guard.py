@@ -22,6 +22,9 @@ PILLAR = re.compile(r"\b(front|centre|center|a|b) pillar\b", re.I)
 SIDE_WALL = re.compile(r"\b(door|pillar|runningboard|side skirt|rocker)\b", re.I)
 STRUCT = re.compile(r"\b(inner|reinforcement|reinf|chassis member|closing|section|drain channel|extension|deformation|"
                     r"rear lamp panel|quarter panel|support|mask|retainer|end plate)\b", re.I)
+# a big panel (and its set: lock, striker, hinge, strut, weatherstrip...) needs a photo of THAT panel
+BIG = re.compile(r"\b(tailgate|boot lid|door back|trunk lid|bonnet|hood|roof panel|roof)\b", re.I)
+BIG_SAME = {"boot lid": "tailgate", "door back": "tailgate", "trunk lid": "tailgate", "hood": "bonnet", "roof panel": "roof"}
 PAIR = re.compile(r"\b(sensor|bracket|retainer|hinge|strut|support strut|clips?)\b", re.I)
 
 
@@ -54,6 +57,11 @@ def why_not(item, kind, ph):
         if not any(door_pos(n) == dp and (not s or not ps or ps == s) for n, ps, _ in ph):
             return f"no Door {dp.title()}{' ' + s if s else ''} photo"
         return None
+    b = BIG.search(item)
+    if b and kind != "R" and not re.search(r"R\s*&\s*R", item):   # R on a panel next to the hit stays (playbook 07); owner 2026-11-30 (NCH5773: Tailgate RM502.70 + N with no Tailgate photo -> "wrong need to delete")
+        w = BIG_SAME.get(b.group(1).lower(), b.group(1).lower())
+        if not any((m := BIG.search(n)) and BIG_SAME.get(m.group(1).lower(), m.group(1).lower()) == w for n, _, _ in ph):
+            return f"no {b.group(1)} photo"
     if PILLAR.search(item):
         if not any(SIDE_WALL.search(n) and (not s or ps == s) for n, ps, _ in ph):
             return f"no door / pillar photo on {s or 'that'} side"

@@ -52,7 +52,7 @@ def test_point4_lines_with_no_same_side_photo_are_taken_out():
         "Bumper Rear Sensor", "Door Rear LH", "Shock Absorber Rear LH", "Tailgate"])]}
     P = {"CP": [v for v, *_ in cat["cat"]],
          "N": ["Rear Lamp Panel RH", "Lamp Assembly Rear RH (tts)", "Quarter Panel RH", "Door Front LH", "Quarter Panel LH",
-               "Bumper Rear R&R", "Door Rear LH"],
+               "Bumper Rear R&R", "Door Rear LH", "Tailgate"],
          "R": ["Door Front Weatherstrip Retainer Panel LH", "Door Glass Front Window LH", "Front Pillar Inner RH", "Front Pillar Inner Upper RH",
                "Front Pillar Reinforcement RH", "Centre Pillar Inner RH", "Centre Pillar Reinforcement RH", "Centre Pillar Reinforcement Upper RH",
                "Quarter Panel Inner RH", "Chassis Member Rear Section Rear RH", "Rear Lamp Panel Inner RH", "Door Glass Rear Window LH"],
@@ -63,14 +63,15 @@ def test_point4_lines_with_no_same_side_photo_are_taken_out():
                     ("N", "Quarter Panel RH"), ("N", "Door Front LH"), ("R", "Door Front Weatherstrip Retainer Panel LH"),
                     ("R", "Door Glass Front Window LH"), ("R", "Front Pillar Inner RH"), ("R", "Front Pillar Inner Upper RH"),
                     ("R", "Front Pillar Reinforcement RH"), ("R", "Centre Pillar Inner RH"), ("R", "Centre Pillar Reinforcement RH"),
-                    ("R", "Centre Pillar Reinforcement Upper RH"), ("misc", "Number plate, front")}
+                    ("R", "Centre Pillar Reinforcement Upper RH"), ("misc", "Number plate, front"),
+                    ("part", "Tailgate"), ("N", "Tailgate")}
     # kept: the LH lines, the rear inner panels R on the other side (rear hit), R&R jobs, side-less rear parts
     assert "Quarter Panel Inner RH" in P["R"] and "Chassis Member Rear Section Rear RH" in P["R"] and "Door Glass Rear Window LH" in P["R"]
     assert "Bumper Rear R&R" in P["N"] and "Number plate, rear" in P["CM"]
 
 
 def test_point4_front_hit_keeps_both_side_r_and_bumper_pairs():
-    P = {"CP": [], "N": ["Headlamp RH R&R"], "R": ["Fender Front Inner Upper RH", "Chassis Member Front End Closing RH"],
+    P = {"CP": [], "N": ["Headlamp RH R&R"], "R": ["Fender Front Inner Upper RH", "Chassis Member Front End Closing RH", "Bonnet"],
          "CM": [], "manual": [["50", "Bumper Front Sensor RH", "120"]]}
     assert sg.guard(P, {"cat": []}, ["Front Bumper", "Headlamp LH", "Fender Front LH"]) == []
 
@@ -112,3 +113,9 @@ def test_point1_odometer_read_again_by_claude(monkeypatch):
     mac_phase._odo_seen.clear()
     assert mac_phase._odo_by_claude(case, lambda k: b"jpg", runner=lambda c, **k: _R("0")) == ""   # unreadable -> 0 + check by hand
     assert mac_phase._odo_by_claude({"desk": []}, lambda k: b"jpg", runner=run) == ""
+
+
+def test_tailgate_kept_when_photographed():
+    P = {"CP": ["1@1", "1@2"], "N": ["Tailgate"], "R": [], "CM": []}
+    cat = {"cat": [["1@1", "Tailgate", False], ["1@2", "Tailgate Lock", False]]}
+    assert sg.guard(P, cat, ["Boot Lid", "Rear Bumper"]) == [] and P["N"] == ["Tailgate"]
