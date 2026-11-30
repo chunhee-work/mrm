@@ -196,7 +196,7 @@ def main():
         old_rows = rows + [re.sub(r"\b(LH|RH)\b", lambda m: "RH" if m.group(1) == "LH" else "LH", r[0]) for r in R if str(r[1]).strip() == "2" and side(r[0])]
         # FULL=1 (user 2026-11-04 "check all the cases: any item with a photo but not selected"): every photo name, not only edits
         add_names = sorted(n for n in (names if os.environ.get("FULL") == "1" else {d["name"] for d in eds}) if not VIEWS.search(n))
-        old_names = sorted(o for o in {d["model"] for d in eds if d["model"] not in names} if not VIEWS.search(o))
+        old_names = sorted(o for o in {d.get("model", "") for d in eds if d.get("model") and d["model"] not in names} if not VIEWS.search(o))
         dec = None
         if use_jev:
             try:
