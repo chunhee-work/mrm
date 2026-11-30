@@ -89,6 +89,9 @@ def test_force_sync_and_a_dirty_checkout_stops(tmp_path):
         return _R(0, "")
     with pytest.raises(rules.RulesMissing, match="local changes"):
         rules.refresh(env={"RULES_DIR": str(d)}, runner=run)
+    assert not [c for c, f in seen if c[0] == "bash" or "pull" in c]  # egm r6: stopped before the pull and the sync
+    seen.clear()
+    rules.refresh(env={"RULES_DIR": str(d)}, runner=lambda c, **k: run(c, **k) if "status" not in c else _R(0, ""))
     assert [f for c, f in seen if c[0] == "bash"] == ["1"]  # FORCE=1: the checkout is the one source
 
 

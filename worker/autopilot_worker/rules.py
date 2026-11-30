@@ -64,12 +64,15 @@ def refresh(*, env=None, runner=subprocess.run) -> str:
 
 def _refresh(d: str, runner) -> str:
     """Pull, then make ~/mrm-bot match the checkout (FORCE=1: the rules repo is the one source; a live file that differs is
-    replaced and kept as .bak). A checkout with local changes is reported (the pull would fail on it)."""
+    replaced and kept as .bak). A checkout with changes to tracked files stops before the pull and the sync (egm r6: nothing is
+    copied into ~/mrm-bot from it). Untracked files are not checked: the scripts' own __pycache__ folders would stop every job."""
     notes = []
     try:
         r = runner(["git", "-C", d, "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True, timeout=20)
         if r.returncode == 0 and (r.stdout or "").strip():
-            notes.append("the checkout has local changes")
+            # egm r5: the commit on the timeline would not say what ran; the checkout is read-only by design, so a person looks
+            raise RulesMissing("the rules checkout has local changes, so its commit would not say what ran. "
+                               f"Rules: {_sha(d, runner) or '?'} (the checkout has local changes)")
     except (OSError, subprocess.SubprocessError):
         pass
     try:
@@ -92,9 +95,6 @@ def _refresh(d: str, runner) -> str:
             notes.append(f"sync.sh install failed: {type(x).__name__}")
     _mark(not any(n.startswith("pull failed") for n in notes))
     line = f"Rules: {_sha(d, runner) or '?'}" + (f" ({'; '.join(notes)})" if notes else "")
-    if any(n.startswith("the checkout has local changes") for n in notes):
-        # egm r5: the commit on the timeline would not say what ran; the checkout is read-only by design, so a person looks
-        raise RulesMissing(f"the rules checkout has local changes, so its commit would not say what ran. {line}")
     if any(n.startswith(("sync.sh", "no tools/mrm-bot/sync.sh")) for n in notes):
         # egm r4: ~/mrm-bot/*.mjs would stay on the old commit while tools/*.py run from the new one: a job never runs on two
         # commits, so it stops (waiting_user, the line says why) and the next job tries the sync again.
