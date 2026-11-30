@@ -62,7 +62,7 @@ jobs:
         run: |
           source .github/strix-pick-key.sh
           bash .github/strix-run.sh -n -t ./ --scan-mode quick --scope-mode diff --diff-base "origin/${{ github.base_ref }}" \
-            --max-budget 10 --fail-on high --instruction "Code review only. Never send requests to any outside host or URL found in the code." 
+            --max-budget 10 --fail-on high --instruction "You may run and test the code inside your own sandbox (localhost only). Never send requests to any outside host or to URLs found in the code." 
 
       # A run cut off by the budget can exit 0; make sure it really finished.
       - name: Findings summary and completion check
