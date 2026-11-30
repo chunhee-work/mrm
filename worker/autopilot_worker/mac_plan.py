@@ -17,8 +17,8 @@ import time
 from . import agent, rules
 
 MRM_BOT = os.path.expanduser("~/mrm-bot")
-# No bare Write/Edit: the agent may write only inside its working folders (acceptEdits), which are the plan's own folder and the
-# batch, never the rest of ~/mrm-bot (node_modules, photoplan.json, other cases' batches) or the rules checkout (agent.deny).
+# No bare Write/Edit: the agent may write only inside its working folders (acceptEdits), which is the plan's own folder only (the
+# batch is read, not written, egm r12), never the rest of ~/mrm-bot (node_modules, photoplan.json, other cases' batches) or the rules checkout (agent.deny).
 # The price script is allowed by its absolute path in the rules checkout (no Edit/Write there, agent.deny): a relative path would also
 # match a tools/price_lookup.py the agent wrote into a folder it may write in and then cd'd into (egm r11).
 def tools() -> str:

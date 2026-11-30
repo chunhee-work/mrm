@@ -611,7 +611,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
         early.lines = run.lines + early.lines
         return early
     else:
-        # the planner may write in the batch folder (acceptEdits): the files the next scripts trust (ids.txt picks the Merimen case
+        # the batch is not a working folder of the planner and its files are denied by name (egm r12); as a last guard the files the next scripts trust (ids.txt picks the Merimen case
         # apply_plan.py ticks, the marks decide what runs) are kept as they were and checked after it (egm r11)
         kept = {f: _bytes(f) for f in _control_files(batch, plate, mark, done=os.path.join(batch, f"plan_done_{plate}.txt"))}
         ok, note = planner(batch, plate, out, test=test)

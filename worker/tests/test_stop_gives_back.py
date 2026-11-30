@@ -65,3 +65,15 @@ def test_a_stop_during_a_relogin_waits_for_its_outcome(monkeypatch):
         relogin.IN_FLIGHT[0], relogin.STOP_PENDING[0] = False, None
         signal.signal(signal.SIGTERM, old[0])
         signal.signal(signal.SIGINT, old[1])
+
+
+def test_a_stop_during_a_save_time_check_waits_for_it(monkeypatch):
+    """egm r15: the save-time login check runs under relogin.in_flight too, so a stop never leaves it 'checking'."""
+    from autopilot_worker import relogin
+
+    seen = []
+    monkeypatch.setattr(loop, "verify_once", lambda *a, **k: seen.append(relogin.IN_FLIGHT[0]))
+    src = __import__("inspect").getsource(loop)
+    assert "_relogin_mod.in_flight(verify_once," in src
+    relogin.in_flight(loop.verify_once)
+    assert seen == [True] and not relogin.IN_FLIGHT[0]

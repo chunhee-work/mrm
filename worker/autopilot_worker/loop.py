@@ -12,6 +12,7 @@ import traceback
 from dataclasses import replace
 
 from . import case_guard, login_seen, progress
+from . import relogin as _relogin_mod
 from .cdp_client import page_block
 from .chrome import chrome_argv, chrome_running, clear_login_notice, login_notice, next_status, profile_dir
 from .config import Config, account_for
@@ -873,7 +874,7 @@ def housekeeping(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _por
     repo.heartbeat(cfg.worker_id, cfg.hf_repo, chrome_ok=True)
     if cfg.merimen_login and fetch_page and master:
         _at("claim_verify")
-        verify_once(cfg, repo, fetch_page, master, now=now)
+        _relogin_mod.in_flight(verify_once, cfg, repo, fetch_page, master, now=now)  # a stop waits for the check (egm r15)
     _at("reclaim_stale")
     repo.reclaim_stale(cfg.lease_seconds, **({"running": running_ids()} if running_ids else {}))
     _at("cleanup")

@@ -77,3 +77,16 @@ def test_systemd_waits_longer_than_the_worker_s_own_stop_time():
     unit = (pathlib.Path(__file__).parents[1] / "mac_host" / "systemd" / "mrm-worker.service").read_text()
     stop = int(next(l.split("=", 1)[1] for l in unit.splitlines() if l.startswith("TimeoutStopSec=")))
     assert stop >= STOP_MAX + 10
+
+
+def test_systemd_waits_for_a_login_step_in_flight():
+    """egm r15: a stop waits for a re-login try or a save-time check (relogin.in_flight): the 90 s login script, up to 15 s to read
+    its output after a kill, a 5 s tab close and the database writes must all fit before systemd's SIGKILL."""
+    import inspect
+
+    from autopilot_worker import login_flow
+
+    unit = (pathlib.Path(__file__).parents[1] / "mac_host" / "systemd" / "mrm-worker.service").read_text()
+    stop = int(next(l.split("=", 1)[1] for l in unit.splitlines() if l.startswith("TimeoutStopSec=")))
+    script = inspect.signature(login_flow.script_fetch).parameters["timeout"].default
+    assert stop >= script + 15 + 5 + 15

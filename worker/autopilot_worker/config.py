@@ -18,7 +18,7 @@ def _transport(raw: str | None) -> str:
 
 
 SLOTS_MAX = 8
-STOP_MAX = 85  # WORKER_STOP_SECONDS stays below the unit's 100 s TimeoutStopSec (mrm-worker.service)
+STOP_MAX = 85  # WORKER_STOP_SECONDS stays below the unit's 130 s TimeoutStopSec (mrm-worker.service)
 
 
 def _slots(raw: str | None) -> int:
@@ -99,7 +99,7 @@ class Config:
     worker_submit: bool = False
     merimen_relogin: bool = False  # MERIMEN_RELOGIN=on (needs MERIMEN_LOGIN=on): log in again by itself with the saved login (plan #133)
     job_max_seconds: int = 1800  # WORKER_JOB_MAX_SECONDS (30 min: a Phase A takes ~4 min, so a hung create shows within the hour): a job still running after this gets one warning line (pool.py)
-    stop_seconds: int = 80  # WORKER_STOP_SECONDS: on stop, how long running jobs may still finish (below the unit's 100 s TimeoutStopSec)
+    stop_seconds: int = 80  # WORKER_STOP_SECONDS: on stop, how long running jobs may still finish (below the unit's 130 s TimeoutStopSec)
     slots: int = 1  # WORKER_SLOTS: jobs this process runs at the same time, each in its own thread and Merimen tab (plan #150)
     hf_revision: str = ""  # HF_MODEL_REVISION: the photo-model repo commit to use; empty = whatever is there at the first download
     merimen_dryrun: bool = False  # MERIMEN_DRYRUN=on: fill Merimen's create form, never save. While it is on nothing is written anywhere in Merimen
