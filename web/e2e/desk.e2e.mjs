@@ -602,13 +602,13 @@ try {
     }
     // a press on a line opens its details right there (owner 2026-11-27: "by clicking the whole box can open it down"); a second press closes them
     const row = page.getByTestId("home-row").first();
-    await row.click();
+    await row.click({ position: { x: 6, y: 6 } });
     await page.getByTestId("home-more").waitFor();
     assert.equal(await row.getAttribute("aria-expanded"), "true");
     // everything stays on the first page (owner 2026-11-27): no way into the case page from an open line; its activity and files are here
     assert.equal(await page.getByTestId("home-more").locator('a[href^="/cases/"]').count(), 0, "no link to the case page");
     assert.equal(new URL(page.url()).pathname, "/dashboard", "opening the details stays on the first page");
-    await row.click();
+    await row.click({ position: { x: 6, y: 6 } });
     await page.getByTestId("home-more").waitFor({ state: "detached" });
     const rows0 = await page.getByTestId("home-list").locator(":scope > li").count();
     // typing narrows the list on this page at once, no trip to another page
@@ -783,8 +783,8 @@ try {
     await page.goto(`${BASE}/dashboard`);
     const rows = page.getByTestId("home-row");
     assert.ok((await rows.count()) >= 2, "two open cases to try");
-    await rows.nth(0).click();
-    await rows.nth(1).click();
+    await rows.nth(0).click({ position: { x: 6, y: 6 } });
+    await rows.nth(1).click({ position: { x: 6, y: 6 } });
     assert.equal(await page.locator('[data-testid="home-row"][aria-expanded="true"]').count(), 1, "one line open");
   });
 
