@@ -21,6 +21,18 @@ def test_cmd_names_the_model_settings_and_acceptedits(monkeypatch):
     assert "agent_guard.py" in s["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
 
 
+def test_tools_a_run_does_not_name_are_taken_away_not_just_left_unapproved(monkeypatch, tmp_path):
+    """egm r17: --allowedTools only pre-approves; a tool left out of it is still there unless --disallowedTools removes it."""
+    from autopilot_worker import mac_plan
+    monkeypatch.setenv("RULES_DIR", str(tmp_path))
+    odo = agent.cmd("read", tools="Read")
+    gone = odo[odo.index("--disallowedTools") + 1].split(",")
+    assert {"Bash", "Write", "Edit", "WebFetch", "WebSearch", "Task", "Glob"} <= set(gone) and "Read" not in gone
+    plan = agent.cmd("plan", tools=mac_plan.tools(), writes=True)
+    gone = plan[plan.index("--disallowedTools") + 1].split(",")
+    assert {"Bash", "Write", "Edit", "Read", "WebSearch"}.isdisjoint(gone) and {"WebFetch", "NotebookEdit", "Task"} <= set(gone)
+
+
 def test_json_result_gives_text_and_cost():
     r = agent.parse(0, json.dumps({"result": "12 parts, no flags", "total_cost_usd": 0.84, "is_error": False}))
     assert (r.code, r.text, r.cost_usd) == (0, "12 parts, no flags", 0.84) and agent.cost_note(r) == " (agent cost US$0.84)"

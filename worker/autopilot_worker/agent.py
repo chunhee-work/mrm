@@ -116,12 +116,28 @@ def settings_file(extra_deny=()) -> str:
     return p
 
 
-def cmd(task: str, *, tools: str, add_dirs=(), env=None, extra_deny=()) -> list[str]:
+# Built-in tools a run may hold. --allowedTools only pre-approves; a tool it leaves out is still there and stopped only by -p's
+# refusal of an unapproved ask. So every built-in the run does not name is taken away with --disallowedTools (egm r17).
+BUILTIN = ("Bash", "Edit", "MultiEdit", "Write", "NotebookEdit", "Read", "Glob", "Grep", "LS", "WebFetch", "WebSearch", "Task",
+           "Agent", "TodoWrite", "KillShell", "BashOutput", "SlashCommand", "Skill")
+
+
+def removed(tools: str, writes: bool = False) -> str:
+    """The built-ins not named in `tools` (a `Bash(...)` rule keeps Bash). `writes`: the run writes a file in its --add-dir folder
+    (the planner's plan), so Write and Edit stay."""
+    keep = {t.strip().split("(", 1)[0] for t in tools.split(",") if t.strip()}
+    if writes:
+        keep |= {"Write", "Edit"}
+    return ",".join(t for t in BUILTIN if t not in keep)
+
+
+def cmd(task: str, *, tools: str, add_dirs=(), env=None, extra_deny=(), writes: bool = False) -> list[str]:
     e = env if env is not None else os.environ
     c = shlex.split(e.get("WORKER_PLANNER_CMD") or "claude") + ["-p", task, "--model", model(e)]
     if e.get("WORKER_AGENT_EFFORT"):
         c += ["--effort", e["WORKER_AGENT_EFFORT"]]
-    c += ["--settings", settings_file(extra_deny), "--permission-mode", "acceptEdits", "--allowedTools", tools, "--output-format", "json"]
+    c += ["--settings", settings_file(extra_deny), "--permission-mode", "acceptEdits", "--allowedTools", tools,
+          "--disallowedTools", removed(tools, writes), "--output-format", "json"]
     for d in add_dirs:
         c += ["--add-dir", d]
     return c
@@ -179,7 +195,7 @@ def _spawn(argv, *, cwd=None, timeout=None, env=None, **_k):
 
 
 def run(task: str, *, tools: str, add_dirs=(), cwd: str | None = None, timeout: int = 900, runner=None,
-        sleep=time.sleep, extra_deny=()) -> Result:
+        sleep=time.sleep, extra_deny=(), writes: bool = False) -> Result:
     """Run the agent. A missing CLI or a time-out comes back as a Result with a plain reason (code 127 / 124). An overloaded or
     rate-limited API is tried again after RETRY_WAITS; an empty account is marked for the owner's alert."""
     from . import progress
@@ -201,7 +217,7 @@ def run(task: str, *, tools: str, add_dirs=(), cwd: str | None = None, timeout: 
         job = progress.current()
         threading.Thread(target=beat, daemon=True).start()
         try:
-            r = runner(cmd(task, tools=tools, add_dirs=add_dirs, extra_deny=extra_deny), cwd=cwd or rules.root(), capture_output=True, text=True, timeout=timeout,
+            r = runner(cmd(task, tools=tools, add_dirs=add_dirs, extra_deny=extra_deny, writes=writes), cwd=cwd or rules.root(), capture_output=True, text=True, timeout=timeout,
                        env=agent_env())
         except FileNotFoundError:
             alive.set()

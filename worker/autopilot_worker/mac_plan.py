@@ -72,7 +72,7 @@ def plan(batch: str, plate: str, _phase_b_out: str = "", *, test: bool = False, 
     # only the plan's folder is a working folder (acceptEdits writes there); the batch folder is read, never written (egm r12)
     res = agent.run(text or prompt(batch, plate, out), tools=tools(), add_dirs=(os.path.dirname(out),),
                     timeout=int(os.environ.get("WORKER_PLANNER_TIMEOUT") or 900), runner=runner,
-                    extra_deny=_batch_deny(batch, plate))
+                    extra_deny=_batch_deny(batch, plate), writes=True)
     if res.code in (124, 127):
         why = "the planning agent ran over its time" if res.code == 124 else "the planning agent (claude) is not installed on the worker host"
         return False, why + agent.cost_note(res)

@@ -831,6 +831,7 @@ def test_the_planner_runs_the_price_script_only_by_its_path_in_the_rules_checkou
     monkeypatch.setattr(agent, "run", lambda task, **k: seen.update(k) or agent.Result(1, "", None, "x"))
     mac_plan.plan(str(tmp_path / "B"), "BNN6055", out=str(tmp_path / "p.json"), text="t")
     deny = seen["extra_deny"]
+    assert seen["writes"] is True  # the plan file is written, so Write and Edit are not taken away (egm r17)
     for f in ("ids.txt", "plan_*", "final_plan_*", "data/**", "report/**", "headstart_*"):
         assert f"Write(/{tmp_path}/B/{f})" in deny and f"Edit(/{tmp_path}/B/{f})" in deny
     assert seen["add_dirs"] == (str(tmp_path),)  # egm r12: only the plan's folder is a working folder, the batch is not
