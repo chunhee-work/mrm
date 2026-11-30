@@ -88,7 +88,10 @@ def test_stuck_job_mails_once_and_billing_once_a_day():
     assert len(mails) == 3 and "ABC1" in mails[0]
     assert alerts.check(cfg, r, now=lambda: 1e6 + 90001) == []  # a restart reads what was sent from the state file
     fail = SimpleNamespace(mailer=lambda to, subj, html: (_ for _ in ()).throw(OSError("mail down")))
-    progress.start(8, org_id="o1", plate="XYZ9", step="phase_b", clock=lambda: 0.0)
+    import time as _time
+
+    # quiet for 16 min by the same clock the alert reads (a fresh CI machine's monotonic clock can be under 15 min)
+    progress.start(8, org_id="o1", plate="XYZ9", step="phase_b", clock=lambda: _time.monotonic() - 16 * 60)
     assert alerts.check(fail, r) == [] and alerts.check(cfg, r) == ["stuck:8"]  # not delivered = not marked: the next pass tries again
     progress.clear()
 
