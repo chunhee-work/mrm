@@ -524,6 +524,28 @@ def _apply_clean(plate: str, out: str, plan: dict | None = None, rows: list | No
     return bool(est) and all(m and (int(m.group(1)) > 0 or not some) for m in pdc) and bool(left) and all(m and m.group(1) == "0" for m in left)
 
 
+def _control_files(batch: str, plate: str, made: str, *, done: str) -> list[str]:
+    """The batch files the planner must not change: ids.txt, this case's plan marks and its data file."""
+    return [os.path.join(batch, "ids.txt"), made, done, applied_mark(batch, plate), os.path.join(batch, "data", f"{plate}.json")]
+
+
+def _bytes(path: str) -> bytes | None:
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def _put_back(path: str, data: bytes | None) -> None:
+    if data is None:
+        if os.path.exists(path):
+            os.remove(path)
+        return
+    with open(path, "wb") as f:
+        f.write(data)
+
+
 def applied_mark(batch: str, plate: str) -> str:
     """The names hash apply_plan.py last ran with, or that a person was asked to fix the estimate for (the stop below)."""
     return os.path.join(batch, f"plan_applied_{plate}.txt")
@@ -585,8 +607,18 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
         early.lines = run.lines + early.lines
         return early
     else:
+        # the planner may write in the batch folder (acceptEdits): the files the next scripts trust (ids.txt picks the Merimen case
+        # apply_plan.py ticks, the marks decide what runs) are kept as they were and checked after it (egm r11)
+        kept = {f: _bytes(f) for f in _control_files(batch, plate, mark, done=os.path.join(batch, f"plan_done_{plate}.txt"))}
         ok, note = planner(batch, plate, out, test=test)
         run.lines.append(f"Step 2 plan: {note}"[:400])
+        changed = [os.path.basename(f) for f, b in kept.items() if _bytes(f) != b]
+        if changed:
+            for f, b in kept.items():
+                _put_back(f, b)
+            run.stops.append(f"{plate}: the planning agent changed {', '.join(changed)} (put back): Step 2 not applied, check the "
+                             f"plan by hand"[:400])
+            return run
         if not ok:
             run.stops.append(f"{plate}: Step 2 plan not written ({note})"[:400])
             return run

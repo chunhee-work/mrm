@@ -83,7 +83,7 @@ def test_batch_scripts_get_no_worker_only_keys():
 def test_planner_writes_only_its_plan_folder_and_the_batch():
     from autopilot_worker import mac_plan
 
-    assert "Write" not in mac_plan.TOOLS.split(",") and "Edit" not in mac_plan.TOOLS.split(",")
+    assert "Write" not in mac_plan.tools().split(",") and "Edit" not in mac_plan.tools().split(",")
 
 
 def test_secret_stores_outside_the_working_folder_are_denied_by_absolute_path(monkeypatch):

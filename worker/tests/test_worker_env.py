@@ -58,6 +58,8 @@ def test_check_allows_only_the_named_keys_dropped_shell_keys_and_systemd_s_own()
     assert we.compare(before, {**ok_after, "A": "2"}, {"PATH", "RULES_DIR"}) == ["changed A"]
     assert we.compare(before, {k: v for k, v in ok_after.items() if k != "HOME"}, {"PATH", "RULES_DIR"}) == ["missing HOME"]
     assert we.compare(before, {**ok_after, "X": "1"}, {"PATH", "RULES_DIR"}) == ["new X"]
+    assert we.compare(before, {**ok_after, "USER": "w", "LANG": "C.UTF-8"}, {"PATH", "RULES_DIR"}) == []  # systemd's User= keys
+    assert we.compare(before, {**ok_after, "HOME": "/other"}, {"PATH", "RULES_DIR"}) == ["changed HOME"]
 
 
 def test_nothing_it_prints_holds_a_value(tmp_path, capsys):
@@ -65,3 +67,13 @@ def test_nothing_it_prints_holds_a_value(tmp_path, capsys):
     saved.write_bytes(b"SECRET=hunter2\0")
     we.build(str(saved), str(tmp_path / "env"), ["RULES_DIR=/opt/mrm-rules"])
     assert "hunter2" not in capsys.readouterr().out
+
+
+def test_systemd_waits_longer_than_the_worker_s_own_stop_time():
+    """egm r11: with TimeoutStopSec below WORKER_STOP_SECONDS, systemd killed the worker (KillMode=process: the main process only)
+    before it gave the running job back; the job then waited out its lease and lost a try."""
+    from autopilot_worker.config import STOP_MAX
+
+    unit = (pathlib.Path(__file__).parents[1] / "mac_host" / "systemd" / "mrm-worker.service").read_text()
+    stop = int(next(l.split("=", 1)[1] for l in unit.splitlines() if l.startswith("TimeoutStopSec=")))
+    assert stop >= STOP_MAX + 10

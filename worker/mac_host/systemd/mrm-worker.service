@@ -22,7 +22,7 @@ Restart=always
 RestartSec=10
 KillSignal=SIGTERM
 KillMode=process
-TimeoutStopSec=60
+TimeoutStopSec=100
 StandardOutput=append:/workspace/apc/worker-state/worker.out
 StandardError=append:/workspace/apc/worker-state/worker.log
 

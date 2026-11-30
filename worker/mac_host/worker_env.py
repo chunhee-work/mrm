@@ -7,7 +7,8 @@ and check what the systemd worker really got. Run with sudo and the system pytho
                                       as the same bytes. Stops (exit 2) on PGTZ or a value with a line break.
   check <saved> <pid> KEY ...         compare a running process's environment with <saved>: passes (exit 0) when the only keys that
                                       are missing are DROP, and the only keys that are new or changed are the keys named, or ones
-                                      systemd sets itself (SYSTEMD_SET). Otherwise prints the other key names and exits 1.
+                                      systemd sets itself (SYSTEMD_SET, and SYSTEMD_NEW when the
+                                      nohup worker did not have them). Otherwise prints the other key names and exits 1.
 """
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ SYSTEMD_SET = {"INVOCATION_ID", "JOURNAL_STREAM", "SYSTEMD_EXEC_PID", "MANAGERPI
                "WATCHDOG_USEC", "LISTEN_PID", "LISTEN_FDS", "LISTEN_FDNAMES", "MEMORY_PRESSURE_WATCH",
                "MEMORY_PRESSURE_WRITE", "CREDENTIALS_DIRECTORY", "RUNTIME_DIRECTORY", "STATE_DIRECTORY", "CACHE_DIRECTORY",
                "LOGS_DIRECTORY", "CONFIGURATION_DIRECTORY"}
+SYSTEMD_NEW = {"USER", "LOGNAME", "HOME", "SHELL", "LANG"}  # set by systemd for User= (and locale.conf); allowed only when new
 
 
 def parse(raw: bytes) -> dict[str, str]:
@@ -76,7 +78,8 @@ def compare(before: dict[str, str], after: dict[str, str], named: set[str]) -> l
         if k in named or k in SYSTEMD_SET:
             continue
         if k not in before:
-            bad.append(f"new {k}")
+            if k not in SYSTEMD_NEW:
+                bad.append(f"new {k}")
         elif after[k] != before[k]:
             bad.append(f"changed {k}")
     return bad

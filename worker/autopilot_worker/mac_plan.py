@@ -19,13 +19,28 @@ from . import agent, rules
 MRM_BOT = os.path.expanduser("~/mrm-bot")
 # No bare Write/Edit: the agent may write only inside its working folders (acceptEdits), which are the plan's own folder and the
 # batch, never the rest of ~/mrm-bot (node_modules, photoplan.json, other cases' batches) or the rules checkout (agent.deny).
-TOOLS = "Read,Glob,Grep,WebSearch,Bash(python3 tools/price_lookup.py:*)"
+# The price script is allowed by its absolute path in the rules checkout (no Edit/Write there, agent.deny): a relative path would also
+# match a tools/price_lookup.py the agent wrote into a folder it may write in and then cd'd into (egm r11).
+def tools() -> str:
+    return f"Read,Glob,Grep,WebSearch,Bash(python3 {_price()}:*)"
+
+
+def _price() -> str:
+    return os.path.join(rules.root(), "tools", "price_lookup.py")
+
+
+def _batch_deny(batch: str, plate: str) -> list[str]:
+    """The batch files the next scripts trust; mac_run.phase_b also checks them after the run."""
+    b = agent._abs(batch)
+    return [f"{v}({b}/{f})" for f in ("ids.txt", "meta.json", "plan_*", "final_plan_*", "headstart_pid_*",
+                                                      "headstart_done_*", "headstart_names_*", "data/**", "db/**", "report/**") for v in ("Edit", "Write")]
 
 
 def _brief(batch: str) -> str:
     brief = open(rules.path("tools", "step2", "brief.md"), encoding="utf-8").read()
     mac = "/Users/chunhee/Documents/VS Code/gacha-smm-playbook/mrm"
-    return brief.replace(mac, rules.root()).replace("~/mrm-bot", MRM_BOT).replace("<BATCH_DIR>", batch)
+    brief = brief.replace(mac, rules.root()).replace("~/mrm-bot", MRM_BOT).replace("<BATCH_DIR>", batch)
+    return brief.replace("`python3 tools/price_lookup.py", f"`python3 {_price()}")
 
 
 def prompt(batch: str, plate: str, out: str | None = None, *, head_start: bool = False) -> str:
@@ -55,8 +70,9 @@ def plan(batch: str, plate: str, _phase_b_out: str = "", *, test: bool = False, 
     file and prompt (the head start and REVISE runs, mac_headstart)."""
     out = out or plan_path(plate, test)
     t0 = now()
-    res = agent.run(text or prompt(batch, plate, out), tools=TOOLS, add_dirs=(os.path.dirname(out), batch),
-                    timeout=int(os.environ.get("WORKER_PLANNER_TIMEOUT") or 900), runner=runner)
+    res = agent.run(text or prompt(batch, plate, out), tools=tools(), add_dirs=(os.path.dirname(out), batch),
+                    timeout=int(os.environ.get("WORKER_PLANNER_TIMEOUT") or 900), runner=runner,
+                    extra_deny=_batch_deny(batch, plate))
     if res.code in (124, 127):
         return False, "the planning agent ran over its time" if res.code == 124 else "the planning agent (claude) is not installed on the worker host"
     last = (res.text.strip().splitlines() or [""])[-1][:300]

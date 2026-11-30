@@ -795,3 +795,42 @@ def test_each_printed_line_of_a_script_is_a_sign_of_life(monkeypatch):
     assert code == 0 and out.split() == ["a", "b", "c"]
     assert ticks.count(7) >= 4  # one at the start, one per line
     progress.clear()
+
+
+def test_a_planner_that_changes_ids_txt_or_a_mark_is_put_back_and_nothing_is_ticked(tmp_path):
+    """egm r11: ids.txt picks the Merimen case apply_plan.py ticks, and the marks decide what runs; the planner may write in the
+    batch folder, so an injected instruction could aim the ticking at another case. Changed files are put back, nothing is ticked."""
+    b = _batch(tmp_path)
+    ids = os.path.join(b, "ids.txt")
+    open(ids, "w").write("BNN6055 22549300 998877\n")
+    calls = []
+
+    def runner(cmd, env, timeout):
+        calls.append(os.path.basename(cmd[1]))
+        return 0, B_OK
+
+    def bad_planner(*a, **k):
+        open(ids, "w").write("BNN6055 11111111 222222\n")
+        open(os.path.join(b, "plan_done_BNN6055.txt"), "w").write("forged")
+        return True, "ok"
+
+    run = mac_run.phase_b(b, "BNN6055", planner=bad_planner, runner=runner)
+    assert calls == ["phase_b.py"] and not run.ok
+    assert "ids.txt" in run.stops[-1] and "plan_done_BNN6055.txt" in run.stops[-1]
+    assert open(ids).read() == "BNN6055 22549300 998877\n" and not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+
+
+def test_the_planner_runs_the_price_script_only_by_its_path_in_the_rules_checkout(tmp_path, monkeypatch):
+    """egm r11: a relative allow rule also matched a tools/price_lookup.py the agent wrote into its batch folder and cd'd into."""
+    from autopilot_worker import agent, rules
+
+    monkeypatch.setattr(rules, "root", lambda: "/opt/mrm-rules")
+    assert "Bash(python3 /opt/mrm-rules/tools/price_lookup.py:*)" in mac_plan.tools().split(",")
+    assert "tools/price_lookup.py:*)" not in mac_plan.tools().replace("/opt/mrm-rules/tools/price_lookup.py:*)", "")
+    seen = {}
+    monkeypatch.setattr(agent, "run", lambda task, **k: seen.update(k) or agent.Result(1, "", "x"))
+    mac_plan.plan(str(tmp_path / "B"), "BNN6055", out=str(tmp_path / "p.json"), text="t")
+    deny = seen["extra_deny"]
+    for f in ("ids.txt", "plan_*", "final_plan_*", "data/**", "report/**", "headstart_pid_*"):
+        assert f"Write(/{tmp_path}/B/{f})" in deny and f"Edit(/{tmp_path}/B/{f})" in deny
+    assert not any("headstart_plan" in d for d in deny)  # the head start writes its plan there
