@@ -635,8 +635,8 @@ def _kick_load(t: float) -> None:
 
 
 def _relogin_wanted(cfg, repo, want: list, now) -> list:
-    """The logged-out orgs a re-login may go ahead for now: a Merimen job (phase_a / phase_b / checks, queued, running or paused)
-    waits for it, the user has not turned on "I am using Merimen", and the org was not pushed out by another login of the same
+    """The logged-out orgs a re-login may go ahead for now: a Merimen job (phase_a / phase_b, queued, running or paused; checks
+    too when owner-scripts mode is off, see PgRepo.merimen_work_orgs) waits for it, the user has not turned on "I am using Merimen", and the org was not pushed out by another login of the same
     account."""
     try:
         need = repo.merimen_work_orgs() if hasattr(repo, "merimen_work_orgs") else None
