@@ -45,16 +45,23 @@ class LeaseKeeper:
                 self.warn_after = None  # once per run
             try:
                 self.repo.touch_job(self.job_id, self.worker_id)
-            except Exception:
-                pass  # one missed renewal is fine; the lease is three times longer
+            except Exception as e:  # one missed renewal is fine; the lease is three times longer
+                self._miss("lease renewal", e)
             if self.model is not None:
                 self._beat()
 
     def _beat(self) -> None:
         try:
             self.repo.heartbeat(self.worker_id, self.model, chrome_ok=True)  # same values as tick's own heartbeat
-        except Exception:
-            pass  # one missed heartbeat is fine: three fit in the website's 90 s
+        except Exception as e:  # one missed heartbeat is fine: three fit in the website's 90 s
+            self._miss("heartbeat", e)
+
+    def _miss(self, what: str, e: Exception) -> None:
+        # 2026-11-30 NCH5773: lease and heartbeat stopped for 50 min with no trace; say why, at most once a minute
+        now = time.monotonic()
+        if now - getattr(self, "_last_miss", -1e9) >= 60:
+            self._last_miss = now
+            print(f"job {self.job_id}: {what} failed: {type(e).__name__}: {str(e)[:200]}", file=sys.stderr, flush=True)
 
     def __enter__(self):
         self._thread.start()

@@ -104,10 +104,23 @@ def _run(cmd: list[str], env: dict, timeout: int, cwd: str = REPO) -> tuple[int,
 
 def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool = False, script: str = "") -> MacRun:
     run = MacRun(phase=phase, code=code, plate=plate)
+    _keep_log(batch, phase, script, out)
     narr_step = False
+    in_tb = False
     for raw in out.splitlines():
         line = raw.strip()
         if not line:
+            continue
+        # a Python traceback: keep its frames and the error line, so the case timeline says what broke (2026-11-30 NCH5773 showed only "Traceback")
+        if line.startswith("Traceback"):
+            in_tb = True
+        elif in_tb:
+            if raw[:1].isspace():
+                run.lines.append(line[:400])
+                continue
+            in_tb = False
+            run.lines.append(line[:400])
+            run.stops.append(f"{plate}: {script or 'script'} crashed: {line}"[:400])
             continue
         mine = plate in line or line.startswith("==") or line.startswith("STOP") or line.startswith("Traceback")
         if mine:
@@ -129,6 +142,8 @@ def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool
         if m and plate in line:
             slots = re.findall(r"(\d{3}):(\S)(\S)", m.group(1))
             run.narratives_ok = bool(slots) and all(c == "✓" and t == "T" for _, c, t in slots)
+    if any(" crashed: " in x for x in run.stops):  # the error line says more than the bare "Traceback" header
+        run.stops = [x for x in run.stops if not x.startswith("Traceback")]
     if code == LOGGED_OUT:
         run.logged_out = True
     if run.logged_out:
@@ -140,6 +155,22 @@ def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool
     if phase == "A" and run.narratives_ok is False and not any("narrative" in s.lower() for s in run.stops):
         run.stops.append(f"{plate}: narratives did not verify (500-540)")
     return _ids_timing(run, phase, batch)
+
+
+def _keep_log(batch: str, phase: str, script: str, out: str) -> None:
+    """The script's whole output in <batch>/logs/, newest 20 kept: the timeline holds only this case's lines."""
+    if not batch or not os.path.isdir(batch):
+        return
+    try:
+        d = os.path.join(batch, "logs")
+        os.makedirs(d, exist_ok=True)
+        name = re.sub(r"[^A-Za-z0-9_.-]", "_", f"{time.strftime('%Y%m%d-%H%M%S')}_{phase}_{script or 'phase'}.log")
+        with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+            f.write(out)
+        for old in sorted(os.listdir(d))[:-20]:
+            os.remove(os.path.join(d, old))
+    except OSError:
+        pass  # a log that cannot be written never fails the run
 
 
 def _ids_timing(run: MacRun, phase: str, batch: str) -> MacRun:

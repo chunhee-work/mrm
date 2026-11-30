@@ -560,3 +560,32 @@ def test_the_done_twice_advice_comes_first_beside_other_stops(tmp_path):
     out = out.replace("4 BNN6055: new names ['Bonnet'] | removed -", "4 BNN6055: new names ['Bonnet'] | removed - | NO head-start catalogue")
     run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=lambda c, e, t: (0, out))
     assert not run.ok and "取消完成" in run.stops[0]
+
+
+def test_traceback_is_kept_and_named_in_the_stop(tmp_path):
+    out = ("NCH5773 tick ['ticked 29|0|7|0']\n"
+           "Traceback (most recent call last):\n"
+           '  File "apply_plan.py", line 70, in one\n'
+           "    json.dump(C, open(x, 'w'))\n"
+           "KeyError: 'Door Rear LH'\n")
+    run = mac_run.parse("B", "NCH5773", 1, out, str(tmp_path), script="apply_plan.py")
+    assert any("KeyError: 'Door Rear LH'" in l for l in run.lines)
+    assert any('File "apply_plan.py", line 70' in l for l in run.lines)
+    assert run.stops == ["NCH5773: apply_plan.py crashed: KeyError: 'Door Rear LH'"]
+    logs = list((tmp_path / "logs").iterdir())
+    assert len(logs) == 1 and "KeyError" in logs[0].read_text()
+
+
+def test_lease_keeper_says_why_a_renewal_failed(capsys):
+    from autopilot_worker.loop import LeaseKeeper
+
+    class Repo:
+        def touch_job(self, *a):
+            raise TimeoutError("call took over 90 s")
+
+    k = LeaseKeeper(Repo(), 81, "worker", 900, every=0.01)
+    with k:
+        import time as _t
+        _t.sleep(0.05)
+    err = capsys.readouterr().err
+    assert err.count("lease renewal failed: TimeoutError: call took over 90 s") == 1  # once a minute, not every 10 ms
