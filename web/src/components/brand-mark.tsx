@@ -22,12 +22,17 @@ function O({ kind, oRef }: { kind: FirstO; oRef?: React.Ref<SVGGElement> }) {
   }
   return (
     <g ref={oRef} transform={`rotate(7 ${W.o.cx} ${W.o.cy})`}>
-      {/* the visor is cut out of the ball, so whatever is behind the logo shows through it;
-          on a white page there is nothing dark behind it, so there the visor is filled in (see .logo-visor) */}
-      <circle className="logo-visor" cx={W.o.cx} cy={W.o.cy} r={W.o.r - 6} />
-      <path fillRule="evenodd" d={W.face} />
-      <g className="logo-eyes" fill="var(--logo-eye)">
-        {W.eyes.map((d) => <path key={d} d={d} />)}
+      {/* bot-body / logo-look: hooks for the side bar's live mascot (.bot-live in globals.css); they do nothing elsewhere */}
+      <g className="bot-body">
+        {/* the visor is cut out of the ball, so whatever is behind the logo shows through it;
+            on a white page there is nothing dark behind it, so there the visor is filled in (see .logo-visor) */}
+        <circle className="logo-visor" cx={W.o.cx} cy={W.o.cy} r={W.o.r - 6} />
+        <path fillRule="evenodd" d={W.face} />
+        <g className="logo-look">
+          <g className="logo-eyes" fill="var(--logo-eye)">
+            {W.eyes.map((d) => <path key={d} d={d} />)}
+          </g>
+        </g>
       </g>
     </g>
   );
@@ -45,12 +50,21 @@ export function Wordmark({ className = "", kind = FIRST_O, oRef }: { className?:
   );
 }
 
-/** The first "o" on its own, for places too small for the word. */
-export function BrandMark({ size = 26, kind = FIRST_O }: { size?: number; kind?: FirstO }) {
+/**
+ * How the side bar's mascot moves (owner 2026-11-30: "this will have animation"). All three live in globals.css (.bot-a/.bot-b/.bot-c),
+ * so switching is one letter here. a: looks right, then left, and blinks. b: floats up and down with a slight sway. c: nods now and then
+ * with a double blink, and looks up at you on hover. Still under reduced motion.
+ */
+export type BotMotion = "a" | "b" | "c";
+export const BOT_MOTION: BotMotion = "a";
+
+/** The first "o" on its own, for places too small for the word. `live` makes the mascot move (see BOT_MOTION). */
+export function BrandMark({ size = 26, kind = FIRST_O, live }: { size?: number; kind?: FirstO; live?: BotMotion }) {
   const pad = 26;
   const d = W.o.r * 2 + pad * 2;
   return (
-    <svg width={size} height={size} viewBox={`${W.o.cx - W.o.r - pad} ${-(W.o.cy + W.o.r + pad)} ${d} ${d}`} fill="currentColor" aria-hidden="true">
+    <svg width={size} height={size} viewBox={`${W.o.cx - W.o.r - pad} ${-(W.o.cy + W.o.r + pad)} ${d} ${d}`} fill="currentColor" aria-hidden="true"
+      className={live ? `bot-live bot-${live}` : undefined} data-bot={live}>
       <g transform="scale(1,-1)"><O kind={kind} /></g>
     </svg>
   );

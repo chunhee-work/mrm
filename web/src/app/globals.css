@@ -229,6 +229,38 @@
 .logo-eyes { transform-box: fill-box; transform-origin: center; animation: logo-blink 5.4s ease-in-out infinite; }
 @keyframes logo-blink { 0%, 92%, 100% { transform: scaleY(1); } 95.5% { transform: scaleY(0.1); } }
 @media (prefers-reduced-motion: reduce) { .logo-eyes { animation: none; } }
+/* the side bar's mascot, alive (owner 2026-11-30). Units are the logo's own (the ball is 508 across); the "o" is drawn upside down
+   (scale(1,-1)), so a positive y is up on screen. BOT_MOTION in brand-mark.tsx picks a, b or c. */
+.bot-live { overflow: visible; }
+.bot-live .bot-body, .bot-live .logo-look { transform-box: fill-box; transform-origin: center; }
+@media (prefers-reduced-motion: no-preference) {
+  /* a: glance right, back, glance left, back; a blink between */
+  .bot-a .logo-look { animation: bot-look 9s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
+  .bot-a .logo-eyes { animation: bot-blink-a 9s ease-in-out infinite; }
+  /* b: a slow float with a slight sway; the usual blink */
+  .bot-b .bot-body { animation: bot-float 4.2s ease-in-out infinite; }
+  /* c: a nod and a double blink now and then; on hover the eyes look up at you */
+  .bot-c .bot-body { animation: bot-nod 7s ease-in-out infinite; }
+  .bot-c .logo-eyes { animation: bot-blink-c 7s ease-in-out infinite; }
+  .bot-c .logo-look { transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  :hover > .bot-c .logo-look { transform: translate(26px, 34px) scale(1.12); }
+}
+@keyframes bot-look {
+  0%, 22% { transform: translateX(0); }
+  28%, 42% { transform: translateX(58px); }
+  48%, 58% { transform: translateX(0); }
+  64%, 78% { transform: translateX(-58px); }
+  84%, 100% { transform: translateX(0); }
+}
+@keyframes bot-blink-a { 0%, 10%, 13.5%, 88%, 91.5%, 100% { transform: scaleY(1); } 11.8%, 89.8% { transform: scaleY(0.1); } }
+@keyframes bot-float { 0%, 100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(26px) rotate(-5deg); } }
+@keyframes bot-nod {
+  0%, 74%, 100% { transform: rotate(0deg) translateY(0); }
+  78% { transform: rotate(-9deg) translateY(-14px); }
+  83% { transform: rotate(5deg) translateY(4px); }
+  88% { transform: rotate(0deg) translateY(0); }
+}
+@keyframes bot-blink-c { 0%, 76%, 78.5%, 80%, 82.5%, 100% { transform: scaleY(1); } 77.2%, 81.2% { transform: scaleY(0.1); } }
 @keyframes hint { 0% { transform: scaleY(0); opacity: 1; } 60% { transform: scaleY(1); opacity: 1; } 100% { transform: scaleY(1); opacity: 0; } }
 
 /* ───────────────────────── faq ───────────────────────── */
