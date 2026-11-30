@@ -1,0 +1,145 @@
+"""Owner 2026-11-30 (NCH5773, playbook 07 "Same side as the photo"): every part, labour and misc line must come from a photo name on
+the SAME side and the same end of the car. That case was a rear-LH hit and the estimate also had Bumper Clips [FRT], Rear Lamp
+Panel RH, Lamp Assembly Rear RH, Quarter Panel RH N, Door Front LH N + its glass / weatherstrip R, Front + Centre Pillar RH R and
+Number plate, front. apply_plan.py runs guard() on the plan before anything is ticked and prints each line it takes out.
+
+Kept although no photo has its side: R on inner / structural panels at a hit end (rear hit: rear inner panels R on both sides;
+front hit: playbook 07 front R list on both sides), R&R jobs (one headlamp replaced -> the other side's Headlamp R&R),
+and the bumper / bonnet / boot pairs (sensors, brackets, hinges, struts: playbook 07 companions).
+Never kept without their own photo: Door Front / Door Rear lines (a photo of THAT door, that side) and Front / Centre Pillar lines
+(a photo of a door, pillar or runningboard on that side)."""
+import json
+import os
+import re
+
+SIDE = re.compile(r"\b(LH|RH)\b")
+FRONT = re.compile(r"\b(front|frt|fender|headlamp|bonnet|radiator|grille)\b", re.I)
+REAR = re.compile(r"\b(rear|rr|quarter|tailgate|boot|trunk|back)\b", re.I)
+VIEW = re.compile(r"\b(view|odometer|road tax|interior|chassis no|engine no|chassis number|engine number|engine compartment|"
+                  r"tyre (?:brand|size)|dashboard)\b", re.I)
+DOOR = re.compile(r"\bdoor\b(?! back)(?! mirror)", re.I)
+PILLAR = re.compile(r"\b(front|centre|center|a|b) pillar\b", re.I)
+SIDE_WALL = re.compile(r"\b(door|pillar|runningboard|side skirt|rocker)\b", re.I)
+STRUCT = re.compile(r"\b(inner|reinforcement|reinf|chassis member|closing|section|drain channel|extension|deformation|"
+                    r"rear lamp panel|quarter panel|support|mask|retainer|end plate)\b", re.I)
+PAIR = re.compile(r"\b(sensor|bracket|retainer|hinge|strut|support strut|clips?)\b", re.I)
+
+
+def side(s):
+    m = set(SIDE.findall(s or ""))
+    return m.pop() if len(m) == 1 else None
+
+
+def zone(s):
+    f, r = bool(FRONT.search(s or "")), bool(REAR.search(s or ""))
+    return "front" if f and not r else "rear" if r and not f else None
+
+
+def door_pos(s):
+    if not DOOR.search(s or ""):
+        return None
+    m = re.search(r"\b(front|rear)\b", s, re.I)
+    return m.group(1).lower() if m else None
+
+
+def photos_of(names):
+    """[(name, side, zone)] for the damage photos (views and ID shots left out)."""
+    return [(n, side(n), zone(n)) for n in names if n and not VIEW.search(n)]
+
+
+def why_not(item, kind, ph):
+    """The reason `item` (a part / labour / misc / manual label, kind CP N R CM manual) has no photo behind it, or None."""
+    s, z, dp = side(item), zone(item), door_pos(item)
+    if dp:
+        if not any(door_pos(n) == dp and (not s or not ps or ps == s) for n, ps, _ in ph):
+            return f"no Door {dp.title()}{' ' + s if s else ''} photo"
+        return None
+    if PILLAR.search(item):
+        if not any(SIDE_WALL.search(n) and (not s or ps == s) for n, ps, _ in ph):
+            return f"no door / pillar photo on {s or 'that'} side"
+        return None
+    if z and not any(pz == z for _, _, pz in ph):
+        return f"no {z} photo (the hit is not at the {z})"
+    if not s:
+        return None
+    if any(ps == s and (not z or not pz or pz == z) for _, ps, pz in ph):
+        return None
+    hit_end = z and any(pz == z for _, _, pz in ph)
+    if kind == "R" and hit_end and (z == "front" or STRUCT.search(item)):
+        return None   # rear hit: rear inner panels R on both sides; front hit: front R list on both sides (playbook 07)
+    if kind == "N" and re.search(r"R\s*&\s*R", item):
+        return None
+    if hit_end and PAIR.search(item) and re.search(r"bumper|bonnet|boot|tailgate|trunk", item, re.I):
+        return None   # bumper sensors / brackets, bonnet / boot hinges, tailgate struts: both sides (playbook 07 companions)
+    return f"no {s} photo{' at the ' + z if z else ''}"
+
+
+def names_for(batch, plate, home):
+    """The final photo names (report/final_<P>.json, else photoplan.json) + the Space extras."""
+    got = []
+    try:
+        got = [d.get("name", "") for d in json.load(open(os.path.join(batch, "report", f"final_{plate}.json")))]
+    except (OSError, ValueError):
+        try:
+            got = [x[2] for x in json.load(open(os.path.join(home, "photoplan.json")))[plate]]
+        except (OSError, ValueError, KeyError, IndexError):
+            return None
+    try:
+        got += list(json.load(open(os.path.join(batch, "report", f"extras_{plate}.json"))))
+    except (OSError, ValueError):
+        pass
+    return got
+
+
+def label(l):
+    return re.sub(r"\s*\([^)]*\)\s*$", "", re.sub(r"^\S+ \[[^\]]*\] ", "", l)).strip()
+
+
+def guard(P, cat, names):
+    """Take out of plan P every CP / N / R / CM / manual line with no photo behind it. cat = {"cat": [[v, label, _]]}.
+    Returns [(kind, label, reason)]. No names (files missing) -> nothing is taken out."""
+    if not names:
+        return []
+    ph = photos_of(names)
+    if not ph:
+        return []
+    lab = {v: label(l) for v, l, *_ in (cat or {}).get("cat", [])}
+    out = []
+    keep = []
+    for v in P.get("CP", []):
+        r = why_not(lab.get(v, ""), "CP", ph) if v in lab else None
+        (out.append(("part", lab[v], r)) if r else keep.append(v))
+    P["CP"] = keep
+    for k, kind in (("N", "N"), ("R", "R"), ("CM", "misc")):
+        keep = []
+        for x in P.get(k, []):
+            r = why_not(x, k, ph)
+            (out.append((kind, x, r)) if r else keep.append(x))
+        P[k] = keep
+    keep = []
+    for m in P.get("manual", []):
+        r = why_not(m[1], "manual", ph) if len(m) > 1 else None
+        (out.append(("manual", m[1], r)) if r else keep.append(m))
+    if "manual" in P:
+        P["manual"] = keep
+    return out
+
+
+SENSOR = re.compile(r"^(Bumper (Front|Rear) Sensor|(Front|Rear) Bumper Sensor)$", re.I)
+
+
+def sensor_pairs(P, cat):
+    """Playbook 07 Sensors (owner 2026-11-30, NCH5773 had Bumper Rear Sensor qty 1, no comment): ONE side-less bumper sensor row
+    for an axle = qty 2 + "Rear LH & Rear RH" / "Front LH & Front RH". Separate LH / RH sensor items are left alone."""
+    lab = [label(l) for v, l, *_ in (cat or {}).get("cat", []) if v in P.get("CP", [])] + [m[1] for m in P.get("manual", []) if len(m) > 1]
+    done = []
+    for ax in ("Front", "Rear"):
+        one = [x for x in lab if SENSOR.match(x) and ax.lower() in x.lower()]
+        sided = [x for x in lab if re.search(r"sensor", x, re.I) and re.search(rf"\b{ax}\b", x, re.I) and side(x)]
+        if len(one) == 1 and not sided:
+            P.setdefault("qty", {})[one[0]] = 2
+            P["cmt"] = dict(P.get("cmt") or {})
+            if not str(P["cmt"].get(one[0], "")).strip():
+                P["cmt"][one[0]] = f"{ax} LH & {ax} RH"
+            done.append(one[0])
+    return done

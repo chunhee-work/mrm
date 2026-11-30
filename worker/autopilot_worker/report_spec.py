@@ -212,7 +212,21 @@ def inspect_at_of(workshop: dict) -> tuple[str, bool]:
     # the caller passes a place only for the workshop the case was made with (FOR_WS tag); the whole-word rule of pick_workshop_row on top
     if place and norm(bare) and f" {norm(bare)} " in f" {norm(place.rsplit(',', 1)[0])} ":
         return place, True
+    # owner 2026-11-30 (NCH5773, same miss as DCD4004): the Mac batch scripts make the case (no Lookup row is kept), so the town of
+    # the workshops playbook 02 lists comes from that table
+    town = next((t for k, t in KNOWN_TOWNS if re.search(k, bare, re.I)), "")
+    if town:
+        return f"{bare}, {town}", True
     return bare, False
+
+
+# playbook 02 "Workshop": the Lookup row's town for each workshop the user works with
+KNOWN_TOWNS = (
+    (r"\bbengkel kereta sinar gemilang\b", "Kemaman"),
+    (r"\bextreme auto car care\b", "Kuantan"),
+    (r"\blee kean hin\b", "George Town"),
+    (r"\bvp air ?bresh\b", "Kuala Lumpur"),
+)
 
 
 # a space is a thousands mark only when the 3-digit group ends the number ("169 199 km"; "199 345.6" is two numbers)

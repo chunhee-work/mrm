@@ -2,6 +2,8 @@
 import json,subprocess,sys,os
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'batch'))
 from mrm import safe, wait_login, close_tabs_if_alone
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import side_guard
 B=os.environ.get("BATCH_DIR", os.path.dirname(os.path.abspath(__file__))); H=os.path.expanduser('~/mrm-bot')
 ids={l.split()[0]:l.split()[1:] for l in open(B+'/ids.txt') if l.strip()}
 # write every case of this batch into extmap ONCE, merged with the file (batch 7: two apply runs each wrote their own copy
@@ -45,6 +47,12 @@ def one(p):
             if len(m)==1: print(p,'CP fixed',v,'->',m[0],flush=True); P['CP'][i]=m[0]
             else: print(p,'STOP: CP not in catalogue',v,'candidates',m,flush=True); return
     except OSError: pass
+    # owner 2026-11-30 (NCH5773, playbook 07 "Same side as the photo"): every line needs a photo on the SAME side / end of the car;
+    # the rest is taken out here, before anything is ticked, and printed. Then one side-less bumper sensor row = qty 2 + comment.
+    try: C=json.load(open(f'{H}/s2/cat_{p}.json'))
+    except (OSError,ValueError): C={}
+    for k,l,why in side_guard.guard(P,C,side_guard.names_for(B,p,H)): print(p,'SIDE GUARD removed',k,l,'-',why,flush=True)
+    for l in side_guard.sensor_pairs(P,C): print(p,'sensor',l,'qty 2 +',P['cmt'][l],flush=True)
     json.dump({'CP':P['CP'],'N':P['N'],'R':P['R'],'CM':P.get('CM',[])},open(f'{H}/s2/apply_{p}.json','w'))   # parts + labour + misc in ONE save
     o=run('tickall.mjs',c,e,'session_base.txt',f'{H}/s2/apply_{p}.json',log=f'{H}/s2/apply_{p}.log'); print(p,'tick',[l for l in o.splitlines() if 'ticked' in l][:1])
     open(f'{H}/state/sel_{p}_mine.json','w').write(run('selstate.mjs',c,e,'session_base.txt'))

@@ -29,7 +29,7 @@ Side mapping: INSURED / Insured Driver = the AT-FAULT party; CLAIMANT = OUR clie
 ## Header (Adjuster's Claim Reference)
 - `sleFILENO` Adj File Ref No (from JSON `adjFile`); `sleASGMT` Assignment Date = today; `sleINSPECT` = today; 2nd/3rd inspection blank. [merimen-adjuster-report-fields] [merimen-batch-workflow]
 - `mleINSPECTAT` Inspected At = workshop name + address — never leave empty. [merimen-adjuster-report-fields]
-- **Name AND town, never the name alone (owner 2026-11-29, DCD4004 had only "Bengkel Kereta Sinar Gemilang (HQ)"):** e.g. "Bengkel Kereta Sinar Gemilang, Kemaman". Worker: the create step keeps the Lookup row it picked ("Motor Repairer - <name> - <town>") as a `workshop_place` timeline row; the report uses it. Without it: the name without "(HQ)" and "check by hand: Inspected At". `report_spec.inspect_at_of`.
+- **Name AND town, never the name alone (owner 2026-11-29, DCD4004 had only "Bengkel Kereta Sinar Gemilang (HQ)"):** e.g. "Bengkel Kereta Sinar Gemilang, Kemaman". Worker: the create step keeps the Lookup row it picked ("Motor Repairer - <name> - <town>") as a `workshop_place` timeline row; the report uses it. Without it (owner 2026-11-30, NCH5773 had only "Bengkel Kereta Sinar Gemilang" again: the Mac batch scripts make the case and keep no Lookup row): the town of the workshops in playbook 02 "Workshop" (`report_spec.KNOWN_TOWNS`: Sinar Gemilang → Kemaman, Extreme Auto Car Care → Kuantan, Lee Kean Hin → George Town, Vp Airbresh → Kuala Lumpur; add a new workshop there too). Only a workshop not in that table gets the name without "(HQ)" and "check by hand: Inspected At". `report_spec.inspect_at_of`.
 - `sleRESERVE` Recmd'ed Reserve = 10,000.00. [merimen-adjuster-report-fields]
 - Manager/Adjuster as in 02; Clerical blank. [merimen-adjuster-report-fields]
 
@@ -78,6 +78,7 @@ Side mapping: INSURED / Insured Driver = the AT-FAULT party; CLAIMANT = OUR clie
 - Worker (owner 2026-11-27): Jev reads the colour from ONE overview photo of the case. Plan #178 (owner 2026-11-29): Jev's top answer is used at any confidence and the report line says how sure Jev was (`colour Silver (from the photo, Jev 42% sure)`); only no answer at all (Jev down, no photo) makes the report step try again.
 - Odometer `sleODO` from the dashboard photo; unreadable → 0; units km. [merimen-missing-photo-data-rules] [merimen-az-progress]
 - **0 ONLY when the photo is really unreadable (owner 2026-11-29, DCD4004 was 0 while the photo read 169,199 km).** Worker: Jev reads the total (ODO, not TRIP) digit by digit from the photo named "Odometer Reading" (playbook 03's name for it; "Dashboard" / "Meter" are damaged-part names and are never read), then confirms the whole number once; only a confirmed reading is used, else 0 + "check by hand: odometer". `jev_colour.read_odometer`.
+- **Owner 2026-11-30 (NCH5773 was 0 again; photo #6 read 234,326 km):** when Jev is not sure, the worker has Claude read the same "Odometer Reading" photo once more (`mac_phase._odo_by_claude`: Read tool only, digits only, "0" when it cannot be read for sure). Only when both give nothing is it 0 + "check by hand: odometer".
 - Road Tax expiry `sleRoadTax` from the road-tax disc photo. [merimen-adjuster-report-fields]
 - `cbxFLAGS` (Air Cond / Wing Mirror / Clock / Radio / Seat Belts / Lamps) ticked. [merimen-adjuster-report-fields]
 

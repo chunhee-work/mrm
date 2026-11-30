@@ -43,7 +43,19 @@ def one(p):
         cm = []
     has = {n for n, v in cm if v.strip()}
     fix = {}
-    for x in rows(c, e):
+    R = rows(c, e)
+    # owner 2026-11-30 (NCH5773: Bumper Rear Sensor qty 1, no comment; playbook 07 Sensors): ONE side-less bumper sensor row for an
+    # axle and no LH / RH sensor row there -> qty 2 (the comment below then adds "Rear LH & Rear RH")
+    sq = {}
+    for ax in ("Front", "Rear"):
+        one = [x for x in R if re.match(rf"^(Bumper {ax} Sensor|{ax} Bumper Sensor)\b(?!.*\b(LH|RH)\b)", x[0], re.I)]
+        sided = [x for x in R if re.search(r"Sensor", x[0], re.I) and re.search(rf"\b{ax}\b", x[0], re.I) and re.search(r"\b(LH|RH)\b", x[0])]
+        if len(one) == 1 and not sided and str(one[0][1]).strip() != "2":
+            sq[re.sub(r"\s*\[.*$", "", one[0][0]).strip()] = 2
+            one[0][1] = "2"
+    if sq:
+        o = safe("setqty.mjs", c, e, "session_base.txt", json.dumps(sq)); out.append("sensor qty 2: " + (o.strip()[-120:] or json.dumps(sq)))
+    for x in R:
         key = re.sub(r"\s*\[.*$", "", x[0]).strip()
         if x[1] == "2" and re.search(CMT_RX, key) and not re.search(r"Door .*Hinge", key) and key not in has:
             ax = "Front" if re.search(r"\bF(ro)?nt\b|Front", key) else "Rear" if re.search(r"\bRe?a?r\b|Rear|Tailgate|Boot", key) else None

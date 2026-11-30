@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import threading
 
 from . import mac_batch, mac_plan, mac_run
@@ -72,7 +73,55 @@ def _extras(driver, case: dict) -> dict:
             veh = {**veh, **jev_colour.read(getattr(driver, "jev", None), case, fetch, want=want)}
         except Exception:  # noqa: BLE001  (Jev down: build_report says which field is missing)
             pass
+    if "odometer" in want and not veh.get("odometer") and fetch:
+        veh["odometer"] = _odo_by_claude(case, fetch) or ""
     return {"colour": veh.get("colour") or "", "colour_conf": veh.get("colour_conf"), "odometer": veh.get("odometer") or ""}
+
+
+_odo_seen: dict[str, str] = {}
+
+
+def _odo_by_claude(case: dict, fetch, *, runner=subprocess.run) -> str:
+    """Owner 2026-11-30 (NCH5773 left at 0, photo #6 read 234,326 km; DCD4004 the same): when Jev's digit reading is not sure, the
+    "Odometer Reading" photo is read once more by Claude (the planner's `claude -p`, Read tool only, this one photo). Playbook 04:
+    0 only when the number really cannot be read. '' when there is no such photo or no clear reading (the report then says 0 + check)."""
+    from . import jev_colour
+    from .report_spec import odo_number
+
+    _, dash = jev_colour.pick_photos(case.get("desk") or [])
+    key = (dash or {}).get("blob_path")
+    if not key:
+        return ""
+    if key in _odo_seen:
+        return _odo_seen[key]
+    try:
+        raw = fetch(key)
+    except Exception:  # noqa: BLE001
+        raw = None
+    if not raw:
+        return ""
+    import shlex
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "odometer.jpg")
+        with open(path, "wb") as f:
+            f.write(raw)
+        ask = (f"Read the image {path}. It is a car's instrument cluster. Reply with ONLY the TOTAL odometer reading (ODO) in whole km, "
+               "digits only, no separators (not the trip meter, speed, rpm, fuel or clock; leave out a tenths digit). "
+               "If the total odometer number cannot be read for sure, reply 0.")
+        cmd = shlex.split(os.environ.get("WORKER_PLANNER_CMD") or "claude") + [
+            "-p", ask, "--add-dir", d, "--allowedTools", "Read", "--output-format", "text"]
+        try:
+            r = runner(cmd, cwd=d, capture_output=True, text=True, timeout=180)
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+    lines = (r.stdout or "").strip().splitlines()
+    got = odo_number(lines[-1]) if r.returncode == 0 and lines else ""
+    got = got if got and len(got) <= 7 else ""
+    if r.returncode == 0:
+        _odo_seen[key] = got  # a real answer (a number or "cannot read") is not asked again in this process
+    return got
 
 
 def _account(driver, case: dict) -> str | None:
@@ -181,7 +230,9 @@ def build(case: dict, *, driver, lock: bool, base: str | None = None, need_docs:
     """Write the case's batch folder; returns its path. Raises SpecError like the worker's own create step, PhotoUnreadable for a
     photo or PDF that did not read, NoDocuments (need_docs: Phase A uploads them) for a case with no PDF."""
     plate = _plate(case)
-    desk = case.get("desk") or []
+    # owner 2026-11-30 (NCH5773): a lone RH name in a run of LH photos is a naming mistake -> the other side, written to
+    # report/side_fixes_<PLATE>.json for the report (playbook 03)
+    desk, flips = mac_batch.fix_lone_sides(case.get("desk") or [])
     names = [d.get("final_name") or d.get("model_name") or "" for d in desk]
     prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
     ws = _workshop(driver, lock)
@@ -201,9 +252,12 @@ def build(case: dict, *, driver, lock: bool, base: str | None = None, need_docs:
     if gone:
         raise PhotoUnreadable("photo", ", ".join(gone)[:120])
     ids = (str(case["merimen_caseid"]), str(case["merimen_extid"])) if case.get("merimen_caseid") and case.get("merimen_extid") else None
-    return mac_batch.write_batch(base or root(), case, data, desk=desk, files=[(n, r) for n, r in files if r],
+    out = mac_batch.write_batch(base or root(), case, data, desk=desk, files=[(n, r) for n, r in files if r],
                                  photos={k: v for k, v in photos.items() if v}, extras=case.get("extras") or [], ids=ids,
                                  model_text=data["case"]["veh"].get("modelText", ""))
+    with open(os.path.join(out, "report", f"side_fixes_{plate}.json"), "w", encoding="utf-8") as f:
+        json.dump([{"old": o, "new": n} for o, n in flips], f, ensure_ascii=False)
+    return out
 
 
 def _spec_stop(e: SpecError, case: dict, phase: str):
