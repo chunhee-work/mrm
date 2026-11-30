@@ -100,7 +100,6 @@ def _odo_by_claude(case: dict, fetch, *, runner=subprocess.run) -> str:
         raw = None
     if not raw:
         return ""
-    import shlex
     import tempfile
 
     with tempfile.TemporaryDirectory() as d:
@@ -110,16 +109,15 @@ def _odo_by_claude(case: dict, fetch, *, runner=subprocess.run) -> str:
         ask = (f"Read the image {path}. It is a car's instrument cluster. Reply with ONLY the TOTAL odometer reading (ODO) in whole km, "
                "digits only, no separators (not the trip meter, speed, rpm, fuel or clock; leave out a tenths digit). "
                "If the total odometer number cannot be read for sure, reply 0.")
-        cmd = shlex.split(os.environ.get("WORKER_PLANNER_CMD") or "claude") + [
-            "-p", ask, "--add-dir", d, "--allowedTools", "Read", "--output-format", "text"]
-        try:
-            r = runner(cmd, cwd=d, capture_output=True, text=True, timeout=180)
-        except (OSError, subprocess.TimeoutExpired):
+        from . import agent
+
+        r = agent.run(ask, tools="Read", add_dirs=(d,), cwd=d, timeout=180, runner=runner)
+        if r.code in (124, 127):
             return ""
-    lines = (r.stdout or "").strip().splitlines()
-    got = odo_number(lines[-1]) if r.returncode == 0 and lines else ""
+    lines = r.text.strip().splitlines()
+    got = odo_number(lines[-1]) if r.code == 0 and lines else ""
     got = got if got and len(got) <= 7 else ""
-    if r.returncode == 0:
+    if r.code == 0:
         _odo_seen[key] = got  # a real answer (a number or "cannot read") is not asked again in this process
     return got
 

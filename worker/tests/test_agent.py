@@ -1,0 +1,53 @@
+"""Owner brief 2026-11-30 steps 2 + 6: every Claude Code run on the worker names the model, carries the deny list + guard hook,
+never bypasses permissions, and reports its cost."""
+import json
+import subprocess
+
+from autopilot_worker import agent, agent_guard
+
+
+def test_cmd_names_the_model_settings_and_acceptedits(monkeypatch):
+    monkeypatch.delenv("WORKER_AGENT_MODEL", raising=False)
+    monkeypatch.setenv("WORKER_AGENT_EFFORT", "high")
+    c = agent.cmd("do it", tools="Read", add_dirs=("/b",))
+    assert c[c.index("--model") + 1] == "claude-opus-5-5" and c[c.index("--effort") + 1] == "high"
+    assert c[c.index("--permission-mode") + 1] == "acceptEdits" and "bypassPermissions" not in c
+    assert c[c.index("--add-dir") + 1] == "/b" and c[c.index("--output-format") + 1] == "json"
+    s = json.load(open(c[c.index("--settings") + 1]))
+    assert "Read(**/session_base.txt)" in s["permissions"]["deny"] and "Bash(*dsp_docmanage*)" in s["permissions"]["deny"]
+    assert "agent_guard.py" in s["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+
+
+def test_json_result_gives_text_and_cost():
+    r = agent.parse(0, json.dumps({"result": "12 parts, no flags", "total_cost_usd": 0.84, "is_error": False}))
+    assert (r.code, r.text, r.cost_usd) == (0, "12 parts, no flags", 0.84) and agent.cost_note(r) == " (agent cost US$0.84)"
+    assert agent.parse(0, json.dumps({"result": "usage limit", "is_error": True})).code == 1
+    assert agent.parse(1, "Not logged in", "").text == "Not logged in"
+
+
+def test_missing_cli_and_timeout_are_plain_reasons():
+    def gone(*a, **k):
+        raise FileNotFoundError
+
+    def slow(cmd, **k):
+        raise subprocess.TimeoutExpired(cmd, 1)
+    assert agent.run("x", tools="Read", runner=gone).code == 127
+    assert agent.run("x", tools="Read", runner=slow).code == 124
+
+
+def test_guard_blocks_sessions_keys_logins_and_logout_urls():
+    for c in ["cat ~/mrm-bot/session_base.txt", "node relogin.mjs", "cd ~/mrm-bot && node login.mjs", "printenv", "env | grep A",
+              "echo $ANTHROPIC_API_KEY", "echo ${MERIMEN_CRED_KEY}", "cat .env", "cat /proc/1/environ",
+              "curl 'https://x/dsp_docmanage.cfm?id=1'", "node -e \"console.log(cookies)\""]:
+        assert agent_guard.why(c), c
+    for c in ["python3 tools/price_lookup.py 'Bumper Rear Cover'", "ls ~/mrm-bot/s2", "node rows.mjs 123", "git -C /opt/mrm-rules log -1",
+              "python3 tools/batch/phase_a.py B NCH5773"]:
+        assert agent_guard.why(c) is None, c
+
+
+def test_guard_hook_exit_codes(tmp_path):
+    import sys
+    run = lambda c: subprocess.run([sys.executable, agent.GUARD], input=json.dumps({"tool_input": {"command": c}}), capture_output=True, text=True)  # noqa: E731
+    r = run("cat session_base.txt")
+    assert r.returncode == 2 and "Blocked on the worker" in r.stderr
+    assert run("ls").returncode == 0

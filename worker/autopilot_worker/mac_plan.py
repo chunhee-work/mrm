@@ -11,11 +11,10 @@ WORKER_PLANNER_CMD (default "claude") is the command; WORKER_PLANNER_TIMEOUT sec
 from __future__ import annotations
 
 import os
-import shlex
 import subprocess
 import time
 
-from . import rules
+from . import agent, rules
 
 MRM_BOT = os.path.expanduser("~/mrm-bot")
 TOOLS = "Read,Write,Glob,Grep,WebSearch,Bash(python3 tools/price_lookup.py:*)"
@@ -54,22 +53,17 @@ def plan(batch: str, plate: str, _phase_b_out: str = "", *, test: bool = False, 
     file and prompt (the head start and REVISE runs, mac_headstart)."""
     out = out or plan_path(plate, test)
     t0 = now()
-    cmd = shlex.split(os.environ.get("WORKER_PLANNER_CMD") or "claude") + [
-        "-p", text or prompt(batch, plate, out), "--add-dir", MRM_BOT, "--add-dir", batch, "--allowedTools", TOOLS, "--permission-mode", "acceptEdits", "--output-format", "text"]
-    try:
-        r = runner(cmd, cwd=rules.root(), capture_output=True, text=True, timeout=int(os.environ.get("WORKER_PLANNER_TIMEOUT") or 900))
-    except FileNotFoundError:
-        return False, "the planning agent (claude) is not installed on the worker host"
-    except subprocess.TimeoutExpired:
-        return False, "the planning agent ran over its time"
-    last = ((r.stdout or "").strip().splitlines() or [""])[-1][:300]
-    if r.returncode != 0:
+    res = agent.run(text or prompt(batch, plate, out), tools=TOOLS, add_dirs=(MRM_BOT, batch),
+                    timeout=int(os.environ.get("WORKER_PLANNER_TIMEOUT") or 900), runner=runner)
+    if res.code in (124, 127):
+        return False, "the planning agent ran over its time" if res.code == 124 else "the planning agent (claude) is not installed on the worker host"
+    last = (res.text.strip().splitlines() or [""])[-1][:300]
+    if res.code != 0:
         # claude -p prints its own failures (not signed in, usage limit) on stdout, so fall back to it when stderr is empty
-        why = ((r.stderr or "").strip().splitlines() or [""])[-1] or last
-        return False, f"the planning agent ended with code {r.returncode}: {why[:200]}"
+        return False, f"the planning agent ended with code {res.code}: {(res.error or last)[:200]}"
     if not os.path.exists(out) or os.path.getmtime(out) < t0:
         return False, "the planning agent wrote no final plan"
-    return True, last or "plan written"
+    return True, (last or "plan written") + agent.cost_note(res)
 
 
 __all__ = ["plan", "prompt"]
