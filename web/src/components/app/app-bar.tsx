@@ -194,6 +194,9 @@ function NewCase({ onNew, blocked = false, testId = "new-case" }: { onNew: boole
   return <NewCasePick className={cls} testId={testId} labelClass="max-[359px]:sr-only">{inner}</NewCasePick>;
 }
 
+/** Pages with no New case button at all: Billing (owner 2026-11-29) and Your details & workshop (owner 2026-11-30). */
+export const noNewCase = (path: string) => path.startsWith("/billing") || path.startsWith("/details");
+
 /**
  * Not on the first page: its own "New case" button is right there, and the owner wants nothing said twice (2026-11-22).
  * A view or a search of /dashboard is the case table, which has no such button, so the bar keeps it there.
@@ -202,7 +205,7 @@ function NewCaseUnlessHome({ path, blocked }: { path: string; blocked: boolean }
   const sp = useSearchParams();
   const table = isTableView(sp);
   if (path === "/dashboard" && !table) return null;
-  if (path.startsWith("/billing")) return null; // owner 2026-11-29: no New case on the Billing page
+  if (noNewCase(path)) return null;
   return <NewCase onNew={path === "/cases/new"} blocked={blocked} />;
 }
 
@@ -212,7 +215,7 @@ function NewCaseUnlessHome({ path, blocked }: { path: string; blocked: boolean }
  */
 export function WideNewCase({ blocked }: { blocked: boolean }) {
   const path = usePathname();
-  if (/^\/cases\/[^/]+\/photos$/.test(path) || path.startsWith("/billing")) return null; // owner 2026-11-29: none on Billing
+  if (/^\/cases\/[^/]+\/photos$/.test(path) || noNewCase(path)) return null;
   return (
     <Suspense fallback={null}>
       <WideRow path={path} blocked={blocked} />
@@ -251,7 +254,7 @@ export default function AppBar({ email, newBlocked = false, needsYou = false }: 
         </Link>
         <div className="ml-auto flex items-center gap-1.5 lg:gap-4">
           {/* the one main action is in the bar at every width: on a phone it used to sit inside the menu, two presses away */}
-          {!path.startsWith("/billing") && <Suspense fallback={<NewCase onNew={onNew} blocked={newBlocked} />}><NewCaseUnlessHome path={path} blocked={newBlocked} /></Suspense>}
+          {!noNewCase(path) && <Suspense fallback={<NewCase onNew={onNew} blocked={newBlocked} />}><NewCaseUnlessHome path={path} blocked={newBlocked} /></Suspense>}
           <MobileMenu email={email} path={path} needsYou={needsYou} />
         </div>
       </div>
