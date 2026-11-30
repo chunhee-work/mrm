@@ -574,3 +574,18 @@ def test_traceback_is_kept_and_named_in_the_stop(tmp_path):
     assert run.stops == ["NCH5773: apply_plan.py crashed: KeyError: 'Door Rear LH'"]
     logs = list((tmp_path / "logs").iterdir())
     assert len(logs) == 1 and "KeyError" in logs[0].read_text()
+
+
+def test_lease_keeper_says_why_a_renewal_failed(capsys):
+    from autopilot_worker.loop import LeaseKeeper
+
+    class Repo:
+        def touch_job(self, *a):
+            raise TimeoutError("call took over 90 s")
+
+    k = LeaseKeeper(Repo(), 81, "worker", 900, every=0.01)
+    with k:
+        import time as _t
+        _t.sleep(0.05)
+    err = capsys.readouterr().err
+    assert err.count("lease renewal failed: TimeoutError: call took over 90 s") == 1  # once a minute, not every 10 ms
