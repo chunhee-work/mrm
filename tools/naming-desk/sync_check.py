@@ -188,7 +188,10 @@ def main():
         R = json.load(open(os.path.expanduser(f"~/mrm-bot/state/rows_{p}_now.json")))
         RQ = [(r[0], str(r[1]).strip()) for r in R]   # (row, qty): qty-2 / [LH & RH] handled by both_sides()
         try:  # misc ticks count too (Rear Number Plate -> "Number plate, rear")
-            RQ += [("Rear Number Plate" if "rear" in m.lower() else "Front Number Plate", "1") for m in json.load(open(os.path.expanduser(f"~/mrm-bot/state/sel_{p}_now.json"))).get("CM", []) if "number plate" in m.lower()]
+            cm = json.load(open(os.path.expanduser(f"~/mrm-bot/state/sel_{p}_now.json"))).get("CM", [])
+            RQ += [("Rear Number Plate" if "rear" in m.lower() else "Front Number Plate", "1") for m in cm if "number plate" in m.lower()]
+            # playbook 07 (owner 2026-11-29, NCH5773): a damaged tyre is the Misc tick "Tyre LH, rear" -> it covers photo "Rear Tyre LH"
+            RQ += [(f"{t.group(2).title()} Tyre {t.group(1).upper()}", "1") for t in (re.search(r"\btyre (lh|rh),? *(front|rear)\b", m, re.I) for m in cm) if t]
         except Exception:
             pass
         rows = [r for r, _ in RQ]
