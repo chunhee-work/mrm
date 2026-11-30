@@ -67,7 +67,7 @@ class MacRun:
     narratives_ok: bool | None = None  # phase A: narrpar printed VERIFY with every slot ✓ and text
     undone: bool = False  # phase B: 完成 was taken back (or a name changed) during the run: nothing further was written
     logged_out: bool = False  # Merimen logged out during the run (tools/batch/mrm.py wait_login with MRM_WORKER=1: exit 75)
-    photo_stage: bool = False  # phase B: the run ended inside phase_b.py, the part that writes the photos (playbook 06: never put back)
+    photo_stage: bool = False  # phase B: the run ended inside phase_b.py after its photo writes began (playbook 06)
 
     @property
     def ok(self) -> bool:
@@ -278,7 +278,9 @@ def _checks_a(plate: str, out: str) -> list[str]:
     if names:
         miss = [w for w, v in zip(("Manager", "Adjuster"), names[-1]) if v == "0"]
         if miss:
-            stops.append(f"{plate}: Merimen's list has no {' or '.join(miss)} with the name saved on the Details page: "
+            # first: the case's line shows the first stop, and this is the one the user can mend (a report Merimen refused to save
+            # for want of the person would otherwise hide it)
+            stops.insert(0, f"{plate}: Merimen's list has no {' or '.join(miss)} with the name saved on the Details page: "
                          "correct the name there, then run the case again")
     rates = re.findall(rf"^\s*{p}: PD=(\S*) SP=(\S*) L=(\S*)", out, re.M)
     if not rates or any(not v or "?" in v for v in rates[-1]):
@@ -401,7 +403,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
     elif not test and run.ok:
         run.stops += _checks_b_photos(plate, out)
     if not run.ok:
-        run.photo_stage = NOT_STARTED not in out
+        run.photo_stage = "2 photoplan:" in out  # phase_b.py's last line before its first write to Merimen
         return run
     mark = os.path.join(batch, f"plan_made_{plate}.txt")
     names = _names_hash(batch, plate)

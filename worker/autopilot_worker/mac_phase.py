@@ -295,10 +295,11 @@ def _cut_off(run: mac_run.MacRun, phase: str, driver, common: dict):
     crashed = next((s for s in run.stops if " crashed: " in s), None)
     if not (killed or crashed) or any("not created again" in s for s in run.stops):
         return None
-    if run.photo_stage:
-        # playbook 06: "A Phase B photo write (upload, relabel, reorder) that broke half way is never put back: a person looks"
-        run.stops.insert(0, f"{run.plate}: the photo work in Merimen was cut off half way ({'the worker was restarted' if killed else 'a script broke'}): "
-                            "look at the case's photos in Merimen, then press Try again (playbook 06)")
+    if run.photo_stage and crashed and not killed:
+        # playbook 06: "A Phase B photo write (upload, relabel, reorder) that broke half way is never put back: a person looks".
+        # A worker restart is not such a break: the job is given back as in the one-slot worker, and phase_b.py goes on from its
+        # own marks (oldplan_<PLATE>, phase_b_upload_<PLATE>), as after a logout.
+        run.stops.insert(0, f"{run.plate}: the photo work in Merimen broke half way: look at the case's photos in Merimen, then press Try again (playbook 06)")
         return None
     if int(getattr(driver, "attempts", RETRY_TRIES) or 0) >= RETRY_TRIES:
         return None

@@ -7,6 +7,7 @@ import { whenOf, logWhen } from "@/lib/fmt-when";
 export type Cred = {
   saved: boolean; usernameHint: string | null; verifyState: string; blocked: boolean; updatedAt?: string | null;
   workshop: string | null; workshops: { slot: number; name: string }[]; manager: string | null; adjuster: string | null; complete: boolean; storageOk: boolean; keyOk: boolean; blocks: boolean;
+  held?: number; // only in the answer of a save: stopped cases that have run 4 times this hour already and wait
   reran?: number; // only in the answer of a save: stopped cases that run again with the corrected names
 };
 
@@ -54,15 +55,16 @@ export function useServerCred(cred0: Cred): [Cred, (c: Cred) => void] {
   return [cred, setCred];
 }
 
-export default function ProfileCard({ cred, setCred, onSaved, compact, look = "side", fix }: { cred: Cred; setCred: (c: Cred) => void; onSaved?: () => void; compact: boolean; look?: "side" | "page"; fix?: "manager" | "adjuster" | "workshop" }) {
+export default function ProfileCard({ cred, setCred, onSaved, compact, look = "side", fix, fixSlot = 1 }: { cred: Cred; setCred: (c: Cred) => void; onSaved?: () => void; compact: boolean; look?: "side" | "page"; fix?: "manager" | "adjuster" | "workshop"; fixSlot?: number }) {
   // a stopped case's button led here: the box to correct is marked and has the cursor; gone once a save went through
   const [fixing, setFixing] = useState(fix);
   const [reran, setReran] = useState(0);
+  const [held, setHeld] = useState(0);
   useEffect(() => {
     if (!fix) return;
-    const el = document.querySelector<HTMLInputElement>(`[data-testid="pf-${fix}"]`);
+    const el = document.querySelector<HTMLInputElement>(`[data-testid="pf-${fix}${fix === "workshop" && fixSlot > 1 ? `-${fixSlot}` : ""}"]`) ?? document.querySelector<HTMLInputElement>(`[data-testid="pf-${fix}"]`);
     el?.focus(); el?.select(); el?.scrollIntoView({ block: "center" });
-  }, [fix]);
+  }, [fix, fixSlot]);
   const fixCls = (f: string) => (fixing === f ? " !border-[#dc2626] ring-2 ring-[#dc2626]/25" : "");
   // the side bar's amber dot follows the details and the login state at once, not only at the next page move
   const sideKey = `${cred.complete}|${cred.verifyState}|${cred.blocked}`;
@@ -137,7 +139,7 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
       else if (r.status === 503) { setErr(t("ml.notReady")); setConfirming(false); }
       else if (r.status === 429) { setErr(t("pf.tooMany")); setConfirming(false); }
       else if (!r.ok) { setErr(t("w.err")); setConfirming(false); }
-      else { const { reran: n = 0, ...next }: Cred = await r.json(); setReran(n); setFixing(undefined); setCred(next); closeAll(); fill(next); setSavedAt(new Date().toISOString()); onSaved?.(); }
+      else { const { reran: n = 0, held: h = 0, ...next }: Cred = await r.json(); setReran(n); setHeld(h); setFixing(undefined); setCred(next); closeAll(); fill(next); setSavedAt(new Date().toISOString()); onSaved?.(); }
     } catch { setErr(t("w.err")); setConfirming(false); } finally { setPass(""); setShowPass(false); setBusy(false); }
   }
   async function sendCode(e: React.FormEvent) {
@@ -169,7 +171,7 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
         {[0, 1, 2].filter((i) => i === 0 || opened[i] || names[i]).map((i) => (
           <div key={i} className="flex items-center gap-2">
             <label className="field min-w-0 flex-1"><span className="note text-mute">{t("pf.wsN", { n: String(i + 1) })}</span>
-              <input value={names[i]} onChange={(e) => { setNames(names.map((x, j) => (j === i ? e.target.value : x))); if (i > 0 && !e.target.value && cred.workshops?.some((w) => w.slot === i + 1)) setRemoved(removed.map((x, j) => (j === i ? true : x))); }} maxLength={120} autoComplete="organization" className={`input${i === 0 || names[i] ? fixCls("workshop") : ""}`} data-testid={i === 0 ? "pf-workshop" : `pf-workshop-${i + 1}`} disabled={!configured} /></label>
+              <input value={names[i]} onChange={(e) => { setNames(names.map((x, j) => (j === i ? e.target.value : x))); if (i > 0 && !e.target.value && cred.workshops?.some((w) => w.slot === i + 1)) setRemoved(removed.map((x, j) => (j === i ? true : x))); }} maxLength={120} autoComplete="organization" className={`input${i + 1 === (opened[fixSlot - 1] || names[fixSlot - 1] ? fixSlot : 1) ? fixCls("workshop") : ""}`} data-testid={i === 0 ? "pf-workshop" : `pf-workshop-${i + 1}`} disabled={!configured} /></label>
             {i > 0 && <button type="button" onClick={() => { setNames(names.map((x, j) => (j === i ? "" : x))); if (cred.workshops?.some((w) => w.slot === i + 1)) setRemoved(removed.map((x, j) => (j === i ? true : x))); setOpened(opened.map((x, j) => (j === i ? false : x))); }} className="btn-quiet !h-11 self-end !text-mute" data-testid={`pf-workshop-rm-${i + 1}`} disabled={!configured}>{t("pf.wsRemove")}</button>}
           </div>
         ))}
@@ -271,7 +273,7 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
   const savedBanner = (
     <div role="status" className="flex items-start gap-3 rounded-[16px] bg-gotint px-4 py-3 text-go" data-testid="pf-saved">
       <span className="mt-[1px] flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-go text-white">{tick}</span>
-      <div className="min-w-0"><p className="text-[15px] font-semibold leading-snug">{t("pf.saved")} · {savedWhen}</p><p className="text-[13.5px] leading-snug text-fg/80" data-testid="pf-saved-sub">{reran > 0 ? t("pf.reran", { n: String(reran) }) : t("pf.savedSub")}</p></div>
+      <div className="min-w-0"><p className="text-[15px] font-semibold leading-snug">{t("pf.saved")} · {savedWhen}</p><p className="text-[13.5px] leading-snug text-fg/80" data-testid="pf-saved-sub">{reran > 0 ? t("pf.reran", { n: String(reran) }) : held > 0 ? t("pf.held", { n: String(held) }) : t("pf.savedSub")}</p></div>
     </div>
   );
   // not complete (or its own page): the whole form

@@ -96,7 +96,7 @@ def submit_result(p, lines):
         except (OSError, ValueError): m = []
         m = m if isinstance(m, dict) else {"before": m}
         m["made"] = made; json.dump(m, open(_mark(p), "w"))
-    elif mine and all("caseid=?" in l and "MSG=" in l and "MSG=[]" not in l and "dsp_clmreg" in l for l in mine) \
+    elif mine and all("caseid=?" in l and "MSG=" in l and "MSG=[]" not in l and "DUPCONFIRM" not in l and "dsp_clmreg" in l for l in mine) \
             and not any(re.match(rf"\s*{re.escape(p)}:+\s*ERR", l) for l in lines):   # a try that ended in ERR may have saved
         for f in (_mark(p), _next(p)):
             try: os.remove(f)
@@ -289,6 +289,10 @@ def main():
                 bad.append(l)
         if bad:
             print("   STOP: workshop not matched ->", bad); sys.exit(1)
+        filled = {l.split()[0] for l in dry.splitlines() if " FILL " in l}
+        if WORKER and [p for p in todo if p not in filled]:
+            # the dry run is the check before the submit (workshop, script copy): a plate it could not fill is not submitted blind
+            print(f"   STOP: {', '.join(p for p in todo if p not in filled)} not created: the form could not be filled in the dry run ({'; '.join(l.strip()[:120] for l in dry.splitlines() if ': ERR ' in l) or 'no line'}), nothing was submitted"); sys.exit(1)
         if WORKER and any("FILL" in l and " v=next1 " not in l for l in dry.splitlines()):
             # an old ~/mrm-bot copy writes no create_next mark: a submit cut off after Next would be sent again (a second case)
             print("   STOP: createpar2_sinar.mjs in ~/mrm-bot is an old copy (it writes no create_next mark), nothing was submitted: FORCE=1 bash tools/mrm-bot/sync.sh install"); sys.exit(1)
@@ -299,11 +303,11 @@ def main():
                 try: os.remove(_next(p))   # this submit has not pressed Next yet
                 except OSError: pass
         out = safe("createpar2_sinar.mjs", ",".join(todo), "session_base.txt", cf, "submit", timeout=2400)
-        print("\n".join("   " + l for l in out.splitlines() if "=>" in l))
+        print("\n".join("   " + l for l in out.splitlines() if "=>" in l or ": ERR " in l))
         # 2026-11-04: retry a failed create once at once (batch 9 TDG7387 failed then worked on a manual re-run, ~10 min lost).
         # Only when Merimen REJECTED the form (MSG=... and still on dsp_clmreg): no case was made, so a retry cannot duplicate one.
         # Website worker: only with a message of Merimen's on the form (MSG=[] is a page still loading after Next: the case may be made).
-        fail = [l.split()[0] for l in out.splitlines() if "=>" in l and "caseid=?" in l and "MSG=" in l and "dsp_clmreg" in l and not (WORKER and "MSG=[]" in l)]
+        fail = [l.split()[0] for l in out.splitlines() if "=>" in l and "caseid=?" in l and "MSG=" in l and "dsp_clmreg" in l and not (WORKER and ("MSG=[]" in l or "DUPCONFIRM" in l))]
         if fail:
             print("   retry create:", fail, flush=True)
             out2 = safe("createpar2_sinar.mjs", ",".join(fail), "session_base.txt", cf, "submit", timeout=1200)

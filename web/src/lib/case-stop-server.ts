@@ -19,16 +19,17 @@ const stoppedSql = sql`c.deleted_at IS NULL AND c.status IN ('phase_a', 'phase_b
   AND NOT (j.step = 'phase_a' AND c.status = 'phase_a' AND EXISTS (SELECT 1 FROM jobs i WHERE i.case_id = c.id AND i.step = 'intake' AND i.created_at > j.created_at))`;
 const newestJob = sql`JOIN LATERAL (SELECT k.id, k.step, k.state, k.created_at FROM jobs k WHERE k.case_id = c.id AND k.step IN ${PHASES} ORDER BY k.id DESC LIMIT 1) j ON true`;
 
-type Row = { id: string; step: Stop["step"]; message: string | null };
+type Row = { id: string; step: Stop["step"]; message: string | null; slot: number | null };
 
 /** The stop of each of these cases that has one (the first page shows it on the case's line). */
 export async function stopsOf(ids: string[]): Promise<Map<string, Stop>> {
   if (!ids.length) return new Map();
   const r = await db.execute(sql`SELECT c.id, j.step,
-      (SELECT e.message FROM case_events e WHERE e.case_id = c.id AND e.at >= j.created_at AND e.message ~ ${STOP_LINE}\n        AND e.id > COALESCE((SELECT max(a.id) FROM case_events a WHERE a.case_id = c.id AND a.message LIKE ${AGAIN_LINE + "%"}), 0) ORDER BY e.id DESC LIMIT 1) AS message
+      (SELECT e.message || CASE WHEN e.message ~ '^Phase [AB] stopped\\.$' THEN ' ' || COALESCE((SELECT n.message FROM case_events n WHERE n.case_id = c.id AND n.id > e.id ORDER BY n.id LIMIT 1), '') ELSE '' END FROM case_events e WHERE e.case_id = c.id AND e.at >= j.created_at AND e.message ~ ${STOP_LINE}\n        AND e.id > COALESCE((SELECT max(a.id) FROM case_events a WHERE a.case_id = c.id AND a.message LIKE ${AGAIN_LINE + "%"}), 0) ORDER BY e.id DESC LIMIT 1) AS message,
+      (SELECT cw.slot FROM merimen_case_workshop cw WHERE cw.case_id = c.id LIMIT 1) AS slot
     FROM cases c ${newestJob}
     WHERE c.id IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)}) AND ${stoppedSql}`);
-  return new Map(rowsOf<Row>(r).map((x) => [x.id, classifyStop(x.message, x.step)]));
+  return new Map(rowsOf<Row>(r).map((x) => { const st = classifyStop(x.message, x.step); return [x.id, st.kind === "workshop" && x.slot ? { ...st, slot: Number(x.slot) } : st]; }));
 }
 
 export const AGAIN_LINE = "Trying again"; // the timeline line of a retry (case-text.ts shows it); also what the hourly limit counts
@@ -64,7 +65,7 @@ export async function retryStopped(caseId: string, orgId: string, userId: string
     s AS (
       UPDATE cases c3 SET status = CASE WHEN q.step = 'phase_a' THEN 'phase_a' ELSE 'phase_b' END FROM q
       WHERE c3.id = ${caseId} AND c3.org_id = ${orgId} AND c3.deleted_at IS NULL
-        AND ((q.step = 'phase_a' AND c3.status = 'phase_b') OR (q.step = 'phase_b' AND c3.status = 'waiting_user')) RETURNING 1)
+        AND ((q.step = 'phase_a' AND (c3.status = 'phase_b' OR (c3.status = 'waiting_user' AND c3.photos_done_at IS NOT NULL))) OR (q.step = 'phase_b' AND c3.status = 'waiting_user')) RETURNING 1)
     SELECT id FROM q`));
   if (!made.length) return "not_stopped";
   await Promise.all([
@@ -74,11 +75,13 @@ export async function retryStopped(caseId: string, orgId: string, userId: string
   return "queued";
 }
 
-/** The Details page was saved: every case of the organisation that stopped on a name or workshop Merimen did not have runs again. */
-export async function retryAfterDetails(orgId: string, userId: string): Promise<number> {
+/** The Details page was saved: every case of the organisation that stopped on a name or workshop Merimen did not have runs again.
+ *  -> how many run again, and how many are held back by the 4-an-hour limit (the page says so: a save must not look like nothing). */
+export async function retryAfterDetails(orgId: string, userId: string): Promise<{ ran: number; held: number }> {
   const ids = rowsOf<{ id: string }>(await db.execute(sql`SELECT c.id FROM cases c ${newestJob} WHERE c.org_id = ${orgId} AND ${stoppedSql} ORDER BY c.created_at LIMIT 500`)).map((x) => x.id);
-  const stops = await stopsOf(ids);
-  let n = 0;
-  for (const [id, s] of stops) if ((s.kind === "names" || s.kind === "workshop") && (await retryStopped(id, orgId, userId, ["names", "workshop"])) === "queued") n++;
-  return n;
+  const mine = [...(await stopsOf(ids))].filter(([, s]) => s.kind === "names" || s.kind === "workshop").map(([id]) => id);
+  let ran = 0, held = 0;
+  for (let i = 0; i < mine.length; i += 10) // ten at a time: a wrong Manager name stops every case of the organisation at once
+    for (const r of await Promise.all(mine.slice(i, i + 10).map((id) => retryStopped(id, orgId, userId, ["names", "workshop"])))) { if (r === "queued") ran++; else if (r === "too_many") held++; }
+  return { ran, held };
 }

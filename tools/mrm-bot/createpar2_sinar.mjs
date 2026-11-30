@@ -73,6 +73,10 @@ async function createOne(ctx,PLATE){
   // website worker: from here a case may exist in Merimen. phase_a.py reads this file on a re-run and never submits twice blind.
   // The mark not written = Next is not pressed (a submit nobody could tell from a cut-off one).
   if(process.env.MRM_WORKER==='1'&&process.env.BATCH_DIR){try{writeFileSync(process.env.BATCH_DIR+'/create_next_'+PLATE,new Date().toISOString());}catch(e){await page.close();return PLATE+': ERR create_next mark not written, Next not pressed';}}
+  // website worker: the form's own hints as they stand before Next, so MSG below holds only what Merimen ANSWERED (a page still
+  // loading after Next shows the same hints and must not read as a rejection: phase_a.py retries only on a real message)
+  const MSGS=()=>page.evaluate(()=>{var o=[];document.querySelectorAll('*').forEach(e=>{var t=(e.childNodes[0]&&e.childNodes[0].nodeValue||'').trim();if(t&&/should|required|must|invalid|specified|cannot|please|exist|duplicate/i.test(t)&&e.offsetParent!==null&&t.length<160)o.push(t);});return [...new Set(o)];});
+  const before=process.env.MRM_WORKER==='1'?await MSGS().catch(()=>[]):[];
   let clicked=false;
   try{ await page.locator('input[value*="Next"],button:has-text("Next")').first().click({force:true,timeout:4000}); clicked=true; }catch(e){}
   if(!clicked) await page.evaluate(()=>{try{SubmitEntry();}catch(e){}});
@@ -99,7 +103,7 @@ async function createOne(ctx,PLATE){
     for(let i=0;i<4;i++){const ok=await page.evaluate(()=>{const t=[...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null);if(t){t.click();return true;}return false;});if(!ok)break;await page.waitForTimeout(1500);}
     cid=await page.evaluate(()=>{var m=location.href.match(/caseid=(\d+)/i)||document.body.innerHTML.match(/caseid=(\d+)/i);return m?m[1]:'?';});
   }
-  if(/clmreg/.test(page.url())){await page.screenshot({path:process.env.HOME+'/mrm-bot/creg_'+PLATE+'.png',fullPage:true}).catch(()=>{});log.push('MSG='+JSON.stringify(await page.evaluate(()=>{var o=[];document.querySelectorAll('*').forEach(e=>{var t=(e.childNodes[0]&&e.childNodes[0].nodeValue||'').trim();if(t&&/should|required|must|invalid|specified|cannot|please|exist|duplicate/i.test(t)&&e.offsetParent!==null&&t.length<160)o.push(t);});return [...new Set(o)].slice(0,6);})));}
+  if(/clmreg/.test(page.url())){await page.screenshot({path:process.env.HOME+'/mrm-bot/creg_'+PLATE+'.png',fullPage:true}).catch(()=>{});log.push('MSG='+JSON.stringify((await MSGS()).filter(t=>!before.includes(t)).slice(0,6)));}
   const res=PLATE+': '+log.join(' ')+' => '+((page.url().match(/fuseaction=([a-z_]+)/i)||[])[1])+' caseid='+cid+(dialogs.length?' D='+JSON.stringify(dialogs.slice(0,3)):'');
   await page.close(); return res;
  }catch(e){await page.close().catch(()=>{});return PLATE+': ERR '+e.message.slice(0,50);}

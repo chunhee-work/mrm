@@ -414,30 +414,31 @@ def test_a_run_cut_off_or_crashed_is_put_back_while_tries_are_left_then_is_a_sto
     assert mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path / "s"), runner=lambda *a, **k: stop).job_state == "failed"
 
 
-def test_a_phase_b_cut_off_in_its_photo_work_is_never_put_back(tmp_path):
+def test_a_phase_b_that_broke_in_its_photo_work_is_never_put_back(tmp_path):
     """playbook 06: "A Phase B photo write (upload, relabel, reorder) that broke half way is never put back: a person looks"."""
     b = _batch(tmp_path)
-    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "x"), runner=lambda c, e, t: (-15, "1 photos\n"))
-    assert run.photo_stage and run.code == -15
+    case = {**_case(), "merimen_caseid": "123", "photos_done_at": "2026-11-30"}
     d = FakeDriver()
     d.attempts = 1
-    case = {**_case(), "merimen_caseid": "123", "photos_done_at": "2026-11-30"}
+    broke = "1 final names: ok\n2 photoplan: ok\nTraceback (most recent call last):\n  File \"x.py\", line 1\nIndexError: list index out of range\n"
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "x"), runner=lambda c, e, t: (1, broke))
+    assert run.photo_stage
     o = mac_phase.phase_b(case, writes=True, driver=d, base=str(tmp_path / "pb"), runner=lambda *a, **k: run)
-    assert o.job_state == "failed" and "cut off half way" in o.event and "Try again" in o.event
-    # the ticking (apply_plan.py) cut off is put back as before: it only adds what is missing
-    later = mac_run.MacRun(phase="B", code=-15, plate="BNN6055", stops=["phase_b ended with code -15"])
-    o = mac_phase.phase_b(case, writes=True, driver=d, base=str(tmp_path / "pb2"), runner=lambda *a, **k: later)
-    assert o.job_state == "requeue"
+    assert o.job_state == "failed" and "broke half way" in o.event and "Try again" in o.event
+    # before any photo write (the first read of the order printed nothing): put back, nothing was changed
+    early = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "x"),
+                            runner=lambda c, e, t: (1, "Traceback (most recent call last):\n  File \"x.py\", line 1\nIndexError: list index out of range\n"))
+    assert not early.photo_stage
+    assert mac_phase.phase_b(case, writes=True, driver=d, base=str(tmp_path / "pb1"), runner=lambda *a, **k: early).job_state == "requeue"
+    # a worker restart during the photo work: given back, as the one-slot worker does (the script goes on from its own marks)
+    killed = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "x"), runner=lambda c, e, t: (-15, "2 photoplan: ok\n"))
+    assert mac_phase.phase_b(case, writes=True, driver=d, base=str(tmp_path / "pb2"), runner=lambda *a, **k: killed).job_state == "requeue"
 
 
 def test_no_script_is_started_once_the_worker_is_stopping(tmp_path, monkeypatch):
     monkeypatch.setattr(mac_run, "STOPPING", True)
     code, out = mac_run._run(["/bin/sh", "-c", "echo ran"], {}, 5)
     assert code < 0 and "ran" not in out and mac_run.NOT_STARTED in out
-    # not started = no photo was touched: such a Phase B is put back like any other cut-off run
-    b = _batch(tmp_path)
-    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "x"), runner=mac_run._run)
-    assert run.code < 0 and not run.photo_stage
 
 
 def test_phase_b_stops_writing_once_done_is_taken_back(tmp_path):

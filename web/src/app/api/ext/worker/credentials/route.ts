@@ -10,6 +10,8 @@ import { cleanProfile } from "@/lib/ext/profile";
 import { retryAfterDetails } from "@/lib/case-stop-server";
 import { grantWorkerConsent, revokeWorkerConsent } from "@/lib/ext/consent-grant";
 
+export const maxDuration = 60; // a save also puts the cases stopped on a name back in the queue
+
 // The user types their own Merimen login here; it is sealed (AES-GCM) and the worker tries it once.
 // Always reachable for a signed-in user (owner 2026-11-27: the form must be there). The old org gate is replaced by the
 // user's own tick box, which the server requires on every save and records in the audit table.
@@ -125,8 +127,8 @@ export async function POST(req: Request) {
   // leaves the stopped lines as they are (each still has its button).
   // every save, not only one that changed a name: the name may have been right all along (Merimen's list got it since), and a
   // press of Save must never leave a case stopped with nothing else to press (each case runs again at most 4 times an hour)
-  const reran = await retryAfterDetails(me.orgId, me.user.id).catch((e) => { console.error("retry after details failed", e); return 0; });
-  return NextResponse.json({ ...(await credView(me.orgId)), reran });
+  const { ran: reran, held } = await retryAfterDetails(me.orgId, me.user.id).catch((e) => { console.error("retry after details failed", e); return { ran: 0, held: 0 }; });
+  return NextResponse.json({ ...(await credView(me.orgId)), reran, held });
 }
 
 export async function DELETE() {

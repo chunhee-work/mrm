@@ -94,7 +94,7 @@ test("a Details save runs the name and workshop stops of that organisation again
   const crash = await mk({ org, message: "Phase A stopped. XX1: createpar2 crashed: boom" });
   const elsewhere = await mk();
   await db.insert(schema.merimenCaseWorkshop).values({ caseId: ws.id, slot: 1, lockedAt: new Date(), lockedName: "X" } as never);
-  assert.equal(await m.retryAfterDetails(a.orgId, a.userId), 2);
+  assert.deepEqual(await m.retryAfterDetails(a.orgId, a.userId), { ran: 2, held: 0 });
   assert.equal((await jobsOf(a.id)).at(-1)?.state, "queued");
   assert.equal((await jobsOf(ws.id)).at(-1)?.state, "queued");
   assert.equal((await jobsOf(crash.id)).length, 1);
@@ -141,6 +141,31 @@ test("a Details save runs a name stop again even when no name changed, and finds
   const { m } = await kit();
   const c = await mk();
   for (let i = 0; i < 3; i++) await mk({ state: "running", message: null, org: c });
-  assert.equal(await m.retryAfterDetails(c.orgId, c.userId), 1);
-  assert.equal(await m.retryAfterDetails(c.orgId, c.userId), 0);
+  assert.deepEqual(await m.retryAfterDetails(c.orgId, c.userId), { ran: 1, held: 0 });
+  assert.deepEqual(await m.retryAfterDetails(c.orgId, c.userId), { ran: 0, held: 0 });
+});
+
+test("a reason too long for one line is read from the next line; a Details save says how many cases wait for the hourly limit", opts, async () => {
+  const { m, db, schema, eq } = await kit();
+  // the worker cuts an event over 400 letters at a full stop: "Phase A stopped." and the reason on the line after it
+  const c = await mk({ message: "Phase A stopped." });
+  await db.insert(schema.caseEvents).values({ caseId: c.id, step: "phase_a", message: "STOP: workshop not matched -> ['XX1 FILL ws=no rep=']" });
+  const s = (await m.stopsOf([c.id])).get(c.id);
+  assert.equal(s?.kind, "workshop");
+  for (let i = 0; i < 4; i++) {
+    assert.deepEqual(await m.retryAfterDetails(c.orgId, c.userId), { ran: 1, held: 0 });
+    await db.update(schema.jobs).set({ state: "failed" } as never).where(eq(schema.jobs.caseId, c.id));
+    await db.insert(schema.caseEvents).values({ caseId: c.id, step: "phase_a", message: NAMES });
+  }
+  assert.deepEqual(await m.retryAfterDetails(c.orgId, c.userId), { ran: 0, held: 1 });
+});
+
+test("Try again on a Phase A that stopped after Done was pressed during it: the case shows as working again", opts, async () => {
+  const { m, db, schema, eq } = await kit();
+  const c = await mk({ status: "waiting_user", done: true, message: "Phase A stopped. XX1: createpar2 crashed: boom" });
+  assert.equal(await m.retryStopped(c.id, c.orgId, c.userId), "queued");
+  assert.equal((await db.select().from(schema.cases).where(eq(schema.cases.id, c.id)))[0].status, "phase_a");
+  const d = await mk({ status: "waiting_user", message: "Phase A stopped. XX1: createpar2 crashed: boom" }); // Done not pressed: it stays
+  assert.equal(await m.retryStopped(d.id, d.orgId, d.userId), "queued");
+  assert.equal((await db.select().from(schema.cases).where(eq(schema.cases.id, d.id)))[0].status, "waiting_user");
 });
