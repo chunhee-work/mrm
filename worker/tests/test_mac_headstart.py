@@ -119,3 +119,17 @@ def test_the_head_start_cost_is_on_the_phase_b_line(tmp_path, monkeypatch):
     _w(os.path.join(b, "headstart_done_ABC1.json"), {"ok": True, "note": "plan written (agent cost US$0.84)"})
     ok, note = hs.plan(b, "ABC1", runner=lambda *a, **k: (_ for _ in ()).throw(AssertionError("no agent run")))
     assert ok and note.endswith("(agent cost US$0.84)")
+
+
+
+def test_an_out_of_credit_head_start_raises_the_alert_in_the_worker(tmp_path, monkeypatch):
+    """egm r5: the head start runs in its own process; its out-of-credit answer reaches the worker's alert thread via the done note."""
+    from autopilot_worker import agent, mac_plan
+
+    b, _ = _case(tmp_path, monkeypatch)
+    _ready(b, {"CP": ["1@1"]})
+    _w(os.path.join(b, "headstart_done_ABC1.json"), {"ok": False, "note": "code 1: Credit balance is too low"})
+    monkeypatch.setattr(mac_plan, "plan", lambda *a, **k: (False, "code 1: Credit balance is too low"))
+    agent.BILLING_SEEN[0] = 0.0
+    ok, note = hs.plan(b, "ABC1")
+    assert not ok and agent.BILLING_SEEN[0] > 0 and "head start failed" in note

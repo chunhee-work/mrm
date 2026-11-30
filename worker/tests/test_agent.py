@@ -2,6 +2,9 @@
 never bypasses permissions, and reports its cost."""
 import json
 import subprocess
+import time
+
+import pytest
 
 from autopilot_worker import agent, agent_guard
 
@@ -98,3 +101,29 @@ def test_only_overload_and_server_errors_are_retried_and_only_credit_answers_rai
     assert not agent._RETRY.search("API Error: 400 bad request")
     assert agent._BILLING.search("Credit balance is too low") and agent._BILLING.search("Claude usage limit reached")
     assert not agent._BILLING.search("the quota field in the billing form")
+
+
+def test_an_agent_run_is_in_its_own_group_and_ends_with_a_worker_stop(monkeypatch):
+    """egm r5: the planner is tracked like the batch scripts, so a stop (KillMode=process) never leaves it writing the plan."""
+    import sys
+    import threading
+
+    from autopilot_worker import mac_run
+
+    monkeypatch.setattr(mac_run, "STOPPING", False)
+    got = {}
+    t = threading.Thread(target=lambda: got.update(r=agent._spawn([sys.executable, "-c", "import time; time.sleep(30)"], timeout=60)))
+    t.start()
+    for _ in range(100):
+        if mac_run.RUNNING:
+            break
+        time.sleep(0.05)
+    assert len(mac_run.RUNNING) == 1
+    mac_run.stop_scripts()
+    t.join(10)
+    assert not t.is_alive() and got["r"].returncode != 0 and not mac_run.RUNNING
+    assert agent._spawn([sys.executable, "-c", "print(1)"]).returncode == 1  # stopping: nothing new starts
+    monkeypatch.setattr(mac_run, "STOPPING", False)
+    with pytest.raises(subprocess.TimeoutExpired):
+        agent._spawn([sys.executable, "-c", "import time; time.sleep(30)"], timeout=0.5)
+    assert agent._spawn([sys.executable, "-c", "print('ok')"]).stdout.strip() == "ok"

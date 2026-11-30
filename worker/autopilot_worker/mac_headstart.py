@@ -135,6 +135,10 @@ def plan(batch: str, plate: str, phase_b_out: str = "", *, test: bool = False, r
         progress.tick()  # waiting on our own planner is not "stuck" (the limit above ends the wait)
         sleep(5)
     done.update(_load(_p(batch, "done", plate), {}) or {})
+    from . import agent
+
+    if not done.get("ok") and agent._BILLING.search(str(done.get("note") or "")):
+        agent.BILLING_SEEN[0] = time.time()  # the head start ran in its own process: its out-of-credit answer is raised here
     if not done.get("ok") or not os.path.exists(_p(batch, "plan", plate)):
         return full("head start " + ("failed: " + str(done.get("note"))[:120] if done else "did not finish"))
     # the head start runs outside the host lock: a pull for another job may have moved the rules while it planned

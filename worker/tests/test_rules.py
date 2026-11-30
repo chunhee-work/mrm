@@ -76,7 +76,7 @@ def test_a_sync_that_fails_or_skips_stops_the_job(tmp_path):
         rules.refresh(env={"RULES_DIR": str(d)}, runner=run_with(lambda c: _R()))
 
 
-def test_force_sync_and_a_dirty_checkout_is_named(tmp_path):
+def test_force_sync_and_a_dirty_checkout_stops(tmp_path):
     d = _checkout(tmp_path)
     seen = []
 
@@ -87,8 +87,8 @@ def test_force_sync_and_a_dirty_checkout_is_named(tmp_path):
         if "status" in cmd:
             return _R(0, " M tools/batch/mrm.py\n")
         return _R(0, "")
-    line = rules.refresh(env={"RULES_DIR": str(d)}, runner=run)
-    assert line == "Rules: c0ffee (the checkout has local changes)"
+    with pytest.raises(rules.RulesMissing, match="local changes"):
+        rules.refresh(env={"RULES_DIR": str(d)}, runner=run)
     assert [f for c, f in seen if c[0] == "bash"] == ["1"]  # FORCE=1: the checkout is the one source
 
 

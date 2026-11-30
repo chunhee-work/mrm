@@ -144,7 +144,33 @@ def parse(code: int, stdout: str, stderr: str = "") -> Result:
     return Result(code, out, None, err)
 
 
-def run(task: str, *, tools: str, add_dirs=(), cwd: str | None = None, timeout: int = 900, runner=subprocess.run,
+def _spawn(argv, *, cwd=None, timeout=None, env=None, **_k):
+    """subprocess.run for the agent, in its own process group that the worker tracks with its batch scripts (mac_run.RUNNING): a
+    worker stop ends a planner run with it (egm r5: under KillMode=process an orphaned planner kept writing the live plan file),
+    and a time-out ends the CLI and every child it started."""
+    import signal
+
+    from . import mac_run
+
+    if mac_run.STOPPING:
+        return subprocess.CompletedProcess(argv, 1, "", "the worker is stopping")
+    p = subprocess.Popen(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+    mac_run.RUNNING.add(p.pid)
+    try:
+        out, err = p.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        p.communicate()
+        raise
+    finally:
+        mac_run.RUNNING.discard(p.pid)
+    return subprocess.CompletedProcess(argv, p.returncode, out, err)
+
+
+def run(task: str, *, tools: str, add_dirs=(), cwd: str | None = None, timeout: int = 900, runner=_spawn,
         sleep=time.sleep, extra_deny=()) -> Result:
     """Run the agent. A missing CLI or a time-out comes back as a Result with a plain reason (code 127 / 124). An overloaded or
     rate-limited API is tried again after RETRY_WAITS; an empty account is marked for the owner's alert."""
