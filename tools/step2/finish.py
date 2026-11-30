@@ -57,7 +57,23 @@ def one(p):
 
 wait_login()
 par(one, plates)
-print(subprocess.run([sys.executable, os.path.join(REPO, "tools/batch/checkall.py"), B] + plates, capture_output=True, text=True, cwd=REPO).stdout)
+chk = subprocess.run([sys.executable, os.path.join(REPO, "tools/batch/checkall.py"), B] + plates, capture_output=True, text=True, cwd=REPO).stdout
+if os.environ.get("MRM_WORKER") == "1":
+    # 2026-11-30 website worker (NCH5773): a Door part with no photo of that door is a Thatcham auto-add (playbook 07, 10:
+    # "delete it on the parts page"). On the Mac Claude deletes it by hand; the worker has no one to do that, so delete it here
+    # with the same delrow.mjs and check again.
+    gone = False
+    for p in plates:
+        doors = re.findall(rf"^{re.escape(p)}:.*", chk, re.M)
+        doors = sorted(set(re.findall(r"DOOR\? (Door (?:Front|Rear) (?:LH|RH)) has no photo", doors[0] if doors else "")))
+        if doors:
+            c, e = I[p]
+            o = safe("delrow.mjs", c, e, "session_base.txt", "|".join(doors))
+            print(f"{p}: door with no photo deleted (Thatcham) {doors}: " + (o.strip().splitlines() or [""])[-1][:160], flush=True)
+            gone = True
+    if gone:
+        chk = subprocess.run([sys.executable, os.path.join(REPO, "tools/batch/checkall.py"), B] + plates, capture_output=True, text=True, cwd=REPO).stdout
+print(chk)
 if os.environ.get("NAMES_DIR"):
     print(subprocess.run([sys.executable, os.path.join(REPO, "tools/naming-desk/sync_check.py"), os.environ["NAMES_DIR"]] + plates,
                          capture_output=True, text=True, cwd=REPO).stdout)
@@ -65,7 +81,9 @@ if os.environ.get("NAMES_DIR"):
 # Fresh rows first. Any "ADD?" line must be resolved (tick / manual row / say why it is covered) before the case is done.
 for p in plates:
     c, e = I[p]
-    open(os.path.join(H, "state", f"rows_{p}_now.json"), "w").write(safe("rows.mjs", c, e, "session_base.txt"))
+    # 2026-11-30 (NCH5773 "FULL CHECK DID NOT RUN"): the raw rows.mjs output is not always plain JSON, and sync_check json.load()s
+    # this file -> it crashed. Write the parsed rows (read again up to 3 times) like one() does.
+    open(os.path.join(H, "state", f"rows_{p}_now.json"), "w").write(json.dumps(rows(c, e)))
 full = subprocess.run([sys.executable, os.path.join(REPO, "tools/naming-desk/sync_check.py"), os.environ.get("NAMES_DIR", "/nonexistent")] + plates,
                       capture_output=True, text=True, cwd=REPO, env={**os.environ, "FULL": "1"}).stdout
 miss = [l for l in full.splitlines() if "ADD?" in l and not re.search(r"Chassis Number|Engine Number|Tyre (Size|Brand)", l)]
