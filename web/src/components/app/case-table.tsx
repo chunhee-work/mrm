@@ -93,8 +93,9 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
 
   return (
     <div className="wrap pb-14 pt-5 lg:pb-20 lg:pt-8">
-      <BackLink href="/dashboard" testid="list-back">{t("nav.home")}</BackLink>
-      <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3">
+      {/* Closed cases has no Home button (owner 2026-11-30): the side bar already leads home */}
+      {view !== "closed" && <BackLink href="/dashboard" testid="list-back">{t("nav.home")}</BackLink>}
+      <div className={`${view === "closed" ? "" : "mt-4 "}flex flex-wrap items-center gap-x-6 gap-y-3`}>
         <h1 className="display-3 min-w-0 text-[28px] text-fg [overflow-wrap:anywhere] lg:text-[34px]" data-testid="list-title">{title}</h1>
         <p className="num text-[15px] text-mute" data-testid="list-count">{t("list.n", { n: String(shown.length) })}</p>
         <div className="relative ml-auto w-full min-w-0 sm:w-[280px]">
