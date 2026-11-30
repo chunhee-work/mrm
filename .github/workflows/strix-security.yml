@@ -2,8 +2,8 @@
 # 1) quick: every same-repo PR to staging or main (code changes only) gets a scan of only the changed files.
 #    Red when Strix finds a high/critical issue, or when the scan did not complete (e.g. budget used up).
 # 2) deep: add the label `strix-deep` to a same-repo PR (needs write access). The PR's web/ is built and started on this
-#    runner with a throw-away Postgres and fake keys; outbound traffic to the live site, Vercel, payment, email and
-#    Merimen hosts is blocked by firewall (and proven blocked) before Strix starts. Red on high/critical findings.
+#    runner with a throw-away Postgres and fake keys; the Strix sandbox containers fail closed (no outside internet), and the runner
+#    blocks the live site, Vercel, payment, email and Merimen hosts; both are proven by host name before Strix starts. Red on high/critical findings.
 #    To scan again after new commits, remove the label and add it again.
 #    Extra focus notes come from the PR body between <!-- strix-instructions:start --> and <!-- strix-instructions:end -->.
 # Key: no new key. .github/strix-pick-key.sh picks STRIX_LLM + LLM_API_KEY when set, else the first existing key that
@@ -24,7 +24,7 @@ permissions:
 
 concurrency:
   group: strix-${{ github.event.pull_request.number }}-${{ github.event.action == 'labeled' && github.event.label.name || 'quick' }}
-  cancel-in-progress: ${{ github.event.action != 'labeled' }}
+  cancel-in-progress: true   # a new push replaces the quick scan; re-adding the label replaces a running deep scan
 
 jobs:
   quick:
@@ -35,6 +35,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0   # full history: the diff scope needs the base branch
+          persist-credentials: false
 
       - name: Check the base branch is here
         run: git rev-parse --verify --quiet "origin/${{ github.base_ref }}" >/dev/null || { echo "origin/${{ github.base_ref }} missing" >&2; exit 1; }
@@ -64,7 +65,7 @@ jobs:
         with:
           name: strix-quick-report
           path: strix_runs
-          retention-days: 14
+          retention-days: 7
           if-no-files-found: ignore
 
   deep:
@@ -89,6 +90,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -161,6 +163,13 @@ jobs:
             printf '%s\n' "$PR_BODY" | sed -n '/<!-- strix-instructions:start -->/,/<!-- strix-instructions:end -->/p'
           } > /tmp/strix-instructions.md
 
+      - name: Prove the block by host name (runner + container), and that the local copy is reachable
+        run: |
+          for v in LLM_API_KEY STRIX_LLM ANTHROPIC_API_KEY OPENAI_API_KEY XAI_API_KEY; do
+            [ -z "${!v:-}" ] || { echo "$v must not be in the job env before the scan step" >&2; exit 1; }
+          done
+          bash .github/strix-prove-block.sh
+
       - name: Deep scan (code + local copy)
         env:
           S_LLM: ${{ secrets.STRIX_LLM }}
@@ -183,5 +192,5 @@ jobs:
         with:
           name: strix-deep-report
           path: strix_runs
-          retention-days: 14
+          retention-days: 7
           if-no-files-found: ignore
