@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Replay test: past cases done on the Mac are the answer key; today's checks run on them offline (no Merimen, no Chrome).
+
+  python3 tools/replay/replay.py <bundle dir> [PLATE ...]        # prints the report, writes <bundle>/replay_report.json
+
+The bundle (owner 2026-11-30, made by the Mac's Claude, see tools/replay/README.md):
+  <batch>/data/<P>.json, meta.json, ids.txt, report/final_<P>.json, report/rows_<P>.json, report/extras_<P>.json, db/names/<P>-NN.json
+  mrm-bot/photoplan.json, mrm-bot/s2/cat_<P>.json, mrm-bot/s2/final_plan_<P>.json
+  final_rows/<P>.json  = rows.mjs read AFTER the user's own review in Merimen: the estimate parts as the user left them.
+
+Per case it checks, against the answer key:
+  1. side guard (tools/step2/side_guard.py) on the Mac plan: each part it takes out is a CATCH when the user deleted it too, a
+     WRONG REMOVAL when the user kept it (that is a bug in the guard, fix it before the next case).
+  2. the Mac plan's parts vs the answer key: EXTRA (planned, the user deleted it) / MISSED (the user added it, not planned), before
+     and after the guard.
+  3. bumper sensor rows: one side-less row must be qty 2 (playbook 07).
+  4. photo names: lone-side fixes (mac_batch.fix_lone_sides) on the model names + the user's edits; a fix is RIGHT when the user's
+     final name has the fixed side, WRONG when the user kept the old side (only for photos the user renamed; others are listed).
+  5. Adjuster Report: Inspected At has a town (report_spec.inspect_at_of) for the case's workshop.
+Labour is not in the answer key (rows.mjs reads parts only), so labour lines the guard takes out are listed, not scored."""
+import copy
+import glob
+import json
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
+sys.path.insert(0, os.path.join(REPO, "tools", "step2"))
+sys.path.insert(0, os.path.join(REPO, "worker"))
+import side_guard  # noqa: E402
+
+
+def _load(path, default=None):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def norm(s):
+    """Row display names are cut at 45 characters and may carry [..] notes: compare on the words."""
+    return re.sub(r"[^a-z0-9]+", " ", re.sub(r"\s*\([^)]*\)\s*$", "", s or "").lower()).strip()
+
+
+def same(label, row):
+    a, b = norm(label), norm(row)
+    return bool(a) and bool(b) and (a == b or (len(b) >= 40 and a.startswith(b)) or (len(a) >= 40 and b.startswith(a)))
+
+
+def find_cases(bundle):
+    """{PLATE: batch dir} for every case that has a Mac plan and an answer key."""
+    out = {}
+    for d in sorted({os.path.dirname(os.path.dirname(p)) for p in glob.glob(os.path.join(bundle, "**", "data", "*.json"), recursive=True)}):
+        for f in glob.glob(os.path.join(d, "data", "*.json")):
+            out.setdefault(os.path.splitext(os.path.basename(f))[0].upper(), d)
+    return out
+
+
+def home(bundle):
+    for c in (os.path.join(bundle, "mrm-bot"), os.path.join(bundle, "~", "mrm-bot"), bundle):
+        if os.path.isdir(os.path.join(c, "s2")):
+            return c
+    return os.path.join(bundle, "mrm-bot")
+
+
+def answer_rows(bundle, plate):
+    for p in (os.path.join(bundle, "final_rows", f"{plate}.json"), *glob.glob(os.path.join(bundle, "**", "final_rows", f"{plate}.json"), recursive=True)):
+        got = _load(p)
+        if isinstance(got, list):
+            return got
+        if isinstance(got, str) and "[" in got:
+            return json.loads(got[got.index("["):])
+    return None
+
+
+def desk_of(batch, plate):
+    """Desk rows (model name, user's final name) in the user's order, from the batch folder as the worker / Mac wrote it."""
+    rows = _load(os.path.join(batch, "report", f"rows_{plate}.json"), []) or []
+    edits = {}
+    for f in glob.glob(os.path.join(batch, "db", "names", f"{plate}-*.json")) + glob.glob(os.path.join(batch, "db_names", f"{plate}-*.json")):
+        d = _load(f, {}) or {}
+        if d.get("n") is not None:
+            edits[int(d["n"])] = d.get("name") or ""
+    order = (_load(os.path.join(batch, "db", "orders", f"{plate}.json"), {}) or {}).get("order") or [r.get("n") for r in rows]
+    by_n = {r.get("n"): r for r in rows}
+    return [{"src_name": str(n), "model_name": by_n[n].get("name") or "", "final_name": edits.get(n)} for n in order if n in by_n]
+
+
+def one(bundle, batch, plate):
+    H = home(bundle)
+    res = {"plate": plate, "skipped": None}
+    P = _load(os.path.join(H, "s2", f"final_plan_{plate}.json"))
+    cat = _load(os.path.join(H, "s2", f"cat_{plate}.json"), {}) or {}
+    key = answer_rows(bundle, plate)
+    if not P or key is None:
+        res["skipped"] = "no Mac plan" if not P else "no answer key (final_rows)"
+        return res
+    lab = {v: side_guard.label(l) for v, l, *_ in cat.get("cat", [])}
+    keyn = [r[0] for r in key if r and r[0]]
+
+    def parts(plan):
+        return [lab.get(v, v) for v in plan.get("CP", [])] + [m[1] for m in plan.get("manual", []) if len(m) > 1]
+
+    def diff(plan):
+        got = parts(plan)
+        extra = [x for x in got if not any(same(x, r) for r in keyn)]
+        missed = [r for r in keyn if not any(same(x, r) for x in got)]
+        return extra, missed
+
+    res["before"] = dict(zip(("extra", "missed"), diff(P)))
+    names = side_guard.names_for(batch, plate, H)
+    G = copy.deepcopy(P)
+    gone = side_guard.guard(G, cat, names)
+    res["guard"] = {"catch": [], "wrong": [], "labour": []}
+    for kind, label, why in gone:
+        if kind in ("part", "manual"):
+            res["guard"]["wrong" if any(same(label, r) for r in keyn) else "catch"].append(f"{label} ({why})")
+        else:
+            res["guard"]["labour"].append(f"{kind} {label} ({why})")
+    res["after"] = dict(zip(("extra", "missed"), diff(G)))
+    # 3 sensors
+    sens = [r for r in key if r and re.match(r"^(Bumper (Front|Rear) Sensor|(Front|Rear) Bumper Sensor)\b(?!.*\b(LH|RH)\b)", r[0] or "", re.I)]
+    res["sensor"] = [f"{r[0]} qty {r[1]}" for r in sens]
+    # 4 photo sides
+    try:
+        from autopilot_worker import mac_batch
+        desk = desk_of(batch, plate)
+        _, flips = mac_batch.fix_lone_sides(desk)
+        res["sides"] = [f"{o} -> {n}" for o, n in flips]
+    except Exception as e:  # noqa: BLE001
+        res["sides"] = [f"not checked: {e}"]
+    # 5 Inspected At
+    try:
+        from autopilot_worker.report_spec import inspect_at_of
+        data = _load(os.path.join(batch, "data", f"{plate}.json"), {}) or {}
+        ws = (data.get("case") or data).get("workshop") or data.get("workshopMatch") or ""
+        ws = ws if isinstance(ws, dict) else {"name": ws}
+        res["inspect_at"] = inspect_at_of(ws) if ws.get("name") else None
+    except Exception as e:  # noqa: BLE001
+        res["inspect_at"] = f"not checked: {e}"
+    return res
+
+
+def summary(results):
+    done = [r for r in results if not r["skipped"]]
+    tot = lambda k, s: sum(len(r[k][s]) for r in done)  # noqa: E731
+    return {"cases": len(results), "checked": len(done), "skipped": {r["plate"]: r["skipped"] for r in results if r["skipped"]},
+            "guard_catch": tot("guard", "catch"), "guard_wrong": tot("guard", "wrong"),
+            "extra_before": tot("before", "extra"), "extra_after": tot("after", "extra"),
+            "missed_before": tot("before", "missed"), "missed_after": tot("after", "missed")}
+
+
+def main(argv):
+    bundle, only = argv[0], {p.upper() for p in argv[1:]}
+    cases = find_cases(bundle)
+    results = [one(bundle, b, p) for p, b in cases.items() if not only or p in only]
+    out = {"summary": summary(results), "cases": results}
+    with open(os.path.join(bundle, "replay_report.json"), "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False, indent=1)
+    s = out["summary"]
+    print(f"REPLAY {s['checked']}/{s['cases']} cases checked")
+    print(f"  side guard: {s['guard_catch']} right removals, {s['guard_wrong']} WRONG removals (the user kept those parts)")
+    print(f"  extra parts (user deleted): {s['extra_before']} -> {s['extra_after']} with the guard")
+    print(f"  missed parts (user added):  {s['missed_before']} -> {s['missed_after']} with the guard")
+    for r in results:
+        if r["skipped"]:
+            continue
+        for w in r["guard"]["wrong"]:
+            print(f"  WRONG {r['plate']}: {w}")
+    return 1 if s["guard_wrong"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
