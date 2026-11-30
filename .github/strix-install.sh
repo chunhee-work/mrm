@@ -8,4 +8,6 @@ echo "$INSTALLER_SHA256  /tmp/strix-install.sh" | sha256sum -c - || {
   echo "The Strix installer changed upstream. Read it, then update INSTALLER_SHA256 in .github/strix-install.sh." >&2; exit 1; }
 VERSION="$STRIX_VERSION" bash /tmp/strix-install.sh
 echo "$HOME/.strix/bin" >> "$GITHUB_PATH"
-"$HOME/.strix/bin/strix" --version
+v=$("$HOME/.strix/bin/strix" --version 2>&1 | tail -1)
+echo "$v"
+case "$v" in *"$STRIX_VERSION"*) ;; *) echo "Installed Strix is not $STRIX_VERSION: stopping." >&2; exit 1;; esac

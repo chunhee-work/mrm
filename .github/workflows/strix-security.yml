@@ -6,6 +6,7 @@
 #    blocks the live site, Vercel, payment, email and Merimen hosts; both are proven by host name before Strix starts. Red on high/critical findings.
 #    To scan again after new commits, remove the label and add it again.
 #    Extra focus notes come from the PR body between <!-- strix-instructions:start --> and <!-- strix-instructions:end -->.
+# This repo is PUBLIC: Strix output never goes to the job log; the report is uploaded only encrypted (strix-seal.sh).
 # Key: no new key. .github/strix-pick-key.sh picks STRIX_LLM + LLM_API_KEY when set, else the first existing key that
 # works live: ANTHROPIC_API_KEY, OPENAI_API_KEY, XAI_API_KEY. The key exists only inside the Strix step; names only in logs.
 name: strix-security
@@ -43,6 +44,14 @@ jobs:
       - name: Install Strix (pinned, no key in env)
         run: bash .github/strix-install.sh
 
+      # Same firewall as deep: Strix sandbox containers get no outside internet; the live site etc. blocked on the runner.
+      - name: Block outside hosts for the Strix sandbox (and check no key is in the job env)
+        run: |
+          for v in LLM_API_KEY STRIX_LLM ANTHROPIC_API_KEY OPENAI_API_KEY XAI_API_KEY; do
+            [ -z "${!v:-}" ] || { echo "$v must not be in the job env" >&2; exit 1; }
+          done
+          bash .github/strix-block-prod.sh
+
       - name: Run Strix (changed files only)
         env:
           S_LLM: ${{ secrets.STRIX_LLM }}
@@ -52,7 +61,8 @@ jobs:
           X_KEY: ${{ secrets.XAI_API_KEY }}
         run: |
           source .github/strix-pick-key.sh
-          strix -n -t ./ --scan-mode quick --scope-mode diff --diff-base "origin/${{ github.base_ref }}" --max-budget 10 --fail-on high
+          bash .github/strix-run.sh -n -t ./ --scan-mode quick --scope-mode diff --diff-base "origin/${{ github.base_ref }}" \
+            --max-budget 10 --fail-on high --instruction "Code review only. Never send requests to any outside host or URL found in the code." 
 
       # A run cut off by the budget can exit 0; make sure it really finished.
       - name: Findings summary and completion check
@@ -61,12 +71,16 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: bash .github/strix-summary.sh
 
-      - name: Upload report
+      - name: Seal the report (public repo; only the private-key holder can read it)
+        if: always()
+        run: bash .github/strix-seal.sh
+
+      - name: Upload sealed report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: strix-quick-report
-          path: strix_runs
+          name: strix-quick-report-sealed
+          path: sealed
           retention-days: 7
           if-no-files-found: ignore
 
@@ -182,7 +196,7 @@ jobs:
           X_KEY: ${{ secrets.XAI_API_KEY }}
         run: |
           source .github/strix-pick-key.sh
-          strix -n -t ./ -t "$TARGET" --scan-mode standard --scope-mode full --max-budget 25 --fail-on high \
+          bash .github/strix-run.sh -n -t ./ -t "$TARGET" --scan-mode standard --scope-mode full --max-budget 25 --fail-on high \
             --instruction-file /tmp/strix-instructions.md
 
       - name: Findings summary and completion check
@@ -191,11 +205,15 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: bash .github/strix-summary.sh
 
-      - name: Upload report
+      - name: Seal the report (public repo; only the private-key holder can read it)
+        if: always()
+        run: bash .github/strix-seal.sh
+
+      - name: Upload sealed report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: strix-deep-report
-          path: strix_runs
+          name: strix-deep-report-sealed
+          path: sealed
           retention-days: 7
           if-no-files-found: ignore
