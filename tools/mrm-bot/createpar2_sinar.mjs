@@ -107,7 +107,8 @@ async function createOne(ctx,PLATE){
   if(/clmreg/.test(page.url())){await page.screenshot({path:process.env.HOME+'/mrm-bot/creg_'+PLATE+'.png',fullPage:true}).catch(()=>{});// website worker: an answer only when the page is a NEW document (the mark set before Next is gone). The same document still
   // showing = Merimen has not answered yet (or the page stopped the submit itself): MSG=[] and the marks stay, a person looks.
   const same=process.env.MRM_WORKER==='1'&&await page.evaluate(()=>window.__mrm_form===1).catch(()=>true);
-  log.push('MSG='+JSON.stringify(same?[]:(await MSGS()).filter(t=>!before.includes(t)).slice(0,6)));}
+  const fresh=(await MSGS().catch(()=>[])).filter(t=>!before.includes(t)).slice(0,6);
+  log.push('MSG='+JSON.stringify(same?[]:fresh)); if(same&&fresh.length) log.push('HINT='+JSON.stringify(fresh));} // HINT: what the page itself wrote, for the person who looks (never read as an answer)
   const res=PLATE+': '+log.join(' ')+' => '+((page.url().match(/fuseaction=([a-z_]+)/i)||[])[1])+' caseid='+cid+(dialogs.length?' D='+JSON.stringify(dialogs.slice(0,3)):'');
   await page.close(); return res;
  }catch(e){await page.close().catch(()=>{});return PLATE+': ERR '+e.message.slice(0,50);}

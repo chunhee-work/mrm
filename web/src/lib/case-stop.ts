@@ -9,10 +9,11 @@ export type StopKind =
   | "names" // Manager / Adjuster saved on the Details page is not in Merimen's list -> Details, then it runs again by itself
   | "workshop" // the workshop name is not in Merimen (or has no name) -> Details, then it runs again by itself
   | "login" // Merimen kept logging out -> Try again (a login that needs the user shows its own red line on the first page)
-  | "merimen" // something to look at in Merimen by hand -> Try again when done
+  | "merimen" // a step in Merimen did not go through -> Try again
+  | "hand" // something to mend in Merimen by hand first (the worker's own sentence says what) -> then Try again
   | "check" // only we can sort it out (a possible second case, no Chrome set up for this account): nothing for the user to press
   | "ours"; // our side broke -> Try again
-export type Stop = { kind: StopKind; step: "phase_a" | "phase_b" | "checks"; field?: "manager" | "adjuster" | "workshop"; slot?: number; retry: boolean };
+export type Stop = { kind: StopKind; step: "phase_a" | "phase_b" | "checks"; field?: "manager" | "adjuster" | "workshop"; slot?: number; note?: string; retry: boolean };
 
 export function classifyStop(message: string | null | undefined, step: Stop["step"]): Stop {
   const m = message ?? "";
@@ -20,9 +21,10 @@ export function classifyStop(message: string | null | undefined, step: Stop["ste
   if ((x = m.match(/Merimen's list has no (Manager or Adjuster|Manager|Adjuster)\b/))) return { kind: "names", step, field: x[1] === "Adjuster" ? "adjuster" : "manager", retry: false };
   if (/profile_incomplete/.test(m)) return { kind: "names", step, field: "manager", retry: false };
   if (/workshop not matched|workshop_missing/.test(m)) return { kind: "workshop", step, field: "workshop", retry: false };
-  if (/not created again|not created: another website case|new open cases of this plate|case_mismatch|another Merimen case|change the logged-in Merimen tab|no worker Chrome|is an old copy/.test(m)) return { kind: "check", step, retry: false };
+  if (/not created again|a case may exist|insurer_lonpac|insurer_unknown|liberty_branch|client_insurance|missing_data|no Merimen model option|not in Merimen yet|not created: another website case|new open cases of this plate|case_mismatch|another Merimen case|change the logged-in Merimen tab|no worker Chrome|is an old copy/.test(m)) return { kind: "check", step, retry: false };
   if (/^Merimen logged out \d+ times|session_lost/.test(m)) return { kind: "login", step, retry: true };
   if (!m || /^Worker error$|^Stopped after \d+ tries| crashed: | ended with code | ran over \d+ s|could not be read/.test(m)) return { kind: "ours", step, retry: true };
+  if (/by hand|look at the case's photos/.test(m)) return { kind: "hand", step, note: m.replace(/^Phase [AB] (stopped|blocked|not saved)\.\s*/, "").slice(0, 300), retry: true };
   return { kind: "merimen", step, retry: true };
 }
 

@@ -315,6 +315,8 @@ def main():
                 CREATE_NOTE[m_.group(1)] = l.split(": ERR ", 1)[1].strip()[:160]
             elif "=>" in l and "caseid=?" in l and " D=[" in l:
                 CREATE_NOTE[m_.group(1)] = "Merimen showed: " + l.split(" D=", 1)[1].strip()[:160]
+            elif "=>" in l and "caseid=?" in l and " HINT=[" in l:
+                CREATE_NOTE[m_.group(1)] = "the form says: " + l.split(" HINT=", 1)[1].split(" => ")[0].strip()[:160]
         # 2026-11-04: retry a failed create once at once (batch 9 TDG7387 failed then worked on a manual re-run, ~10 min lost).
         # Only when Merimen REJECTED the form (MSG=... and still on dsp_clmreg): no case was made, so a retry cannot duplicate one.
         # Mac, as it always ran: the retry is asked for the line's first word WITH its colon, which createpar2 does not know, so
@@ -359,11 +361,15 @@ def main():
             if n and len(n) == 1:
                 print(f"   STOP: {p} case {n[0]} was made by this batch but is not in the worklist: run Phase A again once the worklist shows it, or check the case's adjuster assignment (playbook 02)")
         for p in miss if WORKER and not TEST else []:
-            if CREATE_NOTE.get(p): print(f"   STOP: {p} not created: {CREATE_NOTE[p]}")
+            if CREATE_NOTE.get(p) and next_pressed(p):   # Next went out: nobody knows yet whether Merimen made the case
+                print(f"   STOP: {p} no case in the worklist after the submit: {CREATE_NOTE[p]} (a case may exist: check Merimen by hand, playbook 02)")
+            elif CREATE_NOTE.get(p): print(f"   STOP: {p} not created: {CREATE_NOTE[p]}")
         if miss:
             print("   not in the worklist (create failed?):", miss)
         return I
     I = s4(); ok = [p for p in plates if p in I]
+    if WORKER and not TEST and not ok:
+        sys.exit(1)   # no case to work on (its stop is printed above): the later steps would only open Merimen pages of no case
 
     @step("5 Adjuster Report")
     def s5():

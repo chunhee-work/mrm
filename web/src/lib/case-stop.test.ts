@@ -14,16 +14,22 @@ const LINES: [string, string, string | null][] = [
   ["Phase A stopped. This account has no worker Chrome the batch scripts know (9222-9225)", "check", null], // only we can set that up
   ["Phase A stopped. STOP: XX1 not created: another website case already made open case 123 (c2) of this plate, check by hand (playbook 02)", "check", null],
   ["Phase A stopped. STOP: XX1 not created: 2 new open cases of this plate since this batch's submit (1, 2), check by hand (playbook 02)", "check", null],
+  ["Phase A stopped. STOP: XX1 no case in the worklist after the submit: Execution context was destroyed (a case may exist: check Merimen by hand, playbook 02)", "check", null],
   ["Phase A stopped. STOP: XX1 not created: Merimen did not accept the form: [\"Branch is required\"]", "merimen", null],
   ["Phase A stopped. XX1: reportpar.mjs in ~/mrm-bot is an old copy (no names line): FORCE=1 bash tools/mrm-bot/sync.sh install", "check", null],
   ["Phase A stopped. STOP: createpar2_sinar.mjs in ~/mrm-bot is an old copy (it writes no create_next mark), nothing was submitted", "check", null],
-  ["Phase B stopped. XX1: the photo work in Merimen broke half way: look at the case's photos in Merimen, then press Try again (playbook 06)", "merimen", null],
+  ["Phase B stopped. XX1: the photo work in Merimen broke half way: look at the case's photos in Merimen, then press Try again (playbook 06)", "hand", null],
   ["Merimen logged out 3 times in 30 min: Phase A is not tried again by itself.", "login", null],
   ["Worker error", "ours", null],
   ["Stopped after 4 tries", "ours", null],
   ["Phase B stopped. NCH5773: apply_plan.py crashed: IndexError: list index out of range", "ours", null],
   ["Phase A stopped. phase_a.py ended with code 1", "ours", null],
-  ["Phase B stopped. NCH5773: photos in Merimen do not match the final names (85 of 78, 33 out of place): fix by hand in Merimen, then press 完成 again", "merimen", null],
+  ["Phase B stopped. NCH5773: photos in Merimen do not match the final names (85 of 78, 33 out of place): fix by hand in Merimen, then press 完成 again", "hand", null],
+  ["Phase B stopped. XX1: the photo names changed after the parts were already ticked in Merimen: remove what the old names needed by hand, then press 完成 again (playbook 07)", "hand", null],
+  ["Phase A stopped. insurer_lonpac (reuse the spare Lonpac case, do not create a new one)", "check", null],
+  ["Phase A stopped. liberty_branch (no branch)", "check", null],
+  ["Phase A stopped. XX1: no Merimen model option in the MYVI family, pick it by hand (playbook 12)", "check", null],
+  ["Phase B stopped. The case is not in Merimen yet (Phase A did not finish).", "check", null],
   ["Phase A stopped. NCH5773: Adjuster Report not saved (dsp_estmain ⛔)", "merimen", null],
 ];
 
@@ -53,4 +59,11 @@ test("a workshop stop leads to the case's own workshop box", () => {
   const s = classifyStop("Phase A stopped. STOP: workshop not matched -> ['X FILL rep=']", "phase_a");
   assert.equal(stopHref({ ...s, slot: 2 }), "/details?fix=workshop&slot=2");
   assert.equal(stopHref(s), "/details?fix=workshop");
+});
+
+test("a stop to mend by hand carries the worker's own sentence, without the phase in front", () => {
+  const s = classifyStop("Phase B stopped. XX1: photos do not match: fix by hand in Merimen, then press 完成 again", "phase_b");
+  assert.equal(s.kind, "hand");
+  assert.equal(s.note, "XX1: photos do not match: fix by hand in Merimen, then press 完成 again");
+  assert.equal(s.retry, true);
 });

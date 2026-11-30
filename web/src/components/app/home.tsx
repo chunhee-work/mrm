@@ -93,6 +93,7 @@ function StopCard({ r, stop, relist }: { r: CaseRow; stop: Stop; relist: () => v
     <div className="rounded-[18px] border border-[#dc2626]/30 bg-[#fef2f2] px-5 py-4" data-testid="home-stop-card">
       <p className="text-[15px] font-semibold text-[#991b1b]">{t(stopSay(stop))}</p>
       <p className="mt-0.5 text-[14px] text-fg/80 [text-wrap:pretty]">{t(`${stopSay(stop)}.why`)}</p>
+      {stop.note && <p className="mt-2 rounded-[12px] bg-white/70 px-3 py-2 text-[13.5px] leading-snug text-fg [overflow-wrap:anywhere]" data-testid="home-stop-note">{stop.note}</p>}
       <div className="mt-3 flex flex-wrap items-center gap-2"><StopGo r={r} stop={stop} relist={relist} /></div>
     </div>
   );

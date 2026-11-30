@@ -197,7 +197,11 @@ export async function setDone(c: CaseRow, done: unknown): Promise<Result> {
       // the checks and the write are one statement: photos added at the same moment cannot slip under the tick
       db.execute(sql`
         UPDATE cases SET photos_done_at = COALESCE(photos_done_at, now()), photos_snapshot = ${snap},
-          status = CASE WHEN status IN ('waiting_user', 'naming') THEN 'phase_b' ELSE status END
+          status = CASE WHEN status IN ('waiting_user', 'naming')
+            -- not past a Phase A that still waits to run (put back, or paused for a login): the worker takes it only at phase_a /
+            -- waiting_user, and queues Phase B itself once it is done
+            AND NOT EXISTS (SELECT 1 FROM jobs pj WHERE pj.case_id = ${c.id} AND pj.step = 'phase_a' AND pj.state IN ('queued', 'running', 'paused'))
+            THEN 'phase_b' ELSE status END
         WHERE id = ${c.id}
           AND EXISTS (SELECT 1 FROM case_photos WHERE case_id = ${c.id})
           AND NOT EXISTS (SELECT 1 FROM case_photos WHERE case_id = ${c.id}
