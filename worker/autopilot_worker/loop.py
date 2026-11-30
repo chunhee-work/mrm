@@ -801,8 +801,16 @@ def tick(cfg: Config, repo: PgRepo, *, launch, inspect, namer, driver: Driver, d
         print(f"slow claim {took:.1f} s", file=sys.stderr, flush=True)
     if not job:
         return None
-    return run_job(cfg, repo, job, inspect=inspect, namer=namer, driver=driver, download=download, page_for=page_for, put_blob=put_blob,
-                   side_check=side_check, now=now, forget_files=forget_files, relogin_ready=relogin is not None)
+    CURRENT_JOB[0] = job  # a stop signal (restart) gives it back at once (__main__._give_back_on_stop)
+    try:
+        return run_job(cfg, repo, job, inspect=inspect, namer=namer, driver=driver, download=download, page_for=page_for, put_blob=put_blob,
+                       side_check=side_check, now=now, forget_files=forget_files, relogin_ready=relogin is not None)
+    finally:
+        CURRENT_JOB[0] = None
+
+
+# the job tick() is running now (one slot), for the stop signal
+CURRENT_JOB: list = [None]
 
 
 def run_job(cfg: Config, repo: PgRepo, job: dict, *, inspect, namer, driver: Driver, download, page_for=None, put_blob=None, side_check=None, now=time.monotonic, forget_files=None, relogin_ready: bool = False) -> str:

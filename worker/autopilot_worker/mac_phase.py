@@ -15,7 +15,7 @@ import os
 import subprocess
 import threading
 
-from . import mac_batch, mac_plan, mac_run
+from . import mac_batch, mac_headstart, mac_plan, mac_run
 from .case_lines import EVENT_MAX
 from .create_spec import SpecError, pending_doc
 
@@ -326,6 +326,10 @@ def phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runner
         return Outcome("failed", case_status="waiting_user", error="mac_phase_a", event=f"Phase A stopped. {why}"[:EVENT_MAX], **common)
     if not writes:
         return Outcome("done", event="Phase A test run (TEST=1): Merimen was not changed.", **common)
+    try:  # playbook 07 Step 2 head start: plan on the names the desk has now, while the user names (or Phase B's photo work runs)
+        mac_headstart.start(batch, _plate(case))
+    except Exception:  # noqa: BLE001  (no head start: Phase B plans in full, as before)
+        pass
     done = bool(case.get("photos_done_at"))
     moves = case.get("status") in ("phase_a", None)
     nxt = ("phase_b" if done else "waiting_user") if moves else None
@@ -333,7 +337,7 @@ def phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runner
                    event="Phase A done by the batch scripts. 照片命名台 ready.", **common)
 
 
-def phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runner=mac_run.phase_b, planner=mac_plan.plan):
+def phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runner=mac_run.phase_b, planner=mac_headstart.plan):
     from .pipeline import Outcome
 
     only = os.environ.get("MERIMEN_CREATE_ONLY_CASE") or ""

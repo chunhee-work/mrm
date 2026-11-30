@@ -151,3 +151,4 @@ def sensor_pairs(P, cat):
                 P["cmt"][one[0]] = f"{ax} LH & {ax} RH"
             done.append(one[0])
     return done
+
