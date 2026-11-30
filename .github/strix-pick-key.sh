@@ -28,5 +28,6 @@ _pick() {
 }
 if ! _pick; then echo "No working AI key secret. Add repo secrets STRIX_LLM + LLM_API_KEY." >&2; exit 1; fi
 echo "Model: $STRIX_LLM"
+echo "$STRIX_LLM" > "${RUNNER_TEMP:-/tmp}/strix-model"   # model name only, for the job summary
 export LLM_API_KEY STRIX_LLM
 unset S_KEY A_KEY O_KEY X_KEY

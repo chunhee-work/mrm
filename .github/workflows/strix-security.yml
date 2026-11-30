@@ -57,6 +57,8 @@ jobs:
       # A run cut off by the budget can exit 0; make sure it really finished.
       - name: Findings summary and completion check
         if: always()
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: bash .github/strix-summary.sh
 
       - name: Upload report
@@ -185,6 +187,8 @@ jobs:
 
       - name: Findings summary and completion check
         if: always()
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: bash .github/strix-summary.sh
 
       - name: Upload report
