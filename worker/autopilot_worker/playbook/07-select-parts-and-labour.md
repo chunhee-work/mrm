@@ -187,6 +187,9 @@ The most error-prone step. Read this whole file before every case. Step 2 = sele
 
 ## Website worker: 完成 pressed again after the parts were ticked (2026-11-29)
 Ticking only adds. When the final photo names change after `apply_plan.py` already ran, the worker stops: a person removes what only the old names needed (ticks, labour, manual rows), then presses 完成 again, and the worker plans and ticks the new names.
+## Website worker: Thatcham door with no photo (NCH5773, 2026-11-30)
+- The worker has no one to delete the `DOOR?` rows that `checkall.py` lists (a Door Front/Rear LH/RH part with no photo of that door = Thatcham auto-add, rule above). Under `MRM_WORKER=1`, `finish.py` deletes them with `delrow.mjs` and runs `checkall.py` again. On the Mac, Claude still deletes them by hand.
+- `finish.py` writes the PARSED rows to `state/rows_<P>_now.json` before the full photo check: the raw `rows.mjs` output is not always plain JSON, and `sync_check.py` crashed on it ("FULL CHECK … DID NOT RUN").
 ## DCD4004 lessons (2026-11-29, Myvi 2011 RH side hit)
 - ⭐ **Shared catalogue value + manual copy (Door Striker, Door Outer Release Handle, Door Regulator Motor [LHF & RHR same]/[RHF & LHR same]):** a plain-name comment key ("Door Striker": "Front RH") hit BOTH rows, so the Front/Rear comments came out swapped. Always key these with `#1/#2` in details-page row order (rear-door group rows come BEFORE front-door rows on Myvi) and check the comments after apply.
 - ⭐ **Front Pillar Outer N labour pulled in `Windscreen Front [Tinted Glass]` (RM632.20) with no windscreen photo.** After apply, look for parts that no photo and no plan asked for and delete them (`delrow.mjs`).
