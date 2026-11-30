@@ -324,8 +324,27 @@ def log_line(org_id: str, reason: str, *, now=time.monotonic) -> None:
     print(f"relogin: {reason}", file=sys.stderr, flush=True)
 
 
-def try_once(cfg, repo, org_id: str, port: int, *, fetch_page, master: bytes, now=time.monotonic, close_target=None, close_kept=None) -> str | None:
+# A stop (SIGTERM) that lands between the booking and the outcome write would leave a relogin_try with no outcome, which blocks
+# re-login until a user saves the login again (_ORPHAN). So while a try is in flight the stop waits for it (at most ~90 s, under
+# the unit's 100 s TimeoutStopSec): the handler leaves its own call in STOP_PENDING, and the try runs it once its outcome is
+# written (egm r14).
+IN_FLIGHT = [False]
+STOP_PENDING: list = [None]
+
+
+def try_once(cfg, repo, org_id: str, port: int, **kw) -> str | None:
     """Book, then (only if booked) type once. None = not asked this time (asked too recently)."""
+    IN_FLIGHT[0] = True
+    try:
+        return _try_once(cfg, repo, org_id, port, **kw)
+    finally:
+        IN_FLIGHT[0] = False
+        stop, STOP_PENDING[0] = STOP_PENDING[0], None
+        if stop:
+            stop()
+
+
+def _try_once(cfg, repo, org_id: str, port: int, *, fetch_page, master: bytes, now=time.monotonic, close_target=None, close_kept=None) -> str | None:
     from .crypto import open_secret
 
     if close_target is None:

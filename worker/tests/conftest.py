@@ -64,3 +64,12 @@ def _fresh_login_seen():
     loop._noted.clear()
     relogin.reset()
     _slots_state()
+
+
+@pytest.fixture(autouse=True)
+def _no_alert_thread(monkeypatch):
+    """loop.tick's housekeeping starts the minute alert thread; in tests it would keep running with the first test's cfg and repo
+    and could mark mails sent in a later test's alert file (egm r14). Tests call alerts.check() themselves."""
+    from autopilot_worker import alerts
+
+    monkeypatch.setattr(alerts, "ensure_thread", lambda *a, **k: None)

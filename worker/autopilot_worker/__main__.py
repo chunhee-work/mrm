@@ -1116,9 +1116,14 @@ def _give_back_on_stop(cfg, repo, *, exit_=os._exit) -> None:
     process ends. The scripts go on from where they stopped (as after a logout)."""
     import signal
 
-    from . import loop, mac_run
+    from . import loop, mac_run, relogin
 
     def _stop(sig, _frm):
+        if relogin.IN_FLIGHT[0]:  # a re-login try is between its booking and its outcome: stop once the outcome is written
+            if relogin.STOP_PENDING[0] is None:
+                relogin.STOP_PENDING[0] = lambda: _stop(sig, None)
+                print("worker stop: a re-login is in progress; stopping when its outcome is written", flush=True)
+            return
         job = loop.CURRENT_JOB[0]
         n = mac_run.stop_scripts()
         if job:
