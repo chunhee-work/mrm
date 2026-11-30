@@ -50,7 +50,7 @@ export function afterHydration(fn: () => void | (() => void)): () => void {
 
 /**
  * /admin only: the admin layout flips this so its tab tells itself apart from the site's tabs. No square behind either (owner 2026-11-30:
- * "make the chrome no BG"): the site's ball has a filled visor (black ball on a light tab bar, white ball with a black visor on a dark one);
+ * "make the chrome no BG"): the site's ball has a filled visor on a light tab bar (black ball, white eyes) and is a plain white ball with black eyes on a dark one;
  * the admin ball is hollow: its visor is cut out, so the tab bar shows through it, and the eyes are the ball's own colour.
  */
 let inverted = false;
@@ -93,9 +93,10 @@ function paint(pose: Pose): string | null {
   c.rotate((7 * Math.PI) / 180);
   c.translate(-cx, -cy);
 
+  const dark = darkTabs();
   if (!inverted) {
-    // the visor filled in black, so the white eyes stay lit on a light tab bar too
-    c.fillStyle = "#07090C";
+    // light tab bar: a black ball, visor filled black, white eyes. Dark tab bar: a plain white ball, no visor, black eyes (owner 2026-11-30)
+    c.fillStyle = dark ? "#EEF2F6" : "#07090C";
     c.beginPath();
     c.arc(cx, cy, W.o.r - 6, 0, Math.PI * 2);
     c.fill();
@@ -106,7 +107,7 @@ function paint(pose: Pose): string | null {
   c.translate(pose.look, eyeY);
   c.scale(1, pose.open);
   c.translate(0, -eyeY);
-  c.fillStyle = inverted ? ball : "#FFFFFF";
+  c.fillStyle = inverted ? ball : dark ? "#07090C" : "#FFFFFF";
   for (const eye of W.eyes) c.fill(new Path2D(eye));
 
   return canvas.toDataURL("image/png");
