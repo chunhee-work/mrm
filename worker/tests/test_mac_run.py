@@ -720,3 +720,118 @@ def test_final_check_stop_says_what_is_to_check():
     out = "XX1: OK\nXX1: 1 to check\n  REMOVE? 'BONNET' no photo any more, still selected\nXX1: OK\nPHOTO ITEMS NOT ON THE ESTIMATE\nFULL CHECK XX1: ran\n"
     stops = mac_run._checks_b_finish("XX1", out)
     assert stops[0] == "XX1: final check: XX1: 1 to check: REMOVE? 'BONNET' no photo any more, still selected"
+
+
+def test_rules_that_cannot_be_refreshed_stop_phase_a_and_phase_b_for_a_person(tmp_path, monkeypatch):
+    """egm r4: rules.RulesMissing (no checkout, or ~/mrm-bot not brought to its commit) never runs a script: the case waits."""
+    from autopilot_worker import rules
+
+    def broken():
+        raise rules.RulesMissing("sync.sh skipped a script")
+    monkeypatch.setattr(rules, "refresh", broken)
+    boom = lambda *a, **k: 1 / 0  # noqa: E731  (a script start would fail the test)
+    o = mac_phase.phase_a(_case(), writes=True, driver=FakeDriver(), base=str(tmp_path / "a"), runner=boom)
+    assert (o.job_state, o.case_status, o.error) == ("failed", "waiting_user", "rules_missing") and "sync.sh skipped" in o.event
+    case = _case(status="phase_b", merimen_caseid="22549300")
+    o = mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path / "b"), runner=boom, planner=boom)
+    assert (o.job_state, o.case_status, o.error) == ("failed", "waiting_user", "rules_missing") and o.event.startswith("Phase B stopped.")
+
+
+def test_an_odometer_cost_shows_on_any_outcome_of_the_phase(tmp_path, monkeypatch):
+    """egm r6: a stop before the scripts (no account here) still shows the odometer read's cost, and it is not kept for later."""
+    mac_phase._odo_cost["c1"] = "Odometer photo read by Claude (agent cost US$0.05)"
+    drv = FakeDriver()
+    drv.cdp_port_for = lambda org: None
+    o = mac_phase.phase_a(_case(), writes=True, driver=drv, base=str(tmp_path), runner=lambda *a, **k: 1 / 0)
+    assert o.script_lines[0].startswith("Odometer photo read by Claude") and "c1" not in mac_phase._odo_cost
+
+
+def test_a_crashed_worker_s_scripts_are_ended_by_the_next_worker_but_a_live_head_start_s_are_not(tmp_path, monkeypatch):
+    """egm r9: under KillMode=process a crash leaves the batch scripts and planner runs going; the next worker ends them before
+    it takes a job, and leaves a still-running head-start process's runs alone."""
+    import json as _j
+    import os as _os
+    import signal as _s
+    import subprocess as _sp
+    import sys as _sys
+
+    from autopilot_worker import mac_run
+
+    d = tmp_path / "locks"
+    d.mkdir()
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(d))
+    orphan = _sp.Popen([_sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+    live = _sp.Popen([_sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+    owner_live = _sp.Popen([_sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        uid = _os.getuid()
+        (d / f"mrm-running-{uid}-999999.json").write_text(_j.dumps(
+            {"owner": "1", "groups": {str(orphan.pid): mac_run._started(orphan.pid)}}))  # its owner is gone
+        (d / f"mrm-running-{uid}-{owner_live.pid}.json").write_text(_j.dumps(
+            {"owner": mac_run._started(owner_live.pid), "groups": {str(live.pid): mac_run._started(live.pid)}}))
+        assert mac_run.reap_leftovers(sleep=lambda s: None) == 1
+        assert orphan.wait(timeout=10) in (-_s.SIGTERM, -_s.SIGKILL)
+        assert live.poll() is None
+        assert not (d / f"mrm-running-{uid}-999999.json").exists()
+    finally:
+        for p in (orphan, live, owner_live):
+            p.kill()
+            p.wait()
+
+
+def test_each_printed_line_of_a_script_is_a_sign_of_life(monkeypatch):
+    """egm r9: the stuck mail rests on this: every line the script prints ticks the running job (progress.py)."""
+    import sys
+
+    from autopilot_worker import progress
+
+    t = [0.0]
+    progress.clear()
+    progress.start(7, clock=lambda: t[0])
+    ticks = []
+    real = progress.tick
+    monkeypatch.setattr(progress, "tick", lambda job=None, **k: (ticks.append(job), real(job, clock=lambda: t[0])))
+    code, out = mac_run._run([sys.executable, "-c", "print('a'); print('b'); print('c')"], dict(os.environ), 30)
+    assert code == 0 and out.split() == ["a", "b", "c"]
+    assert ticks.count(7) >= 4  # one at the start, one per line
+    progress.clear()
+
+
+def test_a_planner_that_changes_ids_txt_or_a_mark_is_put_back_and_nothing_is_ticked(tmp_path):
+    """egm r11: ids.txt picks the Merimen case apply_plan.py ticks, and the marks decide what runs; the planner may write in the
+    batch folder, so an injected instruction could aim the ticking at another case. Changed files are put back, nothing is ticked."""
+    b = _batch(tmp_path)
+    ids = os.path.join(b, "ids.txt")
+    open(ids, "w").write("BNN6055 22549300 998877\n")
+    calls = []
+
+    def runner(cmd, env, timeout):
+        calls.append(os.path.basename(cmd[1]))
+        return 0, B_OK
+
+    def bad_planner(*a, **k):
+        open(ids, "w").write("BNN6055 11111111 222222\n")
+        open(os.path.join(b, "plan_done_BNN6055.txt"), "w").write("forged")
+        return True, "ok"
+
+    run = mac_run.phase_b(b, "BNN6055", planner=bad_planner, runner=runner)
+    assert calls == ["phase_b.py"] and not run.ok
+    assert "ids.txt" in run.stops[-1] and "plan_done_BNN6055.txt" in run.stops[-1]
+    assert open(ids).read() == "BNN6055 22549300 998877\n" and not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+
+
+def test_the_planner_runs_the_price_script_only_by_its_path_in_the_rules_checkout(tmp_path, monkeypatch):
+    """egm r11: a relative allow rule also matched a tools/price_lookup.py the agent wrote into its batch folder and cd'd into."""
+    from autopilot_worker import agent, rules
+
+    monkeypatch.setattr(rules, "root", lambda: "/opt/mrm-rules")
+    assert "Bash(python3 /opt/mrm-rules/tools/price_lookup.py:*)" in mac_plan.tools().split(",")
+    assert "tools/price_lookup.py:*)" not in mac_plan.tools().replace("/opt/mrm-rules/tools/price_lookup.py:*)", "")
+    seen = {}
+    monkeypatch.setattr(agent, "run", lambda task, **k: seen.update(k) or agent.Result(1, "", None, "x"))
+    mac_plan.plan(str(tmp_path / "B"), "BNN6055", out=str(tmp_path / "p.json"), text="t")
+    deny = seen["extra_deny"]
+    assert seen["writes"] is True  # the plan file is written, so Write and Edit are not taken away (egm r17)
+    for f in ("ids.txt", "plan_*", "final_plan_*", "data/**", "report/**", "headstart_*"):
+        assert f"Write(/{tmp_path}/B/{f})" in deny and f"Edit(/{tmp_path}/B/{f})" in deny
+    assert seen["add_dirs"] == (str(tmp_path),)  # egm r12: only the plan's folder is a working folder, the batch is not

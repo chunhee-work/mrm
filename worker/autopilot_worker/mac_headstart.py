@@ -22,7 +22,7 @@ import subprocess
 import sys
 import time
 
-from . import mac_plan
+from . import mac_plan, progress, rules
 
 
 def enabled() -> bool:
@@ -30,6 +30,8 @@ def enabled() -> bool:
 
 
 def _p(batch: str, kind: str, plate: str, ext: str = "json") -> str:
+    if kind == "plan":  # the plan folder: the only folder the planner may write in; the batch folder is read-only to it (egm r12)
+        return os.path.join(mac_plan.MRM_BOT, "s2", f"headstart_plan_{plate}.{ext}")
     return os.path.join(batch, f"headstart_{kind}_{plate}.{ext}")
 
 
@@ -59,9 +61,27 @@ def _alive(pid: int) -> bool:
         return True
 
 
+LIVE_MAX = 2  # head-start planners alive at once on this host; one more is not started and Phase B plans in full (egm r16)
+
+
+def _live_file() -> str:
+    import tempfile
+
+    return os.path.join(os.environ.get("WORKER_LOCK_DIR") or tempfile.gettempdir(), f"mrm-headstart-{os.getuid()}.json")
+
+
+def _live() -> list[int]:
+    """The pids of head-start planners that are still running (the file keeps the ones this host started)."""
+    return [p for p in (_load(_live_file(), []) or []) if isinstance(p, int) and _alive(p)]
+
+
 def start(batch: str, plate: str, *, popen=subprocess.Popen) -> bool:
     """Start the head-start planner for this case once (True when started). Needs Phase A's final names and catalogue."""
     if not enabled() or not os.path.exists(os.path.join(batch, "report", f"final_{plate}.json")):
+        return False
+    live = _live()
+    if len(live) >= LIVE_MAX:  # a batch of many cases would run many opus plans at once (host memory, shared API limits)
+        print(f"head start {plate}: skipped, {len(live)} already running (Phase B plans in full)", file=sys.stderr, flush=True)
         return False
     if not os.path.exists(os.path.join(mac_plan.MRM_BOT, "s2", f"cat_{plate}.json")):
         return False
@@ -82,8 +102,13 @@ def start(batch: str, plate: str, *, popen=subprocess.Popen) -> bool:
     log = open(_p(batch, "log", plate, "txt"), "w")
     proc = popen([sys.executable, "-m", "autopilot_worker.mac_headstart", batch, plate], stdout=log, stderr=subprocess.STDOUT,
                  cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), start_new_session=True)
-    with open(_p(batch, "pid", plate), "w") as f:
-        json.dump({"pid": proc.pid, "at": time.time()}, f)
+    with open(_p(batch, "pid", plate), "w") as f:  # the rules commit it plans on: Phase B re-plans in full when it moved since
+        json.dump({"pid": proc.pid, "at": time.time(), "rules": rules.sha()}, f)
+    try:
+        with open(_live_file(), "w", encoding="utf-8") as f:
+            json.dump(live + [proc.pid], f)
+    except OSError:
+        pass
     return True
 
 
@@ -119,30 +144,53 @@ def revise_prompt(batch: str, plate: str, out: str, lines: list[str]) -> str:
     )
 
 
-def plan(batch: str, plate: str, phase_b_out: str = "", *, test: bool = False, runner=subprocess.run, now=time.time,
+def plan(batch: str, plate: str, phase_b_out: str = "", *, test: bool = False, runner=None, now=time.time,
          sleep=time.sleep, wait: int | None = None) -> tuple[bool, str]:
     """The Phase B planner: the head start when there is one (see the module text), else mac_plan.plan."""
-    full = lambda why: _note(mac_plan.plan(batch, plate, phase_b_out, test=test, runner=runner, now=now), why)  # noqa: E731
+    done: dict = {}
+    # a head start that is not used still cost money: its cost goes on the line too (egm r4)
+    full = lambda why: _note(mac_plan.plan(batch, plate, phase_b_out, test=test, runner=runner, now=now),  # noqa: E731
+                             why + _cost(done, "head start, not used"))
     if test or not enabled() or not os.path.exists(_p(batch, "snap", plate)):
         return mac_plan.plan(batch, plate, phase_b_out, test=test, runner=runner, now=now)
     limit = now() + (wait if wait is not None else int(os.environ.get("WORKER_PLANNER_TIMEOUT") or 900))
-    pid = (_load(_p(batch, "pid", plate), {}) or {}).get("pid")
+    meta = _load(_p(batch, "pid", plate), {}) or {}
+    pid = meta.get("pid")
     while pid and not os.path.exists(_p(batch, "done", plate)) and _alive(int(pid)) and now() < limit:
+        progress.tick()  # waiting on our own planner is not "stuck" (the limit above ends the wait)
         sleep(5)
-    done = _load(_p(batch, "done", plate), {}) or {}
+    done.update(_load(_p(batch, "done", plate), {}) or {})
+    from . import agent
+
+    if not done.get("ok") and agent._BILLING.search(str(done.get("note") or "")):
+        agent.BILLING_SEEN[0] = time.time()  # the head start ran in its own process: its out-of-credit answer is raised here
     if not done.get("ok") or not os.path.exists(_p(batch, "plan", plate)):
         return full("head start " + ("failed: " + str(done.get("note"))[:120] if done else "did not finish"))
+    # the head start runs outside the host lock: a pull for another job may have moved the rules while it planned
+    then, cur = str(meta.get("rules") or ""), rules.sha()
+    if not then or not cur or then != cur:
+        return full(f"rules moved since the head start ({then or '?'} -> {cur or '?'})")
     lines = changes(batch, plate) or []
     live = mac_plan.plan_path(plate)
     os.makedirs(os.path.dirname(live), exist_ok=True)
     shutil.copyfile(_p(batch, "plan", plate), live)
     if not lines:
         os.utime(live)
-        return True, "head-start plan used (no names changed after Phase A)"
+        return True, "head-start plan used (no names changed after Phase A)" + _cost(done)
+    old = now() - 60  # the copy is dated before the revise, so a revise that rewrites nothing counts as failed (egm r19)
+    os.utime(live, (old, old))
     ok, note = mac_plan.plan(batch, plate, phase_b_out, runner=runner, now=now, out=live, text=revise_prompt(batch, plate, live, lines))
     if not ok:
-        return full(f"REVISE failed: {note[:120]}")
-    return True, f"head-start plan revised for {len(lines)} changed names: {note}"
+        return full(f"REVISE failed: {note[:120]}" + _cost({"note": note}, "revise"))
+    return True, f"head-start plan revised for {len(lines)} changed names: {note}" + _cost(done, "head start")
+
+
+def _cost(done: dict, label: str = "") -> str:
+    """The head start's own agent cost (its done file keeps the planner's note, which ends with it): shown on the Phase B line."""
+    import re
+
+    m = re.search(r"\(agent cost US\$[0-9.]+\)", str(done.get("note") or ""))
+    return f" ({label} {m.group(0)[1:-1]})" if m and label else (f" {m.group(0)}" if m else "")
 
 
 def _note(res: tuple[bool, str], why: str) -> tuple[bool, str]:

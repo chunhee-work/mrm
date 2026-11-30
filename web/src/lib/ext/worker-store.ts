@@ -29,8 +29,9 @@ export type CredView = {
   storageOk: boolean; // false while the table or the 0013 columns are not in the database
   keyOk: boolean; // the master key is set on this server
   blocks: boolean; // a case may NOT be started: details incomplete AND saving really works. ONE definition, used by server and page
+  busyUntil: string | null; // migration 0021: "I am using Merimen" is on until then (the worker does not log in); null = off
 };
-const NONE: Omit<CredView, "keyOk" | "blocks"> = { saved: false, usernameHint: null, verifyState: "none", blocked: false, updatedAt: null, workshop: null, workshops: [], manager: null, adjuster: null, complete: false, storageOk: true };
+const NONE: Omit<CredView, "keyOk" | "blocks"> = { saved: false, usernameHint: null, verifyState: "none", blocked: false, updatedAt: null, workshop: null, workshops: [], manager: null, adjuster: null, complete: false, storageOk: true, busyUntil: null };
 
 // one read per page render (the layout, the page and the banner all ask)
 export const credView = cache(credViewUncached);
@@ -56,13 +57,27 @@ async function readCred(orgId: string): Promise<Omit<CredView, "keyOk" | "blocks
     const ws = await db.select({ slot: schema.merimenWorkshops.slot, name: schema.merimenWorkshops.name }).from(schema.merimenWorkshops).where(eq(schema.merimenWorkshops.orgId, orgId)).orderBy(schema.merimenWorkshops.slot);
     // the workshop list outlives the saved login (deleting the login keeps it), so it is shown even when there is no login row
     if (!r) return { ...NONE, workshops: ws as Workshop[], workshop: ws.find((w) => w.slot === 1)?.name ?? null };
-    const v = { workshops: ws as Workshop[], saved: true, usernameHint: r.usernameHint, verifyState: r.verifyState, blocked: r.blocked, updatedAt: r.updatedAt.toISOString(), workshop: ws.find((w) => w.slot === 1)?.name ?? null, manager: r.manager, adjuster: r.adjuster };
+    const busyUntil = await readBusyUntil(orgId);
+    const v = { busyUntil, workshops: ws as Workshop[], saved: true, usernameHint: r.usernameHint, verifyState: r.verifyState, blocked: r.blocked, updatedAt: r.updatedAt.toISOString(), workshop: ws.find((w) => w.slot === 1)?.name ?? null, manager: r.manager, adjuster: r.adjuster };
     return { ...v, complete: profileComplete(v), storageOk: true };
   } catch (e) {
     // Any other read failure (permissions, timeout) must not take the whole site down or lock customers out:
     // treat it as "not ready" and log only the error code, never the message (it may carry query parameters).
     if (!missingRelation(e)) console.error("credView read failed", (e as { code?: string })?.code ?? "unknown");
     return { ...NONE, storageOk: false };
+  }
+}
+
+/** When "I am using Merimen" ends for this org (ISO), or null when it is off or already over. Read on its own: before migration
+ * 0021 the column is not there, and the rest of the details must still show. */
+export async function readBusyUntil(orgId: string): Promise<string | null> {
+  try {
+    // seconds left, worked out inside the database: the column has no time zone, so it is only ever compared with now() there
+    const r = await db.execute(sql`SELECT extract(epoch FROM owner_busy_until - now())::float8 AS s FROM merimen_credentials WHERE org_id = ${orgId} AND owner_busy_until > now()`);
+    const s = Number(((r as unknown as { rows?: { s: number | string }[] }).rows ?? [])[0]?.s ?? NaN);
+    return Number.isFinite(s) && s > 0 ? new Date(Date.now() + s * 1000).toISOString() : null;
+  } catch {
+    return null;
   }
 }
 

@@ -1,0 +1,136 @@
+"""Owner 2026-11-30 (24/7, brief step 6): tell the owner when the worker needs a person.
+
+- a running job that showed no sign of life for STUCK_MIN minutes (no script line, no agent start or end: progress.py): one mail
+  per job;
+- the Anthropic account out of credit or over its limit (agent.py saw it): at most one mail a day;
+- the rules checkout failed to pull PULL_FAILS_ALERT times in a row (rules.py): one mail, again every 24 h until a pull works.
+A job's stuck mail goes to the first member of that job's org. The credit and pull mails go to WORKER_ALERT_EMAIL when it is set,
+else to the first member of the first org with Merimen work; with no address, nothing is marked sent and the next pass tries again. What was mailed is kept in a small file (alerts state, next to the
+worker's lock files), so a crash-restart loop does not mail again. Fixed texts: no case data, no keys."""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import time
+
+from . import agent, progress, rules
+
+STUCK_MIN = 15
+
+
+def _state_path() -> str:
+    return os.path.join(os.environ.get("WORKER_LOCK_DIR") or tempfile.gettempdir(), f"mrm-alerts-{os.getuid()}.json")
+
+
+def _load() -> dict:
+    try:
+        d = json.load(open(_state_path(), encoding="utf-8"))
+        return {"stuck": [int(x) for x in d.get("stuck", [])][-200:], "billing": float(d.get("billing") or 0), "pull": bool(d.get("pull")),
+                "pull_at": float(d.get("pull_at") or 0)}
+    except (OSError, ValueError, TypeError):
+        return {"stuck": [], "billing": 0.0, "pull": False, "pull_at": 0.0}
+
+
+def _save(st: dict) -> None:
+    try:
+        p = _state_path()
+        with open(p + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"stuck": st["stuck"][-200:], "billing": st["billing"], "pull": st["pull"], "pull_at": st.get("pull_at", 0.0)}, f)
+        os.replace(p + ".tmp", p)
+    except OSError:
+        pass
+
+
+def _owner_to(repo, org=None):
+    """A job's mail (org given) goes to that org's owner only: its subject names the plate. A host-wide mail (no org) goes to
+    WORKER_ALERT_EMAIL, else to the owner of the first org with Merimen work. None = nobody."""
+    if org is None:
+        fixed = (os.environ.get("WORKER_ALERT_EMAIL") or "").strip()
+        if fixed:
+            return fixed
+        try:
+            orgs = repo.merimen_work_orgs() if hasattr(repo, "merimen_work_orgs") else set()
+            org = sorted(orgs)[0] if orgs else None
+        except Exception:  # noqa: BLE001
+            org = None
+    if not org:
+        return None
+    return lambda: repo.owner_email(org)
+
+
+def _send(cfg, to, subject: str, body: str) -> bool:
+    """True only when an address was found and the mailer took the mail: anything else is not marked sent, the next pass tries again."""
+    mailer = getattr(cfg, "mailer", None)
+    if not mailer or not to:
+        return False
+    try:
+        addr = to() if callable(to) else to
+        if not addr:
+            return False
+        return mailer(addr, subject, f"<p>{body}</p>") is not False
+    except Exception:  # noqa: BLE001
+        return False
+
+
+_thread = [None]
+
+
+def ensure_thread(cfg, repo, *, every: float = 60.0) -> None:
+    """check() once a minute in its own thread: with one slot the main thread is inside the job, and housekeeping waits for it."""
+    import threading
+
+    if _thread[0] is not None and _thread[0].is_alive():
+        return
+
+    def loop():
+        while True:
+            try:
+                check(cfg, repo)
+            except Exception:  # noqa: BLE001  (an alert must never stop the worker)
+                pass
+            time.sleep(every)
+    _thread[0] = threading.Thread(target=loop, name="alerts", daemon=True)
+    _thread[0].start()
+
+
+def check(cfg, repo, *, now=time.time) -> list[str]:
+    """One pass (housekeeping). -> what was mailed, as fixed words (for tests and the log)."""
+    done = []
+    st = _load()
+    rows = progress.quiet(STUCK_MIN * 60)
+    for j in rows:
+        if j["id"] in st["stuck"]:
+            continue
+        if not _send(cfg, _owner_to(repo, j["org_id"] or None),
+              f"{j.get('plate') or ''} 卡住超过 {STUCK_MIN} 分钟 / stuck for over {STUCK_MIN} minutes".strip(),
+              f"这个案子的「{j.get('step')}」已经 {STUCK_MIN} 分钟以上没有任何进度。这一步到了时间上限会被结束（读文件和规划 15 分钟，脚本 2 小时），期间其他案子要排队；如果一直这样，请看一下工作电脑或重启 worker。"
+              f" / This case's {j.get('step')} step has shown no progress for over {STUCK_MIN} minutes. It is ended at its time "
+              "limit (15 minutes for reading and planning, 2 hours for a script), and other cases wait meanwhile; if it keeps "
+              "happening, please check the worker computer or restart the worker."):
+            continue
+        st["stuck"].append(j["id"])
+        done.append(f"stuck:{j['id']}")
+    seen = agent.BILLING_SEEN[0]
+    if seen and seen > st["billing"] and now() - st["billing"] > 24 * 3600:  # a new failure since the last mail, at most one a day
+        if _send(cfg, _owner_to(repo), "Claude 额度不足 / Claude credit or limit reached",
+                  "worker 里的 Claude 报告额度不足或达到上限，规划和读文件会停下来。请在 Anthropic 账户充值或打开自动充值。"
+                  " / Claude on the worker reported no credit left or a usage limit; planning and document reading stop. Please top up the "
+                  "Anthropic account or turn on auto-reload."):
+            st["billing"] = now()
+            done.append("billing")
+    fails = rules.PULL_STATE["fails"]
+    if fails == 0 and st["pull"] and rules.PULL_STATE["ok_at"]:
+        st["pull"] = False  # a pull worked again: a new streak may mail again
+        done.append("pull_ok")
+    elif fails >= rules.PULL_FAILS_ALERT and (not st["pull"] or now() - st.get("pull_at", 0.0) > 24 * 3600):  # again each day (egm r16)
+        if _send(cfg, _owner_to(repo), "规则仓库更新失败 / The rules repo could not be updated",
+                  f"worker 已连续 {fails} 次没能从规则仓库拉到最新版本，案子在用上一次的版本继续跑。请检查工作电脑的 GitHub 登录或网络。"
+                  f" / The worker failed to pull the rules repo {fails} times in a row; cases run on the last commit it has. Please check "
+                  "the worker computer's GitHub login or network."):
+            st["pull"], st["pull_at"] = True, now()
+            done.append("pull")
+    if done:
+        _save(st)
+    return done

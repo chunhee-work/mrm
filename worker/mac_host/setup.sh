@@ -5,20 +5,25 @@
 # Never touches Merimen, never logs in, never prints a session (the worker's own login is read from its Chrome tab by the scripts).
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; LIVE="$HOME/mrm-bot"; fail=0
+# the scripts come from the owner's rules checkout when RULES_DIR is set (worker/autopilot_worker/rules.py), else from this repo
+RULES="${RULES_DIR:-$REPO}"
 ok() { echo "  OK    $*"; }; bad() { echo "  FIX   $*"; fail=1; }
 
-bash "$REPO/tools/mrm-bot/sync.sh" install | grep -v "relogin.mjs" || true   # relogin.mjs is not used here: the worker logs in itself
+bash "$RULES/tools/mrm-bot/sync.sh" install | grep -v "relogin.mjs" || true   # relogin.mjs is not used here: the worker logs in itself
 mkdir -p "$LIVE/s2" "$LIVE/state"
 [ -s "$LIVE/model_opts_sinar.json" ] || { cp "$REPO/worker/mac_host/model_opts_sinar.json" "$LIVE/"; echo "installed model_opts_sinar.json"; }
 
 echo "Checks"
+if [ -n "${RULES_DIR:-}" ]; then
+  [ -f "$RULES/CLAUDE.md" ] && git -C "$RULES" rev-parse --short HEAD >/dev/null 2>&1 && ok "rules checkout $RULES at $(git -C "$RULES" rev-parse --short HEAD)" || bad "RULES_DIR=$RULES is not a clone of the rules repo"
+else ok "rules: this repo (RULES_DIR not set)"; fi
 command -v node >/dev/null && ok "node $(node -v)" || bad "Node.js 18+ is not installed"
 [ -d "$LIVE/node_modules/playwright-core" ] && ok "playwright-core" || bad "cd ~/mrm-bot && npm install"
 python3 -c "import fitz" 2>/dev/null && ok "PyMuPDF" || bad "pip3 install pymupdf"
 python3 -c "import PIL" 2>/dev/null && ok "Pillow (naming page thumbnails)" || bad "pip3 install pillow"
 command -v "${WORKER_PLANNER_CMD:-claude}" >/dev/null && ok "Step 2 planner: ${WORKER_PLANNER_CMD:-claude}" || bad "the Claude Code CLI (claude) is not installed: the Step 2 plan cannot be made"
 [ -s "$LIVE/model_opts_sinar.json" ] && ok "model_opts_sinar.json" || bad "model_opts_sinar.json missing"
-n=$(bash "$REPO/tools/mrm-bot/sync.sh" diff | tail -1); [[ "$n" == 0* ]] && ok "~/mrm-bot = repo copy" || bad "$n (FORCE=1 bash tools/mrm-bot/sync.sh install)"
+n=$(bash "$RULES/tools/mrm-bot/sync.sh" diff | tail -1); [[ "$n" == 0* ]] && ok "~/mrm-bot = repo copy" || bad "$n (FORCE=1 bash tools/mrm-bot/sync.sh install)"
 mac=$(grep -l "/Users/" "$LIVE"/*.mjs 2>/dev/null | grep -v grabsess.mjs | xargs -r -n1 basename | tr '\n' ' ')
 [ -z "$mac" ] && ok "no Mac-only paths in the scripts" || bad "Mac-only paths in: $mac"
 port="${CDP_PORT:-9222}"

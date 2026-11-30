@@ -18,16 +18,48 @@ import os
 import re
 import shutil
 import signal
+import threading
 import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
 
-REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-PHASE_A = os.path.join(REPO, "tools", "batch", "phase_a.py")
-PHASE_B = os.path.join(REPO, "tools", "batch", "phase_b.py")
-APPLY = os.path.join(REPO, "tools", "step2", "apply_plan.py")
-FINISH = os.path.join(REPO, "tools", "step2", "finish.py")
+from . import progress, rules
+
+REPO = rules.REPO
+
+
+START_GAP = 0.5  # owner 2026-11-30: 6 scripts started in the same instant logged the account out; 0.5 s apart, 96 at once were fine
+
+
+def _gap(*, clock=time.time, sleep=time.sleep, gap: float = START_GAP) -> None:
+    """Wait until START_GAP has passed since the last batch-script start on this host (every worker process and slot shares one
+    lock file), then mark this start. This spaces the worker's own starts of phase_a.py / phase_b.py / apply_plan.py / finish.py
+only: the .mjs starts inside a batch are spaced by tools/batch/mrm.py itself (the rules repo's _stagger)."""
+    import fcntl
+    import tempfile
+
+    d = os.environ.get("WORKER_LOCK_DIR") or tempfile.gettempdir()
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    with open(os.path.join(d, f"mrm-script-start-{os.getuid()}.lock"), "a+") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.seek(0)
+        try:
+            last = float(f.read().strip() or 0)
+        except ValueError:
+            last = 0.0
+        wait = last + gap - clock()
+        if 0 < wait <= gap:
+            sleep(wait)
+        f.seek(0)
+        f.truncate()
+        f.write(repr(clock()))
+        f.flush()
+
+
+# the scripts come from the rules checkout (RULES_DIR, else this repo), looked up at run time
+def _script(*p: str) -> str:
+    return rules.path("tools", *p)
 
 # the account each Chrome debug port serves in the scripts (tools/batch/mrm.py ACCOUNTS)
 ACCOUNT_OF_PORT = {"9222": "TC0607", "9223": "NVISSAC", "9224": "YUSTRI", "9225": "CHONGAIAI"}
@@ -74,8 +106,19 @@ class MacRun:
         return self.code == 0 and not self.stops and self.narratives_ok is not False and not self.logged_out and not self.undone
 
 
+# The worker's own keys, which no batch script reads (the scripts use the Chrome debug port, ~/mrm-bot sessions and TYPESAFE_API_KEY):
+# an owner script, or anything it starts, never sees them.
+WORKER_ONLY = ("MERIMEN_CRED_KEY", "DATABASE_URL", "DATABASE_URL_UNPOOLED", "BLOB_READ_WRITE_TOKEN", "RESEND_API_KEY", "HF_TOKEN",
+               "CHROME_ENV_PASS")
+
+
+def script_env(env=None) -> dict:
+    e = env if env is not None else os.environ
+    return {k: v for k, v in e.items() if k not in WORKER_ONLY and not k.startswith(("PG", "DATABASE_"))}
+
+
 def _env(*, batch: str, account: str, test: bool, done: bool, plate: str, manager: str, adjuster: str) -> dict:
-    e = {**os.environ, "BATCH_DIR": batch, "MRM_ACCOUNT": account, "PAR": "1", "PYTHONUNBUFFERED": "1", "MRM_WORKER": "1"}
+    e = {**script_env(), "BATCH_DIR": batch, "MRM_ACCOUNT": account, "PAR": "1", "PYTHONUNBUFFERED": "1", "MRM_WORKER": "1"}
     if test:
         e["TEST"] = "1"
     else:
@@ -88,34 +131,134 @@ def _env(*, batch: str, account: str, test: bool, done: bool, plate: str, manage
     return e
 
 
-def _run(cmd: list[str], env: dict, timeout: int, cwd: str = REPO) -> tuple[int, str]:
+def _run(cmd: list[str], env: dict, timeout: int, cwd: str | None = None) -> tuple[int, str]:
     """The script in its own process group: on a timeout the node scripts it started are stopped too (a create left running
     could still submit after the job ended)."""
     if STOPPING:  # the worker is stopping: a script started now would outlive it and write to Merimen beside the job's next run
         return -signal.SIGTERM, NOT_STARTED
-    p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
-    RUNNING.add(p.pid)
+    _gap()
+    job = progress.current()
+    progress.tick(job)
+    p = subprocess.Popen(cmd, cwd=cwd or rules.root(), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                         encoding="utf-8", errors="replace", start_new_session=True)
+    track(p.pid)
+    out: list[str] = []
+
+    def pump():  # every printed line is a sign of life for the stuck-job alert (progress.py)
+        for line in p.stdout:
+            out.append(line)
+            progress.tick(job)
+
+    t = threading.Thread(target=pump, daemon=True)
+    t.start()
     try:
-        out, _ = p.communicate(timeout=timeout)
+        p.wait(timeout=timeout)
+        t.join(30)
         if p.returncode < 0:  # the script was killed from outside: its node scripts (own session) must not go on without it
             try:
                 os.killpg(p.pid, signal.SIGKILL)
             except OSError:
                 pass
-        return p.returncode, out or ""
+        return p.returncode, "".join(out)
     except subprocess.TimeoutExpired:
         try:
             os.killpg(p.pid, signal.SIGKILL)
         except OSError:
             pass
-        out, _ = p.communicate()
-        return 124, (out or "") + f"\nSTOP: {os.path.basename(cmd[1])} ran over {timeout} s"
+        p.wait()
+        t.join(30)
+        return 124, "".join(out) + f"\nSTOP: {os.path.basename(cmd[1])} ran over {timeout} s"
     finally:
-        RUNNING.discard(p.pid)
+        untrack(p.pid)
 
 
 # process groups of the batch scripts running now: a worker stop ends them with it (the job is given back and runs again)
 RUNNING: set[int] = set()
+
+
+def _running_dir() -> str:
+    import tempfile
+
+    return os.environ.get("WORKER_LOCK_DIR") or tempfile.gettempdir()
+
+
+def _running_file(owner: int | None = None) -> str:
+    """One file per process (the worker, a head-start process), so one never overwrites the other's list."""
+    owner = os.getpid() if owner is None else owner
+    return os.path.join(_running_dir(), f"mrm-running-{os.getuid()}-{owner}.json")
+
+
+def _started(pid: int) -> str:
+    """The process's start time in clock ticks since boot (/proc/<pid>/stat field 22): with the pid it names one process, so a
+    pid reused after a reboot or by another program is never taken for ours. "" when unknown."""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        return ""
+
+
+_RUN_LOCK = threading.Lock()
+
+
+def _save_running() -> None:
+    try:
+        tmp = _running_file() + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump({"owner": _started(os.getpid()), "groups": {str(p): _started(p) for p in RUNNING}}, f)
+        os.replace(tmp, _running_file())
+    except OSError:
+        pass
+
+
+def track(pid: int) -> None:
+    """egm r9: the process groups are also kept in <lock dir>/mrm-running-<uid>.json, so a worker that crashed (no SIGTERM, its
+    children live on under KillMode=process) has them ended by the next worker before it takes a job (reap_leftovers)."""
+    with _RUN_LOCK:
+        RUNNING.add(pid)
+        _save_running()
+
+
+def untrack(pid: int) -> None:
+    with _RUN_LOCK:
+        RUNNING.discard(pid)
+        _save_running()
+
+
+def reap_leftovers(*, sleep=time.sleep) -> int:
+    """At worker start, before any claim: end the process groups that a process which no longer runs (a crashed worker, or a
+    head-start process that died) left running, each checked to be still the same process (pid and start time), so no orphaned
+    script or planner writes beside the job's next run. A live head-start process's groups are left alone. -> how many ended."""
+    import glob
+
+    left, files = [], []
+    for path in glob.glob(os.path.join(_running_dir(), f"mrm-running-{os.getuid()}-*.json")):
+        try:
+            owner = int(path.rsplit("-", 1)[1].split(".")[0])
+            with open(path) as f:
+                old = json.load(f)
+        except (OSError, ValueError, IndexError):
+            continue
+        if owner == os.getpid() or (old.get("owner") and _started(owner) == old.get("owner")):
+            continue  # this process, or one that still runs
+        files.append(path)
+        left += [int(p) for p, st in (old.get("groups") or {}).items() if st and _started(int(p)) == st]
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        for pid in left:
+            try:
+                os.killpg(pid, sig)
+            except OSError:
+                pass
+        if left and sig == signal.SIGTERM:
+            sleep(2)
+    for path in files:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    return len(left)
+
+
 STOPPING = False  # set by stop_scripts(): no batch script is started any more in this process
 NOT_STARTED = "NOT STARTED: the worker is stopping"
 
@@ -188,7 +331,7 @@ def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool
     if run.logged_out:
         return _ids_timing(run, phase, batch)  # not a stop for a person: the worker logs in again and puts the job back
     if code not in (0,) and not run.stops:
-        run.stops.append(f"{script or os.path.basename(PHASE_A if phase == 'A' else PHASE_B)} ended with code {code}")
+        run.stops.append(f"{script or 'phase_a.py' if phase == 'A' else 'phase_b.py'} ended with code {code}")
     if phase == "A" and not test and narr_step and run.narratives_ok is None and not run.stops:
         run.narratives_ok = False  # a live run reached the narratives and printed no VERIFY for this case
     if phase == "A" and run.narratives_ok is False and not any("narrative" in s.lower() for s in run.stops):
@@ -342,7 +485,7 @@ def _checks_b_finish(plate: str, out: str) -> list[str]:
 def phase_a(batch: str, plate: str, *, account: str = "TC0607", test: bool = False, done: bool = False, manager: str = "",
             adjuster: str = "", timeout: int = 7200, runner=_run) -> MacRun:
     env = _env(batch=batch, account=account, test=test, done=done, plate=plate, manager=manager, adjuster=adjuster)
-    code, out = runner([sys.executable, PHASE_A, batch, plate], env, timeout)
+    code, out = runner([sys.executable, _script("batch", "phase_a.py"), batch, plate], env, timeout)
     run = parse("A", plate, code, out, batch, test=test)
     if not test and run.ok:
         run.stops += _checks_a(plate, out)
@@ -381,6 +524,32 @@ def _apply_clean(plate: str, out: str, plan: dict | None = None, rows: list | No
     return bool(est) and all(m and (int(m.group(1)) > 0 or not some) for m in pdc) and bool(left) and all(m and m.group(1) == "0" for m in left)
 
 
+def _control_files(batch: str, plate: str, made: str, *, done: str) -> list[str]:
+    """The batch files the planner must not change (it may not write in the batch folder at all; this checks it): ids.txt,
+    meta.json, this case's plan marks, data file, final names, Space parts and head-start snapshot and names."""
+    return [os.path.join(batch, "ids.txt"), os.path.join(batch, "meta.json"), made, done, applied_mark(batch, plate),
+            os.path.join(batch, "data", f"{plate}.json"), os.path.join(batch, "report", f"final_{plate}.json"),
+            os.path.join(batch, "report", f"extras_{plate}.json"), os.path.join(batch, f"headstart_snap_{plate}.json"),
+            os.path.join(batch, f"headstart_names_{plate}.json")]
+
+
+def _bytes(path: str) -> bytes | None:
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def _put_back(path: str, data: bytes | None) -> None:
+    if data is None:
+        if os.path.exists(path):
+            os.remove(path)
+        return
+    with open(path, "wb") as f:
+        f.write(data)
+
+
 def applied_mark(batch: str, plate: str) -> str:
     """The names hash apply_plan.py last ran with, or that a person was asked to fix the estimate for (the stop below)."""
     return os.path.join(batch, f"plan_applied_{plate}.txt")
@@ -405,7 +574,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
 
     if (early := _undone("the photos")):
         return early
-    code, out = runner([sys.executable, PHASE_B, batch, os.path.join(batch, "db"), plate], env, timeout)
+    code, out = runner([sys.executable, _script("batch", "phase_b.py"), batch, os.path.join(batch, "db"), plate], env, timeout)
     run = parse("B", plate, code, out, batch, test=test)
     if re.search(rf"HEALABLE {re.escape(plate)}\b", out):  # every photo is in with the final names: only the order is off, and the
         # stop from _checks_b_photos says the next 完成 fixes it, so photos.py's "do not match ... check by hand" would mislead
@@ -442,8 +611,18 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
         early.lines = run.lines + early.lines
         return early
     else:
+        # the batch is not a working folder of the planner and its files are denied by name (egm r12); as a last guard the files the next scripts trust (ids.txt picks the Merimen case
+        # apply_plan.py ticks, the marks decide what runs) are kept as they were and checked after it (egm r11)
+        kept = {f: _bytes(f) for f in _control_files(batch, plate, mark, done=os.path.join(batch, f"plan_done_{plate}.txt"))}
         ok, note = planner(batch, plate, out, test=test)
         run.lines.append(f"Step 2 plan: {note}"[:400])
+        changed = [os.path.basename(f) for f, b in kept.items() if _bytes(f) != b]
+        if changed:
+            for f, b in kept.items():
+                _put_back(f, b)
+            run.stops.append(f"{plate}: the planning agent changed {', '.join(changed)} (put back): Step 2 not applied, check the "
+                             f"plan by hand"[:400])
+            return run
         if not ok:
             run.stops.append(f"{plate}: Step 2 plan not written ({note})"[:400])
             return run
@@ -466,13 +645,13 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
         if os.environ.get("FINISH", "1") != "1":
             run.stops.append(f"{plate}: FINISH=0 and the plan is already applied: nothing to run, check the estimate by hand")
             return run
-        code, out = runner([sys.executable, FINISH, plate], env, timeout)
+        code, out = runner([sys.executable, _script("step2", "finish.py"), plate], env, timeout)
     else:
         if names:  # before the run: a run cut off half way has ticked some parts too
             with open(applied_mark(batch, plate), "w", encoding="utf-8") as f:
                 f.write(names)
         t_apply = time.time() - 1
-        code, out = runner([sys.executable, APPLY, plate], env, timeout)
+        code, out = runner([sys.executable, _script("step2", "apply_plan.py"), plate], env, timeout)
     applied = parse("B", plate, code, out, batch, test=test, script="finish.py" if done_branch else "apply_plan.py")
     clean = True
     if done_branch is False:

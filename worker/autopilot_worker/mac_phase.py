@@ -14,8 +14,9 @@ import json
 import os
 import subprocess
 import threading
+import time
 
-from . import mac_batch, mac_headstart, mac_plan, mac_run
+from . import mac_batch, mac_headstart, mac_plan, mac_run, rules
 from .case_lines import EVENT_MAX
 from .create_spec import SpecError, pending_doc
 
@@ -79,9 +80,10 @@ def _extras(driver, case: dict) -> dict:
 
 
 _odo_seen: dict[str, str] = {}
+_odo_cost: dict[str, str] = {}  # case id -> its odometer read's cost line, put on the Phase A timeline (egm r3: every agent cost shown)
 
 
-def _odo_by_claude(case: dict, fetch, *, runner=subprocess.run) -> str:
+def _odo_by_claude(case: dict, fetch, *, runner=None) -> str:
     """Owner 2026-11-30 (NCH5773 left at 0, photo #6 read 234,326 km; DCD4004 the same): when Jev's digit reading is not sure, the
     "Odometer Reading" photo is read once more by Claude (the planner's `claude -p`, Read tool only, this one photo). Playbook 04:
     0 only when the number really cannot be read. '' when there is no such photo or no clear reading (the report then says 0 + check)."""
@@ -100,7 +102,6 @@ def _odo_by_claude(case: dict, fetch, *, runner=subprocess.run) -> str:
         raw = None
     if not raw:
         return ""
-    import shlex
     import tempfile
 
     with tempfile.TemporaryDirectory() as d:
@@ -110,16 +111,17 @@ def _odo_by_claude(case: dict, fetch, *, runner=subprocess.run) -> str:
         ask = (f"Read the image {path}. It is a car's instrument cluster. Reply with ONLY the TOTAL odometer reading (ODO) in whole km, "
                "digits only, no separators (not the trip meter, speed, rpm, fuel or clock; leave out a tenths digit). "
                "If the total odometer number cannot be read for sure, reply 0.")
-        cmd = shlex.split(os.environ.get("WORKER_PLANNER_CMD") or "claude") + [
-            "-p", ask, "--add-dir", d, "--allowedTools", "Read", "--output-format", "text"]
-        try:
-            r = runner(cmd, cwd=d, capture_output=True, text=True, timeout=180)
-        except (OSError, subprocess.TimeoutExpired):
+        from . import agent
+
+        r = agent.run(ask, tools="Read", add_dirs=(d,), cwd=d, timeout=180, runner=runner)
+        if r.cost_usd is not None:
+            _odo_cost[str(case.get("id") or "")] = "Odometer photo read by Claude" + agent.cost_note(r)
+        if r.code in (124, 127):
             return ""
-    lines = (r.stdout or "").strip().splitlines()
-    got = odo_number(lines[-1]) if r.returncode == 0 and lines else ""
+    lines = r.text.strip().splitlines()
+    got = odo_number(lines[-1]) if r.code == 0 and lines else ""
     got = got if got and len(got) <= 7 else ""
-    if r.returncode == 0:
+    if r.code == 0:
         _odo_seen[key] = got  # a real answer (a number or "cannot read") is not asked again in this process
     return got
 
@@ -149,11 +151,21 @@ class _HostLock:
     def __enter__(self):
         import fcntl
 
-        _RUN_LOCK.acquire()
+        from . import progress
+
+        # waiting for another case's script run is not "stuck" (egm r5): each 30 s of the wait is a sign of life
+        while not _RUN_LOCK.acquire(timeout=30):
+            progress.tick()
         try:
             os.makedirs(os.path.join(mac_plan.MRM_BOT, "state"), exist_ok=True)
             self.f = open(os.path.join(mac_plan.MRM_BOT, "state", "worker_run.lock"), "w")
-            fcntl.flock(self.f, fcntl.LOCK_EX)
+            while True:
+                try:
+                    fcntl.flock(self.f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    progress.tick()
+                    time.sleep(2)
         except BaseException:
             _RUN_LOCK.release()
             raise
@@ -316,7 +328,23 @@ def _minutes(run: mac_run.MacRun) -> str | None:
     return f"{float(t) / 60:.1f}" if isinstance(t, (int, float)) else None
 
 
-def phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runner=mac_run.phase_a):
+def _with_odo(case: dict, o):
+    """An odometer read made while building the batch shows its cost on this phase's outcome, whatever the outcome (egm r6)."""
+    from dataclasses import replace
+
+    odo = _odo_cost.pop(str(case.get("id") or ""), "")
+    return replace(o, script_lines=[odo] + list(o.script_lines or [])) if odo else o
+
+
+def phase_a(case: dict, **k):
+    return _with_odo(case, _phase_a(case, **k))
+
+
+def phase_b(case: dict, **k):
+    return _with_odo(case, _phase_b(case, **k))
+
+
+def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runner=mac_run.phase_a):
     from .pipeline import Outcome
 
     only = os.environ.get("MERIMEN_CREATE_ONLY_CASE") or ""
@@ -334,7 +362,13 @@ def phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runner
     if not acc:
         return _no_account(case, "A")
     prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
-    with _lock(acc):
+    with _lock(acc):  # the rules are pulled under the host's one script-run lock: no script runs while they change
+        try:
+            rules_line = rules.refresh()
+        except rules.RulesMissing as e:
+            odo = _odo_cost.pop(str(case.get("id") or ""), "")
+            return Outcome("failed", case_status="waiting_user", error="rules_missing", event=f"Phase A stopped. {e}"[:EVENT_MAX],
+                           script_lines=[odo] if odo else [])
         run = runner(batch, _plate(case), account=acc, test=not writes, done=bool(case.get("photos_done_at")),
                      manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "")
     # a test run makes no case: an id it read (the worklist, an old ids.txt) is never stored as this case's
@@ -345,7 +379,8 @@ def phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runner
             driver.record(run.case_id, run.ext_id)
         except Exception:  # noqa: BLE001  (the outcome below stores the ids too)
             pass
-    common = dict(script_lines=_lines(run), browser_minutes=_minutes(run), **ids)
+    odo = _odo_cost.pop(str(case.get("id") or ""), "")
+    common = dict(script_lines=[rules_line] + ([odo] if odo else []) + _lines(run), browser_minutes=_minutes(run), **ids)
     if run.logged_out:
         return _logged_out(run, "A", common)
     if (again := _cut_off(run, "A", driver, common)):
@@ -366,7 +401,7 @@ def phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runner
                    event="Phase A done by the batch scripts. 照片命名台 ready.", **common)
 
 
-def phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runner=mac_run.phase_b, planner=mac_headstart.plan):
+def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runner=mac_run.phase_b, planner=mac_headstart.plan):
     from .pipeline import Outcome
 
     only = os.environ.get("MERIMEN_CREATE_ONLY_CASE") or ""
@@ -384,11 +419,18 @@ def phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runner
     if not acc:
         return _no_account(case, "B")
     prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
-    with _lock(acc):
+    with _lock(acc):  # the rules are pulled under the host's one script-run lock: no script runs while they change
+        try:
+            rules_line = rules.refresh()
+        except rules.RulesMissing as e:
+            odo = _odo_cost.pop(str(case.get("id") or ""), "")
+            return Outcome("failed", case_status="waiting_user", error="rules_missing", event=f"Phase B stopped. {e}"[:EVENT_MAX],
+                           script_lines=[odo] if odo else [])
         run = runner(batch, _plate(case), planner=planner, account=acc, test=not writes,
                      manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "",
                      guard=getattr(driver, "guard", None) or (lambda: True))
-    common = dict(script_lines=_lines(run))
+    odo = _odo_cost.pop(str(case.get("id") or ""), "")  # a read made while building Phase B's batch (egm r5: every cost shown)
+    common = dict(script_lines=[rules_line] + ([odo] if odo else []) + _lines(run))
     if run.undone:  # not a stop for a person: the next 完成 press is a new Phase B (followup_steps: Done later than this job)
         return Outcome("done", event="Phase B not continued: 完成 was taken back or a photo name changed during the run. "
                                      "It starts again when 完成 is pressed.", **common)

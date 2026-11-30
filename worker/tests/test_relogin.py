@@ -1006,3 +1006,19 @@ def test_the_one_slot_loop_prints_slow_claim_too(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(loop, "SLOW_CLAIM_S", 60.0)
     loop.tick(cfg(tmp_path), R(), launch=None, inspect=None, namer=None, driver=None, download=None, fetch_page=None, master=b"k", relogin_fetch=lambda *a: {})
     assert "slow claim" not in capsys.readouterr().err
+
+
+def test_a_reached_ceiling_is_mailed_once_per_episode(tmp_path):
+    """egm r16: the 24 h ceiling stops all re-login for the org, so it is reported like the other stops (one mail per episode)."""
+    repo = TryRepo(booking={"booked": False, "reason": "cap", "streak_first": False})
+    repo.mailed = True
+    _, _, sent = go(tmp_path, repo, OK_PAGE, now=lambda: 0.0)
+    assert ("booked", "capped") in repo.mails and len(sent) == 1 and "limit" in sent[0][1] + sent[0][2]
+    repo.mailed = False  # booked already this episode
+    _, _, sent = go(tmp_path, repo, OK_PAGE, now=lambda: 1000.0)
+    assert sent == []
+
+
+def test_the_capped_mail_names_no_secret():
+    subject, html = relogin.relogin_email("capped")
+    assert "12" in html and "48" in html and "password" not in html.lower()

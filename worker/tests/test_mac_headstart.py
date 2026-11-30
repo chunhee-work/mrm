@@ -40,7 +40,7 @@ def test_no_catalogue_no_head_start(tmp_path, monkeypatch):
 
 def _ready(b, plan):
     hs.start(b, "ABC1", popen=lambda *a, **k: _P())
-    _w(os.path.join(b, "headstart_plan_ABC1.json"), plan)
+    _w(hs._p(b, "plan", "ABC1"), plan)  # in the plan folder (egm r12)
     _w(os.path.join(b, "headstart_done_ABC1.json"), {"ok": True, "note": "ok"})
 
 
@@ -70,6 +70,27 @@ def test_changed_names_revise_only_those(tmp_path, monkeypatch):
     assert "#2 Rear Lamp RH -> Rear Lamp LH" in asked["p"] and "REVISE" in asked["p"]
 
 
+def test_a_revise_that_rewrites_nothing_falls_back_to_the_full_plan(tmp_path, monkeypatch):
+    """egm r19: the copied head-start plan must not pass as the revise's own output."""
+    b, _ = _case(tmp_path, monkeypatch)
+    _ready(b, {"CP": ["1@1"]})
+    _w(os.path.join(b, "report", "final_ABC1.json"), [{"n": 1, "name": "Rear Bumper"}, {"n": 2, "name": "Rear Lamp LH"}])
+    asked = []
+
+    class R:
+        returncode, stdout, stderr = 0, "nothing to change", ""
+
+    def run(cmd, **k):
+        p = cmd[cmd.index("-p") + 1]
+        asked.append(p)
+        if "Rear Lamp RH -> Rear Lamp LH" not in p:
+            _w(mac_plan.plan_path("ABC1"), {"CP": ["1@2"]})
+        return R()
+    ok, note = hs.plan(b, "ABC1", runner=run)
+    assert len(asked) == 2 and "Rear Lamp RH -> Rear Lamp LH" in asked[0] and "Rear Lamp RH -> Rear Lamp LH" not in asked[1]
+    assert "REVISE failed" in note and "wrote no final plan" in note
+
+
 def test_failed_head_start_falls_back_to_the_full_plan(tmp_path, monkeypatch):
     b, _ = _case(tmp_path, monkeypatch)
     hs.start(b, "ABC1", popen=lambda *a, **k: _P())
@@ -91,3 +112,69 @@ def test_off_switch(tmp_path, monkeypatch):
     b, _ = _case(tmp_path, monkeypatch)
     monkeypatch.setenv("WORKER_HEADSTART", "off")
     assert not hs.start(b, "ABC1", popen=lambda *a, **k: _P())
+
+
+def test_rules_moved_since_the_head_start_means_a_full_plan(tmp_path, monkeypatch):
+    """The head start runs outside the host lock: when another job's pull moved the rules meanwhile, Phase B plans in full on its
+    own commit, so one case never mixes two commits (egm r3)."""
+    from autopilot_worker import rules
+
+    b, _ = _case(tmp_path, monkeypatch)
+    monkeypatch.setattr(rules, "sha", lambda **k: "aaaa")
+    _ready(b, {"CP": ["1@1"]})
+    monkeypatch.setattr(rules, "sha", lambda **k: "bbbb")
+
+    class R:
+        returncode, stdout, stderr = 0, "full", ""
+
+    def run(cmd, **k):
+        _w(mac_plan.plan_path("ABC1"), {"CP": []})
+        return R()
+    ok, note = hs.plan(b, "ABC1", runner=run, wait=0)
+    assert ok and "rules moved since the head start (aaaa -> bbbb)" in note
+
+
+def test_the_head_start_cost_is_on_the_phase_b_line(tmp_path, monkeypatch):
+    b, _ = _case(tmp_path, monkeypatch)
+    _ready(b, {"CP": ["1@1"]})
+    _w(os.path.join(b, "headstart_done_ABC1.json"), {"ok": True, "note": "plan written (agent cost US$0.84)"})
+    ok, note = hs.plan(b, "ABC1", runner=lambda *a, **k: (_ for _ in ()).throw(AssertionError("no agent run")))
+    assert ok and note.endswith("(agent cost US$0.84)")
+
+
+
+def test_an_out_of_credit_head_start_raises_the_alert_in_the_worker(tmp_path, monkeypatch):
+    """egm r5: the head start runs in its own process; its out-of-credit answer reaches the worker's alert thread via the done note."""
+    from autopilot_worker import agent, mac_plan
+
+    b, _ = _case(tmp_path, monkeypatch)
+    _ready(b, {"CP": ["1@1"]})
+    _w(os.path.join(b, "headstart_done_ABC1.json"), {"ok": False, "note": "code 1: Credit balance is too low"})
+    monkeypatch.setattr(mac_plan, "plan", lambda *a, **k: (False, "code 1: Credit balance is too low"))
+    agent.BILLING_SEEN[0] = 0.0
+    ok, note = hs.plan(b, "ABC1")
+    assert not ok and agent.BILLING_SEEN[0] > 0 and "head start failed" in note
+
+
+def test_at_most_two_head_starts_run_at_once(tmp_path, monkeypatch):
+    """egm r16: a batch of many cases must not run many opus plans at once; the third is not started (Phase B plans in full)."""
+    import subprocess
+    import sys
+
+    kids = [subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"]) for _ in range(2)]
+    try:
+        it = iter(kids)
+        started = []
+        for plate in ("ABC1", "ABC2", "ABC3"):
+            b, home = _case(tmp_path, monkeypatch)
+            _w(os.path.join(b, "report", f"final_{plate}.json"), [{"n": 1, "name": "Rear Bumper"}])
+            _w(str(home / "s2" / f"cat_{plate}.json"), {"cat": []})
+            started.append(hs.start(b, plate, popen=lambda *a, **k: next(it)))
+        assert started == [True, True, False]
+        kids[0].kill()
+        kids[0].wait()
+        assert len(hs._live()) == 1  # a finished one frees its place
+    finally:
+        for k in kids:
+            k.kill()
+            k.wait()

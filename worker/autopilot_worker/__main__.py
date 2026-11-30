@@ -320,6 +320,10 @@ def _one_slots_process(cfg: Config, *, hold: bool = True) -> bool:
 
     os.makedirs(cfg.state_dir or ".", exist_ok=True)
     lock_dir = os.environ.get("WORKER_LOCK_DIR") or tempfile.gettempdir()
+    try:
+        os.makedirs(lock_dir, mode=0o700, exist_ok=True)  # egm r4: a new WORKER_LOCK_DIR is made, not a restart loop
+    except OSError:
+        pass  # the open below names the folder
     paths = [os.path.join(cfg.state_dir or ".", "worker_slots.lock")]
     paths += [os.path.join(lock_dir, f"autopilot-worker-chrome-{int(p)}.lock") for p in sorted(set((cfg.accounts or {}).values()))]
     got = []
@@ -441,11 +445,13 @@ def _inspect(port: int):
     return {"urls": urls, "has_password": False}
 
 
-def _mail(to: str, subject: str, html: str) -> None:
+def _mail(to: str, subject: str, html: str) -> bool:
+    """True only when Resend accepted the mail (a 2xx answer). False when the mail settings are missing or the send failed, so
+    alerts._send does not mark it sent and the next pass tries again (egm r10)."""
     key = os.environ.get("RESEND_API_KEY")
     sender = os.environ.get("EMAIL_FROM")
     if not key or not sender:
-        return
+        return False
     import urllib.request
     req = urllib.request.Request(
         "https://api.resend.com/emails",
@@ -453,9 +459,10 @@ def _mail(to: str, subject: str, html: str) -> None:
         headers={"Authorization": f"Bearer {key}", "content-type": "application/json"},
     )
     try:
-        urllib.request.urlopen(req, timeout=10).read()
-    except Exception:
-        return
+        urllib.request.urlopen(req, timeout=10).read()  # a non-2xx answer raises HTTPError
+    except Exception:  # noqa: BLE001
+        return False
+    return True
 
 
 def pick_merimen_page(pages):
@@ -1014,6 +1021,14 @@ def main() -> None:
     # one worker per state folder, in every mode (GPR-150-4 G7): the lock is taken first (a second worker stops here), then the
     # step tabs a killed run left open are closed by their ids (also after a roll back to WORKER_SLOTS=1)
     _one_slots_process(cfg)
+    try:  # egm r9: a crashed worker's batch scripts and planner runs (own process groups, KillMode=process) end before any claim
+        from .mac_run import reap_leftovers
+
+        n = reap_leftovers()
+        if n:
+            print(f"ended {n} script or agent run(s) a stopped worker left running", file=sys.stderr, flush=True)
+    except Exception as e:  # noqa: BLE001
+        print(f"leftover check failed: {type(e).__name__}", file=sys.stderr, flush=True)
     _close_left_step_tabs(cfg)
     if cfg.slots > 1:
         from . import case_guard
@@ -1101,9 +1116,14 @@ def _give_back_on_stop(cfg, repo, *, exit_=os._exit) -> None:
     process ends. The scripts go on from where they stopped (as after a logout)."""
     import signal
 
-    from . import loop, mac_run
+    from . import loop, mac_run, relogin
 
     def _stop(sig, _frm):
+        if relogin.IN_FLIGHT[0]:  # a re-login try is between its booking and its outcome: stop once the outcome is written
+            if relogin.STOP_PENDING[0] is None:
+                relogin.STOP_PENDING[0] = lambda: _stop(sig, None)
+                print("worker stop: a re-login is in progress; stopping when its outcome is written", flush=True)
+            return
         job = loop.CURRENT_JOB[0]
         n = mac_run.stop_scripts()
         if job:

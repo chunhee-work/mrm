@@ -11,21 +11,35 @@ WORKER_PLANNER_CMD (default "claude") is the command; WORKER_PLANNER_TIMEOUT sec
 from __future__ import annotations
 
 import os
-import shlex
 import subprocess
 import time
 
-from .mac_run import REPO
+from . import agent, rules
 
-BRIEF = os.path.join(REPO, "tools", "step2", "brief.md")
 MRM_BOT = os.path.expanduser("~/mrm-bot")
-TOOLS = "Read,Write,Glob,Grep,WebSearch,Bash(python3 tools/price_lookup.py:*)"
+# No bare Write/Edit: the agent may write only inside its working folders (acceptEdits), which is the plan's own folder only (the
+# batch is read, not written, egm r12), never the rest of ~/mrm-bot (node_modules, photoplan.json, other cases' batches) or the rules checkout (agent.deny).
+# The price script is allowed by its absolute path in the rules checkout (no Edit/Write there, agent.deny): a relative path would also
+# match a tools/price_lookup.py the agent wrote into a folder it may write in and then cd'd into (egm r11).
+def tools() -> str:
+    return f"Read,Glob,Grep,WebSearch,Bash(python3 {_price()}:*)"
+
+
+def _price() -> str:
+    return os.path.join(rules.root(), "tools", "price_lookup.py")
+
+
+def _batch_deny(batch: str, plate: str) -> list[str]:
+    """The batch files the next scripts trust; mac_run.phase_b also checks them after the run."""
+    b = agent._abs(batch)
+    return [f"{v}({b}/{f})" for f in ("ids.txt", "meta.json", "plan_*", "final_plan_*", "headstart_*", "data/**", "db/**", "report/**") for v in ("Edit", "Write")]
 
 
 def _brief(batch: str) -> str:
-    brief = open(BRIEF, encoding="utf-8").read()
+    brief = open(rules.path("tools", "step2", "brief.md"), encoding="utf-8").read()
     mac = "/Users/chunhee/Documents/VS Code/gacha-smm-playbook/mrm"
-    return brief.replace(mac, REPO).replace("~/mrm-bot", MRM_BOT).replace("<BATCH_DIR>", batch)
+    brief = brief.replace(mac, rules.root()).replace("~/mrm-bot", MRM_BOT).replace("<BATCH_DIR>", batch)
+    return brief.replace("`python3 tools/price_lookup.py", f"`python3 {_price()}")
 
 
 def prompt(batch: str, plate: str, out: str | None = None, *, head_start: bool = False) -> str:
@@ -49,28 +63,26 @@ def plan_path(plate: str, test: bool = False) -> str:
     return os.path.join(MRM_BOT, "s2", f"final_plan_{plate}{'_test' if test else ''}.json")
 
 
-def plan(batch: str, plate: str, _phase_b_out: str = "", *, test: bool = False, runner=subprocess.run, now=time.time,
+def plan(batch: str, plate: str, _phase_b_out: str = "", *, test: bool = False, runner=None, now=time.time,
          out: str | None = None, text: str | None = None) -> tuple[bool, str]:
     """(ok, one line). ok only when the agent finished and the plan file was (re)written by this run. `out` / `text`: another plan
     file and prompt (the head start and REVISE runs, mac_headstart)."""
     out = out or plan_path(plate, test)
     t0 = now()
-    cmd = shlex.split(os.environ.get("WORKER_PLANNER_CMD") or "claude") + [
-        "-p", text or prompt(batch, plate, out), "--add-dir", MRM_BOT, "--add-dir", batch, "--allowedTools", TOOLS, "--permission-mode", "acceptEdits", "--output-format", "text"]
-    try:
-        r = runner(cmd, cwd=REPO, capture_output=True, text=True, timeout=int(os.environ.get("WORKER_PLANNER_TIMEOUT") or 900))
-    except FileNotFoundError:
-        return False, "the planning agent (claude) is not installed on the worker host"
-    except subprocess.TimeoutExpired:
-        return False, "the planning agent ran over its time"
-    last = ((r.stdout or "").strip().splitlines() or [""])[-1][:300]
-    if r.returncode != 0:
+    # only the plan's folder is a working folder (acceptEdits writes there); the batch folder is read, never written (egm r12)
+    res = agent.run(text or prompt(batch, plate, out), tools=tools(), add_dirs=(os.path.dirname(out),),
+                    timeout=int(os.environ.get("WORKER_PLANNER_TIMEOUT") or 900), runner=runner,
+                    extra_deny=_batch_deny(batch, plate), writes=True)
+    if res.code in (124, 127):
+        why = "the planning agent ran over its time" if res.code == 124 else "the planning agent (claude) is not installed on the worker host"
+        return False, why + agent.cost_note(res)
+    last = (res.text.strip().splitlines() or [""])[-1][:300]
+    if res.code != 0:
         # claude -p prints its own failures (not signed in, usage limit) on stdout, so fall back to it when stderr is empty
-        why = ((r.stderr or "").strip().splitlines() or [""])[-1] or last
-        return False, f"the planning agent ended with code {r.returncode}: {why[:200]}"
+        return False, f"the planning agent ended with code {res.code}: {' '.join(x for x in (res.error, last) if x)[:300]}" + agent.cost_note(res)
     if not os.path.exists(out) or os.path.getmtime(out) < t0 - 2:  # 2 s: a file time can read a few ms older than the clock that took t0
-        return False, "the planning agent wrote no final plan"
-    return True, last or "plan written"
+        return False, "the planning agent wrote no final plan" + agent.cost_note(res)  # a failed run is billed too (egm r12)
+    return True, (last or "plan written") + agent.cost_note(res)
 
 
 __all__ = ["plan", "prompt"]

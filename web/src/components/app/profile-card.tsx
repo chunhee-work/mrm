@@ -7,6 +7,7 @@ import { whenOf, logWhen } from "@/lib/fmt-when";
 export type Cred = {
   saved: boolean; usernameHint: string | null; verifyState: string; blocked: boolean; updatedAt?: string | null;
   workshop: string | null; workshops: { slot: number; name: string }[]; manager: string | null; adjuster: string | null; complete: boolean; storageOk: boolean; keyOk: boolean; blocks: boolean;
+  busyUntil?: string | null; // "I am using Merimen" is on until then (merimen-busy.tsx)
   held?: number; // only in the answer of a save: stopped cases that have run 4 times this hour already and wait
   reran?: number; // only in the answer of a save: stopped cases that run again with the corrected names
 };

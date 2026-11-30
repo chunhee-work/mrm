@@ -19,12 +19,15 @@ def _fresh_login_seen():
     """The "a step met the login form" mark is per job (loop.tick resets it): every test starts without it. The slots module state
     (#150) is reset too, so a test that fails half way never leaks it into the next one (egm r11)."""
     from autopilot_worker import __main__ as main_mod
-    from autopilot_worker import case_guard, login_seen, loop, pool, relogin
+    from autopilot_worker import case_guard, login_seen, loop, pool, progress, relogin
 
     def _slots_state():
         loop._busy_since.clear()
         loop._verify_wait.clear()
         loop.RELOGIN_OK.clear()
+        loop.KICKED_UNTIL.clear()
+        loop._kick_loaded[0] = False
+        loop.KICK_COUNT.clear()
         main_mod.STEP_TABS.clear()
         main_mod._step_tabs_dir[0] = ""
         case_guard._MINE.st.update(on=False, ids=frozenset(), job="", bad=False)
@@ -36,6 +39,11 @@ def _fresh_login_seen():
         main_mod._job_tabs.pages = []
         pool._CURRENT.job = None
         loop._launched.clear()
+        progress.clear()
+        from autopilot_worker import agent as _agent
+        _agent.BILLING_SEEN[0] = 0.0
+        from autopilot_worker import rules as _rules
+        _rules.PULL_STATE.update(ok_at=0.0, fails=0, loaded=False)
 
     _slots_state()
     login_seen.reset()
@@ -56,3 +64,12 @@ def _fresh_login_seen():
     loop._noted.clear()
     relogin.reset()
     _slots_state()
+
+
+@pytest.fixture(autouse=True)
+def _no_alert_thread(monkeypatch):
+    """loop.tick's housekeeping starts the minute alert thread; in tests it would keep running with the first test's cfg and repo
+    and could mark mails sent in a later test's alert file (egm r14). Tests call alerts.check() themselves."""
+    from autopilot_worker import alerts
+
+    monkeypatch.setattr(alerts, "ensure_thread", lambda *a, **k: None)

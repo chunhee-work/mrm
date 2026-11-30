@@ -23,6 +23,7 @@ import NewCaseForm from "@/app/cases/new/form";
 import { WorkshopChoice, type WorkshopOpt, type WorkshopState } from "./workshop-picker";
 import CaseFiles, { type CaseFile } from "./case-files";
 import LoginAlert from "./login-alert";
+import MerimenBusy from "./merimen-busy";
 
 // the photo desk is big: it is loaded only when a line with photos to name is opened
 const NamingDesk = dynamic(() => import("@/components/photos/naming-desk"), { ssr: false, loading: () => <p className="px-1 py-6 text-[14px] text-mute">…</p> });
@@ -680,6 +681,8 @@ export default function Home({ name, counts, cases, busy = false, waiting = fals
         {!cred.complete && <div className="mt-8"><ProfileCard cred={cred} setCred={setCred} onSaved={() => router.refresh()} compact={false} /></div>}
         {/* the Merimen login needs the user: one red line here, fixed in place (owner 2026-11-27) */}
         <div className="mt-7 empty:hidden"><LoginAlert cred={cred} setCred={setCred} onSaved={() => router.refresh()} /></div>
+        {/* "I am using Merimen" (owner 2026-11-30): the worker does not log in while it is on */}
+        <div className="mt-4 empty:hidden"><MerimenBusy cred={cred} setCred={setCred} /></div>
         {/* a wide screen has Closed cases in the side bar (side-bar.tsx); New case stays here at every width */}
         <div className="mt-9 grid gap-3 sm:grid-cols-2 lg:mt-7 lg:flex">
           {blocked

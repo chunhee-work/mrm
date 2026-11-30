@@ -392,7 +392,11 @@ def handle_job(job: dict, case: dict, photos: list[dict], *, gate: str, session:
         from .login_page import EVENT_OTP
         return Outcome("hold", case_status="waiting_user", event=EVENT_OTP)
     if step == "checks":
-        if gate != "ready" or session != "connected":
+        from . import mac_phase
+
+        # MAC mode: the scripts did the checks in Phase B; this job only marks the case finished, so it needs no Merimen login
+        # (owner 2026-11-30: log in only when a job needs Merimen). The worker's own path still reads Merimen here.
+        if gate != "ready" or (session != "connected" and not mac_phase.enabled()):
             return Outcome("requeue")
         return Outcome("done", case_status="done", done=True, event="Case finished")
     if step in ("phase_a", "phase_b"):

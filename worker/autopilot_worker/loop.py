@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -10,7 +11,8 @@ import time
 import traceback
 from dataclasses import replace
 
-from . import case_guard, login_seen
+from . import case_guard, login_seen, progress
+from . import relogin as _relogin_mod
 from .cdp_client import page_block
 from .chrome import chrome_argv, chrome_running, clear_login_notice, login_notice, next_status, profile_dir
 from .config import Config, account_for
@@ -419,7 +421,9 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
     from .login_page import release_verify
 
     t = now()
-    skip = sorted(org for org, w in _verify_wait.items() if t < w["until"])
+    _kick_load(t)
+    # a push-out hold covers the save-time check too: it would log in while the owner works (egm r3)
+    skip = sorted({org for org, w in _verify_wait.items() if t < w["until"]} | {o for o, u in KICKED_UNTIL.items() if u > t})
     claimed = repo.claim_verify(skip=skip) if skip else repo.claim_verify()
     if not claimed:
         return
@@ -456,6 +460,10 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
             print(f"login check put back, no try counted: reason={reason}", file=sys.stderr, flush=True)
     else:
         _verify_wait.pop(org, None)
+        if decision.get("verify_state") == "ok" and not decision.get("session_live"):
+            # egm r6: a check that logged in is a worker login too, so a logout soon after it is a push-out (rule c), as after a re-login
+            RELOGIN_OK[org] = t
+            _kick_save(t)
     email = repo.owner_email(org) if decision.get("email") else None
     repo.finish_verify(org, decision, email_to=email, poster=cfg.mailer)
 
@@ -582,6 +590,111 @@ def _not_known(repo, org, account, port, now) -> None:
 
 # what relogin(org, port) returns when it really ran a try (anything else: refused, throttled, pending, nothing typed or opened)
 TRIED = ("ok", "session_live", "put_back", "unclear", "unclear_stop", "bad_credentials", "locked", "otp", "pending")
+
+
+# owner 2026-11-30 (login rules, step 6): the worker logs in only when a job needs Merimen, and never while the owner uses the
+# account elsewhere. Merimen keeps one session per account, so a logout soon after our own login means someone else logged in:
+# no new login for KICK_HOLD (it would push them out), and the owner gets one mail.
+KICK_WINDOW = 20 * 60.0
+KICK_HOLD = 30 * 60.0
+KICK_HOLD_MAX = 8 * 3600.0
+KICKED_UNTIL: dict[str, float] = {}
+KICK_COUNT: dict[str, int] = {}  # kicks in a row for an org: each hold is twice the last (30 min, 1 h, 2 h ... 8 h), one mail
+_kick_loaded = [False]
+
+
+def _kick_file() -> str:
+    import tempfile
+
+    return os.path.join(os.environ.get("WORKER_LOCK_DIR") or tempfile.gettempdir(), f"mrm-kicked-{os.getuid()}.json")
+
+
+def _kick_save(t: float) -> None:
+    """The holds survive a restart (systemd Restart=always): kept as wall-clock times in a small file."""
+    try:
+        wall = time.time()
+        with open(_kick_file() + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"until": {o: wall + (u - t) for o, u in KICKED_UNTIL.items() if u > t}, "count": KICK_COUNT,
+                       "ok": {o: wall + (u - t) for o, u in RELOGIN_OK.items()}}, f)
+        os.replace(_kick_file() + ".tmp", _kick_file())
+    except OSError:
+        pass
+
+
+def _kick_load(t: float) -> None:
+    if _kick_loaded[0]:
+        return
+    _kick_loaded[0] = True
+    try:
+        d = json.load(open(_kick_file(), encoding="utf-8"))
+        wall = time.time()
+        for o, w in (d.get("until") or {}).items():
+            if float(w) > wall:
+                KICKED_UNTIL.setdefault(str(o), t + float(w) - wall)
+        for o, n in (d.get("count") or {}).items():
+            KICK_COUNT.setdefault(str(o), int(n))
+        for o, w in (d.get("ok") or {}).items():  # our last working login: a push-out right after a restart is still seen
+            RELOGIN_OK.setdefault(str(o), t + float(w) - wall)
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+
+
+def _relogin_wanted(cfg, repo, want: list, now) -> list:
+    """The logged-out orgs a re-login may go ahead for now: a Merimen job (phase_a / phase_b, queued, running or paused; checks
+    too when owner-scripts mode is off, see PgRepo.merimen_work_orgs) waits for it, the user has not turned on "I am using Merimen", and the org was not pushed out by another login of the same
+    account."""
+    try:
+        need = repo.merimen_work_orgs() if hasattr(repo, "merimen_work_orgs") else None
+    except Exception:  # noqa: BLE001  (not known this pass: the booking's own DB limits still decide)
+        need = None
+    try:  # "I am using Merimen" on the Cases page (owner 2026-11-30): no login while it is on
+        owner_busy = repo.owner_busy_orgs() if hasattr(repo, "owner_busy_orgs") else set()
+    except Exception:  # noqa: BLE001  (not known this pass: no login at all, the owner may be in Merimen)
+        return []
+    kept = []
+    for org, port in want:
+        if org in owner_busy:
+            t = now()
+            _kick_load(t)  # load first, so the save below keeps the holds already on file
+            if RELOGIN_OK.pop(org, None) is not None:  # a logout while the switch is on is the owner's own login, not a push-out
+                _kick_save(t)  # saved, so a restart does not bring the old login time back (egm r13)
+            note(org, "relogin_owner_busy", now)
+            continue
+        t = now()
+        _kick_load(t)
+        if KICKED_UNTIL.get(org, 0.0) > t:
+            note(org, "relogin_kicked_wait", now)
+            continue
+        # the push-out check comes before the job check: a push-out while no job waits still starts a hold (egm r3)
+        ok_at = RELOGIN_OK.get(org)
+        if ok_at is not None and t - ok_at < KICK_WINDOW and KICKED_UNTIL.get(org, 0.0) <= t:  # an ended hold left in place counts as none (egm r10)
+            n = KICK_COUNT.get(org, 0) + 1
+            KICK_COUNT[org] = n
+            KICKED_UNTIL[org] = t + min(KICK_HOLD * 2 ** (n - 1), KICK_HOLD_MAX)
+            RELOGIN_OK.pop(org, None)  # this kick is counted once
+            _kick_save(t)
+            note(org, "relogin_kicked", now)
+            if n == 1:  # one mail per run of kicks; the holds grow while the owner keeps working
+                _kicked_mail(cfg, repo, org)
+            continue
+        if ok_at is not None and t - ok_at >= KICK_WINDOW and KICK_COUNT.pop(org, None) is not None:
+            _kick_save(t)  # our last login lasted: the run of kicks is over
+        if need is not None and org not in need:
+            note(org, "relogin_no_job", now)
+            continue
+        KICKED_UNTIL.pop(org, None)  # the hold ended: one more login may go (and a new kick after it holds again)
+        kept.append((org, port))
+    return kept
+
+
+def _kicked_mail(cfg, repo, org: str) -> None:
+    from .relogin import _send
+
+    subject = "Merimen 自动登录暂停 30 分钟 / Merimen automatic login paused for 30 minutes"
+    body = ("worker 刚登录不久就被登出了，通常是有人在别处用同一个 Merimen 账号登录。为了不把你挤下线，30 分钟内不会再自动登录；"
+            "如果之后又被挤下线，等待时间会加倍（最长 8 小时），不再另发邮件。如果不是你，请检查账号。 / The worker was logged out soon after its own login, usually because someone logged in to the same "
+            "Merimen account elsewhere. So as not to push you out, it will not log in again for 30 minutes; if it is pushed out again, the wait doubles each time (up to 8 hours) with no further mail. If that was not you, check the account.")
+    _send(getattr(cfg, "mailer", None), lambda: repo.owner_email(org), (subject, f"<p>{body}</p>"))
 
 
 def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _port: None, now=time.monotonic, running=chrome_running, relogin=None, busy_orgs=None) -> None:
@@ -712,6 +825,8 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
             kept.append((org, port))
         want_relogin = kept
     if relogin and want_relogin:
+        want_relogin = _relogin_wanted(cfg, repo, want_relogin, now)
+    if relogin and want_relogin:
         # orgs tried longest ago first; a refused or throttled org hands the turn to the next one, so one stopped org never starves
         # the others. Still at most ONE real try per tick.
         ports = dict(want_relogin)
@@ -735,6 +850,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
                 _lift(org)
                 with SESSION_LOCK:
                     RELOGIN_OK[org] = now()
+                _kick_save(now())  # kept across a restart, so a push-out right after one is still seen
             # short waits, nothing typed: no hold. `cred` (the saved login is not ok, or could not be read) holds: a held org that still
             # meets the login form books the usual re-login, so a passing read error only costs one more booking, and one that works lifts it
             elif got not in (None, "pending", "db_error", "cooldown", "put_back"):
@@ -758,7 +874,7 @@ def housekeeping(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _por
     repo.heartbeat(cfg.worker_id, cfg.hf_repo, chrome_ok=True)
     if cfg.merimen_login and fetch_page and master:
         _at("claim_verify")
-        verify_once(cfg, repo, fetch_page, master, now=now)
+        _relogin_mod.in_flight(verify_once, cfg, repo, fetch_page, master, now=now)  # a stop waits for the check (egm r15)
     _at("reclaim_stale")
     repo.reclaim_stale(cfg.lease_seconds, **({"running": running_ids()} if running_ids else {}))
     _at("cleanup")
@@ -776,6 +892,13 @@ def housekeeping(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _por
         retry_pending(cfg, repo)  # a try whose outcome write failed is written before anything else
 
     sync_sessions(cfg, repo, launch=launch, inspect=inspect, keep=keep, now=now, relogin=relogin, busy_orgs=busy_orgs)
+    _at("alerts")
+    try:
+        from . import alerts
+
+        alerts.ensure_thread(cfg, repo)  # its own thread: it must also run while a job holds the main thread
+    except Exception:  # noqa: BLE001  (an alert must never stop the pass)
+        pass
     _at("followup_cases")
     for case, jobs in repo.followup_cases():
         if repo.gate(case["org_id"], env_on=cfg.ext_connect) != "ready":
@@ -841,6 +964,7 @@ def run_job(cfg: Config, repo: PgRepo, job: dict, *, inspect, namer, driver: Dri
     keeper = LeaseKeeper(repo, job["id"], cfg.worker_id, cfg.lease_seconds, cfg.hf_repo, step=job["step"],
                          warn_after=getattr(cfg, "job_max_seconds", None))  # from here: the downloads take time too
     keeper.__enter__()
+    progress.start(job["id"], org_id=str((case or {}).get("org_id") or ""), plate=str((case or {}).get("plate") or ""), step=job["step"])
     try:
         try:
             # Only the photo model reads files from this machine. (Intake used to download every case PDF here and nothing read them:
@@ -924,6 +1048,7 @@ def run_job(cfg: Config, repo: PgRepo, job: dict, *, inspect, namer, driver: Dri
     finally:
         case_guard.stop()
         keeper.__exit__(None, None, None)
+        progress.end(job["id"])
         if forget_files:  # the job is over, done or failed: its own downloaded files leave this machine
             try:
                 forget_files(job["case_id"], job["id"])
