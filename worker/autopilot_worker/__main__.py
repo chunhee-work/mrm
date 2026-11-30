@@ -320,6 +320,10 @@ def _one_slots_process(cfg: Config, *, hold: bool = True) -> bool:
 
     os.makedirs(cfg.state_dir or ".", exist_ok=True)
     lock_dir = os.environ.get("WORKER_LOCK_DIR") or tempfile.gettempdir()
+    try:
+        os.makedirs(lock_dir, mode=0o700, exist_ok=True)  # egm r4: a new WORKER_LOCK_DIR is made, not a restart loop
+    except OSError:
+        pass  # the open below names the folder
     paths = [os.path.join(cfg.state_dir or ".", "worker_slots.lock")]
     paths += [os.path.join(lock_dir, f"autopilot-worker-chrome-{int(p)}.lock") for p in sorted(set((cfg.accounts or {}).values()))]
     got = []

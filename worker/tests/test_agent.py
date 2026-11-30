@@ -81,3 +81,20 @@ def test_planner_writes_only_its_plan_folder_and_the_batch():
     from autopilot_worker import mac_plan
 
     assert "Write" not in mac_plan.TOOLS.split(",") and "Edit" not in mac_plan.TOOLS.split(",")
+
+
+def test_secret_stores_outside_the_working_folder_are_denied_by_absolute_path(monkeypatch):
+    """egm r4: a rule without // or ~/ only covers the agent's working folder (the rules checkout)."""
+    monkeypatch.setenv("WORKER_STATE", "/var/lib/aw")
+    d = agent.deny("/opt/mrm-rules")
+    for rule in ("Read(~/mrm-bot/session_*.txt)", "Read(//**/session_base.txt)", "Read(//**/Cookies)", "Read(//**/Login Data)",
+                 "Read(//workspace/apc/tools/start-worker.sh)", "Read(//etc/mrm-worker.env)", "Read(~/.ssh/**)",
+                 "Read(~/.claude/.credentials.json)", "Read(~/.config/gh/**)", "Read(//var/lib/aw/**)", "Read(//proc/**)"):
+        assert rule in d, rule
+
+
+def test_only_overload_and_server_errors_are_retried_and_only_credit_answers_raise_the_mail():
+    assert agent._RETRY.search("API Error: 529 overloaded") and agent._RETRY.search("rate limit exceeded")
+    assert not agent._RETRY.search("API Error: 400 bad request")
+    assert agent._BILLING.search("Credit balance is too low") and agent._BILLING.search("Claude usage limit reached")
+    assert not agent._BILLING.search("the quota field in the billing form")

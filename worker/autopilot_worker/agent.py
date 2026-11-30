@@ -29,8 +29,10 @@ from . import rules
 MODEL = "claude-opus-5-5"
 # API overload / rate limit / server error: tried again after these waits (owner 2026-11-30 "retry on API 429/5xx")
 RETRY_WAITS = (30, 90)
-_RETRY = re.compile(r"\b(429|500|502|503|504|529)\b|overloaded|rate.?limit|internal server error|api error", re.I)
-_BILLING = re.compile(r"credit balance|insufficient credit|billing|usage limit|out of credits|quota", re.I)
+# egm r4: only these answers are retried; a plain "API Error: 400" (a bad request) is not, it would fail the same way again
+_RETRY = re.compile(r"\b(429|500|502|503|504|529)\b|overloaded|rate.?limit|internal server error", re.I)
+# only the CLI's out-of-credit / plan-limit answers raise the credit mail (not any text that says "quota" or "billing")
+_BILLING = re.compile(r"credit balance is too low|insufficient credit|out of credits|usage limit reached", re.I)
 BILLING_SEEN = [0.0]  # when a run last said the account is out of credit / over its limit (alerts.py mails the owner)
 GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent_guard.py")
 DENY = [
@@ -44,6 +46,11 @@ DENY = [
     "Read(**/Cookies)", "Read(**/Cookies-journal)", "Read(**/Login Data)", "Read(**/Login Data-journal)", "Read(**/Local State)",
     "Read(~/.config/google-chrome/**)", "Read(~/.config/chromium/**)", "Read(~/.claude/.credentials.json)", "Read(~/.ssh/**)",
     "Read(//etc/mrm-worker.env)", "Read(**/*.env)",
+    # egm r4: a rule without // or ~/ is read against the agent's working folder only, so every secret store outside the rules
+    # checkout is named again by its absolute path (the session files, the worker's own Chrome profiles, the old start script)
+    "Read(~/mrm-bot/session_*.txt)", "Edit(~/mrm-bot/session_*.txt)", "Write(~/mrm-bot/session_*.txt)",
+    "Read(//**/session_base.txt)", "Read(//**/session_*.txt)", "Read(//**/Cookies)", "Read(//**/Login Data)",
+    "Read(//**/.env)", "Read(//**/*.env)", "Read(//workspace/apc/tools/start-worker.sh)", "Read(//var/lib/autopilot-worker/**)",
 ]
 
 
@@ -61,7 +68,8 @@ def deny(root: str | None = None) -> list[str]:
     run it with its allowed Bash; it would also block the next git pull)."""
     r = _abs(root or rules.root())
     bot = _abs(os.path.expanduser("~/mrm-bot"))
-    return DENY + [f"Edit({r}/**)", f"Write({r}/**)", f"Edit({bot}/*.mjs)", f"Write({bot}/*.mjs)",
+    state = os.environ.get("WORKER_STATE")  # the worker's Chrome profiles live in <state>/chrome/<account> (chrome.profile_dir)
+    return DENY + ([f"Read({_abs(state)}/**)"] if state else []) + [f"Edit({r}/**)", f"Write({r}/**)", f"Edit({bot}/*.mjs)", f"Write({bot}/*.mjs)",
                    f"Edit({bot}/*.py)", f"Write({bot}/*.py)"]
 
 

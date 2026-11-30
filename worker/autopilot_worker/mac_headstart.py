@@ -22,7 +22,7 @@ import subprocess
 import sys
 import time
 
-from . import mac_plan, rules
+from . import mac_plan, progress, rules
 
 
 def enabled() -> bool:
@@ -122,15 +122,19 @@ def revise_prompt(batch: str, plate: str, out: str, lines: list[str]) -> str:
 def plan(batch: str, plate: str, phase_b_out: str = "", *, test: bool = False, runner=subprocess.run, now=time.time,
          sleep=time.sleep, wait: int | None = None) -> tuple[bool, str]:
     """The Phase B planner: the head start when there is one (see the module text), else mac_plan.plan."""
-    full = lambda why: _note(mac_plan.plan(batch, plate, phase_b_out, test=test, runner=runner, now=now), why)  # noqa: E731
+    done: dict = {}
+    # a head start that is not used still cost money: its cost goes on the line too (egm r4)
+    full = lambda why: _note(mac_plan.plan(batch, plate, phase_b_out, test=test, runner=runner, now=now),  # noqa: E731
+                             why + _cost(done, "head start, not used"))
     if test or not enabled() or not os.path.exists(_p(batch, "snap", plate)):
         return mac_plan.plan(batch, plate, phase_b_out, test=test, runner=runner, now=now)
     limit = now() + (wait if wait is not None else int(os.environ.get("WORKER_PLANNER_TIMEOUT") or 900))
     meta = _load(_p(batch, "pid", plate), {}) or {}
     pid = meta.get("pid")
     while pid and not os.path.exists(_p(batch, "done", plate)) and _alive(int(pid)) and now() < limit:
+        progress.tick()  # waiting on our own planner is not "stuck" (the limit above ends the wait)
         sleep(5)
-    done = _load(_p(batch, "done", plate), {}) or {}
+    done.update(_load(_p(batch, "done", plate), {}) or {})
     if not done.get("ok") or not os.path.exists(_p(batch, "plan", plate)):
         return full("head start " + ("failed: " + str(done.get("note"))[:120] if done else "did not finish"))
     # the head start runs outside the host lock: a pull for another job may have moved the rules while it planned

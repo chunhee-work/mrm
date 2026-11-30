@@ -1,10 +1,16 @@
-# Owner 2026-11-30 (24/7): the worker under systemd, restarted whenever it stops. Install (APC bot):
-#   1. move the env lines of /workspace/apc/tools/start-worker.sh into /etc/mrm-worker.env (chmod 600, KEY=value lines, no "export")
-#   2. set User= below to the account that runs the worker now (ps -o user= -p <the nohup worker's pid>): ~/mrm-bot, the gh
-#      login, the Claude CLI login and the Chrome profile all live in that account's home. The unit does not start until it is set.
-#   3. sudo cp worker/mac_host/systemd/mrm-worker.service /etc/systemd/system/ && sudo systemctl daemon-reload
+# Owner 2026-11-30 (24/7): the worker under systemd, restarted whenever it stops. Install (APC bot): the exact steps are the
+# design's Rollout 2.5-2.8 (egm-agent/design.md). In short:
+#   1. write the env lines of /workspace/apc/tools/start-worker.sh into /etc/mrm-worker.env (chmod 600, KEY=value, no "export"),
+#      plus PATH (the node, claude and gh folders of the worker account) and WORKER_LOCK_DIR
+#   2. sudo install -d -o <account> -m 700 /workspace/apc/worker-state /workspace/apc/worker-state/locks
+#   3. sudo cp this file to /etc/systemd/system/ and set User= THERE with a drop-in (sudo systemctl edit mrm-worker), never in the
+#      repo copy: the account that runs the nohup worker now (~/mrm-bot, the gh login, the Claude CLI login live in its home).
+#      The unit does not start until it is set.
 #   4. stop the nohup worker (kill -TERM: it gives its job back), then: sudo systemctl enable --now mrm-worker
 # The worker starts the 9222 Chrome itself when it does not answer, and keeps its session alive (keepalive.py).
+# KillMode=process (egm r4): a stop or restart signals the worker only. The Chrome it started and a head-start planner run in
+# their own sessions and live on, as under nohup: the new worker uses the same Chrome (its Merimen session stays), and Phase B
+# still finds the head start. The worker's own script runs are stopped by the worker (it kills their process groups on SIGTERM).
 # A crash mid-job: systemd starts the worker again and the job's lease runs out, so reclaim_stale gives it to the next claim.
 # A restart only when no job is running is still the rule for deploys: `systemctl restart` sends SIGTERM, the job is given back.
 [Unit]
@@ -20,6 +26,7 @@ ExecStart=/workspace/apc/worker-venv/bin/python -m autopilot_worker
 Restart=always
 RestartSec=10
 KillSignal=SIGTERM
+KillMode=process
 TimeoutStopSec=60
 StandardOutput=append:/workspace/apc/worker-state/worker.out
 StandardError=append:/workspace/apc/worker-state/worker.log

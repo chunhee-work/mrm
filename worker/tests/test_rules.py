@@ -49,12 +49,34 @@ def test_a_failed_pull_keeps_the_last_commit_and_says_so(tmp_path):
             return _R(1, "", "fatal: unable to access")
         if "rev-parse" in cmd:
             return _R(0, "aaa\n")
-        raise subprocess.TimeoutExpired(cmd, 1)
+        return _R(0, "")
     line = rules.refresh(env={"RULES_DIR": str(d)}, runner=run)
-    assert line.startswith("Rules: aaa (pull failed, kept the last commit: fatal: unable to access; sync.sh install failed")
+    assert line == "Rules: aaa (pull failed, kept the last commit: fatal: unable to access)"
 
 
-def test_force_sync_and_skipped_or_dirty_are_named(tmp_path):
+def test_a_sync_that_fails_or_skips_stops_the_job(tmp_path):
+    """egm r4: ~/mrm-bot left on the old commit while tools/*.py moved on would run one job on two commits."""
+    d = _checkout(tmp_path)
+
+    def run_with(sync):
+        def run(cmd, **k):
+            if "rev-parse" in cmd:
+                return _R(0, "aaa\n")
+            return sync(cmd) if cmd[0] == "bash" else _R(0, "")
+        return run
+
+    def timeout(cmd):
+        raise subprocess.TimeoutExpired(cmd, 1)
+    for sync, why in ((timeout, "sync.sh install failed: TimeoutExpired"), (lambda c: _R(2, "", "no node"), "sync.sh install failed: no node"),
+                      (lambda c: _R(0, "SKIPPED rows.mjs"), "sync.sh skipped a script")):
+        with pytest.raises(rules.RulesMissing, match=why):
+            rules.refresh(env={"RULES_DIR": str(d)}, runner=run_with(sync))
+    (d / "tools" / "mrm-bot" / "sync.sh").unlink()
+    with pytest.raises(rules.RulesMissing, match="no tools/mrm-bot/sync.sh"):
+        rules.refresh(env={"RULES_DIR": str(d)}, runner=run_with(lambda c: _R()))
+
+
+def test_force_sync_and_a_dirty_checkout_is_named(tmp_path):
     d = _checkout(tmp_path)
     seen = []
 
@@ -64,9 +86,9 @@ def test_force_sync_and_skipped_or_dirty_are_named(tmp_path):
             return _R(0, "c0ffee\n")
         if "status" in cmd:
             return _R(0, " M tools/batch/mrm.py\n")
-        return _R(0, "SKIPPED rows.mjs: the live copy differs" if cmd[0] == "bash" else "")
+        return _R(0, "")
     line = rules.refresh(env={"RULES_DIR": str(d)}, runner=run)
-    assert line == "Rules: c0ffee (the checkout has local changes; sync.sh skipped a script: ~/mrm-bot differs from the checkout)"
+    assert line == "Rules: c0ffee (the checkout has local changes)"
     assert [f for c, f in seen if c[0] == "bash"] == ["1"]  # FORCE=1: the checkout is the one source
 
 

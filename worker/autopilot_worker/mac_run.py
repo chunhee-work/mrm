@@ -39,7 +39,9 @@ only: the .mjs starts inside a batch are spaced by tools/batch/mrm.py itself (th
     import fcntl
     import tempfile
 
-    with open(os.path.join(os.environ.get("WORKER_LOCK_DIR") or tempfile.gettempdir(), f"mrm-script-start-{os.getuid()}.lock"), "a+") as f:
+    d = os.environ.get("WORKER_LOCK_DIR") or tempfile.gettempdir()
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    with open(os.path.join(d, f"mrm-script-start-{os.getuid()}.lock"), "a+") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         f.seek(0)
         try:

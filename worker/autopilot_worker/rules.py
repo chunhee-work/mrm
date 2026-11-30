@@ -6,7 +6,7 @@ RULES_DIR = a read-only clone of the owner's rules repo (CLAUDE.md, playbook/, m
 (the .mjs scripts run from ~/mrm-bot), and the commit the job ran on goes on the case timeline.
 RULES_DIR unset = this repo (the website repo's own copy of the scripts), as before: nothing changes until the host has the clone.
 A pull that fails (network) keeps the checkout as it is and says so on the timeline (and the owner is mailed after 3 in a row);
-a RULES_DIR that is not a git checkout stops the job. refresh() runs inside the host's one script-run lock, so one job never mixes
+a RULES_DIR that is not a git checkout, or a sync.sh that fails or skips a script, stops the job. refresh() runs inside the host's one script-run lock, so one job never mixes
 two commits."""
 
 from __future__ import annotations
@@ -91,7 +91,12 @@ def _refresh(d: str, runner) -> str:
         except (OSError, subprocess.SubprocessError) as x:
             notes.append(f"sync.sh install failed: {type(x).__name__}")
     _mark(not any(n.startswith("pull failed") for n in notes))
-    return f"Rules: {_sha(d, runner) or '?'}" + (f" ({'; '.join(notes)})" if notes else "")
+    line = f"Rules: {_sha(d, runner) or '?'}" + (f" ({'; '.join(notes)})" if notes else "")
+    if any(n.startswith(("sync.sh", "no tools/mrm-bot/sync.sh")) for n in notes):
+        # egm r4: ~/mrm-bot/*.mjs would stay on the old commit while tools/*.py run from the new one: a job never runs on two
+        # commits, so it stops (waiting_user, the line says why) and the next job tries the sync again.
+        raise RulesMissing(f"~/mrm-bot could not be brought to the rules commit. {line}")
+    return line
 
 
 def _script_env() -> dict:

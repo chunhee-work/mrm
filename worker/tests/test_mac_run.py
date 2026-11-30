@@ -720,3 +720,18 @@ def test_final_check_stop_says_what_is_to_check():
     out = "XX1: OK\nXX1: 1 to check\n  REMOVE? 'BONNET' no photo any more, still selected\nXX1: OK\nPHOTO ITEMS NOT ON THE ESTIMATE\nFULL CHECK XX1: ran\n"
     stops = mac_run._checks_b_finish("XX1", out)
     assert stops[0] == "XX1: final check: XX1: 1 to check: REMOVE? 'BONNET' no photo any more, still selected"
+
+
+def test_rules_that_cannot_be_refreshed_stop_phase_a_and_phase_b_for_a_person(tmp_path, monkeypatch):
+    """egm r4: rules.RulesMissing (no checkout, or ~/mrm-bot not brought to its commit) never runs a script: the case waits."""
+    from autopilot_worker import rules
+
+    def broken():
+        raise rules.RulesMissing("sync.sh skipped a script")
+    monkeypatch.setattr(rules, "refresh", broken)
+    boom = lambda *a, **k: 1 / 0  # noqa: E731  (a script start would fail the test)
+    o = mac_phase.phase_a(_case(), writes=True, driver=FakeDriver(), base=str(tmp_path / "a"), runner=boom)
+    assert (o.job_state, o.case_status, o.error) == ("failed", "waiting_user", "rules_missing") and "sync.sh skipped" in o.event
+    case = _case(status="phase_b", merimen_caseid="22549300")
+    o = mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path / "b"), runner=boom, planner=boom)
+    assert (o.job_state, o.case_status, o.error) == ("failed", "waiting_user", "rules_missing") and o.event.startswith("Phase B stopped.")
