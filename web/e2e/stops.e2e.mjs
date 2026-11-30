@@ -44,7 +44,8 @@ const C = {
   workshop: await seed("STP1002", "phase_a", "phase_a", "Phase A blocked. workshop not matched: Merimen has no workshop named 'Bengkel Fake Satu'"),
   ours: await seed("STP1003", "phase_a", "phase_a", "Phase A stopped. STP1003: createpar2 crashed: Target closed"),
   check: await seed("STP1004", "phase_a", "phase_a", "Phase A stopped. STP1004 not created again: an earlier submit of this batch did not report its result", { done: true }),
-  merimen: await seed("STP1005", "phase_b", "phase_b", "Phase B stopped. STP1005: Check the Select Parts page by hand", { done: true }),
+  merimen: await seed("STP1005", "phase_b", "phase_b", "Phase B stopped. Parts and labour could not be ticked (x). Check the Select Parts page in Merimen.", { done: true }),
+  hand: await seed("STP1008", "phase_b", "phase_b", "Phase B stopped. STP1008: the photo work in Merimen broke half way: look at the case's photos in Merimen, then press Try again (playbook 06)", { done: true }),
   working: await seed("STP1006", "phase_a", "phase_a", null, { state: "running" }),
 };
 const jobs = async (id) => (await db.query(`SELECT step, state FROM jobs WHERE case_id = $1 ORDER BY id`, [id])).rows.map((j) => `${j.step}:${j.state}`);
@@ -102,6 +103,20 @@ try {
     assert.equal(await card.getByTestId("home-stop").getAttribute("href"), "/details?fix=manager");
     await shot(page, "stop-open-desktop");
     await line(page, C.manager).getByTestId("home-row").click({ position: { x: 6, y: 6 } });
+  });
+
+  await step("something to mend in Merimen by hand: the line's button only opens it, the worker's sentence is shown, Try again is under it", async () => {
+    const btn = line(page, C.hand).getByTestId("home-stop");
+    assert.equal(await btn.getAttribute("data-stop"), "hand");
+    await btn.click();
+    const card = line(page, C.hand).getByTestId("home-stop-card");
+    await card.waitFor();
+    assert.deepEqual(await jobs(C.hand), ["phase_b:failed"]); // opening is not a retry
+    assert.match(await card.getByTestId("home-stop-note").innerText(), /photos in Merimen/);
+    await shot(page, "stop-hand-desktop");
+    await card.getByTestId("home-stop").click();
+    await line(page, C.hand).getByTestId("home-stop-card").waitFor({ state: "detached", timeout: 15000 });
+    assert.deepEqual(await jobs(C.hand), ["phase_b:queued"]);
   });
 
   await step("Try again: the job is queued again, the line stops saying stopped, a second press cannot make a second job", async () => {

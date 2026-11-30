@@ -115,6 +115,9 @@ def step(name):
 
 
 def main():
+    if os.environ.get("MRM_WORKER") == "1":   # the worker reads this run's timing: never the file of an earlier run that ended early
+        try: os.remove(os.path.join(sys.argv[1], "phase_a_timing.json"))
+        except OSError: pass
     b = sys.argv[1]; data = {os.path.basename(f)[:-5]: json.load(open(os.path.join(b, "data", f)))
                              for f in os.listdir(os.path.join(b, "data")) if f.endswith(".json") and re.fullmatch(r"[A-Z]{1,3}\d{1,4}[A-Z]?\.json", f)}   # 2026-11-12: only plate-named files (a _TEMPLATE file once created a duplicate case)
     # 2026-11-04: a missing CLAIMANT own insurance is not a blocker (playbook 01) -> never skip a case for it (VDV9302 was skipped)
@@ -342,12 +345,15 @@ def main():
         if WORKER:
             # website worker: a worklist row is this case only when it is the ONE row new since this batch's submit (s3); never
             # another open case of the plate, and nothing in TEST (no submit)
-            for p in plates:
-                new = None if p in I or TEST else new_rows(p, wl_rows(wl))
-                if new and len(new) == 1 and new[0] in wl_rows(wl).get(p, {}):
-                    I[p] = (new[0], wl_rows(wl)[p][new[0]])
-                    m = json.load(open(_mark(p))); m = m if isinstance(m, dict) else {"before": m}
-                    m["made"] = new[0]; json.dump(m, open(_mark(p), "w"))   # settled: other batches of the plate now see it as ours
+            for again in (False, True):
+                for p in plates:
+                    new = None if p in I or TEST else new_rows(p, wl_rows(wl))
+                    if new and len(new) == 1 and new[0] in wl_rows(wl).get(p, {}):
+                        I[p] = (new[0], wl_rows(wl)[p][new[0]])
+                        m = json.load(open(_mark(p))); m = m if isinstance(m, dict) else {"before": m}
+                        m["made"] = new[0]; json.dump(m, open(_mark(p), "w"))   # settled: other batches of the plate now see it as ours
+                if again or TEST or all(p in I for p in plates): break
+                time.sleep(8); wl = safe("wl.mjs")   # a case just made shows in the worklist a few seconds late (or one read came back empty): read once more
         else:
             for l in wl.splitlines():
                 x = l.split()
@@ -361,8 +367,10 @@ def main():
             if n and len(n) == 1:
                 print(f"   STOP: {p} case {n[0]} was made by this batch but is not in the worklist: run Phase A again once the worklist shows it, or check the case's adjuster assignment (playbook 02)")
         for p in miss if WORKER and not TEST else []:
-            if CREATE_NOTE.get(p) and next_pressed(p):   # Next went out: nobody knows yet whether Merimen made the case
-                print(f"   STOP: {p} no case in the worklist after the submit: {CREATE_NOTE[p]} (a case may exist: check Merimen by hand, playbook 02)")
+            n = new_rows(p, {})
+            if n and len(n) == 1: continue   # said above
+            if next_pressed(p):   # Next went out: nobody knows yet whether Merimen made the case
+                print(f"   STOP: {p} no case in the worklist after the submit: {CREATE_NOTE.get(p) or 'Merimen gave no answer'} (a case may exist: check Merimen by hand, playbook 02)")
             elif CREATE_NOTE.get(p): print(f"   STOP: {p} not created: {CREATE_NOTE[p]}")
         if miss:
             print("   not in the worklist (create failed?):", miss)

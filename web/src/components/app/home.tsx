@@ -182,6 +182,8 @@ function ActIcon({ icon, white = false }: { icon: "retry" | "upload" | "photo" |
  */
 function ActButton({ r, onHere, relist }: { r: CaseRow; onHere: () => void; relist: () => void }) {
   const a = useAct()(r);
+  // something to mend in Merimen by hand first: the line opens on the worker's own sentence, and "Try again" is under it
+  if (a.kind === "stop" && a.stop.kind === "hand") return <button type="button" onClick={onHere} className="pointer-events-auto relative z-10 inline-flex h-12 w-full min-w-0 items-center justify-center gap-2.5 rounded-full bg-[#b91c1c] px-5 text-[16px] font-medium text-white transition-[background-color,transform] duration-150 hover:bg-[#991b1b] active:translate-y-px" data-testid="home-stop" data-stop="hand" data-act="here"><span className="truncate">{a.say}</span><span aria-hidden="true" className="ml-0.5 shrink-0 text-[18px] leading-none">→</span></button>;
   if (a.kind === "stop") return <StopGo r={r} stop={a.stop} wide relist={relist} />;
   // owner 2026-11-29: while the worker is on the case the dot glows, so the user sees it is working
   const live = systemBusy(r) && !wsTurn(r) && !r.canDelete && !r.stop;
