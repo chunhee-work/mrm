@@ -162,7 +162,7 @@ def _spawn(argv, *, cwd=None, timeout=None, env=None, **_k):
     if mac_run.STOPPING:
         return subprocess.CompletedProcess(argv, 1, "", "the worker is stopping")
     p = subprocess.Popen(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
-    mac_run.RUNNING.add(p.pid)
+    mac_run.track(p.pid)
     try:
         out, err = p.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -173,7 +173,7 @@ def _spawn(argv, *, cwd=None, timeout=None, env=None, **_k):
         p.communicate()
         raise
     finally:
-        mac_run.RUNNING.discard(p.pid)
+        mac_run.untrack(p.pid)
     return subprocess.CompletedProcess(argv, p.returncode, out, err)
 
 

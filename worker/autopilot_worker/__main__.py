@@ -1018,6 +1018,14 @@ def main() -> None:
     # one worker per state folder, in every mode (GPR-150-4 G7): the lock is taken first (a second worker stops here), then the
     # step tabs a killed run left open are closed by their ids (also after a roll back to WORKER_SLOTS=1)
     _one_slots_process(cfg)
+    try:  # egm r9: a crashed worker's batch scripts and planner runs (own process groups, KillMode=process) end before any claim
+        from .mac_run import reap_leftovers
+
+        n = reap_leftovers()
+        if n:
+            print(f"ended {n} script or agent run(s) a stopped worker left running", file=sys.stderr, flush=True)
+    except Exception as e:  # noqa: BLE001
+        print(f"leftover check failed: {type(e).__name__}", file=sys.stderr, flush=True)
     _close_left_step_tabs(cfg)
     if cfg.slots > 1:
         from . import case_guard

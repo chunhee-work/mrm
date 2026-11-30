@@ -744,3 +744,36 @@ def test_an_odometer_cost_shows_on_any_outcome_of_the_phase(tmp_path, monkeypatc
     drv.cdp_port_for = lambda org: None
     o = mac_phase.phase_a(_case(), writes=True, driver=drv, base=str(tmp_path), runner=lambda *a, **k: 1 / 0)
     assert o.script_lines[0].startswith("Odometer photo read by Claude") and "c1" not in mac_phase._odo_cost
+
+
+def test_a_crashed_worker_s_scripts_are_ended_by_the_next_worker_but_a_live_head_start_s_are_not(tmp_path, monkeypatch):
+    """egm r9: under KillMode=process a crash leaves the batch scripts and planner runs going; the next worker ends them before
+    it takes a job, and leaves a still-running head-start process's runs alone."""
+    import json as _j
+    import os as _os
+    import signal as _s
+    import subprocess as _sp
+    import sys as _sys
+
+    from autopilot_worker import mac_run
+
+    d = tmp_path / "locks"
+    d.mkdir()
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(d))
+    orphan = _sp.Popen([_sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+    live = _sp.Popen([_sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+    owner_live = _sp.Popen([_sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        uid = _os.getuid()
+        (d / f"mrm-running-{uid}-999999.json").write_text(_j.dumps(
+            {"owner": "1", "groups": {str(orphan.pid): mac_run._started(orphan.pid)}}))  # its owner is gone
+        (d / f"mrm-running-{uid}-{owner_live.pid}.json").write_text(_j.dumps(
+            {"owner": mac_run._started(owner_live.pid), "groups": {str(live.pid): mac_run._started(live.pid)}}))
+        assert mac_run.reap_leftovers(sleep=lambda s: None) == 1
+        assert orphan.wait(timeout=10) in (-_s.SIGTERM, -_s.SIGKILL)
+        assert live.poll() is None
+        assert not (d / f"mrm-running-{uid}-999999.json").exists()
+    finally:
+        for p in (orphan, live, owner_live):
+            p.kill()
+            p.wait()

@@ -141,7 +141,7 @@ def _run(cmd: list[str], env: dict, timeout: int, cwd: str | None = None) -> tup
     progress.tick(job)
     p = subprocess.Popen(cmd, cwd=cwd or rules.root(), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                          encoding="utf-8", errors="replace", start_new_session=True)
-    RUNNING.add(p.pid)
+    track(p.pid)
     out: list[str] = []
 
     def pump():  # every printed line is a sign of life for the stuck-job alert (progress.py)
@@ -169,11 +169,96 @@ def _run(cmd: list[str], env: dict, timeout: int, cwd: str | None = None) -> tup
         t.join(30)
         return 124, "".join(out) + f"\nSTOP: {os.path.basename(cmd[1])} ran over {timeout} s"
     finally:
-        RUNNING.discard(p.pid)
+        untrack(p.pid)
 
 
 # process groups of the batch scripts running now: a worker stop ends them with it (the job is given back and runs again)
 RUNNING: set[int] = set()
+
+
+def _running_dir() -> str:
+    import tempfile
+
+    return os.environ.get("WORKER_LOCK_DIR") or tempfile.gettempdir()
+
+
+def _running_file(owner: int | None = None) -> str:
+    """One file per process (the worker, a head-start process), so one never overwrites the other's list."""
+    owner = os.getpid() if owner is None else owner
+    return os.path.join(_running_dir(), f"mrm-running-{os.getuid()}-{owner}.json")
+
+
+def _started(pid: int) -> str:
+    """The process's start time in clock ticks since boot (/proc/<pid>/stat field 22): with the pid it names one process, so a
+    pid reused after a reboot or by another program is never taken for ours. "" when unknown."""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        return ""
+
+
+_RUN_LOCK = threading.Lock()
+
+
+def _save_running() -> None:
+    try:
+        tmp = _running_file() + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump({"owner": _started(os.getpid()), "groups": {str(p): _started(p) for p in RUNNING}}, f)
+        os.replace(tmp, _running_file())
+    except OSError:
+        pass
+
+
+def track(pid: int) -> None:
+    """egm r9: the process groups are also kept in <lock dir>/mrm-running-<uid>.json, so a worker that crashed (no SIGTERM, its
+    children live on under KillMode=process) has them ended by the next worker before it takes a job (reap_leftovers)."""
+    with _RUN_LOCK:
+        RUNNING.add(pid)
+        _save_running()
+
+
+def untrack(pid: int) -> None:
+    with _RUN_LOCK:
+        RUNNING.discard(pid)
+        _save_running()
+
+
+def reap_leftovers(*, sleep=time.sleep) -> int:
+    """At worker start, before any claim: end the process groups that a process which no longer runs (a crashed worker, or a
+    head-start process that died) left running, each checked to be still the same process (pid and start time), so no orphaned
+    script or planner writes beside the job's next run. A live head-start process's groups are left alone. -> how many ended."""
+    import glob
+
+    left, files = [], []
+    for path in glob.glob(os.path.join(_running_dir(), f"mrm-running-{os.getuid()}-*.json")):
+        try:
+            owner = int(path.rsplit("-", 1)[1].split(".")[0])
+            with open(path) as f:
+                old = json.load(f)
+        except (OSError, ValueError, IndexError):
+            continue
+        if owner == os.getpid() or (old.get("owner") and _started(owner) == old.get("owner")):
+            continue  # this process, or one that still runs
+        files.append(path)
+        left += [int(p) for p, st in (old.get("groups") or {}).items() if st and _started(int(p)) == st]
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        for pid in left:
+            try:
+                os.killpg(pid, sig)
+            except OSError:
+                pass
+        if left and sig == signal.SIGTERM:
+            sleep(2)
+    for path in files:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    return len(left)
+
+
 STOPPING = False  # set by stop_scripts(): no batch script is started any more in this process
 NOT_STARTED = "NOT STARTED: the worker is stopping"
 
