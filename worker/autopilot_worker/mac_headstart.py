@@ -177,6 +177,8 @@ def plan(batch: str, plate: str, phase_b_out: str = "", *, test: bool = False, r
     if not lines:
         os.utime(live)
         return True, "head-start plan used (no names changed after Phase A)" + _cost(done)
+    old = now() - 60  # the copy is dated before the revise, so a revise that rewrites nothing counts as failed (egm r19)
+    os.utime(live, (old, old))
     ok, note = mac_plan.plan(batch, plate, phase_b_out, runner=runner, now=now, out=live, text=revise_prompt(batch, plate, live, lines))
     if not ok:
         return full(f"REVISE failed: {note[:120]}" + _cost({"note": note}, "revise"))

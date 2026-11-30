@@ -79,7 +79,7 @@ def plan(batch: str, plate: str, _phase_b_out: str = "", *, test: bool = False, 
     last = (res.text.strip().splitlines() or [""])[-1][:300]
     if res.code != 0:
         # claude -p prints its own failures (not signed in, usage limit) on stdout, so fall back to it when stderr is empty
-        return False, f"the planning agent ended with code {res.code}: {(res.error or last)[:200]}" + agent.cost_note(res)
+        return False, f"the planning agent ended with code {res.code}: {' '.join(x for x in (res.error, last) if x)[:300]}" + agent.cost_note(res)
     if not os.path.exists(out) or os.path.getmtime(out) < t0 - 2:  # 2 s: a file time can read a few ms older than the clock that took t0
         return False, "the planning agent wrote no final plan" + agent.cost_note(res)  # a failed run is billed too (egm r12)
     return True, (last or "plan written") + agent.cost_note(res)

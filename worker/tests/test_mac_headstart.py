@@ -70,6 +70,27 @@ def test_changed_names_revise_only_those(tmp_path, monkeypatch):
     assert "#2 Rear Lamp RH -> Rear Lamp LH" in asked["p"] and "REVISE" in asked["p"]
 
 
+def test_a_revise_that_rewrites_nothing_falls_back_to_the_full_plan(tmp_path, monkeypatch):
+    """egm r19: the copied head-start plan must not pass as the revise's own output."""
+    b, _ = _case(tmp_path, monkeypatch)
+    _ready(b, {"CP": ["1@1"]})
+    _w(os.path.join(b, "report", "final_ABC1.json"), [{"n": 1, "name": "Rear Bumper"}, {"n": 2, "name": "Rear Lamp LH"}])
+    asked = []
+
+    class R:
+        returncode, stdout, stderr = 0, "nothing to change", ""
+
+    def run(cmd, **k):
+        p = cmd[cmd.index("-p") + 1]
+        asked.append(p)
+        if "Rear Lamp RH -> Rear Lamp LH" not in p:
+            _w(mac_plan.plan_path("ABC1"), {"CP": ["1@2"]})
+        return R()
+    ok, note = hs.plan(b, "ABC1", runner=run)
+    assert len(asked) == 2 and "Rear Lamp RH -> Rear Lamp LH" in asked[0] and "Rear Lamp RH -> Rear Lamp LH" not in asked[1]
+    assert "REVISE failed" in note and "wrote no final plan" in note
+
+
 def test_failed_head_start_falls_back_to_the_full_plan(tmp_path, monkeypatch):
     b, _ = _case(tmp_path, monkeypatch)
     hs.start(b, "ABC1", popen=lambda *a, **k: _P())
