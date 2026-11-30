@@ -38,7 +38,7 @@ UNCLEAR_IN_A_ROW = 2  # the second one stops like a rejection (G2)
 
 SUCCESS_ACTIONS = ("relogin_ok", "login_session_live", "login_ok", "session_seen_connected")
 EPISODE_ACTIONS = ("relogin_put_back", "relogin_unclear", "relogin_capped")
-MAIL_KINDS = ("relogin_failed", "relogin_unclear", "otp", "orphan")
+MAIL_KINDS = ("relogin_failed", "relogin_unclear", "otp", "orphan", "capped")
 PROVEN_ACTIONS = ("relogin_ok", "login_ok")
 
 
@@ -213,6 +213,8 @@ def relogin_email(kind: str) -> tuple[str, str]:
         body = "Merimen 没有明确回复这次自动登录。24 小时内我们不会再试。如果密码改过，请在「连接」页重新保存。 / Merimen gave no clear answer to the automatic login. We will not try again for 24 hours. If the password changed, save it again on the Connection page."
     elif kind == "orphan":
         return login_email("unknown")
+    elif kind == "capped":  # egm r16: a ceiling reached is reported once per episode, like the other stops
+        body = f"24 小时内自动登录的次数到了上限（{CAP} 次没登上，或一共 {TOTAL_CAP} 次），在次数降下来之前不会再自动登录，这个机构的 Merimen 步骤要等。如果一直这样，请看一下工作电脑和 Merimen 账号。 / The automatic login reached its limit for 24 hours ({CAP} tries that did not log in, or {TOTAL_CAP} in all). It will not log in again until the count drops, so this organisation's Merimen steps wait. If this keeps happening, please check the worker computer and the Merimen account."
     elif kind == "otp":
         body = "Merimen 显示了验证码，自动登录已停止，没有再输入任何东西。这不代表密码一定正确：请先确认用户名和密码在 Merimen 能用，再打开「连接」页重新保存登录。 / Merimen showed a code prompt. The automatic login stopped and nothing more was typed. This does not prove the password is right: check that the user name and password work on Merimen, then open the Connection page and save the login again."
     else:
@@ -386,6 +388,8 @@ def _try_once(cfg, repo, org_id: str, port: int, *, fetch_page, master: bytes, n
             if org_id not in _capped_logged:
                 repo.audit(org_id, "relogin_capped")
                 _capped_logged.add(org_id)
+            if _book_mail(repo, org_id, "capped"):
+                _send(cfg.mailer, lambda: repo.owner_email(org_id), relogin_email("capped"))
             _detail[org_id] = "relogin_capped"
         elif reason == "unclear_block":
             _detail[org_id] = "relogin_unclear"  # the website shows why it waits (owner 2026-11-28); nothing is mailed again

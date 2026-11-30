@@ -61,9 +61,27 @@ def _alive(pid: int) -> bool:
         return True
 
 
+LIVE_MAX = 2  # head-start planners alive at once on this host; one more is not started and Phase B plans in full (egm r16)
+
+
+def _live_file() -> str:
+    import tempfile
+
+    return os.path.join(os.environ.get("WORKER_LOCK_DIR") or tempfile.gettempdir(), f"mrm-headstart-{os.getuid()}.json")
+
+
+def _live() -> list[int]:
+    """The pids of head-start planners that are still running (the file keeps the ones this host started)."""
+    return [p for p in (_load(_live_file(), []) or []) if isinstance(p, int) and _alive(p)]
+
+
 def start(batch: str, plate: str, *, popen=subprocess.Popen) -> bool:
     """Start the head-start planner for this case once (True when started). Needs Phase A's final names and catalogue."""
     if not enabled() or not os.path.exists(os.path.join(batch, "report", f"final_{plate}.json")):
+        return False
+    live = _live()
+    if len(live) >= LIVE_MAX:  # a batch of many cases would run many opus plans at once (host memory, shared API limits)
+        print(f"head start {plate}: skipped, {len(live)} already running (Phase B plans in full)", file=sys.stderr, flush=True)
         return False
     if not os.path.exists(os.path.join(mac_plan.MRM_BOT, "s2", f"cat_{plate}.json")):
         return False
@@ -86,6 +104,11 @@ def start(batch: str, plate: str, *, popen=subprocess.Popen) -> bool:
                  cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), start_new_session=True)
     with open(_p(batch, "pid", plate), "w") as f:  # the rules commit it plans on: Phase B re-plans in full when it moved since
         json.dump({"pid": proc.pid, "at": time.time(), "rules": rules.sha()}, f)
+    try:
+        with open(_live_file(), "w", encoding="utf-8") as f:
+            json.dump(live + [proc.pid], f)
+    except OSError:
+        pass
     return True
 
 

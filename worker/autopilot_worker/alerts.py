@@ -3,7 +3,7 @@
 - a running job that showed no sign of life for STUCK_MIN minutes (no script line, no agent start or end: progress.py): one mail
   per job;
 - the Anthropic account out of credit or over its limit (agent.py saw it): at most one mail a day;
-- the rules checkout failed to pull PULL_FAILS_ALERT times in a row (rules.py): one mail until a pull works again.
+- the rules checkout failed to pull PULL_FAILS_ALERT times in a row (rules.py): one mail, again every 24 h until a pull works.
 A job's stuck mail goes to the first member of that job's org. The credit and pull mails go to WORKER_ALERT_EMAIL when it is set,
 else to the first member of the first org with Merimen work; with no address, nothing is marked sent and the next pass tries again. What was mailed is kept in a small file (alerts state, next to the
 worker's lock files), so a crash-restart loop does not mail again. Fixed texts: no case data, no keys."""
@@ -27,16 +27,17 @@ def _state_path() -> str:
 def _load() -> dict:
     try:
         d = json.load(open(_state_path(), encoding="utf-8"))
-        return {"stuck": [int(x) for x in d.get("stuck", [])][-200:], "billing": float(d.get("billing") or 0), "pull": bool(d.get("pull"))}
+        return {"stuck": [int(x) for x in d.get("stuck", [])][-200:], "billing": float(d.get("billing") or 0), "pull": bool(d.get("pull")),
+                "pull_at": float(d.get("pull_at") or 0)}
     except (OSError, ValueError, TypeError):
-        return {"stuck": [], "billing": 0.0, "pull": False}
+        return {"stuck": [], "billing": 0.0, "pull": False, "pull_at": 0.0}
 
 
 def _save(st: dict) -> None:
     try:
         p = _state_path()
         with open(p + ".tmp", "w", encoding="utf-8") as f:
-            json.dump({"stuck": st["stuck"][-200:], "billing": st["billing"], "pull": st["pull"]}, f)
+            json.dump({"stuck": st["stuck"][-200:], "billing": st["billing"], "pull": st["pull"], "pull_at": st.get("pull_at", 0.0)}, f)
         os.replace(p + ".tmp", p)
     except OSError:
         pass
@@ -123,12 +124,12 @@ def check(cfg, repo, *, now=time.time) -> list[str]:
     if fails == 0 and st["pull"] and rules.PULL_STATE["ok_at"]:
         st["pull"] = False  # a pull worked again: a new streak may mail again
         done.append("pull_ok")
-    elif fails >= rules.PULL_FAILS_ALERT and not st["pull"]:
+    elif fails >= rules.PULL_FAILS_ALERT and (not st["pull"] or now() - st.get("pull_at", 0.0) > 24 * 3600):  # again each day (egm r16)
         if _send(cfg, _owner_to(repo), "规则仓库更新失败 / The rules repo could not be updated",
                   f"worker 已连续 {fails} 次没能从规则仓库拉到最新版本，案子在用上一次的版本继续跑。请检查工作电脑的 GitHub 登录或网络。"
                   f" / The worker failed to pull the rules repo {fails} times in a row; cases run on the last commit it has. Please check "
                   "the worker computer's GitHub login or network."):
-            st["pull"] = True
+            st["pull"], st["pull_at"] = True, now()
             done.append("pull")
     if done:
         _save(st)

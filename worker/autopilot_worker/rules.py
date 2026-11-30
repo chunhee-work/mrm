@@ -84,6 +84,10 @@ def _refresh(d: str, runner) -> str:
             notes.append(f"pull failed, kept the last commit: {_tail(r)}")
     except (OSError, subprocess.SubprocessError) as x:
         notes.append(f"pull failed, kept the last commit: {type(x).__name__}")
+    branch = _branch(d, runner)
+    if branch != "main":  # egm r16: on another branch or a detached HEAD every pull "works" and no correction ever arrives
+        raise RulesMissing(f"the rules checkout is not on main ({branch or 'detached HEAD'}), so the owner's rules would not arrive. "
+                           f"Rules: {_sha(d, runner) or '?'} (not on main)")
     sync = os.path.join(d, "tools", "mrm-bot", "sync.sh")
     if not os.path.isfile(sync):
         notes.append("no tools/mrm-bot/sync.sh: ~/mrm-bot not updated")
@@ -103,6 +107,17 @@ def _refresh(d: str, runner) -> str:
         # commits, so it stops (waiting_user, the line says why) and the next job tries the sync again.
         raise RulesMissing(f"~/mrm-bot could not be brought to the rules commit. {line}")
     return line
+
+
+def _branch(d: str, runner) -> str:
+    """The checked-out branch, "" on a detached HEAD. A runner that answers nothing (tests' fakes) counts as main."""
+    try:
+        r = runner(["git", "-C", d, "symbolic-ref", "--short", "-q", "HEAD"], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return "main"  # not known: the pull note and its alert still show a checkout that does not move
+    if r.returncode != 0:
+        return ""
+    return (r.stdout or "").strip() or "main"
 
 
 def _script_env() -> dict:

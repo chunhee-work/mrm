@@ -38,7 +38,7 @@ def test_pull_sync_and_sha_in_that_order(tmp_path):
         return _R(0, "f00dfeed1234\n" if "rev-parse" in cmd else "")
     assert rules.refresh(env={"RULES_DIR": str(d)}, runner=run) == "Rules: f00dfeed1234"
     assert "status" in seen[0] and seen[1][-3:] == ["pull", "--ff-only", "-q"]
-    assert seen[2] == ["bash", str(d / "tools" / "mrm-bot" / "sync.sh"), "install"] and "rev-parse" in seen[3]
+    assert "symbolic-ref" in seen[2] and seen[3] == ["bash", str(d / "tools" / "mrm-bot" / "sync.sh"), "install"] and "rev-parse" in seen[4]
 
 
 def test_a_failed_pull_keeps_the_last_commit_and_says_so(tmp_path):
@@ -145,3 +145,20 @@ def test_script_starts_are_half_a_second_apart(monkeypatch, tmp_path):
     t[0] += 5
     mac_run._gap(clock=lambda: t[0], sleep=sleep)
     assert slept == [0.4, 0.4]   # a start long after the last one does not wait
+
+
+@pytest.mark.parametrize("answer", [_R(0, "owner-test\n"), _R(1, "")])
+def test_a_checkout_off_main_stops_the_job(tmp_path, answer):
+    """egm r16: on another branch or a detached HEAD a pull never brings the owner's rules, so the job stops (3.8 sees it)."""
+    d = _checkout(tmp_path)
+    synced = []
+
+    def run(cmd, **k):
+        if "symbolic-ref" in cmd:
+            return answer
+        if cmd[0] == "bash":
+            synced.append(cmd)
+        return _R(0, "f00dfeed1234\n" if "rev-parse" in cmd else "")
+    with pytest.raises(rules.RulesMissing, match="^the rules checkout is not on main"):
+        rules.refresh(env={"RULES_DIR": str(d)}, runner=run)
+    assert synced == []  # nothing copied into ~/mrm-bot from it

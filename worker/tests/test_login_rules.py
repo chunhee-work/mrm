@@ -335,3 +335,19 @@ def test_a_login_dropped_by_the_switch_stays_dropped_after_a_restart():
     repo.busy = set()
     assert loop._relogin_wanted(cfg, repo, [("o1", 9222)], lambda: t[0]) == [("o1", 9222)]
     assert "o1" not in loop.KICKED_UNTIL and mails == []
+
+
+def test_a_pull_that_keeps_failing_is_mailed_again_each_day(monkeypatch):
+    """egm r16: a pull that can never work (rewritten main, expired login) must not go quiet after one mail."""
+    from autopilot_worker import alerts, rules
+
+    mails = []
+    cfg = SimpleNamespace(mailer=lambda to, subj, html: mails.append(subj) or True)
+    monkeypatch.setenv("WORKER_ALERT_EMAIL", "owner@example.com")
+    t = [1_000_000.0]
+    rules.PULL_STATE["fails"] = 3
+    assert alerts.check(cfg, _Repo(set()), now=lambda: t[0]) == ["pull"]
+    t[0] += 3600
+    assert alerts.check(cfg, _Repo(set()), now=lambda: t[0]) == []
+    t[0] += 24 * 3600
+    assert alerts.check(cfg, _Repo(set()), now=lambda: t[0]) == ["pull"] and len(mails) == 2

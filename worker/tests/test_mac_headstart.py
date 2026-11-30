@@ -133,3 +133,27 @@ def test_an_out_of_credit_head_start_raises_the_alert_in_the_worker(tmp_path, mo
     agent.BILLING_SEEN[0] = 0.0
     ok, note = hs.plan(b, "ABC1")
     assert not ok and agent.BILLING_SEEN[0] > 0 and "head start failed" in note
+
+
+def test_at_most_two_head_starts_run_at_once(tmp_path, monkeypatch):
+    """egm r16: a batch of many cases must not run many opus plans at once; the third is not started (Phase B plans in full)."""
+    import subprocess
+    import sys
+
+    kids = [subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"]) for _ in range(2)]
+    try:
+        it = iter(kids)
+        started = []
+        for plate in ("ABC1", "ABC2", "ABC3"):
+            b, home = _case(tmp_path, monkeypatch)
+            _w(os.path.join(b, "report", f"final_{plate}.json"), [{"n": 1, "name": "Rear Bumper"}])
+            _w(str(home / "s2" / f"cat_{plate}.json"), {"cat": []})
+            started.append(hs.start(b, plate, popen=lambda *a, **k: next(it)))
+        assert started == [True, True, False]
+        kids[0].kill()
+        kids[0].wait()
+        assert len(hs._live()) == 1  # a finished one frees its place
+    finally:
+        for k in kids:
+            k.kill()
+            k.wait()
