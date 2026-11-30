@@ -84,12 +84,15 @@ for p in plates:
     # 2026-11-30 (NCH5773 "FULL CHECK DID NOT RUN"): the raw rows.mjs output is not always plain JSON, and sync_check json.load()s
     # this file -> it crashed. Write the parsed rows (read again up to 3 times) like one() does.
     open(os.path.join(H, "state", f"rows_{p}_now.json"), "w").write(json.dumps(rows(c, e)))
-full = subprocess.run([sys.executable, os.path.join(REPO, "tools/naming-desk/sync_check.py"), os.environ.get("NAMES_DIR", "/nonexistent")] + plates,
-                      capture_output=True, text=True, cwd=REPO, env={**os.environ, "FULL": "1"}).stdout
+fr = subprocess.run([sys.executable, os.path.join(REPO, "tools/naming-desk/sync_check.py"), os.environ.get("NAMES_DIR", "/nonexistent")] + plates,
+                    capture_output=True, text=True, cwd=REPO, env={**os.environ, "FULL": "1"})
+full = fr.stdout
+# 2026-11-30 (NCH5773, still "DID NOT RUN" after #197): say WHY - the last stderr line of sync_check (it was thrown away)
+why = ((fr.stderr or "").strip().splitlines() or [""])[-1][:200]
 miss = [l for l in full.splitlines() if "ADD?" in l and not re.search(r"Chassis Number|Engine Number|Tyre (Size|Brand)", l)]
 print("PHOTO ITEMS NOT ON THE ESTIMATE (resolve every line):\n" + ("\n".join(miss) if miss else "  none"))
 # 2026-11-29 (website worker): say per case whether the full check really ran (a bad rows read crashes sync_check: "none" alone is no pass)
 for p in plates:
-    print(f"FULL CHECK {p}: " + ("ran" if re.search(rf"^{p}: (OK|\d+ to check)", full, re.M) else "DID NOT RUN, check by hand"))
+    print(f"FULL CHECK {p}: " + ("ran" if re.search(rf"^{p}: (OK|\d+ to check)", full, re.M) else "DID NOT RUN, check by hand" + (f" ({why})" if why else "")))
 d = datetime.date.today().strftime("%d/%m/%Y"); w = os.environ.get("WORKSHOP", "?")
 print("SHEET ROWS\n" + "\n".join(f"{d}\t{p}\t{w}\tD" for p in plates))
