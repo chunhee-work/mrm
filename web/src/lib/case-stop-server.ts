@@ -1,0 +1,78 @@
+import "server-only";
+import { sql } from "drizzle-orm";
+import { db, schema } from "@/db";
+import { classifyStop, STOP_LINE, type Stop } from "./case-stop";
+
+const rowsOf = <T,>(r: unknown) => (Array.isArray(r) ? r : (r as { rows?: unknown[] }).rows ?? []) as T[];
+const PHASES = sql`('phase_a', 'phase_b', 'checks')`;
+
+/**
+ * SQL: the case (`c`) is stopped. Its newest Merimen job failed and nothing is queued or running for it, so nothing will move
+ * until somebody acts. Left out, because the case then goes on by itself or waits for something the page already asks for:
+ * a missing document (status pending_doc), a Phase A that stopped only on its photos (Phase B mends them after 完成: the worker's
+ * followup_steps), and a Phase B whose 完成 was pressed again since (a new one is queued on the worker's next pass).
+ */
+const stoppedSql = sql`c.deleted_at IS NULL AND c.status IN ('phase_a', 'phase_b', 'waiting_user', 'checking') AND j.state = 'failed'
+  AND NOT EXISTS (SELECT 1 FROM jobs o WHERE o.case_id = c.id AND o.state IN ('queued', 'running', 'paused') AND o.step IN ('intake', 'phase_a', 'phase_b', 'checks'))
+  AND (j.step <> 'phase_b' OR (c.photos_done_at IS NOT NULL AND c.photos_done_at <= j.created_at))
+  AND NOT (j.step = 'phase_a' AND COALESCE(c.error, '') LIKE 'photos%')`;
+const newestJob = sql`JOIN LATERAL (SELECT k.id, k.step, k.state, k.created_at FROM jobs k WHERE k.case_id = c.id AND k.step IN ${PHASES} ORDER BY k.id DESC LIMIT 1) j ON true`;
+
+type Row = { id: string; step: Stop["step"]; message: string | null };
+
+/** The stop of each of these cases that has one (the first page shows it on the case's line). */
+export async function stopsOf(ids: string[]): Promise<Map<string, Stop>> {
+  if (!ids.length) return new Map();
+  const r = await db.execute(sql`SELECT c.id, j.step,
+      (SELECT e.message FROM case_events e WHERE e.case_id = c.id AND e.at >= j.created_at AND e.message ~ ${STOP_LINE} ORDER BY e.id DESC LIMIT 1) AS message
+    FROM cases c ${newestJob}
+    WHERE c.id IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)}) AND ${stoppedSql}`);
+  return new Map(rowsOf<Row>(r).map((x) => [x.id, classifyStop(x.message, x.step)]));
+}
+
+export const AGAIN_LINE = "Trying again"; // the timeline line of a retry (case-text.ts shows it); also what the hourly limit counts
+const AGAIN_PER_HOUR = 4;
+
+/**
+ * Runs a stopped case's step again: the job that stopped goes back to the queue, only while the case is still stopped
+ * (one statement on one row, so two presses or a press and a Details save queue it once). The worker takes it like any other job; every
+ * script skips what Merimen already has, and a made case is never made again.
+ * `kinds`: only stops of these kinds (the Details save retries what the details mend). -> "queued" | "not_stopped" | "too_many".
+ */
+export async function retryStopped(caseId: string, orgId: string, userId: string, kinds?: Stop["kind"][]): Promise<"queued" | "not_stopped" | "too_many" | "no_retry"> {
+  const stop = (await stopsOf([caseId])).get(caseId);
+  if (!stop) return "not_stopped";
+  if (kinds ? !kinds.includes(stop.kind) : !stop.retry) return "no_retry";
+  const n = rowsOf<{ n: number }>(await db.execute(sql`SELECT count(*)::int AS n FROM case_events WHERE case_id = ${caseId} AND message LIKE ${AGAIN_LINE + "%"} AND at > now() - interval '1 hour'`))[0]?.n ?? 99;
+  if (Number(n) >= AGAIN_PER_HOUR) return "too_many";
+  if (stop.step === "phase_a") {
+    // the worker fixed the workshop's name for this case when Phase A started. Not made in Merimen yet: the name is read again,
+    // so a name corrected on the Details page is the one the new run looks up. The slot stays, and counts as confirmed (the
+    // worker already started the case on it), so the new run is not held back for a Confirm.
+    await db.execute(sql`UPDATE merimen_case_workshop cw SET locked_at = NULL, locked_name = NULL, confirmed_at = COALESCE(cw.confirmed_at, now()), updated_at = now() FROM cases c
+      WHERE cw.case_id = c.id AND c.id = ${caseId} AND c.org_id = ${orgId} AND c.merimen_caseid IS NULL`).catch((e) => console.error("retry: workshop unlock failed", caseId, e instanceof Error ? e.message : e));
+    // the worker takes a Phase A job only at phase_a / waiting_user; 完成 pressed after the stop left the case at phase_b
+    await db.execute(sql`UPDATE cases SET status = 'phase_a' WHERE id = ${caseId} AND org_id = ${orgId} AND status = 'phase_b' AND deleted_at IS NULL`);
+  }
+  // The SAME job goes back to the queue (worker playbook 06: "queue the SAME job again (not a new one)"; attempts = 1 so the
+  // next run is not a first run and keeps its strict checks). One UPDATE of that one row: of two presses at the same moment the
+  // second waits, sees the job is no longer failed, and changes nothing.
+  const made = rowsOf<{ id: number }>(await db.execute(sql`UPDATE jobs j SET state = 'queued', attempts = 1, locked_by = NULL, locked_at = NULL, not_before = now()
+    FROM cases c WHERE c.id = j.case_id AND c.id = ${caseId} AND c.org_id = ${orgId}
+      AND j.id = (SELECT k.id FROM jobs k WHERE k.case_id = c.id AND k.step IN ${PHASES} ORDER BY k.id DESC LIMIT 1) AND ${stoppedSql} RETURNING j.id`));
+  if (!made.length) return "not_stopped";
+  await Promise.all([
+    db.insert(schema.caseEvents).values({ caseId, step: stop.step, message: kinds ? `${AGAIN_LINE}: the details were corrected` : AGAIN_LINE }),
+    db.insert(schema.auditLog).values({ orgId, userId, action: "case.try_again", detail: `${caseId}|${stop.step}|${stop.kind}` }),
+  ]).catch((e) => console.error("retry: activity rows failed", caseId, e instanceof Error ? e.message : e));
+  return "queued";
+}
+
+/** The Details page was saved: every case of the organisation that stopped on a name or workshop Merimen did not have runs again. */
+export async function retryAfterDetails(orgId: string, userId: string): Promise<number> {
+  const ids = rowsOf<{ id: string }>(await db.execute(sql`SELECT c.id FROM cases c WHERE c.org_id = ${orgId} AND c.deleted_at IS NULL AND c.status IN ('phase_a', 'phase_b', 'waiting_user') ORDER BY c.created_at LIMIT 200`)).map((x) => x.id);
+  const stops = await stopsOf(ids);
+  let n = 0;
+  for (const [id, s] of stops) if ((s.kind === "names" || s.kind === "workshop") && (await retryStopped(id, orgId, userId, ["names", "workshop"])) === "queued") n++;
+  return n;
+}

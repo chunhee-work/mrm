@@ -65,11 +65,12 @@ class MacRun:
     ext_id: str | None = None
     timing: dict = field(default_factory=dict)
     narratives_ok: bool | None = None  # phase A: narrpar printed VERIFY with every slot ✓ and text
+    undone: bool = False  # phase B: 完成 was taken back (or a name changed) during the run: nothing further was written
     logged_out: bool = False  # Merimen logged out during the run (tools/batch/mrm.py wait_login with MRM_WORKER=1: exit 75)
 
     @property
     def ok(self) -> bool:
-        return self.code == 0 and not self.stops and self.narratives_ok is not False and not self.logged_out
+        return self.code == 0 and not self.stops and self.narratives_ok is not False and not self.logged_out and not self.undone
 
 
 def _env(*, batch: str, account: str, test: bool, done: bool, plate: str, manager: str, adjuster: str) -> dict:
@@ -360,13 +361,24 @@ def applied_mark(batch: str, plate: str) -> str:
 
 
 def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: bool = False, manager: str = "", adjuster: str = "",
-            timeout: int = 7200, runner=_run) -> MacRun:
+            timeout: int = 7200, runner=_run, guard=lambda: True) -> MacRun:
     """phase_b.py, then the planner (REVISE on the changed names, or the full plan when Phase A wrote none), then apply_plan.py.
     `planner(batch, plate, phase_b_output) -> (ok, note)` writes ~/mrm-bot/s2/final_plan_<PLATE>.json."""
     env = _env(batch=batch, account=account, test=test, done=True, plate=plate, manager=manager, adjuster=adjuster)
     env["NAMES_DIR"] = os.path.join(batch, "db", "names")
     if test:  # TEST never changes the real photo plan: a copy in the batch folder (phase_b.py and naming.py read PHOTOPLAN)
         env["PHOTOPLAN"] = test_photoplan(batch)
+    # `guard()` is False once the user took 完成 back or changed a name (the website cancels only a job still queued and counts on
+    # the running one to ask). Asked before each of the three parts that write to Merimen: the photo work, the plan, the ticking.
+    def _undone(at: str) -> MacRun | None:
+        if test or guard():
+            return None
+        r = MacRun("B", 0, plate, undone=True)
+        r.lines.append(f"完成 was taken back or a photo name changed: stopped before {at}")
+        return r
+
+    if (early := _undone("the photos")):
+        return early
     code, out = runner([sys.executable, PHASE_B, batch, os.path.join(batch, "db"), plate], env, timeout)
     run = parse("B", plate, code, out, batch, test=test)
     if re.search(rf"HEALABLE {re.escape(plate)}\b", out):  # every photo is in with the final names: only the order is off, and the
@@ -399,6 +411,9 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
         with open(applied_mark(batch, plate), "w", encoding="utf-8") as f:
             f.write(names)  # the next 完成 (a new press, after that hand fix) plans and ticks these names
         return run
+    elif (early := _undone("the Step 2 plan")):
+        early.lines = run.lines + early.lines
+        return early
     else:
         ok, note = planner(batch, plate, out, test=test)
         run.lines.append(f"Step 2 plan: {note}"[:400])
@@ -412,6 +427,9 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
     if test:
         run.lines.append("TEST: the plan is not applied in Merimen")
         return run
+    if (early := _undone("the parts and labour")):  # the plan took minutes: asked again before anything is ticked
+        early.lines = run.lines + early.lines
+        return early
     done_mark = os.path.join(batch, f"plan_done_{plate}.txt")
     done_branch = bool(names and _read(done_mark) == names)
     if done_branch:

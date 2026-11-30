@@ -1040,6 +1040,12 @@ def main() -> None:
         def _stop(_sig, _frm):
             if not stop_at:
                 stop_at.append(time.monotonic())  # the stop time counts from the signal, not from the end of the current pass
+                # the batch scripts run in their own sessions: without this they went on driving Merimen after the worker was gone,
+                # and the job taken again at its lease could run beside them. Stopped, each job sees "killed" and puts itself back
+                # (mac_phase._cut_off) inside the stop time. In a thread: a signal handler must not wait.
+                from . import mac_run as _mr
+
+                threading.Thread(target=_mr.stop_scripts, name="stop-scripts", daemon=True).start()
             stopping.set()
 
         signal.signal(signal.SIGTERM, _stop)

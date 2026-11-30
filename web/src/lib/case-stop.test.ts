@@ -1,0 +1,44 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { classifyStop, STOP_LINE, stopHref } from "./case-stop";
+
+// the sentences as the worker writes them (worker/autopilot_worker/mac_phase.py, mac_run.py, loop.py, tools/batch/phase_a.py)
+const LINES: [string, string, string | null][] = [
+  ["Phase A stopped. NCH5773: Merimen's list has no Manager with the name saved on the Details page: correct the name there, then run the case again", "names", "/details?fix=manager"],
+  ["Phase A stopped. NCH5773: Merimen's list has no Adjuster with the name saved on the Details page: correct the name there, then run the case again", "names", "/details?fix=adjuster"],
+  ["Phase A stopped. NCH5773: Merimen's list has no Manager or Adjuster with the name saved on the Details page: correct", "names", "/details?fix=manager"],
+  ["Phase A stopped. profile_incomplete (manager and adjuster)", "names", "/details?fix=manager"],
+  ["Phase A stopped. STOP: workshop not matched -> ['NCH5773 FILL ws=no rep=']", "workshop", "/details?fix=workshop"],
+  ["Phase A stopped. workshop_missing (the case's workshop has no name)", "workshop", "/details?fix=workshop"],
+  ["Phase A stopped. STOP: NCH5773 not created again: an earlier submit of this batch did not report its result", "check", null],
+  ["Phase A stopped. This account has no worker Chrome the batch scripts know (9222-9225)", "check", null], // only we can set that up
+  ["Merimen logged out 3 times in 30 min: Phase A is not tried again by itself.", "login", null],
+  ["Worker error", "ours", null],
+  ["Stopped after 4 tries", "ours", null],
+  ["Phase B stopped. NCH5773: apply_plan.py crashed: IndexError: list index out of range", "ours", null],
+  ["Phase A stopped. phase_a.py ended with code 1", "ours", null],
+  ["Phase B stopped. NCH5773: photos in Merimen do not match the final names (85 of 78, 33 out of place): fix by hand in Merimen, then press 完成 again", "merimen", null],
+  ["Phase A stopped. NCH5773: Adjuster Report not saved (dsp_estmain ⛔)", "merimen", null],
+];
+
+test("every worker stop line is one kind, with the page its button leads to", () => {
+  for (const [line, kind, href] of LINES) {
+    const s = classifyStop(line, "phase_a");
+    assert.equal(s.kind, kind, line);
+    assert.equal(stopHref(s), href, line);
+    assert.match(line, new RegExp(STOP_LINE), line); // the list query finds it
+  }
+  assert.equal(classifyStop(null, "phase_b").kind, "ours"); // a job that failed without a line
+});
+
+test("a stop the user mends on the Details page has no Try again (saving the details runs it again); the others do", () => {
+  assert.equal(classifyStop(LINES[0][0], "phase_a").retry, false);
+  assert.equal(classifyStop(LINES[4][0], "phase_a").retry, false);
+  assert.equal(classifyStop(LINES[6][0], "phase_a").retry, false); // a possible second case: we look first
+  assert.equal(classifyStop("Worker error", "phase_b").retry, true);
+  assert.equal(classifyStop(LINES[12][0], "phase_b").retry, true);
+});
+
+test("lines that are not a stop are not found by the list query", () => {
+  for (const ok of ["Phase A done by the batch scripts. 照片命名台 ready.", "Phase A interrupted (the worker was restarted). It runs again by itself from where it stopped.", "Phase B not continued: 完成 was taken back", "Case created in Merimen"]) assert.doesNotMatch(ok, new RegExp(STOP_LINE));
+});

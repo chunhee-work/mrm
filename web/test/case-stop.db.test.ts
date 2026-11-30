@@ -1,0 +1,115 @@
+// Needs a LOCAL Postgres with the migrations applied (as CI). Skipped otherwise.
+// A case the worker stopped on: which cases count as stopped, and what "Try again" / a Details save write.
+import test from "node:test";
+import assert from "node:assert/strict";
+
+const local = /@(localhost|127\.0\.0\.1)[:/]/.test(process.env.DATABASE_URL ?? "");
+const opts = { skip: local ? false : "needs a local Postgres" };
+
+async function kit() {
+  const { db, schema } = await import("../src/db");
+  const { eq, sql } = await import("drizzle-orm");
+  const m = await import("../src/lib/case-stop-server");
+  return { db, schema, eq, sql, m };
+}
+let seq = 0;
+const NAMES = "Phase A stopped. XX1: Merimen's list has no Manager with the name saved on the Details page: correct the name there, then run the case again";
+/** one case with a finished job and (optionally) the line the worker wrote when it stopped */
+async function mk(o: { status?: string; step?: string; state?: string; message?: string | null; done?: boolean; org?: { orgId: string; userId: string } } = {}) {
+  const { db, schema } = await kit();
+  const tag = `${Date.now()}_${++seq}`;
+  const orgId = o.org?.orgId ?? `org_cs_${tag}`, userId = o.org?.userId ?? `u_cs_${tag}`, id = `cs_${tag}`;
+  if (!o.org) {
+    await db.insert(schema.organizations).values({ id: orgId, name: "T" });
+    await db.insert(schema.user).values({ id: userId, name: "T", email: `${userId}@x.invalid`, emailVerified: true } as never);
+  }
+  await db.insert(schema.cases).values({ id, orgId, plate: "XX1", status: o.status ?? "phase_a", photosDoneAt: o.done ? new Date(Date.now() - 60_000) : null } as never);
+  const step = o.step ?? "phase_a";
+  await db.insert(schema.jobs).values({ caseId: id, step, state: o.state ?? "failed" } as never);
+  if (o.message !== null) await db.insert(schema.caseEvents).values({ caseId: id, step, message: o.message ?? NAMES });
+  return { id, orgId, userId };
+}
+const jobsOf = async (id: string) => {
+  const { db, schema, eq } = await kit();
+  return (await db.select().from(schema.jobs).where(eq(schema.jobs.caseId, id))).sort((a, b) => a.id - b.id);
+};
+
+test("a failed Phase A with nothing queued is a stop, with its kind and the box to correct", opts, async () => {
+  const { m } = await kit();
+  const c = await mk();
+  const s = (await m.stopsOf([c.id])).get(c.id);
+  assert.deepEqual(s, { kind: "names", step: "phase_a", field: "manager", retry: false });
+});
+
+test("not a stop: still running, queued again, done, a missing document, a photos-only Phase A stop", opts, async () => {
+  const { m, db, schema, eq } = await kit();
+  const running = await mk({ state: "running" });
+  const done = await mk({ state: "done" });
+  const again = await mk();
+  await db.insert(schema.jobs).values({ caseId: again.id, step: "phase_a", state: "queued" } as never);
+  const doc = await mk({ status: "pending_doc" });
+  const photos = await mk();
+  await db.update(schema.cases).set({ error: "photos: 2 not uploaded" }).where(eq(schema.cases.id, photos.id));
+  const stops = await m.stopsOf([running.id, done.id, again.id, doc.id, photos.id]);
+  assert.equal(stops.size, 0);
+});
+
+test("a Phase B stop counts only until Done is pressed again", opts, async () => {
+  const { m, db, schema, eq } = await kit();
+  const c = await mk({ status: "phase_b", step: "phase_b", done: true, message: "Phase B stopped. XX1: finish crashed: boom" });
+  assert.equal((await m.stopsOf([c.id])).get(c.id)?.kind, "ours");
+  await db.update(schema.cases).set({ photosDoneAt: new Date(Date.now() + 60_000) }).where(eq(schema.cases.id, c.id));
+  assert.equal((await m.stopsOf([c.id])).size, 0); // the worker queues a new Phase B for the new press by itself
+});
+
+test("Try again: the stopped job goes back to the queue once, however many presses", opts, async () => {
+  const { m } = await kit();
+  const c = await mk({ message: "Phase A stopped. XX1: createpar2 crashed: boom" });
+  const [a, b] = await Promise.all([m.retryStopped(c.id, c.orgId, c.userId), m.retryStopped(c.id, c.orgId, c.userId)]);
+  assert.deepEqual([a, b].sort(), ["not_stopped", "queued"]);
+  const jobs = await jobsOf(c.id);
+  assert.deepEqual(jobs.map((j) => `${j.step}:${j.state}`), ["phase_a:queued"]);
+  assert.equal((await m.stopsOf([c.id])).size, 0);
+});
+
+test("Try again is refused for another organisation, for a name stop, and after 4 tries in an hour", opts, async () => {
+  const { m, db, schema, eq } = await kit();
+  const c = await mk({ message: "Phase A stopped. XX1: createpar2 crashed: boom" });
+  const other = await mk();
+  assert.equal(await m.retryStopped(c.id, other.orgId, other.userId), "not_stopped"); // nothing is written for a case of someone else
+  assert.equal((await jobsOf(c.id)).length, 1);
+  assert.equal(await m.retryStopped(other.id, other.orgId, other.userId), "no_retry"); // a wrong name is corrected on the Details page first
+  for (let i = 0; i < 4; i++) {
+    assert.equal(await m.retryStopped(c.id, c.orgId, c.userId), "queued");
+    await db.update(schema.jobs).set({ state: "failed" }).where(eq(schema.jobs.caseId, c.id));
+  }
+  assert.equal(await m.retryStopped(c.id, c.orgId, c.userId), "too_many");
+});
+
+test("a Details save runs the name and workshop stops of that organisation again, and nothing else", opts, async () => {
+  const { m, db, schema } = await kit();
+  const a = await mk();
+  const org = { orgId: a.orgId, userId: a.userId };
+  const ws = await mk({ org, message: "Phase A blocked. workshop not matched: no workshop named 'X' in Merimen" });
+  const crash = await mk({ org, message: "Phase A stopped. XX1: createpar2 crashed: boom" });
+  const elsewhere = await mk();
+  await db.insert(schema.merimenCaseWorkshop).values({ caseId: ws.id, slot: 1, lockedAt: new Date(), lockedName: "X" } as never);
+  assert.equal(await m.retryAfterDetails(a.orgId, a.userId), 2);
+  assert.equal((await jobsOf(a.id)).at(-1)?.state, "queued");
+  assert.equal((await jobsOf(ws.id)).at(-1)?.state, "queued");
+  assert.equal((await jobsOf(crash.id)).length, 1);
+  assert.equal((await jobsOf(elsewhere.id)).length, 1);
+  // the workshop's name is read again by the new run, and the case is not held back for a Confirm
+  const { eq } = await kit();
+  const [w] = await db.select().from(schema.merimenCaseWorkshop).where(eq(schema.merimenCaseWorkshop.caseId, ws.id));
+  assert.equal(w.lockedAt, null); assert.equal(w.lockedName, null); assert.ok(w.confirmedAt);
+});
+
+test("Try again after Done was pressed on a stopped Phase A: the case goes back to where the worker takes Phase A jobs", opts, async () => {
+  const { m, db, schema, eq } = await kit();
+  const c = await mk({ status: "phase_b", done: true, message: "Phase A stopped. XX1: createpar2 crashed: boom" });
+  // Done was pressed AFTER the stop: Phase A is the newest job, so it is still the stop
+  assert.equal(await m.retryStopped(c.id, c.orgId, c.userId), "queued");
+  const [row] = await db.select().from(schema.cases).where(eq(schema.cases.id, c.id));
+  assert.equal(row.status, "phase_a");
+});

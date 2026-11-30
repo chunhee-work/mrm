@@ -594,8 +594,11 @@ try {
       await photoLine.getByTestId("home-act").click();
       await photoLine.getByTestId("home-desk").getByTestId("done-btn").waitFor();
       assert.equal(new URL(page.url()).pathname, "/dashboard", "the photo desk opens inside the line");
-      await photoLine.getByTestId("home-row").click();
+      // the desk is a window over the page (owner 2026-11-29): its × closes it, the line under it stays open until pressed
+      await photoLine.getByTestId("desk-window-close").click();
       await photoLine.getByTestId("home-desk").waitFor({ state: "detached" });
+      await photoLine.getByTestId("home-row").click();
+      await photoLine.getByTestId("home-more").waitFor({ state: "detached" });
     }
     // a press on a line opens its details right there (owner 2026-11-27: "by clicking the whole box can open it down"); a second press closes them
     const row = page.getByTestId("home-row").first();

@@ -36,6 +36,17 @@ def _mark(p):
     return os.path.join(sys.argv[1], f"create_submitted_{p}")
 
 
+def _next(p):
+    return os.path.join(sys.argv[1], f"create_next_{p}")
+
+
+def next_pressed(p):
+    """createpar2_sinar.mjs leaves this file the moment before it presses Next on the create form (website worker only). With it
+    and no known result, the case may exist in Merimen. Without it the run was cut off while the form was being filled: nothing
+    was sent, so submitting again is safe."""
+    return os.path.exists(_next(p))
+
+
 def sibling_cases(p, rows):
     """{case id: batch folder} of the plate's worklist rows that another website case's batch (same root folder) made."""
     root = os.path.dirname(os.path.abspath(sys.argv[1])); own = os.path.basename(os.path.abspath(sys.argv[1])); out = {}
@@ -87,8 +98,9 @@ def submit_result(p, lines):
         m["made"] = made; json.dump(m, open(_mark(p), "w"))
     elif mine and all("caseid=?" in l and "MSG=" in l and "dsp_clmreg" in l for l in mine) \
             and not any(re.match(rf"\s*{re.escape(p)}:+\s*ERR", l) for l in lines):   # a try that ended in ERR may have saved
-        try: os.remove(_mark(p))
-        except OSError: pass
+        for f in (_mark(p), _next(p)):
+            try: os.remove(f)
+            except OSError: pass
 T = {}
 
 
@@ -241,6 +253,13 @@ def main():
                     continue
                 if len(new) == 1:
                     print(f"   {p}: case {new[0]} made by this batch, not created again"); todo.remove(p)
+                elif not new and next_pressed(p):
+                    # a submit of this batch went out and its result is not known (cut off by a restart, a logout or a page error
+                    # after Next), and no new row shows. The case may still exist: it is in the personal worklist only once its
+                    # adjuster is saved, a few seconds after Next. Submitting again would make a second case (createpar2 clicks
+                    # through Merimen's "already an active claim"), so a person looks first (playbook 00: stop at an unclear create).
+                    print(f"   STOP: {p} not created again: an earlier submit of this batch did not report its result and the worklist shows no new case of this plate. Check Merimen by hand (playbook 02): a case without an adjuster may exist. To submit again, remove create_submitted_{p} from the batch folder")
+                    todo.remove(p); plates.remove(p)
                 elif len(new) > 1:
                     print(f"   STOP: {p} not created: {len(new)} new open cases of this plate since this batch's submit ({', '.join(new)}), check by hand (playbook 02)")
                     todo.remove(p); plates.remove(p)
@@ -274,6 +293,8 @@ def main():
             for p in todo:
                 if new_rows(p, rows) is None:   # a resubmit after a submit that made nothing keeps the first "before" list
                     json.dump({"before": list(rows.get(p, {}))}, open(_mark(p), "w"))
+                try: os.remove(_next(p))   # this submit has not pressed Next yet
+                except OSError: pass
         out = safe("createpar2_sinar.mjs", ",".join(todo), "session_base.txt", cf, "submit", timeout=2400)
         print("\n".join("   " + l for l in out.splitlines() if "=>" in l))
         # 2026-11-04: retry a failed create once at once (batch 9 TDG7387 failed then worked on a manual re-run, ~10 min lost).

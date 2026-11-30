@@ -1,5 +1,5 @@
 import { chromium } from 'playwright-core';
-import { readFileSync } from 'fs';
+import { readFileSync, writeFileSync } from 'fs';
 const PLATES=process.argv[2].split(',');
 const SESS=readFileSync(process.argv[3],'utf8').trim();
 const ALL=JSON.parse(readFileSync(process.argv[4],'utf8'));
@@ -70,6 +70,8 @@ async function createOne(ctx,PLATE){
   await T('sleCURINSCOID',D.insCOID);
   const chk=await page.evaluate(()=>{function g(n){var e=document.querySelector('[name='+n+']');return e?e.value:'?';}return {repName:g('ddlbREPCOIDTEXT'),rep:g('ddlbREPCOID'),man:g('ddlbMan'),model:g('ddlbModel'),cur:g('sleCURINSCOID')};});
   if(!DO){ await page.close(); return PLATE+' FILL '+log.join(' ')+' '+JSON.stringify(chk); }
+  // website worker: from here a case may exist in Merimen. phase_a.py reads this file on a re-run and never submits twice blind.
+  if(process.env.MRM_WORKER==='1'&&process.env.BATCH_DIR){try{writeFileSync(process.env.BATCH_DIR+'/create_next_'+PLATE,new Date().toISOString());}catch(e){}}
   let clicked=false;
   try{ await page.locator('input[value*="Next"],button:has-text("Next")').first().click({force:true,timeout:4000}); clicked=true; }catch(e){}
   if(!clicked) await page.evaluate(()=>{try{SubmitEntry();}catch(e){}});

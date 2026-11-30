@@ -394,6 +394,50 @@ def test_live_phase_a_needs_the_report_saved_and_no_pink_fields(tmp_path):
         assert not run.ok and why in run.stops[-1]
 
 
+def test_a_run_cut_off_or_crashed_is_put_back_while_tries_are_left_then_is_a_stop(tmp_path):
+    """A worker restart kills the batch scripts (code -15); an empty page read makes a script raise. Neither waits for a person
+    while the job has tries left; an unclear create still does."""
+    for run_, why in ((mac_run.MacRun(phase="A", code=-15, stops=["phase_a.py ended with code -15"]), "restarted"),
+                      (mac_run.MacRun(phase="A", code=1, stops=["BNN6055: phase_a.py crashed: AttributeError: 'NoneType'"]), "crashed")):
+        d = FakeDriver()
+        d.attempts = 1
+        o = mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path / why), runner=lambda *a, **k: run_)
+        assert o.job_state == "requeue" and o.event.startswith("Phase A interrupted") and why in o.event and o.case_status is None
+        d.attempts = 3
+        o = mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path / why), runner=lambda *a, **k: run_)
+        assert o.job_state == "failed" and o.case_status == "waiting_user" and o.event.startswith("Phase A stopped")
+    unclear = mac_run.MacRun(phase="A", code=-15, stops=["STOP: BNN6055 not created again: an earlier submit of this batch did not report its result"])
+    d = FakeDriver()
+    d.attempts = 1
+    assert mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path / "u"), runner=lambda *a, **k: unclear).job_state == "failed"
+    stop = mac_run.MacRun(phase="A", code=0, stops=["BNN6055: Adjuster Report not saved (dsp_estmain ⛔)"])  # a real stop is never retried
+    assert mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path / "s"), runner=lambda *a, **k: stop).job_state == "failed"
+
+
+def test_phase_b_stops_writing_once_done_is_taken_back(tmp_path):
+    """The website cancels only a queued Phase B and counts on the running one to ask before each write (photos, plan, ticking)."""
+    for ask_no_at, ran in ((1, []), (2, ["phase_b.py"]), (3, ["phase_b.py"])):
+        (tmp_path / str(ask_no_at)).mkdir()
+        b, calls, asked = _batch(tmp_path / str(ask_no_at)), [], []
+
+        def runner(cmd, env, timeout):
+            calls.append(os.path.basename(cmd[1]))
+            return 0, B_OK
+
+        def guard():
+            asked.append(1)
+            return len(asked) < ask_no_at
+
+        planned = []
+        run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (planned.append(1), (True, "ok"))[1], runner=runner, guard=guard)
+        assert run.undone and not run.ok and not run.stops and calls == ran, (ask_no_at, calls)
+        assert bool(planned) == (ask_no_at == 3)  # the plan is only made while 完成 still stands; it is never ticked after
+    # a test run asks nobody (it writes nothing)
+    (tmp_path / "t").mkdir()
+    assert mac_run.phase_b(_batch(tmp_path / "t"), "BNN6055", planner=lambda *a, **k: (True, "ok"), test=True,
+                           runner=lambda c, e, t: (0, B_OK), guard=lambda: False).ok
+
+
 def test_live_phase_a_stops_when_merimen_has_no_manager_or_adjuster_of_that_name(tmp_path):
     """Owner 2026-11-30: a name typed on the Details page that Merimen's list does not have must stop the case, never be skipped."""
     b = _batch(tmp_path)
@@ -460,9 +504,15 @@ def test_phase_a_takes_only_the_worklist_row_new_since_its_own_submit(tmp_path, 
     assert pa.new_rows("BNN6055", rows) is None  # never submitted: an older open case of the plate is not ours
     json.dump(["111"], open(tmp_path / "create_submitted_BNN6055", "w"))
     assert pa.new_rows("BNN6055", rows) == []  # the submit made nothing
+    # cut off after Next was pressed (createpar2 leaves create_next_<P>): a case may exist with no adjuster yet, so a re-run must
+    # stop for a person and never submit again; cut off while the form was filled (no file): nothing was sent, a resubmit is safe
+    assert not pa.next_pressed("BNN6055")
+    open(tmp_path / "create_next_BNN6055", "w").write("x")
+    assert pa.next_pressed("BNN6055") and pa.new_rows("BNN6055", rows) == []
     assert pa.new_rows("BNN6055", pa.wl_rows("BNN6055 333 9003\n" + wl)) == ["333"]
     pa.submit_result("BNN6055", ["BNN6055: ws=clicked => dsp_clmreg caseid=? MSG=bad date", "VGL7278: x => dsp_x caseid=555"])
     assert pa.new_rows("BNN6055", rows) is None  # every try rejected: a case of the plate that shows up later is not ours
+    assert not pa.next_pressed("BNN6055")  # a clear rejection also clears the Next mark
     json.dump({"before": ["111"]}, open(tmp_path / "create_submitted_BNN6055", "w"))
     pa.submit_result("BNN6055", ["BNN6055: ws=clicked => dsp_clmreg caseid=? MSG=bad", "BNN6055: retry => dsp_estmain caseid=444"])
     assert pa.new_rows("BNN6055", pa.wl_rows("BNN6055 333 9003\n" + wl)) == ["444"]  # the printed id, not any new row
