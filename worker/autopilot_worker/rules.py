@@ -39,6 +39,11 @@ def _sha(d: str, runner) -> str:
         return ""
 
 
+def sha(*, env=None, runner=subprocess.run) -> str:
+    """The commit the checkout is on now ("" when unknown)."""
+    return _sha(root(env), runner)
+
+
 def _tail(r) -> str:
     t = ((r.stderr or "") + (r.stdout or "")).strip().splitlines()
     return t[-1][:160] if t else f"exit {r.returncode}"

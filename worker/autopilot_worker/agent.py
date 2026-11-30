@@ -40,6 +40,10 @@ DENY = [
     "Read(**/.env)", "Read(**/.env.*)", "Bash(printenv*)", "Bash(env)", "Bash(env *)",
     "Read(**/session_*.txt)", "Edit(**/session_*.txt)", "Write(**/session_*.txt)", "Read(//proc/**)",
     "Read(~/.config/gh/**)", "Read(**/.git-credentials)", "Read(**/.netrc)",
+    # egm r3: the logged-in Chrome profiles (cookie and login stores), the CLI's own login, SSH keys, the worker's env file
+    "Read(**/Cookies)", "Read(**/Cookies-journal)", "Read(**/Login Data)", "Read(**/Login Data-journal)", "Read(**/Local State)",
+    "Read(~/.config/google-chrome/**)", "Read(~/.config/chromium/**)", "Read(~/.claude/.credentials.json)", "Read(~/.ssh/**)",
+    "Read(//etc/mrm-worker.env)", "Read(**/*.env)",
 ]
 
 

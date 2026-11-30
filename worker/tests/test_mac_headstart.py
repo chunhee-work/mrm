@@ -91,3 +91,31 @@ def test_off_switch(tmp_path, monkeypatch):
     b, _ = _case(tmp_path, monkeypatch)
     monkeypatch.setenv("WORKER_HEADSTART", "off")
     assert not hs.start(b, "ABC1", popen=lambda *a, **k: _P())
+
+
+def test_rules_moved_since_the_head_start_means_a_full_plan(tmp_path, monkeypatch):
+    """The head start runs outside the host lock: when another job's pull moved the rules meanwhile, Phase B plans in full on its
+    own commit, so one case never mixes two commits (egm r3)."""
+    from autopilot_worker import rules
+
+    b, _ = _case(tmp_path, monkeypatch)
+    monkeypatch.setattr(rules, "sha", lambda **k: "aaaa")
+    _ready(b, {"CP": ["1@1"]})
+    monkeypatch.setattr(rules, "sha", lambda **k: "bbbb")
+
+    class R:
+        returncode, stdout, stderr = 0, "full", ""
+
+    def run(cmd, **k):
+        _w(mac_plan.plan_path("ABC1"), {"CP": []})
+        return R()
+    ok, note = hs.plan(b, "ABC1", runner=run, wait=0)
+    assert ok and "rules moved since the head start (aaaa -> bbbb)" in note
+
+
+def test_the_head_start_cost_is_on_the_phase_b_line(tmp_path, monkeypatch):
+    b, _ = _case(tmp_path, monkeypatch)
+    _ready(b, {"CP": ["1@1"]})
+    _w(os.path.join(b, "headstart_done_ABC1.json"), {"ok": True, "note": "plan written (agent cost US$0.84)"})
+    ok, note = hs.plan(b, "ABC1", runner=lambda *a, **k: (_ for _ in ()).throw(AssertionError("no agent run")))
+    assert ok and note.endswith("(agent cost US$0.84)")

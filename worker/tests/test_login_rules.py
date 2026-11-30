@@ -198,3 +198,32 @@ def test_owner_busy_read_before_the_migration_is_nobody():
     repo = PgRepo.__new__(PgRepo)
     repo.db = DB()
     assert repo.owner_busy_orgs() == set()
+
+
+def test_a_push_out_with_no_job_waiting_still_holds_and_the_last_login_survives_a_restart():
+    """egm r3: the push-out check runs before the job check, and our last working login is kept in the hold file."""
+    t = [10_000.0]
+    mails = []
+    cfg = SimpleNamespace(mailer=lambda to, subj, html: mails.append(subj))
+    loop.RELOGIN_OK["o1"] = t[0] - 60
+    loop._kick_loaded[0] = True
+    loop._kick_save(t[0])
+    loop.RELOGIN_OK.clear()
+    loop._kick_loaded[0] = False  # a new process: the login of a minute ago is read back
+    assert loop._relogin_wanted(cfg, _Repo(set()), [("o1", 9222)], lambda: t[0]) == []  # no job, but the push-out is seen
+    assert loop.KICKED_UNTIL["o1"] > t[0] and len(mails) == 1
+
+
+def test_the_save_time_check_waits_out_a_push_out_hold():
+    from autopilot_worker.config import Config
+
+    seen = []
+
+    class R:
+        def claim_verify(self, skip=()):
+            seen.append(tuple(skip))
+            return None
+    loop._kick_loaded[0] = True
+    loop.KICKED_UNTIL["o1"] = 1e9
+    loop.verify_once(Config.from_env({"MERIMEN_LOGIN": "on"}), R(), None, b"k", now=lambda: 100.0)
+    assert seen == [("o1",)]

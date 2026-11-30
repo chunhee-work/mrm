@@ -22,7 +22,7 @@ import subprocess
 import sys
 import time
 
-from . import mac_plan
+from . import mac_plan, rules
 
 
 def enabled() -> bool:
@@ -82,8 +82,8 @@ def start(batch: str, plate: str, *, popen=subprocess.Popen) -> bool:
     log = open(_p(batch, "log", plate, "txt"), "w")
     proc = popen([sys.executable, "-m", "autopilot_worker.mac_headstart", batch, plate], stdout=log, stderr=subprocess.STDOUT,
                  cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), start_new_session=True)
-    with open(_p(batch, "pid", plate), "w") as f:
-        json.dump({"pid": proc.pid, "at": time.time()}, f)
+    with open(_p(batch, "pid", plate), "w") as f:  # the rules commit it plans on: Phase B re-plans in full when it moved since
+        json.dump({"pid": proc.pid, "at": time.time(), "rules": rules.sha()}, f)
     return True
 
 
@@ -126,23 +126,36 @@ def plan(batch: str, plate: str, phase_b_out: str = "", *, test: bool = False, r
     if test or not enabled() or not os.path.exists(_p(batch, "snap", plate)):
         return mac_plan.plan(batch, plate, phase_b_out, test=test, runner=runner, now=now)
     limit = now() + (wait if wait is not None else int(os.environ.get("WORKER_PLANNER_TIMEOUT") or 900))
-    pid = (_load(_p(batch, "pid", plate), {}) or {}).get("pid")
+    meta = _load(_p(batch, "pid", plate), {}) or {}
+    pid = meta.get("pid")
     while pid and not os.path.exists(_p(batch, "done", plate)) and _alive(int(pid)) and now() < limit:
         sleep(5)
     done = _load(_p(batch, "done", plate), {}) or {}
     if not done.get("ok") or not os.path.exists(_p(batch, "plan", plate)):
         return full("head start " + ("failed: " + str(done.get("note"))[:120] if done else "did not finish"))
+    # the head start runs outside the host lock: a pull for another job may have moved the rules while it planned
+    then, cur = str(meta.get("rules") or ""), rules.sha()
+    if not then or not cur or then != cur:
+        return full(f"rules moved since the head start ({then or '?'} -> {cur or '?'})")
     lines = changes(batch, plate) or []
     live = mac_plan.plan_path(plate)
     os.makedirs(os.path.dirname(live), exist_ok=True)
     shutil.copyfile(_p(batch, "plan", plate), live)
     if not lines:
         os.utime(live)
-        return True, "head-start plan used (no names changed after Phase A)"
+        return True, "head-start plan used (no names changed after Phase A)" + _cost(done)
     ok, note = mac_plan.plan(batch, plate, phase_b_out, runner=runner, now=now, out=live, text=revise_prompt(batch, plate, live, lines))
     if not ok:
         return full(f"REVISE failed: {note[:120]}")
-    return True, f"head-start plan revised for {len(lines)} changed names: {note}"
+    return True, f"head-start plan revised for {len(lines)} changed names: {note}" + _cost(done, "head start")
+
+
+def _cost(done: dict, label: str = "") -> str:
+    """The head start's own agent cost (its done file keeps the planner's note, which ends with it): shown on the Phase B line."""
+    import re
+
+    m = re.search(r"\(agent cost US\$[0-9.]+\)", str(done.get("note") or ""))
+    return f" ({label} {m.group(0)[1:-1]})" if m and label else (f" {m.group(0)}" if m else "")
 
 
 def _note(res: tuple[bool, str], why: str) -> tuple[bool, str]:

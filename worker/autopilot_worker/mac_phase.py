@@ -79,6 +79,7 @@ def _extras(driver, case: dict) -> dict:
 
 
 _odo_seen: dict[str, str] = {}
+_odo_cost: dict[str, str] = {}  # case id -> its odometer read's cost line, put on the Phase A timeline (egm r3: every agent cost shown)
 
 
 def _odo_by_claude(case: dict, fetch, *, runner=subprocess.run) -> str:
@@ -112,6 +113,8 @@ def _odo_by_claude(case: dict, fetch, *, runner=subprocess.run) -> str:
         from . import agent
 
         r = agent.run(ask, tools="Read", add_dirs=(d,), cwd=d, timeout=180, runner=runner)
+        if r.cost_usd is not None:
+            _odo_cost[str(case.get("id") or "")] = "Odometer photo read by Claude" + agent.cost_note(r)
         if r.code in (124, 127):
             return ""
     lines = r.text.strip().splitlines()
@@ -347,7 +350,8 @@ def phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runner
             driver.record(run.case_id, run.ext_id)
         except Exception:  # noqa: BLE001  (the outcome below stores the ids too)
             pass
-    common = dict(script_lines=[rules_line] + _lines(run), browser_minutes=_minutes(run), **ids)
+    odo = _odo_cost.pop(str(case.get("id") or ""), "")
+    common = dict(script_lines=[rules_line] + ([odo] if odo else []) + _lines(run), browser_minutes=_minutes(run), **ids)
     if run.logged_out:
         return _logged_out(run, "A", common)
     if (again := _cut_off(run, "A", driver, common)):

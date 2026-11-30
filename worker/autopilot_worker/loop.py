@@ -420,7 +420,9 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
     from .login_page import release_verify
 
     t = now()
-    skip = sorted(org for org, w in _verify_wait.items() if t < w["until"])
+    _kick_load(t)
+    # a push-out hold covers the save-time check too: it would log in while the owner works (egm r3)
+    skip = sorted({org for org, w in _verify_wait.items() if t < w["until"]} | {o for o, u in KICKED_UNTIL.items() if u > t})
     claimed = repo.claim_verify(skip=skip) if skip else repo.claim_verify()
     if not claimed:
         return
@@ -607,7 +609,8 @@ def _kick_save(t: float) -> None:
     try:
         wall = time.time()
         with open(_kick_file() + ".tmp", "w", encoding="utf-8") as f:
-            json.dump({"until": {o: wall + (u - t) for o, u in KICKED_UNTIL.items() if u > t}, "count": KICK_COUNT}, f)
+            json.dump({"until": {o: wall + (u - t) for o, u in KICKED_UNTIL.items() if u > t}, "count": KICK_COUNT,
+                       "ok": {o: wall + (u - t) for o, u in RELOGIN_OK.items()}}, f)
         os.replace(_kick_file() + ".tmp", _kick_file())
     except OSError:
         pass
@@ -625,6 +628,8 @@ def _kick_load(t: float) -> None:
                 KICKED_UNTIL.setdefault(str(o), t + float(w) - wall)
         for o, n in (d.get("count") or {}).items():
             KICK_COUNT.setdefault(str(o), int(n))
+        for o, w in (d.get("ok") or {}).items():  # our last working login: a push-out right after a restart is still seen
+            RELOGIN_OK.setdefault(str(o), t + float(w) - wall)
     except (OSError, ValueError, TypeError, AttributeError):
         pass
 
@@ -643,10 +648,8 @@ def _relogin_wanted(cfg, repo, want: list, now) -> list:
         return []
     kept = []
     for org, port in want:
-        if need is not None and org not in need:
-            note(org, "relogin_no_job", now)
-            continue
         if org in owner_busy:
+            RELOGIN_OK.pop(org, None)  # a logout while the switch is on is the owner's own login, not a push-out to hold for
             note(org, "relogin_owner_busy", now)
             continue
         t = now()
@@ -654,6 +657,7 @@ def _relogin_wanted(cfg, repo, want: list, now) -> list:
         if KICKED_UNTIL.get(org, 0.0) > t:
             note(org, "relogin_kicked_wait", now)
             continue
+        # the push-out check comes before the job check: a push-out while no job waits still starts a hold (egm r3)
         ok_at = RELOGIN_OK.get(org)
         if ok_at is not None and t - ok_at < KICK_WINDOW and org not in KICKED_UNTIL:
             n = KICK_COUNT.get(org, 0) + 1
@@ -667,6 +671,9 @@ def _relogin_wanted(cfg, repo, want: list, now) -> list:
             continue
         if ok_at is not None and t - ok_at >= KICK_WINDOW and KICK_COUNT.pop(org, None) is not None:
             _kick_save(t)  # our last login lasted: the run of kicks is over
+        if need is not None and org not in need:
+            note(org, "relogin_no_job", now)
+            continue
         KICKED_UNTIL.pop(org, None)  # the hold ended: one more login may go (and a new kick after it holds again)
         kept.append((org, port))
     return kept
@@ -835,6 +842,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
                 _lift(org)
                 with SESSION_LOCK:
                     RELOGIN_OK[org] = now()
+                _kick_save(now())  # kept across a restart, so a push-out right after one is still seen
             # short waits, nothing typed: no hold. `cred` (the saved login is not ok, or could not be read) holds: a held org that still
             # meets the login form books the usual re-login, so a passing read error only costs one more booking, and one that works lifts it
             elif got not in (None, "pending", "db_error", "cooldown", "put_back"):
