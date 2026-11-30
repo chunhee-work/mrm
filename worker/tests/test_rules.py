@@ -95,6 +95,21 @@ def test_force_sync_and_a_dirty_checkout_stops(tmp_path):
     assert [f for c, f in seen if c[0] == "bash"] == ["1"]  # FORCE=1: the checkout is the one source
 
 
+def test_a_checkout_that_cannot_be_checked_stops(tmp_path):
+    """egm r7: a failing git status is not taken as a clean checkout; nothing is pulled or synced."""
+    d = _checkout(tmp_path)
+    seen = []
+
+    def run(cmd, **k):
+        seen.append(cmd)
+        if "status" in cmd:
+            return _R(128, "", "fatal: detected dubious ownership")
+        return _R(0, "c0ffee\n" if "rev-parse" in cmd else "")
+    with pytest.raises(rules.RulesMissing, match="could not be checked"):
+        rules.refresh(env={"RULES_DIR": str(d)}, runner=run)
+    assert not [c for c in seen if c[0] == "bash" or "pull" in c]
+
+
 def test_a_rules_dir_that_is_not_a_checkout_stops(tmp_path):
     with pytest.raises(rules.RulesMissing):
         rules.refresh(env={"RULES_DIR": str(tmp_path / "nope")}, runner=lambda c, **k: _R())

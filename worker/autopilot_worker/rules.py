@@ -69,12 +69,15 @@ def _refresh(d: str, runner) -> str:
     notes = []
     try:
         r = runner(["git", "-C", d, "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True, timeout=20)
-        if r.returncode == 0 and (r.stdout or "").strip():
-            # egm r5: the commit on the timeline would not say what ran; the checkout is read-only by design, so a person looks
-            raise RulesMissing("the rules checkout has local changes, so its commit would not say what ran. "
-                               f"Rules: {_sha(d, runner) or '?'} (the checkout has local changes)")
-    except (OSError, subprocess.SubprocessError):
-        pass
+        bad = None if r.returncode == 0 else f"git status failed: {_tail(r)}"
+    except (OSError, subprocess.SubprocessError) as x:
+        r, bad = None, f"git status failed: {type(x).__name__}"
+    if bad:  # egm r7: a checkout that cannot be checked is not taken as clean
+        raise RulesMissing(f"the rules checkout could not be checked for local changes. Rules: {_sha(d, runner) or '?'} ({bad})")
+    if (r.stdout or "").strip():
+        # egm r5: the commit on the timeline would not say what ran; the checkout is read-only by design, so a person looks
+        raise RulesMissing("the rules checkout has local changes, so its commit would not say what ran. "
+                           f"Rules: {_sha(d, runner) or '?'} (the checkout has local changes)")
     try:
         r = runner(["git", "-C", d, "pull", "--ff-only", "-q"], capture_output=True, text=True, timeout=120)
         if r.returncode != 0:
