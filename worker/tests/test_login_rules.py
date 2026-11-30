@@ -52,15 +52,19 @@ def test_a_logout_long_after_our_login_is_an_idle_drop():
 def test_stuck_job_mails_once_and_billing_once_a_day():
     from autopilot_worker import agent, alerts
 
-    alerts._stuck_mailed.clear()
-    alerts._billing_mailed[0] = 0.0
     mails = []
 
+    from autopilot_worker import progress
+
     class R(_Repo):
-        def stuck_jobs(self, m):
-            return [{"id": 7, "org_id": "o1", "plate": "ABC1", "step": "phase_a"}]
+        def owner_email(self, org):
+            return "o@x"
+    progress.start(7, org_id="o1", plate="ABC1", step="phase_a", clock=lambda: 0.0)
     cfg = SimpleNamespace(mailer=lambda to, subj, html: mails.append(subj))
     r = R({"o1"})
+    progress.tick(7)  # a script line: alive
+    assert alerts.check(cfg, r, now=lambda: 1e6) == []
+    progress._JOBS[7]["last"] -= 16 * 60  # then nothing for 16 minutes
     assert alerts.check(cfg, r, now=lambda: 1e6) == ["stuck:7"]
     assert alerts.check(cfg, r, now=lambda: 1e6) == []
     agent.BILLING_SEEN[0] = 1e6
@@ -71,6 +75,23 @@ def test_stuck_job_mails_once_and_billing_once_a_day():
     finally:
         agent.BILLING_SEEN[0] = 0.0
     assert len(mails) == 3 and "ABC1" in mails[0]
+    assert alerts.check(cfg, r, now=lambda: 1e6 + 90001) == []  # a restart reads what was sent from the state file
+    progress.clear()
+
+
+def test_alerts_go_to_the_fixed_address_and_wait_when_nobody_to_tell(monkeypatch):
+    from autopilot_worker import agent, alerts
+
+    mails = []
+    cfg = SimpleNamespace(mailer=lambda to, subj, html: mails.append(to))
+    agent.BILLING_SEEN[0] = 1e6
+    try:
+        monkeypatch.delenv("WORKER_ALERT_EMAIL", raising=False)
+        assert alerts.check(cfg, _Repo(set()), now=lambda: 1e6) == []  # no org with Merimen work, no fixed address: try later
+        monkeypatch.setenv("WORKER_ALERT_EMAIL", "owner@example.com")
+        assert alerts.check(cfg, _Repo(set()), now=lambda: 1e6 + 5) == ["billing"] and mails == ["owner@example.com"]
+    finally:
+        agent.BILLING_SEEN[0] = 0.0
 
 
 def test_agent_retries_overload_but_not_billing():
@@ -89,3 +110,31 @@ def test_agent_retries_overload_but_not_billing():
     r = agent.run("x", tools="Read", runner=lambda *a, **k: P(1, "Credit balance is too low"), sleep=waits.append)
     assert r.code == 1 and agent.BILLING_SEEN[0] > 0 and waits == [30, 90]
     agent.BILLING_SEEN[0] = 0.0
+
+
+def test_a_kick_hold_survives_a_restart():
+    t = [5_000.0]
+    loop.RELOGIN_OK["o1"] = t[0] - 60
+    assert loop._relogin_wanted(SimpleNamespace(), _Repo({"o1"}), [("o1", 9222)], lambda: t[0]) == []
+    loop.KICKED_UNTIL.clear()
+    loop.RELOGIN_OK.clear()
+    loop._kick_loaded[0] = False  # a new process
+    t[0] = 100.0  # its own clock starts again
+    assert loop._relogin_wanted(SimpleNamespace(), _Repo({"o1"}), [("o1", 9222)], lambda: t[0]) == []
+    assert 100.0 + 29 * 60 < loop.KICKED_UNTIL["o1"] <= 100.0 + 30 * 60
+
+
+def test_three_failed_pulls_mail_once_until_a_pull_works(monkeypatch):
+    from autopilot_worker import alerts, rules
+
+    mails = []
+    cfg = SimpleNamespace(mailer=lambda to, subj, html: mails.append(subj))
+    monkeypatch.setenv("WORKER_ALERT_EMAIL", "owner@example.com")
+    rules.PULL_STATE["fails"] = 2
+    assert alerts.check(cfg, _Repo(set())) == []
+    rules.PULL_STATE["fails"] = 3
+    assert alerts.check(cfg, _Repo(set())) == ["pull"]
+    rules.PULL_STATE["fails"] = 4
+    assert alerts.check(cfg, _Repo(set())) == []
+    rules._mark(True)
+    assert alerts.check(cfg, _Repo(set())) == ["pull_ok"] and len(mails) == 1

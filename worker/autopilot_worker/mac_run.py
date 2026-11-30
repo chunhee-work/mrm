@@ -18,12 +18,13 @@ import os
 import re
 import shutil
 import signal
+import threading
 import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
 
-from . import rules
+from . import progress, rules
 
 REPO = rules.REPO
 
@@ -33,7 +34,8 @@ START_GAP = 0.5  # owner 2026-11-30: 6 scripts started in the same instant logge
 
 def _gap(*, clock=time.time, sleep=time.sleep, gap: float = START_GAP) -> None:
     """Wait until START_GAP has passed since the last batch-script start on this host (every worker process and slot shares one
-    lock file), then mark this start. tools/batch/mrm.run() spaces the .mjs scripts inside a batch the same way."""
+    lock file), then mark this start. This spaces the worker's own starts of phase_a.py / phase_b.py / apply_plan.py / finish.py
+only: the .mjs starts inside a batch are spaced by tools/batch/mrm.py itself (the rules repo's _stagger)."""
     import fcntl
     import tempfile
 
@@ -118,18 +120,31 @@ def _run(cmd: list[str], env: dict, timeout: int, cwd: str | None = None) -> tup
     """The script in its own process group: on a timeout the node scripts it started are stopped too (a create left running
     could still submit after the job ended)."""
     _gap()
+    job = progress.current()
+    progress.tick(job)
     p = subprocess.Popen(cmd, cwd=cwd or rules.root(), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
     RUNNING.add(p.pid)
+    out: list[str] = []
+
+    def pump():  # every printed line is a sign of life for the stuck-job alert (progress.py)
+        for line in p.stdout:
+            out.append(line)
+            progress.tick(job)
+
+    t = threading.Thread(target=pump, daemon=True)
+    t.start()
     try:
-        out, _ = p.communicate(timeout=timeout)
-        return p.returncode, out or ""
+        p.wait(timeout=timeout)
+        t.join(30)
+        return p.returncode, "".join(out)
     except subprocess.TimeoutExpired:
         try:
             os.killpg(p.pid, signal.SIGKILL)
         except OSError:
             pass
-        out, _ = p.communicate()
-        return 124, (out or "") + f"\nSTOP: {os.path.basename(cmd[1])} ran over {timeout} s"
+        p.wait()
+        t.join(30)
+        return 124, "".join(out) + f"\nSTOP: {os.path.basename(cmd[1])} ran over {timeout} s"
     finally:
         RUNNING.discard(p.pid)
 

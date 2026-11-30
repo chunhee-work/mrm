@@ -51,3 +51,19 @@ def test_guard_hook_exit_codes(tmp_path):
     r = run("cat session_base.txt")
     assert r.returncode == 2 and "Blocked on the worker" in r.stderr
     assert run("ls").returncode == 0
+
+
+def test_agent_gets_no_worker_keys_and_cannot_edit_the_rules(monkeypatch, tmp_path):
+    e = agent.agent_env({"PATH": "/bin", "HOME": "/h", "ANTHROPIC_API_KEY": "a", "MERIMEN_CRED_KEY": "m", "DATABASE_URL": "d",
+                         "PGPASSWORD": "p", "BLOB_READ_WRITE_TOKEN": "b", "RESEND_API_KEY": "r", "GH_TOKEN": "g", "WORKER_AGENT_MODEL": "x"})
+    assert set(e) == {"PATH", "HOME", "ANTHROPIC_API_KEY", "WORKER_AGENT_MODEL"}
+    seen = {}
+
+    def runner(cmd, **k):
+        seen.update(k)
+        return subprocess.CompletedProcess(cmd, 0, json.dumps({"result": "ok"}), "")
+    monkeypatch.setenv("MERIMEN_CRED_KEY", "m")
+    agent.run("x", tools="Read", runner=runner)
+    assert "MERIMEN_CRED_KEY" not in seen["env"]
+    d = agent.deny(str(tmp_path))
+    assert f"Write(/{tmp_path}/**)" in d and f"Edit(/{tmp_path}/**)" in d and any(x.endswith("/mrm-bot/*.mjs)") for x in d)

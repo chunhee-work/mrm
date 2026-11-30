@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -10,7 +11,7 @@ import time
 import traceback
 from dataclasses import replace
 
-from . import case_guard, login_seen
+from . import case_guard, login_seen, progress
 from .cdp_client import page_block
 from .chrome import chrome_argv, chrome_running, clear_login_notice, login_notice, next_status, profile_dir
 from .config import Config, account_for
@@ -590,6 +591,38 @@ TRIED = ("ok", "session_live", "put_back", "unclear", "unclear_stop", "bad_crede
 KICK_WINDOW = 20 * 60.0
 KICK_HOLD = 30 * 60.0
 KICKED_UNTIL: dict[str, float] = {}
+_kick_loaded = [False]
+
+
+def _kick_file() -> str:
+    import tempfile
+
+    return os.path.join(os.environ.get("WORKER_LOCK_DIR") or tempfile.gettempdir(), f"mrm-kicked-{os.getuid()}.json")
+
+
+def _kick_save(t: float) -> None:
+    """The holds survive a restart (systemd Restart=always): kept as wall-clock times in a small file."""
+    try:
+        wall = time.time()
+        with open(_kick_file() + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({o: wall + (u - t) for o, u in KICKED_UNTIL.items() if u > t}, f)
+        os.replace(_kick_file() + ".tmp", _kick_file())
+    except OSError:
+        pass
+
+
+def _kick_load(t: float) -> None:
+    if _kick_loaded[0]:
+        return
+    _kick_loaded[0] = True
+    try:
+        d = json.load(open(_kick_file(), encoding="utf-8"))
+        wall = time.time()
+        for o, w in d.items():
+            if float(w) > wall:
+                KICKED_UNTIL.setdefault(str(o), t + float(w) - wall)
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
 
 
 def _relogin_wanted(cfg, repo, want: list, now) -> list:
@@ -605,12 +638,14 @@ def _relogin_wanted(cfg, repo, want: list, now) -> list:
             note(org, "relogin_no_job", now)
             continue
         t = now()
+        _kick_load(t)
         if KICKED_UNTIL.get(org, 0.0) > t:
             note(org, "relogin_kicked_wait", now)
             continue
         ok_at = RELOGIN_OK.get(org)
         if ok_at is not None and t - ok_at < KICK_WINDOW and org not in KICKED_UNTIL:
             KICKED_UNTIL[org] = t + KICK_HOLD
+            _kick_save(t)
             note(org, "relogin_kicked", now)
             _kicked_mail(cfg, repo, org)
             continue
@@ -895,6 +930,7 @@ def run_job(cfg: Config, repo: PgRepo, job: dict, *, inspect, namer, driver: Dri
     keeper = LeaseKeeper(repo, job["id"], cfg.worker_id, cfg.lease_seconds, cfg.hf_repo, step=job["step"],
                          warn_after=getattr(cfg, "job_max_seconds", None))  # from here: the downloads take time too
     keeper.__enter__()
+    progress.start(job["id"], org_id=str((case or {}).get("org_id") or ""), plate=str((case or {}).get("plate") or ""), step=job["step"])
     try:
         try:
             # Only the photo model reads files from this machine. (Intake used to download every case PDF here and nothing read them:
@@ -977,6 +1013,7 @@ def run_job(cfg: Config, repo: PgRepo, job: dict, *, inspect, namer, driver: Dri
     finally:
         case_guard.stop()
         keeper.__exit__(None, None, None)
+        progress.end(job["id"])
         if forget_files:  # the job is over, done or failed: its own downloaded files leave this machine
             try:
                 forget_files(job["case_id"], job["id"])

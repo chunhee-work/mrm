@@ -7,7 +7,8 @@ with the model named, the rules checkout as its folder, and a safety list it can
 
 Every run gets --settings with a deny list (relogin / login.mjs, dsp_docmanage / act_docinfo / dsp_getfile URLs, session_base.txt,
 .env files) and a PreToolUse hook (agent_guard.py) that blocks a Bash command that would print a session, a key or the
-environment. --permission-mode acceptEdits, never bypassPermissions. The key lives only in the worker's environment.
+environment, plus no edits inside the rules checkout or ~/mrm-bot scripts. --permission-mode acceptEdits, never bypassPermissions.
+The agent's environment has the worker's own keys removed (agent_env): only the CLI's own login stays.
 --output-format json, so the cost of each run can go on the case timeline."""
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import threading
 from dataclasses import dataclass
 
 from . import rules
@@ -36,6 +38,8 @@ DENY = [
     "Bash(*dsp_docmanage*)", "Bash(*act_docinfo*)", "Bash(*dsp_getfile*)",
     "Read(**/session_base.txt)", "Edit(**/session_base.txt)", "Write(**/session_base.txt)",
     "Read(**/.env)", "Read(**/.env.*)", "Bash(printenv*)", "Bash(env)", "Bash(env *)",
+    "Read(**/session_*.txt)", "Edit(**/session_*.txt)", "Write(**/session_*.txt)", "Read(//proc/**)",
+    "Read(~/.config/gh/**)", "Read(**/.git-credentials)", "Read(**/.netrc)",
 ]
 
 
@@ -43,8 +47,33 @@ def model(env=None) -> str:
     return (env if env is not None else os.environ).get("WORKER_AGENT_MODEL") or MODEL
 
 
+def _abs(p: str) -> str:
+    """Claude Code permission rules take an absolute path as //abs/path."""
+    return "/" + os.path.abspath(p)
+
+
+def deny(root: str | None = None) -> list[str]:
+    """DENY plus: no edits inside the rules checkout or to the owner's Merimen scripts (an agent that rewrote tools/x.py could then
+    run it with its allowed Bash; it would also block the next git pull)."""
+    r = _abs(root or rules.root())
+    bot = _abs(os.path.expanduser("~/mrm-bot"))
+    return DENY + [f"Edit({r}/**)", f"Write({r}/**)", f"Edit({bot}/*.mjs)", f"Write({bot}/*.mjs)",
+                   f"Edit({bot}/*.py)", f"Write({bot}/*.py)"]
+
+
+# Environment names the agent never gets (the worker's own keys: Merimen login key, database, mail, blob, GitHub ...). The CLI's own
+# login (ANTHROPIC_API_KEY / CLAUDE_CODE_OAUTH_TOKEN / ANTHROPIC_AUTH_TOKEN) stays, or it could not start.
+_SECRET = re.compile(r"KEY|SECRET|TOKEN|PASS|CRED|COOKIE|DATABASE|^PG|DSN|SESSION|AUTH", re.I)
+_KEEP = {"ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN"}
+
+
+def agent_env(env=None) -> dict:
+    e = env if env is not None else os.environ
+    return {k: v for k, v in e.items() if k in _KEEP or not _SECRET.search(k)}
+
+
 def settings() -> dict:
-    return {"permissions": {"deny": DENY},
+    return {"permissions": {"deny": deny()},
             "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": f"{shlex.quote(sys.executable)} {shlex.quote(GUARD)}"}]}]}}
 
 
@@ -103,13 +132,28 @@ def run(task: str, *, tools: str, add_dirs=(), cwd: str | None = None, timeout: 
         sleep=time.sleep) -> Result:
     """Run the agent. A missing CLI or a time-out comes back as a Result with a plain reason (code 127 / 124). An overloaded or
     rate-limited API is tried again after RETRY_WAITS; an empty account is marked for the owner's alert."""
+    from . import progress
+
     for wait in (*RETRY_WAITS, None):
+        progress.tick()
+        alive = threading.Event()
+
+        def beat():  # a run can take minutes with no output: a sign of life each minute; a hung CLI ends at `timeout`
+            while not alive.wait(60):
+                progress.tick(job)
+        job = progress.current()
+        threading.Thread(target=beat, daemon=True).start()
         try:
-            r = runner(cmd(task, tools=tools, add_dirs=add_dirs), cwd=cwd or rules.root(), capture_output=True, text=True, timeout=timeout)
+            r = runner(cmd(task, tools=tools, add_dirs=add_dirs), cwd=cwd or rules.root(), capture_output=True, text=True, timeout=timeout,
+                       env=agent_env())
         except FileNotFoundError:
+            alive.set()
             return Result(127, "", None, "the Claude Code CLI (claude) is not installed on the worker host")
         except subprocess.TimeoutExpired:
+            alive.set()
             return Result(124, "", None, "the agent ran over its time")
+        alive.set()
+        progress.tick()
         res = parse(r.returncode, getattr(r, "stdout", "") or "", getattr(r, "stderr", "") or "")
         if res.code == 0:
             return res

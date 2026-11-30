@@ -5,7 +5,8 @@ import re
 import sys
 
 BLOCK = [
-    (re.compile(r"session_base", re.I), "reads the Merimen session"),
+    (re.compile(r"session_\w*\.txt|session_base", re.I), "reads a Merimen session"),
+    (re.compile(r"\.config/gh\b|hosts\.yml", re.I), "reads the GitHub login"),
     (re.compile(r"\b(relogin\w*|login)\.mjs\b", re.I), "logs in to Merimen (only the worker's own login does that)"),
     (re.compile(r"dsp_docmanage|act_docinfo|dsp_getfile", re.I), "opens a Merimen URL that logs the session out"),
     (re.compile(r"(^|[;&|(`]\s*)(printenv|env|set|export\s+-p|declare\s+-x)\s*($|[;&|)`>])"), "prints the environment"),

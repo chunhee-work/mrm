@@ -16,6 +16,7 @@ def _checkout(tmp_path):
     d = tmp_path / "rules"
     (d / "tools" / "mrm-bot").mkdir(parents=True)
     (d / "tools" / "step2").mkdir(parents=True)
+    (d / ".git").mkdir()
     (d / "CLAUDE.md").write_text("rules")
     (d / "tools" / "mrm-bot" / "sync.sh").write_text("")
     (d / "tools" / "step2" / "brief.md").write_text("brief at /Users/chunhee/Documents/VS Code/gacha-smm-playbook/mrm")
@@ -36,8 +37,8 @@ def test_pull_sync_and_sha_in_that_order(tmp_path):
         seen.append(cmd)
         return _R(0, "f00dfeed1234\n" if "rev-parse" in cmd else "")
     assert rules.refresh(env={"RULES_DIR": str(d)}, runner=run) == "Rules: f00dfeed1234"
-    assert seen[0][-3:] == ["pull", "--ff-only", "-q"] and seen[1] == ["bash", str(d / "tools" / "mrm-bot" / "sync.sh"), "install"]
-    assert "rev-parse" in seen[2]
+    assert "status" in seen[0] and seen[1][-3:] == ["pull", "--ff-only", "-q"]
+    assert seen[2] == ["bash", str(d / "tools" / "mrm-bot" / "sync.sh"), "install"] and "rev-parse" in seen[3]
 
 
 def test_a_failed_pull_keeps_the_last_commit_and_says_so(tmp_path):
@@ -53,9 +54,29 @@ def test_a_failed_pull_keeps_the_last_commit_and_says_so(tmp_path):
     assert line.startswith("Rules: aaa (pull failed, kept the last commit: fatal: unable to access; sync.sh install failed")
 
 
+def test_force_sync_and_skipped_or_dirty_are_named(tmp_path):
+    d = _checkout(tmp_path)
+    seen = []
+
+    def run(cmd, **k):
+        seen.append((cmd, (k.get("env") or {}).get("FORCE")))
+        if "rev-parse" in cmd:
+            return _R(0, "c0ffee\n")
+        if "status" in cmd:
+            return _R(0, " M tools/batch/mrm.py\n")
+        return _R(0, "SKIPPED rows.mjs: the live copy differs" if cmd[0] == "bash" else "")
+    line = rules.refresh(env={"RULES_DIR": str(d)}, runner=run)
+    assert line == "Rules: c0ffee (the checkout has local changes; sync.sh skipped a script: ~/mrm-bot differs from the checkout)"
+    assert [f for c, f in seen if c[0] == "bash"] == ["1"]  # FORCE=1: the checkout is the one source
+
+
 def test_a_rules_dir_that_is_not_a_checkout_stops(tmp_path):
     with pytest.raises(rules.RulesMissing):
         rules.refresh(env={"RULES_DIR": str(tmp_path / "nope")}, runner=lambda c, **k: _R())
+    d = _checkout(tmp_path)
+    (d / ".git").rmdir()
+    with pytest.raises(rules.RulesMissing):  # a plain copy is not a checkout: it could never be pulled
+        rules.refresh(env={"RULES_DIR": str(d)}, runner=lambda c, **k: _R())
 
 
 def test_scripts_and_brief_come_from_the_rules_checkout(tmp_path, monkeypatch):

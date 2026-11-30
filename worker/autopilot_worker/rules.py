@@ -5,11 +5,12 @@ RULES_DIR = a read-only clone of the owner's rules repo (CLAUDE.md, playbook/, m
 /opt/mrm-rules. Before every Phase A / Phase B job refresh() runs `git pull --ff-only` there and `bash tools/mrm-bot/sync.sh install`
 (the .mjs scripts run from ~/mrm-bot), and the commit the job ran on goes on the case timeline.
 RULES_DIR unset = this repo (the website repo's own copy of the scripts), as before: nothing changes until the host has the clone.
-A pull that fails (network) keeps the checkout as it is and says so on the timeline; a RULES_DIR that is not there stops the job."""
+A pull that fails (network) keeps the checkout as it is and says so on the timeline (and the owner is mailed after 3 in a row);
+a RULES_DIR that is not a git checkout stops the job. refresh() runs inside the host's one script-run lock, so one job never mixes
+two commits."""
 
 from __future__ import annotations
 
-import fcntl
 import os
 import subprocess
 import tempfile
@@ -44,20 +45,28 @@ def _tail(r) -> str:
 
 
 def refresh(*, env=None, runner=subprocess.run) -> str:
-    """Bring the rules checkout up to date before a job. -> one timeline line naming the commit. Raises RulesMissing."""
+    """Bring the rules checkout up to date before a job. -> one timeline line naming the commit. Raises RulesMissing.
+    The caller holds the host's one script-run lock (mac_phase._HostLock), so no script runs while the checkout changes and a job
+    never mixes two commits."""
     e = env if env is not None else os.environ
     d = root(e)
     if not e.get("RULES_DIR"):
         return f"Rules: website repo copy {_sha(d, runner) or '?'} (RULES_DIR not set)"
-    if not os.path.isfile(os.path.join(d, "CLAUDE.md")) or not os.path.isdir(os.path.join(d, "tools")):
-        raise RulesMissing(f"RULES_DIR {d} is not a rules checkout (no CLAUDE.md / tools)")
-    with open(os.path.join(tempfile.gettempdir(), "mrm-rules.lock"), "w") as lk:  # two jobs at once: one pull at a time
-        fcntl.flock(lk, fcntl.LOCK_EX)
-        return _refresh(d, runner)
+    if not all(os.path.exists(os.path.join(d, x)) for x in ("CLAUDE.md", "tools", ".git")):
+        raise RulesMissing(f"RULES_DIR {d} is not a rules checkout (no CLAUDE.md / tools / .git)")
+    return _refresh(d, runner)
 
 
 def _refresh(d: str, runner) -> str:
+    """Pull, then make ~/mrm-bot match the checkout (FORCE=1: the rules repo is the one source; a live file that differs is
+    replaced and kept as .bak). A checkout with local changes is reported (the pull would fail on it)."""
     notes = []
+    try:
+        r = runner(["git", "-C", d, "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True, timeout=20)
+        if r.returncode == 0 and (r.stdout or "").strip():
+            notes.append("the checkout has local changes")
+    except (OSError, subprocess.SubprocessError):
+        pass
     try:
         r = runner(["git", "-C", d, "pull", "--ff-only", "-q"], capture_output=True, text=True, timeout=120)
         if r.returncode != 0:
@@ -65,11 +74,30 @@ def _refresh(d: str, runner) -> str:
     except (OSError, subprocess.SubprocessError) as x:
         notes.append(f"pull failed, kept the last commit: {type(x).__name__}")
     sync = os.path.join(d, "tools", "mrm-bot", "sync.sh")
-    if os.path.isfile(sync):
+    if not os.path.isfile(sync):
+        notes.append("no tools/mrm-bot/sync.sh: ~/mrm-bot not updated")
+    else:
         try:
-            r = runner(["bash", sync, "install"], capture_output=True, text=True, timeout=120)
+            r = runner(["bash", sync, "install"], capture_output=True, text=True, timeout=300, env={**os.environ, "FORCE": "1"})
             if r.returncode != 0:
                 notes.append(f"sync.sh install failed: {_tail(r)}")
+            elif "SKIPPED" in (r.stdout or ""):
+                notes.append("sync.sh skipped a script: ~/mrm-bot differs from the checkout")
         except (OSError, subprocess.SubprocessError) as x:
             notes.append(f"sync.sh install failed: {type(x).__name__}")
+    _mark(not any(n.startswith("pull failed") for n in notes))
     return f"Rules: {_sha(d, runner) or '?'}" + (f" ({'; '.join(notes)})" if notes else "")
+
+
+# when the last pull worked / how many failed in a row since (alerts.py mails the owner after PULL_FAILS_ALERT)
+PULL_STATE = {"ok_at": 0.0, "fails": 0}
+PULL_FAILS_ALERT = 3
+
+
+def _mark(ok: bool) -> None:
+    import time
+
+    if ok:
+        PULL_STATE.update(ok_at=time.time(), fails=0)
+    else:
+        PULL_STATE["fails"] += 1

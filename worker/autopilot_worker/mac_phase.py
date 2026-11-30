@@ -305,11 +305,11 @@ def phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runner
     if not acc:
         return _no_account(case, "A")
     prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
-    try:
-        rules_line = rules.refresh()
-    except rules.RulesMissing as e:
-        return Outcome("failed", case_status="waiting_user", error="rules_missing", event=f"Phase A stopped. {e}"[:EVENT_MAX])
-    with _lock(acc):
+    with _lock(acc):  # the rules are pulled under the host's one script-run lock: no script runs while they change
+        try:
+            rules_line = rules.refresh()
+        except rules.RulesMissing as e:
+            return Outcome("failed", case_status="waiting_user", error="rules_missing", event=f"Phase A stopped. {e}"[:EVENT_MAX])
         run = runner(batch, _plate(case), account=acc, test=not writes, done=bool(case.get("photos_done_at")),
                      manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "")
     # a test run makes no case: an id it read (the worklist, an old ids.txt) is never stored as this case's
@@ -357,11 +357,11 @@ def phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runner
     if not acc:
         return _no_account(case, "B")
     prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
-    try:
-        rules_line = rules.refresh()
-    except rules.RulesMissing as e:
-        return Outcome("failed", case_status="waiting_user", error="rules_missing", event=f"Phase B stopped. {e}"[:EVENT_MAX])
-    with _lock(acc):
+    with _lock(acc):  # the rules are pulled under the host's one script-run lock: no script runs while they change
+        try:
+            rules_line = rules.refresh()
+        except rules.RulesMissing as e:
+            return Outcome("failed", case_status="waiting_user", error="rules_missing", event=f"Phase B stopped. {e}"[:EVENT_MAX])
         run = runner(batch, _plate(case), planner=planner, account=acc, test=not writes,
                      manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "")
     common = dict(script_lines=[rules_line] + _lines(run))
