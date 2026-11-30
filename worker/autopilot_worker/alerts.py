@@ -104,9 +104,10 @@ def check(cfg, repo, *, now=time.time) -> list[str]:
             continue
         if not _send(cfg, _owner_to(repo, j["org_id"] or None),
               f"{j.get('plate') or ''} 卡住超过 {STUCK_MIN} 分钟 / stuck for over {STUCK_MIN} minutes".strip(),
-              f"这个案子的「{j.get('step')}」已经 {STUCK_MIN} 分钟以上没有任何进度。worker 会按租约自动收回再试；如果一直这样，请看一下工作电脑。"
-              f" / This case's {j.get('step')} step has shown no progress for over {STUCK_MIN} minutes. The worker takes "
-              "it back and tries again when its lease ends; if it keeps happening, please check the worker computer."):
+              f"这个案子的「{j.get('step')}」已经 {STUCK_MIN} 分钟以上没有任何进度。这一步到了时间上限会被结束（读文件和规划 15 分钟，脚本 2 小时），期间其他案子要排队；如果一直这样，请看一下工作电脑或重启 worker。"
+              f" / This case's {j.get('step')} step has shown no progress for over {STUCK_MIN} minutes. It is ended at its time "
+              "limit (15 minutes for reading and planning, 2 hours for a script), and other cases wait meanwhile; if it keeps "
+              "happening, please check the worker computer or restart the worker."):
             continue
         st["stuck"].append(j["id"])
         done.append(f"stuck:{j['id']}")

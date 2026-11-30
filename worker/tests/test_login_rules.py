@@ -313,3 +313,25 @@ def test_the_real_mailer_says_when_a_mail_did_not_go(monkeypatch):
             return b"{}"
     monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=10: Ok())
     assert m._mail("a@example.invalid", "s", "h") is True
+
+
+def test_a_login_dropped_by_the_switch_stays_dropped_after_a_restart():
+    """egm r13: the switch drops our last login time on file too, so a restart does not count the next logout as a push-out."""
+    mails = []
+
+    class R(_Repo):
+        def owner_busy_orgs(self):
+            return self.busy
+    cfg = SimpleNamespace(mailer=lambda to, subj, html: mails.append(subj))
+    t = [10_000.0]
+    loop._kick_loaded[0] = True
+    loop.RELOGIN_OK["o1"] = t[0] - 60
+    loop._kick_save(t[0])  # our login a minute ago is on file
+    repo = R({"o1"})
+    repo.busy = {"o1"}
+    assert loop._relogin_wanted(cfg, repo, [("o1", 9222)], lambda: t[0]) == []
+    loop.RELOGIN_OK.clear()
+    loop._kick_loaded[0] = False  # a new process, switch now off, a logout seen
+    repo.busy = set()
+    assert loop._relogin_wanted(cfg, repo, [("o1", 9222)], lambda: t[0]) == [("o1", 9222)]
+    assert "o1" not in loop.KICKED_UNTIL and mails == []

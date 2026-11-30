@@ -653,7 +653,10 @@ def _relogin_wanted(cfg, repo, want: list, now) -> list:
     kept = []
     for org, port in want:
         if org in owner_busy:
-            RELOGIN_OK.pop(org, None)  # a logout while the switch is on is the owner's own login, not a push-out to hold for
+            t = now()
+            _kick_load(t)  # load first, so the save below keeps the holds already on file
+            if RELOGIN_OK.pop(org, None) is not None:  # a logout while the switch is on is the owner's own login, not a push-out
+                _kick_save(t)  # saved, so a restart does not bring the old login time back (egm r13)
             note(org, "relogin_owner_busy", now)
             continue
         t = now()
