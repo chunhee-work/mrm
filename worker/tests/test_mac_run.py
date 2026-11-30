@@ -556,6 +556,15 @@ def test_phase_a_takes_only_the_worklist_row_new_since_its_own_submit(tmp_path, 
     # the same claim uploaded twice: the other website case's open case of the plate is reported, so s3 stops instead of creating
     assert pa.sibling_cases("BNN6055", pa.wl_rows("BNN6055 333 9003\n" + wl)) == {"333": "c2"}
     assert pa.sibling_cases("BNN6055", rows) == {}
+    # the other website case pressed Next and its result is not known: its new row, or a case still on the way, is a sibling too
+    (other / "ids.txt").write_text("")
+    open(other / "create_next_BNN6055", "w").write("1")
+    json.dump({"before": ["111"]}, open(other / "create_submitted_BNN6055", "w"))
+    assert pa.sibling_cases("BNN6055", pa.wl_rows("BNN6055 333 9003\n" + wl)) == {"333": "c2"}
+    assert pa.sibling_cases("BNN6055", {}) == {"?": "c2"}
+    os.remove(other / "create_next_BNN6055")
+    (other / "ids.txt").write_text("BNN6055 333 9003\n")
+    json.dump({"before": []}, open(other / "create_submitted_BNN6055", "w"))
     # ... also when this batch's own submit stopped BEFORE Next (mark written, Next not pressed): it would be submitted now
     assert not pa.next_pressed("BNN6055") and pa.new_rows("BNN6055", pa.wl_rows("BNN6055 333 9003\n" + wl)) == []
     assert pa.creates_now("BNN6055", []) and pa.creates_now("BNN6055", None) and not pa.creates_now("BNN6055", ["333"])

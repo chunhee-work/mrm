@@ -57,6 +57,12 @@ def sibling_cases(p, rows):
         try:
             o = json.load(open(os.path.join(root, d, f"create_submitted_{p}")))
             if isinstance(o, dict) and o.get("made"): got.add(o["made"])
+            elif os.path.exists(os.path.join(root, d, f"create_next_{p}")):
+                # that batch pressed Next and its result is not known yet: a row new since its submit is its case, and with
+                # no such row its case may still be on the way ("?"): either way this plate is not submitted a second time
+                bef = set((o.get("before") if isinstance(o, dict) else o) or [])
+                fresh = {c for c in rows.get(p, {}) if c not in bef}
+                out.update({c: d for c in (fresh or {"?"})})
         except (OSError, ValueError): pass
         out.update({c: d for c in got if c in rows.get(p, {})})
     return out
