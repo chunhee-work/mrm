@@ -4,8 +4,8 @@
   per job;
 - the Anthropic account out of credit or over its limit (agent.py saw it): at most one mail a day;
 - the rules checkout failed to pull PULL_FAILS_ALERT times in a row (rules.py): one mail until a pull works again.
-Mails go to WORKER_ALERT_EMAIL when it is set, else to the first member of an org with Merimen work (as the re-login mails); with
-neither, nothing is marked sent and the next pass tries again. What was mailed is kept in a small file (alerts state, next to the
+A job's stuck mail goes to the first member of that job's org. The credit and pull mails go to WORKER_ALERT_EMAIL when it is set,
+else to the first member of the first org with Merimen work; with no address, nothing is marked sent and the next pass tries again. What was mailed is kept in a small file (alerts state, next to the
 worker's lock files), so a crash-restart loop does not mail again. Fixed texts: no case data, no keys."""
 
 from __future__ import annotations
@@ -43,11 +43,12 @@ def _save(st: dict) -> None:
 
 
 def _owner_to(repo, org=None):
-    """The alert address: WORKER_ALERT_EMAIL, else the given org's owner, else the first org with Merimen work. None = nobody."""
-    fixed = (os.environ.get("WORKER_ALERT_EMAIL") or "").strip()
-    if fixed:
-        return fixed
+    """A job's mail (org given) goes to that org's owner only: its subject names the plate. A host-wide mail (no org) goes to
+    WORKER_ALERT_EMAIL, else to the owner of the first org with Merimen work. None = nobody."""
     if org is None:
+        fixed = (os.environ.get("WORKER_ALERT_EMAIL") or "").strip()
+        if fixed:
+            return fixed
         try:
             orgs = repo.merimen_work_orgs() if hasattr(repo, "merimen_work_orgs") else set()
             org = sorted(orgs)[0] if orgs else None

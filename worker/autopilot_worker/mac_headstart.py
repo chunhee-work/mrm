@@ -119,7 +119,7 @@ def revise_prompt(batch: str, plate: str, out: str, lines: list[str]) -> str:
     )
 
 
-def plan(batch: str, plate: str, phase_b_out: str = "", *, test: bool = False, runner=subprocess.run, now=time.time,
+def plan(batch: str, plate: str, phase_b_out: str = "", *, test: bool = False, runner=None, now=time.time,
          sleep=time.sleep, wait: int | None = None) -> tuple[bool, str]:
     """The Phase B planner: the head start when there is one (see the module text), else mac_plan.plan."""
     done: dict = {}

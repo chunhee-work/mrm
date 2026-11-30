@@ -51,6 +51,10 @@ DENY = [
     "Read(~/mrm-bot/session_*.txt)", "Edit(~/mrm-bot/session_*.txt)", "Write(~/mrm-bot/session_*.txt)",
     "Read(//**/session_base.txt)", "Read(//**/session_*.txt)", "Read(//**/Cookies)", "Read(//**/Login Data)",
     "Read(//**/.env)", "Read(//**/*.env)", "Read(//workspace/apc/tools/start-worker.sh)", "Read(//var/lib/autopilot-worker/**)",
+    # egm r6: acceptEdits also lets some file-system commands run without asking; none of them may copy a file over an allowed
+    # script and so turn the one allowed command into a general code runner
+    "Bash(cp *)", "Bash(mv *)", "Bash(ln *)", "Bash(rm *)", "Bash(install *)", "Bash(tee *)", "Bash(sed *)", "Bash(dd *)",
+    "Bash(rsync *)", "Bash(chmod *)", "Bash(touch *)", "Bash(mkdir *)",
 ]
 
 
@@ -170,12 +174,13 @@ def _spawn(argv, *, cwd=None, timeout=None, env=None, **_k):
     return subprocess.CompletedProcess(argv, p.returncode, out, err)
 
 
-def run(task: str, *, tools: str, add_dirs=(), cwd: str | None = None, timeout: int = 900, runner=_spawn,
+def run(task: str, *, tools: str, add_dirs=(), cwd: str | None = None, timeout: int = 900, runner=None,
         sleep=time.sleep, extra_deny=()) -> Result:
     """Run the agent. A missing CLI or a time-out comes back as a Result with a plain reason (code 127 / 124). An overloaded or
     rate-limited API is tried again after RETRY_WAITS; an empty account is marked for the owner's alert."""
     from . import progress
 
+    runner = runner or _spawn  # every caller's default (None) is _spawn: own process group, ended by a worker stop (egm r6)
     for wait in (*RETRY_WAITS, None):
         progress.tick()
         alive = threading.Event()

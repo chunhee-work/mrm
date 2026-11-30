@@ -96,6 +96,13 @@ def test_secret_stores_outside_the_working_folder_are_denied_by_absolute_path(mo
         assert rule in d, rule
 
 
+def test_no_file_command_can_copy_over_the_allowed_script():
+    """egm r6: acceptEdits runs some file-system commands without asking; deny rules win over it."""
+    d = agent.deny("/opt/mrm-rules")
+    for rule in ("Bash(cp *)", "Bash(mv *)", "Bash(ln *)", "Bash(tee *)", "Bash(sed *)", "Bash(install *)", "Bash(rsync *)"):
+        assert rule in d, rule
+
+
 def test_only_overload_and_server_errors_are_retried_and_only_credit_answers_raise_the_mail():
     assert agent._RETRY.search("API Error: 529 overloaded") and agent._RETRY.search("rate limit exceeded")
     assert not agent._RETRY.search("API Error: 400 bad request")
@@ -127,3 +134,23 @@ def test_an_agent_run_is_in_its_own_group_and_ends_with_a_worker_stop(monkeypatc
     with pytest.raises(subprocess.TimeoutExpired):
         agent._spawn([sys.executable, "-c", "import time; time.sleep(30)"], timeout=0.5)
     assert agent._spawn([sys.executable, "-c", "print('ok')"]).stdout.strip() == "ok"
+
+
+def test_the_planner_and_the_odometer_read_go_through_the_tracked_spawn(monkeypatch, tmp_path):
+    """egm r6: callers default to agent._spawn (own group, ended by a worker stop), never a bare subprocess.run."""
+    from autopilot_worker import mac_phase, mac_plan
+
+    seen = []
+
+    def spawn(argv, **k):
+        seen.append(argv[0])
+        return subprocess.CompletedProcess(argv, 0, json.dumps({"result": "0"}), "")
+    monkeypatch.setattr(agent, "_spawn", spawn)
+    monkeypatch.setattr(mac_plan, "MRM_BOT", str(tmp_path))
+    mac_plan.plan(str(tmp_path), "ABC1", test=True)
+    assert len(seen) == 1
+    from autopilot_worker import jev_colour
+
+    monkeypatch.setattr(jev_colour, "pick_photos", lambda desk: (None, {"blob_path": "odo-test-key"}))
+    mac_phase._odo_by_claude({"id": "c9", "desk": []}, lambda key: b"x")
+    assert len(seen) == 2

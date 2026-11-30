@@ -111,6 +111,18 @@ def test_alerts_go_to_the_fixed_address_and_wait_when_nobody_to_tell(monkeypatch
         agent.BILLING_SEEN[0] = 0.0
 
 
+def test_a_stuck_mail_goes_to_its_own_org_even_with_the_fixed_address(monkeypatch):
+    """egm r6: the stuck mail names a plate, so it never leaves the job's org; only host-wide mails use WORKER_ALERT_EMAIL."""
+    from autopilot_worker import alerts
+
+    monkeypatch.setenv("WORKER_ALERT_EMAIL", "ops@example.com")
+    r = _Repo({"o1"})
+    to = alerts._owner_to(r, "o2")
+    assert callable(to) and to() == "owner@example.invalid" and alerts._owner_to(r) == "ops@example.com"
+    monkeypatch.delenv("WORKER_ALERT_EMAIL")
+    assert callable(alerts._owner_to(r))  # no fixed address: the first org with work
+
+
 def test_agent_retries_overload_but_not_billing():
     import json as _j
 
@@ -230,3 +242,28 @@ def test_the_save_time_check_waits_out_a_push_out_hold():
     loop.KICKED_UNTIL["o1"] = 1e9
     loop.verify_once(Config.from_env({"MERIMEN_LOGIN": "on"}), R(), None, b"k", now=lambda: 100.0)
     assert seen == [("o1",)]
+
+
+def test_a_save_time_check_that_logged_in_starts_the_push_out_window(monkeypatch):
+    """egm r6: the check is a worker login, so a logout within 20 min of it is a push-out, as after a re-login (rule c)."""
+    from autopilot_worker import login_flow
+    from autopilot_worker.login_page import finish_verify, RESULT_OK
+
+    done = []
+
+    class R:
+        def claim_verify(self, skip=()):
+            return {"org_id": "o1"}
+
+        def finish_verify(self, org, decision, email_to=None, poster=None):
+            done.append(decision["verify_state"])
+    monkeypatch.setattr(login_flow, "run_verify", lambda row, master, fetch: finish_verify(RESULT_OK))
+    monkeypatch.setattr(loop, "_kick_save", lambda t: None)
+    cfg = SimpleNamespace(accounts={"a": 9222}, org_accounts={}, slots=1, mailer=None)
+    monkeypatch.setattr(loop, "account_for", lambda org, accounts, org_accounts: "a")
+    loop._kick_loaded[0] = True
+    loop.KICKED_UNTIL.clear()
+    loop.RELOGIN_OK.clear()
+    loop.verify_once(cfg, R(), None, b"k", now=lambda: 500.0)
+    assert done == ["ok"] and loop.RELOGIN_OK["o1"] == 500.0
+    loop.RELOGIN_OK.clear()

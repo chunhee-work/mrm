@@ -83,7 +83,7 @@ _odo_seen: dict[str, str] = {}
 _odo_cost: dict[str, str] = {}  # case id -> its odometer read's cost line, put on the Phase A timeline (egm r3: every agent cost shown)
 
 
-def _odo_by_claude(case: dict, fetch, *, runner=subprocess.run) -> str:
+def _odo_by_claude(case: dict, fetch, *, runner=None) -> str:
     """Owner 2026-11-30 (NCH5773 left at 0, photo #6 read 234,326 km; DCD4004 the same): when Jev's digit reading is not sure, the
     "Odometer Reading" photo is read once more by Claude (the planner's `claude -p`, Read tool only, this one photo). Playbook 04:
     0 only when the number really cannot be read. '' when there is no such photo or no clear reading (the report then says 0 + check)."""
@@ -328,7 +328,23 @@ def _minutes(run: mac_run.MacRun) -> str | None:
     return f"{float(t) / 60:.1f}" if isinstance(t, (int, float)) else None
 
 
-def phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runner=mac_run.phase_a):
+def _with_odo(case: dict, o):
+    """An odometer read made while building the batch shows its cost on this phase's outcome, whatever the outcome (egm r6)."""
+    from dataclasses import replace
+
+    odo = _odo_cost.pop(str(case.get("id") or ""), "")
+    return replace(o, script_lines=[odo] + list(o.script_lines or [])) if odo else o
+
+
+def phase_a(case: dict, **k):
+    return _with_odo(case, _phase_a(case, **k))
+
+
+def phase_b(case: dict, **k):
+    return _with_odo(case, _phase_b(case, **k))
+
+
+def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runner=mac_run.phase_a):
     from .pipeline import Outcome
 
     only = os.environ.get("MERIMEN_CREATE_ONLY_CASE") or ""
@@ -385,7 +401,7 @@ def phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runner
                    event="Phase A done by the batch scripts. 照片命名台 ready.", **common)
 
 
-def phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runner=mac_run.phase_b, planner=mac_headstart.plan):
+def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runner=mac_run.phase_b, planner=mac_headstart.plan):
     from .pipeline import Outcome
 
     only = os.environ.get("MERIMEN_CREATE_ONLY_CASE") or ""

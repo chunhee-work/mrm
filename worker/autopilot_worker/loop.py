@@ -459,6 +459,10 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
             print(f"login check put back, no try counted: reason={reason}", file=sys.stderr, flush=True)
     else:
         _verify_wait.pop(org, None)
+        if decision.get("verify_state") == "ok" and not decision.get("session_live"):
+            # egm r6: a check that logged in is a worker login too, so a logout soon after it is a push-out (rule c), as after a re-login
+            RELOGIN_OK[org] = t
+            _kick_save(t)
     email = repo.owner_email(org) if decision.get("email") else None
     repo.finish_verify(org, decision, email_to=email, poster=cfg.mailer)
 

@@ -49,7 +49,7 @@ def plan_path(plate: str, test: bool = False) -> str:
     return os.path.join(MRM_BOT, "s2", f"final_plan_{plate}{'_test' if test else ''}.json")
 
 
-def plan(batch: str, plate: str, _phase_b_out: str = "", *, test: bool = False, runner=subprocess.run, now=time.time,
+def plan(batch: str, plate: str, _phase_b_out: str = "", *, test: bool = False, runner=None, now=time.time,
          out: str | None = None, text: str | None = None) -> tuple[bool, str]:
     """(ok, one line). ok only when the agent finished and the plan file was (re)written by this run. `out` / `text`: another plan
     file and prompt (the head start and REVISE runs, mac_headstart)."""

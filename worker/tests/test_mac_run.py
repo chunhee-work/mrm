@@ -735,3 +735,12 @@ def test_rules_that_cannot_be_refreshed_stop_phase_a_and_phase_b_for_a_person(tm
     case = _case(status="phase_b", merimen_caseid="22549300")
     o = mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path / "b"), runner=boom, planner=boom)
     assert (o.job_state, o.case_status, o.error) == ("failed", "waiting_user", "rules_missing") and o.event.startswith("Phase B stopped.")
+
+
+def test_an_odometer_cost_shows_on_any_outcome_of_the_phase(tmp_path, monkeypatch):
+    """egm r6: a stop before the scripts (no account here) still shows the odometer read's cost, and it is not kept for later."""
+    mac_phase._odo_cost["c1"] = "Odometer photo read by Claude (agent cost US$0.05)"
+    drv = FakeDriver()
+    drv.cdp_port_for = lambda org: None
+    o = mac_phase.phase_a(_case(), writes=True, driver=drv, base=str(tmp_path), runner=lambda *a, **k: 1 / 0)
+    assert o.script_lines[0].startswith("Odometer photo read by Claude") and "c1" not in mac_phase._odo_cost
