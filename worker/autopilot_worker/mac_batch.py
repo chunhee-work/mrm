@@ -167,8 +167,9 @@ def write_batch(root: str, case: dict, data: dict, *, desk: list[dict], files: l
                 os.remove(os.path.join(b, d, f))
     rows, names, order, ex = desk_layout(plate, desk, extras)
     _dump(os.path.join(b, "report", f"rows_{plate}.json"), rows)
-    for n, nm in names.items():
-        _dump(os.path.join(b, "db", "names", f"{plate}-{n:02d}.json"), {"case": plate, "n": n, "name": nm})
+    model = {r["n"]: r["name"] for r in rows}
+    for n, nm in names.items():  # "model" like the Mac desk's ArtifactData rows: sync_check.py reads d["model"] for every edit
+        _dump(os.path.join(b, "db", "names", f"{plate}-{n:02d}.json"), {"case": plate, "n": n, "name": nm, "model": model.get(n, "")})
     _dump(os.path.join(b, "db", "orders", f"{plate}.json"), {"case": plate, "order": order})
     open(os.path.join(b, "db", "orders", ".listed"), "w").close()  # naming.py final refuses to run without it (both collections dumped)
     for i, nm in enumerate(ex, 1):

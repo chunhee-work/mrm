@@ -96,7 +96,7 @@ def test_the_batch_folder_is_what_phase_a_and_naming_py_read(tmp_path):
     assert json.load(open(os.path.join(b, "data", "BNN6055.json")))["case"]["insCOID"] == d["case"]["insCOID"]
     assert open(os.path.join(b, "ids.txt")).read() == "BNN6055 22322999 9800111\n"
     assert os.path.exists(os.path.join(b, "db", "orders", ".listed"))
-    assert json.load(open(os.path.join(b, "db", "names", "BNN6055-02.json"))) == {"case": "BNN6055", "n": 2, "name": "Fender Front RH"}
+    assert json.load(open(os.path.join(b, "db", "names", "BNN6055-02.json"))) == {"case": "BNN6055", "n": 2, "name": "Fender Front RH", "model": "Fender Front LH"}
     assert json.load(open(os.path.join(b, "report", "rows_BNN6055.json")))[0]["src"] == "p1_a.jpg"
 
 
