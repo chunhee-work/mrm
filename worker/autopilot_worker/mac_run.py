@@ -525,8 +525,12 @@ def _apply_clean(plate: str, out: str, plan: dict | None = None, rows: list | No
 
 
 def _control_files(batch: str, plate: str, made: str, *, done: str) -> list[str]:
-    """The batch files the planner must not change: ids.txt, this case's plan marks and its data file."""
-    return [os.path.join(batch, "ids.txt"), made, done, applied_mark(batch, plate), os.path.join(batch, "data", f"{plate}.json")]
+    """The batch files the planner must not change (it may not write in the batch folder at all; this checks it): ids.txt,
+    meta.json, this case's plan marks, data file, final names, Space parts and head-start snapshot and names."""
+    return [os.path.join(batch, "ids.txt"), os.path.join(batch, "meta.json"), made, done, applied_mark(batch, plate),
+            os.path.join(batch, "data", f"{plate}.json"), os.path.join(batch, "report", f"final_{plate}.json"),
+            os.path.join(batch, "report", f"extras_{plate}.json"), os.path.join(batch, f"headstart_snap_{plate}.json"),
+            os.path.join(batch, f"headstart_names_{plate}.json")]
 
 
 def _bytes(path: str) -> bytes | None:

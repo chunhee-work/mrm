@@ -30,6 +30,8 @@ def enabled() -> bool:
 
 
 def _p(batch: str, kind: str, plate: str, ext: str = "json") -> str:
+    if kind == "plan":  # the plan folder: the only folder the planner may write in; the batch folder is read-only to it (egm r12)
+        return os.path.join(mac_plan.MRM_BOT, "s2", f"headstart_plan_{plate}.{ext}")
     return os.path.join(batch, f"headstart_{kind}_{plate}.{ext}")
 
 
@@ -154,7 +156,7 @@ def plan(batch: str, plate: str, phase_b_out: str = "", *, test: bool = False, r
         return True, "head-start plan used (no names changed after Phase A)" + _cost(done)
     ok, note = mac_plan.plan(batch, plate, phase_b_out, runner=runner, now=now, out=live, text=revise_prompt(batch, plate, live, lines))
     if not ok:
-        return full(f"REVISE failed: {note[:120]}")
+        return full(f"REVISE failed: {note[:120]}" + _cost({"note": note}, "revise"))
     return True, f"head-start plan revised for {len(lines)} changed names: {note}" + _cost(done, "head start")
 
 

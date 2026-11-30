@@ -32,8 +32,7 @@ def _price() -> str:
 def _batch_deny(batch: str, plate: str) -> list[str]:
     """The batch files the next scripts trust; mac_run.phase_b also checks them after the run."""
     b = agent._abs(batch)
-    return [f"{v}({b}/{f})" for f in ("ids.txt", "meta.json", "plan_*", "final_plan_*", "headstart_pid_*",
-                                                      "headstart_done_*", "headstart_names_*", "data/**", "db/**", "report/**") for v in ("Edit", "Write")]
+    return [f"{v}({b}/{f})" for f in ("ids.txt", "meta.json", "plan_*", "final_plan_*", "headstart_*", "data/**", "db/**", "report/**") for v in ("Edit", "Write")]
 
 
 def _brief(batch: str) -> str:
@@ -70,17 +69,19 @@ def plan(batch: str, plate: str, _phase_b_out: str = "", *, test: bool = False, 
     file and prompt (the head start and REVISE runs, mac_headstart)."""
     out = out or plan_path(plate, test)
     t0 = now()
-    res = agent.run(text or prompt(batch, plate, out), tools=tools(), add_dirs=(os.path.dirname(out), batch),
+    # only the plan's folder is a working folder (acceptEdits writes there); the batch folder is read, never written (egm r12)
+    res = agent.run(text or prompt(batch, plate, out), tools=tools(), add_dirs=(os.path.dirname(out),),
                     timeout=int(os.environ.get("WORKER_PLANNER_TIMEOUT") or 900), runner=runner,
                     extra_deny=_batch_deny(batch, plate))
     if res.code in (124, 127):
-        return False, "the planning agent ran over its time" if res.code == 124 else "the planning agent (claude) is not installed on the worker host"
+        why = "the planning agent ran over its time" if res.code == 124 else "the planning agent (claude) is not installed on the worker host"
+        return False, why + agent.cost_note(res)
     last = (res.text.strip().splitlines() or [""])[-1][:300]
     if res.code != 0:
         # claude -p prints its own failures (not signed in, usage limit) on stdout, so fall back to it when stderr is empty
-        return False, f"the planning agent ended with code {res.code}: {(res.error or last)[:200]}"
+        return False, f"the planning agent ended with code {res.code}: {(res.error or last)[:200]}" + agent.cost_note(res)
     if not os.path.exists(out) or os.path.getmtime(out) < t0 - 2:  # 2 s: a file time can read a few ms older than the clock that took t0
-        return False, "the planning agent wrote no final plan"
+        return False, "the planning agent wrote no final plan" + agent.cost_note(res)  # a failed run is billed too (egm r12)
     return True, (last or "plan written") + agent.cost_note(res)
 
 

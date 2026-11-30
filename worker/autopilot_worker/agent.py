@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import dataclasses
 import re
 import time
 import shlex
@@ -184,6 +185,12 @@ def run(task: str, *, tools: str, add_dirs=(), cwd: str | None = None, timeout: 
     from . import progress
 
     runner = runner or _spawn  # every caller's default (None) is _spawn: own process group, ended by a worker stop (egm r6)
+    spent: list[float] = []  # every try is billed: the cost given back is the sum of all tries (egm r12)
+
+    def total(res: Result) -> Result:
+        if spent:
+            return dataclasses.replace(res, cost_usd=round(sum(spent), 4))
+        return res
     for wait in (*RETRY_WAITS, None):
         progress.tick()
         alive = threading.Event()
@@ -204,20 +211,22 @@ def run(task: str, *, tools: str, add_dirs=(), cwd: str | None = None, timeout: 
             return Result(126, "", None, f"the agent could not start: {type(x).__name__}")
         except subprocess.TimeoutExpired:
             alive.set()
-            return Result(124, "", None, "the agent ran over its time")
+            return total(Result(124, "", None, "the agent ran over its time"))
         alive.set()
         progress.tick()
         res = parse(r.returncode, getattr(r, "stdout", "") or "", getattr(r, "stderr", "") or "")
+        if res.cost_usd is not None:
+            spent.append(res.cost_usd)
         if res.code == 0:
-            return res
+            return total(res)
         why = f"{res.text[-300:]} {res.error}"
         if _BILLING.search(why):
             BILLING_SEEN[0] = time.time()
-            return res
+            return total(res)
         if wait is None or not _RETRY.search(why):
-            return res
+            return total(res)
         sleep(wait)
-    return res
+    return total(res)
 
 
 def cost_note(res: Result) -> str:

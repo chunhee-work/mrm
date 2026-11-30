@@ -78,14 +78,14 @@ WHERE j.state = 'queued'
       %(merimen)s
       AND j.step = 'checks'
       AND c.status IN ('checking', 'waiting_user')
-      AND EXISTS (
+      AND (%(mac)s OR (EXISTS (
         SELECT 1 FROM merimen_credentials mc
         WHERE mc.org_id = c.org_id AND mc.verify_state = 'ok' AND NOT mc.blocked
       )
       AND EXISTS (
         SELECT 1 FROM worker_sessions s
         WHERE s.org_id = c.org_id AND s.status = 'connected'
-      )
+      )))
       AND EXISTS (
         SELECT 1 FROM ext_org_settings g
         WHERE g.org_id = c.org_id AND g.enabled AND btrim(coalesce(g.consent_reference, '')) <> ''
@@ -200,13 +200,15 @@ def port_map(accounts: dict, org_accounts: dict) -> dict:
 
 
 def claim_params(ext_connect: bool, org_limit: int = 1, worker_id: str = "worker", skip_orgs=(), one_chrome: bool = False,
-                 no_create: bool = False, ports: dict | None = None) -> dict:
+                 no_create: bool = False, ports: dict | None = None, mac: bool = False) -> dict:
     """skip_orgs: orgs whose Merimen steps are not taken now (loop.paused_orgs). Org ids never hold a comma (they are generated ids).
     one_chrome (WORKER_SLOTS > 1): the one-login-per-Chrome-port rule; off, the claim is as before #150 for Merimen steps.
-    no_create: a create is running in this process, so no other Phase A of a case without a Merimen case is taken now."""
+    no_create: a create is running in this process, so no other Phase A of a case without a Merimen case is taken now.
+    mac (owner-scripts mode): a checks job only marks the case finished, so it is taken without a live session or saved login;
+    no re-login is booked for it either (store.merimen_work_orgs), so without this it waited for another job's login (egm r12)."""
     skip = ",".join(str(o) for o in skip_orgs if o and "," not in str(o))
     return {"merimen": ext_connect, "org_limit": int(org_limit), "worker": worker_id, "skip_orgs": skip, "one_chrome": bool(one_chrome),
-            "no_create": bool(no_create), **(ports or {"one_port": True, "org_ports": ""})}
+            "no_create": bool(no_create), "mac": bool(mac), **(ports or {"one_port": True, "org_ports": ""})}
 
 
 # The case line the worker writes when it crashed on a job (our fault). The web app's delete rule matches it exactly

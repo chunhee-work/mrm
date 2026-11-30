@@ -40,7 +40,7 @@ def test_no_catalogue_no_head_start(tmp_path, monkeypatch):
 
 def _ready(b, plan):
     hs.start(b, "ABC1", popen=lambda *a, **k: _P())
-    _w(os.path.join(b, "headstart_plan_ABC1.json"), plan)
+    _w(hs._p(b, "plan", "ABC1"), plan)  # in the plan folder (egm r12)
     _w(os.path.join(b, "headstart_done_ABC1.json"), {"ok": True, "note": "ok"})
 
 

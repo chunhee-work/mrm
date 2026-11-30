@@ -296,3 +296,22 @@ def test_the_save_time_login_check_waits_while_the_owner_uses_merimen():
     assert run([{"sql": sql, "params": args}], seed=busy) == [[]]
     over = seed + ["UPDATE merimen_credentials SET owner_busy_until = now() - interval '1 minute'"]
     assert len(run([{"sql": sql, "params": args}], seed=over)[0]) == 1
+
+
+@needs_pg
+def test_a_checks_job_is_taken_without_a_session_in_owner_scripts_mode():
+    """egm r12: in owner-scripts mode a checks job only marks the case finished and books no re-login, so a claim that still
+    needed a live session left the case in "checking" until another job of the org logged in."""
+    seed = ["INSERT INTO organizations (id, name) VALUES ('o1', 'One')",
+            "INSERT INTO cases (id, org_id, plate, status) VALUES ('c1','o1','A1','checking')",
+            "INSERT INTO ext_org_settings (org_id, enabled, consent_reference) VALUES ('o1', true, 'ref')",
+            "INSERT INTO \"user\" (id, name, email) VALUES ('u1', 'U', 'u@x.invalid')",
+            "INSERT INTO ext_consents (org_id, user_id, wording_version) VALUES ('o1', 'u1', 'v1')",
+            "INSERT INTO jobs (case_id, step, state) VALUES ('c1','checks','queued')"]
+
+    def claim_mode(mac):
+        sql, args = to_numbered(CLAIM_SQL, claim_params(True, 1, "w1", mac=mac))
+        return {"sql": sql, "params": args}
+    assert run([claim_mode(False)], seed=seed) == [[]]
+    r = run([claim_mode(True)], seed=seed)
+    assert len(r[0]) == 1 and r[0][0][2] == "checks"

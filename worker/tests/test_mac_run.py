@@ -828,9 +828,9 @@ def test_the_planner_runs_the_price_script_only_by_its_path_in_the_rules_checkou
     assert "Bash(python3 /opt/mrm-rules/tools/price_lookup.py:*)" in mac_plan.tools().split(",")
     assert "tools/price_lookup.py:*)" not in mac_plan.tools().replace("/opt/mrm-rules/tools/price_lookup.py:*)", "")
     seen = {}
-    monkeypatch.setattr(agent, "run", lambda task, **k: seen.update(k) or agent.Result(1, "", "x"))
+    monkeypatch.setattr(agent, "run", lambda task, **k: seen.update(k) or agent.Result(1, "", None, "x"))
     mac_plan.plan(str(tmp_path / "B"), "BNN6055", out=str(tmp_path / "p.json"), text="t")
     deny = seen["extra_deny"]
-    for f in ("ids.txt", "plan_*", "final_plan_*", "data/**", "report/**", "headstart_pid_*"):
+    for f in ("ids.txt", "plan_*", "final_plan_*", "data/**", "report/**", "headstart_*"):
         assert f"Write(/{tmp_path}/B/{f})" in deny and f"Edit(/{tmp_path}/B/{f})" in deny
-    assert not any("headstart_plan" in d for d in deny)  # the head start writes its plan there
+    assert seen["add_dirs"] == (str(tmp_path),)  # egm r12: only the plan's folder is a working folder, the batch is not

@@ -154,3 +154,21 @@ def test_the_planner_and_the_odometer_read_go_through_the_tracked_spawn(monkeypa
     monkeypatch.setattr(jev_colour, "pick_photos", lambda desk: (None, {"blob_path": "odo-test-key"}))
     mac_phase._odo_by_claude({"id": "c9", "desk": []}, lambda key: b"x")
     assert len(seen) == 2
+
+
+def test_every_try_and_a_failed_plan_keep_their_cost(tmp_path, monkeypatch):
+    """egm r12: a try retried after an overload was billed, and so was a run that wrote no plan; both go on the timeline."""
+    import json as _json
+    from types import SimpleNamespace
+
+    from autopilot_worker import mac_plan
+
+    answers = [SimpleNamespace(returncode=1, stdout=_json.dumps({"result": "API Error: 529 overloaded", "is_error": True,
+                                                                 "total_cost_usd": 0.25}), stderr=""),
+               SimpleNamespace(returncode=0, stdout=_json.dumps({"result": "done", "total_cost_usd": 1.5}), stderr="")]
+    res = agent.run("t", tools="Read", runner=lambda *a, **k: answers.pop(0), sleep=lambda s: None)
+    assert res.code == 0 and res.cost_usd == 1.75
+    monkeypatch.setattr(mac_plan, "MRM_BOT", str(tmp_path))
+    ok, note = mac_plan.plan(str(tmp_path / "B"), "P1", out=str(tmp_path / "s2" / "p.json"), text="t",
+                             runner=lambda *a, **k: SimpleNamespace(returncode=0, stdout=_json.dumps({"result": "x", "total_cost_usd": 2.0}), stderr=""))
+    assert not ok and "wrote no final plan" in note and "US$2.00" in note
