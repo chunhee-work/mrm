@@ -343,3 +343,10 @@ def test_rules_need_readable_name_decisions(monkeypatch, tmp_path):
     monkeypatch.setattr(ph, "_RULES", None)
     with pytest.raises(ModelError, match="name rules missing"):
         ph.load_rules()
+
+
+def test_low_confidence_engine_number_is_engine_compartment():
+    """Owner 2026-11-30 (rules repo 0a716a6): below 50% an "Engine Number" is the whole engine bay; Engine Number stays first alt."""
+    r = apply_name_rules([P("Engine Number", "Engine Compartment", "Bonnet", conf=0.2)], "PROTON SAGA", IDENT)[0]
+    assert r.model_name == "Engine Compartment" and r.alts[0] == "Engine Number" and r.confidence == 0.2
+    assert apply_name_rules([P("Engine Number", conf=0.8)], "PROTON SAGA", IDENT)[0].model_name == "Engine Number"

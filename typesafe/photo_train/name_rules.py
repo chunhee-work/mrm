@@ -59,6 +59,17 @@ def apply_case(rows, vehicle, norm, save=None):
                 if alt:
                     r["name"], r["conf"] = alt, min(r.get("conf", 0), 0.3)
         save()
+    # user 2026-11-30 (b13: 11 of 15 engine-bay shots came out "Engine Number" at 4-33%): a photo that shows the whole engine is
+    # Engine Compartment; Engine Number only for the zoomed-in shot where the number can be read -> a low-confidence
+    # Engine Number becomes Engine Compartment (still unsure so the user looks at it). Merged from the Mac naming.py.
+    fixed = 0
+    for r in rs_with_name(rows):
+        if r.get("name") == "Engine Number" and r.get("how") != "rule" and r.get("conf", 0) < 0.5:
+            r["alts"] = ["Engine Number"] + [a for a in r.get("alts", []) if a not in ("Engine Number", "Engine Compartment")]
+            r["name"] = "Engine Compartment"; fixed += 1
+    if fixed:
+        log.append(f"{fixed} low-confidence Engine Number -> Engine Compartment")
+        save()
     swapped = 0
     for notv, nm, rep in MODEL_SWAPS:
         if not re.search(notv, vehicle, re.I):
