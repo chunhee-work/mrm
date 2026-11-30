@@ -54,7 +54,10 @@ export async function retryStopped(caseId: string, orgId: string, userId: string
   //  - Phase A, case not made in Merimen yet: the workshop name the worker fixed for the case is read again, so a name corrected
   //    on the Details page is the one the new run looks up. The slot stays, and counts as confirmed (the worker already started
   //    the case on it), so the new run is not held back for a Confirm.
-  //  - the case's status goes where the worker takes that step from, and where the first page shows it as working.
+  //  - the case's status goes where the worker takes that step from, and where the first page shows it as working (a Phase A
+  //    always back to phase_a, as on its first run: a Done pressed while it waits must not move the case past it).
+  //  - the "Trying again" line of the timeline, in the same statement: a stop written right after it is always newer.
+  const again = kinds ? `${AGAIN_LINE}: the details were corrected` : AGAIN_LINE;
   const made = rowsOf<{ id: number }>(await db.execute(sql`WITH q AS (
       UPDATE jobs j SET state = 'queued', attempts = 1, locked_by = NULL, locked_at = NULL, not_before = now()
       FROM cases c WHERE c.id = j.case_id AND c.id = ${caseId} AND c.org_id = ${orgId}
@@ -65,13 +68,12 @@ export async function retryStopped(caseId: string, orgId: string, userId: string
     s AS (
       UPDATE cases c3 SET status = CASE WHEN q.step = 'phase_a' THEN 'phase_a' ELSE 'phase_b' END FROM q
       WHERE c3.id = ${caseId} AND c3.org_id = ${orgId} AND c3.deleted_at IS NULL
-        AND ((q.step = 'phase_a' AND (c3.status = 'phase_b' OR (c3.status = 'waiting_user' AND c3.photos_done_at IS NOT NULL))) OR (q.step = 'phase_b' AND c3.status = 'waiting_user')) RETURNING 1)
+        AND ((q.step = 'phase_a' AND c3.status IN ('phase_b', 'waiting_user')) OR (q.step = 'phase_b' AND c3.status = 'waiting_user')) RETURNING 1),
+    ev AS (INSERT INTO case_events (case_id, step, message) SELECT ${caseId}, q.step, ${again} FROM q RETURNING 1)
     SELECT id FROM q`));
   if (!made.length) return "not_stopped";
-  await Promise.all([
-    db.insert(schema.caseEvents).values({ caseId, step: stop.step, message: kinds ? `${AGAIN_LINE}: the details were corrected` : AGAIN_LINE }),
-    db.insert(schema.auditLog).values({ orgId, userId, action: "case.try_again", detail: `${caseId}|${stop.step}|${stop.kind}` }),
-  ]).catch((e) => console.error("retry: activity rows failed", caseId, e instanceof Error ? e.message : e));
+  await db.insert(schema.auditLog).values({ orgId, userId, action: "case.try_again", detail: `${caseId}|${stop.step}|${stop.kind}` })
+    .catch((e) => console.error("retry: audit row failed", caseId, e instanceof Error ? e.message : e));
   return "queued";
 }
 

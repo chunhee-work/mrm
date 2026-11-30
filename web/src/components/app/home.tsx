@@ -343,7 +343,8 @@ function More({ r, orgId, onDesk, workshops, ctl }: { r: CaseRow; orgId: string;
     </DeskWindow>
   );
   // owner 2026-11-29: just the button, no card around it (no tick, no count, no sentence)
-  const namesCard = hasDesk && !sent && !DESK_WAITS.includes(r.status) && r.status !== "pending_doc" && (
+  // (a stopped line does not open the desk by itself, so its button is here even before the first photo)
+  const namesCard = (hasDesk || (bucket === "photos" && stopped)) && !sent && !DESK_WAITS.includes(r.status) && r.status !== "pending_doc" && (
     <div data-testid="home-names">
       <button type="button" onClick={() => setDeskOpen(true)} aria-haspopup="dialog" className="inline-flex h-11 shrink-0 items-center gap-2 rounded-full border border-hair2 bg-panel px-5 text-[15px] font-medium text-fg transition-colors duration-150 hover:border-fg max-sm:w-full max-sm:justify-center" data-testid="home-names-open">
         <Photo className="h-4 w-4 shrink-0" />{t("tray.names.open")}

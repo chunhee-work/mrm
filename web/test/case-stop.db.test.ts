@@ -165,7 +165,9 @@ test("Try again on a Phase A that stopped after Done was pressed during it: the 
   const c = await mk({ status: "waiting_user", done: true, message: "Phase A stopped. XX1: createpar2 crashed: boom" });
   assert.equal(await m.retryStopped(c.id, c.orgId, c.userId), "queued");
   assert.equal((await db.select().from(schema.cases).where(eq(schema.cases.id, c.id)))[0].status, "phase_a");
-  const d = await mk({ status: "waiting_user", message: "Phase A stopped. XX1: createpar2 crashed: boom" }); // Done not pressed: it stays
+  const d = await mk({ status: "waiting_user", message: "Phase A stopped. XX1: createpar2 crashed: boom" }); // Done not pressed yet
   assert.equal(await m.retryStopped(d.id, d.orgId, d.userId), "queued");
-  assert.equal((await db.select().from(schema.cases).where(eq(schema.cases.id, d.id)))[0].status, "waiting_user");
+  assert.equal((await db.select().from(schema.cases).where(eq(schema.cases.id, d.id)))[0].status, "phase_a"); // as on its first run
+  const ev = await db.select().from(schema.caseEvents).where(eq(schema.caseEvents.caseId, d.id));
+  assert.equal(ev.filter((e) => e.message === "Trying again").length, 1);
 });

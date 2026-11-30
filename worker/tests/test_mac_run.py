@@ -22,7 +22,7 @@ A_OUT = """
 """
 
 
-RATES = "   BNN6055: PD=15 SP=0 L=30/30/30/30 | Betterment=5 yr(s) - 15%\n"
+RATES = "   BNN6055: names mgr=1 adj=1\n   BNN6055: PD=15 SP=0 L=30/30/30/30 | Betterment=5 yr(s) - 15%\n"
 B_OK = """4 BNN6055: new names ['Bonnet'] | removed -
    BNN6055 photos 3 plan 3 mismatch 0
 BNN6055: OK
@@ -386,6 +386,8 @@ def test_live_phase_a_needs_the_report_saved_and_no_pink_fields(tmp_path):
     b = _batch(tmp_path)
     good = A_OUT + '   BNN6055: dsp_selection ✅\n   BNN6055 {"pink":[]}\n' + RATES
     assert mac_run.phase_a(b, "BNN6055", runner=lambda c, e, t: (0, good)).ok
+    old_copy = A_OUT + '   BNN6055: dsp_selection ✅\n   BNN6055 {"pink":[]}\n' + RATES.split("\n", 1)[1]  # a report saved, nobody named
+    assert "old copy" in mac_run.phase_a(b, "BNN6055", runner=lambda c, e, t: (0, old_copy)).stops[0]
     for bad, why in ((A_OUT + '   BNN6055: dsp_estmain ⛔\n   BNN6055 {"pink":[]}\n' + RATES, "not saved"),
                      (A_OUT + '   BNN6055: dsp_selection ✅\n   BNN6055 {"pink":[]}\n   BNN6055: PD=? SP=0 L=30/30/30/30 | Betterment=x\n', "rates"),
                      (A_OUT + '   BNN6055: dsp_selection ✅\n   BNN6055 {"pink":["sleX"]}\n' + RATES, "pink"),

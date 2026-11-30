@@ -273,8 +273,11 @@ def _checks_a(plate: str, out: str) -> list[str]:
     if not rep or not rep[-1].endswith("✅"):
         stops.append(f"{plate}: Adjuster Report not saved ({rep[-1] if rep else 'no save line'})")
     # reportpar picks the Manager and Adjuster by the exact names the user saved; 0 = Merimen's list has no such name (owner
-    # 2026-11-30: never carry on with the wrong or no person). An old script copy prints no such line: nothing to judge.
+    # 2026-11-30: never carry on with the wrong or no person).
     names = re.findall(rf"^\s*{p}: names mgr=(\d) adj=(\d)", out, re.M)
+    if not names and rep and rep[-1].endswith("✅"):
+        # a report saved by a copy that does not say whom it picked: the old script takes the first near match, never judged here
+        stops.append(f"{plate}: reportpar.mjs in ~/mrm-bot is an old copy (no names line): FORCE=1 bash tools/mrm-bot/sync.sh install")
     if names:
         miss = [w for w, v in zip(("Manager", "Adjuster"), names[-1]) if v == "0"]
         if miss:

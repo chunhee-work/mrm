@@ -102,6 +102,7 @@ def submit_result(p, lines):
             try: os.remove(f)
             except OSError: pass
 T = {}
+CREATE_NOTE = {}   # plate -> why this run's submit shows no case (s3 fills it, s4 prints it when the case is not in the worklist)
 
 
 def step(name):
@@ -293,9 +294,9 @@ def main():
         if WORKER and [p for p in todo if p not in filled]:
             # the dry run is the check before the submit (workshop, script copy): a plate it could not fill is not submitted blind
             print(f"   STOP: {', '.join(p for p in todo if p not in filled)} not created: the form could not be filled in the dry run ({'; '.join(l.strip()[:120] for l in dry.splitlines() if ': ERR ' in l) or 'no line'}), nothing was submitted"); sys.exit(1)
-        if WORKER and any("FILL" in l and " v=next1 " not in l for l in dry.splitlines()):
+        if WORKER and any("FILL" in l and " v=next2 " not in l for l in dry.splitlines()):
             # an old ~/mrm-bot copy writes no create_next mark: a submit cut off after Next would be sent again (a second case)
-            print("   STOP: createpar2_sinar.mjs in ~/mrm-bot is an old copy (it writes no create_next mark), nothing was submitted: FORCE=1 bash tools/mrm-bot/sync.sh install"); sys.exit(1)
+            print("   STOP: createpar2_sinar.mjs in ~/mrm-bot is an old copy (not the v=next2 one: no create_next mark, or MSG not only Merimen's answer), nothing was submitted: FORCE=1 bash tools/mrm-bot/sync.sh install"); sys.exit(1)
         if WORKER:
             for p in todo:
                 if new_rows(p, rows) is None:   # a resubmit after a submit that made nothing keeps the first "before" list
@@ -304,8 +305,16 @@ def main():
                 except OSError: pass
         out = safe("createpar2_sinar.mjs", ",".join(todo), "session_base.txt", cf, "submit", timeout=2400)
         print("\n".join("   " + l for l in out.splitlines() if "=>" in l))
-        for l in out.splitlines() if WORKER else []:   # why a submit did not go out (not a stop of its own: the case may be made and found below)
-            if ": ERR " in l: print("   create note:", l.strip().replace(": ERR ", ": error: ")[:200])
+        for l in out.splitlines() if WORKER else []:
+            # why a submit shows no case (not a stop of its own: the case may be made and found in the worklist below; s4 says it
+            # when the case is not there)
+            m_ = re.match(r"\s*(\S+?):+\s", l)
+            if not m_ or m_.group(1) not in todo: continue
+            if ": ERR " in l:
+                print("   create note:", l.strip().replace(": ERR ", ": error: ")[:200])
+                CREATE_NOTE[m_.group(1)] = l.split(": ERR ", 1)[1].strip()[:160]
+            elif "=>" in l and "caseid=?" in l and " D=[" in l:
+                CREATE_NOTE[m_.group(1)] = "Merimen showed: " + l.split(" D=", 1)[1].strip()[:160]
         # 2026-11-04: retry a failed create once at once (batch 9 TDG7387 failed then worked on a manual re-run, ~10 min lost).
         # Only when Merimen REJECTED the form (MSG=... and still on dsp_clmreg): no case was made, so a retry cannot duplicate one.
         # Mac, as it always ran: the retry is asked for the line's first word WITH its colon, which createpar2 does not know, so
@@ -349,6 +358,8 @@ def main():
             n = new_rows(p, {})
             if n and len(n) == 1:
                 print(f"   STOP: {p} case {n[0]} was made by this batch but is not in the worklist: run Phase A again once the worklist shows it, or check the case's adjuster assignment (playbook 02)")
+        for p in miss if WORKER and not TEST else []:
+            if CREATE_NOTE.get(p): print(f"   STOP: {p} not created: {CREATE_NOTE[p]}")
         if miss:
             print("   not in the worklist (create failed?):", miss)
         return I

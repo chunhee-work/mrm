@@ -12,6 +12,10 @@ const LINES: [string, string, string | null][] = [
   ["Phase A stopped. workshop_missing (the case's workshop has no name)", "workshop", "/details?fix=workshop"],
   ["Phase A stopped. STOP: NCH5773 not created again: an earlier submit of this batch did not report its result", "check", null],
   ["Phase A stopped. This account has no worker Chrome the batch scripts know (9222-9225)", "check", null], // only we can set that up
+  ["Phase A stopped. STOP: XX1 not created: another website case already made open case 123 (c2) of this plate, check by hand (playbook 02)", "check", null],
+  ["Phase A stopped. STOP: XX1 not created: 2 new open cases of this plate since this batch's submit (1, 2), check by hand (playbook 02)", "check", null],
+  ["Phase A stopped. STOP: XX1 not created: Merimen did not accept the form: [\"Branch is required\"]", "merimen", null],
+  ["Phase A stopped. XX1: reportpar.mjs in ~/mrm-bot is an old copy (no names line): FORCE=1 bash tools/mrm-bot/sync.sh install", "check", null],
   ["Phase A stopped. STOP: createpar2_sinar.mjs in ~/mrm-bot is an old copy (it writes no create_next mark), nothing was submitted", "check", null],
   ["Phase B stopped. XX1: the photo work in Merimen broke half way: look at the case's photos in Merimen, then press Try again (playbook 06)", "merimen", null],
   ["Merimen logged out 3 times in 30 min: Phase A is not tried again by itself.", "login", null],
@@ -38,7 +42,7 @@ test("a stop the user mends on the Details page has no Try again (saving the det
   assert.equal(classifyStop(LINES[4][0], "phase_a").retry, false);
   assert.equal(classifyStop(LINES[6][0], "phase_a").retry, false); // a possible second case: we look first
   assert.equal(classifyStop("Worker error", "phase_b").retry, true);
-  assert.equal(classifyStop(LINES[12][0], "phase_b").retry, true);
+  assert.equal(classifyStop("Phase B stopped. NCH5773: apply_plan.py crashed: IndexError", "phase_b").retry, true);
 });
 
 test("lines that are not a stop are not found by the list query", () => {

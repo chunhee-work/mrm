@@ -69,12 +69,12 @@ async function createOne(ctx,PLATE){
   if(D.client.insCOID){await page.evaluate(()=>{var c=document.querySelector('#TPOWN,input[name=TPOWN]');if(c&&!c.checked)c.click();});}
   await T('sleCURINSCOID',D.insCOID);
   const chk=await page.evaluate(()=>{function g(n){var e=document.querySelector('[name='+n+']');return e?e.value:'?';}return {repName:g('ddlbREPCOIDTEXT'),rep:g('ddlbREPCOID'),man:g('ddlbMan'),model:g('ddlbModel'),cur:g('sleCURINSCOID')};});
-  if(!DO){ await page.close(); return PLATE+' FILL v=next1 '+log.join(' ')+' '+JSON.stringify(chk); } // v=next1: this copy writes create_next_<PLATE> (phase_a.py asks for it)
+  if(!DO){ await page.close(); return PLATE+' FILL v=next2 '+log.join(' ')+' '+JSON.stringify(chk); } // v=next2: this copy writes create_next_<PLATE> and reports only Merimen's ANSWER in MSG (phase_a.py asks for it)
   // website worker: the form's own hints as they stand before Next, so MSG below holds only what Merimen ANSWERED (a page still
   // loading after Next shows the same hints and must not read as a rejection: phase_a.py retries only on a real message)
   const MSGS=()=>page.evaluate(()=>{var o=[];document.querySelectorAll('*').forEach(e=>{var t=(e.childNodes[0]&&e.childNodes[0].nodeValue||'').trim();if(t&&/should|required|must|invalid|specified|cannot|please|exist|duplicate/i.test(t)&&e.offsetParent!==null&&t.length<160)o.push(t);});return [...new Set(o)];});
   let before=[];
-  if(process.env.MRM_WORKER==='1'){try{before=await MSGS();}catch(e){await page.close();return PLATE+': ERR form hints not read, Next not pressed';}}
+  if(process.env.MRM_WORKER==='1'){try{before=await MSGS();await page.evaluate(()=>{window.__mrm_form=1;});}catch(e){await page.close();return PLATE+': ERR form hints not read, Next not pressed';}}
   // website worker: from here a case may exist in Merimen. phase_a.py reads this file on a re-run and never submits twice blind.
   // The mark not written = Next is not pressed (a submit nobody could tell from a cut-off one).
   if(process.env.MRM_WORKER==='1'&&process.env.BATCH_DIR){try{writeFileSync(process.env.BATCH_DIR+'/create_next_'+PLATE,new Date().toISOString());}catch(e){await page.close();return PLATE+': ERR create_next mark not written, Next not pressed';}}
@@ -104,7 +104,10 @@ async function createOne(ctx,PLATE){
     for(let i=0;i<4;i++){const ok=await page.evaluate(()=>{const t=[...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null);if(t){t.click();return true;}return false;});if(!ok)break;await page.waitForTimeout(1500);}
     cid=await page.evaluate(()=>{var m=location.href.match(/caseid=(\d+)/i)||document.body.innerHTML.match(/caseid=(\d+)/i);return m?m[1]:'?';});
   }
-  if(/clmreg/.test(page.url())){await page.screenshot({path:process.env.HOME+'/mrm-bot/creg_'+PLATE+'.png',fullPage:true}).catch(()=>{});log.push('MSG='+JSON.stringify((await MSGS()).filter(t=>!before.includes(t)).slice(0,6)));}
+  if(/clmreg/.test(page.url())){await page.screenshot({path:process.env.HOME+'/mrm-bot/creg_'+PLATE+'.png',fullPage:true}).catch(()=>{});// website worker: an answer only when the page is a NEW document (the mark set before Next is gone). The same document still
+  // showing = Merimen has not answered yet (or the page stopped the submit itself): MSG=[] and the marks stay, a person looks.
+  const same=process.env.MRM_WORKER==='1'&&await page.evaluate(()=>window.__mrm_form===1).catch(()=>true);
+  log.push('MSG='+JSON.stringify(same?[]:(await MSGS()).filter(t=>!before.includes(t)).slice(0,6)));}
   const res=PLATE+': '+log.join(' ')+' => '+((page.url().match(/fuseaction=([a-z_]+)/i)||[])[1])+' caseid='+cid+(dialogs.length?' D='+JSON.stringify(dialogs.slice(0,3)):'');
   await page.close(); return res;
  }catch(e){await page.close().catch(()=>{});return PLATE+': ERR '+e.message.slice(0,50);}

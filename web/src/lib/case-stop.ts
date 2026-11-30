@@ -20,7 +20,7 @@ export function classifyStop(message: string | null | undefined, step: Stop["ste
   if ((x = m.match(/Merimen's list has no (Manager or Adjuster|Manager|Adjuster)\b/))) return { kind: "names", step, field: x[1] === "Adjuster" ? "adjuster" : "manager", retry: false };
   if (/profile_incomplete/.test(m)) return { kind: "names", step, field: "manager", retry: false };
   if (/workshop not matched|workshop_missing/.test(m)) return { kind: "workshop", step, field: "workshop", retry: false };
-  if (/not created again|case_mismatch|another Merimen case|change the logged-in Merimen tab|no worker Chrome|is an old copy/.test(m)) return { kind: "check", step, retry: false };
+  if (/not created again|not created: another website case|new open cases of this plate|case_mismatch|another Merimen case|change the logged-in Merimen tab|no worker Chrome|is an old copy/.test(m)) return { kind: "check", step, retry: false };
   if (/^Merimen logged out \d+ times|session_lost/.test(m)) return { kind: "login", step, retry: true };
   if (!m || /^Worker error$|^Stopped after \d+ tries| crashed: | ended with code | ran over \d+ s|could not be read/.test(m)) return { kind: "ours", step, retry: true };
   return { kind: "merimen", step, retry: true };
