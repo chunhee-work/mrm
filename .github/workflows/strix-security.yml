@@ -1,0 +1,203 @@
+# Strix AI security scan.
+# 1) Every PR to staging or main: a quick scan of only the changed files (fails on high/critical findings).
+# 2) Deep scan on demand: add the label `strix-deep` to a PR. It starts the PR's code on this runner with a throw-away
+#    Postgres and fake keys, then attacks only that local copy. It never sends a request to autopilotclaim.com and never
+#    uses the production database. Extra focus notes come from the PR body, between
+#    <!-- strix-instructions:start --> and <!-- strix-instructions:end --> (not committed to the repo).
+# Key: uses the repo secrets STRIX_LLM + LLM_API_KEY when set, else the existing ANTHROPIC_API_KEY secret.
+# Only secret NAMES are ever printed.
+name: strix-security
+
+on:
+  pull_request:
+    branches: [staging, main]
+    types: [opened, synchronize, reopened, labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: strix-${{ github.event.pull_request.number }}-${{ github.event.action == 'labeled' && 'deep' || 'quick' }}
+  cancel-in-progress: ${{ github.event.action != 'labeled' }}
+
+jobs:
+  quick:
+    if: github.event.action != 'labeled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # needed for the diff scope
+
+      - name: Pick the AI key (names only)
+        env:
+          S_LLM: ${{ secrets.STRIX_LLM }}
+          S_KEY: ${{ secrets.LLM_API_KEY }}
+          A_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -n "$S_KEY" ]; then
+            echo "Using secrets STRIX_LLM + LLM_API_KEY"
+            { echo "LLM_API_KEY=$S_KEY"; echo "STRIX_LLM=${S_LLM:-anthropic/claude-sonnet-4-5}"; } >> "$GITHUB_ENV"
+          elif [ -n "$A_KEY" ]; then
+            echo "Using secret ANTHROPIC_API_KEY with model anthropic/claude-sonnet-4-5"
+            { echo "LLM_API_KEY=$A_KEY"; echo "STRIX_LLM=anthropic/claude-sonnet-4-5"; } >> "$GITHUB_ENV"
+          else
+            echo "No AI key secret found (need LLM_API_KEY or ANTHROPIC_API_KEY)." >&2; exit 1
+          fi
+
+      - name: Install Strix
+        run: |
+          curl -sSL https://strix.ai/install | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Run Strix (changed files only)
+        run: strix -n -t ./ --scan-mode quick --diff-base origin/${{ github.base_ref }} --max-budget 10 --fail-on high
+
+      # A run cut off by the budget can exit 0; make sure it really finished.
+      - name: Fail unless the scan completed
+        if: always()
+        run: |
+          run_json=$(ls -t strix_runs/*/run.json 2>/dev/null | head -1)
+          [ -n "$run_json" ] || { echo "No run.json: Strix did not run." >&2; exit 1; }
+          status=$(jq -r .status "$run_json")
+          echo "status=$status cost=$(jq -r '.llm_usage.cost // "?"' "$run_json")"
+          [ "$status" = "completed" ] || { echo "Strix run status is '$status', not completed (budget used up?)." >&2; exit 1; }
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: strix-quick-report
+          path: strix_runs
+          if-no-files-found: ignore
+
+  deep:
+    if: github.event.action == 'labeled' && github.event.label.name == 'strix-deep'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: pay
+          POSTGRES_PASSWORD: pay
+          POSTGRES_DB: strixtest
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U pay" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://pay:pay@localhost:5432/strixtest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Pick the AI key (names only)
+        env:
+          S_LLM: ${{ secrets.STRIX_LLM }}
+          S_KEY: ${{ secrets.LLM_API_KEY }}
+          A_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -n "$S_KEY" ]; then
+            echo "Using secrets STRIX_LLM + LLM_API_KEY"
+            { echo "LLM_API_KEY=$S_KEY"; echo "STRIX_LLM=${S_LLM:-anthropic/claude-sonnet-4-5}"; } >> "$GITHUB_ENV"
+          elif [ -n "$A_KEY" ]; then
+            echo "Using secret ANTHROPIC_API_KEY with model anthropic/claude-sonnet-4-5"
+            { echo "LLM_API_KEY=$A_KEY"; echo "STRIX_LLM=anthropic/claude-sonnet-4-5"; } >> "$GITHUB_ENV"
+          else
+            echo "No AI key secret found (need LLM_API_KEY or ANTHROPIC_API_KEY)." >&2; exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Start the app locally (throw-away database, fake keys)
+        working-directory: web
+        run: |
+          set -e
+          HOST_IP=$(hostname -I | awk '{print $1}')
+          TARGET="http://$HOST_IP:3000"
+          case "$TARGET" in *autopilotclaim*) echo "refusing a non-local target" >&2; exit 1;; esac
+          case "$DATABASE_URL" in *@localhost:*) ;; *) echo "DATABASE_URL must be local" >&2; exit 1;; esac
+          rnd() { openssl rand -hex 24; }
+          SMOKE_PASSWORD="Strix-$(rnd)"
+          echo "::add-mask::$SMOKE_PASSWORD"
+          {
+            echo "TARGET=$TARGET"
+            echo "SMOKE_PASSWORD=$SMOKE_PASSWORD"
+            echo "BETTER_AUTH_URL=$TARGET"
+            echo "BETTER_AUTH_SECRET=$(rnd)"
+            echo "CRON_SECRET=$(rnd)"
+            echo "ADMIN_SECRET_KEY=$(rnd)"
+            echo "LEMONSQUEEZY_WEBHOOK_SECRET=$(rnd)"
+            echo "LEMONSQUEEZY_API_KEY=fake-not-a-real-key"
+            echo "LEMONSQUEEZY_STORE_ID=1"
+            echo "LEMONSQUEEZY_VARIANT_PACK_1=1"
+            echo "LEMONSQUEEZY_VARIANT_PACK_5=5"
+            echo "LEMONSQUEEZY_VARIANT_PACK_10=10"
+            echo "TOYYIBPAY_SECRET_KEY=fake-not-a-real-key"
+            echo "TOYYIBPAY_CATEGORY_CODE=fake"
+            echo "PAYMENTS_MODE=test"
+            echo "PHOTO_STORE_LOCAL=1"
+            echo "PHOTO_STORE_DIR=/tmp/strix-photos"
+            echo "EMAIL_FROM=test@autoclaim.invalid"
+          } >> "$GITHUB_ENV"
+          mkdir -p /tmp/strix-photos
+
+      - name: Build and run
+        working-directory: web
+        run: |
+          set -e
+          npm ci
+          npx tsx scripts/migrate.ts
+          npx tsx scripts/seed-smoke-user.ts
+          SKIP_ENV_VALIDATION=1 npm run build
+          nohup npx next start -H 0.0.0.0 -p 3000 > /tmp/app.log 2>&1 &
+          for i in $(seq 1 60); do curl -fsS -o /dev/null "$TARGET/" && break; sleep 2; done
+          curl -fsS -o /dev/null "$TARGET/login" && echo "app is up on the runner"
+
+      - name: Write scan instructions (from the PR body, not the repo)
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          {
+            echo "Scope: ONLY send requests to $TARGET (a throw-away local copy on this machine)."
+            echo "Never contact autopilotclaim.com, app.autopilotclaim.com, *.vercel.app, Lemon Squeezy, toyyibPay, Merimen or any other outside host."
+            echo "Test login: smoke-tester@autoclaim.invalid / $SMOKE_PASSWORD (a normal user with its own org). Sign up more test users on the same target to test cross-account access."
+            echo
+            printf '%s\n' "$PR_BODY" | sed -n '/<!-- strix-instructions:start -->/,/<!-- strix-instructions:end -->/p'
+          } > /tmp/strix-instructions.md
+          wc -l /tmp/strix-instructions.md
+
+      - name: Install Strix
+        run: |
+          curl -sSL https://strix.ai/install | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Deep scan (code + local app)
+        run: |
+          code=0
+          strix -n -t ./ -t "$TARGET" --scan-mode standard --scope-mode full --max-budget 25 \
+            --instruction-file /tmp/strix-instructions.md || code=$?
+          echo "strix exit code: $code (2 = vulnerabilities found)"
+          [ "$code" = 1 ] && exit 1 || true
+
+      - name: Check the scan finished
+        if: always()
+        run: |
+          run_json=$(ls -t strix_runs/*/run.json 2>/dev/null | head -1)
+          [ -n "$run_json" ] || { echo "No run.json" >&2; exit 1; }
+          echo "status=$(jq -r .status "$run_json") cost=$(jq -r '.llm_usage.cost // "?"' "$run_json")"
+          [ "$(jq -r .status "$run_json")" = "completed" ] || exit 1
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: strix-deep-report
+          path: |
+            strix_runs
+            /tmp/app.log
+          if-no-files-found: ignore
