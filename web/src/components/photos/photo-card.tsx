@@ -80,7 +80,7 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing: editing0, c
           loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : "auto"} decoding="async" draggable={false} // the first screen of photos loads at once
           className="h-full w-full select-none object-cover"
         />
-        {!compact && (
+        {!compact && !readOnly && (
         <button
           type="button"
           aria-label={t("move", { n })}

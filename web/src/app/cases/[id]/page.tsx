@@ -61,6 +61,9 @@ export default async function CasePage({ params, searchParams }: { params: Promi
     const workshop = lockedRow?.name || wsList.find((w) => w.slot === ws.slot)?.name || null;
     return <ClosedPhotos caseId={c.id} plate={c.plate} carModel={c.carModel} workshop={workshop} photos={photos.map(photoDto)} extras={extras} />;
   }
+  // an open case is never shown as a closed one (the side bar and the New case button follow ?view=closed)
+  if ((await searchParams).view === "closed") redirect(`/cases/${id}`);
+
   // the newest 100, oldest first; rows written in one transaction share `at`, so the id keeps their order
   const events = (await db.select().from(schema.caseEvents).where(and(eq(schema.caseEvents.caseId, id), sql`${schema.caseEvents.step} IS DISTINCT FROM 'workshop_place'`)).orderBy(desc(schema.caseEvents.at), desc(schema.caseEvents.id)).limit(100)).reverse();
   const files = await db.select({ id: schema.caseFiles.id, name: schema.caseFiles.originalName, kind: schema.caseFiles.kind, size: schema.caseFiles.size }).from(schema.caseFiles).where(eq(schema.caseFiles.caseId, id)).orderBy(asc(schema.caseFiles.id)).limit(400);
