@@ -99,7 +99,7 @@ def test_secret_stores_outside_the_working_folder_are_denied_by_absolute_path(mo
 def test_no_file_command_can_copy_over_the_allowed_script():
     """egm r6: acceptEdits runs some file-system commands without asking; deny rules win over it."""
     d = agent.deny("/opt/mrm-rules")
-    for rule in ("Bash(cp *)", "Bash(mv *)", "Bash(ln *)", "Bash(tee *)", "Bash(sed *)", "Bash(install *)", "Bash(rsync *)"):
+    for rule in ("Read(~/.*)", "Read(~/.*/**)", "Read(//**/.env.*)", "Bash(cp *)", "Bash(mv *)", "Bash(ln *)", "Bash(tee *)", "Bash(sed *)", "Bash(install *)", "Bash(rsync *)"):
         assert rule in d, rule
 
 

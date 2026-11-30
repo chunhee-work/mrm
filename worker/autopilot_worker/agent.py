@@ -55,6 +55,9 @@ DENY = [
     # script and so turn the one allowed command into a general code runner
     "Bash(cp *)", "Bash(mv *)", "Bash(ln *)", "Bash(rm *)", "Bash(install *)", "Bash(tee *)", "Bash(sed *)", "Bash(dd *)",
     "Bash(rsync *)", "Bash(chmod *)", "Bash(touch *)", "Bash(mkdir *)",
+    # egm r8: the deny list is a blocklist, so every hidden file and folder in the home folder (shell history, .npmrc, .aws,
+    # .docker, .config ...) and every .env.<name> on the host is closed too; no run reads anything there
+    "Read(~/.*)", "Read(~/.*/**)", "Read(//**/.env.*)",
 ]
 
 

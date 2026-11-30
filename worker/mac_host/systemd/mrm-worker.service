@@ -1,12 +1,7 @@
-# Owner 2026-11-30 (24/7): the worker under systemd, restarted whenever it stops. Install (APC bot): the exact steps are the
-# design's Rollout 3.5-3.8 (egm-agent/design.md). In short:
-#   1. write the env lines of /workspace/apc/tools/start-worker.sh into /etc/mrm-worker.env (chmod 600, KEY=value, no "export"),
-#      plus RULES_DIR, WORKER_ALERT_EMAIL, WORKER_LOCK_DIR and PATH (the node, claude, gh, git, python3 and npm folders)
-#   2. sudo install -d -o <account> -m 700 /workspace/apc/worker-state /workspace/apc/worker-state/locks
-#   3. sudo cp this file to /etc/systemd/system/ and set User= THERE with a drop-in (sudo systemctl edit mrm-worker), never in the
-#      repo copy: the account that runs the nohup worker now (~/mrm-bot, the gh login, the Claude CLI login live in its home).
-#      The unit does not start until it is set.
-#   4. stop the nohup worker (kill -TERM: it gives its job back), then: sudo systemctl enable --now mrm-worker
+# Owner 2026-11-30 (24/7): the worker under systemd, restarted whenever it stops. Install (APC bot): follow the design's Rollout
+# 3.5-3.8 (egm-agent/design.md) exactly; it builds /etc/mrm-worker.env from the running worker's environment and sets User= with
+# a drop-in (/etc/systemd/system/mrm-worker.service.d/user.conf), never in this repo copy. The unit does not start until User=
+# is set. Env names the worker needs besides its old ones: RULES_DIR, WORKER_ALERT_EMAIL, WORKER_LOCK_DIR, PATH.
 # The worker starts the 9222 Chrome itself when it does not answer, and keeps its session alive (keepalive.py).
 # KillMode=process (egm r4): a stop or restart signals the worker only. The Chrome it started and a head-start planner run in
 # their own sessions and live on, as under nohup: the new worker uses the same Chrome (its Merimen session stays), and Phase B
