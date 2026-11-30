@@ -68,7 +68,7 @@ def plan(batch: str, plate: str, _phase_b_out: str = "", *, test: bool = False, 
         # claude -p prints its own failures (not signed in, usage limit) on stdout, so fall back to it when stderr is empty
         why = ((r.stderr or "").strip().splitlines() or [""])[-1] or last
         return False, f"the planning agent ended with code {r.returncode}: {why[:200]}"
-    if not os.path.exists(out) or os.path.getmtime(out) < t0:
+    if not os.path.exists(out) or os.path.getmtime(out) < t0 - 2:  # 2 s: a file time can read a few ms older than the clock that took t0
         return False, "the planning agent wrote no final plan"
     return True, last or "plan written"
 
