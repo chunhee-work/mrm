@@ -196,8 +196,9 @@ function NewCase({ onNew, blocked = false, testId = "new-case" }: { onNew: boole
 
 /** Pages with no New case button at all: Billing (owner 2026-11-29) and Your details & workshop (owner 2026-11-30). */
 export const noNewCase = (path: string) => path.startsWith("/billing") || path.startsWith("/details");
-/** A closed case's page (owner 2026-11-30): it is read-only and belongs to Closed cases, so no New case on it either. */
-const closedCase = (path: string, sp: { get(k: string): string | null }) => /^\/cases\/[^/]+$/.test(path) && path !== "/cases/new" && sp.get("view") === "closed";
+/** Closed cases (owner 2026-11-30): the list and a closed case's page are read-only records, so no New case on them. */
+const closedCase = (path: string, sp: { get(k: string): string | null }) =>
+  sp.get("view") === "closed" && (path === "/dashboard" || (/^\/cases\/[^/]+$/.test(path) && path !== "/cases/new"));
 
 /**
  * Not on the first page: its own "New case" button is right there, and the owner wants nothing said twice (2026-11-22).

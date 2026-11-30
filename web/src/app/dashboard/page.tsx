@@ -117,5 +117,6 @@ async function caseRows(rows: (typeof schema.cases.$inferSelect)[]): Promise<Cas
     ...merimenLine(c.caseData),
     wsSlot: wsOf.get(c.id)?.slot ?? 1,
     wsName: wsOf.get(c.id)?.lockedName ?? null,
+    workshop: wsOf.get(c.id)?.lockedName || list.find((w) => w.slot === (wsOf.get(c.id)?.slot ?? 1))?.name || null,
   }));
 }
