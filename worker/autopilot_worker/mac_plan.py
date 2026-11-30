@@ -17,7 +17,9 @@ import time
 from . import agent, rules
 
 MRM_BOT = os.path.expanduser("~/mrm-bot")
-TOOLS = "Read,Write,Glob,Grep,WebSearch,Bash(python3 tools/price_lookup.py:*)"
+# No bare Write/Edit: the agent may write only inside its working folders (acceptEdits), which are the plan's own folder and the
+# batch, never the rest of ~/mrm-bot (node_modules, photoplan.json, other cases' batches) or the rules checkout (agent.deny).
+TOOLS = "Read,Glob,Grep,WebSearch,Bash(python3 tools/price_lookup.py:*)"
 
 
 def _brief(batch: str) -> str:
@@ -53,7 +55,7 @@ def plan(batch: str, plate: str, _phase_b_out: str = "", *, test: bool = False, 
     file and prompt (the head start and REVISE runs, mac_headstart)."""
     out = out or plan_path(plate, test)
     t0 = now()
-    res = agent.run(text or prompt(batch, plate, out), tools=TOOLS, add_dirs=(MRM_BOT, batch),
+    res = agent.run(text or prompt(batch, plate, out), tools=TOOLS, add_dirs=(os.path.dirname(out), batch),
                     timeout=int(os.environ.get("WORKER_PLANNER_TIMEOUT") or 900), runner=runner)
     if res.code in (124, 127):
         return False, "the planning agent ran over its time" if res.code == 124 else "the planning agent (claude) is not installed on the worker host"

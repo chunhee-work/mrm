@@ -27,6 +27,7 @@ def _fresh_login_seen():
         loop.RELOGIN_OK.clear()
         loop.KICKED_UNTIL.clear()
         loop._kick_loaded[0] = False
+        loop.KICK_COUNT.clear()
         main_mod.STEP_TABS.clear()
         main_mod._step_tabs_dir[0] = ""
         case_guard._MINE.st.update(on=False, ids=frozenset(), job="", bad=False)
@@ -39,8 +40,10 @@ def _fresh_login_seen():
         pool._CURRENT.job = None
         loop._launched.clear()
         progress.clear()
+        from autopilot_worker import agent as _agent
+        _agent.BILLING_SEEN[0] = 0.0
         from autopilot_worker import rules as _rules
-        _rules.PULL_STATE.update(ok_at=0.0, fails=0)
+        _rules.PULL_STATE.update(ok_at=0.0, fails=0, loaded=False)
 
     _slots_state()
     login_seen.reset()

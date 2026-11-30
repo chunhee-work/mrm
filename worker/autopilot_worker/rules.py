@@ -78,7 +78,7 @@ def _refresh(d: str, runner) -> str:
         notes.append("no tools/mrm-bot/sync.sh: ~/mrm-bot not updated")
     else:
         try:
-            r = runner(["bash", sync, "install"], capture_output=True, text=True, timeout=300, env={**os.environ, "FORCE": "1"})
+            r = runner(["bash", sync, "install"], capture_output=True, text=True, timeout=300, env={**_script_env(), "FORCE": "1"})
             if r.returncode != 0:
                 notes.append(f"sync.sh install failed: {_tail(r)}")
             elif "SKIPPED" in (r.stdout or ""):
@@ -89,15 +89,38 @@ def _refresh(d: str, runner) -> str:
     return f"Rules: {_sha(d, runner) or '?'}" + (f" ({'; '.join(notes)})" if notes else "")
 
 
+def _script_env() -> dict:
+    from .mac_run import script_env
+
+    return script_env()
+
+
 # when the last pull worked / how many failed in a row since (alerts.py mails the owner after PULL_FAILS_ALERT)
-PULL_STATE = {"ok_at": 0.0, "fails": 0}
+PULL_STATE = {"ok_at": 0.0, "fails": 0, "loaded": False}
 PULL_FAILS_ALERT = 3
 
 
+def _pull_file() -> str:
+    return os.path.join(os.environ.get("WORKER_LOCK_DIR") or tempfile.gettempdir(), f"mrm-pull-{os.getuid()}.json")
+
+
 def _mark(ok: bool) -> None:
+    """Kept in a small file too, so a restart loop still counts the failed pulls."""
+    import json
     import time
 
+    if not PULL_STATE.get("loaded"):
+        try:
+            PULL_STATE["fails"] = max(PULL_STATE["fails"], int(json.load(open(_pull_file(), encoding="utf-8")).get("fails") or 0))
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
+        PULL_STATE["loaded"] = True
     if ok:
         PULL_STATE.update(ok_at=time.time(), fails=0)
     else:
         PULL_STATE["fails"] += 1
+    try:
+        with open(_pull_file(), "w", encoding="utf-8") as f:
+            json.dump({"fails": PULL_STATE["fails"]}, f)
+    except OSError:
+        pass

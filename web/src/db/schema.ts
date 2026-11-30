@@ -360,6 +360,7 @@ export const merimenCredentials = pgTable("merimen_credentials", {
   managerName: text("manager_name"),
   adjusterName: text("adjuster_name"),
   profileVersion: integer("profile_version").notNull().default(0), // next value of merimen_profile_seq on every save: the worker replaces what it remembered
+  ownerBusyUntil: timestamp("owner_busy_until"), // migration 0021: "I am using Merimen" is on until then (NULL = off); the worker does not log in
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
   updatedBy: text("updated_by"),
 });

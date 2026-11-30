@@ -67,3 +67,17 @@ def test_agent_gets_no_worker_keys_and_cannot_edit_the_rules(monkeypatch, tmp_pa
     assert "MERIMEN_CRED_KEY" not in seen["env"]
     d = agent.deny(str(tmp_path))
     assert f"Write(/{tmp_path}/**)" in d and f"Edit(/{tmp_path}/**)" in d and any(x.endswith("/mrm-bot/*.mjs)") for x in d)
+
+
+def test_batch_scripts_get_no_worker_only_keys():
+    from autopilot_worker import mac_run
+
+    e = mac_run.script_env({"PATH": "/bin", "TYPESAFE_API_KEY": "t", "MERIMEN_CRED_KEY": "m", "DATABASE_URL": "d", "PGHOST": "h",
+                            "BLOB_READ_WRITE_TOKEN": "b", "RESEND_API_KEY": "r", "ANTHROPIC_API_KEY": "a"})
+    assert set(e) == {"PATH", "TYPESAFE_API_KEY", "ANTHROPIC_API_KEY"}
+
+
+def test_planner_writes_only_its_plan_folder_and_the_batch():
+    from autopilot_worker import mac_plan
+
+    assert "Write" not in mac_plan.TOOLS.split(",") and "Edit" not in mac_plan.TOOLS.split(",")

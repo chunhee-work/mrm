@@ -6,6 +6,7 @@ import { whenOf, logWhen } from "@/lib/fmt-when";
 export type Cred = {
   saved: boolean; usernameHint: string | null; verifyState: string; blocked: boolean; updatedAt?: string | null;
   workshop: string | null; workshops: { slot: number; name: string }[]; manager: string | null; adjuster: string | null; complete: boolean; storageOk: boolean; keyOk: boolean; blocks: boolean;
+  busyUntil?: string | null; // "I am using Merimen" is on until then (merimen-busy.tsx)
 };
 
 import { BAD, checking as isChecking, SIDE_REFRESH } from "@/lib/ext/login-state";

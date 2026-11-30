@@ -72,32 +72,36 @@ def agent_env(env=None) -> dict:
     return {k: v for k, v in e.items() if k in _KEEP or not _SECRET.search(k)}
 
 
-def settings() -> dict:
-    return {"permissions": {"deny": deny()},
+def settings(extra_deny=()) -> dict:
+    return {"permissions": {"deny": deny() + list(extra_deny)},
             "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": f"{shlex.quote(sys.executable)} {shlex.quote(GUARD)}"}]}]}}
 
 
-def settings_file() -> str:
-    """The settings written once per process to a private temp file (the hook needs this host's absolute paths)."""
-    p = os.path.join(tempfile.gettempdir(), f"mrm-agent-settings-{os.getuid()}.json")
-    want = json.dumps(settings(), indent=1)
-    try:
-        if open(p, encoding="utf-8").read() == want:
-            return p
-    except OSError:
-        pass
-    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+def settings_file(extra_deny=()) -> str:
+    """The settings in a private file (the hook needs this host's absolute paths), named by its content so two runs with different
+    deny lists never share one file. Written to a temp name and renamed, mode 600, in the worker's lock folder."""
+    import hashlib
+
+    want = json.dumps(settings(extra_deny), indent=1)
+    d = os.environ.get("WORKER_LOCK_DIR") or os.path.join(tempfile.gettempdir(), f"mrm-agent-{os.getuid()}")
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    p = os.path.join(d, f"settings-{hashlib.sha256(want.encode()).hexdigest()[:12]}.json")
+    if os.path.isfile(p) and not os.path.islink(p):
+        return p
+    tmp = f"{p}.{os.getpid()}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(want)
+    os.replace(tmp, p)
     return p
 
 
-def cmd(task: str, *, tools: str, add_dirs=(), env=None) -> list[str]:
+def cmd(task: str, *, tools: str, add_dirs=(), env=None, extra_deny=()) -> list[str]:
     e = env if env is not None else os.environ
     c = shlex.split(e.get("WORKER_PLANNER_CMD") or "claude") + ["-p", task, "--model", model(e)]
     if e.get("WORKER_AGENT_EFFORT"):
         c += ["--effort", e["WORKER_AGENT_EFFORT"]]
-    c += ["--settings", settings_file(), "--permission-mode", "acceptEdits", "--allowedTools", tools, "--output-format", "json"]
+    c += ["--settings", settings_file(extra_deny), "--permission-mode", "acceptEdits", "--allowedTools", tools, "--output-format", "json"]
     for d in add_dirs:
         c += ["--add-dir", d]
     return c
@@ -129,7 +133,7 @@ def parse(code: int, stdout: str, stderr: str = "") -> Result:
 
 
 def run(task: str, *, tools: str, add_dirs=(), cwd: str | None = None, timeout: int = 900, runner=subprocess.run,
-        sleep=time.sleep) -> Result:
+        sleep=time.sleep, extra_deny=()) -> Result:
     """Run the agent. A missing CLI or a time-out comes back as a Result with a plain reason (code 127 / 124). An overloaded or
     rate-limited API is tried again after RETRY_WAITS; an empty account is marked for the owner's alert."""
     from . import progress
@@ -144,11 +148,14 @@ def run(task: str, *, tools: str, add_dirs=(), cwd: str | None = None, timeout: 
         job = progress.current()
         threading.Thread(target=beat, daemon=True).start()
         try:
-            r = runner(cmd(task, tools=tools, add_dirs=add_dirs), cwd=cwd or rules.root(), capture_output=True, text=True, timeout=timeout,
+            r = runner(cmd(task, tools=tools, add_dirs=add_dirs, extra_deny=extra_deny), cwd=cwd or rules.root(), capture_output=True, text=True, timeout=timeout,
                        env=agent_env())
         except FileNotFoundError:
             alive.set()
             return Result(127, "", None, "the Claude Code CLI (claude) is not installed on the worker host")
+        except OSError as x:  # the settings file could not be written
+            alive.set()
+            return Result(126, "", None, f"the agent could not start: {type(x).__name__}")
         except subprocess.TimeoutExpired:
             alive.set()
             return Result(124, "", None, "the agent ran over its time")

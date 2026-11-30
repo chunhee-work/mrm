@@ -41,6 +41,15 @@ def test_kicked_soon_after_our_login_waits_30_min_and_mails_once():
     assert loop._relogin_wanted(cfg, repo, [("o1", 9222)], lambda: t[0]) == [] and len(mails) == 1
     t[0] += 2 * 60   # the 30 min are over: one login may go
     assert loop._relogin_wanted(cfg, repo, [("o1", 9222)], lambda: t[0]) == [("o1", 9222)]
+    loop.RELOGIN_OK["o1"] = t[0]  # it worked, and 5 min later the owner pushes us out again
+    t[0] += 5 * 60
+    assert loop._relogin_wanted(cfg, repo, [("o1", 9222)], lambda: t[0]) == [] and len(mails) == 1  # no second mail
+    assert loop.KICKED_UNTIL["o1"] - t[0] == 60 * 60  # the hold doubled
+    t[0] += 61 * 60
+    assert loop._relogin_wanted(cfg, repo, [("o1", 9222)], lambda: t[0]) == [("o1", 9222)]
+    loop.RELOGIN_OK["o1"] = t[0] - 45 * 60  # a login that lasted: the run of kicks is over
+    loop._relogin_wanted(cfg, repo, [("o1", 9222)], lambda: t[0])
+    assert "o1" not in loop.KICK_COUNT
 
 
 def test_a_logout_long_after_our_login_is_an_idle_drop():
@@ -71,11 +80,16 @@ def test_stuck_job_mails_once_and_billing_once_a_day():
     try:
         assert alerts.check(cfg, r, now=lambda: 1e6 + 1) == ["billing"]
         assert alerts.check(cfg, r, now=lambda: 1e6 + 3600) == []
+        assert alerts.check(cfg, r, now=lambda: 1e6 + 90000) == []  # no new failure since the mail: no daily repeat
+        agent.BILLING_SEEN[0] = 1e6 + 80000  # failed again
         assert alerts.check(cfg, r, now=lambda: 1e6 + 90000) == ["billing"]
     finally:
         agent.BILLING_SEEN[0] = 0.0
     assert len(mails) == 3 and "ABC1" in mails[0]
     assert alerts.check(cfg, r, now=lambda: 1e6 + 90001) == []  # a restart reads what was sent from the state file
+    fail = SimpleNamespace(mailer=lambda to, subj, html: (_ for _ in ()).throw(OSError("mail down")))
+    progress.start(8, org_id="o1", plate="XYZ9", step="phase_b", clock=lambda: 0.0)
+    assert alerts.check(fail, r) == [] and alerts.check(cfg, r) == ["stuck:8"]  # not delivered = not marked: the next pass tries again
     progress.clear()
 
 
@@ -138,3 +152,49 @@ def test_three_failed_pulls_mail_once_until_a_pull_works(monkeypatch):
     assert alerts.check(cfg, _Repo(set())) == []
     rules._mark(True)
     assert alerts.check(cfg, _Repo(set())) == ["pull_ok"] and len(mails) == 1
+
+
+def test_checks_job_needs_no_login_in_mac_mode(monkeypatch):
+    from autopilot_worker import pipeline
+
+    def go():
+        return pipeline.handle_job({"step": "checks"}, {}, [], gate="ready", session="logged_out", photo_worker=False, writes=True,
+                                   namer=None, driver=None)
+    monkeypatch.setenv("WORKER_MAC_SCRIPTS", "on")
+    assert go().job_state == "done"
+    monkeypatch.setenv("WORKER_MAC_SCRIPTS", "off")
+    assert go().job_state == "requeue"
+
+
+def test_owner_busy_switch_stops_every_login():
+    """Owner 2026-11-30 "加开关": while "I am using Merimen" is on, no re-login (and no kick mail: it is not a kick)."""
+    mails = []
+
+    class R(_Repo):
+        def __init__(self, need, busy):
+            super().__init__(need)
+            self.busy = busy
+
+        def owner_busy_orgs(self):
+            if isinstance(self.busy, Exception):
+                raise self.busy
+            return self.busy
+    cfg = SimpleNamespace(mailer=lambda to, subj, html: mails.append(subj))
+    t = [10_000.0]
+    loop.RELOGIN_OK["o1"] = t[0] - 60  # our own login a minute ago, and the owner just logged in
+    assert loop._relogin_wanted(cfg, R({"o1", "o2"}, {"o1"}), [("o1", 9222), ("o2", 9223)], lambda: t[0]) == [("o2", 9223)]
+    assert mails == [] and "o1" not in loop.KICKED_UNTIL
+    assert loop._relogin_wanted(cfg, R({"o1", "o2"}, RuntimeError("down")), [("o2", 9223)], lambda: t[0]) == []  # not known: none
+    loop.RELOGIN_OK.clear()
+    assert loop._relogin_wanted(cfg, R({"o1"}, set()), [("o1", 9222)], lambda: t[0]) == [("o1", 9222)]  # turned off: logs in again
+
+
+def test_owner_busy_read_before_the_migration_is_nobody():
+    from autopilot_worker.store import PgRepo
+
+    class DB:
+        def execute(self, *a, **k):
+            raise RuntimeError('column "owner_busy_until" does not exist (42703)')
+    repo = PgRepo.__new__(PgRepo)
+    repo.db = DB()
+    assert repo.owner_busy_orgs() == set()

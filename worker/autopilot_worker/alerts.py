@@ -58,10 +58,39 @@ def _owner_to(repo, org=None):
     return lambda: repo.owner_email(org)
 
 
-def _send(cfg, to, subject: str, body: str) -> None:
-    from .relogin import _send as send
+def _send(cfg, to, subject: str, body: str) -> bool:
+    """True only when an address was found and the mailer took the mail: anything else is not marked sent, the next pass tries again."""
+    mailer = getattr(cfg, "mailer", None)
+    if not mailer or not to:
+        return False
+    try:
+        addr = to() if callable(to) else to
+        if not addr:
+            return False
+        return mailer(addr, subject, f"<p>{body}</p>") is not False
+    except Exception:  # noqa: BLE001
+        return False
 
-    send(getattr(cfg, "mailer", None), to, (subject, f"<p>{body}</p>"))
+
+_thread = [None]
+
+
+def ensure_thread(cfg, repo, *, every: float = 60.0) -> None:
+    """check() once a minute in its own thread: with one slot the main thread is inside the job, and housekeeping waits for it."""
+    import threading
+
+    if _thread[0] is not None and _thread[0].is_alive():
+        return
+
+    def loop():
+        while True:
+            try:
+                check(cfg, repo)
+            except Exception:  # noqa: BLE001  (an alert must never stop the worker)
+                pass
+            time.sleep(every)
+    _thread[0] = threading.Thread(target=loop, name="alerts", daemon=True)
+    _thread[0].start()
 
 
 def check(cfg, repo, *, now=time.time) -> list[str]:
@@ -72,35 +101,32 @@ def check(cfg, repo, *, now=time.time) -> list[str]:
     for j in rows:
         if j["id"] in st["stuck"]:
             continue
-        st["stuck"].append(j["id"])
-        _send(cfg, _owner_to(repo, j["org_id"]),
+        if not _send(cfg, _owner_to(repo, j["org_id"] or None),
               f"{j.get('plate') or ''} 卡住超过 {STUCK_MIN} 分钟 / stuck for over {STUCK_MIN} minutes".strip(),
               f"这个案子的「{j.get('step')}」已经 {STUCK_MIN} 分钟以上没有任何进度。worker 会按租约自动收回再试；如果一直这样，请看一下工作电脑。"
               f" / This case's {j.get('step')} step has shown no progress for over {STUCK_MIN} minutes. The worker takes "
-              "it back and tries again when its lease ends; if it keeps happening, please check the worker computer.")
+              "it back and tries again when its lease ends; if it keeps happening, please check the worker computer."):
+            continue
+        st["stuck"].append(j["id"])
         done.append(f"stuck:{j['id']}")
     seen = agent.BILLING_SEEN[0]
-    if seen and now() - st["billing"] > 24 * 3600:
-        to = _owner_to(repo)
-        if to:
-            st["billing"] = now()
-            _send(cfg, to, "Claude 额度不足 / Claude credit or limit reached",
+    if seen and seen > st["billing"] and now() - st["billing"] > 24 * 3600:  # a new failure since the last mail, at most one a day
+        if _send(cfg, _owner_to(repo), "Claude 额度不足 / Claude credit or limit reached",
                   "worker 里的 Claude 报告额度不足或达到上限，规划和读文件会停下来。请在 Anthropic 账户充值或打开自动充值。"
                   " / Claude on the worker reported no credit left or a usage limit; planning and document reading stop. Please top up the "
-                  "Anthropic account or turn on auto-reload.")
+                  "Anthropic account or turn on auto-reload."):
+            st["billing"] = now()
             done.append("billing")
     fails = rules.PULL_STATE["fails"]
-    if fails == 0 and st["pull"]:
+    if fails == 0 and st["pull"] and rules.PULL_STATE["ok_at"]:
         st["pull"] = False  # a pull worked again: a new streak may mail again
         done.append("pull_ok")
     elif fails >= rules.PULL_FAILS_ALERT and not st["pull"]:
-        to = _owner_to(repo)
-        if to:
-            st["pull"] = True
-            _send(cfg, to, "规则仓库更新失败 / The rules repo could not be updated",
+        if _send(cfg, _owner_to(repo), "规则仓库更新失败 / The rules repo could not be updated",
                   f"worker 已连续 {fails} 次没能从规则仓库拉到最新版本，案子在用上一次的版本继续跑。请检查工作电脑的 GitHub 登录或网络。"
                   f" / The worker failed to pull the rules repo {fails} times in a row; cases run on the last commit it has. Please check "
-                  "the worker computer's GitHub login or network.")
+                  "the worker computer's GitHub login or network."):
+            st["pull"] = True
             done.append("pull")
     if done:
         _save(st)

@@ -39,7 +39,7 @@ only: the .mjs starts inside a batch are spaced by tools/batch/mrm.py itself (th
     import fcntl
     import tempfile
 
-    with open(os.path.join(tempfile.gettempdir(), "mrm-script-start.lock"), "a+") as f:
+    with open(os.path.join(os.environ.get("WORKER_LOCK_DIR") or tempfile.gettempdir(), f"mrm-script-start-{os.getuid()}.lock"), "a+") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         f.seek(0)
         try:
@@ -102,8 +102,19 @@ class MacRun:
         return self.code == 0 and not self.stops and self.narratives_ok is not False and not self.logged_out
 
 
+# The worker's own keys, which no batch script reads (the scripts use the Chrome debug port, ~/mrm-bot sessions and TYPESAFE_API_KEY):
+# an owner script, or anything it starts, never sees them.
+WORKER_ONLY = ("MERIMEN_CRED_KEY", "DATABASE_URL", "DATABASE_URL_UNPOOLED", "BLOB_READ_WRITE_TOKEN", "RESEND_API_KEY", "HF_TOKEN",
+               "CHROME_ENV_PASS")
+
+
+def script_env(env=None) -> dict:
+    e = env if env is not None else os.environ
+    return {k: v for k, v in e.items() if k not in WORKER_ONLY and not k.startswith(("PG", "DATABASE_"))}
+
+
 def _env(*, batch: str, account: str, test: bool, done: bool, plate: str, manager: str, adjuster: str) -> dict:
-    e = {**os.environ, "BATCH_DIR": batch, "MRM_ACCOUNT": account, "PAR": "1", "PYTHONUNBUFFERED": "1", "MRM_WORKER": "1"}
+    e = {**script_env(), "BATCH_DIR": batch, "MRM_ACCOUNT": account, "PAR": "1", "PYTHONUNBUFFERED": "1", "MRM_WORKER": "1"}
     if test:
         e["TEST"] = "1"
     else:
@@ -122,7 +133,8 @@ def _run(cmd: list[str], env: dict, timeout: int, cwd: str | None = None) -> tup
     _gap()
     job = progress.current()
     progress.tick(job)
-    p = subprocess.Popen(cmd, cwd=cwd or rules.root(), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+    p = subprocess.Popen(cmd, cwd=cwd or rules.root(), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                         encoding="utf-8", errors="replace", start_new_session=True)
     RUNNING.add(p.pid)
     out: list[str] = []
 

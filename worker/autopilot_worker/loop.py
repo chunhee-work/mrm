@@ -590,7 +590,9 @@ TRIED = ("ok", "session_live", "put_back", "unclear", "unclear_stop", "bad_crede
 # no new login for KICK_HOLD (it would push them out), and the owner gets one mail.
 KICK_WINDOW = 20 * 60.0
 KICK_HOLD = 30 * 60.0
+KICK_HOLD_MAX = 8 * 3600.0
 KICKED_UNTIL: dict[str, float] = {}
+KICK_COUNT: dict[str, int] = {}  # kicks in a row for an org: each hold is twice the last (30 min, 1 h, 2 h ... 8 h), one mail
 _kick_loaded = [False]
 
 
@@ -605,7 +607,7 @@ def _kick_save(t: float) -> None:
     try:
         wall = time.time()
         with open(_kick_file() + ".tmp", "w", encoding="utf-8") as f:
-            json.dump({o: wall + (u - t) for o, u in KICKED_UNTIL.items() if u > t}, f)
+            json.dump({"until": {o: wall + (u - t) for o, u in KICKED_UNTIL.items() if u > t}, "count": KICK_COUNT}, f)
         os.replace(_kick_file() + ".tmp", _kick_file())
     except OSError:
         pass
@@ -618,24 +620,34 @@ def _kick_load(t: float) -> None:
     try:
         d = json.load(open(_kick_file(), encoding="utf-8"))
         wall = time.time()
-        for o, w in d.items():
+        for o, w in (d.get("until") or {}).items():
             if float(w) > wall:
                 KICKED_UNTIL.setdefault(str(o), t + float(w) - wall)
+        for o, n in (d.get("count") or {}).items():
+            KICK_COUNT.setdefault(str(o), int(n))
     except (OSError, ValueError, TypeError, AttributeError):
         pass
 
 
 def _relogin_wanted(cfg, repo, want: list, now) -> list:
     """The logged-out orgs a re-login may go ahead for now: a Merimen job (phase_a / phase_b / checks, queued, running or paused)
-    waits for it, and the org was not pushed out by another login of the same account."""
+    waits for it, the user has not turned on "I am using Merimen", and the org was not pushed out by another login of the same
+    account."""
     try:
         need = repo.merimen_work_orgs() if hasattr(repo, "merimen_work_orgs") else None
     except Exception:  # noqa: BLE001  (not known this pass: the booking's own DB limits still decide)
         need = None
+    try:  # "I am using Merimen" on the Cases page (owner 2026-11-30): no login while it is on
+        owner_busy = repo.owner_busy_orgs() if hasattr(repo, "owner_busy_orgs") else set()
+    except Exception:  # noqa: BLE001  (not known this pass: no login at all, the owner may be in Merimen)
+        return []
     kept = []
     for org, port in want:
         if need is not None and org not in need:
             note(org, "relogin_no_job", now)
+            continue
+        if org in owner_busy:
+            note(org, "relogin_owner_busy", now)
             continue
         t = now()
         _kick_load(t)
@@ -644,11 +656,17 @@ def _relogin_wanted(cfg, repo, want: list, now) -> list:
             continue
         ok_at = RELOGIN_OK.get(org)
         if ok_at is not None and t - ok_at < KICK_WINDOW and org not in KICKED_UNTIL:
-            KICKED_UNTIL[org] = t + KICK_HOLD
+            n = KICK_COUNT.get(org, 0) + 1
+            KICK_COUNT[org] = n
+            KICKED_UNTIL[org] = t + min(KICK_HOLD * 2 ** (n - 1), KICK_HOLD_MAX)
+            RELOGIN_OK.pop(org, None)  # this kick is counted once
             _kick_save(t)
             note(org, "relogin_kicked", now)
-            _kicked_mail(cfg, repo, org)
+            if n == 1:  # one mail per run of kicks; the holds grow while the owner keeps working
+                _kicked_mail(cfg, repo, org)
             continue
+        if ok_at is not None and t - ok_at >= KICK_WINDOW and KICK_COUNT.pop(org, None) is not None:
+            _kick_save(t)  # our last login lasted: the run of kicks is over
         KICKED_UNTIL.pop(org, None)  # the hold ended: one more login may go (and a new kick after it holds again)
         kept.append((org, port))
     return kept
@@ -658,9 +676,9 @@ def _kicked_mail(cfg, repo, org: str) -> None:
     from .relogin import _send
 
     subject = "Merimen 自动登录暂停 30 分钟 / Merimen automatic login paused for 30 minutes"
-    body = ("worker 刚登录不久就被登出了，通常是有人在别处用同一个 Merimen 账号登录。为了不把你挤下线，30 分钟内不会再自动登录。"
-            "如果不是你，请检查账号。 / The worker was logged out soon after its own login, usually because someone logged in to the same "
-            "Merimen account elsewhere. So as not to push you out, it will not log in again for 30 minutes. If that was not you, check the account.")
+    body = ("worker 刚登录不久就被登出了，通常是有人在别处用同一个 Merimen 账号登录。为了不把你挤下线，30 分钟内不会再自动登录；"
+            "如果之后又被挤下线，等待时间会加倍（最长 8 小时），不再另发邮件。如果不是你，请检查账号。 / The worker was logged out soon after its own login, usually because someone logged in to the same "
+            "Merimen account elsewhere. So as not to push you out, it will not log in again for 30 minutes; if it is pushed out again, the wait doubles each time (up to 8 hours) with no further mail. If that was not you, check the account.")
     _send(getattr(cfg, "mailer", None), lambda: repo.owner_email(org), (subject, f"<p>{body}</p>"))
 
 
@@ -862,7 +880,7 @@ def housekeeping(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _por
     try:
         from . import alerts
 
-        alerts.check(cfg, repo)
+        alerts.ensure_thread(cfg, repo)  # its own thread: it must also run while a job holds the main thread
     except Exception:  # noqa: BLE001  (an alert must never stop the pass)
         pass
     _at("followup_cases")

@@ -302,11 +302,26 @@ class PgRepo:
         return [r[0] for r in rows]
 
     def merimen_work_orgs(self) -> set[str]:
-        """Orgs with a Merimen job waiting or running (owner 2026-11-30: log in only when a job needs Merimen)."""
+        """Orgs with a Merimen job waiting or running (owner 2026-11-30: log in only when a job needs Merimen). A checks job counts
+        only off MAC mode: in MAC mode it reads nothing in Merimen (pipeline.handle_job)."""
+        from .mac_phase import enabled
+
+        steps = "('phase_a', 'phase_b')" if enabled() else "('phase_a', 'phase_b', 'checks')"
         rows = self.db.execute(
             "SELECT DISTINCT c.org_id FROM jobs j JOIN cases c ON c.id = j.case_id "
-            "WHERE j.step IN ('phase_a', 'phase_b', 'checks') AND j.state IN ('queued', 'running', 'paused')"
+            f"WHERE j.step IN {steps} AND j.state IN ('queued', 'running', 'paused')"
         )
+        return {str(r[0]) for r in rows}
+
+    def owner_busy_orgs(self) -> set[str]:
+        """Orgs whose user turned on "I am using Merimen" on the Cases page (owner 2026-11-30, migration 0021): no login of any
+        kind for them until it is turned off or its 2 hours are over. Before the migration the column is not there: nobody is busy."""
+        try:
+            rows = self.db.execute("SELECT org_id FROM merimen_credentials WHERE owner_busy_until > now()")
+        except Exception as e:  # noqa: BLE001
+            if "42703" in str(e) or "does not exist" in str(e):
+                return set()
+            raise
         return {str(r[0]) for r in rows}
 
     def wanted(self) -> list[dict]:
@@ -762,6 +777,7 @@ class PgRepo:
           SELECT org_id FROM merimen_credentials
           WHERE verify_state = 'queued' AND login_attempts = 0
             AND NOT (org_id = ANY(string_to_array(%s::text, %s::text)))
+            AND NOT coalesce(owner_busy_until > now(), false)  -- "I am using Merimen" is on: the check waits (migration 0021)
           ORDER BY updated_at
           FOR UPDATE SKIP LOCKED
           LIMIT 1
