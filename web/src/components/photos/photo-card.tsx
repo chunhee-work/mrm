@@ -182,7 +182,7 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing: editing0, c
             <div className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:items-center">
             {alts.map((alt, i) => (
               <button
-                key={alt} type="button"
+                key={alt} type="button" data-alt={i}
                 onClick={(e) => { e.stopPropagation(); a.pick(p.id, alt); }}
                 className={`flex ${compact ? "min-h-[24px] whitespace-nowrap !px-2.5 py-0 text-[12px]" : "min-h-[40px] py-1.5 text-[13.5px]"} items-center gap-2 rounded-full border border-hair2 px-3 text-left leading-snug text-fg transition-colors duration-150 [overflow-wrap:anywhere] hover:border-fg active:translate-y-px ${compact ? "" : "sm:min-h-[34px]"} sm:px-3`}
               >

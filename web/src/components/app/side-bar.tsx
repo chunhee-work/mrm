@@ -1,4 +1,5 @@
 "use client";
+import { setLangCookie } from "@/lib/lang-cookie";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -54,7 +55,7 @@ function Account({ name, email, credits, thin }: { name: string; email: string; 
   const [langOpen, setLangOpen] = useState(false);
   const router = useRouter();
   function pickLang(l: Lang) {
-    document.cookie = `lang=${l}; path=/; max-age=31536000; samesite=lax`;
+    setLangCookie(l);
     setOpen(false);
     setLangOpen(false);
     router.refresh(); // like the phone menu: a reload would drop what is being typed or uploaded

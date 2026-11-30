@@ -92,7 +92,7 @@
 - Cross-site writes: middleware answers 403 to a POST/PUT/PATCH/DELETE on `/api/*` that carries one of our cookies and comes from another site (`Origin` / `Sec-Fetch-Site`). `/api/auth/*` is left to the auth server's own check; requests without our cookie (worker, cron, payment callbacks) are untouched.
 - Pages carry a Content-Security-Policy (own scripts, styles, fonts and pictures only; uploads to Vercel's file store; `'wasm-unsafe-eval'` and `blob:` for the 3D landing models). A new outside script, frame or form target must be added in `next.config.mjs`.
 - Limits are counted in the database (rows `rl:…` and `upload-tokens:…` of `verification`, no migration), so they hold across server instances; a database that does not answer lets requests through.
-  - Log-in: per client address 3 tries per 10 s; wrong passwords per account and client address 10 per 10 min; per account from all addresses 200 an hour. A password reset clears them.
+  - Log-in: per client address 10 tries per 10 s (was 3 until 2026-11-30: of 50 people behind one office address only 2 got in at the same moment); wrong passwords per account and client address 10 per 10 min; per account from all addresses 200 an hour. A password reset clears them.
   - Emails: 3 reset and 3 confirm emails an hour per address; sign-up 10 per 10 min per client address; "you already have an account" 1 per 10 min.
   - Admin key: 5 wrong keys per client address per 15 min. No cap for everyone together (it let anyone close the form for the owner).
   - Reading documents: 12 reads an hour per case, 150 per organisation; "Read again" over it answers 429.

@@ -7,7 +7,10 @@ import { missingRelation } from "@/lib/ext/worker-gate";
 import { credView } from "@/lib/ext/worker-store";
 import { cleanPassword, masterKey, seal } from "@/lib/crypto/merimen-cred";
 import { cleanProfile } from "@/lib/ext/profile";
+import { retryAfterDetails } from "@/lib/case-stop-server";
 import { grantWorkerConsent, revokeWorkerConsent } from "@/lib/ext/consent-grant";
+
+export const maxDuration = 60; // a save also puts the cases stopped on a name back in the queue
 
 // The user types their own Merimen login here; it is sealed (AES-GCM) and the worker tries it once.
 // Always reachable for a signed-in user (owner 2026-11-27: the form must be there). The old org gate is replaced by the
@@ -46,7 +49,7 @@ export async function POST(req: Request) {
   // from a database sequence: atomic, and still rising after a delete and a new first save (the worker compares versions)
   const nextVersion = sql<number>`nextval('merimen_profile_seq')::int`;
   try {
-    const [row] = await db.select({ id: schema.merimenCredentials.orgId }).from(schema.merimenCredentials).where(eq(schema.merimenCredentials.orgId, me.orgId)).limit(1);
+    const [row] = await db.select({ id: schema.merimenCredentials.orgId, manager: schema.merimenCredentials.managerName, adjuster: schema.merimenCredentials.adjusterName }).from(schema.merimenCredentials).where(eq(schema.merimenCredentials.orgId, me.orgId)).limit(1);
     // first time: the login is needed. Later: the three names alone may be changed, the stored login stays as it is.
     if (!row && !wantsLogin) return NextResponse.json({ error: "invalid" }, { status: 400 });
     const names = { workshopName: profile.workshop, managerName: profile.manager, adjusterName: profile.adjuster };
@@ -120,7 +123,12 @@ export async function POST(req: Request) {
     // the tick box (required above) is the consent the worker's Phase A gate needs
     await grantWorkerConsent(me.orgId, me.user.id, wantsLogin);
   } catch (e) { if (missingRelation(e)) return NextResponse.json({ error: "not_configured" }, { status: 503 }); throw e; }
-  return NextResponse.json(await credView(me.orgId));
+  // owner 2026-11-30: "the worker need to know user will edit and ... try again". The save itself is done: a failure here only
+  // leaves the stopped lines as they are (each still has its button).
+  // every save, not only one that changed a name: the name may have been right all along (Merimen's list got it since), and a
+  // press of Save must never leave a case stopped with nothing else to press (each case runs again at most 4 times an hour)
+  const { ran: reran, held } = await retryAfterDetails(me.orgId, me.user.id).catch((e) => { console.error("retry after details failed", e); return { ran: 0, held: 0 }; });
+  return NextResponse.json({ ...(await credView(me.orgId)), reran, held });
 }
 
 export async function DELETE() {

@@ -19,7 +19,9 @@ const MIN = 60_000;
  * With `fixed` it runs from the first request: at most `max` in any one window.
  */
 export const IP_RULES: Record<string, { max: number; window: number; fixed?: boolean }> = {
-  "/sign-in/email": { max: 3, window: 10 },
+  // 10, not 3 (2026-11-30, 50-user test): the people of one office share an address, and at 3 only 2 of 50 signing in at the
+  // same moment got in. Guessing is held back by the wrong-password counters below, per account, not by this one.
+  "/sign-in/email": { max: 10, window: 10 },
   "/sign-up/email": { max: 10, window: 10 * 60, fixed: true }, // every one sends an email
   "/request-password-reset": { max: 3, window: 60 },
   "/send-verification-email": { max: 3, window: 60 },

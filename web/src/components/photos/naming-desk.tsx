@@ -321,8 +321,10 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
         const fresh = await load(cid, true);
         if (stop) return;
         if (fresh) photos = fresh.photos;
-        // the request itself did not go through (offline, a restart): wait longer each time, give up after a while
-        if (!r.ok || !fresh) { if (++errors >= 6) return; await sleep(Math.min(30_000, 4000 * 2 ** (errors - 1))); continue; }
+        // the request itself did not go through (offline, a restart): wait longer each time, then keep asking every 30 s. It never
+        // gives up while the desk is open: nothing restarts this loop once the connection is back, and the photos sat at "naming"
+        // with Done refused for ever. A failed request costs nothing (no model call was made).
+        if (!r.ok || !fresh) { errors = Math.min(errors + 1, 6); await sleep(Math.min(30_000, 4000 * 2 ** (errors - 1))); if (stop) return; continue; }
         errors = 0;
         if (r.body.capped) { setCapped((c) => ({ ...c, [cid]: true })); return; }
         if (r.body.remaining && !r.body.claimed) await sleep(4000); // another tab, or the on-site model, is naming them
@@ -522,6 +524,9 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
     try {
       const tt = tRef.current;
       if (!statesRef.current[cid]) return false;
+      // photos still going up: they are registered after the upload and that takes Done back, so a Done now would say
+      // "confirmed" and then quietly not be (the case never reaches the worker)
+      if (upRef.current && cid === caseRef.current) { say(tt("doneUpWait")); return false; }
       // What the button said when it was pressed decides between "finish" and "take back": a failed save reloads the case
       // while this press waits, and a "Finished" that reload brings back must not turn a press on 完成 into taking it back.
       const wasDone = statesRef.current[cid].done;
@@ -546,7 +551,11 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
           setDoneLocal(cid, false); // again: a load that came back meanwhile may have shown the old "Finished"
           say(tt("undone"), { label: tt("undoAction"), run: () => { setToast(null); void pressDoneRef.current(cid); } });
           onDoneRef.current?.();
-        } else void load(cid, true);
+        } else {
+          // not undone (the case is past this step, or the request did not get through): say so, the button goes back to Finished
+          say(tt(r.body?.error === "status" ? "block.status" : "saveFailed"));
+          void load(cid, true);
+        }
         return false;
       }
       if (step.do === "block") {
@@ -842,7 +851,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
         case "1": case "2": case "3": {
           const p = id != null ? items.find((x) => x.id === id) : null;
           if (!p) break;
-          const btn = frame.current?.querySelectorAll<HTMLButtonElement>(`[data-pid="${p.id}"] kbd`)[Number(key) - 1]?.parentElement;
+          const btn = frame.current?.querySelector<HTMLButtonElement>(`[data-pid="${p.id}"] [data-alt="${Number(key) - 1}"]`);
           if (btn) { e.preventDefault(); (btn as HTMLButtonElement).click(); }
           break;
         }

@@ -164,8 +164,9 @@ async function pressAll(ctx, where, url, vw, prep, scope = null) {
     const el = page.locator("[data-qc-press]");
     try {
       if (tag === "select") { const v = await el.evaluate((s) => s.options[(s.selectedIndex + 1) % s.options.length]?.value); await el.selectOption(v ?? ""); }
-      else await el.click({ timeout: 4000 });
-    } catch (e) { note(`${where} ${key}`, `could not be pressed: ${String(e.message).split("\n")[0].slice(0, 120)}`); await page.close(); continue; }
+      // a line of the first page is one big button with its action button on top in the middle: press the line at its corner
+      else await el.click({ timeout: 4000 }).catch((e) => { if (!/intercepts pointer events/.test(String(e.message))) throw e; return el.click({ timeout: 4000, position: { x: 6, y: 6 } }); });
+    } catch (e) { note(`${where} ${key}`, `could not be pressed: ${String(e.message).split("\n").filter((l) => /intercepts|Timeout/.test(l)).slice(0, 2).join(" // ").slice(0, 420)}`); await page.close(); continue; }
     presses++;
     await page.waitForTimeout(900);
     await page.waitForLoadState("load").catch(() => {});

@@ -280,6 +280,33 @@ def _logged_out(run: mac_run.MacRun, phase: str, common: dict):
     return Outcome("requeue", stop_error="session", event=f"Phase {phase} paused. Merimen logged out during the batch scripts", **common)
 
 
+RETRY_TRIES = 3  # as the loop's own "worker error" retries
+
+
+def _cut_off(run: mac_run.MacRun, phase: str, driver, common: dict):
+    """A run that was cut off or broke on something passing is put back, not left for a person (owner: the worker stops only for a
+    missing document and for 完成): the script was killed by a signal (a worker restart also ends the batch scripts), or a script
+    crashed (a page that printed nothing: an empty read raises in the batch script). Every script skips what Merimen already has
+    and a made case is never made again (ids.txt, create_submitted / create_next), as after a logout. After RETRY_TRIES tries of
+    the job it is a stop with its reason, like any other. None = not such a run."""
+    from .pipeline import Outcome
+
+    killed = run.code < 0
+    crashed = next((s for s in run.stops if " crashed: " in s), None)
+    if not (killed or crashed) or any("not created again" in s for s in run.stops):
+        return None
+    if run.photo_stage and crashed and not killed:
+        # playbook 06: "A Phase B photo write (upload, relabel, reorder) that broke half way is never put back: a person looks".
+        # A worker restart is not such a break: the job is given back as in the one-slot worker, and phase_b.py goes on from its
+        # own marks (oldplan_<PLATE>, phase_b_upload_<PLATE>), as after a logout.
+        run.stops.insert(0, f"{run.plate}: the photo work in Merimen broke half way: look at the case's photos in Merimen, then press Try again (playbook 06)")
+        return None
+    if int(getattr(driver, "attempts", RETRY_TRIES) or 0) >= RETRY_TRIES:
+        return None
+    why = "the worker was restarted" if killed else crashed
+    return Outcome("requeue", event=f"Phase {phase} interrupted ({why}). It runs again by itself from where it stopped."[:EVENT_MAX], **common)
+
+
 def _lines(run: mac_run.MacRun) -> list[str]:
     return [l[:EVENT_MAX] for l in run.lines[-TIMELINE_LINES:]]
 
@@ -321,6 +348,8 @@ def phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runner
     common = dict(script_lines=_lines(run), browser_minutes=_minutes(run), **ids)
     if run.logged_out:
         return _logged_out(run, "A", common)
+    if (again := _cut_off(run, "A", driver, common)):
+        return again
     if not run.ok:
         why = run.stops[0] if run.stops else f"phase_a.py ended with code {run.code}"
         return Outcome("failed", case_status="waiting_user", error="mac_phase_a", event=f"Phase A stopped. {why}"[:EVENT_MAX], **common)
@@ -357,10 +386,16 @@ def phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runner
     prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
     with _lock(acc):
         run = runner(batch, _plate(case), planner=planner, account=acc, test=not writes,
-                     manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "")
+                     manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "",
+                     guard=getattr(driver, "guard", None) or (lambda: True))
     common = dict(script_lines=_lines(run))
+    if run.undone:  # not a stop for a person: the next 完成 press is a new Phase B (followup_steps: Done later than this job)
+        return Outcome("done", event="Phase B not continued: 完成 was taken back or a photo name changed during the run. "
+                                     "It starts again when 完成 is pressed.", **common)
     if run.logged_out:
         return _logged_out(run, "B", common)
+    if (again := _cut_off(run, "B", driver, common)):
+        return again
     if not run.ok:
         why = run.stops[0] if run.stops else f"phase_b ended with code {run.code}"
         return Outcome("failed", case_status="waiting_user", error="mac_phase_b", event=f"Phase B stopped. {why}"[:EVENT_MAX], **common)

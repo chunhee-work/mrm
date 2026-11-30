@@ -875,6 +875,7 @@ def run_job(cfg: Config, repo: PgRepo, job: dict, *, inspect, namer, driver: Dri
             driver.progress = lambda code: shoot(CODE_TO_STEP.get(code, ""))
             # the create-case step (Phase A) reads these: the user's manager/adjuster, and the case's workshop (True locks it, False only looks)
             driver.profile = lambda: repo.profile_for(job["org_id"])
+            driver.attempts = job.get("attempts") or 0  # mac_phase: a run cut off or crashed is put back while tries are left
             driver.marks = lambda: repo.create_marks(job["case_id"])
             def _record(cid, eid):
                 case_guard.add(cid)  # from now on this job's step tabs may open only this new case

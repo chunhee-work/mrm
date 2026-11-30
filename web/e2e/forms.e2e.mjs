@@ -101,7 +101,7 @@ try {
     if (process.env.E2E_DEBUG) console.log(done.slice(0, 600));
   });
   await step("log in with the new password works, the old one no longer does", async (p) => {
-    await p.waitForTimeout(11000); // log in allows 3 tries in 10 s
+    await p.waitForTimeout(11000); // log in allows 10 tries in 10 s
     await logIn(p, email, pw1);
     assert.equal(new URL(p.url()).pathname, "/login", "the old password still logs in");
     await logIn(p, email, pw2);
@@ -114,7 +114,7 @@ try {
   });
   await step("log in: too many tries in a row says so, instead of calling a right password wrong", async (p) => {
     await p.waitForTimeout(11000);
-    for (let i = 0; i < 3; i++) await logIn(p, `nobody-${stamp}@example.test`, "not-the-password");
+    for (let i = 0; i < 10; i++) await logIn(p, `nobody-${stamp}@example.test`, "not-the-password");
     await logIn(p, email, pw2);
     assert.equal(new URL(p.url()).pathname, "/login");
     const said = await text(p);

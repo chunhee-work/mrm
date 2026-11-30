@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, gt } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireUser } from "@/lib/session";
 import { availableProviders } from "@/lib/payments/registry";
@@ -11,23 +11,25 @@ import Billing, { type OrderView } from "@/components/app/billing";
 export const dynamic = "force-dynamic";
 const lastAsked = new Map<string, number>();
 
-export default async function BillingPage({ searchParams }: { searchParams: Promise<{ order?: string | string[] }> }) {
+export default async function BillingPage({ searchParams }: { searchParams: Promise<{ order?: string | string[]; status_id?: string | string[] }> }) {
   const { orgId } = await requireUser();
   const sp = await searchParams;
   const order = typeof sp.order === "string" ? sp.order : undefined; // ?order=a&order=b is not ours: ignored
-  // Back from toyyibPay: its one callback may have been missed (deploy, lookup timeout) and it does not call again,
-  // so ask toyyibPay about this order here too. Only the caller's own pending order; crediting is still exactly-once.
-  if (order) {
-    const [mine] = await db.select({ provider: schema.paymentOrders.provider, status: schema.paymentOrders.status }).from(schema.paymentOrders)
-      .where(and(eq(schema.paymentOrders.id, order), eq(schema.paymentOrders.orgId, orgId))).limit(1);
-    // the page refreshes itself every few seconds while it waits: ask toyyibPay at most every 20 s per order
-    const last = lastAsked.get(order) ?? 0;
-    if (mine?.provider === "toyyibpay" && mine.status === "pending" && Date.now() - last > 20_000) {
-      lastAsked.set(order, Date.now());
-      if (lastAsked.size > 500) lastAsked.clear();
-      await recheckToyyibPayOrder(order).catch(() => null);
-    }
-  }
+  // toyyibPay's one callback may have been missed (deploy, lookup timeout) and it does not call again, so ask toyyibPay here
+  // too. Only the caller's own pending orders; crediting is still exactly-once.
+  // Also every pending toyyibPay order of this organisation from the last 48 hours: a user who paid and closed the bank page
+  // comes back to plain /billing with no ?order=, and without this that payment would never be credited.
+  const since = new Date(Date.now() - 48 * 3600_000);
+  const pending = await db.select({ id: schema.paymentOrders.id }).from(schema.paymentOrders)
+    .where(and(eq(schema.paymentOrders.orgId, orgId), eq(schema.paymentOrders.provider, "toyyibpay"), eq(schema.paymentOrders.status, "pending"),
+      gt(schema.paymentOrders.createdAt, since)))
+    .orderBy(desc(schema.paymentOrders.createdAt)).limit(5);
+  // the page refreshes itself every few seconds while it waits: ask toyyibPay at most every 20 s for the order the user came
+  // back with, every 2 minutes for the others
+  const due = pending.filter((o) => Date.now() - (lastAsked.get(o.id) ?? 0) > (o.id === order ? 20_000 : 120_000));
+  if (lastAsked.size > 500) lastAsked.clear();
+  for (const o of due) lastAsked.set(o.id, Date.now());
+  await Promise.all(due.map((o) => recheckToyyibPayOrder(o.id).catch(() => null)));
   const [org] = await db.select().from(schema.organizations).where(eq(schema.organizations.id, orgId)).limit(1);
   const [balance, providers, orders] = await Promise.all([creditBalance(orgId), availableProviders(), listOrders(orgId, 30)]);
   const now = Date.now();
@@ -50,7 +52,8 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       providers={providers}
       packs={packs}
       orders={rows}
-      watching={watching ? { id: watching.id, status: displayStatus(watching, now) } : null}
+      // toyyibPay adds status_id=3 when the user cancelled or the bank refused. Only for the wording: it never credits or fails an order.
+      watching={watching ? { id: watching.id, status: displayStatus(watching, now), gaveUp: sp.status_id === "3" } : null}
     />
   );
 }

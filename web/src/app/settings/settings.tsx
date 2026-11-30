@@ -1,4 +1,5 @@
 "use client";
+import { setLangCookie } from "@/lib/lang-cookie";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -40,7 +41,7 @@ export default function Settings({ email, company }: { email: string; company: s
     setBusy(false);
   }
   function pickLang(l: Lang) {
-    document.cookie = `lang=${l}; path=/; max-age=31536000; samesite=lax`;
+    setLangCookie(l);
     router.refresh();
   }
   const row = "flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-hair px-5 py-3.5 last:border-b-0 sm:px-7";

@@ -1040,6 +1040,12 @@ def main() -> None:
         def _stop(_sig, _frm):
             if not stop_at:
                 stop_at.append(time.monotonic())  # the stop time counts from the signal, not from the end of the current pass
+                # the batch scripts run in their own sessions: without this they went on driving Merimen after the worker was gone,
+                # and the job taken again at its lease could run beside them. Stopped, each job sees "killed" and puts itself back
+                # (mac_phase._cut_off) inside the stop time. In a thread: a signal handler must not wait.
+                from . import mac_run as _mr
+
+                threading.Thread(target=_mr.stop_scripts, name="stop-scripts", daemon=True).start()
             stopping.set()
 
         signal.signal(signal.SIGTERM, _stop)
@@ -1058,6 +1064,10 @@ def main() -> None:
         # stop: nothing new is claimed; the running jobs get WORKER_STOP_SECONDS to end (each closes its own tab and writes its outcome).
         # One still running after that is cut off with the process: its lease gives it back to the queue, as after any restart
         left = pool.wait_idle(max(0.0, cfg.stop_seconds - (time.monotonic() - (stop_at[0] if stop_at else time.monotonic()))))
+        if not left:  # a job still running is cut off with the process: its scripts (own sessions) end with it
+            from . import mac_run as _mr
+
+            _mr.stop_scripts()
         print(f"worker stopped: {'all jobs ended' if left else 'jobs still running were cut off'}", flush=True)
         return
 

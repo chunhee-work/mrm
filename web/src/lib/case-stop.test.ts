@@ -1,0 +1,77 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { classifyStop, STOP_LINE, stopHref } from "./case-stop";
+
+// the sentences as the worker writes them (worker/autopilot_worker/mac_phase.py, mac_run.py, loop.py, tools/batch/phase_a.py)
+const LINES: [string, string, string | null][] = [
+  ["Phase A stopped. NCH5773: Merimen's list has no Manager with the name saved on the Details page: correct the name there, then run the case again", "names", "/details?fix=manager"],
+  ["Phase A stopped. NCH5773: Merimen's list has no Adjuster with the name saved on the Details page: correct the name there, then run the case again", "names", "/details?fix=adjuster"],
+  ["Phase A stopped. NCH5773: Merimen's list has no Manager or Adjuster with the name saved on the Details page: correct", "names", "/details?fix=manager"],
+  ["Phase A stopped. profile_incomplete (manager and adjuster)", "names", "/details?fix=manager"],
+  ["Phase A stopped. STOP: workshop not matched -> ['NCH5773 FILL ws=no rep=']", "workshop", "/details?fix=workshop"],
+  ["Phase A stopped. workshop_missing (the case's workshop has no name)", "workshop", "/details?fix=workshop"],
+  ["Phase A stopped. STOP: NCH5773 not created again: an earlier submit of this batch did not report its result", "check", null],
+  ["Phase A stopped. This account has no worker Chrome the batch scripts know (9222-9225)", "check", null], // only we can set that up
+  ["Phase A stopped. STOP: XX1 not created: another website case already made open case 123 (c2) of this plate, check by hand (playbook 02)", "check", null],
+  ["Phase A stopped. STOP: XX1 not created: 2 new open cases of this plate since this batch's submit (1, 2), check by hand (playbook 02)", "check", null],
+  ["Phase A stopped. STOP: XX1 no case in the worklist after the submit: Execution context was destroyed (a case may exist: check Merimen by hand, playbook 02)", "check", null],
+  ["Phase A stopped. STOP: XX1 not created: Merimen did not accept the form: [\"Branch is required\"]", "merimen", null],
+  ["Phase A stopped. XX1: reportpar.mjs in ~/mrm-bot is an old copy (no names line): FORCE=1 bash tools/mrm-bot/sync.sh install", "check", null],
+  ["Phase A stopped. STOP: createpar2_sinar.mjs in ~/mrm-bot is an old copy (it writes no create_next mark), nothing was submitted", "check", null],
+  ["Phase A stopped. STOP: XX1 case 123 was made by this batch but is not in the worklist: set the case's Adjuster in Merimen by hand (correct the name on the Details page too if Merimen does not have it), then press Try again (playbook 02)", "hand", null],
+  ["Phase B stopped. XX1: final check: XX1: 1 to check: REMOVE? 'BONNET' no photo any more, still selected", "hand", null],
+  ["Phase B stopped. XX1: final check: XX1:   paint hours 0 on BONNET", "hand", null],
+  ["Phase B stopped. XX1:   FENDER LINER RH  ADD?", "hand", null],
+  ["Phase A stopped. XX1: Adjuster Report fields still pink: A, B", "hand", null],
+  ["Phase A stopped. STOP: XX1 not created: another website case (c2) pressed Create for this plate and its result is not known, check Merimen by hand (playbook 02). To create this one, remove create_submitted_XX1 from that batch folder", "check", null],
+  ["Phase A stopped. XX1 photos still short: hand fix (playbook 06)", "hand", null],
+  ["Phase B: Estimate details saved in 3 min. Not submitted, 2 to fix: paint hours missing; qty of BUMPER", "hand", null],
+  ["Phase B stopped. XX1: the photo work in Merimen broke half way: look at the case's photos in Merimen, then press Try again (playbook 06)", "hand", null],
+  ["Merimen logged out 3 times in 30 min: Phase A is not tried again by itself.", "login", null],
+  ["Worker error", "ours", null],
+  ["Stopped after 4 tries", "ours", null],
+  ["Phase B stopped. NCH5773: apply_plan.py crashed: IndexError: list index out of range", "ours", null],
+  ["Phase A stopped. phase_a.py ended with code 1", "ours", null],
+  ["Phase B stopped. NCH5773: photos in Merimen do not match the final names (85 of 78, 33 out of place): fix by hand in Merimen, then press 完成 again", "hand", null],
+  ["Phase B stopped. XX1: the photo names changed after the parts were already ticked in Merimen: remove what the old names needed by hand, then press 完成 again (playbook 07)", "hand", null],
+  ["Phase A stopped. insurer_lonpac (reuse the spare Lonpac case, do not create a new one)", "check", null],
+  ["Phase A stopped. liberty_branch (no branch)", "check", null],
+  ["Phase A stopped. XX1: no Merimen model option in the MYVI family, pick it by hand (playbook 12)", "check", null],
+  ["Phase B stopped. The case is not in Merimen yet (Phase A did not finish).", "check", null],
+  ["Phase A stopped. NCH5773: Adjuster Report not saved (dsp_estmain ⛔)", "merimen", null],
+];
+
+test("every worker stop line is one kind, with the page its button leads to", () => {
+  for (const [line, kind, href] of LINES) {
+    const s = classifyStop(line, "phase_a");
+    assert.equal(s.kind, kind, line);
+    assert.equal(stopHref(s), href, line);
+    assert.match(line, new RegExp(STOP_LINE), line); // the list query finds it
+  }
+  assert.equal(classifyStop(null, "phase_b").kind, "ours"); // a job that failed without a line
+});
+
+test("a stop the user mends on the Details page has no Try again (saving the details runs it again); the others do", () => {
+  assert.equal(classifyStop(LINES[0][0], "phase_a").retry, false);
+  assert.equal(classifyStop(LINES[4][0], "phase_a").retry, false);
+  assert.equal(classifyStop(LINES[6][0], "phase_a").retry, false); // a possible second case: we look first
+  assert.equal(classifyStop("Worker error", "phase_b").retry, true);
+  assert.equal(classifyStop("Phase B stopped. NCH5773: apply_plan.py crashed: IndexError", "phase_b").retry, true);
+});
+
+test("lines that are not a stop are not found by the list query", () => {
+  for (const ok of ["Phase A done by the batch scripts. 照片命名台 ready.", "Phase A interrupted (the worker was restarted). It runs again by itself from where it stopped.", "Phase B not continued: 完成 was taken back", "Case created in Merimen"]) assert.doesNotMatch(ok, new RegExp(STOP_LINE));
+});
+
+test("a workshop stop leads to the case's own workshop box", () => {
+  const s = classifyStop("Phase A stopped. STOP: workshop not matched -> ['X FILL rep=']", "phase_a");
+  assert.equal(stopHref({ ...s, slot: 2 }), "/details?fix=workshop&slot=2");
+  assert.equal(stopHref(s), "/details?fix=workshop");
+});
+
+test("a stop to mend by hand carries the worker's own sentence, without the phase in front", () => {
+  const s = classifyStop("Phase B stopped. XX1: photos do not match: fix by hand in Merimen, then press 完成 again", "phase_b");
+  assert.equal(s.kind, "hand");
+  assert.equal(s.note, "XX1: photos do not match: fix by hand in Merimen, then press 完成 again");
+  assert.equal(s.retry, true);
+});

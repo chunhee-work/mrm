@@ -77,6 +77,7 @@ export function failTr(error: string | null): Tr {
   if (/no PDF/i.test(e)) return { key: "case.err.noPdf" };
   if (/timed out/i.test(e)) return { key: "case.err.timeout" };
   if (/request_too_large|too large|exceeds? (the )?(maximum|limit)|32 ?MB|too many (pages|tokens)/i.test(e)) return { key: "case.err.tooBigAny" }; // cases failed before the size check existed
+  if (/^missing /.test(e)) return { key: "ev.w.blocked" }; // the worker stopped: the documents were read, a detail the case needs is not in them
   return { key: "case.err.other" };
 }
 
@@ -156,7 +157,7 @@ const WORKER_KIND: Record<string, EventKind> = {
   "ev.w.dryA": "ok", "ev.w.dryB": "ok", "ev.w.created": "ok", "ev.w.exists": "ok", "ev.w.saved": "ok", "ev.w.checking": "ok",
   "ev.w.checked": "ok", "ev.w.namesChanged": "wait", "ev.w.notSaved": "wait", "ev.w.stopped": "wait", "ev.w.dryFailed": "wait",
   "ev.w.blocked": "fail", "ev.w.logoutStop": "wait", "ev.w.relogin": "note", "ev.w.error": "note", "ev.w.toFix": "wait",
-  "ev.w.gaveUp": "wait", "ev.w.checkedPhotos": "ok",
+  "ev.w.gaveUp": "wait", "ev.w.checkedPhotos": "ok", "ev.w.again": "note", "ev.w.cutOff": "note", "ev.w.undone": "note",
 };
 
 const TITLES: [RegExp, string][] = [
@@ -178,6 +179,9 @@ const TITLES: [RegExp, string][] = [
   [/^Merimen logged out during\b/, "ev.w.relogin"],
   [/^Merimen logged out \d+ times\b/, "ev.w.logoutStop"],
   [/^Worker error$/, "ev.w.error"],
+  [/^Trying again\b/, "ev.w.again"],
+  [/^Phase [AB] interrupted\b/, "ev.w.cutOff"],
+  [/^Phase B not continued\b/, "ev.w.undone"],
 ];
 
 /** The short facts found in a worker sentence, most useful first. */

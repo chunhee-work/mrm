@@ -1,11 +1,14 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { personName } from "@/lib/ext/profile";
 import { useT } from "@/components/lang-provider";
 import { whenOf, logWhen } from "@/lib/fmt-when";
 
 export type Cred = {
   saved: boolean; usernameHint: string | null; verifyState: string; blocked: boolean; updatedAt?: string | null;
   workshop: string | null; workshops: { slot: number; name: string }[]; manager: string | null; adjuster: string | null; complete: boolean; storageOk: boolean; keyOk: boolean; blocks: boolean;
+  held?: number; // only in the answer of a save: stopped cases that have run 4 times this hour already and wait
+  reran?: number; // only in the answer of a save: stopped cases that run again with the corrected names
 };
 
 import { BAD, checking as isChecking, SIDE_REFRESH } from "@/lib/ext/login-state";
@@ -52,7 +55,13 @@ export function useServerCred(cred0: Cred): [Cred, (c: Cred) => void] {
   return [cred, setCred];
 }
 
-export default function ProfileCard({ cred, setCred, onSaved, compact, look = "side" }: { cred: Cred; setCred: (c: Cred) => void; onSaved?: () => void; compact: boolean; look?: "side" | "page" }) {
+export default function ProfileCard({ cred, setCred, onSaved, compact, look = "side", fix, fixSlot = 1 }: { cred: Cred; setCred: (c: Cred) => void; onSaved?: () => void; compact: boolean; look?: "side" | "page"; fix?: "manager" | "adjuster" | "workshop"; fixSlot?: number }) {
+  // a stopped case's button led here: the box to correct is marked and has the cursor; gone once a save went through
+  const [fixing, setFixing] = useState(fix);
+  const [reran, setReran] = useState(0);
+  const [held, setHeld] = useState(0);
+const focused = useRef(false);
+  const fixCls = (f: string) => (fixing === f ? " !border-[#dc2626] ring-2 ring-[#dc2626]/25" : "");
   // the side bar's amber dot follows the details and the login state at once, not only at the next page move
   const sideKey = `${cred.complete}|${cred.verifyState}|${cred.blocked}`;
   const firstKey = useRef(sideKey);
@@ -64,8 +73,22 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
   // rename (a rename keeps the cases' Confirms; a removal takes them back, owner 2026-11-29)
   const [removed, setRemoved] = useState<boolean[]>([false, false, false]);
   const [opened, setOpened] = useState<boolean[]>([true, false, false]); // rows the user opened with "add"
+  // the cursor goes into the box to correct, once, when that box is on the page (workshops 2 and 3 appear only after the saved
+  // details are filled in; a slot that is not there falls back to workshop 1)
+  const fixShown = !fix || fix !== "workshop" || fixSlot === 1 || opened[fixSlot - 1] || !!names[fixSlot - 1];
+  const filled = names.some(Boolean) || !cred.workshops?.length;
+  useEffect(() => {
+    if (!fix || focused.current || !(fixShown || filled)) return;
+    const el = document.querySelector<HTMLInputElement>(`[data-testid="pf-${fix}${fix === "workshop" && fixSlot > 1 ? `-${fixSlot}` : ""}"]`) ?? document.querySelector<HTMLInputElement>(`[data-testid="pf-${fix}"]`);
+    if (!el) return;
+    focused.current = true;
+    el.focus(); el.select(); el.scrollIntoView({ block: "center" });
+  }, [fix, fixSlot, fixShown, filled]);
   const [manager, setManager] = useState("");
   const [adjuster, setAdjuster] = useState("");
+  // owner 2026-11-30: brackets and dots cannot be typed into Manager / Adjuster (the plain name is what Merimen's list is searched for)
+  const [badChar, setBadChar] = useState(false);
+  const person = (v: string, set: (s: string) => void) => { const clean = personName(v); setBadChar(clean !== v); set(clean); };
   const [user, setUser] = useState("");
   const [pass, setPass] = useState("");
   const [ok, setOk] = useState(false);
@@ -93,7 +116,7 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
   }, [cred.verifyState, setCred]);
 
   // `c`: what to put in the boxes, the saved answer right after a save (the `cred` prop is still the old one then)
-  function fill(c: Cred = cred) { const n = ["", "", ""]; for (const w of c.workshops ?? []) if (w.slot >= 1 && w.slot <= 3) n[w.slot - 1] = w.name; if (!n[0] && c.workshop) n[0] = c.workshop; setNames(n); setRemoved([false, false, false]); setOpened([true, false, false]); setManager(c.manager ?? ""); setAdjuster(c.adjuster ?? ""); setUser(""); setPass(""); setOk(false); setErr(null); setSure(false); }
+  function fill(c: Cred = cred) { const n = ["", "", ""]; for (const w of c.workshops ?? []) if (w.slot >= 1 && w.slot <= 3) n[w.slot - 1] = w.name; if (!n[0] && c.workshop) n[0] = c.workshop; setNames(n); setRemoved([false, false, false]); setOpened([true, false, false]); setManager(personName(c.manager ?? "")); setBadChar(false); setAdjuster(personName(c.adjuster ?? "")); setUser(""); setPass(""); setOk(false); setErr(null); setSure(false); }
   // the full form opens with what is saved (the workshop list outlives a deleted login), so a save never drops workshops the user cannot see
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (!compact) fill(); }, []);
@@ -123,7 +146,7 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
       else if (r.status === 503) { setErr(t("ml.notReady")); setConfirming(false); }
       else if (r.status === 429) { setErr(t("pf.tooMany")); setConfirming(false); }
       else if (!r.ok) { setErr(t("w.err")); setConfirming(false); }
-      else { const next: Cred = await r.json(); setCred(next); closeAll(); fill(next); setSavedAt(new Date().toISOString()); onSaved?.(); }
+      else { const { reran: n = 0, held: h = 0, ...next }: Cred = await r.json(); setReran(n); setHeld(h); setFixing(undefined); setCred(next); closeAll(); fill(next); setSavedAt(new Date().toISOString()); onSaved?.(); }
     } catch { setErr(t("w.err")); setConfirming(false); } finally { setPass(""); setShowPass(false); setBusy(false); }
   }
   async function sendCode(e: React.FormEvent) {
@@ -155,7 +178,7 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
         {[0, 1, 2].filter((i) => i === 0 || opened[i] || names[i]).map((i) => (
           <div key={i} className="flex items-center gap-2">
             <label className="field min-w-0 flex-1"><span className="note text-mute">{t("pf.wsN", { n: String(i + 1) })}</span>
-              <input value={names[i]} onChange={(e) => { setNames(names.map((x, j) => (j === i ? e.target.value : x))); if (i > 0 && !e.target.value && cred.workshops?.some((w) => w.slot === i + 1)) setRemoved(removed.map((x, j) => (j === i ? true : x))); }} maxLength={120} autoComplete="organization" className="input" data-testid={i === 0 ? "pf-workshop" : `pf-workshop-${i + 1}`} disabled={!configured} /></label>
+              <input value={names[i]} onChange={(e) => { setNames(names.map((x, j) => (j === i ? e.target.value : x))); if (i > 0 && !e.target.value && cred.workshops?.some((w) => w.slot === i + 1)) setRemoved(removed.map((x, j) => (j === i ? true : x))); }} maxLength={120} autoComplete="organization" className={`input${i + 1 === (opened[fixSlot - 1] || names[fixSlot - 1] ? fixSlot : 1) ? fixCls("workshop") : ""}`} data-testid={i === 0 ? "pf-workshop" : `pf-workshop-${i + 1}`} disabled={!configured} /></label>
             {i > 0 && <button type="button" onClick={() => { setNames(names.map((x, j) => (j === i ? "" : x))); if (cred.workshops?.some((w) => w.slot === i + 1)) setRemoved(removed.map((x, j) => (j === i ? true : x))); setOpened(opened.map((x, j) => (j === i ? false : x))); }} className="btn-quiet !h-11 self-end !text-mute" data-testid={`pf-workshop-rm-${i + 1}`} disabled={!configured}>{t("pf.wsRemove")}</button>}
           </div>
         ))}
@@ -166,10 +189,11 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="field"><span className="label">{t("pf.manager")}</span>
-          <input value={manager} onChange={(e) => setManager(e.target.value)} maxLength={120} autoComplete="off" className="input" data-testid="pf-manager" disabled={!configured} /></label>
+          <input value={manager} onChange={(e) => person(e.target.value, setManager)} maxLength={120} autoComplete="off" className={`input${fixCls("manager")}`} data-testid="pf-manager" disabled={!configured} /></label>
         <label className="field"><span className="label">{t("pf.adjuster")}</span>
-          <input value={adjuster} onChange={(e) => setAdjuster(e.target.value)} maxLength={120} autoComplete="off" className="input" data-testid="pf-adjuster" disabled={!configured} /></label>
+          <input value={adjuster} onChange={(e) => person(e.target.value, setAdjuster)} maxLength={120} autoComplete="off" className={`input${fixCls("adjuster")}`} data-testid="pf-adjuster" disabled={!configured} /></label>
       </div>
+      {badChar && <p role="alert" className="field-error -mt-2" data-testid="pf-person-bad">{t("pf.personBad")}</p>}
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="field"><span className="label">{t("w.user")}</span>
           <input value={user} onChange={(e) => setUser(e.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={80} className="input" data-testid="pf-user" disabled={!configured} placeholder={(editMode || cred.saved) ? (cred.usernameHint ?? "") : ""} /></label>
@@ -256,7 +280,7 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
   const savedBanner = (
     <div role="status" className="flex items-start gap-3 rounded-[16px] bg-gotint px-4 py-3 text-go" data-testid="pf-saved">
       <span className="mt-[1px] flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-go text-white">{tick}</span>
-      <div className="min-w-0"><p className="text-[15px] font-semibold leading-snug">{t("pf.saved")} · {savedWhen}</p><p className="text-[13.5px] leading-snug text-fg/80">{t("pf.savedSub")}</p></div>
+      <div className="min-w-0"><p className="text-[15px] font-semibold leading-snug">{t("pf.saved")} · {savedWhen}</p><p className="text-[13.5px] leading-snug text-fg/80" data-testid="pf-saved-sub">{reran > 0 ? t("pf.reran", { n: String(reran) }) + (held > 0 ? " " + t("pf.held", { n: String(held) }) : "") : held > 0 ? t("pf.held", { n: String(held) }) : t("pf.savedSub")}</p></div>
     </div>
   );
   // not complete (or its own page): the whole form
@@ -267,6 +291,7 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
         {/* "no case until it is complete" only while it is not; the page itself is enough when it is */}
         {!cred.complete ? <p className="mb-4 mt-1 text-[14.5px] leading-snug text-mute [text-wrap:pretty]">{t("pf.lead")}</p> : <div className="mb-4" />}
         {note}
+        {fixing && <p role="alert" className="mb-4 rounded-[16px] border border-[#dc2626]/30 bg-[#fef2f2] px-4 py-3 text-[14.5px] leading-snug text-[#991b1b] [text-wrap:pretty]" data-testid="pf-fix">{t(`pf.fix.${fixing}`)}</p>}
         <form onSubmit={submit} onInput={() => setSavedAt(null)} autoComplete="off" className="grid gap-4">
           {Fields(false)}
           <div className="flex flex-wrap items-center gap-2"><button type="submit" disabled={!canSend} className="btn-primary !h-12 w-full sm:w-auto sm:px-8" data-testid="pf-save">{busy ? t("set.saving") : t("pf.save")}</button>
