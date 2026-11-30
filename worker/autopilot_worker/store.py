@@ -301,6 +301,24 @@ class PgRepo:
         rows = self.db.execute(ENSURE_SESSIONS_SQL)
         return [r[0] for r in rows]
 
+    def stuck_jobs(self, minutes: int) -> list[dict]:
+        """Running jobs locked longer than `minutes` whose case got no timeline line in that time (alerts.py)."""
+        rows = self.db.execute(
+            "SELECT j.id, c.org_id, c.plate, j.step FROM jobs j JOIN cases c ON c.id = j.case_id "
+            "WHERE j.state = 'running' AND j.locked_at < now() - make_interval(mins => %s) "
+            "AND NOT EXISTS (SELECT 1 FROM case_events e WHERE e.case_id = j.case_id AND e.at > now() - make_interval(mins => %s))",
+            (int(minutes), int(minutes)),
+        )
+        return [{"id": r[0], "org_id": str(r[1]), "plate": r[2], "step": r[3]} for r in rows]
+
+    def merimen_work_orgs(self) -> set[str]:
+        """Orgs with a Merimen job waiting or running (owner 2026-11-30: log in only when a job needs Merimen)."""
+        rows = self.db.execute(
+            "SELECT DISTINCT c.org_id FROM jobs j JOIN cases c ON c.id = j.case_id "
+            "WHERE j.step IN ('phase_a', 'phase_b', 'checks') AND j.state IN ('queued', 'running', 'paused')"
+        )
+        return {str(r[0]) for r in rows}
+
     def wanted(self) -> list[dict]:
         rows = self.db.execute(
             "SELECT org_id, account_key, status, wanted, port FROM worker_sessions WHERE wanted IN ('start', 'stop')"

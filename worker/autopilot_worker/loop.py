@@ -584,6 +584,51 @@ def _not_known(repo, org, account, port, now) -> None:
 TRIED = ("ok", "session_live", "put_back", "unclear", "unclear_stop", "bad_credentials", "locked", "otp", "pending")
 
 
+# owner 2026-11-30 (login rules, step 6): the worker logs in only when a job needs Merimen, and never while the owner uses the
+# account elsewhere. Merimen keeps one session per account, so a logout soon after our own login means someone else logged in:
+# no new login for KICK_HOLD (it would push them out), and the owner gets one mail.
+KICK_WINDOW = 20 * 60.0
+KICK_HOLD = 30 * 60.0
+KICKED_UNTIL: dict[str, float] = {}
+
+
+def _relogin_wanted(cfg, repo, want: list, now) -> list:
+    """The logged-out orgs a re-login may go ahead for now: a Merimen job (phase_a / phase_b / checks, queued, running or paused)
+    waits for it, and the org was not pushed out by another login of the same account."""
+    try:
+        need = repo.merimen_work_orgs() if hasattr(repo, "merimen_work_orgs") else None
+    except Exception:  # noqa: BLE001  (not known this pass: the booking's own DB limits still decide)
+        need = None
+    kept = []
+    for org, port in want:
+        if need is not None and org not in need:
+            note(org, "relogin_no_job", now)
+            continue
+        t = now()
+        if KICKED_UNTIL.get(org, 0.0) > t:
+            note(org, "relogin_kicked_wait", now)
+            continue
+        ok_at = RELOGIN_OK.get(org)
+        if ok_at is not None and t - ok_at < KICK_WINDOW and org not in KICKED_UNTIL:
+            KICKED_UNTIL[org] = t + KICK_HOLD
+            note(org, "relogin_kicked", now)
+            _kicked_mail(cfg, repo, org)
+            continue
+        KICKED_UNTIL.pop(org, None)  # the hold ended: one more login may go (and a new kick after it holds again)
+        kept.append((org, port))
+    return kept
+
+
+def _kicked_mail(cfg, repo, org: str) -> None:
+    from .relogin import _send
+
+    subject = "Merimen 自动登录暂停 30 分钟 / Merimen automatic login paused for 30 minutes"
+    body = ("worker 刚登录不久就被登出了，通常是有人在别处用同一个 Merimen 账号登录。为了不把你挤下线，30 分钟内不会再自动登录。"
+            "如果不是你，请检查账号。 / The worker was logged out soon after its own login, usually because someone logged in to the same "
+            "Merimen account elsewhere. So as not to push you out, it will not log in again for 30 minutes. If that was not you, check the account.")
+    _send(getattr(cfg, "mailer", None), lambda: repo.owner_email(org), (subject, f"<p>{body}</p>"))
+
+
 def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _port: None, now=time.monotonic, running=chrome_running, relogin=None, busy_orgs=None) -> None:
     """relogin(org, port) -> outcome word: MERIMEN_RELOGIN. At most ONE real try per tick, only when that org's Chrome answers, no
     tab of it is logged in, and its gate (settings + consent) is "ready". Whether the saved login is ok and not blocked is checked
@@ -712,6 +757,8 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
             kept.append((org, port))
         want_relogin = kept
     if relogin and want_relogin:
+        want_relogin = _relogin_wanted(cfg, repo, want_relogin, now)
+    if relogin and want_relogin:
         # orgs tried longest ago first; a refused or throttled org hands the turn to the next one, so one stopped org never starves
         # the others. Still at most ONE real try per tick.
         ports = dict(want_relogin)
@@ -776,6 +823,13 @@ def housekeeping(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _por
         retry_pending(cfg, repo)  # a try whose outcome write failed is written before anything else
 
     sync_sessions(cfg, repo, launch=launch, inspect=inspect, keep=keep, now=now, relogin=relogin, busy_orgs=busy_orgs)
+    _at("alerts")
+    try:
+        from . import alerts
+
+        alerts.check(cfg, repo)
+    except Exception:  # noqa: BLE001  (an alert must never stop the pass)
+        pass
     _at("followup_cases")
     for case, jobs in repo.followup_cases():
         if repo.gate(case["org_id"], env_on=cfg.ext_connect) != "ready":

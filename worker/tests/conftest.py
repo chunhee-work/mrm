@@ -25,6 +25,7 @@ def _fresh_login_seen():
         loop._busy_since.clear()
         loop._verify_wait.clear()
         loop.RELOGIN_OK.clear()
+        loop.KICKED_UNTIL.clear()
         main_mod.STEP_TABS.clear()
         main_mod._step_tabs_dir[0] = ""
         case_guard._MINE.st.update(on=False, ids=frozenset(), job="", bad=False)
