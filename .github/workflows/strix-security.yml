@@ -4,7 +4,8 @@
 #    Postgres and fake keys, then attacks only that local copy. It never sends a request to autopilotclaim.com and never
 #    uses the production database. Extra focus notes come from the PR body, between
 #    <!-- strix-instructions:start --> and <!-- strix-instructions:end --> (not committed to the repo).
-# Key: uses the repo secrets STRIX_LLM + LLM_API_KEY when set, else the existing ANTHROPIC_API_KEY secret.
+# Key: no new key. Uses STRIX_LLM + LLM_API_KEY when set, else the first existing key that works:
+# ANTHROPIC_API_KEY, OPENAI_API_KEY, XAI_API_KEY (checked live by .github/strix-pick-key.sh).
 # Only secret NAMES are ever printed.
 name: strix-security
 
@@ -30,21 +31,14 @@ jobs:
         with:
           fetch-depth: 0   # needed for the diff scope
 
-      - name: Pick the AI key (names only)
+      - name: Pick a working AI key (names only)
         env:
           S_LLM: ${{ secrets.STRIX_LLM }}
           S_KEY: ${{ secrets.LLM_API_KEY }}
           A_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: |
-          if [ -n "$S_KEY" ]; then
-            echo "Using secrets STRIX_LLM + LLM_API_KEY"
-            { echo "LLM_API_KEY=$S_KEY"; echo "STRIX_LLM=${S_LLM:-anthropic/claude-sonnet-4-5}"; } >> "$GITHUB_ENV"
-          elif [ -n "$A_KEY" ]; then
-            echo "Using secret ANTHROPIC_API_KEY with model anthropic/claude-sonnet-4-5"
-            { echo "LLM_API_KEY=$A_KEY"; echo "STRIX_LLM=anthropic/claude-sonnet-4-5"; } >> "$GITHUB_ENV"
-          else
-            echo "No AI key secret found (need LLM_API_KEY or ANTHROPIC_API_KEY)." >&2; exit 1
-          fi
+          O_KEY: ${{ secrets.OPENAI_API_KEY }}
+          X_KEY: ${{ secrets.XAI_API_KEY }}
+        run: bash .github/strix-pick-key.sh
 
       - name: Install Strix
         run: |
@@ -93,21 +87,14 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Pick the AI key (names only)
+      - name: Pick a working AI key (names only)
         env:
           S_LLM: ${{ secrets.STRIX_LLM }}
           S_KEY: ${{ secrets.LLM_API_KEY }}
           A_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: |
-          if [ -n "$S_KEY" ]; then
-            echo "Using secrets STRIX_LLM + LLM_API_KEY"
-            { echo "LLM_API_KEY=$S_KEY"; echo "STRIX_LLM=${S_LLM:-anthropic/claude-sonnet-4-5}"; } >> "$GITHUB_ENV"
-          elif [ -n "$A_KEY" ]; then
-            echo "Using secret ANTHROPIC_API_KEY with model anthropic/claude-sonnet-4-5"
-            { echo "LLM_API_KEY=$A_KEY"; echo "STRIX_LLM=anthropic/claude-sonnet-4-5"; } >> "$GITHUB_ENV"
-          else
-            echo "No AI key secret found (need LLM_API_KEY or ANTHROPIC_API_KEY)." >&2; exit 1
-          fi
+          O_KEY: ${{ secrets.OPENAI_API_KEY }}
+          X_KEY: ${{ secrets.XAI_API_KEY }}
+        run: bash .github/strix-pick-key.sh
 
       - uses: actions/setup-node@v4
         with:
