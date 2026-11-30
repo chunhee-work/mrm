@@ -136,6 +136,9 @@ def cmd(task: str, *, tools: str, add_dirs=(), env=None, extra_deny=(), writes: 
     c = shlex.split(e.get("WORKER_PLANNER_CMD") or "claude") + ["-p", task, "--model", model(e)]
     if e.get("WORKER_AGENT_EFFORT"):
         c += ["--effort", e["WORKER_AGENT_EFFORT"]]
+    # Settings come from the rules checkout (as on the Mac) and this file only: not the host user's ~/.claude or a local file, and
+    # no MCP server (egm r18). Deny rules win over the checkout's allow rules.
+    c += ["--setting-sources", "project", "--strict-mcp-config"]
     c += ["--settings", settings_file(extra_deny), "--permission-mode", "acceptEdits", "--allowedTools", tools,
           "--disallowedTools", removed(tools, writes), "--output-format", "json"]
     for d in add_dirs:

@@ -16,6 +16,7 @@ def test_cmd_names_the_model_settings_and_acceptedits(monkeypatch):
     assert c[c.index("--model") + 1] == "claude-opus-5-5" and c[c.index("--effort") + 1] == "high"
     assert c[c.index("--permission-mode") + 1] == "acceptEdits" and "bypassPermissions" not in c
     assert c[c.index("--add-dir") + 1] == "/b" and c[c.index("--output-format") + 1] == "json"
+    assert c[c.index("--setting-sources") + 1] == "project" and "--strict-mcp-config" in c  # no ~/.claude, no MCP (egm r18)
     s = json.load(open(c[c.index("--settings") + 1]))
     assert "Read(**/session_base.txt)" in s["permissions"]["deny"] and "Bash(*dsp_docmanage*)" in s["permissions"]["deny"]
     assert "agent_guard.py" in s["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
