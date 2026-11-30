@@ -26,9 +26,13 @@ type Props = {
   a: CardActions; t: PT;
   /** flat card for the first page's window (owner 2026-11-29: two in a line, three lines on a computer screen): photo on the left, name, Copy / Paste on the right */
   compact?: boolean;
+  /** a closed case (owner 2026-11-30): the names exactly as the user left them, nothing to press (no edit, Copy / Paste, Restore, options, moving) */
+  readOnly?: boolean;
 };
 
-function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, flash, hl, a, t, compact }: Props) {
+function PhotoCardInner({ p, n, total, src, eager, current, editing: editing0, canDrag: canDrag0, flash, hl, a, t, compact, readOnly = false }: Props) {
+  const editing = readOnly ? null : editing0;
+  const canDrag = canDrag0 && !readOnly;
   const [over, setOver] = useState(false);
   const [dragging, setDragging] = useState(false);
   // owner 2026-11-30: a pressed Copy / Paste turns into a green tick for a moment, so the user sees it worked
@@ -54,7 +58,7 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
       data-pid={p.id}
       data-unnamed={needsName(p) ? "1" : undefined}
       aria-current={current ? "true" : undefined}
-      onClick={() => a.select(p.id)}
+      onClick={readOnly ? undefined : () => a.select(p.id)}
       onDragOver={canDrag ? (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; if (!over) setOver(true); } : undefined}
       onDragLeave={canDrag ? () => setOver(false) : undefined}
       onDrop={canDrag ? (e) => { e.preventDefault(); setOver(false); a.dropOn(p.id); } : undefined}
@@ -76,7 +80,7 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
           loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : "auto"} decoding="async" draggable={false} // the first screen of photos loads at once
           className="h-full w-full select-none object-cover"
         />
-        {!compact && (
+        {!compact && !readOnly && (
         <button
           type="button"
           aria-label={t("move", { n })}
@@ -95,13 +99,16 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
       <div className={`flex min-w-0 flex-1 flex-col gap-2 p-2 ${compact ? "sm:gap-1 sm:p-2" : "sm:gap-2.5 sm:p-3"}`}>
         <div className={`grid gap-2 ${compact ? "grid-cols-[auto_minmax(0,1fr)] items-center sm:grid-cols-[auto_minmax(0,1fr)_auto_auto]" : "grid-cols-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]"}`}>
           {/* in the window the number sits before the name, as in the Merimen photo list (owner 2026-11-29), not on the photo */}
-          {compact && (
+          {compact && readOnly && <span className="px-1 font-mono text-[12px] font-semibold text-fg">{n}<span className="text-mute">/{total}:</span></span>}
+          {compact && !readOnly && (
             <button type="button" aria-label={t("move", { n })} title={t("move", { n })} onClick={(e) => { e.stopPropagation(); a.openMove(p.id); }}
               className="rounded-full px-1 font-mono text-[12px] font-semibold text-fg hover:text-link">
               {n}<span className="text-mute">/{total}:</span>
             </button>
           )}
-          {editing ? (
+          {readOnly ? (
+            <p data-pname className="min-w-0 rounded-[10px] bg-panel2 px-2.5 py-1 text-[13px] font-semibold leading-snug text-fg [overflow-wrap:anywhere] min-h-[32px] flex items-center">{name ?? t("noName")}</p>
+          ) : editing ? (
             <div className={`min-w-0 ${compact ? "" : "col-span-2 sm:col-span-1"}`}>
               <input
                 ref={input} data-pname
@@ -135,6 +142,7 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
               {name ?? (naming ? <span className="block h-[10px] w-2/3 rounded-full bg-hair motion-safe:animate-pulse" aria-label={t("namingOne")} /> : t("nameNeeded"))}
             </button>
           )}
+          {!readOnly && <>
           <button
             type="button" disabled={!name}
             onClick={(e) => { e.stopPropagation(); a.copy(p.id); setDone("copy"); }}
@@ -147,12 +155,13 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
             aria-label={compact ? t("paste") : undefined} title={compact ? t("paste") : undefined}
             className={`rounded-full border border-hair2 text-[14px] font-medium text-fg transition-colors duration-150 hover:border-fg active:translate-y-px ${compact ? `grid h-8 w-8 place-items-center ${done === "paste" ? "!border-go bg-go text-white" : ""}` : "h-11 px-3.5 sm:h-auto sm:min-h-[48px] sm:px-4"}`}
           >{compact ? done === "paste" ? <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3.5 8.5l3 3 6-7" /></svg> : <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round"><rect x="3" y="3" width="10" height="11.5" rx="1.5" /><path d="M6 3V2h4v1.5H6z" /><path d="M5.5 8h5M5.5 10.5h3.5" /></svg> : t("paste")}</button>
+          </>}
         </div>
 
         {/* owner 2026-11-29: Restore and the other options under the name line, so the photo takes the card's full width */}
         <div className={compact ? "flex min-w-0 flex-col gap-1.5" : "contents"}>
         {/* owner 2026-11-29: no Merimen type line and no original file name on the card */}
-        {edited && (
+        {edited && !readOnly && (
           <div className="flex min-h-6 items-center gap-2">
             {edited && (
               <button
@@ -166,7 +175,7 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing, canDrag, fl
           </div>
         )}
 
-        {alts.length > 0 && (
+        {alts.length > 0 && !readOnly && (
           // owner 2026-11-29: a second line of options starts under the first option, not under the label
           <div className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:gap-2">
             <span className={`shrink-0 text-mute ${compact ? "text-[12px] sm:leading-[24px]" : "font-mono text-[11.5px] tracking-wide sm:leading-[30px]"}`}>{t("alts")}{compact ? " :" : ""}</span>

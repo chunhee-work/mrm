@@ -196,6 +196,8 @@ function NewCase({ onNew, blocked = false, testId = "new-case" }: { onNew: boole
 
 /** Pages with no New case button at all: Billing (owner 2026-11-29) and Your details & workshop (owner 2026-11-30). */
 export const noNewCase = (path: string) => path.startsWith("/billing") || path.startsWith("/details");
+/** A closed case's page (owner 2026-11-30): it is read-only and belongs to Closed cases, so no New case on it either. */
+const closedCase = (path: string, sp: { get(k: string): string | null }) => /^\/cases\/[^/]+$/.test(path) && path !== "/cases/new" && sp.get("view") === "closed";
 
 /**
  * Not on the first page: its own "New case" button is right there, and the owner wants nothing said twice (2026-11-22).
@@ -205,7 +207,7 @@ function NewCaseUnlessHome({ path, blocked }: { path: string; blocked: boolean }
   const sp = useSearchParams();
   const table = isTableView(sp);
   if (path === "/dashboard" && !table) return null;
-  if (noNewCase(path)) return null;
+  if (noNewCase(path) || closedCase(path, sp)) return null;
   return <NewCase onNew={path === "/cases/new"} blocked={blocked} />;
 }
 
@@ -225,7 +227,7 @@ export function WideNewCase({ blocked }: { blocked: boolean }) {
 function WideRow({ path, blocked }: { path: string; blocked: boolean }) {
   const sp = useSearchParams();
   const table = isTableView(sp);
-  if ((path === "/dashboard" && !table) || path === "/cases/new") return null;
+  if ((path === "/dashboard" && !table) || path === "/cases/new" || closedCase(path, sp)) return null;
   return <div className="hidden justify-end px-6 pt-5 lg:flex"><NewCase onNew={false} blocked={blocked} testId="new-case-wide" /></div>;
 }
 

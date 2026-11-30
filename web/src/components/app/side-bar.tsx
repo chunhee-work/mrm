@@ -124,14 +124,15 @@ export default function SideBar({ email, name, credits: credits0, cred: cred0, c
     setThin(next);
     document.cookie = `side=${next ? "thin" : "wide"}; path=/; max-age=31536000; samesite=lax`;
   }
-  const view = path === "/dashboard" ? sp.get("view") : null;
+  // a closed case's page (/cases/<id>?view=closed) belongs to Closed cases, so that one stays lit (owner 2026-11-30)
+  const view = path === "/dashboard" || path.startsWith("/cases/") ? sp.get("view") : null;
   const item = (here: boolean) =>
     `relative flex h-10 items-center gap-3 rounded-[12px] text-[15px] transition-colors duration-150 ${thin ? "justify-center px-0" : "px-3"} ${here ? "bg-panel2 font-semibold text-fg" : "font-medium text-fg/80 hover:bg-panel2 hover:text-fg"}`;
   const label = (text: string) => (thin ? <span className="sr-only">{text}</span> : <span className="min-w-0 flex-1 truncate">{text}</span>);
   // amber only while the details are not saved (owner 2026-11-27): a login check result never keeps it on; /details shows that
   const dot = cred ? (!cred.complete ? "bg-amber" : "") : "";
   const links = [
-    { href: "/dashboard", d: CASES, text: t("nav.cases"), here: (path === "/dashboard" && view !== "closed") || path.startsWith("/cases/"), id: "side-cases" },
+    { href: "/dashboard", d: CASES, text: t("nav.cases"), here: (path === "/dashboard" || path.startsWith("/cases/")) && view !== "closed", id: "side-cases" },
     { href: "/dashboard?view=closed", d: CLOSED, text: t("tray.closed"), here: view === "closed", id: "side-closed", count: closed },
     // the details APC bot uses: one line, an amber dot only when the login needs the user (owner 2026-11-27: no green dot); the page itself holds the form
     { href: "/details", d: DETAILS, text: t("pf.title"), here: path.startsWith("/details"), id: "side-details", dot },

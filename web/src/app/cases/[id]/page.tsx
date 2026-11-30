@@ -1,4 +1,6 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import ClosedPhotos from "@/components/photos/closed-photos";
+import { photoDto } from "@/lib/photos/server";
 import { splitRunning } from "@/lib/split-marks";
 import { after } from "next/server";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
@@ -37,11 +39,31 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 export const dynamic = "force-dynamic";
 export const maxDuration = 300; // a recovery read runs after the page is sent
 
-export default async function CasePage({ params }: { params: Promise<{ id: string }> }) {
+export default async function CasePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { orgId, user } = await requireUser();
   const { id } = await params;
   const [c] = await db.select().from(schema.cases).where(and(eq(schema.cases.id, id), eq(schema.cases.orgId, orgId), notDeleted)).limit(1);
   if (!c) notFound();
+  if (c.status === "done") {
+    // a closed case (owner 2026-11-30): it belongs to Closed cases (the side bar keeps that one lit, and there is no New case),
+    // and the page only shows the photo names as the user left them, with nothing to change
+    const sp = await searchParams;
+    if (sp.view !== "closed") redirect(`/cases/${id}?view=closed`);
+    const [photos, extras, ws, wsList] = await Promise.all([
+      db.select().from(schema.casePhotos).where(eq(schema.casePhotos.caseId, id)).orderBy(asc(schema.casePhotos.position), asc(schema.casePhotos.id)),
+      db.select({ id: schema.caseExtras.id, name: schema.caseExtras.name }).from(schema.caseExtras).where(eq(schema.caseExtras.caseId, id)).orderBy(asc(schema.caseExtras.createdAt), asc(schema.caseExtras.id)),
+      caseSlot(id),
+      orgWorkshops(orgId),
+    ]);
+    // only the one the case went to: the name it was locked with, else the account's workshop in that slot
+    const [lockedRow] = await db.select({ name: schema.merimenCaseWorkshop.lockedName }).from(schema.merimenCaseWorkshop).where(eq(schema.merimenCaseWorkshop.caseId, id)).limit(1)
+      .catch((e) => { if (missingRelation(e)) return []; throw e; });
+    const workshop = lockedRow?.name || wsList.find((w) => w.slot === ws.slot)?.name || null;
+    return <ClosedPhotos caseId={c.id} plate={c.plate} carModel={c.carModel} workshop={workshop} photos={photos.map(photoDto)} extras={extras} />;
+  }
+  // an open case is never shown as a closed one (the side bar and the New case button follow ?view=closed)
+  if ((await searchParams).view === "closed") redirect(`/cases/${id}`);
+
   // the newest 100, oldest first; rows written in one transaction share `at`, so the id keeps their order
   const events = (await db.select().from(schema.caseEvents).where(and(eq(schema.caseEvents.caseId, id), sql`${schema.caseEvents.step} IS DISTINCT FROM 'workshop_place'`)).orderBy(desc(schema.caseEvents.at), desc(schema.caseEvents.id)).limit(100)).reverse();
   const files = await db.select({ id: schema.caseFiles.id, name: schema.caseFiles.originalName, kind: schema.caseFiles.kind, size: schema.caseFiles.size }).from(schema.caseFiles).where(eq(schema.caseFiles.caseId, id)).orderBy(asc(schema.caseFiles.id)).limit(400);

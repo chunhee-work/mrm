@@ -34,6 +34,7 @@ export default async function PhotosPage({ params }: { params: Promise<{ id: str
   const c = await caseInOrg(orgId, id);
   if (!c) notFound(); // another organisation's case looks exactly like a case that does not exist
   if (NO_DESK.includes(c.status)) redirect(`/cases/${id}`); // not read yet, being read, or failed: nothing to name
+  if (c.status === "done") redirect(`/cases/${id}?view=closed`); // closed (owner 2026-11-30): the names can only be looked at
 
   // one round trip for everything the head needs: the case list, the counts and the open case's photos run side by side (they used to run one after the other)
   const [rows0, n, tr, first] = await Promise.all([
