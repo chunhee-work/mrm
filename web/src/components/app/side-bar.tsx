@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useT } from "@/components/lang-provider";
-import { Brand, BrandMark } from "@/components/brand-mark";
+import { BOT_MOTION, Brand, BrandMark } from "@/components/brand-mark";
 import { Chevron, Exit, Tick } from "./marks";
 import { LANGS, type Lang } from "@/lib/i18n";
 import { whatsappHref } from "@/lib/site";
@@ -145,7 +145,7 @@ export default function SideBar({ email, name, credits: credits0, cred: cred0, c
         <div className={`flex items-center ${thin ? "flex-col gap-4" : "justify-between pl-2"}`}>
           {/* folded: no panel button, the ball itself opens the bar again (owner 2026-11-27) */}
           {thin
-            ? <button type="button" onClick={fold} aria-label={t("side.open")} title={t("side.open")} aria-expanded={false} className="rounded-full" data-testid="side-fold"><BrandMark size={30} /></button>
+            ? <button type="button" onClick={fold} aria-label={t("side.open")} title={t("side.open")} aria-expanded={false} className="rounded-full" data-testid="side-fold"><BrandMark size={30} live={BOT_MOTION} /></button>
             : <Link href="/dashboard" aria-label={t("nav.cases")} className="flex h-9 items-center"><Brand small /></Link>}
           {!thin && <button type="button" onClick={fold} aria-label={t("side.close")} title={t("side.close")} aria-expanded
             className="flex h-9 w-9 items-center justify-center rounded-full text-mute transition-colors hover:bg-panel2 hover:text-fg" data-testid="side-fold"><Icon d={FOLD} /></button>}

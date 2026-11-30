@@ -48,9 +48,16 @@ export function afterHydration(fn: () => void | (() => void)): () => void {
   };
 }
 
-/** /admin only: the admin layout flips this so the icon is black on white and tells itself apart from the dark site tabs. */
+/**
+ * /admin only: the admin layout flips this so its tab tells itself apart from the site's tabs. No square behind either (owner 2026-11-30:
+ * "make the chrome no BG"): the site's ball has a filled visor on a light tab bar (black ball, white eyes) and is a plain white ball with black eyes on a dark one;
+ * the admin ball is hollow: its visor is cut out, so the tab bar shows through it, and the eyes are the ball's own colour.
+ */
 let inverted = false;
-const ADMIN_STILL = "data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 48 48%22%3E%3Crect width=%2248%22 height=%2248%22 rx=%229%22 fill=%22%23FFFFFF%22/%3E%3Cg transform=%22translate%2824.0 24.0%29 scale%280.07283 -0.07283%29 translate%28-1795.6 -241.5%29 rotate%287 1795.6 241.5%29%22%3E%3Cpath fill=%22%2307090C%22 fill-rule=%22evenodd%22 d=%22M1541.6 241.5A254.0 254.0 0 1 0 2049.6 241.5A254.0 254.0 0 1 0 1541.6 241.5ZM1732.1 147.5L1859.1 147.5A109.2 109.2 0 0 1 1859.1 366.0L1732.1 366.0A109.2 109.2 0 0 1 1732.1 147.5Z%22/%3E%3Cpath fill=%22%2307090C%22 d=%22M1687.0 226.9A29.8 29.8 0 0 1 1746.7 226.9L1746.7 286.6A29.8 29.8 0 0 1 1687.0 286.6ZM1844.5 226.9A29.8 29.8 0 0 1 1904.2 226.9L1904.2 286.6A29.8 29.8 0 0 1 1844.5 286.6Z%22/%3E%3C/g%3E%3C/svg%3E";
+/** the ball's size in the 48-unit icon (icon.svg uses the same): 254 font units across half the ball, about 23 of the 48 */
+const SCALE = 0.0906;
+const ADMIN_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><style>.b{fill:#07090C}@media (prefers-color-scheme:dark){.b{fill:#EEF2F6}}</style><g class="b" transform="translate(24 24) scale(${SCALE} -${SCALE}) translate(-1795.6 -241.5) rotate(7 1795.6 241.5)"><path fill-rule="evenodd" d="${W.face}"/><path d="${W.eyes.join("")}"/></g></svg>`;
+const ADMIN_STILL = `data:image/svg+xml,${encodeURIComponent(ADMIN_SVG)}`;
 export function AdminTabIcon() {
   inverted = true; // set while rendering, so the very first frame is already inverted
   useEffect(() => {
@@ -63,6 +70,9 @@ export function AdminTabIcon() {
   return null;
 }
 
+/** Is the tab bar dark? Chrome follows the system's light or dark look, as icon.svg's own media query does. */
+const darkTabs = () => window.matchMedia("(prefers-color-scheme: dark)").matches;
+
 function paint(pose: Pose): string | null {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = SIZE;
@@ -70,29 +80,34 @@ function paint(pose: Pose): string | null {
   if (!c || typeof Path2D === "undefined") return null;
   const { cx, cy } = W.o;
   const eyeY = 256.75; // the middle of the eyes, so they shut toward their own centre
+  const ball = darkTabs() ? "#EEF2F6" : "#07090C";
 
+  // no square behind the ball: the tab bar shows round it (owner 2026-11-30)
   c.scale(SIZE / 48, SIZE / 48);
-  c.fillStyle = inverted ? "#FFFFFF" : "#07090C";
-  c.beginPath();
-  if (c.roundRect) c.roundRect(0, 0, 48, 48, 9);
-  else c.rect(0, 0, 48, 48);
-  c.fill();
 
   // the same placement as icon.svg: the "o" centred, y up, tilted 7 degrees
   c.translate(24, 24);
-  c.scale(0.07283, -0.07283);
+  c.scale(SCALE, -SCALE);
   c.translate(-cx, -cy);
   c.translate(cx, cy);
   c.rotate((7 * Math.PI) / 180);
   c.translate(-cx, -cy);
 
-  c.fillStyle = inverted ? "#07090C" : "#EEF2F6";
+  const dark = darkTabs();
+  if (!inverted) {
+    // light tab bar: a black ball, visor filled black, white eyes. Dark tab bar: a plain white ball, no visor, black eyes (owner 2026-11-30)
+    c.fillStyle = dark ? "#EEF2F6" : "#07090C";
+    c.beginPath();
+    c.arc(cx, cy, W.o.r - 6, 0, Math.PI * 2);
+    c.fill();
+  }
+  c.fillStyle = ball;
   c.fill(new Path2D(W.face), "evenodd");
 
   c.translate(pose.look, eyeY);
   c.scale(1, pose.open);
   c.translate(0, -eyeY);
-  c.fillStyle = inverted ? "#07090C" : "#FFFFFF";
+  c.fillStyle = inverted ? ball : dark ? "#07090C" : "#FFFFFF";
   for (const eye of W.eyes) c.fill(new Path2D(eye));
 
   return canvas.toDataURL("image/png");
@@ -109,7 +124,7 @@ export function TabIcon() {
 function start(): void | (() => void) {
     const frames = new Map<string, string | null>();
     const frame = (p: Pose) => {
-      const key = `${p.open}|${p.look}|${inverted}`;
+      const key = `${p.open}|${p.look}|${inverted}|${darkTabs()}`;
       if (!frames.has(key)) frames.set(key, paint(p));
       return frames.get(key) ?? null;
     };
