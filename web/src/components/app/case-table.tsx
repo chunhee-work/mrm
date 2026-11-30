@@ -8,6 +8,7 @@ import ConfirmDelete from "./confirm-delete";
 import BackLink from "./back-link";
 import { bucketOf, inView, type View } from "./status";
 import { whenOf } from "@/lib/fmt-when";
+import type { Stop } from "@/lib/case-stop";
 
 /** One case as the first page and the table need it. */
 export type CaseRow = {
@@ -26,6 +27,7 @@ export type CaseRow = {
   firstFile?: string | null; // name of the first uploaded file, so a case without a plate can be told apart
   canDelete?: boolean; // plan #159: an open case that hit a problem on our side, nothing running: it can be deleted from the list
   inMerimen?: boolean; // made in Merimen: the delete pop-up says the Merimen case is not changed
+  stop?: Stop; // the worker stopped on this case and nothing is running: the line says why, with one button to the fix (case-stop.ts)
   wsAsk?: boolean; // the workshop waits for the user's Confirm: the case is not started in Merimen before it
   tpPlate?: string | null; // the other car (at fault), shown as [TDG1378] under the plate, as in Merimen's case list
   tpInsurer?: string | null; // the at-fault party's insurer: the one the claim goes to in Merimen
@@ -130,7 +132,7 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
           <ul>
             {shown.map((r) => {
               const when = r.createdAt ? whenOf(r.createdAt, lang) : "";
-              const plateCls = `num min-w-0 truncate text-left font-mono text-[16px] font-semibold tracking-[0.01em] text-fg underline-offset-4 before:absolute before:inset-0 before:content-[''] hover:underline`;
+              const plateCls = `num min-w-0 text-left [overflow-wrap:anywhere] font-mono text-[16px] font-semibold tracking-[0.01em] text-fg underline-offset-4 before:absolute before:inset-0 before:content-[''] hover:underline`;
               const plate = r.plate || <span className="font-sans text-[15px] font-normal text-mute">{r.firstFile || t("dash.noPlate")}</span>;
               return (
                 <li key={r.id} className={`relative border-b border-hairsoft px-5 py-3.5 transition-colors duration-150 last:border-b-0 hover:bg-panel2 lg:min-h-[56px] lg:px-7 lg:py-2 ${COLS}`} data-bucket={bucketOf(r)}>
@@ -139,9 +141,9 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
                     <Link href={r.status === "done" ? `/cases/${r.id}?view=closed` : `/dashboard?open=${encodeURIComponent(r.id)}`} className={plateCls}>{plate}</Link>
                     {/* a phone: the status ends the first line; a wide screen: it is the fifth column */}
                     <span className="flex min-w-0 shrink-0 items-center gap-2 text-[14px] leading-none text-fg max-lg:max-w-[62%] lg:order-5 lg:shrink">{status(r)}</span>
-                    <span className="hidden min-w-0 truncate text-[15px] text-fg lg:block">{r.carModel || "–"}</span>
-                    <span className="hidden min-w-0 truncate text-[15px] text-fg lg:block">{r.insurer || "–"}</span>
-                    <span className="hidden min-w-0 truncate text-[15px] text-fg lg:block" title={r.workshop ?? undefined} data-testid="row-ws">{r.workshop || "–"}</span>
+                    <span className="hidden min-w-0 py-1 text-[15px] leading-snug text-fg [overflow-wrap:anywhere] lg:block">{r.carModel || "–"}</span>
+                    <span className="hidden min-w-0 py-1 text-[15px] leading-snug text-fg [overflow-wrap:anywhere] lg:block">{r.insurer || "–"}</span>
+                    <span className="hidden min-w-0 py-1 text-[15px] leading-snug text-fg [overflow-wrap:anywhere] lg:block" title={r.workshop ?? undefined} data-testid="row-ws">{r.workshop || "–"}</span>
                     <span className="hidden text-[14px] text-mute lg:block" suppressHydrationWarning>{when}</span>
                     <Chevron className="hidden -rotate-90 text-mute lg:order-6 lg:block" />
                     {r.canDelete && (
@@ -153,7 +155,7 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
                     {/* a case without the button keeps the same room, so the statuses of a phone's rows start at the same place */}
                     {!r.canDelete && <span aria-hidden="true" className="-mr-2 h-11 w-11 shrink-0 lg:hidden" />}
                   </div>
-                  <p className="mt-1.5 truncate text-[13.5px] leading-snug text-mute lg:hidden" suppressHydrationWarning>{[r.carModel, r.insurer, r.workshop, when].filter(Boolean).join(" · ")}</p>
+                  <p className="mt-1.5 text-[13.5px] leading-snug text-mute [overflow-wrap:anywhere] lg:hidden" suppressHydrationWarning>{[r.carModel, r.insurer, r.workshop, when].filter(Boolean).join(" · ")}</p>
                 </li>
               );
             })}

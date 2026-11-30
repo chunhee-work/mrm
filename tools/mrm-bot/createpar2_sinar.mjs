@@ -1,5 +1,5 @@
 import { chromium } from 'playwright-core';
-import { readFileSync } from 'fs';
+import { readFileSync, writeFileSync } from 'fs';
 const PLATES=process.argv[2].split(',');
 const SESS=readFileSync(process.argv[3],'utf8').trim();
 const ALL=JSON.parse(readFileSync(process.argv[4],'utf8'));
@@ -11,6 +11,9 @@ async function createOne(ctx,PLATE){
  const dialogs=[]; page.on('dialog',async d=>{dialogs.push(d.message().slice(0,80));await d.accept().catch(()=>{});});
  const T=(n,v)=>page.evaluate(({n,v})=>{var e=document.querySelector('[name='+n+']');if(!e)return 0;e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return 1;},{n,v});
  const SV=(n,rx)=>page.evaluate(({n,rx})=>{var s=document.querySelector('select[name='+n+']');if(!s)return 0;var o=[...s.options].find(x=>new RegExp(rx,'i').test(x.text.trim()));if(!o)return 0;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return 1;},{n,rx});
+// Manager / Adjuster by name (playbook 02: exact text, first match; the plain name, not the alternate spelling). 1 = set, 0 = no such name.
+// A name typed on the website is plain text, never a pattern. The Mac (no MRM_WORKER) falls back to the old loose match.
+ const SVname=(n,name)=>page.evaluate(({n,name,loose})=>{var s=document.querySelector('select[name='+n+']');if(!s)return 0;var norm=x=>(''+x).replace(/\s+/g,' ').trim().toLowerCase();var bare=x=>norm(x).replace(/^(\([^)]*\)\s*)+/,'');var os=[...s.options].filter(x=>x.value!=='');var o=os.find(x=>norm(x.text)===norm(name))||(norm(name)===bare(name)?os.find(x=>bare(x.text)===bare(name)):null);if(!o&&loose){try{o=os.find(x=>new RegExp(name,'i').test(x.text.trim()));}catch(e){}}if(!o)return 0;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return 1;},{n,name,loose:process.env.MRM_WORKER!=='1'});
  const SVval=(n,v)=>page.evaluate(({n,v})=>{var s=document.querySelector('select[name='+n+']');if(!s)return 0;s.value=v;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return 1;},{n,v});
  const SVhour=(n,hh)=>page.evaluate(({n,hh})=>{var s=document.querySelector('select[name='+n+']');if(!s){var t=document.querySelector('input[name='+n+']');if(!t)return 0;t.value=(hh.length>2?hh:hh+':00');t.dispatchEvent(new Event('change',{bubbles:true}));if(t.onblur)t.onblur();return 'txt';}var o=[...s.options].find(x=>new RegExp('^'+hh+':').test(x.text.trim()));if(!o)return 0;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return 1;},{n,hh});
  const log=[];
@@ -66,7 +69,15 @@ async function createOne(ctx,PLATE){
   if(D.client.insCOID){await page.evaluate(()=>{var c=document.querySelector('#TPOWN,input[name=TPOWN]');if(c&&!c.checked)c.click();});}
   await T('sleCURINSCOID',D.insCOID);
   const chk=await page.evaluate(()=>{function g(n){var e=document.querySelector('[name='+n+']');return e?e.value:'?';}return {repName:g('ddlbREPCOIDTEXT'),rep:g('ddlbREPCOID'),man:g('ddlbMan'),model:g('ddlbModel'),cur:g('sleCURINSCOID')};});
-  if(!DO){ await page.close(); return PLATE+' FILL '+log.join(' ')+' '+JSON.stringify(chk); }
+  if(!DO){ await page.close(); return PLATE+' FILL v=next2 '+log.join(' ')+' '+JSON.stringify(chk); } // v=next2: this copy writes create_next_<PLATE> and reports only Merimen's ANSWER in MSG (phase_a.py asks for it)
+  // website worker: the form's own hints as they stand before Next, so MSG below holds only what Merimen ANSWERED (a page still
+  // loading after Next shows the same hints and must not read as a rejection: phase_a.py retries only on a real message)
+  const MSGS=()=>page.evaluate(()=>{var o=[];document.querySelectorAll('*').forEach(e=>{var t=(e.childNodes[0]&&e.childNodes[0].nodeValue||'').trim();if(t&&/should|required|must|invalid|specified|cannot|please|exist|duplicate/i.test(t)&&e.offsetParent!==null&&t.length<160)o.push(t);});return [...new Set(o)];});
+  let before=[];
+  if(process.env.MRM_WORKER==='1'){try{before=await MSGS();await page.evaluate(()=>{window.__mrm_form=1;});}catch(e){await page.close();return PLATE+': ERR form hints not read, Next not pressed';}}
+  // website worker: from here a case may exist in Merimen. phase_a.py reads this file on a re-run and never submits twice blind.
+  // The mark not written = Next is not pressed (a submit nobody could tell from a cut-off one).
+  if(process.env.MRM_WORKER==='1'&&process.env.BATCH_DIR){try{writeFileSync(process.env.BATCH_DIR+'/create_next_'+PLATE,new Date().toISOString());}catch(e){await page.close();return PLATE+': ERR create_next mark not written, Next not pressed';}}
   let clicked=false;
   try{ await page.locator('input[value*="Next"],button:has-text("Next")').first().click({force:true,timeout:4000}); clicked=true; }catch(e){}
   if(!clicked) await page.evaluate(()=>{try{SubmitEntry();}catch(e){}});
@@ -87,13 +98,17 @@ async function createOne(ctx,PLATE){
   let url=page.url(), cid='?';
   if(/adjclmref/.test(url)){
     await page.waitForTimeout(1200);
-    await SV('ddlbMGRNAME',(process.env.MGR||'VINCENT KANG')); await SV('ddlbADJNAME',(process.env.ADJ||'Terrence Chia'));
+    log.push('mgr='+await SVname('ddlbMGRNAME',(process.env.MGR||'VINCENT KANG'))); log.push('adj='+await SVname('ddlbADJNAME',(process.env.ADJ||'Terrence Chia')));
     await page.evaluate(()=>{try{SaveReport(2);}catch(e){}});
     await page.waitForTimeout(4000);
     for(let i=0;i<4;i++){const ok=await page.evaluate(()=>{const t=[...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null);if(t){t.click();return true;}return false;});if(!ok)break;await page.waitForTimeout(1500);}
     cid=await page.evaluate(()=>{var m=location.href.match(/caseid=(\d+)/i)||document.body.innerHTML.match(/caseid=(\d+)/i);return m?m[1]:'?';});
   }
-  if(/clmreg/.test(page.url())){await page.screenshot({path:process.env.HOME+'/mrm-bot/creg_'+PLATE+'.png',fullPage:true}).catch(()=>{});log.push('MSG='+JSON.stringify(await page.evaluate(()=>{var o=[];document.querySelectorAll('*').forEach(e=>{var t=(e.childNodes[0]&&e.childNodes[0].nodeValue||'').trim();if(t&&/should|required|must|invalid|specified|cannot|please|exist|duplicate/i.test(t)&&e.offsetParent!==null&&t.length<160)o.push(t);});return [...new Set(o)].slice(0,6);})));}
+  if(/clmreg/.test(page.url())){await page.screenshot({path:process.env.HOME+'/mrm-bot/creg_'+PLATE+'.png',fullPage:true}).catch(()=>{});// website worker: an answer only when the page is a NEW document (the mark set before Next is gone). The same document still
+  // showing = Merimen has not answered yet (or the page stopped the submit itself): MSG=[] and the marks stay, a person looks.
+  const same=process.env.MRM_WORKER==='1'&&await page.evaluate(()=>window.__mrm_form===1).catch(()=>true);
+  const fresh=(await MSGS().catch(()=>[])).filter(t=>!before.includes(t)).slice(0,6);
+  log.push('MSG='+JSON.stringify(same?[]:fresh)); if(same&&fresh.length) log.push('HINT='+JSON.stringify(fresh));} // HINT: what the page itself wrote, for the person who looks (never read as an answer)
   const res=PLATE+': '+log.join(' ')+' => '+((page.url().match(/fuseaction=([a-z_]+)/i)||[])[1])+' caseid='+cid+(dialogs.length?' D='+JSON.stringify(dialogs.slice(0,3)):'');
   await page.close(); return res;
  }catch(e){await page.close().catch(()=>{});return PLATE+': ERR '+e.message.slice(0,50);}

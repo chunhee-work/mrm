@@ -1,0 +1,32 @@
+// A case the worker stopped on (owner 2026-11-30: "all that will affect the AI can't done case on Merimen must let user know with
+// UI", "by clicking it will lead them to the page that they need to edit", "easy and simple"). One sentence and one button per kind.
+// Pure: the page and the server share it. The sentences the worker writes are matched here and pinned in case-stop.test.ts.
+
+/** The worker lines that end a phase for a person (case_events.message). SQL (POSIX) and JS read the same pattern. */
+export const STOP_LINE = "^(Phase [AB] (stopped|blocked|not saved)|Stopped after [0-9]+ tries|Stopped: |Merimen logged out [0-9]+ times|Worker error$|Phase [AB]: .*Not submitted, [0-9]+ to fix)";
+
+export type StopKind =
+  | "names" // Manager / Adjuster saved on the Details page is not in Merimen's list -> Details, then it runs again by itself
+  | "workshop" // the workshop name is not in Merimen (or has no name) -> Details, then it runs again by itself
+  | "login" // Merimen kept logging out -> Try again (a login that needs the user shows its own red line on the first page)
+  | "merimen" // a step in Merimen did not go through -> Try again
+  | "hand" // something to mend in Merimen by hand first (the worker's own sentence says what: also what the final checks found) -> then Try again
+  | "check" // only we can sort it out (a possible second case, no Chrome set up for this account): nothing for the user to press
+  | "ours"; // our side broke -> Try again
+export type Stop = { kind: StopKind; step: "phase_a" | "phase_b" | "checks"; field?: "manager" | "adjuster" | "workshop"; slot?: number; note?: string; retry: boolean };
+
+export function classifyStop(message: string | null | undefined, step: Stop["step"]): Stop {
+  const m = message ?? "";
+  let x: RegExpMatchArray | null;
+  if ((x = m.match(/Merimen's list has no (Manager or Adjuster|Manager|Adjuster)\b/))) return { kind: "names", step, field: x[1] === "Adjuster" ? "adjuster" : "manager", retry: false };
+  if (/profile_incomplete/.test(m)) return { kind: "names", step, field: "manager", retry: false };
+  if (/workshop not matched|workshop_missing/.test(m)) return { kind: "workshop", step, field: "workshop", retry: false };
+  if (/not created again|a case may exist|insurer_lonpac|insurer_unknown|liberty_branch|client_insurance|missing_data|no Merimen model option|not in Merimen yet|not created: another website case|new open cases of this plate|case_mismatch|another Merimen case|change the logged-in Merimen tab|no worker Chrome|is an old copy/.test(m)) return { kind: "check", step, retry: false };
+  if (/^Merimen logged out \d+ times|session_lost/.test(m)) return { kind: "login", step, retry: true };
+  if (!m || /^Worker error$|^Stopped after \d+ tries| crashed: | ended with code | ran over \d+ s|could not be read/.test(m)) return { kind: "ours", step, retry: true };
+  if (/by hand|hand fix|look at the case's photos|Not submitted, \d+ to fix|final check: |ADD\?|fields still pink/.test(m)) return { kind: "hand", step, note: m.replace(/^Phase [AB](:| (stopped|blocked|not saved)\.)\s*/, "").slice(0, 400), retry: true };
+  return { kind: "merimen", step, retry: true };
+}
+
+/** Where the button of a stop leads (null: it is a "Try again" press, or nothing to press). */
+export const stopHref = (s: Stop): string | null => (s.field ? `/details?fix=${s.field}${s.field === "workshop" && s.slot ? `&slot=${s.slot}` : ""}` : null);

@@ -109,7 +109,13 @@ export async function Shell({ current, scope, title, back, children }: { current
   return (
     <div className="theme-light min-h-screen bg-bay text-fg lg:grid lg:grid-cols-[264px_1fr]">
       <aside className="border-b border-hair bg-panel lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:border-b-0 lg:border-r">
-        <div className="flex h-[60px] items-center justify-between px-4 lg:h-auto lg:px-5 lg:pb-3 lg:pt-5">{brand}<span className="lg:hidden">{exit}</span></div>
+        <div className="flex h-[60px] items-center justify-between px-4 lg:h-auto lg:px-5 lg:pb-3 lg:pt-5">{brand}
+          {/* a phone has no side column: Sign out must be here too, or the admin key stays open on this device for 12 hours */}
+          <span className="flex items-center lg:hidden">
+            <form method="POST" action="/api/admin/logout"><button type="submit" className="flex h-10 items-center rounded-full px-3 text-[14px] font-medium text-mute hover:bg-panel2 hover:text-fg">Sign out</button></form>
+            {exit}
+          </span>
+        </div>
         <nav aria-label="Admin" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-7 border-t border-hair bg-panel pb-[env(safe-area-inset-bottom)] lg:static lg:mt-2 lg:block lg:border-t-0 lg:px-3">
           {NAV.map(([slug, label, Icon]) => (
             <Link key={slug} href={href(slug)} aria-current={current === slug ? "page" : undefined}

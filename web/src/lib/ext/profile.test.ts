@@ -31,3 +31,15 @@ test("up to three workshops, workshop 1 required, slots unique, names different"
   assert.equal(profileComplete({ saved: true, workshops: [{ slot: 2, name: "B" }], manager: "M", adjuster: "A" }), false);
   assert.equal(profileComplete({ saved: true, workshops: [{ slot: 1, name: "A" }], manager: "M", adjuster: "A" }), true);
 });
+
+test("manager and adjuster: brackets and dots are refused, a plain name passes (owner 2026-11-30)", async () => {
+  const { cleanProfile, personName } = await import("./profile");
+  const ws = [{ slot: 1, name: "Bengkel Kereta Sinar Gemilang (HQ)" }];
+  assert.ok(cleanProfile({ workshops: ws, manager: "VINCENT KANG", adjuster: "Terrence Chia" }));
+  assert.ok(cleanProfile({ workshops: ws, manager: "Siti binti Ali", adjuster: "D'Cruz Jean-Paul" }));
+  for (const bad of ["(HQ) VINCENT KANG", "A. Rahman", "Kang [KL]", "Kang {x}", "<b>Kang"]) {
+    assert.equal(cleanProfile({ workshops: ws, manager: bad, adjuster: "Terrence Chia" }), null, bad);
+    assert.equal(cleanProfile({ workshops: ws, manager: "VINCENT KANG", adjuster: bad }), null, bad);
+  }
+  assert.equal(personName("(HQ) A. Rahman"), "HQ A Rahman");
+});

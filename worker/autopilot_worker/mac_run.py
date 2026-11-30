@@ -95,11 +95,13 @@ class MacRun:
     ext_id: str | None = None
     timing: dict = field(default_factory=dict)
     narratives_ok: bool | None = None  # phase A: narrpar printed VERIFY with every slot ✓ and text
+    undone: bool = False  # phase B: 完成 was taken back (or a name changed) during the run: nothing further was written
     logged_out: bool = False  # Merimen logged out during the run (tools/batch/mrm.py wait_login with MRM_WORKER=1: exit 75)
+    photo_stage: bool = False  # phase B: the run ended inside phase_b.py after its photo writes began (playbook 06)
 
     @property
     def ok(self) -> bool:
-        return self.code == 0 and not self.stops and self.narratives_ok is not False and not self.logged_out
+        return self.code == 0 and not self.stops and self.narratives_ok is not False and not self.logged_out and not self.undone
 
 
 # The worker's own keys, which no batch script reads (the scripts use the Chrome debug port, ~/mrm-bot sessions and TYPESAFE_API_KEY):
@@ -130,6 +132,8 @@ def _env(*, batch: str, account: str, test: bool, done: bool, plate: str, manage
 def _run(cmd: list[str], env: dict, timeout: int, cwd: str | None = None) -> tuple[int, str]:
     """The script in its own process group: on a timeout the node scripts it started are stopped too (a create left running
     could still submit after the job ended)."""
+    if STOPPING:  # the worker is stopping: a script started now would outlive it and write to Merimen beside the job's next run
+        return -signal.SIGTERM, NOT_STARTED
     _gap()
     job = progress.current()
     progress.tick(job)
@@ -148,6 +152,11 @@ def _run(cmd: list[str], env: dict, timeout: int, cwd: str | None = None) -> tup
     try:
         p.wait(timeout=timeout)
         t.join(30)
+        if p.returncode < 0:  # the script was killed from outside: its node scripts (own session) must not go on without it
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except OSError:
+                pass
         return p.returncode, "".join(out)
     except subprocess.TimeoutExpired:
         try:
@@ -163,12 +172,16 @@ def _run(cmd: list[str], env: dict, timeout: int, cwd: str | None = None) -> tup
 
 # process groups of the batch scripts running now: a worker stop ends them with it (the job is given back and runs again)
 RUNNING: set[int] = set()
+STOPPING = False  # set by stop_scripts(): no batch script is started any more in this process
+NOT_STARTED = "NOT STARTED: the worker is stopping"
 
 
 def stop_scripts() -> int:
     """SIGTERM, then SIGKILL, every running batch script's process group (its node scripts too). -> how many."""
     import time as _t
 
+    global STOPPING
+    STOPPING = True
     left = list(RUNNING)
     for pid in left:
         try:
@@ -315,6 +328,19 @@ def _checks_a(plate: str, out: str) -> list[str]:
     rep = re.findall(rf"^\s*{p}: (dsp_\w+ (?:✅|⛔))", out, re.M)
     if not rep or not rep[-1].endswith("✅"):
         stops.append(f"{plate}: Adjuster Report not saved ({rep[-1] if rep else 'no save line'})")
+    # reportpar picks the Manager and Adjuster by the exact names the user saved; 0 = Merimen's list has no such name (owner
+    # 2026-11-30: never carry on with the wrong or no person).
+    names = re.findall(rf"^\s*{p}: names mgr=(\d) adj=(\d)", out, re.M)
+    if not names and rep and rep[-1].endswith("✅"):
+        # a report saved by a copy that does not say whom it picked: the old script takes the first near match, never judged here
+        stops.append(f"{plate}: reportpar.mjs in ~/mrm-bot is an old copy (no names line): FORCE=1 bash tools/mrm-bot/sync.sh install")
+    if names:
+        miss = [w for w, v in zip(("Manager", "Adjuster"), names[-1]) if v == "0"]
+        if miss:
+            # first: the case's line shows the first stop, and this is the one the user can mend (a report Merimen refused to save
+            # for want of the person would otherwise hide it)
+            stops.insert(0, f"{plate}: Merimen's list has no {' or '.join(miss)} with the name saved on the Details page: "
+                         "correct the name there, then run the case again")
     rates = re.findall(rf"^\s*{p}: PD=(\S*) SP=(\S*) L=(\S*)", out, re.M)
     if not rates or any(not v or "?" in v for v in rates[-1]):
         stops.append(f"{plate}: discount and labour rates not read back (" + (" ".join(rates[-1]) if rates else "no rates line") + ")")
@@ -352,8 +378,15 @@ def _checks_b_finish(plate: str, out: str) -> list[str]:
     """finish.py's checks (checkall.py, sync_check.py) each print "PLATE: OK" when clean; problems, "N to check", or a check that
     printed nothing (it broke) stop the case: a person looks before it is submitted."""
     p = re.escape(plate)
-    stops = [f"{plate}: final check: {l.strip()}"[:400] for l in out.splitlines()
-             if re.match(rf"^\s*{p}:(\s{{2,}}\S| \d+ to check)", l)]
+    L = out.splitlines(); stops = []
+    for i, l in enumerate(L):
+        if not re.match(rf"^\s*{p}:(\s{{2,}}\S| \d+ to check)", l): continue
+        what = []   # "N to check" says what on the lines under it (REMOVE? / ADD? ...): the person must read which
+        if re.search(r" \d+ to check\s*$", l):
+            for m in L[i + 1:i + 9]:
+                if not re.match(r"^\s+\S", m) or re.match(rf"^\s*{p}:", m): break
+                what.append(m.strip())
+        stops.append((f"{plate}: final check: {l.strip()}" + (": " + "; ".join(what) if what else ""))[:400])
     if not stops and len(re.findall(rf"^\s*{p}: OK\b", out, re.M)) < 2:
         stops.append(f"{plate}: the final checks did not run (finish.py)")
     # the full photo-vs-estimate check (FULL=1 sync_check): its ADD? lines stop in parse(); its header must be there
@@ -369,6 +402,8 @@ def phase_a(batch: str, plate: str, *, account: str = "TC0607", test: bool = Fal
     run = parse("A", plate, code, out, batch, test=test)
     if not test and run.ok:
         run.stops += _checks_a(plate, out)
+    elif not test and (names := [x for x in _checks_a(plate, out) if "Merimen's list has no" in x]):
+        run.stops = names + run.stops  # the stop the user can mend shows first, whatever else stopped the run
     return run
 
 
@@ -408,13 +443,24 @@ def applied_mark(batch: str, plate: str) -> str:
 
 
 def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: bool = False, manager: str = "", adjuster: str = "",
-            timeout: int = 7200, runner=_run) -> MacRun:
+            timeout: int = 7200, runner=_run, guard=lambda: True) -> MacRun:
     """phase_b.py, then the planner (REVISE on the changed names, or the full plan when Phase A wrote none), then apply_plan.py.
     `planner(batch, plate, phase_b_output) -> (ok, note)` writes ~/mrm-bot/s2/final_plan_<PLATE>.json."""
     env = _env(batch=batch, account=account, test=test, done=True, plate=plate, manager=manager, adjuster=adjuster)
     env["NAMES_DIR"] = os.path.join(batch, "db", "names")
     if test:  # TEST never changes the real photo plan: a copy in the batch folder (phase_b.py and naming.py read PHOTOPLAN)
         env["PHOTOPLAN"] = test_photoplan(batch)
+    # `guard()` is False once the user took 完成 back or changed a name (the website cancels only a job still queued and counts on
+    # the running one to ask). Asked before each of the three parts that write to Merimen: the photo work, the plan, the ticking.
+    def _undone(at: str) -> MacRun | None:
+        if test or guard():
+            return None
+        r = MacRun("B", 0, plate, undone=True)
+        r.lines.append(f"完成 was taken back or a photo name changed: stopped before {at}")
+        return r
+
+    if (early := _undone("the photos")):
+        return early
     code, out = runner([sys.executable, _script("batch", "phase_b.py"), batch, os.path.join(batch, "db"), plate], env, timeout)
     run = parse("B", plate, code, out, batch, test=test)
     if re.search(rf"HEALABLE {re.escape(plate)}\b", out):  # every photo is in with the final names: only the order is off, and the
@@ -425,6 +471,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
     elif not test and run.ok:
         run.stops += _checks_b_photos(plate, out)
     if not run.ok:
+        run.photo_stage = not test and "2 photoplan:" in out  # phase_b.py's last line before its first write to Merimen
         return run
     mark = os.path.join(batch, f"plan_made_{plate}.txt")
     names = _names_hash(batch, plate)
@@ -447,6 +494,9 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
         with open(applied_mark(batch, plate), "w", encoding="utf-8") as f:
             f.write(names)  # the next 完成 (a new press, after that hand fix) plans and ticks these names
         return run
+    elif (early := _undone("the Step 2 plan")):
+        early.lines = run.lines + early.lines
+        return early
     else:
         ok, note = planner(batch, plate, out, test=test)
         run.lines.append(f"Step 2 plan: {note}"[:400])
@@ -460,6 +510,9 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
     if test:
         run.lines.append("TEST: the plan is not applied in Merimen")
         return run
+    if (early := _undone("the parts and labour")):  # the plan took minutes: asked again before anything is ticked
+        early.lines = run.lines + early.lines
+        return early
     done_mark = os.path.join(batch, f"plan_done_{plate}.txt")
     done_branch = bool(names and _read(done_mark) == names)
     if done_branch:

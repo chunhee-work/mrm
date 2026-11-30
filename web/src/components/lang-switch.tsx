@@ -1,4 +1,5 @@
 "use client";
+import { setLangCookie } from "@/lib/lang-cookie";
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { LANGS, LANG_LABEL, type Lang } from "@/lib/i18n";
@@ -25,7 +26,7 @@ export default function LangSwitch() {
   }, [open]);
 
   function pick(l: Lang) {
-    document.cookie = `lang=${l}; path=/; max-age=31536000; samesite=lax`;
+    setLangCookie(l);
     setOpen(false);
     router.refresh();
   }

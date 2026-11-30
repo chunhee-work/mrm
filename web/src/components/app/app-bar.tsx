@@ -1,4 +1,5 @@
 "use client";
+import { setLangCookie } from "@/lib/lang-cookie";
 import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -112,7 +113,7 @@ function MobileMenu({ email, path, needsYou }: { email: string; path: string; ne
     { href: "/how-it-works", label: t("side.how") },
   ];
   function pickLang(l: Lang) {
-    document.cookie = `lang=${l}; path=/; max-age=31536000; samesite=lax`;
+    setLangCookie(l);
     setOpen(false);
     router.refresh();
   }

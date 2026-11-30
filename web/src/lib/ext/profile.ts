@@ -36,8 +36,16 @@ export function cleanWorkshops(b: { workshops?: unknown; workshop?: unknown } | 
   return out.sort((x, y) => x.slot - y.slot);
 }
 
+/**
+ * Manager and Adjuster are picked in Merimen's lists by their plain name (owner 2026-11-30: no brackets, no dots). The form does
+ * not let them be typed, and a request that carries one is refused: "(HQ)" belongs to Merimen's list, not to the person's name.
+ */
+export const PERSON_BAD = /[()[\]{}<>.]/g;
+export const personName = (s: string) => s.replace(PERSON_BAD, "");
+const cleanPerson = (v: unknown) => { const t = cleanText(v); return t && !t.match(PERSON_BAD) ? t : null; };
+
 export function cleanProfile(b: { workshops?: unknown; workshop?: unknown; manager?: unknown; adjuster?: unknown } | null | undefined): Profile | null {
-  const workshops = cleanWorkshops(b), manager = cleanText(b?.manager), adjuster = cleanText(b?.adjuster);
+  const workshops = cleanWorkshops(b), manager = cleanPerson(b?.manager), adjuster = cleanPerson(b?.adjuster);
   return workshops && manager && adjuster ? { workshops, workshop: workshops[0].name, manager, adjuster } : null;
 }
 
