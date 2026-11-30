@@ -8,7 +8,6 @@ import ConfirmDelete from "./confirm-delete";
 import BackLink from "./back-link";
 import { bucketOf, inView, type View } from "./status";
 import { whenOf } from "@/lib/fmt-when";
-import { money } from "./done-result";
 
 /** One case as the first page and the table need it. */
 export type CaseRow = {
@@ -32,12 +31,13 @@ export type CaseRow = {
   tpInsurer?: string | null; // the at-fault party's insurer: the one the claim goes to in Merimen
   wsSlot?: number; // the workshop (1..3) the case goes to
   wsName?: string | null; // the workshop name the worker fixed once the case was made in Merimen
+  workshop?: string | null; // the workshop to show in the table: the fixed name, else the account's workshop in that slot (owner 2026-11-30)
 };
 
 const REFRESH_MS = 20_000;
 const squash = (s: string) => s.replace(/\s+/g, "").toLowerCase();
-// vehicle no. · vehicle · insurer · received · status · the arrow
-const COLS = "lg:grid lg:grid-cols-[160px_minmax(0,1.1fr)_minmax(0,1.3fr)_132px_minmax(0,1.2fr)_12px_36px] lg:items-center lg:gap-x-6";
+// vehicle no. · vehicle · insurer · workshop · received · status · the arrow
+const COLS = "lg:grid lg:grid-cols-[150px_minmax(0,1.1fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_132px_minmax(0,1fr)_12px_36px] lg:items-center lg:gap-x-6";
 
 /**
  * The cases behind one row of the home page's count (or behind a search), as a plain table: one case per line, the whole line
@@ -77,7 +77,7 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
   const label = (r: CaseRow) => r.plate || r.firstFile || "";
   const status = (r: CaseRow) => {
     const b = bucketOf(r);
-    if (b === "closed") return <><Tick className="h-4 w-4 shrink-0 text-go" /><span className="min-w-0 truncate">{money(r.totalRm) ?? t("dash.done")}</span></>;
+    if (b === "closed") return <><Tick className="h-4 w-4 shrink-0 text-go" /><span className="min-w-0 truncate">{t("dash.done")}</span></>;
     const wait = (say: string) => <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-amber" /><span className="min-w-0 truncate font-semibold">{say}</span></>;
     if (b === "active" && r.status === "checking") return <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" /><span className="min-w-0 truncate">{t(alone ? "list.s.checkingAlone" : "list.s.checking")}</span></>;
     if (b === "active") return <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" /><span className="min-w-0 truncate">{t(alone ? "list.s.merimenAlone" : "list.s.merimen")}</span></>;
@@ -124,7 +124,7 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
       ) : (
         <div className="sheet mt-5 overflow-hidden rounded-[28px] bg-panel" data-testid="case-table">
           <div aria-hidden="true" className={`hidden border-b border-hair bg-band px-7 pb-3 pt-5 text-[13px] font-semibold leading-none text-mute ${COLS}`}>
-            <span>{t("list.col.plate")}</span><span>{t("list.col.car")}</span><span>{t("list.col.insurer")}</span><span>{t("list.col.when")}</span><span>{t("list.col.status")}</span><span /><span />
+            <span>{t("list.col.plate")}</span><span>{t("list.col.car")}</span><span>{t("list.col.insurer")}</span><span>{t("pf.caseWs")}</span><span>{t("list.col.when")}</span><span>{t("list.col.status")}</span><span /><span />
           </div>
           <ul>
             {shown.map((r) => {
@@ -140,6 +140,7 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
                     <span className="flex min-w-0 shrink-0 items-center gap-2 text-[14px] leading-none text-fg max-lg:max-w-[62%] lg:order-5 lg:shrink">{status(r)}</span>
                     <span className="hidden min-w-0 truncate text-[15px] text-fg lg:block">{r.carModel || "–"}</span>
                     <span className="hidden min-w-0 truncate text-[15px] text-fg lg:block">{r.insurer || "–"}</span>
+                    <span className="hidden min-w-0 truncate text-[15px] text-fg lg:block" title={r.workshop ?? undefined} data-testid="row-ws">{r.workshop || "–"}</span>
                     <span className="hidden text-[14px] text-mute lg:block" suppressHydrationWarning>{when}</span>
                     <Chevron className="hidden -rotate-90 text-mute lg:order-6 lg:block" />
                     {r.canDelete && (
@@ -151,7 +152,7 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
                     {/* a case without the button keeps the same room, so the statuses of a phone's rows start at the same place */}
                     {!r.canDelete && <span aria-hidden="true" className="-mr-2 h-11 w-11 shrink-0 lg:hidden" />}
                   </div>
-                  <p className="mt-1.5 truncate text-[13.5px] leading-snug text-mute lg:hidden" suppressHydrationWarning>{[r.carModel, r.insurer, when].filter(Boolean).join(" · ")}</p>
+                  <p className="mt-1.5 truncate text-[13.5px] leading-snug text-mute lg:hidden" suppressHydrationWarning>{[r.carModel, r.insurer, r.workshop, when].filter(Boolean).join(" · ")}</p>
                 </li>
               );
             })}

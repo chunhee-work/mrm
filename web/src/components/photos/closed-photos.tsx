@@ -1,5 +1,5 @@
 "use client";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "@/components/lang-provider";
 import BackLink from "@/components/app/back-link";
 import { Tick } from "@/components/app/marks";
@@ -20,15 +20,24 @@ const NO_ACTIONS: CardActions = {
  * The workshop the case went to is named once next to the car (only that one, no picker).
  */
 export default function ClosedPhotos({ caseId, plate, carModel, workshop, photos, extras }: {
-  caseId: string; plate: string; carModel: string | null; workshop: string | null; photos: Photo[]; extras: Extra[];
+  caseId: string; plate: string; carModel: string | null; workshop: string | null; photos: Photo[]; extras: Extra[]
 }) {
   const { t: tApp, lang } = useT();
   const t = useMemo(() => photoT(lang), [lang]);
   const img = (id: number) => `/api/cases/${caseId}/photos/${id}/img?size=s`;
   const total = photos.length;
   const sub = [carModel, workshop].filter(Boolean).join(" · ");
+  // the box reaches down to the bottom of the screen (owner 2026-11-30: "when below got space pls use it"); the photos scroll inside
+  const box = useRef<HTMLElement>(null);
+  const [h, setH] = useState<number | null>(null);
+  useEffect(() => {
+    const fit = () => { const el = box.current; if (!el) return; const top = el.getBoundingClientRect().top + window.scrollY; setH(Math.max(420, window.innerHeight - top - 24)); };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, []);
 
-  // the bar of the window: the number of photos, then the parts with no photo (no × on them, no Add part)
+  // the bar of the window: the number of photos, then the parts added with no photo (no × on them, no Add part)
   const bar = (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-hair bg-panel px-5 py-2.5" data-testid="closed-bar">
       <span className="flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-panel2 px-3.5 text-[13px] font-semibold text-fg">
@@ -36,7 +45,7 @@ export default function ClosedPhotos({ caseId, plate, carModel, workshop, photos
       </span>
       {extras.length > 0 && (
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5" data-testid="closed-extras">
-          <span className="shrink-0 pr-1 text-[12.5px] text-mute">{t("extras")}</span>
+          <span className="shrink-0 pr-1 text-[12.5px] text-mute">{t("closedExtras")}</span>
           {extras.map((e) => <span key={e.id} className="inline-flex h-8 max-w-[240px] shrink-0 items-center truncate rounded-full bg-panel2 px-3.5 text-[13px] font-medium text-fg">{e.name}</span>)}
         </div>
       )}
@@ -44,7 +53,7 @@ export default function ClosedPhotos({ caseId, plate, carModel, workshop, photos
   );
 
   const grid = (
-    // A: the same cards as the Name photos window, two in a line, with nothing to press
+    // the same cards as the Name photos window, two in a line, with nothing to press
     <div className="grid grid-cols-2 gap-2 sm:gap-4" data-testid="photo-grid">
       {photos.map((p, i) => (
         <PhotoCard key={p.id} p={p} n={i + 1} total={total} src={img(p.id)} eager={i < 4} current={false} editing={null}
@@ -65,7 +74,7 @@ export default function ClosedPhotos({ caseId, plate, carModel, workshop, photos
           <span className="inline-flex items-center gap-2 text-[14px] font-medium text-fg"><Tick className="h-[18px] w-[18px] text-go" />{tApp("status.done")}</span>
         </div>
         {/* the window: a fixed height, the photos scroll inside it (the page itself is never cut) */}
-        <section aria-label={tApp("desk.window", { plate: plate || tApp("dash.noPlate") })} className="flex h-[min(78dvh,980px)] flex-col overflow-hidden rounded-[28px] bg-panel2 ring-1 ring-hairsoft" data-testid="closed-photos">
+        <section ref={box} style={h ? { height: h } : undefined} aria-label={tApp("desk.window", { plate: plate || tApp("dash.noPlate") })} className="flex h-[min(78dvh,980px)] flex-col overflow-hidden rounded-[28px] bg-panel2 ring-1 ring-hairsoft" data-testid="closed-photos">
           {bar}
           <div className="app-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 sm:p-4">
             {total === 0 ? <p className="py-14 text-center text-[15px] text-mute">{t("empty.title")}</p> : grid}
