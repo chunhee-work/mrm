@@ -4,7 +4,10 @@
 # OPENAI_API_KEY, XAI_API_KEY. Prints secret NAMES only, never values.
 _code() { curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$@" || echo 000; }
 _pick() {
-  if [ -n "${S_KEY:-}" ]; then echo "Using secret LLM_API_KEY"; LLM_API_KEY="$S_KEY"; STRIX_LLM="${S_LLM:-anthropic/claude-sonnet-4-5}"; return 0; fi
+  if [ -n "${S_KEY:-}" ]; then
+    [ -n "${S_LLM:-}" ] || { echo "Secret LLM_API_KEY is set but STRIX_LLM is not: set both (model id + its key)." >&2; return 1; }
+    echo "Using secrets STRIX_LLM + LLM_API_KEY"; LLM_API_KEY="$S_KEY"; STRIX_LLM="$S_LLM"; return 0
+  fi
   local c
   if [ -n "${A_KEY:-}" ]; then
     c=$(_code https://api.anthropic.com/v1/models -H "x-api-key: $A_KEY" -H "anthropic-version: 2023-06-01")
