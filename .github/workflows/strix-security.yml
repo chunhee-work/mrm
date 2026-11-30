@@ -129,10 +129,13 @@ jobs:
           TARGET="http://$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<NF;i++) if($i=="src") print $(i+1)}'):3000"
           rnd() { openssl rand -hex 24; }
           SMOKE_PASSWORD="Strix-$(rnd)"
+          SMOKE_PASSWORD_B="Strix-$(rnd)"
           echo "::add-mask::$SMOKE_PASSWORD"
+          echo "::add-mask::$SMOKE_PASSWORD_B"
           {
             echo "TARGET=$TARGET"
             echo "SMOKE_PASSWORD=$SMOKE_PASSWORD"
+            echo "SMOKE_PASSWORD_B=$SMOKE_PASSWORD_B"
             echo "BETTER_AUTH_URL=$TARGET"
             echo "BETTER_AUTH_SECRET=$(rnd)"
             echo "CRON_SECRET=$(rnd)"
@@ -160,6 +163,15 @@ jobs:
           npm ci
           npx tsx scripts/migrate.ts
           npx tsx scripts/seed-smoke-user.ts
+          # A second verified user in its own org, and one test case per org, so Strix can try cross-account access.
+          SMOKE_PASSWORD="$SMOKE_PASSWORD_B" npx tsx scripts/seed-smoke-user.ts --sql \
+            | sed 's/smoke-tester@autoclaim.invalid/smoke-tester-b@autoclaim.invalid/g; s/smoke-user/smoke-user-b/g;
+                   s/smoke-account/smoke-account-b/g; s/smoke-org/smoke-org-b/g; s/Smoke Tester/Smoke Tester B/g' \
+            | psql -v ON_ERROR_STOP=1 -q "$DATABASE_URL"
+          psql -v ON_ERROR_STOP=1 -q "$DATABASE_URL" -c "
+            INSERT INTO cases(id,org_id,created_by,plate,status) VALUES
+              ('strix-case-a','smoke-org','smoke-user','TEST1111','naming'),
+              ('strix-case-b','smoke-org-b','smoke-user-b','TEST2222','naming') ON CONFLICT (id) DO NOTHING"
           SKIP_ENV_VALIDATION=1 npm run build
           nohup npx next start -H 0.0.0.0 -p 3000 > /tmp/app.log 2>&1 &
           for i in $(seq 1 60); do curl -fsS -o /dev/null "$TARGET/" && break; sleep 2; done
@@ -177,7 +189,11 @@ jobs:
           {
             echo "Scope: ONLY send requests to $TARGET (a throw-away local copy on this machine)."
             echo "Never contact autopilotclaim.com, app.autopilotclaim.com, *.vercel.app, Lemon Squeezy, toyyibPay, Merimen or any other outside host (they are firewalled)."
-            echo "Test login: smoke-tester@autoclaim.invalid / $SMOKE_PASSWORD (a normal user with its own org). Sign up more test users on the same target to test cross-account access."
+            echo "Test login A: smoke-tester@autoclaim.invalid / $SMOKE_PASSWORD (normal user, org smoke-org, owns case id strix-case-a)."
+            echo "Test login B: smoke-tester-b@autoclaim.invalid / $SMOKE_PASSWORD_B (normal user, org smoke-org-b, owns case id strix-case-b)."
+            echo "Use A and B to test cross-account access (IDOR) on every /api route that takes an id. Sign-up needs email verification, which is off here: use A and B."
+            echo "Admin key for this throw-away copy (random, fake): $ADMIN_SECRET_KEY . Test admin pages and admin APIs with and without it."
+            echo "Checkout cannot start here (payment providers are unreachable by design); test the webhook/callback verification and credit logic directly."
             echo
             printf '%s\n' "$PR_BODY" | sed -n '/<!-- strix-instructions:start -->/,/<!-- strix-instructions:end -->/p'
           } > /tmp/strix-instructions.md
