@@ -90,6 +90,7 @@ def _run(cmd: list[str], env: dict, timeout: int, cwd: str = REPO) -> tuple[int,
     """The script in its own process group: on a timeout the node scripts it started are stopped too (a create left running
     could still submit after the job ended)."""
     p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+    RUNNING.add(p.pid)
     try:
         out, _ = p.communicate(timeout=timeout)
         return p.returncode, out or ""
@@ -100,6 +101,31 @@ def _run(cmd: list[str], env: dict, timeout: int, cwd: str = REPO) -> tuple[int,
             pass
         out, _ = p.communicate()
         return 124, (out or "") + f"\nSTOP: {os.path.basename(cmd[1])} ran over {timeout} s"
+    finally:
+        RUNNING.discard(p.pid)
+
+
+# process groups of the batch scripts running now: a worker stop ends them with it (the job is given back and runs again)
+RUNNING: set[int] = set()
+
+
+def stop_scripts() -> int:
+    """SIGTERM, then SIGKILL, every running batch script's process group (its node scripts too). -> how many."""
+    import time as _t
+
+    left = list(RUNNING)
+    for pid in left:
+        try:
+            os.killpg(pid, signal.SIGTERM)
+        except OSError:
+            pass
+    _t.sleep(2)
+    for pid in left:
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except OSError:
+            pass
+    return len(left)
 
 
 def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool = False, script: str = "") -> MacRun:

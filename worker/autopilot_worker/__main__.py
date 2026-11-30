@@ -1061,6 +1061,8 @@ def main() -> None:
         print(f"worker stopped: {'all jobs ended' if left else 'jobs still running were cut off'}", flush=True)
         return
 
+    _give_back_on_stop(cfg, repo)
+
     from .keepalive import KeepAlive
 
     # one slot: a job blocks the housekeeping pass for its whole length, so "Continue Session" is clicked from a thread too
@@ -1081,6 +1083,31 @@ def main() -> None:
         except Exception as e:
             print(tick_error_line(e), file=sys.stderr)
         time.sleep(cfg.poll_seconds)
+
+
+def _give_back_on_stop(cfg, repo, *, exit_=os._exit) -> None:
+    """One slot (owner 2026-11-30, NCH5773: a restart left job 85 'running' for its 15-min lease). On SIGTERM / SIGINT the job
+    running now is given back to the queue at once (its try not counted, runs again in 30 s), its batch scripts are stopped, and the
+    process ends. The scripts go on from where they stopped (as after a logout)."""
+    import signal
+
+    from . import loop, mac_run
+
+    def _stop(sig, _frm):
+        job = loop.CURRENT_JOB[0]
+        n = mac_run.stop_scripts()
+        if job:
+            try:
+                repo.give_back(job["id"], cfg.worker_id)
+                print(f"worker stop: job {job['id']} ({job.get('step')}) given back to the queue, {n} script(s) stopped", flush=True)
+            except Exception as e:  # noqa: BLE001  (not given back: its lease gives it back, as before)
+                print(f"worker stop: job {job['id']} not given back ({e}); its lease returns it", file=sys.stderr, flush=True)
+        else:
+            print("worker stop: no job running", flush=True)
+        exit_(0)
+
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
 
 
 if __name__ == "__main__":
