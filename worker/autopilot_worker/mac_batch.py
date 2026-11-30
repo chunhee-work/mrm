@@ -121,6 +121,50 @@ def photo_file(r: dict) -> str:
     return f"{r.get('id')}_{os.path.basename(str(r['src_name']))}"
 
 
+_SIDE = re.compile(r"\b(LH|RH)\b")
+
+
+def _side(name: str) -> str | None:
+    got = set(_SIDE.findall(name or ""))
+    return got.pop() if len(got) == 1 else None
+
+
+def fix_lone_sides(desk: list[dict]) -> tuple[list[dict], list[tuple[str, str]]]:
+    """Owner 2026-11-30 (NCH5773, playbook 03): the photographer walks round the car, so one or two RH names in a run of LH photos
+    (or the reverse) are a naming mistake. #48/#49 "Quarter Liner RH" and #51 "Rear Lamp Panel RH" sat between LH names the user
+    had typed; they were the model's names, left as they were, and pulled RH parts into the estimate.
+
+    In the desk order, names with no side (Rear Panel, views) are skipped. A run of at most 2 sided names that the user did NOT
+    type is flipped to the other side when the nearest sided name before AND after it are the other side; a run at the start or
+    end needs that one neighbour to be a name the user typed, and the other side must have at least twice as many names in the case
+    (the side the photographer was on). A name the user typed is never changed. Returns (new desk rows, the
+    [(old, new)] changes); a flipped row gets the new name as its final name, so Phase B relabels the photo and plans from it."""
+    rows = [r for r in desk or [] if r.get("src_name")]
+    eff = [r.get("final_name") or r.get("model_name") or "" for r in rows]
+    typed = [bool(r.get("final_name")) and r["final_name"] != (r.get("model_name") or r["final_name"]) for r in rows]
+    sided = [i for i, nm in enumerate(eff) if _side(nm)]
+    flip: dict[int, str] = {}
+    k = 0
+    while k < len(sided):
+        s = _side(eff[sided[k]])
+        j = k
+        while j + 1 < len(sided) and _side(eff[sided[j + 1]]) == s:
+            j += 1
+        run = sided[k:j + 1]
+        near = [x for x in (sided[k - 1] if k else None, sided[j + 1] if j + 1 < len(sided) else None) if x is not None]
+        o = "LH" if s == "RH" else "RH"
+        many = sum(_side(eff[i]) == o for i in sided) >= 2 * sum(_side(eff[i]) == s for i in sided)  # the other side is the walk's side
+        if len(run) <= 2 and near and many and not any(typed[i] for i in run) and (len(near) == 2 or typed[near[0]]):
+            for i in run:
+                flip[i] = _SIDE.sub(o, eff[i])
+        k = j + 1
+    if not flip:
+        return list(desk or []), []
+    idx = {id(r): i for i, r in enumerate(rows)}
+    out = [dict(r, final_name=flip[idx[id(r)]]) if id(r) in idx and idx[id(r)] in flip else r for r in desk]
+    return out, [(eff[i], flip[i]) for i in sorted(flip)]
+
+
 def desk_layout(plate: str, desk: list[dict], extras: list | None = None) -> tuple[list[dict], dict, dict, list[str]]:
     """(rows_<PLATE>.json, names {n: final name the user changed}, order [n, ...], extras) from the desk rows.
 
