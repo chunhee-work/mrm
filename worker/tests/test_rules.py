@@ -66,3 +66,21 @@ def test_scripts_and_brief_come_from_the_rules_checkout(tmp_path, monkeypatch):
     got = []
     mac_run.phase_a("/b", "ABC1", runner=lambda cmd, env, t: (got.append(cmd), (0, ""))[1], test=True)
     assert got[0][1] == os.path.join(str(d), "tools", "batch", "phase_a.py")
+
+
+def test_script_starts_are_half_a_second_apart(monkeypatch, tmp_path):
+    import tempfile
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+    t = [100.0]
+    slept = []
+
+    def sleep(s):
+        slept.append(round(s, 3))
+        t[0] += s
+    for _ in range(3):
+        mac_run._gap(clock=lambda: t[0], sleep=sleep)
+        t[0] += 0.1
+    assert slept == [0.4, 0.4]   # 2nd and 3rd start wait until 0.5 s after the one before
+    t[0] += 5
+    mac_run._gap(clock=lambda: t[0], sleep=sleep)
+    assert slept == [0.4, 0.4]   # a start long after the last one does not wait

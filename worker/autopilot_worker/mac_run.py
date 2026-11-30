@@ -28,6 +28,31 @@ from . import rules
 REPO = rules.REPO
 
 
+START_GAP = 0.5  # owner 2026-11-30: 6 scripts started in the same instant logged the account out; 0.5 s apart, 96 at once were fine
+
+
+def _gap(*, clock=time.time, sleep=time.sleep, gap: float = START_GAP) -> None:
+    """Wait until START_GAP has passed since the last batch-script start on this host (every worker process and slot shares one
+    lock file), then mark this start. tools/batch/mrm.run() spaces the .mjs scripts inside a batch the same way."""
+    import fcntl
+    import tempfile
+
+    with open(os.path.join(tempfile.gettempdir(), "mrm-script-start.lock"), "a+") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.seek(0)
+        try:
+            last = float(f.read().strip() or 0)
+        except ValueError:
+            last = 0.0
+        wait = last + gap - clock()
+        if 0 < wait <= gap:
+            sleep(wait)
+        f.seek(0)
+        f.truncate()
+        f.write(repr(clock()))
+        f.flush()
+
+
 # the scripts come from the rules checkout (RULES_DIR, else this repo), looked up at run time
 def _script(*p: str) -> str:
     return rules.path("tools", *p)
@@ -92,6 +117,7 @@ def _env(*, batch: str, account: str, test: bool, done: bool, plate: str, manage
 def _run(cmd: list[str], env: dict, timeout: int, cwd: str | None = None) -> tuple[int, str]:
     """The script in its own process group: on a timeout the node scripts it started are stopped too (a create left running
     could still submit after the job ended)."""
+    _gap()
     p = subprocess.Popen(cmd, cwd=cwd or rules.root(), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
     RUNNING.add(p.pid)
     try:
