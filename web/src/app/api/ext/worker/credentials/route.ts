@@ -46,7 +46,6 @@ export async function POST(req: Request) {
   }
   // from a database sequence: atomic, and still rising after a delete and a new first save (the worker compares versions)
   const nextVersion = sql<number>`nextval('merimen_profile_seq')::int`;
-  let namesChanged = false; // a name the worker looks up in Merimen is different after this save: the cases stopped on a name run again
   try {
     const [row] = await db.select({ id: schema.merimenCredentials.orgId, manager: schema.merimenCredentials.managerName, adjuster: schema.merimenCredentials.adjusterName }).from(schema.merimenCredentials).where(eq(schema.merimenCredentials.orgId, me.orgId)).limit(1);
     // first time: the login is needed. Later: the three names alone may be changed, the stored login stays as it is.
@@ -59,7 +58,6 @@ export async function POST(req: Request) {
     const keep = profile.workshops.map((w) => w.slot);
     const have = await db.select({ slot: schema.merimenWorkshops.slot, name: schema.merimenWorkshops.name }).from(schema.merimenWorkshops).where(eq(schema.merimenWorkshops.orgId, me.orgId));
     const gone = [1, 2, 3].filter((n) => !keep.includes(n));
-    namesChanged = !!row && (row.manager !== profile.manager || row.adjuster !== profile.adjuster || profile.workshops.some((w) => have.find((h) => h.slot === w.slot)?.name !== w.name));
     const changed = [...gone, ...profile.workshops.filter((w) => have.some((h) => h.slot === w.slot && h.name !== w.name)).map((w) => w.slot)];
     const open = sql`c.deleted_at IS NULL AND c.merimen_caseid IS NULL AND c.status IN (${sql.join(OPEN_STATUSES.map((x) => sql`${x}`), sql`, `)})`;
     const inUse = async (slots: number[]) => {
@@ -125,7 +123,9 @@ export async function POST(req: Request) {
   } catch (e) { if (missingRelation(e)) return NextResponse.json({ error: "not_configured" }, { status: 503 }); throw e; }
   // owner 2026-11-30: "the worker need to know user will edit and ... try again". The save itself is done: a failure here only
   // leaves the stopped lines as they are (each still has its button).
-  const reran = namesChanged ? await retryAfterDetails(me.orgId, me.user.id).catch((e) => { console.error("retry after details failed", e); return 0; }) : 0;
+  // every save, not only one that changed a name: the name may have been right all along (Merimen's list got it since), and a
+  // press of Save must never leave a case stopped with nothing else to press (each case runs again at most 4 times an hour)
+  const reran = await retryAfterDetails(me.orgId, me.user.id).catch((e) => { console.error("retry after details failed", e); return 0; });
   return NextResponse.json({ ...(await credView(me.orgId)), reran });
 }
 

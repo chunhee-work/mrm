@@ -113,3 +113,34 @@ test("Try again after Done was pressed on a stopped Phase A: the case goes back 
   const [row] = await db.select().from(schema.cases).where(eq(schema.cases.id, c.id));
   assert.equal(row.status, "phase_a");
 });
+
+test("not a stop: a Phase A that stopped for a document which was read again since (the worker queues the next Phase A itself)", opts, async () => {
+  const { m, db, schema } = await kit();
+  const c = await mk({ message: "XX1 pending Police Report" });
+  assert.equal((await m.stopsOf([c.id])).get(c.id)?.kind, "ours"); // before the document: nothing else moves it
+  await new Promise((r) => setTimeout(r, 20));
+  await db.insert(schema.jobs).values({ caseId: c.id, step: "intake", state: "done" } as never);
+  assert.equal((await m.stopsOf([c.id])).has(c.id), false);
+  assert.equal(await m.retryStopped(c.id, c.orgId, c.userId), "not_stopped");
+});
+
+test("Try again on a stopped Phase B: the case shows as working again, and a new stop does not carry the old reason", opts, async () => {
+  const { m, db, schema, eq } = await kit();
+  const c = await mk({ status: "waiting_user", step: "phase_b", done: true, message: "Phase B stopped. XX1: Merimen's list has no Adjuster with the name saved on the Details page" });
+  assert.equal((await m.stopsOf([c.id])).get(c.id)?.kind, "names");
+  assert.equal(await m.retryStopped(c.id, c.orgId, c.userId, ["names", "workshop"]), "queued");
+  const [row] = await db.select().from(schema.cases).where(eq(schema.cases.id, c.id));
+  assert.equal(row.status, "phase_b");
+  // the new run fails without a line of its own: the reason is not the one from before the retry
+  await db.update(schema.jobs).set({ state: "failed" } as never).where(eq(schema.jobs.caseId, c.id));
+  await db.update(schema.cases).set({ status: "waiting_user" } as never).where(eq(schema.cases.id, c.id));
+  assert.equal((await m.stopsOf([c.id])).get(c.id)?.kind, "ours");
+});
+
+test("a Details save runs a name stop again even when no name changed, and finds it among many open cases", opts, async () => {
+  const { m } = await kit();
+  const c = await mk();
+  for (let i = 0; i < 3; i++) await mk({ state: "running", message: null, org: c });
+  assert.equal(await m.retryAfterDetails(c.orgId, c.userId), 1);
+  assert.equal(await m.retryAfterDetails(c.orgId, c.userId), 0);
+});

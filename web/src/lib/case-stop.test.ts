@@ -12,6 +12,8 @@ const LINES: [string, string, string | null][] = [
   ["Phase A stopped. workshop_missing (the case's workshop has no name)", "workshop", "/details?fix=workshop"],
   ["Phase A stopped. STOP: NCH5773 not created again: an earlier submit of this batch did not report its result", "check", null],
   ["Phase A stopped. This account has no worker Chrome the batch scripts know (9222-9225)", "check", null], // only we can set that up
+  ["Phase A stopped. STOP: createpar2_sinar.mjs in ~/mrm-bot is an old copy (it writes no create_next mark), nothing was submitted", "check", null],
+  ["Phase B stopped. XX1: the photo work in Merimen was cut off half way (the worker was restarted): look at the case's photos in Merimen, then press Try again (playbook 06)", "merimen", null],
   ["Merimen logged out 3 times in 30 min: Phase A is not tried again by itself.", "login", null],
   ["Worker error", "ours", null],
   ["Stopped after 4 tries", "ours", null],

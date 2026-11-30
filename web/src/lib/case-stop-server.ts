@@ -10,12 +10,13 @@ const PHASES = sql`('phase_a', 'phase_b', 'checks')`;
  * SQL: the case (`c`) is stopped. Its newest Merimen job failed and nothing is queued or running for it, so nothing will move
  * until somebody acts. Left out, because the case then goes on by itself or waits for something the page already asks for:
  * a missing document (status pending_doc), a Phase A that stopped only on its photos (Phase B mends them after 完成: the worker's
- * followup_steps), and a Phase B whose 完成 was pressed again since (a new one is queued on the worker's next pass).
+ * followup_steps), a Phase A that stopped for a document which was read again since (the worker queues a new Phase A on its next pass), and a Phase B whose 完成 was pressed again since (a new one is queued on the worker's next pass).
  */
 const stoppedSql = sql`c.deleted_at IS NULL AND c.status IN ('phase_a', 'phase_b', 'waiting_user', 'checking') AND j.state = 'failed'
   AND NOT EXISTS (SELECT 1 FROM jobs o WHERE o.case_id = c.id AND o.state IN ('queued', 'running', 'paused') AND o.step IN ('intake', 'phase_a', 'phase_b', 'checks'))
   AND (j.step <> 'phase_b' OR (c.photos_done_at IS NOT NULL AND c.photos_done_at <= j.created_at))
-  AND NOT (j.step = 'phase_a' AND COALESCE(c.error, '') LIKE 'photos%')`;
+  AND NOT (j.step = 'phase_a' AND COALESCE(c.error, '') LIKE 'photos%')
+  AND NOT (j.step = 'phase_a' AND c.status = 'phase_a' AND EXISTS (SELECT 1 FROM jobs i WHERE i.case_id = c.id AND i.step = 'intake' AND i.created_at > j.created_at))`;
 const newestJob = sql`JOIN LATERAL (SELECT k.id, k.step, k.state, k.created_at FROM jobs k WHERE k.case_id = c.id AND k.step IN ${PHASES} ORDER BY k.id DESC LIMIT 1) j ON true`;
 
 type Row = { id: string; step: Stop["step"]; message: string | null };
@@ -24,7 +25,7 @@ type Row = { id: string; step: Stop["step"]; message: string | null };
 export async function stopsOf(ids: string[]): Promise<Map<string, Stop>> {
   if (!ids.length) return new Map();
   const r = await db.execute(sql`SELECT c.id, j.step,
-      (SELECT e.message FROM case_events e WHERE e.case_id = c.id AND e.at >= j.created_at AND e.message ~ ${STOP_LINE} ORDER BY e.id DESC LIMIT 1) AS message
+      (SELECT e.message FROM case_events e WHERE e.case_id = c.id AND e.at >= j.created_at AND e.message ~ ${STOP_LINE}\n        AND e.id > COALESCE((SELECT max(a.id) FROM case_events a WHERE a.case_id = c.id AND a.message LIKE ${AGAIN_LINE + "%"}), 0) ORDER BY e.id DESC LIMIT 1) AS message
     FROM cases c ${newestJob}
     WHERE c.id IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)}) AND ${stoppedSql}`);
   return new Map(rowsOf<Row>(r).map((x) => [x.id, classifyStop(x.message, x.step)]));
@@ -45,21 +46,26 @@ export async function retryStopped(caseId: string, orgId: string, userId: string
   if (kinds ? !kinds.includes(stop.kind) : !stop.retry) return "no_retry";
   const n = rowsOf<{ n: number }>(await db.execute(sql`SELECT count(*)::int AS n FROM case_events WHERE case_id = ${caseId} AND message LIKE ${AGAIN_LINE + "%"} AND at > now() - interval '1 hour'`))[0]?.n ?? 99;
   if (Number(n) >= AGAIN_PER_HOUR) return "too_many";
-  if (stop.step === "phase_a") {
-    // the worker fixed the workshop's name for this case when Phase A started. Not made in Merimen yet: the name is read again,
-    // so a name corrected on the Details page is the one the new run looks up. The slot stays, and counts as confirmed (the
-    // worker already started the case on it), so the new run is not held back for a Confirm.
-    await db.execute(sql`UPDATE merimen_case_workshop cw SET locked_at = NULL, locked_name = NULL, confirmed_at = COALESCE(cw.confirmed_at, now()), updated_at = now() FROM cases c
-      WHERE cw.case_id = c.id AND c.id = ${caseId} AND c.org_id = ${orgId} AND c.merimen_caseid IS NULL`).catch((e) => console.error("retry: workshop unlock failed", caseId, e instanceof Error ? e.message : e));
-    // the worker takes a Phase A job only at phase_a / waiting_user; 完成 pressed after the stop left the case at phase_b
-    await db.execute(sql`UPDATE cases SET status = 'phase_a' WHERE id = ${caseId} AND org_id = ${orgId} AND status = 'phase_b' AND deleted_at IS NULL`);
-  }
-  // The SAME job goes back to the queue (worker playbook 06: "queue the SAME job again (not a new one)"; attempts = 1 so the
-  // next run is not a first run and keeps its strict checks). One UPDATE of that one row: of two presses at the same moment the
-  // second waits, sees the job is no longer failed, and changes nothing.
-  const made = rowsOf<{ id: number }>(await db.execute(sql`UPDATE jobs j SET state = 'queued', attempts = 1, locked_by = NULL, locked_at = NULL, not_before = now()
-    FROM cases c WHERE c.id = j.case_id AND c.id = ${caseId} AND c.org_id = ${orgId}
-      AND j.id = (SELECT k.id FROM jobs k WHERE k.case_id = c.id AND k.step IN ${PHASES} ORDER BY k.id DESC LIMIT 1) AND ${stoppedSql} RETURNING j.id`));
+  // One statement: the SAME job goes back to the queue (worker playbook 06: "queue the SAME job again (not a new one)"; attempts = 1
+  // so the next run is not a first run and keeps its strict checks), only while the case is still stopped. Of two presses at the
+  // same moment the second waits, sees the job is no longer failed, and changes nothing: so the two changes below, which hang on
+  // that row, happen once too, and never after the worker has taken the job.
+  //  - Phase A, case not made in Merimen yet: the workshop name the worker fixed for the case is read again, so a name corrected
+  //    on the Details page is the one the new run looks up. The slot stays, and counts as confirmed (the worker already started
+  //    the case on it), so the new run is not held back for a Confirm.
+  //  - the case's status goes where the worker takes that step from, and where the first page shows it as working.
+  const made = rowsOf<{ id: number }>(await db.execute(sql`WITH q AS (
+      UPDATE jobs j SET state = 'queued', attempts = 1, locked_by = NULL, locked_at = NULL, not_before = now()
+      FROM cases c WHERE c.id = j.case_id AND c.id = ${caseId} AND c.org_id = ${orgId}
+        AND j.id = (SELECT k.id FROM jobs k WHERE k.case_id = c.id AND k.step IN ${PHASES} ORDER BY k.id DESC LIMIT 1) AND ${stoppedSql} RETURNING j.id, j.step),
+    w AS (
+      UPDATE merimen_case_workshop cw SET locked_at = NULL, locked_name = NULL, confirmed_at = COALESCE(cw.confirmed_at, now()), updated_at = now() FROM cases c2, q
+      WHERE cw.case_id = c2.id AND c2.id = ${caseId} AND c2.org_id = ${orgId} AND c2.merimen_caseid IS NULL AND q.step = 'phase_a' RETURNING 1),
+    s AS (
+      UPDATE cases c3 SET status = CASE WHEN q.step = 'phase_a' THEN 'phase_a' ELSE 'phase_b' END FROM q
+      WHERE c3.id = ${caseId} AND c3.org_id = ${orgId} AND c3.deleted_at IS NULL
+        AND ((q.step = 'phase_a' AND c3.status = 'phase_b') OR (q.step = 'phase_b' AND c3.status = 'waiting_user')) RETURNING 1)
+    SELECT id FROM q`));
   if (!made.length) return "not_stopped";
   await Promise.all([
     db.insert(schema.caseEvents).values({ caseId, step: stop.step, message: kinds ? `${AGAIN_LINE}: the details were corrected` : AGAIN_LINE }),
@@ -70,7 +76,7 @@ export async function retryStopped(caseId: string, orgId: string, userId: string
 
 /** The Details page was saved: every case of the organisation that stopped on a name or workshop Merimen did not have runs again. */
 export async function retryAfterDetails(orgId: string, userId: string): Promise<number> {
-  const ids = rowsOf<{ id: string }>(await db.execute(sql`SELECT c.id FROM cases c WHERE c.org_id = ${orgId} AND c.deleted_at IS NULL AND c.status IN ('phase_a', 'phase_b', 'waiting_user') ORDER BY c.created_at LIMIT 200`)).map((x) => x.id);
+  const ids = rowsOf<{ id: string }>(await db.execute(sql`SELECT c.id FROM cases c ${newestJob} WHERE c.org_id = ${orgId} AND ${stoppedSql} ORDER BY c.created_at LIMIT 500`)).map((x) => x.id);
   const stops = await stopsOf(ids);
   let n = 0;
   for (const [id, s] of stops) if ((s.kind === "names" || s.kind === "workshop") && (await retryStopped(id, orgId, userId, ["names", "workshop"])) === "queued") n++;

@@ -414,6 +414,32 @@ def test_a_run_cut_off_or_crashed_is_put_back_while_tries_are_left_then_is_a_sto
     assert mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path / "s"), runner=lambda *a, **k: stop).job_state == "failed"
 
 
+def test_a_phase_b_cut_off_in_its_photo_work_is_never_put_back(tmp_path):
+    """playbook 06: "A Phase B photo write (upload, relabel, reorder) that broke half way is never put back: a person looks"."""
+    b = _batch(tmp_path)
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "x"), runner=lambda c, e, t: (-15, "1 photos\n"))
+    assert run.photo_stage and run.code == -15
+    d = FakeDriver()
+    d.attempts = 1
+    case = {**_case(), "merimen_caseid": "123", "photos_done_at": "2026-11-30"}
+    o = mac_phase.phase_b(case, writes=True, driver=d, base=str(tmp_path / "pb"), runner=lambda *a, **k: run)
+    assert o.job_state == "failed" and "cut off half way" in o.event and "Try again" in o.event
+    # the ticking (apply_plan.py) cut off is put back as before: it only adds what is missing
+    later = mac_run.MacRun(phase="B", code=-15, plate="BNN6055", stops=["phase_b ended with code -15"])
+    o = mac_phase.phase_b(case, writes=True, driver=d, base=str(tmp_path / "pb2"), runner=lambda *a, **k: later)
+    assert o.job_state == "requeue"
+
+
+def test_no_script_is_started_once_the_worker_is_stopping(tmp_path, monkeypatch):
+    monkeypatch.setattr(mac_run, "STOPPING", True)
+    code, out = mac_run._run(["/bin/sh", "-c", "echo ran"], {}, 5)
+    assert code < 0 and "ran" not in out and mac_run.NOT_STARTED in out
+    # not started = no photo was touched: such a Phase B is put back like any other cut-off run
+    b = _batch(tmp_path)
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "x"), runner=mac_run._run)
+    assert run.code < 0 and not run.photo_stage
+
+
 def test_phase_b_stops_writing_once_done_is_taken_back(tmp_path):
     """The website cancels only a queued Phase B and counts on the running one to ask before each write (photos, plan, ticking)."""
     for ask_no_at, ran in ((1, []), (2, ["phase_b.py"]), (3, ["phase_b.py"])):

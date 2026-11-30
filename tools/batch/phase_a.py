@@ -96,7 +96,7 @@ def submit_result(p, lines):
         except (OSError, ValueError): m = []
         m = m if isinstance(m, dict) else {"before": m}
         m["made"] = made; json.dump(m, open(_mark(p), "w"))
-    elif mine and all("caseid=?" in l and "MSG=" in l and "dsp_clmreg" in l for l in mine) \
+    elif mine and all("caseid=?" in l and "MSG=" in l and "MSG=[]" not in l and "dsp_clmreg" in l for l in mine) \
             and not any(re.match(rf"\s*{re.escape(p)}:+\s*ERR", l) for l in lines):   # a try that ended in ERR may have saved
         for f in (_mark(p), _next(p)):
             try: os.remove(f)
@@ -289,6 +289,9 @@ def main():
                 bad.append(l)
         if bad:
             print("   STOP: workshop not matched ->", bad); sys.exit(1)
+        if WORKER and any("FILL" in l and " v=next1 " not in l for l in dry.splitlines()):
+            # an old ~/mrm-bot copy writes no create_next mark: a submit cut off after Next would be sent again (a second case)
+            print("   STOP: createpar2_sinar.mjs in ~/mrm-bot is an old copy (it writes no create_next mark), nothing was submitted: FORCE=1 bash tools/mrm-bot/sync.sh install"); sys.exit(1)
         if WORKER:
             for p in todo:
                 if new_rows(p, rows) is None:   # a resubmit after a submit that made nothing keeps the first "before" list
@@ -299,7 +302,8 @@ def main():
         print("\n".join("   " + l for l in out.splitlines() if "=>" in l))
         # 2026-11-04: retry a failed create once at once (batch 9 TDG7387 failed then worked on a manual re-run, ~10 min lost).
         # Only when Merimen REJECTED the form (MSG=... and still on dsp_clmreg): no case was made, so a retry cannot duplicate one.
-        fail = [l.split()[0] for l in out.splitlines() if "=>" in l and "caseid=?" in l and "MSG=" in l and "dsp_clmreg" in l]
+        # Website worker: only with a message of Merimen's on the form (MSG=[] is a page still loading after Next: the case may be made).
+        fail = [l.split()[0] for l in out.splitlines() if "=>" in l and "caseid=?" in l and "MSG=" in l and "dsp_clmreg" in l and not (WORKER and "MSG=[]" in l)]
         if fail:
             print("   retry create:", fail, flush=True)
             out2 = safe("createpar2_sinar.mjs", ",".join(fail), "session_base.txt", cf, "submit", timeout=1200)

@@ -67,6 +67,7 @@ class MacRun:
     narratives_ok: bool | None = None  # phase A: narrpar printed VERIFY with every slot ✓ and text
     undone: bool = False  # phase B: 完成 was taken back (or a name changed) during the run: nothing further was written
     logged_out: bool = False  # Merimen logged out during the run (tools/batch/mrm.py wait_login with MRM_WORKER=1: exit 75)
+    photo_stage: bool = False  # phase B: the run ended inside phase_b.py, the part that writes the photos (playbook 06: never put back)
 
     @property
     def ok(self) -> bool:
@@ -90,10 +91,17 @@ def _env(*, batch: str, account: str, test: bool, done: bool, plate: str, manage
 def _run(cmd: list[str], env: dict, timeout: int, cwd: str = REPO) -> tuple[int, str]:
     """The script in its own process group: on a timeout the node scripts it started are stopped too (a create left running
     could still submit after the job ended)."""
+    if STOPPING:  # the worker is stopping: a script started now would outlive it and write to Merimen beside the job's next run
+        return -signal.SIGTERM, NOT_STARTED
     p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
     RUNNING.add(p.pid)
     try:
         out, _ = p.communicate(timeout=timeout)
+        if p.returncode < 0:  # the script was killed from outside: its node scripts (own session) must not go on without it
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except OSError:
+                pass
         return p.returncode, out or ""
     except subprocess.TimeoutExpired:
         try:
@@ -108,12 +116,16 @@ def _run(cmd: list[str], env: dict, timeout: int, cwd: str = REPO) -> tuple[int,
 
 # process groups of the batch scripts running now: a worker stop ends them with it (the job is given back and runs again)
 RUNNING: set[int] = set()
+STOPPING = False  # set by stop_scripts(): no batch script is started any more in this process
+NOT_STARTED = "NOT STARTED: the worker is stopping"
 
 
 def stop_scripts() -> int:
     """SIGTERM, then SIGKILL, every running batch script's process group (its node scripts too). -> how many."""
     import time as _t
 
+    global STOPPING
+    STOPPING = True
     left = list(RUNNING)
     for pid in left:
         try:
@@ -389,6 +401,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
     elif not test and run.ok:
         run.stops += _checks_b_photos(plate, out)
     if not run.ok:
+        run.photo_stage = NOT_STARTED not in out
         return run
     mark = os.path.join(batch, f"plan_made_{plate}.txt")
     names = _names_hash(batch, plate)

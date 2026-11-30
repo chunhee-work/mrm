@@ -1064,6 +1064,10 @@ def main() -> None:
         # stop: nothing new is claimed; the running jobs get WORKER_STOP_SECONDS to end (each closes its own tab and writes its outcome).
         # One still running after that is cut off with the process: its lease gives it back to the queue, as after any restart
         left = pool.wait_idle(max(0.0, cfg.stop_seconds - (time.monotonic() - (stop_at[0] if stop_at else time.monotonic()))))
+        if not left:  # a job still running is cut off with the process: its scripts (own sessions) end with it
+            from . import mac_run as _mr
+
+            _mr.stop_scripts()
         print(f"worker stopped: {'all jobs ended' if left else 'jobs still running were cut off'}", flush=True)
         return
 
