@@ -22,14 +22,22 @@ MRM_BOT = os.path.expanduser("~/mrm-bot")
 TOOLS = "Read,Write,Glob,Grep,WebSearch,Bash(python3 tools/price_lookup.py:*)"
 
 
-def prompt(batch: str, plate: str, out: str | None = None) -> str:
-    """The brief with this host's paths, for one case, in full-plan mode (Phase B runs once, after the user's 「完成」)."""
+def _brief(batch: str) -> str:
     brief = open(BRIEF, encoding="utf-8").read()
     mac = "/Users/chunhee/Documents/VS Code/gacha-smm-playbook/mrm"
-    brief = brief.replace(mac, REPO).replace("~/mrm-bot", MRM_BOT).replace("<BATCH_DIR>", batch)
+    return brief.replace(mac, REPO).replace("~/mrm-bot", MRM_BOT).replace("<BATCH_DIR>", batch)
+
+
+def prompt(batch: str, plate: str, out: str | None = None, *, head_start: bool = False) -> str:
+    """The brief with this host's paths, for one case, in full-plan mode (Phase B runs once, after the user's 「完成」). head_start:
+    right after Phase A, on the names the desk has now (mostly the model's), while the user is still naming (playbook 07 head start)."""
+    brief = _brief(batch)
+    who = ("The user is still naming the photos (playbook 07 Step 2 head start): B/headstart_names_{p}.json holds the names the "
+           "desk had after Phase A (mostly the model's); use it in place of B/report/final_{p}.json, which may change while you work, "
+           if head_start else "The user has pressed 完成: B/report/final_{p}.json holds the user's final names").format(p=plate)
     return (
-        f"{brief}\n\n---\nCase: {plate}. B = {batch}. The user has pressed 完成: B/report/final_{plate}.json holds the user's final "
-        f"names and B/report/extras_{plate}.json the parts added with Space. Plan this case IN FULL (not REVISE: there is no earlier "
+        f"{brief}\n\n---\nCase: {plate}. B = {batch}. {who} "
+        f"and B/report/extras_{plate}.json the parts added with Space. Plan this case IN FULL (not REVISE: there is no earlier "
         f"final plan on this host) and write {out or plan_path(plate)} in the format apply_plan.py reads "
         f"(CP, N, R, CM, manual, qty, cmt, delete, after, flags, coverage); write no other final_plan file. Then reply with one line: the number of parts, labour "
         f"and manual rows, and every flag."
@@ -41,12 +49,14 @@ def plan_path(plate: str, test: bool = False) -> str:
     return os.path.join(MRM_BOT, "s2", f"final_plan_{plate}{'_test' if test else ''}.json")
 
 
-def plan(batch: str, plate: str, _phase_b_out: str = "", *, test: bool = False, runner=subprocess.run, now=time.time) -> tuple[bool, str]:
-    """(ok, one line). ok only when the agent finished and the plan file was (re)written by this run."""
-    out = plan_path(plate, test)
+def plan(batch: str, plate: str, _phase_b_out: str = "", *, test: bool = False, runner=subprocess.run, now=time.time,
+         out: str | None = None, text: str | None = None) -> tuple[bool, str]:
+    """(ok, one line). ok only when the agent finished and the plan file was (re)written by this run. `out` / `text`: another plan
+    file and prompt (the head start and REVISE runs, mac_headstart)."""
+    out = out or plan_path(plate, test)
     t0 = now()
     cmd = shlex.split(os.environ.get("WORKER_PLANNER_CMD") or "claude") + [
-        "-p", prompt(batch, plate, out), "--add-dir", MRM_BOT, "--add-dir", batch, "--allowedTools", TOOLS, "--permission-mode", "acceptEdits", "--output-format", "text"]
+        "-p", text or prompt(batch, plate, out), "--add-dir", MRM_BOT, "--add-dir", batch, "--allowedTools", TOOLS, "--permission-mode", "acceptEdits", "--output-format", "text"]
     try:
         r = runner(cmd, cwd=REPO, capture_output=True, text=True, timeout=int(os.environ.get("WORKER_PLANNER_TIMEOUT") or 900))
     except FileNotFoundError:

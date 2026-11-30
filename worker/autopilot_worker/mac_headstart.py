@@ -1,0 +1,153 @@
+"""Step 2 head start on the worker (playbook 07 "Step 2 head start + one-shot finish", user 2026-11-04 / owner 2026-11-30 speed).
+
+On the Mac, Claude starts the planning agent on the model's names right after Phase A, while the user names the photos; after 完成
+it only REVISEs the plan for the names the user changed. The worker planned in full only after 完成 (one `claude -p` run of several
+minutes while the user waits). Now:
+
+  start()   end of Phase A (user still naming): snapshot report/final_<P>.json (+ extras) as headstart_names_<P>.json and start
+            `python -m autopilot_worker.mac_headstart <batch> <plate>` in its own session (survives a worker restart). It writes
+            headstart_plan_<P>.json and headstart_done_<P>.json {"ok", "note"}.
+  plan()    the Phase B planner (mac_run.phase_b calls it in place of mac_plan.plan): waits for a head start still running, then
+            - names unchanged since the snapshot -> the head-start plan is the plan (no agent run);
+            - some names changed -> the head-start plan is copied to the live plan and the agent REVISEs only those names;
+            - no head start / it failed -> the full plan, as before.
+WORKER_HEADSTART=off turns it off (the full plan after 完成, as before)."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+from . import mac_plan
+
+
+def enabled() -> bool:
+    return os.environ.get("WORKER_HEADSTART", "on") != "off"
+
+
+def _p(batch: str, kind: str, plate: str, ext: str = "json") -> str:
+    return os.path.join(batch, f"headstart_{kind}_{plate}.{ext}")
+
+
+def _load(path: str, default=None):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def _names(batch: str, plate: str) -> dict:
+    """{"names": {n: name}, "extras": [..]} the planner reads now."""
+    fin = _load(os.path.join(batch, "report", f"final_{plate}.json"), []) or []
+    ext = _load(os.path.join(batch, "report", f"extras_{plate}.json"), []) or []
+    return {"names": {str(d.get("n")): d.get("name") or "" for d in fin if isinstance(d, dict)}, "extras": sorted(map(str, ext))}
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except (OSError, ValueError):
+        return False
+    try:  # a finished child of this process stays a zombie until reaped
+        return os.waitpid(pid, os.WNOHANG) == (0, 0)
+    except ChildProcessError:
+        return True
+
+
+def start(batch: str, plate: str, *, popen=subprocess.Popen) -> bool:
+    """Start the head-start planner for this case once (True when started). Needs Phase A's final names and catalogue."""
+    if not enabled() or not os.path.exists(os.path.join(batch, "report", f"final_{plate}.json")):
+        return False
+    if not os.path.exists(os.path.join(mac_plan.MRM_BOT, "s2", f"cat_{plate}.json")):
+        return False
+    pid = _load(_p(batch, "pid", plate), {}) or {}
+    if pid.get("pid") and _alive(int(pid["pid"])):
+        return False
+    for k in ("done", "plan"):
+        try:
+            os.remove(_p(batch, k, plate))
+        except OSError:
+            pass
+    snap = _names(batch, plate)
+    fin = _load(os.path.join(batch, "report", f"final_{plate}.json"), [])
+    with open(_p(batch, "names", plate), "w", encoding="utf-8") as f:
+        json.dump(fin, f, ensure_ascii=False)
+    with open(_p(batch, "snap", plate), "w", encoding="utf-8") as f:
+        json.dump(snap, f, ensure_ascii=False)
+    log = open(_p(batch, "log", plate, "txt"), "w")
+    proc = popen([sys.executable, "-m", "autopilot_worker.mac_headstart", batch, plate], stdout=log, stderr=subprocess.STDOUT,
+                 cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), start_new_session=True)
+    with open(_p(batch, "pid", plate), "w") as f:
+        json.dump({"pid": proc.pid, "at": time.time()}, f)
+    return True
+
+
+def _run(batch: str, plate: str, *, planner=mac_plan.plan) -> None:
+    """The detached head-start run: the full plan from the snapshot names, into headstart_plan_<P>.json."""
+    out = _p(batch, "plan", plate)
+    ok, note = planner(batch, plate, "", out=out, text=mac_plan.prompt(batch, plate, out, head_start=True))
+    with open(_p(batch, "done", plate), "w", encoding="utf-8") as f:
+        json.dump({"ok": bool(ok), "note": note}, f, ensure_ascii=False)
+
+
+def changes(batch: str, plate: str) -> list[str] | None:
+    """The names that differ between the head-start snapshot and now, as "#n old -> new" lines; None without a snapshot."""
+    snap = _load(_p(batch, "snap", plate))
+    if not snap:
+        return None
+    now = _names(batch, plate)
+    a, b = snap.get("names") or {}, now["names"]
+    out = [f"#{n} {a.get(n) or '(no photo)'} -> {b.get(n) or '(photo removed)'}" for n in sorted(set(a) | set(b), key=lambda x: int(x) if x.isdigit() else 0)
+           if (a.get(n) or "") != (b.get(n) or "")]
+    sa, sb = set(snap.get("extras") or []), set(now["extras"])
+    out += [f"Space part added: {x}" for x in sorted(sb - sa)] + [f"Space part removed: {x}" for x in sorted(sa - sb)]
+    return out
+
+
+def revise_prompt(batch: str, plate: str, out: str, lines: list[str]) -> str:
+    return (
+        f"{mac_plan._brief(batch)}\n\n---\nCase: {plate}. B = {batch}. REVISE mode (see the brief): {out} was planned from the names the "
+        f"desk had before the user finished naming. The user has pressed 完成: B/report/final_{plate}.json holds the final names, "
+        f"B/report/extras_{plate}.json the parts added with Space. Changed since that plan:\n" + "\n".join(lines) +
+        f"\nRevise {out} for these changes only (remove what only an old name needed, add what a new name needs, same rules) and "
+        "overwrite it in the same format; write no other final_plan file. Then reply with one line: what you changed and every flag."
+    )
+
+
+def plan(batch: str, plate: str, phase_b_out: str = "", *, test: bool = False, runner=subprocess.run, now=time.time,
+         sleep=time.sleep, wait: int | None = None) -> tuple[bool, str]:
+    """The Phase B planner: the head start when there is one (see the module text), else mac_plan.plan."""
+    full = lambda why: _note(mac_plan.plan(batch, plate, phase_b_out, test=test, runner=runner, now=now), why)  # noqa: E731
+    if test or not enabled() or not os.path.exists(_p(batch, "snap", plate)):
+        return mac_plan.plan(batch, plate, phase_b_out, test=test, runner=runner, now=now)
+    limit = now() + (wait if wait is not None else int(os.environ.get("WORKER_PLANNER_TIMEOUT") or 900))
+    pid = (_load(_p(batch, "pid", plate), {}) or {}).get("pid")
+    while pid and not os.path.exists(_p(batch, "done", plate)) and _alive(int(pid)) and now() < limit:
+        sleep(5)
+    done = _load(_p(batch, "done", plate), {}) or {}
+    if not done.get("ok") or not os.path.exists(_p(batch, "plan", plate)):
+        return full("head start " + ("failed: " + str(done.get("note"))[:120] if done else "did not finish"))
+    lines = changes(batch, plate) or []
+    live = mac_plan.plan_path(plate)
+    os.makedirs(os.path.dirname(live), exist_ok=True)
+    shutil.copyfile(_p(batch, "plan", plate), live)
+    if not lines:
+        os.utime(live)
+        return True, "head-start plan used (no names changed after Phase A)"
+    ok, note = mac_plan.plan(batch, plate, phase_b_out, runner=runner, now=now, out=live, text=revise_prompt(batch, plate, live, lines))
+    if not ok:
+        return full(f"REVISE failed: {note[:120]}")
+    return True, f"head-start plan revised for {len(lines)} changed names: {note}"
+
+
+def _note(res: tuple[bool, str], why: str) -> tuple[bool, str]:
+    return res[0], f"{res[1]} (full plan: {why})"
+
+
+if __name__ == "__main__":
+    _run(sys.argv[1], sys.argv[2])

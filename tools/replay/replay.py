@@ -41,13 +41,31 @@ def _load(path, default=None):
 
 
 def norm(s):
-    """Row display names are cut at 45 characters and may carry [..] notes: compare on the words."""
-    return re.sub(r"[^a-z0-9]+", " ", re.sub(r"\s*\([^)]*\)\s*$", "", s or "").lower()).strip()
+    """Row display names are cut at 45 characters and carry [..] variant notes (sometimes cut before the "]") that catalogue labels
+    lack: compare on the part words only."""
+    s = re.sub(r"\([^)]*(\)|$)", " ", s or "")
+    s = re.sub(r"\[[^\]]*(\]|$)", " ", s)
+    return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
 
 
-def same(label, row):
+def same(label, row, qty=""):
+    """Same part. A one-row pair (qty 2, the catalogue has one side only) may show the other side's word on the row (batch 13:
+    plan Tailgate Hinge RH = the user's row "Tailgate Hinge LH" qty 2), so with qty 2 the side word is ignored."""
     a, b = norm(label), norm(row)
-    return bool(a) and bool(b) and (a == b or (len(b) >= 40 and a.startswith(b)) or (len(a) >= 40 and b.startswith(a)))
+    if str(qty).strip() == "2":
+        a, b = re.sub(r"\b(lh|rh)\b", "", a).split(), re.sub(r"\b(lh|rh)\b", "", b).split()
+    return bool(a) and bool(b) and a == b
+
+
+def labels(cat):
+    """{value: label}; "- as above -" rows are another variant of the label above them."""
+    out, last = {}, ""
+    for v, l, *_ in cat.get("cat", []):
+        t = side_guard.label(l)
+        if re.match(r"^-\s*as above\s*-$", t, re.I):
+            t = last
+        out[v] = last = t
+    return out
 
 
 def find_cases(bundle):
@@ -98,17 +116,25 @@ def one(bundle, batch, plate):
     if not P or key is None:
         res["skipped"] = "no Mac plan" if not P else "no answer key (final_rows)"
         return res
-    lab = {v: side_guard.label(l) for v, l, *_ in cat.get("cat", [])}
+    lab = labels(cat)
     keyn = [r[0] for r in key if r and r[0]]
+    keyq = {r[0]: (r[1] if len(r) > 1 else "") for r in key if r and r[0]}
 
     def parts(plan):
         return [lab.get(v, v) for v in plan.get("CP", [])] + [m[1] for m in plan.get("manual", []) if len(m) > 1]
 
     def diff(plan):
-        got = parts(plan)
-        extra = [x for x in got if not any(same(x, r) for r in keyn)]
-        missed = [r for r in keyn if not any(same(x, r) for x in got)]
-        return extra, missed
+        got, left = parts(plan), list(keyn)
+        extra = []
+        for x in got:
+            i = next((i for i, r in enumerate(left) if same(x, r)), None)
+            if i is None:
+                i = next((i for i, r in enumerate(left) if same(x, r, keyq.get(r))), None)
+            if i is None:
+                extra.append(x)
+            else:
+                left.pop(i)
+        return extra, left
 
     res["before"] = dict(zip(("extra", "missed"), diff(P)))
     names = side_guard.names_for(batch, plate, H)
@@ -129,7 +155,13 @@ def one(bundle, batch, plate):
         from autopilot_worker import mac_batch
         desk = desk_of(batch, plate)
         _, flips = mac_batch.fix_lone_sides(desk)
-        res["sides"] = [f"{o} -> {n}" for o, n in flips]
+        def on_estimate(name):
+            base = norm(side_guard.SIDE.sub("", name))
+            sd = side_guard.side(name)
+            return any(side_guard.side(r) == sd and base and set(base.split()) - {"rear", "front"} <= set(norm(r).split()) for r in keyn)
+        res["sides"] = [f"{o} -> {n}: " + ("RIGHT (user's estimate has that side)" if on_estimate(n) and not on_estimate(o) else
+                                           "WRONG (user's estimate has the old side)" if on_estimate(o) and not on_estimate(n) else "unclear")
+                        for o, n in flips]
     except Exception as e:  # noqa: BLE001
         res["sides"] = [f"not checked: {e}"]
     # 5 Inspected At
@@ -165,6 +197,11 @@ def main(argv):
     print(f"  side guard: {s['guard_catch']} right removals, {s['guard_wrong']} WRONG removals (the user kept those parts)")
     print(f"  extra parts (user deleted): {s['extra_before']} -> {s['extra_after']} with the guard")
     print(f"  missed parts (user added):  {s['missed_before']} -> {s['missed_after']} with the guard")
+    from collections import Counter
+    for k, what in (("extra", "planned, the user deleted"), ("missed", "the user added, not planned")):
+        c = Counter(re.sub(r"\b(lh|rh)\b", "", norm(x)).strip() for r in results if not r["skipped"] for x in r["after"][k])
+        rep = [f"{n} x{c[n]}" for n in sorted(c, key=lambda n: -c[n]) if c[n] > 1]
+        print(f"  repeated {k} ({what}): " + (", ".join(rep) or "none"))
     for r in results:
         if r["skipped"]:
             continue

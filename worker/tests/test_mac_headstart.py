@@ -1,0 +1,93 @@
+"""Step 2 head start (playbook 07): plan after Phase A, REVISE only the changed names after 完成."""
+import json
+import os
+
+from autopilot_worker import mac_headstart as hs, mac_plan
+
+
+def _w(path, obj):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(obj, f)
+
+
+def _case(tmp_path, monkeypatch):
+    home = tmp_path / "mrm-bot"
+    monkeypatch.setattr(mac_plan, "MRM_BOT", str(home))
+    b = tmp_path / "case1"
+    _w(b / "report" / "final_ABC1.json", [{"n": 1, "name": "Rear Bumper"}, {"n": 2, "name": "Rear Lamp RH"}])
+    _w(home / "s2" / "cat_ABC1.json", {"cat": []})
+    return str(b), home
+
+
+class _P:
+    pid = 999999
+
+
+def test_start_snapshots_and_runs_detached(tmp_path, monkeypatch):
+    b, _ = _case(tmp_path, monkeypatch)
+    seen = {}
+    assert hs.start(b, "ABC1", popen=lambda cmd, **k: seen.update(cmd=cmd, k=k) or _P())
+    assert seen["cmd"][1:4] == ["-m", "autopilot_worker.mac_headstart", b] and seen["k"]["start_new_session"]
+    assert json.load(open(os.path.join(b, "headstart_snap_ABC1.json")))["names"] == {"1": "Rear Bumper", "2": "Rear Lamp RH"}
+
+
+def test_no_catalogue_no_head_start(tmp_path, monkeypatch):
+    b, home = _case(tmp_path, monkeypatch)
+    os.remove(home / "s2" / "cat_ABC1.json")
+    assert not hs.start(b, "ABC1", popen=lambda *a, **k: _P())
+
+
+def _ready(b, plan):
+    hs.start(b, "ABC1", popen=lambda *a, **k: _P())
+    _w(os.path.join(b, "headstart_plan_ABC1.json"), plan)
+    _w(os.path.join(b, "headstart_done_ABC1.json"), {"ok": True, "note": "ok"})
+
+
+def test_unchanged_names_use_the_head_start_plan_without_an_agent(tmp_path, monkeypatch):
+    b, _ = _case(tmp_path, monkeypatch)
+    _ready(b, {"CP": ["1@1"]})
+    ok, note = hs.plan(b, "ABC1", runner=lambda *a, **k: (_ for _ in ()).throw(AssertionError("no agent run")))
+    assert ok and "no names changed" in note
+    assert json.load(open(mac_plan.plan_path("ABC1"))) == {"CP": ["1@1"]}
+
+
+def test_changed_names_revise_only_those(tmp_path, monkeypatch):
+    b, _ = _case(tmp_path, monkeypatch)
+    _ready(b, {"CP": ["1@1"]})
+    _w(os.path.join(b, "report", "final_ABC1.json"), [{"n": 1, "name": "Rear Bumper"}, {"n": 2, "name": "Rear Lamp LH"}])
+    asked = {}
+
+    class R:
+        returncode, stdout, stderr = 0, "revised", ""
+
+    def run(cmd, **k):
+        asked["p"] = cmd[cmd.index("-p") + 1]
+        _w(mac_plan.plan_path("ABC1"), {"CP": ["1@2"]})
+        return R()
+    ok, note = hs.plan(b, "ABC1", runner=run)
+    assert ok and "1 changed names" in note
+    assert "#2 Rear Lamp RH -> Rear Lamp LH" in asked["p"] and "REVISE" in asked["p"]
+
+
+def test_failed_head_start_falls_back_to_the_full_plan(tmp_path, monkeypatch):
+    b, _ = _case(tmp_path, monkeypatch)
+    hs.start(b, "ABC1", popen=lambda *a, **k: _P())
+    _w(os.path.join(b, "headstart_done_ABC1.json"), {"ok": False, "note": "not logged in"})
+    asked = {}
+
+    class R:
+        returncode, stdout, stderr = 0, "full", ""
+
+    def run(cmd, **k):
+        asked["p"] = cmd[cmd.index("-p") + 1]
+        _w(mac_plan.plan_path("ABC1"), {"CP": []})
+        return R()
+    ok, note = hs.plan(b, "ABC1", runner=run, wait=0)
+    assert ok and "full plan: head start failed" in note and "IN FULL" in asked["p"]
+
+
+def test_off_switch(tmp_path, monkeypatch):
+    b, _ = _case(tmp_path, monkeypatch)
+    monkeypatch.setenv("WORKER_HEADSTART", "off")
+    assert not hs.start(b, "ABC1", popen=lambda *a, **k: _P())
