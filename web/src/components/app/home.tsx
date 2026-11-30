@@ -65,7 +65,13 @@ function StopGo({ r, stop, wide, relist }: { r: CaseRow; stop: Stop; wide?: bool
     ? "pointer-events-auto relative z-10 inline-flex h-12 w-full min-w-0 items-center justify-center gap-2.5 rounded-full bg-[#b91c1c] px-5 text-[16px] font-medium text-white transition-[background-color,transform] duration-150 hover:bg-[#991b1b] active:translate-y-px"
     : "btn-primary !min-h-[40px] !px-4 text-[14px]";
   const label = wide ? t(stopSay(stop)) : t(href ? `stop.go.${stop.field}` : "stop.again");
-  if (href) return <Link href={href} className={cls} data-testid="home-stop" data-stop={stop.kind}>{wide && <ActIcon icon="retry" white />}<span className="truncate">{label}</span><span aria-hidden="true" className="ml-0.5 shrink-0 text-[18px] leading-none">→</span></Link>;
+  // owner 2026-11-30: "this need instruction not just say cannot": the reason is a line above, the button says what to do
+  if (href) return (
+    <span className={wide ? "pointer-events-auto relative z-10 block w-full min-w-0" : "contents"}>
+      {wide && <span className="mb-2 block text-center text-[14px] font-medium leading-snug text-[#991b1b] [overflow-wrap:anywhere]" data-testid="home-stop-why">{label}</span>}
+      <Link href={href} className={cls} data-testid="home-stop" data-stop={stop.kind}>{wide && <ActIcon icon="retry" white />}<span className="truncate">{t(`stop.go.${stop.field}`)}</span><span aria-hidden="true" className="ml-0.5 shrink-0 text-[18px] leading-none">→</span></Link>
+    </span>
+  );
   if (!stop.retry) return null;
   async function again() {
     if (busy) return;

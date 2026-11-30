@@ -178,7 +178,7 @@ const focused = useRef(false);
         {[0, 1, 2].filter((i) => i === 0 || opened[i] || names[i]).map((i) => (
           <div key={i} className="flex items-center gap-2">
             <label className="field min-w-0 flex-1"><span className="note text-mute">{t("pf.wsN", { n: String(i + 1) })}</span>
-              <input value={names[i]} onChange={(e) => { setNames(names.map((x, j) => (j === i ? e.target.value : x))); if (i > 0 && !e.target.value && cred.workshops?.some((w) => w.slot === i + 1)) setRemoved(removed.map((x, j) => (j === i ? true : x))); }} maxLength={120} autoComplete="organization" className={`input${i + 1 === (opened[fixSlot - 1] || names[fixSlot - 1] ? fixSlot : 1) ? fixCls("workshop") : ""}`} data-testid={i === 0 ? "pf-workshop" : `pf-workshop-${i + 1}`} disabled={!configured} /></label>
+              <input value={names[i]} onChange={(e) => { setNames(names.map((x, j) => (j === i ? e.target.value : x))); if (i > 0 && !e.target.value && cred.workshops?.some((w) => w.slot === i + 1)) setRemoved(removed.map((x, j) => (j === i ? true : x))); }} maxLength={120} autoComplete="organization" className={`input${i + 1 === (opened[fixSlot - 1] || names[fixSlot - 1] ? fixSlot : 1) ? fixCls("workshop") : ""}`} data-testid={i === 0 ? "pf-workshop" : `pf-workshop-${i + 1}`} disabled={!configured} />{fixing === "workshop" && i + 1 === (opened[fixSlot - 1] || names[fixSlot - 1] ? fixSlot : 1) && <span className="mt-1.5 flex items-start gap-1.5 text-[13.5px] font-medium leading-snug text-[#b91c1c]" data-testid="pf-fix-here"><span aria-hidden="true">↑</span><span>{t("pf.fix.here")}</span></span>}</label>
             {i > 0 && <button type="button" onClick={() => { setNames(names.map((x, j) => (j === i ? "" : x))); if (cred.workshops?.some((w) => w.slot === i + 1)) setRemoved(removed.map((x, j) => (j === i ? true : x))); setOpened(opened.map((x, j) => (j === i ? false : x))); }} className="btn-quiet !h-11 self-end !text-mute" data-testid={`pf-workshop-rm-${i + 1}`} disabled={!configured}>{t("pf.wsRemove")}</button>}
           </div>
         ))}
@@ -187,11 +187,11 @@ const focused = useRef(false);
         )}
         {wsDup && <p role="alert" className="field-error" data-testid="pf-ws-dup">{t("pf.wsDup")}</p>}
       </div>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid items-start gap-4 sm:grid-cols-2">
         <label className="field"><span className="label">{t("pf.manager")}</span>
-          <input value={manager} onChange={(e) => person(e.target.value, setManager)} maxLength={120} autoComplete="off" className={`input${fixCls("manager")}`} data-testid="pf-manager" disabled={!configured} /></label>
+          <input value={manager} onChange={(e) => person(e.target.value, setManager)} maxLength={120} autoComplete="off" className={`input${fixCls("manager")}`} data-testid="pf-manager" disabled={!configured} />{fixing === "manager" && <span className="mt-1.5 flex items-start gap-1.5 text-[13.5px] font-medium leading-snug text-[#b91c1c]" data-testid="pf-fix-here"><span aria-hidden="true">↑</span><span>{t("pf.fix.here")}</span></span>}</label>
         <label className="field"><span className="label">{t("pf.adjuster")}</span>
-          <input value={adjuster} onChange={(e) => person(e.target.value, setAdjuster)} maxLength={120} autoComplete="off" className={`input${fixCls("adjuster")}`} data-testid="pf-adjuster" disabled={!configured} /></label>
+          <input value={adjuster} onChange={(e) => person(e.target.value, setAdjuster)} maxLength={120} autoComplete="off" className={`input${fixCls("adjuster")}`} data-testid="pf-adjuster" disabled={!configured} />{fixing === "adjuster" && <span className="mt-1.5 flex items-start gap-1.5 text-[13.5px] font-medium leading-snug text-[#b91c1c]" data-testid="pf-fix-here"><span aria-hidden="true">↑</span><span>{t("pf.fix.here")}</span></span>}</label>
       </div>
       {badChar && <p role="alert" className="field-error -mt-2" data-testid="pf-person-bad">{t("pf.personBad")}</p>}
       <div className="grid gap-4 sm:grid-cols-2">
