@@ -200,6 +200,20 @@ try {
       await c.close();
     }
   });
+  await step("a case of the second workshop: the link leads to workshop 2's box, and the cursor is in it", async () => {
+    await db.query(`INSERT INTO merimen_workshops (org_id, slot, name) VALUES ($1, 2, 'Bengkel Fake Dua')`, [orgId]);
+    const id = await seed("STP1007", "phase_a", "phase_a", "Phase A blocked. workshop not matched: Merimen has no workshop named 'Bengkel Fake Dua'");
+    await db.query(`INSERT INTO merimen_case_workshop (case_id, slot, confirmed_at) VALUES ($1, 2, now())`, [id]);
+    await page.goto(`${BASE}/dashboard`);
+    const a = line(page, id).getByTestId("home-stop");
+    assert.equal(await a.getAttribute("href"), "/details?fix=workshop&slot=2");
+    await a.click();
+    await page.waitForURL(/\/details\?fix=workshop&slot=2$/);
+    await page.getByTestId("pf-workshop-2").waitFor();
+    await page.waitForFunction(() => document.activeElement?.getAttribute("data-testid") === "pf-workshop-2");
+    assert.match(await page.getByTestId("pf-workshop-2").getAttribute("class"), /ring-2/);
+    assert.doesNotMatch(await page.getByTestId("pf-workshop").getAttribute("class"), /ring-2/);
+  });
   assert.deepEqual(errs, [], "no page errors");
 } finally {
   await browser.close();

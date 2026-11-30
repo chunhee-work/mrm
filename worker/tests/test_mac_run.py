@@ -557,6 +557,13 @@ def test_phase_a_takes_only_the_worklist_row_new_since_its_own_submit(tmp_path, 
     json.dump({"before": []}, open(tmp_path / "create_submitted_BNN6055", "w"))
     pa.submit_result("BNN6055", ["BNN6055: a => dsp_clmreg caseid=? MSG=bad", "BNN6055:: ERR timeout"])
     assert pa.new_rows("BNN6055", rows) is not None  # a retry that ended in ERR may have saved: the mark stays
+    # the website worker: a form Merimen answered with a message made no case -> the marks go, the next run submits afresh;
+    # a page still loading (MSG=[]) or one that went through the duplicate warning may have made the case -> the marks stay
+    for line, kept in (('BNN6055: a => dsp_clmreg caseid=? MSG=["Branch is required"]', False), ("BNN6055: a => dsp_clmreg caseid=? MSG=[]", True),
+                       ('BNN6055: a DUPCONFIRM => dsp_clmreg caseid=? MSG=["please"]', True)):
+        json.dump({"before": []}, open(tmp_path / "create_submitted_BNN6055", "w"))
+        pa.submit_result("BNN6055", [line])
+        assert (pa.new_rows("BNN6055", rows) is not None) is kept, line
 
 
 def test_apply_counts_must_show_the_steps_landed():

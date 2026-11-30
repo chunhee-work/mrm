@@ -303,17 +303,26 @@ def main():
                 try: os.remove(_next(p))   # this submit has not pressed Next yet
                 except OSError: pass
         out = safe("createpar2_sinar.mjs", ",".join(todo), "session_base.txt", cf, "submit", timeout=2400)
-        print("\n".join("   " + l for l in out.splitlines() if "=>" in l or ": ERR " in l))
+        print("\n".join("   " + l for l in out.splitlines() if "=>" in l))
+        for l in out.splitlines() if WORKER else []:   # why a submit did not go out (not a stop of its own: the case may be made and found below)
+            if ": ERR " in l: print("   create note:", l.strip().replace(": ERR ", ": error: ")[:200])
         # 2026-11-04: retry a failed create once at once (batch 9 TDG7387 failed then worked on a manual re-run, ~10 min lost).
         # Only when Merimen REJECTED the form (MSG=... and still on dsp_clmreg): no case was made, so a retry cannot duplicate one.
-        # Website worker: only with a message of Merimen's on the form (MSG=[] is a page still loading after Next: the case may be made).
-        fail = [l.split()[0] for l in out.splitlines() if "=>" in l and "caseid=?" in l and "MSG=" in l and "dsp_clmreg" in l and not (WORKER and ("MSG=[]" in l or "DUPCONFIRM" in l))]
+        # Mac, as it always ran: the retry is asked for the line's first word WITH its colon, which createpar2 does not know, so
+        # nothing is submitted a second time. Left so on purpose (2026-11-30): a real second submit needs a check on the real machine first.
+        # Website worker: no retry inside the run. A form Merimen answered with a message (MSG not empty, no duplicate-warning page)
+        # made no case: its marks go (submit_result) and the reason is the stop, so the next run (Try again) submits afresh.
+        fail = [] if WORKER else [l.split()[0] for l in out.splitlines() if "=>" in l and "caseid=?" in l and "MSG=" in l and "dsp_clmreg" in l]
+        out2 = ""
         if fail:
             print("   retry create:", fail, flush=True)
             out2 = safe("createpar2_sinar.mjs", ",".join(fail), "session_base.txt", cf, "submit", timeout=1200)
             print("\n".join("   " + l for l in out2.splitlines() if "=>" in l))
+        for l in out.splitlines() if WORKER else []:
+            if "=>" in l and "caseid=?" in l and "dsp_clmreg" in l and "MSG=" in l and "MSG=[]" not in l and "DUPCONFIRM" not in l:
+                print(f"   STOP: {l.split()[0].rstrip(':')} not created: Merimen did not accept the form: {l.split('MSG=', 1)[1].split(' => ')[0][:200]}")
         if WORKER:
-            for p in todo: submit_result(p, out.splitlines() + (out2.splitlines() if fail else []))
+            for p in todo: submit_result(p, out.splitlines() + out2.splitlines())
     s3()
 
     @step("4 ids")

@@ -60,11 +60,7 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
   const [fixing, setFixing] = useState(fix);
   const [reran, setReran] = useState(0);
   const [held, setHeld] = useState(0);
-  useEffect(() => {
-    if (!fix) return;
-    const el = document.querySelector<HTMLInputElement>(`[data-testid="pf-${fix}${fix === "workshop" && fixSlot > 1 ? `-${fixSlot}` : ""}"]`) ?? document.querySelector<HTMLInputElement>(`[data-testid="pf-${fix}"]`);
-    el?.focus(); el?.select(); el?.scrollIntoView({ block: "center" });
-  }, [fix, fixSlot]);
+const focused = useRef(false);
   const fixCls = (f: string) => (fixing === f ? " !border-[#dc2626] ring-2 ring-[#dc2626]/25" : "");
   // the side bar's amber dot follows the details and the login state at once, not only at the next page move
   const sideKey = `${cred.complete}|${cred.verifyState}|${cred.blocked}`;
@@ -77,6 +73,17 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
   // rename (a rename keeps the cases' Confirms; a removal takes them back, owner 2026-11-29)
   const [removed, setRemoved] = useState<boolean[]>([false, false, false]);
   const [opened, setOpened] = useState<boolean[]>([true, false, false]); // rows the user opened with "add"
+  // the cursor goes into the box to correct, once, when that box is on the page (workshops 2 and 3 appear only after the saved
+  // details are filled in; a slot that is not there falls back to workshop 1)
+  const fixShown = !fix || fix !== "workshop" || fixSlot === 1 || opened[fixSlot - 1] || !!names[fixSlot - 1];
+  const filled = names.some(Boolean) || !cred.workshops?.length;
+  useEffect(() => {
+    if (!fix || focused.current || !(fixShown || filled)) return;
+    const el = document.querySelector<HTMLInputElement>(`[data-testid="pf-${fix}${fix === "workshop" && fixSlot > 1 ? `-${fixSlot}` : ""}"]`) ?? document.querySelector<HTMLInputElement>(`[data-testid="pf-${fix}"]`);
+    if (!el) return;
+    focused.current = true;
+    el.focus(); el.select(); el.scrollIntoView({ block: "center" });
+  }, [fix, fixSlot, fixShown, filled]);
   const [manager, setManager] = useState("");
   const [adjuster, setAdjuster] = useState("");
   // owner 2026-11-30: brackets and dots cannot be typed into Manager / Adjuster (the plain name is what Merimen's list is searched for)
@@ -273,7 +280,7 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
   const savedBanner = (
     <div role="status" className="flex items-start gap-3 rounded-[16px] bg-gotint px-4 py-3 text-go" data-testid="pf-saved">
       <span className="mt-[1px] flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-go text-white">{tick}</span>
-      <div className="min-w-0"><p className="text-[15px] font-semibold leading-snug">{t("pf.saved")} · {savedWhen}</p><p className="text-[13.5px] leading-snug text-fg/80" data-testid="pf-saved-sub">{reran > 0 ? t("pf.reran", { n: String(reran) }) : held > 0 ? t("pf.held", { n: String(held) }) : t("pf.savedSub")}</p></div>
+      <div className="min-w-0"><p className="text-[15px] font-semibold leading-snug">{t("pf.saved")} · {savedWhen}</p><p className="text-[13.5px] leading-snug text-fg/80" data-testid="pf-saved-sub">{reran > 0 ? t("pf.reran", { n: String(reran) }) + (held > 0 ? " " + t("pf.held", { n: String(held) }) : "") : held > 0 ? t("pf.held", { n: String(held) }) : t("pf.savedSub")}</p></div>
     </div>
   );
   // not complete (or its own page): the whole form

@@ -336,6 +336,8 @@ def phase_a(batch: str, plate: str, *, account: str = "TC0607", test: bool = Fal
     run = parse("A", plate, code, out, batch, test=test)
     if not test and run.ok:
         run.stops += _checks_a(plate, out)
+    elif not test and (names := [x for x in _checks_a(plate, out) if "Merimen's list has no" in x]):
+        run.stops = names + run.stops  # the stop the user can mend shows first, whatever else stopped the run
     return run
 
 
@@ -403,7 +405,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
     elif not test and run.ok:
         run.stops += _checks_b_photos(plate, out)
     if not run.ok:
-        run.photo_stage = "2 photoplan:" in out  # phase_b.py's last line before its first write to Merimen
+        run.photo_stage = not test and "2 photoplan:" in out  # phase_b.py's last line before its first write to Merimen
         return run
     mark = os.path.join(batch, f"plan_made_{plate}.txt")
     names = _names_hash(batch, plate)

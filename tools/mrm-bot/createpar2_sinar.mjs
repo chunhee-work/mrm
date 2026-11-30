@@ -70,13 +70,14 @@ async function createOne(ctx,PLATE){
   await T('sleCURINSCOID',D.insCOID);
   const chk=await page.evaluate(()=>{function g(n){var e=document.querySelector('[name='+n+']');return e?e.value:'?';}return {repName:g('ddlbREPCOIDTEXT'),rep:g('ddlbREPCOID'),man:g('ddlbMan'),model:g('ddlbModel'),cur:g('sleCURINSCOID')};});
   if(!DO){ await page.close(); return PLATE+' FILL v=next1 '+log.join(' ')+' '+JSON.stringify(chk); } // v=next1: this copy writes create_next_<PLATE> (phase_a.py asks for it)
-  // website worker: from here a case may exist in Merimen. phase_a.py reads this file on a re-run and never submits twice blind.
-  // The mark not written = Next is not pressed (a submit nobody could tell from a cut-off one).
-  if(process.env.MRM_WORKER==='1'&&process.env.BATCH_DIR){try{writeFileSync(process.env.BATCH_DIR+'/create_next_'+PLATE,new Date().toISOString());}catch(e){await page.close();return PLATE+': ERR create_next mark not written, Next not pressed';}}
   // website worker: the form's own hints as they stand before Next, so MSG below holds only what Merimen ANSWERED (a page still
   // loading after Next shows the same hints and must not read as a rejection: phase_a.py retries only on a real message)
   const MSGS=()=>page.evaluate(()=>{var o=[];document.querySelectorAll('*').forEach(e=>{var t=(e.childNodes[0]&&e.childNodes[0].nodeValue||'').trim();if(t&&/should|required|must|invalid|specified|cannot|please|exist|duplicate/i.test(t)&&e.offsetParent!==null&&t.length<160)o.push(t);});return [...new Set(o)];});
-  const before=process.env.MRM_WORKER==='1'?await MSGS().catch(()=>[]):[];
+  let before=[];
+  if(process.env.MRM_WORKER==='1'){try{before=await MSGS();}catch(e){await page.close();return PLATE+': ERR form hints not read, Next not pressed';}}
+  // website worker: from here a case may exist in Merimen. phase_a.py reads this file on a re-run and never submits twice blind.
+  // The mark not written = Next is not pressed (a submit nobody could tell from a cut-off one).
+  if(process.env.MRM_WORKER==='1'&&process.env.BATCH_DIR){try{writeFileSync(process.env.BATCH_DIR+'/create_next_'+PLATE,new Date().toISOString());}catch(e){await page.close();return PLATE+': ERR create_next mark not written, Next not pressed';}}
   let clicked=false;
   try{ await page.locator('input[value*="Next"],button:has-text("Next")').first().click({force:true,timeout:4000}); clicked=true; }catch(e){}
   if(!clicked) await page.evaluate(()=>{try{SubmitEntry();}catch(e){}});
