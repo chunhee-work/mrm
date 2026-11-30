@@ -267,3 +267,49 @@ def test_a_save_time_check_that_logged_in_starts_the_push_out_window(monkeypatch
     loop.verify_once(cfg, R(), None, b"k", now=lambda: 500.0)
     assert done == ["ok"] and loop.RELOGIN_OK["o1"] == 500.0
     loop.RELOGIN_OK.clear()
+
+
+def test_a_check_login_after_an_ended_hold_still_starts_the_push_out_window():
+    """egm r10: a hold that ran out while no job waited stays in KICKED_UNTIL; a save-time check then logs in and someone logs
+    in elsewhere 5 min later. That is a push-out, not a free re-login."""
+    t = [50_000.0]
+    loop._kick_loaded[0] = True
+    loop.KICK_COUNT.clear()
+    loop.KICKED_UNTIL.clear()
+    loop.KICKED_UNTIL["o1"] = t[0] - 60          # the hold ended a minute ago, no login went since
+    loop.RELOGIN_OK["o1"] = t[0] - 5 * 60        # the save-time check logged in 5 min ago
+    import autopilot_worker.loop as L
+    saved = L._kick_save
+    L._kick_save = lambda now: None
+    try:
+        assert loop._relogin_wanted(SimpleNamespace(mailer=None), _Repo({"o1"}), [("o1", 9222)], lambda: t[0]) == []
+        assert loop.KICKED_UNTIL["o1"] > t[0]
+    finally:
+        L._kick_save = saved
+        loop.KICKED_UNTIL.clear()
+        loop.KICK_COUNT.clear()
+        loop.RELOGIN_OK.clear()
+
+
+def test_the_real_mailer_says_when_a_mail_did_not_go(monkeypatch):
+    """egm r10: alerts mark a mail sent only when the mailer did not answer False, so the real mailer must answer False on a
+    failed send or missing settings, else a stuck mail that never left is never tried again."""
+    import urllib.request
+    from autopilot_worker import __main__ as m
+
+    monkeypatch.delenv("RESEND_API_KEY", raising=False)
+    monkeypatch.delenv("EMAIL_FROM", raising=False)
+    assert m._mail("a@example.invalid", "s", "h") is False
+    monkeypatch.setenv("RESEND_API_KEY", "k")
+    monkeypatch.setenv("EMAIL_FROM", "f@example.invalid")
+
+    def down(req, timeout=10):
+        raise OSError("network down")
+    monkeypatch.setattr(urllib.request, "urlopen", down)
+    assert m._mail("a@example.invalid", "s", "h") is False
+
+    class Ok:
+        def read(self):
+            return b"{}"
+    monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=10: Ok())
+    assert m._mail("a@example.invalid", "s", "h") is True

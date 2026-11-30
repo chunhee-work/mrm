@@ -663,7 +663,7 @@ def _relogin_wanted(cfg, repo, want: list, now) -> list:
             continue
         # the push-out check comes before the job check: a push-out while no job waits still starts a hold (egm r3)
         ok_at = RELOGIN_OK.get(org)
-        if ok_at is not None and t - ok_at < KICK_WINDOW and org not in KICKED_UNTIL:
+        if ok_at is not None and t - ok_at < KICK_WINDOW and KICKED_UNTIL.get(org, 0.0) <= t:  # an ended hold left in place counts as none (egm r10)
             n = KICK_COUNT.get(org, 0) + 1
             KICK_COUNT[org] = n
             KICKED_UNTIL[org] = t + min(KICK_HOLD * 2 ** (n - 1), KICK_HOLD_MAX)

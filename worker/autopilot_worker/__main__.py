@@ -445,11 +445,13 @@ def _inspect(port: int):
     return {"urls": urls, "has_password": False}
 
 
-def _mail(to: str, subject: str, html: str) -> None:
+def _mail(to: str, subject: str, html: str) -> bool:
+    """True only when Resend accepted the mail (a 2xx answer). False when the mail settings are missing or the send failed, so
+    alerts._send does not mark it sent and the next pass tries again (egm r10)."""
     key = os.environ.get("RESEND_API_KEY")
     sender = os.environ.get("EMAIL_FROM")
     if not key or not sender:
-        return
+        return False
     import urllib.request
     req = urllib.request.Request(
         "https://api.resend.com/emails",
@@ -457,9 +459,10 @@ def _mail(to: str, subject: str, html: str) -> None:
         headers={"Authorization": f"Bearer {key}", "content-type": "application/json"},
     )
     try:
-        urllib.request.urlopen(req, timeout=10).read()
-    except Exception:
-        return
+        urllib.request.urlopen(req, timeout=10).read()  # a non-2xx answer raises HTTPError
+    except Exception:  # noqa: BLE001
+        return False
+    return True
 
 
 def pick_merimen_page(pages):
