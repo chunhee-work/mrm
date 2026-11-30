@@ -252,9 +252,12 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
   );
   const tick = <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>;
   const savedWhen = savedAt ? logWhen(savedAt, lang) : "";
-  // right next to the button the user just pressed, with the time; it stays until the next typing
-  const savedInline = (
-    <p role="status" className="flex h-12 items-center gap-2 rounded-full bg-gotint px-4 text-[14.5px] font-semibold text-go max-sm:w-full max-sm:justify-center sm:ml-1" data-testid="pf-saved">{tick}{t("pf.saved")} · {savedWhen}</p>
+  // a green band right under the Save button (owner 2026-11-30: look B, at the bottom); it stays until the next typing
+  const savedBanner = (
+    <div role="status" className="flex items-start gap-3 rounded-[16px] bg-gotint px-4 py-3 text-go" data-testid="pf-saved">
+      <span className="mt-[1px] flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-go text-white">{tick}</span>
+      <div className="min-w-0"><p className="text-[15px] font-semibold leading-snug">{t("pf.saved")} · {savedWhen}</p><p className="text-[13.5px] leading-snug text-fg/80">{t("pf.savedSub")}</p></div>
+    </div>
   );
   // not complete (or its own page): the whole form
   if (!compact || look === "page") {
@@ -267,9 +270,9 @@ export default function ProfileCard({ cred, setCred, onSaved, compact, look = "s
         <form onSubmit={submit} onInput={() => setSavedAt(null)} autoComplete="off" className="grid gap-4">
           {Fields(false)}
           <div className="flex flex-wrap items-center gap-2"><button type="submit" disabled={!canSend} className="btn-primary !h-12 w-full sm:w-auto sm:px-8" data-testid="pf-save">{busy ? t("set.saving") : t("pf.save")}</button>
-            {savedAt && savedInline}
             {cred.saved && <button type="button" onClick={remove} disabled={busy} className="btn-quiet !h-12 !text-mute sm:ml-3" data-testid="pf-delete">{sure ? t("ml.removeSure") : t("ml.remove")}</button>}
           </div>
+          {savedAt && savedBanner}
         </form>
       {look === "page" && cred.saved && <div className="-mx-5 -mb-5 mt-5 sm:-mx-7 sm:-mb-7">{stateBlock}</div>}
       {modals}
