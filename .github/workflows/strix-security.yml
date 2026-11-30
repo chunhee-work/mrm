@@ -1,7 +1,7 @@
 # Strix AI security scan (plan #199).
 # 1) quick: every same-repo PR to staging or main (code changes only) gets a scan of only the changed files.
 #    Red when Strix finds a high/critical issue, or when the scan did not complete (e.g. budget used up).
-# 2) deep: add the label `strix-deep` to a same-repo PR (needs write access). The PR's web/ is built and started on this
+# 2) deep: the repo owner adds the label `strix-deep` to a same-repo PR (a label added by anyone else is ignored). The PR's web/ is built and started on this
 #    runner with a throw-away Postgres and fake keys; the Strix sandbox containers fail closed (no outside internet), and the runner
 #    blocks the live site, Vercel, payment, email and Merimen hosts; both are proven by host name before Strix starts. Red on high/critical findings.
 #    To scan again after new commits, remove the label and add it again.
@@ -71,7 +71,8 @@ jobs:
   deep:
     if: >-
       github.event.action == 'labeled' && github.event.label.name == 'strix-deep' &&
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.sender.login == github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 240
     services:
