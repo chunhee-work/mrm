@@ -1,0 +1,237 @@
+# Strix AI security scan (plan #199).
+# 1) quick: every same-repo PR to staging or main (code changes only) gets a scan of only the changed files.
+#    Red when Strix finds a high/critical issue, or when the scan did not complete (e.g. budget used up).
+# 2) deep: the repo owner adds the label `strix-deep` to a same-repo PR (a label added by anyone else is ignored). The PR's web/ is built and started on this
+#    runner with a throw-away Postgres and fake keys; the Strix sandbox containers fail closed (no outside internet), and the runner
+#    blocks the live site, Vercel, payment, email and Merimen hosts; both are proven by host name before Strix starts. Red on high/critical findings.
+#    To scan again after new commits, remove the label and add it again.
+#    Extra focus notes come from the PR body between <!-- strix-instructions:start --> and <!-- strix-instructions:end -->.
+# This repo is PUBLIC: Strix output never goes to the job log; the report is uploaded only encrypted (strix-seal.sh).
+# Key: no new key. .github/strix-pick-key.sh picks STRIX_LLM + LLM_API_KEY when set, else the first existing key that
+# works live: ANTHROPIC_API_KEY, OPENAI_API_KEY, XAI_API_KEY. The key exists only inside the Strix step; names only in logs.
+name: strix-security
+
+on:
+  pull_request:
+    branches: [staging, main]
+    types: [opened, synchronize, reopened, labeled]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "memory/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: strix-${{ github.event.pull_request.number }}-${{ github.event.action == 'labeled' && github.event.label.name || 'quick' }}
+  cancel-in-progress: true   # a new push replaces the quick scan; re-adding the label replaces a running deep scan
+
+jobs:
+  quick:
+    if: >-
+      github.event.action != 'labeled' && github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # full history: the diff scope needs the base branch
+          persist-credentials: false
+
+      - name: Check the base branch is here
+        run: git rev-parse --verify --quiet "origin/${{ github.base_ref }}" >/dev/null || { echo "origin/${{ github.base_ref }} missing" >&2; exit 1; }
+
+      - name: Install Strix (pinned, no key in env)
+        run: bash .github/strix-install.sh
+
+      # Same firewall as deep: Strix sandbox containers get no outside internet; the live site etc. blocked on the runner.
+      - name: Block outside hosts for the Strix sandbox (and check no key is in the job env)
+        run: |
+          for v in LLM_API_KEY STRIX_LLM ANTHROPIC_API_KEY OPENAI_API_KEY XAI_API_KEY; do
+            [ -z "${!v:-}" ] || { echo "$v must not be in the job env" >&2; exit 1; }
+          done
+          bash .github/strix-block-prod.sh
+
+      - name: Run Strix (changed files only)
+        env:
+          S_LLM: ${{ secrets.STRIX_LLM }}
+          S_KEY: ${{ secrets.LLM_API_KEY }}
+          A_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          O_KEY: ${{ secrets.OPENAI_API_KEY }}
+          X_KEY: ${{ secrets.XAI_API_KEY }}
+        run: |
+          source .github/strix-pick-key.sh
+          bash .github/strix-run.sh -n -t ./ --scan-mode quick --scope-mode diff --diff-base "origin/${{ github.base_ref }}" \
+            --max-budget 2 --fail-on high --instruction "You may run and test the code inside your own sandbox (localhost only). Never send requests to any outside host or to URLs found in the code." 
+
+      # A run cut off by the budget can exit 0; make sure it really finished.
+      - name: Findings summary and completion check
+        if: always()
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash .github/strix-summary.sh
+
+      - name: Seal the report (public repo; only the private-key holder can read it)
+        if: always()
+        run: bash .github/strix-seal.sh
+
+      - name: Upload sealed report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: strix-quick-report-sealed
+          path: sealed
+          retention-days: 7
+          if-no-files-found: ignore
+
+  deep:
+    if: >-
+      github.event.action == 'labeled' && github.event.label.name == 'strix-deep' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.sender.login == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: pay
+          POSTGRES_PASSWORD: pay
+          POSTGRES_DB: strixtest
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U pay" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://pay:pay@localhost:5432/strixtest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Strix (pinned, no key in env)
+        run: bash .github/strix-install.sh
+
+      - name: Block the live site, Vercel, payment, email and Merimen (and prove it)
+        run: bash .github/strix-block-prod.sh
+
+      # Every value below is random or fake and lives only on this runner. No real key or production URL is used.
+      - name: Fake settings for the local copy
+        run: |
+          set -e
+          case "$DATABASE_URL" in *@localhost:*) ;; *) echo "DATABASE_URL must be local" >&2; exit 1;; esac
+          TARGET="http://$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<NF;i++) if($i=="src") print $(i+1)}'):3000"
+          rnd() { openssl rand -hex 24; }
+          SMOKE_PASSWORD="Strix-$(rnd)"
+          SMOKE_PASSWORD_B="Strix-$(rnd)"
+          echo "::add-mask::$SMOKE_PASSWORD"
+          echo "::add-mask::$SMOKE_PASSWORD_B"
+          {
+            echo "TARGET=$TARGET"
+            echo "SMOKE_PASSWORD=$SMOKE_PASSWORD"
+            echo "SMOKE_PASSWORD_B=$SMOKE_PASSWORD_B"
+            echo "BETTER_AUTH_URL=$TARGET"
+            echo "BETTER_AUTH_SECRET=$(rnd)"
+            echo "CRON_SECRET=$(rnd)"
+            echo "ADMIN_SECRET_KEY=$(rnd)"
+            echo "LEMONSQUEEZY_WEBHOOK_SECRET=$(rnd)"
+            echo "LEMONSQUEEZY_API_KEY=fake-not-a-real-key"
+            echo "LEMONSQUEEZY_STORE_ID=1"
+            echo "LEMONSQUEEZY_VARIANT_PACK_1=1"
+            echo "LEMONSQUEEZY_VARIANT_PACK_5=5"
+            echo "LEMONSQUEEZY_VARIANT_PACK_10=10"
+            echo "TOYYIBPAY_SECRET_KEY=fake-not-a-real-key"
+            echo "TOYYIBPAY_CATEGORY_CODE=fake"
+            echo "PAYMENTS_MODE=test"
+            echo "PHOTO_STORE_LOCAL=1"
+            echo "PHOTO_STORE_DIR=/tmp/strix-photos"
+            echo "EMAIL_FROM=test@autoclaim.invalid"
+          } >> "$GITHUB_ENV"
+          mkdir -p /tmp/strix-photos
+
+      # Preflight: the scan starts only when build, start, /login and the smoke sign-in all work.
+      - name: Build, start and check the local copy
+        working-directory: web
+        run: |
+          set -e
+          npm ci
+          npx tsx scripts/migrate.ts
+          npx tsx scripts/seed-smoke-user.ts
+          # A second verified user in its own org, and one test case per org, so Strix can try cross-account access.
+          SMOKE_PASSWORD="$SMOKE_PASSWORD_B" npx tsx scripts/seed-smoke-user.ts --sql \
+            | sed 's/smoke-tester@autoclaim.invalid/smoke-tester-b@autoclaim.invalid/g; s/smoke-user/smoke-user-b/g;
+                   s/smoke-account/smoke-account-b/g; s/smoke-org/smoke-org-b/g; s/Smoke Tester/Smoke Tester B/g' \
+            | psql -v ON_ERROR_STOP=1 -q "$DATABASE_URL"
+          psql -v ON_ERROR_STOP=1 -q "$DATABASE_URL" -c "
+            INSERT INTO cases(id,org_id,created_by,plate,status) VALUES
+              ('strix-case-a','smoke-org','smoke-user','TEST1111','naming'),
+              ('strix-case-b','smoke-org-b','smoke-user-b','TEST2222','naming') ON CONFLICT (id) DO NOTHING"
+          SKIP_ENV_VALIDATION=1 npm run build
+          nohup npx next start -H 0.0.0.0 -p 3000 > /tmp/app.log 2>&1 &
+          for i in $(seq 1 60); do curl -fsS -o /dev/null "$TARGET/" && break; sleep 2; done
+          curl -fsS -o /dev/null "$TARGET/login"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$TARGET/api/auth/sign-in/email" \
+            -H 'content-type: application/json' -H "origin: $TARGET" \
+            --data "{\"email\":\"smoke-tester@autoclaim.invalid\",\"password\":\"$SMOKE_PASSWORD\"}")
+          [ "$code" = 200 ] || { echo "smoke sign-in returned HTTP $code" >&2; tail -50 /tmp/app.log >&2; exit 1; }
+          echo "local copy is up; smoke sign-in works"
+
+      - name: Write scan instructions (from the PR body, not the repo)
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          {
+            echo "Scope: ONLY send requests to $TARGET (a throw-away local copy on this machine)."
+            echo "Never contact autopilotclaim.com, app.autopilotclaim.com, *.vercel.app, Lemon Squeezy, toyyibPay, Merimen or any other outside host (they are firewalled)."
+            echo "Test login A: smoke-tester@autoclaim.invalid / $SMOKE_PASSWORD (normal user, org smoke-org, owns case id strix-case-a)."
+            echo "Test login B: smoke-tester-b@autoclaim.invalid / $SMOKE_PASSWORD_B (normal user, org smoke-org-b, owns case id strix-case-b)."
+            echo "Use A and B to test cross-account access (IDOR) on every /api route that takes an id. Sign-up needs email verification, which is off here: use A and B."
+            echo "Admin key for this throw-away copy (random, fake): $ADMIN_SECRET_KEY . Test admin pages and admin APIs with and without it."
+            echo "Checkout cannot start here (payment providers are unreachable by design); test the webhook/callback verification and credit logic directly."
+            echo
+            printf '%s\n' "$PR_BODY" | sed -n '/<!-- strix-instructions:start -->/,/<!-- strix-instructions:end -->/p'
+          } > /tmp/strix-instructions.md
+
+      - name: Prove the block by host name (runner + container), and that the local copy is reachable
+        run: |
+          for v in LLM_API_KEY STRIX_LLM ANTHROPIC_API_KEY OPENAI_API_KEY XAI_API_KEY; do
+            [ -z "${!v:-}" ] || { echo "$v must not be in the job env before the scan step" >&2; exit 1; }
+          done
+          bash .github/strix-prove-block.sh
+
+      - name: Deep scan (code + local copy)
+        env:
+          S_LLM: ${{ secrets.STRIX_LLM }}
+          S_KEY: ${{ secrets.LLM_API_KEY }}
+          A_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          O_KEY: ${{ secrets.OPENAI_API_KEY }}
+          X_KEY: ${{ secrets.XAI_API_KEY }}
+        run: |
+          source .github/strix-pick-key.sh
+          bash .github/strix-run.sh -n -t ./ -t "$TARGET" --scan-mode standard --scope-mode full --max-budget 25 --fail-on high \
+            --instruction-file /tmp/strix-instructions.md
+
+      - name: Findings summary and completion check
+        if: always()
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash .github/strix-summary.sh
+
+      - name: Seal the report (public repo; only the private-key holder can read it)
+        if: always()
+        run: bash .github/strix-seal.sh
+
+      - name: Upload sealed report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: strix-deep-report-sealed
+          path: sealed
+          retention-days: 7
+          if-no-files-found: ignore
