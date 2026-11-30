@@ -51,7 +51,7 @@ export function afterHydration(fn: () => void | (() => void)): () => void {
 /**
  * /admin only: the admin layout flips this so its tab tells itself apart from the site's tabs. No square behind either (owner 2026-11-30:
  * "make the chrome no BG"): the site's ball has a filled visor (black ball on a light tab bar, white ball with a black visor on a dark one);
- * the admin ball is hollow: its visor and eyes are cut out, so the tab bar shows through them.
+ * the admin ball is hollow: its visor is cut out, so the tab bar shows through it, and the eyes are the ball's own colour.
  */
 let inverted = false;
 /** the ball's size in the 48-unit icon (icon.svg uses the same): 254 font units across half the ball, about 23 of the 48 */
