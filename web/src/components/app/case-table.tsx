@@ -39,7 +39,7 @@ export type CaseRow = {
 const REFRESH_MS = 20_000;
 const squash = (s: string) => s.replace(/\s+/g, "").toLowerCase();
 // vehicle no. · vehicle · insurer · workshop · received · status · the arrow
-const COLS = "lg:grid lg:grid-cols-[150px_minmax(0,1.1fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_132px_minmax(0,1fr)_12px_36px] lg:items-center lg:gap-x-6";
+const COLS = "lg:grid lg:grid-cols-[150px_minmax(0,1.5fr)_minmax(0,1.6fr)_minmax(0,1.6fr)_132px_minmax(110px,0.6fr)_36px_12px] lg:items-center lg:gap-x-6";
 
 /**
  * The cases behind one row of the home page's count (or behind a search), as a plain table: one case per line, the whole line
@@ -145,10 +145,10 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
                     <span className="hidden min-w-0 py-1 text-[15px] leading-snug text-fg [overflow-wrap:anywhere] lg:block">{r.insurer || "–"}</span>
                     <span className="hidden min-w-0 py-1 text-[15px] leading-snug text-fg [overflow-wrap:anywhere] lg:block" title={r.workshop ?? undefined} data-testid="row-ws">{r.workshop || "–"}</span>
                     <span className="hidden text-[14px] text-mute lg:block" suppressHydrationWarning>{when}</span>
-                    <Chevron className="hidden -rotate-90 text-mute lg:order-6 lg:block" />
+                    <Chevron className="hidden -rotate-90 text-mute lg:order-7 lg:col-start-8 lg:block" />
                     {r.canDelete && (
                       <button type="button" aria-label={t("del.aria", { plate: label(r) || t("dash.noPlate") })} title={t("del.btn")} data-testid="del-open" onClick={() => setAsk(r)}
-                        className="relative z-10 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-mute transition-colors hover:bg-panel hover:text-fg lg:order-7 lg:mr-0 lg:h-9 lg:w-9">
+                        className="relative z-10 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-mute transition-colors hover:bg-panel hover:text-fg lg:order-6 lg:col-start-7 lg:mr-0 lg:h-9 lg:w-9">
                         <Bin />
                       </button>
                     )}
