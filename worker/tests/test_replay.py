@@ -40,3 +40,11 @@ def test_replay_skips_a_case_with_no_answer_key(tmp_path):
     _w(tmp_path / "b" / "data" / "ABC123.json", {})
     rp.main([str(tmp_path)])
     assert json.load(open(tmp_path / "replay_report.json"))["summary"]["skipped"] == {"ABC123": "no Mac plan"}
+
+
+def test_as_above_rows_take_the_label_of_their_part_code_and_cut_names_match():
+    cat = {"cat": [["70@1", "CM1145 [FRT] Bumper Clips (1)", 0], ["70@2", "CSR004 [All] Spoiler Rear - Top (2)", 0],
+                   ["70@3", "CM1145 [FRT & RR Bumper Same] - as above - (3)", 0]]}
+    assert rp.labels(cat)["70@3"] == "Bumper Clips"   # not the row above it (the dump is sorted by label)
+    assert rp.same("Bodyside Front Section (Less Reinforcement) RH", "Bodyside Front Section (Less Reinforcement) R")
+    assert not rp.same("Door Front LH", "Door Front RH")

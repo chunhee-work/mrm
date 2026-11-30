@@ -52,18 +52,31 @@ def same(label, row, qty=""):
     """Same part. A one-row pair (qty 2, the catalogue has one side only) may show the other side's word on the row (batch 13:
     plan Tailgate Hinge RH = the user's row "Tailgate Hinge LH" qty 2), so with qty 2 the side word is ignored."""
     a, b = norm(label), norm(row)
+    if len((row or "").strip()) >= 44 and b and a.startswith(b):
+        return True   # the row name was cut at 45 characters ("... (Less Reinforcement) R")
     if str(qty).strip() == "2":
         a, b = re.sub(r"\b(lh|rh)\b", "", a).split(), re.sub(r"\b(lh|rh)\b", "", b).split()
     return bool(a) and bool(b) and a == b
 
 
 def labels(cat):
-    """{value: label}; "- as above -" rows are another variant of the label above them."""
+    """{value: label}. A "- as above -" row is another variant (colour, model) of the item with the same part code ("CM1145 [FRT &
+    RR Bumper Same] - as above -" = Bumper Clips): the dump is sorted by label, so the row above is NOT that item; look the code up,
+    same group first."""
+    rows = cat.get("cat", [])
+    by_code = {}
+    for v, l, *_ in rows:
+        t = side_guard.label(l)
+        if t and not re.match(r"^-\s*as above\s*-$", t, re.I):
+            code = (l.split() or [""])[0]
+            by_code.setdefault((v.split("@")[0], code), t)
+            by_code.setdefault(("", code), t)
     out, last = {}, ""
-    for v, l, *_ in cat.get("cat", []):
+    for v, l, *_ in rows:
         t = side_guard.label(l)
         if re.match(r"^-\s*as above\s*-$", t, re.I):
-            t = last
+            code = (l.split() or [""])[0]
+            t = by_code.get((v.split("@")[0], code)) or by_code.get(("", code)) or last
         out[v] = last = t
     return out
 
