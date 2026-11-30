@@ -777,3 +777,21 @@ def test_a_crashed_worker_s_scripts_are_ended_by_the_next_worker_but_a_live_head
         for p in (orphan, live, owner_live):
             p.kill()
             p.wait()
+
+
+def test_each_printed_line_of_a_script_is_a_sign_of_life(monkeypatch):
+    """egm r9: the stuck mail rests on this: every line the script prints ticks the running job (progress.py)."""
+    import sys
+
+    from autopilot_worker import progress
+
+    t = [0.0]
+    progress.clear()
+    progress.start(7, clock=lambda: t[0])
+    ticks = []
+    real = progress.tick
+    monkeypatch.setattr(progress, "tick", lambda job=None, **k: (ticks.append(job), real(job, clock=lambda: t[0])))
+    code, out = mac_run._run([sys.executable, "-c", "print('a'); print('b'); print('c')"], dict(os.environ), 30)
+    assert code == 0 and out.split() == ["a", "b", "c"]
+    assert ticks.count(7) >= 4  # one at the start, one per line
+    progress.clear()
