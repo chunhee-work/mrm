@@ -140,6 +140,16 @@ def test_planner_is_ok_only_when_it_wrote_the_plan_file(tmp_path, monkeypatch):
     assert not ok and "no final plan" in note
 
 
+
+def test_planner_failure_says_why_from_stdout(tmp_path, monkeypatch):
+    monkeypatch.setattr(mac_plan, "MRM_BOT", str(tmp_path))
+
+    class R:
+        returncode, stdout, stderr = 1, "Invalid API key · Please run /login\n", ""
+
+    ok, note = mac_plan.plan("/b", "BNN6055", runner=lambda cmd, **k: R())
+    assert not ok and note.endswith("code 1: Invalid API key · Please run /login")
+
 class FakeDriver:
     def __init__(self):
         self.recorded = []
