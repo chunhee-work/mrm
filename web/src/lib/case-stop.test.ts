@@ -23,6 +23,7 @@ const LINES: [string, string, string | null][] = [
   ["Phase B stopped. XX1: final check: XX1:   paint hours 0 on BONNET", "hand", null],
   ["Phase B stopped. XX1:   FENDER LINER RH  ADD?", "hand", null],
   ["Phase A stopped. XX1: Adjuster Report fields still pink: A, B", "hand", null],
+  ["Phase A stopped. STOP: XX1 not created: another website case (c2) pressed Create for this plate and its result is not known, check Merimen by hand (playbook 02). To create this one, remove create_submitted_XX1 from that batch folder", "check", null],
   ["Phase A stopped. XX1 photos still short: hand fix (playbook 06)", "hand", null],
   ["Phase B: Estimate details saved in 3 min. Not submitted, 2 to fix: paint hours missing; qty of BUMPER", "hand", null],
   ["Phase B stopped. XX1: the photo work in Merimen broke half way: look at the case's photos in Merimen, then press Try again (playbook 06)", "hand", null],

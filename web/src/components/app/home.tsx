@@ -142,7 +142,7 @@ const repairerOf = (r: CaseRow, team: Team) => r.wsName || team.workshops.find((
 function Who({ r, team, className = "" }: { r: CaseRow; team: Team; className?: string }) {
   const { t } = useT();
   const plate = (
-    <p className="num max-w-full truncate font-mono text-[16px] font-semibold tracking-[0.01em] text-fg" data-testid="home-case">
+    <p className="num max-w-full font-mono [overflow-wrap:anywhere] text-[16px] font-semibold tracking-[0.01em] text-fg" data-testid="home-case">
       {r.plate || <span className="font-sans text-[15px] font-normal text-mute">{r.firstFile || t("dash.noPlate")}</span>}
     </p>
   );
