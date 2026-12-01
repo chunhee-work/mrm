@@ -53,8 +53,8 @@ export async function siteverify(
   if (outage.until > now()) return "down";
   // a stand-in address, for local runs only (never on Vercel: previews and production always ask Cloudflare)
   const url = !env.VERCEL_ENV?.trim() && env.TURNSTILE_VERIFY_URL?.trim() ? env.TURNSTILE_VERIFY_URL.trim() : VERIFY_URL;
-  // "Cannot be reached" (log-in may go on within its budgets): no answer, a timeout, a 5xx, a 408 or 429, or a 2xx without a
-  // readable body. Any other 4xx never opens log-in: a token's own fault is a failed check, anything else a configuration
+  // "Cannot be reached" (log-in may go on within its budgets): no answer, a timeout, a 5xx, a 408, or a 2xx without a
+  // readable body. A 429 is "limited": everything is refused, log-in too. Any other 4xx never opens log-in: a token's own fault is a failed check, anything else a configuration
   // error (500, owner alerted). A 200 decides by its codes the same way.
   let data: Record<string, unknown> | null = null;
   try {
@@ -87,8 +87,9 @@ export async function siteverify(
   if (data.success !== true && codes.includes("internal-error")) return noAnswer(now);
   outage.fails = 0;
   outage.until = 0;
-  if (codes.includes("missing-input-secret") || codes.includes("invalid-input-secret")) return "config";
-  if (data.success !== true) return "fail";
+  // the same rule as a 4xx: only a token's own fault is a failed check; any other code (a secret, a malformed call, a code
+  // we do not know) is ours to fix and must reach the owner
+  if (data.success !== true) return codes.length && codes.every((c) => TOKEN_FAULTS.includes(String(c))) ? "fail" : "config";
   if (test) return "pass"; // test keys answer a made-up hostname and no real action: only success counts
   // a mismatch is logged (no visitor data): a wrong TURNSTILE_HOSTNAMES or action shows in the logs, not only as refusals
   if (data.action !== action) { console.error(`turnstile mismatch: action (expected ${action})`); return "fail"; }

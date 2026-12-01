@@ -108,7 +108,7 @@ export function useTurnstile(action: TurnstileAction) {
       if (run.current === mine) { failed.current = "load"; notify(); }
       return;
     }
-    if (!alive.current || run.current !== mine || box.current !== el || widget.current) return;
+    if (!alive.current || run.current !== mine || box.current !== el || widget.current) { notify(); return; } // a newer run owns the widget: wake a waiting press so it looks again
     try {
       const id = ts.render(el, {
         sitekey: siteKey,

@@ -105,6 +105,8 @@ test("a 4xx never opens log-in: a token's fault fails the check, anything else i
   assert.equal(await siteverify("t", "login", "s", false, REAL, cf({ success: false, "error-codes": ["invalid-input-secret"] }, { status: 400 }).f), "config", "Cloudflare's real answer to a bad secret (400)");
   assert.equal(await siteverify("unavailable", "login", "s", false, REAL, cf({ success: false, "error-codes": ["invalid-input-response"] }, { status: 400 }).f), "fail", "a junk token is the token's fault, never a config alert");
   assert.equal(await siteverify("t", "login", "s", false, REAL, cf({ success: false, "error-codes": ["invalid-input-response"] }).f), "fail", "a bad token (200) is a failed check");
+  assert.equal(await siteverify("t", "login", "s", false, REAL, cf({ success: false, "error-codes": ["bad-request"] }).f), "config", "a 200 with a code that is not the token's fault reaches the owner");
+  assert.equal(await siteverify("t", "login", "s", false, REAL, cf({ success: false }).f), "config", "a refusal with no code at all is not the visitor's fault either");
   forgetOutage();
   assert.equal(await siteverify("t", "login", "s", false, REAL, cf(null, { status: 403, text: true }).f), "config", "an edge's error page never opens log-in");
   forgetOutage();

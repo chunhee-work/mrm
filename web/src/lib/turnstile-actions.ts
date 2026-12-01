@@ -11,7 +11,11 @@ export type TurnstileAction = (typeof TURNSTILE_ACTIONS)[TurnstilePath];
 
 /** The request header the token travels in (the same name Better Auth's own captcha plugin uses; that plugin is not enabled). */
 export const CAPTCHA_HEADER = "x-captcha-response";
-/** Sent by the log-in page when the widget could not load at all; the server still asks Cloudflare (plan point 10). */
+/**
+ * Sent instead of a token when the widget gave none: by the log-in page when it could not load or its challenge did not
+ * finish, and by sign-up and forgot-password when it could not load. The server still asks Cloudflare (plan point 10), so it
+ * only matters while Cloudflare itself cannot be reached.
+ */
 export const UNAVAILABLE_TOKEN = "unavailable";
 /** The answer codes of a refused check. */
 export const CAPTCHA_CODES = ["CAPTCHA_FAILED", "CAPTCHA_UNAVAILABLE", "CAPTCHA_CONFIG"] as const;
