@@ -92,7 +92,7 @@ const CONFIG: Refusal = { status: "INTERNAL_SERVER_ERROR", code: "CAPTCHA_CONFIG
  * answer. A send that fails gives its slot back (the next request tries again); a counter store that fails sends nothing
  * (better one missed email than one per request while the database is down too).
  */
-export async function alertOwner(kind: "open" | "config", env: Record<string, string | undefined> = process.env) {
+export async function alertOwner(kind: "open" | "down" | "config", env: Record<string, string | undefined> = process.env) {
   const slot = counterId("turnstile-alert", `${kind}:${new Date().toISOString().slice(0, 13)}`);
   let taken = false;
   try {
@@ -102,10 +102,12 @@ export async function alertOwner(kind: "open" | "config", env: Record<string, st
     taken = true;
     const to = parseEmailList(env.ADMIN_EMAILS);
     if (!to.valid || !to.emails.length) { console.error(`turnstile alert: ${kind} failed (no ADMIN_EMAILS)`); return; }
-    const subject = kind === "open" ? "Turnstile: log-in running without the bot check" : "Turnstile: configuration error";
-    const html = kind === "open"
-      ? "<p>Cloudflare Turnstile could not be reached, so log-in is letting people in without the bot check (at most 5 per address and 60 overall every 10 minutes). Sign-up and forgot-password are refused until it is back.</p><p>What to do: DECISIONS.md, section \"Turnstile\".</p>"
-      : "<p>Cloudflare Turnstile says our secret key is missing or wrong. Sign-up, log-in and forgot-password are refused until TURNSTILE_SECRET_KEY in Vercel matches the widget.</p><p>What to do: DECISIONS.md, section \"Turnstile\".</p>";
+    const subject = { open: "Turnstile: log-in running without the bot check", down: "Turnstile: Cloudflare cannot be reached", config: "Turnstile: configuration error" }[kind];
+    const html = {
+      open: "<p>Cloudflare Turnstile could not be reached, so log-in is letting people in without the bot check (at most 5 per address and 60 overall every 10 minutes). Sign-up and forgot-password are refused until it is back.</p>",
+      down: "<p>Cloudflare Turnstile could not be reached, so sign-up and forgot-password are refused until it is back. If log-in starts letting people in without the check, a separate email says so.</p>",
+      config: "<p>Cloudflare Turnstile says our secret key is missing or wrong. Sign-up, log-in and forgot-password are refused until TURNSTILE_SECRET_KEY in Vercel matches the widget.</p>",
+    }[kind] + "<p>What to do: DECISIONS.md, section \"Turnstile\".</p>";
     let sent = 0;
     for (const addr of to.emails) {
       try { await sendEmail(addr, subject, html, "other"); sent++; } catch { console.error(`turnstile alert: ${kind} failed for one address`); }
@@ -149,7 +151,7 @@ export async function turnstileGate(
   // Cloudflare cannot be reached: sign-up and reset wait for it; log-in goes on within two shared budgets
   if (action !== "login") {
     console.error(`turnstile unreachable: ${action} refused`);
-    deps.background(alertOwner("open", env));
+    deps.background(alertOwner("down", env));
     return UNAVAILABLE;
   }
   const mineId = counterId("turnstile-down", addressOf(req.headers));

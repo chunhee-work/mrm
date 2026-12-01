@@ -718,7 +718,7 @@ test("turnstile: signing up again with an unverified address still sends the res
   });
 });
 
-test("turnstile: Cloudflare down — sign-up and reset wait; log-in goes on within 5 per address and 60 overall per 10 minutes, with one alert", async () => {
+test("turnstile: Cloudflare down — sign-up and reset wait; log-in goes on within 5 per address and 60 overall per 10 minutes, with one alert of each kind", async () => {
   await withTurnstile("down", async () => {
     const before = mails.length;
     assert.equal((await tsHttp("/sign-up/email", { name: "X", email: `d${++n}@test.invalid`, password: PASSWORD }, "t")).code, "CAPTCHA_UNAVAILABLE");
@@ -733,7 +733,7 @@ test("turnstile: Cloudflare down — sign-up and reset wait; log-in goes on with
     const { counterId } = await import("./rate-limit");
     const [fresh] = await real.select({ value: schema.verification.value }).from(schema.verification).where(eq(schema.verification.id, counterId("turnstile-down", "192.0.2.99")));
     assert.equal(fresh?.value ?? "0", "0", "a try refused for the overall budget does not use up that address's own tries");
-    assert.deepEqual(mails.slice(before), [{ to: "owner@test.invalid", kind: "other" }], "one alert (from the first refused sign-up), not one per request");
+    assert.deepEqual(mails.slice(before), [{ to: "owner@test.invalid", kind: "other" }, { to: "owner@test.invalid", kind: "other" }], "two alerts (sign-up refused, log-in open), not one per request");
   });
 });
 
