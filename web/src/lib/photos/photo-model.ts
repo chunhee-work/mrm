@@ -53,7 +53,9 @@ export async function retryPhotoModel(caseId: string): Promise<boolean> {
  * moment (store.py), so a job that was stuck running cannot replace Claude's names later.
  */
 export async function chooseClaude(caseId: string): Promise<void> {
-  await db.execute(sql`UPDATE jobs SET state = 'cancelled' WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued'`);
+  // a job still marked running (its worker went silent) goes too: its writes are blocked anyway (store.py), and it must not turn the
+  // case back to "naming" when that worker beats again
+  await db.execute(sql`UPDATE jobs SET state = 'cancelled' WHERE case_id = ${caseId} AND step = 'photo_model' AND state IN ('queued', 'running')`);
   await db.execute(sql`UPDATE cases SET photos_claude_at = now() WHERE id = ${caseId}`);
 }
 
@@ -93,9 +95,9 @@ export async function photoModelStatus(c: CaseLike): Promise<ModelStatus | null>
   const state = modelState({ waiting, job, heartbeatAgeMs: hb, reading });
   const fallback = fallbackOf(row.fallback);
   // the line and the owner's email are for a model that did not run (failed, stuck, never queued), not for one photo a finished job
-  // could not name (the banner still offers Retry for it), nor after the user chose Claude
+  // could not name, a paused or cancelled job (the banner still offers Retry for those), nor after the user chose Claude
   const claude = row.claude === true;
-  if (state === "unavailable" && !claude && job?.state !== "done") {
+  if (state === "unavailable" && !claude && (!job || ["failed", "queued", "running"].includes(job.state))) {
     // after the response where there is one (the page's poll does not wait for the email); in a script, right away
     const p = noteUnavailable(c).catch((e) => console.error("photo model: note failed", c.id, (e as Error)?.name));
     try { after(p); } catch { await p; }
@@ -117,9 +119,12 @@ async function noteUnavailable(c: CaseLike): Promise<void> {
       -- a failed job already has the worker's "Photo model failed" line (the same words on the page): no second one
       INSERT INTO case_events (case_id, step, message)
       SELECT ${c.id}, 'photo_model', ${NOT_AVAILABLE} FROM mine WHERE mine.state <> 'failed'
+        AND NOT EXISTS (SELECT 1 FROM case_events e JOIN jobs jj ON jj.id = mine.id
+                        WHERE e.case_id = ${c.id} AND e.message = ${NOT_AVAILABLE} AND e.at >= jj.created_at)
       RETURNING id)
     SELECT id FROM mine`);
-  if (!rowsOf(r).length) {
+  const jobId = rowsOf<{ id: number }>(r)[0]?.id;
+  if (jobId == null) {
     // no job at all (its queue call failed): one line for the case, without an email
     await db.execute(sql`
       INSERT INTO case_events (case_id, step, message)
@@ -135,7 +140,13 @@ async function noteUnavailable(c: CaseLike): Promise<void> {
   const base = (process.env.BETTER_AUTH_URL ?? "").replace(/\/+$/, "");
   const link = base ? `${base}/cases/${encodeURIComponent(c.id)}` : "";
   const plate = (c.plate || "").replace(/[<>&"]/g, "");
-  await sendEmail(owner.email, `Photo model not available${plate ? `: ${plate}` : ""}`,
-    `<p>The on-site photo model could not name the photos of case ${plate || c.id}. Nothing was named by Claude.</p>` +
-    `<p>Open the case and press Retry.${link ? ` <a href="${link}">${link}</a>` : ""}</p>`, "other");
+  try {
+    await sendEmail(owner.email, `Photo model not available${plate ? `: ${plate}` : ""}`,
+      `<p>The on-site photo model could not name the photos of case ${plate || c.id}. Nothing was named by Claude.</p>` +
+      `<p>Open the case and press Retry.${link ? ` <a href="${link}">${link}</a>` : ""}</p>`, "other");
+  } catch (e) {
+    // not sent: the next look at the case tries the email again (the timeline line is not written twice: it checks for itself)
+    await db.execute(sql`UPDATE jobs SET noted_at = NULL WHERE id = ${jobId}`);
+    throw e;
+  }
 }
