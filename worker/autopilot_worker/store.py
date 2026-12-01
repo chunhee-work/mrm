@@ -450,10 +450,13 @@ class PgRepo:
                 "INSERT INTO case_events (case_id, step, message) SELECT %s, %s, %s WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + ")",
                 (job["case_id"], job["step"], row[:400], job["case_id"]) + final_args,
             ))
+        # a photo job queued before the user's Claude choice writes no name, so it does not say it named any (web chooseClaude)
+        claude_after = (" AND NOT (photos_claude_at IS NOT NULL AND photos_claude_at >= (SELECT created_at FROM jobs WHERE id = %s))", (job["id"],)) \
+            if job.get("step") == "photo_model" else ("", ())
         for row in event_rows(outcome.event or ""):  # a long event is cut into rows between its step lines (plan #178 §4), in order
             st.append((
-                "INSERT INTO case_events (case_id, step, message) SELECT %s, %s, %s WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + ")",
-                (job["case_id"], job["step"], row, job["case_id"]) + final_args,
+                "INSERT INTO case_events (case_id, step, message) SELECT %s, %s, %s WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + claude_after[0] + ")",
+                (job["case_id"], job["step"], row, job["case_id"]) + final_args + claude_after[1],
             ))
         if outcome.summary:  # the playbook 09 completion line: its own row, under the same final-state check as `event`
             st.append((
@@ -477,8 +480,10 @@ class PgRepo:
                 (job["case_id"], job["step"], outcome.stale_event[:400], job["case_id"]) + final_args,
             ))
         for step in outcome.enqueue:
+            # the photo model: one queued per case, and never while the user's "Name with Claude instead" stands (web chooseClaude)
+            pm = " AND photos_claude_at IS NULL AND NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = cases.id AND step = 'photo_model' AND state = 'queued')" if step == "photo_model" else ""
             st.append((
-                "INSERT INTO jobs (case_id, step, state) SELECT %s, %s, 'queued' WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + ")",
+                "INSERT INTO jobs (case_id, step, state) SELECT %s, %s, 'queued' WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + pm + ")",
                 (job["case_id"], step, job["case_id"]) + final_args,
             ))
         for row in outcome.photo_rows or []:
@@ -617,8 +622,9 @@ class PgRepo:
         if step == "photo_model":  # at most one queued per case: the website may have queued it a moment ago
             self.db.execute(
                 "INSERT INTO jobs (case_id, step, state) SELECT %s, 'photo_model', 'queued' "
-                "WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = %s AND step = 'photo_model' AND state = 'queued')",
-                (case_id, case_id),
+                "WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = %s AND step = 'photo_model' AND state = 'queued')"
+                " AND NOT EXISTS (SELECT 1 FROM cases WHERE id = %s AND photos_claude_at IS NOT NULL)",  # the user chose Claude
+                (case_id, case_id, case_id),
             )
             return
         self.db.execute("INSERT INTO jobs (case_id, step, state) VALUES (%s, %s, 'queued')", (case_id, step))

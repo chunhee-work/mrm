@@ -358,7 +358,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
     const r = await api("POST", `/api/cases/${cid}/photos/name`, { claude: true });
     // the banner goes only once the server took the choice; a failed request keeps Retry and this button on screen
     if (r.ok && r.body.by === "claude") setClaudeAsked((a) => ({ ...a, [cid]: true }));
-    else say(tRef.current("modelAskFailed"));
+    else if (!r.ok) say(tRef.current("modelAskFailed")); // the server said no (the organisation switched it off, or the model is back): the reload shows why
     await load(cid, true);
     setKick((k) => k + 1);
   }, [load, say]);
