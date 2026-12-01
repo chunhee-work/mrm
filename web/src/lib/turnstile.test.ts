@@ -3,7 +3,8 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { turnstileBuildProblem, turnstileState } from "../../turnstile-guard.mjs";
-import { TURNSTILE_ACTIONS, isTurnstilePath, widgetFailure } from "./turnstile-actions";
+import { TURNSTILE_ACTIONS, isSmokeAddress, isTurnstilePath, widgetFailure } from "./turnstile-actions";
+import { SMOKE_EMAIL } from "./admin/config";
 import { VERIFY_URL, forgetOutage, internalAuthCall, isInternalAuthCall, siteverify, turnstileGate, turnstileSiteKey } from "./turnstile";
 
 const REAL = { TURNSTILE_SECRET_KEY: "0x4AAAAAAArealsecret", NEXT_PUBLIC_TURNSTILE_SITE_KEY: "0x4AAAAAAArealsite", TURNSTILE_HOSTNAMES: "app.example.com, Example.com" };
@@ -212,7 +213,14 @@ test("the pages' policy lets Turnstile's script, frame and calls in, and nothing
 test("a widget error that a retry can fix asks for a retry; one it cannot fix says the check could not load", () => {
   assert.equal(widgetFailure(undefined), "load");
   for (const c of ["200500", "110500", "110510"]) assert.equal(widgetFailure(c), "load", c);
-  for (const c of ["110100", "110110", "110200", "110420", "400020"]) assert.equal(widgetFailure(c), "setup", c);
-  for (const c of ["300010", "300030", "600010", "102001", "104001", "106010", "110600", "110620", "200010", "200100"]) assert.equal(widgetFailure(c), "timeout", c);
+  for (const c of ["110100", "110110", "110200", "110420", "400020", "200100"]) assert.equal(widgetFailure(c), "setup", c);
+  for (const c of ["300010", "300030", "600010", "102001", "104001", "106010", "110600", "110620", "200010"]) assert.equal(widgetFailure(c), "timeout", c);
   assert.equal(widgetFailure("105001"), "load", "an old API use is not fixed by retrying");
+});
+
+test("the log-in page recognises the smoke account by its hash only (any case, spaces), and nobody else", async () => {
+  assert.equal(await isSmokeAddress(SMOKE_EMAIL), true);
+  assert.equal(await isSmokeAddress(`  ${SMOKE_EMAIL.toUpperCase()} `), true);
+  assert.equal(await isSmokeAddress("smoke-tester@autoclaim.invalid.evil"), false);
+  assert.equal(await isSmokeAddress("someone@example.com"), false);
 });

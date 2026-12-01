@@ -61,7 +61,8 @@ export async function siteverify(
       body: new URLSearchParams({ secret, response: token }), // no remoteip: we do not send the visitor's address
       signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
     });
-    if (r.status >= 500 || r.status === 408 || r.status === 429) throw new Error(`siteverify ${r.status}`);
+    if (r.status === 429) return "down"; // rate-limited: this request only; never remembered (junk tokens must not switch the check off for 30 s)
+    if (r.status >= 500 || r.status === 408) throw new Error(`siteverify ${r.status}`);
     // any other 4xx: our call was refused (a bad secret, a malformed request, an edge's error page), whatever its body says
     if (!r.ok) data = null;
     else {

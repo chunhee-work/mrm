@@ -24,15 +24,25 @@ export type WidgetFailure = "load" | "timeout" | "setup";
 
 /**
  * What a widget error means for the press (Turnstile's published codes). A challenge that failed, timed out, sent a bad
- * parameter or found the clock or cache off (300xxx, 600xxx, 102xxx-104xxx and 106xxx, 110600, 110620, 200010, 200100) can
- * pass on a retry: "timeout" (the page says try again). A key, domain or action problem (110000-110499, 400xxx) is ours:
- * "setup" (the page says the check could not load, without blaming the visitor's network). Everything else (its frame not
+ * parameter or found a stale cache (300xxx, 600xxx, 102xxx-104xxx and 106xxx, 110600, 110620, 200010) can pass on a
+ * retry: "timeout" (the page says try again). A key, domain or action problem (110000-110499, 400xxx) or a device clock
+ * that is off (200100) will not pass by retrying and is not the network: "setup" (the page says the check could not load). Everything else (its frame not
  * loading 200500, an unsupported browser 110500/110510, no code) will not pass here by retrying: "load" (the page names the
  * host to unblock; log-in lets the server decide).
  */
 export function widgetFailure(code: unknown): WidgetFailure {
   const c = String(code ?? "");
-  if (/^(10[2346]\d{3}|[36]\d{5})$/.test(c) || ["110600", "110620", "200010", "200100"].includes(c)) return "timeout";
-  if (/^(110[0-4]\d\d|400\d{3})$/.test(c)) return "setup";
+  if (/^(10[2346]\d{3}|[36]\d{5})$/.test(c) || ["110600", "110620", "200010"].includes(c)) return "timeout";
+  if (/^(110[0-4]\d\d|400\d{3})$/.test(c) || c === "200100") return "setup";
   return "load";
+}
+
+/** SHA-256 of the smoke account's address: the log-in page knows it skips the check without shipping the address itself. */
+export const SMOKE_EMAIL_SHA256 = "f7500ed2e513ffe01e17936554b6b52c783a5fd823d2c112e55b18ffcbf2e8bd";
+/** Whether `email` is the smoke account (browser side; false where the browser has no crypto.subtle). */
+export async function isSmokeAddress(email: string): Promise<boolean> {
+  try {
+    const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(email.trim().toLowerCase()));
+    return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, "0")).join("") === SMOKE_EMAIL_SHA256;
+  } catch { return false; }
 }

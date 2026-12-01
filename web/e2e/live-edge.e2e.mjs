@@ -22,7 +22,9 @@ async function step(name, fn) { try { await fn(); } catch (e) { res(name, false,
 
 // 1 login errors (non-existent email so the smoke account is never locked)
 await step("login wrong password", async () => { const c = await ctxOf(); const p = await c.newPage(); const e = watch(p);
-  await p.goto(BASE + "/login", { waitUntil: "networkidle" }); await p.fill("input[type=email]", "nobody-qc@autoclaim.invalid"); await p.fill("input[type=password]", "wrongpass123"); await p.click("button[type=submit]"); await p.waitForTimeout(3000);
+  // "load", not "networkidle": the Turnstile widget keeps a connection open; the answer waits for its (invisible) check
+  await p.goto(BASE + "/login", { waitUntil: "load" }); await p.fill("input[type=email]", "nobody-qc@autoclaim.invalid"); await p.fill("input[type=password]", "wrongpass123"); await p.click("button[type=submit]");
+  await p.waitForFunction(() => /wrong|salah|错误/i.test(document.querySelector("main")?.innerText ?? ""), null, { timeout: 20000 }).catch(() => {});
   const t = await p.innerText("main"); res("login wrong password", /wrong|salah|错误/i.test(t) && p.url().includes("/login") && !e.length, e.join("; ")); await p.screenshot({ path: `${SH}/login-wrong.png` }); await c.close(); });
 await step("login empty submit", async () => { const c = await ctxOf(); const p = await c.newPage(); const e = watch(p);
   await p.goto(BASE + "/login", { waitUntil: "networkidle" }); await p.click("button[type=submit]"); await p.waitForTimeout(1000);

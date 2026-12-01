@@ -99,10 +99,14 @@ export function useTurnstile(action: TurnstileAction) {
     if (!siteKey || !el || widget.current) return;
     const mine = run.current;
     failed.current = null;
+    let ts: TurnstileApi;
+    try { ts = await loadScript(); } catch {
+      if (run.current === mine) { failed.current = "load"; notify(); }
+      return;
+    }
+    if (!alive.current || run.current !== mine || box.current !== el || widget.current) return;
     try {
-      const ts = await loadScript();
-      if (!alive.current || run.current !== mine || box.current !== el || widget.current) return;
-      widget.current = ts.render(el, {
+      const id = ts.render(el, {
         sitekey: siteKey,
         action,
         theme: "light", // the auth pages are always light (auth-layout)
@@ -121,8 +125,11 @@ export function useTurnstile(action: TurnstileAction) {
           return true; // handled here: Cloudflare does not log it again
         },
       });
+      // a callback can fail the widget before render() even returns its id: then it goes at once, and the next press redraws it
+      if (failed.current) { try { ts.remove(id); } catch { /* already gone */ } } else widget.current = id;
     } catch {
-      if (run.current === mine) { failed.current = "load"; notify(); }
+      failed.current = "setup"; // render() itself refused our options (a key or parameter of ours, not the visitor's network)
+      notify();
     }
   }, [siteKey, action, lang, el]);
 
