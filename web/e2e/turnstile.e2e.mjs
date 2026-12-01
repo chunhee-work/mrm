@@ -127,18 +127,6 @@ if (SCENARIO === "pass") {
     await page.click("button[type=submit]");
     await page.waitForURL("**/dashboard", { timeout: 20000 });
   });
-  await step("retry after a blocked script works without a page reload", async (page, ctx, T) => {
-    await ctx.route(/challenges\.cloudflare\.com/, (r) => r.abort());
-    await page.goto(`${BASE}/forgot-password`, { waitUntil: "load" });
-    await page.fill("#email", `nobody-${stamp}@example.test`);
-    await page.click("button[type=submit]");
-    await page.waitForSelector(`text=${T.blocked}`, { timeout: 15000 });
-    await ctx.unroute(/challenges\.cloudflare\.com/);
-    await page.click("button[type=submit]");
-    await page.waitForTimeout(4000);
-    const t = await page.innerText("main");
-    assert.ok(T.sent.test(t), `sent on the second press: ${t.slice(0, 200)}`);
-  });
 }
 
 if (SCENARIO === "interactive") {
@@ -187,6 +175,17 @@ if (SCENARIO === "spent") {
 }
 
 if (SCENARIO === "browserblock") {
+  await step("retry after a blocked script: the next press loads the widget again without a page reload", async (page, ctx, T) => {
+    await ctx.route(/challenges\.cloudflare\.com/, (r) => r.abort());
+    await page.goto(`${BASE}/forgot-password`, { waitUntil: "load" });
+    await page.fill("#email", `nobody-${stamp}@example.test`);
+    await page.click("button[type=submit]");
+    await page.waitForSelector(`text=${T.blocked}`, { timeout: 15000 });
+    await ctx.unroute(/challenges\.cloudflare\.com/);
+    await page.click("button[type=submit]");
+    await page.waitForSelector(`text=${T.failed}`, { timeout: 20000 }); // a real token this time; this case's secret refuses it
+    assert.equal(await widgets(page), 1, "the widget is back");
+  });
   for (const p of ["/signup", "/forgot-password"]) await step(`browser cannot reach Cloudflare: ${p} names the blocked host`, async (page, _c, T) => {
     await page.goto(`${BASE}${p}`, { waitUntil: "load" });
     if (p === "/signup") await fillSignup(page, `ts-bb-${stamp}@example.test`); else await page.fill("#email", `nobody-${stamp}@example.test`);
@@ -223,12 +222,11 @@ if (SCENARIO === "outage") {
     await page.click("button[type=submit]");
     await page.waitForURL("**/dashboard", { timeout: 30000 });
   }, { block: true });
-  for (const p of ["/signup", "/forgot-password"]) await step(`full outage: ${p} says the check could not load`, async (page, _c, T) => {
-    // the widget cannot load in this browser, so the page names the host it could not reach
+  for (const p of ["/signup", "/forgot-password"]) await step(`full outage: ${p} says the check could not load (the server says Cloudflare is down)`, async (page, _c, T) => {
     await page.goto(`${BASE}${p}`, { waitUntil: "load" });
     if (p === "/signup") await fillSignup(page, `ts-out-${stamp}@example.test`); else await page.fill("#email", `nobody-${stamp}@example.test`);
     await page.click("button[type=submit]");
-    await page.waitForSelector(`text=${T.blocked}`, { timeout: 20000 });
+    await page.waitForSelector(`text=${T.down}`, { timeout: 20000 });
   }, { block: true });
 }
 

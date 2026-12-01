@@ -4,6 +4,7 @@ import Link from "next/link";
 import { authClient } from "@/lib/auth-client";
 import { authProblem, badAddress } from "@/lib/auth-problem";
 import { useTurnstile } from "@/components/auth/turnstile";
+import { CAPTCHA_HEADER, UNAVAILABLE_TOKEN } from "@/lib/turnstile-actions";
 import { useT } from "@/components/lang-provider";
 import { Field, FieldError, IconEnvelope, SheetBody, SheetFoot, SubmitButton, TextLink, Title } from "@/components/auth/parts";
 
@@ -24,15 +25,19 @@ export default function Forgot() {
     const email = emailEl.value.trim();
     if (!email || !emailEl.validity.valid) { setBad(true); emailEl.focus(); return; }
     setBusy(true); setFail(null);
-    const got = await check.getToken(); // the bot check (Cloudflare Turnstile); no token, no request
-    if ("fail" in got) { setFail(got.fail === "load" ? "checkBlocked" : got.fail === "setup" ? "checkDown" : got.fail === "clock" ? "checkClock" : "checkFailed"); check.reset(); setBusy(false); return; }
+    const got = await check.getToken(); // the bot check (Cloudflare Turnstile)
+    if ("fail" in got && got.fail !== "load") { setFail(got.fail === "setup" ? "checkDown" : got.fail === "clock" ? "checkClock" : "checkFailed"); setBusy(false); return; }
+    // the widget could not load: ask the server anyway with "unavailable" (never let through): it says whether Cloudflare
+    // itself is down (and tells the owner) or only this browser cannot reach it
+    const blocked = "fail" in got;
+    const headers = "fail" in got ? { [CAPTCHA_HEADER]: UNAVAILABLE_TOKEN } : got.headers;
     // "Sent" only when the server took the request: refused for too many tries, offline or a server fault, nothing was sent.
     let why: typeof fail | "email" = null;
     try {
-      const { error } = await authClient.requestPasswordReset({ email, redirectTo: "/reset-password", fetchOptions: { headers: got.headers } });
+      const { error } = await authClient.requestPasswordReset({ email, redirectTo: "/reset-password", fetchOptions: { headers } });
       const p = error ? authProblem(error) : null;
       // the browser lets some addresses through that the server calls malformed (no dot after the @): trying again never helps
-      if (error) why = error.status === 429 ? "tooMany" : badAddress(error) ? "email" : p === "checkFailed" || p === "checkDown" ? p : "failed";
+      if (error) why = error.status === 429 ? "tooMany" : badAddress(error) ? "email" : p === "checkFailed" ? (blocked ? "checkBlocked" : p) : p === "checkDown" ? p : "failed";
     } catch {
       why = "offline";
     }

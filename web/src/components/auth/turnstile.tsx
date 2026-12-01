@@ -27,12 +27,13 @@ export function TurnstileProvider({ siteKey, children }: { siteKey: string | nul
 // away so the next press adds a fresh one. A press waits at most TOKEN_WAIT_MS (a connection that hangs fires neither load
 // nor error); a still-downloading tag stays, so a slow download that lands later is used instead of a second copy.
 let tag: HTMLScriptElement | null = null;
+let stalls = 0; // presses that timed out on the current tag: after two, it is taken away and the next press downloads again
 let loading: Promise<TurnstileApi> | null = null;
 function addTag(): HTMLScriptElement {
   const t = document.createElement("script");
   t.src = SCRIPT;
   t.async = true;
-  const drop = () => { t.remove(); if (tag === t) tag = null; };
+  const drop = () => { t.remove(); if (tag === t) { tag = null; stalls = 0; } };
   t.addEventListener("error", drop);
   t.addEventListener("load", () => { if (!window.turnstile) drop(); });
   document.head.appendChild(t);
@@ -48,9 +49,12 @@ function loadScript(): Promise<TurnstileApi> {
       t.removeEventListener("load", done);
       t.removeEventListener("error", done);
       loading = null;
-      if (window.turnstile) resolve(window.turnstile); else reject(new Error("turnstile script"));
+      if (window.turnstile) { stalls = 0; resolve(window.turnstile); return; }
+      if (timedOut && tag === t && ++stalls >= 2) { t.remove(); tag = null; stalls = 0; } // a download stuck that long is not coming
+      reject(new Error("turnstile script"));
     };
-    const timer = setTimeout(done, TOKEN_WAIT_MS);
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; done(); }, TOKEN_WAIT_MS);
     t.addEventListener("load", done);
     t.addEventListener("error", done);
   });
@@ -160,7 +164,7 @@ export function useTurnstile(action: TurnstileAction) {
       if (failed.current) return { fail: failed.current };
       if (waited >= TOKEN_WAIT_MS || asked >= ASK_WAIT_MS) return { fail: "timeout" };
       await new Promise<void>((r) => { wake.current = r; setTimeout(() => { if (wake.current === r) wake.current = null; r(); }, 250); });
-      if (asking.current) asked += 250; else waited += 250;
+      if (asking.current) { asked += 250; waited = 0; } else waited += 250; // after the checkbox, the token gets a fresh 8 s
     }
     handed.current = true;
     return { headers: { [CAPTCHA_HEADER]: token.current } };

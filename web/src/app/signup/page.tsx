@@ -4,6 +4,7 @@ import { authProblem, badAddress } from "@/lib/auth-problem";
 import Link from "next/link";
 import { authClient } from "@/lib/auth-client";
 import { useTurnstile } from "@/components/auth/turnstile";
+import { CAPTCHA_HEADER, UNAVAILABLE_TOKEN } from "@/lib/turnstile-actions";
 import { useT } from "@/components/lang-provider";
 import { MAX_PASSWORD, MIN_PASSWORD } from "@/lib/i18n";
 import { nameFromEmail } from "@/lib/account-name";
@@ -41,14 +42,18 @@ export default function Signup() {
     const first = (["email", "password", "confirm", "agree"] as const).find((k) => bad[k]);
     if (first) { el(first).focus(); return; }
     setBusy(true);
-    const got = await check.getToken(); // the bot check (Cloudflare Turnstile); no token, no request
-    if ("fail" in got) { setErrors({ form: got.fail === "load" ? "checkBlocked" : got.fail === "setup" ? "checkDown" : got.fail === "clock" ? "checkClock" : "checkFailed" }); check.reset(); setBusy(false); return; }
+    const got = await check.getToken(); // the bot check (Cloudflare Turnstile)
+    if ("fail" in got && got.fail !== "load") { setErrors({ form: got.fail === "setup" ? "checkDown" : got.fail === "clock" ? "checkClock" : "checkFailed" }); setBusy(false); return; }
+    // the widget could not load: ask the server anyway with "unavailable" (never let through): it says whether Cloudflare
+    // itself is down (and tells the owner) or only this browser cannot reach it
+    const blocked = "fail" in got;
+    const headers = "fail" in got ? { [CAPTCHA_HEADER]: UNAVAILABLE_TOKEN } : got.headers;
     try {
-      const { error } = await authClient.signUp.email({ name, email, password, callbackURL: "/login?verified=1", fetchOptions: { headers: got.headers } });
+      const { error } = await authClient.signUp.email({ name, email, password, callbackURL: "/login?verified=1", fetchOptions: { headers } });
       const why = error ? authProblem(error) : null;
       // an address the browser lets through and the server calls malformed ("ahmad@gmail"): said on the email box, like an empty one
       if (error && badAddress(error)) { setErrors({ email: true }); el("email").focus(); }
-      else if (why === "checkFailed" || why === "checkDown") setErrors({ form: why });
+      else if (why === "checkFailed" || why === "checkDown") setErrors({ form: why === "checkFailed" && blocked ? "checkBlocked" : why });
       else if (error) setErrors({ form: error.status === 429 ? "tooMany" : error.status ? "fail" : "offline" });
       else { setDoneFor(email); setBusy(false); return; }
     } catch {
