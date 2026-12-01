@@ -123,7 +123,7 @@ export function useTurnstile(action: TurnstileAction) {
         "before-interactive-callback": () => { asking.current = true; setInteractive(true); },
         "after-interactive-callback": () => { asking.current = false; setInteractive(false); },
         "timeout-callback": () => giveUp("timeout"), // the checkbox was not answered in time
-        "unsupported-callback": () => giveUp("setup"), // this browser cannot run the check: not a network block
+        "unsupported-callback": () => giveUp("browser"), // this browser cannot run the check: not a network block
         "error-callback": (code?: string) => {
           giveUp(widgetFailure(code));
           return true; // handled here: Cloudflare does not log it again

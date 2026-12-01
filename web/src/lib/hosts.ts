@@ -37,7 +37,7 @@ const CHECKED_PAGE = /^\/(login|signup|forgot-password)$/;
 export function turnstileHostRedirect(
   host: string | null | undefined, path: string, search = "",
   hostnames: string | undefined = process.env.TURNSTILE_HOSTNAMES, authUrl: string | undefined = process.env.BETTER_AUTH_URL,
-  on: boolean = turnstileState(process.env).on,
+  on: boolean = turnstileState(process.env).on && !turnstileState(process.env).test, // test keys load on any host
 ): string | null {
   if (!CHECKED_PAGE.test(path)) return null;
   if (!on) return null; // the check is off: no widget, nothing to send elsewhere for

@@ -11,7 +11,7 @@ import { nameFromEmail } from "@/lib/account-name";
 import PasswordField from "@/components/auth/password-field";
 import { Field, FieldError, IconEnvelope, SheetBody, SheetFoot, SubmitButton, TextLink, Title } from "@/components/auth/parts";
 
-type Errors = { email?: boolean; password?: boolean | "long"; confirm?: boolean; agree?: boolean; form?: "fail" | "offline" | "tooMany" | "checkFailed" | "checkDown" | "checkBlocked" | "checkClock" };
+type Errors = { email?: boolean; password?: boolean | "long"; confirm?: boolean; agree?: boolean; form?: "fail" | "offline" | "tooMany" | "checkFailed" | "checkDown" | "checkBlocked" | "checkClock" | "checkBrowser" };
 
 export default function Signup() {
   const { t } = useT();
@@ -43,7 +43,7 @@ export default function Signup() {
     if (first) { el(first).focus(); return; }
     setBusy(true);
     const got = await check.getToken(); // the bot check (Cloudflare Turnstile)
-    if ("fail" in got && got.fail !== "load") { setErrors({ form: got.fail === "setup" ? "checkDown" : got.fail === "clock" ? "checkClock" : "checkFailed" }); setBusy(false); return; }
+    if ("fail" in got && got.fail !== "load") { setErrors({ form: got.fail === "setup" ? "checkDown" : got.fail === "clock" ? "checkClock" : got.fail === "browser" ? "checkBrowser" : "checkFailed" }); setBusy(false); return; }
     // the widget could not load: ask the server anyway with "unavailable" (never let through): it says whether Cloudflare
     // itself is down (and tells the owner) or only this browser cannot reach it
     const blocked = "fail" in got;
@@ -138,7 +138,7 @@ export default function Signup() {
         </div>
 
         <div className="mt-6">
-          {errors.form && <div className="mb-4"><FieldError>{t(errors.form === "fail" ? "signup.fail" : errors.form === "tooMany" ? "auth.tooMany" : errors.form === "checkFailed" ? "auth.checkFailed" : errors.form === "checkDown" ? "auth.checkDown" : errors.form === "checkBlocked" ? "auth.checkBlocked" : errors.form === "checkClock" ? "auth.checkClock" : "login.offline")}</FieldError></div>}
+          {errors.form && <div className="mb-4"><FieldError>{t(errors.form === "fail" ? "signup.fail" : errors.form === "tooMany" ? "auth.tooMany" : errors.form === "checkFailed" ? "auth.checkFailed" : errors.form === "checkDown" ? "auth.checkDown" : errors.form === "checkBlocked" ? "auth.checkBlocked" : errors.form === "checkClock" ? "auth.checkClock" : errors.form === "checkBrowser" ? "auth.checkBrowser" : "login.offline")}</FieldError></div>}
           {check.slot}
           <SubmitButton busy={busy}>{t("signup.submit")}</SubmitButton>
         </div>

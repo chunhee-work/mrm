@@ -228,7 +228,8 @@ test("the pages' policy lets Turnstile's script, frame and calls in, and nothing
 test("a widget error that a retry can fix asks for a retry; one it cannot fix says the check could not load", () => {
   assert.equal(widgetFailure(undefined), "load");
   for (const c of ["200500", undefined]) assert.equal(widgetFailure(c), "load", String(c));
-  for (const c of ["110500", "110510"]) assert.equal(widgetFailure(c), "setup", c);
+  for (const c of ["110500", "110510"]) assert.equal(widgetFailure(c), "browser", c);
+  for (const c of ["110601", "110622"]) assert.equal(widgetFailure(c), "timeout", c);
   assert.equal(widgetFailure("100001"), "timeout", "a start-up hiccup can pass on a retry");
   for (const c of ["110100", "110110", "110200", "110420", "400020", "105001"]) assert.equal(widgetFailure(c), "setup", c);
   assert.equal(widgetFailure("200100"), "clock");

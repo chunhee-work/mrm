@@ -14,7 +14,7 @@ export default function Forgot() {
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [bad, setBad] = useState(false);
-  const [fail, setFail] = useState<null | "tooMany" | "offline" | "failed" | "checkFailed" | "checkDown" | "checkBlocked" | "checkClock">(null); // the request itself did not get through
+  const [fail, setFail] = useState<null | "tooMany" | "offline" | "failed" | "checkFailed" | "checkDown" | "checkBlocked" | "checkClock" | "checkBrowser">(null); // the request itself did not get through
   const sentTitle = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (sent) sentTitle.current?.focus(); }, [sent]);
 
@@ -26,7 +26,7 @@ export default function Forgot() {
     if (!email || !emailEl.validity.valid) { setBad(true); emailEl.focus(); return; }
     setBusy(true); setFail(null);
     const got = await check.getToken(); // the bot check (Cloudflare Turnstile)
-    if ("fail" in got && got.fail !== "load") { setFail(got.fail === "setup" ? "checkDown" : got.fail === "clock" ? "checkClock" : "checkFailed"); setBusy(false); return; }
+    if ("fail" in got && got.fail !== "load") { setFail(got.fail === "setup" ? "checkDown" : got.fail === "clock" ? "checkClock" : got.fail === "browser" ? "checkBrowser" : "checkFailed"); setBusy(false); return; }
     // the widget could not load: ask the server anyway with "unavailable" (never let through): it says whether Cloudflare
     // itself is down (and tells the owner) or only this browser cannot reach it
     const blocked = "fail" in got;
@@ -70,7 +70,7 @@ export default function Forgot() {
           error={bad ? t("login.needEmail") : undefined}
         />
         <div className="mt-6">
-          {fail && <div className="mb-4"><FieldError>{t(fail === "tooMany" ? "auth.tooMany" : fail === "offline" ? "login.offline" : fail === "checkFailed" ? "auth.checkFailed" : fail === "checkDown" ? "auth.checkDown" : fail === "checkBlocked" ? "auth.checkBlocked" : fail === "checkClock" ? "auth.checkClock" : "auth.notSent")}</FieldError></div>}
+          {fail && <div className="mb-4"><FieldError>{t(fail === "tooMany" ? "auth.tooMany" : fail === "offline" ? "login.offline" : fail === "checkFailed" ? "auth.checkFailed" : fail === "checkDown" ? "auth.checkDown" : fail === "checkBlocked" ? "auth.checkBlocked" : fail === "checkClock" ? "auth.checkClock" : fail === "checkBrowser" ? "auth.checkBrowser" : "auth.notSent")}</FieldError></div>}
           {check.slot}
           <SubmitButton busy={busy}>{t("forgot.submit")}</SubmitButton>
         </div>

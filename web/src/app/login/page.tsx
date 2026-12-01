@@ -9,7 +9,7 @@ import { useT } from "@/components/lang-provider";
 import PasswordField from "@/components/auth/password-field";
 import { Field, FieldError, IconTick, SheetBody, SheetFoot, Spinner, SubmitButton, TextLink, Title } from "@/components/auth/parts";
 
-type Problem = null | "email" | "password" | "bad" | "unverified" | "offline" | "tooMany" | "failed" | "checkFailed" | "checkDown" | "checkBlocked" | "checkClock";
+type Problem = null | "email" | "password" | "bad" | "unverified" | "offline" | "tooMany" | "failed" | "checkFailed" | "checkDown" | "checkBlocked" | "checkClock" | "checkBrowser";
 
 export default function Login() {
   const { t, lang } = useT();
@@ -42,6 +42,7 @@ export default function Login() {
     // log-in go on only while Cloudflare itself cannot be reached (its fail-open budgets); otherwise it is refused as usual.
     // the smoke account skips the check on the server (plan point 8), so its log-in does not wait for a token either
     const got = (await isSmokeAddress(mail)) ? { headers: {} } : await check.getToken();
+    if ("fail" in got && got.fail === "browser") { setProblem("checkBrowser"); setBusy(false); return; } // this browser cannot run the check at all
     if ("fail" in got && got.fail === "clock") { setProblem("checkClock"); setBusy(false); return; } // a wrong device clock: no retry helps until it is fixed
     if ("fail" in got && got.fail === "setup") { setProblem("checkDown"); setBusy(false); return; } // our widget setup: Cloudflare would refuse "unavailable" too
     const blocked = "fail" in got && got.fail === "load"; // the widget could not load here (as opposed to a challenge that did not pass)
@@ -104,8 +105,8 @@ export default function Login() {
         {problem === "offline" && <div className="mb-4"><FieldError>{t("login.offline")}</FieldError></div>}
         {problem === "tooMany" && <div className="mb-4"><FieldError>{t("auth.tooMany")}</FieldError></div>}
         {problem === "failed" && <div className="mb-4"><FieldError>{t("w.err")}</FieldError></div>}
-        {(problem === "checkFailed" || problem === "checkDown" || problem === "checkBlocked" || problem === "checkClock") && (
-          <div className="mb-4"><FieldError>{t(problem === "checkFailed" ? "auth.checkFailed" : problem === "checkDown" ? "auth.checkDown" : problem === "checkClock" ? "auth.checkClock" : "auth.checkBlocked")}</FieldError></div>
+        {(problem === "checkFailed" || problem === "checkDown" || problem === "checkBlocked" || problem === "checkClock" || problem === "checkBrowser") && (
+          <div className="mb-4"><FieldError>{t(problem === "checkFailed" ? "auth.checkFailed" : problem === "checkDown" ? "auth.checkDown" : problem === "checkClock" ? "auth.checkClock" : problem === "checkBrowser" ? "auth.checkBrowser" : "auth.checkBlocked")}</FieldError></div>
         )}
         {problem === "unverified" && (
           <div className="mb-4">
