@@ -104,8 +104,9 @@ export async function photoModelStatus(c: CaseLike): Promise<ModelStatus | null>
   // after the Claude choice the model's old job says nothing about who names the photos: Claude does (namingOwner)
   if (row.claude === true && job && (job.state === "queued" || job.state === "running")) job = { state: "cancelled", ageMs: job.ageMs };
   const hb = row.hb == null ? null : Number(row.hb);
-  // a finished run left a few photos it could not name (and none waits for a run): those are named by hand, the model is fine
-  const state = job?.state === "done" && Number(row.pending ?? 0) === 0 && waiting > 0 ? "idle" : modelState({ waiting, job, heartbeatAgeMs: hb, reading });
+  // a finished run that left photos without a name stays "unavailable" for those photos (Retry, and Claude where allowed), without an
+  // email (below); the banner speaks of "these photos"
+  const state = modelState({ waiting, job, heartbeatAgeMs: hb, reading });
   const fallback = fallbackOf(row.fallback);
   // the line and the owner's email are for a model that did not run (failed, stuck, never queued), not for one photo a finished job
   // could not name, a paused or cancelled job (the banner still offers Retry for those), nor after the user chose Claude

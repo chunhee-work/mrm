@@ -247,7 +247,7 @@ class PgRepo:
             -- and the write would land (after 完成 only a photo the adjuster renamed), so the timeline line is true
             SELECT p.id, p.src_name, p.blob_path, p.orig_n,
                    p.named_by IS DISTINCT FROM 'dinov2' AND (p.final_name IS NOT NULL OR c.photos_done_at IS NULL),
-                   p.final_name IS NULL
+                   p.final_name IS NULL AND p.name_state <> 'named'
             FROM case_photos p JOIN cases c ON c.id = p.case_id
             WHERE p.case_id = %s
             ORDER BY p.orig_n, p.id
@@ -270,7 +270,7 @@ class PgRepo:
             "merimen_caseid": c[6], "car_model": c[7], "file_count": c[8], "photo_count": c[9],
             "created_by": c[10], "merimen_extid": c[11],
             "photos": [{"id": p[0], "src_name": p[1], "file": p[1], "blob_path": p[2], "orig_n": p[3], "needs": bool(p[4]),
-                        "unnamed": bool(p[5]) if len(p) > 5 else True} for p in photos],
+                        "unnamed": bool(p[5]) if len(p) > 5 else True} for p in photos],  # no name of any kind yet
             "files": [{"id": f[0], "kind": f[1], "url": f[2], "name": f[3]} for f in files],
             # the whole desk in order (photo step of Phase A/B), the parts with no photo, the fingerprint taken at 完成, and the list Phase A uploaded
             "desk": [{"id": d[0], "src_name": d[1], "final_name": d[2], "model_name": d[3], "content_hash": d[4], "blob_path": d[5]} for d in desk],
@@ -610,8 +610,12 @@ class PgRepo:
             by_case.setdefault(case_id, []).append({"step": step, "state": state, "created_epoch": float(created) if created is not None else None})
         # photos still without a name (never named, or the website reset them for the model): the photo model's follow-up
         waiting = dict(self.db.execute(
-            "SELECT case_id, count(*)::int FROM case_photos WHERE final_name IS NULL AND name_state IN ('pending', 'failed') "
-            "AND case_id IN (SELECT id FROM cases WHERE status IN ('phase_a', 'waiting_user', 'phase_b') AND deleted_at IS NULL) GROUP BY case_id"
+            "SELECT case_id, count(*)::int FROM case_photos p WHERE final_name IS NULL AND name_state IN ('pending', 'failed') "
+            "AND case_id IN (SELECT id FROM cases WHERE status IN ('phase_a', 'waiting_user', 'phase_b') AND deleted_at IS NULL) "
+            # not a case Claude is naming on the website right now (a website with PHOTO_WORKER off, or the user's Claude choice)
+            "AND NOT EXISTS (SELECT 1 FROM case_photos q WHERE q.case_id = p.case_id AND (q.name_state = 'running' "
+            "  OR (q.named_by = 'claude' AND q.named_at > now() - interval '30 minutes'))) "
+            "GROUP BY case_id"
         ) or [])
         return [
             ({"id": c[0], "org_id": c[1], "status": c[2], "photos_done_at": c[3].isoformat() if c[3] else None, "merimen_caseid": c[4],
