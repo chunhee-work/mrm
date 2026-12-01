@@ -10,7 +10,6 @@ import { deletePhoto, photoExists } from "./store";
 import { applyCaseRules, arrangeOpening, sameOrder } from "./order-rules";
 import { snapshotOf } from "./snapshot";
 import { notDeleted } from "@/lib/case-delete";
-import { confirmOnDone } from "@/lib/ext/workshops";
 
 // Database side of the photo naming desk (plan #9). Every function takes a case that the caller already
 // checked against the signed-in member's organisation (see caseInOrg), so nothing here trusts an id from the client.
@@ -221,8 +220,6 @@ export async function setDone(c: CaseRow, done: unknown): Promise<Result> {
     if (now !== seen) { await clearDone(c.id); continue; }
     // The learning rows are extra: the worker writes the same rows when Phase B runs, so a failure here must not undo a 完成 that went through.
     await recordLearning(c.id, c.orgId).catch((e) => console.error(logLine("photos.learning", { caseId: c.id }, e)));
-    // 完成 is also the workshop's Confirm (owner 2026-12-01). A failure here keeps 完成: the line then shows its own Confirm button.
-    await confirmOnDone(c.id).catch((e) => console.error(logLine("photos.workshop", { caseId: c.id }, e)));
     return ok({ done: true, status: after.status });
   }
   // changed three times in a row: the page says it could not save, shows the latest, and 完成 is pressed again

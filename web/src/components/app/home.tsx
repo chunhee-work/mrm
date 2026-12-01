@@ -20,7 +20,7 @@ import { DESK_WAITS, systemBusy } from "@/lib/case-steps";
 import ProfileCard, { useServerCred, type Cred } from "./profile-card";
 import NewCasePick from "./new-case-pick";
 import NewCaseForm from "@/app/cases/new/form";
-import { WorkshopChoice, useDoneWorkshop, type WorkshopOpt, type WorkshopState } from "./workshop-picker";
+import { WorkshopChoice, type WorkshopOpt, type WorkshopState } from "./workshop-picker";
 import CaseFiles, { type CaseFile } from "./case-files";
 import LoginAlert from "./login-alert";
 import MerimenBusy from "./merimen-busy";
@@ -119,9 +119,8 @@ function useAct() {
     }
     // the worker stopped on the case: nothing moves until this is dealt with, so it comes before the photos
     if (r.stop && (r.stop.retry || r.stop.field)) return { kind: "stop", say: t(stopSay(r.stop)), stop: r.stop };
-    // owner 2026-12-01: 完成 on the photo names is the workshop's Confirm. Only a case past 完成 whose workshop is still open
-    // (pressed before that rule, or its workshop was removed since) asks for it on its own
-    if (r.wsAsk && b === "active") return { kind: "here", say: t("tray.act.ws"), tone: "amber", icon: "tick" };
+    // the workshop first: Phase A (made in Merimen while the photos are named) waits for this Confirm (owner 2026-11-29)
+    if (r.wsAsk && (b === "photos" || b === "active")) return { kind: "here", say: t("tray.act.ws"), tone: "amber", icon: "tick" };
     if (b === "photos") {
       if (!r.deskTotal || r.deskConfirm) return { kind: "here", say: r.deskTotal ? t("tray.act.photosN", { n: String(r.deskConfirm) }) : t("tray.act.addPhotos"), tone: "amber", icon: "photo" };
       return { kind: "here", say: t("tray.act.press"), tone: "amber", icon: "tick" };
@@ -291,23 +290,20 @@ function DeskWindow({ title, onClose, children }: { title: string; onClose: () =
  * Its life does not depend on what the line shows: naming again (a photo added, a name changed) can turn the line into one with
  * a job, and the window must stay open while the user names.
  */
-function LineDesk({ r, orgId, onDesk, relist, onClose, workshops }: { r: CaseRow; orgId: string; onDesk: (on: boolean) => void; relist: () => void; onClose: () => void; workshops: WorkshopOpt[] }) {
+function LineDesk({ r, orgId, onDesk, relist, onClose }: { r: CaseRow; orgId: string; onDesk: (on: boolean) => void; relist: () => void; onClose: () => void }) {
   const { t } = useT();
   const [files, setFiles] = useState<CaseFile[]>([]);
-  const [ws, setWs] = useState<WorkshopState | null>(null);
-  const [wsTick, setWsTick] = useState(0);
   useEffect(() => {
     let live = true;
-    fetch(`/api/cases/${r.id}/brief`, { cache: "no-store" }).then((x) => (x.ok ? x.json() : null)).then((j: { files?: CaseFile[]; workshop?: WorkshopState | null } | null) => { if (live && j?.files) setFiles(j.files); if (live && j) setWs(j.workshop ?? null); }, () => {});
+    fetch(`/api/cases/${r.id}/brief`, { cache: "no-store" }).then((x) => (x.ok ? x.json() : null)).then((j: { files?: CaseFile[] } | null) => { if (live && j?.files) setFiles(j.files); }, () => {});
     return () => { live = false; };
-  }, [r.id, wsTick]);
-  const doneWs = useDoneWorkshop({ caseId: r.id, workshops, state: ws, onSaved: () => { setWsTick((n) => n + 1); relist(); } });
+  }, [r.id]);
   // while the window is open a dropped file goes to the desk and does not start a new case
   useEffect(() => { onDesk(true); return () => onDesk(false); }, [onDesk]);
   const plate = r.plate || t("dash.noPlate");
   return (
     <DeskWindow title={t("desk.window", { plate })} onClose={onClose}>
-      <NamingDesk orgId={orgId} initialId={r.id} embedded doneWs={doneWs} barExtra={files.length > 0 ? <CaseFiles caseId={r.id} files={files} look="chip" testid="desk-files" /> : undefined} onDone={relist}
+      <NamingDesk orgId={orgId} initialId={r.id} embedded barExtra={files.length > 0 ? <CaseFiles caseId={r.id} files={files} look="chip" testid="desk-files" /> : undefined} onDone={relist}
         tabs={[{ id: r.id, plate, carModel: r.carModel, done: !!r.photosDone, photos: r.deskTotal ?? 0, at: r.createdAt ?? "", dup: false, edited: 0 }]} />
     </DeskWindow>
   );
@@ -337,26 +333,22 @@ function More({ r, orgId, onDesk, workshops, ctl }: { r: CaseRow; orgId: string;
   // 完成 button turns green with a tick, as on the desk page); the line keeps a "Photo names" card to open it again.
   // It waits only while documents are being read or one is missing.
   const hasDesk = (r.deskTotal ?? 0) > 0;
-  // owner 2026-12-01: the workshop no longer waits for a Confirm before the names: the desk opens as for any case at step 2
-  const [deskOpen, setDeskOpen] = useState(bucketOf(r) === "photos" && !r.stop);
+  // not while the workshop still waits for its Confirm: the line was opened for that, and the desk window would cover it
+  const [deskOpen, setDeskOpen] = useState(bucketOf(r) === "photos" && !r.wsAsk && !r.stop);
   // 完成 pressed in the desk: its message, read out below and shown on the card
   const [finished, setFinished] = useState("");
   const bucket = bucketOf(r);
   const stopped = !!r.stop; // the stop comes first: the desk does not open over it by itself
-  useEffect(() => { if (bucket === "photos" && !stopped) setDeskOpen(true); else if (DESK_WAITS.includes(r.status)) setDeskOpen(false); }, [bucket, r.status, stopped]);
+  useEffect(() => { if (bucket === "photos" && !r.wsAsk && !stopped) setDeskOpen(true); else if (DESK_WAITS.includes(r.status)) setDeskOpen(false); }, [bucket, r.status, r.wsAsk, stopped]);
   // while the desk is open, a dropped file goes to the desk and does not start a new case (the page-wide drop is off)
   const takesFiles = deskOpen;
   useEffect(() => { if (!takesFiles) return; onDesk(true); return () => onDesk(false); }, [onDesk, takesFiles]);
   // the case's files, read by Brief below: they sit in the desk's bar (the Files button), not in a second list
   const [files, setFiles] = useState<CaseFile[]>([]);
-  // the workshop, read by Brief too: shown at 完成, which confirms it (owner 2026-12-01)
-  const [ws, setWs] = useState<WorkshopState | null>(null);
-  const [wsTick, setWsTick] = useState(0);
-  const doneWs = useDoneWorkshop({ caseId: r.id, workshops, state: ws, onSaved: () => { setWsTick((n) => n + 1); ctl.relist(); } });
   const plate = r.plate || t("dash.noPlate");
   const desk = (
     <DeskWindow title={t("desk.window", { plate })} onClose={() => setDeskOpen(false)}>
-      <NamingDesk orgId={orgId} initialId={r.id} embedded doneWs={doneWs} barExtra={files.length > 0 ? <CaseFiles caseId={r.id} files={files} look="chip" testid="desk-files" /> : undefined} onDone={ctl.relist} onFinished={(said, status) => { if (status === "pending_doc") return; setFinished(said); }}
+      <NamingDesk orgId={orgId} initialId={r.id} embedded barExtra={files.length > 0 ? <CaseFiles caseId={r.id} files={files} look="chip" testid="desk-files" /> : undefined} onDone={ctl.relist} onFinished={(said, status) => { if (status === "pending_doc") return; setFinished(said); }}
         tabs={[{ id: r.id, plate, carModel: r.carModel, done: !!r.photosDone, photos: r.deskTotal ?? 0, at: r.createdAt ?? "", dup: false, edited: 0 }]} />
     </DeskWindow>
   );
@@ -390,7 +382,7 @@ function More({ r, orgId, onDesk, workshops, ctl }: { r: CaseRow; orgId: string;
       {r.stop && <StopCard r={r} stop={r.stop} relist={ctl.relist} />}
       {job}
       {deskOpen && desk}
-      <Brief r={r} workshops={workshops} relist={ctl.relist} onFiles={setFiles} onWs={setWs} wsTick={wsTick} filesInDesk={hasDesk} />
+      <Brief r={r} workshops={workshops} relist={ctl.relist} onFiles={setFiles} filesInDesk={hasDesk} />
       {r.canDelete && (
         <div className="flex justify-end">
           {/* a case the worker has not taken yet can still be deleted (same pop-up and rules as the case list) */}
@@ -417,7 +409,7 @@ type BriefData = { events: { at: string; message: string }[]; files: CaseFile[];
 /** The rest of what the case page shows, in the open line: the workshop choice and the files (the activity is in the drop-down
  * of each step above, owner 2026-11-29). Read when the
  * line opens and again when its status changes, so it follows the case without the user leaving the first page. */
-function Brief({ r, workshops, relist, onFiles, onWs, wsTick = 0, filesInDesk }: { r: CaseRow; workshops: WorkshopOpt[]; relist: () => void; onFiles: (f: CaseFile[]) => void; onWs?: (w: WorkshopState | null) => void; wsTick?: number; filesInDesk: boolean }) {
+function Brief({ r, workshops, relist, onFiles, filesInDesk }: { r: CaseRow; workshops: WorkshopOpt[]; relist: () => void; onFiles: (f: CaseFile[]) => void; filesInDesk: boolean }) {
   const { t } = useT();
   const [d, setD] = useState<BriefData | null>(null);
   const [tick, setTick] = useState(0);
@@ -425,7 +417,7 @@ function Brief({ r, workshops, relist, onFiles, onWs, wsTick = 0, filesInDesk }:
     let live = true;
     fetch(`/api/cases/${r.id}/brief`, { cache: "no-store" }).then((x) => (x.ok ? x.json() : null)).then((j: BriefData | null) => { if (live && j) setD(j); }, () => {});
     return () => { live = false; };
-  }, [r.id, r.status, r.photosDone, tick, wsTick]);
+  }, [r.id, r.status, r.photosDone, tick]);
   // while the documents are read new activity keeps coming with the same status: read it again every 10 s (visible tab only)
   const reading = r.status === "uploaded" || r.status === "reading";
   useEffect(() => {
@@ -433,7 +425,7 @@ function Brief({ r, workshops, relist, onFiles, onWs, wsTick = 0, filesInDesk }:
     const id = window.setInterval(() => { if (!document.hidden && navigator.onLine) setTick((n) => n + 1); }, 10_000);
     return () => window.clearInterval(id);
   }, [reading]);
-  useEffect(() => { if (d) { onFiles(d.files); onWs?.(d.workshop); } }, [d, onFiles, onWs]);
+  useEffect(() => { if (d) onFiles(d.files); }, [d, onFiles]);
   if (!d) return null;
   // owner 2026-11-29: once the workshop is confirmed (or fixed) the choice is gone from the line; the Repairer line above names it
   const showWs = !!d.workshop?.shown && !d.workshop.locked;
@@ -443,7 +435,7 @@ function Brief({ r, workshops, relist, onFiles, onWs, wsTick = 0, filesInDesk }:
   return (
     <div className="space-y-4" data-testid="home-brief">
       {showWs && (
-        <WorkshopChoice caseId={r.id} workshops={workshops} state={d.workshop!} askNow={!!r.photosDone} onSaved={() => { setTick((n) => n + 1); relist(); }} testid="home-ws" /* the collapsed line stops asking too */ />
+        <WorkshopChoice caseId={r.id} workshops={workshops} state={d.workshop!} onSaved={() => { setTick((n) => n + 1); relist(); }} testid="home-ws" /* the collapsed line stops asking too */ />
       )}
       {filesHere && <section className="min-w-0"><CaseFiles caseId={r.id} files={d.files} testid="home-files" /></section>}
     </div>
@@ -517,7 +509,7 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
                   <div className={`pointer-events-none relative flex ${!on && act(r).kind ? "md:col-span-2 md:col-start-2 md:mt-3" : "md:justify-end"} ${quiet ? "md:col-start-3 md:row-start-2" : ""}`}>{!on && <ActButton r={r} onHere={() => toggle(r.id)} relist={ctl.relist} />}</div>
                   {quiet && <div className="relative mt-3 md:col-span-2 md:col-start-3 md:row-start-3 md:mt-3 md:flex md:justify-end"><NamesInLine onOpen={() => setDeskFor(r.id)} /></div>}
                 </div>
-                {deskFor === r.id && <LineDesk r={r} orgId={orgId} workshops={workshops} onDesk={onDesk} relist={ctl.relist} onClose={() => setDeskFor(null)} />}
+                {deskFor === r.id && <LineDesk r={r} orgId={orgId} onDesk={onDesk} relist={ctl.relist} onClose={() => setDeskFor(null)} />}
                 {on && <More r={r} orgId={orgId} onDesk={onDesk} workshops={workshops} ctl={ctl} />}
               </li>
             );

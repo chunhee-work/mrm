@@ -65,10 +65,7 @@ const TAB = {
  * One case, no tab strip, no step bar (the line has one), the page address is left alone, keys work only while the focus is inside
  * the desk, and the photos scroll in a box of their own. `onDone` runs after 完成 went through, so the first page reads the case again.
  */
-export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial, embedded = false, onDone, onFinished, barExtra, doneWs }: { orgId: string; tabs: DeskTab[]; initialId: string; initial?: CaseState; embedded?: boolean; onDone?: () => void; onFinished?: (said: string, status: string) => void; barExtra?: React.ReactNode;
-  /** The workshop at 完成 (first page, two or more workshops, not confirmed yet; owner 2026-12-01): 完成 also confirms it on the server.
-   * `label` replaces the button's words, `side` (the workshop choice) sits beside 完成. */
-  doneWs?: { label?: string; side?: React.ReactNode } }) {
+export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial, embedded = false, onDone, onFinished, barExtra }: { orgId: string; tabs: DeskTab[]; initialId: string; initial?: CaseState; embedded?: boolean; onDone?: () => void; onFinished?: (said: string, status: string) => void; barExtra?: React.ReactNode }) {
   const { lang } = useT();
   const t = useMemo(() => photoT(lang), [lang]);
   const tRef = useRef(t); tRef.current = t;
@@ -924,7 +921,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
       }`}
     >
       {st?.done && <Tick className="h-4 w-4" />}
-      {st?.done ? t("doneOn") : doneWs?.label ?? t("doneBtn", { plate: st?.plate || tab?.plate || "" })}
+      {st?.done ? t("doneOn") : t("doneBtn", { plate: st?.plate || tab?.plate || "" })}
       {!embedded && <span className={`text-[12px] font-medium tracking-normal ${st?.done ? "opacity-90" : "opacity-70"}`} data-testid="done-count">{t("doneCount", { d: doneCount, n: tabs.length })}</span>}
     </button>
   );
@@ -1022,12 +1019,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
               {/* the case's documents (police report, insurance papers), beside the photos: given by the first page */}
               {barExtra}
               <div className="min-w-0 flex-1 max-sm:[&>div]:flex-wrap max-sm:[&>div]:overflow-visible">{extrasRow}</div>
-              {!st?.done && doneWs?.side ? (
-                <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-2 max-sm:w-full">
-                  {doneWs.side}
-                  <div className="max-sm:w-full" data-testid="done-wrap">{doneBtn}</div>
-                </div>
-              ) : <div className="max-sm:w-full" data-testid="done-wrap">{doneBtn}</div>}
+              <div className="max-sm:w-full" data-testid="done-wrap">{doneBtn}</div>
               {/* the picker stays for the empty desk's own Add photos; dropping photos on the desk still adds them */}
               <span hidden>{addBtn}</span>
             </div>
