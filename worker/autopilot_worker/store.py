@@ -240,11 +240,12 @@ class PgRepo:
             """,
             (case_id,),
         )[0]
+        # the photo model (owner 2026-12-01): EVERY photo of the case in upload order (orig_n = the file-name order the Mac uses),
+        # because the model looks at each photo's neighbours; "needs" = its model name did not come from this model yet (migration 0022)
+        # and the write would land (after 完成 only a photo the adjuster renamed), so the timeline line is true.
+        # (No SQL comment before SELECT: HttpDb retries only a statement that starts with SELECT.)
         photos = self.db.execute(
             """
-            -- the photo model (owner 2026-12-01): EVERY photo of the case in upload order (orig_n = the file-name order the Mac uses),
-            -- because the model looks at each photo's neighbours; "needs" = its model name did not come from this model yet (migration 0022)
-            -- and the write would land (after 完成 only a photo the adjuster renamed), so the timeline line is true
             SELECT p.id, p.src_name, p.blob_path, p.orig_n,
                    p.named_by IS DISTINCT FROM 'dinov2' AND (p.final_name IS NOT NULL OR c.photos_done_at IS NULL),
                    p.final_name IS NOT NULL, p.final_name IS NULL AND p.name_state <> 'named'
