@@ -202,8 +202,11 @@ def write_batch(root: str, case: dict, data: dict, *, desk: list[dict], files: l
             while safe.lower() in used:  # two PDFs with one name: both kept (phase_a.py uploads every PDF in the folder)
                 k += 1; safe = f"{stem}_{k}{ext}"
             used.add(safe.lower())
-            with open(os.path.join(b, plate, safe), "wb") as f:
+            dest = os.path.join(b, plate, safe)
+            tmp = dest + ".part"
+            with open(tmp, "wb") as f:  # whole or not at all: mac_phase.kept_photo reuses a photo found here on the next run
                 f.write(raw)
+            os.replace(tmp, dest)
     _dump(os.path.join(b, "data", f"{plate}.json"), data)
     for d in ("db/names", "db/extras"):  # the desk as it is NOW: a name changed back or an extra removed must not come back
         for f in os.listdir(os.path.join(b, d)):

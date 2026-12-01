@@ -168,7 +168,7 @@ def test_photo_job_gets_one_file_per_photo_and_its_folder_is_gone_afterwards(tmp
         return [{"id": p["id"], "failed": False, "model_name": "Bonnet"} for p in photos]
 
     repo, seen, root = run_tick(tmp_path, "photo_model", namer)
-    assert seen["downloads"] == [os.path.join("case1", "7", "11-IMG.jpg"), os.path.join("case1", "7", "12-IMG.jpg")]
+    assert sorted(seen["downloads"]) == [os.path.join("case1", "7", "11-IMG.jpg"), os.path.join("case1", "7", "12-IMG.jpg")]  # fetched at once: any order
     assert seen["on_disk_during_job"] == ["11-IMG.jpg", "12-IMG.jpg"]
     assert repo.applied[0].job_state == "done"
     assert seen["forgot"] == [("case1", 7)] and os.listdir(os.path.join(root, "case1")) == ["99"]
@@ -228,7 +228,72 @@ def test_phase_a_documents_and_desk_photos_go_into_the_jobs_own_folder(tmp_path,
     tick(cfg, repo, launch=lambda a: None, inspect=lambda p: None, namer=None, driver=Driver(), download=download,
          forget_files=lambda c, j: remove_job_files(root, c, j))
     if expect:
-        assert got == [os.path.join("case1", "7", "f5-report.pdf"), os.path.join("case1", "7", "p5-IMG.jpg")]
+        assert sorted(got) == [os.path.join("case1", "7", "f5-report.pdf"), os.path.join("case1", "7", "p5-IMG.jpg")]
     else:
         assert got == []
     assert not os.path.exists(os.path.join(root, "case1", "7"))
+
+
+def test_phase_photos_already_in_the_batch_folder_are_not_fetched_again(tmp_path, monkeypatch):
+    """Owner 2026-12-02 (Mac speed): a put-back Phase A or a Phase B uses the desk photos an earlier run wrote into the case's
+    batch folder; only the rest (and the PDFs) are fetched, several at once."""
+    loop._last_cleanup[0] = 1e12
+    monkeypatch.setenv("MERIMEN_DRYRUN", "")
+    monkeypatch.setenv("WORKER_BATCH_ROOT", str(tmp_path / "batches"))
+    plate_dir = tmp_path / "batches" / "case1" / "A1"
+    plate_dir.mkdir(parents=True)
+    (plate_dir / "5_IMG.jpg").write_bytes(b"jpeg")
+    (plate_dir / "6_IMG.jpg").write_bytes(b"")  # empty: not a usable copy
+    root = str(tmp_path / "files")
+    got, seen_case = [], {}
+
+    class PhaseB(Repo):
+        def load(self, case_id):
+            case = super().load(case_id)
+            case["files"] = [{"id": 5, "kind": "doc", "url": "u5", "name": "report.pdf"}]
+            case["desk"] = [{"id": 5, "src_name": "IMG.jpg", "blob_path": "p/5"}, {"id": 6, "src_name": "IMG.jpg", "blob_path": "p/6"}]
+            seen_case["c"] = case
+            return case
+
+    def download(url, name, case_id, job_id, item_id):
+        target = local_file(root, case_id, job_id, item_id, name)
+        write_private(target, b"data")
+        got.append(item_id)
+        return target
+
+    cfg = Config.from_env({"MERIMEN_WRITES": "on", "WORKER_SUBMIT": "on"})
+    tick(cfg, PhaseB("phase_a"), launch=lambda a: None, inspect=lambda p: None, namer=None, driver=Driver(), download=download,
+         forget_files=lambda c, j: remove_job_files(root, c, j))
+    assert sorted(got) == ["f5", "p6"]
+    case = seen_case["c"]
+    assert case["desk"][0]["local"] == str(plate_dir / "5_IMG.jpg")
+    assert case["prep_files"]["fetched"] == 2 and case["prep_files"]["kept"] == 1
+
+
+def test_fetch_all_runs_downloads_together_and_raises_the_first_failure_after_all():
+    import threading
+    import time as _t
+
+    live, peak, lock = [0], [0], threading.Lock()
+
+    def download(url, name, case_id, job_id, item_id):
+        with lock:
+            live[0] += 1
+            peak[0] = max(peak[0], live[0])
+        _t.sleep(0.05)
+        with lock:
+            live[0] -= 1
+        if item_id == "bad":
+            raise OSError("net")
+        return f"/x/{item_id}"
+
+    rows = [{"id": i} for i in range(6)]
+    loop.fetch_all([(r, "u", "n", str(r["id"])) for r in rows], download, {"case_id": "c", "id": 1})
+    assert peak[0] > 1 and [r["local"] for r in rows] == [f"/x/{i}" for i in range(6)]
+    bad = [{"id": "a"}, {"id": "b"}]
+    with pytest.raises(OSError):
+        loop.fetch_all([(bad[0], "u", "n", "bad"), (bad[1], "u", "n", "ok")], download, {"case_id": "c", "id": 1})
+    assert bad[1]["local"] == "/x/ok"  # the others still finished
+    quiet = [{"id": "q"}]
+    loop.fetch_all([(quiet[0], "u", "n", "bad")], download, {"case_id": "c", "id": 1}, quiet=True)
+    assert "local" not in quiet[0]

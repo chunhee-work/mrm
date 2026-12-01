@@ -940,6 +940,47 @@ def tick(cfg: Config, repo: PgRepo, *, launch, inspect, namer, driver: Driver, d
         CURRENT_JOB[0] = None
 
 
+FETCH_THREADS = 8  # downloads at once per job: 78 photos one by one took minutes through the box's proxy (owner 2026-12-02)
+
+
+def fetch_all(items: list, download, job: dict, *, quiet: bool = False) -> None:
+    """items = [(row, url, name, item id)]: each file to <state>/files/<case>/<job>/, several at once; row["local"] = its path.
+    quiet (the photo model): a photo that cannot be fetched is only left without "local"; else the first failure is raised once
+    all have finished, as the one-by-one loop did."""
+    if not items:
+        return
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(it):
+        row, url, name, item_id = it
+        try:
+            return row, download(url, name, job["case_id"], job["id"], item_id), None
+        except Exception as e:  # noqa: BLE001
+            return row, None, e
+
+    with ThreadPoolExecutor(max_workers=min(FETCH_THREADS, len(items)), thread_name_prefix="fetch") as ex:
+        done = list(ex.map(one, items))
+    first = None
+    for row, local, err in done:
+        if err is not None:
+            if quiet:
+                print(f"photo {row.get('id')} download failed: {type(err).__name__}", file=sys.stderr)
+            first = first or err
+        elif local:
+            row["local"] = local
+    if first is not None and not quiet:
+        raise first
+
+
+def _kept_photo(case: dict, d: dict):
+    try:
+        from .mac_phase import kept_photo
+
+        return kept_photo(case, d)
+    except Exception:  # noqa: BLE001  (not known: fetched as before)
+        return None
+
+
 # the job tick() is running now (one slot), for the stop signal
 CURRENT_JOB: list = [None]
 
@@ -980,27 +1021,27 @@ def run_job(cfg: Config, repo: PgRepo, job: dict, *, inspect, namer, driver: Dri
             # downloads go to <state>/files/<case id>/<job id>/<photo id>-<name>; the name comes from the database and is made safe by the downloader
             # nothing to download when every photo already has this model's name (the namer then returns nothing)
             if job["step"] == "photo_model" and any(p.get("needs", True) for p in case["photos"]):
-                for p in case["photos"]:
-                    try:
-                        local = download(p.get("blob_path") or "", p.get("src_name") or "photo.jpg", job["case_id"], job["id"], p["id"])
-                    except Exception as e:  # noqa: BLE001  one photo that cannot be fetched: only that photo gets no prediction (failed, Retry on the desk)
-                        print(f"photo {p['id']} download failed: {type(e).__name__}", file=sys.stderr)
-                        local = None
-                    if local:
-                        p["local"] = local
+                # one photo that cannot be fetched: only that photo gets no prediction (failed, Retry on the desk)
+                fetch_all([(p, p.get("blob_path") or "", p.get("src_name") or "photo.jpg", p["id"]) for p in case["photos"]],
+                          download, job, quiet=True)
             if job["step"] in ("phase_a", "phase_b") and cfg.live_writes and os.environ.get("MERIMEN_DRYRUN") != "on":
                 # the originals go to Merimen (documents and photos); only when writes are really on, never in a dry run.
                 # Into this job's own folder like the photo model's files; "f"/"p" in front of the id keeps a file and a photo with the same id apart.
+                # A desk photo an earlier run of this case already put in its batch folder is used from there (owner 2026-12-02: Mac speed).
+                t0 = time.monotonic()
+                todo, kept = [], 0
                 for f in case["files"]:
-                    if not (f.get("name") or "").lower().endswith(".pdf"):
-                        continue  # only the documents; zips and photos are not uploaded as documents
-                    local = download(f["url"], f["name"], job["case_id"], job["id"], f"f{f['id']}")
-                    if local:
-                        f["local"] = local
+                    if (f.get("name") or "").lower().endswith(".pdf"):  # only the documents; zips and photos are not uploaded as documents
+                        todo.append((f, f["url"], f["name"], f"f{f['id']}"))
                 for d in case.get("desk") or []:
-                    local = download(d.get("blob_path") or "", d.get("src_name") or "photo.jpg", job["case_id"], job["id"], f"p{d['id']}")
-                    if local:
-                        d["local"] = local
+                    have = _kept_photo(case, d)
+                    if have:
+                        d["local"] = have
+                        kept += 1
+                    else:
+                        todo.append((d, d.get("blob_path") or "", d.get("src_name") or "photo.jpg", f"p{d['id']}"))
+                fetch_all(todo, download, job)
+                case["prep_files"] = {"seconds": time.monotonic() - t0, "fetched": len(todo), "kept": kept}
             gate = repo.gate(job["org_id"], env_on=cfg.ext_connect)
             session = repo.session_status(job["org_id"])
             if job["step"] == "phase_a" and gate == "ready" and session == "connected":

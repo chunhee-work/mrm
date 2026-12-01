@@ -37,6 +37,35 @@ def _plate(case: dict) -> str:
     return str(case.get("plate") or "").upper().replace(" ", "")
 
 
+def kept_photo(case: dict, item: dict, base: str | None = None) -> str | None:
+    """The desk photo an earlier Phase A/B of this case already wrote into its batch folder (<batch>/<PLATE>/<id>_<name>), so a
+    put-back run and Phase B do not fetch all its photos again (owner 2026-12-02: as fast as the Mac). A desk id's photo never
+    changes; write_batch writes each file whole (temp file + rename), so a file there is complete. None: not there."""
+    if not (item.get("id") is not None and item.get("src_name") and case.get("id") is not None):
+        return None
+    path = os.path.join(base or root(), str(case["id"]), _plate(case), os.path.basename(mac_batch.photo_file(item)))
+    try:
+        return path if os.path.isfile(path) and not os.path.islink(path) and os.path.getsize(path) > 0 else None
+    except OSError:
+        return None
+
+
+def _secs(t0: float, t1: float) -> str:
+    return f"{max(t1 - t0, 0):.0f} s"
+
+
+def _prep_line(case: dict, build_s: tuple[float, float], wait_s: tuple[float, float]) -> str:
+    """One timeline row: where the time before the scripts went (files, case folder with the colour/odometer reads, another run)."""
+    parts = []
+    fetch = case.get("prep_files")
+    if isinstance(fetch, dict):
+        parts.append(f"files {fetch.get('seconds', 0):.0f} s ({fetch.get('fetched', 0)} fetched, {fetch.get('kept', 0)} already here)")
+    parts.append(f"case folder {_secs(*build_s)}")
+    if wait_s[1] - wait_s[0] >= 1:
+        parts.append(f"waited for another case {_secs(*wait_s)}")
+    return "Prepared: " + ", ".join(parts)
+
+
 def _bytes(item: dict, url_key: str, fetch) -> bytes | None:
     """A file the loop already downloaded (`local`), else the Blob read in memory."""
     local = item.get("local")
@@ -350,6 +379,7 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
     only = os.environ.get("MERIMEN_CREATE_ONLY_CASE") or ""
     if writes and only and str(case.get("id")) != only:
         writes = False  # the supervised first live case: every other case is only tested (as the worker's own steps leave it alone)
+    t_build = time.monotonic()
     try:
         batch = build(case, driver=driver, lock=writes, base=base, need_docs=True)
     except SpecError as e:
@@ -362,7 +392,9 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
     if not acc:
         return _no_account(case, "A")
     prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
+    t_wait = time.monotonic()
     with _lock(acc):  # the rules are pulled under the host's one script-run lock: no script runs while they change
+        prep = _prep_line(case, (t_build, t_wait), (t_wait, time.monotonic()))
         try:
             rules_line = rules.refresh()
         except rules.RulesMissing as e:
@@ -380,7 +412,7 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
         except Exception:  # noqa: BLE001  (the outcome below stores the ids too)
             pass
     odo = _odo_cost.pop(str(case.get("id") or ""), "")
-    common = dict(script_lines=[rules_line] + ([odo] if odo else []) + _lines(run), browser_minutes=_minutes(run), **ids)
+    common = dict(script_lines=[prep, rules_line] + ([odo] if odo else []) + _lines(run), browser_minutes=_minutes(run), **ids)
     if run.logged_out:
         return _logged_out(run, "A", common)
     if (again := _cut_off(run, "A", driver, common)):
@@ -409,6 +441,7 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
         writes = False  # the supervised first live case: every other case is only tested in Phase B too
     if not case.get("merimen_caseid"):
         return Outcome("failed", case_status="waiting_user", error="mac_phase_b", event="Phase B stopped. The case is not in Merimen yet (Phase A did not finish).")
+    t_build = time.monotonic()
     try:
         batch = build(case, driver=driver, lock=False, base=base)
     except SpecError as e:
@@ -419,7 +452,9 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
     if not acc:
         return _no_account(case, "B")
     prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
+    t_wait = time.monotonic()
     with _lock(acc):  # the rules are pulled under the host's one script-run lock: no script runs while they change
+        prep = _prep_line(case, (t_build, t_wait), (t_wait, time.monotonic()))
         try:
             rules_line = rules.refresh()
         except rules.RulesMissing as e:
@@ -430,7 +465,7 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
                      manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "",
                      guard=getattr(driver, "guard", None) or (lambda: True))
     odo = _odo_cost.pop(str(case.get("id") or ""), "")  # a read made while building Phase B's batch (egm r5: every cost shown)
-    common = dict(script_lines=[rules_line] + ([odo] if odo else []) + _lines(run))
+    common = dict(script_lines=[prep, rules_line] + ([odo] if odo else []) + _lines(run))
     if run.undone:  # not a stop for a person: the next 完成 press is a new Phase B (followup_steps: Done later than this job)
         return Outcome("done", event="Phase B not continued: 完成 was taken back or a photo name changed during the run. "
                                      "It starts again when 完成 is pressed.", **common)
