@@ -4,7 +4,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useT } from "@/components/lang-provider";
-import { Bin, Chevron, Photo, Plus, Search, Tick, Upload, UploadArt, Working } from "./marks";
+import { Bin, Photo, Plus, Search, Tick, Upload, UploadArt, Working } from "./marks";
 import ConfirmDelete from "./confirm-delete";
 import NeedCard from "./case-detail";
 import { failTr, userFixable } from "@/lib/case-text";
@@ -260,7 +260,7 @@ function RetryHere({ r, look, relist }: { r: CaseRow; look: () => void; relist: 
 }
 
 /** The photo desk as a window over the page (owner 2026-11-29: "a new pop out window", like the Files window). */
-function DeskWindow({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+function DeskWindow({ title, onClose, children, small = false, testid = "desk-window" }: { title: string; onClose: () => void; children: React.ReactNode; small?: boolean; testid?: string }) {
   const { t } = useT();
   const dlg = useRef<HTMLDialogElement>(null);
   // the keyboard starts in the desk, not on × (keys like A, arrows and Enter Enter work at once)
@@ -268,18 +268,18 @@ function DeskWindow({ title, onClose, children }: { title: string; onClose: () =
   // no close() on unmount: it would fire onClose (and in development the effect runs twice); a removed dialog leaves the top layer by itself
   useEffect(() => { const d = dlg.current; if (d && !d.open) { d.showModal(); body.current?.focus({ preventScroll: true }); } }, []);
   return (
-    <dialog ref={dlg} aria-label={title} data-testid="desk-window"
+    <dialog ref={dlg} aria-label={title} data-testid={testid}
       // a window inside it (Files) closing must not close this one
       onClose={(e) => { if (e.target === e.currentTarget) onClose(); }}
       // Escape belongs to the desk (it clears a selection, closes its own lists): only the × closes the window
       onCancel={(e) => e.preventDefault()}
-      className="h-[min(94dvh,1100px)] w-[min(97vw,1060px)] max-w-none overflow-hidden rounded-[28px] bg-panel2 p-0 text-fg shadow-[0_12px_32px_-12px_rgba(0,0,0,0.12)] ring-1 ring-hairsoft backdrop:bg-black/60 max-sm:!m-0 max-sm:h-dvh max-sm:max-h-none max-sm:w-screen max-sm:max-w-none max-sm:rounded-none">
-      <div className="flex h-full flex-col">
+      className={`${small ? "max-h-[min(90dvh,900px)] w-[min(97vw,720px)]" : "h-[min(94dvh,1100px)] w-[min(97vw,1060px)]"} max-w-none overflow-hidden rounded-[28px] bg-panel2 p-0 text-fg shadow-[0_12px_32px_-12px_rgba(0,0,0,0.12)] ring-1 ring-hairsoft backdrop:bg-black/60 max-sm:!m-0 max-sm:h-dvh max-sm:max-h-none max-sm:w-screen max-sm:max-w-none max-sm:rounded-none`}>
+      <div className={`flex flex-col ${small ? "max-h-[inherit] max-sm:h-full" : "h-full"}`}>
         <div className="flex min-h-14 shrink-0 items-center gap-3 border-b border-hair bg-panel px-5">
           <p className="min-w-0 flex-1 truncate font-display text-[17px] font-semibold tracking-tight">{title}</p>
-          <button type="button" onClick={() => dlg.current?.close()} aria-label={t("shots.close")} data-testid="desk-window-close" className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-[24px] leading-none text-mute hover:bg-panel2 hover:text-fg">×</button>
+          <button type="button" onClick={() => dlg.current?.close()} aria-label={t("shots.close")} data-testid={`${testid}-close`} className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-[24px] leading-none text-mute hover:bg-panel2 hover:text-fg">×</button>
         </div>
-        <div ref={body} tabIndex={-1} className="app-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2 outline-none sm:px-4 sm:pb-4" data-desk-scroll data-testid="home-desk">{children}</div>
+        <div ref={body} tabIndex={-1} className="app-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2 outline-none sm:px-4 sm:pb-4" data-desk-scroll={small ? undefined : ""} data-testid={small ? undefined : "home-desk"}>{children}</div>
       </div>
     </dialog>
   );
@@ -334,7 +334,9 @@ function More({ r, orgId, onDesk, workshops, ctl }: { r: CaseRow; orgId: string;
   // It waits only while documents are being read or one is missing.
   const hasDesk = (r.deskTotal ?? 0) > 0;
   // not while the workshop still waits for its Confirm: the line was opened for that, and the desk window would cover it
-  const [deskOpen, setDeskOpen] = useState(bucketOf(r) === "photos" && !r.wsAsk && !r.stop);
+  // starts closed and opens in the effect below: More sits in its own window, which must be shown first, or that window would
+  // cover the desk (a child's dialog effect runs before its parent's)
+  const [deskOpen, setDeskOpen] = useState(false);
   // 完成 pressed in the desk: its message, read out below and shown on the card
   const [finished, setFinished] = useState("");
   const bucket = bucketOf(r);
@@ -371,7 +373,7 @@ function More({ r, orgId, onDesk, workshops, ctl }: { r: CaseRow; orgId: string;
     : namesCard || null;
   const reading = r.status === "uploaded" || r.status === "reading";
   return (
-    <div id={`more-${r.id}`} className="space-y-4 border-t border-hairsoft bg-panel2/60 px-5 pb-5 pt-4 md:px-7" data-testid="home-more">
+    <div id={`more-${r.id}`} className="space-y-4 px-2 pb-2 pt-4 sm:px-1" data-testid="home-more">
       {/* documents being read: say so here, nothing to press (owner 2026-11-27: everything stays on the first page) */}
       {reading && (
         <div role="status" className="flex items-start gap-3 rounded-[18px] bg-panel px-5 py-4" data-testid="home-reading">
@@ -442,15 +444,22 @@ function Brief({ r, workshops, relist, onFiles, filesInDesk }: { r: CaseRow; wor
   );
 }
 
-/** One line per case, the step names once over the step column. A press on the line opens its details right under it. */
+/**
+ * One line per case, the step names once over the step column. Owner 2026-11-29 / 2026-12-01: "no more drop down window": a line
+ * never drops down. A press on it (or its action button) opens the case's details in a window over the page; the photo job opens
+ * the photo window straight away.
+ */
 function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, workshops, openId, ctl, team }: { team: Team; rows: CaseRow[]; all: CaseRow[]; needle: string; orgId: string; total: number; onDesk: (on: boolean) => void; blocked: boolean; workshops: WorkshopOpt[]; openId?: string; ctl: ListCtl }) {
   const { t } = useT();
   // ?open=<id> (from the case table): that line starts open, so a case is never shown on another page
-  const [open, setOpen] = useState<string | null>(openId && all.some((x) => x.id === openId) ? openId : null);
+  const asked = openId ? all.find((x) => x.id === openId) : undefined;
+  // the photo job goes straight to the photo window (no details window under it first)
+  const photoJob = (r: CaseRow) => bucketOf(r) === "photos" && !r.wsAsk && !r.stop;
+  const [open, setOpen] = useState<string | null>(asked && !photoJob(asked) ? asked.id : null);
   // while a line is open the list keeps its order: a case that moves on (完成 pressed in it) stays where the user is looking
   const [order, setOrder] = useState<string[] | null>(null);
   // the line whose photo window is open from its own "See photo names" (kept open whatever the line turns into)
-  const [deskFor, setDeskFor] = useState<string | null>(null);
+  const [deskFor, setDeskFor] = useState<string | null>(asked && photoJob(asked) ? asked.id : null);
   // a search typed while a line is open keeps that line (and the photo desk in it) on screen
   const kept = open && !found.some((x) => x.id === open) ? all.find((x) => x.id === open) : undefined;
   const rows = kept ? [...found, kept] : found;
@@ -465,52 +474,46 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
   const lines = order ? keepOrder(found, order, kept ? [kept] : []) : rows;
   // the open case left the list (deleted, or closed elsewhere): back to the normal list
   useEffect(() => { if (open && !all.some((x) => x.id === open)) { setOpen(null); setOrder(null); } }, [open, all]);
-  // the list loses its own scroll box while a line is open: bring the opened line to the top of the screen
-  useEffect(() => {
-    if (!open) return;
-    const el = document.querySelector(`[data-line="${CSS.escape(open)}"]`);
-    if (!el) return;
-    const top = el.getBoundingClientRect().top;
-    if (top < 0 || top > window.innerHeight * 0.6) el.scrollIntoView({ block: "start", behavior: "smooth" });
-  }, [open]);
-  // wider than a phone: vehicle | steps | action | arrow. The step and action tracks give way before the vehicle no. does.
+  // wider than a phone: vehicle | steps | action. The step and action tracks give way before the vehicle no. does.
   const act = useAct();
   // owner 2026-11-29: the line is one row on every screen wider than a phone (tablet and laptop too); only a phone stacks it.
   // Tablet and small laptop: narrower step and action tracks, so the case info keeps its room.
-  const COLS = "md:grid md:grid-cols-[minmax(170px,1fr)_240px_160px_20px] md:items-center md:gap-x-4 xl:grid-cols-[minmax(150px,1fr)_260px_220px_20px] xl:gap-x-6";
+  const COLS = "md:grid md:grid-cols-[minmax(170px,1fr)_240px_160px] md:items-center md:gap-x-4 xl:grid-cols-[minmax(150px,1fr)_260px_220px] xl:gap-x-6";
   return (
     <section aria-labelledby="open-title" className="sheet overflow-clip rounded-[28px] bg-panel" data-testid="home-open">
       <div className={`border-b border-hair bg-band px-5 pb-4 pt-5 md:px-7 ${COLS}`}>
         <h2 id="open-title" className="whitespace-nowrap font-display text-[19px] font-semibold leading-none tracking-tight text-fg">{t("tray.open")} <span className="num ml-1 font-mono text-[13px] font-medium text-mute">{total}</span></h2>
-        <StepHeads className="mt-3 pr-8 text-[12px] font-medium text-mute md:mt-0 md:pr-0 md:text-[11.5px] md:[&>span]:[overflow-wrap:normal] xl:text-[12px]" />
+        <StepHeads className="mt-3 text-[12px] font-medium text-mute md:mt-0 md:text-[11.5px] md:[&>span]:[overflow-wrap:normal] xl:text-[12px]" />
       </div>
       {rows.length === 0 ? <Empty needle={needle} blocked={blocked} /> : (
-        <ul className={open ? "" : "max-h-[min(680px,72vh)] overflow-y-auto overscroll-contain"} data-testid="home-list">
+        <ul className="max-h-[min(680px,72vh)] overflow-y-auto overscroll-contain" data-testid="home-list">
           {lines.map((r) => {
             const on = open === r.id;
-            // owner 2026-11-29: a line with nothing for the user to do does not drop down; its "See photo names" sits in the line
-            const quiet = !on && !r.canDelete && !r.stop && act(r).kind === null && (r.deskTotal ?? 0) > 0 && !DESK_WAITS.includes(r.status) && r.status !== "pending_doc";
+            // owner 2026-11-29: a line with nothing for the user to do opens nothing; its "See photo names" sits in the line
+            const quiet = !r.canDelete && !r.stop && act(r).kind === null && (r.deskTotal ?? 0) > 0 && !DESK_WAITS.includes(r.status) && r.status !== "pending_doc";
             return (
               <li key={r.id} className="scroll-mt-20 border-b border-hairsoft last:border-b-0" data-line={r.id} data-bucket={bucketOf(r)} data-open={on || undefined}>
                 <div className={`relative px-5 py-4 transition-colors duration-150 hover:bg-panel2 md:px-7 ${on ? "bg-panel2" : ""} ${COLS} ${quiet ? "md:grid-rows-[1fr_auto_auto_1fr]" : ""}`}>
-                  {/* the whole line is one button that opens the details; the action button sits on top of it */}
+                  {/* the whole line is one button that opens the details window; the action button sits on top of it */}
                   {!quiet && <button
-                    type="button" aria-expanded={on} aria-controls={`more-${r.id}`} onClick={() => toggle(on ? null : r.id)}
-                    aria-label={`${r.plate || r.firstFile || t("dash.noPlate")}: ${t(on ? "tray.more.hide" : "tray.more.show")}`}
+                    type="button" aria-haspopup="dialog" onClick={() => (photoJob(r) ? setDeskFor(r.id) : toggle(r.id))}
+                    aria-label={`${r.plate || r.firstFile || t("dash.noPlate")}: ${t("tray.more.show")}`}
                     className="absolute inset-0 z-0 w-full rounded-none outline-offset-[-2px]" data-testid="home-row"
                   />}
-                  <div className="pointer-events-none relative flex items-start justify-between gap-3 md:contents">
+                  <div className="pointer-events-none relative md:contents">
                     <Who r={r} team={team} className={quiet ? "md:row-span-4 md:row-start-1" : ""} />
-                    <Chevron className={`${quiet ? "invisible md:!row-start-2 " : ""}mt-1 shrink-0 text-mute transition-transform duration-200 md:order-4 md:mt-0 md:col-start-4 md:row-start-1 ${on ? "" : "-rotate-90"}`} />
                   </div>
-<StepTrack c={r} busy={systemBusy(r) && !wsTurn(r) && !r.canDelete && !r.stop} className={`pointer-events-none relative my-3 pr-8 md:my-0 md:pr-0 ${quiet ? "md:col-start-2 md:row-start-2" : ""}`} />
-                  {/* while the line is open the job is right below it: the button would only say it twice.
-                      A job for the user: a wide button under the steps (on wide screens across the step and action columns) */}
-                  <div className={`pointer-events-none relative flex ${!on && act(r).kind ? "md:col-span-2 md:col-start-2 md:mt-3" : "md:justify-end"} ${quiet ? "md:col-start-3 md:row-start-2" : ""}`}>{!on && <ActButton r={r} onHere={() => toggle(r.id)} relist={ctl.relist} />}</div>
+<StepTrack c={r} busy={systemBusy(r) && !wsTurn(r) && !r.canDelete && !r.stop} className={`pointer-events-none relative my-3 md:my-0 ${quiet ? "md:col-start-2 md:row-start-2" : ""}`} />
+                  {/* a job for the user: a wide button under the steps (on wide screens across the step and action columns) */}
+                  <div className={`pointer-events-none relative flex ${act(r).kind ? "md:col-span-2 md:col-start-2 md:mt-3" : "md:justify-end"} ${quiet ? "md:col-start-3 md:row-start-2" : ""}`}><ActButton r={r} onHere={() => (photoJob(r) ? setDeskFor(r.id) : toggle(r.id))} relist={ctl.relist} /></div>
                   {quiet && <div className="relative mt-3 md:col-span-2 md:col-start-3 md:row-start-3 md:mt-3 md:flex md:justify-end"><NamesInLine onOpen={() => setDeskFor(r.id)} /></div>}
                 </div>
                 {deskFor === r.id && <LineDesk r={r} orgId={orgId} onDesk={onDesk} relist={ctl.relist} onClose={() => setDeskFor(null)} />}
-                {on && <More r={r} orgId={orgId} onDesk={onDesk} workshops={workshops} ctl={ctl} />}
+                {on && (
+                  <DeskWindow small testid="case-window" title={r.plate || r.firstFile || t("dash.noPlate")} onClose={() => toggle(null)}>
+                    <More r={r} orgId={orgId} onDesk={onDesk} workshops={workshops} ctl={ctl} />
+                  </DeskWindow>
+                )}
               </li>
             );
           })}
