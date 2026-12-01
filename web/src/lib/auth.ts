@@ -9,6 +9,7 @@ import { sendEmail } from "./email";
 import { MAX_PASSWORD, MIN_PASSWORD, normLang, translate } from "./i18n";
 import { cleanName, nameAtSignUp } from "./account-name";
 import { ensureOwnOrg } from "./own-org";
+import { internalAuthCall, turnstileGate } from "./turnstile";
 import {
   MAILS_PER_ADDRESS_MAX, MAILS_PER_ADDRESS_WINDOW_MS, PASSWORD_CHECK_FAILS_MAX, PASSWORD_CHECK_FAILS_WINDOW_MS, SIGN_IN_FAILS_ALL_MAX,
   SIGN_IN_FAILS_ALL_WINDOW_MS, SIGN_IN_FAILS_MAX, SIGN_IN_FAILS_WINDOW_MS, SIGNUP_AGAIN_MAILS_MAX, SIGNUP_AGAIN_WINDOW_MS, addressOf,
@@ -81,7 +82,8 @@ export const auth = betterAuth({
         // That account's password was chosen by whoever signed up first, who may not own this mailbox. A verify link would sign
         // the owner into an account someone else can open; a reset link lets the owner choose the password (and a finished
         // reset confirms the address, onPasswordReset below). The reset mail goes out through sendResetPassword.
-        await auth.api.requestPasswordReset({ body: { email: user.email, redirectTo: "/reset-password" }, headers: request?.headers, request });
+        // (a call to ourselves: the sign-up already passed the bot check, and its token is used up)
+        await internalAuthCall(() => auth.api.requestPasswordReset({ body: { email: user.email, redirectTo: "/reset-password" }, headers: request?.headers, request }));
         return;
       }
       const origin = new URL((await auth.$context).baseURL).origin;
@@ -126,6 +128,9 @@ export const auth = betterAuth({
   disabledPaths: ["/verify-password"],
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
+      // The bot check (Cloudflare Turnstile, turnstile.ts) comes before the password counters: a request it refuses is not a guess.
+      const refused = await turnstileGate(ctx, { background: (p) => ctx.context.runInBackground(p) });
+      if (refused) throw APIError.from(refused.status, { code: refused.code, message: refused.message });
       // Counted before the password is looked at, in one statement per counter, so tries sent at the same moment cannot all get
       // in under the cap. One counter after the other: a try the first one refuses is not counted on the next, or one client
       // address alone could use up what all addresses together are allowed.

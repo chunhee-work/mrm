@@ -1,0 +1,131 @@
+"use client";
+// The browser half of the Cloudflare Turnstile check (plan #222, point 9). The server decides whether the check is on and
+// hands the site key down (TurnstileProvider in the auth layout); with no key, nothing here does anything.
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useT } from "@/components/lang-provider";
+import { CAPTCHA_HEADER, type TurnstileAction } from "@/lib/turnstile-actions";
+import type { Lang } from "@/lib/i18n";
+
+type RenderOptions = Record<string, unknown>;
+type TurnstileApi = { render: (el: HTMLElement, o: RenderOptions) => string; reset: (id: string) => void; remove: (id: string) => void };
+declare global { interface Window { turnstile?: TurnstileApi } }
+
+const SCRIPT = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+/** How long a press waits for the token while no checkbox is showing (a showing checkbox waits for the person). */
+export const TOKEN_WAIT_MS = 8_000;
+/** Turnstile's own language codes (its published list): BM is Malay (Malaysia). */
+export const WIDGET_LANG: Record<Lang, string> = { en: "en", zh: "zh-cn", ms: "ms-my" };
+
+const Ctx = createContext<string | null>(null);
+export function TurnstileProvider({ siteKey, children }: { siteKey: string | null; children: React.ReactNode }) {
+  return <Ctx.Provider value={siteKey}>{children}</Ctx.Provider>;
+}
+
+// One script tag per tab: a second page reuses it. A failed load takes its tag and its promise away so the next press can try again.
+let loading: Promise<TurnstileApi> | null = null;
+function loadScript(): Promise<TurnstileApi> {
+  if (window.turnstile) return Promise.resolve(window.turnstile);
+  if (loading) return loading;
+  loading = new Promise<TurnstileApi>((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = SCRIPT;
+    s.async = true;
+    const fail = () => { s.remove(); loading = null; reject(new Error("turnstile script")); };
+    s.onload = () => (window.turnstile ? resolve(window.turnstile) : fail());
+    s.onerror = fail;
+    document.head.appendChild(s);
+  });
+  return loading;
+}
+
+/** What a press gets: the header to send (empty when the check is off), or why there is no token. */
+export type TokenResult = { headers: Record<string, string> } | { fail: "load" | "timeout" };
+
+/**
+ * The widget for one form. `slot` goes above the submit button; `token()` is called on submit and `reset()` after the answer
+ * (a token works once). `interactive`: Cloudflare is showing its checkbox (the slot then takes space).
+ */
+export function useTurnstile(action: TurnstileAction) {
+  const siteKey = useContext(Ctx);
+  const { lang } = useT();
+  const box = useRef<HTMLDivElement>(null);
+  const widget = useRef<string | null>(null);
+  const token = useRef<string | null>(null);
+  const failed = useRef(false);
+  const asking = useRef(false); // a checkbox is showing: the press waits for the person, not the clock
+  const wake = useRef<(() => void) | null>(null);
+  const [interactive, setInteractive] = useState(false);
+  const alive = useRef(true);
+
+  const notify = () => { const w = wake.current; wake.current = null; w?.(); };
+
+  const render = useCallback(async () => {
+    if (!siteKey || !box.current || widget.current) return;
+    failed.current = false;
+    try {
+      const ts = await loadScript();
+      if (!alive.current || !box.current || widget.current) return;
+      widget.current = ts.render(box.current, {
+        sitekey: siteKey,
+        action,
+        theme: "auto",
+        size: "flexible",
+        language: WIDGET_LANG[lang] ?? "auto",
+        appearance: "interaction-only",
+        "refresh-expired": "auto",
+        callback: (t: string) => { token.current = t; notify(); },
+        "expired-callback": () => { token.current = null; },
+        "before-interactive-callback": () => { asking.current = true; setInteractive(true); },
+        "after-interactive-callback": () => { asking.current = false; setInteractive(false); },
+        "error-callback": () => {
+          failed.current = true;
+          token.current = null;
+          asking.current = false;
+          setInteractive(false);
+          const id = widget.current;
+          widget.current = null;
+          if (id) { try { window.turnstile?.remove(id); } catch { /* already gone */ } }
+          notify();
+          return true; // handled here: Cloudflare does not log it again
+        },
+      });
+    } catch {
+      failed.current = true;
+      notify();
+    }
+  }, [siteKey, action, lang]);
+
+  useEffect(() => {
+    alive.current = true;
+    void render();
+    return () => {
+      alive.current = false;
+      const id = widget.current;
+      widget.current = null;
+      if (id) { try { window.turnstile?.remove(id); } catch { /* already gone */ } }
+    };
+  }, [render]);
+
+  /** The token for one request. A failed widget is loaded again on this press (never by itself). */
+  const getToken = useCallback(async (): Promise<TokenResult> => {
+    if (!siteKey) return { headers: {} };
+    if (failed.current || !widget.current) await render();
+    let waited = 0;
+    while (!token.current) {
+      if (failed.current) return { fail: "load" };
+      if (waited >= TOKEN_WAIT_MS) return { fail: "timeout" };
+      await new Promise<void>((r) => { wake.current = r; setTimeout(() => { if (wake.current === r) wake.current = null; r(); }, 250); });
+      if (!asking.current) waited += 250;
+    }
+    return { headers: { [CAPTCHA_HEADER]: token.current } };
+  }, [siteKey, render]);
+
+  /** After every answer: the token is used up, Cloudflare makes a new one. */
+  const reset = useCallback(() => {
+    token.current = null;
+    if (widget.current) { try { window.turnstile?.reset(widget.current); } catch { /* re-rendered on the next press */ } }
+  }, []);
+
+  const slot = siteKey ? <div ref={box} className={interactive ? "mb-4 flex justify-center" : undefined} /> : null;
+  return { on: !!siteKey, slot, getToken, reset };
+}

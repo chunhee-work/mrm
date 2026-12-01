@@ -609,3 +609,171 @@ test("a changed password signs every other device out even when the request asks
   for (let i = 0; i < max + 2; i++) assert.equal((await http("/change-password", { currentPassword: PASSWORD, newPassword: "short" }, fresh.cookie)).code, "PASSWORD_TOO_SHORT");
   assert.equal((await http("/change-password", { currentPassword: PASSWORD, newPassword: NEW }, fresh.cookie)).status, 200);
 });
+
+// ---- Cloudflare Turnstile on the real auth server (plan #222). The check is switched on per test by setting its keys;
+// Cloudflare itself is a stand-in `fetch` (only calls to its address are answered here; nothing leaves the machine).
+const TS_ENV = {
+  TURNSTILE_SECRET_KEY: "0x4AAAAAAAtest-only-secret", NEXT_PUBLIC_TURNSTILE_SITE_KEY: "0x4AAAAAAAtest-only-site",
+  TURNSTILE_HOSTNAMES: "localhost", ADMIN_EMAILS: "owner@test.invalid",
+};
+type CfMode = "pass" | "fail" | "down" | "config";
+const cfCalls: string[] = []; // the tokens Cloudflare was asked about
+async function withTurnstile(mode: CfMode | (() => CfMode), fn: () => Promise<void>) {
+  const { forgetOutage } = await import("./turnstile");
+  const keep = Object.fromEntries(Object.keys(TS_ENV).map((k) => [k, process.env[k]]));
+  const realFetch = globalThis.fetch;
+  Object.assign(process.env, TS_ENV);
+  forgetOutage();
+  cfCalls.length = 0;
+  await real.delete(schema.verification).where(like(schema.verification.id, "rl:turnstile-%"));
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    if (!String(url).startsWith("https://challenges.cloudflare.com/")) return realFetch(url, init);
+    const m = typeof mode === "function" ? mode() : mode;
+    cfCalls.push((init?.body as URLSearchParams).get("response") ?? "");
+    if (m === "down") throw new TypeError("fetch failed");
+    const action = ({ "/api/auth/sign-up/email": "signup", "/api/auth/sign-in/email": "login", "/api/auth/request-password-reset": "reset" } as Record<string, string>)[lastPath] ?? "";
+    const body = m === "pass" ? { success: true, action, hostname: "localhost" }
+      : m === "config" ? { success: false, "error-codes": ["invalid-input-secret"] }
+      : { success: false, "error-codes": ["invalid-input-response"] };
+    return new Response(JSON.stringify(body), { status: 200 });
+  }) as typeof fetch;
+  try { await fn(); } finally {
+    globalThis.fetch = realFetch;
+    for (const [k, v] of Object.entries(keep)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    forgetOutage();
+  }
+}
+let lastPath = "";
+/** The same as http(), with a token and a client address. */
+async function tsHttp(p: string, body: unknown, token?: string, address = "203.0.113.1") {
+  lastPath = `/api/auth${p}`;
+  return http(p, body, undefined, { "x-forwarded-for": address, ...(token === undefined ? {} : { "x-captcha-response": token }) });
+}
+const counterRows = async () => (await real.select({ id: schema.verification.id, value: schema.verification.value }).from(schema.verification).where(like(schema.verification.id, "rl:signin-%")));
+
+test("turnstile: with the check on, a tokenless sign-up is refused before anything is made or sent", async () => {
+  await withTurnstile("pass", async () => {
+    const before = (await orgs()).length;
+    const mailsBefore = mails.length;
+    const email = `ts-none-${++n}@test.invalid`;
+    const r = await tsHttp("/sign-up/email", { name: "X", email, password: PASSWORD });
+    assert.deepEqual([r.status, r.code], [403, "CAPTCHA_FAILED"]);
+    assert.equal(await userOf(email), undefined, "no user row");
+    assert.equal((await orgs()).length, before);
+    assert.equal(mails.length, mailsBefore, "no email");
+    // with a token Cloudflare accepts, the same sign-up goes through
+    assert.equal((await tsHttp("/sign-up/email", { name: "X", email, password: PASSWORD }, "good-token")).status, 200);
+    assert.ok(await userOf(email));
+    assert.deepEqual(cfCalls, ["good-token"]);
+  });
+});
+
+test("turnstile: a tokenless sign-in is refused before the password counters move; the smoke account's goes on to the password check", async () => {
+  const me = await signedUp();
+  await withTurnstile("pass", async () => {
+    const rows = JSON.stringify(await counterRows());
+    const r = await tsHttp("/sign-in/email", { email: me.email, password: "wrong-password-x" });
+    assert.deepEqual([r.status, r.code], [403, "CAPTCHA_FAILED"]);
+    assert.equal(JSON.stringify(await counterRows()), rows, "not counted as a password guess");
+    const smoke = await tsHttp("/sign-in/email", { email: "smoke-tester@autoclaim.invalid", password: "wrong-password-x" }, undefined, "203.0.113.2");
+    assert.equal(smoke.code, "INVALID_EMAIL_OR_PASSWORD", "reached the password check");
+    assert.equal(cfCalls.length, 0, "Cloudflare not asked for the smoke account");
+    assert.equal((await tsHttp("/sign-in/email", { email: me.email, password: PASSWORD }, "good")).status, 200);
+  });
+});
+
+test("turnstile: 100 failed smoke log-ins do not touch another account's counters", async () => {
+  const other = await signedUp();
+  await withTurnstile("pass", async () => {
+    const { signInFailsAll, signInFailsFrom } = await import("./rate-limit");
+    const before = new Set((await counterRows()).map((r) => r.id));
+    for (let i = 0; i < 100; i++) await tsHttp("/sign-in/email", { email: "smoke-tester@autoclaim.invalid", password: `wrong-${i}-xxxx` }, undefined, `198.51.100.${i}`);
+    const added = (await counterRows()).map((r) => r.id).filter((id) => !before.has(id));
+    const smokeIds = new Set([signInFailsAll("smoke-tester@autoclaim.invalid"), ...Array.from({ length: 100 }, (_, i) => signInFailsFrom("smoke-tester@autoclaim.invalid", `198.51.100.${i}`))]);
+    assert.ok(added.length > 0 && added.every((id) => smokeIds.has(id)), "only the smoke account's own counters were made");
+    assert.ok(!added.includes(signInFailsAll(other.email)));
+    assert.equal((await tsHttp("/sign-in/email", { email: other.email, password: PASSWORD }, "good")).status, 200, "the other account still signs in");
+  });
+});
+
+test("turnstile: reset with the check on; no /forget-password alias; send-verification-email mails only real unverified accounts", async () => {
+  await withTurnstile("pass", async () => {
+    assert.equal((await tsHttp("/request-password-reset", { email: "x@test.invalid", redirectTo: "/reset-password" })).code, "CAPTCHA_FAILED");
+    assert.equal((await tsHttp("/request-password-reset", { email: "x@test.invalid", redirectTo: "/reset-password" }, "good")).status, 200);
+    assert.equal((await tsHttp("/forget-password", { email: "x@test.invalid", redirectTo: "/reset-password" })).status, 404);
+    const before = mails.length;
+    assert.equal((await tsHttp("/send-verification-email", { email: `nobody-${++n}@test.invalid` })).status, 200);
+    assert.equal(mails.length, before, "no email to an address without an account");
+  });
+});
+
+test("turnstile: signing up again with an unverified address still sends the reset email (the call to ourselves skips the check)", async () => {
+  await withTurnstile("pass", async () => {
+    const email = `ts-again-${++n}@test.invalid`;
+    assert.equal((await tsHttp("/sign-up/email", { name: "A", email, password: PASSWORD }, "t1", "203.0.113.9")).status, 200);
+    const before = mails.length;
+    assert.equal((await tsHttp("/sign-up/email", { name: "A", email, password: PASSWORD }, "t2", "203.0.113.9")).status, 200);
+    assert.deepEqual(mails.slice(before), [{ to: email, kind: "reset" }]);
+    assert.deepEqual(cfCalls, ["t1", "t2"], "the nested reset did not ask Cloudflare (its token was used up)");
+  });
+});
+
+test("turnstile: Cloudflare down — sign-up and reset wait; log-in goes on within 5 per address and 60 overall per 10 minutes, with one alert", async () => {
+  await withTurnstile("down", async () => {
+    assert.equal((await tsHttp("/sign-up/email", { name: "X", email: `d${++n}@test.invalid`, password: PASSWORD }, "t")).code, "CAPTCHA_UNAVAILABLE");
+    assert.equal((await tsHttp("/request-password-reset", { email: "x@test.invalid", redirectTo: "/reset-password" }, "t")).code, "CAPTCHA_UNAVAILABLE");
+    const before = mails.length;
+    const login = (address: string) => tsHttp("/sign-in/email", { email: "nobody-down@test.invalid", password: "wrong-password-x" }, "unavailable", address);
+    // one address: 5 let through to the password check, the 6th refused
+    for (let i = 0; i < 5; i++) assert.equal((await login("192.0.2.1")).code, "INVALID_EMAIL_OR_PASSWORD", `try ${i + 1}`);
+    assert.equal((await login("192.0.2.1")).code, "CAPTCHA_UNAVAILABLE");
+    // everyone together: 60 in all
+    for (let a = 2; a <= 12; a++) for (let i = 0; i < 5; i++) assert.equal((await login(`192.0.2.${a}`)).code, "INVALID_EMAIL_OR_PASSWORD");
+    assert.equal((await login("192.0.2.99")).code, "CAPTCHA_UNAVAILABLE", "the 61st, from a fresh address");
+    assert.deepEqual(mails.slice(before), [{ to: "owner@test.invalid", kind: "other" }], "one alert, not one per log-in");
+  });
+});
+
+test("turnstile: an alert that cannot be sent does not change the log-in answer", async () => {
+  await withTurnstile("down", async () => {
+    mailDown = true;
+    try { assert.equal((await tsHttp("/sign-in/email", { email: "nobody-down@test.invalid", password: "wrong-password-x" }, "unavailable", "192.0.2.200")).code, "INVALID_EMAIL_OR_PASSWORD"); }
+    finally { mailDown = false; }
+  });
+});
+
+test("turnstile: a wrong secret is a 500 CAPTCHA_CONFIG on all three paths, never let through, budgets untouched, one alert", async () => {
+  await withTurnstile("config", async () => {
+    const before = mails.length;
+    assert.deepEqual(Object.values(await tsHttp("/sign-up/email", { name: "X", email: `c${++n}@test.invalid`, password: PASSWORD }, "t")).slice(0, 2), [500, "CAPTCHA_CONFIG"]);
+    assert.equal((await tsHttp("/sign-in/email", { email: "a@test.invalid", password: "wrong-password-x" }, "t", "192.0.2.150")).code, "CAPTCHA_CONFIG");
+    assert.equal((await tsHttp("/request-password-reset", { email: "a@test.invalid", redirectTo: "/reset-password" }, "t")).code, "CAPTCHA_CONFIG");
+    const down = await real.select().from(schema.verification).where(like(schema.verification.id, "rl:turnstile-down%"));
+    assert.equal(down.length, 0, "no fail-open budget used");
+    assert.deepEqual(mails.slice(before), [{ to: "owner@test.invalid", kind: "other" }]);
+  });
+});
+
+test("turnstile: the token travels from the real auth client's three calls to the server's check", async () => {
+  const { auth } = await kit();
+  const { createAuthClient } = await import("better-auth/client");
+  const client = createAuthClient({
+    baseURL: "http://localhost:3000",
+    fetchOptions: { customFetchImpl: async (url: string | URL | Request, init?: RequestInit) => {
+      lastPath = new URL(String(url)).pathname;
+      const h = new Headers(init?.headers);
+      h.set("origin", "http://localhost:3000");
+      h.set("x-forwarded-for", "203.0.113.77");
+      const r = await auth.handler(new Request(String(url), { ...init, headers: h }));
+      while (afterAnswer.length) await afterAnswer.shift();
+      return r;
+    } },
+  });
+  await withTurnstile("pass", async () => {
+    const h = (t: string) => ({ headers: { "x-captcha-response": t } });
+    await client.signUp.email({ name: "C", email: `client-${++n}@test.invalid`, password: PASSWORD, fetchOptions: h("from-signup") });
+    await client.signIn.email({ email: "nobody-client@test.invalid", password: "wrong-password-x", fetchOptions: h("from-login") });
+    await client.requestPasswordReset({ email: "nobody-client@test.invalid", redirectTo: "/reset-password", fetchOptions: h("from-reset") });
+    assert.deepEqual(cfCalls, ["from-signup", "from-login", "from-reset"]);
+  });
+});

@@ -55,6 +55,7 @@ const privacyEn: LegalDoc = {
       h: "Who receives it",
       ul: [
         "Service providers that run {brand} for us: cloud hosting and file storage, database, email delivery, payment processing, AI services that read documents and photos, and the cloud browser used to work inside your Merimen account. They may use the data only to provide their service to us.",
+        "Cloudflare Turnstile, which checks the sign-up, log-in and forgot-password forms for bots. Cloudflare sees your browser and its internet address while it does this.",
         "Merimen, when we key a case into your account on your instruction.",
         "Regulators, courts or enforcement agencies, when the law requires it.",
       ],
@@ -146,6 +147,7 @@ const privacyMs: LegalDoc = {
       h: "Siapa yang menerimanya",
       ul: [
         "Pembekal perkhidmatan yang mengendalikan {brand} bagi pihak kami: pengehosan awan dan storan fail, pangkalan data, penghantaran e-mel, pemprosesan pembayaran, perkhidmatan AI yang membaca dokumen dan gambar, serta pelayar awan yang digunakan untuk bekerja dalam akaun Merimen anda. Mereka hanya boleh menggunakan data itu untuk memberikan perkhidmatan kepada kami.",
+        "Cloudflare Turnstile, yang menyemak borang daftar, log masuk dan lupa kata laluan untuk mengesan bot. Cloudflare melihat pelayar anda dan alamat internetnya semasa semakan ini.",
         "Merimen, apabila kami memasukkan kes ke dalam akaun anda atas arahan anda.",
         "Pengawal selia, mahkamah atau agensi penguatkuasaan, apabila dikehendaki oleh undang-undang.",
       ],
@@ -233,6 +235,7 @@ const privacyZh: LegalDoc = {
       h: "谁会收到资料",
       ul: [
         "为我们运行 {brand} 的服务商：云端托管和文件存储、数据库、邮件发送、付款处理、读取文件和照片的 AI 服务，以及用来在你的 Merimen 账号里操作的云端浏览器。他们只能为向我们提供服务而使用这些资料。",
+        "Cloudflare Turnstile：检查注册、登录和忘记密码表单是不是机器人在填。检查时 Cloudflare 会看到你的浏览器和它的网络地址。",
         "Merimen：当我们按你的指示把案件录入你的账号时。",
         "法律要求时的监管机构、法院或执法机构。",
       ],

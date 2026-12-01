@@ -5,6 +5,8 @@ import LangSwitch from "./lang-switch";
 import AuthScene from "./auth-scene";
 import WhatsAppFab from "./whatsapp-fab";
 import { PageSlot } from "./lang-provider";
+import { TurnstileProvider } from "./auth/turnstile";
+import { turnstileSiteKey } from "@/lib/turnstile";
 
 /** Account pages (log in, sign up, password reset), on white: brand + language, one sheet, three small links. */
 export default async function AuthLayout({ children }: { children: React.ReactNode }) {
@@ -30,7 +32,7 @@ export default async function AuthLayout({ children }: { children: React.ReactNo
         <div className="wrap flex flex-1 flex-col lg:grid lg:grid-cols-[440px_minmax(0,1fr)] lg:items-center lg:gap-x-[clamp(40px,5vw,88px)]">
           <div className="pointer-events-auto relative mx-auto w-full max-w-[440px] sm:my-auto lg:mx-0">
             <div className="sheet relative rounded-[28px] bg-panel">
-              <PageSlot>{children}</PageSlot>
+              <TurnstileProvider siteKey={turnstileSiteKey()}><PageSlot>{children}</PageSlot></TurnstileProvider>
             </div>
           </div>
         </div>

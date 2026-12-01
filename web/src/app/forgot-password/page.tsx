@@ -2,16 +2,18 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { authClient } from "@/lib/auth-client";
-import { badAddress } from "@/lib/auth-problem";
+import { authProblem, badAddress } from "@/lib/auth-problem";
+import { useTurnstile } from "@/components/auth/turnstile";
 import { useT } from "@/components/lang-provider";
 import { Field, FieldError, IconEnvelope, SheetBody, SheetFoot, SubmitButton, TextLink, Title } from "@/components/auth/parts";
 
 export default function Forgot() {
   const { t } = useT();
+  const check = useTurnstile("reset");
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [bad, setBad] = useState(false);
-  const [fail, setFail] = useState<null | "tooMany" | "offline" | "failed">(null); // the request itself did not get through
+  const [fail, setFail] = useState<null | "tooMany" | "offline" | "failed" | "checkFailed" | "checkDown">(null); // the request itself did not get through
   const sentTitle = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (sent) sentTitle.current?.focus(); }, [sent]);
 
@@ -22,15 +24,19 @@ export default function Forgot() {
     const email = emailEl.value.trim();
     if (!email || !emailEl.validity.valid) { setBad(true); emailEl.focus(); return; }
     setBusy(true); setFail(null);
+    const got = await check.getToken(); // the bot check (Cloudflare Turnstile); no token, no request
+    if ("fail" in got) { setFail(got.fail === "load" ? "checkDown" : "checkFailed"); check.reset(); setBusy(false); return; }
     // "Sent" only when the server took the request: refused for too many tries, offline or a server fault, nothing was sent.
     let why: typeof fail | "email" = null;
     try {
-      const { error } = await authClient.requestPasswordReset({ email, redirectTo: "/reset-password" });
+      const { error } = await authClient.requestPasswordReset({ email, redirectTo: "/reset-password", fetchOptions: { headers: got.headers } });
+      const p = error ? authProblem(error) : null;
       // the browser lets some addresses through that the server calls malformed (no dot after the @): trying again never helps
-      if (error) why = error.status === 429 ? "tooMany" : badAddress(error) ? "email" : "failed";
+      if (error) why = error.status === 429 ? "tooMany" : badAddress(error) ? "email" : p === "checkFailed" || p === "checkDown" ? p : "failed";
     } catch {
       why = "offline";
     }
+    if (why) check.reset(); // a token works once (after "sent" the form is gone)
     setBusy(false);
     if (why === "email") { setBad(true); emailEl.focus(); }
     else if (why) setFail(why);
@@ -59,7 +65,8 @@ export default function Forgot() {
           error={bad ? t("login.needEmail") : undefined}
         />
         <div className="mt-6">
-          {fail && <div className="mb-4"><FieldError>{t(fail === "tooMany" ? "auth.tooMany" : fail === "offline" ? "login.offline" : "auth.notSent")}</FieldError></div>}
+          {fail && <div className="mb-4"><FieldError>{t(fail === "tooMany" ? "auth.tooMany" : fail === "offline" ? "login.offline" : fail === "checkFailed" ? "auth.checkFailed" : fail === "checkDown" ? "auth.checkDown" : "auth.notSent")}</FieldError></div>}
+          {check.slot}
           <SubmitButton busy={busy}>{t("forgot.submit")}</SubmitButton>
         </div>
       </form>

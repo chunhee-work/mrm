@@ -1,8 +1,14 @@
+import { turnstileBuildProblem } from "./turnstile-guard.mjs";
+
 const dev = process.env.NODE_ENV !== "production";
+// Cloudflare Turnstile (plan #222): a production build with a half-set, test-key or missing setup stops here, so it never goes live.
+const turnstileProblem = turnstileBuildProblem(process.env);
+if (turnstileProblem) throw new Error(`Turnstile: ${turnstileProblem}`);
 // local test runs point the file store at a stand-in on this machine; in production this is empty and only Vercel's store is allowed
 const localStore = (() => { try { return new URL(process.env.NEXT_PUBLIC_VERCEL_BLOB_API_URL ?? "").origin; } catch { return ""; } })();
 
-// What a page may load and where it may send data. Nothing here comes from another site: scripts, styles, fonts and pictures are our own,
+// What a page may load and where it may send data. Scripts, styles, fonts and pictures are our own (one exception: Cloudflare
+// Turnstile's script, frame and calls on the sign-up, log-in and forgot-password forms, challenges.cloudflare.com),
 // uploads go to Vercel's file store, and the only frame is the Merimen live view on the connection page.
 // 'unsafe-inline' stays for scripts and styles because Next.js writes small inline ones into every page; a script file from another
 // site, a frame around our pages, a form posting elsewhere and a changed <base> are all refused.
@@ -10,15 +16,15 @@ const localStore = (() => { try { return new URL(process.env.NEXT_PUBLIC_VERCEL_
 // lets WebAssembly compile, nothing else), and the pictures inside a model are read back through blob: addresses (connect-src).
 const contentPolicy = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${dev ? " 'unsafe-eval'" : ""}`,
+  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://challenges.cloudflare.com${dev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  `connect-src 'self' blob: https://vercel.com https://*.vercel-storage.com${localStore ? ` ${localStore}` : ""}${dev ? " ws:" : ""}`,
+  `connect-src 'self' blob: https://vercel.com https://*.vercel-storage.com https://challenges.cloudflare.com${localStore ? ` ${localStore}` : ""}${dev ? " ws:" : ""}`,
   "media-src 'self' blob:",
   "worker-src 'self' blob:",
   // 'self': a case's own PDF opens inside the Files window (the file route lets only our own pages frame it)
-  `frame-src 'self' https://*.browserbase.com${dev ? " data:" : ""}`, // data: is the stand-in live view of local runs
+  `frame-src 'self' https://*.browserbase.com https://challenges.cloudflare.com${dev ? " data:" : ""}`, // data: is the stand-in live view of local runs
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

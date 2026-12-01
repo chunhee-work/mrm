@@ -1,0 +1,135 @@
+// The server half of the Cloudflare Turnstile check on sign-up, log-in and forgot-password (plan #222). Called first thing in
+// the auth server's `hooks.before` (auth.ts). Better Auth's per-address limiter (rate-limit.ts, in the database) has already
+// run by then, so a flood is cut before any call to Cloudflare. Everything here sits behind `turnstileState`: when it is off,
+// the gate returns at once and the auth server behaves exactly as without it.
+import { AsyncLocalStorage } from "node:async_hooks";
+import { turnstileState } from "../../turnstile-guard.mjs";
+import { CAPTCHA_HEADER, TURNSTILE_ACTIONS, isTurnstilePath, type TurnstileAction } from "./turnstile-actions";
+import { SMOKE_EMAIL, parseEmailList } from "./admin/config";
+import { addressOf, counterId, hitOrAllow } from "./rate-limit";
+import { sendEmail } from "./email";
+
+export const VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+export const VERIFY_TIMEOUT_MS = 5_000;
+export const MAX_TOKEN = 2048;
+/** Log-in without the check while Cloudflare cannot be reached: at most this many per client address, and for everyone together. */
+export const DOWN_PER_ADDRESS = { max: 5, windowMs: 10 * 60_000 };
+/** 60 ≈ 2.3 × the busiest 10 minutes of new sessions in Nov 2026 (26; Neon `session` table). DECISIONS.md "Turnstile". */
+export const DOWN_ALL = { max: 60, windowMs: 10 * 60_000 };
+const DOWN_MEMORY_MS = 30_000;
+
+/** The page and the auth server both ask this: the site key when the check is on, else null. */
+export const turnstileSiteKey = (env: Record<string, string | undefined> = process.env) => turnstileState(env).siteKey;
+
+// A server-side call the auth server makes to itself (onExistingUserSignUp asks for a reset email with the sign-up's headers,
+// whose token the sign-up already used up). Only code can set this marker, and only around that one nested call.
+const internal = new AsyncLocalStorage<true>();
+export const internalAuthCall = <T>(fn: () => Promise<T>): Promise<T> => internal.run(true, fn);
+export const isInternalAuthCall = () => internal.getStore() === true;
+
+type Outcome = "pass" | "fail" | "down" | "config";
+
+// "Cloudflare cannot be reached", remembered per server instance after 2 failures in a row, for 30 s; after that the next
+// request asks again (the probe). Only a speed-up: whether a request is let in is decided by the shared budgets below.
+const outage = { fails: 0, until: 0 };
+export function forgetOutage() { outage.fails = 0; outage.until = 0; }
+
+const hostList = (raw: string | undefined) => (raw ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
+
+/** Asks Cloudflare once (never retried: a token can be redeemed only once). */
+export async function siteverify(
+  token: string, action: TurnstileAction, secret: string, test: boolean,
+  env: Record<string, string | undefined>, fetchImpl: typeof fetch = fetch, now: () => number = Date.now,
+): Promise<Outcome> {
+  if (outage.until > now()) return "down";
+  // a stand-in address, for local runs only (never on Vercel: previews and production always ask Cloudflare)
+  const url = !env.VERCEL_ENV?.trim() && env.TURNSTILE_VERIFY_URL?.trim() ? env.TURNSTILE_VERIFY_URL.trim() : VERIFY_URL;
+  let data: Record<string, unknown>;
+  try {
+    const r = await fetchImpl(url, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ secret, response: token }), // no remoteip: we do not send the visitor's address
+      signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
+    });
+    if (!r.ok) throw new Error(`siteverify ${r.status}`);
+    const j: unknown = await r.json();
+    if (!j || typeof j !== "object") throw new Error("siteverify body");
+    data = j as Record<string, unknown>;
+  } catch {
+    outage.fails++;
+    if (outage.fails >= 2) outage.until = now() + DOWN_MEMORY_MS;
+    return "down";
+  }
+  outage.fails = 0;
+  outage.until = 0;
+  const codes = Array.isArray(data["error-codes"]) ? data["error-codes"] : [];
+  if (codes.includes("missing-input-secret") || codes.includes("invalid-input-secret")) return "config";
+  if (data.success !== true) return "fail";
+  if (test) return "pass"; // test keys answer a made-up hostname and no real action: only success counts
+  if (data.action !== action) return "fail";
+  const hosts = hostList(env.TURNSTILE_HOSTNAMES);
+  if (hosts.length && !hosts.includes(String(data.hostname ?? "").toLowerCase())) return "fail";
+  return "pass";
+}
+
+export type Refusal = { status: "FORBIDDEN" | "INTERNAL_SERVER_ERROR"; code: "CAPTCHA_FAILED" | "CAPTCHA_UNAVAILABLE" | "CAPTCHA_CONFIG"; message: string };
+const FAILED: Refusal = { status: "FORBIDDEN", code: "CAPTCHA_FAILED", message: "Security check failed" };
+const UNAVAILABLE: Refusal = { status: "FORBIDDEN", code: "CAPTCHA_UNAVAILABLE", message: "Security check unavailable" };
+const CONFIG: Refusal = { status: "INTERNAL_SERVER_ERROR", code: "CAPTCHA_CONFIG", message: "Security check misconfigured" };
+
+/** One email to ADMIN_EMAILS per clock hour at most. Runs after the answer; never throws, so it can never change the answer. */
+export async function alertOwner(kind: "open" | "config", env: Record<string, string | undefined> = process.env) {
+  try {
+    if (!(await hitOrAllow(counterId("turnstile-alert", new Date().toISOString().slice(0, 13)), 1, 60 * 60_000)).allowed) return;
+    const to = parseEmailList(env.ADMIN_EMAILS);
+    if (!to.valid || !to.emails.length) { console.error(`turnstile alert: ${kind} failed (no ADMIN_EMAILS)`); return; }
+    const subject = kind === "open" ? "Turnstile: log-in running without the bot check" : "Turnstile: configuration error";
+    const html = kind === "open"
+      ? "<p>Cloudflare Turnstile could not be reached, so log-in is letting people in without the bot check (at most 5 per address and 60 overall every 10 minutes). Sign-up and forgot-password are refused until it is back.</p><p>What to do: DECISIONS.md, section \"Turnstile\".</p>"
+      : "<p>Cloudflare Turnstile says our secret key is missing or wrong. Sign-up, log-in and forgot-password are refused until TURNSTILE_SECRET_KEY in Vercel matches the widget.</p><p>What to do: DECISIONS.md, section \"Turnstile\".</p>";
+    for (const addr of to.emails) await sendEmail(addr, subject, html, "other");
+    console.error(`turnstile alert: ${kind} sent`);
+  } catch {
+    console.error(`turnstile alert: ${kind} failed`);
+  }
+}
+
+/**
+ * The check for one auth request: null to let it go on, else why it is refused. Order (plan point 5): only the three checked
+ * paths; log-in of the smoke account skips it; then the token's form; then Cloudflare; only then the password counters
+ * (in auth.ts). Nothing here reads an account, so the answer is the same for a known and an unknown address.
+ */
+export async function turnstileGate(
+  req: { path?: string; body?: unknown; headers?: Headers | null },
+  deps: { background: (p: Promise<unknown>) => void; env?: Record<string, string | undefined>; fetchImpl?: typeof fetch },
+): Promise<Refusal | null> {
+  const env = deps.env ?? process.env;
+  if (!isTurnstilePath(req.path)) return null;
+  const st = turnstileState(env);
+  if (!st.on || !st.secret || isInternalAuthCall()) return null;
+  const action = TURNSTILE_ACTIONS[req.path];
+  if (action === "login") {
+    const email = (req.body as { email?: unknown } | undefined)?.email;
+    if (typeof email === "string" && email.trim().toLowerCase() === SMOKE_EMAIL) return null;
+  }
+  const token = req.headers?.get(CAPTCHA_HEADER);
+  if (!token || token.length > MAX_TOKEN) return FAILED;
+  const out = await siteverify(token, action, st.secret, st.test, env, deps.fetchImpl);
+  if (out === "pass") return null;
+  if (out === "fail") return FAILED;
+  if (out === "config") {
+    console.error("turnstile config error");
+    deps.background(alertOwner("config", env));
+    return CONFIG;
+  }
+  // Cloudflare cannot be reached: sign-up and reset wait for it; log-in goes on within two shared budgets
+  if (action !== "login") return UNAVAILABLE;
+  const mine = await hitOrAllow(counterId("turnstile-down", addressOf(req.headers)), DOWN_PER_ADDRESS.max, DOWN_PER_ADDRESS.windowMs);
+  if (!mine.allowed) return UNAVAILABLE;
+  const all = await hitOrAllow(counterId("turnstile-down", "all"), DOWN_ALL.max, DOWN_ALL.windowMs);
+  if (!all.allowed) return UNAVAILABLE;
+  console.error(`turnstile unreachable: login fail-open ${all.count}/${DOWN_ALL.max} all, ${mine.count}/${DOWN_PER_ADDRESS.max} address`);
+  deps.background(alertOwner("open", env));
+  return null;
+}

@@ -1,18 +1,20 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { badAddress } from "@/lib/auth-problem";
+import { authProblem, badAddress } from "@/lib/auth-problem";
 import Link from "next/link";
 import { authClient } from "@/lib/auth-client";
+import { useTurnstile } from "@/components/auth/turnstile";
 import { useT } from "@/components/lang-provider";
 import { MAX_PASSWORD, MIN_PASSWORD } from "@/lib/i18n";
 import { nameFromEmail } from "@/lib/account-name";
 import PasswordField from "@/components/auth/password-field";
 import { Field, FieldError, IconEnvelope, SheetBody, SheetFoot, SubmitButton, TextLink, Title } from "@/components/auth/parts";
 
-type Errors = { email?: boolean; password?: boolean | "long"; confirm?: boolean; agree?: boolean; form?: "fail" | "offline" | "tooMany" };
+type Errors = { email?: boolean; password?: boolean | "long"; confirm?: boolean; agree?: boolean; form?: "fail" | "offline" | "tooMany" | "checkFailed" | "checkDown" };
 
 export default function Signup() {
   const { t } = useT();
+  const check = useTurnstile("signup");
   const [errors, setErrors] = useState<Errors>({});
   const [busy, setBusy] = useState(false);
   const [doneFor, setDoneFor] = useState(""); // the email the verification link went to
@@ -39,15 +41,20 @@ export default function Signup() {
     const first = (["email", "password", "confirm", "agree"] as const).find((k) => bad[k]);
     if (first) { el(first).focus(); return; }
     setBusy(true);
+    const got = await check.getToken(); // the bot check (Cloudflare Turnstile); no token, no request
+    if ("fail" in got) { setErrors({ form: got.fail === "load" ? "checkDown" : "checkFailed" }); check.reset(); setBusy(false); return; }
     try {
-      const { error } = await authClient.signUp.email({ name, email, password, callbackURL: "/login?verified=1" });
+      const { error } = await authClient.signUp.email({ name, email, password, callbackURL: "/login?verified=1", fetchOptions: { headers: got.headers } });
+      const why = error ? authProblem(error) : null;
       // an address the browser lets through and the server calls malformed ("ahmad@gmail"): said on the email box, like an empty one
       if (error && badAddress(error)) { setErrors({ email: true }); el("email").focus(); }
+      else if (why === "checkFailed" || why === "checkDown") setErrors({ form: why });
       else if (error) setErrors({ form: error.status === 429 ? "tooMany" : error.status ? "fail" : "offline" });
-      else setDoneFor(email);
+      else { setDoneFor(email); setBusy(false); return; }
     } catch {
       setErrors({ form: "offline" });
     }
+    check.reset(); // a token works once
     setBusy(false);
   }
 
@@ -126,7 +133,8 @@ export default function Signup() {
         </div>
 
         <div className="mt-6">
-          {errors.form && <div className="mb-4"><FieldError>{t(errors.form === "fail" ? "signup.fail" : errors.form === "tooMany" ? "auth.tooMany" : "login.offline")}</FieldError></div>}
+          {errors.form && <div className="mb-4"><FieldError>{t(errors.form === "fail" ? "signup.fail" : errors.form === "tooMany" ? "auth.tooMany" : errors.form === "checkFailed" ? "auth.checkFailed" : errors.form === "checkDown" ? "auth.checkDown" : "login.offline")}</FieldError></div>}
+          {check.slot}
           <SubmitButton busy={busy}>{t("signup.submit")}</SubmitButton>
         </div>
       </form>

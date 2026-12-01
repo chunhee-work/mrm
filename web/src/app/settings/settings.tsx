@@ -11,7 +11,7 @@ import { LANGS, LANG_LABEL, MAX_PASSWORD, type Lang } from "@/lib/i18n";
 // What to say when the password was not changed, by the server's own reason: only a wrong current password says so.
 const PW_FAIL: Record<AuthProblem, string> = {
   wrongPassword: "set.pwWrong", passwordLong: "signup.passwordLong", passwordShort: "set.pwShort",
-  tooMany: "auth.tooMany", offline: "login.offline", unverified: "w.err", badLogin: "w.err", other: "w.err",
+  tooMany: "auth.tooMany", offline: "login.offline", unverified: "w.err", badLogin: "w.err", other: "w.err", checkFailed: "w.err", checkDown: "w.err", // change-password has no bot check
 };
 
 export default function Settings({ email, company }: { email: string; company: string }) {
