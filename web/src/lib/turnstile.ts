@@ -50,10 +50,10 @@ export async function siteverify(
   if (outage.until > now()) return "down";
   // a stand-in address, for local runs only (never on Vercel: previews and production always ask Cloudflare)
   const url = !env.VERCEL_ENV?.trim() && env.TURNSTILE_VERIFY_URL?.trim() ? env.TURNSTILE_VERIFY_URL.trim() : VERIFY_URL;
-  // "Cannot be reached": no answer, a timeout, a 5xx, a 408 or 429, or any answer without a readable body (a proxy's or an
-  // edge's error page). A readable body decides by its codes: a bad secret is a configuration error, never an outage, so it
-  // can never open log-in.
-  let data: Record<string, unknown>;
+  // "Cannot be reached" (log-in may go on within its budgets): no answer, a timeout, a 5xx, a 408 or 429, or a 2xx without a
+  // readable body. Any other 4xx is an answer, and an answer never opens log-in: a readable one decides by its codes (a bad
+  // secret is a configuration error), an unreadable one (an edge's error page) is treated as a configuration error too.
+  let data: Record<string, unknown> | null = null;
   try {
     const r = await fetchImpl(url, {
       method: "POST",
@@ -62,12 +62,13 @@ export async function siteverify(
       signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
     });
     if (r.status >= 500 || r.status === 408 || r.status === 429) throw new Error(`siteverify ${r.status}`);
-    const j: unknown = await r.json();
-    if (!j || typeof j !== "object") throw new Error("siteverify body");
-    data = j as Record<string, unknown>;
+    const j: unknown = await r.json().catch(() => null);
+    if (j && typeof j === "object") data = j as Record<string, unknown>;
+    else if (r.ok) throw new Error("siteverify body");
   } catch {
     return noAnswer(now);
   }
+  if (!data) return "config"; // a 4xx that is not Cloudflare's answer
   const codes = Array.isArray(data["error-codes"]) ? data["error-codes"] : [];
   // Cloudflare answered but could not check the token itself: the same as not reaching it
   if (data.success !== true && codes.includes("internal-error")) return noAnswer(now);
@@ -76,9 +77,10 @@ export async function siteverify(
   if (codes.includes("missing-input-secret") || codes.includes("invalid-input-secret")) return "config";
   if (data.success !== true) return "fail";
   if (test) return "pass"; // test keys answer a made-up hostname and no real action: only success counts
-  if (data.action !== action) return "fail";
+  // a mismatch is logged (no visitor data): a wrong TURNSTILE_HOSTNAMES or action shows in the logs, not only as refusals
+  if (data.action !== action) { console.error(`turnstile mismatch: action (expected ${action})`); return "fail"; }
   const hosts = hostList(env.TURNSTILE_HOSTNAMES);
-  if (hosts.length && !hosts.includes(String(data.hostname ?? "").toLowerCase())) return "fail";
+  if (hosts.length && !hosts.includes(String(data.hostname ?? "").toLowerCase())) { console.error("turnstile mismatch: hostname not in TURNSTILE_HOSTNAMES"); return "fail"; }
   return "pass";
 }
 
@@ -103,12 +105,12 @@ export async function alertOwner(kind: "open" | "down" | "config", env: Record<s
     const to = parseEmailList(env.ADMIN_EMAILS);
     if (!to.valid || !to.emails.length) { console.error(`turnstile alert: ${kind} failed (no ADMIN_EMAILS)`); return; }
     // sendEmail skips quietly without its keys: that is not a sent alert (the slot goes back for the next request)
-    if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM) throw new Error("email not set up");
+    if (!env.RESEND_API_KEY || !env.EMAIL_FROM) throw new Error("email not set up");
     const subject = { open: "Turnstile: log-in running without the bot check", down: "Turnstile: Cloudflare cannot be reached", config: "Turnstile: configuration error" }[kind];
     const html = {
       open: "<p>Cloudflare Turnstile could not be reached, so log-in is letting people in without the bot check (at most 5 per address and 60 overall every 10 minutes). Sign-up and forgot-password are refused until it is back.</p>",
       down: "<p>Cloudflare Turnstile could not be reached, so sign-up and forgot-password are refused until it is back. If log-in starts letting people in without the check, a separate email says so.</p>",
-      config: "<p>Cloudflare Turnstile says our secret key is missing or wrong. Sign-up, log-in and forgot-password are refused until TURNSTILE_SECRET_KEY in Vercel matches the widget.</p>",
+      config: "<p>Cloudflare Turnstile refused our check request: the secret key is missing or wrong, or Cloudflare's address answered with an error page. Sign-up, log-in and forgot-password are refused until it is fixed (check TURNSTILE_SECRET_KEY in Vercel against the widget first).</p>",
     }[kind] + "<p>What to do: DECISIONS.md, section \"Turnstile\".</p>";
     let sent = 0;
     for (const addr of to.emails) {

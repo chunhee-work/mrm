@@ -8,7 +8,7 @@ import type { Lang } from "./i18n";
 export type LegalSection = { h: string; p?: string[]; ul?: string[] };
 export type LegalDoc = { title: string; updated: string; note: string; intro: string[]; sections: LegalSection[] };
 
-export const LEGAL_UPDATED = "2026-11-15";
+export const LEGAL_UPDATED = "2026-12-01";
 
 const privacyEn: LegalDoc = {
   title: "Privacy Notice",

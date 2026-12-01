@@ -10,7 +10,7 @@ import { nameFromEmail } from "@/lib/account-name";
 import PasswordField from "@/components/auth/password-field";
 import { Field, FieldError, IconEnvelope, SheetBody, SheetFoot, SubmitButton, TextLink, Title } from "@/components/auth/parts";
 
-type Errors = { email?: boolean; password?: boolean | "long"; confirm?: boolean; agree?: boolean; form?: "fail" | "offline" | "tooMany" | "checkFailed" | "checkDown" };
+type Errors = { email?: boolean; password?: boolean | "long"; confirm?: boolean; agree?: boolean; form?: "fail" | "offline" | "tooMany" | "checkFailed" | "checkDown" | "checkBlocked" };
 
 export default function Signup() {
   const { t } = useT();
@@ -42,7 +42,7 @@ export default function Signup() {
     if (first) { el(first).focus(); return; }
     setBusy(true);
     const got = await check.getToken(); // the bot check (Cloudflare Turnstile); no token, no request
-    if ("fail" in got) { setErrors({ form: got.fail === "load" ? "checkDown" : "checkFailed" }); check.reset(); setBusy(false); return; }
+    if ("fail" in got) { setErrors({ form: got.fail === "load" ? "checkBlocked" : "checkFailed" }); check.reset(); setBusy(false); return; }
     try {
       const { error } = await authClient.signUp.email({ name, email, password, callbackURL: "/login?verified=1", fetchOptions: { headers: got.headers } });
       const why = error ? authProblem(error) : null;
@@ -133,7 +133,7 @@ export default function Signup() {
         </div>
 
         <div className="mt-6">
-          {errors.form && <div className="mb-4"><FieldError>{t(errors.form === "fail" ? "signup.fail" : errors.form === "tooMany" ? "auth.tooMany" : errors.form === "checkFailed" ? "auth.checkFailed" : errors.form === "checkDown" ? "auth.checkDown" : "login.offline")}</FieldError></div>}
+          {errors.form && <div className="mb-4"><FieldError>{t(errors.form === "fail" ? "signup.fail" : errors.form === "tooMany" ? "auth.tooMany" : errors.form === "checkFailed" ? "auth.checkFailed" : errors.form === "checkDown" ? "auth.checkDown" : errors.form === "checkBlocked" ? "auth.checkBlocked" : "login.offline")}</FieldError></div>}
           {check.slot}
           <SubmitButton busy={busy}>{t("signup.submit")}</SubmitButton>
         </div>

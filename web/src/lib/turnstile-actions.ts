@@ -19,13 +19,13 @@ export const CAPTCHA_CODES = ["CAPTCHA_FAILED", "CAPTCHA_UNAVAILABLE", "CAPTCHA_
 export const isTurnstilePath = (p: string | undefined): p is TurnstilePath => !!p && Object.hasOwn(TURNSTILE_ACTIONS, p);
 
 /**
- * What a widget error means for the press (Turnstile's published codes). A challenge that failed, timed out or found the
- * clock or cache off (300xxx, 600xxx, 110600, 110620, 200010, 200100) can pass on a retry: "timeout" (the page says try
- * again). Everything else (its frame not loading 200500, an unsupported browser 110500/110510, a key or domain problem
+ * What a widget error means for the press (Turnstile's published codes). A challenge that failed, timed out, sent a bad
+ * parameter or found the clock or cache off (300xxx, 600xxx, 102xxx-104xxx and 106xxx, 110600, 110620, 200010, 200100) can
+ * pass on a retry: "timeout" (the page says try again). Everything else (its frame not loading 200500, an unsupported browser 110500/110510, a key or domain problem
  * 110xxx/400xxx, no code) will not pass here by retrying: "load" (the page says the check could not load; log-in then lets
  * the server decide).
  */
 export function widgetFailure(code: unknown): "load" | "timeout" {
   const c = String(code ?? "");
-  return /^[36]\d{5}$/.test(c) || ["110600", "110620", "200010", "200100"].includes(c) ? "timeout" : "load";
+  return /^(10[2346]\d{3}|[36]\d{5})$/.test(c) || ["110600", "110620", "200010", "200100"].includes(c) ? "timeout" : "load";
 }

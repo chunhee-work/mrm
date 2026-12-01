@@ -13,7 +13,7 @@ export default function Forgot() {
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [bad, setBad] = useState(false);
-  const [fail, setFail] = useState<null | "tooMany" | "offline" | "failed" | "checkFailed" | "checkDown">(null); // the request itself did not get through
+  const [fail, setFail] = useState<null | "tooMany" | "offline" | "failed" | "checkFailed" | "checkDown" | "checkBlocked">(null); // the request itself did not get through
   const sentTitle = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (sent) sentTitle.current?.focus(); }, [sent]);
 
@@ -25,7 +25,7 @@ export default function Forgot() {
     if (!email || !emailEl.validity.valid) { setBad(true); emailEl.focus(); return; }
     setBusy(true); setFail(null);
     const got = await check.getToken(); // the bot check (Cloudflare Turnstile); no token, no request
-    if ("fail" in got) { setFail(got.fail === "load" ? "checkDown" : "checkFailed"); check.reset(); setBusy(false); return; }
+    if ("fail" in got) { setFail(got.fail === "load" ? "checkBlocked" : "checkFailed"); check.reset(); setBusy(false); return; }
     // "Sent" only when the server took the request: refused for too many tries, offline or a server fault, nothing was sent.
     let why: typeof fail | "email" = null;
     try {
@@ -65,7 +65,7 @@ export default function Forgot() {
           error={bad ? t("login.needEmail") : undefined}
         />
         <div className="mt-6">
-          {fail && <div className="mb-4"><FieldError>{t(fail === "tooMany" ? "auth.tooMany" : fail === "offline" ? "login.offline" : fail === "checkFailed" ? "auth.checkFailed" : fail === "checkDown" ? "auth.checkDown" : "auth.notSent")}</FieldError></div>}
+          {fail && <div className="mb-4"><FieldError>{t(fail === "tooMany" ? "auth.tooMany" : fail === "offline" ? "login.offline" : fail === "checkFailed" ? "auth.checkFailed" : fail === "checkDown" ? "auth.checkDown" : fail === "checkBlocked" ? "auth.checkBlocked" : "auth.notSent")}</FieldError></div>}
           {check.slot}
           <SubmitButton busy={busy}>{t("forgot.submit")}</SubmitButton>
         </div>

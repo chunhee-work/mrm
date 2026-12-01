@@ -132,7 +132,7 @@ if (SCENARIO === "pass") {
     await page.goto(`${BASE}/forgot-password`, { waitUntil: "load" });
     await page.fill("#email", `nobody-${stamp}@example.test`);
     await page.click("button[type=submit]");
-    await page.waitForSelector(`text=${T.down}`, { timeout: 15000 });
+    await page.waitForSelector(`text=${T.blocked}`, { timeout: 15000 });
     await ctx.unroute(/challenges\.cloudflare\.com/);
     await page.click("button[type=submit]");
     await page.waitForTimeout(4000);
@@ -187,20 +187,20 @@ if (SCENARIO === "spent") {
 }
 
 if (SCENARIO === "browserblock") {
-  for (const p of ["/signup", "/forgot-password"]) await step(`browser cannot reach Cloudflare: ${p} says the check could not load`, async (page, _c, T) => {
+  for (const p of ["/signup", "/forgot-password"]) await step(`browser cannot reach Cloudflare: ${p} names the blocked host`, async (page, _c, T) => {
     await page.goto(`${BASE}${p}`, { waitUntil: "load" });
     if (p === "/signup") await fillSignup(page, `ts-bb-${stamp}@example.test`); else await page.fill("#email", `nobody-${stamp}@example.test`);
     await page.click("button[type=submit]");
-    await page.waitForSelector(`text=${T.down}`, { timeout: 15000 });
+    await page.waitForSelector(`text=${T.blocked}`, { timeout: 15000 });
     await shot(page, p.slice(1));
   }, { block: true });
-  await step("a script request that never answers: the press ends within 12 s with 'could not load'", async (page, ctx, T) => {
+  await step("a script request that never answers: the press ends within 12 s and names the blocked host", async (page, ctx, T) => {
     await ctx.route(/challenges\.cloudflare\.com/, () => {}); // held open: neither loads nor fails
     await page.goto(`${BASE}/forgot-password`, { waitUntil: "load" });
     await page.fill("#email", `nobody-${stamp}@example.test`);
     const t0 = Date.now();
     await page.click("button[type=submit]");
-    await page.waitForSelector(`text=${T.down}`, { timeout: 20000 });
+    await page.waitForSelector(`text=${T.blocked}`, { timeout: 20000 });
     assert.ok(Date.now() - t0 < 12000, `took ${Date.now() - t0} ms`);
   });
   await step("browser cannot reach Cloudflare but Cloudflare is up: log-in names the blocked host", async (page, _c, T) => {
@@ -224,10 +224,11 @@ if (SCENARIO === "outage") {
     await page.waitForURL("**/dashboard", { timeout: 30000 });
   }, { block: true });
   for (const p of ["/signup", "/forgot-password"]) await step(`full outage: ${p} says the check could not load`, async (page, _c, T) => {
+    // the widget cannot load in this browser, so the page names the host it could not reach
     await page.goto(`${BASE}${p}`, { waitUntil: "load" });
     if (p === "/signup") await fillSignup(page, `ts-out-${stamp}@example.test`); else await page.fill("#email", `nobody-${stamp}@example.test`);
     await page.click("button[type=submit]");
-    await page.waitForSelector(`text=${T.down}`, { timeout: 20000 });
+    await page.waitForSelector(`text=${T.blocked}`, { timeout: 20000 });
   }, { block: true });
 }
 

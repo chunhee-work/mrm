@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useTurnstile } from "@/components/auth/turnstile";
 import { CAPTCHA_HEADER, UNAVAILABLE_TOKEN } from "@/lib/turnstile-actions";
+import { SMOKE_EMAIL } from "@/lib/admin/config";
 import { authClient } from "@/lib/auth-client";
 import { authProblem, badAddress } from "@/lib/auth-problem";
 import { safeNext } from "@/lib/next-path";
@@ -40,7 +41,8 @@ export default function Login() {
     setBusy(true); setProblem(null); setResend("idle"); setEmail(mail); setLinkOld(false);
     // the bot check: a token, or (no token from the widget) "unavailable". The server still asks Cloudflare, so this lets
     // log-in go on only while Cloudflare itself cannot be reached (its fail-open budgets); otherwise it is refused as usual.
-    const got = await check.getToken();
+    // the smoke account skips the check on the server (plan point 8), so its log-in does not wait for a token either
+    const got = mail.toLowerCase() === SMOKE_EMAIL ? { headers: {} } : await check.getToken();
     const blocked = "fail" in got && got.fail === "load"; // the widget could not load here (as opposed to a challenge that did not pass)
     const headers = "fail" in got ? { [CAPTCHA_HEADER]: UNAVAILABLE_TOKEN } : got.headers;
     try {

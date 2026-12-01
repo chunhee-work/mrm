@@ -56,6 +56,10 @@ test("a production build stops on a half-set, test-key, missing or local-only se
   assert.match(prod({}) ?? "", /missing/);
   assert.equal(prod({ TURNSTILE_ENFORCE: "off" }), null, "off on purpose");
   assert.match(prod({ ...REAL, TURNSTILE_HOSTNAMES: "" }) ?? "", /TURNSTILE_HOSTNAMES/);
+  assert.match(prod({ ...REAL, TURNSTILE_HOSTNAMES: "https://app.example.com" }) ?? "", /plain host names/);
+  assert.match(prod({ ...REAL, TURNSTILE_HOSTNAMES: "app.example.com:443" }) ?? "", /plain host names/);
+  assert.equal(prod({ ...REAL, BETTER_AUTH_URL: "https://app.example.com" }), null, "the app host is listed");
+  assert.match(prod({ ...REAL, BETTER_AUTH_URL: "https://app.other.com" }) ?? "", /app host app\.other\.com/);
   assert.match(prod({ ...REAL, TURNSTILE_VERIFY_URL: "http://10.255.255.1/" }) ?? "", /local runs only/);
   for (const v of [undefined, "preview", "development"]) assert.equal(turnstileBuildProblem({ VERCEL_ENV: v, TURNSTILE_SECRET_KEY: "a" }), null, String(v));
 });
@@ -93,12 +97,12 @@ test("network error, 5xx, a body that is not JSON: Cloudflare cannot be reached"
   assert.equal(await siteverify("t", "login", "s", false, REAL, cf(null, { text: true }).f), "down");
 });
 
-test("a readable 4xx is decided by its codes; a 408, a 429 or a page that is not Cloudflare's answer is not reaching it", async () => {
+test("a 4xx never opens log-in: a readable one is decided by its codes, an error page is a configuration error; 408 and 429 are not reaching it", async () => {
   forgetOutage();
   assert.equal(await siteverify("t", "login", "s", false, REAL, cf({ success: false, "error-codes": ["invalid-input-secret"] }, { status: 401 }).f), "config");
   assert.equal(await siteverify("t", "login", "s", false, REAL, cf({ success: false, "error-codes": ["bad-request"] }, { status: 400 }).f), "fail");
   forgetOutage();
-  assert.equal(await siteverify("t", "login", "s", false, REAL, cf(null, { status: 403, text: true }).f), "down", "an edge's error page");
+  assert.equal(await siteverify("t", "login", "s", false, REAL, cf(null, { status: 403, text: true }).f), "config", "an edge's error page never opens log-in");
   forgetOutage();
   assert.equal(await siteverify("t", "login", "s", false, REAL, cf({ success: false }, { status: 429 }).f), "down", "rate-limited by Cloudflare");
   forgetOutage();
@@ -207,5 +211,6 @@ test("the pages' policy lets Turnstile's script, frame and calls in, and nothing
 test("a widget error that a retry can fix asks for a retry; one it cannot fix says the check could not load", () => {
   assert.equal(widgetFailure(undefined), "load");
   for (const c of ["200500", "110500", "110510", "110200", "110100", "400020"]) assert.equal(widgetFailure(c), "load", c);
-  for (const c of ["300010", "300030", "600010", "110600", "110620", "200010", "200100"]) assert.equal(widgetFailure(c), "timeout", c);
+  for (const c of ["300010", "300030", "600010", "102001", "104001", "106010", "110600", "110620", "200010", "200100"]) assert.equal(widgetFailure(c), "timeout", c);
+  assert.equal(widgetFailure("105001"), "load", "an old API use is not fixed by retrying");
 });
