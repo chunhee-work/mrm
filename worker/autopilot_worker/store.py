@@ -154,7 +154,9 @@ class PgRepo:
             ON CONFLICT (id) DO UPDATE
               SET seen_at = now(), photo_model = EXCLUDED.photo_model, chrome_ok = EXCLUDED.chrome_ok
             """,
-            (worker_id, model[:120], chrome_ok),
+            # photo_model = the model repo only on a worker that runs it (PHOTO_WORKER=on): the website's "not available" rule
+            # listens to these heartbeats only, so a photo job no worker can take shows Retry after 15 minutes
+            (worker_id, model[:120] if os.environ.get("PHOTO_WORKER", "") == "on" else "", chrome_ok),
         )
 
     def gate(self, org_id: str, *, env_on: bool) -> str:
@@ -510,9 +512,10 @@ class PgRepo:
                 ))
         if any(not r.get("failed") for r in outcome.photo_rows or []):
             # the model's names replace Claude's on a case already arranged: the website arranges the opening shots again (finalizeNaming),
-            # unless 完成 was pressed or the user moved photos (photos_rev > 0)
+            # unless 完成 was pressed or the user moved photos (photos_rev past the website's own arrangement)
             st.append((
-                "UPDATE cases SET photos_arranged_at = NULL WHERE id = %s AND photos_done_at IS NULL AND coalesce(photos_rev, 0) = 0",
+                "UPDATE cases SET photos_arranged_at = NULL WHERE id = %s AND photos_done_at IS NULL"
+                " AND photos_rev = coalesce(photos_arranged_rev, 0)",
                 (job["case_id"],),
             ))
         if outcome.photo_fail:

@@ -324,6 +324,7 @@ def test_phase_a_waits_while_the_cases_photo_model_is_queued_or_running():
     for state in ("queued", "running"):
         seed = _merimen_seed(1, [f"INSERT INTO jobs (case_id, step, state, not_before) VALUES ('c1', 'photo_model', '{state}', now() + interval '1 day')",
                                  photo.format("NULL", "pending", "NULL")])
+        assert run([mclaim()], seed=seed) == [[]], state  # a photo with no name at all
         seed = _merimen_seed(1, [f"INSERT INTO jobs (case_id, step, state, not_before) VALUES ('c1', 'photo_model', '{state}', now() + interval '1 day')",
                                  photo.format("'Bonnet'", "named", "'claude'")])
         assert run([mclaim()], seed=seed) == [[]], state  # Claude's name: the model replaces it first

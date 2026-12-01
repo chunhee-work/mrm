@@ -387,7 +387,7 @@ def _namer_factory(cfg: Config):
     bundled = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "typesafe", "photo_train", "predict_case.py"))
 
     def namer(photos, vehicle):
-        if not photos:
+        if not photos or not any(p.get("needs", True) for p in photos):  # every photo already has this model's name: no predict run
             return []
         try:
             return _name(photos, vehicle)

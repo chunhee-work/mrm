@@ -72,7 +72,7 @@ export async function photoModelStatus(c: CaseLike): Promise<ModelStatus | null>
       (SELECT count(*)::int FROM case_photos WHERE case_id = ${c.id} AND ${WAITING}) AS waiting,
       (SELECT count(*)::int FROM case_photos WHERE case_id = ${c.id} AND final_name IS NULL AND name_state = 'pending') AS pending,
       (SELECT photo_fallback FROM organizations WHERE id = ${c.orgId}) AS fallback,
-      (SELECT extract(epoch from now() - max(seen_at)) * 1000 FROM worker_runtimes) AS hb,
+      (SELECT extract(epoch from now() - max(seen_at)) * 1000 FROM worker_runtimes WHERE coalesce(photo_model, '') <> '') AS hb,
       j.state AS job_state, extract(epoch from now() - j.created_at) * 1000 AS job_age,
       (SELECT photos_claude_at IS NOT NULL FROM cases WHERE id = ${c.id}) AS claude
     FROM (SELECT 1) one

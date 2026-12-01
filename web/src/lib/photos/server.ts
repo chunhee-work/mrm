@@ -82,8 +82,8 @@ export async function finalizeNaming(c: CaseRow): Promise<CaseRow | null> {
     WHERE id = ${c.id} AND photos_arranged_at IS NULL AND photos_done_at IS NULL
       AND EXISTS (SELECT 1 FROM case_photos WHERE case_id = ${c.id})
       AND NOT EXISTS (SELECT 1 FROM case_photos WHERE case_id = ${c.id} AND name_state IN ('pending', 'running'))
-    RETURNING photos_rev`);
-  const won = rowsOf<{ photos_rev: number }>(claim)[0];
+    RETURNING photos_rev, photos_arranged_rev`);
+  const won = rowsOf<{ photos_rev: number; photos_arranged_rev: number | null }>(claim)[0];
   if (!won) return null;
   const rows = await db.select().from(P).where(eq(P.caseId, c.id)).orderBy(asc(P.position), asc(P.id));
   const vehicle = c.carModel || (c.caseData as { client_vehicle?: { model?: string | null } } | null)?.client_vehicle?.model || "";
@@ -97,7 +97,10 @@ export async function finalizeNaming(c: CaseRow): Promise<CaseRow | null> {
   }
   const shown = rows.map((r) => ({ id: r.id, name: r.finalName ?? model.get(r.id) ?? null }));
   const next = arrangeOpening(shown);
-  if (Number(won.photos_rev) === 0 && !sameOrder(shown, next)) await reorderPhotos(c, next.map((p) => p.id), 0);
+  // arranged again after the on-site model replaced Claude's names: only while nobody but this code moved photos
+  const own = Number(won.photos_arranged_rev ?? 0);
+  if (Number(won.photos_rev) === own && !sameOrder(shown, next)) await reorderPhotos(c, next.map((p) => p.id), own);
+  await db.execute(sql`UPDATE cases SET photos_arranged_rev = photos_rev WHERE id = ${c.id}`);
   return (await caseInOrg(c.orgId, c.id)) ?? c;
 }
 

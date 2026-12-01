@@ -43,7 +43,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const RETRY_WAITS = [1500, 6000, 15_000];
 /** A photo the naming call failed on, which a second try could still name: not named by hand, and not stopped by the cost limit. */
 // a photo the on-site model gave up on is not tried again by the page: the case says "Photo model not available" with its own Retry
-const canRetry = (p: Photo) => p.state === "failed" && !p.finalName && p.error !== "cost limit reached" && !(p.error ?? "").startsWith("worker:");
+// (only where the on-site model names photos: with PHOTO_WORKER off such a photo goes back to Claude as before)
+const canRetry = (p: Photo, model = true) => p.state === "failed" && !p.finalName && p.error !== "cost limit reached" && !(model && (p.error ?? "").startsWith("worker:"));
 
 /**
  * The case tabs (owner 2026-11-22: "the car plate ui need to stand more out", "the black change ui not match"): each case
@@ -198,7 +199,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   // while second tries are left, a photo whose naming call failed is still "being named" for the page
   const retrying = !capped[caseId] && (tries[caseId] ?? 0) < RETRY_WAITS.length;
   const st = useMemo(
-    () => (raw && retrying && raw.photos.some(canRetry) ? { ...raw, photos: raw.photos.map((p) => (canRetry(p) ? { ...p, state: "pending" } : p)) } : raw),
+    () => (raw && retrying && raw.photos.some((p) => canRetry(p, !!raw.model)) ? { ...raw, photos: raw.photos.map((p) => (canRetry(p, !!raw.model) ? { ...p, state: "pending" } : p)) } : raw),
     [raw, retrying],
   );
   const tab = tabs.find((x) => x.id === caseId);
@@ -311,7 +312,8 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
         if (!photos.some((p) => p.state === "pending" || p.state === "running")) {
           // nothing is waiting any more. A photo the call failed on gets a quiet second try, a little later each time;
           // after the last one it is simply a photo without a name, which the adjuster names by hand.
-          if (!photos.some(canRetry)) return;
+          const onSite = !!statesRef.current[cid]?.model;
+          if (!photos.some((p) => canRetry(p, onSite))) return;
           if (statesRef.current[cid]?.model && !wantsClaude(cid)) return; // the on-site model names photos here: no quiet Claude retry
           const k = triesRef.current[cid] ?? 0;
           if (k >= RETRY_WAITS.length) return;
@@ -319,7 +321,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
           if (stop) return;
           triesRef.current = { ...triesRef.current, [cid]: k + 1 };
           setTries((t) => ({ ...t, [cid]: k + 1 }));
-          patchCase(cid, (c) => ({ ...c, photos: c.photos.map((p) => (canRetry(p) ? { ...p, state: "pending", error: null } : p)) }));
+          patchCase(cid, (c) => ({ ...c, photos: c.photos.map((p) => (canRetry(p, onSite) ? { ...p, state: "pending", error: null } : p)) }));
           body = { retryFailed: true };
         }
         const r = await api("POST", `/api/cases/${cid}/photos/name`, body); // the server follows the user's Claude choice kept on the case

@@ -91,6 +91,7 @@ export const cases = pgTable("cases", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
   doneAt: timestamp("done_at"),
   photosDoneAt: timestamp("photos_done_at", { withTimezone: true }), // photo naming desk: "done" pressed
+  photosArrangedRev: integer("photos_arranged_rev"), // 0022: photos_rev after the website's own opening arrangement (higher = the user moved photos)
   photosClaudeAt: timestamp("photos_claude_at", { withTimezone: true }), // 0022: the user chose "Name with Claude instead"; Retry clears it
   photosRev: integer("photos_rev").notNull().default(0), // bumped on every reorder
   photosSnapshot: text("photos_snapshot"), // fingerprint of names + order + extras when 完成 was pressed (null = not done)

@@ -19,3 +19,7 @@ ALTER TABLE jobs ADD COLUMN IF NOT EXISTS noted_at timestamptz;
 -- photos_claude_at: when the user pressed "Name with Claude instead" (photo_fallback = ask). Retry clears it. The worker writes no
 -- photo of a photo_model job created before it.
 ALTER TABLE cases ADD COLUMN IF NOT EXISTS photos_claude_at timestamptz;
+--> statement-breakpoint
+-- photos_arranged_rev: photos_rev right after the website arranged the opening shots (its own reorder). photos_rev above it = the user
+-- moved photos. The worker asks for the opening to be arranged again after it replaced Claude's names only while the two are equal.
+ALTER TABLE cases ADD COLUMN IF NOT EXISTS photos_arranged_rev integer;
