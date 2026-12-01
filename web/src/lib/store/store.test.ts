@@ -220,3 +220,10 @@ test("browser: a part that drops is sent again on its own; the parts are joined 
     (globalThis as Record<string, unknown>).XMLHttpRequest = realX; globalThis.fetch = realFetch; globalThis.setTimeout = origSetTimeout;
   }
 });
+
+test("a name whose R2 URL would not fit in a case (1000 characters) is refused at the ticket", withR2(async () => {
+  const go = (name: string) => handleUpload({ request: new Request("https://x/"), body: { type: "blob.generate-client-token", payload: { pathname: `org1/b1/${name}`, size: 10, contentType: "application/pdf" } } as never,
+    onBeforeGenerateToken: async () => ({ addRandomSuffix: true }) });
+  await assert.rejects(go("车".repeat(100) + ".pdf"), UploadRefused); // 300 bytes, but 900 URL characters
+  await go("车".repeat(20) + ".pdf");
+}, () => new Response(null)));

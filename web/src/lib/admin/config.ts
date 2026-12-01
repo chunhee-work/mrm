@@ -34,8 +34,9 @@ export function missingConfig(env: Record<string, string | undefined> = process.
     if (!/^[a-f0-9]{32}$/i.test((env.R2_ACCOUNT_ID ?? "").trim())) r2Missing.push("R2_ACCOUNT_ID");
     if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test((env.R2_BUCKET ?? "").trim())) r2Missing.push("R2_BUCKET");
   }
-  const storeOk = r2Ok || !!env.BLOB_READ_WRITE_TOKEN;
+  const vercelTok = /^vercel_blob_rw_[a-z0-9]+_/i.test((env.BLOB_READ_WRITE_TOKEN ?? "").trim());
+  const storeOk = r2Ok || !!env.BLOB_READ_WRITE_TOKEN?.trim();
   // R2 without the Vercel token: the old files' URLs are only ours with the Vercel store id (blob-url.ts)
-  if (r2Ok && !env.BLOB_READ_WRITE_TOKEN && !/^[a-z0-9]+$/i.test((env.VERCEL_BLOB_STORE_ID ?? "").trim())) r2Missing.push("VERCEL_BLOB_STORE_ID");
+  if (r2Ok && !vercelTok && !/^[a-z0-9]+$/i.test((env.VERCEL_BLOB_STORE_ID ?? "").trim())) r2Missing.push("VERCEL_BLOB_STORE_ID");
   return [...REQUIRED_CONFIG.filter((k) => !env[k] && !(k === "BLOB_READ_WRITE_TOKEN" && storeOk)), ...r2Missing];
 }

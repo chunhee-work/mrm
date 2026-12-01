@@ -28,6 +28,9 @@ export const PART_SIZE = 10 * 1024 * 1024;
 export const partSizes = (size: number, part = PART_SIZE) =>
   Array.from({ length: Math.ceil(size / part) }, (_, i) => Math.min(part, size - i * part));
 
+/** A case keeps a file's URL in at most 1000 characters (case-body.ts). */
+const MAX_URL = 1000;
+
 export class UploadRefused extends Error { constructor(m: string) { super(m); this.name = "UploadRefused"; } }
 
 const randomSuffix = () => {
@@ -62,13 +65,14 @@ export async function handleUpload(opts: {
   // checked before the route's own checks, which count an upload token and note the upload
   if (typeof size !== "number" || !Number.isSafeInteger(size) || size <= 0) throw new UploadRefused("no size");
   if (!type) throw new UploadRefused("no type");
-  if (Buffer.byteLength(pathname) > 970) throw new UploadRefused("name too long"); // room for a random suffix under R2's 1024 bytes
+  // room for a random suffix under R2's 1024 bytes, and under the 1000 characters a case keeps for a file's URL
+  if (Buffer.byteLength(pathname) > 970 || urlOf(r, pathname).length > MAX_URL - 22) throw new UploadRefused("name too long");
   if (opts.limits && (size > opts.limits.maximumSizeInBytes || !typeAllowed(type, opts.limits.allowedContentTypes))) throw new UploadRefused("size or type");
   const t = await opts.onBeforeGenerateToken(pathname, p.clientPayload ?? null, !!p.multipart);
   if (t.maximumSizeInBytes != null && size > t.maximumSizeInBytes) throw new UploadRefused("too large");
   if (!typeAllowed(type, t.allowedContentTypes)) throw new UploadRefused("type not allowed");
   const key = t.addRandomSuffix ? withSuffix(pathname) : pathname;
-  if (Buffer.byteLength(key) > 1000) throw new UploadRefused("name too long"); // R2 keys stop at 1024 UTF-8 bytes
+  if (Buffer.byteLength(key) > 1000 || urlOf(r, key).length > MAX_URL) throw new UploadRefused("name too long"); // R2 keys stop at 1024 UTF-8 bytes
   const left = t.validUntil ? Math.floor((t.validUntil - Date.now()) / 1000) : 3600;
   if (left <= 0) throw new UploadRefused("expired");
   const expiresSec = Math.min(left, 3600);
