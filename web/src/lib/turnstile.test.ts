@@ -98,10 +98,12 @@ test("network error, 5xx, a body that is not JSON: Cloudflare cannot be reached"
   assert.equal(await siteverify("t", "login", "s", false, REAL, cf(null, { text: true }).f), "down");
 });
 
-test("a 4xx never opens log-in: it is a configuration error, whatever its body; 408 and 429 are not reaching it", async () => {
+test("a 4xx never opens log-in: a token's fault fails the check, anything else is a configuration error; 408 and 429 are not reaching it", async () => {
   forgetOutage();
   assert.equal(await siteverify("t", "login", "s", false, REAL, cf({ success: false, "error-codes": ["invalid-input-secret"] }, { status: 401 }).f), "config");
   assert.equal(await siteverify("t", "login", "s", false, REAL, cf({ success: false, "error-codes": ["bad-request"] }, { status: 400 }).f), "config", "a refused call is ours to fix");
+  assert.equal(await siteverify("t", "login", "s", false, REAL, cf({ success: false, "error-codes": ["invalid-input-secret"] }, { status: 400 }).f), "config", "Cloudflare's real answer to a bad secret (400)");
+  assert.equal(await siteverify("unavailable", "login", "s", false, REAL, cf({ success: false, "error-codes": ["invalid-input-response"] }, { status: 400 }).f), "fail", "a junk token is the token's fault, never a config alert");
   assert.equal(await siteverify("t", "login", "s", false, REAL, cf({ success: false, "error-codes": ["invalid-input-response"] }).f), "fail", "a bad token (200) is a failed check");
   forgetOutage();
   assert.equal(await siteverify("t", "login", "s", false, REAL, cf(null, { status: 403, text: true }).f), "config", "an edge's error page never opens log-in");

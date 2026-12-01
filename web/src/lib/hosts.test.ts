@@ -31,10 +31,11 @@ test("Turnstile pages on a host its widget does not know go to the app host; lis
   const { turnstileHostRedirect } = await import("./hosts");
   const LIST = "autopilotclaim.com,app.autopilotclaim.com,www.autopilotclaim.com,autoclaim-web.vercel.app";
   const APP = "https://app.autopilotclaim.com";
-  assert.equal(turnstileHostRedirect("autoclaim-web-abc123-chunhee-work.vercel.app", "/login", "?next=%2Fcases", LIST, APP), "https://app.autopilotclaim.com/login?next=%2Fcases");
-  for (const p of ["/signup", "/forgot-password"]) assert.equal(turnstileHostRedirect("autoclaim-web-git-main-chunhee-work.vercel.app", p, "", LIST, APP), APP + p);
-  for (const h of ["app.autopilotclaim.com", "APP.autopilotclaim.com:443", "autoclaim-web.vercel.app"]) assert.equal(turnstileHostRedirect(h, "/login", "", LIST, APP), null, h);
-  assert.equal(turnstileHostRedirect("x.vercel.app", "/dashboard", "", LIST, APP), null, "only the three pages");
-  assert.equal(turnstileHostRedirect("x.vercel.app", "/login", "", undefined, APP), null, "no list (previews, local): nothing");
-  assert.equal(turnstileHostRedirect("x.vercel.app", "/login", "", LIST, "http://localhost:3000"), null, "never to a non-https app");
+  assert.equal(turnstileHostRedirect("autoclaim-web-abc123-chunhee-work.vercel.app", "/login", "?next=%2Fcases", LIST, APP, true), "https://app.autopilotclaim.com/login?next=%2Fcases");
+  for (const p of ["/signup", "/forgot-password"]) assert.equal(turnstileHostRedirect("autoclaim-web-git-main-chunhee-work.vercel.app", p, "", LIST, APP, true), APP + p);
+  for (const h of ["app.autopilotclaim.com", "APP.autopilotclaim.com:443", "autoclaim-web.vercel.app"]) assert.equal(turnstileHostRedirect(h, "/login", "", LIST, APP, true), null, h);
+  assert.equal(turnstileHostRedirect("x.vercel.app", "/dashboard", "", LIST, APP, true), null, "only the three pages");
+  assert.equal(turnstileHostRedirect("x.vercel.app", "/login", "", undefined, APP, true), null, "no list (previews, local): nothing");
+  assert.equal(turnstileHostRedirect("x.vercel.app", "/login", "", LIST, "http://localhost:3000", true), null, "never to a non-https app");
+  assert.equal(turnstileHostRedirect("x.vercel.app", "/login", "", LIST, APP, false), null, "the check is off (TURNSTILE_ENFORCE=off): no redirect");
 });

@@ -24,19 +24,23 @@ export function accountRedirect(host: string | null | undefined, path: string, s
   return origin ? origin + path + search : null;
 }
 
+import { turnstileState } from "../../turnstile-guard.mjs";
+
 /** The pages that carry the Turnstile widget (plan #222). */
 const CHECKED_PAGE = /^\/(login|signup|forgot-password)$/;
 
 /**
  * Where a checked page asked for on a host the Turnstile widget is not registered for should go instead (the app host), or null.
- * Only when TURNSTILE_HOSTNAMES is set (production): there, a per-deployment address such as autoclaim-web-<hash>.vercel.app
+ * Only when the check is on and TURNSTILE_HOSTNAMES is set (production): there, a per-deployment address such as autoclaim-web-<hash>.vercel.app
  * would show a widget that cannot load.
  */
 export function turnstileHostRedirect(
   host: string | null | undefined, path: string, search = "",
   hostnames: string | undefined = process.env.TURNSTILE_HOSTNAMES, authUrl: string | undefined = process.env.BETTER_AUTH_URL,
+  on: boolean = turnstileState(process.env).on,
 ): string | null {
   if (!CHECKED_PAGE.test(path)) return null;
+  if (!on) return null; // the check is off: no widget, nothing to send elsewhere for
   const listed = (hostnames ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
   if (!listed.length) return null;
   const h = (host ?? "").toLowerCase().replace(/:\d+$/, "");

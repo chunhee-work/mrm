@@ -36,6 +36,9 @@ export function forgetOutage() { outage.fails = 0; outage.until = 0; }
 
 const hostList = (raw: string | undefined) => (raw ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
 
+/** Cloudflare's error codes that are the token's own fault (a visitor's or a bot's), never our setup. */
+const TOKEN_FAULTS = ["missing-input-response", "invalid-input-response", "timeout-or-duplicate"];
+
 function noAnswer(now: () => number): Outcome {
   outage.fails++;
   if (outage.fails >= 2) outage.until = now() + DOWN_MEMORY_MS;
@@ -51,8 +54,8 @@ export async function siteverify(
   // a stand-in address, for local runs only (never on Vercel: previews and production always ask Cloudflare)
   const url = !env.VERCEL_ENV?.trim() && env.TURNSTILE_VERIFY_URL?.trim() ? env.TURNSTILE_VERIFY_URL.trim() : VERIFY_URL;
   // "Cannot be reached" (log-in may go on within its budgets): no answer, a timeout, a 5xx, a 408 or 429, or a 2xx without a
-  // readable body. Any other 4xx is a configuration error (500, owner alerted): it never opens log-in. A 200 decides by its
-  // codes (a bad secret is a configuration error too; a bad token is a failed check).
+  // readable body. Any other 4xx never opens log-in: a token's own fault is a failed check, anything else a configuration
+  // error (500, owner alerted). A 200 decides by its codes the same way.
   let data: Record<string, unknown> | null = null;
   try {
     const r = await fetchImpl(url, {
@@ -63,17 +66,20 @@ export async function siteverify(
     });
     if (r.status === 429) return "down"; // rate-limited: this request only; never remembered (junk tokens must not switch the check off for 30 s)
     if (r.status >= 500 || r.status === 408) throw new Error(`siteverify ${r.status}`);
-    // any other 4xx: our call was refused (a bad secret, a malformed request, an edge's error page), whatever its body says
-    if (!r.ok) data = null;
-    else {
+    if (r.ok) {
       const j: unknown = await r.json();
       if (!j || typeof j !== "object") throw new Error("siteverify body");
       data = j as Record<string, unknown>;
+    } else {
+      // any other 4xx (Cloudflare answers a bad secret with 400): only a token's own fault is a failed check; anything
+      // else (a bad secret, a malformed call, an edge's error page) is ours to fix
+      const j: unknown = await r.json().catch(() => null);
+      const codes = j && typeof j === "object" && Array.isArray((j as Record<string, unknown>)["error-codes"]) ? (j as { "error-codes": unknown[] })["error-codes"] : [];
+      return codes.length && codes.every((c) => TOKEN_FAULTS.includes(String(c))) ? "fail" : "config";
     }
   } catch {
     return noAnswer(now);
   }
-  if (!data) return "config";
   const codes = Array.isArray(data["error-codes"]) ? data["error-codes"] : [];
   // Cloudflare answered but could not check the token itself: the same as not reaching it
   if (data.success !== true && codes.includes("internal-error")) return noAnswer(now);
