@@ -334,7 +334,9 @@ function More({ r, orgId, onDesk, workshops, ctl }: { r: CaseRow; orgId: string;
   // It waits only while documents are being read or one is missing.
   const hasDesk = (r.deskTotal ?? 0) > 0;
   // not while the workshop still waits for its Confirm: the line was opened for that, and the desk window would cover it
-  const [deskOpen, setDeskOpen] = useState(bucketOf(r) === "photos" && !r.wsAsk && !r.stop);
+  // starts closed and opens in the effect below: More sits in its own window, which must be shown first, or that window would
+  // cover the desk (a child's dialog effect runs before its parent's)
+  const [deskOpen, setDeskOpen] = useState(false);
   // 完成 pressed in the desk: its message, read out below and shown on the card
   const [finished, setFinished] = useState("");
   const bucket = bucketOf(r);
@@ -450,11 +452,14 @@ function Brief({ r, workshops, relist, onFiles, filesInDesk }: { r: CaseRow; wor
 function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, workshops, openId, ctl, team }: { team: Team; rows: CaseRow[]; all: CaseRow[]; needle: string; orgId: string; total: number; onDesk: (on: boolean) => void; blocked: boolean; workshops: WorkshopOpt[]; openId?: string; ctl: ListCtl }) {
   const { t } = useT();
   // ?open=<id> (from the case table): that line starts open, so a case is never shown on another page
-  const [open, setOpen] = useState<string | null>(openId && all.some((x) => x.id === openId) ? openId : null);
+  const asked = openId ? all.find((x) => x.id === openId) : undefined;
+  // the photo job goes straight to the photo window (no details window under it first)
+  const photoJob = (r: CaseRow) => bucketOf(r) === "photos" && !r.wsAsk && !r.stop;
+  const [open, setOpen] = useState<string | null>(asked && !photoJob(asked) ? asked.id : null);
   // while a line is open the list keeps its order: a case that moves on (完成 pressed in it) stays where the user is looking
   const [order, setOrder] = useState<string[] | null>(null);
   // the line whose photo window is open from its own "See photo names" (kept open whatever the line turns into)
-  const [deskFor, setDeskFor] = useState<string | null>(null);
+  const [deskFor, setDeskFor] = useState<string | null>(asked && photoJob(asked) ? asked.id : null);
   // a search typed while a line is open keeps that line (and the photo desk in it) on screen
   const kept = open && !found.some((x) => x.id === open) ? all.find((x) => x.id === open) : undefined;
   const rows = kept ? [...found, kept] : found;
@@ -471,8 +476,6 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
   useEffect(() => { if (open && !all.some((x) => x.id === open)) { setOpen(null); setOrder(null); } }, [open, all]);
   // wider than a phone: vehicle | steps | action. The step and action tracks give way before the vehicle no. does.
   const act = useAct();
-  // the photo job goes straight to the photo window (no details window under it first)
-  const photoJob = (r: CaseRow) => bucketOf(r) === "photos" && !r.wsAsk && !r.stop;
   // owner 2026-11-29: the line is one row on every screen wider than a phone (tablet and laptop too); only a phone stacks it.
   // Tablet and small laptop: narrower step and action tracks, so the case info keeps its room.
   const COLS = "md:grid md:grid-cols-[minmax(170px,1fr)_240px_160px] md:items-center md:gap-x-4 xl:grid-cols-[minmax(150px,1fr)_260px_220px] xl:gap-x-6";
@@ -493,7 +496,7 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
                 <div className={`relative px-5 py-4 transition-colors duration-150 hover:bg-panel2 md:px-7 ${on ? "bg-panel2" : ""} ${COLS} ${quiet ? "md:grid-rows-[1fr_auto_auto_1fr]" : ""}`}>
                   {/* the whole line is one button that opens the details window; the action button sits on top of it */}
                   {!quiet && <button
-                    type="button" aria-haspopup="dialog" onClick={() => toggle(r.id)}
+                    type="button" aria-haspopup="dialog" onClick={() => (photoJob(r) ? setDeskFor(r.id) : toggle(r.id))}
                     aria-label={`${r.plate || r.firstFile || t("dash.noPlate")}: ${t("tray.more.show")}`}
                     className="absolute inset-0 z-0 w-full rounded-none outline-offset-[-2px]" data-testid="home-row"
                   />}
