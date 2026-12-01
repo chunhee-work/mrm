@@ -593,8 +593,8 @@ def _not_known(repo, org, account, port, now) -> None:
 TRIED = ("ok", "session_live", "put_back", "unclear", "unclear_stop", "bad_credentials", "locked", "otp", "pending")
 
 
-# owner 2026-11-30 (login rules, step 6): the worker logs in only when a job needs Merimen, and never while the owner uses the
-# account elsewhere. Merimen keeps one session per account, so a logout soon after our own login means someone else logged in:
+# owner 2026-11-30 (login rules, step 6): the worker logs in only when a job needs Merimen. (The "I am using Merimen" switch that
+# also kept it out while the owner worked was removed 2026-12-01.) The old rule was: Merimen keeps one session per account, so a logout soon after our own login means someone else logged in:
 # no new login for KICK_HOLD (it would push them out), and the owner gets one mail.
 # owner 2026-12-01: "remove this setting" (wait 30 min after a push-out). One Merimen account CAN be logged in at several places
 # at once, so a logout soon after our login is not someone else's login: the worker logs in again at once. WORKER_KICK_HOLD=on
