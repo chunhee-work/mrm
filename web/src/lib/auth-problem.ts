@@ -11,6 +11,8 @@ export type AuthProblem =
   | "wrongPassword" // the current password typed to change it is wrong
   | "passwordLong"
   | "passwordShort"
+  | "checkFailed" // the bot check (Cloudflare Turnstile) did not pass: try again
+  | "checkDown" // the bot check could not be done right now (Cloudflare unreachable, or our setup is wrong)
   | "other"; // anything else: say only that it did not work
 
 /** True when the server refused the request because the address in it is not a well-formed one (decided before any account is looked up). */
@@ -28,6 +30,9 @@ export function authProblem(error: { status?: number; code?: string } | null | u
     case "INVALID_PASSWORD": return "wrongPassword";
     case "PASSWORD_TOO_LONG": return "passwordLong";
     case "PASSWORD_TOO_SHORT": return "passwordShort";
+    case "CAPTCHA_FAILED": return "checkFailed";
+    case "CAPTCHA_UNAVAILABLE":
+    case "CAPTCHA_CONFIG": return "checkDown";
     default: return "other";
   }
 }

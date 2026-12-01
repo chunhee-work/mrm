@@ -112,8 +112,8 @@ test("the database is down: the limiter lets the request through instead of lock
   try {
     await assert.rejects(rl.hit(id, 1, MIN), /database down/);
     await quiet(async () => {
-      for (let i = 0; i < 3; i++) assert.deepEqual(await rl.hitOrAllow(id, 1, MIN), { allowed: true, retryAfter: 0 });
-      assert.deepEqual(await rl.authRateLimit.customStorage.consume("203.0.113.9|/sign-in/email"), { allowed: true, retryAfter: 0 });
+      for (let i = 0; i < 3; i++) assert.deepEqual(await rl.hitOrAllow(id, 1, MIN), { allowed: true, retryAfter: 0, count: 0 });
+      assert.deepEqual(await rl.authRateLimit.customStorage.consume("203.0.113.9|/sign-in/email"), { allowed: true, retryAfter: 0, count: 0 });
       await rl.giveBack(id, 1); await rl.forget(id); await rl.mark(id, new Date(Date.now() + MIN));
       assert.equal(await rl.isMarked(id), false);
       assert.equal(await key.countKeyTry("203.0.113.9"), true);

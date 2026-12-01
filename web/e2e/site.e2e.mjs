@@ -35,7 +35,8 @@ await db.connect();
 const file = (p) => path.join(STORE, p.replace(/[\\/]/g, "__"));
 
 // ---- account + fake cases in every state ----
-const origin = { Origin: BASE, "Content-Type": "application/json" };
+// the dummy token passes only when the server runs Cloudflare's test keys (or no check at all): see DECISIONS "Turnstile"
+const origin = { Origin: BASE, "Content-Type": "application/json", "x-captcha-response": "XXXX.DUMMY.TOKEN.XXXX" };
 const su = await fetch(`${BASE}/api/auth/sign-up/email`, { method: "POST", headers: origin, body: JSON.stringify({ email, password, name: "QC Tester" }) });
 if (!su.ok) throw new Error(`sign-up ${su.status}`);
 await db.query(`UPDATE "user" SET email_verified = true WHERE email = $1`, [email]);
@@ -147,7 +148,7 @@ async function context(view, lang, signedIn) {
   if (SLOW) await ctx.route(/\/_next\/static\/chunks\/.*\.js/, async (r) => { await new Promise((res) => setTimeout(res, Math.random() * SLOW)); await r.continue(); });
   if (signedIn) {
     if (!signedCookies) {
-      const si = await ctx.request.post(`${BASE}/api/auth/sign-in/email`, { data: { email, password }, headers: { Origin: BASE } });
+      const si = await ctx.request.post(`${BASE}/api/auth/sign-in/email`, { data: { email, password }, headers: { Origin: BASE, "x-captcha-response": "XXXX.DUMMY.TOKEN.XXXX" } });
       if (!si.ok()) throw new Error(`sign-in ${si.status()}`);
       signedCookies = (await ctx.cookies()).filter((c) => c.name !== "lang");
     } else await ctx.addCookies(signedCookies);

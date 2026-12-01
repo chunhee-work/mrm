@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { accountRedirect } from "@/lib/hosts";
+import { accountRedirect, turnstileHostRedirect } from "@/lib/hosts";
 import { ADMIN_COOKIE, adminKey, verifySession } from "@/lib/admin/key";
 import { GATED, loginUrl } from "@/lib/next-path";
 import { crossSiteWrite } from "@/lib/same-origin";
@@ -21,6 +21,9 @@ export async function middleware(req: NextRequest) {
   // (the auth server refuses a sign-in posted from the bare domain, and a session there would not exist on the app host).
   const to = accountRedirect(req.headers.get("host"), req.nextUrl.pathname, req.nextUrl.search);
   if (to) return NextResponse.redirect(to, 307);
+  // and the pages with the bot check, asked for on an address its widget does not know: to the app host as well
+  const known = turnstileHostRedirect(req.headers.get("host"), req.nextUrl.pathname, req.nextUrl.search);
+  if (known) return NextResponse.redirect(known, 307);
   // /admin takes a secret key: without a valid key session the visitor sees the key form (at the same address). No key set on the server: the page 404s.
   if (req.nextUrl.pathname === "/admin" || req.nextUrl.pathname.startsWith("/admin/")) {
     const key = adminKey();

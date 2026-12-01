@@ -22,21 +22,23 @@ async function step(name, fn) { try { await fn(); } catch (e) { res(name, false,
 
 // 1 login errors (non-existent email so the smoke account is never locked)
 await step("login wrong password", async () => { const c = await ctxOf(); const p = await c.newPage(); const e = watch(p);
-  await p.goto(BASE + "/login", { waitUntil: "networkidle" }); await p.fill("input[type=email]", "nobody-qc@autoclaim.invalid"); await p.fill("input[type=password]", "wrongpass123"); await p.click("button[type=submit]"); await p.waitForTimeout(3000);
+  // "load", not "networkidle": the Turnstile widget keeps a connection open; the answer waits for its (invisible) check
+  await p.goto(BASE + "/login", { waitUntil: "load" }); await p.fill("input[type=email]", "nobody-qc@autoclaim.invalid"); await p.fill("input[type=password]", "wrongpass123"); await p.click("button[type=submit]");
+  await p.waitForFunction(() => /wrong|salah|错误/i.test(document.querySelector("main")?.innerText ?? ""), null, { timeout: 20000 }).catch(() => {});
   const t = await p.innerText("main"); res("login wrong password", /wrong|salah|错误/i.test(t) && p.url().includes("/login") && !e.length, e.join("; ")); await p.screenshot({ path: `${SH}/login-wrong.png` }); await c.close(); });
 await step("login empty submit", async () => { const c = await ctxOf(); const p = await c.newPage(); const e = watch(p);
-  await p.goto(BASE + "/login", { waitUntil: "networkidle" }); await p.click("button[type=submit]"); await p.waitForTimeout(1000);
+  await p.goto(BASE + "/login", { waitUntil: "load" }); await p.click("button[type=submit]"); await p.waitForTimeout(1000);
   res("login empty submit", p.url().includes("/login") && !e.length, e.join("; ")); await p.screenshot({ path: `${SH}/login-empty.png` }); await c.close(); });
 // 2 signup short password: must not create an account
 await step("signup short password", async () => { const c = await ctxOf(); const p = await c.newPage(); const e = watch(p);
-  await p.goto(BASE + "/signup", { waitUntil: "networkidle" });
+  await p.goto(BASE + "/signup", { waitUntil: "load" });
   const inputs = p.locator("input:visible"); const n = await inputs.count();
   for (let i = 0; i < n; i++) { const t = await inputs.nth(i).getAttribute("type"); if (t === "email") await inputs.nth(i).fill("qc-short-pass@autoclaim.invalid"); else if (t === "password") await inputs.nth(i).fill("short7!"); else if (t === "text" || !t) await inputs.nth(i).fill("QC Test"); else if (t === "checkbox") await inputs.nth(i).check().catch(() => {}); }
   await p.click("button[type=submit]"); await p.waitForTimeout(2500);
   const stay = p.url().includes("/signup"); res("signup short password blocked", stay && !e.length, `url ${new URL(p.url()).pathname} ${e.join("; ")}`); await p.screenshot({ path: `${SH}/signup-short.png` }); await c.close(); });
 // 3 forgot password with a bad e-mail
 await step("forgot bad email", async () => { const c = await ctxOf(); const p = await c.newPage(); const e = watch(p);
-  await p.goto(BASE + "/forgot-password", { waitUntil: "networkidle" }); await p.fill("input[type=email]", "not-an-email"); await p.click("button[type=submit]"); await p.waitForTimeout(1500);
+  await p.goto(BASE + "/forgot-password", { waitUntil: "load" }); await p.fill("input[type=email]", "not-an-email"); await p.click("button[type=submit]"); await p.waitForTimeout(1500);
   const v = await p.$eval("input[type=email]", (i) => i.validity.valid); res("forgot bad email blocked", !v && !e.length, e.join("; ")); await c.close(); });
 // 4 signed out → protected pages go to login (and come back after)
 await step("signed-out redirect", async () => { const c = await ctxOf(); const p = await c.newPage();

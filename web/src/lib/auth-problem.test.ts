@@ -35,3 +35,9 @@ test("a malformed address is told from other refusals", () => {
   assert.equal(badAddress({ status: 500, code: "VALIDATION_ERROR" }), false);
   assert.equal(badAddress(null), false);
 });
+
+test("the bot check's answers: did not pass → try again; could not be done → wait", () => {
+  assert.equal(authProblem({ status: 403, code: "CAPTCHA_FAILED" }), "checkFailed");
+  assert.equal(authProblem({ status: 403, code: "CAPTCHA_UNAVAILABLE" }), "checkDown");
+  assert.equal(authProblem({ status: 500, code: "CAPTCHA_CONFIG" }), "checkDown");
+});

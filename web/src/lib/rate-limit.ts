@@ -74,7 +74,8 @@ export function addressOf(headers: Headers | null | undefined): string {
 export const signInFailsFrom = (email: string, address: string) => counterId("signin-from", `${email.toLowerCase()}|${address}`);
 export const signInFailsAll = (email: string) => counterId("signin", email.toLowerCase());
 
-export type Hit = { allowed: boolean; retryAfter: number };
+/** `count`: tries counted in this window, this one included (capped at max + 1); 0 when the store did not answer. */
+export type Hit = { allowed: boolean; retryAfter: number; count: number };
 const ts = (ms: number) => sql`${new Date(ms).toISOString()}::timestamp`;
 
 /**
@@ -100,12 +101,12 @@ export async function hit(id: string, max: number, windowMs: number, opts: { qui
     })
     .returning({ value: v.value, expiresAt: v.expiresAt });
   await sweep(now);
-  return { allowed: Number(row.value) <= max, retryAfter: Math.max(1, Math.ceil((row.expiresAt.getTime() - now) / 1000)) };
+  return { allowed: Number(row.value) <= max, retryAfter: Math.max(1, Math.ceil((row.expiresAt.getTime() - now) / 1000)), count: Number(row.value) };
 }
 
 /** The same, but a database that does not answer lets the request through: a limiter that is down must not lock everyone out. */
 export async function hitOrAllow(id: string, max: number, windowMs: number, opts: { quiet?: boolean } = {}): Promise<Hit> {
-  try { return await hit(id, max, windowMs, opts); } catch (e) { console.error("rate limit store failed:", (e as Error)?.name); return { allowed: true, retryAfter: 0 }; }
+  try { return await hit(id, max, windowMs, opts); } catch (e) { console.error("rate limit store failed:", (e as Error)?.name); return { allowed: true, retryAfter: 0, count: 0 }; }
 }
 
 /** Takes one counted try back (it turned out not to be the kind that is capped). Never throws. */
