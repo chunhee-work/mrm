@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
-import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
+import { handleUpload, type UploadBody as HandleUploadBody } from "@/lib/store/handle-upload";
+import { R2Error } from "@/lib/store/r2";
 import { UPLOAD_TYPES, MAX_FILE_BYTES } from "@/lib/case-body";
 import { getUserOrNull } from "@/lib/session";
 import { climbs } from "@/lib/blob-url";
 import { takeUploadToken } from "@/lib/upload-cap";
 
-// Client-side upload token. Files go straight to (private) Vercel Blob under the org's prefix.
+// Client-side upload ticket. Files go straight to the private file store (Cloudflare R2, or Vercel Blob; see lib/store) under the org's prefix.
 export async function POST(req: Request) {
   const me = await getUserOrNull();
   if (!me) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -14,7 +15,7 @@ export async function POST(req: Request) {
   let tooMany = false;
   try {
     const res = await handleUpload({
-      body, request: req,
+      body, request: req, limits: { allowedContentTypes: UPLOAD_TYPES, maximumSizeInBytes: MAX_FILE_BYTES },
       onBeforeGenerateToken: async (pathname) => {
         // under the organisation's own folder, and never a path that steps out of it again (`<org>/../<other org>/…`)
         if (!pathname.startsWith(`${me.orgId}/`) || climbs(pathname)) throw new Error("bad path");
@@ -34,6 +35,7 @@ export async function POST(req: Request) {
   } catch (e) {
     // the reason stays in the server log; the browser only shows "upload failed" for any refusal here
     console.error("upload token refused:", (e as Error)?.name, String((e as Error)?.message ?? "").slice(0, 200));
+    if (e instanceof R2Error) return NextResponse.json({ error: "store" }, { status: 502 }); // the file store failed: not a refusal
     return NextResponse.json({ error: "refused" }, { status: tooMany ? 429 : 400 });
   }
 }

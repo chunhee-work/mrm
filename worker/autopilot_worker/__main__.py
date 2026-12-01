@@ -926,13 +926,12 @@ def main() -> None:
 
     def download(url: str, name: str, case_id, job_id, item_id):
         """One photo to <state>/files/<case id>/<job id>/<photo id>-<name> (private). `name` is the uploaded file name: untrusted."""
-        if not cfg.blob_token or not url:
+        if not cfg.store or not url:
             return None
-        from .blobstore import blob_request, fetch_private, local_file
+        from .blobstore import blob_requests, fetch_first, local_file
 
         target = local_file(files_root, case_id, job_id, item_id, name)
-        req_url, headers = blob_request(url, cfg.blob_token)
-        return fetch_private(target, req_url, headers)  # tried 3 times; a file a former try of this job got is reused
+        return fetch_first(target, blob_requests(url, cfg.store, cfg.blob_token))  # tried 3 times; a file a former try of this job got is reused
 
     def forget_files(case_id, job_id) -> None:
         from .blobstore import remove_job_files
@@ -959,14 +958,21 @@ def main() -> None:
 
     def fetch_bytes(url: str):
         """A case PDF as bytes, in memory only (the Jev page check never writes a page or a PDF to disk)."""
-        if not cfg.blob_token or not url:
+        if not cfg.store or not url:
             return None
-        from .blobstore import blob_request
+        from .blobstore import blob_requests
+        import urllib.error
         import urllib.request
 
-        req_url, headers = blob_request(url, cfg.blob_token)
-        with urllib.request.urlopen(urllib.request.Request(req_url, headers=headers), timeout=60) as r:  # noqa: S310
-            return r.read(jev_pages.MAX_PDF_BYTES + 1)
+        tries = blob_requests(url, cfg.store, cfg.blob_token)  # R2, then Vercel for a file not copied yet
+        for i, (req_url, headers) in enumerate(tries):
+            try:
+                with urllib.request.urlopen(urllib.request.Request(req_url, headers=headers), timeout=60) as r:  # noqa: S310
+                    return r.read(jev_pages.MAX_PDF_BYTES + 1)
+            except urllib.error.HTTPError as e:
+                if e.code != 404 or i == len(tries) - 1:
+                    raise
+        return None
 
     driver.fetch_bytes = fetch_bytes  # the report's colour read fetches one photo the same way (in memory only)
     side_check = None
@@ -1002,14 +1008,14 @@ def main() -> None:
     def put_blob(path: str, data: bytes) -> None:
         from .blobstore import blob_put
 
-        blob_put(cfg.blob_token, path, data)
+        blob_put(cfg.store, path, data)
 
     def delete_blob(path: str) -> None:
         from .blobstore import blob_delete
 
-        blob_delete(cfg.blob_token, path)
+        blob_delete(cfg.store, path, vercel_token=cfg.blob_token)
 
-    shots = bool(cfg.worker_ui and cfg.blob_token)
+    shots = bool(cfg.worker_ui and cfg.store)
     port = int(os.environ.get("WORKER_HEALTH_PORT") or "8080")
     if port > 0:
         try:

@@ -501,8 +501,9 @@ try {
       window.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
     });
     await box.getByText("second.pdf").waitFor();
-    // the box closes with its ×, and the page is as before
-    await page.getByTestId("home-upload-close").locator("visible=true").click(); // one × per screen width (title bar, or the right column)
+    // the box closes with Remove all while it holds files (owner 2026-12-01: no second × beside it), and the page is as before
+    assert.equal(await page.getByTestId("home-upload-close").count(), 0, "no × while the box holds files");
+    await page.getByTestId("new-remove-all").locator("visible=true").click();
     await box.waitFor({ state: "detached" });
     assert.equal(new URL(page.url()).pathname, "/dashboard");
     // a ?dropped=1 visit with nothing held says so, in the box

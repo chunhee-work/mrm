@@ -28,8 +28,22 @@ function localStore(): string | null {
  * before, rather than every upload being refused.
  */
 function ownHosts(): string[] | null {
-  const id = /^vercel_blob_rw_([a-z0-9]+)_\S+$/i.exec((process.env.BLOB_READ_WRITE_TOKEN ?? "").trim())?.[1];
-  return id ? ["private", "public"].map((access) => `${id.toLowerCase()}.${access}${STORE_HOST}`) : null;
+  const id = /^vercel_blob_rw_([a-z0-9]+)_\S+$/i.exec((process.env.BLOB_READ_WRITE_TOKEN ?? "").trim())?.[1]
+    || /^[a-z0-9]+$/i.exec((process.env.VERCEL_BLOB_STORE_ID ?? "").trim().replace(/^store_/i, ""))?.[0];
+  if (id) return ["private", "public"].map((access) => `${id.toLowerCase()}.${access}${STORE_HOST}`);
+  // no known Vercel store (also with R2): any host of the service passes, as before. Safe: the path is still checked against the
+  // organisation's folder, and the file is read by that path with our own keys (R2, or our own Vercel store), never from that host
+  return null;
+}
+
+/**
+ * The host of our Cloudflare R2 bucket (`<bucket>.<account id>.r2.cloudflarestorage.com`, store/r2.ts) when R2_ACCOUNT_ID and
+ * R2_BUCKET are set on the server; null in the browser and when R2 is not set up.
+ */
+function r2Host(): string | null {
+  const account = (process.env.R2_ACCOUNT_ID ?? "").trim().toLowerCase(), bucket = (process.env.R2_BUCKET ?? "").trim();
+  if (!process.env.R2_ACCESS_KEY_ID?.trim() || !process.env.R2_SECRET_ACCESS_KEY?.trim()) return null; // as store/r2.ts: all four or none
+  return /^[a-f0-9]{32}$/.test(account) && /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket) ? `${bucket}.${account}.r2.cloudflarestorage.com` : null;
 }
 
 /**
@@ -59,7 +73,9 @@ export function ownBlobPath(url: string, orgId: string): string | null {
   let path: string;
   try { u = new URL(url); path = decodeURIComponent(u.pathname); } catch { return null; }
   const hosts = ownHosts();
-  const ours = hosts ? hosts.includes(u.hostname) : u.hostname.endsWith(STORE_HOST); // a URL's host is always lower case
+  const r2 = r2Host();
+  // a URL's host is always lower case. Old Vercel Blob URLs stay valid: they are read by pathname from R2 once the files are copied
+  const ours = (r2 !== null && u.hostname === r2) || (hosts ? hosts.includes(u.hostname) : u.hostname.endsWith(STORE_HOST));
   const onStore = (u.protocol === "https:" && ours && u.port === "") || u.origin === localStore();
   if (!onStore || u.username || u.password) return null;
   if (!orgId || !path.startsWith(`/${orgId}/`) || climbs(path)) return null;

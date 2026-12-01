@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
-import { get } from "@vercel/blob";
+import { get } from "@/lib/store";
 import sharp from "sharp";
 import { db, schema } from "@/db";
 import { MAX_BYTES, MAX_PHOTOS, photoPath } from "./rules";

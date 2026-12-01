@@ -2,7 +2,7 @@
 // 0010 (cases.photos_snapshot, cases.photos_arranged_at, tables photo_upload_log, step2_log, photo_learning); `select *` on cases fails without them.
 // Runs before `next build`. No DATABASE_URL (a plain local build): nothing to check. Apply migrations first: `npm run db:migrate`.
 const url = process.env.DATABASE_URL;
-const NEED_COLUMNS = [["cases", "photos_snapshot"], ["cases", "photos_arranged_at"], ["cases", "deleted_at"], ["merimen_case_workshop", "confirmed_at"], ["merimen_credentials", "owner_busy_until"]] as const; // 0021: the login form and the code box select it
+const NEED_COLUMNS = [["cases", "photos_snapshot"], ["cases", "photos_arranged_at"], ["cases", "deleted_at"], ["merimen_case_workshop", "confirmed_at"], ["merimen_credentials", "owner_busy_until"]] as const; // 0021: no longer read, but schema.ts still maps it, so full-row selects (e.g. the code box) need it
 const NEED_TABLES = ["photo_upload_log", "step2_log", "photo_learning"];
 
 async function run(q: string): Promise<{ rows: Record<string, string>[] }> {
