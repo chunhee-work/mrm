@@ -4,7 +4,7 @@ import { db, schema } from "@/db";
 import { readCaseDocs, BadFile } from "@/lib/read-docs";
 import { expandBundles } from "@/lib/expand-bundles";
 import { importCasePhotos, type PhotoImport } from "@/lib/photos/import-files";
-import { queuePhotoModel } from "@/lib/photos/photo-model";
+import { photosAdded } from "@/lib/photos/photo-model";
 import { MAX_BYTES, MAX_PHOTOS } from "@/lib/photos/rules";
 import { userFixable, zipRefunded, zipRejectedName, eventTr } from "@/lib/case-text";
 import { enforcing, exempt, refundCase } from "@/lib/payments/case-credit";
@@ -213,9 +213,12 @@ export async function scanCase(id: string, mode: ScanMode = "retry", seen: strin
   }
 }
 
-/** The on-site model names the case's photos (PHOTO_WORKER=on); a queue problem never fails the read. */
+/**
+ * The on-site model names the case's photos (PHOTO_WORKER=on); a queue problem never fails the read. The read brings photos in, so an
+ * earlier "Name with Claude instead" ends here as it does for photos added on the desk.
+ */
 async function queuePhotoModelSafe(caseId: string) {
-  await queuePhotoModel(caseId).catch((e) => console.error("scan: queue photo model failed", caseId, (e as Error)?.name));
+  await photosAdded(caseId).catch((e) => console.error("scan: queue photo model failed", caseId, (e as Error)?.name));
 }
 
 /** The web read is the case's intake. Any `intake` job still queued for the case is closed, so a worker never reads it a second time. */

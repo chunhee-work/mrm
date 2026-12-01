@@ -64,6 +64,7 @@ WHERE j.state = 'queued'
       -- still has neither the model's name nor the adjuster's (owner 2026-12-01)
       -- (not on a job 15 minutes old with no photo worker heartbeat for 15 minutes: the website says "not available" then)
       AND NOT (EXISTS (SELECT 1 FROM jobs pm WHERE pm.case_id = j.case_id AND pm.step = 'photo_model' AND pm.state IN ('queued', 'running')
+                         AND NOT (pm.state = 'queued' AND pm.created_at < now() - interval '45 minutes')  -- website QUEUED_MAX_MS
                          AND NOT (pm.created_at < now() - interval '15 minutes'
                                   AND NOT EXISTS (SELECT 1 FROM worker_runtimes w WHERE coalesce(w.photo_model, '') <> ''
                                                     AND w.seen_at > now() - interval '15 minutes')))
