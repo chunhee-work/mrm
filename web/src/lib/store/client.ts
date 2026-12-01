@@ -37,28 +37,84 @@ const wait = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, r
   signal?.addEventListener("abort", off, { once: true });
 });
 
-function xhrPut(url: string, body: Blob, type: string, opts: UploadOptions): Promise<void> {
+/** One request with a body; resolves with the answer's ETag (a part's, for multipart) and text. */
+function xhrSend(method: string, url: string, body: Blob | string, type: string | undefined, signal: AbortSignal | undefined,
+  progress?: (loaded: number) => void): Promise<{ etag: string; text: string }> {
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
-    x.open("PUT", url);
-    x.setRequestHeader("content-type", type);
-    x.upload.onprogress = (e) => {
-      if (e.lengthComputable) opts.onUploadProgress?.({ loaded: e.loaded, total: e.total, percentage: Math.round((e.loaded / e.total) * 10000) / 100 });
-    };
-    x.onload = () => (x.status >= 200 && x.status < 300 ? resolve() : reject(new PutFailed(x.status)));
+    x.open(method, url);
+    if (type) x.setRequestHeader("content-type", type);
+    x.upload.onprogress = (e) => progress?.(e.loaded);
+    x.onload = () => (x.status >= 200 && x.status < 300 ? resolve({ etag: x.getResponseHeader("etag") ?? "", text: x.responseText }) : reject(new PutFailed(x.status)));
     x.onerror = () => reject(new PutFailed(0));
     x.onabort = () => reject(new DOMException("aborted", "AbortError"));
-    if (opts.abortSignal) {
-      if (opts.abortSignal.aborted) { reject(new DOMException("aborted", "AbortError")); return; }
+    if (signal) {
+      if (signal.aborted) { reject(new DOMException("aborted", "AbortError")); return; }
       const stop = () => x.abort();
-      opts.abortSignal.addEventListener("abort", stop, { once: true });
-      x.onloadend = () => opts.abortSignal?.removeEventListener("abort", stop);
+      signal.addEventListener("abort", stop, { once: true });
+      x.onloadend = () => signal.removeEventListener("abort", stop);
     }
     x.send(body);
   });
 }
 
+const retryable = (e: unknown) => e instanceof PutFailed && (e.status === 0 || e.status >= 500);
+
+/** Up to 3 tries: a dropped connection or a server fault waits and goes again (same URL, same bytes); anything else is final. */
+async function tries<T>(go: () => Promise<T>, signal: AbortSignal | undefined, again: () => void): Promise<T> {
+  for (let i = 0; ; i++) {
+    try { return await go(); } catch (e) {
+      if (!retryable(e) || i >= RETRY_WAITS.length || signal?.aborted) throw e;
+      await wait(RETRY_WAITS[i], signal);
+      again();
+    }
+  }
+}
+
+const xmlEscape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/**
+ * A big file in parts, three at a time. A part that fails is sent again on its own (the parts already up stay up); when one
+ * part cannot go up at all, the others stop and the upload is dropped on R2, so no half file is left behind.
+ */
+async function sendParts(t: MultiTicket, body: Blob, opts: UploadOptions): Promise<void> {
+  const stop = new AbortController();
+  const off = () => stop.abort();
+  opts.abortSignal?.addEventListener("abort", off, { once: true });
+  if (opts.abortSignal?.aborted) stop.abort();
+  const sent = t.parts.map(() => 0), etags: string[] = [];
+  const report = () => {
+    const loaded = Math.min(body.size, sent.reduce((a, b) => a + b, 0));
+    opts.onUploadProgress?.({ loaded, total: body.size, percentage: Math.round((loaded / body.size) * 10000) / 100 });
+  };
+  let next = 0;
+  const lane = async () => {
+    while (next < t.parts.length && !stop.signal.aborted) {
+      const i = next++;
+      const part = body.slice(i * t.partSize, Math.min((i + 1) * t.partSize, body.size));
+      const r = await tries(() => xhrSend("PUT", t.parts[i], part, undefined, stop.signal, (n) => { sent[i] = n; report(); }), stop.signal,
+        () => { sent[i] = 0; report(); opts.onRetry?.(); });
+      if (!r.etag) throw new Error("upload: R2 gave no ETag for a part (bucket CORS must expose ETag)");
+      etags[i] = r.etag; sent[i] = part.size; report();
+    }
+  };
+  try {
+    report();
+    await Promise.all([lane(), lane(), lane()].map((p) => p.catch((e) => { stop.abort(); throw e; })));
+    if (stop.signal.aborted) throw new DOMException("aborted", "AbortError");
+    const xml = `<CompleteMultipartUpload>${etags.map((e, i) => `<Part><PartNumber>${i + 1}</PartNumber><ETag>${xmlEscape(e)}</ETag></Part>`).join("")}</CompleteMultipartUpload>`;
+    const done = await tries(() => xhrSend("POST", t.complete, xml, "application/xml", opts.abortSignal), opts.abortSignal, () => {});
+    if (/<Error>/.test(done.text)) throw new PutFailed(500); // S3 can answer 200 and still fail the join
+  } catch (e) {
+    void fetch(t.abort, { method: "DELETE" }).catch(() => {}); // best effort: R2 also drops unfinished uploads by itself after 7 days
+    throw e;
+  } finally {
+    opts.abortSignal?.removeEventListener("abort", off);
+  }
+}
+
 type Ticket = { type?: string; url?: string; blobUrl?: string; pathname?: string; clientToken?: string };
+type MultiTicket = { type: "r2.multipart"; parts: string[]; partSize: number; complete: string; abort: string; blobUrl: string; pathname: string };
 
 async function ticketFor(pathname: string, body: Blob, type: string, opts: UploadOptions): Promise<Ticket> {
   const res = await fetch(opts.handleUploadUrl, {
@@ -72,29 +128,30 @@ async function ticketFor(pathname: string, body: Blob, type: string, opts: Uploa
 /**
  * One file up. With R2 a dropped connection or a server fault is tried twice more with the SAME ticket (same key, so a PUT that
  * did land but lost its answer is only overwritten, never left behind as a second copy); a refusal (4xx) is final.
+ * A big file asked for as multipart comes back as parts (sendParts): only a part that failed is sent again.
  */
 export async function upload(pathname: string, body: Blob, opts: UploadOptions): Promise<{ url: string; pathname: string }> {
   const type = typeOf(pathname, body, opts.contentType);
   const t = await ticketFor(pathname, body, type, opts);
-  if (t.clientToken && t.type !== "r2.put") {
+  if (t.clientToken && t.type !== "r2.put" && t.type !== "r2.multipart") {
     const b = await vercelPut(pathname, body, {
       access: "private", token: t.clientToken, contentType: type, multipart: opts.multipart,
       abortSignal: opts.abortSignal, onUploadProgress: opts.onUploadProgress,
     });
     return { url: b.url, pathname: b.pathname };
   }
-  for (let i = 0; ; i++) {
-    if (t.type !== "r2.put" || !t.url || !t.blobUrl || !t.pathname) throw new Error("upload token: unknown answer");
-    try {
-      opts.onUploadProgress?.({ loaded: 0, total: body.size, percentage: 0 });
-      await xhrPut(t.url, body, type, opts);
-      opts.onUploadProgress?.({ loaded: body.size, total: body.size, percentage: 100 });
-      return { url: t.blobUrl, pathname: t.pathname };
-    } catch (e) {
-      const again = e instanceof PutFailed && (e.status === 0 || e.status >= 500) && i < RETRY_WAITS.length && !opts.abortSignal?.aborted;
-      if (!again) throw e;
-      await wait(RETRY_WAITS[i], opts.abortSignal);
-      opts.onRetry?.();
-    }
+  if (t.type === "r2.multipart") {
+    const m = t as unknown as MultiTicket;
+    if (!Array.isArray(m.parts) || !m.parts.length || !(m.partSize > 0) || !m.complete || !m.abort || !m.blobUrl || !m.pathname) throw new Error("upload token: unknown answer");
+    await sendParts(m, body, opts);
+    return { url: m.blobUrl, pathname: m.pathname };
   }
+  if (t.type !== "r2.put" || !t.url || !t.blobUrl || !t.pathname) throw new Error("upload token: unknown answer");
+  const url = t.url;
+  await tries(async () => {
+    opts.onUploadProgress?.({ loaded: 0, total: body.size, percentage: 0 });
+    await xhrSend("PUT", url, body, type, opts.abortSignal, (n) => opts.onUploadProgress?.({ loaded: n, total: body.size, percentage: Math.round((n / body.size) * 10000) / 100 }));
+  }, opts.abortSignal, () => opts.onRetry?.());
+  opts.onUploadProgress?.({ loaded: body.size, total: body.size, percentage: 100 });
+  return { url: t.blobUrl, pathname: t.pathname };
 }

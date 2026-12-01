@@ -108,6 +108,16 @@ const xmlText = (s: string) => s
   .replace(/&#([0-9]+);/g, (_, d: string) => String.fromCodePoint(parseInt(d, 10)))
   .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
 
+/** Starts an S3 multipart upload of `key`; the browser then sends the parts (handle-upload.ts). Not retried: a second start would only leave an unused upload, which R2 drops by itself after 7 days. */
+export async function r2StartMultipart(r: R2, key: string, contentType: string): Promise<string> {
+  const headers = { "content-type": contentType };
+  const res = await fetch(signed(r, "POST", key, { query: { uploads: "" }, headers }), { method: "POST", headers, cache: "no-store" });
+  const xml = await res.text();
+  const id = /<UploadId>([\s\S]*?)<\/UploadId>/.exec(xml)?.[1];
+  if (!res.ok || !id) throw new R2Error(res.status, "start multipart");
+  return xmlText(id);
+}
+
 export async function r2List(r: R2, prefix: string, cursor?: string, limit = 1000, signal?: AbortSignal) {
   const query: Record<string, string> = { "list-type": "2", prefix, "max-keys": String(limit) };
   if (cursor) query["continuation-token"] = cursor;

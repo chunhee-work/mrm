@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BlobError, BlobStoreSuspendedError } from "@vercel/blob";
 import { del, get, head, list, put, BlobNotFoundError, notFoundForTest } from "./index";
-import { handleUpload, withSuffix, typeAllowed, UploadRefused } from "./handle-upload";
+import { handleUpload, withSuffix, typeAllowed, UploadRefused, partSizes, PART_SIZE } from "./handle-upload";
+import { upload } from "./client";
 import { forgetBucketChecks, keyOf } from "./r2";
 
 const ACC = "0123456789abcdef0123456789abcdef";
@@ -157,4 +158,65 @@ test("a stored path is cut to R2's byte limit, keeping the file's ending", async
   const a = fitPath("o/c/u/", "名".repeat(400) + "_page1.pdf", used), b = fitPath("o/c/u/", "名".repeat(400) + "_page2.pdf", used);
   assert.notEqual(a, b);
   assert.ok(b.endsWith("-2.pdf") && Buffer.byteLength(b) <= 1000);
+});
+
+test("a big multipart upload gets one URL per part, each signed for its length, plus join and drop URLs", withR2(async (calls) => {
+  const size = 2 * PART_SIZE + 5;
+  const t = (await handleUpload({
+    request: new Request("https://app.example/api/upload", { method: "POST" }),
+    body: { type: "blob.generate-client-token", payload: { pathname: "org1/b1/big.zip", clientPayload: null, multipart: true, size, contentType: "application/zip" } } as never,
+    onBeforeGenerateToken: async () => ({ allowedContentTypes: ["application/zip"], maximumSizeInBytes: 500e6 }),
+  })) as { type: string; parts: string[]; partSize: number; complete: string; abort: string; pathname: string };
+  assert.equal(t.type, "r2.multipart");
+  assert.equal(calls[0].method, "POST"); assert.ok(calls[0].url.searchParams.has("uploads"));
+  assert.deepEqual(partSizes(size), [PART_SIZE, PART_SIZE, 5]);
+  assert.equal(t.parts.length, 3);
+  const p3 = new URL(t.parts[2]);
+  assert.equal(p3.searchParams.get("partNumber"), "3"); assert.equal(p3.searchParams.get("uploadId"), "UP+1");
+  assert.equal(p3.searchParams.get("X-Amz-SignedHeaders"), "content-length;host");
+  assert.equal(new URL(t.complete).searchParams.get("uploadId"), "UP+1");
+  assert.ok(!t.parts.join().includes("SECRET"));
+  // a small file asked as multipart still goes up in one PUT
+  const one = (await handleUpload({ request: new Request("https://x/"), body: { type: "blob.generate-client-token", payload: { pathname: "org1/s.zip", multipart: true, size: 100, contentType: "application/zip" } } as never,
+    onBeforeGenerateToken: async () => ({}) })) as { type: string };
+  assert.equal(one.type, "r2.put");
+}, (m, u) => (m === "POST" && u.searchParams.has("uploads") ? new Response("<InitiateMultipartUploadResult><UploadId>UP+1</UploadId></InitiateMultipartUploadResult>") : new Response(null))));
+
+test("browser: a part that drops is sent again on its own; the parts are joined in order", async () => {
+  const realX = (globalThis as Record<string, unknown>).XMLHttpRequest, realFetch = globalThis.fetch;
+  const sends: { method: string; url: string; body: unknown }[] = [];
+  let failed = false;
+  class FakeX {
+    method = ""; url = ""; status = 0; responseText = ""; upload: { onprogress?: (e: { loaded: number }) => void } = {};
+    onload?: () => void; onerror?: () => void; onabort?: () => void; onloadend?: () => void;
+    open(m: string, u: string) { this.method = m; this.url = u; }
+    setRequestHeader() {}
+    getResponseHeader(h: string) { return h === "etag" ? `"e-${new URL(this.url).searchParams.get("partNumber")}"` : null; }
+    abort() { this.onabort?.(); }
+    send(b: unknown) {
+      sends.push({ method: this.method, url: this.url, body: b });
+      setTimeout(() => {
+        if (this.url.includes("partNumber=2") && !failed) { failed = true; this.onerror?.(); return; }
+        this.status = 200; this.responseText = "<CompleteMultipartUploadResult/>"; this.onload?.(); this.onloadend?.();
+      }, 1);
+    }
+  }
+  (globalThis as Record<string, unknown>).XMLHttpRequest = FakeX;
+  const origSetTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = ((fn: () => void, ms?: number) => origSetTimeout(fn, ms && ms > 10 ? 1 : ms)) as typeof setTimeout; // no real 2 s pause
+  const ticket = { type: "r2.multipart", parts: ["https://r/k?partNumber=1", "https://r/k?partNumber=2", "https://r/k?partNumber=3"], partSize: 4,
+    complete: "https://r/k?uploadId=U", abort: "https://r/k?uploadId=U&x=abort", blobUrl: "https://r/k", pathname: "k" };
+  globalThis.fetch = (async () => new Response(JSON.stringify(ticket))) as typeof fetch;
+  let retries = 0;
+  try {
+    const r = await upload("k", new Blob(["0123456789"]), { access: "private", handleUploadUrl: "/api/upload", multipart: true, onRetry: () => retries++ });
+    assert.equal(r.pathname, "k");
+    assert.equal(sends.filter((x) => x.url.includes("partNumber=2")).length, 2);
+    assert.equal(sends.filter((x) => x.url.includes("partNumber=1")).length, 1);
+    assert.equal(retries, 1);
+    const join = sends.find((x) => x.method === "POST")!;
+    assert.equal(join.body, '<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>&quot;e-1&quot;</ETag></Part><Part><PartNumber>2</PartNumber><ETag>&quot;e-2&quot;</ETag></Part><Part><PartNumber>3</PartNumber><ETag>&quot;e-3&quot;</ETag></Part></CompleteMultipartUpload>');
+  } finally {
+    (globalThis as Record<string, unknown>).XMLHttpRequest = realX; globalThis.fetch = realFetch; globalThis.setTimeout = origSetTimeout;
+  }
 });

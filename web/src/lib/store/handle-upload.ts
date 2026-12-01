@@ -1,5 +1,5 @@
 import { handleUpload as vercelHandleUpload, type HandleUploadBody } from "@vercel/blob/client";
-import { keyOf, r2Config, signed, urlOf } from "./r2";
+import { keyOf, r2Config, r2StartMultipart, signed, urlOf } from "./r2";
 
 // The server half of a browser upload. With R2 the browser gets one presigned PUT URL for exactly this path, this type and this
 // size (all three are signed, so R2 refuses anything else). Without R2 it is Vercel Blob's own handleUpload, unchanged.
@@ -17,6 +17,16 @@ export type TokenOptions = {
 export type UploadBody = HandleUploadBody & { payload?: { pathname?: string; clientPayload?: string | null; multipart?: boolean; size?: number; contentType?: string } };
 
 export type R2Ticket = { type: "r2.put"; url: string; blobUrl: string; pathname: string; contentType: string };
+/** A big file goes up in parts of `partSize` bytes (the last one shorter), each with its own URL signed for its length, so a
+ *  dropped connection only sends that part again. `complete` joins them (body: the parts' ETags), `abort` drops them. */
+export type R2MultiTicket = {
+  type: "r2.multipart"; parts: string[]; partSize: number; complete: string; abort: string; blobUrl: string; pathname: string; contentType: string;
+};
+
+/** Parts of 10 MiB (R2 wants all but the last the same size, at least 5 MiB); a file of two parts or less goes up in one PUT. */
+export const PART_SIZE = 10 * 1024 * 1024;
+export const partSizes = (size: number, part = PART_SIZE) =>
+  Array.from({ length: Math.ceil(size / part) }, (_, i) => Math.min(part, size - i * part));
 
 export class UploadRefused extends Error { constructor(m: string) { super(m); this.name = "UploadRefused"; } }
 
@@ -61,7 +71,18 @@ export async function handleUpload(opts: {
   if (Buffer.byteLength(key) > 1000) throw new UploadRefused("name too long"); // R2 keys stop at 1024 UTF-8 bytes
   const left = t.validUntil ? Math.floor((t.validUntil - Date.now()) / 1000) : 3600;
   if (left <= 0) throw new UploadRefused("expired");
+  const expiresSec = Math.min(left, 3600);
+  if (p.multipart && size > 2 * PART_SIZE) {
+    const uploadId = await r2StartMultipart(r, key, type);
+    const parts = partSizes(size).map((n, i) => signed(r, "PUT", key, { expiresSec, query: { partNumber: String(i + 1), uploadId }, headers: { "content-length": String(n) } }));
+    const ticket: R2MultiTicket = {
+      type: "r2.multipart", parts, partSize: PART_SIZE, blobUrl: urlOf(r, key), pathname: key, contentType: type,
+      complete: signed(r, "POST", key, { expiresSec, query: { uploadId }, headers: { "content-type": "application/xml" } }),
+      abort: signed(r, "DELETE", key, { expiresSec, query: { uploadId } }),
+    };
+    return ticket;
+  }
   const headers: Record<string, string> = { "content-type": type, "content-length": String(size) };
-  const ticket: R2Ticket = { type: "r2.put", url: signed(r, "PUT", key, { expiresSec: Math.min(left, 3600), headers }), blobUrl: urlOf(r, key), pathname: key, contentType: type };
+  const ticket: R2Ticket = { type: "r2.put", url: signed(r, "PUT", key, { expiresSec, headers }), blobUrl: urlOf(r, key), pathname: key, contentType: type };
   return ticket;
 }
