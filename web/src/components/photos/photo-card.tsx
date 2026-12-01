@@ -29,10 +29,9 @@ type Props = {
   compact?: boolean;
   /** a closed case (owner 2026-11-30): the names exactly as the user left them, nothing to press (no edit, Copy / Paste, Restore, options, moving) */
   readOnly?: boolean;
-  onSite?: boolean; // PHOTO_WORKER=on: the on-site model names photos, so a name Claude gave is marked
 };
 
-function PhotoCardInner({ p, n, total, src, eager, current, editing: editing0, canDrag: canDrag0, flash, hl, a, t, compact, readOnly = false, onSite = false }: Props) {
+function PhotoCardInner({ p, n, total, src, eager, current, editing: editing0, canDrag: canDrag0, flash, hl, a, t, compact, readOnly = false }: Props) {
   const editing = readOnly ? null : editing0;
   const canDrag = canDrag0 && !readOnly;
   const [over, setOver] = useState(false);
@@ -94,8 +93,6 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing: editing0, c
           </span>
         </button>
         )}
-        {/* owner 2026-12-01: a name Claude gave (not the on-site model) is marked on the photo, bottom left */}
-        {onSite && p.namedBy === "claude" && !p.finalName && <span className="absolute bottom-2 left-2 inline-flex h-6 items-center rounded-full bg-amber px-2.5 font-mono text-[11.5px] font-semibold leading-none tracking-wide text-bay" data-testid="claude-named" title={t("byClaudeHelp")}>{t("byClaude")}</span>}
         {/* owner 2026-11-29: the only tag on the top right is "Edited", on a photo you renamed */}
         {edited && <span className="absolute right-2 top-2 inline-flex h-6 items-center rounded-full bg-ice px-2.5 font-mono text-[11.5px] font-semibold leading-none tracking-wide text-onice">{t("edited")}</span>}
       </div>
