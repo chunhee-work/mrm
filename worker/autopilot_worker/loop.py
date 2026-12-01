@@ -915,9 +915,14 @@ def housekeeping(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _por
         pass
     _at("followup_cases")
     for case, jobs in repo.followup_cases():
-        if repo.gate(case["org_id"], env_on=cfg.ext_connect) != "ready":
+        steps = followup_steps(case, jobs, writes=cfg.live_writes, photo_worker=cfg.photo_worker)
+        # the photo model needs no Merimen: it is repaired whatever the org's Merimen gate says; the Merimen steps wait for the gate
+        if "photo_model" in steps:
+            repo.enqueue(case["id"], "photo_model")
+        rest = [s for s in steps if s != "photo_model"]
+        if not rest or repo.gate(case["org_id"], env_on=cfg.ext_connect) != "ready":
             continue
-        for step in followup_steps(case, jobs, writes=cfg.live_writes, photo_worker=cfg.photo_worker):
+        for step in rest:
             repo.enqueue(case["id"], step)
     return relogin
 

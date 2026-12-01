@@ -56,9 +56,9 @@ export async function retryPhotoModel(caseId: string): Promise<boolean> {
  * moment (store.py), so a job that was stuck running cannot replace Claude's names later.
  */
 export async function chooseClaude(caseId: string): Promise<void> {
-  // a job still marked running (its worker went silent) goes too: its writes are blocked anyway (store.py), and it must not turn the
-  // case back to "naming" when that worker beats again
-  await db.execute(sql`UPDATE jobs SET state = 'cancelled' WHERE case_id = ${caseId} AND step = 'photo_model' AND state IN ('queued', 'running')`);
+  // a running job is left to its worker (one job per case at a time); its writes are blocked (store.py), and the case does not go back
+  // to "naming" for it (photoModelStatus: a job older than the choice is not the model naming)
+  await db.execute(sql`UPDATE jobs SET state = 'cancelled' WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued'`);
   await db.execute(sql`UPDATE cases SET photos_claude_at = now() WHERE id = ${caseId}`);
 }
 
@@ -94,8 +94,11 @@ export async function photoModelStatus(c: CaseLike): Promise<ModelStatus | null>
   // does that), nor once the user chose Claude.
   const repair = !closed && row.claude !== true && ((!job && waiting > 0) || (job?.state === "done" && Number(row.pending ?? 0) > 0));
   if (repair && !reading && (await queuePhotoModel(c.id))) job = { state: "queued", ageMs: 0 };
+  // after the Claude choice the model's old job says nothing about who names the photos: Claude does (namingOwner)
+  if (row.claude === true && job && (job.state === "queued" || job.state === "running")) job = { state: "cancelled", ageMs: job.ageMs };
   const hb = row.hb == null ? null : Number(row.hb);
-  const state = modelState({ waiting, job, heartbeatAgeMs: hb, reading });
+  // a finished run left a few photos it could not name (and none waits for a run): those are named by hand, the model is fine
+  const state = job?.state === "done" && Number(row.pending ?? 0) === 0 && waiting > 0 ? "idle" : modelState({ waiting, job, heartbeatAgeMs: hb, reading });
   const fallback = fallbackOf(row.fallback);
   // the line and the owner's email are for a model that did not run (failed, stuck, never queued), not for one photo a finished job
   // could not name, a paused or cancelled job (the banner still offers Retry for those), nor after the user chose Claude
@@ -119,9 +122,11 @@ async function noteUnavailable(c: CaseLike): Promise<void> {
       WHERE id = (SELECT id FROM jobs WHERE case_id = ${c.id} AND step = 'photo_model' ORDER BY id DESC LIMIT 1) AND noted_at IS NULL
       RETURNING id, state),
     line AS (
-      -- a failed job already has the worker's "Photo model failed" line (the same words on the page): no second one
+      -- a job the worker failed already has its "Photo model failed" line (the same words on the page): no second one
       INSERT INTO case_events (case_id, step, message)
-      SELECT ${c.id}, 'photo_model', ${NOT_AVAILABLE} FROM mine WHERE mine.state <> 'failed'
+      SELECT ${c.id}, 'photo_model', ${NOT_AVAILABLE} FROM mine
+      WHERE NOT EXISTS (SELECT 1 FROM case_events e JOIN jobs jj ON jj.id = mine.id
+                        WHERE e.case_id = ${c.id} AND e.message = 'Photo model failed' AND e.at >= jj.created_at)
         AND NOT EXISTS (SELECT 1 FROM case_events e JOIN jobs jj ON jj.id = mine.id
                         WHERE e.case_id = ${c.id} AND e.message = ${NOT_AVAILABLE} AND e.at >= jj.created_at)
       RETURNING id)

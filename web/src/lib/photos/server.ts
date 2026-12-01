@@ -11,6 +11,7 @@ import { applyCaseRules, arrangeOpening, sameOrder } from "./order-rules";
 import { snapshotOf } from "./snapshot";
 import { notDeleted } from "@/lib/case-delete";
 import { photoModelStatus } from "./photo-model";
+import { photoWorkerOn } from "./worker";
 
 // Database side of the photo naming desk (plan #9). Every function takes a case that the caller already
 // checked against the signed-in member's organisation (see caseInOrg), so nothing here trusts an id from the client.
@@ -63,7 +64,8 @@ export async function photoState(c0: CaseRow): Promise<Result> {
   return ok({
     caseId: c.id, plate: c.plate, carModel: c.carModel, status: c.status,
     done: c.photosDoneAt != null, rev: c.photosRev,
-    model: model ? { state: model.state, fallback: model.fallback, claude: model.claude } : null, // PHOTO_WORKER=on: where the on-site model stands
+    // PHOTO_WORKER=on: where the on-site model stands (a failed status query says "naming", never "the switch is off")
+    model: model ? { state: model.state, fallback: model.fallback, claude: model.claude } : photoWorkerOn() ? { state: "naming", fallback: "off", claude: false } : null,
     photos: photos.map(photoDto), extras: extras.map((e) => ({ id: e.id, name: e.name })),
   });
 }
