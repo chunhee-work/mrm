@@ -44,10 +44,10 @@ const squash = (s: string) => s.replace(/\s+/g, "").toLowerCase();
 // Whole class strings, so Tailwind sees each one.
 const GRID = "lg:grid lg:items-center lg:gap-x-6";
 const COLS_SET = {
-  wideBin: `${GRID} lg:grid-cols-[150px_minmax(0,1.4fr)_minmax(0,1.5fr)_minmax(0,1.5fr)_150px_minmax(190px,1.1fr)_36px_12px]`,
-  wide: `${GRID} lg:grid-cols-[150px_minmax(0,1.4fr)_minmax(0,1.5fr)_minmax(0,1.5fr)_150px_minmax(190px,1.1fr)_12px]`,
-  doneBin: `${GRID} lg:grid-cols-[150px_minmax(0,1.5fr)_minmax(0,1.6fr)_minmax(0,1.6fr)_150px_96px_36px_12px]`,
-  done: `${GRID} lg:grid-cols-[150px_minmax(0,1.5fr)_minmax(0,1.6fr)_minmax(0,1.6fr)_150px_96px_12px]`,
+  wideBin: `${GRID} lg:grid-cols-[150px_minmax(0,1.5fr)_minmax(0,1.6fr)_minmax(0,1.6fr)_132px_minmax(150px,1fr)_36px_12px]`,
+  wide: `${GRID} lg:grid-cols-[150px_minmax(0,1.5fr)_minmax(0,1.6fr)_minmax(0,1.6fr)_132px_minmax(150px,1fr)_12px]`,
+  doneBin: `${GRID} lg:grid-cols-[150px_minmax(0,1.5fr)_minmax(0,1.6fr)_minmax(0,1.6fr)_132px_96px_36px_12px]`,
+  done: `${GRID} lg:grid-cols-[150px_minmax(0,1.5fr)_minmax(0,1.6fr)_minmax(0,1.6fr)_132px_96px_12px]`,
 } as const;
 
 /**
