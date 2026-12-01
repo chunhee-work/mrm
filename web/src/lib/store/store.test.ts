@@ -11,6 +11,8 @@ const HOST = `cases.${ACC}.r2.cloudflarestorage.com`;
 
 function withR2<T>(fn: (calls: { method: string; url: URL; headers: Headers; body?: unknown }[]) => Promise<T>, answer: (m: string, u: URL) => Response) {
   return async () => {
+    const keep = { t: process.env.BLOB_READ_WRITE_TOKEN, s: process.env.VERCEL_BLOB_STORE_ID };
+    delete process.env.BLOB_READ_WRITE_TOKEN; delete process.env.VERCEL_BLOB_STORE_ID; // the Vercel fallback only where a test sets it
     Object.assign(process.env, { R2_ACCOUNT_ID: ACC, R2_ACCESS_KEY_ID: "AKID", R2_SECRET_ACCESS_KEY: "SECRET-never-in-url", R2_BUCKET: "cases" });
     const real = globalThis.fetch;
     const calls: { method: string; url: URL; headers: Headers; body?: unknown }[] = [];
@@ -22,7 +24,9 @@ function withR2<T>(fn: (calls: { method: string; url: URL; headers: Headers; bod
     }) as typeof fetch;
     try { return await fn(calls); } finally {
       globalThis.fetch = real;
-      for (const k of ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET"]) delete process.env[k];
+      for (const k of ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET", "BLOB_READ_WRITE_TOKEN", "VERCEL_BLOB_STORE_ID"]) delete process.env[k];
+      if (keep.t !== undefined) process.env.BLOB_READ_WRITE_TOKEN = keep.t;
+      if (keep.s !== undefined) process.env.VERCEL_BLOB_STORE_ID = keep.s;
     }
   };
 }

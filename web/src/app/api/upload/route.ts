@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { handleUpload, type UploadBody as HandleUploadBody } from "@/lib/store/handle-upload";
+import { R2Error } from "@/lib/store/r2";
 import { UPLOAD_TYPES, MAX_FILE_BYTES } from "@/lib/case-body";
 import { getUserOrNull } from "@/lib/session";
 import { climbs } from "@/lib/blob-url";
@@ -34,6 +35,7 @@ export async function POST(req: Request) {
   } catch (e) {
     // the reason stays in the server log; the browser only shows "upload failed" for any refusal here
     console.error("upload token refused:", (e as Error)?.name, String((e as Error)?.message ?? "").slice(0, 200));
+    if (e instanceof R2Error) return NextResponse.json({ error: "store" }, { status: 502 }); // the file store failed: not a refusal
     return NextResponse.json({ error: "refused" }, { status: tooMany ? 429 : 400 });
   }
 }

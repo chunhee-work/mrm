@@ -108,13 +108,13 @@ const xmlText = (s: string) => s
   .replace(/&#([0-9]+);/g, (_, d: string) => String.fromCodePoint(parseInt(d, 10)))
   .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
 
-/** Starts an S3 multipart upload of `key`; the browser then sends the parts (handle-upload.ts). Not retried: a second start would only leave an unused upload, which R2 drops by itself after 7 days. */
+/** Starts an S3 multipart upload of `key`; the browser then sends the parts (handle-upload.ts). Tried again on a fault like every
+ *  call here: a start sent twice only leaves one unused upload, which R2 drops by itself after 7 days. */
 export async function r2StartMultipart(r: R2, key: string, contentType: string): Promise<string> {
   const headers = { "content-type": contentType };
-  const res = await fetch(signed(r, "POST", key, { query: { uploads: "" }, headers }), { method: "POST", headers, cache: "no-store" });
-  const xml = await res.text();
-  const id = /<UploadId>([\s\S]*?)<\/UploadId>/.exec(xml)?.[1];
-  if (!res.ok || !id) throw new R2Error(res.status, "start multipart");
+  const res = await call(signed(r, "POST", key, { query: { uploads: "" }, headers }), { method: "POST", headers }, "start multipart", false);
+  const id = /<UploadId>([\s\S]*?)<\/UploadId>/.exec(await res.text())?.[1];
+  if (!id) throw new R2Error(res.status, "start multipart");
   return xmlText(id);
 }
 

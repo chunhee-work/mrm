@@ -29,7 +29,7 @@ function localStore(): string | null {
  */
 function ownHosts(): string[] | null {
   const id = /^vercel_blob_rw_([a-z0-9]+)_\S+$/i.exec((process.env.BLOB_READ_WRITE_TOKEN ?? "").trim())?.[1]
-    || /^[a-z0-9]+$/i.exec((process.env.VERCEL_BLOB_STORE_ID ?? "").trim())?.[0];
+    || /^[a-z0-9]+$/i.exec((process.env.VERCEL_BLOB_STORE_ID ?? "").trim().replace(/^store_/i, ""))?.[0];
   if (id) return ["private", "public"].map((access) => `${id.toLowerCase()}.${access}${STORE_HOST}`);
   // R2 without a known Vercel store: no Vercel host is ours (the file would be read from R2 under a path nobody checked)
   return r2Host() ? [] : null;

@@ -25,6 +25,9 @@ export type R2MultiTicket = {
 
 /** Parts of 10 MiB (R2 wants all but the last the same size, at least 5 MiB); a file of two parts or less goes up in one PUT. */
 export const PART_SIZE = 10 * 1024 * 1024;
+/** Joining or dropping the parts is signed for a day: a slow upload whose last part only just made it can still be joined.
+ *  Only parts already sent with their own (shorter) URLs can be joined, so this lets nothing new in. */
+const JOIN_SECS = 24 * 3600;
 export const partSizes = (size: number, part = PART_SIZE) =>
   Array.from({ length: Math.ceil(size / part) }, (_, i) => Math.min(part, size - i * part));
 
@@ -81,8 +84,8 @@ export async function handleUpload(opts: {
     const parts = partSizes(size).map((n, i) => signed(r, "PUT", key, { expiresSec, query: { partNumber: String(i + 1), uploadId }, headers: { "content-length": String(n) } }));
     const ticket: R2MultiTicket = {
       type: "r2.multipart", parts, partSize: PART_SIZE, blobUrl: urlOf(r, key), pathname: key, contentType: type,
-      complete: signed(r, "POST", key, { expiresSec, query: { uploadId }, headers: { "content-type": "application/xml" } }),
-      abort: signed(r, "DELETE", key, { expiresSec, query: { uploadId } }),
+      complete: signed(r, "POST", key, { expiresSec: JOIN_SECS, query: { uploadId }, headers: { "content-type": "application/xml" } }),
+      abort: signed(r, "DELETE", key, { expiresSec: JOIN_SECS, query: { uploadId } }),
     };
     return ticket;
   }
