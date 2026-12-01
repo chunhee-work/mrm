@@ -42,26 +42,33 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
   // picked for the user and nothing goes up by itself; "Confirm workshop & upload" sends the files and makes the case with
   // that workshop confirmed (it cannot change after, and the case line never asks again). One workshop: nothing to ask.
   const askWs = workshops.length >= 2;
-  // owner 2026-12-01 ("still massive ... case on left side, workshop at centre, confirm button on right side"): on the first
-  // page the box is as wide as the case list and, on a wide screen, one row: the files left, the workshop in the middle, the
-  // button (and the close cross) right. A phone keeps one column.
-  const wide = !!embed;
+  // owner 2026-12-01 ("this UI is massive", then "image 1 & 2, 3 of them 1 line together, and image 3 is their own"): on the
+  // first page the box is as wide as the case list and, on a wide screen, the place to add files has its own row and the
+  // files, the workshop and the button share one line under it. A phone (and /cases/new) keeps one column.
+  const [lgUp, setLgUp] = useState(false);
+  useEffect(() => {
+    const q = window.matchMedia("(min-width: 1024px)"); const on = () => setLgUp(q.matches);
+    on(); q.addEventListener("change", on); return () => q.removeEventListener("change", on);
+  }, []);
+  const wide = !!embed && lgUp;
   const [ws, setWs] = useState<number | null>(askWs ? null : 1);
   const wsNow = useRef(ws); wsNow.current = ws;
   const wsLock = useRef(false);
   const wsPicked = useRef(false); // the user pressed a workshop option in this box
-  // the first page refreshes its data while the box is open: when the account gains a second workshop (or loses the one
-  // picked), nothing stays picked for the user, so the confirm is always their own choice
-  useEffect(() => {
-    if (askWs && !wsLock.current) setWs((v) => (wsPicked.current && v != null && workshops.some((w) => w.slot === v) ? v : null));
-    if (!askWs) { wsPicked.current = false; setWs(1); }
-  }, [askWs, workshops]);
   /** The server did not know the picked workshop (removed meanwhile): pick again from the fresh list. */
   const wsGone = () => { wsPicked.current = false; setWs(null); setMsg(t("new.pickWs")); router.refresh(); setStep(-1); setBusy(false); };
   const wsBody = () => { wsLock.current = true; return askWs && wsNow.current ? { workshop: wsNow.current, workshopConfirmed: true } : {}; };
   const { t } = useT();
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
+  // the first page refreshes its data while the box is open: when the account gains a second workshop (or loses the one
+  // picked), nothing stays picked for the user, so the confirm is always their own choice. Not while a send runs: the pick
+  // it carries reaches the server as it is (a removed one comes back as workshop_unknown); checked again when it ends.
+  useEffect(() => {
+    if (busy) return;
+    if (askWs) setWs((v) => (wsPicked.current && v != null && workshops.some((w) => w.slot === v) ? v : null));
+    else { wsPicked.current = false; setWs(1); setMsg((m) => (m === t("new.pickWs") ? "" : m)); }
+  }, [askWs, workshops, busy, t]);
   const [step, setStep] = useState(-1); // index of the file being uploaded; files.length = all up, creating the case
   const [msg, setMsg] = useState("");
   const [failed, setFailed] = useState<string | null>(null);
@@ -305,32 +312,13 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
 
   const wsPick = askWs ? (<>
     <WorkshopPicker workshops={workshops} value={ws ?? 0} onChange={(slot) => { if (!wsLock.current) { wsPicked.current = true; setWs(slot); if (msg === t("new.pickWs")) setMsg(""); } }} disabled={busy} testid="new-ws" stack={wide} />
-    <p className={`hint ${wide ? "lg:text-[13px]" : ""} ${n > 0 && !ws ? "!text-fg font-medium" : ""}`} data-testid="new-ws-hint">{t("new.wsHint")}</p></>) : null;
+    <p className={`hint ${wide ? "text-[13px]" : ""} ${n > 0 && !ws ? "!text-fg font-medium" : ""}`} data-testid="new-ws-hint">{t("new.wsHint")}</p></>) : null;
   const submitBtn = (
     <button className={`btn-primary w-full sm:w-auto sm:min-w-[184px] ${busy ? "cursor-progress !opacity-100 hover:!bg-ice" : ""}`} disabled={busy || (askWs && !ws)} data-testid="new-submit">
       {busy ? <span className="num">{t("new.uploading")} {Math.max(step, 0)}/{n}</span> : askWs ? t("new.submitWs") : t("new.submit")}
     </button>);
 
-  return (
-    <form onSubmit={onSubmit} aria-busy={busy} className={`relative w-full ${embed ? "" : "mx-auto max-w-[720px]"}`} data-testid={embed ? "home-upload" : undefined}>
-      {!embed && <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-[28px]"><ScanEdge /></div>}
-      <div className="sheet overflow-hidden rounded-[28px] bg-panel">
-        <div className={`flex h-[64px] items-center border-b border-hair px-5 sm:h-[76px] sm:px-8 ${wide ? "lg:hidden" : ""}`}>
-          {embed
-            ? <h2 className="display-3 text-[20px] tracking-tight text-fg sm:text-[22px]">{t("new.title")}</h2>
-            : <h1 className="display-2 text-[26px] text-fg sm:text-[32px]">{t("new.title")}</h1>}
-          {embed && !busy && (
-            <button type="button" onClick={embed.onClose} aria-label={t("new.close")} title={t("new.close")} data-testid="home-upload-close"
-              className={`-mr-2 ml-auto flex h-11 w-11 items-center justify-center rounded-full text-mute transition-colors duration-150 hover:bg-panel2 hover:text-fg`}><Cross /></button>
-          )}
-        </div>
-
-        <div className={`grid grid-cols-[minmax(0,1fr)] gap-7 px-5 py-6 sm:px-8 sm:py-8 ${wide ? `${askWs ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)_auto]" : "lg:grid-cols-[minmax(0,1fr)_auto]"} lg:gap-8 lg:py-6` : ""}`}>
-          {askWs && (
-            <div className={`field min-w-0 ${wide ? "lg:order-2 lg:content-start" : ""}`}><span className="label">{t("pf.caseWs")}</span>{wsPick}</div>
-          )}
-          <div className={`field min-w-0 grid-cols-[minmax(0,1fr)] ${wide ? "lg:order-1 lg:content-start" : ""}`}>
-            {wide && <h2 className="label hidden lg:block">{t("new.title")}</h2>}
+  const dropBlock = <>
             {/* the page has one job, so the place to put the files comes first; its name is the page title */}
             <label className="sr-only" htmlFor="case-files">{t("new.files")}</label>
 
@@ -368,6 +356,8 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
               </div>
             )}
 
+  </>;
+  const summary = <>
             {n > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-3 text-[14px] text-mute">
                 <p className="num" aria-live="polite">{[nZip ? `${nZip} zip` : "", nPdf ? `${nPdf} PDF` : "", nPhoto ? t(nPhoto === 1 ? "new.photosOne" : "new.photosN", { n: String(nPhoto) }) : "", sizeOf(total)].filter(Boolean).join(" · ")}</p>
@@ -375,6 +365,8 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
               </div>
             )}
 
+  </>;
+  const progress = <>
             {n === 1 && (zipCars.current.get(keyOf(files[0]))?.length ?? 0) > 1 && (
               <p role="status" className="text-[14px] text-fg">{t("new.zipSplit", { name: files[0].name, n: String(zipCars.current.get(keyOf(files[0]))!.length), list: zipCars.current.get(keyOf(files[0]))!.slice(0, 4).join(", ") + (zipCars.current.get(keyOf(files[0]))!.length > 4 ? "…" : "") })}</p>
             )}
@@ -388,8 +380,10 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
               </div>
             )}
 
+  </>;
+  const fileList = <>
             {n > 0 && (
-              <ul ref={ledger} aria-label={t("new.files")} className={`mt-1 overflow-hidden rounded-[18px] border border-hair ${wide ? "lg:max-h-[336px] lg:overflow-y-auto" : ""}`}>
+              <ul ref={ledger} aria-label={t("new.files")} className={`overflow-hidden rounded-[18px] border border-hair ${wide ? "max-h-[240px] overflow-y-auto" : "mt-1"}`}>
                 {fold && (
                   <li className="flex h-12 items-center gap-3 border-b border-hair pl-3 sm:pl-4">
                     <button type="button" className="btn-quiet !h-11" aria-expanded={false} onClick={() => setShowPhotos(true)}>▸ {t("new.photosN", { n: String(nPhoto) })}</button>
@@ -449,16 +443,50 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
                 })}
               </ul>
             )}
+  </>;
+
+  return (
+    <form onSubmit={onSubmit} aria-busy={busy} className={`relative w-full ${embed ? "" : "mx-auto max-w-[720px]"}`} data-testid={embed ? "home-upload" : undefined}>
+      {!embed && <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-[28px]"><ScanEdge /></div>}
+      <div className="sheet overflow-hidden rounded-[28px] bg-panel">
+        {!wide && (
+        <div className={`flex h-[64px] items-center border-b border-hair px-5 sm:h-[76px] sm:px-8`}>
+          {embed
+            ? <h2 className="display-3 text-[20px] tracking-tight text-fg sm:text-[22px]">{t("new.title")}</h2>
+            : <h1 className="display-2 text-[26px] text-fg sm:text-[32px]">{t("new.title")}</h1>}
+          {embed && !busy && (
+            <button type="button" onClick={embed.onClose} aria-label={t("new.close")} title={t("new.close")} data-testid="home-upload-close"
+              className={`-mr-2 ml-auto flex h-11 w-11 items-center justify-center rounded-full text-mute transition-colors duration-150 hover:bg-panel2 hover:text-fg`}><Cross /></button>
+          )}
+        </div>
+
+        )}
+        {wide ? (
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-5 px-8 py-6">
+          {/* row 1: the title, what is in the box, the close cross */}
+          <div className="flex min-w-0 items-center gap-6">
+            <h2 className="display-3 shrink-0 text-[20px] tracking-tight text-fg">{t("new.title")}</h2>
+            <div className="min-w-0 flex-1">{summary}</div>
+            {!busy && <button type="button" onClick={embed!.onClose} aria-label={t("new.close")} title={t("new.close")} data-testid="home-upload-close"
+              className="-mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-mute transition-colors duration-150 hover:bg-panel2 hover:text-fg"><Cross /></button>}
           </div>
-          {wide && (
-            <div className="hidden lg:order-3 lg:flex lg:flex-col lg:items-end lg:gap-4">
-              {!busy && <button type="button" onClick={embed!.onClose} aria-label={t("new.close")} title={t("new.close")} data-testid="home-upload-close"
-                className="-mr-2 -mt-2 flex h-11 w-11 items-center justify-center rounded-full text-mute transition-colors duration-150 hover:bg-panel2 hover:text-fg"><Cross /></button>}
+          {/* row 2: the place to add files, on its own */}
+          <div className="field min-w-0 grid-cols-[minmax(0,1fr)]">{dropBlock}{progress}</div>
+          {/* row 3 (owner 2026-12-01: "3 of them 1 line together"): the files, the workshop and the button on one line */}
+          {(n > 0 || askWs) && (
+            <div className={`grid items-center gap-6 ${askWs ? "grid-cols-[minmax(0,1fr)_minmax(0,340px)_auto]" : "grid-cols-[minmax(0,1fr)_auto]"}`}>
+              <div className="min-w-0">{fileList}</div>
+              {askWs && <div className="field min-w-0"><span className="label">{t("pf.caseWs")}</span>{wsPick}</div>}
               {n > 0 && submitBtn}
             </div>
           )}
         </div>
-
+        ) : (
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-7 px-5 py-6 sm:px-8 sm:py-8">
+          {askWs && <div className="field min-w-0"><span className="label">{t("pf.caseWs")}</span>{wsPick}</div>}
+          <div className="field min-w-0 grid-cols-[minmax(0,1fr)]">{dropBlock}{summary}{progress}{fileList}</div>
+        </div>
+        )}
         {/* one button at a time: "Choose files" in the empty drop zone, then "Upload case" once there is something to upload */}
         {noCredit && (
           <div role="alert" className="border-t border-hair bg-ambertint px-5 py-4 text-[15px] text-fg sm:px-8">
@@ -467,10 +495,10 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
           </div>
         )}
         {(n > 0 || msg) && (
-          <div className={`border-t border-hair px-5 py-5 sm:px-8 ${wide && !msg ? "lg:hidden" : ""}`}>
+          <div className={`border-t border-hair px-5 py-5 sm:px-8 ${wide && !msg ? "hidden" : ""}`}>
             {msg && <p role="alert" className="field-error mb-4">{msg}</p>}
             {n > 0 && (
-              <div className={`flex justify-end ${wide ? "lg:hidden" : ""}`}>{submitBtn}</div>
+              <div className={`flex justify-end ${wide ? "hidden" : ""}`}>{submitBtn}</div>
             )}
           </div>
         )}

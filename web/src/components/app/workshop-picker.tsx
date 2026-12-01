@@ -7,12 +7,12 @@ export type WorkshopOpt = { slot: number; name: string };
 /** Which of the account's workshops a case belongs to. Shown only when there are two or more. */
 export default function WorkshopPicker({ workshops, value, onChange, disabled = false, testid = "ws-picker", always = false, stack = false }: {
   workshops: WorkshopOpt[]; value: number; onChange: (slot: number) => void; disabled?: boolean; testid?: string; always?: boolean;
-  /** wide screen: the options one under the other (the upload box's middle column) */ stack?: boolean;
+  /** the options one under the other (the wide upload box's middle column) */ stack?: boolean;
 }) {
   const { t } = useT();
   if (workshops.length < 2 && !always) return null;
   return (
-    <div role="radiogroup" aria-label={t("pf.caseWs")} className={`flex flex-wrap gap-2 ${stack ? "lg:flex-col" : ""}`} data-testid={testid}>
+    <div role="radiogroup" aria-label={t("pf.caseWs")} className={`flex gap-2 ${stack ? "flex-col" : "flex-wrap"}`} data-testid={testid}>
       {workshops.map((w) => {
         const on = w.slot === value;
         return (

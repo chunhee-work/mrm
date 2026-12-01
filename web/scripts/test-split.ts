@@ -67,7 +67,7 @@ const stubs: Record<string, unknown> = {
   "@/lib/scan-case": { scanCase: async () => ({ ok: true, missing: [], claimed: true }) },
   "@/lib/session": { getUserOrNull: async () => ({ user: { id: "u1" }, orgId: ORG }) },
   "@/lib/ext/worker-store": { profileBlocks: async () => false },
-  "@/lib/ext/workshops": { slotToStore: async () => slot, newCaseWorkshop: async (_org: string, _asked: number | undefined, c: boolean | undefined) => (slot ? { slot, confirmedAt: c ? new Date() : null, name: c ? "Extreme" : "" } : null) },
+  "@/lib/ext/workshops": { slotToStore: async () => slot, newCaseWorkshop: async (_org: string, asked: number | undefined, c: boolean | undefined) => (asked !== undefined && asked !== 1 && asked !== slot ? "unknown" : slot ? { slot, confirmedAt: c ? new Date() : null, name: c ? "Extreme" : "" } : null) },
 };
 const origLoad = (Module as any)._load;
 (Module as any)._load = function (request: string, ...rest: unknown[]) {
@@ -144,6 +144,12 @@ async function main() {
       const ws = await db.select().from(schema.merimenCaseWorkshop);
       assert.deepEqual(ws.map((w) => [w.caseId, w.slot]).sort(), j.ids.map((id: string) => [id, 2]).sort());
       assert.ok(ws.every((w) => w.confirmedAt === null), "not confirmed unless the page says so");
+    }],
+    ["a confirmed workshop the account no longer has: refused with workshop_unknown, nothing made or charged", async () => {
+      await reset(); await fund(5); slot = 2;
+      const { status, j } = await call(upload(TWO, { workshop: 3, workshopConfirmed: true }));
+      assert.equal(status, 400); assert.equal(j.error, "workshop_unknown");
+      assert.equal((await cases()).length, 0); assert.equal(await bal(), 5000);
     }],
     ["workshop confirmed in the upload box: every car's row is confirmed, with its event and audit line", async () => {
       await reset(); await fund(5); slot = 2;
