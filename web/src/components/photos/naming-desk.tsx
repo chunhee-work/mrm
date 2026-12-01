@@ -341,8 +341,8 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
         if (!r.ok || !fresh) { errors = Math.min(errors + 1, 6); await sleep(Math.min(30_000, 4000 * 2 ** (errors - 1))); if (stop) return; continue; }
         errors = 0;
         if (r.body.capped) { setCapped((c) => ({ ...c, [cid]: true })); return; }
-        // the on-site model names them: ask again in a while; once a minute while it is not available (the worker may come back and
-        // name them, and the page then shows the names without a reload)
+        // the on-site model names them: ask again in a while (once a minute if it turns "not available" mid-loop; the desk's
+        // 10 s reload shows the names when the worker comes back)
         if (r.body.by === "worker") await sleep(r.body.model === "naming" ? 4000 : r.body.model === "unavailable" ? 60_000 : 15_000);
         else if (r.body.remaining && !r.body.claimed) await sleep(4000); // another tab, or the on-site model, is naming them
         else if (Number(r.body.failed) > 0 && !r.body.named) await sleep(4000); // the whole slice failed: no paid call straight after it
@@ -1176,7 +1176,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
               <PhotoCard
                 key={p.id} p={p} n={indexOf.get(p.id) ?? 0} total={st.photos.length} src={img(p.id)} eager={i < 4}
                 current={cur === p.id} editing={editing?.id === p.id ? editing : null}
-                compact={embedded} canDrag={filter === "all" && !editing} flash={flashId === p.id} hl={hl === p.id} a={actions} t={t}
+                compact={embedded} canDrag={filter === "all" && !editing} flash={flashId === p.id} hl={hl === p.id} a={actions} t={t} onSite={!!st.model}
               />
             ))}
             {/* owner 2026-11-29: not in the first page's window, where the top bar already has Finished. The end of a long list: Done is here too, with what it does, so nobody has to scroll back up (owner 2026-11-27) */}

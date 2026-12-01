@@ -11,7 +11,6 @@ import { applyCaseRules, arrangeOpening, sameOrder } from "./order-rules";
 import { snapshotOf } from "./snapshot";
 import { notDeleted } from "@/lib/case-delete";
 import { photoModelStatus } from "./photo-model";
-import { photoWorkerOn } from "./worker";
 
 // Database side of the photo naming desk (plan #9). Every function takes a case that the caller already
 // checked against the signed-in member's organisation (see caseInOrg), so nothing here trusts an id from the client.
@@ -49,7 +48,7 @@ export function photoDto(p: PhotoRow) {
     id: p.id, origN: p.origN, position: p.position, srcName: p.srcName, state: p.nameState, how: p.how,
     modelName: p.modelName, confidence: p.confidence == null ? null : Number(p.confidence),
     alts: Array.isArray(p.alts) ? p.alts : [], finalName: p.finalName, error: p.nameError, version: p.version,
-    namedBy: photoWorkerOn() ? (p.namedBy ?? null) : null, // dinov2 | claude: the desk marks a name Claude gave, only where the on-site model names photos (owner 2026-12-01)
+    namedBy: p.namedBy ?? null, // dinov2 | claude: the confirm threshold follows it; the desk marks Claude's names only where the on-site model names photos (owner 2026-12-01)
   };
 }
 export type PhotoDto = ReturnType<typeof photoDto>;

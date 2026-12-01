@@ -41,7 +41,10 @@ export async function retryPhotoModel(caseId: string): Promise<boolean> {
     UPDATE case_photos SET name_state = 'pending', name_error = NULL, claimed_at = NULL
     WHERE case_id = ${caseId} AND final_name IS NULL
       AND (name_state = 'failed' OR (name_state = 'running' AND (claimed_at IS NULL OR claimed_at < now() - interval '10 minutes')))`);
-  await db.execute(sql`UPDATE cases SET photos_claude_at = NULL WHERE id = ${caseId}`); // the user chose the model again
+  // the user chose the model again: the Claude choice ends, but only when a photo waits for a name (else nothing changes)
+  await db.execute(sql`
+    UPDATE cases SET photos_claude_at = NULL
+    WHERE id = ${caseId} AND EXISTS (SELECT 1 FROM case_photos WHERE case_id = ${caseId} AND final_name IS NULL AND name_state IN ('pending', 'running', 'failed'))`);
   const again = await db.execute(sql`
     UPDATE jobs SET created_at = now(), noted_at = NULL WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued' RETURNING id`);
   return rowsOf(again).length > 0 || queuePhotoModel(caseId);
@@ -140,13 +143,8 @@ async function noteUnavailable(c: CaseLike): Promise<void> {
   const base = (process.env.BETTER_AUTH_URL ?? "").replace(/\/+$/, "");
   const link = base ? `${base}/cases/${encodeURIComponent(c.id)}` : "";
   const plate = (c.plate || "").replace(/[<>&"]/g, "");
-  try {
-    await sendEmail(owner.email, `Photo model not available${plate ? `: ${plate}` : ""}`,
-      `<p>The on-site photo model could not name the photos of case ${plate || c.id}. Nothing was named by Claude.</p>` +
-      `<p>Open the case and press Retry.${link ? ` <a href="${link}">${link}</a>` : ""}</p>`, "other");
-  } catch (e) {
-    // not sent: the next look at the case tries the email again (the timeline line is not written twice: it checks for itself)
-    await db.execute(sql`UPDATE jobs SET noted_at = NULL WHERE id = ${jobId}`);
-    throw e;
-  }
+  // one try per job (a failed send is logged by the caller; the timeline line and the banner still tell the user)
+  await sendEmail(owner.email, `Photo model not available${plate ? `: ${plate}` : ""}`,
+    `<p>The on-site photo model could not name the photos of case ${plate || c.id}. Nothing was named by Claude.</p>` +
+    `<p>Open the case and press Retry.${link ? ` <a href="${link}">${link}</a>` : ""}</p>`, "other");
 }
