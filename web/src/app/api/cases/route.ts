@@ -5,7 +5,7 @@ import { getUserOrNull } from "@/lib/session";
 import { profileBlocks } from "@/lib/ext/worker-store";
 import { CaseBody, bodyProblem, MAX_FILE_BYTES } from "@/lib/case-body";
 import { withStoredSizes } from "@/lib/stored-size";
-import { slotToStore } from "@/lib/ext/workshops";
+import { newCaseWorkshop } from "@/lib/ext/workshops";
 import { scanCase } from "@/lib/scan-case";
 import { debitCase, hasCredit, refundCase } from "@/lib/payments/case-credit";
 import { errLine, writeTogether, type Batch } from "@/lib/db-batch";
@@ -31,7 +31,7 @@ export async function POST(req: Request) {
   if (!parsed.success) return NextResponse.json({ error: "invalid" }, { status: 400 });
   const problem = bodyProblem(parsed.data, me.orgId);
   if (problem) return NextResponse.json({ error: problem }, { status: 400 });
-  const slot = await slotToStore(me.orgId, parsed.data.workshop);
+  const slot = await newCaseWorkshop(me.orgId, parsed.data.workshop, parsed.data.workshopConfirmed);
   if (slot === "unknown") return NextResponse.json({ error: "workshop_unknown" }, { status: 400 });
   const { plate = "" } = parsed.data; // "" until the documents are read (the column is NOT NULL)
   if (!(await hasCredit(me.orgId))) return NextResponse.json({ error: "no_credits" }, { status: 402 });
@@ -59,7 +59,9 @@ export async function POST(req: Request) {
       db.insert(schema.jobs).values({ caseId: id, step: "intake", state: "queued" }),
       db.insert(schema.caseEvents).values({ caseId: id, step: "upload", message: `Received ${files.length} file(s)` }),
       db.insert(schema.auditLog).values({ orgId: me.orgId, userId: me.user.id, action: "case.create", detail: id }),
-      ...(slot ? [db.insert(schema.merimenCaseWorkshop).values({ caseId: id, slot })] : []),
+      ...(slot ? [db.insert(schema.merimenCaseWorkshop).values({ caseId: id, slot: slot.slot, confirmedAt: slot.confirmedAt })] : []),
+      ...(slot?.confirmedAt ? [db.insert(schema.caseEvents).values({ caseId: id, step: "workshop", message: `Workshop confirmed ${slot.slot}: ${slot.name}` }),
+        db.insert(schema.auditLog).values({ orgId: me.orgId, userId: me.user.id, action: "case.workshop_confirm", detail: `${id}|${slot.slot}` })] : []),
     ] as Batch);
   } catch (e) {
     // No credit was taken yet. A half-made case (the local database writes row by row) or one whose answer was lost is removed.

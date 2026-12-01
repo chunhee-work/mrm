@@ -12,7 +12,7 @@ import { CASE_COST, debitCase, enforcing, exempt, refundCase } from "@/lib/payme
 import { creditBalance } from "@/lib/payments/credit";
 import { runPool } from "@/lib/pool";
 import { MAX_FILE_BYTES } from "@/lib/upload-rules";
-import { slotToStore } from "@/lib/ext/workshops";
+import { newCaseWorkshop } from "@/lib/ext/workshops";
 import { ZIP_WHY } from "@/lib/case-text";
 import { ownBlobPath } from "@/lib/blob-url";
 import { writeTogether, type Batch } from "@/lib/db-batch";
@@ -20,7 +20,7 @@ import { noteSplitTry, sweepSplitLeftovers } from "@/lib/split-leftovers";
 
 export const maxDuration = 300; // the zip is opened and stored in this call; the reading of most cases starts later (see below)
 
-const Body = z.object({ url: z.string().url().max(1000), name: z.string().trim().min(1).max(300), size: z.number().int().positive().max(MAX_FILE_BYTES), fallback: z.boolean().optional(), workshop: z.number().int().min(1).max(3).optional() });
+const Body = z.object({ url: z.string().url().max(1000), name: z.string().trim().min(1).max(300), size: z.number().int().positive().max(MAX_FILE_BYTES), fallback: z.boolean().optional(), workshop: z.number().int().min(1).max(3).optional(), workshopConfirmed: z.boolean().optional() });
 
 
 /** The whole stream in one buffer sized from the declared size up front, so the zip is never held twice while it is read. */
@@ -63,8 +63,8 @@ export async function POST(req: Request) {
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid" }, { status: 400 });
   const { url, name, size, fallback } = parsed.data;
-  let slot: Awaited<ReturnType<typeof slotToStore>>;
-  try { slot = await slotToStore(me.orgId, parsed.data.workshop); } // a database failure here answers like the other checks: 500, nothing made
+  let slot: Awaited<ReturnType<typeof newCaseWorkshop>>;
+  try { slot = await newCaseWorkshop(me.orgId, parsed.data.workshop, parsed.data.workshopConfirmed); } // a database failure here answers like the other checks: 500, nothing made
   catch (e) { console.error("split failed reading the workshop", e); return NextResponse.json({ error: "failed", kept: 0 }, { status: 500 }); }
   if (slot === "unknown") return NextResponse.json({ error: "workshop_unknown" }, { status: 400 });
   // https, on our file store, under the caller's own folder (the check every route that takes a file URL shares)
@@ -181,7 +181,9 @@ export async function POST(req: Request) {
           db.insert(schema.caseEvents).values({ caseId: id, step: "upload", message: `Received ${rows.length} file(s)` }),
           db.insert(schema.auditLog).values({ orgId: me.orgId, userId: me.user.id, action: "case.create", detail: id }),
           db.insert(schema.auditLog).values({ orgId: me.orgId, userId: me.user.id, action: "case.split", detail: `${id}|${key}${v.prefix}` }),
-          ...(slot ? [db.insert(schema.merimenCaseWorkshop).values({ caseId: id, slot })] : []),
+          ...(slot ? [db.insert(schema.merimenCaseWorkshop).values({ caseId: id, slot: slot.slot, confirmedAt: slot.confirmedAt })] : []),
+          ...(slot?.confirmedAt ? [db.insert(schema.caseEvents).values({ caseId: id, step: "workshop", message: `Workshop confirmed ${slot.slot}: ${slot.name}` }),
+            db.insert(schema.auditLog).values({ orgId: me.orgId, userId: me.user.id, action: "case.workshop_confirm", detail: `${id}|${slot.slot}` })] : []),
         ] as Batch);
       } catch (e) {
         // the batch may have committed although its answer was lost: then the case exists with its files, and the rollback must
