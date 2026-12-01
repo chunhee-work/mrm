@@ -77,3 +77,35 @@ def test_host_case_does_not_matter():
     r = r2_from_env(ENV)
     url, _ = blob_request(f"HTTPS://{r.host.upper()}/org1/b/a.jpg", r)
     assert url.startswith(f"https://{r.host}/org1/b/a.jpg?")
+
+
+def test_a_file_not_in_r2_yet_is_read_from_vercel(tmp_path):
+    import io
+    import urllib.error
+
+    from autopilot_worker.blobstore import blob_requests, fetch_first
+
+    r = r2_from_env(ENV)
+    reqs = blob_requests("org1/c1/p/1.jpg", r, "vercel_blob_rw_store1_secret")
+    assert len(reqs) == 2 and reqs[0][0].startswith(f"https://{r.host}/") and reqs[1][0].startswith("https://store1.private.blob.vercel-storage.com/")
+    assert len(blob_requests(f"https://{r.host}/org1/a.jpg", r, "vercel_blob_rw_store1_secret")) == 1  # an R2 file is only in R2
+    assert len(blob_requests("org1/a.jpg", r, "")) == 1
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    calls = []
+
+    def op(req, timeout):
+        calls.append(req.full_url)
+        if req.full_url.startswith(f"https://{r.host}/"):
+            raise urllib.error.HTTPError(req.full_url, 404, "nf", {}, None)
+        return Resp(b"jpg")
+
+    target = str(tmp_path / "c" / "j" / "1-a.jpg")
+    assert fetch_first(target, reqs, opener=op, sleep=lambda s: None) == target
+    assert len(calls) == 2  # the 404 is not tried again

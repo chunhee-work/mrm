@@ -111,6 +111,31 @@ def private_url(url_or_path: str, token: str) -> str:
     return f"https://{bits[3]}.private.blob.vercel-storage.com/{url_or_path}"
 
 
+def blob_requests(url_or_path: str, store, vercel_token: str = "") -> list[tuple[str, dict[str, str]]]:
+    """Where to read one file, in order: R2, then (while the Vercel token is still set and the file is an old Vercel one or a
+    bare pathname) Vercel Blob, for files not copied to R2 yet. The website reads the same way (web/src/lib/store/index.ts)."""
+    out = [blob_request(url_or_path, store)]
+    if isinstance(store, R2) and vercel_token and (not url_or_path.startswith("https://") or ".blob.vercel-storage.com" in urlparse(url_or_path).netloc):
+        try:
+            out.append(blob_request(url_or_path, vercel_token))
+        except ValueError:
+            pass
+    return out
+
+
+def fetch_first(target: str, requests: list, **kw) -> str:
+    """fetch_private over `requests` in order: a 404 (not there) moves on to the next place; anything else is raised."""
+    import urllib.error
+
+    for i, (req_url, headers) in enumerate(requests):
+        try:
+            return fetch_private(target, req_url, headers, **kw)
+        except urllib.error.HTTPError as e:
+            if e.code != 404 or i == len(requests) - 1:
+                raise
+    raise ValueError("blob")
+
+
 def blob_request(url_or_path: str, token) -> tuple[str, dict[str, str]]:
     """`token` is the store: an R2 (presigned URL, no header) or the Vercel Blob token (Authorization header)."""
     if isinstance(token, R2):
@@ -190,7 +215,9 @@ def fetch_private(target: str, req_url: str, headers: dict, *, opener=None, time
         try:
             write_private(target, within(once, deadline if deadline is not None else timeout * 3))
             return target
-        except OSError:  # URLError, a time-out, a reset connection and a hung read (TimeoutError) are all OSError
+        except OSError as e:  # URLError, a time-out, a reset connection and a hung read (TimeoutError) are all OSError
+            if getattr(e, "code", None) is not None and 400 <= e.code < 500:
+                raise  # an HTTP "no" (404, 403) answers the same next time: not tried again
             if wait is None:
                 raise
             sleep(wait)

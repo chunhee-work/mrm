@@ -103,7 +103,7 @@ export async function POST(req: Request) {
     const r = await get(url, { access: "private" });
     if (!r || r.statusCode !== 200) return NextResponse.json({ error: "download" }, { status: 502 });
     // the size sent is the zip's key for the lock and the repeat check: it must be the stored file's real size
-    if (r.blob.size !== size) return NextResponse.json({ error: "invalid" }, { status: 400 });
+    if (r.blob.size !== size) { await r.stream.cancel().catch(() => {}); return NextResponse.json({ error: "invalid" }, { status: 400 }); }
     buf = await readAll(r.stream, r.blob.size);
     // a download cut short without an error is a download failure, not a damaged zip: the zip is kept and can be sent again
     if (buf.length !== size) return NextResponse.json({ error: "download" }, { status: 502 });

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { del, get, head, list, put, BlobNotFoundError } from "./index";
 import { handleUpload, withSuffix, typeAllowed, UploadRefused } from "./handle-upload";
-import { keyOf } from "./r2";
+import { forgetBucketChecks, keyOf } from "./r2";
 
 const ACC = "0123456789abcdef0123456789abcdef";
 const HOST = `cases.${ACC}.r2.cloudflarestorage.com`;
@@ -114,6 +114,7 @@ test("a wrong bucket is an error for list, delete and get, not an empty answer",
   await assert.rejects(list({ prefix: "org1/" }), /HTTP 404/);
   await assert.rejects(del("org1/a.jpg"), /HTTP 404/);
   await assert.rejects(get("org1/a.jpg", { access: "private" }), /no such bucket/);
+  forgetBucketChecks();
   await assert.rejects(head("org1/a.jpg"), /HTTP 404/); // not "no such file"
 }, () => new Response("<Error><Code>NoSuchBucket</Code></Error>", { status: 404 })));
 

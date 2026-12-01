@@ -18,13 +18,18 @@ export const usingR2 = () => r2Config() !== null;
  * does not have is looked for there too, as long as the Vercel token is still set. Any failure there counts as "not found".
  */
 const vercelToo = () => !!process.env.BLOB_READ_WRITE_TOKEN;
+/** Only "not there" (or the locked old store) means not found; a time-out or a fault is thrown, so callers can try again. */
+const notFound = <T>(v: T) => (e: unknown): T => {
+  if (e instanceof BlobNotFoundError || e instanceof vercel.BlobStoreSuspendedError || e instanceof vercel.BlobStoreNotFoundError) return v;
+  throw e;
+};
 
 export async function get(urlOrPath: string, opts: { access: "private"; abortSignal?: AbortSignal }) {
   const r = r2Config();
   if (!r) return vercel.get(urlOrPath, opts);
   const key = keyOf(urlOrPath);
   const o = await r2Get(r, key, opts.abortSignal);
-  if (!o) return vercelToo() ? vercel.get(urlOrPath, opts).catch(() => null) : null;
+  if (!o) return vercelToo() ? vercel.get(urlOrPath, opts).catch(notFound(null)) : null;
   return { statusCode: 200 as const, stream: o.stream, blob: { contentType: o.contentType, size: o.size, pathname: key, url: urlOf(r, key) } };
 }
 
@@ -33,7 +38,7 @@ export async function head(urlOrPath: string, opts: { abortSignal?: AbortSignal 
   if (!r) return vercel.head(urlOrPath, opts);
   const o = await r2Head(r, keyOf(urlOrPath), opts.abortSignal);
   if (!o) {
-    const v = vercelToo() ? await vercel.head(urlOrPath, opts).catch(() => null) : null;
+    const v = vercelToo() ? await vercel.head(urlOrPath, opts).catch(notFound(null)) : null;
     if (v) return v;
     throw new BlobNotFoundError();
   }

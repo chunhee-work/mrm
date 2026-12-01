@@ -40,7 +40,20 @@ export class R2Error extends Error {
 
 /** A 404 is "no such file" only for get and head; for the bucket-wide calls it means the bucket itself is wrong. */
 async function call(url: string, init: RequestInit, what: string, missingOk = true): Promise<Response> {
-  const res = await fetch(url, { ...init, cache: "no-store" });
+  // every call here is safe to send again (get, head, list, delete, and a put of the same bytes to the same key): a dropped
+  // connection or a fault on R2's side is tried twice more, as the Vercel Blob client did
+  let res: Response | null = null;
+  for (const pause of [500, 2000, -1]) {
+    try {
+      res = await fetch(url, { ...init, cache: "no-store" });
+      if (res.status < 500 || pause < 0) break;
+      await res.body?.cancel().catch(() => {});
+    } catch (e) {
+      if (pause < 0 || init.signal?.aborted) throw e;
+    }
+    await new Promise((r) => setTimeout(r, pause));
+  }
+  if (!res) throw new R2Error(0, what);
   if (!res.ok && (res.status !== 404 || !missingOk)) {
     await res.body?.cancel().catch(() => {});
     throw new R2Error(res.status, what);
@@ -61,11 +74,16 @@ export async function r2Get(r: R2, key: string, signal?: AbortSignal) {
   return { stream: res.body, contentType: res.headers.get("content-type") || "", size };
 }
 
+const bucketSeen = new Set<string>();
+/** Tests only: forget which buckets were checked. */
+export const forgetBucketChecks = () => bucketSeen.clear();
+
 export async function r2Head(r: R2, key: string, signal?: AbortSignal): Promise<{ size: number; contentType: string } | null> {
   const res = await call(signed(r, "HEAD", key), { method: "HEAD", signal }, "head");
   await res.body?.cancel().catch(() => {});
   if (res.status === 404) {
-    await r2List(r, key, undefined, 1, signal); // a HEAD has no body to tell "no such file" from "no such bucket": a wrong bucket throws here
+    // a HEAD has no body to tell "no such file" from "no such bucket": the bucket is checked once per server (a wrong one throws)
+    if (!bucketSeen.has(r.host)) { await r2List(r, key, undefined, 1, signal); bucketSeen.add(r.host); }
     return null;
   }
   return { size: Number(res.headers.get("content-length") ?? NaN), contentType: res.headers.get("content-type") || "" };

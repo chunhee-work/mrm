@@ -928,11 +928,10 @@ def main() -> None:
         """One photo to <state>/files/<case id>/<job id>/<photo id>-<name> (private). `name` is the uploaded file name: untrusted."""
         if not cfg.store or not url:
             return None
-        from .blobstore import blob_request, fetch_private, local_file
+        from .blobstore import blob_requests, fetch_first, local_file
 
         target = local_file(files_root, case_id, job_id, item_id, name)
-        req_url, headers = blob_request(url, cfg.store)
-        return fetch_private(target, req_url, headers)  # tried 3 times; a file a former try of this job got is reused
+        return fetch_first(target, blob_requests(url, cfg.store, cfg.blob_token))  # tried 3 times; a file a former try of this job got is reused
 
     def forget_files(case_id, job_id) -> None:
         from .blobstore import remove_job_files
