@@ -84,7 +84,8 @@ def key_of(url_or_path: str, r2: R2) -> str:
         if url_or_path.startswith("/"):
             raise ValueError("blob path")
         key = url_or_path
-    if not key or any(p in ("..", ".") for p in key.split("/")) or "\\" in key:
+    # a backslash (zip entries made on Windows) is fine: presign sends it escaped as %5C, as the website does
+    if not key or any(p in ("..", ".") for p in key.split("/")):
         raise ValueError("blob path")
     return key
 

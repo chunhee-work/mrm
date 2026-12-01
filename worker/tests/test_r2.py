@@ -65,3 +65,9 @@ def test_put_and_delete_are_signed_requests():
     assert seen[0][0] == "PUT" and "X-Amz-SignedHeaders=content-type%3Bhost" in seen[0][1]
     assert seen[0][2].get("Content-type") == "image/jpeg"
     assert seen[1][0] == "DELETE" and seen[1][1].startswith(f"https://{r.host}/org1/c1/shots/a.jpg?")
+
+
+def test_a_windows_zip_name_with_a_backslash_is_read_escaped():
+    r = r2_from_env(ENV)
+    url, _ = blob_request(f"https://{r.host}/org1/c1/CAR1%5Ca.pdf", r)
+    assert url.startswith(f"https://{r.host}/org1/c1/CAR1%5Ca.pdf?")

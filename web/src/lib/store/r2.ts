@@ -61,7 +61,10 @@ export async function r2Get(r: R2, key: string, signal?: AbortSignal) {
 export async function r2Head(r: R2, key: string, signal?: AbortSignal): Promise<{ size: number; contentType: string } | null> {
   const res = await call(signed(r, "HEAD", key), { method: "HEAD", signal }, "head");
   await res.body?.cancel().catch(() => {});
-  if (res.status === 404) return null;
+  if (res.status === 404) {
+    await r2List(r, key, undefined, 1); // a HEAD has no body to tell "no such file" from "no such bucket": a wrong bucket throws here
+    return null;
+  }
   return { size: Number(res.headers.get("content-length") ?? 0), contentType: res.headers.get("content-type") || "" };
 }
 

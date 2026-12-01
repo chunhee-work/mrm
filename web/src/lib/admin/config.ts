@@ -26,8 +26,8 @@ export const REQUIRED_CONFIG = [
 const R2_KEYS = ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET"] as const;
 export function missingConfig(env: Record<string, string | undefined> = process.env): string[] {
   // the file store is either Cloudflare R2 (all four R2_* names) or Vercel Blob; a half-set R2 is reported by its missing names
-  const r2Set = R2_KEYS.filter((k) => env[k]);
-  const r2Missing: string[] = r2Set.length ? R2_KEYS.filter((k) => !env[k]) : [];
+  const r2Set = R2_KEYS.filter((k) => env[k]?.trim()); // trimmed, as the store reads them
+  const r2Missing: string[] = r2Set.length ? R2_KEYS.filter((k) => !env[k]?.trim()) : [];
   // the same test the store itself makes (store/r2.ts): a mistyped account id or bucket name does not count as set up
   const r2Ok = r2Config(env as NodeJS.ProcessEnv) !== null;
   if (r2Set.length === R2_KEYS.length && !r2Ok) {
