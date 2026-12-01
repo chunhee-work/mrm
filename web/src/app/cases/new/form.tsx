@@ -314,7 +314,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
           )}
         </div>
 
-        <div className={`grid grid-cols-[minmax(0,1fr)] gap-7 px-5 py-6 sm:px-8 sm:py-8 ${wide ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)_auto] lg:gap-8 lg:py-6" : ""}`}>
+        <div className={`grid grid-cols-[minmax(0,1fr)] gap-7 px-5 py-6 sm:px-8 sm:py-8 ${wide ? `${askWs ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)_auto]" : "lg:grid-cols-[minmax(0,1fr)_auto]"} lg:gap-8 lg:py-6` : ""}`}>
           {askWs && (
             <div className={`field min-w-0 ${wide ? "lg:order-2 lg:content-start" : ""}`}><span className="label">{t("pf.caseWs")}</span>{wsPick}</div>
           )}

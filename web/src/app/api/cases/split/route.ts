@@ -182,7 +182,8 @@ export async function POST(req: Request) {
           db.insert(schema.auditLog).values({ orgId: me.orgId, userId: me.user.id, action: "case.create", detail: id }),
           db.insert(schema.auditLog).values({ orgId: me.orgId, userId: me.user.id, action: "case.split", detail: `${id}|${key}${v.prefix}` }),
           ...(slot ? [db.insert(schema.merimenCaseWorkshop).values({ caseId: id, slot: slot.slot, confirmedAt: slot.confirmedAt })] : []),
-          ...(slot?.confirmedAt ? [db.insert(schema.caseEvents).values({ caseId: id, step: "workshop", message: `Workshop confirmed ${slot.slot}: ${slot.name}` })] : []),
+          ...(slot?.confirmedAt ? [db.insert(schema.caseEvents).values({ caseId: id, step: "workshop", message: `Workshop confirmed ${slot.slot}: ${slot.name}` }),
+            db.insert(schema.auditLog).values({ orgId: me.orgId, userId: me.user.id, action: "case.workshop_confirm", detail: `${id}|${slot.slot}` })] : []),
         ] as Batch);
       } catch (e) {
         // the batch may have committed although its answer was lost: then the case exists with its files, and the rollback must
