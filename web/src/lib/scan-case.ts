@@ -178,8 +178,10 @@ export async function scanCase(id: string, mode: ScanMode = "retry", seen: strin
     });
     if (done.length) await db.insert(schema.caseEvents).values({ caseId: id, step: "read_docs", message: data.missing.length ? `Pending: ${data.missing.join("; ")}` : "Documents read" });
     await notePhotosLeftOut(id, await photos); // the result is shown first; the case page and the desk pick the photos up when they are in
+    // the worker's own intake used to queue the photo model; the web read closes that job, so the web queues it (owner 2026-12-01).
+    // Before the intake closes: closing it lets the worker queue Phase A, whose gate waits on this job
+    await queuePhotoModelSafe(id, await photos);
     await closeIntakeJobs(id); // the read above IS the intake: the queued job must not make the worker do it again (B15)
-    await queuePhotoModelSafe(id, await photos); // the worker's own intake used to queue it; the web read closes that job, so the web queues it (owner 2026-12-01)
     // Jev second vote on the insurers and the Liberty branch (playbook 02). It runs last, after the result is saved and shown, so the result never
     // waits for it (a "Read again" button reply can wait at most a few seconds). It only adds a line to the case's activity (the same line is never added twice on a re-read); the case never changes status
     // because of it, and a failing or slow Jev adds nothing.
@@ -206,9 +208,9 @@ export async function scanCase(id: string, mode: ScanMode = "retry", seen: strin
       const multi = zipRefunded(error, !!claimed[0].readBefore);
       if (!(e instanceof BadFile) && (multi || !userFixable(error))) await refundCase(claimed[0].orgId, id).catch(() => {}); // our failure: the credit goes back. A bad file is the customer's to replace
     }
+    await queuePhotoModelSafe(id, await photos); // a failed read still has its photos: the model names them (before the intake closes)
     await closeIntakeJobs(id);
     await notePhotosLeftOut(id, await photos);
-    await queuePhotoModelSafe(id, await photos); // a failed read still has its photos: the model names them
     return { ok: false, missing: [], claimed: true };
   }
 }

@@ -817,3 +817,19 @@ test("photo model: photos added after the model finished get a new job; after th
     assert.equal((await pm.photoModelStatus(c))?.claude, false);
   });
 });
+
+test("photo model: a case Claude named before the model was on gets one model job, and only once", opts, async () => {
+  const pm = await import("../src/lib/photos/photo-model");
+  const { db, sql } = await kit();
+  await withWorker(async () => {
+    const { id, c } = await newCase("phase_a", 2);
+    await db.execute(sql`UPDATE case_photos SET name_state = 'named', model_name = 'Front View Right', named_by = 'claude' WHERE case_id = ${id}`);
+    const s = await pm.photoModelStatus(c);
+    assert.equal(s?.waiting, 0);
+    assert.deepEqual((await modelJobs(id)).map((j) => j.state), ["queued"]);
+    // the run ended (its names kept or replaced): no second job for the same Claude names
+    await db.execute(sql`UPDATE jobs SET state = 'done' WHERE case_id = ${id}`);
+    await pm.photoModelStatus(c);
+    assert.deepEqual((await modelJobs(id)).map((j) => j.state), ["done"]);
+  });
+});

@@ -20,14 +20,18 @@ export const NOT_AVAILABLE = "Photo model not available";
  * At most one queued job per case (a second call while one waits does nothing). One running and one queued is allowed: photos added
  * while the model runs are named by the queued one right after. Returns true when a job was queued.
  */
-export async function queuePhotoModel(caseId: string): Promise<boolean> {
+export async function queuePhotoModel(caseId: string, o: { claudeNames?: boolean } = {}): Promise<boolean> {
   if (!photoWorkerOn()) return false;
+  // claudeNames: a case Claude named before the model was on (or never had a model job) gets one too, so its names become the model's
+  const need = o.claudeNames
+    ? sql`final_name IS NULL AND (name_state IN ('pending', 'running', 'failed') OR named_by IS DISTINCT FROM 'dinov2')`
+    : sql`final_name IS NULL AND name_state IN ('pending', 'running', 'failed')`;
   const r = await db.execute(sql`
     INSERT INTO jobs (case_id, step, state)
     SELECT ${caseId}, 'photo_model', 'queued'
     WHERE EXISTS (SELECT 1 FROM cases WHERE id = ${caseId} AND deleted_at IS NULL AND photos_claude_at IS NULL
                     AND photos_done_at IS NULL AND status NOT IN ('checking', 'done'))
-      AND EXISTS (SELECT 1 FROM case_photos WHERE case_id = ${caseId} AND final_name IS NULL AND name_state IN ('pending', 'running', 'failed'))
+      AND EXISTS (SELECT 1 FROM case_photos WHERE case_id = ${caseId} AND ${need})
       AND NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued')
     RETURNING id`);
   return rowsOf(r).length > 0;
@@ -98,6 +102,7 @@ export async function photoModelStatus(c: CaseLike): Promise<ModelStatus | null>
     SELECT
       (SELECT count(*)::int FROM case_photos WHERE case_id = ${c.id} AND ${WAITING}) AS waiting,
       (SELECT count(*)::int FROM case_photos WHERE case_id = ${c.id} AND final_name IS NULL AND name_state = 'pending') AS pending,
+      (SELECT count(*)::int FROM case_photos WHERE case_id = ${c.id} AND final_name IS NULL AND name_state = 'named' AND named_by IS DISTINCT FROM 'dinov2') AS claude_named,
       (SELECT photo_fallback FROM organizations WHERE id = ${c.orgId}) AS fallback,
       (SELECT extract(epoch from now() - max(seen_at)) * 1000 FROM worker_runtimes WHERE coalesce(photo_model, '') <> '') AS hb,
       j.state AS job_state, extract(epoch from now() - j.created_at) * 1000 AS job_age,
@@ -105,7 +110,7 @@ export async function photoModelStatus(c: CaseLike): Promise<ModelStatus | null>
       (SELECT photos_done_at IS NOT NULL FROM cases WHERE id = ${c.id}) AS done
     FROM (SELECT 1) one
     LEFT JOIN LATERAL (SELECT state, created_at FROM jobs WHERE case_id = ${c.id} AND step = 'photo_model' ORDER BY id DESC LIMIT 1) j ON true`);
-  const row = rowsOf<{ waiting: number; pending: number; fallback: string | null; hb: number | string | null; job_state: string | null; job_age: number | string | null; claude: boolean | null; done: boolean | null }>(r)[0];
+  const row = rowsOf<{ waiting: number; pending: number; claude_named: number; fallback: string | null; hb: number | string | null; job_state: string | null; job_age: number | string | null; claude: boolean | null; done: boolean | null }>(r)[0];
   if (!row) return null;
   // after 完成 (or past Phase B) the names are frozen: nothing is queued or reported for this case any more (as worker followup_steps)
   const closed = row.done === true || c.status === "checking" || c.status === "done";
@@ -114,8 +119,10 @@ export async function photoModelStatus(c: CaseLike): Promise<ModelStatus | null>
   let job: ModelJob | null = row.job_state ? { state: row.job_state, ageMs: Number(row.job_age ?? 0) } : null;
   // no job yet, or the model finished and photos came after it (their queue call failed): queue it. Not after a failed job (Retry
   // does that), nor once the user chose Claude.
-  const repair = !closed && row.claude !== true && ((!job && waiting > 0) || (job?.state === "done" && Number(row.pending ?? 0) > 0));
-  if (repair && !reading && (await queuePhotoModel(c.id))) job = { state: "queued", ageMs: 0 };
+  // A case Claude named before the model was on (no model job ever) gets one too: the model's names replace Claude's (owner 2026-12-01).
+  const named = !job && Number(row.claude_named ?? 0) > 0;
+  const repair = !closed && row.claude !== true && ((!job && (waiting > 0 || named)) || (job?.state === "done" && Number(row.pending ?? 0) > 0));
+  if (repair && !reading && (await queuePhotoModel(c.id, { claudeNames: named }))) job = { state: "queued", ageMs: 0 };
   // after the Claude choice the model's old job says nothing about who names the photos: Claude does (namingOwner)
   if (row.claude === true && job && (job.state === "queued" || job.state === "running")) job = { state: "cancelled", ageMs: job.ageMs };
   const hb = row.hb == null ? null : Number(row.hb);
