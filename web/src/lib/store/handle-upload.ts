@@ -52,6 +52,7 @@ export async function handleUpload(opts: {
   // checked before the route's own checks, which count an upload token and note the upload
   if (typeof size !== "number" || !Number.isSafeInteger(size) || size <= 0) throw new UploadRefused("no size");
   if (!type) throw new UploadRefused("no type");
+  if (Buffer.byteLength(pathname) > 970) throw new UploadRefused("name too long"); // room for a random suffix under R2's 1024 bytes
   if (opts.limits && (size > opts.limits.maximumSizeInBytes || !typeAllowed(type, opts.limits.allowedContentTypes))) throw new UploadRefused("size or type");
   const t = await opts.onBeforeGenerateToken(pathname, p.clientPayload ?? null, !!p.multipart);
   if (t.maximumSizeInBytes != null && size > t.maximumSizeInBytes) throw new UploadRefused("too large");

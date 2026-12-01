@@ -153,4 +153,8 @@ test("a stored path is cut to R2's byte limit, keeping the file's ending", async
   const p = fitPath("org1/case1/unzipped-1/", long);
   assert.ok(Buffer.byteLength(p) <= 1000 && p.endsWith(".pdf") && p.startsWith("org1/case1/unzipped-1/名"));
   assert.equal(fitPath("a/", "b.pdf"), "a/b.pdf");
+  const used = new Set<string>();
+  const a = fitPath("o/c/u/", "名".repeat(400) + "_page1.pdf", used), b = fitPath("o/c/u/", "名".repeat(400) + "_page2.pdf", used);
+  assert.notEqual(a, b);
+  assert.ok(b.endsWith("-2.pdf") && Buffer.byteLength(b) <= 1000);
 });

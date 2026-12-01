@@ -328,7 +328,7 @@ def blob_delete(token, pathname: str, *, opener=None, vercel_token: str = "") ->
         req = urllib.request.Request(presign(token, "DELETE", key_of(pathname, token)), method="DELETE")
         with (opener or urllib.request.urlopen)(req, timeout=30) as r:
             r.read()
-        if vercel_token and not pathname[:8].lower() == "https://":  # the old copy from before R2 goes too (as the website does)
+        if vercel_token and (pathname[:8].lower() != "https://" or (urlparse(pathname).hostname or "").endswith(".blob.vercel-storage.com")):  # the old copy from before R2 goes too (as the website does)
             import urllib.error
 
             try:
