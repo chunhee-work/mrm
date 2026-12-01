@@ -172,7 +172,8 @@ def ensure_weights(model_dir: str, repo: str, token: str, revision: str = "") ->
     """Download production/ from the private Hugging Face repo once (no-op when the files are already there). With HF_MODEL_REVISION
     set, a folder downloaded at another revision is downloaded again, so a new model = change that setting and restart."""
     with _locked(model_dir, ".lock"):  # cases at once download and resolve one at a time
-        have = open(_revision_file(model_dir), encoding="utf-8").read().strip() if os.path.isfile(_revision_file(model_dir)) else ""
+        with open(_revision_file(model_dir), encoding="utf-8") as f:
+            have = f.read().strip() if os.path.isfile(_revision_file(model_dir)) else ""
         if not revision or have == revision:
             try:
                 return resolve_production(model_dir)
@@ -246,14 +247,16 @@ def model_revision(model_dir: str) -> str:
     """The Hugging Face commit of the downloaded photo model: HF_MODEL_REVISION when it pinned a full commit, else the commit
     huggingface_hub wrote next to the files it downloaded (local_dir metadata, first line), else "unknown"."""
     try:
-        have = open(_revision_file(model_dir), encoding="utf-8").read().strip()
+        with open(_revision_file(model_dir), encoding="utf-8") as f:
+            have = f.read().strip()
     except OSError:
         have = ""
     if re.fullmatch(r"[0-9a-f]{40}", have):
         return have
     meta = os.path.join(model_dir, ".cache", "huggingface", "download", "production", "production.json.metadata")
     try:
-        first = open(meta, encoding="utf-8").readline().strip()
+        with open(meta, encoding="utf-8") as f:
+            first = f.readline().strip()
     except OSError:
         first = ""
     return first if re.fullmatch(r"[0-9a-f]{40}", first) else "unknown"

@@ -482,7 +482,7 @@ export async function claimSlice(caseId: string, limit = SLICE): Promise<Claimed
     UPDATE case_photos SET name_state = 'running', claimed_at = now()
     WHERE id IN (
       SELECT id FROM case_photos
-      WHERE case_id = ${caseId} AND (name_state = 'pending' OR (name_state = 'running' AND claimed_at < now() - interval '6 minutes'))
+      WHERE case_id = ${caseId} AND final_name IS NULL AND (name_state = 'pending' OR (name_state = 'running' AND claimed_at < now() - interval '6 minutes'))
       ORDER BY position, id LIMIT ${limit} FOR UPDATE SKIP LOCKED)
     RETURNING id, position, claimed_at::text AS claimed_at`);
   // the database hands the changed rows back in no promised order: put them in display order here
@@ -520,7 +520,7 @@ export async function failPending(caseId: string, message: string): Promise<numb
   return r.length;
 }
 export async function pendingCount(caseId: string): Promise<number> {
-  const r = await db.execute(sql`SELECT count(*)::int AS n FROM case_photos WHERE case_id = ${caseId} AND name_state IN ('pending', 'running')`);
+  const r = await db.execute(sql`SELECT count(*)::int AS n FROM case_photos WHERE case_id = ${caseId} AND final_name IS NULL AND name_state IN ('pending', 'running')`);
   return Number(rowsOf<{ n: number }>(r)[0]?.n ?? 0);
 }
 /** What naming the photos of this case has cost so far. Naming calls only: the document read is not part of the photo cap. */

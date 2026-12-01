@@ -456,7 +456,7 @@ def case_vehicle(case: dict) -> str:
     if own.upper() == "OTHER":
         own = ""
     v = (own or str((cv.get("model") if isinstance(cv, dict) else "") or "")).strip()
-    return " ".join(re.sub(r"\s+/\s+", " ", v, count=1).split())[:120]
+    return " ".join(re.sub(r"\s+/\s+", " ", v).split())[:120]
 
 
 def followup_steps(case: dict, jobs: list[dict], *, writes: bool, photo_worker: bool = False) -> list[str]:

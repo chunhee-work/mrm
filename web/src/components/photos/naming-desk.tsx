@@ -1103,7 +1103,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
           <div className="wrap pb-2.5 max-sm:px-3 max-sm:pb-1" role="alert" data-testid="model-down">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[12px] border border-amber/60 bg-amber/10 px-3 py-2">
               <span className="h-[9px] w-[9px] shrink-0 bg-amber" aria-hidden="true" />
-              <span className="min-w-0 flex-1 text-[13.5px] leading-snug text-fg"><strong className="font-semibold">{t("modelDown")}</strong> <span className="text-mute">{t("modelDownHelp")}</span></span>
+              <span className="min-w-0 flex-1 text-[13.5px] leading-snug text-fg"><strong className="font-semibold">{t("modelDown")}</strong> {!st.model?.claude && <span className="text-mute">{t("modelDownHelp")}</span>}</span>
               <button type="button" className="btn-line !h-9 shrink-0" data-testid="model-retry" onClick={() => void retryModel(caseId)}>{t("modelRetry")}</button>
               {st.model.fallback === "ask" && (
                 <button type="button" className="btn-line !h-9 shrink-0" data-testid="use-claude" onClick={() => void useClaude(caseId)}>{t("useClaude")}</button>
