@@ -95,6 +95,8 @@ def private_url(url_or_path: str, token: str) -> str:
         raise ValueError("blob")
     if url_or_path.startswith("https://"):
         parts = urlparse(url_or_path)
+        if parts.netloc.endswith(".r2.cloudflarestorage.com"):
+            raise ValueError("an R2 file, but R2_ACCOUNT_ID/R2_ACCESS_KEY_ID/R2_SECRET_ACCESS_KEY/R2_BUCKET are not all set on this worker")
         if not parts.netloc.endswith(".blob.vercel-storage.com"):
             raise ValueError("blob host")
         return url_or_path

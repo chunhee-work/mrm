@@ -115,3 +115,9 @@ test("a wrong bucket is an error for list, delete and get, not an empty answer",
   await assert.rejects(del("org1/a.jpg"), /HTTP 404/);
   await assert.rejects(get("org1/a.jpg", { access: "private" }), /no such bucket/);
 }, () => new Response("<Error><Code>NoSuchBucket</Code></Error>", { status: 404 })));
+
+test("a backslash in a key is sent escaped; a dot step is refused", withR2(async (calls) => {
+  await put("org1/c1/CAR1\\a.pdf", Buffer.from("x"), { contentType: "application/pdf" });
+  assert.equal(calls[0].url.pathname, "/org1/c1/CAR1%5Ca.pdf");
+  await assert.rejects(put("org1/../org2/a.pdf", Buffer.from("x"), { contentType: "application/pdf" }), /bad file path/);
+}, () => new Response(null)));

@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { climbs, ownBlobPath } from "./blob-url";
 
-delete process.env.BLOB_READ_WRITE_TOKEN; // no store is pinned unless a test sets a token, whatever this machine has set
+delete process.env.BLOB_READ_WRITE_TOKEN;
+for (const k of ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET", "VERCEL_BLOB_STORE_ID"]) delete process.env[k]; // no store is pinned unless a test sets a token, whatever this machine has set
 const S = "https://store.public.blob.vercel-storage.com";
 
 test("U3: two dots inside a file name are fine; only a real step out of the folder is refused", () => {

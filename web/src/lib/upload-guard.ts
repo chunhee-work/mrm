@@ -37,11 +37,11 @@ export async function guarded<T>(run: (signal: AbortSignal, touch: () => void) =
 
 /** One file to private storage; UploadStalled if no new bytes go up for STALL_MS (instead of "Uploading 0%" forever). */
 export function uploadGuarded(path: string, file: File, onPct: (pct: number) => void) {
-  let last = -1;
+  let last = -1; // bytes at the last report: a retry starting again from 0 is movement too
   return guarded((signal, touch) => upload(path, file, {
     access: "private", handleUploadUrl: "/api/upload", multipart: file.size > 20e6, abortSignal: signal,
     onUploadProgress: (p) => {
-      if (p.percentage > last) { last = p.percentage; touch(); } // only real progress resets the clock
+      if (p.loaded !== last) { last = p.loaded; touch(); } // only real movement resets the clock
       onPct(p.percentage);
     },
   }));
