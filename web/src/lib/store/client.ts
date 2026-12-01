@@ -28,6 +28,12 @@ export type UploadOptions = {
 /** status 0 = the network dropped, 5xx = R2's fault: both are tried again. */
 class PutFailed extends Error { constructor(public status: number) { super(status ? `upload failed: HTTP ${status}` : "upload failed: network"); } }
 const RETRY_WAITS = [2000, 6000];
+/** A pause that ends at once, as an AbortError, when the upload is called off. */
+const wait = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
+  const t = setTimeout(() => { signal?.removeEventListener("abort", off); resolve(); }, ms);
+  const off = () => { clearTimeout(t); reject(new DOMException("aborted", "AbortError")); };
+  signal?.addEventListener("abort", off, { once: true });
+});
 
 function xhrPut(url: string, body: Blob, type: string, opts: UploadOptions): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -42,7 +48,9 @@ function xhrPut(url: string, body: Blob, type: string, opts: UploadOptions): Pro
     x.onabort = () => reject(new DOMException("aborted", "AbortError"));
     if (opts.abortSignal) {
       if (opts.abortSignal.aborted) { reject(new DOMException("aborted", "AbortError")); return; }
-      opts.abortSignal.addEventListener("abort", () => x.abort(), { once: true });
+      const stop = () => x.abort();
+      opts.abortSignal.addEventListener("abort", stop, { once: true });
+      x.onloadend = () => opts.abortSignal?.removeEventListener("abort", stop);
     }
     x.send(body);
   });
@@ -83,7 +91,7 @@ export async function upload(pathname: string, body: Blob, opts: UploadOptions):
     } catch (e) {
       const again = e instanceof PutFailed && (e.status === 0 || e.status >= 500) && i < RETRY_WAITS.length && !opts.abortSignal?.aborted;
       if (!again) throw e;
-      await new Promise((r) => setTimeout(r, RETRY_WAITS[i]));
+      await wait(RETRY_WAITS[i], opts.abortSignal);
     }
   }
 }

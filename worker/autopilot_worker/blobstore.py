@@ -75,9 +75,10 @@ def key_of(url_or_path: str, r2: R2) -> str:
     """The object key of a stored file: a pathname, our R2 URL, or an old Vercel Blob URL (copied to R2 under the same pathname)."""
     if not url_or_path:
         raise ValueError("blob")
-    if url_or_path.startswith("https://"):
+    if url_or_path[:8].lower() == "https://":
         parts = urlparse(url_or_path)
-        if parts.netloc != r2.host and not parts.netloc.endswith(".blob.vercel-storage.com"):
+        host = (parts.hostname or "").lower()  # the website keeps the URL as sent; its check lowercases the host too
+        if parts.port or (host != r2.host and not host.endswith(".blob.vercel-storage.com")):
             raise ValueError("blob host")
         key = unquote(parts.path).lstrip("/")
     else:

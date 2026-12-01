@@ -86,10 +86,11 @@ export async function POST(req: Request) {
     // compared by the stored file's key, not the URL text: the store finds a file by its path whatever host or escaping the URL has
     const key = path.replace(/^\/+/, "");
     // the folder as stored (escaped, either store's way) and as typed; LIKE wildcards in it are escaped
+    // (and the URL exactly as sent, whatever escaping it uses: the check the route always made)
     const forms = [...new Set([`/${seg[1]}/${seg[2]}/`, `/${seg[1]}/${s3Escape(seg[2])}/`, `/${seg[1]}/${encodeURIComponent(seg[2])}/`, `/${seg[1]}/${encodeURI(seg[2])}/`])];
     const near = await db.select({ blobUrl: schema.caseFiles.blobUrl }).from(schema.caseFiles)
-      .where(or(...forms.map((f) => like(schema.caseFiles.blobUrl, `%${f.replace(/[\\%_]/g, (c) => `\\${c}`)}%`))));
-    if (near.some((f) => { try { return keyOf(f.blobUrl) === key; } catch { return f.blobUrl === url; } }))
+      .where(or(eq(schema.caseFiles.blobUrl, url), ...forms.map((f) => like(schema.caseFiles.blobUrl, `%${f.replace(/[\\%_]/g, (c) => `\\${c}`)}%`))));
+    if (near.some((f) => { if (f.blobUrl === url) return true; try { return keyOf(f.blobUrl) === key; } catch { return false; } }))
       return NextResponse.json({ error: "prefix" }, { status: 400 });
   } catch (e) { // not yet known to be the caller's own upload, so it is not deleted
     console.error("split failed before reading the zip", e);

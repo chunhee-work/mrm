@@ -15,7 +15,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { zipSync, strToU8 } from "fflate";
 import * as nextServer from "next/server";
 import * as schema from "../src/db/schema";
-for (const k of ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET"]) delete process.env[k]; // the stubbed Vercel store, never a real R2 bucket
+for (const k of ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET", "VERCEL_BLOB_STORE_ID"]) delete process.env[k]; // the stubbed Vercel store, never a real R2 bucket
 
 delete process.env.BLOB_READ_WRITE_TOKEN; // no store is pinned here, whatever this machine has set: the hosts below are made up
 const root = path.resolve(__dirname, "..");

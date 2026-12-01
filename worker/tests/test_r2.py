@@ -71,3 +71,9 @@ def test_a_windows_zip_name_with_a_backslash_is_read_escaped():
     r = r2_from_env(ENV)
     url, _ = blob_request(f"https://{r.host}/org1/c1/CAR1%5Ca.pdf", r)
     assert url.startswith(f"https://{r.host}/org1/c1/CAR1%5Ca.pdf?")
+
+
+def test_host_case_does_not_matter():
+    r = r2_from_env(ENV)
+    url, _ = blob_request(f"HTTPS://{r.host.upper()}/org1/b/a.jpg", r)
+    assert url.startswith(f"https://{r.host}/org1/b/a.jpg?")
