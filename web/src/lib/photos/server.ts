@@ -423,7 +423,7 @@ export async function registerPhotos(c: CaseRow, orgId: string, raw: unknown): P
   // a file that a photo kept in this request points at is never cleaned up
   const kept = new Set(all.flatMap((p) => [p.blobPath, p.thumbPath]));
   await Promise.all([...new Set(strays)].filter((p) => !kept.has(p)).map((p) => deletePhoto(p).catch(() => {})));
-  return ok({ added: all.map(photoDto), duplicates, rejected });
+  return ok({ added: all.map(photoDto), inserted: added.length, duplicates, rejected }); // inserted: new rows of this call (not a retry's)
 }
 
 /** Deletes blobs that were uploaded but will not be registered. A path that belongs to a stored photo is refused. */
