@@ -115,7 +115,7 @@ def blob_requests(url_or_path: str, store, vercel_token: str = "") -> list[tuple
     """Where to read one file, in order: R2, then (while the Vercel token is still set and the file is an old Vercel one or a
     bare pathname) Vercel Blob, for files not copied to R2 yet. The website reads the same way (web/src/lib/store/index.ts)."""
     out = [blob_request(url_or_path, store)]
-    if isinstance(store, R2) and vercel_token and (url_or_path[:8].lower() != "https://" or ".blob.vercel-storage.com" in urlparse(url_or_path).netloc):
+    if isinstance(store, R2) and vercel_token and (url_or_path[:8].lower() != "https://" or (urlparse(url_or_path).hostname or "").endswith(".blob.vercel-storage.com")):
         try:
             out.append(blob_request(url_or_path, vercel_token))
         except ValueError:
@@ -129,7 +129,7 @@ def fetch_first(target: str, requests: list, **kw) -> str:
 
     for i, (req_url, headers) in enumerate(requests):
         try:
-            return fetch_private(target, req_url, headers, **kw)
+            return fetch_private(target, req_url, headers, not_there_final=i < len(requests) - 1, **kw)
         except urllib.error.HTTPError as e:
             if e.code != 404 or i == len(requests) - 1:
                 raise
@@ -198,6 +198,7 @@ from .deadline import within  # noqa: E402
 
 
 def fetch_private(target: str, req_url: str, headers: dict, *, opener=None, timeout: float = 60, waits=RETRY_WAITS, sleep=time.sleep,
+                  not_there_final: bool = False,
                   deadline: float | None = None) -> str:
     """One Blob file to `target`. A file already there (a former try of the same job) is used as it is. A failed read is tried
     again after each wait in `waits`; the last failure is raised."""
@@ -216,8 +217,8 @@ def fetch_private(target: str, req_url: str, headers: dict, *, opener=None, time
             write_private(target, within(once, deadline if deadline is not None else timeout * 3))
             return target
         except OSError as e:  # URLError, a time-out, a reset connection and a hung read (TimeoutError) are all OSError
-            if getattr(e, "code", None) is not None and 400 <= e.code < 500 and e.code not in (408, 429):
-                raise  # an HTTP "no" (404, 403) answers the same next time: not tried again (a time-out or "slow down" is)
+            if not_there_final and getattr(e, "code", None) == 404:
+                raise  # another place is tried next (fetch_first): no point waiting for this one
             if wait is None:
                 raise
             sleep(wait)
@@ -319,13 +320,21 @@ def blob_put(token, pathname: str, data: bytes, *, opener=None, content_type: st
         r.read()
 
 
-def blob_delete(token, pathname: str, *, opener=None) -> None:
+def blob_delete(token, pathname: str, *, opener=None, vercel_token: str = "") -> None:
     import urllib.request
 
     if isinstance(token, R2):
         req = urllib.request.Request(presign(token, "DELETE", key_of(pathname, token)), method="DELETE")
         with (opener or urllib.request.urlopen)(req, timeout=30) as r:
             r.read()
+        if vercel_token and not pathname[:8].lower() == "https://":  # the old copy from before R2 goes too (as the website does)
+            import urllib.error
+
+            try:
+                blob_delete(vercel_token, pathname, opener=opener)
+            except urllib.error.HTTPError as e:
+                if e.code not in (403, 404):  # a locked old store or nothing there: nothing left to delete
+                    raise
         return
 
     url, headers, body = delete_request(pathname, token)

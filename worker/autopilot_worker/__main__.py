@@ -1013,7 +1013,7 @@ def main() -> None:
     def delete_blob(path: str) -> None:
         from .blobstore import blob_delete
 
-        blob_delete(cfg.store, path)
+        blob_delete(cfg.store, path, vercel_token=cfg.blob_token)
 
     shots = bool(cfg.worker_ui and cfg.store)
     port = int(os.environ.get("WORKER_HEALTH_PORT") or "8080")

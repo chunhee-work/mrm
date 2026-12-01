@@ -109,3 +109,19 @@ def test_a_file_not_in_r2_yet_is_read_from_vercel(tmp_path):
     target = str(tmp_path / "c" / "j" / "1-a.jpg")
     assert fetch_first(target, reqs, opener=op, sleep=lambda s: None) == target
     assert len(calls) == 2  # the 404 is not tried again
+
+
+def test_delete_also_removes_the_old_vercel_copy_and_a_locked_store_is_fine():
+    import urllib.error
+
+    r = r2_from_env(ENV)
+    seen = []
+
+    def op(req, timeout):
+        seen.append(req.full_url)
+        if "vercel.com" in req.full_url:
+            raise urllib.error.HTTPError(req.full_url, 403, "suspended", {}, None)
+        return Resp()
+
+    blob_delete(r, "org1/c1/shots/a.jpg", opener=op, vercel_token="vercel_blob_rw_store1_secret")
+    assert seen[0].startswith(f"https://{r.host}/") and "vercel.com/api/blob/delete" in seen[1]

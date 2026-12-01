@@ -15,14 +15,16 @@ export const usingR2 = () => r2Config() !== null;
 
 /**
  * While old files may still sit only in Vercel Blob (before the copy, or uploaded between the copy and the switch), a file R2
- * does not have is looked for there too, as long as the Vercel token is still set. Any failure there counts as "not found".
+ * does not have is looked for there too, as long as the Vercel token is still set. A locked store, a revoked token or a missing
+ * file there counts as "not found"; a time-out or a fault is thrown.
  */
 const vercelToo = () => !!process.env.BLOB_READ_WRITE_TOKEN;
 /** A bare pathname or a Vercel URL can have an old copy in Vercel; an R2 URL never does. */
 const mayBeInVercel = (u: string) => !/^https?:/i.test(u) || /^https:\/\/[^/]+\.blob\.vercel-storage\.com\//i.test(u);
 /** Only "not there" (or the locked old store) means not found; a time-out or a fault is thrown, so callers can try again. */
 const notFound = <T>(v: T) => (e: unknown): T => {
-  if (e instanceof BlobNotFoundError || e instanceof vercel.BlobStoreSuspendedError || e instanceof vercel.BlobStoreNotFoundError) return v;
+  // (a revoked old token too: whatever is there cannot be reached any more)
+  if (e instanceof BlobNotFoundError || e instanceof vercel.BlobStoreSuspendedError || e instanceof vercel.BlobStoreNotFoundError || e instanceof vercel.BlobAccessError) return v;
   // get() reports a locked store or a missing file only as a plain BlobError naming the status
   if (e instanceof vercel.BlobError && /\b(403|404)\b/.test(e.message)) return v;
   throw e;
