@@ -16,10 +16,16 @@ export function r2Config(env: NodeJS.ProcessEnv = process.env): R2 | null {
 
 /** The object key of a stored file, from its pathname (`org/case/a.pdf`) or a full URL of either store (old Vercel Blob URLs too). */
 export function keyOf(urlOrPath: string, r: R2 | null = r2Config()): string {
-  if (!/^https?:\/\//i.test(urlOrPath)) return urlOrPath.replace(/^\/+/, "");
-  const u = new URL(urlOrPath);
-  if (u.hostname !== r?.host && !u.hostname.endsWith(".blob.vercel-storage.com")) throw new Error("not a file store URL");
-  return decodeURIComponent(u.pathname).replace(/^\/+/, "");
+  let key: string;
+  if (!/^https?:\/\//i.test(urlOrPath)) key = urlOrPath.replace(/^\/+/, "");
+  else {
+    const u = new URL(urlOrPath);
+    if (u.hostname !== r?.host && !u.hostname.endsWith(".blob.vercel-storage.com")) throw new Error("not a file store URL");
+    key = decodeURIComponent(u.pathname).replace(/^\/+/, "");
+  }
+  // fetch would fold `.` and `..` away and send another path than the one signed; no stored file has them
+  if (!key || key.includes("\\") || key.split("/").some((p) => p === "." || p === "..")) throw new Error("bad file path");
+  return key;
 }
 
 export const urlOf = (r: R2, key: string) => `https://${r.host}/${s3Escape(key, true)}`;
@@ -68,7 +74,10 @@ export async function r2Delete(r: R2, key: string): Promise<void> {
   await res.body?.cancel().catch(() => {});
 }
 
-const xmlText = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+const xmlText = (s: string) => s
+  .replace(/&#x([0-9a-f]+);/gi, (_, h: string) => String.fromCodePoint(parseInt(h, 16)))
+  .replace(/&#([0-9]+);/g, (_, d: string) => String.fromCodePoint(parseInt(d, 10)))
+  .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
 
 export async function r2List(r: R2, prefix: string, cursor?: string, limit = 1000) {
   const query: Record<string, string> = { "list-type": "2", prefix, "max-keys": String(limit) };

@@ -1,3 +1,4 @@
+import { r2Config } from "@/lib/store/r2";
 // Parsing of the comma-separated env lists that shape /admin numbers (access itself is the secret key, see key.ts). Pure: tests can import it.
 export type EmailList = { emails: string[]; valid: boolean };
 
@@ -27,6 +28,9 @@ export function missingConfig(env: Record<string, string | undefined> = process.
   // the file store is either Cloudflare R2 (all four R2_* names) or Vercel Blob; a half-set R2 is reported by its missing names
   const r2Set = R2_KEYS.filter((k) => env[k]);
   const r2Missing = r2Set.length ? R2_KEYS.filter((k) => !env[k]) : [];
-  const storeOk = r2Set.length === R2_KEYS.length || !!env.BLOB_READ_WRITE_TOKEN;
+  // the same test the store itself makes (store/r2.ts): a mistyped account id or bucket name does not count as set up
+  const r2Ok = r2Config(env as NodeJS.ProcessEnv) !== null;
+  if (r2Set.length === R2_KEYS.length && !r2Ok) r2Missing.push("R2_ACCOUNT_ID");
+  const storeOk = r2Ok || !!env.BLOB_READ_WRITE_TOKEN;
   return [...REQUIRED_CONFIG.filter((k) => !env[k] && !(k === "BLOB_READ_WRITE_TOKEN" && storeOk)), ...r2Missing];
 }

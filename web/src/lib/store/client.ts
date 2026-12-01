@@ -48,38 +48,43 @@ function xhrPut(url: string, body: Blob, type: string, opts: UploadOptions): Pro
   });
 }
 
-/** One file up. With R2 a dropped connection or a server fault is tried twice more (a new ticket each time), as Vercel's client did. */
-export async function upload(pathname: string, body: Blob, opts: UploadOptions): Promise<{ url: string; pathname: string }> {
-  for (let i = 0; ; i++) {
-    try { return await uploadOnce(pathname, body, opts); }
-    catch (e) {
-      const again = e instanceof PutFailed && (e.status === 0 || e.status === 403 || e.status >= 500) && i < RETRY_WAITS.length && !opts.abortSignal?.aborted;
-      if (!again) throw e;
-      await new Promise((r) => setTimeout(r, RETRY_WAITS[i]));
-    }
-  }
-}
+type Ticket = { type?: string; url?: string; blobUrl?: string; pathname?: string; clientToken?: string };
 
-async function uploadOnce(pathname: string, body: Blob, opts: UploadOptions): Promise<{ url: string; pathname: string }> {
-  const type = typeOf(pathname, body, opts.contentType);
+async function ticketFor(pathname: string, body: Blob, type: string, opts: UploadOptions): Promise<Ticket> {
   const res = await fetch(opts.handleUploadUrl, {
     method: "POST", headers: { "content-type": "application/json" }, signal: opts.abortSignal,
     body: JSON.stringify({ type: "blob.generate-client-token", payload: { pathname, clientPayload: opts.clientPayload ?? null, multipart: !!opts.multipart, size: body.size, contentType: type } }),
   });
   if (!res.ok) throw new Error(`upload token refused: HTTP ${res.status}`);
-  const t = (await res.json()) as { type?: string; url?: string; blobUrl?: string; pathname?: string; clientToken?: string };
-  if (t.type === "r2.put" && t.url && t.blobUrl && t.pathname) {
-    opts.onUploadProgress?.({ loaded: 0, total: body.size, percentage: 0 });
-    await xhrPut(t.url, body, type, opts);
-    opts.onUploadProgress?.({ loaded: body.size, total: body.size, percentage: 100 });
-    return { url: t.blobUrl, pathname: t.pathname };
-  }
-  if (t.clientToken) {
+  return (await res.json()) as Ticket;
+}
+
+/**
+ * One file up. With R2 a dropped connection or a server fault is tried twice more with the SAME ticket (same key, so a PUT that
+ * did land but lost its answer is only overwritten, never left behind as a second copy); only an expired ticket (403) asks for a new one.
+ */
+export async function upload(pathname: string, body: Blob, opts: UploadOptions): Promise<{ url: string; pathname: string }> {
+  const type = typeOf(pathname, body, opts.contentType);
+  let t = await ticketFor(pathname, body, type, opts);
+  if (t.clientToken && t.type !== "r2.put") {
     const b = await vercelPut(pathname, body, {
       access: "private", token: t.clientToken, contentType: type, multipart: opts.multipart,
       abortSignal: opts.abortSignal, onUploadProgress: opts.onUploadProgress,
     });
     return { url: b.url, pathname: b.pathname };
   }
-  throw new Error("upload token: unknown answer");
+  for (let i = 0; ; i++) {
+    if (t.type !== "r2.put" || !t.url || !t.blobUrl || !t.pathname) throw new Error("upload token: unknown answer");
+    try {
+      opts.onUploadProgress?.({ loaded: 0, total: body.size, percentage: 0 });
+      await xhrPut(t.url, body, type, opts);
+      opts.onUploadProgress?.({ loaded: body.size, total: body.size, percentage: 100 });
+      return { url: t.blobUrl, pathname: t.pathname };
+    } catch (e) {
+      const again = e instanceof PutFailed && (e.status === 0 || e.status === 403 || e.status >= 500) && i < RETRY_WAITS.length && !opts.abortSignal?.aborted;
+      if (!again) throw e;
+      await new Promise((r) => setTimeout(r, RETRY_WAITS[i]));
+      if ((e as PutFailed).status === 403) t = await ticketFor(pathname, body, type, opts);
+    }
+  }
 }
