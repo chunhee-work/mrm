@@ -49,7 +49,8 @@ async function call(url: string, init: RequestInit, what: string, missingOk = tr
       if ((res.status < 500 && res.status !== 429 && res.status !== 408) || pause < 0) break; // 429 = R2's "slow down": also worth a pause
       await res.body?.cancel().catch(() => {});
     } catch (e) {
-      if (pause < 0 || init.signal?.aborted) throw e;
+      if (init.signal?.aborted) throw e;
+      if (pause < 0) throw Object.assign(new R2Error(0, what), { cause: e }); // R2 out of reach: a store failure, not a refusal
     }
     await new Promise((r) => setTimeout(r, pause));
   }

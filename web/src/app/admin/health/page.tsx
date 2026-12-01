@@ -16,7 +16,9 @@ export default async function Health({ searchParams }: { searchParams: Sp }) {
           <ul className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
             {[...REQUIRED_CONFIG, ...missing.filter((k) => !(REQUIRED_CONFIG as readonly string[]).includes(k))].map((k) => {
               const ok = !missing.includes(k);
-              return <li key={k} className="flex items-center gap-2"><Check ok={ok} /><span className={`min-w-0 break-all font-mono text-[13px] ${ok ? "text-mute" : "font-semibold text-fg"}`}>{k}</span></li>;
+              // the file store is R2 or Vercel Blob: with R2 the Vercel token is not needed, so it is not shown as set when it is not
+              const label = k === "BLOB_READ_WRITE_TOKEN" && ok && !process.env.BLOB_READ_WRITE_TOKEN?.trim() ? `${k} (not needed: Cloudflare R2)` : k;
+              return <li key={k} className="flex items-center gap-2"><Check ok={ok} /><span className={`min-w-0 break-all font-mono text-[13px] ${ok ? "text-mute" : "font-semibold text-fg"}`}>{label}</span></li>;
             })}
           </ul>
         </Card>

@@ -76,15 +76,16 @@ export async function handleUpload(opts: {
   if (!typeAllowed(type, t.allowedContentTypes)) throw new UploadRefused("type not allowed");
   const key = t.addRandomSuffix ? withSuffix(pathname) : pathname;
   if (Buffer.byteLength(key) > 1000 || urlOf(r, key).length > MAX_URL) throw new UploadRefused("name too long"); // R2 keys stop at 1024 UTF-8 bytes
-  const left = t.validUntil ? Math.floor((t.validUntil - Date.now()) / 1000) : 3600;
+  // a route that sets no end gets a day: a big file on a slow line may take more than an hour, and each URL fits one size anyway
+  const left = t.validUntil ? Math.floor((t.validUntil - Date.now()) / 1000) : JOIN_SECS;
   if (left <= 0) throw new UploadRefused("expired");
-  const expiresSec = Math.min(left, 3600);
+  const expiresSec = Math.min(left, JOIN_SECS);
   if (p.multipart && size > 2 * PART_SIZE) {
     const uploadId = await r2StartMultipart(r, key, type);
     const parts = partSizes(size).map((n, i) => signed(r, "PUT", key, { expiresSec, query: { partNumber: String(i + 1), uploadId }, headers: { "content-length": String(n) } }));
     const ticket: R2MultiTicket = {
       type: "r2.multipart", parts, partSize: PART_SIZE, blobUrl: urlOf(r, key), pathname: key, contentType: type,
-      complete: signed(r, "POST", key, { expiresSec: JOIN_SECS, query: { uploadId }, headers: { "content-type": "application/xml" } }),
+      complete: signed(r, "POST", key, { expiresSec: JOIN_SECS, query: { uploadId } }), // type not signed: some browsers add ";charset=UTF-8"
       abort: signed(r, "DELETE", key, { expiresSec: JOIN_SECS, query: { uploadId } }),
       check: signed(r, "HEAD", key, { expiresSec: JOIN_SECS }),
     };

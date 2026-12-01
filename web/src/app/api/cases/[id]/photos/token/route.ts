@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { handleUpload, UploadRefused, type UploadBody as HandleUploadBody } from "@/lib/store/handle-upload";
+import { R2Error } from "@/lib/store/r2";
 import { photoRoute } from "@/lib/photos/route";
 import { IMAGE_TYPES, MAX_BYTES } from "@/lib/photos/rules";
 import { noteUpload } from "@/lib/photos/server";
@@ -34,6 +35,7 @@ export const POST = photoRoute("photos.token", async ({ req, c, me }) => {
   } catch (e) {
     if (refused) return NextResponse.json({ error: refused }, { status: refused === "duplicate" ? 409 : refused === "too_many" ? 429 : 400 });
     if (e instanceof UploadRefused) return NextResponse.json({ error: "refused" }, { status: 400 }); // R2: wrong size or type for this photo
+    if (e instanceof R2Error) return NextResponse.json({ error: "store" }, { status: 502 }); // the file store failed: worth another try
     throw e;
   }
 });
