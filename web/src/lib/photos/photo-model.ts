@@ -44,12 +44,17 @@ export async function retryPhotoModel(caseId: string): Promise<boolean> {
   return rowsOf(again).length > 0 || queuePhotoModel(caseId);
 }
 
+/** "Name with Claude instead": the model's queued job is cancelled, so it does not come back later and replace Claude's names. */
+export async function cancelQueuedModel(caseId: string): Promise<void> {
+  await db.execute(sql`UPDATE jobs SET state = 'cancelled' WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued'`);
+}
+
 export type ModelStatus = { state: ModelState; fallback: Fallback; waiting: number };
 type CaseLike = { id: string; orgId: string; status: string; plate: string | null };
 
 /**
  * Where the on-site model stands for this case. A case that has photos waiting and never had a photo model job (one read before this
- * change, or whose queue call failed) gets one here. The first time a case's model is "not available", the case gets an activity line
+ * change, or whose queue call failed), or photos added after its job finished, gets one here. The first time a case's model is "not available", the case gets an activity line
  * and the organisation's owner an email (once per photo model job).
  */
 export async function photoModelStatus(c: CaseLike): Promise<ModelStatus | null> {
@@ -57,17 +62,21 @@ export async function photoModelStatus(c: CaseLike): Promise<ModelStatus | null>
   const r = await db.execute(sql`
     SELECT
       (SELECT count(*)::int FROM case_photos WHERE case_id = ${c.id} AND ${WAITING}) AS waiting,
+      (SELECT count(*)::int FROM case_photos WHERE case_id = ${c.id} AND final_name IS NULL AND name_state = 'pending') AS pending,
       (SELECT photo_fallback FROM organizations WHERE id = ${c.orgId}) AS fallback,
       (SELECT extract(epoch from now() - max(seen_at)) * 1000 FROM worker_runtimes) AS hb,
       j.state AS job_state, extract(epoch from now() - j.created_at) * 1000 AS job_age
     FROM (SELECT 1) one
     LEFT JOIN LATERAL (SELECT state, created_at FROM jobs WHERE case_id = ${c.id} AND step = 'photo_model' ORDER BY id DESC LIMIT 1) j ON true`);
-  const row = rowsOf<{ waiting: number; fallback: string | null; hb: number | string | null; job_state: string | null; job_age: number | string | null }>(r)[0];
+  const row = rowsOf<{ waiting: number; pending: number; fallback: string | null; hb: number | string | null; job_state: string | null; job_age: number | string | null }>(r)[0];
   if (!row) return null;
   const waiting = Number(row.waiting ?? 0);
   const reading = c.status === "uploaded" || c.status === "reading";
   let job: ModelJob | null = row.job_state ? { state: row.job_state, ageMs: Number(row.job_age ?? 0) } : null;
-  if (!job && waiting > 0 && !reading && (await queuePhotoModel(c.id))) job = { state: "queued", ageMs: 0 };
+  // no job yet, or the model finished and photos came after it (their queue call failed): queue it. Not after a failed job (Retry
+  // does that) nor a cancelled one (the user chose Claude).
+  const repair = (!job && waiting > 0) || (job?.state === "done" && Number(row.pending ?? 0) > 0);
+  if (repair && !reading && (await queuePhotoModel(c.id))) job = { state: "queued", ageMs: 0 };
   const hb = row.hb == null ? null : Number(row.hb);
   const state = modelState({ waiting, job, heartbeatAgeMs: hb, reading });
   const fallback = fallbackOf(row.fallback);

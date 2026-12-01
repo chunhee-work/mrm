@@ -793,3 +793,21 @@ test("photo model: Claude's answers are marked as Claude's; the state tells the 
     assert.equal(((await s.photoState(c)).body as { model: { fallback: string } }).model.fallback, "ask");
   });
 });
+
+test("photo model: photos added after the model finished get a new job; after the user chose Claude the model's queued job is cancelled", opts, async () => {
+  const pm = await import("../src/lib/photos/photo-model");
+  const { db, sql } = await kit();
+  await withWorker(async () => {
+    const { id, c } = await newCase("phase_a", 2);
+    await pm.photoModelStatus(c); // queues the first job
+    await db.execute(sql`UPDATE jobs SET state = 'done' WHERE case_id = ${id}`);
+    // the queue call for the photos added later failed: the next status call queues the model again
+    assert.equal((await pm.photoModelStatus(c))?.state, "naming");
+    assert.deepEqual((await modelJobs(id)).map((j) => j.state), ["done", "queued"]);
+    // the user chose Claude: the queued job goes, and nothing queues it again by itself
+    await pm.cancelQueuedModel(id);
+    await db.execute(sql`UPDATE case_photos SET name_state = 'failed', name_error = 'model call failed' WHERE case_id = ${id}`);
+    await pm.photoModelStatus(c);
+    assert.deepEqual((await modelJobs(id)).map((j) => j.state), ["done", "cancelled"]);
+  });
+});

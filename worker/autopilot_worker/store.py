@@ -241,9 +241,12 @@ class PgRepo:
             """
             -- the photo model (owner 2026-12-01): EVERY photo of the case in upload order (orig_n = the file-name order the Mac uses),
             -- because the model looks at each photo's neighbours; "needs" = its model name did not come from this model yet (migration 0022)
-            SELECT id, src_name, blob_path, orig_n, named_by IS DISTINCT FROM 'dinov2' FROM case_photos
-            WHERE case_id = %s
-            ORDER BY orig_n, id
+            -- and the write would land (after 完成 only a photo the adjuster renamed), so the timeline line is true
+            SELECT p.id, p.src_name, p.blob_path, p.orig_n,
+                   p.named_by IS DISTINCT FROM 'dinov2' AND (p.final_name IS NOT NULL OR c.photos_done_at IS NULL)
+            FROM case_photos p JOIN cases c ON c.id = p.case_id
+            WHERE p.case_id = %s
+            ORDER BY p.orig_n, p.id
             """,
             (case_id,),
         )

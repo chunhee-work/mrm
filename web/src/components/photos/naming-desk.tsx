@@ -311,6 +311,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
           // nothing is waiting any more. A photo the call failed on gets a quiet second try, a little later each time;
           // after the last one it is simply a photo without a name, which the adjuster names by hand.
           if (!photos.some(canRetry)) return;
+          if (statesRef.current[cid]?.model && !askClaude.current[cid]) return; // the on-site model names photos here: no quiet Claude retry
           const k = triesRef.current[cid] ?? 0;
           if (k >= RETRY_WAITS.length) return;
           await sleep(RETRY_WAITS[k]);

@@ -287,7 +287,8 @@ def test_case_vehicle_is_the_registration_card_as_the_mac_writes_it():
     # owner 2026-12-01 (DCD4004): the reader writes "PERODUA / MYVI ...", the Mac passes "PERODUA MYVI ..."
     dcd = {"car_model": "PERODUA / MYVI 1.5 SE (MANUAL)", "case_data": {"client_vehicle": {"model": "PERODUA / MYVI 1.5 SE (MANUAL)"}}}
     assert case_vehicle(dcd) == "PERODUA MYVI 1.5 SE (MANUAL)"
-    # the registration card first, the case's car model only when the card has none
+    # the case's car model first (a correction wins), the registration card's only when the case has none ("OTHER" counts as none)
+    assert case_vehicle({"car_model": "PROTON SAGA", "case_data": {"client_vehicle": {"model": "PERODUA / MYVI"}}}) == "PROTON SAGA"
     assert case_vehicle({"car_model": "OTHER", "case_data": {"client_vehicle": {"model": "HONDA / CITY 1.5"}}}) == "HONDA CITY 1.5"
     assert case_vehicle({"car_model": "TOYOTA / VIOS", "case_data": {"client_vehicle": {"model": ""}}}) == "TOYOTA VIOS"
 
