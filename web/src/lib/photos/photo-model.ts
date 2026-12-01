@@ -1,0 +1,92 @@
+import "server-only";
+import { sql } from "drizzle-orm";
+import { db } from "@/db";
+import { sendEmail } from "@/lib/email";
+import { fallbackOf, modelState, photoWorkerOn, type Fallback, type ModelJob, type ModelState } from "./worker";
+
+// The on-site photo model's side of a case (owner 2026-12-01): queue its job, say where it stands, retry it. Every function takes a case
+// the caller already checked against the signed-in member's organisation (caseInOrg), or a case id from the server's own code.
+
+const rowsOf = <T>(r: unknown) => ((r as { rows?: T[] }).rows ?? []) as T[];
+
+/** A photo that waits for a name: never named, or the on-site model gave up on it (a photo the adjuster named needs nothing). */
+const WAITING = sql`final_name IS NULL AND (name_state IN ('pending', 'running') OR (name_state = 'failed' AND name_error LIKE 'worker:%'))`;
+export const NOT_AVAILABLE = "Photo model not available";
+
+/**
+ * Queues the photo model for a case that has photos without a name: after the document read, after photos were added, on a retry.
+ * At most one queued job per case (a second call while one waits does nothing). One running and one queued is allowed: photos added
+ * while the model runs are named by the queued one right after. Returns true when a job was queued.
+ */
+export async function queuePhotoModel(caseId: string): Promise<boolean> {
+  if (!photoWorkerOn()) return false;
+  const r = await db.execute(sql`
+    INSERT INTO jobs (case_id, step, state)
+    SELECT ${caseId}, 'photo_model', 'queued'
+    WHERE EXISTS (SELECT 1 FROM cases WHERE id = ${caseId} AND deleted_at IS NULL)
+      AND EXISTS (SELECT 1 FROM case_photos WHERE case_id = ${caseId} AND final_name IS NULL AND name_state IN ('pending', 'failed'))
+      AND NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued')
+    RETURNING id`);
+  return rowsOf(r).length > 0;
+}
+
+/** The Retry button: the photos the model gave up on wait again, and the model is queued again. */
+export async function retryPhotoModel(caseId: string): Promise<boolean> {
+  await db.execute(sql`
+    UPDATE case_photos SET name_state = 'pending', name_error = NULL, claimed_at = NULL
+    WHERE case_id = ${caseId} AND final_name IS NULL AND name_state = 'failed' AND name_error LIKE 'worker:%'`);
+  return queuePhotoModel(caseId);
+}
+
+export type ModelStatus = { state: ModelState; fallback: Fallback; waiting: number };
+type CaseLike = { id: string; orgId: string; status: string; plate: string | null };
+
+/**
+ * Where the on-site model stands for this case. A case that has photos waiting and never had a photo model job (one read before this
+ * change, or whose queue call failed) gets one here. The first time a case's model is "not available", the case gets an activity line
+ * and the organisation's owner an email (once per photo model job).
+ */
+export async function photoModelStatus(c: CaseLike): Promise<ModelStatus | null> {
+  if (!photoWorkerOn()) return null;
+  const r = await db.execute(sql`
+    SELECT
+      (SELECT count(*)::int FROM case_photos WHERE case_id = ${c.id} AND ${WAITING}) AS waiting,
+      (SELECT photo_fallback FROM organizations WHERE id = ${c.orgId}) AS fallback,
+      (SELECT extract(epoch from now() - max(seen_at)) * 1000 FROM worker_runtimes) AS hb,
+      j.state AS job_state, extract(epoch from now() - j.created_at) * 1000 AS job_age
+    FROM (SELECT 1) one
+    LEFT JOIN LATERAL (SELECT state, created_at FROM jobs WHERE case_id = ${c.id} AND step = 'photo_model' ORDER BY id DESC LIMIT 1) j ON true`);
+  const row = rowsOf<{ waiting: number; fallback: string | null; hb: number | string | null; job_state: string | null; job_age: number | string | null }>(r)[0];
+  if (!row) return null;
+  const waiting = Number(row.waiting ?? 0);
+  const reading = c.status === "uploaded" || c.status === "reading";
+  let job: ModelJob | null = row.job_state ? { state: row.job_state, ageMs: Number(row.job_age ?? 0) } : null;
+  if (!job && waiting > 0 && !reading && (await queuePhotoModel(c.id))) job = { state: "queued", ageMs: 0 };
+  const hb = row.hb == null ? null : Number(row.hb);
+  const state = modelState({ waiting, job, heartbeatAgeMs: hb, reading });
+  const fallback = fallbackOf(row.fallback);
+  if (state === "unavailable") await noteUnavailable(c).catch((e) => console.error("photo model: note failed", c.id, (e as Error)?.name));
+  return { state, fallback, waiting };
+}
+
+/** One activity line per photo model job (or one, when the case never had a job), and then one email to the organisation's owner. */
+async function noteUnavailable(c: CaseLike): Promise<void> {
+  const r = await db.execute(sql`
+    INSERT INTO case_events (case_id, step, message)
+    SELECT ${c.id}, 'photo_model', ${NOT_AVAILABLE}
+    WHERE NOT EXISTS (
+      SELECT 1 FROM case_events e WHERE e.case_id = ${c.id} AND e.message = ${NOT_AVAILABLE}
+        AND e.at >= coalesce((SELECT max(created_at) FROM jobs WHERE case_id = ${c.id} AND step = 'photo_model'), '-infinity'))
+    RETURNING id`);
+  if (!rowsOf(r).length) return;
+  const owner = rowsOf<{ email: string }>(await db.execute(sql`
+    SELECT u.email FROM memberships m JOIN "user" u ON u.id = m.user_id
+    WHERE m.org_id = ${c.orgId} ORDER BY (m.role = 'owner') DESC, m.id LIMIT 1`))[0];
+  if (!owner?.email) return;
+  const base = (process.env.BETTER_AUTH_URL ?? "").replace(/\/+$/, "");
+  const link = base ? `${base}/cases/${encodeURIComponent(c.id)}` : "";
+  const plate = (c.plate || "").replace(/[<>&"]/g, "");
+  await sendEmail(owner.email, `Photo model not available${plate ? `: ${plate}` : ""}`,
+    `<p>The on-site photo model could not name the photos of case ${plate || c.id}. Nothing was named by Claude.</p>` +
+    `<p>Open the case and press Retry.${link ? ` <a href="${link}">${link}</a>` : ""}</p>`, "other");
+}

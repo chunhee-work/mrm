@@ -1,0 +1,13 @@
+-- Owner 2026-12-01 (DCD4004 check): every case's photos are named by the on-site DINOv2 model, never by Claude silently.
+-- Additive only.
+-- named_by: who gave model_name (dinov2 | claude | rule). model_rev: the photo model's Hugging Face commit for dinov2.
+ALTER TABLE case_photos ADD COLUMN IF NOT EXISTS named_by text;
+--> statement-breakpoint
+ALTER TABLE case_photos ADD COLUMN IF NOT EXISTS model_rev text;
+--> statement-breakpoint
+-- Until now no photo_model job ever ran (0 rows in jobs), so every stored model name came from Claude.
+UPDATE case_photos SET named_by = 'claude' WHERE named_by IS NULL AND model_name IS NOT NULL;
+--> statement-breakpoint
+-- photo_fallback: what happens when the on-site model cannot name a case's photos. off = nothing (retry only), ask = the user may press
+-- "Name with Claude instead". Claude never names photos by itself while PHOTO_WORKER=on.
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS photo_fallback text NOT NULL DEFAULT 'off';

@@ -917,7 +917,7 @@ def housekeeping(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _por
     for case, jobs in repo.followup_cases():
         if repo.gate(case["org_id"], env_on=cfg.ext_connect) != "ready":
             continue
-        for step in followup_steps(case, jobs, writes=cfg.live_writes):
+        for step in followup_steps(case, jobs, writes=cfg.live_writes, photo_worker=cfg.photo_worker):
             repo.enqueue(case["id"], step)
     return relogin
 

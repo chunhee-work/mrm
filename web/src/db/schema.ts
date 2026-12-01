@@ -49,6 +49,7 @@ export const verification = pgTable("verification", {
 export const organizations = pgTable("organizations", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
+  photoFallback: text("photo_fallback").notNull().default("off"), // off | ask: when the on-site photo model cannot name a case (0022)
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 export const memberships = pgTable("memberships", {
@@ -127,6 +128,8 @@ export const casePhotos = pgTable("case_photos", {
   namedAt: timestamp("named_at", { withTimezone: true }),
   version: integer("version").notNull().default(0), // bumped on every user write
   contentHash: text("content_hash"),
+  namedBy: text("named_by"), // who gave modelName: dinov2 | claude | rule (0022)
+  modelRev: text("model_rev"), // the photo model's Hugging Face commit when namedBy = dinov2
 }, (t) => [
   uniqueIndex("case_photos_case_orig").on(t.caseId, t.origN),
   index("case_photos_case_pos").on(t.caseId, t.position),

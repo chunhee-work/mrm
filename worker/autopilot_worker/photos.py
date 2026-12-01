@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import contextlib
 import fcntl
 import sys
@@ -223,12 +224,44 @@ def predict_command(python: str, script: str, images: list[str], *, vehicle: str
     return [python, script, "auto", *images], env
 
 
-def names_for_photos(photos: list[dict], preds: list[Prediction]) -> list[dict]:
+def opening_how(name: str | None, orig_n: int | None) -> str:
+    """'rule' for an opening shot (corner view, Interior View / Road Tax) among the first photos of the case, as the website marks
+    them (web rules.ts normalizePick, playbook/photo-rules.json "opening"). Only a mark: the name stays the model's own; the corner
+    views are never named by their position (owner 2026-12-01: DCD4004 #1 was really Front View Left)."""
+    from .photo_rules import rules  # noqa: PLC0415
+
+    o = rules()["opening"]
+    if name and name in (*o["corners"], *o["idShots"]) and orig_n is not None and 0 < int(orig_n) <= int(o["window"]):
+        return "rule"
+    return "model"
+
+
+def model_revision(model_dir: str) -> str:
+    """The Hugging Face commit of the downloaded photo model: HF_MODEL_REVISION when it pinned a full commit, else the commit
+    huggingface_hub wrote next to the files it downloaded (local_dir metadata, first line), else "unknown"."""
+    try:
+        have = open(_revision_file(model_dir), encoding="utf-8").read().strip()
+    except OSError:
+        have = ""
+    if re.fullmatch(r"[0-9a-f]{40}", have):
+        return have
+    meta = os.path.join(model_dir, ".cache", "huggingface", "download", "production", "production.json.metadata")
+    try:
+        first = open(meta, encoding="utf-8").readline().strip()
+    except OSError:
+        first = ""
+    return first if re.fullmatch(r"[0-9a-f]{40}", first) else "unknown"
+
+
+def names_for_photos(photos: list[dict], preds: list[Prediction], rev: str = "unknown") -> list[dict]:
     """Match on the file name predict_case prints: the local file it was given (<photo id>-<name>, so two photos with the same
-    name each get their own row), else the photo's own name. Does not touch final_name."""
+    name each get their own row), else the photo's own name. Does not touch final_name. Every photo of the case goes to the model
+    (it reads each photo's neighbours); a row is written only for a photo whose name did not come from this model yet ("needs")."""
     by = {os.path.basename(p.file): p for p in preds}
     rows = []
     for photo in photos:
+        if photo.get("needs") is False:
+            continue
         base = os.path.basename(photo.get("local") or photo.get("src_name") or photo.get("file") or "")
         hit = by.get(base)
         if hit is None:
@@ -240,7 +273,8 @@ def names_for_photos(photos: list[dict], preds: list[Prediction]) -> list[dict]:
             "model_name": hit.model_name,
             "confidence": None if hit.confidence is None else f"{hit.confidence:.4f}",
             "alts": list(hit.alts),
-            "how": "model",
+            "how": opening_how(hit.model_name, photo.get("orig_n")),
+            "model_rev": rev,
             "name_state": "named",
         })
     return rows

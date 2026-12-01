@@ -60,6 +60,8 @@ WHERE j.state = 'queued'
       %(merimen)s
       AND j.step = 'phase_a'
       AND c.status IN ('phase_a', 'waiting_user')
+      -- Phase A uploads the photos with the model's names: it waits while the case's photo model is queued or running (owner 2026-12-01)
+      AND NOT EXISTS (SELECT 1 FROM jobs pm WHERE pm.case_id = j.case_id AND pm.step = 'photo_model' AND pm.state IN ('queued', 'running'))
       {ws_gate}      AND EXISTS (
         SELECT 1 FROM merimen_credentials mc
         WHERE mc.org_id = c.org_id AND mc.verify_state = 'ok' AND NOT mc.blocked

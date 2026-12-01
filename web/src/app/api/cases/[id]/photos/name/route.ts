@@ -1,28 +1,26 @@
 import { NextResponse } from "next/server";
 import { bodyOf, photoRoute } from "@/lib/photos/route";
 import { runSlice } from "@/lib/photos/name-photos";
-import { namingOwner, photoFallbackOn, photoWorkerOn } from "@/lib/photos/worker";
-import { pendingCount, retryWorkerFailed } from "@/lib/photos/server";
-import { workerFailedCount, workerOnline } from "@/lib/ext/worker-store";
+import { namingOwner, photoWorkerOn } from "@/lib/photos/worker";
+import { photoModelStatus, retryPhotoModel } from "@/lib/photos/photo-model";
+import { retryWorkerFailed } from "@/lib/photos/server";
 
 export const maxDuration = 300;
 
 // Names one slice of photos. The page keeps calling this while photos are waiting.
-// PHOTO_WORKER=on leaves the photos for the on-site model. Claude is the fallback.
+// PHOTO_WORKER=on (owner 2026-12-01): the on-site DINOv2 model names every photo. Claude names them only when the organisation allows it
+// (photo_fallback = ask), the model is not available for this case, and the user pressed "Name with Claude instead" (body.claude).
+// body.retryModel = the Retry button: the photos the model gave up on wait again and the model is queued again.
 export const POST = photoRoute("photos.name", async ({ req, c, me }) => {
   const b = await bodyOf(req);
-  const owner = namingOwner({
-    photoWorker: photoWorkerOn(),
-    workerOnline: photoWorkerOn() ? await workerOnline() : false,
-    pending: photoWorkerOn() ? await pendingCount(c.id) : 0,
-    workerFailed: photoWorkerOn() ? await workerFailedCount(c.id) : 0,
-    fallback: photoFallbackOn(),
-  });
+  if (!photoWorkerOn()) return NextResponse.json(await runSlice(c, { retryFailed: b.retryFailed === true, userId: me.user.id }));
+  if (b.retryModel === true) await retryPhotoModel(c.id);
+  const s = await photoModelStatus(c);
+  const owner = namingOwner({ photoWorker: true, fallback: s?.fallback ?? "off", state: s?.state ?? "naming", askedClaude: b.claude === true });
   if (owner === "worker") {
-    return NextResponse.json({ claimed: 0, named: 0, failed: 0, remaining: await pendingCount(c.id), capped: false, by: "worker" });
+    return NextResponse.json({ claimed: 0, named: 0, failed: 0, remaining: s?.waiting ?? 0, capped: false, by: "worker", model: s?.state ?? null, fallback: s?.fallback ?? "off" });
   }
-  // Only what the on-site model gave up on. Claude's own failures wait for the page's retry (retryFailed below), so the
-  // same failing photos are not sent again on every call.
-  if (photoWorkerOn()) await retryWorkerFailed(c.id);
-  return NextResponse.json(await runSlice(c, { retryFailed: b.retryFailed === true, userId: me.user.id }));
+  // the user asked for Claude on a case the model could not name: the photos the model gave up on go to Claude too
+  await retryWorkerFailed(c.id);
+  return NextResponse.json({ ...(await runSlice(c, { retryFailed: b.retryFailed === true, userId: me.user.id })), by: "claude", model: s?.state ?? null, fallback: s?.fallback ?? "off" });
 });

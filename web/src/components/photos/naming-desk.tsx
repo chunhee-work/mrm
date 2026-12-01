@@ -42,7 +42,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // A naming call that failed is tried again by the page itself, a little later each time. Nothing is said about it.
 const RETRY_WAITS = [1500, 6000, 15_000];
 /** A photo the naming call failed on, which a second try could still name: not named by hand, and not stopped by the cost limit. */
-const canRetry = (p: Photo) => p.state === "failed" && !p.finalName && p.error !== "cost limit reached";
+// a photo the on-site model gave up on is not tried again by the page: the case says "Photo model not available" with its own Retry
+const canRetry = (p: Photo) => p.state === "failed" && !p.finalName && p.error !== "cost limit reached" && !(p.error ?? "").startsWith("worker:");
 
 /**
  * The case tabs (owner 2026-11-22: "the car plate ui need to stand more out", "the black change ui not match"): each case
@@ -113,6 +114,8 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   const [kick, setKick] = useState(0);
   // quiet second tries of photos the model call failed on, per case, this visit (the page never shows a failure line)
   const [tries, setTries] = useState<Record<string, number>>({});
+  // owner 2026-12-01: Claude names a case's photos only after the user pressed "Name with Claude instead" (photo_fallback = ask)
+  const askClaude = useRef<Record<string, boolean>>({});
   const triesRef = useRef(tries); triesRef.current = tries;
 
   const server = useRef(new Map<number, Photo>()); // last row the server confirmed, per photo
@@ -316,7 +319,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
           patchCase(cid, (c) => ({ ...c, photos: c.photos.map((p) => (canRetry(p) ? { ...p, state: "pending", error: null } : p)) }));
           body = { retryFailed: true };
         }
-        const r = await api("POST", `/api/cases/${cid}/photos/name`, body);
+        const r = await api("POST", `/api/cases/${cid}/photos/name`, askClaude.current[cid] ? { ...body, claude: true } : body);
         if (stop) return;
         const fresh = await load(cid, true);
         if (stop) return;
@@ -327,12 +330,26 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
         if (!r.ok || !fresh) { errors = Math.min(errors + 1, 6); await sleep(Math.min(30_000, 4000 * 2 ** (errors - 1))); if (stop) return; continue; }
         errors = 0;
         if (r.body.capped) { setCapped((c) => ({ ...c, [cid]: true })); return; }
-        if (r.body.remaining && !r.body.claimed) await sleep(4000); // another tab, or the on-site model, is naming them
+        if (r.body.by === "worker" && r.body.model === "unavailable") await sleep(15_000); // nothing names them now: the case shows Retry
+        else if (r.body.remaining && !r.body.claimed) await sleep(4000); // another tab, or the on-site model, is naming them
         else if (Number(r.body.failed) > 0 && !r.body.named) await sleep(4000); // the whole slice failed: no paid call straight after it
       }
     })();
     return () => { stop = true; };
   }, [hasWaiting, shown, caseId, capped, load, kick, patchCase]);
+
+  // the on-site model could not name the photos: Retry queues it again; "Name with Claude instead" is only there with photo_fallback = ask
+  const retryModel = useCallback(async (cid: string) => {
+    const r = await api("POST", `/api/cases/${cid}/photos/name`, { retryModel: true });
+    say(tRef.current(r.ok ? "modelRetried" : "modelAskFailed"));
+    await load(cid, true);
+  }, [load, say]);
+  const useClaude = useCallback(async (cid: string) => {
+    askClaude.current = { ...askClaude.current, [cid]: true };
+    const r = await api("POST", `/api/cases/${cid}/photos/name`, { claude: true });
+    if (!r.ok) say(tRef.current("modelAskFailed"));
+    await load(cid, true);
+  }, [load, say]);
 
   // ───────────── names ─────────────
   const renameNow = useCallback(async (cid: string, id: number, target: string | null, session?: string) => {
@@ -1058,11 +1075,24 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
             </span>
           </div>
         )}
+        {/* PHOTO_WORKER=on: the on-site model could not name the photos. Nothing names them by itself; Retry, or (photo_fallback = ask) Claude */}
+        {st?.model?.state === "unavailable" && (
+          <div className="wrap pb-2.5 max-sm:px-3 max-sm:pb-1" role="alert" data-testid="model-down">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[12px] border border-amber/60 bg-amber/10 px-3 py-2">
+              <span className="h-[9px] w-[9px] shrink-0 bg-amber" aria-hidden="true" />
+              <span className="min-w-0 flex-1 text-[13.5px] leading-snug text-fg"><strong className="font-semibold">{t("modelDown")}</strong> <span className="text-mute">{t("modelDownHelp")}</span></span>
+              <button type="button" className="btn-line !h-9 shrink-0" data-testid="model-retry" onClick={() => void retryModel(caseId)}>{t("modelRetry")}</button>
+              {st.model.fallback === "ask" && (
+                <button type="button" className="btn-line !h-9 shrink-0" data-testid="use-claude" onClick={() => void useClaude(caseId)}>{t("useClaude")}</button>
+              )}
+            </div>
+          </div>
+        )}
         {/* what is going on: only the naming progress. A failed call is tried again quietly; a photo left without a name asks for one on its own card */}
-        {st && n && n.naming > 0 && (
+        {st && n && n.naming > 0 && st.model?.state !== "unavailable" && (
           <div className="wrap pb-2.5 max-sm:px-3 max-sm:pb-1" role="status" data-testid="naming-line">
             <div className="flex items-center gap-3">
-              <span className="shrink-0 font-mono text-[12.5px] text-ice">{t("naming", { n: n.naming })}</span>
+              <span className="shrink-0 font-mono text-[12.5px] text-ice">{t(st.model?.state === "naming" ? "modelNaming" : "naming", { n: n.naming })}</span>
               <span className="h-[3px] min-w-0 flex-1 overflow-hidden rounded-full bg-hairsoft" aria-hidden="true">
                 <span className="block h-full rounded-full bg-ice transition-[width] duration-500" style={{ width: `${Math.round(((n.total - n.naming) / Math.max(1, n.total)) * 100)}%` }} />
               </span>

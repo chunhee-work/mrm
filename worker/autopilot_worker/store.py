@@ -239,9 +239,11 @@ class PgRepo:
         )[0]
         photos = self.db.execute(
             """
-            SELECT id, src_name, blob_path FROM case_photos
-            WHERE case_id = %s AND final_name IS NULL AND name_state IN ('pending', 'running', 'failed')
-            ORDER BY position, id
+            -- the photo model (owner 2026-12-01): EVERY photo of the case in upload order (orig_n = the file-name order the Mac uses),
+            -- because the model looks at each photo's neighbours; "needs" = its model name did not come from this model yet (migration 0022)
+            SELECT id, src_name, blob_path, orig_n, named_by IS DISTINCT FROM 'dinov2' FROM case_photos
+            WHERE case_id = %s
+            ORDER BY orig_n, id
             """,
             (case_id,),
         )
@@ -260,7 +262,7 @@ class PgRepo:
             "photos_done_at": c[5].isoformat() if c[5] else None,
             "merimen_caseid": c[6], "car_model": c[7], "file_count": c[8], "photo_count": c[9],
             "created_by": c[10], "merimen_extid": c[11],
-            "photos": [{"id": p[0], "src_name": p[1], "file": p[1], "blob_path": p[2]} for p in photos],
+            "photos": [{"id": p[0], "src_name": p[1], "file": p[1], "blob_path": p[2], "orig_n": p[3], "needs": bool(p[4])} for p in photos],
             "files": [{"id": f[0], "kind": f[1], "url": f[2], "name": f[3]} for f in files],
             # the whole desk in order (photo step of Phase A/B), the parts with no photo, the fingerprint taken at 完成, and the list Phase A uploaded
             "desk": [{"id": d[0], "src_name": d[1], "final_name": d[2], "model_name": d[3], "content_hash": d[4], "blob_path": d[5]} for d in desk],
@@ -478,20 +480,24 @@ class PgRepo:
                 st.append((
                     """
                     UPDATE case_photos SET name_state = 'failed', name_error = %s
-                    WHERE id = %s AND case_id = %s AND final_name IS NULL
+                    WHERE id = %s AND case_id = %s AND final_name IS NULL AND name_state <> 'named'
                     """,
                     (str(row.get("name_error") or "worker: failed")[:200], row["id"], job["case_id"]),
                 ))
             else:
+                # owner 2026-12-01: the model's name replaces any name that did not come from it (Claude's on cases named before),
+                # never final_name (what the adjuster typed). After 完成 the shown names are frozen: a photo the adjuster did not
+                # rename then keeps its name (its model name IS the shown name), so only renamed photos get the model's name as "Was".
                 st.append((
                     """
                     UPDATE case_photos
                     SET name_state = 'named', model_name = %s, confidence = %s, alts = %s::jsonb,
-                        how = 'model', name_error = NULL, named_at = now()
-                    WHERE id = %s AND case_id = %s AND final_name IS NULL
-                      AND name_state IN ('pending', 'running', 'failed')
+                        how = %s, name_error = NULL, named_at = now(), named_by = 'dinov2', model_rev = %s
+                    WHERE id = %s AND case_id = %s AND named_by IS DISTINCT FROM 'dinov2'
+                      AND (final_name IS NOT NULL OR NOT EXISTS (SELECT 1 FROM cases WHERE id = %s AND photos_done_at IS NOT NULL))
                     """,
-                    (row.get("model_name"), row.get("confidence"), json.dumps(row.get("alts") or []), row["id"], job["case_id"]),
+                    (row.get("model_name"), row.get("confidence"), json.dumps(row.get("alts") or []), row.get("how") or "model",
+                     row.get("model_rev"), row["id"], job["case_id"], job["case_id"]),
                 ))
         if outcome.photo_fail:
             st.append((
@@ -573,14 +579,26 @@ class PgRepo:
             "SELECT case_id, step, state, extract(epoch from created_at) FROM jobs WHERE case_id IN (SELECT id FROM cases WHERE status IN ('phase_a', 'waiting_user', 'phase_b') AND deleted_at IS NULL)"
         ):
             by_case.setdefault(case_id, []).append({"step": step, "state": state, "created_epoch": float(created) if created is not None else None})
+        # photos still without a name (never named, or the website reset them for the model): the photo model's follow-up
+        waiting = dict(self.db.execute(
+            "SELECT case_id, count(*)::int FROM case_photos WHERE final_name IS NULL AND name_state IN ('pending', 'failed') "
+            "AND case_id IN (SELECT id FROM cases WHERE status IN ('phase_a', 'waiting_user', 'phase_b') AND deleted_at IS NULL) GROUP BY case_id"
+        ) or [])
         return [
             ({"id": c[0], "org_id": c[1], "status": c[2], "photos_done_at": c[3].isoformat() if c[3] else None, "merimen_caseid": c[4],
               "photos_snapshot": c[5], "done_epoch": float(c[6]) if c[6] is not None else None,
-              "error": c[7] if len(c) > 7 else None}, by_case[c[0]])
+              "error": c[7] if len(c) > 7 else None, "waiting_photos": int(waiting.get(c[0]) or 0)}, by_case[c[0]])
             for c in cases
         ]
 
     def enqueue(self, case_id: str, step: str) -> None:
+        if step == "photo_model":  # at most one queued per case: the website may have queued it a moment ago
+            self.db.execute(
+                "INSERT INTO jobs (case_id, step, state) SELECT %s, 'photo_model', 'queued' "
+                "WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = %s AND step = 'photo_model' AND state = 'queued')",
+                (case_id, case_id),
+            )
+            return
         self.db.execute("INSERT INTO jobs (case_id, step, state) VALUES (%s, %s, 'queued')", (case_id, step))
         if step == "phase_b":
             # 完成 pressed while Phase A still ran: Phase A ended on what it read at its start and wrote waiting_user, so the page

@@ -426,22 +426,35 @@ def handle_job(job: dict, case: dict, photos: list[dict], *, gate: str, session:
             rows = namer(photos, case_vehicle(case))
         except ModelError as e:
             return Outcome("failed", photo_fail=f"worker: {str(e)[:160]}", event="Photo model failed")
-        return Outcome("done", photo_rows=rows, event="Photos named by the on-site model")
+        rev = next((str(r.get("model_rev")) for r in rows if r.get("model_rev")), "unknown")
+        if not any(not r.get("failed") for r in rows):  # nothing named (every photo already has the model's name, or none came back)
+            return Outcome("done", photo_rows=rows, event="Photo model failed" if rows else "")
+        return Outcome("done", photo_rows=rows, event=f"Photos named by the on-site model (rev {rev[:12]})")
     return Outcome("failed", error="unknown step", event="Unknown job")
 
 
 def case_vehicle(case: dict) -> str:
-    """The car model the naming rules use: the case's car_model, else the registration card's model in case_data (the same
-    fallback as the website's finalizeNaming, web/src/lib/photos/server.ts)."""
+    """The car model the photo model and the naming rules use: the registration card's model (case_data.client_vehicle.model),
+    else the case's car_model, written the way the Mac passes it (owner 2026-12-01): the reader's "PERODUA / MYVI 1.5 SE (MANUAL)"
+    becomes "PERODUA MYVI 1.5 SE (MANUAL)" (the " / " between make and model goes)."""
     cv = (case.get("case_data") or {}).get("client_vehicle") or {}
-    return str(case.get("car_model") or (cv.get("model") if isinstance(cv, dict) else "") or "").strip()[:120]
+    v = str((cv.get("model") if isinstance(cv, dict) else "") or case.get("car_model") or "").strip()
+    return " ".join(re.sub(r"\s+/\s+", " ", v, count=1).split())[:120]
 
 
-def followup_steps(case: dict, jobs: list[dict], *, writes: bool) -> list[str]:
-    """phase_b after the desk is done; the first phase_a for a case the web read (its intake job closed by the web); a second phase_a
-    only once writes are allowed and the first pass did not save."""
+def followup_steps(case: dict, jobs: list[dict], *, writes: bool, photo_worker: bool = False) -> list[str]:
+    """photo_model for photos still without a name; phase_b after the desk is done; the first phase_a for a case the web read (its
+    intake job closed by the web); a second phase_a only once writes are allowed and the first pass did not save."""
     open_steps = {j["step"] for j in jobs if j["state"] in ("queued", "running")}
     out = []
+    # owner 2026-12-01: the on-site model names every case's photos. The web queues it after its read; this repairs a case that never
+    # had one (read before the change, or the web's queue call failed). Not after a failed or finished run: the case's Retry does that,
+    # so a model that keeps failing is not started again every pass. Not after 完成 (the names are final then).
+    if (
+        photo_worker and int(case.get("waiting_photos") or 0) > 0 and not case.get("photos_done_at")
+        and not any(j["step"] == "photo_model" for j in jobs)
+    ):
+        out.append("photo_model")
     # one Phase B per Done press: due when the newest Done is later than the newest phase_b job, whatever state that job ended in.
     # Undo + Done again (also after a hand fix in Merimen) is a new press and queues a new one; a finished, failed or cancelled job is not
     # re-queued by itself. The snapshot is only the guard inside the step (photo_sync.phase_b), never what decides "due".

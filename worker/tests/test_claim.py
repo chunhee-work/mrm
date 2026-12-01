@@ -315,3 +315,30 @@ def test_a_checks_job_is_taken_without_a_session_in_owner_scripts_mode():
     assert run([claim_mode(False)], seed=seed) == [[]]
     r = run([claim_mode(True)], seed=seed)
     assert len(r[0]) == 1 and r[0][0][2] == "checks"
+
+
+@needs_pg
+def test_phase_a_waits_while_the_cases_photo_model_is_queued_or_running():
+    # owner 2026-12-01: Phase A uploads the photos with the model's names, so it never starts before the model named them
+    for state in ("queued", "running"):
+        seed = _merimen_seed(1, [f"INSERT INTO jobs (case_id, step, state, not_before) VALUES ('c1', 'photo_model', '{state}', now() + interval '1 day')"])
+        assert run([mclaim()], seed=seed) == [[]], state
+    for state in ("done", "failed", "cancelled"):
+        seed = _merimen_seed(1, [f"INSERT INTO jobs (case_id, step, state) VALUES ('c1', 'photo_model', '{state}')"])
+        r = run([mclaim()], seed=seed)
+        assert len(r[0]) == 1 and r[0][0][2] == "phase_a", state
+
+
+@needs_pg
+def test_migration_0022_marks_old_names_as_claude_and_adds_the_fallback_switch():
+    mig = (HERE.parent.parent / "web" / "drizzle" / "0022_photo_named_by.sql").read_text()
+    stmts = [s for s in mig.split("--> statement-breakpoint") if s.strip()]
+    seed = SEED + [
+        "INSERT INTO case_photos (case_id, position, orig_n, model_name, name_state) VALUES ('c1', 0, 1, 'Bonnet', 'named'), ('c1', 1, 2, NULL, 'pending')",
+    ]
+    r = run([{"sql": s} for s in stmts] + [{"sql": s} for s in stmts] + [
+        {"sql": "SELECT orig_n, named_by, model_rev FROM case_photos ORDER BY orig_n"},
+        {"sql": "SELECT photo_fallback FROM organizations ORDER BY id"},
+    ], seed=seed)
+    assert r[-2] == [[1, "claude", None], [2, None, None]]  # no photo_model job ever ran before: every stored name was Claude's
+    assert r[-1] == [["off"], ["off"]]

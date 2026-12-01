@@ -10,6 +10,7 @@ import { deletePhoto, photoExists } from "./store";
 import { applyCaseRules, arrangeOpening, sameOrder } from "./order-rules";
 import { snapshotOf } from "./snapshot";
 import { notDeleted } from "@/lib/case-delete";
+import { photoModelStatus } from "./photo-model";
 
 // Database side of the photo naming desk (plan #9). Every function takes a case that the caller already
 // checked against the signed-in member's organisation (see caseInOrg), so nothing here trusts an id from the client.
@@ -47,6 +48,7 @@ export function photoDto(p: PhotoRow) {
     id: p.id, origN: p.origN, position: p.position, srcName: p.srcName, state: p.nameState, how: p.how,
     modelName: p.modelName, confidence: p.confidence == null ? null : Number(p.confidence),
     alts: Array.isArray(p.alts) ? p.alts : [], finalName: p.finalName, error: p.nameError, version: p.version,
+    namedBy: p.namedBy ?? null, // dinov2 | claude | rule: the desk marks a name Claude gave (owner 2026-12-01)
   };
 }
 export type PhotoDto = ReturnType<typeof photoDto>;
@@ -57,9 +59,11 @@ export async function photoState(c0: CaseRow): Promise<Result> {
     db.select().from(P).where(eq(P.caseId, c.id)).orderBy(asc(P.position), asc(P.id)),
     db.select().from(schema.caseExtras).where(eq(schema.caseExtras.caseId, c.id)).orderBy(asc(schema.caseExtras.createdAt), asc(schema.caseExtras.id)),
   ]);
+  const model = await photoModelStatus(c).catch((e) => { console.error(logLine("photos.model", { caseId: c.id }, e)); return null; });
   return ok({
     caseId: c.id, plate: c.plate, carModel: c.carModel, status: c.status,
     done: c.photosDoneAt != null, rev: c.photosRev,
+    model: model ? { state: model.state, fallback: model.fallback } : null, // PHOTO_WORKER=on: where the on-site model stands
     photos: photos.map(photoDto), extras: extras.map((e) => ({ id: e.id, name: e.name })),
   });
 }
@@ -481,7 +485,7 @@ export async function claimSlice(caseId: string, limit = SLICE): Promise<Claimed
 export async function writeName(c: Claimed, v: { modelName: string | null; confidence: number | null; alts: string[]; how: string }): Promise<boolean> {
   const r = await db.execute(sql`
     UPDATE case_photos SET name_state = 'named', model_name = ${v.modelName}, confidence = ${v.confidence == null ? null : v.confidence.toFixed(4)},
-      alts = ${JSON.stringify(v.alts)}::jsonb, how = ${v.how}, name_error = NULL, named_at = now()
+      alts = ${JSON.stringify(v.alts)}::jsonb, how = ${v.how}, name_error = NULL, named_at = now(), named_by = 'claude', model_rev = NULL
     WHERE id = ${c.id} AND name_state = 'running' AND claimed_at = ${c.claimedAt}::timestamptz RETURNING id`);
   return rowsOf(r).length > 0;
 }

@@ -714,3 +714,82 @@ test("R4-0012: the worker role gets the case_photos sequence; running it twice i
     throw marker;
   }).catch((e) => { if (e !== marker) throw e; });
 });
+
+// ---- owner 2026-12-01: the on-site DINOv2 model names every case's photos; Claude never by itself ----
+async function withWorker<T>(fn: () => Promise<T>): Promise<T> {
+  const old = process.env.PHOTO_WORKER;
+  process.env.PHOTO_WORKER = "on";
+  try { return await fn(); } finally { if (old === undefined) delete process.env.PHOTO_WORKER; else process.env.PHOTO_WORKER = old; }
+}
+const modelJobs = async (caseId: string) => {
+  const { db, sql } = await kit();
+  const r = await db.execute(sql`SELECT id, state FROM jobs WHERE case_id = ${caseId} AND step = 'photo_model' ORDER BY id`);
+  return ((r as unknown as { rows?: { id: number; state: string }[] }).rows ?? []);
+};
+
+test("photo model: queued once per case while one waits; nothing when PHOTO_WORKER is off or every photo has a name", opts, async () => {
+  const pm = await import("../src/lib/photos/photo-model");
+  const { id } = await newCase("phase_a", 3);
+  assert.equal(await pm.queuePhotoModel(id), false, "PHOTO_WORKER off: never queued");
+  await withWorker(async () => {
+    // one after the other (two callers in the same instant can both queue: harmless, the second run names nothing, see store.py)
+    assert.equal(await pm.queuePhotoModel(id), true);
+    assert.equal(await pm.queuePhotoModel(id), false);
+    const { db, sql } = await kit();
+    await db.execute(sql`UPDATE jobs SET state = 'running' WHERE case_id = ${id} AND step = 'photo_model'`);
+    assert.equal(await pm.queuePhotoModel(id), true, "one running + photos added meanwhile: one more queued, it runs right after");
+    assert.deepEqual((await modelJobs(id)).map((j) => j.state), ["running", "queued"]);
+    const { id: named } = await newCase("phase_a", 2);
+    await db.execute(sql`UPDATE case_photos SET name_state = 'named', model_name = 'Bonnet' WHERE case_id = ${named}`);
+    assert.equal(await pm.queuePhotoModel(named), false, "nothing to name");
+  });
+});
+
+test("photo model: a missing heartbeat or a failed job never hands the photos to Claude; the case says so once and Retry queues again", opts, async () => {
+  const pm = await import("../src/lib/photos/photo-model");
+  const { db, sql } = await kit();
+  await withWorker(async () => {
+    const { id, c } = await newCase("phase_a", 2);
+    // a case read before this change (no job yet): the status call queues one
+    let s = await pm.photoModelStatus(c);
+    assert.equal(s?.state, "naming");
+    assert.equal(s?.fallback, "off");
+    assert.equal((await modelJobs(id)).length, 1);
+    // still reading: nothing is queued yet, and that is no failure
+    const { id: reading, c: rc } = await newCase("reading", 2);
+    assert.equal((await pm.photoModelStatus(rc))?.state, "naming");
+    assert.equal((await modelJobs(reading)).length, 0);
+    // the job waited 15 minutes and no worker beat for 15 minutes: not available
+    await db.execute(sql`UPDATE jobs SET created_at = now() - interval '16 minutes' WHERE case_id = ${id}`);
+    await db.execute(sql`DELETE FROM worker_runtimes`);
+    s = await pm.photoModelStatus(c);
+    assert.equal(s?.state, "unavailable");
+    await pm.photoModelStatus(c); // asked again: the line is written once
+    const lines = await db.execute(sql`SELECT message FROM case_events WHERE case_id = ${id} AND message = ${pm.NOT_AVAILABLE}`);
+    assert.equal(((lines as { rows?: unknown[] }).rows ?? []).length, 1);
+    // the job failed and gave the photos up: still not Claude's; Retry puts them back and queues again
+    await db.execute(sql`UPDATE jobs SET state = 'failed' WHERE case_id = ${id}`);
+    await db.execute(sql`UPDATE case_photos SET name_state = 'failed', name_error = 'worker: predict failed' WHERE case_id = ${id}`);
+    assert.equal((await pm.photoModelStatus(c))?.state, "unavailable");
+    assert.equal(await pm.retryPhotoModel(id), true);
+    assert.deepEqual((await rows(id)).map((r) => r.nameState), ["pending", "pending"]);
+    assert.equal((await pm.photoModelStatus(c))?.state, "naming");
+    assert.equal(((await db.execute(sql`SELECT 1 FROM case_events WHERE case_id = ${id} AND message = ${pm.NOT_AVAILABLE}`)) as { rows?: unknown[] }).rows?.length, 1);
+  });
+});
+
+test("photo model: Claude's answers are marked as Claude's; the state tells the page where the model stands", opts, async () => {
+  const { s, db, sql } = await kit();
+  await withWorker(async () => {
+    const { id, c } = await newCase("phase_a", 1);
+    const [cl] = await s.claimSlice(id);
+    assert.equal(await s.writeName(cl, named), true);
+    assert.equal((await rows(id))[0].namedBy, "claude");
+    const st = await s.photoState(c);
+    const body = st.body as { photos: { namedBy: string | null }[]; model: { state: string; fallback: string } | null };
+    assert.equal(body.photos[0].namedBy, "claude");
+    assert.deepEqual(body.model, { state: "idle", fallback: "off" });
+    await db.execute(sql`UPDATE organizations SET photo_fallback = 'ask' WHERE id = ${c.orgId}`);
+    assert.equal(((await s.photoState(c)).body as { model: { fallback: string } }).model.fallback, "ask");
+  });
+});

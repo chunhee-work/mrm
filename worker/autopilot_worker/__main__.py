@@ -14,7 +14,7 @@ from .config import Config, account_for
 from .case_lines import took
 from .pipeline import Driver
 from .loop import _at, housekeeping, run_job, tick, tick_error_line
-from .photos import (ModelError, apply_name_rules, ensure_weights, names_for_photos, parse_predict_stdout, predict_command,
+from .photos import (ModelError, apply_name_rules, ensure_weights, model_revision, names_for_photos, parse_predict_stdout, predict_command,
                      load_rules, predict_env, predict_slot, predict_timeout)
 from .store import PgRepo
 
@@ -417,7 +417,7 @@ def _namer_factory(cfg: Config):
             preds = parse_predict_stdout(proc.stdout)
         except ValueError as e:  # a garbled line: fall back to Claude now, not three more full runs
             raise ModelError("predict failed") from e
-        return names_for_photos(photos, apply_name_rules(preds, vehicle))
+        return names_for_photos(photos, apply_name_rules(preds, vehicle), model_revision(cfg.model_dir))
 
     return namer
 
