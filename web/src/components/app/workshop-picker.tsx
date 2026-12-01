@@ -15,14 +15,14 @@ export default function WorkshopPicker({ workshops, value, onChange, disabled = 
   return (
     <div role="radiogroup" aria-label={t("pf.caseWs")} className={`flex gap-2 ${stack ? "flex-col" : "flex-wrap"}`} data-testid={testid}
       onKeyDown={(e) => {
-        // a radio group: one Tab stop, the arrow keys move to and pick the next or previous workshop
+        // one Tab stop; the arrow keys only move between the workshops, Space or Enter picks one (on a case line a pick is
+        // saved at once, so moving must never save)
         const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
         if (!step || disabled) return;
         e.preventDefault();
-        const at = workshops.findIndex((w) => w.slot === value);
-        const next = workshops[((at < 0 ? (step > 0 ? -1 : 0) : at) + step + workshops.length) % workshops.length];
-        onChange(next.slot);
-        (e.currentTarget.querySelector(`[data-slot="${next.slot}"]`) as HTMLElement | null)?.focus();
+        const btns = Array.from(e.currentTarget.querySelectorAll<HTMLElement>("[role=radio]"));
+        const at = btns.indexOf(document.activeElement as HTMLElement);
+        btns[((at < 0 ? 0 : at) + step + btns.length) % btns.length]?.focus();
       }}>
       {workshops.map((w, i) => {
         const on = w.slot === value;
