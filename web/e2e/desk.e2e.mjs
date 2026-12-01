@@ -34,7 +34,8 @@ const step = async (name, fn) => { try { await fn(); ok++; console.log(`  ok  ${
 const file = (p) => path.join(STORE, p.replace(/[\\/]/g, "__"));
 
 // ---- account (sign up through the app, verify the e-mail in the database, sign in in the browser) ----
-const origin = { Origin: BASE, "Content-Type": "application/json" };
+// the dummy token passes only when the server runs Cloudflare's test keys (or no check at all): see DECISIONS "Turnstile"
+const origin = { Origin: BASE, "Content-Type": "application/json", "x-captcha-response": "XXXX.DUMMY.TOKEN.XXXX" };
 let r = await fetch(`${BASE}/api/auth/sign-up/email`, { method: "POST", headers: origin, body: JSON.stringify({ email, password, name: "E2E Tester" }) });
 assert.ok(r.ok, `sign-up ${r.status}`);
 await db.query(`UPDATE "user" SET email_verified = true WHERE email = $1`, [email]);
@@ -69,7 +70,7 @@ let F = null; // made by its own step: a case where the naming call failed on tw
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1 });
 const page = await ctx.newPage();
-const si = await ctx.request.post(`${BASE}/api/auth/sign-in/email`, { data: { email, password }, headers: { Origin: BASE } });
+const si = await ctx.request.post(`${BASE}/api/auth/sign-in/email`, { data: { email, password }, headers: { Origin: BASE, "x-captcha-response": "XXXX.DUMMY.TOKEN.XXXX" } });
 assert.ok(si.ok(), `sign-in ${si.status()}`);
 const shot = async (name) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); };
 const doneBtn = () => page.getByRole("button", { name: /^(完成|Done|Selesai)\b|Done E2E|完成 E2E/ }).last();

@@ -24,17 +24,17 @@ export type WidgetFailure = "load" | "timeout" | "setup" | "clock";
 
 /**
  * What a widget error means for the press (Turnstile's published codes). A challenge that failed, timed out, sent a bad
- * parameter or found a stale cache (300xxx, 600xxx, 102xxx-104xxx and 106xxx, 110600, 110620, 200010) can pass on a
- * retry: "timeout" (the page says try again). A key, domain, action or API-use problem (105xxx, 110000-110499, 400xxx)
- * is ours: "setup" (the page says the check could not load). A device clock that is off (200100): "clock" (the page says so). Everything else (its frame not
- * loading 200500, an unsupported browser 110500/110510, no code) will not pass here by retrying: "load" (the page names the
- * host to unblock; log-in lets the server decide).
+ * parameter, failed to start or found a stale cache (300xxx, 600xxx, 100xxx, 102xxx-104xxx, 106xxx, 110600, 110620,
+ * 200010) can pass on a retry: "timeout" (the page says try again). A key, domain, action or API-use problem (105xxx,
+ * 110000-110499, 400xxx) or a browser that cannot run it (110500, 110510): "setup" (the page says the check could not
+ * load, without blaming the network). A device clock that is off (200100): "clock" (the page says so). Everything else
+ * (its frame not loading 200500, no code): "load" (the server is asked with "unavailable"; the page names the host).
  */
 export function widgetFailure(code: unknown): WidgetFailure {
   const c = String(code ?? "");
-  if (/^(10[2346]\d{3}|[36]\d{5})$/.test(c) || ["110600", "110620", "200010"].includes(c)) return "timeout";
+  if (/^(10[02346]\d{3}|[36]\d{5})$/.test(c) || ["110600", "110620", "200010"].includes(c)) return "timeout";
   if (c === "200100") return "clock";
-  if (/^(105\d{3}|110[0-4]\d\d|400\d{3})$/.test(c)) return "setup";
+  if (/^(105\d{3}|110[0-4]\d\d|400\d{3})$/.test(c) || c === "110500" || c === "110510") return "setup";
   return "load";
 }
 

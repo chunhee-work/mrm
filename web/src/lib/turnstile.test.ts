@@ -98,7 +98,7 @@ test("network error, 5xx, a body that is not JSON: Cloudflare cannot be reached"
   assert.equal(await siteverify("t", "login", "s", false, REAL, cf(null, { text: true }).f), "down");
 });
 
-test("a 4xx never opens log-in: a token's fault fails the check, anything else is a configuration error; 408 and 429 are not reaching it", async () => {
+test("a 4xx never opens log-in: a token's fault fails the check, anything else is a configuration error; 408 is not reaching it; 429 is 'limited'", async () => {
   forgetOutage();
   assert.equal(await siteverify("t", "login", "s", false, REAL, cf({ success: false, "error-codes": ["invalid-input-secret"] }, { status: 401 }).f), "config");
   assert.equal(await siteverify("t", "login", "s", false, REAL, cf({ success: false, "error-codes": ["bad-request"] }, { status: 400 }).f), "config", "a refused call is ours to fix");
@@ -108,7 +108,7 @@ test("a 4xx never opens log-in: a token's fault fails the check, anything else i
   forgetOutage();
   assert.equal(await siteverify("t", "login", "s", false, REAL, cf(null, { status: 403, text: true }).f), "config", "an edge's error page never opens log-in");
   forgetOutage();
-  assert.equal(await siteverify("t", "login", "s", false, REAL, cf({ success: false }, { status: 429 }).f), "down", "rate-limited by Cloudflare");
+  assert.equal(await siteverify("t", "login", "s", false, REAL, cf({ success: false }, { status: 429 }).f), "limited", "rate-limited by Cloudflare");
   forgetOutage();
 });
 
@@ -156,7 +156,7 @@ test("any answer from Cloudflare (a 429, a 4xx) breaks a run of misses: miss, 42
   const down = cf(null, { throws: true });
   const up = cf(ok("signup"));
   assert.equal(await siteverify("t", "signup", "s", false, REAL, down.f), "down");
-  assert.equal(await siteverify("t", "signup", "s", false, REAL, cf({}, { status: 429 }).f), "down");
+  assert.equal(await siteverify("t", "signup", "s", false, REAL, cf({}, { status: 429 }).f), "limited");
   assert.equal(await siteverify("t", "signup", "s", false, REAL, down.f), "down");
   assert.equal(await siteverify("t", "signup", "s", false, REAL, up.f), "pass", "not remembered as an outage");
   forgetOutage();
@@ -225,7 +225,9 @@ test("the pages' policy lets Turnstile's script, frame and calls in, and nothing
 
 test("a widget error that a retry can fix asks for a retry; one it cannot fix says the check could not load", () => {
   assert.equal(widgetFailure(undefined), "load");
-  for (const c of ["200500", "110500", "110510"]) assert.equal(widgetFailure(c), "load", c);
+  for (const c of ["200500", undefined]) assert.equal(widgetFailure(c), "load", String(c));
+  for (const c of ["110500", "110510"]) assert.equal(widgetFailure(c), "setup", c);
+  assert.equal(widgetFailure("100001"), "timeout", "a start-up hiccup can pass on a retry");
   for (const c of ["110100", "110110", "110200", "110420", "400020", "105001"]) assert.equal(widgetFailure(c), "setup", c);
   assert.equal(widgetFailure("200100"), "clock");
   for (const c of ["300010", "300030", "600010", "102001", "104001", "106010", "110600", "110620", "200010"]) assert.equal(widgetFailure(c), "timeout", c);
@@ -236,4 +238,12 @@ test("the log-in page recognises the smoke account by its hash only (any case, s
   assert.equal(await isSmokeAddress(`  ${SMOKE_EMAIL.toUpperCase()} `), true);
   assert.equal(await isSmokeAddress("smoke-tester@autoclaim.invalid.evil"), false);
   assert.equal(await isSmokeAddress("someone@example.com"), false);
+});
+
+test("Cloudflare limiting us (429): log-in is refused too, never let through on the outage budgets", async () => {
+  forgetOutage();
+  let alerts = 0;
+  const r = await turnstileGate({ path: "/sign-in/email", body: { email: "a@b.c" }, headers: headers("junk") }, { env: REAL, fetchImpl: cf({}, { status: 429 }).f, background: () => { alerts++; } });
+  assert.deepEqual([r?.status, r?.code], ["FORBIDDEN", "CAPTCHA_UNAVAILABLE"]);
+  assert.equal(alerts, 1);
 });

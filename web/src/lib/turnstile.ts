@@ -27,7 +27,7 @@ const internal = new AsyncLocalStorage<true>();
 export const internalAuthCall = <T>(fn: () => Promise<T>): Promise<T> => internal.run(true, fn);
 export const isInternalAuthCall = () => internal.getStore() === true;
 
-type Outcome = "pass" | "fail" | "down" | "config";
+type Outcome = "pass" | "fail" | "down" | "config" | "limited";
 
 // "Cloudflare cannot be reached", remembered per server instance after 2 failures in a row, for 30 s; after that the next
 // request asks again (the probe). Only a speed-up: whether a request is let in is decided by the shared budgets below.
@@ -65,7 +65,7 @@ export async function siteverify(
       signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
     });
     outage.fails = 0; // Cloudflare answered (whatever it said): two misses in a row means two with no answer at all
-    if (r.status === 429) return "down"; // rate-limited: this request only; never remembered (junk tokens must not switch the check off for 30 s)
+    if (r.status === 429) return "limited"; // Cloudflare is up but limiting us: refused, never let through (junk tokens must not switch the check off)
     if (r.status >= 500 || r.status === 408) throw new Error(`siteverify ${r.status}`);
     if (r.ok) {
       const j: unknown = await r.json();
@@ -163,7 +163,13 @@ export async function turnstileGate(
     deps.background(alertOwner("config", env));
     return CONFIG;
   }
-  // Cloudflare cannot be reached: sign-up and reset wait for it; log-in goes on within two shared budgets
+  // Cloudflare cannot be reached: sign-up and reset wait for it; log-in goes on within two shared budgets. Rate-limited
+  // (429): everyone waits, log-in too, so a flood of junk tokens can never open log-in.
+  if (out === "limited") {
+    console.error(`turnstile limited: ${action} refused (429)`);
+    deps.background(alertOwner("down", env));
+    return UNAVAILABLE;
+  }
   if (action !== "login") {
     console.error(`turnstile unreachable: ${action} refused`);
     deps.background(alertOwner("down", env));
