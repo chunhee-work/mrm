@@ -38,8 +38,17 @@ export type CaseRow = {
 
 const REFRESH_MS = 20_000;
 const squash = (s: string) => s.replace(/\s+/g, "").toLowerCase();
-// vehicle no. · vehicle · insurer · workshop · received · status · the arrow
-const COLS = "lg:grid lg:grid-cols-[150px_minmax(0,1.5fr)_minmax(0,1.6fr)_minmax(0,1.6fr)_132px_minmax(110px,0.6fr)_36px_12px] lg:items-center lg:gap-x-6";
+// vehicle no. · vehicle · insurer · workshop · received · status · [the bin] · the arrow.
+// The status column is as wide as its words (a closed list only says "Done") and the bin column is there only when a line has the bin,
+// so the table never ends in an empty strip on the right (owner 2026-12-01): the room goes to vehicle, insurer and workshop.
+// Whole class strings, so Tailwind sees each one.
+const GRID = "lg:grid lg:items-center lg:gap-x-6";
+const COLS_SET = {
+  wideBin: `${GRID} lg:grid-cols-[150px_minmax(0,1.4fr)_minmax(0,1.5fr)_minmax(0,1.5fr)_150px_minmax(190px,1.1fr)_36px_12px]`,
+  wide: `${GRID} lg:grid-cols-[150px_minmax(0,1.4fr)_minmax(0,1.5fr)_minmax(0,1.5fr)_150px_minmax(190px,1.1fr)_12px]`,
+  doneBin: `${GRID} lg:grid-cols-[150px_minmax(0,1.5fr)_minmax(0,1.6fr)_minmax(0,1.6fr)_150px_96px_36px_12px]`,
+  done: `${GRID} lg:grid-cols-[150px_minmax(0,1.5fr)_minmax(0,1.6fr)_minmax(0,1.6fr)_150px_96px_12px]`,
+} as const;
 
 /**
  * The cases behind one row of the home page's count (or behind a search), as a plain table: one case per line, the whole line
@@ -68,6 +77,8 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
 
   const needle = squash(q);
   const shown = mine.filter((r) => !needle || squash(r.plate || r.firstFile || "").includes(needle)); // the plate, or the file name a line shows while it has none
+  const bin = shown.some((r) => r.canDelete);
+  const COLS = COLS_SET[`${shown.every((r) => bucketOf(r) === "closed") ? "done" : "wide"}${bin ? "Bin" : ""}`];
   const title = !view ? (q.trim() ? t("list.found", { q: q.trim() }) : t("list.all"))
     : view === "all" ? t("list.all") : view === "open" ? t("tray.open") : view === "closed" ? t("tray.closed") : t(`tray.b.${view}`);
 
@@ -127,7 +138,7 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
       ) : (
         <div className="sheet mt-5 overflow-hidden rounded-[28px] bg-panel" data-testid="case-table">
           <div aria-hidden="true" className={`hidden border-b border-hair bg-band px-7 pb-3 pt-5 text-[13px] font-semibold leading-none text-mute ${COLS}`}>
-            <span>{t("list.col.plate")}</span><span>{t("list.col.car")}</span><span>{t("list.col.insurer")}</span><span>{t("pf.caseWs")}</span><span>{t("list.col.when")}</span><span>{t("list.col.status")}</span><span /><span />
+            <span>{t("list.col.plate")}</span><span>{t("list.col.car")}</span><span>{t("list.col.insurer")}</span><span>{t("pf.caseWs")}</span><span>{t("list.col.when")}</span><span>{t("list.col.status")}</span>{bin && <span />}<span />
           </div>
           <ul>
             {shown.map((r) => {
@@ -140,12 +151,12 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
                     {/* an open case opens in its line on the Cases page (everything stays on the first page); a closed one has its record page */}
                     <Link href={r.status === "done" ? `/cases/${r.id}?view=closed` : `/dashboard?open=${encodeURIComponent(r.id)}`} className={plateCls}>{plate}</Link>
                     {/* a phone: the status ends the first line; a wide screen: it is the fifth column */}
-                    <span className="flex min-w-0 shrink-0 items-center gap-2 text-[14px] leading-none text-fg max-lg:max-w-[62%] lg:order-5 lg:shrink">{status(r)}</span>
+                    <span className="flex min-w-0 shrink-0 items-center gap-2 text-[14px] leading-none text-fg max-lg:max-w-[62%] lg:order-5 lg:shrink lg:leading-snug lg:[&>span]:whitespace-normal">{status(r)}</span>
                     <span className="hidden min-w-0 py-1 text-[15px] leading-snug text-fg [overflow-wrap:anywhere] lg:block">{r.carModel || "–"}</span>
                     <span className="hidden min-w-0 py-1 text-[15px] leading-snug text-fg [overflow-wrap:anywhere] lg:block">{r.insurer || "–"}</span>
                     <span className="hidden min-w-0 py-1 text-[15px] leading-snug text-fg [overflow-wrap:anywhere] lg:block" title={r.workshop ?? undefined} data-testid="row-ws">{r.workshop || "–"}</span>
                     <span className="hidden text-[14px] text-mute lg:block" suppressHydrationWarning>{when}</span>
-                    <Chevron className="hidden -rotate-90 text-mute lg:order-7 lg:col-start-8 lg:block" />
+                    <Chevron className={`hidden -rotate-90 text-mute lg:order-7 lg:block ${bin ? "lg:col-start-8" : "lg:col-start-7"}`} />
                     {r.canDelete && (
                       <button type="button" aria-label={t("del.aria", { plate: label(r) || t("dash.noPlate") })} title={t("del.btn")} data-testid="del-open" onClick={() => setAsk(r)}
                         className="relative z-10 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-mute transition-colors hover:bg-panel hover:text-fg lg:order-6 lg:col-start-7 lg:mr-0 lg:h-9 lg:w-9">
