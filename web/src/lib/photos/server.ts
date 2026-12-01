@@ -95,10 +95,16 @@ export async function finalizeNaming(c: CaseRow): Promise<CaseRow | null> {
     .filter((ch) => !byModel.has(ch.id));
   const model = new Map(rows.map((r) => [r.id, r.modelName]));
   for (const ch of changes) {
-    await db.execute(sql`
+    const u = await db.execute(sql`
       UPDATE case_photos SET model_name = ${ch.modelName}, confidence = ${ch.confidence == null ? null : ch.confidence.toFixed(4)}
-      WHERE id = ${ch.id} AND case_id = ${c.id} AND final_name IS NULL AND named_by IS DISTINCT FROM 'dinov2'`); // the model may have just written its own
-    model.set(ch.id, ch.modelName);
+      WHERE id = ${ch.id} AND case_id = ${c.id} AND final_name IS NULL AND named_by IS DISTINCT FROM 'dinov2'
+      RETURNING id`); // the model may have just written its own
+    // the order below follows the names stored: a row the model wrote meanwhile keeps the model's name, read again
+    if (((u as unknown as { rows?: unknown[] }).rows ?? []).length) model.set(ch.id, ch.modelName);
+    else {
+      const now = await db.execute(sql`SELECT model_name FROM case_photos WHERE id = ${ch.id} AND case_id = ${c.id}`);
+      model.set(ch.id, ((now as unknown as { rows?: { model_name: string | null }[] }).rows ?? [])[0]?.model_name ?? null);
+    }
   }
   const shown = rows.map((r) => ({ id: r.id, name: r.finalName ?? model.get(r.id) ?? null }));
   const next = arrangeOpening(shown);

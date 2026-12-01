@@ -10,6 +10,12 @@ import { fallbackOf, modelState, photoWorkerOn, type Fallback, type ModelJob, ty
 
 const rowsOf = <T>(r: unknown) => ((r as { rows?: T[] }).rows ?? []) as T[];
 
+/** The case is not done yet (完成 not pressed, not past Phase B): its photo names may still change. */
+async function caseOpen(caseId: string): Promise<boolean> {
+  const r = await db.execute(sql`SELECT 1 FROM cases WHERE id = ${caseId} AND deleted_at IS NULL AND photos_done_at IS NULL AND status NOT IN ('checking', 'done')`);
+  return rowsOf(r).length > 0;
+}
+
 /** A photo that waits for a name: never named, or a naming call gave up on it (a photo the adjuster named needs nothing). */
 const WAITING = sql`final_name IS NULL AND name_state IN ('pending', 'running', 'failed')`;
 export const NOT_AVAILABLE = "Photo model not available";
@@ -46,6 +52,7 @@ export async function queuePhotoModel(caseId: string, o: { claudeNames?: boolean
  * note, unless it is stuck: then a fresh job takes its place.
  */
 export async function retryPhotoModel(caseId: string): Promise<boolean> {
+  if (!(await caseOpen(caseId))) return false; // a stale tab after 完成: the names are frozen, nothing is reset
   await db.execute(sql`
     UPDATE case_photos SET name_state = 'pending', name_error = NULL, claimed_at = NULL
     WHERE case_id = ${caseId} AND final_name IS NULL
@@ -72,6 +79,7 @@ export async function retryPhotoModel(caseId: string): Promise<boolean> {
  * moment (store.py), so a job that was stuck running cannot replace Claude's names later.
  */
 export async function chooseClaude(caseId: string): Promise<void> {
+  if (!(await caseOpen(caseId))) return;
   // a running job is left to its worker (one job per case at a time); its writes are blocked (store.py), and the case does not go back
   // to "naming" for it (photoModelStatus: a job older than the choice is not the model naming)
   // the choice first: from then on nothing queues the model (queuePhotoModel, the worker's enqueue), so no job slips in between
