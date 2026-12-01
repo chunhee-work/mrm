@@ -34,3 +34,22 @@ export async function slotToStore(orgId: string, asked: number | undefined): Pro
   const ws = await orgWorkshops(orgId);
   return ws.some((w) => w.slot === asked) ? asked : "unknown";
 }
+
+/**
+ * The workshop row a new case starts with (owner 2026-12-01: "when they first upload they need to confirm the workshop, no
+ * auto proceed"). `confirm`: the user picked the workshop in the upload box and pressed "Confirm workshop & upload", so the
+ * row is written confirmed and the case never asks again (the worker may make it in Merimen as soon as it is read).
+ * With fewer than two workshops nothing is asked, as before. null = no row (workshop 1, nothing confirmed); "unknown" = refused.
+ */
+export async function newCaseWorkshop(orgId: string, asked: number | undefined, confirm: boolean | undefined):
+  Promise<{ slot: number; confirmedAt: Date | null; name: string } | null | "unknown"> {
+  if (confirm) {
+    const ws = await orgWorkshops(orgId);
+    if (ws.length >= 2) {
+      const w = ws.find((x) => x.slot === (asked ?? 1));
+      return w ? { slot: w.slot, confirmedAt: new Date(), name: w.name } : "unknown";
+    }
+  }
+  const slot = await slotToStore(orgId, asked);
+  return slot === "unknown" ? "unknown" : slot ? { slot, confirmedAt: null, name: "" } : null;
+}

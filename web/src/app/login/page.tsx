@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
+import { useTurnstile } from "@/components/auth/turnstile";
+import { CAPTCHA_HEADER, UNAVAILABLE_TOKEN, isSmokeAddress } from "@/lib/turnstile-actions";
 import { authClient } from "@/lib/auth-client";
 import { authProblem, badAddress } from "@/lib/auth-problem";
 import { safeNext } from "@/lib/next-path";
@@ -7,10 +9,11 @@ import { useT } from "@/components/lang-provider";
 import PasswordField from "@/components/auth/password-field";
 import { Field, FieldError, IconTick, SheetBody, SheetFoot, Spinner, SubmitButton, TextLink, Title } from "@/components/auth/parts";
 
-type Problem = null | "email" | "password" | "bad" | "unverified" | "offline" | "tooMany" | "failed";
+type Problem = null | "email" | "password" | "bad" | "unverified" | "offline" | "tooMany" | "failed" | "checkFailed" | "checkDown" | "checkBlocked" | "checkClock" | "checkBrowser";
 
 export default function Login() {
   const { t, lang } = useT();
+  const check = useTurnstile("login");
   const [problem, setProblem] = useState<Problem>(null);
   const [busy, setBusy] = useState(false);
   const [email, setEmail] = useState(""); // the address of the last attempt, for "send again"
@@ -35,16 +38,30 @@ export default function Login() {
     if (!mail || !emailEl.validity.valid) { setProblem("email"); emailEl.focus(); return; }
     if (!password) { setProblem("password"); (form.elements.namedItem("password") as HTMLInputElement).focus(); return; }
     setBusy(true); setProblem(null); setResend("idle"); setEmail(mail); setLinkOld(false);
+    // the bot check: a token, or (no token from the widget) "unavailable". The server still asks Cloudflare, so this lets
+    // log-in go on only while Cloudflare itself cannot be reached (its fail-open budgets); otherwise it is refused as usual.
+    // the smoke account skips the check on the server (plan point 8), so its log-in does not wait for a token either
+    const got = (await isSmokeAddress(mail)) ? { headers: {} } : await check.getToken();
+    if ("fail" in got && got.fail === "browser") { setProblem("checkBrowser"); setBusy(false); return; } // this browser cannot run the check at all
+    if ("fail" in got && got.fail === "clock") { setProblem("checkClock"); setBusy(false); return; } // a wrong device clock: no retry helps until it is fixed
+    if ("fail" in got && got.fail === "setup") { setProblem("checkDown"); setBusy(false); return; } // our widget setup: Cloudflare would refuse "unavailable" too
+    const blocked = "fail" in got && got.fail === "load"; // the widget could not load here (as opposed to a challenge that did not pass)
+    const headers = "fail" in got ? { [CAPTCHA_HEADER]: UNAVAILABLE_TOKEN } : got.headers;
     try {
-      const { error } = await authClient.signIn.email({ email: mail, password });
+      const { error } = await authClient.signIn.email({ email: mail, password, fetchOptions: { headers } });
       if (!error) { window.location.href = safeNext(new URLSearchParams(window.location.search).get("next")) ?? "/dashboard"; return; } // stay busy while the page loads
       // by the server's own reason, not the status number: a refused request is also a 403, and a server fault is not a wrong password
       // (hard test: a right password sent too often was called wrong)
       const why = authProblem(error);
-      setProblem(why === "unverified" || why === "tooMany" || why === "offline" ? why : why === "badLogin" || why === "passwordLong" ? "bad" : "failed");
+      setProblem(
+        why === "unverified" || why === "tooMany" || why === "offline" || why === "checkDown" ? why
+          : why === "checkFailed" ? (blocked ? "checkBlocked" : "checkFailed") // Cloudflare is up, only this browser cannot reach it
+          : why === "badLogin" || why === "passwordLong" ? "bad" : "failed",
+      );
     } catch {
       setProblem("offline");
     }
+    check.reset(); // a token works once
     setBusy(false);
   }
 
@@ -88,6 +105,9 @@ export default function Login() {
         {problem === "offline" && <div className="mb-4"><FieldError>{t("login.offline")}</FieldError></div>}
         {problem === "tooMany" && <div className="mb-4"><FieldError>{t("auth.tooMany")}</FieldError></div>}
         {problem === "failed" && <div className="mb-4"><FieldError>{t("w.err")}</FieldError></div>}
+        {(problem === "checkFailed" || problem === "checkDown" || problem === "checkBlocked" || problem === "checkClock" || problem === "checkBrowser") && (
+          <div className="mb-4"><FieldError>{t(problem === "checkFailed" ? "auth.checkFailed" : problem === "checkDown" ? "auth.checkDown" : problem === "checkClock" ? "auth.checkClock" : problem === "checkBrowser" ? "auth.checkBrowser" : "auth.checkBlocked")}</FieldError></div>
+        )}
         {problem === "unverified" && (
           <div className="mb-4">
             <FieldError>{t("login.unverified")}</FieldError>
@@ -110,6 +130,7 @@ export default function Login() {
           </div>
         )}
 
+        {check.slot}
         <SubmitButton busy={busy}>{t("login.submit")}</SubmitButton>
       </form>
       <SheetFoot>

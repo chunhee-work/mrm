@@ -5,21 +5,32 @@ import { useT } from "@/components/lang-provider";
 export type WorkshopOpt = { slot: number; name: string };
 
 /** Which of the account's workshops a case belongs to. Shown only when there are two or more. */
-export default function WorkshopPicker({ workshops, value, onChange, disabled = false, testid = "ws-picker", always = false }: {
+export default function WorkshopPicker({ workshops, value, onChange, disabled = false, testid = "ws-picker", always = false, stack = false, look = "chip" }: {
   workshops: WorkshopOpt[]; value: number; onChange: (slot: number) => void; disabled?: boolean; testid?: string; always?: boolean;
+  /** the options one under the other (the wide upload box's middle column) */ stack?: boolean;
+  /** chip: filled black when picked; radio: a card with a round marker, picked = a heavier border (the wide upload box) */ look?: "chip" | "radio";
 }) {
   const { t } = useT();
   if (workshops.length < 2 && !always) return null;
   return (
-    <div role="radiogroup" aria-label={t("pf.caseWs")} className="flex flex-wrap gap-2" data-testid={testid}>
+    <div role="radiogroup" aria-label={t("pf.caseWs")} className={stack ? "flex flex-col gap-2" : look === "radio" ? "grid grid-cols-1 gap-2 sm:grid-cols-2" : "flex flex-wrap gap-2"} data-testid={testid}>
       {workshops.map((w) => {
         const on = w.slot === value;
         return (
           <button key={w.slot} type="button" role="radio" aria-checked={on} disabled={disabled} onClick={() => { if (!on) onChange(w.slot); }}
             data-slot={w.slot}
-            className={`min-h-[44px] max-w-full rounded-[18px] border px-4 py-2 text-left text-[15px] leading-snug transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60 ${on ? "border-ice bg-ice text-onice" : "border-hair2 bg-panel text-fg hover:border-fg"}`}>
-            <span className="note block opacity-70">{t("pf.wsN", { n: String(w.slot) })}</span>
-            <span className="block [overflow-wrap:anywhere]">{w.name}</span>
+            className={look === "chip"
+              ? `min-h-[44px] max-w-full rounded-[18px] border px-4 py-2 text-left text-[15px] leading-snug transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60 ${on ? "border-ice bg-ice text-onice" : "border-hair2 bg-panel text-fg enabled:hover:border-fg"}`
+              : `flex min-h-[44px] max-w-full items-center gap-3 rounded-[12px] border bg-panel px-3.5 py-2 text-left text-[15px] leading-snug text-fg transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60 ${on ? "border-fg shadow-[inset_0_0_0_1px_rgb(var(--c-fg))]" : "border-hair2 enabled:hover:border-mute"}`}>
+            {look !== "chip" && (
+              <span aria-hidden="true" className={`flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] ${on ? "border-fg" : "border-hair2"}`}>
+                {on && <span className="h-[9px] w-[9px] rounded-full bg-fg" />}
+              </span>
+            )}
+            <span className="min-w-0">
+              <span className={`note block ${look === "chip" ? "opacity-70" : "text-mute"}`}>{t("pf.wsN", { n: String(w.slot) })}</span>
+              <span className={`block [overflow-wrap:anywhere] ${look !== "chip" && on ? "font-medium" : ""}`}>{w.name}</span>
+            </span>
           </button>
         );
       })}

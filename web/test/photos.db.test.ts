@@ -4,6 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, existsSync } from "node:fs";
+for (const k of ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET"]) delete process.env[k]; // the stubbed Vercel store only
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -481,16 +482,16 @@ test("import: photos that come in with the case after 完成 take the tick away 
   await s.photoState(await caseNow(orgId, id)); // the opening order is applied once
   assert.equal((await s.setDone(await caseNow(orgId, id), true)).status, 200);
   assert.notEqual((await caseNow(orgId, id)).photosArrangedAt, null);
-  // the blob store is a map for this test: import-files reads the uploaded case files with @vercel/blob get()
+  // the blob store is a map for this test: import-files reads the uploaded case files with get() of @/lib/store
   const sharp = (await import("sharp")).default;
   const jpeg = await sharp({ create: { width: 40, height: 30, channels: 3, background: { r: 200, g: 20, b: 20 } } }).jpeg().toBuffer();
   const url = `https://blob.test/${orgId}/batch/${id}/late.jpg`;
   await db.insert(schema.caseFiles).values({ caseId: id, kind: "photo", blobUrl: url, originalName: "late.jpg", size: jpeg.length });
   const Module = (await import("node:module")).default as unknown as { _load: (r: string, ...a: unknown[]) => unknown };
   const real = Module._load;
-  const blob = require("@vercel/blob") as Record<string, unknown>;
+  const blob = require("../src/lib/store") as Record<string, unknown>;
   const stub = { ...blob, get: async (u: string) => (u === url ? { statusCode: 200, stream: new Response(jpeg).body, blob: { contentType: "image/jpeg" } } : null) };
-  Module._load = function (r: string, ...a: unknown[]) { return r === "@vercel/blob" ? stub : real.call(this, r, ...a); };
+  Module._load = function (r: string, ...a: unknown[]) { return r === "@/lib/store" ? stub : real.call(this, r, ...a); };
   try {
     const { importCasePhotos } = await import("../src/lib/photos/import-files");
     assert.equal((await importCasePhotos(id, orgId)).added, 1);

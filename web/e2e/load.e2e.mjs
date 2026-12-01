@@ -24,7 +24,7 @@ await db.connect();
 const ip = (i) => `10.77.${Math.floor(i / 250)}.${(i % 250) + 1}`; // each user from an address of their own
 const users = Array.from({ length: N }, (_, i) => ({ i, email: `load-${stamp}-${i}@example.test`, cookie: "", orgId: "", cases: {} }));
 const head = (u, extra = {}) => ({ Origin: BASE, "x-forwarded-for": ip(u.i), ...(u.cookie ? { Cookie: u.cookie } : {}), ...extra });
-const json = { "Content-Type": "application/json" };
+const json = { "Content-Type": "application/json", "x-captcha-response": "XXXX.DUMMY.TOKEN.XXXX" }; // passes under Cloudflare's test keys or no check
 
 const times = {}; // label -> ms of every request
 const bad = []; // anything that must not happen

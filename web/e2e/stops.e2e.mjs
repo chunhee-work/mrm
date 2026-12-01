@@ -19,7 +19,8 @@ const email = `stop-${stamp}@example.test`, password = "stop-password-123";
 const db = new Client({ connectionString: process.env.DATABASE_URL });
 await db.connect();
 
-const origin = { Origin: BASE, "Content-Type": "application/json" };
+// the dummy token passes only when the server runs Cloudflare's test keys (or no check at all): see DECISIONS "Turnstile"
+const origin = { Origin: BASE, "Content-Type": "application/json", "x-captcha-response": "XXXX.DUMMY.TOKEN.XXXX" };
 const su = await fetch(`${BASE}/api/auth/sign-up/email`, { method: "POST", headers: origin, body: JSON.stringify({ email, password, name: "Stop Tester" }) });
 if (!su.ok) throw new Error(`sign-up ${su.status}`);
 await db.query(`UPDATE "user" SET email_verified = true WHERE email = $1`, [email]);
@@ -61,7 +62,7 @@ async function ctxFor(view, lang) {
   const ctx = await browser.newContext({ viewport: view, deviceScaleFactor: SHOTS ? 2 : 1, ...(view.width < 500 ? { isMobile: true, hasTouch: true } : {}) });
   await ctx.addCookies([{ name: "lang", value: lang, url: BASE }]);
   if (!signed) { // one sign-in for the whole run (sign-ins are limited per address)
-    const si = await ctx.request.post(`${BASE}/api/auth/sign-in/email`, { data: { email, password }, headers: { Origin: BASE } });
+    const si = await ctx.request.post(`${BASE}/api/auth/sign-in/email`, { data: { email, password }, headers: { Origin: BASE, "x-captcha-response": "XXXX.DUMMY.TOKEN.XXXX" } });
     if (!si.ok()) throw new Error(`sign-in ${si.status()}`);
     signed = (await ctx.cookies()).filter((c) => c.name !== "lang");
   } else await ctx.addCookies(signed);

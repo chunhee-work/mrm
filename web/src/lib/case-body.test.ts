@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CaseBody, bodyProblem } from "./case-body";
 
-delete process.env.BLOB_READ_WRITE_TOKEN; // no store is pinned here, whatever this machine has set: the hosts below are made up
+delete process.env.BLOB_READ_WRITE_TOKEN;
+for (const k of ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET", "VERCEL_BLOB_STORE_ID"]) delete process.env[k]; // no store is pinned here, whatever this machine has set: the hosts below are made up
 const ok = (over = {}) => ({ files: [{ kind: "pdf", url: "https://x.blob.vercel-storage.com/org1/b1/a.pdf", name: "a.pdf", size: 10, ...over }] });
 
 test("B05/B06 body: a normal pdf passes; empty or negative size, huge size and bad kind fail the schema", () => {

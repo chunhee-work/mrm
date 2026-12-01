@@ -150,6 +150,7 @@ test("U5: the reader stops loading at the PDF that breaks the limit and never ca
 });
 
 import { loadPdf } from "./read-docs";
+for (const k of ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET", "VERCEL_BLOB_STORE_ID"]) delete process.env[k]; // the made-up Vercel store below, never R2
 test("S-U4: a stored PDF over the limit is refused as too big before it is held in memory, whatever size the case wrote down", async () => {
   const MB = 1024 * 1024;
   const endless = () => { const seen = { pulled: 0, cancelled: false }; return { seen, stream: new ReadableStream<Uint8Array>({ pull(c) { seen.pulled++; c.enqueue(new Uint8Array(MB).fill(32)); }, cancel() { seen.cancelled = true; } }, { highWaterMark: 0 }) }; };

@@ -1,4 +1,4 @@
-import { upload } from "@vercel/blob/client";
+import { upload } from "@/lib/store/client";
 
 /** How long an upload may sit without moving before it is given up (the storage client would otherwise retry in silence for minutes). */
 export const STALL_MS = 45_000;
@@ -40,6 +40,7 @@ export function uploadGuarded(path: string, file: File, onPct: (pct: number) => 
   let last = -1;
   return guarded((signal, touch) => upload(path, file, {
     access: "private", handleUploadUrl: "/api/upload", multipart: file.size > 20e6, abortSignal: signal,
+    onRetry: () => { last = -1; touch(); }, // R2 sends the file again from 0 (at most twice): that is a new start, not a stall
     onUploadProgress: (p) => {
       if (p.percentage > last) { last = p.percentage; touch(); } // only real progress resets the clock
       onPct(p.percentage);

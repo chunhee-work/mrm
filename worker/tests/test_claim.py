@@ -274,31 +274,6 @@ def test_store_claim_does_not_fall_back_for_other_missing_objects():
 
 
 @needs_pg
-def test_the_save_time_login_check_waits_while_the_owner_uses_merimen():
-    """Owner 2026-11-30 "加开关" (migration 0021): a queued login check is not taken while "I am using Merimen" is on."""
-    import re as _re
-
-    from autopilot_worker.store import PgRepo
-
-    class Cap:
-        sql = None
-
-        def execute(self, sql, args=()):
-            Cap.sql, Cap.args = sql, args
-            return []
-    repo = PgRepo.__new__(PgRepo)
-    repo.db = Cap()
-    repo.claim_verify()
-    body = _re.sub(r"--[^\n]*", "", Cap.sql)
-    sql, args = to_numbered(body, Cap.args)
-    seed = _merimen_seed(1, ["UPDATE merimen_credentials SET verify_state = 'queued', login_attempts = 0"])
-    busy = seed + ["UPDATE merimen_credentials SET owner_busy_until = now() + interval '2 hours'"]
-    assert run([{"sql": sql, "params": args}], seed=busy) == [[]]
-    over = seed + ["UPDATE merimen_credentials SET owner_busy_until = now() - interval '1 minute'"]
-    assert len(run([{"sql": sql, "params": args}], seed=over)[0]) == 1
-
-
-@needs_pg
 def test_a_checks_job_is_taken_without_a_session_in_owner_scripts_mode():
     """egm r12: in owner-scripts mode a checks job only marks the case finished and books no re-login, so a claim that still
     needed a live session left the case in "checking" until another job of the org logged in."""

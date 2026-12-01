@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
-import { eq, inArray } from "drizzle-orm";
-import { del, get, put } from "@vercel/blob";
+import { eq, like, or } from "drizzle-orm";
+import { del, get, put } from "@/lib/store";
+import { keyOf } from "@/lib/store/r2";
+import { s3Escape } from "@/lib/store/sigv4";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { getUserOrNull } from "@/lib/session";
@@ -12,7 +14,7 @@ import { CASE_COST, debitCase, enforcing, exempt, refundCase } from "@/lib/payme
 import { creditBalance } from "@/lib/payments/credit";
 import { runPool } from "@/lib/pool";
 import { MAX_FILE_BYTES } from "@/lib/upload-rules";
-import { slotToStore } from "@/lib/ext/workshops";
+import { newCaseWorkshop } from "@/lib/ext/workshops";
 import { ZIP_WHY } from "@/lib/case-text";
 import { ownBlobPath } from "@/lib/blob-url";
 import { writeTogether, type Batch } from "@/lib/db-batch";
@@ -20,7 +22,7 @@ import { noteSplitTry, sweepSplitLeftovers } from "@/lib/split-leftovers";
 
 export const maxDuration = 300; // the zip is opened and stored in this call; the reading of most cases starts later (see below)
 
-const Body = z.object({ url: z.string().url().max(1000), name: z.string().trim().min(1).max(300), size: z.number().int().positive().max(MAX_FILE_BYTES), fallback: z.boolean().optional(), workshop: z.number().int().min(1).max(3).optional() });
+const Body = z.object({ url: z.string().url().max(1000), name: z.string().trim().min(1).max(300), size: z.number().int().positive().max(MAX_FILE_BYTES), fallback: z.boolean().optional(), workshop: z.number().int().min(1).max(3).optional(), workshopConfirmed: z.boolean().optional() });
 
 
 /** The whole stream in one buffer sized from the declared size up front, so the zip is never held twice while it is read. */
@@ -63,14 +65,13 @@ export async function POST(req: Request) {
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid" }, { status: 400 });
   const { url, name, size, fallback } = parsed.data;
-  let slot: Awaited<ReturnType<typeof slotToStore>>;
-  try { slot = await slotToStore(me.orgId, parsed.data.workshop); } // a database failure here answers like the other checks: 500, nothing made
+  let slot: Awaited<ReturnType<typeof newCaseWorkshop>>;
+  try { slot = await newCaseWorkshop(me.orgId, parsed.data.workshop, parsed.data.workshopConfirmed); } // a database failure here answers like the other checks: 500, nothing made
   catch (e) { console.error("split failed reading the workshop", e); return NextResponse.json({ error: "failed", kept: 0 }, { status: 500 }); }
   if (slot === "unknown") return NextResponse.json({ error: "workshop_unknown" }, { status: 400 });
   // https, on our file store, under the caller's own folder (the check every route that takes a file URL shares)
   const path = ownBlobPath(url, me.orgId);
   if (!path || !/\.zip$/i.test(name)) return NextResponse.json({ error: "prefix" }, { status: 400 });
-  const u = new URL(url);
   // Only the caller's own upload may be read and deleted here: `<org>/<batch>/<file>`, and the batch folder is not a case's folder
   // (case files live under `<org>/<case id>/`), so a stored case file can never be passed in and deleted.
   const seg = path.split("/");
@@ -82,7 +83,16 @@ export async function POST(req: Request) {
   try {
     if (caseLike && (await db.select({ id: schema.cases.id }).from(schema.cases).where(eq(schema.cases.id, caseLike.toLowerCase())).limit(1)).length)
       return NextResponse.json({ error: "prefix" }, { status: 400 });
-    if ((await db.select({ id: schema.caseFiles.id }).from(schema.caseFiles).where(inArray(schema.caseFiles.blobUrl, [...new Set([url, `${u.origin}${u.pathname}`, `${u.origin}${path}`, `${u.origin}${encodeURI(path)}`])])).limit(1)).length)
+    // compared by the stored file's key, not the URL text: the store finds a file by its path whatever host or escaping the URL has
+    const key = path.replace(/^\/+/, "");
+    // the folder as stored (escaped, either store's way) and as typed; LIKE wildcards in it are escaped
+    // (and the URL exactly as sent, whatever escaping it uses: the check the route always made)
+    const forms = [...new Set([`/${seg[1]}/${seg[2]}/`, `/${seg[1]}/${s3Escape(seg[2])}/`, `/${seg[1]}/${encodeURIComponent(seg[2])}/`, `/${seg[1]}/${encodeURI(seg[2])}/`])];
+    const esc = (f: string) => f.replace(/[\\%_]/g, (c) => `\\${c}`);
+    // a row stored as a bare path (no host, no leading slash) starts with the folder
+    const near = await db.select({ blobUrl: schema.caseFiles.blobUrl }).from(schema.caseFiles)
+      .where(or(eq(schema.caseFiles.blobUrl, url), ...forms.map((f) => like(schema.caseFiles.blobUrl, `%${esc(f)}%`)), ...forms.map((f) => like(schema.caseFiles.blobUrl, `${esc(f.slice(1))}%`))));
+    if (near.some((f) => { if (f.blobUrl === url) return true; try { return keyOf(f.blobUrl) === key; } catch { return false; } }))
       return NextResponse.json({ error: "prefix" }, { status: 400 });
   } catch (e) { // not yet known to be the caller's own upload, so it is not deleted
     console.error("split failed before reading the zip", e);
@@ -95,7 +105,7 @@ export async function POST(req: Request) {
     const r = await get(url, { access: "private" });
     if (!r || r.statusCode !== 200) return NextResponse.json({ error: "download" }, { status: 502 });
     // the size sent is the zip's key for the lock and the repeat check: it must be the stored file's real size
-    if (r.blob.size !== size) return NextResponse.json({ error: "invalid" }, { status: 400 });
+    if (r.blob.size !== size) { await r.stream.cancel().catch(() => {}); return NextResponse.json({ error: "invalid" }, { status: 400 }); }
     buf = await readAll(r.stream, r.blob.size);
     // a download cut short without an error is a download failure, not a damaged zip: the zip is kept and can be sent again
     if (buf.length !== size) return NextResponse.json({ error: "download" }, { status: 502 });
@@ -112,7 +122,7 @@ export async function POST(req: Request) {
     for (const v of plan) {
       const entries = unzipVehicle(buf, v.prefix);
       if (!entries.some((e) => e.kind === "pdf")) throw new ZipRejected("car_no_pdf", ZIP_WHY.car_no_pdf);
-      if (storeNames(entries).some((n) => `${me.orgId}/${crypto.randomUUID()}/${n}`.length > MAX_BLOB_PATH)) throw new ZipRejected("name_long", ZIP_WHY.name_long);
+      if (storeNames(entries).some((n) => { const p = `${me.orgId}/${crypto.randomUUID()}/${n}`; return p.length > MAX_BLOB_PATH || Buffer.byteLength(p) > 1000; })) throw new ZipRejected("name_long", ZIP_WHY.name_long);
     }
   }
   catch (e) {
@@ -181,7 +191,9 @@ export async function POST(req: Request) {
           db.insert(schema.caseEvents).values({ caseId: id, step: "upload", message: `Received ${rows.length} file(s)` }),
           db.insert(schema.auditLog).values({ orgId: me.orgId, userId: me.user.id, action: "case.create", detail: id }),
           db.insert(schema.auditLog).values({ orgId: me.orgId, userId: me.user.id, action: "case.split", detail: `${id}|${key}${v.prefix}` }),
-          ...(slot ? [db.insert(schema.merimenCaseWorkshop).values({ caseId: id, slot })] : []),
+          ...(slot ? [db.insert(schema.merimenCaseWorkshop).values({ caseId: id, slot: slot.slot, confirmedAt: slot.confirmedAt })] : []),
+          ...(slot?.confirmedAt ? [db.insert(schema.caseEvents).values({ caseId: id, step: "workshop", message: `Workshop confirmed ${slot.slot}: ${slot.name}` }),
+            db.insert(schema.auditLog).values({ orgId: me.orgId, userId: me.user.id, action: "case.workshop_confirm", detail: `${id}|${slot.slot}` })] : []),
         ] as Batch);
       } catch (e) {
         // the batch may have committed although its answer was lost: then the case exists with its files, and the rollback must

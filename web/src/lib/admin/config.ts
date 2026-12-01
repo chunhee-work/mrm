@@ -1,3 +1,4 @@
+import { r2Config } from "@/lib/store/r2";
 // Parsing of the comma-separated env lists that shape /admin numbers (access itself is the secret key, see key.ts). Pure: tests can import it.
 export type EmailList = { emails: string[]; valid: boolean };
 
@@ -22,6 +23,20 @@ export const REQUIRED_CONFIG = [
   "DATABASE_URL", "BETTER_AUTH_SECRET", "ANTHROPIC_API_KEY_APP", "ANTHROPIC_ADMIN_KEY",
   "RESEND_API_KEY", "EMAIL_FROM", "BLOB_READ_WRITE_TOKEN", "ADMIN_SECRET_KEY",
 ] as const;
+const R2_KEYS = ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET"] as const;
 export function missingConfig(env: Record<string, string | undefined> = process.env): string[] {
-  return REQUIRED_CONFIG.filter((k) => !env[k]);
+  // the file store is either Cloudflare R2 (all four R2_* names) or Vercel Blob; a half-set R2 is reported by its missing names
+  const r2Set = R2_KEYS.filter((k) => env[k]?.trim()); // trimmed, as the store reads them
+  const r2Missing: string[] = r2Set.length ? R2_KEYS.filter((k) => !env[k]?.trim()) : [];
+  // the same test the store itself makes (store/r2.ts): a mistyped account id or bucket name does not count as set up
+  const r2Ok = r2Config(env as NodeJS.ProcessEnv) !== null;
+  if (r2Set.length === R2_KEYS.length && !r2Ok) {
+    if (!/^[a-f0-9]{32}$/i.test((env.R2_ACCOUNT_ID ?? "").trim())) r2Missing.push("R2_ACCOUNT_ID");
+    if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test((env.R2_BUCKET ?? "").trim())) r2Missing.push("R2_BUCKET");
+  }
+  const vercelTok = /^vercel_blob_rw_[a-z0-9]+_/i.test((env.BLOB_READ_WRITE_TOKEN ?? "").trim());
+  const storeOk = r2Ok || !!env.BLOB_READ_WRITE_TOKEN?.trim();
+  // R2 without the Vercel token: the old files' URLs are only ours with the Vercel store id (blob-url.ts)
+  if (r2Ok && !vercelTok && !/^[a-z0-9]+$/i.test((env.VERCEL_BLOB_STORE_ID ?? "").trim().replace(/^store_/i, ""))) r2Missing.push("VERCEL_BLOB_STORE_ID");
+  return [...REQUIRED_CONFIG.filter((k) => !env[k]?.trim() && !(k === "BLOB_READ_WRITE_TOKEN" && storeOk)), ...r2Missing];
 }
