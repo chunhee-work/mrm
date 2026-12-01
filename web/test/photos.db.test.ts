@@ -849,3 +849,16 @@ test("photo model: a case Claude named before the model was on gets one model jo
     assert.deepEqual((await modelJobs(id)).map((j) => j.state), ["done"]);
   });
 });
+
+test("photo model: 完成 waits while a live model replaces Claude's names, then goes through", opts, async () => {
+  const { s, db, sql } = await kit();
+  await withWorker(async () => {
+    const { id, c } = await newCase("waiting_user", 2);
+    await db.execute(sql`UPDATE case_photos SET name_state = 'named', model_name = 'Bonnet', confidence = 0.99, named_by = 'claude' WHERE case_id = ${id}`);
+    await db.execute(sql`INSERT INTO jobs (case_id, step, state) VALUES (${id}, 'photo_model', 'running')`);
+    const r = await s.setDone(c, true);
+    assert.deepEqual([r.status, r.body.reason], [409, "naming"]);
+    await db.execute(sql`UPDATE jobs SET state = 'done' WHERE case_id = ${id}`);
+    assert.equal((await s.setDone(c, true)).status, 200);
+  });
+});

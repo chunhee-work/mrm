@@ -67,7 +67,7 @@ export default async function CasePage({ params, searchParams }: { params: Promi
   // the newest 100, oldest first; rows written in one transaction share `at`, so the id keeps their order
   const events = (await db.select().from(schema.caseEvents).where(and(eq(schema.caseEvents.caseId, id), sql`${schema.caseEvents.step} IS DISTINCT FROM 'workshop_place'`)).orderBy(desc(schema.caseEvents.at), desc(schema.caseEvents.id)).limit(100)).reverse();
   const files = await db.select({ id: schema.caseFiles.id, name: schema.caseFiles.originalName, kind: schema.caseFiles.kind, size: schema.caseFiles.size }).from(schema.caseFiles).where(eq(schema.caseFiles.caseId, id)).orderBy(asc(schema.caseFiles.id)).limit(400);
-  const [ph] = await db.select({ n: sql<number>`count(*)::int`, todo: sql<number>`count(*) filter (where final_name is null and (name_state <> 'named' or confidence is null or confidence < 0.9))::int` }).from(schema.casePhotos).where(eq(schema.casePhotos.caseId, id));
+  const [ph] = await db.select({ n: sql<number>`count(*)::int`, todo: sql<number>`count(*) filter (where final_name is null and (name_state <> 'named' or confidence is null or confidence < (case when named_by = 'dinov2' then 0.6 else 0.9 end)))::int` }).from(schema.casePhotos).where(eq(schema.casePhotos.caseId, id));
   // Self-heal, so no case waits forever: a dead read is started again (max 3 reads per case), and a case that never
   // got its first read (the after-upload trigger did not run) is claimed here.
   const lastEvent = events.length ? events[events.length - 1].at.getTime() : c.createdAt.getTime();

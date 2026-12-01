@@ -210,7 +210,15 @@ export async function setDone(c: CaseRow, done: unknown): Promise<Result> {
       namesOf(),
       db.select({ name: schema.caseExtras.name }).from(schema.caseExtras).where(eq(schema.caseExtras.caseId, c.id)),
     ]);
-    const block = doneBlock(photos);
+    // the on-site model is replacing Claude's names right now (a live photo worker has its job): 完成 would freeze names nobody
+    // has seen yet, so it waits for the model (as Phase A does)
+    const replacing = photoWorkerOn() ? rowsOf<{ n: number }>(await db.execute(sql`
+      SELECT count(*)::int AS n FROM case_photos
+      WHERE case_id = ${c.id} AND final_name IS NULL AND model_name IS NOT NULL AND named_by IS DISTINCT FROM 'dinov2'
+        AND EXISTS (SELECT 1 FROM jobs WHERE case_id = ${c.id} AND step = 'photo_model' AND state IN ('queued', 'running'))
+        AND EXISTS (SELECT 1 FROM worker_runtimes WHERE coalesce(photo_model, '') <> '' AND seen_at > now() - interval '15 minutes')
+        AND NOT EXISTS (SELECT 1 FROM cases WHERE id = ${c.id} AND photos_claude_at IS NOT NULL)`))[0]?.n ?? 0 : 0;
+    const block = doneBlock(photos) ?? (replacing ? { reason: "naming" as const, count: replacing } : null);
     if (block) return fail(409, "blocked", block);
     const snap = snapshotOf(photos.map((p) => ({ id: p.id, name: p.finalName ?? p.modelName })), extras.map((e) => e.name));
     const [r] = await together([

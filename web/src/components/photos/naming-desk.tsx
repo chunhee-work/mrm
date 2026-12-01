@@ -355,7 +355,8 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
     const r = await api("POST", `/api/cases/${cid}/photos/name`, { retryModel: true });
     // queued, but still no photo worker alive: say that, not "queued again"
     if (!r.ok) say(tRef.current("modelAskFailed"));
-    else if (r.body.by === "worker") say(tRef.current(r.body.queued === false ? "modelNothing" : r.body.model === "unavailable" ? "modelDown" : "modelRetried"));
+    // not queued while photos still wait: the case cannot take the model now (being read, or closed in another tab)
+    else if (r.body.by === "worker") say(tRef.current(r.body.queued === false ? (Number(r.body.remaining) > 0 ? "modelNotNow" : "modelNothing") : r.body.model === "unavailable" ? "modelDown" : "modelRetried"));
     await load(cid, true);
     setKick((k) => k + 1);
   }, [load, say]);
