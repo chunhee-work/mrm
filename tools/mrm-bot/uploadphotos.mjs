@@ -7,6 +7,8 @@ for(let s=0;s<ALL.length;s+=250){const B=ALL.slice(s,s+250);
  const page=await ctx.newPage();const pop=page;
  pop.on('dialog',d=>d.accept().catch(()=>{}));
  await pop.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=SVCdoc&fuseaction=dsp_docupload&domainid=1&objid=${CID}&corole=4&docclassid=2&maxno=250&picwidth=&picheight=&picfixort=&BCO_FLAGMODE=ADD&BCOREAD=&BCOCONTROL=&SHOWLABEL=0&DEFAULTSEL=&nolayout=1&${SESS}`,{waitUntil:'domcontentloaded'});await pop.waitForTimeout(3000);
+ // 2026-12-02: a lapsed session shows the login page: say so (photos.py logs in again and resumes from Merimen's count), never wait on it
+ if(await pop.evaluate(()=>!!document.querySelector('input[type=password]')).catch(()=>false)){console.log(PLATE,'LOGGEDOUT: the upload page shows the Merimen login');await page.close().catch(()=>{});await b.close();process.exit(0);}
  await pop.locator('input[type=file]').first().setInputFiles(B.map(x=>x[0]));await pop.waitForTimeout(3000+B.length*80);
  const r=await pop.evaluate((B)=>{const T=[...document.querySelectorAll('select[name=FTYPE]')],D=[...document.querySelectorAll('input[name=FDESC]')];const bad=[];
   B.forEach((x,i)=>{const s=T[i],d=D[i];if(!s||!d){bad.push(i);return;}const o=[...s.options].find(o=>o.text.trim()===x[1]);if(!o){bad.push('type'+i);return;}s.value=o.value;if(window.jQuery)jQuery(s).val(o.value).trigger('change');else s.dispatchEvent(new Event('change',{bubbles:true}));d.value=x[2];d.dispatchEvent(new Event('change',{bubbles:true}));d.dispatchEvent(new Event('input',{bubbles:true}));});
@@ -18,6 +20,7 @@ for(let s=0;s<ALL.length;s+=250){const B=ALL.slice(s,s+250);
  await pop.waitForTimeout(2000);await page.close().catch(()=>{});
 }
 const p2=await ctx.newPage();await p2.goto(DV,{waitUntil:'domcontentloaded'});await p2.waitForTimeout(3000);
+if(await p2.evaluate(()=>!!document.querySelector('input[type=password]')).catch(()=>false)){console.log(PLATE,'LOGGEDOUT: the photo list shows the Merimen login after the upload');await p2.close();await b.close();process.exit(0);}
 console.log('docs now',await p2.evaluate(()=>document.querySelectorAll('a[href*=SVCDOCAttView]').length));
 const t=await p2.evaluate(()=>document.body.innerText.replace(/\s+/g,' '));console.log(t.slice(t.indexOf('Thumbnail'),t.indexOf('Thumbnail')+900));
 await p2.close();await b.close();
