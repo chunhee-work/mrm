@@ -494,13 +494,14 @@ class PgRepo:
         if ok_ids:
             # the model's names replace Claude's on a case already arranged: the website arranges the opening shots again (finalizeNaming),
             # unless 完成 was pressed or the user moved photos (photos_rev past the website's own arrangement). Only when a shown Claude
-            # name is replaced (checked before the writes below): a photo added later, or one the adjuster named, never re-arranges
+            # name is replaced or a photo without a name gets one (checked before the writes below; a Retry after a failed run, whose
+            # empty arrangement was stored): an upload after an arrangement clears photos_arranged_rev, so it never re-arranges
             marks = ", ".join(["%s"] * len(ok_ids))
             st.append((
                 "UPDATE cases SET photos_arranged_at = NULL WHERE id = %s AND photos_done_at IS NULL"
                 " AND photos_rev = coalesce(photos_arranged_rev, 0)"
                 " AND NOT (photos_claude_at IS NOT NULL AND photos_claude_at >= (SELECT created_at::timestamptz FROM jobs WHERE id = %s))"
-                f" AND EXISTS (SELECT 1 FROM case_photos WHERE case_id = %s AND final_name IS NULL AND named_by = 'claude' AND id IN ({marks}))",
+                f" AND EXISTS (SELECT 1 FROM case_photos WHERE case_id = %s AND final_name IS NULL AND (named_by = 'claude' OR model_name IS NULL) AND id IN ({marks}))",
                 (job["case_id"], job["id"], job["case_id"], *ok_ids),
             ))
         for row in outcome.photo_rows or []:
@@ -637,10 +638,13 @@ class PgRepo:
             self.db.execute(
                 "INSERT INTO jobs (case_id, step, state) SELECT %s, 'photo_model', 'queued' "
                 "WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = %s AND step = 'photo_model' AND state = 'queued')"
+                # no car model yet (a failed read): the model waits for it, as on the website (queuePhotoModel)
+                " AND EXISTS (SELECT 1 FROM cases WHERE id = %s AND (coalesce(car_model, '') NOT IN ('', 'OTHER')"
+                "  OR coalesce(case_data->'client_vehicle'->>'model', '') <> ''))"
                 # the user chose Claude, while the organisation still allows it (website queuePhotoModel)
                 " AND NOT EXISTS (SELECT 1 FROM cases WHERE id = %s AND photos_claude_at IS NOT NULL"
                 "  AND EXISTS (SELECT 1 FROM organizations o WHERE o.id = cases.org_id AND o.photo_fallback = 'ask'))",
-                (case_id, case_id, case_id),
+                (case_id, case_id, case_id, case_id),
             )
             return
         self.db.execute("INSERT INTO jobs (case_id, step, state) VALUES (%s, %s, 'queued')", (case_id, step))
