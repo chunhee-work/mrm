@@ -49,6 +49,15 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
   const [ws, setWs] = useState<number | null>(askWs ? null : 1);
   const wsNow = useRef(ws); wsNow.current = ws;
   const wsLock = useRef(false);
+  const wsPicked = useRef(false); // the user pressed a workshop option in this box
+  // the first page refreshes its data while the box is open: when the account gains a second workshop (or loses the one
+  // picked), nothing stays picked for the user, so the confirm is always their own choice
+  useEffect(() => {
+    if (askWs && !wsLock.current) setWs((v) => (wsPicked.current && v != null && workshops.some((w) => w.slot === v) ? v : null));
+    if (!askWs) { wsPicked.current = false; setWs(1); }
+  }, [askWs, workshops]);
+  /** The server did not know the picked workshop (removed meanwhile): pick again from the fresh list. */
+  const wsGone = () => { wsPicked.current = false; setWs(null); setMsg(t("new.pickWs")); router.refresh(); setStep(-1); setBusy(false); };
   const wsBody = () => { wsLock.current = true; return askWs && wsNow.current ? { workshop: wsNow.current, workshopConfirmed: true } : {}; };
   const { t } = useT();
   const [files, setFiles] = useState<File[]>([]);
@@ -257,6 +266,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
           if (sp.status === 402) { setNoCredit(true); setStep(-1); setBusy(false); return; }
           if (sp.status === 403) { if (embed) { reached.current = false; setBusy(false); setStep(-1); router.refresh(); embed.onClose(); return; } leaving.current = true; window.location.assign("/dashboard"); return; } // details not filled in: nothing was made
           if (sp.status === 409) { setMsg(t("new.splitBusy")); setStep(-1); setBusy(false); return; }
+          if (sp.status === 400 && j?.error === "workshop_unknown") { wsGone(); return; }
           // 400/401/502: no case was made; 500 with nothing kept: all were rolled back; else (time-out, kept cases) some cars may be made
           const undone = sp.status === 400 || sp.status === 401 || sp.status === 502 || (sp.status === 500 && j?.error === "failed" && !(j as { kept?: number }).kept);
           if (!sp.ok) { setMsg(j?.why ? t(zipWhyKey(j.why)) : undone ? t(sp.status === 500 ? "new.splitUndone" : "new.fail") : t("new.splitFail")); setStep(-1); setBusy(false); return; }
@@ -271,6 +281,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
       reached.current = true;
       const r = await fetch("/api/cases", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ files: done, ...wsBody() }) });
       if (r.status === 402) { setNoCredit(true); setStep(-1); setBusy(false); return; }
+      if (r.status === 400 && ((await r.clone().json().catch(() => null)) as { error?: string } | null)?.error === "workshop_unknown") { wsGone(); return; }
       if (!r.ok) throw new Error(t("new.fail"));
       const { id } = (await r.json()) as { id: string };
       if (!alive.current) return; // left meanwhile: the case exists, but the user is not pulled back
@@ -293,7 +304,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
   const sent = files.reduce((sum, f, i) => sum + (f.size * Math.min(100, ups[i] ?? 0)) / 100, 0);
 
   const wsPick = askWs ? (<>
-    <WorkshopPicker workshops={workshops} value={ws ?? 0} onChange={(slot) => { if (!wsLock.current) { setWs(slot); if (msg === t("new.pickWs")) setMsg(""); } }} disabled={busy} testid="new-ws" stack={wide} />
+    <WorkshopPicker workshops={workshops} value={ws ?? 0} onChange={(slot) => { if (!wsLock.current) { wsPicked.current = true; setWs(slot); if (msg === t("new.pickWs")) setMsg(""); } }} disabled={busy} testid="new-ws" stack={wide} />
     <p className={`hint ${wide ? "lg:text-[13px]" : ""} ${n > 0 && !ws ? "!text-fg font-medium" : ""}`} data-testid="new-ws-hint">{t("new.wsHint")}</p></>) : null;
   const submitBtn = (
     <button className={`btn-primary w-full sm:w-auto sm:min-w-[184px] ${busy ? "cursor-progress !opacity-100 hover:!bg-ice" : ""}`} disabled={busy || (askWs && !ws)} data-testid="new-submit">

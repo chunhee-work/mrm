@@ -23,7 +23,6 @@ const db = drizzle(pg, { schema });
 
 const ORG = "org1";
 let slot: number | null = null; // the workshop row the split writes (2 or 3), or none (1)
-let confirmed = false; // the user pressed "Confirm workshop & upload"
 const blobs = new Map<string, Buffer>();
 let failPutAt = 0; // when set, the put with this number (counted from when it was set) throws
 let puts = 0;
@@ -68,7 +67,7 @@ const stubs: Record<string, unknown> = {
   "@/lib/scan-case": { scanCase: async () => ({ ok: true, missing: [], claimed: true }) },
   "@/lib/session": { getUserOrNull: async () => ({ user: { id: "u1" }, orgId: ORG }) },
   "@/lib/ext/worker-store": { profileBlocks: async () => false },
-  "@/lib/ext/workshops": { slotToStore: async () => slot, newCaseWorkshop: async () => (slot ? { slot, confirmedAt: confirmed ? new Date() : null, name: confirmed ? "Extreme" : "" } : null) },
+  "@/lib/ext/workshops": { slotToStore: async () => slot, newCaseWorkshop: async (_org: string, _asked: number | undefined, c: boolean | undefined) => (slot ? { slot, confirmedAt: c ? new Date() : null, name: c ? "Extreme" : "" } : null) },
 };
 const origLoad = (Module as any)._load;
 (Module as any)._load = function (request: string, ...rest: unknown[]) {
@@ -100,7 +99,7 @@ async function main() {
   process.env.CREDITS_ENFORCE = "on"; delete process.env.CREDITS_EXEMPT_ORGS;
   const { POST } = await import("../src/app/api/cases/split/route");
   const call = async (body: unknown) => { const r = await POST(new Request("http://x/api/cases/split", { method: "POST", body: JSON.stringify(body) })); return { status: r.status, j: (await r.json()) as any }; };
-  const reset = async () => { await pg.exec("DELETE FROM cases; DELETE FROM credits_ledger; DELETE FROM audit_log;"); blobs.clear(); stored.clear(); asked.length = 0; failPutAt = 0; puts = 0; slot = null; confirmed = false; afters.length = 0; };
+  const reset = async () => { await pg.exec("DELETE FROM cases; DELETE FROM credits_ledger; DELETE FROM audit_log;"); blobs.clear(); stored.clear(); asked.length = 0; failPutAt = 0; puts = 0; slot = null; afters.length = 0; };
   const children = async () => Number(((await db.execute(sql`SELECT (SELECT count(*) FROM case_files) + (SELECT count(*) FROM jobs) + (SELECT count(*) FROM case_events) + (SELECT count(*) FROM merimen_case_workshop) AS n`)) as any).rows[0].n);
   const fund = (n: number) => db.insert(schema.creditsLedger).values({ orgId: ORG, delta: 1000 * n, reason: `purchase:${crypto.randomUUID()}` });
   // the credit calls of the routes imported from here on go through a wrapper that can fail on demand
@@ -147,8 +146,8 @@ async function main() {
       assert.ok(ws.every((w) => w.confirmedAt === null), "not confirmed unless the page says so");
     }],
     ["workshop confirmed in the upload box: every car's row is confirmed, with its event and audit line", async () => {
-      await reset(); await fund(5); slot = 2; confirmed = true;
-      const { status, j } = await call(upload(TWO));
+      await reset(); await fund(5); slot = 2;
+      const { status, j } = await call(upload(TWO, { workshop: 2, workshopConfirmed: true }));
       assert.equal(status, 200);
       const ws = await db.select().from(schema.merimenCaseWorkshop);
       assert.deepEqual(ws.map((w) => [w.caseId, w.slot, !!w.confirmedAt]).sort(), j.ids.map((id: string) => [id, 2, true]).sort());
