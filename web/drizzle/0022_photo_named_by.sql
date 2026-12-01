@@ -13,7 +13,7 @@ UPDATE case_photos SET named_by = 'claude' WHERE named_by IS NULL AND model_name
 -- "Name with Claude instead". Claude never names photos by itself while PHOTO_WORKER=on.
 ALTER TABLE organizations ADD COLUMN IF NOT EXISTS photo_fallback text NOT NULL DEFAULT 'off';
 --> statement-breakpoint
--- noted_at: when the case was told its photo model is not available (one line and one owner email per photo_model job; Retry clears it).
+-- noted_at: when the case was told its photo model is not available (one line and one owner email per photo_model job; a stuck job Retry replaces gets a fresh one with its own).
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS noted_at timestamptz;
 --> statement-breakpoint
 -- photos_claude_at: when the user pressed "Name with Claude instead" (photo_fallback = ask). Retry clears it. The worker writes no

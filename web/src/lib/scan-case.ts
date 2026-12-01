@@ -208,9 +208,9 @@ export async function scanCase(id: string, mode: ScanMode = "retry", seen: strin
       const multi = zipRefunded(error, !!claimed[0].readBefore);
       if (!(e instanceof BadFile) && (multi || !userFixable(error))) await refundCase(claimed[0].orgId, id).catch(() => {}); // our failure: the credit goes back. A bad file is the customer's to replace
     }
-    await queuePhotoModelSafe(id, await photos); // a failed read still has its photos: the model names them (before the intake closes)
-    await closeIntakeJobs(id);
+    await closeIntakeJobs(id); // first: a failed case gets no Phase A, and the import below may still be running
     await notePhotosLeftOut(id, await photos);
+    await queuePhotoModelSafe(id, await photos); // a failed read still has its photos: the model names them
     return { ok: false, missing: [], claimed: true };
   }
 }

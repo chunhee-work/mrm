@@ -53,9 +53,10 @@ export async function retryPhotoModel(caseId: string): Promise<boolean> {
     WHERE id = ${caseId} AND EXISTS (SELECT 1 FROM case_photos WHERE case_id = ${caseId} AND final_name IS NULL AND name_state IN ('pending', 'running', 'failed'))`);
   // a job that waits and is not stuck keeps its place, its age and its note (one email per job). A stuck one (15 min with no photo
   // worker alive) is replaced by a fresh one, so Retry really starts again and says so
+  // (a running one left behind by a worker that died is cancelled too, or the reclaim would put it back next to the fresh one)
   await db.execute(sql`
     UPDATE jobs SET state = 'cancelled'
-    WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued'
+    WHERE case_id = ${caseId} AND step = 'photo_model' AND state IN ('queued', 'running')
       AND created_at < now() - interval '15 minutes' AND NOT EXISTS (
             SELECT 1 FROM worker_runtimes WHERE coalesce(photo_model, '') <> '' AND seen_at > now() - interval '15 minutes')`);
   const again = await db.execute(sql`SELECT id FROM jobs WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued'`);
@@ -143,7 +144,7 @@ export async function photoModelStatus(c: CaseLike): Promise<ModelStatus | null>
 
 /**
  * One activity line per photo model job, and then one email to the organisation's owner. The job's noted_at is taken with one UPDATE,
- * so two pages asking at the same moment cannot both write the line or send the email (the row lock lets one through). Retry clears it.
+ * so two pages asking at the same moment cannot both write the line or send the email (the row lock lets one through). A fresh job (Retry on a stuck one) is noted again.
  */
 async function noteUnavailable(c: CaseLike): Promise<void> {
   const r = await db.execute(sql`
