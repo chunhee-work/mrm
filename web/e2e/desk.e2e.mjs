@@ -715,7 +715,8 @@ try {
   await step("a naming call that failed is tried again by the desk itself: no failure line, no Try again button; what is left simply asks for a name (owner 2026-11-22)", async () => {
     F = await seed("E2EF6666", [["Front Bumper", 0.97], [null, null, "failed"], [null, null, "failed"]], 120);
     await page.goto(`${BASE}/cases/${F}/photos`);
-    await page.locator("article[data-pid]").first().waitFor();
+    // while photos are being named the desk shows only the progress (owner 2026-12-01), the list comes after
+    await page.locator("[data-testid=ai-naming], article[data-pid]").first().waitFor();
     // on arrival the two photos are being named again (nothing says "failed"), and nothing has to be pressed
     await page.getByTestId("ai-naming").waitFor({ timeout: 5000 });
     assert.equal(await page.locator("article[data-unnamed]").count(), 0, "still being named, not asking for a name yet");

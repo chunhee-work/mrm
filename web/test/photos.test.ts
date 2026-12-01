@@ -409,15 +409,18 @@ test("AI progress: busy while a photo waits for its name, Done waits; finished o
   const wait = photo({ state: "pending", modelName: null });
   const run = photo({ state: "running", modelName: null });
   const named = photo({ state: "named", modelName: "Bonnet" });
-  assert.deepEqual(aiProgress([named, wait, run, named], false), { busy: true, named: 2, total: 4, pct: 50 });
-  assert.deepEqual(aiProgress([named, named], false), { busy: false, named: 2, total: 2, pct: 100 });
+  assert.deepEqual(aiProgress([named, wait, run, named], false), { running: true, busy: true, named: 2, total: 4, pct: 50 });
+  assert.deepEqual(aiProgress([named, named], false), { running: false, busy: false, named: 2, total: 2, pct: 100 });
+  // a photo the model could not name is not counted as named
+  assert.equal(aiProgress([named, photo({ state: "failed", modelName: null }), wait], false).named, 1);
   // a name typed by hand while the model still runs counts as named
   assert.equal(aiProgress([photo({ state: "running", modelName: null, finalName: "Door" })], false).busy, false);
-  // 完成 pressed: nothing waits on the page any more
+  // 完成 pressed: Done does not wait, the progress still shows while a photo is being named again
   assert.equal(aiProgress([wait], true).busy, false);
-  assert.deepEqual(aiProgress([], false), { busy: false, named: 0, total: 0, pct: 0 });
+  assert.equal(aiProgress([wait], true).running, true);
+  assert.deepEqual(aiProgress([], false), { running: false, busy: false, named: 0, total: 0, pct: 0 });
 });
 
 test("AI progress words exist in every language", () => {
-  for (const k of ["ai.title", "ai.count", "ai.canEdit", "ai.waitHint", "ai.cardNaming"]) for (const d of Object.values(PHOTO_DICTS)) assert.ok(d[k], k);
+  for (const k of ["ai.bigTitle", "ai.cardNaming"]) for (const d of Object.values(PHOTO_DICTS)) assert.ok(d[k], k);
 });
