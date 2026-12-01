@@ -408,7 +408,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
                 <p className="num" aria-live="polite">{[nZip ? `${nZip} zip` : "", nPdf ? `${nPdf} PDF` : "", nPhoto ? t(nPhoto === 1 ? "new.photosOne" : "new.photosN", { n: String(nPhoto) }) : "", sizeOf(total)].filter(Boolean).join(" · ")}</p>
                 {/* owner 2026-12-01 ("remove the x, both are same function"): on the first page Remove all also closes the box, so the
                     box shows one of them: Remove all while it holds files, the cross only while it is empty */}
-                {!busy && <button type="button" className="btn-quiet" data-testid="new-remove-all" onClick={() => { if (embed) { embed.onClose(); return; } setFiles([]); setNotes([]); setMsg(""); setFailed(null); }}>{t("new.removeAll")}</button>}
+                {!busy && <button type="button" className="btn-quiet" data-testid="new-remove-all" onClick={() => { if (embed) { embed.onClose(); return; } setFiles([]); setNotes([]); setSkipped([]); setNoCredit(false); setShowPhotos(false); setMsg(""); setFailed(null); }}>{t("new.removeAll")}</button>}
               </div>
             )}
 
