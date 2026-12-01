@@ -30,6 +30,16 @@ export function counts(photos: Photo[]) {
   };
 }
 /**
+ * How far the AI is with naming a case (owner 2026-12-01): `busy` while any photo still waits for its name and 完成 was not
+ * pressed. Done waits until then, and the head of the desk shows `named` of `total` with a bar `pct` wide.
+ */
+export function aiProgress(photos: Photo[], done: boolean) {
+  const total = photos.length;
+  const waiting = photos.filter(isNaming).length;
+  const named = total - waiting;
+  return { busy: waiting > 0 && !done, named, total, pct: total ? Math.round((named / total) * 100) : 0 };
+}
+/**
  * The photo a click on 完成 walks to while photos are unnamed: the first unnamed one, and on the next click the next one
  * (wrapping round). `last` is the photo the previous click went to; one that has been named since is not in the list, so the walk starts again at the top.
  */

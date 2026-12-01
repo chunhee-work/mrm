@@ -2,9 +2,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "@/components/lang-provider";
 import CaseSteps from "@/components/app/case-steps";
-import { Chevron, Plus, Tick, UploadArt } from "@/components/app/marks";
+import { Chevron, Plus, Tick, UploadArt, Working } from "@/components/app/marks";
 import {
-  classifyPaste, counts, donePress, escapeRestores, isEnterPair, moved, nextUnnamed, shownName, visible, UndoStack,
+  aiProgress, classifyPaste, counts, donePress, escapeRestores, isEnterPair, moved, nextUnnamed, shownName, visible, UndoStack,
   type CaseState, type Extra, type Filter, type Photo,
 } from "@/lib/photos/desk-rules";
 import { canonName, inList, MAX_EXTRAS, PART_NAMES } from "@/lib/photos/rules";
@@ -889,6 +889,10 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   const n = useMemo(() => (st ? counts(st.photos) : null), [st]);
   // what the header shows: once 完成 was pressed nothing is left to confirm (R3-B01)
   const nUi = n && st?.done ? { ...n, confirm: 0 } : n;
+  // the AI is still naming photos of this case: Done waits, and the head of the desk says so where it cannot scroll away
+  // (owner 2026-12-01: a still grey bar in every name box, with Done black, looked broken; the old thin line scrolled away under the head)
+  const ai = useMemo(() => (st ? aiProgress(st.photos, st.done) : null), [st]);
+  const aiBusy = !!ai?.busy;
   useEffect(() => {
     const strip = tabStrip.current;
     const el = strip?.querySelector<HTMLElement>('[aria-current="true"]');
@@ -912,7 +916,13 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   const prev = <button type="button" className={stepBtn} aria-label={t("prevCase")} disabled={tabIndex <= 0} onClick={() => goCase(-1)}><Chevron className="rotate-90" /></button>;
   const next = <button type="button" className={stepBtn} aria-label={t("nextCase")} disabled={tabIndex < 0 || tabIndex >= tabs.length - 1} onClick={() => goCase(1)}><Chevron className="-rotate-90" /></button>;
   const doneCount = tabs.filter((x) => x.done).length;
-  const doneBtn = (
+  const doneBtn = aiBusy ? (
+    <button type="button" data-testid="done-btn" disabled aria-disabled="true" title={t("ai.waitHint")}
+      className="flex h-12 shrink-0 cursor-not-allowed items-center justify-center gap-2 rounded-full bg-panel2 px-6 text-[16px] font-medium leading-none text-mute max-sm:h-14 max-sm:w-full max-sm:text-[17px]">
+      {t("doneBtn", { plate: st?.plate || tab?.plate || "" })}
+      {!embedded && <span className="text-[12px] font-medium tracking-normal opacity-70" data-testid="done-count">{t("doneCount", { d: doneCount, n: tabs.length })}</span>}
+    </button>
+  ) : (
     <button
       type="button" data-testid="done-btn" disabled={!st} onClick={() => void pressDone()} aria-pressed={!!st?.done}
       title={st?.done ? t("doneUndo") : blocked ?? t("doneHint")}
@@ -1035,6 +1045,19 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
           </div>
           <div className="border-t border-hair px-5 py-2 max-sm:py-1.5 lg:px-6">{extrasRow}</div>
           </>}
+          {aiBusy && (
+            <div role="status" aria-live="polite" className="border-t border-hair px-5 pb-3.5 pt-3 lg:px-6" data-testid="ai-naming">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <Working className="h-4 w-4 shrink-0 text-ice" />
+                <span className="text-[15px] font-semibold text-fg">{t("ai.title")}</span>
+                <span className="num font-mono text-[13px] text-mute">{t("ai.count", { d: ai?.named ?? 0, n: ai?.total ?? 0 })}</span>
+                <span className="ml-auto text-[13px] text-mute max-sm:hidden">{t("ai.canEdit")}</span>
+              </div>
+              <span className="mt-2.5 block h-[6px] overflow-hidden rounded-full bg-panel2" aria-hidden="true">
+                <span className="ai-sheen block h-full rounded-full bg-ice transition-[width] duration-500" style={{ width: `${Math.max(4, ai?.pct ?? 0)}%` }} />
+              </span>
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -1056,18 +1079,6 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
               <span className="min-w-0">{t("signedOut")}</span>
               <a href={loginUrl(window.location.pathname, window.location.search)} className="link shrink-0 text-[13px] font-semibold">{t("logInAgain")}</a>
             </span>
-          </div>
-        )}
-        {/* what is going on: only the naming progress. A failed call is tried again quietly; a photo left without a name asks for one on its own card */}
-        {st && n && n.naming > 0 && (
-          <div className="wrap pb-2.5 max-sm:px-3 max-sm:pb-1" role="status" data-testid="naming-line">
-            <div className="flex items-center gap-3">
-              <span className="shrink-0 font-mono text-[12.5px] text-ice">{t("naming", { n: n.naming })}</span>
-              <span className="h-[3px] min-w-0 flex-1 overflow-hidden rounded-full bg-hairsoft" aria-hidden="true">
-                <span className="block h-full rounded-full bg-ice transition-[width] duration-500" style={{ width: `${Math.round(((n.total - n.naming) / Math.max(1, n.total)) * 100)}%` }} />
-              </span>
-              <span className="num shrink-0 font-mono text-[12.5px] text-mute">{n.total - n.naming}/{n.total}</span>
-            </div>
           </div>
         )}
       </div>
@@ -1115,7 +1126,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
             {/* owner 2026-11-29: not in the first page's window, where the top bar already has Finished. The end of a long list: Done is here too, with what it does, so nobody has to scroll back up (owner 2026-11-27) */}
             {!embedded && <div className={`col-span-full mt-2 flex flex-wrap items-center justify-between gap-4 rounded-[28px] bg-panel px-5 py-5 sm:px-7 max-sm:mb-16`} data-testid="finish-card">
               <p className="min-w-0 flex-1 text-[14.5px] text-fg [text-wrap:pretty]">{n && n.naming > 0 && !st.done ? t("block.naming", { n: n.naming }) : st.done ? t(st.status === "phase_b" ? "finish.done" : st.status === "pending_doc" ? "finish.doneDocs" : st.status === "done" || st.status === "checking" ? "finish.doneOnly" : "finish.doneLater") : n && n.unnamed > 0 ? t("finish.unnamed", { n: n.unnamed }) : n && n.confirm > 0 ? t("finish.todo", { n: n.confirm }) : t("finish.ready")}</p>
-              <button type="button" data-testid="done-btn-end" aria-pressed={st.done} title={st.done ? t("doneUndo") : undefined} onClick={() => void pressDone()} className={`flex h-12 items-center justify-center gap-2 rounded-full px-6 text-[16px] font-medium leading-none max-sm:w-full ${st.done ? "bg-go text-onice" : "bg-ice text-onice hover:bg-icehi"}`}>
+              <button type="button" data-testid="done-btn-end" aria-pressed={st.done} disabled={aiBusy} title={st.done ? t("doneUndo") : undefined} onClick={() => void pressDone()} className={`flex h-12 items-center justify-center gap-2 rounded-full px-6 text-[16px] font-medium leading-none max-sm:w-full ${st.done ? "bg-go text-onice" : aiBusy ? "cursor-not-allowed bg-panel2 text-mute" : "bg-ice text-onice hover:bg-icehi"}`}>
                 {st.done && <Tick className="h-4 w-4" />}{st.done ? t("doneOn") : t("doneBtn", { plate: st.plate || "" })}
               </button>
               {st.done && <a href={`/cases/${caseId}`} data-testid="finish-next" className="btn-primary max-sm:w-full">{t("finish.next")}</a>}

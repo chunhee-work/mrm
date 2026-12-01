@@ -2,6 +2,7 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { altsOf, isEdited, isNaming, needsName, shownName, type Photo } from "@/lib/photos/desk-rules";
 import type { PT } from "@/lib/photos/strings";
+import { Working } from "@/components/app/marks";
 
 export type Editing = { id: number; text: string; hint: string | null; session: string };
 export type CardActions = {
@@ -139,7 +140,7 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing: editing0, c
               onClick={(e) => { e.stopPropagation(); a.startEdit(p.id); }}
               className={`${compact ? "" : "col-span-2"} min-h-[48px] min-w-0 cursor-text rounded-[12px] border border-transparent bg-panel2 px-3 py-2 text-left text-[15px] font-semibold leading-snug transition-colors duration-150 [overflow-wrap:anywhere] hover:border-ice ${compact ? "!min-h-[32px] !rounded-[10px] !px-2.5 py-1 !text-[13px]" : "sm:col-span-1 sm:px-3.5 sm:text-[16px]"} ${name ? "text-fg" : naming ? "text-mute" : "text-amber"}`}
             >
-              {name ?? (naming ? <span className="block h-[10px] w-2/3 rounded-full bg-hair motion-safe:animate-pulse" aria-label={t("namingOne")} /> : t("nameNeeded"))}
+              {name ?? (naming ? <span className="ai-sheen -mx-1 flex min-w-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] px-1 font-medium text-mute"><Working className="h-3.5 w-3.5 shrink-0 text-ice" /><span className="truncate max-sm:sr-only">{t("ai.cardNaming")}</span></span> : t("nameNeeded"))}
             </button>
           )}
           {!readOnly && <>
