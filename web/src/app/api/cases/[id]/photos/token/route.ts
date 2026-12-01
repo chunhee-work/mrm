@@ -13,7 +13,7 @@ export const POST = photoRoute("photos.token", async ({ req, c, me }) => {
   let refused: string | null = null;
   try {
     const res = await handleUpload({
-      body, request: req,
+      body, request: req, limits: { allowedContentTypes: IMAGE_TYPES, maximumSizeInBytes: MAX_BYTES },
       onBeforeGenerateToken: async (pathname, clientPayload) => {
         let hash: string | null = null;
         try { const h = (JSON.parse(clientPayload || "{}") as { hash?: unknown }).hash; hash = typeof h === "string" ? h : null; } catch { /* no hash */ }

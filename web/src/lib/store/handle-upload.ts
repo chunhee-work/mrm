@@ -38,17 +38,21 @@ export async function handleUpload(opts: {
   body: UploadBody;
   request: Request;
   onBeforeGenerateToken: (pathname: string, clientPayload: string | null, multipart: boolean) => Promise<TokenOptions>;
+  /** The route's fixed limits, checked before onBeforeGenerateToken (which counts tokens and notes the upload). */
+  limits?: { allowedContentTypes: readonly string[]; maximumSizeInBytes: number };
 }): Promise<unknown> {
   const r = r2Config();
   if (!r) return vercelHandleUpload(opts as Parameters<typeof vercelHandleUpload>[0]);
   const b = opts.body;
   if (!b || b.type !== "blob.generate-client-token" || !b.payload || typeof b.payload.pathname !== "string") throw new UploadRefused("bad request");
   const p = b.payload;
-  const pathname = keyOf(p.pathname!);
+  let pathname: string;
+  try { pathname = keyOf(p.pathname!, r); } catch { throw new UploadRefused("bad path"); }
   const size = p.size, type = String(p.contentType ?? "");
   // checked before the route's own checks, which count an upload token and note the upload
   if (typeof size !== "number" || !Number.isSafeInteger(size) || size <= 0) throw new UploadRefused("no size");
   if (!type) throw new UploadRefused("no type");
+  if (opts.limits && (size > opts.limits.maximumSizeInBytes || !typeAllowed(type, opts.limits.allowedContentTypes))) throw new UploadRefused("size or type");
   const t = await opts.onBeforeGenerateToken(pathname, p.clientPayload ?? null, !!p.multipart);
   if (t.maximumSizeInBytes != null && size > t.maximumSizeInBytes) throw new UploadRefused("too large");
   if (!typeAllowed(type, t.allowedContentTypes)) throw new UploadRefused("type not allowed");

@@ -97,3 +97,21 @@ test("helpers", () => {
   assert.throws(() => keyOf("https://evil.example/org2/a.pdf"));
   assert.equal(keyOf("/org1/x"), "org1/x");
 });
+
+test("the route's fixed limits are checked before its own callback runs; a bad path is a refusal", withR2(async () => {
+  const req = new Request("https://app.example/api/upload", { method: "POST" });
+  let ran = 0;
+  const go = (payload: object) => handleUpload({ request: req, body: { type: "blob.generate-client-token", payload } as never,
+    limits: { allowedContentTypes: ["image/jpeg"], maximumSizeInBytes: 100 },
+    onBeforeGenerateToken: async () => { ran++; return {}; } });
+  await assert.rejects(go({ pathname: "org1/a.jpg", size: 101, contentType: "image/jpeg" }), UploadRefused);
+  await assert.rejects(go({ pathname: "org1/a.jpg", size: 10, contentType: "application/pdf" }), UploadRefused);
+  await assert.rejects(go({ pathname: "https://evil.example/org1/a.jpg", size: 10, contentType: "image/jpeg" }), UploadRefused);
+  assert.equal(ran, 0);
+}, () => new Response(null)));
+
+test("a wrong bucket is an error for list and delete, not an empty answer", withR2(async () => {
+  await assert.rejects(list({ prefix: "org1/" }), /HTTP 404/);
+  await assert.rejects(del("org1/a.jpg"), /HTTP 404/);
+  assert.equal(await get("org1/a.jpg", { access: "private" }), null);
+}, () => new Response("<Error><Code>NoSuchBucket</Code></Error>", { status: 404 })));

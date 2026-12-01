@@ -110,7 +110,8 @@ def private_url(url_or_path: str, token: str) -> str:
 def blob_request(url_or_path: str, token) -> tuple[str, dict[str, str]]:
     """`token` is the store: an R2 (presigned URL, no header) or the Vercel Blob token (Authorization header)."""
     if isinstance(token, R2):
-        return presign(token, "GET", key_of(url_or_path, token)), {}
+        # an hour: fetch_private tries one URL up to 3 times with 180 s each and waits between, far past 5 minutes
+        return presign(token, "GET", key_of(url_or_path, token), expires=3600), {}
     return private_url(url_or_path, token), {"Authorization": f"Bearer {token}"}
 
 

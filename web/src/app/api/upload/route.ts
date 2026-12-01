@@ -14,7 +14,7 @@ export async function POST(req: Request) {
   let tooMany = false;
   try {
     const res = await handleUpload({
-      body, request: req,
+      body, request: req, limits: { allowedContentTypes: UPLOAD_TYPES, maximumSizeInBytes: MAX_FILE_BYTES },
       onBeforeGenerateToken: async (pathname) => {
         // under the organisation's own folder, and never a path that steps out of it again (`<org>/../<other org>/…`)
         if (!pathname.startsWith(`${me.orgId}/`) || climbs(pathname)) throw new Error("bad path");

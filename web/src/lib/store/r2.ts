@@ -15,10 +15,10 @@ export function r2Config(env: NodeJS.ProcessEnv = process.env): R2 | null {
 }
 
 /** The object key of a stored file, from its pathname (`org/case/a.pdf`) or a full URL of either store (old Vercel Blob URLs too). */
-export function keyOf(urlOrPath: string): string {
+export function keyOf(urlOrPath: string, r: R2 | null = r2Config()): string {
   if (!/^https?:\/\//i.test(urlOrPath)) return urlOrPath.replace(/^\/+/, "");
   const u = new URL(urlOrPath);
-  if (!u.hostname.endsWith(".r2.cloudflarestorage.com") && !u.hostname.endsWith(".blob.vercel-storage.com")) throw new Error("not a file store URL");
+  if (u.hostname !== r?.host && !u.hostname.endsWith(".blob.vercel-storage.com")) throw new Error("not a file store URL");
   return decodeURIComponent(u.pathname).replace(/^\/+/, "");
 }
 
@@ -31,9 +31,10 @@ export class R2Error extends Error {
   constructor(public status: number, what: string) { super(`r2 ${what}: HTTP ${status}`); this.name = "R2Error"; }
 }
 
-async function call(url: string, init: RequestInit, what: string): Promise<Response> {
+/** A 404 is "no such file" only for get and head; for the bucket-wide calls it means the bucket itself is wrong. */
+async function call(url: string, init: RequestInit, what: string, missingOk = true): Promise<Response> {
   const res = await fetch(url, { ...init, cache: "no-store" });
-  if (!res.ok && res.status !== 404) {
+  if (!res.ok && (res.status !== 404 || !missingOk)) {
     await res.body?.cancel().catch(() => {});
     throw new R2Error(res.status, what);
   }
@@ -62,7 +63,7 @@ export async function r2Put(r: R2, key: string, body: Uint8Array | Blob | ArrayB
 
 /** Deleting a file that is not there is a success (S3 answers 204 either way). */
 export async function r2Delete(r: R2, key: string): Promise<void> {
-  const res = await call(signed(r, "DELETE", key), { method: "DELETE" }, "delete");
+  const res = await call(signed(r, "DELETE", key), { method: "DELETE" }, "delete", false);
   await res.body?.cancel().catch(() => {});
 }
 
@@ -71,7 +72,7 @@ const xmlText = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").rep
 export async function r2List(r: R2, prefix: string, cursor?: string, limit = 1000) {
   const query: Record<string, string> = { "list-type": "2", prefix, "max-keys": String(limit) };
   if (cursor) query["continuation-token"] = cursor;
-  const res = await call(presignUrl(r, { method: "GET", host: r.host, path: "/", query, expiresSec: 300 }), {}, "list");
+  const res = await call(presignUrl(r, { method: "GET", host: r.host, path: "/", query, expiresSec: 300 }), {}, "list", false);
   const xml = await res.text();
   const keys = [...xml.matchAll(/<Contents>[\s\S]*?<Key>([\s\S]*?)<\/Key>[\s\S]*?<\/Contents>/g)].map((m) => xmlText(m[1]));
   const next = /<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/.exec(xml)?.[1];
