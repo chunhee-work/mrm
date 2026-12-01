@@ -13,6 +13,8 @@ declare global { interface Window { turnstile?: TurnstileApi } }
 const SCRIPT = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 /** How long a press waits for the token while no checkbox is showing (a showing checkbox waits for the person). */
 export const TOKEN_WAIT_MS = 8_000;
+/** The longest a press waits while Cloudflare's checkbox shows (Turnstile's own interactive limit is shorter). */
+export const ASK_WAIT_MS = 5 * 60_000;
 /** Turnstile's own language codes (its published list): BM is Malay (Malaysia). */
 export const WIDGET_LANG: Record<Lang, string> = { en: "en", zh: "zh-cn", ms: "ms-my" };
 
@@ -62,15 +64,28 @@ export function useTurnstile(action: TurnstileAction) {
   const wake = useRef<(() => void) | null>(null);
   const [interactive, setInteractive] = useState(false);
   const alive = useRef(true);
+  const run = useRef(0); // which effect run is current: a render that resumes after a newer one started does nothing
 
   const notify = () => { const w = wake.current; wake.current = null; w?.(); };
+  /** The widget stopped without a token: the waiting press ends, and the next press draws a new widget. */
+  const giveUp = (why: "load" | "timeout") => {
+    failed.current = why;
+    token.current = null;
+    asking.current = false;
+    setInteractive(false);
+    const id = widget.current;
+    widget.current = null;
+    if (id) { try { window.turnstile?.remove(id); } catch { /* already gone */ } }
+    notify();
+  };
 
   const render = useCallback(async () => {
     if (!siteKey || !el || widget.current) return;
+    const mine = run.current;
     failed.current = null;
     try {
       const ts = await loadScript();
-      if (!alive.current || box.current !== el || widget.current) return;
+      if (!alive.current || run.current !== mine || box.current !== el || widget.current) return;
       widget.current = ts.render(el, {
         sitekey: siteKey,
         action,
@@ -83,26 +98,21 @@ export function useTurnstile(action: TurnstileAction) {
         "expired-callback": () => { token.current = null; },
         "before-interactive-callback": () => { asking.current = true; setInteractive(true); },
         "after-interactive-callback": () => { asking.current = false; setInteractive(false); },
+        "timeout-callback": () => giveUp("timeout"), // the checkbox was not answered in time
+        "unsupported-callback": () => giveUp("load"), // this browser cannot run the check
         "error-callback": (code?: string) => {
-          failed.current = widgetFailure(code);
-          token.current = null;
-          asking.current = false;
-          setInteractive(false);
-          const id = widget.current;
-          widget.current = null;
-          if (id) { try { window.turnstile?.remove(id); } catch { /* already gone */ } }
-          notify();
+          giveUp(widgetFailure(code));
           return true; // handled here: Cloudflare does not log it again
         },
       });
     } catch {
-      failed.current = "load";
-      notify();
+      if (run.current === mine) { failed.current = "load"; notify(); }
     }
   }, [siteKey, action, lang, el]);
 
   useEffect(() => {
     alive.current = true;
+    run.current++;
     void render();
     return () => {
       alive.current = false;
@@ -122,11 +132,12 @@ export function useTurnstile(action: TurnstileAction) {
     if (!siteKey) return { headers: {} };
     if (failed.current || !widget.current) await render(); // the script has its own TOKEN_WAIT_MS; then the token gets its own
     let waited = 0;
+    let asked = 0;
     while (!token.current) {
       if (failed.current) return { fail: failed.current };
-      if (waited >= TOKEN_WAIT_MS) return { fail: "timeout" };
+      if (waited >= TOKEN_WAIT_MS || asked >= ASK_WAIT_MS) return { fail: "timeout" };
       await new Promise<void>((r) => { wake.current = r; setTimeout(() => { if (wake.current === r) wake.current = null; r(); }, 250); });
-      if (!asking.current) waited += 250;
+      if (asking.current) asked += 250; else waited += 250;
     }
     return { headers: { [CAPTCHA_HEADER]: token.current } };
   }, [siteKey, render]);

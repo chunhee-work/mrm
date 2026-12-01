@@ -50,9 +50,10 @@ export async function siteverify(
   if (outage.until > now()) return "down";
   // a stand-in address, for local runs only (never on Vercel: previews and production always ask Cloudflare)
   const url = !env.VERCEL_ENV?.trim() && env.TURNSTILE_VERIFY_URL?.trim() ? env.TURNSTILE_VERIFY_URL.trim() : VERIFY_URL;
-  // Only no answer, a timeout or a 5xx means "cannot be reached". A 4xx is an answer: its body says why (a bad secret is a
-  // configuration error, never an outage, so it can never open log-in); a 4xx without a readable body counts as configuration too.
-  let data: Record<string, unknown> | null = null;
+  // "Cannot be reached": no answer, a timeout, a 5xx, a 408 or 429, or any answer without a readable body (a proxy's or an
+  // edge's error page). A readable body decides by its codes: a bad secret is a configuration error, never an outage, so it
+  // can never open log-in.
+  let data: Record<string, unknown>;
   try {
     const r = await fetchImpl(url, {
       method: "POST",
@@ -60,14 +61,13 @@ export async function siteverify(
       body: new URLSearchParams({ secret, response: token }), // no remoteip: we do not send the visitor's address
       signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
     });
-    if (r.status >= 500) throw new Error(`siteverify ${r.status}`);
-    const j: unknown = await r.json().catch(() => null);
-    if (j && typeof j === "object") data = j as Record<string, unknown>;
-    else if (r.ok) throw new Error("siteverify body");
+    if (r.status >= 500 || r.status === 408 || r.status === 429) throw new Error(`siteverify ${r.status}`);
+    const j: unknown = await r.json();
+    if (!j || typeof j !== "object") throw new Error("siteverify body");
+    data = j as Record<string, unknown>;
   } catch {
     return noAnswer(now);
   }
-  if (!data) return "config"; // a 4xx with no readable body
   const codes = Array.isArray(data["error-codes"]) ? data["error-codes"] : [];
   // Cloudflare answered but could not check the token itself: the same as not reaching it
   if (data.success !== true && codes.includes("internal-error")) return noAnswer(now);
@@ -147,7 +147,11 @@ export async function turnstileGate(
     return CONFIG;
   }
   // Cloudflare cannot be reached: sign-up and reset wait for it; log-in goes on within two shared budgets
-  if (action !== "login") return UNAVAILABLE;
+  if (action !== "login") {
+    console.error(`turnstile unreachable: ${action} refused`);
+    deps.background(alertOwner("open", env));
+    return UNAVAILABLE;
+  }
   const mineId = counterId("turnstile-down", addressOf(req.headers));
   const mine = await hitOrAllow(mineId, DOWN_PER_ADDRESS.max, DOWN_PER_ADDRESS.windowMs);
   if (!mine.allowed) return UNAVAILABLE;

@@ -93,11 +93,15 @@ test("network error, 5xx, a body that is not JSON: Cloudflare cannot be reached"
   assert.equal(await siteverify("t", "login", "s", false, REAL, cf(null, { text: true }).f), "down");
 });
 
-test("a 4xx is an answer, never an outage: its codes decide, and one with no readable body is a configuration error", async () => {
+test("a readable 4xx is decided by its codes; a 408, a 429 or a page that is not Cloudflare's answer is not reaching it", async () => {
   forgetOutage();
   assert.equal(await siteverify("t", "login", "s", false, REAL, cf({ success: false, "error-codes": ["invalid-input-secret"] }, { status: 401 }).f), "config");
   assert.equal(await siteverify("t", "login", "s", false, REAL, cf({ success: false, "error-codes": ["bad-request"] }, { status: 400 }).f), "fail");
-  assert.equal(await siteverify("t", "login", "s", false, REAL, cf(null, { status: 400, text: true }).f), "config");
+  forgetOutage();
+  assert.equal(await siteverify("t", "login", "s", false, REAL, cf(null, { status: 403, text: true }).f), "down", "an edge's error page");
+  forgetOutage();
+  assert.equal(await siteverify("t", "login", "s", false, REAL, cf({ success: false }, { status: 429 }).f), "down", "rate-limited by Cloudflare");
+  forgetOutage();
 });
 
 test("Cloudflare's own internal-error is treated as not reaching it (log-in may go on within its budgets)", async () => {
@@ -166,11 +170,13 @@ test("the gate's order: off → nothing; smoke log-in → before any token check
   assert.equal(await gate("/reset-password", {}, headers()), null);
 });
 
-test("sign-up and reset wait for Cloudflare: 403 CAPTCHA_UNAVAILABLE when it cannot be reached", async () => {
+test("sign-up and reset wait for Cloudflare: 403 CAPTCHA_UNAVAILABLE when it cannot be reached, and the owner is told", async () => {
   for (const path of ["/sign-up/email", "/request-password-reset"]) {
     forgetOutage();
-    const r = await turnstileGate({ path, body: {}, headers: headers("tok") }, { env: REAL, fetchImpl: cf(null, { throws: true }).f, background: noBackground });
+    let alerts = 0;
+    const r = await turnstileGate({ path, body: {}, headers: headers("tok") }, { env: REAL, fetchImpl: cf(null, { throws: true }).f, background: () => { alerts++; } });
     assert.deepEqual([r?.status, r?.code], ["FORBIDDEN", "CAPTCHA_UNAVAILABLE"]);
+    assert.equal(alerts, 1, "the owner is told (the alert itself sends at most one per hour)");
   }
 });
 
@@ -198,8 +204,8 @@ test("the pages' policy lets Turnstile's script, frame and calls in, and nothing
   assert.ok(!/nonce-|strict-dynamic/.test(csp), "no nonces: the host list is what lets the script in");
 });
 
-test("a widget error is 'could not load' only when Cloudflare's frame did not load; a failed challenge asks for a retry", () => {
+test("a widget error that a retry can fix asks for a retry; one it cannot fix says the check could not load", () => {
   assert.equal(widgetFailure(undefined), "load");
-  assert.equal(widgetFailure("200500"), "load");
-  for (const c of ["300010", "600010", "110600", "110620", "110200", "400020"]) assert.equal(widgetFailure(c), "timeout", c);
+  for (const c of ["200500", "110500", "110510", "110200", "110100", "400020"]) assert.equal(widgetFailure(c), "load", c);
+  for (const c of ["300010", "300030", "600010", "110600", "110620", "200010", "200100"]) assert.equal(widgetFailure(c), "timeout", c);
 });
