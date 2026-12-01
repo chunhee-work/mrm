@@ -93,6 +93,7 @@ test("helpers", () => {
   assert.equal(withSuffix("a/b.c/noext", "X"), "a/b.c/noext-X");
   assert.ok(typeAllowed("image/png", ["image/*"]));
   assert.ok(!typeAllowed("application/pdf", ["image/jpeg"]));
-  assert.equal(keyOf("https://h.example/org1/a%20b.pdf"), "org1/a b.pdf");
+  assert.equal(keyOf("https://x.private.blob.vercel-storage.com/org1/a%20b.pdf"), "org1/a b.pdf");
+  assert.throws(() => keyOf("https://evil.example/org2/a.pdf"));
   assert.equal(keyOf("/org1/x"), "org1/x");
 });

@@ -17,7 +17,9 @@ export function r2Config(env: NodeJS.ProcessEnv = process.env): R2 | null {
 /** The object key of a stored file, from its pathname (`org/case/a.pdf`) or a full URL of either store (old Vercel Blob URLs too). */
 export function keyOf(urlOrPath: string): string {
   if (!/^https?:\/\//i.test(urlOrPath)) return urlOrPath.replace(/^\/+/, "");
-  return decodeURIComponent(new URL(urlOrPath).pathname).replace(/^\/+/, "");
+  const u = new URL(urlOrPath);
+  if (!u.hostname.endsWith(".r2.cloudflarestorage.com") && !u.hostname.endsWith(".blob.vercel-storage.com")) throw new Error("not a file store URL");
+  return decodeURIComponent(u.pathname).replace(/^\/+/, "");
 }
 
 export const urlOf = (r: R2, key: string) => `https://${r.host}/${s3Escape(key, true)}`;

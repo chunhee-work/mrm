@@ -14,7 +14,7 @@ const contentPolicy = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  `connect-src 'self' blob: https://vercel.com https://*.vercel-storage.com${localStore ? ` ${localStore}` : ""}${dev ? " ws:" : ""}`,
+  `connect-src 'self' blob: https://vercel.com https://*.vercel-storage.com https://*.r2.cloudflarestorage.com${localStore ? ` ${localStore}` : ""}${dev ? " ws:" : ""}`,
   "media-src 'self' blob:",
   "worker-src 'self' blob:",
   // 'self': a case's own PDF opens inside the Files window (the file route lets only our own pages frame it)

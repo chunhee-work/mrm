@@ -9,6 +9,7 @@ export type TokenOptions = {
   allowedContentTypes?: readonly string[];
   maximumSizeInBytes?: number;
   addRandomSuffix?: boolean;
+  /** Not enforced on R2: every route here either overwrites on purpose or adds a random suffix. */
   allowOverwrite?: boolean;
   validUntil?: number;
 };
@@ -44,16 +45,17 @@ export async function handleUpload(opts: {
   if (!b || b.type !== "blob.generate-client-token" || !b.payload || typeof b.payload.pathname !== "string") throw new UploadRefused("bad request");
   const p = b.payload;
   const pathname = keyOf(p.pathname!);
-  const t = await opts.onBeforeGenerateToken(pathname, p.clientPayload ?? null, !!p.multipart);
   const size = p.size, type = String(p.contentType ?? "");
+  // checked before the route's own checks, which count an upload token and note the upload
   if (typeof size !== "number" || !Number.isSafeInteger(size) || size <= 0) throw new UploadRefused("no size");
+  if (!type) throw new UploadRefused("no type");
+  const t = await opts.onBeforeGenerateToken(pathname, p.clientPayload ?? null, !!p.multipart);
   if (t.maximumSizeInBytes != null && size > t.maximumSizeInBytes) throw new UploadRefused("too large");
-  if (!type || !typeAllowed(type, t.allowedContentTypes)) throw new UploadRefused("type not allowed");
+  if (!typeAllowed(type, t.allowedContentTypes)) throw new UploadRefused("type not allowed");
   const key = t.addRandomSuffix ? withSuffix(pathname) : pathname;
   const left = t.validUntil ? Math.floor((t.validUntil - Date.now()) / 1000) : 3600;
   if (left <= 0) throw new UploadRefused("expired");
   const headers: Record<string, string> = { "content-type": type, "content-length": String(size) };
-  if (t.allowOverwrite === false && !t.addRandomSuffix) headers["if-none-match"] = "*";
   const ticket: R2Ticket = { type: "r2.put", url: signed(r, "PUT", key, { expiresSec: Math.min(left, 3600), headers }), blobUrl: urlOf(r, key), pathname: key, contentType: type };
   return ticket;
 }
