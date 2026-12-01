@@ -4,7 +4,7 @@ import { useT } from "@/components/lang-provider";
 import CaseSteps from "@/components/app/case-steps";
 import { Chevron, Plus, Tick, UploadArt, Working } from "@/components/app/marks";
 import {
-  aiProgress, classifyPaste, counts, donePress, escapeRestores, isEnterPair, moved, nextUnnamed, shownName, visible, UndoStack,
+  aiProgress, classifyPaste, counts, donePress, escapeRestores, isEnterPair, isNaming, moved, nextUnnamed, shownName, visible, UndoStack,
   type CaseState, type Extra, type Filter, type Photo,
 } from "@/lib/photos/desk-rules";
 import { canonName, inList, MAX_EXTRAS, PART_NAMES } from "@/lib/photos/rules";
@@ -304,7 +304,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
 
   // ───────────── naming runs in slices, driven by the page ─────────────
   // `st` counts a photo whose call failed as waiting while second tries are left, so this also runs for those.
-  const hasWaiting = !!st && st.photos.some((p) => p.state === "pending" || p.state === "running");
+  const hasWaiting = !!st && st.photos.some(isNaming); // a photo the adjuster named needs nothing, whatever its state
   useEffect(() => {
     if (!hasWaiting || !shown || capped[caseId]) return;
     let stop = false;
@@ -1149,7 +1149,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
               </svg>
               <span className="num font-mono text-[22px] font-semibold text-fg">{ai.named}/{ai.total}</span>
             </span>
-            <h2 className="mt-5 text-[20px] font-semibold tracking-tight text-fg">{t(st.model?.state === "naming" ? "modelNaming" : "ai.bigTitle", { n: ai.total })}</h2>
+            <h2 className="mt-5 text-[20px] font-semibold tracking-tight text-fg">{st.model?.state === "naming" ? t("modelNaming", { n: Math.max(ai.total - ai.named, 1) }) : t("ai.bigTitle", { n: ai.total })}</h2>
             <div className="app-scroll mt-7 min-h-0 w-full max-w-[640px] shrink overflow-y-auto overscroll-contain" aria-hidden="true" data-testid="ai-thumbs">
             <div className="grid grid-cols-6 gap-1.5 sm:grid-cols-8">
               {st.photos.map((p) => (

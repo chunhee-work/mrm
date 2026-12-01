@@ -126,7 +126,7 @@ export async function photoModelStatus(c: CaseLike): Promise<ModelStatus | null>
   // the line and the owner's email are for a model that did not run (failed, stuck, never queued), not for one photo a finished job
   // could not name, a paused or cancelled job (the banner still offers Retry for those), nor after the user chose Claude
   const claude = row.claude === true;
-  if (state === "unavailable" && !claude && (!job || ["failed", "queued", "running"].includes(job.state))) {
+  if (state === "unavailable" && !claude && !reading && (!job || ["failed", "queued", "running"].includes(job.state))) {
     // after the response where there is one (the page's poll does not wait for the email); in a script, right away
     const p = noteUnavailable(c).catch((e) => console.error("photo model: note failed", c.id, (e as Error)?.name));
     try { after(p); } catch { await p; }
