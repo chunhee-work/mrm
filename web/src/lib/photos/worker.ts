@@ -11,7 +11,7 @@ export function photoWorkerOn(env: Record<string, string | undefined> = process.
 export type Fallback = "off" | "ask";
 export const fallbackOf = (v: unknown): Fallback => (v === "ask" ? "ask" : "off");
 
-/** A queued photo model job that has not started after this long, with no worker heartbeat in that time, is "not available". */
+/** No photo worker heartbeat for this long = the photo model is "not available". */
 export const STUCK_MS = 15 * 60_000;
 
 export type ModelJob = { state: string; ageMs: number };
@@ -21,8 +21,8 @@ export type ModelState = "idle" | "naming" | "unavailable";
  * Where the on-site model stands for one case.
  * - idle: no photo is waiting for a name.
  * - naming: a photo model job is queued or running (or the document read that queues it is still going), and the worker is not stuck.
- * - unavailable: photos wait and nothing will name them: the newest job failed, was cancelled or ended without naming them, or a job
- *   has waited 15 minutes while the worker sent no heartbeat for 15 minutes.
+ * - unavailable: photos wait and nothing will name them: the newest job failed, was cancelled or ended without naming them, or no
+ *   photo worker has sent a heartbeat for 15 minutes.
  */
 export function modelState(i: { waiting: number; job: ModelJob | null; heartbeatAgeMs: number | null; reading: boolean }): ModelState {
   if (i.waiting <= 0) return "idle";
@@ -30,8 +30,10 @@ export function modelState(i: { waiting: number; job: ModelJob | null; heartbeat
   if (!i.job) return "unavailable";
   // a job that waits while a photo worker beats is only behind other cases (one case at a time, up to ~20 min each): still "naming"
   if (i.job.state === "queued" || i.job.state === "running") {
+    // no photo worker has beaten for 15 minutes (or ever): nothing will take the job, however new it is (a Retry or an upload does
+    // not start the 15 minutes again). A worker that restarts beats again within minutes, so it never reaches this
     const silent = i.heartbeatAgeMs == null || i.heartbeatAgeMs >= STUCK_MS;
-    return silent && i.job.ageMs >= STUCK_MS ? "unavailable" : "naming";
+    return silent ? "unavailable" : "naming";
   }
   return "unavailable";
 }

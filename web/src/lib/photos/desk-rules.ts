@@ -5,7 +5,7 @@ export type Photo = {
   id: number; origN: number; position: number; srcName: string;
   state: string; how: string | null; modelName: string | null; confidence: number | null;
   alts: string[]; finalName: string | null; error: string | null; version: number;
-  /** who gave modelName: dinov2 (the on-site model) | claude | rule; null on old rows */
+  /** who gave modelName: dinov2 (the on-site model) | claude; null on old rows */
   namedBy?: string | null;
 };
 export type Extra = { id: number; name: string };

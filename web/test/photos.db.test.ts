@@ -716,9 +716,15 @@ test("R4-0012: the worker role gets the case_photos sequence; running it twice i
 });
 
 // ---- owner 2026-12-01: the on-site DINOv2 model names every case's photos; Claude never by itself ----
+async function beat(db: Awaited<ReturnType<typeof kit>>["db"], sql: Awaited<ReturnType<typeof kit>>["sql"]) {
+  await db.execute(sql`INSERT INTO worker_runtimes (id, seen_at, photo_model) VALUES ('test-photo', now(), 'repo')
+    ON CONFLICT (id) DO UPDATE SET seen_at = now(), photo_model = 'repo'`);
+}
 async function withWorker<T>(fn: () => Promise<T>): Promise<T> {
   const old = process.env.PHOTO_WORKER;
   process.env.PHOTO_WORKER = "on";
+  const { db, sql } = await kit();
+  await beat(db, sql); // a photo worker is alive (its heartbeat), unless a test says otherwise
   try { return await fn(); } finally { if (old === undefined) delete process.env.PHOTO_WORKER; else process.env.PHOTO_WORKER = old; }
 }
 const modelJobs = async (caseId: string) => {
@@ -759,7 +765,7 @@ test("photo model: a missing heartbeat or a failed job never hands the photos to
     const { id: reading, c: rc } = await newCase("reading", 2);
     assert.equal((await pm.photoModelStatus(rc))?.state, "naming");
     assert.equal((await modelJobs(reading)).length, 0);
-    // the job waited 15 minutes and no worker beat for 15 minutes: not available
+    // no photo worker beat for 15 minutes: not available
     await db.execute(sql`UPDATE jobs SET created_at = now() - interval '16 minutes' WHERE case_id = ${id}`);
     await db.execute(sql`DELETE FROM worker_runtimes`);
     s = await pm.photoModelStatus(c);
@@ -771,6 +777,7 @@ test("photo model: a missing heartbeat or a failed job never hands the photos to
     await db.execute(sql`UPDATE jobs SET state = 'failed' WHERE case_id = ${id}`);
     await db.execute(sql`UPDATE case_photos SET name_state = 'failed', name_error = 'worker: predict failed' WHERE case_id = ${id}`);
     assert.equal((await pm.photoModelStatus(c))?.state, "unavailable");
+    await beat(db, sql); // the worker is back
     assert.equal(await pm.retryPhotoModel(id), true);
     assert.deepEqual((await rows(id)).map((r) => r.nameState), ["pending", "pending"]);
     assert.equal((await pm.photoModelStatus(c))?.state, "naming");

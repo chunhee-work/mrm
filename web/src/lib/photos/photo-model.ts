@@ -72,8 +72,9 @@ export async function retryPhotoModel(caseId: string): Promise<boolean> {
 export async function chooseClaude(caseId: string): Promise<void> {
   // a running job is left to its worker (one job per case at a time); its writes are blocked (store.py), and the case does not go back
   // to "naming" for it (photoModelStatus: a job older than the choice is not the model naming)
-  await db.execute(sql`UPDATE jobs SET state = 'cancelled' WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued'`);
+  // the choice first: from then on nothing queues the model (queuePhotoModel, the worker's enqueue), so no job slips in between
   await db.execute(sql`UPDATE cases SET photos_claude_at = now() WHERE id = ${caseId}`);
+  await db.execute(sql`UPDATE jobs SET state = 'cancelled' WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued'`);
 }
 
 /**
@@ -178,10 +179,10 @@ async function noteUnavailable(c: CaseLike): Promise<void> {
     WHERE m.org_id = ${c.orgId} AND m.role = 'owner' ORDER BY m.id LIMIT 1`))[0];
   if (!owner?.email) return;
   const base = (process.env.BETTER_AUTH_URL ?? "").replace(/\/+$/, "");
-  const link = base ? `${base}/cases/${encodeURIComponent(c.id)}` : "";
+  const link = base ? `${base}/cases/${encodeURIComponent(c.id)}/photos` : ""; // the desk, where the Retry banner is
   const plate = (c.plate || "").replace(/[<>&"]/g, "");
   // one try per job (a failed send is logged by the caller; the timeline line and the banner still tell the user)
   await sendEmail(owner.email, `Photo model not available${plate ? `: ${plate}` : ""}`,
     `<p>The on-site photo model could not name the photos of case ${plate || c.id}. Nothing was named by Claude.</p>` +
-    `<p>Open the case and press Retry.${link ? ` <a href="${link}">${link}</a>` : ""}</p>`, "other");
+    `<p>Open the photos of the case and press Retry.${link ? ` <a href="${link}">${link}</a>` : ""}</p>`, "other");
 }

@@ -130,7 +130,7 @@ export const casePhotos = pgTable("case_photos", {
   namedAt: timestamp("named_at", { withTimezone: true }),
   version: integer("version").notNull().default(0), // bumped on every user write
   contentHash: text("content_hash"),
-  namedBy: text("named_by"), // who gave modelName: dinov2 | claude | rule (0022)
+  namedBy: text("named_by"), // who gave modelName: dinov2 | claude (0022); an opening shot is how = 'rule'
   modelRev: text("model_rev"), // the photo model's Hugging Face commit when namedBy = dinov2
 }, (t) => [
   uniqueIndex("case_photos_case_orig").on(t.caseId, t.origN),

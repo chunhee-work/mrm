@@ -20,11 +20,12 @@ test("model state for a case", () => {
   assert.equal(modelState({ waiting: 3, job: null, heartbeatAgeMs: hb, reading: true }), "naming"); // the read queues it at its end
   assert.equal(modelState({ waiting: 3, job: null, heartbeatAgeMs: hb, reading: false }), "unavailable");
   assert.equal(modelState({ waiting: 3, job: { state: "done", ageMs: 0 }, heartbeatAgeMs: hb, reading: true }), "naming"); // read again
-  assert.equal(modelState({ waiting: 3, job: { state: "queued", ageMs: 1000 }, heartbeatAgeMs: null, reading: false }), "naming");
+  assert.equal(modelState({ waiting: 3, job: { state: "queued", ageMs: 1000 }, heartbeatAgeMs: hb, reading: false }), "naming");
   assert.equal(modelState({ waiting: 3, job: { state: "running", ageMs: STUCK_MS * 3 }, heartbeatAgeMs: hb, reading: false }), "naming"); // a long case on a live worker
   assert.equal(modelState({ waiting: 3, job: { state: "queued", ageMs: STUCK_MS }, heartbeatAgeMs: STUCK_MS, reading: false }), "unavailable");
   assert.equal(modelState({ waiting: 3, job: { state: "queued", ageMs: STUCK_MS }, heartbeatAgeMs: null, reading: false }), "unavailable");
-  assert.equal(modelState({ waiting: 3, job: { state: "queued", ageMs: STUCK_MS - 1 }, heartbeatAgeMs: null, reading: false }), "naming"); // a short worker restart is no failure
+  assert.equal(modelState({ waiting: 3, job: { state: "queued", ageMs: 1000 }, heartbeatAgeMs: STUCK_MS - 1, reading: false }), "naming"); // a short worker restart is no failure
+  assert.equal(modelState({ waiting: 3, job: { state: "queued", ageMs: 0 }, heartbeatAgeMs: STUCK_MS * 12, reading: false }), "unavailable"); // a Retry on a long-dead worker
   assert.equal(modelState({ waiting: 3, job: { state: "queued", ageMs: STUCK_MS * 3 }, heartbeatAgeMs: hb, reading: false }), "naming"); // behind other cases on a live worker
   for (const state of ["failed", "cancelled", "done", "paused"]) assert.equal(modelState({ waiting: 1, job: { state, ageMs: 0 }, heartbeatAgeMs: hb, reading: false }), "unavailable");
 });

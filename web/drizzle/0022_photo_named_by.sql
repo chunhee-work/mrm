@@ -1,6 +1,6 @@
 -- Owner 2026-12-01 (DCD4004 check): every case's photos are named by the on-site DINOv2 model, never by Claude silently.
 -- Additive only.
--- named_by: who gave model_name (dinov2 | claude | rule). model_rev: the photo model's Hugging Face commit for dinov2.
+-- named_by: who gave model_name (dinov2 | claude). model_rev: the photo model's Hugging Face commit for dinov2.
 ALTER TABLE case_photos ADD COLUMN IF NOT EXISTS named_by text;
 --> statement-breakpoint
 ALTER TABLE case_photos ADD COLUMN IF NOT EXISTS model_rev text;

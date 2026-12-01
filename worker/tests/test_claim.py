@@ -321,12 +321,13 @@ def test_a_checks_job_is_taken_without_a_session_in_owner_scripts_mode():
 def test_phase_a_waits_while_the_cases_photo_model_is_queued_or_running():
     # owner 2026-12-01: Phase A uploads the photos with the model's names, so it never starts before the model named them
     photo = "INSERT INTO case_photos (case_id, position, orig_n, model_name, name_state, named_by) VALUES ('c1', 0, 1, {}, '{}', {})"
+    beat = "INSERT INTO worker_runtimes (id, seen_at, photo_model) VALUES ('w9', now(), 'repo')"  # a photo worker is alive
     for state in ("queued", "running"):
         seed = _merimen_seed(1, [f"INSERT INTO jobs (case_id, step, state, not_before) VALUES ('c1', 'photo_model', '{state}', now() + interval '1 day')",
-                                 photo.format("NULL", "pending", "NULL")])
+                                 photo.format("NULL", "pending", "NULL"), beat])
         assert run([mclaim()], seed=seed) == [[]], state  # a photo with no name at all
         seed = _merimen_seed(1, [f"INSERT INTO jobs (case_id, step, state, not_before) VALUES ('c1', 'photo_model', '{state}', now() + interval '1 day')",
-                                 photo.format("'Bonnet'", "named", "'claude'")])
+                                 photo.format("'Bonnet'", "named", "'claude'"), beat])
         assert run([mclaim()], seed=seed) == [[]], state  # Claude's name: the model replaces it first
         assert run([mclaim()], seed=seed) == [[]], state
         if state == "running":
@@ -336,7 +337,7 @@ def test_phase_a_waits_while_the_cases_photo_model_is_queued_or_running():
                                  photo.format("'Bonnet'", "named", "'dinov2'")])
         r = run([mclaim()], seed=seed)
         assert len(r[0]) == 1 and r[0][0][2] == "phase_a", state
-    # a queued job nothing took for 15 minutes with no photo worker alive: the website says "not available"; Phase A goes on
+    # no photo worker alive for 15 minutes: the website says "not available"; Phase A goes on
     stuck = _merimen_seed(1, ["INSERT INTO jobs (case_id, step, state, created_at) VALUES ('c1', 'photo_model', 'queued', now() - interval '16 minutes')",
                               photo.format("NULL", "pending", "NULL")])
     sql_, args_ = to_numbered(CLAIM_SQL, claim_params(True, 1, "w1", photo=False))  # this worker has no photo model
