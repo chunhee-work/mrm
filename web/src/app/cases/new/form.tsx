@@ -39,8 +39,8 @@ export type Embed = { initial: File[] | "lost"; more?: { n: number; files: File[
 const WIDE = "(min-width: 1280px)";
 /** A numbered column head of the wide upload box: 1 files, 2 workshop, 3 confirm. */
 function StepHead({ n, label, help, helpLabel, testid }: { n?: number; label: string; help?: string; helpLabel?: string; testid?: string }) {
-  // open while the mouse is over the "?", or after a press (closed by a second press, a press on the note, leaving the button,
-  // Escape or a press outside)
+  // open while the mouse is over the "?" or the note; a press keeps it open, a second press closes it (so do Escape,
+  // a press on the note or outside, and focus moving out)
   const [hover, setHover] = useState(false);
   const [pinned, setPinned] = useState(false);
   const open = hover || pinned;
@@ -53,24 +53,24 @@ function StepHead({ n, label, help, helpLabel, testid }: { n?: number; label: st
     const down = (e: PointerEvent) => { if (!wrap.current?.contains(e.target as Node)) { setPinned(false); setHover(false); } };
     // focus moving out (Tab) closes it too: Safari never focuses a clicked button, so its blur never comes
     const focus = (e: FocusEvent) => { if (!wrap.current?.contains(e.target as Node)) setPinned(false); };
-    document.addEventListener("keydown", key, true); document.addEventListener("pointerdown", down); document.addEventListener("focusin", focus);
-    return () => { document.removeEventListener("keydown", key, true); document.removeEventListener("pointerdown", down); document.removeEventListener("focusin", focus); };
+    document.addEventListener("keydown", key, true); document.addEventListener("pointerdown", down, true); document.addEventListener("focusin", focus);
+    return () => { document.removeEventListener("keydown", key, true); document.removeEventListener("pointerdown", down, true); document.removeEventListener("focusin", focus); };
   }, [open]);
   return (
     <span className="label relative flex items-center gap-2">
       {n !== undefined && <span className="num flex h-[22px] w-[22px] items-center justify-center rounded-full bg-fg text-[12px] font-semibold text-panel">{n}</span>}{label}
       {/* owner 2026-12-01: the workshop's note sits behind a "?" beside its head, not as a line under the options */}
       {help && (
-        <span ref={wrap} className="relative ml-auto">
-          <button type="button" onPointerEnter={(e) => { if (e.pointerType === "mouse") setHover(true); }} onPointerLeave={() => setHover(false)} aria-label={helpLabel} aria-describedby={id} aria-expanded={open} aria-controls={id} data-testid={testid && `${testid}-help`}
-            onClick={() => { setPinned(!open); setHover(false); }} onBlur={() => setPinned(false)}
+        <span ref={wrap} className="relative ml-auto" onPointerEnter={(e) => { if (e.pointerType === "mouse") setHover(true); }} onPointerLeave={() => setHover(false)}>
+          <button type="button" aria-label={helpLabel ?? label} aria-describedby={id} aria-expanded={open} aria-controls={id} data-testid={testid && `${testid}-help`}
+            onClick={() => { if (pinned) { setPinned(false); setHover(false); } else setPinned(true); }} onBlur={() => setPinned(false)}
             className="-my-3 -mr-2 flex h-11 w-11 items-center justify-center rounded-full text-mute transition-colors duration-150 hover:text-fg">
             <span aria-hidden="true" className="flex h-[20px] w-[20px] items-center justify-center rounded-full border-[1.5px] border-current text-[12px] font-semibold leading-none">?</span>
           </button>
           {/* always in the page (hidden, still read with the button); shown on hover, or opened and closed by a press. A press on the open note
               closes it and never reaches the workshop under it */}
           <span id={id} data-testid={testid && `${testid}-tip`} onClick={() => { setPinned(false); setHover(false); }}
-            className={open ? "absolute right-0 top-full z-20 mt-4 block w-[260px] rounded-[12px] border border-hair bg-panel px-3.5 py-2.5 text-[13px] font-normal leading-snug text-mute shadow-[0_8px_24px_rgba(0,0,0,0.08)]" : "hidden"}>{help}</span>
+            className={open ? "absolute right-0 top-full z-20 mt-3 block w-[260px] rounded-[12px] border border-hair bg-panel px-3.5 py-2.5 text-[13px] font-normal leading-snug text-mute shadow-[0_8px_24px_rgba(0,0,0,0.08)]" : "hidden"}>{help}</span>
         </span>
       )}
     </span>
@@ -357,7 +357,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
     <WorkshopPicker workshops={workshops} value={ws ?? 0} onChange={(slot) => { if (!wsLock.current) { wsPicked.current = true; setWs(slot); if (msg === t("new.pickWs")) setMsg(""); } }} disabled={busy} testid="new-ws" stack={wide} look={wide ? "radio" : "chip"} />
     {!wide && <p className={`hint ${n > 0 && !ws ? "!text-fg font-medium" : ""}`} data-testid="new-ws-hint">{t("new.wsHint")}</p>}
     {/* wide: the note is behind the "?", so the reason the button waits is said here, only while it waits */}
-    {wide && n > 0 && !ws && msg !== t("new.pickWs") && <p className="hint !text-fg font-medium" data-testid="new-ws-pick">{t("new.pickWs")}</p>}</>) : null;
+    {wide && n > 0 && !ws && msg !== t("new.pickWs") && <p role="status" className="hint !text-fg font-medium" data-testid="new-ws-pick">{t("new.pickWs")}</p>}</>) : null;
   const submitBtn = (
     <button className={`btn-primary w-full sm:w-auto sm:min-w-[184px] ${busy ? "cursor-progress !opacity-100 hover:!bg-ice" : ""}`} disabled={busy || (askWs && !ws)} data-testid="new-submit">
       {busy ? <span className="num">{t("new.uploading")} {Math.max(step, 0)}/{n}</span> : askWs ? t("new.submitWs") : t("new.submit")}
