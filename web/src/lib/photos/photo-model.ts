@@ -16,7 +16,8 @@ export const NOT_AVAILABLE = "Photo model not available";
 
 /**
  * Queues the photo model for a case that has photos without a name: after the document read, after photos were added, on a retry.
- * Not while the user's "Name with Claude instead" stands (Retry ends it first).
+ * Not while the user's "Name with Claude instead" stands (Retry ends it first), nor while the documents are still being read: the
+ * model needs the car model the read finds (VEHICLE), and the read queues it at its end.
  * At most one queued job per case (a second call while one waits does nothing). One running and one queued is allowed: photos added
  * while the model runs are named by the queued one right after. Returns true when a job was queued.
  */
@@ -30,7 +31,7 @@ export async function queuePhotoModel(caseId: string, o: { claudeNames?: boolean
     INSERT INTO jobs (case_id, step, state)
     SELECT ${caseId}, 'photo_model', 'queued'
     WHERE EXISTS (SELECT 1 FROM cases WHERE id = ${caseId} AND deleted_at IS NULL AND photos_claude_at IS NULL
-                    AND photos_done_at IS NULL AND status NOT IN ('checking', 'done'))
+                    AND photos_done_at IS NULL AND status NOT IN ('checking', 'done', 'uploaded', 'reading'))
       AND EXISTS (SELECT 1 FROM case_photos WHERE case_id = ${caseId} AND ${need})
       AND NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued')
     RETURNING id`);
