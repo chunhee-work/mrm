@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { del, get, head, list, put, BlobNotFoundError } from "./index";
+import { BlobError, BlobStoreSuspendedError } from "@vercel/blob";
+import { del, get, head, list, put, BlobNotFoundError, notFoundForTest } from "./index";
 import { handleUpload, withSuffix, typeAllowed, UploadRefused } from "./handle-upload";
 import { forgetBucketChecks, keyOf } from "./r2";
 
@@ -138,3 +139,10 @@ test("while the Vercel token is set: a missing R2 URL is just missing, listing e
     assert.equal(p1.cursor, "v:");
   } finally { delete process.env.BLOB_READ_WRITE_TOKEN; }
 }, (_m, u) => u.pathname === "/" ? new Response("<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>") : new Response(null, { status: 404 })));
+
+test("the old store's refusals: locked or missing is 'not there', anything else is thrown", async () => {
+  assert.equal(notFoundForTest(null)(new BlobError("Failed to fetch blob: 403 Forbidden")), null);
+  assert.equal(notFoundForTest(null)(new BlobStoreSuspendedError()), null);
+  assert.throws(() => notFoundForTest(null)(new BlobError("Failed to fetch blob: 502 Bad Gateway")));
+  assert.throws(() => notFoundForTest(null)(new Error("network")));
+});

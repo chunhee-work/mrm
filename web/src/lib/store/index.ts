@@ -23,6 +23,8 @@ const mayBeInVercel = (u: string) => !/^https?:/i.test(u) || /^https:\/\/[^/]+\.
 /** Only "not there" (or the locked old store) means not found; a time-out or a fault is thrown, so callers can try again. */
 const notFound = <T>(v: T) => (e: unknown): T => {
   if (e instanceof BlobNotFoundError || e instanceof vercel.BlobStoreSuspendedError || e instanceof vercel.BlobStoreNotFoundError) return v;
+  // get() reports a locked store or a missing file only as a plain BlobError naming the status
+  if (e instanceof vercel.BlobError && /\b(403|404)\b/.test(e.message)) return v;
   throw e;
 };
 
@@ -69,7 +71,8 @@ export async function del(urlOrPaths: string | string[]): Promise<void> {
   // while old files still sit in Vercel Blob too, their Vercel copy goes as well, by URL or by pathname (best effort: that store
   // may be locked; R2-only URLs are not sent there)
   const old = all.filter(mayBeInVercel);
-  if (old.length && vercelToo()) await vercel.del(old).catch((e) => console.error("old Vercel copy not deleted:", (e as Error)?.name));
+  // a locked or gone old store has nothing left to delete; any other failure is thrown so the caller keeps its rows and tries again
+  if (old.length && vercelToo()) await vercel.del(old).catch(notFound(undefined));
 }
 
 export async function list(opts: { prefix: string; cursor?: string; limit?: number }): Promise<{ blobs: { pathname: string; url: string }[]; hasMore: boolean; cursor?: string }> {
@@ -90,3 +93,4 @@ export async function list(opts: { prefix: string; cursor?: string; limit?: numb
   if (!p.hasMore && vercelToo()) return { blobs, hasMore: true, cursor: "v:" };
   return { blobs, hasMore: p.hasMore, cursor: p.cursor };
 }
+export const notFoundForTest = notFound;
