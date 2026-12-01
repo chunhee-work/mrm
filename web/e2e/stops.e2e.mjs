@@ -124,18 +124,18 @@ try {
     await line(page, C.ours).getByTestId("home-stop").click();
     await line(page, C.ours).getByTestId("home-stop").waitFor({ state: "detached", timeout: 15000 });
     assert.deepEqual(await jobs(C.ours), ["phase_a:queued"]);
-    const again = await desk.request.post(`${BASE}/api/cases/${C.ours}/again`, { headers: { Origin: BASE, "x-captcha-response": "XXXX.DUMMY.TOKEN.XXXX" } });
+    const again = await desk.request.post(`${BASE}/api/cases/${C.ours}/again`, { headers: { Origin: BASE } });
     assert.equal(again.status(), 200);
     assert.deepEqual(await jobs(C.ours), ["phase_a:queued"]);
   });
 
   await step("Try again is refused for a case of another account, without saying it exists", async () => {
-    const r = await desk.request.post(`${BASE}/api/cases/no-such-case/again`, { headers: { Origin: BASE, "x-captcha-response": "XXXX.DUMMY.TOKEN.XXXX" } });
+    const r = await desk.request.post(`${BASE}/api/cases/no-such-case/again`, { headers: { Origin: BASE } });
     assert.equal(r.status(), 404);
     const anon = await fetch(`${BASE}/api/cases/${C.merimen}/again`, { method: "POST", headers: origin });
     assert.equal(anon.status, 401);
     // a name stop is not retried by the button's route: the name is corrected first
-    const names = await desk.request.post(`${BASE}/api/cases/${C.manager}/again`, { headers: { Origin: BASE, "x-captcha-response": "XXXX.DUMMY.TOKEN.XXXX" } });
+    const names = await desk.request.post(`${BASE}/api/cases/${C.manager}/again`, { headers: { Origin: BASE } });
     assert.equal(names.status(), 409);
     assert.deepEqual(await jobs(C.manager), ["phase_a:failed"]);
   });
