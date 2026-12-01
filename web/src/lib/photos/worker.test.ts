@@ -25,7 +25,7 @@ test("model state for a case", () => {
   assert.equal(modelState({ waiting: 3, job: { state: "queued", ageMs: STUCK_MS }, heartbeatAgeMs: STUCK_MS, reading: false }), "unavailable");
   assert.equal(modelState({ waiting: 3, job: { state: "queued", ageMs: STUCK_MS }, heartbeatAgeMs: null, reading: false }), "unavailable");
   assert.equal(modelState({ waiting: 3, job: { state: "queued", ageMs: STUCK_MS - 1 }, heartbeatAgeMs: null, reading: false }), "naming"); // a short worker restart is no failure
-  assert.equal(modelState({ waiting: 3, job: { state: "queued", ageMs: STUCK_MS * 3 }, heartbeatAgeMs: hb, reading: false }), "unavailable"); // nobody takes it
+  assert.equal(modelState({ waiting: 3, job: { state: "queued", ageMs: STUCK_MS * 3 }, heartbeatAgeMs: hb, reading: false }), "naming"); // behind other cases on a live worker
   for (const state of ["failed", "cancelled", "done", "paused"]) assert.equal(modelState({ waiting: 1, job: { state, ageMs: 0 }, heartbeatAgeMs: hb, reading: false }), "unavailable");
 });
 

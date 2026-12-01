@@ -25,7 +25,8 @@ export async function queuePhotoModel(caseId: string): Promise<boolean> {
   const r = await db.execute(sql`
     INSERT INTO jobs (case_id, step, state)
     SELECT ${caseId}, 'photo_model', 'queued'
-    WHERE EXISTS (SELECT 1 FROM cases WHERE id = ${caseId} AND deleted_at IS NULL AND photos_claude_at IS NULL)
+    WHERE EXISTS (SELECT 1 FROM cases WHERE id = ${caseId} AND deleted_at IS NULL AND photos_claude_at IS NULL
+                    AND photos_done_at IS NULL AND status NOT IN ('checking', 'done'))
       AND EXISTS (SELECT 1 FROM case_photos WHERE case_id = ${caseId} AND final_name IS NULL AND name_state IN ('pending', 'running', 'failed'))
       AND NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued')
     RETURNING id`);
@@ -47,13 +48,12 @@ export async function retryPhotoModel(caseId: string): Promise<boolean> {
     UPDATE cases SET photos_claude_at = NULL
     WHERE id = ${caseId} AND EXISTS (SELECT 1 FROM case_photos WHERE case_id = ${caseId} AND final_name IS NULL AND name_state IN ('pending', 'running', 'failed'))`);
   // a job that waits and is not stuck keeps its place, its age and its note (one email per job). A stuck one (15 min with no photo
-  // worker alive, or 45 min untaken) is replaced by a fresh one, so Retry really starts again and says so
+  // worker alive) is replaced by a fresh one, so Retry really starts again and says so
   await db.execute(sql`
     UPDATE jobs SET state = 'cancelled'
     WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued'
-      AND (created_at < now() - interval '45 minutes'
-        OR (created_at < now() - interval '15 minutes' AND NOT EXISTS (
-              SELECT 1 FROM worker_runtimes WHERE coalesce(photo_model, '') <> '' AND seen_at > now() - interval '15 minutes')))`);
+      AND created_at < now() - interval '15 minutes' AND NOT EXISTS (
+            SELECT 1 FROM worker_runtimes WHERE coalesce(photo_model, '') <> '' AND seen_at > now() - interval '15 minutes')`);
   const again = await db.execute(sql`SELECT id FROM jobs WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued'`);
   return rowsOf(again).length > 0 || queuePhotoModel(caseId);
 }
@@ -71,12 +71,16 @@ export async function chooseClaude(caseId: string): Promise<void> {
 }
 
 /**
- * New photos were added: the earlier Claude choice was for the photos of that moment, so it ends and the model is queued. As on every
- * case not yet done (owner 2026-12-01), the model's run then gives its names to the case's photos, Claude's included.
+ * New photos were added. While a photo worker is alive the earlier Claude choice (made for the photos of that moment) ends and the model
+ * is queued; as on every case not yet done (owner 2026-12-01), its run then gives its names to the case's photos, Claude's included.
+ * While no photo worker beats the choice stands: Claude names the new photos too, and an old job stuck before the choice stays blocked.
  */
 export async function photosAdded(caseId: string): Promise<boolean> {
   if (!photoWorkerOn()) return false;
-  await db.execute(sql`UPDATE cases SET photos_claude_at = NULL WHERE id = ${caseId} AND photos_claude_at IS NOT NULL`);
+  await db.execute(sql`
+    UPDATE cases SET photos_claude_at = NULL
+    WHERE id = ${caseId} AND photos_claude_at IS NOT NULL
+      AND EXISTS (SELECT 1 FROM worker_runtimes WHERE coalesce(photo_model, '') <> '' AND seen_at > now() - interval '15 minutes')`);
   return queuePhotoModel(caseId);
 }
 

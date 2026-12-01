@@ -454,7 +454,7 @@ class PgRepo:
                 (job["case_id"], job["step"], row[:400], job["case_id"]) + final_args,
             ))
         # a photo job queued before the user's Claude choice writes no name, so it does not say it named any (web chooseClaude)
-        claude_after = (" AND NOT (photos_claude_at IS NOT NULL AND photos_claude_at >= (SELECT created_at AT TIME ZONE 'UTC' FROM jobs WHERE id = %s))", (job["id"],)) \
+        claude_after = (" AND NOT (photos_claude_at IS NOT NULL AND photos_claude_at >= (SELECT created_at::timestamptz FROM jobs WHERE id = %s))", (job["id"],)) \
             if job.get("step") == "photo_model" else ("", ())
         for row in event_rows(outcome.event or ""):  # a long event is cut into rows between its step lines (plan #178 §4), in order
             st.append((
@@ -496,7 +496,7 @@ class PgRepo:
                     UPDATE case_photos SET name_state = 'failed', name_error = %s
                     WHERE id = %s AND case_id = %s AND final_name IS NULL AND name_state <> 'named'
                       AND NOT EXISTS (SELECT 1 FROM cases WHERE id = %s AND photos_claude_at IS NOT NULL
-                                      AND photos_claude_at >= (SELECT created_at AT TIME ZONE 'UTC' FROM jobs WHERE id = %s))
+                                      AND photos_claude_at >= (SELECT created_at::timestamptz FROM jobs WHERE id = %s))
                     """,
                     (str(row.get("name_error") or "worker: failed")[:200], row["id"], job["case_id"], job["case_id"], job["id"]),
                 ))
@@ -513,7 +513,7 @@ class PgRepo:
                       AND (final_name IS NOT NULL OR NOT EXISTS (SELECT 1 FROM cases WHERE id = %s AND photos_done_at IS NOT NULL))
                       -- the user chose Claude after this job was queued (web chooseClaude): the names Claude gives stay
                       AND NOT EXISTS (SELECT 1 FROM cases WHERE id = %s AND photos_claude_at IS NOT NULL
-                                      AND photos_claude_at >= (SELECT created_at AT TIME ZONE 'UTC' FROM jobs WHERE id = %s))
+                                      AND photos_claude_at >= (SELECT created_at::timestamptz FROM jobs WHERE id = %s))
                     """,
                     (row.get("model_name"), row.get("confidence"), json.dumps(row.get("alts") or []), row.get("how") or "model",
                      row.get("model_rev"), row["id"], job["case_id"], job["case_id"], job["case_id"], job["id"]),
@@ -524,7 +524,7 @@ class PgRepo:
             st.append((
                 "UPDATE cases SET photos_arranged_at = NULL WHERE id = %s AND photos_done_at IS NULL"
                 " AND photos_rev = coalesce(photos_arranged_rev, 0)"
-                " AND NOT (photos_claude_at IS NOT NULL AND photos_claude_at >= (SELECT created_at AT TIME ZONE 'UTC' FROM jobs WHERE id = %s))",
+                " AND NOT (photos_claude_at IS NOT NULL AND photos_claude_at >= (SELECT created_at::timestamptz FROM jobs WHERE id = %s))",
                 (job["case_id"], job["id"]),
             ))
         if outcome.photo_fail:
@@ -533,7 +533,7 @@ class PgRepo:
                 UPDATE case_photos SET name_state = 'failed', name_error = %s
                 WHERE case_id = %s AND final_name IS NULL AND name_state IN ('pending', 'running')
                   AND NOT EXISTS (SELECT 1 FROM cases WHERE id = %s AND photos_claude_at IS NOT NULL
-                                  AND photos_claude_at >= (SELECT created_at AT TIME ZONE 'UTC' FROM jobs WHERE id = %s))
+                                  AND photos_claude_at >= (SELECT created_at::timestamptz FROM jobs WHERE id = %s))
                 """,
                 (outcome.photo_fail[:200], job["case_id"], job["case_id"], job["id"]),
             ))
@@ -613,9 +613,10 @@ class PgRepo:
         waiting = dict(self.db.execute(
             "SELECT case_id, count(*)::int FROM case_photos p WHERE final_name IS NULL AND name_state IN ('pending', 'failed') "
             "AND case_id IN (SELECT id FROM cases WHERE status IN ('phase_a', 'waiting_user', 'phase_b') AND deleted_at IS NULL) "
-            # not a case Claude is naming on the website right now (a website with PHOTO_WORKER off, or the user's Claude choice)
+            # not a case Claude names on the website (a website with PHOTO_WORKER off, or the user's Claude choice): this worker cannot
+            # see that setting, so a case with a Claude name is left to the website, which queues the model itself when it is on
             "AND NOT EXISTS (SELECT 1 FROM case_photos q WHERE q.case_id = p.case_id AND (q.name_state = 'running' "
-            "  OR (q.named_by = 'claude' AND q.named_at > now() - interval '30 minutes'))) "
+            "  OR (q.named_by = 'claude' AND q.final_name IS NULL))) "
             "GROUP BY case_id"
         ) or [])
         return [

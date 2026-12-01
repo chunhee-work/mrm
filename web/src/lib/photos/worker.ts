@@ -13,8 +13,6 @@ export const fallbackOf = (v: unknown): Fallback => (v === "ask" ? "ask" : "off"
 
 /** A queued photo model job that has not started after this long, with no worker heartbeat in that time, is "not available". */
 export const STUCK_MS = 15 * 60_000;
-/** A queued photo model job nobody took after this long is "not available" even while a worker beats (its queue is full or stuck). */
-export const QUEUED_MAX_MS = 3 * STUCK_MS;
 
 export type ModelJob = { state: string; ageMs: number };
 export type ModelState = "idle" | "naming" | "unavailable";
@@ -32,7 +30,7 @@ export function modelState(i: { waiting: number; job: ModelJob | null; heartbeat
   // job still shows Retry
   if (i.reading && (!i.job || i.job.state === "queued" || i.job.state === "running" || i.job.state === "done")) return "naming";
   if (!i.job) return "unavailable";
-  if (i.job.state === "queued" && i.job.ageMs >= QUEUED_MAX_MS) return "unavailable"; // nobody took it in 45 minutes, live worker or not
+  // a job that waits while a photo worker beats is only behind other cases (one case at a time, up to ~20 min each): still "naming"
   if (i.job.state === "queued" || i.job.state === "running") {
     const silent = i.heartbeatAgeMs == null || i.heartbeatAgeMs >= STUCK_MS;
     return silent && i.job.ageMs >= STUCK_MS ? "unavailable" : "naming";
