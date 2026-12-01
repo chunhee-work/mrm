@@ -6,7 +6,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { turnstileState } from "../../turnstile-guard.mjs";
 import { CAPTCHA_HEADER, TURNSTILE_ACTIONS, isTurnstilePath, type TurnstileAction } from "./turnstile-actions";
 import { SMOKE_EMAIL, parseEmailList } from "./admin/config";
-import { addressOf, counterId, hitOrAllow } from "./rate-limit";
+import { addressOf, counterId, giveBack, hit, hitOrAllow } from "./rate-limit";
 import { sendEmail } from "./email";
 
 export const VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
@@ -78,10 +78,19 @@ const FAILED: Refusal = { status: "FORBIDDEN", code: "CAPTCHA_FAILED", message: 
 const UNAVAILABLE: Refusal = { status: "FORBIDDEN", code: "CAPTCHA_UNAVAILABLE", message: "Security check unavailable" };
 const CONFIG: Refusal = { status: "INTERNAL_SERVER_ERROR", code: "CAPTCHA_CONFIG", message: "Security check misconfigured" };
 
-/** One email to ADMIN_EMAILS per clock hour at most. Runs after the answer; never throws, so it can never change the answer. */
+/**
+ * One email to ADMIN_EMAILS per kind per clock hour at most. Runs after the answer; never throws, so it can never change the
+ * answer. A send that fails gives its slot back (the next request tries again); a counter store that fails sends nothing
+ * (better one missed email than one per request while the database is down too).
+ */
 export async function alertOwner(kind: "open" | "config", env: Record<string, string | undefined> = process.env) {
+  const slot = counterId("turnstile-alert", `${kind}:${new Date().toISOString().slice(0, 13)}`);
+  let taken = false;
   try {
-    if (!(await hitOrAllow(counterId("turnstile-alert", new Date().toISOString().slice(0, 13)), 1, 60 * 60_000)).allowed) return;
+    let h;
+    try { h = await hit(slot, 1, 60 * 60_000); } catch { console.error(`turnstile alert: ${kind} failed (counter store)`); return; }
+    if (!h.allowed) return;
+    taken = true;
     const to = parseEmailList(env.ADMIN_EMAILS);
     if (!to.valid || !to.emails.length) { console.error(`turnstile alert: ${kind} failed (no ADMIN_EMAILS)`); return; }
     const subject = kind === "open" ? "Turnstile: log-in running without the bot check" : "Turnstile: configuration error";
@@ -92,6 +101,7 @@ export async function alertOwner(kind: "open" | "config", env: Record<string, st
     console.error(`turnstile alert: ${kind} sent`);
   } catch {
     console.error(`turnstile alert: ${kind} failed`);
+    if (taken) await giveBack(slot, 1);
   }
 }
 
@@ -125,10 +135,11 @@ export async function turnstileGate(
   }
   // Cloudflare cannot be reached: sign-up and reset wait for it; log-in goes on within two shared budgets
   if (action !== "login") return UNAVAILABLE;
-  const mine = await hitOrAllow(counterId("turnstile-down", addressOf(req.headers)), DOWN_PER_ADDRESS.max, DOWN_PER_ADDRESS.windowMs);
+  const mineId = counterId("turnstile-down", addressOf(req.headers));
+  const mine = await hitOrAllow(mineId, DOWN_PER_ADDRESS.max, DOWN_PER_ADDRESS.windowMs);
   if (!mine.allowed) return UNAVAILABLE;
   const all = await hitOrAllow(counterId("turnstile-down", "all"), DOWN_ALL.max, DOWN_ALL.windowMs);
-  if (!all.allowed) return UNAVAILABLE;
+  if (!all.allowed) { await giveBack(mineId, DOWN_PER_ADDRESS.max); return UNAVAILABLE; } // a refused try does not use up this address's tries
   console.error(`turnstile unreachable: login fail-open ${all.count}/${DOWN_ALL.max} all, ${mine.count}/${DOWN_PER_ADDRESS.max} address`);
   deps.background(alertOwner("open", env));
   return null;

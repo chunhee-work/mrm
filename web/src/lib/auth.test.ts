@@ -730,6 +730,9 @@ test("turnstile: Cloudflare down — sign-up and reset wait; log-in goes on with
     // everyone together: 60 in all
     for (let a = 2; a <= 12; a++) for (let i = 0; i < 5; i++) assert.equal((await login(`192.0.2.${a}`)).code, "INVALID_EMAIL_OR_PASSWORD");
     assert.equal((await login("192.0.2.99")).code, "CAPTCHA_UNAVAILABLE", "the 61st, from a fresh address");
+    const { counterId } = await import("./rate-limit");
+    const [fresh] = await real.select({ value: schema.verification.value }).from(schema.verification).where(eq(schema.verification.id, counterId("turnstile-down", "192.0.2.99")));
+    assert.equal(fresh?.value ?? "0", "0", "a try refused for the overall budget does not use up that address's own tries");
     assert.deepEqual(mails.slice(before), [{ to: "owner@test.invalid", kind: "other" }], "one alert, not one per log-in");
   });
 });
@@ -739,6 +742,23 @@ test("turnstile: an alert that cannot be sent does not change the log-in answer"
     mailDown = true;
     try { assert.equal((await tsHttp("/sign-in/email", { email: "nobody-down@test.invalid", password: "wrong-password-x" }, "unavailable", "192.0.2.200")).code, "INVALID_EMAIL_OR_PASSWORD"); }
     finally { mailDown = false; }
+    // the failed send gave its hourly slot back: the next fail-open log-in sends the alert
+    const before = mails.length;
+    assert.equal((await tsHttp("/sign-in/email", { email: "nobody-down@test.invalid", password: "wrong-password-x" }, "unavailable", "192.0.2.201")).code, "INVALID_EMAIL_OR_PASSWORD");
+    assert.deepEqual(mails.slice(before), [{ to: "owner@test.invalid", kind: "other" }]);
+  });
+});
+
+test("turnstile: a configuration alert and an outage alert in the same hour are both sent", async () => {
+  let mode: CfMode = "config";
+  await withTurnstile(() => mode, async () => {
+    const before = mails.length;
+    assert.equal((await tsHttp("/sign-in/email", { email: "a@test.invalid", password: "wrong-password-x" }, "t", "192.0.2.160")).code, "CAPTCHA_CONFIG");
+    mode = "down";
+    const { forgetOutage } = await import("./turnstile");
+    forgetOutage();
+    assert.equal((await tsHttp("/sign-in/email", { email: "a@test.invalid", password: "wrong-password-x" }, "unavailable", "192.0.2.161")).code, "INVALID_EMAIL_OR_PASSWORD");
+    assert.equal(mails.length - before, 2, "one of each kind");
   });
 });
 

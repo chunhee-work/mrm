@@ -3,7 +3,7 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { turnstileBuildProblem, turnstileState } from "../../turnstile-guard.mjs";
-import { TURNSTILE_ACTIONS, isTurnstilePath } from "./turnstile-actions";
+import { TURNSTILE_ACTIONS, isTurnstilePath, widgetFailure } from "./turnstile-actions";
 import { VERIFY_URL, forgetOutage, internalAuthCall, isInternalAuthCall, siteverify, turnstileGate, turnstileSiteKey } from "./turnstile";
 
 const REAL = { TURNSTILE_SECRET_KEY: "0x4AAAAAAArealsecret", NEXT_PUBLIC_TURNSTILE_SITE_KEY: "0x4AAAAAAArealsite", TURNSTILE_HOSTNAMES: "app.example.com, Example.com" };
@@ -183,4 +183,10 @@ test("the pages' policy lets Turnstile's script, frame and calls in, and nothing
   for (const d of ["script-src", "frame-src", "connect-src"]) assert.ok(dir(d).split(" ").includes("https://challenges.cloudflare.com"), d);
   assert.equal(csp.match(/cloudflare/g)?.length, 3);
   assert.ok(!/nonce-|strict-dynamic/.test(csp), "no nonces: the host list is what lets the script in");
+});
+
+test("a widget error is 'could not load' only when Cloudflare's frame did not load; a failed challenge asks for a retry", () => {
+  assert.equal(widgetFailure(undefined), "load");
+  assert.equal(widgetFailure("200500"), "load");
+  for (const c of ["300010", "600010", "110600", "110620", "110200", "400020"]) assert.equal(widgetFailure(c), "timeout", c);
 });

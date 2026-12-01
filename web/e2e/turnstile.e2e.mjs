@@ -164,14 +164,14 @@ if (SCENARIO === "interactive") {
 }
 
 if (SCENARIO === "block") {
-  await step("always-block key: the form says the check did not pass and stays usable", async (page) => {
+  await step("always-block key: the form says the check did not pass and stays usable", async (page, _c, T) => {
     await page.goto(`${BASE}/signup`, { waitUntil: "load" });
     await fillSignup(page, `ts-block-${stamp}@example.test`);
     await page.click("button[type=submit]");
     await page.waitForTimeout(10000);
     const t = await page.innerText("main");
     await shot(page, "signup");
-    assert.ok(t.includes("Security check"), t.slice(0, 300));
+    assert.ok(t.includes(T.failed), `a failed challenge asks for a retry, not 'could not load': ${t.slice(0, 300)}`);
     assert.equal(await page.locator("button[type=submit]").isEnabled(), true);
   });
 }
@@ -194,6 +194,15 @@ if (SCENARIO === "browserblock") {
     await page.waitForSelector(`text=${T.down}`, { timeout: 15000 });
     await shot(page, p.slice(1));
   }, { block: true });
+  await step("a script request that never answers: the press ends within 12 s with 'could not load'", async (page, ctx, T) => {
+    await ctx.route(/challenges\.cloudflare\.com/, () => {}); // held open: neither loads nor fails
+    await page.goto(`${BASE}/forgot-password`, { waitUntil: "load" });
+    await page.fill("#email", `nobody-${stamp}@example.test`);
+    const t0 = Date.now();
+    await page.click("button[type=submit]");
+    await page.waitForSelector(`text=${T.down}`, { timeout: 20000 });
+    assert.ok(Date.now() - t0 < 12000, `took ${Date.now() - t0} ms`);
+  });
   await step("browser cannot reach Cloudflare but Cloudflare is up: log-in names the blocked host", async (page, _c, T) => {
     await page.goto(`${BASE}/login`, { waitUntil: "load" });
     await page.fill("#email", `nobody-${stamp}@example.test`); await page.fill("#password", "wrong-password-1");

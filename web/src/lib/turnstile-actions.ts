@@ -17,3 +17,13 @@ export const UNAVAILABLE_TOKEN = "unavailable";
 export const CAPTCHA_CODES = ["CAPTCHA_FAILED", "CAPTCHA_UNAVAILABLE", "CAPTCHA_CONFIG"] as const;
 
 export const isTurnstilePath = (p: string | undefined): p is TurnstilePath => !!p && Object.hasOwn(TURNSTILE_ACTIONS, p);
+
+/**
+ * Which widget errors mean "Cloudflare could not be reached" (Turnstile's published codes): 200500 is its frame failing to
+ * load; no code at all is treated the same. Every other code (a challenge that failed or timed out, a bot verdict, a key or
+ * domain problem) is a check that did not pass, and a retry is the right next step.
+ */
+export function widgetFailure(code: unknown): "load" | "timeout" {
+  const c = String(code ?? "");
+  return c === "" || c === "200500" ? "load" : "timeout";
+}

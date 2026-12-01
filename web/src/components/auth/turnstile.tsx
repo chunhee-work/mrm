@@ -3,7 +3,7 @@
 // hands the site key down (TurnstileProvider in the auth layout); with no key, nothing here does anything.
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useT } from "@/components/lang-provider";
-import { CAPTCHA_HEADER, type TurnstileAction } from "@/lib/turnstile-actions";
+import { CAPTCHA_HEADER, widgetFailure, type TurnstileAction } from "@/lib/turnstile-actions";
 import type { Lang } from "@/lib/i18n";
 
 type RenderOptions = Record<string, unknown>;
@@ -21,7 +21,8 @@ export function TurnstileProvider({ siteKey, children }: { siteKey: string | nul
   return <Ctx.Provider value={siteKey}>{children}</Ctx.Provider>;
 }
 
-// One script tag per tab: a second page reuses it. A failed load takes its tag and its promise away so the next press can try again.
+// One script tag per tab: a second page reuses it. A failed load, or one with no answer within TOKEN_WAIT_MS (a connection
+// that hangs fires neither onload nor onerror), takes its tag and its promise away so the next press can try again.
 let loading: Promise<TurnstileApi> | null = null;
 function loadScript(): Promise<TurnstileApi> {
   if (window.turnstile) return Promise.resolve(window.turnstile);
@@ -30,8 +31,9 @@ function loadScript(): Promise<TurnstileApi> {
     const s = document.createElement("script");
     s.src = SCRIPT;
     s.async = true;
-    const fail = () => { s.remove(); loading = null; reject(new Error("turnstile script")); };
-    s.onload = () => (window.turnstile ? resolve(window.turnstile) : fail());
+    const fail = () => { clearTimeout(timer); s.remove(); loading = null; reject(new Error("turnstile script")); };
+    const timer = setTimeout(fail, TOKEN_WAIT_MS);
+    s.onload = () => { clearTimeout(timer); if (window.turnstile) resolve(window.turnstile); else fail(); };
     s.onerror = fail;
     document.head.appendChild(s);
   });
@@ -40,6 +42,7 @@ function loadScript(): Promise<TurnstileApi> {
 
 /** What a press gets: the header to send (empty when the check is off), or why there is no token. */
 export type TokenResult = { headers: Record<string, string> } | { fail: "load" | "timeout" };
+
 
 /**
  * The widget for one form. `slot` goes above the submit button; `token()` is called on submit and `reset()` after the answer
@@ -51,7 +54,7 @@ export function useTurnstile(action: TurnstileAction) {
   const box = useRef<HTMLDivElement>(null);
   const widget = useRef<string | null>(null);
   const token = useRef<string | null>(null);
-  const failed = useRef(false);
+  const failed = useRef<null | "load" | "timeout">(null);
   const asking = useRef(false); // a checkbox is showing: the press waits for the person, not the clock
   const wake = useRef<(() => void) | null>(null);
   const [interactive, setInteractive] = useState(false);
@@ -61,7 +64,7 @@ export function useTurnstile(action: TurnstileAction) {
 
   const render = useCallback(async () => {
     if (!siteKey || !box.current || widget.current) return;
-    failed.current = false;
+    failed.current = null;
     try {
       const ts = await loadScript();
       if (!alive.current || !box.current || widget.current) return;
@@ -77,8 +80,8 @@ export function useTurnstile(action: TurnstileAction) {
         "expired-callback": () => { token.current = null; },
         "before-interactive-callback": () => { asking.current = true; setInteractive(true); },
         "after-interactive-callback": () => { asking.current = false; setInteractive(false); },
-        "error-callback": () => {
-          failed.current = true;
+        "error-callback": (code?: string) => {
+          failed.current = widgetFailure(code);
           token.current = null;
           asking.current = false;
           setInteractive(false);
@@ -90,7 +93,7 @@ export function useTurnstile(action: TurnstileAction) {
         },
       });
     } catch {
-      failed.current = true;
+      failed.current = "load";
       notify();
     }
   }, [siteKey, action, lang]);
@@ -100,6 +103,11 @@ export function useTurnstile(action: TurnstileAction) {
     void render();
     return () => {
       alive.current = false;
+      // the widget goes; whatever it was doing goes with it (a press still waiting counts the clock again, never forever)
+      asking.current = false;
+      token.current = null;
+      setInteractive(false);
+      notify();
       const id = widget.current;
       widget.current = null;
       if (id) { try { window.turnstile?.remove(id); } catch { /* already gone */ } }
@@ -109,10 +117,11 @@ export function useTurnstile(action: TurnstileAction) {
   /** The token for one request. A failed widget is loaded again on this press (never by itself). */
   const getToken = useCallback(async (): Promise<TokenResult> => {
     if (!siteKey) return { headers: {} };
-    if (failed.current || !widget.current) await render();
-    let waited = 0;
+    const start = Date.now();
+    if (failed.current || !widget.current) await render(); // at most TOKEN_WAIT_MS for the script, then it counts as failed
+    let waited = Date.now() - start;
     while (!token.current) {
-      if (failed.current) return { fail: "load" };
+      if (failed.current) return { fail: failed.current };
       if (waited >= TOKEN_WAIT_MS) return { fail: "timeout" };
       await new Promise<void>((r) => { wake.current = r; setTimeout(() => { if (wake.current === r) wake.current = null; r(); }, 250); });
       if (!asking.current) waited += 250;
