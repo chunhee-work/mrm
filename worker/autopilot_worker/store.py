@@ -512,8 +512,10 @@ class PgRepo:
                 """
                 UPDATE case_photos SET name_state = 'failed', name_error = %s
                 WHERE case_id = %s AND final_name IS NULL AND name_state IN ('pending', 'running')
+                  AND NOT EXISTS (SELECT 1 FROM cases WHERE id = %s AND photos_claude_at IS NOT NULL
+                                  AND photos_claude_at >= (SELECT created_at FROM jobs WHERE id = %s))
                 """,
-                (outcome.photo_fail[:200], job["case_id"]),
+                (outcome.photo_fail[:200], job["case_id"], job["case_id"], job["id"]),
             ))
         if outcome.photo_log:
             r = outcome.photo_log

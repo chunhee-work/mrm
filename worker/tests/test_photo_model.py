@@ -336,6 +336,10 @@ def test_photo_model_step_says_which_model_revision_named_the_photos():
     failed = handle_job({"step": "photo_model"}, {"photo_count": 1}, [], gate="x", session="x", photo_worker=True, writes=False,
                         namer=lambda photos, vehicle: [{"id": 1, "failed": True, "name_error": "worker: no prediction"}], driver=None)
     assert failed.event == "Photo model failed"
+    # the website queued it but this worker has no photo model: a failed job (Retry, owner email), never "done" with photos waiting
+    off = handle_job({"step": "photo_model"}, {"photo_count": 1}, [], gate="x", session="x", photo_worker=False, writes=False,
+                     namer=None, driver=None)
+    assert off.job_state == "failed" and off.photo_fail.startswith("worker:")
 
 
 def test_followup_queues_the_photo_model_for_photos_without_a_name():

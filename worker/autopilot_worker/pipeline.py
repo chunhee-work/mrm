@@ -421,7 +421,8 @@ def handle_job(job: dict, case: dict, photos: list[dict], *, gate: str, session:
         return Outcome("done", event="Files ready for Phase A", enqueue=extra)
     if step == "photo_model":
         if not photo_worker:
-            return Outcome("done", event="Photo model off")
+            # the website queued it, so the website has PHOTO_WORKER=on and this worker does not: say so (Retry, owner email)
+            return Outcome("failed", photo_fail="worker: photo model off on this worker", event="Photo model failed")
         try:
             rows = namer(photos, case_vehicle(case))
         except ModelError as e:

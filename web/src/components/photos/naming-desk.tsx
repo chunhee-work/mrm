@@ -115,10 +115,9 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   // quiet second tries of photos the model call failed on, per case, this visit (the page never shows a failure line)
   const [tries, setTries] = useState<Record<string, number>>({});
   // owner 2026-12-01: Claude names a case's photos only after the user pressed "Name with Claude instead" (photo_fallback = ask)
-  const askClaude = useRef<Record<string, boolean>>({});
   const [claudeAsked, setClaudeAsked] = useState<Record<string, boolean>>({}); // the banner goes once Claude was asked to name them
   // the choice is kept on the case too (model.claude), so a reload or another tab carries on with Claude
-  const wantsClaude = (cid: string) => !!askClaude.current[cid] || !!statesRef.current[cid]?.model?.claude;
+  const wantsClaude = (cid: string) => !!statesRef.current[cid]?.model?.claude;
   const triesRef = useRef(tries); triesRef.current = tries;
 
   const server = useRef(new Map<number, Photo>()); // last row the server confirmed, per photo
@@ -323,7 +322,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
           patchCase(cid, (c) => ({ ...c, photos: c.photos.map((p) => (canRetry(p) ? { ...p, state: "pending", error: null } : p)) }));
           body = { retryFailed: true };
         }
-        const r = await api("POST", `/api/cases/${cid}/photos/name`, wantsClaude(cid) ? { ...body, claude: true } : body);
+        const r = await api("POST", `/api/cases/${cid}/photos/name`, body); // the server follows the user's Claude choice kept on the case
         if (stop) return;
         const fresh = await load(cid, true);
         if (stop) return;
@@ -346,13 +345,13 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
 
   // the on-site model could not name the photos: Retry queues it again; "Name with Claude instead" is only there with photo_fallback = ask
   const retryModel = useCallback(async (cid: string) => {
+    setClaudeAsked((a) => ({ ...a, [cid]: false })); // back to the model: the server clears the choice too
     const r = await api("POST", `/api/cases/${cid}/photos/name`, { retryModel: true });
     say(tRef.current(r.ok ? "modelRetried" : "modelAskFailed"));
     await load(cid, true);
     setKick((k) => k + 1);
   }, [load, say]);
   const useClaude = useCallback(async (cid: string) => {
-    askClaude.current = { ...askClaude.current, [cid]: true };
     setClaudeAsked((a) => ({ ...a, [cid]: true }));
     const r = await api("POST", `/api/cases/${cid}/photos/name`, { claude: true });
     if (!r.ok) say(tRef.current("modelAskFailed"));

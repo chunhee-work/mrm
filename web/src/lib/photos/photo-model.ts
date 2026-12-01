@@ -15,6 +15,7 @@ export const NOT_AVAILABLE = "Photo model not available";
 
 /**
  * Queues the photo model for a case that has photos without a name: after the document read, after photos were added, on a retry.
+ * Not while the user's "Name with Claude instead" stands (Retry ends it first).
  * At most one queued job per case (a second call while one waits does nothing). One running and one queued is allowed: photos added
  * while the model runs are named by the queued one right after. Returns true when a job was queued.
  */
@@ -23,7 +24,7 @@ export async function queuePhotoModel(caseId: string): Promise<boolean> {
   const r = await db.execute(sql`
     INSERT INTO jobs (case_id, step, state)
     SELECT ${caseId}, 'photo_model', 'queued'
-    WHERE EXISTS (SELECT 1 FROM cases WHERE id = ${caseId} AND deleted_at IS NULL)
+    WHERE EXISTS (SELECT 1 FROM cases WHERE id = ${caseId} AND deleted_at IS NULL AND photos_claude_at IS NULL)
       AND EXISTS (SELECT 1 FROM case_photos WHERE case_id = ${caseId} AND final_name IS NULL AND name_state IN ('pending', 'running', 'failed'))
       AND NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued')
     RETURNING id`);
@@ -52,7 +53,7 @@ export async function retryPhotoModel(caseId: string): Promise<boolean> {
  */
 export async function chooseClaude(caseId: string): Promise<void> {
   await db.execute(sql`UPDATE jobs SET state = 'cancelled' WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued'`);
-  await db.execute(sql`UPDATE cases SET photos_claude_at = now() WHERE id = ${caseId} AND photos_claude_at IS NULL`);
+  await db.execute(sql`UPDATE cases SET photos_claude_at = now() WHERE id = ${caseId}`);
 }
 
 export type ModelStatus = { state: ModelState; fallback: Fallback; waiting: number; claude: boolean };
