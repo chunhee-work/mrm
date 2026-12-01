@@ -88,6 +88,7 @@ class _Step(threading.local):
 
     def __init__(self):
         self.name = "start"
+        self.since = time.monotonic()
 
     def __getitem__(self, key):
         return getattr(self, key)
@@ -108,8 +109,17 @@ _busy_since: dict[str, float] = {}
 RELOGIN_BUSY_WAIT = 600.0
 
 
-def _at(name: str) -> None:
+SLOW_STEP_S = 15.0  # a main-loop step (not a job) slower than this prints one line with the clock time (owner 2026-12-02: Mac speed)
+
+
+def _at(name: str, *, clock=time.monotonic) -> None:
+    t = clock()
+    took = t - getattr(STEP, "since", t)
+    if took > SLOW_STEP_S and STEP["name"] not in ("job", "start"):
+        # worker.log has no times of its own: the wall clock says when a queued case waited on login, cleanup or sync
+        print(f"{time.strftime('%H:%M:%S')} slow step {STEP['name']} {took:.0f} s", file=sys.stderr, flush=True)
     STEP["name"] = name
+    STEP.since = t
 
 
 _QUOTED_SINGLE = re.compile(r"'[^']*'")

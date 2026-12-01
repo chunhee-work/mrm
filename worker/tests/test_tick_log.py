@@ -65,3 +65,16 @@ def test_a_job_error_says_where_it_broke_but_never_values():
     assert line.startswith("job 67 phase_b attempt 3 KeyError msg=")
     assert "test_tick_log.py:" in line and "test_a_job_error_says_where_it_broke_but_never_values" in line
     assert "pw@host" not in line and token not in line
+
+
+def test_a_slow_main_loop_step_prints_one_line_with_its_name(capsys):
+    from autopilot_worker import loop
+
+    t = [100.0]
+    loop._at("session_sync", clock=lambda: t[0])
+    t[0] += 40
+    loop._at("alerts", clock=lambda: t[0])
+    t[0] += 1
+    loop._at("claim", clock=lambda: t[0])
+    err = capsys.readouterr().err
+    assert "slow step session_sync 40 s" in err and "alerts" not in err
