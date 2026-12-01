@@ -20,8 +20,8 @@ export default function WorkshopPicker({ workshops, value, onChange, disabled = 
           <button key={w.slot} type="button" role="radio" aria-checked={on} disabled={disabled} onClick={() => { if (!on) onChange(w.slot); }}
             data-slot={w.slot}
             className={look === "chip"
-              ? `min-h-[44px] max-w-full rounded-[18px] border px-4 py-2 text-left text-[15px] leading-snug transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60 ${on ? "border-ice bg-ice text-onice" : "border-hair2 bg-panel text-fg hover:border-fg"}`
-              : `flex min-h-[44px] max-w-full items-center gap-3 rounded-[12px] border bg-panel px-3.5 py-2 text-left text-[15px] leading-snug text-fg transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60 ${on ? "border-fg shadow-[inset_0_0_0_1px_rgb(var(--c-fg))]" : "border-hair2 hover:border-mute"}`}>
+              ? `min-h-[44px] max-w-full rounded-[18px] border px-4 py-2 text-left text-[15px] leading-snug transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60 ${on ? "border-ice bg-ice text-onice" : "border-hair2 bg-panel text-fg enabled:hover:border-fg"}`
+              : `flex min-h-[44px] max-w-full items-center gap-3 rounded-[12px] border bg-panel px-3.5 py-2 text-left text-[15px] leading-snug text-fg transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60 ${on ? "border-fg shadow-[inset_0_0_0_1px_rgb(var(--c-fg))]" : "border-hair2 enabled:hover:border-mute"}`}>
             {look !== "chip" && (
               <span aria-hidden="true" className={`flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] ${on ? "border-fg" : "border-hair2"}`}>
                 {on && <span className="h-[9px] w-[9px] rounded-full bg-fg" />}

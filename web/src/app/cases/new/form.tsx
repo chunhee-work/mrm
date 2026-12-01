@@ -51,8 +51,10 @@ function StepHead({ n, label, help, helpLabel, testid }: { n?: number; label: st
     if (!open) return;
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") { setPinned(false); setHover(false); } };
     const down = (e: PointerEvent) => { if (!wrap.current?.contains(e.target as Node)) { setPinned(false); setHover(false); } };
-    document.addEventListener("keydown", key, true); document.addEventListener("pointerdown", down);
-    return () => { document.removeEventListener("keydown", key, true); document.removeEventListener("pointerdown", down); };
+    // focus moving out (Tab) closes it too: Safari never focuses a clicked button, so its blur never comes
+    const focus = (e: FocusEvent) => { if (!wrap.current?.contains(e.target as Node)) setPinned(false); };
+    document.addEventListener("keydown", key, true); document.addEventListener("pointerdown", down); document.addEventListener("focusin", focus);
+    return () => { document.removeEventListener("keydown", key, true); document.removeEventListener("pointerdown", down); document.removeEventListener("focusin", focus); };
   }, [open]);
   return (
     <span className="label relative flex items-center gap-2">
@@ -68,7 +70,7 @@ function StepHead({ n, label, help, helpLabel, testid }: { n?: number; label: st
           {/* always in the page (read with the button); shown on hover, or opened and closed by a press. A press on the open note
               closes it and never reaches the workshop under it */}
           <span role="tooltip" id={id} data-testid={testid && `${testid}-tip`} onClick={() => { setPinned(false); setHover(false); }}
-            className={open ? "absolute right-0 top-full z-20 mt-1 block w-[260px] rounded-[12px] border border-hair bg-panel px-3.5 py-2.5 text-[13px] font-normal leading-snug text-mute shadow-[0_8px_24px_rgba(0,0,0,0.08)]" : "sr-only"}>{help}</span>
+            className={open ? "absolute right-0 top-full z-20 mt-4 block w-[260px] rounded-[12px] border border-hair bg-panel px-3.5 py-2.5 text-[13px] font-normal leading-snug text-mute shadow-[0_8px_24px_rgba(0,0,0,0.08)]" : "sr-only"}>{help}</span>
         </span>
       )}
     </span>
