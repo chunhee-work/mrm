@@ -593,8 +593,8 @@ def _not_known(repo, org, account, port, now) -> None:
 TRIED = ("ok", "session_live", "put_back", "unclear", "unclear_stop", "bad_credentials", "locked", "otp", "pending")
 
 
-# owner 2026-11-30 (login rules, step 6): the worker logs in only when a job needs Merimen, and never while the owner uses the
-# account elsewhere. Merimen keeps one session per account, so a logout soon after our own login means someone else logged in:
+# owner 2026-11-30 (login rules, step 6): the worker logs in only when a job needs Merimen. (The "I am using Merimen" switch that
+# also kept it out while the owner worked was removed 2026-12-01.) The old rule was: Merimen keeps one session per account, so a logout soon after our own login means someone else logged in:
 # no new login for KICK_HOLD (it would push them out), and the owner gets one mail.
 # owner 2026-12-01: "remove this setting" (wait 30 min after a push-out). One Merimen account CAN be logged in at several places
 # at once, so a logout soon after our login is not someone else's login: the worker logs in again at once. WORKER_KICK_HOLD=on
@@ -649,25 +649,14 @@ def _kick_load(t: float) -> None:
 
 def _relogin_wanted(cfg, repo, want: list, now) -> list:
     """The logged-out orgs a re-login may go ahead for now: a Merimen job (phase_a / phase_b, queued, running or paused; checks
-    too when owner-scripts mode is off, see PgRepo.merimen_work_orgs) waits for it, the user has not turned on "I am using Merimen", and the org was not pushed out by another login of the same
+    too when owner-scripts mode is off, see PgRepo.merimen_work_orgs) waits for it, and the org was not pushed out by another login of the same
     account."""
     try:
         need = repo.merimen_work_orgs() if hasattr(repo, "merimen_work_orgs") else None
     except Exception:  # noqa: BLE001  (not known this pass: the booking's own DB limits still decide)
         need = None
-    try:  # "I am using Merimen" on the Cases page (owner 2026-11-30): no login while it is on
-        owner_busy = repo.owner_busy_orgs() if hasattr(repo, "owner_busy_orgs") else set()
-    except Exception:  # noqa: BLE001  (not known this pass: no login at all, the owner may be in Merimen)
-        return []
     kept = []
     for org, port in want:
-        if org in owner_busy:
-            t = now()
-            _kick_load(t)  # load first, so the save below keeps the holds already on file
-            if RELOGIN_OK.pop(org, None) is not None:  # a logout while the switch is on is the owner's own login, not a push-out
-                _kick_save(t)  # saved, so a restart does not bring the old login time back (egm r13)
-            note(org, "relogin_owner_busy", now)
-            continue
         t = now()
         _kick_load(t)
         if not kick_hold_on():  # owner 2026-12-01: no push-out hold; an old hold on file is ignored

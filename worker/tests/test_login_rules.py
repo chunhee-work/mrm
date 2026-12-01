@@ -205,40 +205,6 @@ def test_checks_job_needs_no_login_in_mac_mode(monkeypatch):
     assert go().job_state == "requeue"
 
 
-def test_owner_busy_switch_stops_every_login():
-    """Owner 2026-11-30 "加开关": while "I am using Merimen" is on, no re-login (and no kick mail: it is not a kick)."""
-    mails = []
-
-    class R(_Repo):
-        def __init__(self, need, busy):
-            super().__init__(need)
-            self.busy = busy
-
-        def owner_busy_orgs(self):
-            if isinstance(self.busy, Exception):
-                raise self.busy
-            return self.busy
-    cfg = SimpleNamespace(mailer=lambda to, subj, html: mails.append(subj))
-    t = [10_000.0]
-    loop.RELOGIN_OK["o1"] = t[0] - 60  # our own login a minute ago, and the owner just logged in
-    assert loop._relogin_wanted(cfg, R({"o1", "o2"}, {"o1"}), [("o1", 9222), ("o2", 9223)], lambda: t[0]) == [("o2", 9223)]
-    assert mails == [] and "o1" not in loop.KICKED_UNTIL
-    assert loop._relogin_wanted(cfg, R({"o1", "o2"}, RuntimeError("down")), [("o2", 9223)], lambda: t[0]) == []  # not known: none
-    loop.RELOGIN_OK.clear()
-    assert loop._relogin_wanted(cfg, R({"o1"}, set()), [("o1", 9222)], lambda: t[0]) == [("o1", 9222)]  # turned off: logs in again
-
-
-def test_owner_busy_read_before_the_migration_is_nobody():
-    from autopilot_worker.store import PgRepo
-
-    class DB:
-        def execute(self, *a, **k):
-            raise RuntimeError('column "owner_busy_until" does not exist (42703)')
-    repo = PgRepo.__new__(PgRepo)
-    repo.db = DB()
-    assert repo.owner_busy_orgs() == set()
-
-
 def test_a_push_out_with_no_job_waiting_still_holds_and_the_last_login_survives_a_restart():
     """egm r3: the push-out check runs before the job check, and our last working login is kept in the hold file."""
     t = [10_000.0]
@@ -337,28 +303,6 @@ def test_the_real_mailer_says_when_a_mail_did_not_go(monkeypatch):
             return b"{}"
     monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=10: Ok())
     assert m._mail("a@example.invalid", "s", "h") is True
-
-
-def test_a_login_dropped_by_the_switch_stays_dropped_after_a_restart():
-    """egm r13: the switch drops our last login time on file too, so a restart does not count the next logout as a push-out."""
-    mails = []
-
-    class R(_Repo):
-        def owner_busy_orgs(self):
-            return self.busy
-    cfg = SimpleNamespace(mailer=lambda to, subj, html: mails.append(subj))
-    t = [10_000.0]
-    loop._kick_loaded[0] = True
-    loop.RELOGIN_OK["o1"] = t[0] - 60
-    loop._kick_save(t[0])  # our login a minute ago is on file
-    repo = R({"o1"})
-    repo.busy = {"o1"}
-    assert loop._relogin_wanted(cfg, repo, [("o1", 9222)], lambda: t[0]) == []
-    loop.RELOGIN_OK.clear()
-    loop._kick_loaded[0] = False  # a new process, switch now off, a logout seen
-    repo.busy = set()
-    assert loop._relogin_wanted(cfg, repo, [("o1", 9222)], lambda: t[0]) == [("o1", 9222)]
-    assert "o1" not in loop.KICKED_UNTIL and mails == []
 
 
 def test_a_pull_that_keeps_failing_is_mailed_again_each_day(monkeypatch):
