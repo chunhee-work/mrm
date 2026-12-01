@@ -15,7 +15,7 @@ export const POST = photoRoute("photos.name", async ({ req, c, me }) => {
   const b = await bodyOf(req);
   if (!photoWorkerOn()) return NextResponse.json(await runSlice(c, { retryFailed: b.retryFailed === true, userId: me.user.id }));
   const queued = b.retryModel === true ? await retryPhotoModel(c.id) : undefined; // the Retry button: did a job go in?
-  const s = await photoModelStatus(c);
+  const s = await photoModelStatus(c).catch((e) => { console.error("photos.name: model status failed", c.id, (e as Error)?.name); return null; });
   const owner = namingOwner({ photoWorker: true, fallback: s?.fallback ?? "off", state: s?.state ?? "naming", askedClaude: b.claude === true || s?.claude === true });
   // body.claude = the button itself; the page's loop sends nothing and follows the choice kept on the case (s.claude)
   if (owner === "worker") {

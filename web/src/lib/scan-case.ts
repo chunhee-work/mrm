@@ -4,7 +4,7 @@ import { db, schema } from "@/db";
 import { readCaseDocs, BadFile } from "@/lib/read-docs";
 import { expandBundles } from "@/lib/expand-bundles";
 import { importCasePhotos, type PhotoImport } from "@/lib/photos/import-files";
-import { photosAdded } from "@/lib/photos/photo-model";
+import { photosAdded, queuePhotoModel } from "@/lib/photos/photo-model";
 import { MAX_BYTES, MAX_PHOTOS } from "@/lib/photos/rules";
 import { userFixable, zipRefunded, zipRejectedName, eventTr } from "@/lib/case-text";
 import { enforcing, exempt, refundCase } from "@/lib/payments/case-credit";
@@ -179,7 +179,7 @@ export async function scanCase(id: string, mode: ScanMode = "retry", seen: strin
     if (done.length) await db.insert(schema.caseEvents).values({ caseId: id, step: "read_docs", message: data.missing.length ? `Pending: ${data.missing.join("; ")}` : "Documents read" });
     await notePhotosLeftOut(id, await photos); // the result is shown first; the case page and the desk pick the photos up when they are in
     await closeIntakeJobs(id); // the read above IS the intake: the queued job must not make the worker do it again (B15)
-    await queuePhotoModelSafe(id); // the worker's own intake used to queue it; the web read closes that job, so the web queues it (owner 2026-12-01)
+    await queuePhotoModelSafe(id, await photos); // the worker's own intake used to queue it; the web read closes that job, so the web queues it (owner 2026-12-01)
     // Jev second vote on the insurers and the Liberty branch (playbook 02). It runs last, after the result is saved and shown, so the result never
     // waits for it (a "Read again" button reply can wait at most a few seconds). It only adds a line to the case's activity (the same line is never added twice on a re-read); the case never changes status
     // because of it, and a failing or slow Jev adds nothing.
@@ -208,7 +208,7 @@ export async function scanCase(id: string, mode: ScanMode = "retry", seen: strin
     }
     await closeIntakeJobs(id);
     await notePhotosLeftOut(id, await photos);
-    await queuePhotoModelSafe(id); // a failed read still has its photos: the model names them
+    await queuePhotoModelSafe(id, await photos); // a failed read still has its photos: the model names them
     return { ok: false, missing: [], claimed: true };
   }
 }
@@ -217,8 +217,9 @@ export async function scanCase(id: string, mode: ScanMode = "retry", seen: strin
  * The on-site model names the case's photos (PHOTO_WORKER=on); a queue problem never fails the read. The read brings photos in, so an
  * earlier "Name with Claude instead" ends here as it does for photos added on the desk.
  */
-async function queuePhotoModelSafe(caseId: string) {
-  await photosAdded(caseId).catch((e) => console.error("scan: queue photo model failed", caseId, (e as Error)?.name));
+async function queuePhotoModelSafe(caseId: string, r: PhotoImport | void) {
+  // photos really came in: an earlier Claude choice ends (as for a desk upload); none: the choice stands and only a missing job is queued
+  await ((r?.added ?? 0) > 0 ? photosAdded(caseId) : queuePhotoModel(caseId)).catch((e) => console.error("scan: queue photo model failed", caseId, (e as Error)?.name));
 }
 
 /** The web read is the case's intake. Any `intake` job still queued for the case is closed, so a worker never reads it a second time. */

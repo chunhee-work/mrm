@@ -34,7 +34,8 @@ export async function queuePhotoModel(caseId: string): Promise<boolean> {
 
 /**
  * The Retry button: the photos a naming call gave up on (and any left "running" by a call that never came back) wait again, and the
- * model is queued again. A queued job that already waits keeps its place, its age (Phase A's 15-minute rule is not restarted) and its note.
+ * model is queued again. A queued job that already waits keeps its place, its age (Phase A's 15-minute rule is not restarted) and its
+ * note, unless it is stuck: then a fresh job takes its place.
  */
 export async function retryPhotoModel(caseId: string): Promise<boolean> {
   await db.execute(sql`
@@ -45,7 +46,14 @@ export async function retryPhotoModel(caseId: string): Promise<boolean> {
   await db.execute(sql`
     UPDATE cases SET photos_claude_at = NULL
     WHERE id = ${caseId} AND EXISTS (SELECT 1 FROM case_photos WHERE case_id = ${caseId} AND final_name IS NULL AND name_state IN ('pending', 'running', 'failed'))`);
-  // a job that already waits keeps its place, its age and its note (one email per job)
+  // a job that waits and is not stuck keeps its place, its age and its note (one email per job). A stuck one (15 min with no photo
+  // worker alive, or 45 min untaken) is replaced by a fresh one, so Retry really starts again and says so
+  await db.execute(sql`
+    UPDATE jobs SET state = 'cancelled'
+    WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued'
+      AND (created_at < now() - interval '45 minutes'
+        OR (created_at < now() - interval '15 minutes' AND NOT EXISTS (
+              SELECT 1 FROM worker_runtimes WHERE coalesce(photo_model, '') <> '' AND seen_at > now() - interval '15 minutes')))`);
   const again = await db.execute(sql`SELECT id FROM jobs WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued'`);
   return rowsOf(again).length > 0 || queuePhotoModel(caseId);
 }
