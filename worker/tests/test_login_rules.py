@@ -2,7 +2,31 @@
 someone else uses the account: no login for 30 min, one mail."""
 from types import SimpleNamespace
 
+import pytest
+
 from autopilot_worker import loop
+
+
+@pytest.fixture(autouse=True)
+def _kick_hold_on(monkeypatch, request):
+    """The push-out hold is off since owner 2026-12-01; the tests below pin how it works when WORKER_KICK_HOLD=on brings it back."""
+    if not request.node.name.startswith("test_no_hold"):
+        monkeypatch.setenv("WORKER_KICK_HOLD", "on")
+
+
+def test_no_hold_after_a_logout_soon_after_our_login(monkeypatch):
+    """Owner 2026-12-01: one Merimen account can be logged in at several places, so a quick logout is no push-out: log in again
+    at once, no mail, and an old hold left on file is ignored."""
+    monkeypatch.delenv("WORKER_KICK_HOLD", raising=False)
+    t = [10_000.0]
+    mails = []
+    cfg = SimpleNamespace(mailer=lambda to, subj, html: mails.append(subj))
+    loop._kick_loaded[0] = True
+    loop.RELOGIN_OK["o1"] = t[0] - 5 * 60
+    loop.KICKED_UNTIL["o1"] = t[0] + 20 * 60
+    assert loop._relogin_wanted(cfg, _Repo({"o1"}), [("o1", 9222)], lambda: t[0]) == [("o1", 9222)]
+    assert mails == []
+    assert loop._relogin_wanted(cfg, _Repo(set()), [("o1", 9222)], lambda: t[0]) == []  # still only when a job needs Merimen
 
 
 class _Repo:

@@ -423,7 +423,8 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
     t = now()
     _kick_load(t)
     # a push-out hold covers the save-time check too: it would log in while the owner works (egm r3)
-    skip = sorted({org for org, w in _verify_wait.items() if t < w["until"]} | {o for o, u in KICKED_UNTIL.items() if u > t})
+    held = {o for o, u in KICKED_UNTIL.items() if u > t} if kick_hold_on() else set()
+    skip = sorted({org for org, w in _verify_wait.items() if t < w["until"]} | held)
     claimed = repo.claim_verify(skip=skip) if skip else repo.claim_verify()
     if not claimed:
         return
@@ -595,6 +596,13 @@ TRIED = ("ok", "session_live", "put_back", "unclear", "unclear_stop", "bad_crede
 # owner 2026-11-30 (login rules, step 6): the worker logs in only when a job needs Merimen, and never while the owner uses the
 # account elsewhere. Merimen keeps one session per account, so a logout soon after our own login means someone else logged in:
 # no new login for KICK_HOLD (it would push them out), and the owner gets one mail.
+# owner 2026-12-01: "remove this setting" (wait 30 min after a push-out). One Merimen account CAN be logged in at several places
+# at once, so a logout soon after our login is not someone else's login: the worker logs in again at once. WORKER_KICK_HOLD=on
+# brings the old hold back (rollback only); the 48 typed tries per 24 h cap still bounds a run of logouts.
+def kick_hold_on() -> bool:
+    return (os.environ.get("WORKER_KICK_HOLD") or "").strip().lower() == "on"
+
+
 KICK_WINDOW = 20 * 60.0
 KICK_HOLD = 30 * 60.0
 KICK_HOLD_MAX = 8 * 3600.0
@@ -662,6 +670,12 @@ def _relogin_wanted(cfg, repo, want: list, now) -> list:
             continue
         t = now()
         _kick_load(t)
+        if not kick_hold_on():  # owner 2026-12-01: no push-out hold; an old hold on file is ignored
+            if need is not None and org not in need:
+                note(org, "relogin_no_job", now)
+                continue
+            kept.append((org, port))
+            continue
         if KICKED_UNTIL.get(org, 0.0) > t:
             note(org, "relogin_kicked_wait", now)
             continue
