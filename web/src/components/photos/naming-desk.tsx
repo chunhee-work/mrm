@@ -314,7 +314,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
       let photos = statesRef.current[cid]?.photos ?? [];
       while (!stop) {
         let body: { retryFailed?: true } = {};
-        if (!photos.some((p) => p.state === "pending" || p.state === "running")) {
+        if (!photos.some(isNaming)) { // a photo the adjuster named waits for nothing
           // nothing is waiting any more. A photo the call failed on gets a quiet second try, a little later each time;
           // after the last one it is simply a photo without a name, which the adjuster names by hand.
           const onSite = !!statesRef.current[cid]?.model;

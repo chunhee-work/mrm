@@ -26,9 +26,7 @@ export type ModelState = "idle" | "naming" | "unavailable";
  */
 export function modelState(i: { waiting: number; job: ModelJob | null; heartbeatAgeMs: number | null; reading: boolean }): ModelState {
   if (i.waiting <= 0) return "idle";
-  // the read queues the model at its end (a finished job from before says nothing about these photos); a failed or cancelled newest
-  // job still shows Retry
-  if (i.reading && (!i.job || i.job.state === "queued" || i.job.state === "running" || i.job.state === "done")) return "naming";
+  if (i.reading) return "naming"; // the read queues a fresh job at its end, whatever became of the last one
   if (!i.job) return "unavailable";
   // a job that waits while a photo worker beats is only behind other cases (one case at a time, up to ~20 min each): still "naming"
   if (i.job.state === "queued" || i.job.state === "running") {

@@ -620,7 +620,8 @@ class PgRepo:
             "AND case_id IN (SELECT id FROM cases WHERE status IN ('phase_a', 'waiting_user', 'phase_b') AND deleted_at IS NULL) "
             # not a case Claude names on the website (a website with PHOTO_WORKER off, or the user's Claude choice): this worker cannot
             # see that setting, so a case with a Claude name is left to the website, which queues the model itself when it is on
-            "AND NOT EXISTS (SELECT 1 FROM case_photos q WHERE q.case_id = p.case_id AND (q.name_state = 'running' "
+            "AND NOT EXISTS (SELECT 1 FROM case_photos q WHERE q.case_id = p.case_id AND ((q.name_state = 'running' AND q.final_name IS NULL "
+            "  AND q.claimed_at > now() - interval '10 minutes') "
             "  OR (q.named_by = 'claude' AND q.final_name IS NULL))) "
             "GROUP BY case_id"
         ) or [])
