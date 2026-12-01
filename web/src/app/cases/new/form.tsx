@@ -39,7 +39,7 @@ export type Embed = { initial: File[] | "lost"; more?: { n: number; files: File[
 const WIDE = "(min-width: 1280px)";
 /** A numbered column head of the wide upload box: 1 files, 2 workshop, 3 confirm. */
 function StepHead({ n, label, help, helpLabel, testid }: { n?: number; label: string; help?: string; helpLabel?: string; testid?: string }) {
-  // open while the pointer is over it, or after a press (a second press, leaving the button or Escape closes that)
+  // open while the mouse is over it, or after a press or a keyboard focus (closed by a second press, leaving the button, Escape or a press outside)
   const [hover, setHover] = useState(false);
   const [pinned, setPinned] = useState(false);
   const open = hover || pinned;
@@ -48,7 +48,7 @@ function StepHead({ n, label, help, helpLabel, testid }: { n?: number; label: st
   // while open: Escape anywhere closes it, and a press outside closes a pinned one (Safari never blurs a clicked button)
   useEffect(() => {
     if (!open) return;
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopImmediatePropagation(); setPinned(false); setHover(false); } };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { setPinned(false); setHover(false); } };
     const down = (e: PointerEvent) => { if (!wrap.current?.contains(e.target as Node)) { setPinned(false); setHover(false); } };
     document.addEventListener("keydown", key, true); document.addEventListener("pointerdown", down);
     return () => { document.removeEventListener("keydown", key, true); document.removeEventListener("pointerdown", down); };
@@ -60,7 +60,7 @@ function StepHead({ n, label, help, helpLabel, testid }: { n?: number; label: st
       {help && (
         <span ref={wrap} className="relative ml-auto" onPointerEnter={(e) => { if (e.pointerType === "mouse") setHover(true); }} onPointerLeave={() => setHover(false)}>
           <button type="button" aria-label={helpLabel} aria-describedby={id} data-testid={testid && `${testid}-help`}
-            onClick={() => { setPinned((p) => !p); setHover(false); }} onBlur={() => setPinned(false)}
+            onClick={() => { setPinned((p) => !p); setHover(false); }} onFocus={(e) => { if (e.currentTarget.matches(":focus-visible")) setPinned(true); }} onBlur={() => setPinned(false)}
             className="-my-3 -mr-2 flex h-11 w-11 items-center justify-center rounded-full text-mute transition-colors duration-150 hover:text-fg">
             <span aria-hidden="true" className="flex h-[20px] w-[20px] items-center justify-center rounded-full border-[1.5px] border-current text-[12px] font-semibold leading-none">?</span>
           </button>
