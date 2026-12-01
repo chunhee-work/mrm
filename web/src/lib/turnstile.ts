@@ -64,8 +64,8 @@ export async function siteverify(
       body: new URLSearchParams({ secret, response: token }), // no remoteip: we do not send the visitor's address
       signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
     });
-    outage.fails = 0; // Cloudflare answered (whatever it said): two misses in a row means two with no answer at all
-    if (r.status === 429) return "limited"; // Cloudflare is up but limiting us: refused, never let through (junk tokens must not switch the check off)
+    // Cloudflare is up but limiting us: refused, never let through (junk tokens must not switch the check off); an answer, so it breaks a run of misses
+    if (r.status === 429) { outage.fails = 0; return "limited"; }
     if (r.status >= 500 || r.status === 408) throw new Error(`siteverify ${r.status}`);
     if (r.ok) {
       const j: unknown = await r.json();
@@ -74,6 +74,7 @@ export async function siteverify(
     } else {
       // any other 4xx (Cloudflare answers a bad secret with 400): only a token's own fault is a failed check; anything
       // else (a bad secret, a malformed call, an edge's error page) is ours to fix
+      outage.fails = 0; // an answer: it breaks a run of misses
       const j: unknown = await r.json().catch(() => null);
       const codes = j && typeof j === "object" && Array.isArray((j as Record<string, unknown>)["error-codes"]) ? (j as { "error-codes": unknown[] })["error-codes"] : [];
       return codes.length && codes.every((c) => TOKEN_FAULTS.includes(String(c))) ? "fail" : "config";
@@ -106,7 +107,7 @@ const CONFIG: Refusal = { status: "INTERNAL_SERVER_ERROR", code: "CAPTCHA_CONFIG
  * answer. A send that fails gives its slot back (the next request tries again); a counter store that fails sends nothing
  * (better one missed email than one per request while the database is down too).
  */
-export async function alertOwner(kind: "open" | "down" | "config", env: Record<string, string | undefined> = process.env) {
+export async function alertOwner(kind: "open" | "down" | "limited" | "config", env: Record<string, string | undefined> = process.env) {
   // nobody to send to, or no way to send: one log line per request, and the hour's slot is not touched
   const to = parseEmailList(env.ADMIN_EMAILS);
   if (!to.valid || !to.emails.length || !env.RESEND_API_KEY || !env.EMAIL_FROM) { console.error(`turnstile alert: ${kind} failed (no ADMIN_EMAILS or email not set up)`); return; }
@@ -117,10 +118,11 @@ export async function alertOwner(kind: "open" | "down" | "config", env: Record<s
     try { h = await hit(slot, 1, 60 * 60_000); } catch { console.error(`turnstile alert: ${kind} failed (counter store)`); return; }
     if (!h.allowed) return;
     taken = true;
-    const subject = { open: "Turnstile: log-in running without the bot check", down: "Turnstile: Cloudflare cannot be reached", config: "Turnstile: configuration error" }[kind];
+    const subject = { open: "Turnstile: log-in running without the bot check", down: "Turnstile: Cloudflare cannot be reached", limited: "Turnstile: Cloudflare is limiting our checks", config: "Turnstile: configuration error" }[kind];
     const html = {
       open: "<p>Cloudflare Turnstile could not be reached, so log-in is letting people in without the bot check (at most 5 per address and 60 overall every 10 minutes). Sign-up and forgot-password are refused until it is back.</p>",
       down: "<p>Cloudflare Turnstile could not be reached, so sign-up and forgot-password are refused until it is back. If log-in starts letting people in without the check, a separate email says so.</p>",
+      limited: "<p>Cloudflare Turnstile is up but answers our checks with \"too many requests\" (429), usually during a flood of bot attempts. Sign-up, log-in and forgot-password are refused meanwhile; nobody is let through. Do not switch the check off: it ends when the flood does.</p>",
       config: "<p>Cloudflare Turnstile refused our check request: the secret key is missing or wrong, or Cloudflare's address answered with an error page. Sign-up, log-in and forgot-password are refused until it is fixed (check TURNSTILE_SECRET_KEY in Vercel against the widget first).</p>",
     }[kind] + "<p>What to do: DECISIONS.md, section \"Turnstile\".</p>";
     let sent = 0;
@@ -167,7 +169,7 @@ export async function turnstileGate(
   // (429): everyone waits, log-in too, so a flood of junk tokens can never open log-in.
   if (out === "limited") {
     console.error(`turnstile limited: ${action} refused (429)`);
-    deps.background(alertOwner("down", env));
+    deps.background(alertOwner("limited", env));
     return UNAVAILABLE;
   }
   if (action !== "login") {

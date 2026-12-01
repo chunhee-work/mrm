@@ -4,6 +4,8 @@
  * host does not exist on the other, so everything to do with an account belongs on the app host.
  */
 
+import { turnstileState } from "../../turnstile-guard.mjs";
+
 /** Paths that belong to the system: asked for on the marketing host, they are sent to the app host. */
 const ACCOUNT = /^\/(login|signup|forgot-password|reset-password|dashboard|cases|billing|admin|details|settings|connection)(\/|$)/;
 
@@ -23,8 +25,6 @@ export function accountRedirect(host: string | null | undefined, path: string, s
   const origin = authUrl === undefined ? appOriginFor(host) : appOriginFor(host, authUrl);
   return origin ? origin + path + search : null;
 }
-
-import { turnstileState } from "../../turnstile-guard.mjs";
 
 /** The pages that carry the Turnstile widget (plan #222). */
 const CHECKED_PAGE = /^\/(login|signup|forgot-password)$/;
