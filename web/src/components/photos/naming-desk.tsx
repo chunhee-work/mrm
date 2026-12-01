@@ -199,7 +199,8 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   // while second tries are left, a photo whose naming call failed is still "being named" for the page
   const retrying = !capped[caseId] && (tries[caseId] ?? 0) < RETRY_WAITS.length;
   const st = useMemo(
-    () => (raw && retrying && raw.photos.some((p) => canRetry(p, !!raw.model)) ? { ...raw, photos: raw.photos.map((p) => (canRetry(p, !!raw.model) ? { ...p, state: "pending" } : p)) } : raw),
+    // shown as waiting only where the loop really tries them again (with the on-site model: only after the user chose Claude)
+    () => (raw && retrying && (!raw.model || (raw.model.claude && raw.model.fallback === "ask")) && raw.photos.some((p) => canRetry(p, !!raw.model)) ? { ...raw, photos: raw.photos.map((p) => (canRetry(p, !!raw.model) ? { ...p, state: "pending" } : p)) } : raw),
     [raw, retrying],
   );
   const tab = tabs.find((x) => x.id === caseId);
@@ -335,7 +336,6 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
         if (!r.ok || !fresh) { errors = Math.min(errors + 1, 6); await sleep(Math.min(30_000, 4000 * 2 ** (errors - 1))); if (stop) return; continue; }
         errors = 0;
         if (r.body.capped) { setCapped((c) => ({ ...c, [cid]: true })); return; }
-        // the on-site model names them: ask again in a while (15 s when nothing names them now and the case shows Retry)
         // the on-site model names them: ask again in a while; once a minute while it is not available (the worker may come back and
         // name them, and the page then shows the names without a reload)
         if (r.body.by === "worker") await sleep(r.body.model === "naming" ? 4000 : r.body.model === "unavailable" ? 60_000 : 15_000);

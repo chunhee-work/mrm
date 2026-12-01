@@ -984,7 +984,8 @@ def run_job(cfg: Config, repo: PgRepo, job: dict, *, inspect, namer, driver: Dri
             # Only the photo model reads files from this machine. (Intake used to download every case PDF here and nothing read them:
             # the Jev page check reads its PDFs in memory, straight from the Blob.)
             # downloads go to <state>/files/<case id>/<job id>/<photo id>-<name>; the name comes from the database and is made safe by the downloader
-            if job["step"] == "photo_model":
+            # nothing to download when every photo already has this model's name (the namer then returns nothing)
+            if job["step"] == "photo_model" and any(p.get("needs", True) for p in case["photos"]):
                 for p in case["photos"]:
                     try:
                         local = download(p.get("blob_path") or "", p.get("src_name") or "photo.jpg", job["case_id"], job["id"], p["id"])

@@ -24,5 +24,6 @@ ALTER TABLE cases ADD COLUMN IF NOT EXISTS photos_claude_at timestamptz;
 -- moved photos. The worker asks for the opening to be arranged again after it replaced Claude's names only while the two are equal.
 ALTER TABLE cases ADD COLUMN IF NOT EXISTS photos_arranged_rev integer;
 --> statement-breakpoint
--- Cases arranged before this: the website's own arrangement is the first move (rev 0 or 1); a later rev is the user's.
-UPDATE cases SET photos_arranged_rev = photos_rev WHERE photos_arranged_rev IS NULL AND photos_arranged_at IS NOT NULL AND photos_rev <= 1;
+-- Cases arranged before this with nobody's move since (rev 0). A rev of 1 could be the website's or the user's: left NULL, so a user's
+-- order is never arranged over.
+UPDATE cases SET photos_arranged_rev = 0 WHERE photos_arranged_rev IS NULL AND photos_arranged_at IS NOT NULL AND photos_rev = 0;
