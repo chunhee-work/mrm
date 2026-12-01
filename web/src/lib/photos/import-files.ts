@@ -90,7 +90,7 @@ export async function importCasePhotos(caseId: string, orgId: string): Promise<P
   }
   if (added) {
     // new photos to name, as with a desk upload: the opening order is looked at again and a 完成 already pressed is taken back
-    await db.execute(sql`UPDATE cases SET photos_arranged_at = NULL WHERE id = ${caseId}`);
+    await db.execute(sql`UPDATE cases SET photos_arranged_at = NULL, photos_arranged_rev = NULL WHERE id = ${caseId}`);
     await clearDone(caseId);
   }
   return { added, skipped, leftOut };

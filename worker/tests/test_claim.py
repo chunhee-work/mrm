@@ -290,3 +290,85 @@ def test_a_checks_job_is_taken_without_a_session_in_owner_scripts_mode():
     assert run([claim_mode(False)], seed=seed) == [[]]
     r = run([claim_mode(True)], seed=seed)
     assert len(r[0]) == 1 and r[0][0][2] == "checks"
+
+
+@needs_pg
+def test_phase_a_waits_while_the_cases_photo_model_is_queued_or_running():
+    # owner 2026-12-01: Phase A uploads the photos with the model's names, so it never starts before the model named them
+    photo = "INSERT INTO case_photos (case_id, position, orig_n, model_name, name_state, named_by) VALUES ('c1', 0, 1, {}, '{}', {})"
+    beat = "INSERT INTO worker_runtimes (id, seen_at, photo_model) VALUES ('w9', now(), 'repo')"  # a photo worker is alive
+    for state in ("queued", "running"):
+        seed = _merimen_seed(1, [f"INSERT INTO jobs (case_id, step, state, not_before) VALUES ('c1', 'photo_model', '{state}', now() + interval '1 day')",
+                                 photo.format("NULL", "pending", "NULL"), beat])
+        assert run([mclaim()], seed=seed) == [[]], state  # a photo with no name at all
+        seed = _merimen_seed(1, [f"INSERT INTO jobs (case_id, step, state, not_before) VALUES ('c1', 'photo_model', '{state}', now() + interval '1 day')",
+                                 photo.format("'Bonnet'", "named", "'claude'"), beat])
+        assert run([mclaim()], seed=seed) == [[]], state  # Claude's name: the model replaces it first
+        assert run([mclaim()], seed=seed) == [[]], state
+        if state == "running":
+            continue  # one running job per case (the usual claim rule) still holds
+        # every photo already has the model's name: Phase A does not wait for the queued model
+        seed = _merimen_seed(1, [f"INSERT INTO jobs (case_id, step, state, not_before) VALUES ('c1', 'photo_model', '{state}', now() + interval '1 day')",
+                                 photo.format("'Bonnet'", "named", "'dinov2'")])
+        r = run([mclaim()], seed=seed)
+        assert len(r[0]) == 1 and r[0][0][2] == "phase_a", state
+    # no photo worker alive for 15 minutes: the website says "not available"; Phase A goes on
+    stuck = _merimen_seed(1, ["INSERT INTO jobs (case_id, step, state, created_at) VALUES ('c1', 'photo_model', 'queued', now() - interval '16 minutes')",
+                              photo.format("NULL", "pending", "NULL")])
+    sql_, args_ = to_numbered(CLAIM_SQL, claim_params(True, 1, "w1", photo=False))  # this worker has no photo model
+    r = run([{"sql": sql_, "params": args_}], seed=stuck)
+    assert len(r[0]) == 1 and r[0][0][2] == "phase_a"
+    alive = stuck + ["INSERT INTO worker_runtimes (id, seen_at, photo_model) VALUES ('w9', now(), 'repo')"]
+    assert run([{"sql": sql_, "params": args_}], seed=alive) == [[]]
+    for state in ("done", "failed", "cancelled"):
+        seed = _merimen_seed(1, [f"INSERT INTO jobs (case_id, step, state) VALUES ('c1', 'photo_model', '{state}')"])
+        r = run([mclaim()], seed=seed)
+        assert len(r[0]) == 1 and r[0][0][2] == "phase_a", state
+
+
+@needs_pg
+def test_migration_0022_marks_old_names_as_claude_and_adds_the_fallback_switch():
+    mig = (HERE.parent.parent / "web" / "drizzle" / "0022_photo_named_by.sql").read_text()
+    stmts = [s for s in mig.split("--> statement-breakpoint") if s.strip()]
+    seed = SEED + [
+        "INSERT INTO case_photos (case_id, position, orig_n, model_name, name_state) VALUES ('c1', 0, 1, 'Bonnet', 'named'), ('c1', 1, 2, NULL, 'pending')",
+    ]
+    r = run([{"sql": s} for s in stmts] + [{"sql": s} for s in stmts] + [
+        {"sql": "SELECT orig_n, named_by, model_rev FROM case_photos ORDER BY orig_n"},
+        {"sql": "SELECT photo_fallback FROM organizations ORDER BY id"},
+    ], seed=seed)
+    assert r[-2] == [[1, "claude", None], [2, None, None]]  # no photo_model job ever ran before: every stored name was Claude's
+    assert r[-1] == [["off"], ["off"]]
+
+
+@needs_pg
+def test_only_a_worker_with_the_photo_model_takes_a_photo_model_job():
+    seed = ["INSERT INTO organizations (id, name) VALUES ('o1', 'One')",
+            "INSERT INTO cases (id, org_id, plate, status) VALUES ('c1','o1','A1','phase_a')",
+            "INSERT INTO jobs (case_id, step, state) VALUES ('c1','photo_model','queued')"]
+
+    def claim(photo):
+        sql, args = to_numbered(CLAIM_SQL, claim_params(False, 1, "w1", photo=photo))
+        return {"sql": sql, "params": args}
+    assert run([claim(False)], seed=seed) == [[]]
+    r = run([claim(True)], seed=seed)
+    assert len(r[0]) == 1 and r[0][0][2] == "photo_model"
+
+
+@needs_pg
+def test_the_photo_model_neither_counts_toward_nor_waits_for_the_org_limit():
+    # review r36: the photo model runs on its own worker; with org_limit 1 it never holds up the org's Merimen work, nor waits for it
+    base = [
+        "INSERT INTO organizations (id, name) VALUES ('o1', 'One')",
+        "INSERT INTO cases (id, org_id, plate, status) VALUES ('c1','o1','A1','phase_a'), ('c2','o1','A2','phase_a')",
+        "INSERT INTO jobs (case_id, step, state, locked_by, locked_at) VALUES ('c1', 'phase_a', 'running', 'x', now())",
+        "INSERT INTO jobs (case_id, step, state) VALUES ('c2', 'photo_model', 'queued')",
+    ]
+    sql_, args_ = to_numbered(CLAIM_SQL, claim_params(False, 1, "w1", photo=True))
+    r = run([{"sql": sql_, "params": args_}], seed=base)
+    assert len(r[0]) == 1 and r[0][0][2] == "photo_model"
+    # a running photo model does not count: the org's other read work is still taken
+    busy = [base[0], base[1], "INSERT INTO jobs (case_id, step, state, locked_by, locked_at) VALUES ('c1', 'photo_model', 'running', 'x', now())",
+            "UPDATE cases SET status = 'phase_a' WHERE id = 'c2'", "INSERT INTO jobs (case_id, step, state) VALUES ('c2', 'intake', 'queued')"]
+    r = run([{"sql": sql_, "params": args_}], seed=busy)
+    assert len(r[0]) == 1 and r[0][0][2] == "intake"

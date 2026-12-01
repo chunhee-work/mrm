@@ -48,18 +48,29 @@ WHERE j.state = 'queued'
       ))
     )
   )
-  AND (
+  -- the org's limit is for its Merimen and read work: the photo model runs on its own worker and neither counts nor waits
+  AND (j.step = 'photo_model' OR (
     SELECT count(*)::int FROM jobs j2
     JOIN cases c2 ON c2.id = j2.case_id
-    WHERE c2.org_id = c.org_id AND j2.state = 'running'
-  ) < %(org_limit)s
+    WHERE c2.org_id = c.org_id AND j2.state = 'running' AND j2.step <> 'photo_model'
+  ) < %(org_limit)s)
   AND (
     (j.step = 'intake' AND c.status IN ('phase_a', 'pending_doc'))
-    OR j.step = 'photo_model'
+    OR (j.step = 'photo_model' AND %(photo)s)  -- only a worker with the photo model (PHOTO_WORKER=on) takes it
     OR (
       %(merimen)s
       AND j.step = 'phase_a'
       AND c.status IN ('phase_a', 'waiting_user')
+      -- Phase A uploads the photos with the model's names: it waits while the case's photo model is queued or running and a photo
+      -- still has neither the model's name nor the adjuster's (owner 2026-12-01)
+      -- (not while no photo worker has beaten for 15 minutes: the website says "not available" then)
+      AND NOT (EXISTS (SELECT 1 FROM jobs pm WHERE pm.case_id = j.case_id AND pm.step = 'photo_model' AND pm.state IN ('queued', 'running')
+                         -- not an old job after the user's "Name with Claude instead": its writes are blocked (store.apply)
+                         AND NOT (c.photos_claude_at IS NOT NULL AND c.photos_claude_at >= pm.created_at::timestamptz)
+                         AND EXISTS (SELECT 1 FROM worker_runtimes w WHERE coalesce(w.photo_model, '') <> ''
+                                       AND w.seen_at > now() - interval '15 minutes'))
+               AND EXISTS (SELECT 1 FROM case_photos cp WHERE cp.case_id = j.case_id AND cp.final_name IS NULL
+                           AND cp.named_by IS DISTINCT FROM 'dinov2'))
       {ws_gate}      AND EXISTS (
         SELECT 1 FROM merimen_credentials mc
         WHERE mc.org_id = c.org_id AND mc.verify_state = 'ok' AND NOT mc.blocked
@@ -200,7 +211,7 @@ def port_map(accounts: dict, org_accounts: dict) -> dict:
 
 
 def claim_params(ext_connect: bool, org_limit: int = 1, worker_id: str = "worker", skip_orgs=(), one_chrome: bool = False,
-                 no_create: bool = False, ports: dict | None = None, mac: bool = False) -> dict:
+                 no_create: bool = False, ports: dict | None = None, mac: bool = False, photo: bool = True) -> dict:
     """skip_orgs: orgs whose Merimen steps are not taken now (loop.paused_orgs). Org ids never hold a comma (they are generated ids).
     one_chrome (WORKER_SLOTS > 1): the one-login-per-Chrome-port rule; off, the claim is as before #150 for Merimen steps.
     no_create: a create is running in this process, so no other Phase A of a case without a Merimen case is taken now.
@@ -208,7 +219,7 @@ def claim_params(ext_connect: bool, org_limit: int = 1, worker_id: str = "worker
     no re-login is booked for it either (store.merimen_work_orgs), so without this it waited for another job's login (egm r12)."""
     skip = ",".join(str(o) for o in skip_orgs if o and "," not in str(o))
     return {"merimen": ext_connect, "org_limit": int(org_limit), "worker": worker_id, "skip_orgs": skip, "one_chrome": bool(one_chrome),
-            "no_create": bool(no_create), "mac": bool(mac), **(ports or {"one_port": True, "org_ports": ""})}
+            "no_create": bool(no_create), "mac": bool(mac), "photo": bool(photo), **(ports or {"one_port": True, "org_ports": ""})}
 
 
 # The case line the worker writes when it crashed on a job (our fault). The web app's delete rule matches it exactly

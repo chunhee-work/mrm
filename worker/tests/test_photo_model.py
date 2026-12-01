@@ -279,11 +279,93 @@ def test_load_rules_leaves_sys_path_alone():
     assert sys.path == before
 
 
-def test_case_vehicle_falls_back_to_the_registration_card():
+def test_case_vehicle_is_the_registration_card_as_the_mac_writes_it():
     from autopilot_worker.pipeline import case_vehicle
     assert case_vehicle({"car_model": " PROTON SAGA "}) == "PROTON SAGA"
     assert case_vehicle({"car_model": None, "case_data": {"client_vehicle": {"model": "PERODUA MYVI"}}}) == "PERODUA MYVI"
     assert case_vehicle({}) == ""
+    # owner 2026-12-01 (DCD4004): the reader writes "PERODUA / MYVI ...", the Mac passes "PERODUA MYVI ..."
+    dcd = {"car_model": "PERODUA / MYVI 1.5 SE (MANUAL)", "case_data": {"client_vehicle": {"model": "PERODUA / MYVI 1.5 SE (MANUAL)"}}}
+    assert case_vehicle(dcd) == "PERODUA MYVI 1.5 SE (MANUAL)"
+    # the case's car model first (a correction wins), the registration card's only when the case has none ("OTHER" counts as none)
+    assert case_vehicle({"car_model": "PROTON SAGA", "case_data": {"client_vehicle": {"model": "PERODUA / MYVI"}}}) == "PROTON SAGA"
+    assert case_vehicle({"car_model": "OTHER", "case_data": {"client_vehicle": {"model": "HONDA / CITY 1.5"}}}) == "HONDA CITY 1.5"
+    assert case_vehicle({"car_model": "TOYOTA / VIOS", "case_data": {"client_vehicle": {"model": ""}}}) == "TOYOTA VIOS"
+
+
+def test_names_for_photos_writes_only_photos_the_model_has_not_named_and_marks_the_opening():
+    from autopilot_worker.photos import names_for_photos
+    preds = [Prediction(f"{i}-{i}.jpg", n, 0.7, (), (n,)) for i, n in
+             [(1, "Front View Left"), (2, "Front View Right"), (3, "Bonnet"), (9, "Front View Right")]]
+    photos = [{"id": 1, "local": "/x/1-1.jpg", "orig_n": 1, "needs": True}, {"id": 2, "local": "/x/2-2.jpg", "orig_n": 2, "needs": False},
+              {"id": 3, "local": "/x/3-3.jpg", "orig_n": 3, "needs": True}, {"id": 9, "local": "/x/9-9.jpg", "orig_n": 9, "needs": True}]
+    rows = names_for_photos(photos, preds, "a" * 40)
+    assert [r["id"] for r in rows] == [1, 3, 9]  # photo 2 already has this model's name
+    by = {r["id"]: r for r in rows}
+    # the corner view keeps the MODEL's own name (never a name by position), marked as an opening shot only inside the window
+    assert by[1]["model_name"] == "Front View Left" and by[1]["how"] == "rule"
+    assert by[3]["how"] == "model" and by[9]["how"] == "model"
+    assert all(r["model_rev"] == "a" * 40 for r in rows)
+    # an unsure corner guess is not marked: the desk asks the adjuster to confirm it
+    low = names_for_photos([{"id": 1, "local": "/x/1-1.jpg", "orig_n": 1, "needs": True}], [Prediction("1-1.jpg", "Front View Right", 0.25, (), ())])
+    assert low[0]["how"] == "model"
+
+
+def test_model_revision_reads_the_pinned_commit_or_the_download_metadata(tmp_path):
+    from autopilot_worker.photos import model_revision
+    assert model_revision(str(tmp_path)) == "unknown"
+    meta = tmp_path / ".cache" / "huggingface" / "download" / "production"
+    meta.mkdir(parents=True)
+    (meta / "production.json.metadata").write_text("b" * 40 + "\netag\n1700000000\n")
+    assert model_revision(str(tmp_path)) == "b" * 40
+    (tmp_path / ".revision").write_text("main")  # a branch name is not a commit: the metadata still wins
+    assert model_revision(str(tmp_path)) == "b" * 40
+    (tmp_path / ".revision").write_text("c" * 40)
+    assert model_revision(str(tmp_path)) == "c" * 40
+
+
+def test_photo_model_step_says_which_model_revision_named_the_photos():
+    from autopilot_worker.pipeline import handle_job
+    rows = [{"id": 1, "failed": False, "model_name": "Bonnet", "model_rev": "d" * 40}]
+    out = handle_job({"step": "photo_model"}, {"photo_count": 1}, [], gate="x", session="x", photo_worker=True, writes=False,
+                     namer=lambda photos, vehicle: rows, driver=None)
+    assert out.event == "Photos named by the on-site model (rev " + "d" * 12 + ")" and out.photo_rows == rows
+    nothing = handle_job({"step": "photo_model"}, {"photo_count": 1}, [], gate="x", session="x", photo_worker=True, writes=False,
+                         namer=lambda photos, vehicle: [], driver=None)
+    assert nothing.job_state == "done" and not nothing.event  # every photo already had this model's name
+    failed = handle_job({"step": "photo_model"}, {"photo_count": 1}, [], gate="x", session="x", photo_worker=True, writes=False,
+                        namer=lambda photos, vehicle: [{"id": 1, "failed": True, "name_error": "worker: no prediction"}], driver=None)
+    assert failed.event == "Photo model failed" and failed.job_state == "failed"
+    # the only failures are photos the adjuster already named: nothing waits, nothing to report
+    named = handle_job({"step": "photo_model"}, {"photo_count": 1}, [{"id": 1, "by_hand": True}], gate="x", session="x", photo_worker=True,
+                       writes=False, namer=lambda photos, vehicle: [{"id": 1, "failed": True, "name_error": "worker: no prediction"}], driver=None)
+    assert named.job_state == "done" and not named.event
+    # names came back only for photos the adjuster named, none for the one that waits: a failure
+    mixed = handle_job({"step": "photo_model"}, {"photo_count": 2}, [{"id": 1, "by_hand": True}, {"id": 2}], gate="x", session="x", photo_worker=True,
+                       writes=False, namer=lambda photos, vehicle: [{"id": 1, "failed": False, "model_name": "Bonnet"}, {"id": 2, "failed": True}], driver=None)
+    assert mixed.job_state == "failed" and mixed.event == "Photo model failed"
+    # every photo already had Claude's name and none came back: a failure that keeps those names (no Retry to press)
+    kept = handle_job({"step": "photo_model"}, {"photo_count": 1}, [{"id": 1, "waiting": False}], gate="x", session="x", photo_worker=True,
+                      writes=False, namer=lambda photos, vehicle: [{"id": 1, "failed": True}], driver=None)
+    assert kept.job_state == "failed" and kept.event == "Photo model failed, names kept"
+    # the website queued it but this worker has no photo model: a failed job (Retry, owner email), never "done" with photos waiting
+    off = handle_job({"step": "photo_model"}, {"photo_count": 1}, [], gate="x", session="x", photo_worker=False, writes=False,
+                     namer=None, driver=None)
+    assert off.job_state == "failed" and off.photo_fail.startswith("worker:")
+
+
+def test_followup_queues_the_photo_model_for_photos_without_a_name():
+    from autopilot_worker.pipeline import followup_steps
+    case = {"id": "c1", "status": "waiting_user", "merimen_caseid": "M1", "photos_done_at": None, "waiting_photos": 3}
+    assert followup_steps(case, [], writes=False, photo_worker=True) == ["photo_model"]
+    assert followup_steps(case, [], writes=False, photo_worker=False) == []  # PHOTO_WORKER off on this worker
+    assert followup_steps(dict(case, waiting_photos=0), [], writes=False, photo_worker=True) == []
+    assert followup_steps(dict(case, photos_done_at="2026-12-01T00:00:00"), [], writes=False, photo_worker=True) == []  # 完成: names are final
+    for state in ("queued", "running", "done", "failed"):  # one already ran or waits: a failed run is retried by the case's Retry button
+        assert followup_steps(case, [{"step": "photo_model", "state": state, "created_epoch": 1}], writes=False, photo_worker=True) == [], state
+    # a case the web read: the photo model comes before its first Phase A (Phase A uploads the photos with the model's names)
+    read = {"id": "c2", "status": "phase_a", "merimen_caseid": None, "photos_done_at": None, "waiting_photos": 5}
+    assert followup_steps(read, [{"step": "intake", "state": "done", "created_epoch": 1}], writes=False, photo_worker=True) == ["photo_model", "phase_a"]
 
 
 def test_rules_need_name_decisions(monkeypatch, tmp_path):

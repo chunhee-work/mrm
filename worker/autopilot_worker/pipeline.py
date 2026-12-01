@@ -421,27 +421,57 @@ def handle_job(job: dict, case: dict, photos: list[dict], *, gate: str, session:
         return Outcome("done", event="Files ready for Phase A", enqueue=extra)
     if step == "photo_model":
         if not photo_worker:
-            return Outcome("done", event="Photo model off")
+            # the website queued it, so the website has PHOTO_WORKER=on and this worker does not: say so (Retry, owner email)
+            return Outcome("failed", photo_fail="worker: photo model off on this worker", event="Photo model failed")
         try:
             rows = namer(photos, case_vehicle(case))
         except ModelError as e:
-            return Outcome("failed", photo_fail=f"worker: {str(e)[:160]}", event="Photo model failed")
-        return Outcome("done", photo_rows=rows, event="Photos named by the on-site model")
+            waits = any(p.get("waiting", True) and not p.get("by_hand") for p in photos) or not photos
+            return Outcome("failed", photo_fail=f"worker: {str(e)[:160]}", event="Photo model failed" if waits else "Photo model failed, names kept")
+        rev = next((str(r.get("model_rev")) for r in rows if r.get("model_rev")), "unknown")
+        if not rows:  # every photo already has this model's name
+            return Outcome("done", photo_rows=rows, event="")
+        # judged on the photos whose shown name is the model's (not the adjuster's: those only get the model's name as "Was")
+        by_hand = {p.get("id") for p in photos if p.get("by_hand")}
+        had_name = {p.get("id") for p in photos if not p.get("waiting", True)}  # Claude's name already (or the adjuster's)
+        mine = [r for r in rows if r.get("id") not in by_hand]
+        if not mine:  # only photos the adjuster named by hand: nothing to report
+            return Outcome("done", photo_rows=rows, event="")
+        waiting = [r for r in mine if r.get("id") not in had_name]
+        if not any(not r.get("failed") for r in mine):
+            # nothing came back: with photos waiting the model did not run (Retry, email); else every photo already had a name (Claude's),
+            # the model could not replace them, and those names stay (no Retry to press)
+            return Outcome("failed", photo_rows=rows, event="Photo model failed" if waiting else "Photo model failed, names kept")
+        # the model ran (some names came back): the photos it could not name are marked failed on their own (Retry for those, no email)
+        return Outcome("done", photo_rows=rows, event=f"Photos named by the on-site model (rev {rev[:12]})")
     return Outcome("failed", error="unknown step", event="Unknown job")
 
 
 def case_vehicle(case: dict) -> str:
-    """The car model the naming rules use: the case's car_model, else the registration card's model in case_data (the same
-    fallback as the website's finalizeNaming, web/src/lib/photos/server.ts)."""
+    """The car model the photo model and the naming rules use: the case's car_model (the read copies the registration card's model
+    there, and a correction wins, as on the website), else the card's model (case_data.client_vehicle.model), written the way the
+    Mac passes it (owner 2026-12-01): "PERODUA / MYVI 1.5 SE (MANUAL)" becomes "PERODUA MYVI 1.5 SE (MANUAL)" (the " / " goes)."""
     cv = (case.get("case_data") or {}).get("client_vehicle") or {}
-    return str(case.get("car_model") or (cv.get("model") if isinstance(cv, dict) else "") or "").strip()[:120]
+    own = str(case.get("car_model") or "").strip()
+    if own.upper() == "OTHER":
+        own = ""
+    v = (own or str((cv.get("model") if isinstance(cv, dict) else "") or "")).strip()
+    return " ".join(re.sub(r"\s+/\s+", " ", v).split())[:120]
 
 
-def followup_steps(case: dict, jobs: list[dict], *, writes: bool) -> list[str]:
-    """phase_b after the desk is done; the first phase_a for a case the web read (its intake job closed by the web); a second phase_a
-    only once writes are allowed and the first pass did not save."""
+def followup_steps(case: dict, jobs: list[dict], *, writes: bool, photo_worker: bool = False) -> list[str]:
+    """photo_model for photos still without a name; phase_b after the desk is done; the first phase_a for a case the web read (its
+    intake job closed by the web); a second phase_a only once writes are allowed and the first pass did not save."""
     open_steps = {j["step"] for j in jobs if j["state"] in ("queued", "running")}
     out = []
+    # owner 2026-12-01: the on-site model names every case's photos. The web queues it after its read; this repairs a case that never
+    # had one (read before the change, or the web's queue call failed). Not after a failed or finished run: the case's Retry does that,
+    # so a model that keeps failing is not started again every pass. Not after 完成 (the names are final then).
+    if (
+        photo_worker and int(case.get("waiting_photos") or 0) > 0 and not case.get("photos_done_at")
+        and not any(j["step"] == "photo_model" for j in jobs)
+    ):
+        out.append("photo_model")
     # one Phase B per Done press: due when the newest Done is later than the newest phase_b job, whatever state that job ended in.
     # Undo + Done again (also after a hand fix in Merimen) is a new press and queues a new one; a finished, failed or cancelled job is not
     # re-queued by itself. The snapshot is only the guard inside the step (photo_sync.phase_b), never what decides "due".

@@ -72,7 +72,7 @@ def seed_sql() -> list[str]:
             f"INSERT INTO jobs (case_id, step, state) SELECT '{o}_' || n, 'phase_a', 'queued' FROM generate_series(1, 100) n"
         )
     out.append("INSERT INTO jobs (case_id, step, state, locked_by, locked_at) VALUES ('cc1_1', 'phase_a', 'running', 'cc', now()), "
-               "('cc1_2', 'photo_model', 'running', 'cc', now())")
+               "('cc1_2', 'phase_b', 'running', 'cc', now())")
     return out
 
 

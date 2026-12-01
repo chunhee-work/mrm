@@ -2,7 +2,7 @@
 // 0010 (cases.photos_snapshot, cases.photos_arranged_at, tables photo_upload_log, step2_log, photo_learning); `select *` on cases fails without them.
 // Runs before `next build`. No DATABASE_URL (a plain local build): nothing to check. Apply migrations first: `npm run db:migrate`.
 const url = process.env.DATABASE_URL;
-const NEED_COLUMNS = [["cases", "photos_snapshot"], ["cases", "photos_arranged_at"], ["cases", "deleted_at"], ["merimen_case_workshop", "confirmed_at"], ["merimen_credentials", "owner_busy_until"]] as const; // 0021: no longer read, but schema.ts still maps it, so full-row selects (e.g. the code box) need it
+const NEED_COLUMNS = [["cases", "photos_snapshot"], ["cases", "photos_arranged_at"], ["cases", "deleted_at"], ["merimen_case_workshop", "confirmed_at"], ["merimen_credentials", "owner_busy_until"], ["case_photos", "named_by"], ["case_photos", "model_rev"], ["organizations", "photo_fallback"], ["jobs", "noted_at"], ["cases", "photos_claude_at"], ["cases", "photos_arranged_rev"]] as const; // 0021: no longer read, but schema.ts still maps it, so full-row selects (e.g. the code box) need it; 0022: the photo desk selects named_by/model_rev, the naming route reads photo_fallback
 const NEED_TABLES = ["photo_upload_log", "step2_log", "photo_learning"];
 
 async function run(q: string): Promise<{ rows: Record<string, string>[] }> {
@@ -17,7 +17,7 @@ async function run(q: string): Promise<{ rows: Record<string, string>[] }> {
 }
 
 export async function missing(): Promise<string[]> {
-  const cols = await run(`SELECT table_name AS t, column_name AS c FROM information_schema.columns WHERE table_schema = 'public' AND table_name IN ('cases','case_files','merimen_case_workshop','merimen_credentials')`);
+  const cols = await run(`SELECT table_name AS t, column_name AS c FROM information_schema.columns WHERE table_schema = 'public' AND table_name IN ('cases','case_files','merimen_case_workshop','merimen_credentials','case_photos','organizations','jobs')`);
   const tabs = await run(`SELECT table_name AS t FROM information_schema.tables WHERE table_schema = 'public'`);
   const have = new Set(cols.rows.map((r) => `${r.t}.${r.c}`));
   const tables = new Set(tabs.rows.map((r) => r.t));

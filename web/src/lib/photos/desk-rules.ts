@@ -5,9 +5,12 @@ export type Photo = {
   id: number; origN: number; position: number; srcName: string;
   state: string; how: string | null; modelName: string | null; confidence: number | null;
   alts: string[]; finalName: string | null; error: string | null; version: number;
+  /** who gave modelName: dinov2 (the on-site model) | claude; null on old rows */
+  namedBy?: string | null;
 };
 export type Extra = { id: number; name: string };
-export type CaseState = { caseId: string; plate: string; carModel: string | null; status: string; done: boolean; rev: number; photos: Photo[]; extras: Extra[] };
+export type ModelInfo = { state: "idle" | "naming" | "unavailable"; fallback: "off" | "ask"; claude?: boolean };
+export type CaseState = { caseId: string; plate: string; carModel: string | null; status: string; done: boolean; rev: number; photos: Photo[]; extras: Extra[]; model?: ModelInfo | null };
 export type Filter = "all" | "confirm" | "edited";
 
 export const shownName = (p: Photo) => p.finalName ?? p.modelName;
@@ -16,7 +19,10 @@ export const isNaming = (p: Photo) => (p.state === "pending" || p.state === "run
 export const isFixed = (p: Photo) => p.how === "rule" && !isEdited(p);
 /** No name to show: a failed photo, or one the model could not name. Blocks "done" until the adjuster names it. */
 export const needsName = (p: Photo) => !shownName(p) && !isNaming(p);
-export const isLow = (p: Photo) => !isEdited(p) && !isFixed(p) && p.state === "named" && p.modelName != null && (p.confidence ?? 0) < LOW_CONFIDENCE;
+/** The on-site model's scores run lower than Claude's: like the Mac's 照片命名台, a DINOv2 name is "sure" from 0.60 (predict_case.py). */
+export const DINOV2_SURE = 0.6;
+export const isLow = (p: Photo) => !isEdited(p) && !isFixed(p) && p.state === "named" && p.modelName != null
+  && (p.confidence ?? 0) < (p.namedBy === "dinov2" ? DINOV2_SURE : LOW_CONFIDENCE);
 export const toConfirm = (p: Photo) => needsName(p) || isLow(p);
 
 export function counts(photos: Photo[]) {

@@ -10,6 +10,8 @@ import { deletePhoto, photoExists } from "./store";
 import { applyCaseRules, arrangeOpening, sameOrder } from "./order-rules";
 import { snapshotOf } from "./snapshot";
 import { notDeleted } from "@/lib/case-delete";
+import { photoModelStatus } from "./photo-model";
+import { photoWorkerOn } from "./worker";
 
 // Database side of the photo naming desk (plan #9). Every function takes a case that the caller already
 // checked against the signed-in member's organisation (see caseInOrg), so nothing here trusts an id from the client.
@@ -47,6 +49,7 @@ export function photoDto(p: PhotoRow) {
     id: p.id, origN: p.origN, position: p.position, srcName: p.srcName, state: p.nameState, how: p.how,
     modelName: p.modelName, confidence: p.confidence == null ? null : Number(p.confidence),
     alts: Array.isArray(p.alts) ? p.alts : [], finalName: p.finalName, error: p.nameError, version: p.version,
+    namedBy: p.namedBy ?? null, // dinov2 | claude: the confirm threshold follows it; the desk marks Claude's names only where the on-site model names photos (owner 2026-12-01)
   };
 }
 export type PhotoDto = ReturnType<typeof photoDto>;
@@ -57,9 +60,12 @@ export async function photoState(c0: CaseRow): Promise<Result> {
     db.select().from(P).where(eq(P.caseId, c.id)).orderBy(asc(P.position), asc(P.id)),
     db.select().from(schema.caseExtras).where(eq(schema.caseExtras.caseId, c.id)).orderBy(asc(schema.caseExtras.createdAt), asc(schema.caseExtras.id)),
   ]);
+  const model = await photoModelStatus(c).catch((e) => { console.error(logLine("photos.model", { caseId: c.id }, e)); return null; });
   return ok({
     caseId: c.id, plate: c.plate, carModel: c.carModel, status: c.status,
     done: c.photosDoneAt != null, rev: c.photosRev,
+    // PHOTO_WORKER=on: where the on-site model stands (a failed status query says "idle": the cards stay usable, never "the switch is off")
+    model: model ? { state: model.state, fallback: model.fallback, claude: model.claude } : photoWorkerOn() ? { state: "idle", fallback: "off", claude: false } : null,
     photos: photos.map(photoDto), extras: extras.map((e) => ({ id: e.id, name: e.name })),
   });
 }
@@ -71,28 +77,42 @@ export async function photoState(c0: CaseRow): Promise<Result> {
  */
 export async function finalizeNaming(c: CaseRow): Promise<CaseRow | null> {
   if (c.photosDoneAt || c.photosArrangedAt) return null;
-  if ((await pendingCount(c.id)) > 0) return null;
+  // a photo the adjuster named by hand needs nothing more, whatever its naming state (with the on-site model down it stays pending)
   const claim = await db.execute(sql`
     UPDATE cases SET photos_arranged_at = now()
     WHERE id = ${c.id} AND photos_arranged_at IS NULL AND photos_done_at IS NULL
       AND EXISTS (SELECT 1 FROM case_photos WHERE case_id = ${c.id})
-      AND NOT EXISTS (SELECT 1 FROM case_photos WHERE case_id = ${c.id} AND name_state IN ('pending', 'running'))
-    RETURNING photos_rev`);
-  const won = rowsOf<{ photos_rev: number }>(claim)[0];
+      AND NOT EXISTS (SELECT 1 FROM case_photos WHERE case_id = ${c.id} AND name_state IN ('pending', 'running') AND final_name IS NULL)
+    RETURNING photos_rev, photos_arranged_rev`);
+  const won = rowsOf<{ photos_rev: number; photos_arranged_rev: number | null }>(claim)[0];
   if (!won) return null;
   const rows = await db.select().from(P).where(eq(P.caseId, c.id)).orderBy(asc(P.position), asc(P.id));
   const vehicle = c.carModel || (c.caseData as { client_vehicle?: { model?: string | null } } | null)?.client_vehicle?.model || "";
-  const changes = applyCaseRules(rows.filter((r) => !r.finalName).map((r) => ({ id: r.id, modelName: r.modelName, confidence: r.confidence == null ? null : Number(r.confidence) })), vehicle);
+  // the worker already ran the shop's rules on the model's own names (name_rules.py): the rules see every name (pairs such as Rear
+  // Lamp Inner/Outer look across photos) but change only Claude's
+  const byModel = new Set(rows.filter((r) => r.namedBy === "dinov2").map((r) => r.id));
+  const changes = applyCaseRules(rows.filter((r) => !r.finalName).map((r) => ({ id: r.id, modelName: r.modelName, confidence: r.confidence == null ? null : Number(r.confidence) })), vehicle)
+    .filter((ch) => !byModel.has(ch.id));
   const model = new Map(rows.map((r) => [r.id, r.modelName]));
   for (const ch of changes) {
-    await db.execute(sql`
+    const u = await db.execute(sql`
       UPDATE case_photos SET model_name = ${ch.modelName}, confidence = ${ch.confidence == null ? null : ch.confidence.toFixed(4)}
-      WHERE id = ${ch.id} AND case_id = ${c.id} AND final_name IS NULL`);
-    model.set(ch.id, ch.modelName);
+      WHERE id = ${ch.id} AND case_id = ${c.id} AND final_name IS NULL AND named_by IS DISTINCT FROM 'dinov2'
+      RETURNING id`); // the model may have just written its own
+    // the order below follows the names stored: a row the model wrote meanwhile keeps the model's name, read again
+    if (((u as unknown as { rows?: unknown[] }).rows ?? []).length) model.set(ch.id, ch.modelName);
+    else {
+      const now = await db.execute(sql`SELECT model_name FROM case_photos WHERE id = ${ch.id} AND case_id = ${c.id}`);
+      model.set(ch.id, ((now as unknown as { rows?: { model_name: string | null }[] }).rows ?? [])[0]?.model_name ?? null);
+    }
   }
   const shown = rows.map((r) => ({ id: r.id, name: r.finalName ?? model.get(r.id) ?? null }));
   const next = arrangeOpening(shown);
-  if (Number(won.photos_rev) === 0 && !sameOrder(shown, next)) await reorderPhotos(c, next.map((p) => p.id), 0);
+  // arranged again after the on-site model replaced Claude's names: only while nobody but this code moved photos
+  const own = Number(won.photos_arranged_rev ?? 0);
+  let mine: number | null = Number(won.photos_rev) === own ? own : null; // the rev this code's arrangement stands at (null = the user moved photos)
+  if (mine != null && !sameOrder(shown, next)) mine = (await reorderPhotos(c, next.map((p) => p.id), own)).status === 200 ? own + 1 : null;
+  if (mine != null) await db.execute(sql`UPDATE cases SET photos_arranged_rev = ${mine} WHERE id = ${c.id} AND photos_rev = ${mine}`);
   return (await caseInOrg(c.orgId, c.id)) ?? c;
 }
 
@@ -190,7 +210,15 @@ export async function setDone(c: CaseRow, done: unknown): Promise<Result> {
       namesOf(),
       db.select({ name: schema.caseExtras.name }).from(schema.caseExtras).where(eq(schema.caseExtras.caseId, c.id)),
     ]);
-    const block = doneBlock(photos);
+    // the on-site model is replacing Claude's names right now (a live photo worker has its job): 完成 would freeze names nobody
+    // has seen yet, so it waits for the model (as Phase A does)
+    const replacing = photoWorkerOn() ? rowsOf<{ n: number }>(await db.execute(sql`
+      SELECT count(*)::int AS n FROM case_photos
+      WHERE case_id = ${c.id} AND final_name IS NULL AND model_name IS NOT NULL AND named_by IS DISTINCT FROM 'dinov2'
+        AND EXISTS (SELECT 1 FROM jobs WHERE case_id = ${c.id} AND step = 'photo_model' AND state IN ('queued', 'running'))
+        AND EXISTS (SELECT 1 FROM worker_runtimes WHERE coalesce(photo_model, '') <> '' AND seen_at > now() - interval '15 minutes')
+        AND NOT EXISTS (SELECT 1 FROM cases WHERE id = ${c.id} AND photos_claude_at IS NOT NULL)`))[0]?.n ?? 0 : 0;
+    const block = doneBlock(photos) ?? (replacing ? { reason: "naming" as const, count: replacing } : null);
     if (block) return fail(409, "blocked", block);
     const snap = snapshotOf(photos.map((p) => ({ id: p.id, name: p.finalName ?? p.modelName })), extras.map((e) => e.name));
     const [r] = await together([
@@ -386,7 +414,7 @@ export async function registerPhotos(c: CaseRow, orgId: string, raw: unknown): P
     const next = statusAfterRegister(c.status);
     if (next !== c.status) await db.update(schema.cases).set({ status: next }).where(and(eq(schema.cases.id, c.id), eq(schema.cases.status, c.status)));
     await clearDone(c.id);
-    await db.execute(sql`UPDATE cases SET photos_arranged_at = NULL WHERE id = ${c.id}`); // new photos: the opening order is looked at again once they are named
+    await db.execute(sql`UPDATE cases SET photos_arranged_at = NULL, photos_arranged_rev = NULL WHERE id = ${c.id}`); // new photos (arranged again only on a case nobody has reordered yet: photos_rev 0): the opening order is looked at again once they are named
     // One statement that skips a photo which already has its file row: a retry or a second tab that looked just before the
     // first try wrote the row cannot list the same photo twice.
     await db.execute(sql`
@@ -412,7 +440,7 @@ export async function registerPhotos(c: CaseRow, orgId: string, raw: unknown): P
   // a file that a photo kept in this request points at is never cleaned up
   const kept = new Set(all.flatMap((p) => [p.blobPath, p.thumbPath]));
   await Promise.all([...new Set(strays)].filter((p) => !kept.has(p)).map((p) => deletePhoto(p).catch(() => {})));
-  return ok({ added: all.map(photoDto), duplicates, rejected });
+  return ok({ added: all.map(photoDto), inserted: added.length, duplicates, rejected }); // inserted: new rows of this call (not a retry's)
 }
 
 /** Deletes blobs that were uploaded but will not be registered. A path that belongs to a stored photo is refused. */
@@ -468,7 +496,7 @@ export async function claimSlice(caseId: string, limit = SLICE): Promise<Claimed
     UPDATE case_photos SET name_state = 'running', claimed_at = now()
     WHERE id IN (
       SELECT id FROM case_photos
-      WHERE case_id = ${caseId} AND (name_state = 'pending' OR (name_state = 'running' AND claimed_at < now() - interval '6 minutes'))
+      WHERE case_id = ${caseId} AND final_name IS NULL AND (name_state = 'pending' OR (name_state = 'running' AND claimed_at < now() - interval '6 minutes'))
       ORDER BY position, id LIMIT ${limit} FOR UPDATE SKIP LOCKED)
     RETURNING id, position, claimed_at::text AS claimed_at`);
   // the database hands the changed rows back in no promised order: put them in display order here
@@ -481,7 +509,7 @@ export async function claimSlice(caseId: string, limit = SLICE): Promise<Claimed
 export async function writeName(c: Claimed, v: { modelName: string | null; confidence: number | null; alts: string[]; how: string }): Promise<boolean> {
   const r = await db.execute(sql`
     UPDATE case_photos SET name_state = 'named', model_name = ${v.modelName}, confidence = ${v.confidence == null ? null : v.confidence.toFixed(4)},
-      alts = ${JSON.stringify(v.alts)}::jsonb, how = ${v.how}, name_error = NULL, named_at = now()
+      alts = ${JSON.stringify(v.alts)}::jsonb, how = ${v.how}, name_error = NULL, named_at = now(), named_by = 'claude', model_rev = NULL
     WHERE id = ${c.id} AND name_state = 'running' AND claimed_at = ${c.claimedAt}::timestamptz RETURNING id`);
   return rowsOf(r).length > 0;
 }
@@ -506,7 +534,7 @@ export async function failPending(caseId: string, message: string): Promise<numb
   return r.length;
 }
 export async function pendingCount(caseId: string): Promise<number> {
-  const r = await db.execute(sql`SELECT count(*)::int AS n FROM case_photos WHERE case_id = ${caseId} AND name_state IN ('pending', 'running')`);
+  const r = await db.execute(sql`SELECT count(*)::int AS n FROM case_photos WHERE case_id = ${caseId} AND final_name IS NULL AND name_state IN ('pending', 'running')`);
   return Number(rowsOf<{ n: number }>(r)[0]?.n ?? 0);
 }
 /** What naming the photos of this case has cost so far. Naming calls only: the document read is not part of the photo cap. */

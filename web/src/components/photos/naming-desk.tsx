@@ -4,7 +4,7 @@ import { useT } from "@/components/lang-provider";
 import CaseSteps from "@/components/app/case-steps";
 import { Chevron, Plus, Tick, UploadArt, Working } from "@/components/app/marks";
 import {
-  aiProgress, classifyPaste, counts, donePress, escapeRestores, isEnterPair, moved, nextUnnamed, shownName, visible, UndoStack,
+  aiProgress, classifyPaste, counts, donePress, escapeRestores, isEnterPair, isNaming, moved, nextUnnamed, shownName, visible, UndoStack,
   type CaseState, type Extra, type Filter, type Photo,
 } from "@/lib/photos/desk-rules";
 import { canonName, inList, MAX_EXTRAS, PART_NAMES } from "@/lib/photos/rules";
@@ -42,7 +42,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // A naming call that failed is tried again by the page itself, a little later each time. Nothing is said about it.
 const RETRY_WAITS = [1500, 6000, 15_000];
 /** A photo the naming call failed on, which a second try could still name: not named by hand, and not stopped by the cost limit. */
-const canRetry = (p: Photo) => p.state === "failed" && !p.finalName && p.error !== "cost limit reached";
+// a photo the on-site model gave up on is not tried again by the page: the case says "Photo model not available" with its own Retry
+// (only where the on-site model names photos: with PHOTO_WORKER off such a photo goes back to Claude as before)
+const canRetry = (p: Photo, model = true) => p.state === "failed" && !p.finalName && p.error !== "cost limit reached" && !(model && (p.error ?? "").startsWith("worker:"));
 
 /**
  * The case tabs (owner 2026-11-22: "the car plate ui need to stand more out", "the black change ui not match"): each case
@@ -113,6 +115,9 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   const [kick, setKick] = useState(0);
   // quiet second tries of photos the model call failed on, per case, this visit (the page never shows a failure line)
   const [tries, setTries] = useState<Record<string, number>>({});
+  // owner 2026-12-01: Claude names a case's photos only after the user pressed "Name with Claude instead" (photo_fallback = ask)
+  // the choice is kept on the case too (model.claude), so a reload or another tab carries on with Claude
+  const wantsClaude = (cid: string) => !!statesRef.current[cid]?.model?.claude && statesRef.current[cid]?.model?.fallback === "ask";
   const triesRef = useRef(tries); triesRef.current = tries;
 
   const server = useRef(new Map<number, Photo>()); // last row the server confirmed, per photo
@@ -192,10 +197,16 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   const raw = states[caseId];
   // while second tries are left, a photo whose naming call failed is still "being named" for the page
   const retrying = !capped[caseId] && (tries[caseId] ?? 0) < RETRY_WAITS.length;
-  const st = useMemo(
-    () => (raw && retrying && raw.photos.some(canRetry) ? { ...raw, photos: raw.photos.map((p) => (canRetry(p) ? { ...p, state: "pending" } : p)) } : raw),
-    [raw, retrying],
-  );
+  const st = useMemo(() => {
+    if (!raw) return raw;
+    const claude = !!raw.model?.claude && raw.model?.fallback === "ask";
+    // the on-site model is not available and the user did not choose Claude: nothing names the waiting photos now, so they ask the
+    // adjuster for a name (Done walks to them) until Retry brings the model back
+    if (raw.model?.state === "unavailable" && !claude && raw.photos.some((p) => (p.state === "pending" || p.state === "running") && !p.finalName))
+      return { ...raw, photos: raw.photos.map((p) => ((p.state === "pending" || p.state === "running") && !p.finalName ? { ...p, state: "failed", error: "worker: not available" } : p)) };
+    // shown as waiting only where the loop really tries them again (with the on-site model: only after the user chose Claude)
+    return retrying && (!raw.model || claude) && raw.photos.some((p) => canRetry(p, !!raw.model)) ? { ...raw, photos: raw.photos.map((p) => (canRetry(p, !!raw.model) ? { ...p, state: "pending" } : p)) } : raw;
+  }, [raw, retrying]);
   const tab = tabs.find((x) => x.id === caseId);
   const tabsRef = useRef(tabs); tabsRef.current = tabs;
 
@@ -293,7 +304,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
 
   // ───────────── naming runs in slices, driven by the page ─────────────
   // `st` counts a photo whose call failed as waiting while second tries are left, so this also runs for those.
-  const hasWaiting = !!st && st.photos.some((p) => p.state === "pending" || p.state === "running");
+  const hasWaiting = !!st && st.photos.some(isNaming); // a photo the adjuster named needs nothing, whatever its state
   useEffect(() => {
     if (!hasWaiting || !shown || capped[caseId]) return;
     let stop = false;
@@ -303,20 +314,22 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
       let photos = statesRef.current[cid]?.photos ?? [];
       while (!stop) {
         let body: { retryFailed?: true } = {};
-        if (!photos.some((p) => p.state === "pending" || p.state === "running")) {
+        if (!photos.some(isNaming)) { // a photo the adjuster named waits for nothing
           // nothing is waiting any more. A photo the call failed on gets a quiet second try, a little later each time;
           // after the last one it is simply a photo without a name, which the adjuster names by hand.
-          if (!photos.some(canRetry)) return;
+          const onSite = !!statesRef.current[cid]?.model;
+          if (!photos.some((p) => canRetry(p, onSite))) return;
+          if (statesRef.current[cid]?.model && !wantsClaude(cid)) return; // the on-site model names photos here: no quiet Claude retry
           const k = triesRef.current[cid] ?? 0;
           if (k >= RETRY_WAITS.length) return;
           await sleep(RETRY_WAITS[k]);
           if (stop) return;
           triesRef.current = { ...triesRef.current, [cid]: k + 1 };
           setTries((t) => ({ ...t, [cid]: k + 1 }));
-          patchCase(cid, (c) => ({ ...c, photos: c.photos.map((p) => (canRetry(p) ? { ...p, state: "pending", error: null } : p)) }));
+          patchCase(cid, (c) => ({ ...c, photos: c.photos.map((p) => (canRetry(p, onSite) ? { ...p, state: "pending", error: null } : p)) }));
           body = { retryFailed: true };
         }
-        const r = await api("POST", `/api/cases/${cid}/photos/name`, body);
+        const r = await api("POST", `/api/cases/${cid}/photos/name`, body); // the server follows the user's Claude choice kept on the case
         if (stop) return;
         const fresh = await load(cid, true);
         if (stop) return;
@@ -327,12 +340,34 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
         if (!r.ok || !fresh) { errors = Math.min(errors + 1, 6); await sleep(Math.min(30_000, 4000 * 2 ** (errors - 1))); if (stop) return; continue; }
         errors = 0;
         if (r.body.capped) { setCapped((c) => ({ ...c, [cid]: true })); return; }
-        if (r.body.remaining && !r.body.claimed) await sleep(4000); // another tab, or the on-site model, is naming them
+        // the on-site model names them: ask again in a while (once a minute if it turns "not available" mid-loop; the desk's
+        // 10 s reload shows the names when the worker comes back)
+        if (r.body.by === "worker") await sleep(r.body.model === "naming" ? 4000 : r.body.model === "unavailable" ? 60_000 : 15_000);
+        else if (r.body.remaining && !r.body.claimed) await sleep(4000); // another tab, or the on-site model, is naming them
         else if (Number(r.body.failed) > 0 && !r.body.named) await sleep(4000); // the whole slice failed: no paid call straight after it
       }
     })();
     return () => { stop = true; };
   }, [hasWaiting, shown, caseId, capped, load, kick, patchCase]);
+
+  // the on-site model could not name the photos: Retry queues it again; "Name with Claude instead" is only there with photo_fallback = ask
+  const retryModel = useCallback(async (cid: string) => {
+    const r = await api("POST", `/api/cases/${cid}/photos/name`, { retryModel: true });
+    // queued, but still no photo worker alive: say that, not "queued again"
+    if (!r.ok) say(tRef.current("modelAskFailed"));
+    // not queued while photos still wait: the case cannot take the model now (being read, or closed in another tab)
+    else if (r.body.by === "worker") say(tRef.current(r.body.queued === false ? (Number(r.body.remaining) > 0 ? "modelNotNow" : "modelNothing") : r.body.model === "unavailable" ? "modelDown" : "modelRetried"));
+    await load(cid, true);
+    setKick((k) => k + 1);
+  }, [load, say]);
+  const useClaude = useCallback(async (cid: string) => {
+    const r = await api("POST", `/api/cases/${cid}/photos/name`, { claude: true });
+    // the banner goes once the reload below shows the server took the choice
+    if (!r.ok) say(tRef.current("modelAskFailed"));
+    else if (r.body.by !== "claude") say(tRef.current("claudeNotNow")); // the organisation switched it off, or the model is naming again
+    await load(cid, true);
+    setKick((k) => k + 1);
+  }, [load, say]);
 
   // ───────────── names ─────────────
   const renameNow = useCallback(async (cid: string, id: number, target: string | null, session?: string) => {
@@ -893,7 +928,10 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   // naming is, with the photos small; the list and Done come when it has finished (a still grey bar in every name box, with
   // Done black, looked broken, and the old thin progress line scrolled away under the head)
   const ai = useMemo(() => (st ? aiProgress(st.photos, st.done) : null), [st]);
-  const aiBusy = !!ai?.busy;
+  // the on-site model could not name them: no wait screen, the cards show so the adjuster can name them (or press Retry above)
+  // the user's Claude choice counts only while the organisation still allows it (photo_fallback = ask), as on the server
+  const chosenClaude = !!st?.model?.claude && st?.model?.fallback === "ask"; // the choice kept on the case (one truth for every tab)
+  const aiBusy = !!ai?.busy && (st?.model?.state !== "unavailable" || chosenClaude);
   useEffect(() => {
     const strip = tabStrip.current;
     const el = strip?.querySelector<HTMLElement>('[aria-current="true"]');
@@ -1063,6 +1101,19 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
             </span>
           </div>
         )}
+        {/* PHOTO_WORKER=on: the on-site model could not name the photos. Nothing names them by itself; Retry, or (photo_fallback = ask) Claude */}
+        {st?.model?.state === "unavailable" && (!chosenClaude || !aiBusy) && ( /* Claude stopped (cost cap, gave up): Retry again */
+          <div className="wrap pb-2.5 max-sm:px-3 max-sm:pb-1" role="alert" data-testid="model-down">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[12px] border border-amber/60 bg-amber/10 px-3 py-2">
+              <span className="h-[9px] w-[9px] shrink-0 bg-amber" aria-hidden="true" />
+              <span className="min-w-0 flex-1 text-[13.5px] leading-snug text-fg"><strong className="font-semibold">{t("modelDown")}</strong> {!st.model?.claude && <span className="text-mute">{t("modelDownHelp")}</span>}</span>
+              <button type="button" className="btn-line !h-9 shrink-0" data-testid="model-retry" onClick={() => void retryModel(caseId)}>{t("modelRetry")}</button>
+              {st.model.fallback === "ask" && (
+                <button type="button" className="btn-line !h-9 shrink-0" data-testid="use-claude" onClick={() => void useClaude(caseId)}>{t("useClaude")}</button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* the photos: on its own page this frame scrolls and the page does not; in a line of the first page the page scrolls */}
@@ -1101,7 +1152,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
               </svg>
               <span className="num font-mono text-[22px] font-semibold text-fg">{ai.named}/{ai.total}</span>
             </span>
-            <h2 className="mt-5 text-[20px] font-semibold tracking-tight text-fg">{t("ai.bigTitle", { n: ai.total })}</h2>
+            <h2 className="mt-5 text-[20px] font-semibold tracking-tight text-fg">{st.model?.state === "naming" ? t("modelNaming", { n: Math.max(ai.total - ai.named, 1) }) : t("ai.bigTitle", { n: ai.total })}</h2>
             <div className="app-scroll mt-7 min-h-0 w-full max-w-[640px] shrink overflow-y-auto overscroll-contain" aria-hidden="true" data-testid="ai-thumbs">
             <div className="grid grid-cols-6 gap-1.5 sm:grid-cols-8">
               {st.photos.map((p) => (
@@ -1126,7 +1177,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
               <PhotoCard
                 key={p.id} p={p} n={indexOf.get(p.id) ?? 0} total={st.photos.length} src={img(p.id)} eager={i < 4}
                 current={cur === p.id} editing={editing?.id === p.id ? editing : null}
-                compact={embedded} canDrag={filter === "all" && !editing} flash={flashId === p.id} hl={hl === p.id} a={actions} t={t}
+                compact={embedded} canDrag={filter === "all" && !editing} flash={flashId === p.id} hl={hl === p.id} a={actions} t={t} onSite={!!st.model}
               />
             ))}
             {/* owner 2026-11-29: not in the first page's window, where the top bar already has Finished. The end of a long list: Done is here too, with what it does, so nobody has to scroll back up (owner 2026-11-27) */}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 
 from .case_lines import event_rows
@@ -153,7 +154,9 @@ class PgRepo:
             ON CONFLICT (id) DO UPDATE
               SET seen_at = now(), photo_model = EXCLUDED.photo_model, chrome_ok = EXCLUDED.chrome_ok
             """,
-            (worker_id, model[:120], chrome_ok),
+            # photo_model = the model repo only on a worker that runs it (PHOTO_WORKER=on): the website's "not available" rule
+            # listens to these heartbeats only, so a photo job no worker can take shows Retry after 15 minutes
+            (worker_id, model[:120] if os.environ.get("PHOTO_WORKER", "") == "on" else "", chrome_ok),
         )
 
     def gate(self, org_id: str, *, env_on: bool) -> str:
@@ -176,7 +179,7 @@ class PgRepo:
         from .mac_phase import enabled as _mac
 
         params = claim_params(ext_connect, org_limit, worker_id, skip_orgs, one_chrome, no_create, getattr(self, "ports", None),
-                              mac=_mac())
+                              mac=_mac(), photo=os.environ.get("PHOTO_WORKER", "") == "on")
         try:
             rows = self.db.execute(CLAIM_SQL, params)
         except Exception as e:  # migration 0019/0014 not applied: claim as before (nothing can be confirmed without it)
@@ -237,11 +240,18 @@ class PgRepo:
             """,
             (case_id,),
         )[0]
+        # the photo model (owner 2026-12-01): EVERY photo of the case in upload order (orig_n = the file-name order the Mac uses),
+        # because the model looks at each photo's neighbours; "needs" = its model name did not come from this model yet (migration 0022)
+        # and the write would land (after 完成 only a photo the adjuster renamed), so the timeline line is true.
+        # (No SQL comment before SELECT: HttpDb retries only a statement that starts with SELECT.)
         photos = self.db.execute(
             """
-            SELECT id, src_name, blob_path FROM case_photos
-            WHERE case_id = %s AND final_name IS NULL AND name_state IN ('pending', 'running', 'failed')
-            ORDER BY position, id
+            SELECT p.id, p.src_name, p.blob_path, p.orig_n,
+                   p.named_by IS DISTINCT FROM 'dinov2' AND (p.final_name IS NOT NULL OR c.photos_done_at IS NULL),
+                   p.final_name IS NOT NULL, p.final_name IS NULL AND p.name_state <> 'named'
+            FROM case_photos p JOIN cases c ON c.id = p.case_id
+            WHERE p.case_id = %s
+            ORDER BY p.orig_n, p.id
             """,
             (case_id,),
         )
@@ -260,7 +270,9 @@ class PgRepo:
             "photos_done_at": c[5].isoformat() if c[5] else None,
             "merimen_caseid": c[6], "car_model": c[7], "file_count": c[8], "photo_count": c[9],
             "created_by": c[10], "merimen_extid": c[11],
-            "photos": [{"id": p[0], "src_name": p[1], "file": p[1], "blob_path": p[2]} for p in photos],
+            "photos": [{"id": p[0], "src_name": p[1], "file": p[1], "blob_path": p[2], "orig_n": p[3], "needs": bool(p[4]),
+                        "by_hand": bool(p[5]) if len(p) > 5 else False,  # the adjuster named it
+                        "waiting": bool(p[6]) if len(p) > 6 else True} for p in photos],  # no name of any kind yet
             "files": [{"id": f[0], "kind": f[1], "url": f[2], "name": f[3]} for f in files],
             # the whole desk in order (photo step of Phase A/B), the parts with no photo, the fingerprint taken at 完成, and the list Phase A uploaded
             "desk": [{"id": d[0], "src_name": d[1], "final_name": d[2], "model_name": d[3], "content_hash": d[4], "blob_path": d[5]} for d in desk],
@@ -431,10 +443,13 @@ class PgRepo:
                 "INSERT INTO case_events (case_id, step, message) SELECT %s, %s, %s WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + ")",
                 (job["case_id"], job["step"], row[:400], job["case_id"]) + final_args,
             ))
+        # a photo job queued before the user's Claude choice writes no name, so it does not say it named any (web chooseClaude)
+        claude_after = (" AND NOT (photos_claude_at IS NOT NULL AND photos_claude_at >= (SELECT created_at::timestamptz FROM jobs WHERE id = %s))", (job["id"],)) \
+            if job.get("step") == "photo_model" else ("", ())
         for row in event_rows(outcome.event or ""):  # a long event is cut into rows between its step lines (plan #178 §4), in order
             st.append((
-                "INSERT INTO case_events (case_id, step, message) SELECT %s, %s, %s WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + ")",
-                (job["case_id"], job["step"], row, job["case_id"]) + final_args,
+                "INSERT INTO case_events (case_id, step, message) SELECT %s, %s, %s WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + claude_after[0] + ")",
+                (job["case_id"], job["step"], row, job["case_id"]) + final_args + claude_after[1],
             ))
         if outcome.summary:  # the playbook 09 completion line: its own row, under the same final-state check as `event`
             st.append((
@@ -458,37 +473,65 @@ class PgRepo:
                 (job["case_id"], job["step"], outcome.stale_event[:400], job["case_id"]) + final_args,
             ))
         for step in outcome.enqueue:
+            # the photo model: one queued per case, and never while the user's "Name with Claude instead" stands (web chooseClaude)
+            pm = " AND (coalesce(car_model, '') NOT IN ('', 'OTHER') OR coalesce(case_data->'client_vehicle'->>'model', '') <> '')" \
+                " AND (photos_claude_at IS NULL OR NOT EXISTS (SELECT 1 FROM organizations o WHERE o.id = cases.org_id AND o.photo_fallback = 'ask')) AND NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = cases.id AND step = 'photo_model' AND state = 'queued')" if step == "photo_model" else ""
             st.append((
-                "INSERT INTO jobs (case_id, step, state) SELECT %s, %s, 'queued' WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + ")",
+                "INSERT INTO jobs (case_id, step, state) SELECT %s, %s, 'queued' WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + pm + ")",
                 (job["case_id"], step, job["case_id"]) + final_args,
+            ))
+        ok_ids = [int(r["id"]) for r in outcome.photo_rows or [] if not r.get("failed") and r.get("id") is not None]
+        if ok_ids:
+            # the model's names replace Claude's on a case already arranged: the website arranges the opening shots again (finalizeNaming),
+            # unless 完成 was pressed or the user moved photos (photos_rev past the website's own arrangement). Only when a shown Claude
+            # name is replaced or a photo without a name gets one (checked before the writes below; a Retry after a failed run, whose
+            # empty arrangement was stored): an upload after an arrangement clears photos_arranged_rev, so it never re-arranges
+            marks = ", ".join(["%s"] * len(ok_ids))
+            st.append((
+                "UPDATE cases SET photos_arranged_at = NULL WHERE id = %s AND photos_done_at IS NULL"
+                " AND photos_rev = coalesce(photos_arranged_rev, 0)"
+                " AND NOT (photos_claude_at IS NOT NULL AND photos_claude_at >= (SELECT created_at::timestamptz FROM jobs WHERE id = %s))"
+                f" AND EXISTS (SELECT 1 FROM case_photos WHERE case_id = %s AND final_name IS NULL AND (named_by = 'claude' OR model_name IS NULL) AND id IN ({marks}))",
+                (job["case_id"], job["id"], job["case_id"], *ok_ids),
             ))
         for row in outcome.photo_rows or []:
             if row.get("failed"):
                 st.append((
                     """
                     UPDATE case_photos SET name_state = 'failed', name_error = %s
-                    WHERE id = %s AND case_id = %s AND final_name IS NULL
+                    WHERE id = %s AND case_id = %s AND final_name IS NULL AND name_state <> 'named'
+                      AND NOT EXISTS (SELECT 1 FROM cases WHERE id = %s AND photos_claude_at IS NOT NULL
+                                      AND photos_claude_at >= (SELECT created_at::timestamptz FROM jobs WHERE id = %s))
                     """,
-                    (str(row.get("name_error") or "worker: failed")[:200], row["id"], job["case_id"]),
+                    (str(row.get("name_error") or "worker: failed")[:200], row["id"], job["case_id"], job["case_id"], job["id"]),
                 ))
             else:
+                # owner 2026-12-01: the model's name replaces any name that did not come from it (Claude's on cases named before),
+                # never final_name (what the adjuster typed). After 完成 the shown names are frozen: a photo the adjuster did not
+                # rename then keeps its name (its model name IS the shown name), so only renamed photos get the model's name as "Was".
                 st.append((
                     """
                     UPDATE case_photos
                     SET name_state = 'named', model_name = %s, confidence = %s, alts = %s::jsonb,
-                        how = 'model', name_error = NULL, named_at = now()
-                    WHERE id = %s AND case_id = %s AND final_name IS NULL
-                      AND name_state IN ('pending', 'running', 'failed')
+                        how = %s, name_error = NULL, named_at = now(), named_by = 'dinov2', model_rev = %s
+                    WHERE id = %s AND case_id = %s AND named_by IS DISTINCT FROM 'dinov2'
+                      AND (final_name IS NOT NULL OR NOT EXISTS (SELECT 1 FROM cases WHERE id = %s AND photos_done_at IS NOT NULL))
+                      -- the user chose Claude after this job was queued (web chooseClaude): the names Claude gives stay
+                      AND NOT EXISTS (SELECT 1 FROM cases WHERE id = %s AND photos_claude_at IS NOT NULL
+                                      AND photos_claude_at >= (SELECT created_at::timestamptz FROM jobs WHERE id = %s))
                     """,
-                    (row.get("model_name"), row.get("confidence"), json.dumps(row.get("alts") or []), row["id"], job["case_id"]),
+                    (row.get("model_name"), row.get("confidence"), json.dumps(row.get("alts") or []), row.get("how") or "model",
+                     row.get("model_rev"), row["id"], job["case_id"], job["case_id"], job["case_id"], job["id"]),
                 ))
         if outcome.photo_fail:
             st.append((
                 """
                 UPDATE case_photos SET name_state = 'failed', name_error = %s
                 WHERE case_id = %s AND final_name IS NULL AND name_state IN ('pending', 'running')
+                  AND NOT EXISTS (SELECT 1 FROM cases WHERE id = %s AND photos_claude_at IS NOT NULL
+                                  AND photos_claude_at >= (SELECT created_at::timestamptz FROM jobs WHERE id = %s))
                 """,
-                (outcome.photo_fail[:200], job["case_id"]),
+                (outcome.photo_fail[:200], job["case_id"], job["case_id"], job["id"]),
             ))
         if outcome.photo_log:
             r = outcome.photo_log
@@ -562,14 +605,38 @@ class PgRepo:
             "SELECT case_id, step, state, extract(epoch from created_at) FROM jobs WHERE case_id IN (SELECT id FROM cases WHERE status IN ('phase_a', 'waiting_user', 'phase_b') AND deleted_at IS NULL)"
         ):
             by_case.setdefault(case_id, []).append({"step": step, "state": state, "created_epoch": float(created) if created is not None else None})
+        # photos still without a name (never named, or the website reset them for the model): the photo model's follow-up
+        waiting = dict(self.db.execute(
+            "SELECT case_id, count(*)::int FROM case_photos p WHERE final_name IS NULL AND name_state IN ('pending', 'failed') "
+            "AND case_id IN (SELECT id FROM cases WHERE status IN ('phase_a', 'waiting_user', 'phase_b') AND deleted_at IS NULL) "
+            # not a case Claude names on the website (a website with PHOTO_WORKER off, or the user's Claude choice): this worker cannot
+            # see that setting, so a case with a Claude name is left to the website, which queues the model itself when it is on
+            "AND NOT EXISTS (SELECT 1 FROM case_photos q WHERE q.case_id = p.case_id AND ((q.name_state = 'running' AND q.final_name IS NULL "
+            "  AND q.claimed_at > now() - interval '10 minutes') "
+            "  OR (q.named_by = 'claude' AND q.final_name IS NULL))) "
+            "GROUP BY case_id"
+        ) or [])
         return [
             ({"id": c[0], "org_id": c[1], "status": c[2], "photos_done_at": c[3].isoformat() if c[3] else None, "merimen_caseid": c[4],
               "photos_snapshot": c[5], "done_epoch": float(c[6]) if c[6] is not None else None,
-              "error": c[7] if len(c) > 7 else None}, by_case[c[0]])
+              "error": c[7] if len(c) > 7 else None, "waiting_photos": int(waiting.get(c[0]) or 0)}, by_case[c[0]])
             for c in cases
         ]
 
     def enqueue(self, case_id: str, step: str) -> None:
+        if step == "photo_model":  # at most one queued per case: the website may have queued it a moment ago
+            self.db.execute(
+                "INSERT INTO jobs (case_id, step, state) SELECT %s, 'photo_model', 'queued' "
+                "WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = %s AND step = 'photo_model' AND state = 'queued')"
+                # no car model yet (a failed read): the model waits for it, as on the website (queuePhotoModel)
+                " AND EXISTS (SELECT 1 FROM cases WHERE id = %s AND (coalesce(car_model, '') NOT IN ('', 'OTHER')"
+                "  OR coalesce(case_data->'client_vehicle'->>'model', '') <> ''))"
+                # the user chose Claude, while the organisation still allows it (website queuePhotoModel)
+                " AND NOT EXISTS (SELECT 1 FROM cases WHERE id = %s AND photos_claude_at IS NOT NULL"
+                "  AND EXISTS (SELECT 1 FROM organizations o WHERE o.id = cases.org_id AND o.photo_fallback = 'ask'))",
+                (case_id, case_id, case_id, case_id),
+            )
+            return
         self.db.execute("INSERT INTO jobs (case_id, step, state) VALUES (%s, %s, 'queued')", (case_id, step))
         if step == "phase_b":
             # 完成 pressed while Phase A still ran: Phase A ended on what it read at its start and wrote waiting_user, so the page

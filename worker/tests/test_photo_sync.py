@@ -569,7 +569,7 @@ def test_followup_cases_skips_deleted_cases():
             return [("c1", "o1", "phase_a", None, None, None, None)] if len(seen) == 1 else []
 
     PgRepo("x", db=Db()).followup_cases()
-    assert len(seen) == 2 and all("deleted_at IS NULL" in q for q in seen)  # the cases and the jobs query both
+    assert len(seen) == 3 and all("deleted_at IS NULL" in q for q in seen)  # the cases, the jobs and the waiting-photos query
 
 
 def test_a_resent_photo_at_the_end_is_left_for_phase_b_to_reorder():

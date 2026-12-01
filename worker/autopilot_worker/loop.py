@@ -904,9 +904,14 @@ def housekeeping(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _por
         pass
     _at("followup_cases")
     for case, jobs in repo.followup_cases():
-        if repo.gate(case["org_id"], env_on=cfg.ext_connect) != "ready":
+        steps = followup_steps(case, jobs, writes=cfg.live_writes, photo_worker=cfg.photo_worker)
+        # the photo model needs no Merimen: it is repaired whatever the org's Merimen gate says; the Merimen steps wait for the gate
+        if "photo_model" in steps:
+            repo.enqueue(case["id"], "photo_model")
+        rest = [s for s in steps if s != "photo_model"]
+        if not rest or repo.gate(case["org_id"], env_on=cfg.ext_connect) != "ready":
             continue
-        for step in followup_steps(case, jobs, writes=cfg.live_writes):
+        for step in rest:
             repo.enqueue(case["id"], step)
     return relogin
 
@@ -973,11 +978,12 @@ def run_job(cfg: Config, repo: PgRepo, job: dict, *, inspect, namer, driver: Dri
             # Only the photo model reads files from this machine. (Intake used to download every case PDF here and nothing read them:
             # the Jev page check reads its PDFs in memory, straight from the Blob.)
             # downloads go to <state>/files/<case id>/<job id>/<photo id>-<name>; the name comes from the database and is made safe by the downloader
-            if job["step"] == "photo_model":
+            # nothing to download when every photo already has this model's name (the namer then returns nothing)
+            if job["step"] == "photo_model" and any(p.get("needs", True) for p in case["photos"]):
                 for p in case["photos"]:
                     try:
                         local = download(p.get("blob_path") or "", p.get("src_name") or "photo.jpg", job["case_id"], job["id"], p["id"])
-                    except Exception as e:  # noqa: BLE001  one photo that cannot be fetched: only that photo goes to Claude (no prediction)
+                    except Exception as e:  # noqa: BLE001  one photo that cannot be fetched: only that photo gets no prediction (failed, Retry on the desk)
                         print(f"photo {p['id']} download failed: {type(e).__name__}", file=sys.stderr)
                         local = None
                     if local:

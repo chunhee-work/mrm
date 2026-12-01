@@ -49,6 +49,7 @@ export const verification = pgTable("verification", {
 export const organizations = pgTable("organizations", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
+  photoFallback: text("photo_fallback").notNull().default("off"), // off | ask: when the on-site photo model cannot name a case (0022)
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 export const memberships = pgTable("memberships", {
@@ -90,6 +91,8 @@ export const cases = pgTable("cases", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
   doneAt: timestamp("done_at"),
   photosDoneAt: timestamp("photos_done_at", { withTimezone: true }), // photo naming desk: "done" pressed
+  photosArrangedRev: integer("photos_arranged_rev"), // 0022: photos_rev after the website's own opening arrangement (higher = the user moved photos)
+  photosClaudeAt: timestamp("photos_claude_at", { withTimezone: true }), // 0022: the user chose "Name with Claude instead"; Retry clears it
   photosRev: integer("photos_rev").notNull().default(0), // bumped on every reorder
   photosSnapshot: text("photos_snapshot"), // fingerprint of names + order + extras when 完成 was pressed (null = not done)
   photosArrangedAt: timestamp("photos_arranged_at", { withTimezone: true }), // opening order applied once after naming
@@ -127,6 +130,8 @@ export const casePhotos = pgTable("case_photos", {
   namedAt: timestamp("named_at", { withTimezone: true }),
   version: integer("version").notNull().default(0), // bumped on every user write
   contentHash: text("content_hash"),
+  namedBy: text("named_by"), // who gave modelName: dinov2 | claude (0022); an opening shot is how = 'rule'
+  modelRev: text("model_rev"), // the photo model's Hugging Face commit when namedBy = dinov2
 }, (t) => [
   uniqueIndex("case_photos_case_orig").on(t.caseId, t.origN),
   index("case_photos_case_pos").on(t.caseId, t.position),
@@ -159,6 +164,7 @@ export const jobs = pgTable("jobs", {
   lockedAt: timestamp("locked_at"),
   notBefore: timestamp("not_before"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
+  notedAt: timestamp("noted_at", { withTimezone: true }), // 0022: photo_model job told the case "not available" (once per job)
 }, (t) => [index("jobs_state_idx").on(t.state, t.createdAt)]);
 
 export const caseEvents = pgTable("case_events", {
