@@ -75,18 +75,19 @@ export async function photoState(c0: CaseRow): Promise<Result> {
  */
 export async function finalizeNaming(c: CaseRow): Promise<CaseRow | null> {
   if (c.photosDoneAt || c.photosArrangedAt) return null;
-  if ((await pendingCount(c.id)) > 0) return null;
+  // a photo the adjuster named by hand needs nothing more, whatever its naming state (with the on-site model down it stays pending)
   const claim = await db.execute(sql`
     UPDATE cases SET photos_arranged_at = now()
     WHERE id = ${c.id} AND photos_arranged_at IS NULL AND photos_done_at IS NULL
       AND EXISTS (SELECT 1 FROM case_photos WHERE case_id = ${c.id})
-      AND NOT EXISTS (SELECT 1 FROM case_photos WHERE case_id = ${c.id} AND name_state IN ('pending', 'running'))
+      AND NOT EXISTS (SELECT 1 FROM case_photos WHERE case_id = ${c.id} AND name_state IN ('pending', 'running') AND final_name IS NULL)
     RETURNING photos_rev, photos_arranged_rev`);
   const won = rowsOf<{ photos_rev: number; photos_arranged_rev: number | null }>(claim)[0];
   if (!won) return null;
   const rows = await db.select().from(P).where(eq(P.caseId, c.id)).orderBy(asc(P.position), asc(P.id));
   const vehicle = c.carModel || (c.caseData as { client_vehicle?: { model?: string | null } } | null)?.client_vehicle?.model || "";
-  const changes = applyCaseRules(rows.filter((r) => !r.finalName).map((r) => ({ id: r.id, modelName: r.modelName, confidence: r.confidence == null ? null : Number(r.confidence) })), vehicle);
+  // the worker already ran the shop's rules on the model's own names (name_rules.py): only Claude's names get the website's rules
+  const changes = applyCaseRules(rows.filter((r) => !r.finalName && r.namedBy !== "dinov2").map((r) => ({ id: r.id, modelName: r.modelName, confidence: r.confidence == null ? null : Number(r.confidence) })), vehicle);
   const model = new Map(rows.map((r) => [r.id, r.modelName]));
   for (const ch of changes) {
     await db.execute(sql`

@@ -116,7 +116,6 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   // quiet second tries of photos the model call failed on, per case, this visit (the page never shows a failure line)
   const [tries, setTries] = useState<Record<string, number>>({});
   // owner 2026-12-01: Claude names a case's photos only after the user pressed "Name with Claude instead" (photo_fallback = ask)
-  const [claudeAsked, setClaudeAsked] = useState<Record<string, boolean>>({}); // the banner goes once Claude was asked to name them
   // the choice is kept on the case too (model.claude), so a reload or another tab carries on with Claude
   const wantsClaude = (cid: string) => !!statesRef.current[cid]?.model?.claude && statesRef.current[cid]?.model?.fallback === "ask";
   const triesRef = useRef(tries); triesRef.current = tries;
@@ -353,7 +352,6 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
 
   // the on-site model could not name the photos: Retry queues it again; "Name with Claude instead" is only there with photo_fallback = ask
   const retryModel = useCallback(async (cid: string) => {
-    setClaudeAsked((a) => ({ ...a, [cid]: false })); // back to the model: the server clears the choice too
     const r = await api("POST", `/api/cases/${cid}/photos/name`, { retryModel: true });
     say(tRef.current(!r.ok ? "modelAskFailed" : r.body.queued === false ? "modelNothing" : "modelRetried"));
     await load(cid, true);
@@ -361,9 +359,9 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   }, [load, say]);
   const useClaude = useCallback(async (cid: string) => {
     const r = await api("POST", `/api/cases/${cid}/photos/name`, { claude: true });
-    // the banner goes only once the server took the choice; a failed request keeps Retry and this button on screen
-    if (r.ok && r.body.by === "claude") setClaudeAsked((a) => ({ ...a, [cid]: true }));
-    else if (!r.ok) say(tRef.current("modelAskFailed")); // the server said no (the organisation switched it off, or the model is back): the reload shows why
+    // the banner goes once the reload below shows the server took the choice
+    if (!r.ok) say(tRef.current("modelAskFailed"));
+    else if (r.body.by !== "claude") say(tRef.current("claudeNotNow")); // the organisation switched it off, or the model is naming again
     await load(cid, true);
     setKick((k) => k + 1);
   }, [load, say]);
@@ -929,7 +927,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   const ai = useMemo(() => (st ? aiProgress(st.photos, st.done) : null), [st]);
   // the on-site model could not name them: no wait screen, the cards show so the adjuster can name them (or press Retry above)
   // the user's Claude choice counts only while the organisation still allows it (photo_fallback = ask), as on the server
-  const chosenClaude = (!!claudeAsked[caseId] || !!st?.model?.claude) && st?.model?.fallback === "ask";
+  const chosenClaude = !!st?.model?.claude && st?.model?.fallback === "ask"; // the choice kept on the case (one truth for every tab)
   const aiBusy = !!ai?.busy && (st?.model?.state !== "unavailable" || chosenClaude);
   useEffect(() => {
     const strip = tabStrip.current;
