@@ -357,7 +357,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
     <WorkshopPicker workshops={workshops} value={ws ?? 0} onChange={(slot) => { if (!wsLock.current) { wsPicked.current = true; setWs(slot); if (msg === t("new.pickWs")) setMsg(""); } }} disabled={busy} testid="new-ws" stack={wide} look={wide ? "radio" : "chip"} />
     {!wide && <p className={`hint ${n > 0 && !ws ? "!text-fg font-medium" : ""}`} data-testid="new-ws-hint">{t("new.wsHint")}</p>}
     {/* wide: the note is behind the "?", so the reason the button waits is said here, only while it waits */}
-    {wide && n > 0 && !ws && msg !== t("new.pickWs") && <p role="status" className="hint !text-fg font-medium" data-testid="new-ws-pick">{t("new.pickWs")}</p>}</>) : null;
+    {wide && <p role="status" className="hint !text-fg font-medium empty:hidden" data-testid="new-ws-pick">{n > 0 && !ws && msg !== t("new.pickWs") ? t("new.pickWs") : ""}</p>}</>) : null;
   const submitBtn = (
     <button className={`btn-primary w-full sm:w-auto sm:min-w-[184px] ${busy ? "cursor-progress !opacity-100 hover:!bg-ice" : ""}`} disabled={busy || (askWs && !ws)} data-testid="new-submit">
       {busy ? <span className="num">{t("new.uploading")} {Math.max(step, 0)}/{n}</span> : askWs ? t("new.submitWs") : t("new.submit")}
