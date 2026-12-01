@@ -49,7 +49,11 @@ async function call(url: string, init: RequestInit, what: string, missingOk = tr
 
 export async function r2Get(r: R2, key: string, signal?: AbortSignal) {
   const res = await call(signed(r, "GET", key), { signal }, "get");
-  if (res.status === 404 || !res.body) { await res.body?.cancel().catch(() => {}); return null; }
+  if (res.status === 404) {
+    if ((await res.text().catch(() => "")).includes("NoSuchBucket")) throw new R2Error(404, "get: no such bucket");
+    return null;
+  }
+  if (!res.body) return null;
   return { stream: res.body, contentType: res.headers.get("content-type") || "", size: Number(res.headers.get("content-length") ?? 0) };
 }
 

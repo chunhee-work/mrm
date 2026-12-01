@@ -25,7 +25,7 @@ export type UploadOptions = {
   onUploadProgress?: (p: { loaded: number; total: number; percentage: number }) => void;
 };
 
-/** status 0 = the network dropped; a 5xx or an expired ticket (403) is worth one more try with a new ticket too. */
+/** status 0 = the network dropped, 5xx = R2's fault: both are tried again. */
 class PutFailed extends Error { constructor(public status: number) { super(status ? `upload failed: HTTP ${status}` : "upload failed: network"); } }
 const RETRY_WAITS = [2000, 6000];
 
@@ -61,11 +61,11 @@ async function ticketFor(pathname: string, body: Blob, type: string, opts: Uploa
 
 /**
  * One file up. With R2 a dropped connection or a server fault is tried twice more with the SAME ticket (same key, so a PUT that
- * did land but lost its answer is only overwritten, never left behind as a second copy); only an expired ticket (403) asks for a new one.
+ * did land but lost its answer is only overwritten, never left behind as a second copy); a refusal (4xx) is final.
  */
 export async function upload(pathname: string, body: Blob, opts: UploadOptions): Promise<{ url: string; pathname: string }> {
   const type = typeOf(pathname, body, opts.contentType);
-  let t = await ticketFor(pathname, body, type, opts);
+  const t = await ticketFor(pathname, body, type, opts);
   if (t.clientToken && t.type !== "r2.put") {
     const b = await vercelPut(pathname, body, {
       access: "private", token: t.clientToken, contentType: type, multipart: opts.multipart,
@@ -81,10 +81,9 @@ export async function upload(pathname: string, body: Blob, opts: UploadOptions):
       opts.onUploadProgress?.({ loaded: body.size, total: body.size, percentage: 100 });
       return { url: t.blobUrl, pathname: t.pathname };
     } catch (e) {
-      const again = e instanceof PutFailed && (e.status === 0 || e.status === 403 || e.status >= 500) && i < RETRY_WAITS.length && !opts.abortSignal?.aborted;
+      const again = e instanceof PutFailed && (e.status === 0 || e.status >= 500) && i < RETRY_WAITS.length && !opts.abortSignal?.aborted;
       if (!again) throw e;
       await new Promise((r) => setTimeout(r, RETRY_WAITS[i]));
-      if ((e as PutFailed).status === 403) t = await ticketFor(pathname, body, type, opts);
     }
   }
 }

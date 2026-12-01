@@ -3,6 +3,7 @@ const dev = process.env.NODE_ENV !== "production";
 // with R2 set up (store/r2.ts), the browser sends uploads straight to our own bucket: exactly that host, read at build time
 const r2Store = (() => {
   const a = (process.env.R2_ACCOUNT_ID ?? "").trim().toLowerCase(), b = (process.env.R2_BUCKET ?? "").trim();
+  if (!process.env.R2_ACCESS_KEY_ID?.trim() || !process.env.R2_SECRET_ACCESS_KEY?.trim()) return "";
   return /^[a-f0-9]{32}$/.test(a) && /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(b) ? `https://${b}.${a}.r2.cloudflarestorage.com` : "";
 })();
 const localStore = (() => { try { return new URL(process.env.NEXT_PUBLIC_VERCEL_BLOB_API_URL ?? "").origin; } catch { return ""; } })();

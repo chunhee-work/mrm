@@ -27,10 +27,15 @@ const R2_KEYS = ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R
 export function missingConfig(env: Record<string, string | undefined> = process.env): string[] {
   // the file store is either Cloudflare R2 (all four R2_* names) or Vercel Blob; a half-set R2 is reported by its missing names
   const r2Set = R2_KEYS.filter((k) => env[k]);
-  const r2Missing = r2Set.length ? R2_KEYS.filter((k) => !env[k]) : [];
+  const r2Missing: string[] = r2Set.length ? R2_KEYS.filter((k) => !env[k]) : [];
   // the same test the store itself makes (store/r2.ts): a mistyped account id or bucket name does not count as set up
   const r2Ok = r2Config(env as NodeJS.ProcessEnv) !== null;
-  if (r2Set.length === R2_KEYS.length && !r2Ok) r2Missing.push("R2_ACCOUNT_ID");
+  if (r2Set.length === R2_KEYS.length && !r2Ok) {
+    if (!/^[a-f0-9]{32}$/i.test((env.R2_ACCOUNT_ID ?? "").trim())) r2Missing.push("R2_ACCOUNT_ID");
+    if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test((env.R2_BUCKET ?? "").trim())) r2Missing.push("R2_BUCKET");
+  }
   const storeOk = r2Ok || !!env.BLOB_READ_WRITE_TOKEN;
+  // R2 without the Vercel token: the old files' URLs are only ours with the Vercel store id (blob-url.ts)
+  if (r2Ok && !env.BLOB_READ_WRITE_TOKEN && !env.VERCEL_BLOB_STORE_ID) r2Missing.push("VERCEL_BLOB_STORE_ID");
   return [...REQUIRED_CONFIG.filter((k) => !env[k] && !(k === "BLOB_READ_WRITE_TOKEN" && storeOk)), ...r2Missing];
 }

@@ -14,7 +14,7 @@ export default async function Health({ searchParams }: { searchParams: Sp }) {
         <Card icon={<IconDb />} title="Database"><Check ok={db}>{db ? "Connected" : "Cannot connect"}</Check></Card>
         <Card icon={<IconKey />} title="Settings" count={missing.length} info="Names only. Values are never shown. Missing ones are set in Vercel, under Environment Variables.">
           <ul className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
-            {REQUIRED_CONFIG.map((k) => {
+            {[...REQUIRED_CONFIG, ...missing.filter((k) => !(REQUIRED_CONFIG as readonly string[]).includes(k))].map((k) => {
               const ok = !missing.includes(k);
               return <li key={k} className="flex items-center gap-2"><Check ok={ok} /><span className={`min-w-0 break-all font-mono text-[13px] ${ok ? "text-mute" : "font-semibold text-fg"}`}>{k}</span></li>;
             })}

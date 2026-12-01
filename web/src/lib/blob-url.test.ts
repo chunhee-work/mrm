@@ -97,6 +97,7 @@ test("U8: the local stand-in store passes only when the blob client is pointed a
 test("R2: our own bucket's host passes, another bucket or account does not", () => {
   process.env.R2_ACCOUNT_ID = "0123456789abcdef0123456789abcdef";
   process.env.R2_BUCKET = "autopilot-case-files";
+  process.env.R2_ACCESS_KEY_ID = "k"; process.env.R2_SECRET_ACCESS_KEY = "s";
   try {
     const R = "https://autopilot-case-files.0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com";
     assert.equal(ownBlobPath(`${R}/org1/b1/a.pdf`, "org1"), "/org1/b1/a.pdf");
@@ -108,5 +109,5 @@ test("R2: our own bucket's host passes, another bucket or account does not", () 
     process.env.VERCEL_BLOB_STORE_ID = "store";
     assert.equal(ownBlobPath(`${S}/org1/b1/a.pdf`, "org1"), "/org1/b1/a.pdf"); // old URLs of our own Vercel store still pass
     assert.equal(ownBlobPath("https://other.public.blob.vercel-storage.com/org1/b1/a.pdf", "org1"), null);
-  } finally { delete process.env.R2_ACCOUNT_ID; delete process.env.R2_BUCKET; delete process.env.VERCEL_BLOB_STORE_ID; }
+  } finally { delete process.env.R2_ACCOUNT_ID; delete process.env.R2_BUCKET; delete process.env.VERCEL_BLOB_STORE_ID; delete process.env.R2_ACCESS_KEY_ID; delete process.env.R2_SECRET_ACCESS_KEY; }
 });

@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
-import { eq, like } from "drizzle-orm";
+import { eq, like, or } from "drizzle-orm";
 import { del, get, put } from "@/lib/store";
 import { keyOf } from "@/lib/store/r2";
+import { s3Escape } from "@/lib/store/sigv4";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { getUserOrNull } from "@/lib/session";
@@ -84,8 +85,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "prefix" }, { status: 400 });
     // compared by the stored file's key, not the URL text: the store finds a file by its path whatever host or escaping the URL has
     const key = path.replace(/^\/+/, "");
-    const folder = `/${seg[1]}/${seg[2]}/`.replace(/[\\%_]/g, (c) => `\\${c}`);
-    const near = await db.select({ blobUrl: schema.caseFiles.blobUrl }).from(schema.caseFiles).where(like(schema.caseFiles.blobUrl, `%${folder}%`));
+    // the folder as stored (escaped, either store's way) and as typed; LIKE wildcards in it are escaped
+    const forms = [...new Set([`/${seg[1]}/${seg[2]}/`, `/${seg[1]}/${s3Escape(seg[2])}/`, `/${seg[1]}/${encodeURIComponent(seg[2])}/`, `/${seg[1]}/${encodeURI(seg[2])}/`])];
+    const near = await db.select({ blobUrl: schema.caseFiles.blobUrl }).from(schema.caseFiles)
+      .where(or(...forms.map((f) => like(schema.caseFiles.blobUrl, `%${f.replace(/[\\%_]/g, (c) => `\\${c}`)}%`))));
     if (near.some((f) => { try { return keyOf(f.blobUrl) === key; } catch { return f.blobUrl === url; } }))
       return NextResponse.json({ error: "prefix" }, { status: 400 });
   } catch (e) { // not yet known to be the caller's own upload, so it is not deleted

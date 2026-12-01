@@ -41,6 +41,7 @@ function ownHosts(): string[] | null {
  */
 function r2Host(): string | null {
   const account = (process.env.R2_ACCOUNT_ID ?? "").trim().toLowerCase(), bucket = (process.env.R2_BUCKET ?? "").trim();
+  if (!process.env.R2_ACCESS_KEY_ID?.trim() || !process.env.R2_SECRET_ACCESS_KEY?.trim()) return null; // as store/r2.ts: all four or none
   return /^[a-f0-9]{32}$/.test(account) && /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket) ? `${bucket}.${account}.r2.cloudflarestorage.com` : null;
 }
 

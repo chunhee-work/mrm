@@ -110,8 +110,8 @@ test("the route's fixed limits are checked before its own callback runs; a bad p
   assert.equal(ran, 0);
 }, () => new Response(null)));
 
-test("a wrong bucket is an error for list and delete, not an empty answer", withR2(async () => {
+test("a wrong bucket is an error for list, delete and get, not an empty answer", withR2(async () => {
   await assert.rejects(list({ prefix: "org1/" }), /HTTP 404/);
   await assert.rejects(del("org1/a.jpg"), /HTTP 404/);
-  assert.equal(await get("org1/a.jpg", { access: "private" }), null);
+  await assert.rejects(get("org1/a.jpg", { access: "private" }), /no such bucket/);
 }, () => new Response("<Error><Code>NoSuchBucket</Code></Error>", { status: 404 })));
