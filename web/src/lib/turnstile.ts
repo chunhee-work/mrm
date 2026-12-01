@@ -64,6 +64,7 @@ export async function siteverify(
       body: new URLSearchParams({ secret, response: token }), // no remoteip: we do not send the visitor's address
       signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
     });
+    outage.fails = 0; // Cloudflare answered (whatever it said): two misses in a row means two with no answer at all
     if (r.status === 429) return "down"; // rate-limited: this request only; never remembered (junk tokens must not switch the check off for 30 s)
     if (r.status >= 500 || r.status === 408) throw new Error(`siteverify ${r.status}`);
     if (r.ok) {
@@ -106,6 +107,9 @@ const CONFIG: Refusal = { status: "INTERNAL_SERVER_ERROR", code: "CAPTCHA_CONFIG
  * (better one missed email than one per request while the database is down too).
  */
 export async function alertOwner(kind: "open" | "down" | "config", env: Record<string, string | undefined> = process.env) {
+  // nobody to send to, or no way to send: one log line per request, and the hour's slot is not touched
+  const to = parseEmailList(env.ADMIN_EMAILS);
+  if (!to.valid || !to.emails.length || !env.RESEND_API_KEY || !env.EMAIL_FROM) { console.error(`turnstile alert: ${kind} failed (no ADMIN_EMAILS or email not set up)`); return; }
   const slot = counterId("turnstile-alert", `${kind}:${new Date().toISOString().slice(0, 13)}`);
   let taken = false;
   try {
@@ -113,10 +117,6 @@ export async function alertOwner(kind: "open" | "down" | "config", env: Record<s
     try { h = await hit(slot, 1, 60 * 60_000); } catch { console.error(`turnstile alert: ${kind} failed (counter store)`); return; }
     if (!h.allowed) return;
     taken = true;
-    const to = parseEmailList(env.ADMIN_EMAILS);
-    if (!to.valid || !to.emails.length) throw new Error("no ADMIN_EMAILS");
-    // sendEmail skips quietly without its keys: that is not a sent alert (the slot goes back for the next request)
-    if (!env.RESEND_API_KEY || !env.EMAIL_FROM) throw new Error("email not set up");
     const subject = { open: "Turnstile: log-in running without the bot check", down: "Turnstile: Cloudflare cannot be reached", config: "Turnstile: configuration error" }[kind];
     const html = {
       open: "<p>Cloudflare Turnstile could not be reached, so log-in is letting people in without the bot check (at most 5 per address and 60 overall every 10 minutes). Sign-up and forgot-password are refused until it is back.</p>",

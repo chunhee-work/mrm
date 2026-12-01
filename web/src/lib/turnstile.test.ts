@@ -151,6 +151,17 @@ test("one blip never stops the check; two in a row are remembered 30 s, then Clo
   assert.equal(await siteverify("t", "signup", "s", false, REAL, up.f, now), "pass", "after 30 s it asks again, and a success clears it");
 });
 
+test("any answer from Cloudflare (a 429, a 4xx) breaks a run of misses: miss, 429, miss is not an outage", async () => {
+  forgetOutage();
+  const down = cf(null, { throws: true });
+  const up = cf(ok("signup"));
+  assert.equal(await siteverify("t", "signup", "s", false, REAL, down.f), "down");
+  assert.equal(await siteverify("t", "signup", "s", false, REAL, cf({}, { status: 429 }).f), "down");
+  assert.equal(await siteverify("t", "signup", "s", false, REAL, down.f), "down");
+  assert.equal(await siteverify("t", "signup", "s", false, REAL, up.f), "pass", "not remembered as an outage");
+  forgetOutage();
+});
+
 test("the gate's order: off → nothing; smoke log-in → before any token check; then the token's form; then Cloudflare", async () => {
   const gate = (path: string, body: unknown, h: Headers, f = cf(ok(TURNSTILE_ACTIONS[path as keyof typeof TURNSTILE_ACTIONS] ?? "")).f, env: Record<string, string | undefined> = REAL) =>
     turnstileGate({ path, body, headers: h }, { env, fetchImpl: f, background: noBackground });
@@ -215,9 +226,9 @@ test("the pages' policy lets Turnstile's script, frame and calls in, and nothing
 test("a widget error that a retry can fix asks for a retry; one it cannot fix says the check could not load", () => {
   assert.equal(widgetFailure(undefined), "load");
   for (const c of ["200500", "110500", "110510"]) assert.equal(widgetFailure(c), "load", c);
-  for (const c of ["110100", "110110", "110200", "110420", "400020", "200100"]) assert.equal(widgetFailure(c), "setup", c);
+  for (const c of ["110100", "110110", "110200", "110420", "400020", "105001"]) assert.equal(widgetFailure(c), "setup", c);
+  assert.equal(widgetFailure("200100"), "clock");
   for (const c of ["300010", "300030", "600010", "102001", "104001", "106010", "110600", "110620", "200010"]) assert.equal(widgetFailure(c), "timeout", c);
-  assert.equal(widgetFailure("105001"), "load", "an old API use is not fixed by retrying");
 });
 
 test("the log-in page recognises the smoke account by its hash only (any case, spaces), and nobody else", async () => {
