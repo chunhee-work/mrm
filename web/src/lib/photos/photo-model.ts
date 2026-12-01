@@ -30,7 +30,9 @@ export async function queuePhotoModel(caseId: string, o: { claudeNames?: boolean
   const r = await db.execute(sql`
     INSERT INTO jobs (case_id, step, state)
     SELECT ${caseId}, 'photo_model', 'queued'
-    WHERE EXISTS (SELECT 1 FROM cases WHERE id = ${caseId} AND deleted_at IS NULL AND photos_claude_at IS NULL
+    WHERE EXISTS (SELECT 1 FROM cases WHERE id = ${caseId} AND deleted_at IS NULL
+                    -- a Claude choice counts only while the organisation still allows Claude (photo_fallback = ask)
+                    AND (photos_claude_at IS NULL OR NOT EXISTS (SELECT 1 FROM organizations o WHERE o.id = cases.org_id AND o.photo_fallback = 'ask'))
                     AND photos_done_at IS NULL AND status NOT IN ('checking', 'done', 'uploaded', 'reading'))
       AND EXISTS (SELECT 1 FROM case_photos WHERE case_id = ${caseId} AND ${need})
       AND NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued')
@@ -73,7 +75,7 @@ export async function chooseClaude(caseId: string): Promise<void> {
   // a running job is left to its worker (one job per case at a time); its writes are blocked (store.py), and the case does not go back
   // to "naming" for it (photoModelStatus: a job older than the choice is not the model naming)
   // the choice first: from then on nothing queues the model (queuePhotoModel, the worker's enqueue), so no job slips in between
-  await db.execute(sql`UPDATE cases SET photos_claude_at = now() WHERE id = ${caseId}`);
+  await db.execute(sql`UPDATE cases SET photos_claude_at = coalesce(photos_claude_at, now()) WHERE id = ${caseId}`);
   await db.execute(sql`UPDATE jobs SET state = 'cancelled' WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued'`);
 }
 
@@ -123,19 +125,21 @@ export async function photoModelStatus(c: CaseLike): Promise<ModelStatus | null>
   // no job yet, or the model finished and photos came after it (their queue call failed): queue it. Not after a failed job (Retry
   // does that), nor once the user chose Claude.
   // A case Claude named before the model was on (no model job ever) gets one too: the model's names replace Claude's (owner 2026-12-01).
+  const fallback = fallbackOf(row.fallback);
+  // a Claude choice the organisation no longer allows (photo_fallback set back to off) does not count: the model is queued again
+  const claude = row.claude === true && fallback === "ask";
+  const withdrawn = row.claude === true && !claude && job?.state === "cancelled";
   const named = !job && Number(row.claude_named ?? 0) > 0;
-  const repair = !closed && row.claude !== true && ((!job && (waiting > 0 || named)) || (job?.state === "done" && Number(row.pending ?? 0) > 0));
+  const repair = !closed && !claude && ((!job && (waiting > 0 || named)) || (withdrawn && waiting > 0) || (job?.state === "done" && Number(row.pending ?? 0) > 0));
   if (repair && !reading && (await queuePhotoModel(c.id, { claudeNames: named }))) job = { state: "queued", ageMs: 0 };
   // after the Claude choice the model's old job says nothing about who names the photos: Claude does (namingOwner)
-  if (row.claude === true && job && (job.state === "queued" || job.state === "running")) job = { state: "cancelled", ageMs: job.ageMs };
+  if (claude && job && (job.state === "queued" || job.state === "running")) job = { state: "cancelled", ageMs: job.ageMs };
   const hb = row.hb == null ? null : Number(row.hb);
   // a finished run that left photos without a name stays "unavailable" for those photos (Retry, and Claude where allowed), without an
   // email (below); the banner speaks of "these photos"
   const state = modelState({ waiting, job, heartbeatAgeMs: hb, reading });
-  const fallback = fallbackOf(row.fallback);
   // the line and the owner's email are for a model that did not run (failed, stuck, never queued), not for one photo a finished job
   // could not name, a paused or cancelled job (the banner still offers Retry for those), nor after the user chose Claude
-  const claude = row.claude === true;
   if (state === "unavailable" && !claude && !reading && (!job || ["failed", "queued", "running"].includes(job.state))) {
     // after the response where there is one (the page's poll does not wait for the email); in a script, right away
     const p = noteUnavailable(c).catch((e) => console.error("photo model: note failed", c.id, (e as Error)?.name));

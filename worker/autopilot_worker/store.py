@@ -490,6 +490,19 @@ class PgRepo:
                 "INSERT INTO jobs (case_id, step, state) SELECT %s, %s, 'queued' WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + pm + ")",
                 (job["case_id"], step, job["case_id"]) + final_args,
             ))
+        ok_ids = [int(r["id"]) for r in outcome.photo_rows or [] if not r.get("failed") and r.get("id") is not None]
+        if ok_ids:
+            # the model's names replace Claude's on a case already arranged: the website arranges the opening shots again (finalizeNaming),
+            # unless 完成 was pressed or the user moved photos (photos_rev past the website's own arrangement). Only when a shown Claude
+            # name is replaced (checked before the writes below): a photo added later, or one the adjuster named, never re-arranges
+            marks = ", ".join(["%s"] * len(ok_ids))
+            st.append((
+                "UPDATE cases SET photos_arranged_at = NULL WHERE id = %s AND photos_done_at IS NULL"
+                " AND photos_rev = coalesce(photos_arranged_rev, 0)"
+                " AND NOT (photos_claude_at IS NOT NULL AND photos_claude_at >= (SELECT created_at::timestamptz FROM jobs WHERE id = %s))"
+                f" AND EXISTS (SELECT 1 FROM case_photos WHERE case_id = %s AND final_name IS NULL AND named_by = 'claude' AND id IN ({marks}))",
+                (job["case_id"], job["id"], job["case_id"], *ok_ids),
+            ))
         for row in outcome.photo_rows or []:
             if row.get("failed"):
                 st.append((
@@ -519,19 +532,6 @@ class PgRepo:
                     (row.get("model_name"), row.get("confidence"), json.dumps(row.get("alts") or []), row.get("how") or "model",
                      row.get("model_rev"), row["id"], job["case_id"], job["case_id"], job["case_id"], job["id"]),
                 ))
-        ok_ids = [int(r["id"]) for r in outcome.photo_rows or [] if not r.get("failed") and r.get("id") is not None]
-        if ok_ids:
-            # the model's names replace Claude's on a case already arranged: the website arranges the opening shots again (finalizeNaming),
-            # unless 完成 was pressed or the user moved photos (photos_rev past the website's own arrangement). Only when a shown name
-            # changed: a photo the adjuster named only gets the model's name as "Was"
-            marks = ", ".join(["%s"] * len(ok_ids))
-            st.append((
-                "UPDATE cases SET photos_arranged_at = NULL WHERE id = %s AND photos_done_at IS NULL"
-                " AND photos_rev = coalesce(photos_arranged_rev, 0)"
-                " AND NOT (photos_claude_at IS NOT NULL AND photos_claude_at >= (SELECT created_at::timestamptz FROM jobs WHERE id = %s))"
-                f" AND EXISTS (SELECT 1 FROM case_photos WHERE case_id = %s AND final_name IS NULL AND id IN ({marks}))",
-                (job["case_id"], job["id"], job["case_id"], *ok_ids),
-            ))
         if outcome.photo_fail:
             st.append((
                 """

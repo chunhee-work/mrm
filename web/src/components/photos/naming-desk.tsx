@@ -353,7 +353,8 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   // the on-site model could not name the photos: Retry queues it again; "Name with Claude instead" is only there with photo_fallback = ask
   const retryModel = useCallback(async (cid: string) => {
     const r = await api("POST", `/api/cases/${cid}/photos/name`, { retryModel: true });
-    say(tRef.current(!r.ok ? "modelAskFailed" : r.body.queued === false ? "modelNothing" : "modelRetried"));
+    // queued, but still no photo worker alive: say that, not "queued again"
+    say(tRef.current(!r.ok ? "modelAskFailed" : r.body.queued === false ? "modelNothing" : r.body.model === "unavailable" ? "modelDown" : "modelRetried"));
     await load(cid, true);
     setKick((k) => k + 1);
   }, [load, say]);

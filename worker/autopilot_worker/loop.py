@@ -994,7 +994,7 @@ def run_job(cfg: Config, repo: PgRepo, job: dict, *, inspect, namer, driver: Dri
                 for p in case["photos"]:
                     try:
                         local = download(p.get("blob_path") or "", p.get("src_name") or "photo.jpg", job["case_id"], job["id"], p["id"])
-                    except Exception as e:  # noqa: BLE001  one photo that cannot be fetched: only that photo goes to Claude (no prediction)
+                    except Exception as e:  # noqa: BLE001  one photo that cannot be fetched: only that photo gets no prediction (failed, Retry on the desk)
                         print(f"photo {p['id']} download failed: {type(e).__name__}", file=sys.stderr)
                         local = None
                     if local:

@@ -811,7 +811,9 @@ test("photo model: photos added after the model finished get a new job; after th
     // the queue call for the photos added later failed: the next status call queues the model again
     assert.equal((await pm.photoModelStatus(c))?.state, "naming");
     assert.deepEqual((await modelJobs(id)).map((j) => j.state), ["done", "queued"]);
-    // the user chose Claude: the queued job goes, the choice stays on the case (once), and nothing queues the model again by itself
+    // the user chose Claude (allowed: photo_fallback = ask): the queued job goes, the choice stays on the case (once), and nothing
+    // queues the model again by itself
+    await db.execute(sql`UPDATE organizations SET photo_fallback = 'ask' WHERE id = ${c.orgId}`);
     await pm.chooseClaude(id);
     await pm.chooseClaude(id);
     await db.execute(sql`UPDATE case_photos SET name_state = 'pending' WHERE case_id = ${id}`);
@@ -819,6 +821,13 @@ test("photo model: photos added after the model finished get a new job; after th
     assert.equal(s?.claude, true);
     assert.deepEqual((await modelJobs(id)).map((j) => j.state), ["done", "cancelled"]);
     assert.equal(((await db.execute(sql`SELECT 1 FROM case_events WHERE case_id = ${id} AND message = ${pm.NOT_AVAILABLE}`)) as { rows?: unknown[] }).rows?.length, 0);
+    // the organisation no longer allows Claude: the choice does not count, and the model is queued again by itself
+    await db.execute(sql`UPDATE organizations SET photo_fallback = 'off' WHERE id = ${c.orgId}`);
+    const off = await pm.photoModelStatus(c);
+    assert.equal(off?.claude, false);
+    assert.equal(off?.state, "naming");
+    assert.deepEqual((await modelJobs(id)).map((j) => j.state), ["done", "cancelled", "queued"]);
+    await db.execute(sql`UPDATE organizations SET photo_fallback = 'ask' WHERE id = ${c.orgId}`);
     // Retry: the model is queued again and the choice ends
     await pm.retryPhotoModel(id);
     assert.equal((await pm.photoModelStatus(c))?.claude, false);
