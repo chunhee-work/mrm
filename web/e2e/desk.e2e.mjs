@@ -501,7 +501,7 @@ try {
     });
     await box.getByText("second.pdf").waitFor();
     // the box closes with its ×, and the page is as before
-    await page.getByTestId("home-upload-close").click();
+    await page.getByTestId("home-upload-close").locator("visible=true").click(); // one × per screen width (title bar, or the right column)
     await box.waitFor({ state: "detached" });
     assert.equal(new URL(page.url()).pathname, "/dashboard");
     // a ?dropped=1 visit with nothing held says so, in the box
