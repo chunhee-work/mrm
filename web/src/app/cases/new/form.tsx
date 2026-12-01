@@ -38,21 +38,24 @@ export type Embed = { initial: File[] | "lost"; more?: { n: number; files: File[
 
 const WIDE = "(min-width: 1280px)";
 /** A numbered column head of the wide upload box: 1 files, 2 workshop, 3 confirm. */
-function StepHead({ n, label, help, helpLabel, testid }: { n: number; label: string; help?: string; helpLabel?: string; testid?: string }) {
-  const [open, setOpen] = useState(false);
+function StepHead({ n, label, help, helpLabel, testid }: { n?: number; label: string; help?: string; helpLabel?: string; testid?: string }) {
+  // open while the pointer is over it, or after a press (a second press, leaving the button or Escape closes that)
+  const [hover, setHover] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const open = hover || pinned;
   const id = useId();
   return (
     <span className="label relative flex items-center gap-2">
-      <span className="num flex h-[22px] w-[22px] items-center justify-center rounded-full bg-fg text-[12px] font-semibold text-panel">{n}</span>{label}
+      {n !== undefined && <span className="num flex h-[22px] w-[22px] items-center justify-center rounded-full bg-fg text-[12px] font-semibold text-panel">{n}</span>}{label}
       {/* owner 2026-12-01: the workshop's note sits behind a "?" beside its head, not as a line under the options */}
       {help && (
-        <span className="relative ml-auto" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
+        <span className="relative ml-auto" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
           <button type="button" aria-label={helpLabel} aria-describedby={id} aria-expanded={open} data-testid={testid && `${testid}-help`}
-            onClick={() => setOpen(true)} onBlur={() => setOpen(false)} onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}
+            onClick={() => setPinned((p) => !p)} onBlur={() => setPinned(false)} onKeyDown={(e) => { if (e.key === "Escape") { setPinned(false); setHover(false); } }}
             className="-my-3 -mr-2 flex h-11 w-11 items-center justify-center rounded-full text-mute transition-colors duration-150 hover:text-fg">
             <span aria-hidden="true" className="flex h-[20px] w-[20px] items-center justify-center rounded-full border-[1.5px] border-current text-[12px] font-semibold leading-none">?</span>
           </button>
-          {/* always in the page (read with the button); shown on hover, or toggled by a press */}
+          {/* always in the page (read with the button); shown on hover, or opened and closed by a press */}
           <span role="tooltip" id={id} data-testid={testid && `${testid}-hint`}
             className={`absolute right-0 top-full z-20 mt-1 w-[260px] rounded-[12px] border border-hair bg-panel px-3.5 py-2.5 text-[13px] font-normal leading-snug text-mute shadow-[0_8px_24px_rgba(0,0,0,0.08)] ${open ? "block" : "sr-only"}`}>{help}</span>
         </span>
@@ -341,7 +344,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
     <WorkshopPicker workshops={workshops} value={ws ?? 0} onChange={(slot) => { if (!wsLock.current) { wsPicked.current = true; setWs(slot); if (msg === t("new.pickWs")) setMsg(""); } }} disabled={busy} testid="new-ws" stack={wide} look={wide ? "radio" : "chip"} />
     {!wide && <p className={`hint ${n > 0 && !ws ? "!text-fg font-medium" : ""}`} data-testid="new-ws-hint">{t("new.wsHint")}</p>}
     {/* wide: the note is behind the "?", so the reason the button waits is said here, only while it waits */}
-    {wide && n > 0 && !ws && <p className="hint !text-fg font-medium" data-testid="new-ws-pick">{t("new.pickWs")}</p>}</>) : null;
+    {wide && n > 0 && !ws && msg !== t("new.pickWs") && <p className="hint !text-fg font-medium" data-testid="new-ws-pick">{t("new.pickWs")}</p>}</>) : null;
   const submitBtn = (
     <button className={`btn-primary w-full sm:w-auto sm:min-w-[184px] ${busy ? "cursor-progress !opacity-100 hover:!bg-ice" : ""}`} disabled={busy || (askWs && !ws)} data-testid="new-submit">
       {busy ? <span className="num">{t("new.uploading")} {Math.max(step, 0)}/{n}</span> : askWs ? t("new.submitWs") : t("new.submit")}
@@ -504,10 +507,11 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
           {/* row 3 (owner 2026-12-01: "3 of them 1 line together"): the files, the workshop and the button on one line, as three
               numbered steps with a line between them, so they never read as three of the same thing ("give layering design") */}
           {(n > 0 || askWs) && (
-            <div className={`grid items-stretch gap-6 ${askWs ? "grid-cols-[minmax(0,1fr)_minmax(0,340px)_auto]" : "grid-cols-[minmax(0,1fr)_auto]"}`}>
-              <div className="field min-w-0 content-start">{n > 0 && <StepHead n={1} label={t("new.files")} />}{fileList}</div>
+            // no files yet: only the workshop, unnumbered (there is no step 1 or 3 to count with yet)
+            <div className={`grid items-stretch gap-6 ${n === 0 ? "grid-cols-[minmax(0,340px)]" : askWs ? "grid-cols-[minmax(0,1fr)_minmax(0,340px)_auto]" : "grid-cols-[minmax(0,1fr)_auto]"}`}>
+              {n > 0 && <div className="field min-w-0 content-start"><StepHead n={1} label={t("new.files")} />{fileList}</div>}
               {askWs && (
-                <div className="field min-w-0 content-start border-l border-hair pl-6"><StepHead n={2} label={t("pf.caseWs")} help={t("new.wsHint")} helpLabel={t("new.wsHelp")} testid="new-ws" />{wsPick}</div>
+                <div className={`field min-w-0 content-start ${n > 0 ? "border-l border-hair pl-6" : ""}`}><StepHead n={n > 0 ? 2 : undefined} label={t("pf.caseWs")} help={t("new.wsHint")} helpLabel={t("new.wsHelp")} testid="new-ws" />{wsPick}</div>
               )}
               {n > 0 && <div className="field content-start border-l border-hair pl-6"><StepHead n={askWs ? 3 : 2} label={t(askWs ? "new.stepConfirm" : "new.stepUpload")} />{submitBtn}</div>}
             </div>

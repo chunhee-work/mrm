@@ -13,11 +13,22 @@ export default function WorkshopPicker({ workshops, value, onChange, disabled = 
   const { t } = useT();
   if (workshops.length < 2 && !always) return null;
   return (
-    <div role="radiogroup" aria-label={t("pf.caseWs")} className={`flex gap-2 ${stack ? "flex-col" : "flex-wrap"}`} data-testid={testid}>
-      {workshops.map((w) => {
+    <div role="radiogroup" aria-label={t("pf.caseWs")} className={`flex gap-2 ${stack ? "flex-col" : "flex-wrap"}`} data-testid={testid}
+      onKeyDown={(e) => {
+        // a radio group: one Tab stop, the arrow keys move to and pick the next or previous workshop
+        const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
+        if (!step || disabled) return;
+        e.preventDefault();
+        const at = workshops.findIndex((w) => w.slot === value);
+        const next = workshops[((at < 0 ? (step > 0 ? -1 : 0) : at) + step + workshops.length) % workshops.length];
+        onChange(next.slot);
+        (e.currentTarget.querySelector(`[data-slot="${next.slot}"]`) as HTMLElement | null)?.focus();
+      }}>
+      {workshops.map((w, i) => {
         const on = w.slot === value;
+        const tab = on || (i === 0 && !workshops.some((x) => x.slot === value));
         return (
-          <button key={w.slot} type="button" role="radio" aria-checked={on} disabled={disabled} onClick={() => { if (!on) onChange(w.slot); }}
+          <button key={w.slot} type="button" role="radio" aria-checked={on} tabIndex={tab ? 0 : -1} disabled={disabled} onClick={() => { if (!on) onChange(w.slot); }}
             data-slot={w.slot}
             className={look === "chip"
               ? `min-h-[44px] max-w-full rounded-[18px] border px-4 py-2 text-left text-[15px] leading-snug transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60 ${on ? "border-ice bg-ice text-onice" : "border-hair2 bg-panel text-fg hover:border-fg"}`
