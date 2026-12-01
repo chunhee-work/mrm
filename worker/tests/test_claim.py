@@ -320,9 +320,18 @@ def test_a_checks_job_is_taken_without_a_session_in_owner_scripts_mode():
 @needs_pg
 def test_phase_a_waits_while_the_cases_photo_model_is_queued_or_running():
     # owner 2026-12-01: Phase A uploads the photos with the model's names, so it never starts before the model named them
+    photo = "INSERT INTO case_photos (case_id, position, orig_n, model_name, name_state) VALUES ('c1', 0, 1, {}, '{}')"
     for state in ("queued", "running"):
-        seed = _merimen_seed(1, [f"INSERT INTO jobs (case_id, step, state, not_before) VALUES ('c1', 'photo_model', '{state}', now() + interval '1 day')"])
+        seed = _merimen_seed(1, [f"INSERT INTO jobs (case_id, step, state, not_before) VALUES ('c1', 'photo_model', '{state}', now() + interval '1 day')",
+                                 photo.format("NULL", "pending")])
         assert run([mclaim()], seed=seed) == [[]], state
+        if state == "running":
+            continue  # one running job per case (the usual claim rule) still holds
+        # every photo already has a name (Claude named them after the user asked): Phase A does not wait for the queued model
+        seed = _merimen_seed(1, [f"INSERT INTO jobs (case_id, step, state, not_before) VALUES ('c1', 'photo_model', '{state}', now() + interval '1 day')",
+                                 photo.format("'Bonnet'", "named")])
+        r = run([mclaim()], seed=seed)
+        assert len(r[0]) == 1 and r[0][0][2] == "phase_a", state
     for state in ("done", "failed", "cancelled"):
         seed = _merimen_seed(1, [f"INSERT INTO jobs (case_id, step, state) VALUES ('c1', 'photo_model', '{state}')"])
         r = run([mclaim()], seed=seed)

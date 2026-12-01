@@ -241,7 +241,7 @@ class PgRepo:
             """
             -- the photo model (owner 2026-12-01): EVERY photo of the case in upload order (orig_n = the file-name order the Mac uses),
             -- because the model looks at each photo's neighbours; "needs" = its model name did not come from this model yet (migration 0022)
-            SELECT id, src_name, blob_path, orig_n, coalesce(named_by, '') NOT IN ('dinov2', 'rule') FROM case_photos
+            SELECT id, src_name, blob_path, orig_n, named_by IS DISTINCT FROM 'dinov2' FROM case_photos
             WHERE case_id = %s
             ORDER BY orig_n, id
             """,
@@ -493,7 +493,7 @@ class PgRepo:
                     UPDATE case_photos
                     SET name_state = 'named', model_name = %s, confidence = %s, alts = %s::jsonb,
                         how = %s, name_error = NULL, named_at = now(), named_by = 'dinov2', model_rev = %s
-                    WHERE id = %s AND case_id = %s AND coalesce(named_by, '') NOT IN ('dinov2', 'rule')
+                    WHERE id = %s AND case_id = %s AND named_by IS DISTINCT FROM 'dinov2'
                       AND (final_name IS NOT NULL OR NOT EXISTS (SELECT 1 FROM cases WHERE id = %s AND photos_done_at IS NOT NULL))
                     """,
                     (row.get("model_name"), row.get("confidence"), json.dumps(row.get("alts") or []), row.get("how") or "model",

@@ -434,11 +434,14 @@ def handle_job(job: dict, case: dict, photos: list[dict], *, gate: str, session:
 
 
 def case_vehicle(case: dict) -> str:
-    """The car model the photo model and the naming rules use: the registration card's model (case_data.client_vehicle.model),
-    else the case's car_model, written the way the Mac passes it (owner 2026-12-01): the reader's "PERODUA / MYVI 1.5 SE (MANUAL)"
-    becomes "PERODUA MYVI 1.5 SE (MANUAL)" (the " / " between make and model goes)."""
+    """The car model the photo model and the naming rules use: the case's car_model (the read copies the registration card's model
+    there, and a correction wins, as on the website), else the card's model (case_data.client_vehicle.model), written the way the
+    Mac passes it (owner 2026-12-01): "PERODUA / MYVI 1.5 SE (MANUAL)" becomes "PERODUA MYVI 1.5 SE (MANUAL)" (the " / " goes)."""
     cv = (case.get("case_data") or {}).get("client_vehicle") or {}
-    v = str((cv.get("model") if isinstance(cv, dict) else "") or case.get("car_model") or "").strip()
+    own = str(case.get("car_model") or "").strip()
+    if own.upper() == "OTHER":
+        own = ""
+    v = (own or str((cv.get("model") if isinstance(cv, dict) else "") or "")).strip()
     return " ".join(re.sub(r"\s+/\s+", " ", v, count=1).split())[:120]
 
 

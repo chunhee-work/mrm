@@ -9,8 +9,8 @@ import { fallbackOf, modelState, photoWorkerOn, type Fallback, type ModelJob, ty
 
 const rowsOf = <T>(r: unknown) => ((r as { rows?: T[] }).rows ?? []) as T[];
 
-/** A photo that waits for a name: never named, or the on-site model gave up on it (a photo the adjuster named needs nothing). */
-const WAITING = sql`final_name IS NULL AND (name_state IN ('pending', 'running') OR (name_state = 'failed' AND name_error LIKE 'worker:%'))`;
+/** A photo that waits for a name: never named, or a naming call gave up on it (a photo the adjuster named needs nothing). */
+const WAITING = sql`final_name IS NULL AND name_state IN ('pending', 'running', 'failed')`;
 export const NOT_AVAILABLE = "Photo model not available";
 
 /**
@@ -31,17 +31,16 @@ export async function queuePhotoModel(caseId: string): Promise<boolean> {
 }
 
 /**
- * The Retry button: the photos the model gave up on (and any left "running" by a call that never came back) wait again, and the
+ * The Retry button: the photos a naming call gave up on (and any left "running" by a call that never came back) wait again, and the
  * model is queued again. A queued job that already waits gets a fresh clock, so the case shows "naming" again for the next 15 min.
  */
 export async function retryPhotoModel(caseId: string): Promise<boolean> {
   await db.execute(sql`
     UPDATE case_photos SET name_state = 'pending', name_error = NULL, claimed_at = NULL
     WHERE case_id = ${caseId} AND final_name IS NULL
-      AND ((name_state = 'failed' AND name_error LIKE 'worker:%')
-        OR (name_state = 'running' AND (claimed_at IS NULL OR claimed_at < now() - interval '10 minutes')))`);
+      AND (name_state = 'failed' OR (name_state = 'running' AND (claimed_at IS NULL OR claimed_at < now() - interval '10 minutes')))`);
   const again = await db.execute(sql`
-    UPDATE jobs SET created_at = now() WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued' RETURNING id`);
+    UPDATE jobs SET created_at = now(), noted_at = NULL WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued' RETURNING id`);
   return rowsOf(again).length > 0 || queuePhotoModel(caseId);
 }
 
@@ -76,14 +75,18 @@ export async function photoModelStatus(c: CaseLike): Promise<ModelStatus | null>
   return { state, fallback, waiting };
 }
 
-/** One activity line per photo model job (or one, when the case never had a job), and then one email to the organisation's owner. */
+/**
+ * One activity line per photo model job, and then one email to the organisation's owner. The job's noted_at is taken with one UPDATE,
+ * so two pages asking at the same moment cannot both write the line or send the email (the row lock lets one through). Retry clears it.
+ */
 async function noteUnavailable(c: CaseLike): Promise<void> {
   const r = await db.execute(sql`
+    WITH mine AS (
+      UPDATE jobs SET noted_at = now()
+      WHERE id = (SELECT id FROM jobs WHERE case_id = ${c.id} AND step = 'photo_model' ORDER BY id DESC LIMIT 1) AND noted_at IS NULL
+      RETURNING id)
     INSERT INTO case_events (case_id, step, message)
-    SELECT ${c.id}, 'photo_model', ${NOT_AVAILABLE}
-    WHERE NOT EXISTS (
-      SELECT 1 FROM case_events e WHERE e.case_id = ${c.id} AND e.message = ${NOT_AVAILABLE}
-        AND e.at >= coalesce((SELECT max(created_at) FROM jobs WHERE case_id = ${c.id} AND step = 'photo_model'), '-infinity'))
+    SELECT ${c.id}, 'photo_model', ${NOT_AVAILABLE} FROM mine
     RETURNING id`);
   if (!rowsOf(r).length) return;
   const owner = rowsOf<{ email: string }>(await db.execute(sql`

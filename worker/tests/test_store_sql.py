@@ -319,7 +319,7 @@ def test_the_models_names_replace_claudes_but_never_what_the_adjuster_typed_or_a
         "INSERT INTO case_photos (id, case_id, position, orig_n, model_name, final_name, name_state, named_by) VALUES "
         "(1,'c1',0,1,NULL,NULL,'pending',NULL), (2,'c1',1,2,'Door Front Handle Outer RH',NULL,'named','claude'), "
         "(3,'c1',2,3,'Door Front Striker RH','Door Front Lock RH','named','claude'), (4,'c1',3,4,'Bonnet',NULL,'named','dinov2'), "
-        "(5,'c1',4,5,NULL,NULL,'failed',NULL), (6,'c1',5,6,NULL,NULL,'running',NULL), (7,'c1',6,7,'Road Tax',NULL,'named','rule'), "
+        "(5,'c1',4,5,NULL,NULL,'failed',NULL), (6,'c1',5,6,NULL,NULL,'running',NULL), (7,'c1',6,7,'Road Tax',NULL,'named','claude'), "
         "(11,'c2',0,1,'Bonnet',NULL,'named','claude'), (12,'c2',1,2,'Bonnet','Fender RH','named','claude')",
     ]
     steps.append({"sql": "SELECT id, model_name, final_name, name_state, named_by, left(model_rev, 4) FROM case_photos ORDER BY id"})
@@ -329,6 +329,6 @@ def test_the_models_names_replace_claudes_but_never_what_the_adjuster_typed_or_a
     assert got[3] == ["Door Front RH", "Door Front Lock RH", "named", "dinov2", "eeee"]  # the adjuster's name stays
     assert got[4] == ["Bonnet", None, "named", "dinov2", None]  # this model named it already: untouched
     assert got[5][0] == "Door Front RH" and got[6][0] == "Door Front RH"
-    assert got[7] == ["Road Tax", None, "named", "rule", None]  # the shop's opening rule named it: untouched
+    assert got[7] == ["Door Front RH", None, "named", "dinov2", "eeee"]  # Claude's opening-shot guess (how = rule) is replaced too
     assert got[11] == ["Bonnet", None, "named", "claude", None]  # after 完成 the shown name stays
     assert got[12] == ["Door Front RH", "Fender RH", "named", "dinov2", "eeee"]  # renamed: only its "Was" changes

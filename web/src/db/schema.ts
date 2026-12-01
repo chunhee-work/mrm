@@ -162,6 +162,7 @@ export const jobs = pgTable("jobs", {
   lockedAt: timestamp("locked_at"),
   notBefore: timestamp("not_before"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
+  notedAt: timestamp("noted_at", { withTimezone: true }), // 0022: photo_model job told the case "not available" (once per job)
 }, (t) => [index("jobs_state_idx").on(t.state, t.createdAt)]);
 
 export const caseEvents = pgTable("case_events", {
