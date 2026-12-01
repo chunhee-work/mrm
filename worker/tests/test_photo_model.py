@@ -344,6 +344,10 @@ def test_photo_model_step_says_which_model_revision_named_the_photos():
     mixed = handle_job({"step": "photo_model"}, {"photo_count": 2}, [{"id": 1, "by_hand": True}, {"id": 2}], gate="x", session="x", photo_worker=True,
                        writes=False, namer=lambda photos, vehicle: [{"id": 1, "failed": False, "model_name": "Bonnet"}, {"id": 2, "failed": True}], driver=None)
     assert mixed.job_state == "failed" and mixed.event == "Photo model failed"
+    # every photo already had Claude's name and none came back: a failure that keeps those names (no Retry to press)
+    kept = handle_job({"step": "photo_model"}, {"photo_count": 1}, [{"id": 1, "waiting": False}], gate="x", session="x", photo_worker=True,
+                      writes=False, namer=lambda photos, vehicle: [{"id": 1, "failed": True}], driver=None)
+    assert kept.job_state == "failed" and kept.event == "Photo model failed, names kept"
     # the website queued it but this worker has no photo model: a failed job (Retry, owner email), never "done" with photos waiting
     off = handle_job({"step": "photo_model"}, {"photo_count": 1}, [], gate="x", session="x", photo_worker=False, writes=False,
                      namer=None, driver=None)

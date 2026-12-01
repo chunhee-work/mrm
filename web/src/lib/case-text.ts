@@ -17,6 +17,7 @@ export function eventTr(message: string): EventTr {
   // the on-site photo model (owner 2026-12-01): which model revision named the photos, or that it could not
   if ((m = message.match(/^Photos named by the on-site model(?: \(rev ([0-9a-f]{4,40}|unknown)\))?$/))) return m[1] ? { key: "ev.photosModelRev", vars: { rev: m[1].slice(0, 7) } } : { key: "ev.photosModel" };
   if (message === "Photo model not available" || message === "Photo model failed") return { key: "ev.photoModelDown" };
+  if (message === "Photo model failed, names kept") return { key: "ev.photoModelKept" };
   if ((m = message.match(/^Opened (.+): (\d+) file\(s\)$/))) return { key: "ev.opened", vars: { name: m[1], n: m[2] } };
   if ((m = message.match(/^Pending: (.*)$/))) return { key: "ev.pending", vars: { docs: m[1] } };
   // photos that could not go into the case (photos/import-files.ts): how many, and why
@@ -51,7 +52,7 @@ export function eventKind(message: string, live = false): EventKind {
   if (key === "ev.reading" || key === "ev.queued") return live ? "work" : "ok";
   if (key === "ev.received" || key === "ev.receivedMore" || key === "ev.opened" || key === "ev.read" || key === "ev.workshopOk") return "ok";
   if (key === "ev.photosModel" || key === "ev.photosModelRev") return "ok";
-  if (key === "ev.photoModelDown") return "wait";
+  if (key === "ev.photoModelDown" || key === "ev.photoModelKept") return "wait";
   if (WORKER_KIND[key]) return WORKER_KIND[key];
   return "note";
 }

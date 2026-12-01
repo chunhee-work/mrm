@@ -88,8 +88,11 @@ export async function finalizeNaming(c: CaseRow): Promise<CaseRow | null> {
   if (!won) return null;
   const rows = await db.select().from(P).where(eq(P.caseId, c.id)).orderBy(asc(P.position), asc(P.id));
   const vehicle = c.carModel || (c.caseData as { client_vehicle?: { model?: string | null } } | null)?.client_vehicle?.model || "";
-  // the worker already ran the shop's rules on the model's own names (name_rules.py): only Claude's names get the website's rules
-  const changes = applyCaseRules(rows.filter((r) => !r.finalName && r.namedBy !== "dinov2").map((r) => ({ id: r.id, modelName: r.modelName, confidence: r.confidence == null ? null : Number(r.confidence) })), vehicle);
+  // the worker already ran the shop's rules on the model's own names (name_rules.py): the rules see every name (pairs such as Rear
+  // Lamp Inner/Outer look across photos) but change only Claude's
+  const byModel = new Set(rows.filter((r) => r.namedBy === "dinov2").map((r) => r.id));
+  const changes = applyCaseRules(rows.filter((r) => !r.finalName).map((r) => ({ id: r.id, modelName: r.modelName, confidence: r.confidence == null ? null : Number(r.confidence) })), vehicle)
+    .filter((ch) => !byModel.has(ch.id));
   const model = new Map(rows.map((r) => [r.id, r.modelName]));
   for (const ch of changes) {
     await db.execute(sql`

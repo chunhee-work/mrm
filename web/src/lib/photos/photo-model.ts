@@ -62,7 +62,10 @@ export async function chooseClaude(caseId: string): Promise<void> {
   await db.execute(sql`UPDATE cases SET photos_claude_at = now() WHERE id = ${caseId}`);
 }
 
-/** New photos were added: the earlier Claude choice was for the photos of that moment, so it ends and the model is queued for these. */
+/**
+ * New photos were added: the earlier Claude choice was for the photos of that moment, so it ends and the model is queued. As on every
+ * case not yet done (owner 2026-12-01), the model's run then gives its names to the case's photos, Claude's included.
+ */
 export async function photosAdded(caseId: string): Promise<boolean> {
   if (!photoWorkerOn()) return false;
   await db.execute(sql`UPDATE cases SET photos_claude_at = NULL WHERE id = ${caseId} AND photos_claude_at IS NOT NULL`);
