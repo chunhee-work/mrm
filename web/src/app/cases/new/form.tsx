@@ -62,8 +62,8 @@ function StepHead({ n, label, help, helpLabel, testid }: { n?: number; label: st
       {/* owner 2026-12-01: the workshop's note sits behind a "?" beside its head, not as a line under the options */}
       {help && (
         <span ref={wrap} className="relative ml-auto">
-          <button type="button" onPointerEnter={(e) => { if (e.pointerType === "mouse") setHover(true); }} onPointerLeave={() => setHover(false)} aria-label={helpLabel} aria-describedby={id} aria-expanded={pinned} data-testid={testid && `${testid}-help`}
-            onClick={() => { setPinned((p) => !p); setHover(false); }} onBlur={() => setPinned(false)}
+          <button type="button" onPointerEnter={(e) => { if (e.pointerType === "mouse") setHover(true); }} onPointerLeave={() => setHover(false)} aria-label={helpLabel} aria-describedby={id} aria-expanded={open} aria-controls={id} data-testid={testid && `${testid}-help`}
+            onClick={() => { setPinned(!open); setHover(false); }} onBlur={() => setPinned(false)}
             className="-my-3 -mr-2 flex h-11 w-11 items-center justify-center rounded-full text-mute transition-colors duration-150 hover:text-fg">
             <span aria-hidden="true" className="flex h-[20px] w-[20px] items-center justify-center rounded-full border-[1.5px] border-current text-[12px] font-semibold leading-none">?</span>
           </button>
