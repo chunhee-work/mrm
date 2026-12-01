@@ -102,7 +102,7 @@ try {
     assert.match(await card.innerText(), /Manager/);
     assert.equal(await card.getByTestId("home-stop").getAttribute("href"), "/details?fix=manager");
     await shot(page, "stop-open-desktop");
-    await line(page, C.manager).getByTestId("home-row").click({ position: { x: 6, y: 6 } });
+    await line(page, C.manager).getByTestId("case-window-close").click();
   });
 
   await step("something to mend in Merimen by hand: the line's button only opens it, the worker's sentence is shown, Try again is under it", async () => {
