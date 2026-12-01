@@ -172,8 +172,10 @@ def ensure_weights(model_dir: str, repo: str, token: str, revision: str = "") ->
     """Download production/ from the private Hugging Face repo once (no-op when the files are already there). With HF_MODEL_REVISION
     set, a folder downloaded at another revision is downloaded again, so a new model = change that setting and restart."""
     with _locked(model_dir, ".lock"):  # cases at once download and resolve one at a time
-        with open(_revision_file(model_dir), encoding="utf-8") as f:
-            have = f.read().strip() if os.path.isfile(_revision_file(model_dir)) else ""
+        have = ""
+        if os.path.isfile(_revision_file(model_dir)):
+            with open(_revision_file(model_dir), encoding="utf-8") as f:
+                have = f.read().strip()
         if not revision or have == revision:
             try:
                 return resolve_production(model_dir)
