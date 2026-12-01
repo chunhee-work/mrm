@@ -16,3 +16,10 @@ test("health only ever names the fixed setting list", () => {
   assert.deepEqual(missingConfig({}), [...REQUIRED_CONFIG]);
   assert.deepEqual(missingConfig({ DATABASE_URL: "x", SOMETHING_ELSE: "y" }).includes("SOMETHING_ELSE" as never), false);
 });
+
+test("the file store is R2 (all four names) or Vercel Blob; a half-set R2 names what is missing", () => {
+  const base = Object.fromEntries(REQUIRED_CONFIG.filter((k) => k !== "BLOB_READ_WRITE_TOKEN").map((k) => [k, "x"]));
+  assert.deepEqual(missingConfig({ ...base, R2_ACCOUNT_ID: "a", R2_ACCESS_KEY_ID: "b", R2_SECRET_ACCESS_KEY: "c", R2_BUCKET: "d" }), []);
+  assert.deepEqual(missingConfig({ ...base, BLOB_READ_WRITE_TOKEN: "t" }), []);
+  assert.deepEqual(missingConfig({ ...base, BLOB_READ_WRITE_TOKEN: "t", R2_BUCKET: "d" }), ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"]);
+});

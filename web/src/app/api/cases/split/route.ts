@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { eq, inArray } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 import { del, get, put } from "@/lib/store";
+import { keyOf } from "@/lib/store/r2";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { getUserOrNull } from "@/lib/session";
@@ -70,7 +71,6 @@ export async function POST(req: Request) {
   // https, on our file store, under the caller's own folder (the check every route that takes a file URL shares)
   const path = ownBlobPath(url, me.orgId);
   if (!path || !/\.zip$/i.test(name)) return NextResponse.json({ error: "prefix" }, { status: 400 });
-  const u = new URL(url);
   // Only the caller's own upload may be read and deleted here: `<org>/<batch>/<file>`, and the batch folder is not a case's folder
   // (case files live under `<org>/<case id>/`), so a stored case file can never be passed in and deleted.
   const seg = path.split("/");
@@ -82,7 +82,11 @@ export async function POST(req: Request) {
   try {
     if (caseLike && (await db.select({ id: schema.cases.id }).from(schema.cases).where(eq(schema.cases.id, caseLike.toLowerCase())).limit(1)).length)
       return NextResponse.json({ error: "prefix" }, { status: 400 });
-    if ((await db.select({ id: schema.caseFiles.id }).from(schema.caseFiles).where(inArray(schema.caseFiles.blobUrl, [...new Set([url, `${u.origin}${u.pathname}`, `${u.origin}${path}`, `${u.origin}${encodeURI(path)}`])])).limit(1)).length)
+    // compared by the stored file's key, not the URL text: the store finds a file by its path whatever host or escaping the URL has
+    const key = path.replace(/^\/+/, "");
+    const folder = `/${seg[1]}/${seg[2]}/`.replace(/[\\%_]/g, (c) => `\\${c}`);
+    const near = await db.select({ blobUrl: schema.caseFiles.blobUrl }).from(schema.caseFiles).where(like(schema.caseFiles.blobUrl, `%${folder}%`));
+    if (near.some((f) => { try { return keyOf(f.blobUrl) === key; } catch { return f.blobUrl === url; } }))
       return NextResponse.json({ error: "prefix" }, { status: 400 });
   } catch (e) { // not yet known to be the caller's own upload, so it is not deleted
     console.error("split failed before reading the zip", e);

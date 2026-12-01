@@ -25,6 +25,10 @@ export type UploadOptions = {
   onUploadProgress?: (p: { loaded: number; total: number; percentage: number }) => void;
 };
 
+/** status 0 = the network dropped; a 5xx or an expired ticket (403) is worth one more try with a new ticket too. */
+class PutFailed extends Error { constructor(public status: number) { super(status ? `upload failed: HTTP ${status}` : "upload failed: network"); } }
+const RETRY_WAITS = [2000, 6000];
+
 function xhrPut(url: string, body: Blob, type: string, opts: UploadOptions): Promise<void> {
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
@@ -33,8 +37,8 @@ function xhrPut(url: string, body: Blob, type: string, opts: UploadOptions): Pro
     x.upload.onprogress = (e) => {
       if (e.lengthComputable) opts.onUploadProgress?.({ loaded: e.loaded, total: e.total, percentage: Math.round((e.loaded / e.total) * 10000) / 100 });
     };
-    x.onload = () => (x.status >= 200 && x.status < 300 ? resolve() : reject(new Error(`upload failed: HTTP ${x.status}`)));
-    x.onerror = () => reject(new Error("upload failed: network"));
+    x.onload = () => (x.status >= 200 && x.status < 300 ? resolve() : reject(new PutFailed(x.status)));
+    x.onerror = () => reject(new PutFailed(0));
     x.onabort = () => reject(new DOMException("aborted", "AbortError"));
     if (opts.abortSignal) {
       if (opts.abortSignal.aborted) { reject(new DOMException("aborted", "AbortError")); return; }
@@ -44,7 +48,19 @@ function xhrPut(url: string, body: Blob, type: string, opts: UploadOptions): Pro
   });
 }
 
+/** One file up. With R2 a dropped connection or a server fault is tried twice more (a new ticket each time), as Vercel's client did. */
 export async function upload(pathname: string, body: Blob, opts: UploadOptions): Promise<{ url: string; pathname: string }> {
+  for (let i = 0; ; i++) {
+    try { return await uploadOnce(pathname, body, opts); }
+    catch (e) {
+      const again = e instanceof PutFailed && (e.status === 0 || e.status === 403 || e.status >= 500) && i < RETRY_WAITS.length && !opts.abortSignal?.aborted;
+      if (!again) throw e;
+      await new Promise((r) => setTimeout(r, RETRY_WAITS[i]));
+    }
+  }
+}
+
+async function uploadOnce(pathname: string, body: Blob, opts: UploadOptions): Promise<{ url: string; pathname: string }> {
   const type = typeOf(pathname, body, opts.contentType);
   const res = await fetch(opts.handleUploadUrl, {
     method: "POST", headers: { "content-type": "application/json" }, signal: opts.abortSignal,

@@ -22,6 +22,11 @@ export const REQUIRED_CONFIG = [
   "DATABASE_URL", "BETTER_AUTH_SECRET", "ANTHROPIC_API_KEY_APP", "ANTHROPIC_ADMIN_KEY",
   "RESEND_API_KEY", "EMAIL_FROM", "BLOB_READ_WRITE_TOKEN", "ADMIN_SECRET_KEY",
 ] as const;
+const R2_KEYS = ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET"] as const;
 export function missingConfig(env: Record<string, string | undefined> = process.env): string[] {
-  return REQUIRED_CONFIG.filter((k) => !env[k]);
+  // the file store is either Cloudflare R2 (all four R2_* names) or Vercel Blob; a half-set R2 is reported by its missing names
+  const r2Set = R2_KEYS.filter((k) => env[k]);
+  const r2Missing = r2Set.length ? R2_KEYS.filter((k) => !env[k]) : [];
+  const storeOk = r2Set.length === R2_KEYS.length || !!env.BLOB_READ_WRITE_TOKEN;
+  return [...REQUIRED_CONFIG.filter((k) => !env[k] && !(k === "BLOB_READ_WRITE_TOKEN" && storeOk)), ...r2Missing];
 }
