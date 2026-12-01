@@ -62,15 +62,15 @@ function StepHead({ n, label, help, helpLabel, testid }: { n?: number; label: st
       {/* owner 2026-12-01: the workshop's note sits behind a "?" beside its head, not as a line under the options */}
       {help && (
         <span ref={wrap} className="relative ml-auto">
-          <button type="button" onPointerEnter={(e) => { if (e.pointerType === "mouse") setHover(true); }} onPointerLeave={() => setHover(false)} aria-label={helpLabel} aria-describedby={id} data-testid={testid && `${testid}-help`}
+          <button type="button" onPointerEnter={(e) => { if (e.pointerType === "mouse") setHover(true); }} onPointerLeave={() => setHover(false)} aria-label={helpLabel} aria-describedby={id} aria-expanded={pinned} data-testid={testid && `${testid}-help`}
             onClick={() => { setPinned((p) => !p); setHover(false); }} onBlur={() => setPinned(false)}
             className="-my-3 -mr-2 flex h-11 w-11 items-center justify-center rounded-full text-mute transition-colors duration-150 hover:text-fg">
             <span aria-hidden="true" className="flex h-[20px] w-[20px] items-center justify-center rounded-full border-[1.5px] border-current text-[12px] font-semibold leading-none">?</span>
           </button>
-          {/* always in the page (read with the button); shown on hover, or opened and closed by a press. A press on the open note
+          {/* always in the page (hidden, still read with the button); shown on hover, or opened and closed by a press. A press on the open note
               closes it and never reaches the workshop under it */}
-          <span role="tooltip" id={id} data-testid={testid && `${testid}-tip`} onClick={() => { setPinned(false); setHover(false); }}
-            className={open ? "absolute right-0 top-full z-20 mt-4 block w-[260px] rounded-[12px] border border-hair bg-panel px-3.5 py-2.5 text-[13px] font-normal leading-snug text-mute shadow-[0_8px_24px_rgba(0,0,0,0.08)]" : "sr-only"}>{help}</span>
+          <span id={id} data-testid={testid && `${testid}-tip`} onClick={() => { setPinned(false); setHover(false); }}
+            className={open ? "absolute right-0 top-full z-20 mt-4 block w-[260px] rounded-[12px] border border-hair bg-panel px-3.5 py-2.5 text-[13px] font-normal leading-snug text-mute shadow-[0_8px_24px_rgba(0,0,0,0.08)]" : "hidden"}>{help}</span>
         </span>
       )}
     </span>
