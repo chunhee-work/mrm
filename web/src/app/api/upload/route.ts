@@ -5,7 +5,7 @@ import { getUserOrNull } from "@/lib/session";
 import { climbs } from "@/lib/blob-url";
 import { takeUploadToken } from "@/lib/upload-cap";
 
-// Client-side upload token. Files go straight to (private) Vercel Blob under the org's prefix.
+// Client-side upload ticket. Files go straight to the private file store (Cloudflare R2, or Vercel Blob; see lib/store) under the org's prefix.
 export async function POST(req: Request) {
   const me = await getUserOrNull();
   if (!me) return NextResponse.json({ error: "unauthorized" }, { status: 401 });

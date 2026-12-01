@@ -55,7 +55,10 @@ export async function r2Get(r: R2, key: string, signal?: AbortSignal) {
     return null;
   }
   if (!res.body) return null;
-  return { stream: res.body, contentType: res.headers.get("content-type") || "", size: Number(res.headers.get("content-length") ?? 0) };
+  // the size callers check a download against: from the answer, or (a chunked answer has none) from a HEAD of the same file
+  const told = res.headers.get("content-length");
+  const size = told != null ? Number(told) : (await r2Head(r, key, signal))?.size ?? NaN;
+  return { stream: res.body, contentType: res.headers.get("content-type") || "", size };
 }
 
 export async function r2Head(r: R2, key: string, signal?: AbortSignal): Promise<{ size: number; contentType: string } | null> {
@@ -65,7 +68,7 @@ export async function r2Head(r: R2, key: string, signal?: AbortSignal): Promise<
     await r2List(r, key, undefined, 1, signal); // a HEAD has no body to tell "no such file" from "no such bucket": a wrong bucket throws here
     return null;
   }
-  return { size: Number(res.headers.get("content-length") ?? 0), contentType: res.headers.get("content-type") || "" };
+  return { size: Number(res.headers.get("content-length") ?? NaN), contentType: res.headers.get("content-type") || "" };
 }
 
 export async function r2Put(r: R2, key: string, body: Uint8Array | Blob | ArrayBuffer | string, contentType: string): Promise<void> {

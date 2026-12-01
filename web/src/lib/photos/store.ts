@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { get, put, del, head, list, BlobNotFoundError } from "@/lib/store";
 
-// Photos live in the private Vercel Blob store under `<org>/<case>/photos/…`. Only pathnames are kept in the database.
+// Photos live in the private file store (Cloudflare R2, or Vercel Blob; see lib/store) under `<org>/<case>/photos/…`. Only pathnames are kept in the database.
 // Outside production, PHOTO_STORE_DIR swaps the store for a local folder (tests and local screenshots only).
 // PHOTO_STORE_LOCAL=1 lets a locally built app (`next start`, which is NODE_ENV=production) use the folder too: the hard test only. Never set it on a real deployment.
 const localDir = () => ((process.env.NODE_ENV !== "production" || process.env.PHOTO_STORE_LOCAL === "1") && process.env.PHOTO_STORE_DIR) || null;

@@ -13,12 +13,18 @@ type Body = Buffer | Uint8Array | Blob | ArrayBuffer | string;
 
 export const usingR2 = () => r2Config() !== null;
 
+/**
+ * While old files may still sit only in Vercel Blob (before the copy, or uploaded between the copy and the switch), a file R2
+ * does not have is looked for there too, as long as the Vercel token is still set. Any failure there counts as "not found".
+ */
+const vercelToo = () => !!process.env.BLOB_READ_WRITE_TOKEN;
+
 export async function get(urlOrPath: string, opts: { access: "private"; abortSignal?: AbortSignal }) {
   const r = r2Config();
   if (!r) return vercel.get(urlOrPath, opts);
   const key = keyOf(urlOrPath);
   const o = await r2Get(r, key, opts.abortSignal);
-  if (!o) return null;
+  if (!o) return vercelToo() ? vercel.get(urlOrPath, opts).catch(() => null) : null;
   return { statusCode: 200 as const, stream: o.stream, blob: { contentType: o.contentType, size: o.size, pathname: key, url: urlOf(r, key) } };
 }
 
@@ -26,7 +32,11 @@ export async function head(urlOrPath: string, opts: { abortSignal?: AbortSignal 
   const r = r2Config();
   if (!r) return vercel.head(urlOrPath, opts);
   const o = await r2Head(r, keyOf(urlOrPath), opts.abortSignal);
-  if (!o) throw new BlobNotFoundError();
+  if (!o) {
+    const v = vercelToo() ? await vercel.head(urlOrPath, opts).catch(() => null) : null;
+    if (v) return v;
+    throw new BlobNotFoundError();
+  }
   return o;
 }
 
@@ -49,9 +59,10 @@ export async function del(urlOrPaths: string | string[]): Promise<void> {
   const all = Array.isArray(urlOrPaths) ? urlOrPaths : [urlOrPaths];
   const keys = all.map((u) => keyOf(u, r)); // every key checked before anything is deleted
   for (let i = 0; i < keys.length; i += 16) await Promise.all(keys.slice(i, i + 16).map((k) => r2Delete(r, k)));
-  // while old files still sit in Vercel Blob too, their Vercel copy goes as well (best effort: that store may be locked)
-  const old = all.filter((u) => /^https:\/\/[^/]+\.blob\.vercel-storage\.com\//i.test(u));
-  if (old.length && process.env.BLOB_READ_WRITE_TOKEN) await vercel.del(old).catch((e) => console.error("old Vercel copy not deleted:", (e as Error)?.name));
+  // while old files still sit in Vercel Blob too, their Vercel copy goes as well, by URL or by pathname (best effort: that store
+  // may be locked; R2-only URLs are not sent there)
+  const old = all.filter((u) => !/^https?:/i.test(u) || /^https:\/\/[^/]+\.blob\.vercel-storage\.com\//i.test(u));
+  if (old.length && vercelToo()) await vercel.del(old).catch((e) => console.error("old Vercel copy not deleted:", (e as Error)?.name));
 }
 
 export async function list(opts: { prefix: string; cursor?: string; limit?: number }): Promise<{ blobs: { pathname: string; url: string }[]; hasMore: boolean; cursor?: string }> {
