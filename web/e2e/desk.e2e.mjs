@@ -715,15 +715,16 @@ try {
   await step("a naming call that failed is tried again by the desk itself: no failure line, no Try again button; what is left simply asks for a name (owner 2026-11-22)", async () => {
     F = await seed("E2EF6666", [["Front Bumper", 0.97], [null, null, "failed"], [null, null, "failed"]], 120);
     await page.goto(`${BASE}/cases/${F}/photos`);
-    await page.locator("article[data-pid]").first().waitFor();
+    // while photos are being named the desk shows only the progress (owner 2026-12-01), the list comes after
+    await page.locator("[data-testid=ai-naming], article[data-pid]").first().waitFor();
     // on arrival the two photos are being named again (nothing says "failed"), and nothing has to be pressed
-    await page.getByTestId("naming-line").waitFor({ timeout: 5000 });
+    await page.getByTestId("ai-naming").waitFor({ timeout: 5000 });
     assert.equal(await page.locator("article[data-unnamed]").count(), 0, "still being named, not asking for a name yet");
     const never = /could not be named|没命名成功|tidak dapat dinamakan|Try again|再试一次|Cuba lagi/;
     assert.doesNotMatch(await page.locator("body").innerText(), never);
     // a test machine has no model to call, so every try fails (with a model, it finds no name for this grey square):
     // either way, after the last quiet try the two photos simply ask for a name
-    await page.waitForFunction(() => document.querySelectorAll("article[data-unnamed]").length === 2 && !document.querySelector("[data-testid=naming-line]"), null, { timeout: 90000 });
+    await page.waitForFunction(() => document.querySelectorAll("article[data-unnamed]").length === 2 && !document.querySelector("[data-testid=ai-naming]"), null, { timeout: 90000 });
     assert.doesNotMatch(await page.locator("body").innerText(), never);
     const { rows } = await db.query(`SELECT name_state FROM case_photos WHERE case_id = $1 ORDER BY position`, [F]);
     assert.ok(rows.every((r) => r.name_state === "named" || r.name_state === "failed"), `nothing is left waiting: ${rows.map((r) => r.name_state).join()}`);

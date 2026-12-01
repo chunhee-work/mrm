@@ -336,6 +336,12 @@
 @keyframes deskpulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 176, 32, 0); } 50% { box-shadow: 0 0 0 8px rgba(255, 176, 32, 0.38); } }
 @keyframes deskrise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
+/* photo desk: the AI is still naming. A light runs over a name box that waits, and over the progress bar */
+@keyframes ai-sheen { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
+.ai-sheen { position: relative; overflow: hidden; }
+.ai-sheen::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.65), transparent); animation: ai-sheen 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .ai-sheen::after { animation: none; } }
+
 /* first page: a step the system is working on right now breathes, and the line to the next step carries a moving light */
 @keyframes step-breathe { 0%, 100% { box-shadow: 0 0 0 0 rgb(217 119 6 / 0); } 50% { box-shadow: 0 0 0 6px rgb(217 119 6 / 0.28); } }
 @keyframes step-flow { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
