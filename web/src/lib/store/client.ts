@@ -114,13 +114,16 @@ async function sendParts(t: MultiTicket, body: Blob, opts: UploadOptions): Promi
     const xml = `<CompleteMultipartUpload>${etags.map((e, i) => `<Part><PartNumber>${i + 1}</PartNumber><ETag>${xmlEscape(e)}</ETag></Part>`).join("")}</CompleteMultipartUpload>`;
     // a join sent again after its answer was lost finds the upload already gone (404): it counts only when the file is there, whole
     let sentOnce = false;
-    const done = await tries(async () => {
-      try { return await xhrSend("POST", t.complete, xml, "application/xml", opts.abortSignal); } catch (e) {
+    await tries(async () => {
+      try {
+        const r = await xhrSend("POST", t.complete, xml, "application/xml", opts.abortSignal);
+        if (/<Error>/.test(r.text)) throw new PutFailed(500); // S3 can answer 200 and still fail the join: tried again like a 5xx
+        return r;
+      } catch (e) {
         if (sentOnce && e instanceof PutFailed && e.status === 404 && await isThere(t.check, body.size, opts.abortSignal)) return { etag: "", text: "" };
         throw e;
       } finally { sentOnce = true; }
     }, opts.abortSignal, () => {});
-    if (/<Error>/.test(done.text)) throw new PutFailed(500); // S3 can answer 200 and still fail the join
   } catch (e) {
     void fetch(t.abort, { method: "DELETE" }).catch(() => {}); // best effort: R2 also drops unfinished uploads by itself after 7 days
     throw e;

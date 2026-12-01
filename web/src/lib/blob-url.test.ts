@@ -106,7 +106,8 @@ test("R2: our own bucket's host passes, another bucket or account does not", () 
     assert.equal(ownBlobPath(`${R}/org1/%2e%2e/org2/a.pdf`, "org1"), null);
     assert.equal(ownBlobPath("https://other.0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/org1/a.pdf", "org1"), null);
     assert.equal(ownBlobPath("https://autopilot-case-files.ffffffffffffffffffffffffffffffff.r2.cloudflarestorage.com/org1/a.pdf", "org1"), null);
-    assert.equal(ownBlobPath(`${S}/org1/b1/a.pdf`, "org1"), null); // no Vercel store known: no Vercel host is ours
+    assert.equal(ownBlobPath(`${S}/org1/b1/a.pdf`, "org1"), "/org1/b1/a.pdf"); // no Vercel store known: old URLs still open (read from R2 by path)
+    assert.equal(ownBlobPath(`${S}/org2/b1/a.pdf`, "org1"), null);
     process.env.VERCEL_BLOB_STORE_ID = "store";
     assert.equal(ownBlobPath(`${S}/org1/b1/a.pdf`, "org1"), "/org1/b1/a.pdf"); // old URLs of our own Vercel store still pass
     assert.equal(ownBlobPath("https://other.public.blob.vercel-storage.com/org1/b1/a.pdf", "org1"), null);

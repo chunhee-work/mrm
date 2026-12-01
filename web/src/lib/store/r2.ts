@@ -17,7 +17,8 @@ export function r2Config(env: NodeJS.ProcessEnv = process.env): R2 | null {
 /** The object key of a stored file, from its pathname (`org/case/a.pdf`) or a full URL of either store (old Vercel Blob URLs too). */
 export function keyOf(urlOrPath: string, r: R2 | null = r2Config()): string {
   let key: string;
-  if (!/^https?:\/\//i.test(urlOrPath)) key = urlOrPath.replace(/^\/+/, "");
+  if (/^http:\/\//i.test(urlOrPath)) throw new Error("not a file store URL"); // no store of ours is plain http (the worker agrees)
+  if (!/^https:\/\//i.test(urlOrPath)) key = urlOrPath.replace(/^\/+/, "");
   else {
     const u = new URL(urlOrPath);
     if (u.hostname !== r?.host && !u.hostname.endsWith(".blob.vercel-storage.com")) throw new Error("not a file store URL");
@@ -52,7 +53,12 @@ async function call(url: string, init: RequestInit, what: string, missingOk = tr
       if (init.signal?.aborted) throw e;
       if (pause < 0) throw Object.assign(new R2Error(0, what), { cause: e }); // R2 out of reach: a store failure, not a refusal
     }
-    await new Promise((r) => setTimeout(r, pause));
+    await new Promise<void>((done) => { // a call called off stops waiting at once
+      const t = setTimeout(() => { init.signal?.removeEventListener("abort", stop); done(); }, pause);
+      const stop = () => { clearTimeout(t); done(); };
+      init.signal?.addEventListener("abort", stop, { once: true });
+    });
+    if (init.signal?.aborted) throw new DOMException("aborted", "AbortError");
   }
   if (!res) throw new R2Error(0, what);
   if (!res.ok && (res.status !== 404 || !missingOk)) {
