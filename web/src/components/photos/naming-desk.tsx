@@ -354,7 +354,8 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   const retryModel = useCallback(async (cid: string) => {
     const r = await api("POST", `/api/cases/${cid}/photos/name`, { retryModel: true });
     // queued, but still no photo worker alive: say that, not "queued again"
-    say(tRef.current(!r.ok ? "modelAskFailed" : r.body.queued === false ? "modelNothing" : r.body.model === "unavailable" ? "modelDown" : "modelRetried"));
+    if (!r.ok) say(tRef.current("modelAskFailed"));
+    else if (r.body.by === "worker") say(tRef.current(r.body.queued === false ? "modelNothing" : r.body.model === "unavailable" ? "modelDown" : "modelRetried"));
     await load(cid, true);
     setKick((k) => k + 1);
   }, [load, say]);

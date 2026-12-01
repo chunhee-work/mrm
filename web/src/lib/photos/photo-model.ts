@@ -75,7 +75,7 @@ export async function chooseClaude(caseId: string): Promise<void> {
   // a running job is left to its worker (one job per case at a time); its writes are blocked (store.py), and the case does not go back
   // to "naming" for it (photoModelStatus: a job older than the choice is not the model naming)
   // the choice first: from then on nothing queues the model (queuePhotoModel, the worker's enqueue), so no job slips in between
-  await db.execute(sql`UPDATE cases SET photos_claude_at = coalesce(photos_claude_at, now()) WHERE id = ${caseId}`);
+  await db.execute(sql`UPDATE cases SET photos_claude_at = now() WHERE id = ${caseId}`);
   await db.execute(sql`UPDATE jobs SET state = 'cancelled' WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued'`);
 }
 
@@ -131,6 +131,10 @@ export async function photoModelStatus(c: CaseLike): Promise<ModelStatus | null>
   const withdrawn = row.claude === true && !claude && job?.state === "cancelled";
   const named = !job && Number(row.claude_named ?? 0) > 0;
   const repair = !closed && !claude && ((!job && (waiting > 0 || named)) || (withdrawn && waiting > 0) || (job?.state === "done" && Number(row.pending ?? 0) > 0));
+  if (repair && !reading && withdrawn) {
+    // the withdrawn choice ends for good, so a later "Name with Claude instead" stamps a fresh time that blocks this new job
+    await db.execute(sql`UPDATE cases SET photos_claude_at = NULL WHERE id = ${c.id}`);
+  }
   if (repair && !reading && (await queuePhotoModel(c.id, { claudeNames: named }))) job = { state: "queued", ageMs: 0 };
   // after the Claude choice the model's old job says nothing about who names the photos: Claude does (namingOwner)
   if (claude && job && (job.state === "queued" || job.state === "running")) job = { state: "cancelled", ageMs: job.ageMs };
