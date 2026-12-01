@@ -406,7 +406,9 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
             {n > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-3 text-[14px] text-mute">
                 <p className="num" aria-live="polite">{[nZip ? `${nZip} zip` : "", nPdf ? `${nPdf} PDF` : "", nPhoto ? t(nPhoto === 1 ? "new.photosOne" : "new.photosN", { n: String(nPhoto) }) : "", sizeOf(total)].filter(Boolean).join(" · ")}</p>
-                {!busy && <button type="button" className="btn-quiet" onClick={() => { setFiles([]); setNotes([]); setMsg(""); setFailed(null); }}>{t("new.removeAll")}</button>}
+                {/* owner 2026-12-01 ("remove the x, both are same function"): on the first page Remove all also closes the box, so the
+                    box shows one of them: Remove all while it holds files, the cross only while it is empty */}
+                {!busy && <button type="button" className="btn-quiet" data-testid="new-remove-all" onClick={() => { if (embed) { embed.onClose(); return; } setFiles([]); setNotes([]); setMsg(""); setFailed(null); }}>{t("new.removeAll")}</button>}
               </div>
             )}
 
@@ -499,7 +501,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
           {embed
             ? <h2 className="display-3 text-[20px] tracking-tight text-fg sm:text-[22px]">{t("new.title")}</h2>
             : <h1 className="display-2 text-[26px] text-fg sm:text-[32px]">{t("new.title")}</h1>}
-          {embed && !busy && (
+          {embed && !busy && n === 0 && (
             <button type="button" onClick={embed.onClose} aria-label={t("new.close")} title={t("new.close")} data-testid="home-upload-close"
               className={`-mr-2 ml-auto flex h-11 w-11 items-center justify-center rounded-full text-mute transition-colors duration-150 hover:bg-panel2 hover:text-fg`}><Cross /></button>
           )}
@@ -508,11 +510,11 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
         )}
         {wide ? (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-5 px-8 py-6">
-          {/* row 1: the title, what is in the box, the close cross */}
+          {/* row 1: the title, what is in the box, Remove all (or the close cross while it is empty) */}
           <div className="flex min-w-0 items-center gap-6">
             <h2 className="display-3 shrink-0 text-[20px] tracking-tight text-fg">{t("new.title")}</h2>
             <div className="min-w-0 flex-1">{summary}</div>
-            {!busy && <button type="button" onClick={embed!.onClose} aria-label={t("new.close")} title={t("new.close")} data-testid="home-upload-close"
+            {!busy && n === 0 && <button type="button" onClick={embed!.onClose} aria-label={t("new.close")} title={t("new.close")} data-testid="home-upload-close"
               className="-mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-mute transition-colors duration-150 hover:bg-panel2 hover:text-fg"><Cross /></button>}
           </div>
           {/* row 2: the place to add files, on its own */}
