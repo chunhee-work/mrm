@@ -484,8 +484,10 @@ class PgRepo:
                     """
                     UPDATE case_photos SET name_state = 'failed', name_error = %s
                     WHERE id = %s AND case_id = %s AND final_name IS NULL AND name_state <> 'named'
+                      AND NOT EXISTS (SELECT 1 FROM cases WHERE id = %s AND photos_claude_at IS NOT NULL
+                                      AND photos_claude_at >= (SELECT created_at FROM jobs WHERE id = %s))
                     """,
-                    (str(row.get("name_error") or "worker: failed")[:200], row["id"], job["case_id"]),
+                    (str(row.get("name_error") or "worker: failed")[:200], row["id"], job["case_id"], job["case_id"], job["id"]),
                 ))
             else:
                 # owner 2026-12-01: the model's name replaces any name that did not come from it (Claude's on cases named before),
@@ -498,9 +500,12 @@ class PgRepo:
                         how = %s, name_error = NULL, named_at = now(), named_by = 'dinov2', model_rev = %s
                     WHERE id = %s AND case_id = %s AND named_by IS DISTINCT FROM 'dinov2'
                       AND (final_name IS NOT NULL OR NOT EXISTS (SELECT 1 FROM cases WHERE id = %s AND photos_done_at IS NOT NULL))
+                      -- the user chose Claude after this job was queued (web chooseClaude): the names Claude gives stay
+                      AND NOT EXISTS (SELECT 1 FROM cases WHERE id = %s AND photos_claude_at IS NOT NULL
+                                      AND photos_claude_at >= (SELECT created_at FROM jobs WHERE id = %s))
                     """,
                     (row.get("model_name"), row.get("confidence"), json.dumps(row.get("alts") or []), row.get("how") or "model",
-                     row.get("model_rev"), row["id"], job["case_id"], job["case_id"]),
+                     row.get("model_rev"), row["id"], job["case_id"], job["case_id"], job["case_id"], job["id"]),
                 ))
         if outcome.photo_fail:
             st.append((

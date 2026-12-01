@@ -332,3 +332,7 @@ def test_the_models_names_replace_claudes_but_never_what_the_adjuster_typed_or_a
     assert got[7] == ["Door Front RH", None, "named", "dinov2", "eeee"]  # Claude's opening-shot guess (how = rule) is replaced too
     assert got[11] == ["Bonnet", None, "named", "claude", None]  # after 完成 the shown name stays
     assert got[12] == ["Door Front RH", "Fender RH", "named", "dinov2", "eeee"]  # renamed: only its "Was" changes
+    # the user chose Claude after the job was queued: the job writes nothing
+    seed_claude = seed + ["UPDATE cases SET photos_claude_at = now() + interval '1 minute' WHERE id = 'c1'"]
+    got = {r[0]: r[1:] for r in run(steps, seed=seed_claude)[-1]}
+    assert got[2] == ["Door Front Handle Outer RH", None, "named", "claude", None]

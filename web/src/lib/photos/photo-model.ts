@@ -39,17 +39,23 @@ export async function retryPhotoModel(caseId: string): Promise<boolean> {
     UPDATE case_photos SET name_state = 'pending', name_error = NULL, claimed_at = NULL
     WHERE case_id = ${caseId} AND final_name IS NULL
       AND (name_state = 'failed' OR (name_state = 'running' AND (claimed_at IS NULL OR claimed_at < now() - interval '10 minutes')))`);
+  await db.execute(sql`UPDATE cases SET photos_claude_at = NULL WHERE id = ${caseId}`); // the user chose the model again
   const again = await db.execute(sql`
     UPDATE jobs SET created_at = now(), noted_at = NULL WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued' RETURNING id`);
   return rowsOf(again).length > 0 || queuePhotoModel(caseId);
 }
 
-/** "Name with Claude instead": the model's queued job is cancelled, so it does not come back later and replace Claude's names. */
-export async function cancelQueuedModel(caseId: string): Promise<void> {
+/**
+ * "Name with Claude instead": the model's queued job is cancelled and the choice is kept on the case (cases.photos_claude_at), so a
+ * reload, another tab or the next poll still knows it; Retry ends it. The worker never writes a photo of a job queued before that
+ * moment (store.py), so a job that was stuck running cannot replace Claude's names later.
+ */
+export async function chooseClaude(caseId: string): Promise<void> {
   await db.execute(sql`UPDATE jobs SET state = 'cancelled' WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued'`);
+  await db.execute(sql`UPDATE cases SET photos_claude_at = now() WHERE id = ${caseId} AND photos_claude_at IS NULL`);
 }
 
-export type ModelStatus = { state: ModelState; fallback: Fallback; waiting: number };
+export type ModelStatus = { state: ModelState; fallback: Fallback; waiting: number; claude: boolean };
 type CaseLike = { id: string; orgId: string; status: string; plate: string | null };
 
 /**
@@ -65,23 +71,27 @@ export async function photoModelStatus(c: CaseLike): Promise<ModelStatus | null>
       (SELECT count(*)::int FROM case_photos WHERE case_id = ${c.id} AND final_name IS NULL AND name_state = 'pending') AS pending,
       (SELECT photo_fallback FROM organizations WHERE id = ${c.orgId}) AS fallback,
       (SELECT extract(epoch from now() - max(seen_at)) * 1000 FROM worker_runtimes) AS hb,
-      j.state AS job_state, extract(epoch from now() - j.created_at) * 1000 AS job_age
+      j.state AS job_state, extract(epoch from now() - j.created_at) * 1000 AS job_age,
+      (SELECT photos_claude_at IS NOT NULL FROM cases WHERE id = ${c.id}) AS claude
     FROM (SELECT 1) one
     LEFT JOIN LATERAL (SELECT state, created_at FROM jobs WHERE case_id = ${c.id} AND step = 'photo_model' ORDER BY id DESC LIMIT 1) j ON true`);
-  const row = rowsOf<{ waiting: number; pending: number; fallback: string | null; hb: number | string | null; job_state: string | null; job_age: number | string | null }>(r)[0];
+  const row = rowsOf<{ waiting: number; pending: number; fallback: string | null; hb: number | string | null; job_state: string | null; job_age: number | string | null; claude: boolean | null }>(r)[0];
   if (!row) return null;
   const waiting = Number(row.waiting ?? 0);
   const reading = c.status === "uploaded" || c.status === "reading";
   let job: ModelJob | null = row.job_state ? { state: row.job_state, ageMs: Number(row.job_age ?? 0) } : null;
   // no job yet, or the model finished and photos came after it (their queue call failed): queue it. Not after a failed job (Retry
-  // does that) nor a cancelled one (the user chose Claude).
-  const repair = (!job && waiting > 0) || (job?.state === "done" && Number(row.pending ?? 0) > 0);
+  // does that), nor once the user chose Claude.
+  const repair = row.claude !== true && ((!job && waiting > 0) || (job?.state === "done" && Number(row.pending ?? 0) > 0));
   if (repair && !reading && (await queuePhotoModel(c.id))) job = { state: "queued", ageMs: 0 };
   const hb = row.hb == null ? null : Number(row.hb);
   const state = modelState({ waiting, job, heartbeatAgeMs: hb, reading });
   const fallback = fallbackOf(row.fallback);
-  if (state === "unavailable") await noteUnavailable(c).catch((e) => console.error("photo model: note failed", c.id, (e as Error)?.name));
-  return { state, fallback, waiting };
+  // the line and the owner's email are for a model that did not run (failed, stuck, never queued), not for one photo a finished job
+  // could not name (the banner still offers Retry for it), nor after the user chose Claude
+  const claude = row.claude === true;
+  if (state === "unavailable" && !claude && job?.state !== "done") await noteUnavailable(c).catch((e) => console.error("photo model: note failed", c.id, (e as Error)?.name));
+  return { state, fallback, waiting, claude };
 }
 
 /**
@@ -97,7 +107,15 @@ async function noteUnavailable(c: CaseLike): Promise<void> {
     INSERT INTO case_events (case_id, step, message)
     SELECT ${c.id}, 'photo_model', ${NOT_AVAILABLE} FROM mine
     RETURNING id`);
-  if (!rowsOf(r).length) return;
+  if (!rowsOf(r).length) {
+    // no job at all (its queue call failed): one line for the case, without an email
+    await db.execute(sql`
+      INSERT INTO case_events (case_id, step, message)
+      SELECT ${c.id}, 'photo_model', ${NOT_AVAILABLE}
+      WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = ${c.id} AND step = 'photo_model')
+        AND NOT EXISTS (SELECT 1 FROM case_events WHERE case_id = ${c.id} AND message = ${NOT_AVAILABLE})`);
+    return;
+  }
   const owner = rowsOf<{ email: string }>(await db.execute(sql`
     SELECT u.email FROM memberships m JOIN "user" u ON u.id = m.user_id
     WHERE m.org_id = ${c.orgId} ORDER BY (m.role = 'owner') DESC, m.id LIMIT 1`))[0];

@@ -15,3 +15,7 @@ ALTER TABLE organizations ADD COLUMN IF NOT EXISTS photo_fallback text NOT NULL 
 --> statement-breakpoint
 -- noted_at: when the case was told its photo model is not available (one line and one owner email per photo_model job; Retry clears it).
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS noted_at timestamptz;
+--> statement-breakpoint
+-- photos_claude_at: when the user pressed "Name with Claude instead" (photo_fallback = ask). Retry clears it. The worker writes no
+-- photo of a photo_model job created before it.
+ALTER TABLE cases ADD COLUMN IF NOT EXISTS photos_claude_at timestamptz;

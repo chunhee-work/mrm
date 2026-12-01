@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { bodyOf, photoRoute } from "@/lib/photos/route";
 import { runSlice } from "@/lib/photos/name-photos";
 import { namingOwner, photoWorkerOn } from "@/lib/photos/worker";
-import { cancelQueuedModel, photoModelStatus, retryPhotoModel } from "@/lib/photos/photo-model";
+import { chooseClaude, photoModelStatus, retryPhotoModel } from "@/lib/photos/photo-model";
 import { retryWorkerFailed } from "@/lib/photos/server";
 
 export const maxDuration = 300;
@@ -16,13 +16,13 @@ export const POST = photoRoute("photos.name", async ({ req, c, me }) => {
   if (!photoWorkerOn()) return NextResponse.json(await runSlice(c, { retryFailed: b.retryFailed === true, userId: me.user.id }));
   if (b.retryModel === true) await retryPhotoModel(c.id);
   const s = await photoModelStatus(c);
-  const owner = namingOwner({ photoWorker: true, fallback: s?.fallback ?? "off", state: s?.state ?? "naming", askedClaude: b.claude === true });
+  const owner = namingOwner({ photoWorker: true, fallback: s?.fallback ?? "off", state: s?.state ?? "naming", askedClaude: b.claude === true || s?.claude === true });
   if (owner === "worker") {
     return NextResponse.json({ claimed: 0, named: 0, failed: 0, remaining: s?.waiting ?? 0, capped: false, by: "worker", model: s?.state ?? null, fallback: s?.fallback ?? "off" });
   }
   // the user asked for Claude on a case the model could not name: the photos the model gave up on go to Claude too, and the model's
   // waiting job is cancelled so it does not replace Claude's names when the worker comes back
-  await cancelQueuedModel(c.id);
+  if (b.claude === true) await chooseClaude(c.id);
   await retryWorkerFailed(c.id);
   return NextResponse.json({ ...(await runSlice(c, { retryFailed: b.retryFailed === true, userId: me.user.id })), by: "claude", model: s?.state ?? null, fallback: s?.fallback ?? "off" });
 });

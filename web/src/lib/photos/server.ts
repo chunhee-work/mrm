@@ -64,7 +64,7 @@ export async function photoState(c0: CaseRow): Promise<Result> {
   return ok({
     caseId: c.id, plate: c.plate, carModel: c.carModel, status: c.status,
     done: c.photosDoneAt != null, rev: c.photosRev,
-    model: model ? { state: model.state, fallback: model.fallback } : null, // PHOTO_WORKER=on: where the on-site model stands
+    model: model ? { state: model.state, fallback: model.fallback, claude: model.claude } : null, // PHOTO_WORKER=on: where the on-site model stands
     photos: photos.map(photoDto), extras: extras.map((e) => ({ id: e.id, name: e.name })),
   });
 }
