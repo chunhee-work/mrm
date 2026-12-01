@@ -1051,7 +1051,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
       // embedded: photos dropped on the desk are added to this case (the page's own drop, which starts a new case, is off meanwhile)
       onDragOver={embedded ? (e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } } : undefined}
       onDrop={embedded ? (e) => { const f = Array.from(e.dataTransfer.files); if (f.length) { e.preventDefault(); void onFiles(f); } } : undefined}
-      className={embedded ? "flex flex-col [&_.wrap]:!max-w-none [&_.wrap]:!px-3 sm:[&_.wrap]:!px-4" : "app-fill flex flex-col"} data-embedded={embedded || undefined}>
+      className={embedded ? `flex flex-col ${aiBusy ? "h-full" : ""} [&_.wrap]:!max-w-none [&_.wrap]:!px-3 sm:[&_.wrap]:!px-4` : "app-fill flex flex-col"} data-embedded={embedded || undefined}>
       {head}
       <div className="shrink-0">
         {signedOut && (
@@ -1066,7 +1066,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
       </div>
 
       {/* the photos: on its own page this frame scrolls and the page does not; in a line of the first page the page scrolls */}
-      <div ref={frame} className={`border-t border-hair ${embedded ? "" : "app-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain"}`} tabIndex={-1} data-testid="desk-frame">
+      <div ref={frame} className={`border-t border-hair ${embedded ? (aiBusy ? "flex min-h-0 flex-1 flex-col overflow-hidden" : "") : "app-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain"}`} tabIndex={-1} data-testid="desk-frame">
         {loadFailed && !st ? (
           <div className="wrap flex flex-col items-center gap-4 py-16 text-center">
             <p className="text-[15px] text-fg">{t("loadFailed")}</p>
@@ -1091,8 +1091,9 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
             </button>
           </div>
         ) : aiBusy && ai ? (
-          <div role="status" className="wrap flex flex-col items-center px-4 py-10 text-center sm:py-14" data-testid="ai-naming">
-            <span className="relative grid h-[120px] w-[120px] place-items-center" aria-hidden="true">
+          // one screen, nothing below it to scroll to (owner 2026-12-01): the ring and title in the middle, many photos scroll in their own box
+          <div role="status" className="wrap flex min-h-0 flex-1 flex-col items-center justify-center px-4 py-8 text-center" data-testid="ai-naming">
+            <span className="relative grid h-[120px] w-[120px] shrink-0 place-items-center" aria-hidden="true">
               {/* nothing named yet: a short arc goes round, so the page never looks stopped */}
               <svg viewBox="0 0 120 120" className={`absolute inset-0 ${ai.named ? "-rotate-90" : "case-spin"}`}>
                 <circle cx="60" cy="60" r="52" fill="none" strokeWidth="8" stroke="currentColor" className="text-hair" />
@@ -1101,7 +1102,8 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
               <span className="num font-mono text-[22px] font-semibold text-fg">{ai.named}/{ai.total}</span>
             </span>
             <h2 className="mt-5 text-[20px] font-semibold tracking-tight text-fg">{t("ai.bigTitle", { n: ai.total })}</h2>
-            <div className="mt-7 grid w-full max-w-[640px] grid-cols-6 gap-1.5 sm:grid-cols-8" aria-hidden="true">
+            <div className="app-scroll mt-7 min-h-0 w-full max-w-[640px] shrink overflow-y-auto overscroll-contain" aria-hidden="true" data-testid="ai-thumbs">
+            <div className="grid grid-cols-6 gap-1.5 sm:grid-cols-8">
               {st.photos.map((p) => (
                 <div key={p.id} className={`relative aspect-square overflow-hidden rounded-[8px] bg-panel2 ${shownName(p) ? "" : "opacity-40 motion-safe:animate-pulse"}`} data-named={shownName(p) ? "1" : undefined}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1109,6 +1111,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
                   {shownName(p) && <span className="absolute bottom-1 right-1 grid h-4 w-4 place-items-center rounded-full bg-go text-white"><Tick className="h-2.5 w-2.5" /></span>}
                 </div>
               ))}
+            </div>
             </div>
           </div>
         ) : list.length === 0 ? (
