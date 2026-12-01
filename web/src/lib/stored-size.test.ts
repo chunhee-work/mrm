@@ -4,6 +4,7 @@ import { readUpTo, withStoredSizes } from "./stored-size";
 import { CaseBody, bodyProblem, MAX_PDF_BYTES, MAX_TOTAL_BYTES } from "./case-body";
 
 delete process.env.BLOB_READ_WRITE_TOKEN; // no store is pinned here: the hosts below are made up
+for (const k of ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET", "VERCEL_BLOB_STORE_ID"]) delete process.env[k];
 const at = (p: string) => `https://x.blob.vercel-storage.com/org1/b1/${p}`;
 const file = (name: string, size: number, kind = "pdf") => ({ kind, url: at(name), name, size });
 

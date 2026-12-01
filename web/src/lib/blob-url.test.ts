@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { climbs, ownBlobPath } from "./blob-url";
 
-delete process.env.BLOB_READ_WRITE_TOKEN; // no store is pinned unless a test sets a token, whatever this machine has set
+delete process.env.BLOB_READ_WRITE_TOKEN;
+for (const k of ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET", "VERCEL_BLOB_STORE_ID"]) delete process.env[k]; // no store is pinned unless a test sets a token, whatever this machine has set
 const S = "https://store.public.blob.vercel-storage.com";
 
 test("U3: two dots inside a file name are fine; only a real step out of the folder is refused", () => {
@@ -92,4 +93,23 @@ test("U8: the local stand-in store passes only when the blob client is pointed a
       if (v === undefined) delete process.env[k]; else process.env[k] = v;
     }
   }
+});
+
+test("R2: our own bucket's host passes, another bucket or account does not", () => {
+  process.env.R2_ACCOUNT_ID = "0123456789abcdef0123456789abcdef";
+  process.env.R2_BUCKET = "autopilot-case-files";
+  process.env.R2_ACCESS_KEY_ID = "k"; process.env.R2_SECRET_ACCESS_KEY = "s";
+  try {
+    const R = "https://autopilot-case-files.0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com";
+    assert.equal(ownBlobPath(`${R}/org1/b1/a.pdf`, "org1"), "/org1/b1/a.pdf");
+    assert.equal(ownBlobPath(`${R}/org2/b1/a.pdf`, "org1"), null);
+    assert.equal(ownBlobPath(`${R}/org1/%2e%2e/org2/a.pdf`, "org1"), null);
+    assert.equal(ownBlobPath("https://other.0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/org1/a.pdf", "org1"), null);
+    assert.equal(ownBlobPath("https://autopilot-case-files.ffffffffffffffffffffffffffffffff.r2.cloudflarestorage.com/org1/a.pdf", "org1"), null);
+    assert.equal(ownBlobPath(`${S}/org1/b1/a.pdf`, "org1"), "/org1/b1/a.pdf"); // no Vercel store known: old URLs still open (read from R2 by path)
+    assert.equal(ownBlobPath(`${S}/org2/b1/a.pdf`, "org1"), null);
+    process.env.VERCEL_BLOB_STORE_ID = "store";
+    assert.equal(ownBlobPath(`${S}/org1/b1/a.pdf`, "org1"), "/org1/b1/a.pdf"); // old URLs of our own Vercel store still pass
+    assert.equal(ownBlobPath("https://other.public.blob.vercel-storage.com/org1/b1/a.pdf", "org1"), null);
+  } finally { delete process.env.R2_ACCOUNT_ID; delete process.env.R2_BUCKET; delete process.env.VERCEL_BLOB_STORE_ID; delete process.env.R2_ACCESS_KEY_ID; delete process.env.R2_SECRET_ACCESS_KEY; }
 });

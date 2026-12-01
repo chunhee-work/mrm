@@ -201,4 +201,4 @@ export function storeNames(entries: Pick<BundleEntry, "name">[]): string[] {
   return entries.map((e) => { let n = e.name; for (let k = 2; seen.has(n); k++) n = e.name.replace(/(\.[^.]+)?$/, `-${k}$1`); seen.add(n); return n; });
 }
 /** The blob store refuses a path longer than this; a split stores each file at `<org>/<case uuid>/<name>`. */
-export const MAX_BLOB_PATH = 950;
+export const MAX_BLOB_PATH = 950; // characters; split also keeps a stored path under 1000 UTF-8 bytes (R2 allows 1024)

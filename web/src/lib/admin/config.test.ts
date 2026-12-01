@@ -16,3 +16,14 @@ test("health only ever names the fixed setting list", () => {
   assert.deepEqual(missingConfig({}), [...REQUIRED_CONFIG]);
   assert.deepEqual(missingConfig({ DATABASE_URL: "x", SOMETHING_ELSE: "y" }).includes("SOMETHING_ELSE" as never), false);
 });
+
+test("the file store is R2 (all four names) or Vercel Blob; a half-set R2 names what is missing", () => {
+  const base = Object.fromEntries(REQUIRED_CONFIG.filter((k) => k !== "BLOB_READ_WRITE_TOKEN").map((k) => [k, "x"]));
+  assert.deepEqual(missingConfig({ ...base, R2_ACCOUNT_ID: "0123456789abcdef0123456789abcdef", R2_ACCESS_KEY_ID: "b", R2_SECRET_ACCESS_KEY: "c", R2_BUCKET: "case-files", VERCEL_BLOB_STORE_ID: "s" }), []);
+  assert.deepEqual(missingConfig({ ...base, R2_ACCOUNT_ID: "0123456789abcdef0123456789abcdef", R2_ACCESS_KEY_ID: "b", R2_SECRET_ACCESS_KEY: "c", R2_BUCKET: "case-files" }), ["VERCEL_BLOB_STORE_ID"]);
+  // a mistyped account id is named, and the store is then missing too (nothing else is set up)
+  assert.deepEqual(missingConfig({ ...base, R2_ACCOUNT_ID: "https://dash", R2_ACCESS_KEY_ID: "b", R2_SECRET_ACCESS_KEY: "c", R2_BUCKET: "case-files" }), ["BLOB_READ_WRITE_TOKEN", "R2_ACCOUNT_ID"]);
+  assert.deepEqual(missingConfig({ ...base, R2_ACCOUNT_ID: "0123456789abcdef0123456789abcdef", R2_ACCESS_KEY_ID: "b", R2_SECRET_ACCESS_KEY: "c", R2_BUCKET: "Case_Files" }), ["BLOB_READ_WRITE_TOKEN", "R2_BUCKET"]);
+  assert.deepEqual(missingConfig({ ...base, BLOB_READ_WRITE_TOKEN: "t" }), []);
+  assert.deepEqual(missingConfig({ ...base, BLOB_READ_WRITE_TOKEN: "t", R2_BUCKET: "d" }), ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"]);
+});

@@ -1,20 +1,109 @@
-"""Download a private Vercel Blob. The token stays in the Authorization header and is never logged."""
+"""The private case-file store: Cloudflare R2 (S3 API, presigned URLs) when R2_* is set, else Vercel Blob. Neither the R2
+secret nor the Vercel token is ever put in a URL or logged."""
 
 from __future__ import annotations
 
+import datetime as _dt
+import hashlib
+import hmac
 import os
 import re
 import shutil
 import time
-from urllib.parse import urlparse
+from dataclasses import dataclass, field
+from urllib.parse import quote, unquote, urlsplit
+
+
+# ---- Cloudflare R2 (same scheme as web/src/lib/store/sigv4.ts) ----
+
+@dataclass(frozen=True)
+class R2:
+    account: str
+    key_id: str
+    bucket: str
+    secret: str = field(repr=False)
+
+    @property
+    def host(self) -> str:
+        return f"{self.bucket}.{self.account}.r2.cloudflarestorage.com"
+
+
+_ACCOUNT = re.compile(r"^[a-f0-9]{32}$")
+_BUCKET = re.compile(r"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")
+
+
+def r2_from_env(e: dict) -> R2 | None:
+    """All four of R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET, or None (then Vercel Blob is used)."""
+    a = (e.get("R2_ACCOUNT_ID") or "").strip().lower()
+    k = (e.get("R2_ACCESS_KEY_ID") or "").strip()
+    s = (e.get("R2_SECRET_ACCESS_KEY") or "").strip()
+    b = (e.get("R2_BUCKET") or "").strip()
+    if not (a and k and s and b) or not _ACCOUNT.match(a) or not _BUCKET.match(b):
+        return None
+    return R2(account=a, key_id=k, bucket=b, secret=s)
+
+
+def _esc(s: str, keep_slash: bool = False) -> str:
+    return quote(s, safe="-._~/" if keep_slash else "-._~")
+
+
+def presign(r2: R2, method: str, key: str, *, expires: int = 300, query: dict | None = None, headers: dict | None = None,
+            now: _dt.datetime | None = None, region: str = "auto", host: str | None = None) -> str:
+    """AWS SigV4 query signing (UNSIGNED-PAYLOAD). `key` is the object key, not escaped."""
+    now = now or _dt.datetime.now(_dt.timezone.utc)
+    amz = now.strftime("%Y%m%dT%H%M%SZ")
+    day = amz[:8]
+    scope = f"{day}/{region}/s3/aws4_request"
+    host = host or r2.host
+    hs = {"host": host, **{k.lower(): str(v).strip() for k, v in (headers or {}).items()}}
+    names = sorted(hs)
+    signed_headers = ";".join(names)
+    q = {**(query or {}), "X-Amz-Algorithm": "AWS4-HMAC-SHA256", "X-Amz-Credential": f"{r2.key_id}/{scope}", "X-Amz-Date": amz,
+         "X-Amz-Expires": str(max(1, min(604800, int(expires)))), "X-Amz-SignedHeaders": signed_headers}
+    qs = "&".join(f"{_esc(k)}={_esc(q[k])}" for k in sorted(q))
+    uri = _esc("/" + key.lstrip("/") if key else "/", keep_slash=True)
+    canonical = "\n".join([method.upper(), uri, qs, "".join(f"{n}:{hs[n]}\n" for n in names), signed_headers, "UNSIGNED-PAYLOAD"])
+    to_sign = "\n".join(["AWS4-HMAC-SHA256", amz, scope, hashlib.sha256(canonical.encode()).hexdigest()])
+    k = ("AWS4" + r2.secret).encode()
+    for part in (day, region, "s3", "aws4_request"):
+        k = hmac.new(k, part.encode(), hashlib.sha256).digest()
+    sig = hmac.new(k, to_sign.encode(), hashlib.sha256).hexdigest()
+    return f"https://{host}{uri}?{qs}&X-Amz-Signature={sig}"
+
+
+def key_of(url_or_path: str, r2: R2) -> str:
+    """The object key of a stored file: a pathname, our R2 URL, or an old Vercel Blob URL (copied to R2 under the same pathname)."""
+    if not url_or_path:
+        raise ValueError("blob")
+    if url_or_path[:7].lower() == "http://":
+        raise ValueError("blob host")  # the website refuses it too (no store of ours is plain http)
+    if url_or_path[:8].lower() == "https://":
+        parts = urlsplit(url_or_path)
+        if re.search(r"%(?![0-9a-fA-F]{2})", parts.path):
+            raise ValueError("blob path")  # a broken escape: the website refuses it as a bad path
+        host = (parts.hostname or "").lower()  # the website keeps the URL as sent; its check lowercases the host too
+        if parts.port or (host != r2.host and not host.endswith(".blob.vercel-storage.com")):
+            raise ValueError("blob host")
+        try:
+            key = unquote(parts.path, errors="strict").lstrip("/")
+        except UnicodeDecodeError:
+            raise ValueError("blob path") from None
+    else:
+        key = url_or_path.lstrip("/")  # as the website reads a pathname
+    # a backslash (zip entries made on Windows) is fine: presign sends it escaped as %5C, as the website does
+    if not key or any(p in ("..", ".") for p in key.split("/")):
+        raise ValueError("blob path")
+    return key
 
 
 def private_url(url_or_path: str, token: str) -> str:
     """Full private URL, or a pathname plus the store id inside a Vercel blob token. The token secret is not part of the URL."""
     if not url_or_path or not token:
         raise ValueError("blob")
-    if url_or_path.startswith("https://"):
-        parts = urlparse(url_or_path)
+    if url_or_path[:8].lower() == "https://":
+        parts = urlsplit(url_or_path)
+        if parts.netloc.endswith(".r2.cloudflarestorage.com"):
+            raise ValueError("an R2 file, but R2_ACCOUNT_ID/R2_ACCESS_KEY_ID/R2_SECRET_ACCESS_KEY/R2_BUCKET are not all set on this worker")
         if not parts.netloc.endswith(".blob.vercel-storage.com"):
             raise ValueError("blob host")
         return url_or_path
@@ -27,7 +116,36 @@ def private_url(url_or_path: str, token: str) -> str:
     return f"https://{bits[3]}.private.blob.vercel-storage.com/{url_or_path}"
 
 
-def blob_request(url_or_path: str, token: str) -> tuple[str, dict[str, str]]:
+def blob_requests(url_or_path: str, store, vercel_token: str = "") -> list[tuple[str, dict[str, str]]]:
+    """Where to read one file, in order: R2, then (while the Vercel token is still set and the file is an old Vercel one or a
+    bare pathname) Vercel Blob, for files not copied to R2 yet. The website reads the same way (web/src/lib/store/index.ts)."""
+    out = [blob_request(url_or_path, store)]
+    if isinstance(store, R2) and vercel_token and (url_or_path[:8].lower() != "https://" or (urlsplit(url_or_path).hostname or "").endswith(".blob.vercel-storage.com")):
+        try:
+            out.append(blob_request(url_or_path, vercel_token))
+        except ValueError:
+            pass
+    return out
+
+
+def fetch_first(target: str, requests: list, **kw) -> str:
+    """fetch_private over `requests` in order: a 404 (not there) moves on to the next place; anything else is raised."""
+    import urllib.error
+
+    for i, (req_url, headers) in enumerate(requests):
+        try:
+            return fetch_private(target, req_url, headers, not_there_final=i < len(requests) - 1, **kw)
+        except urllib.error.HTTPError as e:
+            if e.code != 404 or i == len(requests) - 1:
+                raise
+    raise ValueError("blob")
+
+
+def blob_request(url_or_path: str, token) -> tuple[str, dict[str, str]]:
+    """`token` is the store: an R2 (presigned URL, no header) or the Vercel Blob token (Authorization header)."""
+    if isinstance(token, R2):
+        # an hour: fetch_private tries one URL up to 3 times with 180 s each and waits between, far past 5 minutes
+        return presign(token, "GET", key_of(url_or_path, token), expires=3600), {}
     return private_url(url_or_path, token), {"Authorization": f"Bearer {token}"}
 
 
@@ -85,6 +203,7 @@ from .deadline import within  # noqa: E402
 
 
 def fetch_private(target: str, req_url: str, headers: dict, *, opener=None, timeout: float = 60, waits=RETRY_WAITS, sleep=time.sleep,
+                  not_there_final: bool = False,
                   deadline: float | None = None) -> str:
     """One Blob file to `target`. A file already there (a former try of the same job) is used as it is. A failed read is tried
     again after each wait in `waits`; the last failure is raised."""
@@ -102,7 +221,9 @@ def fetch_private(target: str, req_url: str, headers: dict, *, opener=None, time
         try:
             write_private(target, within(once, deadline if deadline is not None else timeout * 3))
             return target
-        except OSError:  # URLError, a time-out, a reset connection and a hung read (TimeoutError) are all OSError
+        except OSError as e:  # URLError, a time-out, a reset connection and a hung read (TimeoutError) are all OSError
+            if not_there_final and getattr(e, "code", None) == 404:
+                raise  # another place is tried next (fetch_first): no point waiting for this one
             if wait is None:
                 raise
             sleep(wait)
@@ -188,17 +309,42 @@ def delete_request(pathname: str, token: str) -> tuple[str, dict[str, str], byte
     }, json.dumps({"urls": [pathname]}).encode()
 
 
-def blob_put(token: str, pathname: str, data: bytes, *, opener=None) -> None:
+def blob_put(token, pathname: str, data: bytes, *, opener=None, content_type: str = "image/jpeg") -> None:
     import urllib.request
 
-    url, headers = put_request(pathname, token)
+    if isinstance(token, R2):
+        key = key_of(pathname, token)
+        h = {"content-type": content_type}
+        req = urllib.request.Request(presign(token, "PUT", key, headers=h), data=data, method="PUT", headers=h)
+        with (opener or urllib.request.urlopen)(req, timeout=60) as r:
+            r.read()
+        return
+    url, headers = put_request(pathname, token, content_type)
     req = urllib.request.Request(url, data=data, method="PUT", headers=headers)
     with (opener or urllib.request.urlopen)(req, timeout=60) as r:
         r.read()
 
 
-def blob_delete(token: str, pathname: str, *, opener=None) -> None:
+def blob_delete(token, pathname: str, *, opener=None, vercel_token: str = "") -> None:
     import urllib.request
+
+    if isinstance(token, R2):
+        req = urllib.request.Request(presign(token, "DELETE", key_of(pathname, token)), method="DELETE")
+        with (opener or urllib.request.urlopen)(req, timeout=30) as r:
+            r.read()
+        if vercel_token and (pathname[:8].lower() != "https://" or (urlsplit(pathname).hostname or "").endswith(".blob.vercel-storage.com")):  # the old copy from before R2 goes too (as the website does)
+            import urllib.error
+
+            # as the website: a copy left there would be read again (a miss in R2 still looks there), so any failure but a locked
+            # store, nothing there or no Vercel token of that shape is raised and the caller keeps its row and tries again
+            try:
+                blob_delete(vercel_token, pathname, opener=opener)
+            except urllib.error.HTTPError as e:
+                if e.code not in (403, 404):
+                    raise
+            except ValueError:
+                pass
+        return
 
     url, headers, body = delete_request(pathname, token)
     req = urllib.request.Request(url, data=body, method="POST", headers=headers)
