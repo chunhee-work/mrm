@@ -44,20 +44,29 @@ function StepHead({ n, label, help, helpLabel, testid }: { n?: number; label: st
   const [pinned, setPinned] = useState(false);
   const open = hover || pinned;
   const id = useId();
+  const wrap = useRef<HTMLSpanElement>(null);
+  // while open: Escape anywhere closes it, and a press outside closes a pinned one (Safari never blurs a clicked button)
+  useEffect(() => {
+    if (!open) return;
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { setPinned(false); setHover(false); } };
+    const down = (e: PointerEvent) => { if (!wrap.current?.contains(e.target as Node)) { setPinned(false); setHover(false); } };
+    document.addEventListener("keydown", key); document.addEventListener("pointerdown", down);
+    return () => { document.removeEventListener("keydown", key); document.removeEventListener("pointerdown", down); };
+  }, [open]);
   return (
     <span className="label relative flex items-center gap-2">
       {n !== undefined && <span className="num flex h-[22px] w-[22px] items-center justify-center rounded-full bg-fg text-[12px] font-semibold text-panel">{n}</span>}{label}
       {/* owner 2026-12-01: the workshop's note sits behind a "?" beside its head, not as a line under the options */}
       {help && (
-        <span className="relative ml-auto" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
+        <span ref={wrap} className="relative ml-auto" onPointerEnter={(e) => { if (e.pointerType === "mouse") setHover(true); }} onPointerLeave={() => setHover(false)}>
           <button type="button" aria-label={helpLabel} aria-describedby={id} aria-expanded={open} data-testid={testid && `${testid}-help`}
-            onClick={() => setPinned((p) => !p)} onBlur={() => setPinned(false)} onKeyDown={(e) => { if (e.key === "Escape") { setPinned(false); setHover(false); } }}
+            onClick={() => { setPinned((p) => !p); setHover(false); }} onBlur={() => setPinned(false)}
             className="-my-3 -mr-2 flex h-11 w-11 items-center justify-center rounded-full text-mute transition-colors duration-150 hover:text-fg">
             <span aria-hidden="true" className="flex h-[20px] w-[20px] items-center justify-center rounded-full border-[1.5px] border-current text-[12px] font-semibold leading-none">?</span>
           </button>
           {/* always in the page (read with the button); shown on hover, or opened and closed by a press */}
-          <span role="tooltip" id={id} data-testid={testid && `${testid}-hint`}
-            className={`absolute right-0 top-full z-20 mt-1 w-[260px] rounded-[12px] border border-hair bg-panel px-3.5 py-2.5 text-[13px] font-normal leading-snug text-mute shadow-[0_8px_24px_rgba(0,0,0,0.08)] ${open ? "block" : "sr-only"}`}>{help}</span>
+          <span role="tooltip" id={id} data-testid={testid && `${testid}-tip`}
+            className={`pointer-events-none absolute right-0 top-full z-20 mt-1 w-[260px] rounded-[12px] border border-hair bg-panel px-3.5 py-2.5 text-[13px] font-normal leading-snug text-mute shadow-[0_8px_24px_rgba(0,0,0,0.08)] ${open ? "block" : "sr-only"}`}>{help}</span>
         </span>
       )}
     </span>
