@@ -71,6 +71,14 @@ async function tries<T>(go: () => Promise<T>, signal: AbortSignal | undefined, a
   }
 }
 
+/** Is the joined file on R2, at its full size? */
+async function isThere(check: string, size: number, signal?: AbortSignal): Promise<boolean> {
+  try {
+    const r = await fetch(check, { method: "HEAD", signal, cache: "no-store" });
+    return r.ok && Number(r.headers.get("content-length")) === size;
+  } catch { return false; }
+}
+
 const xmlEscape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /**
@@ -103,11 +111,11 @@ async function sendParts(t: MultiTicket, body: Blob, opts: UploadOptions): Promi
     await Promise.all([lane(), lane(), lane()].map((p) => p.catch((e) => { stop.abort(); throw e; })));
     if (stop.signal.aborted) throw new DOMException("aborted", "AbortError");
     const xml = `<CompleteMultipartUpload>${etags.map((e, i) => `<Part><PartNumber>${i + 1}</PartNumber><ETag>${xmlEscape(e)}</ETag></Part>`).join("")}</CompleteMultipartUpload>`;
-    // a join sent again after its answer was lost finds the upload already joined (404 NoSuchUpload): the file is there
+    // a join sent again after its answer was lost finds the upload already gone (404): it counts only when the file is there, whole
     let sentOnce = false;
     const done = await tries(async () => {
       try { return await xhrSend("POST", t.complete, xml, "application/xml", opts.abortSignal); } catch (e) {
-        if (sentOnce && e instanceof PutFailed && e.status === 404) return { etag: "", text: "" };
+        if (sentOnce && e instanceof PutFailed && e.status === 404 && await isThere(t.check, body.size, opts.abortSignal)) return { etag: "", text: "" };
         throw e;
       } finally { sentOnce = true; }
     }, opts.abortSignal, () => {});
@@ -121,7 +129,7 @@ async function sendParts(t: MultiTicket, body: Blob, opts: UploadOptions): Promi
 }
 
 type Ticket = { type?: string; url?: string; blobUrl?: string; pathname?: string; clientToken?: string };
-type MultiTicket = { type: "r2.multipart"; parts: string[]; partSize: number; complete: string; abort: string; blobUrl: string; pathname: string };
+type MultiTicket = { type: "r2.multipart"; parts: string[]; partSize: number; complete: string; abort: string; check: string; blobUrl: string; pathname: string };
 
 async function ticketFor(pathname: string, body: Blob, type: string, opts: UploadOptions): Promise<Ticket> {
   const res = await fetch(opts.handleUploadUrl, {
@@ -149,7 +157,7 @@ export async function upload(pathname: string, body: Blob, opts: UploadOptions):
   }
   if (t.type === "r2.multipart") {
     const m = t as unknown as MultiTicket;
-    if (!Array.isArray(m.parts) || !m.parts.length || !(m.partSize > 0) || !m.complete || !m.abort || !m.blobUrl || !m.pathname) throw new Error("upload token: unknown answer");
+    if (!Array.isArray(m.parts) || !m.parts.length || !(m.partSize > 0) || !m.complete || !m.abort || !m.check || !m.blobUrl || !m.pathname) throw new Error("upload token: unknown answer");
     await sendParts(m, body, opts);
     return { url: m.blobUrl, pathname: m.pathname };
   }

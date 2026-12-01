@@ -46,7 +46,7 @@ async function call(url: string, init: RequestInit, what: string, missingOk = tr
   for (const pause of [500, 2000, -1]) {
     try {
       res = await fetch(url, { ...init, cache: "no-store" });
-      if ((res.status < 500 && res.status !== 429) || pause < 0) break; // 429 = R2's "slow down": also worth a pause
+      if ((res.status < 500 && res.status !== 429 && res.status !== 408) || pause < 0) break; // 429 = R2's "slow down": also worth a pause
       await res.body?.cancel().catch(() => {});
     } catch (e) {
       if (pause < 0 || init.signal?.aborted) throw e;

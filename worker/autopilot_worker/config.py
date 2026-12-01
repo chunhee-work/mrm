@@ -137,7 +137,7 @@ class Config:
             raise ValueError("WORKER_STATE must be a Linux path")
         return cls(
             database_url=e.get("DATABASE_URL", ""),
-            blob_token=e.get("BLOB_READ_WRITE_TOKEN", ""),
+            blob_token=(e.get("BLOB_READ_WRITE_TOKEN") or "").strip(),
             r2=_r2(e),
             hf_token=e.get("HF_TOKEN", ""),
             hf_repo=e.get("HF_MODEL_REPO") or "chunhee00/mrm-photo-model",

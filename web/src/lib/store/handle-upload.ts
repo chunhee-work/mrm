@@ -20,7 +20,7 @@ export type R2Ticket = { type: "r2.put"; url: string; blobUrl: string; pathname:
 /** A big file goes up in parts of `partSize` bytes (the last one shorter), each with its own URL signed for its length, so a
  *  dropped connection only sends that part again. `complete` joins them (body: the parts' ETags), `abort` drops them. */
 export type R2MultiTicket = {
-  type: "r2.multipart"; parts: string[]; partSize: number; complete: string; abort: string; blobUrl: string; pathname: string; contentType: string;
+  type: "r2.multipart"; parts: string[]; partSize: number; complete: string; abort: string; check: string; blobUrl: string; pathname: string; contentType: string;
 };
 
 /** Parts of 10 MiB (R2 wants all but the last the same size, at least 5 MiB); a file of two parts or less goes up in one PUT. */
@@ -86,6 +86,7 @@ export async function handleUpload(opts: {
       type: "r2.multipart", parts, partSize: PART_SIZE, blobUrl: urlOf(r, key), pathname: key, contentType: type,
       complete: signed(r, "POST", key, { expiresSec: JOIN_SECS, query: { uploadId }, headers: { "content-type": "application/xml" } }),
       abort: signed(r, "DELETE", key, { expiresSec: JOIN_SECS, query: { uploadId } }),
+      check: signed(r, "HEAD", key, { expiresSec: JOIN_SECS }),
     };
     return ticket;
   }

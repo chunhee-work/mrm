@@ -209,7 +209,7 @@ test("browser: a part that drops is sent again on its own; the parts are joined 
   const origSetTimeout = globalThis.setTimeout;
   globalThis.setTimeout = ((fn: () => void, ms?: number) => origSetTimeout(fn, ms && ms > 10 ? 1 : ms)) as typeof setTimeout; // no real 2 s pause
   const ticket = { type: "r2.multipart", parts: ["https://r/k?partNumber=1", "https://r/k?partNumber=2", "https://r/k?partNumber=3"], partSize: 4,
-    complete: "https://r/k?uploadId=U", abort: "https://r/k?uploadId=U&x=abort", blobUrl: "https://r/k", pathname: "k" };
+    complete: "https://r/k?uploadId=U", abort: "https://r/k?uploadId=U&x=abort", check: "https://r/k?check", blobUrl: "https://r/k", pathname: "k" };
   globalThis.fetch = (async () => new Response(JSON.stringify(ticket))) as typeof fetch;
   let retries = 0;
   try {
