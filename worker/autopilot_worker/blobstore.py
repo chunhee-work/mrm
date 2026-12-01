@@ -11,7 +11,7 @@ import re
 import shutil
 import time
 from dataclasses import dataclass, field
-from urllib.parse import quote, unquote, urlparse
+from urllib.parse import quote, unquote, urlsplit
 
 
 # ---- Cloudflare R2 (same scheme as web/src/lib/store/sigv4.ts) ----
@@ -76,7 +76,7 @@ def key_of(url_or_path: str, r2: R2) -> str:
     if not url_or_path:
         raise ValueError("blob")
     if url_or_path[:8].lower() == "https://":
-        parts = urlparse(url_or_path)
+        parts = urlsplit(url_or_path)
         host = (parts.hostname or "").lower()  # the website keeps the URL as sent; its check lowercases the host too
         if parts.port or (host != r2.host and not host.endswith(".blob.vercel-storage.com")):
             raise ValueError("blob host")
@@ -97,7 +97,7 @@ def private_url(url_or_path: str, token: str) -> str:
     if not url_or_path or not token:
         raise ValueError("blob")
     if url_or_path[:8].lower() == "https://":
-        parts = urlparse(url_or_path)
+        parts = urlsplit(url_or_path)
         if parts.netloc.endswith(".r2.cloudflarestorage.com"):
             raise ValueError("an R2 file, but R2_ACCOUNT_ID/R2_ACCESS_KEY_ID/R2_SECRET_ACCESS_KEY/R2_BUCKET are not all set on this worker")
         if not parts.netloc.endswith(".blob.vercel-storage.com"):
@@ -116,7 +116,7 @@ def blob_requests(url_or_path: str, store, vercel_token: str = "") -> list[tuple
     """Where to read one file, in order: R2, then (while the Vercel token is still set and the file is an old Vercel one or a
     bare pathname) Vercel Blob, for files not copied to R2 yet. The website reads the same way (web/src/lib/store/index.ts)."""
     out = [blob_request(url_or_path, store)]
-    if isinstance(store, R2) and vercel_token and (url_or_path[:8].lower() != "https://" or (urlparse(url_or_path).hostname or "").endswith(".blob.vercel-storage.com")):
+    if isinstance(store, R2) and vercel_token and (url_or_path[:8].lower() != "https://" or (urlsplit(url_or_path).hostname or "").endswith(".blob.vercel-storage.com")):
         try:
             out.append(blob_request(url_or_path, vercel_token))
         except ValueError:
@@ -328,16 +328,14 @@ def blob_delete(token, pathname: str, *, opener=None, vercel_token: str = "") ->
         req = urllib.request.Request(presign(token, "DELETE", key_of(pathname, token)), method="DELETE")
         with (opener or urllib.request.urlopen)(req, timeout=30) as r:
             r.read()
-        if vercel_token and (pathname[:8].lower() != "https://" or (urlparse(pathname).hostname or "").endswith(".blob.vercel-storage.com")):  # the old copy from before R2 goes too (as the website does)
+        if vercel_token and (pathname[:8].lower() != "https://" or (urlsplit(pathname).hostname or "").endswith(".blob.vercel-storage.com")):  # the old copy from before R2 goes too (as the website does)
             import urllib.error
 
             try:
                 blob_delete(vercel_token, pathname, opener=opener)
-            except urllib.error.HTTPError as e:
-                if e.code not in (403, 404):  # a locked old store or nothing there: nothing left to delete
-                    raise
-            except (ValueError, OSError) as e:  # best effort only: the R2 copy is gone, the old store may be down or retired
-                print("old Vercel copy not deleted:", type(e).__name__, flush=True)
+            except (ValueError, OSError) as e:  # best effort only: the R2 copy is gone, the old store may be locked, down or retired
+                if not (isinstance(e, urllib.error.HTTPError) and e.code in (403, 404)):  # locked or nothing there: nothing to say
+                    print("old Vercel copy not deleted:", type(e).__name__, getattr(e, "code", ""), flush=True)
         return
 
     url, headers, body = delete_request(pathname, token)

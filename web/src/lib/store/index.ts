@@ -18,7 +18,7 @@ export const usingR2 = () => r2Config() !== null;
  * does not have is looked for there too, as long as the Vercel token is still set. A locked store, a revoked token or a missing
  * file there counts as "not found"; a time-out or a fault is thrown.
  */
-const vercelToo = () => !!process.env.BLOB_READ_WRITE_TOKEN;
+const vercelToo = () => !!process.env.BLOB_READ_WRITE_TOKEN?.trim();
 /** A bare pathname or a Vercel URL can have an old copy in Vercel; an R2 URL never does. */
 const mayBeInVercel = (u: string) => !/^https?:/i.test(u) || /^https:\/\/[^/]+\.blob\.vercel-storage\.com\//i.test(u);
 /** Only "not there" (or the locked old store) means not found; a time-out or a fault is thrown, so callers can try again. */

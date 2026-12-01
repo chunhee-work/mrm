@@ -126,3 +126,21 @@ def test_delete_also_removes_the_old_vercel_copy_and_a_locked_store_is_fine():
 
     blob_delete(r, "org1/c1/shots/a.jpg", opener=op, vercel_token="vercel_blob_rw_store1_secret")
     assert seen[0].startswith(f"https://{r.host}/") and "vercel.com/api/blob/delete" in seen[1]
+
+
+def test_a_vercel_error_on_the_old_copy_never_fails_the_delete():
+    import urllib.error
+
+    r = r2_from_env(ENV)
+
+    def op(req, timeout):
+        if "vercel.com" in req.full_url:
+            raise urllib.error.HTTPError(req.full_url, 502, "bad gateway", {}, None)
+        return Resp()
+
+    blob_delete(r, "org1/c1/shots/a.jpg", opener=op, vercel_token="vercel_blob_rw_store1_secret")  # does not raise
+
+
+def test_a_semicolon_in_the_name_stays_in_the_key_as_on_the_website():
+    r = r2_from_env(ENV)
+    assert key_of("https://abc.private.blob.vercel-storage.com/org1/c1/IMG;1.jpg", r) == "org1/c1/IMG;1.jpg"

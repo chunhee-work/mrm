@@ -88,8 +88,10 @@ export async function POST(req: Request) {
     // the folder as stored (escaped, either store's way) and as typed; LIKE wildcards in it are escaped
     // (and the URL exactly as sent, whatever escaping it uses: the check the route always made)
     const forms = [...new Set([`/${seg[1]}/${seg[2]}/`, `/${seg[1]}/${s3Escape(seg[2])}/`, `/${seg[1]}/${encodeURIComponent(seg[2])}/`, `/${seg[1]}/${encodeURI(seg[2])}/`])];
+    const esc = (f: string) => f.replace(/[\\%_]/g, (c) => `\\${c}`);
+    // a row stored as a bare path (no host, no leading slash) starts with the folder
     const near = await db.select({ blobUrl: schema.caseFiles.blobUrl }).from(schema.caseFiles)
-      .where(or(eq(schema.caseFiles.blobUrl, url), ...forms.map((f) => like(schema.caseFiles.blobUrl, `%${f.replace(/[\\%_]/g, (c) => `\\${c}`)}%`))));
+      .where(or(eq(schema.caseFiles.blobUrl, url), ...forms.map((f) => like(schema.caseFiles.blobUrl, `%${esc(f)}%`)), ...forms.map((f) => like(schema.caseFiles.blobUrl, `${esc(f.slice(1))}%`))));
     if (near.some((f) => { if (f.blobUrl === url) return true; try { return keyOf(f.blobUrl) === key; } catch { return false; } }))
       return NextResponse.json({ error: "prefix" }, { status: 400 });
   } catch (e) { // not yet known to be the caller's own upload, so it is not deleted

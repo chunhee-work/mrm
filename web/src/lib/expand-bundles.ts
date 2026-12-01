@@ -6,12 +6,6 @@ import { MAX_BLOB_PATH, unzipBundle } from "@/lib/unzip-bundle";
 import { runPool } from "@/lib/pool";
 
 /**
- * A `bundle_zip` case file is opened on the server: its PDFs and photos are stored as ordinary case files
- * (kind pdf / photo) so the reader and the photo desk see them. Safe to repeat: a zip that was already opened is skipped.
- * Throws a plain Error with a short reason when the zip is corrupt, empty or too large (the case then shows Failed).
- * Returns how many files were added.
- */
-/**
  * The stored path, with the file name cut (its ending kept) so the whole path stays under 1000 UTF-8 bytes (R2 allows 1024) and
  * MAX_BLOB_PATH characters (Vercel Blob). `taken` holds the paths already used for this zip: a cut name that meets one gets
  * `-2`, `-3`, ... before its ending, inside the same limits, so two files never share one stored path.
@@ -29,6 +23,12 @@ export function fitPath(folder: string, name: string, taken: Set<string> = new S
   }
 }
 
+/**
+ * A `bundle_zip` case file is opened on the server: its PDFs and photos are stored as ordinary case files
+ * (kind pdf / photo) so the reader and the photo desk see them. Safe to repeat: a zip that was already opened is skipped.
+ * Throws a plain Error with a short reason when the zip is corrupt, empty or too large (the case then shows Failed).
+ * Returns how many files were added.
+ */
 export async function expandBundles(caseId: string, orgId: string): Promise<number> {
   const rows = await db.select().from(schema.caseFiles).where(eq(schema.caseFiles.caseId, caseId));
   let added = 0;
