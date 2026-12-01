@@ -5,7 +5,7 @@ import {
   canonName, doneBlock, isPermutation, normalizePick, pathInCase, photoModel, photoPath, sliceCostUsd, sliceMatches,
   statusAfterDone, statusAfterRegister, costCapUsd, NONE, PART_NAMES,
 } from "../src/lib/photos/rules";
-import { altsOf, classifyPaste, counts, donePress, escapeRestores, fileIdentity, fileProblem, moved, uploadRefusal, visible, UndoStack, type Photo } from "../src/lib/photos/desk-rules";
+import { aiProgress, altsOf, classifyPaste, counts, donePress, escapeRestores, fileIdentity, fileProblem, moved, uploadRefusal, visible, UndoStack, type Photo } from "../src/lib/photos/desk-rules";
 import { logLine, safeError } from "../src/lib/photos/log";
 import { assertTextOnly, buildJevRequest, TypeSafeImageError } from "../src/lib/typesafe";
 import { pickContext, SYSTEM } from "../src/lib/photos/name-photos";
@@ -403,4 +403,24 @@ test("R5-B03: every layout puts its page inside PageSlot, never straight into a 
     const src = readFileSync(new URL(`../src/components/${f}`, import.meta.url), "utf8");
     assert.match(src, /<PageSlot>\{children\}<\/PageSlot>/, f);
   }
+});
+
+test("AI progress: busy while a photo waits for its name, Done waits; finished or 完成 pressed = not busy", () => {
+  const wait = photo({ state: "pending", modelName: null });
+  const run = photo({ state: "running", modelName: null });
+  const named = photo({ state: "named", modelName: "Bonnet" });
+  assert.deepEqual(aiProgress([named, wait, run, named], false), { running: true, busy: true, named: 2, total: 4, pct: 50 });
+  assert.deepEqual(aiProgress([named, named], false), { running: false, busy: false, named: 2, total: 2, pct: 100 });
+  // a photo the model could not name is not counted as named
+  assert.equal(aiProgress([named, photo({ state: "failed", modelName: null }), wait], false).named, 1);
+  // a name typed by hand while the model still runs counts as named
+  assert.equal(aiProgress([photo({ state: "running", modelName: null, finalName: "Door" })], false).busy, false);
+  // 完成 pressed: Done does not wait, the progress still shows while a photo is being named again
+  assert.equal(aiProgress([wait], true).busy, false);
+  assert.equal(aiProgress([wait], true).running, true);
+  assert.deepEqual(aiProgress([], false), { running: false, busy: false, named: 0, total: 0, pct: 0 });
+});
+
+test("AI progress words exist in every language", () => {
+  for (const k of ["ai.bigTitle", "ai.cardNaming"]) for (const d of Object.values(PHOTO_DICTS)) assert.ok(d[k], k);
 });

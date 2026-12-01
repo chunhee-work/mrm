@@ -2,9 +2,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "@/components/lang-provider";
 import CaseSteps from "@/components/app/case-steps";
-import { Chevron, Plus, Tick, UploadArt } from "@/components/app/marks";
+import { Chevron, Plus, Tick, UploadArt, Working } from "@/components/app/marks";
 import {
-  classifyPaste, counts, donePress, escapeRestores, isEnterPair, moved, nextUnnamed, shownName, visible, UndoStack,
+  aiProgress, classifyPaste, counts, donePress, escapeRestores, isEnterPair, moved, nextUnnamed, shownName, visible, UndoStack,
   type CaseState, type Extra, type Filter, type Photo,
 } from "@/lib/photos/desk-rules";
 import { canonName, inList, MAX_EXTRAS, PART_NAMES } from "@/lib/photos/rules";
@@ -889,6 +889,11 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   const n = useMemo(() => (st ? counts(st.photos) : null), [st]);
   // what the header shows: once 完成 was pressed nothing is left to confirm (R3-B01)
   const nUi = n && st?.done ? { ...n, confirm: 0 } : n;
+  // the AI is still naming photos of this case (owner 2026-12-01, version B): no name boxes and no Done yet, only how far the
+  // naming is, with the photos small; the list and Done come when it has finished (a still grey bar in every name box, with
+  // Done black, looked broken, and the old thin progress line scrolled away under the head)
+  const ai = useMemo(() => (st ? aiProgress(st.photos, st.done) : null), [st]);
+  const aiBusy = !!ai?.busy;
   useEffect(() => {
     const strip = tabStrip.current;
     const el = strip?.querySelector<HTMLElement>('[aria-current="true"]');
@@ -912,7 +917,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   const prev = <button type="button" className={stepBtn} aria-label={t("prevCase")} disabled={tabIndex <= 0} onClick={() => goCase(-1)}><Chevron className="rotate-90" /></button>;
   const next = <button type="button" className={stepBtn} aria-label={t("nextCase")} disabled={tabIndex < 0 || tabIndex >= tabs.length - 1} onClick={() => goCase(1)}><Chevron className="-rotate-90" /></button>;
   const doneCount = tabs.filter((x) => x.done).length;
-  const doneBtn = (
+  const doneBtn = aiBusy || !st ? null : (
     <button
       type="button" data-testid="done-btn" disabled={!st} onClick={() => void pressDone()} aria-pressed={!!st?.done}
       title={st?.done ? t("doneUndo") : blocked ?? t("doneHint")}
@@ -1046,7 +1051,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
       // embedded: photos dropped on the desk are added to this case (the page's own drop, which starts a new case, is off meanwhile)
       onDragOver={embedded ? (e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } } : undefined}
       onDrop={embedded ? (e) => { const f = Array.from(e.dataTransfer.files); if (f.length) { e.preventDefault(); void onFiles(f); } } : undefined}
-      className={embedded ? "flex flex-col [&_.wrap]:!max-w-none [&_.wrap]:!px-3 sm:[&_.wrap]:!px-4" : "app-fill flex flex-col"} data-embedded={embedded || undefined}>
+      className={embedded ? `flex flex-col ${aiBusy ? "h-full" : ""} [&_.wrap]:!max-w-none [&_.wrap]:!px-3 sm:[&_.wrap]:!px-4` : "app-fill flex flex-col"} data-embedded={embedded || undefined}>
       {head}
       <div className="shrink-0">
         {signedOut && (
@@ -1058,22 +1063,10 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
             </span>
           </div>
         )}
-        {/* what is going on: only the naming progress. A failed call is tried again quietly; a photo left without a name asks for one on its own card */}
-        {st && n && n.naming > 0 && (
-          <div className="wrap pb-2.5 max-sm:px-3 max-sm:pb-1" role="status" data-testid="naming-line">
-            <div className="flex items-center gap-3">
-              <span className="shrink-0 font-mono text-[12.5px] text-ice">{t("naming", { n: n.naming })}</span>
-              <span className="h-[3px] min-w-0 flex-1 overflow-hidden rounded-full bg-hairsoft" aria-hidden="true">
-                <span className="block h-full rounded-full bg-ice transition-[width] duration-500" style={{ width: `${Math.round(((n.total - n.naming) / Math.max(1, n.total)) * 100)}%` }} />
-              </span>
-              <span className="num shrink-0 font-mono text-[12.5px] text-mute">{n.total - n.naming}/{n.total}</span>
-            </div>
-          </div>
-        )}
       </div>
 
       {/* the photos: on its own page this frame scrolls and the page does not; in a line of the first page the page scrolls */}
-      <div ref={frame} className={`border-t border-hair ${embedded ? "" : "app-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain"}`} tabIndex={-1} data-testid="desk-frame">
+      <div ref={frame} className={`border-t border-hair ${embedded ? (aiBusy ? "flex min-h-0 flex-1 flex-col overflow-hidden" : "") : "app-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain"}`} tabIndex={-1} data-testid="desk-frame">
         {loadFailed && !st ? (
           <div className="wrap flex flex-col items-center gap-4 py-16 text-center">
             <p className="text-[15px] text-fg">{t("loadFailed")}</p>
@@ -1096,6 +1089,30 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
             <button type="button" disabled={!!up} onClick={() => fileInput.current?.click()} className="btn-primary mt-6">
               <Plus />{up ? t("uploading", { done: up.done, total: up.total }) : t("addPhotos")}
             </button>
+          </div>
+        ) : aiBusy && ai ? (
+          // one screen, nothing below it to scroll to (owner 2026-12-01): the ring and title in the middle, many photos scroll in their own box
+          <div role="status" className="wrap flex min-h-0 flex-1 flex-col items-center justify-center px-4 py-8 text-center" data-testid="ai-naming">
+            <span className="relative grid h-[120px] w-[120px] shrink-0 place-items-center" aria-hidden="true">
+              {/* nothing named yet: a short arc goes round, so the page never looks stopped */}
+              <svg viewBox="0 0 120 120" className={`absolute inset-0 ${ai.named ? "-rotate-90" : "case-spin"}`}>
+                <circle cx="60" cy="60" r="52" fill="none" strokeWidth="8" stroke="currentColor" className="text-hair" />
+                <circle cx="60" cy="60" r="52" fill="none" strokeWidth="8" strokeLinecap="round" stroke="currentColor" className="text-ice transition-[stroke-dashoffset] duration-500" strokeDasharray={326.7} strokeDashoffset={326.7 * (1 - (ai.named ? ai.pct : 15) / 100)} />
+              </svg>
+              <span className="num font-mono text-[22px] font-semibold text-fg">{ai.named}/{ai.total}</span>
+            </span>
+            <h2 className="mt-5 text-[20px] font-semibold tracking-tight text-fg">{t("ai.bigTitle", { n: ai.total })}</h2>
+            <div className="app-scroll mt-7 min-h-0 w-full max-w-[640px] shrink overflow-y-auto overscroll-contain" aria-hidden="true" data-testid="ai-thumbs">
+            <div className="grid grid-cols-6 gap-1.5 sm:grid-cols-8">
+              {st.photos.map((p) => (
+                <div key={p.id} className={`relative aspect-square overflow-hidden rounded-[8px] bg-panel2 ${shownName(p) ? "" : "opacity-40 motion-safe:animate-pulse"}`} data-named={shownName(p) ? "1" : undefined}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={img(p.id)} alt="" className="h-full w-full object-cover" />
+                  {shownName(p) && <span className="absolute bottom-1 right-1 grid h-4 w-4 place-items-center rounded-full bg-go text-white"><Tick className="h-2.5 w-2.5" /></span>}
+                </div>
+              ))}
+            </div>
+            </div>
           </div>
         ) : list.length === 0 ? (
           <div className="wrap flex flex-col items-center gap-3 py-16 text-center">
