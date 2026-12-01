@@ -485,7 +485,8 @@ class PgRepo:
             ))
         for step in outcome.enqueue:
             # the photo model: one queued per case, and never while the user's "Name with Claude instead" stands (web chooseClaude)
-            pm = " AND (photos_claude_at IS NULL OR NOT EXISTS (SELECT 1 FROM organizations o WHERE o.id = cases.org_id AND o.photo_fallback = 'ask')) AND NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = cases.id AND step = 'photo_model' AND state = 'queued')" if step == "photo_model" else ""
+            pm = " AND (coalesce(car_model, '') NOT IN ('', 'OTHER') OR coalesce(case_data->'client_vehicle'->>'model', '') <> '')" \
+                " AND (photos_claude_at IS NULL OR NOT EXISTS (SELECT 1 FROM organizations o WHERE o.id = cases.org_id AND o.photo_fallback = 'ask')) AND NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = cases.id AND step = 'photo_model' AND state = 'queued')" if step == "photo_model" else ""
             st.append((
                 "INSERT INTO jobs (case_id, step, state) SELECT %s, %s, 'queued' WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + pm + ")",
                 (job["case_id"], step, job["case_id"]) + final_args,
