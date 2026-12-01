@@ -36,6 +36,7 @@ const TAIL = 9; // characters of a long file name that always stay visible (the 
  */
 export type Embed = { initial: File[] | "lost"; more?: { n: number; files: File[] }; dragOff?: boolean; onEnded?: () => void; onMade: (id: string | null) => void; onClose: () => void; onBusy?: (busy: boolean) => void };
 
+const WIDE = "(min-width: 1280px)";
 export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: string; workshops?: WorkshopOpt[]; embed?: Embed }) {
   const router = useRouter();
   // Owner 2026-12-01: with two or more workshops the workshop is picked and confirmed here, on the first upload: nothing is
@@ -45,9 +46,10 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
   // owner 2026-12-01 ("this UI is massive", then "image 1 & 2, 3 of them 1 line together, and image 3 is their own"): on the
   // first page the box is as wide as the case list and, on a wide screen, the place to add files has its own row and the
   // files, the workshop and the button share one line under it. A phone (and /cases/new) keeps one column.
-  const [lgUp, setLgUp] = useState(false);
+  // from 1280 px: below that (sidebar open) the three columns leave the file list too narrow
+  const [lgUp, setLgUp] = useState(() => typeof window !== "undefined" && window.matchMedia(WIDE).matches);
   useEffect(() => {
-    const q = window.matchMedia("(min-width: 1024px)"); const on = () => setLgUp(q.matches);
+    const q = window.matchMedia(WIDE); const on = () => setLgUp(q.matches);
     on(); q.addEventListener("change", on); return () => q.removeEventListener("change", on);
   }, []);
   const wide = !!embed && lgUp;
@@ -59,6 +61,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
   const wsGone = () => { wsPicked.current = false; setWs(null); setMsg(t("new.pickWs")); router.refresh(); setStep(-1); setBusy(false); };
   const wsBody = () => { wsLock.current = true; return askWs && wsNow.current ? { workshop: wsNow.current, workshopConfirmed: true } : {}; };
   const { t } = useT();
+  const pickWsText = useRef(""); pickWsText.current = t("new.pickWs");
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   // the first page refreshes its data while the box is open: when the account gains a second workshop (or loses the one
@@ -67,8 +70,8 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
   useEffect(() => {
     if (busy) return;
     if (askWs) setWs((v) => (wsPicked.current && v != null && workshops.some((w) => w.slot === v) ? v : null));
-    else { wsPicked.current = false; setWs(1); setMsg((m) => (m === t("new.pickWs") ? "" : m)); }
-  }, [askWs, workshops, busy, t]);
+    else { wsPicked.current = false; setWs(1); setMsg((m) => (m === pickWsText.current ? "" : m)); }
+  }, [askWs, workshops, busy]);
   const [step, setStep] = useState(-1); // index of the file being uploaded; files.length = all up, creating the case
   const [msg, setMsg] = useState("");
   const [failed, setFailed] = useState<string | null>(null);
@@ -474,7 +477,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
           <div className="field min-w-0 grid-cols-[minmax(0,1fr)]">{dropBlock}{progress}</div>
           {/* row 3 (owner 2026-12-01: "3 of them 1 line together"): the files, the workshop and the button on one line */}
           {(n > 0 || askWs) && (
-            <div className={`grid items-center gap-6 ${askWs ? "grid-cols-[minmax(0,1fr)_minmax(0,340px)_auto]" : "grid-cols-[minmax(0,1fr)_auto]"}`}>
+            <div className={`grid items-center gap-6 ${askWs ? "grid-cols-[minmax(0,1fr)_minmax(0,300px)_auto]" : "grid-cols-[minmax(0,1fr)_auto]"}`}>
               <div className="min-w-0">{fileList}</div>
               {askWs && <div className="field min-w-0"><span className="label">{t("pf.caseWs")}</span>{wsPick}</div>}
               {n > 0 && submitBtn}
@@ -496,9 +499,9 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
         )}
         {(n > 0 || msg) && (
           <div className={`border-t border-hair px-5 py-5 sm:px-8 ${wide && !msg ? "hidden" : ""}`}>
-            {msg && <p role="alert" className="field-error mb-4">{msg}</p>}
-            {n > 0 && (
-              <div className={`flex justify-end ${wide ? "hidden" : ""}`}>{submitBtn}</div>
+            {msg && <p role="alert" className={`field-error ${n > 0 && !wide ? "mb-4" : ""}`}>{msg}</p>}
+            {n > 0 && !wide && (
+              <div className="flex justify-end">{submitBtn}</div>
             )}
           </div>
         )}

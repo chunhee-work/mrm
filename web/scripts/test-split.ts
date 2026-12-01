@@ -67,7 +67,7 @@ const stubs: Record<string, unknown> = {
   "@/lib/scan-case": { scanCase: async () => ({ ok: true, missing: [], claimed: true }) },
   "@/lib/session": { getUserOrNull: async () => ({ user: { id: "u1" }, orgId: ORG }) },
   "@/lib/ext/worker-store": { profileBlocks: async () => false },
-  "@/lib/ext/workshops": { slotToStore: async () => slot, newCaseWorkshop: async (_org: string, asked: number | undefined, c: boolean | undefined) => (asked !== undefined && asked !== 1 && asked !== slot ? "unknown" : slot ? { slot, confirmedAt: c ? new Date() : null, name: c ? "Extreme" : "" } : null) },
+  "@/lib/ext/workshops": { slotToStore: async () => slot, newCaseWorkshop: async (_org: string, asked: number | undefined, c: boolean | undefined) => (asked === undefined || (asked === 1 && !c) ? null : asked !== slot ? "unknown" : { slot, confirmedAt: c ? new Date() : null, name: c ? "Extreme" : "" }) },
 };
 const origLoad = (Module as any)._load;
 (Module as any)._load = function (request: string, ...rest: unknown[]) {
@@ -139,7 +139,7 @@ async function main() {
     }],
     ["workshop 2 chosen: each case gets its workshop row", async () => {
       await reset(); await fund(5); slot = 2;
-      const { status, j } = await call(upload(TWO));
+      const { status, j } = await call(upload(TWO, { workshop: 2 }));
       assert.equal(status, 200);
       const ws = await db.select().from(schema.merimenCaseWorkshop);
       assert.deepEqual(ws.map((w) => [w.caseId, w.slot]).sort(), j.ids.map((id: string) => [id, 2]).sort());
@@ -182,7 +182,7 @@ async function main() {
     ["a storage failure on the second car rolls back the first: no case, no charge, no stored file, lock released", async () => {
       await reset(); await fund(5); slot = 2;
       failPutAt = 3; // DCD4004 stores 2 files, then NCH5773's first store fails
-      const { status, j } = await call(upload(TWO));
+      const { status, j } = await call(upload(TWO, { workshop: 2 }));
       assert.equal(status, 500); assert.equal(j.kept, 0);
       assert.equal((await cases()).length, 0); assert.equal(await bal(), 5000);
       assert.equal(await children(), 0); // the deleted case took its file rows, job, event and workshop row with it
@@ -292,7 +292,7 @@ async function main() {
     }],
     ["U6 new case: the case, its files, job and activity line are written, one credit is taken, the read is started", async () => {
       await reset(); await fund(2); slot = 2;
-      const { status, j } = await create(newBody());
+      const { status, j } = await create({ ...newBody(), workshop: 2 });
       assert.equal(status, 200);
       const [c] = await cases();
       assert.equal(c.id, j.id); assert.equal(c.status, "uploaded");
