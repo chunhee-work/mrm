@@ -34,7 +34,7 @@ export async function queuePhotoModel(caseId: string): Promise<boolean> {
 
 /**
  * The Retry button: the photos a naming call gave up on (and any left "running" by a call that never came back) wait again, and the
- * model is queued again. A queued job that already waits gets a fresh clock, so the case shows "naming" again for the next 15 min.
+ * model is queued again. A queued job that already waits keeps its place and its age (Phase A's 15-minute rule is not restarted); the case can be told again.
  */
 export async function retryPhotoModel(caseId: string): Promise<boolean> {
   await db.execute(sql`
@@ -46,7 +46,7 @@ export async function retryPhotoModel(caseId: string): Promise<boolean> {
     UPDATE cases SET photos_claude_at = NULL
     WHERE id = ${caseId} AND EXISTS (SELECT 1 FROM case_photos WHERE case_id = ${caseId} AND final_name IS NULL AND name_state IN ('pending', 'running', 'failed'))`);
   const again = await db.execute(sql`
-    UPDATE jobs SET created_at = now(), noted_at = NULL WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued' RETURNING id`);
+    UPDATE jobs SET noted_at = NULL WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued' RETURNING id`);
   return rowsOf(again).length > 0 || queuePhotoModel(caseId);
 }
 

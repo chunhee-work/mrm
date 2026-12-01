@@ -426,19 +426,22 @@ def handle_job(job: dict, case: dict, photos: list[dict], *, gate: str, session:
         try:
             rows = namer(photos, case_vehicle(case))
         except ModelError as e:
-            return Outcome("failed", photo_fail=f"worker: {str(e)[:160]}", event="Photo model failed")
+            waits = any(p.get("waiting", True) and not p.get("by_hand") for p in photos) or not photos
+            return Outcome("failed", photo_fail=f"worker: {str(e)[:160]}", event="Photo model failed" if waits else "Photo model failed, names kept")
         rev = next((str(r.get("model_rev")) for r in rows if r.get("model_rev")), "unknown")
         if not rows:  # every photo already has this model's name
             return Outcome("done", photo_rows=rows, event="")
         # judged on the photos whose shown name is the model's (not the adjuster's: those only get the model's name as "Was")
         by_hand = {p.get("id") for p in photos if p.get("by_hand")}
+        had_name = {p.get("id") for p in photos if not p.get("waiting", True)}  # Claude's name already (or the adjuster's)
         mine = [r for r in rows if r.get("id") not in by_hand]
         if not mine:  # only photos the adjuster named by hand: nothing to report
             return Outcome("done", photo_rows=rows, event="")
+        waiting = [r for r in mine if r.get("id") not in had_name]
+        # judged on the photos that wait for a name when there are any: none came back for them = the model did not run (Retry, email)
+        if waiting and not any(not r.get("failed") for r in waiting):
+            return Outcome("failed", photo_rows=rows, event="Photo model failed")
         if not any(not r.get("failed") for r in mine):
-            named = {p.get("id") for p in photos if not p.get("waiting", True)}  # already had a name (Claude's)
-            if any(r.get("id") not in named for r in mine):  # photos wait and none came back: the model did not run (Retry, owner email)
-                return Outcome("failed", photo_rows=rows, event="Photo model failed")
             # every photo already had a name (Claude's): the model could not replace them, and those names stay (no Retry to press)
             return Outcome("failed", photo_rows=rows, event="Photo model failed, names kept")
         return Outcome("done", photo_rows=rows, event=f"Photos named by the on-site model (rev {rev[:12]})")
