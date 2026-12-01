@@ -960,12 +960,19 @@ def main() -> None:
         """A case PDF as bytes, in memory only (the Jev page check never writes a page or a PDF to disk)."""
         if not cfg.store or not url:
             return None
-        from .blobstore import blob_request
+        from .blobstore import blob_requests
+        import urllib.error
         import urllib.request
 
-        req_url, headers = blob_request(url, cfg.store)
-        with urllib.request.urlopen(urllib.request.Request(req_url, headers=headers), timeout=60) as r:  # noqa: S310
-            return r.read(jev_pages.MAX_PDF_BYTES + 1)
+        tries = blob_requests(url, cfg.store, cfg.blob_token)  # R2, then Vercel for a file not copied yet
+        for i, (req_url, headers) in enumerate(tries):
+            try:
+                with urllib.request.urlopen(urllib.request.Request(req_url, headers=headers), timeout=60) as r:  # noqa: S310
+                    return r.read(jev_pages.MAX_PDF_BYTES + 1)
+            except urllib.error.HTTPError as e:
+                if e.code != 404 or i == len(tries) - 1:
+                    raise
+        return None
 
     driver.fetch_bytes = fetch_bytes  # the report's colour read fetches one photo the same way (in memory only)
     side_check = None

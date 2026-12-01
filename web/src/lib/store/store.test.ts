@@ -128,3 +128,13 @@ test("del checks every key first: one bad URL deletes nothing", withR2(async (ca
   await assert.rejects(del(["org1/a.jpg", "https://evil.example/org1/b.jpg"]));
   assert.equal(calls.length, 0);
 }, () => new Response(null, { status: 204 })));
+
+test("while the Vercel token is set: a missing R2 URL is just missing, listing ends with Vercel's pages", withR2(async () => {
+  process.env.BLOB_READ_WRITE_TOKEN = "vercel_blob_rw_store1_x";
+  try {
+    assert.equal(await get(`https://${HOST}/org1/c1/gone.pdf`, { access: "private" }), null); // never asked of Vercel
+    const p1 = await list({ prefix: "org1/c1/" });
+    assert.equal(p1.hasMore, true);
+    assert.equal(p1.cursor, "v:");
+  } finally { delete process.env.BLOB_READ_WRITE_TOKEN; }
+}, (_m, u) => u.pathname === "/" ? new Response("<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>") : new Response(null, { status: 404 })));

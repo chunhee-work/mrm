@@ -95,7 +95,7 @@ def private_url(url_or_path: str, token: str) -> str:
     """Full private URL, or a pathname plus the store id inside a Vercel blob token. The token secret is not part of the URL."""
     if not url_or_path or not token:
         raise ValueError("blob")
-    if url_or_path.startswith("https://"):
+    if url_or_path[:8].lower() == "https://":
         parts = urlparse(url_or_path)
         if parts.netloc.endswith(".r2.cloudflarestorage.com"):
             raise ValueError("an R2 file, but R2_ACCOUNT_ID/R2_ACCESS_KEY_ID/R2_SECRET_ACCESS_KEY/R2_BUCKET are not all set on this worker")
@@ -115,7 +115,7 @@ def blob_requests(url_or_path: str, store, vercel_token: str = "") -> list[tuple
     """Where to read one file, in order: R2, then (while the Vercel token is still set and the file is an old Vercel one or a
     bare pathname) Vercel Blob, for files not copied to R2 yet. The website reads the same way (web/src/lib/store/index.ts)."""
     out = [blob_request(url_or_path, store)]
-    if isinstance(store, R2) and vercel_token and (not url_or_path.startswith("https://") or ".blob.vercel-storage.com" in urlparse(url_or_path).netloc):
+    if isinstance(store, R2) and vercel_token and (url_or_path[:8].lower() != "https://" or ".blob.vercel-storage.com" in urlparse(url_or_path).netloc):
         try:
             out.append(blob_request(url_or_path, vercel_token))
         except ValueError:
@@ -216,8 +216,8 @@ def fetch_private(target: str, req_url: str, headers: dict, *, opener=None, time
             write_private(target, within(once, deadline if deadline is not None else timeout * 3))
             return target
         except OSError as e:  # URLError, a time-out, a reset connection and a hung read (TimeoutError) are all OSError
-            if getattr(e, "code", None) is not None and 400 <= e.code < 500:
-                raise  # an HTTP "no" (404, 403) answers the same next time: not tried again
+            if getattr(e, "code", None) is not None and 400 <= e.code < 500 and e.code not in (408, 429):
+                raise  # an HTTP "no" (404, 403) answers the same next time: not tried again (a time-out or "slow down" is)
             if wait is None:
                 raise
             sleep(wait)

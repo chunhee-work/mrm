@@ -18,6 +18,8 @@ export const usingR2 = () => r2Config() !== null;
  * does not have is looked for there too, as long as the Vercel token is still set. Any failure there counts as "not found".
  */
 const vercelToo = () => !!process.env.BLOB_READ_WRITE_TOKEN;
+/** A bare pathname or a Vercel URL can have an old copy in Vercel; an R2 URL never does. */
+const mayBeInVercel = (u: string) => !/^https?:/i.test(u) || /^https:\/\/[^/]+\.blob\.vercel-storage\.com\//i.test(u);
 /** Only "not there" (or the locked old store) means not found; a time-out or a fault is thrown, so callers can try again. */
 const notFound = <T>(v: T) => (e: unknown): T => {
   if (e instanceof BlobNotFoundError || e instanceof vercel.BlobStoreSuspendedError || e instanceof vercel.BlobStoreNotFoundError) return v;
@@ -29,7 +31,7 @@ export async function get(urlOrPath: string, opts: { access: "private"; abortSig
   if (!r) return vercel.get(urlOrPath, opts);
   const key = keyOf(urlOrPath);
   const o = await r2Get(r, key, opts.abortSignal);
-  if (!o) return vercelToo() ? vercel.get(urlOrPath, opts).catch(notFound(null)) : null;
+  if (!o) return vercelToo() && mayBeInVercel(urlOrPath) ? vercel.get(urlOrPath, opts).catch(notFound(null)) : null;
   return { statusCode: 200 as const, stream: o.stream, blob: { contentType: o.contentType, size: o.size, pathname: key, url: urlOf(r, key) } };
 }
 
@@ -38,7 +40,7 @@ export async function head(urlOrPath: string, opts: { abortSignal?: AbortSignal 
   if (!r) return vercel.head(urlOrPath, opts);
   const o = await r2Head(r, keyOf(urlOrPath), opts.abortSignal);
   if (!o) {
-    const v = vercelToo() ? await vercel.head(urlOrPath, opts).catch(notFound(null)) : null;
+    const v = vercelToo() && mayBeInVercel(urlOrPath) ? await vercel.head(urlOrPath, opts).catch(notFound(null)) : null;
     if (v) return v;
     throw new BlobNotFoundError();
   }
@@ -66,7 +68,7 @@ export async function del(urlOrPaths: string | string[]): Promise<void> {
   for (let i = 0; i < keys.length; i += 16) await Promise.all(keys.slice(i, i + 16).map((k) => r2Delete(r, k)));
   // while old files still sit in Vercel Blob too, their Vercel copy goes as well, by URL or by pathname (best effort: that store
   // may be locked; R2-only URLs are not sent there)
-  const old = all.filter((u) => !/^https?:/i.test(u) || /^https:\/\/[^/]+\.blob\.vercel-storage\.com\//i.test(u));
+  const old = all.filter(mayBeInVercel);
   if (old.length && vercelToo()) await vercel.del(old).catch((e) => console.error("old Vercel copy not deleted:", (e as Error)?.name));
 }
 
@@ -76,6 +78,15 @@ export async function list(opts: { prefix: string; cursor?: string; limit?: numb
     const p = await vercel.list(opts);
     return { blobs: p.blobs.map((b) => ({ pathname: b.pathname, url: b.url })), hasMore: p.hasMore, cursor: p.cursor };
   }
+  // while old files may still sit in Vercel only, the R2 pages are followed by Vercel's (cursor "v:<theirs>"). Callers delete
+  // what they list by pathname-bearing URL: an R2 URL for R2 files, the Vercel URL for Vercel ones, so del() reaches both
+  if (opts.cursor?.startsWith("v:")) {
+    const p = await vercel.list({ prefix: opts.prefix, cursor: opts.cursor.slice(2) || undefined, limit: opts.limit }).catch(notFound(null));
+    if (!p) return { blobs: [], hasMore: false };
+    return { blobs: p.blobs.map((b) => ({ pathname: b.pathname, url: b.url })), hasMore: p.hasMore, cursor: p.hasMore && p.cursor ? `v:${p.cursor}` : undefined };
+  }
   const p = await r2List(r, opts.prefix, opts.cursor, opts.limit ?? 1000);
-  return { blobs: p.keys.map((k) => ({ pathname: k, url: urlOf(r, k) })), hasMore: p.hasMore, cursor: p.cursor };
+  const blobs = p.keys.map((k) => ({ pathname: k, url: urlOf(r, k) }));
+  if (!p.hasMore && vercelToo()) return { blobs, hasMore: true, cursor: "v:" };
+  return { blobs, hasMore: p.hasMore, cursor: p.cursor };
 }
