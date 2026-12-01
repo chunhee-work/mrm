@@ -37,4 +37,6 @@ test("Claude names photos only when asked, allowed and the model is not availabl
   }
   assert.equal(namingOwner({ photoWorker: true, fallback: "ask", state: "naming", askedClaude: true }), "worker");
   assert.equal(namingOwner({ photoWorker: true, fallback: "ask", state: "unavailable", askedClaude: true }), "claude");
+  // after the model's photos are done, the photos Claude failed on still get Claude's second try
+  assert.equal(namingOwner({ photoWorker: true, fallback: "ask", state: "idle", askedClaude: true }), "claude");
 });

@@ -24,18 +24,25 @@ export async function queuePhotoModel(caseId: string): Promise<boolean> {
     INSERT INTO jobs (case_id, step, state)
     SELECT ${caseId}, 'photo_model', 'queued'
     WHERE EXISTS (SELECT 1 FROM cases WHERE id = ${caseId} AND deleted_at IS NULL)
-      AND EXISTS (SELECT 1 FROM case_photos WHERE case_id = ${caseId} AND final_name IS NULL AND name_state IN ('pending', 'failed'))
+      AND EXISTS (SELECT 1 FROM case_photos WHERE case_id = ${caseId} AND final_name IS NULL AND name_state IN ('pending', 'running', 'failed'))
       AND NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued')
     RETURNING id`);
   return rowsOf(r).length > 0;
 }
 
-/** The Retry button: the photos the model gave up on wait again, and the model is queued again. */
+/**
+ * The Retry button: the photos the model gave up on (and any left "running" by a call that never came back) wait again, and the
+ * model is queued again. A queued job that already waits gets a fresh clock, so the case shows "naming" again for the next 15 min.
+ */
 export async function retryPhotoModel(caseId: string): Promise<boolean> {
   await db.execute(sql`
     UPDATE case_photos SET name_state = 'pending', name_error = NULL, claimed_at = NULL
-    WHERE case_id = ${caseId} AND final_name IS NULL AND name_state = 'failed' AND name_error LIKE 'worker:%'`);
-  return queuePhotoModel(caseId);
+    WHERE case_id = ${caseId} AND final_name IS NULL
+      AND ((name_state = 'failed' AND name_error LIKE 'worker:%')
+        OR (name_state = 'running' AND (claimed_at IS NULL OR claimed_at < now() - interval '10 minutes')))`);
+  const again = await db.execute(sql`
+    UPDATE jobs SET created_at = now() WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued' RETURNING id`);
+  return rowsOf(again).length > 0 || queuePhotoModel(caseId);
 }
 
 export type ModelStatus = { state: ModelState; fallback: Fallback; waiting: number };

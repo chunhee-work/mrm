@@ -330,7 +330,8 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
         if (!r.ok || !fresh) { errors = Math.min(errors + 1, 6); await sleep(Math.min(30_000, 4000 * 2 ** (errors - 1))); if (stop) return; continue; }
         errors = 0;
         if (r.body.capped) { setCapped((c) => ({ ...c, [cid]: true })); return; }
-        if (r.body.by === "worker" && r.body.model === "unavailable") await sleep(15_000); // nothing names them now: the case shows Retry
+        // the on-site model names them: ask again in a while (15 s when nothing names them now and the case shows Retry)
+        if (r.body.by === "worker") await sleep(r.body.model === "naming" ? 4000 : 15_000);
         else if (r.body.remaining && !r.body.claimed) await sleep(4000); // another tab, or the on-site model, is naming them
         else if (Number(r.body.failed) > 0 && !r.body.named) await sleep(4000); // the whole slice failed: no paid call straight after it
       }

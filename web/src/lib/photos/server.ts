@@ -485,7 +485,7 @@ export async function claimSlice(caseId: string, limit = SLICE): Promise<Claimed
 export async function writeName(c: Claimed, v: { modelName: string | null; confidence: number | null; alts: string[]; how: string }): Promise<boolean> {
   const r = await db.execute(sql`
     UPDATE case_photos SET name_state = 'named', model_name = ${v.modelName}, confidence = ${v.confidence == null ? null : v.confidence.toFixed(4)},
-      alts = ${JSON.stringify(v.alts)}::jsonb, how = ${v.how}, name_error = NULL, named_at = now(), named_by = 'claude', model_rev = NULL
+      alts = ${JSON.stringify(v.alts)}::jsonb, how = ${v.how}, name_error = NULL, named_at = now(), named_by = ${v.how === "rule" ? "rule" : "claude"}, model_rev = NULL
     WHERE id = ${c.id} AND name_state = 'running' AND claimed_at = ${c.claimedAt}::timestamptz RETURNING id`);
   return rowsOf(r).length > 0;
 }

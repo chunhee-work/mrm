@@ -305,6 +305,9 @@ def test_names_for_photos_writes_only_photos_the_model_has_not_named_and_marks_t
     assert by[1]["model_name"] == "Front View Left" and by[1]["how"] == "rule"
     assert by[3]["how"] == "model" and by[9]["how"] == "model"
     assert all(r["model_rev"] == "a" * 40 for r in rows)
+    # an unsure corner guess is not marked: the desk asks the adjuster to confirm it
+    low = names_for_photos([{"id": 1, "local": "/x/1-1.jpg", "orig_n": 1, "needs": True}], [Prediction("1-1.jpg", "Front View Right", 0.25, (), ())])
+    assert low[0]["how"] == "model"
 
 
 def test_model_revision_reads_the_pinned_commit_or_the_download_metadata(tmp_path):

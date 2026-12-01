@@ -224,14 +224,20 @@ def predict_command(python: str, script: str, images: list[str], *, vehicle: str
     return [python, script, "auto", *images], env
 
 
-def opening_how(name: str | None, orig_n: int | None) -> str:
+# the desk's DINOV2_SURE (web desk-rules.ts): under it a dinov2 name is shown "to confirm"
+SURE = 0.6
+
+
+def opening_how(name: str | None, orig_n: int | None, confidence: float | None = None) -> str:
     """'rule' for an opening shot (corner view, Interior View / Road Tax) among the first photos of the case, as the website marks
     them (web rules.ts normalizePick, playbook/photo-rules.json "opening"). Only a mark: the name stays the model's own; the corner
-    views are never named by their position (owner 2026-12-01: DCD4004 #1 was really Front View Left)."""
+    views are never named by their position (owner 2026-12-01: DCD4004 #1 was really Front View Left). A guess under SURE stays
+    "model", so the desk still asks the adjuster to confirm it (a "rule" photo never goes to "to confirm")."""
     from .photo_rules import rules  # noqa: PLC0415
 
     o = rules()["opening"]
-    if name and name in (*o["corners"], *o["idShots"]) and orig_n is not None and 0 < int(orig_n) <= int(o["window"]):
+    sure = confidence is None or confidence >= SURE
+    if sure and name and name in (*o["corners"], *o["idShots"]) and orig_n is not None and 0 < int(orig_n) <= int(o["window"]):
         return "rule"
     return "model"
 
@@ -273,7 +279,7 @@ def names_for_photos(photos: list[dict], preds: list[Prediction], rev: str = "un
             "model_name": hit.model_name,
             "confidence": None if hit.confidence is None else f"{hit.confidence:.4f}",
             "alts": list(hit.alts),
-            "how": opening_how(hit.model_name, photo.get("orig_n")),
+            "how": opening_how(hit.model_name, photo.get("orig_n"), hit.confidence),
             "model_rev": rev,
             "name_state": "named",
         })

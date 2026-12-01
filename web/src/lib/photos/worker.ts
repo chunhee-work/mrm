@@ -37,6 +37,7 @@ export function modelState(i: { waiting: number; job: ModelJob | null; heartbeat
 /** Who names the waiting photos now. A missing heartbeat alone never hands them to Claude. */
 export function namingOwner(i: { photoWorker: boolean; fallback: Fallback; state: ModelState; askedClaude: boolean }): "worker" | "claude" {
   if (!i.photoWorker) return "claude";
-  if (i.askedClaude && i.fallback === "ask" && i.state === "unavailable") return "claude";
+  // asked, allowed, and the model is not naming: Claude names what waits, and gets its quiet second try on the photos it failed on
+  if (i.askedClaude && i.fallback === "ask" && i.state !== "naming") return "claude";
   return "worker";
 }
