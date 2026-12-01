@@ -336,6 +336,14 @@ def test_phase_a_waits_while_the_cases_photo_model_is_queued_or_running():
                                  photo.format("'Bonnet'", "named", "'dinov2'")])
         r = run([mclaim()], seed=seed)
         assert len(r[0]) == 1 and r[0][0][2] == "phase_a", state
+    # a queued job nothing took for 15 minutes with no photo worker alive: the website says "not available"; Phase A goes on
+    stuck = _merimen_seed(1, ["INSERT INTO jobs (case_id, step, state, created_at) VALUES ('c1', 'photo_model', 'queued', now() - interval '16 minutes')",
+                              photo.format("NULL", "pending", "NULL")])
+    sql_, args_ = to_numbered(CLAIM_SQL, claim_params(True, 1, "w1", photo=False))  # this worker has no photo model
+    r = run([{"sql": sql_, "params": args_}], seed=stuck)
+    assert len(r[0]) == 1 and r[0][0][2] == "phase_a"
+    alive = stuck + ["INSERT INTO worker_runtimes (id, seen_at, photo_model) VALUES ('w9', now(), 'repo')"]
+    assert run([{"sql": sql_, "params": args_}], seed=alive) == [[]]
     for state in ("done", "failed", "cancelled"):
         seed = _merimen_seed(1, [f"INSERT INTO jobs (case_id, step, state) VALUES ('c1', 'photo_model', '{state}')"])
         r = run([mclaim()], seed=seed)

@@ -74,17 +74,20 @@ export async function photoModelStatus(c: CaseLike): Promise<ModelStatus | null>
       (SELECT photo_fallback FROM organizations WHERE id = ${c.orgId}) AS fallback,
       (SELECT extract(epoch from now() - max(seen_at)) * 1000 FROM worker_runtimes WHERE coalesce(photo_model, '') <> '') AS hb,
       j.state AS job_state, extract(epoch from now() - j.created_at) * 1000 AS job_age,
-      (SELECT photos_claude_at IS NOT NULL FROM cases WHERE id = ${c.id}) AS claude
+      (SELECT photos_claude_at IS NOT NULL FROM cases WHERE id = ${c.id}) AS claude,
+      (SELECT photos_done_at IS NOT NULL FROM cases WHERE id = ${c.id}) AS done
     FROM (SELECT 1) one
     LEFT JOIN LATERAL (SELECT state, created_at FROM jobs WHERE case_id = ${c.id} AND step = 'photo_model' ORDER BY id DESC LIMIT 1) j ON true`);
-  const row = rowsOf<{ waiting: number; pending: number; fallback: string | null; hb: number | string | null; job_state: string | null; job_age: number | string | null; claude: boolean | null }>(r)[0];
+  const row = rowsOf<{ waiting: number; pending: number; fallback: string | null; hb: number | string | null; job_state: string | null; job_age: number | string | null; claude: boolean | null; done: boolean | null }>(r)[0];
   if (!row) return null;
-  const waiting = Number(row.waiting ?? 0);
+  // after 完成 (or past Phase B) the names are frozen: nothing is queued or reported for this case any more (as worker followup_steps)
+  const closed = row.done === true || c.status === "checking" || c.status === "done";
+  const waiting = closed ? 0 : Number(row.waiting ?? 0);
   const reading = c.status === "uploaded" || c.status === "reading";
   let job: ModelJob | null = row.job_state ? { state: row.job_state, ageMs: Number(row.job_age ?? 0) } : null;
   // no job yet, or the model finished and photos came after it (their queue call failed): queue it. Not after a failed job (Retry
   // does that), nor once the user chose Claude.
-  const repair = row.claude !== true && ((!job && waiting > 0) || (job?.state === "done" && Number(row.pending ?? 0) > 0));
+  const repair = !closed && row.claude !== true && ((!job && waiting > 0) || (job?.state === "done" && Number(row.pending ?? 0) > 0));
   if (repair && !reading && (await queuePhotoModel(c.id))) job = { state: "queued", ageMs: 0 };
   const hb = row.hb == null ? null : Number(row.hb);
   const state = modelState({ waiting, job, heartbeatAgeMs: hb, reading });
@@ -109,10 +112,13 @@ async function noteUnavailable(c: CaseLike): Promise<void> {
     WITH mine AS (
       UPDATE jobs SET noted_at = now()
       WHERE id = (SELECT id FROM jobs WHERE case_id = ${c.id} AND step = 'photo_model' ORDER BY id DESC LIMIT 1) AND noted_at IS NULL
+      RETURNING id, state),
+    line AS (
+      -- a failed job already has the worker's "Photo model failed" line (the same words on the page): no second one
+      INSERT INTO case_events (case_id, step, message)
+      SELECT ${c.id}, 'photo_model', ${NOT_AVAILABLE} FROM mine WHERE mine.state <> 'failed'
       RETURNING id)
-    INSERT INTO case_events (case_id, step, message)
-    SELECT ${c.id}, 'photo_model', ${NOT_AVAILABLE} FROM mine
-    RETURNING id`);
+    SELECT id FROM mine`);
   if (!rowsOf(r).length) {
     // no job at all (its queue call failed): one line for the case, without an email
     await db.execute(sql`
@@ -124,7 +130,7 @@ async function noteUnavailable(c: CaseLike): Promise<void> {
   }
   const owner = rowsOf<{ email: string }>(await db.execute(sql`
     SELECT u.email FROM memberships m JOIN "user" u ON u.id = m.user_id
-    WHERE m.org_id = ${c.orgId} ORDER BY (m.role = 'owner') DESC, m.id LIMIT 1`))[0];
+    WHERE m.org_id = ${c.orgId} AND m.role = 'owner' ORDER BY m.id LIMIT 1`))[0];
   if (!owner?.email) return;
   const base = (process.env.BETTER_AUTH_URL ?? "").replace(/\/+$/, "");
   const link = base ? `${base}/cases/${encodeURIComponent(c.id)}` : "";

@@ -99,8 +99,9 @@ export async function finalizeNaming(c: CaseRow): Promise<CaseRow | null> {
   const next = arrangeOpening(shown);
   // arranged again after the on-site model replaced Claude's names: only while nobody but this code moved photos
   const own = Number(won.photos_arranged_rev ?? 0);
-  if (Number(won.photos_rev) === own && !sameOrder(shown, next)) await reorderPhotos(c, next.map((p) => p.id), own);
-  await db.execute(sql`UPDATE cases SET photos_arranged_rev = photos_rev WHERE id = ${c.id}`);
+  let mine: number | null = Number(won.photos_rev) === own ? own : null; // the rev this code's arrangement stands at (null = the user moved photos)
+  if (mine != null && !sameOrder(shown, next)) mine = (await reorderPhotos(c, next.map((p) => p.id), own)).status === 200 ? own + 1 : null;
+  if (mine != null) await db.execute(sql`UPDATE cases SET photos_arranged_rev = ${mine} WHERE id = ${c.id} AND photos_rev = ${mine}`);
   return (await caseInOrg(c.orgId, c.id)) ?? c;
 }
 
