@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 
 from .case_lines import event_rows
@@ -176,7 +177,7 @@ class PgRepo:
         from .mac_phase import enabled as _mac
 
         params = claim_params(ext_connect, org_limit, worker_id, skip_orgs, one_chrome, no_create, getattr(self, "ports", None),
-                              mac=_mac())
+                              mac=_mac(), photo=os.environ.get("PHOTO_WORKER", "") == "on")
         try:
             rows = self.db.execute(CLAIM_SQL, params)
         except Exception as e:  # migration 0019/0014 not applied: claim as before (nothing can be confirmed without it)
@@ -507,6 +508,13 @@ class PgRepo:
                     (row.get("model_name"), row.get("confidence"), json.dumps(row.get("alts") or []), row.get("how") or "model",
                      row.get("model_rev"), row["id"], job["case_id"], job["case_id"], job["case_id"], job["id"]),
                 ))
+        if any(not r.get("failed") for r in outcome.photo_rows or []):
+            # the model's names replace Claude's on a case already arranged: the website arranges the opening shots again (finalizeNaming),
+            # unless 完成 was pressed or the user moved photos (photos_rev > 0)
+            st.append((
+                "UPDATE cases SET photos_arranged_at = NULL WHERE id = %s AND photos_done_at IS NULL AND coalesce(photos_rev, 0) = 0",
+                (job["case_id"],),
+            ))
         if outcome.photo_fail:
             st.append((
                 """

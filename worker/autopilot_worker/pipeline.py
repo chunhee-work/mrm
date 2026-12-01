@@ -428,8 +428,10 @@ def handle_job(job: dict, case: dict, photos: list[dict], *, gate: str, session:
         except ModelError as e:
             return Outcome("failed", photo_fail=f"worker: {str(e)[:160]}", event="Photo model failed")
         rev = next((str(r.get("model_rev")) for r in rows if r.get("model_rev")), "unknown")
-        if not any(not r.get("failed") for r in rows):  # nothing named (every photo already has the model's name, or none came back)
-            return Outcome("done", photo_rows=rows, event="Photo model failed" if rows else "")
+        if not rows:  # every photo already has this model's name
+            return Outcome("done", photo_rows=rows, event="")
+        if not any(not r.get("failed") for r in rows):  # none came back: the model did not run for this case (Retry, owner email)
+            return Outcome("failed", photo_rows=rows, event="Photo model failed")
         return Outcome("done", photo_rows=rows, event=f"Photos named by the on-site model (rev {rev[:12]})")
     return Outcome("failed", error="unknown step", event="Unknown job")
 

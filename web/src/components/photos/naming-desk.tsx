@@ -117,7 +117,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   // owner 2026-12-01: Claude names a case's photos only after the user pressed "Name with Claude instead" (photo_fallback = ask)
   const [claudeAsked, setClaudeAsked] = useState<Record<string, boolean>>({}); // the banner goes once Claude was asked to name them
   // the choice is kept on the case too (model.claude), so a reload or another tab carries on with Claude
-  const wantsClaude = (cid: string) => !!statesRef.current[cid]?.model?.claude;
+  const wantsClaude = (cid: string) => !!statesRef.current[cid]?.model?.claude && statesRef.current[cid]?.model?.fallback === "ask";
   const triesRef = useRef(tries); triesRef.current = tries;
 
   const server = useRef(new Map<number, Photo>()); // last row the server confirmed, per photo
@@ -352,9 +352,10 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
     setKick((k) => k + 1);
   }, [load, say]);
   const useClaude = useCallback(async (cid: string) => {
-    setClaudeAsked((a) => ({ ...a, [cid]: true }));
     const r = await api("POST", `/api/cases/${cid}/photos/name`, { claude: true });
-    if (!r.ok) say(tRef.current("modelAskFailed"));
+    // the banner goes only once the server took the choice; a failed request keeps Retry and this button on screen
+    if (r.ok && r.body.by === "claude") setClaudeAsked((a) => ({ ...a, [cid]: true }));
+    else say(tRef.current("modelAskFailed"));
     await load(cid, true);
     setKick((k) => k + 1);
   }, [load, say]);
@@ -919,7 +920,8 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   // Done black, looked broken, and the old thin progress line scrolled away under the head)
   const ai = useMemo(() => (st ? aiProgress(st.photos, st.done) : null), [st]);
   // the on-site model could not name them: no wait screen, the cards show so the adjuster can name them (or press Retry above)
-  const chosenClaude = !!claudeAsked[caseId] || !!st?.model?.claude;
+  // the user's Claude choice counts only while the organisation still allows it (photo_fallback = ask), as on the server
+  const chosenClaude = (!!claudeAsked[caseId] || !!st?.model?.claude) && st?.model?.fallback === "ask";
   const aiBusy = !!ai?.busy && (st?.model?.state !== "unavailable" || chosenClaude);
   useEffect(() => {
     const strip = tabStrip.current;

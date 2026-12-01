@@ -1,5 +1,6 @@
 import "server-only";
 import { sql } from "drizzle-orm";
+import { after } from "next/server";
 import { db } from "@/db";
 import { sendEmail } from "@/lib/email";
 import { fallbackOf, modelState, photoWorkerOn, type Fallback, type ModelJob, type ModelState } from "./worker";
@@ -91,7 +92,11 @@ export async function photoModelStatus(c: CaseLike): Promise<ModelStatus | null>
   // the line and the owner's email are for a model that did not run (failed, stuck, never queued), not for one photo a finished job
   // could not name (the banner still offers Retry for it), nor after the user chose Claude
   const claude = row.claude === true;
-  if (state === "unavailable" && !claude && job?.state !== "done") await noteUnavailable(c).catch((e) => console.error("photo model: note failed", c.id, (e as Error)?.name));
+  if (state === "unavailable" && !claude && job?.state !== "done") {
+    // after the response where there is one (the page's poll does not wait for the email); in a script, right away
+    const p = noteUnavailable(c).catch((e) => console.error("photo model: note failed", c.id, (e as Error)?.name));
+    try { after(p); } catch { await p; }
+  }
   return { state, fallback, waiting, claude };
 }
 

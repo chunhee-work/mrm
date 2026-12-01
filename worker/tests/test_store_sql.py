@@ -33,7 +33,7 @@ def test_apply_is_one_batch():
                             photo_rows=[{"id": 1, "model_name": "Bonnet", "confidence": 0.9, "alts": ["a"]}, {"id": 2, "failed": True}],
                             browser_minutes="2"))
     assert len(rec.batches) == 1 and rec.calls == []
-    assert len(rec.batches[0]) == 7
+    assert len(rec.batches[0]) == 8  # + the opening arranged again after the model named photos
 
 
 def test_claim_returns_the_job_or_none():
@@ -332,6 +332,10 @@ def test_the_models_names_replace_claudes_but_never_what_the_adjuster_typed_or_a
     assert got[7] == ["Door Front RH", None, "named", "dinov2", "eeee"]  # Claude's opening-shot guess (how = rule) is replaced too
     assert got[11] == ["Bonnet", None, "named", "claude", None]  # after 完成 the shown name stays
     assert got[12] == ["Door Front RH", "Fender RH", "named", "dinov2", "eeee"]  # renamed: only its "Was" changes
+    # c1 was arranged with Claude's names and not reordered: the website arranges it again; c2 (完成 pressed) keeps its arrangement
+    arr = steps + [{"sql": "SELECT id, photos_arranged_at IS NULL FROM cases ORDER BY id"}]
+    seed_arr = seed + ["UPDATE cases SET photos_arranged_at = now()"]
+    assert run(arr, seed=seed_arr)[-1][:2] == [["c1", True], ["c2", False]]
     # the user chose Claude after the job was queued: the job writes nothing
     seed_claude = seed + ["UPDATE cases SET photos_claude_at = now() + interval '1 minute' WHERE id = 'c1'"]
     got = {r[0]: r[1:] for r in run(steps, seed=seed_claude)[-1]}

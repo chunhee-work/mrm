@@ -55,15 +55,16 @@ WHERE j.state = 'queued'
   ) < %(org_limit)s
   AND (
     (j.step = 'intake' AND c.status IN ('phase_a', 'pending_doc'))
-    OR j.step = 'photo_model'
+    OR (j.step = 'photo_model' AND %(photo)s)  -- only a worker with the photo model (PHOTO_WORKER=on) takes it
     OR (
       %(merimen)s
       AND j.step = 'phase_a'
       AND c.status IN ('phase_a', 'waiting_user')
       -- Phase A uploads the photos with the model's names: it waits while the case's photo model is queued or running and a photo
-      -- still has no name at all (owner 2026-12-01)
+      -- still has neither the model's name nor the adjuster's (owner 2026-12-01)
       AND NOT (EXISTS (SELECT 1 FROM jobs pm WHERE pm.case_id = j.case_id AND pm.step = 'photo_model' AND pm.state IN ('queued', 'running'))
-               AND EXISTS (SELECT 1 FROM case_photos cp WHERE cp.case_id = j.case_id AND cp.final_name IS NULL AND cp.model_name IS NULL))
+               AND EXISTS (SELECT 1 FROM case_photos cp WHERE cp.case_id = j.case_id AND cp.final_name IS NULL
+                           AND cp.named_by IS DISTINCT FROM 'dinov2'))
       {ws_gate}      AND EXISTS (
         SELECT 1 FROM merimen_credentials mc
         WHERE mc.org_id = c.org_id AND mc.verify_state = 'ok' AND NOT mc.blocked
@@ -204,7 +205,7 @@ def port_map(accounts: dict, org_accounts: dict) -> dict:
 
 
 def claim_params(ext_connect: bool, org_limit: int = 1, worker_id: str = "worker", skip_orgs=(), one_chrome: bool = False,
-                 no_create: bool = False, ports: dict | None = None, mac: bool = False) -> dict:
+                 no_create: bool = False, ports: dict | None = None, mac: bool = False, photo: bool = True) -> dict:
     """skip_orgs: orgs whose Merimen steps are not taken now (loop.paused_orgs). Org ids never hold a comma (they are generated ids).
     one_chrome (WORKER_SLOTS > 1): the one-login-per-Chrome-port rule; off, the claim is as before #150 for Merimen steps.
     no_create: a create is running in this process, so no other Phase A of a case without a Merimen case is taken now.
@@ -212,7 +213,7 @@ def claim_params(ext_connect: bool, org_limit: int = 1, worker_id: str = "worker
     no re-login is booked for it either (store.merimen_work_orgs), so without this it waited for another job's login (egm r12)."""
     skip = ",".join(str(o) for o in skip_orgs if o and "," not in str(o))
     return {"merimen": ext_connect, "org_limit": int(org_limit), "worker": worker_id, "skip_orgs": skip, "one_chrome": bool(one_chrome),
-            "no_create": bool(no_create), "mac": bool(mac), **(ports or {"one_port": True, "org_ports": ""})}
+            "no_create": bool(no_create), "mac": bool(mac), "photo": bool(photo), **(ports or {"one_port": True, "org_ports": ""})}
 
 
 # The case line the worker writes when it crashed on a job (our fault). The web app's delete rule matches it exactly

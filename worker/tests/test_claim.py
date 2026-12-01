@@ -320,16 +320,19 @@ def test_a_checks_job_is_taken_without_a_session_in_owner_scripts_mode():
 @needs_pg
 def test_phase_a_waits_while_the_cases_photo_model_is_queued_or_running():
     # owner 2026-12-01: Phase A uploads the photos with the model's names, so it never starts before the model named them
-    photo = "INSERT INTO case_photos (case_id, position, orig_n, model_name, name_state) VALUES ('c1', 0, 1, {}, '{}')"
+    photo = "INSERT INTO case_photos (case_id, position, orig_n, model_name, name_state, named_by) VALUES ('c1', 0, 1, {}, '{}', {})"
     for state in ("queued", "running"):
         seed = _merimen_seed(1, [f"INSERT INTO jobs (case_id, step, state, not_before) VALUES ('c1', 'photo_model', '{state}', now() + interval '1 day')",
-                                 photo.format("NULL", "pending")])
+                                 photo.format("NULL", "pending", "NULL")])
+        seed = _merimen_seed(1, [f"INSERT INTO jobs (case_id, step, state, not_before) VALUES ('c1', 'photo_model', '{state}', now() + interval '1 day')",
+                                 photo.format("'Bonnet'", "named", "'claude'")])
+        assert run([mclaim()], seed=seed) == [[]], state  # Claude's name: the model replaces it first
         assert run([mclaim()], seed=seed) == [[]], state
         if state == "running":
             continue  # one running job per case (the usual claim rule) still holds
-        # every photo already has a name (Claude named them after the user asked): Phase A does not wait for the queued model
+        # every photo already has the model's name: Phase A does not wait for the queued model
         seed = _merimen_seed(1, [f"INSERT INTO jobs (case_id, step, state, not_before) VALUES ('c1', 'photo_model', '{state}', now() + interval '1 day')",
-                                 photo.format("'Bonnet'", "named")])
+                                 photo.format("'Bonnet'", "named", "'dinov2'")])
         r = run([mclaim()], seed=seed)
         assert len(r[0]) == 1 and r[0][0][2] == "phase_a", state
     for state in ("done", "failed", "cancelled"):
@@ -351,3 +354,17 @@ def test_migration_0022_marks_old_names_as_claude_and_adds_the_fallback_switch()
     ], seed=seed)
     assert r[-2] == [[1, "claude", None], [2, None, None]]  # no photo_model job ever ran before: every stored name was Claude's
     assert r[-1] == [["off"], ["off"]]
+
+
+@needs_pg
+def test_only_a_worker_with_the_photo_model_takes_a_photo_model_job():
+    seed = ["INSERT INTO organizations (id, name) VALUES ('o1', 'One')",
+            "INSERT INTO cases (id, org_id, plate, status) VALUES ('c1','o1','A1','phase_a')",
+            "INSERT INTO jobs (case_id, step, state) VALUES ('c1','photo_model','queued')"]
+
+    def claim(photo):
+        sql, args = to_numbered(CLAIM_SQL, claim_params(False, 1, "w1", photo=photo))
+        return {"sql": sql, "params": args}
+    assert run([claim(False)], seed=seed) == [[]]
+    r = run([claim(True)], seed=seed)
+    assert len(r[0]) == 1 and r[0][0][2] == "photo_model"
