@@ -75,8 +75,12 @@ def key_of(url_or_path: str, r2: R2) -> str:
     """The object key of a stored file: a pathname, our R2 URL, or an old Vercel Blob URL (copied to R2 under the same pathname)."""
     if not url_or_path:
         raise ValueError("blob")
+    if url_or_path[:7].lower() == "http://":
+        raise ValueError("blob host")  # the website refuses it too (no store of ours is plain http)
     if url_or_path[:8].lower() == "https://":
         parts = urlsplit(url_or_path)
+        if re.search(r"%(?![0-9a-fA-F]{2})", parts.path):
+            raise ValueError("blob path")  # a broken escape: the website refuses it as a bad path
         host = (parts.hostname or "").lower()  # the website keeps the URL as sent; its check lowercases the host too
         if parts.port or (host != r2.host and not host.endswith(".blob.vercel-storage.com")):
             raise ValueError("blob host")
@@ -331,13 +335,15 @@ def blob_delete(token, pathname: str, *, opener=None, vercel_token: str = "") ->
         if vercel_token and (pathname[:8].lower() != "https://" or (urlsplit(pathname).hostname or "").endswith(".blob.vercel-storage.com")):  # the old copy from before R2 goes too (as the website does)
             import urllib.error
 
+            # as the website: a copy left there would be read again (a miss in R2 still looks there), so any failure but a locked
+            # store, nothing there or no Vercel token of that shape is raised and the caller keeps its row and tries again
             try:
                 blob_delete(vercel_token, pathname, opener=opener)
-            except (ValueError, OSError) as e:  # best effort only: the R2 copy is gone, the old store may be locked, down or retired
-                quiet = isinstance(e, urllib.error.HTTPError) and e.code in (403, 404)  # locked or nothing there
-                quiet = quiet or (isinstance(e, ValueError) and not isinstance(e, urllib.error.HTTPError))  # no Vercel token of that shape
-                if not quiet:
-                    print("old Vercel copy not deleted:", type(e).__name__, getattr(e, "code", ""), flush=True)
+            except urllib.error.HTTPError as e:
+                if e.code not in (403, 404):
+                    raise
+            except ValueError:
+                pass
         return
 
     url, headers, body = delete_request(pathname, token)
