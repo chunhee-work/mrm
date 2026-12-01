@@ -198,11 +198,16 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   const raw = states[caseId];
   // while second tries are left, a photo whose naming call failed is still "being named" for the page
   const retrying = !capped[caseId] && (tries[caseId] ?? 0) < RETRY_WAITS.length;
-  const st = useMemo(
+  const st = useMemo(() => {
+    if (!raw) return raw;
+    const claude = !!raw.model?.claude && raw.model?.fallback === "ask";
+    // the on-site model is not available and the user did not choose Claude: nothing names the waiting photos now, so they ask the
+    // adjuster for a name (Done walks to them) until Retry brings the model back
+    if (raw.model?.state === "unavailable" && !claude && raw.photos.some((p) => (p.state === "pending" || p.state === "running") && !p.finalName))
+      return { ...raw, photos: raw.photos.map((p) => ((p.state === "pending" || p.state === "running") && !p.finalName ? { ...p, state: "failed", error: "worker: not available" } : p)) };
     // shown as waiting only where the loop really tries them again (with the on-site model: only after the user chose Claude)
-    () => (raw && retrying && (!raw.model || (raw.model.claude && raw.model.fallback === "ask")) && raw.photos.some((p) => canRetry(p, !!raw.model)) ? { ...raw, photos: raw.photos.map((p) => (canRetry(p, !!raw.model) ? { ...p, state: "pending" } : p)) } : raw),
-    [raw, retrying],
-  );
+    return retrying && (!raw.model || claude) && raw.photos.some((p) => canRetry(p, !!raw.model)) ? { ...raw, photos: raw.photos.map((p) => (canRetry(p, !!raw.model) ? { ...p, state: "pending" } : p)) } : raw;
+  }, [raw, retrying]);
   const tab = tabs.find((x) => x.id === caseId);
   const tabsRef = useRef(tabs); tabsRef.current = tabs;
 
@@ -350,7 +355,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   const retryModel = useCallback(async (cid: string) => {
     setClaudeAsked((a) => ({ ...a, [cid]: false })); // back to the model: the server clears the choice too
     const r = await api("POST", `/api/cases/${cid}/photos/name`, { retryModel: true });
-    say(tRef.current(r.ok ? "modelRetried" : "modelAskFailed"));
+    say(tRef.current(!r.ok ? "modelAskFailed" : r.body.queued === false ? "modelNothing" : "modelRetried"));
     await load(cid, true);
     setKick((k) => k + 1);
   }, [load, say]);

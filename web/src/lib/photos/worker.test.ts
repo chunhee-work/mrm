@@ -19,6 +19,7 @@ test("model state for a case", () => {
   assert.equal(modelState({ waiting: 0, job: null, heartbeatAgeMs: null, reading: false }), "idle");
   assert.equal(modelState({ waiting: 3, job: null, heartbeatAgeMs: hb, reading: true }), "naming"); // the read queues it at its end
   assert.equal(modelState({ waiting: 3, job: null, heartbeatAgeMs: hb, reading: false }), "unavailable");
+  assert.equal(modelState({ waiting: 3, job: { state: "done", ageMs: 0 }, heartbeatAgeMs: hb, reading: true }), "naming"); // read again
   assert.equal(modelState({ waiting: 3, job: { state: "queued", ageMs: 1000 }, heartbeatAgeMs: null, reading: false }), "naming");
   assert.equal(modelState({ waiting: 3, job: { state: "running", ageMs: STUCK_MS * 3 }, heartbeatAgeMs: hb, reading: false }), "naming"); // a long case on a live worker
   assert.equal(modelState({ waiting: 3, job: { state: "queued", ageMs: STUCK_MS }, heartbeatAgeMs: STUCK_MS, reading: false }), "unavailable");

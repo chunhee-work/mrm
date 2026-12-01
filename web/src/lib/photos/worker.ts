@@ -26,7 +26,8 @@ export type ModelState = "idle" | "naming" | "unavailable";
  */
 export function modelState(i: { waiting: number; job: ModelJob | null; heartbeatAgeMs: number | null; reading: boolean }): ModelState {
   if (i.waiting <= 0) return "idle";
-  if (!i.job) return i.reading ? "naming" : "unavailable";
+  if (i.reading) return "naming"; // the read queues the model at its end (a finished job from before says nothing about these photos)
+  if (!i.job) return "unavailable";
   if (i.job.state === "queued" || i.job.state === "running") {
     const silent = i.heartbeatAgeMs == null || i.heartbeatAgeMs >= STUCK_MS;
     return silent && i.job.ageMs >= STUCK_MS ? "unavailable" : "naming";

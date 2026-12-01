@@ -14,16 +14,16 @@ export const maxDuration = 300;
 export const POST = photoRoute("photos.name", async ({ req, c, me }) => {
   const b = await bodyOf(req);
   if (!photoWorkerOn()) return NextResponse.json(await runSlice(c, { retryFailed: b.retryFailed === true, userId: me.user.id }));
-  if (b.retryModel === true) await retryPhotoModel(c.id);
+  const queued = b.retryModel === true ? await retryPhotoModel(c.id) : undefined; // the Retry button: did a job go in?
   const s = await photoModelStatus(c);
   const owner = namingOwner({ photoWorker: true, fallback: s?.fallback ?? "off", state: s?.state ?? "naming", askedClaude: b.claude === true || s?.claude === true });
   // body.claude = the button itself; the page's loop sends nothing and follows the choice kept on the case (s.claude)
   if (owner === "worker") {
-    return NextResponse.json({ claimed: 0, named: 0, failed: 0, remaining: s?.waiting ?? 0, capped: false, by: "worker", model: s?.state ?? null, fallback: s?.fallback ?? "off" });
+    return NextResponse.json({ claimed: 0, named: 0, failed: 0, remaining: s?.waiting ?? 0, capped: false, by: "worker", model: s?.state ?? null, fallback: s?.fallback ?? "off", queued });
   }
   // the user asked for Claude on a case the model could not name: the photos the model gave up on go to Claude too, and the model's
   // waiting job is cancelled so it does not replace Claude's names when the worker comes back
   if (b.claude === true) await chooseClaude(c.id);
   await retryWorkerFailed(c.id);
-  return NextResponse.json({ ...(await runSlice(c, { retryFailed: b.retryFailed === true, userId: me.user.id })), by: "claude", model: s?.state ?? null, fallback: s?.fallback ?? "off" });
+  return NextResponse.json({ ...(await runSlice(c, { retryFailed: b.retryFailed === true, userId: me.user.id })), by: "claude", model: s?.state ?? null, fallback: s?.fallback ?? "off", queued });
 });
