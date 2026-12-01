@@ -57,6 +57,7 @@ export async function handleUpload(opts: {
   if (t.maximumSizeInBytes != null && size > t.maximumSizeInBytes) throw new UploadRefused("too large");
   if (!typeAllowed(type, t.allowedContentTypes)) throw new UploadRefused("type not allowed");
   const key = t.addRandomSuffix ? withSuffix(pathname) : pathname;
+  if (Buffer.byteLength(key) > 1000) throw new UploadRefused("name too long"); // R2 keys stop at 1024 UTF-8 bytes
   const left = t.validUntil ? Math.floor((t.validUntil - Date.now()) / 1000) : 3600;
   if (left <= 0) throw new UploadRefused("expired");
   const headers: Record<string, string> = { "content-type": type, "content-length": String(size) };

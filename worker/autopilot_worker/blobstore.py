@@ -80,11 +80,12 @@ def key_of(url_or_path: str, r2: R2) -> str:
         host = (parts.hostname or "").lower()  # the website keeps the URL as sent; its check lowercases the host too
         if parts.port or (host != r2.host and not host.endswith(".blob.vercel-storage.com")):
             raise ValueError("blob host")
-        key = unquote(parts.path).lstrip("/")
+        try:
+            key = unquote(parts.path, errors="strict").lstrip("/")
+        except UnicodeDecodeError:
+            raise ValueError("blob path") from None
     else:
-        if url_or_path.startswith("/"):
-            raise ValueError("blob path")
-        key = url_or_path
+        key = url_or_path.lstrip("/")  # as the website reads a pathname
     # a backslash (zip entries made on Windows) is fine: presign sends it escaped as %5C, as the website does
     if not key or any(p in ("..", ".") for p in key.split("/")):
         raise ValueError("blob path")
@@ -335,8 +336,8 @@ def blob_delete(token, pathname: str, *, opener=None, vercel_token: str = "") ->
             except urllib.error.HTTPError as e:
                 if e.code not in (403, 404):  # a locked old store or nothing there: nothing left to delete
                     raise
-            except ValueError:
-                pass  # a path or token the old store would not take: best effort only, the R2 copy is gone
+            except (ValueError, OSError) as e:  # best effort only: the R2 copy is gone, the old store may be down or retired
+                print("old Vercel copy not deleted:", type(e).__name__, flush=True)
         return
 
     url, headers, body = delete_request(pathname, token)

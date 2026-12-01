@@ -36,7 +36,8 @@ def test_reads_by_pathname_from_r2_also_for_old_vercel_urls():
     url2, _ = blob_request(f"https://{r.host}/org1/c1/x.jpg", r)
     assert url2.startswith(f"https://{r.host}/org1/c1/x.jpg?")
     assert key_of("org1/p/1.jpg", r) == "org1/p/1.jpg"
-    for bad in ("https://evil.example/org1/a.pdf", "/abs/a", "org1/../org2/a", "https://abc.private.blob.vercel-storage.com/org1/%2e%2e/x", ""):
+    assert key_of("/org1/p/1.jpg", r) == "org1/p/1.jpg"  # as the website reads it
+    for bad in ("https://evil.example/org1/a.pdf", f"https://{r.host}/org1/%E0%A4.pdf", "org1/../org2/a", "https://abc.private.blob.vercel-storage.com/org1/%2e%2e/x", ""):
         with pytest.raises(ValueError):
             key_of(bad, r)
 

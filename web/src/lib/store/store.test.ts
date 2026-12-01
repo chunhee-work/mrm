@@ -146,3 +146,11 @@ test("the old store's refusals: locked or missing is 'not there', anything else 
   assert.throws(() => notFoundForTest(null)(new BlobError("Failed to fetch blob: 502 Bad Gateway")));
   assert.throws(() => notFoundForTest(null)(new Error("network")));
 });
+
+test("a stored path is cut to R2's byte limit, keeping the file's ending", async () => {
+  const { fitPath } = await import("../expand-bundles");
+  const long = "名".repeat(400) + ".pdf";
+  const p = fitPath("org1/case1/unzipped-1/", long);
+  assert.ok(Buffer.byteLength(p) <= 1000 && p.endsWith(".pdf") && p.startsWith("org1/case1/unzipped-1/名"));
+  assert.equal(fitPath("a/", "b.pdf"), "a/b.pdf");
+});

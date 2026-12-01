@@ -11,6 +11,15 @@ import { runPool } from "@/lib/pool";
  * Throws a plain Error with a short reason when the zip is corrupt, empty or too large (the case then shows Failed).
  * Returns how many files were added.
  */
+/** The stored path, with the file name cut (its ending kept) so the whole path stays under 1000 UTF-8 bytes (R2's limit is 1024). */
+export function fitPath(folder: string, name: string, max = 1000): string {
+  if (Buffer.byteLength(folder + name) <= max) return folder + name;
+  const ext = (/\.[A-Za-z0-9]{1,8}$/.exec(name)?.[0]) ?? "";
+  let stem = [...name.slice(0, name.length - ext.length)];
+  while (stem.length && Buffer.byteLength(folder + stem.join("") + ext) > max) stem.pop();
+  return folder + stem.join("") + ext;
+}
+
 export async function expandBundles(caseId: string, orgId: string): Promise<number> {
   const rows = await db.select().from(schema.caseFiles).where(eq(schema.caseFiles.caseId, caseId));
   let added = 0;
@@ -34,7 +43,7 @@ export async function expandBundles(caseId: string, orgId: string): Promise<numb
     const opened: (typeof schema.caseFiles.$inferInsert)[] = new Array(entries.length);
     await runPool(entries.length, 16, async (i) => {
       const e = entries[i];
-      const b = await put(`${orgId}/${caseId}${marker}${names[i]}`, Buffer.from(e.bytes), { access: "private", contentType: e.type, addRandomSuffix: false, allowOverwrite: true });
+      const b = await put(fitPath(`${orgId}/${caseId}${marker}`, names[i]), Buffer.from(e.bytes), { access: "private", contentType: e.type, addRandomSuffix: false, allowOverwrite: true });
       opened[i] = { caseId, kind: e.kind, blobUrl: b.url, originalName: names[i], size: e.bytes.length };
     });
     // All rows in one statement, after every blob is stored: a failure halfway leaves no marker row, so the next read opens
