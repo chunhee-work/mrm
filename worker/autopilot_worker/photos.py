@@ -239,7 +239,7 @@ def opening_how(name: str | None, orig_n: int | None, confidence: float | None =
     from .photo_rules import rules  # noqa: PLC0415
 
     o = rules()["opening"]
-    sure = confidence is None or confidence >= SURE
+    sure = confidence is not None and confidence >= SURE  # no score = not sure: the desk asks
     if sure and name and name in (*o["corners"], *o["idShots"]) and orig_n is not None and 0 < int(orig_n) <= int(o["window"]):
         return "rule"
     return "model"

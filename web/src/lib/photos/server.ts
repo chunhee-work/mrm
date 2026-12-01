@@ -406,7 +406,7 @@ export async function registerPhotos(c: CaseRow, orgId: string, raw: unknown): P
     const next = statusAfterRegister(c.status);
     if (next !== c.status) await db.update(schema.cases).set({ status: next }).where(and(eq(schema.cases.id, c.id), eq(schema.cases.status, c.status)));
     await clearDone(c.id);
-    await db.execute(sql`UPDATE cases SET photos_arranged_at = NULL WHERE id = ${c.id}`); // new photos: the opening order is looked at again once they are named
+    await db.execute(sql`UPDATE cases SET photos_arranged_at = NULL, photos_arranged_rev = NULL WHERE id = ${c.id}`); // new photos (arranged again only on a case nobody has reordered yet: photos_rev 0): the opening order is looked at again once they are named
     // One statement that skips a photo which already has its file row: a retry or a second tab that looked just before the
     // first try wrote the row cannot list the same photo twice.
     await db.execute(sql`

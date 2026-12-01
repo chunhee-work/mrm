@@ -485,7 +485,7 @@ class PgRepo:
             ))
         for step in outcome.enqueue:
             # the photo model: one queued per case, and never while the user's "Name with Claude instead" stands (web chooseClaude)
-            pm = " AND photos_claude_at IS NULL AND NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = cases.id AND step = 'photo_model' AND state = 'queued')" if step == "photo_model" else ""
+            pm = " AND (photos_claude_at IS NULL OR NOT EXISTS (SELECT 1 FROM organizations o WHERE o.id = cases.org_id AND o.photo_fallback = 'ask')) AND NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = cases.id AND step = 'photo_model' AND state = 'queued')" if step == "photo_model" else ""
             st.append((
                 "INSERT INTO jobs (case_id, step, state) SELECT %s, %s, 'queued' WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + pm + ")",
                 (job["case_id"], step, job["case_id"]) + final_args,
@@ -637,7 +637,9 @@ class PgRepo:
             self.db.execute(
                 "INSERT INTO jobs (case_id, step, state) SELECT %s, 'photo_model', 'queued' "
                 "WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = %s AND step = 'photo_model' AND state = 'queued')"
-                " AND NOT EXISTS (SELECT 1 FROM cases WHERE id = %s AND photos_claude_at IS NOT NULL)",  # the user chose Claude
+                # the user chose Claude, while the organisation still allows it (website queuePhotoModel)
+                " AND NOT EXISTS (SELECT 1 FROM cases WHERE id = %s AND photos_claude_at IS NOT NULL"
+                "  AND EXISTS (SELECT 1 FROM organizations o WHERE o.id = cases.org_id AND o.photo_fallback = 'ask'))",
                 (case_id, case_id, case_id),
             )
             return
