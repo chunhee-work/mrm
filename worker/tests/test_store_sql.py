@@ -308,7 +308,7 @@ def test_the_models_names_replace_claudes_but_never_what_the_adjuster_typed_or_a
     it; final_name is never touched; after 完成 only a photo the adjuster renamed gets the model's name (as its "Was")."""
     rec = Rec()
     repo = PgRepo("", db=rec)
-    rows = [{"id": i, "model_name": "Door Front RH", "confidence": "0.7000", "alts": [], "how": "model", "model_rev": "e" * 40} for i in (1, 2, 3, 4, 5, 6)]
+    rows = [{"id": i, "model_name": "Door Front RH", "confidence": "0.7000", "alts": [], "how": "model", "model_rev": "e" * 40} for i in (1, 2, 3, 4, 5, 6, 7)]
     repo.apply({**JOB, "id": 100, "step": "photo_model"}, Outcome("done", photo_rows=rows))
     repo.apply({**JOB, "id": 101, "case_id": "c2", "step": "photo_model"},
                Outcome("done", photo_rows=[dict(r, id=r["id"] + 10) for r in rows[:2]]))
@@ -319,7 +319,7 @@ def test_the_models_names_replace_claudes_but_never_what_the_adjuster_typed_or_a
         "INSERT INTO case_photos (id, case_id, position, orig_n, model_name, final_name, name_state, named_by) VALUES "
         "(1,'c1',0,1,NULL,NULL,'pending',NULL), (2,'c1',1,2,'Door Front Handle Outer RH',NULL,'named','claude'), "
         "(3,'c1',2,3,'Door Front Striker RH','Door Front Lock RH','named','claude'), (4,'c1',3,4,'Bonnet',NULL,'named','dinov2'), "
-        "(5,'c1',4,5,NULL,NULL,'failed',NULL), (6,'c1',5,6,NULL,NULL,'running',NULL), "
+        "(5,'c1',4,5,NULL,NULL,'failed',NULL), (6,'c1',5,6,NULL,NULL,'running',NULL), (7,'c1',6,7,'Road Tax',NULL,'named','rule'), "
         "(11,'c2',0,1,'Bonnet',NULL,'named','claude'), (12,'c2',1,2,'Bonnet','Fender RH','named','claude')",
     ]
     steps.append({"sql": "SELECT id, model_name, final_name, name_state, named_by, left(model_rev, 4) FROM case_photos ORDER BY id"})
@@ -329,5 +329,6 @@ def test_the_models_names_replace_claudes_but_never_what_the_adjuster_typed_or_a
     assert got[3] == ["Door Front RH", "Door Front Lock RH", "named", "dinov2", "eeee"]  # the adjuster's name stays
     assert got[4] == ["Bonnet", None, "named", "dinov2", None]  # this model named it already: untouched
     assert got[5][0] == "Door Front RH" and got[6][0] == "Door Front RH"
+    assert got[7] == ["Road Tax", None, "named", "rule", None]  # the shop's opening rule named it: untouched
     assert got[11] == ["Bonnet", None, "named", "claude", None]  # after 完成 the shown name stays
     assert got[12] == ["Door Front RH", "Fender RH", "named", "dinov2", "eeee"]  # renamed: only its "Was" changes

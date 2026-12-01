@@ -116,6 +116,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   const [tries, setTries] = useState<Record<string, number>>({});
   // owner 2026-12-01: Claude names a case's photos only after the user pressed "Name with Claude instead" (photo_fallback = ask)
   const askClaude = useRef<Record<string, boolean>>({});
+  const [claudeAsked, setClaudeAsked] = useState<Record<string, boolean>>({}); // the banner goes once Claude was asked to name them
   const triesRef = useRef(tries); triesRef.current = tries;
 
   const server = useRef(new Map<number, Photo>()); // last row the server confirmed, per photo
@@ -331,6 +332,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
         errors = 0;
         if (r.body.capped) { setCapped((c) => ({ ...c, [cid]: true })); return; }
         // the on-site model names them: ask again in a while (15 s when nothing names them now and the case shows Retry)
+        if (r.body.by === "worker" && r.body.model === "unavailable") return; // nothing names them now: Retry or "Name with Claude instead" starts this again
         if (r.body.by === "worker") await sleep(r.body.model === "naming" ? 4000 : 15_000);
         else if (r.body.remaining && !r.body.claimed) await sleep(4000); // another tab, or the on-site model, is naming them
         else if (Number(r.body.failed) > 0 && !r.body.named) await sleep(4000); // the whole slice failed: no paid call straight after it
@@ -344,12 +346,15 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
     const r = await api("POST", `/api/cases/${cid}/photos/name`, { retryModel: true });
     say(tRef.current(r.ok ? "modelRetried" : "modelAskFailed"));
     await load(cid, true);
+    setKick((k) => k + 1);
   }, [load, say]);
   const useClaude = useCallback(async (cid: string) => {
     askClaude.current = { ...askClaude.current, [cid]: true };
+    setClaudeAsked((a) => ({ ...a, [cid]: true }));
     const r = await api("POST", `/api/cases/${cid}/photos/name`, { claude: true });
     if (!r.ok) say(tRef.current("modelAskFailed"));
     await load(cid, true);
+    setKick((k) => k + 1);
   }, [load, say]);
 
   // ───────────── names ─────────────
@@ -912,7 +917,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   // Done black, looked broken, and the old thin progress line scrolled away under the head)
   const ai = useMemo(() => (st ? aiProgress(st.photos, st.done) : null), [st]);
   // the on-site model could not name them: no wait screen, the cards show so the adjuster can name them (or press Retry above)
-  const aiBusy = !!ai?.busy && st?.model?.state !== "unavailable";
+  const aiBusy = !!ai?.busy && (st?.model?.state !== "unavailable" || !!claudeAsked[caseId]);
   useEffect(() => {
     const strip = tabStrip.current;
     const el = strip?.querySelector<HTMLElement>('[aria-current="true"]');
@@ -1083,7 +1088,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
           </div>
         )}
         {/* PHOTO_WORKER=on: the on-site model could not name the photos. Nothing names them by itself; Retry, or (photo_fallback = ask) Claude */}
-        {st?.model?.state === "unavailable" && (
+        {st?.model?.state === "unavailable" && !claudeAsked[caseId] && (
           <div className="wrap pb-2.5 max-sm:px-3 max-sm:pb-1" role="alert" data-testid="model-down">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[12px] border border-amber/60 bg-amber/10 px-3 py-2">
               <span className="h-[9px] w-[9px] shrink-0 bg-amber" aria-hidden="true" />

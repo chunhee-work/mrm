@@ -6,7 +6,8 @@ ALTER TABLE case_photos ADD COLUMN IF NOT EXISTS named_by text;
 ALTER TABLE case_photos ADD COLUMN IF NOT EXISTS model_rev text;
 --> statement-breakpoint
 -- Until now no photo_model job ever ran (0 rows in jobs), so every stored model name came from Claude.
-UPDATE case_photos SET named_by = 'claude' WHERE named_by IS NULL AND model_name IS NOT NULL;
+-- A name the shop's opening rule picked (how = 'rule') is the rule's, not Claude's.
+UPDATE case_photos SET named_by = CASE WHEN how = 'rule' THEN 'rule' ELSE 'claude' END WHERE named_by IS NULL AND model_name IS NOT NULL;
 --> statement-breakpoint
 -- photo_fallback: what happens when the on-site model cannot name a case's photos. off = nothing (retry only), ask = the user may press
 -- "Name with Claude instead". Claude never names photos by itself while PHOTO_WORKER=on.
