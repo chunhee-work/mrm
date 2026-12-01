@@ -335,6 +335,8 @@ def blob_delete(token, pathname: str, *, opener=None, vercel_token: str = "") ->
             except urllib.error.HTTPError as e:
                 if e.code not in (403, 404):  # a locked old store or nothing there: nothing left to delete
                     raise
+            except ValueError:
+                pass  # a path or token the old store would not take: best effort only, the R2 copy is gone
         return
 
     url, headers, body = delete_request(pathname, token)

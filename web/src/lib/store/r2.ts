@@ -21,7 +21,7 @@ export function keyOf(urlOrPath: string, r: R2 | null = r2Config()): string {
   else {
     const u = new URL(urlOrPath);
     if (u.hostname !== r?.host && !u.hostname.endsWith(".blob.vercel-storage.com")) throw new Error("not a file store URL");
-    key = decodeURIComponent(u.pathname).replace(/^\/+/, "");
+    try { key = decodeURIComponent(u.pathname).replace(/^\/+/, ""); } catch { throw new Error("bad file path"); }
   }
   // fetch would fold `.` and `..` away and send another path than the one signed; no stored file has them. A backslash (zip
   // entries made on Windows) is fine: it is sent escaped (%5C), so the URL parser never takes it for a slash

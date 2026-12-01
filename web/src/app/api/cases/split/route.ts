@@ -120,7 +120,7 @@ export async function POST(req: Request) {
     for (const v of plan) {
       const entries = unzipVehicle(buf, v.prefix);
       if (!entries.some((e) => e.kind === "pdf")) throw new ZipRejected("car_no_pdf", ZIP_WHY.car_no_pdf);
-      if (storeNames(entries).some((n) => `${me.orgId}/${crypto.randomUUID()}/${n}`.length > MAX_BLOB_PATH)) throw new ZipRejected("name_long", ZIP_WHY.name_long);
+      if (storeNames(entries).some((n) => { const p = `${me.orgId}/${crypto.randomUUID()}/${n}`; return p.length > MAX_BLOB_PATH || Buffer.byteLength(p) > 1000; })) throw new ZipRejected("name_long", ZIP_WHY.name_long);
     }
   }
   catch (e) {
