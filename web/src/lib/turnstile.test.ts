@@ -93,6 +93,19 @@ test("network error, 5xx, a body that is not JSON: Cloudflare cannot be reached"
   assert.equal(await siteverify("t", "login", "s", false, REAL, cf(null, { text: true }).f), "down");
 });
 
+test("a 4xx is an answer, never an outage: its codes decide, and one with no readable body is a configuration error", async () => {
+  forgetOutage();
+  assert.equal(await siteverify("t", "login", "s", false, REAL, cf({ success: false, "error-codes": ["invalid-input-secret"] }, { status: 401 }).f), "config");
+  assert.equal(await siteverify("t", "login", "s", false, REAL, cf({ success: false, "error-codes": ["bad-request"] }, { status: 400 }).f), "fail");
+  assert.equal(await siteverify("t", "login", "s", false, REAL, cf(null, { status: 400, text: true }).f), "config");
+});
+
+test("Cloudflare's own internal-error is treated as not reaching it (log-in may go on within its budgets)", async () => {
+  forgetOutage();
+  assert.equal(await siteverify("t", "login", "s", false, REAL, cf({ success: false, "error-codes": ["internal-error"] }).f), "down");
+  forgetOutage();
+});
+
 test("what is sent: the secret and the token only (no visitor address), once, to Cloudflare", async () => {
   const { f, calls } = cf(ok("signup"));
   await siteverify("the-token", "signup", "the-secret", false, REAL, f);

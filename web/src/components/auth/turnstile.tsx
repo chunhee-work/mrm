@@ -51,7 +51,10 @@ export type TokenResult = { headers: Record<string, string> } | { fail: "load" |
 export function useTurnstile(action: TurnstileAction) {
   const siteKey = useContext(Ctx);
   const { lang } = useT();
-  const box = useRef<HTMLDivElement>(null);
+  // the slot's element: the widget lives exactly as long as it (a form replaced by a "sent" screen takes its widget with it)
+  const box = useRef<HTMLDivElement | null>(null);
+  const [el, setEl] = useState<HTMLDivElement | null>(null);
+  const setBox = useCallback((n: HTMLDivElement | null) => { box.current = n; setEl(n); }, []);
   const widget = useRef<string | null>(null);
   const token = useRef<string | null>(null);
   const failed = useRef<null | "load" | "timeout">(null);
@@ -63,15 +66,15 @@ export function useTurnstile(action: TurnstileAction) {
   const notify = () => { const w = wake.current; wake.current = null; w?.(); };
 
   const render = useCallback(async () => {
-    if (!siteKey || !box.current || widget.current) return;
+    if (!siteKey || !el || widget.current) return;
     failed.current = null;
     try {
       const ts = await loadScript();
-      if (!alive.current || !box.current || widget.current) return;
-      widget.current = ts.render(box.current, {
+      if (!alive.current || box.current !== el || widget.current) return;
+      widget.current = ts.render(el, {
         sitekey: siteKey,
         action,
-        theme: "auto",
+        theme: "light", // the auth pages are always light (auth-layout)
         size: "flexible",
         language: WIDGET_LANG[lang] ?? "auto",
         appearance: "interaction-only",
@@ -96,7 +99,7 @@ export function useTurnstile(action: TurnstileAction) {
       failed.current = "load";
       notify();
     }
-  }, [siteKey, action, lang]);
+  }, [siteKey, action, lang, el]);
 
   useEffect(() => {
     alive.current = true;
@@ -117,9 +120,8 @@ export function useTurnstile(action: TurnstileAction) {
   /** The token for one request. A failed widget is loaded again on this press (never by itself). */
   const getToken = useCallback(async (): Promise<TokenResult> => {
     if (!siteKey) return { headers: {} };
-    const start = Date.now();
-    if (failed.current || !widget.current) await render(); // at most TOKEN_WAIT_MS for the script, then it counts as failed
-    let waited = Date.now() - start;
+    if (failed.current || !widget.current) await render(); // the script has its own TOKEN_WAIT_MS; then the token gets its own
+    let waited = 0;
     while (!token.current) {
       if (failed.current) return { fail: failed.current };
       if (waited >= TOKEN_WAIT_MS) return { fail: "timeout" };
@@ -135,6 +137,6 @@ export function useTurnstile(action: TurnstileAction) {
     if (widget.current) { try { window.turnstile?.reset(widget.current); } catch { /* re-rendered on the next press */ } }
   }, []);
 
-  const slot = siteKey ? <div ref={box} className={interactive ? "mb-4 flex justify-center" : undefined} /> : null;
+  const slot = siteKey ? <div ref={setBox} className={interactive ? "mb-4 flex justify-center" : undefined} /> : null;
   return { on: !!siteKey, slot, getToken, reset };
 }

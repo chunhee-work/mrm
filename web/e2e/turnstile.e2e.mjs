@@ -5,7 +5,7 @@
 //   block        site 2x00000000000000000000AB  secret 1x0000000000000000000000000000000AA
 //   spent        site 1x00000000000000000000AA  secret 3x0000000000000000000000000000000AA
 //   browserblock site 1x00000000000000000000AA  secret 2x0000000000000000000000000000000AA (challenges.cloudflare.com blocked in the browser)
-//   outage       site 1x00000000000000000000AA  secret 1x0000000000000000000000000000000AA + TURNSTILE_VERIFY_URL=http://10.255.255.1/ (and blocked in the browser)
+//   outage       site 1x00000000000000000000AA  secret 1x0000000000000000000000000000000AA + TURNSTILE_VERIFY_URL=http://127.0.0.1:9/ (and blocked in the browser)
 //   DATABASE_URL=postgresql://…@localhost/… E2E_URL=http://localhost:3100 SCENARIO=pass SHOTS=/tmp/ts node e2e/turnstile.e2e.mjs
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";

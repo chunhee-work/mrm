@@ -36,6 +36,12 @@ export function forgetOutage() { outage.fails = 0; outage.until = 0; }
 
 const hostList = (raw: string | undefined) => (raw ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
 
+function noAnswer(now: () => number): Outcome {
+  outage.fails++;
+  if (outage.fails >= 2) outage.until = now() + DOWN_MEMORY_MS;
+  return "down";
+}
+
 /** Asks Cloudflare once (never retried: a token can be redeemed only once). */
 export async function siteverify(
   token: string, action: TurnstileAction, secret: string, test: boolean,
@@ -44,7 +50,9 @@ export async function siteverify(
   if (outage.until > now()) return "down";
   // a stand-in address, for local runs only (never on Vercel: previews and production always ask Cloudflare)
   const url = !env.VERCEL_ENV?.trim() && env.TURNSTILE_VERIFY_URL?.trim() ? env.TURNSTILE_VERIFY_URL.trim() : VERIFY_URL;
-  let data: Record<string, unknown>;
+  // Only no answer, a timeout or a 5xx means "cannot be reached". A 4xx is an answer: its body says why (a bad secret is a
+  // configuration error, never an outage, so it can never open log-in); a 4xx without a readable body counts as configuration too.
+  let data: Record<string, unknown> | null = null;
   try {
     const r = await fetchImpl(url, {
       method: "POST",
@@ -52,18 +60,19 @@ export async function siteverify(
       body: new URLSearchParams({ secret, response: token }), // no remoteip: we do not send the visitor's address
       signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
     });
-    if (!r.ok) throw new Error(`siteverify ${r.status}`);
-    const j: unknown = await r.json();
-    if (!j || typeof j !== "object") throw new Error("siteverify body");
-    data = j as Record<string, unknown>;
+    if (r.status >= 500) throw new Error(`siteverify ${r.status}`);
+    const j: unknown = await r.json().catch(() => null);
+    if (j && typeof j === "object") data = j as Record<string, unknown>;
+    else if (r.ok) throw new Error("siteverify body");
   } catch {
-    outage.fails++;
-    if (outage.fails >= 2) outage.until = now() + DOWN_MEMORY_MS;
-    return "down";
+    return noAnswer(now);
   }
+  if (!data) return "config"; // a 4xx with no readable body
+  const codes = Array.isArray(data["error-codes"]) ? data["error-codes"] : [];
+  // Cloudflare answered but could not check the token itself: the same as not reaching it
+  if (data.success !== true && codes.includes("internal-error")) return noAnswer(now);
   outage.fails = 0;
   outage.until = 0;
-  const codes = Array.isArray(data["error-codes"]) ? data["error-codes"] : [];
   if (codes.includes("missing-input-secret") || codes.includes("invalid-input-secret")) return "config";
   if (data.success !== true) return "fail";
   if (test) return "pass"; // test keys answer a made-up hostname and no real action: only success counts
@@ -97,11 +106,15 @@ export async function alertOwner(kind: "open" | "config", env: Record<string, st
     const html = kind === "open"
       ? "<p>Cloudflare Turnstile could not be reached, so log-in is letting people in without the bot check (at most 5 per address and 60 overall every 10 minutes). Sign-up and forgot-password are refused until it is back.</p><p>What to do: DECISIONS.md, section \"Turnstile\".</p>"
       : "<p>Cloudflare Turnstile says our secret key is missing or wrong. Sign-up, log-in and forgot-password are refused until TURNSTILE_SECRET_KEY in Vercel matches the widget.</p><p>What to do: DECISIONS.md, section \"Turnstile\".</p>";
-    for (const addr of to.emails) await sendEmail(addr, subject, html, "other");
+    let sent = 0;
+    for (const addr of to.emails) {
+      try { await sendEmail(addr, subject, html, "other"); sent++; } catch { console.error(`turnstile alert: ${kind} failed for one address`); }
+    }
+    if (!sent) throw new Error("no alert sent");
     console.error(`turnstile alert: ${kind} sent`);
   } catch {
     console.error(`turnstile alert: ${kind} failed`);
-    if (taken) await giveBack(slot, 1);
+    if (taken) await giveBack(slot, 1); // nobody got it: the next request tries again (once one address has it, the hour's slot stays used)
   }
 }
 
