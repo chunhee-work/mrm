@@ -615,6 +615,7 @@ test("a changed password signs every other device out even when the request asks
 const TS_ENV = {
   TURNSTILE_SECRET_KEY: "0x4AAAAAAAtest-only-secret", NEXT_PUBLIC_TURNSTILE_SITE_KEY: "0x4AAAAAAAtest-only-site",
   TURNSTILE_HOSTNAMES: "localhost", ADMIN_EMAILS: "owner@test.invalid",
+  RESEND_API_KEY: "re_test_only", EMAIL_FROM: "test@test.invalid", // the alert needs email set up (sending itself is stubbed here)
 };
 type CfMode = "pass" | "fail" | "down" | "config";
 const cfCalls: string[] = []; // the tokens Cloudflare was asked about
@@ -746,6 +747,19 @@ test("turnstile: an alert that cannot be sent does not change the log-in answer"
     const before = mails.length;
     assert.equal((await tsHttp("/sign-in/email", { email: "nobody-down@test.invalid", password: "wrong-password-x" }, "unavailable", "192.0.2.201")).code, "INVALID_EMAIL_OR_PASSWORD");
     assert.deepEqual(mails.slice(before), [{ to: "owner@test.invalid", kind: "other" }]);
+  });
+});
+
+test("turnstile: with email not set up the alert is not counted as sent; once it is, the next request sends it", async () => {
+  await withTurnstile("down", async () => {
+    const before = mails.length;
+    const key = process.env.RESEND_API_KEY;
+    delete process.env.RESEND_API_KEY;
+    try { assert.equal((await tsHttp("/sign-in/email", { email: "nobody-down@test.invalid", password: "wrong-password-x" }, "unavailable", "192.0.2.210")).code, "INVALID_EMAIL_OR_PASSWORD"); }
+    finally { process.env.RESEND_API_KEY = key; }
+    assert.equal(mails.length, before, "nothing sent");
+    await tsHttp("/sign-in/email", { email: "nobody-down@test.invalid", password: "wrong-password-x" }, "unavailable", "192.0.2.211");
+    assert.equal(mails.length, before + 1, "the slot was still free");
   });
 });
 

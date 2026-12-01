@@ -102,6 +102,8 @@ export async function alertOwner(kind: "open" | "down" | "config", env: Record<s
     taken = true;
     const to = parseEmailList(env.ADMIN_EMAILS);
     if (!to.valid || !to.emails.length) { console.error(`turnstile alert: ${kind} failed (no ADMIN_EMAILS)`); return; }
+    // sendEmail skips quietly without its keys: that is not a sent alert (the slot goes back for the next request)
+    if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM) throw new Error("email not set up");
     const subject = { open: "Turnstile: log-in running without the bot check", down: "Turnstile: Cloudflare cannot be reached", config: "Turnstile: configuration error" }[kind];
     const html = {
       open: "<p>Cloudflare Turnstile could not be reached, so log-in is letting people in without the bot check (at most 5 per address and 60 overall every 10 minutes). Sign-up and forgot-password are refused until it is back.</p>",

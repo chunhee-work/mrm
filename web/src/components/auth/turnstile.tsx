@@ -23,35 +23,36 @@ export function TurnstileProvider({ siteKey, children }: { siteKey: string | nul
   return <Ctx.Provider value={siteKey}>{children}</Ctx.Provider>;
 }
 
-// One script tag per tab: a second page reuses it. A tag that failed is taken away so the next press adds a fresh one. A
-// press waits at most TOKEN_WAIT_MS (a connection that hangs fires neither load nor error); the tag stays, so a slow
-// download that lands later is used by the next press instead of a second copy of the script.
+// One script tag per tab: a second page reuses it. The tag watches itself for good: one that fails, at any time, is taken
+// away so the next press adds a fresh one. A press waits at most TOKEN_WAIT_MS (a connection that hangs fires neither load
+// nor error); a still-downloading tag stays, so a slow download that lands later is used instead of a second copy.
 let tag: HTMLScriptElement | null = null;
 let loading: Promise<TurnstileApi> | null = null;
+function addTag(): HTMLScriptElement {
+  const t = document.createElement("script");
+  t.src = SCRIPT;
+  t.async = true;
+  const drop = () => { t.remove(); if (tag === t) tag = null; };
+  t.addEventListener("error", drop);
+  t.addEventListener("load", () => { if (!window.turnstile) drop(); });
+  document.head.appendChild(t);
+  return t;
+}
 function loadScript(): Promise<TurnstileApi> {
   if (window.turnstile) return Promise.resolve(window.turnstile);
   if (loading) return loading;
   loading = new Promise<TurnstileApi>((resolve, reject) => {
-    if (!tag) {
-      tag = document.createElement("script");
-      tag.src = SCRIPT;
-      tag.async = true;
-      document.head.appendChild(tag);
-    }
-    const t = tag;
-    const drop = () => { t.remove(); if (tag === t) tag = null; };
-    const done = (api: TurnstileApi | null) => {
+    const t = (tag ??= addTag());
+    const done = () => {
       clearTimeout(timer);
-      t.removeEventListener("load", onLoad);
-      t.removeEventListener("error", onError);
+      t.removeEventListener("load", done);
+      t.removeEventListener("error", done);
       loading = null;
-      if (api) resolve(api); else reject(new Error("turnstile script"));
+      if (window.turnstile) resolve(window.turnstile); else reject(new Error("turnstile script"));
     };
-    const onLoad = () => { if (window.turnstile) done(window.turnstile); else { drop(); done(null); } };
-    const onError = () => { drop(); done(null); };
-    const timer = setTimeout(() => done(window.turnstile ?? null), TOKEN_WAIT_MS);
-    t.addEventListener("load", onLoad);
-    t.addEventListener("error", onError);
+    const timer = setTimeout(done, TOKEN_WAIT_MS);
+    t.addEventListener("load", done);
+    t.addEventListener("error", done);
   });
   return loading;
 }

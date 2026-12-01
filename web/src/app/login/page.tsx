@@ -38,10 +38,10 @@ export default function Login() {
     if (!mail || !emailEl.validity.valid) { setProblem("email"); emailEl.focus(); return; }
     if (!password) { setProblem("password"); (form.elements.namedItem("password") as HTMLInputElement).focus(); return; }
     setBusy(true); setProblem(null); setResend("idle"); setEmail(mail); setLinkOld(false);
-    // the bot check: a token, or (widget could not load at all) "unavailable", which the server still checks with Cloudflare
+    // the bot check: a token, or (no token from the widget) "unavailable". The server still asks Cloudflare, so this lets
+    // log-in go on only while Cloudflare itself cannot be reached (its fail-open budgets); otherwise it is refused as usual.
     const got = await check.getToken();
-    if ("fail" in got && got.fail === "timeout") { setProblem("checkFailed"); check.reset(); setBusy(false); return; }
-    const blocked = "fail" in got;
+    const blocked = "fail" in got && got.fail === "load"; // the widget could not load here (as opposed to a challenge that did not pass)
     const headers = "fail" in got ? { [CAPTCHA_HEADER]: UNAVAILABLE_TOKEN } : got.headers;
     try {
       const { error } = await authClient.signIn.email({ email: mail, password, fetchOptions: { headers } });
