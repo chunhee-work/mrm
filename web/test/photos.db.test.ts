@@ -25,7 +25,7 @@ async function newCase(status = "naming", photos = 0, org?: string) {
   const orgId = org ?? `org_${Date.now()}_${++seq}`;
   const id = `case_${Date.now()}_${++seq}`;
   if (!org) await db.insert(schema.organizations).values({ id: orgId, name: "Test" });
-  await db.insert(schema.cases).values({ id, orgId, plate: "TST1234", status });
+  await db.insert(schema.cases).values({ id, orgId, plate: "TST1234", status, carModel: "TEST CAR 1.5" });
   if (photos) {
     await db.insert(schema.casePhotos).values(Array.from({ length: photos }, (_, i) => ({
       caseId: id, position: i, origN: i + 1, srcName: `IMG_${i + 1}.jpg`,
@@ -748,6 +748,9 @@ test("photo model: queued once per case while one waits; nothing when PHOTO_WORK
     const { id: named } = await newCase("phase_a", 2);
     await db.execute(sql`UPDATE case_photos SET name_state = 'named', model_name = 'Bonnet' WHERE case_id = ${named}`);
     assert.equal(await pm.queuePhotoModel(named), false, "nothing to name");
+    const { id: noCar } = await newCase("failed", 2);
+    await db.execute(sql`UPDATE cases SET car_model = NULL WHERE id = ${noCar}`);
+    assert.equal(await pm.queuePhotoModel(noCar), false, "no car model yet (a failed read): the model waits for Read again");
   });
 });
 

@@ -39,7 +39,9 @@ export async function queuePhotoModel(caseId: string, o: { claudeNames?: boolean
     WHERE EXISTS (SELECT 1 FROM cases WHERE id = ${caseId} AND deleted_at IS NULL
                     -- a Claude choice counts only while the organisation still allows Claude (photo_fallback = ask)
                     AND (photos_claude_at IS NULL OR NOT EXISTS (SELECT 1 FROM organizations o WHERE o.id = cases.org_id AND o.photo_fallback = 'ask'))
-                    AND photos_done_at IS NULL AND status NOT IN ('checking', 'done', 'uploaded', 'reading'))
+                    AND photos_done_at IS NULL AND status NOT IN ('checking', 'done', 'uploaded', 'reading')
+                    -- the model needs the car model (VEHICLE): a case whose read found none (a failed read) waits for "Read again"
+                    AND (coalesce(car_model, '') NOT IN ('', 'OTHER') OR coalesce(case_data->'client_vehicle'->>'model', '') <> ''))
       AND EXISTS (SELECT 1 FROM case_photos WHERE case_id = ${caseId} AND ${need})
       AND NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued')
     RETURNING id`);
