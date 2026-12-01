@@ -39,7 +39,8 @@ export type Embed = { initial: File[] | "lost"; more?: { n: number; files: File[
 const WIDE = "(min-width: 1280px)";
 /** A numbered column head of the wide upload box: 1 files, 2 workshop, 3 confirm. */
 function StepHead({ n, label, help, helpLabel, testid }: { n?: number; label: string; help?: string; helpLabel?: string; testid?: string }) {
-  // open while the mouse is over it, or after a press or a keyboard focus (closed by a second press, leaving the button, Escape or a press outside)
+  // open while the mouse is over the "?", or after a press (closed by a second press, a press on the note, leaving the button,
+  // Escape or a press outside)
   const [hover, setHover] = useState(false);
   const [pinned, setPinned] = useState(false);
   const open = hover || pinned;
@@ -58,15 +59,16 @@ function StepHead({ n, label, help, helpLabel, testid }: { n?: number; label: st
       {n !== undefined && <span className="num flex h-[22px] w-[22px] items-center justify-center rounded-full bg-fg text-[12px] font-semibold text-panel">{n}</span>}{label}
       {/* owner 2026-12-01: the workshop's note sits behind a "?" beside its head, not as a line under the options */}
       {help && (
-        <span ref={wrap} className="relative ml-auto" onPointerEnter={(e) => { if (e.pointerType === "mouse") setHover(true); }} onPointerLeave={() => setHover(false)}>
-          <button type="button" aria-label={helpLabel} aria-describedby={id} data-testid={testid && `${testid}-help`}
-            onClick={() => { setPinned((p) => !p); setHover(false); }} onFocus={(e) => { if (e.currentTarget.matches(":focus-visible")) setPinned(true); }} onBlur={() => setPinned(false)}
+        <span ref={wrap} className="relative ml-auto">
+          <button type="button" onPointerEnter={(e) => { if (e.pointerType === "mouse") setHover(true); }} onPointerLeave={() => setHover(false)} aria-label={helpLabel} aria-describedby={id} data-testid={testid && `${testid}-help`}
+            onClick={() => { setPinned((p) => !p); setHover(false); }} onBlur={() => setPinned(false)}
             className="-my-3 -mr-2 flex h-11 w-11 items-center justify-center rounded-full text-mute transition-colors duration-150 hover:text-fg">
             <span aria-hidden="true" className="flex h-[20px] w-[20px] items-center justify-center rounded-full border-[1.5px] border-current text-[12px] font-semibold leading-none">?</span>
           </button>
-          {/* always in the page (read with the button); shown on hover, or opened and closed by a press */}
-          <span role="tooltip" id={id} data-testid={testid && `${testid}-tip`}
-            className={open ? "pointer-events-none absolute right-0 top-full z-20 mt-1 block w-[260px] rounded-[12px] border border-hair bg-panel px-3.5 py-2.5 text-[13px] font-normal leading-snug text-mute shadow-[0_8px_24px_rgba(0,0,0,0.08)]" : "sr-only"}>{help}</span>
+          {/* always in the page (read with the button); shown on hover, or opened and closed by a press. A press on the open note
+              closes it and never reaches the workshop under it */}
+          <span role="tooltip" id={id} data-testid={testid && `${testid}-tip`} onClick={() => { setPinned(false); setHover(false); }}
+            className={open ? "absolute right-0 top-full z-20 mt-1 block w-[260px] rounded-[12px] border border-hair bg-panel px-3.5 py-2.5 text-[13px] font-normal leading-snug text-mute shadow-[0_8px_24px_rgba(0,0,0,0.08)]" : "sr-only"}>{help}</span>
         </span>
       )}
     </span>
