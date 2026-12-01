@@ -334,7 +334,9 @@ def blob_delete(token, pathname: str, *, opener=None, vercel_token: str = "") ->
             try:
                 blob_delete(vercel_token, pathname, opener=opener)
             except (ValueError, OSError) as e:  # best effort only: the R2 copy is gone, the old store may be locked, down or retired
-                if not (isinstance(e, urllib.error.HTTPError) and e.code in (403, 404)):  # locked or nothing there: nothing to say
+                quiet = isinstance(e, urllib.error.HTTPError) and e.code in (403, 404)  # locked or nothing there
+                quiet = quiet or (isinstance(e, ValueError) and not isinstance(e, urllib.error.HTTPError))  # no Vercel token of that shape
+                if not quiet:
                     print("old Vercel copy not deleted:", type(e).__name__, getattr(e, "code", ""), flush=True)
         return
 

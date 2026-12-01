@@ -231,3 +231,10 @@ test("a name whose R2 URL would not fit in a case (1000 characters) is refused a
   await assert.rejects(go("车".repeat(100) + ".pdf"), UploadRefused); // 300 bytes, but 900 URL characters
   await go("车".repeat(20) + ".pdf");
 }, () => new Response(null)));
+
+test("a route's short end (photos) holds for the parts and the join of a big file too", withR2(async () => {
+  const t = (await handleUpload({ request: new Request("https://x/"), body: { type: "blob.generate-client-token", payload: { pathname: "org1/c/p.jpg", multipart: true, size: 3 * PART_SIZE, contentType: "image/jpeg" } } as never,
+    onBeforeGenerateToken: async () => ({ validUntil: Date.now() + 180_000 }) })) as { parts: string[]; complete: string };
+  assert.ok(Number(new URL(t.parts[0]).searchParams.get("X-Amz-Expires")) <= 180);
+  assert.ok(Number(new URL(t.complete).searchParams.get("X-Amz-Expires")) <= 480);
+}, (m, u) => (m === "POST" && u.searchParams.has("uploads") ? new Response("<UploadId>U</UploadId>") : new Response(null))));
