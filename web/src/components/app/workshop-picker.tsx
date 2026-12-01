@@ -13,7 +13,7 @@ export default function WorkshopPicker({ workshops, value, onChange, disabled = 
   const { t } = useT();
   if (workshops.length < 2 && !always) return null;
   return (
-    <div role="radiogroup" aria-label={t("pf.caseWs")} className={`flex gap-2 ${stack ? "flex-col" : "flex-wrap"}`} data-testid={testid}>
+    <div role="radiogroup" aria-label={t("pf.caseWs")} className={stack ? "flex flex-col gap-2" : look === "radio" ? "grid grid-cols-1 gap-2 sm:grid-cols-2" : "flex flex-wrap gap-2"} data-testid={testid}>
       {workshops.map((w) => {
         const on = w.slot === value;
         return (

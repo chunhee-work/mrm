@@ -354,10 +354,9 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
   const sent = files.reduce((sum, f, i) => sum + (f.size * Math.min(100, ups[i] ?? 0)) / 100, 0);
 
   const wsPick = askWs ? (<>
-    <WorkshopPicker workshops={workshops} value={ws ?? 0} onChange={(slot) => { if (!wsLock.current) { wsPicked.current = true; setWs(slot); if (msg === t("new.pickWs")) setMsg(""); } }} disabled={busy} testid="new-ws" stack={wide} look={wide ? "radio" : "chip"} />
-    {!wide && <p className={`hint ${n > 0 && !ws ? "!text-fg font-medium" : ""}`} data-testid="new-ws-hint">{t("new.wsHint")}</p>}
-    {/* wide: the note is behind the "?", so the reason the button waits is said here, only while it waits */}
-    {wide && <p role="status" className="hint !text-fg font-medium empty:hidden" data-testid="new-ws-pick">{n > 0 && !ws && msg !== t("new.pickWs") ? t("new.pickWs") : ""}</p>}</>) : null;
+    <WorkshopPicker workshops={workshops} value={ws ?? 0} onChange={(slot) => { if (!wsLock.current) { wsPicked.current = true; setWs(slot); if (msg === t("new.pickWs")) setMsg(""); } }} disabled={busy} testid="new-ws" stack={wide} look="radio" />
+    {/* the note is behind the "?", so the reason the button waits is said here, only while it waits */}
+    <p role="status" className="hint !text-fg font-medium empty:hidden" data-testid="new-ws-pick">{n > 0 && !ws && msg !== t("new.pickWs") ? t("new.pickWs") : ""}</p></>) : null;
   const submitBtn = (
     <button className={`btn-primary w-full sm:w-auto sm:min-w-[184px] ${busy ? "cursor-progress !opacity-100 hover:!bg-ice" : ""}`} disabled={busy || (askWs && !ws)} data-testid="new-submit">
       {busy ? <span className="num">{t("new.uploading")} {Math.max(step, 0)}/{n}</span> : askWs ? t("new.submitWs") : t("new.submit")}
@@ -533,9 +532,12 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
           )}
         </div>
         ) : (
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-7 px-5 py-6 sm:px-8 sm:py-8">
-          {askWs && <div className="field min-w-0"><span className="label">{t("pf.caseWs")}</span>{wsPick}</div>}
-          <div className="field min-w-0 grid-cols-[minmax(0,1fr)]">{dropBlock}{summary}{progress}{fileList}</div>
+        // owner 2026-12-01 ("when the window is small then need the 1 2 3 as well"): the same numbered steps as the wide box,
+        // one under the other with a hairline between them; the button is step 3 (not a footer), the workshop note behind the "?"
+        <div className="grid grid-cols-[minmax(0,1fr)] px-5 py-6 sm:px-8 sm:py-8">
+          <div className="field min-w-0 grid-cols-[minmax(0,1fr)]"><StepHead n={1} label={t("new.files")} />{dropBlock}{summary}{progress}{fileList}</div>
+          {askWs && <div className="field mt-6 min-w-0 border-t border-hair pt-6"><StepHead n={2} label={t("pf.caseWs")} help={t("new.wsHint")} helpLabel={t("new.wsHelp")} testid="new-ws" />{wsPick}</div>}
+          {n > 0 && <div className="field mt-6 min-w-0 border-t border-hair pt-6"><StepHead n={askWs ? 3 : 2} label={t(askWs ? "new.stepConfirm" : "new.stepUpload")} /><div>{submitBtn}</div></div>}
         </div>
         )}
         {/* one button at a time: "Choose files" in the empty drop zone, then "Upload case" once there is something to upload */}
@@ -545,12 +547,9 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
             <Link href="/billing" className="link mt-1 inline-block">{t("new.noCreditsBuy")}</Link>
           </div>
         )}
-        {(n > 0 || msg) && (
-          <div className={`border-t border-hair px-5 py-5 sm:px-8 ${wide && !msg ? "hidden" : ""}`}>
-            {msg && <p role="alert" className={`field-error ${n > 0 && !wide ? "mb-4" : ""}`}>{msg}</p>}
-            {n > 0 && !wide && (
-              <div className="flex justify-end">{submitBtn}</div>
-            )}
+        {msg && (
+          <div className="border-t border-hair px-5 py-5 sm:px-8">
+            <p role="alert" className="field-error">{msg}</p>
           </div>
         )}
       </div>

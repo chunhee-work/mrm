@@ -498,7 +498,10 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
   const act = useAct();
   // owner 2026-11-29: the line is one row on every screen wider than a phone (tablet and laptop too); only a phone stacks it.
   // Tablet and small laptop: narrower step and action tracks, so the case info keeps its room.
-  const COLS = "md:grid md:grid-cols-[minmax(170px,1fr)_240px_160px] md:items-center md:gap-x-4 xl:grid-cols-[minmax(150px,1fr)_260px_220px] xl:gap-x-6";
+  // owner 2026-12-01 ("make all the button ... 1 line"): from 1280 px the action button sits in the third track, on the same
+  // line as the steps, so that track is wide enough for the longest one ("Confirm the workshop"). Narrower, the case info
+  // would be squeezed to a word a line, so the button stays under the steps there.
+  const COLS = "md:grid md:grid-cols-[minmax(170px,1fr)_240px_160px] md:items-center md:gap-x-4 xl:grid-cols-[minmax(150px,1fr)_260px_280px] xl:gap-x-6";
   return (
     <section aria-labelledby="open-title" className="sheet overflow-clip rounded-[28px] bg-panel" data-testid="home-open">
       <div className={`border-b border-hair bg-band px-5 pb-4 pt-5 md:px-7 ${COLS}`}>
@@ -524,8 +527,8 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
                     <Who r={r} team={team} className={quiet ? "md:row-span-4 md:row-start-1" : ""} />
                   </div>
 <StepTrack c={r} busy={systemBusy(r) && !wsTurn(r) && !r.canDelete && !r.stop} className={`pointer-events-none relative my-3 md:my-0 ${quiet ? "md:col-start-2 md:row-start-2" : ""}`} />
-                  {/* a job for the user: a wide button under the steps (on wide screens across the step and action columns) */}
-                  <div className={`pointer-events-none relative flex ${act(r).kind ? "md:col-span-2 md:col-start-2 md:mt-3" : "md:justify-end"} ${quiet ? "md:col-start-3 md:row-start-2" : ""}`}><ActButton r={r} onHere={() => (photoJob(r) ? setDeskFor(r.id) : toggle(r.id))} relist={ctl.relist} /></div>
+                  {/* a job for the user: a button beside the steps from 1280 px, under them (across the step and action tracks) below that */}
+                  <div className={`pointer-events-none relative flex ${act(r).kind ? "md:col-span-2 md:col-start-2 md:mt-3 xl:col-span-1 xl:col-start-3 xl:mt-0" : "md:justify-end"} ${quiet ? "md:col-start-3 md:row-start-2" : ""}`}><ActButton r={r} onHere={() => (photoJob(r) ? setDeskFor(r.id) : toggle(r.id))} relist={ctl.relist} /></div>
                   {quiet && <div className="relative mt-3 md:col-span-2 md:col-start-3 md:row-start-3 md:mt-3 md:flex md:justify-end"><NamesInLine onOpen={() => setDeskFor(r.id)} /></div>}
                 </div>
                 {deskFor === r.id && <LineDesk r={r} orgId={orgId} onDesk={onDesk} relist={ctl.relist} onClose={() => setDeskFor(null)} />}
