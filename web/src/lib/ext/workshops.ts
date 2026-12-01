@@ -1,5 +1,5 @@
 import "server-only";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { missingRelation } from "./worker-gate";
 import type { Workshop } from "./profile";
@@ -33,4 +33,33 @@ export async function slotToStore(orgId: string, asked: number | undefined): Pro
   if (asked === undefined || asked === 1) return null;
   const ws = await orgWorkshops(orgId);
   return ws.some((w) => w.slot === asked) ? asked : "unknown";
+}
+
+/**
+ * 完成 on the photo names is also the workshop's Confirm (owner 2026-12-01: "no confirm at step 1, confirm before the last step").
+ * The worker makes the case in Merimen only after this (jobs.py WS_GATE), so the workshop stays open to change until 完成.
+ * Writes only while nothing fixed the workshop yet: not made in Merimen, not locked by the worker, not confirmed, and the chosen
+ * workshop still exists (a removed one is never confirmed: the line then asks for a new pick). No row = workshop 1.
+ * Returns the confirmed workshop's name, or null when nothing was written.
+ */
+export async function confirmOnDone(caseId: string): Promise<string | null> {
+  try {
+    const r = await db.execute(sql`
+      INSERT INTO merimen_case_workshop AS cw (case_id, slot, confirmed_at)
+      SELECT c.id, 1, now() FROM cases c
+      WHERE c.id = ${caseId} AND c.merimen_caseid IS NULL AND EXISTS (SELECT 1 FROM merimen_workshops w WHERE w.org_id = c.org_id AND w.slot = 1)
+      ON CONFLICT (case_id) DO UPDATE SET confirmed_at = now(), updated_at = now()
+      WHERE cw.confirmed_at IS NULL AND cw.locked_at IS NULL
+        AND EXISTS (SELECT 1 FROM cases c2 JOIN merimen_workshops w2 ON w2.org_id = c2.org_id
+                    WHERE c2.id = cw.case_id AND c2.merimen_caseid IS NULL AND w2.slot = cw.slot)
+      RETURNING slot`);
+    const slot = ((r as unknown as { rows?: { slot: number }[] }).rows ?? [])[0]?.slot;
+    if (slot === undefined) return null;
+    const [w] = await db.select({ name: schema.merimenWorkshops.name }).from(schema.merimenWorkshops)
+      .innerJoin(schema.cases, eq(schema.cases.orgId, schema.merimenWorkshops.orgId))
+      .where(and(eq(schema.cases.id, caseId), eq(schema.merimenWorkshops.slot, slot))).limit(1);
+    const name = w?.name ?? "";
+    await db.insert(schema.caseEvents).values({ caseId, step: "workshop", message: `Workshop confirmed ${slot}: ${name} (with 完成)` });
+    return name;
+  } catch (e) { if (missingRelation(e)) return null; throw e; }
 }

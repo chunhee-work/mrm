@@ -34,8 +34,11 @@ export type WorkshopState = { slot: number; shown: boolean; locked: boolean; con
  * and confirmed with one press; the case is started in Merimen only after that, and the workshop cannot be changed any more.
  * `onSaved` re-reads the case so the block follows what the server holds.
  */
-export function WorkshopChoice({ caseId, workshops, state, onSaved, testid }: {
+export function WorkshopChoice({ caseId, workshops, state, onSaved, testid, askNow = false }: {
   caseId: string; workshops: WorkshopOpt[]; state: WorkshopState; onSaved: () => void; testid: string;
+  /** owner 2026-12-01: no Confirm before the photo names are done (完成 is the Confirm). Only a case whose 完成 is already in and
+   * whose workshop is still open (pressed before this rule, or its workshop was removed since) gets the button here. */
+  askNow?: boolean;
 }) {
   const { t } = useT();
   const [busy, setBusy] = useState(false);
@@ -56,7 +59,8 @@ export function WorkshopChoice({ caseId, workshops, state, onSaved, testid }: {
     setBusy(false);
     onSaved();
   }
-  const ask = state.needsConfirm;
+  const ask = state.needsConfirm && askNow;
+  const later = state.needsConfirm && !askNow; // open until 完成: the picker saves at once, nothing to press
   return (
     <div className={`grid gap-2 ${ask ? "rounded-[18px] bg-ambertint p-4 sm:p-5" : ""}`} data-testid={testid} data-confirmed={state.confirmed ? "1" : "0"}>
       <span className="label">{t("pf.caseWs")}</span>
@@ -67,10 +71,59 @@ export function WorkshopChoice({ caseId, workshops, state, onSaved, testid }: {
             onClick={() => void send(slot, true)} data-testid={`${testid}-confirm`}>{t("pf.caseWsConfirm")}</button>
           <p className="min-w-0 flex-1 basis-[240px] text-[13.5px] text-fg">{t("pf.caseWsAsk")}</p>
         </div>
+      ) : later ? (
+        <p className="text-[13.5px] text-mute" data-testid={`${testid}-later`}>{t("pf.caseWsLater")}</p>
       ) : state.locked && (
         <p className="text-[13.5px] text-mute">{t(state.confirmed ? "pf.caseWsConfirmed" : "pf.caseWsLocked")}</p>
       )}
       {err && <p role="alert" className="field-error">{t("pf.caseWsFail")}</p>}
     </div>
   );
+}
+
+/**
+ * The workshop at 完成 on the photo names (owner 2026-12-01: the Confirm moved from step 1 to just before the last steps).
+ * 完成 itself confirms it on the server (confirmOnDone), so this only shows which workshop that is, right beside 完成, and lets it be
+ * changed first; the button then says it confirms the workshop too. Nothing when there is nothing to confirm.
+ */
+export function useDoneWorkshop({ caseId, workshops, state, onSaved }: {
+  caseId: string; workshops: WorkshopOpt[]; state: WorkshopState | null; onSaved: () => void;
+}): { label?: string; side?: React.ReactNode } {
+  const { t } = useT();
+  const [slot, setSlot] = useState(state?.slot ?? 1);
+  useEffect(() => { if (state) setSlot(state.slot); }, [state?.slot]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(false);
+  if (!state || !state.needsConfirm || workshops.length < 2) return {};
+  async function pick(to: number) {
+    if (to === slot || busy) return;
+    setBusy(true); setErr(false);
+    try {
+      const r = await fetch(`/api/cases/${caseId}/workshop`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ workshop: to }) });
+      if (r.ok) setSlot(to);
+      else if (r.status !== 409) setErr(true); // 409 = fixed meanwhile: the re-read below shows it
+    } catch { setErr(true); }
+    setBusy(false);
+    onSaved();
+  }
+  return {
+    label: t("pf.doneWs"),
+    side: (
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5 max-sm:w-full" data-testid="done-ws">
+        <span className="text-[13px] font-medium text-mute">{t("pf.caseWs")}</span>
+        <div role="radiogroup" aria-label={t("pf.caseWs")} className="flex min-w-0 flex-wrap gap-1.5" data-testid="done-ws-chips">
+          {workshops.map((w) => {
+            const on = w.slot === slot;
+            return (
+              <button key={w.slot} type="button" role="radio" aria-checked={on} disabled={busy} onClick={() => void pick(w.slot)} data-slot={w.slot}
+                className={`min-h-[36px] max-w-full rounded-full border px-3 py-1 text-left text-[13.5px] leading-snug transition-colors duration-150 disabled:opacity-60 ${on ? "border-ice bg-ice text-onice" : "border-hair2 bg-panel text-fg hover:border-fg"}`}>
+                <span className="[overflow-wrap:anywhere]">{w.name}</span>
+              </button>
+            );
+          })}
+        </div>
+        {err && <p role="alert" className="field-error basis-full">{t("pf.caseWsFail")}</p>}
+      </div>
+    ),
+  };
 }

@@ -714,3 +714,58 @@ test("R4-0012: the worker role gets the case_photos sequence; running it twice i
     throw marker;
   }).catch((e) => { if (e !== marker) throw e; });
 });
+
+// owner 2026-12-01: no Confirm at step 1; 完成 on the photo names is the workshop's Confirm (the worker then makes the case in Merimen)
+async function namedCase(slots: number[], caseSlot: number | null, extra: { locked?: boolean; merimen?: string } = {}) {
+  const { db, schema, s } = await kit();
+  const { orgId, id } = await newCase("phase_a", 2);
+  for (const x of await s.claimSlice(id)) await s.writeName(x, named);
+  if (slots.length) await db.insert(schema.merimenWorkshops).values(slots.map((n) => ({ orgId, slot: n, name: `Bengkel ${n}` })));
+  if (caseSlot !== null) await db.insert(schema.merimenCaseWorkshop).values({ caseId: id, slot: caseSlot, lockedAt: extra.locked ? new Date() : null });
+  if (extra.merimen) await db.update(schema.cases).set({ merimenCaseId: extra.merimen }).where((await kit()).eq(schema.cases.id, id));
+  return { orgId, id };
+}
+const wsRow = async (id: string) => {
+  const { db, schema, eq } = await kit();
+  return (await db.select().from(schema.merimenCaseWorkshop).where(eq(schema.merimenCaseWorkshop.caseId, id)))[0];
+};
+
+test("完成 confirms the chosen workshop, and only that one", opts, async () => {
+  const { s } = await kit();
+  const { orgId, id } = await namedCase([1, 2], 2);
+  assert.equal((await wsRow(id)).confirmedAt, null);
+  assert.equal((await s.setDone(await caseNow(orgId, id), true)).status, 200);
+  const r = await wsRow(id);
+  assert.equal(r.slot, 2);
+  assert.ok(r.confirmedAt, "confirmed with 完成");
+});
+
+test("完成 with no workshop row confirms workshop 1 (the default)", opts, async () => {
+  const { s } = await kit();
+  const { orgId, id } = await namedCase([1, 2], null);
+  assert.equal((await s.setDone(await caseNow(orgId, id), true)).status, 200);
+  const r = await wsRow(id);
+  assert.equal(r.slot, 1);
+  assert.ok(r.confirmedAt);
+});
+
+test("完成 never confirms a removed workshop, a worker lock, or a case already in Merimen", opts, async () => {
+  const { s } = await kit();
+  const gone = await namedCase([1], 2); // workshop 2 was removed since: the line asks for a new pick
+  assert.equal((await s.setDone(await caseNow(gone.orgId, gone.id), true)).status, 200);
+  assert.equal((await wsRow(gone.id)).confirmedAt, null);
+  const locked = await namedCase([1, 2], 2, { locked: true });
+  await s.setDone(await caseNow(locked.orgId, locked.id), true);
+  assert.equal((await wsRow(locked.id)).confirmedAt, null);
+  const made = await namedCase([1, 2], null, { merimen: "M123" });
+  await s.setDone(await caseNow(made.orgId, made.id), true);
+  assert.equal(await wsRow(made.id), undefined);
+});
+
+test("完成 that is refused (a photo with no name) confirms nothing", opts, async () => {
+  const { s, db, schema, eq } = await kit();
+  const { orgId, id } = await namedCase([1, 2], 2);
+  await db.update(schema.casePhotos).set({ modelName: null, nameState: "pending" }).where(eq(schema.casePhotos.caseId, id));
+  assert.equal((await s.setDone(await caseNow(orgId, id), true)).status, 409);
+  assert.equal((await wsRow(id)).confirmedAt, null);
+});
