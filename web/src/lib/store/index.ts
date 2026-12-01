@@ -73,8 +73,10 @@ export async function del(urlOrPaths: string | string[]): Promise<void> {
   // while old files still sit in Vercel Blob too, their Vercel copy goes as well, by URL or by pathname (best effort: that store
   // may be locked; R2-only URLs are not sent there)
   const old = all.filter(mayBeInVercel);
-  // the old copy from before R2: best effort, as on the worker (the R2 copy, the one that is read, is already gone)
-  if (old.length && vercelToo()) await vercel.del(old).catch(notFound(undefined)).catch((e) => console.error("old Vercel copy not deleted:", (e as Error)?.name));
+  // the old copy from before R2 must go too: while the token is set, a read that misses R2 still looks there, so a copy left behind
+  // would bring the file back. A locked or gone old store is fine (nothing can be read from it either); any other failure is thrown
+  // so the caller keeps its rows and tries again (deleting from R2 again is harmless)
+  if (old.length && vercelToo()) await vercel.del(old).catch(notFound(undefined));
 }
 
 export async function list(opts: { prefix: string; cursor?: string; limit?: number }): Promise<{ blobs: { pathname: string; url: string }[]; hasMore: boolean; cursor?: string }> {

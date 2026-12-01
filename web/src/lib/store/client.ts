@@ -110,6 +110,7 @@ async function sendParts(t: MultiTicket, body: Blob, opts: UploadOptions): Promi
     report();
     await Promise.all([lane(), lane(), lane()].map((p) => p.catch((e) => { stop.abort(); throw e; })));
     if (stop.signal.aborted) throw new DOMException("aborted", "AbortError");
+    opts.onRetry?.(); // the join sends no bytes: a new start for a stall guard, not a stall
     const xml = `<CompleteMultipartUpload>${etags.map((e, i) => `<Part><PartNumber>${i + 1}</PartNumber><ETag>${xmlEscape(e)}</ETag></Part>`).join("")}</CompleteMultipartUpload>`;
     // a join sent again after its answer was lost finds the upload already gone (404): it counts only when the file is there, whole
     let sentOnce = false;

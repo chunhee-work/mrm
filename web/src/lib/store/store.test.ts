@@ -217,7 +217,7 @@ test("browser: a part that drops is sent again on its own; the parts are joined 
     assert.equal(r.pathname, "k");
     assert.equal(sends.filter((x) => x.url.includes("partNumber=2")).length, 2);
     assert.equal(sends.filter((x) => x.url.includes("partNumber=1")).length, 1);
-    assert.equal(retries, 1);
+    assert.equal(retries, 2); // the dropped part, and the join (no bytes: a new start for the stall guard)
     const join = sends.find((x) => x.method === "POST")!;
     assert.equal(join.body, '<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>&quot;e-1&quot;</ETag></Part><Part><PartNumber>2</PartNumber><ETag>&quot;e-2&quot;</ETag></Part><Part><PartNumber>3</PartNumber><ETag>&quot;e-3&quot;</ETag></Part></CompleteMultipartUpload>');
   } finally {

@@ -72,6 +72,8 @@ export async function r2Get(r: R2, key: string, signal?: AbortSignal) {
   // the size callers check a download against: from the answer, or (a chunked answer has none) from a HEAD of the same file
   const told = res.headers.get("content-length");
   const size = told != null ? Number(told) : (await r2Head(r, key, signal))?.size ?? NaN;
+  // no known size would get past every size limit: a failed download, not a file of any size
+  if (!Number.isFinite(size) || size < 0) { await res.body.cancel().catch(() => {}); throw new R2Error(0, "get: size unknown"); }
   return { stream: res.body, contentType: res.headers.get("content-type") || "", size };
 }
 
