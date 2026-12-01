@@ -37,6 +37,27 @@ const TAIL = 9; // characters of a long file name that always stay visible (the 
 export type Embed = { initial: File[] | "lost"; more?: { n: number; files: File[] }; dragOff?: boolean; onEnded?: () => void; onMade: (id: string | null) => void; onClose: () => void; onBusy?: (busy: boolean) => void };
 
 const WIDE = "(min-width: 1280px)";
+/** A numbered column head of the wide upload box: 1 files, 2 workshop, 3 confirm. */
+function StepHead({ n, label, help, helpLabel }: { n: number; label: string; help?: string; helpLabel?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span className="label relative flex items-center gap-2">
+      <span className="num flex h-[22px] w-[22px] items-center justify-center rounded-full bg-fg text-[12px] font-semibold text-panel">{n}</span>{label}
+      {/* owner 2026-12-01: the workshop's note sits behind a "?" beside its head, not as a line under the options */}
+      {help && (
+        <span className="group relative ml-auto" onMouseLeave={() => setOpen(false)}>
+          <button type="button" aria-label={helpLabel} aria-expanded={open} onClick={() => setOpen((o) => !o)} data-testid="new-ws-help"
+            className="-my-2 flex h-9 w-9 items-center justify-center rounded-full text-mute transition-colors duration-150 hover:text-fg">
+            <span aria-hidden="true" className="flex h-[20px] w-[20px] items-center justify-center rounded-full border-[1.5px] border-current text-[12px] font-semibold leading-none">?</span>
+          </button>
+          <span role="tooltip" data-testid="new-ws-hint"
+            className={`absolute right-0 top-full z-20 mt-1 w-[260px] rounded-[12px] border border-hair bg-panel px-3.5 py-2.5 text-[13px] font-normal leading-snug text-mute shadow-[0_8px_24px_rgba(0,0,0,0.08)] ${open ? "block" : "hidden group-hover:block group-focus-within:block"}`}>{help}</span>
+        </span>
+      )}
+    </span>
+  );
+}
+
 export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: string; workshops?: WorkshopOpt[]; embed?: Embed }) {
   const router = useRouter();
   // Owner 2026-12-01: with two or more workshops the workshop is picked and confirmed here, on the first upload: nothing is
@@ -314,8 +335,8 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
   const sent = files.reduce((sum, f, i) => sum + (f.size * Math.min(100, ups[i] ?? 0)) / 100, 0);
 
   const wsPick = askWs ? (<>
-    <WorkshopPicker workshops={workshops} value={ws ?? 0} onChange={(slot) => { if (!wsLock.current) { wsPicked.current = true; setWs(slot); if (msg === t("new.pickWs")) setMsg(""); } }} disabled={busy} testid="new-ws" stack={wide} />
-    <p className={`hint ${wide ? "text-[13px]" : ""} ${n > 0 && !ws ? "!text-fg font-medium" : ""}`} data-testid="new-ws-hint">{t("new.wsHint")}</p></>) : null;
+    <WorkshopPicker workshops={workshops} value={ws ?? 0} onChange={(slot) => { if (!wsLock.current) { wsPicked.current = true; setWs(slot); if (msg === t("new.pickWs")) setMsg(""); } }} disabled={busy} testid="new-ws" stack={wide} look={wide ? "radio" : "chip"} />
+    {!wide && <p className={`hint ${n > 0 && !ws ? "!text-fg font-medium" : ""}`} data-testid="new-ws-hint">{t("new.wsHint")}</p>}</>) : null;
   const submitBtn = (
     <button className={`btn-primary w-full sm:w-auto sm:min-w-[184px] ${busy ? "cursor-progress !opacity-100 hover:!bg-ice" : ""}`} disabled={busy || (askWs && !ws)} data-testid="new-submit">
       {busy ? <span className="num">{t("new.uploading")} {Math.max(step, 0)}/{n}</span> : askWs ? t("new.submitWs") : t("new.submit")}
@@ -475,12 +496,15 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
           </div>
           {/* row 2: the place to add files, on its own */}
           <div className="field min-w-0 grid-cols-[minmax(0,1fr)]">{dropBlock}{progress}</div>
-          {/* row 3 (owner 2026-12-01: "3 of them 1 line together"): the files, the workshop and the button on one line */}
+          {/* row 3 (owner 2026-12-01: "3 of them 1 line together"): the files, the workshop and the button on one line, as three
+              numbered steps with a line between them, so they never read as three of the same thing ("give layering design") */}
           {(n > 0 || askWs) && (
-            <div className={`grid items-center gap-6 ${askWs ? "grid-cols-[minmax(0,1fr)_minmax(0,300px)_auto]" : "grid-cols-[minmax(0,1fr)_auto]"}`}>
-              <div className="min-w-0">{fileList}</div>
-              {askWs && <div className="field min-w-0"><span className="label">{t("pf.caseWs")}</span>{wsPick}</div>}
-              {n > 0 && submitBtn}
+            <div className={`grid items-stretch gap-6 ${askWs ? "grid-cols-[minmax(0,1fr)_minmax(0,340px)_auto]" : "grid-cols-[minmax(0,1fr)_auto]"}`}>
+              <div className="field min-w-0 content-start"><StepHead n={1} label={t("new.files")} />{fileList}</div>
+              {askWs && (
+                <div className="field min-w-0 content-start border-l border-hair pl-6"><StepHead n={2} label={t("pf.caseWs")} help={t("new.wsHint")} helpLabel={t("new.wsHelp")} />{wsPick}</div>
+              )}
+              {n > 0 && <div className="field content-start border-l border-hair pl-6"><StepHead n={askWs ? 3 : 2} label={t("new.stepConfirm")} />{submitBtn}</div>}
             </div>
           )}
         </div>
