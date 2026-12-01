@@ -1101,7 +1101,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
           </div>
         )}
         {/* PHOTO_WORKER=on: the on-site model could not name the photos. Nothing names them by itself; Retry, or (photo_fallback = ask) Claude */}
-        {st?.model?.state === "unavailable" && !chosenClaude && (
+        {st?.model?.state === "unavailable" && (!chosenClaude || !aiBusy) && ( /* Claude stopped (cost cap, gave up): Retry again */
           <div className="wrap pb-2.5 max-sm:px-3 max-sm:pb-1" role="alert" data-testid="model-down">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[12px] border border-amber/60 bg-amber/10 px-3 py-2">
               <span className="h-[9px] w-[9px] shrink-0 bg-amber" aria-hidden="true" />

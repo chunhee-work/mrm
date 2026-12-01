@@ -101,7 +101,8 @@ type CaseLike = { id: string; orgId: string; status: string; plate: string | nul
  * change, or whose queue call failed), or photos added after its job finished, gets one here. The first time a case's model is "not available", the case gets an activity line
  * and the organisation's owner an email (once per photo model job).
  */
-export async function photoModelStatus(c: CaseLike): Promise<ModelStatus | null> {
+/** `quiet`: no line or email on this call (the user is choosing Claude right now). */
+export async function photoModelStatus(c: CaseLike, o: { quiet?: boolean } = {}): Promise<ModelStatus | null> {
   if (!photoWorkerOn()) return null;
   const r = await db.execute(sql`
     SELECT
@@ -144,7 +145,7 @@ export async function photoModelStatus(c: CaseLike): Promise<ModelStatus | null>
   const state = modelState({ waiting, job, heartbeatAgeMs: hb, reading });
   // the line and the owner's email are for a model that did not run (failed, stuck, never queued), not for one photo a finished job
   // could not name, a paused or cancelled job (the banner still offers Retry for those), nor after the user chose Claude
-  if (state === "unavailable" && !claude && !reading && (!job || ["failed", "queued", "running"].includes(job.state))) {
+  if (state === "unavailable" && !claude && !reading && !o.quiet && (!job || ["failed", "queued", "running"].includes(job.state))) {
     // after the response where there is one (the page's poll does not wait for the email); in a script, right away
     const p = noteUnavailable(c).catch((e) => console.error("photo model: note failed", c.id, (e as Error)?.name));
     try { after(p); } catch { await p; }

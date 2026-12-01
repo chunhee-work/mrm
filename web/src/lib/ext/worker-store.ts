@@ -97,9 +97,3 @@ export async function workerOnline(): Promise<boolean> {
     throw e;
   }
 }
-
-export async function workerFailedCount(caseId: string): Promise<number> {
-  const r = await db.execute(sql`SELECT count(*)::int AS n FROM case_photos WHERE case_id = ${caseId} AND name_state = 'failed' AND name_error LIKE 'worker:%'`);
-  const rows = (r as unknown as { rows?: { n: number }[] }).rows ?? [];
-  return Number(rows[0]?.n ?? 0);
-}

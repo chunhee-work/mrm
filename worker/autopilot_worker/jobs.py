@@ -48,11 +48,12 @@ WHERE j.state = 'queued'
       ))
     )
   )
-  AND (
+  -- the org's limit is for its Merimen and read work: the photo model runs on its own worker and neither counts nor waits
+  AND (j.step = 'photo_model' OR (
     SELECT count(*)::int FROM jobs j2
     JOIN cases c2 ON c2.id = j2.case_id
-    WHERE c2.org_id = c.org_id AND j2.state = 'running'
-  ) < %(org_limit)s
+    WHERE c2.org_id = c.org_id AND j2.state = 'running' AND j2.step <> 'photo_model'
+  ) < %(org_limit)s)
   AND (
     (j.step = 'intake' AND c.status IN ('phase_a', 'pending_doc'))
     OR (j.step = 'photo_model' AND %(photo)s)  -- only a worker with the photo model (PHOTO_WORKER=on) takes it

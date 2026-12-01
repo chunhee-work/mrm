@@ -378,3 +378,22 @@ def test_only_a_worker_with_the_photo_model_takes_a_photo_model_job():
     assert run([claim(False)], seed=seed) == [[]]
     r = run([claim(True)], seed=seed)
     assert len(r[0]) == 1 and r[0][0][2] == "photo_model"
+
+
+@needs_pg
+def test_the_photo_model_neither_counts_toward_nor_waits_for_the_org_limit():
+    # review r36: the photo model runs on its own worker; with org_limit 1 it never holds up the org's Merimen work, nor waits for it
+    base = [
+        "INSERT INTO organizations (id, name) VALUES ('o1', 'One')",
+        "INSERT INTO cases (id, org_id, plate, status) VALUES ('c1','o1','A1','phase_a'), ('c2','o1','A2','phase_a')",
+        "INSERT INTO jobs (case_id, step, state, locked_by, locked_at) VALUES ('c1', 'phase_a', 'running', 'x', now())",
+        "INSERT INTO jobs (case_id, step, state) VALUES ('c2', 'photo_model', 'queued')",
+    ]
+    sql_, args_ = to_numbered(CLAIM_SQL, claim_params(False, 1, "w1", photo=True))
+    r = run([{"sql": sql_, "params": args_}], seed=base)
+    assert len(r[0]) == 1 and r[0][0][2] == "photo_model"
+    # a running photo model does not count: the org's other read work is still taken
+    busy = [base[0], base[1], "INSERT INTO jobs (case_id, step, state, locked_by, locked_at) VALUES ('c1', 'photo_model', 'running', 'x', now())",
+            "UPDATE cases SET status = 'phase_a' WHERE id = 'c2'", "INSERT INTO jobs (case_id, step, state) VALUES ('c2', 'intake', 'queued')"]
+    r = run([{"sql": sql_, "params": args_}], seed=busy)
+    assert len(r[0]) == 1 and r[0][0][2] == "intake"
