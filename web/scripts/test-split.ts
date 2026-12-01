@@ -67,7 +67,7 @@ const stubs: Record<string, unknown> = {
   "@/lib/scan-case": { scanCase: async () => ({ ok: true, missing: [], claimed: true }) },
   "@/lib/session": { getUserOrNull: async () => ({ user: { id: "u1" }, orgId: ORG }) },
   "@/lib/ext/worker-store": { profileBlocks: async () => false },
-  "@/lib/ext/workshops": { slotToStore: async () => slot },
+  "@/lib/ext/workshops": { slotToStore: async () => slot, newCaseWorkshop: async () => (slot ? { slot, confirmedAt: null, name: "" } : null) },
 };
 const origLoad = (Module as any)._load;
 (Module as any)._load = function (request: string, ...rest: unknown[]) {

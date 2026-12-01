@@ -38,13 +38,14 @@ export type Embed = { initial: File[] | "lost"; more?: { n: number; files: File[
 
 export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: string; workshops?: WorkshopOpt[]; embed?: Embed }) {
   const router = useRouter();
-  const [ws, setWs] = useState(1); // which workshop the case belongs to (only asked when the account has two or more)
-  // Dropped or picked files go up at once, so the choice can still be made while they upload: it is read when the case is
-  // made (after the last file is up), not when the send started. From that moment a change could no longer count, so the
-  // picker is closed (`wsLock`: at once, before the next render).
+  // Owner 2026-12-01: with two or more workshops the workshop is picked and confirmed here, on the first upload: nothing is
+  // picked for the user and nothing goes up by itself; "Confirm workshop & upload" sends the files and makes the case with
+  // that workshop confirmed (it cannot change after, and the case line never asks again). One workshop: nothing to ask.
+  const askWs = workshops.length >= 2;
+  const [ws, setWs] = useState<number | null>(askWs ? null : 1);
   const wsNow = useRef(ws); wsNow.current = ws;
   const wsLock = useRef(false);
-  const wsBody = () => { wsLock.current = true; return workshops.length >= 2 && wsNow.current !== 1 ? { workshop: wsNow.current } : {}; };
+  const wsBody = () => { wsLock.current = true; return askWs && wsNow.current ? { workshop: wsNow.current, workshopConfirmed: true } : {}; };
   const { t } = useT();
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
@@ -96,7 +97,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
       setBusy(false);
       // a zip whose list could not be read may still hold several cars, so it waits too
       const unsure = ok.some((x) => carsOf(x) > 1 || (kindOf(x) === "bundle_zip" && zipCars.current.get(keyOf(x)) === null));
-      if (ok.length && !leftOut && !unsure) void send(ok);
+      if (ok.length && !leftOut && !unsure && !askWs) void send(ok); // two or more workshops: waits for the pick and its Confirm
     }, () => { setBusy(false); setMsg(t("new.dropLost")); }); // the files could not be looked at: the box is free again, never left busy
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -186,6 +187,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
   // the list is passed in (not read from state) so a drop can send right after addFiles, before React re-renders
   async function send(files: File[]) {
     if (busy) return; // a second click while uploading does nothing
+    if (askWs && !wsNow.current) { setMsg(t("new.pickWs")); return; }
     if (!files.some((f) => kindOf(f) === "pdf" || (kindOf(f) === "bundle_zip" && zipPdf.current.get(keyOf(f)) !== false))) {
       const photoZip = files.find((f) => kindOf(f) === "bundle_zip");
       setMsg(photoZip ? t("new.zipNoPdf", { name: photoZip.name }) : t("new.noDocs")); return;
@@ -302,7 +304,8 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
 
         <div className="grid grid-cols-[minmax(0,1fr)] gap-7 px-5 py-6 sm:px-8 sm:py-8">
           {workshops.length >= 2 && (
-            <div className="field min-w-0"><span className="label">{t("pf.caseWs")}</span><WorkshopPicker workshops={workshops} value={ws} onChange={(slot) => { if (!wsLock.current) setWs(slot); }} disabled={busy && n > 0 && step >= n} testid="new-ws" /></div>
+            <div className="field min-w-0"><span className="label">{t("pf.caseWs")}</span><WorkshopPicker workshops={workshops} value={ws ?? 0} onChange={(slot) => { if (!wsLock.current) { setWs(slot); if (msg === t("new.pickWs")) setMsg(""); } }} disabled={busy} testid="new-ws" />
+              <p className={`hint ${n > 0 && !ws ? "!text-fg font-medium" : ""}`} data-testid="new-ws-hint">{t("new.wsHint")}</p></div>
           )}
           <div className="field min-w-0 grid-cols-[minmax(0,1fr)]">
             {/* the page has one job, so the place to put the files comes first; its name is the page title */}
@@ -438,8 +441,8 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
             {msg && <p role="alert" className="field-error mb-4">{msg}</p>}
             {n > 0 && (
               <div className="flex justify-end">
-                <button className={`btn-primary w-full sm:w-auto sm:min-w-[184px] ${busy ? "cursor-progress !opacity-100 hover:!bg-ice" : ""}`} disabled={busy}>
-                  {busy ? <span className="num">{t("new.uploading")} {Math.max(step, 0)}/{n}</span> : t("new.submit")}
+                <button className={`btn-primary w-full sm:w-auto sm:min-w-[184px] ${busy ? "cursor-progress !opacity-100 hover:!bg-ice" : ""}`} disabled={busy || (askWs && !ws)} data-testid="new-submit">
+                  {busy ? <span className="num">{t("new.uploading")} {Math.max(step, 0)}/{n}</span> : askWs ? t("new.submitWs") : t("new.submit")}
                 </button>
               </div>
             )}
