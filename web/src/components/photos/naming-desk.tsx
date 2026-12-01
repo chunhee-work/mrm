@@ -350,21 +350,13 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
     return () => { stop = true; };
   }, [hasWaiting, shown, caseId, capped, load, kick, patchCase]);
 
-  // the on-site model could not name the photos: Retry queues it again; "Name with Claude instead" is only there with photo_fallback = ask
+  // the on-site model could not name the photos: Retry queues it again (owner 2026-12-01: the page never offers Claude or names it)
   const retryModel = useCallback(async (cid: string) => {
     const r = await api("POST", `/api/cases/${cid}/photos/name`, { retryModel: true });
     // queued, but still no photo worker alive: say that, not "queued again"
     if (!r.ok) say(tRef.current("modelAskFailed"));
     // not queued while photos still wait: the case cannot take the model now (being read, or closed in another tab)
     else if (r.body.by === "worker") say(tRef.current(r.body.queued === false ? (Number(r.body.remaining) > 0 ? "modelNotNow" : "modelNothing") : r.body.model === "unavailable" ? "modelDown" : "modelRetried"));
-    await load(cid, true);
-    setKick((k) => k + 1);
-  }, [load, say]);
-  const useClaude = useCallback(async (cid: string) => {
-    const r = await api("POST", `/api/cases/${cid}/photos/name`, { claude: true });
-    // the banner goes once the reload below shows the server took the choice
-    if (!r.ok) say(tRef.current("modelAskFailed"));
-    else if (r.body.by !== "claude") say(tRef.current("claudeNotNow")); // the organisation switched it off, or the model is naming again
     await load(cid, true);
     setKick((k) => k + 1);
   }, [load, say]);
@@ -1101,16 +1093,13 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
             </span>
           </div>
         )}
-        {/* PHOTO_WORKER=on: the on-site model could not name the photos. Nothing names them by itself; Retry, or (photo_fallback = ask) Claude */}
+        {/* PHOTO_WORKER=on: the on-site model could not name the photos. Nothing names them by itself; Retry queues the model again */}
         {st?.model?.state === "unavailable" && (!chosenClaude || !aiBusy) && ( /* Claude stopped (cost cap, gave up): Retry again */
           <div className="wrap pb-2.5 max-sm:px-3 max-sm:pb-1" role="alert" data-testid="model-down">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[12px] border border-amber/60 bg-amber/10 px-3 py-2">
               <span className="h-[9px] w-[9px] shrink-0 bg-amber" aria-hidden="true" />
               <span className="min-w-0 flex-1 text-[13.5px] leading-snug text-fg"><strong className="font-semibold">{t("modelDown")}</strong> {!st.model?.claude && <span className="text-mute">{t("modelDownHelp")}</span>}</span>
               <button type="button" className="btn-line !h-9 shrink-0" data-testid="model-retry" onClick={() => void retryModel(caseId)}>{t("modelRetry")}</button>
-              {st.model.fallback === "ask" && (
-                <button type="button" className="btn-line !h-9 shrink-0" data-testid="use-claude" onClick={() => void useClaude(caseId)}>{t("useClaude")}</button>
-              )}
             </div>
           </div>
         )}
@@ -1177,7 +1166,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
               <PhotoCard
                 key={p.id} p={p} n={indexOf.get(p.id) ?? 0} total={st.photos.length} src={img(p.id)} eager={i < 4}
                 current={cur === p.id} editing={editing?.id === p.id ? editing : null}
-                compact={embedded} canDrag={filter === "all" && !editing} flash={flashId === p.id} hl={hl === p.id} a={actions} t={t} onSite={!!st.model}
+                compact={embedded} canDrag={filter === "all" && !editing} flash={flashId === p.id} hl={hl === p.id} a={actions} t={t}
               />
             ))}
             {/* owner 2026-11-29: not in the first page's window, where the top bar already has Finished. The end of a long list: Done is here too, with what it does, so nobody has to scroll back up (owner 2026-11-27) */}
