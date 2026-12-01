@@ -1,7 +1,7 @@
 import "server-only";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { get, put, del, head, list, BlobNotFoundError } from "@vercel/blob";
+import { get, put, del, head, list, BlobNotFoundError } from "@/lib/store";
 
 // Photos live in the private Vercel Blob store under `<org>/<case>/photos/…`. Only pathnames are kept in the database.
 // Outside production, PHOTO_STORE_DIR swaps the store for a local folder (tests and local screenshots only).

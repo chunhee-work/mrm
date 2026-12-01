@@ -1,0 +1,98 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { del, get, head, list, put, BlobNotFoundError } from "./index";
+import { handleUpload, withSuffix, typeAllowed, UploadRefused } from "./handle-upload";
+import { keyOf } from "./r2";
+
+const ACC = "0123456789abcdef0123456789abcdef";
+const HOST = `cases.${ACC}.r2.cloudflarestorage.com`;
+
+function withR2<T>(fn: (calls: { method: string; url: URL; headers: Headers; body?: unknown }[]) => Promise<T>, answer: (m: string, u: URL) => Response) {
+  return async () => {
+    Object.assign(process.env, { R2_ACCOUNT_ID: ACC, R2_ACCESS_KEY_ID: "AKID", R2_SECRET_ACCESS_KEY: "SECRET-never-in-url", R2_BUCKET: "cases" });
+    const real = globalThis.fetch;
+    const calls: { method: string; url: URL; headers: Headers; body?: unknown }[] = [];
+    globalThis.fetch = (async (input: string, init: RequestInit = {}) => {
+      const u = new URL(input);
+      const method = init.method ?? "GET";
+      calls.push({ method, url: u, headers: new Headers(init.headers), body: init.body });
+      return answer(method, u);
+    }) as typeof fetch;
+    try { return await fn(calls); } finally {
+      globalThis.fetch = real;
+      for (const k of ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET"]) delete process.env[k];
+    }
+  };
+}
+
+test("put, get, head and delete go to our bucket by pathname, signed, without the secret in the URL", withR2(async (calls) => {
+  const b = await put("org1/c1/a b.pdf", Buffer.from("%PDF"), { access: "private", contentType: "application/pdf" });
+  assert.equal(b.url, `https://${HOST}/org1/c1/a%20b.pdf`);
+  assert.equal(calls[0].method, "PUT");
+  assert.equal(calls[0].url.host, HOST);
+  assert.equal(calls[0].url.pathname, "/org1/c1/a%20b.pdf");
+  assert.ok(calls[0].url.searchParams.get("X-Amz-Signature"));
+  assert.ok(!calls[0].url.href.includes("SECRET"));
+  const g = await get(b.url, { access: "private" });
+  assert.equal(g?.statusCode, 200);
+  assert.equal(await new Response(g!.stream).text(), "%PDF");
+  // an old Vercel URL is read from R2 under the same pathname
+  await get("https://abc.private.blob.vercel-storage.com/org1/c1/old.pdf", { access: "private" });
+  assert.equal(calls.at(-1)!.url.pathname, "/org1/c1/old.pdf");
+  assert.equal(calls.at(-1)!.url.host, HOST);
+  assert.equal((await head("org1/c1/a b.pdf")).size, 4);
+  await assert.rejects(head("org1/c1/missing.pdf"), BlobNotFoundError);
+  assert.equal(await get("org1/c1/missing.pdf", { access: "private" }), null);
+  await del([b.url, "org1/c1/x.jpg"]);
+  assert.deepEqual(calls.filter((c) => c.method === "DELETE").map((c) => c.url.pathname).sort(), ["/org1/c1/a%20b.pdf", "/org1/c1/x.jpg"]);
+}, (m, u) => {
+  if (u.pathname.includes("missing")) return new Response(null, { status: 404 });
+  if (m === "PUT") return new Response(null, { status: 200 });
+  if (m === "DELETE") return new Response(null, { status: 204 });
+  return new Response(m === "HEAD" ? null : "%PDF", { status: 200, headers: { "content-length": "4", "content-type": "application/pdf" } });
+}));
+
+test("list pages through ListObjectsV2", withR2(async (calls) => {
+  const p1 = await list({ prefix: "org1/c1/" });
+  assert.deepEqual(p1.blobs.map((b) => b.pathname), ["org1/c1/a&b.jpg", "org1/c1/b.jpg"]);
+  assert.equal(p1.hasMore, true);
+  assert.equal(p1.cursor, "tok/1");
+  assert.equal(calls[0].url.searchParams.get("list-type"), "2");
+  assert.equal(calls[0].url.searchParams.get("prefix"), "org1/c1/");
+  const p2 = await list({ prefix: "org1/c1/", cursor: p1.cursor });
+  assert.equal(calls[1].url.searchParams.get("continuation-token"), "tok/1");
+  assert.equal(p2.hasMore, false);
+}, (_m, u) => new Response(u.searchParams.get("continuation-token")
+  ? "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>"
+  : "<ListBucketResult><IsTruncated>true</IsTruncated><Contents><Key>org1/c1/a&amp;b.jpg</Key><Size>1</Size></Contents><Contents><Key>org1/c1/b.jpg</Key></Contents><NextContinuationToken>tok/1</NextContinuationToken></ListBucketResult>")));
+
+test("a browser upload gets one PUT URL signed for its path, size and type", withR2(async () => {
+  const req = new Request("https://app.example/api/upload", { method: "POST" });
+  const asked: string[] = [];
+  const t = (await handleUpload({
+    request: req,
+    body: { type: "blob.generate-client-token", payload: { pathname: "org1/b1/report.pdf", clientPayload: null, multipart: false, size: 1234, contentType: "application/pdf" } } as never,
+    onBeforeGenerateToken: async (p) => { asked.push(p); return { allowedContentTypes: ["application/pdf"], maximumSizeInBytes: 5000, addRandomSuffix: true }; },
+  })) as { type: string; url: string; blobUrl: string; pathname: string };
+  assert.deepEqual(asked, ["org1/b1/report.pdf"]);
+  assert.equal(t.type, "r2.put");
+  assert.match(t.pathname, /^org1\/b1\/report-[A-Za-z0-9]{21}\.pdf$/);
+  assert.equal(t.blobUrl, `https://${HOST}/${t.pathname}`);
+  const u = new URL(t.url);
+  assert.equal(u.searchParams.get("X-Amz-SignedHeaders"), "content-length;content-type;host");
+  const refuse = (payload: object, opts = {}) => handleUpload({ request: req, body: { type: "blob.generate-client-token", payload } as never,
+    onBeforeGenerateToken: async () => ({ allowedContentTypes: ["image/jpeg"], maximumSizeInBytes: 100, ...opts }) });
+  await assert.rejects(refuse({ pathname: "org1/a.jpg", size: 101, contentType: "image/jpeg" }), UploadRefused);
+  await assert.rejects(refuse({ pathname: "org1/a.jpg", size: 10, contentType: "application/pdf" }), UploadRefused);
+  await assert.rejects(refuse({ pathname: "org1/a.jpg", contentType: "image/jpeg" }), UploadRefused); // no size: never an unsized URL
+  await assert.rejects(refuse({ pathname: "org1/a.jpg", size: 10, contentType: "image/jpeg" }, { validUntil: Date.now() - 1 }), UploadRefused);
+}, () => new Response(null)));
+
+test("helpers", () => {
+  assert.equal(withSuffix("a/b/report.pdf", "X"), "a/b/report-X.pdf");
+  assert.equal(withSuffix("a/b.c/noext", "X"), "a/b.c/noext-X");
+  assert.ok(typeAllowed("image/png", ["image/*"]));
+  assert.ok(!typeAllowed("application/pdf", ["image/jpeg"]));
+  assert.equal(keyOf("https://h.example/org1/a%20b.pdf"), "org1/a b.pdf");
+  assert.equal(keyOf("/org1/x"), "org1/x");
+});

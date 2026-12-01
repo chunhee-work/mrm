@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
+import { handleUpload, UploadRefused, type UploadBody as HandleUploadBody } from "@/lib/store/handle-upload";
 import { photoRoute } from "@/lib/photos/route";
 import { IMAGE_TYPES, MAX_BYTES } from "@/lib/photos/rules";
 import { noteUpload } from "@/lib/photos/server";
@@ -33,6 +33,7 @@ export const POST = photoRoute("photos.token", async ({ req, c, me }) => {
     return NextResponse.json(res);
   } catch (e) {
     if (refused) return NextResponse.json({ error: refused }, { status: refused === "duplicate" ? 409 : refused === "too_many" ? 429 : 400 });
+    if (e instanceof UploadRefused) return NextResponse.json({ error: "refused" }, { status: 400 }); // R2: wrong size or type for this photo
     throw e;
   }
 });

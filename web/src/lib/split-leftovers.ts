@@ -1,5 +1,5 @@
 import { and, eq, inArray, lt } from "drizzle-orm";
-import { del, list } from "@vercel/blob";
+import { del, list } from "@/lib/store";
 import { db, schema } from "@/db";
 import { LOCK_MS } from "@/lib/split-marks";
 

@@ -1,5 +1,5 @@
 "use client";
-import { upload } from "@vercel/blob/client";
+import { typeOf, upload } from "@/lib/store/client";
 import { fileIdentity, fileProblem, uploadRefusal, type Photo } from "@/lib/photos/desk-rules";
 import { MAX_BYTES, MAX_REGISTER, photoPath } from "@/lib/photos/rules";
 
@@ -31,11 +31,11 @@ const tokenUrl = (caseId: string) => `/api/cases/${caseId}/photos/token`;
  * Why the server would not let this file up, or null when it would (or cannot be asked right now). `upload()` only ever says
  * "no token", so after a failed try the token route is asked once by hand, the same way `upload()` asks it. A clear "no" is not tried again.
  */
-async function refusal(caseId: string, path: string, hash: string | null, multipart: boolean): Promise<string | null> {
+async function refusal(caseId: string, path: string, body: Blob, type: string, hash: string | null, multipart: boolean): Promise<string | null> {
   try {
     const r = await fetch(tokenUrl(caseId), {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ type: "blob.generate-client-token", payload: { pathname: path, clientPayload: JSON.stringify({ hash }), multipart } }),
+      body: JSON.stringify({ type: "blob.generate-client-token", payload: { pathname: path, clientPayload: JSON.stringify({ hash }), multipart, size: body.size, contentType: typeOf(path, body, type) } }),
     });
     if (r.status === 401) window.dispatchEvent(new Event("desk:signed-out")); // the desk says so, with a link to log in again
     return uploadRefusal(r.status, ((await r.json().catch(() => ({}))) as { error?: unknown }).error);
@@ -56,7 +56,7 @@ async function put(caseId: string, path: string, body: Blob, type: string, hash:
       return;
     } catch (e) {
       last = e;
-      const why = await refusal(caseId, path, hash, multipart);
+      const why = await refusal(caseId, path, body, type, hash, multipart);
       if (why) throw new Refused(why);
     }
   }

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
+import { handleUpload, type UploadBody as HandleUploadBody } from "@/lib/store/handle-upload";
 import { UPLOAD_TYPES, MAX_FILE_BYTES } from "@/lib/case-body";
 import { getUserOrNull } from "@/lib/session";
 import { climbs } from "@/lib/blob-url";

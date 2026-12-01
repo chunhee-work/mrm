@@ -108,7 +108,7 @@ class MacRun:
 
 # The worker's own keys, which no batch script reads (the scripts use the Chrome debug port, ~/mrm-bot sessions and TYPESAFE_API_KEY):
 # an owner script, or anything it starts, never sees them.
-WORKER_ONLY = ("MERIMEN_CRED_KEY", "DATABASE_URL", "DATABASE_URL_UNPOOLED", "BLOB_READ_WRITE_TOKEN", "RESEND_API_KEY", "HF_TOKEN",
+WORKER_ONLY = ("MERIMEN_CRED_KEY", "DATABASE_URL", "DATABASE_URL_UNPOOLED", "BLOB_READ_WRITE_TOKEN", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "RESEND_API_KEY", "HF_TOKEN",
                "CHROME_ENV_PASS")
 
 

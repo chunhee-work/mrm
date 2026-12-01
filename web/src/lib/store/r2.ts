@@ -1,0 +1,78 @@
+import { presignUrl, s3Escape, type Creds } from "./sigv4";
+
+// Cloudflare R2 through its S3 API. Every call is a short-lived presigned URL (sigv4.ts), so the secret never leaves the server
+// and never sits in a header that a log could print. Set all four of R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and
+// R2_BUCKET to use it; with any of them missing the app keeps using Vercel Blob (index.ts).
+
+export type R2 = Creds & { host: string; bucket: string };
+
+export function r2Config(env: NodeJS.ProcessEnv = process.env): R2 | null {
+  const account = env.R2_ACCOUNT_ID?.trim(), key = env.R2_ACCESS_KEY_ID?.trim(), secret = env.R2_SECRET_ACCESS_KEY?.trim();
+  const bucket = env.R2_BUCKET?.trim();
+  if (!account || !key || !secret || !bucket) return null;
+  if (!/^[a-f0-9]{32}$/i.test(account) || !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket)) return null;
+  return { accessKeyId: key, secretAccessKey: secret, region: "auto", bucket, host: `${bucket}.${account.toLowerCase()}.r2.cloudflarestorage.com` };
+}
+
+/** The object key of a stored file, from its pathname (`org/case/a.pdf`) or a full URL of either store (old Vercel Blob URLs too). */
+export function keyOf(urlOrPath: string): string {
+  if (!/^https?:\/\//i.test(urlOrPath)) return urlOrPath.replace(/^\/+/, "");
+  return decodeURIComponent(new URL(urlOrPath).pathname).replace(/^\/+/, "");
+}
+
+export const urlOf = (r: R2, key: string) => `https://${r.host}/${s3Escape(key, true)}`;
+
+export const signed = (r: R2, method: string, key: string, opts: { expiresSec?: number; query?: Record<string, string>; headers?: Record<string, string> } = {}) =>
+  presignUrl(r, { method, host: r.host, path: `/${key}`, query: opts.query, headers: opts.headers, expiresSec: opts.expiresSec ?? 300 });
+
+export class R2Error extends Error {
+  constructor(public status: number, what: string) { super(`r2 ${what}: HTTP ${status}`); this.name = "R2Error"; }
+}
+
+async function call(url: string, init: RequestInit, what: string): Promise<Response> {
+  const res = await fetch(url, { ...init, cache: "no-store" });
+  if (!res.ok && res.status !== 404) {
+    await res.body?.cancel().catch(() => {});
+    throw new R2Error(res.status, what);
+  }
+  return res;
+}
+
+export async function r2Get(r: R2, key: string, signal?: AbortSignal) {
+  const res = await call(signed(r, "GET", key), { signal }, "get");
+  if (res.status === 404 || !res.body) return null;
+  return { stream: res.body, contentType: res.headers.get("content-type") || "", size: Number(res.headers.get("content-length") ?? 0) };
+}
+
+export async function r2Head(r: R2, key: string, signal?: AbortSignal): Promise<{ size: number; contentType: string } | null> {
+  const res = await call(signed(r, "HEAD", key), { method: "HEAD", signal }, "head");
+  if (res.status === 404) return null;
+  return { size: Number(res.headers.get("content-length") ?? 0), contentType: res.headers.get("content-type") || "" };
+}
+
+export async function r2Put(r: R2, key: string, body: Uint8Array | Blob | ArrayBuffer | string, contentType: string): Promise<void> {
+  const res = await call(signed(r, "PUT", key, { headers: { "content-type": contentType } }), {
+    method: "PUT", body: body as BodyInit, headers: { "content-type": contentType },
+  }, "put");
+  if (res.status === 404) throw new R2Error(404, "put");
+  await res.body?.cancel().catch(() => {});
+}
+
+/** Deleting a file that is not there is a success (S3 answers 204 either way). */
+export async function r2Delete(r: R2, key: string): Promise<void> {
+  const res = await call(signed(r, "DELETE", key), { method: "DELETE" }, "delete");
+  await res.body?.cancel().catch(() => {});
+}
+
+const xmlText = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+
+export async function r2List(r: R2, prefix: string, cursor?: string, limit = 1000) {
+  const query: Record<string, string> = { "list-type": "2", prefix, "max-keys": String(limit) };
+  if (cursor) query["continuation-token"] = cursor;
+  const res = await call(presignUrl(r, { method: "GET", host: r.host, path: "/", query, expiresSec: 300 }), {}, "list");
+  const xml = await res.text();
+  const keys = [...xml.matchAll(/<Contents>[\s\S]*?<Key>([\s\S]*?)<\/Key>[\s\S]*?<\/Contents>/g)].map((m) => xmlText(m[1]));
+  const next = /<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/.exec(xml)?.[1];
+  const more = /<IsTruncated>true<\/IsTruncated>/.test(xml) && !!next;
+  return { keys, hasMore: more, cursor: more ? xmlText(next!) : undefined };
+}

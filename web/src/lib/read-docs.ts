@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { get } from "@vercel/blob";
+import { get } from "@/lib/store";
 import type Anthropic from "@anthropic-ai/sdk";
 import { documentRefusal, trackedParse, zodOutputFormat, MODEL, type CallCtx } from "./claude";
 import { playbookBlock, playbookTag } from "@/lib/playbook/prompt";

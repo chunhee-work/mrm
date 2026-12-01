@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { eq, inArray } from "drizzle-orm";
-import { del, get, put } from "@vercel/blob";
+import { del, get, put } from "@/lib/store";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { getUserOrNull } from "@/lib/session";

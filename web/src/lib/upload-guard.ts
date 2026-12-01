@@ -1,4 +1,4 @@
-import { upload } from "@vercel/blob/client";
+import { upload } from "@/lib/store/client";
 
 /** How long an upload may sit without moving before it is given up (the storage client would otherwise retry in silence for minutes). */
 export const STALL_MS = 45_000;

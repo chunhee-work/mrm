@@ -1,12 +1,92 @@
-"""Download a private Vercel Blob. The token stays in the Authorization header and is never logged."""
+"""The private case-file store: Cloudflare R2 (S3 API, presigned URLs) when R2_* is set, else Vercel Blob. Neither the R2
+secret nor the Vercel token is ever put in a URL or logged."""
 
 from __future__ import annotations
 
+import datetime as _dt
+import hashlib
+import hmac
 import os
 import re
 import shutil
 import time
-from urllib.parse import urlparse
+from dataclasses import dataclass, field
+from urllib.parse import quote, unquote, urlparse
+
+
+# ---- Cloudflare R2 (same scheme as web/src/lib/store/sigv4.ts) ----
+
+@dataclass(frozen=True)
+class R2:
+    account: str
+    key_id: str
+    bucket: str
+    secret: str = field(repr=False)
+
+    @property
+    def host(self) -> str:
+        return f"{self.bucket}.{self.account}.r2.cloudflarestorage.com"
+
+
+_ACCOUNT = re.compile(r"^[a-f0-9]{32}$")
+_BUCKET = re.compile(r"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")
+
+
+def r2_from_env(e: dict) -> R2 | None:
+    """All four of R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET, or None (then Vercel Blob is used)."""
+    a = (e.get("R2_ACCOUNT_ID") or "").strip().lower()
+    k = (e.get("R2_ACCESS_KEY_ID") or "").strip()
+    s = (e.get("R2_SECRET_ACCESS_KEY") or "").strip()
+    b = (e.get("R2_BUCKET") or "").strip()
+    if not (a and k and s and b) or not _ACCOUNT.match(a) or not _BUCKET.match(b):
+        return None
+    return R2(account=a, key_id=k, bucket=b, secret=s)
+
+
+def _esc(s: str, keep_slash: bool = False) -> str:
+    return quote(s, safe="-._~/" if keep_slash else "-._~")
+
+
+def presign(r2: R2, method: str, key: str, *, expires: int = 300, query: dict | None = None, headers: dict | None = None,
+            now: _dt.datetime | None = None, region: str = "auto", host: str | None = None) -> str:
+    """AWS SigV4 query signing (UNSIGNED-PAYLOAD). `key` is the object key, not escaped."""
+    now = now or _dt.datetime.now(_dt.timezone.utc)
+    amz = now.strftime("%Y%m%dT%H%M%SZ")
+    day = amz[:8]
+    scope = f"{day}/{region}/s3/aws4_request"
+    host = host or r2.host
+    hs = {"host": host, **{k.lower(): str(v).strip() for k, v in (headers or {}).items()}}
+    names = sorted(hs)
+    signed_headers = ";".join(names)
+    q = {**(query or {}), "X-Amz-Algorithm": "AWS4-HMAC-SHA256", "X-Amz-Credential": f"{r2.key_id}/{scope}", "X-Amz-Date": amz,
+         "X-Amz-Expires": str(max(1, min(604800, int(expires)))), "X-Amz-SignedHeaders": signed_headers}
+    qs = "&".join(f"{_esc(k)}={_esc(q[k])}" for k in sorted(q))
+    uri = _esc("/" + key.lstrip("/") if key else "/", keep_slash=True)
+    canonical = "\n".join([method.upper(), uri, qs, "".join(f"{n}:{hs[n]}\n" for n in names), signed_headers, "UNSIGNED-PAYLOAD"])
+    to_sign = "\n".join(["AWS4-HMAC-SHA256", amz, scope, hashlib.sha256(canonical.encode()).hexdigest()])
+    k = ("AWS4" + r2.secret).encode()
+    for part in (day, region, "s3", "aws4_request"):
+        k = hmac.new(k, part.encode(), hashlib.sha256).digest()
+    sig = hmac.new(k, to_sign.encode(), hashlib.sha256).hexdigest()
+    return f"https://{host}{uri}?{qs}&X-Amz-Signature={sig}"
+
+
+def key_of(url_or_path: str, r2: R2) -> str:
+    """The object key of a stored file: a pathname, our R2 URL, or an old Vercel Blob URL (copied to R2 under the same pathname)."""
+    if not url_or_path:
+        raise ValueError("blob")
+    if url_or_path.startswith("https://"):
+        parts = urlparse(url_or_path)
+        if parts.netloc != r2.host and not parts.netloc.endswith(".blob.vercel-storage.com"):
+            raise ValueError("blob host")
+        key = unquote(parts.path).lstrip("/")
+    else:
+        if url_or_path.startswith("/"):
+            raise ValueError("blob path")
+        key = url_or_path
+    if not key or any(p in ("..", ".") for p in key.split("/")) or "\\" in key:
+        raise ValueError("blob path")
+    return key
 
 
 def private_url(url_or_path: str, token: str) -> str:
@@ -27,7 +107,10 @@ def private_url(url_or_path: str, token: str) -> str:
     return f"https://{bits[3]}.private.blob.vercel-storage.com/{url_or_path}"
 
 
-def blob_request(url_or_path: str, token: str) -> tuple[str, dict[str, str]]:
+def blob_request(url_or_path: str, token) -> tuple[str, dict[str, str]]:
+    """`token` is the store: an R2 (presigned URL, no header) or the Vercel Blob token (Authorization header)."""
+    if isinstance(token, R2):
+        return presign(token, "GET", key_of(url_or_path, token)), {}
     return private_url(url_or_path, token), {"Authorization": f"Bearer {token}"}
 
 
@@ -188,17 +271,30 @@ def delete_request(pathname: str, token: str) -> tuple[str, dict[str, str], byte
     }, json.dumps({"urls": [pathname]}).encode()
 
 
-def blob_put(token: str, pathname: str, data: bytes, *, opener=None) -> None:
+def blob_put(token, pathname: str, data: bytes, *, opener=None, content_type: str = "image/jpeg") -> None:
     import urllib.request
 
-    url, headers = put_request(pathname, token)
+    if isinstance(token, R2):
+        key = key_of(pathname, token)
+        h = {"content-type": content_type}
+        req = urllib.request.Request(presign(token, "PUT", key, headers=h), data=data, method="PUT", headers=h)
+        with (opener or urllib.request.urlopen)(req, timeout=60) as r:
+            r.read()
+        return
+    url, headers = put_request(pathname, token, content_type)
     req = urllib.request.Request(url, data=data, method="PUT", headers=headers)
     with (opener or urllib.request.urlopen)(req, timeout=60) as r:
         r.read()
 
 
-def blob_delete(token: str, pathname: str, *, opener=None) -> None:
+def blob_delete(token, pathname: str, *, opener=None) -> None:
     import urllib.request
+
+    if isinstance(token, R2):
+        req = urllib.request.Request(presign(token, "DELETE", key_of(pathname, token)), method="DELETE")
+        with (opener or urllib.request.urlopen)(req, timeout=30) as r:
+            r.read()
+        return
 
     url, headers, body = delete_request(pathname, token)
     req = urllib.request.Request(url, data=body, method="POST", headers=headers)

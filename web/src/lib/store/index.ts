@@ -1,0 +1,61 @@
+import * as vercel from "@vercel/blob";
+import { BlobNotFoundError } from "@vercel/blob";
+import { keyOf, r2Config, r2Delete, r2Get, r2Head, r2List, r2Put, urlOf } from "./r2";
+
+// The one door to the private file store for the server. Cloudflare R2 when R2_* is set (r2.ts), Vercel Blob otherwise
+// (local tests, and production until the R2 keys are in). Same shapes as the @vercel/blob calls the app used before, so
+// callers did not change. Old Vercel URLs still in the database are read from R2 by their pathname (the files are copied
+// over under the same pathnames).
+
+export { BlobNotFoundError };
+
+type Body = Buffer | Uint8Array | Blob | ArrayBuffer | string;
+
+export const usingR2 = () => r2Config() !== null;
+
+export async function get(urlOrPath: string, opts: { access: "private"; abortSignal?: AbortSignal }) {
+  const r = r2Config();
+  if (!r) return vercel.get(urlOrPath, opts);
+  const key = keyOf(urlOrPath);
+  const o = await r2Get(r, key, opts.abortSignal);
+  if (!o) return null;
+  return { statusCode: 200 as const, stream: o.stream, blob: { contentType: o.contentType, size: o.size, pathname: key, url: urlOf(r, key) } };
+}
+
+export async function head(urlOrPath: string, opts: { abortSignal?: AbortSignal } = {}): Promise<{ size: number; contentType: string }> {
+  const r = r2Config();
+  if (!r) return vercel.head(urlOrPath, opts);
+  const o = await r2Head(r, keyOf(urlOrPath), opts.abortSignal);
+  if (!o) throw new BlobNotFoundError();
+  return o;
+}
+
+/** Always private, never a random suffix, overwrites (every server-side caller wants exactly that). */
+export async function put(pathname: string, body: Body, opts: { contentType: string; access?: "private"; addRandomSuffix?: false; allowOverwrite?: true }): Promise<{ url: string; pathname: string }> {
+  const r = r2Config();
+  if (!r) {
+    const b = await vercel.put(pathname, body as Buffer, { access: "private", contentType: opts.contentType, addRandomSuffix: false, allowOverwrite: true });
+    return { url: b.url, pathname: b.pathname };
+  }
+  const key = keyOf(pathname);
+  await r2Put(r, key, body instanceof Buffer ? new Uint8Array(body.buffer, body.byteOffset, body.byteLength) : body, opts.contentType);
+  return { url: urlOf(r, key), pathname: key };
+}
+
+/** One or many; a file that is already gone is fine. */
+export async function del(urlOrPaths: string | string[]): Promise<void> {
+  const r = r2Config();
+  if (!r) return vercel.del(urlOrPaths);
+  const all = Array.isArray(urlOrPaths) ? urlOrPaths : [urlOrPaths];
+  for (let i = 0; i < all.length; i += 16) await Promise.all(all.slice(i, i + 16).map((u) => r2Delete(r, keyOf(u))));
+}
+
+export async function list(opts: { prefix: string; cursor?: string; limit?: number }): Promise<{ blobs: { pathname: string; url: string }[]; hasMore: boolean; cursor?: string }> {
+  const r = r2Config();
+  if (!r) {
+    const p = await vercel.list(opts);
+    return { blobs: p.blobs.map((b) => ({ pathname: b.pathname, url: b.url })), hasMore: p.hasMore, cursor: p.cursor };
+  }
+  const p = await r2List(r, opts.prefix, opts.cursor, opts.limit ?? 1000);
+  return { blobs: p.keys.map((k) => ({ pathname: k, url: urlOf(r, k) })), hasMore: p.hasMore, cursor: p.cursor };
+}

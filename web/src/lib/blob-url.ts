@@ -33,6 +33,15 @@ function ownHosts(): string[] | null {
 }
 
 /**
+ * The host of our Cloudflare R2 bucket (`<bucket>.<account id>.r2.cloudflarestorage.com`, store/r2.ts) when R2_ACCOUNT_ID and
+ * R2_BUCKET are set on the server; null in the browser and when R2 is not set up.
+ */
+function r2Host(): string | null {
+  const account = (process.env.R2_ACCOUNT_ID ?? "").trim().toLowerCase(), bucket = (process.env.R2_BUCKET ?? "").trim();
+  return /^[a-f0-9]{32}$/.test(account) && /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket) ? `${bucket}.${account}.r2.cloudflarestorage.com` : null;
+}
+
+/**
  * Does a decoded path step out of its folder? True for a part that is `.` or `..` (also when it was written with %2e or %2f,
  * or hidden under a second layer of encoding) and for a backslash. Dots inside a file name ("report..final.pdf") are fine.
  */
@@ -59,7 +68,9 @@ export function ownBlobPath(url: string, orgId: string): string | null {
   let path: string;
   try { u = new URL(url); path = decodeURIComponent(u.pathname); } catch { return null; }
   const hosts = ownHosts();
-  const ours = hosts ? hosts.includes(u.hostname) : u.hostname.endsWith(STORE_HOST); // a URL's host is always lower case
+  const r2 = r2Host();
+  // a URL's host is always lower case. Old Vercel Blob URLs stay valid: they are read by pathname from R2 once the files are copied
+  const ours = (r2 !== null && u.hostname === r2) || (hosts ? hosts.includes(u.hostname) : u.hostname.endsWith(STORE_HOST));
   const onStore = (u.protocol === "https:" && ours && u.port === "") || u.origin === localStore();
   if (!onStore || u.username || u.password) return null;
   if (!orgId || !path.startsWith(`/${orgId}/`) || climbs(path)) return null;

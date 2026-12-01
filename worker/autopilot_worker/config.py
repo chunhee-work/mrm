@@ -72,6 +72,12 @@ def account_for(org_id: str, accounts: dict[str, int], org_map: dict[str, str]) 
     return None
 
 
+def _r2(e):
+    from .blobstore import r2_from_env
+
+    return r2_from_env(e)
+
+
 @dataclass(frozen=True)
 class Config:
     database_url: str
@@ -103,6 +109,12 @@ class Config:
     slots: int = 1  # WORKER_SLOTS: jobs this process runs at the same time, each in its own thread and Merimen tab (plan #150)
     hf_revision: str = ""  # HF_MODEL_REVISION: the photo-model repo commit to use; empty = whatever is there at the first download
     merimen_dryrun: bool = False  # MERIMEN_DRYRUN=on: fill Merimen's create form, never save. While it is on nothing is written anywhere in Merimen
+    r2: object | None = None  # R2_ACCOUNT_ID/R2_ACCESS_KEY_ID/R2_SECRET_ACCESS_KEY/R2_BUCKET: case files on Cloudflare R2 (blobstore.R2)
+
+    @property
+    def store(self):
+        """Where case files are: the R2 bucket when it is set up, else the Vercel Blob token ("" = none)."""
+        return self.r2 or self.blob_token
 
     @property
     def live_writes(self) -> bool:
@@ -119,6 +131,7 @@ class Config:
         return cls(
             database_url=e.get("DATABASE_URL", ""),
             blob_token=e.get("BLOB_READ_WRITE_TOKEN", ""),
+            r2=_r2(e),
             hf_token=e.get("HF_TOKEN", ""),
             hf_repo=e.get("HF_MODEL_REPO") or "chunhee00/mrm-photo-model",
             ext_connect=_on(e, "EXT_CONNECT"),
