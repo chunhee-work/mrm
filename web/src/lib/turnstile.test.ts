@@ -97,10 +97,11 @@ test("network error, 5xx, a body that is not JSON: Cloudflare cannot be reached"
   assert.equal(await siteverify("t", "login", "s", false, REAL, cf(null, { text: true }).f), "down");
 });
 
-test("a 4xx never opens log-in: a readable one is decided by its codes, an error page is a configuration error; 408 and 429 are not reaching it", async () => {
+test("a 4xx never opens log-in: it is a configuration error, whatever its body; 408 and 429 are not reaching it", async () => {
   forgetOutage();
   assert.equal(await siteverify("t", "login", "s", false, REAL, cf({ success: false, "error-codes": ["invalid-input-secret"] }, { status: 401 }).f), "config");
-  assert.equal(await siteverify("t", "login", "s", false, REAL, cf({ success: false, "error-codes": ["bad-request"] }, { status: 400 }).f), "fail");
+  assert.equal(await siteverify("t", "login", "s", false, REAL, cf({ success: false, "error-codes": ["bad-request"] }, { status: 400 }).f), "config", "a refused call is ours to fix");
+  assert.equal(await siteverify("t", "login", "s", false, REAL, cf({ success: false, "error-codes": ["invalid-input-response"] }).f), "fail", "a bad token (200) is a failed check");
   forgetOutage();
   assert.equal(await siteverify("t", "login", "s", false, REAL, cf(null, { status: 403, text: true }).f), "config", "an edge's error page never opens log-in");
   forgetOutage();
@@ -210,7 +211,8 @@ test("the pages' policy lets Turnstile's script, frame and calls in, and nothing
 
 test("a widget error that a retry can fix asks for a retry; one it cannot fix says the check could not load", () => {
   assert.equal(widgetFailure(undefined), "load");
-  for (const c of ["200500", "110500", "110510", "110200", "110100", "400020"]) assert.equal(widgetFailure(c), "load", c);
+  for (const c of ["200500", "110500", "110510"]) assert.equal(widgetFailure(c), "load", c);
+  for (const c of ["110100", "110110", "110200", "110420", "400020"]) assert.equal(widgetFailure(c), "setup", c);
   for (const c of ["300010", "300030", "600010", "102001", "104001", "106010", "110600", "110620", "200010", "200100"]) assert.equal(widgetFailure(c), "timeout", c);
   assert.equal(widgetFailure("105001"), "load", "an old API use is not fixed by retrying");
 });

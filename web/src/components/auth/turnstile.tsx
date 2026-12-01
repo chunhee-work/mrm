@@ -3,7 +3,7 @@
 // hands the site key down (TurnstileProvider in the auth layout); with no key, nothing here does anything.
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useT } from "@/components/lang-provider";
-import { CAPTCHA_HEADER, widgetFailure, type TurnstileAction } from "@/lib/turnstile-actions";
+import { CAPTCHA_HEADER, widgetFailure, type TurnstileAction, type WidgetFailure } from "@/lib/turnstile-actions";
 import type { Lang } from "@/lib/i18n";
 
 type RenderOptions = Record<string, unknown>;
@@ -58,7 +58,7 @@ function loadScript(): Promise<TurnstileApi> {
 }
 
 /** What a press gets: the header to send (empty when the check is off), or why there is no token. */
-export type TokenResult = { headers: Record<string, string> } | { fail: "load" | "timeout" };
+export type TokenResult = { headers: Record<string, string> } | { fail: WidgetFailure };
 
 
 /**
@@ -74,7 +74,8 @@ export function useTurnstile(action: TurnstileAction) {
   const setBox = useCallback((n: HTMLDivElement | null) => { box.current = n; setEl(n); }, []);
   const widget = useRef<string | null>(null);
   const token = useRef<string | null>(null);
-  const failed = useRef<null | "load" | "timeout">(null);
+  const failed = useRef<null | WidgetFailure>(null);
+  const handed = useRef(false); // a token went out with a request: only then does reset() ask Cloudflare for a new one
   const asking = useRef(false); // a checkbox is showing: the press waits for the person, not the clock
   const wake = useRef<(() => void) | null>(null);
   const [interactive, setInteractive] = useState(false);
@@ -83,7 +84,7 @@ export function useTurnstile(action: TurnstileAction) {
 
   const notify = () => { const w = wake.current; wake.current = null; w?.(); };
   /** The widget stopped without a token: the waiting press ends, and the next press draws a new widget. */
-  const giveUp = (why: "load" | "timeout") => {
+  const giveUp = (why: WidgetFailure) => {
     failed.current = why;
     token.current = null;
     asking.current = false;
@@ -154,11 +155,17 @@ export function useTurnstile(action: TurnstileAction) {
       await new Promise<void>((r) => { wake.current = r; setTimeout(() => { if (wake.current === r) wake.current = null; r(); }, 250); });
       if (asking.current) asked += 250; else waited += 250;
     }
+    handed.current = true;
     return { headers: { [CAPTCHA_HEADER]: token.current } };
   }, [siteKey, render]);
 
-  /** After every answer: the token is used up, Cloudflare makes a new one. */
+  /**
+   * After every answer: a token that went out is used up, so Cloudflare makes a new one. A press that got no token leaves a
+   * still-working challenge alone (restarting it would make a slow one never finish); a failed widget is redrawn on the next press.
+   */
   const reset = useCallback(() => {
+    if (!handed.current) return;
+    handed.current = false;
     token.current = null;
     if (widget.current) { try { window.turnstile?.reset(widget.current); } catch { /* re-rendered on the next press */ } }
   }, []);

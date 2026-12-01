@@ -51,8 +51,8 @@ export async function siteverify(
   // a stand-in address, for local runs only (never on Vercel: previews and production always ask Cloudflare)
   const url = !env.VERCEL_ENV?.trim() && env.TURNSTILE_VERIFY_URL?.trim() ? env.TURNSTILE_VERIFY_URL.trim() : VERIFY_URL;
   // "Cannot be reached" (log-in may go on within its budgets): no answer, a timeout, a 5xx, a 408 or 429, or a 2xx without a
-  // readable body. Any other 4xx is an answer, and an answer never opens log-in: a readable one decides by its codes (a bad
-  // secret is a configuration error), an unreadable one (an edge's error page) is treated as a configuration error too.
+  // readable body. Any other 4xx is a configuration error (500, owner alerted): it never opens log-in. A 200 decides by its
+  // codes (a bad secret is a configuration error too; a bad token is a failed check).
   let data: Record<string, unknown> | null = null;
   try {
     const r = await fetchImpl(url, {
@@ -62,13 +62,17 @@ export async function siteverify(
       signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
     });
     if (r.status >= 500 || r.status === 408 || r.status === 429) throw new Error(`siteverify ${r.status}`);
-    const j: unknown = await r.json().catch(() => null);
-    if (j && typeof j === "object") data = j as Record<string, unknown>;
-    else if (r.ok) throw new Error("siteverify body");
+    // any other 4xx: our call was refused (a bad secret, a malformed request, an edge's error page), whatever its body says
+    if (!r.ok) data = null;
+    else {
+      const j: unknown = await r.json();
+      if (!j || typeof j !== "object") throw new Error("siteverify body");
+      data = j as Record<string, unknown>;
+    }
   } catch {
     return noAnswer(now);
   }
-  if (!data) return "config"; // a 4xx that is not Cloudflare's answer
+  if (!data) return "config";
   const codes = Array.isArray(data["error-codes"]) ? data["error-codes"] : [];
   // Cloudflare answered but could not check the token itself: the same as not reaching it
   if (data.success !== true && codes.includes("internal-error")) return noAnswer(now);
@@ -103,7 +107,7 @@ export async function alertOwner(kind: "open" | "down" | "config", env: Record<s
     if (!h.allowed) return;
     taken = true;
     const to = parseEmailList(env.ADMIN_EMAILS);
-    if (!to.valid || !to.emails.length) { console.error(`turnstile alert: ${kind} failed (no ADMIN_EMAILS)`); return; }
+    if (!to.valid || !to.emails.length) throw new Error("no ADMIN_EMAILS");
     // sendEmail skips quietly without its keys: that is not a sent alert (the slot goes back for the next request)
     if (!env.RESEND_API_KEY || !env.EMAIL_FROM) throw new Error("email not set up");
     const subject = { open: "Turnstile: log-in running without the bot check", down: "Turnstile: Cloudflare cannot be reached", config: "Turnstile: configuration error" }[kind];

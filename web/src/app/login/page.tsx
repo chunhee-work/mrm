@@ -43,6 +43,7 @@ export default function Login() {
     // log-in go on only while Cloudflare itself cannot be reached (its fail-open budgets); otherwise it is refused as usual.
     // the smoke account skips the check on the server (plan point 8), so its log-in does not wait for a token either
     const got = mail.toLowerCase() === SMOKE_EMAIL ? { headers: {} } : await check.getToken();
+    if ("fail" in got && got.fail === "setup") { setProblem("checkDown"); setBusy(false); return; } // our widget setup: Cloudflare would refuse "unavailable" too
     const blocked = "fail" in got && got.fail === "load"; // the widget could not load here (as opposed to a challenge that did not pass)
     const headers = "fail" in got ? { [CAPTCHA_HEADER]: UNAVAILABLE_TOKEN } : got.headers;
     try {

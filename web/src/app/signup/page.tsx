@@ -42,7 +42,7 @@ export default function Signup() {
     if (first) { el(first).focus(); return; }
     setBusy(true);
     const got = await check.getToken(); // the bot check (Cloudflare Turnstile); no token, no request
-    if ("fail" in got) { setErrors({ form: got.fail === "load" ? "checkBlocked" : "checkFailed" }); check.reset(); setBusy(false); return; }
+    if ("fail" in got) { setErrors({ form: got.fail === "load" ? "checkBlocked" : got.fail === "setup" ? "checkDown" : "checkFailed" }); check.reset(); setBusy(false); return; }
     try {
       const { error } = await authClient.signUp.email({ name, email, password, callbackURL: "/login?verified=1", fetchOptions: { headers: got.headers } });
       const why = error ? authProblem(error) : null;

@@ -25,7 +25,7 @@ export default function Forgot() {
     if (!email || !emailEl.validity.valid) { setBad(true); emailEl.focus(); return; }
     setBusy(true); setFail(null);
     const got = await check.getToken(); // the bot check (Cloudflare Turnstile); no token, no request
-    if ("fail" in got) { setFail(got.fail === "load" ? "checkBlocked" : "checkFailed"); check.reset(); setBusy(false); return; }
+    if ("fail" in got) { setFail(got.fail === "load" ? "checkBlocked" : got.fail === "setup" ? "checkDown" : "checkFailed"); check.reset(); setBusy(false); return; }
     // "Sent" only when the server took the request: refused for too many tries, offline or a server fault, nothing was sent.
     let why: typeof fail | "email" = null;
     try {

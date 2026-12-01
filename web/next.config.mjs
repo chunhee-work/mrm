@@ -7,9 +7,10 @@ if (turnstileProblem) throw new Error(`Turnstile: ${turnstileProblem}`);
 // local test runs point the file store at a stand-in on this machine; in production this is empty and only Vercel's store is allowed
 const localStore = (() => { try { return new URL(process.env.NEXT_PUBLIC_VERCEL_BLOB_API_URL ?? "").origin; } catch { return ""; } })();
 
-// What a page may load and where it may send data. Scripts, styles, fonts and pictures are our own (one exception: Cloudflare
-// Turnstile's script, frame and calls on the sign-up, log-in and forgot-password forms, challenges.cloudflare.com),
-// uploads go to Vercel's file store, and the only frame is the Merimen live view on the connection page.
+// What a page may load and where it may send data. Scripts, styles, fonts and pictures are our own (one exception, allowed on
+// every page because one policy header covers the whole site: Cloudflare Turnstile's script, frame and calls,
+// challenges.cloudflare.com, used by the sign-up, log-in and forgot-password forms), uploads go to Vercel's file store, and
+// the only other frame is the Merimen live view on the connection page.
 // 'unsafe-inline' stays for scripts and styles because Next.js writes small inline ones into every page; a script file from another
 // site, a frame around our pages, a form posting elsewhere and a changed <base> are all refused.
 // The 3D landing page needs two things of its own: its models are unpacked by a small WebAssembly decoder ('wasm-unsafe-eval'
