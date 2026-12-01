@@ -246,7 +246,8 @@ class PgRepo:
             -- because the model looks at each photo's neighbours; "needs" = its model name did not come from this model yet (migration 0022)
             -- and the write would land (after 完成 only a photo the adjuster renamed), so the timeline line is true
             SELECT p.id, p.src_name, p.blob_path, p.orig_n,
-                   p.named_by IS DISTINCT FROM 'dinov2' AND (p.final_name IS NOT NULL OR c.photos_done_at IS NULL)
+                   p.named_by IS DISTINCT FROM 'dinov2' AND (p.final_name IS NOT NULL OR c.photos_done_at IS NULL),
+                   p.final_name IS NULL
             FROM case_photos p JOIN cases c ON c.id = p.case_id
             WHERE p.case_id = %s
             ORDER BY p.orig_n, p.id
@@ -268,7 +269,8 @@ class PgRepo:
             "photos_done_at": c[5].isoformat() if c[5] else None,
             "merimen_caseid": c[6], "car_model": c[7], "file_count": c[8], "photo_count": c[9],
             "created_by": c[10], "merimen_extid": c[11],
-            "photos": [{"id": p[0], "src_name": p[1], "file": p[1], "blob_path": p[2], "orig_n": p[3], "needs": bool(p[4])} for p in photos],
+            "photos": [{"id": p[0], "src_name": p[1], "file": p[1], "blob_path": p[2], "orig_n": p[3], "needs": bool(p[4]),
+                        "unnamed": bool(p[5]) if len(p) > 5 else True} for p in photos],
             "files": [{"id": f[0], "kind": f[1], "url": f[2], "name": f[3]} for f in files],
             # the whole desk in order (photo step of Phase A/B), the parts with no photo, the fingerprint taken at 完成, and the list Phase A uploaded
             "desk": [{"id": d[0], "src_name": d[1], "final_name": d[2], "model_name": d[3], "content_hash": d[4], "blob_path": d[5]} for d in desk],

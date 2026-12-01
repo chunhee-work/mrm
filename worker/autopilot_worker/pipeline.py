@@ -430,8 +430,12 @@ def handle_job(job: dict, case: dict, photos: list[dict], *, gate: str, session:
         rev = next((str(r.get("model_rev")) for r in rows if r.get("model_rev")), "unknown")
         if not rows:  # every photo already has this model's name
             return Outcome("done", photo_rows=rows, event="")
-        if not any(not r.get("failed") for r in rows):  # none came back: the model did not run for this case (Retry, owner email)
+        by_hand = {p.get("id") for p in photos if not p.get("unnamed", True)}  # a photo the adjuster named needs nothing from the model
+        if not any(not r.get("failed") for r in rows) and any(r.get("id") not in by_hand for r in rows):
+            # none came back for photos that wait: the model did not run for this case (Retry, owner email)
             return Outcome("failed", photo_rows=rows, event="Photo model failed")
+        if not any(not r.get("failed") for r in rows):  # only photos the adjuster named by hand: nothing to report
+            return Outcome("done", photo_rows=rows, event="")
         return Outcome("done", photo_rows=rows, event=f"Photos named by the on-site model (rev {rev[:12]})")
     return Outcome("failed", error="unknown step", event="Unknown job")
 

@@ -23,7 +23,7 @@ export const POST = photoRoute("photos.name", async ({ req, c, me }) => {
   }
   // the user asked for Claude on a case the model could not name: the photos the model gave up on go to Claude too, and the model's
   // waiting job is cancelled so it does not replace Claude's names when the worker comes back
-  if (b.claude === true) await chooseClaude(c.id);
+  if (b.claude === true && s?.state === "unavailable") await chooseClaude(c.id); // the button, on a case the model could not name
   await retryWorkerFailed(c.id);
   return NextResponse.json({ ...(await runSlice(c, { retryFailed: b.retryFailed === true, userId: me.user.id })), by: "claude", model: s?.state ?? null, fallback: s?.fallback ?? "off", queued });
 });

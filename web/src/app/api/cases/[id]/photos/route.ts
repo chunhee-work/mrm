@@ -1,7 +1,7 @@
 import { after } from "next/server";
 import { bodyOf, photoRoute } from "@/lib/photos/route";
 import { photoState, registerPhotos, sweepUploads } from "@/lib/photos/server";
-import { queuePhotoModel } from "@/lib/photos/photo-model";
+import { photosAdded } from "@/lib/photos/photo-model";
 
 export const GET = photoRoute("photos.state", async ({ c }) => {
   after(async () => {
@@ -16,6 +16,6 @@ export const GET = photoRoute("photos.state", async ({ c }) => {
 export const POST = photoRoute("photos.register", async ({ req, c, me }) => {
   const r = await registerPhotos(c, me.orgId, (await bodyOf(req)).photos);
   // owner 2026-12-01: the on-site model names the new photos (a no-op while PHOTO_WORKER is off or a job already waits)
-  if (r.status === 200) await queuePhotoModel(c.id).catch((e) => console.error("photos.register: queue photo model failed", c.id, (e as Error)?.name));
+  if (r.status === 200) await photosAdded(c.id).catch((e) => console.error("photos.register: queue photo model failed", c.id, (e as Error)?.name));
   return r;
 });

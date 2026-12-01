@@ -94,7 +94,7 @@ export async function finalizeNaming(c: CaseRow): Promise<CaseRow | null> {
   for (const ch of changes) {
     await db.execute(sql`
       UPDATE case_photos SET model_name = ${ch.modelName}, confidence = ${ch.confidence == null ? null : ch.confidence.toFixed(4)}
-      WHERE id = ${ch.id} AND case_id = ${c.id} AND final_name IS NULL`);
+      WHERE id = ${ch.id} AND case_id = ${c.id} AND final_name IS NULL AND named_by IS DISTINCT FROM 'dinov2'`); // the model may have just written its own
     model.set(ch.id, ch.modelName);
   }
   const shown = rows.map((r) => ({ id: r.id, name: r.finalName ?? model.get(r.id) ?? null }));

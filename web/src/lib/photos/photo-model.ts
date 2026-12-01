@@ -62,6 +62,13 @@ export async function chooseClaude(caseId: string): Promise<void> {
   await db.execute(sql`UPDATE cases SET photos_claude_at = now() WHERE id = ${caseId}`);
 }
 
+/** New photos were added: the earlier Claude choice was for the photos of that moment, so it ends and the model is queued for these. */
+export async function photosAdded(caseId: string): Promise<boolean> {
+  if (!photoWorkerOn()) return false;
+  await db.execute(sql`UPDATE cases SET photos_claude_at = NULL WHERE id = ${caseId} AND photos_claude_at IS NOT NULL`);
+  return queuePhotoModel(caseId);
+}
+
 export type ModelStatus = { state: ModelState; fallback: Fallback; waiting: number; claude: boolean };
 type CaseLike = { id: string; orgId: string; status: string; plate: string | null };
 
