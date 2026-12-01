@@ -93,18 +93,36 @@ function StopGo({ r, stop, wide, relist }: { r: CaseRow; stop: Stop; wide?: bool
   );
 }
 
-/** Inside the opened line: the same stop in one full sentence, with the same button. */
-function StopCard({ r, stop, relist }: { r: CaseRow; stop: Stop; relist: () => void }) {
-  const { t } = useT();
+/**
+ * Inside the opened line: the same stop in one full sentence, with the same button. Owner 2026-12-01 ("rearrange this UI waste a
+ * lot space"): the line's other actions (See photo names, Delete case) sit on the stop's own button row, not on lines of their own.
+ */
+function StopCard({ r, stop, relist, onNames, onDelete }: { r: CaseRow; stop: Stop; relist: () => void; onNames?: () => void; onDelete?: () => void }) {
+  const { t, lang } = useT();
   return (
-    <div className="rounded-[18px] border border-[#dc2626]/30 bg-[#fef2f2] px-5 py-4" data-testid="home-stop-card">
-      <p className="text-[15px] font-semibold text-[#991b1b]">{t(stopSay(stop))}</p>
-      <p className="mt-0.5 text-[14px] text-fg/80 [text-wrap:pretty]">{t(`${stopSay(stop)}.why`)}</p>
-      {stop.note && <p className="mt-2 rounded-[12px] bg-white/70 px-3 py-2 text-[13.5px] leading-snug text-fg [overflow-wrap:anywhere]" data-testid="home-stop-note">{stop.note}</p>}
-      <div className="mt-3 flex flex-wrap items-center gap-2"><StopGo r={r} stop={stop} relist={relist} /></div>
+    <div data-testid="home-stop-card">
+      <div className="rounded-[14px] border border-[#dc2626]/30 bg-[#fef2f2] px-4 py-3">
+        <p className="text-[14.5px] text-fg/80 [text-wrap:pretty]"><span className="font-semibold text-[#991b1b]">{t(stopSay(stop))}{lang === "zh" ? "。" : ". "}</span>{t(`${stopSay(stop)}.why`)}</p>
+        {stop.note && <p className="mt-2 rounded-[12px] bg-white/70 px-3 py-2 text-[13.5px] leading-snug text-fg [overflow-wrap:anywhere]" data-testid="home-stop-note">{stop.note}</p>}
+      </div>
+      {/* owner picked B (2026-12-01): every button on one row under the sentence, Delete apart on the left (last line on a phone) */}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {onDelete && (
+          <button type="button" onClick={onDelete} data-testid="del-open" aria-label={t("del.aria", { plate: r.plate || r.firstFile || t("dash.noPlate") })}
+            className="btn-quiet !min-h-[40px] !gap-1.5 !px-3 text-[14px] text-mute hover:text-fg max-sm:order-last"><Bin />{t("del.btn")}</button>
+        )}
+        <span className="flex-1 max-sm:hidden" />
+        {onNames && (
+          <button type="button" onClick={onNames} aria-haspopup="dialog" className="btn-quiet !min-h-[40px] !gap-2 !rounded-full !border !border-hair2 !bg-panel !px-4 text-[14px] font-medium text-fg hover:!border-fg" data-testid="home-names-open">
+            <Photo className="h-4 w-4 shrink-0" /><span className="truncate">{t("tray.names.open")}</span>
+          </button>
+        )}
+        <StopGo r={r} stop={stop} relist={relist} />
+      </div>
     </div>
   );
 }
+
 function useAct() {
   const { t } = useT();
   return (r: CaseRow): Act => {
@@ -273,8 +291,9 @@ function DeskWindow({ title, onClose, children, small = false, testid = "desk-wi
       onClose={(e) => { if (e.target === e.currentTarget) onClose(); }}
       // Escape belongs to the desk (it clears a selection, closes its own lists): only the × closes the window
       onCancel={(e) => e.preventDefault()}
-      className={`${small ? "max-h-[min(90dvh,900px)] w-[min(97vw,720px)]" : "h-[min(94dvh,1100px)] w-[min(97vw,1060px)]"} max-w-none overflow-hidden rounded-[28px] bg-panel2 p-0 text-fg shadow-[0_12px_32px_-12px_rgba(0,0,0,0.12)] ring-1 ring-hairsoft backdrop:bg-black/60 max-sm:!m-0 max-sm:h-dvh max-sm:max-h-none max-sm:w-screen max-sm:max-w-none max-sm:rounded-none`}>
-      <div className={`flex flex-col ${small ? "max-h-[inherit] max-sm:h-full" : "h-full"}`}>
+      // owner 2026-12-01 ("waste a lot space"): on a phone the small window is a sheet from the bottom, only as tall as what it holds
+      className={`${small ? "max-h-[min(90dvh,900px)] w-[min(97vw,720px)] max-sm:!mx-0 max-sm:!mb-0 max-sm:!mt-auto max-sm:max-h-[92dvh] max-sm:rounded-b-none max-sm:rounded-t-[24px]" : "h-[min(94dvh,1100px)] w-[min(97vw,1060px)] max-sm:!m-0 max-sm:h-dvh max-sm:max-h-none max-sm:rounded-none"} max-w-none overflow-hidden rounded-[28px] bg-panel2 p-0 text-fg shadow-[0_12px_32px_-12px_rgba(0,0,0,0.12)] ring-1 ring-hairsoft backdrop:bg-black/60 max-sm:w-screen max-sm:max-w-none`}>
+      <div className={`flex flex-col ${small ? "max-h-[inherit]" : "h-full"}`}>
         <div className="flex min-h-14 shrink-0 items-center gap-3 border-b border-hair bg-panel px-5">
           <p className="min-w-0 flex-1 truncate font-display text-[17px] font-semibold tracking-tight">{title}</p>
           <button type="button" onClick={() => dlg.current?.close()} aria-label={t("shots.close")} data-testid={`${testid}-close`} className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-[24px] leading-none text-mute hover:bg-panel2 hover:text-fg">×</button>
@@ -372,6 +391,8 @@ function More({ r, orgId, onDesk, workshops, ctl }: { r: CaseRow; orgId: string;
     : r.status === "failed" ? <RetryHere r={r} look={ctl.look} relist={ctl.relist} />
     : namesCard || null;
   const reading = r.status === "uploaded" || r.status === "reading";
+  // a stopped line whose only other job is the photo names: those buttons and Delete go on the stop's own row (owner 2026-12-01)
+  const folded = !!r.stop && (job === namesCard || !job);
   return (
     <div id={`more-${r.id}`} className="space-y-4 px-2 pb-2 pt-4 sm:px-1" data-testid="home-more">
       {/* documents being read: say so here, nothing to press (owner 2026-11-27: everything stays on the first page) */}
@@ -381,11 +402,11 @@ function More({ r, orgId, onDesk, workshops, ctl }: { r: CaseRow; orgId: string;
           <div className="min-w-0"><p className="text-[15px] font-medium text-fg">{t("case.h.reading")}</p><p className="mt-0.5 text-[14px] text-mute">{t("case.reading")}</p></div>
         </div>
       )}
-      {r.stop && <StopCard r={r} stop={r.stop} relist={ctl.relist} />}
-      {job}
+      {r.stop && <StopCard r={r} stop={r.stop} relist={ctl.relist} onNames={folded && namesCard ? () => setDeskOpen(true) : undefined} onDelete={folded && r.canDelete ? () => setAsk(true) : undefined} />}
+      {!(folded && job === namesCard) && job}
       {deskOpen && desk}
       <Brief r={r} workshops={workshops} relist={ctl.relist} onFiles={setFiles} filesInDesk={hasDesk} />
-      {r.canDelete && (
+      {r.canDelete && !folded && (
         <div className="flex justify-end">
           {/* a case the worker has not taken yet can still be deleted (same pop-up and rules as the case list) */}
           <button type="button" onClick={() => setAsk(true)} data-testid="del-open" aria-label={t("del.aria", { plate: r.plate || r.firstFile || t("dash.noPlate") })}
