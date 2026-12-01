@@ -62,7 +62,7 @@ export async function r2Head(r: R2, key: string, signal?: AbortSignal): Promise<
   const res = await call(signed(r, "HEAD", key), { method: "HEAD", signal }, "head");
   await res.body?.cancel().catch(() => {});
   if (res.status === 404) {
-    await r2List(r, key, undefined, 1); // a HEAD has no body to tell "no such file" from "no such bucket": a wrong bucket throws here
+    await r2List(r, key, undefined, 1, signal); // a HEAD has no body to tell "no such file" from "no such bucket": a wrong bucket throws here
     return null;
   }
   return { size: Number(res.headers.get("content-length") ?? 0), contentType: res.headers.get("content-type") || "" };
@@ -87,10 +87,10 @@ const xmlText = (s: string) => s
   .replace(/&#([0-9]+);/g, (_, d: string) => String.fromCodePoint(parseInt(d, 10)))
   .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
 
-export async function r2List(r: R2, prefix: string, cursor?: string, limit = 1000) {
+export async function r2List(r: R2, prefix: string, cursor?: string, limit = 1000, signal?: AbortSignal) {
   const query: Record<string, string> = { "list-type": "2", prefix, "max-keys": String(limit) };
   if (cursor) query["continuation-token"] = cursor;
-  const res = await call(presignUrl(r, { method: "GET", host: r.host, path: "/", query, expiresSec: 300 }), {}, "list", false);
+  const res = await call(presignUrl(r, { method: "GET", host: r.host, path: "/", query, expiresSec: 300 }), { signal }, "list", false);
   const xml = await res.text();
   const keys = [...xml.matchAll(/<Contents>[\s\S]*?<Key>([\s\S]*?)<\/Key>[\s\S]*?<\/Contents>/g)].map((m) => xmlText(m[1]));
   const next = /<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/.exec(xml)?.[1];

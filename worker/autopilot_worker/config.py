@@ -75,7 +75,14 @@ def account_for(org_id: str, accounts: dict[str, int], org_map: dict[str, str]) 
 def _r2(e):
     from .blobstore import r2_from_env
 
-    return r2_from_env(e)
+    r = r2_from_env(e)
+    if r is None and any((e.get(k) or "").strip() for k in ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET")):
+        import sys
+
+        # names only, never values: the website may already store files on R2 that this worker then cannot read
+        print("R2 is only partly set up (needs R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET): using Vercel Blob",
+              file=sys.stderr, flush=True)
+    return r
 
 
 @dataclass(frozen=True)

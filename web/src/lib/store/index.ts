@@ -47,7 +47,11 @@ export async function del(urlOrPaths: string | string[]): Promise<void> {
   const r = r2Config();
   if (!r) return vercel.del(urlOrPaths);
   const all = Array.isArray(urlOrPaths) ? urlOrPaths : [urlOrPaths];
-  for (let i = 0; i < all.length; i += 16) await Promise.all(all.slice(i, i + 16).map((u) => r2Delete(r, keyOf(u))));
+  const keys = all.map((u) => keyOf(u, r)); // every key checked before anything is deleted
+  for (let i = 0; i < keys.length; i += 16) await Promise.all(keys.slice(i, i + 16).map((k) => r2Delete(r, k)));
+  // while old files still sit in Vercel Blob too, their Vercel copy goes as well (best effort: that store may be locked)
+  const old = all.filter((u) => /^https:\/\/[^/]+\.blob\.vercel-storage\.com\//i.test(u));
+  if (old.length && process.env.BLOB_READ_WRITE_TOKEN) await vercel.del(old).catch((e) => console.error("old Vercel copy not deleted:", (e as Error)?.name));
 }
 
 export async function list(opts: { prefix: string; cursor?: string; limit?: number }): Promise<{ blobs: { pathname: string; url: string }[]; hasMore: boolean; cursor?: string }> {

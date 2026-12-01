@@ -122,3 +122,8 @@ test("a backslash in a key is sent escaped; a dot step is refused", withR2(async
   assert.equal(calls[0].url.pathname, "/org1/c1/CAR1%5Ca.pdf");
   await assert.rejects(put("org1/../org2/a.pdf", Buffer.from("x"), { contentType: "application/pdf" }), /bad file path/);
 }, () => new Response(null)));
+
+test("del checks every key first: one bad URL deletes nothing", withR2(async (calls) => {
+  await assert.rejects(del(["org1/a.jpg", "https://evil.example/org1/b.jpg"]));
+  assert.equal(calls.length, 0);
+}, () => new Response(null, { status: 204 })));

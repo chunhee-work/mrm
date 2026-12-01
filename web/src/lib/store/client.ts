@@ -23,6 +23,8 @@ export type UploadOptions = {
   multipart?: boolean;
   abortSignal?: AbortSignal;
   onUploadProgress?: (p: { loaded: number; total: number; percentage: number }) => void;
+  /** R2: the PUT starts again from 0 (a dropped connection); progress before it no longer counts. */
+  onRetry?: () => void;
 };
 
 /** status 0 = the network dropped, 5xx = R2's fault: both are tried again. */
@@ -92,6 +94,7 @@ export async function upload(pathname: string, body: Blob, opts: UploadOptions):
       const again = e instanceof PutFailed && (e.status === 0 || e.status >= 500) && i < RETRY_WAITS.length && !opts.abortSignal?.aborted;
       if (!again) throw e;
       await wait(RETRY_WAITS[i], opts.abortSignal);
+      opts.onRetry?.();
     }
   }
 }
