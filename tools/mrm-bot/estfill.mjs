@@ -1,6 +1,7 @@
 import { chromium } from 'playwright-core';
 import { readFileSync } from 'fs';
 import { paintStep } from './pwset.mjs';
+import { pollUntil } from './waitready.mjs';
 const PLATE=process.argv[2];
 const SESS=readFileSync(process.argv[3],'utf8').trim();
 const D=JSON.parse(readFileSync(process.argv[4],'utf8'))[PLATE];
@@ -56,9 +57,9 @@ const url=`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRestinterface&f
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));
 const page=await b.contexts()[0].newPage();
 page.on('dialog',async d=>{await d.accept().catch(()=>{});});
-await page.goto(url,{waitUntil:'domcontentloaded'}); await page.waitForTimeout(4000);
+await page.goto(url,{waitUntil:'domcontentloaded'}); await pollUntil(page,()=>!!document.querySelector('[name=PROWCNT]'),{timeout:4000});
 const paintRes=await paintStep(page);
-await page.goto(url,{waitUntil:'domcontentloaded'}); await page.waitForTimeout(4000);
+await page.goto(url,{waitUntil:'domcontentloaded'}); await pollUntil(page,()=>!!document.querySelector('[name=PROWCNT]'),{timeout:4000});
 const plan=await page.evaluate(({condSrc,miscSrc})=>{
   var cond=eval('('+condSrc+')'); var misc=eval('('+miscSrc+')');
   function rowName(el){var tr=el.closest('tr');if(!tr)return'';var tds=tr.querySelectorAll('td');for(var j=0;j<tds.length;j++){var t=(tds[j].innerText||'').trim();if(t&&!/^[<>=*]$/.test(t))return t;}return'';}
@@ -74,9 +75,9 @@ console.log(PLATE+' set PDC='+plan.pc+' MISC='+plan.mc+' PAINTSTEP['+paintRes+']
 if(process.argv[5]==='v'){console.log('  cond:',JSON.stringify(plan.plist));console.log('  misc:',JSON.stringify(plan.mlist));}
 await page.evaluate(()=>{document.querySelectorAll('img').forEach(im=>im.style.pointerEvents='none');});
 await page.getByText('Save',{exact:true}).first().click({force:true}).catch(()=>{});
-await page.waitForTimeout(5000);
-for(let i=0;i<3;i++){const ok=await page.evaluate(()=>{const t=[...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null);if(t){t.click();return true;}return false;});if(!ok)break;await page.waitForTimeout(1200);}
-await page.goto(url,{waitUntil:'domcontentloaded'}); await page.waitForTimeout(3500);
+await pollUntil(page,()=>!![...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null),{timeout:5000});
+for(let i=0;i<3;i++){const ok=await page.evaluate(()=>{const t=[...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null);if(t){t.click();return true;}return false;});if(!ok)break;await pollUntil(page,()=>!([...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null)),{timeout:1200});}
+await page.goto(url,{waitUntil:'domcontentloaded'}); await pollUntil(page,()=>!!document.querySelector('[name=PROWCNT]'),{timeout:3500});
 const vr=await page.evaluate(()=>{var pn=+(document.querySelector('[name=PROWCNT]')||{}).value||0;var filled=0,empty=0;for(var i=1;i<=pn;i++){var e=document.querySelector('[name=PDC'+i+']');if(!e)continue;var ppt=document.querySelector('[name=PPT'+i+']');if(!ppt)continue;var tr=ppt.closest('tr');var hasName=tr&&[...tr.querySelectorAll('td')].some(td=>{var t=(td.innerText||'').trim();return t&&!/^[<>=*]$/.test(t);});if(!hasName)continue;if((e.value||'').trim())filled++;else empty++;}var g=(window.gPWM||{})[0]||{};var pwv=[];var mn2=+(document.querySelector('[name=MROWCNT]')||{}).value||0;for(var k=1;k<=mn2;k++){var m=document.querySelector('[name=MMI'+k+']');if(!m)continue;var tr=m.closest('tr');var t=(tr?tr.textContent:'').replace(/\s+/g,' ');if(/Paintwork/i.test(t))pwv.push(t.trim().slice(0,28)+'='+m.value);}return 'PDC filled='+filled+' empty='+empty+' | PW['+pwv.join('; ')+'] | PaintMan='+((document.getElementById('pwm_man0')||{}).innerText||'?')+' custom='+(g.manCustom||'')+' consum='+(g.csmb||0);});
 console.log(PLATE+' VERIFY '+vr);
 await b.close();

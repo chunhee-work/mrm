@@ -1,0 +1,66 @@
+# Replace fixed Merimen-script waits with ready-polling
+
+## Intent / why
+Owner's real per-case speed target is **3.5 minutes end-to-end** (see
+`memory/` thread notes). A fresh-case Mac run measured ~5m22s even before
+counting case creation/photo upload. A read-only script audit found the
+Merimen-driving Playwright scripts (`tools/mrm-bot/*.mjs`) use fixed
+`page.waitForTimeout(N)` delays after every navigation/click, picked
+conservatively for a slow ColdFusion-era site. Across the hottest-path
+scripts these add up to ~3 minutes of blind waiting per case, much of it
+longer than the page actually needs. Replacing fixed waits with "proceed
+once the page is actually ready" polling is the single biggest lever
+toward the 3.5-min target that doesn't touch Merimen's actual workflow.
+
+## Goals
+- Cut wall-clock time spent in `page.waitForTimeout()` in the hottest
+  scripts, without changing what each script does to Merimen.
+- Keep every existing retry-until-dialog-gone loop (the `for(...) { ...
+  OK button ...; waitForTimeout }` pattern already in several scripts) —
+  only shorten the waits around it, don't restructure it.
+- Land as a small, reviewable PR per script group, testable one at a time
+  on the Mac against the real sandbox case (e169a2b4 / Merimen 21499064).
+
+## Non-goals / anti-goals
+- Not touching `labourfill.mjs`'s `/tmp/lf_parts.json` handling, `naming.py`'s
+  `photoplan.json`/`extmap_b4.json` writers, or `apply_plan.py` — the
+  "several cases at once" thread owns those files right now.
+- Not a rewrite of the Playwright driving framework, not adding a new
+  wait library/dependency.
+- Not changing `WORKER_SLOTS` or any concurrency behavior.
+- Not risking the owner's live fresh-case speed test: changes are developed
+  and tested against the sandbox case only, merged only after that passes,
+  then handed to the owner/RC to re-measure a real case.
+
+## Constraints
+- No staging Merimen account, no test env — only the real sandbox case
+  (TEST_CIDS={"21499064"}) and real production Merimen, both on a single
+  Chrome profile on the Mac mini, reachable only via the RC session.
+- Can't add network-idle waits broadly: the site's AJAX/postback keeps
+  background polling alive indefinitely on some pages, so "networkidle"
+  would make things slower, not faster, on those.
+
+## Approach (single sensible way)
+Add one small shared helper module `tools/mrm-bot/waitready.mjs` exporting
+a `pollUntil(page, checkFn, {timeout, interval})` that polls a
+`page.evaluate` condition (e.g. "dropdown has >1 option", "OK/Save button
+is gone", "target input's value is non-empty") every ~150-300ms up to a
+generous timeout, falling back to the old fixed wait's duration as the
+timeout ceiling (so worst case is no slower than today). Replace fixed
+waits with a call to this helper **only where a concrete, checkable DOM
+condition exists** (post-navigation selects populating, a confirm-dialog
+button appearing/disappearing, a save round-trip finishing). Where no
+such condition exists (e.g. an arbitrary settle wait with no loud DOM
+signal), leave the fixed wait as-is rather than guessing.
+
+First batch (highest measured impact, no file overlap with the other
+thread): `gonext.mjs`, `estfill.mjs`, `disclabourpar.mjs`, `addparts.mjs`.
+Later batches cover `dedup.mjs`, `delrow.mjs`, `delrow_price.mjs`,
+`fillempty.mjs`, `editpol.mjs`, `createpar2_sinar.mjs` if the first batch's
+real-case measurement shows it's worth continuing.
+
+## What's left to the builder (me)
+- Exact DOM conditions per script/step.
+- Per-wait timeout ceilings (= today's fixed wait, so no regression risk).
+- Order of landing each batch as its own PR, tested on the sandbox case
+  before merge.
