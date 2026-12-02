@@ -6,7 +6,8 @@
 Per case, in parallel:
   1. delrow the plan's "delete" rows (Thatcham auto-adds such as Door Rear LH/RH with no photo)
   2. fillprices APPLY (N/A rows -> other side / price lists / price_lookup; flags < 5 refs)
-  3. qty-2 Sensor/Bracket/Hinge/Strut... rows with no comment -> "Front LH & Front RH" / "Rear LH & Rear RH" (08)
+  3. qty-2 Sensor/Bracket/Hinge/Strut... rows with no comment -> "Front LH & Front RH" / "Rear LH & Rear RH" (08);
+     door hinge rows with no Upper/Lower comment -> "Upper LH & Lower LH" / "Upper RH"... (07, 08; tools/step2/hinge_cmt.py)
 Then checkall.py and sync_check.py (when NAMES_DIR is given), and the Google Sheet rows (09) to paste.
 """
 import datetime, json, os, re, subprocess, sys
@@ -14,6 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.abspath(os.pat
 sys.path.insert(0, os.path.join(REPO, "tools", "batch"))
 from mrm import safe, par, ids, wait_login, H
 from checkall import CMT_RX
+from hinge_cmt import door_hinge_cmts
 
 B = os.environ["BATCH_DIR"]; I = ids(os.path.join(B, "ids.txt")); plates = sys.argv[1:] or list(I)
 
@@ -60,6 +62,8 @@ def one(p):
         if x[1] == "2" and re.search(CMT_RX, key) and not re.search(r"Door .*Hinge", key) and key not in has:
             ax = "Front" if re.search(r"\bF(ro)?nt\b|Front", key) else "Rear" if re.search(r"\bRe?a?r\b|Rear|Tailgate|Boot", key) else None
             if ax: fix[key] = f"{ax} LH & {ax} RH"
+    # 2026-12-02 (DCD4004 speed test 4): door hinge rows the plan left without "Upper LH & Lower LH"... (07, 08) -> fill them here
+    fix.update(door_hinge_cmts(R, cm))
     if fix:
         f = f"{H}/s2/autocmt_{p}.json"; json.dump(fix, open(f, "w"))
         safe("setcmt.mjs", c, e, "session_base.txt", f); out.append("comments: " + json.dumps(fix))
