@@ -39,10 +39,12 @@ def main() -> int:
         print(f"REFUSED {plate}: Merimen case {cid} is not the speed-test case")
         return 2
     gone = []
-    # the plan outputs only: cat_<P>.json (Phase A's catalogue dump) stays, the planner needs it
-    s2 = [f for f in glob.glob(os.path.join(H, "s2", f"*{plate}*")) if not os.path.basename(f).startswith("cat_")]
+    # the plan outputs only: cat_<P>.json (Phase A's catalogue dump) stays, the planner needs it; so do the head-start files (Phase A
+    # starts a fresh head start at its end, and the reset runs right after Phase A, while that planner may still be working)
+    keep = ("cat_", "headstart_")
+    s2 = [f for f in glob.glob(os.path.join(H, "s2", f"*{plate}*")) if not os.path.basename(f).startswith(keep)]
     for f in [os.path.join(batch, f"{k}_{plate}.txt") for k in ("plan_made", "plan_done", "plan_applied", "plan_unloaded")] + \
-            [os.path.join(batch, f"final_plan_{plate}.json")] + glob.glob(os.path.join(batch, f"headstart_*_{plate}.*")) + s2:
+            [os.path.join(batch, f"final_plan_{plate}.json")] + s2:
         if os.path.isfile(f):
             os.remove(f)
             gone.append(os.path.basename(f))
