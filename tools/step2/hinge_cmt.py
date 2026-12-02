@@ -51,3 +51,105 @@ def door_hinge_cmts(rows, cmts):
         elif count == 2 and len(side) == 2:
             fix[n + "#1"], fix[n + "#2"] = "Upper LH & Lower LH", "Upper RH & Lower RH"
     return fix
+
+
+# ---- plan #246 part E: door hinge comments set by code from the row's own bracket (HINGE_CMT_RULE, default on) ----------------------
+# Round 3 of the DCD4004 speed test: rows.mjs cut names at 45 characters and setcmt.mjs keys by the first text of the cell, so the keys
+# door_hinge_cmts() gave ("Door Rear Hinge [RH Upper,LH Lower]") matched no row and nothing was written, without a word.
+# hinge_rule() keys by the FULL row text (rows.mjs field 4; setcmt.mjs matches it), takes the comment from the bracket entry for the
+# door's side, keeps what a person typed (recorded in <batch>/manual_prices_<P>.json "hinge"), and says when it cannot decide.
+def rule_on(env=None):
+    import os
+    return (env if env is not None else os.environ).get("HINGE_CMT_RULE", "on").strip().lower() not in ("off", "0", "no")
+
+
+def _norm(t):
+    return re.sub(r"\s+", " ", str(t or "")).strip()
+
+
+def _base(t):
+    return _norm(re.sub(r"\s*\[.*$", "", _norm(t)))
+
+
+def _door_support(base):
+    return bool(re.search(r"\bDoor\b", base, re.I)) and not HINGE.search(base) and not re.search(r"\bDoor (Back|Mirror)\b", base, re.I)
+
+
+def bracket_entries(full):
+    """`Door Rear Hinge [RH Upper,LH Lower]` -> [("RH", "Upper"), ("LH", "Lower")]; None when an entry is not side + Upper/Lower."""
+    m = re.search(r"\[([^\]]*)\]", full or "")
+    if not m:
+        return None
+    out = []
+    for part in m.group(1).split(","):
+        s = re.findall(r"\b(LH|RH)\b", part)
+        p = re.findall(r"\b(Upper|Upr|Lower|Lwr)\b\.?", part, re.I)
+        if len(s) != 1 or len(p) != 1:
+            return None
+        out.append((s[0], "Upper" if p[0].lower().startswith("up") else "Lower"))
+    return out or None
+
+
+def _door_side(base, supports):
+    own = _sides(base)
+    if len(own) == 1:
+        return own[0], own
+    end = _end(base)
+    sides = sorted({s for b in supports if end is None or _end(b) == end for s in _sides(b)})
+    return (sides[0] if len(sides) == 1 else None), sides
+
+
+def hinge_rule(rows, record=None):
+    """rows: rows.mjs rows (field 4 = full text, field 6 = the row's comment). record: {"catalogue|<full>|": {"written": [...]}}.
+    -> (fix {setcmt key: comment}, stops [sentence], lines [printed], record)."""
+    record = dict(record or {})
+    full = [(_norm(r[4]) if len(r) > 4 and r[4] else _norm(r[0]), (_norm(r[6]) if len(r) > 6 and r[6] is not None else None))
+            for r in rows if r and _norm(r[0])]
+    supports = [_base(f) for f, _ in full if _door_support(_base(f))]
+    groups = {}
+    for f, c in full:
+        b = _base(f)
+        if HINGE.search(b) and not re.search(r"Upper|Lower|Upr|Lwr", b, re.I):
+            groups.setdefault(f, []).append(c)
+    fix, stops, lines = {}, [], []
+    for f, cmts in groups.items():
+        b, n = _base(f), len(cmts)
+        side, sides = _door_side(b, supports)
+        ent = bracket_entries(f)
+        want = None
+        if n == 1 and side and ent and [p for s, p in ent if s == side].__len__() == 1:
+            want = [next(f"{p} {side}" for s, p in ent if s == side)]
+        else:
+            if ent is None or n > 1 or (side and len([1 for s, _ in ent if s == side]) != 1):
+                lines.append(f"HINGE CMT count rule for {f} ({n} row{'s' if n > 1 else ''})")
+            if n == 1 and side:
+                want = [f"Upper {side} & Lower {side}"]
+            elif n == 2 and side:
+                want = [f"Upper {side}", f"Lower {side}"]
+            elif n == 2 and len(sides) == 2:
+                want = ["Upper LH & Lower LH", "Upper RH & Lower RH"]
+        if want is None:
+            lines.append(f"HINGE SIDE UNKNOWN {f}")
+            stops.append(f"door hinge side unclear: {f}. Write Upper/Lower and the side in its comment in Merimen, then press 完成 again")
+            continue
+        k = f"catalogue|{f}|"
+        have = sorted(c for c in cmts if c)
+        rec = record.get(k)
+        if rec is not None and have and have != sorted(rec.get("written") or []):
+            lines.append(f"HINGE CMT kept, typed in Merimen: {f} {have}")
+            continue
+        if rec is None and have:
+            dup = n == 2 and len(set(have)) == 1 and len(have) == 2 and re.search(r"Upper|Lower", have[0], re.I)
+            if not dup:
+                lines.append(f"HINGE CMT kept, no record: {f} {have}")
+                continue
+        if have == sorted(want) and len(have) == n:
+            record[k] = {"written": sorted(want), "count": n}
+            continue
+        for i, w in enumerate(want, 1):
+            kk = f if n == 1 else f"{f}#{i}"
+            fix[kk] = w
+            old = cmts[i - 1] if i - 1 < len(cmts) else None
+            lines.append(f'HINGE CMT {kk}: "{old or ""}" -> "{w}"')
+        record[k] = {"written": sorted(want), "count": n}
+    return fix, stops, lines, record

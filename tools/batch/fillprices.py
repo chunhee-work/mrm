@@ -6,14 +6,16 @@
 
 Price order (playbook 08): 1) same row elsewhere in this case (e.g. LH priced, RH N/A), 2) tools/price_lookup.py ref --model,
 3) ONLY when there is no reference price: the user's price lists tools/price-refs/*.tsv (same brand; part number, then name),
-4) fixed rule prices (Bumper Clips 10.00). Prices with < 5 reference rows are marked "FLAG".
+0) FIRST the owner's fixed prices (tools/step2/manual_prices.py FIXED, plan #246), and an N/A twin of a manual copy row takes the
+value recorded for it. Prices with < 5 reference rows are marked "FLAG".
 """
 import glob, json, os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mrm import safe, par, ids, wait_login, H
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-FIXED = {r"^Bumper Clips": "10.00"}
+sys.path.insert(0, os.path.join(REPO, "tools", "step2"))
+import manual_prices  # noqa: E402  plan #246: ONE fixed-price table + evaluator for manual rows and N/A catalogue rows
 
 
 def refs():
@@ -39,17 +41,22 @@ def lookup(name, model=""):
     return (m.group(1).replace(",", ""), int(m.group(2)))
 
 
-def plan(p, cat, rows, R, model=""):
-    out = {}
+def plan(p, cat, rows, R, model="", twins=None):
+    """twins (plan #246 A): {catalogue row full name: value} recorded by manual_prices.py for an N/A catalogue twin of a manual copy
+    row; that row gets exactly that value (never its own lookup), so the two rows cannot differ."""
+    out = {}; twins = twins or {}
     priced = {base(x[0]): x[2] for x in rows if x[2] not in ("", "N/A", "0.00")}
     pn = {l: (re.search(r"\(([^)]+)\)\s*$", l) or [None, None])[1] for _, l, _ in cat}
     for x in rows:
         if x[2] not in ("", "N/A", "0.00"):
             continue
         name = x[0]; b = base(name); side = re.sub(r"\b(LH|RH)\b", lambda m: "RH" if m.group(1) == "LH" else "LH", b)
-        for rx, v in FIXED.items():
-            if re.search(rx, b):
-                out[name] = (v, "rule", 99); break
+        full = re.sub(r"\s+", " ", str(x[4])).strip() if len(x) > 4 and x[4] else name
+        fx = manual_prices.fixed(b, model)
+        if fx:
+            out[name] = (fx[0], "rule", 99)
+        elif full in twins or name in twins:
+            out[name] = (twins.get(full) or twins[name], "same value as its manual copy row (plan #246)", 99)
         else:
             if side in priced:
                 out[name] = (priced[side].replace(",", ""), "other side in this case", 99); continue
@@ -77,7 +84,7 @@ def main():
         c, e = I[p]
         rows = json.loads(safe("rows.mjs", c, e, "session_base.txt") or "[]")
         cat = json.load(open(os.path.join(H, "s2", f"cat_{p}.json")))["cat"]
-        pl = plan(p, cat, rows, R, META.get(p, ""))
+        pl = plan(p, cat, rows, R, META.get(p, ""), manual_prices.twin_prices(b, p) if manual_prices.on() else None)
         for k, (v, src, n) in pl.items():
             print(f"{p}  {k} -> {v}  ({src}){'  FLAG <5 refs' if n < 5 else ''}", flush=True)
         if apply and pl:

@@ -1,0 +1,237 @@
+"""Plan #246 part A: manual-row prices set by code (tools/step2/manual_prices.py), and the shared fixed-price table in fillprices.py."""
+import importlib.util
+import json
+import os
+import random
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools" / "step2"))
+sys.path.insert(0, str(ROOT / "tools"))
+import manual_prices as mp  # noqa: E402
+
+MYVI = "PERODUA MYVI 1.3 (A) EZI 2011"
+
+
+def _lookup(table):
+    def f(name, model):
+        r = table.get(name)
+        return dict(r) if r else None
+    return f
+
+
+def _row(full, price, kind="catalogue", qty="1", cmt=""):
+    return [full[:45], qty, price, "", full, kind, cmt]
+
+
+def _apply(tmp_path, manual, rows, *, lookup=None, names=None, case_id="999", env=None, now=lambda: 100.0):
+    lines = []
+    plan = {"manual": [list(m) for m in manual]}
+    stops = mp.apply(plan, plate="TST1", batch=str(tmp_path), case_id=case_id, model=MYVI, rows=rows, photo_names=names,
+                     lookup=lookup or _lookup({}), lists=[], brand="PERODUA", env=env or {}, now=now, out=lines.append)
+    return plan, stops, lines, mp.load(str(tmp_path), "TST1")
+
+
+def test_fixed_comes_first_and_its_qty_replaces_the_agents(tmp_path):
+    rows = [_row("Bumper Clips [FRT & RR Bumper Same]", "3.50")]  # a copy row AND a fixed row: the fixed price wins (G1 r1)
+    plan, stops, lines, st = _apply(tmp_path, [["10", "Bumper Clips", "99.00", "5", "Front Bumper"]], rows)
+    assert plan["manual"][0][2] == "10.00" and plan["manual"][0][3] == "15"
+    assert stops == [] and "agent wrote 99.00, ignored" in lines[0]
+    assert st["rows"]["manual|Bumper Clips|10"]["source"] == "fixed"
+
+
+def test_copy_row_takes_the_catalogue_price_even_with_a_long_name(tmp_path):
+    long = "Door Striker [All Doors, Front & Rear, LH & RH Same Part]"
+    assert len(long) > 45
+    plan, stops, lines, _ = _apply(tmp_path, [["50", "Door Striker", "21.90", "1", "Front RH"]], [_row(long, "384.20")])
+    assert plan["manual"][0][2] == "384.20" and stops == []
+    assert "(copy, 0 rows) (agent wrote 21.90, ignored)" in lines[0]
+
+
+def test_copy_match_ignores_the_comment(tmp_path):
+    rows = [_row("Door Striker [A]", "40.00"), _row("Door Striker [B]", "50.00")]
+    a = _apply(tmp_path / "a", [["50", "Door Striker", "", "1", "Front RH"]], rows, lookup=_lookup({"Door Striker": {"price": "60.00", "rows": 9, "label": "same model"}}))
+    b = _apply(tmp_path / "b", [["50", "Door Striker", "", "1", "Rear LH"]], rows, lookup=_lookup({"Door Striker": {"price": "60.00", "rows": 9, "label": "same model"}}))
+    assert a[0]["manual"][0][2] == b[0]["manual"][0][2]
+
+
+@pytest.fixture(autouse=True)
+def _dirs(tmp_path):
+    for d in ("a", "b"):
+        (tmp_path / d).mkdir()
+
+
+def test_copy_tie_writes_the_row_and_stops_once(tmp_path):
+    rows = [_row("Door Hinge [Upr. RH,Lwr. LH]", "40.00"), _row("Door Hinge [Upr. LH,Lwr. RH]", "55.00")]
+    plan, stops, lines, st = _apply(tmp_path, [["50", "Door Hinge", "", "1", ""]], rows,
+                                    lookup=_lookup({"Door Hinge": {"price": "47.00", "rows": 7, "label": "same model"}}))
+    assert plan["manual"][0][2] == "47.00" and len(stops) == 1 and "several catalogue rows" in stops[0]
+
+
+def test_na_twin_gets_the_same_value_in_both_rows(tmp_path):
+    rows = [_row("Door Outer Release Handle [LHF & RHR same]", "N/A")]
+    lk = _lookup({"Door Outer Release Handle": {"price": "120.00", "rows": 12, "label": "same model"}})
+    plan, stops, _, st = _apply(tmp_path, [["50", "Door Outer Release Handle", "", "1", "Rear RH"]], rows, lookup=lk)
+    assert plan["manual"][0][2] == "120.00" and not stops
+    assert mp.twin_prices(str(tmp_path), "TST1") == {"Door Outer Release Handle [LHF & RHR same]": "120.00"}
+
+
+def test_nothing_found_twin_and_row_share_the_step5_value_and_one_stop(tmp_path):
+    rows = [_row("Door Regulator Motor [RHF & LHR same]", "0.00")]
+    plan, stops, _, _ = _apply(tmp_path, [["50", "Door Regulator Motor", "", "1", ""]], rows)
+    assert plan["manual"][0][2] == "0.00" and len(stops) == 1 and "also Door Regulator Motor" in stops[0]
+    assert mp.twin_prices(str(tmp_path), "TST1") == {"Door Regulator Motor [RHF & LHR same]": "0.00"}
+
+
+def test_other_tier_is_never_used_without_a_stop(tmp_path):
+    lk = _lookup({"Wiper Cowl": {"price": "88.00", "rows": 30, "label": "ALL models", "other_tier": True}})
+    plan, stops, _, st = _apply(tmp_path, [["10", "Wiper Cowl", "", "1", ""]], [], lookup=lk, names={"wiper cowl"})
+    assert plan["manual"][0][2] == "88.00" and len(stops) == 1
+    assert st["rows"]["manual|Wiper Cowl|10"]["source"] == "other-tier" and st["rows"]["manual|Wiper Cowl|10"]["stop_at"] == 100.0
+
+
+def test_no_model_text_skips_the_reference_step():
+    r = mp.price_row(["10", "Wiper Cowl", "", "1", ""], model="", page=[], lookup=_lookup({"Wiper Cowl": {"price": "1.00", "rows": 9, "label": "x"}}),
+                     lists=[], brand="")
+    assert r["source"] == "none" and "no model text" in r["note"]
+
+
+def test_name_not_from_a_photo_also_tries_the_short_name_and_takes_more_rows():
+    lk = _lookup({"Door Striker Front RH": {"price": "8.80", "rows": 12, "label": "same model"},
+                  "Door Striker": {"price": "384.20", "rows": 44, "label": "same model"}})
+    r = mp.price_row(["50", "Door Striker Front RH", "", "1", ""], model=MYVI, page=[], photo_names={"door front rh"}, lookup=lk, lists=[], brand="PERODUA")
+    assert r["price"] == "384.20" and "'Door Striker': 384.20 (44 rows)" in r["note"]
+    # a photo name is looked up as it is; a tie in rows keeps the full name
+    r2 = mp.price_row(["50", "Door Striker Front RH", "", "1", ""], model=MYVI, page=[], photo_names={"door striker front rh"}, lookup=lk, lists=[], brand="PERODUA")
+    assert r2["price"] == "8.80"
+    lk3 = _lookup({"Door Striker Front RH": {"price": "8.80", "rows": 12, "label": "m"}, "Door Striker": {"price": "9.90", "rows": 12, "label": "m"}})
+    assert mp.price_row(["50", "Door Striker Front RH", "", "1", ""], model=MYVI, page=[], photo_names=set(), lookup=lk3, lists=[], brand="P")["price"] == "8.80"
+
+
+def test_price_lists_only_for_the_same_brand():
+    lists = [("Perodua_Myvi_2017.tsv", "Wiper Cowl", "x", "77.00")]
+    assert mp.from_lists("Wiper Cowl", MYVI, lists, "PERODUA")["price"] == "77.00"
+    assert mp.from_lists("Wiper Cowl", "SUZUKI SWIFT", lists, "SUZUKI") is None
+
+
+def test_fixed_table_samples_match_one_entry_each():
+    for f in mp.FIXED:
+        model = "ISUZU NPR 3 TON LORRY" if f["model"] == mp.COMMERCIAL else ("PERODUA MYVI" if f["model"] else "")
+        hits = [g for g in mp.FIXED if __import__("re").search(g["pattern"], mp.base(f["sample"]), __import__("re").I)
+                and (g["model"] is None or __import__("re").search(g["model"], model, __import__("re").I))]
+        assert hits == [f], f["sample"]
+    assert mp.fixed("Rear Panel", "PERODUA MYVI") is None and mp.fixed("Rear Panel", "HINO 300 LORRY")[0] == "2600.00"
+
+
+def test_fillprices_uses_the_shared_table_and_twin_values():
+    spec = importlib.util.spec_from_file_location("fillprices", ROOT / "tools" / "batch" / "fillprices.py")
+    sys.path.insert(0, str(ROOT / "tools" / "batch"))
+    fp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fp)
+    rows = [["Bumper Clips [FRT]", "15", "N/A", ""], _row("Door Striker [All]", "N/A")]
+    out = fp.plan("TST1", [], rows, [], MYVI, {"Door Striker [All]": "120.00"})
+    assert out["Bumper Clips [FRT]"][0] == "10.00" and out["Door Striker [All]"][0] == "120.00"
+
+
+def test_agent_price_is_ignored_and_switch_off_keeps_it(tmp_path):
+    assert mp.on({}) and not mp.on({"MANUAL_PRICES": "off"})
+
+
+def test_settle_typed_confirmed_zero_removed_extra_and_reordered_duplicates(tmp_path):
+    b = str(tmp_path)
+    mp.save(b, "TST1", {"case_id": "1", "rules_hash": "x", "rows": {
+        "manual|Wiper Cowl|10": {"written": "88.00", "count": 2, "stop": "no price", "stop_at": 100.0},
+        "manual|Grille Net|10": {"written": "0.00", "count": 1, "stop": "no price", "stop_at": 100.0},
+        "manual|Bracket X|10": {"written": "40.00", "count": 1, "stop": "no price", "stop_at": 100.0},
+        "manual|Lamp Y|10": {"written": "30.00", "count": 1, "stop": "no price", "stop_at": 100.0}}})
+    rows = [_row("Lamp Y", "30.00", "manual"), _row("Lamp Y", "30.00", "manual"),  # a person added one more: extra -> typed note
+            _row("Wiper Cowl", "95.00", "manual"),  # one of the two edited, the other deleted (page order irrelevant)
+            _row("Grille Net", "0.00", "manual")]
+    left = mp.settle(b, "TST1", rows, pressed_at=200.0, out=lambda l: None)
+    st = mp.load(b, "TST1")["rows"]
+    assert left == ["manual|Grille Net|10"]
+    assert st["manual|Wiper Cowl|10"]["source"] == "typed in Merimen" and st["manual|Wiper Cowl|10"]["settled"]
+    assert st["manual|Bracket X|10"]["source"] == "removed in Merimen"
+    assert st["manual|Lamp Y|10"]["source"] == "confirmed by 完成"
+    # reversed page order: same result
+    mp.save(b, "TST2", {"rows": {"manual|Wiper Cowl|10": {"written": "88.00", "count": 2, "stop": "s", "stop_at": 1.0}}})
+    assert mp.settle(b, "TST2", list(reversed(rows)), out=lambda l: None) == []
+
+
+def test_a_press_before_the_stop_confirms_nothing(tmp_path):
+    b = str(tmp_path)
+    mp.save(b, "TST1", {"rows": {"manual|Wiper Cowl|10": {"written": "88.00", "count": 1, "stop": "s", "stop_at": 100.0}}})
+    assert mp.settle(b, "TST1", [_row("Wiper Cowl", "88.00", "manual")], pressed_at=50.0, out=lambda l: None) == ["manual|Wiper Cowl|10"]
+
+
+def test_missing_manual_row_right_after_apply_is_a_stop():
+    lines = []
+    gone = mp.missing_after_apply({"manual": [["10", "Wiper Cowl", "1", "1", ""]]}, [_row("Bonnet", "1", "catalogue")], plate="TST1", out=lines.append)
+    assert gone == ["Wiper Cowl"] and lines[0].startswith("PRICE STOP TST1 Wiper Cowl")
+
+
+def test_copy_row_and_twin_with_the_same_name_keep_separate_keys(tmp_path):
+    rows = [_row("Weather Sheeting", "25.00")]
+    _, _, _, st = _apply(tmp_path, [["50", "Weather Sheeting", "", "1", "Rear LH"]], rows)
+    assert list(st["rows"]) == ["manual|Weather Sheeting|50"]
+    assert mp.settle(str(tmp_path), "TST1", rows + [_row("Weather Sheeting", "25.00", "manual")], out=lambda l: None) == []
+
+
+def test_reuse_only_for_the_same_case_and_rules_hash(tmp_path):
+    lk = _lookup({"Wiper Cowl": {"price": "50.00", "rows": 9, "label": "m"}})
+    _apply(tmp_path, [["10", "Wiper Cowl", "", "1", ""]], [], lookup=lk, names={"wiper cowl"})
+    lk2 = _lookup({"Wiper Cowl": {"price": "70.00", "rows": 9, "label": "m"}})
+    p2, _, lines, _ = _apply(tmp_path, [["10", "Wiper Cowl", "", "1", ""]], [], lookup=lk2, names={"wiper cowl"})
+    assert p2["manual"][0][2] == "50.00" and "recorded value reused" in lines[0]
+    p3, _, lines3, _ = _apply(tmp_path, [["10", "Wiper Cowl", "", "1", ""]], [], lookup=lk2, names={"wiper cowl"}, case_id="other")
+    assert p3["manual"][0][2] == "70.00" and "not reused (other case)" in lines3[0]
+
+
+def test_record_is_read_by_a_fresh_process(tmp_path):
+    _apply(tmp_path, [["10", "Bumper Clips", "", "1", ""]], [])
+    code = ("import sys; sys.path.insert(0, %r); import manual_prices as m; "
+            "print(m.load(%r, 'TST1')['rows']['manual|Bumper Clips|10']['written'])") % (str(ROOT / "tools" / "step2"), str(tmp_path))
+    assert subprocess.run([sys.executable, "-c", code], capture_output=True, text=True).stdout.strip() == "10.00"
+
+
+def test_rules_hash_needs_no_git_and_ignores_untracked_files(tmp_path):
+    for rel in ("tools/price_lookup.py", "tools/step2/manual_prices.py", "tools/step2/hinge_cmt.py"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / rel, tmp_path / rel)
+    (tmp_path / "tools" / "merimen-part-prices-data.md").write_text("## X (case 1)\n- a | b | 1.00\n")
+    h1 = mp.rules_hash(str(tmp_path))
+    (tmp_path / "tools" / "step2" / "manual_prices_WYP5152.json").write_text("{}")
+    (tmp_path / "batch").mkdir()
+    assert mp.rules_hash(str(tmp_path)) == h1
+    (tmp_path / "tools" / "merimen-part-prices-data.md").write_text("## X (case 1)\n- a | b | 2.00\n")
+    assert mp.rules_hash(str(tmp_path)) != h1
+
+
+def test_test_hook_needs_mrm_test_and_the_sandbox_case(tmp_path):
+    assert mp.test_na("21499064", {"MRM_TEST_NA": "Door Striker"}) == (set(), set())
+    assert mp.test_na("123", {"MRM_TEST": "1", "MRM_TEST_NA": "Door Striker"}) == (set(), set())
+    assert mp.test_na("21499064", {"MRM_TEST": "1", "MRM_TEST_NA": "Door Striker"})[0] == {"Door Striker"}
+    plan, stops, lines, _ = _apply(tmp_path, [["50", "Door Striker", "", "1", ""]], [_row("Door Striker [All]", "384.20")],
+                                   case_id="21499064", env={"MRM_TEST": "1", "MRM_TEST_NA": "Door Striker [All]"},
+                                   lookup=_lookup({"Door Striker": {"price": "300.00", "rows": 9, "label": "m"}}))
+    assert lines[0].startswith("TEST HOOK MRM_TEST_NA active") and plan["manual"][0][2] == "300.00"
+
+
+def test_price_lookup_ref_does_not_depend_on_block_order():
+    import price_lookup as pl
+    blocks = [{"model": f"PERODUA Myvi 2011 {i}", "case": str(i), "parts": [["Door Striker", "x", f"{p:.2f}"]], "totals": ""}
+              for i, p in enumerate([21.9, 384.2, 78.0, 384.2, 50.0])]
+    a = pl.ref_info(blocks, "Door Striker", MYVI)[0]
+    random.Random(4).shuffle(blocks)
+    assert pl.ref_info(blocks, "Door Striker", MYVI)[0] == a == 78.0
+
+
+def test_old_rows_without_full_names_still_read():
+    pr = mp.page_rows([["Door Striker", "1", "20.00", ""]])
+    assert pr[0]["full"] == "Door Striker" and pr[0]["kind"] is None
+    assert not mp.has_full_names([["a", "1", "2", ""]]) and mp.has_full_names([_row("a", "1")])
