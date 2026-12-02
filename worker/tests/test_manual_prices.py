@@ -235,3 +235,33 @@ def test_old_rows_without_full_names_still_read():
     pr = mp.page_rows([["Door Striker", "1", "20.00", ""]])
     assert pr[0]["full"] == "Door Striker" and pr[0]["kind"] is None
     assert not mp.has_full_names([["a", "1", "2", ""]]) and mp.has_full_names([_row("a", "1")])
+
+
+def test_rules_hash_covers_the_data_file_price_lookup_really_reads(tmp_path):
+    d = tmp_path / "memory-copy.md"
+    d.write_text("## X (case 1)\n- a | b | 1.00\n")
+    h1 = mp.rules_hash(data=str(d))
+    d.write_text("## X (case 1)\n- a | b | 2.00\n")
+    assert mp.rules_hash(data=str(d)) != h1
+
+
+def test_settle_matches_case_spaces_and_the_45_character_cut(tmp_path):
+    b = str(tmp_path)
+    long = "Bracket Front Bumper Side Upper Retainer Mounting LH"
+    mp.save(b, "TST1", {"rows": {f"manual|{long}|10": {"written": "40.00", "count": 1, "stop": "s", "stop_at": 1.0},
+                                 "manual|Wiper Cowl|10": {"written": "0.00", "count": 1, "stop": "s", "stop_at": 1.0}}})
+    rows = [[long[:45], "1", "40.00", "", "", "manual", ""], _row("WIPER  cowl", "0.00", "manual")]
+    assert mp.settle(b, "TST1", rows, out=lambda l: None) == ["manual|Wiper Cowl|10"]  # found (0.00), not "removed"
+    assert mp.load(b, "TST1")["rows"][f"manual|{long}|10"]["source"] == "confirmed by 完成"
+
+
+def test_fillprices_leaves_stopped_manual_rows_and_keys_by_the_full_name():
+    spec = importlib.util.spec_from_file_location("fillprices", ROOT / "tools" / "batch" / "fillprices.py")
+    sys.path.insert(0, str(ROOT / "tools" / "batch"))
+    fp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fp)
+    long = "Door Striker Front Upper Inner Assembly With Bolt Set"
+    rows = [[long[:45], "1", "N/A", "", long, "catalogue", ""], ["Wiper Cowl", "1", "0.00", "", "Wiper Cowl", "manual", ""],
+            ["Door Striker RH", "1", "50.00", "", "Door Striker RH", "manual", ""]]
+    out = fp.plan("TST1", [], rows, [], MYVI, {long: "120.00"})
+    assert out == {long: ("120.00", "same value as its manual copy row (plan #246)", 99)}

@@ -50,16 +50,19 @@ def plan(p, cat, rows, R, model="", twins=None):
     for x in rows:
         if x[2] not in ("", "N/A", "0.00"):
             continue
+        if manual_prices.on() and len(x) > 5 and x[5] == "manual":
+            continue  # plan #246 A: manual prices are set by code; a 0.00 manual row is a PRICE STOP waiting for the user, never filled here
         name = x[0]; b = base(name); side = re.sub(r"\b(LH|RH)\b", lambda m: "RH" if m.group(1) == "LH" else "LH", b)
         full = re.sub(r"\s+", " ", str(x[4])).strip() if len(x) > 4 and x[4] else name
+        key = full  # setprices.mjs matches the whole description; the 45-character cut never matches a longer name
         fx = manual_prices.fixed(b, model)
         if fx:
-            out[name] = (fx[0], "rule", 99)
+            out[key] = (fx[0], "rule", 99)
         elif full in twins or name in twins:
-            out[name] = (twins.get(full) or twins[name], "same value as its manual copy row (plan #246)", 99)
+            out[key] = (twins.get(full) or twins[name], "same value as its manual copy row (plan #246)", 99)
         else:
             if side in priced:
-                out[name] = (priced[side].replace(",", ""), "other side in this case", 99); continue
+                out[key] = (priced[side].replace(",", ""), "other side in this case", 99); continue
             nos = [n for l, n in pn.items() if n and base(re.sub(r"^\S+ \[[^\]]*\] ", "", l)) == b]
             mk = (model.split() or [""])[0].upper()   # 2026-11-04: a price list only for its own brand (a Suzuki got a Perodua Myvi price)
             RB = [rf for rf in R if rf[0].split("_")[0].upper() == mk]
@@ -67,9 +70,9 @@ def plan(p, cat, rows, R, model="", twins=None):
             # 2026-11-04 (user): the Myvi / Proton / Toyota price lists are a LAST resort; the reference price comes first
             v, n = lookup(b, model)
             if v:
-                out[name] = (v, f"price_lookup median of {n}", n); continue
+                out[key] = (v, f"price_lookup median of {n}", n); continue
             if hit:
-                out[name] = ("%.2f" % hit[0][3], f"price list {hit[0][0]} (no reference price)", 1)
+                out[key] = ("%.2f" % hit[0][3], f"price list {hit[0][0]} (no reference price)", 1)
     return out
 
 

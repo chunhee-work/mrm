@@ -18,14 +18,13 @@ Everything is written to <batch>/manual_prices_<P>.json (case id + rules hash, o
 """
 from __future__ import annotations
 
-import contextlib
 import glob
 import hashlib
-import io
 import json
 import os
 import re
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -108,15 +107,23 @@ def has_full_names(rows) -> bool:
 
 # ---- reference lookups ------------------------------------------------------------------------------------------------------------
 _PL = {}
+_PL_LOCK = threading.Lock()  # apply_plan.py prices several plates in threads (PAR); load once, never swap sys.stdout
 
 
 def _price_lookup():
-    if "mod" not in _PL:
-        sys.path.insert(0, os.path.join(REPO, "tools"))
-        import price_lookup  # noqa: E402
-        with contextlib.redirect_stdout(io.StringIO()):
+    with _PL_LOCK:
+        if "mod" not in _PL:
+            sys.path.insert(0, os.path.join(REPO, "tools"))
+            import price_lookup  # noqa: E402
             _PL["mod"], _PL["blocks"] = price_lookup, price_lookup.load()
     return _PL["mod"], _PL["blocks"]
+
+
+def price_data_file():
+    """The data file price_lookup.py really reads (on the Mac the memory copy comes first), or None."""
+    sys.path.insert(0, os.path.join(REPO, "tools"))
+    import price_lookup  # noqa: E402
+    return price_lookup.DATA
 
 
 def reference(name, model, lookup=None):
@@ -258,14 +265,20 @@ RULE_FILES = ["tools/merimen-part-prices-data.md", "tools/price_lookup.py", "too
               "tools/step2/hinge_cmt.py"]
 
 
-def rules_hash(root=REPO, files=RULE_FILES) -> str:
-    """sha256 over the files the price decision reads, in a fixed order. Needs no .git; batch / state files do not change it."""
+def rules_hash(root=REPO, files=RULE_FILES, data=None) -> str:
+    """sha256 over the files the price decision reads, in a fixed order. Needs no .git; batch / state files do not change it.
+    `data` is the price data file price_lookup.py really reads (default: its DATA), hashed by content wherever it lives."""
     h = hashlib.sha256()
     for pat in files:
         for f in sorted(glob.glob(os.path.join(root, pat))):
             h.update(os.path.relpath(f, root).encode() + b"\0")
             with open(f, "rb") as fh:
                 h.update(fh.read())
+    data = price_data_file() if data is None and root == REPO else data
+    if data and os.path.exists(data):
+        h.update(b"price data\0")
+        with open(data, "rb") as fh:
+            h.update(fh.read())
     return h.hexdigest()[:16]
 
 
@@ -379,7 +392,9 @@ def settle(batch, plate, rows, *, pressed_at=None, out=print):
         if not ent.get("stop") or ent.get("settled"):
             continue
         kind, desc, _g = (k.split("|", 2) + ["", ""])[:3]
-        mine = [r for r in page if r["full"] == desc and (r["kind"] == kind or r["kind"] is None)]
+        d = desc.lower()  # same tolerance as missing_after_apply: case, spaces and Merimen's 45-character cut
+        mine = [r for r in page if (norm(r["full"]).lower() == d or r["name"].lower() == d[:45].strip())
+                and (r["kind"] == kind or r["kind"] is None)]
         written = ent.get("written") or "0.00"
         got = sorted(money(r["price"]) or "0.00" for r in mine)
         res = {"typed": 0, "confirmed": 0, "zero": 0, "removed": max(0, ent.get("count", 1) - len(got)), "extra": max(0, len(got) - ent.get("count", 1))}
