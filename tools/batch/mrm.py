@@ -20,6 +20,9 @@ ACCOUNTS = {"TC0607": ("session_base.txt", "http://127.0.0.1:9222"), "NVISSAC": 
             "YUSTRI": ("session_rw.txt", "http://127.0.0.1:9224"), "CHONGAIAI": ("session_aman.txt", "http://127.0.0.1:9225")}
 ACC = os.environ.get("MRM_ACCOUNT", "TC0607")
 SESSF, CDP = ACCOUNTS.get(ACC, ACCOUNTS["TC0607"])
+# 2026-12-02 (owner: website worker moves to the mrm-bot Mac, next to the owner's own Chrome on 9222): MRM_CDP points this account's
+# scripts at the worker's own Chrome window instead (e.g. http://127.0.0.1:9322), so the two never share a window or a login
+CDP = os.environ.get("MRM_CDP") or CDP
 
 
 def acc_env():

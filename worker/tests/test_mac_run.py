@@ -835,3 +835,21 @@ def test_the_planner_runs_the_price_script_only_by_its_path_in_the_rules_checkou
     for f in ("ids.txt", "plan_*", "final_plan_*", "data/**", "report/**", "headstart_*"):
         assert f"Write(/{tmp_path}/B/{f})" in deny and f"Edit(/{tmp_path}/B/{f})" in deny
     assert seen["add_dirs"] == (str(tmp_path),)  # egm r12: only the plan's folder is a working folder, the batch is not
+
+
+def test_the_workers_own_chrome_port_reaches_the_scripts(tmp_path, monkeypatch):
+    # 2026-12-02 mrm-bot Mac: the owner's Chrome keeps 9222, the worker's own Chrome serves TC0607 on 9322 (MRM_PORT_ACCOUNTS)
+    assert mac_run._extra_ports("9322:TC0607, 9323:NVISSAC,bad,:x") == {"9322": "TC0607", "9323": "NVISSAC"}
+    monkeypatch.setattr(mac_run, "EXTRA_PORTS", {"9322": "TC0607"})
+    monkeypatch.setenv("MRM_CDP", "http://127.0.0.1:1")
+    seen = {}
+
+    def runner(cmd, env, timeout):
+        seen.setdefault("env", []).append(env)
+        return 0, A_OUT
+
+    b = _batch(tmp_path)
+    mac_run.phase_a(b, "BNN6055", account="TC0607", runner=runner)
+    mac_run.phase_a(b, "BNN6055", account="NVISSAC", runner=runner)
+    assert seen["env"][0]["MRM_CDP"] == "http://127.0.0.1:9322"
+    assert "MRM_CDP" not in seen["env"][1]

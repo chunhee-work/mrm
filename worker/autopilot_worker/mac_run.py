@@ -64,6 +64,21 @@ def _script(*p: str) -> str:
 # the account each Chrome debug port serves in the scripts (tools/batch/mrm.py ACCOUNTS)
 ACCOUNT_OF_PORT = {"9222": "TC0607", "9223": "NVISSAC", "9224": "YUSTRI", "9225": "CHONGAIAI"}
 
+
+def _extra_ports(raw: str) -> dict[str, str]:
+    """MRM_PORT_ACCOUNTS="9322:TC0607,9323:NVISSAC": the worker's own Chrome on another port serves that account (2026-12-02, the
+    mrm-bot Mac: the owner's Chrome keeps 9222-9225). The scripts then get MRM_CDP for it (tools/batch/mrm.py)."""
+    out = {}
+    for part in (raw or "").split(","):
+        port, _, acc = part.strip().partition(":")
+        if port.strip().isdigit() and acc.strip():
+            out[port.strip()] = acc.strip()
+    return out
+
+
+EXTRA_PORTS = _extra_ports(os.environ.get("MRM_PORT_ACCOUNTS", ""))
+ACCOUNT_OF_PORT.update(EXTRA_PORTS)
+
 _STOP = [
     re.compile(r"\bSTOP\b"),
     re.compile(r"not in the worklist"),
@@ -119,6 +134,11 @@ def script_env(env=None) -> dict:
 
 def _env(*, batch: str, account: str, test: bool, done: bool, plate: str, manager: str, adjuster: str) -> dict:
     e = {**script_env(), "BATCH_DIR": batch, "MRM_ACCOUNT": account, "PAR": "1", "PYTHONUNBUFFERED": "1", "MRM_WORKER": "1"}
+    port = next((p for p, a in EXTRA_PORTS.items() if a == account), None)
+    if port:
+        e["MRM_CDP"] = f"http://127.0.0.1:{port}"   # this account's window is the worker's own Chrome on that port
+    else:
+        e.pop("MRM_CDP", None)
     if test:
         e["TEST"] = "1"
     else:
