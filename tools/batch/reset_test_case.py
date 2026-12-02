@@ -48,18 +48,25 @@ def main() -> int:
             gone.append(os.path.basename(f))
     print(f"marks/plans removed: {len(gone)} {' '.join(sorted(gone))}")
     sel = _json_line(run("selstate.mjs", cid, ext, "session_base.txt"))
-    if not isinstance(sel, dict):
-        print("LOGGEDOUT or Select Parts unreadable: nothing unticked")
+    # a logged-out page also reads as "nothing ticked": Select Parts is only real when its Save / Next buttons are there
+    if not isinstance(sel, dict) or not sel.get("btns"):
+        print("LOGGEDOUT or Select Parts unreadable: nothing unticked (run it while a job keeps Merimen logged in)")
         return 1
     ticked = {k: sel.get(k) or [] for k in ("CP", "CL", "CLR", "CM")}
     if any(ticked.values()):
         print(run("untick.mjs", cid, ext, "session_base.txt", json.dumps(ticked)).strip()[-400:])
-    rows = _json_line(run("rows.mjs", cid, ext, "session_base.txt")) or []
+    rows = _json_line(run("rows.mjs", cid, ext, "session_base.txt"))
+    if not isinstance(rows, list):
+        print("LOGGEDOUT or estimate page unreadable: rows not deleted")
+        return 1
     names = sorted({r[0] for r in rows if r and r[0]})
     if names:
         print(run("delrow.mjs", cid, ext, "session_base.txt", "|".join(names)).strip()[-400:])
-    sel = _json_line(run("selstate.mjs", cid, ext, "session_base.txt")) or {}
-    rows = _json_line(run("rows.mjs", cid, ext, "session_base.txt")) or []
+    sel = _json_line(run("selstate.mjs", cid, ext, "session_base.txt"))
+    rows = _json_line(run("rows.mjs", cid, ext, "session_base.txt"))
+    if not isinstance(sel, dict) or not sel.get("btns") or not isinstance(rows, list):
+        print("LOGGEDOUT or page unreadable at the final check")
+        return 1
     left = sum(len(sel.get(k) or []) for k in ("CP", "CL", "CLR", "CM"))
     print(f"RESET {plate}: ticked left {left}, estimate rows left {len(rows)}")
     return 0 if left == 0 and not rows else 1
