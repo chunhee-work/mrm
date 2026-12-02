@@ -4,7 +4,11 @@ import { pollUntil } from './waitready.mjs';
 const [,,CID,EXT,SESSF,PARTSF,MODE]=process.argv;const SESS=readFileSync(SESSF,'utf8').trim();const P=JSON.parse(readFileSync(PARTSF,'utf8'));
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));const page=await b.contexts()[0].newPage();page.on('dialog',async d=>{await d.accept().catch(()=>{});});
 const url=`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRestinterface&fuseaction=dsp_details&caseid=${CID}&extid=${EXT}&tpins=0&${SESS}`;
-await page.goto(url,{waitUntil:'domcontentloaded'});await pollUntil(page,()=>{const e=document.querySelector('[name=PROWCNT]');if(!e)return false;const n=+e.value||0;return n<=0||!!document.querySelector('[name=PDC'+n+']');},{timeout:4500});
+// RC confirmed (10/10 vs 2/7-4/7 reproduction): the row's price field can
+// still be unpopulated right after PDC/row elements exist, so the
+// element-presence poll isn't a safe stand-in here — keep the original
+// fixed wait for this specific goto.
+await page.goto(url,{waitUntil:'domcontentloaded'});await page.waitForTimeout(4500);
 const existing=await page.evaluate(()=>{const n=+document.querySelector('[name=PROWCNT]').value;const o=[];for(let i=1;i<=n;i++){const d=document.getElementById('PDS'+i);if(d&&d.value)o.push(d.value.trim().toLowerCase());}return o;});
 let added=0;
 for(const [g,desc,price,qty,cmt] of P){ if(existing.includes(desc.toLowerCase())) continue;
@@ -22,7 +26,8 @@ console.log('added',added,'of',P.length,'(existing',existing.length+')');
 if(MODE==='save'){await page.evaluate(()=>{document.querySelectorAll('img').forEach(im=>im.style.pointerEvents='none');});await page.getByText('Save',{exact:true}).first().click({force:true}).catch(()=>{});await pollUntil(page,()=>!![...document.querySelectorAll('input,button')].find(e=>/^OK$/.test((e.value||e.innerText||'').trim())&&e.offsetParent!==null),{timeout:6000});
  for(let i=0;i<3;i++){const ok=await page.evaluate(()=>{const t=[...document.querySelectorAll('input,button')].find(e=>/^OK$/.test((e.value||e.innerText||'').trim())&&e.offsetParent!==null);if(t){t.click();return true;}return false;});if(!ok)break;await pollUntil(page,()=>!([...document.querySelectorAll('input,button')].find(e=>/^OK$/.test((e.value||e.innerText||'').trim())&&e.offsetParent!==null)),{timeout:1200});}
  await page.waitForLoadState('networkidle',{timeout:1500}).catch(()=>{}); // the save round-trip may still be in flight after the OK dialog is gone
- await page.goto(url,{waitUntil:'domcontentloaded'});await pollUntil(page,()=>{const e=document.querySelector('[name=PROWCNT]');if(!e)return false;const n=+e.value||0;return n<=0||!!document.querySelector('[name=PDC'+n+']');},{timeout:4500});
+ // same reason as the goto above: element presence isn't proof the price field settled
+ await page.goto(url,{waitUntil:'domcontentloaded'});await page.waitForTimeout(4500);
  const v=await page.evaluate(()=>{const n=+document.querySelector('[name=PROWCNT]').value;const o=[];for(let i=1;i<=n;i++){const d=document.getElementById('PDS'+i);const pt=document.querySelector('[name=PPT'+i+']');if(!d)continue;const tb=d.closest('tbody');let h=tb;while(h&&!(h.previousElementSibling&&/clsPartGroup|grp/i.test(h.previousElementSibling.className||'')))h=h.previousElementSibling;o.push(d.value+'='+(pt?pt.value:'?'));}return n+' rows: '+o.join(' | ');});
  console.log('VERIFY',v);}
 await page.close();await b.close();
