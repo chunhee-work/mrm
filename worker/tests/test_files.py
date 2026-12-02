@@ -1,6 +1,7 @@
 """Downloaded files on the worker disk: one folder per job under its case, one name per photo, names from the database cannot leave
 the folder, and the job's folder is gone when the job ends (PDFs with ID numbers and photos used to stay under <state>/files for ever)."""
 import os
+import re
 
 import pytest
 
@@ -297,3 +298,10 @@ def test_fetch_all_runs_downloads_together_and_raises_the_first_failure_after_al
     quiet = [{"id": "q"}]
     loop.fetch_all([(quiet[0], "u", "n", "bad")], download, {"case_id": "c", "id": 1}, quiet=True)
     assert "local" not in quiet[0]
+
+
+def test_a_job_prints_its_start_and_end_with_the_clock(tmp_path, capsys):
+    run_tick(tmp_path, "intake", lambda photos, vehicle: [])
+    err = capsys.readouterr().err
+    assert re.search(r"^\d\d:\d\d:\d\d job \S+ intake start$", err, re.M)  # speed test 2026-12-02: when Phase B really began
+    assert re.search(r"^\d\d:\d\d:\d\d job \S+ intake end after \d+ s$", err, re.M)
