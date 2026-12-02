@@ -8,8 +8,24 @@ B=os.environ.get("BATCH_DIR", os.path.dirname(os.path.abspath(__file__))); H=os.
 ids={l.split()[0]:l.split()[1:] for l in open(B+'/ids.txt') if l.strip()}
 # write every case of this batch into extmap ONCE, merged with the file (batch 7: two apply runs each wrote their own copy
 # and the second one wiped the first one's cases -> estfill printed "est []" for 3 cases)
-ext=json.load(open(H+'/extmap_b4.json')) if os.path.exists(H+'/extmap_b4.json') else {}
-ext.update({p:{'cid':v[0],'extid':v[1]} for p,v in ids.items()}); json.dump(ext,open(H+'/extmap_b4.json','w'))
+# 2026-12-02: the website worker runs several cases at once -> read-merge-write under a file lock and swap the file in whole
+# (two runs never drop each other's case, estfill.mjs never reads half a file)
+def _merge_ext():
+    import fcntl,tempfile
+    f=H+'/extmap_b4.json'
+    with open(f+'.lock','a') as lk:
+        fcntl.flock(lk,fcntl.LOCK_EX)
+        ext=json.load(open(f)) if os.path.exists(f) else {}
+        ext.update({p:{'cid':v[0],'extid':v[1]} for p,v in ids.items()})
+        fd,tmp=tempfile.mkstemp(dir=H,prefix='.extmap.')
+        try:
+            with os.fdopen(fd,'w') as o: json.dump(ext,o)
+            os.chmod(tmp,0o644); os.replace(tmp,f)
+        except BaseException:
+            try: os.remove(tmp)
+            except OSError: pass
+            raise
+_merge_ext()
 def run(*a,log=None):
     o=safe(*a)   # waits for the user's relogin and retries if Merimen logged out
     if log: open(log,'w').write(o)

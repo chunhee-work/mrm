@@ -151,6 +151,18 @@ def _env(*, batch: str, account: str, test: bool, done: bool, plate: str, manage
     return e
 
 
+_STEP = re.compile(r"^== (\d+) ")
+
+
+def _past_create(line: str) -> bool:
+    """phase_a.py started a step after "4 ids" (its step headers are "== <n> <name>"): this case's create in Merimen is over (made,
+    or stopped), so another new case may be created beside the rest of this Phase A (plan #150 G2: one create at a time, the
+    report, documents and photos of the case side by side with the next create). Only a Phase A job of a case with no Merimen
+    case holds the create (store: job["create"]), so a header in any other run changes nothing."""
+    m = _STEP.match(line)
+    return bool(m) and int(m.group(1)) >= 5
+
+
 def _run(cmd: list[str], env: dict, timeout: int, cwd: str | None = None) -> tuple[int, str]:
     """The script in its own process group: on a timeout the node scripts it started are stopped too (a create left running
     could still submit after the job ended)."""
@@ -163,11 +175,16 @@ def _run(cmd: list[str], env: dict, timeout: int, cwd: str | None = None) -> tup
                          encoding="utf-8", errors="replace", start_new_session=True)
     track(p.pid)
     out: list[str] = []
+    from . import pool
+
+    slot_job = getattr(pool._CURRENT, "job", None)  # this slot's claimed job (None outside a slot thread)
 
     def pump():  # every printed line is a sign of life for the stuck-job alert (progress.py)
         for line in p.stdout:
             out.append(line)
             progress.tick(job)
+            if slot_job is not None and _past_create(line):
+                slot_job["create_done"] = True  # pool.create_done() from this thread: the claim may take the next new case now
 
     t = threading.Thread(target=pump, daemon=True)
     t.start()

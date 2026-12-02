@@ -168,50 +168,165 @@ def _account(driver, case: dict) -> str | None:
     return mac_run.ACCOUNT_OF_PORT.get(str(port)) if port else None
 
 
-# the scripts share files in ~/mrm-bot for every account (photoplan.json, extmap_b4.json, model_opts_sinar.json, s2/): one
-# script run at a time on this host, so two slots never read-modify-write those files together (a lost photoplan entry = no photos)
-_RUN_LOCK = threading.Lock()
+# Several cases' scripts run side by side on one host (WORKER_SLOTS > 1, owner 2026-12-02 "a & B": as many cases at once as on the
+# Mac, up to ~6), as the owner's own runs do: phase_a.py runs a batch's plates in parallel, and mrm.py registers every run in
+# ~/mrm-bot/state/run/ and closes tabs only when it is the last one. The files they all rewrite (photoplan.json, extmap_b4.json) are
+# written under their own file lock by the scripts (naming.py, apply_plan.py); everything else they write is per plate.
+# The rules pull is the one thing that never runs beside a script: it changes the checkout and ~/mrm-bot under it.
+PULL_DUE = 7200.0  # RULES_DIR set: a pull older than this waits for the running scripts (and holds new ones back); fresher = skipped
+WANT_MAX = 3 * 3600.0  # a pull-wanted mark not touched for this long is a leftover (its waiter touches it; scripts stop at 2 h)
+_PULL_TRY = {"at": 0.0}  # when this process last ran rules.refresh() (worked or not: a failing pull must not hold every run back)
+
+
+def _state(*parts: str) -> str:
+    d = os.path.join(mac_plan.MRM_BOT, "state")
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, *parts)
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except OSError:  # EPERM: it exists
+        return True
+
+
+def _want_holder() -> str:
+    """The pull that is waiting for the running scripts ("" when none): runs that start now wait for it."""
+    f = _state("worker_pull.want")
+    try:
+        tok = open(f, encoding="utf-8").read().strip()
+        age = time.time() - os.path.getmtime(f)
+    except OSError:
+        return ""
+    try:
+        pid = int(tok.split(":", 1)[0])
+    except ValueError:
+        pid = 0
+    if age > WANT_MAX or not pid or (pid != os.getpid() and not _alive(pid)):
+        try:
+            os.remove(f)
+        except OSError:
+            pass
+        return ""
+    return tok
 
 
 class _HostLock:
-    """One script run per HOST: the thread lock for this process, plus a file lock for the other worker processes on the host
-    (they all write ~/mrm-bot/photoplan.json, extmap_b4.json and s2/)."""
+    """A script run on this host: a SHARED lock on state/worker_run.lock (other cases' scripts run beside it). The rules pull
+    (refresh) takes it EXCLUSIVELY first, so the checkout and ~/mrm-bot never change under a running script and a job never mixes
+    two commits. A pull that would have to wait for other cases' scripts is skipped (the job runs on the commit the checkout is on,
+    and its line says so), unless this process has not pulled for PULL_DUE: then it waits, and runs that start meanwhile wait behind
+    it (state/worker_pull.want), so a busy host still gets the owner's rule changes. __enter__ -> the rules line for the timeline;
+    RulesMissing from refresh() leaves nothing locked."""
 
-    def __enter__(self):
+    def __init__(self, refresh=None):
+        self.refresh = refresh or rules.refresh
+        self.f = None
+        self.line = None
+
+    def _take(self, how: int, *, wait: bool, until=None) -> bool:
         import fcntl
 
         from . import progress
 
-        # waiting for another case's script run is not "stuck" (egm r5): each 30 s of the wait is a sign of life
-        while not _RUN_LOCK.acquire(timeout=30):
-            progress.tick()
+        while True:
+            try:
+                fcntl.flock(self.f, how | fcntl.LOCK_NB)
+                return True
+            except BlockingIOError:
+                if not wait or (until and until()):
+                    return False
+                progress.tick()  # waiting for another case's script is not "stuck" (egm r5)
+                time.sleep(2)
+
+    def __enter__(self) -> str:
+        if self.line is None:  # entered once: the call sites take the line (and a RulesMissing) before their `with`
+            self.line = self._enter()
+        return self.line
+
+    def _enter(self) -> str:
+        import fcntl
+
+        from . import progress
+
+        self.f = open(_state("worker_run.lock"), "a")
         try:
-            os.makedirs(os.path.join(mac_plan.MRM_BOT, "state"), exist_ok=True)
-            self.f = open(os.path.join(mac_plan.MRM_BOT, "state", "worker_run.lock"), "w")
-            while True:
+            if self._take(fcntl.LOCK_EX, wait=False) or (self._due() and self._wait_pull()):
                 try:
-                    fcntl.flock(self.f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    break
-                except BlockingIOError:
-                    progress.tick()
-                    time.sleep(2)
+                    _PULL_TRY["at"] = time.time()
+                    line = self.refresh()
+                finally:
+                    self._drop_want()
+                    self._take(fcntl.LOCK_SH, wait=True)  # not atomic: another pull may slip in between, so the commit is read again
+                return self._same(line)
+            while _want_holder():  # a due pull waits for the running scripts: no new one starts before it
+                progress.tick()
+                time.sleep(2)
+            self._take(fcntl.LOCK_SH, wait=True)
+            return f"Rules: {rules.sha() or '?'} (not pulled: another case's script was running)"
         except BaseException:
-            _RUN_LOCK.release()
+            self.f.close()
             raise
-        return self
+
+    def _due(self) -> bool:
+        """Only a real rules checkout (RULES_DIR) is worth holding the host for: without it refresh() pulls nothing."""
+        return bool(os.environ.get("RULES_DIR")) and time.time() - _PULL_TRY["at"] >= PULL_DUE
+
+    def _wait_pull(self) -> bool:
+        """Mark the pull as wanted and wait for the running scripts; False when another pull of this process ran meanwhile."""
+        import fcntl
+        import threading as _t
+
+        self.tok = f"{os.getpid()}:{_t.get_ident()}"
+        if not _want_holder():
+            with open(_state("worker_pull.want"), "w", encoding="utf-8") as w:
+                w.write(self.tok)
+        def stop() -> bool:
+            try:
+                os.utime(_state("worker_pull.want"))  # still waiting: never taken for a leftover
+            except OSError:
+                pass
+            return not self._due()
+
+        got = False
+        try:
+            got = self._take(fcntl.LOCK_EX, wait=True, until=stop)
+        finally:
+            if not got:
+                self._drop_want()
+        return got
+
+    def _drop_want(self) -> None:
+        if _want_holder() == getattr(self, "tok", None):
+            try:
+                os.remove(_state("worker_pull.want"))
+            except OSError:
+                pass
+
+    @staticmethod
+    def _same(line: str) -> str:
+        """The refresh line, or the commit the checkout is on now when another pull moved it before this run's shared lock."""
+        if not os.environ.get("RULES_DIR") or not line.startswith("Rules: "):
+            return line
+        now = rules.sha()
+        was = line[len("Rules: "):].split(" ", 1)[0]
+        return line if not now or now == was else f"Rules: {now} (pulled again by another case just before this one started)"
 
     def __exit__(self, *exc):
         import fcntl
 
         try:
             fcntl.flock(self.f, fcntl.LOCK_UN)
-            self.f.close()
         finally:
-            _RUN_LOCK.release()
+            self.f.close()
 
 
-def _lock(_account: str) -> _HostLock:
-    return _HostLock()
+def _lock(_account: str, refresh=None) -> _HostLock:
+    return _HostLock(refresh)
 
 
 class PhotoUnreadable(Exception):
@@ -393,14 +508,15 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
         return _no_account(case, "A")
     prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
     t_wait = time.monotonic()
-    with _lock(acc):  # the rules are pulled under the host's one script-run lock: no script runs while they change
+    try:
+        lock = _lock(acc, rules.refresh)
+        rules_line = lock.__enter__()  # the rules are pulled before any script of this host runs again (or the pull is skipped)
+    except rules.RulesMissing as e:
+        odo = _odo_cost.pop(str(case.get("id") or ""), "")
+        return Outcome("failed", case_status="waiting_user", error="rules_missing", event=f"Phase A stopped. {e}"[:EVENT_MAX],
+                       script_lines=[odo] if odo else [])
+    with lock:
         prep = _prep_line(case, (t_build, t_wait), (t_wait, time.monotonic()))
-        try:
-            rules_line = rules.refresh()
-        except rules.RulesMissing as e:
-            odo = _odo_cost.pop(str(case.get("id") or ""), "")
-            return Outcome("failed", case_status="waiting_user", error="rules_missing", event=f"Phase A stopped. {e}"[:EVENT_MAX],
-                           script_lines=[odo] if odo else [])
         run = runner(batch, _plate(case), account=acc, test=not writes, done=bool(case.get("photos_done_at")),
                      manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "")
     # a test run makes no case: an id it read (the worklist, an old ids.txt) is never stored as this case's
@@ -453,14 +569,15 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
         return _no_account(case, "B")
     prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
     t_wait = time.monotonic()
-    with _lock(acc):  # the rules are pulled under the host's one script-run lock: no script runs while they change
+    try:
+        lock = _lock(acc, rules.refresh)
+        rules_line = lock.__enter__()  # the rules are pulled before any script of this host runs again (or the pull is skipped)
+    except rules.RulesMissing as e:
+        odo = _odo_cost.pop(str(case.get("id") or ""), "")
+        return Outcome("failed", case_status="waiting_user", error="rules_missing", event=f"Phase B stopped. {e}"[:EVENT_MAX],
+                       script_lines=[odo] if odo else [])
+    with lock:
         prep = _prep_line(case, (t_build, t_wait), (t_wait, time.monotonic()))
-        try:
-            rules_line = rules.refresh()
-        except rules.RulesMissing as e:
-            odo = _odo_cost.pop(str(case.get("id") or ""), "")
-            return Outcome("failed", case_status="waiting_user", error="rules_missing", event=f"Phase B stopped. {e}"[:EVENT_MAX],
-                           script_lines=[odo] if odo else [])
         run = runner(batch, _plate(case), planner=planner, account=acc, test=not writes,
                      manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "",
                      guard=getattr(driver, "guard", None) or (lambda: True))
