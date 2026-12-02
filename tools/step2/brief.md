@@ -14,6 +14,7 @@ Inputs per case <P> (B = <BATCH_DIR>):
 - Case data (impact, vehicle): B/data/<P>.json ; Merimen model text: B/meta.json
 - Catalogue: ~/mrm-bot/s2/cat_<P>.json  {"cat":[[value,label,checked]], "labs":[[labour label, checked]]}. value prefix NN@ = group (see playbook 07 group codes).
 - Draft plan from typesafe/step2_plan.py: ~/mrm-bot/s2/tick_<P>.json, ~/mrm-bot/s2/miss_<P>.json, ~/mrm-bot/s2/plan_<P>.log  — a DRAFT, often wrong (e.g. it matched a fog lamp photo to "Fog Lamp Finisher", gave the same Bumper Clips value twice, gave only one tailgate strut side, missed items). Fix it.
+- ⭐⭐ (plan #246, 2026-12-02) Manual-row PRICES are set by code (tools/step2/manual_prices.py, playbook 08 order) unless the run says MANUAL_PRICES=off: then write 0 as the price of every manual row and spend no time on prices; give the group, the name (the photo name), qty and comment. Door hinge comments are set by code too (HINGE_CMT_RULE): leave them out of "cmt". Only with MANUAL_PRICES=off price manual rows yourself:
 - Prices for manual rows: /Users/chunhee/Documents/VS Code/gacha-smm-playbook/mrm/tools/price-refs/*.tsv (Myvi 2017, Saga 2016, Vios 2016 — same brand/model first), then `python3 tools/price_lookup.py ref "<part name>" --model "<Merimen model text from meta.json>"` (run from the repo folder; it gives ONE price: same model -> same brand -> all models only if the brand has none). Note how many reference rows; flag < 5.
 
 Rules to apply that the draft often misses:

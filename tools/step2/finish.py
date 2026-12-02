@@ -15,7 +15,9 @@ HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.abspath(os.pat
 sys.path.insert(0, os.path.join(REPO, "tools", "batch"))
 from mrm import safe, par, ids, wait_login, H
 from checkall import CMT_RX
-from hinge_cmt import door_hinge_cmts
+from hinge_cmt import door_hinge_cmts, hinge_rule, rule_on as hinge_rule_on
+sys.path.insert(0, HERE)
+import manual_prices  # noqa: E402
 
 B = os.environ["BATCH_DIR"]; I = ids(os.path.join(B, "ids.txt")); plates = sys.argv[1:] or list(I)
 
@@ -63,10 +65,33 @@ def one(p):
             ax = "Front" if re.search(r"\bF(ro)?nt\b|Front", key) else "Rear" if re.search(r"\bRe?a?r\b|Rear|Tailgate|Boot", key) else None
             if ax: fix[key] = f"{ax} LH & {ax} RH"
     # 2026-12-02 (DCD4004 speed test 4): door hinge rows the plan left without "Upper LH & Lower LH"... (07, 08) -> fill them here
-    fix.update(door_hinge_cmts(R, cm))
+    hk, rec = set(), None
+    if hinge_rule_on():
+        # plan #246 E: the comment comes from the row's own bracket for the door's side, keyed by the FULL row text; what a person
+        # typed is kept (record in <batch>/manual_prices_<P>.json "hinge"); an unclear side is a stop, never a guess
+        st = manual_prices.load(B, p)
+        hfix, hstops, hlines, rec = hinge_rule(R, st.get("hinge"))
+        for l in hlines: print(f"{p} {l}", flush=True)
+        for s_ in hstops: print(f"HINGE STOP {p} {s_}", flush=True)
+        fix.update({"=" + k: v for k, v in hfix.items()}); hk = {"=" + k for k in hfix}   # "=" = full-text key in setcmt.mjs
+    else:
+        fix.update(door_hinge_cmts(R, cm))
     if fix:
         f = f"{H}/s2/autocmt_{p}.json"; json.dump(fix, open(f, "w"))
-        safe("setcmt.mjs", c, e, "session_base.txt", f); out.append("comments: " + json.dumps(fix))
+        o = safe("setcmt.mjs", c, e, "session_base.txt", f) or ""; out.append("comments: " + json.dumps(fix, ensure_ascii=False))
+        for k in re.findall(r"^NOT SET (.+)$", o, re.M):
+            k = k.strip()
+            print(f"{p} comment NOT SET {k}", flush=True)
+            if k in hk:
+                k = k[1:]
+                print(f"HINGE STOP {p} door hinge comment could not be written: {k}. Write it in Merimen, then press 完成 again", flush=True)
+                if rec is not None: rec.pop(f"catalogue|{re.sub(r'#[0-9]+$', '', k)}|", None)
+    if rec is not None:
+        st = manual_prices.load(B, p); st["hinge"] = rec; manual_prices.save(B, p, st)
+    if manual_prices.on() and os.environ.get("FINISH_FROM_APPLY") != "1" and manual_prices.load(B, p).get("rows"):
+        # plan #246 A: the next 完成 after a price stop (finish-only branch): settle every stopped manual price from the page
+        at = os.environ.get("DONE_PRESSED_AT")
+        manual_prices.settle(B, p, rows(c, e), pressed_at=float(at) if at else None, out=lambda l: print(l, flush=True))
     open(f"{H}/state/rows_{p}_now.json", "w").write(json.dumps(rows(c, e)))
     print(f"== {p}\n  " + ("\n  ".join(out) or "nothing to fix"), flush=True)
 

@@ -91,6 +91,7 @@ _STOP = [
     re.compile(r"photos still short|hand fix \(playbook"),
 ]
 # naming.py prints these without the plate (one case = one batch, so they are this case's): the photo list was not built
+_PRICE_STOP = re.compile(r"^(?:PRICE|HINGE) STOP (\S+) (.+)$")  # tools/step2/manual_prices.py, finish.py (plan #246)
 _SOFT_PHOTOS = re.compile(r"original photos not found|run `final` first")
 LOGGED_OUT = 75  # tools/batch/mrm.py wait_login under MRM_WORKER=1
 _NARR = re.compile(r"VERIFY:\s*(.*)")
@@ -341,7 +342,12 @@ def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool
         if line.startswith("== 7 narratives"):
             narr_step = True
         worklist = "not in the worklist" in line
-        if any(rx.search(line) for rx in _STOP) and (plate in line or line.startswith(("STOP", "Traceback"))) and not (test and worklist):
+        ps = _PRICE_STOP.match(line)
+        if ps and ps.group(1) == plate:
+            # plan #246 (manual price / door hinge comment a person must check): the case line shows the sentence, not the tag
+            if f"{plate}: {ps.group(2)}"[:400] not in run.stops:
+                run.stops.append(f"{plate}: {ps.group(2)}"[:400])
+        elif any(rx.search(line) for rx in _STOP) and (plate in line or line.startswith(("STOP", "Traceback"))) and not (test and worklist):
             run.stops.append(line[:400])  # TEST makes no case, so a new case is never in the worklist
         elif _ERR.search(line) and plate in line:
             run.stops.append(line[:400])

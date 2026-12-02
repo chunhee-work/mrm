@@ -37,3 +37,66 @@ def test_rows_that_say_upper_lower_or_already_have_a_comment_are_left_alone():
 def test_unclear_side_is_left_for_checkall():
     assert hc.door_hinge_cmts(_rows("Door Front Hinge"), []) == {}
     assert hc.door_hinge_cmts(_rows("Bonnet Hinge LH", "Tailgate Hinge"), []) == {}
+
+
+# ---- plan #246 E: hinge_rule (HINGE_CMT_RULE) -----------------------------------------------------------------------------------------
+def _full(full, cmt="", kind="catalogue"):
+    return [full[:45], "1", "100.00", "", full, kind, cmt]
+
+
+DCD = [_full("Door Front RH"), _full("Door Rear RH"),
+       _full("Door Front Hinge [RH Lower,LH Upper]"), _full("Door Front Hinge [RH Upper,LH Lower]"),
+       _full("Door Rear Hinge [RH Upper,LH Lower]"), _full("Door Rear Hinge [RH Lower,LH Upper]")]
+
+
+def test_dcd4004_rows_get_the_bracket_entry_for_their_side_in_any_page_order():
+    fix, stops, _, rec = hc.hinge_rule(DCD)
+    assert fix == {"Door Front Hinge [RH Lower,LH Upper]": "Lower RH", "Door Front Hinge [RH Upper,LH Lower]": "Upper RH",
+                   "Door Rear Hinge [RH Upper,LH Lower]": "Upper RH", "Door Rear Hinge [RH Lower,LH Upper]": "Lower RH"}
+    assert stops == [] and rec["catalogue|Door Front Hinge [RH Lower,LH Upper]|"] == {"written": ["Lower RH"], "count": 1}
+    assert hc.hinge_rule(list(reversed(DCD)))[0] == fix
+    assert all(len(k) > 30 for k in fix)  # keyed by the FULL text, not the 45-character cut
+
+
+def test_identical_pair_uses_the_count_rule_and_the_set_does_not_depend_on_order():
+    rows = [_full("Door Front LH"), _full("Door Front Hinge"), _full("Door Front Hinge")]
+    fix, _, lines, _ = hc.hinge_rule(rows)
+    assert sorted(fix.values()) == ["Lower LH", "Upper LH"] and any("count rule" in l for l in lines)
+    assert sorted(hc.hinge_rule(list(reversed(rows)))[0].values()) == sorted(fix.values())
+
+
+def test_single_row_and_odd_brackets_fall_back_to_the_count_rule():
+    assert hc.hinge_rule([_full("Door Front LH"), _full("Door Front Hinge LH")])[0] == {"Door Front Hinge LH": "Upper LH & Lower LH"}
+    fix, _, lines, _ = hc.hinge_rule([_full("Door Front RH"), _full("Door Front Hinge [RH Upper,RH Lower]")])
+    assert fix == {"Door Front Hinge [RH Upper,RH Lower]": "Upper RH & Lower RH"} and any("count rule" in l for l in lines)
+    assert hc.hinge_rule([_full("Door Front RH"), _full("Door Front Hinge [Upr. RH,Lwr. LH]")])[0] == {
+        "Door Front Hinge [Upr. RH,Lwr. LH]": "Upper RH"}
+
+
+def test_unknown_side_is_a_stop():
+    for rows in ([_full("Door Front Hinge [RH Upper,LH Lower]")],
+                 [_full("Door Front LH"), _full("Door Front RH"), _full("Door Front Hinge [RH Upper,LH Lower]")]):
+        fix, stops, lines, _ = hc.hinge_rule(rows)
+        assert fix == {} and len(stops) == 1 and any(l.startswith("HINGE SIDE UNKNOWN") for l in lines)
+
+
+def test_typed_comment_is_kept_and_no_record_keeps_the_page_comment():
+    rec = {"catalogue|Door Front Hinge [RH Lower,LH Upper]|": {"written": ["Lower RH"], "count": 1}}
+    rows = [_full("Door Front RH"), _full("Door Front Hinge [RH Lower,LH Upper]", "Lower RH (bent)")]
+    fix, _, lines, _ = hc.hinge_rule(rows, rec)
+    assert fix == {} and any("typed in Merimen" in l for l in lines)
+    fix2, _, lines2, _ = hc.hinge_rule([_full("Door Front RH"), _full("Door Front Hinge [RH Lower,LH Upper]", "Upper RH")])
+    assert fix2 == {} and any("no record" in l for l in lines2)
+
+
+def test_wrong_comment_we_wrote_and_duplicated_pair_are_overwritten():
+    rec = {"catalogue|Door Front Hinge [RH Lower,LH Upper]|": {"written": ["Lower RH"], "count": 1}}
+    # the page still shows what we wrote: nothing to do
+    assert hc.hinge_rule([_full("Door Front RH"), _full("Door Front Hinge [RH Lower,LH Upper]", "Lower RH")], rec)[0] == {}
+    rows = [_full("Door Front LH"), _full("Door Front Hinge", "Upper LH"), _full("Door Front Hinge", "Upper LH")]
+    fix, _, lines, _ = hc.hinge_rule(rows)
+    assert sorted(fix.values()) == ["Lower LH", "Upper LH"] and any('"Upper LH" ->' in l for l in lines)
+
+
+def test_switch():
+    assert hc.rule_on({}) and not hc.rule_on({"HINGE_CMT_RULE": "off"})
