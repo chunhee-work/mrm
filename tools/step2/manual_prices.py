@@ -343,6 +343,8 @@ def apply(plan, *, plate, batch, case_id, model, rows, photo_names=None, lookup=
         prev = (old.get("rows") or {}).get(k) if reuse else None
         if prev and prev.get("source") == "rows unread":
             prev = None  # a stop written only because the rows could not be read is never reused: price it again
+        if prev and not prev.get("written"):
+            prev = None  # a record without a value is no record
         fx = fixed(m[1], model)
         if stop_all and not prev and fx:
             res = {"price": fx[0], "qty": str(fx[1]) if fx[1] else (str(m[3]) if m[3] else None), "source": "fixed", "rows": 0, "twin": None, "twin_price": None, "stop": None, "note": None}
