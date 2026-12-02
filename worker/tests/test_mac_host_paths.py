@@ -50,3 +50,42 @@ def test_config_from_env_allows_users_worker_state_only_on_darwin(monkeypatch):
         assert False, "should have raised"
     except ValueError as e:
         assert "Linux path" in str(e)
+
+
+def test_started_falls_back_to_ps_lstart_on_darwin(monkeypatch):
+    """The mrm-bot Mac has no /proc (the real failure found there: reap_leftovers found 0 crashed scripts, always "" on darwin)."""
+    import subprocess as sp
+
+    from autopilot_worker import mac_run
+
+    monkeypatch.setattr(mac_run.sys, "platform", "darwin")
+    calls = []
+
+    def run(argv, **k):
+        calls.append(argv)
+
+        class R:
+            returncode = 0
+            stdout = "Tue Dec  2 12:00:00 2026\n"
+
+        return R()
+
+    monkeypatch.setattr(mac_run.subprocess, "run", run)
+    assert mac_run._started(4242) == "Tue Dec  2 12:00:00 2026"
+    assert calls == [["ps", "-o", "lstart=", "-p", "4242"]]
+
+    def run_gone(argv, **k):
+        class R:
+            returncode = 1
+            stdout = ""
+
+        return R()
+
+    monkeypatch.setattr(mac_run.subprocess, "run", run_gone)
+    assert mac_run._started(4242) == ""
+
+    def run_raises(argv, **k):
+        raise sp.TimeoutExpired(argv, 5)
+
+    monkeypatch.setattr(mac_run.subprocess, "run", run_raises)
+    assert mac_run._started(4242) == ""

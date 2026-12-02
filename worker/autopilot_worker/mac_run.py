@@ -209,8 +209,16 @@ def _running_file(owner: int | None = None) -> str:
 
 
 def _started(pid: int) -> str:
-    """The process's start time in clock ticks since boot (/proc/<pid>/stat field 22): with the pid it names one process, so a
-    pid reused after a reboot or by another program is never taken for ours. "" when unknown."""
+    """The process's start time, fixed as long as it runs: with the pid it names one process, so a pid reused after a reboot or
+    by another program is never taken for ours. "" when unknown. Linux: /proc/<pid>/stat field 22 (clock ticks since boot).
+    macOS (2026-12-02, the mrm-bot Mac: no /proc) falls back to `ps`'s own start-time column, same purpose."""
+    if sys.platform == "darwin":
+        try:
+            out = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+        line = out.stdout.strip()
+        return line if out.returncode == 0 and line else ""
     try:
         with open(f"/proc/{pid}/stat") as f:
             return f.read().rsplit(")", 1)[1].split()[19]
