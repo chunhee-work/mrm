@@ -140,7 +140,7 @@ sudo systemctl enable --now autopilot-worker
 
 Phase A / B 在写入 Merimen 之前先做演练。`MERIMEN_WRITES` 和 `WORKER_SUBMIT` 都不是 `on` 时，不会提交。CI 不登录 Merimen。
 
-`WORKER_LOGIN_ONLY=on`（2026-12-02，换机测登录用）：只做心跳、Merimen 登录检查/自动重登、回收过期租约、清理，**从不领任何 job、也不给真实案子排新的步骤**。关掉 `MERIMEN_WRITES`/`WORKER_SUBMIT` 也挡不住领到真案子（领 job 和写入是两个独立开关），所以在一台新机器上第一次确认自动登录能不能走通，要用这个开关，不要只靠关写入。
+`WORKER_LOGIN_ONLY=on`（2026-12-02，换机测登录用）：只做心跳、Merimen 登录检查/自动重登、回收过期租约、清理，**从不领任何 job、也不给真实案子排新的步骤**。关掉 `MERIMEN_WRITES`/`WORKER_SUBMIT` 也挡不住领到真案子（领 job 和写入是两个独立开关），所以在一台新机器上第一次确认自动登录能不能走通，要用这个开关，不要只靠关写入。正常情况下登录/重登只在有 Merimen job（phase_a / phase_b）等着时才会试（`_relogin_wanted`，不然白登录一次也没用）；这个开关开着时跳过这条「有 job 才登录」的检查（别的保护，如推送出去的等待、cooldown，都还在），不然一台刚换过来、还没有真实案子的新机器会一直卡在 `relogin_no_job`，永远测不到登录。
 
 ## 建案子（Phase A 第 1 步，计划 issue #113）
 
