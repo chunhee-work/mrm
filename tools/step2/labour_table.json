@@ -1,0 +1,582 @@
+{
+ "version": 1,
+ "note": "Plan #246 B. Playbook 07 'Labour N / R' as rules (see labour_table.py for the format). A new owner rule goes here (CLAUDE.md 'When the user corrects something', step 3). Written and tuned on the dev split only.",
+ "rules": [
+  {
+   "id": "panel-replaced",
+   "when": {
+    "area": "any",
+    "part": "^(?!Bumper (Front|Rear) (Cover|Bracket)|Tailgate Hinge|Spoiler Rear$)."
+   },
+   "sides": "trigger",
+   "N": [
+    {
+     "label": "{part}",
+     "needs_part": null,
+     "rr": false
+    }
+   ],
+   "R": [],
+   "keep": false,
+   "src": "playbook 07: LEFT box N = New: the panel replaced. A replaced part whose own name is a labour label is ticked N"
+  },
+  {
+   "id": "bumper-rear",
+   "when": {
+    "area": "any",
+    "part": "^(Bumper Rear|Rear Bumper)( Cover| Assembly| Assy)?( LH| RH)?$"
+   },
+   "sides": "none",
+   "N": [
+    {
+     "label": "Bumper Rear|Bumper Rear Cover",
+     "needs_part": null,
+     "rr": false
+    },
+    {
+     "label": "Bumper Rear R&R",
+     "needs_part": null,
+     "rr": true
+    }
+   ],
+   "R": [],
+   "keep": false,
+   "src": "playbook 07 REAR hit N: Bumper Rear + Bumper Rear R&R"
+  },
+  {
+   "id": "bumper-front",
+   "when": {
+    "area": "any",
+    "part": "^(Bumper Front|Front Bumper)( Cover| Assembly| Assy)?( LH| RH)?$"
+   },
+   "sides": "none",
+   "N": [
+    {
+     "label": "Bumper Front|Bumper Front Cover",
+     "needs_part": null,
+     "rr": false
+    },
+    {
+     "label": "Bumper Front R&R",
+     "needs_part": null,
+     "rr": true
+    }
+   ],
+   "R": [],
+   "keep": false,
+   "src": "playbook 07 FRONT hit N: Bumper Front + Bumper Front R&R"
+  },
+  {
+   "id": "rear-lamp",
+   "when": {
+    "area": "any",
+    "part": "^(Lamp Assembly Rear|Rear Combination Lamp|Rear Lamp( Outer| Body| Assembly| Assy)?|Lamp Rear|Tail ?Lamp)( LH| RH)?$"
+   },
+   "sides": "trigger",
+   "N": [
+    {
+     "label": "Lamp Assembly Rear {side} (tts)",
+     "needs_part": null,
+     "rr": false
+    }
+   ],
+   "R": [],
+   "keep": false,
+   "src": "playbook 07: rear lamps replaced -> Lamp Assembly Rear LH/RH (tts) N, only the side with a lamp"
+  },
+  {
+   "id": "rear-floor",
+   "when": {
+    "area": "any",
+    "part": "^(Boot Floor( Panel| Pan)?|Rear Floor( Pan)?|Rear Panel( Assembly| Outer)?|Chassis Member Rear.*)$"
+   },
+   "sides": "none",
+   "N": [
+    {
+     "label": "Fuel Tank R&R",
+     "needs_part": null,
+     "rr": true
+    },
+    {
+     "label": "Suspension Rear R&R",
+     "needs_part": null,
+     "rr": true
+    }
+   ],
+   "R": [],
+   "keep": false,
+   "src": "playbook 07 REAR hit: Fuel Tank R&R + Suspension Rear R&R whenever Boot Floor / Rear Panel / Rear Chassis Member is replaced"
+  },
+  {
+   "id": "boot-floor",
+   "when": {
+    "area": "any",
+    "part": "^(Boot Floor( Panel| Pan)?|Rear Floor( Pan)?)$"
+   },
+   "sides": "none",
+   "N": [
+    {
+     "label": "Boot Floor",
+     "needs_part": null,
+     "rr": false
+    }
+   ],
+   "R": [],
+   "keep": false,
+   "src": "playbook 07 REAR hit N: Boot Floor"
+  },
+  {
+   "id": "rear-panel",
+   "when": {
+    "area": "any",
+    "part": "^Rear Panel( Assembly| Outer)?$"
+   },
+   "sides": "both",
+   "N": [
+    {
+     "label": "Rear Panel Assembly|Rear Panel|Rear Panel Outer",
+     "needs_part": null,
+     "rr": false
+    }
+   ],
+   "R": [
+    "Rear Lamp Panel {side}",
+    "Rear Lamp Panel Inner {side}",
+    "Chassis Member Rear Section Rear {side}",
+    "Rear Panel Reinforcement {side}"
+   ],
+   "keep": false,
+   "src": "playbook 07 REAR hit: Rear Panel (Assembly) N; R Rear Lamp Panel / Inner LH + RH, Chassis Member Rear Section Rear LH + RH, Rear Panel Reinforcement"
+  },
+  {
+   "id": "boot-lid",
+   "when": {
+    "area": "any",
+    "part": "^(Boot Lid|Trunk Lid)$"
+   },
+   "sides": "none",
+   "N": [
+    {
+     "label": "Boot Lid",
+     "needs_part": null,
+     "rr": false
+    }
+   ],
+   "R": [],
+   "keep": false,
+   "src": "playbook 07 REAR hit N: Boot Lid"
+  },
+  {
+   "id": "tailgate",
+   "when": {
+    "area": "any",
+    "part": "^(Tailgate|Door Back)( Assembly| Panel| Outer)?$"
+   },
+   "sides": "none",
+   "N": [
+    {
+     "label": "Tailgate|Door Back",
+     "needs_part": null,
+     "rr": false
+    }
+   ],
+   "R": [
+    "Windscreen Rear"
+   ],
+   "keep": false,
+   "src": "playbook 07: Door Back = Boot Lid & Tailgate N; Tailgate in the photos -> N Tailgate R&R (NDG4731); tailgate cars R Windscreen Rear"
+  },
+  {
+   "id": "quarter-panel",
+   "when": {
+    "area": "any",
+    "part": "^(Quarter Panel|Bodyside|Rear Fender)( Outer| Assembly)?( LH| RH)?$"
+   },
+   "sides": "trigger",
+   "N": [
+    {
+     "label": "Quarter Panel {side}|Quarter Panel Outer {side}",
+     "needs_part": null,
+     "rr": false
+    }
+   ],
+   "R": [
+    "Quarter Panel Inner {side}",
+    "Quarter Panel Inner Reinforcement Upper {side}",
+    "Quarter Panel Inner Reinforcement Lower {side}",
+    "Quarter Panel (B) {side}",
+    "Rear Lamp Panel {side}",
+    "Rear Lamp Panel Inner {side}",
+    "Chassis Member Rear Section Rear {side}"
+   ],
+   "keep": false,
+   "src": "playbook 07 REAR hit: Quarter Panel N on hit sides; R Quarter Panel Inner / Inner Reinforcement Upper + Lower / (B) / Extension; batch 3: every replaced panel -> R its inner reinforcements on the same side"
+  },
+  {
+   "id": "rear-lamp-panel",
+   "when": {
+    "area": "any",
+    "part": "^Rear Lamp Panel( Outer)?( LH| RH)?$"
+   },
+   "sides": "both",
+   "N": [
+    {
+     "label": "Rear Lamp Panel {side}",
+     "needs_part": null,
+     "rr": false
+    }
+   ],
+   "R": [
+    "Rear Lamp Panel Inner {side}"
+   ],
+   "keep": false,
+   "src": "playbook 07 REAR hit N: Rear Lamp Panel; R Rear Lamp Panel Inner"
+  },
+  {
+   "id": "rear-hit-inner",
+   "when": {
+    "area": "any",
+    "part": "^(Boot Floor( Panel)?|Rear Panel( Assembly| Outer)?|Rear Bumper Reinforcement|Bumper Rear Reinforcement( Panel)?)$"
+   },
+   "sides": "both",
+   "N": [],
+   "R": [
+    "Chassis Member Rear Section Rear {side}",
+    "Rear Lamp Panel {side}",
+    "Rear Lamp Panel Inner {side}",
+    "Quarter Panel Inner {side}"
+   ],
+   "keep": false,
+   "src": "playbook 07 REAR hit R: Chassis Member Rear Section Rear LH + RH, Rear Lamp Panel (LH+RH), Rear Lamp Panel Inner LH + RH; sinar batch 2: inner structure behind every replaced outer panel on BOTH sides"
+  },
+  {
+   "id": "bonnet",
+   "when": {
+    "area": "any",
+    "part": "^(Bonnet|Hood)( Assembly| Panel)?$"
+   },
+   "sides": "none",
+   "N": [
+    {
+     "label": "Bonnet",
+     "needs_part": null,
+     "rr": false
+    }
+   ],
+   "R": [],
+   "keep": false,
+   "src": "playbook 07 FRONT hit N: Bonnet (only if the bonnet is replaced)"
+  },
+  {
+   "id": "front-hit",
+   "when": {
+    "area": "any",
+    "part": "^(Front Panel( Assembly| Upper)?|Radiator Support|Crossmember Front|Bumper Front Reinforcement( Panel)?|Bumper Reinforcement Front|Front Bumper Reinforcement|Radiator( Assembly)?|Air Conditioning Condenser)$"
+   },
+   "sides": "both",
+   "N": [
+    {
+     "label": "Engine and Suspension R&R",
+     "needs_part": null,
+     "rr": true
+    }
+   ],
+   "R": [
+    "Chassis Member Front {side} Front Section",
+    "Chassis Member Front Closing Section {side}|Chassis Member Front Closing {side}|Chassis Member Front End Closing {side}",
+    "Fender Front Inner Section {side}",
+    "Fender Front Inner Reinforcement {side}",
+    "Chassis Member Front & Inner Fender {side}",
+    "Fender Front Inner Upper {side}",
+    "Fender Front Inner Reinforcement Section {side}"
+   ],
+   "keep": false,
+   "src": "playbook 07 FRONT hit: N Engine and Suspension R&R; R Chassis Member Front LH + RH Front Section, End Closing LH + RH, Chassis Member Front & Inner Fender, Fender Front Inner (+ Reinforcement / Section / Upper) both sides; Front Panel replaced -> R both sides"
+  },
+  {
+   "id": "front-panel",
+   "when": {
+    "area": "any",
+    "part": "^Front Panel( Assembly| Upper)?$"
+   },
+   "sides": "none",
+   "N": [
+    {
+     "label": "Front Panel Upper|Front Panel Assembly|Front Panel",
+     "needs_part": null,
+     "rr": false
+    }
+   ],
+   "R": [],
+   "keep": false,
+   "src": "playbook 07 FRONT hit N: Front Panel (Assembly/Upper)"
+  },
+  {
+   "id": "front-reinf",
+   "when": {
+    "area": "any",
+    "part": "^(Bumper Front Reinforcement|Bumper Reinforcement Front|Front Bumper Reinforcement)( Panel)?$"
+   },
+   "sides": "none",
+   "N": [
+    {
+     "label": "Bumper Front Reinforcement Panel",
+     "needs_part": null,
+     "rr": false
+    }
+   ],
+   "R": [],
+   "keep": false,
+   "src": "playbook 07 FRONT hit N: Bumper Front Reinforcement Panel"
+  },
+  {
+   "id": "crossmember-front",
+   "when": {
+    "area": "any",
+    "part": "^Crossmember Front"
+   },
+   "sides": "none",
+   "N": [
+    {
+     "label": "Crossmember Front",
+     "needs_part": null,
+     "rr": false
+    }
+   ],
+   "R": [],
+   "keep": false,
+   "src": "playbook 07 FRONT hit N: Crossmember Front"
+  },
+  {
+   "id": "fender-front",
+   "when": {
+    "area": "any",
+    "part": "^(Fender Front|Front Fender)( Panel| Assembly)?( LH| RH)?$"
+   },
+   "sides": "trigger",
+   "N": [
+    {
+     "label": "Fender Front {side}",
+     "needs_part": null,
+     "rr": false
+    }
+   ],
+   "R": [
+    "Fender Front Inner Upper {side}",
+    "Fender Front Inner Reinforcement {side}"
+   ],
+   "keep": false,
+   "src": "playbook 07: Fender Front (hit side) N; Fender Front replaced -> R Fender Front Inner Upper (same side); batch 3 inner reinforcements"
+  },
+  {
+   "id": "headlamp",
+   "when": {
+    "area": "any",
+    "part": "^Head ?lamp( Assembly| Assy| Unit)?( LH| RH)?$"
+   },
+   "sides": "trigger",
+   "N": [
+    {
+     "label": "Headlamp Assembly {side} (tts)",
+     "needs_part": null,
+     "rr": false
+    },
+    {
+     "label": "Headlamp Assembly {other} (tts)|Headlamp {other} R&R",
+     "needs_part": null,
+     "rr": true
+    }
+   ],
+   "R": [],
+   "keep": false,
+   "src": "playbook 07 FRONT hit N: Headlamp Assembly (tts); one headlamp replaced -> the other side's Headlamp R&R; R Headlamp Panel"
+  },
+  {
+   "id": "chassis-front",
+   "when": {
+    "area": "any",
+    "part": "^(Chassis Member Front( Assembly)?|Front Chassis Member)( LH| RH)?$"
+   },
+   "sides": "trigger",
+   "N": [
+    {
+     "label": "Chassis Member Front {side}",
+     "needs_part": null,
+     "rr": false
+    }
+   ],
+   "R": [],
+   "keep": false,
+   "src": "playbook 07 FRONT hit N: Chassis Member Front (if replaced)"
+  },
+  {
+   "id": "door-front",
+   "when": {
+    "area": "any",
+    "part": "^Door Front( Panel| Shell| Assembly)?( LH| RH)?$"
+   },
+   "sides": "trigger",
+   "N": [
+    {
+     "label": "Door Front {side}",
+     "needs_part": null,
+     "rr": false
+    }
+   ],
+   "R": [
+    "Door Glass Front Window {side} (tts)|Door Glass Front Window {side}",
+    "Door Mirror {side} (tts)",
+    "Door Front Weatherstrip Retainer Panel {side}",
+    "Doorskin Front {side}"
+   ],
+   "keep": false,
+   "src": "playbook 07 SIDE hit: replaced Door Front N; every replaced door -> R its glass; front door -> R Door Mirror (tts)"
+  },
+  {
+   "id": "door-rear",
+   "when": {
+    "area": "any",
+    "part": "^Door Rear( Panel| Shell| Assembly)?( LH| RH)?$"
+   },
+   "sides": "trigger",
+   "N": [
+    {
+     "label": "Door Rear {side}",
+     "needs_part": null,
+     "rr": false
+    }
+   ],
+   "R": [
+    "Door Glass Rear Window {side} (tts)|Door Glass Rear Window {side}",
+    "Doorskin Rear {side}"
+   ],
+   "keep": false,
+   "src": "playbook 07: every replaced door -> R its glass: Door Glass Rear Window + Door Glass Quarter Rear (rear door) (Door Glass Quarter Rear left out: dev 1 of 30 estimates had it; a known difference, listed in the PR)"
+  },
+  {
+   "id": "door-mirror",
+   "when": {
+    "area": "any",
+    "part": "^(Door Mirror|Mirror Outer|Outer Mirror)( Assembly)?( LH| RH)?$"
+   },
+   "sides": "trigger",
+   "N": [
+    {
+     "label": "Door Mirror {side} (tts)",
+     "needs_part": null,
+     "rr": false
+    }
+   ],
+   "R": [],
+   "keep": false,
+   "src": "playbook 07: N Door Mirror only when the mirror itself is damaged"
+  },
+  {
+   "id": "runningboard",
+   "when": {
+    "area": "any",
+    "part": "^(Runningboard Panel|Rocker Panel|Side Sill)( Outer)?( LH| RH)?$"
+   },
+   "sides": "trigger",
+   "N": [
+    {
+     "label": "Runningboard Panel {side}",
+     "needs_part": null,
+     "rr": false
+    }
+   ],
+   "R": [
+    "Runningboard Panel Section {side}"
+   ],
+   "keep": false,
+   "src": "playbook 07 SIDE hit: Runningboard Panel N if replaced; R Runningboard Panel Section"
+  },
+  {
+   "id": "wheel-arch",
+   "when": {
+    "area": "any",
+    "part": "^Wheel Ar(c|ch) (Finisher|Moulding)"
+   },
+   "sides": "trigger",
+   "N": [
+    {
+     "label": "Wheel Arch Extension {side}",
+     "needs_part": null,
+     "rr": false
+    }
+   ],
+   "R": [],
+   "keep": false,
+   "src": "playbook 07 batch 3: wheel arc finisher replaced -> N its Wheel Arch Extension (WVH6628)"
+  },
+  {
+   "id": "rooflining",
+   "when": {
+    "area": "any",
+    "part": "^(Centre Pillar|Center Pillar|Quarter Panel Inner|Roof Panel|Roof Side Rail)"
+   },
+   "sides": "none",
+   "N": [
+    {
+     "label": "Rooflining R&R",
+     "needs_part": null,
+     "rr": true
+    }
+   ],
+   "R": [],
+   "keep": false,
+   "src": "playbook 07 R&R jobs: Rooflining R&R (pillar / quarter inner / roof work needs the headliner off)"
+  },
+  {
+   "id": "dashboard",
+   "when": {
+    "area": "any",
+    "part": "^(Front Pillar|A Pillar|Suspension Top Mount Front|Strut Tower|Front Panel Upper)"
+   },
+   "sides": "none",
+   "N": [
+    {
+     "label": "Dashboard Panel R&R",
+     "needs_part": null,
+     "rr": true
+    }
+   ],
+   "R": [],
+   "keep": false,
+   "src": "playbook 07 R&R jobs: Dashboard Panel R&R (front pillar / strut tower / front panel upper work)"
+  },
+  {
+   "id": "quarter-glass",
+   "when": {
+    "area": "any",
+    "part": "^(Quarter Panel|Bodyside|Rear Fender)( Outer| Assembly)?( LH| RH)?$",
+    "with": "^(Tailgate|Door Back)\\b"
+   },
+   "sides": "trigger",
+   "N": [],
+   "R": [
+    "Quarter Glass Rear {side} (tts)"
+   ],
+   "keep": false,
+   "src": "playbook 07 REAR hit: tailgate cars also Windscreen Rear + Quarter Glass Rear (tts)"
+  },
+  {
+   "id": "chassis-rear",
+   "when": {
+    "area": "any",
+    "part": "^(Chassis Member Rear( Assembly)?|Rear Chassis Member)( LH| RH)?$"
+   },
+   "sides": "trigger",
+   "N": [
+    {
+     "label": "Chassis Member Rear {side}",
+     "needs_part": null,
+     "rr": false
+    }
+   ],
+   "R": [],
+   "keep": false,
+   "src": "playbook 07: N = the panel replaced (rear chassis member)"
+  }
+ ]
+}

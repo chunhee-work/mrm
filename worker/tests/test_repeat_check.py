@@ -54,3 +54,12 @@ def test_snapshot_from_before_the_change_exits_2(tmp_path):
     with pytest.raises(SystemExit) as e:
         rc.main([b, "TST9", "--plans", *_plans(tmp_path, "1")])
     assert e.value.code == 2
+
+
+def test_labour_compare_same_on_run_one_cp_and_notes_own_cp():
+    import repeat_check as rc
+    cat = {"cat": [["70@1", "LT1 [All] Boot Floor (1)", 0], ["70@2", "LT2 [All] Quarter Panel LH (2)", 0]],
+           "labs": [["Boot Floor", 0], ["Fuel Tank R&R", 0], ["Suspension Rear R&R", 0], ["Quarter Panel LH", 0]]}
+    lines = []
+    assert rc.labour_compare([{"CP": ["70@1"]}, {"CP": ["70@1", "70@2"]}], cat, out=lines.append) == 0
+    assert lines[0].startswith("SAME") and any(l.startswith("note: labour with run 2") for l in lines)

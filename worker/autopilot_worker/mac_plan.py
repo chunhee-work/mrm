@@ -51,8 +51,12 @@ def prompt(batch: str, plate: str, out: str | None = None, *, head_start: bool =
            if head_start else "The user has pressed 完成: B/report/final_{p}.json holds the user's final names").format(p=plate)
     mp = "MANUAL_PRICES=off: price the manual rows yourself" if os.environ.get("MANUAL_PRICES", "on").lower() in ("off", "0", "no") \
         else "MANUAL_PRICES=on: write 0 as every manual row's price (the code prices them)"
+    lt = ("LABOUR_TABLE=on: do not write N or R; the labour table decides (playbook 07). Write only labour_extra / labour_drop "
+          "([{\"label\", \"box\", \"photos\": [n...], \"why\"}], drop without box), each with photo numbers and why"
+          if os.environ.get("LABOUR_TABLE", "off").lower() in ("on", "1", "true", "yes")
+          else "LABOUR_TABLE=off: write N and R yourself (playbook 07)")
     return (
-        f"{brief}\n\n---\n{mp}.\nCase: {plate}. B = {batch}. {who} "
+        f"{brief}\n\n---\n{mp}.\n{lt}.\nCase: {plate}. B = {batch}. {who} "
         f"and B/report/extras_{plate}.json the parts added with Space. Plan this case IN FULL (not REVISE: there is no earlier "
         f"final plan on this host) and write {out or plan_path(plate)} in the format apply_plan.py reads "
         f"(CP, N, R, CM, manual, qty, cmt, delete, after, flags, coverage); write no other final_plan file. Then reply with one line: the number of parts, labour "
