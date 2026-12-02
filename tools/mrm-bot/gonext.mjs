@@ -12,7 +12,13 @@ for(let i=0;i<3;i++){
   const a=await page.evaluate(()=>{const t=[...document.querySelectorAll('input,button,a,td,span')].find(e=>/^Apply & Submit$/.test((e.value||e.textContent||'').trim())&&e.offsetParent!==null);if(t){t.click();return 1}return 0});
   if(!a)break;
   await pollUntilNavigated(page,prevUrl,{timeout:6000});
+  // Apply & Submit is where Merimen assigns catalogue reference prices to the
+  // selected parts; a trailing AJAX price-lookup can still be in flight after
+  // the page itself reports readyState===complete, so give the network a
+  // chance to go idle before the next click/read.
+  await page.waitForLoadState('networkidle',{timeout:2000}).catch(()=>{});
 }
 // settle: give the final page's own JS a moment after navigation/readyState before we read its URL for logging
 await pollUntil(page,()=>document.readyState==='complete',{timeout:5000,settle:300});
+await page.waitForLoadState('networkidle',{timeout:2000}).catch(()=>{});
 console.log('at',(page.url().match(/fuseaction=([a-z_]+)/)||[])[1]);await page.close();await b.close();
