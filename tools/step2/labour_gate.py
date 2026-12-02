@@ -41,7 +41,7 @@ def cases(data=None):
         s = "dev" if k in dev else "holdout" if k in hold else None
         if s:
             out[s].append({"key": k, "model": model_key(x.get("model")), "cp": [lt.base(p) for p in (x.get("partRows") or x.get("parts") or [])],
-                           "truth": {("N", lt.norm(l)) for l in x["N"]} | {("R", lt.norm(l)) for l in x["R"] if lt.norm(l) not in x["N"]}})
+                           "truth": {("N", lt.norm(l)) for l in x["N"]} | {("R", lt.norm(l)) for l in x["R"] if lt.norm(l) not in {lt.norm(n) for n in x["N"]}}})
     for s in out:
         out[s].sort(key=lambda c: c["key"])
     allc = [(h(x["cid"]), model_key(x.get("model")), {lt.norm(l) for l in x["N"] + x["R"]}) for x in data]

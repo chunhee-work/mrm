@@ -157,7 +157,8 @@ def plan_labour(P, cat, *, plate, table=None, out=print):
     L = {norm(l).lower(): norm(l) for l in labs}
     rules = table["rules"] if isinstance(table, dict) else table
     keep = {k.split("|", 1)[1] for k, ids in res["why"].items() if any(r["id"] in ids and r.get("keep") for r in rules)}
-    for e in P.get("labour_extra") or []:
+    lst = lambda k: P.get(k) if isinstance(P.get(k), list) else []  # noqa: E731  anything else from the agent is ignored
+    for e in lst("labour_extra"):
         if not isinstance(e, dict):
             out(f"LABOUR {plate} extra ignored (not an entry): {e}")
             continue
@@ -169,7 +170,7 @@ def plan_labour(P, cat, *, plate, table=None, out=print):
         (N if box == "N" else R).append(l)
         out(f"LABOUR EXTRA {plate} {l}: {e['why']} (photo {', '.join(_photos(e))})")
         notes.append(f"labour added: {l} ({e['why']})")
-    for e in P.get("labour_drop") or []:
+    for e in lst("labour_drop"):
         if not isinstance(e, dict) or not _photos(e) or not e.get("why"):
             out(f"LABOUR {plate} drop ignored (needs photo numbers and why): {e}")
             continue

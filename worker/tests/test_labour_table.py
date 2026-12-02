@@ -134,8 +134,11 @@ def test_gate_runs_offline_and_reports_both_sets(capsys):
 
 def test_bad_agent_entries_never_stop_the_case():
     lines = []
-    P = {"CP": ["70@1"], "labour_extra": ["Boot Floor", {"label": "Boot Floor", "box": "N", "photos": 4, "why": "x"}],
+    P = {"CP": ["70@1"], "labour_drop2": 5, "labour_extra": ["Boot Floor", {"label": "Boot Floor", "box": "N", "photos": 4, "why": "x"}],
          "labour_drop": ["x", {"label": "Rear Panel", "photos": [1], "why": "y"}, {"label": "quarter panel inner lh", "photos": [2], "why": "z"}]}
     lt.plan_labour(P, CAT, plate="TST1", table=TT, out=lines.append)
     assert P["N"] == ["Quarter Panel LH"] and P["R"] == []
     assert any("not in the labour list: Rear Panel" in l for l in lines) and any(l.startswith("LABOUR DROP TST1 Quarter Panel Inner LH") for l in lines)
+    P2 = {"CP": ["70@1"], "labour_extra": True, "labour_drop": 5}
+    lt.plan_labour(P2, CAT, plate="TST1", table=TT, out=lambda l: None)
+    assert P2["N"] == ["Quarter Panel LH"]
