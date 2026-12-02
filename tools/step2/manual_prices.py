@@ -314,9 +314,10 @@ def test_na(case_id, env=None):
 
 
 def apply(plan, *, plate, batch, case_id, model, rows, photo_names=None, lookup=None, lists=None, brand=None, env=None,
-          now=time.time, out=print, root=REPO):
+          now=time.time, out=print, root=REPO, stop_all=None):
     """Set the price (and FIXED qty) of every plan manual row in place, write the batch file, print one line per row.
-    Returns the stop sentences (one per row that needs a person)."""
+    Returns the stop sentences (one per row that needs a person). `stop_all` (a reason): every row is written 0.00 and recorded
+    as a stop with that reason (apply_plan.py when the estimate rows could not be read), so the next 完成 settles it."""
     manual = plan.get("manual") or []
     if not manual:
         return []
@@ -340,7 +341,10 @@ def apply(plan, *, plate, batch, case_id, model, rows, photo_names=None, lookup=
         k = key("manual", m[1], m[0])
         agent = money(m[2])
         prev = (old.get("rows") or {}).get(k) if reuse else None
-        if prev and prev.get("written") and norm(m[1]) not in nop:
+        if stop_all:
+            res = {"price": "0.00", "qty": str(m[3]) if m[3] else None, "source": "none", "rows": 0, "twin": None, "twin_price": None,
+                   "stop": stop_all, "note": None}
+        elif prev and prev.get("written") and norm(m[1]) not in nop:
             res = {"price": prev["written"], "qty": prev.get("qty") or (str(m[3]) if m[3] else None), "source": prev.get("source"),
                    "rows": prev.get("rows", 0), "twin": prev.get("twin"), "twin_price": prev.get("twin_price"), "stop": prev.get("stop"),
                    "note": "recorded value reused"}

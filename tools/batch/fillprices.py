@@ -45,6 +45,9 @@ def plan(p, cat, rows, R, model="", twins=None):
     """twins (plan #246 A): {catalogue row full name: value} recorded by manual_prices.py for an N/A catalogue twin of a manual copy
     row; that row gets exactly that value (never its own lookup), so the two rows cannot differ."""
     out = {}; twins = twins or {}
+    # setprices.mjs writes a key into EVERY unpriced row of that text: a catalogue row whose text is also a manual row's text gets
+    # only the recorded twin value, never its own lookup (that would fill a stopped 0.00 manual row behind the code's back)
+    mtext = {str(x[4]).lower() for x in rows if len(x) > 5 and x[5] == "manual" and x[4]} if manual_prices.on() else set()
     priced = {base(x[0]): x[2] for x in rows if x[2] not in ("", "N/A", "0.00")}
     pn = {l: (re.search(r"\(([^)]+)\)\s*$", l) or [None, None])[1] for _, l, _ in cat}
     for x in rows:
@@ -56,10 +59,12 @@ def plan(p, cat, rows, R, model="", twins=None):
         full = re.sub(r"\s+", " ", str(x[4])).strip() if len(x) > 4 and x[4] else name
         key = full  # setprices.mjs matches the whole description; the 45-character cut never matches a longer name
         fx = manual_prices.fixed(b, model)
-        if fx:
+        if fx:  # the same fixed value a manual copy row gets from the code: safe to write into both
             out[key] = (fx[0], "rule", 99)
         elif full in twins or name in twins:
             out[key] = (twins.get(full) or twins[name], "same value as its manual copy row (plan #246)", 99)
+        elif key.lower() in mtext:
+            continue
         else:
             if side in priced:
                 out[key] = (priced[side].replace(",", ""), "other side in this case", 99); continue

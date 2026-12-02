@@ -265,3 +265,25 @@ def test_fillprices_leaves_stopped_manual_rows_and_keys_by_the_full_name():
             ["Door Striker RH", "1", "50.00", "", "Door Striker RH", "manual", ""]]
     out = fp.plan("TST1", [], rows, [], MYVI, {long: "120.00"})
     assert out == {long: ("120.00", "same value as its manual copy row (plan #246)", 99)}
+
+
+def test_no_page_rows_records_every_manual_row_as_a_stop(tmp_path):
+    plan = {"manual": [["130", "Door Striker", "50.00", "1", ""]]}
+    lines = []
+    stops = mp.apply(plan, plate="TST1", batch=str(tmp_path), case_id="1", model=MYVI, rows=[], out=lines.append,
+                     stop_all="the estimate rows could not be read, so no price was set")
+    assert plan["manual"][0][2] == "0.00" and len(stops) == 1 and any(l.startswith("PRICE STOP TST1 Door Striker") for l in lines)
+    ent = mp.load(str(tmp_path), "TST1")["rows"]["manual|Door Striker|130"]
+    assert ent["stop"] and ent["written"] == "0.00"
+    assert mp.settle(str(tmp_path), "TST1", [_row("Door Striker", "0.00", "manual")], out=lambda l: None) == ["manual|Door Striker|130"]
+
+
+def test_fillprices_never_fills_a_catalogue_row_sharing_a_stopped_manual_rows_text():
+    spec = importlib.util.spec_from_file_location("fillprices", ROOT / "tools" / "batch" / "fillprices.py")
+    sys.path.insert(0, str(ROOT / "tools" / "batch"))
+    fp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fp)
+    rows = [["Door Striker", "1", "N/A", "", "Door Striker", "catalogue", ""], ["Door Striker", "1", "0.00", "", "Door Striker", "manual", ""],
+            ["Bumper Clips", "15", "N/A", "", "Bumper Clips", "catalogue", ""], ["Bumper Clips", "15", "0.00", "", "Bumper Clips", "manual", ""]]
+    out = fp.plan("TST1", [], rows, [], MYVI, {})
+    assert "Door Striker" not in out and out["Bumper Clips"][0] == "10.00"

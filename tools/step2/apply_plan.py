@@ -73,12 +73,9 @@ def one(p):
         except (OSError,ValueError): model=''
         pn=side_guard.names_for(B,p,H)
         known=None if pn is None else {manual_prices.base(n).lower() for n in pn}|{manual_prices.base(side_guard.label(l)).lower() for _,l,_ in (C.get('cat') or [])}
-        R0=_rows(c,e)
-        if R0: manual_prices.apply(P,plate=p,batch=B,case_id=c,model=model,rows=R0,photo_names=known)
-        else:   # no page rows = no copy-row prices: a reference price here would differ from a run that read them -> stop, never guess
-            for m in P['manual']:
-                if isinstance(m,list) and len(m)>2:
-                    m[2]='0.00'; print(f"PRICE STOP {p} {manual_prices.norm(m[1])}: the estimate rows could not be read, so no price was set. Check and type its price in Merimen, then press 完成 again",flush=True)
+        R0=_rows(c,e)   # no page rows = no copy-row prices: a reference price would differ from a run that read them -> recorded stop
+        manual_prices.apply(P,plate=p,batch=B,case_id=c,model=model,rows=R0,photo_names=known,
+                            stop_all=None if R0 else "the estimate rows could not be read, so no price was set")
     for m in P.get('manual',[]):   # user 2026-11-04: Suspension Crossmember Front / Rear ALWAYS in group 130 Undercarriage
         if re.search(r'suspension crossmember|crossmember.*suspension',m[1],re.I) and m[0]!='130': print(p,'group',m[0],'-> 130 for',m[1]); m[0]='130'
     if P.get('manual'):
