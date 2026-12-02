@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import re
 import time
 import urllib.error
@@ -81,7 +82,7 @@ from .deadline import within  # noqa: E402
 
 
 class HttpDb:
-    def __init__(self, url: str, *, opener=None, retries: int = 3, sleep=time.sleep):
+    def __init__(self, url: str, *, opener=None, retries: int = 3, sleep=time.sleep, timeout: float | None = None):
         if not url:
             raise RuntimeError("DATABASE_URL is not set")
         parts = urlparse(url)
@@ -92,6 +93,11 @@ class HttpDb:
         self._open = opener or urllib.request.urlopen
         self._retries = retries
         self._sleep = sleep
+        # speed test 2026-12-02: the box's HTTPS link to Neon drops now and then (38 "database unreachable" a day); with a 30 s socket
+        # limit and a 90 s hard limit one dropped call held a pass 32-193 s and a 完成 waited 81 s to start. A query answers in well
+        # under a second (the claim takes 0.15 ms), so a call that has not answered in DB_HTTP_TIMEOUT s (default 10) is dropped and
+        # a read is sent again at once.
+        self._timeout = float(timeout if timeout is not None else (os.environ.get("DB_HTTP_TIMEOUT") or 10))
 
     def _post(self, body: dict, *, retry: bool) -> dict:
         data = json.dumps(body).encode()
@@ -108,10 +114,10 @@ class HttpDb:
             )
             try:
                 def once(req=req):
-                    with self._open(req, timeout=30) as r:
+                    with self._open(req, timeout=self._timeout) as r:
                         return r.read()
                 # hard limit: the socket time-out bounds single reads only, a stuck TLS handshake once held the loop 30+ min
-                return json.loads(within(once, 90) or b"{}")
+                return json.loads(within(once, 2 * self._timeout) or b"{}")
             except urllib.error.HTTPError as e:
                 try:
                     detail = json.loads(e.read() or b"{}")

@@ -188,3 +188,17 @@ def test_tcp_connect_has_timeouts_so_a_silent_neon_fails_fast(monkeypatch):
     assert seen["keepalives"] == 1 and seen["keepalives_idle"] == 30
     assert seen["keepalives_interval"] == 10 and seen["keepalives_count"] == 3
     assert seen["tcp_user_timeout"] == 60000
+
+
+def test_a_call_is_dropped_after_ten_seconds_by_default_and_the_env_can_change_it(monkeypatch):
+    seen = []
+
+    def opener(req, timeout):
+        seen.append(timeout)
+        return Resp({"rows": [], "fields": []})
+
+    monkeypatch.delenv("DB_HTTP_TIMEOUT", raising=False)
+    HttpDb(URL, opener=opener).execute("SELECT 1")
+    monkeypatch.setenv("DB_HTTP_TIMEOUT", "4")
+    HttpDb(URL, opener=opener).execute("SELECT 1")
+    assert seen == [10.0, 4.0]  # speed test 2026-12-02: a 30 s limit held a pass up to 193 s on a dropped link
