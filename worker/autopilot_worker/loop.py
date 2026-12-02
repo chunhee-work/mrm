@@ -943,11 +943,16 @@ def tick(cfg: Config, repo: PgRepo, *, launch, inspect, namer, driver: Driver, d
     if not job:
         return None
     CURRENT_JOB[0] = job  # a stop signal (restart) gives it back at once (__main__._give_back_on_stop)
+    # speed test 2026-12-02: the jobs table keeps no start time, so the wait between 完成 and the start of Phase B could not be told
+    # apart from the job itself. One line at start and end (the slots loop prints its own `slot-N job … start/end`).
+    t_job = time.monotonic()
+    print(f"{time.strftime('%H:%M:%S')} job {job['id']} {job['step']} start", file=sys.stderr, flush=True)
     try:
         return run_job(cfg, repo, job, inspect=inspect, namer=namer, driver=driver, download=download, page_for=page_for, put_blob=put_blob,
                        side_check=side_check, now=now, forget_files=forget_files, relogin_ready=relogin is not None)
     finally:
         CURRENT_JOB[0] = None
+        print(f"{time.strftime('%H:%M:%S')} job {job['id']} {job['step']} end after {time.monotonic() - t_job:.0f} s", file=sys.stderr, flush=True)
 
 
 FETCH_THREADS = 8  # downloads at once per job: 78 photos one by one took minutes through the box's proxy (owner 2026-12-02)
