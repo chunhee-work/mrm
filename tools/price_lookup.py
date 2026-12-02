@@ -143,18 +143,36 @@ def list_models(blocks, kw=None):
     print(f"\n{len(names)} models.")
 
 def ref(blocks, kw, model):
-    """user 2026-10-31: never mix all models. Same model (brand + model family, same year generation first) -> median;
+    """Print the reference price and return the median (None when there is no row anywhere). See ref_info()."""
+    info = ref_info(blocks, kw, model)
+    if info is None:
+        print(f"REF {_ref_kw(kw)!r}: no price anywhere"); return None
+    med, n, label, h = info
+    print(f"REF {_ref_kw(kw)!r}: RM{med:,.2f}  <- median of {n} rows, {label}" + ("   (< 5 rows: flag it)" if n < 5 else ""))
+    for x in sorted(h)[:8]:
+        print(f"   RM{x[0]:>10,.2f}  {x[1][:42]:42}  [{x[2][:50]}]")
+    return med
+
+OTHER_TIER = "ALL models (no row in this tier) ⚠️ OTHER TIER - do not use as is, compare same-class cars by hand"
+
+def _ref_kw(kw):
+    kw = kw.lower()
+    for a, b in PRICE_ALIAS:
+        kw = re.sub(a, b, kw)
+    return kw
+
+def ref_info(blocks, kw, model):
+    """(median, number of rows, tier label, rows) or None. Plan #246: the median of the SORTED values, so the answer does not depend on
+    the order of the data blocks. user 2026-10-31: never mix all models. Same model (brand + model family, same year generation first) -> median;
     no row for that model -> same brand median; only when the brand has none -> all-model median."""
     def num(p):
         try: return float(p.replace(",", ""))
         except: return 0.0
-    kw = kw.lower(); m = re.sub(r"^\[OURS[^\]]*\]\s*", "", model or "").strip()
+    kw = _ref_kw(kw); m = re.sub(r"^\[OURS[^\]]*\]\s*", "", model or "").strip()
     f = fam(m).lower(); brand = f.split()[0] if f else ""
     gen = re.search(r"\b((?:19|20)\d\d)\b", m); gen = gen.group(1) if gen else None
     AB = {"frt": "front", "fr": "front", "rr": "rear", "assy": "assembly", "l": "lh", "r": "rh"}
     toks = lambda t: [AB.get(w, w) for w in re.findall(r"[a-z0-9]+", re.sub(r"\[[^]]*\]|\([^)]*\)", " ", t.lower()))]
-    for a, b in PRICE_ALIAS:
-        kw = re.sub(a, b, kw)
     want = toks(kw)
     def hits(pred):
         rows = [(num(c[-1]), c[0], b["model"]) for b in blocks if pred(b) for c in b["parts"] if num(c[-1]) > 0]
@@ -176,16 +194,13 @@ def ref(blocks, kw, model):
         if sg:
             tiers.append((f"same tier, same class {sg}", lambda b: tier_of(b["model"]) == tier and seg_of(b["model"]) == sg))
         tiers.append((f"same tier {tier}", lambda b: tier_of(b["model"]) == tier))
-    tiers.append(("ALL models (no row in this tier) ⚠️ OTHER TIER - do not use as is, compare same-class cars by hand", lambda b: True))
+    tiers.append((OTHER_TIER, lambda b: True))
     for label, pred in tiers:
         h = hits(pred)
         if h:
             v = sorted(x[0] for x in h); med = v[len(v)//2]
-            print(f"REF {kw!r}: RM{med:,.2f}  <- median of {len(v)} rows, {label}" + ("   (< 5 rows: flag it)" if len(v) < 5 else ""))
-            for x in sorted(h)[:8]:
-                print(f"   RM{x[0]:>10,.2f}  {x[1][:42]:42}  [{x[2][:50]}]")
-            return med
-    print(f"REF {kw!r}: no price anywhere"); return None
+            return med, len(v), label, h
+    return None
 
 def brands(blocks, kw=None):
     t = {}

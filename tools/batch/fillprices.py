@@ -6,14 +6,16 @@
 
 Price order (playbook 08): 1) same row elsewhere in this case (e.g. LH priced, RH N/A), 2) tools/price_lookup.py ref --model,
 3) ONLY when there is no reference price: the user's price lists tools/price-refs/*.tsv (same brand; part number, then name),
-4) fixed rule prices (Bumper Clips 10.00). Prices with < 5 reference rows are marked "FLAG".
+0) FIRST the owner's fixed prices (tools/step2/manual_prices.py FIXED, plan #246), and an N/A twin of a manual copy row takes the
+value recorded for it. Prices with < 5 reference rows are marked "FLAG".
 """
 import glob, json, os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mrm import safe, par, ids, wait_login, H
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-FIXED = {r"^Bumper Clips": "10.00"}
+sys.path.insert(0, os.path.join(REPO, "tools", "step2"))
+import manual_prices  # noqa: E402  plan #246: ONE fixed-price table + evaluator for manual rows and N/A catalogue rows
 
 
 def refs():
@@ -39,20 +41,33 @@ def lookup(name, model=""):
     return (m.group(1).replace(",", ""), int(m.group(2)))
 
 
-def plan(p, cat, rows, R, model=""):
-    out = {}
+def plan(p, cat, rows, R, model="", twins=None):
+    """twins (plan #246 A): {catalogue row full name: value} recorded by manual_prices.py for an N/A catalogue twin of a manual copy
+    row; that row gets exactly that value (never its own lookup), so the two rows cannot differ."""
+    out = {}; twins = twins or {}
+    # setprices.mjs writes a key into EVERY unpriced row of that text: a catalogue row whose text is also a manual row's text gets
+    # only the recorded twin value, never its own lookup (that would fill a stopped 0.00 manual row behind the code's back)
+    mtext = {str(x[4]).lower() for x in rows if len(x) > 5 and x[5] == "manual" and x[4]} if manual_prices.on() else set()
     priced = {base(x[0]): x[2] for x in rows if x[2] not in ("", "N/A", "0.00")}
     pn = {l: (re.search(r"\(([^)]+)\)\s*$", l) or [None, None])[1] for _, l, _ in cat}
     for x in rows:
         if x[2] not in ("", "N/A", "0.00"):
             continue
+        if manual_prices.on() and len(x) > 5 and x[5] == "manual":
+            continue  # plan #246 A: manual prices are set by code; a 0.00 manual row is a PRICE STOP waiting for the user, never filled here
         name = x[0]; b = base(name); side = re.sub(r"\b(LH|RH)\b", lambda m: "RH" if m.group(1) == "LH" else "LH", b)
-        for rx, v in FIXED.items():
-            if re.search(rx, b):
-                out[name] = (v, "rule", 99); break
+        full = re.sub(r"\s+", " ", str(x[4])).strip() if len(x) > 4 and x[4] else name
+        key = full  # setprices.mjs matches the whole description; the 45-character cut never matches a longer name
+        fx = manual_prices.fixed(b, model)
+        if fx:  # the same fixed value a manual copy row gets from the code: safe to write into both
+            out[key] = (fx[0], "rule", 99)
+        elif full in twins or name in twins:
+            out[key] = (twins.get(full) or twins[name], "same value as its manual copy row (plan #246)", 99)
+        elif key.lower() in mtext:
+            continue
         else:
             if side in priced:
-                out[name] = (priced[side].replace(",", ""), "other side in this case", 99); continue
+                out[key] = (priced[side].replace(",", ""), "other side in this case", 99); continue
             nos = [n for l, n in pn.items() if n and base(re.sub(r"^\S+ \[[^\]]*\] ", "", l)) == b]
             mk = (model.split() or [""])[0].upper()   # 2026-11-04: a price list only for its own brand (a Suzuki got a Perodua Myvi price)
             RB = [rf for rf in R if rf[0].split("_")[0].upper() == mk]
@@ -60,9 +75,9 @@ def plan(p, cat, rows, R, model=""):
             # 2026-11-04 (user): the Myvi / Proton / Toyota price lists are a LAST resort; the reference price comes first
             v, n = lookup(b, model)
             if v:
-                out[name] = (v, f"price_lookup median of {n}", n); continue
+                out[key] = (v, f"price_lookup median of {n}", n); continue
             if hit:
-                out[name] = ("%.2f" % hit[0][3], f"price list {hit[0][0]} (no reference price)", 1)
+                out[key] = ("%.2f" % hit[0][3], f"price list {hit[0][0]} (no reference price)", 1)
     return out
 
 
@@ -77,7 +92,7 @@ def main():
         c, e = I[p]
         rows = json.loads(safe("rows.mjs", c, e, "session_base.txt") or "[]")
         cat = json.load(open(os.path.join(H, "s2", f"cat_{p}.json")))["cat"]
-        pl = plan(p, cat, rows, R, META.get(p, ""))
+        pl = plan(p, cat, rows, R, META.get(p, ""), manual_prices.twin_prices(b, p) if manual_prices.on() else None)
         for k, (v, src, n) in pl.items():
             print(f"{p}  {k} -> {v}  ({src}){'  FLAG <5 refs' if n < 5 else ''}", flush=True)
         if apply and pl:
