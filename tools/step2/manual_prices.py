@@ -341,9 +341,14 @@ def apply(plan, *, plate, batch, case_id, model, rows, photo_names=None, lookup=
         k = key("manual", m[1], m[0])
         agent = money(m[2])
         prev = (old.get("rows") or {}).get(k) if reuse else None
-        if stop_all:
-            res = {"price": "0.00", "qty": str(m[3]) if m[3] else None, "source": "none", "rows": 0, "twin": None, "twin_price": None,
-                   "stop": stop_all, "note": None}
+        if prev and prev.get("source") == "rows unread":
+            prev = None  # a stop written only because the rows could not be read is never reused: price it again
+        fx = fixed(m[1], model)
+        if stop_all and not prev and fx:
+            res = {"price": fx[0], "qty": str(fx[1]) if fx[1] else (str(m[3]) if m[3] else None), "source": "fixed", "rows": 0, "twin": None, "twin_price": None, "stop": None, "note": None}
+        elif stop_all and not prev:
+            res = {"price": "0.00", "qty": str(m[3]) if m[3] else None, "source": "rows unread", "rows": 0, "twin": None,
+                   "twin_price": None, "stop": stop_all, "note": None}
         elif prev and prev.get("written") and norm(m[1]) not in nop:
             res = {"price": prev["written"], "qty": prev.get("qty") or (str(m[3]) if m[3] else None), "source": prev.get("source"),
                    "rows": prev.get("rows", 0), "twin": prev.get("twin"), "twin_price": prev.get("twin_price"), "stop": prev.get("stop"),

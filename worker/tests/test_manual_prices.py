@@ -287,3 +287,18 @@ def test_fillprices_never_fills_a_catalogue_row_sharing_a_stopped_manual_rows_te
             ["Bumper Clips", "15", "N/A", "", "Bumper Clips", "catalogue", ""], ["Bumper Clips", "15", "0.00", "", "Bumper Clips", "manual", ""]]
     out = fp.plan("TST1", [], rows, [], MYVI, {})
     assert "Door Striker" not in out and out["Bumper Clips"][0] == "10.00"
+
+
+def test_a_rows_unread_stop_is_never_reused_and_a_recorded_price_survives_it(tmp_path):
+    b, rh = str(tmp_path), mp.rules_hash()
+    mp.save(b, "TST1", {"case_id": "1", "rules_hash": rh, "rows": {
+        "manual|Door Striker|130": {"written": "50.00", "count": 1, "source": "copy", "stop": None}}})
+    plan = {"manual": [["130", "Door Striker", "", "1", ""], ["130", "Bumper Clips", "", "1", ""]]}
+    mp.apply(plan, plate="TST1", batch=b, case_id="1", model=MYVI, rows=[], out=lambda l: None, stop_all="rows unread")
+    assert plan["manual"][0][2] == "50.00" and plan["manual"][1][2:4] == ["10.00", "15"]
+    mp.save(b, "TST2", {"case_id": "1", "rules_hash": rh, "rows": {
+        "manual|Wiper Cowl|10": {"written": "0.00", "count": 1, "source": "rows unread", "stop": "s"}}})
+    plan = {"manual": [["10", "Wiper Cowl", "", "1", ""]]}
+    mp.apply(plan, plate="TST2", batch=b, case_id="1", model=MYVI, rows=[], out=lambda l: None,
+             lookup=lambda n, m: {"price": "33.00", "rows": 9, "label": "same model", "other_tier": None})
+    assert plan["manual"][0][2] == "33.00"
