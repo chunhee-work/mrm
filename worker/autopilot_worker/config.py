@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass
 
 
@@ -133,7 +134,8 @@ class Config:
     def from_env(cls, env: dict[str, str] | None = None) -> "Config":
         e = dict(os.environ if env is None else env)
         state = e.get("WORKER_STATE") or "/var/lib/autopilot-worker"
-        if state.startswith("/Users/"):
+        # a /Users/ WORKER_STATE used to mean a dev's own Mac path leaked in; on a real Mac host (2026-12-02) it is correct
+        if sys.platform != "darwin" and state.startswith("/Users/"):
             raise ValueError("WORKER_STATE must be a Linux path")
         return cls(
             database_url=e.get("DATABASE_URL", ""),

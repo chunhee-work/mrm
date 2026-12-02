@@ -131,7 +131,10 @@ def test_planner_is_ok_only_when_it_wrote_the_plan_file(tmp_path, monkeypatch):
 
     def writes(cmd, **k):
         assert "-p" in cmd and "--allowedTools" in cmd and "acceptEdits" in cmd
-        assert "BNN6055" in cmd[cmd.index("-p") + 1] and "/Users/chunhee" not in cmd[cmd.index("-p") + 1]
+        prompt_ = cmd[cmd.index("-p") + 1]
+        # the dev-machine literal in brief.md (mac_plan._brief) must be gone, replaced by THIS host's own repo path -
+        # not "no /Users/ substring survives": on a real Mac host (2026-12-02) that replacement is itself a /Users/ path
+        assert "BNN6055" in prompt_ and "/Users/chunhee/Documents/VS Code/gacha-smm-playbook/mrm" not in prompt_
         out.write_text("{}")
         return R()
 

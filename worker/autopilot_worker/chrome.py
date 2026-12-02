@@ -1,10 +1,12 @@
-"""Linux Chrome for one Merimen login per profile. No Keychain, no AppleScript, no password typing."""
+"""Linux or macOS Chrome for one Merimen login per profile (2026-12-02: the whole worker, not only the Mac batch scripts,
+can now run on the owner's own Mac). No Keychain, no AppleScript, no password typing on either host."""
 
 from __future__ import annotations
 
 import os
 import re
 import shutil
+import sys
 from urllib.parse import parse_qs, urlparse
 
 
@@ -36,11 +38,14 @@ def redact_url(raw: str) -> str:
 
 
 def chrome_argv(binary: str, port: int, profile: str) -> list[str]:
-    if not binary or binary.startswith("/Users/"):
+    # the /Users/ checks below catch a dev's own Mac path leaking into a Linux worker's config; on a real Mac host
+    # (sys.platform == "darwin", 2026-12-02) that same path is this host's own, so it is not rejected there
+    mac_path = sys.platform != "darwin"
+    if not binary or (mac_path and binary.startswith("/Users/")):
         raise ValueError("chrome binary")
     if not 1024 <= port <= 65535:
         raise ValueError("port")
-    if not profile.startswith("/") or profile.startswith("/Users/") or ".." in profile.split("/"):
+    if not profile.startswith("/") or (mac_path and profile.startswith("/Users/")) or ".." in profile.split("/"):
         raise ValueError("profile")
     return [
         binary,
@@ -122,7 +127,7 @@ def chrome_running(profile: str) -> bool:
 
 
 def profile_dir(state_dir: str, account: str) -> str:
-    if state_dir.startswith("/Users/") or not account or "/" in account or ".." in account:
+    if (sys.platform != "darwin" and state_dir.startswith("/Users/")) or not account or "/" in account or ".." in account:
         raise ValueError("profile")
     return os.path.join(state_dir, "chrome", account)
 

@@ -216,7 +216,10 @@ def predict_timeout(n: int) -> int:
 
 
 def predict_command(python: str, script: str, images: list[str], *, vehicle: str, prod_file: str, batch: int) -> tuple[list[str], dict[str, str]]:
-    if script.startswith("/Users/") or any(p.startswith("/Users/") for p in images):
+    # 2026-12-02 (owner: the whole worker, photo model included, now also runs on the owner's Mac mini): a /Users/ path is a real,
+    # correct path there (bundled = this repo's own clone, images = this host's own files), so the guard against a dev's leaked
+    # Mac path from a Linux worker only fires when this process itself is not on macOS.
+    if sys.platform != "darwin" and (script.startswith("/Users/") or any(p.startswith("/Users/") for p in images)):
         raise ModelError("mac path")
     env = {
         "PROD": "1",
