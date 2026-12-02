@@ -118,6 +118,8 @@ class Config:
     hf_revision: str = ""  # HF_MODEL_REVISION: the photo-model repo commit to use; empty = whatever is there at the first download
     merimen_dryrun: bool = False  # MERIMEN_DRYRUN=on: fill Merimen's create form, never save. While it is on nothing is written anywhere in Merimen
     r2: object | None = None  # R2_ACCOUNT_ID/R2_ACCESS_KEY_ID/R2_SECRET_ACCESS_KEY/R2_BUCKET: case files on Cloudflare R2 (blobstore.R2)
+    login_only: bool = False  # WORKER_LOGIN_ONLY=on (2026-12-02, Mac migration login test): only heartbeat + Merimen login/re-login run;
+    # no job is ever claimed and no follow-up job is enqueued, so a process testing login never touches a real case
 
     @property
     def store(self):
@@ -168,4 +170,5 @@ class Config:
             worker_submit=_on(e, "WORKER_SUBMIT"),
             merimen_dryrun=_on(e, "MERIMEN_DRYRUN"),
             merimen_relogin=_on(e, "MERIMEN_RELOGIN") and _on(e, "MERIMEN_LOGIN"),
+            login_only=_on(e, "WORKER_LOGIN_ONLY"),
         )

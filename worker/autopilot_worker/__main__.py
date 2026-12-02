@@ -1036,6 +1036,18 @@ def main() -> None:
     except Exception as e:  # noqa: BLE001
         print(f"leftover check failed: {type(e).__name__}", file=sys.stderr, flush=True)
     _close_left_step_tabs(cfg)
+    if cfg.login_only:
+        # WORKER_LOGIN_ONLY=on (2026-12-02, Mac migration login test): run only housekeeping (heartbeat, Merimen login/re-login,
+        # reclaim, cleanup) forever, never repo.claim() / fill_slots() / tick()'s job run, so testing login never takes a real case
+        print("worker login-only mode: no job will be claimed", flush=True)
+        while True:
+            sweep_files()
+            try:
+                housekeeping(cfg, repo, launch=_launch, inspect=_inspect, keep=_keep, fetch_page=fetch_page, master=master,
+                             delete_blob=delete_blob if shots else None, relogin_fetch=relogin_fetch)
+            except Exception as e:
+                print(tick_error_line(e), file=sys.stderr)
+            time.sleep(cfg.poll_seconds)
     if cfg.slots > 1:
         from . import case_guard
         from .pool import JobPool, slot_driver

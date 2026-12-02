@@ -140,6 +140,8 @@ sudo systemctl enable --now autopilot-worker
 
 Phase A / B 在写入 Merimen 之前先做演练。`MERIMEN_WRITES` 和 `WORKER_SUBMIT` 都不是 `on` 时，不会提交。CI 不登录 Merimen。
 
+`WORKER_LOGIN_ONLY=on`（2026-12-02，换机测登录用）：只做心跳、Merimen 登录检查/自动重登、回收过期租约、清理，**从不领任何 job、也不给真实案子排新的步骤**。关掉 `MERIMEN_WRITES`/`WORKER_SUBMIT` 也挡不住领到真案子（领 job 和写入是两个独立开关），所以在一台新机器上第一次确认自动登录能不能走通，要用这个开关，不要只靠关写入。
+
 ## 建案子（Phase A 第 1 步，计划 issue #113）
 
 Worker 用本机 Chrome 里已登录的 Merimen 标签页（Playwright 连本机调试口，和截图同一种方式）打开建案表单 `dsp_clmreg`，按 `cases.case_data`、用户保存的 manager / adjuster、以及这个案子的工坊（见下）填表。选择器和顺序来自主人的脚本 `tools/mrm-bot/createpar2_sinar.mjs` 和 `playbook/02-create-case.md`。session 标记（CFID、CFTOKEN、USID、RID）只从已登录标签页的地址里取，不写日志、不存库。
