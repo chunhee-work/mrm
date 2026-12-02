@@ -44,13 +44,34 @@ def sync_session():
         return
     f = os.path.join(H, SESSF); cur = open(f).read().strip() if os.path.exists(f) else ""
     old = dict(kv.split("=", 1) for kv in cur.split("&") if "=" in kv)
+    q = newest_session(tabs)
+    if q and (q["CFID"], q["CFTOKEN"]) != (old.get("CFID"), old.get("CFTOKEN")):
+        open(f, "w").write("&".join(f"{k}={q[k]}" for k in ("CFID", "CFTOKEN", "USID", "RID") if k in q))
+
+
+def _logon_key(q):
+    """lastlogon=dd/mm/yyyy HH:MM (URL-encoded) -> a sortable tuple; () when missing or unreadable."""
+    import re
+    from urllib.parse import unquote_plus
+    m = re.match(r"\s*(\d{1,2})/(\d{1,2})/(\d{4})\s+(\d{1,2}):(\d{2})", unquote_plus(q.get("lastlogon", "")))
+    return tuple(int(m.group(i)) for i in (3, 2, 1, 4, 5)) if m else ()
+
+
+def newest_session(tabs):
+    """The query of the Merimen tab with the NEWEST login (its lastlogon), else the first tab with a session, as before. Speed test
+    2026-12-02 08:26 MYT: the worker's re-login opens its own new tab, and the old logged-out tab (07:45 login) stayed open beside it;
+    taking the first tab in Chrome's list could save the old session, so every script read the login page right after a good login."""
+    best, best_key = None, None
     for t in tabs:
         u = t.get("url", "")
         if t.get("type") == "page" and "merimen" in u and "CFID=" in u and "?" in u:
             q = dict(kv.split("=", 1) for kv in u.split("?", 1)[1].split("&") if "=" in kv)
-            if q.get("CFID") and q.get("CFTOKEN") and (q["CFID"], q["CFTOKEN"]) != (old.get("CFID"), old.get("CFTOKEN")):
-                open(f, "w").write("&".join(f"{k}={q[k]}" for k in ("CFID", "CFTOKEN", "USID", "RID") if k in q))
-            return
+            if not (q.get("CFID") and q.get("CFTOKEN")):
+                continue
+            k = _logon_key(q)
+            if best is None or k > best_key:
+                best, best_key = q, k
+    return best
 
 
 def logged_in():

@@ -59,7 +59,16 @@ _LAST_PROVEN = (
     "coalesce((SELECT max(at) FROM merimen_cred_audit WHERE org_id = %(org)s AND action IN "
     f"{_sql_list(PROVEN_ACTIONS)}), '-infinity'::timestamp)"
 )
-_COOLDOWN = f"EXISTS (SELECT 1 FROM merimen_cred_audit WHERE org_id = %(org)s AND action = 'relogin_try' AND at > now() - interval '{COOLDOWN}')"
+# speed test 2026-12-02 08:26 MYT: a re-login that WORKED, then a logout seen 30 s later (a stale session file), waited the whole 10 min
+# before the next try while Phase A sat paused. A try whose login worked is followed by another after OK_COOLDOWN only: a login that
+# worked never risks the account, and TOTAL_CAP still bounds a run of them.
+OK_COOLDOWN = "1 minute"
+_LAST_TRY = "(SELECT max(at) FROM merimen_cred_audit WHERE org_id = %(org)s AND action = 'relogin_try')"
+_COOLDOWN = (
+    f"(EXISTS (SELECT 1 FROM merimen_cred_audit WHERE org_id = %(org)s AND action = 'relogin_try' AND at > now() - interval '{COOLDOWN}') "
+    f"AND NOT ({_LAST_TRY} < now() - interval '{OK_COOLDOWN}' AND EXISTS (SELECT 1 FROM merimen_cred_audit WHERE org_id = %(org)s "
+    f"AND action = 'relogin_ok' AND at >= {_LAST_TRY})))"
+)
 _TYPED_24H = "(SELECT count(*) FROM merimen_cred_audit WHERE org_id = %(org)s AND action = 'relogin_typed' AND at > now() - interval '24 hours')"
 _OK_24H = "(SELECT count(*) FROM merimen_cred_audit WHERE org_id = %(org)s AND action = 'relogin_ok' AND at > now() - interval '24 hours')"
 _CAPPED = f"({_TYPED_24H} - {_OK_24H} >= {CAP} OR {_TYPED_24H} >= {TOTAL_CAP})"

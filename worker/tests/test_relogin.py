@@ -710,6 +710,19 @@ def test_pg_first_booking_goes_and_a_second_is_the_cooldown():
 
 
 @needs_pg
+def test_pg_a_try_that_logged_in_has_a_one_minute_cooldown_only():
+    worked = [audit("relogin_try", "3 minutes"), audit("relogin_typed", "3 minutes"), audit("relogin_ok", "3 minutes")]
+    (b,), _ = book(worked)
+    assert b["booked"]  # speed test 2026-12-02: logged out 30 s after a good login, the next try waited 10 min
+    (b,), _ = book([audit("relogin_try", "30 seconds"), audit("relogin_ok", "25 seconds")])
+    assert b["reason"] == "cooldown"  # still one minute between tries
+    (b,), _ = book([audit("relogin_try", "3 minutes"), audit("relogin_typed", "3 minutes")])
+    assert b["reason"] == "cooldown"  # a try that did not log in keeps the 10 minutes
+    (b,), _ = book(worked + [audit("relogin_try", "2 minutes")])
+    assert b["reason"] == "cooldown"  # the LAST try decides: a newer one that did not log in waits
+
+
+@needs_pg
 def test_pg_cap_counts_typed_tries_only():
     (b,), _ = book([audit("relogin_try", f"{i * 30 + 21} minutes") for i in range(20)] + [audit("relogin_put_back", f"{i * 30 + 20} minutes") for i in range(20)]
                    + [audit("session_seen_connected", f"{i * 30 + 19} minutes") for i in range(20)])
