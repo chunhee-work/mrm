@@ -132,11 +132,9 @@ def run(cp, labs, table=None):
     return {"N": n, "R": rr, "why": {k: sorted(set(v)) for k, v in why.items()}, "unmatched": sorted(unmatched)}
 
 
-def keep_labels(table=None):
-    """Labels of "keep": true rules (templates as written): an agent's labour_drop cannot remove these."""
-    table = table if table is not None else load()
-    rules = table["rules"] if isinstance(table, dict) else table
-    return [r["id"] for r in rules if r.get("keep")]
+def _photos(e):
+    p = e.get("photos")
+    return [str(x) for x in p] if isinstance(p, list) and p else None
 
 
 def plan_labour(P, cat, *, plate, table=None, out=print):
@@ -160,24 +158,31 @@ def plan_labour(P, cat, *, plate, table=None, out=print):
     rules = table["rules"] if isinstance(table, dict) else table
     keep = {k.split("|", 1)[1] for k, ids in res["why"].items() if any(r["id"] in ids and r.get("keep") for r in rules)}
     for e in P.get("labour_extra") or []:
-        l, box = norm(e.get("label")), (e.get("box") or "R").upper()
-        if not e.get("photos") or not e.get("why") or l.lower() not in L or box not in ("N", "R"):
+        if not isinstance(e, dict):
+            out(f"LABOUR {plate} extra ignored (not an entry): {e}")
+            continue
+        l, box = norm(e.get("label")), str(e.get("box") or "R").upper()
+        if not _photos(e) or not e.get("why") or l.lower() not in L or box not in ("N", "R"):
             out(f"LABOUR {plate} extra ignored (needs a label in cat.labs, box N/R, photo numbers and why): {e}")
             continue
         l = L[l.lower()]
         (N if box == "N" else R).append(l)
-        out(f"LABOUR EXTRA {plate} {l}: {e['why']} (photo {', '.join(map(str, e['photos']))})")
+        out(f"LABOUR EXTRA {plate} {l}: {e['why']} (photo {', '.join(_photos(e))})")
         notes.append(f"labour added: {l} ({e['why']})")
     for e in P.get("labour_drop") or []:
-        l = norm(e.get("label"))
-        if not e.get("photos") or not e.get("why"):
+        if not isinstance(e, dict) or not _photos(e) or not e.get("why"):
             out(f"LABOUR {plate} drop ignored (needs photo numbers and why): {e}")
             continue
+        hit = [x for x in N + R if x.lower() == norm(e.get("label")).lower()]
+        if not hit:
+            out(f"LABOUR {plate} drop ignored, not in the labour list: {e.get('label')}")
+            continue
+        l = hit[0]
         if l in keep:
             out(f"LABOUR {plate} drop ignored, a keep rule: {l}")
             continue
         N, R = [x for x in N if x != l], [x for x in R if x != l]
-        out(f"LABOUR DROP {plate} {l}: {e['why']} (photo {', '.join(map(str, e['photos']))})")
+        out(f"LABOUR DROP {plate} {l}: {e['why']} (photo {', '.join(_photos(e))})")
         notes.append(f"labour left out: {l} ({e['why']})")
     P["N"] = sorted(set(N))
     P["R"] = sorted(set(R) - set(N))

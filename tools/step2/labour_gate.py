@@ -3,7 +3,7 @@
 
   python3 tools/step2/labour_gate.py [--set dev|holdout|both] [--lines N]
 
-Per case: triggers = the submitted estimate's part rows (CP labels). cat.labs = every labour label seen in that account's cases,
+Per case: triggers = the submitted estimate's part rows (CP labels). cat.labs = every labour label seen in the OTHER cases of labour_all.json (one account),
 except that where the table offers alternatives ("Rear Panel Assembly|Rear Panel": Merimen's list depends on the model), only the
 alternatives used by OTHER cases of the same vehicle model (make + model words) count. The case's own labels are never used.
 Truth = the submitted N and R (box, label) pairs. Scores: precision, recall, N recall (over N pairs).
@@ -45,12 +45,12 @@ def cases(data=None):
     for s in out:
         out[s].sort(key=lambda c: c["key"])
     allc = [(h(x["cid"]), model_key(x.get("model")), {lt.norm(l) for l in x["N"] + x["R"]}) for x in data]
-    every = sorted(set().union(*(l for _, _, l in allc)))
     labs = {}
     for s in out:
         for c in out[s]:
-            own = set().union(*([l for k, m, l in allc if m == c["model"] and k != c["key"]] or [set()]))
-            labs[c["key"]] = (own, every)
+            others = [(m, l) for k, m, l in allc if k != c["key"]]   # never the case's own labels
+            own = set().union(*([l for m, l in others if m == c["model"]] or [set()]))
+            labs[c["key"]] = (own, sorted(set().union(*(l for _, l in others))))
     return out, labs
 
 
