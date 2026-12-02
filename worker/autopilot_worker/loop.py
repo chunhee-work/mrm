@@ -665,6 +665,8 @@ def _relogin_wanted(cfg, repo, want: list, now) -> list:
         need = repo.merimen_work_orgs() if hasattr(repo, "merimen_work_orgs") else None
     except Exception:  # noqa: BLE001  (not known this pass: the booking's own DB limits still decide)
         need = None
+    if getattr(cfg, "login_only", False):  # WORKER_LOGIN_ONLY=on (2026-12-02): no job ever waits, so "no job" would hold every re-login forever;
+        need = None     # every other check here (kick hold, cooldown) still applies, so this stays a real, gated login try
     kept = []
     for org, port in want:
         t = now()
