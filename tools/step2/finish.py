@@ -73,7 +73,7 @@ def one(p):
         hfix, hstops, hlines, rec = hinge_rule(R, st.get("hinge"))
         for l in hlines: print(f"{p} {l}", flush=True)
         for s_ in hstops: print(f"HINGE STOP {p} {s_}", flush=True)
-        fix.update(hfix); hk = set(hfix)
+        fix.update({"=" + k: v for k, v in hfix.items()}); hk = {"=" + k for k in hfix}   # "=" = full-text key in setcmt.mjs
     else:
         fix.update(door_hinge_cmts(R, cm))
     if fix:
@@ -83,6 +83,7 @@ def one(p):
             k = k.strip()
             print(f"{p} comment NOT SET {k}", flush=True)
             if k in hk:
+                k = k[1:]
                 print(f"HINGE STOP {p} door hinge comment could not be written: {k}. Write it in Merimen, then press 完成 again", flush=True)
                 if rec is not None: rec.pop(f"catalogue|{re.sub(r'#[0-9]+$', '', k)}|", None)
     if rec is not None:

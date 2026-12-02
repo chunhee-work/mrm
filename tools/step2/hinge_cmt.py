@@ -56,7 +56,7 @@ def door_hinge_cmts(rows, cmts):
 # ---- plan #246 part E: door hinge comments set by code from the row's own bracket (HINGE_CMT_RULE, default on) ----------------------
 # Round 3 of the DCD4004 speed test: rows.mjs cut names at 45 characters and setcmt.mjs keys by the first text of the cell, so the keys
 # door_hinge_cmts() gave ("Door Rear Hinge [RH Upper,LH Lower]") matched no row and nothing was written, without a word.
-# hinge_rule() keys by the FULL row text (rows.mjs field 4; setcmt.mjs matches it), takes the comment from the bracket entry for the
+# hinge_rule() keys by the FULL row text (rows.mjs field 4; finish.py sends it to setcmt.mjs with a "=" prefix = full-text key), takes the comment from the bracket entry for the
 # door's side, keeps what a person typed (recorded in <batch>/manual_prices_<P>.json "hinge"), and says when it cannot decide.
 def rule_on(env=None):
     import os
