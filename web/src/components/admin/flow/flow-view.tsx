@@ -130,7 +130,7 @@ export function FlowView({ initial, internal, demoFirst, still }: { initial: Flo
   const first = useRef(true); // the server already gave this page its first data
   const dataRef = useRef(data);
   useEffect(() => { dataRef.current = data; scene.current?.update(data.cases, data.doneToday); scene.current?.setWorker(data.worker); }, [data]);
-  useEffect(() => { pickedRef.current = picked; scene.current?.setFocus(picked); if (picked) setZoomed(false); }, [picked]);
+  useEffect(() => { pickedRef.current = picked; scene.current?.setFocus(picked); if (picked) { setZoomed(false); setAway(false); } }, [picked]);
 
   // live: ask the server every few seconds; demo: the pretend shift moves on by itself
   useEffect(() => {
@@ -159,7 +159,8 @@ export function FlowView({ initial, internal, demoFirst, still }: { initial: Flo
   // drag moves the picture, the wheel and the buttons zoom it
   const drag = useRef<{ x: number; y: number } | null>(null);
   const [zoomed, setZoomed] = useState(false);
-  const zoom = (f: number, px?: number, py?: number) => { const s = scene.current; if (!s) return; if (f === 0) s.resetView(); else s.zoomBy(f, px, py); setZoomed(s.zoom > 1.001); };
+  const [away, setAway] = useState(false); // zoomed OR dragged at full size: Reset is offered either way
+  const zoom = (f: number, px?: number, py?: number) => { const s = scene.current; if (!s) return; if (f === 0) s.resetView(); else s.zoomBy(f, px, py); setZoomed(s.zoom > 1.001); setAway(s.changed); };
   // the wheel zooms the picture where the pointer is (a listener that may stop the page from scrolling under it)
   useEffect(() => {
     const el = canvas.current; if (!el || no3d) return;
@@ -205,11 +206,11 @@ export function FlowView({ initial, internal, demoFirst, still }: { initial: Flo
             style={{ touchAction: zoomed ? "none" : "pan-y" }} // a finger scrolls the page until the picture is zoomed in; then it moves the picture
             onPointerDown={(e) => { if (e.pointerType !== "mouse" && !zoomed) return; drag.current = { x: e.clientX, y: e.clientY }; e.currentTarget.setPointerCapture(e.pointerId); }}
             onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}
-            onPointerMove={(e) => { const d = drag.current; if (!d) return; scene.current?.panBy(e.clientX - d.x, e.clientY - d.y); drag.current = { x: e.clientX, y: e.clientY }; }} />
+            onPointerMove={(e) => { const d = drag.current; if (!d) return; scene.current?.panBy(e.clientX - d.x, e.clientY - d.y); drag.current = { x: e.clientX, y: e.clientY }; setAway(scene.current?.changed ?? false); }} />
         )}
         {no3d ? null : (
           <div className="absolute right-3 top-3 sm:bottom-3 sm:top-auto flex items-center gap-1 rounded-full bg-panel/90 p-1 shadow-sm" role="group" aria-label="Zoom">
-            {zoomed ? <button type="button" onClick={() => zoom(0)} className="h-8 rounded-full px-3 text-[12px] font-semibold text-fg hover:bg-panel2">Reset</button> : null}
+            {away ? <button type="button" onClick={() => zoom(0)} className="h-8 rounded-full px-3 text-[12px] font-semibold text-fg hover:bg-panel2">Reset</button> : null}
             <button type="button" onClick={() => zoom(1 / 1.5)} disabled={!zoomed} aria-label="Zoom out" className="grid h-8 w-8 place-items-center rounded-full text-[18px] font-semibold leading-none text-fg hover:bg-panel2 disabled:text-hair2">−</button>
             <button type="button" onClick={() => zoom(1.5)} aria-label="Zoom in" className="grid h-8 w-8 place-items-center rounded-full text-[18px] font-semibold leading-none text-fg hover:bg-panel2">+</button>
           </div>

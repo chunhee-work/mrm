@@ -408,6 +408,8 @@ export class FlowScene {
   private moved() { const lim = this.view.half; this.user.x = Math.max(-lim * this.aspect, Math.min(lim * this.aspect, this.user.x)); this.user.y = Math.max(-lim, Math.min(lim, this.user.y)); this.applyView(this.aspect); this.drawn = -1; if (this.still && this.ready) this.frame(0, true); }
   /** How far the viewer has zoomed in (1 = the whole line). */
   get zoom() { return this.user.zoom; }
+  /** Has the viewer zoomed or dragged the picture away from the whole line? (Reset is offered then.) */
+  get changed() { return this.user.zoom > 1.001 || Math.abs(this.user.x) > 1e-3 || Math.abs(this.user.y) > 1e-3; }
   /** Zoom by a factor, keeping the point under the pointer (canvas pixels; default: the middle) where it is. */
   zoomBy(factor: number, px?: number, py?: number) {
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return;
