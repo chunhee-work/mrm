@@ -52,7 +52,7 @@ type Station = {
 };
 type Crate = {
   group: THREE.Group; s: number; ts: number; target: THREE.Vector3; rot: number; byPath: boolean; plate: string; state: FlowState;
-  blink: THREE.MeshStandardMaterial[]; label: Board; sign: THREE.Mesh; alert: { root: THREE.Object3D; mixer: THREE.AnimationMixer } | null; seen: boolean; fresh: boolean;
+  blink: THREE.MeshStandardMaterial[]; mats: THREE.Material[]; label: Board; sign: THREE.Mesh; alert: { root: THREE.Object3D; mixer: THREE.AnimationMixer } | null; seen: boolean; fresh: boolean;
 };
 
 function plan(): { path: Path; at: number[] } {
@@ -308,7 +308,7 @@ export class FlowScene {
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.227), new THREE.MeshBasicMaterial({ map: label.tex, toneMapped: false }));
     sign.position.set(0, at?.position.y ?? 0.66, 0); sign.renderOrder = 3; group.add(sign);
     this.scene.add(group);
-    return { group, s: 0, ts: 0, target: new THREE.Vector3(), rot: 0, byPath: true, plate, state: "run", blink, label, sign, alert: null, seen: true, fresh: true };
+    return { group, s: 0, ts: 0, target: new THREE.Vector3(), rot: 0, byPath: true, plate, state: "run", blink, mats: [...own.values()], label, sign, alert: null, seen: true, fresh: true };
   }
   private paintCrate(c: Crate) {
     // a Malaysian plate: white letters on black; the rim takes the colour of the case's state
@@ -350,7 +350,7 @@ export class FlowScene {
         if (c.fresh) { c.fresh = false; c.s = c.ts; c.group.position.copy(c.target); c.group.rotation.y = c.rot; }
       });
     });
-    for (const [id, c] of this.crates) if (!c.seen) { this.scene.remove(c.group); c.label.tex.dispose(); c.sign.geometry.dispose(); (c.sign.material as THREE.Material).dispose(); for (const m of c.blink) m.dispose(); this.crates.delete(id); }
+    for (const [id, c] of this.crates) if (!c.seen) { this.scene.remove(c.group); c.label.tex.dispose(); c.sign.geometry.dispose(); (c.sign.material as THREE.Material).dispose(); for (const m of c.mats) m.dispose(); this.crates.delete(id); }
     // what the Mac mini is doing right now: the first case that is moving at one of its stations
     if (this.worker) { const busy = cases.find((c) => c.state === "run" && WORKER_RUNS.includes(c.station)); this.worker.doing = busy ? `${busy.plate} · ${STATION_LABEL[busy.station].name}` : null; }
     this.drawn = -1;
@@ -402,10 +402,10 @@ export class FlowScene {
     this.cam.updateProjectionMatrix();
   }
   /** Zoom in on one station (null: back to the whole line). */
-  setFocus(id: StationId | "worker" | null) {
+  setFocus(id: StationId | "worker" | null) { // (still: only once the models are in; before that there is nothing to aim at)
     // from one target straight to another: start the move again, or the camera would stay on the first one
     if (id && this.focus.id && id !== this.focus.id) this.focus.k = Math.min(this.focus.k, 0.5);
-    if (id) this.focus.id = id; this.focusWant = id ? 1 : 0; if (this.still) { this.focus.k = this.focusWant; if (!id) this.focus.id = null; this.applyView(this.canvas.clientWidth / Math.max(1, this.canvas.clientHeight)); this.frame(0, true); } }
+    if (id) this.focus.id = id; this.focusWant = id ? 1 : 0; if (this.still && this.ready) { this.focus.k = this.focusWant; if (!id) this.focus.id = null; this.applyView(this.canvas.clientWidth / Math.max(1, this.canvas.clientHeight)); this.frame(0, true); } }
   private focusWant = 0;
 
   private frame = (now: number, once = false) => {
@@ -431,7 +431,7 @@ export class FlowScene {
       const lit = st.light === "idle" ? 0 : st.light === "stop" ? 0.3 + 0.5 * (live ? 0.5 + 0.5 * Math.sin(t * 5) : 1) : st.light === "wait" ? 0.42 * breathe : 0.3;
       st.pool.color.set(COL[st.light]); st.pool.opacity += (lit - st.pool.opacity) * (live ? Math.min(1, dt * 6) : 1);
       if (st.glow) { st.glow.color.set(COL[st.light]); st.glow.opacity = st.light === "idle" ? 0 : st.light === "stop" ? blink * 0.9 : st.light === "wait" ? breathe * 0.7 : 0.6; }
-      if (live && st.speed > 0.01) for (const b of st.belt) b.offset.x -= dt * 0.5 * st.speed;
+      if (live && st.speed > 0.01) for (const b of st.belt) b.offset.x = (b.offset.x - dt * 0.5 * st.speed) % 1;
     }
     this.screens(t, live);
     this.workerFrame(t, dt, live);

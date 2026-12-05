@@ -106,7 +106,7 @@ export function FlowView({ initial, internal, demoFirst, still }: { initial: Flo
             let y = Math.max(4, a.side ? a.y - h / 2 : a.y - h);
             if (a.side && !a.off) { y = Math.max(4, Math.min(y, floor - h - 4)); floor = y; }
             el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
-            el.style.opacity = a.off ? "0" : "1"; el.style.pointerEvents = a.off ? "none" : "";
+            el.style.opacity = a.off ? "0" : "1"; el.style.visibility = a.off ? "hidden" : "visible"; // hidden: a tag out of the picture is not a Tab stop either
           }
         };
         await s.load();
@@ -114,33 +114,41 @@ export function FlowView({ initial, internal, demoFirst, still }: { initial: Flo
         obs = new ResizeObserver(() => s.resize()); obs.observe(canvas.current);
         io = new IntersectionObserver(([e]) => (e.isIntersecting && !document.hidden ? s.start() : s.stop())); io.observe(canvas.current);
         document.addEventListener("visibilitychange", onVis);
-        s.update(dataRef.current.cases, dataRef.current.doneToday); s.setWorker(dataRef.current.worker); s.start();
+        s.update(dataRef.current.cases, dataRef.current.doneToday); s.setWorker(dataRef.current.worker); s.setFocus(pickedRef.current); s.start();
         Object.assign(window, { __flowReady: true, __flow: s, __flowTick: setTick, __flowPick: setPicked }); // for filming and the e2e check
-      } catch { if (!dead) setNo3d(true); }
+      } catch { scene.current?.dispose(); scene.current = null; if (!dead) setNo3d(true); }
     })();
-    return () => { dead = true; obs?.disconnect(); io?.disconnect(); document.removeEventListener("visibilitychange", onVis); scene.current?.dispose(); scene.current = null; };
+    return () => { dead = true; obs?.disconnect(); io?.disconnect(); document.removeEventListener("visibilitychange", onVis); scene.current?.dispose(); scene.current = null;
+      for (const k of ["__flowReady", "__flow", "__flowTick", "__flowPick"]) delete (window as unknown as Record<string, unknown>)[k]; };
   }, [still]);
 
+  const pickedRef = useRef<StationId | "worker" | null>(null); // what was picked while the models were still loading
+  const first = useRef(true); // the server already gave this page its first data
   const dataRef = useRef(data);
   useEffect(() => { dataRef.current = data; scene.current?.update(data.cases, data.doneToday); scene.current?.setWorker(data.worker); }, [data]);
-  useEffect(() => { scene.current?.setFocus(picked); }, [picked]);
+  useEffect(() => { pickedRef.current = picked; scene.current?.setFocus(picked); }, [picked]);
 
   // live: ask the server every few seconds; demo: the pretend shift moves on by itself
   useEffect(() => {
+    const wasFirst = first.current; first.current = false;
     if (demo && still) return; // a frozen page (screenshots, filming) is moved from outside
     if (demo) { const t = setInterval(() => setTick((n) => (n >= 46 ? 0 : n + 1)), DEMO_MS); return () => clearInterval(t); }
-    let stop = false;
+    let stop = false, seq = 0;
     const pull = async () => {
       if (document.hidden) return;
+      const mine = ++seq; // a slow answer must not overwrite a newer one
       try {
         const r = await fetch(`/api/admin/flow${internal ? "?internal=1" : ""}`, { cache: "no-store" });
         if (!r.ok) throw new Error(String(r.status));
         const d = (await r.json()) as FlowData;
-        if (!stop) { setLive(d); setLost(false); }
-      } catch { if (!stop) setLost(true); }
+        if (!stop && mine === seq) { setLive(d); setLost(false); }
+      } catch { if (!stop && mine === seq) setLost(true); }
     };
     const t = setInterval(pull, POLL_MS);
-    return () => { stop = true; clearInterval(t); };
+    const onShow = () => { if (!document.hidden) void pull(); }; // back on the tab: fresh numbers at once
+    document.addEventListener("visibilitychange", onShow);
+    if (!wasFirst) void pull(); // back from demo to live
+    return () => { stop = true; clearInterval(t); document.removeEventListener("visibilitychange", onShow); };
   }, [demo, internal, still]);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
 

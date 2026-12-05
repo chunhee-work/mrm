@@ -86,7 +86,8 @@ const WORKER_STATIONS: StationId[] = ["create", "parts", "check"];
 export function placeCase(c: FlowCaseIn): Placed {
   if (c.status === "done") return { station: "ready", state: "done", why: null, act: null };
   if (c.stop) return { station: STEP_STATION[c.stop.step], state: "stop", why: c.stop.kind === "hand" && c.stop.note ? c.stop.note : STOP_WHY[c.stop.kind], act: STOP_ACT[c.stop.kind] };
-  if (c.pausedJob && !c.activeJob && c.pausedJob in STEP_STATION) return { station: STEP_STATION[c.pausedJob as keyof typeof STEP_STATION], state: "stop", why: "Paused: the Merimen login does not work", act: "user" };
+  // only a Merimen job that is queued or running again lifts the pause (a queued photo job does not)
+  if (c.pausedJob && !(c.activeJob && c.activeJob in STEP_STATION) && c.pausedJob in STEP_STATION) return { station: STEP_STATION[c.pausedJob as keyof typeof STEP_STATION], state: "stop", why: "Paused: the Merimen login does not work", act: "user" };
   if (c.status === "failed") return { station: "read", state: "stop", why: c.error || "The documents could not be read", act: "us" };
   if (c.status === "pending_doc") return { station: "read", state: "wait", why: `Missing document${c.pendingDoc ? `: ${c.pendingDoc}` : ""}`, act: "user" };
 

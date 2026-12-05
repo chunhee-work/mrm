@@ -157,3 +157,12 @@ test("two workshops and none confirmed yet: the case waits for the user at Creat
   const e = await flowNow(scope, fakeDb([[kase({ active_state: "queued" })], [{ ...w[0], ago: 3 }], [], [], []]) as never, noStops, failing);
   assert.equal(e.cases[0].state, "run");
 });
+
+test("free slots, but another case of the same organisation is running: the queued case is in the queue, not 'no movement'; a paused login is not hidden by a queued non-Merimen job", async () => {
+  const w = [{ id: "macmini", chrome_ok: true, ago: 3, now: nowSec(), host: { slots: 6, at: nowSec() } }];
+  const d = await flowNow(scope, fakeDb([[kase({ active_state: "queued", idle_min: 90, org_busy: true }), kase({ id: "c2", active_state: "queued", idle_min: 90, org_busy: false }),
+    kase({ id: "c3", status: "waiting_user", active_job: "photo_model", active_state: "queued", paused_job: "phase_b" })], w, [], [], []]) as never, noStops);
+  assert.deepEqual([d.cases[0].state, d.cases[0].why], ["run", "In the queue for a free Mac mini slot"]);
+  assert.equal(d.cases[1].state, "stop");
+  assert.deepEqual([d.cases[2].station, d.cases[2].state, d.cases[2].why], ["parts", "stop", "Paused: the Merimen login does not work"]);
+});
