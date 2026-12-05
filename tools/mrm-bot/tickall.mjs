@@ -18,7 +18,11 @@ for(let i=0;i<3;i++){const u=page.url();
   const a=await page.evaluate((i)=>{const t=[...document.querySelectorAll('input,button,a,td,span')].find(e=>/^Apply & Submit$/.test((e.value||e.textContent||'').trim())&&e.offsetParent!==null&&!e.hasAttribute('data-mrm-pressed'));if(t){t.setAttribute('data-mrm-pressed',String(i));t.click();return 1}return 0},i).catch(()=>0);
   console.log('thatcham',a);if(!a)break;const t0=Date.now();
   const done=await pollUntil(page,(x)=>{if(document.readyState!=='complete')return false;if(location.href!==x.u)return true;const el=document.querySelector(`[data-mrm-pressed="${x.i}"]`);return !el||el.offsetParent===null;},{timeout:30000,settle:300,arg:{u,i}});
-  if(!done){console.log('WAIT TIMEOUT Apply & Submit after Save did not finish in 30 s (gonext.mjs checks the page next)');break;}
+  let fin=done;
+  // a dialog hidden on click while its form posts: up to 2 s for the main frame to start a new page, then up to 30 s to load
+  if(fin&&page.url()===u){const nav=await page.waitForEvent('framenavigated',{predicate:f=>f===page.mainFrame(),timeout:2000}).then(()=>1).catch(()=>0);
+    if(nav)fin=await pollUntil(page,()=>document.readyState==='complete',{timeout:30000,settle:300});}
+  if(!fin){console.log('WAIT TIMEOUT Apply & Submit after Save did not finish in 30 s (apply_plan.py stops the plate)');break;}
   await page.waitForTimeout(Math.max(0,6000-(Date.now()-t0)));}
 await ok();
 // kept on purpose: this tab is closed next, and a Save still in flight must not be cut off (no RC shows when it has landed)

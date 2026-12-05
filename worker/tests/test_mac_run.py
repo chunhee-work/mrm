@@ -896,7 +896,8 @@ def test_every_gonext_stop_is_said_as_not_confirmed(tmp_path):
     texts = [m[1].split("${")[0].strip() for m in re.findall(r"stop\(\s*([`'])(.*?)\1", js)]
     assert "gonext.mjs failed:" in texts
     py = open(os.path.join(root, "tools", "step2", "apply_plan.py"), encoding="utf-8").read()
-    texts += re.findall(r"'STOP: (gonext[^']+)'", py)
+    texts += [t for t in re.findall(r"'STOP: ([^']+)'", py) if not t.startswith("CP not")]
+    assert any(t.startswith("Apply & Submit after Save") for t in texts)  # tickall's time-out, round 9
     assert len(texts) >= 8 and any(t.startswith("Apply & Submit did not finish") for t in texts)
     for n, t in enumerate(texts):
         (tmp_path / str(n)).mkdir()

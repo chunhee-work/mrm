@@ -88,3 +88,13 @@ Reviewers: egm-design (2 Major) and egm-codebase-details (2 Major), both ran. **
 | clickOks / networkidle speed claims | Nit | FIX (doc) | Speed note |
 | Negative match on `<PLATE> STOP:` | Nit | Accepted | finish.py / manual_prices print `HINGE STOP` / `PRICE STOP`; doc says so |
 | safe() claim unverified | Nit | Checked | mrm.py safe() returns the output, never raises |
+
+## Round 9
+Reviewers: egm-design (1 Major) and egm-codebase-details (clean, 5 Nits), both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| tickall's Apply & Submit time-out was silent; gonext passed it as `data-mrm-old` | Major | FIX (code + doc) | apply_plan turns tickall's `WAIT TIMEOUT Apply & Submit` into a `<PLATE> STOP:` (NO_NEXT, no gonext, no finish.py); test pins it |
+| tickall lacked the 2 s + 30 s navigation step | Nit | FIX (code) | Ported |
+| Speed goal not reconciled; sandbox gate not recorded | Nit | FIX (doc) | Goal change (speed); sandbox run with a Thatcham dialog is a gate before real cases |
+| Ceiling wording; clickOks reason backwards; networkidle list; `at` then STOP; pollUntilNavigated unused | Nit | FIX (doc) | |
