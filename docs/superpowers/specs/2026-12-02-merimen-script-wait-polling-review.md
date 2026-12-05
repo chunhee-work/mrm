@@ -383,3 +383,15 @@ Reviewers: egm-design (clean, 2 Nits) and egm-codebase-details (2 Majors, 3 Nits
 | Try again cap during the runbook | Nit | FIX (doc) | Then 取消完成 then 完成 |
 | Constraints say one Chrome profile; delrow call ignores the worker port | Nit | FIX (doc) | Worker may have its own port; delrow with its CDP and session file |
 | Plan CP part left ticked by step 4 | Nit | FIX (doc) | Checked by its tick, like Thatcham items |
+
+## Round 34
+Reviewers: egm-design (clean, 3 Nits) and egm-codebase-details (clean, 4 Nits), both ran. **Clean (1st).**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| "Sandbox is the first job" overstated (lines 32, 170) | Nit | FIX (doc) | Queued right after the restart; real jobs may run first (step 5) |
+| delrow descriptions: which field; check the deleted list | Nit | FIX (doc) | Index 4 (full name); `deleted rows` must name every row |
+| Inconclusive rule names no log | Nit | FIX (doc) | apply_<P>.log and gonext_<P>.log |
+| "field 4" ambiguous | Nit | FIX (doc) | index 4, 0-based |
+| Hand delrow skips sync_session; per-account file name | Nit | FIX (doc) | Run mrm.py first; the account's file + `_<port>` |
+| Constraints cite only mrm.py | Nit | FIX (doc) | mac_run.py for the port, mrm.py for the file |

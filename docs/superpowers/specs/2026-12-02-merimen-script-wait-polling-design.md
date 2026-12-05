@@ -29,15 +29,15 @@ toward the 3.5-min target that doesn't touch Merimen's actual workflow.
   wait library/dependency.
 - Not changing `WORKER_SLOTS` or any concurrency behavior.
 - Not risking the owner's live fresh-case speed test: changes are developed
-  and tested against the sandbox case only; the sandbox run (see "Sandbox runbook") is the first job after the merge;
+  and tested against the sandbox case only; the sandbox job (see "Sandbox runbook") is queued right after the restart;
   real jobs already queued run on the new code as the safer default (round 11); a failure on its checks triggers the
   rollback; then the owner/RC re-measures a real case.
 
 ## Constraints
 - No staging Merimen account, no test env — only the real sandbox case
   (TEST_CIDS={"21499064"}) and real production Merimen, on the Mac mini, reachable only via the RC session. The
-  owner's Chrome is on 9222; the worker may use its own Chrome port (`MRM_PORT_ACCOUNTS` → `MRM_CDP`, with its own
-  `session_base_<port>.txt`, tools/batch/mrm.py).
+  owner's Chrome is on 9222; the worker may use its own Chrome port (`MRM_PORT_ACCOUNTS` → `MRM_CDP`, with the account's
+  session file plus `_<port>`: `MRM_PORT_ACCOUNTS` → `MRM_CDP` in worker/autopilot_worker/mac_run.py, the file in tools/batch/mrm.py).
 - Can't add network-idle waits broadly: the site's AJAX/postback keeps
   background polling alive indefinitely on some pages, so "networkidle"
   would make things slower, not faster, on those.
@@ -167,7 +167,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
 - **Sandbox gate**: #244 / #250 are on main; no record here shows whether their sandbox run had a Thatcham dialog. The review's
   changes (rounds 6–31, all of them: scripts, mac_run, mrm.py, add_missing, playbook 07, tests) are in PR #251, so reverting it removes them together. They are not behind an env switch: switched off, the worker would run the old code, which
   presses a slow Apply & Submit twice and passes a crash silently, so the new code is the safer default. The gate is the
-  worker's restart on the Mac mini: its first step is the sandbox run below, before real cases are taken. How the code reaches the worker (when to pull: `mac_phase._HostLock`; what a pull does: `rules.refresh`; review rounds
+  worker's restart on the Mac mini: the sandbox job is queued right after it; real jobs already queued may run first, on the new code (runbook step 5). How the code reaches the worker (when to pull: `mac_phase._HostLock`; what a pull does: `rules.refresh`; review rounds
   23, 27, 28): before a Phase A / B job, when no other case's script is running on the host or this process has not tried a
   pull for 2 h (`PULL_DUE`), the worker pulls its rules checkout (RULES_DIR, which must be on main) and runs `FORCE=1 bash
   tools/mrm-bot/sync.sh install`; otherwise the job keeps the commit already checked out and its line says "Rules: <sha> (not
@@ -270,8 +270,10 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   4. Prepare the case for a first apply: in Merimen 21499064 untick every part, labour N/R and misc box on Select Parts and
      Save (a Thatcham item that Apply & Submit adds back stays ticked; that is fine), and set the estimate's Thatcham and
      manual rows to qty 0 (in `~/mrm-bot`, in the worker's window: `CDP=http://127.0.0.1:<worker port> node delrow.mjs <cid> <ext>
-     session_base_<port>.txt "<desc|desc…>"`, or `session_base.txt` on 9222 if the worker uses the owner's window; the exact
-     descriptions from `~/mrm-bot/state/rows_<P>_now.json`; Merimen keeps a qty-0 row). Whether the first apply re-adds
+     <account session file>_<port>.txt "<desc|desc…>"` (mrm.py `ACCOUNTS`), or the account's own file on 9222 if the worker uses the owner's window; the exact
+     descriptions from index 4 (the full name) of each row in `~/mrm-bot/state/rows_<P>_now.json`, and delrow's printed
+     `deleted rows` list must name every row given; first run `MRM_ACCOUNT=<acc> MRM_CDP=http://127.0.0.1:<port> python3
+     tools/batch/mrm.py` so the session file holds the window's newest login; Merimen keeps a qty-0 row). Whether the first apply re-adds
      these manual rows depends on the open question above (a saved row's `PDS<i>` input); either way is recorded, not
      judged; in the
      batch folder delete `plan_done_<P>.txt`, `plan_applied_<P>.txt`, `plan_made_<P>.txt`, `plan_unloaded_<P>.txt` and
@@ -298,7 +300,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
      ran (its `<P> tick ['ticked …']` line; the timeline keeps only 36 lines, so if it is not there read the `ticked` line in
      `~/mrm-bot/s2/apply_<P>.log`, which the purge does not touch). No `Rules:` line or no tick line, or "TEST: the plan is not applied", means fix
      step 3's settings and restart; "only the final checks run again" means step 4 was missed.
-  8. Inconclusive, not a failure: the plan has no part that draws a Thatcham dialog (no `thatcham 1` with no STOP) or misses
+  8. Inconclusive, not a failure: the plan has no part that draws a Thatcham dialog (no `thatcham 1` in apply_<P>.log (tickall) and none in gonext_<P>.log, with no STOP) or misses
      a kind (CP, CL, CLR, CM empty in the plan). Then prepare again (step 4) with a photo named for a part that draws one on
      this model (playbook 07 names Quarter Panel Outer on PROTON SAGA / PERODUA MYVI, which adds Door Rear) and a misc item,
      and rerun; no rollback. Pass: `thatcham 1` and `at …` in `~/mrm-bot/s2/apply_<P>.log`; `at dsp_details` and a `thatcham <n>` line per Apply &
@@ -310,7 +312,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
      rows to qty 0 after every apply (its `<P>: door with no photo deleted (Thatcham)` timeline line; the batch logs are
      purged once the case is done) and then rewrites rows_<P>_now.json; those rows are exempt. Count rows only from a non-empty rows_<P>_now.json written by a
      run with a `FULL CHECK <P>: ran` line (an empty `[]` means rows.mjs read nothing: run the final checks again first).
-     Record the number of Door Rear rows (field 4, the full name, matching `^Door Rear (LH|RH)\b`) and of manual rows, any
+     Record the number of Door Rear rows (index 4, 0-based, the 5th value: the full name, matching `^Door Rear (LH|RH)\b`) and of manual rows, any
      qty, in `~/mrm-bot/state/rows_<P>_now.json` now (state/ is not purged; Merimen keeps qty-0 rows), for step 10.
   9. Second 完成: re-open (step 4), press 取消完成 then 完成: the timeline says "only the final checks run again" and
      nothing changes on the estimate.
