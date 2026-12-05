@@ -39,6 +39,8 @@ CLOSE_WAIT = 10.0  # seconds after Browser.close before SIGTERM
 RETENTION_DAYS = 30
 WAIT_IDLE = 120.0  # another org waits for a free Chrome: an idle one is closed after this long instead of WORKER_CHROME_IDLE_MIN
 LOG_MAX = 5 * 1024 * 1024  # bytes of one auto Chrome's log before it is started again
+ALIVE_EVERY = 60.0  # a proven Chrome is asked /json/version again at most this often
+DEAD_AFTER = 180.0  # a proven Chrome that has not answered for this long loses its proof (then stopped like an unproven one)
 KILL_AFTER = 60.0  # a closed Chrome still running this long after Browser.close + SIGTERM is killed
 
 
@@ -286,6 +288,7 @@ class _Auto:
     scripts: frozenset = frozenset()  # keys with a live batch script, as of the last tick (verify_once types no login into them)
     proof: dict = field(default_factory=dict)  # profile -> (pid, DevToolsActivePort mtime, port, browser path) of its last proof
     unproven: dict = field(default_factory=dict)  # profile -> (pid, first time seen running without a proof)
+    alive: dict = field(default_factory=dict)  # profile -> (pid, last time asked, first time without an answer or None)
     status: dict = field(default_factory=dict)  # org -> (status, detail) for an auto org without a proven Chrome
     deleted_at: float = 0.0
 
@@ -470,19 +473,43 @@ def _note(line: str) -> None:
     print(line, file=sys.stderr, flush=True)
 
 
-def _proof(prof: str, pid: int, *, version, started_at) -> tuple[int, str] | None:
+def _proof(prof: str, pid: int, *, version, started_at, t: float = 0.0) -> tuple[int, str] | None:
     """(port, browser path) of this profile's own Chrome. A proof is kept while the same main process runs and its
-    DevToolsActivePort is unchanged (a Chrome keeps its port for its whole life): one slow DevTools answer never drops it."""
+    DevToolsActivePort is unchanged (a Chrome keeps its port for its whole life): one slow DevTools answer never drops it. It is
+    asked again every ALIVE_EVERY: another browser id drops the proof at once, no answer for DEAD_AFTER drops it too, so a wedged
+    Chrome goes down the unproven path (stopped after LAUNCH_LIMIT, a failed start of its org) and never holds a slot for ever."""
     got = read_active_port(prof)
     if not got:
         STATE.proof.pop(prof, None)
         return None
     c = STATE.proof.get(prof)
     if c and c == (pid, got[2], got[0], got[1]):
+        last = STATE.alive.get(prof)
+        if last is None or last[0] != pid:
+            STATE.alive[prof] = (pid, t, None)
+            return got[0], got[1]
+        if t - last[1] < ALIVE_EVERY:
+            return got[0], got[1]
+        try:
+            ws = str((version(got[0]) or {}).get("webSocketDebuggerUrl") or "")
+        except Exception:  # noqa: BLE001  (no answer this time)
+            ws = ""
+        if ws and not ws.endswith(got[1]):  # another browser answers on the port: this proof no longer holds
+            STATE.proof.pop(prof, None)
+            STATE.alive.pop(prof, None)
+            return None
+        silent = None if ws else (last[2] if last[2] is not None else t)
+        STATE.alive[prof] = (pid, t, silent)
+        if silent is not None and t - silent >= DEAD_AFTER:
+            _note(f"chrome {os.path.basename(prof)} has not answered for {int(DEAD_AFTER // 60)} min: proof dropped")
+            STATE.proof.pop(prof, None)
+            STATE.alive.pop(prof, None)
+            return None
         return got[0], got[1]
     port = prove(prof, pid, version=version, started_at=started_at)
     if port and port == got[0]:
         STATE.proof[prof] = (pid, got[2], got[0], got[1])
+        STATE.alive[prof] = (pid, t, None)
         return port, got[1]
     STATE.proof.pop(prof, None)
     return None
@@ -525,12 +552,15 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
     running: dict[str, int] = {}  # key -> proven port, every auto Chrome of this folder
     paths: dict[str, str] = {}
     for prof, pid in mine.items():
-        got = _proof(prof, pid, version=version, started_at=started_at)
+        got = _proof(prof, pid, version=version, started_at=started_at, t=t)
         if got:
             running[os.path.basename(prof)], paths[os.path.basename(prof)] = got
     for prof in list(STATE.proof):
         if prof not in mine:
             STATE.proof.pop(prof, None)
+    for prof in list(STATE.alive):
+        if prof not in mine:
+            STATE.alive.pop(prof, None)
     proven = {k: p for k, p in running.items() if k in org_of and k not in STATE.closing}  # a Chrome being closed is never handed out
     ok_scripts = scripts_support_auto() if supports is None else supports
     if not ok_scripts:  # old batch scripts: no auto Chrome is handed out (an old mrm.py would use TC0607's session file)
@@ -575,7 +605,7 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
     # other worker uses it. Never under a live script of its account
     for prof, pid in procs.items():
         key = os.path.basename(prof)
-        if prof in mine and (key in running or key in STATE.launched_at):
+        if prof in mine and (key in running or key in STATE.launched_at or key in STATE.closing):  # a closing one has its own end
             STATE.unproven.pop(prof, None)
             continue
         stop = STATE.stopping.get(prof)
@@ -605,7 +635,8 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
     # 2. idle close, over EVERY auto Chrome of this folder (an org that stopped or left the list too): no work, no live script, no
     # step tab, no re-login hold, for the idle time. While another org that is not held waits for a free Chrome the idle time is
     # WAIT_IDLE, and a held org's queued work and hold no longer keep its Chrome (a running step of it still does)
-    someone_waits = any(not held(o) for o in STATE.wait_since)  # a held org waiting for a slot shortens nobody's idle time
+    # a held org waiting for a slot shortens nobody's idle time, nor does an org whose work ended since the last tick
+    someone_waits = any(not held(o) for o in STATE.wait_since if o in work)
     limit = WAIT_IDLE if someone_waits else idle_seconds(env)
     tabs = set(step_tabs or ())
     for key, port in running.items():

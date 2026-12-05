@@ -813,3 +813,34 @@ def test_slow_ps_counts_as_failed(monkeypatch):
 
     monkeypatch.setattr(cp.subprocess, "run", slow)
     assert cp._ps() is None and seen.get("timeout") == 10
+
+
+def test_a_proven_chrome_that_stops_answering_is_stopped_and_counts_as_a_failed_start(tmp_path, monkeypatch):
+    """Plan C: a proven Chrome is asked again every ALIVE_EVERY; one slow answer keeps it, but no answer for DEAD_AFTER drops its
+    proof, and it is then stopped like an unproven Chrome (SIGTERM after LAUNCH_LIMIT, a failed start of its org)."""
+    host, cfg = Host(), _cfg(tmp_path)
+    prof = _running(cfg, host, "o")
+    pid = host.procs[prof][0]
+    repo = Repo(work={"o": "t"})
+    assert _tick(cfg, repo, host, 0.0).pm.port("o")
+    monkeypatch.setattr(host, "version", lambda _p: (_ for _ in ()).throw(TimeoutError()))  # wedged: the process runs, no answer
+    kills = []
+    t = 0.0
+    while t < cp.ALIVE_EVERY + cp.DEAD_AFTER - 1:
+        t += cp.ALIVE_EVERY
+        if t < cp.ALIVE_EVERY + cp.DEAD_AFTER:
+            assert _tick(cfg, repo, host, t, kill=lambda *a: kills.append(a)).pm.port("o")  # slow for a while: kept
+    t = cp.ALIVE_EVERY * 2 + cp.DEAD_AFTER
+    assert _tick(cfg, repo, host, t, kill=lambda *a: kills.append(a)).pm.port("o") is None  # silent too long: proof dropped
+    _tick(cfg, repo, host, t + cp.LAUNCH_LIMIT + 1, kill=lambda *a: kills.append(a))
+    assert kills == [(pid, cp.signal.SIGTERM)] and cp.STATE.fails[cp.key_for("o")] == 1
+
+
+def test_a_proven_chrome_whose_port_answers_with_another_browser_loses_its_proof(tmp_path, monkeypatch):
+    host, cfg = Host(), _cfg(tmp_path)
+    prof = _running(cfg, host, "o")
+    repo = Repo(work={"o": "t"})
+    port = _tick(cfg, repo, host, 0.0).pm.port("o")
+    monkeypatch.setattr(host, "version", lambda p: {"webSocketDebuggerUrl": f"ws://127.0.0.1:{p}/devtools/browser/OTHER"})
+    assert _tick(cfg, repo, host, 1.0).pm.port("o") == port  # not asked again before ALIVE_EVERY
+    assert _tick(cfg, repo, host, cp.ALIVE_EVERY + 1).pm.port("o") is None and prof not in cp.STATE.proof
