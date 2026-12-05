@@ -43,7 +43,7 @@ export async function pollUntilNavigated(page, prevUrl, opts = {}) {
 const OK_VISIBLE = () => !![...document.querySelectorAll('input,button')].find(e => /^OK$/.test((e.value || e.innerText || '').trim()) && e.offsetParent !== null);
 export async function clickOks(page, { max = 3, gap = 1200 } = {}) {
   for (let i = 0; i < max; i++) {
-    const ok = await page.evaluate(() => { const t = [...document.querySelectorAll('input,button')].find(e => /^OK$/.test((e.value || e.innerText || '').trim()) && e.offsetParent !== null); if (t) { t.click(); return true; } return false; }).catch(() => false);
+    const ok = await page.evaluate(() => { const t = [...document.querySelectorAll('input,button')].find(e => /^OK$/.test((e.value || e.innerText || '').trim()) && e.offsetParent !== null); if (t) { t.click(); return true; } return false; }); // an error (page gone mid-save) stops the script, as the old loop did
     if (!ok) return i;
     // an OK still showing after `gap` (a slow close, or a next dialog drawn in its place) is clicked on the next turn, as before
     const gone = await pollUntil(page, () => !([...document.querySelectorAll('input,button')].find(e => /^OK$/.test((e.value || e.innerText || '').trim()) && e.offsetParent !== null)), { timeout: gap, settle: 0 });
