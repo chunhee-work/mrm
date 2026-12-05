@@ -152,7 +152,10 @@ export async function photoModelStatus(c: CaseLike, o: { quiet?: boolean } = {})
   const hb = row.hb == null ? null : Number(row.hb);
   // a finished run that left photos without a name stays "unavailable" for those photos (Retry, and Claude where allowed), without an
   // email (below); the banner speaks of "these photos"
-  const state = modelState({ waiting, job, heartbeatAgeMs: hb, reading });
+  // a failed read with no job: the model was not queued because the read found no car model (queuePhotoModel). That is the read's
+  // problem ("Read again" on the case), not the model's: no "not available" line, and no Retry that cannot queue anything
+  const waitsForRead = c.status === "failed" && !job;
+  const state = waitsForRead ? "idle" : modelState({ waiting, job, heartbeatAgeMs: hb, reading });
   // the line and the owner's email are for a model that did not run (failed, stuck, never queued), not for one photo a finished job
   // could not name, a paused or cancelled job (the banner still offers Retry for those), nor after the user chose Claude
   if (state === "unavailable" && !claude && !reading && !o.quiet && (!job || ["failed", "queued", "running"].includes(job.state))) {

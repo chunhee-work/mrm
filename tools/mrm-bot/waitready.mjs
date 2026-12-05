@@ -36,3 +36,19 @@ export async function pollUntil(page, checkFn, { timeout = 5000, interval = 150,
 export async function pollUntilNavigated(page, prevUrl, opts = {}) {
   return pollUntil(page, (u) => location.href !== u && document.readyState === 'complete', { ...opts, arg: prevUrl });
 }
+
+// Click the visible OK of each confirm dialog after a Save, up to `max` dialogs. After a click the next dialog may follow
+// a moment later: wait for it for up to `gap` ms (the fixed wait this loop used before) instead of stopping as soon as the
+// first one is gone — a second OK that came 500 ms later was missed (review 2026-12-05). Returns how many OKs were clicked.
+const OK_VISIBLE = () => !![...document.querySelectorAll('input,button')].find(e => /^OK$/.test((e.value || e.innerText || '').trim()) && e.offsetParent !== null);
+export async function clickOks(page, { max = 3, gap = 1200 } = {}) {
+  for (let i = 0; i < max; i++) {
+    const ok = await page.evaluate(() => { const t = [...document.querySelectorAll('input,button')].find(e => /^OK$/.test((e.value || e.innerText || '').trim()) && e.offsetParent !== null); if (t) { t.click(); return true; } return false; }).catch(() => false);
+    if (!ok) return i;
+    const start = Date.now();
+    await pollUntil(page, () => !([...document.querySelectorAll('input,button')].find(e => /^OK$/.test((e.value || e.innerText || '').trim()) && e.offsetParent !== null)), { timeout: gap, settle: 0 });
+    const left = gap - (Date.now() - start);
+    if (left <= 0 || !(await pollUntil(page, OK_VISIBLE, { timeout: left, settle: 0 }))) return i + 1;
+  }
+  return max;
+}

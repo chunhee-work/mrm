@@ -188,8 +188,10 @@ def close_tabs_if_alone():
     try:
         _fcntl.flock(_RUNLOCK, _fcntl.LOCK_EX | _fcntl.LOCK_NB)
     except BlockingIOError:
+        # flock does not upgrade in place: the failed try already gave up our shared hold, so take it back
+        _fcntl.flock(_RUNLOCK, _fcntl.LOCK_SH)
         print("closetabs skipped: another run just started"); return
     try:
         safe("closetabs.mjs")
     finally:
-        _fcntl.flock(_RUNLOCK, _fcntl.LOCK_UN)
+        _fcntl.flock(_RUNLOCK, _fcntl.LOCK_SH)  # back to shared (not released): this run may still be working after

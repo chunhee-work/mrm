@@ -1,7 +1,7 @@
 import { chromium } from 'playwright-core';
 import { readFileSync } from 'fs';
 import { paintStep } from './pwset.mjs';
-import { pollUntil } from './waitready.mjs';
+import { pollUntil, clickOks } from './waitready.mjs';
 const PLATE=process.argv[2];
 const SESS=readFileSync(process.argv[3],'utf8').trim();
 const D=JSON.parse(readFileSync(process.argv[4],'utf8'))[PLATE];
@@ -79,7 +79,7 @@ if(process.argv[5]==='v'){console.log('  cond:',JSON.stringify(plan.plist));cons
 await page.evaluate(()=>{document.querySelectorAll('img').forEach(im=>im.style.pointerEvents='none');});
 await page.getByText('Save',{exact:true}).first().click({force:true}).catch(()=>{});
 await pollUntil(page,()=>!![...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null),{timeout:5000});
-for(let i=0;i<3;i++){const ok=await page.evaluate(()=>{const t=[...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null);if(t){t.click();return true;}return false;});if(!ok)break;await pollUntil(page,()=>!([...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null)),{timeout:1200});}
+await clickOks(page,{max:3,gap:1200}); // a second confirm dialog may follow the first (waitready.mjs)
 await page.waitForLoadState('networkidle',{timeout:1500}).catch(()=>{}); // the save round-trip may still be in flight after the OK dialog is gone
 // same reason as the two gotos above: element presence isn't proof the price field settled
 await page.goto(url,{waitUntil:'domcontentloaded'}); await page.waitForTimeout(3500);
