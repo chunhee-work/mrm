@@ -14,6 +14,8 @@ export const OPEN_LIMIT = 500;
 /** a running job whose lease is older than this belongs to a worker that died: not load (worker JOB_LEASE_SECONDS, default 900) */
 const LEASE_SEC = 900;
 /** only the worker's "this job is done" sentences are read (a loose net; step-tasks.ts merimenDone decides), so a chatty case cannot push another case's lines out of the limit */
+/** lines that are NOT movement: a retry, a failure, an error. A case that only repeats these still goes red after SLOW_MIN (plan review round 5) */
+export const NOT_MOVING = "^Trying again|[Ff]ailed|[Ee]rror|[Rr]etry";
 export const DONE_LINES = "Case created in Merimen|already exists in Merimen|Adjuster Report saved|Documents uploaded|Documents already in Merimen|Photos: upload|[0-9]+ parts|Estimate details";
 const safeJson = (s: string): unknown => { try { return JSON.parse(s); } catch { return null; } };
 
@@ -27,9 +29,9 @@ export async function flowNow(scope: Scope, db: Db = defaultDb, stopsFor: typeof
         (SELECT j.locked_by FROM jobs j WHERE j.case_id = c.id AND j.state = 'running' AND j.locked_at > now() - make_interval(secs => ${LEASE_SEC}) ORDER BY j.id DESC LIMIT 1) AS alive_by,
         -- the worker parks queued Merimen jobs as 'paused' while the org's Merimen login is blocked
         (SELECT j.step FROM jobs j WHERE j.case_id = c.id AND j.state = 'paused' ORDER BY j.id DESC LIMIT 1) AS paused_job,
-        -- movement = a new event or a new job. NOT jobs.locked_at: the lease thread touches it every 30 s even when the job itself hangs
+        -- movement = a new event (not a retry or failure line) or a new job. NOT jobs.locked_at: the lease thread touches it every 30 s even when the job itself hangs
         extract(epoch FROM now() - greatest(c.created_at, coalesce(c.done_at, c.created_at),
-          coalesce((SELECT max(e.at) FROM case_events e WHERE e.case_id = c.id), c.created_at),
+          coalesce((SELECT max(e.at) FROM case_events e WHERE e.case_id = c.id AND e.message !~ ${NOT_MOVING}), c.created_at),
           coalesce((SELECT max(j.created_at) FROM jobs j WHERE j.case_id = c.id), c.created_at))) / 60 AS idle_min
       FROM cases c
       WHERE c.deleted_at IS NULL AND ${ok} AND (c.status <> 'done' OR c.done_at > now() - interval '24 hours')

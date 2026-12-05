@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { flowNow, OPEN_LIMIT, DONE_LINES } from "./flow";
+import { flowNow, OPEN_LIMIT, DONE_LINES, NOT_MOVING } from "./flow";
 import { merimenDone } from "@/lib/step-tasks";
 import { pickWorker, ONLINE_SEC, HOST_ROW_DAYS, STATIONS, STATION_INFO } from "./flow-place";
 
@@ -139,4 +139,10 @@ test("the database filter lets through every sentence that ticks a job, for ever
   const ticked = new Set<string>();
   for (const l of lines) { const jobs = merimenDone(l); assert.ok(jobs.length, l); assert.ok(new RegExp(DONE_LINES).test(l), l); jobs.forEach((j) => ticked.add(j)); }
   for (const id of STATIONS) for (const j of STATION_INFO[id].jobs) if (j.id) assert.ok(ticked.has(j.id), j.id);
+});
+
+test("a retry or a failure line is not movement; a line that ticks a job always is", () => {
+  const no = new RegExp(NOT_MOVING);
+  for (const l of ["Trying again", "Trying again: the details were corrected", "Scan failed", "Worker error", "Phase B stopped. Parts and labour could not be ticked (Error 500)"]) assert.ok(no.test(l), l);
+  for (const l of ["Reading documents", "Received 1 file(s)", "Case created in Merimen", "Adjuster Report saved", "Documents uploaded", "Photos: upload 78 of 78", "42 parts ticked", "Estimate details saved", "== 8 DOC upload"]) assert.ok(!no.test(l), l);
 });

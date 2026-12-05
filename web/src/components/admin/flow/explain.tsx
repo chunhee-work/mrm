@@ -5,6 +5,8 @@ import { STATIONS, STATION_INFO, STATION_LABEL, WHO_LABEL, WHO_SHORT, fmtIdle, j
 
 export const DOT = { run: "bg-[#12a150]", wait: "bg-[#f59e0b]", stop: "bg-[#e5352b]", idle: "bg-hair2", done: "bg-[#12a150]" } as const;
 export const TEXT = { run: "text-[#0b7a3b]", wait: "text-[#a15c00]", stop: "text-[#c22a21]", idle: "text-mute", done: "text-[#0b7a3b]" } as const;
+/** the state in one word beside the colour, so it does not rest on colour alone */
+export const STATE_WORD = { run: "Working", wait: "Waiting for the user", stop: "Stuck", idle: "", done: "" } as const;
 /** the state of a box as its outline: a coloured edge with a soft glow of the same colour (owner 2026-12-05: the outline, not a dot) */
 export const GLOW = {
   run: "border-[#12a150] shadow-[0_0_0_1px_#12a150,0_0_18px_-2px_rgb(18_161_80/0.55)]",
@@ -64,7 +66,7 @@ export function StepStrip({ counts, cases, picked, onPick }: { counts: StationCo
               <span className="text-[13px] leading-snug text-mute">{info.what}</span>
               <span className="mt-auto flex flex-wrap items-center gap-1 pt-1">
                 {id === "ready" ? <span className={`text-[12px] font-semibold ${TEXT[light]}`}>{c.total} finished in 24 h</span>
-                  : here.length ? <>{here.slice(0, 3).map((k) => <Plate key={k.id} c={k} />)}{here.length > 3 ? <span className="text-[12px] font-semibold text-mute">+{here.length - 3}</span> : null}</>
+                  : here.length ? <><span className={`w-full text-[12px] font-semibold ${TEXT[light]}`}>{STATE_WORD[light]}</span>{here.slice(0, 3).map((k) => <Plate key={k.id} c={k} />)}{here.length > 3 ? <span className="text-[12px] font-semibold text-mute">+{here.length - 3}</span> : null}</>
                   : <span className="text-[12px] font-medium text-mute">No car here now</span>}
               </span>
             </button>
