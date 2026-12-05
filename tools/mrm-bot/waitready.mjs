@@ -49,7 +49,7 @@ export async function clickOks(page, { max = 3, gap = 1200 } = {}) {
     const gone = await pollUntil(page, () => !([...document.querySelectorAll('input,button')].find(e => /^OK$/.test((e.value || e.innerText || '').trim()) && e.offsetParent !== null)), { timeout: gap, settle: 0 });
     if (!gone) continue;
     // its own `gap` for the next dialog to come, however long the first took to close
-    if (!(await pollUntil(page, OK_VISIBLE, { timeout: gap, settle: 0 }))) return i + 1;
+    if (i + 1 === max || !(await pollUntil(page, OK_VISIBLE, { timeout: gap, settle: 0 }))) return i + 1;
   }
   return max;
 }
