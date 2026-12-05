@@ -32,6 +32,9 @@ WHERE me.id = %s
 LIMIT 1
 """
 PLATE_BUSY = "plate_busy"
+# a Phase job claimed while the org waits for the automatic re-login (another job's logout): never a try (egm-mac r13)
+SESSION_WAIT = "session_wait"
+WAITS = ("create_busy", PLATE_BUSY, SESSION_WAIT)
 
 MAX_ATTEMPTS = 3  # a lease that ran out (jobs.RECLAIM_SQL) or a worker error (loop.py): the third claim is the last
 # "Try again later" (Outcome "requeue"): try 1 -> wait 30 s -> try 2 -> wait 2 min -> try 3 -> wait 10 min -> try 4 -> failed.
@@ -379,7 +382,7 @@ class PgRepo:
         if outcome.job_state == "requeue":
             # put back with a wait (jobs.not_before, migration 0007), and only so many times: `attempts` is the number of claims so far
             attempts = int(job.get("attempts") or 1)
-            busy = outcome.error in ("create_busy", PLATE_BUSY)  # only waited for another case: never a try (WORKER_SLOTS > 1)
+            busy = outcome.error in WAITS  # only waited for another case: never a try (WORKER_SLOTS > 1)
             gave_up = attempts >= REQUEUE_MAX_ATTEMPTS and not outcome.session_lost and not busy
             state = "failed" if gave_up else "queued"
         if outcome.session_lost and state == "queued":
@@ -393,11 +396,11 @@ class PgRepo:
                 "UPDATE worker_sessions SET status = 'expired', detail = 'not_logged_in' WHERE org_id = %s AND status = 'connected'",
                 (job["org_id"],),
             ))
-        elif outcome.error in ("create_busy", PLATE_BUSY) and state == "queued":
+        elif outcome.error in WAITS and state == "queued":
             st.append((
                 "UPDATE jobs SET state = 'queued', locked_by = NULL, locked_at = NULL, attempts = GREATEST(attempts - 1, 0), "
                 "not_before = now() + (%s || ' seconds')::interval WHERE id = %s AND state = 'running'",
-                ("120" if outcome.error == PLATE_BUSY else "60", job["id"]),
+                ("120" if outcome.error == PLATE_BUSY else "60", job["id"]),  # session wait: 60 s, the re-login is quick
             ))
         elif outcome.job_state == "hold":
             st.append(("UPDATE jobs SET locked_at = now() WHERE id = %s AND state = 'running'", (job["id"],)))
@@ -434,7 +437,7 @@ class PgRepo:
             if outcome.total_rm:  # the estimate is saved in Merimen either way
                 st.append(("UPDATE cases SET total_rm = %s WHERE id = %s", (outcome.total_rm, job["case_id"])))
         error = outcome.error or (((outcome.stop_error + ": " if outcome.stop_error else "") + "gave up after %d tries" % attempts) if gave_up else None)
-        if outcome.error in ("create_busy", PLATE_BUSY) and state == "queued":
+        if outcome.error in WAITS and state == "queued":
             error = None  # waiting for another create is not a problem of this case: its error stays as it was (only the event)
         # a retry that ran out with a stop of its own (a photo list never readable) waits for a person like that stop does, so the
         # Done press can start Phase B (followup_steps wants waiting_user / phase_b; a first Phase A would else stay phase_a)
@@ -472,7 +475,7 @@ class PgRepo:
             if job.get("step") == "photo_model" else ("", ())
         # a same-plate wait is asked every 2 min for as long as the other case is open: its line is written once, not each time
         once = (" AND NOT EXISTS (SELECT 1 FROM case_events e1 WHERE e1.case_id = %s AND e1.message = %s"
-                " AND e1.id = (SELECT max(e2.id) FROM case_events e2 WHERE e2.case_id = %s))") if outcome.error == PLATE_BUSY else ""
+                " AND e1.id = (SELECT max(e2.id) FROM case_events e2 WHERE e2.case_id = %s))") if outcome.error in (PLATE_BUSY, SESSION_WAIT) else ""
         for row in event_rows(outcome.event or ""):  # a long event is cut into rows between its step lines (plan #178 §4), in order
             st.append((
                 "INSERT INTO case_events (case_id, step, message) SELECT %s, %s, %s WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + claude_after[0] + ")" + once,

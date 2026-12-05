@@ -1,7 +1,7 @@
-# Website worker runs the Mac batch scripts (rev 13, 2026-12-05)
+# Website worker runs the Mac batch scripts (rev 14, 2026-12-05)
 
 Rev 1 (2026-11-29) was the plan; the code was built from it and has moved on (Mac mini host, several cases at once, head-start
-planner). Rev 2-13 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
+planner). Rev 2-14 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
 Owner rules this design must keep: `egm-mac/owner_rules_context.md`.
 
 ## Goal
@@ -9,15 +9,17 @@ Owner decision 2026-11-29 16:08 MYT: the website worker does a case by running t
 (`tools/batch/phase_a.py`, `tools/batch/phase_b.py`, `tools/step2/apply_plan.py`, `tools/step2/finish.py` and the
 `tools/mrm-bot/*.mjs` they call). `tools/batch/intake.py` (WhatsApp zip → batch folder) and the Mac's step-1 reading agents are
 **not** run: the website already holds the files and the read case data, so `mac_batch.write_batch` / `data_json` build the batch
-folder in their place. The scripts carry worker-only hooks (`MRM_WORKER` exit 75, `MRM_CDP`, the per-window session file,
+folder in their place. The scripts carry hooks the worker uses (`MRM_WORKER` exit 75, `MRM_CDP`, the per-window session file,
 `NAMES_DIR`, `PHOTOPLAN`, the `fillempty` "empty left" line) and the worker reads their output lines (see Risks). The repo's `playbook/` is the law for every Merimen step. The worker never submits to the insurer.
 
 Targets (owner 2026-12-02 / 2026-12-05): **3.5 minutes per case end to end** (upload to "ready to submit by hand", the user's
 naming time left out), and **100 cases at once**.
 
 Done when: one real case goes website upload → 「完成」 → "Ready to submit in Merimen by hand", every Merimen step done by the Mac
-scripts, and the timeline shows each step (this design: every `== <n>` step header of phase_a.py / apply_plan.py and the Step 2 planner line of a run are
-kept, then its newest lines, 36 script rows in all, after at most 3 header rows (prep, rules, one odometer cost; 4 kept as room); `store.SCRIPT_ROWS` 40). Measuring the end-to-end time against the targets is the next plan
+scripts, and the timeline shows each step. As built this is met for Phase A only: every `== <n>` step header of phase_a.py and
+the Step 2 planner line of a run are kept, then its newest lines naming the plate. phase_b.py, apply_plan.py and finish.py print no
+such header, so in Phase B only lines naming the plate are kept (apply_plan's manual / est / fillempty lines do not appear);
+showing Phase B's steps is a next-plan item. In all, 36 script rows in all, after at most 3 header rows (prep, rules, one odometer cost; 4 kept as room); `store.SCRIPT_ROWS` 40). Measuring the end-to-end time against the targets is the next plan
 (today only `phase_a_timing.json` browser minutes, the prep line, and each job's start and end in the worker log, not on the
 timeline, are measured; its "waited" part also holds the job's own rules pull).
 
@@ -120,7 +122,7 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
    with `--setting-sources project` (owner brief 2026-11-30), so that checkout's `.claude/settings.json` allow rules and its
    `CLAUDE.md` (which asks for Chinese replies, so a note may be in Chinese) also apply; the worker's deny list wins over them and
    also refuses other shells and runners (for example `node`, `npx`, `bash`, `curl`, `python3 -c`) and every Merimen script (`*.mjs`, `phase_a.py` … `mrm.py`;
-   `mac_plan.PLANNER_DENY`), whatever the checkout allows. Other `python3` runs an allow rule there could add are not closed (open question 11). `mac_headstart.plan` reuses the head-start plan, revises only changed names, or
+   `mac_plan.PLANNER_DENY`), whatever the checkout allows. Any other command the checkout allows outside `PLANNER_DENY` (which also refuses `git`, `gh`, `ssh`, `scp`) still runs, for example other `python3` runs (open question 11). `mac_headstart.plan` reuses the head-start plan, revises only changed names, or
    plans in full. In Phase B a batch file the agent changed anyway is put back and the case stops; the head-start run has only the
    deny list (no snapshot check). There is no host-wide limit on Phase B planner runs (only head starts are limited). Every head-start
    attempt of a case (also one then skipped for the limit, a stale catalogue or the switch) and a Phase B with no snapshot first
@@ -133,7 +135,7 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
    `plan_done_` marks); manual prices and door hinge comments are set by code (`manual_prices.py`, `hinge_cmt.py`).
 6. **Finished case** (owner 2026-12-05): the `checks` job runs `mac_phase.purge` just before it marks the case done. It ends a
    head start still running, then deletes the batch folder's contents (PDFs, photos, `up/`, `data/<PLATE>.json`, logs, head-start
-   files) and `~/mrm-bot/{cases,report,uploads}_<case id>.json`. It keeps (`KEEP_AFTER_DONE`, no customer details): `ids.txt`
+   files in the folder; the head-start plan copy in `s2/` stays, see Risks) and `~/mrm-bot/{cases,report,uploads}_<case id>.json`. It keeps (`KEEP_AFTER_DONE`, no customer details): `ids.txt`
    and the `create_submitted_` / `create_next_` marks (plate, Merimen case ids, account name), which phase_a.py's duplicate guard
    reads, so the same claim uploaded again stops as "duplicate case" while the first Merimen case is still in the account's
    worklist; and the Step 2 `plan_made_` / `plan_applied_` / `plan_done_` / `plan_unloaded_` marks and `final_plan_` copy, so a
@@ -158,7 +160,7 @@ the removed list passes to the scripts, including the agent's API credentials.
 `TEST=1`; counts only as `on`), `MERIMEN_CREATE_ONLY_CASE` (every other case runs as TEST), `WORKER_HEADSTART` (default on),
 `WORKER_SLOTS` (up to 200), `ORG_CONCURRENCY`, `WORKER_ACCOUNTS`, `MRM_PORT_ACCOUNTS`, `WORKER_AGENT_MODEL` / `WORKER_AGENT_EFFORT`,
 login: `EXT_CONNECT`, `MERIMEN_LOGIN`, `MERIMEN_RELOGIN`, `WORKER_KICK_HOLD`, `RELOGIN_BUSY_WAIT` (default 0); host:
-`WORKER_LOCK_DIR` (start gap, head-start file, plate locks, running files, kick-hold and pull-failure files, the one-worker-per-Chrome-port lock, agent settings; **must be set** on the Mac mini so
+`WORKER_LOCK_DIR` (start gap, head-start file, alerts state, plate locks, running files, kick-hold and pull-failure files, the one-worker-per-Chrome-port lock, agent settings; **must be set** on the Mac mini so
 every worker process shares the plate locks; unset = the temp folder), `WORKER_STATE`, `WORKER_BATCH_ROOT`, `WORKER_PLANNER_CMD`,
 `WORKER_PLANNER_TIMEOUT`, `WORKER_JOB_MAX_SECONDS`, `WORKER_LOGIN_ONLY`.
 **Production values** (they keep owner rules): `WORKER_ALERT_EMAIL` must be set to the operator (the owner): without it the
@@ -174,7 +176,9 @@ its batch folder that the old steps do not read, so it must be finished with the
 Owner rule: the worker stops only for a missing document and the user's 「完成」; anything that stops a case is shown in the UI with
 the reason and the fix (stopped-case popup).
 - **Missing document** → `pending_doc` naming the document (`create_spec.pending_doc`), including "no documents at all".
-- **Put back, not a person stop**: a logout (exit 75 / `LOGGEDOUT`). With `EXT_CONNECT`, `MERIMEN_LOGIN` and `MERIMEN_RELOGIN`
+- **Put back, not a person stop**: a Phase job claimed while the org waits for the automatic re-login (another job's logout set
+  the session to expired): put back for 60 s, not a try, the case line says once "Waiting for the worker to log in to Merimen
+  again (automatic)" (`store.SESSION_WAIT`). A logout (exit 75 / `LOGGEDOUT`). With `EXT_CONNECT`, `MERIMEN_LOGIN` and `MERIMEN_RELOGIN`
   on and the re-login built (`MERIMEN_CRED_KEY` set) it is not counted as a try; caps: the 4th logout of one case in `LOST_WINDOW` (6 h) stops it, and with 4 logouts of an org
   already recorded in 3 h the 5th holds the org for 6 h (with `WORKER_SLOTS > 1`, logouts within 12 min with no good re-login between count once). While
   held, the org's Merimen jobs are not taken (up to 6 h) and the case line says "Phase A/B paused. Merimen logged out during the
@@ -200,8 +204,9 @@ the reason and the fix (stopped-case popup).
   re-login off. (`case_mismatch` / `home_tab_write` belong to the worker's own Playwright steps, not this path.)
   How the popup shows them (`web/src/lib/case-stop.ts`, pinned in its test): a field the user can fix (Manager / Adjuster /
   workshop) opens Details; a logout cap shows Try again; a stop only we can fix (`no_account`, every `rules_missing` including a
-  failed `~/mrm-bot` sync, the planner not installed or out of credit, duplicate case, an old script copy, Phase B with no Merimen
-  case, no Step 2 catalogue) shows the reason with no button; our own failure (a crash, a script over 7200 s, a planner time-out or
+  failed `~/mrm-bot` sync, the planner not installed or out of credit, duplicate case or an unclear create ("a case may exist",
+  "not created again"), no Merimen model option in the family, the create-data codes `insurer_lonpac` / `insurer_unknown` /
+  `liberty_branch` / `client_insurance` / `missing_data`, an old script copy, Phase B with no Merimen case, no Step 2 catalogue) shows the reason with no button; our own failure (a crash, phase_a.py / phase_b.py over 7200 s (an apply_plan.py time-out shows its "check the estimate" sentence), a planner time-out or
   no plan written, phase_b.py wrote no final names) shows Retry; something to mend in Merimen by hand, and every stop whose
   sentence says what to press (photos out of order: 完成 twice; Select Parts did not load: 完成 again; apply_plan.py failed: check
   the estimate) shows the worker's sentence and Try again; anything else shows Try again.
@@ -309,6 +314,7 @@ the reason and the fix (stopped-case popup).
 11. Rules safety: pull a pinned tag instead of `main`, and/or run the worker's output-line tests (`worker/tests/test_mac_*.py`)
    in CI on every rules commit before it reaches `main`? The same check could refuse a commit that adds planner allow rules in
    the rules checkout's `.claude/settings.json` (the planner loads them) or changes its `CLAUDE.md` reply language.
-12. A stop only we can fix (no Chrome account mapping, rules checkout, planner missing, duplicate case, no catalogue) leaves the
+12. A stop only we can fix (no Chrome account mapping, rules checkout, planner missing, duplicate case, no model option in the
+   family (its sentence asks to pick the model by hand, which the website cannot do), create-data codes, no catalogue) leaves the
    case waiting with nothing the user can press, and today no mail tells the owner. Mail the owner once per such case
    (suggested), or show these on an operator page?

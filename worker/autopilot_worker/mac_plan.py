@@ -41,6 +41,7 @@ PLANNER_DENY = [
     "Bash(node *)", "Bash(npx *)", "Bash(bash *)", "Bash(sh *)", "Bash(zsh *)", "Bash(osascript *)", "Bash(curl *)", "Bash(wget *)",
     "Bash(*.mjs*)", "Bash(*phase_a.py*)", "Bash(*phase_b.py*)", "Bash(*apply_plan.py*)", "Bash(*finish.py*)", "Bash(*intake.py*)",
     "Bash(*mrm.py*)", "Bash(python3 -c*)", "Bash(python -c*)",
+    "Bash(git *)", "Bash(gh *)", "Bash(ssh *)", "Bash(scp *)",  # egm-mac r13: no push of the rules repo, nothing leaves the host
 ]
 
 

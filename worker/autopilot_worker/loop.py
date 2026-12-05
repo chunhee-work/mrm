@@ -276,7 +276,7 @@ def _not_merimen(outcome: Outcome) -> bool:
     err = outcome.error or ""
     if outcome.job_state == "requeue" and not err and (not outcome.event or outcome.event.startswith("Waiting for you to log in")):
         return True  # a wait before the step ran (gate, session, Done not pressed): Merimen was not driven, nothing was cut off
-    return bool(outcome.pending_doc) or err in ("documents", "concurrency_unsafe", "writes_off") or err.startswith("missing ")
+    return bool(outcome.pending_doc) or err in ("documents", "concurrency_unsafe", "writes_off", "session_wait") or err.startswith("missing ")
 
 
 def _may_come_from_logout(job: dict, outcome: Outcome, seen_login: bool) -> bool:

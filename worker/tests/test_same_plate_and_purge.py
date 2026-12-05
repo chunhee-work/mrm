@@ -322,3 +322,18 @@ def test_stop_ends_an_agent_its_dead_head_start_left(tmp_path, monkeypatch):
     finally:
         agent.kill()
         agent.wait()
+
+
+def test_waiting_for_the_automatic_re_login_is_not_a_try_and_asks_nothing_of_the_user():
+    """egm-mac r13: a Phase job claimed while another job's logout is being fixed: no try used, no 'log in' ask."""
+    from autopilot_worker import pipeline
+    from autopilot_worker.store import SESSION_WAIT
+
+    repo = PgRepo("", db=_Rec())
+    repo.apply({"id": 7, "case_id": "c", "org_id": "o", "attempts": 4, "step": "phase_a"},
+               Outcome("requeue", error=SESSION_WAIT, event="Waiting for the worker to log in to Merimen again (automatic)"))
+    text = " ".join(s for s, _ in repo.db.batches[0])
+    assert "attempts = GREATEST(attempts - 1, 0)" in text and "'failed'" not in text
+    assert not any(s.lstrip().startswith("UPDATE cases") for s, _ in repo.db.batches[0])
+    src = open(pipeline.__file__, encoding="utf-8").read()
+    assert "Waiting for you to log in on the worker Chrome" not in src

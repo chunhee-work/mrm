@@ -191,3 +191,16 @@ Reviewers: egm-design and egm-codebase-details, both ran. Not clean.
 | Phase B steps not `== n` headers | Nit | FIX (doc) | "each step header of phase_a.py / apply_plan.py" |
 | Odometer rows counted as 2 | Nit | FIX (doc + comment) | |
 | `MRM_CDP` only when mapped; `write_batch` also writes meta.json / ids.txt | Nit | FIX (doc) | |
+
+## Round 13
+
+Reviewers: egm-design and egm-codebase-details, both ran. Not clean.
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Timeline claim names apply_plan.py step headers that do not exist | Blocker | FIX (doc) | "each step" met for Phase A only; Phase B keeps plate lines; showing Phase B steps is a next-plan item |
+| A Phase job claimed while the org waits for re-login used a try and asked the user to log in | Major | FIX (code + doc) | `store.SESSION_WAIT`: put back 60 s, not a try, line written once, no ask; test |
+| Popup "check" list incomplete (model option, unclear create, create-data codes) | Major | FIX (doc) | Listed; model option added to open question 12 |
+| Planner Bash scope narrower in doc than in code; git push risk | Nit | FIX (code + doc) | `PLANNER_DENY` adds git / gh / ssh / scp; doc says any other allowed command still runs |
+| apply_plan.py time-out shows "check the estimate" | Nit | FIX (doc) | |
+| WORKER_LOCK_DIR alerts state; "worker-only hooks"; head-start plan copy in s2 kept | Nit | FIX (doc) | |

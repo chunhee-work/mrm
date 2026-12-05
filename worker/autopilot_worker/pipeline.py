@@ -409,7 +409,10 @@ def handle_job(job: dict, case: dict, photos: list[dict], *, gate: str, session:
         if gate != "ready":
             return Outcome("requeue")
         if session != "connected":
-            return Outcome("requeue", event="Waiting for you to log in on the worker Chrome")
+            # the worker logs in again by itself (owner: automatic re-login): a wait, not a try, and nothing asks the user (egm-mac r13)
+            from .store import SESSION_WAIT
+
+            return Outcome("requeue", error=SESSION_WAIT, event="Waiting for the worker to log in to Merimen again (automatic)")
         if step == "phase_b" and not case.get("photos_done_at"):
             return Outcome("requeue")
         from . import mac_phase
