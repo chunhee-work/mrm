@@ -98,3 +98,17 @@ Reviewers: egm-design (1 Major) and egm-codebase-details (clean, 5 Nits), both r
 | tickall lacked the 2 s + 30 s navigation step | Nit | FIX (code) | Ported |
 | Speed goal not reconciled; sandbox gate not recorded | Nit | FIX (doc) | Goal change (speed); sandbox run with a Thatcham dialog is a gate before real cases |
 | Ceiling wording; clickOks reason backwards; networkidle list; `at` then STOP; pollUntilNavigated unused | Nit | FIX (doc) | |
+
+## Round 10
+Reviewers: egm-design (2 Major) and egm-codebase-details (1 Blocker, 1 Major), both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| `framenavigated` fires at commit, not at the POST: hidden-dialog step did not work (round-8 fix failed) | Blocker | FIX (code + doc) | `navWatch` listens for the main frame's navigation request from before the click; `navSettled` waits for it to end and load |
+| tickall crash / swallowed error went on to gonext silently | Major | FIX (code) | tickall try/catch → one STOP; apply_plan stops the plate on a tickall STOP or no `at` line |
+| No test plan | Major | FIX (tests + doc) | waitready.test.mjs (8 fake-page tests, in CI); test plan section with the sandbox run's checks |
+| tickall's other kept waits / OK loop not described | Nit | FIX (doc) | |
+| Builder section still open | Nit | FIX (doc) | Closed for batch 1; later batches need a plan |
+| waitForResponse not in alternatives | Nit | FIX (doc) | |
+| Stale mac_run comment | Nit | FIX | |
+| Mac-only `safe()` re-run on "reading 'value'" | Nit | Accepted | Owner's Mac path, outside this design; worker unaffected |

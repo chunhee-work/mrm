@@ -53,3 +53,26 @@ export async function clickOks(page, { max = 3, gap = 1200 } = {}) {
   }
   return max;
 }
+
+// Review round 10 (2026-12-05): a save whose button hides on click while its form posts leaves the old document "complete"
+// with nothing to poll. Watch the main frame's navigation REQUEST (sent at the click, unlike `framenavigated`, which fires only
+// when Merimen's answer commits). Call navWatch() BEFORE the click; after the click's own check, navSettled() waits up to `grace`
+// for a navigation request to be sent and, when one was, up to `timeout` for it to end and the new page to load.
+export function navWatch(page) {
+  const w = { started: false, ended: false, req: null };
+  const onReq = (r) => { try { if (r.isNavigationRequest() && r.frame() === page.mainFrame()) { w.started = true; w.ended = false; w.req = r; } } catch (e) { /* a frame gone */ } };
+  const onEnd = (r) => { if (r === w.req) w.ended = true; };
+  page.on('request', onReq); page.on('requestfinished', onEnd); page.on('requestfailed', onEnd);
+  w.off = () => { page.off('request', onReq); page.off('requestfinished', onEnd); page.off('requestfailed', onEnd); };
+  return w;
+}
+export async function navSettled(page, w, { grace = 2000, timeout = 30000, interval = 150 } = {}) {
+  const t0 = Date.now();
+  while (!w.started && Date.now() - t0 < grace) await page.waitForTimeout(interval);
+  if (!w.started) { w.off(); return true; }   // no navigation: the save answered in place
+  while (!w.ended && Date.now() - t0 < timeout) await page.waitForTimeout(interval);
+  w.off();
+  if (!w.ended) return false;
+  // the answer is in: the new document commits and loads (an evaluate that throws mid-swap reads as "not yet")
+  return pollUntil(page, () => document.readyState === 'complete', { timeout: Math.max(timeout - (Date.now() - t0), 3000), settle: 300 });
+}

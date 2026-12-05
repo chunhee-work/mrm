@@ -1,5 +1,5 @@
 import { chromium } from 'playwright-core'; import { readFileSync } from 'fs';
-import { pollUntil } from './waitready.mjs';
+import { pollUntil, navWatch, navSettled } from './waitready.mjs';
 // Select Parts -> Next ("Save & Edit Estimates", a save) -> every Thatcham "Apply & Submit" -> the estimate page.
 // Review 2026-12-05: every way this can fail ends in ONE line starting with "STOP:" (apply_plan.py then writes nothing more on
 // the plate and leaves it out of finish.py; the worker asks for 完成 again, which applies the plan again). On success the last
@@ -37,17 +37,17 @@ try{
     // the pressed button is marked: its save has finished when THAT button is gone or hidden on a loaded page, or a new page has
     // loaded. Another Apply & Submit (the next Thatcham dialog, drawn at once or in its place) is the next turn of this loop, never
     // a reason to wait (review round 7, 2026-12-05)
+    const w=navWatch(page);
     const a=await page.evaluate((i)=>{const t=[...document.querySelectorAll('input,button,a,td,span')].find(e=>/^Apply & Submit$/.test((e.value||e.textContent||'').trim())&&e.offsetParent!==null&&!e.hasAttribute('data-mrm-pressed'));if(t){t.setAttribute('data-mrm-pressed',String(i));t.click();return 1}return 0},i);
-    if(!a)break;
+    if(!a){w.off();break;}
     pressed++;
     const t0=Date.now();
     // a save like Next: wait up to NAV_MAX, so a slow save is never pressed a second time while it runs
     const done=await pollUntil(page,(x)=>{if(document.readyState!=='complete')return false;if(location.href!==x.u)return true;const el=document.querySelector(`[data-mrm-pressed="${x.i}"]`);return !el||el.offsetParent===null;},{timeout:NAV_MAX,settle:300,arg:{u:prevUrl,i}});
     if(!done) await stop(`Apply & Submit did not finish in ${NAV_MAX/1000} s (Thatcham parts may not be saved)`);
-    // a dialog hidden on click while its form posts: when a new page is on its way, wait for it to load (up to NAV_MAX)
-    // two steps (round 8): up to 2 s for the main frame to start a new page, then up to NAV_MAX for that page to load
-    if(page.url()===prevUrl){const nav=await page.waitForEvent('framenavigated',{predicate:f=>f===page.mainFrame(),timeout:2000}).then(()=>1).catch(()=>0);
-      if(nav&&!(await pollUntil(page,()=>document.readyState==='complete',{timeout:NAV_MAX,settle:300}))) await stop(`Apply & Submit did not finish in ${NAV_MAX/1000} s (Thatcham parts may not be saved)`);}
+    // a dialog hidden on click while its form posts: its navigation request (seen from the click on) must end and the new page
+    // load, up to NAV_MAX from the click (review round 10)
+    if(!(await navSettled(page,w,{timeout:NAV_MAX}))) await stop(`Apply & Submit did not finish in ${NAV_MAX/1000} s (Thatcham parts may not be saved)`);
     // Apply & Submit is where Merimen assigns catalogue reference prices to the selected parts; a trailing AJAX price-lookup can
     // still be in flight after readyState===complete, so give the network a chance to go idle before the next click/read
     await page.waitForLoadState('networkidle',{timeout:2000}).catch(()=>{});

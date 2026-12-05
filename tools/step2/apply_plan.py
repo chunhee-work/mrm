@@ -84,9 +84,11 @@ def one(p):
     for l in side_guard.sensor_pairs(P,C): print(p,'sensor',l,'qty 2 +',P['cmt'][l],flush=True)
     json.dump({'CP':P['CP'],'N':P['N'],'R':P['R'],'CM':P.get('CM',[])},open(f'{H}/s2/apply_{p}.json','w'))   # parts + labour + misc in ONE save
     o=run('tickall.mjs',c,e,'session_base.txt',f'{H}/s2/apply_{p}.json',log=f'{H}/s2/apply_{p}.log'); print(p,'tick',[l for l in o.splitlines() if 'ticked' in l][:1])
-    # review round 9: a Thatcham Apply & Submit after tickall's Save that did not finish is a STOP like gonext's (nothing read it back)
-    if any(l.startswith('WAIT TIMEOUT Apply & Submit') for l in o.splitlines()):
-        print(p,'STOP: Apply & Submit after Save did not finish in 30 s (Thatcham parts may not be saved)',flush=True); NO_NEXT.add(p); return
+    # review rounds 9-10: tickall's Save / Thatcham Apply & Submit not confirmed (its STOP line, or no "at" line: node crashed) is a
+    # STOP like gonext's: nothing reads that save back, so gonext (another save) does not run and nothing more is written
+    ts=[l.strip() for l in o.splitlines() if l.strip().startswith('STOP')]
+    if not ts and not any(l.startswith('at ') for l in o.splitlines()): ts=['STOP: tickall.mjs gave no result (Save not confirmed)']
+    if ts: print(p,ts[0],flush=True); NO_NEXT.add(p); return
     open(f'{H}/state/sel_{p}_mine.json','w').write(run('selstate.mjs',c,e,'session_base.txt'))
     g=run('gonext.mjs',c,e,'session_base.txt')
     # review 2026-12-05: Next ("Save & Edit Estimates") did not happen -> nothing after it may write on the details page
