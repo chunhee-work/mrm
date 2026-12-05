@@ -171,11 +171,18 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   stop, the old-copy check), loaded once from the worker's install when the process starts; and the website deploy of main
   (`web/src/lib/case-stop.ts`, the popup kinds). The order is: (1) through the Mac mini thread, stop the worker (or let it
   finish its running cases) before the merge; (2) merge #251 and confirm the Vercel production deploy of that commit; (3)
-  update the worker's own install to the merge commit and start it with only the sandbox case queued; check that the case
+  update the worker's own install to the merge commit (`git -C <worker install> rev-parse HEAD` must equal it) and start it
+  when the jobs table holds no other queued Phase B job (one SELECT; the Mac path has no switch that holds real jobs, so a job
+  queued after that minute runs on the new code, taken as the safer default as with the env switch in round 11; the same holds
+  for the owner's own runs, which share `~/mrm-bot` from the sandbox job's refresh on); check that the sandbox case
   timeline's `Rules: <sha>` line shows the merge commit (or later), with no "RULES_DIR not set" and no "pull failed" note, before
-  the run counts; (4) when that run passes, take real cases. Rollback = revert #251 on main, then the same three paths: the
-  next job's refresh brings `tools/` and `~/mrm-bot` back together (checked on the same `Rules:` line), the worker's install is
-  updated to the revert and restarted, and the web deploys the revert; no hand install or `.bak` copy is needed. The owner's own
+  the run counts; (4) when that run passes, take real cases. Rollback, when the sandbox run fails any check in the Test plan, in the same order (review round 25): (1)
+  stop the worker before the revert lands (a running #251 worker would read the reverted copies as old copies and stop every
+  case with a wrong fix); (2) merge the revert of #251 on main and confirm the Vercel deploy; (3) update the worker's install to
+  the revert commit (`rev-parse` as above), restart it, and check the next job's `Rules:` line shows the revert with no "not
+  set" / "pull failed" note (its refresh brings `tools/` and `~/mrm-bot` back together); (4) the owner pulls main before the
+  next own run, and until then does not follow an `OLD COPIES:` fix (that would put the reverted scripts back). No hand
+  install or `.bak` copy is needed. The owner's own
   runs use the same `~/mrm-bot` (the worker's refresh updates it) with the owner's own checkout: the owner pulls main after the
   merge. Until then the owner's old Python reads the new scripts' output as before (it ignores `STOP:` lines it does not know,
   the old behaviour, no worse). `FORCE=1` replaces any live file in `~/mrm-bot` that differs, as every worker refresh already

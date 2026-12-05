@@ -262,3 +262,12 @@ Reviewers: egm-design (1 Major, 1 Nit) and egm-codebase-details (2 Majors, 2 Nit
 | Gate can pass on old code (RULES_DIR unset, pull failed) | Major | FIX (doc) | The run counts only when the timeline `Rules: <sha>` shows the merge commit, no "not set" / "pull failed" |
 | Two copies of the old-copy list | Nit | FIX (test + doc) | test_mrm_old_copies checks they match |
 | Old-copy paths in the scripts untested | Nit | FIX (test) | mrm helper and apply_plan exit 3 tested |
+
+## Round 25
+Reviewers: egm-design (1 Major, 2 Nits) and egm-codebase-details (1 Major, 1 Nit), both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Rollback has no safe order: a running #251 worker flags the reverted copies; the owner's OLD COPIES fix undoes the revert | Major | FIX (doc) | Rollback in 4 numbered steps (stop worker first, revert + Vercel, worker install + `Rules:` check, owner pulls and ignores OLD COPIES until then); trigger = any failed Test plan check |
+| No check that the worker process runs the merge commit | Nit | FIX (doc) | `git -C <worker install> rev-parse HEAD` equals the merge commit |
+| Owner's real runs and real queued jobs can use new scripts before the gate passes | Nit | FIX (doc) | Start only when no other Phase B job is queued (one SELECT); after that the new code is the safer default (as round 11) |
