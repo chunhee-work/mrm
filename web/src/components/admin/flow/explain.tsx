@@ -28,17 +28,6 @@ const Plate = ({ c }: { c: Pick<FlowCase, "plate" | "state"> }) => (
   </span>
 );
 
-/** One sentence that tells a first-time reader how to read the picture. */
-export function HowToRead() {
-  return (
-    <p className="text-[14px] leading-relaxed text-mute">
-      <b className="font-semibold text-fg">How to read this:</b> every car is one claim case, riding the belt from step 1 to step 7.
-      Each step is done by the <b className="font-semibold text-fg">user</b>, the <b className="font-semibold text-fg">AI</b>, or the <b className="font-semibold text-fg">Mac mini</b> (our robot that types into Merimen, the insurers&apos; claim system).
-      Green cars are moving, amber ones wait for the user, red ones are stuck.
-    </p>
-  );
-}
-
 /** The seven steps as a strip under the line: number, name, who does it, one sentence, and the cars standing there now. */
 export function StepStrip({ counts, cases, picked, onPick }: { counts: StationCount[]; cases: FlowCase[]; picked: StationId | "worker" | null; onPick: (id: StationId) => void }) {
   return (

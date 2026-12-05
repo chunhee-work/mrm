@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { STATIONS, STATION_LABEL, countStations, demoFlow, fmtIdle, lightOf, type FlowCase, type FlowData, type StationId, type WorkerNow } from "@/lib/admin/flow-place";
 import type { Anchor, FlowScene } from "./scene";
-import { CaseRow, DOT, HowToRead, StationDetail, StepStrip, TEXT, WhoIcon } from "./explain";
+import { CaseRow, DOT, StationDetail, StepStrip, TEXT, WhoIcon } from "./explain";
 import { STATION_INFO, WHO_SHORT } from "@/lib/admin/flow-place";
 
 const POLL_MS = 5000;
@@ -162,7 +162,6 @@ export function FlowView({ initial, internal, demoFirst, still }: { initial: Flo
 
   return (
     <div className="space-y-4">
-      <HowToRead />
       <div className="flex flex-wrap items-center gap-2">
         <span className={`flex items-center gap-2 rounded-full px-3 py-1.5 text-[13px] font-semibold ${head.tone === "run" ? "bg-gotint" : head.tone === "wait" ? "bg-ambertint" : "bg-[#fde8e6]"} ${TEXT[head.tone]}`} role="status">
           <span className={`h-2.5 w-2.5 rounded-full ${DOT[head.tone]} ${head.tone === "run" ? "animate-pulse" : ""}`} aria-hidden="true" />{head.text}
