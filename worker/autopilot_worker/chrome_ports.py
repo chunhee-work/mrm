@@ -289,6 +289,7 @@ class _Auto:
     proof: dict = field(default_factory=dict)  # profile -> (pid, DevToolsActivePort mtime, port, browser path) of its last proof
     unproven: dict = field(default_factory=dict)  # profile -> (pid, first time seen running without a proof)
     alive: dict = field(default_factory=dict)  # profile -> (pid, last time asked, first time without an answer or None)
+    killed: dict = field(default_factory=dict)  # profile -> pid sent SIGKILL (a survivor is not a failed start again)
     status: dict = field(default_factory=dict)  # org -> (status, detail) for an auto org without a proven Chrome
     deleted_at: float = 0.0
 
@@ -600,15 +601,18 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
     # other worker uses it. Never under a live script of its account
     for prof, pid in procs.items():
         key = os.path.basename(prof)
-        if prof in mine and (key in running or key in STATE.launched_at or key in STATE.closing):  # a closing one has its own end
-            STATE.unproven.pop(prof, None)
-            continue
         stop = STATE.stopping.get(prof)
-        if stop and stop[0] == pid:  # SIGTERM sent: a wedged Chrome may ignore it, so SIGKILL follows (never under a live script)
+        if stop and stop[0] == pid and key not in STATE.closing:
+            # SIGTERM sent: a wedged Chrome may ignore it, so SIGKILL follows (never under a live script), also when it has
+            # answered since (it is never handed out again: see `proven`)
             if t - stop[1] >= KILL_AFTER and key not in scripts:
                 _note(f"chrome {key} did not stop: killed")
                 _signal(kill, pid, signal.SIGKILL)
                 STATE.stopping.pop(prof, None)
+                STATE.killed[prof] = pid
+            continue
+        if prof in mine and (key in running or key in STATE.launched_at or key in STATE.closing):  # a closing one has its own end
+            STATE.unproven.pop(prof, None)
             continue
         first = STATE.unproven.get(prof)
         if not first or first[0] != pid:
@@ -619,28 +623,28 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
             _signal(kill, pid, signal.SIGTERM)
             STATE.stopping[prof] = (pid, t)
             STATE.unproven.pop(prof, None)
-            if prof in mine and key in org_of:  # counted as a failed start of its org: backoff, and the mail after 3
-                _failed_start(org_of[key], key, t, mail)
+            if prof in mine and key in org_of and STATE.killed.get(prof) != pid:  # a failed start of its org: backoff, mail
+                _failed_start(org_of[key], key, t, mail)  # after 3 (once per process: a survivor of SIGKILL is not counted again)
     for prof in list(STATE.unproven):
         if prof not in procs:
             STATE.unproven.pop(prof, None)
     for prof, (pid, _t0) in list(STATE.stopping.items()):
         if procs.get(prof) != pid:
             STATE.stopping.pop(prof, None)
+    for prof, pid in list(STATE.killed.items()):
+        if procs.get(prof) != pid:
+            STATE.killed.pop(prof, None)
     # 2. idle close, over EVERY auto Chrome of this folder (an org that stopped or left the list too): no work, no live script, no
     # step tab, no re-login hold, for the idle time. While another org that is not held waits for a free Chrome the idle time is
     # WAIT_IDLE, and a held org's queued work and hold no longer keep its Chrome (a running step of it still does)
     # a held org waiting for a slot shortens nobody's idle time, nor does an org whose work ended since the last tick
-    someone_waits = any(not held(o) for o in STATE.wait_since if o in work and keys.get(o) not in proven)
+    # (nor one in start backoff, or held at chrome_starting by a live script of its own key: neither can use a freed Chrome)
+    someone_waits = any(not held(o) for o in STATE.wait_since if o in work and keys.get(o) not in proven
+                        and t >= STATE.retry_at.get(keys.get(o), 0.0) and keys.get(o) not in scripts)
     limit = WAIT_IDLE if someone_waits else idle_seconds(env)
     tabs = set(step_tabs or ())
     for key, port in running.items():
         org = org_of.get(key)
-        stuck = org is not None and held(org)  # a re-login hold (cap, failures, kick wait): none of its jobs can run now
-        if someone_waits and stuck:  # its slot goes to an org that can work: its queued jobs cannot be claimed during the hold
-            busy = key in scripts or _tabs_busy(port, tabs) or stepping(org)  # a step that runs (e.g. its planner) keeps it
-        else:
-            busy = (org is not None and org in work) or key in scripts or _tabs_busy(port, tabs) or stuck
         quiet = STATE.alive.get(profile_for(st, key))
         # (its own running step covers its step tabs; a silent Chrome's tab list cannot be read, so it is not asked)
         if (quiet and quiet[2] is not None and t - quiet[2] >= DEAD_AFTER and key not in STATE.closing and key not in scripts
@@ -654,6 +658,11 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
             if org is not None:
                 _failed_start(org, key, t, mail)
             continue
+        stuck = org is not None and held(org)  # a re-login hold (cap, failures, kick wait): none of its jobs can run now
+        if someone_waits and stuck:  # its slot goes to an org that can work: its queued jobs cannot be claimed during the hold
+            busy = key in scripts or _tabs_busy(port, tabs) or stepping(org)  # a step that runs (e.g. its planner) keeps it
+        else:
+            busy = (org is not None and org in work) or key in scripts or _tabs_busy(port, tabs) or stuck
         if busy or key not in STATE.last_busy:
             STATE.last_busy[key] = t
             continue

@@ -288,3 +288,25 @@ def test_login_check_is_put_back_offline_when_another_browser_answers(monkeypatc
         cp.STATE.clear()
         cp.reset()
     assert asked == [51001] and typed == [] and VRepo.finished["reason"] == "offline"
+
+
+def test_unknown_running_steps_count_as_stepping(monkeypatch):
+    """Plan C: when the worker cannot tell which orgs have a step running, every org counts as stepping, so no Chrome is stopped
+    or closed on that guess."""
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("WORKER_CHROME_AUTO", "on")
+    seen = {}
+    pm = cp.make_map({"main": 9322}, {"owner": "main"}, {}, on=True)
+
+    def fake(*a, **k):
+        seen["stepping"] = k["stepping"]
+        return cp.Tick(pm, {}, frozenset())
+
+    monkeypatch.setattr(cp, "refresh", fake)
+    cfg = SimpleNamespace(accounts={"main": 9322}, org_accounts={"owner": "main"})
+    loop._auto_tick(cfg, SimpleNamespace(), [], auto_launch=None, now=lambda: 0.0, step_tabs=(), mail=None,
+                    busy_orgs=lambda: (_ for _ in ()).throw(RuntimeError()))
+    assert seen["stepping"]("any") is True
+    loop._auto_tick(cfg, SimpleNamespace(), [], auto_launch=None, now=lambda: 0.0, step_tabs=(), mail=None, busy_orgs=lambda: ["o"])
+    assert seen["stepping"]("o") is True and seen["stepping"]("other") is False

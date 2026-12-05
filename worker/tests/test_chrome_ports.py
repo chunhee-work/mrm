@@ -869,3 +869,36 @@ def test_a_chrome_sent_sigterm_is_not_handed_out_even_if_it_proves_itself(tmp_pa
     assert _tick(cfg, Repo(work={"o": "t"}), host, 0.0).pm.port("o")
     cp.STATE.stopping[prof] = (host.procs[prof][0], 1.0)
     assert _tick(cfg, Repo(work={"o": "t"}), host, 2.0, kill=lambda *a: None).pm.port("o") is None
+
+
+def test_a_chrome_sent_sigterm_that_answers_later_is_still_killed(tmp_path):
+    """Plan C: a Chrome stopped as unproven that proves itself later is never handed out, and still gets SIGKILL after
+    KILL_AFTER; its org then starts again after the backoff (no slot held for ever)."""
+    host, cfg = Host(), _cfg(tmp_path)
+    repo = Repo(work={"o": "t"})
+    _tick(cfg, repo, host, 0.0, launch=lambda argv: host.launch(argv, answer=False))
+    prof = cp.profile_for(cfg.state_dir, cp.key_for("o"))
+    host.start(prof, write=False)
+    pid = host.procs[prof][0]
+    kills = []
+    k = lambda *a: kills.append(a)  # noqa: E731
+    _tick(cfg, repo, host, cp.LAUNCH_LIMIT + 1, kill=k)
+    assert (pid, cp.signal.SIGTERM) in kills
+    host.start(prof)  # it writes its file and answers now, with the same process
+    host.procs[prof] = (pid,) + host.procs[prof][1:]
+    assert _tick(cfg, repo, host, cp.LAUNCH_LIMIT + 5, kill=k).pm.port("o") is None and prof in cp.STATE.proof  # proven, never handed out
+    _tick(cfg, repo, host, cp.LAUNCH_LIMIT + 1 + cp.KILL_AFTER, kill=k)
+    assert kills[-1] == (pid, cp.signal.SIGKILL)
+
+
+def test_someone_waits_ignores_orgs_that_cannot_use_a_freed_chrome(tmp_path, monkeypatch):
+    """Plan C: an org in start backoff does not shorten another org's idle time to WAIT_IDLE."""
+    monkeypatch.setenv("WORKER_CHROME_MAX", "1")
+    host, cfg = Host(), _cfg(tmp_path)
+    _running(cfg, host, "idle")
+    closed = []
+    repo = Repo(work={"waiter": "t"})
+    _tick(cfg, repo, host, 0.0, close=lambda *a: closed.append(a))
+    cp.STATE.retry_at[cp.key_for("waiter")] = 10_000.0  # the waiter's own start failed: it waits out its backoff
+    _tick(cfg, repo, host, cp.WAIT_IDLE + 1, close=lambda *a: closed.append(a))
+    assert closed == []
