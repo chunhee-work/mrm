@@ -162,9 +162,12 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   changes (rounds 6–26, all of them: scripts, mac_run, mrm.py, add_missing, playbook 07, tests) are in PR #251, so reverting it removes them together. They are not behind an env switch: switched off, the worker would run the old code, which
   presses a slow Apply & Submit twice and passes a crash silently, so the new code is the safer default. The gate is the
   worker's restart on the Mac mini: its first step is the sandbox run below, before real cases are taken. How the code reaches the worker (`worker/autopilot_worker/rules.py`, review
-  round 23): before EVERY Phase A / B job the worker pulls its rules checkout (RULES_DIR, which must be on main) and runs
-  `FORCE=1 bash tools/mrm-bot/sync.sh install`, so its Python (apply_plan.py) and the shared `~/mrm-bot` node scripts always come
-  from the same main commit; a sync.sh that fails or skips a script stops the job (`rules_missing`, a `check` stop). The refresh
+  round 23, corrected in round 27 from `mac_phase._HostLock`): before a Phase A / B job, when no other case's script is
+  running on the host or this process has not tried a pull for 2 h (`PULL_DUE`), the worker pulls its rules checkout
+  (RULES_DIR, which must be on main) and runs `FORCE=1 bash tools/mrm-bot/sync.sh install`; otherwise the job keeps the commit
+  already checked out and its line says "Rules: <sha> (not pulled: another case's script was running)". The first job after a
+  worker start always pulls (the last-try time starts at 0), which steps (3) below rely on. Either way its Python (apply_plan.py) and the shared `~/mrm-bot` node scripts always come
+  from the same commit; a sync.sh that fails or skips a script stops the job (`rules_missing`, a `check` stop). The refresh
   only covers `tools/` and `~/mrm-bot`, and only when RULES_DIR is set and the pull works (an unset RULES_DIR or a failed pull
   keeps the old commit and only notes it). #251 reaches production by three paths (review round 24): the rules refresh
   (`tools/`, `~/mrm-bot`); the worker's own code (`worker/autopilot_worker/mac_run.py`: the "not confirmed" handling, the hand
@@ -172,14 +175,20 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   (`web/src/lib/case-stop.ts`, the popup kinds). The order is: (1) through the Mac mini thread, stop the worker (or let it
   finish its running cases) before the merge; (2) merge #251 and confirm the Vercel production deploy of that commit; (3)
   update the worker's own install (the checkout the Mac mini thread runs the worker from) to main and start it; the install's
-  `git rev-parse HEAD` and the sandbox job's `Rules:` sha must be the same commit, the merge commit or a later one (`git
+  `git rev-parse --short=12 HEAD` (the `Rules:` line's form) and the sandbox job's `Rules:` sha must be the same commit, the merge commit or a later one (`git
   merge-base --is-ancestor <merge> HEAD`). Real jobs: before the start, count them with `SELECT count(*) FROM jobs WHERE
-  state = 'queued' AND step IN ('phase_a','phase_b') AND case_id <> <sandbox case id>`. If the count is 0, start, then queue the
-  sandbox case's Phase B (its 完成). If it is not 0, the operator does not wait for it to drop (nothing takes jobs off while the
+  state IN ('queued','running','paused') AND step IN ('phase_a','phase_b') AND case_id <> (SELECT id FROM cases WHERE
+  merimen_caseid = '21499064')` (a `running` row left by the stop is queued again on restart, a `paused` one after a good
+  login). Prepare the sandbox case first: it must be in `waiting_user` or `phase_b` so its 完成 queues a Phase B (a `done`
+  case takes none: set it back on the website the way a user re-opens a case, or pick another sandbox case), and delete
+  `<WORKER_BATCH_ROOT>/<case id>/plan_done_<P>.txt`, `plan_applied_<P>.txt` and `plan_notconfirmed_<P>.txt` (they outlive the
+  purge, `KEEP_AFTER_DONE`; with them the run takes the done branch and only finish.py runs). If the count is 0, start, then
+  press the sandbox case's 完成. If it is not 0, the operator does not wait for it to drop (nothing takes jobs off while the
   worker is stopped): start anyway; those jobs run on the new code, taken as the safer default as with the env switch in
   round 11, and the same holds for Phase A jobs (the step 6 rates check fails safe with Try again) and for the owner's own runs,
-  which share `~/mrm-bot` from the first job's refresh on. The sandbox job must run with live writes on (`test` off: the
-  timeline shows apply_plan.py ran, not "TEST: the plan is not applied"); check that the sandbox case
+  which share `~/mrm-bot` from the first job's refresh on. The sandbox job must run with live writes on (`test` off: `MERIMEN_DRYRUN` not `on`, and `MERIMEN_CREATE_ONLY_CASE`
+  unset or the sandbox case's id; the timeline shows apply_plan.py ran, not "TEST: the plan is not applied" and not "only the
+  final checks run again" — either one means go back to the preparation above); check that the sandbox case
   timeline's `Rules: <sha>` line shows the merge commit (or later), with no "RULES_DIR not set" and no "pull failed" note, before
   the run counts; (4) when that run passes, take real cases. Rollback, when the sandbox run fails any check in the Test plan, in the same order (review round 25): (1)
   stop the worker before the revert lands (a running #251 worker would read the reverted copies as old copies and stop every
@@ -204,7 +213,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
 - **Callers**: playbook 07 tells a session that runs tickall / gonext by hand the same rule: a `STOP:` line or no `at` line
   means the save was not confirmed, so nothing more runs on that case; run apply_plan.py again, then by hand plus finish.py.
   `apply_plan.py` (the worker and the owner's runs) and `add_missing.py` (owner's runs) read the STOP / `at`
-  contract of tickall and gonext; add_missing prints the STOP with its fix, which names every step it then skips on that plate (the ticks and Apply &
+  contract of tickall and gonext; add_missing prints the STOP with its fix, which names every step it then skips on that plate (the ticks, Save and each Apply &
   Submit, Next, the manual rows, the prices and the empty PDC fill), and writes nothing more there. add_missing has no
   selstate read-back: it only adds CP to cases whose CP is already ticked, so the read-back would pass anyway (see "Limit"). The
   older Python port `worker/autopilot_worker/merimen_step2.py` (not the Mac-script path, which the owner requires) does not run

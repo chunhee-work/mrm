@@ -90,7 +90,7 @@ def main():
                 left = "Next (Save & Edit Estimates)" + (f", the manual rows {[m[1] for m in man]}" if man else "") \
                     + ", the prices (fillprices.py APPLY) and the empty PDC fill (fillempty.mjs)"
                 print(f"   {p} {stops[0]} -> fix: run add_missing.py again for {p}; if it stops again, by hand (playbook 07) tick "
-                      f"{adds} and press Apply & Submit on Select Parts, then {left}", flush=True)
+                      f"{adds}, press Save and each Apply & Submit on Select Parts, then {left}", flush=True)
                 continue
         if man:
             json.dump([m for m in man if m[2]], open(f"{H}/s2/addman_{p}.json", "w"))

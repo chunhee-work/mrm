@@ -284,3 +284,16 @@ Reviewers: egm-design (clean, 3 Nits) and egm-codebase-details (1 Major, 3 Nits)
 | Sandbox job must run with writes on | Nit | FIX (doc) | Timeline shows apply_plan.py ran, not "TEST:" |
 | Hand fix leaves out Save and Next | Nit | FIX (code + playbook + doc) | Worker sentence, owner fix line and playbook 07 name Save, each Apply & Submit and Next |
 | Speed stated twice | Nit | Accepted | Readability settled in round 18 |
+
+## Round 27
+Reviewers: egm-design (clean, 1 Nit) and egm-codebase-details (1 Blocker, 1 Major, 5 Nits), both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| "Refresh before EVERY job" is not what `_HostLock` does | Blocker | FIX (doc) | Pull only when no other script runs or 2 h passed; else "not pulled"; the first job after a start always pulls |
+| Sandbox re-run takes the done branch (marks kept) or needs a re-openable status | Major | FIX (doc) | Preparation step: status `waiting_user` / `phase_b`, delete the three marks; "only the final checks" or "TEST:" sends the operator back |
+| Queue count misses `running` / `paused` rows | Nit | FIX (doc) | `state IN ('queued','running','paused')` |
+| Sandbox case id not exact | Nit | FIX (doc) | Sub-select on `merimen_caseid = '21499064'` |
+| Full vs short sha | Nit | FIX (doc) | `rev-parse --short=12` |
+| How to turn test mode off | Nit | FIX (doc) | `MERIMEN_DRYRUN` not on, `MERIMEN_CREATE_ONLY_CASE` unset or the sandbox id |
+| add_missing hand fix leaves out Save | Nit | FIX (code + doc) | "press Save and each Apply & Submit" |
