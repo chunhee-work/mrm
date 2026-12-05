@@ -505,11 +505,12 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
         if pid and key not in scripts:  # it runs but never answered: stopped, so it does not hold a slot for ever
             _signal(kill, pid, signal.SIGTERM)
             STATE.unproven.pop(profile_for(st, key), None)
-    # 1b. a Chrome of this folder that runs but does not prove itself (started by an earlier worker, or wedged): stopped after the
-    # same time, so it never holds a slot for ever. Never under a live script of its account
-    for prof, pid in mine.items():
+    # 1b. an auto Chrome that runs but does not prove itself (started by an earlier worker, wedged, or under another state folder,
+    # which this worker never hands out): stopped after the same time, so it never holds a slot for ever. The host lock means no
+    # other worker uses it. Never under a live script of its account
+    for prof, pid in procs.items():
         key = os.path.basename(prof)
-        if key in running or key in STATE.launched_at:
+        if prof in mine and (key in running or key in STATE.launched_at):
             STATE.unproven.pop(prof, None)
             continue
         first = STATE.unproven.get(prof)
@@ -517,22 +518,21 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
             STATE.unproven[prof] = (pid, t)
             continue
         if t - first[1] >= LAUNCH_LIMIT and key not in scripts:
-            _note(f"chrome {key} runs but does not answer: stopped")
+            _note(f"chrome {key} runs but does not answer{'' if prof in mine else ' (another state folder)'}: stopped")
             _signal(kill, pid, signal.SIGTERM)
             STATE.unproven.pop(prof, None)
     for prof in list(STATE.unproven):
-        if prof not in mine:
+        if prof not in procs:
             STATE.unproven.pop(prof, None)
     # 2. idle close, over EVERY auto Chrome of this folder (an org that stopped or left the list too): no work, no live script, no
-    # step tab, no hold, for the idle time. While another org waits for a free Chrome the idle time is WAIT_IDLE and a hold does
-    # not keep a Chrome open
+    # step tab, no re-login hold or cooldown, for the idle time. While another org waits for a free Chrome the idle time is WAIT_IDLE
+    # (a hold still keeps the Chrome: closing it then could push that org to relogin_capped)
     someone_waits = bool(STATE.wait_since)
     limit = WAIT_IDLE if someone_waits else idle_seconds(env)
     tabs = set(step_tabs or ())
     for key, port in running.items():
         org = org_of.get(key)
-        busy = (org is not None and org in work) or key in scripts or _tabs_busy(port, tabs) or (
-            org is not None and not someone_waits and held(org))
+        busy = (org is not None and org in work) or key in scripts or _tabs_busy(port, tabs) or (org is not None and held(org))
         if busy or key not in STATE.last_busy:
             STATE.last_busy[key] = t
             continue

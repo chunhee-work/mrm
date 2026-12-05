@@ -51,18 +51,16 @@ def same_chrome():
     if not BROWSER:
         return
     import json as _j, urllib.error as _e, urllib.request as _u
-    gone = False
-    for _ in range(3):  # only positive evidence stops the run: a slow answer (a busy Chrome) is asked again, then let through
+    gone = True  # fail closed: without proof that the same Chrome answers, no session is copied and no script runs
+    for _ in range(5):  # a slow answer (a busy Chrome) is asked again; refused, another browser id or no answer at all stops the run
         try:
             ws = str(_j.load(_u.urlopen(CDP + "/json/version", timeout=5)).get("webSocketDebuggerUrl") or "")
         except _e.URLError as x:
             if isinstance(getattr(x, "reason", None), ConnectionRefusedError):
-                gone = True  # nothing listens on the port: the Chrome is gone
-                break
+                break  # nothing listens on the port: the Chrome is gone
             time.sleep(2)
             continue
         except ConnectionRefusedError:
-            gone = True
             break
         except Exception:
             time.sleep(2)

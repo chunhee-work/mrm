@@ -120,3 +120,33 @@ def test_mrm_stops_when_another_chrome_answers_on_the_port(tmp_path):
     assert bad.returncode == 76 and "CHROMECHANGED" in bad.stdout and "went on" not in bad.stdout
     assert good.returncode == 0 and "went on" in good.stdout
     assert old.returncode == 0 and "went on" in old.stdout  # no browser id (static Chromes, the owner's runs): as before
+
+
+def test_mrm_fails_closed_when_the_chrome_never_proves_itself(tmp_path):
+    """Plan review (Rev 8): no answer that proves the same browser id (here only errors) means no session copy and no script."""
+    import http.server
+    import subprocess as sp
+    import sys
+    import threading
+    from pathlib import Path
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            self.send_response(500)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    batch = Path(__file__).resolve().parents[2] / "tools" / "batch"
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "MRM_ACCOUNT": "a" + "1" * 32, "MRM_WORKER": "1",
+           "MRM_CDP": f"http://127.0.0.1:{srv.server_port}", "MRM_CDP_BROWSER": "/devtools/browser/MINE"}
+    code = "import sys; sys.path.insert(0, %r); import mrm; mrm.sync_session(); print('went on')" % str(batch)
+    try:
+        r = sp.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert r.returncode == 76 and "went on" not in r.stdout

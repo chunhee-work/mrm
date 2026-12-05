@@ -502,12 +502,39 @@ def test_short_idle_while_someone_waits(tmp_path, monkeypatch):
     _running(cfg, host, "idle")
     closed = []
     repo = Repo(work={"waiter": "t"})
-    held = lambda o: o == "idle"  # noqa: E731  (a hold does not keep a Chrome while another org waits)
-    _tick(cfg, repo, host, 0.0, held=held, close=lambda *a: closed.append(a))
-    _tick(cfg, repo, host, cp.WAIT_IDLE - 1, held=held, close=lambda *a: closed.append(a))
+    _tick(cfg, repo, host, 0.0, close=lambda *a: closed.append(a))
+    _tick(cfg, repo, host, cp.WAIT_IDLE - 1, close=lambda *a: closed.append(a))
     assert closed == []
-    _tick(cfg, repo, host, cp.WAIT_IDLE + 1, held=held, close=lambda *a: closed.append(a))
+    _tick(cfg, repo, host, cp.WAIT_IDLE + 1, close=lambda *a: closed.append(a))
     assert len(closed) == 1
+
+
+def test_a_hold_keeps_the_chrome_even_while_someone_waits(tmp_path, monkeypatch):
+    """Plan review (Rev 8): closing a Chrome during a re-login hold or cooldown could push that org to relogin_capped."""
+    monkeypatch.setenv("WORKER_CHROME_MAX", "1")
+    host, cfg = Host(), _cfg(tmp_path)
+    _running(cfg, host, "idle")
+    closed = []
+    repo = Repo(work={"waiter": "t"})
+    for t in (0.0, cp.WAIT_IDLE + 1, 3 * cp.WAIT_IDLE):
+        tk = _tick(cfg, repo, host, t, rows=[{"org_id": "idle"}], held=lambda o: o == "idle", close=lambda *a: closed.append(a))
+    assert closed == [] and tk.waiting["waiter"] == ("waiting_chrome", "chrome_full")
+
+
+def test_chrome_of_another_state_folder_is_stopped_not_counted_for_ever(tmp_path, monkeypatch):
+    """Plan review (Rev 8): an auto Chrome under an old WORKER_STATE counts toward the limit, so it is stopped like an unproven one
+    (the host lock means no other worker uses it); never while a script of its account runs."""
+    monkeypatch.setenv("WORKER_CHROME_MAX", "1")
+    host, cfg = Host(), _cfg(tmp_path)
+    other = os.path.join(str(tmp_path), "old-state", "chrome", cp.key_for("x"))
+    host.start(other)
+    pid = host.procs[other][0]
+    kills = []
+    for t in (0.0, cp.LAUNCH_LIMIT - 1):
+        tk = _tick(cfg, Repo(work={"o": "t"}), host, t, kill=lambda *a: kills.append(a))
+    assert kills == [] and tk.waiting["o"] == ("waiting_chrome", "chrome_full")
+    _tick(cfg, Repo(work={"o": "t"}), host, cp.LAUNCH_LIMIT + 1, kill=lambda *a: kills.append(a))
+    assert kills == [(pid, cp.signal.SIGTERM)]
 
 
 def test_unproven_chrome_is_stopped_after_the_launch_limit(tmp_path):
