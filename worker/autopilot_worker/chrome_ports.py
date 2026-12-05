@@ -294,6 +294,14 @@ def _cmdline(pid: int) -> str:
         return ""
 
 
+def live_script_keys() -> set[str]:
+    """script_keys of the scripts' own run folder, read now (verify_once: a script may have started since the last tick)."""
+    try:
+        return script_keys(os.path.join(os.path.expanduser("~/mrm-bot"), "state", "run"))
+    except Exception:  # noqa: BLE001  (not known: treated as live by the caller)
+        return {"*"}
+
+
 def script_keys(run_dir: str, *, cmdline=_cmdline, alive=None) -> set[str]:
     """Accounts with a live batch script: tools/batch/mrm.py writes `<MRM_ACCOUNT> <pid>` into ~/mrm-bot/state/run/<pid>. A file
     counts when its name and second field are the same live pid of a python tools/batch/ script; malformed files are ignored and
@@ -518,6 +526,10 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
         return Tick(pm, {o: STATE.status.get(o, ("waiting_chrome", "chrome_not_known")) for o in orgs if keys[o] not in proven},
                     script_orgs)
     ok_scripts = scripts_support_auto() if supports is None else supports
+    if not ok_scripts and proven:  # old batch scripts: no auto Chrome is handed out (an old mrm.py would use TC0607's session file)
+        proven = {}
+        pm = make_map({**(cfg.accounts or {})}, {**static, **keys}, dict(mac_run.ACCOUNT_OF_PORT), auto=keys.values(), on=True)
+        publish(pm)
     if not ok_scripts and not STATE.warned:
         STATE.warned = True
         _note("auto Chrome off: the batch scripts in use do not support auto accounts (tools/batch/mrm.py has no AUTO_ACCOUNTS = 1)")

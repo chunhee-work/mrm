@@ -111,3 +111,10 @@ def test_give_back_requeues_keep_the_try():
 
     assert {"chrome_wait", "create_busy"} <= set(GIVE_BACK)
     assert "chrome_restarted" not in GIVE_BACK  # review r2: a run that keeps losing its Chrome uses its tries, it never loops for ever
+
+
+def test_account_port_refuses_an_auto_org_with_old_scripts(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(cp, "scripts_support_auto", lambda path=None: False)
+    assert mac_phase._account_port(Driver(None), {"org_id": "org2"}) == (None, None)

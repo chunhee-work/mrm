@@ -166,6 +166,8 @@ def _account_port(driver, case: dict) -> tuple[str | None, int | None]:
         return "TC0607", None  # a driver without a port map (one Chrome on 9222)
     if chrome_ports.auto_on():  # port and account from the SAME snapshot (a tick may publish a new map in between)
         pm = chrome_ports.current()
+        if pm.is_auto(case.get("org_id") or "") and not chrome_ports.scripts_support_auto():
+            return None, None  # the batch scripts in use (checked now, after any pull) would send an auto account to TC0607's file
         port = pm.port(case.get("org_id") or "")
         acc = (pm.script_account(port) or mac_run.ACCOUNT_OF_PORT.get(str(port))) if port else None
         return (acc, int(port)) if acc else (None, None)

@@ -660,3 +660,14 @@ def test_refused_start_configs(monkeypatch):
     with pytest.raises(SystemExit, match="auto form"):
         refuse_auto_start(SimpleNamespace(accounts={"a" + "0" * 32: 9322}, org_accounts={}), repo)
     refuse_auto_start(SimpleNamespace(accounts={"main": 9322}, org_accounts={"owner": "main"}), repo)
+
+
+def test_old_scripts_hand_out_no_auto_chrome(tmp_path):
+    """Plan B/D: with an mrm.py that lacks AUTO_ACCOUNTS = 1, a Chrome that already runs (e.g. kept over a restart) is not handed
+    out either: an old mrm.py would send the auto account to TC0607's session file."""
+    host, cfg = Host(), _cfg(tmp_path)
+    _running(cfg, host, "o")
+    tk = _tick(cfg, Repo(work={"o": "t"}), host, 0.0, supports=False)
+    assert tk.pm.port("o") is None and cp.current().port("o") is None
+    tk = _tick(cfg, Repo(work={"o": "t"}), host, 1.0, supports=True)
+    assert tk.pm.port("o") is not None
