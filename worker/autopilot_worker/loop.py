@@ -778,7 +778,7 @@ def _auto_tick(cfg, repo, rows, *, auto_launch, now, step_tabs, mail, busy_orgs=
 
     tick = chrome_ports.refresh(cfg, repo, rows, launch=auto_launch or chrome_ports.spawn_logged, now=now,
                                 step_tabs=set(step_tabs() if callable(step_tabs) else (step_tabs or ())),
-                                held=lambda o: held(o, now) or o in _busy_since or (o in KICKED_UNTIL and KICKED_UNTIL[o] > t),
+                                held=lambda o: held(o, now) or o in _busy_since or (kick_hold_on() and o in KICKED_UNTIL and KICKED_UNTIL[o] > t),
                                 mail=mail, stepping=stepping)
     if hasattr(repo, "set_ports"):  # the claim's Chrome rule sees the same map (one snapshot) this tick
         repo.set_ports(dict(tick.pm.accounts), dict(tick.pm.org_accounts), True)

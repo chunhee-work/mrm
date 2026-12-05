@@ -963,3 +963,25 @@ def test_a_start_that_timed_out_under_a_live_script_is_counted_once(tmp_path):
         _tick(cfg, repo, host, t + dt, run_dir=str(run_dir), kill=k)
     assert kills and kills[0][1] == cp.signal.SIGTERM
     assert cp.STATE.fails[cp.key_for("o")] == 1  # stopping it later counts nothing more
+
+
+def test_an_org_whose_old_chrome_still_runs_waits_at_chrome_starting_and_is_no_waiter(tmp_path, monkeypatch):
+    """Plan B/E: one profile per org. While its previous Chrome still runs or closes, no Chrome starts for it; `chrome_starting`
+    comes before the limit (`chrome_full`) and after old scripts (E's order), and it does not count as a waiting org for C."""
+    monkeypatch.setenv("WORKER_CHROME_MAX", "1")
+    host, cfg = Host(), _cfg(tmp_path)
+    prof = cp.profile_for(cfg.state_dir, cp.key_for("o"))
+    host.procs[prof] = (6100, 52000, "bx")  # still running, not (or no longer) proven
+    tk = _tick(cfg, Repo(work={"o": "t"}), host, 1.0)
+    assert tk.waiting["o"] == ("waiting_login", "chrome_starting") and host.launched == []
+    assert "o" not in cp.STATE.wait_since
+    tk = _tick(cfg, Repo(work={"o": "t"}), host, 2.0, supports=False)
+    assert tk.waiting["o"] == ("waiting_chrome", "chrome_scripts_old")
+
+
+def test_a_ps_that_fails_part_way_counts_as_failed(monkeypatch):
+    """Plan A: a ps with an error exit may print a partial list, which would make a running Chrome look gone."""
+    monkeypatch.setattr(cp.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=1, stdout="1 /sbin/launchd\n"))
+    assert cp._ps() is None
+    monkeypatch.setattr(cp.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0, stdout="1 /sbin/launchd\n"))
+    assert cp._ps() == "1 /sbin/launchd\n"

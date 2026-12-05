@@ -179,10 +179,11 @@ def parse_ps(text: str) -> dict[str, int]:
 def _ps() -> str | None:
     """The process list, or None when it could not be read (a list always holds at least ps itself)."""
     try:
-        out = subprocess.run(["ps", "-axww", "-o", "pid=,command="], capture_output=True, text=True, timeout=10).stdout
+        r = subprocess.run(["ps", "-axww", "-o", "pid=,command="], capture_output=True, text=True, timeout=10)
     except Exception:  # noqa: BLE001
         return None
-    return out if out.strip() else None
+    # a ps that failed part way may print a partial list: a running Chrome would look gone, so it counts as a failed ps
+    return r.stdout if r.returncode == 0 and r.stdout.strip() else None
 
 
 def running_profiles(ps: Callable[[], str | None] = _ps) -> dict[str, int]:
@@ -643,8 +644,9 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
     # WAIT_IDLE, and a held org's queued work and hold no longer keep its Chrome (a running step of it still does)
     # a held org waiting for a slot shortens nobody's idle time, nor does an org whose work ended since the last tick
     # (nor one in start backoff, or held at chrome_starting by a live script of its own key: neither can use a freed Chrome)
-    someone_waits = any(not held(o) for o in STATE.wait_since if o in work and keys.get(o) not in proven
-                        and t >= STATE.retry_at.get(keys.get(o), 0.0) and keys.get(o) not in scripts)
+    # while the batch scripts are too old no Chrome can start for anyone, so nobody waits for a freed one
+    someone_waits = ok_scripts and any(not held(o) for o in STATE.wait_since if o in work and keys.get(o) not in proven
+                                       and t >= STATE.retry_at.get(keys.get(o), 0.0) and keys.get(o) not in scripts)
     limit = WAIT_IDLE if someone_waits else idle_seconds(env)
     tabs = set(step_tabs or ())
     for key, port in running.items():
