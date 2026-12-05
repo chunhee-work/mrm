@@ -261,11 +261,11 @@ export class FlowScene {
   private placeWorker() {
     const wk = this.worker; if (!wk) return;
     const side = this.portrait ? -1 : 1, mid = (this.at[3] + this.at[4]) / 2, p = this.path.at(mid), z = side * 4.35;
-    wk.group.position.set(p.x, 0, z); wk.group.rotation.y = this.portrait ? Math.PI : 0;
+    wk.group.position.set(p.x, 0, z); wk.group.rotation.y = 0; // never turned round: its screen and the mark on the lid face the viewer on a tall screen too
     const lane = side * 2.95; // the cable duct runs along the walkway line
     for (const w of wk.wires) {
       const st = this.stations.find((s) => s.id === w.to)!, sx = st.group.position.x + (side > 0 ? (w.to === "parts" ? 0.95 : -0.95) : 0.2), sz = side > 0 ? 1.25 : -2.5;
-      const start = new THREE.Vector3(p.x - side * 0.7, 0.03, z - side * 0.93);
+      const start = new THREE.Vector3(p.x - 0.7, 0.03, side > 0 ? z - 0.93 : z + 0.8); // tall screen: the cables leave at the plinth's edge that faces the line
       const pts = [start, new THREE.Vector3(start.x, 0.03, lane), new THREE.Vector3(sx, 0.03, lane), new THREE.Vector3(sx, 0.03, sz)];
       const path = new THREE.CurvePath<THREE.Vector3>(); for (let i = 1; i < pts.length; i++) path.add(new THREE.LineCurve3(pts[i - 1], pts[i]));
       w.curve = path; w.mesh.geometry.dispose(); w.mesh.geometry = new THREE.TubeGeometry(path, 60, 0.04, 6, false);
