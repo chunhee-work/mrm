@@ -68,7 +68,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
 - Order of landing each batch as its own PR, tested on the sandbox case
   before merge.
 
-## As built (PR #244, #250, review 2026-12-05)
+## As built (PR #244, #250; review changes in PR #251, 2026-12-05)
 
 - **Helper** (`tools/mrm-bot/waitready.mjs`): `pollUntil(page, check, {timeout, interval 150, settle 300, arg})` (the condition
   must still hold `settle` ms later, or at the ceiling if that comes first), `pollUntilNavigated(page, prevUrl)` (URL changed and the document loaded; exported but not used yet: gonext and tickall
@@ -116,8 +116,8 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   shows "A save on Select Parts was not confirmed, so the estimate was not filled: press 完成 again without changing anything.
   Cause: <the STOP line>" (the fix first and the cause last, so the 400-character cap of a stop can only cut the cause) and writes no done mark, so the
   next 完成 applies the plan again. If the SAME names are "not confirmed" on the next run too (`plan_notconfirmed_<P>.txt`, removed by
-  any later apply run that ends without a "not confirmed" STOP, including a crash or a logout), the cause repeats: the worker says "A save on Select Parts was not confirmed twice in a row: in Merimen tick the parts
-  and press the Thatcham Apply & Submit on Select Parts, then on the estimate add the manual rows, conditions, misc, paint, qty
+  any later apply run that ends without a "not confirmed" STOP, including a crash or a logout), the cause repeats: the worker says "A save on Select Parts was not confirmed twice in a row: in Merimen tick the parts,
+  labour N/R and misc and press the Thatcham Apply & Submit on Select Parts, then on the estimate add the manual rows, conditions, misc, paint, qty
   and comments by hand, then press 完成 again (only the final checks run then). Cause: <the STOP line>" and writes
   the done mark, so a press is never a loop of re-applies. The popup shows it as a `hand` stop. (A tickall STOP before its
   `ticked` line also uses up the one "page did not load" retry of these names; fail-safe.) Re-applying is safe for ticks and manual rows (tickall only clicks a checkbox
@@ -165,7 +165,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   (fail-safe); a save that hides
   its dialog and posts by XHR or into an iframe reads as "no navigation" after 2 s and is taken as answered in place, as the old
   fixed 6 s wait did (the late-dialog window still runs); if Merimen reuses the SAME
-  Apply & Submit element for the next Thatcham dialog without hiding it, each press waits 30 s and STOPs (fail-safe, to be checked
+  Apply & Submit element for the next Thatcham dialog without hiding it, the press waits 30 s and STOPs (fail-safe, to be checked
   on the sandbox case); a page that reads ready before its script filled it (kept fixed waits on dsp_details and before Next on
   dsp_selection), a pressed Apply & Submit that is hidden and then shown again for the next dialog (the loop stops with
   "still showing after 1 press", fail-safe), a missed dialog (clickOks waits the old gap for a next one), a save cut short by the next goto (VERIFY line,
@@ -197,11 +197,11 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   - `web/src/lib/case-stop.test.ts`: the "not confirmed" sentence is `hand`, "rates not saved" is `merimen` (Try again).
   - Sandbox run on the Mac mini (Merimen 21499064), before the worker uses the Apply & Submit changes on real cases. It must
     show: a plan whose parts bring up a Thatcham dialog (two dialogs in a row if the catalogue has them), `thatcham 1` and
-    `at …` in apply_<P>.log, `at dsp_details` and any `thatcham 1` in gonext_<P>.log (apply_plan.py writes gonext's
-    output there), the parts saved on the estimate, and a second 完成 that changes
+    `at …` in apply_<P>.log, `at dsp_details` and a `thatcham <n>` line per Apply & Submit press in gonext_<P>.log (apply_plan.py writes
+    gonext's output there), the parts saved on the estimate, and a second 完成 that changes
     nothing. Then a forced re-apply (delete `plan_done_<P>.txt`, press 完成): no Thatcham item, part row or manual row may be
-    doubled on the estimate. The sandbox plan must tick all four kinds (CP, CL, CLR, CM) and apply_<P>.log must show no "did not keep
-    the ticks" line, to prove each kind reads back as ticked. A slow save and a hidden-on-click dialog cannot be forced there; only the helpers' fake-page tests
+    doubled on the estimate. The sandbox plan must tick all four kinds (CP, CL, CLR, CM) and `~/mrm-bot/state/sel_<P>_mine.json` (the read-back) must have CP, CL, CLR
+    and CM all non-empty, with no "did not keep the ticks" line in the worker's case log, to prove each kind reads back as ticked. A slow save and a hidden-on-click dialog cannot be forced there; only the helpers' fake-page tests
     cover their timing.
 - **Flow of one case (Select Parts)**: tickall (tick → Save → each Apply & Submit) → apply_plan: tickall STOP / no `at` →
   STOP → selstate read-back → gonext (Next → each Apply & Submit → final checks) → apply_plan: gonext STOP / no `at` → STOP →

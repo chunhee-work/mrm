@@ -156,3 +156,13 @@ Reviewers: egm-design (1 Major) and egm-codebase-details (clean, 4 Nits), both r
 | Read-back example; selstate failure blamed the Save; PR mapping; CP-not-in-catalogue note; mark wording | Nit | FIX (code + doc) | Own STOP "selstate.mjs gave no result" |
 | Popup classifier not run on every STOP text | Nit | FIX (test) | Web test reads every STOP text and checks `hand` + retry |
 | Stale comments (apply_plan, waitready) | Nit | FIX | |
+
+## Round 15
+Reviewers: egm-design (3 Major) and egm-codebase-details (2 Major), both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Round-14 web test failed `tsc` (classifyStop needs a step) | Major | FIX (test) | Step passed; `tsc --noEmit` clean |
+| Sandbox gate asked for `thatcham 1` that gonext never printed, and a read-back line that is not in apply_<P>.log | Major | FIX (code + doc) | gonext prints `thatcham <n>` per press; gate checks sel_<P>_mine.json and the case log |
+| Twice sentence left out labour N/R and misc ticks | Major | FIX (code + doc + tests) | "tick the parts, labour N/R and misc" |
+| Heading PRs; "each press" wording | Nit | FIX (doc) | |

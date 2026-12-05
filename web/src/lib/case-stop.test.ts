@@ -24,7 +24,7 @@ const LINES: [string, string, string | null][] = [
   ["Phase A stopped. STOP: XX1 rates not saved (Part Discount 10 / Special 0 / Labour 30 not read back after two tries)", "merimen", null],
   ["Phase A stopped. The car colour could not be read: the photo reader gave no answer, press Retry", "ours", null],
   ["Phase B stopped. BNN6055: A save on Select Parts was not confirmed, so the estimate was not filled: press 完成 again without changing anything. Cause: STOP: Next did not reach the estimate page in 30 s (Save & Edit Estimates may not have gone through)", "hand", null],
-  ["Phase B stopped. BNN6055: A save on Select Parts was not confirmed twice in a row: in Merimen tick the parts and press the Thatcham Apply & Submit on Select Parts, then on the estimate add the manual rows, conditions, misc, paint, qty and comments by hand, then press 完成 again (only the final checks run then). Cause: STOP: gonext.mjs failed: Merimen crashed: could not be read", "hand", null],
+  ["Phase B stopped. BNN6055: A save on Select Parts was not confirmed twice in a row: in Merimen tick the parts, labour N/R and misc and press the Thatcham Apply & Submit on Select Parts, then on the estimate add the manual rows, conditions, misc, paint, qty and comments by hand, then press 完成 again (only the final checks run then). Cause: STOP: gonext.mjs failed: Merimen crashed: could not be read", "hand", null],
   ["Phase A stopped. The car colour was not found in the photos: add a clear photo of the whole car, then press Try again", "hand", null],
   ["Phase B stopped. XX1: phase_b.py wrote no final photo names (report/final_XX1.json): Step 2 not started", "ours", null],
   ["Phase B stopped. XX1: Step 2 plan not written (the planning agent ended with code 1: Credit balance is too low)", "check", null],
@@ -114,9 +114,9 @@ test("every Select Parts STOP text stays a hand stop", async () => {
     const cause = `STOP: ${t} Execution context was destroyed, most likely because of a navigation`;
     for (const m of [
       `Phase B stopped. XX1: A save on Select Parts was not confirmed, so the estimate was not filled: press 完成 again without changing anything. Cause: ${cause}`,
-      `Phase B stopped. XX1: A save on Select Parts was not confirmed twice in a row: in Merimen tick the parts and press the Thatcham Apply & Submit on Select Parts, then on the estimate add the manual rows, conditions, misc, paint, qty and comments by hand, then press 完成 again (only the final checks run then). Cause: ${cause}`,
+      `Phase B stopped. XX1: A save on Select Parts was not confirmed twice in a row: in Merimen tick the parts, labour N/R and misc and press the Thatcham Apply & Submit on Select Parts, then on the estimate add the manual rows, conditions, misc, paint, qty and comments by hand, then press 完成 again (only the final checks run then). Cause: ${cause}`,
     ]) {
-      const c = classifyStop(m);
+      const c = classifyStop(m, "phase_b");
       assert.equal(c?.kind, "hand", t);
       assert.equal(c?.retry, true, t);
     }

@@ -40,7 +40,7 @@ try{
     const w=await navWatch(page);
     const a=await page.evaluate((i)=>{const t=[...document.querySelectorAll('input,button,a,td,span')].find(e=>/^Apply & Submit$/.test((e.value||e.textContent||'').trim())&&e.offsetParent!==null&&!e.hasAttribute('data-mrm-pressed'));if(t){t.setAttribute('data-mrm-pressed',String(i));t.click();return 1}return 0},i);
     if(!a){w.off();break;}
-    pressed++;
+    pressed++;console.log('thatcham',pressed);
     const t0=Date.now();
     // a save like Next: wait up to NAV_MAX, so a slow save is never pressed a second time while it runs
     const done=await pollUntil(page,(x)=>{if(document.readyState!=='complete')return false;if(location.href!==x.u)return true;const el=document.querySelector(`[data-mrm-pressed="${x.i}"]`);return !el||el.offsetParent===null;},{timeout:NAV_MAX,settle:300,arg:{u:prevUrl,i}});
