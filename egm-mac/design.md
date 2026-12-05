@@ -1,7 +1,7 @@
-# Website worker runs the Mac batch scripts (rev 14, 2026-12-05)
+# Website worker runs the Mac batch scripts (rev 15, 2026-12-05)
 
 Rev 1 (2026-11-29) was the plan; the code was built from it and has moved on (Mac mini host, several cases at once, head-start
-planner). Rev 2-14 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
+planner). Rev 2-15 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
 Owner rules this design must keep: `egm-mac/owner_rules_context.md`.
 
 ## Goal
@@ -18,8 +18,8 @@ naming time left out), and **100 cases at once**.
 Done when: one real case goes website upload → 「完成」 → "Ready to submit in Merimen by hand", every Merimen step done by the Mac
 scripts, and the timeline shows each step. As built this is met for Phase A only: every `== <n>` step header of phase_a.py and
 the Step 2 planner line of a run are kept, then its newest lines naming the plate. phase_b.py, apply_plan.py and finish.py print no
-such header, so in Phase B only lines naming the plate are kept (apply_plan's manual / est / fillempty lines do not appear);
-showing Phase B's steps is a next-plan item. In all, 36 script rows in all, after at most 3 header rows (prep, rules, one odometer cost; 4 kept as room); `store.SCRIPT_ROWS` 40). Measuring the end-to-end time against the targets is the next plan
+such header, so in Phase B only lines naming the plate are kept (apply_plan's manual / est / fillempty lines do not appear unless they stop the case; `STOP` and `Traceback` lines are always kept);
+showing Phase B's steps is a next-plan item. In all at most 36 script rows after at most 3 header rows (prep, rules, one odometer cost; 4 kept as room), inside `store.SCRIPT_ROWS` 40. Measuring the end-to-end time against the targets is the next plan
 (today only `phase_a_timing.json` browser minutes, the prep line, and each job's start and end in the worker log, not on the
 timeline, are measured; its "waited" part also holds the job's own rules pull).
 
@@ -33,6 +33,9 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
 - No Merimen step written in the worker itself (the old worker steps stay only behind the switch for rollback).
 - No submit to the insurer, ever.
 - No change to the Mac scripts' rules for the worker's sake: a rule change goes into the repo and both run it.
+- Not in this plan (CLAUDE.md workflow steps the worker does not do yet): the Google Sheet row, the "done" push notification,
+  the car-model report as a page (phase_a.py writes `car_model_report.md`; only its plate lines reach the timeline, and purge
+  deletes it), and adding learned model notes to `playbook/10-car-models.md`. Each is a next-plan item.
 
 ## Alternatives that were not taken
 | Option | Why not |
@@ -43,7 +46,7 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
 | Several Chrome windows / Merimen accounts for 100 cases | One worker Chrome **per firm account** (one org per Chrome port, `chrome_taken_by_other`; each needs its own `MRM_PORT_ACCOUNTS` entry, never two ports for one account). One account can be logged in many times (owner 2026-12-01, `egm-mac/owner_rules_context.md`), so one worker Chrome with one tab per case is the simplest; not yet load-tested (below). |
 | Rules pull that never waits (per-commit copy of the rules per job) | Not built: today a pull waits for running scripts (host lock). A per-job copy is the fix if the load test shows the wait (open question 5 covers the shared folder). |
 | Same plate: per-case copies of the plate-keyed files instead of a wait | The files are named by plate inside the owner's scripts (`extmap_b4.json`, `s2/*_<PLATE>`, `state/rows_`): keying them by case is a change to the owner's scripts and to the owner's own runs; the owner chose the wait (2026-12-05, `egm-mac/owner_rules_context.md`). |
-| Head-start limit per case instead of 2 per host | Not built: fewer agent runs per case (no REVISE after a head start) and lower cost; it does not bound runs at once (Phase B planner runs are unbounded until the planner limit, next plan); the cost is that most cases plan in full after 「完成」 (slower than the 3.5-min target). |
+| Head-start limit per case instead of 2 per host | Not built: a limit per case would let every case's head start run, so the number of opus runs at once and their cost would have no bound on the host (100 cases = up to 100 runs); 2 per host keeps that bounded, at the price that most cases plan in full after 「完成」. |
 
 ## Host and Chrome
 - The worker runs on the **Mac mini** (since 2026-12-02), next to the owner's own Chrome on 9222.
@@ -163,7 +166,8 @@ login: `EXT_CONNECT`, `MERIMEN_LOGIN`, `MERIMEN_RELOGIN`, `WORKER_KICK_HOLD`, `R
 `WORKER_LOCK_DIR` (start gap, head-start file, alerts state, plate locks, running files, kick-hold and pull-failure files, the one-worker-per-Chrome-port lock, agent settings; **must be set** on the Mac mini so
 every worker process shares the plate locks; unset = the temp folder), `WORKER_STATE`, `WORKER_BATCH_ROOT`, `WORKER_PLANNER_CMD`,
 `WORKER_PLANNER_TIMEOUT`, `WORKER_JOB_MAX_SECONDS`, `WORKER_LOGIN_ONLY`.
-**Production values** (they keep owner rules): `WORKER_ALERT_EMAIL` must be set to the operator (the owner): without it the
+**Production values** (they keep owner rules): for many cases of one firm at once both `WORKER_SLOTS` and `ORG_CONCURRENCY`
+(the claim's cap of running jobs per firm) must be raised; the load test sets their values. `WORKER_ALERT_EMAIL` must be set to the operator (the owner): without it the
 host-wide alert mails (out of credit, rules pull failing) go to the owner of the first firm with Merimen work, with any vendor name
 taken out (`alerts._send`); `MANUAL_PRICES` on (default on), `FINISH=1` and `SPEC=1` (defaults; `SPEC=0`
 writes no catalogue, so every Phase B of such a case stops at "NO head-start catalogue": not a production value). `LABOUR_TABLE` defaults to **off** and stays off until plan #246's PR 2 switch-on (#248 merged it
@@ -176,9 +180,10 @@ its batch folder that the old steps do not read, so it must be finished with the
 Owner rule: the worker stops only for a missing document and the user's 「完成」; anything that stops a case is shown in the UI with
 the reason and the fix (stopped-case popup).
 - **Missing document** → `pending_doc` naming the document (`create_spec.pending_doc`), including "no documents at all".
-- **Put back, not a person stop**: a Phase job claimed while the org waits for the automatic re-login (another job's logout set
-  the session to expired): put back for 60 s, not a try, the case line says once "Waiting for the worker to log in to Merimen
-  again (automatic)" (`store.SESSION_WAIT`). A logout (exit 75 / `LOGGEDOUT`). With `EXT_CONNECT`, `MERIMEN_LOGIN` and `MERIMEN_RELOGIN`
+- **Put back, not a person stop**: a Phase job whose org session is not connected when it starts (rare: the claim already
+  requires a connected session, so only a change since the claim, usually another job's logout): put back for 60 s, not a try,
+  the case line says once "Waiting for Merimen to be logged in again on the worker" (`store.SESSION_WAIT`). With re-login on the
+  worker logs in by itself; with it off the job keeps coming back until someone logs in on the worker. A logout (exit 75 / `LOGGEDOUT`). With `EXT_CONNECT`, `MERIMEN_LOGIN` and `MERIMEN_RELOGIN`
   on and the re-login built (`MERIMEN_CRED_KEY` set) it is not counted as a try; caps: the 4th logout of one case in `LOST_WINDOW` (6 h) stops it, and with 4 logouts of an org
   already recorded in 3 h the 5th holds the org for 6 h (with `WORKER_SLOTS > 1`, logouts within 12 min with no good re-login between count once). While
   held, the org's Merimen jobs are not taken (up to 6 h) and the case line says "Phase A/B paused. Merimen logged out during the
@@ -209,7 +214,7 @@ the reason and the fix (stopped-case popup).
   `liberty_branch` / `client_insurance` / `missing_data`, an old script copy, Phase B with no Merimen case, no Step 2 catalogue) shows the reason with no button; our own failure (a crash, phase_a.py / phase_b.py over 7200 s (an apply_plan.py time-out shows its "check the estimate" sentence), a planner time-out or
   no plan written, phase_b.py wrote no final names) shows Retry; something to mend in Merimen by hand, and every stop whose
   sentence says what to press (photos out of order: 完成 twice; Select Parts did not load: 完成 again; apply_plan.py failed: check
-  the estimate) shows the worker's sentence and Try again; anything else shows Try again.
+  the estimate; PRICE / HINGE STOP: fix that row or comment in Merimen, then 完成 again) shows the worker's sentence and Try again; anything else shows Try again.
   **Gap:** a stop only we can fix tells nobody on our side by itself: alerts.py mails only a stuck job (to that firm's owner), an
   account out of credit and repeated failed rules pulls (to `WORKER_ALERT_EMAIL`) (open question 12).
 - Owner 2026-12-05 (question 1): **keep these safety stops**, each shown in the UI with its reason and fix.

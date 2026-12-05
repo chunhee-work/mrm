@@ -391,7 +391,7 @@ def test_check_after_the_job(tmp_path):
     assert FORCE_RELOGIN == {}
     # a wait before the step ran (gate, session, Done not pressed) is not a cut-off job
     for wait in (Outcome("requeue"), Outcome("requeue", event="Waiting for you to log in on the worker Chrome"),
-                 Outcome("requeue", error="session_wait", event="Waiting for the worker to log in to Merimen again (automatic)")):
+                 Outcome("requeue", error="session_wait", event="Waiting for Merimen to be logged in again on the worker")):
         assert loop.check_session_after(on, CountRepo(), JOB, wait, inspect=lambda p: LOGIN_PAGE, page_for=None) is wait
     assert FORCE_RELOGIN == {}
 

@@ -204,3 +204,16 @@ Reviewers: egm-design and egm-codebase-details, both ran. Not clean.
 | Planner Bash scope narrower in doc than in code; git push risk | Nit | FIX (code + doc) | `PLANNER_DENY` adds git / gh / ssh / scp; doc says any other allowed command still runs |
 | apply_plan.py time-out shows "check the estimate" | Nit | FIX (doc) | |
 | WORKER_LOCK_DIR alerts state; "worker-only hooks"; head-start plan copy in s2 kept | Nit | FIX (doc) | |
+
+## Round 14
+
+Reviewers: egm-design and egm-codebase-details, both ran. egm-codebase-details: clean (Nits only). egm-design: one Major that depended on the PRICE / HINGE STOP wording; checked: it was real. Not clean.
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| PRICE / HINGE STOP sentences fell to "Merimen step failed, Try again" | Major | FIX (code + doc) | case-stop.ts shows "… in Merimen, then press 完成 again" sentences (hand); 3 real lines pinned; popup mapping lists them |
+| Session wait wording said "(automatic)" also with re-login off; trigger broader than stated | Nit | FIX (code + doc) | Neutral line "Waiting for Merimen to be logged in again on the worker"; doc says any not-connected session, rare |
+| Garbled "In all" sentence; soft-stop and STOP lines on the timeline | Nit | FIX (doc) | |
+| Non-goals miss Google Sheet, done notification, car-model report, playbook/10 notes | Nit | FIX (doc) | Listed as next-plan items |
+| 100 cases of one firm also need `ORG_CONCURRENCY` | Nit | FIX (doc) | Production values |
+| Alternatives row "head-start limit per case" read as advantages | Nit | FIX (doc) | Reworded as the trade-off |

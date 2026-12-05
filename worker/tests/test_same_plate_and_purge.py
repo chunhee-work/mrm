@@ -331,7 +331,7 @@ def test_waiting_for_the_automatic_re_login_is_not_a_try_and_asks_nothing_of_the
 
     repo = PgRepo("", db=_Rec())
     repo.apply({"id": 7, "case_id": "c", "org_id": "o", "attempts": 4, "step": "phase_a"},
-               Outcome("requeue", error=SESSION_WAIT, event="Waiting for the worker to log in to Merimen again (automatic)"))
+               Outcome("requeue", error=SESSION_WAIT, event="Waiting for Merimen to be logged in again on the worker"))
     text = " ".join(s for s, _ in repo.db.batches[0])
     assert "attempts = GREATEST(attempts - 1, 0)" in text and "'failed'" not in text
     assert not any(s.lstrip().startswith("UPDATE cases") for s, _ in repo.db.batches[0])
