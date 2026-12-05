@@ -712,10 +712,12 @@ def test_refused_start_configs(monkeypatch):
     monkeypatch.setenv("WORKER_CHROME_AUTO", "on")
     repo = SimpleNamespace(orgs_on_ports=lambda ports: [])
     with pytest.raises(SystemExit, match="same port"):
-        refuse_auto_start(SimpleNamespace(accounts={"a": 9322, "b": 9322}, org_accounts={}), repo)
+        refuse_auto_start(SimpleNamespace(accounts={"a": 9322, "b": 9322}, org_accounts={}, slots=2), repo)
     with pytest.raises(SystemExit, match="auto form"):
-        refuse_auto_start(SimpleNamespace(accounts={"a" + "0" * 32: 9322}, org_accounts={}), repo)
-    refuse_auto_start(SimpleNamespace(accounts={"main": 9322}, org_accounts={"owner": "main"}), repo)
+        refuse_auto_start(SimpleNamespace(accounts={"a" + "0" * 32: 9322}, org_accounts={}, slots=2), repo)
+    with pytest.raises(SystemExit, match="WORKER_SLOTS"):
+        refuse_auto_start(SimpleNamespace(accounts={"main": 9322}, org_accounts={"owner": "main"}, slots=1), repo)
+    refuse_auto_start(SimpleNamespace(accounts={"main": 9322}, org_accounts={"owner": "main"}, slots=2), repo)
 
 
 def test_old_scripts_hand_out_no_auto_chrome(tmp_path):

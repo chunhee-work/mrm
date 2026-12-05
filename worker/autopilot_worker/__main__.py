@@ -445,6 +445,9 @@ def refuse_auto_start(cfg: Config, repo) -> None:
     """WORKER_CHROME_AUTO=on (plan #254): refused at start when the batch scripts' static table and the config do not fit auto mode."""
     if not chrome_ports.auto_on():
         return
+    if int(getattr(cfg, "slots", 1) or 1) <= 1:
+        # the one-slot loop keeps every port it ever saw alive by port number (keepalive), also after the port went to another org
+        raise SystemExit("WORKER_CHROME_AUTO=on needs WORKER_SLOTS of 2 or more")
     ports = list((cfg.accounts or {}).values())
     if len(ports) != len(set(ports)):
         raise SystemExit("WORKER_CHROME_AUTO=on: two WORKER_ACCOUNTS entries use the same port")
