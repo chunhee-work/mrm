@@ -2300,3 +2300,64 @@ def test_mac_scripts_create_new_cases_side_by_side(monkeypatch):
     assert m._creates_one_at_a_time()  # the worker's own create step: one at a time (plan #150 G1)
     monkeypatch.setenv("WORKER_MAC_SCRIPTS", "on")
     assert not m._creates_one_at_a_time()  # createpar2 makes every plate at once on the owner's Mac too
+
+
+@needs_pg
+def test_auto_chromes_two_users_never_block_each_other():
+    """Plan #254: WORKER_CHROME_AUTO=on with ONE static Chrome (the owner's). Each auto user has its own proven port; a portless
+    user with a running step never blocks another user's own auto Chrome (one_port is off in auto mode)."""
+    from autopilot_worker.chrome_ports import key_for
+    from autopilot_worker.db import to_numbered
+    from autopilot_worker.jobs import CHROME_TAKEN_SQL, port_map
+
+    k1, k2 = key_for("o1"), key_for("o2")
+    pm = port_map({"main": 9322, k1: 51000, k2: 51001}, {"owner": "main", "o1": k1, "o2": k2}, auto=True)
+    assert pm["one_port"] is False and "o1:51000" in pm["org_ports"] and "o2:51001" in pm["org_ports"]
+    only_static = port_map({"main": 9322}, {"owner": "main"}, auto=True)
+    assert only_static["one_port"] is False  # before any auto Chrome runs: an unmapped user never counts on the owner's Chrome
+
+    q = lambda org, port, ports: dict(zip(("sql", "params"), to_numbered(CHROME_TAKEN_SQL, {"org": org, "port": port, **ports})))  # noqa: E731
+    seed = ORGS_CASES + READY + sessions() + [
+        "UPDATE worker_sessions SET port = NULL WHERE org_id = 'o1'",
+        "UPDATE worker_sessions SET port = 51001 WHERE org_id = 'o2'",
+        "INSERT INTO jobs (case_id, step, state, locked_by, locked_at) VALUES ('c1', 'phase_a', 'running', 'w', now())",
+    ]
+    r = run([q("o2", 51001, pm), q("o2", 51000, pm), q("o2", 51001, only_static)], seed=seed)
+    assert r == [[[False]], [[True]], [[False]]]
+
+
+@needs_pg
+def test_auto_chrome_queries_on_a_real_schema():
+    """Plan #254: the four reads of auto mode (work, saved logins, newest job, orgs on the static ports) on the real tables."""
+    from autopilot_worker.db import to_numbered
+    from autopilot_worker.store import PgRepo
+
+    got = []
+
+    class Db:
+        def execute(self, sql, params=()):
+            got.append(dict(zip(("sql", "params"), to_numbered(sql, params))))
+            return []
+
+    repo = PgRepo("", db=Db())
+    repo.chrome_work()
+    repo.credential_orgs()
+    repo.last_job_at()
+    repo.orgs_on_ports([9322, 9222])
+    seed = ORGS_CASES + READY + sessions(9222, 51000) + [
+        "INSERT INTO organizations (id, name) VALUES ('o3', 'Three'), ('o4', 'Four')",
+        "INSERT INTO cases (id, org_id, plate, status) VALUES ('c4','o3','C1','phase_b'), ('c5','o4','D1','phase_a')",
+        "UPDATE cases SET deleted_at = now() WHERE id = 'c5'",
+        # o1: queued Phase A (work); o2: queued Phase B without photos done (not work); o3: Phase B, photos done (work);
+        # o4: deleted case (not work)
+        "INSERT INTO jobs (case_id, step, state) VALUES ('c1','phase_a','queued'), ('c3','phase_b','queued'), ('c4','phase_b','queued'),"
+        " ('c5','phase_a','queued'), ('c2','checks','queued')",
+        "UPDATE cases SET photos_done_at = now() WHERE id = 'c4'",
+        "INSERT INTO merimen_credentials (org_id, username_hint, wrapped_dek, dek_nonce, username_ct, username_nonce, password_ct, "
+        "password_nonce, verify_state) VALUES ('o4','u','a','b','c','d','e','f','queued')",
+    ]
+    r = run(got, seed=seed)
+    assert sorted(row[0] for row in r[0]) == ["o1", "o3", "o4"]  # o4: its saved login waits for the first check
+    assert sorted(row[0] for row in r[1]) == ["o1", "o2", "o4"]
+    assert sorted(row[0] for row in r[2]) == ["o1", "o2", "o3", "o4"] and all(float(row[1]) > 0 for row in r[2])
+    assert [row[0] for row in r[3]] == ["o1"]  # o2 sits on its own auto port

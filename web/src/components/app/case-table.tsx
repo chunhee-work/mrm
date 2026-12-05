@@ -34,6 +34,7 @@ export type CaseRow = {
   wsSlot?: number; // the workshop (1..3) the case goes to
   wsName?: string | null; // the workshop name the worker fixed once the case was made in Merimen
   workshop?: string | null; // the workshop to show in the table: the fixed name, else the account's workshop in that slot (owner 2026-11-30)
+  chromeWait?: boolean; // plan #254: its Merimen step waits for a free Chrome on the worker computer (busy with other accounts)
 };
 
 const REFRESH_MS = 20_000;
@@ -93,7 +94,7 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
     if (b === "closed") return <><Tick className="h-4 w-4 shrink-0 text-go" /><span className="min-w-0 truncate">{t("dash.done")}</span></>;
     const wait = (say: string) => <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-amber" /><span className="min-w-0 truncate font-semibold">{say}</span></>;
     if (b === "active" && r.status === "checking") return <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" /><span className="min-w-0 truncate">{t(alone ? "list.s.checkingAlone" : "list.s.checking")}</span></>;
-    if (b === "active") return <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" /><span className="min-w-0 truncate">{t(alone ? "list.s.merimenAlone" : "list.s.merimen")}</span></>;
+    if (b === "active") return <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" /><span className="min-w-0 truncate">{t(r.chromeWait ? "list.s.chromeFull" : alone ? "list.s.merimenAlone" : "list.s.merimen")}</span></>;
     if (b === "hold") return wait(t("dash.d.failed"));
     if (b === "docs") {
       if (r.status !== "pending_doc") return <><Working className="shrink-0 text-scan" /><span className="min-w-0 truncate">{t("list.s.reading")}</span></>;

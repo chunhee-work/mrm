@@ -541,7 +541,7 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
 def _cleanup(cfg, repo, procs: dict, work: dict, scripts: set, held) -> None:
     """At most one profile folder (and its session file) deleted per tick: its org has no merimen_credentials row, or no Merimen
     job for RETENTION_DAYS; its Chrome is not running; no work. Only after a credentials read that returned rows."""
-    root = os.path.join(cfg.state_dir, "chrome")
+    root = os.path.normpath(os.path.join(cfg.state_dir, "chrome"))
     try:
         folders = sorted(n for n in os.listdir(root) if KEY_RE.match(n))
     except OSError:

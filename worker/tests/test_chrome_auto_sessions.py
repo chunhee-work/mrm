@@ -1,0 +1,169 @@
+"""Plan #254: sync_sessions with WORKER_CHROME_AUTO=on. An org without a static Chrome gets its own; until it is proven the
+session row says why and nothing is launched, inspected or logged in for it."""
+
+from __future__ import annotations
+
+import functools
+import os
+
+import pytest
+
+from autopilot_worker import chrome_ports as cp
+from autopilot_worker import loop
+from autopilot_worker.config import Config
+from autopilot_worker.loop import sync_sessions
+
+LOGGED_IN = {"urls": ["https://www.merimen.com.my/claims/index.cfm?CFID=1&RID=2"], "has_password": False}
+LOGGED_OUT = {"urls": ["https://www.merimen.com.my/"], "has_password": False}
+
+
+class Host:
+    def __init__(self):
+        self.procs = {}
+        self.launched = []
+
+    def ps(self):
+        return "\n".join(f"{pid} chrome --user-data-dir={prof} --x" for prof, (pid, _p, _b) in self.procs.items())
+
+    def version(self, port):
+        for pid, p, bid in self.procs.values():
+            if p == port:
+                return {"webSocketDebuggerUrl": f"ws://127.0.0.1:{p}/devtools/browser/{bid}"}
+        raise OSError
+
+    def launch(self, argv):
+        self.launched.append(argv)
+        prof = next(a.split("=", 1)[1] for a in argv if a.startswith("--user-data-dir="))
+        n = len(self.procs)
+        self.procs[prof] = (7000 + n, 51000 + n, f"b{n}")
+        os.makedirs(prof, exist_ok=True)
+        with open(os.path.join(prof, "DevToolsActivePort"), "w") as f:
+            f.write(f"{51000 + n}\n/devtools/browser/b{n}\n")
+
+
+class Repo:
+    def __init__(self, rows, work=None):
+        self.rows, self.sessions, self.work, self.ports = rows, [], dict(work or {}), None
+
+    def ensure_sessions(self):
+        pass
+
+    def wanted(self):
+        return self.rows
+
+    def gate(self, org, env_on):
+        return "ready"
+
+    def set_session(self, org, **k):
+        self.sessions.append((org, k))
+
+    def chrome_work(self):
+        return dict(self.work)
+
+    def credential_orgs(self):
+        return [r["org_id"] for r in self.rows]
+
+    def last_job_at(self):
+        return {}
+
+    def set_ports(self, accounts, org_accounts, auto=False):
+        self.ports = (accounts, org_accounts, auto)
+
+    def last(self, org):
+        return [k for o, k in self.sessions if o == org][-1]
+
+
+def _row(org):
+    return {"org_id": org, "account_key": None, "status": "idle", "wanted": "start", "port": None}
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    cp.reset()
+    loop._launched.clear()
+    monkeypatch.setenv("WORKER_CHROME_AUTO", "on")
+    host = Host()
+    monkeypatch.setattr(cp, "refresh", functools.partial(cp.refresh.__wrapped__ if hasattr(cp.refresh, "__wrapped__") else cp.refresh,
+                                                         ps=host.ps, version=host.version, started_at=lambda _p: None,
+                                                         supports=True, run_dir=str(tmp_path / "run")))
+    cfg = Config.from_env({"EXT_CONNECT": "on", "WORKER_STATE": str(tmp_path / "state"), "CHROME_BIN": "/usr/bin/true",
+                           "WORKER_ACCOUNTS": "main:9322", "WORKER_ORG_ACCOUNTS": "owner:main"})
+    yield cfg, host
+    cp.reset()
+
+
+def _sync(cfg, repo, host, inspect, t=1.0, **kw):
+    static_launch = []
+    sync_sessions(cfg, repo, launch=static_launch.append, inspect=inspect, now=lambda: t, auto_launch=host.launch, **kw)
+    return static_launch
+
+
+def test_auto_org_without_work_is_idle_no_work_and_nothing_asked(env):
+    cfg, host = env
+    asked = []
+    repo = Repo([_row("owner"), _row("org2")])
+    _sync(cfg, repo, host, lambda port: asked.append(port) or LOGGED_IN)
+    assert repo.last("org2")["status"] == "idle" and repo.last("org2")["detail"] == "no_work" and repo.last("org2")["port"] is None
+    assert asked == [9322] and host.launched == []  # only the owner's static Chrome is asked
+    assert repo.last("owner")["status"] == "connected" and repo.last("owner")["port"] == 9322
+
+
+def test_auto_org_with_work_gets_its_own_chrome_then_logs_in(env):
+    cfg, host = env
+    asked, tries = [], []
+    repo = Repo([_row("owner"), _row("org2")], work={"org2": "t"})
+    _sync(cfg, repo, host, lambda port: asked.append(port) or LOGGED_OUT, relogin=lambda o, p: tries.append((o, p)) or "skipped")
+    assert len(host.launched) == 1 and repo.last("org2")["detail"] == "chrome_starting" and repo.last("org2")["status"] == "waiting_login"
+    assert all(p == 9322 for p in asked)
+    asked.clear()
+    _sync(cfg, repo, host, lambda port: asked.append(port) or LOGGED_OUT, t=2.0, relogin=lambda o, p: tries.append((o, p)) or "skipped")
+    port = cp.current().port("org2")
+    assert port and port != 9322 and port in asked
+    assert repo.last("org2")["port"] == port and repo.last("org2")["account"] == cp.key_for("org2")
+    assert repo.ports[2] is True and repo.ports[0][cp.key_for("org2")] == port  # the claim sees the same map
+    assert len(host.launched) == 1
+
+
+def test_chrome_full_shown_and_no_relogin(env, monkeypatch):
+    cfg, host = env
+    monkeypatch.setenv("WORKER_CHROME_MAX", "0")
+    tries, mails = [], []
+    repo = Repo([_row("org2")], work={"org2": "t"})
+    static = _sync(cfg, repo, host, lambda port: LOGGED_OUT, relogin=lambda o, p: tries.append(o), auto_mail=mails.append)
+    assert repo.last("org2")["status"] == "waiting_chrome" and repo.last("org2")["detail"] == "chrome_full"
+    assert tries == [] and mails == [] and static == [] and host.launched == []
+
+
+def test_unmapped_org_never_borrows_the_static_chrome(env):
+    cfg, host = env
+    repo = Repo([_row("org2")])
+    static = _sync(cfg, repo, host, lambda port: LOGGED_IN)
+    assert repo.last("org2")["port"] is None and static == []
+
+
+def test_no_relogin_while_a_script_of_the_org_runs(env, tmp_path):
+    cfg, host = env
+    repo = Repo([_row("org2")], work={"org2": "t"})
+    _sync(cfg, repo, host, lambda port: LOGGED_OUT, relogin=lambda o, p: "skipped")
+    run = tmp_path / "run"
+    run.mkdir(exist_ok=True)
+    pid = os.getpid()
+    (run / str(pid)).write_text(f"{cp.key_for('org2')} {pid}")
+    import autopilot_worker.chrome_ports as m
+
+    orig = m.refresh
+    m.refresh = functools.partial(orig, cmdline=lambda _p: "python3 tools/batch/phase_a.py", alive=lambda _p: True)
+    try:
+        tries = []
+        _sync(cfg, repo, host, lambda port: LOGGED_OUT, t=2.0, relogin=lambda o, p: tries.append(o) or "skipped")
+    finally:
+        m.refresh = orig
+    assert tries == []
+
+
+def test_switch_off_keeps_old_behaviour(env, monkeypatch):
+    cfg, host = env
+    monkeypatch.setenv("WORKER_CHROME_AUTO", "off")
+    repo = Repo([_row("org2")], work={"org2": "t"})
+    _sync(cfg, repo, host, lambda port: LOGGED_IN)
+    assert host.launched == [] and repo.ports is None
