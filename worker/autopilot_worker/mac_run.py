@@ -133,9 +133,13 @@ def script_env(env=None) -> dict:
     return {k: v for k, v in e.items() if k not in WORKER_ONLY and not k.startswith(("PG", "DATABASE_"))}
 
 
-def _env(*, batch: str, account: str, test: bool, done: bool, plate: str, manager: str, adjuster: str) -> dict:
+def _env(*, batch: str, account: str, test: bool, done: bool, plate: str, manager: str, adjuster: str, port: int | None = None) -> dict:
     e = {**script_env(), "BATCH_DIR": batch, "MRM_ACCOUNT": account, "PAR": "1", "PYTHONUNBUFFERED": "1", "MRM_WORKER": "1"}
-    port = next((p for p, a in EXTRA_PORTS.items() if a == account), None)
+    if not port:  # the port of the snapshot the job started with (plan #254); without one, the worker's own static Chrome if any
+        from . import chrome_ports
+
+        port = chrome_ports.current().port_of_script_account(account) if chrome_ports.auto_on() else None
+        port = port or next((p for p, a in EXTRA_PORTS.items() if a == account), None)
     if port:
         e["MRM_CDP"] = f"http://127.0.0.1:{port}"   # this account's window is the worker's own Chrome on that port
     else:
@@ -533,9 +537,9 @@ def _checks_b_finish(plate: str, out: str) -> list[str]:
     return stops
 
 
-def phase_a(batch: str, plate: str, *, account: str = "TC0607", test: bool = False, done: bool = False, manager: str = "",
+def phase_a(batch: str, plate: str, *, account: str = "TC0607", port: int | None = None, test: bool = False, done: bool = False, manager: str = "",
             adjuster: str = "", timeout: int = 7200, runner=_run) -> MacRun:
-    env = _env(batch=batch, account=account, test=test, done=done, plate=plate, manager=manager, adjuster=adjuster)
+    env = _env(batch=batch, account=account, test=test, done=done, plate=plate, manager=manager, adjuster=adjuster, port=port)
     code, out = runner([sys.executable, _script("batch", "phase_a.py"), batch, plate], env, timeout)
     run = parse("A", plate, code, out, batch, test=test)
     if not test and run.ok:
@@ -606,11 +610,11 @@ def applied_mark(batch: str, plate: str) -> str:
     return os.path.join(batch, f"plan_applied_{plate}.txt")
 
 
-def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: bool = False, manager: str = "", adjuster: str = "",
+def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: int | None = None, test: bool = False, manager: str = "", adjuster: str = "",
             timeout: int = 7200, runner=_run, guard=lambda: True) -> MacRun:
     """phase_b.py, then the planner (REVISE on the changed names, or the full plan when Phase A wrote none), then apply_plan.py.
     `planner(batch, plate, phase_b_output) -> (ok, note)` writes ~/mrm-bot/s2/final_plan_<PLATE>.json."""
-    env = _env(batch=batch, account=account, test=test, done=True, plate=plate, manager=manager, adjuster=adjuster)
+    env = _env(batch=batch, account=account, test=test, done=True, plate=plate, manager=manager, adjuster=adjuster, port=port)
     env["NAMES_DIR"] = os.path.join(batch, "db", "names")
     if test:  # TEST never changes the real photo plan: a copy in the batch folder (phase_b.py and naming.py read PHOTOPLAN)
         env["PHOTOPLAN"] = test_photoplan(batch)

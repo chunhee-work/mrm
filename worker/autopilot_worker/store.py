@@ -110,10 +110,10 @@ class PgRepo:
         self.db = db or make_db(url, transport)
         self.ports = {"one_port": True, "org_ports": ""}  # jobs.port_map of the config; set by the worker at start (set_ports)
 
-    def set_ports(self, accounts: dict, org_accounts: dict) -> None:
+    def set_ports(self, accounts: dict, org_accounts: dict, auto: bool = False) -> None:
         from .jobs import port_map
 
-        self.ports = port_map(accounts, org_accounts)
+        self.ports = port_map(accounts, org_accounts, auto)
 
     def record_llm_call(self, row: dict) -> None:
         """One llm_calls row for a Jev (TypeSafe) call: the same ledger the web app writes, so /admin/cost can show it. cost_usd stays NULL
@@ -315,6 +315,40 @@ class PgRepo:
         and a row already asking (start/stop) is not touched. No login happens here: sync_sessions only opens the profile."""
         rows = self.db.execute(ENSURE_SESSIONS_SQL)
         return [r[0] for r in rows]
+
+    def chrome_work(self) -> dict[str, object]:
+        """Plan #254 "work" for an auto Chrome: org -> earliest created_at of a queued Phase A, a queued Phase B whose photos are done,
+        or a running Phase A / Phase B; or a saved login waiting for its first check. Paused jobs are not work (they wait for the user
+        or a hold)."""
+        rows = self.db.execute(
+            "SELECT org_id, min(at) FROM ("
+            " SELECT c.org_id, j.created_at AS at FROM jobs j JOIN cases c ON c.id = j.case_id"
+            " WHERE j.step IN ('phase_a', 'phase_b') AND c.deleted_at IS NULL AND (j.state = 'running' OR (j.state = 'queued' AND"
+            " (j.step = 'phase_a' OR c.photos_done_at IS NOT NULL)))"
+            # a saved login waiting for its first check needs the org's Chrome too (verify_once types it there)
+            " UNION ALL SELECT org_id, updated_at FROM merimen_credentials WHERE verify_state IN ('queued', 'checking') AND NOT blocked"
+            ") w GROUP BY org_id"
+        )
+        return {str(r[0]): r[1] for r in rows if r and r[0]}
+
+    def credential_orgs(self) -> set[str]:
+        """Every org with a merimen_credentials row, blocked or not (plan #254 clean-up)."""
+        return {str(r[0]) for r in self.db.execute("SELECT org_id FROM merimen_credentials") if r and r[0]}
+
+    def last_job_at(self) -> dict[str, float]:
+        """org -> newest jobs.created_at of any step, as epoch seconds (plan #254 retention)."""
+        rows = self.db.execute(
+            "SELECT c.org_id, extract(epoch FROM max(j.created_at)) FROM jobs j JOIN cases c ON c.id = j.case_id GROUP BY c.org_id")
+        return {str(r[0]): float(r[1]) for r in rows if r and r[0] and r[1] is not None}
+
+    def orgs_on_ports(self, ports) -> list[str]:
+        """Orgs whose session row sits on one of these (static) ports, not stopped, with a saved login that is not blocked (plan #254
+        start check)."""
+        ps = ",".join(str(int(p)) for p in ports)
+        rows = self.db.execute(
+            "SELECT s.org_id FROM worker_sessions s JOIN merimen_credentials m ON m.org_id = s.org_id "
+            "WHERE s.port = ANY(string_to_array(%s, ',')::int[]) AND s.status <> 'stopped' AND NOT m.blocked", (ps,))
+        return [str(r[0]) for r in rows if r and r[0]]
 
     def merimen_work_orgs(self) -> set[str]:
         """Orgs with a Merimen job waiting or running (owner 2026-11-30: log in only when a job needs Merimen). A checks job counts

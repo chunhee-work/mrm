@@ -1,0 +1,78 @@
+"""Plan #254 C: every Merimen script the worker, its agents or a playbook can run takes its Chrome from CDP and its session file from
+SESSF (or its argument, which tools/batch/mrm.py maps to SESSF). A fixed 9222 or session_base.txt would send an auto account's
+step into the owner's window or session."""
+import os
+import re
+import subprocess
+import sys
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+BOT = os.path.join(ROOT, "tools", "mrm-bot")
+# human-only: never run by the worker or its agents (the agent's deny list blocks them); a playbook may name one only as the owner's
+# own command, in the files listed
+HUMAN_ONLY = {"relogin.example.mjs": (), "tilewin.mjs": ("00-start-and-rules.md",)}
+_OK_CDP = re.compile(r"process\.env\.CDP\s*\|\|\s*'http://127\.0\.0\.1:9222'")
+# chklogin.mjs: with no SESSF it refuses to test another account's newest session (only the owner's own runs get there)
+_OK_GUARD = re.compile(r"!process\.env\.SESSF&&SF!=='session_base\.txt'")
+_OK_SESS = re.compile(r"process\.env\.SESSF\s*\|\|\s*'session_base\.txt'")
+
+
+def _code(text: str) -> str:
+    """The code without its whole-line // comments (a // inside a line can be a URL)."""
+    return "\n".join("" if line.lstrip().startswith("//") else line for line in text.splitlines())
+
+
+def test_every_script_takes_its_chrome_and_session_from_the_account():
+    bad = []
+    for name in sorted(os.listdir(BOT)):
+        if not name.endswith(".mjs") or name in HUMAN_ONLY:
+            continue
+        code = _code(open(os.path.join(BOT, name), encoding="utf-8").read())
+        rest = _OK_GUARD.sub("", _OK_SESS.sub("", _OK_CDP.sub("", code)))
+        if "9222" in rest:
+            bad.append(f"{name}: a fixed port 9222")
+        if "session_base.txt" in rest:
+            bad.append(f"{name}: a fixed session_base.txt")
+    assert bad == []
+
+
+def test_a_human_only_script_is_not_reachable_by_the_worker():
+    places = [os.path.join(ROOT, d) for d in ("worker/autopilot_worker", "tools/batch", "tools/step2", "playbook")]
+    hits = []
+    for base in places:
+        for dirpath, _dirs, files in os.walk(base):
+            for f in files:
+                if not f.endswith((".py", ".md", ".sh", ".mjs", ".json")):
+                    continue
+                text = open(os.path.join(dirpath, f), encoding="utf-8", errors="ignore").read()
+                hits += [f"{f}: {n}" for n, ok in HUMAN_ONLY.items() if n in text and f not in ok]
+    assert hits == []
+    from autopilot_worker import agent
+
+    denied = " ".join(agent.deny())
+    assert all(n.split(".")[0] in denied for n in HUMAN_ONLY)
+
+
+def _mrm(env: dict, tmp_path) -> subprocess.CompletedProcess:
+    code = ("import sys; sys.path.insert(0, %r); import mrm; print(mrm.ACC, mrm.SESSF, mrm.CDP, mrm.AUTO_ACCOUNTS)"
+            % os.path.join(ROOT, "tools", "batch"))
+    e = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path), **env}
+    return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=e, timeout=30)
+
+
+def test_mrm_auto_account_uses_its_own_session_and_window(tmp_path):
+    acc = "a" + "0" * 32
+    r = _mrm({"MRM_WORKER": "1", "MRM_ACCOUNT": acc, "MRM_CDP": "http://127.0.0.1:51234"}, tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.split() == [acc, f"session_{acc}.txt", "http://127.0.0.1:51234", "1"]
+    pid = [f for f in os.listdir(tmp_path / "mrm-bot" / "state" / "run") if f.isdigit()]
+    assert pid  # the run's own pid file (it holds "<account> <pid>")
+
+
+def test_mrm_worker_never_falls_back_to_the_owner(tmp_path):
+    r = _mrm({"MRM_WORKER": "1", "MRM_ACCOUNT": "a" + "1" * 32}, tmp_path)  # no MRM_CDP
+    assert r.returncode != 0 and "MRM_CDP" in r.stderr
+    r = _mrm({"MRM_WORKER": "1"}, tmp_path)  # no account
+    assert r.returncode != 0 and "MRM_ACCOUNT" in r.stderr
+    r = _mrm({"MRM_WORKER": "1", "MRM_ACCOUNT": "NVISSAC"}, tmp_path)  # a legacy account keeps its own table entry
+    assert r.returncode == 0 and r.stdout.split()[:3] == ["NVISSAC", "session_nv.txt", "http://127.0.0.1:9223"]

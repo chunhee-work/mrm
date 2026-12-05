@@ -7,7 +7,7 @@
 - par(fn, items, n)     run fn(item) for many cases at once (PAR env, default 5)
 - ids(path)             {PLATE: (cid, ext)} from an ids.txt (lines: PLATE cid ext)
 """
-import os, subprocess, sys, time
+import os, re, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 
 H = os.path.expanduser("~/mrm-bot")
@@ -18,8 +18,23 @@ LOGOUT = ("Not Logged", "Please login", "Session Timeout", "LOGGEDOUT")
 # run in THAT account's window (CDP from ~/mrm-bot/state/cdp_<ACCOUNT>) with THAT account's session file — never another account's.
 ACCOUNTS = {"TC0607": ("session_base.txt", "http://127.0.0.1:9222"), "NVISSAC": ("session_nv.txt", "http://127.0.0.1:9223"),
             "YUSTRI": ("session_rw.txt", "http://127.0.0.1:9224"), "CHONGAIAI": ("session_aman.txt", "http://127.0.0.1:9225")}
+# 2026-12-05 (plan #254, the website worker gives every user's Merimen account its own Chrome): the worker checks this marker before
+# it starts such a Chrome. An account it made (`a` + 32 hex) has its own session file session_<account>.txt and must come with
+# MRM_CDP; it never falls back to TC0607's file or window.
+AUTO_ACCOUNTS = 1
+_AUTO = re.compile(r"^a[0-9a-f]{32}$")
 ACC = os.environ.get("MRM_ACCOUNT", "TC0607")
-SESSF, CDP = ACCOUNTS.get(ACC, ACCOUNTS["TC0607"])
+if os.environ.get("MRM_WORKER") == "1":
+    if not os.environ.get("MRM_ACCOUNT"):
+        sys.exit("mrm.py: MRM_WORKER=1 needs MRM_ACCOUNT (never guessed)")
+    if ACC not in ACCOUNTS and not os.environ.get("MRM_CDP"):
+        sys.exit(f"mrm.py: account {ACC} is not one of {', '.join(ACCOUNTS)} and has no MRM_CDP (never another account's window)")
+if ACC in ACCOUNTS:
+    SESSF, CDP = ACCOUNTS[ACC]
+elif _AUTO.match(ACC) and os.environ.get("MRM_CDP"):
+    SESSF, CDP = f"session_{ACC}.txt", os.environ["MRM_CDP"]
+else:
+    SESSF, CDP = ACCOUNTS["TC0607"]  # the owner's own runs, as before
 # 2026-12-02 (owner: website worker moves to the mrm-bot Mac, next to the owner's own Chrome on 9222): MRM_CDP points this account's
 # scripts at the worker's own Chrome window instead (e.g. http://127.0.0.1:9322), so the two never share a window or a login
 CDP = os.environ.get("MRM_CDP") or CDP
@@ -51,7 +66,9 @@ def sync_session():
     if q and (q["CFID"], q["CFTOKEN"]) != (old.get("CFID"), old.get("CFTOKEN")):
         # 2026-12-02: swapped in whole (several cases' scripts sync at once after a re-login: a node script must never read half a file)
         tmp = f"{f}.{os.getpid()}.tmp"
-        open(tmp, "w").write("&".join(f"{k}={q[k]}" for k in ("CFID", "CFTOKEN", "USID", "RID") if k in q))
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # a live Merimen session: only this user may read it
+        with os.fdopen(fd, "w") as out:
+            out.write("&".join(f"{k}={q[k]}" for k in ("CFID", "CFTOKEN", "USID", "RID") if k in q))
         os.replace(tmp, f)
 
 
@@ -162,7 +179,11 @@ if __name__ == "__main__":
 # closed only when no other registered run is still alive.
 _RUN = os.path.join(H, "state", "run")
 os.makedirs(_RUN, exist_ok=True)
-open(os.path.join(_RUN, str(os.getpid())), "w").close()
+# 2026-12-05 (plan #254): the file holds "<account> <pid>", so the worker never closes an account's Chrome while its script runs
+_pidf = os.path.join(_RUN, str(os.getpid()))
+with open(_pidf + ".tmp", "w") as _f:
+    _f.write(f"{ACC} {os.getpid()}")
+os.replace(_pidf + ".tmp", _pidf)
 # 2026-12-02 (the website worker starts several cases' scripts at once): the pid files above are checked BEFORE closetabs.mjs runs,
 # so a run that starts while it runs lost its tabs. Every run also holds state/run.lock SHARED for its whole life (the kernel lets
 # it go when the process ends); closetabs runs only with it held EXCLUSIVELY, and a run starting meanwhile waits those few seconds.
@@ -174,7 +195,7 @@ _fcntl.flock(_RUNLOCK, _fcntl.LOCK_SH)
 def close_tabs_if_alone():
     others = []
     for f in os.listdir(_RUN):
-        if f == str(os.getpid()):
+        if f == str(os.getpid()) or not f.isdigit():  # (a "<pid>.tmp" is another run writing its file right now)
             continue
         try:
             os.kill(int(f), 0); others.append(f)

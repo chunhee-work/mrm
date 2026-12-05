@@ -155,17 +155,45 @@ def _odo_by_claude(case: dict, fetch, *, runner=None) -> str:
     return got
 
 
-def _account(driver, case: dict) -> str | None:
-    """The scripts' account name for the org's own Chrome (tools/batch/mrm.py ACCOUNTS). None: the config gives the org no Chrome,
-    or one the scripts do not know: never guessed (another account's window would make the case in the wrong account)."""
+def _account_port(driver, case: dict) -> tuple[str | None, int | None]:
+    """The scripts' account name for the org's own Chrome (tools/batch/mrm.py ACCOUNTS, or an auto account `a…` of plan #254) and
+    that Chrome's port, from ONE snapshot. (None, None): the config gives the org no Chrome, or one the scripts do not know: never
+    guessed (another account's window would make the case in the wrong account)."""
+    from . import chrome_ports
+
     f = getattr(driver, "cdp_port_for", None)
     if not f:
-        return "TC0607"  # a driver without a port map (one Chrome on 9222)
+        return "TC0607", None  # a driver without a port map (one Chrome on 9222)
     try:
         port = f(case.get("org_id") or "")
     except Exception:  # noqa: BLE001
         port = None
-    return mac_run.ACCOUNT_OF_PORT.get(str(port)) if port else None
+    if not port:
+        return None, None
+    acc = chrome_ports.current().script_account(port) or mac_run.ACCOUNT_OF_PORT.get(str(port))
+    return (acc, int(port)) if acc else (None, None)
+
+
+def _account(driver, case: dict) -> str | None:
+    return _account_port(driver, case)[0]
+
+
+def _chrome_gone(driver, case: dict, port_at_start: int | None, run, phase: str, common: dict):
+    """Plan #254: a run that did not finish cleanly while the org's own Chrome went away or was started again on another port (an
+    auto Chrome after a crash) is put back without counting a failure, as after a logout. None = not such a run (a normal failure)."""
+    from .pipeline import Outcome
+
+    if not port_at_start or run.code == 0:
+        return None
+    f = getattr(driver, "cdp_port_for", None)
+    try:
+        now_port = f(case.get("org_id") or "") if f else port_at_start
+    except Exception:  # noqa: BLE001
+        now_port = None
+    if now_port == port_at_start:
+        return None
+    return Outcome("requeue", event=f"Phase {phase} interrupted (the account's Chrome was restarted). It runs again by itself from where it stopped."[:EVENT_MAX],
+                   **common)
 
 
 # Several cases' scripts run side by side on one host (WORKER_SLOTS > 1, owner 2026-12-02 "a & B": as many cases at once as on the
@@ -354,7 +382,7 @@ def _no_account(case: dict, phase: str):
     from .pipeline import Outcome
 
     return Outcome("failed", case_status="waiting_user", error="no_account",
-                   event=f"Phase {phase} stopped. This account has no worker Chrome the batch scripts know (9222-9225)")
+                   event=f"Phase {phase} stopped. This account has no worker Chrome yet (no ready Merimen login, or the worker computer is full)")
 
 
 def _keep_model(batch: str, plate: str, data: dict) -> dict:
@@ -503,7 +531,7 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
         return Outcome("failed", case_status="pending_doc", pending_doc="documents", error="documents", event=f"{_plate(case)} pending documents".strip())
     except PhotoUnreadable as e:
         return _unreadable(e, "A")
-    acc = _account(driver, case)
+    acc, port = _account_port(driver, case)
     if not acc:
         return _no_account(case, "A")
     prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
@@ -517,7 +545,7 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
                        script_lines=[odo] if odo else [])
     with lock:
         prep = _prep_line(case, (t_build, t_wait), (t_wait, time.monotonic()))
-        run = runner(batch, _plate(case), account=acc, test=not writes, done=bool(case.get("photos_done_at")),
+        run = runner(batch, _plate(case), account=acc, port=port, test=not writes, done=bool(case.get("photos_done_at")),
                      manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "")
     # a test run makes no case: an id it read (the worklist, an old ids.txt) is never stored as this case's
     new_ids = writes and run.case_id and not case.get("merimen_caseid")
@@ -531,6 +559,8 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
     common = dict(script_lines=[prep, rules_line] + ([odo] if odo else []) + _lines(run), browser_minutes=_minutes(run), **ids)
     if run.logged_out:
         return _logged_out(run, "A", common)
+    if (gone := _chrome_gone(driver, case, port, run, "A", common)):
+        return gone
     if (again := _cut_off(run, "A", driver, common)):
         return again
     if not run.ok:
@@ -564,7 +594,7 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
         return _spec_stop(e, case, "B")
     except PhotoUnreadable as e:
         return _unreadable(e, "B")
-    acc = _account(driver, case)
+    acc, port = _account_port(driver, case)
     if not acc:
         return _no_account(case, "B")
     prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
@@ -578,7 +608,7 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
                        script_lines=[odo] if odo else [])
     with lock:
         prep = _prep_line(case, (t_build, t_wait), (t_wait, time.monotonic()))
-        run = runner(batch, _plate(case), planner=planner, account=acc, test=not writes,
+        run = runner(batch, _plate(case), planner=planner, account=acc, port=port, test=not writes,
                      manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "",
                      guard=getattr(driver, "guard", None) or (lambda: True))
     odo = _odo_cost.pop(str(case.get("id") or ""), "")  # a read made while building Phase B's batch (egm r5: every cost shown)
@@ -588,6 +618,8 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
                                      "It starts again when 完成 is pressed.", **common)
     if run.logged_out:
         return _logged_out(run, "B", common)
+    if (gone := _chrome_gone(driver, case, port, run, "B", common)):
+        return gone
     if (again := _cut_off(run, "B", driver, common)):
         return again
     if not run.ok:

@@ -15,7 +15,7 @@ from . import case_guard, login_seen, progress
 from . import relogin as _relogin_mod
 from .cdp_client import page_block
 from .chrome import chrome_argv, chrome_running, clear_login_notice, login_notice, next_status, profile_dir
-from .config import Config, account_for
+from .config import Config, account_for  # noqa: F401  (kept for callers that import it from here)
 from .db import DbError
 from .jobs import WORKER_ERROR
 from .pipeline import Driver, Outcome, followup_steps, handle_job
@@ -242,11 +242,13 @@ def session_alive(cfg: Config, inspect, page_for, org_id: str) -> bool:
     """A fresh look after a job that did not finish: a tab whose address is a logged-in claims page, and (when the page provider can
     look inside, `page_for.session_tabs`) at least one such tab shows no password box. Chrome not answering is unknown: the job's
     own outcome stands. Two logged-in tabs are NOT logged out."""
-    account = account_for(org_id, cfg.accounts, cfg.org_accounts)
-    if not account:
+    from . import chrome_ports
+
+    port = chrome_ports.current(cfg).port(org_id)
+    if not port:
         return True  # no Chrome for this org: nothing to say about a login
     try:
-        info = inspect(cfg.accounts[account])
+        info = inspect(port)
     except Exception:  # noqa: BLE001
         info = None
     if not info:
@@ -439,11 +441,16 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
     if not claimed:
         return
     org = claimed["org_id"]
-    account = account_for(org, cfg.accounts, cfg.org_accounts)
+    from . import chrome_ports
+
+    pm = chrome_ports.current(cfg)
+    account = pm.account(org)
     if not account:  # several Chrome profiles and no mapping for this org: never guess whose Chrome to type into
         decision = release_verify("no_account")
+    elif account not in pm.accounts:  # an auto org whose own Chrome is not up yet (plan #254): it starts for this check
+        decision = release_verify("offline")
     else:
-        port = cfg.accounts[account]
+        port = pm.accounts[account]
         taken = False
         if getattr(cfg, "slots", 1) > 1 and hasattr(repo, "chrome_taken_by_other"):
             try:  # another org is already on this Chrome (one Merimen login per Chrome, plan #150): a new login is never checked
@@ -570,6 +577,9 @@ def _set_holder(port, org) -> None:
 def others_on_port(cfg, repo, org, port) -> bool | None:
     """True when another org's login can have been typed into the Chrome on this port (any session row or saved login of an org
     that maps to it); None when not known this pass (a DB error)."""
+    from . import chrome_ports
+
+    pm = chrome_ports.current(cfg)
     get = getattr(repo, "login_orgs", None)
     if get is None:
         return False
@@ -583,8 +593,7 @@ def others_on_port(cfg, repo, org, port) -> bool | None:
             continue
         if row_port is not None and int(row_port) == int(port):
             return True  # its row still names this port (e.g. a mapping changed since): it may have been logged in here
-        acc = account_for(o, cfg.accounts, cfg.org_accounts)
-        if acc and cfg.accounts.get(acc) == port:
+        if pm.port(o) == port:
             return True
     return False
 
@@ -702,6 +711,17 @@ def _relogin_wanted(cfg, repo, want: list, now) -> list:
     return kept
 
 
+def _chrome_mail(cfg, repo, org: str) -> None:
+    """Plan #254: an org's own Chrome would not start 3 times in a row. One mail to the org's owner address (as the re-login mails)."""
+    from .relogin import _send
+
+    subject = "工作电脑上的 Chrome 打不开 / The Chrome on the worker computer will not start"
+    body = ("worker 连续 3 次没能为这个账号打开它自己的 Chrome，案件的 Merimen 步骤在等。worker 会每 15 分钟再试一次。请看一下工作电脑。"
+            " / The worker could not start this account's own Chrome 3 times in a row, so the cases' Merimen steps wait. It tries again "
+            "every 15 minutes. Please check the worker computer.")
+    _send(getattr(cfg, "mailer", None), lambda: repo.owner_email(org), (subject, f"<p>{body}</p>"))
+
+
 def _kicked_mail(cfg, repo, org: str) -> None:
     from .relogin import _send
 
@@ -712,30 +732,73 @@ def _kicked_mail(cfg, repo, org: str) -> None:
     _send(getattr(cfg, "mailer", None), lambda: repo.owner_email(org), (subject, f"<p>{body}</p>"))
 
 
-def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _port: None, now=time.monotonic, running=chrome_running, relogin=None, busy_orgs=None) -> None:
+def _auto_tick(cfg, repo, rows, *, auto_launch, now, step_tabs, mail):
+    """Plan #254 (WORKER_CHROME_AUTO=on): one refresh of the auto Chromes; None when the switch is off."""
+    from . import chrome_ports
+
+    if not chrome_ports.auto_on():
+        return None
+    t = now()
+    tick = chrome_ports.refresh(cfg, repo, rows, launch=auto_launch or chrome_ports.spawn_logged, now=now,
+                                step_tabs=set(step_tabs() if callable(step_tabs) else (step_tabs or ())),
+                                held=lambda o: held(o, now) or o in _busy_since or (o in KICKED_UNTIL and KICKED_UNTIL[o] > t),
+                                mail=mail)
+    if hasattr(repo, "set_ports"):  # the claim's Chrome rule sees the same map (one snapshot) this tick
+        repo.set_ports(dict(tick.pm.accounts), dict(tick.pm.org_accounts), True)
+    # an auto port is the OS's to give again: a holder record is kept only while that port is the holder org's own proven Chrome
+    static = {int(p) for p in (cfg.accounts or {}).values()}
+    changed = False
+    for p, o in list(SESSION_HOLDER.items()):
+        try:
+            pi = int(p)
+        except (TypeError, ValueError):
+            continue
+        if pi not in static and tick.pm.port(o) != pi:
+            SESSION_HOLDER.pop(p, None)
+            changed = True
+    if changed:
+        _save_holders()
+    return tick
+
+
+def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _port: None, now=time.monotonic, running=chrome_running, relogin=None, busy_orgs=None, auto_launch=None, step_tabs=None, auto_mail=None) -> None:
     """relogin(org, port) -> outcome word: MERIMEN_RELOGIN. At most ONE real try per tick, only when that org's Chrome answers, no
     tab of it is logged in, and its gate (settings + consent) is "ready". Whether the saved login is ok and not blocked is checked
-    inside the booking (the `cred` refusal), never here. Orgs tried longest ago go first."""
+    inside the booking (the `cred` refusal), never here. Orgs tried longest ago go first.
+    WORKER_CHROME_AUTO=on (plan #254): an org without a static Chrome gets its own (chrome_ports.refresh); until it is proven the
+    row shows why (waiting_chrome / chrome_starting / no_work) and nothing is launched, inspected or logged in here."""
+    from . import chrome_ports
+
     want_relogin: list[tuple[str, int]] = []
     seen_live: set[str] = set()  # orgs found logged in this pass
     if getattr(cfg, "slots", 1) <= 1:
         forget_holders(cfg)
     if cfg.ext_connect:
         repo.ensure_sessions()  # a ready org (login ok + consent) gets its row; with EXT_CONNECT off nothing is asked for
-    for row in repo.wanted():
+    rows = list(repo.wanted())
+    if getattr(cfg, "slots", 1) > 1:
+        load_holders(cfg)
+    tick = _auto_tick(cfg, repo, rows, auto_launch=auto_launch, now=now, step_tabs=step_tabs, mail=auto_mail)
+    pm = tick.pm if tick else chrome_ports.current(cfg)
+    for row in rows:
         org = row["org_id"]
         if row["wanted"] == "stop":
             repo.set_session(org, status="stopped", wanted="none", account=row["account_key"], port=row["port"], detail=None)
             continue
         gate = repo.gate(org, env_on=cfg.ext_connect)
-        account = account_for(org, cfg.accounts, cfg.org_accounts)
+        account = pm.account(org)
+        if tick and pm.is_auto(org) and (gate != "ready" or account not in pm.accounts):
+            st, why = ("idle", "gate") if gate != "ready" else tick.waiting.get(org, ("idle", "no_work"))
+            repo.set_session(org, status=st, wanted="start", account=account, port=None, detail=why)
+            continue
         if gate != "ready" or not account:
             repo.set_session(
                 org, status="idle", wanted="start", account=account, port=None,
                 detail="gate" if gate != "ready" else "no_account",
             )
             continue
-        port = cfg.accounts[account]
+        port = pm.accounts[account]
+        auto_org = bool(tick) and pm.is_auto(org)
         if getattr(cfg, "slots", 1) > 1 and hasattr(repo, "chrome_taken_by_other"):
             try:
                 taken = repo.chrome_taken_by_other(org, port)
@@ -767,7 +830,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
                     repo.set_session(org, status="waiting_login", wanted="start", account=account, port=port, detail="shared_chrome")
                     note(org, "shared_chrome", now)
                     continue
-        if info is None and not running(profile):  # nor one that holds the profile but is slow to answer
+        if info is None and not auto_org and not running(profile):  # nor one that holds the profile but is slow to answer (an auto Chrome is started by chrome_ports only)
             t = now()
             if port not in _launched or t - _launched[port] >= LAUNCH_WAIT:
                 _launched[port] = t
@@ -812,7 +875,8 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
                 login_notice(cfg.state_dir)
             else:
                 clear_login_notice(cfg.state_dir)  # an old notice from before the switch would mislead
-            if relogin and reason == "not_logged_in":
+            if relogin and reason == "not_logged_in" and not (auto_org and org in tick.scripts):
+                # (an auto org with a live batch script is never logged in under it, plan #254)
                 want_relogin.append((org, port))
                 from .relogin import detail_for
 
@@ -832,7 +896,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
         for org, port in want_relogin:
             try:
                 if repo.chrome_taken_by_other(org, port):
-                    repo.set_session(org, status="waiting_login", wanted="start", account=account_for(org, cfg.accounts, cfg.org_accounts), port=port, detail="shared_chrome")
+                    repo.set_session(org, status="waiting_login", wanted="start", account=pm.account(org), port=port, detail="shared_chrome")
                     note(org, "shared_chrome", now)
                     continue
             except Exception:  # noqa: BLE001  (not known: no login for it this pass)
@@ -881,7 +945,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
                 break
 
 
-def housekeeping(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _port: None, fetch_page=None, master: bytes = b"", delete_blob=None, now=time.monotonic, relogin_fetch=None, busy_orgs=None, running_ids=None):
+def housekeeping(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _port: None, fetch_page=None, master: bytes = b"", delete_blob=None, now=time.monotonic, relogin_fetch=None, busy_orgs=None, running_ids=None, step_tabs=None):
     """Everything of one pass except the job: heartbeat, login check, reclaim, cleanup, session sync (and re-login), follow-up jobs.
     Main thread only. Returns the re-login function (None when re-login is off). `busy_orgs()` -> orgs with a job running in this
     process (WORKER_SLOTS > 1): their re-login waits a while (plan #150)."""
@@ -906,7 +970,8 @@ def housekeeping(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _por
 
         retry_pending(cfg, repo)  # a try whose outcome write failed is written before anything else
 
-    sync_sessions(cfg, repo, launch=launch, inspect=inspect, keep=keep, now=now, relogin=relogin, busy_orgs=busy_orgs)
+    sync_sessions(cfg, repo, launch=launch, inspect=inspect, keep=keep, now=now, relogin=relogin, busy_orgs=busy_orgs, step_tabs=step_tabs,
+                  auto_mail=lambda org: _chrome_mail(cfg, repo, org))
     _at("alerts")
     try:
         from . import alerts

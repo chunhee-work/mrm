@@ -203,11 +203,12 @@ SELECT EXISTS (
 """
 
 
-def port_map(accounts: dict, org_accounts: dict) -> dict:
+def port_map(accounts: dict, org_accounts: dict, auto: bool = False) -> dict:
     """The config's Chrome per org, for the ownership SQL's rows that have no port yet (egm r11, r12): one_port = there is one
     Chrome profile (every org goes to it), org_ports = 'org:port' for each org WORKER_ORG_ACCOUNTS maps to a known profile."""
     pairs = [f"{o}:{int(accounts[a])}" for o, a in (org_accounts or {}).items() if a in (accounts or {}) and "," not in str(o)]
-    return {"one_port": len(accounts or {}) <= 1, "org_ports": ",".join(pairs)}
+    # auto (WORKER_CHROME_AUTO, plan #254): an unmapped org never shares the single static Chrome, it gets its own
+    return {"one_port": len(accounts or {}) <= 1 and not auto, "org_ports": ",".join(pairs)}
 
 
 def claim_params(ext_connect: bool, org_limit: int = 1, worker_id: str = "worker", skip_orgs=(), one_chrome: bool = False,
