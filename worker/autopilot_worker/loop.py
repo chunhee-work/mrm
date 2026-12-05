@@ -20,7 +20,7 @@ from .db import DbError
 from .jobs import WORKER_ERROR
 from .pipeline import Driver, Outcome, followup_steps, handle_job
 from .screens import CODE_TO_STEP, Screenshotter, cleanup, milestones_after
-from .store import LOST_EVENT, LOST_WINDOW, PgRepo
+from .store import LOST_EVENT, LOST_WINDOW, PLATE_BUSY, PgRepo
 
 
 class LeaseKeeper:
@@ -193,7 +193,7 @@ HOLD_KIND: dict[str, str] = {}
 ORG_PUTBACKS: dict[str, list[float]] = {}
 ORG_CAP = 4
 ORG_WINDOW = 3 * 3600.0
-SAME_LOGOUT = 720.0  # the 10-min re-login wait (RELOGIN_BUSY_WAIT) plus 2 min: a step that meets the logout late in that wait is the same one
+SAME_LOGOUT = 720.0  # 12 min: a step that meets the same logout late (a long script, a re-login cooldown) counts as the same one; RELOGIN_BUSY_WAIT is 0 by default (owner: re-login at once)
 RELOGIN_OK: dict[str, float] = {}  # org -> when its last re-login worked (ok / session_live): a logout after it is a new one
 
 
@@ -821,7 +821,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
                 reason = detail_for(org) or reason
         repo.set_session(org, status=status, wanted="start", account=account, port=port, detail=reason)
     # a wait ends when its org was seen logged in this pass, or has no Merimen step running any more: a later logout starts a new
-    # 10-minute wait. An org this pass did not reach (its Chrome did not answer in time, its gate was not ready for a moment, a read
+    # re-login wait (RELOGIN_BUSY_WAIT, 0 by default). An org this pass did not reach (its Chrome did not answer in time, its gate was not ready for a moment, a read
     # failed) keeps its wait, so a busy Chrome that misses one answer never pushes the re-login back again (egm r12)
     busy_now = set(busy_orgs() if busy_orgs else ())
     for org in list(_busy_since):
@@ -852,7 +852,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
         except Exception:  # noqa: BLE001  (a DB error here must not abort the tick; the booking itself still decides)
             order = [o for o, _ in want_relogin]
         busy = busy_now
-        for org in order:  # every logged-out org with a running step starts its 10-minute wait now, also one not reached below (egm r6)
+        for org in order:  # every logged-out org with a running step starts its re-login wait now (0 s by default), also one not reached below (egm r6)
             if org in busy:
                 _busy_since.setdefault(org, now())
         for org in order:
@@ -1005,12 +1005,29 @@ def _kept_photo(case: dict, d: dict):
 CURRENT_JOB: list = [None]
 
 
+def _plate_wait(repo, job: dict) -> str | None:
+    """The plate when another open case of it goes first (store.plate_ahead); only for the Mac scripts' Phase A / B, whose files in
+    ~/mrm-bot are keyed by plate. A failed look never holds the case back (the old behaviour)."""
+    from . import mac_phase
+
+    if job.get("step") not in PHASE_STEPS or not mac_phase.enabled() or not hasattr(repo, "plate_ahead"):
+        return None
+    try:
+        return repo.plate_ahead(job["id"], job["case_id"])
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def run_job(cfg: Config, repo: PgRepo, job: dict, *, inspect, namer, driver: Driver, download, page_for=None, put_blob=None, side_check=None, now=time.monotonic, forget_files=None, relogin_ready: bool = False) -> str:
     """Run one claimed job to its end and write its outcome. With WORKER_SLOTS > 1 this runs in the job's own thread, with its own
     driver copy and Playwright connection (pool.py; no Playwright object crosses threads) and the one shared repo; the module state it shares with the main thread is changed under SESSION_LOCK."""
     relogin = True if relogin_ready else None
     _at("job")
     case = repo.load(job["case_id"])
+    if (plate := _plate_wait(repo, job)):  # owner 2026-12-05: a second case of the plate waits until the first is finished
+        repo.apply(job, Outcome("requeue", error=PLATE_BUSY, event=(
+            f"Waiting: another case of plate {plate} is still open. This case starts by itself once that case is finished")))
+        return job["step"]
     if isinstance(case, dict) and job["step"] in PHASE_STEPS and hasattr(repo, "was_put_back"):
         # asked whatever the re-login state (also while the org is held or re-login is off): this only makes the checks stricter
         try:  # put back after a logout, or simply not the first run of this job (a worker killed half way, e.g. by a restart, leaves

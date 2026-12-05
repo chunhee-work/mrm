@@ -36,3 +36,25 @@ Reviewers: egm-design (design_critic, feature-spec-standard), egm-codebase-detai
 | no_account stop told nobody how to fix it | Major | FIX | Event now names MRM_PORT_ACCOUNTS and the restart |
 | Design doc missed real Phase A order, switches, caps, gates, data inventory | Major | FIX | design.md rev 3 |
 | Extra person stops, data retention, same-plate collision, shared ~/mrm-bot overwrite | Major | ESCALATE | Open questions Q1, Q3, Q4, Q5 for the owner |
+
+## Round 3
+
+Reviewers: egm-design and egm-codebase-details, both ran. Not clean (2 Blockers from codebase-details: wrong numbers in the doc; Majors).
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Org logout cap off by one, de-dup and held-org behaviour missing | Blocker | FIX | Stops section rewritten with the real caps |
+| `.mjs` limit is not a flat 900 s | Blocker | FIX | Env contract lists phase_a.py's longer limits |
+| Head-start limit not atomic (race to 3) | Major | FIX (code) | `mac_headstart.start` checks and records under one flock; race test |
+| Head start has no control-file check | Major | FIX (doc) | Said plainly; deny list only |
+| Org-cap hold vs "re-login at once" | Major | ESCALATE | Open question 7 |
+| Planner can read other cases + WebSearch | Major | ESCALATE | Risk + open question 8 |
+| No startup check of port mapping | Major | ESCALATE | Open question 6 |
+| Planner concurrency / cost, rules-pull wait under load, output-line contract, missing alternatives | Major | FIX (doc) | Risks with mitigations, alternatives table |
+| Mapping credited to wrong function; odometer agent not mentioned; intake.py not run | Major | FIX | Code table, Goal, Risks |
+| Person-stop list incomplete; `case_mismatch` not on this path; Lonpac not a stop | Major/Nit | FIX | Stops list |
+| Switch values / LABOUR_TABLE default; env vars not listed | Major/Nit | FIX | Switches section |
+| Work left to do not a plan | Major | FIX | Marked as the next plan (own issue), not this one |
+| Out-of-date code comments (`_stagger`, 10-min wait) | Nit | FIX | Comments corrected |
+
+Owner decisions applied in this round (2026-12-05): Q1 keep safety stops; Q3 delete a case's files at once when done (`mac_phase.purge`); Q4 second case of a plate waits (`store.plate_ahead`).

@@ -18,6 +18,25 @@ from .pipeline import Outcome
 LOST_EVENT = "Merimen logged out during"  # the event every logout put-back writes (loop.session_lost_outcome); the cap counts these
 LOST_WINDOW = "6 hours"
 
+PLATE_AHEAD_SQL = """
+SELECT me.plate FROM cases me
+JOIN jobs mj ON mj.id = %s AND mj.case_id = me.id
+JOIN cases o ON o.id <> me.id AND upper(replace(o.plate, ' ', '')) = upper(replace(me.plate, ' ', ''))
+WHERE me.id = %s
+  AND o.deleted_at IS NULL AND o.status NOT IN ('done', 'failed')
+  AND (
+    -- a Phase job of the other case runs now and was taken before this one: it goes on, this one waits
+    EXISTS (SELECT 1 FROM jobs oj WHERE oj.case_id = o.id AND oj.state = 'running' AND oj.step IN ('phase_a', 'phase_b')
+              AND (coalesce(oj.locked_at, now()), oj.id) < (coalesce(mj.locked_at, now()), mj.id))
+    -- between its steps (waiting for 完成, stopped): the one with a Merimen case goes first, then the one uploaded first
+    OR (o.merimen_caseid IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM jobs oj WHERE oj.case_id = o.id AND oj.state = 'running' AND oj.step IN ('phase_a', 'phase_b'))
+        AND (o.merimen_caseid IS NULL, o.created_at, o.id) < (me.merimen_caseid IS NULL, me.created_at, me.id))
+  )
+LIMIT 1
+"""
+PLATE_BUSY = "plate_busy"
+
 MAX_ATTEMPTS = 3  # a lease that ran out (jobs.RECLAIM_SQL) or a worker error (loop.py): the third claim is the last
 # "Try again later" (Outcome "requeue"): try 1 -> wait 30 s -> try 2 -> wait 2 min -> try 3 -> wait 10 min -> try 4 -> failed.
 # jobs.attempts counts every claim of the job, whatever ended it, so the three waits are backoff_seconds(1), (2), (3).
@@ -145,6 +164,15 @@ class PgRepo:
             (job["id"], job["case_id"], job["step"], LOST_EVENT + "%"),
         )
         return bool(rows and rows[0][0])
+
+    def plate_ahead(self, job_id: int, case_id: str) -> str | None:
+        """Owner 2026-12-05: two cases of one plate never run together (the Mac scripts keep plate-keyed files in ~/mrm-bot, so one
+        case's estimate could land in the other Merimen case). The case that goes first: the one with a Merimen case already, then the
+        one uploaded first. A running Phase job of the other case taken before this job always goes on (this job is checked once, at
+        its start, so the two never both go on and never both wait). Returns the plate when this job must wait; open = not done,
+        failed or deleted."""
+        rows = self.db.execute(PLATE_AHEAD_SQL, (job_id, case_id))
+        return str(rows[0][0]) if rows else None
 
     def heartbeat(self, worker_id: str, model: str, chrome_ok: bool) -> None:
         self.db.execute(
@@ -355,7 +383,7 @@ class PgRepo:
         if outcome.job_state == "requeue":
             # put back with a wait (jobs.not_before, migration 0007), and only so many times: `attempts` is the number of claims so far
             attempts = int(job.get("attempts") or 1)
-            busy = outcome.error == "create_busy"  # only waited for another case's create: never a try (WORKER_SLOTS > 1)
+            busy = outcome.error in ("create_busy", PLATE_BUSY)  # only waited for another case: never a try (WORKER_SLOTS > 1)
             gave_up = attempts >= REQUEUE_MAX_ATTEMPTS and not outcome.session_lost and not busy
             state = "failed" if gave_up else "queued"
         if outcome.session_lost and state == "queued":
@@ -369,11 +397,11 @@ class PgRepo:
                 "UPDATE worker_sessions SET status = 'expired', detail = 'not_logged_in' WHERE org_id = %s AND status = 'connected'",
                 (job["org_id"],),
             ))
-        elif outcome.error == "create_busy" and state == "queued":
+        elif outcome.error in ("create_busy", PLATE_BUSY) and state == "queued":
             st.append((
                 "UPDATE jobs SET state = 'queued', locked_by = NULL, locked_at = NULL, attempts = GREATEST(attempts - 1, 0), "
-                "not_before = now() + interval '60 seconds' WHERE id = %s AND state = 'running'",
-                (job["id"],),
+                "not_before = now() + (%s || ' seconds')::interval WHERE id = %s AND state = 'running'",
+                ("120" if outcome.error == PLATE_BUSY else "60", job["id"]),
             ))
         elif outcome.job_state == "hold":
             st.append(("UPDATE jobs SET locked_at = now() WHERE id = %s AND state = 'running'", (job["id"],)))
@@ -410,7 +438,7 @@ class PgRepo:
             if outcome.total_rm:  # the estimate is saved in Merimen either way
                 st.append(("UPDATE cases SET total_rm = %s WHERE id = %s", (outcome.total_rm, job["case_id"])))
         error = outcome.error or (((outcome.stop_error + ": " if outcome.stop_error else "") + "gave up after %d tries" % attempts) if gave_up else None)
-        if outcome.error == "create_busy" and state == "queued":
+        if outcome.error in ("create_busy", PLATE_BUSY) and state == "queued":
             error = None  # waiting for another create is not a problem of this case: its error stays as it was (only the event)
         # a retry that ran out with a stop of its own (a photo list never readable) waits for a person like that stop does, so the
         # Done press can start Phase B (followup_steps wants waiting_user / phase_b; a first Phase A would else stay phase_a)
@@ -446,10 +474,13 @@ class PgRepo:
         # a photo job queued before the user's Claude choice writes no name, so it does not say it named any (web chooseClaude)
         claude_after = (" AND NOT (photos_claude_at IS NOT NULL AND photos_claude_at >= (SELECT created_at::timestamptz FROM jobs WHERE id = %s))", (job["id"],)) \
             if job.get("step") == "photo_model" else ("", ())
+        # a same-plate wait is asked every 2 min for as long as the other case is open: its line is written once, not each time
+        once = (" AND NOT EXISTS (SELECT 1 FROM case_events e1 WHERE e1.case_id = %s AND e1.message = %s"
+                " AND e1.id = (SELECT max(e2.id) FROM case_events e2 WHERE e2.case_id = %s))") if outcome.error == PLATE_BUSY else ""
         for row in event_rows(outcome.event or ""):  # a long event is cut into rows between its step lines (plan #178 §4), in order
             st.append((
-                "INSERT INTO case_events (case_id, step, message) SELECT %s, %s, %s WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + claude_after[0] + ")",
-                (job["case_id"], job["step"], row, job["case_id"]) + final_args + claude_after[1],
+                "INSERT INTO case_events (case_id, step, message) SELECT %s, %s, %s WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + claude_after[0] + ")" + once,
+                (job["case_id"], job["step"], row, job["case_id"]) + final_args + claude_after[1] + ((job["case_id"], row, job["case_id"]) if once else ()),
             ))
         if outcome.summary:  # the playbook 09 completion line: its own row, under the same final-state check as `event`
             st.append((

@@ -33,6 +33,32 @@ def root(env=None) -> str:
     return e.get("WORKER_BATCH_ROOT") or os.path.join(mac_plan.MRM_BOT, "worker_batches")
 
 
+def purge(case: dict, env=None) -> list[str]:
+    """Owner 2026-12-05: once a case is finished its customer files leave the Mac mini at once: the case's batch folder (PDFs,
+    photos, up/ copies, data/<PLATE>.json, logs, head-start files) and ~/mrm-bot/{cases,report,uploads}_<case id>.json. Plate-keyed
+    Step 2 files in ~/mrm-bot/s2 stay: they hold part names and prices, the owner's own runs share them, and a later case of the
+    plate rewrites them. Returns what was removed; a file that will not go is left for the next finished case (never an error)."""
+    import shutil
+
+    cid = str(case.get("id") or "")
+    if not cid or "/" in cid or cid in (".", ".."):
+        return []
+    gone = []
+    b = os.path.join(root(env), cid)
+    if os.path.isdir(b) and not os.path.islink(b):
+        shutil.rmtree(b, ignore_errors=True)
+        if not os.path.exists(b):
+            gone.append(b)
+    for x in ("cases", "report", "uploads"):
+        f = os.path.join(mac_plan.MRM_BOT, f"{x}_{cid}.json")
+        try:
+            os.remove(f)
+            gone.append(f)
+        except OSError:
+            pass
+    return gone
+
+
 def _plate(case: dict) -> str:
     return str(case.get("plate") or "").upper().replace(" ", "")
 
@@ -612,4 +638,4 @@ def run(phase: str, case: dict, *, writes: bool, driver):
     return phase_a(case, writes=writes, driver=driver) if phase == "A" else phase_b(case, writes=writes, driver=driver)
 
 
-__all__ = ["build", "enabled", "phase_a", "phase_b", "root", "run"]
+__all__ = ["build", "enabled", "phase_a", "phase_b", "purge", "root", "run"]

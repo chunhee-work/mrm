@@ -79,6 +79,15 @@ def start(batch: str, plate: str, *, popen=subprocess.Popen) -> bool:
     """Start the head-start planner for this case once (True when started). Needs Phase A's final names and catalogue."""
     if not enabled() or not os.path.exists(os.path.join(batch, "report", f"final_{plate}.json")):
         return False
+    import fcntl
+
+    # one host-wide lock around read-check-write of the live file: two slots ending Phase A together must not both see 1 running
+    with open(_live_file() + ".lock", "a+") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        return _start(batch, plate, popen)
+
+
+def _start(batch: str, plate: str, popen) -> bool:
     live = _live()
     if len(live) >= LIVE_MAX:  # a batch of many cases would run many opus plans at once (host memory, shared API limits)
         print(f"head start {plate}: skipped, {len(live)} already running (Phase B plans in full)", file=sys.stderr, flush=True)

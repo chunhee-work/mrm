@@ -178,3 +178,50 @@ def test_at_most_two_head_starts_run_at_once(tmp_path, monkeypatch):
         for k in kids:
             k.kill()
             k.wait()
+
+
+def test_two_slots_ending_phase_a_together_do_not_both_take_the_last_place(tmp_path, monkeypatch):
+    """egm-mac r3: the live-file check and write are one locked step, so 8 slots racing for 2 places start exactly 2."""
+    import subprocess
+    import sys
+    import threading
+
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))
+    os.makedirs(tmp_path / "locks")
+    kids = []
+    lock = threading.Lock()
+    real_live = hs._live
+
+    def slow_live():  # widen the gap between read and write, as on a busy host
+        got = real_live()
+        import time
+        time.sleep(0.05)
+        return got
+
+    monkeypatch.setattr(hs, "_live", slow_live)
+
+    def popen(*a, **k):
+        p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        with lock:
+            kids.append(p)
+        return p
+
+    cases = []
+    for i in range(8):
+        b, home = _case(tmp_path, monkeypatch)
+        b = str(tmp_path / f"case{i}")
+        _w(os.path.join(b, "report", f"final_P{i}.json"), [{"n": 1, "name": "Rear Bumper"}])
+        _w(str(home / "s2" / f"cat_P{i}.json"), {"cat": []})
+        cases.append((b, f"P{i}"))
+    res = []
+    ts = [threading.Thread(target=lambda c=c: res.append(hs.start(c[0], c[1], popen=popen))) for c in cases]
+    try:
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        assert res.count(True) == 2
+    finally:
+        for k in kids:
+            k.kill()
+            k.wait()
