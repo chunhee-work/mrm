@@ -1,7 +1,7 @@
 """apply ~/mrm-bot/s2/final_plan_<P>.json in Merimen: tick -> misc -> snapshot -> details -> manual -> estfill -> qty/cmt -> fillempty"""
 import json,subprocess,sys,os
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'batch'))
-from mrm import safe, wait_login, close_tabs_if_alone
+from mrm import safe, wait_login, close_tabs_if_alone, old_select_parts_copies, OLD_COPIES_FIX
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import side_guard
 import manual_prices
@@ -155,9 +155,10 @@ def one(p):
 from concurrent.futures import ThreadPoolExecutor
 # review round 22: the node scripts run from ~/mrm-bot, this file from the repo. An old copy there has no STOP / "at" contract
 # (every save would read as not confirmed, or an old double press pass unchecked): stop before anything is ticked
-_old=[f for f in ('waitready.mjs','tickall.mjs','gonext.mjs') if os.path.exists(f'{H}/{f}') and 'PRESS_AS' not in open(f'{H}/{f}').read()]
+# (on the worker mac_run checks this first and shows its own check stop; this line serves the owner's own runs)
+_old=old_select_parts_copies()
 if _old:
-    print(f"STOP: ~/mrm-bot has old copies of {', '.join(_old)}: run FORCE=1 bash tools/mrm-bot/sync.sh install, then run apply_plan.py again (nothing was ticked)",flush=True)
+    print(f"OLD COPIES: ~/mrm-bot has old copies of {', '.join(_old)}: {OLD_COPIES_FIX}, then run apply_plan.py again",flush=True)
     sys.exit(3)
 wait_login()
 with ThreadPoolExecutor(int(os.environ.get('PAR', '5'))) as ex:

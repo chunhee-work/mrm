@@ -1000,4 +1000,4 @@ def test_old_copies_stop_before_anything_is_ticked(tmp_path, monkeypatch):
     r = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
                         runner=lambda c, e, t: (ran.append(" ".join(c)), (0, B_OK))[1])
     assert not any("apply_plan" in c for c in ran)
-    assert any("old copies (tickall.mjs)" in s and "sync.sh install" in s for s in r.stops)
+    assert any("old copies (tickall.mjs)" in s and "check sync.sh" in s for s in r.stops)

@@ -30,6 +30,18 @@ if os.environ.get("MRM_CDP") and CDP != ACCOUNTS.get(ACC, ACCOUNTS["TC0607"])[1]
     SESSF = f"{SESSF[:-4]}_{CDP.rsplit(':', 1)[-1].strip('/')}.txt"   # session_base.txt + :9322 -> session_base_9322.txt
 
 
+def old_select_parts_copies():
+    """Review rounds 22-23: the Select Parts node scripts in ~/mrm-bot that predate the wait-polling STOP / "at" contract (no
+    PRESS_AS). apply_plan.py and add_missing.py run from a checkout but these from ~/mrm-bot; an old copy there would tick with the
+    old double press and its STOP fix would only repeat the old code. A file that is absent is not judged."""
+    return [f for f in ("waitready.mjs", "tickall.mjs", "gonext.mjs")
+            if os.path.exists(f"{H}/{f}") and "PRESS_AS" not in open(f"{H}/{f}", encoding="utf-8").read()]
+
+
+OLD_COPIES_FIX = ("run `bash tools/mrm-bot/sync.sh diff` (keep any hand fix in ~/mrm-bot: `collect` it first), then "
+                  "`FORCE=1 bash tools/mrm-bot/sync.sh install`; nothing was ticked")
+
+
 def acc_env():
     return {**os.environ, "SESSF": SESSF, "CDP": CDP}
 

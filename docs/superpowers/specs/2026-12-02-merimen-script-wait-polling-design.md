@@ -161,15 +161,23 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
 - **Sandbox gate**: #244 / #250 are on main; no record here shows whether their sandbox run had a Thatcham dialog. The review's
   changes (rounds 6–19) are in PR #251. They are not behind an env switch: switched off, the worker would run the old code, which
   presses a slow Apply & Submit twice and passes a crash silently, so the new code is the safer default. The gate is the
-  worker's restart on the Mac mini: its first step is the sandbox run below, before real cases are taken. Both the worker and the
-  owner's own runs take `apply_plan.py` / `add_missing.py` from a repo checkout but every node script (tickall, selstate,
-  gonext, waitready) from the ONE shared `~/mrm-bot` (`tools/batch/mrm.py` runs node with `cwd=~/mrm-bot`). So the order on the
-  Mac mini is: stop the worker and pause the owner's own runs; install `~/mrm-bot` from the #251 commit (`FORCE=1 bash
-  tools/mrm-bot/sync.sh install`); restart the worker; run the sandbox case; only then take real cases and resume the owner's
-  runs. If the sandbox run fails, `~/mrm-bot` goes back to the old copies. A mix of new Python and old node scripts is never a
-  silent pass (review round 22): before anything is ticked, the worker (`mac_run.old_select_parts_copies`) and `apply_plan.py`
-  stop when `~/mrm-bot`'s waitready / tickall / gonext have no `PRESS_AS`, with the install command as the fix (a `check`
-  stop on the popup).
+  worker's restart on the Mac mini: its first step is the sandbox run below, before real cases are taken. How the code reaches the worker (`worker/autopilot_worker/rules.py`, review
+  round 23): before EVERY Phase A / B job the worker pulls its rules checkout (RULES_DIR, which must be on main) and runs
+  `FORCE=1 bash tools/mrm-bot/sync.sh install`, so its Python (apply_plan.py) and the shared `~/mrm-bot` node scripts always come
+  from the same main commit; a sync.sh that fails or skips a script stops the job (`rules_missing`, a `check` stop). So #251 reaches
+  the worker only by merging to main, and the next job after the merge runs it. The order is: (1) through the Mac mini thread,
+  stop the worker (or let it finish its running cases) before the merge; (2) merge #251; (3) start the worker with only the
+  sandbox case queued (its refresh installs #251); (4) when that run passes, take real cases. Rollback = revert #251 on main: the
+  next job's refresh brings the Python and `~/mrm-bot` back together, so no hand install or `.bak` copy is needed. The owner's own
+  runs use the same `~/mrm-bot` (the worker's refresh updates it) with the owner's own checkout: the owner pulls main after the
+  merge. Until then the owner's old Python reads the new scripts' output as before (it ignores `STOP:` lines it does not know,
+  the old behaviour, no worse). `FORCE=1` replaces any live file in `~/mrm-bot` that differs, as every worker refresh already
+  does (rules.py: the rules repo is the one source), so a hand fix in `~/mrm-bot` must be collected into the repo first. A second
+  guard (review rounds 22-23): `tools/batch/mrm.py old_select_parts_copies()` names waitready / tickall / gonext copies in
+  `~/mrm-bot` without `PRESS_AS`. The worker checks it before apply_plan.py (`mac_run.old_select_parts_copies`, a `check` stop
+  that tells the operator to check sync.sh on the Mac mini, then press 完成 again); apply_plan.py and add_missing.py check it
+  before anything is ticked on the owner's runs and print `OLD COPIES:` with the fix (`sync.sh diff`, then `FORCE=1 … install`)
+  and exit 3.
 - **Goal change (tickall presses a late dialog)**: Goals said not to change what a script does in Merimen. Round 17 made
   tickall press a Thatcham Apply & Submit drawn after its first scan, which the old code left unpressed (playbook 07: nothing is
   saved until it is pressed).
@@ -213,7 +221,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   `disclabourpar.mjs`, `addparts.mjs`; `tools/step2/apply_plan.py` (tickall gate, selstate read-back, gonext gate; on the owner's own runs each of these STOPs
   prints its fix: run apply_plan.py again for the plate, and if it stops again do Select Parts and the estimate by hand, then run finish.py for the plate); `tools/batch/phase_a.py` (step 6 rates
   check); `worker/autopilot_worker/mac_run.py` (the "not confirmed" stop); `web/src/lib/case-stop.ts` (stop popup kinds);
-  `tools/step2/add_missing.py` (STOP contract); tests `tools/mrm-bot/waitready.test.mjs` (new), `worker/tests/test_mac_run.py`, `web/src/lib/case-stop.test.ts`;
+  `tools/step2/add_missing.py` (STOP contract, old-copy check); `tools/batch/mrm.py` (`old_select_parts_copies`, `OLD_COPIES_FIX`); tests `tools/mrm-bot/waitready.test.mjs` (new), `worker/tests/test_mac_run.py`, `web/src/lib/case-stop.test.ts`;
   `.github/workflows/ci.yml` (runs waitready.test.mjs); `playbook/07-select-parts-and-labour.md` (the STOP / `at` rule for a
   hand run of tickall / gonext, review round 21) and its copies from `scripts/sync-playbook.mjs`: `worker/autopilot_worker/playbook/07-select-parts-and-labour.md`,
   `worker/autopilot_worker/playbook/manifest.json`, `web/src/lib/playbook/generated.ts` (CI checks they match).

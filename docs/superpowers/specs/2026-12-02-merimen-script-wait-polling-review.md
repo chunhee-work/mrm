@@ -240,3 +240,15 @@ Reviewers: egm-design (1 Major, 2 Nits) and egm-codebase-details (clean, 4 Nits)
 | Files changed lacks playbook copy paths | Nit | FIX (doc) | Three paths listed |
 | pollUntilNavigated may be picked up later without the old-document mark | Nit | FIX (doc) | One clause |
 | Long sentences at lines 115-124 | Nit | Accepted | Readability settled in round 18 |
+
+## Round 23
+Reviewers: egm-design (1 Major, 3 Nits) and egm-codebase-details (3 Majors, 3 Nits), both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Gate leaves out the worker's own rules refresh (pull main + FORCE sync.sh before every job) | Major | FIX (doc) | Gate rewritten from rules.py: #251 reaches the worker only through main; stop worker, merge, sandbox-only start, then real cases |
+| Rollback of `~/mrm-bot` alone meets a stop whose fix reinstalls the failed code | Major | FIX (doc) | Rollback = revert #251 on main; the refresh moves Python and `~/mrm-bot` back together |
+| add_missing.py has no old-copy check | Major | FIX (code + doc) | Shared `mrm.old_select_parts_copies()` called by apply_plan.py and add_missing.py before anything is ticked |
+| FORCE=1 replaces any differing live file | Nit | FIX (doc + fix text) | Same as every worker refresh; fix text says `sync.sh diff` / `collect` first |
+| STOP-text tests picked up the old-copy line | Nit | FIX (code) | The line now starts `OLD COPIES:`, not `STOP:` |
+| Who acts on the worker's old-copy stop | Nit | FIX (code + doc) | It says the rules refresh should have installed them: check sync.sh on the Mac mini, then press 完成 |

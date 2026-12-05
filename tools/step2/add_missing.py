@@ -10,7 +10,7 @@ Then rows.mjs refresh. Nothing else is changed.
 """
 import json, os, re, subprocess, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "batch"))
-from mrm import safe, wait_login
+from mrm import safe, wait_login, old_select_parts_copies, OLD_COPIES_FIX
 H = os.path.expanduser("~/mrm-bot"); REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DRY = os.environ.get("DRY") == "1"
 
@@ -45,6 +45,10 @@ def submitted():
 
 def main():
     d, plates = sys.argv[1], sys.argv[2:]
+    old = old_select_parts_copies()
+    if old and not DRY:   # review round 23: the same check as apply_plan.py, before anything is ticked
+        print(f"OLD COPIES: ~/mrm-bot has old copies of {', '.join(old)}: {OLD_COPIES_FIX}, then run add_missing.py again", flush=True)
+        sys.exit(3)
     if not DRY: wait_login()
     st = submitted()
     for p in plates:
