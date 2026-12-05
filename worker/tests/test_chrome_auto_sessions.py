@@ -167,3 +167,18 @@ def test_switch_off_keeps_old_behaviour(env, monkeypatch):
     repo = Repo([_row("org2")], work={"org2": "t"})
     _sync(cfg, repo, host, lambda port: LOGGED_IN)
     assert host.launched == [] and repo.ports is None
+
+
+def test_session_holder_of_an_auto_port_is_dropped_when_the_port_moves(monkeypatch):
+    """Plan risk "a freed port is given to another org's new Chrome": the holder record of an auto port is kept only while that
+    port is still the holder org's proven Chrome; a static port's record stays."""
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("WORKER_CHROME_AUTO", "on")
+    pm = cp.make_map({"main": 9322, "k2": 51001}, {"owner": "main", "o2": "k2"}, {}, auto={"k2"}, on=True)
+    monkeypatch.setattr(cp, "refresh", lambda *a, **k: cp.Tick(pm, {}, frozenset()))
+    monkeypatch.setattr(loop, "_save_holders", lambda: None)
+    monkeypatch.setattr(loop, "SESSION_HOLDER", {9322: "owner", 51000: "o2", 51001: "o2"})
+    cfg = SimpleNamespace(accounts={"main": 9322}, org_accounts={"owner": "main"})
+    loop._auto_tick(cfg, SimpleNamespace(), [], auto_launch=None, now=lambda: 0.0, step_tabs=(), mail=None)
+    assert loop.SESSION_HOLDER == {9322: "owner", 51001: "o2"}

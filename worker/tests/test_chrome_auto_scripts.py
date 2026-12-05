@@ -76,6 +76,8 @@ def test_mrm_worker_never_falls_back_to_the_owner(tmp_path):
     assert r.returncode != 0 and "MRM_ACCOUNT" in r.stderr
     r = _mrm({"MRM_WORKER": "1", "MRM_ACCOUNT": "NVISSAC"}, tmp_path)  # a legacy account keeps its own table entry
     assert r.returncode == 0 and r.stdout.split()[:3] == ["NVISSAC", "session_nv.txt", "http://127.0.0.1:9223"]
+    r = _mrm({"MRM_WORKER": "1", "MRM_ACCOUNT": "FOO", "MRM_CDP": "http://127.0.0.1:9323"}, tmp_path)  # any other name: its own file
+    assert r.returncode == 0 and r.stdout.split()[:3] == ["FOO", "session_FOO.txt", "http://127.0.0.1:9323"]
 
 
 def test_mrm_stops_when_another_chrome_answers_on_the_port(tmp_path):

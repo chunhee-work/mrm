@@ -31,7 +31,8 @@ if os.environ.get("MRM_WORKER") == "1":
         sys.exit(f"mrm.py: account {ACC} is not one of {', '.join(ACCOUNTS)} and has no MRM_CDP (never another account's window)")
 if ACC in ACCOUNTS:
     SESSF, CDP = ACCOUNTS[ACC]
-elif _AUTO.match(ACC) and os.environ.get("MRM_CDP"):
+elif os.environ.get("MRM_CDP") and (_AUTO.match(ACC) or os.environ.get("MRM_WORKER") == "1"):
+    # an auto account, or any other account name the worker gives with its own Chrome: its own session file, never TC0607's
     SESSF, CDP = f"session_{ACC}.txt", os.environ["MRM_CDP"]
 else:
     SESSF, CDP = ACCOUNTS["TC0607"]  # the owner's own runs, as before

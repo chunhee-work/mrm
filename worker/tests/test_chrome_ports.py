@@ -439,6 +439,35 @@ def test_many_orgs_each_their_own_chrome(tmp_path, monkeypatch):
     assert 9322 not in ports and tk.waiting == {}
 
 
+def test_twelve_orgs_ten_chromes_idle_close_frees_a_slot(tmp_path, monkeypatch):
+    """Plan test 17: 12 orgs with work, WORKER_CHROME_MAX=10: 10 own profiles on their own ports, 2 wait; when one org's work ends
+    its Chrome closes after WAIT_IDLE, and once it is gone the longest-waiting org starts in its own profile."""
+    monkeypatch.setenv("WORKER_CHROME_MAX", "10")
+    host, cfg = Host(), _cfg(tmp_path)
+    orgs = [f"org{i:02d}" for i in range(12)]
+    repo = Repo(work={o: f"t{i:02d}" for i, o in enumerate(orgs)})
+    _tick(cfg, repo, host, 1.0)
+    tk = _tick(cfg, repo, host, 2.0)
+    started = [o for o in orgs if tk.pm.port(o)]
+    waiting = sorted(o for o, st in tk.waiting.items() if st == ("waiting_chrome", "chrome_full"))
+    assert len(started) == 10 and len({tk.pm.port(o) for o in started}) == 10 and waiting == ["org10", "org11"]
+    for o in started:  # every org's map entry is its own profile's Chrome
+        assert tk.pm.account(o) == cp.key_for(o)
+    del repo.work["org00"]
+    closed = []
+
+    def close(port, pid):
+        closed.append(port)
+        host.procs.pop(cp.profile_for(cfg.state_dir, cp.key_for("org00")), None)
+
+    _tick(cfg, repo, host, 3.0, close=close)
+    tk = _tick(cfg, repo, host, 3.0 + cp.WAIT_IDLE + 1, close=close)
+    assert len(closed) == 1 and tk.pm.port("org00") is None
+    tk = _tick(cfg, repo, host, 3.0 + cp.WAIT_IDLE + 2, close=close)
+    assert tk.waiting.get("org10") == ("waiting_login", "chrome_starting") and tk.waiting.get("org11") == ("waiting_chrome", "chrome_full")
+    assert host.launched[-1][-1] != "" and any(cp.key_for("org10") in a for a in host.launched[-1])
+
+
 def test_selftest_passes_and_cleans_up(tmp_path):
     host = Host()
     state = {"closed": False}
@@ -571,3 +600,7 @@ def test_a_close_that_does_not_end_the_chrome_is_killed(tmp_path):
     _tick(cfg, Repo(), host, 1300.0, close=lambda *a: None, kill=lambda *a: kills.append(a))
     _tick(cfg, Repo(), host, 1300.0 + cp.CLOSE_WAIT + cp.KILL_AFTER, close=lambda *a: None, kill=lambda *a: kills.append(a))
     assert (pid, cp.signal.SIGKILL) in kills
+    closes = []  # it survives the kill: a new idle time starts, never a close on every tick
+    for t in (1300.0 + cp.CLOSE_WAIT + cp.KILL_AFTER + 1, 1300.0 + cp.CLOSE_WAIT + cp.KILL_AFTER + 2):
+        _tick(cfg, Repo(), host, t, close=lambda *a: closes.append(a), kill=lambda *a: kills.append(a))
+    assert closes == []

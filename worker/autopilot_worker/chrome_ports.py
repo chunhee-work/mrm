@@ -385,14 +385,29 @@ def _alive(pid: int) -> bool:
 
 
 def _cdp_close(port: int) -> None:
-    from playwright.sync_api import sync_playwright
+    """Browser.close in a thread of its own: the main thread may already run Playwright's sync API (page_provider), and a second
+    sync_playwright() in the same thread raises. Waits at most 15 s."""
+    def run():
+        from playwright.sync_api import sync_playwright
 
-    with sync_playwright() as pw:
-        b = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{int(port)}", timeout=10_000)
+        with sync_playwright() as pw:
+            b = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{int(port)}", timeout=10_000)
+            try:
+                b.new_browser_cdp_session().send("Browser.close")
+            except Exception:  # noqa: BLE001  (the browser goes away while answering)
+                pass
+
+    def safe():
         try:
-            b.new_browser_cdp_session().send("Browser.close")
-        except Exception:  # noqa: BLE001  (the browser goes away while answering)
+            run()
+        except Exception:  # noqa: BLE001  (SIGTERM follows anyway)
             pass
+
+    import threading
+
+    t = threading.Thread(target=safe, name="chrome-close", daemon=True)
+    t.start()
+    t.join(15)
 
 
 @dataclass
