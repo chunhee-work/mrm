@@ -2,14 +2,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { STATIONS, STATION_LABEL, countStations, demoFlow, fmtIdle, lightOf, type FlowCase, type FlowData, type StationId, type WorkerNow } from "@/lib/admin/flow-place";
 import type { Anchor, FlowScene } from "./scene";
+import { CaseRow, DOT, HowToRead, StationDetail, StepStrip, TEXT, WhoIcon } from "./explain";
+import { STATION_INFO, WHO_SHORT } from "@/lib/admin/flow-place";
 
 const POLL_MS = 5000;
 /** the steps the Mac mini does (in Merimen) */
 const WORKER_RUNS: StationId[] = ["create", "parts", "check"];
 const DEMO_MS = 2600;
-const DOT = { run: "bg-[#12a150]", wait: "bg-[#f59e0b]", stop: "bg-[#e5352b]", idle: "bg-hair2", done: "bg-[#12a150]" } as const;
-const TEXT = { run: "text-[#0b7a3b]", wait: "text-[#a15c00]", stop: "text-[#c22a21]", idle: "text-mute", done: "text-[#0b7a3b]" } as const;
-
 function Pill({ tone, n, label }: { tone: keyof typeof DOT; n: number; label: string }) {
   return (
     <span className="flex items-center gap-2 rounded-full border border-hair bg-panel px-3 py-1.5 text-[13px] font-medium text-fg">
@@ -54,15 +53,20 @@ function MacMini({ w, picked, onPick }: { w: WorkerNow; picked: boolean; onPick:
         <Meter name="Memory" value={w.memUsedGb === null ? null : `${w.memUsedGb.toFixed(1)}${w.memTotalGb ? ` / ${Math.round(w.memTotalGb)}` : ""} GB`} pct={mem} />
         <div className="min-w-0">
           <div className="flex items-baseline justify-between gap-2">
-            <span className="text-[13px] font-medium text-mute">Workers</span>
-            <span className="num text-[17px] font-semibold text-fg">{w.busy}{w.slots === null ? "" : ` / ${w.slots}`}<span className="ml-1.5 text-[13px] font-medium text-mute">{w.slots === null ? "working" : "working / max"}</span></span>
+            <span className="text-[13px] font-medium text-mute">Cases at once</span>
+            <span className="num text-[17px] font-semibold text-fg">{w.busy}{w.slots === null ? "" : ` of ${w.slots}`}<span className="ml-1.5 hidden text-[13px] font-medium text-mute sm:inline">{w.slots === null ? "running" : "in use"}</span></span>
           </div>
           <div className="mt-1.5 flex flex-wrap gap-1" role="img" aria-label={w.slots === null ? `${w.busy} working` : `${w.busy} of ${w.slots} working`}>
             {shownSlots ? Array.from({ length: shownSlots }, (_, k) => <span key={k} className={`h-2 w-5 rounded-full ${k < w.busy ? "bg-[#12a150]" : "bg-hair"}`} />) : <span className="h-2 w-full rounded-full bg-hair" />}
           </div>
         </div>
       </div>
-      {unknown ? <p className="mt-3 text-[13px] font-medium text-mute">CPU, GPU and memory show once the worker on the Mac mini is updated.</p> : null}
+      <p className="mt-3 text-[13px] leading-snug text-mute">
+        The Mac mini is our robot: it does steps 3, 5 and 6 by typing into Merimen, like a person would.
+        {w.slots === null ? ` It is working on ${w.busy} ${w.busy === 1 ? "case" : "cases"} right now.` : ` It can work on ${w.slots} cases at the same time, and ${w.busy} ${w.busy === 1 ? "is" : "are"} running right now.`}
+        {w.online ? "" : " It is offline, so cars at those steps cannot move."}
+      </p>
+      {unknown ? <p className="mt-1 text-[13px] font-medium text-mute">CPU, GPU and memory show once the worker on the Mac mini is updated.</p> : null}
     </section>
   );
 }
@@ -149,7 +153,7 @@ export function FlowView({ initial, internal, demoFirst, still }: { initial: Flo
   const ago = Math.max(0, Math.round((now - new Date(data.at).getTime()) / 1000));
   const head = demo ? { tone: "wait" as const, text: "Demo: pretend cases, not real ones" }
     : lost ? { tone: "stop" as const, text: `Not updating (last ${ago} s ago)` }
-    : !data.worker.online ? { tone: "stop" as const, text: data.worker.seenAgoSec === null ? "Worker has never reported" : `Worker offline for ${fmtIdle(data.worker.seenAgoSec / 60)}` }
+    : !data.worker.online ? { tone: "stop" as const, text: data.worker.seenAgoSec === null ? "The Mac mini has never reported" : `Mac mini offline for ${fmtIdle(data.worker.seenAgoSec / 60)}` }
     : { tone: "run" as const, text: "Live" };
 
   const order = { stop: 0, wait: 1, run: 2, done: 3 } as const;
@@ -158,14 +162,15 @@ export function FlowView({ initial, internal, demoFirst, still }: { initial: Flo
 
   return (
     <div className="space-y-4">
+      <HowToRead />
       <div className="flex flex-wrap items-center gap-2">
         <span className={`flex items-center gap-2 rounded-full px-3 py-1.5 text-[13px] font-semibold ${head.tone === "run" ? "bg-gotint" : head.tone === "wait" ? "bg-ambertint" : "bg-[#fde8e6]"} ${TEXT[head.tone]}`} role="status">
           <span className={`h-2.5 w-2.5 rounded-full ${DOT[head.tone]} ${head.tone === "run" ? "animate-pulse" : ""}`} aria-hidden="true" />{head.text}
         </span>
-        <Pill tone="run" n={sum.run} label="working" />
+        <Pill tone="run" n={sum.run} label="moving" />
         <Pill tone="wait" n={sum.wait} label="waiting for user" />
         <Pill tone="stop" n={sum.stop} label="stuck" />
-        <Pill tone="done" n={counts[6].total} label="ready today" />
+        <Pill tone="done" n={counts[6].total} label="finished in 24 h" />
         <button type="button" onClick={() => { setDemo((d) => !d); setTick(0); setPicked(null); }} aria-pressed={demo}
           className={`ml-auto h-9 rounded-full border px-4 text-[13px] font-medium ${demo ? "border-ice bg-ice text-onice" : "border-hair bg-panel text-fg hover:bg-panel2"}`}>
           {demo ? "Back to live" : "Play demo"}
@@ -181,7 +186,7 @@ export function FlowView({ initial, internal, demoFirst, still }: { initial: Flo
         <ol className={no3d ? "grid grid-cols-2 gap-2 p-3 sm:grid-cols-4 lg:grid-cols-7" : "contents"} aria-label="Stations of the line">
           {STATIONS.map((id, i) => {
             const c = counts[i], light = id === "ready" ? (c.total ? "done" : "idle") : lightOf(c);
-            const line = id === "ready" ? `${c.total} today` : c.stop ? `${c.stop} stuck` : c.total ? `${c.total} here` : "empty";
+            const line = id === "ready" ? `${c.total} finished` : c.stop ? `${c.stop} stuck` : c.total ? `${c.total} ${c.total === 1 ? "car" : "cars"}` : "no car";
             return (
               <li key={id} className={no3d ? "" : "contents"}>
                 <button type="button" ref={(el) => { tags.current[id] = el; }} onClick={() => setPicked((p) => (p === id ? null : id))} aria-pressed={picked === id}
@@ -189,7 +194,7 @@ export function FlowView({ initial, internal, demoFirst, still }: { initial: Flo
                   <span className="flex items-center gap-1.5 text-[12px] font-semibold leading-tight text-fg sm:text-[13px]">
                     <span className={`h-2 w-2 shrink-0 rounded-full ${DOT[light]} ${light === "stop" ? "animate-pulse" : ""}`} aria-hidden="true" />{i + 1}. {STATION_LABEL[id].name}
                   </span>
-                  <span className={`block pl-3.5 text-[11px] font-medium leading-tight sm:text-[12px] ${TEXT[light]}`}>{line}</span>
+                  <span className={`flex items-center gap-1 pl-3.5 text-[11px] font-medium leading-tight sm:text-[12px] ${TEXT[light]}`}><span className="flex items-center gap-1 text-mute"><WhoIcon who={STATION_INFO[id].who} size={11} />{WHO_SHORT[STATION_INFO[id].who]} ·</span>{line}</span>
                 </button>
               </li>
             );
@@ -202,42 +207,34 @@ export function FlowView({ initial, internal, demoFirst, still }: { initial: Flo
               <span className={`h-2 w-2 shrink-0 rounded-full ${data.worker.online ? DOT.run : `${DOT.stop} animate-pulse`}`} aria-hidden="true" />Mac mini
             </span>
             <span className={`block pl-3.5 text-[11px] font-medium leading-tight sm:text-[12px] ${data.worker.online ? "text-white/70" : "text-[#ff8f86]"}`}>
-              {data.worker.online ? "worker · online" : data.worker.seenAgoSec === null ? "worker · never reported" : `worker · offline ${fmtIdle(data.worker.seenAgoSec / 60)}`}
+              {data.worker.online ? "does steps 3, 5, 6 · online" : data.worker.seenAgoSec === null ? "never reported" : `offline for ${fmtIdle(data.worker.seenAgoSec / 60)}`}
             </span>
           </button>
         )}
         {no3d ? null : (
           <p className="pointer-events-none absolute bottom-2.5 left-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-full bg-white/85 px-3 py-1 text-[12px] font-medium text-mute backdrop-blur">
-            <span className="flex items-center gap-1.5"><span className={`h-2 w-2 rounded-full ${DOT.run}`} />Working</span>
+            <span className="flex items-center gap-1.5"><span className={`h-2 w-2 rounded-full ${DOT.run}`} />Moving</span>
             <span className="flex items-center gap-1.5"><span className={`h-2 w-2 rounded-full ${DOT.wait}`} />Waiting for user</span>
             <span className="flex items-center gap-1.5"><span className={`h-2 w-2 rounded-full ${DOT.stop}`} />Stuck</span>
-            <span>1 car = 1 case</span>
+            <span>1 car = 1 case</span><span className="hidden sm:inline">Drag to turn · tap a step to zoom in</span>
           </p>
         )}
       </div>
 
+      <StepStrip counts={counts} cases={data.cases} picked={picked} onPick={(id) => setPicked((p) => (p === id ? null : id))} />
+      {picked && picked !== "worker" ? <StationDetail id={picked} count={counts[STATIONS.indexOf(picked)]} cases={shown} onClose={() => setPicked(null)} /> : null}
       <MacMini w={data.worker} picked={picked === "worker"} onPick={() => setPicked((p) => (p === "worker" ? null : "worker"))} />
-      <section className="rounded-2xl border border-hair bg-panel">
-        <h2 className="flex items-center justify-between gap-3 border-b border-hair px-4 py-3 text-[15px] font-semibold text-fg">
-          <span>{picked === "worker" ? "Mac mini: cases it is working on" : picked ? `${STATIONS.indexOf(picked) + 1}. ${STATION_LABEL[picked].name}` : "Needs attention"} <span className="num ml-1 font-medium text-mute">{shown.length}</span></span>
-          {picked ? <button type="button" onClick={() => setPicked(null)} className="text-[13px] font-medium text-link hover:underline">Show all stations</button> : null}
-        </h2>
-        <ul className="max-h-[300px] divide-y divide-hair overflow-y-auto">
-          {shown.length ? shown.map((c) => (
-            <li key={c.id} className="grid grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-0.5 px-4 py-2.5 text-[14px]">
-              <span className={`h-2.5 w-2.5 rounded-full ${DOT[c.state]}`} aria-hidden="true" />
-              <span className="min-w-0">
-                <span className="num font-semibold text-fg">{c.plate}</span>
-                {c.carModel ? <span className="ml-2 text-mute">{c.carModel}</span> : null}
-                <span className={`block truncate text-[13px] ${TEXT[c.state]}`}>
-                  {c.state === "stop" ? "Stuck" : c.state === "wait" ? "Waiting" : c.state === "done" ? "Ready" : "Working"} at {STATION_LABEL[c.station].name}{c.why ? `: ${c.why}` : ""}
-                </span>
-              </span>
-              <span className="num text-right text-[13px] text-mute">{c.state === "done" ? "" : fmtIdle(c.idleMin)}</span>
-            </li>
-          )) : <li className="px-4 py-6 text-center text-[14px] font-medium text-[#0b7a3b]">{picked === "worker" ? "No case with the Mac mini right now" : picked ? "No case at this station" : "Nothing is stuck or waiting"}</li>}
-        </ul>
-      </section>
+      {picked && picked !== "worker" ? null : (
+        <section className="rounded-2xl border border-hair bg-panel">
+          <h2 className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-hair px-4 py-3 text-[15px] font-semibold text-fg">
+            <span>{picked === "worker" ? "Cases the Mac mini is working on" : "Cars that are not moving"} <span className="num ml-1 font-medium text-mute">{shown.length}</span></span>
+            <span className="text-[13px] font-medium text-mute">{picked === "worker" ? <button type="button" onClick={() => setPicked(null)} className="text-link hover:underline">Show all</button> : "Each line says why it stopped and who has to act"}</span>
+          </h2>
+          <ul className="max-h-[420px] divide-y divide-hair overflow-y-auto">
+            {shown.length ? shown.map((c) => <CaseRow key={c.id} c={c} jobs />) : <li className="px-4 py-6 text-center text-[14px] font-medium text-[#0b7a3b]">{picked === "worker" ? "No case with the Mac mini right now" : "Every car is moving. Nothing is stuck or waiting."}</li>}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

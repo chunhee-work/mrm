@@ -31,7 +31,32 @@ export type FlowCaseIn = {
   idleMin: number;
   workerOnline: boolean;
 };
-export type Placed = { station: StationId; state: FlowState; why: string | null };
+/** act: who has to do something before the case moves again (null: nobody, the system is on it). */
+export type Placed = { station: StationId; state: FlowState; why: string | null; act: "user" | "us" | null };
+
+/** What a first-time reader needs to know about a station: who does the work, what the work is, and where the car goes next. */
+export type Who = "user" | "ai" | "worker" | "person";
+export const WHO_LABEL: Record<Who, string> = { user: "The user", ai: "AI", worker: "Mac mini, inside Merimen", person: "A person" };
+export const WHO_SHORT: Record<Who, string> = { user: "User", ai: "AI", worker: "Mac mini", person: "Person" };
+/** `jobs`: the work of the station, in order. A job with an `id` is one the worker reports when it is done (step-tasks.ts merimenDone),
+ * so the page can tick it per case; a job without one is only described. */
+export const STATION_INFO: Record<StationId, { who: Who; what: string; jobs: { id?: string; label: string }[]; after: string }> = {
+  upload: { who: "user", what: "The user drops the claim documents and car photos on the website.",
+    jobs: [{ label: "Claim documents (PDF) and car photos arrive" }, { label: "A case is opened for this car" }], after: "The AI starts reading by itself." },
+  read: { who: "ai", what: "AI reads every document, so nobody has to type.",
+    jobs: [{ label: "Read the plate, car model, owner and insurer" }, { label: "Check that no document is missing" }], after: "If a document is missing, the case waits here until the user uploads it." },
+  create: { who: "worker", what: "The Mac mini opens Merimen and makes the case there.",
+    jobs: [{ id: "created", label: "Create the case in Merimen" }, { id: "report", label: "Fill in the Adjuster Report" }, { id: "docsUp", label: "Upload the documents" }, { id: "photosUp", label: "Upload the photos" }],
+    after: "Meanwhile the user can already name the photos." },
+  photos: { who: "user", what: "The user checks the name the AI gave each photo, then presses Done.",
+    jobs: [{ label: "AI names every photo (bumper, door, lamp…)" }, { label: "The user corrects any wrong name" }, { label: "The user presses Done" }], after: "Nothing moves until Done is pressed." },
+  parts: { who: "worker", what: "The Mac mini ticks the damaged parts and the labour in Merimen.",
+    jobs: [{ id: "parts", label: "Tick the damaged parts and labour" }, { id: "estimate", label: "Fill in the estimate details" }], after: "It works from the photo names the user confirmed." },
+  check: { who: "worker", what: "The Mac mini checks the finished case against our rules.",
+    jobs: [{ label: "Compare the case in Merimen with the documents" }, { label: "Fix what can be fixed by itself" }], after: "A case that fails a check stops here, with the reason." },
+  ready: { who: "person", what: "Finished. A person opens Merimen and submits it to the insurer.",
+    jobs: [{ label: "The case is complete in Merimen" }, { label: "A person reviews it and presses Submit" }], after: "The system never submits by itself." },
+};
 
 /** No movement for this long while "working" counts as stuck. A Merimen phase of one case takes a few minutes. */
 export const SLOW_MIN = 30;
@@ -45,14 +70,16 @@ const STOP_WHY: Record<StopKind, string> = {
   check: "Needs our check before it can go on",
   ours: "Our side broke (worker error)",
 };
+/** who can get a stopped case moving: the user has a button for these on the case line; the rest is ours */
+const STOP_ACT: Record<StopKind, "user" | "us"> = { names: "user", workshop: "user", login: "user", merimen: "user", hand: "us", check: "us", ours: "us" };
 const STEP_STATION = { phase_a: "create", phase_b: "parts", checks: "check" } as const;
 const WORKER_STATIONS: StationId[] = ["create", "parts", "check"];
 
 export function placeCase(c: FlowCaseIn): Placed {
-  if (c.status === "done") return { station: "ready", state: "done", why: null };
-  if (c.stop) return { station: STEP_STATION[c.stop.step], state: "stop", why: c.stop.kind === "hand" && c.stop.note ? c.stop.note : STOP_WHY[c.stop.kind] };
-  if (c.status === "failed") return { station: "read", state: "stop", why: c.error || "The documents could not be read" };
-  if (c.status === "pending_doc") return { station: "read", state: "wait", why: `Missing document${c.pendingDoc ? `: ${c.pendingDoc}` : ""}` };
+  if (c.status === "done") return { station: "ready", state: "done", why: null, act: null };
+  if (c.stop) return { station: STEP_STATION[c.stop.step], state: "stop", why: c.stop.kind === "hand" && c.stop.note ? c.stop.note : STOP_WHY[c.stop.kind], act: STOP_ACT[c.stop.kind] };
+  if (c.status === "failed") return { station: "read", state: "stop", why: c.error || "The documents could not be read", act: "us" };
+  if (c.status === "pending_doc") return { station: "read", state: "wait", why: `Missing document${c.pendingDoc ? `: ${c.pendingDoc}` : ""}`, act: "user" };
 
   let station: StationId;
   if (c.status === "uploaded") station = "upload";
@@ -61,12 +88,12 @@ export function placeCase(c: FlowCaseIn): Placed {
   else if (c.status === "checking" || c.activeJob === "checks") station = "check";
   else if (c.status === "phase_b" || c.activeJob === "phase_b") station = "parts";
   else if (c.status === "naming") station = "photos";
-  else if (!c.photosDone) return { station: "photos", state: "wait", why: "Waiting for the user to press Done" };
+  else if (!c.photosDone) return { station: "photos", state: "wait", why: "Waiting for the user to press Done", act: "user" };
   else station = "parts"; // Done was pressed: Phase B is next in the queue
 
-  if (WORKER_STATIONS.includes(station) && !c.workerOnline) return { station, state: "stop", why: "The worker is offline" };
-  if (c.idleMin >= SLOW_MIN) return { station, state: "stop", why: `No movement for ${fmtIdle(c.idleMin)}` };
-  return { station, state: "run", why: null };
+  if (WORKER_STATIONS.includes(station) && !c.workerOnline) return { station, state: "stop", why: "The Mac mini is offline", act: "us" };
+  if (c.idleMin >= SLOW_MIN) return { station, state: "stop", why: `No movement for ${fmtIdle(c.idleMin)}`, act: "us" };
+  return { station, state: "run", why: null, act: null };
 }
 
 export function fmtIdle(min: number): string {
@@ -75,7 +102,23 @@ export function fmtIdle(min: number): string {
   return `${Math.round(min / 1440)} d`;
 }
 
-export type FlowCase = Placed & { id: string; plate: string; carModel: string | null; idleMin: number };
+/** jobsDone: ids of the Merimen jobs the worker has reported done for this case (STATION_INFO jobs with an id) */
+export type FlowCase = Placed & { id: string; plate: string; carModel: string | null; idleMin: number; jobsDone: string[] };
+
+export type JobMark = { label: string; mark: "done" | "now" | "stop" | "todo" | "plain" };
+/** The jobs of the station a case stands at, each ticked or not. Only jobs the worker reports are ticked; the others stay plain. */
+export function jobsOf(c: Pick<FlowCase, "station" | "state" | "jobsDone">): JobMark[] {
+  const jobs = STATION_INFO[c.station].jobs;
+  if (c.state === "done") return jobs.map((j, i) => ({ label: j.label, mark: i === 0 ? "done" : "plain" }));
+  if (!jobs.some((j) => j.id)) return jobs.map((j) => ({ label: j.label, mark: "plain" }));
+  let first = true;
+  return jobs.map((j) => {
+    if (j.id && c.jobsDone.includes(j.id)) return { label: j.label, mark: "done" };
+    const mark = first ? (c.state === "stop" ? "stop" : c.state === "run" ? "now" : "todo") : "todo";
+    first = false;
+    return { label: j.label, mark };
+  });
+}
 /** The Mac mini that runs the worker. A number the worker has not reported (or reported too long ago) is null. */
 export type WorkerNow = {
   online: boolean; seenAgoSec: number | null;
@@ -136,8 +179,10 @@ export function demoFlow(tick: number): FlowData {
   const cases: FlowCase[] = DEMO.map((d, i) => {
     let t = tick, k = 0;
     while (k < d.path.length - 1 && t >= d.path[k][3]) { t -= d.path[k][3]; k++; }
-    const [station, state, why] = d.path[k];
-    return { id: `demo-${i}`, plate: d.plate, carModel: d.car, station, state, why, idleMin: state === "stop" ? 42 : state === "wait" ? 12 : 1 };
+    const [station, state, why, dur] = d.path[k];
+    const ids = STATION_INFO[station].jobs.flatMap((j) => (j.id ? [j.id] : []));
+    const jobsDone = state === "stop" ? [] : ids.slice(0, Math.min(ids.length - 1, Math.floor((t / Math.min(dur, 9)) * ids.length)));
+    return { id: `demo-${i}`, plate: d.plate, carModel: d.car, station, state, why, act: state === "stop" || state === "wait" ? "user" : null, jobsDone, idleMin: state === "stop" ? 42 : state === "wait" ? 12 : 1 };
   });
   const busy = cases.filter((c) => c.state === "run" && (c.station === "create" || c.station === "parts" || c.station === "check")).length;
   const worker: WorkerNow = { online: true, seenAgoSec: 4, busy, slots: 6, cpu: 18 + busy * 13 + (tick % 3) * 4, gpu: 6 + (tick % 4) * 5, memUsedGb: 9.5 + busy * 0.6, memTotalGb: 24, chip: "Apple M4", cores: 10 };

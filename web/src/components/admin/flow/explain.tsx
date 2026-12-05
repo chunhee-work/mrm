@@ -1,0 +1,157 @@
+// The words around the 3D line: what each station does, who does it, and what every case there is doing right now.
+// Written for somebody who has never seen the page (owner 2026-12-05: "a first time user saw it can be understand it").
+import type { ReactNode } from "react";
+import { STATIONS, STATION_INFO, STATION_LABEL, WHO_LABEL, WHO_SHORT, fmtIdle, jobsOf, lightOf, type FlowCase, type StationCount, type StationId, type Who } from "@/lib/admin/flow-place";
+
+export const DOT = { run: "bg-[#12a150]", wait: "bg-[#f59e0b]", stop: "bg-[#e5352b]", idle: "bg-hair2", done: "bg-[#12a150]" } as const;
+export const TEXT = { run: "text-[#0b7a3b]", wait: "text-[#a15c00]", stop: "text-[#c22a21]", idle: "text-mute", done: "text-[#0b7a3b]" } as const;
+const TINT = { run: "bg-gotint", wait: "bg-ambertint", stop: "bg-[#fde8e6]", idle: "bg-panel2", done: "bg-gotint" } as const;
+
+function Svg({ children, size = 16 }: { children: ReactNode; size?: number }) {
+  return <svg className="shrink-0" width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">{children}</svg>;
+}
+/** who does the work of a station: a person at the website, the AI, the Mac mini, or a person in Merimen */
+export function WhoIcon({ who, size }: { who: Who; size?: number }) {
+  if (who === "user") return <Svg size={size}><circle cx="9" cy="5.75" r="3" /><path d="M3 15.75c0-3.2 2.5-5.25 6-5.25s6 2.05 6 5.25" /></Svg>;
+  if (who === "ai") return <Svg size={size}><path d="M9 1.75l1.7 4.55 4.55 1.7-4.55 1.7L9 14.25 7.3 9.7 2.75 8l4.55-1.7z" /><path d="M14.25 12.25v3.5M12.5 14h3.5" /></Svg>;
+  if (who === "worker") return <Svg size={size}><path d="M2.25 6.25h13.5v6.5H2.25z" /><path d="M2.25 10.25h13.5M12.75 8.25h.75" /></Svg>;
+  return <Svg size={size}><circle cx="9" cy="5.75" r="3" /><path d="M3 15.75c0-3.2 2.5-5.25 6-5.25" /><path d="M10.75 13.25l2 2 3.5-4" /></Svg>;
+}
+const WHO_CHIP: Record<Who, string> = { user: "bg-[#e8f1ff] text-[#0b4fb3]", ai: "bg-[#f1eaff] text-[#5b2bb5]", worker: "bg-fg text-white", person: "bg-gotint text-[#0b7a3b]" };
+export function WhoChip({ who, long }: { who: Who; long?: boolean }) {
+  return <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[12px] font-semibold ${WHO_CHIP[who]}`}><WhoIcon who={who} size={13} />{long ? WHO_LABEL[who] : WHO_SHORT[who]}</span>;
+}
+
+const Plate = ({ c }: { c: Pick<FlowCase, "plate" | "state"> }) => (
+  <span className="num inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-hair bg-panel px-1.5 py-0.5 text-[12px] font-semibold text-fg">
+    <span className={`h-2 w-2 rounded-full ${DOT[c.state]}`} aria-hidden="true" />{c.plate}
+  </span>
+);
+
+/** One sentence that tells a first-time reader how to read the picture. */
+export function HowToRead() {
+  return (
+    <p className="text-[14px] leading-relaxed text-mute">
+      <b className="font-semibold text-fg">How to read this:</b> every car is one claim case, riding the belt from step 1 to step 7.
+      Each step is done by the <b className="font-semibold text-fg">user</b>, the <b className="font-semibold text-fg">AI</b>, or the <b className="font-semibold text-fg">Mac mini</b> (our robot that types into Merimen, the insurers&apos; claim system).
+      Green cars are moving, amber ones wait for the user, red ones are stuck.
+    </p>
+  );
+}
+
+/** The seven steps as a strip under the line: number, name, who does it, one sentence, and the cars standing there now. */
+export function StepStrip({ counts, cases, picked, onPick }: { counts: StationCount[]; cases: FlowCase[]; picked: StationId | "worker" | null; onPick: (id: StationId) => void }) {
+  return (
+    <ol className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7" aria-label="The seven steps of a case">
+      {STATIONS.map((id, i) => {
+        const info = STATION_INFO[id], c = counts[i], light = id === "ready" ? (c.total ? "done" : "idle") : lightOf(c);
+        const here = cases.filter((k) => k.station === id && k.state !== "done").sort((a, b) => Number(b.state === "stop") - Number(a.state === "stop"));
+        const on = picked === id;
+        return (
+          <li key={id} className="min-w-0">
+            <button type="button" onClick={() => onPick(id)} aria-pressed={on}
+              className={`flex h-full w-full flex-col gap-2 rounded-2xl border bg-panel p-3 text-left transition-colors hover:bg-panel2 ${on ? "border-ice ring-2 ring-ice" : "border-hair"}`}>
+              <span className="flex flex-wrap items-center gap-2">
+                <span className={`num grid h-6 w-6 shrink-0 place-items-center rounded-full text-[13px] font-bold ${light === "idle" ? "bg-panel2 text-mute" : `${DOT[light]} text-white`} ${light === "stop" ? "animate-pulse" : ""}`}>{i + 1}</span>
+                <span className="min-w-0 flex-1 text-[14px] font-semibold leading-tight text-fg">{STATION_LABEL[id].name}</span>
+                <span className="xl:basis-full"><WhoChip who={info.who} /></span>
+              </span>
+              <span className="text-[13px] leading-snug text-mute">{info.what}</span>
+              <span className="mt-auto flex flex-wrap items-center gap-1 pt-1">
+                {id === "ready" ? <span className={`text-[12px] font-semibold ${TEXT[light]}`}>{c.total} finished in 24 h</span>
+                  : here.length ? <>{here.slice(0, 3).map((k) => <Plate key={k.id} c={k} />)}{here.length > 3 ? <span className="text-[12px] font-semibold text-mute">+{here.length - 3}</span> : null}</>
+                  : <span className="text-[12px] font-medium text-mute">No car here now</span>}
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+const MARK = {
+  done: <span className="grid h-4 w-4 place-items-center rounded-full bg-[#12a150] text-white"><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M2 5.2l2 2 4-4.4" /></svg></span>,
+  now: <span className="h-4 w-4 animate-pulse rounded-full border-[3px] border-[#12a150] bg-white" />,
+  stop: <span className="grid h-4 w-4 place-items-center rounded-full bg-[#e5352b] text-[11px] font-bold leading-none text-white">!</span>,
+  todo: <span className="h-4 w-4 rounded-full border-2 border-hair2/60" />,
+  plain: <span className="mx-[5px] h-1.5 w-1.5 rounded-full bg-hair2" />,
+} as const;
+const MARK_WORD = { done: "done", now: "doing this now", stop: "stopped here", todo: "not yet", plain: "" } as const;
+
+/** who has to act, in words a first-time reader understands */
+export function actLine(c: Pick<FlowCase, "state" | "act" | "station">): string {
+  if (c.state === "done") return "Finished: a person submits it in Merimen";
+  if (c.act === "user") return c.state === "stop" ? "Who acts: the user. Their case list shows this reason with a button to fix it." : "Who acts: the user. Nothing for us to do.";
+  if (c.act === "us") return "Who acts: us (admin). The user cannot fix this.";
+  return `Who acts: nobody. ${WHO_SHORT[STATION_INFO[c.station].who] === "Mac mini" ? "The Mac mini" : WHO_SHORT[STATION_INFO[c.station].who]} is working on it.`;
+}
+
+/** Seven small dots: where the case is on its way from 1 to 7. */
+export function Journey({ c }: { c: Pick<FlowCase, "station" | "state"> }) {
+  const at = STATIONS.indexOf(c.station);
+  return (
+    <span className="flex items-center gap-[3px]" role="img" aria-label={`Step ${at + 1} of 7`}>
+      {STATIONS.map((id, i) => <span key={id} className={`h-1.5 rounded-full ${i < at || c.state === "done" ? "w-3 bg-[#12a150]/45" : i === at ? `w-5 ${DOT[c.state]}` : "w-3 bg-hair"}`} />)}
+    </span>
+  );
+}
+
+/** One case, told in full: plate, where it is, what is happening, the jobs of its step ticked off, and who has to act. */
+export function CaseRow({ c, jobs }: { c: FlowCase; jobs?: boolean }) {
+  const i = STATIONS.indexOf(c.station);
+  const word = c.state === "stop" ? "Stuck" : c.state === "wait" ? "Waiting" : c.state === "done" ? "Finished" : "Working";
+  return (
+    <li className="px-4 py-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${DOT[c.state]} ${c.state === "stop" ? "animate-pulse" : ""}`} aria-hidden="true" />
+        <span className="num text-[15px] font-semibold text-fg">{c.plate}</span>
+        {c.carModel ? <span className="text-[14px] text-mute">{c.carModel}</span> : null}
+        <span className="ml-auto flex items-center gap-2.5"><Journey c={c} />{c.state === "done" ? null : <span className="num whitespace-nowrap text-right text-[13px] text-mute">{c.state === "run" ? "last move " : "still for "}{fmtIdle(c.idleMin)}{c.state === "run" ? " ago" : ""}</span>}</span>
+      </div>
+      <p className={`mt-1 pl-[22px] text-[14px] font-medium ${TEXT[c.state]}`}>{word} at step {i + 1}, {STATION_LABEL[c.station].name}{c.why ? `: ${c.why}` : ""}</p>
+      <p className="pl-[22px] text-[13px] text-mute">{actLine(c)}</p>
+      {jobs && c.state !== "done" && STATION_INFO[c.station].jobs.some((j) => j.id) ? (
+        <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5 pl-[22px]">
+          {jobsOf(c).map((j) => (
+            <li key={j.label} className={`flex items-center gap-1.5 text-[13px] ${j.mark === "done" ? "text-fg" : j.mark === "now" ? "font-semibold text-[#0b7a3b]" : j.mark === "stop" ? "font-semibold text-[#c22a21]" : "text-mute"}`}>
+              {MARK[j.mark]}<span>{j.label}{j.mark === "now" || j.mark === "stop" ? <span className="font-medium"> ({MARK_WORD[j.mark]})</span> : null}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
+
+/** The chosen step, explained: who does it, the jobs in order, what happens after, and every case that is there. */
+export function StationDetail({ id, count, cases, onClose }: { id: StationId; count: StationCount; cases: FlowCase[]; onClose: () => void }) {
+  const info = STATION_INFO[id], i = STATIONS.indexOf(id), light = id === "ready" ? (count.total ? "done" : "idle") : lightOf(count);
+  const tracked = info.jobs.some((j) => j.id);
+  return (
+    <section className="overflow-hidden rounded-2xl border border-ice bg-panel" aria-label={`Step ${i + 1}: ${STATION_LABEL[id].name}`}>
+      <div className={`flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 ${TINT[light]}`}>
+        <span className={`num grid h-7 w-7 place-items-center rounded-full text-[14px] font-bold ${light === "idle" ? "bg-panel text-mute" : `${DOT[light]} text-white`}`}>{i + 1}</span>
+        <h2 className="text-[17px] font-semibold text-fg">{STATION_LABEL[id].name}</h2>
+        <span className="flex items-center gap-1.5 text-[13px] font-medium text-mute">done by <WhoChip who={info.who} long /></span>
+        <button type="button" onClick={onClose} className="ml-auto text-[13px] font-medium text-link hover:underline">Close</button>
+      </div>
+      <div className="grid gap-x-6 gap-y-4 border-t border-hair p-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+        <div>
+          <p className="text-[15px] font-medium leading-snug text-fg">{info.what}</p>
+          <h3 className="mt-3 text-[12px] font-semibold uppercase tracking-wide text-mute">What happens here, in order</h3>
+          <ol className="mt-1.5 space-y-1.5">
+            {info.jobs.map((j, k) => <li key={j.label} className="flex items-start gap-2 text-[14px] text-fg"><span className="num mt-px grid h-5 w-5 shrink-0 place-items-center rounded-full bg-panel2 text-[12px] font-semibold text-mute">{k + 1}</span>{j.label}</li>)}
+          </ol>
+          <p className="mt-3 rounded-xl bg-panel2 px-3 py-2 text-[13px] leading-snug text-mute">{info.after}</p>
+        </div>
+        <div className="min-w-0">
+          <h3 className="text-[12px] font-semibold uppercase tracking-wide text-mute">{id === "ready" ? `Finished in the last 24 hours (${count.total})` : `Cars at this step now (${cases.length})`}</h3>
+          <ul className="mt-1.5 max-h-[320px] divide-y divide-hair overflow-y-auto rounded-xl border border-hair">
+            {cases.length ? cases.map((c) => <CaseRow key={c.id} c={c} jobs={tracked} />) : <li className="px-4 py-6 text-center text-[14px] font-medium text-mute">No car at this step right now</li>}
+          </ul>
+        </div>
+      </div>
+    </section>
+  );
+}

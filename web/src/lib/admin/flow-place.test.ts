@@ -1,9 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { placeCase, countStations, lightOf, demoFlow, fmtIdle, STATIONS, SLOW_MIN, type FlowCaseIn } from "./flow-place";
+import { placeCase, countStations, lightOf, demoFlow, fmtIdle, jobsOf, STATIONS, STATION_INFO, SLOW_MIN, type FlowCaseIn } from "./flow-place";
 
 const base: FlowCaseIn = { status: "uploaded", photosDone: false, pendingDoc: null, error: null, activeJob: null, stop: null, idleMin: 1, workerOnline: true };
-const at = (o: Partial<FlowCaseIn>) => placeCase({ ...base, ...o });
+const full = (o: Partial<FlowCaseIn>) => placeCase({ ...base, ...o });
+/** where and why (who has to act is tested on its own) */
+const at = (o: Partial<FlowCaseIn>) => { const { act: _act, ...rest } = full(o); return rest; };
 
 test("a case travels the line in the order the work really happens", () => {
   assert.deepEqual(at({ status: "uploaded" }), { station: "upload", state: "run", why: null });
@@ -39,7 +41,7 @@ test("a failed read is stuck at the reading station", () => {
 });
 
 test("worker offline: only the stations the worker runs stop", () => {
-  assert.deepEqual(at({ status: "phase_a", activeJob: "phase_a", workerOnline: false }), { station: "create", state: "stop", why: "The worker is offline" });
+  assert.deepEqual(at({ status: "phase_a", activeJob: "phase_a", workerOnline: false }), { station: "create", state: "stop", why: "The Mac mini is offline" });
   assert.equal(at({ status: "reading", workerOnline: false }).state, "run");
   assert.equal(at({ status: "waiting_user", workerOnline: false }).state, "wait");
 });
@@ -85,4 +87,22 @@ test("the Mac mini's numbers: read when fresh, blank when stale or wrong", async
 
 test("the demo's Mac mini never has more cases in hand than it has slots", () => {
   for (const tick of [0, 5, 9, 20, 46]) { const w = demoFlow(tick).worker; assert.ok(w.slots !== null && w.busy <= w.slots && w.cpu !== null && w.cpu <= 100); }
+});
+
+test("the jobs of a Merimen step are ticked from what the worker reported; other steps are only described", () => {
+  const marks = (c: Parameters<typeof jobsOf>[0]) => jobsOf(c).map((j) => j.mark);
+  assert.deepEqual(marks({ station: "create", state: "run", jobsDone: ["created", "report"] }), ["done", "done", "now", "todo"]);
+  assert.deepEqual(marks({ station: "create", state: "stop", jobsDone: ["created"] }), ["done", "stop", "todo", "todo"]);
+  assert.deepEqual(marks({ station: "photos", state: "wait", jobsDone: [] }), ["plain", "plain", "plain"]);
+  // every job the page ticks is one the worker's sentences can report (step-tasks.ts)
+  const known = ["created", "report", "docsUp", "photosUp", "parts", "estimate"];
+  for (const id of STATIONS) for (const j of STATION_INFO[id].jobs) if (j.id) assert.ok(known.includes(j.id), j.id);
+});
+
+test("who has to act: the user for what the user can fix, us for the rest, nobody while it moves", () => {
+  assert.equal(full({ status: "pending_doc", pendingDoc: "police report" }).act, "user");
+  assert.equal(full({ status: "phase_b", photosDone: true, activeJob: "phase_b", stop: { kind: "workshop", step: "phase_b" } }).act, "user");
+  assert.equal(full({ status: "phase_b", photosDone: true, activeJob: "phase_b", stop: { kind: "ours", step: "phase_b" } }).act, "us");
+  assert.equal(full({ status: "phase_b", photosDone: true, activeJob: "phase_b", workerOnline: false }).act, "us");
+  assert.equal(full({ status: "reading" }).act, null);
 });
