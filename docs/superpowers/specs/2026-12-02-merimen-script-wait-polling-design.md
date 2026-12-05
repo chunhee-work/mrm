@@ -84,9 +84,14 @@ real-case measurement shows it's worth continuing.
   `WAIT TIMEOUT` lines of the step are printed.
 - **dsp_selection**: "Next" there is "Save & Edit Estimates" (a save), so `gonext.mjs` keeps the original fixed 5 s wait before
   it; no RC shows that page is ready when its cells exist.
-- `gonext.mjs` stops with "Select Parts has no Next button" instead of crashing when the page has none.
+- `gonext.mjs` stops with "Select Parts has no Next button" instead of crashing when the page has none; `apply_plan.py`
+  prints that STOP for the plate and does nothing more on it (the worker then stops the case on the STOP line).
+- disclabourpar polls the Labour tab's `LRPRATE` up to 1500 ms (the old fixed wait); the step 6 read-back catches a rate that was
+  not kept. Setting the same rates twice is harmless, which is why step 6 may run this writing script a second time (not a
+  precedent for create or upload scripts).
 - Capped `networkidle` waits (1.5–2 s) follow each save and Apply & Submit: Merimen keeps polling, so on such pages they run to
-  the cap. They cost speed, not safety: the worst case is up to about 2 s slower per save than before.
+  the cap. They cost speed, not safety: the worst case per save is slower than before: up to `gap` for each OK to close plus `gap` for a next one (3 OKs:
+  about 7 s instead of 3.6 s), then up to 1.5–2 s of networkidle. Speed measurements per script are still to be recorded.
 - **Goal change**: lines 18-20 said to keep the OK loops as they were; `clickOks` replaced them after a second OK was missed
   (#250). The first OK appears only once Merimen answered the Save; the reload's VERIFY line shows what was kept.
 - **Risks**: a page that reads ready before its script filled it (kept fixed waits on dsp_details and before Next on

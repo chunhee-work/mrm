@@ -84,7 +84,10 @@ def one(p):
     json.dump({'CP':P['CP'],'N':P['N'],'R':P['R'],'CM':P.get('CM',[])},open(f'{H}/s2/apply_{p}.json','w'))   # parts + labour + misc in ONE save
     o=run('tickall.mjs',c,e,'session_base.txt',f'{H}/s2/apply_{p}.json',log=f'{H}/s2/apply_{p}.log'); print(p,'tick',[l for l in o.splitlines() if 'ticked' in l][:1])
     open(f'{H}/state/sel_{p}_mine.json','w').write(run('selstate.mjs',c,e,'session_base.txt'))
-    run('gonext.mjs',c,e,'session_base.txt')
+    g=run('gonext.mjs',c,e,'session_base.txt')
+    # review 2026-12-05: Next ("Save & Edit Estimates") did not happen -> nothing after it may write on the details page
+    gs=[l.strip() for l in g.splitlines() if l.strip().startswith('STOP')]
+    if gs: print(p,gs[0],flush=True); return
     if P.get('manual') and manual_prices.on():
         # plan #246 A: every manual price is set by code (playbook 08 order), never the agent's; the catalogue rows Merimen priced are
         # on the details page now (copy rows take their twin's price). Stops are printed as "PRICE STOP <plate> ..." and the case goes on.

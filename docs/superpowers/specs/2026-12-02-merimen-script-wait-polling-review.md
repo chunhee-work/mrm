@@ -21,3 +21,12 @@ Reviewers: egm-design and egm-codebase-details, both ran. **Not clean.**
 | gonext pressed Next ("Save & Edit Estimates", a save) once its cell existed, with no RC evidence | Major | FIX (code) | Original fixed 5 s wait back before Next |
 | No ⚠️ on the owner's runs; WAIT TIMEOUT not shown by step 6 | Nit | FIX (code) | Both printed |
 | No Alternatives / Risks; goal said keep OK loops; worst case slower | Nit | FIX (doc) | |
+
+## Round 3
+Reviewers: egm-design (clean) and egm-codebase-details (one Major), both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| gonext's STOP / exit 1 ignored by apply_plan.py: the case went on writing on a page Next never reached | Major | FIX (code) | apply_plan prints the STOP for the plate and returns; the worker stops the case on it |
+| Worst case per save understated; Labour-tab ceiling; second rates run not a precedent; no speed numbers | Nit | FIX (doc) | |
+| WAIT TIMEOUT / VERIFY lines dropped by apply_plan; second-run timeout lines; rates STOP ends the whole batch (worker runs one case per batch) | Nit | Accepted | |

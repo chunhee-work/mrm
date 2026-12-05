@@ -160,6 +160,9 @@ def _workshop(driver, lock: bool):
     return w
 
 
+_colour_final: set[str] = set()  # case ids whose colour Jev answered as final with none (plan #178 addendum)
+
+
 def _extras(driver, case: dict) -> dict:
     """Colour and odometer the documents lack, read from the photos by Jev (owner 2026-11-27 / 2026-11-29), as the report step does."""
     veh = (case.get("case_data") or {}).get("client_vehicle") or {}
@@ -169,7 +172,10 @@ def _extras(driver, case: dict) -> dict:
         from . import jev_colour
 
         try:
-            veh = {**veh, **jev_colour.read(getattr(driver, "jev", None), case, fetch, want=want)}
+            got = jev_colour.read(getattr(driver, "jev", None), case, fetch, want=want)
+            veh = {**veh, **got}
+            if got.get("colour_final") and not got.get("colour"):  # Jev answered, no colour on the list / no photo: a retry cannot help
+                _colour_final.add(str(case.get("id") or ""))
         except Exception:  # noqa: BLE001  (Jev down: build_report says which field is missing)
             pass
     if "odometer" in want and not veh.get("odometer") and fetch:
@@ -486,7 +492,7 @@ def build(case: dict, *, driver, lock: bool, base: str | None = None, need_docs:
 
 
 GUESS_LINES = 6  # inside SCRIPT_ROWS with the 4 header rows and TIMELINE_LINES
-_FIRST_GUESS = re.compile(r"colou?r|impact|model|Liberty|branch", re.I)
+_FIRST_GUESS = re.compile(r"colou?r|impact|model|Liberty|branch|odometer|Inspected", re.I)
 
 
 def _guesses(batch: str, plate: str) -> list[str]:
@@ -505,7 +511,7 @@ def _guesses(batch: str, plate: str) -> list[str]:
     notes = sorted(notes, key=first)
     out = [mac_run.no_vendor(f"Guessed: {n}")[:EVENT_MAX] for n in notes[:GUESS_LINES]]
     if len(notes) > GUESS_LINES:
-        out[-1] = f"Guessed: {len(notes) - GUESS_LINES + 1} more (addresses / postcodes), in the case data"
+        out[-1] = f"Guessed: {len(notes) - GUESS_LINES + 1} more, in the case data"
     return out
 
 
@@ -515,7 +521,9 @@ def _spec_stop(e: SpecError, case: dict, phase: str, driver=None):
     down) is put back like any passing failure, up to RETRY_TRIES tries; the rest stop with their code (egm-178 r1)."""
     from .pipeline import Outcome
 
-    if e.code == "colour_unknown" and int(getattr(driver, "attempts", RETRY_TRIES) or 0) < RETRY_TRIES:
+    final = str(case.get("id") or "") in _colour_final
+    _colour_final.discard(str(case.get("id") or ""))
+    if e.code == "colour_unknown" and not final and int(getattr(driver, "attempts", RETRY_TRIES) or 0) < RETRY_TRIES:
         return Outcome("requeue", event=f"Phase {phase} interrupted (the car colour could not be read from the photos yet). It runs again by itself.")
     if e.code in ("colour_unknown", "colour_final"):  # the reason and the fix in words (owner 2026-11-30), shown as a hand note
         return Outcome("failed", case_status="waiting_user", error=e.code,
@@ -524,7 +532,7 @@ def _spec_stop(e: SpecError, case: dict, phase: str, driver=None):
     if doc:
         return Outcome("failed", case_status="pending_doc", pending_doc=doc, error="documents", event=f"{_plate(case)} pending {doc}".strip())
     return Outcome("failed", case_status="waiting_user", error=e.code,
-                   event=f"Phase {phase} stopped. {e.code}" + (f" ({e.detail})" if e.detail else "")[:EVENT_MAX])
+                   event=(f"Phase {phase} stopped. {e.code}" + (f" ({e.detail})" if e.detail else ""))[:EVENT_MAX])
 
 
 def _logged_out(run: mac_run.MacRun, phase: str, common: dict):

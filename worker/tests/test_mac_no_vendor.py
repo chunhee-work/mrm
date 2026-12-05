@@ -133,7 +133,7 @@ def test_the_guesses_reach_the_timeline_within_its_rows(tmp_path):
     g = mac_phase._guesses(str(tmp_path), "XX1")
     # the colour guess comes first even when it was the last note, with no vendor word; the rest is counted, not dropped silently
     assert len(g) == mac_phase.GUESS_LINES and g[0].startswith("Guessed: ") and "colour" in g[0] and "claude" not in g[0].lower()
-    assert g[-1] == "Guessed: 5 more (addresses / postcodes), in the case data"
+    assert g[-1] == "Guessed: 5 more, in the case data"
     assert mac_phase._guesses(str(tmp_path), "NOPE") == []
 
 
@@ -145,3 +145,15 @@ def test_missing_data_waits_for_its_document_on_the_mac_path():
     assert o.case_status == "pending_doc" and o.pending_doc == "RC"
     o = mac_phase._spec_stop(SpecError("colour_final", ""), {"plate": "XX1"}, "A")
     assert o.job_state == "failed" and "car colour was not found" in o.event
+
+
+def test_a_final_jev_answer_with_no_colour_stops_at_once():
+    from autopilot_worker import mac_phase
+    from autopilot_worker.create_spec import SpecError
+
+    class D:
+        attempts = 1
+
+    mac_phase._colour_final.add("c1")
+    o = mac_phase._spec_stop(SpecError("colour_unknown", ""), {"id": "c1", "plate": "XX1"}, "A", D())
+    assert o.job_state == "failed" and "car colour was not found" in o.event and "c1" not in mac_phase._colour_final

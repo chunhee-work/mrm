@@ -24,3 +24,13 @@ Reviewers: egm-design and egm-codebase-details, both ran. **Not clean** (one Maj
 | Colour stop said nothing useful (fell to "a step in Merimen") | Nit | FIX (code) | Sentence with the fix ("add a clear photo of the whole car, then press Try again"), shown as a hand note; test |
 | `missing_data` on the Mac path untested | Nit | FIX (test) | |
 | "No Merimen model option" stop gives the user nothing to press | Nit | OWNER | The plan keeps this stop; egm-mac open question 12 |
+
+## Round 3
+Reviewers: egm-design and egm-codebase-details, both ran. **Clean** (Nits only).
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| `colour_final` dropped by `_extras`: two useless retries | Nit | FIX (code) | Carried through; stops at once; test |
+| "N more" line named the wrong kind; odometer / Inspected At notes cut | Nit | FIX (code) | Plain "N more"; those notes first |
+| Event cut applied to the detail only | Nit | FIX (code) | |
+| Jev not set on the host gives the photo sentence | Nit | Accepted | Jev is set in production (egm-mac) |
