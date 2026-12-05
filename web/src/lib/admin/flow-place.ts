@@ -29,7 +29,7 @@ export type FlowCaseIn = {
   pausedJob?: string | null;
   /** the newest job is still `queued` and every slot of the Mac mini is taken: it waits its turn, nothing is wrong */
   inQueue?: boolean;
-  /** the case's own job is running under a fresh lease on SOME worker: it moves, whatever the worker on the page does */
+  /** the case's own job is running under a fresh lease on ANOTHER worker that is online itself: it moves, whatever the machine on the page does */
   jobAlive?: boolean;
   /** the worker stopped on it (case-stop-server.ts stopsOf) */
   stop: { kind: StopKind; step: "phase_a" | "phase_b" | "checks"; note?: string } | null;
@@ -129,6 +129,8 @@ export function jobsOf(c: Pick<FlowCase, "station" | "state" | "jobsDone">): Job
 }
 /** The Mac mini that runs the worker. A number the worker has not reported (or reported too long ago) is null. */
 export type WorkerNow = {
+  /** the worker's own name for itself (WORKER_ID), shown on the card so a wrong pick is seen at once */
+  id: string | null;
   online: boolean; seenAgoSec: number | null;
   /** jobs running right now, and how many the worker may run at once (its slots) */
   busy: number; slots: number | null;
@@ -210,6 +212,6 @@ export function demoFlow(tick: number): FlowData {
     return { id: `demo-${i}`, plate: d.plate, carModel: d.car, station, state, why, act: state === "stop" || state === "wait" ? "user" : null, jobsDone, idleMin: state === "stop" ? 42 : state === "wait" ? 12 : 1 };
   });
   const busy = cases.filter((c) => c.state === "run" && (c.station === "create" || c.station === "parts" || c.station === "check")).length;
-  const worker: WorkerNow = { online: true, seenAgoSec: 4, busy, slots: 6, cpu: 18 + busy * 13 + (tick % 3) * 4, gpu: 6 + (tick % 4) * 5, memUsedGb: 9.5 + busy * 0.6, memTotalGb: 24, chip: "Apple M4", cores: 10 };
+  const worker: WorkerNow = { id: "macmini", online: true, seenAgoSec: 4, busy, slots: 6, cpu: 18 + busy * 13 + (tick % 3) * 4, gpu: 6 + (tick % 4) * 5, memUsedGb: 9.5 + busy * 0.6, memTotalGb: 24, chip: "Apple M4", cores: 10 };
   return { at: new Date().toISOString(), worker, cases, doneToday: cases.filter((c) => c.state === "done").length + 6, openTotal: cases.filter((c) => c.state !== "done").length };
 }

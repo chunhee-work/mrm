@@ -15,7 +15,7 @@ type Light = ReturnType<typeof lightOf>;
 
 const COL = { run: 0x12a150, wait: 0xf59e0b, stop: 0xe5352b, idle: 0x9aa4b2, done: 0x12a150 } as const;
 const FILE: Record<StationId, string> = { upload: "s1-upload", read: "s2-read", create: "s3-create", photos: "s4-photos", parts: "s5-parts", check: "s6-check", ready: "s7-ready" };
-const SPACING = 4.6; // metres between stations along the belt
+const SPACING = 6.6; // metres between stations along the belt
 const BELT_Y = 0.8;
 const QUEUE_GAP = 1.02;
 const MAX_ON_BELT = 4; // cars drawn at one station (its name tag carries the real count)
@@ -232,7 +232,7 @@ export class FlowScene {
     const ledMesh = named(kit.scene, "WorkerLed") as THREE.Mesh | null, led = ledMesh ? (ledMesh.material as THREE.MeshStandardMaterial).clone() : null;
     if (ledMesh && led) ledMesh.material = led;
     const cv = named(kit.scene, "CvWorker") as THREE.Mesh | null, tag = named(kit.scene, "Tag");
-    this.worker = { group, mixer, speed: 0, led, view: cv ? this.mount(cv, "CvWorker") : null, top: tag ? tag.position.clone() : new THREE.Vector3(0, 1.6, 0), now: { online: true, seenAgoSec: 0, busy: 0, slots: null, cpu: null, gpu: null, memUsedGb: null, memTotalGb: null, chip: null, cores: null }, doing: null, wires: [] };
+    this.worker = { group, mixer, speed: 0, led, view: cv ? this.mount(cv, "CvWorker") : null, top: tag ? tag.position.clone() : new THREE.Vector3(0, 1.6, 0), now: { id: null, online: true, seenAgoSec: 0, busy: 0, slots: null, cpu: null, gpu: null, memUsedGb: null, memTotalGb: null, chip: null, cores: null }, doing: null, wires: [] };
     for (const to of WORKER_RUNS) {
       const mat = new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.6, emissive: 0x2f8fff, emissiveIntensity: 0 });
       const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat); mesh.receiveShadow = true; this.scene.add(mesh);

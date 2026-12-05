@@ -44,7 +44,7 @@ function MacMini({ w, picked, onPick }: { w: WorkerNow; picked: boolean; onPick:
         <button type="button" onClick={onPick} aria-pressed={picked} className="flex items-center gap-2 text-[15px] font-semibold text-fg hover:underline">
           <span className={`h-2.5 w-2.5 rounded-full ${w.online ? DOT.run : `${DOT.stop} animate-pulse`}`} aria-hidden="true" />Mac mini
         </button>
-        <span className="text-[13px] font-medium text-mute">{[w.chip, w.cores ? `${w.cores} cores` : null, w.memTotalGb ? `${Math.round(w.memTotalGb)} GB` : null].filter(Boolean).join(" · ") || "the worker"}</span>
+        <span className="text-[13px] font-medium text-mute">{[w.id ? `"${w.id}"` : null, w.chip, w.cores ? `${w.cores} cores` : null, w.memTotalGb ? `${Math.round(w.memTotalGb)} GB` : null].filter(Boolean).join(" · ") || "the worker"}</span>
         <span className={`ml-auto text-[13px] font-semibold ${w.online ? TEXT.run : TEXT.stop}`}>{w.online ? "Online" : w.seenAgoSec === null ? "Never reported" : `Offline for ${fmtIdle(w.seenAgoSec / 60)}`}</span>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-4 lg:grid-cols-4">
@@ -158,7 +158,7 @@ export function FlowView({ initial, internal, demoFirst, still }: { initial: Flo
 
   const order = { stop: 0, wait: 1, run: 2, done: 3 } as const;
   const shown: FlowCase[] = (picked ? data.cases.filter((c) => (picked === "worker" ? WORKER_RUNS.includes(c.station) && c.state !== "done" : c.station === picked)) : open.filter((c) => c.state !== "run")).slice().sort((a, b) => order[a.state] - order[b.state] || b.idleMin - a.idleMin);
-  const tall = "h-[640px] sm:h-[480px] lg:h-[560px]";
+  const tall = "h-[820px] sm:h-[520px] lg:h-[640px]";
 
   return (
     <div className="space-y-4">

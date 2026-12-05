@@ -22,7 +22,7 @@ test("two workers reported: the page shows the live one that sends host numbers,
     [{ case_id: "c1", message: "Case created in Merimen" }, { case_id: "c1", message: "Adjuster Report saved" }],
   ]);
   const d = await flowNow(scope, db as never, noStops);
-  assert.deepEqual({ online: d.worker.online, busy: d.worker.busy, slots: d.worker.slots, cpu: d.worker.cpu, chip: d.worker.chip }, { online: true, busy: 2, slots: 6, cpu: 41, chip: "Apple M4" });
+  assert.deepEqual({ id: d.worker.id, online: d.worker.online, busy: d.worker.busy, slots: d.worker.slots, cpu: d.worker.cpu, chip: d.worker.chip }, { id: "mac-mini", online: true, busy: 2, slots: 6, cpu: 41, chip: "Apple M4" });
   assert.equal(d.doneToday, 4); assert.equal(d.openTotal, 1);
   assert.deepEqual(d.cases[0].jobsDone.sort(), ["created", "report"]);
   assert.equal(d.cases[0].station, "create"); assert.equal(d.cases[0].state, "run");
@@ -83,7 +83,7 @@ test("host numbers are judged by the database clock, not this server's", async (
 test("every slot taken and the case's job still queued: it waits its turn, never 'no movement'", async () => {
   const mac = { id: "mac", ago: 3, chrome_ok: true, now: nowSec(), host: { at: nowSec(), slots: 2 } };
   const queued = kase({ status: "waiting_user", photos_done: true, active_job: "phase_b", active_state: "queued", idle_min: 55 });
-  const fullHouse = await flowNow(scope, fakeDb([[queued], [mac], [{ n: 0 }], [{ worker: "mac", n: 2 }], [{ n: 1 }], []]) as never, noStops);
+  const fullHouse = await flowNow(scope, fakeDb([[queued], [mac], [{ n: 0 }], [{ worker: "mac", n: 1, jobs: 2 }], [{ n: 1 }], []]) as never, noStops); // 2 jobs of ONE case fill both slots
   assert.deepEqual({ state: fullHouse.cases[0].state, why: fullHouse.cases[0].why, act: fullHouse.cases[0].act }, { state: "run", why: "In the queue for a free Mac mini slot", act: null });
   // a free slot and still nothing for 55 minutes: that IS stuck
   const free = await flowNow(scope, fakeDb([[queued], [mac], [{ n: 0 }], [{ worker: "mac", n: 1 }], [{ n: 1 }], []]) as never, noStops);
@@ -110,10 +110,12 @@ test("a case that stopped at a Merimen step with no job left keeps the ticks of 
   assert.deepEqual({ station: d.cases[0].station, state: d.cases[0].state, done: d.cases[0].jobsDone }, { station: "create", state: "stop", done: ["created"] });
 });
 
-test("the Mac mini is quiet but the case's own job runs under a fresh lease on another worker: the case keeps moving", async () => {
-  const rows = (alive: boolean) => [[kase({ job_alive: alive, active_state: "running" })], [{ id: "mac", ago: 900, chrome_ok: true, host: { slots: 6 } }], [{ n: 0 }], [], [{ n: 1 }], []];
-  assert.equal((await flowNow(scope, fakeDb(rows(true)) as never, noStops)).cases[0].state, "run");
-  assert.equal((await flowNow(scope, fakeDb(rows(false)) as never, noStops)).cases[0].why, "The Mac mini is offline");
+test("Mac mini quiet: a case whose job another ONLINE worker holds keeps moving; its own jobs (lease still fresh) go red", async () => {
+  const rows = (by: string, otherAgo: number) => [[kase({ alive_by: by, active_state: "running" })],
+    [{ id: "other", ago: otherAgo, chrome_ok: false, host: null }, { id: "mac", ago: 900, chrome_ok: true, host: { slots: 6 } }], [{ n: 0 }], [], [{ n: 1 }], []];
+  assert.equal((await flowNow(scope, fakeDb(rows("other", 5)) as never, noStops)).cases[0].state, "run");
+  assert.equal((await flowNow(scope, fakeDb(rows("mac", 5)) as never, noStops)).cases[0].why, "The Mac mini is offline");
+  assert.equal((await flowNow(scope, fakeDb(rows("other", 500)) as never, noStops)).cases[0].why, "The Mac mini is offline");
 });
 
 test("slots not known yet (worker not updated): a queued job behind a running one is a queue, not 'no movement'", async () => {

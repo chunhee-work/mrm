@@ -24,7 +24,7 @@ export async function flowNow(scope: Scope, db: Db = defaultDb, stopsFor: typeof
     db.execute(sql`SELECT c.id, c.plate, c.status, c.car_model, c.pending_doc, c.error, c.photos_done_at IS NOT NULL AS photos_done,
         (SELECT j.step FROM jobs j WHERE j.case_id = c.id AND j.state IN ('queued', 'running') ORDER BY j.id DESC LIMIT 1) AS active_job,
         (SELECT j.state FROM jobs j WHERE j.case_id = c.id AND j.state IN ('queued', 'running') ORDER BY j.id DESC LIMIT 1) AS active_state,
-        EXISTS (SELECT 1 FROM jobs j WHERE j.case_id = c.id AND j.state = 'running' AND j.locked_at > now() - make_interval(secs => ${LEASE_SEC})) AS job_alive,
+        (SELECT j.locked_by FROM jobs j WHERE j.case_id = c.id AND j.state = 'running' AND j.locked_at > now() - make_interval(secs => ${LEASE_SEC}) ORDER BY j.id DESC LIMIT 1) AS alive_by,
         -- the worker parks queued Merimen jobs as 'paused' while the org's Merimen login is blocked
         (SELECT j.step FROM jobs j WHERE j.case_id = c.id AND j.state = 'paused' ORDER BY j.id DESC LIMIT 1) AS paused_job,
         -- movement = a new event or a new job. NOT jobs.locked_at: the lease thread touches it every 30 s even when the job itself hangs
@@ -39,7 +39,7 @@ export async function flowNow(scope: Scope, db: Db = defaultDb, stopsFor: typeof
     db.execute(sql`SELECT w.id, w.chrome_ok, extract(epoch FROM now() - w.seen_at) AS ago, extract(epoch FROM now()) AS now, to_jsonb(w) -> 'host_stats' AS host FROM worker_runtimes w ORDER BY w.seen_at DESC LIMIT 20`),
     db.execute(sql`SELECT count(*) AS n FROM cases c WHERE c.deleted_at IS NULL AND ${ok} AND c.status = 'done' AND c.done_at > now() - interval '24 hours'`),
     // every job a worker has in hand now, whoever's case it is: the machine's load, not a list of cases. A job whose lease ran out is not load.
-    db.execute(sql`SELECT j.locked_by AS worker, count(DISTINCT j.case_id) AS n FROM jobs j WHERE j.state = 'running' AND j.locked_at > now() - make_interval(secs => ${LEASE_SEC}) GROUP BY j.locked_by`),
+    db.execute(sql`SELECT j.locked_by AS worker, count(DISTINCT j.case_id) AS n, count(*) AS jobs FROM jobs j WHERE j.state = 'running' AND j.locked_at > now() - make_interval(secs => ${LEASE_SEC}) GROUP BY j.locked_by`),
     db.execute(sql`SELECT count(*) AS n FROM cases c WHERE c.deleted_at IS NULL AND ${ok} AND c.status <> 'done'`),
   ]);
   const rows = rowsOf(list);
@@ -49,10 +49,14 @@ export async function flowNow(scope: Scope, db: Db = defaultDb, stopsFor: typeof
   const seenAgoSec = w ? Math.max(0, Math.round(w.ago as number)) : null;
   const online = seenAgoSec !== null && seenAgoSec < ONLINE_SEC;
   // the jobs of the machine on the page (every slot of a worker locks its jobs under the worker's own id)
-  const busy = w ? rowsOf(running).filter((r) => String(r.worker ?? "") === w.id).reduce((n, r) => n + Number(r.n ?? 0), 0) : 0;
+  const mine = w ? rowsOf(running).filter((r) => String(r.worker ?? "") === w.id) : [];
+  // busy: cases (what the card says). held: jobs, which is what the slots limit.
+  const busy = mine.reduce((n, r) => n + Number(r.n ?? 0), 0), held = mine.reduce((n, r) => n + Number(r.jobs ?? r.n ?? 0), 0);
+  // other workers that are online themselves: a case whose job one of THEM holds is moving even when the machine on the page is not
+  const others = new Set(rowsOf(workers).filter((r) => String(r.id) !== w?.id && r.ago !== null && r.ago !== undefined && Number(r.ago) < ONLINE_SEC).map((r) => String(r.id)));
   const shown = hostOf(host, dbNow);
   // slots unknown (worker not updated yet): a queued job behind at least one running job is a queue all the same
-  const full = online && busy >= (shown.slots ?? 1);
+  const full = online && held >= (shown.slots ?? 1);
   const stops = await stopsFor(rows.filter((r) => r.status !== "done").map((r) => String(r.id)));
   // which Merimen jobs the worker has reported done (the sentences it wrote in the activity)
   // every case that has reached the Merimen steps, also one that stopped or was paused there: its ticks must show what was already done
@@ -67,8 +71,8 @@ export async function flowNow(scope: Scope, db: Db = defaultDb, stopsFor: typeof
     const idleMin = Math.max(0, Number(r.idle_min ?? 0));
     const stop = stops.get(id) ?? null;
     const p = placeCase({ status: String(r.status), photosDone: !!r.photos_done, pendingDoc: r.pending_doc ? String(r.pending_doc) : null, error: r.error ? String(r.error) : null,
-      activeJob: r.active_job ? String(r.active_job) : null, pausedJob: r.paused_job ? String(r.paused_job) : null, jobAlive: !!r.job_alive, inQueue: full && r.active_state === "queued", stop, idleMin, workerOnline: online });
+      activeJob: r.active_job ? String(r.active_job) : null, pausedJob: r.paused_job ? String(r.paused_job) : null, jobAlive: !!r.alive_by && others.has(String(r.alive_by)), inQueue: full && r.active_state === "queued", stop, idleMin, workerOnline: online });
     return { id, plate: String(r.plate || "").trim() || "No plate", carModel: r.car_model ? String(r.car_model) : null, idleMin: Math.round(idleMin), jobsDone: [...(jobs.get(id) ?? [])], ...p };
   });
-  return { at: new Date().toISOString(), worker: { online, seenAgoSec, busy: online ? busy : 0, ...shown }, cases, doneToday: Number(rowsOf(done)[0]?.n ?? 0), openTotal: Number(rowsOf(openAll)[0]?.n ?? 0) };
+  return { at: new Date().toISOString(), worker: { id: w?.id ?? null, online, seenAgoSec, busy: online ? busy : 0, ...shown }, cases, doneToday: Number(rowsOf(done)[0]?.n ?? 0), openTotal: Number(rowsOf(openAll)[0]?.n ?? 0) };
 }
