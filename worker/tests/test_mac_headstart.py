@@ -41,7 +41,7 @@ def test_no_catalogue_no_head_start(tmp_path, monkeypatch):
 def _ready(b, plan):
     hs.start(b, "ABC1", popen=lambda *a, **k: _P())
     _w(hs._p(b, "plan", "ABC1"), plan)  # in the plan folder (egm r12)
-    _w(os.path.join(b, "headstart_done_ABC1.json"), {"ok": True, "note": "ok"})
+    _w(os.path.join(b, "headstart_done_ABC1.json"), {"ok": True, "note": "ok", "sha": hs._sha(hs._p(b, "plan", "ABC1"))})
 
 
 def test_unchanged_names_use_the_head_start_plan_without_an_agent(tmp_path, monkeypatch):
@@ -137,7 +137,7 @@ def test_rules_moved_since_the_head_start_means_a_full_plan(tmp_path, monkeypatc
 def test_the_head_start_cost_is_on_the_phase_b_line(tmp_path, monkeypatch):
     b, _ = _case(tmp_path, monkeypatch)
     _ready(b, {"CP": ["1@1"]})
-    _w(os.path.join(b, "headstart_done_ABC1.json"), {"ok": True, "note": "plan written (agent cost US$0.84)"})
+    _w(os.path.join(b, "headstart_done_ABC1.json"), {"ok": True, "note": "plan written (agent cost US$0.84)", "sha": hs._sha(hs._p(b, "plan", "ABC1"))})
     ok, note = hs.plan(b, "ABC1", runner=lambda *a, **k: (_ for _ in ()).throw(AssertionError("no agent run")))
     assert ok and note.endswith("(agent cost US$0.84)")
 
@@ -271,8 +271,24 @@ def test_a_head_start_plan_changed_after_it_was_written_is_not_used(tmp_path, mo
     hs.start(b, "ABC1", popen=lambda *a, **k: _P())
     _w(hs._p(b, "plan", "ABC1"), {"CP": ["mine"]})
     _w(os.path.join(b, "headstart_done_ABC1.json"), {"ok": True, "note": "ok", "sha": hs._sha(hs._p(b, "plan", "ABC1"))})
-    monkeypatch.setattr(hs.rules, "sha", lambda: "")
     _w(hs._p(b, "plan", "ABC1"), {"CP": ["someone else's"]})
+
+    class R:
+        returncode, stdout, stderr = 0, "full", ""
+
+    def run(cmd, **k):
+        _w(mac_plan.plan_path("ABC1"), {"CP": []})
+        return R()
+    ok, note = hs.plan(b, "ABC1", runner=run, wait=0)
+    assert ok and "changed after it was written" in note
+
+
+def test_a_done_file_without_a_hash_is_not_trusted(tmp_path, monkeypatch):
+    b, home = _case(tmp_path, monkeypatch)
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))
+    hs.start(b, "ABC1", popen=lambda *a, **k: _P())
+    _w(hs._p(b, "plan", "ABC1"), {"CP": ["x"]})
+    _w(os.path.join(b, "headstart_done_ABC1.json"), {"ok": True, "note": "ok"})
 
     class R:
         returncode, stdout, stderr = 0, "full", ""

@@ -1,7 +1,7 @@
-# Website worker runs the Mac batch scripts (rev 7, 2026-12-05)
+# Website worker runs the Mac batch scripts (rev 8, 2026-12-05)
 
 Rev 1 (2026-11-29) was the plan; the code was built from it and has moved on (Mac mini host, several cases at once, head-start
-planner). Rev 2-7 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
+planner). Rev 2-8 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
 Owner rules this design must keep: `egm-mac/owner_rules_context.md`.
 
 ## Goal
@@ -36,7 +36,7 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
 | Keep the rewritten worker steps | Owner 2026-11-29 (`egm-mac/owner_rules_context.md`): they drifted from the playbook; the Mac scripts are the ones the owner trusts. |
 | Queue cases to the owner's own Mac runs | Needs a person at the Mac; the website must run 24/7. |
 | One batch for many cases (`PAR>1`) | A batch-level stop would stop every case in it; one case = one batch keeps stops apart. |
-| Several Chrome windows / Merimen accounts for 100 cases | One account can be logged in many times (owner 2026-12-01, `egm-mac/owner_rules_context.md`), so one worker Chrome with one tab per case is the simplest; not yet load-tested (below). |
+| Several Chrome windows / Merimen accounts for 100 cases | One worker Chrome **per firm account** (one org per Chrome port, `chrome_taken_by_other`; each needs its own `MRM_PORT_ACCOUNTS` entry, never two ports for one account). One account can be logged in many times (owner 2026-12-01, `egm-mac/owner_rules_context.md`), so one worker Chrome with one tab per case is the simplest; not yet load-tested (below). |
 | Rules pull that never waits (per-commit copy of the rules per job) | Not built: today a pull waits for running scripts (host lock). A per-job copy is the fix if the load test shows the wait (open question 5 covers the shared folder). |
 | Same plate: per-case copies of the plate-keyed files instead of a wait | The files are named by plate inside the owner's scripts (`extmap_b4.json`, `s2/*_<PLATE>`, `state/rows_`): keying them by case is a change to the owner's scripts and to the owner's own runs; the owner chose the wait (2026-12-05, `egm-mac/owner_rules_context.md`). |
 | Head-start limit per case instead of 2 per host | Not built: 2 keeps the opus runs and API limits small until the load test gives a number; the cost is that most cases plan in full after 「完成」 (slower than the 3.5-min target). |
@@ -75,7 +75,7 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
 1. **Same plate** (owner 2026-12-05), before every Phase A / B job: (a) a host lock per plate (`loop._plate_lock`, a file lock in
    `WORKER_LOCK_DIR` named by a hash of the plate) is held for the whole job, so two Phase jobs of one plate never run at once on
    the host, whichever account; (b) between its steps (waiting for 「完成」, stopped), another open case of the plate that **already
-   has a Merimen case** holds this one back, the one uploaded first winning between two that both have one (`store.plate_ahead`).
+   has a Merimen case** (open = not done, failed or deleted) holds this one back, the one uploaded first winning between two that both have one (`store.plate_ahead`).
    A case with no Merimen case yet never holds another back: if the first upload stops before its create (`pending_doc`), the
    second goes ahead, and the first later waits for it; it then stops as "duplicate case" (phase_a.py's guard) only while the
    second's Merimen case is still in the account's worklist; once that case has left the worklist, a second Merimen case is
@@ -98,10 +98,13 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
    1.8 h: 900 s wait + REVISE up to 2820 s + full plan up to 2820 s). A head start Phase B stops waiting for is ended with the
    agent it started (`mac_headstart.stop`: its own process group and the agent's groups in its running file, each only if pid
    AND start time match, never a reused pid; the agents are read after the head start is ended, and also when it died and left an
-   agent running), so it never writes its plan later. A Phase A / B of a plate also ends every head start of that plate in
+   agent running), so in almost every case it writes no plan later (not when a start time cannot be read, or when an agent was
+   started but not yet recorded at that instant). A Phase A / B of a plate also ends every head start of that plate in
    another case's folder (`stop_others`: a case deleted or failed while it planned, or another open case's; its cost is lost).
-   Phase B uses a head-start plan only if its hash matches the one the head start recorded in its done file (the batch folder,
-   which no agent may write), since any planner run can write `s2/`. A head
+   Phase B uses a head-start plan only if the copy it makes has the hash the head start recorded in its done file (the batch
+   folder, which no agent may write; a done file with no hash is not trusted), since any planner run can write `s2/`. This proves
+   the plan is unchanged since the head start ended; a write by another run during the head start's own run is not detected
+   (open question 8). A head
    start runs only on a catalogue not older than this Phase A's final names (not one an earlier case or the owner's run left in
    `s2/`). Tools: Read/Glob/Grep/WebSearch, `price_lookup.py`, and Write/Edit in `~/mrm-bot/s2` (acceptEdits), with a deny list on
    this case's batch files and the session files. It can write any other plate's file in `s2` (only the prompt says not to), and
@@ -117,7 +120,7 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
    and the `create_submitted_` / `create_next_` marks (plate, Merimen case ids, account name), which phase_a.py's duplicate guard
    reads, so the same claim uploaded again stops as "duplicate case" while the first Merimen case is still in the account's
    worklist; and the Step 2 `plan_made_` / `plan_applied_` / `plan_done_` / `plan_unloaded_` marks and `final_plan_` copy, so a
-   re-run never ticks a second plan. A done case gets no further Phase job (`store.followup_cases` takes only phase_a /
+   re-run never ticks a second plan (defensive: no path reruns a done case today; the files are tiny). A done case gets no further Phase job (`store.followup_cases` takes only phase_a /
    waiting_user / phase_b cases, and the claim's Phase steps the same). `purge` runs whatever `WORKER_MAC_SCRIPTS` says, so a case
    the scripts started and that is finished after a rollback is purged too. A file that will not go is named in the worker log. The kept folders and
    the plate lock files are small and never removed (phase_a.py lists the folders on every create).
@@ -179,7 +182,8 @@ the reason and the fix (stopped-case popup).
   `dumpmodels_sinar.mjs`, PR #250; phase_a.py reads it without a lock, safe because the writer replaces the file in one rename).
 - One logout puts every running case back at once; the re-login goes ahead at once (owner 2026-12-01; `RELOGIN_BUSY_WAIT` default 0),
   within the re-login's own limits: 10 min after a try that did not log in, 1 min after a good one, 12 failed / 48 typed tries per
-  24 h, and the org hold above (open question 7).
+  24 h, and the org hold above (open question 7). A password Merimen rejects is never typed again until the user saves the login
+  again, and two unclear answers in a row stop the same way, so the owner's "at most 2 tries, then stop and notify" holds.
 - Not yet measured: memory and CPU of N tabs on the Mac mini, and how many slots it holds. The 100-case goal needs a load test.
 
 ## Risks and limits
@@ -198,9 +202,17 @@ the reason and the fix (stopped-case popup).
   folders and has WebSearch, a path for customer data to leave the host, and can write another plate's `final_plan_` /
   `headstart_plan_` / `cat_` while that case waits for 「完成」. Mitigation: the head-start plan hash (Flow 4); for the rest open
   question 8.
-- **Script output contract**: the worker decides stop or pass from about 25 patterns on the scripts' output lines. Most missing
-  lines fail closed (a stop), but a reworded stop line (for example "NOT uploaded") would pass silently. Mitigation: owner edits to
-  these lines go with a worker test change (`worker/tests/test_mac_*.py` pin them).
+- **Script output contract and bad rules commits**: the worker decides stop or pass from about 25 patterns on the scripts'
+  output lines. Most missing lines fail closed (a stop), but a reworded stop line (for example "NOT uploaded") would pass silently.
+  The rules checkout is pulled from `main` (`rules.refresh`, about every 2 h or before an idle job) while the patterns live in the
+  deployed worker, so a commit that rewords a line and fixes the pattern takes effect in two steps, and a bad rules commit
+  (including one an AI session on the owner's Mac pushed) reaches the 24/7 worker with no review. Rollback today: revert the
+  commit on `main` (the next pull takes it). Mitigation: open question 11.
+- **One worker Chrome crash** (memory, a restart) cuts every running case of that firm at once. Each shows its own symptom: a
+  Python crash is put back, a `.mjs` `ERR` / empty read or a cut in Phase B's photo stage is a person stop, a create cut after
+  Next is "check Merimen by hand". So one crash can mean N hand checks. The session sync relaunches Chrome and re-logs in.
+  Next plan: detect "Chrome went away" after a run and put the case back like a logout; the load test must include a Chrome
+  crash under N tabs.
 - **Planner load**: no host-wide limit on Phase B planner runs; at 100 cases up to ~100 opus runs at once (API limits, memory).
   The load test must measure it; a limit is the fix if it fails.
 - **Customer data on disk**: each case folder keeps PDFs, photos, `up/` copies, `data/<PLATE>.json` (names, IC numbers,
@@ -247,3 +259,5 @@ the reason and the fix (stopped-case popup).
 10. After a long same-plate wait, the first upload can make a second Merimen case for the same claim (the duplicate guard only
    sees cases still in the worklist). Stop it whenever another case of the account already made a Merimen case for the plate in
    the last N days, whatever the worklist shows? (A change to phase_a.py's guard, the owner's script.)
+11. Rules safety: pull a pinned tag instead of `main`, and/or run the worker's output-line tests (`worker/tests/test_mac_*.py`)
+   in CI on every rules commit before it reaches `main`?

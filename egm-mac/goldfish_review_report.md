@@ -106,3 +106,17 @@ Reviewers: egm-design and egm-codebase-details, both ran. Not clean (1 Blocker).
 | Duplicate guard only sees worklist cases; the wait makes a late second Merimen case likelier | Major | FIX (doc) + ESCALATE | Flow 1 conditional; risk; open question 10 |
 | Rollback left script-path cases' files | Nit | FIX (code) | `purge` runs whatever the switch; test |
 | Done-when vs next plan, `RULES_DIR` in production, 12-min de-dup only with slots, 1200 retry not on worker, `stop_others` scope, `followup_cases` statuses, "not older" | Nit | FIX (doc) | |
+
+## Round 7
+
+Reviewers: egm-design and egm-codebase-details, both ran. No Blockers; not clean (3 Majors).
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Output-line contract mitigation cannot work (rules pulled from `main`, patterns in the deployed worker); no rollback for a bad rules commit | Major | FIX (doc) + ESCALATE | Risk rewritten with today's rollback; open question 11 |
+| One Chrome crash turns N cases into N hand checks | Major | FIX (doc) | Risk; next-plan detection; load-test scenario |
+| Hash proves less than stated; done file without hash passed; check-then-copy gap | Major | FIX (code + doc) | Hash checked on the copy; no hash = not trusted; doc narrowed; test |
+| Plan marks kept with no reader | Nit | FIX (doc) | Said to be defensive |
+| Re-login limits vs "2 tries" | Nit | FIX (doc) | Explained |
+| One worker Chrome per firm account | Nit | FIX (doc) | |
+| "Never writes later" too absolute; "open" undefined | Nit | FIX (doc) | |

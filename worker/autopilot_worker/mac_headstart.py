@@ -247,8 +247,6 @@ def plan(batch: str, plate: str, phase_b_out: str = "", *, test: bool = False, r
 
     if not done.get("ok") and agent._BILLING.search(str(done.get("note") or "")):
         agent.BILLING_SEEN[0] = time.time()  # the head start ran in its own process: its out-of-credit answer is raised here
-    if done.get("ok") and done.get("sha") and _sha(_p(batch, "plan", plate)) != done["sha"]:
-        return full("head-start plan was changed after it was written")
     if not done.get("ok") or not os.path.exists(_p(batch, "plan", plate)):
         if not done:
             stop(batch, plate)  # not waited for any longer: it must not write its plan later (egm-mac r4)
@@ -261,6 +259,10 @@ def plan(batch: str, plate: str, phase_b_out: str = "", *, test: bool = False, r
     live = mac_plan.plan_path(plate)
     os.makedirs(os.path.dirname(live), exist_ok=True)
     shutil.copyfile(_p(batch, "plan", plate), live)
+    # the copy itself must be the file the head start recorded (a done file with no hash, from older code, is not trusted): s2/ is
+    # writable by every planner run, so a plan changed after the head start ended is never used (egm-mac r6/r7)
+    if not done.get("sha") or _sha(live) != done["sha"]:
+        return full("head-start plan was changed after it was written")
     if not lines:
         os.utime(live)
         return True, "head-start plan used (no names changed after Phase A)" + _cost(done)
