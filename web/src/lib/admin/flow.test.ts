@@ -14,7 +14,7 @@ const kase = (o: Rows[number]) => ({ id: "c1", plate: "WXY 1234", status: "phase
 test("two workers reported: the page shows the live one that sends host numbers, and only ITS running jobs", async () => {
   const db = fakeDb([
     [kase({})],
-    [{ id: "old-laptop", ago: 3, host: null }, { id: "mac-mini", ago: 8, host: { at: nowSec(), cpu: 41, gpu: 7, mem_used_gb: 10, mem_total_gb: 24, slots: 6, cores: 10, chip: "Apple M4" } }],
+    [{ id: "old-laptop", ago: 3, host: null }, { id: "mac-mini", ago: 8, chrome_ok: true, now: nowSec(), host: { at: nowSec(), cpu: 41, gpu: 7, mem_used_gb: 10, mem_total_gb: 24, slots: 6, cores: 10, chip: "Apple M4" } }],
     [{ n: 4 }],
     [{ worker: "mac-mini", n: 2 }, { worker: "old-laptop", n: 5 }],
     [{ n: 1 }],
@@ -53,12 +53,40 @@ test("no case is with the worker: the events are not read at all", async () => {
   assert.equal(db.asked.length, 5);
 });
 
-test("pickWorker: newest wins; among live ones the one with host numbers; nothing reported is null", () => {
+test("pickWorker: the machine that sends host numbers, however fresh another worker is; else the one with the Merimen Chrome; else the newest", () => {
   assert.equal(pickWorker([]), null);
   assert.equal(pickWorker([{ id: "a", ago: null, host: null }]), null);
-  assert.equal(pickWorker([{ id: "a", ago: 400, host: { cpu: 1 } }, { id: "b", ago: 200, host: null }])?.id, "b");
-  assert.equal(pickWorker([{ id: "a", ago: 2, host: null }, { id: "b", ago: 30, host: { cpu: 1 } }])?.id, "b");
-  assert.equal(pickWorker([{ id: "a", ago: 2, host: null }, { id: "b", ago: 300, host: { cpu: 1 } }])?.id, "a");
+  assert.equal(pickWorker([{ id: "photo", ago: 2, host: null, chrome: true }, { id: "mac", ago: 600, host: { cpu: 1 }, chrome: true }])?.id, "mac");
+  assert.equal(pickWorker([{ id: "a", ago: 400, host: { cpu: 1 } }, { id: "b", ago: 200, host: { cpu: 2 } }])?.id, "b");
+  assert.equal(pickWorker([{ id: "photo", ago: 2, host: null, chrome: false }, { id: "mac", ago: 30, host: null, chrome: true }])?.id, "mac");
+  assert.equal(pickWorker([{ id: "a", ago: 9, host: null }, { id: "b", ago: 3, host: null }])?.id, "b");
+});
+
+test("the Mac mini went quiet while another worker still beats: the page says offline and the Merimen steps stop", async () => {
+  const d = await flowNow(scope, fakeDb([
+    [kase({})],
+    [{ id: "photo-box", ago: 2, chrome_ok: false, now: nowSec(), host: null }, { id: "mac-mini", ago: 700, chrome_ok: true, now: nowSec(), host: { at: nowSec() - 700, cpu: 9, slots: 6 } }],
+    [{ n: 0 }], [{ worker: "photo-box", n: 1 }], [{ n: 1 }], [],
+  ]) as never, noStops);
+  assert.deepEqual({ online: d.worker.online, busy: d.worker.busy, cpu: d.worker.cpu, slots: d.worker.slots }, { online: false, busy: 0, cpu: null, slots: 6 });
+  assert.deepEqual({ state: d.cases[0].state, why: d.cases[0].why }, { state: "stop", why: "The Mac mini is offline" });
+});
+
+test("host numbers are judged by the database clock, not this server's", async () => {
+  const dbNow = 1_000_000; // a database whose clock is far from ours
+  const rows = (at: number) => [[], [{ id: "mac", ago: 3, chrome_ok: true, now: dbNow, host: { at, cpu: 33, slots: 2 } }], [{ n: 0 }], [], [{ n: 0 }]];
+  assert.equal((await flowNow(scope, fakeDb(rows(dbNow - 20)) as never, noStops)).worker.cpu, 33);
+  assert.equal((await flowNow(scope, fakeDb(rows(dbNow - 500)) as never, noStops)).worker.cpu, null);
+});
+
+test("every slot taken and the case's job still queued: it waits its turn, never 'no movement'", async () => {
+  const mac = { id: "mac", ago: 3, chrome_ok: true, now: nowSec(), host: { at: nowSec(), slots: 2 } };
+  const queued = kase({ status: "waiting_user", photos_done: true, active_job: "phase_b", active_state: "queued", idle_min: 55 });
+  const fullHouse = await flowNow(scope, fakeDb([[queued], [mac], [{ n: 0 }], [{ worker: "mac", n: 2 }], [{ n: 1 }], []]) as never, noStops);
+  assert.deepEqual({ state: fullHouse.cases[0].state, why: fullHouse.cases[0].why, act: fullHouse.cases[0].act }, { state: "run", why: "In the queue for a free Mac mini slot", act: null });
+  // a free slot and still nothing for 55 minutes: that IS stuck
+  const free = await flowNow(scope, fakeDb([[queued], [mac], [{ n: 0 }], [{ worker: "mac", n: 1 }], [{ n: 1 }], []]) as never, noStops);
+  assert.equal(free.cases[0].state, "stop");
 });
 
 test("the API answers 404 and reads nothing without the admin session; with it: the data, never cached, test accounts only when asked", async () => {

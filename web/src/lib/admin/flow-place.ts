@@ -27,6 +27,8 @@ export type FlowCaseIn = {
   activeJob: "intake" | "read_docs" | "photo_model" | "phase_a" | "phase_b" | "checks" | "report" | string | null;
   /** newest job of the case the worker parked as `paused`: the org's Merimen login is blocked, nothing runs until it is fixed */
   pausedJob?: string | null;
+  /** the newest job is still `queued` and every slot of the Mac mini is taken: it waits its turn, nothing is wrong */
+  inQueue?: boolean;
   /** the worker stopped on it (case-stop-server.ts stopsOf) */
   stop: { kind: StopKind; step: "phase_a" | "phase_b" | "checks"; note?: string } | null;
   /** minutes since anything last happened on the case */
@@ -95,6 +97,7 @@ export function placeCase(c: FlowCaseIn): Placed {
   else station = "parts"; // Done was pressed: Phase B is next in the queue
 
   if (WORKER_STATIONS.includes(station) && !c.workerOnline) return { station, state: "stop", why: "The Mac mini is offline", act: "us" };
+  if (c.inQueue && WORKER_STATIONS.includes(station)) return { station, state: "run", why: "In the queue for a free Mac mini slot", act: null };
   if (c.idleMin >= SLOW_MIN) return { station, state: "stop", why: `No movement for ${fmtIdle(c.idleMin)}`, act: "us" };
   return { station, state: "run", why: null, act: null };
 }
@@ -148,14 +151,15 @@ export function hostOf(raw: unknown, nowSec: number): Pick<WorkerNow, "slots" | 
 
 /** A worker is online when it reported in the last 90 seconds: the same rule the app uses everywhere (ext/worker-store.ts workerOnline). */
 export const ONLINE_SEC = 90;
-export type WorkerRow = { id: string; ago: number | null; host: unknown };
-/** Several machines may have reported (an old one, a test one). The page shows ONE: the one seen last; between two that are both
- * online, the one that sends host numbers (the real machine, not a bare heartbeat). */
+export type WorkerRow = { id: string; ago: number | null; host: unknown; chrome?: boolean };
+/** Several machines may have reported (an old one, a photo-only one). The page shows ONE, and judges online / offline, load and host
+ * numbers all from that same row. Which one must not depend on who beat last, or another live worker would hide a dead Mac mini:
+ * first the rows that have ever sent host numbers (only a worker with this code does), then the rows with the Merimen Chrome,
+ * then any; inside the group, the one seen last. */
 export function pickWorker(rows: WorkerRow[]): WorkerRow | null {
   const seen = rows.filter((r) => r.ago !== null && Number.isFinite(r.ago)).sort((a, b) => (a.ago as number) - (b.ago as number));
-  if (!seen.length) return null;
-  const live = seen.filter((r) => (r.ago as number) < ONLINE_SEC);
-  return live.find((r) => r.host && typeof r.host === "object") ?? seen[0];
+  const hosts = seen.filter((r) => r.host && typeof r.host === "object"), chrome = seen.filter((r) => r.chrome);
+  return hosts[0] ?? chrome[0] ?? seen[0] ?? null;
 }
 
 export type FlowData = {
