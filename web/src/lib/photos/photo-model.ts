@@ -103,7 +103,7 @@ export async function photosAdded(caseId: string): Promise<boolean> {
   return queuePhotoModel(caseId);
 }
 
-export type ModelStatus = { state: ModelState; fallback: Fallback; waiting: number; claude: boolean };
+export type ModelStatus = { state: ModelState; fallback: Fallback; waiting: number; claude: boolean; needsRead?: boolean };
 type CaseLike = { id: string; orgId: string; status: string; plate: string | null };
 
 /**
@@ -164,7 +164,8 @@ export async function photoModelStatus(c: CaseLike, o: { quiet?: boolean } = {})
     const p = noteUnavailable(c).catch((e) => console.error("photo model: note failed", c.id, (e as Error)?.name));
     try { after(p); } catch { await p; }
   }
-  return { state, fallback, waiting, claude };
+  // the desk says "Read again" instead of a Retry that cannot queue anything
+  return { state, fallback, waiting, claude, needsRead: state === "unavailable" && waitsForRead };
 }
 
 /**
