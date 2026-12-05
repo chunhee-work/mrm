@@ -869,3 +869,20 @@ def test_a_next_that_did_not_go_through_is_said_and_applied_again(tmp_path):
                           runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
     assert not run.ok and "Save & Edit Estimates" in run.stops[0] and "press 完成 again without changing" in run.stops[0]
     assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+    seen = []
+
+    def again(c, e, t):
+        seen.append(os.path.basename(c[1]))
+        return 0, B_OK
+
+    mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=again)
+    assert "apply_plan.py" in seen  # the next 完成 applies the plan again, not only the final checks
+    # a gonext that crashed (no "at" line) is said the same way
+    out2 = "BNN6055 tick ['ticked 3|1|1|0']\nBNN6055 STOP: gonext.mjs gave no result (Next not confirmed)\n"
+    (tmp_path / "m").mkdir()
+    b2 = _batch(tmp_path / "m")
+    os.makedirs(os.path.join(b2, "report"), exist_ok=True)
+    open(os.path.join(b2, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+    run = mac_run.phase_b(b2, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                          runner=lambda c, e, t: (0, out2) if "apply_plan" in " ".join(c) else (0, B_OK))
+    assert "Save & Edit Estimates" in run.stops[0]

@@ -88,6 +88,7 @@ def one(p):
     g=run('gonext.mjs',c,e,'session_base.txt')
     # review 2026-12-05: Next ("Save & Edit Estimates") did not happen -> nothing after it may write on the details page
     gs=[l.strip() for l in g.splitlines() if l.strip().startswith('STOP')]
+    if not gs and not any(l.startswith('at ') for l in g.splitlines()): gs=['STOP: gonext.mjs gave no result (Next not confirmed)']
     if gs: print(p,gs[0],flush=True); NO_NEXT.add(p); return
     if P.get('manual') and manual_prices.on():
         # plan #246 A: every manual price is set by code (playbook 08 order), never the agent's; the catalogue rows Merimen priced are

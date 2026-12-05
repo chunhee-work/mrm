@@ -40,3 +40,13 @@ Reviewers: egm-design (one Major) and egm-codebase-details (one Blocker, one Maj
 | Worker showed the generic "did not fully land" stop and wrote the done mark | Major | FIX (code) | Own sentence first, no done mark (applies again); test |
 | Next that never left dsp_selection passed silently | Major | FIX (code) | STOP after twice the old wait when no Apply & Submit shows |
 | LRPRATE / 4th-dialog silent; no speed numbers | Nit | Accepted | Read-back covers rates |
+
+## Round 5
+Reviewers: egm-design and egm-codebase-details, both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| False "Next did not reach" STOP after only 8 s on a slow save | Major | FIX (code) | Waits up to 30 s for the page to leave or an Apply & Submit to show; sentence says "not confirmed" |
+| Next back on dsp_selection at the end passed silently | Major | FIX (code) | Final fuseaction checked; Apply & Submit still showing after 3 presses is a STOP |
+| A gonext crash passed the gate | Major | FIX (code) | gonext catches its own errors as STOP; apply_plan treats no `at` line as STOP; test |
+| Worst-case figure; rates stop not pinned; re-apply not tested | Nit | FIX | Doc, case-stop test, phase_b test |

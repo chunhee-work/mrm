@@ -84,20 +84,22 @@ real-case measurement shows it's worth continuing.
   `WAIT TIMEOUT` lines of the step are printed.
 - **dsp_selection**: "Next" there is "Save & Edit Estimates" (a save), so `gonext.mjs` keeps the original fixed 5 s wait before
   it; no RC shows that page is ready when its cells exist.
-- `gonext.mjs` stops with "Select Parts has no Next button" instead of crashing when the page has none; `apply_plan.py`
-  prints that STOP for the plate, does nothing more on it and leaves it out of finish.py; gonext also stops with "Next did not
-  reach the estimate page" when Next leaves the page on dsp_selection with no Apply & Submit after twice the old wait. The worker
-  shows "Save & Edit Estimates … did not go through … press 完成 again without changing anything" and writes no done mark, so the
-  next 完成 applies the plan again.
+- `gonext.mjs` ends every failure in one `STOP:` line (no Next button; Next that neither left the page nor drew an Apply &
+  Submit within 30 s, since a slow save is waited for; still on dsp_selection at the end; Apply & Submit still showing after 3
+  presses; any error of its own), else its last line is `at <fuseaction>`. `apply_plan.py` treats a STOP, or no `at` line at
+  all (node crashed), as "Next not confirmed": it writes nothing more on the plate and leaves it out of finish.py. The worker
+  shows "Save & Edit Estimates … was not confirmed … press 完成 again without changing anything" and writes no done mark, so
+  the next 完成 applies the plan again (safe: tickall only adds missing ticks, addparts skips a row already there). The save may
+  still have landed after a time-out; that is why the sentence says "not confirmed".
 - disclabourpar polls the Labour tab's `LRPRATE` up to 1500 ms (the old fixed wait); the step 6 read-back catches a rate that was
   not kept. Setting the same rates twice is harmless, which is why step 6 may run this writing script a second time (not a
   precedent for create or upload scripts).
 - Capped `networkidle` waits (1.5–2 s) follow each save and Apply & Submit: Merimen keeps polling, so on such pages they run to
   the cap. They cost speed, not safety: the worst case per save is slower than before: up to `gap` for each OK to close plus `gap` for a next one (3 OKs:
-  about 7 s instead of 3.6 s), then up to 1.5–2 s of networkidle. Speed measurements per script are still to be recorded.
+  about 6 s at gap 1200, 5 s at gap 1000, instead of 3.6 s), then up to 1.5–2 s of networkidle. Speed measurements per script are still to be recorded.
 - **Goal change**: lines 18-20 said to keep the OK loops as they were; `clickOks` replaced them after a second OK was missed
   (#250). The first OK appears only once Merimen answered the Save; the reload's VERIFY line shows what was kept.
-- **Risks**: a page that reads ready before its script filled it (kept fixed waits on dsp_details and before Next on
+- **Risks**: a very slow Merimen save over 30 s gives a STOP (pressing 完成 again recovers); a page that reads ready before its script filled it (kept fixed waits on dsp_details and before Next on
   dsp_selection), a missed dialog (clickOks waits the old gap for a next one), a save cut short by the next goto (VERIFY line,
   rates read-back). Alternatives not taken: waiting on Merimen's own JS objects (not stable across pages), shorter fixed waits
   (same race, smaller).

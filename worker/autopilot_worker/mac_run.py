@@ -750,11 +750,11 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
             f.write(names)
     # gonext.mjs found no Next or Next did not reach the estimate page: apply_plan.py wrote nothing after it on this plate and
     # finish.py did not run on it, so the next 完成 applies the plan again (no done mark), review 2026-12-05
-    no_next = done_branch is False and bool(re.search(rf"^\s*{re.escape(plate)} STOP: (Select Parts has no Next button|Next did not reach)", out or "", re.M))
+    no_next = done_branch is False and bool(re.search(rf"^\s*{re.escape(plate)} STOP: (Select Parts has no Next button|Next did not reach|Apply & Submit still showing|gonext\.mjs)", out or "", re.M))
     if done_branch is False and code != 0 and not applied.logged_out:
         say(f"apply_plan.py ended with code {code}: check the estimate; the next 完成 ticks the plan again (a part you unticked comes back)")
     if no_next and code == 0 and not applied.logged_out:
-        say("Save & Edit Estimates on Select Parts did not go through, so the estimate was not filled: press 完成 again without "
+        say("Save & Edit Estimates on Select Parts was not confirmed, so the estimate was not filled: press 完成 again without "
             "changing anything")
     elif done_branch is False and code == 0 and not applied.logged_out and not clean and unloaded:
         # the Select Parts page never loaded: nothing was ticked that a person could have removed, so the next 完成 applies again
