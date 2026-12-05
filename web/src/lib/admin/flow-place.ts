@@ -76,9 +76,33 @@ export function fmtIdle(min: number): string {
 }
 
 export type FlowCase = Placed & { id: string; plate: string; carModel: string | null; idleMin: number };
+/** The Mac mini that runs the worker. A number the worker has not reported (or reported too long ago) is null. */
+export type WorkerNow = {
+  online: boolean; seenAgoSec: number | null;
+  /** jobs running right now, and how many the worker may run at once (its slots) */
+  busy: number; slots: number | null;
+  /** percent of all CPU cores / of the GPU in use */
+  cpu: number | null; gpu: number | null;
+  memUsedGb: number | null; memTotalGb: number | null;
+  chip: string | null; cores: number | null;
+};
+/** Host numbers older than this are not shown: a dial that stopped moving must not look alive. */
+export const HOST_FRESH_SEC = 120;
+const num = (v: unknown, lo: number, hi: number): number | null => (typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
+/** worker_runtimes.host_stats (written by the worker, so never trusted) -> the numbers the page shows. */
+export function hostOf(raw: unknown, nowSec: number): Pick<WorkerNow, "slots" | "cpu" | "gpu" | "memUsedGb" | "memTotalGb" | "chip" | "cores"> {
+  const none = { slots: null, cpu: null, gpu: null, memUsedGb: null, memTotalGb: null, chip: null, cores: null };
+  if (!raw || typeof raw !== "object") return none;
+  const r = raw as Record<string, unknown>, at = num(r.at, 0, 1e11);
+  const slots = num(r.slots, 1, 1000), cores = num(r.cores, 1, 4096), chip = typeof r.chip === "string" && r.chip.trim() ? r.chip.trim().slice(0, 40) : null;
+  // what the machine IS stays true; what it is DOING goes stale
+  if (at === null || nowSec - at > HOST_FRESH_SEC) return { ...none, slots, chip, cores };
+  return { slots, cpu: num(r.cpu, 0, 100), gpu: num(r.gpu, 0, 100), memUsedGb: num(r.mem_used_gb, 0, 1e5), memTotalGb: num(r.mem_total_gb, 0, 1e5), chip, cores };
+}
+
 export type FlowData = {
   at: string;
-  worker: { online: boolean; seenAgoSec: number | null };
+  worker: WorkerNow;
   cases: FlowCase[];
   /** cases that reached the end in the last 24 hours (the dock shows the newest few, this is the real count) */
   doneToday: number;
@@ -115,5 +139,7 @@ export function demoFlow(tick: number): FlowData {
     const [station, state, why] = d.path[k];
     return { id: `demo-${i}`, plate: d.plate, carModel: d.car, station, state, why, idleMin: state === "stop" ? 42 : state === "wait" ? 12 : 1 };
   });
-  return { at: new Date().toISOString(), worker: { online: true, seenAgoSec: 4 }, cases, doneToday: cases.filter((c) => c.state === "done").length + 6 };
+  const busy = cases.filter((c) => c.state === "run" && (c.station === "create" || c.station === "parts" || c.station === "check")).length;
+  const worker: WorkerNow = { online: true, seenAgoSec: 4, busy, slots: 6, cpu: 18 + busy * 13 + (tick % 3) * 4, gpu: 6 + (tick % 4) * 5, memUsedGb: 9.5 + busy * 0.6, memTotalGb: 24, chip: "Apple M4", cores: 10 };
+  return { at: new Date().toISOString(), worker, cases, doneToday: cases.filter((c) => c.state === "done").length + 6 };
 }

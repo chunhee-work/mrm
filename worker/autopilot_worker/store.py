@@ -159,6 +159,10 @@ class PgRepo:
             (worker_id, model[:120] if os.environ.get("PHOTO_WORKER", "") == "on" else "", chrome_ok),
         )
 
+    def host_stats(self, worker_id: str, stats_json: str) -> None:
+        """The host's CPU / GPU / memory / slots for the admin Workflow page (host_stats.report). Only this worker's own row."""
+        self.db.execute("UPDATE worker_runtimes SET host_stats = %s::jsonb WHERE id = %s", (stats_json, worker_id))
+
     def gate(self, org_id: str, *, env_on: bool) -> str:
         if not env_on:
             return "off"

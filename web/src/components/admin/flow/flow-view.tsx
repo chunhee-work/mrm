@@ -1,9 +1,11 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { STATIONS, STATION_LABEL, countStations, demoFlow, fmtIdle, lightOf, type FlowCase, type FlowData, type StationId } from "@/lib/admin/flow-place";
-import type { Anchor, FlowScene, Layout } from "./scene";
+import { STATIONS, STATION_LABEL, countStations, demoFlow, fmtIdle, lightOf, type FlowCase, type FlowData, type StationId, type WorkerNow } from "@/lib/admin/flow-place";
+import type { Anchor, FlowScene } from "./scene";
 
 const POLL_MS = 5000;
+/** the steps the Mac mini does (in Merimen) */
+const WORKER_RUNS: StationId[] = ["create", "parts", "check"];
 const DEMO_MS = 2600;
 const DOT = { run: "bg-[#12a150]", wait: "bg-[#f59e0b]", stop: "bg-[#e5352b]", idle: "bg-hair2", done: "bg-[#12a150]" } as const;
 const TEXT = { run: "text-[#0b7a3b]", wait: "text-[#a15c00]", stop: "text-[#c22a21]", idle: "text-mute", done: "text-[#0b7a3b]" } as const;
@@ -17,17 +19,65 @@ function Pill({ tone, n, label }: { tone: keyof typeof DOT; n: number; label: st
   );
 }
 
-export function FlowView({ initial, layout, internal, demoFirst, still }: { initial: FlowData; layout: Layout; internal: boolean; demoFirst?: boolean; still?: boolean }) {
+/** One dial of the Mac mini card: a name, the number, and a bar. A number the worker has not sent is a dash, never a zero. */
+function Meter({ name, value, pct }: { name: string; value: string | null; pct: number | null }) {
+  const tone = pct === null ? "bg-hair2" : pct > 85 ? "bg-[#e5352b]" : pct > 65 ? "bg-[#f59e0b]" : "bg-ice";
+  return (
+    <div className="min-w-0">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-[13px] font-medium text-mute">{name}</span>
+        <span className="num text-[17px] font-semibold text-fg">{value ?? "–"}</span>
+      </div>
+      <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-hair" role="img" aria-label={`${name}: ${value ?? "not reported"}`}>
+        <div className={`h-full rounded-full transition-[width] duration-700 ${tone}`} style={{ width: `${Math.max(0, Math.min(100, pct ?? 0))}%` }} />
+      </div>
+    </div>
+  );
+}
+
+function MacMini({ w, picked, onPick }: { w: WorkerNow; picked: boolean; onPick: () => void }) {
+  const mem = w.memUsedGb !== null && w.memTotalGb ? (w.memUsedGb / w.memTotalGb) * 100 : null;
+  const slots = w.slots ?? 0, shownSlots = Math.min(Math.max(slots, w.busy), 24);
+  const unknown = w.online && w.cpu === null && w.gpu === null && mem === null;
+  return (
+    <section className="rounded-2xl border border-hair bg-panel p-4" aria-label="Mac mini">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <button type="button" onClick={onPick} aria-pressed={picked} className="flex items-center gap-2 text-[15px] font-semibold text-fg hover:underline">
+          <span className={`h-2.5 w-2.5 rounded-full ${w.online ? DOT.run : `${DOT.stop} animate-pulse`}`} aria-hidden="true" />Mac mini
+        </button>
+        <span className="text-[13px] font-medium text-mute">{[w.chip, w.cores ? `${w.cores} cores` : null, w.memTotalGb ? `${Math.round(w.memTotalGb)} GB` : null].filter(Boolean).join(" · ") || "the worker"}</span>
+        <span className={`ml-auto text-[13px] font-semibold ${w.online ? TEXT.run : TEXT.stop}`}>{w.online ? "Online" : w.seenAgoSec === null ? "Never reported" : `Offline for ${fmtIdle(w.seenAgoSec / 60)}`}</span>
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-4 lg:grid-cols-4">
+        <Meter name="CPU" value={w.cpu === null ? null : `${Math.round(w.cpu)}%`} pct={w.cpu} />
+        <Meter name="GPU" value={w.gpu === null ? null : `${Math.round(w.gpu)}%`} pct={w.gpu} />
+        <Meter name="Memory" value={w.memUsedGb === null ? null : `${w.memUsedGb.toFixed(1)}${w.memTotalGb ? ` / ${Math.round(w.memTotalGb)}` : ""} GB`} pct={mem} />
+        <div className="min-w-0">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-[13px] font-medium text-mute">Workers</span>
+            <span className="num text-[17px] font-semibold text-fg">{w.busy}{w.slots === null ? "" : ` / ${w.slots}`}<span className="ml-1.5 text-[13px] font-medium text-mute">{w.slots === null ? "working" : "working / max"}</span></span>
+          </div>
+          <div className="mt-1.5 flex flex-wrap gap-1" role="img" aria-label={w.slots === null ? `${w.busy} working` : `${w.busy} of ${w.slots} working`}>
+            {shownSlots ? Array.from({ length: shownSlots }, (_, k) => <span key={k} className={`h-2 w-5 rounded-full ${k < w.busy ? "bg-[#12a150]" : "bg-hair"}`} />) : <span className="h-2 w-full rounded-full bg-hair" />}
+          </div>
+        </div>
+      </div>
+      {unknown ? <p className="mt-3 text-[13px] font-medium text-mute">CPU, GPU and memory show once the worker on the Mac mini is updated.</p> : null}
+    </section>
+  );
+}
+
+export function FlowView({ initial, internal, demoFirst, still }: { initial: FlowData; internal: boolean; demoFirst?: boolean; still?: boolean }) {
   const [live, setLive] = useState(initial);
   const [demo, setDemo] = useState(!!demoFirst);
   const [tick, setTick] = useState(demoFirst ? 9 : 0);
   const [lost, setLost] = useState(false); // the last refresh did not come back
-  const [picked, setPicked] = useState<StationId | null>(null);
+  const [picked, setPicked] = useState<StationId | "worker" | null>(null);
   const [no3d, setNo3d] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<FlowScene | null>(null);
-  const tags = useRef<Partial<Record<StationId, HTMLButtonElement | null>>>({});
+  const tags = useRef<Partial<Record<StationId | "worker", HTMLElement | null>>>({});
 
   const data = useMemo(() => (demo ? demoFlow(tick) : live), [demo, tick, live]);
   const counts = useMemo(() => countStations(data.cases, data.doneToday), [data]);
@@ -42,16 +92,21 @@ export function FlowView({ initial, layout, internal, demoFirst, still }: { init
       try {
         const { FlowScene } = await import("./scene");
         if (dead || !canvas.current) return;
-        const s = new FlowScene(canvas.current, layout, { still: still || window.matchMedia("(prefers-reduced-motion: reduce)").matches });
+        const s = new FlowScene(canvas.current, { still: still || window.matchMedia("(prefers-reduced-motion: reduce)").matches });
         scene.current = s;
         // every frame: each name tag follows its machine, and never leaves the picture
         s.onFrame = (anchors: Anchor[]) => {
           const W = canvas.current?.clientWidth ?? 0;
+          // tags beside the line (tall screens) must not sit on each other: walk up the line and push each one clear of the one below
+          let floor = Infinity;
           for (const a of anchors) {
             const el = tags.current[a.id]; if (!el) continue;
             const w = el.offsetWidth, h = el.offsetHeight;
-            const x = Math.max(4, Math.min(W - w - 4, a.side ? a.x : a.x - w / 2)), y = Math.max(4, a.side ? a.y - h / 2 : a.y - h);
+            const x = Math.max(4, Math.min(W - w - 4, a.side ? a.x : a.left ? a.x - w + 22 : a.x - (a.id === "ready" && !a.side ? 22 : w / 2)));
+            let y = Math.max(4, a.side ? a.y - h / 2 : a.y - h);
+            if (a.side && !a.off) { y = Math.max(4, Math.min(y, floor - h - 4)); floor = y; }
             el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+            el.style.opacity = a.off ? "0" : "1"; el.style.pointerEvents = a.off ? "none" : "";
           }
         };
         await s.load();
@@ -59,18 +114,20 @@ export function FlowView({ initial, layout, internal, demoFirst, still }: { init
         obs = new ResizeObserver(() => s.resize()); obs.observe(canvas.current);
         io = new IntersectionObserver(([e]) => (e.isIntersecting && !document.hidden ? s.start() : s.stop())); io.observe(canvas.current);
         document.addEventListener("visibilitychange", onVis);
-        s.update(dataRef.current.cases, dataRef.current.doneToday); s.start();
-        (window as unknown as { __flowReady?: boolean }).__flowReady = true;
+        s.update(dataRef.current.cases, dataRef.current.doneToday); s.setWorker(dataRef.current.worker); s.start();
+        Object.assign(window, { __flowReady: true, __flow: s, __flowTick: setTick, __flowPick: setPicked }); // for filming and the e2e check
       } catch { if (!dead) setNo3d(true); }
     })();
     return () => { dead = true; obs?.disconnect(); io?.disconnect(); document.removeEventListener("visibilitychange", onVis); scene.current?.dispose(); scene.current = null; };
-  }, [layout, still]);
+  }, [still]);
 
   const dataRef = useRef(data);
-  useEffect(() => { dataRef.current = data; scene.current?.update(data.cases, data.doneToday); }, [data]);
+  useEffect(() => { dataRef.current = data; scene.current?.update(data.cases, data.doneToday); scene.current?.setWorker(data.worker); }, [data]);
+  useEffect(() => { scene.current?.setFocus(picked); }, [picked]);
 
   // live: ask the server every few seconds; demo: the pretend shift moves on by itself
   useEffect(() => {
+    if (demo && still) return; // a frozen page (screenshots, filming) is moved from outside
     if (demo) { const t = setInterval(() => setTick((n) => (n >= 46 ? 0 : n + 1)), DEMO_MS); return () => clearInterval(t); }
     let stop = false;
     const pull = async () => {
@@ -84,7 +141,7 @@ export function FlowView({ initial, layout, internal, demoFirst, still }: { init
     };
     const t = setInterval(pull, POLL_MS);
     return () => { stop = true; clearInterval(t); };
-  }, [demo, internal]);
+  }, [demo, internal, still]);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
 
   // drag sideways to look around
@@ -96,8 +153,8 @@ export function FlowView({ initial, layout, internal, demoFirst, still }: { init
     : { tone: "run" as const, text: "Live" };
 
   const order = { stop: 0, wait: 1, run: 2, done: 3 } as const;
-  const shown: FlowCase[] = (picked ? data.cases.filter((c) => c.station === picked) : open.filter((c) => c.state !== "run")).slice().sort((a, b) => order[a.state] - order[b.state] || b.idleMin - a.idleMin);
-  const tall = layout === "loop" ? "h-[440px] sm:h-[520px]" : "h-[560px] sm:h-[460px] lg:h-[500px]";
+  const shown: FlowCase[] = (picked ? data.cases.filter((c) => (picked === "worker" ? WORKER_RUNS.includes(c.station) && c.state !== "done" : c.station === picked)) : open.filter((c) => c.state !== "run")).slice().sort((a, b) => order[a.state] - order[b.state] || b.idleMin - a.idleMin);
+  const tall = "h-[640px] sm:h-[480px] lg:h-[560px]";
 
   return (
     <div className="space-y-4">
@@ -128,7 +185,7 @@ export function FlowView({ initial, layout, internal, demoFirst, still }: { init
             return (
               <li key={id} className={no3d ? "" : "contents"}>
                 <button type="button" ref={(el) => { tags.current[id] = el; }} onClick={() => setPicked((p) => (p === id ? null : id))} aria-pressed={picked === id}
-                  className={`${no3d ? "w-full" : "absolute left-0 top-0 will-change-transform"} whitespace-nowrap rounded-xl border bg-panel/95 px-2.5 py-1.5 text-left shadow-[0_6px_16px_-8px_rgb(0_0_0/0.25)] transition-colors hover:bg-panel ${picked === id ? "border-ice ring-2 ring-ice" : "border-hair"}`}>
+                  className={`${no3d ? "w-full" : "absolute left-0 top-0 will-change-transform transition-opacity"} whitespace-nowrap rounded-xl border bg-panel/95 px-2.5 py-1.5 text-left shadow-[0_6px_16px_-8px_rgb(0_0_0/0.25)] transition-colors hover:bg-panel ${picked === id ? "border-ice ring-2 ring-ice" : "border-hair"}`}>
                   <span className="flex items-center gap-1.5 text-[12px] font-semibold leading-tight text-fg sm:text-[13px]">
                     <span className={`h-2 w-2 shrink-0 rounded-full ${DOT[light]} ${light === "stop" ? "animate-pulse" : ""}`} aria-hidden="true" />{i + 1}. {STATION_LABEL[id].name}
                   </span>
@@ -139,18 +196,30 @@ export function FlowView({ initial, layout, internal, demoFirst, still }: { init
           })}
         </ol>
         {no3d ? null : (
-          <p className="pointer-events-none absolute bottom-2.5 left-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] font-medium text-mute">
+          <button type="button" ref={(el) => { tags.current.worker = el; }} onClick={() => setPicked((p) => (p === "worker" ? null : "worker"))} aria-pressed={picked === "worker"}
+            className={`absolute left-0 top-0 whitespace-nowrap rounded-xl border bg-fg px-2.5 py-1.5 text-left shadow-[0_6px_16px_-8px_rgb(0_0_0/0.35)] will-change-transform ${picked === "worker" ? "border-ice ring-2 ring-ice" : "border-fg"}`}>
+            <span className="flex items-center gap-1.5 text-[12px] font-semibold leading-tight text-white sm:text-[13px]">
+              <span className={`h-2 w-2 shrink-0 rounded-full ${data.worker.online ? DOT.run : `${DOT.stop} animate-pulse`}`} aria-hidden="true" />Mac mini
+            </span>
+            <span className={`block pl-3.5 text-[11px] font-medium leading-tight sm:text-[12px] ${data.worker.online ? "text-white/70" : "text-[#ff8f86]"}`}>
+              {data.worker.online ? "worker · online" : data.worker.seenAgoSec === null ? "worker · never reported" : `worker · offline ${fmtIdle(data.worker.seenAgoSec / 60)}`}
+            </span>
+          </button>
+        )}
+        {no3d ? null : (
+          <p className="pointer-events-none absolute bottom-2.5 left-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-full bg-white/85 px-3 py-1 text-[12px] font-medium text-mute backdrop-blur">
             <span className="flex items-center gap-1.5"><span className={`h-2 w-2 rounded-full ${DOT.run}`} />Working</span>
             <span className="flex items-center gap-1.5"><span className={`h-2 w-2 rounded-full ${DOT.wait}`} />Waiting for user</span>
             <span className="flex items-center gap-1.5"><span className={`h-2 w-2 rounded-full ${DOT.stop}`} />Stuck</span>
-            <span>1 box = 1 case</span>
+            <span>1 car = 1 case</span>
           </p>
         )}
       </div>
 
+      <MacMini w={data.worker} picked={picked === "worker"} onPick={() => setPicked((p) => (p === "worker" ? null : "worker"))} />
       <section className="rounded-2xl border border-hair bg-panel">
         <h2 className="flex items-center justify-between gap-3 border-b border-hair px-4 py-3 text-[15px] font-semibold text-fg">
-          <span>{picked ? `${STATIONS.indexOf(picked) + 1}. ${STATION_LABEL[picked].name}` : "Needs attention"} <span className="num ml-1 font-medium text-mute">{shown.length}</span></span>
+          <span>{picked === "worker" ? "Mac mini: cases it is working on" : picked ? `${STATIONS.indexOf(picked) + 1}. ${STATION_LABEL[picked].name}` : "Needs attention"} <span className="num ml-1 font-medium text-mute">{shown.length}</span></span>
           {picked ? <button type="button" onClick={() => setPicked(null)} className="text-[13px] font-medium text-link hover:underline">Show all stations</button> : null}
         </h2>
         <ul className="max-h-[300px] divide-y divide-hair overflow-y-auto">
@@ -166,7 +235,7 @@ export function FlowView({ initial, layout, internal, demoFirst, still }: { init
               </span>
               <span className="num text-right text-[13px] text-mute">{c.state === "done" ? "" : fmtIdle(c.idleMin)}</span>
             </li>
-          )) : <li className="px-4 py-6 text-center text-[14px] font-medium text-[#0b7a3b]">{picked ? "No case at this station" : "Nothing is stuck or waiting"}</li>}
+          )) : <li className="px-4 py-6 text-center text-[14px] font-medium text-[#0b7a3b]">{picked === "worker" ? "No case with the Mac mini right now" : picked ? "No case at this station" : "Nothing is stuck or waiting"}</li>}
         </ul>
       </section>
     </div>
