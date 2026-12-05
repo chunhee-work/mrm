@@ -856,3 +856,16 @@ def test_the_workers_own_chrome_port_reaches_the_scripts(tmp_path, monkeypatch):
     mac_run.phase_a(b, "BNN6055", account="NVISSAC", runner=runner)
     assert seen["env"][0]["MRM_CDP"] == "http://127.0.0.1:9322"
     assert "MRM_CDP" not in seen["env"][1]
+
+
+def test_a_next_that_did_not_go_through_is_said_and_applied_again(tmp_path):
+    (tmp_path / "n").mkdir()
+    b = _batch(tmp_path / "n")
+    os.makedirs(os.path.join(b, "report"), exist_ok=True)
+    open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+    out = ("BNN6055 tick ['ticked 3|1|1|0']\n"
+           "BNN6055 STOP: Next did not reach the estimate page (Save & Edit Estimates did not go through)\n")
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                          runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    assert not run.ok and "Save & Edit Estimates" in run.stops[0] and "press 完成 again without changing" in run.stops[0]
+    assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))

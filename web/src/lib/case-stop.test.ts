@@ -21,6 +21,8 @@ const LINES: [string, string, string | null][] = [
   ["Phase B stopped. XX1: Step 2 plan not written (the planning agent wrote no final plan)", "ours", null],
   ["Phase A stopped. XX1: Step 2 catalogue not written by phase_a.py (step 12)", "ours", null],
   ["Phase A stopped. XX1: phase_a.py wrote no final photo names (step 9)", "ours", null],
+  ["Phase A stopped. The car colour could not be read: the photo reader gave no answer, press Retry", "ours", null],
+  ["Phase B stopped. BNN6055: Save & Edit Estimates on Select Parts did not go through, so the estimate was not filled: press 完成 again without changing anything", "hand", null],
   ["Phase A stopped. The car colour was not found in the photos: add a clear photo of the whole car, then press Try again", "hand", null],
   ["Phase B stopped. XX1: phase_b.py wrote no final photo names (report/final_XX1.json): Step 2 not started", "ours", null],
   ["Phase B stopped. XX1: Step 2 plan not written (the planning agent ended with code 1: Credit balance is too low)", "check", null],

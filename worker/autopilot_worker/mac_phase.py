@@ -525,6 +525,9 @@ def _spec_stop(e: SpecError, case: dict, phase: str, driver=None):
     _colour_final.discard(str(case.get("id") or ""))
     if e.code == "colour_unknown" and not final and int(getattr(driver, "attempts", RETRY_TRIES) or 0) < RETRY_TRIES:
         return Outcome("requeue", event=f"Phase {phase} interrupted (the car colour could not be read from the photos yet). It runs again by itself.")
+    if e.code == "colour_unknown" and not final:  # Jev never answered in 3 tries: ours to look at, Retry (not the photo's fault)
+        return Outcome("failed", case_status="waiting_user", error=e.code,
+                       event=f"Phase {phase} stopped. The car colour could not be read: the photo reader gave no answer, press Retry")
     if e.code in ("colour_unknown", "colour_final"):  # the reason and the fix in words (owner 2026-11-30), shown as a hand note
         return Outcome("failed", case_status="waiting_user", error=e.code,
                        event=f"Phase {phase} stopped. The car colour was not found in the photos: add a clear photo of the whole car, then press Try again")

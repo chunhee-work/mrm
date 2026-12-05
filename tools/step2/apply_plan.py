@@ -58,6 +58,7 @@ def _rows(c,e):
         try: return json.loads(o[o.index('['):])
         except ValueError: __import__('time').sleep(3)
     print('rows.mjs gave no rows for',c,flush=True); return []
+NO_NEXT=set()   # plates whose Next ("Save & Edit Estimates") did not go through: finish.py must not write on them either
 def one(p):
     c,e=ids[p]
     P=json.load(open(f'{H}/s2/final_plan_{p}.json'))
@@ -87,7 +88,7 @@ def one(p):
     g=run('gonext.mjs',c,e,'session_base.txt')
     # review 2026-12-05: Next ("Save & Edit Estimates") did not happen -> nothing after it may write on the details page
     gs=[l.strip() for l in g.splitlines() if l.strip().startswith('STOP')]
-    if gs: print(p,gs[0],flush=True); return
+    if gs: print(p,gs[0],flush=True); NO_NEXT.add(p); return
     if P.get('manual') and manual_prices.on():
         # plan #246 A: every manual price is set by code (playbook 08 order), never the agent's; the catalogue rows Merimen priced are
         # on the details page now (copy rows take their twin's price). Stops are printed as "PRICE STOP <plate> ..." and the case goes on.
@@ -134,5 +135,6 @@ with ThreadPoolExecutor(int(os.environ.get('PAR', '5'))) as ex:
     list(ex.map(one, sys.argv[1:]))
 close_tabs_if_alone()
 # auto-fix + checks + sheet rows (tools/step2/finish.py); FINISH=0 to skip
-if os.environ.get('FINISH','1')=='1':
-    subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)),'finish.py')]+sys.argv[1:],env={**os.environ,'FINISH_FROM_APPLY':'1'})
+fin=[p for p in sys.argv[1:] if p not in NO_NEXT]
+if os.environ.get('FINISH','1')=='1' and fin:
+    subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)),'finish.py')]+fin,env={**os.environ,'FINISH_FROM_APPLY':'1'})

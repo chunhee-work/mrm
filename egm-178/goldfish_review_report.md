@@ -34,3 +34,12 @@ Reviewers: egm-design and egm-codebase-details, both ran. **Clean** (Nits only).
 | "N more" line named the wrong kind; odometer / Inspected At notes cut | Nit | FIX (code) | Plain "N more"; those notes first |
 | Event cut applied to the detail only | Nit | FIX (code) | |
 | Jev not set on the host gives the photo sentence | Nit | Accepted | Jev is set in production (egm-mac) |
+
+## Round 4
+Reviewers: egm-design and egm-codebase-details, both ran. **Clean** (Nits only). With round 3, two clean rounds in a row: **converged**.
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Jev outage after 3 tries got the "add a photo" sentence | Nit | FIX (code) | Own sentence "photo reader gave no answer, press Retry" (ours) |
+| jev_colour docstring out of date | Nit | FIX (doc) | |
+| `_colour_final` module state; "no overview photo" wording; Liberty state fallback | Nit | Accepted | Safe (one job per case), more lenient than the plan |

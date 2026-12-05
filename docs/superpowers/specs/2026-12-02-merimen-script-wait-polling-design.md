@@ -85,7 +85,10 @@ real-case measurement shows it's worth continuing.
 - **dsp_selection**: "Next" there is "Save & Edit Estimates" (a save), so `gonext.mjs` keeps the original fixed 5 s wait before
   it; no RC shows that page is ready when its cells exist.
 - `gonext.mjs` stops with "Select Parts has no Next button" instead of crashing when the page has none; `apply_plan.py`
-  prints that STOP for the plate and does nothing more on it (the worker then stops the case on the STOP line).
+  prints that STOP for the plate, does nothing more on it and leaves it out of finish.py; gonext also stops with "Next did not
+  reach the estimate page" when Next leaves the page on dsp_selection with no Apply & Submit after twice the old wait. The worker
+  shows "Save & Edit Estimates … did not go through … press 完成 again without changing anything" and writes no done mark, so the
+  next 完成 applies the plan again.
 - disclabourpar polls the Labour tab's `LRPRATE` up to 1500 ms (the old fixed wait); the step 6 read-back catches a rate that was
   not kept. Setting the same rates twice is harmless, which is why step 6 may run this writing script a second time (not a
   precedent for create or upload scripts).

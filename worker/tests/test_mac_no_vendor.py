@@ -120,7 +120,8 @@ def test_create_data_gaps_wait_for_their_document_and_a_jev_outage_is_put_back()
 
     assert mac_phase._spec_stop(SpecError("colour_unknown", ""), case, "A", D()).job_state == "requeue"
     D.attempts = mac_phase.RETRY_TRIES
-    assert mac_phase._spec_stop(SpecError("colour_unknown", ""), case, "A", D()).job_state == "failed"
+    o = mac_phase._spec_stop(SpecError("colour_unknown", ""), case, "A", D())
+    assert o.job_state == "failed" and "photo reader gave no answer" in o.event
 
 
 def test_the_guesses_reach_the_timeline_within_its_rows(tmp_path):

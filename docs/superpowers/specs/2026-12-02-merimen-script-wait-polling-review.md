@@ -30,3 +30,13 @@ Reviewers: egm-design (clean) and egm-codebase-details (one Major), both ran. **
 | gonext's STOP / exit 1 ignored by apply_plan.py: the case went on writing on a page Next never reached | Major | FIX (code) | apply_plan prints the STOP for the plate and returns; the worker stops the case on it |
 | Worst case per save understated; Labour-tab ceiling; second rates run not a precedent; no speed numbers | Nit | FIX (doc) | |
 | WAIT TIMEOUT / VERIFY lines dropped by apply_plan; second-run timeout lines; rates STOP ends the whole batch (worker runs one case per batch) | Nit | Accepted | |
+
+## Round 4
+Reviewers: egm-design (one Major) and egm-codebase-details (one Blocker, one Major), both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| After a gonext STOP apply_plan.py still ran finish.py (writes) on the plate | Blocker | FIX (code) | Stopped plates left out of finish.py |
+| Worker showed the generic "did not fully land" stop and wrote the done mark | Major | FIX (code) | Own sentence first, no done mark (applies again); test |
+| Next that never left dsp_selection passed silently | Major | FIX (code) | STOP after twice the old wait when no Apply & Submit shows |
+| LRPRATE / 4th-dialog silent; no speed numbers | Nit | Accepted | Read-back covers rates |

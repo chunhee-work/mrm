@@ -14,7 +14,14 @@ const waitAS=async(t0,ceil)=>{const left=ceil-(Date.now()-t0);if(left>0)await po
 const next=await page.evaluate(()=>{const t=[...document.querySelectorAll('td[onclick]')].find(e=>/MClk/.test(e.getAttribute('onclick'))&&/^Next/.test(e.textContent.trim()));if(t){t.click();return 1}return 0;});
 if(!next){console.log('STOP: Select Parts has no Next button (page not loaded)');await page.close();await b.close();process.exit(1);}
 let t0=Date.now();
-await pollUntilNavigated(page,prevUrl,{timeout:4000});
+// review 2026-12-05: a Next that never left dsp_selection (slow page, lost click) is said, never passed over: nothing after it
+// may write on the estimate (apply_plan.py stops the plate on this STOP)
+// (a Thatcham "Apply & Submit" drawn on dsp_selection itself is not such a case: the loop below presses it)
+const asNow=async()=>{try{return await page.evaluate(AS_VISIBLE);}catch(e){return false;}};
+if(!(await pollUntilNavigated(page,prevUrl,{timeout:4000}))&&/fuseaction=dsp_selection/.test(page.url())&&!(await asNow())){
+  await page.waitForTimeout(4000);   // one more chance for a slow page, as long as the old wait again
+  if(/fuseaction=dsp_selection/.test(page.url())&&!(await asNow())){console.log('STOP: Next did not reach the estimate page (Save & Edit Estimates did not go through)');await page.close();await b.close();process.exit(1);}
+}
 await waitAS(t0,4000);
 for(let i=0;i<3;i++){
   prevUrl=page.url();
