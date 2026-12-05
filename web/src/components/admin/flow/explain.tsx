@@ -5,16 +5,32 @@ import { STATIONS, STATION_INFO, STATION_LABEL, WHO_LABEL, WHO_SHORT, fmtIdle, j
 
 export const DOT = { run: "bg-[#12a150]", wait: "bg-[#f59e0b]", stop: "bg-[#e5352b]", idle: "bg-hair2", done: "bg-[#12a150]" } as const;
 export const TEXT = { run: "text-[#0b7a3b]", wait: "text-[#a15c00]", stop: "text-[#c22a21]", idle: "text-mute", done: "text-[#0b7a3b]" } as const;
+/** the state of a box as its outline: a coloured edge with a soft glow of the same colour (owner 2026-12-05: the outline, not a dot) */
+export const GLOW = {
+  run: "border-[#12a150] shadow-[0_0_0_1px_#12a150,0_0_18px_-2px_rgb(18_161_80/0.55)]",
+  done: "border-[#12a150] shadow-[0_0_0_1px_#12a150,0_0_18px_-2px_rgb(18_161_80/0.55)]",
+  wait: "border-[#f59e0b] shadow-[0_0_0_1px_#f59e0b,0_0_18px_-2px_rgb(245_158_11/0.6)]",
+  stop: "border-[#e5352b] shadow-[0_0_0_1px_#e5352b,0_0_20px_-1px_rgb(229_53_43/0.6)]",
+  idle: "border-hair shadow-[0_6px_16px_-8px_rgb(0_0_0/0.25)]",
+} as const;
 const TINT = { run: "bg-gotint", wait: "bg-ambertint", stop: "bg-[#fde8e6]", idle: "bg-panel2", done: "bg-gotint" } as const;
 
 function Svg({ children, size = 16 }: { children: ReactNode; size?: number }) {
   return <svg className="shrink-0" width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">{children}</svg>;
 }
+/** The Mac mini is an Apple machine: its mark says so at a glance (owner 2026-12-05). */
+export function AppleMark({ size = 16, className = "" }: { size?: number; className?: string }) {
+  return (
+    <svg className={`shrink-0 ${className}`} width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" />
+    </svg>
+  );
+}
 /** who does the work of a station: a person at the website, the AI, the Mac mini, or a person in Merimen */
 export function WhoIcon({ who, size }: { who: Who; size?: number }) {
   if (who === "user") return <Svg size={size}><circle cx="9" cy="5.75" r="3" /><path d="M3 15.75c0-3.2 2.5-5.25 6-5.25s6 2.05 6 5.25" /></Svg>;
   if (who === "ai") return <Svg size={size}><path d="M9 1.75l1.7 4.55 4.55 1.7-4.55 1.7L9 14.25 7.3 9.7 2.75 8l4.55-1.7z" /><path d="M14.25 12.25v3.5M12.5 14h3.5" /></Svg>;
-  if (who === "worker") return <Svg size={size}><path d="M2.25 6.25h13.5v6.5H2.25z" /><path d="M2.25 10.25h13.5M12.75 8.25h.75" /></Svg>;
+  if (who === "worker") return <AppleMark size={size} />;
   return <Svg size={size}><circle cx="9" cy="5.75" r="3" /><path d="M3 15.75c0-3.2 2.5-5.25 6-5.25" /><path d="M10.75 13.25l2 2 3.5-4" /></Svg>;
 }
 const WHO_CHIP: Record<Who, string> = { user: "bg-[#e8f1ff] text-[#0b4fb3]", ai: "bg-[#f1eaff] text-[#5b2bb5]", worker: "bg-fg text-white", person: "bg-gotint text-[#0b7a3b]" };
@@ -39,9 +55,9 @@ export function StepStrip({ counts, cases, picked, onPick }: { counts: StationCo
         return (
           <li key={id} className="min-w-0">
             <button type="button" onClick={() => onPick(id)} aria-pressed={on}
-              className={`flex h-full w-full flex-col gap-2 rounded-2xl border bg-panel p-3 text-left transition-colors hover:bg-panel2 ${on ? "border-ice ring-2 ring-ice" : "border-hair"}`}>
+              className={`flex h-full w-full flex-col gap-2 rounded-2xl border bg-panel p-3 text-left transition-colors hover:bg-panel2 ${GLOW[light]} ${on ? "outline outline-2 outline-offset-2 outline-ice" : ""}`}>
               <span className="flex flex-wrap items-center gap-2">
-                <span className={`num grid h-6 w-6 shrink-0 place-items-center rounded-full text-[13px] font-bold ${light === "idle" ? "bg-panel2 text-mute" : `${DOT[light]} text-white`} ${light === "stop" ? "animate-pulse" : ""}`}>{i + 1}</span>
+                <span className="num grid h-6 w-6 shrink-0 place-items-center rounded-full bg-panel2 text-[13px] font-bold text-fg">{i + 1}</span>
                 <span className="min-w-0 flex-1 text-[14px] font-semibold leading-tight text-fg">{STATION_LABEL[id].name}</span>
                 <span className="xl:basis-full"><WhoChip who={info.who} /></span>
               </span>

@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { STATIONS, STATION_LABEL, countStations, demoFlow, fmtIdle, lightOf, type FlowCase, type FlowData, type StationId, type WorkerNow } from "@/lib/admin/flow-place";
 import type { Anchor, FlowScene } from "./scene";
-import { CaseRow, DOT, StationDetail, StepStrip, TEXT, WhoIcon } from "./explain";
+import { AppleMark, CaseRow, DOT, GLOW, StationDetail, StepStrip, TEXT, WhoIcon } from "./explain";
 import { STATION_INFO, WHO_SHORT } from "@/lib/admin/flow-place";
 
 const POLL_MS = 5000;
@@ -39,10 +39,10 @@ function MacMini({ w, picked, onPick }: { w: WorkerNow; picked: boolean; onPick:
   const slots = w.slots ?? 0, shownSlots = Math.min(Math.max(slots, w.busy), 24);
   const unknown = w.online && w.cpu === null && w.gpu === null && mem === null;
   return (
-    <section className="rounded-2xl border border-hair bg-panel p-4" aria-label="Mac mini">
+    <section className={`rounded-2xl border bg-panel p-4 ${GLOW[w.online ? "run" : "stop"]}`} aria-label="Mac mini">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <button type="button" onClick={onPick} aria-pressed={picked} className="flex items-center gap-2 text-[15px] font-semibold text-fg hover:underline">
-          <span className={`h-2.5 w-2.5 rounded-full ${w.online ? DOT.run : `${DOT.stop} animate-pulse`}`} aria-hidden="true" />Mac mini
+          <AppleMark size={17} className="-mt-0.5" />Mac mini
         </button>
         <span className="text-[13px] font-medium text-mute">{[w.id ? `"${w.id}"` : null, w.chip, w.cores ? `${w.cores} cores` : null, w.memTotalGb ? `${Math.round(w.memTotalGb)} GB` : null].filter(Boolean).join(" · ") || "the worker"}</span>
         <span className={`ml-auto text-[13px] font-semibold ${w.online ? TEXT.run : TEXT.stop}`}>{w.online ? "Online" : w.seenAgoSec === null ? "Never reported" : `Offline for ${fmtIdle(w.seenAgoSec / 60)}`}</span>
@@ -61,12 +61,8 @@ function MacMini({ w, picked, onPick }: { w: WorkerNow; picked: boolean; onPick:
           </div>
         </div>
       </div>
-      <p className="mt-3 text-[13px] leading-snug text-mute">
-        The Mac mini is our robot: it does steps 3, 5 and 6 by typing into Merimen, like a person would.
-        {w.slots === null ? ` It is working on ${w.busy} ${w.busy === 1 ? "case" : "cases"} right now.` : ` It can work on ${w.slots} cases at the same time, and ${w.busy} ${w.busy === 1 ? "is" : "are"} running right now.`}
-        {w.online ? "" : " It is offline, so cars at those steps cannot move."}
-      </p>
-      {unknown ? <p className="mt-1 text-[13px] font-medium text-mute">CPU, GPU and memory show once the worker on the Mac mini is updated.</p> : null}
+      {w.online ? null : <p className="mt-3 text-[13px] font-medium leading-snug text-[#c22a21]">Offline: cars at steps 3, 5 and 6 cannot move.</p>}
+      {unknown ? <p className="mt-3 text-[13px] font-medium text-mute">CPU, GPU and memory show once the worker on the Mac mini is updated.</p> : null}
     </section>
   );
 }
@@ -190,11 +186,11 @@ export function FlowView({ initial, internal, demoFirst, still }: { initial: Flo
             return (
               <li key={id} className={no3d ? "" : "contents"}>
                 <button type="button" ref={(el) => { tags.current[id] = el; }} onClick={() => setPicked((p) => (p === id ? null : id))} aria-pressed={picked === id}
-                  className={`${no3d ? "w-full" : "absolute left-0 top-0 will-change-transform transition-opacity"} whitespace-nowrap rounded-xl border bg-panel/95 px-2.5 py-1.5 text-left shadow-[0_6px_16px_-8px_rgb(0_0_0/0.25)] transition-colors hover:bg-panel ${picked === id ? "border-ice ring-2 ring-ice" : "border-hair"}`}>
+                  className={`${no3d ? "w-full" : "absolute left-0 top-0 will-change-transform transition-opacity"} whitespace-nowrap rounded-xl border bg-panel/95 px-2.5 py-1.5 text-left transition-colors hover:bg-panel ${GLOW[light]} ${picked === id ? "outline outline-2 outline-offset-2 outline-ice" : ""}`}>
                   <span className="flex items-center gap-1.5 text-[12px] font-semibold leading-tight text-fg sm:text-[13px]">
-                    <span className={`h-2 w-2 shrink-0 rounded-full ${DOT[light]} ${light === "stop" ? "animate-pulse" : ""}`} aria-hidden="true" />{i + 1}. {STATION_LABEL[id].name}
+                    {i + 1}. {STATION_LABEL[id].name}
                   </span>
-                  <span className={`flex items-center gap-1 pl-3.5 text-[11px] font-medium leading-tight sm:text-[12px] ${TEXT[light]}`}><span className="flex items-center gap-1 text-mute"><WhoIcon who={STATION_INFO[id].who} size={11} />{WHO_SHORT[STATION_INFO[id].who]} ·</span>{line}</span>
+                  <span className={`flex items-center gap-1 text-[11px] font-medium leading-tight sm:text-[12px] ${TEXT[light]}`}><span className="flex items-center gap-1 text-mute"><WhoIcon who={STATION_INFO[id].who} size={11} />{WHO_SHORT[STATION_INFO[id].who]} ·</span>{line}</span>
                 </button>
               </li>
             );
@@ -202,11 +198,11 @@ export function FlowView({ initial, internal, demoFirst, still }: { initial: Flo
         </ol>
         {no3d ? null : (
           <button type="button" ref={(el) => { tags.current.worker = el; }} onClick={() => setPicked((p) => (p === "worker" ? null : "worker"))} aria-pressed={picked === "worker"}
-            className={`absolute left-0 top-0 whitespace-nowrap rounded-xl border bg-fg px-2.5 py-1.5 text-left shadow-[0_6px_16px_-8px_rgb(0_0_0/0.35)] will-change-transform ${picked === "worker" ? "border-ice ring-2 ring-ice" : "border-fg"}`}>
+            className={`absolute left-0 top-0 whitespace-nowrap rounded-xl border bg-fg px-2.5 py-1.5 text-left will-change-transform ${GLOW[data.worker.online ? "run" : "stop"]} ${picked === "worker" ? "outline outline-2 outline-offset-2 outline-ice" : ""}`}>
             <span className="flex items-center gap-1.5 text-[12px] font-semibold leading-tight text-white sm:text-[13px]">
-              <span className={`h-2 w-2 shrink-0 rounded-full ${data.worker.online ? DOT.run : `${DOT.stop} animate-pulse`}`} aria-hidden="true" />Mac mini
+              <AppleMark size={13} className="-mt-px" />Mac mini
             </span>
-            <span className={`block pl-3.5 text-[11px] font-medium leading-tight sm:text-[12px] ${data.worker.online ? "text-white/70" : "text-[#ff8f86]"}`}>
+            <span className={`block text-[11px] font-medium leading-tight sm:text-[12px] ${data.worker.online ? "text-white/70" : "text-[#ff8f86]"}`}>
               {data.worker.online ? "does steps 3, 5, 6 · online" : data.worker.seenAgoSec === null ? "never reported" : `offline for ${fmtIdle(data.worker.seenAgoSec / 60)}`}
             </span>
           </button>
