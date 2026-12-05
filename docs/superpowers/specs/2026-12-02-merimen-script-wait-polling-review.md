@@ -252,3 +252,13 @@ Reviewers: egm-design (1 Major, 3 Nits) and egm-codebase-details (3 Majors, 3 Ni
 | FORCE=1 replaces any differing live file | Nit | FIX (doc + fix text) | Same as every worker refresh; fix text says `sync.sh diff` / `collect` first |
 | STOP-text tests picked up the old-copy line | Nit | FIX (code) | The line now starts `OLD COPIES:`, not `STOP:` |
 | Who acts on the worker's old-copy stop | Nit | FIX (code + doc) | It says the rules refresh should have installed them: check sync.sh on the Mac mini, then press 完成 |
+
+## Round 24
+Reviewers: egm-design (1 Major, 1 Nit) and egm-codebase-details (2 Majors, 2 Nits), both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| The refresh delivers only `tools/` and `~/mrm-bot`; mac_run.py and case-stop.ts come by other paths | Major | FIX (doc) | Gate names three paths: rules refresh, worker install + restart, Vercel deploy; same for rollback |
+| Gate can pass on old code (RULES_DIR unset, pull failed) | Major | FIX (doc) | The run counts only when the timeline `Rules: <sha>` shows the merge commit, no "not set" / "pull failed" |
+| Two copies of the old-copy list | Nit | FIX (test + doc) | test_mrm_old_copies checks they match |
+| Old-copy paths in the scripts untested | Nit | FIX (test) | mrm helper and apply_plan exit 3 tested |

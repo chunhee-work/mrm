@@ -164,17 +164,25 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   worker's restart on the Mac mini: its first step is the sandbox run below, before real cases are taken. How the code reaches the worker (`worker/autopilot_worker/rules.py`, review
   round 23): before EVERY Phase A / B job the worker pulls its rules checkout (RULES_DIR, which must be on main) and runs
   `FORCE=1 bash tools/mrm-bot/sync.sh install`, so its Python (apply_plan.py) and the shared `~/mrm-bot` node scripts always come
-  from the same main commit; a sync.sh that fails or skips a script stops the job (`rules_missing`, a `check` stop). So #251 reaches
-  the worker only by merging to main, and the next job after the merge runs it. The order is: (1) through the Mac mini thread,
-  stop the worker (or let it finish its running cases) before the merge; (2) merge #251; (3) start the worker with only the
-  sandbox case queued (its refresh installs #251); (4) when that run passes, take real cases. Rollback = revert #251 on main: the
-  next job's refresh brings the Python and `~/mrm-bot` back together, so no hand install or `.bak` copy is needed. The owner's own
+  from the same main commit; a sync.sh that fails or skips a script stops the job (`rules_missing`, a `check` stop). The refresh
+  only covers `tools/` and `~/mrm-bot`, and only when RULES_DIR is set and the pull works (an unset RULES_DIR or a failed pull
+  keeps the old commit and only notes it). #251 reaches production by three paths (review round 24): the rules refresh
+  (`tools/`, `~/mrm-bot`); the worker's own code (`worker/autopilot_worker/mac_run.py`: the "not confirmed" handling, the hand
+  stop, the old-copy check), loaded once from the worker's install when the process starts; and the website deploy of main
+  (`web/src/lib/case-stop.ts`, the popup kinds). The order is: (1) through the Mac mini thread, stop the worker (or let it
+  finish its running cases) before the merge; (2) merge #251 and confirm the Vercel production deploy of that commit; (3)
+  update the worker's own install to the merge commit and start it with only the sandbox case queued; check that the case
+  timeline's `Rules: <sha>` line shows the merge commit (or later), with no "RULES_DIR not set" and no "pull failed" note, before
+  the run counts; (4) when that run passes, take real cases. Rollback = revert #251 on main, then the same three paths: the
+  next job's refresh brings `tools/` and `~/mrm-bot` back together (checked on the same `Rules:` line), the worker's install is
+  updated to the revert and restarted, and the web deploys the revert; no hand install or `.bak` copy is needed. The owner's own
   runs use the same `~/mrm-bot` (the worker's refresh updates it) with the owner's own checkout: the owner pulls main after the
   merge. Until then the owner's old Python reads the new scripts' output as before (it ignores `STOP:` lines it does not know,
   the old behaviour, no worse). `FORCE=1` replaces any live file in `~/mrm-bot` that differs, as every worker refresh already
   does (rules.py: the rules repo is the one source), so a hand fix in `~/mrm-bot` must be collected into the repo first. A second
   guard (review rounds 22-23): `tools/batch/mrm.py old_select_parts_copies()` names waitready / tickall / gonext copies in
-  `~/mrm-bot` without `PRESS_AS`. The worker checks it before apply_plan.py (`mac_run.old_select_parts_copies`, a `check` stop
+  `~/mrm-bot` without `PRESS_AS`. The worker checks the same list before apply_plan.py (`mac_run.old_select_parts_copies`, a second copy of the list
+  because mac_run cannot import mrm.py, which takes a pid lock; `worker/tests/test_mrm_old_copies.py` checks the two match; a `check` stop
   that tells the operator to check sync.sh on the Mac mini, then press 完成 again); apply_plan.py and add_missing.py check it
   before anything is ticked on the owner's runs and print `OLD COPIES:` with the fix (`sync.sh diff`, then `FORCE=1 … install`)
   and exit 3.
@@ -221,7 +229,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   `disclabourpar.mjs`, `addparts.mjs`; `tools/step2/apply_plan.py` (tickall gate, selstate read-back, gonext gate; on the owner's own runs each of these STOPs
   prints its fix: run apply_plan.py again for the plate, and if it stops again do Select Parts and the estimate by hand, then run finish.py for the plate); `tools/batch/phase_a.py` (step 6 rates
   check); `worker/autopilot_worker/mac_run.py` (the "not confirmed" stop); `web/src/lib/case-stop.ts` (stop popup kinds);
-  `tools/step2/add_missing.py` (STOP contract, old-copy check); `tools/batch/mrm.py` (`old_select_parts_copies`, `OLD_COPIES_FIX`); tests `tools/mrm-bot/waitready.test.mjs` (new), `worker/tests/test_mac_run.py`, `web/src/lib/case-stop.test.ts`;
+  `tools/step2/add_missing.py` (STOP contract, old-copy check); `tools/batch/mrm.py` (`old_select_parts_copies`, `OLD_COPIES_FIX`); tests `tools/mrm-bot/waitready.test.mjs` (new), `worker/tests/test_mac_run.py`, `worker/tests/test_mrm_old_copies.py` (new), `web/src/lib/case-stop.test.ts`;
   `.github/workflows/ci.yml` (runs waitready.test.mjs); `playbook/07-select-parts-and-labour.md` (the STOP / `at` rule for a
   hand run of tickall / gonext, review round 21) and its copies from `scripts/sync-playbook.mjs`: `worker/autopilot_worker/playbook/07-select-parts-and-labour.md`,
   `worker/autopilot_worker/playbook/manifest.json`, `web/src/lib/playbook/generated.ts` (CI checks they match).
@@ -240,7 +248,8 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   - `worker/tests/test_mac_run.py`: every STOP text of gonext.mjs, tickall.mjs and apply_plan.py gives the "press 完成 again"
     stop with no done mark; a re-apply runs apply_plan.py again; the second "not confirmed" for the same names is a hand
     stop with the done mark and removes the mark; a run in between without that STOP (a crash) removes the mark; old
-    copies in `~/mrm-bot` stop before apply_plan.py runs (round 22).
+    copies in `~/mrm-bot` stop before apply_plan.py runs (round 22). `worker/tests/test_mrm_old_copies.py`: `mrm.old_select_parts_copies`
+    names an old copy, its file list equals mac_run's, and apply_plan.py prints `OLD COPIES:` and exits 3 before anything runs.
   - `web/src/lib/case-stop.test.ts`: the "not confirmed" sentence is `hand`, "rates not saved" is `merimen` (Try again).
   - Sandbox run on the Mac mini (Merimen 21499064), before the worker uses the Apply & Submit changes on real cases. It must
     show: a plan whose parts bring up a Thatcham dialog (two dialogs in a row if the catalogue has them), `thatcham 1` and
