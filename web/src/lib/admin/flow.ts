@@ -52,8 +52,9 @@ export async function flowNow(scope: Scope, db: Db = defaultDb, stopsFor: typeof
   const shown = hostOf(host, dbNow);
   const full = online && shown.slots !== null && busy >= shown.slots;
   const stops = await stopsFor(rows.filter((r) => r.status !== "done").map((r) => String(r.id)));
-  // which Merimen jobs the worker has reported done, for the cases that are with it now (the sentences it wrote in the activity)
-  const atWorker = rows.filter((r) => r.status !== "done" && (r.active_job || ["phase_a", "phase_b", "checking"].includes(String(r.status)))).map((r) => String(r.id));
+  // which Merimen jobs the worker has reported done (the sentences it wrote in the activity)
+  // every case that has reached the Merimen steps, also one that stopped or was paused there: its ticks must show what was already done
+  const atWorker = rows.filter((r) => r.active_job || r.paused_job || ["phase_a", "naming", "waiting_user", "phase_b", "checking"].includes(String(r.status))).map((r) => String(r.id));
   const jobs = new Map<string, Set<string>>();
   if (atWorker.length) {
     const ev = rowsOf(await db.execute(sql`SELECT e.case_id, e.message FROM case_events e WHERE e.case_id IN (${sql.join(atWorker.map((i) => sql`${i}`), sql`, `)}) AND e.message ~ ${DONE_LINES} ORDER BY e.id DESC LIMIT 5000`));

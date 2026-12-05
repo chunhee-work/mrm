@@ -101,3 +101,10 @@ test("the API answers 404 and reads nothing without the admin session; with it: 
   await flowReply(new URL("https://x/api/admin/flow?internal=1"), async () => true, load);
   assert.deepEqual(asked, [false, true]);
 });
+
+test("a case that stopped at a Merimen step with no job left keeps the ticks of what was already done", async () => {
+  const stopped = kase({ status: "waiting_user", active_job: null });
+  const stops = (async () => new Map([["c1", { kind: "merimen", step: "phase_a" }]])) as unknown as Parameters<typeof flowNow>[2];
+  const d = await flowNow(scope, fakeDb([[stopped], [{ id: "mac", ago: 3, chrome_ok: true, host: null }], [{ n: 0 }], [], [{ n: 1 }], [{ case_id: "c1", message: "Case created in Merimen" }]]) as never, stops);
+  assert.deepEqual({ station: d.cases[0].station, state: d.cases[0].state, done: d.cases[0].jobsDone }, { station: "create", state: "stop", done: ["created"] });
+});
