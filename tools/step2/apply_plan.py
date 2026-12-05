@@ -29,6 +29,13 @@ def _merge_ext():
             except OSError: pass
             raise
 _merge_ext()
+def nostop(p,line):
+    """review rounds 4-17: a Select Parts save not confirmed. The plate gets nothing more (no estimate steps, no finish.py). The worker
+    shows its own sentence; on the owner's own runs the fix is printed with it."""
+    print(p,line,flush=True); NO_NEXT.add(p)
+    if os.environ.get('MRM_WORKER')!='1':
+        print(f"  {p} -> fix: run apply_plan.py again for {p} (nothing after Select Parts was written, finish.py was skipped); if it stops "
+              "again, tick Select Parts and press its Apply & Submit by hand, then fill the estimate by hand (playbook 07, 08)",flush=True)
 def run(*a,log=None):
     o=safe(*a)   # waits for the user's relogin and retries if Merimen logged out
     if log: open(log,'w').write(o)
@@ -88,7 +95,7 @@ def one(p):
     # STOP like gonext's: gonext (another save) does not run and nothing more is written; selstate reads the ticks back below
     ts=[l.strip() for l in o.splitlines() if l.strip().startswith('STOP')]
     if not ts and not any(l.startswith('at ') for l in o.splitlines()): ts=['STOP: tickall.mjs gave no result (Save not confirmed)']
-    if ts: print(p,ts[0],flush=True); NO_NEXT.add(p); return
+    if ts: nostop(p,ts[0]); return
     so=run('selstate.mjs',c,e,'session_base.txt'); open(f'{H}/state/sel_{p}_mine.json','w').write(so)
     # review round 11: read-back of tickall's Save on a fresh page. Plan boxes were on the page (tickall counted them) but none is
     # ticked now -> that Save did not land (a late or missed Thatcham dialog): STOP before gonext saves an unticked page
@@ -98,13 +105,13 @@ def one(p):
         lost=[k for k,n in zip(('CP','CL','CLR','CM'),tk) if n>0 and not sel.get(k)]
         if not sel.get('btns'): lost=None   # no Next / Save on the page: Select Parts did not load (logout, slow page), round 16
     except Exception: lost=None   # selstate gave nothing readable: not confirmed
-    if lost is None: print(p,"STOP: selstate.mjs gave no result or Select Parts did not load (the ticks after Save could not be read back)",flush=True); NO_NEXT.add(p); return
-    if lost: print(p,f"STOP: Select Parts Save did not keep the ticks ({', '.join(lost)} empty after Save)",flush=True); NO_NEXT.add(p); return
+    if lost is None: nostop(p,"STOP: selstate.mjs gave no result or Select Parts did not load (the ticks after Save could not be read back)"); return
+    if lost: nostop(p,f"STOP: Select Parts Save did not keep the ticks ({', '.join(lost)} empty after Save)"); return
     g=run('gonext.mjs',c,e,'session_base.txt',log=f'{H}/s2/gonext_{p}.log')
     # review 2026-12-05: Next ("Save & Edit Estimates") did not happen -> nothing after it may write on the details page
     gs=[l.strip() for l in g.splitlines() if l.strip().startswith('STOP')]
     if not gs and not any(l.startswith('at ') for l in g.splitlines()): gs=['STOP: gonext.mjs gave no result (Next not confirmed)']
-    if gs: print(p,gs[0],flush=True); NO_NEXT.add(p); return
+    if gs: nostop(p,gs[0]); return
     if P.get('manual') and manual_prices.on():
         # plan #246 A: every manual price is set by code (playbook 08 order), never the agent's; the catalogue rows Merimen priced are
         # on the details page now (copy rows take their twin's price). Stops are printed as "PRICE STOP <plate> ..." and the case goes on.

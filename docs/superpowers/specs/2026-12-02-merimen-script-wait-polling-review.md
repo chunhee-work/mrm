@@ -175,3 +175,13 @@ Reviewers: egm-design (clean, 3 Nits) and egm-codebase-details (clean, 2 Nits), 
 | Read-back blamed the Save for a page that did not load | Nit | FIX (code + doc) | No Next / Save button in selstate's read-back is its own STOP |
 | "Cause repeats" overstated; batch scope lines out of date; 3.0 s for gap 1000 | Nit | FIX (doc) | |
 | Mark clean-up untested | Nit | FIX (test) | Crash in between clears the mark |
+
+## Round 17
+Reviewers: egm-design (2 Major) and egm-codebase-details (clean, 2 Nits), both ran. **Not clean** (the clean count restarts).
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| tickall saw a late Thatcham dialog but stopped instead of pressing it | Major | FIX (code + doc) | Second scan after the 8 s wait presses it the same way (at most 3 presses in all); unsourced "11–13 s" figure removed |
+| Owner's own runs: Select Parts STOP gave no fix and skipped finish.py silently | Major | FIX (code + doc) | apply_plan prints the fix line under each such STOP when not under the worker |
+| "VERIFY" wording for disclabourpar; late-dialog risk not in Risks | Nit | FIX (doc) | |
+| CP "found" vs CL/CLR/CM "clicked"; pollUntil timeout-only test | Nit | Accepted | The Limit sentence covers the effect; the flicker test runs out its timeout |

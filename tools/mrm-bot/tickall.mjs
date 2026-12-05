@@ -19,18 +19,24 @@ const sv=await clk('^Save$');console.log('save',sv);if(!sv)await stop('Select Pa
 // review round 8 (2026-12-05): like gonext.mjs, the pressed Apply & Submit is marked and never pressed again while its save runs
 // (up to 30 s until THAT button is gone or hidden on a loaded page, or a new page loaded); another one is the next press
 let pressed=0;
-for(let i=0;i<3;i++){const u=page.url();const w=await navWatch(page);
-  const a=await page.evaluate((i)=>{const t=[...document.querySelectorAll('input,button,a,td,span')].find(e=>/^Apply & Submit$/.test((e.value||e.textContent||'').trim())&&e.offsetParent!==null&&!e.hasAttribute('data-mrm-pressed'));if(t){t.setAttribute('data-mrm-pressed',String(i));t.click();return 1}return 0},i);
+// presses every unpressed Apply & Submit showing now (marked, waited like a save); called again after the late window below
+const pressAll=async()=>{
+for(let i=0;i<3;i++){if(pressed>=3)break;const u=page.url();const w=await navWatch(page);
+  const a=await page.evaluate((i)=>{const t=[...document.querySelectorAll('input,button,a,td,span')].find(e=>/^Apply & Submit$/.test((e.value||e.textContent||'').trim())&&e.offsetParent!==null&&!e.hasAttribute('data-mrm-pressed'));if(t){t.setAttribute('data-mrm-pressed',String(pressed));t.click();return 1}return 0},pressed);
   console.log('thatcham',a);if(!a){w.off();break;}pressed++;const t0=Date.now();
-  const done=await pollUntil(page,(x)=>{if(document.readyState!=='complete')return false;if(location.href!==x.u)return true;const el=document.querySelector(`[data-mrm-pressed="${x.i}"]`);return !el||el.offsetParent===null;},{timeout:30000,settle:300,arg:{u,i}});
+  const done=await pollUntil(page,(x)=>{if(document.readyState!=='complete')return false;if(location.href!==x.u)return true;const el=document.querySelector(`[data-mrm-pressed="${x.i}"]`);return !el||el.offsetParent===null;},{timeout:30000,settle:300,arg:{u,i:pressed-1}});
   let fin=done;
   // a dialog hidden on click while its form posts: its navigation request must end and the new page load (up to 30 s)
   if(fin)fin=await navSettled(page,w,{timeout:30000});else w.off();
   if(!fin)await stop('Apply & Submit after Save did not finish in 30 s (Thatcham parts may not be saved)');
   await page.waitForTimeout(Math.max(0,6000-(Date.now()-t0)));}
+};
+await pressAll();
 await ok();
 // kept on purpose: this tab is closed next, and a Save still in flight must not be cut off (no RC shows when it has landed)
 console.log('next',0);await page.waitForTimeout(8000);await ok();
+// review round 17: a Thatcham dialog drawn after the first scan (a slow Save) is pressed now, the same way, before the check below
+await pressAll();await ok();
 // review round 13: like gonext's STOP 5, a Thatcham dialog still open after the presses is a STOP
 const asLeft=await page.evaluate(()=>!![...document.querySelectorAll('input,button,a,td,span')].find(e=>/^Apply & Submit$/.test((e.value||e.textContent||'').trim())&&e.offsetParent!==null));
 if(asLeft)await stop(`Apply & Submit still showing after ${pressed} press${pressed===1?'':'es'} (Thatcham parts may not be saved)`);
