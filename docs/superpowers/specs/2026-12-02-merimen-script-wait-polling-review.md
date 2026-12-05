@@ -395,3 +395,17 @@ Reviewers: egm-design (clean, 3 Nits) and egm-codebase-details (clean, 4 Nits), 
 | "field 4" ambiguous | Nit | FIX (doc) | index 4, 0-based |
 | Hand delrow skips sync_session; per-account file name | Nit | FIX (doc) | Run mrm.py first; the account's file + `_<port>` |
 | Constraints cite only mrm.py | Nit | FIX (doc) | mac_run.py for the port, mrm.py for the file |
+
+## Round 35
+Reviewers: egm-design (clean, 3 Nits) and egm-codebase-details (1 Major, 5 Nits), both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Step 8: a press only in gonext is neither pass nor inconclusive; inconclusive loop has no end | Major | FIX (doc) | Pass needs a press in either log (the other path covered by fake-page tests); after 2 inconclusive runs the owner decides |
+| Session file name reads as `session_base.txt_9322.txt` | Nit (x2) | FIX (doc) | `session_base_9322.txt` form, in Constraints and step 4 |
+| Repeated text in Constraints | Nit | FIX (doc) | One mention |
+| FORCE=1 keeps `.bak` | Nit | FIX (doc) | Said |
+| mrm.py path | Nit | FIX (doc) | `$RULES_DIR/tools/batch/mrm.py` |
+| Round range | Nit | FIX (doc) | 6–32 |
+| CP label to row match | Nit | FIX (doc) | Strip as apply_plan `nm`, compare with index 4 |
+| Step 9 "nothing changes" | Nit | FIX (doc) | No row added, no qty raised; finish.py fixes may run |

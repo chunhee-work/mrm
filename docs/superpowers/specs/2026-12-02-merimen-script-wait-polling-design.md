@@ -36,8 +36,8 @@ toward the 3.5-min target that doesn't touch Merimen's actual workflow.
 ## Constraints
 - No staging Merimen account, no test env — only the real sandbox case
   (TEST_CIDS={"21499064"}) and real production Merimen, on the Mac mini, reachable only via the RC session. The
-  owner's Chrome is on 9222; the worker may use its own Chrome port (`MRM_PORT_ACCOUNTS` → `MRM_CDP`, with the account's
-  session file plus `_<port>`: `MRM_PORT_ACCOUNTS` → `MRM_CDP` in worker/autopilot_worker/mac_run.py, the file in tools/batch/mrm.py).
+  owner's Chrome is on 9222; the worker may use its own Chrome port (`MRM_PORT_ACCOUNTS` → `MRM_CDP` in worker/autopilot_worker/mac_run.py; the
+  session file `<file>_<port>.txt`, e.g. `session_base_9322.txt`, in tools/batch/mrm.py).
 - Can't add network-idle waits broadly: the site's AJAX/postback keeps
   background polling alive indefinitely on some pages, so "networkidle"
   would make things slower, not faster, on those.
@@ -165,7 +165,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   (about 1–2 s per Save when the first OK comes early), each Apply & Submit answered in place waits navSettled's 2 s grace, and the selstate read-back (round 11) adds about 6–8 s per case
   (node start, CDP, dsp_selection load, its fixed 5 s): this batch is likely slower per case. The later batches must show a measured gain before they go ahead.
 - **Sandbox gate**: #244 / #250 are on main; no record here shows whether their sandbox run had a Thatcham dialog. The review's
-  changes (rounds 6–31, all of them: scripts, mac_run, mrm.py, add_missing, playbook 07, tests) are in PR #251, so reverting it removes them together. They are not behind an env switch: switched off, the worker would run the old code, which
+  changes (rounds 6–32, every code change of the review: all of them: scripts, mac_run, mrm.py, add_missing, playbook 07, tests) are in PR #251, so reverting it removes them together. They are not behind an env switch: switched off, the worker would run the old code, which
   presses a slow Apply & Submit twice and passes a crash silently, so the new code is the safer default. The gate is the
   worker's restart on the Mac mini: the sandbox job is queued right after it; real jobs already queued may run first, on the new code (runbook step 5). How the code reaches the worker (when to pull: `mac_phase._HostLock`; what a pull does: `rules.refresh`; review rounds
   23, 27, 28): before a Phase A / B job, when no other case's script is running on the host or this process has not tried a
@@ -180,10 +180,10 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   (`tools/`, `~/mrm-bot`); the worker's own code (`worker/autopilot_worker/mac_run.py`: the "not confirmed" handling, the hand
   stop, the old-copy check), loaded once from the worker's install when the process starts; and the website deploy of main
   (`web/src/lib/case-stop.ts`, the popup kinds). The order, and the rollback, are the "Sandbox runbook" below (all of
-  rounds 6–31 are in #251, so a revert removes them together). The owner's own
+  rounds 6–32 are in #251, so a revert removes them together). The owner's own
   runs use the same `~/mrm-bot` (the worker's refresh updates it) with the owner's own checkout: the owner pulls main after the
   merge. Until then the owner's old Python reads the new scripts' output as before (it ignores `STOP:` lines it does not know,
-  the old behaviour, no worse). `FORCE=1` replaces any live file in `~/mrm-bot` that differs, as every worker refresh already
+  the old behaviour, no worse). `FORCE=1` (keeping the replaced file as `<f>.bak` until the next forced replace) replaces any live file in `~/mrm-bot` that differs, as every worker refresh already
   does (rules.py: the rules repo is the one source), so a hand fix in `~/mrm-bot` must be collected into the repo first. A second
   guard (review rounds 22-23): `tools/batch/mrm.py old_select_parts_copies()` names waitready / tickall / gonext copies in
   `~/mrm-bot` without `PRESS_AS`. The worker checks the same list before apply_plan.py (`mac_run.old_select_parts_copies`, a second copy of the list
@@ -270,10 +270,10 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   4. Prepare the case for a first apply: in Merimen 21499064 untick every part, labour N/R and misc box on Select Parts and
      Save (a Thatcham item that Apply & Submit adds back stays ticked; that is fine), and set the estimate's Thatcham and
      manual rows to qty 0 (in `~/mrm-bot`, in the worker's window: `CDP=http://127.0.0.1:<worker port> node delrow.mjs <cid> <ext>
-     <account session file>_<port>.txt "<desc|desc…>"` (mrm.py `ACCOUNTS`), or the account's own file on 9222 if the worker uses the owner's window; the exact
+     <file>_<port>.txt "<desc|desc…>"`, i.e. the mrm.py `ACCOUNTS` file name without `.txt` plus `_<port>.txt`, e.g. `session_base_9322.txt`), or the account's own file on 9222 if the worker uses the owner's window; the exact
      descriptions from index 4 (the full name) of each row in `~/mrm-bot/state/rows_<P>_now.json`, and delrow's printed
      `deleted rows` list must name every row given; first run `MRM_ACCOUNT=<acc> MRM_CDP=http://127.0.0.1:<port> python3
-     tools/batch/mrm.py` so the session file holds the window's newest login; Merimen keeps a qty-0 row). Whether the first apply re-adds
+     $RULES_DIR/tools/batch/mrm.py` so the session file holds the window's newest login; Merimen keeps a qty-0 row). Whether the first apply re-adds
      these manual rows depends on the open question above (a saved row's `PDS<i>` input); either way is recorded, not
      judged; in the
      batch folder delete `plan_done_<P>.txt`, `plan_applied_<P>.txt`, `plan_made_<P>.txt`, `plan_unloaded_<P>.txt` and
@@ -303,10 +303,12 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   8. Inconclusive, not a failure: the plan has no part that draws a Thatcham dialog (no `thatcham 1` in apply_<P>.log (tickall) and none in gonext_<P>.log, with no STOP) or misses
      a kind (CP, CL, CLR, CM empty in the plan). Then prepare again (step 4) with a photo named for a part that draws one on
      this model (playbook 07 names Quarter Panel Outer on PROTON SAGA / PERODUA MYVI, which adds Door Rear) and a misc item,
-     and rerun; no rollback. Pass: `thatcham 1` and `at …` in `~/mrm-bot/s2/apply_<P>.log`; `at dsp_details` and a `thatcham <n>` line per Apply &
-     Submit press in `~/mrm-bot/s2/gonext_<P>.log`; `~/mrm-bot/state/sel_<P>_mine.json` has CP, CL, CLR and CM all
+     and rerun; no rollback. After 2 inconclusive runs in a row the owner decides (a ticked Thatcham item may keep the dialog
+     from showing). Pass: `at …` in `~/mrm-bot/s2/apply_<P>.log`, `at dsp_details` in `~/mrm-bot/s2/gonext_<P>.log`, and at
+     least one Apply & Submit press in either log (`thatcham 1` from tickall, or a `thatcham <n>` line per press from
+     gonext); a press in only one of them passes that script's press path, and the other's is covered by the fake-page tests; `~/mrm-bot/state/sel_<P>_mine.json` has CP, CL, CLR and CM all
      non-empty, with no "did not keep the ticks" line in the case log; in `~/mrm-bot/state/rows_<P>_now.json` every plan CP
-     part (its description from `~/mrm-bot/s2/cat_<P>.json`) has qty above 0, except a part that step 4 left ticked (a
+     part (its catalogue label from `~/mrm-bot/s2/cat_<P>.json` with the leading `NN [..] ` and trailing `(part no)` stripped, as apply_plan.py `nm` does, compared with index 4) has qty above 0, except a part that step 4 left ticked (a
      Thatcham item): it is checked by its Select Parts tick, like the Thatcham items. Thatcham items are checked by the `thatcham
      <n>` lines and by Merimen's Select Parts, not by qty: finish.py sets a Door Rear with no photo and the plan's "delete"
      rows to qty 0 after every apply (its `<P>: door with no photo deleted (Thatcham)` timeline line; the batch logs are
@@ -315,7 +317,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
      Record the number of Door Rear rows (index 4, 0-based, the 5th value: the full name, matching `^Door Rear (LH|RH)\b`) and of manual rows, any
      qty, in `~/mrm-bot/state/rows_<P>_now.json` now (state/ is not purged; Merimen keeps qty-0 rows), for step 10.
   9. Second 完成: re-open (step 4), press 取消完成 then 完成: the timeline says "only the final checks run again" and
-     nothing changes on the estimate.
+     no row is added and no qty raised on the estimate (finish.py's own fixes may run).
   10. Forced re-apply: re-open (step 4), delete only `plan_done_<P>.txt` (the same plan is applied again), press
      取消完成 then 完成: apply_plan.py runs, gonext_<P>.log has a fresh `at` line, and no Thatcham item or part row has
      a doubled qty or a second row with qty above 0 (a second manual row is recorded for the open addparts question, not a
