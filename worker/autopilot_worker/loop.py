@@ -813,6 +813,28 @@ def _auto_tick(cfg, repo, rows, *, auto_launch, now, step_tabs, mail, busy_orgs=
     return tick
 
 
+KEEP_BUDGET = 10.0  # seconds of keepalive per tick, all Chromes together (plan #254 r41: slow Chromes must not stall the heartbeat)
+KEEP_LAST: dict[int, float] = {}  # port -> wall time its keepalive last ran
+
+
+def _keep_within_budget(ports, keep, clock=time.monotonic) -> list[int]:
+    """Runs the keepalive for each port, the one kept longest ago first, until KEEP_BUDGET seconds are spent; the rest wait for the
+    next tick (the session timeout is many minutes, so one skipped tick costs nothing). Returns the ports kept. Each keep is itself
+    time-limited, so a tick spends at most KEEP_BUDGET plus one keep's limit here, however many Chromes are slow."""
+    done: list[int] = []
+    start = clock()
+    for port in sorted(dict.fromkeys(ports), key=lambda p: KEEP_LAST.get(p, float("-inf"))):
+        if clock() - start >= KEEP_BUDGET:
+            print(f"keepalive: budget spent, {len(ports) - len(done)} left for the next tick", file=sys.stderr, flush=True)
+            break
+        try:
+            keep(port)
+        finally:
+            KEEP_LAST[port] = clock()
+        done.append(port)
+    return done
+
+
 def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _port: None, now=time.monotonic, running=chrome_running, relogin=None, busy_orgs=None, auto_launch=None, step_tabs=None, auto_mail=None) -> None:
     """relogin(org, port) -> outcome word: MERIMEN_RELOGIN. At most ONE real try per tick, only when that org's Chrome answers, no
     tab of it is logged in, and its gate (settings + consent) is "ready". Whether the saved login is ok and not blocked is checked
@@ -823,6 +845,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
 
     want_relogin: list[tuple[str, int]] = []
     seen_live: set[str] = set()  # orgs found logged in this pass
+    to_keep: list[int] = []  # ports whose logged-in Chrome gets the keepalive this pass
     if getattr(cfg, "slots", 1) <= 1:
         forget_holders(cfg)
     if cfg.ext_connect:
@@ -914,7 +937,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
             # the keep-alive script clicks "Continue session" in the first Merimen tab it finds; with slots that can be a running
             # job's step tab, so it waits while the org has a Merimen step running (that step keeps the session in use anyway)
             if not (getattr(cfg, "slots", 1) > 1 and busy_orgs and org in set(busy_orgs())):
-                keep(port)
+                to_keep.append(port)  # run after this loop, within the tick's keepalive budget (plan #254 r41)
             if relogin and row.get("status") != "connected" and not held(org, now):
                 # ends an open put-back streak, however Chrome was fixed. Not while held: a stale tab that counts as connected then
                 # must not end a failed re-login streak (that would book more password tries)
@@ -934,6 +957,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
 
                 reason = detail_for(org) or reason
         repo.set_session(org, status=status, wanted="start", account=account, port=port, detail=reason)
+    _keep_within_budget(to_keep, keep)
     # a wait ends when its org was seen logged in this pass, or has no Merimen step running any more: a later logout starts a new
     # 10-minute wait. An org this pass did not reach (its Chrome did not answer in time, its gate was not ready for a moment, a read
     # failed) keeps its wait, so a busy Chrome that misses one answer never pushes the re-login back again (egm r12)

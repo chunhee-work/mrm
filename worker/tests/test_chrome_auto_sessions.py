@@ -352,3 +352,24 @@ def test_a_chrome_host_mail_goes_only_to_the_host_address(monkeypatch):
     monkeypatch.setenv("WORKER_ALERT_EMAIL", "ops@example.invalid")
     loop._chrome_mail(None, object(), "o1", "scripts")
     assert sent == ["ops@example.invalid"]
+
+
+def test_keepalives_stay_within_the_tick_budget_and_take_turns(monkeypatch):
+    """Plan #254 C (round 41): slow Chromes must not stall the tick past the website's 90 s heartbeat. The keepalives of one tick
+    stop once KEEP_BUDGET is spent, and the ports left over go first on the next tick."""
+    from autopilot_worker import loop
+
+    monkeypatch.setattr(loop, "KEEP_LAST", {})
+    t = {"now": 0.0}
+    ran = []
+
+    def slow_keep(port):
+        ran.append(port)
+        t["now"] += 6.0  # each keepalive takes 6 s
+
+    clock = lambda: t["now"]  # noqa: E731
+    first = loop._keep_within_budget([9322, 9400, 9401], slow_keep, clock=clock)
+    assert first == [9322, 9400]  # 12 s spent: the third waits
+    second = loop._keep_within_budget([9322, 9400, 9401], slow_keep, clock=clock)
+    assert second[0] == 9401  # the port left over goes first next tick
+    assert loop._keep_within_budget([], slow_keep, clock=clock) == []

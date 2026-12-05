@@ -1073,7 +1073,7 @@ def main() -> None:
             subprocess.run(
                 ["node", script, "continue"],
                 env={**os.environ, "CDP_PORT": str(port)},
-                timeout=20, capture_output=True, text=True,
+                timeout=10, capture_output=True, text=True,
             )
         except subprocess.TimeoutExpired:  # a slow tab: try again next tick, never stop the tick (claims and the lease reclaim follow)
             print("keepalive: timeout", file=sys.stderr, flush=True)
