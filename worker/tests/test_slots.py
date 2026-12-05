@@ -2484,7 +2484,8 @@ def test_the_same_car_in_another_org_waits_for_the_earlier_case():
     assert claimed(held)[0] == [None]
     assert claimed(["UPDATE cases SET status = 'failed' WHERE id = 'c1'",
                     "INSERT INTO jobs (case_id, step, state) VALUES ('c3', 'phase_a', 'queued')"])[0] == ["c3"]
-    # a job paused before it ran (a refused login) does not count as a start, nor a Phase A stopped before any script (pending_doc)
+    # a job paused by a refused login gives its try back (attempts 0, see test_store_sql) and so is not a start, nor a Phase A stopped
+    # before any script (pending_doc)
     paused = ["INSERT INTO jobs (case_id, step, state, attempts, created_at) VALUES ('c1', 'phase_a', 'paused', 0, now() - interval '1 day')",
               "INSERT INTO jobs (case_id, step, state) VALUES ('c3', 'phase_a', 'queued')",
               "DELETE FROM merimen_credentials WHERE org_id = 'o1'"]

@@ -468,6 +468,14 @@ class PgRepo:
                 "UPDATE jobs SET state = 'queued', locked_by = NULL, locked_at = NULL, not_before = now() + (%s || ' seconds')::interval WHERE id = %s AND state = 'running'",
                 (str(backoff_seconds(attempts)), job["id"]),
             ))
+        elif state == "paused" and outcome.invalidate:
+            # the saved login was refused before any script ran: the try is given back, so the case has not started (plan #254 F:
+            # a refused login never holds a car)
+            st.append((
+                "UPDATE jobs SET state = 'paused', locked_by = NULL, locked_at = NULL, attempts = GREATEST(attempts - 1, 0) "
+                "WHERE id = %s AND state = 'running'",
+                (job["id"],),
+            ))
         else:
             st.append((
                 "UPDATE jobs SET state = %s, locked_by = NULL, locked_at = NULL WHERE id = %s AND state = 'running'",
