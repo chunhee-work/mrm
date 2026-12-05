@@ -75,6 +75,24 @@ def _live() -> list[int]:
     return [p for p in (_load(_live_file(), []) or []) if isinstance(p, int) and _alive(p)]
 
 
+def stop(batch: str, plate: str) -> bool:
+    """End this case's head-start planner if it still runs (its process group: the agent and its tools), so a late plan never lands
+    after Phase B stopped waiting for it, or in the next case of the plate (egm-mac r4). True when one was ended."""
+    import signal
+
+    pid = (_load(_p(batch, "pid", plate), {}) or {}).get("pid")
+    if not pid or not _alive(int(pid)):
+        return False
+    try:
+        os.killpg(int(pid), signal.SIGKILL)  # started with start_new_session: its pid is its group
+    except OSError:
+        try:
+            os.kill(int(pid), signal.SIGKILL)
+        except OSError:
+            return False
+    return True
+
+
 def start(batch: str, plate: str, *, popen=subprocess.Popen) -> bool:
     """Start the head-start planner for this case once (True when started). Needs Phase A's final names and catalogue."""
     if not enabled() or not os.path.exists(os.path.join(batch, "report", f"final_{plate}.json")):
@@ -82,6 +100,7 @@ def start(batch: str, plate: str, *, popen=subprocess.Popen) -> bool:
     import fcntl
 
     # one host-wide lock around read-check-write of the live file: two slots ending Phase A together must not both see 1 running
+    os.makedirs(os.path.dirname(_live_file()), mode=0o700, exist_ok=True)
     with open(_live_file() + ".lock", "a+") as lk:
         fcntl.flock(lk, fcntl.LOCK_EX)
         return _start(batch, plate, popen)
@@ -174,6 +193,8 @@ def plan(batch: str, plate: str, phase_b_out: str = "", *, test: bool = False, r
     if not done.get("ok") and agent._BILLING.search(str(done.get("note") or "")):
         agent.BILLING_SEEN[0] = time.time()  # the head start ran in its own process: its out-of-credit answer is raised here
     if not done.get("ok") or not os.path.exists(_p(batch, "plan", plate)):
+        if not done:
+            stop(batch, plate)  # not waited for any longer: it must not write its plan later (egm-mac r4)
         return full("head start " + ("failed: " + str(done.get("note"))[:120] if done else "did not finish"))
     # the head start runs outside the host lock: a pull for another job may have moved the rules while it planned
     then, cur = str(meta.get("rules") or ""), rules.sha()

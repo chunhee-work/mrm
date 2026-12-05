@@ -1005,29 +1005,72 @@ def _kept_photo(case: dict, d: dict):
 CURRENT_JOB: list = [None]
 
 
-def _plate_wait(repo, job: dict) -> str | None:
-    """The plate when another open case of it goes first (store.plate_ahead); only for the Mac scripts' Phase A / B, whose files in
-    ~/mrm-bot are keyed by plate. A failed look never holds the case back (the old behaviour)."""
+WAIT_PLATE = ("Waiting: another case of plate {p} is still open in this account's work. This case starts by itself once that "
+              "case is finished. To start it sooner, finish that case (press 完成 or fix what stopped it)")
+
+
+def _plate_lock(plate: str):
+    """A host lock per plate, held for the whole Phase job (the worker's slots and processes on the host share it): two Phase jobs
+    of one plate never run at once, whatever the database order says (egm-mac r4). None when another job of the plate holds it."""
+    import fcntl
+    import hashlib
+    import tempfile
+
+    d = os.environ.get("WORKER_LOCK_DIR") or tempfile.gettempdir()
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    key = hashlib.sha1(plate.encode()).hexdigest()[:16]  # no plate in a file name on the host
+    f = open(os.path.join(d, f"mrm-plate-{os.getuid()}-{key}.lock"), "a+")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return None
+    return f
+
+
+def _plate_wait(repo, job: dict, case: dict | None = None):
+    """(plate, lock) for a Mac-scripts Phase A / B job (their files in ~/mrm-bot are keyed by plate). plate set = this job waits: another
+    job of the plate runs on this host now, or another open case of it goes first (store.plate_ahead). A failed look waits too
+    (fails closed: never two cases of one plate at once). lock = the held plate lock, to release when the job ends."""
     from . import mac_phase
 
-    if job.get("step") not in PHASE_STEPS or not mac_phase.enabled() or not hasattr(repo, "plate_ahead"):
-        return None
+    if job.get("step") not in PHASE_STEPS or not mac_phase.enabled():
+        return None, None
+    plate = str((case or {}).get("plate") or "").upper().replace(" ", "")
+    if not plate:
+        return None, None
+    lock = _plate_lock(plate)
+    if lock is None:
+        return plate, None
     try:
-        return repo.plate_ahead(job["id"], job["case_id"])
+        ahead = repo.plate_ahead(job["id"], job["case_id"]) if hasattr(repo, "plate_ahead") else None
     except Exception:  # noqa: BLE001
-        return None
+        ahead = plate
+    if ahead:
+        lock.close()
+        return plate, None
+    return None, lock
 
 
-def run_job(cfg: Config, repo: PgRepo, job: dict, *, inspect, namer, driver: Driver, download, page_for=None, put_blob=None, side_check=None, now=time.monotonic, forget_files=None, relogin_ready: bool = False) -> str:
+def run_job(cfg: Config, repo: PgRepo, job: dict, **kw) -> str:
+    """One claimed job (below). A Phase job of a plate that is busy is put back first, not counted as a try (owner 2026-12-05)."""
+    case = repo.load(job["case_id"])
+    plate, lock = _plate_wait(repo, job, case if isinstance(case, dict) else None)
+    if plate:
+        repo.apply(job, Outcome("requeue", error=PLATE_BUSY, event=WAIT_PLATE.format(p=plate)))
+        return job["step"]
+    try:
+        return _run_job(cfg, repo, job, case=case, **kw)
+    finally:
+        if lock is not None:
+            lock.close()
+
+
+def _run_job(cfg: Config, repo: PgRepo, job: dict, *, case, inspect, namer, driver: Driver, download, page_for=None, put_blob=None, side_check=None, now=time.monotonic, forget_files=None, relogin_ready: bool = False) -> str:
     """Run one claimed job to its end and write its outcome. With WORKER_SLOTS > 1 this runs in the job's own thread, with its own
     driver copy and Playwright connection (pool.py; no Playwright object crosses threads) and the one shared repo; the module state it shares with the main thread is changed under SESSION_LOCK."""
     relogin = True if relogin_ready else None
     _at("job")
-    case = repo.load(job["case_id"])
-    if (plate := _plate_wait(repo, job)):  # owner 2026-12-05: a second case of the plate waits until the first is finished
-        repo.apply(job, Outcome("requeue", error=PLATE_BUSY, event=(
-            f"Waiting: another case of plate {plate} is still open. This case starts by itself once that case is finished")))
-        return job["step"]
     if isinstance(case, dict) and job["step"] in PHASE_STEPS and hasattr(repo, "was_put_back"):
         # asked whatever the re-login state (also while the org is held or re-login is off): this only makes the checks stricter
         try:  # put back after a logout, or simply not the first run of this job (a worker killed half way, e.g. by a restart, leaves

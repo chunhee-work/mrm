@@ -21,17 +21,16 @@ def test_the_case_that_goes_first_is_never_held_and_the_other_waits():
             "INSERT INTO cases (id, org_id, plate, status, merimen_caseid, created_at) VALUES "
             # a and b: one plate (spaces and case differ); a has its Merimen case, b was uploaded earlier but has none yet
             "('a','o1','ABC 123','waiting_user','M1', now()), ('b','o2','abc123','phase_a', NULL, now() - interval '1 hour'),"
-            # c, d: one plate, neither in Merimen; d runs now, c was uploaded first and is untouched
+            # c, d: one plate, neither in Merimen yet: neither holds the other here (running jobs: the host plate lock)
             "('c','o1','XYZ1','phase_a', NULL, now() - interval '2 hours'), ('d','o1','XYZ1','phase_a', NULL, now()),"
-            # e: done, f: same plate as e, goes freely
-            "('e','o1','Q1','done','M9', now() - interval '1 day'), ('f','o1','Q1','phase_a', NULL, now())",
-            # d's job was taken first, c's a minute later (both running now); a's and b's, e's and f's jobs just taken
-            "INSERT INTO jobs (id, case_id, step, state, locked_at) VALUES (4,'d','phase_a','running', now() - interval '1 minute'),"
-            " (3,'c','phase_a','running', now()), (1,'a','phase_b','running', now()), (2,'b','phase_a','running', now() + interval '1 second'),"
-            " (5,'e','checks','queued', NULL), (6,'f','phase_a','running', now())"]
-    r = run([_ahead("a", 1), _ahead("b", 2), _ahead("c", 3), _ahead("d", 4), _ahead("f", 6)], seed=seed)
-    # b waits for a (a's job taken just before b's), c waits for d (taken first), d goes on, a goes on, f is free
-    assert r == [[], [["abc123"]], [["XYZ1"]], [], []]
+            # e: done, f: same plate as e, goes freely; g, h: empty plates never match
+            "('e','o1','Q1','done','M9', now() - interval '1 day'), ('f','o1','Q1','phase_a', NULL, now()),"
+            "('g','o1','','waiting_user','M7', now() - interval '1 day'), ('h','o1','','phase_a', NULL, now())",
+            "INSERT INTO jobs (id, case_id, step, state, locked_at) VALUES (1,'a','phase_b','running', now()),"
+            " (2,'b','phase_a','running', now()), (3,'c','phase_a','running', now()), (4,'d','phase_a','running', now()),"
+            " (6,'f','phase_a','running', now()), (8,'h','phase_a','running', now())"]
+    r = run([_ahead("a", 1), _ahead("b", 2), _ahead("c", 3), _ahead("d", 4), _ahead("f", 6), _ahead("h", 8)], seed=seed)
+    assert r == [[], [["abc123"]], [], [], [], []]
 
 
 @needs_pg
@@ -90,44 +89,60 @@ def test_the_wait_line_is_written_once_however_often_the_job_comes_back():
     assert run(steps, seed=seed)[-1] == [[1]]
 
 
-def test_run_job_waits_without_opening_anything_when_another_case_of_the_plate_goes_first(monkeypatch):
-    monkeypatch.setenv("WORKER_MAC_SCRIPTS", "on")
+class _Repo:
+    def __init__(self, ahead=None, boom=False):
+        self.ahead, self.boom, self.applied = ahead, boom, []
 
-    class Repo:
-        applied = []
+    def load(self, cid):
+        return {"id": cid, "plate": "ABC 1"}
 
-        def load(self, cid):
-            return {"id": cid, "plate": "ABC1"}
-
-        def plate_ahead(self, jid, cid):
-            return "ABC1"
-
-        def apply(self, job, outcome):
-            self.applied.append(outcome)
-
-    repo = Repo()
-    step = loop.run_job(None, repo, {"id": 1, "case_id": "c2", "step": "phase_a", "org_id": "o1", "attempts": 1},
-                        inspect=None, namer=None, driver=None, download=None)
-    assert step == "phase_a" and repo.applied[0].error == PLATE_BUSY and "ABC1" in repo.applied[0].event
-    assert "Claude" not in repo.applied[0].event
-
-
-def test_no_wait_off_the_mac_path_or_for_other_steps(monkeypatch):
-    class Repo:
-        def plate_ahead(self, jid, cid):
-            return "ABC1"
-
-    monkeypatch.setenv("WORKER_MAC_SCRIPTS", "off")
-    assert loop._plate_wait(Repo(), {"id": 1, "step": "phase_a", "case_id": "c"}) is None
-    monkeypatch.setenv("WORKER_MAC_SCRIPTS", "on")
-    assert loop._plate_wait(Repo(), {"id": 1, "step": "checks", "case_id": "c"}) is None
-    assert loop._plate_wait(Repo(), {"id": 1, "step": "phase_b", "case_id": "c"}) == "ABC1"
-
-    class Broken:
-        def plate_ahead(self, jid, cid):
+    def plate_ahead(self, jid, cid):
+        if self.boom:
             raise RuntimeError("db down")
+        return self.ahead
 
-    assert loop._plate_wait(Broken(), {"id": 1, "step": "phase_a", "case_id": "c"}) is None
+    def apply(self, job, outcome):
+        self.applied.append(outcome)
+
+
+JOBA = {"id": 1, "case_id": "c2", "step": "phase_a", "org_id": "o1", "attempts": 1}
+
+
+def test_run_job_waits_without_opening_anything_when_another_case_of_the_plate_goes_first(monkeypatch, tmp_path):
+    monkeypatch.setenv("WORKER_MAC_SCRIPTS", "on")
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path))
+    repo = _Repo(ahead="ABC1")
+    assert loop.run_job(None, repo, JOBA, inspect=None, namer=None, driver=None, download=None) == "phase_a"
+    o = repo.applied[0]
+    assert o.error == PLATE_BUSY and "ABC1" in o.event and "完成" in o.event and "Claude" not in o.event
+
+
+def test_two_jobs_of_one_plate_never_run_at_once_on_the_host(monkeypatch, tmp_path):
+    """egm-mac r4: the database order alone could let both go (a lease renewal moves locked_at); the host plate lock cannot."""
+    monkeypatch.setenv("WORKER_MAC_SCRIPTS", "on")
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path))
+    plate, held = loop._plate_wait(_Repo(), JOBA, {"plate": "ABC 1"})
+    assert plate is None and held is not None
+    assert loop._plate_wait(_Repo(), {**JOBA, "id": 2, "case_id": "c3"}, {"plate": "abc1"}) == ("ABC1", None)
+    assert loop._plate_wait(_Repo(), {**JOBA, "id": 3, "case_id": "c4"}, {"plate": "OTHER9"})[0] is None
+    held.close()  # the first job ended: the plate is free again
+    plate, again = loop._plate_wait(_Repo(), {**JOBA, "id": 2, "case_id": "c3"}, {"plate": "abc1"})
+    assert plate is None and again is not None
+    again.close()
+
+
+def test_the_wait_fails_closed_and_is_only_for_mac_phase_jobs(monkeypatch, tmp_path):
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path))
+    monkeypatch.setenv("WORKER_MAC_SCRIPTS", "off")
+    assert loop._plate_wait(_Repo(ahead="X"), JOBA, {"plate": "X"}) == (None, None)
+    monkeypatch.setenv("WORKER_MAC_SCRIPTS", "on")
+    assert loop._plate_wait(_Repo(ahead="X"), {**JOBA, "step": "checks"}, {"plate": "X"}) == (None, None)
+    assert loop._plate_wait(_Repo(boom=True), JOBA, {"plate": "X"}) == ("X", None)  # a failed look waits
+    assert loop._plate_wait(_Repo(ahead="X"), JOBA, {"plate": ""}) == (None, None)
+    # a wait releases the lock at once: the case that goes first can take it
+    plate, lock = loop._plate_wait(_Repo(), {**JOBA, "id": 9}, {"plate": "X"})
+    assert plate is None and lock is not None
+    lock.close()
 
 
 def test_a_finished_case_leaves_the_mac_at_once(tmp_path, monkeypatch):
@@ -144,11 +159,15 @@ def test_a_finished_case_leaves_the_mac_at_once(tmp_path, monkeypatch):
     (home / "s2").mkdir()
     (home / "s2" / "cat_ABC1.json").write_text("{}")
     (home / "worker_batches" / "case2").mkdir()
-    gone = mac_phase.purge({"id": "case1"}, env)
-    assert len(gone) == 4 and not b.exists()
+    (b / "ids.txt").write_text("ABC1 22549278\n")
+    (b / "create_submitted_ABC1").write_text("{}")
+    gone = mac_phase.purge({"id": "case1", "plate": "ABC1"}, env)
+    assert len(gone) == 5
+    # only the duplicate guard's marks stay (plate + Merimen case id): the same claim uploaded again still stops as a duplicate
+    assert sorted(os.listdir(b)) == ["create_submitted_ABC1", "ids.txt"]
     assert not any((home / f"{x}_case1.json").exists() for x in ("cases", "report", "uploads"))
     assert (home / "s2" / "cat_ABC1.json").exists() and (home / "worker_batches" / "case2").exists()
-    assert mac_phase.purge({"id": "case1"}, env) == []  # twice is fine
+    assert mac_phase.purge({"id": "case1", "plate": "ABC1"}, env) == []  # twice is fine
     assert mac_phase.purge({"id": ".."}, env) == [] and mac_phase.purge({"id": ""}, env) == []
     assert (home / "worker_batches").exists()
 
@@ -164,3 +183,25 @@ def test_the_checks_job_purges_before_it_marks_the_case_done(monkeypatch):
     pipeline.handle_job({"step": "checks"}, {"id": "c8"}, [], gate="ready", session="connected", photo_worker=False, writes=True,
                         namer=None, driver=None)
     assert seen == ["c9"]
+
+
+def test_purge_ends_a_head_start_that_still_runs(tmp_path, monkeypatch):
+    import json
+    import subprocess
+    import sys
+
+    from autopilot_worker import mac_headstart
+
+    home = tmp_path / "mrm-bot"
+    monkeypatch.setattr(mac_plan, "MRM_BOT", str(home))
+    b = home / "worker_batches" / "case1"
+    b.mkdir(parents=True)
+    kid = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
+    try:
+        (b / "headstart_pid_ABC1.json").write_text(json.dumps({"pid": kid.pid}))
+        mac_phase.purge({"id": "case1", "plate": "ABC1"}, {"WORKER_BATCH_ROOT": str(home / "worker_batches")})
+        assert kid.wait(timeout=5) != 0
+        assert not mac_headstart.stop(str(b), "ABC1")
+    finally:
+        kid.kill()
+        kid.wait()

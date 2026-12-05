@@ -161,6 +161,8 @@ def test_at_most_two_head_starts_run_at_once(tmp_path, monkeypatch):
     import subprocess
     import sys
 
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))  # never the host's real live file
+
     kids = [subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"]) for _ in range(2)]
     try:
         it = iter(kids)
@@ -225,3 +227,28 @@ def test_two_slots_ending_phase_a_together_do_not_both_take_the_last_place(tmp_p
         for k in kids:
             k.kill()
             k.wait()
+
+
+def test_a_head_start_not_waited_for_any_longer_is_ended(tmp_path, monkeypatch):
+    """egm-mac r4: Phase B plans in full after its wait; the head start must not write its plan later (or into the next case)."""
+    import subprocess
+    import sys
+
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))
+    b, _ = _case(tmp_path, monkeypatch)
+    kid = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
+    try:
+        assert hs.start(b, "ABC1", popen=lambda *a, **k: kid)
+
+        class R:
+            returncode, stdout, stderr = 0, "full", ""
+
+        def run(cmd, **k):
+            _w(mac_plan.plan_path("ABC1"), {"CP": []})
+            return R()
+        ok, note = hs.plan(b, "ABC1", runner=run, wait=0)
+        assert ok and "did not finish" in note
+        assert kid.wait(timeout=5) != 0
+    finally:
+        kid.kill()
+        kid.wait()

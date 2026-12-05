@@ -58,3 +58,21 @@ Reviewers: egm-design and egm-codebase-details, both ran. Not clean (2 Blockers 
 | Out-of-date code comments (`_stagger`, 10-min wait) | Nit | FIX | Comments corrected |
 
 Owner decisions applied in this round (2026-12-05): Q1 keep safety stops; Q3 delete a case's files at once when done (`mac_phase.purge`); Q4 second case of a plate waits (`store.plate_ahead`).
+
+## Round 4
+
+Reviewers: egm-design and egm-codebase-details, both ran. Not clean (Blockers).
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Same-plate order used `locked_at`, which the lease renewal rewrites: two cases could both run | Blocker | FIX (code) | Host file lock per plate held for the whole Phase job (`loop._plate_lock`); the database order now only covers cases between steps; test |
+| Wait failed open on a DB error | Major | FIX (code) | Fails closed (waits); test |
+| `purge` removed the duplicate guard's marks: a re-uploaded claim would get a second Merimen case | Blocker | FIX (code) | `ids.txt` and create marks kept; test |
+| Head start outlives Phase B's wait / the purge, can write into the next case of the plate | Major | FIX (code) | `mac_headstart.stop` on wait timeout and in `purge`; tests; lock dir created (found by the new test) |
+| Logout / held-org behaviour described wrongly | Major | FIX (doc) | Stops section matches the code; open question 7 reworded |
+| Purge leaves transcripts / shared plate files / deleted cases | Major | FIX (doc) | Listed as known gaps for the next PR |
+| Wait has no end and no fix text | Major | FIX | Line names how to free it; risk added |
+| Empty plates matched each other | Nit | FIX (code) | Empty plate never waits |
+| Head-start test used the host's real live file | Nit | FIX | Test sets `WORKER_LOCK_DIR` |
+| Flow numbering, create naming, lock bound, alternatives row | Nit | FIX (doc) | |
+| Reused pid after a reboot counts as a head start | Nit | Accepted risk | Small effect (one fewer head start until it ends) |

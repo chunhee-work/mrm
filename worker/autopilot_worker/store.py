@@ -20,19 +20,15 @@ LOST_WINDOW = "6 hours"
 
 PLATE_AHEAD_SQL = """
 SELECT me.plate FROM cases me
-JOIN jobs mj ON mj.id = %s AND mj.case_id = me.id
+JOIN jobs mj ON mj.id = %s AND mj.case_id = me.id  -- this job (kept so a job of another case never answers)
 JOIN cases o ON o.id <> me.id AND upper(replace(o.plate, ' ', '')) = upper(replace(me.plate, ' ', ''))
 WHERE me.id = %s
   AND o.deleted_at IS NULL AND o.status NOT IN ('done', 'failed')
-  AND (
-    -- a Phase job of the other case runs now and was taken before this one: it goes on, this one waits
-    EXISTS (SELECT 1 FROM jobs oj WHERE oj.case_id = o.id AND oj.state = 'running' AND oj.step IN ('phase_a', 'phase_b')
-              AND (coalesce(oj.locked_at, now()), oj.id) < (coalesce(mj.locked_at, now()), mj.id))
-    -- between its steps (waiting for 完成, stopped): the one with a Merimen case goes first, then the one uploaded first
-    OR (o.merimen_caseid IS NOT NULL
-        AND NOT EXISTS (SELECT 1 FROM jobs oj WHERE oj.case_id = o.id AND oj.state = 'running' AND oj.step IN ('phase_a', 'phase_b'))
-        AND (o.merimen_caseid IS NULL, o.created_at, o.id) < (me.merimen_caseid IS NULL, me.created_at, me.id))
-  )
+  AND btrim(coalesce(me.plate, '')) <> ''
+  -- (two Phase jobs of the plate running at once are kept apart by the host's plate lock, loop._plate_lock, not here)
+  -- between its steps (waiting for 完成, stopped): the one with a Merimen case goes first, then the one uploaded first
+  AND o.merimen_caseid IS NOT NULL
+  AND (o.merimen_caseid IS NULL, o.created_at, o.id) < (me.merimen_caseid IS NULL, me.created_at, me.id)
 LIMIT 1
 """
 PLATE_BUSY = "plate_busy"

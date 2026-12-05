@@ -11,6 +11,8 @@ person with that line. Everything the scripts print for the case goes on its tim
 from __future__ import annotations
 
 import json
+import re
+import sys
 import os
 import subprocess
 import threading
@@ -33,29 +35,54 @@ def root(env=None) -> str:
     return e.get("WORKER_BATCH_ROOT") or os.path.join(mac_plan.MRM_BOT, "worker_batches")
 
 
+KEEP_AFTER_DONE = re.compile(r"^(ids\.txt|create_submitted_.+|create_next_.+)$")  # plate + Merimen case id only: the duplicate guard
+
+
 def purge(case: dict, env=None) -> list[str]:
     """Owner 2026-12-05: once a case is finished its customer files leave the Mac mini at once: the case's batch folder (PDFs,
-    photos, up/ copies, data/<PLATE>.json, logs, head-start files) and ~/mrm-bot/{cases,report,uploads}_<case id>.json. Plate-keyed
-    Step 2 files in ~/mrm-bot/s2 stay: they hold part names and prices, the owner's own runs share them, and a later case of the
-    plate rewrites them. Returns what was removed; a file that will not go is left for the next finished case (never an error)."""
+    photos, up/ copies, data/<PLATE>.json, logs, head-start files) and ~/mrm-bot/{cases,report,uploads}_<case id>.json. Kept: the
+    folder's ids.txt and create_submitted_/create_next_ marks (plate and Merimen case id, no customer details), which phase_a.py's
+    duplicate guard reads so the same claim uploaded again stops as a duplicate instead of making a second Merimen case; and the
+    plate-keyed files in ~/mrm-bot (s2/, photoplan.json, extmap_b4.json, state/) shared with the owner's own runs and rewritten by
+    the next case of the plate. A still running head start of the case is ended first. Returns what was removed; what would not go
+    is printed to the worker log."""
     import shutil
+
+    from . import mac_headstart
 
     cid = str(case.get("id") or "")
     if not cid or "/" in cid or cid in (".", ".."):
         return []
-    gone = []
+    gone, left = [], []
     b = os.path.join(root(env), cid)
     if os.path.isdir(b) and not os.path.islink(b):
-        shutil.rmtree(b, ignore_errors=True)
-        if not os.path.exists(b):
-            gone.append(b)
+        plate = _plate(case)
+        if plate:
+            mac_headstart.stop(b, plate)
+        for name in os.listdir(b):
+            if KEEP_AFTER_DONE.match(name):
+                continue
+            f = os.path.join(b, name)
+            try:
+                if os.path.isdir(f) and not os.path.islink(f):
+                    shutil.rmtree(f)
+                else:
+                    os.remove(f)
+                gone.append(f)
+            except OSError:
+                left.append(f)
     for x in ("cases", "report", "uploads"):
         f = os.path.join(mac_plan.MRM_BOT, f"{x}_{cid}.json")
         try:
             os.remove(f)
             gone.append(f)
-        except OSError:
+        except FileNotFoundError:
             pass
+        except OSError:
+            left.append(f)
+    if left:
+        print(f"case {cid}: {len(left)} customer files not deleted after done: {', '.join(os.path.basename(x) for x in left[:5])}",
+              file=sys.stderr, flush=True)
     return gone
 
 
