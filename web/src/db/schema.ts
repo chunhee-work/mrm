@@ -339,6 +339,8 @@ export const workerRuntimes = pgTable("worker_runtimes", {
   seenAt: timestamp("seen_at").notNull().defaultNow(),
   photoModel: text("photo_model"),
   chromeOk: boolean("chrome_ok").notNull().default(false),
+  /** the machine the worker runs on: CPU, GPU, memory, slots (admin Workflow page). Written by the worker with its heartbeat. */
+  hostStats: jsonb("host_stats"),
 });
 export const workerSessions = pgTable("worker_sessions", {
   orgId: text("org_id").primaryKey().references(() => organizations.id, { onDelete: "cascade" }),

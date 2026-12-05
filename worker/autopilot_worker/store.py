@@ -200,6 +200,13 @@ class PgRepo:
             (worker_id, model[:120] if os.environ.get("PHOTO_WORKER", "") == "on" else "", chrome_ok),
         )
 
+    def host_stats(self, worker_id: str, stats_json: str) -> None:
+        """The host's CPU / GPU / memory / slots for the admin Workflow page (host_stats.report). Only this worker's own row."""
+        # "at" is stamped with the database's clock: the website compares it with the same clock, so a drifting Mac clock cannot make
+        # fresh numbers look stale (or stale ones fresh)
+        self.db.execute("UPDATE worker_runtimes SET host_stats = %s::jsonb || jsonb_build_object('at', floor(extract(epoch FROM now()))::bigint) WHERE id = %s",
+                        (stats_json, worker_id))
+
     def gate(self, org_id: str, *, env_on: bool) -> str:
         if not env_on:
             return "off"
