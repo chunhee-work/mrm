@@ -232,19 +232,37 @@ export class FlowScene {
     if (kit.clips.length) { mixer = new THREE.AnimationMixer(kit.scene); for (const clip of kit.clips) mixer.clipAction(clip).play(); mixer.timeScale = 0; }
     const ledMesh = named(kit.scene, "WorkerLed") as THREE.Mesh | null, led = ledMesh ? (ledMesh.material as THREE.MeshStandardMaterial).clone() : null;
     if (ledMesh && led) ledMesh.material = led;
-    // owner 2026-12-05: the Apple mark on the lid, as on the real machine (drawn here, no image file)
+    // owner 2026-12-06: the Mac mini looks like the real machine: a square body with wide round corners, 0.4 as tall as it is wide, a crisp top
+    // edge, a round foot, two upright USB-C ports and a headphone jack in front, the Apple mark on the lid. Shaped here from the model's own body
+    // (same place, same metal); docs/factory-kit/build_kit_v4.py builds the same shape in Blender for the next export of worker.glb.
     const body = named(kit.scene, "MacBody") as THREE.Mesh | null;
     if (body?.parent && typeof document !== "undefined") {
+      const mac = body.parent, W = 1.12, H = 0.45, R = 0.25, Z0 = 0.04, B = 0.014, F = W / 2 + 0.001, yp = Z0 + H * 0.46;
+      for (const o of [...mac.children]) if (/^Mac(Foot|TopRing|Usb|Jack|Vent|Port)/.test(o.name)) o.visible = false;
+      const h = W / 2 - B, r = R - B, sh = new THREE.Shape();
+      sh.moveTo(-h + r, -h); sh.lineTo(h - r, -h); sh.absarc(h - r, -h + r, r, -Math.PI / 2, 0, false); sh.lineTo(h, h - r); sh.absarc(h - r, h - r, r, 0, Math.PI / 2, false);
+      sh.lineTo(-h + r, h); sh.absarc(-h + r, h - r, r, Math.PI / 2, Math.PI, false); sh.lineTo(-h, -h + r); sh.absarc(-h + r, -h + r, r, Math.PI, Math.PI * 1.5, false);
+      const geo = new THREE.ExtrudeGeometry(sh, { depth: H - 2 * B, bevelEnabled: true, bevelThickness: B, bevelSize: B, bevelSegments: 3, curveSegments: 14 });
+      geo.rotateX(-Math.PI / 2); geo.translate(0, Z0 + B, 0);
+      body.geometry.dispose(); body.geometry = geo; body.position.set(0, 0, 0);
+      body.material = new THREE.MeshStandardMaterial({ color: 0xe9eaed, roughness: 0.34, metalness: 0.55 }); // matte silver, as in the photo
+      const dark = new THREE.MeshStandardMaterial({ color: 0x24262b, roughness: 0.55, metalness: 0.2 });
+      const add = (g: THREE.BufferGeometry, x: number, y: number, z: number) => { const m = new THREE.Mesh(g, dark); m.position.set(x, y, z); mac.add(m); return m; };
+      add(new THREE.CylinderGeometry(0.4, 0.4, Z0, 48), 0, Z0 / 2, 0);
+      const pill = () => { const g = new THREE.CapsuleGeometry(0.015, 0.045, 4, 10); g.scale(1, 1, 0.3); return g; };
+      for (const x of [-0.3, -0.19]) add(pill(), x, yp, F);
+      const jack = new THREE.CylinderGeometry(0.02, 0.02, 0.01, 16); jack.rotateX(Math.PI / 2); add(jack, 0.19, yp, F);
+      for (const x of [-0.27, -0.17, -0.07, 0.03]) add(pill(), x, Z0 + H * 0.55, -F);
+      add(new THREE.BoxGeometry(0.09, 0.035, 0.01), 0.17, Z0 + H * 0.55, -F);
+      if (ledMesh) ledMesh.position.set(0.3, yp, F);
       const cvs = document.createElement("canvas"); cvs.width = cvs.height = 256;
       const g = cvs.getContext("2d");
       if (g) {
-        g.fillStyle = "#1d1d1f"; g.translate(28, 28); g.scale(200 / 24, 200 / 24); g.fill(new Path2D(APPLE_PATH));
+        g.fillStyle = "#3a3d43"; g.translate(28, 28); g.scale(200 / 24, 200 / 24); g.fill(new Path2D(APPLE_PATH));
         const tex = new THREE.CanvasTexture(cvs); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-        const mark = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
-        body.geometry.computeBoundingBox();
-        mark.rotation.x = -Math.PI / 2; mark.position.set(body.position.x, body.position.y + (body.geometry.boundingBox?.max.y ?? 0.15) + 0.004, body.position.z); mark.renderOrder = 2;
-        body.parent.add(mark);
-        const ring = named(kit.scene, "MacTopRing"); if (ring) ring.visible = false;
+        const mark = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.36), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+        mark.rotation.x = -Math.PI / 2; mark.position.set(0, Z0 + H + 0.004, 0); mark.renderOrder = 2;
+        mac.add(mark);
       }
     }
     const cv = named(kit.scene, "CvWorker") as THREE.Mesh | null, tag = named(kit.scene, "Tag");
