@@ -262,3 +262,23 @@ def test_no_head_start_on_a_catalogue_older_than_this_phase_a(tmp_path, monkeypa
     old = os.path.getmtime(os.path.join(b, "report", "final_ABC1.json")) - 3600
     os.utime(cat, (old, old))
     assert not hs.start(b, "ABC1", popen=lambda *a, **k: _P())
+
+
+def test_a_head_start_plan_changed_after_it_was_written_is_not_used(tmp_path, monkeypatch):
+    """egm-mac r6: every planner run can write s2/; Phase B uses the head-start plan only if it is the file that run wrote."""
+    b, home = _case(tmp_path, monkeypatch)
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))
+    hs.start(b, "ABC1", popen=lambda *a, **k: _P())
+    _w(hs._p(b, "plan", "ABC1"), {"CP": ["mine"]})
+    _w(os.path.join(b, "headstart_done_ABC1.json"), {"ok": True, "note": "ok", "sha": hs._sha(hs._p(b, "plan", "ABC1"))})
+    monkeypatch.setattr(hs.rules, "sha", lambda: "")
+    _w(hs._p(b, "plan", "ABC1"), {"CP": ["someone else's"]})
+
+    class R:
+        returncode, stdout, stderr = 0, "full", ""
+
+    def run(cmd, **k):
+        _w(mac_plan.plan_path("ABC1"), {"CP": []})
+        return R()
+    ok, note = hs.plan(b, "ABC1", runner=run, wait=0)
+    assert ok and "changed after it was written" in note

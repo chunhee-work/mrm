@@ -93,3 +93,16 @@ Reviewers: egm-design and egm-codebase-details, both ran. Not clean (3 Blockers)
 | Tabs pile up (also in the owner's window) | Major | FIX (doc) | Risk, next plan, load-test metric |
 | Lock-file error left the job running | Nit | FIX (code) | Waits (fails closed); test |
 | Kept marks described too narrowly; kept folders never removed; WORKER_LOCK_DIR must be set; planning worst case; odometer read scope; alternatives links and trade-off | Nit | FIX (doc) | |
+
+## Round 6
+
+Reviewers: egm-design and egm-codebase-details, both ran. Not clean (1 Blocker).
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| `PgRepo.plate_ahead` dropped the org flag: the other-firm line never showed (and a 1-letter plate raised) | Blocker | FIX (code) | Returns (plate, same org); Postgres test through the method itself |
+| `stop()` read the agent list before killing the head start; an agent of a dead head start was left | Major | FIX (code) | Kill first, then read; agents also ended when the head start died (owner start time); test |
+| Planner can write other plates' plans in `s2/` | Major | FIX (code) + ESCALATE | Head-start plan used only if its hash matches the done file; open question 8 widened |
+| Duplicate guard only sees worklist cases; the wait makes a late second Merimen case likelier | Major | FIX (doc) + ESCALATE | Flow 1 conditional; risk; open question 10 |
+| Rollback left script-path cases' files | Nit | FIX (code) | `purge` runs whatever the switch; test |
+| Done-when vs next plan, `RULES_DIR` in production, 12-min de-dup only with slots, 1200 retry not on worker, `stop_others` scope, `followup_cases` statuses, "not older" | Nit | FIX (doc) | |

@@ -189,10 +189,10 @@ def test_the_checks_job_purges_before_it_marks_the_case_done(monkeypatch):
     o = pipeline.handle_job({"step": "checks"}, {"id": "c9"}, [], gate="ready", session="none", photo_worker=False, writes=True,
                             namer=None, driver=None)
     assert o.case_status == "done" and seen == ["c9"]
-    monkeypatch.setenv("WORKER_MAC_SCRIPTS", "off")
+    monkeypatch.setenv("WORKER_MAC_SCRIPTS", "off")  # after a rollback: a case the scripts started is still purged when done
     pipeline.handle_job({"step": "checks"}, {"id": "c8"}, [], gate="ready", session="connected", photo_worker=False, writes=True,
                         namer=None, driver=None)
-    assert seen == ["c9"]
+    assert seen == ["c9", "c8"]
 
 
 def test_purge_ends_a_head_start_that_still_runs(tmp_path, monkeypatch):
@@ -275,3 +275,50 @@ def test_a_head_start_left_by_another_case_of_the_plate_is_ended(tmp_path, monke
         for k in (a, c):
             k.kill()
             k.wait()
+
+
+@needs_pg
+def test_pgrepo_plate_ahead_tells_same_firm_from_another_firm():
+    """egm-mac r6: the method itself (not only its SQL) returns the org flag the wait line is chosen by."""
+    seed = [ORG,
+            "INSERT INTO cases (id, org_id, plate, status, merimen_caseid, created_at) VALUES "
+            "('a','o1','P1','waiting_user','M1', now() - interval '1 hour'), ('b','o1','P1','phase_a', NULL, now()),"
+            "('c','o2','P1','phase_a', NULL, now()), ('d','o1','P2','phase_a', NULL, now())",
+            "INSERT INTO jobs (id, case_id, step, state, locked_at) VALUES (2,'b','phase_a','running', now()),"
+            " (3,'c','phase_a','running', now()), (4,'d','phase_a','running', now())"]
+
+    class Pg:
+        def execute(self, sql, params=()):
+            text, args = to_numbered(sql, params)
+            return run([{"sql": text, "params": args}], seed=seed)[0]
+
+    repo = PgRepo("", db=Pg())
+    assert repo.plate_ahead(2, "b") == ("P1", True)
+    assert repo.plate_ahead(3, "c") == ("P1", False)
+    assert repo.plate_ahead(4, "d") is None
+
+
+def test_stop_ends_an_agent_its_dead_head_start_left(tmp_path, monkeypatch):
+    """egm-mac r6: the head start crashed (no done file) but its agent runs on: still ended, via the running file's owner time."""
+    import json
+
+    from autopilot_worker import mac_headstart, mac_run
+
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))
+    os.makedirs(tmp_path / "locks")
+    b = tmp_path / "case1"
+    b.mkdir()
+    hs = _sleeper()
+    began = mac_run._started(hs.pid)
+    hs.kill()
+    hs.wait()
+    agent = _sleeper()
+    try:
+        with open(mac_run._running_file(owner=hs.pid), "w") as f:
+            json.dump({"owner": began, "groups": {str(agent.pid): mac_run._started(agent.pid)}}, f)
+        (b / "headstart_pid_ABC1.json").write_text(json.dumps({"pid": hs.pid, "started": began}))
+        assert mac_headstart.stop(str(b), "ABC1")
+        assert agent.wait(timeout=5) != 0
+    finally:
+        agent.kill()
+        agent.wait()

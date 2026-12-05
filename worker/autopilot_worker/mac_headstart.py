@@ -88,20 +88,29 @@ def stop(batch: str, plate: str) -> bool:
         return False
     meta = _load(_p(batch, "pid", plate), {}) or {}
     pid, began = meta.get("pid"), meta.get("started")
-    if not isinstance(pid, int) or not began or mac_run._started(pid) != began:
+    if not isinstance(pid, int) or not began:
         return False
-    groups = []
-    try:
-        with open(mac_run._running_file(owner=pid)) as f:
-            groups = [int(g) for g, st in ((json.load(f) or {}).get("groups") or {}).items() if st and mac_run._started(int(g)) == st]
-    except (OSError, ValueError, TypeError):
-        pass
-    for g in [pid] + groups:  # the head start first, so it starts no new agent while its agents are ended
-        try:
-            os.killpg(g, signal.SIGKILL)  # each was started with start_new_session: its pid is its group
+    ended = False
+    if mac_run._started(pid) == began:
+        try:  # the head start first (its own group), so it starts no new agent while its agents are ended
+            os.killpg(pid, signal.SIGKILL)
+            ended = True
         except OSError:
             pass
-    return True
+    try:  # then its agents, read AFTER that kill; also when the head start itself died and left an agent running
+        with open(mac_run._running_file(owner=pid)) as f:
+            run = json.load(f) or {}
+    except (OSError, ValueError):
+        run = {}
+    if run.get("owner") == began:  # this running file is that head start's (pid AND start time), not a reused pid's
+        for g, st in (run.get("groups") or {}).items():
+            try:
+                if st and mac_run._started(int(g)) == st:
+                    os.killpg(int(g), signal.SIGKILL)  # each agent was started with start_new_session: its pid is its group
+                    ended = True
+            except (OSError, ValueError):
+                pass
+    return ended
 
 
 def stop_others(root: str, plate: str, own: str) -> int:
@@ -179,8 +188,19 @@ def _run(batch: str, plate: str, *, planner=mac_plan.plan) -> None:
     """The detached head-start run: the full plan from the snapshot names, into headstart_plan_<P>.json."""
     out = _p(batch, "plan", plate)
     ok, note = planner(batch, plate, "", out=out, text=mac_plan.prompt(batch, plate, out, head_start=True))
-    with open(_p(batch, "done", plate), "w", encoding="utf-8") as f:
-        json.dump({"ok": bool(ok), "note": note}, f, ensure_ascii=False)
+    with open(_p(batch, "done", plate), "w", encoding="utf-8") as f:  # the batch folder: no agent may write it (deny list)
+        # the plan's hash: s2/ is writable by every planner run, so Phase B uses only the very file this run wrote (egm-mac r6)
+        json.dump({"ok": bool(ok), "note": note, "sha": _sha(out) if ok else ""}, f, ensure_ascii=False)
+
+
+def _sha(path: str) -> str:
+    import hashlib
+
+    try:
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return ""
 
 
 def changes(batch: str, plate: str) -> list[str] | None:
@@ -227,6 +247,8 @@ def plan(batch: str, plate: str, phase_b_out: str = "", *, test: bool = False, r
 
     if not done.get("ok") and agent._BILLING.search(str(done.get("note") or "")):
         agent.BILLING_SEEN[0] = time.time()  # the head start ran in its own process: its out-of-credit answer is raised here
+    if done.get("ok") and done.get("sha") and _sha(_p(batch, "plan", plate)) != done["sha"]:
+        return full("head-start plan was changed after it was written")
     if not done.get("ok") or not os.path.exists(_p(batch, "plan", plate)):
         if not done:
             stop(batch, plate)  # not waited for any longer: it must not write its plan later (egm-mac r4)

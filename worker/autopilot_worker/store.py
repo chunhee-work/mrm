@@ -163,12 +163,12 @@ class PgRepo:
 
     def plate_ahead(self, job_id: int, case_id: str) -> tuple[str, bool] | None:
         """Owner 2026-12-05: two cases of one plate never run together (the Mac scripts keep plate-keyed files in ~/mrm-bot, so one
-        case's estimate could land in the other Merimen case). The case that goes first: the one with a Merimen case already, then the
-        one uploaded first. A running Phase job of the other case taken before this job always goes on (this job is checked once, at
-        its start, so the two never both go on and never both wait). Returns the plate when this job must wait; open = not done,
-        failed or deleted."""
+        case's estimate could land in the other Merimen case). Between its steps, another open case of the plate that already has
+        a Merimen case holds this one back (the one uploaded first between two that both have one). Running jobs are kept apart by
+        the host plate lock (loop._plate_lock). Returns (plate, the other case is in this case's org) when this job must wait;
+        open = not done, failed or deleted. The files are shared by every account on the host, so another org's case counts."""
         rows = self.db.execute(PLATE_AHEAD_SQL, (job_id, case_id))
-        return str(rows[0][0]) if rows else None
+        return (str(rows[0][0]), bool(rows[0][1])) if rows else None
 
     def heartbeat(self, worker_id: str, model: str, chrome_ok: bool) -> None:
         self.db.execute(

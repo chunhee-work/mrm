@@ -1,7 +1,7 @@
-# Website worker runs the Mac batch scripts (rev 6, 2026-12-05)
+# Website worker runs the Mac batch scripts (rev 7, 2026-12-05)
 
 Rev 1 (2026-11-29) was the plan; the code was built from it and has moved on (Mac mini host, several cases at once, head-start
-planner). Rev 2-6 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
+planner). Rev 2-7 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
 Owner rules this design must keep: `egm-mac/owner_rules_context.md`.
 
 ## Goal
@@ -16,8 +16,8 @@ Targets (owner 2026-12-02 / 2026-12-05): **3.5 minutes per case end to end** (up
 naming time left out), and **100 cases at once**.
 
 Done when: one real case goes website upload → 「完成」 → "Ready to submit in Merimen by hand", every Merimen step done by the Mac
-scripts, the timeline shows each step, and the end-to-end time is measured (today only `phase_a_timing.json` browser minutes and the
-prep line are measured; the end-to-end number is still to be added).
+scripts, and the timeline shows each step (this design). Measuring the end-to-end time against the targets is the next plan
+(today only `phase_a_timing.json` browser minutes and the prep line are measured).
 
 **The targets are not reachable as built** (review round 2): Phase A alone takes about 4 min (`config.py`), at most 2 Step 2 head
 starts run on the host at once (`mac_headstart.LIVE_MAX`), so most cases plan in full after 「完成」 (a planner run of up to 900 s,
@@ -55,7 +55,8 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
   Mac host must set its own port there), while the scripts' `MRM_CDP` comes from `MRM_PORT_ACCOUNTS` by account name. The two must
   name the same port, or the scripts drive another window than the one the worker logs in. Nothing checks this at start yet: the
   roll-out checklist must (open question 6).
-- Scripts run from the rules checkout (`RULES_DIR`; unset = the website repo copy, no pull). The worker pulls it before a job
+- Scripts run from the rules checkout (`RULES_DIR`, **set in production**; unset = the website repo copy, no pull and no
+  `~/mrm-bot` sync, so the `.mjs` there stay as last installed). The worker pulls it before a job
   whenever no worker script is running, and after `PULL_DUE` (2 h) a pull waits for running scripts. Each pull runs
   `tools/mrm-bot/sync.sh install` with `FORCE=1` into `~/mrm-bot`, the folder the owner's own runs use: a changed `.mjs` is replaced
   (old copy kept as `.bak`) even while an owner batch runs (open question 5). An old `reportpar.mjs` there stops the case.
@@ -76,7 +77,9 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
    the host, whichever account; (b) between its steps (waiting for 「完成」, stopped), another open case of the plate that **already
    has a Merimen case** holds this one back, the one uploaded first winning between two that both have one (`store.plate_ahead`).
    A case with no Merimen case yet never holds another back: if the first upload stops before its create (`pending_doc`), the
-   second goes ahead, and the first later waits for it and then stops as "duplicate case" (phase_a.py's guard). The files are
+   second goes ahead, and the first later waits for it; it then stops as "duplicate case" (phase_a.py's guard) only while the
+   second's Merimen case is still in the account's worklist; once that case has left the worklist, a second Merimen case is
+   made (see Risks). The files are
    shared by every account on the host, so a case of another firm holds this one too. A waiting job is put back for 2 min, not
    counted as a try; a failed database look or a lock file that cannot be made waits too (fails closed). The case line says once,
    for the same firm: "Waiting: another case of plate X is still open in this account's work … finish that case (press 完成 or
@@ -94,9 +97,12 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
    tries with 30 s and 90 s waits on 429/5xx; Phase B may first wait up to 900 s for a running head start, so the worst case is about
    1.8 h: 900 s wait + REVISE up to 2820 s + full plan up to 2820 s). A head start Phase B stops waiting for is ended with the
    agent it started (`mac_headstart.stop`: its own process group and the agent's groups in its running file, each only if pid
-   AND start time match, never a reused pid), so it never writes its plan later. A Phase A / B of a plate also ends a head start
-   of that plate that another case's folder left running (a case deleted or failed while it planned; `stop_others`). A head
-   start runs only on a catalogue newer than this Phase A's final names (not one an earlier case or the owner's run left in
+   AND start time match, never a reused pid; the agents are read after the head start is ended, and also when it died and left an
+   agent running), so it never writes its plan later. A Phase A / B of a plate also ends every head start of that plate in
+   another case's folder (`stop_others`: a case deleted or failed while it planned, or another open case's; its cost is lost).
+   Phase B uses a head-start plan only if its hash matches the one the head start recorded in its done file (the batch folder,
+   which no agent may write), since any planner run can write `s2/`. A head
+   start runs only on a catalogue not older than this Phase A's final names (not one an earlier case or the owner's run left in
    `s2/`). Tools: Read/Glob/Grep/WebSearch, `price_lookup.py`, and Write/Edit in `~/mrm-bot/s2` (acceptEdits), with a deny list on
    this case's batch files and the session files. It can write any other plate's file in `s2` (only the prompt says not to), and
    read every case folder under `worker_batches` (the odometer read, Read only, can too). `mac_headstart.plan` reuses the head-start plan, revises only changed names, or
@@ -111,8 +117,9 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
    and the `create_submitted_` / `create_next_` marks (plate, Merimen case ids, account name), which phase_a.py's duplicate guard
    reads, so the same claim uploaded again stops as "duplicate case" while the first Merimen case is still in the account's
    worklist; and the Step 2 `plan_made_` / `plan_applied_` / `plan_done_` / `plan_unloaded_` marks and `final_plan_` copy, so a
-   re-run never ticks a second plan. A done case gets no further Phase job (`store.followup_cases` and the claim take only
-   phase_a / waiting_user / phase_b / checking cases). A file that will not go is named in the worker log. The kept folders and
+   re-run never ticks a second plan. A done case gets no further Phase job (`store.followup_cases` takes only phase_a /
+   waiting_user / phase_b cases, and the claim's Phase steps the same). `purge` runs whatever `WORKER_MAC_SCRIPTS` says, so a case
+   the scripts started and that is finished after a rollback is purged too. A file that will not go is named in the worker log. The kept folders and
    the plate lock files are small and never removed (phase_a.py lists the folders on every create).
 
 ## Env contract for the scripts (`mac_run._env`)
@@ -121,7 +128,8 @@ Phase B `NAMES_DIR` (and `PHOTOPLAN` under TEST). The worker's own secrets (`WOR
 `MRM_WORKER=1` makes a logout end the script with exit 75 (the job is put back and re-run after the re-login) instead of waiting
 for a hand login, and a write script is never re-run after a logout. Timeout: 7200 s per script run (the process group is killed,
 exit 124 with a `STOP:` line, a person stop, not a put-back); each `.mjs` inside has its own limit: 900 s by default (`mrm.run`),
-longer where phase_a.py sets it (the Merimen create form: 1800 dry run / 2400 save / 1200 retry, never an insurer submit; `reportpar` 2400, `uploadpar` 2400, `disclabourpar` 1800,
+longer where phase_a.py sets it (the Merimen create form: 1800 dry run / 2400 save, never an insurer submit; the 1200 retry
+is not run under the worker; `reportpar` 2400, `uploadpar` 2400, `disclabourpar` 1800,
 `narrpar` 1800). Everything not on
 the removed list passes to the scripts, including the agent's API credentials.
 
@@ -146,7 +154,7 @@ the reason and the fix (stopped-case popup).
 - **Missing document** → `pending_doc` naming the document (`create_spec.pending_doc`), including "no documents at all".
 - **Put back, not a person stop**: a logout (exit 75 / `LOGGEDOUT`). With `EXT_CONNECT`, `MERIMEN_LOGIN` and `MERIMEN_RELOGIN`
   on it is not counted as a try; caps: the 4th logout of one case in `LOST_WINDOW` (6 h) stops it, and with 4 logouts of an org
-  already recorded in 3 h the 5th holds the org for 6 h (logouts within 12 min with no good re-login between count once). While
+  already recorded in 3 h the 5th holds the org for 6 h (with `WORKER_SLOTS > 1`, logouts within 12 min with no good re-login between count once). While
   held, the org's Merimen jobs are not taken (up to 6 h) and the case line says "Phase A/B paused. Merimen logged out during the
   batch scripts"; there is no stop text with a fix (open question 7); after the hold each logout is a counted try. With re-login
   off a logout is an ordinary try: the 4th gives up ("session: gave up after 4 tries", a person stop). Also put back: a killed or
@@ -182,9 +190,14 @@ the reason and the fix (stopped-case popup).
   owner's own Mac runs are not covered by the wait.
 - **One hung run** can hold the rules pull, and with it every new start on the host, for about 5.8 h (7200 s phase_b.py + about 6540 s planning + 7200 s apply_plan) (see Several cases at once).
   Under steady load a due pull (every 2 h) waits for the longest Phase B in flight. Mitigation: open question 5 (own copy).
+- **Duplicate Merimen case after a long wait**: the same-plate wait can push the first upload's create to after the second case
+  is finished and submitted; phase_a.py's duplicate guard only sees Merimen cases still in the worklist, so that create can make
+  a second Merimen case for the same claim. Mitigation: open question 10.
 - **Planner write scope** covers every plate's files in `s2` and its inputs include user-typed photo names and text read from the
   documents (prompt injection path); only this case's batch files are checked and put back. It can also read other cases'
-  folders and has WebSearch, a path for customer data to leave the host. Mitigation: open question 8.
+  folders and has WebSearch, a path for customer data to leave the host, and can write another plate's `final_plan_` /
+  `headstart_plan_` / `cat_` while that case waits for 「完成」. Mitigation: the head-start plan hash (Flow 4); for the rest open
+  question 8.
 - **Script output contract**: the worker decides stop or pass from about 25 patterns on the scripts' output lines. Most missing
   lines fail closed (a stop), but a reworded stop line (for example "NOT uploaded") would pass silently. Mitigation: owner edits to
   these lines go with a worker test change (`worker/tests/test_mac_*.py` pin them).
@@ -227,7 +240,10 @@ the reason and the fix (stopped-case popup).
 7. 5 logouts of one account in 3 h hold that account's Merimen work for 6 h (a guard against a login loop); today the case line
    only says "paused", with no reason or fix. Keep the hold (and show it as a stop with its reason), shorten it, or drop it, given
    "re-login at once"?
-8. The Step 2 planner (and the odometer read) can read other cases' folders, and the planner can search the web. Limit them to
-   this case's folder, and/or drop web search?
+8. The Step 2 planner (and the odometer read) can read other cases' folders, the planner can write other plates' Step 2 files,
+   and it can search the web. Give each run its own folder (the worker copies the result into `s2/`), and/or drop web search?
 9. A case of the same plate in **another firm** that stays open holds this firm's case with no end, and this user cannot act.
    Add a time limit after which an operator is alerted, or let the second case go after N hours?
+10. After a long same-plate wait, the first upload can make a second Merimen case for the same claim (the duplicate guard only
+   sees cases still in the worklist). Stop it whenever another case of the account already made a Merimen case for the plate in
+   the last N days, whatever the worklist shows? (A change to phase_a.py's guard, the owner's script.)

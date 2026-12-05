@@ -398,8 +398,12 @@ def handle_job(job: dict, case: dict, photos: list[dict], *, gate: str, session:
         # (owner 2026-11-30: log in only when a job needs Merimen). The worker's own path still reads Merimen here.
         if gate != "ready" or (session != "connected" and not mac_phase.enabled()):
             return Outcome("requeue")
-        if mac_phase.enabled():  # owner 2026-12-05: the case's customer files leave the Mac mini as soon as it is finished
+        # owner 2026-12-05: the case's customer files leave the Mac mini as soon as it is finished; also after a rollback of the
+        # switch (a case the scripts started keeps its batch folder until done), so not only when the switch is on (egm-mac r6)
+        try:
             mac_phase.purge(case)
+        except Exception:  # noqa: BLE001  (never keeps the case from being marked done)
+            pass
         return Outcome("done", case_status="done", done=True, event="Case finished")
     if step in ("phase_a", "phase_b"):
         if gate != "ready":
