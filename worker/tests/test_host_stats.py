@@ -66,3 +66,44 @@ def test_report_never_raises(monkeypatch, capsys):
 def test_a_real_sample_has_every_key():
     s = hs.sample(3)
     assert set(s) == {"at", "cpu", "gpu", "mem_used_gb", "mem_total_gb", "cores", "chip", "slots"} and s["slots"] == 3
+
+
+def test_cpu_on_linux_from_the_load_average():
+    assert hs.parse_loadavg("2.00 1.50 1.00 3/456 789\n", 4) == 50.0
+    assert hs.parse_loadavg("64.0 1 1 1/1 1\n", 4) == 100.0
+    assert hs.parse_loadavg("", 4) is None
+
+
+def test_a_missing_system_tool_is_a_missing_number_not_an_error(monkeypatch):
+    assert hs._run(["no-such-binary-anywhere-xyz"]) == ""  # the tool is not installed
+    monkeypatch.setattr(hs, "_run", lambda *a, **k: "")
+    monkeypatch.setattr(hs.sys, "platform", "darwin")
+    monkeypatch.setattr(hs, "_static", {})
+    s = hs.sample(2)
+    assert s["cpu"] is None and s["gpu"] is None and s["mem_used_gb"] is None and s["slots"] == 2
+
+
+def test_a_slow_look_at_the_host_does_not_hold_the_other_heartbeat(monkeypatch):
+    """The lease thread and the main loop both call report(). While one is probing the host, the other must return at once."""
+    import threading
+    monkeypatch.setattr(hs, "_last", {"t": -1e9, "stats": None, "miss": -1e9})
+    started, release = threading.Event(), threading.Event()
+
+    def slow(slots):
+        started.set()
+        release.wait(5)
+        return {"cpu": 1.0, "slots": slots}
+
+    monkeypatch.setattr(hs, "sample", slow)
+    repo = Repo()
+    first = threading.Thread(target=hs.report, args=(repo, "w1", 2), kwargs={"now": lambda: 100.0})
+    first.start()
+    assert started.wait(2)
+    second = threading.Thread(target=hs.report, args=(repo, "w1", 2), kwargs={"now": lambda: 101.0})
+    second.start()
+    second.join(1)
+    blocked = second.is_alive()
+    release.set()
+    first.join(5)
+    second.join(5)
+    assert not blocked and len(repo.rows) == 1

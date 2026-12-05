@@ -177,6 +177,7 @@ export function FlowView({ initial, internal, demoFirst, still }: { initial: Flo
         </button>
       </div>
 
+      {data.openTotal > open.length ? <p className="rounded-xl bg-ambertint px-3 py-2 text-[13px] font-medium text-[#a15c00]" role="status">Showing the newest {open.length} of {data.openTotal} open cases. The older ones are not on the line.</p> : null}
       <div className={`relative overflow-hidden rounded-2xl border border-hair bg-gradient-to-b from-white to-[#eef1f5] ${no3d ? "" : tall}`}>
         {no3d ? null : (
           <canvas ref={canvas} className="absolute inset-0 h-full w-full touch-pan-y cursor-grab active:cursor-grabbing" aria-hidden="true"

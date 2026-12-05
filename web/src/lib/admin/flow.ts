@@ -4,18 +4,21 @@ import { db as defaultDb } from "@/db";
 import { stopsOf } from "@/lib/case-stop-server";
 import { idOk, type Scope } from "./queries";
 import { merimenDone } from "@/lib/step-tasks";
-import { hostOf, placeCase, type FlowCase, type FlowData } from "./flow-place";
+import { ONLINE_SEC, hostOf, pickWorker, placeCase, type FlowCase, type FlowData } from "./flow-place";
 
 type Db = typeof defaultDb;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const rowsOf = (r: any): any[] => (r.rows ?? r) as any[];
-const OPEN_LIMIT = 300;
+/** open cases come first in the list, so only cases beyond this many OPEN ones can be cut; the page then shows "N of M" */
+export const OPEN_LIMIT = 500;
+/** a running job whose lease is older than this belongs to a worker that died: not load (worker JOB_LEASE_SECONDS, default 900) */
+const LEASE_SEC = 900;
 const safeJson = (s: string): unknown => { try { return JSON.parse(s); } catch { return null; } };
 
 /** Every open case and where it stands on the line, plus the cases that finished in the last 24 hours. Read-only. */
-export async function flowNow(scope: Scope, db: Db = defaultDb): Promise<FlowData> {
+export async function flowNow(scope: Scope, db: Db = defaultDb, stopsFor: typeof stopsOf = stopsOf): Promise<FlowData> {
   const ok = idOk(scope, "c.created_by");
-  const [list, worker, done, running] = await Promise.all([
+  const [list, workers, done, running, openAll] = await Promise.all([
     db.execute(sql`SELECT c.id, c.plate, c.status, c.car_model, c.pending_doc, c.error, c.photos_done_at IS NOT NULL AS photos_done,
         (SELECT j.step FROM jobs j WHERE j.case_id = c.id AND j.state IN ('queued', 'running') ORDER BY j.id DESC LIMIT 1) AS active_job,
         extract(epoch FROM now() - greatest(c.created_at, coalesce(c.done_at, c.created_at),
@@ -25,17 +28,20 @@ export async function flowNow(scope: Scope, db: Db = defaultDb): Promise<FlowDat
       WHERE c.deleted_at IS NULL AND ${ok} AND (c.status <> 'done' OR c.done_at > now() - interval '24 hours')
       ORDER BY (c.status = 'done'), c.created_at DESC LIMIT ${OPEN_LIMIT}`),
     // to_jsonb(w) -> 'host_stats': reads the column when it is there, null on a database that does not have it yet
-    db.execute(sql`SELECT extract(epoch FROM now() - w.seen_at) AS ago, to_jsonb(w) -> 'host_stats' AS host FROM worker_runtimes w ORDER BY w.seen_at DESC LIMIT 1`),
+    db.execute(sql`SELECT w.id, extract(epoch FROM now() - w.seen_at) AS ago, to_jsonb(w) -> 'host_stats' AS host FROM worker_runtimes w ORDER BY w.seen_at DESC LIMIT 20`),
     db.execute(sql`SELECT count(*) AS n FROM cases c WHERE c.deleted_at IS NULL AND ${ok} AND c.status = 'done' AND c.done_at > now() - interval '24 hours'`),
-    // every job the worker has in hand now, whoever's case it is: this is the machine's load, not a list of cases
-    db.execute(sql`SELECT count(*) AS n FROM jobs WHERE state = 'running'`),
+    // every job a worker has in hand now, whoever's case it is: the machine's load, not a list of cases. A job whose lease ran out is not load.
+    db.execute(sql`SELECT j.locked_by AS worker, count(*) AS n FROM jobs j WHERE j.state = 'running' AND j.locked_at > now() - make_interval(secs => ${LEASE_SEC}) GROUP BY j.locked_by`),
+    db.execute(sql`SELECT count(*) AS n FROM cases c WHERE c.deleted_at IS NULL AND ${ok} AND c.status <> 'done'`),
   ]);
   const rows = rowsOf(list);
-  const ago = rowsOf(worker)[0]?.ago;
-  const rawHost = rowsOf(worker)[0]?.host, host = typeof rawHost === "string" ? safeJson(rawHost) : rawHost;
-  const seenAgoSec = ago === null || ago === undefined ? null : Math.max(0, Math.round(Number(ago)));
-  const online = seenAgoSec !== null && seenAgoSec < 180;
-  const stops = await stopsOf(rows.filter((r) => r.status !== "done").map((r) => String(r.id)));
+  const w = pickWorker(rowsOf(workers).map((r) => ({ id: String(r.id), ago: r.ago === null || r.ago === undefined ? null : Number(r.ago), host: typeof r.host === "string" ? safeJson(r.host) : r.host })));
+  const host = w?.host;
+  const seenAgoSec = w ? Math.max(0, Math.round(w.ago as number)) : null;
+  const online = seenAgoSec !== null && seenAgoSec < ONLINE_SEC;
+  // the jobs of the machine on the page (every slot of a worker locks its jobs under the worker's own id)
+  const busy = w ? rowsOf(running).filter((r) => String(r.worker ?? "") === w.id).reduce((n, r) => n + Number(r.n ?? 0), 0) : 0;
+  const stops = await stopsFor(rows.filter((r) => r.status !== "done").map((r) => String(r.id)));
   // which Merimen jobs the worker has reported done, for the cases that are with it now (the sentences it wrote in the activity)
   const atWorker = rows.filter((r) => r.status !== "done" && (r.active_job || ["phase_a", "phase_b", "checking"].includes(String(r.status)))).map((r) => String(r.id));
   const jobs = new Map<string, Set<string>>();
@@ -51,5 +57,5 @@ export async function flowNow(scope: Scope, db: Db = defaultDb): Promise<FlowDat
       activeJob: r.active_job ? String(r.active_job) : null, stop, idleMin, workerOnline: online });
     return { id, plate: String(r.plate || "").trim() || "No plate", carModel: r.car_model ? String(r.car_model) : null, idleMin: Math.round(idleMin), jobsDone: [...(jobs.get(id) ?? [])], ...p };
   });
-  return { at: new Date().toISOString(), worker: { online, seenAgoSec, busy: online ? Number(rowsOf(running)[0]?.n ?? 0) : 0, ...hostOf(host, Date.now() / 1000) }, cases, doneToday: Number(rowsOf(done)[0]?.n ?? 0) };
+  return { at: new Date().toISOString(), worker: { online, seenAgoSec, busy: online ? busy : 0, ...hostOf(host, Date.now() / 1000) }, cases, doneToday: Number(rowsOf(done)[0]?.n ?? 0), openTotal: Number(rowsOf(openAll)[0]?.n ?? 0) };
 }

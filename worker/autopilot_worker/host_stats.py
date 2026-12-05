@@ -41,6 +41,14 @@ def parse_ps_cpu(out: str, cores: int) -> float | None:
     return round(max(0.0, min(100.0, sum(vals) / max(1, cores))), 1)
 
 
+def parse_loadavg(out: str, cores: int) -> float | None:
+    """Linux /proc/loadavg: the 1-minute load over the core count, as a percent (ps %cpu on Linux is a lifetime average, not now)."""
+    try:
+        return round(max(0.0, min(100.0, float(out.split()[0]) / max(1, cores) * 100)), 1)
+    except (ValueError, IndexError):
+        return None
+
+
 def parse_ioreg_gpu(out: str) -> float | None:
     """macOS `ioreg -r -d 1 -w 0 -c IOAccelerator`: "Device Utilization %"=37 inside PerformanceStatistics."""
     hits = [int(m) for m in re.findall(r'"Device Utilization %"\s*=\s*(\d+)', out)]
@@ -91,13 +99,16 @@ def sample(slots: int) -> dict:
     """One look at the host. Any number it could not read is None."""
     host = _host()
     cores = host["cores"]
-    stats = {"at": int(time.time()), "cpu": parse_ps_cpu(_run(["ps", "-A", "-o", "%cpu="]), cores), "gpu": None,
+    stats = {"at": int(time.time()), "cpu": None, "gpu": None,
              "mem_used_gb": None, "mem_total_gb": host["mem_total_gb"], "cores": cores, "chip": host["chip"], "slots": int(slots)}
     if sys.platform == "darwin":
+        stats["cpu"] = parse_ps_cpu(_run(["ps", "-A", "-o", "%cpu="]), cores)
         stats["gpu"] = parse_ioreg_gpu(_run(["ioreg", "-r", "-d", "1", "-w", "0", "-c", "IOAccelerator"]))
         stats["mem_used_gb"] = parse_vm_stat(_run(["vm_stat"]))
     else:
         try:
+            with open("/proc/loadavg", encoding="utf-8") as f:
+                stats["cpu"] = parse_loadavg(f.read(), cores)
             with open("/proc/meminfo", encoding="utf-8") as f:
                 stats["mem_used_gb"], stats["mem_total_gb"] = parse_meminfo(f.read())
         except OSError:
@@ -109,14 +120,14 @@ def report(repo, worker_id: str, slots: int | None = None, *, now=time.monotonic
     """Called next to every heartbeat; looks at the host at most every EVERY seconds. Never raises.
     slots=None (the lease thread, which does not know the config): the slot count of the last full call."""
     try:
-        with _lock:
+        with _lock:  # only to decide WHO looks: the look itself (up to a few seconds of probes) runs outside, so no heartbeat waits for it
             if slots is not None:
                 _last["slots"] = int(slots)
             if now() - _last["t"] < EVERY:
                 return
             _last["t"] = now()
-            stats = sample(_last.get("slots", 1))
-        repo.host_stats(worker_id, json.dumps(stats))
+            n = _last.get("slots", 1)
+        repo.host_stats(worker_id, json.dumps(sample(n)))
     except Exception as e:  # a dashboard number is never worth a failed pass
         if now() - _last["miss"] >= 60:
             _last["miss"] = now()

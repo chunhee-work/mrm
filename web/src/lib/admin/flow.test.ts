@@ -1,0 +1,62 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { flowNow, OPEN_LIMIT } from "./flow";
+import { pickWorker, ONLINE_SEC } from "./flow-place";
+
+// flowNow asks the database in a fixed order: cases, workers, done count, running jobs per worker, open count, then (if any case is with the worker) its events
+type Rows = Record<string, unknown>[];
+const fakeDb = (answers: Rows[]) => { let i = 0; const asked: number[] = []; return { asked, execute: async () => { asked.push(i); return { rows: answers[i++] ?? [] }; } }; };
+const scope = { includeInternal: true } as Parameters<typeof flowNow>[0];
+const noStops = (async () => new Map()) as unknown as Parameters<typeof flowNow>[2];
+const nowSec = () => Math.round(Date.now() / 1000);
+const kase = (o: Rows[number]) => ({ id: "c1", plate: "WXY 1234", status: "phase_a", car_model: "Myvi", pending_doc: null, error: null, photos_done: false, active_job: "phase_a", idle_min: 2, ...o });
+
+test("two workers reported: the page shows the live one that sends host numbers, and only ITS running jobs", async () => {
+  const db = fakeDb([
+    [kase({})],
+    [{ id: "old-laptop", ago: 3, host: null }, { id: "mac-mini", ago: 8, host: { at: nowSec(), cpu: 41, gpu: 7, mem_used_gb: 10, mem_total_gb: 24, slots: 6, cores: 10, chip: "Apple M4" } }],
+    [{ n: 4 }],
+    [{ worker: "mac-mini", n: 2 }, { worker: "old-laptop", n: 5 }],
+    [{ n: 1 }],
+    [{ case_id: "c1", message: "Case created in Merimen" }, { case_id: "c1", message: "Adjuster Report saved" }],
+  ]);
+  const d = await flowNow(scope, db as never, noStops);
+  assert.deepEqual({ online: d.worker.online, busy: d.worker.busy, slots: d.worker.slots, cpu: d.worker.cpu, chip: d.worker.chip }, { online: true, busy: 2, slots: 6, cpu: 41, chip: "Apple M4" });
+  assert.equal(d.doneToday, 4); assert.equal(d.openTotal, 1);
+  assert.deepEqual(d.cases[0].jobsDone.sort(), ["created", "report"]);
+  assert.equal(d.cases[0].station, "create"); assert.equal(d.cases[0].state, "run");
+});
+
+test("a database without the host_stats column (null), given as text, or holding rubbish: dashes, never a crash", async () => {
+  for (const host of [null, "not json", "{\"cpu\": \"high\"}", 7]) {
+    const d = await flowNow(scope, fakeDb([[], [{ id: "w", ago: 5, host }], [{ n: 0 }], [], [{ n: 0 }]]) as never, noStops);
+    assert.equal(d.worker.online, true); assert.equal(d.worker.cpu, null); assert.equal(d.worker.slots, null); assert.equal(d.worker.busy, 0);
+  }
+});
+
+test("no worker ever reported, or the last report is old: offline, no load shown, Merimen steps stop", async () => {
+  const none = await flowNow(scope, fakeDb([[kase({})], [], [{ n: 0 }], [{ worker: "w", n: 3 }], [{ n: 1 }], []]) as never, noStops);
+  assert.deepEqual({ online: none.worker.online, seen: none.worker.seenAgoSec, busy: none.worker.busy }, { online: false, seen: null, busy: 0 });
+  const old = await flowNow(scope, fakeDb([[kase({})], [{ id: "w", ago: ONLINE_SEC + 1, host: null }], [{ n: 0 }], [{ worker: "w", n: 3 }], [{ n: 1 }], []]) as never, noStops);
+  assert.equal(old.worker.online, false); assert.equal(old.worker.busy, 0);
+  assert.deepEqual({ state: old.cases[0].state, why: old.cases[0].why }, { state: "stop", why: "The Mac mini is offline" });
+});
+
+test("more open cases than the list holds: the real count is reported, so the page can say N of M", async () => {
+  const d = await flowNow(scope, fakeDb([[kase({ status: "uploaded", active_job: null })], [], [{ n: 0 }], [], [{ n: OPEN_LIMIT + 40 }]]) as never, noStops);
+  assert.equal(d.openTotal, OPEN_LIMIT + 40); assert.equal(d.cases.length, 1);
+});
+
+test("no case is with the worker: the events are not read at all", async () => {
+  const db = fakeDb([[kase({ status: "uploaded", active_job: null })], [], [{ n: 0 }], [], [{ n: 1 }]]);
+  await flowNow(scope, db as never, noStops);
+  assert.equal(db.asked.length, 5);
+});
+
+test("pickWorker: newest wins; among live ones the one with host numbers; nothing reported is null", () => {
+  assert.equal(pickWorker([]), null);
+  assert.equal(pickWorker([{ id: "a", ago: null, host: null }]), null);
+  assert.equal(pickWorker([{ id: "a", ago: 400, host: { cpu: 1 } }, { id: "b", ago: 200, host: null }])?.id, "b");
+  assert.equal(pickWorker([{ id: "a", ago: 2, host: null }, { id: "b", ago: 30, host: { cpu: 1 } }])?.id, "b");
+  assert.equal(pickWorker([{ id: "a", ago: 2, host: null }, { id: "b", ago: 300, host: { cpu: 1 } }])?.id, "a");
+});

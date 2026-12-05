@@ -143,12 +143,26 @@ export function hostOf(raw: unknown, nowSec: number): Pick<WorkerNow, "slots" | 
   return { slots, cpu: num(r.cpu, 0, 100), gpu: num(r.gpu, 0, 100), memUsedGb: num(r.mem_used_gb, 0, 1e5), memTotalGb: num(r.mem_total_gb, 0, 1e5), chip, cores };
 }
 
+/** A worker is online when it reported in the last 90 seconds: the same rule the app uses everywhere (ext/worker-store.ts workerOnline). */
+export const ONLINE_SEC = 90;
+export type WorkerRow = { id: string; ago: number | null; host: unknown };
+/** Several machines may have reported (an old one, a test one). The page shows ONE: the one seen last; between two that are both
+ * online, the one that sends host numbers (the real machine, not a bare heartbeat). */
+export function pickWorker(rows: WorkerRow[]): WorkerRow | null {
+  const seen = rows.filter((r) => r.ago !== null && Number.isFinite(r.ago)).sort((a, b) => (a.ago as number) - (b.ago as number));
+  if (!seen.length) return null;
+  const live = seen.filter((r) => (r.ago as number) < ONLINE_SEC);
+  return live.find((r) => r.host && typeof r.host === "object") ?? seen[0];
+}
+
 export type FlowData = {
   at: string;
   worker: WorkerNow;
   cases: FlowCase[];
   /** cases that reached the end in the last 24 hours (the dock shows the newest few, this is the real count) */
   doneToday: number;
+  /** every open case there is; more than the open ones in `cases` when the list was cut (the page then says so) */
+  openTotal: number;
 };
 
 export type StationCount = { id: StationId; run: number; wait: number; stop: number; total: number };
@@ -186,5 +200,5 @@ export function demoFlow(tick: number): FlowData {
   });
   const busy = cases.filter((c) => c.state === "run" && (c.station === "create" || c.station === "parts" || c.station === "check")).length;
   const worker: WorkerNow = { online: true, seenAgoSec: 4, busy, slots: 6, cpu: 18 + busy * 13 + (tick % 3) * 4, gpu: 6 + (tick % 4) * 5, memUsedGb: 9.5 + busy * 0.6, memTotalGb: 24, chip: "Apple M4", cores: 10 };
-  return { at: new Date().toISOString(), worker, cases, doneToday: cases.filter((c) => c.state === "done").length + 6 };
+  return { at: new Date().toISOString(), worker, cases, doneToday: cases.filter((c) => c.state === "done").length + 6, openTotal: cases.filter((c) => c.state !== "done").length };
 }
