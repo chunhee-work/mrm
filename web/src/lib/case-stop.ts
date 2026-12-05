@@ -27,7 +27,7 @@ export function classifyStop(message: string | null | undefined, step: Stop["ste
   // a sentence that says what the user does (press 完成 again, check the estimate first): shown as it is, ahead of the generic kinds
   if (/press 完成 twice|press 完成 again without changing|check the estimate|in Merimen, then press 完成 again/.test(m)) return { kind: "hand", step, note: m.replace(/^Phase [AB](:| (stopped|blocked|not saved)\.)\s*/, "").slice(0, 400), retry: true };
   if (!m || /^Worker error$|^Stopped after \d+ tries| crashed: | ended with code | ran over \d+ s|could not be read|Step 2 plan not written|Step 2 catalogue not written|wrote no final photo names/.test(m)) return { kind: "ours", step, retry: true };
-  if (/by hand|hand fix|look at the case's photos|Not submitted, \d+ to fix|final check: |ADD\?|fields still pink/.test(m)) return { kind: "hand", step, note: m.replace(/^Phase [AB](:| (stopped|blocked|not saved)\.)\s*/, "").slice(0, 400), retry: true };
+  if (/by hand|hand fix|car colour was not found in the photos|look at the case's photos|Not submitted, \d+ to fix|final check: |ADD\?|fields still pink/.test(m)) return { kind: "hand", step, note: m.replace(/^Phase [AB](:| (stopped|blocked|not saved)\.)\s*/, "").slice(0, 400), retry: true };
   return { kind: "merimen", step, retry: true };
 }
 

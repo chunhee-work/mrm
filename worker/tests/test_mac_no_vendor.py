@@ -129,7 +129,19 @@ def test_the_guesses_reach_the_timeline_within_its_rows(tmp_path):
     from autopilot_worker import mac_phase
 
     (tmp_path / "data").mkdir()
-    (tmp_path / "data" / "XX1.json").write_text(json.dumps({"notes": [f"note {i}" for i in range(9)] + ["Claude read the colour"]}))
+    (tmp_path / "data" / "XX1.json").write_text(json.dumps({"notes": [f"insured city {i} (from the postcode)" for i in range(9)] + ["Claude read the colour: SILVER (0.6)"]}))
     g = mac_phase._guesses(str(tmp_path), "XX1")
-    assert len(g) == mac_phase.GUESS_LINES and g[0] == "Guessed: note 0"
+    # the colour guess comes first even when it was the last note, with no vendor word; the rest is counted, not dropped silently
+    assert len(g) == mac_phase.GUESS_LINES and g[0].startswith("Guessed: ") and "colour" in g[0] and "claude" not in g[0].lower()
+    assert g[-1] == "Guessed: 5 more (addresses / postcodes), in the case data"
     assert mac_phase._guesses(str(tmp_path), "NOPE") == []
+
+
+def test_missing_data_waits_for_its_document_on_the_mac_path():
+    from autopilot_worker import mac_phase
+    from autopilot_worker.create_spec import SpecError
+
+    o = mac_phase._spec_stop(SpecError("missing_data", "chassis"), {"plate": "XX1", "case_data": {}}, "A")
+    assert o.case_status == "pending_doc" and o.pending_doc == "RC"
+    o = mac_phase._spec_stop(SpecError("colour_final", ""), {"plate": "XX1"}, "A")
+    assert o.job_state == "failed" and "car colour was not found" in o.event

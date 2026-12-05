@@ -3,7 +3,9 @@ import { pollUntil, pollUntilNavigated } from './waitready.mjs';
 const [,,CID,EXT,SESSF]=process.argv;const SESS=readFileSync(SESSF,'utf8').trim();
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));const page=await b.contexts()[0].newPage();page.on('dialog',async d=>{await d.accept().catch(()=>{});});
 await page.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRestinterface&fuseaction=dsp_selection&caseid=${CID}&extid=${EXT}&${SESS}`,{waitUntil:'domcontentloaded'});
-await pollUntil(page,()=>!![...document.querySelectorAll('td[onclick]')].find(e=>/MClk/.test(e.getAttribute('onclick'))&&/^Next/.test(e.textContent.trim())),{timeout:5000});
+// Next here is "Save & Edit Estimates": it saves this page. No RC shows dsp_selection is ready when its cells exist (on
+// dsp_details it was not), so the original fixed wait stays before this save (review 2026-12-05)
+await page.waitForTimeout(5000);
 let prevUrl=page.url();
 const AS_VISIBLE=()=>!![...document.querySelectorAll('input,button,a,td,span')].find(e=>/^Apply & Submit$/.test((e.value||e.textContent||'').trim())&&e.offsetParent!==null);
 // a Thatcham "Apply & Submit" can be drawn after the page reports loaded: before deciding it is not there, wait for it up to the

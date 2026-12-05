@@ -229,7 +229,7 @@ def main():
                 if chosen:
                     v["modelValue"] = chosen
                     if res["status"] != "OK":
-                        nxt = ", ".join(t for t, _s, val in (res.get("top") or []) if val != chosen)[:160]
+                        nxt = ", ".join(t for t, sc, val in (res.get("top") or []) if val != chosen and sc > -99)[:160]
                         print(f"   {p}: closest match ({res.get('basis', 'RC')}) {res.get('closest_text') or ''}" + (f"; also close: {nxt}" if nxt else ""))
                 v["modelStatus"] = res["status"]
             # 2026-11-10 (user: "jev is fast and cheap, add it in"): Jev second vote, ~0.3 s. Test on 16 past cases: when Jev's
@@ -441,16 +441,22 @@ def main():
         # playbook 05: verify by reload PD 10 / SP 0 / L 30x4 (without the Part Discount every later Save fails). A plate whose
         # read-back is not that is set once more; still wrong -> the worker stops it with the reason (review 2026-12-05)
         good = lambda l: re.search(r"PD=10(\.0+)? SP=0(\.0+)? L=30(\.0+)?/30(\.0+)?/30(\.0+)?/30(\.0+)?\b", l)  # noqa: E731
-        bad = [m.group(1) for m in (re.match(r"(\S+): ", l.strip()) for l in out.splitlines()) if m and m.group(1) in ok and not good(l)]
+        # every plate of the step needs a good read-back line: one with no line at all (the script crashed before it) counts too
+        fine = lambda txt, p: any(l.strip().startswith(p + ":") and good(l) for l in txt.splitlines())  # noqa: E731
+        for l in out.splitlines():
+            if "WAIT TIMEOUT" in l: print("   " + l.strip())
+        bad = [p for p in ok if not fine(out, p)]
         if bad:
             print(f"   rates not as playbook 05 on reload for {', '.join(bad)}: set again")
             again = safe("disclabourpar.mjs", ",".join(bad), "session_base.txt", rf, timeout=1800)
             out = "\n".join(l for l in out.splitlines() if not any(l.strip().startswith(p + ":") for p in bad)) + "\n" + again
-            still = [p for p in bad if not any(l.strip().startswith(p + ":") and good(l) for l in again.splitlines())]
-            if still and WORKER:
+            still = [p for p in bad if not fine(again, p)]
+            if still:
                 print("\n".join("   " + l.strip() for l in again.splitlines() if l.strip()))
-                print(f"   STOP: {', '.join(still)} rates not saved (Part Discount 10 / Special 0 / Labour 30 not read back after two tries)")
-                sys.exit(1)
+                if WORKER:
+                    print(f"   STOP: {', '.join(still)} rates not saved (Part Discount 10 / Special 0 / Labour 30 not read back after two tries)")
+                    sys.exit(1)
+                print(f"   ⚠️ {', '.join(still)} rates still not as playbook 05 after two tries: set them in Merimen")
         rep = json.load(open(rf))
         for l in out.splitlines():
             m = re.match(r"(\S+): .*Betterment=(.+)$", l.strip())

@@ -27,7 +27,7 @@ from .create_spec import SpecError, pending_doc
 # ("== <n> ...") and the Step 2 planner line first, then fill with the newest lines.
 TIMELINE_HEADERS = 4
 TIMELINE_LINES = 36
-_KEEP_LINE = re.compile(r"^(== \d|.*Step 2 plan)")
+_KEEP_LINE = re.compile(r"^(== \d|.*Step 2 plan|.*closest match \()")
 
 
 def enabled(env=None) -> bool:
@@ -486,6 +486,7 @@ def build(case: dict, *, driver, lock: bool, base: str | None = None, need_docs:
 
 
 GUESS_LINES = 6  # inside SCRIPT_ROWS with the 4 header rows and TIMELINE_LINES
+_FIRST_GUESS = re.compile(r"colou?r|impact|model|Liberty|branch", re.I)
 
 
 def _guesses(batch: str, plate: str) -> list[str]:
@@ -497,7 +498,15 @@ def _guesses(batch: str, plate: str) -> list[str]:
             notes = json.load(f).get("notes") or []
     except (OSError, ValueError):
         return []
-    return [mac_run.no_vendor(f"Guessed: {n}")[:EVENT_MAX] for n in notes if str(n).strip()][:GUESS_LINES]
+    notes = [str(n) for n in notes if str(n).strip()]
+    # the plan's Risks guesses first (colour confidence, impact, model, Liberty branch), then addresses: a long list loses the
+    # least important ones, and the last line says how many were left out (egm-178 r2)
+    first = lambda n: 0 if _FIRST_GUESS.search(n) else 1  # noqa: E731
+    notes = sorted(notes, key=first)
+    out = [mac_run.no_vendor(f"Guessed: {n}")[:EVENT_MAX] for n in notes[:GUESS_LINES]]
+    if len(notes) > GUESS_LINES:
+        out[-1] = f"Guessed: {len(notes) - GUESS_LINES + 1} more (addresses / postcodes), in the case data"
+    return out
 
 
 def _spec_stop(e: SpecError, case: dict, phase: str, driver=None):
@@ -508,6 +517,9 @@ def _spec_stop(e: SpecError, case: dict, phase: str, driver=None):
 
     if e.code == "colour_unknown" and int(getattr(driver, "attempts", RETRY_TRIES) or 0) < RETRY_TRIES:
         return Outcome("requeue", event=f"Phase {phase} interrupted (the car colour could not be read from the photos yet). It runs again by itself.")
+    if e.code in ("colour_unknown", "colour_final"):  # the reason and the fix in words (owner 2026-11-30), shown as a hand note
+        return Outcome("failed", case_status="waiting_user", error=e.code,
+                       event=f"Phase {phase} stopped. The car colour was not found in the photos: add a clear photo of the whole car, then press Try again")
     doc = pending_doc(e.code, e.detail, case.get("case_data"))
     if doc:
         return Outcome("failed", case_status="pending_doc", pending_doc=doc, error="documents", event=f"{_plate(case)} pending {doc}".strip())

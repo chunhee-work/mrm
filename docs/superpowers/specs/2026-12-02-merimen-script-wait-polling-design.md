@@ -78,10 +78,20 @@ real-case measurement shows it's worth continuing.
   (addparts); `gonext.mjs` waits up to 4000 ms after Next and 6000 ms after each Apply & Submit for a late-drawn Apply & Submit
   before it decides there is none. A post-Save poll that runs out prints `WAIT TIMEOUT … checked on the reload below`; the
   reload's VERIFY line shows what Merimen kept.
-- **Rates check**: phase_a.py step 6 reads back PD 10 / SP 0 / L 30×4 (playbook 05); a plate that differs is set once more,
-  and on the website worker still differing stops the case with "rates not saved" (Try again).
+- **Rates check**: phase_a.py step 6 needs, for every plate of the step, a read-back line with PD 10 / SP 0 / L 30×4
+  (playbook 05); a plate that differs or printed no line (the script crashed) is set once more; still not right stops the case
+  on the website worker with "rates not saved" (the case popup offers Try again), and prints a ⚠️ line on the owner's own runs.
+  `WAIT TIMEOUT` lines of the step are printed.
+- **dsp_selection**: "Next" there is "Save & Edit Estimates" (a save), so `gonext.mjs` keeps the original fixed 5 s wait before
+  it; no RC shows that page is ready when its cells exist.
 - `gonext.mjs` stops with "Select Parts has no Next button" instead of crashing when the page has none.
 - Capped `networkidle` waits (1.5–2 s) follow each save and Apply & Submit: Merimen keeps polling, so on such pages they run to
-  the cap. They cost speed, not safety.
+  the cap. They cost speed, not safety: the worst case is up to about 2 s slower per save than before.
+- **Goal change**: lines 18-20 said to keep the OK loops as they were; `clickOks` replaced them after a second OK was missed
+  (#250). The first OK appears only once Merimen answered the Save; the reload's VERIFY line shows what was kept.
+- **Risks**: a page that reads ready before its script filled it (kept fixed waits on dsp_details and before Next on
+  dsp_selection), a missed dialog (clickOks waits the old gap for a next one), a save cut short by the next goto (VERIFY line,
+  rates read-back). Alternatives not taken: waiting on Merimen's own JS objects (not stable across pages), shorter fixed waits
+  (same race, smaller).
 - Not migrated yet (later batch): dedup, delrow, fillempty, delrow_price, editpol, createpar2_sinar, dumpmodels_sinar (fixed
   waits; dumpmodels_sinar's model-list merge is under a flock since #250).

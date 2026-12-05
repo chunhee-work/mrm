@@ -13,3 +13,14 @@ Reviewers: egm-design and egm-codebase-details, both ran. **Not clean.**
 | Mac path: history prior never used; UNSURE took the RC-only winner (§1, playbook 12 rule 9) | Major | FIX (code) | phase_a.py loads model_choice_stats.json on the worker and takes `closest`; prints "also close: …" |
 | PR B scoring terms not in `score()` | Nit | Recorded | Status as the plan's "Today" says |
 | Per-step seconds / car-model line on the Mac path | Nit | Recorded | egm-mac next-plan item |
+
+## Round 2
+Reviewers: egm-design and egm-codebase-details, both ran. **Not clean** (one Major).
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Colour / impact guesses were the first cut by the 6-line cap | Major | FIX (code) | Colour, impact, model, Liberty first; last line counts the rest; test |
+| "closest match … also close" line cut from the timeline | Nit | FIX (code) | Kept like step headers; wrong-family options left out of "also close" |
+| Colour stop said nothing useful (fell to "a step in Merimen") | Nit | FIX (code) | Sentence with the fix ("add a clear photo of the whole car, then press Try again"), shown as a hand note; test |
+| `missing_data` on the Mac path untested | Nit | FIX (test) | |
+| "No Merimen model option" stop gives the user nothing to press | Nit | OWNER | The plan keeps this stop; egm-mac open question 12 |

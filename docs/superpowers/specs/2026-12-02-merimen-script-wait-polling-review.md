@@ -11,3 +11,13 @@ Reviewers: egm-design and egm-codebase-details, both ran. **Not clean.**
 | Rates read-back never checked (playbook 05) | Major | FIX (code) | phase_a step 6 re-sets once, then stops on the worker |
 | gonext crashed with no Next button | Nit | FIX (code) | STOP line, exit 1 |
 | Design out of date (helpers, kept waits, networkidle, unmigrated scripts) | Nit | FIX (doc) | "As built" section |
+
+## Round 2
+Reviewers: egm-design and egm-codebase-details, both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Rates check missed a plate with no read-back line (script crash) and could list a plate twice (WAIT TIMEOUT line) | Major | FIX (code) | Every plate needs a good line; list from `ok`, no duplicates |
+| gonext pressed Next ("Save & Edit Estimates", a save) once its cell existed, with no RC evidence | Major | FIX (code) | Original fixed 5 s wait back before Next |
+| No ⚠️ on the owner's runs; WAIT TIMEOUT not shown by step 6 | Nit | FIX (code) | Both printed |
+| No Alternatives / Risks; goal said keep OK loops; worst case slower | Nit | FIX (doc) | |
