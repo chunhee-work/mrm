@@ -1,7 +1,7 @@
-# Website worker runs the Mac batch scripts (rev 16, 2026-12-05)
+# Website worker runs the Mac batch scripts (rev 17, 2026-12-05)
 
 Rev 1 (2026-11-29) was the plan; the code was built from it and has moved on (Mac mini host, several cases at once, head-start
-planner). Rev 2-16 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
+planner). Rev 2-17 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
 Owner rules this design must keep: `egm-mac/owner_rules_context.md`.
 
 ## Goal
@@ -10,17 +10,17 @@ Owner decision 2026-11-29 16:08 MYT: the website worker does a case by running t
 `tools/mrm-bot/*.mjs` they call). `tools/batch/intake.py` (WhatsApp zip → batch folder) and the Mac's step-1 reading agents are
 **not** run: the website already holds the files and the read case data, so `mac_batch.write_batch` / `data_json` build the batch
 folder in their place. The scripts carry hooks the worker uses (`MRM_WORKER` exit 75, `MRM_CDP`, the per-window session file,
-`NAMES_DIR`, `PHOTOPLAN`, the `fillempty` "empty left" line) and the worker reads their output lines (see Risks). The repo's `playbook/` is the law for every Merimen step. The worker never submits to the insurer.
+`NAMES_DIR`, `PHOTOPLAN`, the `fillempty` "empty left" line, and finish.py's worker-only delete of a door row with no
+photo, see Risks "Mapping") and the worker reads their output lines (see Risks). The repo's `playbook/` is the law for every Merimen step. The worker never submits to the insurer.
 
 Targets (owner 2026-12-02 / 2026-12-05): **3.5 minutes per case end to end** (upload to "ready to submit by hand", the user's
 naming time left out), and **100 cases at once**.
 
 Done when: one real case goes website upload → 「完成」 → "Ready to submit in Merimen by hand", every Merimen step done by the Mac
 scripts, and the timeline shows each step. As built this is met for Phase A only: every `== <n>` step header of phase_a.py and
-the Step 2 planner line of a run are kept, then its newest lines naming the plate. phase_b.py, apply_plan.py and finish.py print no
-such header, so in Phase B only lines naming the plate are kept (apply_plan's `manual` / `est` lines appear only when they stop the case (`manual []`, `est []`); its fillempty line never appears,
-a PDC left empty shows as "Step 2 did not fully land"; `STOP` and `Traceback` lines are kept even when they do not name the plate,
-subject to the newest-36 cut, and the case line always shows the first stop);
+the Step 2 planner line of a run are always kept, then the newest of the other lines `mac_run.parse` keeps (lines naming the
+plate, lines starting with `==`, STOP / Traceback lines, the worker's own Step 2 and 完成 lines, and the soft stops such as
+`manual []`). phase_b.py, apply_plan.py and finish.py print no `== <n>` header, so Phase B's steps show only through those lines;
 showing Phase B's steps is a next-plan item. In all at most 36 script rows after at most 3 header rows (prep, rules, one odometer cost; 4 kept as room), inside `store.SCRIPT_ROWS` 40. Measuring the end-to-end time against the targets is the next plan
 (today only `phase_a_timing.json` browser minutes, the prep line, and each job's start and end in the worker log, not on the
 timeline, are measured; its "waited" part also holds the job's own rules pull).
@@ -99,7 +99,8 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
    fix what stopped it)"; for another firm's case or a job running now: "Waiting: another case of plate X is being worked on …",
    with nothing about that case. It waits as long as that case stays open (see Risks). The owner's own Mac runs are not covered.
 2. **phase_a job** → `phase_a.py <batch> <PLATE>`: model pick (UNSURE → closest, flagged), create, ids, report, rates + betterment,
-   narratives, documents, naming page, photos with the **model's** names (the user's renames are applied in Phase B), car-model
+   narratives, documents, naming page, photos with the **model's** names (the user's renames are applied in Phase B; a case already marked 「完成」 is uploaded by
+   phase_b.py with the final names, `DONE_PLATES`), car-model
    report, Step 2 catalogue + draft plan (step 12, skipped with `SPEC=0`; with no fresh catalogue there is no head start, and with no
    catalogue file at all Phase B stops: phase_b.py prints "NO head-start catalogue", a stop only we can fix; an older catalogue
    another case or the owner's run left is not refused by Phase B, see Risks), then, on a live run only (TEST / dry run starts
@@ -153,7 +154,8 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
 
 ## Env contract for the scripts (`mac_run._env`)
 `BATCH_DIR`, `DONE_PLATES`, `PAR=1`, `MRM_ACCOUNT`, `MRM_CDP` (only when `MRM_PORT_ACCOUNTS` maps a port to the account; otherwise removed, so the scripts use the account's default 9222-9225 window), `MRM_WORKER=1`, `PYTHONUNBUFFERED=1`, `TEST`, `MGR`, `ADJ`; in
-Phase B `NAMES_DIR` (and `PHOTOPLAN` under TEST). The worker's own secrets (`WORKER_ONLY` list, `PG*`, `DATABASE_*`) are removed.
+Phase B `NAMES_DIR`, `DONE_PRESSED_AT` (the case's 「完成」 time, so a 完成 pressed before a PRICE STOP was shown confirms
+nothing) (and `PHOTOPLAN` under TEST). The worker's own secrets (`WORKER_ONLY` list, `PG*`, `DATABASE_*`) are removed.
 `MRM_WORKER=1` makes a logout end the script with exit 75 (the job is put back and re-run after the re-login) instead of waiting
 for a hand login, and a write script is never re-run after a logout. Timeout: 7200 s per script run (the process group is killed,
 exit 124 with a `STOP:` line, a person stop, not a put-back); each `.mjs` inside has its own limit: 900 s by default (`mrm.run`),
@@ -220,7 +222,8 @@ the reason and the fix (stopped-case popup).
   no plan written, phase_b.py wrote no final names) shows Retry; something to mend in Merimen by hand, and every stop whose
   sentence says what to press (photos out of order: 完成 twice; Select Parts did not load: 完成 again; apply_plan.py failed: check
   the estimate; PRICE / HINGE STOP: fix that row or comment in Merimen, then 完成 again) shows the worker's sentence and Try again; anything else shows Try again.
-  **Gap:** a stop only we can fix tells nobody on our side by itself: alerts.py mails only a stuck job (to that firm's owner), an
+  **Gap:** a stop only we can fix tells nobody on our side by itself: alerts.py mails only a stuck job (to that firm's owner, whose
+  mail asks for a worker restart they cannot do), an
   account out of credit and repeated failed rules pulls (to `WORKER_ALERT_EMAIL`) (open question 12).
 - Owner 2026-12-05 (question 1): **keep these safety stops**, each shown in the UI with its reason and fix.
 
@@ -269,7 +272,7 @@ the reason and the fix (stopped-case popup).
   Next plan: detect "Chrome went away" after a run and put the case back like a logout; the load test must include a Chrome
   crash under N tabs.
 - **Planner load**: no host-wide limit on Phase B planner runs, nor on the odometer agent reads (`_odo_by_claude`, opus, 180 s per try, up to 3 tries,
-  in Phase A and Phase B whenever Jev cannot read the odometer); at 100 cases up to ~100 of each at once (API limits, memory).
+  in Phase A and Phase B whenever Jev cannot read the odometer and this worker process has no answer for that photo yet); at 100 cases up to ~100 of each at once (API limits, memory).
   The load test must measure it; a limit is the fix if it fails.
 - **Customer data on disk**: each case folder keeps PDFs, photos, `up/` copies, `data/<PLATE>.json` (names, IC numbers,
   addresses) and the last 20 script logs, and `~/mrm-bot/cases_`, `report_`, `uploads_<case id>.json` hold the same details.
@@ -292,7 +295,9 @@ the reason and the fix (stopped-case popup).
   lone-side rules, `merimen_report.NEVER_SAVES`, the colour / odometer reads). A playbook commit reaches the Mac at once but these
   copies only with a worker code change and redeploy, so they can drift (the reason the old worker steps were dropped). Nothing
   checks it today: the golden mapping test waits for the owner's files. Mitigation: open question 13.
-- **Mapping**: `mac_batch.fix_lone_sides` flips lone LH/RH desk names, `data_json` guesses the impact side and matches the
+- **Mapping**: finish.py (worker only, `MRM_WORKER=1`) deletes a Front/Rear LH/RH door estimate row that has no photo by
+  itself (`delrow.mjs`), where on the Mac a person looks first; a check that flags a door wrongly (a photo named differently) removes
+  a needed part, shown only as a plate line on the timeline. `mac_batch.fix_lone_sides` flips lone LH/RH desk names, `data_json` guesses the impact side and matches the
   workshop, `mac_phase._extras` / `_odo_by_claude` read colour and odometer (Jev, then a second agent read of the odometer photo). Each can put wrong data in Merimen; only partly tested.
 - **Shared `~/mrm-bot`** with the owner's own runs: `state/`, `s2/`, `photoplan.json`, `extmap_b4.json`, `cases_*.json`.
 

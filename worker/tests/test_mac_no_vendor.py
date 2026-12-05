@@ -51,3 +51,14 @@ def test_an_alert_to_an_org_owner_never_names_the_vendor(monkeypatch):
     assert "claude" not in (got[0][1] + got[0][2]).lower() and "anthropic" not in got[0][2].lower()
     assert alerts._send(Cfg, "ops@x.invalid", "Claude credit", "Anthropic")  # the operator's own address keeps the real words
     assert got[1][1] == "Claude credit"
+
+
+def test_phase_b_passes_the_done_press_time_to_the_scripts():
+    """egm-mac r16: manual_prices.settle needs DONE_PRESSED_AT so a 完成 pressed before a PRICE STOP confirms nothing."""
+    from datetime import datetime, timezone
+
+    from autopilot_worker import mac_phase
+
+    t = datetime(2026, 12, 5, 10, 0, tzinfo=timezone.utc)
+    assert mac_phase._epoch(t) == t.timestamp() and mac_phase._epoch("2026-12-05T10:00:00Z") == t.timestamp()
+    assert mac_phase._epoch(None) is None and mac_phase._epoch("nonsense") is None

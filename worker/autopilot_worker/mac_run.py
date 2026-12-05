@@ -616,11 +616,15 @@ def applied_mark(batch: str, plate: str) -> str:
 
 
 def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: bool = False, manager: str = "", adjuster: str = "",
-            timeout: int = 7200, runner=_run, guard=lambda: True) -> MacRun:
+            timeout: int = 7200, runner=_run, guard=lambda: True, pressed_at: float | None = None) -> MacRun:
     """phase_b.py, then the planner (REVISE on the changed names, or the full plan when Phase A wrote none), then apply_plan.py.
     `planner(batch, plate, phase_b_output) -> (ok, note)` writes ~/mrm-bot/s2/final_plan_<PLATE>.json."""
     env = _env(batch=batch, account=account, test=test, done=True, plate=plate, manager=manager, adjuster=adjuster)
     env["NAMES_DIR"] = os.path.join(batch, "db", "names")
+    if pressed_at:  # plan #246: a 完成 pressed before a PRICE STOP was shown confirms nothing (manual_prices.settle, egm-mac r16)
+        env["DONE_PRESSED_AT"] = f"{pressed_at:.3f}"
+    else:
+        env.pop("DONE_PRESSED_AT", None)
     if test:  # TEST never changes the real photo plan: a copy in the batch folder (phase_b.py and naming.py read PHOTOPLAN)
         env["PHOTOPLAN"] = test_photoplan(batch)
     # `guard()` is False once the user took 完成 back or changed a name (the website cancels only a job still queued and counts on

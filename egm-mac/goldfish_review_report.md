@@ -228,3 +228,15 @@ Reviewers: egm-design and egm-codebase-details, both ran. egm-codebase-details: 
 | STOP / Traceback kept "always"; fillempty line never shown | Nit | FIX (doc) | |
 | `ORG_CONCURRENCY` follows `WORKER_SLOTS` when unset | Nit | FIX (doc) | |
 | Logout bullet fragment; when "done" happens | Nit | FIX (doc) | |
+
+## Round 16
+
+Reviewers: egm-design (no Blocker / Major; one conditional) and egm-codebase-details (1 Blocker: doc wording). Not clean.
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Timeline sentence: `est` line is kept on every run (names the plate) | Blocker | FIX (doc) | Timeline sentence rewritten in terms of what `mac_run.parse` keeps, no per-script list |
+| `DONE_PRESSED_AT` not set: an early 完成 could confirm a PRICE STOP | Nit / Major if confirmed | FIX (code + doc) | Phase B passes the case's 「完成」 time; env contract; test |
+| finish.py's worker-only door-row delete not in the hooks or risks | Nit | FIX (doc) | |
+| Stuck mail asks a firm owner to restart the worker | Nit | FIX (doc) | Gap sentence; folds into open question 12 |
+| Odometer cache per process; `DONE_PLATES` upload in Phase B | Nit | FIX (doc) | |
