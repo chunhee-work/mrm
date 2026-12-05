@@ -758,12 +758,12 @@ def _auto_tick(cfg, repo, rows, *, auto_launch, now, step_tabs, mail, busy_orgs=
     t = now()
     try:
         running = set(busy_orgs() if busy_orgs else ())  # orgs with a step running in this worker now
-    except Exception:  # noqa: BLE001
-        running = set()
+    except Exception:  # noqa: BLE001  (not known: every org counts as stepping, so nothing is stopped on a guess)
+        running = None
     tick = chrome_ports.refresh(cfg, repo, rows, launch=auto_launch or chrome_ports.spawn_logged, now=now,
                                 step_tabs=set(step_tabs() if callable(step_tabs) else (step_tabs or ())),
                                 held=lambda o: held(o, now) or o in _busy_since or (o in KICKED_UNTIL and KICKED_UNTIL[o] > t),
-                                mail=mail, stepping=lambda o: o in _busy_since or o in running)
+                                mail=mail, stepping=lambda o: running is None or o in _busy_since or o in running)
     if hasattr(repo, "set_ports"):  # the claim's Chrome rule sees the same map (one snapshot) this tick
         repo.set_ports(dict(tick.pm.accounts), dict(tick.pm.org_accounts), True)
     # an auto port is the OS's to give again: a holder record is kept only while that port is the holder org's own proven Chrome

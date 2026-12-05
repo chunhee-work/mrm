@@ -39,8 +39,8 @@ CLOSE_WAIT = 10.0  # seconds after Browser.close before SIGTERM
 RETENTION_DAYS = 30
 WAIT_IDLE = 120.0  # another org waits for a free Chrome: an idle one is closed after this long instead of WORKER_CHROME_IDLE_MIN
 LOG_MAX = 5 * 1024 * 1024  # bytes of one auto Chrome's log before it is started again
-ALIVE_EVERY = 60.0  # a proven Chrome is asked /json/version again at most this often
-DEAD_AFTER = 180.0  # a proven Chrome that has not answered for this long loses its proof (then stopped like an unproven one)
+ALIVE_EVERY = 60.0  # a proven Chrome is asked /json/version again once this long has passed
+DEAD_AFTER = 180.0  # a proven Chrome silent this long is stopped once nothing of its org uses it (the close sequence)
 KILL_AFTER = 60.0  # a closed Chrome still running this long after Browser.close + SIGTERM is killed
 
 
@@ -209,7 +209,7 @@ def read_active_port(profile: str) -> tuple[int, str, float] | None:
 def _version(port: int):
     from urllib.request import urlopen
 
-    with urlopen(f"http://127.0.0.1:{int(port)}/json/version", timeout=3) as r:
+    with urlopen(f"http://127.0.0.1:{int(port)}/json/version", timeout=5) as r:  # as patient as mrm.py's same_chrome
         return json.loads(r.read() or b"{}")
 
 
@@ -476,8 +476,8 @@ def _note(line: str) -> None:
 def _proof(prof: str, pid: int, *, version, started_at, t: float = 0.0) -> tuple[int, str] | None:
     """(port, browser path) of this profile's own Chrome. A proof is kept while the same main process runs and its
     DevToolsActivePort is unchanged (a Chrome keeps its port for its whole life): one slow DevTools answer never drops it. It is
-    asked again every ALIVE_EVERY: another browser id drops the proof at once, no answer for DEAD_AFTER drops it too, so a wedged
-    Chrome goes down the unproven path (stopped after LAUNCH_LIMIT, a failed start of its org) and never holds a slot for ever."""
+    asked again every ALIVE_EVERY: another browser id drops the proof at once. No answer is only recorded (STATE.alive): refresh stops a
+    Chrome silent for DEAD_AFTER once no script, step tab or running step of it is left (a failed start of its org)."""
     got = read_active_port(prof)
     if not got:
         STATE.proof.pop(prof, None)
@@ -498,14 +498,8 @@ def _proof(prof: str, pid: int, *, version, started_at, t: float = 0.0) -> tuple
             STATE.proof.pop(prof, None)
             STATE.alive.pop(prof, None)
             return None
-        silent = None if ws else (last[2] if last[2] is not None else t)
-        STATE.alive[prof] = (pid, t, silent)
-        if silent is not None and t - silent >= DEAD_AFTER:
-            _note(f"chrome {os.path.basename(prof)} has not answered for {int(DEAD_AFTER // 60)} min: proof dropped")
-            STATE.proof.pop(prof, None)
-            STATE.alive.pop(prof, None)
-            return None
-        return got[0], got[1]
+        STATE.alive[prof] = (pid, t, None if ws else (last[2] if last[2] is not None else t))
+        return got[0], got[1]  # silence alone never drops the proof: the idle-close loop stops a silent Chrome once nothing uses it
     port = prove(prof, pid, version=version, started_at=started_at)
     if port and port == got[0]:
         STATE.proof[prof] = (pid, got[2], got[0], got[1])
@@ -561,7 +555,8 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
     for prof in list(STATE.alive):
         if prof not in mine:
             STATE.alive.pop(prof, None)
-    proven = {k: p for k, p in running.items() if k in org_of and k not in STATE.closing}  # a Chrome being closed is never handed out
+    proven = {k: p for k, p in running.items() if k in org_of and k not in STATE.closing  # a Chrome being closed is never handed out
+              and profile_for(st, k) not in STATE.stopping}  # nor one that was sent SIGTERM
     ok_scripts = scripts_support_auto() if supports is None else supports
     if not ok_scripts:  # old batch scripts: no auto Chrome is handed out (an old mrm.py would use TC0607's session file)
         proven = {}
@@ -636,7 +631,7 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
     # step tab, no re-login hold, for the idle time. While another org that is not held waits for a free Chrome the idle time is
     # WAIT_IDLE, and a held org's queued work and hold no longer keep its Chrome (a running step of it still does)
     # a held org waiting for a slot shortens nobody's idle time, nor does an org whose work ended since the last tick
-    someone_waits = any(not held(o) for o in STATE.wait_since if o in work)
+    someone_waits = any(not held(o) for o in STATE.wait_since if o in work and keys.get(o) not in proven)
     limit = WAIT_IDLE if someone_waits else idle_seconds(env)
     tabs = set(step_tabs or ())
     for key, port in running.items():
@@ -646,6 +641,19 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
             busy = key in scripts or _tabs_busy(port, tabs) or stepping(org)  # a step that runs (e.g. its planner) keeps it
         else:
             busy = (org is not None and org in work) or key in scripts or _tabs_busy(port, tabs) or stuck
+        quiet = STATE.alive.get(profile_for(st, key))
+        # (its own running step covers its step tabs; a silent Chrome's tab list cannot be read, so it is not asked)
+        if (quiet and quiet[2] is not None and t - quiet[2] >= DEAD_AFTER and key not in STATE.closing and key not in scripts
+                and not (org is not None and stepping(org))):
+            # wedged: no DevTools answer for DEAD_AFTER and nothing of its org uses it now. Stopped by the close sequence at once
+            # (SIGTERM now, SIGKILL after KILL_AFTER), and a failed start of its org (backoff, mail after 3). Queued work does not
+            # keep it: a silent Chrome cannot run that work anyway
+            pid = mine.get(profile_for(st, key))
+            STATE.closing[key] = (t - CLOSE_WAIT, pid, False)
+            _note(f"chrome {key} has not answered for {int(DEAD_AFTER // 60)} min: stopped")
+            if org is not None:
+                _failed_start(org, key, t, mail)
+            continue
         if busy or key not in STATE.last_busy:
             STATE.last_busy[key] = t
             continue

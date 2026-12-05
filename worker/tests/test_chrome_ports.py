@@ -515,8 +515,8 @@ def test_slow_devtools_answer_keeps_a_proven_chrome(tmp_path):
     repo = Repo(work={"o": "t"})
     port = _tick(cfg, repo, host, 1.0).pm.port("o")
     slow = lambda _p: (_ for _ in ()).throw(TimeoutError())  # noqa: E731
-    tk = cp.refresh(cfg, repo, [], launch=host.launch, now=lambda: 2.0, ps=host.ps, version=slow, started_at=lambda _p: None,
-                    supports=True, run_dir=str(tmp_path / "run"))
+    tk = cp.refresh(cfg, repo, [], launch=host.launch, now=lambda: 1.0 + cp.ALIVE_EVERY, ps=host.ps, version=slow,
+                    started_at=lambda _p: None, supports=True, run_dir=str(tmp_path / "run"))  # asked again: a slow answer
     assert tk.pm.port("o") == port and tk.pm.browsers[str(port)].startswith("/devtools/browser/")
 
 
@@ -816,8 +816,9 @@ def test_slow_ps_counts_as_failed(monkeypatch):
 
 
 def test_a_proven_chrome_that_stops_answering_is_stopped_and_counts_as_a_failed_start(tmp_path, monkeypatch):
-    """Plan C: a proven Chrome is asked again every ALIVE_EVERY; one slow answer keeps it, but no answer for DEAD_AFTER drops its
-    proof, and it is then stopped like an unproven Chrome (SIGTERM after LAUNCH_LIMIT, a failed start of its org)."""
+    """Plan C: a proven Chrome is asked again every ALIVE_EVERY. Silence keeps it in the map; once it has been silent for
+    DEAD_AFTER and nothing of its org uses it (no live script, no running step), the close sequence stops it at once and it is a
+    failed start of its org. Queued work does not keep a silent Chrome."""
     host, cfg = Host(), _cfg(tmp_path)
     prof = _running(cfg, host, "o")
     pid = host.procs[prof][0]
@@ -825,15 +826,31 @@ def test_a_proven_chrome_that_stops_answering_is_stopped_and_counts_as_a_failed_
     assert _tick(cfg, repo, host, 0.0).pm.port("o")
     monkeypatch.setattr(host, "version", lambda _p: (_ for _ in ()).throw(TimeoutError()))  # wedged: the process runs, no answer
     kills = []
-    t = 0.0
-    while t < cp.ALIVE_EVERY + cp.DEAD_AFTER - 1:
-        t += cp.ALIVE_EVERY
-        if t < cp.ALIVE_EVERY + cp.DEAD_AFTER:
-            assert _tick(cfg, repo, host, t, kill=lambda *a: kills.append(a)).pm.port("o")  # slow for a while: kept
-    t = cp.ALIVE_EVERY * 2 + cp.DEAD_AFTER
-    assert _tick(cfg, repo, host, t, kill=lambda *a: kills.append(a)).pm.port("o") is None  # silent too long: proof dropped
-    _tick(cfg, repo, host, t + cp.LAUNCH_LIMIT + 1, kill=lambda *a: kills.append(a))
-    assert kills == [(pid, cp.signal.SIGTERM)] and cp.STATE.fails[cp.key_for("o")] == 1
+    k = lambda *a: kills.append(a)  # noqa: E731
+    for t in (60.0, 120.0, 180.0, 239.0):
+        assert _tick(cfg, repo, host, t, kill=k).pm.port("o")  # slow for a while: kept
+    # silent since 60 s: at 240 s it is DEAD_AFTER, but a step of its org runs: kept, nothing sent
+    assert _tick(cfg, repo, host, 240.0, kill=k, stepping=lambda o: o == "o").pm.port("o") and kills == []
+    tk = _tick(cfg, repo, host, 241.0, kill=k)  # the step ended: stopped now
+    assert tk.pm.port("o") is None and kills == [(pid, cp.signal.SIGTERM)] and cp.STATE.fails[cp.key_for("o")] == 1
+    _tick(cfg, repo, host, 241.0 + cp.KILL_AFTER, kill=k)
+    assert kills[-1] == (pid, cp.signal.SIGKILL)
+
+
+def test_a_silent_chrome_is_never_stopped_under_a_live_script(tmp_path, monkeypatch):
+    host, cfg = Host(), _cfg(tmp_path)
+    prof = _running(cfg, host, "o")
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    (run_dir / "4242").write_text(f"{cp.key_for('o')} 4242")
+    _tick(cfg, Repo(work={"o": "t"}), host, 0.0)
+    monkeypatch.setattr(host, "version", lambda _p: (_ for _ in ()).throw(TimeoutError()))
+    kills = []
+    for t in (60.0, 120.0, 180.0, 240.0, 600.0):
+        tk = _tick(cfg, Repo(work={"o": "t"}), host, t, run_dir=str(run_dir), alive=lambda _p: True,
+                   cmdline=lambda _p: "python3 tools/batch/phase_b.py", kill=lambda *a: kills.append(a))
+        assert tk.pm.port("o")
+    assert kills == [] and prof in cp.STATE.proof
 
 
 def test_a_proven_chrome_whose_port_answers_with_another_browser_loses_its_proof(tmp_path, monkeypatch):
@@ -844,3 +861,11 @@ def test_a_proven_chrome_whose_port_answers_with_another_browser_loses_its_proof
     monkeypatch.setattr(host, "version", lambda p: {"webSocketDebuggerUrl": f"ws://127.0.0.1:{p}/devtools/browser/OTHER"})
     assert _tick(cfg, repo, host, 1.0).pm.port("o") == port  # not asked again before ALIVE_EVERY
     assert _tick(cfg, repo, host, cp.ALIVE_EVERY + 1).pm.port("o") is None and prof not in cp.STATE.proof
+
+
+def test_a_chrome_sent_sigterm_is_not_handed_out_even_if_it_proves_itself(tmp_path):
+    host, cfg = Host(), _cfg(tmp_path)
+    prof = _running(cfg, host, "o")
+    assert _tick(cfg, Repo(work={"o": "t"}), host, 0.0).pm.port("o")
+    cp.STATE.stopping[prof] = (host.procs[prof][0], 1.0)
+    assert _tick(cfg, Repo(work={"o": "t"}), host, 2.0, kill=lambda *a: None).pm.port("o") is None
