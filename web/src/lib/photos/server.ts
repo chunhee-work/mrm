@@ -65,7 +65,7 @@ export async function photoState(c0: CaseRow): Promise<Result> {
     caseId: c.id, plate: c.plate, carModel: c.carModel, status: c.status,
     done: c.photosDoneAt != null, rev: c.photosRev,
     // PHOTO_WORKER=on: where the on-site model stands (a failed status query says "idle": the cards stay usable, never "the switch is off")
-    model: model ? { state: model.state, fallback: model.fallback, claude: model.claude } : photoWorkerOn() ? { state: "idle", fallback: "off", claude: false } : null,
+    model: model ? { state: model.state, fallback: model.fallback, claude: model.claude, ...(model.needsRead ? { needsRead: true } : {}) } : photoWorkerOn() ? { state: "idle", fallback: "off", claude: false } : null,
     photos: photos.map(photoDto), extras: extras.map((e) => ({ id: e.id, name: e.name })),
   });
 }

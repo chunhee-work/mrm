@@ -1,6 +1,6 @@
 import { chromium } from 'playwright-core';
 import { readFileSync } from 'fs';
-import { pollUntil } from './waitready.mjs';
+import { pollUntil, clickOks } from './waitready.mjs';
 const [,,CID,EXT,SESSF,PARTSF,MODE]=process.argv;const SESS=readFileSync(SESSF,'utf8').trim();const P=JSON.parse(readFileSync(PARTSF,'utf8'));
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));const page=await b.contexts()[0].newPage();page.on('dialog',async d=>{await d.accept().catch(()=>{});});
 const url=`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRestinterface&fuseaction=dsp_details&caseid=${CID}&extid=${EXT}&tpins=0&${SESS}`;
@@ -24,7 +24,7 @@ for(const [g,desc,price,qty,cmt] of P){ if(existing.includes(desc.toLowerCase())
 }
 console.log('added',added,'of',P.length,'(existing',existing.length+')');
 if(MODE==='save'){await page.evaluate(()=>{document.querySelectorAll('img').forEach(im=>im.style.pointerEvents='none');});await page.getByText('Save',{exact:true}).first().click({force:true}).catch(()=>{});await pollUntil(page,()=>!![...document.querySelectorAll('input,button')].find(e=>/^OK$/.test((e.value||e.innerText||'').trim())&&e.offsetParent!==null),{timeout:6000});
- for(let i=0;i<3;i++){const ok=await page.evaluate(()=>{const t=[...document.querySelectorAll('input,button')].find(e=>/^OK$/.test((e.value||e.innerText||'').trim())&&e.offsetParent!==null);if(t){t.click();return true;}return false;});if(!ok)break;await pollUntil(page,()=>!([...document.querySelectorAll('input,button')].find(e=>/^OK$/.test((e.value||e.innerText||'').trim())&&e.offsetParent!==null)),{timeout:1200});}
+ await clickOks(page,{max:3,gap:1200}); // a second confirm dialog may follow the first (waitready.mjs)
  await page.waitForLoadState('networkidle',{timeout:1500}).catch(()=>{}); // the save round-trip may still be in flight after the OK dialog is gone
  // same reason as the goto above: element presence isn't proof the price field settled
  await page.goto(url,{waitUntil:'domcontentloaded'});await page.waitForTimeout(4500);
