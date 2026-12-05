@@ -1,0 +1,26 @@
+# Goldfish review report: egm-mac/design.md
+
+## Round 1 (2026-12-05) — reviewers: egm-design (feature-spec-standard), egm-codebase-details (implementation-readiness-standard)
+Both completed. Verdict from both: rev 1 no longer matches the code or the owner rules.
+
+| Id | Sev | Finding | Resolution |
+|---|---|---|---|
+| design-1-1 / code-1-1 | 🔴 | Host + port wrong (APC Linux, 9222) | PROPOSE FIX: rev 2 "Host and Chrome" (Mac mini, own port, MRM_PORT_ACCOUNTS / MRM_CDP) |
+| design-1-2 / code-1-3 | 🔴 | Worker and owner share `session_base.txt`; sync_session overwrites the other window's session | CODE FIX PR #251 (session file per port) + rev 2 text |
+| design-1-3 / code-1-9 | 🔴 | Many cases at once not designed | PROPOSE FIX: rev 2 "Several cases at once"; load test → open item |
+| design-1-4 / code-1-4,5 | 🔴 | Stops: doc contradicts itself and owner rule; code has many more person stops | PROPOSE FIX: full list in rev 2; ESCALATE open question 1 |
+| design-1-5 | 🔴 | No Alternatives / Non-goals | PROPOSE FIX: added |
+| code-1-2 / design-1-M2 | 🔴 | Planner is a Claude Code agent with head start, not one API call | PROPOSE FIX: rev 2 "Flow" 3 |
+| design-1-M1 | 🟡 | Speed target 4 min worker time vs 3.5 min end to end | PROPOSE FIX: Goal updated; end-to-end measure still to add |
+| design-1-M3 | 🟡 | Same estimate on re-run not described | PROPOSE FIX: Flow 4 |
+| design-1-M4 / code-1-12 | 🟡 | Mapping does more than one function | PROPOSE FIX: Risks |
+| design-1-M5 | 🟡 | "Odometer photo read by Claude" on the case timeline | CODE FIX PR #251 |
+| design-1-M6 | 🟡 | Re-login waits up to 600 s vs "log in again at once" | ESCALATE open question 2 |
+| design-1-M7 / code-1-6 | 🟡 | Rollback not one env change for cases in progress | PROPOSE FIX: Switches |
+| design-1-M8 | 🟡 | "Runs repo copy only" wrong: rules pull + ~/mrm-bot sync | PROPOSE FIX: Host |
+| design-1-M9 / code-1-8 | 🟡 | Account/port mapping | PROPOSE FIX: Host |
+| design-1-M10 | 🟡 | Customer data on disk never removed | ESCALATE open question 3; Risks |
+| code-1-1 (M1) | 🟡 | "(new)" files exist; no file list | PROPOSE FIX: Code table |
+| code-1-M2,M3,M6,M10,M11 | 🟡 | Env, timeout, switches, stop/restart, Phase B args | PROPOSE FIX: Env contract, Switches, Flow |
+| code-1-M7 | 🟡 | Batches read sibling folders; same plate | PROPOSE FIX: Risks; ESCALATE open question 4 |
+| nits | 🟢 | N1-N9 | folded into rev 2 where they change meaning; rest recorded |
