@@ -170,3 +170,10 @@ def test_mrm_refuses_an_auto_account_without_a_proven_browser(tmp_path):
     ok = sp.run([sys.executable, "-c", code], env={**env, "MRM_CDP_BROWSER": "/devtools/browser/X"}, capture_output=True,
                 text=True, timeout=60)
     assert ok.returncode == 0 and "loaded" in ok.stdout
+    # by hand (no MRM_WORKER), and without MRM_CDP: refused too, never TC0607's session file or window 9222
+    hand = {k: v for k, v in env.items() if k not in ("MRM_WORKER", "MRM_CDP")}
+    r = sp.run([sys.executable, "-c", code], env=hand, capture_output=True, text=True, timeout=60)
+    assert r.returncode != 0 and "loaded" not in r.stdout and "MRM_CDP" in r.stderr
+    r = sp.run([sys.executable, "-c", code], env={**hand, "MRM_CDP_BROWSER": "/devtools/browser/X"}, capture_output=True,
+               text=True, timeout=60)
+    assert r.returncode != 0 and "loaded" not in r.stdout

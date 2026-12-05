@@ -216,9 +216,10 @@ def _version(port: int):
 def same_browser(port: int, version=None) -> bool:
     """Right before a login is typed into an auto Chrome: the browser answering on the port is still the one proven for it (the
     OS may have given a freed port to another org's new Chrome since the map was made). A static port has no browser id: True."""
-    want = current().browsers.get(str(int(port)))
-    if not want:
-        return True
+    pm = current()
+    want = pm.browsers.get(str(int(port)))
+    if not want:  # only a static port has no browser id; any other port is not typed into (fail closed)
+        return not pm.on or any(int(p) == int(port) and k not in pm.auto for k, p in pm.accounts.items())  # switch off: as today
     try:
         ws = str(((version or _version)(port) or {}).get("webSocketDebuggerUrl") or "")
     except Exception:  # noqa: BLE001  (no answer: nothing is typed now)
@@ -289,7 +290,7 @@ class _Auto:
     proof: dict = field(default_factory=dict)  # profile -> (pid, DevToolsActivePort mtime, port, browser path) of its last proof
     unproven: dict = field(default_factory=dict)  # profile -> (pid, first time seen running without a proof)
     alive: dict = field(default_factory=dict)  # profile -> (pid, last time asked, first time without an answer or None)
-    killed: dict = field(default_factory=dict)  # profile -> pid sent SIGKILL (a survivor is not a failed start again)
+    killed: dict = field(default_factory=dict)  # profile -> pid already counted as a failed start (never counted again)
     status: dict = field(default_factory=dict)  # org -> (status, detail) for an auto org without a proven Chrome
     deleted_at: float = 0.0
 
@@ -592,6 +593,8 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
         STATE.launched_at.pop(key, None)
         _failed_start(org, key, t, mail)
         pid = mine.get(profile_for(st, key))
+        if pid:
+            STATE.killed[profile_for(st, key)] = pid  # counted once: stopping it later (1b, after its script) counts nothing more
         if pid and key not in scripts:  # it runs but never answered: stopped, so it does not hold a slot for ever
             _signal(kill, pid, signal.SIGTERM)
             STATE.stopping[profile_for(st, key)] = (pid, t)
@@ -662,7 +665,8 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
         if someone_waits and stuck:  # its slot goes to an org that can work: its queued jobs cannot be claimed during the hold
             busy = key in scripts or _tabs_busy(port, tabs) or stepping(org)  # a step that runs (e.g. its planner) keeps it
         else:
-            busy = (org is not None and org in work) or key in scripts or _tabs_busy(port, tabs) or stuck
+            busy = ((org is not None and (org in work or stepping(org))) or key in scripts or _tabs_busy(port, tabs) or stuck)
+            # (a running step keeps its Chrome even when the work query no longer counts it, e.g. consent turned off mid-step)
         if busy or key not in STATE.last_busy:
             STATE.last_busy[key] = t
             continue

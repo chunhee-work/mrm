@@ -301,7 +301,7 @@ def test_idle_close_after_idle_time_only(tmp_path):
     assert len(closed) == 1  # sent once
 
 
-@pytest.mark.parametrize("why", ["work", "held", "script", "tab", "tabs_unknown"])
+@pytest.mark.parametrize("why", ["work", "held", "script", "tab", "tabs_unknown", "stepping"])
 def test_idle_close_never_while_busy(tmp_path, monkeypatch, why):
     host, cfg = Host(), _cfg(tmp_path)
     _running(cfg, host, "o")
@@ -312,6 +312,8 @@ def test_idle_close_never_while_busy(tmp_path, monkeypatch, why):
     kw = {}
     if why == "held":
         kw["held"] = lambda org: org == "o"
+    if why == "stepping":  # a step runs (e.g. its planner) while the work query no longer counts it (consent turned off)
+        kw["stepping"] = lambda org: org == "o"
     if why == "script":
         (run_dir / "4242").write_text(f"{cp.key_for('o')} 4242")
         kw.update(alive=lambda _p: True, cmdline=lambda _p: "python3 tools/batch/phase_a.py")
@@ -587,6 +589,7 @@ def test_same_browser_before_a_login_is_typed():
         assert not cp.same_browser(51000, version=ans("B2"))
         assert not cp.same_browser(51000, version=lambda _p: (_ for _ in ()).throw(OSError("refused")))
         assert cp.same_browser(9322, version=ans("X"))  # static: no browser id, as today
+        assert not cp.same_browser(52000, version=ans("B1"))  # a port in no map: fail closed, nothing typed
     finally:
         cp.reset()
 
@@ -930,3 +933,26 @@ def test_a_sigkill_survivor_is_not_a_second_failed_start(tmp_path):
     for dt in (1, cp.LAUNCH_LIMIT + 2):  # it survives: stopped again, but counted once
         _tick(cfg, repo, host, t + dt, kill=k)
     assert kills[-1][1] == cp.signal.SIGTERM and cp.STATE.fails[cp.key_for("o")] == 1
+
+
+def test_a_start_that_timed_out_under_a_live_script_is_counted_once(tmp_path):
+    """A start past LAUNCH_LIMIT counts as failed once; when its script ends and the unproven rule stops it, nothing more."""
+    host, cfg = Host(), _cfg(tmp_path)
+    repo = Repo(work={"o": "t"})
+    _tick(cfg, repo, host, 0.0, launch=lambda argv: host.launch(argv, answer=False))
+    prof = cp.profile_for(cfg.state_dir, cp.key_for("o"))
+    host.start(prof, write=False)
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    (run_dir / "4242").write_text(f"{cp.key_for('o')} 4242")
+    kills = []
+    k = lambda *a: kills.append(a)  # noqa: E731
+    live = dict(run_dir=str(run_dir), alive=lambda _p: True, cmdline=lambda _p: "python3 tools/batch/phase_b.py", kill=k)
+    _tick(cfg, repo, host, cp.LAUNCH_LIMIT + 1, **live)
+    assert cp.STATE.fails[cp.key_for("o")] == 1 and kills == []  # counted, not stopped under the script
+    (run_dir / "4242").unlink()
+    t = cp.LAUNCH_LIMIT + 2
+    for dt in (0, cp.LAUNCH_LIMIT + 1, 2 * cp.LAUNCH_LIMIT + 2):
+        _tick(cfg, repo, host, t + dt, run_dir=str(run_dir), kill=k)
+    assert kills and kills[0][1] == cp.signal.SIGTERM
+    assert cp.STATE.fails[cp.key_for("o")] == 1  # stopping it later counts nothing more

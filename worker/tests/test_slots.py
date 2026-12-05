@@ -867,6 +867,32 @@ def test_only_one_slots_worker_per_state_folder(tmp_path):
 
 
 
+def test_second_auto_worker_on_the_host_is_refused_across_state_folders(tmp_path, monkeypatch):
+    """Plan #254: with WORKER_CHROME_AUTO=on, a second worker with ANOTHER state folder and another static port, sharing only
+    WORKER_LOCK_DIR, is refused by the host-wide auto lock (the message names it). Control: with the switch off it starts."""
+    import pytest as _pt
+
+    from autopilot_worker import __main__ as m
+
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))
+    monkeypatch.setenv("WORKER_CHROME_AUTO", "on")
+    one = Config.from_env({"WORKER_STATE": str(tmp_path / "s1"), "CHROME_BIN": "/usr/bin/true", "WORKER_SLOTS": "2",
+                           "WORKER_ACCOUNTS": "main:9322"})
+    two = Config.from_env({"WORKER_STATE": str(tmp_path / "s2"), "CHROME_BIN": "/usr/bin/true", "WORKER_SLOTS": "2",
+                           "WORKER_ACCOUNTS": "other:9333"})
+    try:
+        assert m._one_slots_process(one) is True
+        with _pt.raises(SystemExit) as e:
+            m._one_slots_process(two)
+        assert "autopilot-worker-chrome-auto.lock" in str(e.value)
+        monkeypatch.setenv("WORKER_CHROME_AUTO", "off")
+        assert m._one_slots_process(two, hold=False) is True  # switch off: only its own folder and port, both free
+    finally:
+        for f in m._SLOTS_LOCK:
+            f.close()
+        m._SLOTS_LOCK.clear()
+
+
 def test_a_lock_file_that_cannot_be_opened_names_the_file_not_another_worker(tmp_path, monkeypatch):
     import pytest as _pt
 

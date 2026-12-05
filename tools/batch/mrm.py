@@ -29,8 +29,9 @@ if os.environ.get("MRM_WORKER") == "1":
         sys.exit("mrm.py: MRM_WORKER=1 needs MRM_ACCOUNT (never guessed)")
     if ACC not in ACCOUNTS and not os.environ.get("MRM_CDP"):
         sys.exit(f"mrm.py: account {ACC} is not one of {', '.join(ACCOUNTS)} and has no MRM_CDP (never another account's window)")
-    if _AUTO.match(ACC) and not os.environ.get("MRM_CDP_BROWSER"):
-        sys.exit(f"mrm.py: account {ACC} is a worker-made Chrome and comes without MRM_CDP_BROWSER (its Chrome is never assumed)")
+if _AUTO.match(ACC) and not (os.environ.get("MRM_CDP") and os.environ.get("MRM_CDP_BROWSER")):
+    # with or without MRM_WORKER (a run by hand too): a worker-made account never falls back to TC0607's file or window
+    sys.exit(f"mrm.py: account {ACC} is a worker-made Chrome and needs MRM_CDP and MRM_CDP_BROWSER (its Chrome is never assumed)")
 if ACC in ACCOUNTS:
     SESSF, CDP = ACCOUNTS[ACC]
 elif os.environ.get("MRM_CDP") and (_AUTO.match(ACC) or os.environ.get("MRM_WORKER") == "1"):
