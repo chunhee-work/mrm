@@ -2476,6 +2476,25 @@ def test_the_same_car_in_another_org_waits_for_the_earlier_case():
     first = ["UPDATE jobs SET state = 'done' WHERE case_id = 'c3' AND state = 'running'",
              "UPDATE jobs SET created_at = now() - interval '2 days' WHERE case_id = 'c3'"]
     assert claimed(late + rerun + first)[0] == [None]
+    # a case that failed after its Phase A ran (day 1) and is read again (a new intake row) starts afresh: it does not cut in front
+    # of the other org's case that started while it was failed (day 2) and now waits for its user between Phase A and B
+    revived = ["UPDATE cases SET merimen_caseid = 'M3', status = 'waiting_user' WHERE id = 'c3'",
+               "INSERT INTO jobs (case_id, step, state, attempts, created_at) VALUES"
+               " ('c1', 'intake', 'done', 1, now() - interval '3 days'), ('c1', 'phase_a', 'failed', 1, now() - interval '3 days'),"
+               " ('c3', 'intake', 'done', 1, now() - interval '2 days'), ('c3', 'phase_a', 'done', 1, now() - interval '2 days'),"
+               " ('c1', 'intake', 'done', 1, now() - interval '1 hour'), ('c1', 'phase_a', 'queued', 0, now())"]
+    assert claimed(revived)[0] == [None]
+    # without the new read (the same run all along, e.g. a Try again) the case that started first keeps its place
+    assert claimed([r.replace("('c1', 'intake', 'done', 1, now() - interval '1 hour'), ", "") for r in revived])[0] == ["c1"]
+    # a job paused before it ran (a refused login) does not count as a start, nor a Phase A stopped before any script (pending_doc)
+    paused = ["INSERT INTO jobs (case_id, step, state, attempts, created_at) VALUES ('c1', 'phase_a', 'paused', 0, now() - interval '1 day')",
+              "INSERT INTO jobs (case_id, step, state) VALUES ('c3', 'phase_a', 'queued')",
+              "DELETE FROM merimen_credentials WHERE org_id = 'o1'"]
+    assert claimed(paused)[0] == ["c3"]
+    nodoc = ["INSERT INTO jobs (case_id, step, state, attempts, created_at) VALUES ('c1', 'phase_a', 'failed', 1, now() - interval '1 day')",
+             "UPDATE cases SET status = 'pending_doc' WHERE id = 'c1'",
+             "INSERT INTO jobs (case_id, step, state) VALUES ('c3', 'phase_a', 'queued')"]
+    assert claimed(nodoc)[0] == ["c3"]
     # an earlier case that can never run (its org has no saved login) holds nobody back (rule 4)
     nologin = both + ["DELETE FROM merimen_credentials WHERE org_id = 'o1'"]
     assert claimed(nologin)[0] == ["c3"]

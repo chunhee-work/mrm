@@ -145,21 +145,22 @@ def check(cfg, repo, *, now=time.time) -> list[str]:
         seen = {k: v for k, v in st["car_seen"].items() if k in waits}
         for case_id in waits:
             seen.setdefault(case_id, now())
-        if seen != st["car_seen"]:
-            st["car_seen"] = seen
+        kept = [k for k in st["car"] if k.split("|")[0] in waits]  # a wait that ended may be mailed again if it comes back
+        if seen != st["car_seen"] or kept != st["car"]:
+            st["car_seen"], st["car"] = seen, kept
             _save(st)  # the first sighting is kept across a restart
         fixed = (os.environ.get("WORKER_ALERT_EMAIL") or "").strip()
         for case_id, first in seen.items():
-            if case_id in st["car"] or not fixed or now() - first < CAR_WAIT_H * 3600:
-                continue
             other = waits[case_id]
+            if f"{case_id}|{other}" in st["car"] or not fixed or now() - first < CAR_WAIT_H * 3600:
+                continue
             if _send(cfg, fixed, f"案子等同一辆车超过 {CAR_WAIT_H} 小时 / A case waits over {CAR_WAIT_H} h for the same car",
                       f"案子 {case_id} 已经等了 {CAR_WAIT_H} 小时以上，因为另一个账号的案子 {other} 是同一辆车，还没做完（同一车牌的两件案子不会同时在 Merimen 里做）。"
                       "请看一下那件案子：做完、删除，或者让它的用户处理。"
                       f" / Case {case_id} has waited over {CAR_WAIT_H} hours because case {other} of another account is the same car "
                       "and is not finished (two cases of one plate never run in Merimen side by side). Please look at that case: finish "
                       "it, delete it, or ask its user to act."):
-                st["car"].append(case_id)
+                st["car"].append(f"{case_id}|{other}")
                 done.append(f"car:{case_id}")
     if done:
         _save(st)

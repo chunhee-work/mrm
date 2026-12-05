@@ -7,8 +7,8 @@ from __future__ import annotations
 # The batch scripts keep some files by plate only, so two orgs' cases of one plate never run batch-script steps side by side.
 # Another org's unfinished case cq of the same car goes before case c when:
 #   1. cq has a Phase A or B running now (always, whatever else);
-#   2. cq has started and c has not (started = its first Phase A or B job has run: a sticky time, kept on the job row);
-#   3. both have started and cq started first;
+#   2. cq has started and c has not (started = a Phase A or B of its current run has run, see _start);
+#   3. both have started and cq's current run started first;
 #   4. neither has started, cq was uploaded first, and a Phase A or B of cq waits that could be claimed (saved login ok, settings,
 #      consent, session not stopped): a case that can never run holds nobody back.
 # No two cases go before each other, so nobody waits for ever on a cycle. Plates compare on letters and digits only (A-Z, 0-9),
@@ -18,10 +18,17 @@ _STEPS = "('phase_a', 'phase_b')"
 
 
 def _start(x: str) -> str:
-    """When case x first ran a Phase A or B (NULL: not started). A job row keeps its created_at; it counts once it ran (any state
-    but queued, or a try used). A Merimen case made without such a row counts from the case's upload."""
-    return (f"coalesce((SELECT min(js_{x}.created_at) FROM jobs js_{x} WHERE js_{x}.case_id = {x}.id AND js_{x}.step IN {_STEPS} "
-            f"AND (js_{x}.state <> 'queued' OR js_{x}.attempts > 0)), CASE WHEN {x}.merimen_caseid IS NOT NULL THEN {x}.created_at END)")
+    """When case x's current run first ran a Phase A or B (NULL: not started). The current run begins at the case's newest intake
+    row (an upload, new files, or "Read again" each add one), so a failed case read again starts afresh and never keeps its old
+    place. A job counts once it ran (running, done or failed, or a try used): a job paused before it ran (a refused login) does
+    not. A case back at pending_doc with no Merimen case yet has not started (its Phase A stopped before any script). A Merimen
+    case made without such a row counts from the start of the current run."""
+    run = f"(SELECT max(ji_{x}.created_at) FROM jobs ji_{x} WHERE ji_{x}.case_id = {x}.id AND ji_{x}.step = 'intake')"
+    return (f"(CASE WHEN {x}.status = 'pending_doc' AND {x}.merimen_caseid IS NULL THEN NULL ELSE coalesce("
+            f"(SELECT min(js_{x}.created_at) FROM jobs js_{x} WHERE js_{x}.case_id = {x}.id AND js_{x}.step IN {_STEPS} "
+            f"AND (js_{x}.state IN ('running', 'done', 'failed') OR js_{x}.attempts > 0) "
+            f"AND js_{x}.created_at >= coalesce({run}, '-infinity'::timestamp)), "
+            f"CASE WHEN {x}.merimen_caseid IS NOT NULL THEN coalesce({run}, {x}.created_at) END) END)")
 
 
 PLATE_KEY = "regexp_replace(upper({x}.plate), '[^A-Z0-9]', '', 'g')"

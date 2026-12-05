@@ -351,7 +351,8 @@ class PgRepo:
         the same car now. The long-wait mail times the wait itself, from the first pass it sees it."""
         rows = self.db.execute(
             "SELECT DISTINCT c.id, cq.id FROM cases c JOIN jobs j ON j.case_id = c.id JOIN cases cq ON " + _one_line(SAME_CAR_COND)
-            + " WHERE c.deleted_at IS NULL AND j.state = 'queued' AND j.step IN ('phase_a', 'phase_b')")
+            + " WHERE c.deleted_at IS NULL AND j.state = 'queued'"
+            " AND (j.step = 'phase_a' OR (j.step = 'phase_b' AND c.photos_done_at IS NOT NULL))")  # not one that waits for its user
         return [(str(r[0]), str(r[1])) for r in rows if r and r[0]]
 
     def _chrome_work(self, ws_gate: str, mac: bool) -> dict[str, object]:
