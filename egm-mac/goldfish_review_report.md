@@ -217,3 +217,14 @@ Reviewers: egm-design and egm-codebase-details, both ran. egm-codebase-details: 
 | Non-goals miss Google Sheet, done notification, car-model report, playbook/10 notes | Nit | FIX (doc) | Listed as next-plan items |
 | 100 cases of one firm also need `ORG_CONCURRENCY` | Nit | FIX (doc) | Production values |
 | Alternatives row "head-start limit per case" read as advantages | Nit | FIX (doc) | Reworded as the trade-off |
+
+## Round 15
+
+Reviewers: egm-design and egm-codebase-details, both ran. egm-codebase-details: clean (2 Nits). egm-design: 1 Major. Not clean.
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Step-1 rules held in worker code do not follow a rules pull (drift from the playbook) | Major | FIX (doc) + ESCALATE | Non-goal qualified; Risk "Worker-held playbook rules"; open question 13 |
+| STOP / Traceback kept "always"; fillempty line never shown | Nit | FIX (doc) | |
+| `ORG_CONCURRENCY` follows `WORKER_SLOTS` when unset | Nit | FIX (doc) | |
+| Logout bullet fragment; when "done" happens | Nit | FIX (doc) | |

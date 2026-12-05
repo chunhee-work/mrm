@@ -1,7 +1,7 @@
-# Website worker runs the Mac batch scripts (rev 15, 2026-12-05)
+# Website worker runs the Mac batch scripts (rev 16, 2026-12-05)
 
 Rev 1 (2026-11-29) was the plan; the code was built from it and has moved on (Mac mini host, several cases at once, head-start
-planner). Rev 2-15 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
+planner). Rev 2-16 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
 Owner rules this design must keep: `egm-mac/owner_rules_context.md`.
 
 ## Goal
@@ -18,7 +18,9 @@ naming time left out), and **100 cases at once**.
 Done when: one real case goes website upload → 「完成」 → "Ready to submit in Merimen by hand", every Merimen step done by the Mac
 scripts, and the timeline shows each step. As built this is met for Phase A only: every `== <n>` step header of phase_a.py and
 the Step 2 planner line of a run are kept, then its newest lines naming the plate. phase_b.py, apply_plan.py and finish.py print no
-such header, so in Phase B only lines naming the plate are kept (apply_plan's manual / est / fillempty lines do not appear unless they stop the case; `STOP` and `Traceback` lines are always kept);
+such header, so in Phase B only lines naming the plate are kept (apply_plan's `manual` / `est` lines appear only when they stop the case (`manual []`, `est []`); its fillempty line never appears,
+a PDC left empty shows as "Step 2 did not fully land"; `STOP` and `Traceback` lines are kept even when they do not name the plate,
+subject to the newest-36 cut, and the case line always shows the first stop);
 showing Phase B's steps is a next-plan item. In all at most 36 script rows after at most 3 header rows (prep, rules, one odometer cost; 4 kept as room), inside `store.SCRIPT_ROWS` 40. Measuring the end-to-end time against the targets is the next plan
 (today only `phase_a_timing.json` browser minutes, the prep line, and each job's start and end in the worker log, not on the
 timeline, are measured; its "waited" part also holds the job's own rules pull).
@@ -32,7 +34,8 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
 ## Non-goals
 - No Merimen step written in the worker itself (the old worker steps stay only behind the switch for rollback).
 - No submit to the insurer, ever.
-- No change to the Mac scripts' rules for the worker's sake: a rule change goes into the repo and both run it.
+- No change to the Mac scripts' rules for the worker's sake: a rule change goes into the repo and both run it (except the step-1
+  rules the worker holds in its own code, see Risks "Worker-held playbook rules").
 - Not in this plan (CLAUDE.md workflow steps the worker does not do yet): the Google Sheet row, the "done" push notification,
   the car-model report as a page (phase_a.py writes `car_model_report.md`; only its plate lines reach the timeline, and purge
   deletes it), and adding learned model notes to `playbook/10-car-models.md`. Each is a next-plan item.
@@ -136,7 +139,8 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
    "Claude" / "Anthropic" wording taken out (`mac_run.no_vendor`, `mac_phase._with_odo`).
 5. **Same estimate on a re-run** (plan #246): plans are reused by a hash of the names (`plan_made_` / `plan_applied_` /
    `plan_done_` marks); manual prices and door hinge comments are set by code (`manual_prices.py`, `hinge_cmt.py`).
-6. **Finished case** (owner 2026-12-05): the `checks` job runs `mac_phase.purge` just before it marks the case done. It ends a
+6. **Finished case** (owner 2026-12-05): on this path the `checks` job only purges and marks the case done, right after "Ready to
+   submit in Merimen by hand" (before the person submits; a done case gets no further worker job). It runs `mac_phase.purge` just before it marks the case done. It ends a
    head start still running, then deletes the batch folder's contents (PDFs, photos, `up/`, `data/<PLATE>.json`, logs, head-start
    files in the folder; the head-start plan copy in `s2/` stays, see Risks) and `~/mrm-bot/{cases,report,uploads}_<case id>.json`. It keeps (`KEEP_AFTER_DONE`, no customer details): `ids.txt`
    and the `create_submitted_` / `create_next_` marks (plate, Merimen case ids, account name), which phase_a.py's duplicate guard
@@ -166,8 +170,9 @@ login: `EXT_CONNECT`, `MERIMEN_LOGIN`, `MERIMEN_RELOGIN`, `WORKER_KICK_HOLD`, `R
 `WORKER_LOCK_DIR` (start gap, head-start file, alerts state, plate locks, running files, kick-hold and pull-failure files, the one-worker-per-Chrome-port lock, agent settings; **must be set** on the Mac mini so
 every worker process shares the plate locks; unset = the temp folder), `WORKER_STATE`, `WORKER_BATCH_ROOT`, `WORKER_PLANNER_CMD`,
 `WORKER_PLANNER_TIMEOUT`, `WORKER_JOB_MAX_SECONDS`, `WORKER_LOGIN_ONLY`.
-**Production values** (they keep owner rules): for many cases of one firm at once both `WORKER_SLOTS` and `ORG_CONCURRENCY`
-(the claim's cap of running jobs per firm) must be raised; the load test sets their values. `WORKER_ALERT_EMAIL` must be set to the operator (the owner): without it the
+**Production values** (they keep owner rules): for many cases of one firm at once raise `WORKER_SLOTS`; `ORG_CONCURRENCY`
+(the claim's cap of running jobs per firm) follows it when unset, and an older explicit value such as 1 must be removed or raised;
+the load test sets the values. `WORKER_ALERT_EMAIL` must be set to the operator (the owner): without it the
 host-wide alert mails (out of credit, rules pull failing) go to the owner of the first firm with Merimen work, with any vendor name
 taken out (`alerts._send`); `MANUAL_PRICES` on (default on), `FINISH=1` and `SPEC=1` (defaults; `SPEC=0`
 writes no catalogue, so every Phase B of such a case stops at "NO head-start catalogue": not a production value). `LABOUR_TABLE` defaults to **off** and stays off until plan #246's PR 2 switch-on (#248 merged it
@@ -183,7 +188,7 @@ the reason and the fix (stopped-case popup).
 - **Put back, not a person stop**: a Phase job whose org session is not connected when it starts (rare: the claim already
   requires a connected session, so only a change since the claim, usually another job's logout): put back for 60 s, not a try,
   the case line says once "Waiting for Merimen to be logged in again on the worker" (`store.SESSION_WAIT`). With re-login on the
-  worker logs in by itself; with it off the job keeps coming back until someone logs in on the worker. A logout (exit 75 / `LOGGEDOUT`). With `EXT_CONNECT`, `MERIMEN_LOGIN` and `MERIMEN_RELOGIN`
+  worker logs in by itself; with it off the job keeps coming back until someone logs in on the worker. A logout (exit 75 / `LOGGEDOUT`) is put back: with `EXT_CONNECT`, `MERIMEN_LOGIN` and `MERIMEN_RELOGIN`
   on and the re-login built (`MERIMEN_CRED_KEY` set) it is not counted as a try; caps: the 4th logout of one case in `LOST_WINDOW` (6 h) stops it, and with 4 logouts of an org
   already recorded in 3 h the 5th holds the org for 6 h (with `WORKER_SLOTS > 1`, logouts within 12 min with no good re-login between count once). While
   held, the org's Merimen jobs are not taken (up to 6 h) and the case line says "Phase A/B paused. Merimen logged out during the
@@ -282,6 +287,11 @@ the reason and the fix (stopped-case popup).
 - **Chrome tabs pile up**: `mrm.close_tabs_if_alone` closes tabs only when no other script run is alive on the host, and the
   owner's runs share that registry, so under 24/7 load tabs grow in the worker's window and in the owner's 9222 window. To fix in
   the next plan (close per run or per port, or on a timer); tab count goes into the load test.
+- **Worker-held playbook rules**: on the Mac the step-1 agents read playbook 01/02/04/12 at run time; here the worker builds that
+  data with its own code (`create_spec.build_spec`, `report_spec.build_report` / `resolve_impact`, `mac_batch` side / workshop /
+  lone-side rules, `merimen_report.NEVER_SAVES`, the colour / odometer reads). A playbook commit reaches the Mac at once but these
+  copies only with a worker code change and redeploy, so they can drift (the reason the old worker steps were dropped). Nothing
+  checks it today: the golden mapping test waits for the owner's files. Mitigation: open question 13.
 - **Mapping**: `mac_batch.fix_lone_sides` flips lone LH/RH desk names, `data_json` guesses the impact side and matches the
   workshop, `mac_phase._extras` / `_odo_by_claude` read colour and odometer (Jev, then a second agent read of the odometer photo). Each can put wrong data in Merimen; only partly tested.
 - **Shared `~/mrm-bot`** with the owner's own runs: `state/`, `s2/`, `photoplan.json`, `extmap_b4.json`, `cases_*.json`.
@@ -323,3 +333,7 @@ the reason and the fix (stopped-case popup).
    family (its sentence asks to pick the model by hand, which the website cannot do), create-data codes, no catalogue) leaves the
    case waiting with nothing the user can press, and today no mail tells the owner. Mail the owner once per such case
    (suggested), or show these on an operator page?
+13. Step-1 rules the worker holds in its own code (create_spec / report_spec: create form, Adjuster Report, narratives;
+   mac_batch side, workshop and lone-side rules; `merimen_report.NEVER_SAVES`; the colour / odometer reads) mirror playbook 01-04
+   and 12 but do not change with a rules pull. Move them into the rules checkout, or add a check that flags every change to
+   those playbook files for a matching worker change (plus the golden mapping test)?
