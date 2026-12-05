@@ -553,6 +553,9 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
             _note(f"chrome {key} did not close: killed")
             _signal(kill, pid, signal.SIGKILL)
             STATE.closing.pop(key, None)
+            STATE.last_busy.pop(key, None)  # a process that survives the kill starts a new idle time, never a close every tick
+            for prof in [p for p in STATE.proof if os.path.basename(p) == key]:
+                STATE.proof.pop(prof, None)  # and is proven again (handshake) before it is handed out
     for key in list(STATE.last_busy):
         if key not in running:
             STATE.last_busy.pop(key, None)
