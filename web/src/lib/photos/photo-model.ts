@@ -169,7 +169,7 @@ export async function photoModelStatus(c: CaseLike, o: { quiet?: boolean } = {})
     try { after(p); } catch { await p; }
   }
   // the desk says "Read again" instead of a Retry that cannot queue anything
-  return { state, fallback, waiting, claude, needsRead: state === "unavailable" && waitsForRead };
+  return { state, fallback, waiting, claude, ...(state === "unavailable" && waitsForRead ? { needsRead: true } : {}) };
 }
 
 /**
