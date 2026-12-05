@@ -2386,9 +2386,14 @@ def test_auto_chrome_queries_on_a_real_schema():
         # o3 stops its session: its queued Phase B is never claimed, so it holds no Chrome
         "INSERT INTO worker_sessions (org_id, account_key, port, status, wanted) VALUES ('o3','default',NULL,'stopped','none'), "
         "('o7','default',NULL,'stopped','none')",  # o7 stopped too, but its running step keeps its Chrome
+        # o8: a first check running now (work); o9: a check left at 'checking' by a worker that died 20 min ago (no work)
+        "INSERT INTO organizations (id, name) VALUES ('o8', 'Eight'), ('o9', 'Nine')",
+        "INSERT INTO merimen_credentials (org_id, username_hint, wrapped_dek, dek_nonce, username_ct, username_nonce, password_ct, "
+        "password_nonce, verify_state, updated_at) VALUES ('o8','u','a','b','c','d','e','f','checking',now()), "
+        "('o9','u','a','b','c','d','e','f','checking',now() - interval '20 minutes')",
     ]
     r = run(got, seed=seed)
-    assert sorted(row[0] for row in r[0]) == ["o1", "o4", "o7"]  # o4: its saved login waits for the first check; o3 stopped
-    assert sorted(row[0] for row in r[1]) == ["o1", "o2", "o3", "o4", "o5", "o6"]
+    assert sorted(row[0] for row in r[0]) == ["o1", "o4", "o7", "o8"]  # o4: its saved login waits for the first check; o3 stopped
+    assert sorted(row[0] for row in r[1]) == ["o1", "o2", "o3", "o4", "o5", "o6", "o8", "o9"]
     assert sorted(row[0] for row in r[2]) == ["o1", "o2", "o3", "o4", "o5", "o6", "o7"] and all(float(row[1]) > 0 for row in r[2])
     assert [row[0] for row in r[3]] == ["o1"]  # o2 sits on its own auto port

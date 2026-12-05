@@ -363,7 +363,10 @@ class PgRepo:
             # a stopped session is never claimed (the claim wants it connected): its queued jobs hold no Chrome
             " AND NOT EXISTS (SELECT 1 FROM worker_sessions s WHERE s.org_id = c.org_id AND s.status = 'stopped')))"
             # a saved login waiting for its first check needs the org's Chrome too (verify_once types it there)
-            " UNION ALL SELECT org_id, updated_at FROM merimen_credentials WHERE verify_state IN ('queued', 'checking') AND NOT blocked"
+            # (a check left at 'checking' by a worker that died mid-check is never claimed again: after 15 min it is no work, so it
+            # holds no Chrome for ever)
+            " UNION ALL SELECT org_id, updated_at FROM merimen_credentials WHERE NOT blocked AND (verify_state = 'queued'"
+            " OR (verify_state = 'checking' AND updated_at > now() - interval '15 minutes'))"
             ") w GROUP BY org_id"
         )
         return {str(r[0]): r[1] for r in rows if r and r[0]}
