@@ -868,7 +868,7 @@ def test_a_next_that_did_not_go_through_is_said_and_applied_again(tmp_path):
            "BNN6055 STOP: Next did not reach the estimate page (Save & Edit Estimates did not go through)\n")
     run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
                           runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
-    assert not run.ok and "Save & Edit Estimates" in run.stops[0] and "press 完成 again without changing" in run.stops[0]
+    assert not run.ok and "Save & Edit Estimates" in run.stops[0] and "press Try again without changing" in run.stops[0]
     assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
     seen = []
 
@@ -886,7 +886,7 @@ def test_a_next_that_did_not_go_through_is_said_and_applied_again(tmp_path):
     open(os.path.join(b2, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
     run = mac_run.phase_b(b2, "BNN6055", planner=lambda *a, **k: (True, "ok"),
                           runner=lambda c, e, t: (0, out2) if "apply_plan" in " ".join(c) else (0, B_OK))
-    assert "gonext.mjs gave no result" in run.stops[0] and "press 完成 again without changing" in run.stops[0]
+    assert "gonext.mjs gave no result" in run.stops[0] and "press Try again without changing" in run.stops[0]
 
 
 def test_every_gonext_stop_is_said_as_not_confirmed(tmp_path):
@@ -911,7 +911,7 @@ def test_every_gonext_stop_is_said_as_not_confirmed(tmp_path):
         out = f"BNN6055 tick ['ticked 3|1|1|0']\nBNN6055 STOP: {t}\n"
         run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
                               runner=lambda c, e, tm: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
-        assert "press 完成 again without changing" in run.stops[0], t
+        assert "press Try again without changing" in run.stops[0], t
         assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt")), t
 
 
@@ -925,7 +925,7 @@ def test_not_confirmed_twice_for_the_same_names_goes_to_hand(tmp_path):
     go = lambda: mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),  # noqa: E731
                                  runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
     first = go()
-    assert "press 完成 again without changing" in first.stops[0]
+    assert "press Try again without changing" in first.stops[0]
     assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
     second = go()
     assert "not confirmed twice" in second.stops[0] and "by hand" in second.stops[0] and "manual rows" in second.stops[0]
@@ -942,9 +942,9 @@ def test_a_long_cause_never_cuts_the_fix(tmp_path):
     out = "BNN6055 tick ['ticked 3|1|1|0']\nBNN6055 STOP: gonext.mjs failed: " + "x" * 120 + "\n"
     go = lambda: mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),  # noqa: E731
                                  runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
-    assert "press 完成 again without changing anything. Cause: STOP: gonext.mjs failed" in go().stops[0]
+    assert "press Try again without changing anything. Cause: STOP: gonext.mjs failed" in go().stops[0]
     second = go().stops[0]
-    assert "then press 完成 again (only the final checks run then). Cause: STOP: gonext.mjs" in second
+    assert "then press Try again (only the final checks run then). Cause: STOP: gonext.mjs" in second
 
 
 def test_a_run_in_between_clears_the_not_confirmed_mark(tmp_path):
@@ -963,7 +963,7 @@ def test_a_run_in_between_clears_the_not_confirmed_mark(tmp_path):
     go()
     assert not os.path.exists(mark)
     res.update(out=stop, code=0)
-    assert "press 完成 again without changing anything" in go().stops[0]
+    assert "press Try again without changing anything" in go().stops[0]
 
 
 def test_not_confirmed_twice_removes_the_mark(tmp_path):

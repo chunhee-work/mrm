@@ -117,12 +117,12 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
 - The worker treats every `<PLATE> STOP:` line of apply_plan.py except "CP not in catalogue" this way (that one is older
   than this design: the plate is not in `NO_NEXT` and finish.py still runs on it) (a worker test reads each STOP
   text of gonext.mjs, tickall.mjs and apply_plan.py, and a web test runs each through the popup's classifier: always `hand`; finish.py and manual_prices.py print `HINGE STOP` / `PRICE STOP`, never this form). It
-  shows "A save on Select Parts was not confirmed, so the estimate was not filled: press 完成 again without changing anything.
-  Cause: <the STOP line>" (the fix first and the cause last, so the 400-character cap of a stop can only cut the cause) and writes no done mark, so the
+  shows "A save on Select Parts was not confirmed, so the estimate was not filled: press Try again without changing anything.
+  Cause: <the STOP line>" (Try again on the popup puts the same Phase B job back in the queue, `case-stop-server.retryStopped`; 完成 alone would queue nothing while `photos_done_at` is set) (the fix first and the cause last, so the 400-character cap of a stop can only cut the cause) and writes no done mark, so the
   next 完成 applies the plan again. If the SAME names are "not confirmed" on the next run too (`plan_notconfirmed_<P>.txt`, removed by
   any later apply run that ends without a "not confirmed" STOP, including a crash or a logout), the case is not confirmed again for the same names (the cause may differ): the worker says "A save on Select Parts was not confirmed twice in a row: in Merimen tick the parts,
   labour N/R and misc, press Save, each Thatcham Apply & Submit and Next on Select Parts, then on the estimate add the manual rows, conditions, misc, paint, qty
-  and comments by hand, then press 完成 again (only the final checks run then). Cause: <the STOP line>" and writes
+  and comments by hand, then press Try again (only the final checks run then). Cause: <the STOP line>" and writes
   the done mark and removes `plan_notconfirmed_<P>.txt` (a later forced re-apply starts again at the first sentence), so a press is never a loop of re-applies. The popup shows it as a `hand` stop. (A tickall STOP before its
   `ticked` line also uses up the one "page did not load" retry of these names; fail-safe.) Re-applying is safe for ticks and manual rows (tickall only clicks a checkbox
   that is not ticked, addparts skips a row already there); pressing Save, Save & Edit Estimates and Apply & Submit again on a
@@ -160,7 +160,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   (about 1–2 s per Save when the first OK comes early), each Apply & Submit answered in place waits navSettled's 2 s grace, and the selstate read-back (round 11) adds about 6–8 s per case
   (node start, CDP, dsp_selection load, its fixed 5 s): this batch is likely slower per case. The later batches must show a measured gain before they go ahead.
 - **Sandbox gate**: #244 / #250 are on main; no record here shows whether their sandbox run had a Thatcham dialog. The review's
-  changes (rounds 6–26, all of them: scripts, mac_run, mrm.py, add_missing, playbook 07, tests) are in PR #251, so reverting it removes them together. They are not behind an env switch: switched off, the worker would run the old code, which
+  changes (rounds 6–31, all of them: scripts, mac_run, mrm.py, add_missing, playbook 07, tests) are in PR #251, so reverting it removes them together. They are not behind an env switch: switched off, the worker would run the old code, which
   presses a slow Apply & Submit twice and passes a crash silently, so the new code is the safer default. The gate is the
   worker's restart on the Mac mini: its first step is the sandbox run below, before real cases are taken. How the code reaches the worker (when to pull: `mac_phase._HostLock`; what a pull does: `rules.refresh`; review rounds
   23, 27, 28): before a Phase A / B job, when no other case's script is running on the host or this process has not tried a
@@ -175,7 +175,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   (`tools/`, `~/mrm-bot`); the worker's own code (`worker/autopilot_worker/mac_run.py`: the "not confirmed" handling, the hand
   stop, the old-copy check), loaded once from the worker's install when the process starts; and the website deploy of main
   (`web/src/lib/case-stop.ts`, the popup kinds). The order, and the rollback, are the "Sandbox runbook" below (all of
-  rounds 6–28 are in #251, so a revert removes them together). The owner's own
+  rounds 6–31 are in #251, so a revert removes them together). The owner's own
   runs use the same `~/mrm-bot` (the worker's refresh updates it) with the owner's own checkout: the owner pulls main after the
   merge. Until then the owner's old Python reads the new scripts' output as before (it ignores `STOP:` lines it does not know,
   the old behaviour, no worse). `FORCE=1` replaces any live file in `~/mrm-bot` that differs, as every worker refresh already
@@ -245,7 +245,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   context (as page.evaluate sends it) on a fake page. These test
     the helpers only; gonext's and tickall's own conditions (the `data-mrm-old` / `data-mrm-pressed` marks, the done check, the
     press count) run only against Merimen, on the sandbox run.
-  - `worker/tests/test_mac_run.py`: every STOP text of gonext.mjs, tickall.mjs and apply_plan.py gives the "press 完成 again"
+  - `worker/tests/test_mac_run.py`: every STOP text of gonext.mjs, tickall.mjs and apply_plan.py gives the "press Try again"
     stop with no done mark; a re-apply runs apply_plan.py again; the second "not confirmed" for the same names is a hand
     stop with the done mark and removes the mark; a run in between without that STOP (a crash) removes the mark; old
     copies in `~/mrm-bot` stop before apply_plan.py runs (round 22). `worker/tests/test_mrm_old_copies.py`: `mrm.old_select_parts_copies`
@@ -271,7 +271,9 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
      batch folder delete `plan_done_<P>.txt`, `plan_applied_<P>.txt`, `plan_made_<P>.txt`, `plan_unloaded_<P>.txt` and
      `final_plan_<P>.json` (they outlive the purge, `KEEP_AFTER_DONE`) and
      `plan_notconfirmed_<P>.txt` if there; re-open the case: wait until it is `done` (its checks job has run; a re-open
-     before that leaves a checks job no Mac worker claims), then `UPDATE jobs SET state = 'cancelled' WHERE case_id = '<ID>'
+     before that leaves a checks job no Mac worker claims), or until it is stopped with no checks job queued, running or
+     paused (a finish.py, PRICE or HINGE stop leaves it at `waiting_user` and never `done`: then press 取消完成 then 完成, no
+     UPDATE needed); for a `done` case `UPDATE jobs SET state = 'cancelled' WHERE case_id = '<ID>'
      AND step = 'checks' AND state IN ('queued','running','paused','done')` (the website locks 完成, 取消完成 and photo
      names while such a job exists, `photos/server.ts locked`; `cancelled` is a state it writes itself) and `UPDATE cases SET
      status = 'waiting_user' WHERE id = '<ID>'` (a `done` or `checking` case takes no Phase B, jobs.py). "Re-open" below means
@@ -296,15 +298,21 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
      and rerun; no rollback. Pass: `thatcham 1` and `at …` in `~/mrm-bot/s2/apply_<P>.log`; `at dsp_details` and a `thatcham <n>` line per Apply &
      Submit press in `~/mrm-bot/s2/gonext_<P>.log`; `~/mrm-bot/state/sel_<P>_mine.json` has CP, CL, CLR and CM all
      non-empty, with no "did not keep the ticks" line in the case log; in `~/mrm-bot/state/rows_<P>_now.json` every plan CP
-     part and every Thatcham item has qty above 0.
+     part (its description from `~/mrm-bot/s2/cat_<P>.json`) has qty above 0. Thatcham items are checked by the `thatcham
+     <n>` lines and by Merimen's Select Parts, not by qty: finish.py sets a Door Rear with no photo and the plan's "delete"
+     rows to qty 0 after every apply (its `deleted rows [...]` and `door with no photo deleted (Thatcham)` lines in
+     `<batch>/logs/*_B_apply_plan.py.log`) and then rewrites rows_<P>_now.json; those rows are exempt.
   9. Second 完成: re-open (step 4), press 取消完成 then 完成: the timeline says "only the final checks run again" and
      nothing changes on the estimate.
   10. Forced re-apply: re-open (step 4), delete only `plan_done_<P>.txt` (the same plan is applied again), press
      取消完成 then 完成: apply_plan.py runs, gonext_<P>.log has a fresh `at` line, and no Thatcham item, part or manual row has
-     a doubled qty or a second row with qty above 0. finish.py sets a Door Rear with no photo to qty 0 after every apply
-     (playbook 07), so a delete line for Door Rear in this run's timeline / apply_<P>.log, when step 8's run had none, also
-     counts as a doubled row.
-  11. Pass on 8-10: take real cases. A failure (a STOP, a doubled row, parts not saved; not an inconclusive run): rollback.
+     a doubled qty or a second row with qty above 0. finish.py zeroes every matching Door Rear row and prints one
+     `i:desc` entry per row in its `deleted rows [...]` / `door with no photo deleted` line in
+     `<batch>/logs/*_B_apply_plan.py.log`: more Door Rear entries there than in step 8's run counts as a doubled row.
+  11. Pass on 8-10: take real cases. A failure is: a `<P> STOP:` line from apply_plan.py (tickall, the
+     read-back, gonext), either "not confirmed" sentence, a doubled row, or a plan kind or CP part not saved. Any other stop
+     (a finish.py final check, PRICE or HINGE stop, "did not fully land") is fixed as its own sentence says and the step run
+     again, with no rollback; so is an inconclusive run. On a failure: rollback.
      After a rollback the worker runs #244 / #250 again, the code that was in production before this review, with its known
      limits (a slow Apply & Submit pressed twice, a crash passed silently; finish.py's checks still run): an accepted risk
      until a fixed PR passes this runbook, since holding Phase B would stop every user's case. Rollback in the same order: stop the worker first (a running #251 worker
@@ -315,7 +323,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
      `.bak` copy is needed.
 - **Flow of one case (Select Parts)**: tickall (tick → Save → each Apply & Submit) → apply_plan: tickall STOP / no `at` →
   STOP → selstate read-back → gonext (Next → each Apply & Submit → final checks) → apply_plan: gonext STOP / no `at` → STOP →
-  estimate steps → finish.py. A `<PLATE> STOP:` gives the worker's "not confirmed (<STOP>) … press 完成 again" the first time and
+  estimate steps → finish.py. A `<PLATE> STOP:` gives the worker's "not confirmed (<STOP>) … press Try again" the first time and
   the hand stop (Select Parts and every estimate step by hand) the second time for the same names. The plan the user then
   types by hand is the worker's Step 2 plan for the case (`final_plan_<P>.json` on the Mac mini); showing it in the popup is a
   later UI change, not part of this batch.

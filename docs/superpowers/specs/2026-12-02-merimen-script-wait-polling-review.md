@@ -346,3 +346,14 @@ Reviewers: egm-design (2 Majors, 2 Nits) and egm-codebase-details (1 Blocker, 2 
 | Step 7 proof line can drop off the timeline | Nit | FIX (doc) | apply_<P>.log `ticked` line |
 | delrow call not given | Nit | FIX (doc) | Command and where the descriptions come from |
 | finish.py may hide a doubled Door Rear | Nit | FIX (doc) | A new Door Rear delete on the re-apply counts as doubled |
+
+## Round 31
+Reviewers: egm-design (2 Majors, 1 Nit) and egm-codebase-details (3 Majors, 2 Nits), both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Step 8's Thatcham qty check fails on the Door Rear that finish.py zeroes | Major (x2) | FIX (doc) | CP parts by qty (cat_<P>.json for descriptions); Thatcham by `thatcham <n>` + Select Parts; finish.py-zeroed rows exempt |
+| Re-open waits for `done`, which a stopped case never reaches; "a STOP" undefined | Major (x2) | FIX (doc) | Re-open also when stopped with no checks job (取消完成 then 完成); failure defined; other stops fixed and rerun, no rollback |
+| "Not confirmed" sentences say "press 完成 again", which queues nothing | Major / Nit | FIX (code + tests + doc) | "press Try again" (retryStopped re-queues the same Phase B job); hand pattern and test rows |
+| Door Rear note points at the wrong log; condition cannot fire | Nit | FIX (doc) | `<batch>/logs/*_B_apply_plan.py.log`, count entries vs step 8 |
+| Two round ranges for #251 | Nit | FIX (doc) | Rounds 6–31 in both places |
