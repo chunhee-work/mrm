@@ -39,8 +39,6 @@ export async function flowNow(scope: Scope, db: Db = defaultDb, stopsFor: typeof
         (SELECT j.locked_by FROM jobs j WHERE j.case_id = c.id AND j.state = 'running' AND j.locked_at > now() - make_interval(secs => ${LEASE_SEC}) ORDER BY j.id DESC LIMIT 1) AS alive_by,
         -- the worker parks queued Merimen jobs as 'paused' while the org's Merimen login is blocked
         (SELECT j.step FROM jobs j WHERE j.case_id = c.id AND j.state = 'paused' ORDER BY j.id DESC LIMIT 1) AS paused_job,
-        -- the worker runs one Merimen job per organisation at a time (jobs.py org limit): another case of the same organisation is running
-        EXISTS (SELECT 1 FROM jobs o JOIN cases oc ON oc.id = o.case_id WHERE oc.org_id = c.org_id AND o.case_id <> c.id AND o.state = 'running' AND o.locked_at > now() - make_interval(secs => ${LEASE_SEC})) AS org_busy,
         -- movement = a new event (not a retry or failure line) or a new job. NOT jobs.locked_at: the lease thread touches it every 30 s even when the job itself hangs
         extract(epoch FROM now() - greatest(c.created_at, coalesce(c.done_at, c.created_at),
           coalesce((SELECT max(e.at) FROM case_events e WHERE e.case_id = c.id AND e.message !~ ${NOT_MOVING}), c.created_at),
@@ -89,7 +87,7 @@ export async function flowNow(scope: Scope, db: Db = defaultDb, stopsFor: typeof
     const idleMin = Math.max(0, Number(r.idle_min ?? 0));
     const stop = stops.get(id) ?? null;
     const p = placeCase({ status: String(r.status), photosDone: !!r.photos_done, pendingDoc: r.pending_doc ? String(r.pending_doc) : null, error: r.error ? String(r.error) : null,
-      activeJob: r.active_job ? String(r.active_job) : null, pausedJob: r.paused_job ? String(r.paused_job) : null, jobAlive: !!r.alive_by && others.has(String(r.alive_by)), inQueue: (full || (online && !!r.org_busy)) && r.active_state === "queued", wsAsk: ask.has(id), stop, idleMin, workerOnline: online });
+      activeJob: r.active_job ? String(r.active_job) : null, pausedJob: r.paused_job ? String(r.paused_job) : null, jobAlive: !!r.alive_by && others.has(String(r.alive_by)), inQueue: full && r.active_state === "queued", wsAsk: ask.has(id), stop, idleMin, workerOnline: online });
     return { id, plate: String(r.plate || "").trim() || "No plate", carModel: r.car_model ? String(r.car_model) : null, idleMin: Math.round(idleMin), jobsDone: [...(jobs.get(id) ?? [])], ...p };
   });
   return { at: new Date().toISOString(), worker: { id: w?.id ?? null, online, seenAgoSec, busy: online ? busy : 0, ...shown }, cases, doneToday: Number(rowsOf(done)[0]?.n ?? 0), openTotal: Number(rowsOf(openAll)[0]?.n ?? 0) };

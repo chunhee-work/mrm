@@ -133,16 +133,16 @@ export function FlowView({ initial, internal, demoFirst, still }: { initial: Flo
     const wasFirst = first.current; first.current = false;
     if (demo && still) return; // a frozen page (screenshots, filming) is moved from outside
     if (demo) { const t = setInterval(() => setTick((n) => (n >= 46 ? 0 : n + 1)), DEMO_MS); return () => clearInterval(t); }
-    let stop = false, seq = 0;
+    let stop = false, asking = false;
     const pull = async () => {
-      if (document.hidden) return;
-      const mine = ++seq; // a slow answer must not overwrite a newer one
+      if (document.hidden || asking) return; // one request at a time: a slow answer is waited for, never raced by the next one
+      asking = true;
       try {
         const r = await fetch(`/api/admin/flow${internal ? "?internal=1" : ""}`, { cache: "no-store" });
         if (!r.ok) throw new Error(String(r.status));
         const d = (await r.json()) as FlowData;
-        if (!stop && mine === seq) { setLive(d); setLost(false); }
-      } catch { if (!stop && mine === seq) setLost(true); }
+        if (!stop) { setLive(d); setLost(false); }
+      } catch { if (!stop) setLost(true); } finally { asking = false; }
     };
     const t = setInterval(pull, POLL_MS);
     const onShow = () => { if (!document.hidden) void pull(); }; // back on the tab: fresh numbers at once
