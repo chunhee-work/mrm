@@ -21,14 +21,17 @@ _STEPS = "('phase_a', 'phase_b')"
 def _start(x: str) -> str:
     """When case x first ran a Phase A or B (NULL: not started). A job counts once it ran (running, done or failed, or a try
     used): a job paused before it ran (a refused login) does not. A case at pending_doc with no Merimen case has not started (its
-    Phase A stopped before any script wrote a file). A case with no Merimen case counts only jobs after its newest read (intake):
+    Phase A stopped before any script wrote a file). A case with no Merimen case counts only jobs after its newest read (an intake job row, or the website's "Reading documents"
+    event, which every read writes when it starts), and has not started while it waits for or is in a read (uploaded, reading):
     a case read again after a missing document or a fix starts its Phase A from the beginning, so its old jobs are no start (plan
     #254 F). A Merimen case made without such a row counts from the case's upload. Job rows are kept while the case lives."""
-    return (f"(CASE WHEN {x}.status = 'pending_doc' AND {x}.merimen_caseid IS NULL THEN NULL ELSE coalesce("
+    return (f"(CASE WHEN {x}.status IN ('pending_doc', 'uploaded', 'reading') AND {x}.merimen_caseid IS NULL THEN NULL ELSE coalesce("
             f"(SELECT min(js_{x}.created_at) FROM jobs js_{x} WHERE js_{x}.case_id = {x}.id AND js_{x}.step IN {_STEPS} "
             f"AND (js_{x}.state IN ('running', 'done', 'failed') OR js_{x}.attempts > 0) "
-            f"AND ({x}.merimen_caseid IS NOT NULL OR js_{x}.created_at > coalesce((SELECT max(ji_{x}.created_at) FROM jobs ji_{x} "
-            f"WHERE ji_{x}.case_id = {x}.id AND ji_{x}.step = 'intake'), '-infinity'::timestamptz))), "
+            f"AND ({x}.merimen_caseid IS NOT NULL OR js_{x}.created_at > greatest("
+            f"(SELECT max(ji_{x}.created_at) FROM jobs ji_{x} WHERE ji_{x}.case_id = {x}.id AND ji_{x}.step = 'intake'), "
+            f"(SELECT max(er_{x}.at) FROM case_events er_{x} WHERE er_{x}.case_id = {x}.id AND er_{x}.step = 'read_docs' "
+            f"AND er_{x}.message = 'Reading documents'), '-infinity'::timestamptz))), "
             f"CASE WHEN {x}.merimen_caseid IS NOT NULL THEN {x}.created_at END) END)")
 
 

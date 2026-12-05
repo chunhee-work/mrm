@@ -2504,6 +2504,14 @@ def test_the_same_car_in_another_org_waits_for_the_earlier_case():
     reread = ["INSERT INTO jobs (case_id, step, state, attempts, created_at) VALUES ('c1', 'intake', 'done', 1, now() - interval '1 hour')"]
     assert claimed(redo + reread)[0] == [None]
     assert claimed(redo)[0] == ["c1"]
+    # a read with no new intake row (Read again on the case page) is marked by its "Reading documents" event; while the case waits
+    # for or is in that read it has not started either
+    event = ["INSERT INTO case_events (case_id, step, message, at) VALUES ('c1', 'read_docs', 'Reading documents', now() - interval '1 hour')"]
+    assert claimed(redo + event)[0] == [None]
+    for st in ("uploaded", "reading"):
+        waiting = redo[:2] + [f"UPDATE cases SET status = '{st}' WHERE id = 'c1'", "INSERT INTO jobs (case_id, step, state) VALUES ('c3', 'phase_b', 'queued')",
+                              "UPDATE cases SET status = 'phase_b', photos_done_at = now() WHERE id = 'c3'"]
+        assert claimed(waiting)[0] == ["c3"], st
     # an earlier case that can never run (its org has no saved login) holds nobody back (rule 4)
     nologin = both + ["DELETE FROM merimen_credentials WHERE org_id = 'o1'"]
     assert claimed(nologin)[0] == ["c3"]
