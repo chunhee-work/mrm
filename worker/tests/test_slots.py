@@ -2467,13 +2467,23 @@ def test_the_same_car_in_another_org_waits_for_the_earlier_case():
             "INSERT INTO jobs (case_id, step, state) VALUES ('c1', 'phase_a', 'queued')"]
     ids, work_now = claimed(late)
     assert ids == [None] and "o1" not in work_now
+    # the later case runs now, and the earlier one (started long ago, then failed, now read again) is queued: it waits (rule 1)
+    rerun = ["UPDATE cases SET merimen_caseid = NULL, status = 'phase_a' WHERE id = 'c3'",
+             "INSERT INTO jobs (case_id, step, state, attempts, created_at) VALUES ('c1', 'phase_a', 'failed', 1, now() - interval '1 day')",
+             "INSERT INTO jobs (case_id, step, state, attempts, locked_by, locked_at) VALUES ('c3', 'phase_a', 'running', 1, 'w', now())"]
+    assert claimed(late + rerun)[0] == [None]
+    # once the later case's step has ended, the one that started first goes first (rule 3), not the one uploaded first
+    first = ["UPDATE jobs SET state = 'done' WHERE case_id = 'c3' AND state = 'running'",
+             "UPDATE jobs SET created_at = now() - interval '2 days' WHERE case_id = 'c3'"]
+    assert claimed(late + rerun + first)[0] == [None]
+    # an earlier case that can never run (its org has no saved login) holds nobody back (rule 4)
+    nologin = both + ["DELETE FROM merimen_credentials WHERE org_id = 'o1'"]
+    assert claimed(nologin)[0] == ["c3"]
     # empty plates never match
     assert claimed(both + ["UPDATE cases SET plate = '' WHERE id IN ('c1', 'c3')"], 2)[0] == ["c1", "c3"]
-    # the long-wait mail's read: a queued step that waits for the same car for over 4 h
-    old = ["UPDATE jobs SET created_at = now() - interval '5 hours' WHERE case_id = 'c1'"]
-    waits = run([dict(zip(("sql", "params"), to_numbered(*_same_car_waits_sql())))],
-                seed=seed + car + late + old)
-    assert [w[0] for w in waits[0]] == ["c1"]
+    # the long-wait mail's read: each waiting case with the case that goes first
+    waits = run([dict(zip(("sql", "params"), to_numbered(*_same_car_waits_sql())))], seed=seed + car + late)
+    assert [tuple(w) for w in waits[0]] == [("c1", "c3")]
     # one org alone: not this rule's business
     r = run([claim, claim], seed=seed + ["UPDATE cases SET plate = 'ABC123' WHERE id IN ('c1', 'c2')",
                                          "INSERT INTO jobs (case_id, step, state) VALUES ('c1', 'phase_a', 'queued'), ('c2', 'phase_a', 'queued')"])
@@ -2504,5 +2514,5 @@ def _same_car_waits_sql():
             got.append((sql, params))
             return []
 
-    PgRepo("", db=Db()).same_car_waits(4)
+    PgRepo("", db=Db()).same_car_waits()
     return got[0]

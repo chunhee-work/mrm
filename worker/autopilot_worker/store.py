@@ -11,7 +11,7 @@ from .case_lines import event_rows
 SCRIPT_ROWS = 20  # rows a Mac script run may add to the case timeline
 from .db import make_db
 from .gate import worker_gate
-from .jobs import CLAIM_SQL, SAME_CAR, CLAIM_SQL_NO_WORKSHOPS, GIVE_BACK_SQL, RECLAIM_SQL, TOUCH_SQL, claim_params
+from .jobs import CLAIM_SQL, SAME_CAR, SAME_CAR_COND, CLAIM_SQL_NO_WORKSHOPS, GIVE_BACK_SQL, RECLAIM_SQL, TOUCH_SQL, claim_params
 from .login_page import backoff_seconds
 from .pipeline import Outcome
 
@@ -346,13 +346,13 @@ class PgRepo:
                 raise
             return self._chrome_work("", enabled())  # no workshop tables yet: no Confirm can be asked (as the claim's fallback)
 
-    def same_car_waits(self, hours: int) -> list[str]:
-        """Plan #254 invariant 8: cases whose queued Merimen step has waited `hours` for the same car in another org."""
+    def same_car_waits(self) -> list[tuple[str, str]]:
+        """Plan #254 section F: (case, the other org's case that goes first) for each case whose queued Phase A or B waits for
+        the same car now. The long-wait mail times the wait itself, from the first pass it sees it."""
         rows = self.db.execute(
-            "SELECT DISTINCT c.id FROM cases c JOIN jobs j ON j.case_id = c.id WHERE c.deleted_at IS NULL AND j.state = 'queued'"
-            " AND j.step IN ('phase_a', 'checks', 'phase_b') AND j.created_at < now() - make_interval(hours => %s) AND "
-            + _one_line(SAME_CAR), (int(hours),))
-        return [str(r[0]) for r in rows if r and r[0]]
+            "SELECT DISTINCT c.id, cq.id FROM cases c JOIN jobs j ON j.case_id = c.id JOIN cases cq ON " + _one_line(SAME_CAR_COND)
+            + " WHERE c.deleted_at IS NULL AND j.state = 'queued' AND j.step IN ('phase_a', 'phase_b')")
+        return [(str(r[0]), str(r[1])) for r in rows if r and r[0]]
 
     def _chrome_work(self, ws_gate: str, mac: bool) -> dict[str, object]:
         checks = "" if mac else " OR (j.step = 'checks' AND c.status IN ('checking', 'waiting_user'))"
@@ -364,7 +364,7 @@ class PgRepo:
             " OR (j.state = 'queued' AND ("
             "  (j.step = 'phase_a' AND c.status IN ('phase_a', 'waiting_user') " + ws_gate + " " + _one_line(PHOTO_WAIT) + ")"
             "  OR (j.step = 'phase_b' AND c.status IN ('waiting_user', 'phase_b') AND c.photos_done_at IS NOT NULL)" + checks +
-            " ) AND NOT " + _one_line(SAME_CAR) +  # the same car in another org waits for the earlier case: no Chrome for it
+            " ) AND NOT (j.step IN ('phase_a', 'phase_b') AND " + _one_line(SAME_CAR) + ")" +  # waits for the same car: no Chrome
             " AND EXISTS (SELECT 1 FROM merimen_credentials mc WHERE mc.org_id = c.org_id AND mc.verify_state = 'ok' AND NOT mc.blocked)"
             " AND EXISTS (SELECT 1 FROM ext_org_settings g WHERE g.org_id = c.org_id AND g.enabled"
             " AND btrim(coalesce(g.consent_reference, '')) <> '')"

@@ -3,28 +3,43 @@ returns it, so two workers (or two HTTP requests) cannot take the same job and n
 
 from __future__ import annotations
 
-# the same car in another org (plan #254 invariant 8; owner 2026-12-05 "same plate running twice: the second waits for the first").
-# The batch scripts keep some files by plate only, so two orgs' cases of one plate never run Merimen steps side by side. Order: a
-# case that has started (a Merimen case made, or a Merimen step that ran or runs) goes before one that has not; between two of the
-# same kind the earlier upload goes first (a not-started one only while a Merimen step of it is queued). So a case whose plate is read late, or a failed case read again, never cuts in front of
-# one already under way. Plates compare on letters and digits only, any letter case; an empty plate (not read yet) never matches.
-# Used by the claim, the auto-Chrome work query (store.chrome_work) and the long-wait mail (store.same_car_waits)
-def _started(x: str) -> str:
-    return (f"({x}.merimen_caseid IS NOT NULL OR EXISTS (SELECT 1 FROM jobs js_{x} WHERE js_{x}.case_id = {x}.id "
-            f"AND js_{x}.step IN ('phase_a', 'checks', 'phase_b') AND (js_{x}.state = 'running' OR js_{x}.attempts > 0)))")
+# the same car in another org (plan #254 section F; owner 2026-12-05 "same plate running twice: the second waits for the first").
+# The batch scripts keep some files by plate only, so two orgs' cases of one plate never run batch-script steps side by side.
+# Another org's unfinished case cq of the same car goes before case c when:
+#   1. cq has a Phase A or B running now (always, whatever else);
+#   2. cq has started and c has not (started = its first Phase A or B job has run: a sticky time, kept on the job row);
+#   3. both have started and cq started first;
+#   4. neither has started, cq was uploaded first, and a Phase A or B of cq waits that could be claimed (saved login ok, settings,
+#      consent, session not stopped): a case that can never run holds nobody back.
+# No two cases go before each other, so nobody waits for ever on a cycle. Plates compare on letters and digits only (A-Z, 0-9),
+# any letter case; an empty plate (not read yet) never matches. Used by the claim, the auto-Chrome work query
+# (store.chrome_work), the long-wait mail (store.same_car_waits) and the website line (a test keeps its copy the same)
+_STEPS = "('phase_a', 'phase_b')"
+
+
+def _start(x: str) -> str:
+    """When case x first ran a Phase A or B (NULL: not started). A job row keeps its created_at; it counts once it ran (any state
+    but queued, or a try used). A Merimen case made without such a row counts from the case's upload."""
+    return (f"coalesce((SELECT min(js_{x}.created_at) FROM jobs js_{x} WHERE js_{x}.case_id = {x}.id AND js_{x}.step IN {_STEPS} "
+            f"AND (js_{x}.state <> 'queued' OR js_{x}.attempts > 0)), CASE WHEN {x}.merimen_caseid IS NOT NULL THEN {x}.created_at END)")
 
 
 PLATE_KEY = "regexp_replace(upper({x}.plate), '[^A-Z0-9]', '', 'g')"
+SAME_CAR_COND = f"""cq.org_id <> c.org_id AND cq.deleted_at IS NULL AND cq.status NOT IN ('done', 'failed')
+          AND {PLATE_KEY.format(x="cq")} <> '' AND {PLATE_KEY.format(x="cq")} = {PLATE_KEY.format(x="c")}
+          AND (EXISTS (SELECT 1 FROM jobs jr WHERE jr.case_id = cq.id AND jr.state = 'running' AND jr.step IN {_STEPS})
+               OR ({_start("cq")} IS NOT NULL AND {_start("c")} IS NULL)
+               OR (({_start("cq")}, cq.id) < ({_start("c")}, c.id))
+               OR ({_start("cq")} IS NULL AND {_start("c")} IS NULL AND (cq.created_at, cq.id) < (c.created_at, c.id)
+                   AND EXISTS (SELECT 1 FROM jobs jq WHERE jq.case_id = cq.id AND jq.state = 'queued' AND jq.step IN {_STEPS})
+                   AND EXISTS (SELECT 1 FROM merimen_credentials mq WHERE mq.org_id = cq.org_id AND mq.verify_state = 'ok' AND NOT mq.blocked)
+                   AND EXISTS (SELECT 1 FROM ext_org_settings gq WHERE gq.org_id = cq.org_id AND gq.enabled
+                               AND btrim(coalesce(gq.consent_reference, '')) <> '')
+                   AND EXISTS (SELECT 1 FROM ext_consents kq WHERE kq.org_id = cq.org_id)
+                   AND NOT EXISTS (SELECT 1 FROM worker_sessions sq WHERE sq.org_id = cq.org_id AND sq.status = 'stopped')))"""
 SAME_CAR = f"""EXISTS (
         SELECT 1 FROM cases cq
-        WHERE cq.org_id <> c.org_id AND cq.deleted_at IS NULL AND cq.status NOT IN ('done', 'failed')
-          AND {PLATE_KEY.format(x="cq")} <> '' AND {PLATE_KEY.format(x="cq")} = {PLATE_KEY.format(x="c")}
-          AND (({_started("cq")} AND NOT {_started("c")})
-               OR ({_started("cq")} = {_started("c")} AND (cq.created_at, cq.id) < (c.created_at, c.id)
-                   -- a case not started yet goes first only while a Merimen step of it waits: one stuck before Merimen (a
-                   -- missing document, a read that failed) holds nobody back
-                   AND ({_started("cq")} OR EXISTS (SELECT 1 FROM jobs jq WHERE jq.case_id = cq.id AND jq.state = 'queued'
-                                                    AND jq.step IN ('phase_a', 'checks', 'phase_b'))))))"""
+        WHERE {SAME_CAR_COND})"""
 
 _CLAIM_TEMPLATE = """
 UPDATE jobs SET state = 'running', locked_by = %(worker)s, locked_at = now(), attempts = attempts + 1
@@ -46,10 +61,9 @@ WHERE j.state = 'queued'
     OR (
       -- an org whose Merimen work this process holds back (a logout found in a job, a re-login on its way): no new Merimen step
       NOT (c.org_id = ANY(string_to_array(%(skip_orgs)s, ',')))
-      -- the same car in another org (plan #254, owner 2026-12-05 "same plate running twice: the second waits for the first"): the
-      -- batch scripts keep some files by plate only (photoplan.json, s2/*_<PLATE>.json), so a Merimen step of a case waits while
-      -- an earlier unfinished case of another org has the same plate (letters and digits only, any case)
-      AND NOT {same_car}
+      -- the same car in another org (plan #254 section F, SAME_CAR above): a Phase A or B waits while another org's case of the
+      -- same plate goes first
+      AND NOT (j.step IN ('phase_a', 'phase_b') AND {same_car})
       -- one Chrome holds ONE Merimen login (one_chrome = WORKER_SLOTS > 1, this worker's own Chrome). When several orgs with a saved login share a Chrome port, only the org whose first case
       -- came first uses it, the others' Merimen steps wait until they have their own Chrome profile (WORKER_ACCOUNTS +
       -- WORKER_ORG_ACCOUNTS), so a case is never written into another user's Merimen account

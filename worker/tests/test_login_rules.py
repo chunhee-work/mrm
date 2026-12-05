@@ -333,23 +333,30 @@ def test_a_pull_that_keeps_failing_is_mailed_again_each_day(monkeypatch):
 
 
 def test_a_long_same_car_wait_mails_the_host_address_once(monkeypatch):
-    """Plan #254 invariant 8: a case that waits 4 h for the same car in another org mails WORKER_ALERT_EMAIL once (never a
-    customer org's owner: without the host address nothing is sent)."""
+    """Plan #254 section F: a case that has waited 4 h (timed from the first pass that saw it wait) for the same car in another
+    org mails WORKER_ALERT_EMAIL once, naming both case ids; never a customer org's owner (no host address: nothing is sent)."""
     from autopilot_worker import alerts
 
-    mails = []
+    mails, waiting = [], [("case-9", "case-1")]
 
     class R(_Repo):
         def owner_email(self, org):
             return "customer@x"
 
-        def same_car_waits(self, hours):
-            assert hours == alerts.CAR_WAIT_H
-            return ["case-9"]
+        def same_car_waits(self):
+            return list(waiting)
     cfg = SimpleNamespace(mailer=lambda to, subj, html: mails.append((to, subj, html)))
-    monkeypatch.delenv("WORKER_ALERT_EMAIL", raising=False)
-    assert alerts.check(cfg, R({"o1"})) == []
     monkeypatch.setenv("WORKER_ALERT_EMAIL", "host@x")
-    assert alerts.check(cfg, R({"o1"})) == ["car:case-9"]
-    assert alerts.check(cfg, R({"o1"})) == []
-    assert [m[0] for m in mails] == ["host@x"] and "case-9" in mails[0][2]
+    h = 3600.0
+    assert alerts.check(cfg, R({"o1"}), now=lambda: 1000.0) == []  # first seen now
+    assert alerts.check(cfg, R({"o1"}), now=lambda: 1000.0 + 3.9 * h) == []
+    monkeypatch.delenv("WORKER_ALERT_EMAIL")
+    assert alerts.check(cfg, R({"o1"}), now=lambda: 1000.0 + 4.1 * h) == []  # no host address: never a customer
+    monkeypatch.setenv("WORKER_ALERT_EMAIL", "host@x")
+    assert alerts.check(cfg, R({"o1"}), now=lambda: 1000.0 + 4.1 * h) == ["car:case-9"]
+    assert alerts.check(cfg, R({"o1"}), now=lambda: 1000.0 + 9 * h) == []
+    assert [m[0] for m in mails] == ["host@x"] and "case-9" in mails[0][2] and "case-1" in mails[0][2]
+    waiting.clear()
+    alerts.check(cfg, R({"o1"}), now=lambda: 1000.0 + 10 * h)  # it no longer waits: forgotten, a new wait is timed afresh
+    waiting.append(("case-7", "case-1"))
+    assert alerts.check(cfg, R({"o1"}), now=lambda: 1000.0 + 11 * h) == []
