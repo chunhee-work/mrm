@@ -781,9 +781,19 @@ def _auto_tick(cfg, repo, rows, *, auto_launch, now, step_tabs, mail, busy_orgs=
         except Exception:  # noqa: BLE001  (not known: counts as stepping)
             return True
 
+    paused = set(paused_orgs(now))
+    connected = {r["org_id"] for r in rows if r.get("status") == "connected"}
+
+    def held_for_chrome(o):
+        # a hold counts for the Chrome rules only while the org's jobs cannot be claimed (plan #254 r38): paused, logged out,
+        # kicked, or held with its row not connected. A held org whose row is connected again still claims, so it keeps its place.
+        if o in paused or o in _busy_since or (kick_hold_on() and o in KICKED_UNTIL and KICKED_UNTIL[o] > t):
+            return True
+        return held(o, now) and o not in connected
+
     tick = chrome_ports.refresh(cfg, repo, rows, launch=auto_launch or chrome_ports.spawn_logged, now=now,
                                 step_tabs=set(step_tabs() if callable(step_tabs) else (step_tabs or ())),
-                                held=lambda o: held(o, now) or o in _busy_since or (kick_hold_on() and o in KICKED_UNTIL and KICKED_UNTIL[o] > t),
+                                held=held_for_chrome,
                                 mail=mail, stepping=stepping)
     if hasattr(repo, "set_ports"):  # the claim's Chrome rule sees the same map (one snapshot) this tick
         repo.set_ports(dict(tick.pm.accounts), dict(tick.pm.org_accounts), True)

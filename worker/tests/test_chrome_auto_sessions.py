@@ -312,6 +312,33 @@ def test_unknown_running_steps_count_as_stepping(monkeypatch):
     assert seen["stepping"]("o") is True and seen["stepping"]("other") is False
 
 
+def test_a_held_org_whose_row_is_connected_again_does_not_count_as_held_for_chrome(monkeypatch):
+    """Plan #254 C (round 38): a re-login hold whose org shows logged in again (row connected, not paused) can still claim its
+    jobs, so its Chrome is not closed early nor sorted last; held and not connected, or paused, still counts as held."""
+    from types import SimpleNamespace
+
+    from autopilot_worker import loop
+
+    monkeypatch.setenv("WORKER_CHROME_AUTO", "on")
+    seen = {}
+    pm = cp.make_map({"main": 9322}, {"owner": "main"}, {}, on=True)
+
+    def fake(*a, **k):
+        seen["held"] = k["held"]
+        return cp.Tick(pm, {}, frozenset())
+
+    monkeypatch.setattr(cp, "refresh", fake)
+    monkeypatch.setattr(loop, "held", lambda o, now=None: o in ("back", "down"))
+    monkeypatch.setattr(loop, "paused_orgs", lambda now=None: ["paused"])
+    cfg = SimpleNamespace(accounts={"main": 9322}, org_accounts={"owner": "main"})
+    rows = [{"org_id": "back", "status": "connected"}, {"org_id": "down", "status": "waiting_login"}]
+    loop._auto_tick(cfg, SimpleNamespace(), rows, auto_launch=None, now=lambda: 0.0, step_tabs=(), mail=None)
+    assert seen["held"]("back") is False
+    assert seen["held"]("down") is True
+    assert seen["held"]("paused") is True
+    assert seen["held"]("free") is False
+
+
 def test_a_chrome_host_mail_goes_only_to_the_host_address(monkeypatch):
     """Plan #254 B/C: a Chrome host problem is mailed to WORKER_ALERT_EMAIL only; without it nothing is sent (never a customer)."""
     from autopilot_worker import alerts, loop
