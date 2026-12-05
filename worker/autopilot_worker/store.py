@@ -99,13 +99,20 @@ def pause_statements(org_id: str, event: str, *, only_if_state: str | None = Non
     # updated_at = now(): the row was blocked by THIS transaction (now() is the transaction's start), not by an earlier check
     guard = (" AND EXISTS (SELECT 1 FROM merimen_credentials WHERE org_id = %(org)s AND verify_state = %(state)s AND blocked AND updated_at = now())"
              if only_if_state else "")
+    # on the Mac-script path the checks job needs no login (it only deletes files and marks the case done): never parked by a
+    # blocked login, so a finished case is not shown as waiting for one and its files leave the host (egm-mac r20)
+    from . import mac_phase
+
+    mac = mac_phase.enabled()
+    steps = "('phase_a', 'phase_b')" if mac else "('phase_a', 'phase_b', 'checks')"
+    moved = "('phase_a', 'phase_b')" if mac else "('phase_a', 'phase_b', 'checking')"
     return [
         (
             """
             -- queued jobs only: a running one (another slot of this worker) ends with its own outcome; a row paused under it would
             -- be resumed later and run its step a second time (plan #150 I2). Until the login is ok again the claim takes none.
             UPDATE jobs SET state = 'paused', locked_by = NULL, locked_at = NULL
-            WHERE state = 'queued' AND step IN ('phase_a', 'phase_b', 'checks')
+            WHERE state = 'queued' AND step IN """ + steps + """
               AND case_id IN (SELECT id FROM cases WHERE org_id = %(org)s)""" + guard,
             p,
         ),
@@ -113,7 +120,7 @@ def pause_statements(org_id: str, event: str, *, only_if_state: str | None = Non
             """
             WITH moved AS (
               UPDATE cases SET status = 'waiting_user'
-              WHERE org_id = %(org)s AND deleted_at IS NULL AND status IN ('phase_a', 'phase_b', 'checking')""" + guard + """
+              WHERE org_id = %(org)s AND deleted_at IS NULL AND status IN """ + moved + guard + """
               RETURNING id
             )
             INSERT INTO case_events (case_id, step, message) SELECT id, 'login', %(event)s FROM moved

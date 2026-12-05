@@ -273,3 +273,14 @@ Reviewers: egm-design and egm-codebase-details, both ran. **Clean** (no Blocker 
 | Unused `pressed_at` could bring back the round-18 Major | Nit | FIX (code) | Parameter removed; `DONE_PRESSED_AT` always removed; test |
 | `checks` did not purge while the org gate was closed | Nit | FIX (code + doc) | Purges first, then waits; test |
 | config.py row; `--strict-mcp-config`; plate-keyed file list | Nit | FIX (doc) | |
+
+## Round 20
+
+Reviewers: egm-design and egm-codebase-details, both ran. **Not clean** (Majors below).
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Round 19's "purge while the gate is closed" could not run: the `checks` claim still required the gate and a connected session; a blocked login also paused `checks` | Major | FIX (code + doc) | On the Mac path the `checks` claim needs no gate or session, the pipeline purges and marks done, `pause_statements` leaves `checks` / `checking` alone; tests |
+| Phase A step 12 can fail without a STOP; Phase B then plans on a missing or older `s2/cat_<PLATE>.json` | Major | FIX (code + doc) | `mac_phase._no_catalogue`: live run with `SPEC` on and no fresh catalogue is put back up to 3 tries, then stops "Step 2 catalogue not written" (ours, Retry); case-stop pattern + tests |
+| Worker supervision on the Mac (crash restart, stop timeout, sleep) undocumented; code comments name a Linux unit | Major | FIX (doc + comments) | Host section: launchd `KeepAlive`, `ExitTimeOut` ≥ 130 s, no sleep / App Nap, as a roll-out requirement; config comments |
+| "open" defined twice; "done" ≠ submitted; agent read scope (`~/Library`) | Nit | FIX (doc) | |

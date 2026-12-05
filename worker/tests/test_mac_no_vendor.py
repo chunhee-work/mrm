@@ -1,4 +1,6 @@
 """Planner notes reach the case page: no Claude / Anthropic there (owner 2026-12-01)."""
+import pytest
+
 from autopilot_worker.mac_run import no_vendor
 
 
@@ -62,3 +64,38 @@ def test_phase_b_never_sets_the_done_press_time():
 
     src = inspect.getsource(mac_run.phase_b)
     assert "pressed_at" not in src and 'env.pop("DONE_PRESSED_AT", None)' in src
+
+
+@pytest.mark.real_catalogue
+def test_phase_a_without_a_fresh_catalogue_runs_again_then_stops(tmp_path, monkeypatch):
+    import os
+    import time as _t
+
+    from autopilot_worker import mac_phase, mac_plan
+
+    monkeypatch.setattr(mac_plan, "MRM_BOT", str(tmp_path))
+    batch = tmp_path / "b"
+    (batch / "report").mkdir(parents=True)
+    (tmp_path / "s2").mkdir()
+    final = batch / "report" / "final_XX1.json"
+    final.write_text("{}")
+    monkeypatch.delenv("SPEC", raising=False)
+
+    class D:
+        attempts = 1
+
+    o = mac_phase._no_catalogue(str(batch), "XX1", D(), {})
+    assert o.job_state == "requeue"
+    D.attempts = mac_phase.RETRY_TRIES
+    o = mac_phase._no_catalogue(str(batch), "XX1", D(), {})
+    assert o.job_state == "failed" and "Step 2 catalogue not written" in o.event
+    cat = tmp_path / "s2" / "cat_XX1.json"
+    cat.write_text("{}")
+    old = _t.time() - 3600
+    os.utime(cat, (old, old))  # an older catalogue (an earlier case of the plate) is not this run's
+    assert mac_phase._no_catalogue(str(batch), "XX1", D(), {}) is not None
+    os.utime(cat, None)
+    assert mac_phase._no_catalogue(str(batch), "XX1", D(), {}) is None
+    cat.unlink()
+    monkeypatch.setenv("SPEC", "0")
+    assert mac_phase._no_catalogue(str(batch), "XX1", D(), {}) is None

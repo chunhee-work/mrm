@@ -1,4 +1,4 @@
-# Website worker runs the Mac batch scripts (rev 20, 2026-12-05)
+# Website worker runs the Mac batch scripts (rev 21, 2026-12-05)
 
 Rev 1 (2026-11-29) was the plan; the code was built from it and has moved on (Mac mini host, several cases at once, head-start
 planner). Rev 2-20 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
@@ -71,6 +71,13 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
   whenever no worker script is running, and after `PULL_DUE` (2 h) a pull waits for running scripts. Each pull runs
   `tools/mrm-bot/sync.sh install` with `FORCE=1` into `~/mrm-bot`, the folder the owner's own runs use: a changed `.mjs` is replaced
   (old copy kept as `.bak`) even while an owner batch runs (open question 5). An old `reportpar.mjs` there stops the case.
+- **Process supervision on the Mac** (roll-out requirement): the worker code's stop timings were written for the old Linux
+  unit (`config.py` comments: `WORKER_STOP_SECONDS` 80, at most 85, below a 130 s stop timeout). On the Mac mini the worker must
+  run under a launchd agent with `KeepAlive` (restart after a crash) and `ExitTimeOut` of at least 130 s (so a stop lets running
+  jobs finish and the batch scripts' process groups end before launchd kills it), and the Mac must not sleep, nap the worker
+  (App Nap) or log the host user out. None of this is checked by code: the roll-out checklist must (open question 6). Without
+  `KeepAlive` a crash leaves the worker down until someone starts it; with a shorter `ExitTimeOut` a stop is a kill, and the
+  running jobs come back after their lease (15 min) and run again from the scripts' own marks.
 
 ## Code (all exists)
 | File | Job |
@@ -87,7 +94,7 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
 1. **Same plate** (owner 2026-12-05), before every Phase A / B job: (a) a host lock per plate (`loop._plate_lock`, a file lock in
    `WORKER_LOCK_DIR` named by a hash of the plate) is held for the whole job, so two Phase jobs of one plate never run at once on
    the host, whichever account; (b) another open case of the plate (any status but done / failed / deleted) that **already
-   has a Merimen case** (open = not done, failed or deleted) holds this one back, the one uploaded first winning between two that both have one (`store.plate_ahead`).
+   has a Merimen case** holds this one back, the one uploaded first winning between two that both have one (`store.plate_ahead`).
    A case with no Merimen case yet never holds another back: if the first upload stops before its create (`pending_doc`), the
    second goes ahead, and the first later waits for it; it then stops as "duplicate case" (phase_a.py's guard) only while the
    second's Merimen case is still in the account's worklist; once that case has left the worklist, a second Merimen case is
@@ -130,7 +137,7 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
    start runs only on a catalogue not older than this Phase A's final names (not one an earlier case or the owner's run left in
    `s2/`). Tools: Read/Glob/Grep/WebSearch, `price_lookup.py`, and Write/Edit in `~/mrm-bot/s2` (acceptEdits), with a deny list on
    this case's batch files and the session files. It can write any other plate's file in `s2` (only the prompt says not to), and
-   read every case folder under `worker_batches` (the odometer read, Read only, can too). The planner runs in the rules checkout
+   read every case folder under `worker_batches` (the odometer read, Read only, can too), and Read/Glob/Grep reach any file the host user can read outside the deny list (for example under `~/Library`), since the agent has no folder limit for reading. The planner runs in the rules checkout
    with `--setting-sources project` and `--strict-mcp-config` (no MCP servers) (owner brief 2026-11-30), so that checkout's `.claude/settings.json` allow rules and its
    `CLAUDE.md` (which asks for Chinese replies, so a note may be in Chinese) also apply; the worker's deny list wins over them and
    also refuses other shells and runners (for example `node`, `npx`, `bash`, `curl`, `python3 -c`) and every Merimen script (`*.mjs`, `phase_a.py` … `mrm.py`;
@@ -146,7 +153,7 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
 5. **Same estimate on a re-run** (plan #246): plans are reused by a hash of the names (`plan_made_` / `plan_applied_` /
    `plan_done_` marks); manual prices and door hinge comments are set by code (`manual_prices.py`, `hinge_cmt.py`).
 6. **Finished case** (owner 2026-12-05): on this path the `checks` job only purges and marks the case done, right after "Ready to
-   submit in Merimen by hand" (before the person submits; also while the org's gate is closed the `checks` job purges first and then waits; a done case gets no further worker job, and once purged the price record and logs are gone, so
+   submit in Merimen by hand" (before the person submits; "done" here means the worker's part is finished, not that the claim was submitted. The `checks` job needs no Merimen login and no open org gate on this path: the claim takes it while the gate is closed, and a blocked login does not pause it; a done case gets no further worker job, and once purged the price record and logs are gone, so
    a later question about a price is answered from Merimen). It runs `mac_phase.purge` just before it marks the case done. It ends a
    head start still running, then deletes the batch folder's contents (PDFs, photos, `up/`, `data/<PLATE>.json`, logs, head-start
    files in the folder; the head-start plan copy in `s2/` stays, see Risks) and `~/mrm-bot/{cases,report,uploads}_<case id>.json`. It keeps (`KEEP_AFTER_DONE`, no customer details): `ids.txt`
@@ -288,8 +295,10 @@ the reason and the fix (stopped-case popup).
   `state/rows_` / `sel_`, `s2/*_<PLATE>`); and every file of a case the user deletes or that never finishes (it never reaches
   `checks`). Kept on purpose: `ids.txt` and the create marks (plate + Merimen case id) for the duplicate guard.
 - **Stale Step 2 catalogue**: when Phase A's step 12 failed (it prints no STOP) but an older `s2/cat_<PLATE>.json` is still there
-  (an earlier case of the plate or the owner's run), Phase B's draft and full plan may use it; only the head start checks its age.
-  Mitigation: open question 8 (own folder per run).
+  (an earlier case of the plate or the owner's run), Phase B's draft and full plan could use it. Phase A now checks it after a live
+  run with `SPEC` on (`mac_phase._no_catalogue`): no catalogue, or one older than this run's `report/final_<PLATE>.json`, puts the
+  job back (up to 3 tries), then stops with "Step 2 catalogue not written" (kind "ours", Retry). Left: the owner's own run writing
+  the same plate's catalogue in between; open question 8 (own folder per run).
 - **Same-plate wait has no end**: a first case left open (stopped for a person, never 「完成」, an abandoned double upload) holds the
   second for as long as it stays open. Within one firm the line says how to free it; across firms the waiting user cannot act
   (open question 9).

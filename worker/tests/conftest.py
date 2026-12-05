@@ -73,3 +73,18 @@ def _no_alert_thread(monkeypatch):
     from autopilot_worker import alerts
 
     monkeypatch.setattr(alerts, "ensure_thread", lambda *a, **k: None)
+
+
+@pytest.fixture(autouse=True)
+def _catalogue_written(monkeypatch, request):
+    """Phase A's fresh-catalogue check (egm-mac r20) reads the host's s2 folder; tests of other things see it as written.
+    Tests marked `real_catalogue` keep the real check."""
+    if request.node.get_closest_marker("real_catalogue"):
+        return
+    from autopilot_worker import mac_phase
+
+    monkeypatch.setattr(mac_phase, "_fresh_catalogue", lambda batch, plate: True)
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "real_catalogue: keep Phase A's real fresh-catalogue check")

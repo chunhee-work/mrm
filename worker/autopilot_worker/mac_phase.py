@@ -532,6 +532,30 @@ def _cut_off(run: mac_run.MacRun, phase: str, driver, common: dict):
     return Outcome("requeue", event=f"Phase {phase} interrupted ({why}). It runs again by itself from where it stopped."[:EVENT_MAX], **common)
 
 
+def _fresh_catalogue(batch: str, plate: str) -> bool:
+    """phase_a.py's step 12 wrote this run's Step 2 catalogue: s2/cat_<PLATE>.json exists and is not older than this Phase A's
+    final names (report/final_<PLATE>.json). Step 12 prints no STOP when it fails, and an older catalogue (an earlier case of the
+    plate, the owner's own run) would otherwise feed Phase B's draft and full plan (egm-mac r20)."""
+    cat = os.path.join(mac_plan.MRM_BOT, "s2", f"cat_{plate}.json")
+    try:
+        return os.path.getmtime(cat) >= os.path.getmtime(os.path.join(batch, "report", f"final_{plate}.json"))
+    except OSError:
+        return False
+
+
+def _no_catalogue(batch: str, plate: str, driver, common: dict):
+    """A live Phase A (SPEC on) that left no fresh catalogue runs again (the scripts skip what Merimen has), up to RETRY_TRIES
+    tries, then stops with a sentence only we can act on ("ours": Retry). None = the catalogue is there, or SPEC=0."""
+    from .pipeline import Outcome
+
+    if os.environ.get("SPEC", "1") == "0" or _fresh_catalogue(batch, plate):
+        return None
+    if int(getattr(driver, "attempts", RETRY_TRIES) or 0) < RETRY_TRIES:
+        return Outcome("requeue", event="Phase A interrupted (the Step 2 catalogue was not written). It runs again by itself.", **common)
+    return Outcome("failed", case_status="waiting_user", error="mac_phase_a",
+                   event=f"Phase A stopped. {plate}: Step 2 catalogue not written by phase_a.py (step 12)"[:EVENT_MAX], **common)
+
+
 def _lines(run: mac_run.MacRun) -> list[str]:
     # owner 2026-12-01: users never see "Claude"; the scripts' own lines can name it (phase_a.py's car-model row), egm-mac r8
     lines = list(run.lines)
@@ -618,6 +642,8 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
         return Outcome("failed", case_status="waiting_user", error="mac_phase_a", event=f"Phase A stopped. {why}"[:EVENT_MAX], **common)
     if not writes:
         return Outcome("done", event="Phase A test run (TEST=1): Merimen was not changed.", **common)
+    if (late := _no_catalogue(batch, _plate(case), driver, common)):
+        return late
     try:  # playbook 07 Step 2 head start: plan on the names the desk has now, while the user names (or Phase B's photo work runs)
         mac_headstart.start(batch, _plate(case))
     except Exception:  # noqa: BLE001  (no head start: Phase B plans in full, as before)

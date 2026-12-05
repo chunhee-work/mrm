@@ -396,11 +396,7 @@ def handle_job(job: dict, case: dict, photos: list[dict], *, gate: str, session:
 
         # MAC mode: the scripts did the checks in Phase B; this job only marks the case finished, so it needs no Merimen login
         # (owner 2026-11-30: log in only when a job needs Merimen).
-        if gate != "ready" or (session != "connected" and not mac_phase.enabled()):
-            try:  # a finished case's files leave the Mac mini even while the org's gate is closed (owner 2026-12-05, egm-mac r19)
-                mac_phase.purge(case)
-            except Exception:  # noqa: BLE001
-                pass
+        if not mac_phase.enabled() and (gate != "ready" or session != "connected"):
             return Outcome("requeue")
         # owner 2026-12-05: the case's customer files leave the Mac mini as soon as it is finished; also after a rollback of the
         # switch (a case the scripts started keeps its batch folder until done), so not only when the switch is on (egm-mac r6)

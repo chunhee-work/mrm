@@ -19,6 +19,7 @@ const LINES: [string, string, string | null][] = [
   ["Phase A stopped. ~/mrm-bot could not be brought to the rules commit. Rules: abc1234 (sync.sh install failed: TimeoutExpired)", "check", null],
   ["Phase B stopped. XX1: Step 2 plan not written (the planning agent ran over its time)", "ours", null],
   ["Phase B stopped. XX1: Step 2 plan not written (the planning agent wrote no final plan)", "ours", null],
+  ["Phase A stopped. XX1: Step 2 catalogue not written by phase_a.py (step 12)", "ours", null],
   ["Phase B stopped. XX1: phase_b.py wrote no final photo names (report/final_XX1.json): Step 2 not started", "ours", null],
   ["Phase B stopped. XX1: Step 2 plan not written (the planning agent ended with code 1: Credit balance is too low)", "check", null],
   ["Phase A stopped. STOP: XX1 not created: another website case already made open case 123 (c2) of this plate, check by hand (playbook 02)", "check", null],

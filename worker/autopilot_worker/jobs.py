@@ -86,22 +86,23 @@ WHERE j.state = 'queued'
       AND EXISTS (SELECT 1 FROM ext_consents k WHERE k.org_id = c.org_id)
     )
     OR (
-      %(merimen)s
-      AND j.step = 'checks'
+      -- on the Mac-script path the checks job only deletes the case's files and marks it done: no Merimen, no login, no gate, so
+      -- a finished case's customer files leave the host at once whatever the org's settings (owner 2026-12-05, egm-mac r20)
+      j.step = 'checks'
       AND c.status IN ('checking', 'waiting_user')
-      AND (%(mac)s OR (EXISTS (
+      AND (%(mac)s OR (%(merimen)s AND EXISTS (
         SELECT 1 FROM merimen_credentials mc
         WHERE mc.org_id = c.org_id AND mc.verify_state = 'ok' AND NOT mc.blocked
       )
       AND EXISTS (
         SELECT 1 FROM worker_sessions s
         WHERE s.org_id = c.org_id AND s.status = 'connected'
-      )))
+      )
       AND EXISTS (
         SELECT 1 FROM ext_org_settings g
         WHERE g.org_id = c.org_id AND g.enabled AND btrim(coalesce(g.consent_reference, '')) <> ''
       )
-      AND EXISTS (SELECT 1 FROM ext_consents k WHERE k.org_id = c.org_id)
+      AND EXISTS (SELECT 1 FROM ext_consents k WHERE k.org_id = c.org_id)))
     )
     OR (
       %(merimen)s

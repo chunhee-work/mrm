@@ -193,10 +193,22 @@ def test_the_checks_job_purges_before_it_marks_the_case_done(monkeypatch):
     pipeline.handle_job({"step": "checks"}, {"id": "c8"}, [], gate="ready", session="connected", photo_worker=False, writes=True,
                         namer=None, driver=None)
     assert seen == ["c9", "c8"]
-    # egm-mac r19: a closed gate never keeps a finished case's files on the host
+    # egm-mac r20: on the Mac path a closed gate or no session never keeps a finished case's files on the host
+    monkeypatch.setenv("WORKER_MAC_SCRIPTS", "on")
     o = pipeline.handle_job({"step": "checks"}, {"id": "c7"}, [], gate="off", session="none", photo_worker=False, writes=True,
                             namer=None, driver=None)
-    assert o.job_state == "requeue" and seen[-1] == "c7"
+    assert o.case_status == "done" and seen[-1] == "c7"
+
+
+def test_pause_leaves_the_checks_step_alone_on_the_mac_path(monkeypatch):
+    from autopilot_worker import store
+
+    monkeypatch.setenv("WORKER_MAC_SCRIPTS", "on")
+    sql = " ".join(str(s) for s in store.pause_statements("org1", "x"))
+    assert "checks" not in sql and "checking" not in sql
+    monkeypatch.setenv("WORKER_MAC_SCRIPTS", "off")
+    sql = " ".join(str(s) for s in store.pause_statements("org1", "x"))
+    assert "checks" in sql
 
 
 def test_purge_ends_a_head_start_that_still_runs(tmp_path, monkeypatch):
