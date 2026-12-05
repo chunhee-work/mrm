@@ -106,3 +106,9 @@ test("who has to act: the user for what the user can fix, us for the rest, nobod
   assert.equal(full({ status: "phase_b", photosDone: true, activeJob: "phase_b", workerOnline: false }).act, "us");
   assert.equal(full({ status: "reading" }).act, null);
 });
+
+test("read but Phase A not queued yet: the case stands at Create case, and stops there when the Mac mini is offline", () => {
+  assert.deepEqual(at({ status: "phase_a" }), { station: "create", state: "run", why: null });
+  assert.deepEqual(at({ status: "phase_a", workerOnline: false }), { station: "create", state: "stop", why: "The Mac mini is offline" });
+  assert.deepEqual(at({ status: "phase_a", idleMin: SLOW_MIN + 5 }).state, "stop");
+});

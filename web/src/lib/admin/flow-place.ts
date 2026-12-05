@@ -84,7 +84,7 @@ export function placeCase(c: FlowCaseIn): Placed {
   let station: StationId;
   if (c.status === "uploaded") station = "upload";
   else if (c.status === "reading") station = "read";
-  else if (c.activeJob === "phase_a") station = "create";
+  else if (c.activeJob === "phase_a" || c.status === "phase_a") station = "create"; // read, Phase A not queued yet: it is the worker's turn all the same
   else if (c.status === "checking" || c.activeJob === "checks") station = "check";
   else if (c.status === "phase_b" || c.activeJob === "phase_b") station = "parts";
   else if (c.status === "naming") station = "photos";

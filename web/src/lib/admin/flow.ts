@@ -21,9 +21,10 @@ export async function flowNow(scope: Scope, db: Db = defaultDb, stopsFor: typeof
   const [list, workers, done, running, openAll] = await Promise.all([
     db.execute(sql`SELECT c.id, c.plate, c.status, c.car_model, c.pending_doc, c.error, c.photos_done_at IS NOT NULL AS photos_done,
         (SELECT j.step FROM jobs j WHERE j.case_id = c.id AND j.state IN ('queued', 'running') ORDER BY j.id DESC LIMIT 1) AS active_job,
+        -- movement = a new event or a new job. NOT jobs.locked_at: the lease thread touches it every 30 s even when the job itself hangs
         extract(epoch FROM now() - greatest(c.created_at, coalesce(c.done_at, c.created_at),
           coalesce((SELECT max(e.at) FROM case_events e WHERE e.case_id = c.id), c.created_at),
-          coalesce((SELECT max(coalesce(j.locked_at, j.created_at)) FROM jobs j WHERE j.case_id = c.id), c.created_at))) / 60 AS idle_min
+          coalesce((SELECT max(j.created_at) FROM jobs j WHERE j.case_id = c.id), c.created_at))) / 60 AS idle_min
       FROM cases c
       WHERE c.deleted_at IS NULL AND ${ok} AND (c.status <> 'done' OR c.done_at > now() - interval '24 hours')
       ORDER BY (c.status = 'done'), c.created_at DESC LIMIT ${OPEN_LIMIT}`),

@@ -386,7 +386,10 @@ export class FlowScene {
     this.cam.updateProjectionMatrix();
   }
   /** Zoom in on one station (null: back to the whole line). */
-  setFocus(id: StationId | "worker" | null) { if (id) this.focus.id = id; this.focusWant = id ? 1 : 0; if (this.still) { this.focus.k = this.focusWant; if (!id) this.focus.id = null; this.applyView(this.canvas.clientWidth / Math.max(1, this.canvas.clientHeight)); this.frame(0, true); } }
+  setFocus(id: StationId | "worker" | null) {
+    // from one target straight to another: start the move again, or the camera would stay on the first one
+    if (id && this.focus.id && id !== this.focus.id) this.focus.k = Math.min(this.focus.k, 0.5);
+    if (id) this.focus.id = id; this.focusWant = id ? 1 : 0; if (this.still) { this.focus.k = this.focusWant; if (!id) this.focus.id = null; this.applyView(this.canvas.clientWidth / Math.max(1, this.canvas.clientHeight)); this.frame(0, true); } }
   private focusWant = 0;
 
   private frame = (now: number, once = false) => {
