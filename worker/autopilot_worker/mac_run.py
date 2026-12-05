@@ -778,8 +778,8 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
         # review round 11: the same names were not confirmed twice -> a cause that repeats; never a loop of re-applies. Nothing on
         # the estimate was written after Select Parts, and the done mark means only the final checks run next: say all of it
         # the fix comes first and the cause last, so the 400-character cap of say() can only cut the cause (review round 14)
-        say("A save on Select Parts was not confirmed twice in a row: in Merimen tick the parts, labour N/R and misc and press "
-            "the Thatcham Apply & Submit on Select Parts, then on the estimate add the manual rows, conditions, misc, paint, qty and comments by hand, "
+        say("A save on Select Parts was not confirmed twice in a row: in Merimen tick the parts, labour N/R and misc, press "
+            "Save, each Thatcham Apply & Submit and Next on Select Parts, then on the estimate add the manual rows, conditions, misc, paint, qty and comments by hand, "
             "then press 完成 again (only the final checks run then). Cause: " + stop_line)
         with open(done_mark, "w", encoding="utf-8") as f:
             f.write(names)

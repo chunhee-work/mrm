@@ -35,7 +35,7 @@ def nostop(p,line):
     print(p,line,flush=True); NO_NEXT.add(p)
     if os.environ.get('MRM_WORKER')!='1':
         print(f"  {p} -> fix: run apply_plan.py again for {p} (nothing after Select Parts was written, finish.py was skipped); if it stops "
-              f"again, tick Select Parts and press its Apply & Submit by hand, then fill the estimate by hand (playbook 07, 08), then run finish.py for {p}",flush=True)
+              f"again, tick Select Parts and press Save, each Apply & Submit and Next by hand, then fill the estimate by hand (playbook 07, 08), then run finish.py for {p}",flush=True)
 def run(*a,log=None):
     o=safe(*a)   # waits for the user's relogin and retries if Merimen logged out
     if log: open(log,'w').write(o)

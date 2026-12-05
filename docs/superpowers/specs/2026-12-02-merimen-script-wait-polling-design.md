@@ -120,7 +120,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   Cause: <the STOP line>" (the fix first and the cause last, so the 400-character cap of a stop can only cut the cause) and writes no done mark, so the
   next 完成 applies the plan again. If the SAME names are "not confirmed" on the next run too (`plan_notconfirmed_<P>.txt`, removed by
   any later apply run that ends without a "not confirmed" STOP, including a crash or a logout), the case is not confirmed again for the same names (the cause may differ): the worker says "A save on Select Parts was not confirmed twice in a row: in Merimen tick the parts,
-  labour N/R and misc and press the Thatcham Apply & Submit on Select Parts, then on the estimate add the manual rows, conditions, misc, paint, qty
+  labour N/R and misc, press Save, each Thatcham Apply & Submit and Next on Select Parts, then on the estimate add the manual rows, conditions, misc, paint, qty
   and comments by hand, then press 完成 again (only the final checks run then). Cause: <the STOP line>" and writes
   the done mark and removes `plan_notconfirmed_<P>.txt` (a later forced re-apply starts again at the first sentence), so a press is never a loop of re-applies. The popup shows it as a `hand` stop. (A tickall STOP before its
   `ticked` line also uses up the one "page did not load" retry of these names; fail-safe.) Re-applying is safe for ticks and manual rows (tickall only clicks a checkbox
@@ -159,7 +159,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   (about 1–2 s per Save when the first OK comes early), each Apply & Submit answered in place waits navSettled's 2 s grace, and the selstate read-back (round 11) adds about 6–8 s per case
   (node start, CDP, dsp_selection load, its fixed 5 s): this batch is likely slower per case. The later batches must show a measured gain before they go ahead.
 - **Sandbox gate**: #244 / #250 are on main; no record here shows whether their sandbox run had a Thatcham dialog. The review's
-  changes (rounds 6–19) are in PR #251. They are not behind an env switch: switched off, the worker would run the old code, which
+  changes (rounds 6–26, all of them: scripts, mac_run, mrm.py, add_missing, playbook 07, tests) are in PR #251, so reverting it removes them together. They are not behind an env switch: switched off, the worker would run the old code, which
   presses a slow Apply & Submit twice and passes a crash silently, so the new code is the safer default. The gate is the
   worker's restart on the Mac mini: its first step is the sandbox run below, before real cases are taken. How the code reaches the worker (`worker/autopilot_worker/rules.py`, review
   round 23): before EVERY Phase A / B job the worker pulls its rules checkout (RULES_DIR, which must be on main) and runs
@@ -171,10 +171,15 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   stop, the old-copy check), loaded once from the worker's install when the process starts; and the website deploy of main
   (`web/src/lib/case-stop.ts`, the popup kinds). The order is: (1) through the Mac mini thread, stop the worker (or let it
   finish its running cases) before the merge; (2) merge #251 and confirm the Vercel production deploy of that commit; (3)
-  update the worker's own install to the merge commit (`git -C <worker install> rev-parse HEAD` must equal it) and start it
-  when the jobs table holds no other queued Phase B job (one SELECT; the Mac path has no switch that holds real jobs, so a job
-  queued after that minute runs on the new code, taken as the safer default as with the env switch in round 11; the same holds
-  for the owner's own runs, which share `~/mrm-bot` from the sandbox job's refresh on); check that the sandbox case
+  update the worker's own install (the checkout the Mac mini thread runs the worker from) to main and start it; the install's
+  `git rev-parse HEAD` and the sandbox job's `Rules:` sha must be the same commit, the merge commit or a later one (`git
+  merge-base --is-ancestor <merge> HEAD`). Real jobs: before the start, count them with `SELECT count(*) FROM jobs WHERE
+  state = 'queued' AND step IN ('phase_a','phase_b') AND case_id <> <sandbox case id>`. If the count is 0, start, then queue the
+  sandbox case's Phase B (its 完成). If it is not 0, the operator does not wait for it to drop (nothing takes jobs off while the
+  worker is stopped): start anyway; those jobs run on the new code, taken as the safer default as with the env switch in
+  round 11, and the same holds for Phase A jobs (the step 6 rates check fails safe with Try again) and for the owner's own runs,
+  which share `~/mrm-bot` from the first job's refresh on. The sandbox job must run with live writes on (`test` off: the
+  timeline shows apply_plan.py ran, not "TEST: the plan is not applied"); check that the sandbox case
   timeline's `Rules: <sha>` line shows the merge commit (or later), with no "RULES_DIR not set" and no "pull failed" note, before
   the run counts; (4) when that run passes, take real cases. Rollback, when the sandbox run fails any check in the Test plan, in the same order (review round 25): (1)
   stop the worker before the revert lands (a running #251 worker would read the reverted copies as old copies and stop every

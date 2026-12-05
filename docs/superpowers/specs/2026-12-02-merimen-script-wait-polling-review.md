@@ -271,3 +271,16 @@ Reviewers: egm-design (1 Major, 2 Nits) and egm-codebase-details (1 Major, 1 Nit
 | Rollback has no safe order: a running #251 worker flags the reverted copies; the owner's OLD COPIES fix undoes the revert | Major | FIX (doc) | Rollback in 4 numbered steps (stop worker first, revert + Vercel, worker install + `Rules:` check, owner pulls and ignores OLD COPIES until then); trigger = any failed Test plan check |
 | No check that the worker process runs the merge commit | Nit | FIX (doc) | `git -C <worker install> rev-parse HEAD` equals the merge commit |
 | Owner's real runs and real queued jobs can use new scripts before the gate passes | Nit | FIX (doc) | Start only when no other Phase B job is queued (one SELECT); after that the new code is the safer default (as round 11) |
+
+## Round 26
+Reviewers: egm-design (clean, 3 Nits) and egm-codebase-details (1 Major, 3 Nits), both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Queue check cannot be met while the worker is stopped; no query, no action | Major | FIX (doc) | Exact SELECT; 0 → start then queue the sandbox; not 0 → start anyway (new code as the safer default, round 11), Phase A and owner runs included |
+| Worker commit "must equal" vs Rules "or later"; install not named | Nit | FIX (doc) | Same commit for both, merge commit or a descendant (`merge-base --is-ancestor`); the Mac mini thread's checkout |
+| PR #251 said to hold rounds 6–19 only | Nit | FIX (doc) | Rounds 6–26, all in #251, so a revert removes them together |
+| Phase A during the gate | Nit | FIX (doc) | Covered by the same rule; rates check fails safe |
+| Sandbox job must run with writes on | Nit | FIX (doc) | Timeline shows apply_plan.py ran, not "TEST:" |
+| Hand fix leaves out Save and Next | Nit | FIX (code + playbook + doc) | Worker sentence, owner fix line and playbook 07 name Save, each Apply & Submit and Next |
+| Speed stated twice | Nit | Accepted | Readability settled in round 18 |
