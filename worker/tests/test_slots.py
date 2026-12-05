@@ -2384,7 +2384,8 @@ def test_auto_chrome_queries_on_a_real_schema():
         # o7: only a running Phase B (its login since blocked): a running step always keeps its Chrome
         "INSERT INTO jobs (case_id, step, state, locked_by, locked_at) VALUES ('c8','phase_b','running','w',now())",
         # o3 stops its session: its queued Phase B is never claimed, so it holds no Chrome
-        "INSERT INTO worker_sessions (org_id, account_key, port, status, wanted) VALUES ('o3','default',NULL,'stopped','none')",
+        "INSERT INTO worker_sessions (org_id, account_key, port, status, wanted) VALUES ('o3','default',NULL,'stopped','none'), "
+        "('o7','default',NULL,'stopped','none')",  # o7 stopped too, but its running step keeps its Chrome
     ]
     r = run(got, seed=seed)
     assert sorted(row[0] for row in r[0]) == ["o1", "o4", "o7"]  # o4: its saved login waits for the first check; o3 stopped
