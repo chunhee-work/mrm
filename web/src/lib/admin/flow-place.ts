@@ -25,6 +25,8 @@ export type FlowCaseIn = {
   error: string | null;
   /** newest job of the case that is queued or running (null: nothing in the queue) */
   activeJob: "intake" | "read_docs" | "photo_model" | "phase_a" | "phase_b" | "checks" | "report" | string | null;
+  /** newest job of the case the worker parked as `paused`: the org's Merimen login is blocked, nothing runs until it is fixed */
+  pausedJob?: string | null;
   /** the worker stopped on it (case-stop-server.ts stopsOf) */
   stop: { kind: StopKind; step: "phase_a" | "phase_b" | "checks"; note?: string } | null;
   /** minutes since anything last happened on the case */
@@ -78,6 +80,7 @@ const WORKER_STATIONS: StationId[] = ["create", "parts", "check"];
 export function placeCase(c: FlowCaseIn): Placed {
   if (c.status === "done") return { station: "ready", state: "done", why: null, act: null };
   if (c.stop) return { station: STEP_STATION[c.stop.step], state: "stop", why: c.stop.kind === "hand" && c.stop.note ? c.stop.note : STOP_WHY[c.stop.kind], act: STOP_ACT[c.stop.kind] };
+  if (c.pausedJob && !c.activeJob && c.pausedJob in STEP_STATION) return { station: STEP_STATION[c.pausedJob as keyof typeof STEP_STATION], state: "stop", why: "Paused: the Merimen login does not work", act: "user" };
   if (c.status === "failed") return { station: "read", state: "stop", why: c.error || "The documents could not be read", act: "us" };
   if (c.status === "pending_doc") return { station: "read", state: "wait", why: `Missing document${c.pendingDoc ? `: ${c.pendingDoc}` : ""}`, act: "user" };
 

@@ -21,6 +21,8 @@ export async function flowNow(scope: Scope, db: Db = defaultDb, stopsFor: typeof
   const [list, workers, done, running, openAll] = await Promise.all([
     db.execute(sql`SELECT c.id, c.plate, c.status, c.car_model, c.pending_doc, c.error, c.photos_done_at IS NOT NULL AS photos_done,
         (SELECT j.step FROM jobs j WHERE j.case_id = c.id AND j.state IN ('queued', 'running') ORDER BY j.id DESC LIMIT 1) AS active_job,
+        -- the worker parks queued Merimen jobs as 'paused' while the org's Merimen login is blocked
+        (SELECT j.step FROM jobs j WHERE j.case_id = c.id AND j.state = 'paused' ORDER BY j.id DESC LIMIT 1) AS paused_job,
         -- movement = a new event or a new job. NOT jobs.locked_at: the lease thread touches it every 30 s even when the job itself hangs
         extract(epoch FROM now() - greatest(c.created_at, coalesce(c.done_at, c.created_at),
           coalesce((SELECT max(e.at) FROM case_events e WHERE e.case_id = c.id), c.created_at),
@@ -55,7 +57,7 @@ export async function flowNow(scope: Scope, db: Db = defaultDb, stopsFor: typeof
     const idleMin = Math.max(0, Number(r.idle_min ?? 0));
     const stop = stops.get(id) ?? null;
     const p = placeCase({ status: String(r.status), photosDone: !!r.photos_done, pendingDoc: r.pending_doc ? String(r.pending_doc) : null, error: r.error ? String(r.error) : null,
-      activeJob: r.active_job ? String(r.active_job) : null, stop, idleMin, workerOnline: online });
+      activeJob: r.active_job ? String(r.active_job) : null, pausedJob: r.paused_job ? String(r.paused_job) : null, stop, idleMin, workerOnline: online });
     return { id, plate: String(r.plate || "").trim() || "No plate", carModel: r.car_model ? String(r.car_model) : null, idleMin: Math.round(idleMin), jobsDone: [...(jobs.get(id) ?? [])], ...p };
   });
   return { at: new Date().toISOString(), worker: { online, seenAgoSec, busy: online ? busy : 0, ...hostOf(host, Date.now() / 1000) }, cases, doneToday: Number(rowsOf(done)[0]?.n ?? 0), openTotal: Number(rowsOf(openAll)[0]?.n ?? 0) };

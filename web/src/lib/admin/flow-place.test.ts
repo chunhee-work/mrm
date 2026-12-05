@@ -112,3 +112,10 @@ test("read but Phase A not queued yet: the case stands at Create case, and stops
   assert.deepEqual(at({ status: "phase_a", workerOnline: false }), { station: "create", state: "stop", why: "The Mac mini is offline" });
   assert.deepEqual(at({ status: "phase_a", idleMin: SLOW_MIN + 5 }).state, "stop");
 });
+
+test("a job parked because the Merimen login is blocked is a stop at its step, for the user to fix, not a moving car", () => {
+  assert.deepEqual(full({ status: "waiting_user", photosDone: true, pausedJob: "phase_b" }), { station: "parts", state: "stop", why: "Paused: the Merimen login does not work", act: "user" });
+  assert.equal(at({ status: "phase_a", pausedJob: "phase_a" }).station, "create");
+  // a newer job is queued or running again: the pause is over
+  assert.equal(at({ status: "phase_b", photosDone: true, pausedJob: "phase_b", activeJob: "phase_b" }).state, "run");
+});
