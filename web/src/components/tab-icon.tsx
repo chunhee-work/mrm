@@ -51,12 +51,12 @@ export function afterHydration(fn: () => void | (() => void)): () => void {
 /**
  * /admin only: the admin layout flips this so its tab tells itself apart from the site's tabs. No square behind either (owner 2026-11-30:
  * "make the chrome no BG"): the site's ball has a filled visor on a light tab bar (black ball, white eyes) and is a plain white ball with black eyes on a dark one;
- * the admin ball is hollow: its visor is cut out, so the tab bar shows through it, and the eyes are the ball's own colour.
+ * the admin ball is the plain ball of the site's dark-tab icon, but black with white eyes, on a light and on a dark tab bar alike (owner 2026-12-06).
  */
 let inverted = false;
 /** the ball's size in the 48-unit icon (icon.svg uses the same): 254 font units across half the ball, about 23 of the 48 */
 const SCALE = 0.0906;
-const ADMIN_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><style>.b{fill:#07090C}@media (prefers-color-scheme:dark){.b{fill:#EEF2F6}}</style><g class="b" transform="translate(24 24) scale(${SCALE} -${SCALE}) translate(-1795.6 -241.5) rotate(7 1795.6 241.5)"><path fill-rule="evenodd" d="${W.face}"/><path d="${W.eyes.join("")}"/></g></svg>`;
+const ADMIN_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><g transform="translate(24 24) scale(${SCALE} -${SCALE}) translate(-1795.6 -241.5) rotate(7 1795.6 241.5)"><circle fill="#07090C" cx="${W.o.cx}" cy="${W.o.cy}" r="${W.o.r}"/><path fill="#FFFFFF" d="${W.eyes.join("")}"/></g></svg>`;
 const ADMIN_STILL = `data:image/svg+xml,${encodeURIComponent(ADMIN_SVG)}`;
 export function AdminTabIcon() {
   inverted = true; // set while rendering, so the very first frame is already inverted
@@ -101,13 +101,21 @@ function paint(pose: Pose): string | null {
     c.arc(cx, cy, W.o.r - 6, 0, Math.PI * 2);
     c.fill();
   }
-  c.fillStyle = ball;
-  c.fill(new Path2D(W.face), "evenodd");
+  if (inverted) {
+    // /admin: a plain black ball, whatever the tab bar's colour
+    c.fillStyle = "#07090C";
+    c.beginPath();
+    c.arc(cx, cy, W.o.r, 0, Math.PI * 2);
+    c.fill();
+  } else {
+    c.fillStyle = ball;
+    c.fill(new Path2D(W.face), "evenodd");
+  }
 
   c.translate(pose.look, eyeY);
   c.scale(1, pose.open);
   c.translate(0, -eyeY);
-  c.fillStyle = inverted ? ball : dark ? "#07090C" : "#FFFFFF";
+  c.fillStyle = inverted ? "#FFFFFF" : dark ? "#07090C" : "#FFFFFF";
   for (const eye of W.eyes) c.fill(new Path2D(eye));
 
   return canvas.toDataURL("image/png");

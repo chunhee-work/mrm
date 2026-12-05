@@ -225,7 +225,7 @@ export function FlowView({ initial, internal, demoFirst, still }: { initial: Flo
                   <span className="flex items-center gap-1.5 text-[12px] font-semibold leading-tight text-fg sm:text-[13px]">
                     {i + 1}. {STATION_LABEL[id].name}
                   </span>
-                  <span className={`flex items-center gap-1 text-[11px] font-medium leading-tight sm:text-[12px] ${TEXT[light]}`}><span className="flex items-center gap-1 text-mute"><WhoIcon who={STATION_INFO[id].who} size={11} />{WHO_SHORT[STATION_INFO[id].who]} ·</span>{line}</span>
+                  <span className={`flex items-center gap-1 text-[11px] font-medium leading-tight sm:text-[12px] ${TEXT[light]}`}><span className="flex items-center gap-1 text-mute"><WhoIcon who={STATION_INFO[id].who} size={11} />{STATION_INFO[id].who === "worker" || STATION_INFO[id].who === "ai" ? null : WHO_SHORT[STATION_INFO[id].who]} ·</span>{line}</span>
                 </button>
               </li>
             );
