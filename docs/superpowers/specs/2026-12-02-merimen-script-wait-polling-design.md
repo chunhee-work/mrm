@@ -29,8 +29,9 @@ toward the 3.5-min target that doesn't touch Merimen's actual workflow.
   wait library/dependency.
 - Not changing `WORKER_SLOTS` or any concurrency behavior.
 - Not risking the owner's live fresh-case speed test: changes are developed
-  and tested against the sandbox case only; before real cases, the sandbox run below (see "Sandbox gate") must pass,
-  then the owner/RC re-measures a real case.
+  and tested against the sandbox case only; the sandbox run (see "Sandbox runbook") is the first job after the merge;
+  real jobs already queued run on the new code as the safer default (round 11); a failure on its checks triggers the
+  rollback; then the owner/RC re-measures a real case.
 
 ## Constraints
 - No staging Merimen account, no test env — only the real sandbox case
@@ -182,7 +183,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   guard (review rounds 22-23): `tools/batch/mrm.py old_select_parts_copies()` names waitready / tickall / gonext copies in
   `~/mrm-bot` without `PRESS_AS`. The worker checks the same list before apply_plan.py (`mac_run.old_select_parts_copies`, a second copy of the list
   because mac_run cannot import mrm.py, which takes a pid lock; `worker/tests/test_mrm_old_copies.py` checks the two match; a `check` stop
-  that tells the operator to check sync.sh on the Mac mini, then press 完成 again); apply_plan.py and add_missing.py check it
+  that tells the operator to check that RULES_DIR is set and sync.sh on the Mac mini, then press 完成 again); apply_plan.py and add_missing.py check it
   before anything is ticked on the owner's runs and print `OLD COPIES:` with the fix (`sync.sh diff`, then `FORCE=1 … install`)
   and exit 3.
 - **Goal change (tickall presses a late dialog)**: Goals said not to change what a script does in Merimen. Round 17 made
@@ -229,7 +230,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   prints its fix: run apply_plan.py again for the plate, and if it stops again do Select Parts and the estimate by hand, then run finish.py for the plate); `tools/batch/phase_a.py` (step 6 rates
   check); `worker/autopilot_worker/mac_run.py` (the "not confirmed" stop); `web/src/lib/case-stop.ts` (stop popup kinds);
   `tools/step2/add_missing.py` (STOP contract, old-copy check); `tools/batch/mrm.py` (`old_select_parts_copies`, `OLD_COPIES_FIX`); tests `tools/mrm-bot/waitready.test.mjs` (new), `worker/tests/test_mac_run.py`, `worker/tests/test_mrm_old_copies.py` (new), `web/src/lib/case-stop.test.ts`;
-  `.github/workflows/ci.yml` (runs waitready.test.mjs); `playbook/07-select-parts-and-labour.md` (the STOP / `at` rule for a
+  `.github/workflows/ci.yml` (runs waitready.test.mjs); `worker/autopilot_worker/rules.py` (docstring only, round 28); `playbook/07-select-parts-and-labour.md` (the STOP / `at` rule for a
   hand run of tickall / gonext, review round 21) and its copies from `scripts/sync-playbook.mjs`: `worker/autopilot_worker/playbook/07-select-parts-and-labour.md`,
   `worker/autopilot_worker/playbook/manifest.json`, `web/src/lib/playbook/generated.ts` (CI checks they match).
 - **Speed note**: around a Save, `clickOks` waits the full `gap` after the last OK, even when no further OK comes (the usual
@@ -248,20 +249,24 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
     stop with no done mark; a re-apply runs apply_plan.py again; the second "not confirmed" for the same names is a hand
     stop with the done mark and removes the mark; a run in between without that STOP (a crash) removes the mark; old
     copies in `~/mrm-bot` stop before apply_plan.py runs (round 22). `worker/tests/test_mrm_old_copies.py`: `mrm.old_select_parts_copies`
-    names an old copy, its file list equals mac_run's, and apply_plan.py prints `OLD COPIES:` and exits 3 before anything runs.
+    names an old copy, its file list equals mac_run's, and apply_plan.py prints `OLD COPIES:` and exits 3 before anything is ticked.
   - `web/src/lib/case-stop.test.ts`: the "not confirmed" sentence is `hand`, "rates not saved" is `merimen` (Try again).
   - Sandbox run: see "Sandbox runbook". A slow save and a hidden-on-click dialog cannot be forced there; only the helpers'
     fake-page tests cover their timing.
-- **Sandbox runbook** (Merimen 21499064, website case `SELECT id FROM cases WHERE merimen_caseid = '21499064'` = <ID>, its
+- **Sandbox runbook** (Merimen 21499064, website case `SELECT id FROM cases WHERE merimen_caseid = '21499064' AND deleted_at IS NULL` = <ID>, its
   plate <P>, batch folder `<WORKER_BATCH_ROOT>/<ID>/`, `WORKER_BATCH_ROOT` defaulting to `~/mrm-bot/worker_batches`; review
-  rounds 24-28). Every step runs through the Mac mini thread; a production write is done only with the owner's OK.
-  1. Stop the worker (or let it finish its running cases).
+  rounds 24-29). Every step runs through the Mac mini thread; a production write is done only with the owner's OK.
+  1. Stop the worker process (after its running cases end) before step 2: a live old process would pull the new scripts
+     under its old mac_run.
   2. Merge #251 and confirm the Vercel production deploy of that commit.
   3. Update the worker's install (the checkout the Mac mini thread runs the worker from) to main. Settings: RULES_DIR set,
-     `MERIMEN_DRYRUN` not `on`, `MERIMEN_CREATE_ONLY_CASE` unset or <ID> (else the job runs as TEST).
+     `WORKER_MAC_SCRIPTS=on` (else Phase B does not run the Mac scripts at all), `MERIMEN_DRYRUN` not `on`,
+     `MERIMEN_CREATE_ONLY_CASE` unset or <ID> (else the job runs as TEST).
   4. Prepare the case for a first apply: in Merimen 21499064 untick every part, labour N/R and misc box on Select Parts and
-     Save, and remove the Thatcham items and manual rows from the estimate; in the batch folder delete `plan_done_<P>.txt`,
-     `plan_applied_<P>.txt`, `plan_made_<P>.txt` and `final_plan_<P>.json` (they outlive the purge, `KEEP_AFTER_DONE`) and
+     Save (a Thatcham item that Apply & Submit adds back stays ticked; that is fine), and set the estimate's Thatcham and
+     manual rows to qty 0 (`delrow.mjs`, playbook 07: Merimen keeps a qty-0 row, so step 10 checks qty, not row count); in the
+     batch folder delete `plan_done_<P>.txt`, `plan_applied_<P>.txt`, `plan_made_<P>.txt`, `plan_unloaded_<P>.txt` and
+     `final_plan_<P>.json` (they outlive the purge, `KEEP_AFTER_DONE`) and
      `plan_notconfirmed_<P>.txt` if there; re-open the case: `UPDATE cases SET status = 'waiting_user' WHERE id = '<ID>'` (a
      `done` or `checking` case takes no Phase B, jobs.py).
   5. Count real jobs: `SELECT count(*) FROM jobs WHERE state IN ('queued','running','paused') AND step IN
@@ -270,20 +275,25 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
      count only informs: start either way; real jobs run on the new code, taken as the safer default as with the env switch
      in round 11 (Phase A's step 6 rates check fails safe with Try again; the owner's own runs share `~/mrm-bot` from the
      first job's refresh on).
-  6. Start the worker and press the case's 完成 on the website. The planner makes a new plan; it must tick all four kinds
-     (CP, CL, CLR, CM) and include a part that brings up a Thatcham dialog (two in a row if the catalogue has them).
+  6. Start the worker; on the website press 取消完成 then 完成 on the case (`photos_done_at` stays set from the earlier run,
+     and only a 完成 newer than the last Phase B queues one). The planner makes a new plan from the photo names.
   7. The run counts only if: the install's `git rev-parse --short=12 HEAD` and the job's `Rules: <sha>` are the same commit,
      the merge commit or a later one (`git merge-base --is-ancestor <merge> HEAD`), with no "RULES_DIR not set" and no "pull
-     failed" note; the timeline shows apply_plan.py ran. "TEST: the plan is not applied" means fix step 3's settings and
-     restart; "only the final checks run again" means step 4 was missed.
-  8. Pass: `thatcham 1` and `at …` in `~/mrm-bot/s2/apply_<P>.log`; `at dsp_details` and a `thatcham <n>` line per Apply &
+     failed" note (if the two differ, update the install to the same commit and restart); the timeline shows apply_plan.py
+     ran (its `<P> tick ['ticked …']` line). No `Rules:` line or no tick line, or "TEST: the plan is not applied", means fix
+     step 3's settings and restart; "only the final checks run again" means step 4 was missed.
+  8. Inconclusive, not a failure: the plan has no part that draws a Thatcham dialog (no `thatcham 1` with no STOP) or misses
+     a kind (CP, CL, CLR, CM empty in the plan). Then prepare again (step 4) with a photo named for a part that draws one on
+     this model (playbook 07 names Quarter Panel Outer on PROTON SAGA / PERODUA MYVI, which adds Door Rear) and a misc item,
+     and rerun; no rollback. Pass: `thatcham 1` and `at …` in `~/mrm-bot/s2/apply_<P>.log`; `at dsp_details` and a `thatcham <n>` line per Apply &
      Submit press in `~/mrm-bot/s2/gonext_<P>.log`; `~/mrm-bot/state/sel_<P>_mine.json` has CP, CL, CLR and CM all
      non-empty, with no "did not keep the ticks" line in the case log; the parts saved on the estimate.
-  9. Second 完成: re-open as in step 4 (status only), press 完成: the timeline says "only the final checks run again" and
+  9. Second 完成: re-open as in step 4 (status only), press 取消完成 then 完成: the timeline says "only the final checks run again" and
      nothing changes on the estimate.
-  10. Forced re-apply: re-open (status only), delete only `plan_done_<P>.txt` (the same plan is applied again), press 完成:
-     apply_plan.py runs, gonext_<P>.log has a fresh `at` line, and no Thatcham item, part row or manual row is doubled.
-  11. Pass on 8-10: take real cases. Any failure: rollback in the same order: stop the worker first (a running #251 worker
+  10. Forced re-apply: re-open (status only), delete only `plan_done_<P>.txt` (the same plan is applied again), press
+     取消完成 then 完成: apply_plan.py runs, gonext_<P>.log has a fresh `at` line, and no Thatcham item, part or manual row has
+     a doubled qty or a second row with qty above 0.
+  11. Pass on 8-10: take real cases. A failure (a STOP, a doubled row, parts not saved; not an inconclusive run): rollback in the same order: stop the worker first (a running #251 worker
      would read the reverted copies as old copies and stop every case with a wrong fix); merge the revert of #251 on main and
      confirm the Vercel deploy; update the worker's install to the revert and restart, and check the next job's `Rules:`
      line as in step 7 (its refresh brings `tools/` and `~/mrm-bot` back together); the owner pulls main before the next own

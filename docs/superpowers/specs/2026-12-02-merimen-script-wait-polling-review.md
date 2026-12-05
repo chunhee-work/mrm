@@ -315,3 +315,21 @@ The gate procedure kept drawing findings piece by piece, so it is now one number
 | Stale "before every job" in rules.py and the worker's stop | Nit | FIX (code) | Docstring; stop names RULES_DIR too |
 | `running` rows requeue only after the lease | Nit | FIX (doc) | Step 5 |
 | Source named as rules.py | Nit | FIX (doc) | `mac_phase._HostLock` for when, `rules.refresh` for what |
+
+## Round 29
+Reviewers: egm-design (clean, 4 Nits) and egm-codebase-details (2 Majors, 8 Nits), both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| 完成 cannot queue a Phase B while `photos_done_at` is set | Major | FIX (doc) | Steps 6, 9, 10: press 取消完成 then 完成 |
+| Pass depends on what the planner picks; no Thatcham part forces a rollback | Major | FIX (doc) | Step 8: inconclusive → prepare again with a Thatcham-drawing photo (playbook 07) and a misc item, no rollback; rollback only on a real failure |
+| `plan_unloaded` kept too | Nit | FIX (doc) | Step 4 deletes it |
+| Rows can only go to qty 0 | Nit | FIX (doc) | Step 4 uses delrow (qty 0); step 10 checks qty |
+| `WORKER_MAC_SCRIPTS=on` missing | Nit | FIX (doc) | Step 3; step 7 names the fix |
+| "Or let it finish" reads as an alternative | Nit | FIX (doc) | Stop the process before the merge |
+| Step 7 no action on sha mismatch; proof line | Nit | FIX (doc) | Update + restart; the `tick ['ticked …']` line |
+| Deleted duplicate case | Nit | FIX (doc) | `deleted_at IS NULL` |
+| Files changed lacks rules.py | Nit | FIX (doc) | Listed |
+| Old-copy stop wording | Nit | FIX (doc) | Matches the code |
+| Non-goal says the run must pass before real cases | Nit | FIX (doc) | Matches step 5 |
+| "exits 3 before anything runs" | Nit | FIX (doc) | "before anything is ticked" |
