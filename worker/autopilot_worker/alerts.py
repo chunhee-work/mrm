@@ -18,6 +18,7 @@ import time
 from . import agent, progress, rules
 
 STUCK_MIN = 15
+CAR_WAIT_H = 4
 
 
 def _state_path() -> str:
@@ -28,16 +29,17 @@ def _load() -> dict:
     try:
         d = json.load(open(_state_path(), encoding="utf-8"))
         return {"stuck": [int(x) for x in d.get("stuck", [])][-200:], "billing": float(d.get("billing") or 0), "pull": bool(d.get("pull")),
-                "pull_at": float(d.get("pull_at") or 0)}
+                "pull_at": float(d.get("pull_at") or 0), "car": [str(x) for x in d.get("car", [])][-200:]}
     except (OSError, ValueError, TypeError):
-        return {"stuck": [], "billing": 0.0, "pull": False, "pull_at": 0.0}
+        return {"stuck": [], "billing": 0.0, "pull": False, "pull_at": 0.0, "car": []}
 
 
 def _save(st: dict) -> None:
     try:
         p = _state_path()
         with open(p + ".tmp", "w", encoding="utf-8") as f:
-            json.dump({"stuck": st["stuck"][-200:], "billing": st["billing"], "pull": st["pull"], "pull_at": st.get("pull_at", 0.0)}, f)
+            json.dump({"stuck": st["stuck"][-200:], "billing": st["billing"], "pull": st["pull"], "pull_at": st.get("pull_at", 0.0),
+                       "car": st.get("car", [])[-200:]}, f)
         os.replace(p + ".tmp", p)
     except OSError:
         pass
@@ -131,6 +133,23 @@ def check(cfg, repo, *, now=time.time) -> list[str]:
                   "the worker computer's GitHub login or network."):
             st["pull"], st["pull_at"] = True, now()
             done.append("pull")
+    # plan #254 invariant 8: a case that has waited CAR_WAIT_H hours for the same car in another org (the other firm's case may
+    # wait for its user for days): one mail per case to the host address only (it says no plate and no org)
+    try:
+        waits = repo.same_car_waits(CAR_WAIT_H) if hasattr(repo, "same_car_waits") else []
+    except Exception:  # noqa: BLE001
+        waits = []
+    for case_id in waits:
+        if case_id in st["car"] or not (os.environ.get("WORKER_ALERT_EMAIL") or "").strip():
+            continue
+        if _send(cfg, _owner_to(repo), f"案子等同一辆车超过 {CAR_WAIT_H} 小时 / A case waits over {CAR_WAIT_H} h for the same car",
+                  f"案子 {case_id} 已经等了 {CAR_WAIT_H} 小时以上：另一个账号有同一辆车的案子还没做完（同一车牌的两件案子不会同时在 Merimen 里做）。"
+                  "请看一下那件更早的案子：做完、删除，或者让它的用户处理。"
+                  f" / Case {case_id} has waited over {CAR_WAIT_H} hours: another account has an unfinished case of the same car (two "
+                  "cases of one plate never run in Merimen side by side). Please look at that earlier case: finish it, delete it, or "
+                  "ask its user to act."):
+            st["car"].append(case_id)
+            done.append(f"car:{case_id}")
     if done:
         _save(st)
     return done

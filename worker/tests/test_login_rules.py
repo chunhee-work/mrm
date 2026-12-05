@@ -330,3 +330,26 @@ def test_a_pull_that_keeps_failing_is_mailed_again_each_day(monkeypatch):
     assert alerts.check(cfg, _Repo(set()), now=lambda: t[0]) == []
     t[0] += 24 * 3600
     assert alerts.check(cfg, _Repo(set()), now=lambda: t[0]) == ["pull"] and len(mails) == 2
+
+
+def test_a_long_same_car_wait_mails_the_host_address_once(monkeypatch):
+    """Plan #254 invariant 8: a case that waits 4 h for the same car in another org mails WORKER_ALERT_EMAIL once (never a
+    customer org's owner: without the host address nothing is sent)."""
+    from autopilot_worker import alerts
+
+    mails = []
+
+    class R(_Repo):
+        def owner_email(self, org):
+            return "customer@x"
+
+        def same_car_waits(self, hours):
+            assert hours == alerts.CAR_WAIT_H
+            return ["case-9"]
+    cfg = SimpleNamespace(mailer=lambda to, subj, html: mails.append((to, subj, html)))
+    monkeypatch.delenv("WORKER_ALERT_EMAIL", raising=False)
+    assert alerts.check(cfg, R({"o1"})) == []
+    monkeypatch.setenv("WORKER_ALERT_EMAIL", "host@x")
+    assert alerts.check(cfg, R({"o1"})) == ["car:case-9"]
+    assert alerts.check(cfg, R({"o1"})) == []
+    assert [m[0] for m in mails] == ["host@x"] and "case-9" in mails[0][2]

@@ -20,5 +20,5 @@ test("a row left by a stopped worker says nothing", () => {
 });
 
 test("both lines are written in every language", () => {
-  for (const lang of LANGS) for (const k of ["list.s.chromeFull", "list.s.chromeBroken"]) assert.ok((DICTS[lang] as Record<string, string>)[k], `${lang} ${k}`);
+  for (const lang of LANGS) for (const k of ["list.s.chromeFull", "list.s.chromeBroken", "list.s.chromeCar"]) assert.ok((DICTS[lang] as Record<string, string>)[k], `${lang} ${k}`);
 });

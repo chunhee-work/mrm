@@ -2427,34 +2427,17 @@ def test_auto_chrome_queries_on_a_real_schema():
 
 @needs_pg
 def test_the_same_car_in_another_org_waits_for_the_earlier_case():
-    """Plan #254 r17 (owner 2026-12-05: same plate twice, the second waits): the batch scripts keep some files by plate only, so a
-    Merimen step of a case waits while another org's earlier unfinished case has the same plate (spelling ignored). Controls: once
-    that case is done it goes; the earlier case itself is never held back; the same org is not affected by this rule."""
+    """Plan #254 invariant 8 (owner 2026-12-05: same plate twice, the second waits): two orgs' cases of one plate never run Merimen
+    steps side by side. A started case goes first, then the earlier upload; a not-started case that has no Merimen step queued (a
+    missing document, a failed read) holds nobody back; an empty plate matches nothing; one org alone is not affected."""
     from autopilot_worker.chrome_ports import key_for
     from autopilot_worker.db import to_numbered
     from autopilot_worker.jobs import CLAIM_SQL, claim_params, port_map
+    from autopilot_worker.store import PgRepo
 
     pm = port_map({"main": 9322, key_for("o1"): 51000, key_for("o2"): 51001}, {"o1": key_for("o1"), "o2": key_for("o2")}, auto=True)
     sql, args = to_numbered(CLAIM_SQL, claim_params(True, 3, "w", one_chrome=True, ports=pm))
     claim = {"sql": sql, "params": args}
-    base = ORGS_CASES + READY + sessions(51000, 51001) + [
-        "UPDATE cases SET plate = 'abc 123' WHERE id = 'c1'",  # o1's earlier case, still open
-        "UPDATE cases SET plate = 'ABC-123' WHERE id = 'c3'",  # o2's later case: the same car
-        "INSERT INTO jobs (case_id, step, state) VALUES ('c3', 'phase_a', 'queued')",
-    ]
-    waits = run([claim], seed=base)
-    done = run([claim], seed=base + ["UPDATE cases SET status = 'done' WHERE id = 'c1'"])
-    earlier = run([claim], seed=ORGS_CASES + READY + sessions(51000, 51001) + [
-        "UPDATE cases SET plate = 'ABC123' WHERE id IN ('c1', 'c3')",
-        "INSERT INTO jobs (case_id, step, state) VALUES ('c1', 'phase_a', 'queued')"])
-    same_org = run([claim], seed=ORGS_CASES + READY + sessions(51000, 51001) + [
-        "UPDATE cases SET plate = 'ABC123' WHERE id IN ('c1', 'c2')",
-        "INSERT INTO jobs (case_id, step, state) VALUES ('c2', 'phase_a', 'queued')"])
-    assert waits == [[]]
-    assert done[0] and done[0][0][0] is not None
-    # the waiting case is no work for the auto Chromes either, so it holds no Chrome slot while it waits
-    from autopilot_worker.store import PgRepo
-
     got = []
 
     class Db:
@@ -2463,8 +2446,63 @@ def test_the_same_car_in_another_org_waits_for_the_earlier_case():
             return []
 
     PgRepo("", db=Db()).chrome_work()
-    work = run(got, seed=base)[0]
-    work_done = run(got, seed=base + ["UPDATE cases SET status = 'done' WHERE id = 'c1'"])[0]
-    assert "o2" not in {r[0] for r in work} and "o2" in {r[0] for r in work_done}
-    assert earlier[0] and earlier[0][0][0] is not None
-    assert same_org[0] and same_org[0][0][0] is not None
+    work = got[0]
+    seed = ORGS_CASES + READY + sessions(51000, 51001)
+    car = ["UPDATE cases SET plate = 'abc 123' WHERE id = 'c1'", "UPDATE cases SET plate = 'ABC-123' WHERE id = 'c3'"]
+
+    def claimed(extra, n=1):
+        r = run([claim] * n + [work], seed=seed + car + extra)
+        return [row[0][1] if row else None for row in r[:n]], {w[0] for w in r[n]}
+
+    # both not started, both queued: the earlier one (org 1) goes; then org 2 waits while it runs, and is no work meanwhile
+    both = ["INSERT INTO jobs (case_id, step, state) VALUES ('c1', 'phase_a', 'queued'), ('c3', 'phase_a', 'queued')"]
+    ids, work_now = claimed(both, 2)
+    assert ids == ["c1", None] and "o2" not in work_now
+    # the earlier case is done: the later one goes
+    assert claimed(both + ["UPDATE cases SET status = 'done' WHERE id = 'c1'"])[0] == ["c3"]
+    # the earlier case is stuck before Merimen (nothing of it queued): it holds nobody back
+    assert claimed(["INSERT INTO jobs (case_id, step, state) VALUES ('c3', 'phase_a', 'queued')"])[0] == ["c3"]
+    # the later case is under way (a Merimen case made) and the earlier one's plate was read late: the earlier one waits
+    late = ["UPDATE cases SET merimen_caseid = 'M1', status = 'waiting_user' WHERE id = 'c3'",
+            "INSERT INTO jobs (case_id, step, state) VALUES ('c1', 'phase_a', 'queued')"]
+    ids, work_now = claimed(late)
+    assert ids == [None] and "o1" not in work_now
+    # empty plates never match
+    assert claimed(both + ["UPDATE cases SET plate = '' WHERE id IN ('c1', 'c3')"], 2)[0] == ["c1", "c3"]
+    # the long-wait mail's read: a queued step that waits for the same car for over 4 h
+    old = ["UPDATE jobs SET created_at = now() - interval '5 hours' WHERE case_id = 'c1'"]
+    waits = run([dict(zip(("sql", "params"), to_numbered(*_same_car_waits_sql())))],
+                seed=seed + car + late + old)
+    assert [w[0] for w in waits[0]] == ["c1"]
+    # one org alone: not this rule's business
+    r = run([claim, claim], seed=seed + ["UPDATE cases SET plate = 'ABC123' WHERE id IN ('c1', 'c2')",
+                                         "INSERT INTO jobs (case_id, step, state) VALUES ('c1', 'phase_a', 'queued'), ('c2', 'phase_a', 'queued')"])
+    assert sorted(row[0][1] for row in r if row) == ["c1", "c2"]
+
+
+def test_the_website_uses_the_same_car_rule_of_the_claim():
+    """The case line's "same car" wait (web/src/lib/ext/chrome-wait.ts SAME_CAR_SQL) is the claim's own SQL, word for word."""
+    import json
+    import re
+    from pathlib import Path
+
+    from autopilot_worker.jobs import SAME_CAR
+
+    ts = (Path(__file__).resolve().parents[2] / "web" / "src" / "lib" / "ext" / "chrome-wait.ts").read_text()
+    web = json.loads(re.search(r"export const SAME_CAR_SQL =\s*(\".*?\");", ts, re.S).group(1))
+    ours = re.sub(r"\s+", " ", " ".join(ln.split("--")[0].strip() for ln in SAME_CAR.splitlines() if ln.split("--")[0].strip()))
+    assert web == ours
+
+
+def _same_car_waits_sql():
+    from autopilot_worker.store import PgRepo
+
+    got = []
+
+    class Db:
+        def execute(self, sql, params=()):
+            got.append((sql, params))
+            return []
+
+    PgRepo("", db=Db()).same_car_waits(4)
+    return got[0]

@@ -148,7 +148,7 @@ function useAct() {
     if (r.canDelete) return { kind: null, say: t("ev.w.error"), busy: false };
     // with the system but nothing running right now (e.g. held for a Merimen login): not "Working..." (owner 2026-11-29)
     // plan #254: every Chrome of the worker computer is busy with other accounts; this case waits its turn (nothing for the user)
-    if (r.chromeWait) return { kind: null, say: t(r.chromeWait === "full" ? "list.s.chromeFull" : "list.s.chromeBroken"), busy: false };
+    if (r.chromeWait) return { kind: null, say: t(r.chromeWait === "full" ? "list.s.chromeFull" : r.chromeWait === "car" ? "list.s.chromeCar" : "list.s.chromeBroken"), busy: false };
     return { kind: null, say: t(r.status === "checking" ? "list.s.checkingAlone" : systemBusy(r) ? "list.s.merimenAlone" : "list.s.waitingAlone"), busy: false };
   };
 }

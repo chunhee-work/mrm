@@ -7,8 +7,18 @@ import { db, schema } from "@/db";
  * open this account's Chrome now (it tries again by itself and the people who run it are told). Only the worker's own words in the
  * session row count, and only while the worker is alive (the row is written every pass): an old row of a stopped worker says nothing.
  */
-export type ChromeWait = "full" | "broken";
+export type ChromeWait = "full" | "broken" | "car";
+
+/** Plan #254 invariant 8: the worker's own rule (worker/autopilot_worker/jobs.py SAME_CAR, a test keeps the two the same), with
+ * `c` the case: another org has the same car under way or first in line, so this case's Merimen steps wait. */
+export const SAME_CAR_SQL =
+  "EXISTS ( SELECT 1 FROM cases cq WHERE cq.org_id <> c.org_id AND cq.deleted_at IS NULL AND cq.status NOT IN ('done', 'failed') AND regexp_replace(upper(cq.plate), '[^A-Z0-9]', '', 'g') <> '' AND regexp_replace(upper(cq.plate), '[^A-Z0-9]', '', 'g') = regexp_replace(upper(c.plate), '[^A-Z0-9]', '', 'g') AND (((cq.merimen_caseid IS NOT NULL OR EXISTS (SELECT 1 FROM jobs js_cq WHERE js_cq.case_id = cq.id AND js_cq.step IN ('phase_a', 'checks', 'phase_b') AND (js_cq.state = 'running' OR js_cq.attempts > 0))) AND NOT (c.merimen_caseid IS NOT NULL OR EXISTS (SELECT 1 FROM jobs js_c WHERE js_c.case_id = c.id AND js_c.step IN ('phase_a', 'checks', 'phase_b') AND (js_c.state = 'running' OR js_c.attempts > 0)))) OR ((cq.merimen_caseid IS NOT NULL OR EXISTS (SELECT 1 FROM jobs js_cq WHERE js_cq.case_id = cq.id AND js_cq.step IN ('phase_a', 'checks', 'phase_b') AND (js_cq.state = 'running' OR js_cq.attempts > 0))) = (c.merimen_caseid IS NOT NULL OR EXISTS (SELECT 1 FROM jobs js_c WHERE js_c.case_id = c.id AND js_c.step IN ('phase_a', 'checks', 'phase_b') AND (js_c.state = 'running' OR js_c.attempts > 0))) AND (cq.created_at, cq.id) < (c.created_at, c.id) AND ((cq.merimen_caseid IS NOT NULL OR EXISTS (SELECT 1 FROM jobs js_cq WHERE js_cq.case_id = cq.id AND js_cq.step IN ('phase_a', 'checks', 'phase_b') AND (js_cq.state = 'running' OR js_cq.attempts > 0))) OR EXISTS (SELECT 1 FROM jobs jq WHERE jq.case_id = cq.id AND jq.state = 'queued' AND jq.step IN ('phase_a', 'checks', 'phase_b'))))))";
 export const FRESH_MS = 5 * 60_000;
+
+function rowsOf(res: unknown): Record<string, unknown>[] {
+  const r = res as { rows?: Record<string, unknown>[] } | Record<string, unknown>[];
+  return Array.isArray(r) ? r : (r.rows ?? []);
+}
 
 export function chromeWaitOf(s: { status: string | null; detail: string | null; lastSeenAt: Date | null } | null | undefined, now = Date.now()): ChromeWait | null {
   if (!s || s.status !== "waiting_chrome" || !s.lastSeenAt || now - s.lastSeenAt.getTime() > FRESH_MS) return null;
@@ -22,19 +32,15 @@ export async function chromeWaitIds(orgId: string, caseIds: string[]): Promise<M
   const out = new Map<string, ChromeWait>();
   if (!caseIds.length) return out;
   try {
-    // the same car in another org: its Merimen steps wait for the earlier case (same rule as the worker's claim, plan #254). Said
-    // as "the computer is busy with other accounts", which names nobody and no other org
-    const plates = await db.selectDistinct({ caseId: schema.jobs.caseId }).from(schema.jobs)
-      .innerJoin(schema.cases, eq(schema.cases.id, schema.jobs.caseId))
-      .where(and(inArray(schema.jobs.caseId, caseIds), eq(schema.cases.orgId, orgId), eq(schema.jobs.state, "queued"),
-        inArray(schema.jobs.step, ["phase_a", "checks", "phase_b"]), isNull(schema.cases.deletedAt),
-        sql`EXISTS (SELECT 1 FROM cases cq WHERE cq.org_id <> ${schema.cases.orgId} AND cq.deleted_at IS NULL
-          AND cq.status NOT IN ('done', 'failed')
-          AND regexp_replace(upper(cq.plate), '[^A-Z0-9]', '', 'g') = regexp_replace(upper(${schema.cases.plate}), '[^A-Z0-9]', '', 'g')
-          AND (cq.created_at, cq.id) < (${schema.cases.createdAt}, ${schema.cases.id}))`));
-    for (const r of plates) out.set(r.caseId, "full");
     const [s] = await db.select({ status: schema.workerSessions.status, detail: schema.workerSessions.detail, lastSeenAt: schema.workerSessions.lastSeenAt })
       .from(schema.workerSessions).where(eq(schema.workerSessions.orgId, orgId)).limit(1);
+    // only while the worker is alive (its row is written every pass): an old row of a stopped worker says nothing
+    if (!s?.lastSeenAt || Date.now() - s.lastSeenAt.getTime() > FRESH_MS) return out;
+    // the same car in another org: a queued Merimen step of this case waits for it (the worker's claim rule, same SQL)
+    const ids = sql.join(caseIds.map((x) => sql`${x}`), sql`, `);
+    for (const r of rowsOf(await db.execute(sql`SELECT DISTINCT c.id FROM cases c JOIN jobs j ON j.case_id = c.id
+        WHERE c.id IN (${ids}) AND c.org_id = ${orgId} AND c.deleted_at IS NULL AND j.state = 'queued'
+          AND j.step IN ('phase_a', 'checks', 'phase_b') AND ${sql.raw(SAME_CAR_SQL)}`))) out.set(String(r.id), "car");
     const why = chromeWaitOf(s);
     if (!why) return out;
     // the jobs that need the Chrome now: a queued Phase A, or a queued Phase B whose photos are done (the line shows it only on a
@@ -44,7 +50,7 @@ export async function chromeWaitIds(orgId: string, caseIds: string[]): Promise<M
       .where(and(inArray(schema.jobs.caseId, caseIds), eq(schema.cases.orgId, orgId), eq(schema.jobs.state, "queued"),
         or(eq(schema.jobs.step, "phase_a"), and(eq(schema.jobs.step, "phase_b"), isNotNull(schema.cases.photosDoneAt))),
         isNull(schema.cases.deletedAt)));
-    for (const r of rows) out.set(r.caseId, why);
+    for (const r of rows) if (!out.has(r.caseId)) out.set(r.caseId, why);
     return out;
   } catch (e) {
     console.error("chrome wait read failed", e);

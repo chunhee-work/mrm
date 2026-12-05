@@ -3,13 +3,28 @@ returns it, so two workers (or two HTTP requests) cannot take the same job and n
 
 from __future__ import annotations
 
-# the same car in another org: an earlier unfinished case of another org with the same plate (letters and digits only, any case).
-# Used by the claim and by the auto-Chrome work query (store.chrome_work), so a waiting case neither runs nor holds a Chrome
-SAME_CAR = """EXISTS (
+# the same car in another org (plan #254 invariant 8; owner 2026-12-05 "same plate running twice: the second waits for the first").
+# The batch scripts keep some files by plate only, so two orgs' cases of one plate never run Merimen steps side by side. Order: a
+# case that has started (a Merimen case made, or a Merimen step that ran or runs) goes before one that has not; between two of the
+# same kind the earlier upload goes first (a not-started one only while a Merimen step of it is queued). So a case whose plate is read late, or a failed case read again, never cuts in front of
+# one already under way. Plates compare on letters and digits only, any letter case; an empty plate (not read yet) never matches.
+# Used by the claim, the auto-Chrome work query (store.chrome_work) and the long-wait mail (store.same_car_waits)
+def _started(x: str) -> str:
+    return (f"({x}.merimen_caseid IS NOT NULL OR EXISTS (SELECT 1 FROM jobs js_{x} WHERE js_{x}.case_id = {x}.id "
+            f"AND js_{x}.step IN ('phase_a', 'checks', 'phase_b') AND (js_{x}.state = 'running' OR js_{x}.attempts > 0)))")
+
+
+PLATE_KEY = "regexp_replace(upper({x}.plate), '[^A-Z0-9]', '', 'g')"
+SAME_CAR = f"""EXISTS (
         SELECT 1 FROM cases cq
         WHERE cq.org_id <> c.org_id AND cq.deleted_at IS NULL AND cq.status NOT IN ('done', 'failed')
-          AND regexp_replace(upper(cq.plate), '[^A-Z0-9]', '', 'g') = regexp_replace(upper(c.plate), '[^A-Z0-9]', '', 'g')
-          AND (cq.created_at, cq.id) < (c.created_at, c.id))"""
+          AND {PLATE_KEY.format(x="cq")} <> '' AND {PLATE_KEY.format(x="cq")} = {PLATE_KEY.format(x="c")}
+          AND (({_started("cq")} AND NOT {_started("c")})
+               OR ({_started("cq")} = {_started("c")} AND (cq.created_at, cq.id) < (c.created_at, c.id)
+                   -- a case not started yet goes first only while a Merimen step of it waits: one stuck before Merimen (a
+                   -- missing document, a read that failed) holds nobody back
+                   AND ({_started("cq")} OR EXISTS (SELECT 1 FROM jobs jq WHERE jq.case_id = cq.id AND jq.state = 'queued'
+                                                    AND jq.step IN ('phase_a', 'checks', 'phase_b'))))))"""
 
 _CLAIM_TEMPLATE = """
 UPDATE jobs SET state = 'running', locked_by = %(worker)s, locked_at = now(), attempts = attempts + 1

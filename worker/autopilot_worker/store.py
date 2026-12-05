@@ -346,6 +346,14 @@ class PgRepo:
                 raise
             return self._chrome_work("", enabled())  # no workshop tables yet: no Confirm can be asked (as the claim's fallback)
 
+    def same_car_waits(self, hours: int) -> list[str]:
+        """Plan #254 invariant 8: cases whose queued Merimen step has waited `hours` for the same car in another org."""
+        rows = self.db.execute(
+            "SELECT DISTINCT c.id FROM cases c JOIN jobs j ON j.case_id = c.id WHERE c.deleted_at IS NULL AND j.state = 'queued'"
+            " AND j.step IN ('phase_a', 'checks', 'phase_b') AND j.created_at < now() - make_interval(hours => %s) AND "
+            + _one_line(SAME_CAR), (int(hours),))
+        return [str(r[0]) for r in rows if r and r[0]]
+
     def _chrome_work(self, ws_gate: str, mac: bool) -> dict[str, object]:
         checks = "" if mac else " OR (j.step = 'checks' AND c.status IN ('checking', 'waiting_user'))"
         running = "('phase_a', 'phase_b')" if mac else "('phase_a', 'phase_b', 'checks')"
