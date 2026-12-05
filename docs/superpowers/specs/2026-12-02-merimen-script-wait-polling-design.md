@@ -301,14 +301,17 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
      `~/mrm-bot/s2/apply_<P>.log`, which the purge does not touch). No `Rules:` line or no tick line, or "TEST: the plan is not applied", means fix
      step 3's settings and restart; "only the final checks run again" means step 4 was missed.
   8. Inconclusive, not a failure: the plan has no part that draws a Thatcham dialog (no `thatcham 1` in apply_<P>.log (tickall) and none in gonext_<P>.log, with no STOP) or misses
-     a kind (CP, CL, CLR, CM empty in the plan). Then prepare again (step 4) with a photo named for a part that draws one on
+     a kind (in `~/mrm-bot/s2/apply_<P>.json`, what tickall really got after apply_plan.py's pair rule, side guard and
+     labour table: `CP`, `N` (= CL), `R` (= CLR) or `CM` empty). Then prepare again (step 4) with a photo named for a part that draws one on
      this model (playbook 07 names Quarter Panel Outer on PROTON SAGA / PERODUA MYVI, which adds Door Rear) and a misc item,
      and rerun; no rollback. After 2 inconclusive runs in a row the owner decides (a ticked Thatcham item may keep the dialog
-     from showing). Pass: `at …` in `~/mrm-bot/s2/apply_<P>.log`, `at dsp_details` in `~/mrm-bot/s2/gonext_<P>.log`, and at
-     least one Apply & Submit press in either log (`thatcham 1` from tickall, or a `thatcham <n>` line per press from
-     gonext); a press in only one of them passes that script's press path, and the other's is covered by the fake-page tests; `~/mrm-bot/state/sel_<P>_mine.json` has CP, CL, CLR and CM all
-     non-empty, with no "did not keep the ticks" line in the case log; in `~/mrm-bot/state/rows_<P>_now.json` every plan CP
-     part (its catalogue label from `~/mrm-bot/s2/cat_<P>.json` with the leading `NN [..] ` and trailing `(part no)` stripped, as apply_plan.py `nm` does, compared with index 4) has qty above 0, except a part that step 4 left ticked (a
+     from showing). Pass: `at …` in `~/mrm-bot/s2/apply_<P>.log`, `at dsp_details` in `~/mrm-bot/s2/gonext_<P>.log`, and an
+     Apply & Submit press in each log (`thatcham 1` from tickall, and a `thatcham <n>` line per press from
+     gonext); both scripts must press: a press in only one log is inconclusive too (each script's own press code, its done check and
+     its count, runs only against Merimen; the fake-page tests cover only the shared helpers), and after 2 such runs in a
+     row the owner decides whether the other script's press path is an accepted risk; `~/mrm-bot/state/sel_<P>_mine.json` has CP, CL, CLR and CM all
+     non-empty, with no "did not keep the ticks" line in the case log; in `~/mrm-bot/state/rows_<P>_now.json` every CP
+     part in `~/mrm-bot/s2/apply_<P>.json` (not final_plan_<P>.json: a part the side guard removed is not expected; its catalogue label from `~/mrm-bot/s2/cat_<P>.json` with the leading `NN [..] ` and trailing `(part no)` stripped, as apply_plan.py `nm` does, compared with index 4) has qty above 0, except a part that step 4 left ticked (a
      Thatcham item): it is checked by its Select Parts tick, like the Thatcham items. Thatcham items are checked by the `thatcham
      <n>` lines and by Merimen's Select Parts, not by qty: finish.py sets a Door Rear with no photo and the plan's "delete"
      rows to qty 0 after every apply (its `<P>: door with no photo deleted (Thatcham)` timeline line; the batch logs are
@@ -327,7 +330,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   11. Pass on 8-10: take real cases. A failure is: a `<P> STOP:` line from apply_plan.py (tickall, the
      read-back, gonext; not "CP not in catalogue", a planner stop older than this design), either "not confirmed" sentence, a `crashed:` stop, a Traceback or
      "apply_plan.py ended with code" from apply_plan.py, a "Phase B interrupted (… crashed …)" timeline line, a doubled
-     Thatcham or part row, or a plan kind or CP part not saved. A non-failure stop that comes back when the same step is
+     Thatcham or part row, or a kind or CP part of `~/mrm-bot/s2/apply_<P>.json` not saved (`CP`→CP, `N`→CL, `R`→CLR, `CM`→CM in sel_<P>_mine.json). A non-failure stop that comes back when the same step is
      run again goes to the owner. Any other stop
      (a finish.py final check, PRICE or HINGE stop, "did not fully land") is fixed as its own sentence says (where it says
      "完成 again", press Try again, or 取消完成 then 完成; Try again allows 4 presses per case per hour, then use 取消完成 then 完成) and the step run again, with no rollback; so is an inconclusive run. On a failure: rollback.

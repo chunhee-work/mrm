@@ -409,3 +409,12 @@ Reviewers: egm-design (clean, 3 Nits) and egm-codebase-details (1 Major, 5 Nits)
 | Round range | Nit | FIX (doc) | 6–32 |
 | CP label to row match | Nit | FIX (doc) | Strip as apply_plan `nm`, compare with index 4 |
 | Step 9 "nothing changes" | Nit | FIX (doc) | No row added, no qty raised; finish.py fixes may run |
+
+## Round 36
+
+Reviewers: egm-design (clean, no findings), egm-codebase-details (not clean). Round not clean.
+
+| Id | Sev | Finding | Resolution |
+|---|---|---|---|
+| codebase-36-1 | 🔴 | Step 8 said a press in only one log passes because the other script's press path is "covered by the fake-page tests"; waitready.test.mjs covers only the shared helpers | PROPOSE FIX, applied: pass needs a press in each log; a press in only one log is inconclusive; after 2 such runs the owner decides whether the untested path is an accepted risk |
+| codebase-36-2 | 🟡 | Steps 8 and 11 checked "CP, CL, CLR, CM in the plan" and "every plan CP part": final_plan uses N/R, and apply_plan changes the plan (pair rule, side guard, labour table) | PROPOSE FIX, applied: read kinds and CP parts from `~/mrm-bot/s2/apply_<P>.json` (written after those changes, as mac_run already does for CP); mapping `CP`→CP, `N`→CL, `R`→CLR, `CM`→CM against sel_<P>_mine.json; a side-guard-removed part is not expected |
