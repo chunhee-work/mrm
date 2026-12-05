@@ -370,3 +370,16 @@ Reviewers: egm-design (1 Major, 3 Nits) and egm-codebase-details (3 Majors, 4 Ni
 | Try again limit | Nit | FIX (doc) | 4 per case per hour |
 | Failure definition includes "CP not in catalogue" | Nit | FIX (doc) | Excluded |
 | Older sentences say "完成 again" | Nit | FIX (doc) | Step 11: press Try again (or 取消完成 then 完成) |
+
+## Round 33
+Reviewers: egm-design (clean, 2 Nits) and egm-codebase-details (2 Majors, 3 Nits), both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Crash / exit code of apply_plan.py not a failure; reruns unlimited | Major | FIX (doc) | Added to the failure list; a non-failure stop that repeats goes to the owner |
+| "addparts skips a qty-0 row" not backed by the code (saved manual rows may lose their input) | Major | FIX (doc) | Stated as an open question older than #251; recorded at steps 8 / 10, not a failure of this batch; Risks text corrected |
+| rows file can be `[]` | Nit | FIX (doc) | Count only from a non-empty file with `FULL CHECK <P>: ran` |
+| "Door Rear rows" match rule | Nit | FIX (doc) | Field 4, `^Door Rear (LH|RH)\b` |
+| Try again cap during the runbook | Nit | FIX (doc) | Then 取消完成 then 完成 |
+| Constraints say one Chrome profile; delrow call ignores the worker port | Nit | FIX (doc) | Worker may have its own port; delrow with its CDP and session file |
+| Plan CP part left ticked by step 4 | Nit | FIX (doc) | Checked by its tick, like Thatcham items |

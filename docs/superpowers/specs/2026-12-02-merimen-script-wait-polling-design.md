@@ -35,8 +35,9 @@ toward the 3.5-min target that doesn't touch Merimen's actual workflow.
 
 ## Constraints
 - No staging Merimen account, no test env — only the real sandbox case
-  (TEST_CIDS={"21499064"}) and real production Merimen, both on a single
-  Chrome profile on the Mac mini, reachable only via the RC session.
+  (TEST_CIDS={"21499064"}) and real production Merimen, on the Mac mini, reachable only via the RC session. The
+  owner's Chrome is on 9222; the worker may use its own Chrome port (`MRM_PORT_ACCOUNTS` → `MRM_CDP`, with its own
+  `session_base_<port>.txt`, tools/batch/mrm.py).
 - Can't add network-idle waits broadly: the site's AJAX/postback keeps
   background polling alive indefinitely on some pages, so "networkidle"
   would make things slower, not faster, on those.
@@ -125,8 +126,11 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   labour N/R and misc, press Save, each Thatcham Apply & Submit and Next on Select Parts, then on the estimate add the manual rows, conditions, misc, paint, qty
   and comments by hand, then press Try again (only the final checks run then). Cause: <the STOP line>" and writes
   the done mark and removes `plan_notconfirmed_<P>.txt` (a later forced re-apply starts again at the first sentence), so a press is never a loop of re-applies. The popup shows it as a `hand` stop. (A tickall STOP before its
-  `ticked` line also uses up the one "page did not load" retry of these names; fail-safe.) Re-applying is safe for ticks and manual rows (tickall only clicks a checkbox
-  that is not ticked, addparts skips a row already there); pressing Save, Save & Edit Estimates and Apply & Submit again on a
+  `ticked` line also uses up the one "page did not load" retry of these names; fail-safe.) Re-applying is safe for ticks (tickall only clicks a checkbox
+  that is not ticked). For manual rows addparts skips a row whose `PDS<i>` input holds the same description; whether a
+  SAVED manual row still has that input is not known (rows.mjs says Merimen draws a saved manual row like a catalogue row),
+  so a re-apply may add a manual row again. That is addparts behaviour older than #251 (this batch only changed its
+  post-Save OK wait); the sandbox run records it (runbook step 10) and it is not a failure of this batch; pressing Save, Save & Edit Estimates and Apply & Submit again on a
   case whose Thatcham parts were already applied is checked on the sandbox run (Test plan), since Apply & Submit adds Thatcham
   items back (playbook 07). The save may still have landed after a time-out; that is why the sentence says "not confirmed".
 - `tickall.mjs` (runs right before gonext) ends every failure after it connects in one `STOP:` line, like gonext, else its last
@@ -265,10 +269,11 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
      `MERIMEN_CREATE_ONLY_CASE` unset or <ID> (else the job runs as TEST).
   4. Prepare the case for a first apply: in Merimen 21499064 untick every part, labour N/R and misc box on Select Parts and
      Save (a Thatcham item that Apply & Submit adds back stays ticked; that is fine), and set the estimate's Thatcham and
-     manual rows to qty 0 (`node delrow.mjs <cid> <ext> session_base.txt "<desc|desc…>"` in `~/mrm-bot`, the exact
-     descriptions from `~/mrm-bot/state/rows_<P>_now.json`; Merimen keeps a qty-0 row). addparts matches by description and
-     skips a row that is there, qty 0 included, so the manual rows are NOT re-added by the first apply: the gate tests them
-     only for "no second row" (step 10), not for adding; in the
+     manual rows to qty 0 (in `~/mrm-bot`, in the worker's window: `CDP=http://127.0.0.1:<worker port> node delrow.mjs <cid> <ext>
+     session_base_<port>.txt "<desc|desc…>"`, or `session_base.txt` on 9222 if the worker uses the owner's window; the exact
+     descriptions from `~/mrm-bot/state/rows_<P>_now.json`; Merimen keeps a qty-0 row). Whether the first apply re-adds
+     these manual rows depends on the open question above (a saved row's `PDS<i>` input); either way is recorded, not
+     judged; in the
      batch folder delete `plan_done_<P>.txt`, `plan_applied_<P>.txt`, `plan_made_<P>.txt`, `plan_unloaded_<P>.txt` and
      `final_plan_<P>.json` (they outlive the purge, `KEEP_AFTER_DONE`) and
      `plan_notconfirmed_<P>.txt` if there; re-open the case: wait until it is `done` (its checks job has run; a re-open
@@ -299,22 +304,29 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
      and rerun; no rollback. Pass: `thatcham 1` and `at …` in `~/mrm-bot/s2/apply_<P>.log`; `at dsp_details` and a `thatcham <n>` line per Apply &
      Submit press in `~/mrm-bot/s2/gonext_<P>.log`; `~/mrm-bot/state/sel_<P>_mine.json` has CP, CL, CLR and CM all
      non-empty, with no "did not keep the ticks" line in the case log; in `~/mrm-bot/state/rows_<P>_now.json` every plan CP
-     part (its description from `~/mrm-bot/s2/cat_<P>.json`) has qty above 0. Thatcham items are checked by the `thatcham
+     part (its description from `~/mrm-bot/s2/cat_<P>.json`) has qty above 0, except a part that step 4 left ticked (a
+     Thatcham item): it is checked by its Select Parts tick, like the Thatcham items. Thatcham items are checked by the `thatcham
      <n>` lines and by Merimen's Select Parts, not by qty: finish.py sets a Door Rear with no photo and the plan's "delete"
      rows to qty 0 after every apply (its `<P>: door with no photo deleted (Thatcham)` timeline line; the batch logs are
-     purged once the case is done) and then rewrites rows_<P>_now.json; those rows are exempt. Record the number of Door Rear rows, any
+     purged once the case is done) and then rewrites rows_<P>_now.json; those rows are exempt. Count rows only from a non-empty rows_<P>_now.json written by a
+     run with a `FULL CHECK <P>: ran` line (an empty `[]` means rows.mjs read nothing: run the final checks again first).
+     Record the number of Door Rear rows (field 4, the full name, matching `^Door Rear (LH|RH)\b`) and of manual rows, any
      qty, in `~/mrm-bot/state/rows_<P>_now.json` now (state/ is not purged; Merimen keeps qty-0 rows), for step 10.
   9. Second 完成: re-open (step 4), press 取消完成 then 完成: the timeline says "only the final checks run again" and
      nothing changes on the estimate.
   10. Forced re-apply: re-open (step 4), delete only `plan_done_<P>.txt` (the same plan is applied again), press
-     取消完成 then 完成: apply_plan.py runs, gonext_<P>.log has a fresh `at` line, and no Thatcham item, part or manual row has
-     a doubled qty or a second row with qty above 0. finish.py zeroes a doubled Door Rear too, so count Door Rear
+     取消完成 then 完成: apply_plan.py runs, gonext_<P>.log has a fresh `at` line, and no Thatcham item or part row has
+     a doubled qty or a second row with qty above 0 (a second manual row is recorded for the open addparts question, not a
+     failure of this batch). finish.py zeroes a doubled Door Rear too, so count Door Rear
      rows, any qty, in `~/mrm-bot/state/rows_<P>_now.json`: more than step 8's recorded number counts as a doubled row (the
      batch logs are purged once the case is done, and finish.py prints only part of delrow's list).
   11. Pass on 8-10: take real cases. A failure is: a `<P> STOP:` line from apply_plan.py (tickall, the
-     read-back, gonext; not "CP not in catalogue", a planner stop older than this design), either "not confirmed" sentence, a doubled row, or a plan kind or CP part not saved. Any other stop
+     read-back, gonext; not "CP not in catalogue", a planner stop older than this design), either "not confirmed" sentence, a `crashed:` stop, a Traceback or
+     "apply_plan.py ended with code" from apply_plan.py, a "Phase B interrupted (… crashed …)" timeline line, a doubled
+     Thatcham or part row, or a plan kind or CP part not saved. A non-failure stop that comes back when the same step is
+     run again goes to the owner. Any other stop
      (a finish.py final check, PRICE or HINGE stop, "did not fully land") is fixed as its own sentence says (where it says
-     "完成 again", press Try again, or 取消完成 then 完成) and the step run again, with no rollback; so is an inconclusive run. On a failure: rollback.
+     "完成 again", press Try again, or 取消完成 then 完成; Try again allows 4 presses per case per hour, then use 取消完成 then 完成) and the step run again, with no rollback; so is an inconclusive run. On a failure: rollback.
      After a rollback the worker runs #244 / #250 again, the code that was in production before this review, with its known
      limits (a slow Apply & Submit pressed twice, a crash passed silently; finish.py's checks still run): an accepted risk
      until a fixed PR passes this runbook, since holding Phase B would stop every user's case. Rollback in the same order: stop the worker first (a running #251 worker
