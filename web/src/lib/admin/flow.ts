@@ -20,7 +20,17 @@ export const DONE_LINES = "Case created in Merimen|already exists in Merimen|Adj
 const safeJson = (s: string): unknown => { try { return JSON.parse(s); } catch { return null; } };
 
 /** Every open case and where it stands on the line, plus the cases that finished in the last 24 hours. Read-only. */
-export async function flowNow(scope: Scope, db: Db = defaultDb, stopsFor: typeof stopsOf = stopsOf): Promise<FlowData> {
+/** The cases (of these ids) whose workshop still waits for the user's Confirm: the block is shown and the workshop is neither fixed nor confirmed. */
+export async function workshopAsk(ids: string[], db: Db): Promise<Set<string>> {
+  const r = rowsOf(await db.execute(sql`SELECT c.id FROM cases c LEFT JOIN merimen_case_workshop cw ON cw.case_id = c.id,
+      LATERAL (SELECT count(*) AS n, coalesce(bool_or(w.slot = coalesce(cw.slot, 1)), false) AS has FROM merimen_workshops w WHERE w.org_id = c.org_id) k
+    WHERE c.id IN (${sql.join(ids.map((i) => sql`${i}`), sql`, `)}) AND c.merimen_caseid IS NULL
+      AND (k.n >= 2 OR (k.n > 0 AND NOT k.has))
+      AND NOT coalesce((cw.locked_at IS NOT NULL AND (cw.locked_name IS NOT NULL OR k.has)) OR (cw.confirmed_at IS NOT NULL AND k.has), false)`));
+  return new Set(r.map((x) => String(x.id)));
+}
+
+export async function flowNow(scope: Scope, db: Db = defaultDb, stopsFor: typeof stopsOf = stopsOf, askFor: typeof workshopAsk = workshopAsk): Promise<FlowData> {
   const ok = idOk(scope, "c.created_by");
   const [list, workers, done, running, openAll] = await Promise.all([
     db.execute(sql`SELECT c.id, c.plate, c.status, c.car_model, c.pending_doc, c.error, c.photos_done_at IS NOT NULL AS photos_done,
@@ -68,12 +78,16 @@ export async function flowNow(scope: Scope, db: Db = defaultDb, stopsFor: typeof
     const ev = rowsOf(await db.execute(sql`SELECT e.case_id, e.message FROM case_events e WHERE e.case_id IN (${sql.join(atWorker.map((i) => sql`${i}`), sql`, `)}) AND e.message ~ ${DONE_LINES} ORDER BY e.id DESC LIMIT 5000`));
     for (const e of ev) for (const j of merimenDone(String(e.message))) { const k = String(e.case_id); if (!jobs.has(k)) jobs.set(k, new Set()); jobs.get(k)!.add(j); }
   }
+  // owner 2026-11-29: with two or more workshops the worker does not start Phase A before the user confirms the workshop
+  // (worker/autopilot_worker/jobs.py WS_GATE; the rule itself is workshopState in lib/ext/workshop-rules.ts). Such a case waits for the user.
+  const maybe = rows.filter((r) => r.status !== "done" && r.active_state !== "running" && (r.active_job === "phase_a" || r.status === "phase_a")).map((r) => String(r.id));
+  const ask = maybe.length ? await askFor(maybe, db).catch(() => new Set<string>()) : new Set<string>(); // tables not there, or the read failed: nobody is asked
   const cases: FlowCase[] = rows.map((r) => {
     const id = String(r.id);
     const idleMin = Math.max(0, Number(r.idle_min ?? 0));
     const stop = stops.get(id) ?? null;
     const p = placeCase({ status: String(r.status), photosDone: !!r.photos_done, pendingDoc: r.pending_doc ? String(r.pending_doc) : null, error: r.error ? String(r.error) : null,
-      activeJob: r.active_job ? String(r.active_job) : null, pausedJob: r.paused_job ? String(r.paused_job) : null, jobAlive: !!r.alive_by && others.has(String(r.alive_by)), inQueue: full && r.active_state === "queued", stop, idleMin, workerOnline: online });
+      activeJob: r.active_job ? String(r.active_job) : null, pausedJob: r.paused_job ? String(r.paused_job) : null, jobAlive: !!r.alive_by && others.has(String(r.alive_by)), inQueue: full && r.active_state === "queued", wsAsk: ask.has(id), stop, idleMin, workerOnline: online });
     return { id, plate: String(r.plate || "").trim() || "No plate", carModel: r.car_model ? String(r.car_model) : null, idleMin: Math.round(idleMin), jobsDone: [...(jobs.get(id) ?? [])], ...p };
   });
   return { at: new Date().toISOString(), worker: { id: w?.id ?? null, online, seenAgoSec, busy: online ? busy : 0, ...shown }, cases, doneToday: Number(rowsOf(done)[0]?.n ?? 0), openTotal: Number(rowsOf(openAll)[0]?.n ?? 0) };

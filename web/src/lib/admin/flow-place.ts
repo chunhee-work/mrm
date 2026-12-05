@@ -19,6 +19,8 @@ export const STATION_LABEL: Record<StationId, { name: string; who: string }> = {
 };
 
 export type FlowCaseIn = {
+  /** the worker will not start Phase A before the user confirms the workshop (two or more workshops) */
+  wsAsk?: boolean;
   status: string;
   photosDone: boolean;
   pendingDoc: string | null;
@@ -98,6 +100,7 @@ export function placeCase(c: FlowCaseIn): Placed {
   else if (!c.photosDone) return { station: "photos", state: "wait", why: "Waiting for the user to press Done", act: "user" };
   else station = "parts"; // Done was pressed: Phase B is next in the queue
 
+  if (station === "create" && c.wsAsk) return { station, state: "wait", why: "Waiting for the user to confirm the workshop", act: "user" };
   if (WORKER_STATIONS.includes(station) && !c.workerOnline && !c.jobAlive) return { station, state: "stop", why: "The Mac mini is offline", act: "us" };
   if (c.inQueue && WORKER_STATIONS.includes(station)) return { station, state: "run", why: "In the queue for a free Mac mini slot", act: null };
   if (c.idleMin >= SLOW_MIN) return { station, state: "stop", why: `No movement for ${fmtIdle(c.idleMin)}`, act: "us" };

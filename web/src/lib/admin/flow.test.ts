@@ -146,3 +146,14 @@ test("a retry or a failure line is not movement; a line that ticks a job always 
   for (const l of ["Trying again", "Trying again: the details were corrected", "Scan failed", "Worker error", "Phase B stopped. Parts and labour could not be ticked (Error 500)"]) assert.ok(no.test(l), l);
   for (const l of ["Reading documents", "Received 1 file(s)", "Case created in Merimen", "Adjuster Report saved", "Documents uploaded", "Photos: upload 78 of 78", "42 parts ticked", "Estimate details saved", "== 8 DOC upload"]) assert.ok(!no.test(l), l);
 });
+
+test("two workshops and none confirmed yet: the case waits for the user at Create case, whatever the Mac mini does; a running job is never asked about", async () => {
+  const w = [{ id: "macmini", chrome_ok: true, ago: 5000, now: nowSec(), host: null }];
+  const ask = (async (ids: string[]) => new Set(ids)) as unknown as Parameters<typeof flowNow>[3];
+  const d = await flowNow(scope, fakeDb([[kase({ active_state: "queued", idle_min: 300 }), kase({ id: "c2", active_state: "running" })], w, [], [], []]) as never, noStops, ask);
+  assert.deepEqual([d.cases[0].station, d.cases[0].state, d.cases[0].why, d.cases[0].act], ["create", "wait", "Waiting for the user to confirm the workshop", "user"]);
+  assert.equal(d.cases[1].state, "stop"); // the Mac mini is offline: not a workshop question
+  const failing = (async () => { throw new Error("no table"); }) as unknown as Parameters<typeof flowNow>[3];
+  const e = await flowNow(scope, fakeDb([[kase({ active_state: "queued" })], [{ ...w[0], ago: 3 }], [], [], []]) as never, noStops, failing);
+  assert.equal(e.cases[0].state, "run");
+});
