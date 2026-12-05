@@ -556,6 +556,13 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
     for key in list(STATE.last_busy):
         if key not in running:
             STATE.last_busy.pop(key, None)
+    if STATE.closing:  # a Chrome closed this tick leaves the map now: its port is the OS's to give to the Chrome started below
+        shut = set(STATE.closing)
+        proven = {k: p for k, p in proven.items() if k not in shut}
+        pm = make_map({**(cfg.accounts or {}), **proven}, {**static, **keys},
+                      {**mac_run.ACCOUNT_OF_PORT, **{str(p): k for k, p in proven.items()}}, auto=keys.values(), on=True,
+                      browsers={str(p): paths[k] for k, p in proven.items()})
+        publish(pm)
     # 3. starts: longest waiting first, then the oldest work, then org id. The count is every auto Chrome on this machine plus the
     # starts of this tick (a Chrome of another state folder or of an earlier worker counts too)
     slots = chrome_max(env) - len(procs)
@@ -699,13 +706,6 @@ def start_check(cfg, repo) -> str | None:
         return (f"WORKER_CHROME_AUTO=on: {len(missing)} org(s) use a static Chrome ({', '.join(map(str, ports))}) but are not in "
                 "WORKER_ORG_ACCOUNTS: map them first (e.g. WORKER_ORG_ACCOUNTS=<org>:<account>)")
     return None
-
-
-def chrome_gone(port_at_start: int | None, org_id: str) -> bool:
-    """The org's Chrome is gone or was started again (a new port) since a script got its port."""
-    if not port_at_start:
-        return False
-    return current().port(org_id) != port_at_start
 
 
 def selftest(chrome_bin: str | None = None, *, base: str | None = None, launch=None, ps=_ps, version=_version,

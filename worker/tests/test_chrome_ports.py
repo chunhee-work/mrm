@@ -313,7 +313,16 @@ def test_idle_close_never_while_busy(tmp_path, monkeypatch, why):
         kw.update(alive=lambda _p: True, cmdline=lambda _p: "python3 tools/batch/phase_a.py")
     if why in ("tab", "tabs_unknown"):
         kw["step_tabs"] = {"T1"}
-        monkeypatch.setattr(cp, "_tabs_busy", lambda port, tabs: True)
+    if why == "tab":  # the Chrome lists a step tab of a running job
+        import io
+        import json as _json
+
+        monkeypatch.setattr("urllib.request.urlopen", lambda url, timeout=0: io.BytesIO(_json.dumps([{"id": "T1"}]).encode()))
+    if why == "tabs_unknown":  # the tab list cannot be read: counted busy, a Chrome is never closed on a guess
+        def refuse(url, timeout=0):
+            raise OSError("refused")
+
+        monkeypatch.setattr("urllib.request.urlopen", refuse)
     for t in (0.0, 5000.0, 10000.0):
         _tick(cfg, repo, host, t, rows=[{"org_id": "o"}], run_dir=str(run_dir), close=lambda *a: closed.append(a), **kw)
     assert closed == []
@@ -416,13 +425,6 @@ def test_start_check(tmp_path):
     bad.orgs_on_ports = lambda ports: (_ for _ in ()).throw(RuntimeError())
     assert "cannot read" in cp.start_check(cfg, bad)
     assert cp.start_check(_cfg(tmp_path, accounts={}), Repo(on_ports=["x"])) is None
-
-
-def test_chrome_gone():
-    cp.publish(cp.make_map({cp.key_for("o"): 50001}, {"o": cp.key_for("o")}, {}, auto=[cp.key_for("o")], on=True))
-    assert not cp.chrome_gone(50001, "o") and cp.chrome_gone(50000, "o") and not cp.chrome_gone(None, "o")
-    cp.publish(cp.make_map({}, {"o": cp.key_for("o")}, {}, auto=[cp.key_for("o")], on=True))
-    assert cp.chrome_gone(50001, "o")
 
 
 def test_many_orgs_each_their_own_chrome(tmp_path, monkeypatch):

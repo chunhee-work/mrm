@@ -109,4 +109,5 @@ def test_env_sends_the_proven_browser_and_refuses_a_foreign_port():
 def test_give_back_requeues_keep_the_try():
     from autopilot_worker.store import GIVE_BACK
 
-    assert {"chrome_wait", "chrome_restarted", "create_busy"} <= set(GIVE_BACK)
+    assert {"chrome_wait", "create_busy"} <= set(GIVE_BACK)
+    assert "chrome_restarted" not in GIVE_BACK  # review r2: a run that keeps losing its Chrome uses its tries, it never loops for ever

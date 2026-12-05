@@ -15,7 +15,9 @@ from .jobs import CLAIM_SQL, CLAIM_SQL_NO_WORKSHOPS, GIVE_BACK_SQL, RECLAIM_SQL,
 from .login_page import backoff_seconds
 from .pipeline import Outcome
 
-GIVE_BACK = ("create_busy", "chrome_wait", "chrome_restarted")  # requeues that give the claim's try back (60 s wait)
+# requeues that give the claim's try back (60 s wait): they never ran anything in Merimen. A Chrome restart under a run
+# ("chrome_restarted") uses a try, so a run that keeps losing its Chrome ends after REQUEUE_MAX_ATTEMPTS like any other retry
+GIVE_BACK = ("create_busy", "chrome_wait")
 LOST_EVENT = "Merimen logged out during"  # the event every logout put-back writes (loop.session_lost_outcome); the cap counts these
 LOST_WINDOW = "6 hours"
 
@@ -25,6 +27,13 @@ MAX_ATTEMPTS = 3  # a lease that ran out (jobs.RECLAIM_SQL) or a worker error (l
 REQUEUE_MAX_ATTEMPTS = 4
 
 _DETAIL_BAD = ("cfid", "cftoken", "http", "password=")
+
+
+# the claim's Phase A wait for the case's photo model (jobs.py), so a Phase A the claim would not take holds no Chrome
+PHOTO_WAIT = """AND NOT (EXISTS (SELECT 1 FROM jobs pm WHERE pm.case_id = j.case_id AND pm.step = 'photo_model' AND pm.state IN ('queued', 'running')
+  AND NOT (c.photos_claude_at IS NOT NULL AND c.photos_claude_at >= pm.created_at::timestamptz)
+  AND EXISTS (SELECT 1 FROM worker_runtimes w WHERE coalesce(w.photo_model, '') <> '' AND w.seen_at > now() - interval '15 minutes'))
+  AND EXISTS (SELECT 1 FROM case_photos cp WHERE cp.case_id = j.case_id AND cp.final_name IS NULL AND cp.named_by IS DISTINCT FROM 'dinov2'))"""
 
 
 def _one_line(sql: str) -> str:
@@ -330,14 +339,22 @@ class PgRepo:
         from .jobs import WS_GATE
         from .mac_phase import enabled
 
-        checks = "" if enabled() else " OR (j.step = 'checks' AND c.status IN ('checking', 'waiting_user'))"
-        running = "('phase_a', 'phase_b')" if enabled() else "('phase_a', 'phase_b', 'checks')"
+        try:
+            return self._chrome_work(_one_line(WS_GATE), enabled())
+        except Exception as e:  # noqa: BLE001
+            if not _missing_workshops(e):
+                raise
+            return self._chrome_work("", enabled())  # no workshop tables yet: no Confirm can be asked (as the claim's fallback)
+
+    def _chrome_work(self, ws_gate: str, mac: bool) -> dict[str, object]:
+        checks = "" if mac else " OR (j.step = 'checks' AND c.status IN ('checking', 'waiting_user'))"
+        running = "('phase_a', 'phase_b')" if mac else "('phase_a', 'phase_b', 'checks')"
         rows = self.db.execute(
             "SELECT org_id, min(at) FROM ("
             " SELECT c.org_id, j.created_at AS at FROM jobs j JOIN cases c ON c.id = j.case_id WHERE c.deleted_at IS NULL AND ("
             f" (j.state = 'running' AND j.step IN {running})"
             " OR (j.state = 'queued' AND ("
-            "  (j.step = 'phase_a' AND c.status IN ('phase_a', 'waiting_user') " + _one_line(WS_GATE) + ")"
+            "  (j.step = 'phase_a' AND c.status IN ('phase_a', 'waiting_user') " + ws_gate + " " + _one_line(PHOTO_WAIT) + ")"
             "  OR (j.step = 'phase_b' AND c.status IN ('waiting_user', 'phase_b') AND c.photos_done_at IS NOT NULL)" + checks +
             " ) AND EXISTS (SELECT 1 FROM merimen_credentials mc WHERE mc.org_id = c.org_id AND mc.verify_state = 'ok' AND NOT mc.blocked)"
             " AND EXISTS (SELECT 1 FROM ext_org_settings g WHERE g.org_id = c.org_id AND g.enabled"
@@ -463,7 +480,7 @@ class PgRepo:
             if outcome.total_rm:  # the estimate is saved in Merimen either way
                 st.append(("UPDATE cases SET total_rm = %s WHERE id = %s", (outcome.total_rm, job["case_id"])))
         error = outcome.error or (((outcome.stop_error + ": " if outcome.stop_error else "") + "gave up after %d tries" % attempts) if gave_up else None)
-        if outcome.error == "create_busy" and state == "queued":
+        if outcome.error in GIVE_BACK + ("chrome_restarted",) and state == "queued":
             error = None  # waiting for another create is not a problem of this case: its error stays as it was (only the event)
         # a retry that ran out with a stop of its own (a photo list never readable) waits for a person like that stop does, so the
         # Done press can start Phase B (followup_steps wants waiting_user / phase_b; a first Phase A would else stay phase_a)

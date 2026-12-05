@@ -587,9 +587,13 @@ def others_on_port(cfg, repo, org, port) -> bool | None:
         rows = get()
     except Exception:  # noqa: BLE001
         return None
+    static = {int(p) for p in (cfg.accounts or {}).values()}
+    own_auto = pm.on and int(port) not in static  # an auto Chrome is its own org's profile: no other org's login was ever typed there
     for row in rows:
         o, row_port = (row[0], row[1]) if isinstance(row, (tuple, list)) else (row, None)
         if o == org:
+            continue
+        if own_auto:
             continue
         if row_port is not None and int(row_port) == int(port):
             return True  # its row still names this port (e.g. a mapping changed since): it may have been logged in here

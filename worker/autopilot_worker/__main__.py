@@ -805,7 +805,10 @@ def _page_provider(cfg: Config):
 
             pw = sync_playwright().start()
             try:
-                state[port] = (pw, pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}"), pm.browsers.get(str(port)))
+                want = pm.browsers.get(str(port)) if pm.on else None
+                # an auto Chrome is attached by its proven browser id: another Chrome that got the port refuses the connect
+                url = f"ws://127.0.0.1:{port}{want}" if want else f"http://127.0.0.1:{port}"
+                state[port] = (pw, pw.chromium.connect_over_cdp(url), want)
             except Exception:
                 pw.stop()  # a connect that fails leaves no driver process behind
                 raise

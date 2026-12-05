@@ -2321,9 +2321,18 @@ def test_auto_chromes_two_users_never_block_each_other():
         "UPDATE worker_sessions SET port = NULL WHERE org_id = 'o1'",
         "UPDATE worker_sessions SET port = 51001 WHERE org_id = 'o2'",
         "INSERT INTO jobs (case_id, step, state, locked_by, locked_at) VALUES ('c1', 'phase_a', 'running', 'w', now())",
+        "INSERT INTO jobs (case_id, step, state) VALUES ('c3', 'phase_a', 'queued')",
     ]
-    r = run([q("o2", 51001, pm), q("o2", 51000, pm), q("o2", 51001, only_static)], seed=seed)
-    assert r == [[[False]], [[True]], [[False]]]
+    from autopilot_worker.jobs import CLAIM_SQL, claim_params
+
+    sql, args = to_numbered(CLAIM_SQL, claim_params(True, 3, "w", one_chrome=True, ports=pm))
+    sql1, args1 = to_numbered(CLAIM_SQL, claim_params(True, 3, "w", one_chrome=True, ports={"one_port": True, "org_ports": ""}))
+    r = run([q("o2", 51001, pm), q("o2", 51000, pm), q("o2", 51001, only_static), {"sql": sql, "params": args}], seed=seed)
+    blocked = run([{"sql": sql1, "params": args1}], seed=seed)
+    assert r[:3] == [[[False]], [[True]], [[False]]]
+    assert blocked == [[]]  # control: with the old one-Chrome rule user 1's running step blocks user 2
+    # the claim itself: user 1 (portless, a step running) never blocks user 2's queued Phase A on user 2's own auto Chrome
+    assert r[3] and r[3][0][0] is not None
 
 
 @needs_pg
@@ -2363,9 +2372,20 @@ def test_auto_chrome_queries_on_a_real_schema():
         "INSERT INTO jobs (case_id, step, state) VALUES ('c6','phase_a','queued')",
         "INSERT INTO merimen_credentials (org_id, username_hint, wrapped_dek, dek_nonce, username_ct, username_nonce, password_ct, "
         "password_nonce, verify_state) VALUES ('o5','u','a','b','c','d','e','f','ok')",
+        # o6: everything ready, but two workshops and the case's workshop not confirmed: the claim waits for the user's Confirm
+        "INSERT INTO organizations (id, name) VALUES ('o6', 'Six'), ('o7', 'Seven')",
+        "INSERT INTO merimen_workshops (org_id, slot, name) VALUES ('o6', 1, 'W1'), ('o6', 2, 'W2')",
+        "INSERT INTO cases (id, org_id, plate, status) VALUES ('c7','o6','F1','phase_a'), ('c8','o7','G1','phase_b')",
+        "INSERT INTO jobs (case_id, step, state) VALUES ('c7','phase_a','queued')",
+        "INSERT INTO merimen_credentials (org_id, username_hint, wrapped_dek, dek_nonce, username_ct, username_nonce, password_ct, "
+        "password_nonce, verify_state) VALUES ('o6','u','a','b','c','d','e','f','ok')",
+        "INSERT INTO ext_org_settings (org_id, enabled, consent_reference) VALUES ('o6', true, 'ref')",
+        "INSERT INTO ext_consents (org_id, user_id, wording_version) VALUES ('o6', 'u1', 'v1')",
+        # o7: only a running Phase B (its login since blocked): a running step always keeps its Chrome
+        "INSERT INTO jobs (case_id, step, state, locked_by, locked_at) VALUES ('c8','phase_b','running','w',now())",
     ]
     r = run(got, seed=seed)
-    assert sorted(row[0] for row in r[0]) == ["o1", "o3", "o4"]  # o4: its saved login waits for the first check
-    assert sorted(row[0] for row in r[1]) == ["o1", "o2", "o3", "o4", "o5"]
-    assert sorted(row[0] for row in r[2]) == ["o1", "o2", "o3", "o4", "o5"] and all(float(row[1]) > 0 for row in r[2])
+    assert sorted(row[0] for row in r[0]) == ["o1", "o3", "o4", "o7"]  # o4: its saved login waits for the first check
+    assert sorted(row[0] for row in r[1]) == ["o1", "o2", "o3", "o4", "o5", "o6"]
+    assert sorted(row[0] for row in r[2]) == ["o1", "o2", "o3", "o4", "o5", "o6", "o7"] and all(float(row[1]) > 0 for row in r[2])
     assert [row[0] for row in r[3]] == ["o1"]  # o2 sits on its own auto port

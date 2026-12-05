@@ -110,8 +110,13 @@ def test_mrm_stops_when_another_chrome_answers_on_the_port(tmp_path):
         bad = sp.run([sys.executable, "-c", code], env={**env, "MRM_CDP_BROWSER": "/devtools/browser/MINE"}, capture_output=True, text=True, timeout=30)
         good = sp.run([sys.executable, "-c", code], env={**env, "MRM_CDP_BROWSER": "/devtools/browser/OTHER"}, capture_output=True, text=True, timeout=30)
         old = sp.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=30)
+        port = srv.server_port
     finally:
         srv.shutdown()
+        srv.server_close()
+    gone = sp.run([sys.executable, "-c", code], env={**env, "MRM_CDP": f"http://127.0.0.1:{port}", "MRM_CDP_BROWSER": "/devtools/browser/MINE"},
+                  capture_output=True, text=True, timeout=30)
+    assert gone.returncode == 76 and "went on" not in gone.stdout  # nothing listens any more: the Chrome is gone
     assert bad.returncode == 76 and "CHROMECHANGED" in bad.stdout and "went on" not in bad.stdout
     assert good.returncode == 0 and "went on" in good.stdout
     assert old.returncode == 0 and "went on" in old.stdout  # no browser id (static Chromes, the owner's runs): as before

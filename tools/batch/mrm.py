@@ -50,13 +50,27 @@ CHROME_CHANGED = 76
 def same_chrome():
     if not BROWSER:
         return
-    import json as _j, urllib.request as _u
-    try:
-        ws = str(_j.load(_u.urlopen(CDP + "/json/version", timeout=5)).get("webSocketDebuggerUrl") or "")
-    except Exception:
-        ws = ""
-    m = re.match(r"^wss?://[^/]+(/devtools/browser/[^?#]+)$", ws)
-    if not m or m.group(1) != BROWSER:
+    import json as _j, urllib.error as _e, urllib.request as _u
+    gone = False
+    for _ in range(3):  # only positive evidence stops the run: a slow answer (a busy Chrome) is asked again, then let through
+        try:
+            ws = str(_j.load(_u.urlopen(CDP + "/json/version", timeout=5)).get("webSocketDebuggerUrl") or "")
+        except _e.URLError as x:
+            if isinstance(getattr(x, "reason", None), ConnectionRefusedError):
+                gone = True  # nothing listens on the port: the Chrome is gone
+                break
+            time.sleep(2)
+            continue
+        except ConnectionRefusedError:
+            gone = True
+            break
+        except Exception:
+            time.sleep(2)
+            continue
+        m = re.match(r"^wss?://[^/]+(/devtools/browser/[^?#]+)$", ws)
+        gone = not m or m.group(1) != BROWSER  # another Chrome answers on the port
+        break
+    if gone:
         print("CHROMECHANGED: this account's Chrome went away (the worker starts it again and goes on)", flush=True)
         os._exit(CHROME_CHANGED)  # every thread of the batch stops here, before any script touches the other Chrome
 

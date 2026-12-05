@@ -203,7 +203,9 @@ def _run(cmd: list[str], env: dict, timeout: int, cwd: str | None = None) -> tup
     try:
         p.wait(timeout=timeout)
         t.join(30)
-        if p.returncode < 0:  # the script was killed from outside: its node scripts (own session) must not go on without it
+        if p.returncode < 0 or p.returncode in (LOGGED_OUT, CHROME_CHANGED):
+            # killed from outside, or it stopped itself half way (a logout, or its Chrome went away while other threads of the batch
+            # ran node scripts): nothing it started may go on without it (the job runs again beside them otherwise)
             try:
                 os.killpg(p.pid, signal.SIGKILL)
             except OSError:
@@ -720,6 +722,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         t_apply = time.time() - 1
         code, out = runner([sys.executable, _script("step2", "apply_plan.py"), plate], env, timeout)
     applied = parse("B", plate, code, out, batch, test=test, script="finish.py" if done_branch else "apply_plan.py")
+    cut = applied.logged_out or applied.chrome_changed  # a logout or the account's Chrome going away (exit 76): put back, nothing to say
     clean = True
     if done_branch is False:
         try:
@@ -748,16 +751,16 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     unl_mark = os.path.join(batch, f"plan_unloaded_{plate}.txt")
     if unloaded and names and _read(unl_mark) == names:
         unloaded = False
-    elif unloaded and names and code == 0 and not applied.logged_out:  # a crash or a logout does not use up the one retry
+    elif unloaded and names and code == 0 and not cut:  # a crash or a logout does not use up the one retry
         with open(unl_mark, "w", encoding="utf-8") as f:
             f.write(names)
-    if done_branch is False and code != 0 and not applied.logged_out:
+    if done_branch is False and code != 0 and not cut:
         say(f"apply_plan.py ended with code {code}: check the estimate; the next 完成 ticks the plan again (a part you unticked comes back)")
-    if done_branch is False and code == 0 and not applied.logged_out and not clean and unloaded:
+    if done_branch is False and code == 0 and not cut and not clean and unloaded:
         # the Select Parts page never loaded: nothing was ticked that a person could have removed, so the next 完成 applies again
         say("the Select Parts page did not load, the parts were not ticked (manual rows and details were saved): press 完成 again "
             "without changing anything")
-    elif done_branch is False and code == 0 and not applied.logged_out and not clean:
+    elif done_branch is False and code == 0 and not cut and not clean:
         # never applied again by itself: a cause that repeats (a part code not on the page, a row Merimen stores in other words) would
         # tick back what a person removed and add the manual row once more on every press -> the next 完成 runs only the final checks
         say("Step 2 did not fully land in Merimen (ticks, manual rows, PDC, misc or paint): add what is missing by hand, "
@@ -767,7 +770,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
                 f.write(names)
     if done_branch is False and os.environ.get("FINISH", "1") != "1":
         applied.stops.append(f"{plate}: FINISH=0: the final auto-fix and checks did not run, check the estimate by hand")
-    if names and code == 0 and not applied.logged_out and clean and done_branch is False:
+    if names and code == 0 and not cut and clean and done_branch is False:
         # ran to its end and every apply step landed (a crash, a timeout, a logout or a step that came back empty applies again)
         with open(done_mark, "w", encoding="utf-8") as f:
             f.write(names)
@@ -777,6 +780,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     run.lines += applied.lines
     run.stops += applied.stops
     run.logged_out = applied.logged_out
+    run.chrome_changed = run.chrome_changed or applied.chrome_changed
     return run
 
 
