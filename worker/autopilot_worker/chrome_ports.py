@@ -219,7 +219,8 @@ def same_browser(port: int, version=None) -> bool:
     pm = current()
     want = pm.browsers.get(str(int(port)))
     if not want:  # only a static port has no browser id; any other port is not typed into (fail closed)
-        return not pm.on or any(int(p) == int(port) and k not in pm.auto for k, p in pm.accounts.items())  # switch off: as today
+        # switch off, or no map published yet (first tick: no auto Chrome is handed out before one): as today
+        return not pm.on or not pm.accounts or any(int(p) == int(port) and k not in pm.auto for k, p in pm.accounts.items())
     try:
         ws = str(((version or _version)(port) or {}).get("webSocketDebuggerUrl") or "")
     except Exception:  # noqa: BLE001  (no answer: nothing is typed now)

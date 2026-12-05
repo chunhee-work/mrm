@@ -592,6 +592,11 @@ def test_same_browser_before_a_login_is_typed():
         assert not cp.same_browser(52000, version=ans("B1"))  # a port in no map: fail closed, nothing typed
     finally:
         cp.reset()
+    cp.publish(cp.make_map({}, {}, {}, auto=set(), on=True, browsers={}))
+    try:  # switch on but no map yet (the first tick): the static Chrome's first login check is not held back
+        assert cp.same_browser(9322, version=lambda _p: {})
+    finally:
+        cp.reset()
 
 
 def test_old_scripts_put_a_running_chromes_org_on_chrome_scripts_old(tmp_path):
