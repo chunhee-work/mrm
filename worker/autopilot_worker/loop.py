@@ -20,6 +20,7 @@ from .db import DbError
 from .jobs import WORKER_ERROR
 from .pipeline import Driver, Outcome, followup_steps, handle_job
 from .screens import CODE_TO_STEP, Screenshotter, cleanup, milestones_after
+from . import host_stats
 from .store import LOST_EVENT, LOST_WINDOW, PgRepo
 
 
@@ -55,6 +56,7 @@ class LeaseKeeper:
     def _beat(self) -> None:
         try:
             self.repo.heartbeat(self.worker_id, self.model, chrome_ok=True)  # same values as tick's own heartbeat
+            host_stats.report(self.repo, self.worker_id)
         except Exception as e:  # one missed heartbeat is fine: three fit in the website's 90 s
             self._miss("heartbeat", e)
 
@@ -887,6 +889,7 @@ def housekeeping(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _por
     process (WORKER_SLOTS > 1): their re-login waits a while (plan #150)."""
     _at("heartbeat")
     repo.heartbeat(cfg.worker_id, cfg.hf_repo, chrome_ok=True)
+    host_stats.report(repo, cfg.worker_id, getattr(cfg, "slots", 1))
     if cfg.merimen_login and fetch_page and master:
         _at("claim_verify")
         _relogin_mod.in_flight(verify_once, cfg, repo, fetch_page, master, now=now)  # a stop waits for the check (egm r15)
