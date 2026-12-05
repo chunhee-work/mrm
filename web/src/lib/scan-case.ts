@@ -210,7 +210,7 @@ export async function scanCase(id: string, mode: ScanMode = "retry", seen: strin
     }
     await closeIntakeJobs(id); // first: a failed case gets no Phase A, and the import below may still be running
     await notePhotosLeftOut(id, await photos);
-    await queuePhotoModelSafe(id, await photos); // a failed read still has its photos: the model names them
+    await queuePhotoModelSafe(id, await photos); // a failed read still has its photos: the model names them once a car model is known (an earlier read); else after Read again
     return { ok: false, missing: [], claimed: true };
   }
 }

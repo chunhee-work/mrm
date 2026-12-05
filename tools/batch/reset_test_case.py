@@ -44,7 +44,7 @@ def main() -> int:
     keep = ("cat_", "headstart_")
     s2 = [f for f in glob.glob(os.path.join(H, "s2", f"*{plate}*")) if not os.path.basename(f).startswith(keep)]
     for f in [os.path.join(batch, f"{k}_{plate}.txt") for k in ("plan_made", "plan_done", "plan_applied", "plan_unloaded")] + \
-            [os.path.join(batch, f"final_plan_{plate}.json")] + s2:
+            [os.path.join(batch, f"final_plan_{plate}.json"), os.path.join(batch, f"manual_prices_{plate}.json")] + s2:
         if os.path.isfile(f):
             os.remove(f)
             gone.append(os.path.basename(f))
@@ -61,7 +61,8 @@ def main() -> int:
     if not isinstance(rows, list):
         print("LOGGEDOUT or estimate page unreadable: rows not deleted")
         return 1
-    names = sorted({r[0] for r in rows if r and r[0]})
+    # the FULL row text (rows.mjs field 4): delrow.mjs matches whole names, and field 0 is cut at 45 characters
+    names = sorted({(r[4] if len(r) > 4 and r[4] else r[0]) for r in rows if r and r[0]})
     if names:
         print(run("delrow.mjs", cid, ext, "session_base.txt", "|".join(names)).strip()[-400:])
     sel = _json_line(run("selstate.mjs", cid, ext, "session_base.txt"))
