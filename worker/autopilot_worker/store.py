@@ -11,7 +11,7 @@ from .case_lines import event_rows
 SCRIPT_ROWS = 20  # rows a Mac script run may add to the case timeline
 from .db import make_db
 from .gate import worker_gate
-from .jobs import CLAIM_SQL, CLAIM_SQL_NO_WORKSHOPS, GIVE_BACK_SQL, RECLAIM_SQL, TOUCH_SQL, claim_params
+from .jobs import CLAIM_SQL, SAME_CAR, CLAIM_SQL_NO_WORKSHOPS, GIVE_BACK_SQL, RECLAIM_SQL, TOUCH_SQL, claim_params
 from .login_page import backoff_seconds
 from .pipeline import Outcome
 
@@ -356,7 +356,8 @@ class PgRepo:
             " OR (j.state = 'queued' AND ("
             "  (j.step = 'phase_a' AND c.status IN ('phase_a', 'waiting_user') " + ws_gate + " " + _one_line(PHOTO_WAIT) + ")"
             "  OR (j.step = 'phase_b' AND c.status IN ('waiting_user', 'phase_b') AND c.photos_done_at IS NOT NULL)" + checks +
-            " ) AND EXISTS (SELECT 1 FROM merimen_credentials mc WHERE mc.org_id = c.org_id AND mc.verify_state = 'ok' AND NOT mc.blocked)"
+            " ) AND NOT " + _one_line(SAME_CAR) +  # the same car in another org waits for the earlier case: no Chrome for it
+            " AND EXISTS (SELECT 1 FROM merimen_credentials mc WHERE mc.org_id = c.org_id AND mc.verify_state = 'ok' AND NOT mc.blocked)"
             " AND EXISTS (SELECT 1 FROM ext_org_settings g WHERE g.org_id = c.org_id AND g.enabled"
             " AND btrim(coalesce(g.consent_reference, '')) <> '')"
             " AND EXISTS (SELECT 1 FROM ext_consents k WHERE k.org_id = c.org_id)"

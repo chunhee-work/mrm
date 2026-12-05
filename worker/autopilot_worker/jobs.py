@@ -3,6 +3,14 @@ returns it, so two workers (or two HTTP requests) cannot take the same job and n
 
 from __future__ import annotations
 
+# the same car in another org: an earlier unfinished case of another org with the same plate (letters and digits only, any case).
+# Used by the claim and by the auto-Chrome work query (store.chrome_work), so a waiting case neither runs nor holds a Chrome
+SAME_CAR = """EXISTS (
+        SELECT 1 FROM cases cq
+        WHERE cq.org_id <> c.org_id AND cq.deleted_at IS NULL AND cq.status NOT IN ('done', 'failed')
+          AND regexp_replace(upper(cq.plate), '[^A-Z0-9]', '', 'g') = regexp_replace(upper(c.plate), '[^A-Z0-9]', '', 'g')
+          AND (cq.created_at, cq.id) < (c.created_at, c.id))"""
+
 _CLAIM_TEMPLATE = """
 UPDATE jobs SET state = 'running', locked_by = %(worker)s, locked_at = now(), attempts = attempts + 1
 WHERE state = 'queued' AND id = (
@@ -23,6 +31,10 @@ WHERE j.state = 'queued'
     OR (
       -- an org whose Merimen work this process holds back (a logout found in a job, a re-login on its way): no new Merimen step
       NOT (c.org_id = ANY(string_to_array(%(skip_orgs)s, ',')))
+      -- the same car in another org (plan #254, owner 2026-12-05 "same plate running twice: the second waits for the first"): the
+      -- batch scripts keep some files by plate only (photoplan.json, s2/*_<PLATE>.json), so a Merimen step of a case waits while
+      -- an earlier unfinished case of another org has the same plate (letters and digits only, any case)
+      AND NOT {same_car}
       -- one Chrome holds ONE Merimen login (one_chrome = WORKER_SLOTS > 1, this worker's own Chrome). When several orgs with a saved login share a Chrome port, only the org whose first case
       -- came first uses it, the others' Merimen steps wait until they have their own Chrome profile (WORKER_ACCOUNTS +
       -- WORKER_ORG_ACCOUNTS), so a case is never written into another user's Merimen account
@@ -159,10 +171,10 @@ AND (
 )
 """
 
-CLAIM_SQL = _CLAIM_TEMPLATE.replace("{ws_gate}", "\n      ".join(WS_GATE.strip().splitlines()) + "\n")
+CLAIM_SQL = _CLAIM_TEMPLATE.replace("{same_car}", SAME_CAR).replace("{ws_gate}", "\n      ".join(WS_GATE.strip().splitlines()) + "\n")
 # Before migration 0019 (or 0014) the gate's table or column is not there: the whole statement would fail and stop every job,
 # not only Phase A. Without those there is nothing to confirm either, so the store falls back to the claim without the gate.
-CLAIM_SQL_NO_WORKSHOPS = _CLAIM_TEMPLATE.replace("{ws_gate}", "")
+CLAIM_SQL_NO_WORKSHOPS = _CLAIM_TEMPLATE.replace("{same_car}", SAME_CAR).replace("{ws_gate}", "")
 
 
 # Another org with a verified Merimen login (or a Merimen step running) shares this org's Chrome port and has a Merimen step running (or, when neither or both

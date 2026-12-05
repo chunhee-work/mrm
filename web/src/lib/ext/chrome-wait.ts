@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 
 /**
@@ -22,6 +22,17 @@ export async function chromeWaitIds(orgId: string, caseIds: string[]): Promise<M
   const out = new Map<string, ChromeWait>();
   if (!caseIds.length) return out;
   try {
+    // the same car in another org: its Merimen steps wait for the earlier case (same rule as the worker's claim, plan #254). Said
+    // as "the computer is busy with other accounts", which names nobody and no other org
+    const plates = await db.selectDistinct({ caseId: schema.jobs.caseId }).from(schema.jobs)
+      .innerJoin(schema.cases, eq(schema.cases.id, schema.jobs.caseId))
+      .where(and(inArray(schema.jobs.caseId, caseIds), eq(schema.cases.orgId, orgId), eq(schema.jobs.state, "queued"),
+        inArray(schema.jobs.step, ["phase_a", "checks", "phase_b"]), isNull(schema.cases.deletedAt),
+        sql`EXISTS (SELECT 1 FROM cases cq WHERE cq.org_id <> ${schema.cases.orgId} AND cq.deleted_at IS NULL
+          AND cq.status NOT IN ('done', 'failed')
+          AND regexp_replace(upper(cq.plate), '[^A-Z0-9]', '', 'g') = regexp_replace(upper(${schema.cases.plate}), '[^A-Z0-9]', '', 'g')
+          AND (cq.created_at, cq.id) < (${schema.cases.createdAt}, ${schema.cases.id}))`));
+    for (const r of plates) out.set(r.caseId, "full");
     const [s] = await db.select({ status: schema.workerSessions.status, detail: schema.workerSessions.detail, lastSeenAt: schema.workerSessions.lastSeenAt })
       .from(schema.workerSessions).where(eq(schema.workerSessions.orgId, orgId)).limit(1);
     const why = chromeWaitOf(s);

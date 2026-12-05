@@ -2423,3 +2423,48 @@ def test_auto_chrome_queries_on_a_real_schema():
     assert sorted(row[0] for row in r[1]) == ["o1", "o2", "o3", "o4", "o5", "o6", "o8", "o9"]
     assert sorted(row[0] for row in r[2]) == ["o1", "o2", "o3", "o4", "o5", "o6", "o7"] and all(float(row[1]) > 0 for row in r[2])
     assert [row[0] for row in r[3]] == ["o1"]  # o2 sits on its own auto port
+
+
+@needs_pg
+def test_the_same_car_in_another_org_waits_for_the_earlier_case():
+    """Plan #254 r17 (owner 2026-12-05: same plate twice, the second waits): the batch scripts keep some files by plate only, so a
+    Merimen step of a case waits while another org's earlier unfinished case has the same plate (spelling ignored). Controls: once
+    that case is done it goes; the earlier case itself is never held back; the same org is not affected by this rule."""
+    from autopilot_worker.chrome_ports import key_for
+    from autopilot_worker.db import to_numbered
+    from autopilot_worker.jobs import CLAIM_SQL, claim_params, port_map
+
+    pm = port_map({"main": 9322, key_for("o1"): 51000, key_for("o2"): 51001}, {"o1": key_for("o1"), "o2": key_for("o2")}, auto=True)
+    sql, args = to_numbered(CLAIM_SQL, claim_params(True, 3, "w", one_chrome=True, ports=pm))
+    claim = {"sql": sql, "params": args}
+    base = ORGS_CASES + READY + sessions(51000, 51001) + [
+        "UPDATE cases SET plate = 'abc 123' WHERE id = 'c1'",  # o1's earlier case, still open
+        "UPDATE cases SET plate = 'ABC-123' WHERE id = 'c3'",  # o2's later case: the same car
+        "INSERT INTO jobs (case_id, step, state) VALUES ('c3', 'phase_a', 'queued')",
+    ]
+    waits = run([claim], seed=base)
+    done = run([claim], seed=base + ["UPDATE cases SET status = 'done' WHERE id = 'c1'"])
+    earlier = run([claim], seed=ORGS_CASES + READY + sessions(51000, 51001) + [
+        "UPDATE cases SET plate = 'ABC123' WHERE id IN ('c1', 'c3')",
+        "INSERT INTO jobs (case_id, step, state) VALUES ('c1', 'phase_a', 'queued')"])
+    same_org = run([claim], seed=ORGS_CASES + READY + sessions(51000, 51001) + [
+        "UPDATE cases SET plate = 'ABC123' WHERE id IN ('c1', 'c2')",
+        "INSERT INTO jobs (case_id, step, state) VALUES ('c2', 'phase_a', 'queued')"])
+    assert waits == [[]]
+    assert done[0] and done[0][0][0] is not None
+    # the waiting case is no work for the auto Chromes either, so it holds no Chrome slot while it waits
+    from autopilot_worker.store import PgRepo
+
+    got = []
+
+    class Db:
+        def execute(self, sql, params=()):
+            got.append(dict(zip(("sql", "params"), to_numbered(sql, params))))
+            return []
+
+    PgRepo("", db=Db()).chrome_work()
+    work = run(got, seed=base)[0]
+    work_done = run(got, seed=base + ["UPDATE cases SET status = 'done' WHERE id = 'c1'"])[0]
+    assert "o2" not in {r[0] for r in work} and "o2" in {r[0] for r in work_done}
+    assert earlier[0] and earlier[0][0][0] is not None
+    assert same_org[0] and same_org[0][0][0] is not None
