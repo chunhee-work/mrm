@@ -682,6 +682,7 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
         elif t - t0 >= CLOSE_WAIT + KILL_AFTER:  # Browser.close and SIGTERM did not end it
             _note(f"chrome {key} did not close: killed")
             _signal(kill, pid, signal.SIGKILL)
+            STATE.killed[profile_for(st, key)] = pid  # a survivor is stopped again later, never a second failed start
             STATE.closing.pop(key, None)
             STATE.last_busy.pop(key, None)  # a process that survives the kill starts a new idle time, never a close every tick
             for prof in [p for p in STATE.proof if os.path.basename(p) == key]:

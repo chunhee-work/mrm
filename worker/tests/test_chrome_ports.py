@@ -902,3 +902,31 @@ def test_someone_waits_ignores_orgs_that_cannot_use_a_freed_chrome(tmp_path, mon
     cp.STATE.retry_at[cp.key_for("waiter")] = 10_000.0  # the waiter's own start failed: it waits out its backoff
     _tick(cfg, repo, host, cp.WAIT_IDLE + 1, close=lambda *a: closed.append(a))
     assert closed == []
+    cp.STATE.retry_at.clear()  # backoff over, but a live script of the waiter's own key holds its start
+    run_dir = tmp_path / "run2"
+    run_dir.mkdir()
+    (run_dir / "4242").write_text(f"{cp.key_for('waiter')} 4242")
+    _tick(cfg, repo, host, cp.WAIT_IDLE + 2, close=lambda *a: closed.append(a), run_dir=str(run_dir), alive=lambda _p: True,
+          cmdline=lambda _p: "python3 tools/batch/phase_a.py")
+    assert closed == []
+    _tick(cfg, repo, host, cp.WAIT_IDLE + 3, close=lambda *a: closed.append(a))  # control: a waiter that can use it
+    assert len(closed) == 1
+
+
+def test_a_sigkill_survivor_is_not_a_second_failed_start(tmp_path):
+    host, cfg = Host(), _cfg(tmp_path)
+    repo = Repo(work={"o": "t"})
+    _tick(cfg, repo, host, 0.0, launch=lambda argv: host.launch(argv, answer=False))
+    prof = cp.profile_for(cfg.state_dir, cp.key_for("o"))
+    host.start(prof, write=False)
+    kills = []
+    k = lambda *a: kills.append(a)  # noqa: E731
+    t = cp.LAUNCH_LIMIT + 1
+    _tick(cfg, repo, host, t, kill=k)
+    assert cp.STATE.fails[cp.key_for("o")] == 1
+    t += cp.KILL_AFTER
+    _tick(cfg, repo, host, t, kill=k)
+    assert kills[-1][1] == cp.signal.SIGKILL
+    for dt in (1, cp.LAUNCH_LIMIT + 2):  # it survives: stopped again, but counted once
+        _tick(cfg, repo, host, t + dt, kill=k)
+    assert kills[-1][1] == cp.signal.SIGTERM and cp.STATE.fails[cp.key_for("o")] == 1
