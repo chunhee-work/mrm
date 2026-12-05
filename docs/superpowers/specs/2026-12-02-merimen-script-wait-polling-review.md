@@ -357,3 +357,16 @@ Reviewers: egm-design (2 Majors, 1 Nit) and egm-codebase-details (3 Majors, 2 Ni
 | "Not confirmed" sentences say "press 完成 again", which queues nothing | Major / Nit | FIX (code + tests + doc) | "press Try again" (retryStopped re-queues the same Phase B job); hand pattern and test rows |
 | Door Rear note points at the wrong log; condition cannot fire | Nit | FIX (doc) | `<batch>/logs/*_B_apply_plan.py.log`, count entries vs step 8 |
 | Two round ranges for #251 | Nit | FIX (doc) | Rounds 6–31 in both places |
+
+## Round 32
+Reviewers: egm-design (1 Major, 3 Nits) and egm-codebase-details (3 Majors, 4 Nits), both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Steps 8 / 10 read a log the purge deletes; finish.py truncates delrow's list | Major (x2) | FIX (doc) | Count Door Rear rows, any qty, in state/rows_<P>_now.json (not purged), recorded at step 8 |
+| Risks still say "pressing 完成 again recovers" | Major / Nit | FIX (doc) | Try again; also "next 完成" wording at two places |
+| Stopped-case re-open misses `done` checks jobs | Major | FIX (doc) | Same state set as CHECKS_QUEUED; else the UPDATE first |
+| gonext.mjs comment says 完成 again | Nit | FIX (comment) | Try again |
+| Try again limit | Nit | FIX (doc) | 4 per case per hour |
+| Failure definition includes "CP not in catalogue" | Nit | FIX (doc) | Excluded |
+| Older sentences say "完成 again" | Nit | FIX (doc) | Step 11: press Try again (or 取消完成 then 完成) |
