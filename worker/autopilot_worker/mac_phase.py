@@ -186,7 +186,9 @@ def _account(driver, case: dict) -> str | None:
 
 def _chrome_gone(driver, case: dict, port_at_start: int | None, run, phase: str, common: dict):
     """Plan #254: a run that did not finish cleanly while the org's own Chrome went away or was started again on another port (an
-    auto Chrome after a crash) is put back without counting a failure, as after a logout. None = not such a run (a normal failure)."""
+    auto Chrome after a crash) is put back, not left as a stop for a person. It uses one of the job's tries (review r2): a run that
+    keeps losing its Chrome ends after REQUEUE_MAX_ATTEMPTS like any other retry, never in an endless loop. It is not counted as a
+    logout. None = not such a run (a normal failure)."""
     from .pipeline import Outcome
 
     from . import chrome_ports

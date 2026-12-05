@@ -359,7 +359,9 @@ class PgRepo:
             " ) AND EXISTS (SELECT 1 FROM merimen_credentials mc WHERE mc.org_id = c.org_id AND mc.verify_state = 'ok' AND NOT mc.blocked)"
             " AND EXISTS (SELECT 1 FROM ext_org_settings g WHERE g.org_id = c.org_id AND g.enabled"
             " AND btrim(coalesce(g.consent_reference, '')) <> '')"
-            " AND EXISTS (SELECT 1 FROM ext_consents k WHERE k.org_id = c.org_id)))"
+            " AND EXISTS (SELECT 1 FROM ext_consents k WHERE k.org_id = c.org_id)"
+            # a stopped session is never claimed (the claim wants it connected): its queued jobs hold no Chrome
+            " AND NOT EXISTS (SELECT 1 FROM worker_sessions s WHERE s.org_id = c.org_id AND s.status = 'stopped')))"
             # a saved login waiting for its first check needs the org's Chrome too (verify_once types it there)
             " UNION ALL SELECT org_id, updated_at FROM merimen_credentials WHERE verify_state IN ('queued', 'checking') AND NOT blocked"
             ") w GROUP BY org_id"

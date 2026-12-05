@@ -2383,9 +2383,11 @@ def test_auto_chrome_queries_on_a_real_schema():
         "INSERT INTO ext_consents (org_id, user_id, wording_version) VALUES ('o6', 'u1', 'v1')",
         # o7: only a running Phase B (its login since blocked): a running step always keeps its Chrome
         "INSERT INTO jobs (case_id, step, state, locked_by, locked_at) VALUES ('c8','phase_b','running','w',now())",
+        # o3 stops its session: its queued Phase B is never claimed, so it holds no Chrome
+        "INSERT INTO worker_sessions (org_id, account_key, port, status, wanted) VALUES ('o3','default',NULL,'stopped','none')",
     ]
     r = run(got, seed=seed)
-    assert sorted(row[0] for row in r[0]) == ["o1", "o3", "o4", "o7"]  # o4: its saved login waits for the first check
+    assert sorted(row[0] for row in r[0]) == ["o1", "o4", "o7"]  # o4: its saved login waits for the first check; o3 stopped
     assert sorted(row[0] for row in r[1]) == ["o1", "o2", "o3", "o4", "o5", "o6"]
     assert sorted(row[0] for row in r[2]) == ["o1", "o2", "o3", "o4", "o5", "o6", "o7"] and all(float(row[1]) > 0 for row in r[2])
     assert [row[0] for row in r[3]] == ["o1"]  # o2 sits on its own auto port
