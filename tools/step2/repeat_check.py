@@ -3,6 +3,7 @@
 
   python3 tools/step2/repeat_check.py <batch> <PLATE> [--runs 2] [--manual-prices on|off] [--hinge on|off] [--labour-table on|off]
   python3 tools/step2/repeat_check.py <batch> <PLATE> --plans planA.json planB.json ...     # compare plans already written
+  With --labour-table on it also compares the labour table (plan #246 B3): run 1's CP in every run must give the same labour.
 
 It runs the Step 2 planner in TEST mode (writes final_plan_<P>_rc<n>.json, never applied, never Merimen), then applies the code rules
 OFFLINE from the case's last real run: ~/mrm-bot/s2/cat_<P>.json, ~/mrm-bot/state/rows_<P>_now.json (full names + prices, written by
@@ -25,6 +26,7 @@ sys.path.insert(0, HERE)
 import hinge_cmt  # noqa: E402
 import manual_prices  # noqa: E402
 import side_guard  # noqa: E402
+import labour_table  # noqa: E402
 
 H = os.path.expanduser(os.environ.get("MRM_BOT", "~/mrm-bot"))
 
@@ -118,7 +120,29 @@ def main(argv=None):
                    manual_on=a.manual_prices == "on", hinge_on=a.hinge == "on") for p in plans]
     for i, r in enumerate(res, 1):
         print(f"run {i}: " + ", ".join(f"{k} {'/'.join(v)}" for k, v in sorted(r["prices"].items())))
-    return compare(res)
+    bad = compare(res)
+    if a.labour_table == "on":
+        bad = max(bad, labour_compare(plans, cat))
+    return bad
+
+
+def labour_compare(plans, cat, out=print):
+    """Plan #246 B3: the table on run 1's CP for every run must be identical (exit 1 otherwise); the table on each run's own CP
+    and the runs' labour_extra / labour_drop are printed as notes (a different CP is the planner's, not the table's)."""
+    def lab(P):
+        Q = {"CP": list(P.get("CP") or []), "N": [], "R": [], "labour_extra": P.get("labour_extra") or [],
+             "labour_drop": P.get("labour_drop") or []}
+        labour_table.plan_labour(Q, cat, plate="repeat-check", out=lambda l: None)
+        return Q["N"], Q["R"]
+    first = [lab({"CP": plans[0].get("CP")}) for _ in plans]
+    bad = 1 if any(x != first[0] for x in first) else 0
+    out("DIFF table labour on run 1's CP" if bad else "SAME table labour on run 1's CP in every run")
+    own = [lab(P) for P in plans]
+    for i, x in enumerate(own[1:], 2):
+        if x != own[0]:
+            out(f"note: labour with run {i}'s own CP / extras / drops differs: N {sorted(set(x[0]) ^ set(own[0][0]))}, "
+                f"R {sorted(set(x[1]) ^ set(own[0][1]))}")
+    return bad
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import side_guard
 import manual_prices
 import hinge_cmt
+import labour_table
 B=os.environ.get("BATCH_DIR", os.path.dirname(os.path.abspath(__file__))); H=os.path.expanduser('~/mrm-bot')
 ids={l.split()[0]:l.split()[1:] for l in open(B+'/ids.txt') if l.strip()}
 # write every case of this batch into extmap ONCE, merged with the file (batch 7: two apply runs each wrote their own copy
@@ -76,6 +77,8 @@ def one(p):
     # the rest is taken out here, before anything is ticked, and printed. Then one side-less bumper sensor row = qty 2 + comment.
     try: C=json.load(open(f'{H}/s2/cat_{p}.json'))
     except (OSError,ValueError): C={}
+    if labour_table.on():   # plan #246 B: labour N/R from the rules table (playbook 07) + the agent's photo-backed extras / drops
+        for n in labour_table.plan_labour(P,C,plate=p,out=lambda l: print(l,flush=True)): print(f"NOTE {p} {n}",flush=True)
     for k,l,why in side_guard.guard(P,C,side_guard.names_for(B,p,H)): print(p,'SIDE GUARD removed',k,l,'-',why,flush=True)
     for l in side_guard.sensor_pairs(P,C): print(p,'sensor',l,'qty 2 +',P['cmt'][l],flush=True)
     json.dump({'CP':P['CP'],'N':P['N'],'R':P['R'],'CM':P.get('CM',[])},open(f'{H}/s2/apply_{p}.json','w'))   # parts + labour + misc in ONE save
