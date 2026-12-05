@@ -144,7 +144,7 @@ def _odo_by_claude(case: dict, fetch, *, runner=None) -> str:
 
         r = agent.run(ask, tools="Read", add_dirs=(d,), cwd=d, timeout=180, runner=runner)
         if r.cost_usd is not None:
-            _odo_cost[str(case.get("id") or "")] = "Odometer photo read by Claude" + agent.cost_note(r)
+            _odo_cost[str(case.get("id") or "")] = "Odometer photo read a second time" + agent.cost_note(r)  # no "Claude" on the case page (owner 2026-12-01)
         if r.code in (124, 127):
             return ""
     lines = r.text.strip().splitlines()
