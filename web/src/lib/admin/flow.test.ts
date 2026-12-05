@@ -60,3 +60,16 @@ test("pickWorker: newest wins; among live ones the one with host numbers; nothin
   assert.equal(pickWorker([{ id: "a", ago: 2, host: null }, { id: "b", ago: 30, host: { cpu: 1 } }])?.id, "b");
   assert.equal(pickWorker([{ id: "a", ago: 2, host: null }, { id: "b", ago: 300, host: { cpu: 1 } }])?.id, "a");
 });
+
+test("the API answers 404 and reads nothing without the admin session; with it: the data, never cached, test accounts only when asked", async () => {
+  const { flowReply } = await import("./flow-route");
+  const { demoFlow } = await import("./flow-place");
+  const asked: boolean[] = [];
+  const load = async (internal: boolean) => { asked.push(internal); return demoFlow(3); };
+  const no = await flowReply(new URL("https://x/api/admin/flow?internal=1"), async () => false, load);
+  assert.equal(no.status, 404); assert.equal(await no.text(), ""); assert.deepEqual(asked, []);
+  const yes = await flowReply(new URL("https://x/api/admin/flow"), async () => true, load);
+  assert.equal(yes.status, 200); assert.equal(yes.headers.get("cache-control"), "no-store"); assert.equal((await yes.json()).cases.length, 8);
+  await flowReply(new URL("https://x/api/admin/flow?internal=1"), async () => true, load);
+  assert.deepEqual(asked, [false, true]);
+});
