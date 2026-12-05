@@ -74,7 +74,8 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
 - **Helper** (`tools/mrm-bot/waitready.mjs`): `pollUntil(page, check, {timeout, interval 150, settle 300, arg})` (the condition
   must still hold `settle` ms later, or at the ceiling if that comes first), `pollUntilNavigated(page, prevUrl)` (URL changed and the document loaded; exported but not used yet: gonext and tickall
   write their own URL-change conditions) and
-  `clickOks(page, {max, gap})`, which replaces the OK loop after a Save: it clicks a visible OK, waits for it to close, then waits
+  `PRESS_AS` (the in-page press of the first visible unpressed Apply & Submit, marked `data-mrm-pressed`; used by
+  gonext and tickall), `clickOks(page, {max, gap})`, which replaces the OK loop after a Save: it clicks a visible OK, waits for it to close, then waits
   up to `gap` (the old fixed wait) for a next dialog, and clicks an OK that is still showing again.
 - **Kept fixed waits** (RC evidence, 2026-12-02): every load of `dsp_details` before fields are read, typed or saved
   (estfill 4000 / 3500 ms, addparts 4500 ms, disclabourpar 3800 / 2800 ms): the fields exist before the page's own script has
@@ -163,7 +164,10 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
 - **Goal change (OK loops)**: lines 18-20 said to keep the OK loops as they were; `clickOks` replaced them after each Save in estfill, addparts and disclabourpar after a second OK was missed
   (tickall's OK loop and addparts' per-row OK loop stay as they were)
   (#250). The first OK appears only once Merimen answered the Save; the reload's VERIFY line shows what was kept.
-- **Risks**: a Thatcham dialog drawn after tickall's second scan is caught only by the read-back (if that kind had no ticks
+- **Risks**: tickall's Save may reload the page while one of its unguarded checks runs ("Execution context was
+  destroyed"): a `tickall.mjs failed` STOP and a re-apply (fail-safe, but it spends the one re-apply); gonext's end-page check
+  is a deny list (dsp_selection, `act_`, no fuseaction) because no RC log records the names of Merimen's error and login
+  pages, and a logout is caught by the next script's `safe()`; a Thatcham dialog drawn after tickall's second scan is caught only by the read-back (if that kind had no ticks
   before) or not at all; a very slow Merimen save over 30 s gives a STOP (pressing 完成 again recovers; twice → by hand); an Apply & Submit answered by an
   `act_` page that redirects by script can make the next check throw, which is a "gonext.mjs failed" STOP and a re-apply
   (fail-safe); a save that hides
@@ -193,7 +197,8 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
 - **Test plan**:
   - `node --test tools/mrm-bot/waitready.test.mjs` (in CI): pollUntil settle and timeout, clickOks with one OK (waits `gap`)
     and two OKs, navWatch / navSettled with no navigation, a navigation that ends and loads a new document, one that never ends, one
-    that ends on the old document, a failed one, a redirect, and requests that are not the main frame's navigation. These test
+    that ends on the old document, a failed one, a redirect, and requests that are not the main frame's navigation; and `PRESS_AS` run from its source text alone in a separate
+  context (as page.evaluate sends it) on a fake page. These test
     the helpers only; gonext's and tickall's own conditions (the `data-mrm-old` / `data-mrm-pressed` marks, the done check, the
     press count) run only against Merimen, on the sandbox run.
   - `worker/tests/test_mac_run.py`: every STOP text of gonext.mjs, tickall.mjs and apply_plan.py gives the "press 完成 again"

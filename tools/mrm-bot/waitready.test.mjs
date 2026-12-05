@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { pollUntil, clickOks, navWatch, navSettled } from './waitready.mjs';
+import { pollUntil, clickOks, navWatch, navSettled, PRESS_AS } from './waitready.mjs';
+import vm from 'node:vm';
 
 const fakePage = (state = {}) => {
   const p = new EventEmitter();
@@ -109,4 +110,19 @@ test('navSettled: a redirect (first request ends, second starts) waits for the n
   const t0 = Date.now();
   assert.equal(await navSettled(page, w, { grace: 50, timeout: 2000, interval: 20 }), true);
   assert.ok(Date.now() - t0 >= 190, 'did not settle on the old page');
+});
+
+// review round 18: the in-page press runs from its source text alone (as page.evaluate sends it), on a fake page
+const btn = (txt, shown = true) => { const a = {}; return { value: txt, offsetParent: shown ? {} : null, clicks: 0,
+  click() { this.clicks++; }, setAttribute(k, v) { a[k] = v; }, hasAttribute: (k) => k in a, attr: a }; };
+const inPage = (els, n) => vm.runInNewContext(`(${PRESS_AS.toString()})(${n})`, { document: { querySelectorAll: () => els } });
+
+test('PRESS_AS: presses and marks the first visible unpressed Apply & Submit, using only its argument', () => {
+  const hidden = btn('Apply & Submit', false), first = btn('Apply & Submit'), second = btn('Apply & Submit');
+  const els = [btn('Save'), hidden, first, second];
+  assert.equal(inPage(els, 0), 1);
+  assert.equal(first.clicks, 1); assert.equal(first.attr['data-mrm-pressed'], '0'); assert.equal(hidden.clicks, 0);
+  assert.equal(inPage(els, 1), 1);
+  assert.equal(second.clicks, 1); assert.equal(second.attr['data-mrm-pressed'], '1');
+  assert.equal(inPage(els, 2), 0, 'nothing left to press');
 });

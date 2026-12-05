@@ -1,5 +1,5 @@
 import { chromium } from 'playwright-core'; import { readFileSync } from 'fs';
-import { pollUntil, navWatch, navSettled } from './waitready.mjs';
+import { pollUntil, navWatch, navSettled, PRESS_AS } from './waitready.mjs';
 // Select Parts -> Next ("Save & Edit Estimates", a save) -> every Thatcham "Apply & Submit" -> the estimate page.
 // Review 2026-12-05: every way this can fail ends in ONE line starting with "STOP:" (apply_plan.py then writes nothing more on
 // the plate and leaves it out of finish.py; the worker asks for 完成 again, which applies the plan again). On success the last
@@ -38,7 +38,7 @@ try{
     // loaded. Another Apply & Submit (the next Thatcham dialog, drawn at once or in its place) is the next turn of this loop, never
     // a reason to wait (review round 7, 2026-12-05)
     const w=await navWatch(page);
-    const a=await page.evaluate((i)=>{const t=[...document.querySelectorAll('input,button,a,td,span')].find(e=>/^Apply & Submit$/.test((e.value||e.textContent||'').trim())&&e.offsetParent!==null&&!e.hasAttribute('data-mrm-pressed'));if(t){t.setAttribute('data-mrm-pressed',String(i));t.click();return 1}return 0},i);
+    const a=await page.evaluate(PRESS_AS,i);
     if(!a){w.off();break;}
     pressed++;console.log('thatcham',pressed);
     const t0=Date.now();

@@ -185,3 +185,12 @@ Reviewers: egm-design (2 Major) and egm-codebase-details (clean, 2 Nits), both r
 | Owner's own runs: Select Parts STOP gave no fix and skipped finish.py silently | Major | FIX (code + doc) | apply_plan prints the fix line under each such STOP when not under the worker |
 | "VERIFY" wording for disclabourpar; late-dialog risk not in Risks | Nit | FIX (doc) | |
 | CP "found" vs CL/CLR/CM "clicked"; pollUntil timeout-only test | Nit | Accepted | The Limit sentence covers the effect; the flicker test runs out its timeout |
+
+## Round 18
+Reviewers: egm-design (clean, 4 Nits) and egm-codebase-details (1 Blocker), both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| tickall's in-page press used the script's `pressed` variable: ReferenceError on every Thatcham dialog (round-17 fix failed) | Blocker | FIX (code + test) | One shared in-page `PRESS_AS(n)` in waitready.mjs for gonext and tickall; test runs it from its source text in a separate context |
+| tickall unguarded evaluates during a Save reload; gonext end-page deny list | Nit | FIX (doc, Risks) | |
+| Doc hard to read cold; speed figures' source | Nit | Accepted | The "Flow of one case" bullet is the short read; the figures are the owner's thread notes |

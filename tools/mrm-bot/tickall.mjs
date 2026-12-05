@@ -1,5 +1,5 @@
 import { chromium } from 'playwright-core'; import { readFileSync } from 'fs';
-import { pollUntil, navWatch, navSettled } from './waitready.mjs';
+import { pollUntil, navWatch, navSettled, PRESS_AS } from './waitready.mjs';
 const [,,CID,EXT,SESSF,TF]=process.argv;const SESS=readFileSync(SESSF,'utf8').trim();const T=JSON.parse(readFileSync(TF,'utf8'));
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));let page=null;
 // review round 10: every failure after connecting ends in ONE "STOP:" line (apply_plan.py stops the plate), else the last line is "at ..."
@@ -22,7 +22,7 @@ let pressed=0;
 // presses every unpressed Apply & Submit showing now (marked, waited like a save); called again after the late window below
 const pressAll=async()=>{
 for(let i=0;i<3;i++){if(pressed>=3)break;const u=page.url();const w=await navWatch(page);
-  const a=await page.evaluate((i)=>{const t=[...document.querySelectorAll('input,button,a,td,span')].find(e=>/^Apply & Submit$/.test((e.value||e.textContent||'').trim())&&e.offsetParent!==null&&!e.hasAttribute('data-mrm-pressed'));if(t){t.setAttribute('data-mrm-pressed',String(pressed));t.click();return 1}return 0},pressed);
+  const a=await page.evaluate(PRESS_AS,pressed);
   console.log('thatcham',a);if(!a){w.off();break;}pressed++;const t0=Date.now();
   const done=await pollUntil(page,(x)=>{if(document.readyState!=='complete')return false;if(location.href!==x.u)return true;const el=document.querySelector(`[data-mrm-pressed="${x.i}"]`);return !el||el.offsetParent===null;},{timeout:30000,settle:300,arg:{u,i:pressed-1}});
   let fin=done;

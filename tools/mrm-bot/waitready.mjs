@@ -79,3 +79,12 @@ export async function navSettled(page, w, { grace = 2000, timeout = 30000, inter
   w.off();
   return ok && !(w.failed && w.ended);
 }
+
+// Runs IN the page (page.evaluate(PRESS_AS, n)): presses the first visible Apply & Submit not pressed yet and marks it
+// data-mrm-pressed=n. Returns 1 when one was pressed, else 0. Shared by gonext.mjs and tickall.mjs and tested on a fake page
+// (review round 18: a page function must use only its argument, never a variable of the script).
+export const PRESS_AS = (n) => {
+  const t = [...document.querySelectorAll('input,button,a,td,span')].find((e) => /^Apply & Submit$/.test((e.value || e.textContent || '').trim()) && e.offsetParent !== null && !e.hasAttribute('data-mrm-pressed'));
+  if (t) { t.setAttribute('data-mrm-pressed', String(n)); t.click(); return 1; }
+  return 0;
+};
