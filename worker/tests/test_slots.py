@@ -2494,6 +2494,16 @@ def test_the_same_car_in_another_org_waits_for_the_earlier_case():
              "UPDATE cases SET status = 'pending_doc' WHERE id = 'c1'",
              "INSERT INTO jobs (case_id, step, state) VALUES ('c3', 'phase_a', 'queued')"]
     assert claimed(nodoc)[0] == ["c3"]
+    # a case read again (a new intake) with no Merimen case starts afresh: its Phase A that stopped for a missing document days ago is
+    # no start, so it does not cut in front of the other org's case that started meanwhile; without the new read it would
+    redo = ["INSERT INTO jobs (case_id, step, state, attempts, created_at) VALUES ('c1', 'intake', 'done', 1, now() - interval '3 days'), "
+            "('c1', 'phase_a', 'failed', 1, now() - interval '3 days' + interval '1 minute'), "
+            "('c3', 'phase_a', 'done', 1, now() - interval '2 days')",
+            "UPDATE cases SET status = 'waiting_user' WHERE id = 'c3'",
+            "INSERT INTO jobs (case_id, step, state) VALUES ('c1', 'phase_a', 'queued')"]
+    reread = ["INSERT INTO jobs (case_id, step, state, attempts, created_at) VALUES ('c1', 'intake', 'done', 1, now() - interval '1 hour')"]
+    assert claimed(redo + reread)[0] == [None]
+    assert claimed(redo)[0] == ["c1"]
     # an earlier case that can never run (its org has no saved login) holds nobody back (rule 4)
     nologin = both + ["DELETE FROM merimen_credentials WHERE org_id = 'o1'"]
     assert claimed(nologin)[0] == ["c3"]
