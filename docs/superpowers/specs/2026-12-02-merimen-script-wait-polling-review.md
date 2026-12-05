@@ -297,3 +297,21 @@ Reviewers: egm-design (clean, 1 Nit) and egm-codebase-details (1 Blocker, 1 Majo
 | Full vs short sha | Nit | FIX (doc) | `rev-parse --short=12` |
 | How to turn test mode off | Nit | FIX (doc) | `MERIMEN_DRYRUN` not on, `MERIMEN_CREATE_ONLY_CASE` unset or the sandbox id |
 | add_missing hand fix leaves out Save | Nit | FIX (code + doc) | "press Save and each Apply & Submit" |
+
+## Round 28
+Reviewers: egm-design (1 Major, 2 Nits) and egm-codebase-details (2 Blockers, 2 Majors, 5 Nits), both ran. **Not clean.**
+
+The gate procedure kept drawing findings piece by piece, so it is now one numbered "Sandbox runbook" (11 steps) that replaces the order in the gate bullet and the sandbox Test plan bullet.
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| "Same commit either way" is false on a "not pulled" job | Blocker | FIX (doc + rules.py docstring) | Same commit only on a pulled job; a "not pulled" job uses what `~/mrm-bot` holds |
+| `plan_notconfirmed` does not outlive the purge | Blocker | FIX (doc) | Runbook step 4 names which marks outlive it |
+| Preparation cannot give a first apply (kept plan, boxes already ticked) | Major | FIX (doc) | Step 4: untick and Save in Merimen, clear estimate items, delete plan_made + final_plan too |
+| Second 完成 / forced re-apply queue nothing on a done case | Major | FIX (doc) | Steps 9-10 re-open first (exact UPDATE, owner OK), name the expected timeline line |
+| Test-mode wording; TEST fix points to the wrong step | Nit | FIX (doc) | `<ID>` is the full cases.id; TEST → step 3 settings |
+| Sub-select fragile | Nit | FIX (doc) | `NOT IN` |
+| Default batch folder | Nit | FIX (doc) | `~/mrm-bot/worker_batches` |
+| Stale "before every job" in rules.py and the worker's stop | Nit | FIX (code) | Docstring; stop names RULES_DIR too |
+| `running` rows requeue only after the lease | Nit | FIX (doc) | Step 5 |
+| Source named as rules.py | Nit | FIX (doc) | `mac_phase._HostLock` for when, `rules.refresh` for what |

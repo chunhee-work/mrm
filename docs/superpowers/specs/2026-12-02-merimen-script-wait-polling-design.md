@@ -161,42 +161,20 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
 - **Sandbox gate**: #244 / #250 are on main; no record here shows whether their sandbox run had a Thatcham dialog. The review's
   changes (rounds 6–26, all of them: scripts, mac_run, mrm.py, add_missing, playbook 07, tests) are in PR #251, so reverting it removes them together. They are not behind an env switch: switched off, the worker would run the old code, which
   presses a slow Apply & Submit twice and passes a crash silently, so the new code is the safer default. The gate is the
-  worker's restart on the Mac mini: its first step is the sandbox run below, before real cases are taken. How the code reaches the worker (`worker/autopilot_worker/rules.py`, review
-  round 23, corrected in round 27 from `mac_phase._HostLock`): before a Phase A / B job, when no other case's script is
-  running on the host or this process has not tried a pull for 2 h (`PULL_DUE`), the worker pulls its rules checkout
-  (RULES_DIR, which must be on main) and runs `FORCE=1 bash tools/mrm-bot/sync.sh install`; otherwise the job keeps the commit
-  already checked out and its line says "Rules: <sha> (not pulled: another case's script was running)". The first job after a
-  worker start always pulls (the last-try time starts at 0), which steps (3) below rely on. Either way its Python (apply_plan.py) and the shared `~/mrm-bot` node scripts always come
-  from the same commit; a sync.sh that fails or skips a script stops the job (`rules_missing`, a `check` stop). The refresh
+  worker's restart on the Mac mini: its first step is the sandbox run below, before real cases are taken. How the code reaches the worker (when to pull: `mac_phase._HostLock`; what a pull does: `rules.refresh`; review rounds
+  23, 27, 28): before a Phase A / B job, when no other case's script is running on the host or this process has not tried a
+  pull for 2 h (`PULL_DUE`), the worker pulls its rules checkout (RULES_DIR, which must be on main) and runs `FORCE=1 bash
+  tools/mrm-bot/sync.sh install`; otherwise the job keeps the commit already checked out and its line says "Rules: <sha> (not
+  pulled: another case's script was running)". The first job after a worker start always pulls (the last-try time starts at
+  0). On a pulled job its Python (apply_plan.py) and the shared `~/mrm-bot` node scripts come from the same commit. On a "not
+  pulled" job `~/mrm-bot` is not checked against the checkout: it holds what the last pull, or the owner's own `sync.sh
+  install`, left (the old-copy check below catches only copies without `PRESS_AS`). On a pull, a sync.sh that fails or skips a script stops the job (`rules_missing`, a `check` stop). The refresh
   only covers `tools/` and `~/mrm-bot`, and only when RULES_DIR is set and the pull works (an unset RULES_DIR or a failed pull
   keeps the old commit and only notes it). #251 reaches production by three paths (review round 24): the rules refresh
   (`tools/`, `~/mrm-bot`); the worker's own code (`worker/autopilot_worker/mac_run.py`: the "not confirmed" handling, the hand
   stop, the old-copy check), loaded once from the worker's install when the process starts; and the website deploy of main
-  (`web/src/lib/case-stop.ts`, the popup kinds). The order is: (1) through the Mac mini thread, stop the worker (or let it
-  finish its running cases) before the merge; (2) merge #251 and confirm the Vercel production deploy of that commit; (3)
-  update the worker's own install (the checkout the Mac mini thread runs the worker from) to main and start it; the install's
-  `git rev-parse --short=12 HEAD` (the `Rules:` line's form) and the sandbox job's `Rules:` sha must be the same commit, the merge commit or a later one (`git
-  merge-base --is-ancestor <merge> HEAD`). Real jobs: before the start, count them with `SELECT count(*) FROM jobs WHERE
-  state IN ('queued','running','paused') AND step IN ('phase_a','phase_b') AND case_id <> (SELECT id FROM cases WHERE
-  merimen_caseid = '21499064')` (a `running` row left by the stop is queued again on restart, a `paused` one after a good
-  login). Prepare the sandbox case first: it must be in `waiting_user` or `phase_b` so its 完成 queues a Phase B (a `done`
-  case takes none: set it back on the website the way a user re-opens a case, or pick another sandbox case), and delete
-  `<WORKER_BATCH_ROOT>/<case id>/plan_done_<P>.txt`, `plan_applied_<P>.txt` and `plan_notconfirmed_<P>.txt` (they outlive the
-  purge, `KEEP_AFTER_DONE`; with them the run takes the done branch and only finish.py runs). If the count is 0, start, then
-  press the sandbox case's 完成. If it is not 0, the operator does not wait for it to drop (nothing takes jobs off while the
-  worker is stopped): start anyway; those jobs run on the new code, taken as the safer default as with the env switch in
-  round 11, and the same holds for Phase A jobs (the step 6 rates check fails safe with Try again) and for the owner's own runs,
-  which share `~/mrm-bot` from the first job's refresh on. The sandbox job must run with live writes on (`test` off: `MERIMEN_DRYRUN` not `on`, and `MERIMEN_CREATE_ONLY_CASE`
-  unset or the sandbox case's id; the timeline shows apply_plan.py ran, not "TEST: the plan is not applied" and not "only the
-  final checks run again" — either one means go back to the preparation above); check that the sandbox case
-  timeline's `Rules: <sha>` line shows the merge commit (or later), with no "RULES_DIR not set" and no "pull failed" note, before
-  the run counts; (4) when that run passes, take real cases. Rollback, when the sandbox run fails any check in the Test plan, in the same order (review round 25): (1)
-  stop the worker before the revert lands (a running #251 worker would read the reverted copies as old copies and stop every
-  case with a wrong fix); (2) merge the revert of #251 on main and confirm the Vercel deploy; (3) update the worker's install to
-  the revert commit (`rev-parse` as above), restart it, and check the next job's `Rules:` line shows the revert with no "not
-  set" / "pull failed" note (its refresh brings `tools/` and `~/mrm-bot` back together); (4) the owner pulls main before the
-  next own run, and until then does not follow an `OLD COPIES:` fix (that would put the reverted scripts back). No hand
-  install or `.bak` copy is needed. The owner's own
+  (`web/src/lib/case-stop.ts`, the popup kinds). The order, and the rollback, are the "Sandbox runbook" below (all of
+  rounds 6–28 are in #251, so a revert removes them together). The owner's own
   runs use the same `~/mrm-bot` (the worker's refresh updates it) with the owner's own checkout: the owner pulls main after the
   merge. Until then the owner's old Python reads the new scripts' output as before (it ignores `STOP:` lines it does not know,
   the old behaviour, no worse). `FORCE=1` replaces any live file in `~/mrm-bot` that differs, as every worker refresh already
@@ -272,14 +250,45 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
     copies in `~/mrm-bot` stop before apply_plan.py runs (round 22). `worker/tests/test_mrm_old_copies.py`: `mrm.old_select_parts_copies`
     names an old copy, its file list equals mac_run's, and apply_plan.py prints `OLD COPIES:` and exits 3 before anything runs.
   - `web/src/lib/case-stop.test.ts`: the "not confirmed" sentence is `hand`, "rates not saved" is `merimen` (Try again).
-  - Sandbox run on the Mac mini (Merimen 21499064), before the worker uses the Apply & Submit changes on real cases. It must
-    show: a plan whose parts bring up a Thatcham dialog (two dialogs in a row if the catalogue has them), `thatcham 1` and
-    `at …` in apply_<P>.log, `at dsp_details` and a `thatcham <n>` line per Apply & Submit press in gonext_<P>.log (apply_plan.py writes
-    gonext's output there), the parts saved on the estimate, and a second 完成 that changes
-    nothing. Then a forced re-apply (delete `plan_done_<P>.txt`, press 完成): no Thatcham item, part row or manual row may be
-    doubled on the estimate. The sandbox plan must tick all four kinds (CP, CL, CLR, CM) and `~/mrm-bot/state/sel_<P>_mine.json` (the read-back) must have CP, CL, CLR
-    and CM all non-empty, with no "did not keep the ticks" line in the worker's case log, to prove each kind reads back as ticked. A slow save and a hidden-on-click dialog cannot be forced there; only the helpers' fake-page tests
-    cover their timing.
+  - Sandbox run: see "Sandbox runbook". A slow save and a hidden-on-click dialog cannot be forced there; only the helpers'
+    fake-page tests cover their timing.
+- **Sandbox runbook** (Merimen 21499064, website case `SELECT id FROM cases WHERE merimen_caseid = '21499064'` = <ID>, its
+  plate <P>, batch folder `<WORKER_BATCH_ROOT>/<ID>/`, `WORKER_BATCH_ROOT` defaulting to `~/mrm-bot/worker_batches`; review
+  rounds 24-28). Every step runs through the Mac mini thread; a production write is done only with the owner's OK.
+  1. Stop the worker (or let it finish its running cases).
+  2. Merge #251 and confirm the Vercel production deploy of that commit.
+  3. Update the worker's install (the checkout the Mac mini thread runs the worker from) to main. Settings: RULES_DIR set,
+     `MERIMEN_DRYRUN` not `on`, `MERIMEN_CREATE_ONLY_CASE` unset or <ID> (else the job runs as TEST).
+  4. Prepare the case for a first apply: in Merimen 21499064 untick every part, labour N/R and misc box on Select Parts and
+     Save, and remove the Thatcham items and manual rows from the estimate; in the batch folder delete `plan_done_<P>.txt`,
+     `plan_applied_<P>.txt`, `plan_made_<P>.txt` and `final_plan_<P>.json` (they outlive the purge, `KEEP_AFTER_DONE`) and
+     `plan_notconfirmed_<P>.txt` if there; re-open the case: `UPDATE cases SET status = 'waiting_user' WHERE id = '<ID>'` (a
+     `done` or `checking` case takes no Phase B, jobs.py).
+  5. Count real jobs: `SELECT count(*) FROM jobs WHERE state IN ('queued','running','paused') AND step IN
+     ('phase_a','phase_b') AND case_id NOT IN (SELECT id FROM cases WHERE merimen_caseid = '21499064')`. A `running` row left
+     by the stop is queued again once its lease runs out (failed after 3 attempts), a `paused` one after a good login. The
+     count only informs: start either way; real jobs run on the new code, taken as the safer default as with the env switch
+     in round 11 (Phase A's step 6 rates check fails safe with Try again; the owner's own runs share `~/mrm-bot` from the
+     first job's refresh on).
+  6. Start the worker and press the case's 完成 on the website. The planner makes a new plan; it must tick all four kinds
+     (CP, CL, CLR, CM) and include a part that brings up a Thatcham dialog (two in a row if the catalogue has them).
+  7. The run counts only if: the install's `git rev-parse --short=12 HEAD` and the job's `Rules: <sha>` are the same commit,
+     the merge commit or a later one (`git merge-base --is-ancestor <merge> HEAD`), with no "RULES_DIR not set" and no "pull
+     failed" note; the timeline shows apply_plan.py ran. "TEST: the plan is not applied" means fix step 3's settings and
+     restart; "only the final checks run again" means step 4 was missed.
+  8. Pass: `thatcham 1` and `at …` in `~/mrm-bot/s2/apply_<P>.log`; `at dsp_details` and a `thatcham <n>` line per Apply &
+     Submit press in `~/mrm-bot/s2/gonext_<P>.log`; `~/mrm-bot/state/sel_<P>_mine.json` has CP, CL, CLR and CM all
+     non-empty, with no "did not keep the ticks" line in the case log; the parts saved on the estimate.
+  9. Second 完成: re-open as in step 4 (status only), press 完成: the timeline says "only the final checks run again" and
+     nothing changes on the estimate.
+  10. Forced re-apply: re-open (status only), delete only `plan_done_<P>.txt` (the same plan is applied again), press 完成:
+     apply_plan.py runs, gonext_<P>.log has a fresh `at` line, and no Thatcham item, part row or manual row is doubled.
+  11. Pass on 8-10: take real cases. Any failure: rollback in the same order: stop the worker first (a running #251 worker
+     would read the reverted copies as old copies and stop every case with a wrong fix); merge the revert of #251 on main and
+     confirm the Vercel deploy; update the worker's install to the revert and restart, and check the next job's `Rules:`
+     line as in step 7 (its refresh brings `tools/` and `~/mrm-bot` back together); the owner pulls main before the next own
+     run and until then does not follow an `OLD COPIES:` fix (that would put the reverted scripts back). No hand install or
+     `.bak` copy is needed.
 - **Flow of one case (Select Parts)**: tickall (tick → Save → each Apply & Submit) → apply_plan: tickall STOP / no `at` →
   STOP → selstate read-back → gonext (Next → each Apply & Submit → final checks) → apply_plan: gonext STOP / no `at` → STOP →
   estimate steps → finish.py. A `<PLATE> STOP:` gives the worker's "not confirmed (<STOP>) … press 完成 again" the first time and
