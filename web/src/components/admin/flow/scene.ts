@@ -10,7 +10,7 @@ import { STATIONS, STATION_LABEL, countStations, lightOf, type FlowCase, type Fl
 import { SCREEN_KINDS, SCREEN_SIZE, drawScreen, type ScreenInfo, type ScreenKind } from "./screens";
 
 /** Where a station's name tag goes on the canvas. side: the tag sits to the right of the machine (tall screens), not above it. */
-export type Anchor = { id: StationId | "worker"; x: number; y: number; side: boolean; left: boolean; off: boolean };
+export type Anchor = { id: StationId | "worker"; x: number; y: number; side: boolean; left: boolean; below?: boolean; off: boolean };
 type Light = ReturnType<typeof lightOf>;
 
 const COL = { run: 0x12a150, wait: 0xf59e0b, stop: 0xe5352b, idle: 0x9aa4b2, done: 0x12a150 } as const;
@@ -248,7 +248,7 @@ export class FlowScene {
       }
     }
     const cv = named(kit.scene, "CvWorker") as THREE.Mesh | null, tag = named(kit.scene, "Tag");
-    this.worker = { group, mixer, speed: 0, led, view: cv ? this.mount(cv, "CvWorker") : null, top: tag ? tag.position.clone() : new THREE.Vector3(0, 1.6, 0), now: { id: null, online: true, seenAgoSec: 0, busy: 0, slots: null, cpu: null, gpu: null, memUsedGb: null, memTotalGb: null, chip: null, cores: null }, doing: null, wires: [] };
+    this.worker = { group, mixer, speed: 0, led, view: cv ? this.mount(cv, "CvWorker") : null, top: tag ? tag.position.clone() : new THREE.Vector3(0, 1.6, 0), now: { id: null, online: true, seenAgoSec: 0, busy: 0, slots: null, cpu: null, gpu: null, memUsedGb: null, memTotalGb: null, diskUsedGb: null, diskTotalGb: null, chip: null, cores: null }, doing: null, wires: [] };
     for (const to of WORKER_RUNS) {
       const mat = new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.6, emissive: 0x2f8fff, emissiveIntensity: 0 });
       const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat); mesh.receiveShadow = true; this.scene.add(mesh);
@@ -398,13 +398,38 @@ export class FlowScene {
       const e = f.k * f.k * (3 - 2 * f.k), zoom = Math.min(half, aspect > 1 ? 2.5 : 2.9 / aspect);
       cx += (v.x - cx) * e; cy += (v.y - cy) * e; half += (zoom - half) * e;
     }
+    // the viewer's own zoom and move (wheel, drag, the + and - buttons) come on top
+    half /= this.user.zoom; cx += this.user.x; cy += this.user.y;
     this.cam.left = cx - half * aspect; this.cam.right = cx + half * aspect; this.cam.top = cy + half; this.cam.bottom = cy - half;
     this.cam.updateProjectionMatrix();
   }
+  private user = { x: 0, y: 0, zoom: 1 };
+  private get aspect() { return this.canvas.clientWidth / Math.max(1, this.canvas.clientHeight); }
+  private moved() { const lim = this.view.half; this.user.x = Math.max(-lim * this.aspect, Math.min(lim * this.aspect, this.user.x)); this.user.y = Math.max(-lim, Math.min(lim, this.user.y)); this.applyView(this.aspect); this.drawn = -1; if (this.still && this.ready) this.frame(0, true); }
+  /** How far the viewer has zoomed in (1 = the whole line). */
+  get zoom() { return this.user.zoom; }
+  /** Zoom by a factor, keeping the point under the pointer (canvas pixels; default: the middle) where it is. */
+  zoomBy(factor: number, px?: number, py?: number) {
+    const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return;
+    const next = Math.max(1, Math.min(8, this.user.zoom * factor)), f = next / this.user.zoom; if (f === 1) return;
+    const cx = (this.cam.left + this.cam.right) / 2, cy = (this.cam.top + this.cam.bottom) / 2;
+    const vx = this.cam.left + ((px ?? w / 2) / w) * (this.cam.right - this.cam.left), vy = this.cam.top - ((py ?? h / 2) / h) * (this.cam.top - this.cam.bottom);
+    this.user.zoom = next; this.user.x += (vx - cx) * (1 - 1 / f); this.user.y += (vy - cy) * (1 - 1 / f);
+    if (next === 1) { this.user.x = 0; this.user.y = 0; }
+    this.moved();
+  }
+  /** Move the picture by a drag of this many canvas pixels. */
+  panBy(dx: number, dy: number) {
+    const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return;
+    this.user.x -= dx * (this.cam.right - this.cam.left) / w; this.user.y += dy * (this.cam.top - this.cam.bottom) / h; this.moved();
+  }
+  /** Back to the whole line. */
+  resetView() { this.user = { x: 0, y: 0, zoom: 1 }; this.moved(); }
   /** Zoom in on one station (null: back to the whole line). */
   setFocus(id: StationId | "worker" | null) { // (still: only once the models are in; before that there is nothing to aim at)
     // from one target straight to another: start the move again, or the camera would stay on the first one
     if (id && this.focus.id && id !== this.focus.id) this.focus.k = Math.min(this.focus.k, 0.5);
+    if (id) this.user = { x: 0, y: 0, zoom: 1 }; // a picked step is framed by the page itself
     if (id) this.focus.id = id; this.focusWant = id ? 1 : 0; if (this.still && this.ready) { this.focus.k = this.focusWant; if (!id) this.focus.id = null; this.applyView(this.canvas.clientWidth / Math.max(1, this.canvas.clientHeight)); this.frame(0, true); } }
   private focusWant = 0;
 
@@ -467,7 +492,12 @@ export class FlowScene {
     if (this.onFrame) {
       const w = this.canvas.clientWidth, h = this.canvas.clientHeight, v = new THREE.Vector3(), side = this.sideTags && this.focus.k < 0.5, zoomed = this.focus.k > 0.5, left = !this.portrait && this.focus.k < 0.5; // the line climbs to the right, so a tag leans left, over empty floor
       const wk = this.worker, extra: Anchor[] = [];
-      if (wk) { v.copy(wk.top); wk.group.localToWorld(v).project(this.cam); extra.push({ id: "worker", x: (v.x * 0.5 + 0.5) * w, y: (-v.y * 0.5 + 0.5) * h, side: false, left: !this.portrait, off: Math.abs(v.x) > 0.96 || Math.abs(v.y) > 1 || (zoomed && (Math.abs(v.x) > 0.8 || v.y > 0.84)) }); }
+      if (wk) {
+        // the Mac mini's tag hangs below it, to the right, so it never covers the machine or the line behind it
+        v.copy(wk.top); wk.group.localToWorld(v).project(this.cam); const ty = (-v.y * 0.5 + 0.5) * h;
+        v.set(wk.top.x, 0.3, wk.top.z); wk.group.localToWorld(v).project(this.cam); const u = Math.abs((-v.y * 0.5 + 0.5) * h - ty);
+        extra.push({ id: "worker", x: (v.x * 0.5 + 0.5) * w + (this.portrait ? 0 : u * 0.75), y: (-v.y * 0.5 + 0.5) * h + u * (this.portrait ? 0.8 : 0.55), side: this.portrait, left: false, below: true, off: Math.abs(v.x) > 0.96 || Math.abs(v.y) > 1 || (zoomed && (Math.abs(v.x) > 0.8 || v.y > 0.84)) });
+      }
       this.onFrame(this.stations.map((st): Anchor => {
         if (side) v.set(0, st.id === "ready" ? 0.6 : 1.5, st.id === "ready" ? 1.5 : 1.75); else v.copy(st.top);
         st.group.localToWorld(v).project(this.cam);

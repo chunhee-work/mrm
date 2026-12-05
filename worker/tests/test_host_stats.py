@@ -65,7 +65,7 @@ def test_report_never_raises(monkeypatch, capsys):
 
 def test_a_real_sample_has_every_key():
     s = hs.sample(3)
-    assert set(s) == {"at", "cpu", "gpu", "mem_used_gb", "mem_total_gb", "cores", "chip", "slots"} and s["slots"] == 3
+    assert set(s) == {"at", "cpu", "gpu", "mem_used_gb", "mem_total_gb", "cores", "chip", "slots", "disk_used_gb", "disk_total_gb"} and s["slots"] == 3
 
 
 def test_cpu_on_linux_from_the_load_average():
@@ -107,3 +107,13 @@ def test_a_slow_look_at_the_host_does_not_hold_the_other_heartbeat(monkeypatch):
     first.join(5)
     second.join(5)
     assert not blocked and len(repo.rows) == 1
+
+
+def test_storage_is_total_minus_free():
+    class U:
+        total, used, free = 256 * 2**30, 20 * 2**30, 100 * 2**30  # macOS: "used" of one volume leaves the system volume out
+    assert hs.disk_gb("/x", usage=lambda p: U) == (156.0, 256.0)
+
+    def boom(p):
+        raise OSError("gone")
+    assert hs.disk_gb("/x", usage=boom) == (None, None)
