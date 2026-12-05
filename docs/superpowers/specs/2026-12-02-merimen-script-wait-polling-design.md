@@ -297,9 +297,9 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
      Submit press in `~/mrm-bot/s2/gonext_<P>.log`; `~/mrm-bot/state/sel_<P>_mine.json` has CP, CL, CLR and CM all
      non-empty, with no "did not keep the ticks" line in the case log; in `~/mrm-bot/state/rows_<P>_now.json` every plan CP
      part and every Thatcham item has qty above 0.
-  9. Second 完成: re-open as in step 4 (status only), press 取消完成 then 完成: the timeline says "only the final checks run again" and
+  9. Second 完成: re-open (step 4), press 取消完成 then 完成: the timeline says "only the final checks run again" and
      nothing changes on the estimate.
-  10. Forced re-apply: re-open (status only), delete only `plan_done_<P>.txt` (the same plan is applied again), press
+  10. Forced re-apply: re-open (step 4), delete only `plan_done_<P>.txt` (the same plan is applied again), press
      取消完成 then 完成: apply_plan.py runs, gonext_<P>.log has a fresh `at` line, and no Thatcham item, part or manual row has
      a doubled qty or a second row with qty above 0. finish.py sets a Door Rear with no photo to qty 0 after every apply
      (playbook 07), so a delete line for Door Rear in this run's timeline / apply_<P>.log, when step 8's run had none, also
