@@ -238,7 +238,7 @@ def test_a_head_start_not_waited_for_any_longer_is_ended(tmp_path, monkeypatch):
     b, _ = _case(tmp_path, monkeypatch)
     kid = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
     try:
-        assert hs.start(b, "ABC1", popen=lambda *a, **k: kid)
+        assert hs.start(b, "ABC1", popen=lambda *a, **k: kid)  # records kid's start time: stop() may end it
 
         class R:
             returncode, stdout, stderr = 0, "full", ""
@@ -252,3 +252,13 @@ def test_a_head_start_not_waited_for_any_longer_is_ended(tmp_path, monkeypatch):
     finally:
         kid.kill()
         kid.wait()
+
+
+def test_no_head_start_on_a_catalogue_older_than_this_phase_a(tmp_path, monkeypatch):
+    """egm-mac r5: s2/cat_<P>.json is shared by plate; one an earlier case or the owner's run left must not be planned on."""
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))
+    b, home = _case(tmp_path, monkeypatch)
+    cat = home / "s2" / "cat_ABC1.json"
+    old = os.path.getmtime(os.path.join(b, "report", "final_ABC1.json")) - 3600
+    os.utime(cat, (old, old))
+    assert not hs.start(b, "ABC1", popen=lambda *a, **k: _P())

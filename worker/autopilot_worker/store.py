@@ -19,7 +19,7 @@ LOST_EVENT = "Merimen logged out during"  # the event every logout put-back writ
 LOST_WINDOW = "6 hours"
 
 PLATE_AHEAD_SQL = """
-SELECT me.plate FROM cases me
+SELECT me.plate, o.org_id = me.org_id FROM cases me
 JOIN jobs mj ON mj.id = %s AND mj.case_id = me.id  -- this job (kept so a job of another case never answers)
 JOIN cases o ON o.id <> me.id AND upper(replace(o.plate, ' ', '')) = upper(replace(me.plate, ' ', ''))
 WHERE me.id = %s
@@ -161,7 +161,7 @@ class PgRepo:
         )
         return bool(rows and rows[0][0])
 
-    def plate_ahead(self, job_id: int, case_id: str) -> str | None:
+    def plate_ahead(self, job_id: int, case_id: str) -> tuple[str, bool] | None:
         """Owner 2026-12-05: two cases of one plate never run together (the Mac scripts keep plate-keyed files in ~/mrm-bot, so one
         case's estimate could land in the other Merimen case). The case that goes first: the one with a Merimen case already, then the
         one uploaded first. A running Phase job of the other case taken before this job always goes on (this job is checked once, at

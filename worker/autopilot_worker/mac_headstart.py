@@ -76,21 +76,46 @@ def _live() -> list[int]:
 
 
 def stop(batch: str, plate: str) -> bool:
-    """End this case's head-start planner if it still runs (its process group: the agent and its tools), so a late plan never lands
-    after Phase B stopped waiting for it, or in the next case of the plate (egm-mac r4). True when one was ended."""
+    """End this case's head-start planner if it still runs, with the agent it started (the agent runs in a process group of its
+    own, recorded in the head start's running file), so a late plan never lands after Phase B stopped waiting for it, or in the next
+    case of the plate (egm-mac r4/r5). Only a process that is provably the one this case started (pid AND start time) is touched,
+    never a reused pid; a head start that wrote its done file has ended already. True when one was ended."""
     import signal
 
-    pid = (_load(_p(batch, "pid", plate), {}) or {}).get("pid")
-    if not pid or not _alive(int(pid)):
+    from . import mac_run
+
+    if os.path.exists(_p(batch, "done", plate)):
         return False
+    meta = _load(_p(batch, "pid", plate), {}) or {}
+    pid, began = meta.get("pid"), meta.get("started")
+    if not isinstance(pid, int) or not began or mac_run._started(pid) != began:
+        return False
+    groups = []
     try:
-        os.killpg(int(pid), signal.SIGKILL)  # started with start_new_session: its pid is its group
-    except OSError:
+        with open(mac_run._running_file(owner=pid)) as f:
+            groups = [int(g) for g, st in ((json.load(f) or {}).get("groups") or {}).items() if st and mac_run._started(int(g)) == st]
+    except (OSError, ValueError, TypeError):
+        pass
+    for g in [pid] + groups:  # the head start first, so it starts no new agent while its agents are ended
         try:
-            os.kill(int(pid), signal.SIGKILL)
+            os.killpg(g, signal.SIGKILL)  # each was started with start_new_session: its pid is its group
         except OSError:
-            return False
+            pass
     return True
+
+
+def stop_others(root: str, plate: str, own: str) -> int:
+    """End a head start of this plate that another case's batch folder left running (a case deleted or failed while it planned):
+    it would read and write the plate's s2 files beside this case (egm-mac r5). Called by this case's Phase A / B under its plate
+    lock. -> how many ended."""
+    import glob
+
+    n = 0
+    for f in glob.glob(os.path.join(glob.escape(root), "*", f"headstart_pid_{plate}.json")):
+        b = os.path.dirname(f)
+        if os.path.abspath(b) != os.path.abspath(own) and stop(b, plate):
+            n += 1
+    return n
 
 
 def start(batch: str, plate: str, *, popen=subprocess.Popen) -> bool:
@@ -111,7 +136,14 @@ def _start(batch: str, plate: str, popen) -> bool:
     if len(live) >= LIVE_MAX:  # a batch of many cases would run many opus plans at once (host memory, shared API limits)
         print(f"head start {plate}: skipped, {len(live)} already running (Phase B plans in full)", file=sys.stderr, flush=True)
         return False
-    if not os.path.exists(os.path.join(mac_plan.MRM_BOT, "s2", f"cat_{plate}.json")):
+    cat = os.path.join(mac_plan.MRM_BOT, "s2", f"cat_{plate}.json")
+    try:  # the catalogue must be this Phase A's (step 12 writes it after step 9's final names), not one an earlier case of the
+        # plate or the owner's own run left in the shared s2 folder (egm-mac r5: SPEC=0 or a failed catalogue step)
+        if os.path.getmtime(cat) < os.path.getmtime(os.path.join(batch, "report", f"final_{plate}.json")):
+            print(f"head start {plate}: skipped, the Step 2 catalogue is older than this Phase A (Phase B plans in full)",
+                  file=sys.stderr, flush=True)
+            return False
+    except OSError:
         return False
     pid = _load(_p(batch, "pid", plate), {}) or {}
     if pid.get("pid") and _alive(int(pid["pid"])):
@@ -130,8 +162,11 @@ def _start(batch: str, plate: str, popen) -> bool:
     log = open(_p(batch, "log", plate, "txt"), "w")
     proc = popen([sys.executable, "-m", "autopilot_worker.mac_headstart", batch, plate], stdout=log, stderr=subprocess.STDOUT,
                  cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), start_new_session=True)
+    from . import mac_run
+
     with open(_p(batch, "pid", plate), "w") as f:  # the rules commit it plans on: Phase B re-plans in full when it moved since
-        json.dump({"pid": proc.pid, "at": time.time(), "rules": rules.sha()}, f)
+        # started: with the pid it names this one process (stop() never touches a reused pid)
+        json.dump({"pid": proc.pid, "started": mac_run._started(proc.pid), "at": time.time(), "rules": rules.sha()}, f)
     try:
         with open(_live_file(), "w", encoding="utf-8") as f:
             json.dump(live + [proc.pid], f)

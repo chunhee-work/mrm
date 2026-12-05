@@ -1007,6 +1007,8 @@ CURRENT_JOB: list = [None]
 
 WAIT_PLATE = ("Waiting: another case of plate {p} is still open in this account's work. This case starts by itself once that "
               "case is finished. To start it sooner, finish that case (press 完成 or fix what stopped it)")
+# another firm's case, or a job of the plate running now: nothing this user can do, and nothing about the other case is told
+WAIT_PLATE_BUSY = "Waiting: another case of plate {p} is being worked on. This case starts by itself once that one is finished"
 
 
 def _plate_lock(plate: str):
@@ -1029,9 +1031,10 @@ def _plate_lock(plate: str):
 
 
 def _plate_wait(repo, job: dict, case: dict | None = None):
-    """(plate, lock) for a Mac-scripts Phase A / B job (their files in ~/mrm-bot are keyed by plate). plate set = this job waits: another
-    job of the plate runs on this host now, or another open case of it goes first (store.plate_ahead). A failed look waits too
-    (fails closed: never two cases of one plate at once). lock = the held plate lock, to release when the job ends."""
+    """(wait line, lock) for a Mac-scripts Phase A / B job (their files in ~/mrm-bot are keyed by plate, for every account on the
+    host). A wait line = this job waits: another job of the plate runs on this host now, or another open case of it goes first
+    (store.plate_ahead). A failed look waits too (fails closed: never two cases of one plate at once). lock = the held plate
+    lock, to release when the job ends."""
     from . import mac_phase
 
     if job.get("step") not in PHASE_STEPS or not mac_phase.enabled():
@@ -1039,25 +1042,28 @@ def _plate_wait(repo, job: dict, case: dict | None = None):
     plate = str((case or {}).get("plate") or "").upper().replace(" ", "")
     if not plate:
         return None, None
-    lock = _plate_lock(plate)
+    try:
+        lock = _plate_lock(plate)
+    except OSError:
+        lock = None
     if lock is None:
-        return plate, None
+        return WAIT_PLATE_BUSY.format(p=plate), None
     try:
         ahead = repo.plate_ahead(job["id"], job["case_id"]) if hasattr(repo, "plate_ahead") else None
     except Exception:  # noqa: BLE001
-        ahead = plate
+        ahead = (plate, False)
     if ahead:
         lock.close()
-        return plate, None
+        return (WAIT_PLATE if ahead[1] else WAIT_PLATE_BUSY).format(p=plate), None
     return None, lock
 
 
 def run_job(cfg: Config, repo: PgRepo, job: dict, **kw) -> str:
     """One claimed job (below). A Phase job of a plate that is busy is put back first, not counted as a try (owner 2026-12-05)."""
     case = repo.load(job["case_id"])
-    plate, lock = _plate_wait(repo, job, case if isinstance(case, dict) else None)
-    if plate:
-        repo.apply(job, Outcome("requeue", error=PLATE_BUSY, event=WAIT_PLATE.format(p=plate)))
+    wait, lock = _plate_wait(repo, job, case if isinstance(case, dict) else None)
+    if wait:
+        repo.apply(job, Outcome("requeue", error=PLATE_BUSY, event=wait))
         return job["step"]
     try:
         return _run_job(cfg, repo, job, case=case, **kw)

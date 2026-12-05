@@ -35,14 +35,25 @@ def root(env=None) -> str:
     return e.get("WORKER_BATCH_ROOT") or os.path.join(mac_plan.MRM_BOT, "worker_batches")
 
 
-KEEP_AFTER_DONE = re.compile(r"^(ids\.txt|create_submitted_.+|create_next_.+)$")  # plate + Merimen case id only: the duplicate guard
+# no customer details, only plate, Merimen case ids, the account name and the Step 2 plan (parts): the duplicate guard
+# (ids.txt, create_*) and the "same estimate on a re-run" / ticked-names guards (plan_* marks, final_plan_ copy), egm-mac r5
+KEEP_AFTER_DONE = re.compile(r"^(ids\.txt|create_submitted_.+|create_next_.+|plan_(made|applied|done|unloaded)_.+|final_plan_.+\.json)$")
+
+
+def _stop_other_head_starts(batch: str, case: dict) -> None:
+    """A head start of this plate left by another case (deleted or failed while it planned) must not plan beside this one."""
+    try:
+        mac_headstart.stop_others(os.path.dirname(os.path.abspath(batch)), _plate(case), batch)
+    except Exception:  # noqa: BLE001  (best effort: never stops this case)
+        pass
 
 
 def purge(case: dict, env=None) -> list[str]:
     """Owner 2026-12-05: once a case is finished its customer files leave the Mac mini at once: the case's batch folder (PDFs,
     photos, up/ copies, data/<PLATE>.json, logs, head-start files) and ~/mrm-bot/{cases,report,uploads}_<case id>.json. Kept: the
-    folder's ids.txt and create_submitted_/create_next_ marks (plate and Merimen case id, no customer details), which phase_a.py's
-    duplicate guard reads so the same claim uploaded again stops as a duplicate instead of making a second Merimen case; and the
+    folder's ids.txt and create_submitted_/create_next_ marks (KEEP_AFTER_DONE: no customer details), which phase_a.py's
+    duplicate guard reads so the same claim uploaded again stops as a duplicate instead of making a second Merimen case, and the
+    Step 2 plan marks and plan copy that keep a re-run from ticking a second plan; and the
     plate-keyed files in ~/mrm-bot (s2/, photoplan.json, extmap_b4.json, state/) shared with the owner's own runs and rewritten by
     the next case of the plate. A still running head start of the case is ended first. Returns what was removed; what would not go
     is printed to the worker log."""
@@ -569,6 +580,7 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
         return Outcome("failed", case_status="waiting_user", error="rules_missing", event=f"Phase A stopped. {e}"[:EVENT_MAX],
                        script_lines=[odo] if odo else [])
     with lock:
+        _stop_other_head_starts(batch, case)
         prep = _prep_line(case, (t_build, t_wait), (t_wait, time.monotonic()))
         run = runner(batch, _plate(case), account=acc, test=not writes, done=bool(case.get("photos_done_at")),
                      manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "")
@@ -630,6 +642,7 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
         return Outcome("failed", case_status="waiting_user", error="rules_missing", event=f"Phase B stopped. {e}"[:EVENT_MAX],
                        script_lines=[odo] if odo else [])
     with lock:
+        _stop_other_head_starts(batch, case)
         prep = _prep_line(case, (t_build, t_wait), (t_wait, time.monotonic()))
         run = runner(batch, _plate(case), planner=planner, account=acc, test=not writes,
                      manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "",

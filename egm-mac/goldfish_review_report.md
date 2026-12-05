@@ -76,3 +76,20 @@ Reviewers: egm-design and egm-codebase-details, both ran. Not clean (Blockers).
 | Head-start test used the host's real live file | Nit | FIX | Test sets `WORKER_LOCK_DIR` |
 | Flow numbering, create naming, lock bound, alternatives row | Nit | FIX (doc) | |
 | Reused pid after a reboot counts as a head start | Nit | Accepted risk | Small effect (one fewer head start until it ends) |
+
+## Round 5
+
+Reviewers: egm-design and egm-codebase-details, both ran. Not clean (3 Blockers).
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| `stop()` killed only the head start, not the agent it started (own process group) | Blocker | FIX (code) | Also ends the agent groups in its running file; test with a separate agent process |
+| `stop()` could kill a reused pid | Blocker | FIX (code) | Needs pid AND recorded start time; does nothing when the done file exists; no `os.kill` fallback; test |
+| Doc's same-plate order broader than the SQL | Blocker | FIX (doc) | Flow 1 states the real rule and the pending_doc outcome |
+| Wait crosses firms; line told one firm about another's case and gave a fix it cannot do | Major | FIX (code) + ESCALATE | Neutral line for another firm / running job; open question 9 (time limit) |
+| Stale shared catalogue could feed a head start (SPEC=0, failed step) | Major | FIX (code) | Head start only on a catalogue newer than this Phase A's final names; test |
+| Purge deleted the Step 2 plan guards | Major | FIX (code) | `plan_*` marks and `final_plan_` copy kept; test |
+| Head start of a deleted/failed case could plan beside the next case | Major | FIX (code) | `stop_others` at Phase A / B start; test |
+| Tabs pile up (also in the owner's window) | Major | FIX (doc) | Risk, next plan, load-test metric |
+| Lock-file error left the job running | Nit | FIX (code) | Waits (fails closed); test |
+| Kept marks described too narrowly; kept folders never removed; WORKER_LOCK_DIR must be set; planning worst case; odometer read scope; alternatives links and trade-off | Nit | FIX (doc) | |

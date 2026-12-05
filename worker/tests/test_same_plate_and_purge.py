@@ -30,7 +30,7 @@ def test_the_case_that_goes_first_is_never_held_and_the_other_waits():
             " (2,'b','phase_a','running', now()), (3,'c','phase_a','running', now()), (4,'d','phase_a','running', now()),"
             " (6,'f','phase_a','running', now()), (8,'h','phase_a','running', now())"]
     r = run([_ahead("a", 1), _ahead("b", 2), _ahead("c", 3), _ahead("d", 4), _ahead("f", 6), _ahead("h", 8)], seed=seed)
-    assert r == [[], [["abc123"]], [], [], [], []]
+    assert r == [[], [["abc123", False]], [], [], [], []]  # a and b are of two orgs: b still waits (shared files)
 
 
 @needs_pg
@@ -39,7 +39,7 @@ def test_a_merimen_case_between_its_steps_goes_first():
             "INSERT INTO cases (id, org_id, plate, status, merimen_caseid, created_at) VALUES "
             "('a','o1','P1','waiting_user','M1', now()), ('b','o1','P1','phase_a', NULL, now() - interval '1 hour')",
             "INSERT INTO jobs (id, case_id, step, state, locked_at) VALUES (2,'b','phase_a','running', now())"]
-    assert run([_ahead("b", 2)], seed=seed) == [[["P1"]]]
+    assert run([_ahead("b", 2)], seed=seed) == [[["P1", True]]]
 
 
 @needs_pg
@@ -111,10 +111,14 @@ JOBA = {"id": 1, "case_id": "c2", "step": "phase_a", "org_id": "o1", "attempts":
 def test_run_job_waits_without_opening_anything_when_another_case_of_the_plate_goes_first(monkeypatch, tmp_path):
     monkeypatch.setenv("WORKER_MAC_SCRIPTS", "on")
     monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path))
-    repo = _Repo(ahead="ABC1")
+    repo = _Repo(ahead=("ABC1", True))
     assert loop.run_job(None, repo, JOBA, inspect=None, namer=None, driver=None, download=None) == "phase_a"
     o = repo.applied[0]
     assert o.error == PLATE_BUSY and "ABC1" in o.event and "完成" in o.event and "Claude" not in o.event
+    # another firm's case: no fix this user cannot do, nothing about that case
+    other = _Repo(ahead=("ABC1", False))
+    loop.run_job(None, other, {**JOBA, "id": 5}, inspect=None, namer=None, driver=None, download=None)
+    assert "完成" not in other.applied[0].event and "account" not in other.applied[0].event
 
 
 def test_two_jobs_of_one_plate_never_run_at_once_on_the_host(monkeypatch, tmp_path):
@@ -123,7 +127,7 @@ def test_two_jobs_of_one_plate_never_run_at_once_on_the_host(monkeypatch, tmp_pa
     monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path))
     plate, held = loop._plate_wait(_Repo(), JOBA, {"plate": "ABC 1"})
     assert plate is None and held is not None
-    assert loop._plate_wait(_Repo(), {**JOBA, "id": 2, "case_id": "c3"}, {"plate": "abc1"}) == ("ABC1", None)
+    assert loop._plate_wait(_Repo(), {**JOBA, "id": 2, "case_id": "c3"}, {"plate": "abc1"}) == (loop.WAIT_PLATE_BUSY.format(p="ABC1"), None)
     assert loop._plate_wait(_Repo(), {**JOBA, "id": 3, "case_id": "c4"}, {"plate": "OTHER9"})[0] is None
     held.close()  # the first job ended: the plate is free again
     plate, again = loop._plate_wait(_Repo(), {**JOBA, "id": 2, "case_id": "c3"}, {"plate": "abc1"})
@@ -134,11 +138,14 @@ def test_two_jobs_of_one_plate_never_run_at_once_on_the_host(monkeypatch, tmp_pa
 def test_the_wait_fails_closed_and_is_only_for_mac_phase_jobs(monkeypatch, tmp_path):
     monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path))
     monkeypatch.setenv("WORKER_MAC_SCRIPTS", "off")
-    assert loop._plate_wait(_Repo(ahead="X"), JOBA, {"plate": "X"}) == (None, None)
+    assert loop._plate_wait(_Repo(ahead=("X", True)), JOBA, {"plate": "X"}) == (None, None)
     monkeypatch.setenv("WORKER_MAC_SCRIPTS", "on")
-    assert loop._plate_wait(_Repo(ahead="X"), {**JOBA, "step": "checks"}, {"plate": "X"}) == (None, None)
-    assert loop._plate_wait(_Repo(boom=True), JOBA, {"plate": "X"}) == ("X", None)  # a failed look waits
-    assert loop._plate_wait(_Repo(ahead="X"), JOBA, {"plate": ""}) == (None, None)
+    assert loop._plate_wait(_Repo(ahead=("X", True)), {**JOBA, "step": "checks"}, {"plate": "X"}) == (None, None)
+    assert loop._plate_wait(_Repo(boom=True), JOBA, {"plate": "X"})[0]  # a failed look waits
+    assert loop._plate_wait(_Repo(ahead=("X", True)), JOBA, {"plate": ""}) == (None, None)
+    monkeypatch.setenv("WORKER_LOCK_DIR", "/proc/no-such-dir")  # the lock file cannot be made: wait, never run unguarded
+    assert loop._plate_wait(_Repo(), JOBA, {"plate": "X"})[0]
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path))
     # a wait releases the lock at once: the case that goes first can take it
     plate, lock = loop._plate_wait(_Repo(), {**JOBA, "id": 9}, {"plate": "X"})
     assert plate is None and lock is not None
@@ -161,10 +168,13 @@ def test_a_finished_case_leaves_the_mac_at_once(tmp_path, monkeypatch):
     (home / "worker_batches" / "case2").mkdir()
     (b / "ids.txt").write_text("ABC1 22549278\n")
     (b / "create_submitted_ABC1").write_text("{}")
+    (b / "plan_applied_ABC1.txt").write_text("h")
+    (b / "final_plan_ABC1.json").write_text("{}")
+    (b / "oldplan_ABC1.json").write_text("{}")
     gone = mac_phase.purge({"id": "case1", "plate": "ABC1"}, env)
-    assert len(gone) == 5
-    # only the duplicate guard's marks stay (plate + Merimen case id): the same claim uploaded again still stops as a duplicate
-    assert sorted(os.listdir(b)) == ["create_submitted_ABC1", "ids.txt"]
+    assert len(gone) == 6
+    # only the duplicate guard's marks and the Step 2 plan guards stay (no customer details)
+    assert sorted(os.listdir(b)) == ["create_submitted_ABC1", "final_plan_ABC1.json", "ids.txt", "plan_applied_ABC1.txt"]
     assert not any((home / f"{x}_case1.json").exists() for x in ("cases", "report", "uploads"))
     assert (home / "s2" / "cat_ABC1.json").exists() and (home / "worker_batches" / "case2").exists()
     assert mac_phase.purge({"id": "case1", "plate": "ABC1"}, env) == []  # twice is fine
@@ -198,10 +208,70 @@ def test_purge_ends_a_head_start_that_still_runs(tmp_path, monkeypatch):
     b.mkdir(parents=True)
     kid = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
     try:
-        (b / "headstart_pid_ABC1.json").write_text(json.dumps({"pid": kid.pid}))
+        from autopilot_worker import mac_run
+
+        (b / "headstart_pid_ABC1.json").write_text(json.dumps({"pid": kid.pid, "started": mac_run._started(kid.pid)}))
         mac_phase.purge({"id": "case1", "plate": "ABC1"}, {"WORKER_BATCH_ROOT": str(home / "worker_batches")})
         assert kid.wait(timeout=5) != 0
         assert not mac_headstart.stop(str(b), "ABC1")
     finally:
         kid.kill()
         kid.wait()
+
+
+def _sleeper():
+    import subprocess
+    import sys
+
+    return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
+
+
+def test_stop_ends_the_agent_too_and_never_a_reused_pid(tmp_path, monkeypatch):
+    """egm-mac r5: the agent runs in its own process group (agent._spawn), recorded in the head start's running file; a pid whose
+    start time differs (reused) is never touched; a head start that wrote its done file is left alone."""
+    import json
+
+    from autopilot_worker import mac_headstart, mac_run
+
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))
+    os.makedirs(tmp_path / "locks")
+    b = tmp_path / "case1"
+    b.mkdir()
+    hs, agent = _sleeper(), _sleeper()
+    try:
+        with open(mac_run._running_file(owner=hs.pid), "w") as f:
+            json.dump({"owner": mac_run._started(hs.pid), "groups": {str(agent.pid): mac_run._started(agent.pid)}}, f)
+        (b / "headstart_pid_ABC1.json").write_text(json.dumps({"pid": hs.pid, "started": "not-this-process"}))
+        assert not mac_headstart.stop(str(b), "ABC1") and hs.poll() is None  # start time differs: never killed
+        (b / "headstart_pid_ABC1.json").write_text(json.dumps({"pid": hs.pid, "started": mac_run._started(hs.pid)}))
+        (b / "headstart_done_ABC1.json").write_text("{}")
+        assert not mac_headstart.stop(str(b), "ABC1") and hs.poll() is None  # it ended already (done file)
+        os.remove(b / "headstart_done_ABC1.json")
+        assert mac_headstart.stop(str(b), "ABC1")
+        assert hs.wait(timeout=5) != 0 and agent.wait(timeout=5) != 0
+    finally:
+        for k in (hs, agent):
+            k.kill()
+            k.wait()
+
+
+def test_a_head_start_left_by_another_case_of_the_plate_is_ended(tmp_path, monkeypatch):
+    import json
+
+    from autopilot_worker import mac_headstart, mac_run
+
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))
+    root = tmp_path / "worker_batches"
+    old, mine, other = root / "old", root / "mine", root / "other"
+    for d in (old, mine, other):
+        d.mkdir(parents=True)
+    a, c = _sleeper(), _sleeper()
+    try:
+        (old / "headstart_pid_ABC1.json").write_text(json.dumps({"pid": a.pid, "started": mac_run._started(a.pid)}))
+        (other / "headstart_pid_XYZ9.json").write_text(json.dumps({"pid": c.pid, "started": mac_run._started(c.pid)}))
+        assert mac_headstart.stop_others(str(root), "ABC1", str(mine)) == 1
+        assert a.wait(timeout=5) != 0 and c.poll() is None  # another plate's head start runs on
+    finally:
+        for k in (a, c):
+            k.kill()
+            k.wait()

@@ -19,3 +19,6 @@ Taken from the project's saved owner decisions. Each line is a rule the design m
 - The worker host is now the Mac mini (since 2026-12-02), on its own Chrome port next to the owner's 9222 (PR #239).
 - Speed target: 3.5 minutes per case end to end (2026-12-02).
 - Estimate prices must come out the same on a re-run of the same case (fixed manual prices, plan #246).
+- Build review decisions (owner in the review thread, 2026-12-05 19:54 MYT): keep the worker's safety-check stops (each shown in
+  the UI with reason and fix); re-login at once after being kicked, also with cases running; delete a case's customer files on the
+  Mac mini at once when the case is done; same plate running twice: the second waits until the first is finished.
