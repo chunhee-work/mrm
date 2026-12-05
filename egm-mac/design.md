@@ -1,7 +1,7 @@
-# Website worker runs the Mac batch scripts (rev 17, 2026-12-05)
+# Website worker runs the Mac batch scripts (rev 18, 2026-12-05)
 
 Rev 1 (2026-11-29) was the plan; the code was built from it and has moved on (Mac mini host, several cases at once, head-start
-planner). Rev 2-17 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
+planner). Rev 2-18 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
 Owner rules this design must keep: `egm-mac/owner_rules_context.md`.
 
 ## Goal
@@ -19,7 +19,7 @@ naming time left out), and **100 cases at once**.
 Done when: one real case goes website upload → 「完成」 → "Ready to submit in Merimen by hand", every Merimen step done by the Mac
 scripts, and the timeline shows each step. As built this is met for Phase A only: every `== <n>` step header of phase_a.py and
 the Step 2 planner line of a run are always kept, then the newest of the other lines `mac_run.parse` keeps (lines naming the
-plate, lines starting with `==`, STOP / Traceback lines, the worker's own Step 2 and 完成 lines, and the soft stops such as
+plate, lines starting with `==`, STOP / Traceback lines with their frames, the worker's own Step 2 and 完成 lines, and the soft stops such as
 `manual []`). phase_b.py, apply_plan.py and finish.py print no `== <n>` header, so Phase B's steps show only through those lines;
 showing Phase B's steps is a next-plan item. In all at most 36 script rows after at most 3 header rows (prep, rules, one odometer cost; 4 kept as room), inside `store.SCRIPT_ROWS` 40. Measuring the end-to-end time against the targets is the next plan
 (today only `phase_a_timing.json` browser minutes, the prep line, and each job's start and end in the worker log, not on the
@@ -86,7 +86,7 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
 ## Flow
 1. **Same plate** (owner 2026-12-05), before every Phase A / B job: (a) a host lock per plate (`loop._plate_lock`, a file lock in
    `WORKER_LOCK_DIR` named by a hash of the plate) is held for the whole job, so two Phase jobs of one plate never run at once on
-   the host, whichever account; (b) between its steps (waiting for 「完成」, stopped), another open case of the plate that **already
+   the host, whichever account; (b) another open case of the plate (any status but done / failed / deleted) that **already
    has a Merimen case** (open = not done, failed or deleted) holds this one back, the one uploaded first winning between two that both have one (`store.plate_ahead`).
    A case with no Merimen case yet never holds another back: if the first upload stops before its create (`pending_doc`), the
    second goes ahead, and the first later waits for it; it then stops as "duplicate case" (phase_a.py's guard) only while the
@@ -110,6 +110,10 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
    (ends with `finish.py`). If the plan for the same names is already applied, only `finish.py` runs. If phase_b.py wrote no final
    names and no extra parts (`report/final_<P>.json` and `extras_<P>.json` both empty files or missing; a file holding `[]` is not empty) Step 2 does not start (a
    person stop).
+   What this path writes back: the case line, the timeline rows, the Merimen ids and Phase A's browser minutes. The photo model's
+   learning rows are written by the website itself on 「完成」 (`recordLearning`), so they keep flowing. Not written on this path
+   (next-plan items): the estimate total (`total_rm`), Phase B's browser minutes, the `photo_upload_log` / `step2_log` rows and the
+   playbook 09 completion line, which the worker's own steps used to fill.
 4. **Planner**: a headless Claude Code agent (`mac_plan.py`, `WORKER_PLANNER_CMD`, `WORKER_PLANNER_TIMEOUT` 900 s per try; a time-out is
    not retried, only a 429/5xx error, up to 3 tries with 30 s and 90 s waits, so the figures below are upper bounds; Phase B may first wait up to 900 s for a running head start, so the worst case is about
    1.8 h: 900 s wait + REVISE up to 2820 s + full plan up to 2820 s). A head start Phase B stops waiting for is ended with the
@@ -153,9 +157,9 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
    the plate lock files are small and never removed (phase_a.py lists the folders on every create).
 
 ## Env contract for the scripts (`mac_run._env`)
-`BATCH_DIR`, `DONE_PLATES`, `PAR=1`, `MRM_ACCOUNT`, `MRM_CDP` (only when `MRM_PORT_ACCOUNTS` maps a port to the account; otherwise removed, so the scripts use the account's default 9222-9225 window), `MRM_WORKER=1`, `PYTHONUNBUFFERED=1`, `TEST`, `MGR`, `ADJ`; in
+`BATCH_DIR`, `DONE_PLATES`, `PAR=1`, `MRM_ACCOUNT`, `MRM_CDP` (only when `MRM_PORT_ACCOUNTS` maps a port to the account; otherwise removed, so the scripts use the account's default 9222-9225 window), `MRM_WORKER=1`, `PYTHONUNBUFFERED=1`, `TEST`, `MGR`, `ADJ` (only when the profile has the name; otherwise the worker's own environment passes through); in
 Phase B `NAMES_DIR`, `DONE_PRESSED_AT` (the case's 「完成」 time, so a 完成 pressed before a PRICE STOP was shown confirms
-nothing) (and `PHOTOPLAN` under TEST). The worker's own secrets (`WORKER_ONLY` list, `PG*`, `DATABASE_*`) are removed.
+nothing; it compares the database clock with the Mac mini's, so the Mac mini must keep its clock synced) (and `PHOTOPLAN` under TEST). The worker's own secrets (`WORKER_ONLY` list, `PG*`, `DATABASE_*`) are removed.
 `MRM_WORKER=1` makes a logout end the script with exit 75 (the job is put back and re-run after the re-login) instead of waiting
 for a hand login, and a write script is never re-run after a logout. Timeout: 7200 s per script run (the process group is killed,
 exit 124 with a `STOP:` line, a person stop, not a put-back); each `.mjs` inside has its own limit: 900 s by default (`mrm.run`),

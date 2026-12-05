@@ -240,3 +240,13 @@ Reviewers: egm-design (no Blocker / Major; one conditional) and egm-codebase-det
 | finish.py's worker-only door-row delete not in the hooks or risks | Nit | FIX (doc) | |
 | Stuck mail asks a firm owner to restart the worker | Nit | FIX (doc) | Gap sentence; folds into open question 12 |
 | Odometer cache per process; `DONE_PLATES` upload in Phase B | Nit | FIX (doc) | |
+
+## Round 17
+
+Reviewers: egm-design (1 Major) and egm-codebase-details (clean, 2 Nits). Not clean.
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Mac path does not write the photo model's learning rows, total, Phase B minutes, logs | Major → Nit after check | FIX (doc) | Checked: the website writes `photo_learning` itself on 完成 (`recordLearning`), so learning keeps flowing; Flow 3 now lists what this path writes and what it does not (next-plan items) |
+| `DONE_PRESSED_AT` compares two clocks | Nit | FIX (doc) | Mac mini clock must stay synced |
+| Traceback frames on the timeline; plate hold wording; `MGR`/`ADJ` pass-through | Nit | FIX (doc) | |
