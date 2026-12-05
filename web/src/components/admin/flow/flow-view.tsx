@@ -39,10 +39,10 @@ function MacMini({ w, picked, onPick }: { w: WorkerNow; picked: boolean; onPick:
   const slots = w.slots ?? 0, shownSlots = Math.min(Math.max(slots, w.busy), 24);
   const unknown = w.online && w.cpu === null && w.gpu === null && mem === null;
   return (
-    <section className={`rounded-2xl border bg-panel p-4 ${GLOW[w.online ? "run" : "stop"]}`} aria-label="Mac mini">
+    <section className="rounded-2xl border border-hair bg-panel p-4" aria-label="Mac mini">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <button type="button" onClick={onPick} aria-pressed={picked} className="flex items-center gap-2 text-[15px] font-semibold text-fg hover:underline">
-          <AppleMark size={17} className="-mt-0.5" />Mac mini
+          <AppleMark size={19} className="-mt-0.5" /><span className="sr-only">Mac mini</span>
         </button>
         <span className="text-[13px] font-medium text-mute">{[w.id ? `"${w.id}"` : null, w.chip, w.cores ? `${w.cores} cores` : null, w.memTotalGb ? `${Math.round(w.memTotalGb)} GB` : null].filter(Boolean).join(" · ") || "the worker"}</span>
         <span className={`ml-auto text-[13px] font-semibold ${w.online ? TEXT.run : TEXT.stop}`}>{w.online ? "Online" : w.seenAgoSec === null ? "Never reported" : `Offline for ${fmtIdle(w.seenAgoSec / 60)}`}</span>
