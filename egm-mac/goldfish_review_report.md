@@ -166,3 +166,16 @@ Reviewers: egm-design and egm-codebase-details, both ran. Not clean (1 Blocker, 
 | Rev 2-9 wording; side_fixes writer; deny list named in part; vendor scrub claim too broad | Nit | FIX (doc) | |
 | 「完成」 taken back "ends the run" too strong | Nit | FIX (doc) | Seen before the photo work, the plan and the ticking |
 | Odometer read 180 s is per try | Nit | FIX (doc) | Up to 3 tries |
+
+## Round 11
+
+Reviewers: egm-design and egm-codebase-details, both ran. Not clean (Majors).
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Missing Step 2 catalogue stops Phase B (doc said it only skips the head start); popup said "Merimen step, Try again" | Major | FIX (code + doc) | case-stop.ts → check; pinned; Flow 2, Switches (`SPEC=0` not a production value), popup mapping; stale-catalogue risk added |
+| Popup loses the worker's "what to press" sentence (photos out of order, Select Parts not loaded, apply_plan failed) | Major | FIX (code + doc) | case-stop.ts sends them to hand (sentence shown); 3 lines pinned |
+| Nobody on our side hears of a stop only we can fix | Major | ESCALATE | Gap stated in Stops; open question 12 |
+| Popup mapping incomplete (script timeout, no Merimen case) | Nit | FIX (doc) | |
+| Time-out not retried; "up to 3 tries" | Nit | FIX (doc) | |
+| sleeping children; job log timing; head start live runs only | Nit | FIX (doc) | |

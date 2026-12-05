@@ -1,7 +1,7 @@
-# Website worker runs the Mac batch scripts (rev 11, 2026-12-05)
+# Website worker runs the Mac batch scripts (rev 12, 2026-12-05)
 
 Rev 1 (2026-11-29) was the plan; the code was built from it and has moved on (Mac mini host, several cases at once, head-start
-planner). Rev 2-11 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
+planner). Rev 2-12 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
 Owner rules this design must keep: `egm-mac/owner_rules_context.md`.
 
 ## Goal
@@ -18,7 +18,8 @@ naming time left out), and **100 cases at once**.
 Done when: one real case goes website upload → 「完成」 → "Ready to submit in Merimen by hand", every Merimen step done by the Mac
 scripts, and the timeline shows each step (this design: every `== <n>` step header and the Step 2 planner line of a run are
 kept, then its newest lines, 36 script rows in all, after up to 4 header rows: prep, rules, odometer costs; `store.SCRIPT_ROWS` 40). Measuring the end-to-end time against the targets is the next plan
-(today only `phase_a_timing.json` browser minutes and the prep line are measured; its "waited" part also holds the job's own rules pull).
+(today only `phase_a_timing.json` browser minutes, the prep line, and each job's start and end in the worker log, not on the
+timeline, are measured; its "waited" part also holds the job's own rules pull).
 
 **The targets are not reachable as built** (review round 2): Phase A alone takes about 4 min (`config.py`), at most 2 Step 2 head
 starts run on the host at once (`mac_headstart.LIVE_MAX`), so most cases plan in full after 「完成」 (a planner run of up to 900 s,
@@ -68,7 +69,7 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
 |---|---|
 | `worker/autopilot_worker/mac_batch.py` | `fix_lone_sides` (lone LH/RH desk names; `mac_phase.build` writes them to `report/side_fixes_<P>.json`), `data_json` (impact guess, workshop match), `write_batch`: builds `<WORKER_BATCH_ROOT>/<case id>/` (default `~/mrm-bot/worker_batches`): files, desk photos, `data/<PLATE>.json`, `db/names|orders|extras`, `report/rows_<P>.json` |
 | `mac_run.py` | runs a script as a subprocess in its own process group, env contract below, reads back `ids.txt` and `phase_a_timing.json`, turns lines into timeline rows and stops, post-run checks |
-| `mac_phase.py` | the `phase_a` / `phase_b` job steps, colour/odometer extras (`_extras`, `_odo_by_claude`: a second agent read of the odometer photo, Read only, 180 s per try and up to 3 tries, cost on the timeline), retries, put-backs, the host rules-pull lock, `purge` |
+| `mac_phase.py` | the `phase_a` / `phase_b` job steps, colour/odometer extras (`_extras`, `_odo_by_claude`: a second agent read of the odometer photo, Read only, 180 s per try, up to 3 tries on a 429/5xx error only, cost on the timeline), retries, put-backs, the host rules-pull lock, `purge` |
 | `mac_plan.py`, `mac_headstart.py` | the Step 2 planner (below) |
 | `loop.py`, `pool.py`, `store.py`, `jobs.py` | claim, slots, login, re-login, the same-plate wait (`store.plate_ahead`) |
 | `agent.py`, `rules.py`, `pipeline.py`, `__main__.py` | the agent runner and its deny list, the rules checkout, the `checks` job; `__main__._creates_one_at_a_time` is off on this path, so new cases are created side by side |
@@ -91,15 +92,17 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
    with nothing about that case. It waits as long as that case stays open (see Risks). The owner's own Mac runs are not covered.
 2. **phase_a job** → `phase_a.py <batch> <PLATE>`: model pick (UNSURE → closest, flagged), create, ids, report, rates + betterment,
    narratives, documents, naming page, photos with the **model's** names (the user's renames are applied in Phase B), car-model
-   report, Step 2 catalogue + draft plan (step 12, skipped with `SPEC=0`; with no fresh catalogue there is no head start), then the **Step 2 head
-   start** (`mac_headstart.start`, at most 2 at once on the host, checked and recorded under one file lock; outside the host lock; a
+   report, Step 2 catalogue + draft plan (step 12, skipped with `SPEC=0`; with no fresh catalogue there is no head start, and with no
+   catalogue file at all Phase B stops: phase_b.py prints "NO head-start catalogue", a stop only we can fix; an older catalogue
+   another case or the owner's run left is not refused by Phase B, see Risks), then, on a live run only (TEST / dry run starts
+   none), the **Step 2 head start** (`mac_headstart.start`, at most 2 at once on the host, checked and recorded under one file lock; outside the host lock; a
    skipped one means a full plan in Phase B).
 3. **phase_b job** (on 「完成」) → desk dump to `db/` → `phase_b.py <batch> <batch>/db <PLATE>` → planner → `apply_plan.py`
    (ends with `finish.py`). If the plan for the same names is already applied, only `finish.py` runs. If phase_b.py wrote no final
    names and no extra parts (`report/final_<P>.json` and `extras_<P>.json` both empty files or missing; a file holding `[]` is not empty) Step 2 does not start (a
    person stop).
-4. **Planner**: a headless Claude Code agent (`mac_plan.py`, `WORKER_PLANNER_CMD`, `WORKER_PLANNER_TIMEOUT` 900 s per try, up to 3
-   tries with 30 s and 90 s waits on 429/5xx; Phase B may first wait up to 900 s for a running head start, so the worst case is about
+4. **Planner**: a headless Claude Code agent (`mac_plan.py`, `WORKER_PLANNER_CMD`, `WORKER_PLANNER_TIMEOUT` 900 s per try; a time-out is
+   not retried, only a 429/5xx error, up to 3 tries with 30 s and 90 s waits, so the figures below are upper bounds; Phase B may first wait up to 900 s for a running head start, so the worst case is about
    1.8 h: 900 s wait + REVISE up to 2820 s + full plan up to 2820 s). A head start Phase B stops waiting for is ended with the
    agent it started (`mac_headstart.stop`: its own process group and the agent's groups in its running file, each only if pid
    AND start time match, never a reused pid; the agents are read after the head start is ended, and also when it died and left an
@@ -159,7 +162,7 @@ login: `EXT_CONNECT`, `MERIMEN_LOGIN`, `MERIMEN_RELOGIN`, `WORKER_KICK_HOLD`, `R
 every worker process shares the plate locks; unset = the temp folder), `WORKER_STATE`, `WORKER_BATCH_ROOT`, `WORKER_PLANNER_CMD`,
 `WORKER_PLANNER_TIMEOUT`, `WORKER_JOB_MAX_SECONDS`, `WORKER_LOGIN_ONLY`.
 **Production values** (they keep owner rules): `MANUAL_PRICES` on (default on), `FINISH=1` and `SPEC=1` (defaults; `SPEC=0`
-also turns off the head start). `LABOUR_TABLE` defaults to **off** and stays off until plan #246's PR 2 switch-on (#248 merged it
+writes no catalogue, so every Phase B of such a case stops at "NO head-start catalogue": not a production value). `LABOUR_TABLE` defaults to **off** and stays off until plan #246's PR 2 switch-on (#248 merged it
 off); turning it on is that plan's step, not this one. `WORKER_SUBMIT` only gates Merimen writes; nothing ever submits to the
 insurer.
 Rollback = `WORKER_MAC_SCRIPTS=off` + restart **for new cases only**: a case already part-done by the scripts keeps its marks in
@@ -195,9 +198,13 @@ the reason and the fix (stopped-case popup).
   re-login off. (`case_mismatch` / `home_tab_write` belong to the worker's own Playwright steps, not this path.)
   How the popup shows them (`web/src/lib/case-stop.ts`, pinned in its test): a field the user can fix (Manager / Adjuster /
   workshop) opens Details; a logout cap shows Try again; a stop only we can fix (`no_account`, every `rules_missing` including a
-  failed `~/mrm-bot` sync, the planner not installed or out of credit, duplicate case, an old script copy) shows the reason with no
-  button; our own failure (a crash, a planner time-out or no plan written, phase_b.py wrote no final names) shows Retry; something to mend in
-  Merimen by hand shows the worker's sentence and Try again; anything else shows Try again.
+  failed `~/mrm-bot` sync, the planner not installed or out of credit, duplicate case, an old script copy, Phase B with no Merimen
+  case, no Step 2 catalogue) shows the reason with no button; our own failure (a crash, a script over 7200 s, a planner time-out or
+  no plan written, phase_b.py wrote no final names) shows Retry; something to mend in Merimen by hand, and every stop whose
+  sentence says what to press (photos out of order: 完成 twice; Select Parts did not load: 完成 again; apply_plan.py failed: check
+  the estimate) shows the worker's sentence and Try again; anything else shows Try again.
+  **Gap:** a stop only we can fix tells nobody on our side by itself: alerts.py mails only a stuck job, an account out of credit
+  and repeated failed rules pulls (open question 12).
 - Owner 2026-12-05 (question 1): **keep these safety stops**, each shown in the UI with its reason and fix.
 
 ## Several cases at once
@@ -254,6 +261,9 @@ the reason and the fix (stopped-case popup).
   `data/<PLATE>.json`); plate-keyed files shared with the owner's runs (`photoplan.json` photo names, `extmap_b4.json`,
   `state/rows_` / `sel_`, `s2/*_<PLATE>`); and every file of a case the user deletes or that never finishes (it never reaches
   `checks`). Kept on purpose: `ids.txt` and the create marks (plate + Merimen case id) for the duplicate guard.
+- **Stale Step 2 catalogue**: when Phase A's step 12 failed (it prints no STOP) but an older `s2/cat_<PLATE>.json` is still there
+  (an earlier case of the plate or the owner's run), Phase B's draft and full plan may use it; only the head start checks its age.
+  Mitigation: open question 8 (own folder per run).
 - **Same-plate wait has no end**: a first case left open (stopped for a person, never 「完成」, an abandoned double upload) holds the
   second for as long as it stays open. Within one firm the line says how to free it; across firms the waiting user cannot act
   (open question 9).
@@ -266,7 +276,7 @@ the reason and the fix (stopped-case popup).
 
 ## Tests
 - `worker/tests/test_mac_*.py`: a fake runner (no Merimen; the head-start tests in `test_mac_headstart.py` and the purge and
-  stop tests in `test_same_plate_and_purge.py` start `sleep` child processes) checks lines → timeline rows, ids, stops, timing,
+  stop tests in `test_same_plate_and_purge.py` start sleeping child processes) checks lines → timeline rows, ids, stops, timing,
   put-backs; `test_mrm_session_file.py` checks the per-window session file; `test_mac_no_vendor.py` the timeline wording;
   `test_same_plate_and_purge.py` the same-plate order on Postgres and the delete when done; `test_mac_headstart.py` the locked limit.
 - Still to write (the next plan, not this one; each needs its own plan issue): an end-to-end time per case on the timeline, a
@@ -297,3 +307,6 @@ the reason and the fix (stopped-case popup).
 11. Rules safety: pull a pinned tag instead of `main`, and/or run the worker's output-line tests (`worker/tests/test_mac_*.py`)
    in CI on every rules commit before it reaches `main`? The same check could refuse a commit that adds planner allow rules in
    the rules checkout's `.claude/settings.json` (the planner loads them) or changes its `CLAUDE.md` reply language.
+12. A stop only we can fix (no Chrome account mapping, rules checkout, planner missing, duplicate case, no catalogue) leaves the
+   case waiting with nothing the user can press, and today no mail tells the owner. Mail the owner once per such case
+   (suggested), or show these on an operator page?
