@@ -37,6 +37,8 @@ BACKOFF = (60.0, 300.0, 900.0)  # wait before the next start after 1, 2, 3+ fail
 MAIL_AFTER = 3  # failed starts in a row before the owner gets one mail
 CLOSE_WAIT = 10.0  # seconds after Browser.close before SIGTERM
 RETENTION_DAYS = 30
+WAIT_IDLE = 120.0  # another org waits for a free Chrome: an idle one is closed after this long instead of WORKER_CHROME_IDLE_MIN
+KILL_AFTER = 60.0  # a closed Chrome still running this long after Browser.close + SIGTERM is killed
 
 
 def auto_on(env=None) -> bool:
@@ -83,6 +85,7 @@ class PortMap:
     scripts: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
     auto: frozenset = frozenset()
     on: bool = False
+    browsers: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))  # port (str) -> /devtools/browser/<id> (auto)
 
     def account(self, org_id: str) -> str | None:
         from .config import account_for
@@ -102,13 +105,17 @@ class PortMap:
                 return int(p)
         return None
 
+    def is_auto_key(self, key: str) -> bool:
+        return self.on and key in self.auto
+
     def is_auto(self, org_id: str) -> bool:
         return self.on and self.org_accounts.get(org_id) in self.auto
 
 
-def make_map(accounts: Mapping[str, int], org_accounts: Mapping[str, str], scripts: Mapping[str, str], auto=(), on=False) -> PortMap:
+def make_map(accounts: Mapping[str, int], org_accounts: Mapping[str, str], scripts: Mapping[str, str], auto=(), on=False,
+             browsers: Mapping | None = None) -> PortMap:
     return PortMap(MappingProxyType(dict(accounts)), MappingProxyType(dict(org_accounts)), MappingProxyType({str(k): v for k, v in scripts.items()}),
-                   frozenset(auto), bool(on))
+                   frozenset(auto), bool(on), MappingProxyType({str(k): v for k, v in (browsers or {}).items()}))
 
 
 _LOCK = threading.Lock()
@@ -166,15 +173,17 @@ def parse_ps(text: str) -> dict[str, int]:
     return out
 
 
-def _ps() -> str:
+def _ps() -> str | None:
+    """The process list, or None when it could not be read (a list always holds at least ps itself)."""
     try:
-        return subprocess.run(["ps", "-axww", "-o", "pid=,command="], capture_output=True, text=True, timeout=10).stdout
+        out = subprocess.run(["ps", "-axww", "-o", "pid=,command="], capture_output=True, text=True, timeout=10).stdout
     except Exception:  # noqa: BLE001
-        return ""
+        return None
+    return out if out.strip() else None
 
 
-def running_profiles(ps: Callable[[], str] = _ps) -> dict[str, int]:
-    return parse_ps(ps())
+def running_profiles(ps: Callable[[], str | None] = _ps) -> dict[str, int]:
+    return parse_ps(ps() or "")
 
 
 def read_active_port(profile: str) -> tuple[int, str, float] | None:
@@ -255,8 +264,11 @@ class _Auto:
     wait_since: dict = field(default_factory=dict)  # org -> monotonic time it started waiting for a free Chrome (fairness)
     children: dict = field(default_factory=dict)  # key -> Popen of a Chrome this process started (polled, so it is reaped)
     warned: bool = False
+    scripts_mailed: bool = False
     last_busy: dict = field(default_factory=dict)  # key -> monotonic time it last had work
-    closing: dict = field(default_factory=dict)  # key -> monotonic time Browser.close was sent
+    closing: dict = field(default_factory=dict)  # key -> (monotonic time Browser.close was sent, main pid)
+    proof: dict = field(default_factory=dict)  # profile -> (pid, DevToolsActivePort mtime, port, browser path) of its last proof
+    unproven: dict = field(default_factory=dict)  # profile -> (pid, first time seen running without a proof)
     status: dict = field(default_factory=dict)  # org -> (status, detail) for an auto org without a proven Chrome
     deleted_at: float = 0.0
 
@@ -308,7 +320,7 @@ def script_keys(run_dir: str, *, cmdline=_cmdline, alive=None) -> set[str]:
         if len(parts) != 2 or parts[1] != n:
             continue
         cmd = cmdline(int(n))
-        if "python" in cmd and "tools/batch/" in cmd:
+        if "python" in cmd and ("tools/batch/" in cmd or "tools/step2/" in cmd):
             out.add(parts[0])
     return out
 
@@ -399,18 +411,38 @@ def _note(line: str) -> None:
     print(line, file=sys.stderr, flush=True)
 
 
+def _proof(prof: str, pid: int, *, version, started_at) -> tuple[int, str] | None:
+    """(port, browser path) of this profile's own Chrome. A proof is kept while the same main process runs and its
+    DevToolsActivePort is unchanged (a Chrome keeps its port for its whole life): one slow DevTools answer never drops it."""
+    got = read_active_port(prof)
+    if not got:
+        STATE.proof.pop(prof, None)
+        return None
+    c = STATE.proof.get(prof)
+    if c and c == (pid, got[2], got[0], got[1]):
+        return got[0], got[1]
+    port = prove(prof, pid, version=version, started_at=started_at)
+    if port and port == got[0]:
+        STATE.proof[prof] = (pid, got[2], got[0], got[1])
+        return port, got[1]
+    STATE.proof.pop(prof, None)
+    return None
+
+
 def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, version=_version, started_at=_started_at,
             step_tabs: set | None = None, run_dir: str | None = None, held=lambda _org: False, mail=None, close=None,
-            cmdline=_cmdline, alive=None, supports=None, env=None) -> Tick:
+            cmdline=_cmdline, alive=None, supports=None, env=None, kill=os.kill) -> Tick:
     """One tick of auto mode (main thread, from sync_sessions). A DB error: no start, no close, no delete this tick; the map still
-    shows the Chromes that are proven (that needs no DB)."""
+    shows the Chromes that are proven (that needs no DB). A process list that could not be read: the last map stays and nothing
+    is started, closed or deleted (a running Chrome would look gone)."""
     from . import mac_run
 
     t = now()
     static = cfg.org_accounts or {}
     st = cfg.state_dir
+    root = os.path.normpath(os.path.join(st, "chrome"))
     run_dir = run_dir if run_dir is not None else os.path.join(os.path.expanduser("~/mrm-bot"), "state", "run")
-    procs = running_profiles(ps)
+    text = ps()
     for key, child in list(STATE.children.items()):  # reap the Chromes this process started that have exited
         try:
             if child.poll() is not None:
@@ -424,14 +456,26 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
     orgs = sorted({r["org_id"] for r in rows if r.get("org_id")} | set(work or ()))
     orgs = [o for o in orgs if o not in static]
     keys = {o: key_for(o) for o in orgs}
-    proven: dict[str, int] = {}
-    for org, key in keys.items():
-        prof = profile_for(st, key)
-        port = prove(prof, procs.get(prof), version=version, started_at=started_at)
-        if port:
-            proven[key] = port
+    if text is None:  # ps failed: keep the last map, decide nothing
+        pm = current(cfg)
+        return Tick(pm, {o: STATE.status.get(o, ("waiting_chrome", "chrome_not_known")) for o in orgs if pm.port(o) is None},
+                    frozenset())
+    procs = parse_ps(text)
+    mine = {p: pid for p, pid in procs.items() if os.path.dirname(p) == root}  # this state folder's auto Chromes, with or without an org
+    org_of = {k: o for o, k in keys.items()}
+    running: dict[str, int] = {}  # key -> proven port, every auto Chrome of this folder
+    paths: dict[str, str] = {}
+    for prof, pid in mine.items():
+        got = _proof(prof, pid, version=version, started_at=started_at)
+        if got:
+            running[os.path.basename(prof)], paths[os.path.basename(prof)] = got
+    for prof in list(STATE.proof):
+        if prof not in mine:
+            STATE.proof.pop(prof, None)
+    proven = {k: p for k, p in running.items() if k in org_of}
     pm = make_map({**(cfg.accounts or {}), **proven}, {**static, **keys},
-                  {**mac_run.ACCOUNT_OF_PORT, **{str(p): k for k, p in proven.items()}}, auto=keys.values(), on=True)
+                  {**mac_run.ACCOUNT_OF_PORT, **{str(p): k for k, p in proven.items()}}, auto=keys.values(), on=True,
+                  browsers={str(p): paths[k] for k, p in proven.items()})
     publish(pm)
     scripts = script_keys(run_dir, cmdline=cmdline, alive=alive)
     script_orgs = frozenset(o for o, k in keys.items() if k in scripts)
@@ -456,48 +500,68 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
         if t - at < LAUNCH_LIMIT:
             continue
         STATE.launched_at.pop(key, None)
-        n = STATE.fails.get(key, 0) + 1
-        STATE.fails[key] = n
-        STATE.retry_at[key] = t + BACKOFF[min(n, len(BACKOFF)) - 1]
-        _note(f"chrome {key} did not start in {int(LAUNCH_LIMIT)} s (try {n})")
-        pid = procs.get(profile_for(st, key))
+        _failed_start(org, key, t, mail)
+        pid = mine.get(profile_for(st, key))
         if pid and key not in scripts:  # it runs but never answered: stopped, so it does not hold a slot for ever
-            try:
-                os.kill(int(pid), signal.SIGTERM)
-            except OSError:
-                pass
-        if n >= MAIL_AFTER and key not in STATE.mailed and mail:
-            STATE.mailed.add(key)
-            try:
-                mail(org)
-            except Exception:  # noqa: BLE001
-                pass
-    # 2. idle close: no work, no hold, no live script, no step tab, for the whole idle time
-    for org, key in keys.items():
-        port = proven.get(key)
-        if not port:
+            _signal(kill, pid, signal.SIGTERM)
+            STATE.unproven.pop(profile_for(st, key), None)
+    # 1b. a Chrome of this folder that runs but does not prove itself (started by an earlier worker, or wedged): stopped after the
+    # same time, so it never holds a slot for ever. Never under a live script of its account
+    for prof, pid in mine.items():
+        key = os.path.basename(prof)
+        if key in running or key in STATE.launched_at:
+            STATE.unproven.pop(prof, None)
             continue
-        busy = org in work or held(org) or key in scripts or _tabs_busy(port, set(step_tabs or ()))
+        first = STATE.unproven.get(prof)
+        if not first or first[0] != pid:
+            STATE.unproven[prof] = (pid, t)
+            continue
+        if t - first[1] >= LAUNCH_LIMIT and key not in scripts:
+            _note(f"chrome {key} runs but does not answer: stopped")
+            _signal(kill, pid, signal.SIGTERM)
+            STATE.unproven.pop(prof, None)
+    for prof in list(STATE.unproven):
+        if prof not in mine:
+            STATE.unproven.pop(prof, None)
+    # 2. idle close, over EVERY auto Chrome of this folder (an org that stopped or left the list too): no work, no live script, no
+    # step tab, no hold, for the idle time. While another org waits for a free Chrome the idle time is WAIT_IDLE and a hold does
+    # not keep a Chrome open
+    someone_waits = bool(STATE.wait_since)
+    limit = WAIT_IDLE if someone_waits else idle_seconds(env)
+    tabs = set(step_tabs or ())
+    for key, port in running.items():
+        org = org_of.get(key)
+        busy = (org is not None and org in work) or key in scripts or _tabs_busy(port, tabs) or (
+            org is not None and not someone_waits and held(org))
         if busy or key not in STATE.last_busy:
             STATE.last_busy[key] = t
             continue
-        if t - STATE.last_busy[key] >= idle_seconds(env) and key not in STATE.closing:
-            STATE.closing[key] = t
-            _note(f"chrome {key} idle for {int(idle_seconds(env) // 60)} min: closed")
+        if t - STATE.last_busy[key] >= limit and key not in STATE.closing:
+            pid = mine.get(profile_for(st, key))
+            STATE.closing[key] = (t, pid)
+            _note(f"chrome {key} idle for {int(limit // 60) or 1} min: closed")
             try:
-                (close or close_chrome)(port, procs.get(profile_for(st, key)))
+                (close or close_chrome)(port, pid)
             except Exception:  # noqa: BLE001
                 pass
-    for key in list(STATE.closing):
-        if profile_for(st, key) not in procs:
+    for key, (t0, pid) in list(STATE.closing.items()):
+        now_pid = mine.get(profile_for(st, key))
+        if now_pid is None or now_pid != pid:
             STATE.closing.pop(key, None)
+            STATE.last_busy.pop(key, None)
+        elif t - t0 >= CLOSE_WAIT + KILL_AFTER:  # Browser.close and SIGTERM did not end it
+            _note(f"chrome {key} did not close: killed")
+            _signal(kill, pid, signal.SIGKILL)
+            STATE.closing.pop(key, None)
+    for key in list(STATE.last_busy):
+        if key not in running:
             STATE.last_busy.pop(key, None)
     # 3. starts: longest waiting first, then the oldest work, then org id. The count is every auto Chrome on this machine plus the
     # starts of this tick (a Chrome of another state folder or of an earlier worker counts too)
     slots = chrome_max(env) - len(procs)
     waiting: dict[str, tuple[str, str]] = {}
-    for org in orgs:
-        if org not in work:
+    for org in list(STATE.wait_since):
+        if org not in work or keys.get(org) in proven:
             STATE.wait_since.pop(org, None)
     cand = [o for o in orgs if o in work and keys[o] not in proven]
     for org in sorted(cand, key=lambda o: (STATE.wait_since.get(o, float("inf")), str(work[o]), o)):
@@ -510,23 +574,36 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
         if t < STATE.retry_at.get(key, 0.0):
             waiting[org] = ("waiting_chrome", "chrome_start_failed")
             continue
-        if slots <= 0 or not ok_scripts:
+        if not ok_scripts:
+            if not STATE.scripts_mailed and mail:
+                STATE.scripts_mailed = True
+                try:
+                    mail(org, "scripts")
+                except Exception:  # noqa: BLE001
+                    pass
+            waiting[org] = ("waiting_chrome", "chrome_scripts_old")
+            continue
+        if slots <= 0:
             STATE.wait_since.setdefault(org, t)
             waiting[org] = ("waiting_chrome", "chrome_full")
             continue
-        os.makedirs(prof, mode=0o700, exist_ok=True)
-        try:
-            os.chmod(prof, 0o700)
-        except OSError:
-            pass
-        try:
-            os.remove(os.path.join(prof, "DevToolsActivePort"))  # an old file must never be read as this start's port
-        except OSError:
-            pass
         STATE.launched_at[key] = t
         STATE.wait_since.pop(org, None)
         slots -= 1
-        child = launch(_argv(cfg, prof))
+        try:
+            os.makedirs(prof, mode=0o700, exist_ok=True)
+            os.chmod(prof, 0o700)
+            try:
+                os.remove(os.path.join(prof, "DevToolsActivePort"))  # an old file must never be read as this start's port
+            except FileNotFoundError:
+                pass
+            child = launch(_argv(cfg, prof))
+        except Exception as e:  # noqa: BLE001  (a bad CHROME_BIN or a full disk: this org waits, every other org goes on)
+            _note(f"chrome {key} could not be started ({type(e).__name__})")
+            STATE.launched_at.pop(key, None)
+            _failed_start(org, key, t, mail)
+            waiting[org] = ("waiting_chrome", "chrome_start_failed")
+            continue
         if child is not None and hasattr(child, "poll"):
             STATE.children[key] = child
         waiting[org] = ("waiting_login", "chrome_starting")
@@ -534,8 +611,28 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
         if keys[org] not in proven and org not in waiting:
             waiting[org] = ("idle", "no_work")
     STATE.status = dict(waiting)
-    _cleanup(cfg, repo, procs, work, scripts, held)
+    _cleanup(cfg, repo, mine, work, scripts, held)
     return Tick(pm, waiting, script_orgs)
+
+
+def _failed_start(org: str, key: str, t: float, mail) -> None:
+    n = STATE.fails.get(key, 0) + 1
+    STATE.fails[key] = n
+    STATE.retry_at[key] = t + BACKOFF[min(n, len(BACKOFF)) - 1]
+    _note(f"chrome {key} did not start (try {n})")
+    if n >= MAIL_AFTER and key not in STATE.mailed and mail:
+        STATE.mailed.add(key)
+        try:
+            mail(org)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _signal(kill, pid, sig) -> None:
+    try:
+        kill(int(pid), sig)
+    except (OSError, TypeError, ValueError):
+        pass
 
 
 def _cleanup(cfg, repo, procs: dict, work: dict, scripts: set, held) -> None:

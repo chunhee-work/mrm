@@ -5,7 +5,7 @@ import { workshopState } from "@/lib/ext/workshop-rules";
 import { db, schema } from "@/db";
 import { requireUser } from "@/lib/session";
 import { credView } from "@/lib/ext/worker-store";
-import { chromeWaitIds } from "@/lib/ext/chrome-wait";
+import { chromeWaitIds, type ChromeWait } from "@/lib/ext/chrome-wait";
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { CONFIRM_COUNT } from "@/lib/photos/confirm-sql";
 import CaseTable, { type CaseRow } from "@/components/app/case-table";
@@ -118,9 +118,9 @@ async function caseRows(rows: LineCase[]): Promise<CaseRow[]> {
   };
   const total = new Map(todo.map((x) => [x.caseId, Number(x.total)]));
   // plan #254: every Chrome of the worker computer is busy with other accounts: the case's line says it waits its turn
-  const chromeWait = rows.length ? await chromeWaitIds(rows[0].orgId, open) : new Set<string>();
+  const chromeWait = rows.length ? await chromeWaitIds(rows[0].orgId, open) : new Map<string, ChromeWait>();
   return rows.map((c) => ({
-    chromeWait: chromeWait.has(c.id),
+    chromeWait: chromeWait.get(c.id),
     deskConfirm: confirm.get(c.id) ?? 0,
     deskTotal: total.get(c.id) ?? 0,
     photosDone: c.photosDoneAt != null,

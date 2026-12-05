@@ -1,14 +1,24 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chromeFull } from "./chrome-wait";
+import { chromeWaitOf, FRESH_MS } from "./chrome-wait";
 import { DICTS, LANGS } from "../i18n";
 
-test("only the worker's own words mean every Chrome is busy", () => {
-  assert.equal(chromeFull({ status: "waiting_chrome", detail: "chrome_full" }), true);
-  for (const s of [null, undefined, { status: "waiting_chrome", detail: "chrome_start_failed" }, { status: "waiting_login", detail: "chrome_starting" },
-    { status: "idle", detail: "no_work" }, { status: "connected", detail: null }]) assert.equal(chromeFull(s), false, JSON.stringify(s));
+const now = Date.parse("2026-12-05T12:00:00Z");
+const fresh = new Date(now - 30_000);
+
+test("only the live worker's own words say a case waits for its Chrome", () => {
+  assert.equal(chromeWaitOf({ status: "waiting_chrome", detail: "chrome_full", lastSeenAt: fresh }, now), "full");
+  assert.equal(chromeWaitOf({ status: "waiting_chrome", detail: "chrome_start_failed", lastSeenAt: fresh }, now), "broken");
+  assert.equal(chromeWaitOf({ status: "waiting_chrome", detail: "chrome_scripts_old", lastSeenAt: fresh }, now), "broken");
+  for (const s of [null, undefined, { status: "waiting_login", detail: "chrome_starting", lastSeenAt: fresh }, { status: "idle", detail: "no_work", lastSeenAt: fresh },
+    { status: "connected", detail: null, lastSeenAt: fresh }, { status: "waiting_chrome", detail: "chrome_not_known", lastSeenAt: fresh }]) assert.equal(chromeWaitOf(s, now), null, JSON.stringify(s));
 });
 
-test("the line is written in every language", () => {
-  for (const lang of LANGS) assert.ok((DICTS[lang] as Record<string, string>)["list.s.chromeFull"], lang);
+test("a row left by a stopped worker says nothing", () => {
+  assert.equal(chromeWaitOf({ status: "waiting_chrome", detail: "chrome_full", lastSeenAt: new Date(now - FRESH_MS - 1) }, now), null);
+  assert.equal(chromeWaitOf({ status: "waiting_chrome", detail: "chrome_full", lastSeenAt: null }, now), null);
+});
+
+test("both lines are written in every language", () => {
+  for (const lang of LANGS) for (const k of ["list.s.chromeFull", "list.s.chromeBroken"]) assert.ok((DICTS[lang] as Record<string, string>)[k], `${lang} ${k}`);
 });

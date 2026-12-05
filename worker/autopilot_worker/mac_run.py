@@ -94,6 +94,7 @@ _STOP = [
 _PRICE_STOP = re.compile(r"^(?:PRICE|HINGE) STOP (\S+) (.+)$")  # tools/step2/manual_prices.py, finish.py (plan #246)
 _SOFT_PHOTOS = re.compile(r"original photos not found|run `final` first")
 LOGGED_OUT = 75  # tools/batch/mrm.py wait_login under MRM_WORKER=1
+CHROME_CHANGED = 76  # tools/batch/mrm.py same_chrome: the account's auto Chrome went away under the run (plan #254)
 _NARR = re.compile(r"VERIFY:\s*(.*)")
 _ERR = re.compile(r": ERR ")  # narrpar / reportpar: the page broke for this case
 # one case = one batch, so these lines (they name no plate) are this case's: apply_plan's manual rows or estimate details did not
@@ -116,10 +117,12 @@ class MacRun:
     undone: bool = False  # phase B: 完成 was taken back (or a name changed) during the run: nothing further was written
     logged_out: bool = False  # Merimen logged out during the run (tools/batch/mrm.py wait_login with MRM_WORKER=1: exit 75)
     photo_stage: bool = False  # phase B: the run ended inside phase_b.py after its photo writes began (playbook 06)
+    chrome_changed: bool = False  # the account's own auto Chrome went away under the run (exit 76): put back, plan #254
 
     @property
     def ok(self) -> bool:
-        return self.code == 0 and not self.stops and self.narratives_ok is not False and not self.logged_out and not self.undone
+        return (self.code == 0 and not self.stops and self.narratives_ok is not False and not self.logged_out and not self.undone
+                and not self.chrome_changed)
 
 
 # The worker's own keys, which no batch script reads (the scripts use the Chrome debug port, ~/mrm-bot sessions and TYPESAFE_API_KEY):
@@ -135,11 +138,15 @@ def script_env(env=None) -> dict:
 
 def _env(*, batch: str, account: str, test: bool, done: bool, plate: str, manager: str, adjuster: str, port: int | None = None) -> dict:
     e = {**script_env(), "BATCH_DIR": batch, "MRM_ACCOUNT": account, "PAR": "1", "PYTHONUNBUFFERED": "1", "MRM_WORKER": "1"}
-    if not port:  # the port of the snapshot the job started with (plan #254); without one, the worker's own static Chrome if any
-        from . import chrome_ports
+    from . import chrome_ports
 
-        port = chrome_ports.current().port_of_script_account(account) if chrome_ports.auto_on() else None
-        port = port or next((p for p, a in EXTRA_PORTS.items() if a == account), None)
+    pm = chrome_ports.current() if chrome_ports.auto_on() else None
+    if not port:  # without the job's own port: the worker's own static Chrome first (never the owner's 9222 by account name)
+        port = next((p for p, a in EXTRA_PORTS.items() if a == account), None) or (pm.port_of_script_account(account) if pm else None)
+    e.pop("MRM_CDP_BROWSER", None)
+    if pm and port and pm.is_auto_key(account):
+        # the browser id this snapshot proved for the account's own Chrome; another Chrome on the port (or none) stops the run
+        e["MRM_CDP_BROWSER"] = pm.browsers.get(str(port), "gone") if pm.script_account(port) == account else "gone"
     if port:
         e["MRM_CDP"] = f"http://127.0.0.1:{port}"   # this account's window is the worker's own Chrome on that port
     else:
@@ -360,6 +367,9 @@ def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool
         if line.startswith("LOGGEDOUT"):
             run.logged_out = True
             continue
+        if line.startswith("CHROMECHANGED"):
+            run.chrome_changed = True
+            continue
         if line.startswith("== 7 narratives"):
             narr_step = True
         worklist = "not in the worklist" in line
@@ -383,7 +393,9 @@ def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool
         run.stops = [x for x in run.stops if not x.startswith("Traceback")]
     if code == LOGGED_OUT:
         run.logged_out = True
-    if run.logged_out:
+    if code == CHROME_CHANGED:
+        run.chrome_changed = True
+    if run.logged_out or run.chrome_changed:
         return _ids_timing(run, phase, batch)  # not a stop for a person: the worker logs in again and puts the job back
     if code not in (0,) and not run.stops:
         run.stops.append(f"{script or 'phase_a.py' if phase == 'A' else 'phase_b.py'} ended with code {code}")

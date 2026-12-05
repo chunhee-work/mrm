@@ -76,3 +76,42 @@ def test_mrm_worker_never_falls_back_to_the_owner(tmp_path):
     assert r.returncode != 0 and "MRM_ACCOUNT" in r.stderr
     r = _mrm({"MRM_WORKER": "1", "MRM_ACCOUNT": "NVISSAC"}, tmp_path)  # a legacy account keeps its own table entry
     assert r.returncode == 0 and r.stdout.split()[:3] == ["NVISSAC", "session_nv.txt", "http://127.0.0.1:9223"]
+
+
+def test_mrm_stops_when_another_chrome_answers_on_the_port(tmp_path):
+    """Review r1 (PR #255): an auto port is the OS's to give again. With the browser id the worker proved, mrm.py stops (exit 76)
+    before any script, and never copies a session out of a Chrome that is not this account's own."""
+    import http.server
+    import json as _json
+    import subprocess as sp
+    import sys
+    import threading
+    from pathlib import Path
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            ver = {"webSocketDebuggerUrl": f"ws://127.0.0.1:{self.server.server_port}/devtools/browser/OTHER"}
+            body = _json.dumps(ver if self.path.startswith("/json/version") else []).encode()
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    batch = Path(__file__).resolve().parents[2] / "tools" / "batch"
+    acc = "a" + "1" * 32
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "MRM_ACCOUNT": acc, "MRM_WORKER": "1",
+           "MRM_CDP": f"http://127.0.0.1:{srv.server_port}"}
+    code = "import sys; sys.path.insert(0, %r); import mrm; mrm.sync_session(); print('went on')" % str(batch)
+    try:
+        bad = sp.run([sys.executable, "-c", code], env={**env, "MRM_CDP_BROWSER": "/devtools/browser/MINE"}, capture_output=True, text=True, timeout=30)
+        good = sp.run([sys.executable, "-c", code], env={**env, "MRM_CDP_BROWSER": "/devtools/browser/OTHER"}, capture_output=True, text=True, timeout=30)
+        old = sp.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=30)
+    finally:
+        srv.shutdown()
+    assert bad.returncode == 76 and "CHROMECHANGED" in bad.stdout and "went on" not in bad.stdout
+    assert good.returncode == 0 and "went on" in good.stdout
+    assert old.returncode == 0 and "went on" in old.stdout  # no browser id (static Chromes, the owner's runs): as before

@@ -40,11 +40,33 @@ else:
 CDP = os.environ.get("MRM_CDP") or CDP
 
 
+# plan #254: the browser id the worker proved for this account's own Chrome (/devtools/browser/<id>). An auto Chrome's port is the
+# OS's to give again: if that Chrome went away and another account's Chrome now answers on the port, the run stops at once (exit 76,
+# the worker puts the job back) and never copies or uses that other account's session.
+BROWSER = os.environ.get("MRM_CDP_BROWSER") or ""
+CHROME_CHANGED = 76
+
+
+def same_chrome():
+    if not BROWSER:
+        return
+    import json as _j, urllib.request as _u
+    try:
+        ws = str(_j.load(_u.urlopen(CDP + "/json/version", timeout=5)).get("webSocketDebuggerUrl") or "")
+    except Exception:
+        ws = ""
+    m = re.match(r"^wss?://[^/]+(/devtools/browser/[^?#]+)$", ws)
+    if not m or m.group(1) != BROWSER:
+        print("CHROMECHANGED: this account's Chrome went away (the worker starts it again and goes on)", flush=True)
+        os._exit(CHROME_CHANGED)  # every thread of the batch stops here, before any script touches the other Chrome
+
+
 def acc_env():
     return {**os.environ, "SESSF": SESSF, "CDP": CDP}
 
 
 def run(*a, timeout=900):
+    same_chrome()
     sync_session()   # a newer login in the window always wins over the saved file, before ANY script touches Merimen
     a = [SESSF if x == "session_base.txt" else x for x in a]
     r = subprocess.run(["node", *a], capture_output=True, text=True, cwd=H, timeout=timeout, env=acc_env())
@@ -56,6 +78,7 @@ def sync_session():
     the saved file (the user logged in by hand), save the window's session FIRST, so a check never runs with an old session
     (testing an old session in the same browser logs the new one out)."""
     import json as _j, urllib.request as _u
+    same_chrome()  # never copy a session out of a Chrome that is not this account's own
     try:
         tabs = _j.load(_u.urlopen(CDP + "/json/list", timeout=5))
     except Exception:

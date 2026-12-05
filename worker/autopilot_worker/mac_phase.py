@@ -164,14 +164,20 @@ def _account_port(driver, case: dict) -> tuple[str | None, int | None]:
     f = getattr(driver, "cdp_port_for", None)
     if not f:
         return "TC0607", None  # a driver without a port map (one Chrome on 9222)
+    if chrome_ports.auto_on():  # port and account from the SAME snapshot (a tick may publish a new map in between)
+        pm = chrome_ports.current()
+        port = pm.port(case.get("org_id") or "")
+        acc = (pm.script_account(port) or mac_run.ACCOUNT_OF_PORT.get(str(port))) if port else None
+        return (acc, int(port)) if acc else (None, None)
     try:
         port = f(case.get("org_id") or "")
     except Exception:  # noqa: BLE001
         port = None
     if not port:
         return None, None
-    acc = chrome_ports.current().script_account(port) or mac_run.ACCOUNT_OF_PORT.get(str(port))
-    return (acc, int(port)) if acc else (None, None)
+    acc = mac_run.ACCOUNT_OF_PORT.get(str(port))
+    # switch off: no port is handed to the scripts (mac_run._env picks it by account name, exactly as before plan #254)
+    return (acc, None) if acc else (None, None)
 
 
 def _account(driver, case: dict) -> str | None:
@@ -183,16 +189,21 @@ def _chrome_gone(driver, case: dict, port_at_start: int | None, run, phase: str,
     auto Chrome after a crash) is put back without counting a failure, as after a logout. None = not such a run (a normal failure)."""
     from .pipeline import Outcome
 
-    if not port_at_start or run.code == 0:
+    from . import chrome_ports
+
+    if getattr(run, "chrome_changed", False):  # the script itself saw another Chrome (or none) on the port: never a stop
+        return Outcome("requeue", error="chrome_restarted",
+                       event=f"Phase {phase} interrupted (the account's Chrome was restarted). It runs again by itself from where it stopped."[:EVENT_MAX],
+                       **common)
+    if not port_at_start or run.code == 0 or run.photo_stage:  # a Phase B photo write that broke half way stays a stop (playbook 06)
         return None
-    f = getattr(driver, "cdp_port_for", None)
-    try:
-        now_port = f(case.get("org_id") or "") if f else port_at_start
-    except Exception:  # noqa: BLE001
-        now_port = None
-    if now_port == port_at_start:
+    # only positive evidence: the org's Chrome is proven on ANOTHER port now. No port in this tick's map is "not known" (a slow
+    # DevTools answer), never taken as a restart: the run's own stop or put-back stands
+    now_port = chrome_ports.current().port(case.get("org_id") or "")
+    if now_port is None or now_port == port_at_start:
         return None
-    return Outcome("requeue", event=f"Phase {phase} interrupted (the account's Chrome was restarted). It runs again by itself from where it stopped."[:EVENT_MAX],
+    return Outcome("requeue", error="chrome_restarted",
+                   event=f"Phase {phase} interrupted (the account's Chrome was restarted). It runs again by itself from where it stopped."[:EVENT_MAX],
                    **common)
 
 
@@ -379,8 +390,14 @@ def _unreadable(e: PhotoUnreadable, phase: str):
 
 
 def _no_account(case: dict, phase: str):
+    from . import chrome_ports
     from .pipeline import Outcome
 
+    pm = chrome_ports.current()
+    org = case.get("org_id") or ""
+    if pm.is_auto(org) or (pm.on and org not in pm.org_accounts):  # an auto org, or one this tick has not listed yet
+        # plan #254: the org's own Chrome is not up (yet) or the worker computer is full: the job waits, it is not a stop
+        return Outcome("requeue", error="chrome_wait", event=f"Phase {phase} waits for this account's Chrome on the worker computer")
     return Outcome("failed", case_status="waiting_user", error="no_account",
                    event=f"Phase {phase} stopped. This account has no worker Chrome yet (no ready Merimen login, or the worker computer is full)")
 

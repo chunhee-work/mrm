@@ -15,6 +15,7 @@ from .jobs import CLAIM_SQL, CLAIM_SQL_NO_WORKSHOPS, GIVE_BACK_SQL, RECLAIM_SQL,
 from .login_page import backoff_seconds
 from .pipeline import Outcome
 
+GIVE_BACK = ("create_busy", "chrome_wait", "chrome_restarted")  # requeues that give the claim's try back (60 s wait)
 LOST_EVENT = "Merimen logged out during"  # the event every logout put-back writes (loop.session_lost_outcome); the cap counts these
 LOST_WINDOW = "6 hours"
 
@@ -24,6 +25,11 @@ MAX_ATTEMPTS = 3  # a lease that ran out (jobs.RECLAIM_SQL) or a worker error (l
 REQUEUE_MAX_ATTEMPTS = 4
 
 _DETAIL_BAD = ("cfid", "cftoken", "http", "password=")
+
+
+def _one_line(sql: str) -> str:
+    """A multi-line SQL fragment as one line: `--` comment lines dropped (joined, they would comment out the rest)."""
+    return " ".join(ln.strip() for ln in sql.splitlines() if ln.strip() and not ln.strip().startswith("--"))
 
 
 def clean_detail(detail: str | None) -> str | None:
@@ -317,14 +323,26 @@ class PgRepo:
         return [r[0] for r in rows]
 
     def chrome_work(self) -> dict[str, object]:
-        """Plan #254 "work" for an auto Chrome: org -> earliest created_at of a queued Phase A, a queued Phase B whose photos are done,
-        or a running Phase A / Phase B; or a saved login waiting for its first check. Paused jobs are not work (they wait for the user
-        or a hold)."""
+        """Plan #254 "work" for an auto Chrome: org -> earliest created_at of a job the claim would take once the org's Chrome is
+        logged in (the claim's own rules, without the session one: a queued Phase A past the workshop Confirm, a queued Phase B whose
+        photos are done; a checks job too when MAC mode is off), a running Merimen step, or a saved login waiting for its first
+        check. A job that waits for the user (workshop Confirm, consent off, a blocked login) never holds a Chrome."""
+        from .jobs import WS_GATE
+        from .mac_phase import enabled
+
+        checks = "" if enabled() else " OR (j.step = 'checks' AND c.status IN ('checking', 'waiting_user'))"
+        running = "('phase_a', 'phase_b')" if enabled() else "('phase_a', 'phase_b', 'checks')"
         rows = self.db.execute(
             "SELECT org_id, min(at) FROM ("
-            " SELECT c.org_id, j.created_at AS at FROM jobs j JOIN cases c ON c.id = j.case_id"
-            " WHERE j.step IN ('phase_a', 'phase_b') AND c.deleted_at IS NULL AND (j.state = 'running' OR (j.state = 'queued' AND"
-            " (j.step = 'phase_a' OR c.photos_done_at IS NOT NULL)))"
+            " SELECT c.org_id, j.created_at AS at FROM jobs j JOIN cases c ON c.id = j.case_id WHERE c.deleted_at IS NULL AND ("
+            f" (j.state = 'running' AND j.step IN {running})"
+            " OR (j.state = 'queued' AND ("
+            "  (j.step = 'phase_a' AND c.status IN ('phase_a', 'waiting_user') " + _one_line(WS_GATE) + ")"
+            "  OR (j.step = 'phase_b' AND c.status IN ('waiting_user', 'phase_b') AND c.photos_done_at IS NOT NULL)" + checks +
+            " ) AND EXISTS (SELECT 1 FROM merimen_credentials mc WHERE mc.org_id = c.org_id AND mc.verify_state = 'ok' AND NOT mc.blocked)"
+            " AND EXISTS (SELECT 1 FROM ext_org_settings g WHERE g.org_id = c.org_id AND g.enabled"
+            " AND btrim(coalesce(g.consent_reference, '')) <> '')"
+            " AND EXISTS (SELECT 1 FROM ext_consents k WHERE k.org_id = c.org_id)))"
             # a saved login waiting for its first check needs the org's Chrome too (verify_once types it there)
             " UNION ALL SELECT org_id, updated_at FROM merimen_credentials WHERE verify_state IN ('queued', 'checking') AND NOT blocked"
             ") w GROUP BY org_id"
@@ -389,7 +407,8 @@ class PgRepo:
         if outcome.job_state == "requeue":
             # put back with a wait (jobs.not_before, migration 0007), and only so many times: `attempts` is the number of claims so far
             attempts = int(job.get("attempts") or 1)
-            busy = outcome.error == "create_busy"  # only waited for another case's create: never a try (WORKER_SLOTS > 1)
+            # only waited for another case's create, or for the account's own Chrome (plan #254): never a try
+            busy = outcome.error in GIVE_BACK
             gave_up = attempts >= REQUEUE_MAX_ATTEMPTS and not outcome.session_lost and not busy
             state = "failed" if gave_up else "queued"
         if outcome.session_lost and state == "queued":
@@ -403,7 +422,7 @@ class PgRepo:
                 "UPDATE worker_sessions SET status = 'expired', detail = 'not_logged_in' WHERE org_id = %s AND status = 'connected'",
                 (job["org_id"],),
             ))
-        elif outcome.error == "create_busy" and state == "queued":
+        elif outcome.error in GIVE_BACK and state == "queued":
             st.append((
                 "UPDATE jobs SET state = 'queued', locked_by = NULL, locked_at = NULL, attempts = GREATEST(attempts - 1, 0), "
                 "not_before = now() + interval '60 seconds' WHERE id = %s AND state = 'running'",

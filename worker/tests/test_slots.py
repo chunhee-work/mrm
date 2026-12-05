@@ -2354,10 +2354,18 @@ def test_auto_chrome_queries_on_a_real_schema():
         " ('c5','phase_a','queued'), ('c2','checks','queued')",
         "UPDATE cases SET photos_done_at = now() WHERE id = 'c4'",
         "INSERT INTO merimen_credentials (org_id, username_hint, wrapped_dek, dek_nonce, username_ct, username_nonce, password_ct, "
-        "password_nonce, verify_state) VALUES ('o4','u','a','b','c','d','e','f','queued')",
+        "password_nonce, verify_state) VALUES ('o4','u','a','b','c','d','e','f','queued'), ('o3','u','a','b','c','d','e','f','ok')",
+        "INSERT INTO ext_org_settings (org_id, enabled, consent_reference) VALUES ('o3', true, 'ref')",
+        "INSERT INTO ext_consents (org_id, user_id, wording_version) VALUES ('o3', 'u1', 'v1')",
+        # o5: a queued Phase A but no consent: the claim would never take it, so it never holds a Chrome
+        "INSERT INTO organizations (id, name) VALUES ('o5', 'Five')",
+        "INSERT INTO cases (id, org_id, plate, status) VALUES ('c6','o5','E1','phase_a')",
+        "INSERT INTO jobs (case_id, step, state) VALUES ('c6','phase_a','queued')",
+        "INSERT INTO merimen_credentials (org_id, username_hint, wrapped_dek, dek_nonce, username_ct, username_nonce, password_ct, "
+        "password_nonce, verify_state) VALUES ('o5','u','a','b','c','d','e','f','ok')",
     ]
     r = run(got, seed=seed)
     assert sorted(row[0] for row in r[0]) == ["o1", "o3", "o4"]  # o4: its saved login waits for the first check
-    assert sorted(row[0] for row in r[1]) == ["o1", "o2", "o4"]
-    assert sorted(row[0] for row in r[2]) == ["o1", "o2", "o3", "o4"] and all(float(row[1]) > 0 for row in r[2])
+    assert sorted(row[0] for row in r[1]) == ["o1", "o2", "o3", "o4", "o5"]
+    assert sorted(row[0] for row in r[2]) == ["o1", "o2", "o3", "o4", "o5"] and all(float(row[1]) > 0 for row in r[2])
     assert [row[0] for row in r[3]] == ["o1"]  # o2 sits on its own auto port

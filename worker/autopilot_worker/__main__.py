@@ -781,15 +781,31 @@ def _page_provider(cfg: Config):
     state = _State()
 
     def _browser(org_id: str):
-        port = chrome_ports.current(cfg).port(org_id)
+        pm = chrome_ports.current(cfg)
+        port = pm.port(org_id)
         if not port:
             return None, None
+        if port in state and pm.on:
+            # an auto Chrome's port is the OS's to give again (plan #254): a connection to a Chrome that went away, or to an earlier
+            # Chrome on this port, is dropped and its driver stopped, never reused
+            old = state[port]
+            want = pm.browsers.get(str(port))
+            try:
+                dead = not old[1].is_connected()
+            except Exception:  # noqa: BLE001
+                dead = True
+            if dead or (want is not None and len(old) > 2 and old[2] != want):
+                state.pop(port, None)
+                try:
+                    old[0].stop()
+                except Exception:  # noqa: BLE001
+                    pass
         if port not in state:
             from playwright.sync_api import sync_playwright
 
             pw = sync_playwright().start()
             try:
-                state[port] = (pw, pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}"))
+                state[port] = (pw, pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}"), pm.browsers.get(str(port)))
             except Exception:
                 pw.stop()  # a connect that fails leaves no driver process behind
                 raise

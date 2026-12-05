@@ -262,8 +262,11 @@ def test_db_error_starts_closes_and_deletes_nothing(tmp_path):
 
 def test_scripts_without_marker_start_nothing(tmp_path):
     host, cfg = Host(), _cfg(tmp_path)
-    tk = _tick(cfg, Repo(work={"o": "t"}), host, 1.0, supports=False)
-    assert host.launched == [] and tk.waiting == {"o": ("waiting_chrome", "chrome_full")}
+    mails = []
+    tk = _tick(cfg, Repo(work={"o": "t"}), host, 1.0, supports=False, mail=lambda *a: mails.append(a))
+    _tick(cfg, Repo(work={"o": "t"}), host, 2.0, supports=False, mail=lambda *a: mails.append(a))
+    assert host.launched == [] and tk.waiting == {"o": ("waiting_chrome", "chrome_scripts_old")}
+    assert mails == [("o", "scripts")]  # one mail to the people who run the worker computer
 
 
 def test_static_orgs_never_get_an_auto_chrome(tmp_path):
@@ -451,3 +454,91 @@ def test_selftest_fails_when_not_proven(tmp_path):
     rc = cp.selftest("/opt/chrome", base=str(tmp_path), launch=lambda argv: host.launch(argv, answer=False), ps=host.ps,
                      version=host.version, started_at=lambda _p: None, wait=1.0, sleep=lambda _s: None)
     assert rc == 1
+
+
+# ------------------------------------------------------------------------------------------------- review round 1 (PR #255)
+
+
+def test_ps_failure_keeps_the_map_and_decides_nothing(tmp_path):
+    host, cfg = Host(), _cfg(tmp_path)
+    prof = _running(cfg, host, "o")
+    repo = Repo(work={"o": "t", "p": "t"})
+    tk = _tick(cfg, repo, host, 1.0)
+    port = tk.pm.port("o")
+    assert port
+    host.launched.clear()
+    closed = []
+    tk = cp.refresh(cfg, repo, [], launch=host.launch, now=lambda: 99999.0, ps=lambda: None, version=host.version,
+                    started_at=lambda _p: None, supports=True, run_dir=str(tmp_path / "run"), close=lambda *a: closed.append(a))
+    assert tk.pm.port("o") == port and host.launched == [] and closed == []
+    assert os.path.exists(os.path.join(prof, "DevToolsActivePort"))  # a live Chrome's file is never removed on a failed ps
+
+
+def test_slow_devtools_answer_keeps_a_proven_chrome(tmp_path):
+    host, cfg = Host(), _cfg(tmp_path)
+    _running(cfg, host, "o")
+    repo = Repo(work={"o": "t"})
+    port = _tick(cfg, repo, host, 1.0).pm.port("o")
+    slow = lambda _p: (_ for _ in ()).throw(TimeoutError())  # noqa: E731
+    tk = cp.refresh(cfg, repo, [], launch=host.launch, now=lambda: 2.0, ps=host.ps, version=slow, started_at=lambda _p: None,
+                    supports=True, run_dir=str(tmp_path / "run"))
+    assert tk.pm.port("o") == port and tk.pm.browsers[str(port)].startswith("/devtools/browser/")
+
+
+def test_chrome_of_an_org_that_left_the_list_is_closed(tmp_path):
+    host, cfg = Host(), _cfg(tmp_path)
+    _running(cfg, host, "gone")  # e.g. the user pressed Stop: no row, no work
+    closed = []
+    for t in (0.0, 1300.0):
+        _tick(cfg, Repo(), host, t, close=lambda *a: closed.append(a))
+    assert len(closed) == 1
+
+
+def test_short_idle_while_someone_waits(tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKER_CHROME_MAX", "1")
+    host, cfg = Host(), _cfg(tmp_path)
+    _running(cfg, host, "idle")
+    closed = []
+    repo = Repo(work={"waiter": "t"})
+    held = lambda o: o == "idle"  # noqa: E731  (a hold does not keep a Chrome while another org waits)
+    _tick(cfg, repo, host, 0.0, held=held, close=lambda *a: closed.append(a))
+    _tick(cfg, repo, host, cp.WAIT_IDLE - 1, held=held, close=lambda *a: closed.append(a))
+    assert closed == []
+    _tick(cfg, repo, host, cp.WAIT_IDLE + 1, held=held, close=lambda *a: closed.append(a))
+    assert len(closed) == 1
+
+
+def test_unproven_chrome_is_stopped_after_the_launch_limit(tmp_path):
+    host, cfg = Host(), _cfg(tmp_path)
+    prof = cp.profile_for(cfg.state_dir, cp.key_for("o"))
+    host.procs[prof] = (6100, 52000, "bx")  # runs, but writes no DevToolsActivePort (an earlier worker's, wedged)
+    kills = []
+    for t in (0.0, cp.LAUNCH_LIMIT - 1, cp.LAUNCH_LIMIT + 1):
+        tk = _tick(cfg, Repo(work={"o": "t"}), host, t, kill=lambda *a: kills.append(a))
+    assert kills == [(6100, cp.signal.SIGTERM)] and tk.waiting["o"] == ("waiting_login", "chrome_starting")
+
+
+def test_a_launch_that_raises_is_a_failed_start_and_others_go_on(tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKER_CHROME_MAX", "3")
+    host, cfg = Host(), _cfg(tmp_path)
+    bad = cp.key_for("bad")
+
+    def launch(argv):
+        if any(a.endswith(bad) for a in argv):
+            raise FileNotFoundError("chrome")
+        return host.launch(argv)
+
+    tk = _tick(cfg, Repo(work={"bad": "t1", "ok": "t2"}), host, 1.0, launch=launch)
+    assert tk.waiting["bad"] == ("waiting_chrome", "chrome_start_failed") and tk.waiting["ok"] == ("waiting_login", "chrome_starting")
+    assert cp.STATE.fails[bad] == 1
+
+
+def test_a_close_that_does_not_end_the_chrome_is_killed(tmp_path):
+    host, cfg = Host(), _cfg(tmp_path)
+    prof = _running(cfg, host, "o")
+    pid = host.procs[prof][0]
+    kills = []
+    _tick(cfg, Repo(), host, 0.0, close=lambda *a: None, kill=lambda *a: kills.append(a))
+    _tick(cfg, Repo(), host, 1300.0, close=lambda *a: None, kill=lambda *a: kills.append(a))
+    _tick(cfg, Repo(), host, 1300.0 + cp.CLOSE_WAIT + cp.KILL_AFTER, close=lambda *a: None, kill=lambda *a: kills.append(a))
+    assert (pid, cp.signal.SIGKILL) in kills

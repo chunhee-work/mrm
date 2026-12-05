@@ -286,7 +286,7 @@ def _may_come_from_logout(job: dict, outcome: Outcome, seen_login: bool) -> bool
     single exception: Phase A's photo step that itself found the login form (an upload cut off by the logout)."""
     if outcome.job_state not in ("failed", "requeue") or _not_merimen(outcome):
         return False
-    if outcome.error == "create_busy":  # it waited for the create lock and never opened Merimen: no logout can explain it
+    if outcome.error in ("create_busy", "chrome_wait", "chrome_restarted"):  # no Merimen page, or the Chrome itself went away (plan #254): no logout
         return False
     if outcome.job_state == "requeue" or outcome.error == "worker error":
         return True
@@ -445,10 +445,10 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
 
     pm = chrome_ports.current(cfg)
     account = pm.account(org)
-    if not account:  # several Chrome profiles and no mapping for this org: never guess whose Chrome to type into
-        decision = release_verify("no_account")
-    elif account not in pm.accounts:  # an auto org whose own Chrome is not up yet (plan #254): it starts for this check
+    if pm.is_auto(org) and account not in pm.accounts:  # an auto org whose own Chrome is not up yet (plan #254): it starts for this check
         decision = release_verify("offline")
+    elif not account:  # several Chrome profiles and no mapping for this org: never guess whose Chrome to type into
+        decision = release_verify("no_account")
     else:
         port = pm.accounts[account]
         taken = False
@@ -711,15 +711,22 @@ def _relogin_wanted(cfg, repo, want: list, now) -> list:
     return kept
 
 
-def _chrome_mail(cfg, repo, org: str) -> None:
-    """Plan #254: an org's own Chrome would not start 3 times in a row. One mail to the org's owner address (as the re-login mails)."""
-    from .relogin import _send
+def _chrome_mail(cfg, repo, org: str, kind: str = "start") -> None:
+    """Plan #254: a host problem only the people who run the worker computer can fix, so it goes to them (WORKER_ALERT_EMAIL, as
+    the other host-wide mails, alerts._owner_to), never to a website user. No org name in it."""
+    from . import alerts
 
-    subject = "工作电脑上的 Chrome 打不开 / The Chrome on the worker computer will not start"
-    body = ("worker 连续 3 次没能为这个账号打开它自己的 Chrome，案件的 Merimen 步骤在等。worker 会每 15 分钟再试一次。请看一下工作电脑。"
-            " / The worker could not start this account's own Chrome 3 times in a row, so the cases' Merimen steps wait. It tries again "
-            "every 15 minutes. Please check the worker computer.")
-    _send(getattr(cfg, "mailer", None), lambda: repo.owner_email(org), (subject, f"<p>{body}</p>"))
+    if kind == "scripts":
+        subject = "工作电脑上的脚本太旧 / The batch scripts on the worker computer are too old"
+        body = ("自动 Chrome 已打开，但工作电脑上的 tools/batch/mrm.py 还没有 AUTO_ACCOUNTS = 1，所以不会为任何账号开 Chrome，这些账号的案件在等。"
+                "请更新规则仓库。 / Auto Chrome is on, but tools/batch/mrm.py on the worker computer has no AUTO_ACCOUNTS = 1, so no account's "
+                "Chrome is started and their cases wait. Please update the rules checkout.")
+    else:
+        subject = "工作电脑上的 Chrome 打不开 / The Chrome on the worker computer will not start"
+        body = ("worker 连续 3 次没能为一个账号打开它自己的 Chrome，那个账号的案件在等。worker 会每 15 分钟再试一次。请看一下工作电脑。"
+                " / The worker could not start one account's own Chrome 3 times in a row, so that account's cases wait. It tries again "
+                "every 15 minutes. Please check the worker computer.")
+    alerts._send(cfg, alerts._owner_to(repo), subject, body)
 
 
 def _kicked_mail(cfg, repo, org: str) -> None:
@@ -971,7 +978,7 @@ def housekeeping(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _por
         retry_pending(cfg, repo)  # a try whose outcome write failed is written before anything else
 
     sync_sessions(cfg, repo, launch=launch, inspect=inspect, keep=keep, now=now, relogin=relogin, busy_orgs=busy_orgs, step_tabs=step_tabs,
-                  auto_mail=lambda org: _chrome_mail(cfg, repo, org))
+                  auto_mail=lambda org, kind="start": _chrome_mail(cfg, repo, org, kind))
     _at("alerts")
     try:
         from . import alerts

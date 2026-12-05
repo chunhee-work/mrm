@@ -49,18 +49,64 @@ class Driver:
         return self.port
 
 
+def _publish(port):
+    acc = {"main": 9322, **({KEY: port} if port else {})}
+    cp.publish(cp.make_map(acc, {"owner": "main", "org2": KEY}, {**mac_run.ACCOUNT_OF_PORT, **({str(port): KEY} if port else {})},
+                           auto=[KEY], on=True, browsers={str(port): "/devtools/browser/b1"} if port else {}))
+
+
 def test_account_port_from_one_snapshot():
-    assert mac_phase._account_port(Driver(51000), {"org_id": "org2"}) == (KEY, 51000)
-    assert mac_phase._account_port(Driver(None), {"org_id": "org2"}) == (None, None)
-    assert mac_phase._account_port(Driver(40000), {"org_id": "org2"}) == (None, None)  # a port nobody knows: never guessed
+    assert mac_phase._account_port(Driver(None), {"org_id": "org2"}) == (KEY, 51000)  # the snapshot, not the driver
+    _publish(None)
+    assert mac_phase._account_port(Driver(51000), {"org_id": "org2"}) == (None, None)
 
 
-def test_chrome_gone_requeues_only_when_port_changed():
+def test_account_port_switch_off_hands_no_port(monkeypatch):
+    monkeypatch.setenv("WORKER_CHROME_AUTO", "off")
+    cp.reset()
+    assert mac_phase._account_port(Driver(9222), {"org_id": "x"}) == ("TC0607", None)  # mac_run._env picks the port as before
+
+
+def _run(code=1, **kw):
+    return SimpleNamespace(code=code, photo_stage=kw.get("photo_stage", False), chrome_changed=kw.get("chrome_changed", False))
+
+
+def test_chrome_gone_requeues_only_on_positive_evidence():
     common = {}
-    failed = SimpleNamespace(code=1)
-    out = mac_phase._chrome_gone(Driver(51009), {"org_id": "org2"}, 51000, failed, "A", common)
-    assert out is not None and out.job_state == "requeue" and "restarted" in out.event
-    assert mac_phase._chrome_gone(Driver(51000), {"org_id": "org2"}, 51000, failed, "A", common) is None  # same Chrome: a real failure
-    assert mac_phase._chrome_gone(Driver(None), {"org_id": "org2"}, 51000, failed, "B", common).job_state == "requeue"  # gone
-    assert mac_phase._chrome_gone(Driver(51009), {"org_id": "org2"}, 51000, SimpleNamespace(code=0), "A", common) is None
-    assert mac_phase._chrome_gone(Driver(51009), {"org_id": "org2"}, None, failed, "A", common) is None
+    _publish(51009)
+    out = mac_phase._chrome_gone(Driver(0), {"org_id": "org2"}, 51000, _run(), "A", common)
+    assert out is not None and out.job_state == "requeue" and out.error == "chrome_restarted" and "restarted" in out.event
+    _publish(51000)
+    assert mac_phase._chrome_gone(Driver(0), {"org_id": "org2"}, 51000, _run(), "A", common) is None  # same Chrome: a real failure
+    _publish(None)
+    assert mac_phase._chrome_gone(Driver(0), {"org_id": "org2"}, 51000, _run(), "B", common) is None  # not known: never guessed
+    _publish(51009)
+    assert mac_phase._chrome_gone(Driver(0), {"org_id": "org2"}, 51000, _run(code=0), "A", common) is None
+    assert mac_phase._chrome_gone(Driver(0), {"org_id": "org2"}, None, _run(), "A", common) is None
+    assert mac_phase._chrome_gone(Driver(0), {"org_id": "org2"}, 51000, _run(photo_stage=True), "B", common) is None  # playbook 06
+    # the script itself saw another Chrome on its port (exit 76)
+    _publish(51000)
+    assert mac_phase._chrome_gone(Driver(0), {"org_id": "org2"}, 51000, _run(code=76, chrome_changed=True), "A", common).error == "chrome_restarted"
+
+
+def test_no_account_waits_for_an_auto_org_and_stops_a_static_one():
+    _publish(None)
+    assert mac_phase._no_account({"org_id": "org2"}, "A").job_state == "requeue"
+    out = mac_phase._no_account({"org_id": "stranger"}, "A")
+    assert out.job_state == "requeue"  # unmapped org in auto mode is an auto org too
+    cp.publish(cp.make_map({"main": 9322}, {"owner": "main"}, {}, on=False))
+    assert mac_phase._no_account({"org_id": "x"}, "A").job_state == "failed"
+
+
+def test_env_sends_the_proven_browser_and_refuses_a_foreign_port():
+    _publish(51000)
+    e = _env(port=51000)
+    assert e["MRM_CDP_BROWSER"] == "/devtools/browser/b1"
+    assert _env(port=9322)["MRM_CDP_BROWSER"] == "gone"  # a port that is not this account's own Chrome in this snapshot
+    assert "MRM_CDP_BROWSER" not in _env(account="TC0607", port=None)
+
+
+def test_give_back_requeues_keep_the_try():
+    from autopilot_worker.store import GIVE_BACK
+
+    assert {"chrome_wait", "chrome_restarted", "create_busy"} <= set(GIVE_BACK)
