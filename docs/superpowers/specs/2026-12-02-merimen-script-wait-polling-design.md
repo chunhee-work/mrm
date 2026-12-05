@@ -105,7 +105,7 @@ real-case measurement shows it's worth continuing.
   `at` line at all (node crashed), as "Next not confirmed": it writes nothing more on the plate and leaves it out of finish.py.
 - The worker treats every `<PLATE> STOP:` line of apply_plan.py except "CP not in catalogue" this way (a test reads each STOP
   text of gonext.mjs and apply_plan.py; finish.py and manual_prices.py print `HINGE STOP` / `PRICE STOP`, never this form). It
-  shows "Save & Edit Estimates … was not confirmed … press 完成 again without changing anything" and writes no done mark, so the
+  shows "A save on Select Parts (Save & Edit Estimates or Apply & Submit) was not confirmed … press 完成 again without changing anything" and writes no done mark, so the
   next 完成 applies the plan again (safe: tickall only clicks a checkbox that is not ticked, addparts skips a row already
   there). The save may still have landed after a time-out; that is why the sentence says "not confirmed".
 - `tickall.mjs` (runs right before gonext): its Apply & Submit loop after Save now marks the pressed button the same way and

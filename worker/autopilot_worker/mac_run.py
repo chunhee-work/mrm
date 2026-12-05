@@ -755,7 +755,8 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
     if done_branch is False and code != 0 and not applied.logged_out:
         say(f"apply_plan.py ended with code {code}: check the estimate; the next 完成 ticks the plan again (a part you unticked comes back)")
     if no_next and code == 0 and not applied.logged_out:
-        say("Save & Edit Estimates on Select Parts was not confirmed, so the estimate was not filled: press 完成 again without "
+        say("A save on Select Parts (Save & Edit Estimates or Apply & Submit) was not confirmed, so the estimate was not filled: "
+            "press 完成 again without "
             "changing anything")
     elif done_branch is False and code == 0 and not applied.logged_out and not clean and unloaded:
         # the Select Parts page never loaded: nothing was ticked that a person could have removed, so the next 完成 applies again
