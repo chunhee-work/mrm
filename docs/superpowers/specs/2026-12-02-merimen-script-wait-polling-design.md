@@ -155,19 +155,28 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
 - **Goal change (speed)**: the Intent called these waits the biggest lever toward 3.5 min. As built, this batch is mainly a
   correctness change (every failure is a STOP, saves are never pressed twice): dsp_details loads, the wait before Next, tickall's
   waits and the late-dialog windows keep their old length, and clickOks / networkidle add some time. Expected saving is near zero
-  (about 1–2 s per Save when the first OK comes early), and the selstate read-back (round 11) adds about 6–8 s per case
+  (about 1–2 s per Save when the first OK comes early), each Apply & Submit answered in place waits navSettled's 2 s grace, and the selstate read-back (round 11) adds about 6–8 s per case
   (node start, CDP, dsp_selection load, its fixed 5 s): this batch is likely slower per case. The later batches must show a measured gain before they go ahead.
 - **Sandbox gate**: #244 / #250 are on main; no record here shows whether their sandbox run had a Thatcham dialog. The review's
-  changes (rounds 6–14) are in PR #251. They are not behind an env switch: switched off, the worker would run the old code, which
+  changes (rounds 6–19) are in PR #251. They are not behind an env switch: switched off, the worker would run the old code, which
   presses a slow Apply & Submit twice and passes a crash silently, so the new code is the safer default. The gate is the
   worker's restart on the Mac mini: its first step is the sandbox run below, before real cases are taken.
+- **Goal change (tickall presses a late dialog)**: Goals said not to change what a script does in Merimen. Round 17 made
+  tickall press a Thatcham Apply & Submit drawn after its first scan, which the old code left unpressed (playbook 07: nothing is
+  saved until it is pressed).
+- **Callers**: `apply_plan.py` (the worker and the owner's runs) and `add_missing.py` (owner's runs) read the STOP / `at`
+  contract of tickall and gonext; add_missing prints the STOP with its fix and writes nothing more on that plate. The
+  older Python port `worker/autopilot_worker/merimen_step2.py` (not the Mac-script path, which the owner requires) does not run
+  these scripts.
 - **Goal change (OK loops)**: lines 18-20 said to keep the OK loops as they were; `clickOks` replaced them after each Save in estfill, addparts and disclabourpar after a second OK was missed
   (tickall's OK loop and addparts' per-row OK loop stay as they were)
   (#250). The first OK appears only once Merimen answered the Save; the reload's VERIFY line shows what was kept.
 - **Risks**: tickall's Save may reload the page while one of its unguarded checks runs ("Execution context was
   destroyed"): a `tickall.mjs failed` STOP and a re-apply (fail-safe, but it spends the one re-apply); gonext's end-page check
   is a deny list (dsp_selection, `act_`, no fuseaction) because no RC log records the names of Merimen's error and login
-  pages, and a logout is caught by the next script's `safe()`; a Thatcham dialog drawn after tickall's second scan is caught only by the read-back (if that kind had no ticks
+  pages, and after a Select Parts STOP no script follows for that plate, so a logout there shows as "not confirmed" (the
+  next 完成 starts with the login check, which re-queues and clears the mark); an `act_` page that redirects by script
+  after Next can also make gonext's next check throw (a `gonext.mjs failed` STOP, fail-safe); a Thatcham dialog drawn after tickall's second scan is caught only by the read-back (if that kind had no ticks
   before) or not at all; a very slow Merimen save over 30 s gives a STOP (pressing 完成 again recovers; twice → by hand); an Apply & Submit answered by an
   `act_` page that redirects by script can make the next check throw, which is a "gonext.mjs failed" STOP and a re-apply
   (fail-safe); a save that hides
@@ -187,7 +196,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   `disclabourpar.mjs`, `addparts.mjs`; `tools/step2/apply_plan.py` (tickall gate, selstate read-back, gonext gate; on the owner's own runs each of these STOPs
   prints its fix: run apply_plan.py again for the plate, and if it stops again do Select Parts and the estimate by hand); `tools/batch/phase_a.py` (step 6 rates
   check); `worker/autopilot_worker/mac_run.py` (the "not confirmed" stop); `web/src/lib/case-stop.ts` (stop popup kinds);
-  tests `tools/mrm-bot/waitready.test.mjs` (new), `worker/tests/test_mac_run.py`, `web/src/lib/case-stop.test.ts`;
+  `tools/step2/add_missing.py` (STOP contract); tests `tools/mrm-bot/waitready.test.mjs` (new), `worker/tests/test_mac_run.py`, `web/src/lib/case-stop.test.ts`;
   `.github/workflows/ci.yml` (runs waitready.test.mjs).
 - **Speed note**: around a Save, `clickOks` waits the full `gap` after the last OK, even when no further OK comes (the usual
   case), so these changes give no

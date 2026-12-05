@@ -194,3 +194,13 @@ Reviewers: egm-design (clean, 4 Nits) and egm-codebase-details (1 Blocker), both
 | tickall's in-page press used the script's `pressed` variable: ReferenceError on every Thatcham dialog (round-17 fix failed) | Blocker | FIX (code + test) | One shared in-page `PRESS_AS(n)` in waitready.mjs for gonext and tickall; test runs it from its source text in a separate context |
 | tickall unguarded evaluates during a Save reload; gonext end-page deny list | Nit | FIX (doc, Risks) | |
 | Doc hard to read cold; speed figures' source | Nit | Accepted | The "Flow of one case" bullet is the short read; the figures are the owner's thread notes |
+
+## Round 19
+Reviewers: egm-design (clean, 6 Nits) and egm-codebase-details (clean, 3 Nits), both ran. **Clean (1st).**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Other callers of gonext / tickall | Nit | FIX (code + doc) | add_missing.py reads the STOP / `at` contract and stops the plate with its fix; Callers bullet |
+| Logout on the STOP path; `act_` redirect after Next; PR mapping; tickall goal change; 2 s grace in speed note; mac_run comment | Nit | FIX (doc/comment) | |
+| Rates check has no hand route if PD never reads 10 | Nit | Accepted | Playbook 05 fixes these rates for every case; no RC shows another value; revisit if the stop is ever seen |
+| `thatcham 0` / `next 0` lines | Nit | Accepted | Log noise only |

@@ -69,8 +69,22 @@ def main():
             continue
         if adds:
             json.dump({"CP": adds, "N": [], "R": [], "CM": []}, open(f"{H}/s2/add_{p}.json", "w"))
-            print("  ", safe("tickall.mjs", c, e, "session_base.txt", f"{H}/s2/add_{p}.json").strip().splitlines()[:1])
-            safe("gonext.mjs", c, e, "session_base.txt")
+            to = safe("tickall.mjs", c, e, "session_base.txt", f"{H}/s2/add_{p}.json")
+            print("  ", to.strip().splitlines()[:1])
+            # wait-polling design: tickall / gonext end every failure in a STOP line, else an "at" line. A Select Parts save that was
+            # not confirmed: nothing more is written on this plate (run add_missing again; twice -> by hand, playbook 07)
+            stops = [l.strip() for l in to.splitlines() if l.strip().startswith("STOP")]
+            if not stops and not any(l.startswith("at ") for l in to.splitlines()):
+                stops = ["STOP: tickall.mjs gave no result (Save not confirmed)"]
+            if not stops:
+                go = safe("gonext.mjs", c, e, "session_base.txt")
+                stops = [l.strip() for l in go.splitlines() if l.strip().startswith("STOP")]
+                if not stops and not any(l.startswith("at ") for l in go.splitlines()):
+                    stops = ["STOP: gonext.mjs gave no result (Next not confirmed)"]
+            if stops:
+                print(f"   {p} {stops[0]} -> fix: run add_missing.py again for {p}; if it stops again, tick and Apply & Submit by hand "
+                      "(playbook 07)", flush=True)
+                continue
         if man:
             json.dump([m for m in man if m[2]], open(f"{H}/s2/addman_{p}.json", "w"))
             print("  ", [l for l in safe("addparts.mjs", c, e, "session_base.txt", f"{H}/s2/addman_{p}.json", "save").splitlines() if "added" in l][:1])
