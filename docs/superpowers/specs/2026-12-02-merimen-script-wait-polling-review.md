@@ -135,3 +135,13 @@ Reviewers: egm-design (2 Major) and egm-codebase-details (1 Major), both ran. **
 | Second "not confirmed" did not say the whole estimate is left to the user | Major | FIX (code + doc) | Sentence lists Select Parts ticks + Apply & Submit and manual rows, conditions, misc, paint, qty, comments |
 | STOP-text test missed the double-quoted selstate STOP | Major | FIX (test) | Regex reads both quote kinds; asserts the read-back text |
 | Worst-case time; "in a row"; read-back limit; files entry; networkidle note; `act_` redirect; twice sentence could read as `ours` | Nit | FIX | Mark removed by any other outcome; "not confirmed twice" in the `hand` pattern; doc |
+
+## Round 13
+Reviewers: egm-design (clean, 5 Nits) and egm-codebase-details (1 Major), both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| tickall passed an Apply & Submit still showing after its presses; doc called it fail-safe | Major | FIX (code + doc) | STOP "Apply & Submit still showing after N presses", as gonext's cause 5 |
+| tickall `at undefined` passes | Nit | Doc | Its end page is not recorded by any RC log, so printed not checked; read-back follows |
+| Old "nothing reads that save back"; selstate cost; sandbox must tick all four kinds; plan for the hand fix; flow summary | Nit | FIX (doc) | |
+| addparts in OK-loop line; settle near ceiling; mark removal wording | Nit | FIX (doc) | |
