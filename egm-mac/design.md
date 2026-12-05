@@ -73,8 +73,9 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
   (old copy kept as `.bak`) even while an owner batch runs (open question 5). An old `reportpar.mjs` there stops the case.
 - **Process supervision on the Mac** (roll-out requirement): the worker code's stop timings were written for the old Linux
   unit (`config.py` comments: `WORKER_STOP_SECONDS` 80, at most 85, below a 130 s stop timeout). On the Mac mini the worker must
-  run under a launchd agent with `KeepAlive` (restart after a crash) and `ExitTimeOut` of at least 130 s (so a stop lets running
-  jobs finish and the batch scripts' process groups end before launchd kills it), and the Mac must not sleep, nap the worker
+  run under a launchd agent with `KeepAlive` (restart after a crash) and `ExitTimeOut` of at least 130 s (on a stop the worker ends
+  every batch script at once and lets each running job write its put-back before launchd kills it; the put-back is "interrupted",
+  which uses one of the job's 3 tries, so many restarts close together can turn a job's third try into a Retry stop), and the Mac must not sleep, nap the worker
   (App Nap) or log the host user out. None of this is checked by code: the roll-out checklist must (open question 6). Without
   `KeepAlive` a crash leaves the worker down until someone starts it; with a shorter `ExitTimeOut` a stop is a kill, and the
   running jobs come back after their lease (15 min) and run again from the scripts' own marks.
@@ -153,7 +154,7 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
 5. **Same estimate on a re-run** (plan #246): plans are reused by a hash of the names (`plan_made_` / `plan_applied_` /
    `plan_done_` marks); manual prices and door hinge comments are set by code (`manual_prices.py`, `hinge_cmt.py`).
 6. **Finished case** (owner 2026-12-05): on this path the `checks` job only purges and marks the case done, right after "Ready to
-   submit in Merimen by hand" (before the person submits; "done" here means the worker's part is finished, not that the claim was submitted. The `checks` job needs no Merimen login and no open org gate on this path: the claim takes it while the gate is closed, while the org is held (a logout or re-login hold), whatever org owns the shared Chrome and past the org's running cap, but only for a case at `checking`; a blocked login does not pause it (neither `pause_statements` nor a job's own `invalidate` parks it).
+   submit in Merimen by hand" (before the person submits; "done" here means the worker's part is finished, not that the claim was submitted. The `checks` job needs no Merimen login and no open org gate on this path: the claim takes it while the gate is closed, while the org is held (a logout or re-login hold), whatever org owns the shared Chrome and past the org's running cap, but only for a case at `checking`; a blocked login does not pause it (neither `pause_statements`, a job's own `invalidate` nor `handle_job`'s blocked-login / OTP branch parks it).
    **Roll-out check:** before round 20 a blocked login on this path moved `checking` cases to `waiting_user` with their `checks`
    job paused; such a case is never claimed now. Before switching on, list cases at `waiting_user` with a queued or paused
    `checks` job and set them back to `checking` (not yet run: the production query needs the owner's OK); a done case gets no further worker job, and once purged the price record and logs are gone, so

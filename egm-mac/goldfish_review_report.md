@@ -308,3 +308,14 @@ Reviewers: egm-design and egm-codebase-details, both ran. **Clean** (no Blocker 
 | Missing step-9 final names reported as "catalogue not written" | Nit | FIX (code + doc) | Own sentence "wrote no final photo names"; tests |
 | Rev header said 2-20 | Nit | FIX (doc) | |
 | Claim test does not seed a Chrome owner; a running `checks` counts toward the cap | Nit | Accepted | Short-lived; noted |
+
+## Round 23
+
+Reviewers: egm-design and egm-codebase-details, both ran. **Clean** (no Blocker or Major; Nits only). With round 22, two clean rounds in a row: **converged**.
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| `handle_job` blocked-login / OTP branches could still park Mac `checks` (unreachable today) | Nit | FIX (code + doc) | Left out on the Mac path; test |
+| Stop wording: "wrote no final photo names" exact sentence | Nit | FIX (doc) | |
+| Stop timeout text said jobs "finish"; a restart uses a try | Nit | FIX (doc) | |
+| Head start runs outside the host lock (older rules possible); mtime check can accept an earlier try's files; put-back wording before the final stop | Nit | Accepted | Same case, small impact |

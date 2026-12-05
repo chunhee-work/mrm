@@ -353,3 +353,11 @@ def test_waiting_for_the_automatic_re_login_is_not_a_try_and_asks_nothing_of_the
     assert not any(s.lstrip().startswith("UPDATE cases") for s, _ in repo.db.batches[0])
     src = open(pipeline.__file__, encoding="utf-8").read()
     assert "Waiting for you to log in on the worker Chrome" not in src
+
+
+def test_a_blocked_login_never_parks_a_mac_checks_job(monkeypatch):
+    monkeypatch.setenv("WORKER_MAC_SCRIPTS", "on")
+    monkeypatch.setattr(mac_phase, "purge", lambda case, env=None: [])
+    o = pipeline.handle_job({"step": "checks"}, {"id": "c1"}, [], gate="off", session="none", photo_worker=False, writes=True,
+                            namer=None, driver=None, login_result="otp", cred_blocked=True)
+    assert o.case_status == "done"

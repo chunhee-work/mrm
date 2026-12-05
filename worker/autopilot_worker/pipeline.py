@@ -383,12 +383,16 @@ def _photo_stop(phase: str, rep) -> "Outcome | None":
 
 def handle_job(job: dict, case: dict, photos: list[dict], *, gate: str, session: str, photo_worker: bool, writes: bool, namer, driver: Driver, login_result: str = "connected", cred_blocked: bool = False) -> Outcome:
     step = job["step"]
-    if step in ("phase_a", "phase_b", "checks") and (cred_blocked or login_result in ("bad_credentials", "locked", "unknown")):
+    from . import mac_phase as _mp
+
+    # on the Mac-script path a checks job needs no login: a blocked login or an OTP never parks it (egm-mac r20-r23)
+    login_steps = ("phase_a", "phase_b") if _mp.enabled() else ("phase_a", "phase_b", "checks")
+    if step in login_steps and (cred_blocked or login_result in ("bad_credentials", "locked", "unknown")):
         from .login_page import finish_verify
         kind = login_result if login_result in ("bad_credentials", "locked") else "bad_credentials"
         decided = finish_verify(kind)
         return Outcome("paused", case_status="waiting_user", event=decided["event"], invalidate=True, verify_state=decided["verify_state"])
-    if step in ("phase_a", "phase_b", "checks") and login_result == "otp":
+    if step in login_steps and login_result == "otp":
         from .login_page import EVENT_OTP
         return Outcome("hold", case_status="waiting_user", event=EVENT_OTP)
     if step == "checks":
