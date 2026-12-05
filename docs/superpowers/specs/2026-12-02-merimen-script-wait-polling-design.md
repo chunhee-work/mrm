@@ -134,7 +134,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   case whose Thatcham parts were already applied is checked on the sandbox run (Test plan), since Apply & Submit adds Thatcham
   items back (playbook 07). The save may still have landed after a time-out; that is why the sentence says "not confirmed".
 - `tickall.mjs` (runs right before gonext) ends every failure after it connects in one `STOP:` line, like gonext, else its last
-  line is `at <fuseaction>`. No Save button is a STOP. After it, `apply_plan.py` reads the page back with `selstate.mjs` on a
+  line is `at <fuseaction>`. No Save button is a STOP. After it, `apply_plan.py` reads the page back with `selstate.mjs` (unchanged by #251; its `btns` output is older, from #191) on a
   fresh tab: a kind of box (CP, CL, CLR, CM) that tickall found or ticked but that has no ticked box now means that Save did not
   land (a Thatcham dialog drawn after tickall's last scan, or a Save cut off when its tab closed; no RC log records how late a
   dialog can come); a read-back that prints nothing readable, or a page with no Next / Save button (not loaded, logged out), is its
@@ -204,7 +204,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   these scripts.
 - **Goal change (OK loops)**: lines 18-20 said to keep the OK loops as they were; `clickOks` replaced them after each Save in estfill, addparts and disclabourpar after a second OK was missed
   (tickall's OK loop and addparts' per-row OK loop stay as they were)
-  (#250). The first OK appears only once Merimen answered the Save; the reload's VERIFY line shows what was kept.
+  (#250). The first OK appears only once Merimen answered the Save; the reload's read-back line (VERIFY in estfill / addparts, PD / SP / L in disclabourpar) shows what was kept.
 - **Risks**: `PRESS_AS` matches `input,button,a,td,span` by text, so on a page that wraps the button
   (`<td><a>Apply & Submit</a></td>`) it could click the cell, not the link; this is the old matcher, kept as it was, and the
   sandbox run checks it (`thatcham <n>` then the parts saved). Without it every such case ends as a 30 s STOP, never a silent pass.
@@ -291,7 +291,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
      by the stop is queued again once its lease runs out (failed after 3 attempts), a `paused` one after a good login. The
      count only informs: start either way; real jobs run on the new code, taken as the safer default as with the env switch
      in round 11 (Phase A's step 6 rates check fails safe with Try again; the owner's own runs share `~/mrm-bot` from the
-     first job's refresh on).
+     first job's refresh on). A step-11 failure on a real job in this window counts as a failure too: rollback.
   6. Start the worker; on the website press 取消完成 then 完成 on the case (`photos_done_at` stays set from the earlier run,
      and only a 完成 newer than the last Phase B queues one). The planner makes a new plan from the photo names.
   7. The run counts only if: the install's `git rev-parse --short=12 HEAD` and the job's `Rules: <sha>` are the same commit,

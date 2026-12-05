@@ -422,3 +422,13 @@ Reviewers: egm-design (clean, no findings), egm-codebase-details (not clean). Ro
 ## Round 37
 
 Reviewers: egm-design (clean, no findings), egm-codebase-details (clean, no findings). Round clean (1st in a row after round 36's fixes).
+
+## Round 38
+
+Reviewers: egm-design (clean, 2 nits), egm-codebase-details (clean, 1 nit). Round clean (2nd in a row): **converged**.
+
+| Id | Sev | Finding | Resolution |
+|---|---|---|---|
+| codebase-38-1 | 🟢 | OK-loop goal change says "VERIFY line"; disclabourpar prints PD / SP / L | Fixed |
+| design-38-1 | 🟢 | Step 5 lets real jobs run on #251 but step 11 does not say what their failures mean | Fixed: a step-11 failure on a real job in that window also means rollback |
+| design-38-2 | 🟢 | Is selstate's `btns` older than #251? | Fixed: yes (main since #191); noted at the read-back |
