@@ -11,6 +11,7 @@ function I({ children, className = "", size = 18 }: { children: ReactNode; class
 type P = { className?: string; size?: number };
 
 export const IconOverview = (p: P) => <I {...p}><path d="M2.75 2.75h5v6h-5zM10.25 2.75h5v3.5h-5zM10.25 8.75h5v6.5h-5zM2.75 11.25h5v4h-5z" /></I>;
+export const IconFlow = (p: P) => <I {...p}><path d="M1.75 11.25h14.5M3 11.25v3.5M15 11.25v3.5M9 11.25v3.5" /><path d="M3.75 5.25h4v4h-4zM10.75 6.75h3.5v2.5h-3.5z" /></I>;
 export const IconUsers = (p: P) => <I {...p}><circle cx="6.75" cy="6" r="2.75" /><path d="M1.75 15.25c0-2.9 2.1-4.75 5-4.75s5 1.85 5 4.75" /><path d="M11.5 3.5a2.75 2.75 0 010 5M13.5 11c1.7.6 2.75 2.1 2.75 4.25" /></I>;
 export const IconCost = (p: P) => <I {...p}><circle cx="9" cy="9" r="6.75" /><path d="M11.25 6.75c-.4-.8-1.2-1.25-2.25-1.25-1.4 0-2.25.7-2.25 1.75 0 2.5 4.75 1 4.75 3.5 0 1.05-1 1.75-2.5 1.75-1.15 0-2.05-.5-2.5-1.35M9 4v1.5M9 12.5V14" /></I>;
 export const IconCases = (p: P) => <I {...p}><path d="M3.75 1.75h7.5l3 3v11.5H3.75z" /><path d="M11.25 1.75v3h3M6.5 8.25h5M6.5 11.25h5" /></I>;
