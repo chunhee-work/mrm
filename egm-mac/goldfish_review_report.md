@@ -296,3 +296,15 @@ Reviewers: egm-design and egm-codebase-details, both ran. **Not clean** (one Maj
 | `SPEC` read as `== "0"` in the worker but `!= "1"` in phase_a.py | Nit | FIX (code + doc) | Worker uses `!= "1"`; doc says exactly 1 |
 | Popup mapping omits Phase A's "Step 2 catalogue not written" | Nit | FIX (doc) | Listed under Retry; Phase B stop named |
 | Catalogue put-back re-runs all of phase_a.py | Nit | FIX (doc) | Cost stated; step-12-only re-run is a next-plan item |
+
+## Round 22
+
+Reviewers: egm-design and egm-codebase-details, both ran. **Clean** (no Blocker or Major; Nits only).
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Cases parked at `waiting_user` with a paused `checks` job before round 20 are never claimed | Nit (Major if rows exist) | FIX (doc) | Roll-out check added; the production query is held for the owner's OK |
+| `store.apply` `invalidate` still pauses `checks` on the Mac path (unreachable today) | Nit | FIX (code) | Shares `_paused_steps()` with `pause_statements` |
+| Missing step-9 final names reported as "catalogue not written" | Nit | FIX (code + doc) | Own sentence "wrote no final photo names"; tests |
+| Rev header said 2-20 | Nit | FIX (doc) | |
+| Claim test does not seed a Chrome owner; a running `checks` counts toward the cap | Nit | Accepted | Short-lived; noted |

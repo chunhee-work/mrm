@@ -1,7 +1,7 @@
 # Website worker runs the Mac batch scripts (rev 22, 2026-12-05)
 
 Rev 1 (2026-11-29) was the plan; the code was built from it and has moved on (Mac mini host, several cases at once, head-start
-planner). Rev 2-20 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
+planner). Rev 2-22 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
 Owner rules this design must keep: `egm-mac/owner_rules_context.md`.
 
 ## Goal
@@ -153,7 +153,10 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
 5. **Same estimate on a re-run** (plan #246): plans are reused by a hash of the names (`plan_made_` / `plan_applied_` /
    `plan_done_` marks); manual prices and door hinge comments are set by code (`manual_prices.py`, `hinge_cmt.py`).
 6. **Finished case** (owner 2026-12-05): on this path the `checks` job only purges and marks the case done, right after "Ready to
-   submit in Merimen by hand" (before the person submits; "done" here means the worker's part is finished, not that the claim was submitted. The `checks` job needs no Merimen login and no open org gate on this path: the claim takes it while the gate is closed, while the org is held (a logout or re-login hold), whatever org owns the shared Chrome and past the org's running cap, but only for a case at `checking`; a blocked login does not pause it; a done case gets no further worker job, and once purged the price record and logs are gone, so
+   submit in Merimen by hand" (before the person submits; "done" here means the worker's part is finished, not that the claim was submitted. The `checks` job needs no Merimen login and no open org gate on this path: the claim takes it while the gate is closed, while the org is held (a logout or re-login hold), whatever org owns the shared Chrome and past the org's running cap, but only for a case at `checking`; a blocked login does not pause it (neither `pause_statements` nor a job's own `invalidate` parks it).
+   **Roll-out check:** before round 20 a blocked login on this path moved `checking` cases to `waiting_user` with their `checks`
+   job paused; such a case is never claimed now. Before switching on, list cases at `waiting_user` with a queued or paused
+   `checks` job and set them back to `checking` (not yet run: the production query needs the owner's OK); a done case gets no further worker job, and once purged the price record and logs are gone, so
    a later question about a price is answered from Merimen). It runs `mac_phase.purge` just before it marks the case done. It ends a
    head start still running, then deletes the batch folder's contents (PDFs, photos, `up/`, `data/<PLATE>.json`, logs, head-start
    files in the folder; the head-start plan copy in `s2/` stays, see Risks) and `~/mrm-bot/{cases,report,uploads}_<case id>.json`. It keeps (`KEEP_AFTER_DONE`, no customer details): `ids.txt`
@@ -299,7 +302,7 @@ the reason and the fix (stopped-case popup).
   run with `SPEC` on (`mac_phase._no_catalogue`): no catalogue, or one older than this run's `report/final_<PLATE>.json`, puts the
   job back (up to 3 tries; each try re-runs all of phase_a.py, about 4 min, re-saving the Adjuster Report, rates and narratives,
   which skip nothing already equal; a dead session then makes it a logout put-back), then stops with "Step 2 catalogue not written"
-  (kind "ours", Retry). Re-running only step 12 is a next-plan item. Left: the owner's own run writing
+  (or "wrote no final photo names" when step 9's `report/final_<PLATE>.json` is missing; both kind "ours", Retry). Re-running only step 12 is a next-plan item. Left: the owner's own run writing
   the same plate's catalogue in between; open question 8 (own folder per run).
 - **Same-plate wait has no end**: a first case left open (stopped for a person, never 「完成」, an abandoned double upload) holds the
   second for as long as it stays open. Within one firm the line says how to free it; across firms the waiting user cannot act

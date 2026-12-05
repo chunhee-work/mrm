@@ -89,6 +89,10 @@ def test_phase_a_without_a_fresh_catalogue_runs_again_then_stops(tmp_path, monke
     D.attempts = mac_phase.RETRY_TRIES
     o = mac_phase._no_catalogue(str(batch), "XX1", D(), {})
     assert o.job_state == "failed" and "Step 2 catalogue not written" in o.event
+    final.unlink()
+    o = mac_phase._no_catalogue(str(batch), "XX1", D(), {})
+    assert o.job_state == "failed" and "wrote no final photo names" in o.event
+    final.write_text("{}")
     cat = tmp_path / "s2" / "cat_XX1.json"
     cat.write_text("{}")
     old = _t.time() - 3600

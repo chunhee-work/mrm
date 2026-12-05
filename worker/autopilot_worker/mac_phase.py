@@ -552,8 +552,9 @@ def _no_catalogue(batch: str, plate: str, driver, common: dict):
         return None
     if int(getattr(driver, "attempts", RETRY_TRIES) or 0) < RETRY_TRIES:
         return Outcome("requeue", event="Phase A interrupted (the Step 2 catalogue was not written). It runs again by itself.", **common)
-    return Outcome("failed", case_status="waiting_user", error="mac_phase_a",
-                   event=f"Phase A stopped. {plate}: Step 2 catalogue not written by phase_a.py (step 12)"[:EVENT_MAX], **common)
+    why = ("Step 2 catalogue not written by phase_a.py (step 12)" if os.path.exists(os.path.join(batch, "report", f"final_{plate}.json"))
+           else "phase_a.py wrote no final photo names (step 9)")
+    return Outcome("failed", case_status="waiting_user", error="mac_phase_a", event=f"Phase A stopped. {plate}: {why}"[:EVENT_MAX], **common)
 
 
 def _lines(run: mac_run.MacRun) -> list[str]:

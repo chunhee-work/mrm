@@ -91,6 +91,13 @@ RETURNING org_id
 """
 
 
+def _paused_steps() -> str:
+    """The steps a blocked login parks: on the Mac-script path the checks job needs no login, so it is never parked (egm-mac r20/r22)."""
+    from . import mac_phase
+
+    return "('phase_a', 'phase_b')" if mac_phase.enabled() else "('phase_a', 'phase_b', 'checks')"
+
+
 def pause_statements(org_id: str, event: str, *, only_if_state: str | None = None) -> list[tuple[str, object]]:
     """Pause the org's Merimen jobs and move its open cases to waiting_user with one case event. Shared by the save-time check
     (store.finish_verify) and the re-login (relogin.py). only_if_state: run only while the login row is in that state AND blocked,
@@ -104,7 +111,7 @@ def pause_statements(org_id: str, event: str, *, only_if_state: str | None = Non
     from . import mac_phase
 
     mac = mac_phase.enabled()
-    steps = "('phase_a', 'phase_b')" if mac else "('phase_a', 'phase_b', 'checks')"
+    steps = _paused_steps()
     moved = "('phase_a', 'phase_b')" if mac else "('phase_a', 'phase_b', 'checking')"
     return [
         (
@@ -429,7 +436,7 @@ class PgRepo:
             st.append((
                 """
                 UPDATE jobs SET state = 'paused', locked_by = NULL, locked_at = NULL
-                WHERE state = 'queued' AND id <> %s AND step IN ('phase_a', 'phase_b', 'checks')
+                WHERE state = 'queued' AND id <> %s AND step IN """ + _paused_steps() + """
                   AND case_id IN (SELECT id FROM cases WHERE org_id = %s)
                 """,
                 (job["id"], job["org_id"]),
