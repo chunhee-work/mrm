@@ -301,8 +301,8 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
      non-empty, with no "did not keep the ticks" line in the case log; in `~/mrm-bot/state/rows_<P>_now.json` every plan CP
      part (its description from `~/mrm-bot/s2/cat_<P>.json`) has qty above 0. Thatcham items are checked by the `thatcham
      <n>` lines and by Merimen's Select Parts, not by qty: finish.py sets a Door Rear with no photo and the plan's "delete"
-     rows to qty 0 after every apply (its `deleted rows [...]` and `door with no photo deleted (Thatcham)` lines in
-     `<batch>/logs/*_B_apply_plan.py.log`) and then rewrites rows_<P>_now.json; those rows are exempt. Record the number of Door Rear rows, any
+     rows to qty 0 after every apply (its `<P>: door with no photo deleted (Thatcham)` timeline line; the batch logs are
+     purged once the case is done) and then rewrites rows_<P>_now.json; those rows are exempt. Record the number of Door Rear rows, any
      qty, in `~/mrm-bot/state/rows_<P>_now.json` now (state/ is not purged; Merimen keeps qty-0 rows), for step 10.
   9. Second 完成: re-open (step 4), press 取消完成 then 完成: the timeline says "only the final checks run again" and
      nothing changes on the estimate.
