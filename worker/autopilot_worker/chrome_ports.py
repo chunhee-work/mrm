@@ -38,6 +38,7 @@ MAIL_AFTER = 3  # failed starts in a row before the owner gets one mail
 CLOSE_WAIT = 10.0  # seconds after Browser.close before SIGTERM
 RETENTION_DAYS = 30
 WAIT_IDLE = 120.0  # another org waits for a free Chrome: an idle one is closed after this long instead of WORKER_CHROME_IDLE_MIN
+LOG_MAX = 5 * 1024 * 1024  # bytes of one auto Chrome's log before it is started again
 KILL_AFTER = 60.0  # a closed Chrome still running this long after Browser.close + SIGTERM is killed
 
 
@@ -266,7 +267,8 @@ class _Auto:
     warned: bool = False
     scripts_mailed: bool = False
     last_busy: dict = field(default_factory=dict)  # key -> monotonic time it last had work
-    closing: dict = field(default_factory=dict)  # key -> (monotonic time Browser.close was sent, main pid)
+    closing: dict = field(default_factory=dict)  # key -> (monotonic time Browser.close was sent, main pid, SIGTERM sent)
+    scripts: frozenset = frozenset()  # keys with a live batch script, as of the last tick (verify_once types no login into them)
     proof: dict = field(default_factory=dict)  # profile -> (pid, DevToolsActivePort mtime, port, browser path) of its last proof
     unproven: dict = field(default_factory=dict)  # profile -> (pid, first time seen running without a proof)
     status: dict = field(default_factory=dict)  # org -> (status, detail) for an auto org without a proven Chrome
@@ -384,7 +386,21 @@ def _alive(pid: int) -> bool:
         return True
 
 
-def _cdp_close(port: int) -> None:
+def send_close(port: int, _pid=None) -> None:
+    """The tick's idle close: Browser.close is only sent (a thread of its own, never waited for), so a wedged Chrome never holds
+    up the main loop; SIGTERM and SIGKILL follow on later ticks from STATE.closing."""
+    import threading
+
+    def safe():
+        try:
+            _cdp_close(port, wait=False)
+        except Exception:  # noqa: BLE001
+            pass
+
+    threading.Thread(target=safe, name="chrome-close", daemon=True).start()
+
+
+def _cdp_close(port: int, wait: bool = True) -> None:
     """Browser.close in a thread of its own: the main thread may already run Playwright's sync API (page_provider), and a second
     sync_playwright() in the same thread raises. Waits at most 15 s."""
     def run():
@@ -405,6 +421,9 @@ def _cdp_close(port: int) -> None:
 
     import threading
 
+    if not wait:
+        run()
+        return
     t = threading.Thread(target=safe, name="chrome-close", daemon=True)
     t.start()
     t.join(15)
@@ -493,6 +512,7 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
                   browsers={str(p): paths[k] for k, p in proven.items()})
     publish(pm)
     scripts = script_keys(run_dir, cmdline=cmdline, alive=alive)
+    STATE.scripts = frozenset(scripts)
     script_orgs = frozenset(o for o, k in keys.items() if k in scripts)
     if work is None:
         return Tick(pm, {o: STATE.status.get(o, ("waiting_chrome", "chrome_not_known")) for o in orgs if keys[o] not in proven},
@@ -553,13 +573,13 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
             continue
         if t - STATE.last_busy[key] >= limit and key not in STATE.closing:
             pid = mine.get(profile_for(st, key))
-            STATE.closing[key] = (t, pid)
+            STATE.closing[key] = (t, pid, False)
             _note(f"chrome {key} idle for {int(limit // 60) or 1} min: closed")
             try:
-                (close or close_chrome)(port, pid)
+                (close or send_close)(port, pid)
             except Exception:  # noqa: BLE001
                 pass
-    for key, (t0, pid) in list(STATE.closing.items()):
+    for key, (t0, pid, termed) in list(STATE.closing.items()):
         now_pid = mine.get(profile_for(st, key))
         if now_pid is None or now_pid != pid:
             STATE.closing.pop(key, None)
@@ -571,6 +591,9 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
             STATE.last_busy.pop(key, None)  # a process that survives the kill starts a new idle time, never a close every tick
             for prof in [p for p in STATE.proof if os.path.basename(p) == key]:
                 STATE.proof.pop(prof, None)  # and is proven again (handshake) before it is handed out
+        elif not termed and t - t0 >= CLOSE_WAIT:  # Browser.close did not end it
+            _signal(kill, pid, signal.SIGTERM)
+            STATE.closing[key] = (t0, pid, True)
     for key in list(STATE.last_busy):
         if key not in running:
             STATE.last_busy.pop(key, None)
@@ -706,6 +729,10 @@ def _delete_profile(prof: str, key: str) -> None:
         os.remove(os.path.join(os.path.expanduser("~/mrm-bot"), f"session_{key}.txt"))
     except OSError:
         pass
+    try:
+        os.remove(prof + ".log")  # its Chrome's output (spawn_logged)
+    except OSError:
+        pass
     print(f"chrome profile {key} deleted (no saved login, or no Merimen job for {RETENTION_DAYS} days)", file=sys.stderr, flush=True)
 
 
@@ -787,6 +814,11 @@ def _spawn(argv: list[str], log: str | None = None):
 def spawn_logged(argv: list[str]):
     """_spawn with the log next to the profile folder: <WORKER_STATE>/chrome/<key>.log."""
     prof = next((a.split("=", 1)[1] for a in argv if a.startswith("--user-data-dir=")), "")
+    try:
+        if prof and os.path.getsize(prof + ".log") > LOG_MAX:  # a log is started again when it grows past LOG_MAX
+            os.remove(prof + ".log")
+    except OSError:
+        pass
     return _spawn(argv, prof + ".log" if prof else None)
 
 

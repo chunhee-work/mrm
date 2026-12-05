@@ -447,6 +447,8 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
     account = pm.account(org)
     if pm.is_auto(org) and account not in pm.accounts:  # an auto org whose own Chrome is not up yet (plan #254): it starts for this check
         decision = release_verify("offline")
+    elif pm.is_auto(org) and account in chrome_ports.STATE.scripts:  # a batch script of this org runs in that Chrome: no login under it
+        decision = release_verify("offline")
     elif not account:  # several Chrome profiles and no mapping for this org: never guess whose Chrome to type into
         decision = release_verify("no_account")
     else:

@@ -182,3 +182,33 @@ def test_session_holder_of_an_auto_port_is_dropped_when_the_port_moves(monkeypat
     cfg = SimpleNamespace(accounts={"main": 9322}, org_accounts={"owner": "main"})
     loop._auto_tick(cfg, SimpleNamespace(), [], auto_launch=None, now=lambda: 0.0, step_tabs=(), mail=None)
     assert loop.SESSION_HOLDER == {9322: "owner", 51001: "o2"}
+
+
+def test_login_check_never_types_under_a_live_script(monkeypatch):
+    """Invariant 3: a saved login's check is not typed into an auto org's Chrome while one of its batch scripts runs."""
+    monkeypatch.setenv("WORKER_CHROME_AUTO", "on")
+    key = cp.key_for("o2")
+    cp.publish(cp.make_map({"main": 9322, key: 51001}, {"owner": "main", "o2": key}, {}, auto={key}, on=True))
+    monkeypatch.setattr(cp.STATE, "scripts", frozenset({key}))
+
+    class VRepo:
+        finished = None
+
+        def claim_verify(self, skip=()):
+            return {"org_id": "o2"}
+
+        def owner_email(self, org):
+            return None
+
+        def finish_verify(self, org, decision, **k):
+            VRepo.finished = decision
+
+    typed = []
+    loop._verify_wait.clear()
+    try:
+        loop.verify_once(Config.from_env({"MERIMEN_LOGIN": "on"}), VRepo(), lambda u, p, port: typed.append(port), b"k" * 32)
+    finally:
+        loop._verify_wait.clear()
+        cp.STATE.clear()
+        cp.reset()
+    assert typed == [] and VRepo.finished["reason"] == "offline"

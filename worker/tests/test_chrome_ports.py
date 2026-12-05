@@ -604,3 +604,59 @@ def test_a_close_that_does_not_end_the_chrome_is_killed(tmp_path):
     for t in (1300.0 + cp.CLOSE_WAIT + cp.KILL_AFTER + 1, 1300.0 + cp.CLOSE_WAIT + cp.KILL_AFTER + 2):
         _tick(cfg, Repo(), host, t, close=lambda *a: closes.append(a), kill=lambda *a: kills.append(a))
     assert closes == []
+
+
+def test_idle_close_sequence_never_waits_inside_the_tick(tmp_path):
+    """Plan C: Browser.close is only sent; SIGTERM after CLOSE_WAIT and SIGKILL after CLOSE_WAIT + KILL_AFTER, on later ticks."""
+    host, cfg = Host(), _cfg(tmp_path)
+    prof = _running(cfg, host, "o")
+    pid = host.procs[prof][0]
+    kills, sent = [], []
+    run = lambda t: _tick(cfg, Repo(), host, t, close=lambda *a: sent.append(a), kill=lambda *a: kills.append(a))  # noqa: E731
+    run(0.0)
+    run(1300.0)
+    assert len(sent) == 1 and kills == []
+    run(1300.0 + cp.CLOSE_WAIT)
+    assert kills == [(pid, cp.signal.SIGTERM)]
+    run(1300.0 + cp.CLOSE_WAIT + 1)
+    assert kills == [(pid, cp.signal.SIGTERM)]  # once
+    run(1300.0 + cp.CLOSE_WAIT + cp.KILL_AFTER)
+    assert kills[-1] == (pid, cp.signal.SIGKILL)
+
+
+def test_unproven_chrome_is_never_stopped_under_a_live_script(tmp_path):
+    host, cfg = Host(), _cfg(tmp_path)
+    prof = cp.profile_for(cfg.state_dir, cp.key_for("o"))
+    host.procs[prof] = (6100, 52000, "bx")  # runs, no DevToolsActivePort
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    (run_dir / "4242").write_text(f"{cp.key_for('o')} 4242")
+    kills = []
+    for t in (0.0, cp.LAUNCH_LIMIT + 1, 3 * cp.LAUNCH_LIMIT):
+        _tick(cfg, Repo(work={"o": "t"}), host, t, run_dir=str(run_dir), alive=lambda _p: True,
+              cmdline=lambda _p: "python3 tools/batch/phase_b.py", kill=lambda *a: kills.append(a))
+    assert kills == []
+
+
+def test_an_org_in_start_backoff_holds_no_slot(tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKER_CHROME_MAX", "1")
+    host, cfg = Host(), _cfg(tmp_path)
+    repo = Repo(work={"bad": "t1", "good": "t2"})
+    _tick(cfg, repo, host, 0.0, launch=lambda argv: host.launch(argv, answer=False))  # "bad" (oldest work) starts, never answers
+    tk = _tick(cfg, repo, host, cp.LAUNCH_LIMIT + 1)
+    assert tk.waiting["bad"] == ("waiting_chrome", "chrome_start_failed")
+    assert tk.waiting["good"] == ("waiting_login", "chrome_starting")  # the slot went to the next org
+
+
+def test_refused_start_configs(monkeypatch):
+    from types import SimpleNamespace
+
+    from autopilot_worker.__main__ import refuse_auto_start
+
+    monkeypatch.setenv("WORKER_CHROME_AUTO", "on")
+    repo = SimpleNamespace(orgs_on_ports=lambda ports: [])
+    with pytest.raises(SystemExit, match="same port"):
+        refuse_auto_start(SimpleNamespace(accounts={"a": 9322, "b": 9322}, org_accounts={}), repo)
+    with pytest.raises(SystemExit, match="auto form"):
+        refuse_auto_start(SimpleNamespace(accounts={"a" + "0" * 32: 9322}, org_accounts={}), repo)
+    refuse_auto_start(SimpleNamespace(accounts={"main": 9322}, org_accounts={"owner": "main"}), repo)
