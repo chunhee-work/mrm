@@ -354,7 +354,7 @@ def _no_account(case: dict, phase: str):
     from .pipeline import Outcome
 
     return Outcome("failed", case_status="waiting_user", error="no_account",
-                   event=f"Phase {phase} stopped. This account has no worker Chrome the batch scripts know (9222-9225)")
+                   event=f"Phase {phase} stopped. This account's worker Chrome port is not mapped to a Merimen account: add it to MRM_PORT_ACCOUNTS on the worker host (for example 9322:TC0607) and restart the worker")
 
 
 def _keep_model(batch: str, plate: str, data: dict) -> dict:

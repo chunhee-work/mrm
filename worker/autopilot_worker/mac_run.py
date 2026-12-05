@@ -155,6 +155,16 @@ def _env(*, batch: str, account: str, test: bool, done: bool, plate: str, manage
 _STEP = re.compile(r"^== (\d+) ")
 
 
+_VENDOR = re.compile(r"\bClaude(?: Code)?(?: CLI)?\b|\bAnthropic\b", re.I)
+
+
+def no_vendor(text: str) -> str:
+    """A planner note as the case page shows it: the agent's own error lines can name Claude or Anthropic, which users never see
+    (owner 2026-12-01). The worker's log keeps the full text."""
+    t = re.sub(r"\s*\(claude\)", "", text or "", flags=re.I)
+    return re.sub(r"\s{2,}", " ", _VENDOR.sub("planner", t)).replace("planner planner", "planner")
+
+
 def _past_create(line: str) -> bool:
     """phase_a.py started a step after "4 ids" (its step headers are "== <n> <name>"): this case's create in Merimen is over (made,
     or stopped), so another new case may be created beside the rest of this Phase A (plan #150 G2: one create at a time, the
@@ -666,6 +676,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
         # apply_plan.py ticks, the marks decide what runs) are kept as they were and checked after it (egm r11)
         kept = {f: _bytes(f) for f in _control_files(batch, plate, mark, done=os.path.join(batch, f"plan_done_{plate}.txt"))}
         ok, note = planner(batch, plate, out, test=test)
+        note = no_vendor(note)  # these lines go on the case page: never "Claude" there (owner 2026-12-01)
         run.lines.append(f"Step 2 plan: {note}"[:400])
         changed = [os.path.basename(f) for f, b in kept.items() if _bytes(f) != b]
         if changed:

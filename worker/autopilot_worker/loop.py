@@ -105,8 +105,10 @@ STEP = _Step()
 SESSION_LOCK = threading.RLock()
 # org -> when the main thread first wanted to re-login it while a job of that org still ran in this process. The re-login waits for
 # those jobs (a step cut off half way by a new login is worse than a short wait), at most RELOGIN_BUSY_WAIT seconds.
+# Owner 2026-12-01 10:47 MYT: after a kick, log in again at once. A logged-out script ends by itself (exit 75, put back), so the
+# default is no wait; RELOGIN_BUSY_WAIT=<seconds> brings a wait back on a host that needs one.
 _busy_since: dict[str, float] = {}
-RELOGIN_BUSY_WAIT = 600.0
+RELOGIN_BUSY_WAIT = float(os.environ.get("RELOGIN_BUSY_WAIT") or 0)
 
 
 SLOW_STEP_S = 15.0  # a main-loop step (not a job) slower than this prints one line with the clock time (owner 2026-12-02: Mac speed)

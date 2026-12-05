@@ -24,3 +24,15 @@ Both completed. Verdict from both: rev 1 no longer matches the code or the owner
 | code-1-M2,M3,M6,M10,M11 | 🟡 | Env, timeout, switches, stop/restart, Phase B args | PROPOSE FIX: Env contract, Switches, Flow |
 | code-1-M7 | 🟡 | Batches read sibling folders; same plate | PROPOSE FIX: Risks; ESCALATE open question 4 |
 | nits | 🟢 | N1-N9 | folded into rev 2 where they change meaning; rest recorded |
+
+## Round 2
+
+Reviewers: egm-design (design_critic, feature-spec-standard), egm-codebase-details (implementation-readiness-standard). Both ran. Not clean (Blockers).
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Re-login waited while jobs ran (RELOGIN_BUSY_WAIT 600 s) against owner rule "re-login immediately" | Blocker | FIX | Default is now 0; tests pin 600 only where they test the wait |
+| Planner notes could show "Claude" to users | Blocker | FIX | `no_vendor()` scrubs vendor names from the planner note |
+| no_account stop told nobody how to fix it | Major | FIX | Event now names MRM_PORT_ACCOUNTS and the restart |
+| Design doc missed real Phase A order, switches, caps, gates, data inventory | Major | FIX | design.md rev 3 |
+| Extra person stops, data retention, same-plate collision, shared ~/mrm-bot overwrite | Major | ESCALATE | Open questions Q1, Q3, Q4, Q5 for the owner |

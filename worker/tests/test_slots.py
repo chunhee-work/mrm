@@ -195,7 +195,18 @@ def fresh():
     loop._busy_since.clear()
 
 
-def test_relogin_waits_while_a_merimen_job_of_the_org_runs_then_goes_ahead(tmp_path, fresh):
+def test_relogin_goes_ahead_at_once_by_default_even_while_a_job_runs(tmp_path, fresh):
+    """Owner 2026-12-01: after a kick, log in again at once (the logged-out script ends by itself and is put back)."""
+    assert loop.RELOGIN_BUSY_WAIT == 0
+    cfg = Config.from_env({"EXT_CONNECT": "on", "WORKER_STATE": str(tmp_path), "CHROME_BIN": "/usr/bin/true", "MERIMEN_LOGIN": "on", "MERIMEN_RELOGIN": "on"})
+    asked = []
+    loop.sync_sessions(cfg, SessRepo(), launch=lambda a: None, inspect=lambda p: LOGIN_PAGE, now=lambda: 1000.0,
+                       relogin=lambda org, port: asked.append(org), busy_orgs=lambda: {"o1"})
+    assert asked == ["o1"]
+
+
+def test_relogin_waits_while_a_merimen_job_of_the_org_runs_then_goes_ahead(tmp_path, fresh, monkeypatch):
+    monkeypatch.setattr(loop, "RELOGIN_BUSY_WAIT", 600.0)  # a host that sets a wait (the default is none)
     cfg = Config.from_env({"EXT_CONNECT": "on", "WORKER_STATE": str(tmp_path), "CHROME_BIN": "/usr/bin/true", "MERIMEN_LOGIN": "on", "MERIMEN_RELOGIN": "on"})
     t = [1000.0]
     asked = []
@@ -221,7 +232,8 @@ def test_relogin_waits_while_a_merimen_job_of_the_org_runs_then_goes_ahead(tmp_p
 
 
 
-def test_a_relogin_try_that_did_not_log_in_keeps_the_wait_over(tmp_path, fresh):
+def test_a_relogin_try_that_did_not_log_in_keeps_the_wait_over(tmp_path, fresh, monkeypatch):
+    monkeypatch.setattr(loop, "RELOGIN_BUSY_WAIT", 600.0)  # a host that sets a wait (the default is none)
     cfg = Config.from_env({"EXT_CONNECT": "on", "WORKER_STATE": str(tmp_path), "CHROME_BIN": "/usr/bin/true", "MERIMEN_LOGIN": "on", "MERIMEN_RELOGIN": "on"})
     t = [1000.0]
     asked = []
@@ -238,7 +250,8 @@ def test_a_relogin_try_that_did_not_log_in_keeps_the_wait_over(tmp_path, fresh):
     sync()
     assert asked == ["o1", "o1"]  # the next pass may try again: no new 10-minute wait
 
-def test_a_relogin_wait_ends_when_the_session_comes_back_so_a_later_logout_waits_again(tmp_path, fresh):
+def test_a_relogin_wait_ends_when_the_session_comes_back_so_a_later_logout_waits_again(tmp_path, fresh, monkeypatch):
+    monkeypatch.setattr(loop, "RELOGIN_BUSY_WAIT", 600.0)  # a host that sets a wait (the default is none)
     cfg = Config.from_env({"EXT_CONNECT": "on", "WORKER_STATE": str(tmp_path), "CHROME_BIN": "/usr/bin/true", "MERIMEN_LOGIN": "on", "MERIMEN_RELOGIN": "on"})
     t = [1000.0]
     asked = []
@@ -258,7 +271,8 @@ def test_a_relogin_wait_ends_when_the_session_comes_back_so_a_later_logout_waits
     assert asked == []
 
 
-def test_a_pass_that_did_not_reach_the_chrome_keeps_the_relogin_wait(tmp_path, fresh):
+def test_a_pass_that_did_not_reach_the_chrome_keeps_the_relogin_wait(tmp_path, fresh, monkeypatch):
+    monkeypatch.setattr(loop, "RELOGIN_BUSY_WAIT", 600.0)  # a host that sets a wait (the default is none)
     """egm r12: a busy Chrome that misses one answer (or a gate not ready for a moment) does not restart the 10-minute wait, so the
     re-login is never pushed back again and again."""
     cfg = Config.from_env({"EXT_CONNECT": "on", "WORKER_STATE": str(tmp_path), "CHROME_BIN": "/usr/bin/true", "MERIMEN_LOGIN": "on", "MERIMEN_RELOGIN": "on"})
