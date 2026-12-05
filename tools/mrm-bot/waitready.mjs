@@ -45,10 +45,11 @@ export async function clickOks(page, { max = 3, gap = 1200 } = {}) {
   for (let i = 0; i < max; i++) {
     const ok = await page.evaluate(() => { const t = [...document.querySelectorAll('input,button')].find(e => /^OK$/.test((e.value || e.innerText || '').trim()) && e.offsetParent !== null); if (t) { t.click(); return true; } return false; }).catch(() => false);
     if (!ok) return i;
-    const start = Date.now();
-    await pollUntil(page, () => !([...document.querySelectorAll('input,button')].find(e => /^OK$/.test((e.value || e.innerText || '').trim()) && e.offsetParent !== null)), { timeout: gap, settle: 0 });
-    const left = gap - (Date.now() - start);
-    if (left <= 0 || !(await pollUntil(page, OK_VISIBLE, { timeout: left, settle: 0 }))) return i + 1;
+    // an OK still showing after `gap` (a slow close, or a next dialog drawn in its place) is clicked on the next turn, as before
+    const gone = await pollUntil(page, () => !([...document.querySelectorAll('input,button')].find(e => /^OK$/.test((e.value || e.innerText || '').trim()) && e.offsetParent !== null)), { timeout: gap, settle: 0 });
+    if (!gone) continue;
+    // its own `gap` for the next dialog to come, however long the first took to close
+    if (!(await pollUntil(page, OK_VISIBLE, { timeout: gap, settle: 0 }))) return i + 1;
   }
   return max;
 }
