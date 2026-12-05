@@ -103,3 +103,33 @@ def test_phase_a_without_a_fresh_catalogue_runs_again_then_stops(tmp_path, monke
     cat.unlink()
     monkeypatch.setenv("SPEC", "0")
     assert mac_phase._no_catalogue(str(batch), "XX1", D(), {}) is None
+
+
+def test_create_data_gaps_wait_for_their_document_and_a_jev_outage_is_put_back():
+    from autopilot_worker import mac_phase
+    from autopilot_worker.create_spec import SpecError
+
+    case = {"plate": "XX1", "case_data": {}}
+    for code, doc in (("client_insurance", "claimant insurance policy"), ("liberty_branch", "police report (accident place)")):
+        o = mac_phase._spec_stop(SpecError(code, ""), case, "A")
+        assert o.case_status == "pending_doc" and o.pending_doc == doc
+    assert mac_phase._spec_stop(SpecError("insurer_unknown", ""), case, "A").case_status == "pending_doc"
+
+    class D:
+        attempts = 1
+
+    assert mac_phase._spec_stop(SpecError("colour_unknown", ""), case, "A", D()).job_state == "requeue"
+    D.attempts = mac_phase.RETRY_TRIES
+    assert mac_phase._spec_stop(SpecError("colour_unknown", ""), case, "A", D()).job_state == "failed"
+
+
+def test_the_guesses_reach_the_timeline_within_its_rows(tmp_path):
+    import json
+
+    from autopilot_worker import mac_phase
+
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "XX1.json").write_text(json.dumps({"notes": [f"note {i}" for i in range(9)] + ["Claude read the colour"]}))
+    g = mac_phase._guesses(str(tmp_path), "XX1")
+    assert len(g) == mac_phase.GUESS_LINES and g[0] == "Guessed: note 0"
+    assert mac_phase._guesses(str(tmp_path), "NOPE") == []

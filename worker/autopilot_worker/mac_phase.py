@@ -485,10 +485,30 @@ def build(case: dict, *, driver, lock: bool, base: str | None = None, need_docs:
     return out
 
 
-def _spec_stop(e: SpecError, case: dict, phase: str):
+GUESS_LINES = 6  # inside SCRIPT_ROWS with the 4 header rows and TIMELINE_LINES
+
+
+def _guesses(batch: str, plate: str) -> list[str]:
+    """Every guess the worker took when it built the case data (plan #178 Risks: "the guess is in the report line"; owner
+    2026-11-30 never skip silently): Liberty branch from the postcode, model from the schedule, impact tie, colour confidence,
+    odometer, city / postcode guesses. They are in data/<PLATE>.json "notes"; one timeline line each (egm-178 r1)."""
+    try:
+        with open(os.path.join(batch, "data", f"{plate}.json"), encoding="utf-8") as f:
+            notes = json.load(f).get("notes") or []
+    except (OSError, ValueError):
+        return []
+    return [mac_run.no_vendor(f"Guessed: {n}")[:EVENT_MAX] for n in notes if str(n).strip()][:GUESS_LINES]
+
+
+def _spec_stop(e: SpecError, case: dict, phase: str, driver=None):
+    """A create / report field the documents lack (plan #178 §3): every code pending_doc names a document for (missing_data,
+    insurer_unknown, client_insurance, liberty_branch) waits for that document; Jev giving no colour at all (colour_unknown, Jev
+    down) is put back like any passing failure, up to RETRY_TRIES tries; the rest stop with their code (egm-178 r1)."""
     from .pipeline import Outcome
 
-    doc = pending_doc(e.code, e.detail, case.get("case_data")) if e.code == "missing_data" else None
+    if e.code == "colour_unknown" and int(getattr(driver, "attempts", RETRY_TRIES) or 0) < RETRY_TRIES:
+        return Outcome("requeue", event=f"Phase {phase} interrupted (the car colour could not be read from the photos yet). It runs again by itself.")
+    doc = pending_doc(e.code, e.detail, case.get("case_data"))
     if doc:
         return Outcome("failed", case_status="pending_doc", pending_doc=doc, error="documents", event=f"{_plate(case)} pending {doc}".strip())
     return Outcome("failed", case_status="waiting_user", error=e.code,
@@ -557,11 +577,11 @@ def _no_catalogue(batch: str, plate: str, driver, common: dict):
     return Outcome("failed", case_status="waiting_user", error="mac_phase_a", event=f"Phase A stopped. {plate}: {why}"[:EVENT_MAX], **common)
 
 
-def _lines(run: mac_run.MacRun) -> list[str]:
+def _lines(run: mac_run.MacRun, limit: int = TIMELINE_LINES) -> list[str]:
     # owner 2026-12-01: users never see "Claude"; the scripts' own lines can name it (phase_a.py's car-model row), egm-mac r8
     lines = list(run.lines)
-    keep = [i for i, l in enumerate(lines) if _KEEP_LINE.match(l)][-TIMELINE_LINES:]
-    room = TIMELINE_LINES - len(keep)
+    keep = [i for i, l in enumerate(lines) if _KEEP_LINE.match(l)][-limit:]
+    room = limit - len(keep)
     rest = [i for i in range(len(lines)) if i not in set(keep)]
     pick = sorted(set(keep) | set(rest[-room:] if room > 0 else []))
     return [mac_run.no_vendor(lines[i])[:EVENT_MAX] for i in pick]
@@ -602,7 +622,7 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
     try:
         batch = build(case, driver=driver, lock=writes, base=base, need_docs=True)
     except SpecError as e:
-        return _spec_stop(e, case, "A")
+        return _spec_stop(e, case, "A", driver)
     except NoDocuments:
         return Outcome("failed", case_status="pending_doc", pending_doc="documents", error="documents", event=f"{_plate(case)} pending documents".strip())
     except PhotoUnreadable as e:
@@ -633,7 +653,9 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
         except Exception:  # noqa: BLE001  (the outcome below stores the ids too)
             pass
     odo = _odo_cost.pop(str(case.get("id") or ""), "")
-    common = dict(script_lines=[prep, rules_line] + ([odo] if odo else []) + _lines(run), browser_minutes=_minutes(run), **ids)
+    guesses = _guesses(batch, _plate(case))  # their rows come out of the script lines' share, so SCRIPT_ROWS still holds
+    common = dict(script_lines=[prep, rules_line] + ([odo] if odo else []) + guesses + _lines(run, TIMELINE_LINES - len(guesses)),
+                  browser_minutes=_minutes(run), **ids)
     if run.logged_out:
         return _logged_out(run, "A", common)
     if (again := _cut_off(run, "A", driver, common)):
@@ -668,7 +690,7 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
     try:
         batch = build(case, driver=driver, lock=False, base=base)
     except SpecError as e:
-        return _spec_stop(e, case, "B")
+        return _spec_stop(e, case, "B", driver)
     except PhotoUnreadable as e:
         return _unreadable(e, "B")
     acc = _account(driver, case)

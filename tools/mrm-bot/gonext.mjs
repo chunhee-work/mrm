@@ -5,18 +5,27 @@ const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222')
 await page.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRestinterface&fuseaction=dsp_selection&caseid=${CID}&extid=${EXT}&${SESS}`,{waitUntil:'domcontentloaded'});
 await pollUntil(page,()=>!![...document.querySelectorAll('td[onclick]')].find(e=>/MClk/.test(e.getAttribute('onclick'))&&/^Next/.test(e.textContent.trim())),{timeout:5000});
 let prevUrl=page.url();
-await page.evaluate(()=>{const t=[...document.querySelectorAll('td[onclick]')].find(e=>/MClk/.test(e.getAttribute('onclick'))&&/^Next/.test(e.textContent.trim()));t.click();});
+const AS_VISIBLE=()=>!![...document.querySelectorAll('input,button,a,td,span')].find(e=>/^Apply & Submit$/.test((e.value||e.textContent||'').trim())&&e.offsetParent!==null);
+// a Thatcham "Apply & Submit" can be drawn after the page reports loaded: before deciding it is not there, wait for it up to the
+// old fixed wait counted from the click (4 s after Next, 6 s after each Apply & Submit), so a late one is never missed (review 2026-12-05)
+const waitAS=async(t0,ceil)=>{const left=ceil-(Date.now()-t0);if(left>0)await pollUntil(page,AS_VISIBLE,{timeout:left,settle:0});};
+const next=await page.evaluate(()=>{const t=[...document.querySelectorAll('td[onclick]')].find(e=>/MClk/.test(e.getAttribute('onclick'))&&/^Next/.test(e.textContent.trim()));if(t){t.click();return 1}return 0;});
+if(!next){console.log('STOP: Select Parts has no Next button (page not loaded)');await page.close();await b.close();process.exit(1);}
+let t0=Date.now();
 await pollUntilNavigated(page,prevUrl,{timeout:4000});
+await waitAS(t0,4000);
 for(let i=0;i<3;i++){
   prevUrl=page.url();
   const a=await page.evaluate(()=>{const t=[...document.querySelectorAll('input,button,a,td,span')].find(e=>/^Apply & Submit$/.test((e.value||e.textContent||'').trim())&&e.offsetParent!==null);if(t){t.click();return 1}return 0});
   if(!a)break;
+  t0=Date.now();
   await pollUntilNavigated(page,prevUrl,{timeout:6000});
   // Apply & Submit is where Merimen assigns catalogue reference prices to the
   // selected parts; a trailing AJAX price-lookup can still be in flight after
   // the page itself reports readyState===complete, so give the network a
   // chance to go idle before the next click/read.
   await page.waitForLoadState('networkidle',{timeout:2000}).catch(()=>{});
+  await waitAS(t0,6000);
 }
 // settle: give the final page's own JS a moment after navigation/readyState before we read its URL for logging
 await pollUntil(page,()=>document.readyState==='complete',{timeout:5000,settle:300});

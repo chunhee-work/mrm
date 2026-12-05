@@ -204,6 +204,11 @@ its batch folder that the old steps do not read, so it must be finished with the
 Owner rule: the worker stops only for a missing document and the user's 「完成」; anything that stops a case is shown in the UI with
 the reason and the fix (stopped-case popup).
 - **Missing document** → `pending_doc` naming the document (`create_spec.pending_doc`), including "no documents at all".
+  Every create-data code `pending_doc` names a document for (`missing_data`, `insurer_unknown` → "<AT-FAULT PLATE> insurer
+  name", `client_insurance` → "claimant insurance policy", `liberty_branch` → "police report (accident place)") waits for it
+  (plan #178 §3). Each guess the worker took building the case data (data/<PLATE>.json "notes": Liberty branch from the postcode,
+  model from the schedule, impact tie, colour confidence, odometer, city / postcode) is a "Guessed: …" line on the timeline (at
+  most 6, `mac_phase._guesses`). Jev giving no colour at all (`colour_unknown`, Jev down) is put back up to 3 tries.
 - **Put back, not a person stop**: a Phase job whose org session is not connected when it starts (rare: the claim already
   requires a connected session, so only a change since the claim, usually another job's logout): put back for 60 s, not a try,
   the case line says once "Waiting for Merimen to be logged in again on the worker" (`store.SESSION_WAIT`). With re-login on the
@@ -234,8 +239,9 @@ the reason and the fix (stopped-case popup).
   How the popup shows them (`web/src/lib/case-stop.ts`, pinned in its test): a field the user can fix (Manager / Adjuster /
   workshop) opens Details; a logout cap shows Try again; a stop only we can fix (`no_account`, every `rules_missing` including a
   failed `~/mrm-bot` sync, the planner not installed or out of credit, duplicate case or an unclear create ("a case may exist",
-  "not created again"), no Merimen model option in the family, the create-data codes `insurer_lonpac` / `insurer_unknown` /
-  `liberty_branch` / `client_insurance` / `missing_data`, an old script copy, Phase B with no Merimen case, Phase B's "NO head-start catalogue") shows the reason with no button; our own failure (a crash, phase_a.py / phase_b.py over 7200 s, also mid photo write, a plain Retry on purpose since phase_b.py resumes from its own marks (an apply_plan.py time-out shows its "check the estimate" sentence), a planner time-out or
+  "not created again"), no Merimen model option in the family, the create-data codes `insurer_lonpac` and the rare
+  `insurer_unknown` / `liberty_branch` / `client_insurance` / `missing_data` for which no document can be named (when one can,
+  `mac_phase._spec_stop` waits for that document, plan #178 §3), an old script copy, Phase B with no Merimen case, Phase B's "NO head-start catalogue") shows the reason with no button; our own failure (a crash, phase_a.py / phase_b.py over 7200 s, also mid photo write, a plain Retry on purpose since phase_b.py resumes from its own marks (an apply_plan.py time-out shows its "check the estimate" sentence), a planner time-out or
   no plan written, phase_b.py wrote no final names, Phase A's "Step 2 catalogue not written") shows Retry; something to mend in Merimen by hand, and every stop whose
   sentence says what to press (photos out of order: 完成 twice; Select Parts did not load: 完成 again; apply_plan.py failed: check
   the estimate; PRICE / HINGE STOP: fix that row or comment in Merimen, then 完成 again) shows the worker's sentence and Try again; anything else shows Try again.

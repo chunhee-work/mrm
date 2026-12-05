@@ -64,3 +64,24 @@ real-case measurement shows it's worth continuing.
 - Per-wait timeout ceilings (= today's fixed wait, so no regression risk).
 - Order of landing each batch as its own PR, tested on the sandbox case
   before merge.
+
+## As built (PR #244, #250, review 2026-12-05)
+
+- **Helper** (`tools/mrm-bot/waitready.mjs`): `pollUntil(page, check, {timeout, interval 150, settle 300, arg})` (the condition
+  must still hold `settle` ms later), `pollUntilNavigated(page, prevUrl)` (URL changed and the document loaded) and
+  `clickOks(page, {max, gap})`, which replaces the OK loop after a Save: it clicks a visible OK, waits for it to close, then waits
+  up to `gap` (the old fixed wait) for a next dialog, and clicks an OK that is still showing again.
+- **Kept fixed waits** (RC evidence, 2026-12-02): every load of `dsp_details` before fields are read, typed or saved
+  (estfill 4000 / 3500 ms, addparts 4500 ms, disclabourpar 3800 / 2800 ms): the fields exist before the page's own script has
+  filled them, so "element present" is not "ready" on that page.
+- **Ceilings = the old fixed waits**, counted from the action: post-Save OK 5000 (estfill), 4500 (disclabourpar), 6000
+  (addparts); `gonext.mjs` waits up to 4000 ms after Next and 6000 ms after each Apply & Submit for a late-drawn Apply & Submit
+  before it decides there is none. A post-Save poll that runs out prints `WAIT TIMEOUT … checked on the reload below`; the
+  reload's VERIFY line shows what Merimen kept.
+- **Rates check**: phase_a.py step 6 reads back PD 10 / SP 0 / L 30×4 (playbook 05); a plate that differs is set once more,
+  and on the website worker still differing stops the case with "rates not saved" (Try again).
+- `gonext.mjs` stops with "Select Parts has no Next button" instead of crashing when the page has none.
+- Capped `networkidle` waits (1.5–2 s) follow each save and Apply & Submit: Merimen keeps polling, so on such pages they run to
+  the cap. They cost speed, not safety.
+- Not migrated yet (later batch): dedup, delrow, fillempty, delrow_price, editpol, createpar2_sinar, dumpmodels_sinar (fixed
+  waits; dumpmodels_sinar's model-list merge is under a flock since #250).

@@ -23,7 +23,7 @@ for(const [g,desc,price,qty,cmt] of P){ if(existing.includes(desc.toLowerCase())
   for(let i=0;i<2;i++){const ok=await page.evaluate(()=>{const t=[...document.querySelectorAll('input,button')].find(e=>/^OK$/.test((e.value||e.innerText||'').trim())&&e.offsetParent!==null);if(t){t.click();return true;}return false;});if(!ok)break;await page.waitForTimeout(500);}
 }
 console.log('added',added,'of',P.length,'(existing',existing.length+')');
-if(MODE==='save'){await page.evaluate(()=>{document.querySelectorAll('img').forEach(im=>im.style.pointerEvents='none');});await page.getByText('Save',{exact:true}).first().click({force:true}).catch(()=>{});await pollUntil(page,()=>!![...document.querySelectorAll('input,button')].find(e=>/^OK$/.test((e.value||e.innerText||'').trim())&&e.offsetParent!==null),{timeout:6000});
+if(MODE==='save'){await page.evaluate(()=>{document.querySelectorAll('img').forEach(im=>im.style.pointerEvents='none');});await page.getByText('Save',{exact:true}).first().click({force:true}).catch(()=>{});if(!(await pollUntil(page,()=>!![...document.querySelectorAll('input,button')].find(e=>/^OK$/.test((e.value||e.innerText||'').trim())&&e.offsetParent!==null),{timeout:6000}))) console.log(''+'WAIT TIMEOUT no OK after Save (6.0 s), checked on the reload below');
  await clickOks(page,{max:3,gap:1200}); // a second confirm dialog may follow the first (waitready.mjs)
  await page.waitForLoadState('networkidle',{timeout:1500}).catch(()=>{}); // the save round-trip may still be in flight after the OK dialog is gone
  // same reason as the goto above: element presence isn't proof the price field settled

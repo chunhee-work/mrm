@@ -10,7 +10,9 @@ async function one(ctx,PLATE){
   const page=await ctx.newPage();
   page.on('dialog',async d=>{await d.accept().catch(()=>{});});
   try{
-    await page.goto(url,{waitUntil:'domcontentloaded'}); await pollUntil(page,()=>!!document.querySelector('[name=PARTDISCPC]'),{timeout:3800});
+    // same dsp_details page as estfill/addparts: the RC showed fields present before the page's own script filled them, so the
+    // original fixed wait stays here too (review 2026-12-05: a rate typed before that can be overwritten before Save)
+    await page.goto(url,{waitUntil:'domcontentloaded'}); await page.waitForTimeout(3800);
     async function fillReal(name,val){try{const loc=page.locator(`[name=${name}]`).first();await loc.click({timeout:2500});await loc.fill(val,{timeout:2500});return true;}catch(e){return false;}}
     await fillReal('PARTDISCPC','10'); await fillReal('SPCDISCPC','0');
     await page.getByText('Labour',{exact:true}).first().click({force:true}).catch(()=>{});
@@ -18,10 +20,10 @@ async function one(ctx,PLATE){
     for(const n of ['LRPRATE','LMTRATE','LPNRATE','LPARATE']) await fillReal(n,'30');
     await page.evaluate(()=>{document.querySelectorAll('img').forEach(im=>im.style.pointerEvents='none');});
     await page.getByText('Save',{exact:true}).first().click({force:true}).catch(()=>{});
-    await pollUntil(page,()=>!![...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null),{timeout:4500});
+    if(!(await pollUntil(page,()=>!![...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null),{timeout:4500}))) console.log(PLATE+': WAIT TIMEOUT no OK after Save (4.5 s), checked on the reload below');
     await clickOks(page,{max:3,gap:1000}); // a second confirm dialog may follow the first (waitready.mjs)
     await page.waitForLoadState('networkidle',{timeout:1500}).catch(()=>{}); // the save round-trip may still be in flight after the OK dialog is gone
-    await page.goto(url,{waitUntil:'domcontentloaded'}); await pollUntil(page,()=>!!document.querySelector('[name=PARTDISCPC]'),{timeout:2800});
+    await page.goto(url,{waitUntil:'domcontentloaded'}); await page.waitForTimeout(2800); // read back only after the page script settled
     const v=await page.evaluate(()=>{function g(n){var e=document.querySelector('[name='+n+']');return e?e.value:'?';}return 'PD='+g('PARTDISCPC')+' SP='+g('SPCDISCPC')+' L='+g('LRPRATE')+'/'+g('LMTRATE')+'/'+g('LPNRATE')+'/'+g('LPARATE');});
     const bt=await page.evaluate(()=>{var m=(document.body.innerText.match(/Std Betterment\s*\[([^\]]+)\]/i)||[])[1];return m||'?';});
     await page.close();
