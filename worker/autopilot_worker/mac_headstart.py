@@ -129,6 +129,9 @@ def stop_others(root: str, plate: str, own: str) -> int:
 
 def start(batch: str, plate: str, *, popen=subprocess.Popen) -> bool:
     """Start the head-start planner for this case once (True when started). Needs Phase A's final names and catalogue."""
+    # a head start of an EARLIER Phase A of this case still plans on old names: end it with its agent first, whatever happens
+    # below (switch off, limit reached, stale catalogue), else it keeps a LIVE_MAX place and writes s2 beside this case (egm-mac r9/r10)
+    _end_earlier(batch, plate)
     if not enabled() or not os.path.exists(os.path.join(batch, "report", f"final_{plate}.json")):
         return False
     import fcntl
@@ -138,6 +141,16 @@ def start(batch: str, plate: str, *, popen=subprocess.Popen) -> bool:
     with open(_live_file() + ".lock", "a+") as lk:
         fcntl.flock(lk, fcntl.LOCK_EX)
         return _start(batch, plate, popen)
+
+
+def _end_earlier(batch: str, plate: str) -> None:
+    """End this case's earlier head start if it still runs (stop() touches only a provably-own process), and wait for the kill."""
+    meta = _load(_p(batch, "pid", plate), {}) or {}
+    if isinstance(meta.get("pid"), int) and stop(batch, plate):
+        for _ in range(20):  # a killed child is reaped by _alive's waitpid; give the kill a moment to land
+            if not _alive(meta["pid"]):
+                break
+            time.sleep(0.1)
 
 
 def _start(batch: str, plate: str, popen) -> bool:
@@ -162,16 +175,8 @@ def _start(batch: str, plate: str, popen) -> bool:
     except OSError:
         return False
     pid = _load(_p(batch, "pid", plate), {}) or {}
-    if pid.get("pid") and _alive(int(pid["pid"])):
-        # the head start of an EARLIER Phase A of this case still plans on old names: end it with its agent, else it keeps a
-        # LIVE_MAX place and writes the same s2 files beside Phase B's full plan (egm-mac r9)
-        if stop(batch, plate):
-            for _ in range(20):  # a killed child is reaped by _alive's waitpid; give the kill a moment to land
-                if not _alive(int(pid["pid"])):
-                    break
-                time.sleep(0.1)
-        if _alive(int(pid["pid"])):  # not provably this case's (a reused pid): skip, Phase B plans in full
-            return False
+    if pid.get("pid") and _alive(int(pid["pid"])):  # an earlier one start() could not prove its own (a reused pid): Phase B plans in full
+        return False
     for k in ("done", "plan"):
         try:
             os.remove(_p(batch, k, plate))
@@ -250,6 +255,8 @@ def plan(batch: str, plate: str, phase_b_out: str = "", *, test: bool = False, r
     full = lambda why: _note(mac_plan.plan(batch, plate, phase_b_out, test=test, runner=runner, now=now),  # noqa: E731
                              why + _cost(done, "head start, not used"))
     if test or not enabled() or not os.path.exists(_p(batch, "snap", plate)):
+        if not test:  # no usable head start: one still running from an earlier Phase A of this case must not write beside this plan
+            _end_earlier(batch, plate)
         return mac_plan.plan(batch, plate, phase_b_out, test=test, runner=runner, now=now)
     limit = now() + (wait if wait is not None else int(os.environ.get("WORKER_PLANNER_TIMEOUT") or 900))
     meta = _load(_p(batch, "pid", plate), {}) or {}

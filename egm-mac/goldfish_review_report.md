@@ -154,3 +154,15 @@ Reviewers: egm-design and egm-codebase-details, both ran. Not clean (1 Blocker: 
 | Create concurrency attributed to pipeline.py; `_past_create` docstring | Nit | FIX (doc + code comment) | `__main__._creates_one_at_a_time`, off on this path |
 | Odometer agent reads unbounded | Nit | FIX (doc) | Added to Planner load risk |
 | Test file names; `[]` file not empty; relogin.py / config.py not in code table | Nit | FIX (doc) | |
+
+## Round 10
+
+Reviewers: egm-design and egm-codebase-details, both ran. Not clean (1 Blocker, 1 Major).
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| A failed `~/mrm-bot` sync (`rules_missing`) and planner time-out / no plan / no final names shown as "a Merimen step failed, Try again" | Blocker / Major | FIX (code + doc) | case-stop.ts: sync failure → check; planner time-out, no plan, no final names → ours (Retry); 4 lines pinned in the test; doc updated |
+| An earlier head start of the case kept running when the later one was skipped, or when Phase B had no snapshot | Major | FIX (code + doc) | `start()` ends it before any check (`_end_earlier`); `plan()` ends it when there is no snapshot; 2 tests |
+| Rev 2-9 wording; side_fixes writer; deny list named in part; vendor scrub claim too broad | Nit | FIX (doc) | |
+| 「完成」 taken back "ends the run" too strong | Nit | FIX (doc) | Seen before the photo work, the plan and the ticking |
+| Odometer read 180 s is per try | Nit | FIX (doc) | Up to 3 tries |

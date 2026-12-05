@@ -1,7 +1,7 @@
-# Website worker runs the Mac batch scripts (rev 10, 2026-12-05)
+# Website worker runs the Mac batch scripts (rev 11, 2026-12-05)
 
 Rev 1 (2026-11-29) was the plan; the code was built from it and has moved on (Mac mini host, several cases at once, head-start
-planner). Rev 2-9 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
+planner). Rev 2-11 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
 Owner rules this design must keep: `egm-mac/owner_rules_context.md`.
 
 ## Goal
@@ -66,9 +66,9 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
 ## Code (all exists)
 | File | Job |
 |---|---|
-| `worker/autopilot_worker/mac_batch.py` | `fix_lone_sides` (lone LH/RH desk names, `report/side_fixes_<P>.json`), `data_json` (impact guess, workshop match), `write_batch`: builds `<WORKER_BATCH_ROOT>/<case id>/` (default `~/mrm-bot/worker_batches`): files, desk photos, `data/<PLATE>.json`, `db/names|orders|extras`, `report/rows_<P>.json` |
+| `worker/autopilot_worker/mac_batch.py` | `fix_lone_sides` (lone LH/RH desk names; `mac_phase.build` writes them to `report/side_fixes_<P>.json`), `data_json` (impact guess, workshop match), `write_batch`: builds `<WORKER_BATCH_ROOT>/<case id>/` (default `~/mrm-bot/worker_batches`): files, desk photos, `data/<PLATE>.json`, `db/names|orders|extras`, `report/rows_<P>.json` |
 | `mac_run.py` | runs a script as a subprocess in its own process group, env contract below, reads back `ids.txt` and `phase_a_timing.json`, turns lines into timeline rows and stops, post-run checks |
-| `mac_phase.py` | the `phase_a` / `phase_b` job steps, colour/odometer extras (`_extras`, `_odo_by_claude`: a second agent read of the odometer photo, Read only, 180 s, cost on the timeline), retries, put-backs, the host rules-pull lock, `purge` |
+| `mac_phase.py` | the `phase_a` / `phase_b` job steps, colour/odometer extras (`_extras`, `_odo_by_claude`: a second agent read of the odometer photo, Read only, 180 s per try and up to 3 tries, cost on the timeline), retries, put-backs, the host rules-pull lock, `purge` |
 | `mac_plan.py`, `mac_headstart.py` | the Step 2 planner (below) |
 | `loop.py`, `pool.py`, `store.py`, `jobs.py` | claim, slots, login, re-login, the same-plate wait (`store.plate_ahead`) |
 | `agent.py`, `rules.py`, `pipeline.py`, `__main__.py` | the agent runner and its deny list, the rules checkout, the `checks` job; `__main__._creates_one_at_a_time` is off on this path, so new cases are created side by side |
@@ -116,13 +116,15 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
    read every case folder under `worker_batches` (the odometer read, Read only, can too). The planner runs in the rules checkout
    with `--setting-sources project` (owner brief 2026-11-30), so that checkout's `.claude/settings.json` allow rules and its
    `CLAUDE.md` (which asks for Chinese replies, so a note may be in Chinese) also apply; the worker's deny list wins over them and
-   also refuses `node`, `npx`, `bash`, `sh`, `curl`, `python3 -c` and every Merimen script (`*.mjs`, `phase_a.py` … `mrm.py`;
+   also refuses other shells and runners (for example `node`, `npx`, `bash`, `curl`, `python3 -c`) and every Merimen script (`*.mjs`, `phase_a.py` … `mrm.py`;
    `mac_plan.PLANNER_DENY`), whatever the checkout allows. Other `python3` runs an allow rule there could add are not closed (open question 11). `mac_headstart.plan` reuses the head-start plan, revises only changed names, or
    plans in full. In Phase B a batch file the agent changed anyway is put back and the case stops; the head-start run has only the
-   deny list (no snapshot check). There is no host-wide limit on Phase B planner runs (only head starts are limited). A new head start of a
-   case first ends an earlier head start of the same case still running (a second Phase A, for new files); one whose pid cannot be
-   proven to be that run is left, and then no new head start runs (Phase B plans in full).
-   Its cost and its notes, every script line on the timeline and every case line (the stop text the popup shows) have any
+   deny list (no snapshot check). There is no host-wide limit on Phase B planner runs (only head starts are limited). Every head-start
+   attempt of a case (also one then skipped for the limit, a stale catalogue or the switch) and a Phase B with no snapshot first
+   end an earlier head start of the same case still running (a second Phase A, for new files); one whose pid cannot be proven to
+   be that run is left, and then no new head start runs (Phase B plans in full).
+   Its cost and its notes, every script line on the timeline and every case line (the stop text the popup shows; not the worker's own "Prepared:" and
+   "Rules:" rows) have any
    "Claude" / "Anthropic" wording taken out (`mac_run.no_vendor`, `mac_phase._with_odo`).
 5. **Same estimate on a re-run** (plan #246): plans are reused by a hash of the names (`plan_made_` / `plan_applied_` /
    `plan_done_` marks); manual prices and door hinge comments are set by code (`manual_prices.py`, `hinge_cmt.py`).
@@ -182,7 +184,7 @@ the reason and the fix (stopped-case popup).
   off a logout is an ordinary try: the 4th gives up ("session: gave up after 4 tries", a person stop). Also put back: a killed or
   crashed script (up to 3 tries), an unreadable stored file (after 4 tries "Stopped after 4 tries", shown with Retry), and the same-plate wait (not a try). A
   `.mjs` over its own limit raises in mrm.py: a crash, put back up to 2 times (3 tries) (a person stop in Phase B's photo stage); only the
-  node process is ended. 「完成」 taken back mid-run ends the run quietly; the next 「完成」 starts Phase B again.
+  node process is ended. 「完成」 taken back mid-run is seen before the photo work, the plan and the ticking (the part running then finishes first), and the run ends quietly there; the next 「完成」 starts Phase B again.
 - **Person stops that exist today beyond the owner's two** (see Open questions): a script `STOP` line not about a document
   (workshop mismatch, duplicate case, no model option in the family), PRICE / HINGE STOP, narratives not verified, Adjuster
   Report not saved / pink fields / rates not read back / Manager or Adjuster name missing, photo mismatch, final checks, planner
@@ -192,8 +194,9 @@ the reason and the fix (stopped-case popup).
   `FINISH=0`, an old `reportpar.mjs`, the pink-box or final checks did not run, phase_b.py wrote no final names, 4 logouts with
   re-login off. (`case_mismatch` / `home_tab_write` belong to the worker's own Playwright steps, not this path.)
   How the popup shows them (`web/src/lib/case-stop.ts`, pinned in its test): a field the user can fix (Manager / Adjuster /
-  workshop) opens Details; a logout cap shows Try again; a stop only we can fix (`no_account`, `rules_missing`, the planner not
-  installed or out of credit, duplicate case, an old script copy) shows the reason with no button; something to mend in
+  workshop) opens Details; a logout cap shows Try again; a stop only we can fix (`no_account`, every `rules_missing` including a
+  failed `~/mrm-bot` sync, the planner not installed or out of credit, duplicate case, an old script copy) shows the reason with no
+  button; our own failure (a crash, a planner time-out or no plan written, phase_b.py wrote no final names) shows Retry; something to mend in
   Merimen by hand shows the worker's sentence and Try again; anything else shows Try again.
 - Owner 2026-12-05 (question 1): **keep these safety stops**, each shown in the UI with its reason and fix.
 
@@ -241,7 +244,7 @@ the reason and the fix (stopped-case popup).
   Next is "check Merimen by hand". So one crash can mean N hand checks. The session sync relaunches Chrome and re-logs in.
   Next plan: detect "Chrome went away" after a run and put the case back like a logout; the load test must include a Chrome
   crash under N tabs.
-- **Planner load**: no host-wide limit on Phase B planner runs, nor on the odometer agent reads (`_odo_by_claude`, opus, 180 s,
+- **Planner load**: no host-wide limit on Phase B planner runs, nor on the odometer agent reads (`_odo_by_claude`, opus, 180 s per try, up to 3 tries,
   in Phase A and Phase B whenever Jev cannot read the odometer); at 100 cases up to ~100 of each at once (API limits, memory).
   The load test must measure it; a limit is the fix if it fails.
 - **Customer data on disk**: each case folder keeps PDFs, photos, `up/` copies, `data/<PLATE>.json` (names, IC numbers,

@@ -337,3 +337,46 @@ def test_a_later_phase_a_ends_the_earlier_head_start_still_planning(tmp_path, mo
     finally:
         old.kill()
         old.wait()
+
+
+def test_a_skipped_later_head_start_still_ends_the_earlier_one(tmp_path, monkeypatch):
+    """egm-mac r10: also when the second head start is skipped (stale catalogue), and when Phase B plans with no snapshot."""
+    import subprocess
+    import sys
+
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))
+    b, home = _case(tmp_path, monkeypatch)
+    old = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
+    try:
+        assert hs.start(b, "ABC1", popen=lambda *a, **k: old)
+        os.remove(home / "s2" / "cat_ABC1.json")  # the second Phase A wrote no fresh catalogue
+        assert not hs.start(b, "ABC1", popen=lambda *a, **k: _P())
+        old.wait(timeout=5)  # a 30 s sleep that ends within 5 s was killed (TimeoutExpired otherwise)
+    finally:
+        old.kill()
+        old.wait()
+
+
+def test_phase_b_with_no_snapshot_ends_a_running_head_start(tmp_path, monkeypatch):
+    import subprocess
+    import sys
+
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))
+    b, _ = _case(tmp_path, monkeypatch)
+    old = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
+    try:
+        assert hs.start(b, "ABC1", popen=lambda *a, **k: old)
+        os.remove(hs._p(b, "snap", "ABC1"))
+
+        class R:
+            returncode, stdout, stderr = 0, "full", ""
+
+        def run(cmd, **k):
+            _w(mac_plan.plan_path("ABC1"), {"CP": []})
+            return R()
+        ok, _ = hs.plan(b, "ABC1", runner=run, wait=0)
+        assert ok
+        old.wait(timeout=5)  # killed (TimeoutExpired otherwise)
+    finally:
+        old.kill()
+        old.wait()
