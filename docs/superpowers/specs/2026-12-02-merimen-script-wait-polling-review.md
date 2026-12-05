@@ -166,3 +166,12 @@ Reviewers: egm-design (3 Major) and egm-codebase-details (2 Major), both ran. **
 | Sandbox gate asked for `thatcham 1` that gonext never printed, and a read-back line that is not in apply_<P>.log | Major | FIX (code + doc) | gonext prints `thatcham <n>` per press; gate checks sel_<P>_mine.json and the case log |
 | Twice sentence left out labour N/R and misc ticks | Major | FIX (code + doc + tests) | "tick the parts, labour N/R and misc" |
 | Heading PRs; "each press" wording | Nit | FIX (doc) | |
+
+## Round 16
+Reviewers: egm-design (clean, 3 Nits) and egm-codebase-details (clean, 2 Nits), both ran. **Clean (1st).**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Read-back blamed the Save for a page that did not load | Nit | FIX (code + doc) | No Next / Save button in selstate's read-back is its own STOP |
+| "Cause repeats" overstated; batch scope lines out of date; 3.0 s for gap 1000 | Nit | FIX (doc) | |
+| Mark clean-up untested | Nit | FIX (test) | Crash in between clears the mark |

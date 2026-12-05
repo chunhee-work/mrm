@@ -54,9 +54,10 @@ such condition exists (e.g. an arbitrary settle wait with no loud DOM
 signal), leave the fixed wait as-is rather than guessing.
 
 First batch (highest measured impact, no file overlap with the other
-thread): `gonext.mjs`, `estfill.mjs`, `disclabourpar.mjs`, `addparts.mjs`.
+thread): `gonext.mjs`, `estfill.mjs`, `disclabourpar.mjs`, `addparts.mjs`. (The review later added `tickall.mjs` and
+the `apply_plan.py` gates; see "As built".)
 Later batches cover `dedup.mjs`, `delrow.mjs`, `delrow_price.mjs`,
-`fillempty.mjs`, `editpol.mjs`, `createpar2_sinar.mjs` if the first batch's
+`fillempty.mjs`, `editpol.mjs`, `createpar2_sinar.mjs`, `dumpmodels_sinar.mjs` if the first batch's
 real-case measurement shows it's worth continuing.
 
 ## What's left to the builder (me)
@@ -116,7 +117,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   shows "A save on Select Parts was not confirmed, so the estimate was not filled: press 完成 again without changing anything.
   Cause: <the STOP line>" (the fix first and the cause last, so the 400-character cap of a stop can only cut the cause) and writes no done mark, so the
   next 完成 applies the plan again. If the SAME names are "not confirmed" on the next run too (`plan_notconfirmed_<P>.txt`, removed by
-  any later apply run that ends without a "not confirmed" STOP, including a crash or a logout), the cause repeats: the worker says "A save on Select Parts was not confirmed twice in a row: in Merimen tick the parts,
+  any later apply run that ends without a "not confirmed" STOP, including a crash or a logout), the case is not confirmed again for the same names (the cause may differ): the worker says "A save on Select Parts was not confirmed twice in a row: in Merimen tick the parts,
   labour N/R and misc and press the Thatcham Apply & Submit on Select Parts, then on the estimate add the manual rows, conditions, misc, paint, qty
   and comments by hand, then press 完成 again (only the final checks run then). Cause: <the STOP line>" and writes
   the done mark, so a press is never a loop of re-applies. The popup shows it as a `hand` stop. (A tickall STOP before its
@@ -128,7 +129,8 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   line is `at <fuseaction>`. No Save button is a STOP. After it, `apply_plan.py` reads the page back with `selstate.mjs` on a
   fresh tab: a kind of box (CP, CL, CLR, CM) that tickall found or ticked but that has no ticked box now means that Save did not
   land (a Thatcham dialog drawn later than tickall's own checks, about 11–13 s after Save, or a Save cut off when its tab
-  closed); a read-back that prints nothing readable is its own STOP ("selstate.mjs gave no result"), and is a STOP before gonext. Limit: a kind that
+  closed); a read-back that prints nothing readable, or a page with no Next / Save button (not loaded, logged out), is its
+  own STOP ("selstate.mjs gave no result or Select Parts did not load"), and is a STOP before gonext. Limit: a kind that
   already had a ticked box before this Save (a re-apply, a REVISE run) passes even if the Save did not land; the per-box check
   would need selstate to print box values. Its Apply & Submit loop after Save marks the pressed button, waits up to 30 s for it, and uses the
   same `navWatch` / `navSettled` step; a time-out is a STOP. `apply_plan.py` turns a tickall STOP, or no `at` line, into a
@@ -144,7 +146,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
 - Capped `networkidle` waits (1.5–2 s) follow the Saves in estfill, addparts and disclabourpar, each Apply & Submit in gonext,
   and gonext's end: Merimen keeps polling, so on such pages they run to
   the cap. They cost speed, not safety: the worst case per save is slower than before: up to `gap` for each OK to close plus `gap` for a next one (3 OKs:
-  about 6 s at gap 1200, 5 s at gap 1000, instead of 3.6 s), then up to 1.5–2 s of networkidle. Speed measurements per script are still to be recorded.
+  about 6 s at gap 1200 instead of 3.6 s, 5 s at gap 1000 instead of 3.0 s), then up to 1.5–2 s of networkidle. Speed measurements per script are still to be recorded.
 - **Goal change (apply_plan.py)**: the non-goal said not to touch `apply_plan.py`. The review found that after a gonext STOP it
   still wrote on the plate (round 4 Blocker), so its gonext handling (`NO_NEXT`, finish.py skip) was changed. The other thread's
   edit of that file (`_merge_ext`, 2026-12-02) is in a different function; merge with main before landing.
@@ -193,7 +195,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
     press count) run only against Merimen, on the sandbox run.
   - `worker/tests/test_mac_run.py`: every STOP text of gonext.mjs, tickall.mjs and apply_plan.py gives the "press 完成 again"
     stop with no done mark; a re-apply runs apply_plan.py again; the second "not confirmed" for the same names is a hand
-    stop with the done mark.
+    stop with the done mark; a run in between without that STOP (a crash) removes the mark.
   - `web/src/lib/case-stop.test.ts`: the "not confirmed" sentence is `hand`, "rates not saved" is `merimen` (Try again).
   - Sandbox run on the Mac mini (Merimen 21499064), before the worker uses the Apply & Submit changes on real cases. It must
     show: a plan whose parts bring up a Thatcham dialog (two dialogs in a row if the catalogue has them), `thatcham 1` and

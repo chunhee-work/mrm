@@ -945,3 +945,22 @@ def test_a_long_cause_never_cuts_the_fix(tmp_path):
     assert "press 完成 again without changing anything. Cause: STOP: gonext.mjs failed" in go().stops[0]
     second = go().stops[0]
     assert "then press 完成 again (only the final checks run then). Cause: STOP: gonext.mjs" in second
+
+
+def test_a_run_in_between_clears_the_not_confirmed_mark(tmp_path):
+    """Round 16: the mark only counts the next run; a crash in between removes it, so the next STOP is a first one again."""
+    b = _batch(tmp_path)
+    os.makedirs(os.path.join(b, "report"), exist_ok=True)
+    open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+    stop = "BNN6055 tick ['ticked 3|1|1|0']\nBNN6055 STOP: Next did not reach the estimate page in 30 s\n"
+    res = {"out": stop, "code": 0}
+    go = lambda: mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),  # noqa: E731
+                                 runner=lambda c, e, t: (res["code"], res["out"]) if "apply_plan" in " ".join(c) else (0, B_OK))
+    go()
+    mark = os.path.join(b, "plan_notconfirmed_BNN6055.txt")
+    assert os.path.exists(mark)
+    res.update(out="BNN6055 tick ['ticked 3|1|1|0']\nTraceback: boom\n", code=1)
+    go()
+    assert not os.path.exists(mark)
+    res.update(out=stop, code=0)
+    assert "press 完成 again without changing anything" in go().stops[0]

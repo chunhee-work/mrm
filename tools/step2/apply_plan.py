@@ -96,8 +96,9 @@ def one(p):
         tk=[int(x) for x in re.search(r"ticked (\d+)\|(\d+)\|(\d+)\|(\d+)",o).groups()]
         sel=json.loads([l for l in so.splitlines() if l.startswith('{')][-1])
         lost=[k for k,n in zip(('CP','CL','CLR','CM'),tk) if n>0 and not sel.get(k)]
+        if not sel.get('btns'): lost=None   # no Next / Save on the page: Select Parts did not load (logout, slow page), round 16
     except Exception: lost=None   # selstate gave nothing readable: not confirmed
-    if lost is None: print(p,"STOP: selstate.mjs gave no result (the ticks after Save could not be read back)",flush=True); NO_NEXT.add(p); return
+    if lost is None: print(p,"STOP: selstate.mjs gave no result or Select Parts did not load (the ticks after Save could not be read back)",flush=True); NO_NEXT.add(p); return
     if lost: print(p,f"STOP: Select Parts Save did not keep the ticks ({', '.join(lost)} empty after Save)",flush=True); NO_NEXT.add(p); return
     g=run('gonext.mjs',c,e,'session_base.txt',log=f'{H}/s2/gonext_{p}.log')
     # review 2026-12-05: Next ("Save & Edit Estimates") did not happen -> nothing after it may write on the details page
