@@ -211,6 +211,20 @@ def _version(port: int):
         return json.loads(r.read() or b"{}")
 
 
+def same_browser(port: int, version=None) -> bool:
+    """Right before a login is typed into an auto Chrome: the browser answering on the port is still the one proven for it (the
+    OS may have given a freed port to another org's new Chrome since the map was made). A static port has no browser id: True."""
+    want = current().browsers.get(str(int(port)))
+    if not want:
+        return True
+    try:
+        ws = str(((version or _version)(port) or {}).get("webSocketDebuggerUrl") or "")
+    except Exception:  # noqa: BLE001  (no answer: nothing is typed now)
+        return False
+    m = re.match(r"^wss?://[^/]+(/devtools/browser/[^?#]+)$", ws)
+    return bool(m) and m.group(1) == want
+
+
 def _started_at(pid: int) -> float | None:
     """Start time of a process (epoch seconds), or None when not known."""
     try:
@@ -501,7 +515,7 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
     if text is None:  # ps failed: keep the last map, decide nothing
         pm = current(cfg)
         return Tick(pm, {o: STATE.status.get(o, ("waiting_chrome", "chrome_not_known")) for o in orgs if pm.port(o) is None},
-                    frozenset())
+                    frozenset(o for o, k in keys.items() if k in STATE.scripts))  # the last known live scripts still hold
     procs = parse_ps(text)
     mine = {p: pid for p, pid in procs.items() if os.path.dirname(p) == root}  # this state folder's auto Chromes, with or without an org
     org_of = {k: o for o, k in keys.items()}
@@ -534,6 +548,8 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
         STATE.warned = True
         _note("auto Chrome off: the batch scripts in use do not support auto accounts (tools/batch/mrm.py has no AUTO_ACCOUNTS = 1)")
     # 1. starts that did not come up in time
+    for key in [k for k in STATE.launched_at if k not in keys.values()]:  # its org left the list during the launch: step 1b stops it
+        STATE.launched_at.pop(key, None)
     for org, key in keys.items():
         at = STATE.launched_at.get(key)
         if at is None:
@@ -579,7 +595,11 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
     tabs = set(step_tabs or ())
     for key, port in running.items():
         org = org_of.get(key)
-        busy = (org is not None and org in work) or key in scripts or _tabs_busy(port, tabs) or (org is not None and held(org))
+        stuck = org is not None and held(org)  # a re-login hold (cap, failures, kick wait): none of its jobs can run now
+        if someone_waits and stuck:  # its slot goes to an org that can work; closing types no login (the hold types none either)
+            busy = key in scripts or _tabs_busy(port, tabs)
+        else:
+            busy = (org is not None and org in work) or key in scripts or _tabs_busy(port, tabs) or stuck
         if busy or key not in STATE.last_busy:
             STATE.last_busy[key] = t
             continue
@@ -624,16 +644,9 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
         if org not in work or keys.get(org) in proven:
             STATE.wait_since.pop(org, None)
     cand = [o for o in orgs if o in work and keys[o] not in proven]
-    for org in sorted(cand, key=lambda o: (STATE.wait_since.get(o, float("inf")), str(work[o]), o)):
+    for org in sorted(cand, key=lambda o: (bool(held(o)), STATE.wait_since.get(o, float("inf")), str(work[o]), o)):  # held last
         key = keys[org]
         prof = profile_for(st, key)
-        if prof in procs or key in STATE.launched_at or key in scripts:
-            # starting, or not proven yet, or a script of it still runs (a Chrome is never started under a live script)
-            waiting[org] = ("waiting_login", "chrome_starting")
-            continue
-        if t < STATE.retry_at.get(key, 0.0):
-            waiting[org] = ("waiting_chrome", "chrome_start_failed")
-            continue
         if not ok_scripts:
             if not STATE.scripts_mailed and mail:
                 STATE.scripts_mailed = True
@@ -642,6 +655,13 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
                 except Exception:  # noqa: BLE001
                     pass
             waiting[org] = ("waiting_chrome", "chrome_scripts_old")
+            continue
+        if prof in procs or key in STATE.launched_at or key in scripts:
+            # starting, or not proven yet, or a script of it still runs (a Chrome is never started under a live script)
+            waiting[org] = ("waiting_login", "chrome_starting")
+            continue
+        if t < STATE.retry_at.get(key, 0.0):
+            waiting[org] = ("waiting_chrome", "chrome_start_failed")
             continue
         if slots <= 0:
             STATE.wait_since.setdefault(org, t)

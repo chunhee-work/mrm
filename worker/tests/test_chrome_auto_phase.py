@@ -118,3 +118,11 @@ def test_account_port_refuses_an_auto_org_with_old_scripts(monkeypatch):
 
     monkeypatch.setattr(cp, "scripts_support_auto", lambda path=None: False)
     assert mac_phase._account_port(Driver(None), {"org_id": "org2"}) == (None, None)
+
+
+def test_scripts_checked_again_after_the_pull(monkeypatch):
+    """Plan B: the marker is read again inside the host lock (after any rules pull), right before an auto org's scripts run."""
+    monkeypatch.setattr(cp, "scripts_support_auto", lambda path=None: False)
+    assert mac_phase._scripts_old_now({"org_id": "org2"}) and not mac_phase._scripts_old_now({"org_id": "owner"})
+    monkeypatch.setattr(cp, "scripts_support_auto", lambda path=None: True)
+    assert not mac_phase._scripts_old_now({"org_id": "org2"})

@@ -182,6 +182,12 @@ def _account_port(driver, case: dict) -> tuple[str | None, int | None]:
     return (acc, None) if acc else (None, None)
 
 
+def _scripts_old_now(case: dict) -> bool:
+    from . import chrome_ports
+
+    return chrome_ports.auto_on() and chrome_ports.current().is_auto(case.get("org_id") or "") and not chrome_ports.scripts_support_auto()
+
+
 def _account(driver, case: dict) -> str | None:
     return _account_port(driver, case)[0]
 
@@ -565,6 +571,8 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
         return Outcome("failed", case_status="waiting_user", error="rules_missing", event=f"Phase A stopped. {e}"[:EVENT_MAX],
                        script_lines=[odo] if odo else [])
     with lock:
+        if _scripts_old_now(case):  # checked again after the pull above: an old mrm.py would use TC0607's session file
+            return _no_account(case, "A")
         prep = _prep_line(case, (t_build, t_wait), (t_wait, time.monotonic()))
         run = runner(batch, _plate(case), account=acc, port=port, test=not writes, done=bool(case.get("photos_done_at")),
                      manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "")
@@ -628,6 +636,8 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
         return Outcome("failed", case_status="waiting_user", error="rules_missing", event=f"Phase B stopped. {e}"[:EVENT_MAX],
                        script_lines=[odo] if odo else [])
     with lock:
+        if _scripts_old_now(case):  # checked again after the pull above: an old mrm.py would use TC0607's session file
+            return _no_account(case, "B")
         prep = _prep_line(case, (t_build, t_wait), (t_wait, time.monotonic()))
         run = runner(batch, _plate(case), planner=planner, account=acc, port=port, test=not writes,
                      manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "",

@@ -538,16 +538,60 @@ def test_short_idle_while_someone_waits(tmp_path, monkeypatch):
     assert len(closed) == 1
 
 
-def test_a_hold_keeps_the_chrome_even_while_someone_waits(tmp_path, monkeypatch):
-    """Plan review (Rev 8): closing a Chrome during a re-login hold or cooldown could push that org to relogin_capped."""
+def test_a_held_org_gives_its_slot_to_a_waiting_org(tmp_path, monkeypatch):
+    """Plan C (Rev 12): a re-login hold (cap, failures, kick wait) keeps the Chrome only while nobody waits. While another org
+    waits, the held org's queued work does not keep it either: none of it can run, and closing types no login."""
     monkeypatch.setenv("WORKER_CHROME_MAX", "1")
     host, cfg = Host(), _cfg(tmp_path)
-    _running(cfg, host, "idle")
+    _running(cfg, host, "held")
     closed = []
-    repo = Repo(work={"waiter": "t"})
-    for t in (0.0, cp.WAIT_IDLE + 1, 3 * cp.WAIT_IDLE):
-        tk = _tick(cfg, repo, host, t, rows=[{"org_id": "idle"}], held=lambda o: o == "idle", close=lambda *a: closed.append(a))
-    assert closed == [] and tk.waiting["waiter"] == ("waiting_chrome", "chrome_full")
+    held = lambda o: o == "held"  # noqa: E731
+    alone = Repo(work={"held": "t0"})
+    for t in (0.0, 5000.0):
+        _tick(cfg, alone, host, t, rows=[{"org_id": "held"}], held=held, close=lambda *a: closed.append(a))
+    assert closed == []  # nobody waits: the hold keeps it
+    both = Repo(work={"held": "t0", "waiter": "t1"})
+    _tick(cfg, both, host, 5001.0, rows=[{"org_id": "held"}], held=held, close=lambda *a: closed.append(a))
+    _tick(cfg, both, host, 5001.0 + cp.WAIT_IDLE + 1, rows=[{"org_id": "held"}], held=held, close=lambda *a: closed.append(a))
+    assert len(closed) == 1
+
+
+def test_held_orgs_start_last(tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKER_CHROME_MAX", "1")
+    host, cfg = Host(), _cfg(tmp_path)
+    tk = _tick(cfg, Repo(work={"held": "t0", "ok": "t9"}), host, 0.0, held=lambda o: o == "held")
+    assert tk.waiting["ok"] == ("waiting_login", "chrome_starting") and tk.waiting["held"] == ("waiting_chrome", "chrome_full")
+
+
+def test_a_closing_chrome_leaves_the_map_in_the_close_tick(tmp_path):
+    """Risk 1: the org still has its session row; the map published at the close tick no longer hands its port out."""
+    host, cfg = Host(), _cfg(tmp_path)
+    _running(cfg, host, "o")
+    rows = [{"org_id": "o"}]
+    tk = _tick(cfg, Repo(), host, 0.0, rows=rows, close=lambda *a: None)
+    assert tk.pm.port("o") is not None
+    tk = _tick(cfg, Repo(), host, 1300.0, rows=rows, close=lambda *a: None)
+    assert tk.pm.port("o") is None and cp.current().port("o") is None
+
+
+def test_same_browser_before_a_login_is_typed():
+    key = cp.key_for("o")
+    cp.publish(cp.make_map({key: 51000, "main": 9322}, {"o": key}, {}, auto={key}, on=True, browsers={"51000": "/devtools/browser/B1"}))
+    try:
+        ans = lambda bid: (lambda _p: {"webSocketDebuggerUrl": f"ws://127.0.0.1:51000/devtools/browser/{bid}"})  # noqa: E731
+        assert cp.same_browser(51000, version=ans("B1"))
+        assert not cp.same_browser(51000, version=ans("B2"))
+        assert not cp.same_browser(51000, version=lambda _p: (_ for _ in ()).throw(OSError("refused")))
+        assert cp.same_browser(9322, version=ans("X"))  # static: no browser id, as today
+    finally:
+        cp.reset()
+
+
+def test_old_scripts_put_a_running_chromes_org_on_chrome_scripts_old(tmp_path):
+    host, cfg = Host(), _cfg(tmp_path)
+    _running(cfg, host, "o")
+    tk = _tick(cfg, Repo(work={"o": "t"}), host, 0.0, supports=False)
+    assert tk.waiting["o"] == ("waiting_chrome", "chrome_scripts_old")
 
 
 def test_chrome_of_another_state_folder_is_stopped_not_counted_for_ever(tmp_path, monkeypatch):

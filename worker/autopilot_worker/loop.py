@@ -470,7 +470,10 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
         if taken:
             decision = release_verify("shared_chrome")
         else:
-            decision = run_verify(claimed, master, lambda user, password: fetch_page(user, password, port))
+            if chrome_ports.same_browser(port):
+                decision = run_verify(claimed, master, lambda user, password: fetch_page(user, password, port))
+            else:  # another Chrome answers on this auto port now: the login is never typed into it
+                decision = release_verify("offline")
     if decision.get("release"):
         reason = str(decision.get("reason") or "offline")
         before = _verify_wait.get(org) or {"n": 0, "reason": None}
@@ -937,6 +940,9 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
                 if now() - first < RELOGIN_BUSY_WAIT:
                     note(org, "relogin_waits_for_jobs", now)
                     continue  # its running jobs end first (a logged-out step ends quickly); no try is used
+            if not chrome_ports.same_browser(ports[org]):  # another Chrome answers on that port now: nothing typed this tick
+                note(org, "relogin_chrome_changed", now)
+                continue
             got = relogin(org, ports[org])  # a try that did not log in keeps the wait's start: the next try is not 10 min later (egm r8)
             if got in ("ok", "session_live"):
                 _busy_since.pop(org, None)
