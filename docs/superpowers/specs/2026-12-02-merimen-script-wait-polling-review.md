@@ -125,3 +125,13 @@ Reviewers: egm-design (4 Major) and egm-codebase-details (2 Major), both ran. **
 | Re-apply of the saves never tried; fake tests overstated | Major | FIX (doc) | Sandbox: forced re-apply, no doubled rows; test plan says the helpers only |
 | Sandbox gate not enforced in code | Major | CONTEST | An env switch would keep the old double-press / silent-crash code as default; the gate is the worker restart's first step (doc) |
 | Redirect race; timing comment; XHR/iframe save risk; repeated line; files list | Nit | FIX | |
+
+## Round 12
+Reviewers: egm-design (2 Major) and egm-codebase-details (1 Major), both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| First "not confirmed" sentence named the wrong save, no reason | Major | FIX (code + tests) | Sentence quotes the STOP line; case-stop rows for a tickall and a gonext STOP |
+| Second "not confirmed" did not say the whole estimate is left to the user | Major | FIX (code + doc) | Sentence lists Select Parts ticks + Apply & Submit and manual rows, conditions, misc, paint, qty, comments |
+| STOP-text test missed the double-quoted selstate STOP | Major | FIX (test) | Regex reads both quote kinds; asserts the read-back text |
+| Worst-case time; "in a row"; read-back limit; files entry; networkidle note; `act_` redirect; twice sentence could read as `ours` | Nit | FIX | Mark removed by any other outcome; "not confirmed twice" in the `hand` pattern; doc |

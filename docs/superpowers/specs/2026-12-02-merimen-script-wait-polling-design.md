@@ -102,8 +102,8 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
      its form posts leaves the old page "complete" with nothing to poll, so the helper `navWatch` listens, from BEFORE the click,
      for a navigation request of the main frame (sent at the click; Playwright's `framenavigated` fires only when Merimen's
      answer commits), and marks the current document. `navSettled` then waits up to 2 s for such a request to be sent and, when
-     one was, up to 30 s more for a NEW document (without the mark) to load; a navigation that never brings a new document (204,
-     aborted) or whose request failed is not settled. So a press can take up to about 30 s + 2 s + 30 s in all;
+     one was, until 30 s after its own start for a NEW document (without the mark) to load; a navigation that never brings a new document (204,
+     aborted) or whose request failed is not settled. So a press can take up to about 30 s + 30 s in all, plus the networkidle cap and the late-dialog window;
   4. ending on dsp_selection, on an `act_` page or on a page with no fuseaction;
   5. Apply & Submit still showing after the presses (the message gives the real count, at most 3);
   6. any error of its own after it connected.
@@ -112,18 +112,23 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   checks tickall's output the same way before it runs gonext.
 - The worker treats every `<PLATE> STOP:` line of apply_plan.py except "CP not in catalogue" this way (a test reads each STOP
   text of gonext.mjs, tickall.mjs and apply_plan.py; finish.py and manual_prices.py print `HINGE STOP` / `PRICE STOP`, never this form). It
-  shows "A save on Select Parts (Save & Edit Estimates or Apply & Submit) was not confirmed … press 完成 again without changing anything" and writes no done mark, so the
-  next 完成 applies the plan again. If the SAME names are "not confirmed" a second time in a row (`plan_notconfirmed_<P>.txt`),
-  the cause repeats: the worker says "A save on Select Parts was not confirmed twice in a row (<the STOP line>): check Select
-  Parts in Merimen …, add what is missing by hand, then press 完成 again (only the final checks run then)" and writes the done
-  mark, so a press is never a loop of re-applies. Re-applying is safe for ticks and manual rows (tickall only clicks a checkbox
+  shows "A save on Select Parts was not confirmed (<the STOP line>), so the estimate was not filled: press 完成 again without
+  changing anything" and writes no done mark, so the
+  next 完成 applies the plan again. If the SAME names are "not confirmed" on the next run too (`plan_notconfirmed_<P>.txt`, removed by any
+  other outcome), the cause repeats: the worker says "A save on Select Parts was not confirmed twice in a row (<the STOP
+  line>): in Merimen tick the parts and press the Thatcham Apply & Submit on Select Parts, then on the estimate add the manual
+  rows, conditions, misc, paint, qty and comments by hand, then press 完成 again (only the final checks run then)" and writes
+  the done mark, so a press is never a loop of re-applies. The popup shows it as a `hand` stop. (A tickall STOP before its
+  `ticked` line also uses up the one "page did not load" retry of these names; fail-safe.) Re-applying is safe for ticks and manual rows (tickall only clicks a checkbox
   that is not ticked, addparts skips a row already there); pressing Save, Save & Edit Estimates and Apply & Submit again on a
   case whose Thatcham parts were already applied is checked on the sandbox run (Test plan), since Apply & Submit adds Thatcham
   items back (playbook 07). The save may still have landed after a time-out; that is why the sentence says "not confirmed".
 - `tickall.mjs` (runs right before gonext) ends every failure after it connects in one `STOP:` line, like gonext, else its last
   line is `at <fuseaction>`. No Save button is a STOP. After it, `apply_plan.py` reads the page back with `selstate.mjs` on a
   fresh tab: a kind of box (CP, CL, CLR, CM) that tickall found or ticked but that has no ticked box now means that Save did not
-  land (for example a Thatcham dialog drawn after tickall's fixed 3.5 s), and is a STOP before gonext. Its Apply & Submit loop after Save marks the pressed button, waits up to 30 s for it, and uses the
+  land (for example a Thatcham dialog drawn after tickall's fixed 3.5 s), and is a STOP before gonext. Limit: a kind that
+  already had a ticked box before this Save (a re-apply, a REVISE run) passes even if the Save did not land; the per-box check
+  would need selstate to print box values. Its Apply & Submit loop after Save marks the pressed button, waits up to 30 s for it, and uses the
   same `navWatch` / `navSettled` step; a time-out is a STOP. `apply_plan.py` turns a tickall STOP, or no `at` line, into a
   `<PLATE> STOP:` (plate in `NO_NEXT`, gonext not run, finish.py skipped), because nothing reads that save back. Kept as they
   were in tickall: the 5 s wait after loading dsp_selection, the 3.5 s wait after Save, the rest of 6 s from each Apply &
@@ -150,7 +155,9 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
 - **Goal change (OK loops)**: lines 18-20 said to keep the OK loops as they were; `clickOks` replaced them in estfill and disclabourpar after a second OK was missed
   (tickall's OK loop and addparts' per-row OK loop stay as they were)
   (#250). The first OK appears only once Merimen answered the Save; the reload's VERIFY line shows what was kept.
-- **Risks**: a very slow Merimen save over 30 s gives a STOP (pressing 完成 again recovers; twice → by hand); a save that hides
+- **Risks**: a very slow Merimen save over 30 s gives a STOP (pressing 完成 again recovers; twice → by hand); an Apply & Submit answered by an
+  `act_` page that redirects by script can make the next check throw, which is a "gonext.mjs failed" STOP and a re-apply
+  (fail-safe); a save that hides
   its dialog and posts by XHR or into an iframe reads as "no navigation" after 2 s and is taken as answered in place, as the old
   fixed 6 s wait did (the late-dialog window still runs); if Merimen reuses the SAME
   Apply & Submit element for the next Thatcham dialog without hiding it, each press waits 30 s and STOPs (fail-safe, to be checked
@@ -164,14 +171,15 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
 - Not migrated yet (later batch): dedup, delrow, fillempty, delrow_price, editpol, createpar2_sinar, dumpmodels_sinar (fixed
   waits; dumpmodels_sinar's model-list merge is under a flock since #250).
 - **Files changed** (as built): `tools/mrm-bot/waitready.mjs` (new), `gonext.mjs`, `tickall.mjs`, `estfill.mjs`,
-  `disclabourpar.mjs`, `addparts.mjs`; `tools/step2/apply_plan.py` (gonext gate); `tools/batch/phase_a.py` (step 6 rates
+  `disclabourpar.mjs`, `addparts.mjs`; `tools/step2/apply_plan.py` (tickall gate, selstate read-back, gonext gate); `tools/batch/phase_a.py` (step 6 rates
   check); `worker/autopilot_worker/mac_run.py` (the "not confirmed" stop); `web/src/lib/case-stop.ts` (stop popup kinds);
   tests `tools/mrm-bot/waitready.test.mjs` (new), `worker/tests/test_mac_run.py`, `web/src/lib/case-stop.test.ts`;
   `.github/workflows/ci.yml` (runs waitready.test.mjs).
 - **Speed note**: around a Save, `clickOks` waits the full `gap` after the last OK, even when no further OK comes (the usual
   case), so these changes give no
   speed gain there; they are for correctness. The capped `networkidle` waits are in practice fixed 1.5–2 s waits on pages that
-  keep polling (no RC evidence that they catch the price lookup).
+  keep polling, and return at once on a page that already went idle: they never track a save and are not a safety step (no
+  RC evidence that they catch the price lookup).
 - **Test plan**:
   - `node --test tools/mrm-bot/waitready.test.mjs` (in CI): pollUntil settle and timeout, clickOks with one OK (waits `gap`)
     and two OKs, navWatch / navSettled with no navigation, a navigation that ends and loads a new document, one that never ends, one

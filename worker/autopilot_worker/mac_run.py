@@ -755,20 +755,24 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
     if done_branch is False and code != 0 and not applied.logged_out:
         say(f"apply_plan.py ended with code {code}: check the estimate; the next 完成 ticks the plan again (a part you unticked comes back)")
     nn_mark = os.path.join(batch, f"plan_notconfirmed_{plate}.txt")
+    stop_m = re.search(rf"^\s*{re.escape(plate)} (STOP: .*)$", out or "", re.M)
+    stop_line = stop_m.group(1)[:160] if stop_m else ""
+    if not no_next and done_branch is False and os.path.exists(nn_mark):
+        os.remove(nn_mark)   # "a second time" means the next run of these names, nothing in between (review round 12)
     if no_next and code == 0 and not applied.logged_out and names and _read(nn_mark) == names:
-        # review round 11: the same names were not confirmed twice -> a cause that repeats; never a loop of re-applies
-        stop_line = (re.search(rf"^\s*{re.escape(plate)} (STOP: .*)$", out or "", re.M) or [None, ""])[1][:160]
-        say("A save on Select Parts was not confirmed twice in a row (" + stop_line + "): check Select Parts in Merimen (the ticks "
-            "and the Thatcham Apply & Submit), add what is missing by hand, then press 完成 again (only the final checks run then)")
+        # review round 11: the same names were not confirmed twice -> a cause that repeats; never a loop of re-applies. Nothing on
+        # the estimate was written after Select Parts, and the done mark means only the final checks run next: say all of it
+        say("A save on Select Parts was not confirmed twice in a row (" + stop_line + "): in Merimen tick the parts and press the "
+            "Thatcham Apply & Submit on Select Parts, then on the estimate add the manual rows, conditions, misc, paint, qty and "
+            "comments by hand, then press 完成 again (only the final checks run then)")
         with open(done_mark, "w", encoding="utf-8") as f:
             f.write(names)
     elif no_next and code == 0 and not applied.logged_out:
         if names:
             with open(nn_mark, "w", encoding="utf-8") as f:
                 f.write(names)
-        say("A save on Select Parts (Save & Edit Estimates or Apply & Submit) was not confirmed, so the estimate was not filled: "
-            "press 完成 again without "
-            "changing anything")
+        say("A save on Select Parts was not confirmed (" + stop_line + "), so the estimate was not filled: press 完成 again "
+            "without changing anything")
     elif done_branch is False and code == 0 and not applied.logged_out and not clean and unloaded:
         # the Select Parts page never loaded: nothing was ticked that a person could have removed, so the next 完成 applies again
         say("the Select Parts page did not load, the parts were not ticked (manual rows and details were saved): press 完成 again "

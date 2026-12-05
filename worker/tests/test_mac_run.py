@@ -886,7 +886,7 @@ def test_a_next_that_did_not_go_through_is_said_and_applied_again(tmp_path):
     open(os.path.join(b2, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
     run = mac_run.phase_b(b2, "BNN6055", planner=lambda *a, **k: (True, "ok"),
                           runner=lambda c, e, t: (0, out2) if "apply_plan" in " ".join(c) else (0, B_OK))
-    assert "Save & Edit Estimates" in run.stops[0]
+    assert "gonext.mjs gave no result" in run.stops[0] and "press 完成 again without changing" in run.stops[0]
 
 
 def test_every_gonext_stop_is_said_as_not_confirmed(tmp_path):
@@ -898,7 +898,9 @@ def test_every_gonext_stop_is_said_as_not_confirmed(tmp_path):
     assert "tickall.mjs failed:" in texts
     assert "gonext.mjs failed:" in texts
     py = open(os.path.join(root, "tools", "step2", "apply_plan.py"), encoding="utf-8").read()
-    texts += [t for t in re.findall(r"'STOP: ([^']+)'", py) if not t.startswith("CP not")]
+    texts += [t[1].split("{")[0].strip() for t in re.findall(r"""(['"])STOP: (.+?)\1""", py) if not t[1].startswith("CP not")]
+    texts = [t for t in texts if t]
+    assert any(t.startswith("Select Parts Save did not keep the ticks") for t in texts)  # round 11 read-back, round 12
     assert any(t.startswith("Apply & Submit after Save") for t in texts)  # tickall's time-out, round 9
     assert len(texts) >= 8 and any(t.startswith("Apply & Submit did not finish") for t in texts)
     for n, t in enumerate(texts):
@@ -926,6 +928,6 @@ def test_not_confirmed_twice_for_the_same_names_goes_to_hand(tmp_path):
     assert "press 完成 again without changing" in first.stops[0]
     assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
     second = go()
-    assert "not confirmed twice" in second.stops[0] and "by hand" in second.stops[0]
+    assert "not confirmed twice" in second.stops[0] and "by hand" in second.stops[0] and "manual rows" in second.stops[0]
     assert "Apply & Submit did not finish" in second.stops[0]
     assert os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
