@@ -33,7 +33,7 @@ for(let i=0;i<3;i++){if(pressed>=3)break;const u=page.url();const w=await navWat
 };
 await pressAll();
 await ok();
-// kept on purpose: this tab is closed next, and a Save still in flight must not be cut off (no RC shows when it has landed)
+// kept on purpose: a Save still in flight must land before the second scan and the checks below, and before the tab is closed (no RC shows when it has landed)
 console.log('next',0);await page.waitForTimeout(8000);await ok();
 // review round 17: a Thatcham dialog drawn after the first scan (a slow Save) is pressed now, the same way, before the check below
 await pressAll();await ok();

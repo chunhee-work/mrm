@@ -23,14 +23,14 @@ toward the 3.5-min target that doesn't touch Merimen's actual workflow.
 
 ## Non-goals / anti-goals
 - Not touching `labourfill.mjs`'s `/tmp/lf_parts.json` handling, `naming.py`'s
-  `photoplan.json`/`extmap_b4.json` writers. (`apply_plan.py` was first a non-goal too; see "Goal change" below: the
+  `photoplan.json` writer or `apply_plan.py`'s `_merge_ext` (the `extmap_b4.json` writer). (`apply_plan.py` was first a non-goal too; see "Goal change" below: the
   review made it necessary to change its gonext handling.)
 - Not a rewrite of the Playwright driving framework, not adding a new
   wait library/dependency.
 - Not changing `WORKER_SLOTS` or any concurrency behavior.
 - Not risking the owner's live fresh-case speed test: changes are developed
-  and tested against the sandbox case only, merged only after that passes,
-  then handed to the owner/RC to re-measure a real case.
+  and tested against the sandbox case only; before real cases, the sandbox run below (see "Sandbox gate") must pass,
+  then the owner/RC re-measures a real case.
 
 ## Constraints
 - No staging Merimen account, no test env — only the real sandbox case
@@ -140,8 +140,8 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   ends on is printed (`at …`, `at undefined` on a page with no fuseaction) but not checked: no RC log records it; the
   selstate read-back follows. Kept as they
   were in tickall: the 5 s wait after loading dsp_selection, the 3.5 s wait after Save, the rest of 6 s from each Apply &
-  Submit click, its own OK loop (1200 ms per OK, not `clickOks`) and the 8 s wait before closing the tab (the tab is closed next,
-  and no RC shows when a Save on dsp_selection has landed). tickall has no networkidle wait.
+  Submit click, its own OK loop (1200 ms per OK, not `clickOks`) and the 8 s wait after the first scan (a Save still in flight
+  must land before the second scan, the checks and the tab close; no RC shows when a Save on dsp_selection has landed). tickall has no networkidle wait.
 - disclabourpar polls the Labour tab's `LRPRATE` up to 1500 ms (the old fixed wait); the step 6 read-back catches a rate that was
   not kept. Setting the same rates twice is harmless, which is why step 6 may run this writing script a second time (not a
   precedent for create or upload scripts).
@@ -160,12 +160,16 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
 - **Sandbox gate**: #244 / #250 are on main; no record here shows whether their sandbox run had a Thatcham dialog. The review's
   changes (rounds 6–19) are in PR #251. They are not behind an env switch: switched off, the worker would run the old code, which
   presses a slow Apply & Submit twice and passes a crash silently, so the new code is the safer default. The gate is the
-  worker's restart on the Mac mini: its first step is the sandbox run below, before real cases are taken.
+  worker's restart on the Mac mini: its first step is the sandbox run below, before real cases are taken. The owner's own
+  runs of `apply_plan.py` / `add_missing.py` use the `~/mrm-bot` copies installed from main, so they wait for the same
+  sandbox run: `~/mrm-bot` is updated from main only after it passes.
 - **Goal change (tickall presses a late dialog)**: Goals said not to change what a script does in Merimen. Round 17 made
   tickall press a Thatcham Apply & Submit drawn after its first scan, which the old code left unpressed (playbook 07: nothing is
   saved until it is pressed).
 - **Callers**: `apply_plan.py` (the worker and the owner's runs) and `add_missing.py` (owner's runs) read the STOP / `at`
-  contract of tickall and gonext; add_missing prints the STOP with its fix and writes nothing more on that plate. The
+  contract of tickall and gonext; add_missing prints the STOP with its fix, which names every step it then skips on that plate (the ticks and Apply &
+  Submit, Next, the manual rows, the prices and the empty PDC fill), and writes nothing more there. add_missing has no
+  selstate read-back: it only adds CP to cases whose CP is already ticked, so the read-back would pass anyway (see "Limit"). The
   older Python port `worker/autopilot_worker/merimen_step2.py` (not the Mac-script path, which the owner requires) does not run
   these scripts.
 - **Goal change (OK loops)**: lines 18-20 said to keep the OK loops as they were; `clickOks` replaced them after each Save in estfill, addparts and disclabourpar after a second OK was missed

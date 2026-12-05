@@ -204,3 +204,16 @@ Reviewers: egm-design (clean, 6 Nits) and egm-codebase-details (clean, 3 Nits), 
 | Logout on the STOP path; `act_` redirect after Next; PR mapping; tickall goal change; 2 s grace in speed note; mac_run comment | Nit | FIX (doc/comment) | |
 | Rates check has no hand route if PD never reads 10 | Nit | Accepted | Playbook 05 fixes these rates for every case; no RC shows another value; revisit if the stop is ever seen |
 | `thatcham 0` / `next 0` lines | Nit | Accepted | Log noise only |
+
+## Round 20
+Reviewers: egm-design (clean, 4 Nits) and egm-codebase-details (1 Major, 2 Nits), both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| add_missing.py's fix line leaves out the steps it skips (Next, manual rows, prices, empty PDC fill) | Major | FIX (code + doc) | The line names the ticks, Apply & Submit, Next, each manual row by name, fillprices APPLY and fillempty; Callers bullet |
+| gonext's last Apply & Submit check reads a page error as "not showing" | Nit | FIX (code) | An evaluate error there is a STOP, as in tickall |
+| extmap_b4.json writer named as naming.py | Nit | FIX (doc) | It is apply_plan.py `_merge_ext` |
+| "8 s wait before closing the tab" out of date | Nit | FIX (doc + comment) | It is the wait after the first scan, before the second scan, the checks and the tab close |
+| Non-goal "merged only after sandbox" vs gate; owner runs | Nit | FIX (doc) | Non-goal points to the gate; the owner's `~/mrm-bot` is updated from main only after the sandbox run |
+| add_missing has no selstate read-back | Nit | FIX (doc) | Said in Callers, with the reason |
+| Helpers labour_table / side_guard / manual_prices not checked for `<PLATE> STOP:` | Limitation | Checked | grep: none of them prints that pattern |

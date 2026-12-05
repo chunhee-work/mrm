@@ -58,6 +58,7 @@ try{
   const fa=(page.url().match(/fuseaction=([a-z_]+)/)||[])[1];
   if(fa==='dsp_selection') await stop('Next did not reach the estimate page (still on Select Parts after Save & Edit Estimates)');
   if(!fa||/^act_/.test(fa)) await stop(`Next did not reach the estimate page (ended on ${fa||'a page with no fuseaction'})`);
-  if(await asNow()) await stop(`Apply & Submit still showing after ${pressed} press${pressed===1?'':'es'} (Thatcham parts may not be saved)`);
+  // review round 20: an error here is a STOP too (asNow would read it as "not showing")
+  if(await page.evaluate(AS_VISIBLE).catch(()=>true)) await stop(`Apply & Submit still showing after ${pressed} press${pressed===1?'':'es'} (Thatcham parts may not be saved)`);
   console.log('at',fa);await page.close();await b.close();
 }catch(e){await stop('gonext.mjs failed: '+String(e&&e.message||e).split('\n')[0].slice(0,120));}
