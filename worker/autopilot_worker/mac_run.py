@@ -615,6 +615,14 @@ def applied_mark(batch: str, plate: str) -> str:
     return os.path.join(batch, f"plan_applied_{plate}.txt")
 
 
+def old_select_parts_copies(home: str | None = None) -> list:
+    """The Select Parts scripts in ~/mrm-bot that predate the wait-polling STOP / "at" contract (review round 22). A file that is
+    absent is not judged here (apply_plan.py fails on its own then)."""
+    h = home or os.path.expanduser("~/mrm-bot")
+    marks = {"waitready.mjs": "PRESS_AS", "tickall.mjs": "PRESS_AS", "gonext.mjs": "PRESS_AS"}
+    return [f for f, m in marks.items() if os.path.exists(os.path.join(h, f)) and m not in _read(os.path.join(h, f))]
+
+
 def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: bool = False, manager: str = "", adjuster: str = "",
             timeout: int = 7200, runner=_run, guard=lambda: True) -> MacRun:
     """phase_b.py, then the planner (REVISE on the changed names, or the full plan when Phase A wrote none), then apply_plan.py.
@@ -711,6 +719,12 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
             return run
         code, out = runner([sys.executable, _script("step2", "finish.py"), plate], env, timeout)
     else:
+        if (old := old_select_parts_copies()):
+            # review round 22: apply_plan.py runs from the rules checkout but its node scripts from ~/mrm-bot; an old copy there has no
+            # STOP / "at" contract, so every save would read as "not confirmed" (or an old one pass unchecked): nothing is ticked
+            run.stops.append(f"{plate}: the Merimen scripts in ~/mrm-bot are old copies ({', '.join(old)}): run FORCE=1 bash "
+                             "tools/mrm-bot/sync.sh install on the Mac mini, then press 完成 again (nothing was ticked)")
+            return run
         if names:  # before the run: a run cut off half way has ticked some parts too
             with open(applied_mark(batch, plate), "w", encoding="utf-8") as f:
                 f.write(names)

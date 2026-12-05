@@ -964,3 +964,40 @@ def test_a_run_in_between_clears_the_not_confirmed_mark(tmp_path):
     assert not os.path.exists(mark)
     res.update(out=stop, code=0)
     assert "press 完成 again without changing anything" in go().stops[0]
+
+
+def test_not_confirmed_twice_removes_the_mark(tmp_path):
+    """Round 21: the hand stop removes plan_notconfirmed_<P>.txt, so a later forced re-apply starts at the first sentence."""
+    b = _batch(tmp_path)
+    os.makedirs(os.path.join(b, "report"), exist_ok=True)
+    open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+    out = ("BNN6055 tick ['ticked 3|1|1|0']\n"
+           "BNN6055 STOP: Apply & Submit did not finish in 30 s (Thatcham parts may not be saved)\n")
+    go = lambda: mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),  # noqa: E731
+                                 runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    go()
+    assert os.path.exists(os.path.join(b, "plan_notconfirmed_BNN6055.txt"))
+    assert "not confirmed twice" in go().stops[0]
+    assert not os.path.exists(os.path.join(b, "plan_notconfirmed_BNN6055.txt"))
+
+
+def test_old_select_parts_copies(tmp_path):
+    """Round 22: the node scripts come from ~/mrm-bot; old copies (no PRESS_AS) are named, an absent folder is not judged."""
+    h = str(tmp_path / "mrm-bot")
+    assert mac_run.old_select_parts_copies(h) == []
+    os.makedirs(h)
+    for f in ("waitready.mjs", "tickall.mjs", "gonext.mjs"):
+        open(os.path.join(h, f), "w").write("export const PRESS_AS = 1" if f != "gonext.mjs" else "old")
+    assert mac_run.old_select_parts_copies(h) == ["gonext.mjs"]
+
+
+def test_old_copies_stop_before_anything_is_ticked(tmp_path, monkeypatch):
+    b = _batch(tmp_path)
+    os.makedirs(os.path.join(b, "report"), exist_ok=True)
+    open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+    monkeypatch.setattr(mac_run, "old_select_parts_copies", lambda home=None: ["tickall.mjs"])
+    ran = []
+    r = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                        runner=lambda c, e, t: (ran.append(" ".join(c)), (0, B_OK))[1])
+    assert not any("apply_plan" in c for c in ran)
+    assert any("old copies (tickall.mjs)" in s and "sync.sh install" in s for s in r.stops)

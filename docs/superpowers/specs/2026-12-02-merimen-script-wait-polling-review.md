@@ -227,3 +227,16 @@ Reviewers: egm-design (clean, 3 Nits) and egm-codebase-details (1 Major, 1 Nit),
 | Owner's fix line leaves out finish.py after a hand fix | Nit | FIX (code + doc) | "then run finish.py for <P>" (the second literal is now an f-string too) |
 | `plan_notconfirmed_<P>.txt` stays after the twice → hand stop | Nit | FIX (code + doc) | Removed when the done mark is written |
 | `PRESS_AS` may click a wrapping cell | Nit | FIX (doc) | Risks: old matcher, checked by the sandbox run, fails as a STOP |
+
+## Round 22
+Reviewers: egm-design (1 Major, 2 Nits) and egm-codebase-details (clean, 4 Nits), both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Worker and owner share `~/mrm-bot` node scripts: the sandbox gate as written tests old code or mixes old and new | Major | FIX (code + doc) | Real order in Sandbox gate (pause, install from #251, restart, sandbox, then real cases; roll back on fail); worker `old_select_parts_copies` and apply_plan.py stop on copies without `PRESS_AS` (check stop with the install fix); tests |
+| Round-21 mark removal has no test | Nit | FIX (test + doc) | `test_not_confirmed_twice_removes_the_mark` |
+| "the next 完成 clears the mark" after a logout overstated | Nit | FIX (doc) | Cleared only when apply_plan.py runs; fail-safe |
+| Playbook hand fix assumes final_plan + BATCH_DIR | Nit | FIX (playbook) | Says so; otherwise tickall then gonext again with the same tick.json |
+| Files changed lacks playbook copy paths | Nit | FIX (doc) | Three paths listed |
+| pollUntilNavigated may be picked up later without the old-document mark | Nit | FIX (doc) | One clause |
+| Long sentences at lines 115-124 | Nit | Accepted | Readability settled in round 18 |

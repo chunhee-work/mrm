@@ -153,6 +153,12 @@ def one(p):
 
 # several cases at once (one tab each). PAR=5 by default; lower it if Merimen gets unstable.
 from concurrent.futures import ThreadPoolExecutor
+# review round 22: the node scripts run from ~/mrm-bot, this file from the repo. An old copy there has no STOP / "at" contract
+# (every save would read as not confirmed, or an old double press pass unchecked): stop before anything is ticked
+_old=[f for f in ('waitready.mjs','tickall.mjs','gonext.mjs') if os.path.exists(f'{H}/{f}') and 'PRESS_AS' not in open(f'{H}/{f}').read()]
+if _old:
+    print(f"STOP: ~/mrm-bot has old copies of {', '.join(_old)}: run FORCE=1 bash tools/mrm-bot/sync.sh install, then run apply_plan.py again (nothing was ticked)",flush=True)
+    sys.exit(3)
 wait_login()
 with ThreadPoolExecutor(int(os.environ.get('PAR', '5'))) as ex:
     list(ex.map(one, sys.argv[1:]))

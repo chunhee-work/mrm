@@ -73,7 +73,8 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
 
 - **Helper** (`tools/mrm-bot/waitready.mjs`): `pollUntil(page, check, {timeout, interval 150, settle 300, arg})` (the condition
   must still hold `settle` ms later, or at the ceiling if that comes first), `pollUntilNavigated(page, prevUrl)` (URL changed and the document loaded; exported but not used yet: gonext and tickall
-  write their own URL-change conditions) and
+  write their own URL-change conditions; a later batch should use navWatch / navSettled for saves, since this one has no
+  old-document mark) and
   `PRESS_AS` (the in-page press of the first visible unpressed Apply & Submit, marked `data-mrm-pressed`; used by
   gonext and tickall), `clickOks(page, {max, gap})`, which replaces the OK loop after a Save: it clicks a visible OK, waits for it to close, then waits
   up to `gap` (the old fixed wait) for a next dialog, and clicks an OK that is still showing again.
@@ -160,9 +161,15 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
 - **Sandbox gate**: #244 / #250 are on main; no record here shows whether their sandbox run had a Thatcham dialog. The review's
   changes (rounds 6–19) are in PR #251. They are not behind an env switch: switched off, the worker would run the old code, which
   presses a slow Apply & Submit twice and passes a crash silently, so the new code is the safer default. The gate is the
-  worker's restart on the Mac mini: its first step is the sandbox run below, before real cases are taken. The owner's own
-  runs of `apply_plan.py` / `add_missing.py` use the `~/mrm-bot` copies installed from main, so they wait for the same
-  sandbox run: `~/mrm-bot` is updated from main only after it passes.
+  worker's restart on the Mac mini: its first step is the sandbox run below, before real cases are taken. Both the worker and the
+  owner's own runs take `apply_plan.py` / `add_missing.py` from a repo checkout but every node script (tickall, selstate,
+  gonext, waitready) from the ONE shared `~/mrm-bot` (`tools/batch/mrm.py` runs node with `cwd=~/mrm-bot`). So the order on the
+  Mac mini is: stop the worker and pause the owner's own runs; install `~/mrm-bot` from the #251 commit (`FORCE=1 bash
+  tools/mrm-bot/sync.sh install`); restart the worker; run the sandbox case; only then take real cases and resume the owner's
+  runs. If the sandbox run fails, `~/mrm-bot` goes back to the old copies. A mix of new Python and old node scripts is never a
+  silent pass (review round 22): before anything is ticked, the worker (`mac_run.old_select_parts_copies`) and `apply_plan.py`
+  stop when `~/mrm-bot`'s waitready / tickall / gonext have no `PRESS_AS`, with the install command as the fix (a `check`
+  stop on the popup).
 - **Goal change (tickall presses a late dialog)**: Goals said not to change what a script does in Merimen. Round 17 made
   tickall press a Thatcham Apply & Submit drawn after its first scan, which the old code left unpressed (playbook 07: nothing is
   saved until it is pressed).
@@ -184,7 +191,8 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   destroyed"): a `tickall.mjs failed` STOP and a re-apply (fail-safe, but it spends the one re-apply); gonext's end-page check
   is a deny list (dsp_selection, `act_`, no fuseaction) because no RC log records the names of Merimen's error and login
   pages, and after a Select Parts STOP no script follows for that plate, so a logout there shows as "not confirmed" (the
-  next 完成 starts with the login check, which re-queues and clears the mark); an `act_` page that redirects by script
+  next 完成 starts with the login check, which re-queues; the mark is cleared only when apply_plan.py runs again, so a logout
+  that stops phase_b.py first leaves it, and a real STOP on the next run is then the hand stop one press early: fail-safe); an `act_` page that redirects by script
   after Next can also make gonext's next check throw (a `gonext.mjs failed` STOP, fail-safe); a Thatcham dialog drawn after tickall's second scan is caught only by the read-back (if that kind had no ticks
   before) or not at all; a very slow Merimen save over 30 s gives a STOP (pressing 完成 again recovers; twice → by hand); an Apply & Submit answered by an
   `act_` page that redirects by script can make the next check throw, which is a "gonext.mjs failed" STOP and a re-apply
@@ -207,7 +215,8 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   check); `worker/autopilot_worker/mac_run.py` (the "not confirmed" stop); `web/src/lib/case-stop.ts` (stop popup kinds);
   `tools/step2/add_missing.py` (STOP contract); tests `tools/mrm-bot/waitready.test.mjs` (new), `worker/tests/test_mac_run.py`, `web/src/lib/case-stop.test.ts`;
   `.github/workflows/ci.yml` (runs waitready.test.mjs); `playbook/07-select-parts-and-labour.md` (the STOP / `at` rule for a
-  hand run of tickall / gonext, review round 21) and its copies from `scripts/sync-playbook.mjs` (CI checks they match).
+  hand run of tickall / gonext, review round 21) and its copies from `scripts/sync-playbook.mjs`: `worker/autopilot_worker/playbook/07-select-parts-and-labour.md`,
+  `worker/autopilot_worker/playbook/manifest.json`, `web/src/lib/playbook/generated.ts` (CI checks they match).
 - **Speed note**: around a Save, `clickOks` waits the full `gap` after the last OK, even when no further OK comes (the usual
   case), so these changes give no
   speed gain there; they are for correctness. The capped `networkidle` waits are in practice fixed 1.5–2 s waits on pages that
@@ -222,7 +231,8 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
     press count) run only against Merimen, on the sandbox run.
   - `worker/tests/test_mac_run.py`: every STOP text of gonext.mjs, tickall.mjs and apply_plan.py gives the "press 完成 again"
     stop with no done mark; a re-apply runs apply_plan.py again; the second "not confirmed" for the same names is a hand
-    stop with the done mark; a run in between without that STOP (a crash) removes the mark.
+    stop with the done mark and removes the mark; a run in between without that STOP (a crash) removes the mark; old
+    copies in `~/mrm-bot` stop before apply_plan.py runs (round 22).
   - `web/src/lib/case-stop.test.ts`: the "not confirmed" sentence is `hand`, "rates not saved" is `merimen` (Try again).
   - Sandbox run on the Mac mini (Merimen 21499064), before the worker uses the Apply & Submit changes on real cases. It must
     show: a plan whose parts bring up a Thatcham dialog (two dialogs in a row if the catalogue has them), `thatcham 1` and
