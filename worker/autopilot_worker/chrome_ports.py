@@ -295,6 +295,8 @@ class _Auto:
     killed: dict = field(default_factory=dict)  # profile -> pid already counted as a failed start (never counted again)
     status: dict = field(default_factory=dict)  # org -> (status, detail) for an auto org without a proven Chrome
     deleted_at: float = 0.0
+    blind_since: dict = field(default_factory=dict)  # "ps" / "work" -> monotonic time this run of failed reads began
+    blind_mailed: set = field(default_factory=set)  # the kinds already mailed for the current run of failures
 
     def clear(self):
         self.__init__()
@@ -471,6 +473,28 @@ class Tick:
     scripts: frozenset = frozenset()
 
 
+BLIND_MAIL_AFTER = 300.0  # seconds of failed process-list or work reads in a row before the host address is told
+
+
+def _blind(kind: str, failed: bool, t: float, mail, why: str = "") -> None:
+    """Plan #254 A: a failed `ps` or work query decides nothing that tick. One that keeps failing is logged when it starts and
+    ends, and mailed once (host address only) after BLIND_MAIL_AFTER, so auto Chromes never stay stopped without anyone told."""
+    if not failed:
+        if STATE.blind_since.pop(kind, None) is not None:
+            _note(f"auto Chrome: the {kind} read works again")
+        STATE.blind_mailed.discard(kind)
+        return
+    if kind not in STATE.blind_since:
+        STATE.blind_since[kind] = t
+        _note(f"auto Chrome: the {kind} read failed{(' (' + why + ')') if why else ''}: nothing is started or closed until it works")
+    if t - STATE.blind_since[kind] >= BLIND_MAIL_AFTER and kind not in STATE.blind_mailed and mail:
+        STATE.blind_mailed.add(kind)
+        try:
+            mail(None, "blind")
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def _note(line: str) -> None:
     import sys
 
@@ -535,8 +559,11 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
             STATE.children.pop(key, None)
     try:
         work = repo.chrome_work()
-    except Exception:  # noqa: BLE001  (no start, close or delete this tick)
+        _blind("work", False, t, mail)
+    except Exception as e:  # noqa: BLE001  (no start, close or delete this tick)
         work = None
+        _blind("work", True, t, mail, type(e).__name__)
+    _blind("ps", text is None, t, mail)
     orgs = sorted({r["org_id"] for r in rows if r.get("org_id")} | set(work or ()))
     orgs = [o for o in orgs if o not in static]
     keys = {o: key_for(o) for o in orgs}

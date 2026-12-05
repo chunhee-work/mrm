@@ -985,3 +985,18 @@ def test_a_ps_that_fails_part_way_counts_as_failed(monkeypatch):
     assert cp._ps() is None
     monkeypatch.setattr(cp.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0, stdout="1 /sbin/launchd\n"))
     assert cp._ps() == "1 /sbin/launchd\n"
+
+
+def test_a_read_that_keeps_failing_is_logged_and_mailed_once(tmp_path, monkeypatch):
+    """Plan A: a failed `ps` or work query decides nothing; one that keeps failing is noted and mailed to the host address once."""
+    host, cfg = Host(), _cfg(tmp_path)
+    notes, mails = [], []
+    monkeypatch.setattr(cp, "_note", notes.append)
+    repo = Repo(work={"o": "t"})
+    repo.fail = True
+    for t in (0.0, 100.0, cp.BLIND_MAIL_AFTER + 1, cp.BLIND_MAIL_AFTER + 50):
+        _tick(cfg, repo, host, t, mail=lambda org, kind="start": mails.append(kind))
+    assert mails == ["blind"] and sum("work read failed" in n for n in notes) == 1
+    repo.fail = False
+    _tick(cfg, repo, host, cp.BLIND_MAIL_AFTER + 60, mail=lambda org, kind="start": mails.append(kind))
+    assert any("works again" in n for n in notes) and "work" not in cp.STATE.blind_since

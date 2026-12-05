@@ -732,7 +732,12 @@ def _chrome_mail(cfg, repo, org: str, kind: str = "start") -> None:
     if not to:
         return
 
-    if kind == "scripts":
+    if kind == "blind":
+        subject = "工作电脑读不到进程列表或数据库 / The worker computer cannot read its process list or the database"
+        body = ("worker 已经超过 5 分钟读不到本机的进程列表或数据库，这段时间自动 Chrome 不会打开也不会关闭，账号的案件可能在等。"
+                "请看一下工作电脑和 worker 日志。 / For over 5 minutes the worker could not read the process list or the database, so "
+                "no auto Chrome is started or closed and accounts' cases may wait. Please check the worker computer and its log.")
+    elif kind == "scripts":
         subject = "工作电脑上的脚本太旧 / The batch scripts on the worker computer are too old"
         body = ("自动 Chrome 已打开，但工作电脑上的 tools/batch/mrm.py 还没有 AUTO_ACCOUNTS = 1，所以不会为任何账号开 Chrome，这些账号的案件在等。"
                 "请更新规则仓库。 / Auto Chrome is on, but tools/batch/mrm.py on the worker computer has no AUTO_ACCOUNTS = 1, so no account's "
