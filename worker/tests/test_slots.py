@@ -22,7 +22,8 @@ def test_slots_default_one_and_org_limit_follows(tmp_path):
     assert c.slots == 3 and c.org_limit == 3  # one user's cases may fill every slot
     c = Config.from_env({**base, "WORKER_SLOTS": "3", "ORG_CONCURRENCY": "1"})
     assert c.slots == 3 and c.org_limit == 1  # an explicit ORG_CONCURRENCY still wins
-    for bad in ("0", "9", "two", "-1"):
+    assert Config.from_env({**base, "WORKER_SLOTS": "100"}).slots == 100  # owner 2026-12-05: the cap is the machine's memory
+    for bad in ("0", "201", "two", "-1"):
         with pytest.raises(ValueError):
             Config.from_env({**base, "WORKER_SLOTS": bad})
 
@@ -2290,3 +2291,12 @@ def test_the_lease_thread_prints_the_late_job_line_once_at_every_slot_count(caps
         _t.sleep(0.2)
     err = capsys.readouterr().err
     assert err.count("job 7 phase_a still running after 0 s (lease thread)") == 1
+
+
+def test_mac_scripts_create_new_cases_side_by_side(monkeypatch):
+    from autopilot_worker import __main__ as m
+
+    monkeypatch.delenv("WORKER_MAC_SCRIPTS", raising=False)
+    assert m._creates_one_at_a_time()  # the worker's own create step: one at a time (plan #150 G1)
+    monkeypatch.setenv("WORKER_MAC_SCRIPTS", "on")
+    assert not m._creates_one_at_a_time()  # createpar2 makes every plate at once on the owner's Mac too

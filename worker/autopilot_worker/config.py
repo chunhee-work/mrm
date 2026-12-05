@@ -18,7 +18,7 @@ def _transport(raw: str | None) -> str:
     return v
 
 
-SLOTS_MAX = 8
+SLOTS_MAX = 200  # owner 2026-12-05: "100 cases at the same time", no fixed cap; each case is a tab in the one Chrome, as on the Mac
 STOP_MAX = 85  # WORKER_STOP_SECONDS stays below the unit's 130 s TimeoutStopSec (mrm-worker.service)
 
 

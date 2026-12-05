@@ -533,6 +533,15 @@ def load_step_tabs(state_dir: str) -> list[str]:
 from .loop import SLOW_CLAIM_S  # noqa: E402  (one threshold for both loops)
 
 
+def _creates_one_at_a_time() -> bool:
+    """The worker's own create step makes new cases one at a time (plan #150 G1). The owner's Mac scripts do not: createpar2 makes
+    every plate of a batch at once (Promise.all) and phase_a.py finds each case by its own plate's new worklist row, so on the Mac
+    path new cases are created side by side, as the owner runs them (owner 2026-12-05: "every case at the same time")."""
+    from . import mac_phase
+
+    return not mac_phase.enabled()
+
+
 def fill_slots(cfg, repo, pool, stopping, *, relogin_ready: bool, skip_orgs) -> None:
     """One pass of the slots main loop: claim a job for every free slot, the case uploaded first in front (the claim order)."""
     while pool.free() > 0 and not stopping.is_set():
@@ -542,7 +551,7 @@ def fill_slots(cfg, repo, pool, stopping, *, relogin_ready: bool, skip_orgs) -> 
         t0 = time.monotonic()
         # after a case_mismatch or home_tab_write the fuse is set: no Merimen step is claimed again until a restart (egm r16)
         job = repo.claim(ext_connect=cfg.ext_connect and not case_guard.FUSE.is_set(), worker_id=cfg.worker_id, org_limit=cfg.org_limit, skip_orgs=skip_orgs(),
-                         one_chrome=True, no_create=pool.create_running() or _CREATE_LOCK.locked())
+                         one_chrome=True, no_create=_creates_one_at_a_time() and (pool.create_running() or _CREATE_LOCK.locked()))
         took = time.monotonic() - t0
         if took > SLOW_CLAIM_S:  # the claim's cost grows with the queue: a slow one shows here long before a DB timeout (egm r15)
             print(f"slow claim {took:.1f} s", file=sys.stderr, flush=True)
