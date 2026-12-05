@@ -749,3 +749,51 @@ def test_a_held_waiter_does_not_shorten_others_idle_time(tmp_path, monkeypatch):
     for t in (0.0, 1.0, cp.WAIT_IDLE + 2):
         _tick(cfg, repo, host, t, rows=[{"org_id": "idle"}], held=lambda o: o == "heldwaiter", close=lambda *a: closed.append(a))
     assert closed == []  # the 20-minute idle time still applies
+
+
+def test_idle_close_connects_by_the_proven_browser_id(tmp_path, monkeypatch):
+    """Plan C: the idle close is sent to the proven browser id, so a Chrome that took over the port is never the one closed."""
+    host, cfg = Host(), _cfg(tmp_path)
+    prof = _running(cfg, host, "o")
+    sent = []
+    monkeypatch.setattr(cp, "send_close", lambda p, i, b=None: sent.append((p, i, b)))
+    _tick(cfg, Repo(), host, 0.0, close=None, kill=lambda *a: None)
+    _tick(cfg, Repo(), host, 1300.0, close=None, kill=lambda *a: None)
+    pid, port, bid = host.procs[prof]
+    assert len(sent) == 1 and sent[0][0] == port and sent[0][2] and bid in sent[0][2]
+
+    import sys
+    import types
+
+    urls = []
+
+    class _B:
+        def new_browser_cdp_session(self):
+            return types.SimpleNamespace(send=lambda _m: None)
+
+    class _PW:
+        def __enter__(self):
+            return types.SimpleNamespace(chromium=types.SimpleNamespace(connect_over_cdp=lambda u, timeout: urls.append(u) or _B()))
+
+        def __exit__(self, *a):
+            return False
+
+    fake = types.ModuleType("playwright.sync_api")
+    fake.sync_playwright = _PW
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", fake)
+    cp._cdp_close(port, wait=False, browser=sent[0][2])
+    cp._cdp_close(port, wait=False)
+    assert urls == [f"ws://127.0.0.1:{port}{sent[0][2]}", f"http://127.0.0.1:{port}"]
+
+
+def test_cleanup_keeps_the_folder_of_an_org_with_work_by_itself(tmp_path):
+    """Plan B clean-up: an org with work keeps its folder from the work rule alone (no launch, no Chrome, no hold covers it here).
+    Control: the same folder without work is deleted."""
+    cfg = _cfg(tmp_path)
+    work = _folder(cfg, "work", 40)
+    repo = Repo(creds=["x"], last={})
+    assert cp.STATE.launched_at == {}
+    cp._cleanup(cfg, repo, {}, {"work": "t"}, set(), lambda _o: False)
+    assert os.path.isdir(work)
+    cp._cleanup(cfg, repo, {}, {}, set(), lambda _o: False)
+    assert not os.path.isdir(work)

@@ -947,6 +947,12 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
             if not chrome_ports.same_browser(ports[org]):  # another Chrome answers on that port now: nothing typed this tick
                 note(org, "relogin_chrome_changed", now)
                 continue
+            pm_now = chrome_ports.current(cfg)
+            if pm_now.is_auto(org):  # read again just before typing: a script of the org may have started since the tick began (#254)
+                live = chrome_ports.live_script_keys()
+                if pm_now.account(org) in live or "*" in live:
+                    note(org, "relogin_waits_for_script", now)
+                    continue
             got = relogin(org, ports[org])  # a try that did not log in keeps the wait's start: the next try is not 10 min later (egm r8)
             if got in ("ok", "session_live"):
                 _busy_since.pop(org, None)

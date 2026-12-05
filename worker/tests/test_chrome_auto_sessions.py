@@ -123,6 +123,10 @@ def test_auto_org_with_work_gets_its_own_chrome_then_logs_in(env):
     assert repo.last("org2")["port"] == port and repo.last("org2")["account"] == cp.key_for("org2")
     assert repo.ports[2] is True and repo.ports[0][cp.key_for("org2")] == port  # the claim sees the same map
     assert len(host.launched) == 1
+    assert [x for x in tries if x[0] == "org2"] == [("org2", port)]  # logged out in its own Chrome: the re-login is typed there, never on 9322
+    _sync(cfg, repo, host, lambda p: LOGGED_IN if p == port else LOGGED_OUT, t=3.0, relogin=lambda o, p: tries.append((o, p)) or "skipped")
+    assert repo.last("org2")["status"] == "connected" and repo.last("org2")["port"] == port  # logged in there: connected
+    assert [x for x in tries if x[0] == "org2"] == [("org2", port)] and len(host.launched) == 1
 
 
 def test_chrome_full_shown_and_no_relogin(env, monkeypatch):
@@ -216,3 +220,35 @@ def test_login_check_never_types_under_a_live_script(monkeypatch):
         cp.STATE.clear()
         cp.reset()
     assert typed == [] and VRepo.finished["reason"] == "offline"
+
+
+def test_relogin_reads_live_scripts_again_just_before_typing(env, monkeypatch):
+    """Plan invariant 3: a script of the org that starts after the tick read its scripts (for example apply_plan.py after the
+    planner) is seen right before the re-login is typed; nothing is typed then. Control: with no live script it is typed."""
+    cfg, host = env
+    repo = Repo([_row("org2")], work={"org2": "t"})
+    _sync(cfg, repo, host, lambda port: LOGGED_OUT, relogin=lambda o, p: "skipped")
+    tries = []
+    monkeypatch.setattr(cp, "live_script_keys", lambda: {cp.key_for("org2")})
+    _sync(cfg, repo, host, lambda port: LOGGED_OUT, t=2.0, relogin=lambda o, p: tries.append(o) or "skipped")
+    assert tries == []
+    monkeypatch.setattr(cp, "live_script_keys", lambda: {"*"})  # the run folder could not be read: treated as live
+    _sync(cfg, repo, host, lambda port: LOGGED_OUT, t=3.0, relogin=lambda o, p: tries.append(o) or "skipped")
+    assert tries == []
+    monkeypatch.setattr(cp, "live_script_keys", lambda: set())
+    _sync(cfg, repo, host, lambda port: LOGGED_OUT, t=4.0, relogin=lambda o, p: tries.append(o) or "skipped")
+    assert tries == ["org2"]
+
+
+def test_relogin_types_nothing_when_another_browser_answers_on_the_port(env, monkeypatch):
+    """Plan D: right before a typed re-login the port must still answer with the proven browser id; otherwise nothing is typed."""
+    cfg, host = env
+    repo = Repo([_row("org2")], work={"org2": "t"})
+    _sync(cfg, repo, host, lambda port: LOGGED_OUT, relogin=lambda o, p: "skipped")
+    tries = []
+    monkeypatch.setattr(cp, "same_browser", lambda _port, version=None: False)
+    _sync(cfg, repo, host, lambda port: LOGGED_OUT, t=2.0, relogin=lambda o, p: tries.append(o) or "skipped")
+    assert tries == []
+    monkeypatch.setattr(cp, "same_browser", lambda _port, version=None: True)
+    _sync(cfg, repo, host, lambda port: LOGGED_OUT, t=3.0, relogin=lambda o, p: tries.append(o) or "skipped")
+    assert tries == ["org2"]

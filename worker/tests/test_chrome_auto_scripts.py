@@ -62,7 +62,7 @@ def _mrm(env: dict, tmp_path) -> subprocess.CompletedProcess:
 
 def test_mrm_auto_account_uses_its_own_session_and_window(tmp_path):
     acc = "a" + "0" * 32
-    r = _mrm({"MRM_WORKER": "1", "MRM_ACCOUNT": acc, "MRM_CDP": "http://127.0.0.1:51234"}, tmp_path)
+    r = _mrm({"MRM_WORKER": "1", "MRM_ACCOUNT": acc, "MRM_CDP": "http://127.0.0.1:51234", "MRM_CDP_BROWSER": "/devtools/browser/X"}, tmp_path)
     assert r.returncode == 0, r.stderr
     assert r.stdout.split() == [acc, f"session_{acc}.txt", "http://127.0.0.1:51234", "1"]
     pid = [f for f in os.listdir(tmp_path / "mrm-bot" / "state" / "run") if f.isdigit()]
@@ -111,7 +111,7 @@ def test_mrm_stops_when_another_chrome_answers_on_the_port(tmp_path):
     try:
         bad = sp.run([sys.executable, "-c", code], env={**env, "MRM_CDP_BROWSER": "/devtools/browser/MINE"}, capture_output=True, text=True, timeout=30)
         good = sp.run([sys.executable, "-c", code], env={**env, "MRM_CDP_BROWSER": "/devtools/browser/OTHER"}, capture_output=True, text=True, timeout=30)
-        old = sp.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=30)
+        old = sp.run([sys.executable, "-c", code], env={**env, "MRM_ACCOUNT": "FOO"}, capture_output=True, text=True, timeout=30)
         port = srv.server_port
     finally:
         srv.shutdown()
@@ -121,7 +121,7 @@ def test_mrm_stops_when_another_chrome_answers_on_the_port(tmp_path):
     assert gone.returncode == 76 and "went on" not in gone.stdout  # nothing listens any more: the Chrome is gone
     assert bad.returncode == 76 and "CHROMECHANGED" in bad.stdout and "went on" not in bad.stdout
     assert good.returncode == 0 and "went on" in good.stdout
-    assert old.returncode == 0 and "went on" in old.stdout  # no browser id (static Chromes, the owner's runs): as before
+    assert old.returncode == 0 and "went on" in old.stdout  # no browser id (a static Chrome's account): as before
 
 
 def test_mrm_fails_closed_when_the_chrome_never_proves_itself(tmp_path):
@@ -152,3 +152,21 @@ def test_mrm_fails_closed_when_the_chrome_never_proves_itself(tmp_path):
         srv.shutdown()
         srv.server_close()
     assert r.returncode == 76 and "went on" not in r.stdout
+
+
+def test_mrm_refuses_an_auto_account_without_a_proven_browser(tmp_path):
+    """Plan invariant 7 is enforced in mrm.py itself: a worker run of an auto account (`a` + 32 hex) that comes without
+    MRM_CDP_BROWSER exits before any script runs. Control: the same run with the browser id gets past the start."""
+    import subprocess as sp
+    import sys
+    from pathlib import Path
+
+    batch = Path(__file__).resolve().parents[2] / "tools" / "batch"
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "MRM_ACCOUNT": "a" + "2" * 32, "MRM_WORKER": "1",
+           "MRM_CDP": "http://127.0.0.1:1"}
+    code = "import sys; sys.path.insert(0, %r); import mrm; print('loaded')" % str(batch)
+    r = sp.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60)
+    assert r.returncode != 0 and "loaded" not in r.stdout and "MRM_CDP_BROWSER" in r.stderr
+    ok = sp.run([sys.executable, "-c", code], env={**env, "MRM_CDP_BROWSER": "/devtools/browser/X"}, capture_output=True,
+                text=True, timeout=60)
+    assert ok.returncode == 0 and "loaded" in ok.stdout
