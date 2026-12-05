@@ -1,4 +1,4 @@
-# Website worker runs the Mac batch scripts (rev 21, 2026-12-05)
+# Website worker runs the Mac batch scripts (rev 22, 2026-12-05)
 
 Rev 1 (2026-11-29) was the plan; the code was built from it and has moved on (Mac mini host, several cases at once, head-start
 planner). Rev 2-20 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
@@ -153,7 +153,7 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
 5. **Same estimate on a re-run** (plan #246): plans are reused by a hash of the names (`plan_made_` / `plan_applied_` /
    `plan_done_` marks); manual prices and door hinge comments are set by code (`manual_prices.py`, `hinge_cmt.py`).
 6. **Finished case** (owner 2026-12-05): on this path the `checks` job only purges and marks the case done, right after "Ready to
-   submit in Merimen by hand" (before the person submits; "done" here means the worker's part is finished, not that the claim was submitted. The `checks` job needs no Merimen login and no open org gate on this path: the claim takes it while the gate is closed, and a blocked login does not pause it; a done case gets no further worker job, and once purged the price record and logs are gone, so
+   submit in Merimen by hand" (before the person submits; "done" here means the worker's part is finished, not that the claim was submitted. The `checks` job needs no Merimen login and no open org gate on this path: the claim takes it while the gate is closed, while the org is held (a logout or re-login hold), whatever org owns the shared Chrome and past the org's running cap, but only for a case at `checking`; a blocked login does not pause it; a done case gets no further worker job, and once purged the price record and logs are gone, so
    a later question about a price is answered from Merimen). It runs `mac_phase.purge` just before it marks the case done. It ends a
    head start still running, then deletes the batch folder's contents (PDFs, photos, `up/`, `data/<PLATE>.json`, logs, head-start
    files in the folder; the head-start plan copy in `s2/` stays, see Risks) and `~/mrm-bot/{cases,report,uploads}_<case id>.json`. It keeps (`KEEP_AFTER_DONE`, no customer details): `ids.txt`
@@ -189,7 +189,7 @@ every worker process shares the plate locks; unset = the temp folder), `WORKER_S
 (the claim's cap of running jobs per firm) follows it when unset, and an older explicit value such as 1 must be removed or raised;
 the load test sets the values. `WORKER_ALERT_EMAIL` must be set to the operator (the owner): without it the
 host-wide alert mails (out of credit, rules pull failing) go to the owner of the first firm with Merimen work, with any vendor name
-taken out (`alerts._send`); `MANUAL_PRICES` on (default on), `FINISH=1` and `SPEC=1` (defaults; `SPEC=0`
+taken out (`alerts._send`); `MANUAL_PRICES` on (default on), `FINISH=1` and `SPEC=1` (defaults; must be exactly `1`, any other value skips step 12 in phase_a.py and in the worker's check; `SPEC=0`
 writes no catalogue, so every Phase B of such a case stops at "NO head-start catalogue": not a production value). `LABOUR_TABLE` defaults to **off** and stays off until plan #246's PR 2 switch-on (#248 merged it
 off); turning it on is that plan's step, not this one. `WORKER_SUBMIT` only gates Merimen writes; nothing ever submits to the
 insurer.
@@ -231,8 +231,8 @@ the reason and the fix (stopped-case popup).
   workshop) opens Details; a logout cap shows Try again; a stop only we can fix (`no_account`, every `rules_missing` including a
   failed `~/mrm-bot` sync, the planner not installed or out of credit, duplicate case or an unclear create ("a case may exist",
   "not created again"), no Merimen model option in the family, the create-data codes `insurer_lonpac` / `insurer_unknown` /
-  `liberty_branch` / `client_insurance` / `missing_data`, an old script copy, Phase B with no Merimen case, no Step 2 catalogue) shows the reason with no button; our own failure (a crash, phase_a.py / phase_b.py over 7200 s, also mid photo write, a plain Retry on purpose since phase_b.py resumes from its own marks (an apply_plan.py time-out shows its "check the estimate" sentence), a planner time-out or
-  no plan written, phase_b.py wrote no final names) shows Retry; something to mend in Merimen by hand, and every stop whose
+  `liberty_branch` / `client_insurance` / `missing_data`, an old script copy, Phase B with no Merimen case, Phase B's "NO head-start catalogue") shows the reason with no button; our own failure (a crash, phase_a.py / phase_b.py over 7200 s, also mid photo write, a plain Retry on purpose since phase_b.py resumes from its own marks (an apply_plan.py time-out shows its "check the estimate" sentence), a planner time-out or
+  no plan written, phase_b.py wrote no final names, Phase A's "Step 2 catalogue not written") shows Retry; something to mend in Merimen by hand, and every stop whose
   sentence says what to press (photos out of order: 完成 twice; Select Parts did not load: 完成 again; apply_plan.py failed: check
   the estimate; PRICE / HINGE STOP: fix that row or comment in Merimen, then 完成 again) shows the worker's sentence and Try again; anything else shows Try again.
   **Gap:** a stop only we can fix tells nobody on our side by itself: alerts.py mails only a stuck job (to that firm's owner, whose
@@ -297,7 +297,9 @@ the reason and the fix (stopped-case popup).
 - **Stale Step 2 catalogue**: when Phase A's step 12 failed (it prints no STOP) but an older `s2/cat_<PLATE>.json` is still there
   (an earlier case of the plate or the owner's run), Phase B's draft and full plan could use it. Phase A now checks it after a live
   run with `SPEC` on (`mac_phase._no_catalogue`): no catalogue, or one older than this run's `report/final_<PLATE>.json`, puts the
-  job back (up to 3 tries), then stops with "Step 2 catalogue not written" (kind "ours", Retry). Left: the owner's own run writing
+  job back (up to 3 tries; each try re-runs all of phase_a.py, about 4 min, re-saving the Adjuster Report, rates and narratives,
+  which skip nothing already equal; a dead session then makes it a logout put-back), then stops with "Step 2 catalogue not written"
+  (kind "ours", Retry). Re-running only step 12 is a next-plan item. Left: the owner's own run writing
   the same plate's catalogue in between; open question 8 (own folder per run).
 - **Same-plate wait has no end**: a first case left open (stopped for a person, never 「完成」, an abandoned double upload) holds the
   second for as long as it stays open. Within one firm the line says how to free it; across firms the waiting user cannot act

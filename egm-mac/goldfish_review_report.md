@@ -284,3 +284,15 @@ Reviewers: egm-design and egm-codebase-details, both ran. **Not clean** (Majors 
 | Phase A step 12 can fail without a STOP; Phase B then plans on a missing or older `s2/cat_<PLATE>.json` | Major | FIX (code + doc) | `mac_phase._no_catalogue`: live run with `SPEC` on and no fresh catalogue is put back up to 3 tries, then stops "Step 2 catalogue not written" (ours, Retry); case-stop pattern + tests |
 | Worker supervision on the Mac (crash restart, stop timeout, sleep) undocumented; code comments name a Linux unit | Major | FIX (doc + comments) | Host section: launchd `KeepAlive`, `ExitTimeOut` ≥ 130 s, no sleep / App Nap, as a roll-out requirement; config comments |
 | "open" defined twice; "done" ≠ submitted; agent read scope (`~/Library`) | Nit | FIX (doc) | |
+
+## Round 21
+
+Reviewers: egm-design and egm-codebase-details, both ran. **Not clean** (one Major, raised by both).
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Mac `checks` still held back by org holds (`skip_orgs`, up to 25 min / 6 h), the shared-Chrome owner rule and the org running cap | Major | FIX (code + doc) | Claim exempts `checks` on the Mac path from all three; Postgres claim test |
+| Mac `checks` claim also took `waiting_user` cases (old-path parked job → done unchecked) | Nit | FIX (code) | Mac branch takes only `checking`; same test |
+| `SPEC` read as `== "0"` in the worker but `!= "1"` in phase_a.py | Nit | FIX (code + doc) | Worker uses `!= "1"`; doc says exactly 1 |
+| Popup mapping omits Phase A's "Step 2 catalogue not written" | Nit | FIX (doc) | Listed under Retry; Phase B stop named |
+| Catalogue put-back re-runs all of phase_a.py | Nit | FIX (doc) | Cost stated; step-12-only re-run is a next-plan item |

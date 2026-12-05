@@ -545,10 +545,10 @@ def _fresh_catalogue(batch: str, plate: str) -> bool:
 
 def _no_catalogue(batch: str, plate: str, driver, common: dict):
     """A live Phase A (SPEC on) that left no fresh catalogue runs again (the scripts skip what Merimen has), up to RETRY_TRIES
-    tries, then stops with a sentence only we can act on ("ours": Retry). None = the catalogue is there, or SPEC=0."""
+    tries, then stops with a sentence only we can act on ("ours": Retry). None = the catalogue is there, or SPEC is not 1."""
     from .pipeline import Outcome
 
-    if os.environ.get("SPEC", "1") == "0" or _fresh_catalogue(batch, plate):
+    if os.environ.get("SPEC", "1") != "1" or _fresh_catalogue(batch, plate):  # as phase_a.py: any value but 1 skips step 12
         return None
     if int(getattr(driver, "attempts", RETRY_TRIES) or 0) < RETRY_TRIES:
         return Outcome("requeue", event="Phase A interrupted (the Step 2 catalogue was not written). It runs again by itself.", **common)
