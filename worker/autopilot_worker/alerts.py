@@ -156,10 +156,10 @@ def check(cfg, repo, *, now=time.time) -> list[str]:
                 continue
             if _send(cfg, fixed, f"案子等同一辆车超过 {CAR_WAIT_H} 小时 / A case waits over {CAR_WAIT_H} h for the same car",
                       f"案子 {case_id} 已经等了 {CAR_WAIT_H} 小时以上，因为另一个账号的案子 {other} 是同一辆车，还没做完（同一车牌的两件案子不会同时在 Merimen 里做）。"
-                      "请看一下那件案子：做完、删除，或者让它的用户处理。"
+                      "请联系那件案子的用户把它做完（只有失败的案子，它的用户才能删除；不要在数据库里手动删除）。"
                       f" / Case {case_id} has waited over {CAR_WAIT_H} hours because case {other} of another account is the same car "
-                      "and is not finished (two cases of one plate never run in Merimen side by side). Please look at that case: finish "
-                      "it, delete it, or ask its user to act."):
+                      "and is not finished (two cases of one plate never run in Merimen side by side). Please ask that case's user to "
+                      "finish it (its user can delete it only once it has failed; never delete it by hand in the database)."):
                 st["car"].append(case_id)
                 done.append(f"car:{case_id}")
     if done:
