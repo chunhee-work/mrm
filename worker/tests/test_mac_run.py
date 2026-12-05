@@ -931,3 +931,17 @@ def test_not_confirmed_twice_for_the_same_names_goes_to_hand(tmp_path):
     assert "not confirmed twice" in second.stops[0] and "by hand" in second.stops[0] and "manual rows" in second.stops[0]
     assert "Apply & Submit did not finish" in second.stops[0]
     assert os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+
+
+
+def test_a_long_cause_never_cuts_the_fix(tmp_path):
+    """Round 14: say() keeps 400 characters; the fix text comes before the quoted cause, so a long error cuts only the cause."""
+    b = _batch(tmp_path)
+    os.makedirs(os.path.join(b, "report"), exist_ok=True)
+    open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+    out = "BNN6055 tick ['ticked 3|1|1|0']\nBNN6055 STOP: gonext.mjs failed: " + "x" * 120 + "\n"
+    go = lambda: mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),  # noqa: E731
+                                 runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    assert "press 完成 again without changing anything. Cause: STOP: gonext.mjs failed" in go().stops[0]
+    second = go().stops[0]
+    assert "then press 完成 again (only the final checks run then). Cause: STOP: gonext.mjs" in second

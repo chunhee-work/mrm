@@ -110,14 +110,15 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
 - An error before gonext connects (session file, CDP) prints no STOP and no `at` line. `apply_plan.py` treats a STOP, or no
   `at` line at all (node crashed), as "not confirmed": it writes nothing more on the plate and leaves it out of finish.py. It
   checks tickall's output the same way before it runs gonext.
-- The worker treats every `<PLATE> STOP:` line of apply_plan.py except "CP not in catalogue" this way (a test reads each STOP
-  text of gonext.mjs, tickall.mjs and apply_plan.py; finish.py and manual_prices.py print `HINGE STOP` / `PRICE STOP`, never this form). It
-  shows "A save on Select Parts was not confirmed (<the STOP line>), so the estimate was not filled: press 完成 again without
-  changing anything" and writes no done mark, so the
-  next 完成 applies the plan again. If the SAME names are "not confirmed" on the next run too (`plan_notconfirmed_<P>.txt`, removed by a
-  run that applied the plan without a STOP), the cause repeats: the worker says "A save on Select Parts was not confirmed twice in a row (<the STOP
-  line>): in Merimen tick the parts and press the Thatcham Apply & Submit on Select Parts, then on the estimate add the manual
-  rows, conditions, misc, paint, qty and comments by hand, then press 完成 again (only the final checks run then)" and writes
+- The worker treats every `<PLATE> STOP:` line of apply_plan.py except "CP not in catalogue" this way (that one is older
+  than this design: the plate is not in `NO_NEXT` and finish.py still runs on it) (a worker test reads each STOP
+  text of gonext.mjs, tickall.mjs and apply_plan.py, and a web test runs each through the popup's classifier: always `hand`; finish.py and manual_prices.py print `HINGE STOP` / `PRICE STOP`, never this form). It
+  shows "A save on Select Parts was not confirmed, so the estimate was not filled: press 完成 again without changing anything.
+  Cause: <the STOP line>" (the fix first and the cause last, so the 400-character cap of a stop can only cut the cause) and writes no done mark, so the
+  next 完成 applies the plan again. If the SAME names are "not confirmed" on the next run too (`plan_notconfirmed_<P>.txt`, removed by
+  any later apply run that ends without a "not confirmed" STOP, including a crash or a logout), the cause repeats: the worker says "A save on Select Parts was not confirmed twice in a row: in Merimen tick the parts
+  and press the Thatcham Apply & Submit on Select Parts, then on the estimate add the manual rows, conditions, misc, paint, qty
+  and comments by hand, then press 完成 again (only the final checks run then). Cause: <the STOP line>" and writes
   the done mark, so a press is never a loop of re-applies. The popup shows it as a `hand` stop. (A tickall STOP before its
   `ticked` line also uses up the one "page did not load" retry of these names; fail-safe.) Re-applying is safe for ticks and manual rows (tickall only clicks a checkbox
   that is not ticked, addparts skips a row already there); pressing Save, Save & Edit Estimates and Apply & Submit again on a
@@ -126,7 +127,8 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
 - `tickall.mjs` (runs right before gonext) ends every failure after it connects in one `STOP:` line, like gonext, else its last
   line is `at <fuseaction>`. No Save button is a STOP. After it, `apply_plan.py` reads the page back with `selstate.mjs` on a
   fresh tab: a kind of box (CP, CL, CLR, CM) that tickall found or ticked but that has no ticked box now means that Save did not
-  land (for example a Thatcham dialog drawn after tickall's fixed 3.5 s), and is a STOP before gonext. Limit: a kind that
+  land (a Thatcham dialog drawn later than tickall's own checks, about 11–13 s after Save, or a Save cut off when its tab
+  closed); a read-back that prints nothing readable is its own STOP ("selstate.mjs gave no result"), and is a STOP before gonext. Limit: a kind that
   already had a ticked box before this Save (a re-apply, a REVISE run) passes even if the Save did not land; the per-box check
   would need selstate to print box values. Its Apply & Submit loop after Save marks the pressed button, waits up to 30 s for it, and uses the
   same `navWatch` / `navSettled` step; a time-out is a STOP. `apply_plan.py` turns a tickall STOP, or no `at` line, into a
@@ -152,7 +154,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   (about 1–2 s per Save when the first OK comes early), and the selstate read-back (round 11) adds about 6–8 s per case
   (node start, CDP, dsp_selection load, its fixed 5 s): this batch is likely slower per case. The later batches must show a measured gain before they go ahead.
 - **Sandbox gate**: #244 / #250 are on main; no record here shows whether their sandbox run had a Thatcham dialog. The review's
-  changes (rounds 6–11) are in PR #251. They are not behind an env switch: switched off, the worker would run the old code, which
+  changes (rounds 6–14) are in PR #251. They are not behind an env switch: switched off, the worker would run the old code, which
   presses a slow Apply & Submit twice and passes a crash silently, so the new code is the safer default. The gate is the
   worker's restart on the Mac mini: its first step is the sandbox run below, before real cases are taken.
 - **Goal change (OK loops)**: lines 18-20 said to keep the OK loops as they were; `clickOks` replaced them after each Save in estfill, addparts and disclabourpar after a second OK was missed
@@ -195,7 +197,8 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   - `web/src/lib/case-stop.test.ts`: the "not confirmed" sentence is `hand`, "rates not saved" is `merimen` (Try again).
   - Sandbox run on the Mac mini (Merimen 21499064), before the worker uses the Apply & Submit changes on real cases. It must
     show: a plan whose parts bring up a Thatcham dialog (two dialogs in a row if the catalogue has them), `thatcham 1` and
-    `at …` in apply_<P>.log, gonext's `at dsp_details`, the parts saved on the estimate, and a second 完成 that changes
+    `at …` in apply_<P>.log, `at dsp_details` and any `thatcham 1` in gonext_<P>.log (apply_plan.py writes gonext's
+    output there), the parts saved on the estimate, and a second 完成 that changes
     nothing. Then a forced re-apply (delete `plan_done_<P>.txt`, press 完成): no Thatcham item, part row or manual row may be
     doubled on the estimate. The sandbox plan must tick all four kinds (CP, CL, CLR, CM) and apply_<P>.log must show no "did not keep
     the ticks" line, to prove each kind reads back as ticked. A slow save and a hidden-on-click dialog cannot be forced there; only the helpers' fake-page tests

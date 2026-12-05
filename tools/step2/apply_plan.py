@@ -85,7 +85,7 @@ def one(p):
     json.dump({'CP':P['CP'],'N':P['N'],'R':P['R'],'CM':P.get('CM',[])},open(f'{H}/s2/apply_{p}.json','w'))   # parts + labour + misc in ONE save
     o=run('tickall.mjs',c,e,'session_base.txt',f'{H}/s2/apply_{p}.json',log=f'{H}/s2/apply_{p}.log'); print(p,'tick',[l for l in o.splitlines() if 'ticked' in l][:1])
     # review rounds 9-10: tickall's Save / Thatcham Apply & Submit not confirmed (its STOP line, or no "at" line: node crashed) is a
-    # STOP like gonext's: nothing reads that save back, so gonext (another save) does not run and nothing more is written
+    # STOP like gonext's: gonext (another save) does not run and nothing more is written; selstate reads the ticks back below
     ts=[l.strip() for l in o.splitlines() if l.strip().startswith('STOP')]
     if not ts and not any(l.startswith('at ') for l in o.splitlines()): ts=['STOP: tickall.mjs gave no result (Save not confirmed)']
     if ts: print(p,ts[0],flush=True); NO_NEXT.add(p); return
@@ -96,9 +96,10 @@ def one(p):
         tk=[int(x) for x in re.search(r"ticked (\d+)\|(\d+)\|(\d+)\|(\d+)",o).groups()]
         sel=json.loads([l for l in so.splitlines() if l.startswith('{')][-1])
         lost=[k for k,n in zip(('CP','CL','CLR','CM'),tk) if n>0 and not sel.get(k)]
-    except Exception: lost=['read-back']   # selstate gave nothing readable: not confirmed
+    except Exception: lost=None   # selstate gave nothing readable: not confirmed
+    if lost is None: print(p,"STOP: selstate.mjs gave no result (the ticks after Save could not be read back)",flush=True); NO_NEXT.add(p); return
     if lost: print(p,f"STOP: Select Parts Save did not keep the ticks ({', '.join(lost)} empty after Save)",flush=True); NO_NEXT.add(p); return
-    g=run('gonext.mjs',c,e,'session_base.txt')
+    g=run('gonext.mjs',c,e,'session_base.txt',log=f'{H}/s2/gonext_{p}.log')
     # review 2026-12-05: Next ("Save & Edit Estimates") did not happen -> nothing after it may write on the details page
     gs=[l.strip() for l in g.splitlines() if l.strip().startswith('STOP')]
     if not gs and not any(l.startswith('at ') for l in g.splitlines()): gs=['STOP: gonext.mjs gave no result (Next not confirmed)']

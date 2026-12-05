@@ -762,17 +762,18 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
     if no_next and code == 0 and not applied.logged_out and names and _read(nn_mark) == names:
         # review round 11: the same names were not confirmed twice -> a cause that repeats; never a loop of re-applies. Nothing on
         # the estimate was written after Select Parts, and the done mark means only the final checks run next: say all of it
-        say("A save on Select Parts was not confirmed twice in a row (" + stop_line + "): in Merimen tick the parts and press the "
-            "Thatcham Apply & Submit on Select Parts, then on the estimate add the manual rows, conditions, misc, paint, qty and "
-            "comments by hand, then press 完成 again (only the final checks run then)")
+        # the fix comes first and the cause last, so the 400-character cap of say() can only cut the cause (review round 14)
+        say("A save on Select Parts was not confirmed twice in a row: in Merimen tick the parts and press the Thatcham Apply & "
+            "Submit on Select Parts, then on the estimate add the manual rows, conditions, misc, paint, qty and comments by hand, "
+            "then press 完成 again (only the final checks run then). Cause: " + stop_line)
         with open(done_mark, "w", encoding="utf-8") as f:
             f.write(names)
     elif no_next and code == 0 and not applied.logged_out:
         if names:
             with open(nn_mark, "w", encoding="utf-8") as f:
                 f.write(names)
-        say("A save on Select Parts was not confirmed (" + stop_line + "), so the estimate was not filled: press 完成 again "
-            "without changing anything")
+        say("A save on Select Parts was not confirmed, so the estimate was not filled: press 完成 again without changing "
+            "anything. Cause: " + stop_line)
     elif done_branch is False and code == 0 and not applied.logged_out and not clean and unloaded:
         # the Select Parts page never loaded: nothing was ticked that a person could have removed, so the next 完成 applies again
         say("the Select Parts page did not load, the parts were not ticked (manual rows and details were saved): press 完成 again "

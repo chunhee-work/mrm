@@ -23,9 +23,8 @@ const LINES: [string, string, string | null][] = [
   ["Phase A stopped. XX1: phase_a.py wrote no final photo names (step 9)", "ours", null],
   ["Phase A stopped. STOP: XX1 rates not saved (Part Discount 10 / Special 0 / Labour 30 not read back after two tries)", "merimen", null],
   ["Phase A stopped. The car colour could not be read: the photo reader gave no answer, press Retry", "ours", null],
-  ["Phase B stopped. BNN6055: A save on Select Parts was not confirmed (STOP: Next did not reach the estimate page in 30 s (Save & Edit Estimates may not have gone through)), so the estimate was not filled: press 完成 again without changing anything", "hand", null],
-  ["Phase B stopped. BNN6055: A save on Select Parts was not confirmed (STOP: tickall.mjs failed: Execution context was destroyed, most likely because of a navigation), so the estimate was not filled: press 完成 again without changing anything", "hand", null],
-  ["Phase B stopped. BNN6055: A save on Select Parts was not confirmed twice in a row (STOP: gonext.mjs failed: Merimen crashed: could not be read): in Merimen tick the parts and press the Thatcham Apply & Submit on Select Parts, then on the estimate add the manual rows, conditions, misc, paint, qty and comments by hand, then press 完成 again (only the final checks run then)", "hand", null],
+  ["Phase B stopped. BNN6055: A save on Select Parts was not confirmed, so the estimate was not filled: press 完成 again without changing anything. Cause: STOP: Next did not reach the estimate page in 30 s (Save & Edit Estimates may not have gone through)", "hand", null],
+  ["Phase B stopped. BNN6055: A save on Select Parts was not confirmed twice in a row: in Merimen tick the parts and press the Thatcham Apply & Submit on Select Parts, then on the estimate add the manual rows, conditions, misc, paint, qty and comments by hand, then press 完成 again (only the final checks run then). Cause: STOP: gonext.mjs failed: Merimen crashed: could not be read", "hand", null],
   ["Phase A stopped. The car colour was not found in the photos: add a clear photo of the whole car, then press Try again", "hand", null],
   ["Phase B stopped. XX1: phase_b.py wrote no final photo names (report/final_XX1.json): Step 2 not started", "ours", null],
   ["Phase B stopped. XX1: Step 2 plan not written (the planning agent ended with code 1: Credit balance is too low)", "check", null],
@@ -98,4 +97,28 @@ test("a stop to mend by hand carries the worker's own sentence, without the phas
   assert.equal(s.kind, "hand");
   assert.equal(s.note, "XX1: photos do not match: fix by hand in Merimen, then press 完成 again");
   assert.equal(s.retry, true);
+});
+
+// review round 14: every STOP text the Select Parts scripts can print, wrapped in the worker's sentences, is a "hand" stop with
+// Try again (never "check" / "ours" because of words inside the quoted cause)
+test("every Select Parts STOP text stays a hand stop", async () => {
+  const { readFileSync } = await import("node:fs");
+  const root = new URL("../../../", import.meta.url);
+  const js = ["tools/mrm-bot/gonext.mjs", "tools/mrm-bot/tickall.mjs"].map((f) => readFileSync(new URL(f, root), "utf8")).join("\n");
+  const py = readFileSync(new URL("tools/step2/apply_plan.py", root), "utf8");
+  const texts = [...js.matchAll(/stop\(\s*([`'])(.*?)\1/g)].map((m) => m[2].split("${")[0].trim())
+    .concat([...py.matchAll(/(['"])STOP: (.+?)\1/g)].map((m) => m[2].split("{")[0].trim()).filter((t) => !t.startsWith("CP not")))
+    .filter(Boolean);
+  assert.ok(texts.length >= 12, `found ${texts.length} STOP texts`);
+  for (const t of texts) {
+    const cause = `STOP: ${t} Execution context was destroyed, most likely because of a navigation`;
+    for (const m of [
+      `Phase B stopped. XX1: A save on Select Parts was not confirmed, so the estimate was not filled: press 完成 again without changing anything. Cause: ${cause}`,
+      `Phase B stopped. XX1: A save on Select Parts was not confirmed twice in a row: in Merimen tick the parts and press the Thatcham Apply & Submit on Select Parts, then on the estimate add the manual rows, conditions, misc, paint, qty and comments by hand, then press 完成 again (only the final checks run then). Cause: ${cause}`,
+    ]) {
+      const c = classifyStop(m);
+      assert.equal(c?.kind, "hand", t);
+      assert.equal(c?.retry, true, t);
+    }
+  }
 });

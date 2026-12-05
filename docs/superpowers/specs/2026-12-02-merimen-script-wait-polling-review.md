@@ -145,3 +145,14 @@ Reviewers: egm-design (clean, 5 Nits) and egm-codebase-details (1 Major), both r
 | tickall `at undefined` passes | Nit | Doc | Its end page is not recorded by any RC log, so printed not checked; read-back follows |
 | Old "nothing reads that save back"; selstate cost; sandbox must tick all four kinds; plan for the hand fix; flow summary | Nit | FIX (doc) | |
 | addparts in OK-loop line; settle near ceiling; mark removal wording | Nit | FIX (doc) | |
+
+## Round 14
+Reviewers: egm-design (1 Major) and egm-codebase-details (clean, 4 Nits), both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| The twice sentence could lose "press 完成 again" to the 400-character cap | Major | FIX (code + test) | Fix text first, "Cause: <STOP>" last in both sentences; test with a 150-character cause |
+| gonext output not logged | Nit | FIX (code) | gonext_<P>.log |
+| Read-back example; selstate failure blamed the Save; PR mapping; CP-not-in-catalogue note; mark wording | Nit | FIX (code + doc) | Own STOP "selstate.mjs gave no result" |
+| Popup classifier not run on every STOP text | Nit | FIX (test) | Web test reads every STOP text and checks `hand` + retry |
+| Stale comments (apply_plan, waitready) | Nit | FIX | |
