@@ -167,7 +167,12 @@ export type WorkerRow = { id: string; ago: number | null; host: unknown; chrome?
  * numbers all from that same row. Which one must not depend on who beat last, or another live worker would hide a dead Mac mini:
  * first the rows that have ever sent host numbers (only a worker with this code does), then the rows with the Merimen Chrome,
  * then any; inside the group, the one seen last. */
-export function pickWorker(rows: WorkerRow[]): WorkerRow | null {
+/** The worker id of the Mac mini (its WORKER_ID). FLOW_WORKER_ID on the website overrides it; with no row of that id the rule below applies. */
+export const MAC_WORKER_ID = (typeof process !== "undefined" && process.env.FLOW_WORKER_ID?.trim()) || "macmini";
+export function pickWorker(rows: WorkerRow[], macId: string = MAC_WORKER_ID): WorkerRow | null {
+  // the Mac mini by name first: any other worker on the same code also sends host numbers (a photo worker, a test machine)
+  const named = rows.find((r) => r.id === macId && r.ago !== null && Number.isFinite(r.ago));
+  if (named) return named;
   const seen = rows.filter((r) => r.ago !== null && Number.isFinite(r.ago)).sort((a, b) => (a.ago as number) - (b.ago as number));
   // a machine that was replaced must not hold the page for ever: host numbers count for a week after its last heartbeat
   const hosts = seen.filter((r) => r.host && typeof r.host === "object" && (r.ago as number) < HOST_ROW_DAYS * 86400), chrome = seen.filter((r) => r.chrome);

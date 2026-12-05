@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { placeCase, countStations, lightOf, demoFlow, fmtIdle, jobsOf, STATIONS, STATION_INFO, SLOW_MIN, type FlowCaseIn } from "./flow-place";
+import { placeCase, pickWorker, countStations, lightOf, demoFlow, fmtIdle, jobsOf, STATIONS, STATION_INFO, SLOW_MIN, type FlowCaseIn } from "./flow-place";
 
 const base: FlowCaseIn = { status: "uploaded", photosDone: false, pendingDoc: null, error: null, activeJob: null, stop: null, idleMin: 1, workerOnline: true };
 const full = (o: Partial<FlowCaseIn>) => placeCase({ ...base, ...o });
@@ -118,4 +118,12 @@ test("a job parked because the Merimen login is blocked is a stop at its step, f
   assert.equal(at({ status: "phase_a", pausedJob: "phase_a" }).station, "create");
   // a newer job is queued or running again: the pause is over
   assert.equal(at({ status: "phase_b", photosDone: true, pausedJob: "phase_b", activeJob: "phase_b" }).state, "run");
+});
+
+test("pickWorker: the Mac mini by its id, even when another worker sent host numbers later", () => {
+  const host = { at: 1 };
+  const rows = [{ id: "photo-box", ago: 2, host }, { id: "macmini", ago: 30, host }];
+  assert.equal(pickWorker(rows, "macmini")?.id, "macmini");
+  assert.equal(pickWorker(rows, "other")?.id, "photo-box"); // no row of that id: newest host row, as before
+  assert.equal(pickWorker([{ id: "macmini", ago: null, host }, { id: "photo-box", ago: 2, host }], "macmini")?.id, "photo-box");
 });
