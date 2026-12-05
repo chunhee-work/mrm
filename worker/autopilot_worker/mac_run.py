@@ -748,9 +748,10 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
     elif unloaded and names and code == 0 and not applied.logged_out:  # a crash or a logout does not use up the one retry
         with open(unl_mark, "w", encoding="utf-8") as f:
             f.write(names)
-    # gonext.mjs found no Next or Next did not reach the estimate page: apply_plan.py wrote nothing after it on this plate and
-    # finish.py did not run on it, so the next 完成 applies the plan again (no done mark), review 2026-12-05
-    no_next = done_branch is False and bool(re.search(rf"^\s*{re.escape(plate)} STOP: (Select Parts has no Next button|Next did not reach|Apply & Submit still showing|gonext\.mjs)", out or "", re.M))
+    # any gonext.mjs STOP (no Next, Next or an Apply & Submit not confirmed, a crash): apply_plan.py wrote nothing after it on this
+    # plate and finish.py did not run on it, so the next 完成 applies the plan again (no done mark). Every "<PLATE> STOP:" line of
+    # apply_plan.py comes from gonext except "CP not in catalogue" (review rounds 6-7, 2026-12-05)
+    no_next = done_branch is False and bool(re.search(rf"^\s*{re.escape(plate)} STOP: (?!CP not in catalogue)", out or "", re.M))
     if done_branch is False and code != 0 and not applied.logged_out:
         say(f"apply_plan.py ended with code {code}: check the estimate; the next 完成 ticks the plan again (a part you unticked comes back)")
     if no_next and code == 0 and not applied.logged_out:

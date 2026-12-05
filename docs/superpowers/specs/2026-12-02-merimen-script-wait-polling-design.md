@@ -86,12 +86,16 @@ real-case measurement shows it's worth continuing.
   it; no RC shows that page is ready when its cells exist.
 - `gonext.mjs` ends every failure in one `STOP:` line (no Next button; Next that neither left the page nor drew an Apply &
   Submit within 30 s, since a slow save is waited for; an Apply & Submit whose save did not finish within 30 s (it is never
-  pressed again while its save runs); ending on dsp_selection, an `act_` page or a page with no fuseaction; Apply & Submit still
-  showing after 3 presses; any error of its own after it connected), else its last line is `at <fuseaction>`. A late-drawn
+  pressed again while its save runs: the pressed button is marked, and its save counts as finished when that button is gone
+  or hidden on a loaded page, or a new page has loaded; any other Apply & Submit, such as the next Thatcham dialog, is the next
+  press. A dialog that hides on click while its form posts gets up to 2 s for the new page to start, then up to 30 s to load); ending on dsp_selection, an `act_` page or a page with no fuseaction; Apply & Submit still
+  showing after 3 presses; any error of its own after it connected), else its last line is `at <fuseaction>`. After Next, an
+  Apply & Submit already showing before the click does not count as the page having moved. A late-drawn
   Apply & Submit gets the rest of the old fixed wait from the click, and at least 1.5 s after the page arrived. An error before
   it connects (session file, CDP) prints no STOP and no `at` line, which apply_plan treats the same. `apply_plan.py` treats a STOP, or no `at` line at
   all (node crashed), as "Next not confirmed": it writes nothing more on the plate and leaves it out of finish.py. The worker
-  shows "Save & Edit Estimates … was not confirmed … press 完成 again without changing anything" and writes no done mark, so
+  treats every `<PLATE> STOP:` line of apply_plan.py except "CP not in catalogue" this way (a test reads each STOP text of
+  gonext.mjs and apply_plan.py) and shows "Save & Edit Estimates … was not confirmed … press 完成 again without changing anything" and writes no done mark, so
   the next 完成 applies the plan again (safe: tickall only adds missing ticks, addparts skips a row already there). The save may
   still have landed after a time-out; that is why the sentence says "not confirmed".
 - disclabourpar polls the Labour tab's `LRPRATE` up to 1500 ms (the old fixed wait); the step 6 read-back catches a rate that was
@@ -102,7 +106,9 @@ real-case measurement shows it's worth continuing.
   about 6 s at gap 1200, 5 s at gap 1000, instead of 3.6 s), then up to 1.5–2 s of networkidle. Speed measurements per script are still to be recorded.
 - **Goal change**: lines 18-20 said to keep the OK loops as they were; `clickOks` replaced them after a second OK was missed
   (#250). The first OK appears only once Merimen answered the Save; the reload's VERIFY line shows what was kept.
-- **Risks**: a very slow Merimen save over 30 s gives a STOP (pressing 完成 again recovers); a page that reads ready before its script filled it (kept fixed waits on dsp_details and before Next on
+- **Risks**: a very slow Merimen save over 30 s gives a STOP (pressing 完成 again recovers); if Merimen reuses the SAME
+  Apply & Submit element for the next Thatcham dialog without hiding it, each press waits 30 s and STOPs (fail-safe, to be checked
+  on the sandbox case); a page that reads ready before its script filled it (kept fixed waits on dsp_details and before Next on
   dsp_selection), a missed dialog (clickOks waits the old gap for a next one), a save cut short by the next goto (VERIFY line,
   rates read-back). Alternatives not taken: waiting on Merimen's own JS objects (not stable across pages), shorter fixed waits
   (same race, smaller).

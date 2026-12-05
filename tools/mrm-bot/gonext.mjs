@@ -18,26 +18,32 @@ try{
   await page.waitForTimeout(5000);
   const AS_VISIBLE=()=>!![...document.querySelectorAll('input,button,a,td,span')].find(e=>/^Apply & Submit$/.test((e.value||e.textContent||'').trim())&&e.offsetParent!==null);
   const asNow=async()=>{try{return await page.evaluate(AS_VISIBLE);}catch(e){return false;}};
-  // after Next: wait until the page has left `prev` (a new document loaded) or an Apply & Submit shows on it, up to NAV_MAX;
-  // then the rest of the old fixed wait (from the click), and at least LATE after the page arrived, for a late-drawn Apply & Submit
+  // after Next: wait until the page has left `prev` (a new document loaded) or a NEW Apply & Submit shows on it (one already
+  // showing before the click is marked data-mrm-old and does not count), up to NAV_MAX; then the rest of the old fixed wait (from
+  // the click), and at least LATE after the page arrived, for a late-drawn Apply & Submit
   const settle=async(prev,t0,oldWait)=>{
-    const moved=await pollUntil(page,(u)=>(location.href!==u&&document.readyState==='complete')||!![...document.querySelectorAll('input,button,a,td,span')].find(e=>/^Apply & Submit$/.test((e.value||e.textContent||'').trim())&&e.offsetParent!==null),{timeout:NAV_MAX,settle:0,arg:prev});
+    const moved=await pollUntil(page,(u)=>(location.href!==u&&document.readyState==='complete')||!![...document.querySelectorAll('input,button,a,td,span')].find(e=>/^Apply & Submit$/.test((e.value||e.textContent||'').trim())&&e.offsetParent!==null&&!e.hasAttribute('data-mrm-old')),{timeout:NAV_MAX,settle:0,arg:prev});
     const left=Math.max(oldWait-(Date.now()-t0),LATE);if(moved)await pollUntil(page,AS_VISIBLE,{timeout:left,settle:0});
     return moved;
   };
   let prevUrl=page.url();
+  await page.evaluate(()=>{for(const e of document.querySelectorAll('input,button,a,td,span'))if(/^Apply & Submit$/.test((e.value||e.textContent||'').trim()))e.setAttribute('data-mrm-old','1');}).catch(()=>{});
   const next=await page.evaluate(()=>{const t=[...document.querySelectorAll('td[onclick]')].find(e=>/MClk/.test(e.getAttribute('onclick'))&&/^Next/.test(e.textContent.trim()));if(t){t.click();return 1}return 0;});
   if(!next) await stop('Select Parts has no Next button (page not loaded)');
   if(!(await settle(prevUrl,Date.now(),4000))) await stop(`Next did not reach the estimate page in ${NAV_MAX/1000} s (Save & Edit Estimates may not have gone through)`);
   for(let i=0;i<3;i++){
     prevUrl=page.url();
-    const a=await page.evaluate(()=>{const t=[...document.querySelectorAll('input,button,a,td,span')].find(e=>/^Apply & Submit$/.test((e.value||e.textContent||'').trim())&&e.offsetParent!==null);if(t){t.click();return 1}return 0});
+    // the pressed button is marked: its save has finished when THAT button is gone or hidden on a loaded page, or a new page has
+    // loaded. Another Apply & Submit (the next Thatcham dialog, drawn at once or in its place) is the next turn of this loop, never
+    // a reason to wait (review round 7, 2026-12-05)
+    const a=await page.evaluate((i)=>{const t=[...document.querySelectorAll('input,button,a,td,span')].find(e=>/^Apply & Submit$/.test((e.value||e.textContent||'').trim())&&e.offsetParent!==null&&!e.hasAttribute('data-mrm-pressed'));if(t){t.setAttribute('data-mrm-pressed',String(i));t.click();return 1}return 0},i);
     if(!a)break;
     const t0=Date.now();
-    // a save like Next: wait up to NAV_MAX until a new page has loaded or the button is gone from a loaded page, so a slow save is
-    // never pressed a second time while it runs (review 2026-12-05)
-    const done=await pollUntil(page,(u)=>document.readyState==='complete'&&(location.href!==u||![...document.querySelectorAll('input,button,a,td,span')].find(e=>/^Apply & Submit$/.test((e.value||e.textContent||'').trim())&&e.offsetParent!==null)),{timeout:NAV_MAX,settle:300,arg:prevUrl});
+    // a save like Next: wait up to NAV_MAX, so a slow save is never pressed a second time while it runs
+    const done=await pollUntil(page,(x)=>{if(document.readyState!=='complete')return false;if(location.href!==x.u)return true;const el=document.querySelector(`[data-mrm-pressed="${x.i}"]`);return !el||el.offsetParent===null;},{timeout:NAV_MAX,settle:300,arg:{u:prevUrl,i}});
     if(!done) await stop(`Apply & Submit did not finish in ${NAV_MAX/1000} s (Thatcham parts may not be saved)`);
+    // a dialog hidden on click while its form posts: when a new page is on its way, wait for it to load (up to NAV_MAX)
+    if(page.url()===prevUrl) await page.waitForNavigation({timeout:2000,waitUntil:'load'}).then(()=>page.waitForLoadState('load',{timeout:NAV_MAX})).catch(()=>{});
     // Apply & Submit is where Merimen assigns catalogue reference prices to the selected parts; a trailing AJAX price-lookup can
     // still be in flight after readyState===complete, so give the network a chance to go idle before the next click/read
     await page.waitForLoadState('networkidle',{timeout:2000}).catch(()=>{});

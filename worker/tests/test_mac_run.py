@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import time
 
 import pytest
@@ -886,3 +887,23 @@ def test_a_next_that_did_not_go_through_is_said_and_applied_again(tmp_path):
     run = mac_run.phase_b(b2, "BNN6055", planner=lambda *a, **k: (True, "ok"),
                           runner=lambda c, e, t: (0, out2) if "apply_plan" in " ".join(c) else (0, B_OK))
     assert "Save & Edit Estimates" in run.stops[0]
+
+
+def test_every_gonext_stop_is_said_as_not_confirmed(tmp_path):
+    """Round 7: each STOP text gonext.mjs (or apply_plan.py for it) can print gives the 'press 完成 again' stop, no done mark."""
+    root = os.path.join(os.path.dirname(__file__), "..", "..")
+    js = open(os.path.join(root, "tools", "mrm-bot", "gonext.mjs"), encoding="utf-8").read()
+    texts = [m.split("${")[0].strip() for m in re.findall(r"stop\([`'](.+?)[`']\)", js)]
+    py = open(os.path.join(root, "tools", "step2", "apply_plan.py"), encoding="utf-8").read()
+    texts += re.findall(r"'STOP: (gonext[^']+)'", py)
+    assert len(texts) >= 8 and any(t.startswith("Apply & Submit did not finish") for t in texts)
+    for n, t in enumerate(texts):
+        (tmp_path / str(n)).mkdir()
+        b = _batch(tmp_path / str(n))
+        os.makedirs(os.path.join(b, "report"), exist_ok=True)
+        open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+        out = f"BNN6055 tick ['ticked 3|1|1|0']\nBNN6055 STOP: {t}\n"
+        run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                              runner=lambda c, e, tm: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+        assert "press 完成 again without changing" in run.stops[0], t
+        assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt")), t

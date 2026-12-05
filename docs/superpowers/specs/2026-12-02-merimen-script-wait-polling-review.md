@@ -61,3 +61,14 @@ Reviewers: egm-design (one Major) and egm-codebase-details (clean), both ran. **
 | Ending on an error / login / `act_` page passed | Nit | FIX (code) | STOP for `act_` or no fuseaction |
 | No-op wait; comment; pre-connect errors wording | Nit | FIX | |
 | Logout between selstate and gonext reads as "no Next" | Nit | Accepted | Pressing 完成 again recovers |
+
+## Round 7
+Reviewers: egm-design (one Major) and egm-codebase-details (one Major), both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Worker missed the new "Apply & Submit did not finish" STOP: generic stop + done mark | Major | FIX (code) | Any `<PLATE> STOP:` except "CP not in catalogue" is "not confirmed"; test reads every STOP text from gonext.mjs and apply_plan.py |
+| Back-to-back Thatcham dialogs gave a false 30 s STOP (done check looked for any Apply & Submit) | Major | FIX (code + doc) | Pressed button marked; done when that button is gone/hidden or a new page loaded; another one is the next press |
+| Dialog hidden on click while its form posts read as done early | Nit | FIX (code) | Up to 2 s for a navigation to start, then up to 30 s to load |
+| Next check passed on an Apply & Submit already showing | Nit | FIX (code) | Buttons showing before Next are marked and do not count |
+| URL-unchanged reload then next dialog | Nit | FIX | Same marking fixes it; reuse-in-place risk added to doc |
