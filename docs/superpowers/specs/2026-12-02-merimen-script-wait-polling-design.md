@@ -83,7 +83,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   (addparts); `gonext.mjs` keeps the old 4000 ms after Next and 6000 ms after each Apply & Submit, from the click, as the window
   for a late-drawn Apply & Submit (with at least 1.5 s after the page arrived). The saves themselves (Next, each Apply & Submit)
   can wait much longer: see the STOP causes below. A post-Save poll that runs out prints `WAIT TIMEOUT … checked on the reload below`; the
-  reload's VERIFY line shows what Merimen kept.
+  reload's read-back line (VERIFY in estfill / addparts, PD / SP / L in disclabourpar) shows what Merimen kept.
 - **Rates check**: phase_a.py step 6 needs, for every plate of the step, a read-back line with PD 10 / SP 0 / L 30×4
   (playbook 05); a plate that differs or printed no line (the script crashed) is set once more; still not right stops the case
   on the website worker with "rates not saved" (the case popup offers Try again), and prints a ⚠️ line on the owner's own runs.
@@ -128,13 +128,14 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
 - `tickall.mjs` (runs right before gonext) ends every failure after it connects in one `STOP:` line, like gonext, else its last
   line is `at <fuseaction>`. No Save button is a STOP. After it, `apply_plan.py` reads the page back with `selstate.mjs` on a
   fresh tab: a kind of box (CP, CL, CLR, CM) that tickall found or ticked but that has no ticked box now means that Save did not
-  land (a Thatcham dialog drawn later than tickall's own checks, about 11–13 s after Save, or a Save cut off when its tab
-  closed); a read-back that prints nothing readable, or a page with no Next / Save button (not loaded, logged out), is its
+  land (a Thatcham dialog drawn after tickall's last scan, or a Save cut off when its tab closed; no RC log records how late a
+  dialog can come); a read-back that prints nothing readable, or a page with no Next / Save button (not loaded, logged out), is its
   own STOP ("selstate.mjs gave no result or Select Parts did not load"), and is a STOP before gonext. Limit: a kind that
   already had a ticked box before this Save (a re-apply, a REVISE run) passes even if the Save did not land; the per-box check
   would need selstate to print box values. Its Apply & Submit loop after Save marks the pressed button, waits up to 30 s for it, and uses the
   same `navWatch` / `navSettled` step; a time-out is a STOP. `apply_plan.py` turns a tickall STOP, or no `at` line, into a
-  `<PLATE> STOP:` (plate in `NO_NEXT`, gonext not run, finish.py skipped), because the read-back below cannot see a Thatcham apply that did not land, nor a kind that already had ticks. An Apply & Submit still showing after the presses is a STOP (as gonext's cause 5). The page its Save
+  `<PLATE> STOP:` (plate in `NO_NEXT`, gonext not run, finish.py skipped), because the read-back below cannot see a Thatcham apply that did not land, nor a kind that already had ticks. It scans for Apply & Submit about 3.5 s after Save and again after its 8 s wait, pressing each one it finds
+  (at most 3 in all); an Apply & Submit still showing after that is a STOP (as gonext's cause 5). The page its Save
   ends on is printed (`at …`, `at undefined` on a page with no fuseaction) but not checked: no RC log records it; the
   selstate read-back follows. Kept as they
   were in tickall: the 5 s wait after loading dsp_selection, the 3.5 s wait after Save, the rest of 6 s from each Apply &
@@ -162,7 +163,8 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
 - **Goal change (OK loops)**: lines 18-20 said to keep the OK loops as they were; `clickOks` replaced them after each Save in estfill, addparts and disclabourpar after a second OK was missed
   (tickall's OK loop and addparts' per-row OK loop stay as they were)
   (#250). The first OK appears only once Merimen answered the Save; the reload's VERIFY line shows what was kept.
-- **Risks**: a very slow Merimen save over 30 s gives a STOP (pressing 完成 again recovers; twice → by hand); an Apply & Submit answered by an
+- **Risks**: a Thatcham dialog drawn after tickall's second scan is caught only by the read-back (if that kind had no ticks
+  before) or not at all; a very slow Merimen save over 30 s gives a STOP (pressing 完成 again recovers; twice → by hand); an Apply & Submit answered by an
   `act_` page that redirects by script can make the next check throw, which is a "gonext.mjs failed" STOP and a re-apply
   (fail-safe); a save that hides
   its dialog and posts by XHR or into an iframe reads as "no navigation" after 2 s and is taken as answered in place, as the old
@@ -178,7 +180,8 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
 - Not migrated yet (later batch): dedup, delrow, fillempty, delrow_price, editpol, createpar2_sinar, dumpmodels_sinar (fixed
   waits; dumpmodels_sinar's model-list merge is under a flock since #250).
 - **Files changed** (as built): `tools/mrm-bot/waitready.mjs` (new), `gonext.mjs`, `tickall.mjs`, `estfill.mjs`,
-  `disclabourpar.mjs`, `addparts.mjs`; `tools/step2/apply_plan.py` (tickall gate, selstate read-back, gonext gate); `tools/batch/phase_a.py` (step 6 rates
+  `disclabourpar.mjs`, `addparts.mjs`; `tools/step2/apply_plan.py` (tickall gate, selstate read-back, gonext gate; on the owner's own runs each of these STOPs
+  prints its fix: run apply_plan.py again for the plate, and if it stops again do Select Parts and the estimate by hand); `tools/batch/phase_a.py` (step 6 rates
   check); `worker/autopilot_worker/mac_run.py` (the "not confirmed" stop); `web/src/lib/case-stop.ts` (stop popup kinds);
   tests `tools/mrm-bot/waitready.test.mjs` (new), `worker/tests/test_mac_run.py`, `web/src/lib/case-stop.test.ts`;
   `.github/workflows/ci.yml` (runs waitready.test.mjs).
