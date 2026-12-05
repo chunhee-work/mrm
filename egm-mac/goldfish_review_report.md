@@ -250,3 +250,15 @@ Reviewers: egm-design (1 Major, contested with evidence: the learning rows are w
 | Mac path does not write the photo model's learning rows, total, Phase B minutes, logs | Major | CONTEST (learning) + FIX (doc, rest as Nit) | Checked: the website writes `photo_learning` itself on 完成 (`recordLearning`), so learning keeps flowing; Flow 3 now lists what this path writes and what it does not (next-plan items) |
 | `DONE_PRESSED_AT` compares two clocks | Nit | FIX (doc) | Mac mini clock must stay synced |
 | Traceback frames on the timeline; plate hold wording; `MGR`/`ADJ` pass-through | Nit | FIX (doc) | |
+
+## Round 18
+
+Reviewers: egm-codebase-details (clean, 3 Nits) and egm-design (1 Major, checked). Not clean: the Major was real.
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| With `DONE_PRESSED_AT` (round 16), "Try again" on a PRICE STOP never clears it (Try again keeps the old 完成 time) | Major | FIX (code + doc) | Round 16's change reverted: the worker does not set `DONE_PRESSED_AT`; test pins it; env contract says why. The round 16 early-press concern is accepted (any later Phase B confirms the page price, as plan #246 does without the variable) |
+| phase_b.py timeout mid photo write is a plain Retry | Nit | FIX (doc) | On purpose: phase_b.py resumes from its marks |
+| Price record and logs gone after done | Nit | FIX (doc) | |
+| Head-start wait follows `WORKER_PLANNER_TIMEOUT` | Nit | FIX (doc) | |
+| Gates before the Phase A claim (photo model, workshop confirm) as timing inputs; checks-step comment | Nit | Next plan | |

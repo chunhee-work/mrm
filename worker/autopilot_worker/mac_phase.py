@@ -547,24 +547,6 @@ def _minutes(run: mac_run.MacRun) -> str | None:
     return f"{float(t) / 60:.1f}" if isinstance(t, (int, float)) else None
 
 
-def _epoch(v) -> float | None:
-    """The case's 「完成」 time (photos_done_at: a datetime, an ISO text or epoch seconds) as epoch seconds; None when unknown."""
-    from datetime import datetime, timezone
-
-    try:
-        if v is None or v == "":
-            return None
-        if isinstance(v, (int, float)):
-            return float(v)
-        if isinstance(v, str):
-            v = datetime.fromisoformat(v.replace("Z", "+00:00"))
-        if isinstance(v, datetime):
-            return (v if v.tzinfo else v.replace(tzinfo=timezone.utc)).timestamp()
-    except (ValueError, TypeError):
-        return None
-    return None
-
-
 def _with_odo(case: dict, o):
     """An odometer read made while building the batch shows its cost on this phase's outcome, whatever the outcome (egm r6).
     Every event line is also scrubbed of vendor wording here: a script STOP or crash line becomes the case's own line and the
@@ -679,7 +661,7 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
         prep = _prep_line(case, (t_build, t_wait), (t_wait, time.monotonic()))
         run = runner(batch, _plate(case), planner=planner, account=acc, test=not writes,
                      manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "",
-                     guard=getattr(driver, "guard", None) or (lambda: True), pressed_at=_epoch(case.get("photos_done_at")))
+                     guard=getattr(driver, "guard", None) or (lambda: True))  # no pressed_at: "Try again" on a PRICE STOP must count as the press (egm-mac r18)
     odo = _odo_cost.pop(str(case.get("id") or ""), "")  # a read made while building Phase B's batch (egm r5: every cost shown)
     common = dict(script_lines=[prep, rules_line] + ([odo] if odo else []) + _lines(run))
     if run.undone:  # not a stop for a person: the next 完成 press is a new Phase B (followup_steps: Done later than this job)

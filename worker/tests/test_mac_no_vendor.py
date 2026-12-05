@@ -53,12 +53,11 @@ def test_an_alert_to_an_org_owner_never_names_the_vendor(monkeypatch):
     assert got[1][1] == "Claude credit"
 
 
-def test_phase_b_passes_the_done_press_time_to_the_scripts():
-    """egm-mac r16: manual_prices.settle needs DONE_PRESSED_AT so a 完成 pressed before a PRICE STOP confirms nothing."""
-    from datetime import datetime, timezone
+
+def test_phase_b_never_sets_the_done_press_time():
+    """egm-mac r18: Try again re-queues Phase B with the old 完成 time; a PRICE STOP must clear on Try again, so no DONE_PRESSED_AT."""
+    import inspect
 
     from autopilot_worker import mac_phase
 
-    t = datetime(2026, 12, 5, 10, 0, tzinfo=timezone.utc)
-    assert mac_phase._epoch(t) == t.timestamp() and mac_phase._epoch("2026-12-05T10:00:00Z") == t.timestamp()
-    assert mac_phase._epoch(None) is None and mac_phase._epoch("nonsense") is None
+    assert "pressed_at=" not in inspect.getsource(mac_phase._phase_b)

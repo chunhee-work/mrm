@@ -1,7 +1,7 @@
-# Website worker runs the Mac batch scripts (rev 18, 2026-12-05)
+# Website worker runs the Mac batch scripts (rev 19, 2026-12-05)
 
 Rev 1 (2026-11-29) was the plan; the code was built from it and has moved on (Mac mini host, several cases at once, head-start
-planner). Rev 2-18 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
+planner). Rev 2-19 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
 Owner rules this design must keep: `egm-mac/owner_rules_context.md`.
 
 ## Goal
@@ -115,7 +115,7 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
    (next-plan items): the estimate total (`total_rm`), Phase B's browser minutes, the `photo_upload_log` / `step2_log` rows and the
    playbook 09 completion line, which the worker's own steps used to fill.
 4. **Planner**: a headless Claude Code agent (`mac_plan.py`, `WORKER_PLANNER_CMD`, `WORKER_PLANNER_TIMEOUT` 900 s per try; a time-out is
-   not retried, only a 429/5xx error, up to 3 tries with 30 s and 90 s waits, so the figures below are upper bounds; Phase B may first wait up to 900 s for a running head start, so the worst case is about
+   not retried, only a 429/5xx error, up to 3 tries with 30 s and 90 s waits, so the figures below are upper bounds; Phase B may first wait up to `WORKER_PLANNER_TIMEOUT` (900 s) for a running head start, so the worst case is about
    1.8 h: 900 s wait + REVISE up to 2820 s + full plan up to 2820 s). A head start Phase B stops waiting for is ended with the
    agent it started (`mac_headstart.stop`: its own process group and the agent's groups in its running file, each only if pid
    AND start time match, never a reused pid; the agents are read after the head start is ended, and also when it died and left an
@@ -145,7 +145,8 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
 5. **Same estimate on a re-run** (plan #246): plans are reused by a hash of the names (`plan_made_` / `plan_applied_` /
    `plan_done_` marks); manual prices and door hinge comments are set by code (`manual_prices.py`, `hinge_cmt.py`).
 6. **Finished case** (owner 2026-12-05): on this path the `checks` job only purges and marks the case done, right after "Ready to
-   submit in Merimen by hand" (before the person submits; a done case gets no further worker job). It runs `mac_phase.purge` just before it marks the case done. It ends a
+   submit in Merimen by hand" (before the person submits; a done case gets no further worker job, and once purged the price record and logs are gone, so
+   a later question about a price is answered from Merimen). It runs `mac_phase.purge` just before it marks the case done. It ends a
    head start still running, then deletes the batch folder's contents (PDFs, photos, `up/`, `data/<PLATE>.json`, logs, head-start
    files in the folder; the head-start plan copy in `s2/` stays, see Risks) and `~/mrm-bot/{cases,report,uploads}_<case id>.json`. It keeps (`KEEP_AFTER_DONE`, no customer details): `ids.txt`
    and the `create_submitted_` / `create_next_` marks (plate, Merimen case ids, account name), which phase_a.py's duplicate guard
@@ -158,8 +159,8 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
 
 ## Env contract for the scripts (`mac_run._env`)
 `BATCH_DIR`, `DONE_PLATES`, `PAR=1`, `MRM_ACCOUNT`, `MRM_CDP` (only when `MRM_PORT_ACCOUNTS` maps a port to the account; otherwise removed, so the scripts use the account's default 9222-9225 window), `MRM_WORKER=1`, `PYTHONUNBUFFERED=1`, `TEST`, `MGR`, `ADJ` (only when the profile has the name; otherwise the worker's own environment passes through); in
-Phase B `NAMES_DIR`, `DONE_PRESSED_AT` (the case's 「完成」 time, so a 完成 pressed before a PRICE STOP was shown confirms
-nothing; it compares the database clock with the Mac mini's, so the Mac mini must keep its clock synced) (and `PHOTOPLAN` under TEST). The worker's own secrets (`WORKER_ONLY` list, `PG*`, `DATABASE_*`) are removed.
+Phase B `NAMES_DIR`, not `DONE_PRESSED_AT` (on purpose: "Try again" re-queues Phase B with the old 「完成」 time, so a PRICE STOP
+would never clear on Try again; any later Phase B confirms the price on the page) (and `PHOTOPLAN` under TEST). The worker's own secrets (`WORKER_ONLY` list, `PG*`, `DATABASE_*`) are removed.
 `MRM_WORKER=1` makes a logout end the script with exit 75 (the job is put back and re-run after the re-login) instead of waiting
 for a hand login, and a write script is never re-run after a logout. Timeout: 7200 s per script run (the process group is killed,
 exit 124 with a `STOP:` line, a person stop, not a put-back); each `.mjs` inside has its own limit: 900 s by default (`mrm.run`),
@@ -222,7 +223,7 @@ the reason and the fix (stopped-case popup).
   workshop) opens Details; a logout cap shows Try again; a stop only we can fix (`no_account`, every `rules_missing` including a
   failed `~/mrm-bot` sync, the planner not installed or out of credit, duplicate case or an unclear create ("a case may exist",
   "not created again"), no Merimen model option in the family, the create-data codes `insurer_lonpac` / `insurer_unknown` /
-  `liberty_branch` / `client_insurance` / `missing_data`, an old script copy, Phase B with no Merimen case, no Step 2 catalogue) shows the reason with no button; our own failure (a crash, phase_a.py / phase_b.py over 7200 s (an apply_plan.py time-out shows its "check the estimate" sentence), a planner time-out or
+  `liberty_branch` / `client_insurance` / `missing_data`, an old script copy, Phase B with no Merimen case, no Step 2 catalogue) shows the reason with no button; our own failure (a crash, phase_a.py / phase_b.py over 7200 s, also mid photo write, a plain Retry on purpose since phase_b.py resumes from its own marks (an apply_plan.py time-out shows its "check the estimate" sentence), a planner time-out or
   no plan written, phase_b.py wrote no final names) shows Retry; something to mend in Merimen by hand, and every stop whose
   sentence says what to press (photos out of order: 完成 twice; Select Parts did not load: 完成 again; apply_plan.py failed: check
   the estimate; PRICE / HINGE STOP: fix that row or comment in Merimen, then 完成 again) shows the worker's sentence and Try again; anything else shows Try again.

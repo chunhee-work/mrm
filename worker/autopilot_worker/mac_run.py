@@ -621,7 +621,10 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
     `planner(batch, plate, phase_b_output) -> (ok, note)` writes ~/mrm-bot/s2/final_plan_<PLATE>.json."""
     env = _env(batch=batch, account=account, test=test, done=True, plate=plate, manager=manager, adjuster=adjuster)
     env["NAMES_DIR"] = os.path.join(batch, "db", "names")
-    if pressed_at:  # plan #246: a 完成 pressed before a PRICE STOP was shown confirms nothing (manual_prices.settle, egm-mac r16)
+    # DONE_PRESSED_AT is not set on this path (egm-mac r18): "Try again" re-queues Phase B without a new 完成 time, so with it a
+    # person who checked a PRICE STOP's price and pressed Try again would get the same stop back each time. Unset = any later run
+    # of Phase B confirms the price that is on the page (plan #246 as on the Mac when the variable is not given).
+    if pressed_at:
         env["DONE_PRESSED_AT"] = f"{pressed_at:.3f}"
     else:
         env.pop("DONE_PRESSED_AT", None)
