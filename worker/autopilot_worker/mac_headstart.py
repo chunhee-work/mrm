@@ -163,7 +163,15 @@ def _start(batch: str, plate: str, popen) -> bool:
         return False
     pid = _load(_p(batch, "pid", plate), {}) or {}
     if pid.get("pid") and _alive(int(pid["pid"])):
-        return False
+        # the head start of an EARLIER Phase A of this case still plans on old names: end it with its agent, else it keeps a
+        # LIVE_MAX place and writes the same s2 files beside Phase B's full plan (egm-mac r9)
+        if stop(batch, plate):
+            for _ in range(20):  # a killed child is reaped by _alive's waitpid; give the kill a moment to land
+                if not _alive(int(pid["pid"])):
+                    break
+                time.sleep(0.1)
+        if _alive(int(pid["pid"])):  # not provably this case's (a reused pid): skip, Phase B plans in full
+            return False
     for k in ("done", "plan"):
         try:
             os.remove(_p(batch, k, plate))

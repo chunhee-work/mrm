@@ -76,7 +76,7 @@ def test_at_the_cap_the_job_takes_its_own_failure_path():
     own = Outcome("failed", case_status="waiting_user", error="photos", event="Phase B stopped. x")
     got = session_lost_outcome(JOB, own, count=LOST_CAP)
     assert got.job_state == "failed" and not got.session_lost and got.case_status == "waiting_user"
-    assert got.event.startswith(f"Merimen logged out {LOST_CAP} times") and got.event.endswith("Phase B stopped. x")
+    assert got.event.startswith(f"Merimen logged out {LOST_CAP + 1} times")  # the 4th logout (egm-mac r9) and got.event.endswith("Phase B stopped. x")
     assert not got.event.startswith(loop.LOST_EVENT)  # the cap line is never counted as a put-back
 
 

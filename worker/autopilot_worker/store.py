@@ -8,7 +8,7 @@ import sys
 
 from .case_lines import event_rows
 
-SCRIPT_ROWS = 20  # rows a Mac script run may add to the case timeline
+SCRIPT_ROWS = 40  # rows a Mac script run may add to the case timeline (mac_phase.TIMELINE_HEADERS + TIMELINE_LINES fit inside)
 from .db import make_db
 from .gate import worker_gate
 from .jobs import CLAIM_SQL, CLAIM_SQL_NO_WORKSHOPS, GIVE_BACK_SQL, RECLAIM_SQL, TOUCH_SQL, claim_params

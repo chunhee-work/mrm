@@ -304,7 +304,7 @@ def session_lost_outcome(job: dict, outcome: Outcome, *, count: int) -> Outcome:
     is kept. At the cap: the job's own outcome as a failure, with one line that says why it stops."""
     phase = _PHASE_NAME.get(job["step"], job["step"])
     if count >= LOST_CAP:
-        lead = f"Merimen logged out {LOST_CAP} times in {LOST_WINDOW}: {phase} is not tried again by itself."
+        lead = f"Merimen logged out {count + 1} times in {LOST_WINDOW}: {phase} is not tried again by itself."
         # a put-back job's own outcome may be a bare requeue (no error, no status): the case still has to show it waits for a person
         return replace(outcome, job_state="failed", error=outcome.error or outcome.stop_error or "session_lost", case_status=outcome.case_status or "waiting_user",
                        event=(lead + (f" {outcome.event}" if outcome.event else ""))[:2000])

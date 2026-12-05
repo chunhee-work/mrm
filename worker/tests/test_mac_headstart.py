@@ -319,3 +319,21 @@ def test_a_later_phase_a_whose_head_start_is_skipped_never_reuses_the_earlier_on
         return R()
     ok, note = hs.plan(b, "ABC1", runner=run, wait=0)
     assert ok and "IN FULL" in asked["p"] and "head-start plan used" not in note
+
+
+def test_a_later_phase_a_ends_the_earlier_head_start_still_planning(tmp_path, monkeypatch):
+    """egm-mac r9: a second Phase A of the case (new files) must not leave the first head start planning on old names."""
+    import subprocess
+    import sys
+
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))
+    b, _ = _case(tmp_path, monkeypatch)
+    old = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
+    try:
+        assert hs.start(b, "ABC1", popen=lambda *a, **k: old)
+        assert hs.start(b, "ABC1", popen=lambda *a, **k: _P())  # the new head start runs, the old one is ended
+        assert old.poll() is not None or old.wait(timeout=5) != 0
+        assert json.load(open(hs._p(b, "pid", "ABC1")))["pid"] == _P.pid
+    finally:
+        old.kill()
+        old.wait()

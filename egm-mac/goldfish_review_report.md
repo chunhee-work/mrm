@@ -134,3 +134,23 @@ Reviewers: egm-design and egm-codebase-details, both ran. Not clean (1 Blocker: 
 | Phase A timeline row "(reason: Claude fills)" | Major | FIX (code) | `no_vendor` on every script line; test |
 | Unreadable-file give-up not listed | Major | FIX (doc) | Listed; the UI shows it with Retry (case-stop.ts "ours") |
 | `.mjs` timeout path, final-names condition, put-back needs the key, ports 9222-9225, WORKER_LOCK_DIR uses, test wording, head-start alternative reason, wait line "once" | Nit | FIX (doc) | |
+
+## Round 9
+
+Reviewers: egm-design and egm-codebase-details, both ran. Not clean (1 Blocker: doc wording; Majors).
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| "Other re-login holds each hold the org's re-login 6 h" is wrong | Blocker | FIX (doc) | Rewritten: the loop hold stops put-backs and pauses jobs; only relogin.py's limits refuse the re-login |
+| Timeline drops a run's newest lines (20 + headers > SCRIPT_ROWS 20); "each step" not met | Major | FIX (code + doc) | `_lines` keeps step headers + planner line, then the newest; 36 lines + 4 headers inside SCRIPT_ROWS 40; test |
+| `no_account`, `rules_missing`, planner not installed / out of credit shown as "Try again" | Major | FIX (code + doc) | case-stop.ts sends them to "check"; pinned in case-stop.test.ts; doc maps stops to popup kinds |
+| Planner loads the rules checkout's settings and CLAUDE.md | Major | FIX (code + doc) + ESCALATE | `PLANNER_DENY` (node/npx/shells/curl/`python3 -c`/Merimen scripts); Flow 4 states it; open question 11 widened |
+| Earlier head start of the same case left running when a later Phase A starts one | Major | FIX (code) | `_start` ends it first (`stop`); test |
+| Stop events not scrubbed of vendor wording | Nit | FIX (code) | `_with_odo` scrubs event / stale_event; test |
+| `.mjs` crash put back "up to 3 times" | Nit | FIX (doc) | 2 put-backs, 3 tries |
+| Wait line "once" | Nit | FIX (doc) | Written again after any other line |
+| Prep line "waited for another case" includes the rules pull | Nit | FIX (code + doc) | "waited for another case or the rules update" |
+| "logged out 3 times" on the 4th logout | Nit | FIX (code) | Says the real count; test |
+| Create concurrency attributed to pipeline.py; `_past_create` docstring | Nit | FIX (doc + code comment) | `__main__._creates_one_at_a_time`, off on this path |
+| Odometer agent reads unbounded | Nit | FIX (doc) | Added to Planner load risk |
+| Test file names; `[]` file not empty; relogin.py / config.py not in code table | Nit | FIX (doc) | |

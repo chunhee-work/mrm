@@ -22,7 +22,12 @@ from . import mac_batch, mac_headstart, mac_plan, mac_run, rules
 from .case_lines import EVENT_MAX
 from .create_spec import SpecError, pending_doc
 
-TIMELINE_LINES = 20  # the last lines of a run written as their own timeline rows (step headers and this case's lines)
+# Rows a run may add to the case timeline: header rows (prep, rules, up to 2 odometer cost rows) + TIMELINE_LINES script lines,
+# all inside store.SCRIPT_ROWS so the newest lines are never cut (egm-mac r9). The script lines keep every step header
+# ("== <n> ...") and the Step 2 planner line first, then fill with the newest lines.
+TIMELINE_HEADERS = 4
+TIMELINE_LINES = 36
+_KEEP_LINE = re.compile(r"^(== \d|.*Step 2 plan)")
 
 
 def enabled(env=None) -> bool:
@@ -126,7 +131,7 @@ def _prep_line(case: dict, build_s: tuple[float, float], wait_s: tuple[float, fl
         parts.append(f"files {fetch.get('seconds', 0):.0f} s ({fetch.get('fetched', 0)} fetched, {fetch.get('kept', 0)} already here)")
     parts.append(f"case folder {_secs(*build_s)}")
     if wait_s[1] - wait_s[0] >= 1:
-        parts.append(f"waited for another case {_secs(*wait_s)}")
+        parts.append(f"waited for another case or the rules update {_secs(*wait_s)}")  # the span holds rules.refresh() too (egm-mac r9)
     return "Prepared: " + ", ".join(parts)
 
 
@@ -529,7 +534,12 @@ def _cut_off(run: mac_run.MacRun, phase: str, driver, common: dict):
 
 def _lines(run: mac_run.MacRun) -> list[str]:
     # owner 2026-12-01: users never see "Claude"; the scripts' own lines can name it (phase_a.py's car-model row), egm-mac r8
-    return [mac_run.no_vendor(l)[:EVENT_MAX] for l in run.lines[-TIMELINE_LINES:]]
+    lines = list(run.lines)
+    keep = [i for i, l in enumerate(lines) if _KEEP_LINE.match(l)][-TIMELINE_LINES:]
+    room = TIMELINE_LINES - len(keep)
+    rest = [i for i in range(len(lines)) if i not in set(keep)]
+    pick = sorted(set(keep) | set(rest[-room:] if room > 0 else []))
+    return [mac_run.no_vendor(lines[i])[:EVENT_MAX] for i in pick]
 
 
 def _minutes(run: mac_run.MacRun) -> str | None:
@@ -538,11 +548,15 @@ def _minutes(run: mac_run.MacRun) -> str | None:
 
 
 def _with_odo(case: dict, o):
-    """An odometer read made while building the batch shows its cost on this phase's outcome, whatever the outcome (egm r6)."""
+    """An odometer read made while building the batch shows its cost on this phase's outcome, whatever the outcome (egm r6).
+    Every event line is also scrubbed of vendor wording here: a script STOP or crash line becomes the case's own line and the
+    stopped-case popup (owner 2026-12-01: users never see "Claude", egm-mac r9)."""
     from dataclasses import replace
 
     odo = _odo_cost.pop(str(case.get("id") or ""), "")
-    return replace(o, script_lines=[odo] + list(o.script_lines or [])) if odo else o
+    o = replace(o, script_lines=[odo] + list(o.script_lines or [])) if odo else o
+    scrub = {k: mac_run.no_vendor(v)[:EVENT_MAX] for k in ("event", "stale_event") if isinstance(v := getattr(o, k, None), str) and v}
+    return replace(o, **scrub) if scrub else o
 
 
 def phase_a(case: dict, **k):

@@ -12,6 +12,11 @@ const LINES: [string, string, string | null][] = [
   ["Phase A stopped. workshop_missing (the case's workshop has no name)", "workshop", "/details?fix=workshop"],
   ["Phase A stopped. STOP: NCH5773 not created again: an earlier submit of this batch did not report its result", "check", null],
   ["Phase A stopped. This account has no worker Chrome the batch scripts know (9222-9225)", "check", null], // only we can set that up
+  ["Phase A stopped. This account's worker Chrome port is not mapped to a Merimen account: add it to MRM_PORT_ACCOUNTS on the worker host (for example 9322:TC0607) and restart the worker", "check", null],
+  ["Phase A stopped. the rules checkout has local changes, so its commit would not say what ran. Rules: abc1234", "check", null],
+  ["Phase B stopped. the rules checkout is not on main (dev), so the owner's rules would not arrive.", "check", null],
+  ["Phase B stopped. XX1: Step 2 plan not written (the planning agent is not installed on the worker host)", "check", null],
+  ["Phase B stopped. XX1: Step 2 plan not written (the planning agent ended with code 1: Credit balance is too low)", "check", null],
   ["Phase A stopped. STOP: XX1 not created: another website case already made open case 123 (c2) of this plate, check by hand (playbook 02)", "check", null],
   ["Phase A stopped. STOP: XX1 not created: 2 new open cases of this plate since this batch's submit (1, 2), check by hand (playbook 02)", "check", null],
   ["Phase A stopped. STOP: XX1 no case in the worklist after the submit: Execution context was destroyed (a case may exist: check Merimen by hand, playbook 02)", "check", null],

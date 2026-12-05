@@ -167,9 +167,8 @@ def no_vendor(text: str) -> str:
 
 def _past_create(line: str) -> bool:
     """phase_a.py started a step after "4 ids" (its step headers are "== <n> <name>"): this case's create in Merimen is over (made,
-    or stopped), so another new case may be created beside the rest of this Phase A (plan #150 G2: one create at a time, the
-    report, documents and photos of the case side by side with the next create). Only a Phase A job of a case with no Merimen
-    case holds the create (store: job["create"]), so a header in any other run changes nothing."""
+    or stopped). Used only when creates are one at a time (the worker's own create step, __main__._creates_one_at_a_time); on
+    this Mac-script path creates run side by side (owner 2026-12-05), so the mark changes nothing there (egm-mac r9)."""
     m = _STEP.match(line)
     return bool(m) and int(m.group(1)) >= 5
 

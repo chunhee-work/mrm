@@ -11,7 +11,8 @@ export type StopKind =
   | "login" // Merimen kept logging out -> Try again (a login that needs the user shows its own red line on the first page)
   | "merimen" // a step in Merimen did not go through -> Try again
   | "hand" // something to mend in Merimen by hand first (the worker's own sentence says what: also what the final checks found) -> then Try again
-  | "check" // only we can sort it out (a possible second case, no Chrome set up for this account): nothing for the user to press
+  | "check" // only we can sort it out (a possible second case, no Chrome set up for this account, the rules copy or the planner on
+  //    the worker host, the account out of credit): nothing for the user to press
   | "ours"; // our side broke -> Try again
 export type Stop = { kind: StopKind; step: "phase_a" | "phase_b" | "checks"; field?: "manager" | "adjuster" | "workshop"; slot?: number; note?: string; retry: boolean };
 
@@ -21,7 +22,7 @@ export function classifyStop(message: string | null | undefined, step: Stop["ste
   if ((x = m.match(/Merimen's list has no (Manager or Adjuster|Manager|Adjuster)\b/))) return { kind: "names", step, field: x[1] === "Adjuster" ? "adjuster" : "manager", retry: false };
   if (/profile_incomplete/.test(m)) return { kind: "names", step, field: "manager", retry: false };
   if (/workshop not matched|workshop_missing/.test(m)) return { kind: "workshop", step, field: "workshop", retry: false };
-  if (/not created again|a case may exist|insurer_lonpac|insurer_unknown|liberty_branch|client_insurance|missing_data|no Merimen model option|not in Merimen yet|not created: another website case|new open cases of this plate|case_mismatch|another Merimen case|change the logged-in Merimen tab|no worker Chrome|is an old copy/.test(m)) return { kind: "check", step, retry: false };
+  if (/not created again|a case may exist|insurer_lonpac|insurer_unknown|liberty_branch|client_insurance|missing_data|no Merimen model option|not in Merimen yet|not created: another website case|new open cases of this plate|case_mismatch|another Merimen case|change the logged-in Merimen tab|no worker Chrome|not mapped to a Merimen account|rules checkout|planning agent .*not installed|is not installed on the worker host|credit balance is too low|insufficient credit|out of credits|usage limit reached|is an old copy/i.test(m)) return { kind: "check", step, retry: false };
   if (/^Merimen logged out \d+ times|session_lost/.test(m)) return { kind: "login", step, retry: true };
   if (!m || /^Worker error$|^Stopped after \d+ tries| crashed: | ended with code | ran over \d+ s|could not be read/.test(m)) return { kind: "ours", step, retry: true };
   if (/by hand|hand fix|look at the case's photos|Not submitted, \d+ to fix|final check: |ADD\?|fields still pink/.test(m)) return { kind: "hand", step, note: m.replace(/^Phase [AB](:| (stopped|blocked|not saved)\.)\s*/, "").slice(0, 400), retry: true };
