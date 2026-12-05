@@ -29,6 +29,8 @@ export type FlowCaseIn = {
   pausedJob?: string | null;
   /** the newest job is still `queued` and every slot of the Mac mini is taken: it waits its turn, nothing is wrong */
   inQueue?: boolean;
+  /** the case's own job is running under a fresh lease on SOME worker: it moves, whatever the worker on the page does */
+  jobAlive?: boolean;
   /** the worker stopped on it (case-stop-server.ts stopsOf) */
   stop: { kind: StopKind; step: "phase_a" | "phase_b" | "checks"; note?: string } | null;
   /** minutes since anything last happened on the case */
@@ -96,7 +98,7 @@ export function placeCase(c: FlowCaseIn): Placed {
   else if (!c.photosDone) return { station: "photos", state: "wait", why: "Waiting for the user to press Done", act: "user" };
   else station = "parts"; // Done was pressed: Phase B is next in the queue
 
-  if (WORKER_STATIONS.includes(station) && !c.workerOnline) return { station, state: "stop", why: "The Mac mini is offline", act: "us" };
+  if (WORKER_STATIONS.includes(station) && !c.workerOnline && !c.jobAlive) return { station, state: "stop", why: "The Mac mini is offline", act: "us" };
   if (c.inQueue && WORKER_STATIONS.includes(station)) return { station, state: "run", why: "In the queue for a free Mac mini slot", act: null };
   if (c.idleMin >= SLOW_MIN) return { station, state: "stop", why: `No movement for ${fmtIdle(c.idleMin)}`, act: "us" };
   return { station, state: "run", why: null, act: null };
@@ -151,6 +153,7 @@ export function hostOf(raw: unknown, nowSec: number): Pick<WorkerNow, "slots" | 
 
 /** A worker is online when it reported in the last 90 seconds: the same rule the app uses everywhere (ext/worker-store.ts workerOnline). */
 export const ONLINE_SEC = 90;
+export const HOST_ROW_DAYS = 7;
 export type WorkerRow = { id: string; ago: number | null; host: unknown; chrome?: boolean };
 /** Several machines may have reported (an old one, a photo-only one). The page shows ONE, and judges online / offline, load and host
  * numbers all from that same row. Which one must not depend on who beat last, or another live worker would hide a dead Mac mini:
@@ -158,7 +161,8 @@ export type WorkerRow = { id: string; ago: number | null; host: unknown; chrome?
  * then any; inside the group, the one seen last. */
 export function pickWorker(rows: WorkerRow[]): WorkerRow | null {
   const seen = rows.filter((r) => r.ago !== null && Number.isFinite(r.ago)).sort((a, b) => (a.ago as number) - (b.ago as number));
-  const hosts = seen.filter((r) => r.host && typeof r.host === "object"), chrome = seen.filter((r) => r.chrome);
+  // a machine that was replaced must not hold the page for ever: host numbers count for a week after its last heartbeat
+  const hosts = seen.filter((r) => r.host && typeof r.host === "object" && (r.ago as number) < HOST_ROW_DAYS * 86400), chrome = seen.filter((r) => r.chrome);
   return hosts[0] ?? chrome[0] ?? seen[0] ?? null;
 }
 

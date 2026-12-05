@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { flowNow, OPEN_LIMIT } from "./flow";
-import { pickWorker, ONLINE_SEC } from "./flow-place";
+import { flowNow, OPEN_LIMIT, DONE_LINES } from "./flow";
+import { merimenDone } from "@/lib/step-tasks";
+import { pickWorker, ONLINE_SEC, HOST_ROW_DAYS, STATIONS, STATION_INFO } from "./flow-place";
 
 // flowNow asks the database in a fixed order: cases, workers, done count, running jobs per worker, open count, then (if any case is with the worker) its events
 type Rows = Record<string, unknown>[];
@@ -107,4 +108,33 @@ test("a case that stopped at a Merimen step with no job left keeps the ticks of 
   const stops = (async () => new Map([["c1", { kind: "merimen", step: "phase_a" }]])) as unknown as Parameters<typeof flowNow>[2];
   const d = await flowNow(scope, fakeDb([[stopped], [{ id: "mac", ago: 3, chrome_ok: true, host: null }], [{ n: 0 }], [], [{ n: 1 }], [{ case_id: "c1", message: "Case created in Merimen" }]]) as never, stops);
   assert.deepEqual({ station: d.cases[0].station, state: d.cases[0].state, done: d.cases[0].jobsDone }, { station: "create", state: "stop", done: ["created"] });
+});
+
+test("the Mac mini is quiet but the case's own job runs under a fresh lease on another worker: the case keeps moving", async () => {
+  const rows = (alive: boolean) => [[kase({ job_alive: alive, active_state: "running" })], [{ id: "mac", ago: 900, chrome_ok: true, host: { slots: 6 } }], [{ n: 0 }], [], [{ n: 1 }], []];
+  assert.equal((await flowNow(scope, fakeDb(rows(true)) as never, noStops)).cases[0].state, "run");
+  assert.equal((await flowNow(scope, fakeDb(rows(false)) as never, noStops)).cases[0].why, "The Mac mini is offline");
+});
+
+test("slots not known yet (worker not updated): a queued job behind a running one is a queue, not 'no movement'", async () => {
+  const queued = kase({ status: "waiting_user", photos_done: true, active_job: "phase_b", active_state: "queued", idle_min: 55 });
+  const mac = { id: "mac", ago: 3, chrome_ok: true, host: null };
+  const behind = await flowNow(scope, fakeDb([[queued], [mac], [{ n: 0 }], [{ worker: "mac", n: 1 }], [{ n: 1 }], []]) as never, noStops);
+  assert.equal(behind.cases[0].why, "In the queue for a free Mac mini slot");
+  const idle = await flowNow(scope, fakeDb([[queued], [mac], [{ n: 0 }], [], [{ n: 1 }], []]) as never, noStops);
+  assert.equal(idle.cases[0].state, "stop");
+});
+
+test("a machine that sent host numbers but has been gone for over a week no longer holds the page", () => {
+  const gone = { id: "old-mac", ago: (HOST_ROW_DAYS + 1) * 86400, host: { cpu: 1 }, chrome: true }, fresh = { id: "new-mac", ago: 4, host: null, chrome: true };
+  assert.equal(pickWorker([gone, fresh])?.id, "new-mac");
+});
+
+test("the database filter lets through every sentence that ticks a job, for every job the page can tick", () => {
+  // the worker's own sentences, as step-tasks.test.ts pins them; if the worker's wording changes, merimenDone and this list change together
+  const lines = ["Case created in Merimen (REF 1)", "The case already exists in Merimen", "Adjuster Report saved", "Documents uploaded: 4", "Documents already in Merimen",
+    "Photos: upload 12 · relabel 0 · reorder 0", "Parts and labour: 14 parts", "ticked 9 parts", "Estimate details set", "Estimate details saved"];
+  const ticked = new Set<string>();
+  for (const l of lines) { const jobs = merimenDone(l); assert.ok(jobs.length, l); assert.ok(new RegExp(DONE_LINES).test(l), l); jobs.forEach((j) => ticked.add(j)); }
+  for (const id of STATIONS) for (const j of STATION_INFO[id].jobs) if (j.id) assert.ok(ticked.has(j.id), j.id);
 });
