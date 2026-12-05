@@ -221,9 +221,9 @@ export function FlowView({ initial, internal, demoFirst, still }: { initial: Flo
         )}
       </div>
 
+      <MacMini w={data.worker} picked={picked === "worker"} onPick={() => setPicked((p) => (p === "worker" ? null : "worker"))} />
       <StepStrip counts={counts} cases={data.cases} picked={picked} onPick={(id) => setPicked((p) => (p === id ? null : id))} />
       {picked && picked !== "worker" ? <StationDetail id={picked} count={counts[STATIONS.indexOf(picked)]} cases={shown} onClose={() => setPicked(null)} /> : null}
-      <MacMini w={data.worker} picked={picked === "worker"} onPick={() => setPicked((p) => (p === "worker" ? null : "worker"))} />
       {picked && picked !== "worker" ? null : (
         <section className="rounded-2xl border border-hair bg-panel">
           <h2 className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-hair px-4 py-3 text-[15px] font-semibold text-fg">
