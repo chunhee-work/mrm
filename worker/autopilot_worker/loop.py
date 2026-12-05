@@ -723,8 +723,14 @@ def _relogin_wanted(cfg, repo, want: list, now) -> list:
 
 def _chrome_mail(cfg, repo, org: str, kind: str = "start") -> None:
     """Plan #254: a host problem only the people who run the worker computer can fix, so it goes to them (WORKER_ALERT_EMAIL, as
-    the other host-wide mails, alerts._owner_to), never to a website user. No org name in it."""
+    the other host-wide mails), never to a website user: without that address nothing is sent. No org name in it."""
+    import os
+
     from . import alerts
+
+    to = (os.environ.get("WORKER_ALERT_EMAIL") or "").strip()
+    if not to:
+        return
 
     if kind == "scripts":
         subject = "工作电脑上的脚本太旧 / The batch scripts on the worker computer are too old"
@@ -736,7 +742,7 @@ def _chrome_mail(cfg, repo, org: str, kind: str = "start") -> None:
         body = ("worker 连续 3 次没能为一个账号打开它自己的 Chrome，那个账号的案件在等。worker 会每 15 分钟再试一次。请看一下工作电脑。"
                 " / The worker could not start one account's own Chrome 3 times in a row, so that account's cases wait. It tries again "
                 "every 15 minutes. Please check the worker computer.")
-    alerts._send(cfg, alerts._owner_to(repo), subject, body)
+    alerts._send(cfg, to, subject, body)
 
 
 def _kicked_mail(cfg, repo, org: str) -> None:

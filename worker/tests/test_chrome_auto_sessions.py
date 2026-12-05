@@ -310,3 +310,18 @@ def test_unknown_running_steps_count_as_stepping(monkeypatch):
     assert seen["stepping"]("any") is True
     loop._auto_tick(cfg, SimpleNamespace(), [], auto_launch=None, now=lambda: 0.0, step_tabs=(), mail=None, busy_orgs=lambda: ["o"])
     assert seen["stepping"]("o") is True and seen["stepping"]("other") is False
+
+
+def test_a_chrome_host_mail_goes_only_to_the_host_address(monkeypatch):
+    """Plan #254 B/C: a Chrome host problem is mailed to WORKER_ALERT_EMAIL only; without it nothing is sent (never a customer)."""
+    from autopilot_worker import alerts, loop
+
+    sent = []
+    monkeypatch.setattr(alerts, "_send", lambda cfg, to, subject, body: sent.append(to) or True)
+    monkeypatch.delenv("WORKER_ALERT_EMAIL", raising=False)
+    loop._chrome_mail(None, object(), "o1")
+    loop._chrome_mail(None, object(), "o1", "scripts")
+    assert sent == []
+    monkeypatch.setenv("WORKER_ALERT_EMAIL", "ops@example.invalid")
+    loop._chrome_mail(None, object(), "o1", "scripts")
+    assert sent == ["ops@example.invalid"]
