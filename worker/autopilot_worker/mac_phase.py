@@ -22,7 +22,7 @@ from . import mac_batch, mac_headstart, mac_plan, mac_run, rules
 from .case_lines import EVENT_MAX
 from .create_spec import SpecError, pending_doc
 
-# Rows a run may add to the case timeline: header rows (prep, rules, up to 2 odometer cost rows) + TIMELINE_LINES script lines,
+# Rows a run may add to the case timeline: header rows (prep, rules, one odometer cost row; 4 kept as room) + TIMELINE_LINES script lines,
 # all inside store.SCRIPT_ROWS so the newest lines are never cut (egm-mac r9). The script lines keep every step header
 # ("== <n> ...") and the Step 2 planner line first, then fill with the newest lines.
 TIMELINE_HEADERS = 4

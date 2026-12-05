@@ -1,7 +1,7 @@
-# Website worker runs the Mac batch scripts (rev 12, 2026-12-05)
+# Website worker runs the Mac batch scripts (rev 13, 2026-12-05)
 
 Rev 1 (2026-11-29) was the plan; the code was built from it and has moved on (Mac mini host, several cases at once, head-start
-planner). Rev 2-12 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
+planner). Rev 2-13 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
 Owner rules this design must keep: `egm-mac/owner_rules_context.md`.
 
 ## Goal
@@ -16,8 +16,8 @@ Targets (owner 2026-12-02 / 2026-12-05): **3.5 minutes per case end to end** (up
 naming time left out), and **100 cases at once**.
 
 Done when: one real case goes website upload → 「完成」 → "Ready to submit in Merimen by hand", every Merimen step done by the Mac
-scripts, and the timeline shows each step (this design: every `== <n>` step header and the Step 2 planner line of a run are
-kept, then its newest lines, 36 script rows in all, after up to 4 header rows: prep, rules, odometer costs; `store.SCRIPT_ROWS` 40). Measuring the end-to-end time against the targets is the next plan
+scripts, and the timeline shows each step (this design: every `== <n>` step header of phase_a.py / apply_plan.py and the Step 2 planner line of a run are
+kept, then its newest lines, 36 script rows in all, after at most 3 header rows (prep, rules, one odometer cost; 4 kept as room); `store.SCRIPT_ROWS` 40). Measuring the end-to-end time against the targets is the next plan
 (today only `phase_a_timing.json` browser minutes, the prep line, and each job's start and end in the worker log, not on the
 timeline, are measured; its "waited" part also holds the job's own rules pull).
 
@@ -67,7 +67,7 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
 ## Code (all exists)
 | File | Job |
 |---|---|
-| `worker/autopilot_worker/mac_batch.py` | `fix_lone_sides` (lone LH/RH desk names; `mac_phase.build` writes them to `report/side_fixes_<P>.json`), `data_json` (impact guess, workshop match), `write_batch`: builds `<WORKER_BATCH_ROOT>/<case id>/` (default `~/mrm-bot/worker_batches`): files, desk photos, `data/<PLATE>.json`, `db/names|orders|extras`, `report/rows_<P>.json` |
+| `worker/autopilot_worker/mac_batch.py` | `fix_lone_sides` (lone LH/RH desk names; `mac_phase.build` writes them to `report/side_fixes_<P>.json`), `data_json` (impact guess, workshop match), `write_batch`: builds `<WORKER_BATCH_ROOT>/<case id>/` (default `~/mrm-bot/worker_batches`): files, desk photos, `data/<PLATE>.json`, `db/names|orders|extras`, `report/rows_<P>.json`, `meta.json`, and `ids.txt` once the case has Merimen ids |
 | `mac_run.py` | runs a script as a subprocess in its own process group, env contract below, reads back `ids.txt` and `phase_a_timing.json`, turns lines into timeline rows and stops, post-run checks |
 | `mac_phase.py` | the `phase_a` / `phase_b` job steps, colour/odometer extras (`_extras`, `_odo_by_claude`: a second agent read of the odometer photo, Read only, 180 s per try, up to 3 tries on a 429/5xx error only, cost on the timeline), retries, put-backs, the host rules-pull lock, `purge` |
 | `mac_plan.py`, `mac_headstart.py` | the Step 2 planner (below) |
@@ -143,7 +143,7 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
    the plate lock files are small and never removed (phase_a.py lists the folders on every create).
 
 ## Env contract for the scripts (`mac_run._env`)
-`BATCH_DIR`, `DONE_PLATES`, `PAR=1`, `MRM_ACCOUNT`, `MRM_CDP`, `MRM_WORKER=1`, `PYTHONUNBUFFERED=1`, `TEST`, `MGR`, `ADJ`; in
+`BATCH_DIR`, `DONE_PLATES`, `PAR=1`, `MRM_ACCOUNT`, `MRM_CDP` (only when `MRM_PORT_ACCOUNTS` maps a port to the account; otherwise removed, so the scripts use the account's default 9222-9225 window), `MRM_WORKER=1`, `PYTHONUNBUFFERED=1`, `TEST`, `MGR`, `ADJ`; in
 Phase B `NAMES_DIR` (and `PHOTOPLAN` under TEST). The worker's own secrets (`WORKER_ONLY` list, `PG*`, `DATABASE_*`) are removed.
 `MRM_WORKER=1` makes a logout end the script with exit 75 (the job is put back and re-run after the re-login) instead of waiting
 for a hand login, and a write script is never re-run after a logout. Timeout: 7200 s per script run (the process group is killed,
@@ -161,7 +161,9 @@ login: `EXT_CONNECT`, `MERIMEN_LOGIN`, `MERIMEN_RELOGIN`, `WORKER_KICK_HOLD`, `R
 `WORKER_LOCK_DIR` (start gap, head-start file, plate locks, running files, kick-hold and pull-failure files, the one-worker-per-Chrome-port lock, agent settings; **must be set** on the Mac mini so
 every worker process shares the plate locks; unset = the temp folder), `WORKER_STATE`, `WORKER_BATCH_ROOT`, `WORKER_PLANNER_CMD`,
 `WORKER_PLANNER_TIMEOUT`, `WORKER_JOB_MAX_SECONDS`, `WORKER_LOGIN_ONLY`.
-**Production values** (they keep owner rules): `MANUAL_PRICES` on (default on), `FINISH=1` and `SPEC=1` (defaults; `SPEC=0`
+**Production values** (they keep owner rules): `WORKER_ALERT_EMAIL` must be set to the operator (the owner): without it the
+host-wide alert mails (out of credit, rules pull failing) go to the owner of the first firm with Merimen work, with any vendor name
+taken out (`alerts._send`); `MANUAL_PRICES` on (default on), `FINISH=1` and `SPEC=1` (defaults; `SPEC=0`
 writes no catalogue, so every Phase B of such a case stops at "NO head-start catalogue": not a production value). `LABOUR_TABLE` defaults to **off** and stays off until plan #246's PR 2 switch-on (#248 merged it
 off); turning it on is that plan's step, not this one. `WORKER_SUBMIT` only gates Merimen writes; nothing ever submits to the
 insurer.
@@ -203,8 +205,8 @@ the reason and the fix (stopped-case popup).
   no plan written, phase_b.py wrote no final names) shows Retry; something to mend in Merimen by hand, and every stop whose
   sentence says what to press (photos out of order: 完成 twice; Select Parts did not load: 完成 again; apply_plan.py failed: check
   the estimate) shows the worker's sentence and Try again; anything else shows Try again.
-  **Gap:** a stop only we can fix tells nobody on our side by itself: alerts.py mails only a stuck job, an account out of credit
-  and repeated failed rules pulls (open question 12).
+  **Gap:** a stop only we can fix tells nobody on our side by itself: alerts.py mails only a stuck job (to that firm's owner), an
+  account out of credit and repeated failed rules pulls (to `WORKER_ALERT_EMAIL`) (open question 12).
 - Owner 2026-12-05 (question 1): **keep these safety stops**, each shown in the UI with its reason and fix.
 
 ## Several cases at once

@@ -179,3 +179,15 @@ Reviewers: egm-design and egm-codebase-details, both ran. Not clean (Majors).
 | Popup mapping incomplete (script timeout, no Merimen case) | Nit | FIX (doc) | |
 | Time-out not retried; "up to 3 tries" | Nit | FIX (doc) | |
 | sleeping children; job log timing; head start live runs only | Nit | FIX (doc) | |
+
+## Round 12
+
+Reviewers: egm-design and egm-codebase-details, both ran. Not clean.
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| `model_opts_sinar.json` lock claimed but not in the code | Blocker | FIX (merge) | The branch was behind `main`: PR #250's flock in `dumpmodels_sinar.mjs` is now merged in; the doc claim holds |
+| Host-wide alert mails can go to a firm's owner and name Claude; `WORKER_ALERT_EMAIL` not in the doc | Major | FIX (code + doc) | `alerts._send` scrubs vendor words for any org-owner address; test; `WORKER_ALERT_EMAIL` is a production value |
+| Phase B steps not `== n` headers | Nit | FIX (doc) | "each step header of phase_a.py / apply_plan.py" |
+| Odometer rows counted as 2 | Nit | FIX (doc + comment) | |
+| `MRM_CDP` only when mapped; `write_batch` also writes meta.json / ids.txt | Nit | FIX (doc) | |

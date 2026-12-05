@@ -61,7 +61,12 @@ def _owner_to(repo, org=None):
 
 
 def _send(cfg, to, subject: str, body: str) -> bool:
-    """True only when an address was found and the mailer took the mail: anything else is not marked sent, the next pass tries again."""
+    """True only when an address was found and the mailer took the mail: anything else is not marked sent, the next pass tries again.
+    A mail to an org owner (not the operator's WORKER_ALERT_EMAIL) never names Claude or Anthropic (owner 2026-12-01, egm-mac r12)."""
+    if callable(to):
+        from .mac_run import no_vendor
+
+        subject, body = no_vendor(subject), no_vendor(body)
     mailer = getattr(cfg, "mailer", None)
     if not mailer or not to:
         return False

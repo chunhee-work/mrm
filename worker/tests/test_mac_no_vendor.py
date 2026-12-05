@@ -37,3 +37,17 @@ def test_the_timeline_keeps_step_headers_the_planner_line_and_the_newest_lines()
     assert len(out) == mac_phase.TIMELINE_LINES and mac_phase.TIMELINE_HEADERS + mac_phase.TIMELINE_LINES <= store.SCRIPT_ROWS
     assert all(f"== {n} step" in out for n in range(1, 13)) and any("Step 2 plan" in l for l in out)
     assert out[-1] == "line 59" and out.index("== 1 step") < out.index("line 59")
+
+
+def test_an_alert_to_an_org_owner_never_names_the_vendor(monkeypatch):
+    """egm-mac r12: with WORKER_ALERT_EMAIL unset the host-wide mails go to a firm's owner, who must not read "Claude"."""
+    from autopilot_worker import alerts
+
+    got = []
+
+    class Cfg:
+        mailer = staticmethod(lambda to, subj, body: got.append((to, subj, body)))
+    assert alerts._send(Cfg, lambda: "o@x.invalid", "Claude credit", "top up the Anthropic account")
+    assert "claude" not in (got[0][1] + got[0][2]).lower() and "anthropic" not in got[0][2].lower()
+    assert alerts._send(Cfg, "ops@x.invalid", "Claude credit", "Anthropic")  # the operator's own address keeps the real words
+    assert got[1][1] == "Claude credit"
