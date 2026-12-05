@@ -85,8 +85,11 @@ real-case measurement shows it's worth continuing.
 - **dsp_selection**: "Next" there is "Save & Edit Estimates" (a save), so `gonext.mjs` keeps the original fixed 5 s wait before
   it; no RC shows that page is ready when its cells exist.
 - `gonext.mjs` ends every failure in one `STOP:` line (no Next button; Next that neither left the page nor drew an Apply &
-  Submit within 30 s, since a slow save is waited for; still on dsp_selection at the end; Apply & Submit still showing after 3
-  presses; any error of its own), else its last line is `at <fuseaction>`. `apply_plan.py` treats a STOP, or no `at` line at
+  Submit within 30 s, since a slow save is waited for; an Apply & Submit whose save did not finish within 30 s (it is never
+  pressed again while its save runs); ending on dsp_selection, an `act_` page or a page with no fuseaction; Apply & Submit still
+  showing after 3 presses; any error of its own after it connected), else its last line is `at <fuseaction>`. A late-drawn
+  Apply & Submit gets the rest of the old fixed wait from the click, and at least 1.5 s after the page arrived. An error before
+  it connects (session file, CDP) prints no STOP and no `at` line, which apply_plan treats the same. `apply_plan.py` treats a STOP, or no `at` line at
   all (node crashed), as "Next not confirmed": it writes nothing more on the plate and leaves it out of finish.py. The worker
   shows "Save & Edit Estimates … was not confirmed … press 完成 again without changing anything" and writes no done mark, so
   the next 完成 applies the plan again (safe: tickall only adds missing ticks, addparts skips a row already there). The save may

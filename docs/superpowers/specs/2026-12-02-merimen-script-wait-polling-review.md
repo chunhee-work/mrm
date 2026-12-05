@@ -50,3 +50,14 @@ Reviewers: egm-design and egm-codebase-details, both ran. **Not clean.**
 | Next back on dsp_selection at the end passed silently | Major | FIX (code) | Final fuseaction checked; Apply & Submit still showing after 3 presses is a STOP |
 | A gonext crash passed the gate | Major | FIX (code) | gonext catches its own errors as STOP; apply_plan treats no `at` line as STOP; test |
 | Worst-case figure; rates stop not pinned; re-apply not tested | Nit | FIX | Doc, case-stop test, phase_b test |
+
+## Round 6
+Reviewers: egm-design (one Major) and egm-codebase-details (clean), both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| A slow Apply & Submit (> ~8 s) was pressed again in flight, then a false STOP | Major | FIX (code + doc) | Waits up to 30 s for a new page or the button gone; never pressed again while its save runs |
+| Late Apply & Submit after a slow Next had no window left | Nit | FIX (code) | At least 1.5 s after the page arrived |
+| Ending on an error / login / `act_` page passed | Nit | FIX (code) | STOP for `act_` or no fuseaction |
+| No-op wait; comment; pre-connect errors wording | Nit | FIX | |
+| Logout between selstate and gonext reads as "no Next" | Nit | Accepted | Pressing 完成 again recovers |
