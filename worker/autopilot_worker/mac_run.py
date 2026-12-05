@@ -202,7 +202,6 @@ def _run(cmd: list[str], env: dict, timeout: int, cwd: str | None = None) -> tup
     t.start()
     try:
         p.wait(timeout=timeout)
-        t.join(30)
         if p.returncode < 0 or p.returncode in (LOGGED_OUT, CHROME_CHANGED):
             # killed from outside, or it stopped itself half way (a logout, or its Chrome went away while other threads of the batch
             # ran node scripts): nothing it started may go on without it (the job runs again beside them otherwise)
@@ -210,6 +209,7 @@ def _run(cmd: list[str], env: dict, timeout: int, cwd: str | None = None) -> tup
                 os.killpg(p.pid, signal.SIGKILL)
             except OSError:
                 pass
+        t.join(30)
         return p.returncode, "".join(out)
     except subprocess.TimeoutExpired:
         try:

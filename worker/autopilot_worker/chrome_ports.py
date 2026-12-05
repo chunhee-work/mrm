@@ -320,7 +320,7 @@ def script_keys(run_dir: str, *, cmdline=_cmdline, alive=None) -> set[str]:
         if len(parts) != 2 or parts[1] != n:
             continue
         cmd = cmdline(int(n))
-        if "python" in cmd and ("tools/batch/" in cmd or "tools/step2/" in cmd):
+        if "python" in cmd.lower() and ("tools/batch/" in cmd or "tools/step2/" in cmd):
             out.add(parts[0])
     return out
 
@@ -472,7 +472,7 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
     for prof in list(STATE.proof):
         if prof not in mine:
             STATE.proof.pop(prof, None)
-    proven = {k: p for k, p in running.items() if k in org_of}
+    proven = {k: p for k, p in running.items() if k in org_of and k not in STATE.closing}  # a Chrome being closed is never handed out
     pm = make_map({**(cfg.accounts or {}), **proven}, {**static, **keys},
                   {**mac_run.ACCOUNT_OF_PORT, **{str(p): k for k, p in proven.items()}}, auto=keys.values(), on=True,
                   browsers={str(p): paths[k] for k, p in proven.items()})

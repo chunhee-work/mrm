@@ -778,10 +778,30 @@ def _page_provider(cfg: Config):
         def pop(self, k, default=None):
             return self._d().pop(k, default)
 
+        def keys(self) -> list:
+            return list(self._d())
+
     state = _State()
+
+    def _forget_stale(pm) -> None:
+        """Auto mode (plan #254): this thread's connections to a Chrome that is no longer in the map, or not the one proven on its
+        port now, are stopped (each holds a Playwright driver process; an auto port is rarely asked for again)."""
+        if not pm.on:
+            return
+        live = {int(p) for p in pm.accounts.values()}
+        for p in state.keys():
+            old = state[p]
+            want = pm.browsers.get(str(p))
+            if p not in live or (want is not None and len(old) > 2 and old[2] != want):
+                state.pop(p, None)
+                try:
+                    old[0].stop()
+                except Exception:  # noqa: BLE001
+                    pass
 
     def _browser(org_id: str):
         pm = chrome_ports.current(cfg)
+        _forget_stale(pm)
         port = pm.port(org_id)
         if not port:
             return None, None

@@ -80,8 +80,7 @@ def acc_env():
 
 
 def run(*a, timeout=900):
-    same_chrome()
-    sync_session()   # a newer login in the window always wins over the saved file, before ANY script touches Merimen
+    sync_session()  # checks same_chrome first   # a newer login in the window always wins over the saved file, before ANY script touches Merimen
     a = [SESSF if x == "session_base.txt" else x for x in a]
     r = subprocess.run(["node", *a], capture_output=True, text=True, cwd=H, timeout=timeout, env=acc_env())
     return r.stdout + r.stderr
