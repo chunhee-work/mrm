@@ -715,3 +715,37 @@ def test_old_scripts_hand_out_no_auto_chrome(tmp_path):
     assert tk.pm.port("o") is None and cp.current().port("o") is None
     tk = _tick(cfg, Repo(work={"o": "t"}), host, 1.0, supports=True)
     assert tk.pm.port("o") is not None
+
+
+def test_a_chrome_that_ignores_sigterm_is_killed_and_counts_as_a_failed_start(tmp_path):
+    host, cfg = Host(), _cfg(tmp_path)
+    prof = cp.profile_for(cfg.state_dir, cp.key_for("o"))
+    host.procs[prof] = (6100, 52000, "bx")  # wedged: no DevToolsActivePort, and SIGTERM does nothing
+    kills = []
+    for t in (0.0, cp.LAUNCH_LIMIT + 1, cp.LAUNCH_LIMIT + 2, cp.LAUNCH_LIMIT + 1 + cp.KILL_AFTER):
+        _tick(cfg, Repo(work={"o": "t"}), host, t, kill=lambda *a: kills.append(a))
+    assert kills == [(6100, cp.signal.SIGTERM), (6100, cp.signal.SIGKILL)]
+    assert cp.STATE.fails.get(cp.key_for("o")) == 1
+
+
+def test_a_held_org_with_a_running_step_keeps_its_chrome(tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKER_CHROME_MAX", "1")
+    host, cfg = Host(), _cfg(tmp_path)
+    _running(cfg, host, "held")
+    closed = []
+    both = Repo(work={"held": "t0", "waiter": "t1"})
+    for t in (0.0, 1.0, cp.WAIT_IDLE + 2, 5 * cp.WAIT_IDLE):
+        _tick(cfg, both, host, t, rows=[{"org_id": "held"}], held=lambda o: o == "held", stepping=lambda o: o == "held",
+              close=lambda *a: closed.append(a))
+    assert closed == []  # e.g. its planner runs between two scripts
+
+
+def test_a_held_waiter_does_not_shorten_others_idle_time(tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKER_CHROME_MAX", "1")
+    host, cfg = Host(), _cfg(tmp_path)
+    _running(cfg, host, "idle")
+    closed = []
+    repo = Repo(work={"heldwaiter": "t1"})
+    for t in (0.0, 1.0, cp.WAIT_IDLE + 2):
+        _tick(cfg, repo, host, t, rows=[{"org_id": "idle"}], held=lambda o: o == "heldwaiter", close=lambda *a: closed.append(a))
+    assert closed == []  # the 20-minute idle time still applies

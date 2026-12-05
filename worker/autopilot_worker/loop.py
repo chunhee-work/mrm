@@ -749,17 +749,21 @@ def _kicked_mail(cfg, repo, org: str) -> None:
     _send(getattr(cfg, "mailer", None), lambda: repo.owner_email(org), (subject, f"<p>{body}</p>"))
 
 
-def _auto_tick(cfg, repo, rows, *, auto_launch, now, step_tabs, mail):
+def _auto_tick(cfg, repo, rows, *, auto_launch, now, step_tabs, mail, busy_orgs=None):
     """Plan #254 (WORKER_CHROME_AUTO=on): one refresh of the auto Chromes; None when the switch is off."""
     from . import chrome_ports
 
     if not chrome_ports.auto_on():
         return None
     t = now()
+    try:
+        running = set(busy_orgs() if busy_orgs else ())  # orgs with a step running in this worker now
+    except Exception:  # noqa: BLE001
+        running = set()
     tick = chrome_ports.refresh(cfg, repo, rows, launch=auto_launch or chrome_ports.spawn_logged, now=now,
                                 step_tabs=set(step_tabs() if callable(step_tabs) else (step_tabs or ())),
                                 held=lambda o: held(o, now) or o in _busy_since or (o in KICKED_UNTIL and KICKED_UNTIL[o] > t),
-                                mail=mail)
+                                mail=mail, stepping=lambda o: o in _busy_since or o in running)
     if hasattr(repo, "set_ports"):  # the claim's Chrome rule sees the same map (one snapshot) this tick
         repo.set_ports(dict(tick.pm.accounts), dict(tick.pm.org_accounts), True)
     # an auto port is the OS's to give again: a holder record is kept only while that port is the holder org's own proven Chrome
@@ -795,7 +799,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
     rows = list(repo.wanted())
     if getattr(cfg, "slots", 1) > 1:
         load_holders(cfg)
-    tick = _auto_tick(cfg, repo, rows, auto_launch=auto_launch, now=now, step_tabs=step_tabs, mail=auto_mail)
+    tick = _auto_tick(cfg, repo, rows, auto_launch=auto_launch, now=now, step_tabs=step_tabs, mail=auto_mail, busy_orgs=busy_orgs)
     pm = tick.pm if tick else chrome_ports.current(cfg)
     for row in rows:
         org = row["org_id"]

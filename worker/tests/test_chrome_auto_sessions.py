@@ -86,6 +86,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(cp, "refresh", functools.partial(cp.refresh.__wrapped__ if hasattr(cp.refresh, "__wrapped__") else cp.refresh,
                                                          ps=host.ps, version=host.version, started_at=lambda _p: None,
                                                          supports=True, run_dir=str(tmp_path / "run")))
+    monkeypatch.setattr(cp, "_version", host.version)  # same_browser() before a typed login asks the fake DevTools too
     cfg = Config.from_env({"EXT_CONNECT": "on", "WORKER_STATE": str(tmp_path / "state"), "CHROME_BIN": "/usr/bin/true",
                            "WORKER_ACCOUNTS": "main:9322", "WORKER_ORG_ACCOUNTS": "owner:main"})
     yield cfg, host
@@ -153,12 +154,15 @@ def test_no_relogin_while_a_script_of_the_org_runs(env, tmp_path):
 
     orig = m.refresh
     m.refresh = functools.partial(orig, cmdline=lambda _p: "python3 tools/batch/phase_a.py", alive=lambda _p: True)
+    tries = []
     try:
-        tries = []
         _sync(cfg, repo, host, lambda port: LOGGED_OUT, t=2.0, relogin=lambda o, p: tries.append(o) or "skipped")
     finally:
         m.refresh = orig
     assert tries == []
+    (run / str(pid)).unlink()  # control: with no live script the same tick does try the re-login
+    _sync(cfg, repo, host, lambda port: LOGGED_OUT, t=3.0, relogin=lambda o, p: tries.append(o) or "skipped")
+    assert tries == ["org2"]
 
 
 def test_switch_off_keeps_old_behaviour(env, monkeypatch):

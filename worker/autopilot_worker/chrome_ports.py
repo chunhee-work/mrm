@@ -282,6 +282,7 @@ class _Auto:
     scripts_mailed: bool = False
     last_busy: dict = field(default_factory=dict)  # key -> monotonic time it last had work
     closing: dict = field(default_factory=dict)  # key -> (monotonic time Browser.close was sent, main pid, SIGTERM sent)
+    stopping: dict = field(default_factory=dict)  # profile -> (pid, monotonic time SIGTERM was sent) for a Chrome stopped unproven
     scripts: frozenset = frozenset()  # keys with a live batch script, as of the last tick (verify_once types no login into them)
     proof: dict = field(default_factory=dict)  # profile -> (pid, DevToolsActivePort mtime, port, browser path) of its last proof
     unproven: dict = field(default_factory=dict)  # profile -> (pid, first time seen running without a proof)
@@ -408,28 +409,30 @@ def _alive(pid: int) -> bool:
         return True
 
 
-def send_close(port: int, _pid=None) -> None:
+def send_close(port: int, _pid=None, browser: str | None = None) -> None:
     """The tick's idle close: Browser.close is only sent (a thread of its own, never waited for), so a wedged Chrome never holds
     up the main loop; SIGTERM and SIGKILL follow on later ticks from STATE.closing."""
     import threading
 
     def safe():
         try:
-            _cdp_close(port, wait=False)
+            _cdp_close(port, wait=False, browser=browser)
         except Exception:  # noqa: BLE001
             pass
 
     threading.Thread(target=safe, name="chrome-close", daemon=True).start()
 
 
-def _cdp_close(port: int, wait: bool = True) -> None:
+def _cdp_close(port: int, wait: bool = True, browser: str | None = None) -> None:
     """Browser.close in a thread of its own: the main thread may already run Playwright's sync API (page_provider), and a second
     sync_playwright() in the same thread raises. Waits at most 15 s."""
     def run():
         from playwright.sync_api import sync_playwright
 
         with sync_playwright() as pw:
-            b = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{int(port)}", timeout=10_000)
+            # by the proven browser id when known: a Chrome that took over the port is never the one closed
+            url = f"ws://127.0.0.1:{int(port)}{browser}" if browser else f"http://127.0.0.1:{int(port)}"
+            b = pw.chromium.connect_over_cdp(url, timeout=10_000)
             try:
                 b.new_browser_cdp_session().send("Browser.close")
             except Exception:  # noqa: BLE001  (the browser goes away while answering)
@@ -487,7 +490,7 @@ def _proof(prof: str, pid: int, *, version, started_at) -> tuple[int, str] | Non
 
 def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, version=_version, started_at=_started_at,
             step_tabs: set | None = None, run_dir: str | None = None, held=lambda _org: False, mail=None, close=None,
-            cmdline=_cmdline, alive=None, supports=None, env=None, kill=os.kill) -> Tick:
+            cmdline=_cmdline, alive=None, supports=None, env=None, kill=os.kill, stepping=lambda _org: False) -> Tick:
     """One tick of auto mode (main thread, from sync_sessions). A DB error: no start, no close, no delete this tick; the map still
     shows the Chromes that are proven (that needs no DB). A process list that could not be read: the last map stays and nothing
     is started, closed or deleted (a running Chrome would look gone)."""
@@ -529,6 +532,9 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
         if prof not in mine:
             STATE.proof.pop(prof, None)
     proven = {k: p for k, p in running.items() if k in org_of and k not in STATE.closing}  # a Chrome being closed is never handed out
+    ok_scripts = scripts_support_auto() if supports is None else supports
+    if not ok_scripts:  # old batch scripts: no auto Chrome is handed out (an old mrm.py would use TC0607's session file)
+        proven = {}
     pm = make_map({**(cfg.accounts or {}), **proven}, {**static, **keys},
                   {**mac_run.ACCOUNT_OF_PORT, **{str(p): k for k, p in proven.items()}}, auto=keys.values(), on=True,
                   browsers={str(p): paths[k] for k, p in proven.items()})
@@ -539,11 +545,6 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
     if work is None:
         return Tick(pm, {o: STATE.status.get(o, ("waiting_chrome", "chrome_not_known")) for o in orgs if keys[o] not in proven},
                     script_orgs)
-    ok_scripts = scripts_support_auto() if supports is None else supports
-    if not ok_scripts and proven:  # old batch scripts: no auto Chrome is handed out (an old mrm.py would use TC0607's session file)
-        proven = {}
-        pm = make_map({**(cfg.accounts or {})}, {**static, **keys}, dict(mac_run.ACCOUNT_OF_PORT), auto=keys.values(), on=True)
-        publish(pm)
     if not ok_scripts and not STATE.warned:
         STATE.warned = True
         _note("auto Chrome off: the batch scripts in use do not support auto accounts (tools/batch/mrm.py has no AUTO_ACCOUNTS = 1)")
@@ -554,7 +555,7 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
         at = STATE.launched_at.get(key)
         if at is None:
             continue
-        if key in proven:
+        if key in running:
             STATE.launched_at.pop(key, None)
             STATE.fails.pop(key, None)
             STATE.retry_at.pop(key, None)
@@ -567,6 +568,7 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
         pid = mine.get(profile_for(st, key))
         if pid and key not in scripts:  # it runs but never answered: stopped, so it does not hold a slot for ever
             _signal(kill, pid, signal.SIGTERM)
+            STATE.stopping[profile_for(st, key)] = (pid, t)
             STATE.unproven.pop(profile_for(st, key), None)
     # 1b. an auto Chrome that runs but does not prove itself (started by an earlier worker, wedged, or under another state folder,
     # which this worker never hands out): stopped after the same time, so it never holds a slot for ever. The host lock means no
@@ -576,6 +578,13 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
         if prof in mine and (key in running or key in STATE.launched_at):
             STATE.unproven.pop(prof, None)
             continue
+        stop = STATE.stopping.get(prof)
+        if stop and stop[0] == pid:  # SIGTERM sent: a wedged Chrome may ignore it, so SIGKILL follows (never under a live script)
+            if t - stop[1] >= KILL_AFTER and key not in scripts:
+                _note(f"chrome {key} did not stop: killed")
+                _signal(kill, pid, signal.SIGKILL)
+                STATE.stopping.pop(prof, None)
+            continue
         first = STATE.unproven.get(prof)
         if not first or first[0] != pid:
             STATE.unproven[prof] = (pid, t)
@@ -583,21 +592,27 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
         if t - first[1] >= LAUNCH_LIMIT and key not in scripts:
             _note(f"chrome {key} runs but does not answer{'' if prof in mine else ' (another state folder)'}: stopped")
             _signal(kill, pid, signal.SIGTERM)
+            STATE.stopping[prof] = (pid, t)
             STATE.unproven.pop(prof, None)
+            if prof in mine and key in org_of:  # counted as a failed start of its org: backoff, and the mail after 3
+                _failed_start(org_of[key], key, t, mail)
     for prof in list(STATE.unproven):
         if prof not in procs:
             STATE.unproven.pop(prof, None)
+    for prof, (pid, _t0) in list(STATE.stopping.items()):
+        if procs.get(prof) != pid:
+            STATE.stopping.pop(prof, None)
     # 2. idle close, over EVERY auto Chrome of this folder (an org that stopped or left the list too): no work, no live script, no
-    # step tab, no re-login hold or cooldown, for the idle time. While another org waits for a free Chrome the idle time is WAIT_IDLE
-    # (a hold still keeps the Chrome: closing it then could push that org to relogin_capped)
-    someone_waits = bool(STATE.wait_since)
+    # step tab, no re-login hold, for the idle time. While another org that is not held waits for a free Chrome the idle time is
+    # WAIT_IDLE, and a held org's queued work and hold no longer keep its Chrome (a running step of it still does)
+    someone_waits = any(not held(o) for o in STATE.wait_since)  # a held org waiting for a slot shortens nobody's idle time
     limit = WAIT_IDLE if someone_waits else idle_seconds(env)
     tabs = set(step_tabs or ())
     for key, port in running.items():
         org = org_of.get(key)
         stuck = org is not None and held(org)  # a re-login hold (cap, failures, kick wait): none of its jobs can run now
-        if someone_waits and stuck:  # its slot goes to an org that can work; closing types no login (the hold types none either)
-            busy = key in scripts or _tabs_busy(port, tabs)
+        if someone_waits and stuck:  # its slot goes to an org that can work: its queued jobs cannot be claimed during the hold
+            busy = key in scripts or _tabs_busy(port, tabs) or stepping(org)  # a step that runs (e.g. its planner) keeps it
         else:
             busy = (org is not None and org in work) or key in scripts or _tabs_busy(port, tabs) or stuck
         if busy or key not in STATE.last_busy:
@@ -608,7 +623,7 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
             STATE.closing[key] = (t, pid, False)
             _note(f"chrome {key} idle for {int(limit // 60) or 1} min: closed")
             try:
-                (close or send_close)(port, pid)
+                (close or (lambda p, i, b=paths.get(key): send_close(p, i, b)))(port, pid)
             except Exception:  # noqa: BLE001
                 pass
     for key, (t0, pid, termed) in list(STATE.closing.items()):
