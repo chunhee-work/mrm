@@ -418,3 +418,7 @@ Reviewers: egm-design (clean, no findings), egm-codebase-details (not clean). Ro
 |---|---|---|---|
 | codebase-36-1 | 🔴 | Step 8 said a press in only one log passes because the other script's press path is "covered by the fake-page tests"; waitready.test.mjs covers only the shared helpers | PROPOSE FIX, applied: pass needs a press in each log; a press in only one log is inconclusive; after 2 such runs the owner decides whether the untested path is an accepted risk |
 | codebase-36-2 | 🟡 | Steps 8 and 11 checked "CP, CL, CLR, CM in the plan" and "every plan CP part": final_plan uses N/R, and apply_plan changes the plan (pair rule, side guard, labour table) | PROPOSE FIX, applied: read kinds and CP parts from `~/mrm-bot/s2/apply_<P>.json` (written after those changes, as mac_run already does for CP); mapping `CP`→CP, `N`→CL, `R`→CLR, `CM`→CM against sel_<P>_mine.json; a side-guard-removed part is not expected |
+
+## Round 37
+
+Reviewers: egm-design (clean, no findings), egm-codebase-details (clean, no findings). Round clean (1st in a row after round 36's fixes).
