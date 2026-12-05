@@ -20,6 +20,7 @@ const BELT_Y = 0.8;
 const QUEUE_GAP = 1.02;
 const MAX_ON_BELT = 4; // cars drawn at one station (its name tag carries the real count)
 const MAX_IN_DOCK = 6; // parking bays on the dock
+const APPLE_PATH = "M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701";
 /** The stations the Mac mini runs (it drives Merimen for them). */
 const WORKER_RUNS: StationId[] = ["create", "parts", "check"];
 /** Paint for the cars. No red and no amber: those two colours mean stuck and waiting on this floor. */
@@ -231,6 +232,21 @@ export class FlowScene {
     if (kit.clips.length) { mixer = new THREE.AnimationMixer(kit.scene); for (const clip of kit.clips) mixer.clipAction(clip).play(); mixer.timeScale = 0; }
     const ledMesh = named(kit.scene, "WorkerLed") as THREE.Mesh | null, led = ledMesh ? (ledMesh.material as THREE.MeshStandardMaterial).clone() : null;
     if (ledMesh && led) ledMesh.material = led;
+    // owner 2026-12-05: the Apple mark on the lid, as on the real machine (drawn here, no image file)
+    const body = named(kit.scene, "MacBody") as THREE.Mesh | null;
+    if (body?.parent && typeof document !== "undefined") {
+      const cvs = document.createElement("canvas"); cvs.width = cvs.height = 256;
+      const g = cvs.getContext("2d");
+      if (g) {
+        g.fillStyle = "#1d1d1f"; g.translate(28, 28); g.scale(200 / 24, 200 / 24); g.fill(new Path2D(APPLE_PATH));
+        const tex = new THREE.CanvasTexture(cvs); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+        const mark = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+        body.geometry.computeBoundingBox();
+        mark.rotation.x = -Math.PI / 2; mark.position.set(body.position.x, body.position.y + (body.geometry.boundingBox?.max.y ?? 0.15) + 0.004, body.position.z); mark.renderOrder = 2;
+        body.parent.add(mark);
+        const ring = named(kit.scene, "MacTopRing"); if (ring) ring.visible = false;
+      }
+    }
     const cv = named(kit.scene, "CvWorker") as THREE.Mesh | null, tag = named(kit.scene, "Tag");
     this.worker = { group, mixer, speed: 0, led, view: cv ? this.mount(cv, "CvWorker") : null, top: tag ? tag.position.clone() : new THREE.Vector3(0, 1.6, 0), now: { id: null, online: true, seenAgoSec: 0, busy: 0, slots: null, cpu: null, gpu: null, memUsedGb: null, memTotalGb: null, chip: null, cores: null }, doing: null, wires: [] };
     for (const to of WORKER_RUNS) {
