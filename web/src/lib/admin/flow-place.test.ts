@@ -74,10 +74,10 @@ test("the demo only uses real stations and keeps one case stuck", () => {
 
 test("the Mac mini's numbers: read when fresh, blank when stale or wrong", async () => {
   const { hostOf, HOST_FRESH_SEC } = await import("./flow-place");
-  const now = 1_800_000_000, raw = { at: now - 10, cpu: 23.5, gpu: 9, mem_used_gb: 10.2, mem_total_gb: 24, cores: 10, chip: " Apple M4 ", slots: 6 };
-  assert.deepEqual(hostOf(raw, now), { slots: 6, cpu: 23.5, gpu: 9, memUsedGb: 10.2, memTotalGb: 24, chip: "Apple M4", cores: 10 });
+  const now = 1_800_000_000, raw = { at: now - 10, cpu: 23.5, gpu: 9, mem_used_gb: 10.2, mem_total_gb: 24, disk_used_gb: 148.3, disk_total_gb: 228.3, cores: 10, chip: " Apple M4 ", slots: 6 };
+  assert.deepEqual(hostOf(raw, now), { slots: 6, cpu: 23.5, gpu: 9, memUsedGb: 10.2, memTotalGb: 24, diskUsedGb: 148.3, diskTotalGb: 228.3, chip: "Apple M4", cores: 10 });
   // a dial that stopped moving is not shown; what the machine is (chip, cores, slots) still is
-  assert.deepEqual(hostOf({ ...raw, at: now - HOST_FRESH_SEC - 1 }, now), { slots: 6, cpu: null, gpu: null, memUsedGb: null, memTotalGb: null, chip: "Apple M4", cores: 10 });
+  assert.deepEqual(hostOf({ ...raw, at: now - HOST_FRESH_SEC - 1 }, now), { slots: 6, cpu: null, gpu: null, memUsedGb: null, memTotalGb: null, diskUsedGb: null, diskTotalGb: null, chip: "Apple M4", cores: 10 });
   // no GPU reading (Linux), nonsense values, nothing at all
   assert.equal(hostOf({ ...raw, gpu: null }, now).gpu, null);
   assert.equal(hostOf({ ...raw, cpu: 400 }, now).cpu, null);

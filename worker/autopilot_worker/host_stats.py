@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -80,6 +81,16 @@ def parse_meminfo(out: str) -> tuple[float | None, float | None]:
     return round(t - int(free.group(1)) / 2**20, 1), round(t, 1)
 
 
+def disk_gb(path: str | None = None, usage=shutil.disk_usage) -> tuple[float | None, float | None]:
+    """Storage of the disk the worker lives on -> (used GB, total GB). Used = total - free: on macOS the home folder's volume
+    shares one pool with the system volume, so "used" of that volume alone would leave the system out."""
+    try:
+        u = usage(path or os.path.expanduser("~"))
+        return round((u.total - u.free) / 2**30, 1), round(u.total / 2**30, 1)
+    except Exception:
+        return None, None
+
+
 def _host() -> dict:
     """Chip name and memory size: asked once."""
     if not _static:
@@ -100,7 +111,9 @@ def sample(slots: int) -> dict:
     host = _host()
     cores = host["cores"]
     stats = {"at": int(time.time()), "cpu": None, "gpu": None,
-             "mem_used_gb": None, "mem_total_gb": host["mem_total_gb"], "cores": cores, "chip": host["chip"], "slots": int(slots)}
+             "mem_used_gb": None, "mem_total_gb": host["mem_total_gb"], "cores": cores, "chip": host["chip"], "slots": int(slots),
+             "disk_used_gb": None, "disk_total_gb": None}
+    stats["disk_used_gb"], stats["disk_total_gb"] = disk_gb()
     if sys.platform == "darwin":
         stats["cpu"] = parse_ps_cpu(_run(["ps", "-A", "-o", "%cpu="]), cores)
         stats["gpu"] = parse_ioreg_gpu(_run(["ioreg", "-r", "-d", "1", "-w", "0", "-c", "IOAccelerator"]))

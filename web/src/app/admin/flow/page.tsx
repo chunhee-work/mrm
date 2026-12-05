@@ -11,7 +11,7 @@ export default async function Flow({ searchParams }: { searchParams: Sp }) {
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
   const data = await flowNow(scope);
   return (
-    <Shell current="flow" scope={scope} title="Workflow">
+    <Shell current="flow" scope={scope} title={<span className="flex flex-wrap items-center gap-x-3 gap-y-1">Workflow<span id="flow-status" className="flex font-sans tracking-normal" /></span>}>
       <FlowView initial={data} internal={scope.includeInternal} demoFirst={one(sp.demo) === "1"} still={one(sp.still) === "1"} />
     </Shell>
   );

@@ -10,7 +10,7 @@ import { STATIONS, STATION_LABEL, countStations, lightOf, type FlowCase, type Fl
 import { SCREEN_KINDS, SCREEN_SIZE, drawScreen, type ScreenInfo, type ScreenKind } from "./screens";
 
 /** Where a station's name tag goes on the canvas. side: the tag sits to the right of the machine (tall screens), not above it. */
-export type Anchor = { id: StationId | "worker"; x: number; y: number; side: boolean; left: boolean; off: boolean };
+export type Anchor = { id: StationId | "worker"; x: number; y: number; side: boolean; left: boolean; below?: boolean; off: boolean };
 type Light = ReturnType<typeof lightOf>;
 
 const COL = { run: 0x12a150, wait: 0xf59e0b, stop: 0xe5352b, idle: 0x9aa4b2, done: 0x12a150 } as const;
@@ -232,23 +232,41 @@ export class FlowScene {
     if (kit.clips.length) { mixer = new THREE.AnimationMixer(kit.scene); for (const clip of kit.clips) mixer.clipAction(clip).play(); mixer.timeScale = 0; }
     const ledMesh = named(kit.scene, "WorkerLed") as THREE.Mesh | null, led = ledMesh ? (ledMesh.material as THREE.MeshStandardMaterial).clone() : null;
     if (ledMesh && led) ledMesh.material = led;
-    // owner 2026-12-05: the Apple mark on the lid, as on the real machine (drawn here, no image file)
+    // owner 2026-12-06: the Mac mini looks like the real machine: a square body with wide round corners, 0.4 as tall as it is wide, a crisp top
+    // edge, a round foot, two upright USB-C ports and a headphone jack in front, the Apple mark on the lid. Shaped here from the model's own body
+    // (same place, same metal); docs/factory-kit/build_kit_v4.py builds the same shape in Blender for the next export of worker.glb.
     const body = named(kit.scene, "MacBody") as THREE.Mesh | null;
     if (body?.parent && typeof document !== "undefined") {
+      const mac = body.parent, W = 1.12, H = 0.45, R = 0.25, Z0 = 0.04, B = 0.014, F = W / 2 + 0.001, yp = Z0 + H * 0.46;
+      for (const o of [...mac.children]) if (/^Mac(Foot|TopRing|Usb|Jack|Vent|Port)/.test(o.name)) o.visible = false;
+      const h = W / 2 - B, r = R - B, sh = new THREE.Shape();
+      sh.moveTo(-h + r, -h); sh.lineTo(h - r, -h); sh.absarc(h - r, -h + r, r, -Math.PI / 2, 0, false); sh.lineTo(h, h - r); sh.absarc(h - r, h - r, r, 0, Math.PI / 2, false);
+      sh.lineTo(-h + r, h); sh.absarc(-h + r, h - r, r, Math.PI / 2, Math.PI, false); sh.lineTo(-h, -h + r); sh.absarc(-h + r, -h + r, r, Math.PI, Math.PI * 1.5, false);
+      const geo = new THREE.ExtrudeGeometry(sh, { depth: H - 2 * B, bevelEnabled: true, bevelThickness: B, bevelSize: B, bevelSegments: 3, curveSegments: 14 });
+      geo.rotateX(-Math.PI / 2); geo.translate(0, Z0 + B, 0);
+      body.geometry.dispose(); body.geometry = geo; body.position.set(0, 0, 0);
+      body.material = new THREE.MeshStandardMaterial({ color: 0xe9eaed, roughness: 0.34, metalness: 0.55 }); // matte silver, as in the photo
+      const dark = new THREE.MeshStandardMaterial({ color: 0x24262b, roughness: 0.55, metalness: 0.2 });
+      const add = (g: THREE.BufferGeometry, x: number, y: number, z: number) => { const m = new THREE.Mesh(g, dark); m.position.set(x, y, z); mac.add(m); return m; };
+      add(new THREE.CylinderGeometry(0.4, 0.4, Z0, 48), 0, Z0 / 2, 0);
+      const pill = () => { const g = new THREE.CapsuleGeometry(0.015, 0.045, 4, 10); g.scale(1, 1, 0.3); return g; };
+      for (const x of [-0.3, -0.19]) add(pill(), x, yp, F);
+      const jack = new THREE.CylinderGeometry(0.02, 0.02, 0.01, 16); jack.rotateX(Math.PI / 2); add(jack, 0.19, yp, F);
+      for (const x of [-0.27, -0.17, -0.07, 0.03]) add(pill(), x, Z0 + H * 0.55, -F);
+      add(new THREE.BoxGeometry(0.09, 0.035, 0.01), 0.17, Z0 + H * 0.55, -F);
+      if (ledMesh) ledMesh.position.set(0.3, yp, F);
       const cvs = document.createElement("canvas"); cvs.width = cvs.height = 256;
       const g = cvs.getContext("2d");
       if (g) {
-        g.fillStyle = "#1d1d1f"; g.translate(28, 28); g.scale(200 / 24, 200 / 24); g.fill(new Path2D(APPLE_PATH));
+        g.fillStyle = "#3a3d43"; g.translate(28, 28); g.scale(200 / 24, 200 / 24); g.fill(new Path2D(APPLE_PATH));
         const tex = new THREE.CanvasTexture(cvs); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-        const mark = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
-        body.geometry.computeBoundingBox();
-        mark.rotation.x = -Math.PI / 2; mark.position.set(body.position.x, body.position.y + (body.geometry.boundingBox?.max.y ?? 0.15) + 0.004, body.position.z); mark.renderOrder = 2;
-        body.parent.add(mark);
-        const ring = named(kit.scene, "MacTopRing"); if (ring) ring.visible = false;
+        const mark = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.36), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+        mark.rotation.x = -Math.PI / 2; mark.position.set(0, Z0 + H + 0.004, 0); mark.renderOrder = 2;
+        mac.add(mark);
       }
     }
     const cv = named(kit.scene, "CvWorker") as THREE.Mesh | null, tag = named(kit.scene, "Tag");
-    this.worker = { group, mixer, speed: 0, led, view: cv ? this.mount(cv, "CvWorker") : null, top: tag ? tag.position.clone() : new THREE.Vector3(0, 1.6, 0), now: { id: null, online: true, seenAgoSec: 0, busy: 0, slots: null, cpu: null, gpu: null, memUsedGb: null, memTotalGb: null, chip: null, cores: null }, doing: null, wires: [] };
+    this.worker = { group, mixer, speed: 0, led, view: cv ? this.mount(cv, "CvWorker") : null, top: tag ? tag.position.clone() : new THREE.Vector3(0, 1.6, 0), now: { id: null, online: true, seenAgoSec: 0, busy: 0, slots: null, cpu: null, gpu: null, memUsedGb: null, memTotalGb: null, diskUsedGb: null, diskTotalGb: null, chip: null, cores: null }, doing: null, wires: [] };
     for (const to of WORKER_RUNS) {
       const mat = new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.6, emissive: 0x2f8fff, emissiveIntensity: 0 });
       const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat); mesh.receiveShadow = true; this.scene.add(mesh);
@@ -398,13 +416,40 @@ export class FlowScene {
       const e = f.k * f.k * (3 - 2 * f.k), zoom = Math.min(half, aspect > 1 ? 2.5 : 2.9 / aspect);
       cx += (v.x - cx) * e; cy += (v.y - cy) * e; half += (zoom - half) * e;
     }
+    // the viewer's own zoom and move (wheel, drag, the + and - buttons) come on top
+    half /= this.user.zoom; cx += this.user.x; cy += this.user.y;
     this.cam.left = cx - half * aspect; this.cam.right = cx + half * aspect; this.cam.top = cy + half; this.cam.bottom = cy - half;
     this.cam.updateProjectionMatrix();
   }
+  private user = { x: 0, y: 0, zoom: 1 };
+  private get aspect() { return this.canvas.clientWidth / Math.max(1, this.canvas.clientHeight); }
+  private moved() { const lim = this.view.half; this.user.x = Math.max(-lim * this.aspect, Math.min(lim * this.aspect, this.user.x)); this.user.y = Math.max(-lim, Math.min(lim, this.user.y)); this.applyView(this.aspect); this.drawn = -1; if (this.still && this.ready) this.frame(0, true); }
+  /** How far the viewer has zoomed in (1 = the whole line). */
+  get zoom() { return this.user.zoom; }
+  /** Has the viewer zoomed or dragged the picture away from the whole line? (Reset is offered then.) */
+  get changed() { return this.user.zoom > 1.001 || Math.abs(this.user.x) > 1e-3 || Math.abs(this.user.y) > 1e-3; }
+  /** Zoom by a factor, keeping the point under the pointer (canvas pixels; default: the middle) where it is. */
+  zoomBy(factor: number, px?: number, py?: number) {
+    const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return;
+    const next = Math.max(1, Math.min(8, this.user.zoom * factor)), f = next / this.user.zoom; if (f === 1) return;
+    const cx = (this.cam.left + this.cam.right) / 2, cy = (this.cam.top + this.cam.bottom) / 2;
+    const vx = this.cam.left + ((px ?? w / 2) / w) * (this.cam.right - this.cam.left), vy = this.cam.top - ((py ?? h / 2) / h) * (this.cam.top - this.cam.bottom);
+    this.user.zoom = next; this.user.x += (vx - cx) * (1 - 1 / f); this.user.y += (vy - cy) * (1 - 1 / f);
+    if (next === 1) { this.user.x = 0; this.user.y = 0; }
+    this.moved();
+  }
+  /** Move the picture by a drag of this many canvas pixels. */
+  panBy(dx: number, dy: number) {
+    const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return;
+    this.user.x -= dx * (this.cam.right - this.cam.left) / w; this.user.y += dy * (this.cam.top - this.cam.bottom) / h; this.moved();
+  }
+  /** Back to the whole line. */
+  resetView() { this.user = { x: 0, y: 0, zoom: 1 }; this.moved(); }
   /** Zoom in on one station (null: back to the whole line). */
   setFocus(id: StationId | "worker" | null) { // (still: only once the models are in; before that there is nothing to aim at)
     // from one target straight to another: start the move again, or the camera would stay on the first one
     if (id && this.focus.id && id !== this.focus.id) this.focus.k = Math.min(this.focus.k, 0.5);
+    if (id) this.user = { x: 0, y: 0, zoom: 1 }; // a picked step is framed by the page itself
     if (id) this.focus.id = id; this.focusWant = id ? 1 : 0; if (this.still && this.ready) { this.focus.k = this.focusWant; if (!id) this.focus.id = null; this.applyView(this.canvas.clientWidth / Math.max(1, this.canvas.clientHeight)); this.frame(0, true); } }
   private focusWant = 0;
 
@@ -467,7 +512,12 @@ export class FlowScene {
     if (this.onFrame) {
       const w = this.canvas.clientWidth, h = this.canvas.clientHeight, v = new THREE.Vector3(), side = this.sideTags && this.focus.k < 0.5, zoomed = this.focus.k > 0.5, left = !this.portrait && this.focus.k < 0.5; // the line climbs to the right, so a tag leans left, over empty floor
       const wk = this.worker, extra: Anchor[] = [];
-      if (wk) { v.copy(wk.top); wk.group.localToWorld(v).project(this.cam); extra.push({ id: "worker", x: (v.x * 0.5 + 0.5) * w, y: (-v.y * 0.5 + 0.5) * h, side: false, left: !this.portrait, off: Math.abs(v.x) > 0.96 || Math.abs(v.y) > 1 || (zoomed && (Math.abs(v.x) > 0.8 || v.y > 0.84)) }); }
+      if (wk) {
+        // the Mac mini's tag hangs below it, to the right, so it never covers the machine or the line behind it
+        v.copy(wk.top); wk.group.localToWorld(v).project(this.cam); const ty = (-v.y * 0.5 + 0.5) * h;
+        v.set(wk.top.x, 0.3, wk.top.z); wk.group.localToWorld(v).project(this.cam); const u = Math.abs((-v.y * 0.5 + 0.5) * h - ty);
+        extra.push({ id: "worker", x: (v.x * 0.5 + 0.5) * w + (this.portrait ? 0 : u * 0.75), y: (-v.y * 0.5 + 0.5) * h + u * (this.portrait ? 0.8 : 0.55), side: this.portrait, left: false, below: true, off: Math.abs(v.x) > 0.96 || Math.abs(v.y) > 1 || (zoomed && (Math.abs(v.x) > 0.8 || v.y > 0.84)) });
+      }
       this.onFrame(this.stations.map((st): Anchor => {
         if (side) v.set(0, st.id === "ready" ? 0.6 : 1.5, st.id === "ready" ? 1.5 : 1.75); else v.copy(st.top);
         st.group.localToWorld(v).project(this.cam);
