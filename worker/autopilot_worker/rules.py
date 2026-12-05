@@ -6,8 +6,8 @@ RULES_DIR = a read-only clone of the owner's rules repo (CLAUDE.md, playbook/, m
 (the .mjs scripts run from ~/mrm-bot), and the commit the job ran on goes on the case timeline.
 RULES_DIR unset = this repo (the website repo's own copy of the scripts), as before: nothing changes until the host has the clone.
 A pull that fails (network) keeps the checkout as it is and says so on the timeline (and the owner is mailed after 3 in a row);
-a RULES_DIR that is not a git checkout, a checkout with local changes, or a sync.sh that fails or skips a script, stops the job. refresh() runs inside the host's one script-run lock, so one job never mixes
-two commits."""
+a RULES_DIR that is not a git checkout, a checkout with local changes, or a sync.sh that fails or skips a script, stops the job. refresh() runs with the host's script-run lock held EXCLUSIVELY (mac_phase._HostLock: other cases'
+scripts hold it shared), so one job never mixes two commits."""
 
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ def _tail(r) -> str:
 
 def refresh(*, env=None, runner=subprocess.run) -> str:
     """Bring the rules checkout up to date before a job. -> one timeline line naming the commit. Raises RulesMissing.
-    The caller holds the host's one script-run lock (mac_phase._HostLock), so no script runs while the checkout changes and a job
+    The caller holds the host's script-run lock exclusively (mac_phase._HostLock), so no script runs while the checkout changes and a job
     never mixes two commits."""
     e = env if env is not None else os.environ
     d = root(e)

@@ -49,7 +49,10 @@ def sync_session():
     old = dict(kv.split("=", 1) for kv in cur.split("&") if "=" in kv)
     q = newest_session(tabs)
     if q and (q["CFID"], q["CFTOKEN"]) != (old.get("CFID"), old.get("CFTOKEN")):
-        open(f, "w").write("&".join(f"{k}={q[k]}" for k in ("CFID", "CFTOKEN", "USID", "RID") if k in q))
+        # 2026-12-02: swapped in whole (several cases' scripts sync at once after a re-login: a node script must never read half a file)
+        tmp = f"{f}.{os.getpid()}.tmp"
+        open(tmp, "w").write("&".join(f"{k}={q[k]}" for k in ("CFID", "CFTOKEN", "USID", "RID") if k in q))
+        os.replace(tmp, f)
 
 
 def _logon_key(q):
@@ -160,6 +163,12 @@ if __name__ == "__main__":
 _RUN = os.path.join(H, "state", "run")
 os.makedirs(_RUN, exist_ok=True)
 open(os.path.join(_RUN, str(os.getpid())), "w").close()
+# 2026-12-02 (the website worker starts several cases' scripts at once): the pid files above are checked BEFORE closetabs.mjs runs,
+# so a run that starts while it runs lost its tabs. Every run also holds state/run.lock SHARED for its whole life (the kernel lets
+# it go when the process ends); closetabs runs only with it held EXCLUSIVELY, and a run starting meanwhile waits those few seconds.
+import fcntl as _fcntl
+_RUNLOCK = open(os.path.join(H, "state", "run.lock"), "a")
+_fcntl.flock(_RUNLOCK, _fcntl.LOCK_SH)
 
 
 def close_tabs_if_alone():
@@ -176,4 +185,11 @@ def close_tabs_if_alone():
     except OSError: pass
     if others:
         print("closetabs skipped: other runs still working:", ",".join(others)); return
-    safe("closetabs.mjs")
+    try:
+        _fcntl.flock(_RUNLOCK, _fcntl.LOCK_EX | _fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("closetabs skipped: another run just started"); return
+    try:
+        safe("closetabs.mjs")
+    finally:
+        _fcntl.flock(_RUNLOCK, _fcntl.LOCK_UN)

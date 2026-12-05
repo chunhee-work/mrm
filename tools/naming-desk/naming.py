@@ -121,7 +121,7 @@ def final(out, db, plates):
 
 def plan(out, root, plates):
     pf = os.environ.get("PHOTOPLAN") or os.path.expanduser("~/mrm-bot/photoplan.json")
-    pp = json.load(open(pf, encoding="utf-8")) if os.path.exists(pf) else {}
+    pp = {}
     for p in plates_in(out, plates):
         fp = os.path.join(out, "final_%s.json" % p)
         if not os.path.exists(fp):
@@ -132,7 +132,31 @@ def plan(out, root, plates):
             sys.exit("%s: original photos not found under %s/%s: %s" % (p, root, p, missing[:5]))
         pp[p] = [[os.path.join(root, p, r["src"]), ftype(r["name"]), r["name"]] for r in rs]
         print(p, len(rs), "photos ->", pf)
-    json.dump(pp, open(pf, "w", encoding="utf-8"), ensure_ascii=False)
+    merge_json(pf, pp)
+
+
+def merge_json(pf, new):
+    """2026-12-02 (the website worker runs several cases' scripts at once): photoplan.json holds every case of the host. Read, add
+    this run's plates and write under a file lock, and swap the file in whole, so two runs never drop each other's plate and a
+    reader (uploadphotos.mjs, chkorder.mjs) never meets half a file."""
+    import fcntl
+    import tempfile
+    with open(pf + ".lock", "a") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        pp = json.load(open(pf, encoding="utf-8")) if os.path.exists(pf) else {}
+        pp.update(new)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(pf)), prefix=".photoplan.")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(pp, f, ensure_ascii=False)
+            os.chmod(tmp, 0o644)
+            os.replace(tmp, pf)
+        except BaseException:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            raise
 
 
 if __name__ == "__main__":
