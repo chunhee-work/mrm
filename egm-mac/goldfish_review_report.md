@@ -243,10 +243,10 @@ Reviewers: egm-design (no Blocker / Major; one conditional) and egm-codebase-det
 
 ## Round 17
 
-Reviewers: egm-design (1 Major) and egm-codebase-details (clean, 2 Nits). Not clean.
+Reviewers: egm-design (1 Major, contested with evidence: the learning rows are written by the website) and egm-codebase-details (clean, 2 Nits). Clean (first clean round).
 
 | Finding | Severity | Decision | What changed |
 |---|---|---|---|
-| Mac path does not write the photo model's learning rows, total, Phase B minutes, logs | Major → Nit after check | FIX (doc) | Checked: the website writes `photo_learning` itself on 完成 (`recordLearning`), so learning keeps flowing; Flow 3 now lists what this path writes and what it does not (next-plan items) |
+| Mac path does not write the photo model's learning rows, total, Phase B minutes, logs | Major | CONTEST (learning) + FIX (doc, rest as Nit) | Checked: the website writes `photo_learning` itself on 完成 (`recordLearning`), so learning keeps flowing; Flow 3 now lists what this path writes and what it does not (next-plan items) |
 | `DONE_PRESSED_AT` compares two clocks | Nit | FIX (doc) | Mac mini clock must stay synced |
 | Traceback frames on the timeline; plate hold wording; `MGR`/`ADJ` pass-through | Nit | FIX (doc) | |
