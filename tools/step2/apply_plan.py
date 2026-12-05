@@ -4,6 +4,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 from mrm import safe, wait_login, close_tabs_if_alone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import side_guard
+import manual_prices
+import hinge_cmt
 B=os.environ.get("BATCH_DIR", os.path.dirname(os.path.abspath(__file__))); H=os.path.expanduser('~/mrm-bot')
 ids={l.split()[0]:l.split()[1:] for l in open(B+'/ids.txt') if l.strip()}
 # write every case of this batch into extmap ONCE, merged with the file (batch 7: two apply runs each wrote their own copy
@@ -48,6 +50,13 @@ def pair_rule(p,P):
                 if not any(x in got for x in grp):
                     x=next((x for x in grp if x in cat),None)
                     if x: P['CP'].append(cat[x]); got.add(x); print(p,'pair rule: added',x)
+def _rows(c,e):
+    """rows.mjs, parsed (its output is not always plain JSON: finish.py rows()); [] when it gives nothing after 3 tries."""
+    for _ in range(3):
+        o=(run('rows.mjs',c,e,'session_base.txt') or '').strip()
+        try: return json.loads(o[o.index('['):])
+        except ValueError: __import__('time').sleep(3)
+    print('rows.mjs gave no rows for',c,flush=True); return []
 def one(p):
     c,e=ids[p]
     P=json.load(open(f'{H}/s2/final_plan_{p}.json'))
@@ -73,6 +82,16 @@ def one(p):
     o=run('tickall.mjs',c,e,'session_base.txt',f'{H}/s2/apply_{p}.json',log=f'{H}/s2/apply_{p}.log'); print(p,'tick',[l for l in o.splitlines() if 'ticked' in l][:1])
     open(f'{H}/state/sel_{p}_mine.json','w').write(run('selstate.mjs',c,e,'session_base.txt'))
     run('gonext.mjs',c,e,'session_base.txt')
+    if P.get('manual') and manual_prices.on():
+        # plan #246 A: every manual price is set by code (playbook 08 order), never the agent's; the catalogue rows Merimen priced are
+        # on the details page now (copy rows take their twin's price). Stops are printed as "PRICE STOP <plate> ..." and the case goes on.
+        try: model=json.load(open(B+'/meta.json')).get(p,'')
+        except (OSError,ValueError): model=''
+        pn=side_guard.names_for(B,p,H)
+        known=None if pn is None else {manual_prices.base(n).lower() for n in pn}|{manual_prices.base(side_guard.label(l)).lower() for _,l,_ in (C.get('cat') or [])}
+        R0=_rows(c,e)   # no page rows = no copy-row prices: a reference price would differ from a run that read them -> recorded stop
+        manual_prices.apply(P,plate=p,batch=B,case_id=c,model=model,rows=R0,photo_names=known,
+                            stop_all=None if R0 else "the estimate rows could not be read, so no price was set")
     for m in P.get('manual',[]):   # user 2026-11-04: Suspension Crossmember Front / Rear ALWAYS in group 130 Undercarriage
         if re.search(r'suspension crossmember|crossmember.*suspension',m[1],re.I) and m[0]!='130': print(p,'group',m[0],'-> 130 for',m[1]); m[0]='130'
     if P.get('manual'):
@@ -90,12 +109,17 @@ def one(p):
         # 2026-11-11 TBH3142: a manual COPY row has the same display name as its catalogue row (Bumper Clips, Door Striker…);
         # a plain name key gave BOTH rows the same comment -> use setcmt's 'Name#n' keys (#1 = catalogue row, #2 = the later manual copy).
         C=dict(P['cmt'])
+        if hinge_cmt.rule_on():   # plan #246 E: door hinge comments come from code (finish.py), never from the agent
+            for k in [k for k in C if hinge_cmt.HINGE.search(k)]: print(p,'hinge comment left to the code rule:',k,'=',C.pop(k))
         for m in P.get('manual',[]):
             if len(m)>4 and m[4] and m[1] in C and C[m[1]]!=m[4]: C[m[1]+'#1']=C.pop(m[1]); C[m[1]+'#2']=m[4]
         json.dump(C,open(f'{H}/s2/cmt_{p}.json','w')); o=run('setcmt.mjs',c,e,'session_base.txt',f'{H}/s2/cmt_{p}.json'); print('  cmt',[l[:200] for l in o.splitlines() if 'VERIFY' in l][:1])
+        for k in re.findall(r'^NOT SET (.+)$',o,re.M): print(p,'comment NOT SET',k,flush=True)   # a key that matched no row is never silent
     o=run('fillempty.mjs',c,e,'session_base.txt')
     if os.environ.get('MRM_WORKER')=='1': print('  fillempty',[l.strip()[:80] for l in o.splitlines() if 'empty left' in l][-1:])   # 2026-11-29 website worker: the PDC state after the last fill
-    open(f'{H}/state/rows_{p}_now.json','w').write(run('rows.mjs',c,e,'session_base.txt'))
+    R=_rows(c,e)
+    open(f'{H}/state/rows_{p}_now.json','w').write(json.dumps(R))
+    if P.get('manual') and manual_prices.on() and R: manual_prices.missing_after_apply(P,R,plate=p)
 
 # several cases at once (one tab each). PAR=5 by default; lower it if Merimen gets unstable.
 from concurrent.futures import ThreadPoolExecutor
@@ -105,4 +129,4 @@ with ThreadPoolExecutor(int(os.environ.get('PAR', '5'))) as ex:
 close_tabs_if_alone()
 # auto-fix + checks + sheet rows (tools/step2/finish.py); FINISH=0 to skip
 if os.environ.get('FINISH','1')=='1':
-    subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)),'finish.py')]+sys.argv[1:])
+    subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)),'finish.py')]+sys.argv[1:],env={**os.environ,'FINISH_FROM_APPLY':'1'})

@@ -120,6 +120,32 @@ def desk_of(batch, plate):
     return [{"src_name": str(n), "model_name": by_n[n].get("name") or "", "final_name": edits.get(n)} for n in order if n in by_n]
 
 
+def price_shadow(plan, key, model, names, cat):
+    """One line per plan manual row: agent price -> code price (source, rows) | user's final price. The user's own manual rows are taken
+    out of the page rows first (an old answer key has no row kind), so a row is never priced from itself."""
+    sys.path.insert(0, os.path.join(REPO, "tools", "step2"))
+    import tempfile
+    import manual_prices
+    man = {manual_prices.norm(m[1]) for m in plan.get("manual") or [] if len(m) > 1}
+    page = [r for r in key or [] if manual_prices.norm(r[4] if len(r) > 4 and r[4] else r[0]) not in man]
+    final = {}
+    for r in key or []:
+        final.setdefault(manual_prices.norm(r[4] if len(r) > 4 and r[4] else r[0]), r[2] if len(r) > 2 else "")
+    known = None if names is None else ({manual_prices.base(n).lower() for n in names} |
+                                        {manual_prices.base(side_guard.label(l)).lower() for _, l, _ in (cat.get("cat") or [])})
+    P = copy.deepcopy(plan)
+    agent = [str(m[2]) if len(m) > 2 else "" for m in P.get("manual") or []]
+    lines = []
+    with tempfile.TemporaryDirectory() as tmp:
+        manual_prices.apply(P, plate="shadow", batch=tmp, case_id="shadow", model=model, rows=page, photo_names=known, env={},
+                            out=lambda l: lines.append(l) if l.startswith("PRICE shadow ") else None)
+    out = []
+    for m, a, l in zip(P.get("manual") or [], agent, lines):
+        src = l.split(": ", 1)[1].split(") ", 1)[0] + ")" if ": " in l else ""
+        out.append(f"{m[1]}: agent {a or '-'} -> code {src} | user {final.get(manual_prices.norm(m[1]), 'deleted')}")
+    return out
+
+
 def one(bundle, batch, plate):
     H = home(bundle)
     res = {"plate": plate, "skipped": None}
@@ -177,6 +203,11 @@ def one(bundle, batch, plate):
                         for o, n in flips]
     except Exception as e:  # noqa: BLE001
         res["sides"] = [f"not checked: {e}"]
+    # 6 manual prices (plan #246 A, shadow): the agent's price, the price the code sets now, and the price the user left in Merimen
+    try:
+        res["prices"] = price_shadow(P, key, _load(os.path.join(batch, "meta.json"), {}).get(plate, ""), names, cat)
+    except Exception as e:  # noqa: BLE001
+        res["prices"] = [f"not checked: {e}"]
     # 5 Inspected At
     try:
         from autopilot_worker.report_spec import inspect_at_of
@@ -220,6 +251,10 @@ def main(argv):
             continue
         for w in r["guard"]["wrong"]:
             print(f"  WRONG {r['plate']}: {w}")
+    print("  manual prices (plan #246 shadow: agent -> code | user's final):")
+    for r in results:
+        for l in r.get("prices") or []:
+            print(f"    {r['plate']} {l}")
     return 1 if s["guard_wrong"] else 0
 
 
