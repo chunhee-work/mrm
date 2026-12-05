@@ -183,7 +183,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   guard (review rounds 22-23): `tools/batch/mrm.py old_select_parts_copies()` names waitready / tickall / gonext copies in
   `~/mrm-bot` without `PRESS_AS`. The worker checks the same list before apply_plan.py (`mac_run.old_select_parts_copies`, a second copy of the list
   because mac_run cannot import mrm.py, which takes a pid lock; `worker/tests/test_mrm_old_copies.py` checks the two match; a `check` stop
-  that tells the operator to check that RULES_DIR is set and sync.sh on the Mac mini, then press 完成 again); apply_plan.py and add_missing.py check it
+  that tells the operator to check that RULES_DIR is set and sync.sh on the Mac mini, then press 取消完成 and 完成 again: a `check` stop has no Try again, and 完成 alone queues nothing while `photos_done_at` is set); apply_plan.py and add_missing.py check it
   before anything is ticked on the owner's runs and print `OLD COPIES:` with the fix (`sync.sh diff`, then `FORCE=1 … install`)
   and exit 3.
 - **Goal change (tickall presses a late dialog)**: Goals said not to change what a script does in Merimen. Round 17 made
@@ -264,11 +264,18 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
      `MERIMEN_CREATE_ONLY_CASE` unset or <ID> (else the job runs as TEST).
   4. Prepare the case for a first apply: in Merimen 21499064 untick every part, labour N/R and misc box on Select Parts and
      Save (a Thatcham item that Apply & Submit adds back stays ticked; that is fine), and set the estimate's Thatcham and
-     manual rows to qty 0 (`delrow.mjs`, playbook 07: Merimen keeps a qty-0 row, so step 10 checks qty, not row count); in the
+     manual rows to qty 0 (`node delrow.mjs <cid> <ext> session_base.txt "<desc|desc…>"` in `~/mrm-bot`, the exact
+     descriptions from `~/mrm-bot/state/rows_<P>_now.json`; Merimen keeps a qty-0 row). addparts matches by description and
+     skips a row that is there, qty 0 included, so the manual rows are NOT re-added by the first apply: the gate tests them
+     only for "no second row" (step 10), not for adding; in the
      batch folder delete `plan_done_<P>.txt`, `plan_applied_<P>.txt`, `plan_made_<P>.txt`, `plan_unloaded_<P>.txt` and
      `final_plan_<P>.json` (they outlive the purge, `KEEP_AFTER_DONE`) and
-     `plan_notconfirmed_<P>.txt` if there; re-open the case: `UPDATE cases SET status = 'waiting_user' WHERE id = '<ID>'` (a
-     `done` or `checking` case takes no Phase B, jobs.py).
+     `plan_notconfirmed_<P>.txt` if there; re-open the case: wait until it is `done` (its checks job has run; a re-open
+     before that leaves a checks job no Mac worker claims), then `UPDATE jobs SET state = 'cancelled' WHERE case_id = '<ID>'
+     AND step = 'checks' AND state IN ('queued','running','paused','done')` (the website locks 完成, 取消完成 and photo
+     names while such a job exists, `photos/server.ts locked`; `cancelled` is a state it writes itself) and `UPDATE cases SET
+     status = 'waiting_user' WHERE id = '<ID>'` (a `done` or `checking` case takes no Phase B, jobs.py). "Re-open" below means
+     these two UPDATEs, after the case is `done`.
   5. Count real jobs: `SELECT count(*) FROM jobs WHERE state IN ('queued','running','paused') AND step IN
      ('phase_a','phase_b') AND case_id NOT IN (SELECT id FROM cases WHERE merimen_caseid = '21499064')`. A `running` row left
      by the stop is queued again once its lease runs out (failed after 3 attempts), a `paused` one after a good login. The
@@ -280,20 +287,27 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   7. The run counts only if: the install's `git rev-parse --short=12 HEAD` and the job's `Rules: <sha>` are the same commit,
      the merge commit or a later one (`git merge-base --is-ancestor <merge> HEAD`), with no "RULES_DIR not set" and no "pull
      failed" note (if the two differ, update the install to the same commit and restart); the timeline shows apply_plan.py
-     ran (its `<P> tick ['ticked …']` line). No `Rules:` line or no tick line, or "TEST: the plan is not applied", means fix
+     ran (its `<P> tick ['ticked …']` line; the timeline keeps only 36 lines, so if it is not there read the `ticked` line in
+     `~/mrm-bot/s2/apply_<P>.log`, which the purge does not touch). No `Rules:` line or no tick line, or "TEST: the plan is not applied", means fix
      step 3's settings and restart; "only the final checks run again" means step 4 was missed.
   8. Inconclusive, not a failure: the plan has no part that draws a Thatcham dialog (no `thatcham 1` with no STOP) or misses
      a kind (CP, CL, CLR, CM empty in the plan). Then prepare again (step 4) with a photo named for a part that draws one on
      this model (playbook 07 names Quarter Panel Outer on PROTON SAGA / PERODUA MYVI, which adds Door Rear) and a misc item,
      and rerun; no rollback. Pass: `thatcham 1` and `at …` in `~/mrm-bot/s2/apply_<P>.log`; `at dsp_details` and a `thatcham <n>` line per Apply &
      Submit press in `~/mrm-bot/s2/gonext_<P>.log`; `~/mrm-bot/state/sel_<P>_mine.json` has CP, CL, CLR and CM all
-     non-empty, with no "did not keep the ticks" line in the case log; the parts saved on the estimate.
+     non-empty, with no "did not keep the ticks" line in the case log; in `~/mrm-bot/state/rows_<P>_now.json` every plan CP
+     part and every Thatcham item has qty above 0.
   9. Second 完成: re-open as in step 4 (status only), press 取消完成 then 完成: the timeline says "only the final checks run again" and
      nothing changes on the estimate.
   10. Forced re-apply: re-open (status only), delete only `plan_done_<P>.txt` (the same plan is applied again), press
      取消完成 then 完成: apply_plan.py runs, gonext_<P>.log has a fresh `at` line, and no Thatcham item, part or manual row has
-     a doubled qty or a second row with qty above 0.
-  11. Pass on 8-10: take real cases. A failure (a STOP, a doubled row, parts not saved; not an inconclusive run): rollback in the same order: stop the worker first (a running #251 worker
+     a doubled qty or a second row with qty above 0. finish.py sets a Door Rear with no photo to qty 0 after every apply
+     (playbook 07), so a delete line for Door Rear in this run's timeline / apply_<P>.log, when step 8's run had none, also
+     counts as a doubled row.
+  11. Pass on 8-10: take real cases. A failure (a STOP, a doubled row, parts not saved; not an inconclusive run): rollback.
+     After a rollback the worker runs #244 / #250 again, the code that was in production before this review, with its known
+     limits (a slow Apply & Submit pressed twice, a crash passed silently; finish.py's checks still run): an accepted risk
+     until a fixed PR passes this runbook, since holding Phase B would stop every user's case. Rollback in the same order: stop the worker first (a running #251 worker
      would read the reverted copies as old copies and stop every case with a wrong fix); merge the revert of #251 on main and
      confirm the Vercel deploy; update the worker's install to the revert and restart, and check the next job's `Rules:`
      line as in step 7 (its refresh brings `tools/` and `~/mrm-bot` back together); the owner pulls main before the next own

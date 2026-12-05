@@ -723,7 +723,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
             # review round 22: apply_plan.py runs from the rules checkout but its node scripts from ~/mrm-bot; an old copy there has no
             # STOP / "at" contract, so every save would read as "not confirmed" (or an old one pass unchecked): nothing is ticked
             run.stops.append(f"{plate}: the Merimen scripts in ~/mrm-bot are old copies ({', '.join(old)}): the rules refresh "
-                             "installs them on a pull, so check that RULES_DIR is set and sync.sh on the Mac mini, then press 完成 again "
+                             "installs them on a pull, so check that RULES_DIR is set and sync.sh on the Mac mini, then press 取消完成 and 完成 again "
                              "(nothing was ticked)")
             return run
         if names:  # before the run: a run cut off half way has ticked some parts too

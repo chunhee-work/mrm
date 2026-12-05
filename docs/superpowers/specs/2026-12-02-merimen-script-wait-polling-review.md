@@ -333,3 +333,16 @@ Reviewers: egm-design (clean, 4 Nits) and egm-codebase-details (2 Majors, 8 Nits
 | Old-copy stop wording | Nit | FIX (doc) | Matches the code |
 | Non-goal says the run must pass before real cases | Nit | FIX (doc) | Matches step 5 |
 | "exits 3 before anything runs" | Nit | FIX (doc) | "before anything is ticked" |
+
+## Round 30
+Reviewers: egm-design (2 Majors, 2 Nits) and egm-codebase-details (1 Blocker, 2 Majors, 2 Nits), both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Website locks 完成 / 取消完成 / names while a checks job exists (also `done`) | Blocker | FIX (doc) | "Re-open" = wait for `done`, cancel the case's checks jobs, set `waiting_user` (owner OK) |
+| qty-0 rows are skipped by addparts: manual rows not tested on the first apply | Major (x2) | FIX (doc) | Step 4 says so; step 8 checks qty > 0 for plan CP parts and Thatcham items in rows_<P>_now.json |
+| Worker's old-copy stop says "press 完成 again", which queues nothing | Major | FIX (code + doc) | "press 取消完成 and 完成 again" |
+| Post-rollback state not chosen | Major | FIX (doc) | Accepted risk: #244 / #250 as before this review, until a fixed PR passes the runbook |
+| Step 7 proof line can drop off the timeline | Nit | FIX (doc) | apply_<P>.log `ticked` line |
+| delrow call not given | Nit | FIX (doc) | Command and where the descriptions come from |
+| finish.py may hide a doubled Door Rear | Nit | FIX (doc) | A new Door Rear delete on the re-apply counts as doubled |

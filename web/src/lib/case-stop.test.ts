@@ -34,7 +34,7 @@ const LINES: [string, string, string | null][] = [
   ["Phase A stopped. STOP: XX1 not created: Merimen did not accept the form: [\"Branch is required\"]", "merimen", null],
   ["Phase A stopped. XX1: reportpar.mjs in ~/mrm-bot is an old copy (no names line): FORCE=1 bash tools/mrm-bot/sync.sh install", "check", null],
   ["Phase A stopped. STOP: createpar2_sinar.mjs in ~/mrm-bot is an old copy (it writes no create_next mark), nothing was submitted", "check", null],
-  ["Phase B stopped. XX1: the Merimen scripts in ~/mrm-bot are old copies (tickall.mjs): the rules refresh installs them on a pull, so check that RULES_DIR is set and sync.sh on the Mac mini, then press 完成 again (nothing was ticked)", "check", null],
+  ["Phase B stopped. XX1: the Merimen scripts in ~/mrm-bot are old copies (tickall.mjs): the rules refresh installs them on a pull, so check that RULES_DIR is set and sync.sh on the Mac mini, then press 取消完成 and 完成 again (nothing was ticked)", "check", null],
   ["Phase A stopped. STOP: XX1 case 123 was made by this batch but is not in the worklist: set the case's Adjuster in Merimen by hand (correct the name on the Details page too if Merimen does not have it), then press Try again (playbook 02)", "hand", null],
   ["Phase B stopped. XX1: final check: XX1: 1 to check: REMOVE? 'BONNET' no photo any more, still selected", "hand", null],
   ["Phase B stopped. XX1: final check: XX1:   paint hours 0 on BONNET", "hand", null],
