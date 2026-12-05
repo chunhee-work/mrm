@@ -141,6 +141,13 @@ def start(batch: str, plate: str, *, popen=subprocess.Popen) -> bool:
 
 
 def _start(batch: str, plate: str, popen) -> bool:
+    # a head start of an EARLIER Phase A of this case must never be used for this one, also when this one is skipped below:
+    # without its snapshot Phase B plans in full (egm-mac r8)
+    for k in ("snap", "done"):
+        try:
+            os.remove(_p(batch, k, plate))
+        except OSError:
+            pass
     live = _live()
     if len(live) >= LIVE_MAX:  # a batch of many cases would run many opus plans at once (host memory, shared API limits)
         print(f"head start {plate}: skipped, {len(live)} already running (Phase B plans in full)", file=sys.stderr, flush=True)

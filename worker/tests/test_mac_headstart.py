@@ -298,3 +298,24 @@ def test_a_done_file_without_a_hash_is_not_trusted(tmp_path, monkeypatch):
         return R()
     ok, note = hs.plan(b, "ABC1", runner=run, wait=0)
     assert ok and "changed after it was written" in note
+
+
+def test_a_later_phase_a_whose_head_start_is_skipped_never_reuses_the_earlier_one(tmp_path, monkeypatch):
+    """egm-mac r8: a second Phase A of the case (new files) skipped its head start: Phase B must plan in full, not reuse the old."""
+    b, home = _case(tmp_path, monkeypatch)
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))
+    _ready(b, {"CP": ["old"]})
+    os.remove(home / "s2" / "cat_ABC1.json")  # the second Phase A wrote no fresh catalogue: no head start this time
+    assert not hs.start(b, "ABC1", popen=lambda *a, **k: _P())
+
+    class R:
+        returncode, stdout, stderr = 0, "full", ""
+
+    asked = {}
+
+    def run(cmd, **k):
+        asked["p"] = cmd[cmd.index("-p") + 1]
+        _w(mac_plan.plan_path("ABC1"), {"CP": []})
+        return R()
+    ok, note = hs.plan(b, "ABC1", runner=run, wait=0)
+    assert ok and "IN FULL" in asked["p"] and "head-start plan used" not in note

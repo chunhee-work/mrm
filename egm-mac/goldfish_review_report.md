@@ -120,3 +120,17 @@ Reviewers: egm-design and egm-codebase-details, both ran. No Blockers; not clean
 | Re-login limits vs "2 tries" | Nit | FIX (doc) | Explained |
 | One worker Chrome per firm account | Nit | FIX (doc) | |
 | "Never writes later" too absolute; "open" undefined | Nit | FIX (doc) | |
+
+## Round 8
+
+Reviewers: egm-design and egm-codebase-details, both ran. Not clean (1 Blocker: doc wording).
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| "after the hold each logout is a counted try" is wrong | Blocker | FIX (doc) | Only while the hold is on |
+| Other re-login holds (24 h unclear block, orphan, streak, refusals) missing | Major | FIX (doc) | Listed; open question 7 covers them |
+| Owner's own Mac run + website on one claim → second Merimen case | Major | FIX (doc) + ESCALATE | Risk; open question 10 widened |
+| A skipped later head start could reuse the earlier one | Major | FIX (code) | `_start` clears snap/done first; test |
+| Phase A timeline row "(reason: Claude fills)" | Major | FIX (code) | `no_vendor` on every script line; test |
+| Unreadable-file give-up not listed | Major | FIX (doc) | Listed; the UI shows it with Retry (case-stop.ts "ours") |
+| `.mjs` timeout path, final-names condition, put-back needs the key, ports 9222-9225, WORKER_LOCK_DIR uses, test wording, head-start alternative reason, wait line "once" | Nit | FIX (doc) | |

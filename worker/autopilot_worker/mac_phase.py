@@ -528,7 +528,8 @@ def _cut_off(run: mac_run.MacRun, phase: str, driver, common: dict):
 
 
 def _lines(run: mac_run.MacRun) -> list[str]:
-    return [l[:EVENT_MAX] for l in run.lines[-TIMELINE_LINES:]]
+    # owner 2026-12-01: users never see "Claude"; the scripts' own lines can name it (phase_a.py's car-model row), egm-mac r8
+    return [mac_run.no_vendor(l)[:EVENT_MAX] for l in run.lines[-TIMELINE_LINES:]]
 
 
 def _minutes(run: mac_run.MacRun) -> str | None:
