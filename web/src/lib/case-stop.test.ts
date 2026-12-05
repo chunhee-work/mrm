@@ -24,6 +24,7 @@ const LINES: [string, string, string | null][] = [
   ["Phase A stopped. STOP: XX1 rates not saved (Part Discount 10 / Special 0 / Labour 30 not read back after two tries)", "merimen", null],
   ["Phase A stopped. The car colour could not be read: the photo reader gave no answer, press Retry", "ours", null],
   ["Phase B stopped. BNN6055: A save on Select Parts (Save & Edit Estimates or Apply & Submit) was not confirmed, so the estimate was not filled: press 完成 again without changing anything", "hand", null],
+  ["Phase B stopped. BNN6055: A save on Select Parts was not confirmed twice in a row (STOP: Apply & Submit did not finish in 30 s (Thatcham parts may not be saved)): check Select Parts in Merimen (the ticks and the Thatcham Apply & Submit), add what is missing by hand, then press 完成 again (only the final checks run then)", "hand", null],
   ["Phase A stopped. The car colour was not found in the photos: add a clear photo of the whole car, then press Try again", "hand", null],
   ["Phase B stopped. XX1: phase_b.py wrote no final photo names (report/final_XX1.json): Step 2 not started", "ours", null],
   ["Phase B stopped. XX1: Step 2 plan not written (the planning agent ended with code 1: Credit balance is too low)", "check", null],

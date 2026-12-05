@@ -911,3 +911,21 @@ def test_every_gonext_stop_is_said_as_not_confirmed(tmp_path):
                               runner=lambda c, e, tm: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
         assert "press 完成 again without changing" in run.stops[0], t
         assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt")), t
+
+
+def test_not_confirmed_twice_for_the_same_names_goes_to_hand(tmp_path):
+    """Round 11: a cause that repeats is never a loop of re-applies: the second 'not confirmed' asks for a hand fix."""
+    b = _batch(tmp_path)
+    os.makedirs(os.path.join(b, "report"), exist_ok=True)
+    open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+    out = ("BNN6055 tick ['ticked 3|1|1|0']\n"
+           "BNN6055 STOP: Apply & Submit did not finish in 30 s (Thatcham parts may not be saved)\n")
+    go = lambda: mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),  # noqa: E731
+                                 runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    first = go()
+    assert "press 完成 again without changing" in first.stops[0]
+    assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+    second = go()
+    assert "not confirmed twice" in second.stops[0] and "by hand" in second.stops[0]
+    assert "Apply & Submit did not finish" in second.stops[0]
+    assert os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))

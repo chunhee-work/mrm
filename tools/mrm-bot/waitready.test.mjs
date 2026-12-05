@@ -44,9 +44,11 @@ test('clickOks: a second OK drawn after the first closes is clicked too', async 
   assert.equal(clicks, 2);
 });
 
+globalThis.window = {};
+
 test('navSettled: no navigation request within grace = settled', async () => {
   const page = fakePage();
-  const w = navWatch(page);
+  const w = await navWatch(page);
   assert.equal(await navSettled(page, w, { grace: 100, timeout: 1000, interval: 20 }), true);
   assert.equal(page.listenerCount('request'), 0, 'listeners removed');
 });
@@ -56,23 +58,55 @@ const navReq = { isNavigationRequest: () => true, frame: () => 'main' };
 test('navSettled: a navigation that ends and loads = settled', async () => {
   globalThis.document = { readyState: 'complete' };
   const page = fakePage();
-  const w = navWatch(page);
+  const w = await navWatch(page);
   page.emit('request', navReq);                 // sent at the click, before Merimen answers
-  setTimeout(() => page.emit('requestfinished', navReq), 150);
+  setTimeout(() => { page.emit('requestfinished', navReq); delete globalThis.window.__mrmOld; }, 150);  // new document
   assert.equal(await navSettled(page, w, { grace: 50, timeout: 2000, interval: 20 }), true);
 });
 
 test('navSettled: a navigation that never ends = not settled (caller STOPs)', async () => {
   const page = fakePage();
-  const w = navWatch(page);
+  const w = await navWatch(page);
   page.emit('request', navReq);
   assert.equal(await navSettled(page, w, { grace: 50, timeout: 300, interval: 20 }), false);
 });
 
 test('navWatch: a sub-frame or non-navigation request is ignored', async () => {
   const page = fakePage();
-  const w = navWatch(page);
+  const w = await navWatch(page);
   page.emit('request', { isNavigationRequest: () => false, frame: () => 'main' });
   page.emit('request', { isNavigationRequest: () => true, frame: () => 'iframe' });
   assert.equal(w.started, false); w.off();
+});
+
+test('navSettled: a navigation that ended but left the old document (204, aborted) = not settled', async () => {
+  globalThis.document = { readyState: 'complete' };
+  const page = fakePage();
+  const w = await navWatch(page);
+  page.emit('request', navReq);
+  page.emit('requestfinished', navReq);         // old document still marked
+  assert.equal(await navSettled(page, w, { grace: 50, timeout: 400, interval: 20 }), false);
+});
+
+test('navSettled: a failed navigation request = not settled, even when an error page loads', async () => {
+  globalThis.document = { readyState: 'complete' };
+  const page = fakePage();
+  const w = await navWatch(page);
+  page.emit('request', navReq);
+  page.emit('requestfailed', navReq);
+  delete globalThis.window.__mrmOld;           // Chrome's error page is a new document
+  assert.equal(await navSettled(page, w, { grace: 50, timeout: 400, interval: 20 }), false);
+});
+
+test('navSettled: a redirect (first request ends, second starts) waits for the new document', async () => {
+  globalThis.document = { readyState: 'complete' };
+  const page = fakePage();
+  const w = await navWatch(page);
+  const r2 = { isNavigationRequest: () => true, frame: () => 'main' };
+  page.emit('request', navReq); page.emit('requestfinished', navReq);
+  setTimeout(() => page.emit('request', r2), 50);
+  setTimeout(() => { page.emit('requestfinished', r2); delete globalThis.window.__mrmOld; }, 200);
+  const t0 = Date.now();
+  assert.equal(await navSettled(page, w, { grace: 50, timeout: 2000, interval: 20 }), true);
+  assert.ok(Date.now() - t0 >= 190, 'did not settle on the old page');
 });

@@ -89,7 +89,15 @@ def one(p):
     ts=[l.strip() for l in o.splitlines() if l.strip().startswith('STOP')]
     if not ts and not any(l.startswith('at ') for l in o.splitlines()): ts=['STOP: tickall.mjs gave no result (Save not confirmed)']
     if ts: print(p,ts[0],flush=True); NO_NEXT.add(p); return
-    open(f'{H}/state/sel_{p}_mine.json','w').write(run('selstate.mjs',c,e,'session_base.txt'))
+    so=run('selstate.mjs',c,e,'session_base.txt'); open(f'{H}/state/sel_{p}_mine.json','w').write(so)
+    # review round 11: read-back of tickall's Save on a fresh page. Plan boxes were on the page (tickall counted them) but none is
+    # ticked now -> that Save did not land (a late or missed Thatcham dialog): STOP before gonext saves an unticked page
+    try:
+        tk=[int(x) for x in re.search(r"ticked (\d+)\|(\d+)\|(\d+)\|(\d+)",o).groups()]
+        sel=json.loads([l for l in so.splitlines() if l.startswith('{')][-1])
+        lost=[k for k,n in zip(('CP','CL','CLR','CM'),tk) if n>0 and not sel.get(k)]
+    except Exception: lost=['read-back']   # selstate gave nothing readable: not confirmed
+    if lost: print(p,f"STOP: Select Parts Save did not keep the ticks ({', '.join(lost)} empty after Save)",flush=True); NO_NEXT.add(p); return
     g=run('gonext.mjs',c,e,'session_base.txt')
     # review 2026-12-05: Next ("Save & Edit Estimates") did not happen -> nothing after it may write on the details page
     gs=[l.strip() for l in g.splitlines() if l.strip().startswith('STOP')]

@@ -754,7 +754,18 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
     no_next = done_branch is False and bool(re.search(rf"^\s*{re.escape(plate)} STOP: (?!CP not in catalogue)", out or "", re.M))
     if done_branch is False and code != 0 and not applied.logged_out:
         say(f"apply_plan.py ended with code {code}: check the estimate; the next 完成 ticks the plan again (a part you unticked comes back)")
-    if no_next and code == 0 and not applied.logged_out:
+    nn_mark = os.path.join(batch, f"plan_notconfirmed_{plate}.txt")
+    if no_next and code == 0 and not applied.logged_out and names and _read(nn_mark) == names:
+        # review round 11: the same names were not confirmed twice -> a cause that repeats; never a loop of re-applies
+        stop_line = (re.search(rf"^\s*{re.escape(plate)} (STOP: .*)$", out or "", re.M) or [None, ""])[1][:160]
+        say("A save on Select Parts was not confirmed twice in a row (" + stop_line + "): check Select Parts in Merimen (the ticks "
+            "and the Thatcham Apply & Submit), add what is missing by hand, then press 完成 again (only the final checks run then)")
+        with open(done_mark, "w", encoding="utf-8") as f:
+            f.write(names)
+    elif no_next and code == 0 and not applied.logged_out:
+        if names:
+            with open(nn_mark, "w", encoding="utf-8") as f:
+                f.write(names)
         say("A save on Select Parts (Save & Edit Estimates or Apply & Submit) was not confirmed, so the estimate was not filled: "
             "press 完成 again without "
             "changing anything")

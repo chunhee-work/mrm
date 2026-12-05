@@ -37,7 +37,7 @@ try{
     // the pressed button is marked: its save has finished when THAT button is gone or hidden on a loaded page, or a new page has
     // loaded. Another Apply & Submit (the next Thatcham dialog, drawn at once or in its place) is the next turn of this loop, never
     // a reason to wait (review round 7, 2026-12-05)
-    const w=navWatch(page);
+    const w=await navWatch(page);
     const a=await page.evaluate((i)=>{const t=[...document.querySelectorAll('input,button,a,td,span')].find(e=>/^Apply & Submit$/.test((e.value||e.textContent||'').trim())&&e.offsetParent!==null&&!e.hasAttribute('data-mrm-pressed'));if(t){t.setAttribute('data-mrm-pressed',String(i));t.click();return 1}return 0},i);
     if(!a){w.off();break;}
     pressed++;
@@ -45,8 +45,8 @@ try{
     // a save like Next: wait up to NAV_MAX, so a slow save is never pressed a second time while it runs
     const done=await pollUntil(page,(x)=>{if(document.readyState!=='complete')return false;if(location.href!==x.u)return true;const el=document.querySelector(`[data-mrm-pressed="${x.i}"]`);return !el||el.offsetParent===null;},{timeout:NAV_MAX,settle:300,arg:{u:prevUrl,i}});
     if(!done) await stop(`Apply & Submit did not finish in ${NAV_MAX/1000} s (Thatcham parts may not be saved)`);
-    // a dialog hidden on click while its form posts: its navigation request (seen from the click on) must end and the new page
-    // load, up to NAV_MAX from the click (review round 10)
+    // a dialog hidden on click while its form posts: its navigation request (seen from the click on) must end and a new page
+    // load, up to NAV_MAX more after the check above (so at most about 2 x NAV_MAX from the click), review rounds 10-11
     if(!(await navSettled(page,w,{timeout:NAV_MAX}))) await stop(`Apply & Submit did not finish in ${NAV_MAX/1000} s (Thatcham parts may not be saved)`);
     // Apply & Submit is where Merimen assigns catalogue reference prices to the selected parts; a trailing AJAX price-lookup can
     // still be in flight after readyState===complete, so give the network a chance to go idle before the next click/read

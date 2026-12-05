@@ -15,10 +15,10 @@ const r=await page.evaluate((T)=>{const lab=c=>{let t='';let n=c.nextSibling;whi
 console.log('ticked',r);
 const clk=async rx=>page.evaluate((rx)=>{const t=[...document.querySelectorAll('td[onclick]')].filter(e=>/MClk/.test(e.getAttribute('onclick'))).find(e=>new RegExp(rx).test((e.value||e.textContent||'').trim()));if(t){t.click();return 1}return 0},rx);
 const ok=async()=>{for(let i=0;i<3;i++){const o=await page.evaluate(()=>{const t=[...document.querySelectorAll('input,button')].find(e=>/^OK$/.test((e.value||e.innerText||'').trim())&&e.offsetParent!==null);if(t){t.click();return true;}return false;});if(!o)break;await page.waitForTimeout(1200);}};
-console.log('save',await clk('^Save$'));await page.waitForTimeout(3500);
+const sv=await clk('^Save$');console.log('save',sv);if(!sv)await stop('Select Parts has no Save button (the ticks were not saved)');await page.waitForTimeout(3500);
 // review round 8 (2026-12-05): like gonext.mjs, the pressed Apply & Submit is marked and never pressed again while its save runs
 // (up to 30 s until THAT button is gone or hidden on a loaded page, or a new page loaded); another one is the next press
-for(let i=0;i<3;i++){const u=page.url();const w=navWatch(page);
+for(let i=0;i<3;i++){const u=page.url();const w=await navWatch(page);
   const a=await page.evaluate((i)=>{const t=[...document.querySelectorAll('input,button,a,td,span')].find(e=>/^Apply & Submit$/.test((e.value||e.textContent||'').trim())&&e.offsetParent!==null&&!e.hasAttribute('data-mrm-pressed'));if(t){t.setAttribute('data-mrm-pressed',String(i));t.click();return 1}return 0},i);
   console.log('thatcham',a);if(!a){w.off();break;}const t0=Date.now();
   const done=await pollUntil(page,(x)=>{if(document.readyState!=='complete')return false;if(location.href!==x.u)return true;const el=document.querySelector(`[data-mrm-pressed="${x.i}"]`);return !el||el.offsetParent===null;},{timeout:30000,settle:300,arg:{u,i}});

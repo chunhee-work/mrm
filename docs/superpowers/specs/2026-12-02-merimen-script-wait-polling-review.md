@@ -112,3 +112,16 @@ Reviewers: egm-design (2 Major) and egm-codebase-details (1 Blocker, 1 Major), b
 | waitForResponse not in alternatives | Nit | FIX (doc) | |
 | Stale mac_run comment | Nit | FIX | |
 | Mac-only `safe()` re-run on "reading 'value'" | Nit | Accepted | Owner's Mac path, outside this design; worker unaffected |
+
+## Round 11
+Reviewers: egm-design (4 Major) and egm-codebase-details (2 Major), both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| navSettled took a failed / no-new-document navigation as settled | Major | FIX (code + tests) | Old document marked in navWatch; settled only when a new document loaded and the request did not fail; tests for 204, failed, redirect |
+| tickall: no Save button was not a STOP | Major | FIX (code) | STOP |
+| tickall's Save could pass with a late Thatcham dialog | Major | FIX (code) | apply_plan reads back with selstate: a kind of box found/ticked but none ticked now is a STOP |
+| "Press 完成 again" could loop on a cause that repeats | Major | FIX (code + test) | Second "not confirmed" for the same names → hand stop naming the STOP, done mark |
+| Re-apply of the saves never tried; fake tests overstated | Major | FIX (doc) | Sandbox: forced re-apply, no doubled rows; test plan says the helpers only |
+| Sandbox gate not enforced in code | Major | CONTEST | An env switch would keep the old double-press / silent-crash code as default; the gate is the worker restart's first step (doc) |
+| Redirect race; timing comment; XHR/iframe save risk; repeated line; files list | Nit | FIX | |
