@@ -9,7 +9,7 @@ export type Photo = {
   namedBy?: string | null;
 };
 export type Extra = { id: number; name: string };
-export type ModelInfo = { state: "idle" | "naming" | "unavailable"; fallback: "off" | "ask"; claude?: boolean };
+export type ModelInfo = { state: "idle" | "naming" | "unavailable"; fallback: "off" | "ask"; claude?: boolean; needsRead?: boolean };
 export type CaseState = { caseId: string; plate: string; carModel: string | null; status: string; done: boolean; rev: number; photos: Photo[]; extras: Extra[]; model?: ModelInfo | null };
 export type Filter = "all" | "confirm" | "edited";
 

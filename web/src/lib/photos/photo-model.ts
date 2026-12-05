@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { after } from "next/server";
 import { db } from "@/db";
 import { sendEmail } from "@/lib/email";
+import { userFixable } from "@/lib/case-text";
 import { fallbackOf, modelState, photoWorkerOn, type Fallback, type ModelJob, type ModelState } from "./worker";
 
 // The on-site photo model's side of a case (owner 2026-12-01): queue its job, say where it stands, retry it. Every function takes a case
@@ -103,7 +104,7 @@ export async function photosAdded(caseId: string): Promise<boolean> {
   return queuePhotoModel(caseId);
 }
 
-export type ModelStatus = { state: ModelState; fallback: Fallback; waiting: number; claude: boolean };
+export type ModelStatus = { state: ModelState; fallback: Fallback; waiting: number; claude: boolean; needsRead?: boolean };
 type CaseLike = { id: string; orgId: string; status: string; plate: string | null };
 
 /**
@@ -123,10 +124,12 @@ export async function photoModelStatus(c: CaseLike, o: { quiet?: boolean } = {})
       (SELECT extract(epoch from now() - max(seen_at)) * 1000 FROM worker_runtimes WHERE coalesce(photo_model, '') <> '') AS hb,
       j.state AS job_state, extract(epoch from now() - j.created_at) * 1000 AS job_age,
       (SELECT photos_claude_at IS NOT NULL FROM cases WHERE id = ${c.id}) AS claude,
-      (SELECT photos_done_at IS NOT NULL FROM cases WHERE id = ${c.id}) AS done
+      (SELECT photos_done_at IS NOT NULL FROM cases WHERE id = ${c.id}) AS done,
+      (SELECT coalesce(car_model, '') NOT IN ('', 'OTHER') OR coalesce(case_data->'client_vehicle'->>'model', '') <> '' FROM cases WHERE id = ${c.id}) AS has_car,
+      (SELECT error FROM cases WHERE id = ${c.id}) AS error
     FROM (SELECT 1) one
     LEFT JOIN LATERAL (SELECT state, created_at FROM jobs WHERE case_id = ${c.id} AND step = 'photo_model' ORDER BY id DESC LIMIT 1) j ON true`);
-  const row = rowsOf<{ waiting: number; pending: number; claude_named: number; fallback: string | null; hb: number | string | null; job_state: string | null; job_age: number | string | null; claude: boolean | null; done: boolean | null }>(r)[0];
+  const row = rowsOf<{ waiting: number; pending: number; claude_named: number; fallback: string | null; hb: number | string | null; job_state: string | null; job_age: number | string | null; claude: boolean | null; done: boolean | null; has_car: boolean | null; error: string | null }>(r)[0];
   if (!row) return null;
   // after 完成 (or past Phase B) the names are frozen: nothing is queued or reported for this case any more (as worker followup_steps)
   const closed = row.done === true || c.status === "checking" || c.status === "done";
@@ -152,15 +155,21 @@ export async function photoModelStatus(c: CaseLike, o: { quiet?: boolean } = {})
   const hb = row.hb == null ? null : Number(row.hb);
   // a finished run that left photos without a name stays "unavailable" for those photos (Retry, and Claude where allowed), without an
   // email (below); the banner speaks of "these photos"
+  // no car model, so queuePhotoModel (and Retry) can queue nothing, on a failed read that the case page offers "Read again" for
+  // (view.tsx canRetry): that is the read's problem, not the model's. The desk says "Read again" instead of Retry, and no "not
+  // available" line or email. Any other case keeps Retry, the line and the email, as before
+  const waitsForRead = row.has_car === false && !claude && c.status === "failed" && !userFixable(row.error)
+    && !(job && (job.state === "queued" || job.state === "running"));
   const state = modelState({ waiting, job, heartbeatAgeMs: hb, reading });
   // the line and the owner's email are for a model that did not run (failed, stuck, never queued), not for one photo a finished job
   // could not name, a paused or cancelled job (the banner still offers Retry for those), nor after the user chose Claude
-  if (state === "unavailable" && !claude && !reading && !o.quiet && (!job || ["failed", "queued", "running"].includes(job.state))) {
+  if (state === "unavailable" && !claude && !reading && !waitsForRead && !o.quiet && (!job || ["failed", "queued", "running"].includes(job.state))) {
     // after the response where there is one (the page's poll does not wait for the email); in a script, right away
     const p = noteUnavailable(c).catch((e) => console.error("photo model: note failed", c.id, (e as Error)?.name));
     try { after(p); } catch { await p; }
   }
-  return { state, fallback, waiting, claude };
+  // the desk says "Read again" instead of a Retry that cannot queue anything
+  return { state, fallback, waiting, claude, ...(state === "unavailable" && waitsForRead ? { needsRead: true } : {}) };
 }
 
 /**

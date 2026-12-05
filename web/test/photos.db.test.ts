@@ -786,6 +786,16 @@ test("photo model: a missing heartbeat or a failed job never hands the photos to
     assert.deepEqual((await rows(id)).map((r) => r.nameState), ["pending", "pending"]);
     assert.equal((await pm.photoModelStatus(c))?.state, "naming");
     assert.equal(((await db.execute(sql`SELECT 1 FROM case_events WHERE case_id = ${id} AND message = ${pm.NOT_AVAILABLE}`)) as { rows?: unknown[] }).rows?.length, 1);
+    // a failed read that found no car model: Retry can queue nothing, so the desk says "Read again" and no line is written
+    const { id: noCar, c: nc } = await newCase("failed", 2);
+    await db.execute(sql`UPDATE cases SET car_model = NULL, error = 'timeout' WHERE id = ${noCar}`);
+    const ns = await pm.photoModelStatus(nc);
+    assert.equal(ns?.state, "unavailable");
+    assert.equal(ns?.needsRead, true);
+    assert.equal(((await db.execute(sql`SELECT 1 FROM case_events WHERE case_id = ${noCar} AND message = ${pm.NOT_AVAILABLE}`)) as { rows?: unknown[] }).rows?.length, 0);
+    // the same with a car model: the model is queued as before, no "Read again"
+    await db.execute(sql`UPDATE cases SET car_model = 'TEST CAR 1.5' WHERE id = ${noCar}`);
+    assert.equal((await pm.photoModelStatus(nc))?.needsRead, undefined);
   });
 });
 
