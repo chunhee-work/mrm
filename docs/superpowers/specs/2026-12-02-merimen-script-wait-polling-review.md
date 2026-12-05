@@ -217,3 +217,13 @@ Reviewers: egm-design (clean, 4 Nits) and egm-codebase-details (1 Major, 2 Nits)
 | Non-goal "merged only after sandbox" vs gate; owner runs | Nit | FIX (doc) | Non-goal points to the gate; the owner's `~/mrm-bot` is updated from main only after the sandbox run |
 | add_missing has no selstate read-back | Nit | FIX (doc) | Said in Callers, with the reason |
 | Helpers labour_table / side_guard / manual_prices not checked for `<PLATE> STOP:` | Limitation | Checked | grep: none of them prints that pattern |
+
+## Round 21
+Reviewers: egm-design (clean, 3 Nits) and egm-codebase-details (1 Major, 1 Nit), both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Playbook 07 tells a hand run of tickall then gonext with no STOP / `at` rule | Major | FIX (playbook + doc) | Playbook 07 line (no gonext after a tickall STOP, re-run apply_plan, then by hand + finish.py); copies synced; Callers and Files changed |
+| Owner's fix line leaves out finish.py after a hand fix | Nit | FIX (code + doc) | "then run finish.py for <P>" (the second literal is now an f-string too) |
+| `plan_notconfirmed_<P>.txt` stays after the twice → hand stop | Nit | FIX (code + doc) | Removed when the done mark is written |
+| `PRESS_AS` may click a wrapping cell | Nit | FIX (doc) | Risks: old matcher, checked by the sandbox run, fails as a STOP |

@@ -768,6 +768,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
             "then press 完成 again (only the final checks run then). Cause: " + stop_line)
         with open(done_mark, "w", encoding="utf-8") as f:
             f.write(names)
+        os.remove(nn_mark)   # review round 21: a later forced re-apply (done mark deleted) starts again at "first time"
     elif no_next and code == 0 and not applied.logged_out:
         if names:
             with open(nn_mark, "w", encoding="utf-8") as f:

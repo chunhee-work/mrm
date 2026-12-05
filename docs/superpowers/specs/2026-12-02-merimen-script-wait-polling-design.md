@@ -121,7 +121,7 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   any later apply run that ends without a "not confirmed" STOP, including a crash or a logout), the case is not confirmed again for the same names (the cause may differ): the worker says "A save on Select Parts was not confirmed twice in a row: in Merimen tick the parts,
   labour N/R and misc and press the Thatcham Apply & Submit on Select Parts, then on the estimate add the manual rows, conditions, misc, paint, qty
   and comments by hand, then press 完成 again (only the final checks run then). Cause: <the STOP line>" and writes
-  the done mark, so a press is never a loop of re-applies. The popup shows it as a `hand` stop. (A tickall STOP before its
+  the done mark and removes `plan_notconfirmed_<P>.txt` (a later forced re-apply starts again at the first sentence), so a press is never a loop of re-applies. The popup shows it as a `hand` stop. (A tickall STOP before its
   `ticked` line also uses up the one "page did not load" retry of these names; fail-safe.) Re-applying is safe for ticks and manual rows (tickall only clicks a checkbox
   that is not ticked, addparts skips a row already there); pressing Save, Save & Edit Estimates and Apply & Submit again on a
   case whose Thatcham parts were already applied is checked on the sandbox run (Test plan), since Apply & Submit adds Thatcham
@@ -166,7 +166,9 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
 - **Goal change (tickall presses a late dialog)**: Goals said not to change what a script does in Merimen. Round 17 made
   tickall press a Thatcham Apply & Submit drawn after its first scan, which the old code left unpressed (playbook 07: nothing is
   saved until it is pressed).
-- **Callers**: `apply_plan.py` (the worker and the owner's runs) and `add_missing.py` (owner's runs) read the STOP / `at`
+- **Callers**: playbook 07 tells a session that runs tickall / gonext by hand the same rule: a `STOP:` line or no `at` line
+  means the save was not confirmed, so nothing more runs on that case; run apply_plan.py again, then by hand plus finish.py.
+  `apply_plan.py` (the worker and the owner's runs) and `add_missing.py` (owner's runs) read the STOP / `at`
   contract of tickall and gonext; add_missing prints the STOP with its fix, which names every step it then skips on that plate (the ticks and Apply &
   Submit, Next, the manual rows, the prices and the empty PDC fill), and writes nothing more there. add_missing has no
   selstate read-back: it only adds CP to cases whose CP is already ticked, so the read-back would pass anyway (see "Limit"). The
@@ -175,7 +177,10 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
 - **Goal change (OK loops)**: lines 18-20 said to keep the OK loops as they were; `clickOks` replaced them after each Save in estfill, addparts and disclabourpar after a second OK was missed
   (tickall's OK loop and addparts' per-row OK loop stay as they were)
   (#250). The first OK appears only once Merimen answered the Save; the reload's VERIFY line shows what was kept.
-- **Risks**: tickall's Save may reload the page while one of its unguarded checks runs ("Execution context was
+- **Risks**: `PRESS_AS` matches `input,button,a,td,span` by text, so on a page that wraps the button
+  (`<td><a>Apply & Submit</a></td>`) it could click the cell, not the link; this is the old matcher, kept as it was, and the
+  sandbox run checks it (`thatcham <n>` then the parts saved). Without it every such case ends as a 30 s STOP, never a silent pass.
+  tickall's Save may reload the page while one of its unguarded checks runs ("Execution context was
   destroyed"): a `tickall.mjs failed` STOP and a re-apply (fail-safe, but it spends the one re-apply); gonext's end-page check
   is a deny list (dsp_selection, `act_`, no fuseaction) because no RC log records the names of Merimen's error and login
   pages, and after a Select Parts STOP no script follows for that plate, so a logout there shows as "not confirmed" (the
@@ -198,10 +203,11 @@ Closed for the first batch: "As built" below settles its conditions and ceilings
   waits; dumpmodels_sinar's model-list merge is under a flock since #250).
 - **Files changed** (as built): `tools/mrm-bot/waitready.mjs` (new), `gonext.mjs`, `tickall.mjs`, `estfill.mjs`,
   `disclabourpar.mjs`, `addparts.mjs`; `tools/step2/apply_plan.py` (tickall gate, selstate read-back, gonext gate; on the owner's own runs each of these STOPs
-  prints its fix: run apply_plan.py again for the plate, and if it stops again do Select Parts and the estimate by hand); `tools/batch/phase_a.py` (step 6 rates
+  prints its fix: run apply_plan.py again for the plate, and if it stops again do Select Parts and the estimate by hand, then run finish.py for the plate); `tools/batch/phase_a.py` (step 6 rates
   check); `worker/autopilot_worker/mac_run.py` (the "not confirmed" stop); `web/src/lib/case-stop.ts` (stop popup kinds);
   `tools/step2/add_missing.py` (STOP contract); tests `tools/mrm-bot/waitready.test.mjs` (new), `worker/tests/test_mac_run.py`, `web/src/lib/case-stop.test.ts`;
-  `.github/workflows/ci.yml` (runs waitready.test.mjs).
+  `.github/workflows/ci.yml` (runs waitready.test.mjs); `playbook/07-select-parts-and-labour.md` (the STOP / `at` rule for a
+  hand run of tickall / gonext, review round 21) and its copies from `scripts/sync-playbook.mjs` (CI checks they match).
 - **Speed note**: around a Save, `clickOks` waits the full `gap` after the last OK, even when no further OK comes (the usual
   case), so these changes give no
   speed gain there; they are for correctness. The capped `networkidle` waits are in practice fixed 1.5–2 s waits on pages that
