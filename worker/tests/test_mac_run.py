@@ -893,7 +893,8 @@ def test_every_gonext_stop_is_said_as_not_confirmed(tmp_path):
     """Round 7: each STOP text gonext.mjs (or apply_plan.py for it) can print gives the 'press 完成 again' stop, no done mark."""
     root = os.path.join(os.path.dirname(__file__), "..", "..")
     js = open(os.path.join(root, "tools", "mrm-bot", "gonext.mjs"), encoding="utf-8").read()
-    texts = [m.split("${")[0].strip() for m in re.findall(r"stop\([`'](.+?)[`']\)", js)]
+    texts = [m[1].split("${")[0].strip() for m in re.findall(r"stop\(\s*([`'])(.*?)\1", js)]
+    assert "gonext.mjs failed:" in texts
     py = open(os.path.join(root, "tools", "step2", "apply_plan.py"), encoding="utf-8").read()
     texts += re.findall(r"'STOP: (gonext[^']+)'", py)
     assert len(texts) >= 8 and any(t.startswith("Apply & Submit did not finish") for t in texts)

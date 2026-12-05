@@ -1,7 +1,7 @@
 // Poll a DOM condition instead of a fixed page.waitForTimeout().
-// Ceiling defaults match the fixed wait it replaces, so the worst case
-// (condition never becomes true) is no slower than before — only the
-// common case (page is ready sooner) gets faster.
+// Ceiling defaults match the fixed wait it replaces. Not every caller is
+// faster: clickOks (below) can wait up to 5 x gap, and gonext waits up to
+// 30 s for a slow save (see the wait-polling design, "As built").
 //
 // `settle`: once the condition is first true, re-check it after this many
 // ms and require it still be true (still counted against `timeout`).

@@ -23,8 +23,8 @@ toward the 3.5-min target that doesn't touch Merimen's actual workflow.
 
 ## Non-goals / anti-goals
 - Not touching `labourfill.mjs`'s `/tmp/lf_parts.json` handling, `naming.py`'s
-  `photoplan.json`/`extmap_b4.json` writers, or `apply_plan.py` — the
-  "several cases at once" thread owns those files right now.
+  `photoplan.json`/`extmap_b4.json` writers. (`apply_plan.py` was first a non-goal too; see "Goal change" below: the
+  review made it necessary to change its gonext handling.)
 - Not a rewrite of the Playwright driving framework, not adding a new
   wait library/dependency.
 - Not changing `WORKER_SLOTS` or any concurrency behavior.
@@ -46,7 +46,7 @@ a `pollUntil(page, checkFn, {timeout, interval})` that polls a
 `page.evaluate` condition (e.g. "dropdown has >1 option", "OK/Save button
 is gone", "target input's value is non-empty") every ~150-300ms up to a
 generous timeout, falling back to the old fixed wait's duration as the
-timeout ceiling (so worst case is no slower than today). Replace fixed
+timeout ceiling (worst case no slower than today; the review later broke this for saves, see "As built"). Replace fixed
 waits with a call to this helper **only where a concrete, checkable DOM
 condition exists** (post-navigation selects populating, a confirm-dialog
 button appearing/disappearing, a save round-trip finishing). Where no
@@ -61,7 +61,7 @@ real-case measurement shows it's worth continuing.
 
 ## What's left to the builder (me)
 - Exact DOM conditions per script/step.
-- Per-wait timeout ceilings (= today's fixed wait, so no regression risk).
+- Per-wait timeout ceilings (= today's fixed wait at first; saves on dsp_selection were later given 30 s, see "As built").
 - Order of landing each batch as its own PR, tested on the sandbox case
   before merge.
 
@@ -84,33 +84,55 @@ real-case measurement shows it's worth continuing.
   `WAIT TIMEOUT` lines of the step are printed.
 - **dsp_selection**: "Next" there is "Save & Edit Estimates" (a save), so `gonext.mjs` keeps the original fixed 5 s wait before
   it; no RC shows that page is ready when its cells exist.
-- `gonext.mjs` ends every failure in one `STOP:` line (no Next button; Next that neither left the page nor drew an Apply &
-  Submit within 30 s, since a slow save is waited for; an Apply & Submit whose save did not finish within 30 s (it is never
-  pressed again while its save runs: the pressed button is marked, and its save counts as finished when that button is gone
-  or hidden on a loaded page, or a new page has loaded; any other Apply & Submit, such as the next Thatcham dialog, is the next
-  press. A dialog that hides on click while its form posts gets up to 2 s for the new page to start, then up to 30 s to load); ending on dsp_selection, an `act_` page or a page with no fuseaction; Apply & Submit still
-  showing after 3 presses; any error of its own after it connected), else its last line is `at <fuseaction>`. After Next, an
-  Apply & Submit already showing before the click does not count as the page having moved. A late-drawn
-  Apply & Submit gets the rest of the old fixed wait from the click, and at least 1.5 s after the page arrived. An error before
-  it connects (session file, CDP) prints no STOP and no `at` line, which apply_plan treats the same. `apply_plan.py` treats a STOP, or no `at` line at
-  all (node crashed), as "Next not confirmed": it writes nothing more on the plate and leaves it out of finish.py. The worker
-  treats every `<PLATE> STOP:` line of apply_plan.py except "CP not in catalogue" this way (a test reads each STOP text of
-  gonext.mjs and apply_plan.py) and shows "Save & Edit Estimates … was not confirmed … press 完成 again without changing anything" and writes no done mark, so
-  the next 完成 applies the plan again (safe: tickall only adds missing ticks, addparts skips a row already there). The save may
-  still have landed after a time-out; that is why the sentence says "not confirmed".
+- Merimen's Thatcham "Apply & Submit" on Select Parts saves the parts selection. It is not a claim submission to the insurer
+  (that stays a person's step in Merimen).
+- `gonext.mjs` ends every failure in one `STOP:` line, else its last line is `at <fuseaction>`. The STOP causes:
+  1. no Next button on Select Parts;
+  2. Next that neither left the page nor drew a NEW Apply & Submit within 30 s (a slow save is waited for; an Apply & Submit
+     already visible before the click is marked and does not count);
+  3. an Apply & Submit whose save did not finish within 30 s. It is never pressed again while its save runs: the pressed button
+     is marked, and its save counts as finished when that button is gone or hidden on a loaded page, or a new page has loaded.
+     Any other Apply & Submit, such as the next Thatcham dialog, is the next press. When the URL did not change, the script
+     waits up to 2 s for the main frame to start a new page and, if it does, up to 30 s more for that page to load;
+  4. ending on dsp_selection, on an `act_` page or on a page with no fuseaction;
+  5. Apply & Submit still showing after the presses (the message gives the real count, at most 3);
+  6. any error of its own after it connected.
+- A late-drawn Apply & Submit gets the rest of the old fixed wait from the click, and at least 1.5 s after the page arrived.
+- An error before gonext connects (session file, CDP) prints no STOP and no `at` line. `apply_plan.py` treats a STOP, or no
+  `at` line at all (node crashed), as "Next not confirmed": it writes nothing more on the plate and leaves it out of finish.py.
+- The worker treats every `<PLATE> STOP:` line of apply_plan.py except "CP not in catalogue" this way (a test reads each STOP
+  text of gonext.mjs and apply_plan.py; finish.py and manual_prices.py print `HINGE STOP` / `PRICE STOP`, never this form). It
+  shows "Save & Edit Estimates … was not confirmed … press 完成 again without changing anything" and writes no done mark, so the
+  next 完成 applies the plan again (safe: tickall only clicks a checkbox that is not ticked, addparts skips a row already
+  there). The save may still have landed after a time-out; that is why the sentence says "not confirmed".
+- `tickall.mjs` (runs right before gonext): its Apply & Submit loop after Save now marks the pressed button the same way and
+  waits up to 30 s for it (a time-out prints `WAIT TIMEOUT` and presses no more; gonext checks the page next). Its 3.5 s wait
+  after Save and its 8 s wait before closing the tab stay fixed on purpose: the tab is closed next, and no RC shows when a Save
+  on dsp_selection has landed, so cutting it short could cut the save off.
 - disclabourpar polls the Labour tab's `LRPRATE` up to 1500 ms (the old fixed wait); the step 6 read-back catches a rate that was
   not kept. Setting the same rates twice is harmless, which is why step 6 may run this writing script a second time (not a
   precedent for create or upload scripts).
 - Capped `networkidle` waits (1.5–2 s) follow each save and Apply & Submit: Merimen keeps polling, so on such pages they run to
   the cap. They cost speed, not safety: the worst case per save is slower than before: up to `gap` for each OK to close plus `gap` for a next one (3 OKs:
   about 6 s at gap 1200, 5 s at gap 1000, instead of 3.6 s), then up to 1.5–2 s of networkidle. Speed measurements per script are still to be recorded.
-- **Goal change**: lines 18-20 said to keep the OK loops as they were; `clickOks` replaced them after a second OK was missed
+- **Goal change (apply_plan.py)**: the non-goal said not to touch `apply_plan.py`. The review found that after a gonext STOP it
+  still wrote on the plate (round 4 Blocker), so its gonext handling (`NO_NEXT`, finish.py skip) was changed. The other thread's
+  edit of that file (`_merge_ext`, 2026-12-02) is in a different function; merge with main before landing.
+- **Goal change (OK loops)**: lines 18-20 said to keep the OK loops as they were; `clickOks` replaced them after a second OK was missed
   (#250). The first OK appears only once Merimen answered the Save; the reload's VERIFY line shows what was kept.
 - **Risks**: a very slow Merimen save over 30 s gives a STOP (pressing 完成 again recovers); if Merimen reuses the SAME
   Apply & Submit element for the next Thatcham dialog without hiding it, each press waits 30 s and STOPs (fail-safe, to be checked
   on the sandbox case); a page that reads ready before its script filled it (kept fixed waits on dsp_details and before Next on
-  dsp_selection), a missed dialog (clickOks waits the old gap for a next one), a save cut short by the next goto (VERIFY line,
+  dsp_selection), a pressed Apply & Submit that is hidden and then shown again for the next dialog (the loop stops with
+  "still showing after 1 press", fail-safe), a missed dialog (clickOks waits the old gap for a next one), a save cut short by the next goto (VERIFY line,
   rates read-back). Alternatives not taken: waiting on Merimen's own JS objects (not stable across pages), shorter fixed waits
   (same race, smaller).
 - Not migrated yet (later batch): dedup, delrow, fillempty, delrow_price, editpol, createpar2_sinar, dumpmodels_sinar (fixed
   waits; dumpmodels_sinar's model-list merge is under a flock since #250).
+- **Files changed** (as built): `tools/mrm-bot/waitready.mjs` (new), `gonext.mjs`, `tickall.mjs`, `estfill.mjs`,
+  `disclabourpar.mjs`, `addparts.mjs`; `tools/step2/apply_plan.py` (gonext gate); `tools/batch/phase_a.py` (step 6 rates
+  check); `worker/autopilot_worker/mac_run.py` (the "not confirmed" stop); `web/src/lib/case-stop.ts` (stop popup kinds);
+  tests `worker/tests/test_mac_run.py`, `web/src/lib/case-stop.test.ts`.
+- **Speed note**: around a Save, `clickOks` waits the full `gap` for a second OK even when there is one, so these changes give no
+  speed gain there; they are for correctness. The capped `networkidle` waits are in practice fixed 1.5–2 s waits on pages that
+  keep polling (no RC evidence that they catch the price lookup).

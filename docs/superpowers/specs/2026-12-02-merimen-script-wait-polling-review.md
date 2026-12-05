@@ -72,3 +72,19 @@ Reviewers: egm-design (one Major) and egm-codebase-details (one Major), both ran
 | Dialog hidden on click while its form posts read as done early | Nit | FIX (code) | Up to 2 s for a navigation to start, then up to 30 s to load |
 | Next check passed on an Apply & Submit already showing | Nit | FIX (code) | Buttons showing before Next are marked and do not count |
 | URL-unchanged reload then next dialog | Nit | FIX | Same marking fixes it; reuse-in-place risk added to doc |
+
+## Round 8
+Reviewers: egm-design (2 Major) and egm-codebase-details (2 Major), both ran. **Not clean.**
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Hidden-dialog wait: 2 s timeout covered the whole navigation (round-7 fix failed) | Major | FIX (code) | Two steps: 2 s for the main frame to navigate, then up to 30 s to load; STOP if it never loads |
+| Marked every Apply & Submit before Next, also hidden ones | Major | FIX (code) | Only visible ones are marked |
+| tickall.mjs pressed Apply & Submit again in flight; not in the doc | Major | FIX (code + doc) | Same pressed-button tracking; doc section; the 3.5 s / 8 s waits kept on purpose (tab closes next) |
+| Non-goal "not touching apply_plan.py" broken; no changed-files list | Major | FIX (doc) | Goal change recorded; files list |
+| STOP-text test misread the catch-all | Nit | FIX (test) | Quote-aware extraction; asserts "gonext.mjs failed:" |
+| "still showing after 3 presses" after 1 press | Nit | FIX (code) | Real count |
+| waitready comment; old "no slower" lines; wording; Apply & Submit ≠ insurer submit | Nit | FIX (doc/comment) | |
+| clickOks / networkidle speed claims | Nit | FIX (doc) | Speed note |
+| Negative match on `<PLATE> STOP:` | Nit | Accepted | finish.py / manual_prices print `HINGE STOP` / `PRICE STOP`; doc says so |
+| safe() claim unverified | Nit | Checked | mrm.py safe() returns the output, never raises |
