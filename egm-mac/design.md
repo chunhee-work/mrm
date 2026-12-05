@@ -1,7 +1,7 @@
-# Website worker runs the Mac batch scripts (rev 19, 2026-12-05)
+# Website worker runs the Mac batch scripts (rev 20, 2026-12-05)
 
 Rev 1 (2026-11-29) was the plan; the code was built from it and has moved on (Mac mini host, several cases at once, head-start
-planner). Rev 2-19 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
+planner). Rev 2-20 describe what the code does now, from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
 Owner rules this design must keep: `egm-mac/owner_rules_context.md`.
 
 ## Goal
@@ -81,7 +81,7 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
 | `mac_plan.py`, `mac_headstart.py` | the Step 2 planner (below) |
 | `loop.py`, `pool.py`, `store.py`, `jobs.py` | claim, slots, login, re-login, the same-plate wait (`store.plate_ahead`) |
 | `agent.py`, `rules.py`, `pipeline.py`, `__main__.py` | the agent runner and its deny list, the rules checkout, the `checks` job; `__main__._creates_one_at_a_time` is off on this path, so new cases are created side by side |
-| `relogin.py`, `config.py` | the re-login and its database limits (holds, caps, cool-downs); the switches and their defaults |
+| `relogin.py`, `config.py` | the re-login and its database limits (holds, caps, cool-downs); the worker's core switches (the others are read where they are used, see Switches) |
 
 ## Flow
 1. **Same plate** (owner 2026-12-05), before every Phase A / B job: (a) a host lock per plate (`loop._plate_lock`, a file lock in
@@ -111,7 +111,8 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
    names and no extra parts (`report/final_<P>.json` and `extras_<P>.json` both empty files or missing; a file holding `[]` is not empty) Step 2 does not start (a
    person stop).
    What this path writes back: the case line, the timeline rows, the Merimen ids and Phase A's browser minutes. The photo model's
-   learning rows are written by the website itself on 「完成」 (`recordLearning`), so they keep flowing. Not written on this path
+   learning rows are written by the website itself on 「完成」 (`recordLearning`), now their only writer; a failed write is only
+   logged, with no retry (a next-plan item). Not written on this path
    (next-plan items): the estimate total (`total_rm`), Phase B's browser minutes, the `photo_upload_log` / `step2_log` rows and the
    playbook 09 completion line, which the worker's own steps used to fill.
 4. **Planner**: a headless Claude Code agent (`mac_plan.py`, `WORKER_PLANNER_CMD`, `WORKER_PLANNER_TIMEOUT` 900 s per try; a time-out is
@@ -130,7 +131,7 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
    `s2/`). Tools: Read/Glob/Grep/WebSearch, `price_lookup.py`, and Write/Edit in `~/mrm-bot/s2` (acceptEdits), with a deny list on
    this case's batch files and the session files. It can write any other plate's file in `s2` (only the prompt says not to), and
    read every case folder under `worker_batches` (the odometer read, Read only, can too). The planner runs in the rules checkout
-   with `--setting-sources project` (owner brief 2026-11-30), so that checkout's `.claude/settings.json` allow rules and its
+   with `--setting-sources project` and `--strict-mcp-config` (no MCP servers) (owner brief 2026-11-30), so that checkout's `.claude/settings.json` allow rules and its
    `CLAUDE.md` (which asks for Chinese replies, so a note may be in Chinese) also apply; the worker's deny list wins over them and
    also refuses other shells and runners (for example `node`, `npx`, `bash`, `curl`, `python3 -c`) and every Merimen script (`*.mjs`, `phase_a.py` … `mrm.py`;
    `mac_plan.PLANNER_DENY`), whatever the checkout allows. Any other command the checkout allows outside `PLANNER_DENY` (which also refuses `git`, `gh`, `ssh`, `scp`) still runs, for example other `python3` runs (open question 11). `mac_headstart.plan` reuses the head-start plan, revises only changed names, or
@@ -145,7 +146,7 @@ per-case head-start limit, and a load test on the Mac mini (below). None of that
 5. **Same estimate on a re-run** (plan #246): plans are reused by a hash of the names (`plan_made_` / `plan_applied_` /
    `plan_done_` marks); manual prices and door hinge comments are set by code (`manual_prices.py`, `hinge_cmt.py`).
 6. **Finished case** (owner 2026-12-05): on this path the `checks` job only purges and marks the case done, right after "Ready to
-   submit in Merimen by hand" (before the person submits; a done case gets no further worker job, and once purged the price record and logs are gone, so
+   submit in Merimen by hand" (before the person submits; also while the org's gate is closed the `checks` job purges first and then waits; a done case gets no further worker job, and once purged the price record and logs are gone, so
    a later question about a price is answered from Merimen). It runs `mac_phase.purge` just before it marks the case done. It ends a
    head start still running, then deletes the batch folder's contents (PDFs, photos, `up/`, `data/<PLATE>.json`, logs, head-start
    files in the folder; the head-start plan copy in `s2/` stays, see Risks) and `~/mrm-bot/{cases,report,uploads}_<case id>.json`. It keeps (`KEEP_AFTER_DONE`, no customer details): `ids.txt`
@@ -249,7 +250,7 @@ the reason and the fix (stopped-case popup).
 
 ## Risks and limits
 - **Same plate twice at once** (now held back by the plate lock and wait, owner 2026-12-05; the owner's own Mac runs are not): `~/mrm-bot/extmap_b4.json` (plate → Merimen case id, read by `estfill.mjs`), `photoplan.json`,
-  `s2/final_plan_`, `apply_`, `cat_`, `headstart_plan_`, `man_`, `cmt_`, `tick_`, `miss_<PLATE>` and `state/rows_` / `sel_<PLATE>_*`
+  for example `s2/final_plan_`, `apply_`, `autocmt_`, `plan_<P>.log`, `cat_`, `headstart_plan_`, `man_`, `cmt_`, `tick_`, `miss_<PLATE>` and `state/rows_` / `sel_<PLATE>_*`
   are keyed by plate only, shared by all batches and by the owner's own runs. Two cases of one plate running together can write one
   case's estimate details into the **other case's Merimen case**. Only `final_plan` has a per-batch copy put back over it. The
   owner's own Mac runs are not covered by the wait.

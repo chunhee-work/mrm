@@ -262,3 +262,14 @@ Reviewers: egm-codebase-details (clean, 3 Nits) and egm-design (1 Major, checked
 | Price record and logs gone after done | Nit | FIX (doc) | |
 | Head-start wait follows `WORKER_PLANNER_TIMEOUT` | Nit | FIX (doc) | |
 | Gates before the Phase A claim (photo model, workshop confirm) as timing inputs; checks-step comment | Nit | Next plan | |
+
+## Round 19
+
+Reviewers: egm-design and egm-codebase-details, both ran. **Clean** (no Blocker or Major; Nits only).
+
+| Finding | Severity | Decision | What changed |
+|---|---|---|---|
+| Learning rows: website is the only writer, failure only logged; stale web comments | Nit | FIX (doc + comment) | Next-plan item for a retry |
+| Unused `pressed_at` could bring back the round-18 Major | Nit | FIX (code) | Parameter removed; `DONE_PRESSED_AT` always removed; test |
+| `checks` did not purge while the org gate was closed | Nit | FIX (code + doc) | Purges first, then waits; test |
+| config.py row; `--strict-mcp-config`; plate-keyed file list | Nit | FIX (doc) | |

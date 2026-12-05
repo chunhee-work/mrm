@@ -661,7 +661,7 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
         prep = _prep_line(case, (t_build, t_wait), (t_wait, time.monotonic()))
         run = runner(batch, _plate(case), planner=planner, account=acc, test=not writes,
                      manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "",
-                     guard=getattr(driver, "guard", None) or (lambda: True))  # no pressed_at: "Try again" on a PRICE STOP must count as the press (egm-mac r18)
+                     guard=getattr(driver, "guard", None) or (lambda: True))
     odo = _odo_cost.pop(str(case.get("id") or ""), "")  # a read made while building Phase B's batch (egm r5: every cost shown)
     common = dict(script_lines=[prep, rules_line] + ([odo] if odo else []) + _lines(run))
     if run.undone:  # not a stop for a person: the next 完成 press is a new Phase B (followup_steps: Done later than this job)

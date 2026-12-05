@@ -58,6 +58,7 @@ def test_phase_b_never_sets_the_done_press_time():
     """egm-mac r18: Try again re-queues Phase B with the old 完成 time; a PRICE STOP must clear on Try again, so no DONE_PRESSED_AT."""
     import inspect
 
-    from autopilot_worker import mac_phase
+    from autopilot_worker import mac_run
 
-    assert "pressed_at=" not in inspect.getsource(mac_phase._phase_b)
+    src = inspect.getsource(mac_run.phase_b)
+    assert "pressed_at" not in src and 'env.pop("DONE_PRESSED_AT", None)' in src

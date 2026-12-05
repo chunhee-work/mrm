@@ -616,18 +616,14 @@ def applied_mark(batch: str, plate: str) -> str:
 
 
 def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: bool = False, manager: str = "", adjuster: str = "",
-            timeout: int = 7200, runner=_run, guard=lambda: True, pressed_at: float | None = None) -> MacRun:
+            timeout: int = 7200, runner=_run, guard=lambda: True) -> MacRun:
     """phase_b.py, then the planner (REVISE on the changed names, or the full plan when Phase A wrote none), then apply_plan.py.
     `planner(batch, plate, phase_b_output) -> (ok, note)` writes ~/mrm-bot/s2/final_plan_<PLATE>.json."""
     env = _env(batch=batch, account=account, test=test, done=True, plate=plate, manager=manager, adjuster=adjuster)
     env["NAMES_DIR"] = os.path.join(batch, "db", "names")
-    # DONE_PRESSED_AT is not set on this path (egm-mac r18): "Try again" re-queues Phase B without a new 完成 time, so with it a
-    # person who checked a PRICE STOP's price and pressed Try again would get the same stop back each time. Unset = any later run
-    # of Phase B confirms the price that is on the page (plan #246 as on the Mac when the variable is not given).
-    if pressed_at:
-        env["DONE_PRESSED_AT"] = f"{pressed_at:.3f}"
-    else:
-        env.pop("DONE_PRESSED_AT", None)
+    # never DONE_PRESSED_AT (egm-mac r18): "Try again" re-queues Phase B without a new 完成 time, so with it a person who checked a
+    # PRICE STOP's price and pressed Try again would get the same stop back each time; unset = a later Phase B confirms the page price
+    env.pop("DONE_PRESSED_AT", None)
     if test:  # TEST never changes the real photo plan: a copy in the batch folder (phase_b.py and naming.py read PHOTOPLAN)
         env["PHOTOPLAN"] = test_photoplan(batch)
     # `guard()` is False once the user took 完成 back or changed a name (the website cancels only a job still queued and counts on
