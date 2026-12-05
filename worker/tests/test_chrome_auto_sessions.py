@@ -252,3 +252,39 @@ def test_relogin_types_nothing_when_another_browser_answers_on_the_port(env, mon
     monkeypatch.setattr(cp, "same_browser", lambda _port, version=None: True)
     _sync(cfg, repo, host, lambda port: LOGGED_OUT, t=3.0, relogin=lambda o, p: tries.append(o) or "skipped")
     assert tries == ["org2"]
+
+
+def test_login_check_is_put_back_offline_when_another_browser_answers(monkeypatch):
+    """Plan C/D: right before a login check types, the port must still answer with the proven browser id; else it is released
+    as `offline` and nothing is typed."""
+    monkeypatch.setenv("WORKER_CHROME_AUTO", "on")
+    key = cp.key_for("o2")
+    cp.publish(cp.make_map({"main": 9322, key: 51001}, {"owner": "main", "o2": key}, {}, auto={key}, on=True))
+    monkeypatch.setattr(cp, "live_script_keys", lambda: set())
+    asked = []
+    monkeypatch.setattr(cp, "same_browser", lambda port, version=None: asked.append(port) or False)
+
+    class VRepo:
+        finished = None
+
+        def claim_verify(self, skip=()):
+            return {"org_id": "o2"}
+
+        def owner_email(self, org):
+            return None
+
+        def finish_verify(self, org, decision, **k):
+            VRepo.finished = decision
+
+        def chrome_taken_by_other(self, org, port):
+            return False
+
+    typed = []
+    loop._verify_wait.clear()
+    try:
+        loop.verify_once(Config.from_env({"MERIMEN_LOGIN": "on"}), VRepo(), lambda u, p, port: typed.append(port), b"k" * 32)
+    finally:
+        loop._verify_wait.clear()
+        cp.STATE.clear()
+        cp.reset()
+    assert asked == [51001] and typed == [] and VRepo.finished["reason"] == "offline"

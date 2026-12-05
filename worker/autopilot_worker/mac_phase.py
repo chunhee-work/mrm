@@ -201,18 +201,24 @@ def _chrome_gone(driver, case: dict, port_at_start: int | None, run, phase: str,
 
     from . import chrome_ports
 
+    if run.photo_stage and run.code != 0:
+        # playbook 06: a Phase B photo write that broke half way is never put back, a person looks. The Chrome usually goes away
+        # while a photo script is writing; the next script then sees it (exit 76), so a 76 here is such a break too (plan #254 r7)
+        if getattr(run, "chrome_changed", False):
+            run.stops.insert(0, f"{run.plate}: the photo work in Merimen broke half way (the account's Chrome was restarted): look at the case's photos in Merimen, then press Try again (playbook 06)")
+        return None
     if getattr(run, "chrome_changed", False):  # the script itself saw another Chrome (or none) on the port: never a stop
-        return Outcome("requeue", error="chrome_restarted",
+        return Outcome("requeue", error="chrome_restarted", stop_error="chrome_restarted",
                        event=f"Phase {phase} interrupted (the account's Chrome was restarted). It runs again by itself from where it stopped."[:EVENT_MAX],
                        **common)
-    if not port_at_start or run.code == 0 or run.photo_stage:  # a Phase B photo write that broke half way stays a stop (playbook 06)
+    if not port_at_start or run.code == 0:
         return None
     # only positive evidence: the org's Chrome is proven on ANOTHER port now. No port in this tick's map is "not known" (a slow
     # DevTools answer), never taken as a restart: the run's own stop or put-back stands
     now_port = chrome_ports.current().port(case.get("org_id") or "")
     if now_port is None or now_port == port_at_start:
         return None
-    return Outcome("requeue", error="chrome_restarted",
+    return Outcome("requeue", error="chrome_restarted", stop_error="chrome_restarted",  # the last try waits for a person (r7)
                    event=f"Phase {phase} interrupted (the account's Chrome was restarted). It runs again by itself from where it stopped."[:EVENT_MAX],
                    **common)
 

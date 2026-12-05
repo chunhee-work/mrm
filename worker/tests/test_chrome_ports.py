@@ -238,17 +238,21 @@ def test_failed_start_backoff_and_one_mail(tmp_path):
     mails = []
     no_answer = lambda argv: host.launch(argv, answer=False)  # noqa: E731
     t = 0.0
+    waits = []
     for _ in range(4):
         _tick(cfg, repo, host, t, launch=no_answer, mail=mails.append)
         t += cp.LAUNCH_LIMIT + 1
         tk = _tick(cfg, repo, host, t, launch=no_answer, mail=mails.append)
         assert tk.waiting["o"] == ("waiting_chrome", "chrome_start_failed")
+        waits.append(cp.STATE.retry_at[cp.key_for("o")] - t)
+        assert _tick(cfg, repo, host, cp.STATE.retry_at[cp.key_for("o")] - 1, launch=no_answer).waiting["o"][1] == "chrome_start_failed"
         t = cp.STATE.retry_at[cp.key_for("o")] + 1
+    assert waits == [60.0, 300.0, 900.0, 900.0]  # 1, 5, then 15 minutes between starts
     assert cp.STATE.fails[cp.key_for("o")] == 4 and mails == ["o"]  # mailed once after 3 failures
     assert len(host.launched) == 4
 
 
-def test_db_error_starts_closes_and_deletes_nothing(tmp_path):
+def test_db_error_starts_nothing(tmp_path):
     host, cfg = Host(), _cfg(tmp_path)
     prof = cp.profile_for(cfg.state_dir, cp.key_for("o"))
     host.start(prof)
@@ -490,7 +494,7 @@ def test_selftest_fails_when_not_proven(tmp_path):
 # ------------------------------------------------------------------------------------------------- review round 1 (PR #255)
 
 
-def test_ps_failure_keeps_the_map_and_decides_nothing(tmp_path):
+def test_ps_failure_keeps_the_map_and_starts_nothing(tmp_path):
     host, cfg = Host(), _cfg(tmp_path)
     prof = _running(cfg, host, "o")
     repo = Repo(work={"o": "t", "p": "t"})
@@ -797,3 +801,15 @@ def test_cleanup_keeps_the_folder_of_an_org_with_work_by_itself(tmp_path):
     assert os.path.isdir(work)
     cp._cleanup(cfg, repo, {}, {}, set(), lambda _o: False)
     assert not os.path.isdir(work)
+
+
+def test_slow_ps_counts_as_failed(monkeypatch):
+    """Plan A: `ps` gets 10 s; one that does not answer in time is a failed `ps` (None), like one that cannot run."""
+    seen = {}
+
+    def slow(argv, **kw):
+        seen.update(kw)
+        raise cp.subprocess.TimeoutExpired(argv, kw.get("timeout"))
+
+    monkeypatch.setattr(cp.subprocess, "run", slow)
+    assert cp._ps() is None and seen.get("timeout") == 10
