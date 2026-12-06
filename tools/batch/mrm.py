@@ -29,10 +29,34 @@ def acc_env():
     return {**os.environ, "SESSF": SESSF, "CDP": CDP}
 
 
-def run(*a, timeout=900):
+GAP = float(os.environ.get("START_GAP", "0.5"))
+
+
+def _stagger(clock=time.time, sleep=time.sleep):
+    """2026-11-30 test: 6 scripts started in the SAME instant -> all failed and TC0607 was logged out; started 0.5 s apart,
+    12 ran at once (14/14 OK, still logged in). Every script start, across all processes, waits until GAP s after the last one
+    (file lock on ~/mrm-bot/state/last_start). worker/autopilot_worker/mac_run.py relies on this for the .mjs starts."""
+    import fcntl
+    os.makedirs(os.path.join(H, "state"), exist_ok=True)
+    with open(os.path.join(H, "state", "last_start"), "a+") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            fh.seek(0); last = float(fh.read().strip() or 0)
+            w = last + GAP - clock()
+            if 0 < w <= GAP:   # a clock jumped back: never wait longer than one gap
+                sleep(w)
+            fh.seek(0); fh.truncate(); fh.write(repr(clock())); fh.flush()
+        except ValueError:
+            fh.seek(0); fh.truncate(); fh.write(repr(clock())); fh.flush()
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
+def run(*a, timeout=900, env=None):
     sync_session()   # a newer login in the window always wins over the saved file, before ANY script touches Merimen
+    _stagger()       # never two Merimen scripts in the same instant (0.5 s apart)
     a = [SESSF if x == "session_base.txt" else x for x in a]
-    r = subprocess.run(["node", *a], capture_output=True, text=True, cwd=H, timeout=timeout, env=acc_env())
+    r = subprocess.run(["node", *a], capture_output=True, text=True, cwd=H, timeout=timeout, env={**acc_env(), **(env or {})})
     return r.stdout + r.stderr
 
 

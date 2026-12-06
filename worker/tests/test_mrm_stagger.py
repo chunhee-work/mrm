@@ -1,0 +1,70 @@
+"""tools/batch/mrm.py _stagger: Merimen scripts never start in the same instant (owner 2026-11-30: 6 at once logged the account
+out; 0.5 s apart was fine). mac_run.py relies on it for the .mjs starts inside a batch."""
+import importlib.util
+import os
+import subprocess
+import sys
+import time
+
+_P = os.path.join(os.path.dirname(__file__), "..", "..", "tools", "batch", "mrm.py")
+
+
+def load(home, monkeypatch):
+    monkeypatch.setenv("HOME", str(home))
+    spec = importlib.util.spec_from_file_location("mrm_stagger_t", _P)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def test_second_start_waits_the_gap(tmp_path, monkeypatch):
+    m = load(tmp_path, monkeypatch)
+    now = [1000.0]; slept = []
+    clock = lambda: now[0]
+    def sleep(s):
+        slept.append(round(s, 3)); now[0] += s
+    m._stagger(clock=clock, sleep=sleep)
+    assert slept == []
+    now[0] += 0.1
+    m._stagger(clock=clock, sleep=sleep)
+    assert slept == [0.4]
+    now[0] += 5
+    m._stagger(clock=clock, sleep=sleep)
+    assert slept == [0.4]  # long after the last start: no wait
+
+
+def test_clock_jump_and_bad_file_never_block(tmp_path, monkeypatch):
+    m = load(tmp_path, monkeypatch)
+    f = tmp_path / "mrm-bot" / "state" / "last_start"
+    f.write_text("9999999999")  # a start far in the "future"
+    slept = []
+    m._stagger(clock=lambda: 100.0, sleep=slept.append)
+    assert slept == []
+    f.write_text("garbage")
+    m._stagger(clock=lambda: 100.0, sleep=slept.append)
+    assert slept == [] and float(f.read_text()) == 100.0
+
+
+def test_run_staggers_every_start_and_keeps_the_cdp(tmp_path, monkeypatch):
+    m = load(tmp_path, monkeypatch)
+    calls = []
+    monkeypatch.setattr(m, "sync_session", lambda: None)
+    monkeypatch.setattr(m, "_stagger", lambda: calls.append("gap"))
+    class R:
+        stdout, stderr = "ok", ""
+    seen = {}
+    def fake_run(cmd, **kw):
+        seen.update(cmd=cmd, env=kw["env"]); return R()
+    monkeypatch.setattr(m.subprocess, "run", fake_run)
+    assert m.run("rows.mjs", "1", "2", "session_base.txt", env={"X": "1"}) == "ok"
+    assert calls == ["gap"]
+    assert seen["cmd"][-1] == m.SESSF and seen["env"]["CDP"] == m.CDP and seen["env"]["X"] == "1"
+
+
+def test_processes_started_together_are_spread(tmp_path):
+    code = ("import importlib.util,os,time;os.environ['HOME']=%r;s=importlib.util.spec_from_file_location('m',%r);"
+            "m=importlib.util.module_from_spec(s);s.loader.exec_module(m);m._stagger();print(time.time())") % (str(tmp_path), _P)
+    os.makedirs(tmp_path / "mrm-bot" / "state", exist_ok=True)
+    ps = [subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True) for _ in range(3)]
+    ts = sorted(float(p.communicate(timeout=30)[0]) for p in ps)
+    assert all(b - a >= 0.45 for a, b in zip(ts, ts[1:])), ts
