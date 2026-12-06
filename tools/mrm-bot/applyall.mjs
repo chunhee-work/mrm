@@ -78,8 +78,9 @@ await open(SEL,'input[type=checkbox][name=CP]');
 let st=await state();
 if(!st.n){why.push('no CP checkboxes on dsp_selection (logged out / wrong case?)');throw new Error('nosel');}
 console.log('ticked',await tick());
-let n0=navs;const sv=await clk('^Save$');console.log('save',sv);if(!sv){why.push('no Save button on Select Parts');throw new Error('nosave');}
-selSaved=true;   // from here until Next is confirmed, any failure is a stop (no fallback Saves, PR 251)
+let n0=navs;selSaved=true;   // set before the click: an error during it may follow a Save that landed
+const sv=await clk('^Save$');console.log('save',sv);if(!sv){selSaved=false;why.push('no Save button on Select Parts');throw new Error('nosave');}
+// from here until Next is confirmed, any failure is a stop (no fallback Saves, PR 251)
 const ta=await settle(n0,{quiet:3000,nonav:5500});console.log('thatcham',ta);if(await asShowing()){why.push('Thatcham Apply & Submit still showing after Save ('+ta+' presses)');throw new Error('selfail');}   // PR 251: no more Saves
 if(process.env.APPLYALL_FORCE_FAIL==='sel'){why.push('APPLYALL_FORCE_FAIL=sel (after the Select Parts Save, for the gate run)');throw new Error('selfail');}
 await open(SEL,'input[type=checkbox][name=CP]');st=await state();

@@ -1,4 +1,4 @@
-# Port the Mac live-test fixes into the website worker (PR 260, rev 12, 2026-12-06)
+# Port the Mac live-test fixes into the website worker (PR 260, rev 13, 2026-12-06)
 
 Revisions:
 - rev 2 took in `egm-260/zoom_out_report.md`;
@@ -11,7 +11,8 @@ Revisions:
 - rev 9 took in review-loop round 3;
 - rev 10 took in review-loop round 4;
 - rev 11 took in review-loop round 5;
-- rev 12 took in review-loop round 6.
+- rev 12 took in review-loop round 6;
+- rev 13 took in review-loop round 7.
 
 ## Goals & Non-Goals
 ### Goal
@@ -36,6 +37,7 @@ This PR is done when all of these hold:
 - `sync-playbook.mjs --check` passes. This is item 8's test.
 
 CI installs no Chromium, so the browser tests are skipped there: `test_saved_manual_rows.py`, `test_delrow_bracket_match`,
+`test_delrow_deletes_only_the_exact_row_next_to_its_bracketed_twin`,
 `test_selcheck_reads_values_and_labels` and the whole of `test_applyall_fake.py`. The merge gate for those is a local run that
 shows them passed.
 
@@ -192,7 +194,8 @@ part of the name.
 It returns nothing when there are no photo names, or only view photos (the same as `guard()`). `keep` is
 `side_guard.cp_labels(H, P)`: the labels (`s2/cat_<P>.json`) of the CP values the case was ticked with, from `s2/apply_<P>.json`
 (apply_plan's own list after suffix fixes, the pair rule and `guard()`), else `s2/final_plan_<P>.json`, plus the descriptions of
-the plan's manual rows. A row named like one of
+the plan's manual rows (those come from `final_plan_<P>.json`, the plan before `guard()`: a manual row `guard()` dropped still
+keeps a row of that name, which can only keep a row, never delete one). A row named like one of
 them is never returned: a windscreen the plan chose stays even with no photo named "windscreen", and a door `guard()` took out is
 a Thatcham add again.
 
@@ -469,9 +472,9 @@ playbook/08 gains two lines under "Save + verify":
     `mac_run.py` comes from `~/apc-worker/mrm`. Commits that land in the rules repo first reach a worker still on the old
     `mac_run`: the NOT DELETED line is then no stop, and "parts not ticked after 2 tries" reads as "press Try again without
     changing anything".
-  - Mitigation: stop the worker, then pull and set up, then restart it. With `RULES_DIR`, update `~/apc-worker/mrm` and restart
-    the worker before the commits are pushed to the rules repo (the new `mac_run` reads the old scripts' lines the same way), or
-    keep the worker stopped until both are updated.
+  - Mitigation: stop the worker, then pull and set up, then restart it. With `RULES_DIR`, keep the worker stopped until both
+    `~/apc-worker/mrm` and the rules repo are updated: a new `mac_run` with a rules checkout that has no `selcheck.mjs` gives
+    every Phase B case the old-copies check stop.
   - `refresh()` pulls when `mac_phase._HostLock` allows it: no other case's script running, or no pull tried for `PULL_DUE`, and
     always on the first job after a start (`worker/autopilot_worker/rules.py` docstring). Otherwise a job keeps the checked-out
     commit and says "not pulled".
@@ -521,11 +524,13 @@ owner's rules repo; confirm it there).
    - always: `cd ~/apc-worker/mrm && git pull && HOME=~/apc-worker/home FORCE=1 bash worker/mac_host/setup.sh` (this checkout
      carries `mac_run.py`). setup.sh installs into `$HOME/mrm-bot`, so `HOME=~/apc-worker/home` is required: without it the
      command overwrites the owner's own `~/mrm-bot` and leaves the worker's copy old. With `RULES_DIR`, put `RULES_DIR=<the
-     checkout>` in front too (setup.sh reads it; the operator's shell does not have the worker's launch environment). Check
-     afterwards that `~/apc-worker/home/mrm-bot/selcheck.mjs` and `applyall.mjs` exist;
+     checkout>` in front too (setup.sh reads it; the operator's shell does not have the worker's launch environment). Without
+     `RULES_DIR`, check afterwards that `~/apc-worker/home/mrm-bot/selcheck.mjs` and `applyall.mjs` exist (with `RULES_DIR`
+     setup.sh's copy check fails here, because the rules checkout is not updated yet: check after the next bullet);
    - with `RULES_DIR`, then: push the same commits to the owner's rules repo, `git pull` in the `RULES_DIR` checkout, and run
      `FORCE=1 bash tools/mrm-bot/sync.sh install` from it with `HOME=~/apc-worker/home`, so `~/apc-worker/home/mrm-bot` holds the
-     rules repo's copies (with the worker stopped, `rules.refresh()` does not do this). The gate run then runs from the
+     rules repo's copies (with the worker stopped, `rules.refresh()` does not do this). Then check that
+     `~/apc-worker/home/mrm-bot/selcheck.mjs` and `applyall.mjs` exist. The gate run then runs from the
      `RULES_DIR` checkout, the code the worker will run.
 3. Keep the worker stopped through step 4, so no other job runs and `APPLYALL=1` reaches only this case.
 4. Gate run on spare case 22322366, by hand, from the checkout of step 2 (`RULES_DIR`, else `~/apc-worker/mrm`).
@@ -589,7 +594,7 @@ owner's rules repo; confirm it there).
 6. Turn `APPLYALL=1` on only after a clean gate run and the owner's decision on the old chain.
 
 ## Detailed Implementation Plan
-Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on the branch (2026-12-06, rev 12):
+Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on the branch (2026-12-06, rev 13):
 - `python -m pytest worker/tests -q`: 1272 passed, 82 skipped (CI has no Chromium);
 - the browser files with Chromium (`PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers python -m pytest -rs
   worker/tests/test_saved_manual_rows.py worker/tests/test_thatcham_delete.py worker/tests/test_tick_check.py
@@ -709,10 +714,10 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
   done mark (§6). Any run that is not a hand-tick stop removes that mark, a put-back run (logout, Chrome changed) too, so a
   logout between two hand-tick stops gives one more first-time sentence: the same rule as the PR 251 `nn_mark`, accepted.
 - Modify `worker/autopilot_worker/mac_run.py` `_apply_clean`: a `<P> planned but not on the page:` line holding a `CP ` or
-  `CM ` entry fails the landing, on both paths (applyall's `done` branch too); N / R entries are printed only and do not.
+  `CM ` entry fails the landing; N / R entries are printed only and do not. In `phase_b`, that line also means the page loaded,
+  so a `ticked 0|0|0|0` with it is not the "page did not load" retry.
 - Modify `tools/batch/mrm.py` and `worker/autopilot_worker/mac_run.py` `old_select_parts_copies`: in an installed folder
-  (`tickall.mjs` there), a missing `selcheck.mjs` (and `applyall.mjs` with `APPLYALL` on) is listed as `<file> (missing)`, the
-  existing check stop.
+  (`tickall.mjs` there), a missing `selcheck.mjs` is listed as `selcheck.mjs (missing)`, the existing check stop.
 - Modify `web/src/lib/case-stop.test.ts`: pin both step 4 sentences as `hand`, with the exact STOP text apply_plan prints.
 - Tests:
   - `worker/tests/test_tick_check.py` (new): `test_labour_taken_off_is_reported_and_parts_stop` (incl. a `gone` CM),
@@ -722,7 +727,7 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
     (checks the retry file), `test_readback_unreadable_page_and_lost_save_are_stops`, `test_readback_a_retick_that_stops_is_a_stop`.
     The `_tick_readback` helper runs the source of `apply_plan.py` cut from `def tick_readback` to `def price_manual`
     (apply_plan runs a batch on import), so those two functions must stay in that order;
-  - `worker/tests/test_mac_run.py` (modify): `test_a_planned_part_or_misc_not_on_the_page_fails_the_landing`,
+  - `worker/tests/test_mac_run.py` (modify): `test_a_planned_part_or_misc_not_on_the_page_fails_the_landing`, `test_a_select_parts_page_that_never_loaded_is_applied_again` (modify: a gone line is not "did not load"),
     `test_parts_not_ticked_twice_asks_for_a_tick_by_hand_not_change_nothing` (also
     the second time: the hand fix and the done mark),
     `test_old_select_parts_copies` (a missing selcheck.mjs);
@@ -741,8 +746,14 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
   - new `FRESH`, `applyall_on`, `_applyall_run`, `applyall` and `sel_lines`; `applyall` calls `nostop` with `RESULT.stop` and
     returns (no fallback), and drops `(readonly)` rows from the empty conditions it writes to `fresh_<P>.json`;
   - new `price_manual`, shared by both paths and run once per case.
+  - in `one()`, after the apply file is written and before tickall: `if applyall_on() and applyall(p,c,e,P,C): return` (`'stop'`
+    is truthy, so a stop returns too);
+  - pass `FRESH=<the fresh plates that finish runs>` to finish.py in its environment.
 - Modify `worker/autopilot_worker/mac_run.py` `_apply_clean`: accept the line `<P> applyall done in N s` as a clean apply, and
-  still check the plan's manual rows against the rows read after the run.
+  still check the plan's manual rows against the rows read after the run; the Item 6 gone-line check stays ahead of this branch,
+  so it applies to applyall runs too.
+- Modify `tools/batch/mrm.py` and `worker/autopilot_worker/mac_run.py` `old_select_parts_copies`: with `APPLYALL` on, a missing
+  `applyall.mjs` is listed as `applyall.mjs (missing)` too.
 - Modify `tools/step2/finish.py`: new `FRESH` and `fresh()` (the rows file through `load_rows`: missing, empty or corrupt is not
   fresh, so checkall gets no `REUSE` for it); the fresh-path conditions on `DIRTY` (from Item 3b).
 - Modify `tools/batch/checkall.py`: new `REUSE`.
@@ -763,7 +774,8 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
 **Item 8. Playbook and decisions.**
 - Modify `playbook/07-select-parts-and-labour.md` and `playbook/08-estimate-details.md` (the §8 lines).
 - In `playbook/07`, replace the "Website worker: Thatcham door with no photo" bullet on the worker-only delete with a pointer to
-  the new section, and make the read-back line say a part or misc still off, or a planned misc not on Select Parts, is a STOP.
+  the new section, and make the read-back line say a part or misc box on the page still off is the hand-tick STOP, and a planned part or misc not
+  on Select Parts at all ends "Step 2 did not fully land" (added by hand, then only the final checks).
 - Modify the generated copies: `web/src/lib/playbook/generated.ts`, `worker/autopilot_worker/playbook/*` and
   `worker/autopilot_worker/playbook/manifest.json`
   (`node scripts/sync-playbook.mjs`).

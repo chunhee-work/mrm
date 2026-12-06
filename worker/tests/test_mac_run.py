@@ -655,6 +655,10 @@ def test_a_select_parts_page_that_never_loaded_is_applied_again(tmp_path):
     # the page loaded but showed none of the plan's codes (labour ticked): not "did not load"
     run = mac_run.phase_b(batch("p"), "BNN6055", planner=ok, runner=only_apply(B_OK.replace("ticked 3|1|1|0", "ticked 0|1|1|0")))
     assert "by hand" in run.stops[0]
+    # nothing ticked because the plan's boxes are not on the page at all: the read-back saw the page -> "did not fully land" at once
+    gone = B_OK.replace("ticked 3|1|1|0", "ticked 0|0|0|0") + 'BNN6055 planned but not on the page: ["CP 1@1"]\n'
+    run = mac_run.phase_b(batch("g"), "BNN6055", planner=ok, runner=only_apply(gone))
+    assert "did not load" not in run.stops[0] and "by hand" in run.stops[0]
     crash = B_OK + "Traceback (most recent call last):\n  File x\nsubprocess.TimeoutExpired: node\n"
     run = mac_run.phase_b(batch("c"), "BNN6055", planner=ok, runner=lambda c, e, t: (1, crash) if "apply_plan" in " ".join(c) else (0, B_OK))
     assert "ticks the plan again" in run.stops[0]

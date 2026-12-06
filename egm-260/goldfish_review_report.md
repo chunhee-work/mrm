@@ -121,3 +121,16 @@ Fixed:
 - Nits: Goals list the fallback and `stop` path as gate-run covered; `names_for` photoplan.json fallback; gate-run env order
   (BATCH_DIR before HOME, `$HOME` paths); run 7 STOP line is a prefix check; HINGE CMT only in runs 1, 3-6; README changes named;
   applyall read-back guards `childNodes[0]` in two more spots; verification record rev 12 (1272 passed / 82 skipped).
+
+## Round 7 (rev 12 -> rev 13): not clean
+Reviewers: design critic, implementation readiness, codebase details. All ran. 2 Majors (doc only), Nits.
+
+Fixed:
+- Major: Rollout mitigation "restart before the rules-repo push" was wrong (new preflight would stop every case without
+  selcheck.mjs in the rules checkout): only "keep the worker stopped until both are updated"; step 2's file check moved after the
+  RULES_DIR install.
+- Major: Item 8 still told the playbook to call a planned misc not on Select Parts a STOP: reworded to the §8 / playbook rule.
+- Nits: Goals CI-skip list has the delrow twin test; cp_labels manual rows are pre-guard (keep only); Item 6 clauses that need
+  Item 7 moved to Item 7; Item 7 lists the `one()` applyall call and FRESH to finish; applyall sets `selSaved` before the Save
+  click; case-stop pin carries the full STOP text; phase_b: a `ticked 0|0|0|0` with a "planned but not on the page" line is not
+  the "page did not load" retry (test).

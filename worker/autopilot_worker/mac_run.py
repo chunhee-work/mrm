@@ -801,6 +801,8 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     # names: a page that loads but never shows the plan's codes is a cause that repeats -> the "add by hand" path below
     unloaded = bool(re.search(rf"^\s*{re.escape(plate)} tick \[\]\s*$", out or "", re.M)) or (
         cp_n > 0 and bool(re.search(rf"^\s*{re.escape(plate)} tick \['ticked 0\|0\|0\|0'\]", out or "", re.M)))
+    if re.search(rf"^\s*{re.escape(plate)} planned but not on the page:", out or "", re.M):
+        unloaded = False   # the read-back saw the page (its items are just not there): that is "did not fully land", below
     unl_mark = os.path.join(batch, f"plan_unloaded_{plate}.txt")
     if unloaded and names and _read(unl_mark) == names:
         unloaded = False
