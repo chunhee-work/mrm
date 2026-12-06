@@ -121,7 +121,8 @@ Cloudflare Turnstile checks **sign-up, log-in and forgot-password** for bots (ow
   start in parallel. The evidence (6 starts at once logged TC0607 out, 12 spaced were fine) is about one account's login.
   - Cost: per account at most 2 starts a second (~25-30 starts per case in Phase B), so many cases on ONE account still queue;
     the way to 100 cases at once is cases spread over several accounts' Chromes (one Chrome per account, owner 2026-12-05).
-  - Not live-tested with two accounts at once yet: part of the gate run on the Mac mini.
+  - Not live-tested with two accounts at once yet: the gate run checks the start lock only (its login check opens no page);
+    two accounts opening Merimen pages in the same second is watched on the first multi-account worker run.
 - **No hand step in Merimen for what the worker can do (owner 2026-12-06 13:05 MYT, "no let user do. All automated").** A part
   that does not stay ticked after 2 Saves, or is not on Select Parts, becomes a manual estimate row (playbook 07: a catalogue
   miss is a manual row; named from the catalogue label without code, part number and bracket), priced by `manual_prices.py`; a

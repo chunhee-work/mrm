@@ -141,7 +141,7 @@ def tick_readback(p,c,e,o,P=None,C=None):
     # review round 16: the lost-Save rule on the FIRST read-back, before any re-tick: a re-tick that lands would hide a lost Save
     # (labour never saved, reported as "Merimen took it off"), and it is one more Save after one that did not land (PR 251)
     s1=(st or {}).get('sel') or {}
-    if st is not None and s1.get('btns') and (st.get('n') or 0)>0 and not any(s1.get(k) for k in ('CP','CL','CLR','CM')):
+    if st is not None and s1.get('btns') and st.get('n')!=0 and not any(s1.get(k) for k in ('CP','CL','CLR','CM')):
         try: tk0=[int(x) for x in re.search(r"ticked (\d+)\|(\d+)\|(\d+)\|(\d+)",o).groups()]
         except AttributeError: tk0=[]
         if any(tk0):
@@ -160,7 +160,7 @@ def tick_readback(p,c,e,o,P=None,C=None):
     sel=(st or {}).get('sel') or {}
     if st is None or not sel.get('btns'):   # no Next / Save on the page: Select Parts did not load (logout, slow page), round 16
         nostop(p,"STOP: selcheck.mjs gave no result or Select Parts did not load (the ticks after Save could not be read back)"); return False
-    if P.get('CP') and st.get('n')==0:   # review round 15: buttons but no part box at all = not the case's Select Parts (as applyall)
+    if (P.get('CP') or P.get('CM')) and st.get('n')==0:   # review round 15 (round 18: a misc-only plan too): buttons but no part box at all = not the case's Select Parts (as applyall)
         nostop(p,"STOP: Select Parts did not load (no part boxes on the page after Save)"); return False
     lines,cp=tick_check.readback_lines(p,st)
     for l in lines: print(l,flush=True)

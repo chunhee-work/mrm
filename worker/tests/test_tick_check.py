@@ -359,3 +359,10 @@ def test_no_retick_save_on_a_page_with_no_part_box(tmp_path):
     f, calls, stops = _tick_readback(tmp_path, [{"sel": {**SEL_OK, "CM": []}, "miss": ["CM 2"], "gone": ["CP 10@2"], "n": 0}])
     assert f("X1", "1", "2", "X1 tick ['ticked 0|1|0|1']", {"CP": ["10@2"], "CM": ["2"]}, {}) is False
     assert calls == [] and stops and "no part boxes" in stops[0]
+
+
+def test_a_misc_only_plan_on_a_page_with_no_part_box_is_a_stop(tmp_path):
+    # review round 18: n = 0 is not the case's Select Parts for a misc-only plan either
+    f, calls, stops = _tick_readback(tmp_path, [{"sel": {**SEL_OK, "CM": []}, "miss": ["CM 2"], "gone": [], "n": 0}])
+    assert f("X1", "1", "2", "X1 tick ['ticked 0|0|0|1']", {"CM": ["2"]}, {}) is False
+    assert calls == [] and stops and "no part boxes" in stops[0]

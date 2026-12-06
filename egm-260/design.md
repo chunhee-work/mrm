@@ -1,4 +1,4 @@
-# Port the Mac live-test fixes into the website worker (PR 260, rev 24, 2026-12-06)
+# Port the Mac live-test fixes into the website worker (PR 260, rev 25, 2026-12-06)
 
 Revisions:
 - rev 2 took in `egm-260/zoom_out_report.md`;
@@ -25,7 +25,8 @@ Revisions:
 - rev 21 took in review-loop round 14;
 - rev 22 took in review-loop round 15;
 - rev 23 took in review-loop round 16;
-- rev 24 took in review-loop round 17 (clean; Nits only).
+- rev 24 took in review-loop round 17 (clean; Nits only);
+- rev 25 took in review-loop round 18.
 
 ## Goals & Non-Goals
 ### Goal
@@ -257,10 +258,10 @@ finish.py runs it after the hinge rule.
 - `n`: the number of CP boxes on the page.
 
 apply_plan's `tick_readback` runs after tickall's own STOP / "at" check, in this order:
-1. **Re-tick.** If the read-back shows Save / Next and at least one part box (`n` not 0, rev 24) and `miss` has a CP or CM entry, tickall runs once more on a retry file (`s2/apply2_<P>.json`) that holds only the
+1. **Re-tick.** If the read-back shows Save / Next and at least one part box (`n` not 0; a read-back with no `n` counts as loaded, for this and the first lost-Save check of step 4, rev 25) and `miss` has a CP or CM entry, tickall runs once more on a retry file (`s2/apply2_<P>.json`) that holds only the
    missing CP / CM entries, so no labour box is clicked a second time. A STOP from that run, or no `at` line, is a STOP.
    `_selcheck` itself tries twice, 2 s apart. A read-back with Save / Next but no part box at all (`n` = 0) while the plan has
-   CPs is not the case's Select Parts: `STOP: Select Parts did not load (no part boxes on the page after Save)`, as applyall
+   CPs or misc (rev 25) is not the case's Select Parts: `STOP: Select Parts did not load (no part boxes on the page after Save)`, as applyall
    treats it, and the same after the untick Save (rev 22: before, every planned part became a manual row). Labour misses never re-run tickall, for three reasons:
    - Merimen takes those boxes off again;
    - a second click on an N/R label can swap which column stays ticked;
@@ -303,7 +304,8 @@ apply_plan's `tick_readback` runs after tickall's own STOP / "at" check, in this
      copy is on the estimate, one of the two planned rows. apply_plan prints `<P> AUTO MANUAL ROW NOT ADDED (the plan already has
      a manual copy row of this name; the catalogue row did not stay ticked, ...)` (a note, §9), and the part is not an auto row
      (`items`), so a re-apply ticks the catalogue row again (rev 19).
-   - apply_plan prints `<P> AUTO MANUAL ROWS (...)` (a note on the ready event, §9: the row has a reference price; rev 22) and writes `s2/automan_<P>.json` (`items`, `manual`, `gone` CP values) with
+   - apply_plan prints `<P> AUTO MANUAL ROWS (...)` (a note on the ready event, §9, when `manual_prices` priced the row; rev 22. An auto row whose name has no reference price
+     for this car gets the usual `PRICE STOP <P> <name>: no price for this car ...` of `manual_prices.apply`, a money stop, §9.5; rev 25) and writes `s2/automan_<P>.json` (`items`, `manual`, `gone` CP values) with
      every auto row of this run: `P['_auto']` keeps the rows of applyall's sel stage, so the old chain's read-back after a failed
      det stage does not empty the file. `mac_run.phase_b` reads it (mtime of this run): the landing check counts the boxes
      without the gone CPs and wants the new rows on the estimate.
@@ -501,7 +503,8 @@ playbook/08 gains two lines under "Save + verify":
 ### 9. Never stop at a Step 2 step: one automatic re-run, then a note (owner 2026-12-06 14:40 MYT)
 The owner: "Never stop at a step, all automated, try for 1 time only, if can't then just pass". In `mac_run.phase_b`:
 1. **A Select Parts save not confirmed** (any `<P> STOP:` of apply_plan except `CP not in catalogue`), or **a Select Parts page
-   that never loaded** (`tick []` / `ticked 0|0|0|0`), the first time for these names: no stop and no "press Try again". The run
+   that never loaded** (`ticked 0|0|0|0` while the plan, less the automan `gone` CPs, has CPs; a run with no `ticked` line
+   also has apply_plan's `STOP: tickall.mjs gave no result`, so it is a save not confirmed), the first time for these names: no stop and no "press Try again". The run
    is marked `again`; `mac_phase.phase_b` puts the job back (`requeue`, "It runs once more by itself"), which is what the person
    did by pressing Try again. The event says "Select Parts did not go through (a save not confirmed, or the page did not load).
    It runs once more by itself." The marks make it once only:
@@ -534,7 +537,8 @@ The owner: "Never stop at a step, all automated, try for 1 time only, if can't t
      run plans again; the head start's snapshot (`headstart_snap_<P>.json`) is removed too, or `mac_headstart.plan` would hand
      back the same plan, so the next run makes a full plan (`mac_plan.plan`, rev 23). The first time for these names that run is
      automatic (`again`, mark `plan_cpcat_<P>`; the requeue event names this cause, `MacRun.again_why`), the second time it stays
-     a stop whose Try again plans once more (rev 22). `plan_cpcat_<P>` is never cleared, not even by a later clean run: the
+     a stop whose Try again plans once more (rev 22). With a `PRICE STOP` / `HINGE STOP` in the same run (finish.py still runs) it
+     is not put back: the plan and snapshot are dropped and the case stops on both lines, so Try again plans again (rev 25). `plan_cpcat_<P>` is never cleared, not even by a later clean run: the
      automatic re-plan happens once per set of names (rev 24).
      apply_plan does not take the plate out of the next steps for it (no `nostop`), so finish.py still runs on that case (the
      plan's and Thatcham's deletes, prices, comments): older behaviour, kept;
@@ -747,10 +751,13 @@ owner's rules repo; confirm it there).
      - a Door Regulator Motor;
      - one CP that is not on this case's Select Parts (auto manual row check): its value and a label are added by hand to
        `cat_<PLATE>.json` with a REAL group of this case's catalogue and a part number that does not exist (for example
-       `["<real group>@0000000000", "GT001 [Test] Gate Test Bracket (0000000000)", ""]`; the label needs a code with a digit,
+       `["<real group>@0000000000", "GT001 [Test] <name> (0000000000)", ""]`; the label needs a code with a digit,
        §6 step 5; a made-up group has no `PGrp` entry and the
        manual row could not be added), so apply_plan finds it in the
-       catalogue file but Select Parts does not show it.
+       catalogue file but Select Parts does not show it. `<name>` must be a real part name that has a reference price for this
+       car, or `manual_prices` gives the auto row a `PRICE STOP` (money) in every run (rev 25). Before run 1, check it with
+       `python tools/price_lookup.py ref "<name>" --model "<the car model in meta.json>"` and pick a name it finds (for example a
+       bracket or clip the case does not have); do the same for the plan's own manual row. Below, "the test part" is that name.
    - **Before:** read the case's rows, ticks and comments (`rows.mjs`, `selstate.mjs`, `cmtread.mjs`), run from
      `~/apc-worker/home/mrm-bot` with `CDP=http://127.0.0.1:9322` and `session_base_9322.txt` (never the owner's 9222 Chrome or
      `session_base.txt`). This is the "clean" state; "After" reads the same way.
@@ -769,8 +776,9 @@ owner's rules repo; confirm it there).
         one line `<PLATE> STOP: applyall Select Parts not confirmed: APPLYALL_FORCE_FAIL=sel ...`, exactly one Select Parts Save in the
         applyall log, no Next, no details write, finish.py skipped).
    - **Clean means:**
-     - no STOP line except run 7's, and run 4's `PRICE STOP` for the auto row;
-     - runs 1 and 3-6 print `AUTO MANUAL ROWS` with `Gate Test Bracket`, and the row is on the estimate after each; run 2 (not
+     - no STOP line except run 7's, and run 4's `PRICE STOP` for the auto row (a `PRICE STOP` for the test part or the plan's manual row
+       in any other run means the name check before run 1 was skipped: pick another name and start again);
+     - runs 1 and 3-6 print `AUTO MANUAL ROWS` with the test part, and the row is on the estimate after each; run 2 (not
        reset, automan kept) prints `AUTO MANUAL ROWS (of the earlier run, kept, not ticked again)` and adds the row no second time;
      - runs 1, 2 and 4 print `applyall done`;
      - runs 5 and 6 print the fallback line and then land clean on the old chain; run 5 ends with no doubled row and no row
@@ -791,9 +799,11 @@ owner's rules repo; confirm it there).
        so `nostop` prints the owner-run fix line after run 7's expected STOP). §9 (put back once, then notes) lives in the worker's `mac_run`,
        which the gate run does not use: it is covered by the `test_mac_run.py` tests and watched on the first worker run
        (step 5).
-   - **Two accounts at once (read-only, no case):** the login check of `mrm.py` normally opens no new page (its passive check; only an unclear answer falls back to
-     `chklogin.mjs` in the account's own window) and saves nothing, and it goes
-     through the start lock. With a second account's Chrome running and logged in, start in two shells in the same second:
+   - **Two accounts at once (read-only, no case):** this step checks the start lock only. The login check of `mrm.py` normally
+     opens no new page (its passive check; only an unclear answer falls back to `chklogin.mjs` in the account's own window) and
+     saves nothing, and it goes through the start lock. It does NOT show that two accounts can open Merimen pages in the same
+     second (for example a limit per IP address): that stays untested after the gate and is watched on the first multi-account
+     worker run (step 5, any `LOGGEDOUT` there; rev 25). With a second account's Chrome running and logged in, start in two shells in the same second:
      - `HOME=$HOME/apc-worker/home MRM_ACCOUNT=TC0607 MRM_CDP=http://127.0.0.1:9322 python tools/batch/mrm.py`;
      - the second account the same way with its own label and port: `MRM_ACCOUNT=<its label> MRM_CDP=http://127.0.0.1:<its
        port>`, plus, for a worker-made `a…` account, `MRM_CDP_BROWSER=<its Chrome's browser id>` (the worker's port map,
@@ -812,8 +822,8 @@ owner's rules repo; confirm it there).
 6. Turn `APPLYALL=1` on only after a clean gate run and the owner's decision on the old chain.
 
 ## Detailed Implementation Plan
-Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on the branch (2026-12-06, rev 23):
-- `python -m pytest worker/tests -q`: 1309 passed, 82 skipped (CI has no Chromium);
+Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on the branch (2026-12-06, rev 25):
+- `python -m pytest worker/tests -q`: 1311 passed, 82 skipped (CI has no Chromium);
 - the browser files with Chromium (`PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers python -m pytest -rs
   worker/tests/test_saved_manual_rows.py worker/tests/test_thatcham_delete.py worker/tests/test_tick_check.py
   worker/tests/test_applyall_fake.py`, with `FAKE_MERIMEN_SLOW=1`): all passed, none skipped. This local run is the merge gate
@@ -1015,6 +1025,9 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
   - rev 24: the re-tick runs only on a loaded Select Parts (`btns` and `n` not 0 in `tick_readback`, `st.n` in applyall.mjs), so a
     page with no part box is a STOP with no extra Save; test in `worker/tests/test_tick_check.py`:
     `test_no_retick_save_on_a_page_with_no_part_box`;
+  - rev 25: a read-back with no `n` counts as loaded for both first-read guards; the `n` = 0 STOP covers a misc-only plan;
+    the gate's test part must have a reference price; test in `worker/tests/test_tick_check.py`:
+    `test_a_misc_only_plan_on_a_page_with_no_part_box_is_a_stop`;
 
 **Item 7. applyall.**
 - Create `tools/mrm-bot/applyall.mjs`. It is based on the owner's `from-mac/applyall.mjs` (handoff zip), with the §7 changes.

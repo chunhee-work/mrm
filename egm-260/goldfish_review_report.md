@@ -296,3 +296,18 @@ Nits fixed (rev 24):
 - `plan_cpcat_<P>` is never cleared (stated); Item 6 tests name their files; bullet order.
 - Not fixed (recorded): the landing count reads only the first tickall line (a re-tick that ticks the rest still reads as not
   landed; tickall waits for the page, so near unreachable).
+
+## Round 18 (rev 24): not clean (one Major)
+Reviewers: design critic (1 Major), implementation readiness (Nits), codebase details (Nits). All ran.
+
+Fixed (rev 25):
+- Major: the gate run's made-up test part "Gate Test Bracket" has no reference price, so manual_prices gives it a PRICE STOP in
+  every run and "Clean means" could never pass. Now the test part must be a real part name with a reference price for the car,
+  checked with `price_lookup.py ref` before run 1 (the plan's own manual row too); §6 step 5 says an unpriced auto row is a
+  PRICE STOP, not a note.
+- Nits: the two-account gate step checks the start lock only (stated in the design and DECISIONS); a missing `n` counts as
+  loaded for both first-read guards; the `n` = 0 STOP covers a misc-only plan (test added); §9.1 trigger wording; §9.5 money-stop
+  exception; verification counts.
+- Not fixed (recorded): Item 3 / Item 9 in-between build state (one PR, never shipped apart); applyall.mjs header comment.
+
+Local runs: worker suite 1311 passed / 82 skipped.
