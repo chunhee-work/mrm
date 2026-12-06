@@ -338,3 +338,15 @@ Fixed (rev 27):
   build with Item 9; Risks entry for put-backs after a time-out (older behaviour).
 - Not fixed (recorded): `_selcheck` / `parse_rows` sleep once more after the last try; MISC NOT TICKED / AUTO MANUAL ROWS lines
   printed before a later STOP; requeue event's `Phase B:` prefix; labour-only plans on an n = 0 page (old chain).
+
+## Round 21 (rev 27): not clean (one Blocker, two Majors, all the same bug)
+Reviewers: design critic (Major), implementation readiness (Blocker + Major), codebase details (Blocker). All ran.
+
+Fixed (rev 28):
+- Blocker: the rev 27 edit put applyall's `R.untick` / `R.untickLeft` behind a `//`, so RESULT never carried the untick result,
+  no THATCHAM LABOUR line reached apply_plan / mac_run, and gate run 1 would have been misread. Now on their own code line.
+- Major: tests for it: the assignment is code (source check), `sel_lines` prints both plate lines, mac_run makes STILL TICKED a note.
+- Nits: no empty UNTICKED line in applyall's log; run 4 states the empty-price assumption and what a fallback means; the rev 27
+  bullet moved under Item 7; verification header.
+- Not fixed (recorded): applyall's re-tick checks `st.n` not `btns` (a missing Save becomes a `why`, which stops); FORCE_FAIL=det
+  position wording; `_apply_clean` checks plan manual rows guard() dropped (older behaviour).

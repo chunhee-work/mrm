@@ -1,4 +1,4 @@
-# Port the Mac live-test fixes into the website worker (PR 260, rev 27, 2026-12-06)
+# Port the Mac live-test fixes into the website worker (PR 260, rev 28, 2026-12-06)
 
 Revisions:
 - rev 2 took in `egm-260/zoom_out_report.md`;
@@ -28,7 +28,8 @@ Revisions:
 - rev 24 took in review-loop round 17 (clean; Nits only);
 - rev 25 took in review-loop round 18;
 - rev 26 took in review-loop round 19;
-- rev 27 took in review-loop round 20.
+- rev 27 took in review-loop round 20;
+- rev 28 took in review-loop round 21.
 
 ## Goals & Non-Goals
 ### Goal
@@ -791,7 +792,9 @@ owner's rules repo; confirm it there).
      2. `APPLYALL=1` again, **not** reset: it must add no row;
      3. `APPLYALL` off, on the clean case: the default path the worker runs today;
      4. `APPLYALL=1 MANUAL_PRICES=0` on the clean case: the rollback pricing path (still two stages; the auto row prints a
-        `PRICE STOP` line, §6 step 5);
+        `PRICE STOP` line, §6 step 5). This run assumes Merimen saves a manual row with an empty price; if applyall prints
+        `manual row not saved` and falls back, that is the answer (record it; run 4 then counts as clean when the old chain lands
+        it), and `MANUAL_PRICES=0` stays a rollback for the old chain only (rev 28);
      5. `APPLYALL=1 APPLYALL_FORCE_FAIL=det` on the clean case: the old chain runs over a details page applyall already
         saved;
      6. `APPLYALL=1 APPLYALL_FORCE_FAIL=1` on the clean case: the fallback before any page opens;
@@ -850,8 +853,8 @@ owner's rules repo; confirm it there).
 6. Turn `APPLYALL=1` on only after a clean gate run and the owner's decision on the old chain.
 
 ## Detailed Implementation Plan
-Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on the branch (2026-12-06, rev 26):
-- `python -m pytest worker/tests -q`: 1313 passed, 82 skipped (CI has no Chromium);
+Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on the branch (2026-12-06, rev 28):
+- `python -m pytest worker/tests -q`: 1316 passed, 82 skipped (CI has no Chromium);
 - the browser files with Chromium (`PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers python -m pytest -rs
   worker/tests/test_saved_manual_rows.py worker/tests/test_thatcham_delete.py worker/tests/test_tick_check.py
   worker/tests/test_applyall_fake.py`, with `FAKE_MERIMEN_SLOW=1`): all passed, none skipped. This local run is the merge gate
@@ -1061,10 +1064,16 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
     money stop in the same run (§9.5 rev 25: not put back, plan and snapshot dropped, no `plan_cpcat` mark, both stops kept);
     test in `worker/tests/test_mac_run.py`: `test_a_cp_not_in_the_catalogue_with_a_price_stop_is_not_put_back_and_plans_again`
     (this and the other mac_run / mac_phase bullets of rev 21-26 are built with Item 9, which adds `again`, `hard`, `again_why`);
-  - rev 27: applyall.mjs's untick checks its Save button (`no Save button for the untick`, a `why`, as the re-tick) and, on a
-    page that did not load after the untick Save, reports no UNTICKED / STILL TICKED list (the `why` stops the case);
 
 **Item 7. applyall.**
+- rev 27 / 28 (review rounds 20-21): applyall.mjs's untick checks its Save button (`no Save button for the untick`, a `why`, as
+  the re-tick); on a page that did not load after the untick Save it reports no UNTICKED / STILL TICKED list (the `why` stops
+  the case); an empty UNTICKED list is not printed; `R.untick` / `R.untickLeft` are set on their own code line (rev 27 had put
+  them behind a `//`, so `RESULT` never carried them and `sel_lines` printed nothing: round 21 Blocker). Tests:
+  `worker/tests/test_tick_check.py` `test_applyall_untick_result_is_code_not_a_comment`,
+  `test_sel_lines_prints_the_applyall_untick_result_as_plate_lines`; `worker/tests/test_mac_run.py`
+  `test_thatcham_labour_still_ticked_is_a_note`. The untick on a real Thatcham page is checked by gate run 1 only (the fake
+  Merimen has no Thatcham).
 - Create `tools/mrm-bot/applyall.mjs`. It is based on the owner's `from-mac/applyall.mjs` (handoff zip), with the §7 changes.
   A failed Select Parts check after a Save throws `selfail` (before Next, and again after Next; at once when Apply & Submit is
   still showing after the first Save) and sets `RESULT.stop` = `STOP: applyall Select Parts not confirmed: <why>`, where `<why>`

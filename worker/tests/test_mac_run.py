@@ -1221,3 +1221,9 @@ def test_the_requeue_event_names_the_cause(tmp_path):
 def test_the_earlier_runs_auto_rows_are_a_note_too(tmp_path):
     run = mac_run.parse("B", "BNN6055", 0, 'BNN6055 AUTO MANUAL ROWS (of the earlier run, kept, not ticked again): ["CP 1@2"] -> ["Bracket"]\n', _batch(tmp_path))
     assert any("of the earlier run" in n for n in run.notes)
+
+
+def test_thatcham_labour_still_ticked_is_a_note(tmp_path):
+    # review round 21: the line sel_lines prints for applyall's untickLeft reaches the ready event as a note
+    run = mac_run.parse("B", "BNN6055", 0, 'BNN6055 THATCHAM LABOUR STILL TICKED (Merimen kept it): ["Door Rear RH"]\n', _batch(tmp_path))
+    assert any("THATCHAM LABOUR STILL TICKED" in n for n in run.notes) and not run.stops

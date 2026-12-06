@@ -126,8 +126,11 @@ if(st.gone.length)console.log('planned but not on the page:',JSON.stringify(st.g
   if(!st.n)why.push('Select Parts did not load after the untick Save (logged out?)');   // a blank page is not "unticked"
   else if(!['CP','CL','CLR','CM'].some(k=>(st.sel[k]||[]).length))why.push('nothing ticked after the untick Save (Save did not land)');
   const left=st.n?bad.filter(l=>(st.sel.CL||[]).includes(l)):bad;if(st.n)R.sel=st.sel;
-  console.log('THATCHAM LABOUR UNTICKED:',JSON.stringify(bad.filter(l=>!left.includes(l))),'('+u+' clicks)');
-  if(left.length&&st.n)console.log('THATCHAM LABOUR STILL TICKED (Merimen kept it):',JSON.stringify(left));   // round 20: not on an unread pageR.untick=st.n?bad:[];R.untickLeft=st.n?left:[];   // round 20: an unread page reports no untick result (the why stops it)
+  // round 20: an unread page reports no untick result (the why stops it); an empty UNTICKED list is not printed
+  const off=bad.filter(l=>!left.includes(l));
+  if(st.n&&off.length)console.log('THATCHAM LABOUR UNTICKED:',JSON.stringify(off),'('+u+' clicks)');
+  if(st.n&&left.length)console.log('THATCHAM LABOUR STILL TICKED (Merimen kept it):',JSON.stringify(left));
+  R.untick=st.n?bad:[];R.untickLeft=st.n?left:[];
   // review round 15: a planned part the untick Save dropped becomes a manual row too (apply_plan reads cpStill), never a silent drop
   if(st.n){const add=(st.miss||[]).filter(m=>/^CP /.test(m)&&!(R.cpStill||[]).includes(m));if(add.length){R.cpStill=(R.cpStill||[]).concat(add);console.log('not ticked after the untick Save:',JSON.stringify(add));}}}}
 lap('selection saved');

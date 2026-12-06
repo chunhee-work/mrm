@@ -378,3 +378,22 @@ def test_a_misc_only_plan_with_no_part_box_after_the_untick_save_is_a_stop(tmp_p
                                                          cp_labels=lambda *a: [])
     assert f("X1", "1", "2", "X1 tick ['ticked 0|2|0|1']", {"N": ["Bumper Front"], "CM": ["2"]}, {}) is False
     assert stops and "no part boxes" in stops[-1]
+
+
+def test_applyall_untick_result_is_code_not_a_comment():
+    # review round 21: rev 27 left R.untick / R.untickLeft behind a `//` on the same line, so RESULT never carried them
+    src = (ROOT / "tools/mrm-bot/applyall.mjs").read_text()
+    code = "\n".join(l.split("   //")[0] for l in src.splitlines())
+    assert "R.untick=st.n?bad:[]" in code and "R.untickLeft=st.n?left:[]" in code
+
+
+def test_sel_lines_prints_the_applyall_untick_result_as_plate_lines(capsys):
+    import ast, json as _j
+    src = (ROOT / "tools/step2/apply_plan.py").read_text()
+    fn = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == "sel_lines")
+    g = {"json": _j}
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), "sel_lines", "exec"), g)
+    g["sel_lines"]("X1", {"untick": ["Door Rear RH", "Door Front RH"], "untickLeft": ["Door Front RH"]})
+    out = capsys.readouterr().out
+    assert 'X1 THATCHAM LABOUR UNTICKED: ["Door Rear RH"]' in out
+    assert 'X1 THATCHAM LABOUR STILL TICKED (Merimen kept it): ["Door Front RH"]' in out
