@@ -142,3 +142,25 @@ run 7 line, gate-run paths / 9322 session, fillprices item placement, no-RESULT 
 
 Loop paused 2026-12-06 13:05 MYT: owner rejected the 25-min queue and every hand step in Merimen ("all automated"). Rework
 (per-account start lock, automatic fallbacks instead of hand steps) comes before the next round.
+
+## Round 9 (rev 15, the "all automatic" rework, commit 311e74c): not clean
+Reviewers: design critic (1-659), implementation readiness + codebase details (660-end). All ran. 1 Blocker, Majors, Nits.
+
+Fixed (rev 16, commit 3bc5bcd):
+- Blocker: auto manual rows were named after the catalogue code (`LT0095 [All] ...` -> "LT0095"): name now from `side_guard.label`
+  then the bracket cut; tests with prefixed labels; a part with no catalogue name is an `AUTO MANUAL ROW NOT ADDED` line.
+- Major: misc turned into part rows (made-up group, stripped name, no misc price): a misc is never a manual row any more
+  (playbook 08 "only lines Merimen lists"); `MISC NOT TICKED` line; playbook 07 tyre line points to the ADD? final check.
+- Major: MANUAL_PRICES off left auto rows with no price silently: a PRICE STOP line per auto row.
+- Major: old chain stopped on "all CPs off" while applyall made manual rows: one lost-Save rule (nothing ticked at all).
+- Major: double-billing risk and auto rows on the default path added to Risks; gate run gets a CP not on the page.
+- Major: lock keyed on the MRM_ACCOUNT label: stated (one label per login), Risks row, Alternatives row.
+- Doc: §1 contract per account; Alternatives rows (machine-wide lock rejected by the owner, misc row, auto rows vs hand tick,
+  untick, delete retry, lost-Save rule); §7 always two stages, RESULT fields, ok list; gate run 4 relabelled; Item 1 fallback
+  name; Item 3 retry condition; Item 6 / 7 text; `_tickall` tuple; helper slice order; dead `_apply_clean` branch kept and
+  labelled as an old-copy guard.
+- Nits: untick read-back unreadable = STOP (both paths); automan kept across the det-stage fallback (`P['_auto']`); stale
+  applyall comments.
+
+Local runs: worker suite 1280 passed / 82 skipped; browser files with Chromium + FAKE_MERIMEN_SLOW 34 passed; cdp, waitready,
+case-stop pass; sync-playbook --check OK.
