@@ -99,12 +99,15 @@ if(!['CP','CL','CLR','CM'].some(k=>(st.sel[k]||[]).length)&&(T.CP.length+T.N.len
 {const other={N:'CLR',R:'CL'};const kept=st.miss.filter(m=>{const [k,...l]=m.split(' ');return other[k]&&(st.sel[other[k]]||[]).includes(l.join(' '));});
  if(kept.length)console.log('kept the other column already ticked:',JSON.stringify(kept));const rest=st.miss.filter(m=>!kept.includes(m));
 // a labour tick Merimen takes off again (LSel: N Front Pillar Outer RH while N Bodyside Section Front RH, which covers it, is ticked) cannot
- // be done better by the old chain (same click) -> reported as LABOUR NOT TICKED, no fallback. A part (CP) that does not stick still falls back.
+ // be done better by the old chain (same click) -> reported as LABOUR NOT TICKED, no fallback.
  const lab2=rest.filter(m=>!/^(CP|CM) /.test(m));if(lab2.length)console.log('LABOUR NOT TICKED (Merimen took it off, check):',JSON.stringify(lab2));
- // owner 2026-12-06 ("all automated"): a part / misc still off is no stop: apply_plan.py adds it as a manual row before the det stage
- const cp2=rest.filter(m=>/^(CP|CM) /.test(m));if(cp2.length){console.log('not kept after 2 Saves (manual rows):',JSON.stringify(cp2));R.cpStill=cp2;}R.keptOther=kept;R.labourNotTicked=lab2;}
+ // owner 2026-12-06 ("all automated"): a part still off is no stop: apply_plan.py adds it as a manual row before the det stage;
+ // a misc still off is left out (playbook 08: only misc lines Merimen lists) and printed, never a stop
+ const cp2=rest.filter(m=>/^CP /.test(m));if(cp2.length){console.log('not kept after 2 Saves (manual rows):',JSON.stringify(cp2));R.cpStill=cp2;}
+ const cm2=rest.filter(m=>/^CM /.test(m));if(cm2.length)console.log('MISC NOT TICKED (Merimen does not keep / list it, left out):',JSON.stringify(cm2));
+ R.keptOther=kept;R.labourNotTicked=lab2;R.miscNotTicked=cm2;}
 if(st.gone.length)console.log('planned but not on the page:',JSON.stringify(st.gone));
-// a planned part / misc not on the page: no stop (Try again cannot add it); apply_plan.py adds it as a manual row too
+// a planned part not on the page: no stop (Try again cannot add it); apply_plan.py adds it as a manual row too (a misc: a printed line)
 // owner 2026-12-06: the N labour Thatcham ticked for a door / windscreen no photo asks for (T.unNames, from side_guard.thatcham_labour)
 // is unticked here, one more Save, before Next (the old chain: tick_readback's untick tickall run)
 {const un=new Set((T.unNames||[]).map(x=>x.toLowerCase()));const nn=new Set(T.N||[]);
@@ -113,7 +116,8 @@ if(st.gone.length)console.log('planned but not on the page:',JSON.stringify(st.g
   const u=await page.evaluate(({bad,LAB})=>{const lab=eval(LAB);let u=0;document.querySelectorAll('input[type=checkbox][name=CL]').forEach(c=>{if(c.checked&&bad.includes(lab(c))){c.click();u++;}});return u;},{bad,LAB});
   n0=navs;await clk('^Save$');await settle(n0,{quiet:6000,nonav:11000});if(await asShowing())why.push('Thatcham Apply & Submit still showing after the untick Save');
   await open(SEL,'input[type=checkbox][name=CP]');st=await state();
-  const left=bad.filter(l=>(st.sel.CL||[]).includes(l));R.sel=st.sel;
+  if(!st.n)why.push('Select Parts did not load after the untick Save (logged out?)');   // a blank page is not "unticked"
+  const left=st.n?bad.filter(l=>(st.sel.CL||[]).includes(l)):bad;if(st.n)R.sel=st.sel;
   console.log('THATCHAM LABOUR UNTICKED:',JSON.stringify(bad.filter(l=>!left.includes(l))),'('+u+' clicks)');
   if(left.length)console.log('THATCHAM LABOUR STILL TICKED (Merimen kept it):',JSON.stringify(left));R.untick=bad;R.untickLeft=left;}}
 lap('selection saved');
@@ -228,7 +232,7 @@ R.ok=!why.length;lap('done');
 }
 }catch(e){
 // a Select Parts Save happened and was not confirmed: the case stops here like the old chain's nostop (no fallback = no more Saves);
-// a part / misc not kept gets the old chain's own hand-tick line
+// a part not kept is no stop (cpStill: apply_plan.py makes it a manual row)
 if(selSaved&&!nextOk&&e.message!=='selfail')why.push('error: '+String(e.message).slice(0,200));
 const asw=why.find(w=>/Apply & Submit still showing/.test(w));
 if(e.message==='selfail'||(selSaved&&!nextOk))R.stop='STOP: applyall Select Parts not confirmed: '+(asw||why.join('; ').slice(0,200));

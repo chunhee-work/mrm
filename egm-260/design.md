@@ -1,4 +1,4 @@
-# Port the Mac live-test fixes into the website worker (PR 260, rev 15, 2026-12-06)
+# Port the Mac live-test fixes into the website worker (PR 260, rev 16, 2026-12-06)
 
 Revisions:
 - rev 2 took in `egm-260/zoom_out_report.md`;
@@ -150,8 +150,9 @@ Also out of scope:
 
 ## Design
 ### 1. Start gap (problem 1)
-Contract: no node script that `mrm.py` starts on the Mac mini starts within `START_GAP` (0.5 s) of the previous one. This holds
-across every case and account of the worker, for the scripts started through `mrm.py`. The worker's own Python page opens
+Contract: no node script that `mrm.py` starts on the Mac mini starts within `START_GAP` (0.5 s) of the previous start **of the same
+Merimen account**. This holds across every case of the worker and the owner's hand runs on that account, for the scripts started
+through `mrm.py`; starts of different accounts may coincide (owner 2026-12-06, Alternatives). The worker's own Python page opens
 (`relogin.py`, `login_flow.py`, `keepalive.py`, the `merimen_*` modules) do not take this lock: they were not spaced before this PR
 either, and no incident has come from them (Risks). It also holds against the owner's hand runs once the `mrm.py` they use has the same
 `_stagger` (this repo's, or the owner's rules repo after the same change; see Rollout). The decision and its cost are in
@@ -166,7 +167,9 @@ Every apply_plan, finish and checkall run starts with the login checks.
 
 - **The lock** (owner 2026-12-06: no machine-wide queue): one lock file per Merimen account, shared by every HOME of the same
   macOS user (`/tmp/mrm-start-<uid>-<account>`, or `MRM_START_LOCK`). The worker and the owner can drive the same account
-  (TC0607 on 9322 and 9222), so a lock per `~/mrm-bot` would not space them; different accounts do not wait for each other. The file is opened 0600,
+  (TC0607 on 9322 and 9222), so a lock per `~/mrm-bot` would not space them; different accounts do not wait for each other. The account is the worker's account label `MRM_ACCOUNT` (`mrm.py` `_ACC_TAG`),
+  not the Merimen login itself: this assumes one label per Merimen login. Today that holds (TC0607 is the one label of that login;
+  each auto account of plan #254 is its own Merimen user). Two labels on one login would get two locks (Risks). The file is opened 0600,
   never through a link, and only used when it belongs to this user. If not, the same lock in the user's own home folder
   (`~/.mrm-start-<account>.lock` from the password database, not `$HOME`, which differs for the worker; `MRM_START_LOCK_HOME` in tests) is
   used, so starts stay spaced. Only when neither opens does each start wait one full gap, with a warning.
@@ -255,25 +258,40 @@ apply_plan's `tick_readback` runs after tickall's own STOP / "at" check, in this
    - `kept the N/R already ticked: [...]`: a planned N or R whose other column is ticked on the same label. For example, the
      plan wants R Bodyside Section Front RH, and N Bodyside Section Front RH is ticked.
    - `planned but not on the page: [...]`: the planned N / R not on the page (printed only).
-4. **Parts / misc to manual rows (owner 2026-12-06, "all automated").** A CP or CM box still off after the re-tick, or a planned
-   CP / CM not on Select Parts at all, is never a stop and never a hand step: `tick_check.manual_rows` turns each into a manual
-   estimate row (the catalogue label without part number and bracket in the part's own group; a misc gets the group of the bumper
-   at its end of the car, `add_missing.group`'s rule), added to the plan's manual rows before addparts and priced by
-   `manual_prices.py` like every manual row (playbook 07: a catalogue miss is a manual row, never a drop). apply_plan prints
-   `<P> AUTO MANUAL ROWS (...)` and writes `s2/automan_<P>.json` (`items`, `manual`, `gone` CP values); `mac_run.phase_b` reads
-   it (mtime of this run) so the landing check counts the boxes without the gone CPs and wants the new rows on the estimate.
-5. **Lost Save (PR 251).** Suppose a kind that the last tickall run clicked (its `ticked p|n|r|m` counts: p = CP boxes found,
-   n / r / m = new clicks; after a re-tick, the retry run's counts) has no tick at all. That is
-   `STOP: Select Parts Save did not keep the ticks` when the kind is CP or CM, or when nothing at all is ticked. Labour that is
-   empty while parts are ticked is Merimen taking it off: step 3 prints it, and it is not a stop.
-
-Every STOP goes through `nostop`, so gonext, the estimate steps and finish.py do not run for that plate.
+   - `MISC NOT TICKED (Merimen does not keep / list it, left out): [...]`: a planned misc (CM) still off after the re-tick, or not
+     on Select Parts. A misc is never added by hand (playbook 08: only misc lines Merimen lists), so it is left out and the case
+     goes on. A damaged-tyre photo whose Tyre misc Merimen does not list then shows as an `ADD?` line of the final photo check
+     (playbook 07 / 09); that check is not part of this rework.
+4. **Lost Save (PR 251).** Suppose the last tickall run clicked or found boxes (its `ticked p|n|r|m` counts: p = CP boxes found,
+   n / r / m = new clicks; after a re-tick, the retry run's counts) and **nothing of any kind** (CP, CL, CLR, CM) is ticked now.
+   That is `STOP: Select Parts Save did not keep the ticks`. This is applyall's rule too (§7). One kind empty while another is
+   ticked is not a lost Save: empty labour is Merimen taking it off (step 3), and every planned part off while labour or misc
+   stayed ticked goes to step 5 as manual rows.
+5. **Parts to manual rows (owner 2026-12-06, "all automated"; `apply_plan.auto_manual`, shared with applyall).** A CP box still
+   off after the re-tick, or a planned CP not on Select Parts at all, is never a stop and never a hand step:
+   `tick_check.manual_rows` turns each into a manual estimate row, added to the plan's manual rows before addparts and priced by
+   `manual_prices.py` like every manual row (playbook 07: a catalogue miss is a manual row, never a drop).
+   - **Name:** the catalogue label without its `<code> [<GROUP>] ` prefix and part number (`side_guard.label`), then cut at the
+     first `[`: `LT0095 [All] Quarter Panel Liner Rear LH (6563858040)` → `Quarter Panel Liner Rear LH`. The plan's `qty` / `cmt`
+     are looked up by that name (or the name with its bracket).
+   - **Group:** the part's own catalogue group (the value before `@`).
+   - **No name** (cat_<P>.json missing, or the value not in it): `<P> AUTO MANUAL ROW NOT ADDED (no name in the catalogue file,
+     left out): [...]`, never a silent drop; the case goes on.
+   - A name the plan already has as a manual row is not added twice.
+   - apply_plan prints `<P> AUTO MANUAL ROWS (...)` and writes `s2/automan_<P>.json` (`items`, `manual`, `gone` CP values) with
+     every auto row of this run: `P['_auto']` keeps the rows of applyall's sel stage, so the old chain's read-back after a failed
+     det stage does not empty the file. `mac_run.phase_b` reads it (mtime of this run): the landing check counts the boxes
+     without the gone CPs and wants the new rows on the estimate.
+   - `MANUAL_PRICES` off (rollback only): an auto row has no price from anywhere, so each one prints
+     `PRICE STOP <P> <name>: an auto manual row has no price (MANUAL_PRICES off) ...`, the same PRICE STOP as PR 246's.
 
 6. **Thatcham labour untick (owner 2026-12-06).** After the read-back, the ticked N labels whose name (without bracket) is a
    Thatcham row with no photo (`side_guard.thatcham_labour`: Door Front/Rear LH/RH, Windscreen Front, the same photo test as
    §4's delete; never a plan N or CP) are unticked: one `tickall.mjs` run with `UN` (it unchecks those CL boxes, Saves and presses
    Thatcham's Apply & Submit with the same checks), then one more read-back. `<P> THATCHAM LABOUR UNTICKED: [...]`; a label
-   Merimen keeps is printed `THATCHAM LABOUR STILL TICKED` (a note). A STOP of that tickall run is a STOP like step 1's.
+   Merimen keeps is printed `THATCHAM LABOUR STILL TICKED` (a note). A STOP of that tickall run is a STOP like step 1's, and a
+   read-back after the untick Save with no JSON line or no Save / Next is a STOP like step 2's (`... the untick after Save could
+   not be read back`).
    Whether this Save makes Thatcham add its door rows again is not known; finish.py deletes them either way (§4). The gate run
    checks it.
 
@@ -285,9 +303,10 @@ anything" (nothing to do in Merimen), and twice in a row the PR 251 hand fix.
 **What it does.** With `APPLYALL=1`, apply_plan.py writes `s2/applyall_<P>.json`. The file holds CP, N, R, CM, qty, delete,
 comments, manual rows and `codePrices`. apply_plan.py then runs `applyall.mjs` once per case, in one tab:
 1. Select Parts: tick, Save, Thatcham.
-2. Read Select Parts back. If a CP or CM box is missing: tick only those again, Save, read again. A part / misc still off is
-   `cpStill` in `RESULT` (no stop). Thatcham's N labour for a door / windscreen with no photo (`T.unNames`, from
-   `side_guard.thatcham_labour`) is unticked with one more Save, read back (§6 step 6).
+2. Read Select Parts back. If a CP or CM box is missing: tick only those again, Save, read again. A part still off is `cpStill`
+   in `RESULT`, a misc still off `miscNotTicked` (neither is a stop). Thatcham's N labour for a door / windscreen with no photo
+   (`T.unNames`, from `side_guard.thatcham_labour`) is unticked with one more Save, read back (§6 step 6); a blank page after that
+   Save (`n` = 0) or an Apply & Submit still showing is a `why`, so step 3 stops the case.
 3. If any `ok` condition of Select Parts failed after a Save, the case stops here (no Next, no details writes, no fallback
    Saves; PR 251): applyall puts `STOP: applyall Select Parts not confirmed: <why>` in `RESULT` and apply_plan calls `nostop`. An Apply & Submit still showing after the first Save stops at once, with
    no re-tick Save. Otherwise Next, and the same check after Next.
@@ -297,8 +316,11 @@ comments, manual rows and `codePrices`. apply_plan.py then runs `applyall.mjs` o
 
 It prints one `RESULT {...}` line holding:
 - `ok` and `why`;
-- the Select Parts read-back (`sel`), and `notTicked`, `notOnPage`, `keptOther` and `labourNotTicked`, which apply_plan prints
-  as in §6;
+- the Select Parts read-back (`sel`), and `notTicked`, `notOnPage`, `keptOther`, `labourNotTicked` and `miscNotTicked`, which
+  apply_plan prints as in §6;
+- `cpStill` (parts still off after the re-tick: manual rows, §6 step 5), and `untick` / `untickLeft` (the Thatcham labour
+  untick: asked for / still ticked);
+- `stop`, the `STOP: applyall Select Parts not confirmed: <why>` line, set only after a Select Parts Save that was not confirmed;
 - the rows, in the same 7 fields as `rows.mjs` (the row function is cut from rows.mjs's source at run time; see Risks);
 - the comments, the empty conditions and the total.
 
@@ -308,10 +330,9 @@ Before any Save (fallback to the old chain):
 - there is no Save button on Select Parts;
 
 After a Select Parts Save (a `stop` line; the case stops, step 3 above):
-- an Apply & Submit is still showing after the Save, after the second Save, or after Next;
-- Select Parts does not load after the Save (no CP checkboxes: logged out);
+- an Apply & Submit is still showing after the Save, after the second Save, after the untick Save, or after Next;
+- Select Parts does not load after the Save or after the untick Save (no CP checkboxes: logged out);
 - nothing at all is ticked after the Save (lost Save);
-- a CP or CM box that is on the page is still off after the second Save;
 - Next did not reach `dsp_details`, or there is no Next button;
 - `APPLYALL_FORCE_FAIL=sel` is set (after the first Select Parts Save, for the gate run);
 
@@ -335,7 +356,7 @@ A qty or comment whose row is absent is not checked here; the final photo-vs-row
 Merimen took off is printed as in §6 and does not change `ok`.
 
 **Changes from the owner's Mac copy:**
-- `STAGE` (below);
+- `STAGE` (below: `sel` / `det`; the Mac copy's single run is still there as `STAGE=all` but nothing calls it);
 - `codePrices`: with it, a manual price is never replaced by a catalogue price;
 - door hinge comments are left out when the hinge rule is on, and its bracket-comment rule (`fixc`) keeps only the regulator
   branch: hinge comments come from finish.py on both paths;
@@ -347,13 +368,14 @@ Merimen took off is printed as in §6 and does not change `ok`.
 - no Next and no details writes after a failed Select Parts check;
 - the `ok` conditions above.
 
-**Two stages.** Manual rows priced by code need the catalogue rows that Merimen priced after Next. So with `MANUAL_PRICES` on and
-manual rows in the plan, it runs in two stages:
-1. `STAGE=sel`: Select Parts and Next.
-2. `manual_prices.apply` on the rows Next built.
+**Two stages, always.** Parts that do not stick become manual rows between Select Parts and the details page, and manual rows
+priced by code need the catalogue rows that Merimen priced after Next. So apply_plan always runs two stages:
+1. `STAGE=sel`: Select Parts (tick, read-back, re-tick, Thatcham labour untick) and Next.
+2. `auto_manual` on `cpStill` + the CPs in `notOnPage` (§6 step 5), then `price_manual` (`manual_prices.apply` on the rows Next
+   built, when `MANUAL_PRICES` is on).
 3. `STAGE=det`.
 
-Otherwise it runs once, with `STAGE=all`.
+`STAGE=all` (one run) is kept in applyall.mjs from the Mac copy but apply_plan never uses it.
 
 **Fallback.** If applyall is not `ok` without a `stop` line, or prints no `RESULT` line, the old chain runs for that case from
 tickall on. apply_plan.py calls `mrm.run` for applyall directly (apply_plan's own `run` helper wraps `safe()`), so applyall
@@ -364,7 +386,7 @@ is a stop, not a fallback: the boxes may already be saved, and the old chain wou
 `APPLYALL` off by default).
 - tickall only ticks what is not ticked, and addparts skips rows already there, so half-done work is completed, not doubled.
 - Prices set before a failed `det` stage are kept: `price_manual` runs once per case.
-- After a failed `det` stage (or a failure after Next in `STAGE=all`), the details page may already hold applyall's writes. The
+- After a failed `det` stage, the details page may already hold applyall's writes. The
   old chain then runs tickall (only unticked boxes, one more Save and Thatcham round) and gonext over it. That is the same
   situation as the worker's existing re-apply over a filled estimate (Try again after a hand tick, or a re-apply when the done
   mark is gone): the details rows stay, addparts skips rows already there, and finish deletes Thatcham re-adds and plan deletes
@@ -417,8 +439,8 @@ playbook/07 gains the 2026-12-06 lines:
 - a saved manual copy row (a manual row with the same name as a catalogue row) counts as manual;
 - comments come from the row's bracket;
 - Thatcham adds with no photo are deleted on every run;
-- the Select Parts read-back: a part or misc still off, or not on Select Parts at all, becomes a manual row by the worker
-  (`AUTO MANUAL ROWS`); labour Merimen takes off is a printed line; Thatcham's N labour for a door / windscreen with no photo is
+- the Select Parts read-back: a part still off, or not on Select Parts at all, becomes a manual row by the worker
+  (`AUTO MANUAL ROWS`); a misc is a `MISC NOT TICKED` line; labour Merimen takes off is a printed line; Thatcham's N labour for a door / windscreen with no photo is
   unticked by the worker; a delete still on the page is tried once more before the NOT DELETED stop.
 
 It also replaces its 2026-11-30 "worker-only delete after checkall" bullet with a pointer to the new Thatcham section (that delete
@@ -434,7 +456,8 @@ playbook/08 gains two lines under "Save + verify":
 | Decision | Rejected option | Why rejected |
 |---|---|---|
 | §1 gap scope | One lock per `~/mrm-bot` (the first port) | The worker (9322) and the owner (9222) both use TC0607. Separate files let their starts coincide, which is problem 1. |
-| §1 gap scope | One lock per account | The only evidence (6 at once logged out, 12 spaced were fine) is on one account. Nothing tested two accounts starting together, and a per-account lock allows exactly that. |
+| §1 gap scope | One lock for the whole Mac mini (rev 14) | The owner rejected it on 2026-12-06 ("why need to queue 25min"): at 2 starts a second for the whole machine, 100 cases queue about 20-25 min. Per account keeps the one evidence-backed rule (one account, 0.5 s apart) and lets accounts run side by side; two accounts starting together is untested (Risks, gate run). |
+| §1 lock key | The Merimen login read from the session | The worker knows only its account label when `mrm.py` starts; the login is not in the environment. One label per login holds today (§1). |
 | §1 what is paced | Pace every navigation and Save inside a script | It needs a pacer that every `.mjs` imports. No incident has come from requests inside one script. It is too large for this port. |
 | §4 Thatcham rows | Stop the case for a person to delete them | Playbook 07 says delete them. On the worker nobody deletes, and the owner allows only missing-document, 「完成」 and safety stops. |
 | §4 door test | The Mac copy's "a photo name starts with `Door Front LH`" | It can delete a door that `guard()` kept on a "Front Door Hinge LH" photo. One test for both is safer. |
@@ -442,7 +465,12 @@ playbook/08 gains two lines under "Save + verify":
 | §6 re-tick scope | Re-run tickall with the full apply file | It clicks labour again, the N/R swap the trigger avoids. The retry file holds only the missing CP / CM. |
 | §6 labour taken off | A case stop, or a warning flag on the case | A stop breaks the owner's stop rule (only missing document, 「完成」, safety). A flag needs a web change; the timeline line is enough until a person reports missing one. The person checks the estimate before submitting. |
 | §4 finish-only run | No Thatcham delete there (rev 7) | The hand fix includes a Select Parts Save and Apply & Submit, so Thatcham's rows come back on that path; checkall then stopped the case on them every Try again. One rule on every finish run instead; a door or windscreen a person wants is kept by a photo of it, as the playbook asks. |
-| §6 planned N / R not on Select Parts | A stop, like a CM | Labour labels differ between catalogues (the labour table picks by name); a missing label is a printed line on the timeline, the same as labour Merimen takes off. A misc is a priced estimate line, so a missing one stops. |
+| §6 planned N / R not on Select Parts | A stop | Labour labels differ between catalogues (the labour table picks by name); a missing label is a printed line on the timeline, the same as labour Merimen takes off. |
+| §6 part not kept / not on Select Parts | A stop with a hand tick in Merimen (rev 13-14) | The owner rejected every hand step in Merimen on 2026-12-06 ("no let user do. All automated"). Playbook 07 already makes a catalogue miss a manual row, so the worker does that. |
+| §6 misc not kept / not listed | A manual part row, like a part (rev 15) | Playbook 08 adds only misc lines Merimen lists, and misc prices exist only for those lines; a misc turned into a part row got a made-up group and a reference price meant for parts. A `MISC NOT TICKED` line, and the case goes on. |
+| §6 lost-Save rule | Stop when the parts (CP) alone are all off (rev 15) | applyall stops only when nothing is ticked; one rule on both paths. Parts off with labour ticked means the Save landed, and the parts become manual rows. |
+| §6 Thatcham labour with no photo | Leave it for a person to untick (rev 13-14) | Owner 2026-12-06: no hand step. The worker unticks it with one more Save, under the same STOP contract as the first. |
+| §3 delete still on the page | Stop at once with NOT DELETED (rev 13-14) | Owner 2026-12-06 ("try 1 time only"): one automatic delrow retry first; only a row still there after that stops the case. |
 | §7 Select Parts failure after a Save | Fall back to the old chain (rev 8) | The old chain's tickall Saves again and may re-tick: up to 4 Select Parts Saves and Thatcham rounds after a Save that was not confirmed, which PR 251 forbids. A stop line keeps the old chain's own stop and sentence. |
 | §7 delivery | applyall in its own PR after the gate run | The brief asks for it in this port (`from-mac/PROMPT.md`, item 7). Behind a switch that is off, the worker runs only the old chain, so nothing changes until the owner turns it on after the gate run. |
 | §7 page code | One shared ES module imported by rows, estfill, tickall, selcheck and applyall | It would change five scripts the worker runs today, for a path that is off. |
@@ -455,10 +483,13 @@ playbook/08 gains two lines under "Save + verify":
   - Mitigation: finish.py deletes Thatcham's rows on every run anyway (§4); the untick tickall run has the same STOP contract as
     the first; the gate run checks both on 22322366 before the worker is restarted.
 - **Auto manual rows.**
-  - Risk: a part Merimen will not keep ticked becomes a manual row with a reference price instead of the catalogue price; a misc
-    turned into a part row gets the bumper group of its end of the car, which can be the wrong group.
-  - Mitigation: the row is printed `AUTO MANUAL ROWS` on the timeline; its price follows `manual_prices.py` (a row with no price
-    is a PRICE STOP as for every manual row); the case still ends "ready to submit by hand".
+  - Risk: a part Merimen will not keep ticked becomes a manual row with a reference price instead of the catalogue price.
+  - Risk (double billing): Merimen may refuse a sub-part because a ticked assembly already covers it, as it does for labour. The
+    manual row then bills the part twice (assembly + sub-part). The worker cannot tell this case from a Save that dropped a tick.
+  - Risk: with `MANUAL_PRICES` off (rollback only) an auto row has no price: a PRICE STOP line per row (§6 step 5).
+  - Mitigation: every auto row is printed `AUTO MANUAL ROWS` on the timeline; its price follows `manual_prices.py`; the worker
+    never submits and the person checks the estimate before submitting. Gate run 3 forces one part off (Rollout) to see the row
+    land live.
 - **Start-gap throughput.**
   - Risk: one lock per account allows at most 2 starts a second for that account. The old chain starts about 25-30 node scripts
     per case in Phase B (the login checks, the 9-script chain, delrow, fillprices' reads, setqty, setcmt and the rows re-reads),
@@ -469,10 +500,14 @@ playbook/08 gains two lines under "Save + verify":
   - Not yet live-tested with two accounts starting together: part of the gate run. The first multi-case worker run measures the
     start-queue wait (Rollout step 5).
 - **Start-lock failure modes.** The computed sleep is never longer than one gap, and a bad file is overwritten (tests). `flock`
-  itself waits as long as another process holds the lock: a hand run suspended (Ctrl-Z) inside `_stagger` holds every start
-  until it resumes; the hold is one time write, so only a suspended process can do this. A lock path that is a link or another
+  itself waits as long as another process holds the lock: a hand run suspended (Ctrl-Z) inside `_stagger` holds every start of
+  that account until it resumes; the hold is one time write, so only a suspended process can do this. A lock path that is a link or another
   user's file falls back to the home-folder lock (test), and only when both fail does each start wait a full gap. It does not
   span macOS users.
+- **Two labels on one Merimen login.** The lock is keyed on the account label (§1). If the owner ever adds a second label for the
+  same Merimen user (for example TC0607 again on /connection), the two labels get two locks and their starts can coincide
+  (problem 1). Mitigation: today each label is one login; the rule is in `web/DECISIONS.md`, and adding such a label is a change
+  to review against it.
 - **Starts outside the lock.** The worker's Python page opens (login, relogin, keepalive, case guard) do not take it. Re-login
   runs at once after a kick, while put-back jobs restart. This is unchanged from before this PR; bringing them under the lock is
   follow-up work if a kick is ever traced to it.
@@ -495,7 +530,8 @@ playbook/08 gains two lines under "Save + verify":
     always on the first job after a start (`worker/autopilot_worker/rules.py` docstring). Otherwise a job keeps the checked-out
     commit and says "not pulled".
 - **Items 1-6 go live without a live run.**
-  - Risk: item 4 deletes rows and item 6 can add a Save, and both are tested only on fixtures and the fake Merimen.
+  - Risk: item 4 deletes rows (and retries a delete once), and item 6 can add a Save (the untick) and adds billed manual rows on
+    the default path (auto manual rows); all are tested only on fixtures and the fake Merimen.
   - The fake Merimen (`worker/tests/fake_merimen.py`) models Select Parts checkboxes, Save, Next, the details rows, `PQty`, the
     comment and condition inputs and the Adj Rpt total. It does not model the Thatcham Apply & Submit dialog (so `PRESS_AS` and the
     3-press cap are not exercised), Thatcham auto-adds, the paint popup (it is preset to "anything"), `PG(...)` scripts or a
@@ -576,16 +612,20 @@ owner's rules repo; confirm it there).
      - a Door Front Hinge LH (the hinge rule);
      - one manual row, with `MANUAL_PRICES` on;
      - a misc (CM);
-     - a Door Regulator Motor.
+     - a Door Regulator Motor;
+     - one CP that is not on this case's Select Parts (auto manual row check): its value and a label are added by hand to
+       `cat_<PLATE>.json` (for example `["999@1", "GATE [Test] Gate Test Bracket (0000)", ""]`), so apply_plan finds it in the
+       catalogue file but Select Parts does not show it.
    - **Before:** read the case's rows, ticks and comments (`rows.mjs`, `selstate.mjs`, `cmtread.mjs`), run from
      `~/apc-worker/home/mrm-bot` with `CDP=http://127.0.0.1:9322` and `session_base_9322.txt` (never the owner's 9222 Chrome or
      `session_base.txt`). This is the "clean" state; "After" reads the same way.
    - **Runs**, each starting from the clean state unless it says otherwise (between runs, take off by hand every row and tick
      the last run added, and check a fresh read against "Before"):
-     1. `APPLYALL=1` on the clean case (two stages, `sel` then `det`, because of the manual row): the timing run;
+     1. `APPLYALL=1` on the clean case (two stages, `sel` then `det`, as always): the timing run;
      2. `APPLYALL=1` again, **not** reset: it must add no row;
      3. `APPLYALL` off, on the clean case: the default path the worker runs today;
-     4. `APPLYALL=1 MANUAL_PRICES=0` on the clean case: the one-stage path (`STAGE=all`);
+     4. `APPLYALL=1 MANUAL_PRICES=0` on the clean case: the rollback pricing path (still two stages; the auto row prints a
+        `PRICE STOP` line, §6 step 5);
      5. `APPLYALL=1 APPLYALL_FORCE_FAIL=det` on the clean case: the old chain runs over a details page applyall already
         saved;
      6. `APPLYALL=1 APPLYALL_FORCE_FAIL=1` on the clean case: the fallback before any page opens;
@@ -593,7 +633,9 @@ owner's rules repo; confirm it there).
         one line `<PLATE> STOP: applyall Select Parts not confirmed: APPLYALL_FORCE_FAIL=sel ...`, exactly one Select Parts Save in the
         applyall log, no Next, no details write, finish.py skipped).
    - **Clean means:**
-     - no STOP line except run 7's;
+     - no STOP line except run 7's, and run 4's `PRICE STOP` for the auto row;
+     - runs 1-6 print `AUTO MANUAL ROWS` with `Gate Test Bracket`, and the row is on the estimate after each (run 2 adds it no
+       second time);
      - runs 1, 2 and 4 print `applyall done`;
      - runs 5 and 6 print the fallback line and then land clean on the old chain; run 5 ends with no doubled row and no row
        brought back that a delete removed;
@@ -654,7 +696,7 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
   - `test_the_lock_is_per_merimen_account`;
   - `test_an_unusable_lock_falls_back_to_the_home_lock_then_a_full_gap` (a link at the lock path: the home-folder lock spaces
     starts; both unusable: one full gap; nothing written through a link).
-- `START_LOCK_HOME` (env `MRM_START_LOCK_HOME`, default `~/.mrm-start.lock` from `pwd`) is the fallback lock; a lock file that
+- `START_LOCK_HOME` (env `MRM_START_LOCK_HOME`, default `~/.mrm-start-<account>.lock` from `pwd`) is the fallback lock; a lock file that
   is not this user's is not used.
 
 **Item 2. Saved manual rows.**
@@ -669,8 +711,10 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
 - Modify `tools/step2/side_guard.py`: new `not_deleted(gone, rows, before)`, which matches on field 0 and on field 4 (the full
   name) with delrow's exact-first rule decided on `before` (the rows delrow saw); and new `delete_left(gone, after, before)`, the
   NOT DELETED list (with the unreadable note).
-- Modify `tools/step2/finish.py`: print `<P> NOT DELETED, delete by hand: [...]`; when the rows could not be read after the
-  delete, every wanted delete plus `(rows unreadable after the delete)`.
+- Modify `tools/step2/finish.py`: after the delete, when the rows after it were readable (`left and R`), run delrow once more on
+  `left` (the rows still on the page, not the whole `gone` list), read the rows again and recompute `left`; only then print
+  `<P> NOT DELETED, delete by hand: [...]`. When the rows could not be read after the first delete there is no retry: every
+  wanted delete plus `(rows unreadable after the delete)`.
 - Modify `worker/autopilot_worker/mac_run.py`: add `NOT DELETED, delete by hand` to `_STOP`.
 - Modify `web/src/lib/case-stop.test.ts`: pin both NOT DELETED forms as `hand`.
 - Tests:
@@ -728,30 +772,39 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
 - Create `tools/mrm-bot/selcheck.mjs` (read-only) and `tools/step2/tick_check.py` (`readback_lines`).
 - Modify `tools/step2/apply_plan.py`:
   - new `_selcheck`;
-  - new `_tickall(p, c, e, T, name)` (one tickall run on a retry / untick file, its STOP or None) and
+  - new `_tickall(p, c, e, T, name)` (one tickall run on a retry / untick file; returns `(output, STOP line or None)`),
+    `auto_manual(p, P, C, cp, gone)` (§6 step 5, shared with applyall) and
     `tick_readback(p, c, e, o, P, C)`, which takes the plate, case id, ext id, tickall's output, the plan and the catalogue. It replaces the selstate
     read-back. selstate.mjs stays for checkall's `sel_<P>_now.json`. The re-tick writes `s2/apply2_<P>.json` with only the
     missing CP / CM. It writes `state/sel_<P>_mine.json` from the read-back `sel`.
-- `tick_check.readback_lines`: CP / CM still off or not on the page are returned for `manual_rows`; only N / R not on the page
-  are the printed `gone` line. New `tick_check.manual_rows` and `side_guard.thatcham_labour` / `labour_to_untick` (§6 steps 4,
-  6); `tickall.mjs` gains `UN` (untick those CL labels); `s2/automan_<P>.json` for mac_run.
+- `tick_check.readback_lines`: CP still off or not on the page are returned for `manual_rows`; CM is the `MISC NOT TICKED`
+  line; N / R not on the page the printed `gone` line. New `tick_check.manual_rows` (returns `(rows, skipped)`; name via
+  `side_guard.label`, §6 step 5) and `side_guard.thatcham_labour` / `labour_to_untick` (§6 step 6); `tickall.mjs` gains `UN`
+  (untick those CL labels); `s2/automan_<P>.json` for mac_run.
 - Modify `worker/autopilot_worker/mac_run.py` `phase_b`: read `s2/automan_<P>.json` of this run into the landing check's plan
   (gone CPs out of the count, the new manual rows in).
-- Modify `worker/autopilot_worker/mac_run.py` `_apply_clean`: a `<P> planned but not on the page:` line holding a `CP ` or
-  `CM ` entry fails the landing; N / R entries are printed only and do not. In `phase_b`, that line also means the page loaded,
-  so a `ticked 0|0|0|0` with it is not the "page did not load" retry.
+- `worker/autopilot_worker/mac_run.py` `_apply_clean` keeps one guard: a `<P> planned but not on the page:` line holding a
+  `CP ` or `CM ` entry fails the landing. The current apply_plan never prints one (parts are manual rows, misc a line); the guard
+  is for an older apply_plan copy in the rules repo. N / R entries are printed only. In `phase_b`, that line also means the page
+  loaded, so a `ticked 0|0|0|0` with it is not the "page did not load" retry.
 - Modify `tools/batch/mrm.py` and `worker/autopilot_worker/mac_run.py` `old_select_parts_copies`: in an installed folder
   (`tickall.mjs` there), a missing `selcheck.mjs` is listed as `selcheck.mjs (missing)`, the existing check stop.
-- Modify `web/src/lib/case-stop.test.ts`: pin both step 4 sentences as `hand`, with the exact STOP text apply_plan prints.
+- The hand-tick stop sentences of rev 13-14 are gone (owner 2026-12-06), and their pins in `web/src/lib/case-stop.test.ts` are
+  removed.
 - Tests:
-  - `worker/tests/test_tick_check.py` (new): `test_labour_taken_off_is_reported_and_parts_become_manual_rows`, `test_manual_rows_from_parts_and_misc` (incl. a `gone` CM),
-    `test_all_ticked_says_nothing`, `test_labour_and_auto_manual_lines_are_not_case_stops`, `test_apply_plan_rereads_and_reticks_once`,
-    `test_selcheck_reads_values_and_labels` (Chromium), `test_a_misc_box_left_off_is_a_manual_row_not_labour`,
-    `test_readback_labour_only_miss_does_not_retick_and_goes_on`, `test_readback_part_miss_reticks_once_then_becomes_a_manual_row`
-    (checks the retry file), `test_readback_unreadable_page_and_lost_save_are_stops`, `test_readback_a_retick_that_stops_is_a_stop`, `test_readback_unticks_thatcham_door_labour_with_no_photo`.
-    The `_tick_readback` helper runs the source of `apply_plan.py` cut from `def tick_readback` to `def price_manual`
-    (apply_plan runs a batch on import), so those two functions must stay in that order;
-  - `worker/tests/test_mac_run.py` (modify): `test_a_planned_part_or_misc_not_on_the_page_fails_the_landing`, `test_a_select_parts_page_that_never_loaded_is_applied_again` (modify: a gone line is not "did not load"),
+  - `worker/tests/test_tick_check.py` (new): `test_labour_taken_off_is_reported_and_parts_become_manual_rows` (incl. a `gone`
+    CM as a MISC NOT TICKED line), `test_manual_rows_take_the_name_without_code_group_part_number_or_bracket` (prefixed labels,
+    no label, no catalogue file), `test_all_ticked_says_nothing`, `test_labour_and_auto_manual_lines_are_not_case_stops`,
+    `test_apply_plan_rereads_and_reticks_once`, `test_selcheck_reads_values_and_labels` (Chromium),
+    `test_a_misc_box_left_off_is_a_line_not_labour_and_not_a_manual_row`, `test_readback_labour_only_miss_does_not_retick_and_goes_on`,
+    `test_readback_part_miss_reticks_once_then_becomes_a_manual_row` (checks the retry file),
+    `test_readback_unreadable_page_and_lost_save_are_stops`, `test_readback_a_retick_that_stops_is_a_stop`,
+    `test_readback_unticks_thatcham_door_labour_with_no_photo`, `test_every_part_off_while_labour_stays_ticked_is_manual_rows_not_a_lost_save`,
+    `test_an_unreadable_page_after_the_untick_save_is_a_stop`, `test_a_second_readback_keeps_the_earlier_auto_rows_in_automan`,
+    `test_auto_rows_with_manual_prices_off_get_a_price_stop_line`.
+    The `_tick_readback` helper runs the source of `apply_plan.py` cut from `def _tickall` to `def price_manual` (apply_plan runs
+    a batch on import), so `_tickall`, `auto_manual` and `tick_readback` must stay between those two, in that order;
+  - `worker/tests/test_mac_run.py` (modify): `test_an_old_apply_plan_printing_a_part_not_on_the_page_fails_the_landing`, `test_a_select_parts_page_that_never_loaded_is_applied_again` (modify: a gone line is not "did not load"),
     `test_parts_that_do_not_stick_become_manual_rows_and_land_without_a_hand_step` (the auto row
     on the estimate lands clean; missing from it: "did not fully land"),
     `test_old_select_parts_copies` (a missing selcheck.mjs);
@@ -760,9 +813,11 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
 **Item 7. applyall.**
 - Create `tools/mrm-bot/applyall.mjs`. It is based on the owner's `from-mac/applyall.mjs` (handoff zip), with the §7 changes.
   A failed Select Parts check after a Save throws `selfail` (before Next, and again after Next; at once when Apply & Submit is
-  still showing after the first Save) and sets `RESULT.stop`: `STOP: applyall Select Parts not confirmed: <why>` when an Apply &
-  Submit is still showing (that wins: the boxes' state is not known), else the parts-not-ticked line when a CP / CM was not
-  kept, else the same not-confirmed line. A Select Parts page that does not load after the Save is a `why`, and its empty
+  still showing after the first Save) and sets `RESULT.stop` = `STOP: applyall Select Parts not confirmed: <why>`, where `<why>`
+  is the Apply & Submit reason when there is one (that wins: the boxes' state is not known), else the joined `why`. A part not
+  kept is `cpStill` and a misc not kept `miscNotTicked`, never a stop. The Thatcham labour untick runs in the `sel` stage before
+  Next (`T.unNames`, `untick` / `untickLeft`); a blank page or an Apply & Submit after its Save is a `why`. apply_plan always
+  runs `sel`, then `auto_manual` + `price_manual`, then `det`. A Select Parts page that does not load after the Save is a `why`, and its empty
   read-back is not printed as "not on the page". Deletes use delrow's exact-first rule. A logged-out total page is a `why`.
   `APPLYALL_FORCE_FAIL=1` gives a not-`ok` RESULT before any page opens (the fallback check); `=sel` throws after the first
   Select Parts Save; `=det` adds a `why` after the details Save.
@@ -800,8 +855,9 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
 **Item 8. Playbook and decisions.**
 - Modify `playbook/07-select-parts-and-labour.md` and `playbook/08-estimate-details.md` (the §8 lines).
 - In `playbook/07`, replace the "Website worker: Thatcham door with no photo" bullet on the worker-only delete with a pointer to
-  the new section, and make the read-back line say a part or misc still off or not on Select Parts becomes a manual row by the
-  worker, and Thatcham's door / windscreen N labour with no photo is unticked by the worker (no hand step, owner 2026-12-06).
+  the new section, and make the read-back line say a part still off or not on Select Parts becomes a manual row by the worker
+  (a misc is a `MISC NOT TICKED` line), the lost-Save rule is "nothing ticked at all", the tyre misc line (185) points to the
+  `ADD?` final check, and Thatcham's door / windscreen N labour with no photo is unticked by the worker (no hand step, owner 2026-12-06).
 - Modify the generated copies: `web/src/lib/playbook/generated.ts`, `worker/autopilot_worker/playbook/*` and
   `worker/autopilot_worker/playbook/manifest.json`
   (`node scripts/sync-playbook.mjs`).

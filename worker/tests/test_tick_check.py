@@ -18,20 +18,25 @@ def test_labour_taken_off_is_reported_and_parts_become_manual_rows():
     st = {"sel": {"CL": ["Bodyside Section Front RH"], "CLR": []},
           "miss": ["R Bodyside Section Front RH", "N Front Pillar Outer RH", "CP 100@123"], "gone": ["CM Fogging", "N Bonnet"]}
     lines, cp = tc.readback_lines("WYP5152", st)
-    assert cp == ["CP 100@123", "CM Fogging"]   # owner 2026-12-06: still off or not on the page -> manual rows, never a hand step
+    assert cp == ["CP 100@123"]   # owner 2026-12-06: a part still off -> a manual row, never a hand step
     assert lines[0].startswith("WYP5152 kept the N/R already ticked") and "R Bodyside Section Front RH" in lines[0]
     assert lines[1].startswith("WYP5152 LABOUR NOT TICKED") and "N Front Pillar Outer RH" in lines[1]
-    assert "planned but not on the page" in lines[2] and "N Bonnet" in lines[2] and "Fogging" not in lines[2]
+    assert lines[2].startswith("WYP5152 MISC NOT TICKED") and "CM Fogging" in lines[2]   # playbook 08: no hand-added misc
+    assert "planned but not on the page" in lines[3] and "N Bonnet" in lines[3] and "Fogging" not in lines[3]
 
 
-def test_manual_rows_from_parts_and_misc():
-    cat = {"cat": [["100@123", "Door Mirror RH (87910-0D)", ""], ["10@1", "Bumper Front Cover", ""], ["70@9", "Bumper Rear Cover", ""]]}
-    plan = {"manual": [["10", "Bumper Clips", "", "15", ""]], "qty": {"Door Mirror RH": 1}, "cmt": {}}
-    rows = tc.manual_rows(["CP 100@123", "CM Number plate, rear", "CP 10@404"], cat, plan)
-    assert rows[0] == ["100", "Door Mirror RH", "", "1", ""]          # catalogue label, part number dropped, its own group
-    assert rows[1] == ["70", "Number plate, rear", "", "1", ""]       # a misc: the rear bumper's group
-    assert len(rows) == 2                                              # a value with no catalogue label is skipped
-    assert tc.manual_rows(["CM Bumper Clips"], cat, plan) == []        # already a manual row of the plan
+def test_manual_rows_take_the_name_without_code_group_part_number_or_bracket():
+    cat = {"cat": [["100@123", "Door Mirror RH (87910-0D)", ""],
+                   ["130@7", "LT0095 [All] Quarter Panel Liner Rear LH (6563858040)", ""],
+                   ["10@1", "10 [GLASS] Windscreen Front [Tinted Glass]", ""]]}
+    plan = {"manual": [["10", "Bumper Clips", "", "15", ""]], "qty": {"Quarter Panel Liner Rear LH": 2}, "cmt": {"Windscreen Front": "x"}}
+    rows, skipped = tc.manual_rows(["CP 100@123", "CP 130@7", "CP 10@1", "CM Number plate, rear", "CP 10@404"], cat, plan)
+    assert rows == [["100", "Door Mirror RH", "", "1", ""],
+                    ["130", "Quarter Panel Liner Rear LH", "", "2", ""],   # code + [group] prefix and part number dropped
+                    ["10", "Windscreen Front", "", "1", "x"]]            # its own catalogue group, the bracket cut
+    assert skipped == ["CP 10@404"]                                       # no catalogue label: printed by the caller, never silent
+    assert tc.manual_rows(["CP 130@7"], cat, {"manual": [["130", "Quarter Panel Liner Rear LH"]]}) == ([], [])   # already a manual row
+    assert tc.manual_rows(["CP 130@7"], {}, {}) == ([], ["CP 130@7"])     # cat_<P>.json missing
 
 
 def test_all_ticked_says_nothing():
@@ -71,13 +76,14 @@ def test_selcheck_reads_values_and_labels(browser):  # noqa: F811
     p.close()
 
 
-def test_a_misc_box_left_off_is_a_manual_row_not_labour():
-    lines, stop = tc.readback_lines("X1", {"sel": {}, "miss": ["CM Electrical (check & diagnose)", "N Door Front RH"], "gone": []})
-    assert stop == ["CM Electrical (check & diagnose)"]
-    assert not any("Electrical" in l for l in lines) and any("LABOUR NOT TICKED" in l and "Door Front RH" in l for l in lines)
+def test_a_misc_box_left_off_is_a_line_not_labour_and_not_a_manual_row():
+    lines, cp = tc.readback_lines("X1", {"sel": {}, "miss": ["CM Electrical (check & diagnose)", "N Door Front RH"], "gone": []})
+    assert cp == []
+    assert any(l.startswith("X1 MISC NOT TICKED") and "Electrical (check & diagnose)" in l for l in lines)
+    assert any("LABOUR NOT TICKED" in l and "Door Front RH" in l and "Electrical" not in l for l in lines)
 
 
-def _tick_readback(tmp_path, reads, retick_out="at dsp_selection\n"):
+def _tick_readback(tmp_path, reads, retick_out="at dsp_selection\n", prices_on=True):
     """apply_plan.tick_readback run on its own (apply_plan.py runs a batch on import): selcheck answers come from `reads`."""
     import json as _json
     import re as _re
@@ -90,6 +96,7 @@ def _tick_readback(tmp_path, reads, retick_out="at dsp_selection\n"):
     calls, stops = [], []
     ns = {"json": _json, "re": _re, "H": str(tmp_path), "B": str(tmp_path / "batch"), "os": os, "side_guard": sg,
           "tick_check": tc, "time": __import__("time"),
+          "manual_prices": __import__("types").SimpleNamespace(on=lambda: prices_on),
           "_selcheck": lambda c, e, p: reads.pop(0) if reads else None,
           "run": lambda *a, **k: (calls.append(a[0]), retick_out)[1],   # a[3] = the apply file tickall gets
           "nostop": lambda p, line: stops.append(line)}
@@ -148,3 +155,42 @@ def test_readback_unticks_thatcham_door_labour_with_no_photo(tmp_path):
     assert calls == ["tickall.mjs"]
     assert _json.loads((tmp_path / "s2" / "untick_X1.json").read_text())["UN"] == ["Door Rear RH"]   # the front-LH door has a photo
     assert _json.loads((tmp_path / "state" / "sel_X1_mine.json").read_text())["CL"] == ["Bumper Front", "Door Front LH"]
+
+
+def test_every_part_off_while_labour_stays_ticked_is_manual_rows_not_a_lost_save(tmp_path, capsys):
+    # review round 9: the old chain uses applyall's rule: a lost Save = nothing of any kind ticked
+    st = {"sel": dict(SEL_OK, CP=[]), "miss": ["CP 10@2"], "gone": []}
+    f, calls, stops = _tick_readback(tmp_path, [st, dict(st)])
+    P, C = {"CP": ["10@2"], "N": ["Bumper Front"], "manual": []}, {"cat": [["10@2", "11 [Front] Grille (5311)", ""]]}
+    assert f("X1", "1", "2", "ticked 1|1|0|0", P, C) is True and stops == []
+    assert [m[1] for m in P["manual"]] == ["Grille"]
+
+
+def test_an_unreadable_page_after_the_untick_save_is_a_stop(tmp_path):
+    import json as _json
+    b = tmp_path / "batch" / "report"; b.mkdir(parents=True)
+    (b / "final_X1.json").write_text(_json.dumps([{"name": "Quarter Panel Outer Rear RH"}]))
+    sel = dict(SEL_OK, CL=["Bumper Front", "Door Rear RH"])
+    f, calls, stops = _tick_readback(tmp_path, [{"sel": sel, "miss": [], "gone": []}, None])
+    assert f("X1", "1", "2", "ticked 1|1|0|0", {"CP": ["10@1"], "N": ["Bumper Front"]}, {}) is False
+    assert calls == ["tickall.mjs"] and "untick after Save could not be read back" in stops[0]
+
+
+def test_a_second_readback_keeps_the_earlier_auto_rows_in_automan(tmp_path):
+    # review round 9: applyall's sel stage made the rows, its det stage failed, the old chain reads back again: automan keeps them
+    import json as _json
+    st = {"sel": SEL_OK, "miss": [], "gone": []}
+    f, _, _ = _tick_readback(tmp_path, [st])
+    P = {"CP": ["10@2"], "N": [], "manual": [["10", "Grille", "", "1", ""]],
+         "_auto": {"items": ["CP 10@2"], "manual": [["10", "Grille", "", "1", ""]], "gone": ["10@2"]}}
+    assert f("X1", "1", "2", "ticked 1|1|0|0", P, {}) is True
+    am = _json.loads((tmp_path / "s2" / "automan_X1.json").read_text())
+    assert am["manual"] == [["10", "Grille", "", "1", ""]] and am["gone"] == ["10@2"]
+
+
+def test_auto_rows_with_manual_prices_off_get_a_price_stop_line(tmp_path, capsys):
+    miss = {"sel": SEL_OK, "miss": [], "gone": ["CP 10@9"]}
+    f, _, _ = _tick_readback(tmp_path, [miss], prices_on=False)
+    P, C = {"CP": ["10@9"], "N": [], "manual": []}, {"cat": [["10@9", "Fog Lamp Front LH", ""]]}
+    assert f("X1", "1", "2", "ticked 1|1|0|0", P, C) is True
+    assert "PRICE STOP X1 Fog Lamp Front LH: an auto manual row has no price" in capsys.readouterr().out

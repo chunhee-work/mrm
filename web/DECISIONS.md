@@ -122,9 +122,11 @@ Cloudflare Turnstile checks **sign-up, log-in and forgot-password** for bots (ow
   - Cost: per account at most 2 starts a second (~25-30 starts per case in Phase B), so many cases on ONE account still queue;
     the way to 100 cases at once is cases spread over several accounts' Chromes (one Chrome per account, owner 2026-12-05).
   - Not live-tested with two accounts at once yet: part of the gate run on the Mac mini.
-- **No hand step in Merimen for what the worker can do (owner 2026-12-06 13:05 MYT, "no let user do. All automated").** A part /
-  misc that does not stay ticked after 2 Saves, or is not on Select Parts, becomes a manual estimate row (playbook 07: a catalogue
-  miss is a manual row), priced by `manual_prices.py`; the N labour Thatcham ticks for a door / windscreen no photo asks for is
+- **No hand step in Merimen for what the worker can do (owner 2026-12-06 13:05 MYT, "no let user do. All automated").** A part
+  that does not stay ticked after 2 Saves, or is not on Select Parts, becomes a manual estimate row (playbook 07: a catalogue
+  miss is a manual row; named from the catalogue label without code, part number and bracket), priced by `manual_prices.py`; a
+  misc is never added by hand (playbook 08) and is a `MISC NOT TICKED` line; the lost-Save stop is only "nothing ticked at all";
+  the account in the start lock is the `MRM_ACCOUNT` label (one label per Merimen login); the N labour Thatcham ticks for a door / windscreen no photo asks for is
   unticked (one more Select Parts Save); a delete still on the page is tried once more. Only what still fails after that stops
   the case, with the reason in the UI.
 - **`APPLYALL` (applyall.mjs, the owner's one-tab Mac script) is in the repo and off by default.** Whether it replaces the old

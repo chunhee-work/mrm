@@ -589,8 +589,9 @@ def _apply_clean(plate: str, out: str, plan: dict | None = None, rows: list | No
     plan = plan or {}
     lines = [ln.strip() for ln in (out or "").splitlines()]
     manual = [_norm_row(m[1]) for m in plan.get("manual") or [] if isinstance(m, (list, tuple)) and len(m) > 1]
-    # a planned part (CP) or misc (CM) that Select Parts does not show (tick_check / applyall "planned but not on the page") did not
-    # land: no Try-again stop for it (a re-tick cannot add it), so the landing fails here -> a hand fix, then only the final checks
+    # guard for an OLDER apply_plan.py (the rules repo can lag behind this repo): it printed a planned part (CP) / misc (CM) that
+    # Select Parts does not show on this line. The current apply_plan.py never does (parts become manual rows, misc a MISC NOT
+    # TICKED line, owner 2026-12-06), so this only stops an old copy's output from counting as landed
     for ln in lines:
         if ln.startswith(f"{plate} planned but not on the page:"):
             try:
@@ -793,7 +794,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
                 plan_now = {**plan_now, "CP": json.load(open(af, encoding="utf-8")).get("CP") or []}
         except (OSError, ValueError, AttributeError):
             pass
-        try:  # owner 2026-12-06 ("all automated"): parts / misc that did not stick or are not on Select Parts became manual rows
+        try:  # owner 2026-12-06 ("all automated"): parts that did not stick or are not on Select Parts became manual rows
             amf = os.path.join(os.path.expanduser("~/mrm-bot"), "s2", f"automan_{plate}.json")
             if plan_now is not None and os.path.getmtime(amf) >= t_apply:
                 am = json.load(open(amf, encoding="utf-8"))
@@ -821,7 +822,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     # any Select Parts STOP of apply_plan.py (tickall, the selcheck read-back, gonext: a save not confirmed, a crash): apply_plan.py wrote nothing after it on this
     # plate and finish.py did not run on it, so the next 完成 applies the plan again (no done mark). Every "<PLATE> STOP:" line of
     # apply_plan.py is one of these except "CP not in catalogue" (review rounds 6-10, 2026-12-05)
-    # owner 2026-12-06 ("all automated"): a part / misc box Merimen would not keep is never a stop: apply_plan.py adds it as a manual row
+    # owner 2026-12-06 ("all automated"): a part box Merimen would not keep is never a stop: apply_plan.py adds it as a manual row (a misc: a printed line)
     no_next = done_branch is False and bool(
         re.search(rf"^\s*{re.escape(plate)} STOP: (?!CP not in catalogue)", out or "", re.M))
     if done_branch is False and code != 0 and not cut:

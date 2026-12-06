@@ -1,48 +1,49 @@
 """Select Parts read-back after tickall.mjs (2026-12-06, WYP5152 live test). selcheck.mjs gives {sel, miss, gone}; apply_plan.py ticks
 once more what did not stick, reads again and calls readback_lines()."""
 import json
+import os
 import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import side_guard  # noqa: E402
 
 
 def manual_rows(items, cat, plan):
-    """Owner 2026-12-06 ("all automated", playbook 07 "a catalogue miss becomes a MANUAL row, never a drop"): a planned part (CP) or
-    misc (CM) that does not stay ticked, or is not on Select Parts at all, is added as a manual estimate row instead of a hand fix.
-    items = "CP <value>" / "CM <label>"; cat = cat_<P>.json {"cat": [[value, label, ...]]}. -> [group, name, "", qty, comment]
-    rows (price "" = set by manual_prices, as every manual row); a name the plan already has as a manual row is skipped."""
+    """Owner 2026-12-06 ("all automated", playbook 07 "a catalogue miss becomes a MANUAL row, never a drop"): a planned part (CP)
+    that does not stay ticked, or is not on Select Parts at all, is added as a manual estimate row instead of a hand fix.
+    items = "CP <value>"; cat = cat_<P>.json {"cat": [[value, label, ...]]}, labels like "LT0095 [All] Quarter Panel Liner Rear LH
+    (6563858040)". The row name is the catalogue name without the code / group prefix, the part number and any bracket
+    (side_guard.label, then the bracket cut): "Quarter Panel Liner Rear LH"; the group is the part's own catalogue group.
+    -> (rows, skipped): rows = [group, name, "", qty, comment] (price "" = set by manual_prices, as every manual row); a name the
+    plan already has as a manual row is left out (it is on the estimate already); skipped = the items with no catalogue label
+    (cat_<P>.json missing or without that value): the caller prints them, never a silent drop."""
     lab = {str(r[0]): str(r[1]) for r in (cat or {}).get("cat") or [] if len(r) > 1}
     have = {str(m[1]).lower() for m in plan.get("manual") or [] if len(m) > 1}
     qty, cmt = plan.get("qty") or {}, plan.get("cmt") or {}
-    out = []
+    out, skipped = [], []
     for it in items:
         k, _, v = it.partition(" ")
-        if k == "CP":
-            name, grp = lab.get(v, ""), v.split("@")[0]
-        else:
-            name, grp = v, _group(lab, v)
-        full = re.sub(r"\s+", " ", re.sub(r"\(.*?\)", "", name)).strip()
+        if k != "CP":
+            continue
+        full = re.sub(r"\s+", " ", side_guard.label(lab.get(v, ""))).strip()
         name = re.sub(r"\s*\[.*$", "", full).strip()
-        if not name or not grp or name.lower() in have:
+        if not name:
+            skipped.append(it)
+            continue
+        if name.lower() in have:
             continue
         have.add(name.lower())
-        out.append([grp, name, "", str(qty.get(full) or qty.get(name) or 1), cmt.get(full) or cmt.get(name) or ""])
-    return out
-
-
-def _group(lab, name):
-    """The estimate group for a misc turned into a part row: the side / end of the car (add_missing.group's rule)."""
-    want = "Front" if re.search(r"front|bonnet|headlamp|fender|grille|radiator|windscreen", name, re.I) else \
-        "Rear" if re.search(r"rear|tailgate|boot|quarter|trunk|spare", name, re.I) else None
-    for v, l in lab.items():
-        if want and re.search(rf"Bumper {want} Cover", l):
-            return v.split("@")[0]
-    return next(iter(lab), "@").split("@")[0]
+        out.append([v.split("@")[0], name, "", str(qty.get(full) or qty.get(name) or 1), cmt.get(full) or cmt.get(name) or ""])
+    return out, skipped
 
 
 def readback_lines(p, st):
     """-> (lines to print, parts still not ticked). A labour line Merimen takes off again cannot be done better by ticking again
     (N Front Pillar Outer RH while N Bodyside Section Front RH is ticked; N and R on the same label): it is reported, never a stop.
-    "kept the N/R already ticked" = the other column of that label is ticked. -> cp = the parts (CP) / misc (CM) that did not stick or
-    are not on the page: the caller turns them into manual rows (manual_rows)."""
+    "kept the N/R already ticked" = the other column of that label is ticked. -> cp = the parts (CP) that did not stick or are not on
+    the page: the caller turns them into manual rows (manual_rows). A misc (CM) that did not stick or is not on the page is a printed
+    line only (playbook 08: only misc lines Merimen lists, never added by hand), and the case goes on."""
     other = {"N": "CLR", "R": "CL"}
     sel = st.get("sel") or {}
     miss = st.get("miss") or []
@@ -53,16 +54,19 @@ def readback_lines(p, st):
             kept.append(m)
     rest = [m for m in miss if m not in kept]
     lab = [m for m in rest if not m.startswith(("CP ", "CM "))]
-    cp = [m for m in rest if m.startswith(("CP ", "CM "))]
-    # owner 2026-12-06 ("all automated"): a part / misc still off, or not on Select Parts at all, is no stop and no hand fix: the
-    # caller adds it as a manual estimate row (manual_rows); only planned labour not on the page stays a printed line
+    cp = [m for m in rest if m.startswith("CP ")]
+    # owner 2026-12-06 ("all automated"): a part still off, or not on Select Parts at all, is no stop and no hand fix: the caller adds
+    # it as a manual estimate row (manual_rows); misc and planned labour not on the page stay printed lines
     gone = st.get("gone") or []
-    cp += [m for m in gone if m.startswith(("CP ", "CM ")) and m not in cp]
+    cp += [m for m in gone if m.startswith("CP ") and m not in cp]
+    cm = [m for m in rest if m.startswith("CM ")] + [m for m in gone if m.startswith("CM ")]
     out = []
     if kept:
         out.append(f"{p} kept the N/R already ticked: {json.dumps(kept)}")
     if lab:
         out.append(f"{p} LABOUR NOT TICKED (Merimen took it off, check): {json.dumps(lab)}")
+    if cm:
+        out.append(f"{p} MISC NOT TICKED (Merimen does not keep / list it, left out): {json.dumps(cm)}")
     gl = [m for m in gone if not m.startswith(("CP ", "CM "))]
     if gl:
         out.append(f"{p} planned but not on the page: {json.dumps(gl)}")
