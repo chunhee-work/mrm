@@ -32,7 +32,17 @@ def _price() -> str:
 def _batch_deny(batch: str, plate: str) -> list[str]:
     """The batch files the next scripts trust; mac_run.phase_b also checks them after the run."""
     b = agent._abs(batch)
-    return [f"{v}({b}/{f})" for f in ("ids.txt", "meta.json", "plan_*", "final_plan_*", "headstart_*", "data/**", "db/**", "report/**") for v in ("Edit", "Write")]
+    return [f"{v}({b}/{f})" for f in ("ids.txt", "meta.json", "plan_*", "final_plan_*", "headstart_*", "data/**", "db/**", "report/**") for v in ("Edit", "Write")] + PLANNER_DENY
+
+
+# egm-mac r9: the planner runs in the rules checkout with its project settings (owner brief 2026-11-30), so an allow rule there
+# could widen its Bash. Deny wins over allow: no run of the Merimen scripts or of another shell, whatever the checkout allows.
+PLANNER_DENY = [
+    "Bash(node *)", "Bash(npx *)", "Bash(bash *)", "Bash(sh *)", "Bash(zsh *)", "Bash(osascript *)", "Bash(curl *)", "Bash(wget *)",
+    "Bash(*.mjs*)", "Bash(*phase_a.py*)", "Bash(*phase_b.py*)", "Bash(*apply_plan.py*)", "Bash(*finish.py*)", "Bash(*intake.py*)",
+    "Bash(*mrm.py*)", "Bash(python3 -c*)", "Bash(python -c*)",
+    "Bash(git *)", "Bash(gh *)", "Bash(ssh *)", "Bash(scp *)",  # egm-mac r13: no push of the rules repo, nothing leaves the host
+]
 
 
 def _brief(batch: str) -> str:

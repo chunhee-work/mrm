@@ -52,3 +52,4 @@ jobs:
           python -m pip install -r worker/requirements.txt
           python -m pytest worker/tests -q
           node --test worker/cdp.test.mjs
+          node --test tools/mrm-bot/waitready.test.mjs

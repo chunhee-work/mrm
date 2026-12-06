@@ -3,6 +3,56 @@ returns it, so two workers (or two HTTP requests) cannot take the same job and n
 
 from __future__ import annotations
 
+# the same car in another org (plan #254 section F; owner 2026-12-05 "same plate running twice: the second waits for the first").
+# The batch scripts keep some files by plate only, so two orgs' cases of one plate never run batch-script steps side by side.
+# A case that has started holds the car until it is done or deleted (a failed one too: it may be read again and carry on);
+# one that failed before it started holds nothing. Another org's such case cq of the same car goes before case c when:
+#   1. cq has a Phase A or B running now (always, whatever else);
+#   2. cq has started and c has not (started = a Phase A or B of it has run, see _start);
+#   3. both have started and cq started first;
+#   4. neither has started, cq was uploaded first, and a Phase A or B of cq waits that could be claimed (saved login ok, settings,
+#      consent, session not stopped): a case that can never run holds nobody back.
+# No two cases go before each other, so nobody waits for ever on a cycle. Plates compare on letters and digits only (A-Z, 0-9),
+# any letter case; an empty plate (not read yet) never matches. Used by the claim, the auto-Chrome work query
+# (store.chrome_work), the long-wait mail (store.same_car_waits) and the website line (a test keeps its copy the same)
+_STEPS = "('phase_a', 'phase_b')"
+
+
+def _start(x: str) -> str:
+    """When case x first ran a Phase A or B (NULL: not started). A job counts once it ran (running, done or failed, or a try
+    used): a job paused before it ran (a refused login) does not. A case at pending_doc with no Merimen case has not started (its
+    Phase A stopped before any script wrote a file). A case with no Merimen case counts only jobs after its newest read (an intake job row, or the website's "Reading documents"
+    event, which every read writes when it starts), and has not started while it waits for or is in a read (uploaded, reading):
+    a case read again after a missing document or a fix starts its Phase A from the beginning, so its old jobs are no start (plan
+    #254 F). A Merimen case made without such a row counts from the case's upload. Job rows are kept while the case lives."""
+    return (f"(CASE WHEN {x}.status IN ('pending_doc', 'uploaded', 'reading') AND {x}.merimen_caseid IS NULL THEN NULL ELSE coalesce("
+            f"(SELECT min(js_{x}.created_at) FROM jobs js_{x} WHERE js_{x}.case_id = {x}.id AND js_{x}.step IN {_STEPS} "
+            f"AND (js_{x}.state IN ('running', 'done', 'failed') OR js_{x}.attempts > 0) "
+            f"AND ({x}.merimen_caseid IS NOT NULL OR js_{x}.created_at > greatest("
+            f"(SELECT max(ji_{x}.created_at) FROM jobs ji_{x} WHERE ji_{x}.case_id = {x}.id AND ji_{x}.step = 'intake'), "
+            f"(SELECT max(er_{x}.at) FROM case_events er_{x} WHERE er_{x}.case_id = {x}.id AND er_{x}.step = 'read_docs' "
+            f"AND er_{x}.message = 'Reading documents'), '-infinity'::timestamptz))), "
+            f"CASE WHEN {x}.merimen_caseid IS NOT NULL THEN {x}.created_at END) END)")
+
+
+PLATE_KEY = "regexp_replace(upper({x}.plate), '[^A-Z0-9]', '', 'g')"
+SAME_CAR_COND = f"""cq.org_id <> c.org_id AND cq.deleted_at IS NULL AND cq.status <> 'done'
+          AND (cq.status <> 'failed' OR {_start("cq")} IS NOT NULL)
+          AND {PLATE_KEY.format(x="cq")} <> '' AND {PLATE_KEY.format(x="cq")} = {PLATE_KEY.format(x="c")}
+          AND (EXISTS (SELECT 1 FROM jobs jr WHERE jr.case_id = cq.id AND jr.state = 'running' AND jr.step IN {_STEPS})
+               OR ({_start("cq")} IS NOT NULL AND {_start("c")} IS NULL)
+               OR (({_start("cq")}, cq.id) < ({_start("c")}, c.id))
+               OR ({_start("cq")} IS NULL AND {_start("c")} IS NULL AND (cq.created_at, cq.id) < (c.created_at, c.id)
+                   AND EXISTS (SELECT 1 FROM jobs jq WHERE jq.case_id = cq.id AND jq.state = 'queued' AND jq.step IN {_STEPS})
+                   AND EXISTS (SELECT 1 FROM merimen_credentials mq WHERE mq.org_id = cq.org_id AND mq.verify_state = 'ok' AND NOT mq.blocked)
+                   AND EXISTS (SELECT 1 FROM ext_org_settings gq WHERE gq.org_id = cq.org_id AND gq.enabled
+                               AND btrim(coalesce(gq.consent_reference, '')) <> '')
+                   AND EXISTS (SELECT 1 FROM ext_consents kq WHERE kq.org_id = cq.org_id)
+                   AND NOT EXISTS (SELECT 1 FROM worker_sessions sq WHERE sq.org_id = cq.org_id AND sq.status = 'stopped')))"""
+SAME_CAR = f"""EXISTS (
+        SELECT 1 FROM cases cq
+        WHERE {SAME_CAR_COND})"""
+
 _CLAIM_TEMPLATE = """
 UPDATE jobs SET state = 'running', locked_by = %(worker)s, locked_at = now(), attempts = attempts + 1
 WHERE state = 'queued' AND id = (
@@ -20,9 +70,15 @@ WHERE j.state = 'queued'
   AND NOT (%(no_create)s AND j.step = 'phase_a' AND c.merimen_caseid IS NULL)
   AND (
     j.step NOT IN ('phase_a', 'checks', 'phase_b')
+    -- on the Mac-script path the checks job touches no Merimen and no Chrome: never held back by an org hold or the Chrome owner
+    -- (a finished case's files leave the host at once, owner 2026-12-05, egm-mac r21)
+    OR (%(mac)s AND j.step = 'checks')
     OR (
       -- an org whose Merimen work this process holds back (a logout found in a job, a re-login on its way): no new Merimen step
       NOT (c.org_id = ANY(string_to_array(%(skip_orgs)s, ',')))
+      -- the same car in another org (plan #254 section F, SAME_CAR above): a Phase A or B waits while another org's case of the
+      -- same plate goes first
+      AND NOT (j.step IN ('phase_a', 'phase_b') AND {same_car})
       -- one Chrome holds ONE Merimen login (one_chrome = WORKER_SLOTS > 1, this worker's own Chrome). When several orgs with a saved login share a Chrome port, only the org whose first case
       -- came first uses it, the others' Merimen steps wait until they have their own Chrome profile (WORKER_ACCOUNTS +
       -- WORKER_ORG_ACCOUNTS), so a case is never written into another user's Merimen account
@@ -49,7 +105,7 @@ WHERE j.state = 'queued'
     )
   )
   -- the org's limit is for its Merimen and read work: the photo model runs on its own worker and neither counts nor waits
-  AND (j.step = 'photo_model' OR (
+  AND (j.step = 'photo_model' OR (%(mac)s AND j.step = 'checks') OR (
     SELECT count(*)::int FROM jobs j2
     JOIN cases c2 ON c2.id = j2.case_id
     WHERE c2.org_id = c.org_id AND j2.state = 'running' AND j2.step <> 'photo_model'
@@ -86,22 +142,23 @@ WHERE j.state = 'queued'
       AND EXISTS (SELECT 1 FROM ext_consents k WHERE k.org_id = c.org_id)
     )
     OR (
-      %(merimen)s
-      AND j.step = 'checks'
-      AND c.status IN ('checking', 'waiting_user')
-      AND (%(mac)s OR (EXISTS (
+      -- on the Mac-script path the checks job only deletes the case's files and marks it done: no Merimen, no login, no gate, so
+      -- a finished case's customer files leave the host at once whatever the org's settings (owner 2026-12-05, egm-mac r20)
+      j.step = 'checks'
+      -- Mac path: only a case at 'checking' (a checks job parked by the old path under waiting_user is not marked done unchecked)
+      AND ((%(mac)s AND c.status = 'checking') OR (NOT %(mac)s AND c.status IN ('checking', 'waiting_user') AND %(merimen)s AND EXISTS (
         SELECT 1 FROM merimen_credentials mc
         WHERE mc.org_id = c.org_id AND mc.verify_state = 'ok' AND NOT mc.blocked
       )
       AND EXISTS (
         SELECT 1 FROM worker_sessions s
         WHERE s.org_id = c.org_id AND s.status = 'connected'
-      )))
+      )
       AND EXISTS (
         SELECT 1 FROM ext_org_settings g
         WHERE g.org_id = c.org_id AND g.enabled AND btrim(coalesce(g.consent_reference, '')) <> ''
       )
-      AND EXISTS (SELECT 1 FROM ext_consents k WHERE k.org_id = c.org_id)
+      AND EXISTS (SELECT 1 FROM ext_consents k WHERE k.org_id = c.org_id)))
     )
     OR (
       %(merimen)s
@@ -159,10 +216,10 @@ AND (
 )
 """
 
-CLAIM_SQL = _CLAIM_TEMPLATE.replace("{ws_gate}", "\n      ".join(WS_GATE.strip().splitlines()) + "\n")
+CLAIM_SQL = _CLAIM_TEMPLATE.replace("{same_car}", SAME_CAR).replace("{ws_gate}", "\n      ".join(WS_GATE.strip().splitlines()) + "\n")
 # Before migration 0019 (or 0014) the gate's table or column is not there: the whole statement would fail and stop every job,
 # not only Phase A. Without those there is nothing to confirm either, so the store falls back to the claim without the gate.
-CLAIM_SQL_NO_WORKSHOPS = _CLAIM_TEMPLATE.replace("{ws_gate}", "")
+CLAIM_SQL_NO_WORKSHOPS = _CLAIM_TEMPLATE.replace("{same_car}", SAME_CAR).replace("{ws_gate}", "")
 
 
 # Another org with a verified Merimen login (or a Merimen step running) shares this org's Chrome port and has a Merimen step running (or, when neither or both
@@ -203,11 +260,12 @@ SELECT EXISTS (
 """
 
 
-def port_map(accounts: dict, org_accounts: dict) -> dict:
+def port_map(accounts: dict, org_accounts: dict, auto: bool = False) -> dict:
     """The config's Chrome per org, for the ownership SQL's rows that have no port yet (egm r11, r12): one_port = there is one
     Chrome profile (every org goes to it), org_ports = 'org:port' for each org WORKER_ORG_ACCOUNTS maps to a known profile."""
     pairs = [f"{o}:{int(accounts[a])}" for o, a in (org_accounts or {}).items() if a in (accounts or {}) and "," not in str(o)]
-    return {"one_port": len(accounts or {}) <= 1, "org_ports": ",".join(pairs)}
+    # auto (WORKER_CHROME_AUTO, plan #254): an unmapped org never shares the single static Chrome, it gets its own
+    return {"one_port": len(accounts or {}) <= 1 and not auto, "org_ports": ",".join(pairs)}
 
 
 def claim_params(ext_connect: bool, org_limit: int = 1, worker_id: str = "worker", skip_orgs=(), one_chrome: bool = False,

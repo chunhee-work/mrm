@@ -58,7 +58,8 @@ def env(tmp_path):
         shutil.copy(f, bot / f.name)
     (bot / "chklogin_passive.mjs").write_text("console.log('login OK')\n")
     (bot / "node_modules").mkdir(); os.symlink(core, bot / "node_modules" / "playwright-core")
-    (bot / "session_base.txt").write_text("CFID=1&CFTOKEN=2")
+    for sf in ("session_base.txt", f"session_base_{cdp}.txt"):   # mrm.py: MRM_CDP on another port = its own session file
+        (bot / sf).write_text("CFID=1&CFTOKEN=2")
     batch = tmp_path / "batch"; (batch / "report").mkdir(parents=True)
     (batch / "ids.txt").write_text(f"{PLATE} 22322366 999\n")
     (batch / "meta.json").write_text(json.dumps({PLATE: "PERODUA MYVI 1.5 2018"}))

@@ -10,7 +10,8 @@ the photo shows exactly that total. Only a reading that passes both is used; any
 
 Results are kept for this process so repeated dry runs do not pay again. Colour (plan #178 §3, owner 2026-11-29: the worker stops only
 for a missing document and 「完成」): Jev's top answer is used at any confidence and returned with it (`colour_conf`), so the report line
-says how sure Jev was. No answer at all (an error, Jev off, no photo) returns no colour: the report step then tries again."""
+says how sure Jev was. No answer at all (an error, Jev off) returns no colour: the job is put back and tries again; a final answer
+with no colour on the list, or no stored photo, sets colour_final and the case stops for a person at once."""
 
 from __future__ import annotations
 

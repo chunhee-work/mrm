@@ -15,13 +15,13 @@ from . import case_guard, login_seen, progress
 from . import relogin as _relogin_mod
 from .cdp_client import page_block
 from .chrome import chrome_argv, chrome_running, clear_login_notice, login_notice, next_status, profile_dir
-from .config import Config, account_for
+from .config import Config, account_for  # noqa: F401  (kept for callers that import it from here)
 from .db import DbError
 from .jobs import WORKER_ERROR
 from .pipeline import Driver, Outcome, followup_steps, handle_job
 from .screens import CODE_TO_STEP, Screenshotter, cleanup, milestones_after
 from . import host_stats
-from .store import LOST_EVENT, LOST_WINDOW, PgRepo
+from .store import LOST_EVENT, LOST_WINDOW, PLATE_BUSY, PgRepo
 
 
 class LeaseKeeper:
@@ -107,8 +107,10 @@ STEP = _Step()
 SESSION_LOCK = threading.RLock()
 # org -> when the main thread first wanted to re-login it while a job of that org still ran in this process. The re-login waits for
 # those jobs (a step cut off half way by a new login is worse than a short wait), at most RELOGIN_BUSY_WAIT seconds.
+# Owner 2026-12-01 10:47 MYT: after a kick, log in again at once. A logged-out script ends by itself (exit 75, put back), so the
+# default is no wait; RELOGIN_BUSY_WAIT=<seconds> brings a wait back on a host that needs one.
 _busy_since: dict[str, float] = {}
-RELOGIN_BUSY_WAIT = 600.0
+RELOGIN_BUSY_WAIT = float(os.environ.get("RELOGIN_BUSY_WAIT") or 0)
 
 
 SLOW_STEP_S = 15.0  # a main-loop step (not a job) slower than this prints one line with the clock time (owner 2026-12-02: Mac speed)
@@ -193,7 +195,7 @@ HOLD_KIND: dict[str, str] = {}
 ORG_PUTBACKS: dict[str, list[float]] = {}
 ORG_CAP = 4
 ORG_WINDOW = 3 * 3600.0
-SAME_LOGOUT = 720.0  # the 10-min re-login wait (RELOGIN_BUSY_WAIT) plus 2 min: a step that meets the logout late in that wait is the same one
+SAME_LOGOUT = 720.0  # 12 min: a step that meets the same logout late (a long script, a re-login cooldown) counts as the same one; RELOGIN_BUSY_WAIT is 0 by default (owner: re-login at once)
 RELOGIN_OK: dict[str, float] = {}  # org -> when its last re-login worked (ok / session_live): a logout after it is a new one
 
 
@@ -244,11 +246,13 @@ def session_alive(cfg: Config, inspect, page_for, org_id: str) -> bool:
     """A fresh look after a job that did not finish: a tab whose address is a logged-in claims page, and (when the page provider can
     look inside, `page_for.session_tabs`) at least one such tab shows no password box. Chrome not answering is unknown: the job's
     own outcome stands. Two logged-in tabs are NOT logged out."""
-    account = account_for(org_id, cfg.accounts, cfg.org_accounts)
-    if not account:
+    from . import chrome_ports
+
+    port = chrome_ports.current(cfg).port(org_id)
+    if not port:
         return True  # no Chrome for this org: nothing to say about a login
     try:
-        info = inspect(cfg.accounts[account])
+        info = inspect(port)
     except Exception:  # noqa: BLE001
         info = None
     if not info:
@@ -276,7 +280,7 @@ def _not_merimen(outcome: Outcome) -> bool:
     err = outcome.error or ""
     if outcome.job_state == "requeue" and not err and (not outcome.event or outcome.event.startswith("Waiting for you to log in")):
         return True  # a wait before the step ran (gate, session, Done not pressed): Merimen was not driven, nothing was cut off
-    return bool(outcome.pending_doc) or err in ("documents", "concurrency_unsafe", "writes_off") or err.startswith("missing ")
+    return bool(outcome.pending_doc) or err in ("documents", "concurrency_unsafe", "writes_off", "session_wait") or err.startswith("missing ")
 
 
 def _may_come_from_logout(job: dict, outcome: Outcome, seen_login: bool) -> bool:
@@ -286,7 +290,7 @@ def _may_come_from_logout(job: dict, outcome: Outcome, seen_login: bool) -> bool
     single exception: Phase A's photo step that itself found the login form (an upload cut off by the logout)."""
     if outcome.job_state not in ("failed", "requeue") or _not_merimen(outcome):
         return False
-    if outcome.error == "create_busy":  # it waited for the create lock and never opened Merimen: no logout can explain it
+    if outcome.error in ("create_busy", "chrome_wait", "chrome_restarted"):  # no Merimen page, or the Chrome itself went away (plan #254): no logout
         return False
     if outcome.job_state == "requeue" or outcome.error == "worker error":
         return True
@@ -304,7 +308,7 @@ def session_lost_outcome(job: dict, outcome: Outcome, *, count: int) -> Outcome:
     is kept. At the cap: the job's own outcome as a failure, with one line that says why it stops."""
     phase = _PHASE_NAME.get(job["step"], job["step"])
     if count >= LOST_CAP:
-        lead = f"Merimen logged out {LOST_CAP} times in {LOST_WINDOW}: {phase} is not tried again by itself."
+        lead = f"Merimen logged out {count + 1} times in {LOST_WINDOW}: {phase} is not tried again by itself."
         # a put-back job's own outcome may be a bare requeue (no error, no status): the case still has to show it waits for a person
         return replace(outcome, job_state="failed", error=outcome.error or outcome.stop_error or "session_lost", case_status=outcome.case_status or "waiting_user",
                        event=(lead + (f" {outcome.event}" if outcome.event else ""))[:2000])
@@ -441,11 +445,19 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
     if not claimed:
         return
     org = claimed["org_id"]
-    account = account_for(org, cfg.accounts, cfg.org_accounts)
-    if not account:  # several Chrome profiles and no mapping for this org: never guess whose Chrome to type into
+    from . import chrome_ports
+
+    pm = chrome_ports.current(cfg)
+    account = pm.account(org)
+    if pm.is_auto(org) and account not in pm.accounts:  # an auto org whose own Chrome is not up yet (plan #254): it starts for this check
+        decision = release_verify("offline")
+    elif pm.is_auto(org) and (account in chrome_ports.STATE.scripts or account in (live := chrome_ports.live_script_keys())
+                              or "*" in live):  # a batch script of this org runs in that Chrome (read now): no login under it
+        decision = release_verify("offline")
+    elif not account:  # several Chrome profiles and no mapping for this org: never guess whose Chrome to type into
         decision = release_verify("no_account")
     else:
-        port = cfg.accounts[account]
+        port = pm.accounts[account]
         taken = False
         if getattr(cfg, "slots", 1) > 1 and hasattr(repo, "chrome_taken_by_other"):
             try:  # another org is already on this Chrome (one Merimen login per Chrome, plan #150): a new login is never checked
@@ -462,7 +474,10 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
         if taken:
             decision = release_verify("shared_chrome")
         else:
-            decision = run_verify(claimed, master, lambda user, password: fetch_page(user, password, port))
+            if chrome_ports.same_browser(port):
+                decision = run_verify(claimed, master, lambda user, password: fetch_page(user, password, port))
+            else:  # another Chrome answers on this auto port now: the login is never typed into it
+                decision = release_verify("offline")
     if decision.get("release"):
         reason = str(decision.get("reason") or "offline")
         before = _verify_wait.get(org) or {"n": 0, "reason": None}
@@ -572,6 +587,9 @@ def _set_holder(port, org) -> None:
 def others_on_port(cfg, repo, org, port) -> bool | None:
     """True when another org's login can have been typed into the Chrome on this port (any session row or saved login of an org
     that maps to it); None when not known this pass (a DB error)."""
+    from . import chrome_ports
+
+    pm = chrome_ports.current(cfg)
     get = getattr(repo, "login_orgs", None)
     if get is None:
         return False
@@ -579,14 +597,17 @@ def others_on_port(cfg, repo, org, port) -> bool | None:
         rows = get()
     except Exception:  # noqa: BLE001
         return None
+    static = {int(p) for p in (cfg.accounts or {}).values()}
+    own_auto = pm.on and int(port) not in static  # an auto Chrome is its own org's profile: no other org's login was ever typed there
     for row in rows:
         o, row_port = (row[0], row[1]) if isinstance(row, (tuple, list)) else (row, None)
         if o == org:
             continue
+        if own_auto:
+            continue
         if row_port is not None and int(row_port) == int(port):
             return True  # its row still names this port (e.g. a mapping changed since): it may have been logged in here
-        acc = account_for(o, cfg.accounts, cfg.org_accounts)
-        if acc and cfg.accounts.get(acc) == port:
+        if pm.port(o) == port:
             return True
     return False
 
@@ -704,6 +725,35 @@ def _relogin_wanted(cfg, repo, want: list, now) -> list:
     return kept
 
 
+def _chrome_mail(cfg, repo, org: str, kind: str = "start") -> None:
+    """Plan #254: a host problem only the people who run the worker computer can fix, so it goes to them (WORKER_ALERT_EMAIL, as
+    the other host-wide mails), never to a website user: without that address nothing is sent. No org name in it."""
+    import os
+
+    from . import alerts
+
+    to = (os.environ.get("WORKER_ALERT_EMAIL") or "").strip()
+    if not to:
+        return
+
+    if kind == "blind":
+        subject = "工作电脑读不到进程列表或数据库 / The worker computer cannot read its process list or the database"
+        body = ("worker 已经超过 5 分钟读不到本机的进程列表或数据库，这段时间自动 Chrome 不会打开也不会关闭，账号的案件可能在等。"
+                "请看一下工作电脑和 worker 日志。 / For over 5 minutes the worker could not read the process list or the database, so "
+                "no auto Chrome is started or closed and accounts' cases may wait. Please check the worker computer and its log.")
+    elif kind == "scripts":
+        subject = "工作电脑上的脚本太旧 / The batch scripts on the worker computer are too old"
+        body = ("自动 Chrome 已打开，但工作电脑上的 tools/batch/mrm.py 还没有 AUTO_ACCOUNTS = 1，所以不会为任何账号开 Chrome，这些账号的案件在等。"
+                "请更新规则仓库。 / Auto Chrome is on, but tools/batch/mrm.py on the worker computer has no AUTO_ACCOUNTS = 1, so no account's "
+                "Chrome is started and their cases wait. Please update the rules checkout.")
+    else:
+        subject = "工作电脑上的 Chrome 打不开 / The Chrome on the worker computer will not start"
+        body = ("worker 连续 3 次没能为一个账号打开它自己的 Chrome，那个账号的案件在等。worker 会每 15 分钟再试一次。请看一下工作电脑。"
+                " / The worker could not start one account's own Chrome 3 times in a row, so that account's cases wait. It tries again "
+                "every 15 minutes. Please check the worker computer.")
+    alerts._send(cfg, to, subject, body)
+
+
 def _kicked_mail(cfg, repo, org: str) -> None:
     from .relogin import _send
 
@@ -714,30 +764,120 @@ def _kicked_mail(cfg, repo, org: str) -> None:
     _send(getattr(cfg, "mailer", None), lambda: repo.owner_email(org), (subject, f"<p>{body}</p>"))
 
 
-def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _port: None, now=time.monotonic, running=chrome_running, relogin=None, busy_orgs=None) -> None:
+def _auto_tick(cfg, repo, rows, *, auto_launch, now, step_tabs, mail, busy_orgs=None):
+    """Plan #254 (WORKER_CHROME_AUTO=on): one refresh of the auto Chromes; None when the switch is off."""
+    from . import chrome_ports
+
+    if not chrome_ports.auto_on():
+        return None
+    t = now()
+    try:
+        running = set(busy_orgs() if busy_orgs else ())  # orgs with a step running in this worker now
+    except Exception:  # noqa: BLE001  (not known: every org counts as stepping, so nothing is stopped on a guess)
+        running = None
+
+    def stepping(o):
+        # read again at each decision: a step claimed after the tick began still keeps its Chrome (plan #254 r15)
+        if running is None or o in _busy_since or o in running:
+            return True
+        try:
+            return o in set(busy_orgs() if busy_orgs else ())
+        except Exception:  # noqa: BLE001  (not known: counts as stepping)
+            return True
+
+    paused = set(paused_orgs(now))
+    connected = {r["org_id"] for r in rows if r.get("status") == "connected"}
+
+    def held_for_chrome(o):
+        # a hold counts for the Chrome rules only while the org's jobs cannot be claimed (plan #254 r38): paused, logged out,
+        # kicked, or held with its row not connected. A held org whose row is connected again still claims, so it keeps its place.
+        if o in paused or o in _busy_since or (kick_hold_on() and o in KICKED_UNTIL and KICKED_UNTIL[o] > t):
+            return True
+        return held(o, now) and o not in connected
+
+    tick = chrome_ports.refresh(cfg, repo, rows, launch=auto_launch or chrome_ports.spawn_logged, now=now,
+                                step_tabs=set(step_tabs() if callable(step_tabs) else (step_tabs or ())),
+                                held=held_for_chrome,
+                                mail=mail, stepping=stepping)
+    if hasattr(repo, "set_ports"):  # the claim's Chrome rule sees the same map (one snapshot) this tick
+        repo.set_ports(dict(tick.pm.accounts), dict(tick.pm.org_accounts), True)
+    # an auto port is the OS's to give again: a holder record is kept only while that port is the holder org's own proven Chrome
+    static = {int(p) for p in (cfg.accounts or {}).values()}
+    changed = False
+    for p, o in list(SESSION_HOLDER.items()):
+        try:
+            pi = int(p)
+        except (TypeError, ValueError):
+            continue
+        if pi not in static and tick.pm.port(o) != pi:
+            SESSION_HOLDER.pop(p, None)
+            changed = True
+    if changed:
+        _save_holders()
+    return tick
+
+
+KEEP_BUDGET = 10.0  # seconds of keepalive per tick, all Chromes together (plan #254 r41: slow Chromes must not stall the heartbeat)
+KEEP_LAST: dict[int, float] = {}  # port -> wall time its keepalive last ran
+
+
+def _keep_within_budget(ports, keep, clock=time.monotonic) -> list[int]:
+    """Runs the keepalive for each port, the one kept longest ago first, until KEEP_BUDGET seconds are spent; the rest wait for the
+    next tick (the session timeout is many minutes, so one skipped tick costs nothing). Returns the ports kept. Each keep is itself
+    time-limited, so a tick spends at most KEEP_BUDGET plus one keep's limit here, however many Chromes are slow."""
+    done: list[int] = []
+    start = clock()
+    for port in sorted(dict.fromkeys(ports), key=lambda p: KEEP_LAST.get(p, float("-inf"))):
+        if clock() - start >= KEEP_BUDGET:
+            print(f"keepalive: budget spent, {len(ports) - len(done)} left for the next tick", file=sys.stderr, flush=True)
+            break
+        try:
+            keep(port)
+        finally:
+            KEEP_LAST[port] = clock()
+        done.append(port)
+    return done
+
+
+def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _port: None, now=time.monotonic, running=chrome_running, relogin=None, busy_orgs=None, auto_launch=None, step_tabs=None, auto_mail=None) -> None:
     """relogin(org, port) -> outcome word: MERIMEN_RELOGIN. At most ONE real try per tick, only when that org's Chrome answers, no
     tab of it is logged in, and its gate (settings + consent) is "ready". Whether the saved login is ok and not blocked is checked
-    inside the booking (the `cred` refusal), never here. Orgs tried longest ago go first."""
+    inside the booking (the `cred` refusal), never here. Orgs tried longest ago go first.
+    WORKER_CHROME_AUTO=on (plan #254): an org without a static Chrome gets its own (chrome_ports.refresh); until it is proven the
+    row shows why (waiting_chrome / chrome_starting / no_work) and nothing is launched, inspected or logged in here."""
+    from . import chrome_ports
+
     want_relogin: list[tuple[str, int]] = []
     seen_live: set[str] = set()  # orgs found logged in this pass
+    to_keep: list[int] = []  # ports whose logged-in Chrome gets the keepalive this pass
     if getattr(cfg, "slots", 1) <= 1:
         forget_holders(cfg)
     if cfg.ext_connect:
         repo.ensure_sessions()  # a ready org (login ok + consent) gets its row; with EXT_CONNECT off nothing is asked for
-    for row in repo.wanted():
+    rows = list(repo.wanted())
+    if getattr(cfg, "slots", 1) > 1:
+        load_holders(cfg)
+    tick = _auto_tick(cfg, repo, rows, auto_launch=auto_launch, now=now, step_tabs=step_tabs, mail=auto_mail, busy_orgs=busy_orgs)
+    pm = tick.pm if tick else chrome_ports.current(cfg)
+    for row in rows:
         org = row["org_id"]
         if row["wanted"] == "stop":
             repo.set_session(org, status="stopped", wanted="none", account=row["account_key"], port=row["port"], detail=None)
             continue
         gate = repo.gate(org, env_on=cfg.ext_connect)
-        account = account_for(org, cfg.accounts, cfg.org_accounts)
+        account = pm.account(org)
+        if tick and pm.is_auto(org) and (gate != "ready" or account not in pm.accounts):
+            st, why = ("idle", "gate") if gate != "ready" else tick.waiting.get(org, ("idle", "no_work"))
+            repo.set_session(org, status=st, wanted="start", account=account, port=None, detail=why)
+            continue
         if gate != "ready" or not account:
             repo.set_session(
                 org, status="idle", wanted="start", account=account, port=None,
                 detail="gate" if gate != "ready" else "no_account",
             )
             continue
-        port = cfg.accounts[account]
+        port = pm.accounts[account]
+        auto_org = bool(tick) and pm.is_auto(org)
         if getattr(cfg, "slots", 1) > 1 and hasattr(repo, "chrome_taken_by_other"):
             try:
                 taken = repo.chrome_taken_by_other(org, port)
@@ -769,7 +909,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
                     repo.set_session(org, status="waiting_login", wanted="start", account=account, port=port, detail="shared_chrome")
                     note(org, "shared_chrome", now)
                     continue
-        if info is None and not running(profile):  # nor one that holds the profile but is slow to answer
+        if info is None and not auto_org and not running(profile):  # nor one that holds the profile but is slow to answer (an auto Chrome is started by chrome_ports only)
             t = now()
             if port not in _launched or t - _launched[port] >= LAUNCH_WAIT:
                 _launched[port] = t
@@ -801,7 +941,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
             # the keep-alive script clicks "Continue session" in the first Merimen tab it finds; with slots that can be a running
             # job's step tab, so it waits while the org has a Merimen step running (that step keeps the session in use anyway)
             if not (getattr(cfg, "slots", 1) > 1 and busy_orgs and org in set(busy_orgs())):
-                keep(port)
+                to_keep.append(port)  # run after this loop, within the tick's keepalive budget (plan #254 r41)
             if relogin and row.get("status") != "connected" and not held(org, now):
                 # ends an open put-back streak, however Chrome was fixed. Not while held: a stale tab that counts as connected then
                 # must not end a failed re-login streak (that would book more password tries)
@@ -814,14 +954,16 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
                 login_notice(cfg.state_dir)
             else:
                 clear_login_notice(cfg.state_dir)  # an old notice from before the switch would mislead
-            if relogin and reason == "not_logged_in":
+            if relogin and reason == "not_logged_in" and not (auto_org and org in tick.scripts):
+                # (an auto org with a live batch script is never logged in under it, plan #254)
                 want_relogin.append((org, port))
                 from .relogin import detail_for
 
                 reason = detail_for(org) or reason
         repo.set_session(org, status=status, wanted="start", account=account, port=port, detail=reason)
+    _keep_within_budget(to_keep, keep)
     # a wait ends when its org was seen logged in this pass, or has no Merimen step running any more: a later logout starts a new
-    # 10-minute wait. An org this pass did not reach (its Chrome did not answer in time, its gate was not ready for a moment, a read
+    # re-login wait (RELOGIN_BUSY_WAIT, 0 by default). An org this pass did not reach (its Chrome did not answer in time, its gate was not ready for a moment, a read
     # failed) keeps its wait, so a busy Chrome that misses one answer never pushes the re-login back again (egm r12)
     busy_now = set(busy_orgs() if busy_orgs else ())
     for org in list(_busy_since):
@@ -834,7 +976,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
         for org, port in want_relogin:
             try:
                 if repo.chrome_taken_by_other(org, port):
-                    repo.set_session(org, status="waiting_login", wanted="start", account=account_for(org, cfg.accounts, cfg.org_accounts), port=port, detail="shared_chrome")
+                    repo.set_session(org, status="waiting_login", wanted="start", account=pm.account(org), port=port, detail="shared_chrome")
                     note(org, "shared_chrome", now)
                     continue
             except Exception:  # noqa: BLE001  (not known: no login for it this pass)
@@ -852,7 +994,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
         except Exception:  # noqa: BLE001  (a DB error here must not abort the tick; the booking itself still decides)
             order = [o for o, _ in want_relogin]
         busy = busy_now
-        for org in order:  # every logged-out org with a running step starts its 10-minute wait now, also one not reached below (egm r6)
+        for org in order:  # every logged-out org with a running step starts its re-login wait now (0 s by default), also one not reached below (egm r6)
             if org in busy:
                 _busy_since.setdefault(org, now())
         for org in order:
@@ -861,6 +1003,15 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
                 if now() - first < RELOGIN_BUSY_WAIT:
                     note(org, "relogin_waits_for_jobs", now)
                     continue  # its running jobs end first (a logged-out step ends quickly); no try is used
+            if not chrome_ports.same_browser(ports[org]):  # another Chrome answers on that port now: nothing typed this tick
+                note(org, "relogin_chrome_changed", now)
+                continue
+            pm_now = chrome_ports.current(cfg)
+            if pm_now.is_auto(org):  # read again just before typing: a script of the org may have started since the tick began (#254)
+                live = chrome_ports.live_script_keys()
+                if pm_now.account(org) in live or "*" in live:
+                    note(org, "relogin_waits_for_script", now)
+                    continue
             got = relogin(org, ports[org])  # a try that did not log in keeps the wait's start: the next try is not 10 min later (egm r8)
             if got in ("ok", "session_live"):
                 _busy_since.pop(org, None)
@@ -883,7 +1034,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
                 break
 
 
-def housekeeping(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _port: None, fetch_page=None, master: bytes = b"", delete_blob=None, now=time.monotonic, relogin_fetch=None, busy_orgs=None, running_ids=None):
+def housekeeping(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _port: None, fetch_page=None, master: bytes = b"", delete_blob=None, now=time.monotonic, relogin_fetch=None, busy_orgs=None, running_ids=None, step_tabs=None):
     """Everything of one pass except the job: heartbeat, login check, reclaim, cleanup, session sync (and re-login), follow-up jobs.
     Main thread only. Returns the re-login function (None when re-login is off). `busy_orgs()` -> orgs with a job running in this
     process (WORKER_SLOTS > 1): their re-login waits a while (plan #150)."""
@@ -909,7 +1060,8 @@ def housekeeping(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _por
 
         retry_pending(cfg, repo)  # a try whose outcome write failed is written before anything else
 
-    sync_sessions(cfg, repo, launch=launch, inspect=inspect, keep=keep, now=now, relogin=relogin, busy_orgs=busy_orgs)
+    sync_sessions(cfg, repo, launch=launch, inspect=inspect, keep=keep, now=now, relogin=relogin, busy_orgs=busy_orgs, step_tabs=step_tabs,
+                  auto_mail=lambda org, kind="start": _chrome_mail(cfg, repo, org, kind))
     _at("alerts")
     try:
         from . import alerts
@@ -1006,12 +1158,78 @@ def _kept_photo(case: dict, d: dict):
 CURRENT_JOB: list = [None]
 
 
-def run_job(cfg: Config, repo: PgRepo, job: dict, *, inspect, namer, driver: Driver, download, page_for=None, put_blob=None, side_check=None, now=time.monotonic, forget_files=None, relogin_ready: bool = False) -> str:
+WAIT_PLATE = ("Waiting: another case of plate {p} is still open in this account's work. This case starts by itself once that "
+              "case is finished. To start it sooner, finish that case (press 完成 or fix what stopped it)")
+# another firm's case, or a job of the plate running now: nothing this user can do, and nothing about the other case is told
+WAIT_PLATE_BUSY = "Waiting: another case of plate {p} is being worked on. This case starts by itself once that one is finished"
+
+
+def _plate_lock(plate: str):
+    """A host lock per plate, held for the whole Phase job (the worker's slots and processes on the host share it): two Phase jobs
+    of one plate never run at once, whatever the database order says (egm-mac r4). None when another job of the plate holds it."""
+    import fcntl
+    import hashlib
+    import tempfile
+
+    d = os.environ.get("WORKER_LOCK_DIR") or tempfile.gettempdir()
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    key = hashlib.sha1(plate.encode()).hexdigest()[:16]  # no plate in a file name on the host
+    f = open(os.path.join(d, f"mrm-plate-{os.getuid()}-{key}.lock"), "a+")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return None
+    return f
+
+
+def _plate_wait(repo, job: dict, case: dict | None = None):
+    """(wait line, lock) for a Mac-scripts Phase A / B job (their files in ~/mrm-bot are keyed by plate, for every account on the
+    host). A wait line = this job waits: another job of the plate runs on this host now, or another open case of it goes first
+    (store.plate_ahead). A failed look waits too (fails closed: never two cases of one plate at once). lock = the held plate
+    lock, to release when the job ends."""
+    from . import mac_phase
+
+    if job.get("step") not in PHASE_STEPS or not mac_phase.enabled():
+        return None, None
+    plate = str((case or {}).get("plate") or "").upper().replace(" ", "")
+    if not plate:
+        return None, None
+    try:
+        lock = _plate_lock(plate)
+    except OSError:
+        lock = None
+    if lock is None:
+        return WAIT_PLATE_BUSY.format(p=plate), None
+    try:
+        ahead = repo.plate_ahead(job["id"], job["case_id"]) if hasattr(repo, "plate_ahead") else None
+    except Exception:  # noqa: BLE001
+        ahead = (plate, False)
+    if ahead:
+        lock.close()
+        return (WAIT_PLATE if ahead[1] else WAIT_PLATE_BUSY).format(p=plate), None
+    return None, lock
+
+
+def run_job(cfg: Config, repo: PgRepo, job: dict, **kw) -> str:
+    """One claimed job (below). A Phase job of a plate that is busy is put back first, not counted as a try (owner 2026-12-05)."""
+    case = repo.load(job["case_id"])
+    wait, lock = _plate_wait(repo, job, case if isinstance(case, dict) else None)
+    if wait:
+        repo.apply(job, Outcome("requeue", error=PLATE_BUSY, event=wait))
+        return job["step"]
+    try:
+        return _run_job(cfg, repo, job, case=case, **kw)
+    finally:
+        if lock is not None:
+            lock.close()
+
+
+def _run_job(cfg: Config, repo: PgRepo, job: dict, *, case, inspect, namer, driver: Driver, download, page_for=None, put_blob=None, side_check=None, now=time.monotonic, forget_files=None, relogin_ready: bool = False) -> str:
     """Run one claimed job to its end and write its outcome. With WORKER_SLOTS > 1 this runs in the job's own thread, with its own
     driver copy and Playwright connection (pool.py; no Playwright object crosses threads) and the one shared repo; the module state it shares with the main thread is changed under SESSION_LOCK."""
     relogin = True if relogin_ready else None
     _at("job")
-    case = repo.load(job["case_id"])
     if isinstance(case, dict) and job["step"] in PHASE_STEPS and hasattr(repo, "was_put_back"):
         # asked whatever the re-login state (also while the org is held or re-login is off): this only makes the checks stricter
         try:  # put back after a logout, or simply not the first run of this job (a worker killed half way, e.g. by a restart, leaves

@@ -78,7 +78,7 @@ console.log(PLATE+' set PDC='+plan.pc+' MISC='+plan.mc+' PAINTSTEP['+paintRes+']
 if(process.argv[5]==='v'){console.log('  cond:',JSON.stringify(plan.plist));console.log('  misc:',JSON.stringify(plan.mlist));}
 await page.evaluate(()=>{document.querySelectorAll('img').forEach(im=>im.style.pointerEvents='none');});
 await page.getByText('Save',{exact:true}).first().click({force:true}).catch(()=>{});
-await pollUntil(page,()=>!![...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null),{timeout:5000});
+if(!(await pollUntil(page,()=>!![...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null),{timeout:5000}))) console.log(PLATE+' '+'WAIT TIMEOUT no OK after Save (5.0 s), checked on the reload below');
 await clickOks(page,{max:3,gap:1200}); // a second confirm dialog may follow the first (waitready.mjs)
 await page.waitForLoadState('networkidle',{timeout:1500}).catch(()=>{}); // the save round-trip may still be in flight after the OK dialog is gone
 // same reason as the two gotos above: element presence isn't proof the price field settled

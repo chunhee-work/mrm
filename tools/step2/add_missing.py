@@ -10,7 +10,7 @@ Then rows.mjs refresh. Nothing else is changed.
 """
 import json, os, re, subprocess, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "batch"))
-from mrm import safe, wait_login
+from mrm import safe, wait_login, old_select_parts_copies, OLD_COPIES_FIX
 H = os.path.expanduser("~/mrm-bot"); REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DRY = os.environ.get("DRY") == "1"
 
@@ -45,6 +45,10 @@ def submitted():
 
 def main():
     d, plates = sys.argv[1], sys.argv[2:]
+    old = old_select_parts_copies()
+    if old and not DRY:   # review round 23: the same check as apply_plan.py, before anything is ticked
+        print(f"OLD COPIES: ~/mrm-bot has old copies of {', '.join(old)}: {OLD_COPIES_FIX}, then run add_missing.py again", flush=True)
+        sys.exit(3)
     if not DRY: wait_login()
     st = submitted()
     for p in plates:
@@ -69,8 +73,25 @@ def main():
             continue
         if adds:
             json.dump({"CP": adds, "N": [], "R": [], "CM": []}, open(f"{H}/s2/add_{p}.json", "w"))
-            print("  ", safe("tickall.mjs", c, e, "session_base.txt", f"{H}/s2/add_{p}.json").strip().splitlines()[:1])
-            safe("gonext.mjs", c, e, "session_base.txt")
+            to = safe("tickall.mjs", c, e, "session_base.txt", f"{H}/s2/add_{p}.json")
+            print("  ", to.strip().splitlines()[:1])
+            # wait-polling design: tickall / gonext end every failure in a STOP line, else an "at" line. A Select Parts save that was
+            # not confirmed: nothing more is written on this plate (run add_missing again; twice -> by hand, playbook 07)
+            stops = [l.strip() for l in to.splitlines() if l.strip().startswith("STOP")]
+            if not stops and not any(l.startswith("at ") for l in to.splitlines()):
+                stops = ["STOP: tickall.mjs gave no result (Save not confirmed)"]
+            if not stops:
+                go = safe("gonext.mjs", c, e, "session_base.txt")
+                stops = [l.strip() for l in go.splitlines() if l.strip().startswith("STOP")]
+                if not stops and not any(l.startswith("at ") for l in go.splitlines()):
+                    stops = ["STOP: gonext.mjs gave no result (Next not confirmed)"]
+            if stops:
+                # review round 20: name every step this plate now skips, so a hand fix does not stop at the ticks
+                left = "Next (Save & Edit Estimates)" + (f", the manual rows {[m[1] for m in man]}" if man else "") \
+                    + ", the prices (fillprices.py APPLY) and the empty PDC fill (fillempty.mjs)"
+                print(f"   {p} {stops[0]} -> fix: run add_missing.py again for {p}; if it stops again, by hand (playbook 07) tick "
+                      f"{adds}, press Save and each Apply & Submit on Select Parts, then {left}", flush=True)
+                continue
         if man:
             json.dump([m for m in man if m[2]], open(f"{H}/s2/addman_{p}.json", "w"))
             print("  ", [l for l in safe("addparts.mjs", c, e, "session_base.txt", f"{H}/s2/addman_{p}.json", "save").splitlines() if "added" in l][:1])

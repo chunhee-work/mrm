@@ -372,3 +372,20 @@ def test_the_photo_model_neither_counts_toward_nor_waits_for_the_org_limit():
             "UPDATE cases SET status = 'phase_a' WHERE id = 'c2'", "INSERT INTO jobs (case_id, step, state) VALUES ('c2', 'intake', 'queued')"]
     r = run([{"sql": sql_, "params": args_}], seed=busy)
     assert len(r[0]) == 1 and r[0][0][2] == "intake"
+
+
+@needs_pg
+def test_a_mac_checks_job_is_taken_while_the_org_is_held_capped_or_has_no_gate():
+    """egm-mac r21: on the Mac path a checks job only deletes files and marks the case done, so an org hold (skip_orgs), the
+    Chrome owner rule and the org's running cap never keep a finished case's files on the host; a case the old path parked under
+    waiting_user is not marked done unchecked."""
+    seed = ["INSERT INTO organizations (id, name) VALUES ('o1', 'One')",
+            "INSERT INTO cases (id, org_id, plate, status) VALUES ('c1','o1','A1','checking'), ('c2','o1','A2','phase_a'), ('c3','o1','A3','waiting_user')",
+            "INSERT INTO jobs (case_id, step, state) VALUES ('c2','phase_a','running'), ('c1','checks','queued'), ('c3','checks','queued')"]
+
+    def claim_mode(mac):
+        sql, args = to_numbered(CLAIM_SQL, claim_params(True, 1, "w1", skip_orgs=("o1",), one_chrome=True, mac=mac))
+        return {"sql": sql, "params": args}
+    assert run([claim_mode(False)], seed=seed) == [[]]
+    r = run([claim_mode(True), claim_mode(True)], seed=seed)
+    assert len(r[0]) == 1 and r[0][0][2] == "checks" and r[1] == []

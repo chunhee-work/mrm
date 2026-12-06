@@ -8,6 +8,6 @@ if(!/User ID[\s\S]*Password/.test(await txt())){await pg.goto('https://www.merim
 await pg.bringToFront();
 const s=await b.newBrowserCDPSession();const {windowId}=await s.send('Browser.getWindowForTarget',{targetId:(await (await ctx.newCDPSession(pg)).send('Target.getTargetInfo')).targetInfo.targetId});
 await s.send('Browser.setWindowBounds',{windowId,bounds:{windowState:'normal'}}).catch(()=>{});
-try{const pid=execSync("pgrep -f 'remote-debugging-port=9222' | head -1").toString().trim();if(pid)execSync(`osascript -e 'tell application "System Events" to set frontmost of (first process whose unix id is ${pid}) to true'`);}catch(e){}
+try{const port=new URL(process.env.CDP||'http://127.0.0.1:9222').port;const pid=execSync(`pgrep -f 'remote-debugging-port=${port}' | head -1`).toString().trim();if(pid)execSync(`osascript -e 'tell application "System Events" to set frontmost of (first process whose unix id is ${pid}) to true'`);}catch(e){}
 console.log(/User ID[\s\S]*Password/.test(await txt())?'login page shown':'shown: '+pg.url().split('?')[0]);
 await b.close();

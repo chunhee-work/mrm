@@ -19,7 +19,7 @@ def _transport(raw: str | None) -> str:
 
 
 SLOTS_MAX = 200  # owner 2026-12-05: "100 cases at the same time", no fixed cap; each case is a tab in the one Chrome, as on the Mac
-STOP_MAX = 85  # WORKER_STOP_SECONDS stays below the unit's 130 s TimeoutStopSec (mrm-worker.service)
+STOP_MAX = 85  # WORKER_STOP_SECONDS stays below the supervisor's 130 s stop timeout (Linux unit TimeoutStopSec; on the Mac, launchd ExitTimeOut)
 
 
 def _slots(raw: str | None) -> int:
@@ -64,11 +64,17 @@ def _account_key(key: str) -> bool:
     return bool(key) and len(key) <= 40 and all(c.isalnum() or c in "-_" for c in key)
 
 
-def account_for(org_id: str, accounts: dict[str, int], org_map: dict[str, str]) -> str | None:
-    """One Chrome profile per Merimen login. Several profiles and no mapping: do not guess."""
+def account_for(org_id: str, accounts: dict[str, int], org_map: dict[str, str], *, single_fallback: bool | None = None) -> str | None:
+    """One Chrome profile per Merimen login. Several profiles and no mapping: do not guess. single_fallback (default: on unless
+    WORKER_CHROME_AUTO=on, plan #254): with one profile and no mapping every org uses it. In auto mode an unmapped org gets its
+    own Chrome instead, never the single static one."""
     if org_id in org_map:
         return org_map[org_id] if org_map[org_id] in accounts else None
-    if len(accounts) == 1:
+    if single_fallback is None:
+        import os
+
+        single_fallback = (os.environ.get("WORKER_CHROME_AUTO") or "").strip().lower() != "on"
+    if single_fallback and len(accounts) == 1:
         return next(iter(accounts))
     return None
 
@@ -113,7 +119,7 @@ class Config:
     worker_submit: bool = False
     merimen_relogin: bool = False  # MERIMEN_RELOGIN=on (needs MERIMEN_LOGIN=on): log in again by itself with the saved login (plan #133)
     job_max_seconds: int = 1800  # WORKER_JOB_MAX_SECONDS (30 min: a Phase A takes ~4 min, so a hung create shows within the hour): a job still running after this gets one warning line (pool.py)
-    stop_seconds: int = 80  # WORKER_STOP_SECONDS: on stop, how long running jobs may still finish (below the unit's 130 s TimeoutStopSec)
+    stop_seconds: int = 80  # WORKER_STOP_SECONDS: on stop, how long running jobs may still finish (below the supervisor's 130 s stop timeout: Linux TimeoutStopSec, Mac launchd ExitTimeOut)
     slots: int = 1  # WORKER_SLOTS: jobs this process runs at the same time, each in its own thread and Merimen tab (plan #150)
     hf_revision: str = ""  # HF_MODEL_REVISION: the photo-model repo commit to use; empty = whatever is there at the first download
     merimen_dryrun: bool = False  # MERIMEN_DRYRUN=on: fill Merimen's create form, never save. While it is on nothing is written anywhere in Merimen

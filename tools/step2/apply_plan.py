@@ -1,7 +1,7 @@
 """apply ~/mrm-bot/s2/final_plan_<P>.json in Merimen: tick -> misc -> snapshot -> details -> manual -> estfill -> qty/cmt -> fillempty"""
 import json,subprocess,sys,os,time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'batch'))
-from mrm import safe, wait_login, close_tabs_if_alone
+from mrm import safe, wait_login, close_tabs_if_alone, old_select_parts_copies, OLD_COPIES_FIX
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import side_guard
 import manual_prices
@@ -30,6 +30,13 @@ def _merge_ext():
             except OSError: pass
             raise
 _merge_ext()
+def nostop(p,line):
+    """review rounds 4-17: a Select Parts save not confirmed. The plate gets nothing more (no estimate steps, no finish.py). The worker
+    shows its own sentence; on the owner's own runs the fix is printed with it."""
+    print(p,line,flush=True); NO_NEXT.add(p)
+    if os.environ.get('MRM_WORKER')!='1':
+        print(f"  {p} -> fix: run apply_plan.py again for {p} (nothing after Select Parts was written, finish.py was skipped); if it stops "
+              f"again, tick Select Parts and press Save, each Apply & Submit and Next by hand, then fill the estimate by hand (playbook 07, 08), then run finish.py for {p}",flush=True)
 def run(*a,log=None,env=None):
     o=safe(*a,env=env)   # waits for the user's relogin and retries if Merimen logged out
     if log: open(log,'w').write(o)
@@ -59,6 +66,7 @@ def _rows(c,e):
         try: return json.loads(o[o.index('['):])
         except ValueError: __import__('time').sleep(3)
     print('rows.mjs gave no rows for',c,flush=True); return []
+NO_NEXT=set()   # plates whose Next ("Save & Edit Estimates") did not go through: finish.py must not write on them either
 def _selcheck(c,e,p):
     """selcheck.mjs: what is ticked now + planned items on the page that are not ticked (read-only). None when unreadable."""
     for _ in range(2):
@@ -69,22 +77,33 @@ def _selcheck(c,e,p):
                 except ValueError: break
         __import__('time').sleep(2)
     return None
-def tick_readback(p,c,e):
-    """After tickall: read the selection page back, tick once more what did not stick, read again. False = stop this case."""
+def tick_readback(p,c,e,o):
+    """After tickall (2026-12-06 Mac live test): read Select Parts back, tick once more what did not stick, read again.
+    Labour Merimen takes off = a note; a part (CP) still off, or a Save that did not land = a STOP (nostop). False = stop."""
     st=_selcheck(c,e,p)
     if st and st.get('miss'):
         print(p,'not ticked after save 1:',json.dumps(st['miss']),flush=True)
-        run('tickall.mjs',c,e,'session_base.txt',f'{H}/s2/apply_{p}.json',log=f'{H}/s2/apply2_{p}.log')
+        o2=run('tickall.mjs',c,e,'session_base.txt',f'{H}/s2/apply_{p}.json',log=f'{H}/s2/apply2_{p}.log')
+        ts=[l.strip() for l in o2.splitlines() if l.strip().startswith('STOP')]
+        if not ts and not any(l.startswith('at ') for l in o2.splitlines()): ts=['STOP: tickall.mjs gave no result (Save not confirmed)']
+        if ts: nostop(p,ts[0]); return False
         st=_selcheck(c,e,p)
-    if st is None:
-        print(p,'tick read-back could not read the Select Parts page (selstate snapshot instead)',flush=True)
-        open(f'{H}/state/sel_{p}_mine.json','w').write(run('selstate.mjs',c,e,'session_base.txt')); return True
-    open(f'{H}/state/sel_{p}_mine.json','w').write(json.dumps(st.get('sel') or {}))
+    sel=(st or {}).get('sel') or {}
+    if st is None or not sel.get('btns'):   # no Next / Save on the page: Select Parts did not load (logout, slow page), round 16
+        nostop(p,"STOP: selcheck.mjs gave no result or Select Parts did not load (the ticks after Save could not be read back)"); return False
+    open(f'{H}/state/sel_{p}_mine.json','w').write(json.dumps(sel))
     lines,cp=tick_check.readback_lines(p,st)
     for l in lines: print(l,flush=True)
     if cp:
-        print(p,'STOP: parts not ticked after 2 tries:',json.dumps(cp),'- tick them in Select Parts by hand, then Try again',flush=True)
-        return False
+        nostop(p,f"STOP: parts not ticked after 2 tries: {json.dumps(cp)} - tick them in Select Parts by hand, then Try again"); return False
+    # review round 11: plan boxes were on the page (tickall counted them) but none of a kind is ticked now -> that Save did not land.
+    # Labour alone empty is Merimen taking it off (printed above as LABOUR NOT TICKED), not a lost Save.
+    try:
+        tk=[int(x) for x in re.search(r"ticked (\d+)\|(\d+)\|(\d+)\|(\d+)",o).groups()]
+        lost=[k for k,n in zip(('CP','CL','CLR','CM'),tk) if n>0 and not sel.get(k)]
+    except AttributeError: lost=[]
+    if lost and (set(lost)-{'CL','CLR'} or not any(sel.get(k) for k in ('CP','CL','CLR','CM'))):
+        nostop(p,f"STOP: Select Parts Save did not keep the ticks ({', '.join(lost)} empty after Save)"); return False
     return True
 def price_manual(p,c,e,P,C):
     if P.get('manual') and manual_prices.on():
@@ -173,8 +192,17 @@ def one(p):
     json.dump({'CP':P['CP'],'N':P['N'],'R':P['R'],'CM':P.get('CM',[])},open(f'{H}/s2/apply_{p}.json','w'))   # parts + labour + misc in ONE save
     if applyall_on() and applyall(p,c,e,P,C): return
     o=run('tickall.mjs',c,e,'session_base.txt',f'{H}/s2/apply_{p}.json',log=f'{H}/s2/apply_{p}.log'); print(p,'tick',[l for l in o.splitlines() if 'ticked' in l][:1])
-    if not tick_readback(p,c,e): return
-    run('gonext.mjs',c,e,'session_base.txt')
+    # review rounds 9-10: tickall's Save / Thatcham Apply & Submit not confirmed (its STOP line, or no "at" line: node crashed) is a
+    # STOP like gonext's: gonext (another save) does not run and nothing more is written; selstate reads the ticks back below
+    ts=[l.strip() for l in o.splitlines() if l.strip().startswith('STOP')]
+    if not ts and not any(l.startswith('at ') for l in o.splitlines()): ts=['STOP: tickall.mjs gave no result (Save not confirmed)']
+    if ts: nostop(p,ts[0]); return
+    if not tick_readback(p,c,e,o): return
+    g=run('gonext.mjs',c,e,'session_base.txt',log=f'{H}/s2/gonext_{p}.log')
+    # review 2026-12-05: Next ("Save & Edit Estimates") did not happen -> nothing after it may write on the details page
+    gs=[l.strip() for l in g.splitlines() if l.strip().startswith('STOP')]
+    if not gs and not any(l.startswith('at ') for l in g.splitlines()): gs=['STOP: gonext.mjs gave no result (Next not confirmed)']
+    if gs: nostop(p,gs[0]); return
     price_manual(p,c,e,P,C)
     if P.get('manual'):
         json.dump(P['manual'],open(f'{H}/s2/man_{p}.json','w'))
@@ -205,10 +233,18 @@ def one(p):
 
 # several cases at once (one tab each). PAR=5 by default; lower it if Merimen gets unstable.
 from concurrent.futures import ThreadPoolExecutor
+# review round 22: the node scripts run from ~/mrm-bot, this file from the repo. An old copy there has no STOP / "at" contract
+# (every save would read as not confirmed, or an old double press pass unchecked): stop before anything is ticked
+# (on the worker mac_run checks this first and shows its own check stop; this line serves the owner's own runs)
+_old=old_select_parts_copies()
+if _old:
+    print(f"OLD COPIES: ~/mrm-bot has old copies of {', '.join(_old)}: {OLD_COPIES_FIX}, then run apply_plan.py again",flush=True)
+    sys.exit(3)
 wait_login()
 with ThreadPoolExecutor(int(os.environ.get('PAR', '5'))) as ex:
     list(ex.map(one, sys.argv[1:]))
 close_tabs_if_alone()
 # auto-fix + checks + sheet rows (tools/step2/finish.py); FINISH=0 to skip
-if os.environ.get('FINISH','1')=='1':
-    subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)),'finish.py')]+sys.argv[1:],env={**os.environ,'FINISH_FROM_APPLY':'1','FRESH':','.join(FRESH)})
+fin=[p for p in sys.argv[1:] if p not in NO_NEXT]
+if os.environ.get('FINISH','1')=='1' and fin:
+    subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)),'finish.py')]+fin,env={**os.environ,'FINISH_FROM_APPLY':'1','FRESH':','.join(x for x in FRESH if x in fin)})

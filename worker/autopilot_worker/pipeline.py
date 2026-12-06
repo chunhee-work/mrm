@@ -383,27 +383,40 @@ def _photo_stop(phase: str, rep) -> "Outcome | None":
 
 def handle_job(job: dict, case: dict, photos: list[dict], *, gate: str, session: str, photo_worker: bool, writes: bool, namer, driver: Driver, login_result: str = "connected", cred_blocked: bool = False) -> Outcome:
     step = job["step"]
-    if step in ("phase_a", "phase_b", "checks") and (cred_blocked or login_result in ("bad_credentials", "locked", "unknown")):
+    from . import mac_phase as _mp
+
+    # on the Mac-script path a checks job needs no login: a blocked login or an OTP never parks it (egm-mac r20-r23)
+    login_steps = ("phase_a", "phase_b") if _mp.enabled() else ("phase_a", "phase_b", "checks")
+    if step in login_steps and (cred_blocked or login_result in ("bad_credentials", "locked", "unknown")):
         from .login_page import finish_verify
         kind = login_result if login_result in ("bad_credentials", "locked") else "bad_credentials"
         decided = finish_verify(kind)
         return Outcome("paused", case_status="waiting_user", event=decided["event"], invalidate=True, verify_state=decided["verify_state"])
-    if step in ("phase_a", "phase_b", "checks") and login_result == "otp":
+    if step in login_steps and login_result == "otp":
         from .login_page import EVENT_OTP
         return Outcome("hold", case_status="waiting_user", event=EVENT_OTP)
     if step == "checks":
         from . import mac_phase
 
         # MAC mode: the scripts did the checks in Phase B; this job only marks the case finished, so it needs no Merimen login
-        # (owner 2026-11-30: log in only when a job needs Merimen). The worker's own path still reads Merimen here.
-        if gate != "ready" or (session != "connected" and not mac_phase.enabled()):
+        # (owner 2026-11-30: log in only when a job needs Merimen).
+        if not mac_phase.enabled() and (gate != "ready" or session != "connected"):
             return Outcome("requeue")
+        # owner 2026-12-05: the case's customer files leave the Mac mini as soon as it is finished; also after a rollback of the
+        # switch (a case the scripts started keeps its batch folder until done), so not only when the switch is on (egm-mac r6)
+        try:
+            mac_phase.purge(case)
+        except Exception:  # noqa: BLE001  (never keeps the case from being marked done)
+            pass
         return Outcome("done", case_status="done", done=True, event="Case finished")
     if step in ("phase_a", "phase_b"):
         if gate != "ready":
             return Outcome("requeue")
         if session != "connected":
-            return Outcome("requeue", event="Waiting for you to log in on the worker Chrome")
+            # the worker logs in again by itself (owner: automatic re-login): a wait, not a try, and nothing asks the user (egm-mac r13)
+            from .store import SESSION_WAIT
+
+            return Outcome("requeue", error=SESSION_WAIT, event="Waiting for Merimen to be logged in again on the worker")
         if step == "phase_b" and not case.get("photos_done_at"):
             return Outcome("requeue")
         from . import mac_phase
