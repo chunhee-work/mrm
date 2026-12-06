@@ -86,7 +86,7 @@ def untick_on(env=None):
     """UNTICK_THATCHAM (default on, owner 2026-12-06 "all automated"): untick Thatcham's N labour for a door / windscreen no photo
     asks for. Playbook 07 says an untick on dsp_selection may not stick (Apply & Submit adds it back): the gate run decides; off =
     no untick Save at all, the labour stays and the `STILL TICKED (untick off)` note tells the person (review rounds 12, 14)."""
-    return (env if env is not None else os.environ).get('UNTICK_THATCHAM','1').strip() not in ('0','off','no')
+    return (env if env is not None else os.environ).get('UNTICK_THATCHAM','1').strip().lower() not in ('0','off','no')
 def auto_manual(p,P,C,cp,gone):
     """Owner 2026-12-06 ("all automated"): the planned parts (CP) not kept on / not on Select Parts become manual estimate rows
     (tick_check.manual_rows), added to P['manual'] before the details page. Both paths call it (tick_readback, applyall between its

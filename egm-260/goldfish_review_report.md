@@ -350,3 +350,15 @@ Fixed (rev 28):
   bullet moved under Item 7; verification header.
 - Not fixed (recorded): applyall's re-tick checks `st.n` not `btns` (a missing Save becomes a `why`, which stops); FORCE_FAIL=det
   position wording; `_apply_clean` checks plan manual rows guard() dropped (older behaviour).
+
+## Round 22 (rev 28): not clean (two Majors)
+Reviewers: implementation readiness (1 Major), design critic (1 Major), codebase details (Nits only). All ran.
+
+Fixed (rev 29):
+- Major: two parts of one cut name (Bumper Clips [FRT] / [RR]) became one auto row and the second part was silently off the
+  estimate: now two rows (the second keeps its bracket words) or, with the same words, one row with both quantities; tests.
+- Major: gate run 4's fallback clause contradicted "Clean means" and could not be met (the old chain adds the row the same way):
+  now an empty-price refusal is recorded, not counted, and the owner is told MANUAL_PRICES=0 cannot add auto rows.
+- Nits: comment-check test strips any `//`; applyall reports no untick result after a lost Save; UNTICK_THATCHAM any case; state/
+  location and sel_ files cleared between gate runs; second-account label must be fixed or `a…`; test placement note.
+- Not fixed (recorded): `_apply_clean` comment wording; finish.py failure cause can name an apply-stage stop on the pass.

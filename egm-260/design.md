@@ -1,4 +1,4 @@
-# Port the Mac live-test fixes into the website worker (PR 260, rev 28, 2026-12-06)
+# Port the Mac live-test fixes into the website worker (PR 260, rev 29, 2026-12-06)
 
 Revisions:
 - rev 2 took in `egm-260/zoom_out_report.md`;
@@ -29,7 +29,8 @@ Revisions:
 - rev 25 took in review-loop round 18;
 - rev 26 took in review-loop round 19;
 - rev 27 took in review-loop round 20;
-- rev 28 took in review-loop round 21.
+- rev 28 took in review-loop round 21;
+- rev 29 took in review-loop round 22.
 
 ## Goals & Non-Goals
 ### Goal
@@ -302,6 +303,9 @@ apply_plan's `tick_readback` runs after tickall's own STOP / "at" check, in this
    - **Group:** the part's own catalogue group (the value before `@`).
    - **No name** (cat_<P>.json missing, or the value not in it): `<P> AUTO MANUAL ROW NOT ADDED (no name in the catalogue file,
      left out): [...]`, never a silent drop; the case goes on.
+   - Two parts of this run whose cut names are the same are never one row (review round 22, rev 29): the second gets its own row
+     named with its bracket words (`Bumper Clips [RR]` -> `Bumper Clips RR`; a manual row name has no brackets); with the same
+     words (two `Bumper Clips`) the one row takes both quantities.
    - A name the plan already has as a manual row is not added twice. When that row is the plan's own (not an auto row of this run or of the
      earlier run of the same plan), it is a manual copy (playbook 07 "Same catalogue item needed twice": the catalogue row plus a manual copy): only the
      copy is on the estimate, one of the two planned rows. apply_plan prints `<P> AUTO MANUAL ROW NOT ADDED (the plan already has
@@ -332,7 +336,7 @@ apply_plan's `tick_readback` runs after tickall's own STOP / "at" check, in this
    A read-back after the untick Save with no JSON line or no Save / Next (`... the untick after Save could not be read back`), or
    with nothing of any kind ticked (the lost-Save rule), is a STOP too. A tickall run with `UN` that finds
    no box to untick (`0|0|0|0 untick 0`) saves nothing and presses no Apply & Submit (`untick nothing to save`).
-   - **Switch `UNTICK_THATCHAM`** (worker env, default on; `0` / `off` / `no` = off): off, no untick Save runs and the labour
+   - **Switch `UNTICK_THATCHAM`** (worker env, default on; `0` / `off` / `no`, any case = off): off, no untick Save runs and the labour
      stays; both paths still pick the labels (`labour_to_untick` on the read-back's ticked CL) and print
      `<P> THATCHAM LABOUR STILL TICKED (untick off): [...]`, a note (§9), so the person is told (rev 21: checkall's `DOOR?` reads
      part rows, not Select Parts labour).
@@ -786,15 +790,17 @@ owner's rules repo; confirm it there).
    - **Runs**, each starting from the clean state unless it says otherwise (between runs, take off by hand every row and tick
      the last run added, delete `~/apc-worker/home/mrm-bot/s2/automan_<PLATE>.json` and `~/apc-worker/home/mrm-bot/s2/applyall_*_<PLATE>.log` (so
      "one RESULT line per stage log" reads this run's logs only), and check a fresh read against "Before"; the gate writes
-     no `plan_*` marks (those are `mac_run`'s), and what stays in `$BATCH_DIR` (`manual_prices_<P>.json`, `state/`) does no
+     no `plan_*` marks (those are `mac_run`'s), and what stays (`$BATCH_DIR/manual_prices_<P>.json`, and `~/apc-worker/home/mrm-bot/state/` `rows_ / fresh_ / sel_`; delete
+     `state/sel_<PLATE>_*.json` between runs so run 3's full check reads no misc ticks of an earlier run) does no
      harm: the hinge rule still rewrites a blank comment):
      1. `APPLYALL=1` on the clean case (two stages, `sel` then `det`, as always): the timing run;
      2. `APPLYALL=1` again, **not** reset: it must add no row;
      3. `APPLYALL` off, on the clean case: the default path the worker runs today;
      4. `APPLYALL=1 MANUAL_PRICES=0` on the clean case: the rollback pricing path (still two stages; the auto row prints a
-        `PRICE STOP` line, §6 step 5). This run assumes Merimen saves a manual row with an empty price; if applyall prints
-        `manual row not saved` and falls back, that is the answer (record it; run 4 then counts as clean when the old chain lands
-        it), and `MANUAL_PRICES=0` stays a rollback for the old chain only (rev 28);
+        `PRICE STOP` line, §6 step 5). This run assumes Merimen saves a manual row with an empty price. The old chain
+        (addparts.mjs) adds the row the same way, so if applyall prints `manual row not saved`, the old chain cannot land it
+        either: then run 4 is recorded, not counted against the gate, and the owner is told that `MANUAL_PRICES=0` cannot add
+        auto rows (its PRICE STOP then names a row that is not on the estimate; `_apply_clean` reports "did not fully land") (rev 29);
      5. `APPLYALL=1 APPLYALL_FORCE_FAIL=det` on the clean case: the old chain runs over a details page applyall already
         saved;
      6. `APPLYALL=1 APPLYALL_FORCE_FAIL=1` on the clean case: the fallback before any page opens;
@@ -806,7 +812,7 @@ owner's rules repo; confirm it there).
        in any other run means the name check before run 1 was skipped: pick another name and start again);
      - runs 1 and 3-6 print `AUTO MANUAL ROWS` with the test part, and the row is on the estimate after each; run 2 (not
        reset, automan kept) prints `AUTO MANUAL ROWS (of the earlier run, kept, not ticked again)` and adds the row no second time;
-     - runs 1, 2 and 4 print `applyall done`;
+     - runs 1 and 2 print `applyall done`; run 4 too, unless Merimen refused the empty-price row (run 4's rule above);
      - runs 5 and 6 print the fallback line and then land clean on the old chain; run 5 ends with no doubled row and no row
        brought back that a delete removed;
      - run 2 adds no row of the plan (Thatcham rows its Save brings back are deleted again by finish.py);
@@ -834,7 +840,8 @@ owner's rules repo; confirm it there).
      second (for example a limit per IP address): that stays untested after the gate and is watched on the first multi-account
      worker run (step 5, any `LOGGEDOUT` there; rev 25). With a second account's Chrome running and logged in, start in two shells in the same second:
      - `HOME=$HOME/apc-worker/home MRM_ACCOUNT=TC0607 MRM_CDP=http://127.0.0.1:9322 python tools/batch/mrm.py`;
-     - the second account the same way with its own label and port: `MRM_ACCOUNT=<its label> MRM_CDP=http://127.0.0.1:<its
+     - the second account the same way with its own label and port (one of mrm.py's fixed `ACCOUNTS` labels or a worker-made
+       `a…` account; another label would read and write TC0607's `session_base.txt`): `MRM_ACCOUNT=<its label> MRM_CDP=http://127.0.0.1:<its
        port>`, plus, for a worker-made `a…` account, `MRM_CDP_BROWSER=<its Chrome's browser id>` (the worker's port map,
        `pm.browsers`; mrm.py refuses such an account without it).
      - **Pass:** both print `login: OK`; the same two commands run again 10 s later both still print `login: OK` (nobody was
@@ -853,8 +860,8 @@ owner's rules repo; confirm it there).
 6. Turn `APPLYALL=1` on only after a clean gate run and the owner's decision on the old chain.
 
 ## Detailed Implementation Plan
-Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on the branch (2026-12-06, rev 28):
-- `python -m pytest worker/tests -q`: 1316 passed, 82 skipped (CI has no Chromium);
+Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on the branch (2026-12-06, rev 29):
+- `python -m pytest worker/tests -q`: 1317 passed, 82 skipped (CI has no Chromium);
 - the browser files with Chromium (`PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers python -m pytest -rs
   worker/tests/test_saved_manual_rows.py worker/tests/test_thatcham_delete.py worker/tests/test_tick_check.py
   worker/tests/test_applyall_fake.py`, with `FAKE_MERIMEN_SLOW=1`): all passed, none skipped. This local run is the merge gate
@@ -1073,7 +1080,11 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
   `worker/tests/test_tick_check.py` `test_applyall_untick_result_is_code_not_a_comment`,
   `test_sel_lines_prints_the_applyall_untick_result_as_plate_lines`; `worker/tests/test_mac_run.py`
   `test_thatcham_labour_still_ticked_is_a_note`. The untick on a real Thatcham page is checked by gate run 1 only (the fake
-  Merimen has no Thatcham).
+  Merimen has no Thatcham). Rev 29: a lost Save after the untick (a `why`) also reports no untick result.
+- rev 29 (Item 6, review round 22): `tick_check.manual_rows` gives two parts of one cut name two rows (bracket words) or one row
+  with the qty added; `untick_on` reads the switch in any case. Tests in `worker/tests/test_tick_check.py`:
+  `test_two_parts_of_one_name_are_not_a_manual_copy` (now two rows), `test_two_parts_of_the_same_full_name_add_their_qty`.
+  The mac_run tests named under Items 6 and 7 that assert `again`, notes or `_NOTE` lines build with Item 9.
 - Create `tools/mrm-bot/applyall.mjs`. It is based on the owner's `from-mac/applyall.mjs` (handoff zip), with the §7 changes.
   A failed Select Parts check after a Save throws `selfail` (before Next, and again after Next; at once when Apply & Submit is
   still showing after the first Save) and sets `RESULT.stop` = `STOP: applyall Select Parts not confirmed: <why>`, where `<why>`

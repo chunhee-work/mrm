@@ -284,7 +284,13 @@ def test_two_parts_of_one_name_are_not_a_manual_copy():
     cat = {"cat": [["10@2", "BC001 [All] Bumper Clips [FRT] (1)"], ["11@2", "BC002 [All] Bumper Clips [RR] (2)"]]}
     copies = []
     rows, skipped = tc.manual_rows(["CP 10@2", "CP 11@2"], cat, {"manual": []}, copies)
-    assert [r[1] for r in rows] == ["Bumper Clips"] and copies == []
+    assert [r[1] for r in rows] == ["Bumper Clips", "Bumper Clips RR"] and copies == []   # round 22: never one dropped
+
+
+def test_two_parts_of_the_same_full_name_add_their_qty():
+    cat = {"cat": [["10@2", "BC001 [All] Bumper Clips (1)"], ["11@2", "BC002 [All] Bumper Clips (2)"]]}
+    rows, skipped = tc.manual_rows(["CP 10@2", "CP 11@2"], cat, {"manual": []})
+    assert [(r[1], r[3]) for r in rows] == [("Bumper Clips", "2")]
 
 
 def test_untick_thatcham_off_saves_nothing(tmp_path, monkeypatch):
@@ -383,8 +389,8 @@ def test_a_misc_only_plan_with_no_part_box_after_the_untick_save_is_a_stop(tmp_p
 def test_applyall_untick_result_is_code_not_a_comment():
     # review round 21: rev 27 left R.untick / R.untickLeft behind a `//` on the same line, so RESULT never carried them
     src = (ROOT / "tools/mrm-bot/applyall.mjs").read_text()
-    code = "\n".join(l.split("   //")[0] for l in src.splitlines())
-    assert "R.untick=st.n?bad:[]" in code and "R.untickLeft=st.n?left:[]" in code
+    code = "\n".join(re.sub(r"(^|\s)//.*$", "", l) for l in src.splitlines())   # round 22: any comment, any indent
+    assert "R.untick=rd?bad:[]" in code and "R.untickLeft=rd?left:[]" in code
 
 
 def test_sel_lines_prints_the_applyall_untick_result_as_plate_lines(capsys):
