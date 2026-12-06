@@ -1115,7 +1115,7 @@ def test_a_cp_not_in_the_catalogue_writes_no_done_mark(tmp_path):
     out = "BNN6055 STOP: CP not in catalogue 10@9 candidates []\n"
     run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
                           runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
-    assert not run.ok and any("CP not in catalogue" in s for s in run.stops)
+    assert run.again and not run.stops   # review round 15: first time plans again by itself
     assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))   # the next run applies the plan, nothing was applied
 
 
@@ -1174,3 +1174,21 @@ def test_a_finish_failure_names_its_cause_in_the_stop(tmp_path):
     run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
                           runner=lambda c, e, t: (124, "BNN6055 STOP: finish.py ran over 600 s\n") if "finish.py" in " ".join(c) else (0, B_OK))
     assert not run.ok and "finish.py ended with code 124" in run.stops[0] and "ran over 600 s" in run.stops[0]
+
+
+def test_a_cp_not_in_the_catalogue_plans_again_once_by_itself(tmp_path):
+    # review round 15: the same plan would repeat the stop on every press: the plan is dropped and made again, once automatically
+    b = _nc_batch(tmp_path)
+    out = "BNN6055 STOP: CP not in catalogue 10@9 candidates []\n"
+    run = lambda: mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                                  runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    first = run()
+    assert first.ok and first.again and not os.path.exists(os.path.join(b, "plan_made_BNN6055.txt"))
+    second = run()
+    assert not second.ok and any("CP not in catalogue" in s for s in second.stops)
+    assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+
+
+def test_auto_manual_rows_are_a_note_on_the_ready_event(tmp_path):
+    run = mac_run.parse("B", "BNN6055", 0, 'BNN6055 AUTO MANUAL ROWS (not kept on / not on Select Parts): ["CP 1@2"] -> ["Bracket"]\n', _batch(tmp_path))
+    assert any("AUTO MANUAL ROWS" in n for n in run.notes)

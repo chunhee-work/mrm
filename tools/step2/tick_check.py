@@ -22,8 +22,8 @@ def manual_rows(items, cat, plan, copies=None):
     needed twice": the catalogue row + a manual copy). Only the copy is on the estimate then, one of the two planned rows: the
     caller prints them (review round 12), and they are not auto rows (a re-apply ticks the catalogue row again)."""
     lab = {str(r[0]): str(r[1]) for r in (cat or {}).get("cat") or [] if len(r) > 1}
-    have = {str(m[1]).lower() for m in plan.get("manual") or [] if len(m) > 1}
-    auto = {str(m[1]).lower() for m in ((plan.get("_auto") or {}).get("manual") or []) if len(m) > 1}
+    have = {_playbook_name(str(m[1])).lower() for m in plan.get("manual") or [] if len(m) > 1}
+    auto = {_playbook_name(str(m[1])).lower() for m in ((plan.get("_auto") or {}).get("manual") or []) if len(m) > 1}
     own = have - auto   # the plan's own manual rows, before this call adds any (review round 13)
     qty, cmt = plan.get("qty") or {}, plan.get("cmt") or {}
     out, skipped = [], []
@@ -33,6 +33,7 @@ def manual_rows(items, cat, plan, copies=None):
             continue
         full = re.sub(r"\s+", " ", _name(lab.get(v, ""))).strip()
         name = re.sub(r"\s*\[.*$", "", full).strip()
+        name = _playbook_name(name)
         if not name:
             skipped.append(it)
             continue
@@ -43,6 +44,11 @@ def manual_rows(items, cat, plan, copies=None):
         have.add(name.lower())
         out.append([v.split("@")[0], name, "", str(qty.get(full) or qty.get(name) or 1), cmt.get(full) or cmt.get(name) or ""])
     return out, skipped
+
+
+def _playbook_name(name):
+    """Playbook 07 manual-row names (review round 15): "a manual row is named Quarter Liner LH/RH, never 'Quarter Panel Liner'"."""
+    return re.sub(r"^Quarter Panel Liner(?: Rear)? (LH|RH)$", r"Quarter Liner \1", name)
 
 
 def _name(label):

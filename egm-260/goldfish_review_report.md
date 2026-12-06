@@ -252,3 +252,20 @@ Fixed (rev 21):
   STILL TICKED note); NOT ADDED may show twice after a det fallback; guard()-dropped manual rows in the landing check (older).
 
 Local runs: worker suite 1301 passed / 82 skipped; browser tick_check / thatcham / saved rows 43 passed; sync-playbook passes.
+
+## Round 15 (rev 21): not clean
+Reviewers: design critic (3 Majors), implementation readiness (1 Major), codebase details (Nits only). All ran.
+
+Fixed (rev 22):
+- Major: Save / Next buttons but no part box (n = 0) turned every planned part into a manual row: a "Select Parts did not load"
+  STOP on both read-backs (as applyall).
+- Major: `CP not in catalogue` repeated on every Try again (the same plan): the plan is dropped and made again, the first time
+  by itself (`plan_cpcat_<P>`).
+- Major: auto rows named against playbook 07 ("Quarter Liner", never "Quarter Panel Liner"): `_playbook_name`.
+- Major: parts the untick Save dropped were never checked: both paths make them manual rows.
+- Nits: unloaded mark not written with a money stop; AUTO MANUAL ROWS is a note; notes de-duplicated; empty UNTICKED line on
+  applyall; FORCE_FAIL=1 moved; untick label forms stated; stale comments.
+- Not fixed (recorded): new-stop pin for "finish.py ended with code" (settled); Item 6 mentions applyall bullets built in Item 7;
+  duplicate listings; first-tick-line-only landing count in a slow-page case; STILL TICKED wording when the untick found no box.
+
+Local runs: worker suite 1306 passed / 82 skipped; browser files with Chromium + FAKE_MERIMEN_SLOW 49 passed; sync-playbook passes.

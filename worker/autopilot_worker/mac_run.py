@@ -95,11 +95,11 @@ _STOP = [
 # tried once and could not do is a NOTE on the "ready to submit" event, never a case stop
 # finish.py: a planned / Thatcham delete still on the page after the automatic second delrow; apply_plan.py: a planned part with no
 # catalogue name (left out), Thatcham labour Merimen kept ticked, a misc Merimen does not keep / list (review round 11)
-_NOTE = [re.compile(r"NOT DELETED|AUTO MANUAL ROW NOT ADDED|THATCHAM LABOUR STILL TICKED|MISC NOT TICKED")]
+_NOTE = [re.compile(r"NOT DELETED|AUTO MANUAL ROW NOT ADDED|AUTO MANUAL ROWS \(|THATCHAM LABOUR STILL TICKED|MISC NOT TICKED")]
 # notes of the apply stage (Select Parts, manual rows, estimate details): a finish-only run of the same names does not run that
 # stage again, so these carry over to its ready event; every other note (final checks, NOT DELETED, ADD?) comes from finish.py,
 # which runs again and says it afresh (review round 12)
-_APPLY_NOTE = re.compile(r"did not fully land|not confirmed twice|AUTO MANUAL ROW NOT ADDED|THATCHAM LABOUR STILL TICKED|"
+_APPLY_NOTE = re.compile(r"did not fully land|not confirmed twice|AUTO MANUAL ROW NOT ADDED|AUTO MANUAL ROWS \(|THATCHAM LABOUR STILL TICKED|"
                          r"MISC NOT TICKED|Select Parts ticking printed nothing|the manual rows printed nothing|"
                          r"the estimate details \(conditions, misc, paint\) printed nothing")
 # naming.py prints these without the plate (one case = one batch, so they are this case's): the photo list was not built
@@ -837,7 +837,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     say = lambda msg: applied.stops.insert(0, f"{plate}: {msg}"[:400])  # noqa: E731
     cp_n = len(set((plan_now or {}).get("CP") or [])) if done_branch is False else 0
     # tickall found nothing at all (`tick []`, or 0|0|0|0 while the plan had part boxes): the page was not there. Retried ONCE per
-    # names: a page that loads but never shows the plan's codes is a cause that repeats -> the "add by hand" path below
+    # names: a page that loads but never shows the plan's codes is a cause that repeats -> the "did not fully land" note below
     unloaded = bool(re.search(rf"^\s*{re.escape(plate)} tick \[\]\s*$", out or "", re.M)) or (
         cp_n > 0 and bool(re.search(rf"^\s*{re.escape(plate)} tick \['ticked 0\|0\|0\|0'\]", out or "", re.M)))
     if re.search(rf"^\s*{re.escape(plate)} planned but not on the page:", out or "", re.M):
@@ -845,7 +845,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     unl_mark = os.path.join(batch, f"plan_unloaded_{plate}.txt")
     if unloaded and names and _read(unl_mark) == names:
         unloaded = False
-    elif unloaded and names and code == 0 and not cut and not re.search(rf"^\s*{re.escape(plate)} STOP: ", out or "", re.M):
+    elif unloaded and names and code == 0 and not cut and not applied.hard and not re.search(rf"^\s*{re.escape(plate)} STOP: ", out or "", re.M):
         # a crash or a logout does not use up the one retry, nor a run that a STOP line puts back (review round 11)
         with open(unl_mark, "w", encoding="utf-8") as f:
             f.write(names)
@@ -901,7 +901,19 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         applied.again = True
         applied.lines.append("the Select Parts page did not load, the parts were not ticked: Phase B runs once more by itself")
     elif done_branch is False and code == 0 and not cut and not clean and re.search(rf"^\s*{re.escape(plate)} STOP: CP not in catalogue", out or "", re.M):
-        pass   # nothing was applied (apply_plan.py stopped before ticking): no done mark, the stop says why (review round 11)
+        # nothing was ticked: no done mark (review round 11). Review round 15: a planner error that the same plan repeats on every
+        # press -> the plan made for these names is dropped, so the next run plans again; the first time that run is automatic
+        # (owner: try once), a second time it stays a stop (its Try again plans once more)
+        if os.path.exists(mark):
+            os.remove(mark)
+        cc_mark = os.path.join(batch, f"plan_cpcat_{plate}.txt")
+        if names and _read(cc_mark) != names and not applied.hard:
+            with open(cc_mark, "w", encoding="utf-8") as f:
+                f.write(names)
+            applied.again = True
+            applied.stops = [x for x in applied.stops if "CP not in catalogue" not in x]
+            applied.lines.append("the plan named a part code this case's catalogue does not have: the plan is made again and "
+                                 "Phase B runs once more by itself")
     elif done_branch is False and code == 0 and not cut and not clean:
         # never applied again by itself: a cause that repeats (a part code not on the page, a row Merimen stores in other words) would
         # tick back what a person removed and add the manual row once more on every press -> the next 完成 runs only the final checks
@@ -932,6 +944,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
             and os.environ.get("FINISH", "1") == "1":
         applied.stops += _checks_b_finish(plate, out)
     applied.notes += [_plain(x) for x in applied.stops if not keep(x)]
+    applied.notes = list(dict.fromkeys(applied.notes))   # review round 15: a line printed by both paths (det fallback) shows once
     applied.stops = [x for x in applied.stops if keep(x)]
     # review round 11: notes are kept per names (plan_notes_<P>.json): a finish-only run of the same names (after a put-back, a
     # price confirmed, a crash in the pass) shows them again; every note also goes on the timeline

@@ -85,7 +85,7 @@ def _tickall(p,c,e,T,name):
 def untick_on(env=None):
     """UNTICK_THATCHAM (default on, owner 2026-12-06 "all automated"): untick Thatcham's N labour for a door / windscreen no photo
     asks for. Playbook 07 says an untick on dsp_selection may not stick (Apply & Submit adds it back): the gate run decides; off =
-    no untick Save at all, the labour stays and checkall's DOOR? line / the STILL TICKED note tells the person (review round 12)."""
+    no untick Save at all, the labour stays and the `STILL TICKED (untick off)` note tells the person (review rounds 12, 14)."""
     return (env if env is not None else os.environ).get('UNTICK_THATCHAM','1').strip() not in ('0','off','no')
 def auto_manual(p,P,C,cp,gone):
     """Owner 2026-12-06 ("all automated"): the planned parts (CP) not kept on / not on Select Parts become manual estimate rows
@@ -150,6 +150,8 @@ def tick_readback(p,c,e,o,P=None,C=None):
     sel=(st or {}).get('sel') or {}
     if st is None or not sel.get('btns'):   # no Next / Save on the page: Select Parts did not load (logout, slow page), round 16
         nostop(p,"STOP: selcheck.mjs gave no result or Select Parts did not load (the ticks after Save could not be read back)"); return False
+    if P.get('CP') and st.get('n')==0:   # review round 15: buttons but no part box at all = not the case's Select Parts (as applyall)
+        nostop(p,"STOP: Select Parts did not load (no part boxes on the page after Save)"); return False
     lines,cp=tick_check.readback_lines(p,st)
     for l in lines: print(l,flush=True)
     # review round 11: plan boxes were on the page (tickall counted them) but none of a kind is ticked now -> that Save did not land.
@@ -174,8 +176,13 @@ def tick_readback(p,c,e,o,P=None,C=None):
         st3=_selcheck(c,e,p); sel3=((st3 or {}).get('sel') or {})
         if st3 is None or not sel3.get('btns'):   # the untick Save could not be read back: the same STOP as after the tick Save
             nostop(p,"STOP: selcheck.mjs gave no result or Select Parts did not load (the untick after Save could not be read back)"); return False
+        if P.get('CP') and st3.get('n')==0:
+            nostop(p,"STOP: Select Parts did not load (no part boxes on the page after the untick Save)"); return False
         if not any(sel3.get(k) for k in ('CP','CL','CLR','CM')):   # review round 10: the lost-Save rule after the untick Save too
             nostop(p,"STOP: Select Parts Save did not keep the ticks (nothing ticked after the untick Save)"); return False
+        # review round 15: a planned part the untick Save dropped becomes a manual row too (never a silent drop)
+        cp3=[m for m in (st3.get('miss') or []) if m.startswith('CP ') and m not in cp]
+        if cp3: auto_manual(p,P,C,cp3,[])
         left=[l for l in un if l in (sel3.get('CL') or [])]
         if [l for l in un if l not in left]: print(p,'THATCHAM LABOUR UNTICKED:',json.dumps([l for l in un if l not in left]),flush=True)
         if left: print(p,'THATCHAM LABOUR STILL TICKED (Merimen kept it):',json.dumps(left),flush=True)
@@ -258,7 +265,7 @@ def sel_lines(p,R):
     if gl: print(p,'planned but not on the page:',json.dumps(gl),flush=True)
     cm=list(R.get('miscNotTicked') or [])+[m for m in R.get('notOnPage') or [] if m.startswith('CM ')]
     if cm: print(p,'MISC NOT TICKED (Merimen does not keep / list it, left out):',json.dumps(cm),flush=True)
-    if R.get('untick'): print(p,'THATCHAM LABOUR UNTICKED:',json.dumps([l for l in R['untick'] if l not in (R.get('untickLeft') or [])]),flush=True)
+    if [l for l in (R.get('untick') or []) if l not in (R.get('untickLeft') or [])]: print(p,'THATCHAM LABOUR UNTICKED:',json.dumps([l for l in R['untick'] if l not in (R.get('untickLeft') or [])]),flush=True)
     if R.get('untickLeft'): print(p,'THATCHAM LABOUR STILL TICKED (Merimen kept it):',json.dumps(R['untickLeft']),flush=True)
     if R.get('keptOther'): print(p,'kept the N/R already ticked:',json.dumps(R['keptOther']),flush=True)
     if R.get('labourNotTicked'): print(p,'LABOUR NOT TICKED (Merimen took it off, check):',json.dumps(R['labourNotTicked']),flush=True)

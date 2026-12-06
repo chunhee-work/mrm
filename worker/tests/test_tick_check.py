@@ -32,7 +32,7 @@ def test_manual_rows_take_the_name_without_code_group_part_number_or_bracket():
     plan = {"manual": [["10", "Bumper Clips", "", "15", ""]], "qty": {"Quarter Panel Liner Rear LH": 2}, "cmt": {"Windscreen Front": "x"}}
     rows, skipped = tc.manual_rows(["CP 100@123", "CP 130@7", "CP 10@1", "CM Number plate, rear", "CP 10@404"], cat, plan)
     assert rows == [["100", "Door Mirror RH", "", "1", ""],
-                    ["130", "Quarter Panel Liner Rear LH", "", "2", ""],   # code + [group] prefix and part number dropped
+                    ["130", "Quarter Liner LH", "", "2", ""],   # prefix and part number dropped; playbook 07 name (round 15)
                     ["10", "Windscreen Front", "", "1", "x"]]            # its own catalogue group, the bracket cut
     assert skipped == ["CP 10@404"]                                       # no catalogue label: printed by the caller, never silent
     assert tc.manual_rows(["CP 130@7"], cat, {"manual": [["130", "Quarter Panel Liner Rear LH"]]}) == ([], [])   # already a manual row
@@ -318,3 +318,29 @@ def test_cp_labels_ignore_an_automan_file_of_another_plan(tmp_path):
     (s2 / "automan_X1.json").write_text(_j.dumps({"manual": [["2", "Door Rear LH", "", "1", ""]],
                                                   "file": hashlib.sha1(b'{"CP": []}').hexdigest()[:16]}))
     assert "Door Rear LH" in sg.cp_labels(str(tmp_path), "X1")
+
+
+def test_buttons_but_no_part_box_is_a_select_parts_stop(tmp_path):
+    # review round 15: not the case's Select Parts -> never turn every planned part into a manual row
+    f, calls, stops = _tick_readback(tmp_path, [{"sel": SEL_OK, "miss": [], "gone": ["CP 10@2"], "n": 0}])
+    assert f("X1", "1", "2", "X1 tick ['ticked 0|1|0|0']", {"CP": ["10@2"]}, {}) is False
+    assert stops and "no part boxes" in stops[0]
+
+
+def test_a_part_the_untick_save_dropped_becomes_a_manual_row(tmp_path, capsys):
+    sel = {**SEL_OK, "CL": ["Bumper Front", "Door Rear LH"]}
+    f, calls, stops = _tick_readback(tmp_path, [{"sel": sel, "miss": [], "gone": [], "n": 1},
+                                                {"sel": {**SEL_OK, "CP": []}, "miss": ["CP 10@2"], "gone": [], "n": 1}])
+    import types
+    f.__globals__["side_guard"] = types.SimpleNamespace(labour_to_untick=lambda *a: ["Door Rear LH"], names_for=lambda *a: ["Bonnet"],
+                                                         cp_labels=lambda *a: [])
+    P = {"N": ["Bumper Front"], "CP": ["10@2"]}
+    C = {"cat": [["10@2", "BF001 [All] Bumper Front (1)"]]}
+    assert f("X1", "1", "2", "X1 tick ['ticked 1|2|0|0']", P, C) is True and stops == []
+    assert any(m[1] == "Bumper Front" for m in P["manual"]) and "CP 10@2" in P["_auto"]["items"]
+
+
+def test_an_auto_row_follows_the_playbook_quarter_liner_name():
+    cat = {"cat": [["10@2", "LT0095 [All] Quarter Panel Liner Rear LH (6563858040)"]]}
+    rows, skipped = tc.manual_rows(["CP 10@2"], cat, {"manual": []})
+    assert rows[0][1] == "Quarter Liner LH"

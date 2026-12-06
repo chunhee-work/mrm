@@ -123,7 +123,9 @@ if(st.gone.length)console.log('planned but not on the page:',JSON.stringify(st.g
   else if(!['CP','CL','CLR','CM'].some(k=>(st.sel[k]||[]).length))why.push('nothing ticked after the untick Save (Save did not land)');
   const left=st.n?bad.filter(l=>(st.sel.CL||[]).includes(l)):bad;if(st.n)R.sel=st.sel;
   console.log('THATCHAM LABOUR UNTICKED:',JSON.stringify(bad.filter(l=>!left.includes(l))),'('+u+' clicks)');
-  if(left.length)console.log('THATCHAM LABOUR STILL TICKED (Merimen kept it):',JSON.stringify(left));R.untick=bad;R.untickLeft=left;}}
+  if(left.length)console.log('THATCHAM LABOUR STILL TICKED (Merimen kept it):',JSON.stringify(left));R.untick=bad;R.untickLeft=left;
+  // review round 15: a planned part the untick Save dropped becomes a manual row too (apply_plan reads cpStill), never a silent drop
+  if(st.n){const add=(st.miss||[]).filter(m=>/^CP /.test(m)&&!(R.cpStill||[]).includes(m));if(add.length){R.cpStill=(R.cpStill||[]).concat(add);console.log('not ticked after the untick Save:',JSON.stringify(add));}}}}
 lap('selection saved');
 // PR 251 rule: Select Parts not confirmed -> no Next and no details writes (the old chain's STOP lines then stay true)
 if(why.length)throw new Error('selfail');
