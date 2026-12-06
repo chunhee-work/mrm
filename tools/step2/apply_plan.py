@@ -186,7 +186,7 @@ def tick_readback(p,c,e,o,P=None,C=None):
         st3=_selcheck(c,e,p); sel3=((st3 or {}).get('sel') or {})
         if st3 is None or not sel3.get('btns'):   # the untick Save could not be read back: the same STOP as after the tick Save
             nostop(p,"STOP: selcheck.mjs gave no result or Select Parts did not load (the untick after Save could not be read back)"); return False
-        if P.get('CP') and st3.get('n')==0:
+        if (P.get('CP') or P.get('CM')) and st3.get('n')==0:   # round 19: a misc-only plan too (as the first read-back)
             nostop(p,"STOP: Select Parts did not load (no part boxes on the page after the untick Save)"); return False
         if not any(sel3.get(k) for k in ('CP','CL','CLR','CM')):   # review round 10: the lost-Save rule after the untick Save too
             nostop(p,"STOP: Select Parts Save did not keep the ticks (nothing ticked after the untick Save)"); return False

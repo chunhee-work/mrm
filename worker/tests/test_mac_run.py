@@ -1192,6 +1192,20 @@ def test_a_cp_not_in_the_catalogue_plans_again_once_by_itself(tmp_path):
     assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
 
 
+def test_a_cp_not_in_the_catalogue_with_a_price_stop_is_not_put_back_and_plans_again(tmp_path):
+    # review round 19 (design rev 25): with a money stop in the same run the case stops on both lines, the plan is still dropped
+    b = _nc_batch(tmp_path)
+    out = "BNN6055 STOP: CP not in catalogue 10@9 candidates []\nPRICE STOP BNN6055 Bracket: no price for this car\n"
+    open(os.path.join(b, "headstart_snap_BNN6055.json"), "w").write("{}")
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                          runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    assert not run.ok and not run.again
+    assert any("CP not in catalogue" in s for s in run.stops) and run.hard and any("no price" in s for s in run.stops)
+    assert not os.path.exists(os.path.join(b, "plan_made_BNN6055.txt"))
+    assert not os.path.exists(os.path.join(b, "headstart_snap_BNN6055.json"))
+    assert not os.path.exists(os.path.join(b, "plan_cpcat_BNN6055.txt"))
+
+
 def test_auto_manual_rows_are_a_note_on_the_ready_event(tmp_path):
     run = mac_run.parse("B", "BNN6055", 0, 'BNN6055 AUTO MANUAL ROWS (not kept on / not on Select Parts): ["CP 1@2"] -> ["Bracket"]\n', _batch(tmp_path))
     assert any("AUTO MANUAL ROWS" in n for n in run.notes)

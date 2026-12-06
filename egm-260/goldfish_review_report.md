@@ -311,3 +311,17 @@ Fixed (rev 25):
 - Not fixed (recorded): Item 3 / Item 9 in-between build state (one PR, never shipped apart); applyall.mjs header comment.
 
 Local runs: worker suite 1311 passed / 82 skipped.
+
+## Round 19 (rev 25): not clean (three Majors)
+Reviewers: design critic (2 Majors), codebase details (1 Major), implementation readiness (Nits). All ran.
+
+Fixed (rev 26):
+- Major: the n = 0 STOP after the untick Save still looked only at CPs: now CPs or misc, as the first read-back (test added).
+- Major: a `price_lookup.py ref` hit (OTHER TIER) is no proof the test part gets a price: the gate now runs a dry
+  `manual_prices.price_row` and needs `'stop': None`.
+- Major: that check must read the same price data as the runs: run from the step-2 checkout with the gate's HOME.
+- Nits: guard() side/end for gate names; hinge row needs LH; the plan's manual row needs a price for run 4; untick third outcome
+  and rerun under the decided setting; mrm.py login sync before "Before"; reset list (no plan_* marks); clean-means scope for run
+  2 / run 7; worker Step 2 switches copied; `_name` needs `[GROUP]`; copy rule wording; test for CP-not-in-catalogue + money stop.
+
+Local runs: worker suite 1313 passed / 82 skipped (see commit).

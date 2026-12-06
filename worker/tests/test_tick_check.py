@@ -366,3 +366,15 @@ def test_a_misc_only_plan_on_a_page_with_no_part_box_is_a_stop(tmp_path):
     f, calls, stops = _tick_readback(tmp_path, [{"sel": {**SEL_OK, "CM": []}, "miss": ["CM 2"], "gone": [], "n": 0}])
     assert f("X1", "1", "2", "X1 tick ['ticked 0|0|0|1']", {"CM": ["2"]}, {}) is False
     assert calls == [] and stops and "no part boxes" in stops[0]
+
+
+def test_a_misc_only_plan_with_no_part_box_after_the_untick_save_is_a_stop(tmp_path):
+    # review round 19: the n = 0 STOP after the untick Save covers a misc-only plan too
+    sel = {**SEL_OK, "CL": ["Bumper Front", "Door Rear LH"], "CM": ["2"]}
+    f, calls, stops = _tick_readback(tmp_path, [{"sel": sel, "miss": [], "gone": [], "n": 1},
+                                                {"sel": {**SEL_OK, "CM": ["2"]}, "miss": [], "gone": [], "n": 0}])
+    import types
+    f.__globals__["side_guard"] = types.SimpleNamespace(labour_to_untick=lambda *a: ["Door Rear LH"], names_for=lambda *a: ["Bonnet"],
+                                                         cp_labels=lambda *a: [])
+    assert f("X1", "1", "2", "X1 tick ['ticked 0|2|0|1']", {"N": ["Bumper Front"], "CM": ["2"]}, {}) is False
+    assert stops and "no part boxes" in stops[-1]
