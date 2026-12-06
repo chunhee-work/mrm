@@ -230,17 +230,72 @@ def _odo_by_claude(case: dict, fetch, *, runner=None) -> str:
     return got
 
 
-def _account(driver, case: dict) -> str | None:
-    """The scripts' account name for the org's own Chrome (tools/batch/mrm.py ACCOUNTS). None: the config gives the org no Chrome,
-    or one the scripts do not know: never guessed (another account's window would make the case in the wrong account)."""
+def _account_port(driver, case: dict) -> tuple[str | None, int | None]:
+    """The scripts' account name for the org's own Chrome (tools/batch/mrm.py ACCOUNTS, or an auto account `a…` of plan #254) and
+    that Chrome's port, from ONE snapshot. (None, None): the config gives the org no Chrome, or one the scripts do not know: never
+    guessed (another account's window would make the case in the wrong account)."""
+    from . import chrome_ports
+
     f = getattr(driver, "cdp_port_for", None)
     if not f:
-        return "TC0607"  # a driver without a port map (one Chrome on 9222)
+        return "TC0607", None  # a driver without a port map (one Chrome on 9222)
+    if chrome_ports.auto_on():  # port and account from the SAME snapshot (a tick may publish a new map in between)
+        pm = chrome_ports.current()
+        if pm.is_auto(case.get("org_id") or "") and not chrome_ports.scripts_support_auto():
+            return None, None  # the batch scripts in use (checked now, after any pull) would send an auto account to TC0607's file
+        port = pm.port(case.get("org_id") or "")
+        acc = (pm.script_account(port) or mac_run.ACCOUNT_OF_PORT.get(str(port))) if port else None
+        return (acc, int(port)) if acc else (None, None)
     try:
         port = f(case.get("org_id") or "")
     except Exception:  # noqa: BLE001
         port = None
-    return mac_run.ACCOUNT_OF_PORT.get(str(port)) if port else None
+    if not port:
+        return None, None
+    acc = mac_run.ACCOUNT_OF_PORT.get(str(port))
+    # switch off: no port is handed to the scripts (mac_run._env picks it by account name, exactly as before plan #254)
+    return (acc, None) if acc else (None, None)
+
+
+def _scripts_old_now(case: dict) -> bool:
+    from . import chrome_ports
+
+    return chrome_ports.auto_on() and chrome_ports.current().is_auto(case.get("org_id") or "") and not chrome_ports.scripts_support_auto()
+
+
+def _account(driver, case: dict) -> str | None:
+    return _account_port(driver, case)[0]
+
+
+def _chrome_gone(driver, case: dict, port_at_start: int | None, run, phase: str, common: dict):
+    """Plan #254: a run that did not finish cleanly while the org's own Chrome went away or was started again on another port (an
+    auto Chrome after a crash) is put back, not left as a stop for a person. It uses one of the job's tries (review r2): a run that
+    keeps losing its Chrome ends after REQUEUE_MAX_ATTEMPTS like any other retry, never in an endless loop. It is not counted as a
+    logout. None = not such a run (a normal failure)."""
+    from .pipeline import Outcome
+
+    from . import chrome_ports
+
+    if run.photo_stage and run.code != 0:
+        # playbook 06: a Phase B photo write that broke half way is never put back, a person looks. The Chrome usually goes away
+        # while a photo script is writing; the next script then sees it (exit 76), so a 76 here is such a break too (plan #254 r7)
+        if getattr(run, "chrome_changed", False):
+            run.stops.insert(0, f"{run.plate}: the photo work in Merimen broke half way (the account's Chrome was restarted): look at the case's photos in Merimen, then press Try again (playbook 06)")
+        return None
+    if getattr(run, "chrome_changed", False):  # the script itself saw another Chrome (or none) on the port: never a stop
+        return Outcome("requeue", error="chrome_restarted", stop_error="chrome_restarted",
+                       event=f"Phase {phase} interrupted (the account's Chrome was restarted). It runs again by itself from where it stopped."[:EVENT_MAX],
+                       **common)
+    if not port_at_start or run.code == 0:
+        return None
+    # only positive evidence: the org's Chrome is proven on ANOTHER port now. No port in this tick's map is "not known" (a slow
+    # DevTools answer), never taken as a restart: the run's own stop or put-back stands
+    now_port = chrome_ports.current().port(case.get("org_id") or "")
+    if now_port is None or now_port == port_at_start:
+        return None
+    return Outcome("requeue", error="chrome_restarted", stop_error="chrome_restarted",  # the last try waits for a person (r7)
+                   event=f"Phase {phase} interrupted (the account's Chrome was restarted). It runs again by itself from where it stopped."[:EVENT_MAX],
+                   **common)
 
 
 # Several cases' scripts run side by side on one host (WORKER_SLOTS > 1, owner 2026-12-02 "a & B": as many cases at once as on the
@@ -426,10 +481,16 @@ def _unreadable(e: PhotoUnreadable, phase: str):
 
 
 def _no_account(case: dict, phase: str):
+    from . import chrome_ports
     from .pipeline import Outcome
 
+    pm = chrome_ports.current()
+    org = case.get("org_id") or ""
+    if pm.is_auto(org) or (pm.on and org not in pm.org_accounts):  # an auto org, or one this tick has not listed yet
+        # plan #254: the org's own Chrome is not up (yet) or the worker computer is full: the job waits, it is not a stop
+        return Outcome("requeue", error="chrome_wait", event=f"Phase {phase} waits for this account's Chrome on the worker computer")
     return Outcome("failed", case_status="waiting_user", error="no_account",
-                   event=f"Phase {phase} stopped. This account's worker Chrome port is not mapped to a Merimen account: add it to MRM_PORT_ACCOUNTS on the worker host (for example 9322:TC0607) and restart the worker")
+                   event=f"Phase {phase} stopped. This account has no worker Chrome yet: on the worker host map its Chrome port to a Merimen account in MRM_PORT_ACCOUNTS (for example 9322:TC0607), or list the org in WORKER_ORG_ACCOUNTS, and restart the worker")
 
 
 def _keep_model(batch: str, plate: str, data: dict) -> dict:
@@ -650,7 +711,7 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
         return Outcome("failed", case_status="pending_doc", pending_doc="documents", error="documents", event=f"{_plate(case)} pending documents".strip())
     except PhotoUnreadable as e:
         return _unreadable(e, "A")
-    acc = _account(driver, case)
+    acc, port = _account_port(driver, case)
     if not acc:
         return _no_account(case, "A")
     prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
@@ -664,8 +725,10 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
                        script_lines=[odo] if odo else [])
     with lock:
         _stop_other_head_starts(batch, case)
+        if _scripts_old_now(case):  # checked again after the pull above: an old mrm.py would use TC0607's session file
+            return _no_account(case, "A")
         prep = _prep_line(case, (t_build, t_wait), (t_wait, time.monotonic()))
-        run = runner(batch, _plate(case), account=acc, test=not writes, done=bool(case.get("photos_done_at")),
+        run = runner(batch, _plate(case), account=acc, port=port, test=not writes, done=bool(case.get("photos_done_at")),
                      manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "")
     # a test run makes no case: an id it read (the worklist, an old ids.txt) is never stored as this case's
     new_ids = writes and run.case_id and not case.get("merimen_caseid")
@@ -681,6 +744,8 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
                   browser_minutes=_minutes(run), **ids)
     if run.logged_out:
         return _logged_out(run, "A", common)
+    if (gone := _chrome_gone(driver, case, port, run, "A", common)):
+        return gone
     if (again := _cut_off(run, "A", driver, common)):
         return again
     if not run.ok:
@@ -716,7 +781,7 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
         return _spec_stop(e, case, "B", driver)
     except PhotoUnreadable as e:
         return _unreadable(e, "B")
-    acc = _account(driver, case)
+    acc, port = _account_port(driver, case)
     if not acc:
         return _no_account(case, "B")
     prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
@@ -730,8 +795,10 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
                        script_lines=[odo] if odo else [])
     with lock:
         _stop_other_head_starts(batch, case)
+        if _scripts_old_now(case):  # checked again after the pull above: an old mrm.py would use TC0607's session file
+            return _no_account(case, "B")
         prep = _prep_line(case, (t_build, t_wait), (t_wait, time.monotonic()))
-        run = runner(batch, _plate(case), planner=planner, account=acc, test=not writes,
+        run = runner(batch, _plate(case), planner=planner, account=acc, port=port, test=not writes,
                      manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "",
                      guard=getattr(driver, "guard", None) or (lambda: True))
     odo = _odo_cost.pop(str(case.get("id") or ""), "")  # a read made while building Phase B's batch (egm r5: every cost shown)
@@ -741,6 +808,8 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
                                      "It starts again when 完成 is pressed.", **common)
     if run.logged_out:
         return _logged_out(run, "B", common)
+    if (gone := _chrome_gone(driver, case, port, run, "B", common)):
+        return gone
     if (again := _cut_off(run, "B", driver, common)):
         return again
     if not run.ok:

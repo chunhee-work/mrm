@@ -141,20 +141,22 @@ export type WorkerNow = {
   /** percent of all CPU cores / of the GPU in use */
   cpu: number | null; gpu: number | null;
   memUsedGb: number | null; memTotalGb: number | null;
+  /** storage of the disk the worker lives on */
+  diskUsedGb: number | null; diskTotalGb: number | null;
   chip: string | null; cores: number | null;
 };
 /** Host numbers older than this are not shown: a dial that stopped moving must not look alive. */
 export const HOST_FRESH_SEC = 120;
 const num = (v: unknown, lo: number, hi: number): number | null => (typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
 /** worker_runtimes.host_stats (written by the worker, so never trusted) -> the numbers the page shows. */
-export function hostOf(raw: unknown, nowSec: number): Pick<WorkerNow, "slots" | "cpu" | "gpu" | "memUsedGb" | "memTotalGb" | "chip" | "cores"> {
-  const none = { slots: null, cpu: null, gpu: null, memUsedGb: null, memTotalGb: null, chip: null, cores: null };
+export function hostOf(raw: unknown, nowSec: number): Pick<WorkerNow, "slots" | "cpu" | "gpu" | "memUsedGb" | "memTotalGb" | "diskUsedGb" | "diskTotalGb" | "chip" | "cores"> {
+  const none = { slots: null, cpu: null, gpu: null, memUsedGb: null, memTotalGb: null, diskUsedGb: null, diskTotalGb: null, chip: null, cores: null };
   if (!raw || typeof raw !== "object") return none;
   const r = raw as Record<string, unknown>, at = num(r.at, 0, 1e11);
   const slots = num(r.slots, 1, 1000), cores = num(r.cores, 1, 4096), chip = typeof r.chip === "string" && r.chip.trim() ? r.chip.trim().slice(0, 40) : null;
   // what the machine IS stays true; what it is DOING goes stale
   if (at === null || nowSec - at > HOST_FRESH_SEC) return { ...none, slots, chip, cores };
-  return { slots, cpu: num(r.cpu, 0, 100), gpu: num(r.gpu, 0, 100), memUsedGb: num(r.mem_used_gb, 0, 1e5), memTotalGb: num(r.mem_total_gb, 0, 1e5), chip, cores };
+  return { slots, cpu: num(r.cpu, 0, 100), gpu: num(r.gpu, 0, 100), memUsedGb: num(r.mem_used_gb, 0, 1e5), memTotalGb: num(r.mem_total_gb, 0, 1e5), diskUsedGb: num(r.disk_used_gb, 0, 1e7), diskTotalGb: num(r.disk_total_gb, 0, 1e7), chip, cores };
 }
 
 /** A worker is online when it reported in the last 90 seconds: the same rule the app uses everywhere (ext/worker-store.ts workerOnline). */
@@ -165,7 +167,12 @@ export type WorkerRow = { id: string; ago: number | null; host: unknown; chrome?
  * numbers all from that same row. Which one must not depend on who beat last, or another live worker would hide a dead Mac mini:
  * first the rows that have ever sent host numbers (only a worker with this code does), then the rows with the Merimen Chrome,
  * then any; inside the group, the one seen last. */
-export function pickWorker(rows: WorkerRow[]): WorkerRow | null {
+/** The worker id of the Mac mini (its WORKER_ID). FLOW_WORKER_ID on the website overrides it; with no row of that id the rule below applies. */
+export const MAC_WORKER_ID = (typeof process !== "undefined" && process.env.FLOW_WORKER_ID?.trim()) || "macmini";
+export function pickWorker(rows: WorkerRow[], macId: string = MAC_WORKER_ID): WorkerRow | null {
+  // the Mac mini by name first: any other worker on the same code also sends host numbers (a photo worker, a test machine)
+  const named = rows.find((r) => r.id === macId && r.ago !== null && Number.isFinite(r.ago));
+  if (named) return named;
   const seen = rows.filter((r) => r.ago !== null && Number.isFinite(r.ago)).sort((a, b) => (a.ago as number) - (b.ago as number));
   // a machine that was replaced must not hold the page for ever: host numbers count for a week after its last heartbeat
   const hosts = seen.filter((r) => r.host && typeof r.host === "object" && (r.ago as number) < HOST_ROW_DAYS * 86400), chrome = seen.filter((r) => r.chrome);
@@ -216,6 +223,6 @@ export function demoFlow(tick: number): FlowData {
     return { id: `demo-${i}`, plate: d.plate, carModel: d.car, station, state, why, act: state === "stop" || state === "wait" ? "user" : null, jobsDone, idleMin: state === "stop" ? 42 : state === "wait" ? 12 : 1 };
   });
   const busy = cases.filter((c) => c.state === "run" && (c.station === "create" || c.station === "parts" || c.station === "check")).length;
-  const worker: WorkerNow = { id: "macmini", online: true, seenAgoSec: 4, busy, slots: 6, cpu: 18 + busy * 13 + (tick % 3) * 4, gpu: 6 + (tick % 4) * 5, memUsedGb: 9.5 + busy * 0.6, memTotalGb: 24, chip: "Apple M4", cores: 10 };
+  const worker: WorkerNow = { id: "macmini", online: true, seenAgoSec: 4, busy, slots: 6, cpu: 18 + busy * 13 + (tick % 3) * 4, gpu: 6 + (tick % 4) * 5, memUsedGb: 9.5 + busy * 0.6, memTotalGb: 24, diskUsedGb: 148 + (tick % 5) * 0.2, diskTotalGb: 256, chip: "Apple M4", cores: 10 };
   return { at: new Date().toISOString(), worker, cases, doneToday: cases.filter((c) => c.state === "done").length + 6, openTotal: cases.filter((c) => c.state !== "done").length };
 }

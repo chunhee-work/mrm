@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { placeCase, countStations, lightOf, demoFlow, fmtIdle, jobsOf, STATIONS, STATION_INFO, SLOW_MIN, type FlowCaseIn } from "./flow-place";
+import { placeCase, pickWorker, countStations, lightOf, demoFlow, fmtIdle, jobsOf, STATIONS, STATION_INFO, SLOW_MIN, type FlowCaseIn } from "./flow-place";
 
 const base: FlowCaseIn = { status: "uploaded", photosDone: false, pendingDoc: null, error: null, activeJob: null, stop: null, idleMin: 1, workerOnline: true };
 const full = (o: Partial<FlowCaseIn>) => placeCase({ ...base, ...o });
@@ -74,10 +74,10 @@ test("the demo only uses real stations and keeps one case stuck", () => {
 
 test("the Mac mini's numbers: read when fresh, blank when stale or wrong", async () => {
   const { hostOf, HOST_FRESH_SEC } = await import("./flow-place");
-  const now = 1_800_000_000, raw = { at: now - 10, cpu: 23.5, gpu: 9, mem_used_gb: 10.2, mem_total_gb: 24, cores: 10, chip: " Apple M4 ", slots: 6 };
-  assert.deepEqual(hostOf(raw, now), { slots: 6, cpu: 23.5, gpu: 9, memUsedGb: 10.2, memTotalGb: 24, chip: "Apple M4", cores: 10 });
+  const now = 1_800_000_000, raw = { at: now - 10, cpu: 23.5, gpu: 9, mem_used_gb: 10.2, mem_total_gb: 24, disk_used_gb: 148.3, disk_total_gb: 228.3, cores: 10, chip: " Apple M4 ", slots: 6 };
+  assert.deepEqual(hostOf(raw, now), { slots: 6, cpu: 23.5, gpu: 9, memUsedGb: 10.2, memTotalGb: 24, diskUsedGb: 148.3, diskTotalGb: 228.3, chip: "Apple M4", cores: 10 });
   // a dial that stopped moving is not shown; what the machine is (chip, cores, slots) still is
-  assert.deepEqual(hostOf({ ...raw, at: now - HOST_FRESH_SEC - 1 }, now), { slots: 6, cpu: null, gpu: null, memUsedGb: null, memTotalGb: null, chip: "Apple M4", cores: 10 });
+  assert.deepEqual(hostOf({ ...raw, at: now - HOST_FRESH_SEC - 1 }, now), { slots: 6, cpu: null, gpu: null, memUsedGb: null, memTotalGb: null, diskUsedGb: null, diskTotalGb: null, chip: "Apple M4", cores: 10 });
   // no GPU reading (Linux), nonsense values, nothing at all
   assert.equal(hostOf({ ...raw, gpu: null }, now).gpu, null);
   assert.equal(hostOf({ ...raw, cpu: 400 }, now).cpu, null);
@@ -118,4 +118,12 @@ test("a job parked because the Merimen login is blocked is a stop at its step, f
   assert.equal(at({ status: "phase_a", pausedJob: "phase_a" }).station, "create");
   // a newer job is queued or running again: the pause is over
   assert.equal(at({ status: "phase_b", photosDone: true, pausedJob: "phase_b", activeJob: "phase_b" }).state, "run");
+});
+
+test("pickWorker: the Mac mini by its id, even when another worker sent host numbers later", () => {
+  const host = { at: 1 };
+  const rows = [{ id: "photo-box", ago: 2, host }, { id: "macmini", ago: 30, host }];
+  assert.equal(pickWorker(rows, "macmini")?.id, "macmini");
+  assert.equal(pickWorker(rows, "other")?.id, "photo-box"); // no row of that id: newest host row, as before
+  assert.equal(pickWorker([{ id: "macmini", ago: null, host }, { id: "photo-box", ago: 2, host }], "macmini")?.id, "photo-box");
 });

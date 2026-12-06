@@ -147,6 +147,8 @@ function useAct() {
     if (r.stop) return { kind: null, say: t(stopSay(r.stop)), busy: false }; // stopped for a check on our side: nothing to press
     if (r.canDelete) return { kind: null, say: t("ev.w.error"), busy: false };
     // with the system but nothing running right now (e.g. held for a Merimen login): not "Working..." (owner 2026-11-29)
+    // plan #254: every Chrome of the worker computer is busy with other accounts; this case waits its turn (nothing for the user)
+    if (r.chromeWait) return { kind: null, say: t(r.chromeWait === "full" ? "list.s.chromeFull" : r.chromeWait === "car" ? "list.s.chromeCar" : "list.s.chromeBroken"), busy: false };
     return { kind: null, say: t(r.status === "checking" ? "list.s.checkingAlone" : systemBusy(r) ? "list.s.merimenAlone" : "list.s.waitingAlone"), busy: false };
   };
 }
@@ -210,7 +212,7 @@ function ActButton({ r, onHere, relist }: { r: CaseRow; onHere: () => void; reli
   if (a.kind === "stop" && a.stop.kind === "hand") return <button type="button" onClick={onHere} className="pointer-events-auto relative z-10 inline-flex h-12 w-full min-w-0 items-center justify-center gap-2.5 rounded-full bg-[#b91c1c] px-5 text-[16px] font-medium text-white transition-[background-color,transform] duration-150 hover:bg-[#991b1b] active:translate-y-px" data-testid="home-stop" data-stop="hand" data-act="here"><span className="truncate">{a.say}</span><span aria-hidden="true" className="ml-0.5 shrink-0 text-[18px] leading-none">→</span></button>;
   if (a.kind === "stop") return <StopGo r={r} stop={a.stop} wide relist={relist} />;
   // owner 2026-11-29: while the worker is on the case the dot glows, so the user sees it is working
-  const live = systemBusy(r) && !wsTurn(r) && !r.canDelete && !r.stop;
+  const live = systemBusy(r) && !wsTurn(r) && !r.canDelete && !r.stop && !r.chromeWait;
   if (a.kind === null) return <span className="pointer-events-none flex min-w-0 items-center gap-2 text-[14px] text-mute" data-live={live || undefined}>{a.busy ? <Working className="shrink-0 text-scan" /> : live ? (
     <span aria-hidden="true" className="relative flex h-[9px] w-[9px] shrink-0"><span className="absolute inline-flex h-full w-full rounded-full bg-amber opacity-60 motion-safe:animate-ping" /><span className="relative inline-flex h-[9px] w-[9px] rounded-full bg-amber" /></span>
   ) : <span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" />}<span className="truncate">{a.say}</span></span>;
@@ -526,7 +528,7 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
                   <div className="pointer-events-none relative md:contents">
                     <Who r={r} team={team} className={quiet ? "md:row-span-4 md:row-start-1" : ""} />
                   </div>
-<StepTrack c={r} busy={systemBusy(r) && !wsTurn(r) && !r.canDelete && !r.stop} className={`pointer-events-none relative my-3 md:my-0 ${quiet ? "md:col-start-2 md:row-start-2" : ""}`} />
+<StepTrack c={r} busy={systemBusy(r) && !wsTurn(r) && !r.canDelete && !r.stop && !r.chromeWait} className={`pointer-events-none relative my-3 md:my-0 ${quiet ? "md:col-start-2 md:row-start-2" : ""}`} />
                   {/* a job for the user: a button beside the steps from 1280 px, under them (across the step and action tracks) below that */}
                   <div className={`pointer-events-none relative flex ${act(r).kind ? "md:col-span-2 md:col-start-2 md:mt-3 xl:col-span-1 xl:col-start-3 xl:mt-0" : "md:justify-end"} ${quiet ? "md:col-start-3 md:row-start-2" : ""}`}><ActButton r={r} onHere={() => (photoJob(r) ? setDeskFor(r.id) : toggle(r.id))} relist={ctl.relist} /></div>
                   {quiet && <div className="relative mt-3 md:col-span-2 md:col-start-3 md:row-start-3 md:mt-3 md:flex md:justify-end"><NamesInLine onOpen={() => setDeskFor(r.id)} /></div>}

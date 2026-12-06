@@ -37,7 +37,7 @@ _BILLING = re.compile(r"credit balance is too low|insufficient credit|out of cre
 BILLING_SEEN = [0.0]  # when a run last said the account is out of credit / over its limit (alerts.py mails the owner)
 GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent_guard.py")
 DENY = [
-    "Bash(node relogin*)", "Bash(node login.mjs*)", "Bash(*relogin*.mjs*)", "Bash(*login.mjs*)",
+    "Bash(node relogin*)", "Bash(node login.mjs*)", "Bash(*relogin*.mjs*)", "Bash(*login.mjs*)", "Bash(*tilewin*)",
     "Bash(*dsp_docmanage*)", "Bash(*act_docinfo*)", "Bash(*dsp_getfile*)",
     "Read(**/session_base.txt)", "Edit(**/session_base.txt)", "Write(**/session_base.txt)",
     "Read(**/.env)", "Read(**/.env.*)", "Bash(printenv*)", "Bash(env)", "Bash(env *)",

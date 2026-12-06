@@ -28,16 +28,22 @@ export function AppleMark({ size = 16, className = "" }: { size?: number; classN
     </svg>
   );
 }
+/** The mark of the agent that works on the Mac mini (owner's picture, 2026-12-06): shown next to the Apple mark in place of the words "Mac mini". */
+export function ClaudeMark({ size = 14, className = "" }: { size?: number; className?: string }) {
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src="/factory/claude-mark.png" alt="" aria-hidden="true" width={size} height={size} className={`shrink-0 ${className}`} />;
+}
 /** who does the work of a station: a person at the website, the AI, the Mac mini, or a person in Merimen */
-export function WhoIcon({ who, size }: { who: Who; size?: number }) {
+export function WhoIcon({ who, size = 16 }: { who: Who; size?: number }) {
   if (who === "user") return <Svg size={size}><circle cx="9" cy="5.75" r="3" /><path d="M3 15.75c0-3.2 2.5-5.25 6-5.25s6 2.05 6 5.25" /></Svg>;
-  if (who === "ai") return <Svg size={size}><path d="M9 1.75l1.7 4.55 4.55 1.7-4.55 1.7L9 14.25 7.3 9.7 2.75 8l4.55-1.7z" /><path d="M14.25 12.25v3.5M12.5 14h3.5" /></Svg>;
-  if (who === "worker") return <AppleMark size={size} />;
+  // the documents are read by a model called over its API: a small "API" plate says so (owner 2026-12-06), no word beside it
+  if (who === "ai") return <svg className="shrink-0" height={size + 3} width={(size + 3) * 1.9} viewBox="0 0 30.4 16" role="img" aria-label="API"><rect x="0.9" y="0.9" width="28.6" height="14.2" rx="4.2" fill="none" stroke="currentColor" strokeWidth="1.6" /><text x="15.2" y="11.7" textAnchor="middle" fontSize="9.6" fontWeight="800" letterSpacing="0.6" fill="currentColor" fontFamily="inherit">API</text></svg>;
+  if (who === "worker") return <span className="inline-flex items-center gap-1"><AppleMark size={size} /><ClaudeMark size={size} /><span className="sr-only">Mac mini</span></span>;
   return <Svg size={size}><circle cx="9" cy="5.75" r="3" /><path d="M3 15.75c0-3.2 2.5-5.25 6-5.25" /><path d="M10.75 13.25l2 2 3.5-4" /></Svg>;
 }
 const WHO_CHIP: Record<Who, string> = { user: "bg-[#e8f1ff] text-[#0b4fb3]", ai: "bg-[#f1eaff] text-[#5b2bb5]", worker: "bg-fg text-white", person: "bg-gotint text-[#0b7a3b]" };
 export function WhoChip({ who, long }: { who: Who; long?: boolean }) {
-  return <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[12px] font-semibold ${WHO_CHIP[who]}`}><WhoIcon who={who} size={13} />{long ? WHO_LABEL[who] : WHO_SHORT[who]}</span>;
+  return <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[12px] font-semibold ${WHO_CHIP[who]}`}><WhoIcon who={who} size={13} />{who === "worker" ? (long ? "inside Merimen" : null) : who === "ai" ? null : long ? WHO_LABEL[who] : WHO_SHORT[who]}</span>;
 }
 
 const Plate = ({ c }: { c: Pick<FlowCase, "plate" | "state"> }) => (

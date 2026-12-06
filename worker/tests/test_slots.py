@@ -881,6 +881,32 @@ def test_only_one_slots_worker_per_state_folder(tmp_path):
 
 
 
+def test_second_auto_worker_on_the_host_is_refused_across_state_folders(tmp_path, monkeypatch):
+    """Plan #254: with WORKER_CHROME_AUTO=on, a second worker with ANOTHER state folder and another static port, sharing only
+    WORKER_LOCK_DIR, is refused by the host-wide auto lock (the message names it). Control: with the switch off it starts."""
+    import pytest as _pt
+
+    from autopilot_worker import __main__ as m
+
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))
+    monkeypatch.setenv("WORKER_CHROME_AUTO", "on")
+    one = Config.from_env({"WORKER_STATE": str(tmp_path / "s1"), "CHROME_BIN": "/usr/bin/true", "WORKER_SLOTS": "2",
+                           "WORKER_ACCOUNTS": "main:9322"})
+    two = Config.from_env({"WORKER_STATE": str(tmp_path / "s2"), "CHROME_BIN": "/usr/bin/true", "WORKER_SLOTS": "2",
+                           "WORKER_ACCOUNTS": "other:9333"})
+    try:
+        assert m._one_slots_process(one) is True
+        with _pt.raises(SystemExit) as e:
+            m._one_slots_process(two)
+        assert "autopilot-worker-chrome-auto.lock" in str(e.value)
+        monkeypatch.setenv("WORKER_CHROME_AUTO", "off")
+        assert m._one_slots_process(two, hold=False) is True  # switch off: only its own folder and port, both free
+    finally:
+        for f in m._SLOTS_LOCK:
+            f.close()
+        m._SLOTS_LOCK.clear()
+
+
 def test_a_lock_file_that_cannot_be_opened_names_the_file_not_another_worker(tmp_path, monkeypatch):
     import pytest as _pt
 
@@ -2314,3 +2340,229 @@ def test_mac_scripts_create_new_cases_side_by_side(monkeypatch):
     assert m._creates_one_at_a_time()  # the worker's own create step: one at a time (plan #150 G1)
     monkeypatch.setenv("WORKER_MAC_SCRIPTS", "on")
     assert not m._creates_one_at_a_time()  # createpar2 makes every plate at once on the owner's Mac too
+
+
+@needs_pg
+def test_auto_chromes_two_users_never_block_each_other():
+    """Plan #254: WORKER_CHROME_AUTO=on with ONE static Chrome (the owner's). Each auto user has its own proven port; a portless
+    user with a running step never blocks another user's own auto Chrome (one_port is off in auto mode)."""
+    from autopilot_worker.chrome_ports import key_for
+    from autopilot_worker.db import to_numbered
+    from autopilot_worker.jobs import CHROME_TAKEN_SQL, port_map
+
+    k1, k2 = key_for("o1"), key_for("o2")
+    pm = port_map({"main": 9322, k1: 51000, k2: 51001}, {"owner": "main", "o1": k1, "o2": k2}, auto=True)
+    assert pm["one_port"] is False and "o1:51000" in pm["org_ports"] and "o2:51001" in pm["org_ports"]
+    only_static = port_map({"main": 9322}, {"owner": "main"}, auto=True)
+    assert only_static["one_port"] is False  # before any auto Chrome runs: an unmapped user never counts on the owner's Chrome
+
+    q = lambda org, port, ports: dict(zip(("sql", "params"), to_numbered(CHROME_TAKEN_SQL, {"org": org, "port": port, **ports})))  # noqa: E731
+    seed = ORGS_CASES + READY + sessions() + [
+        "UPDATE worker_sessions SET port = NULL WHERE org_id = 'o1'",
+        "UPDATE worker_sessions SET port = 51001 WHERE org_id = 'o2'",
+        "INSERT INTO jobs (case_id, step, state, locked_by, locked_at) VALUES ('c1', 'phase_a', 'running', 'w', now())",
+        "INSERT INTO jobs (case_id, step, state) VALUES ('c3', 'phase_a', 'queued')",
+    ]
+    from autopilot_worker.jobs import CLAIM_SQL, claim_params
+
+    sql, args = to_numbered(CLAIM_SQL, claim_params(True, 3, "w", one_chrome=True, ports=pm))
+    sql1, args1 = to_numbered(CLAIM_SQL, claim_params(True, 3, "w", one_chrome=True, ports={"one_port": True, "org_ports": ""}))
+    r = run([q("o2", 51001, pm), q("o2", 51000, pm), q("o2", 51001, only_static), {"sql": sql, "params": args}], seed=seed)
+    blocked = run([{"sql": sql1, "params": args1}], seed=seed)
+    assert r[:3] == [[[False]], [[True]], [[False]]]
+    assert blocked == [[]]  # control: with the old one-Chrome rule user 1's running step blocks user 2
+    # the claim itself: user 1 (portless, a step running) never blocks user 2's queued Phase A on user 2's own auto Chrome
+    assert r[3] and r[3][0][0] is not None
+
+
+@needs_pg
+def test_auto_chrome_queries_on_a_real_schema():
+    """Plan #254: the four reads of auto mode (work, saved logins, newest job, orgs on the static ports) on the real tables."""
+    from autopilot_worker.db import to_numbered
+    from autopilot_worker.store import PgRepo
+
+    got = []
+
+    class Db:
+        def execute(self, sql, params=()):
+            got.append(dict(zip(("sql", "params"), to_numbered(sql, params))))
+            return []
+
+    repo = PgRepo("", db=Db())
+    repo.chrome_work()
+    repo.credential_orgs()
+    repo.last_job_at()
+    repo.orgs_on_ports([9322, 9222])
+    seed = ORGS_CASES + READY + sessions(9222, 51000) + [
+        "INSERT INTO organizations (id, name) VALUES ('o3', 'Three'), ('o4', 'Four')",
+        "INSERT INTO cases (id, org_id, plate, status) VALUES ('c4','o3','C1','phase_b'), ('c5','o4','D1','phase_a')",
+        "UPDATE cases SET deleted_at = now() WHERE id = 'c5'",
+        # o1: queued Phase A (work); o2: queued Phase B without photos done (not work); o3: Phase B, photos done (work);
+        # o4: deleted case (not work)
+        "INSERT INTO jobs (case_id, step, state) VALUES ('c1','phase_a','queued'), ('c3','phase_b','queued'), ('c4','phase_b','queued'),"
+        " ('c5','phase_a','queued'), ('c2','checks','queued')",
+        "UPDATE cases SET photos_done_at = now() WHERE id = 'c4'",
+        "INSERT INTO merimen_credentials (org_id, username_hint, wrapped_dek, dek_nonce, username_ct, username_nonce, password_ct, "
+        "password_nonce, verify_state) VALUES ('o4','u','a','b','c','d','e','f','queued'), ('o3','u','a','b','c','d','e','f','ok')",
+        "INSERT INTO ext_org_settings (org_id, enabled, consent_reference) VALUES ('o3', true, 'ref')",
+        "INSERT INTO ext_consents (org_id, user_id, wording_version) VALUES ('o3', 'u1', 'v1')",
+        # o5: a queued Phase A but no consent: the claim would never take it, so it never holds a Chrome
+        "INSERT INTO organizations (id, name) VALUES ('o5', 'Five')",
+        "INSERT INTO cases (id, org_id, plate, status) VALUES ('c6','o5','E1','phase_a')",
+        "INSERT INTO jobs (case_id, step, state) VALUES ('c6','phase_a','queued')",
+        "INSERT INTO merimen_credentials (org_id, username_hint, wrapped_dek, dek_nonce, username_ct, username_nonce, password_ct, "
+        "password_nonce, verify_state) VALUES ('o5','u','a','b','c','d','e','f','ok')",
+        # o6: everything ready, but two workshops and the case's workshop not confirmed: the claim waits for the user's Confirm
+        "INSERT INTO organizations (id, name) VALUES ('o6', 'Six'), ('o7', 'Seven')",
+        "INSERT INTO merimen_workshops (org_id, slot, name) VALUES ('o6', 1, 'W1'), ('o6', 2, 'W2')",
+        "INSERT INTO cases (id, org_id, plate, status) VALUES ('c7','o6','F1','phase_a'), ('c8','o7','G1','phase_b')",
+        "INSERT INTO jobs (case_id, step, state) VALUES ('c7','phase_a','queued')",
+        "INSERT INTO merimen_credentials (org_id, username_hint, wrapped_dek, dek_nonce, username_ct, username_nonce, password_ct, "
+        "password_nonce, verify_state) VALUES ('o6','u','a','b','c','d','e','f','ok')",
+        "INSERT INTO ext_org_settings (org_id, enabled, consent_reference) VALUES ('o6', true, 'ref')",
+        "INSERT INTO ext_consents (org_id, user_id, wording_version) VALUES ('o6', 'u1', 'v1')",
+        # o7: only a running Phase B (its login since blocked): a running step always keeps its Chrome
+        "INSERT INTO jobs (case_id, step, state, locked_by, locked_at) VALUES ('c8','phase_b','running','w',now())",
+        # o3 stops its session: its queued Phase B is never claimed, so it holds no Chrome
+        "INSERT INTO worker_sessions (org_id, account_key, port, status, wanted) VALUES ('o3','default',NULL,'stopped','none'), "
+        "('o7','default',NULL,'stopped','none')",  # o7 stopped too, but its running step keeps its Chrome
+        # o8: a first check running now (work); o9: a check left at 'checking' by a worker that died 20 min ago (no work)
+        "INSERT INTO organizations (id, name) VALUES ('o8', 'Eight'), ('o9', 'Nine')",
+        "INSERT INTO merimen_credentials (org_id, username_hint, wrapped_dek, dek_nonce, username_ct, username_nonce, password_ct, "
+        "password_nonce, verify_state, updated_at) VALUES ('o8','u','a','b','c','d','e','f','checking',now()), "
+        "('o9','u','a','b','c','d','e','f','checking',now() - interval '20 minutes')",
+    ]
+    r = run(got, seed=seed)
+    assert sorted(row[0] for row in r[0]) == ["o1", "o4", "o7", "o8"]  # o4: its saved login waits for the first check; o3 stopped
+    assert sorted(row[0] for row in r[1]) == ["o1", "o2", "o3", "o4", "o5", "o6", "o8", "o9"]
+    assert sorted(row[0] for row in r[2]) == ["o1", "o2", "o3", "o4", "o5", "o6", "o7"] and all(float(row[1]) > 0 for row in r[2])
+    assert [row[0] for row in r[3]] == ["o1"]  # o2 sits on its own auto port
+
+
+@needs_pg
+def test_the_same_car_in_another_org_waits_for_the_earlier_case():
+    """Plan #254 invariant 8 (owner 2026-12-05: same plate twice, the second waits): two orgs' cases of one plate never run Merimen
+    steps side by side. A started case goes first, then the earlier upload; a not-started case that has no Merimen step queued (a
+    missing document, a failed read) holds nobody back; an empty plate matches nothing; one org alone is not affected."""
+    from autopilot_worker.chrome_ports import key_for
+    from autopilot_worker.db import to_numbered
+    from autopilot_worker.jobs import CLAIM_SQL, claim_params, port_map
+    from autopilot_worker.store import PgRepo
+
+    pm = port_map({"main": 9322, key_for("o1"): 51000, key_for("o2"): 51001}, {"o1": key_for("o1"), "o2": key_for("o2")}, auto=True)
+    sql, args = to_numbered(CLAIM_SQL, claim_params(True, 3, "w", one_chrome=True, ports=pm))
+    claim = {"sql": sql, "params": args}
+    got = []
+
+    class Db:
+        def execute(self, sql, params=()):
+            got.append(dict(zip(("sql", "params"), to_numbered(sql, params))))
+            return []
+
+    PgRepo("", db=Db()).chrome_work()
+    work = got[0]
+    seed = ORGS_CASES + READY + sessions(51000, 51001)
+    car = ["UPDATE cases SET plate = 'abc 123' WHERE id = 'c1'", "UPDATE cases SET plate = 'ABC-123' WHERE id = 'c3'"]
+
+    def claimed(extra, n=1):
+        r = run([claim] * n + [work], seed=seed + car + extra)
+        return [row[0][1] if row else None for row in r[:n]], {w[0] for w in r[n]}
+
+    # both not started, both queued: the earlier one (org 1) goes; then org 2 waits while it runs, and is no work meanwhile
+    both = ["INSERT INTO jobs (case_id, step, state) VALUES ('c1', 'phase_a', 'queued'), ('c3', 'phase_a', 'queued')"]
+    ids, work_now = claimed(both, 2)
+    assert ids == ["c1", None] and "o2" not in work_now
+    # the earlier case is done: the later one goes
+    assert claimed(both + ["UPDATE cases SET status = 'done' WHERE id = 'c1'"])[0] == ["c3"]
+    # the earlier case is stuck before Merimen (nothing of it queued): it holds nobody back
+    assert claimed(["INSERT INTO jobs (case_id, step, state) VALUES ('c3', 'phase_a', 'queued')"])[0] == ["c3"]
+    # the later case is under way (a Merimen case made) and the earlier one's plate was read late: the earlier one waits
+    late = ["UPDATE cases SET merimen_caseid = 'M1', status = 'waiting_user' WHERE id = 'c3'",
+            "INSERT INTO jobs (case_id, step, state) VALUES ('c1', 'phase_a', 'queued')"]
+    ids, work_now = claimed(late)
+    assert ids == [None] and "o1" not in work_now
+    # the later case runs now, and the earlier one (started long ago, then failed, now read again) is queued: it waits (rule 1)
+    rerun = ["UPDATE cases SET merimen_caseid = NULL, status = 'phase_a' WHERE id = 'c3'",
+             "INSERT INTO jobs (case_id, step, state, attempts, created_at) VALUES ('c1', 'phase_a', 'failed', 1, now() - interval '1 day')",
+             "INSERT INTO jobs (case_id, step, state, attempts, locked_by, locked_at) VALUES ('c3', 'phase_a', 'running', 1, 'w', now())"]
+    assert claimed(late + rerun)[0] == [None]
+    # once the later case's step has ended, the one that started first goes first (rule 3), not the one uploaded first
+    first = ["UPDATE jobs SET state = 'done' WHERE case_id = 'c3' AND state = 'running'",
+             "UPDATE jobs SET created_at = now() - interval '2 days' WHERE case_id = 'c3'"]
+    assert claimed(late + rerun + first)[0] == [None]
+    # a case that started and then failed still holds the car (it may be read again and carry on): the other org's case waits,
+    # so the two never take turns on the car's files; one that failed before it started holds nothing
+    held = ["INSERT INTO jobs (case_id, step, state, attempts, created_at) VALUES ('c1', 'phase_a', 'failed', 1, now() - interval '1 day')",
+            "UPDATE cases SET status = 'failed' WHERE id = 'c1'",
+            "INSERT INTO jobs (case_id, step, state) VALUES ('c3', 'phase_a', 'queued')"]
+    assert claimed(held)[0] == [None]
+    assert claimed(["UPDATE cases SET status = 'failed' WHERE id = 'c1'",
+                    "INSERT INTO jobs (case_id, step, state) VALUES ('c3', 'phase_a', 'queued')"])[0] == ["c3"]
+    # a job paused by a refused login gives its try back (attempts 0, see test_store_sql) and so is not a start, nor a Phase A stopped
+    # before any script (pending_doc)
+    paused = ["INSERT INTO jobs (case_id, step, state, attempts, created_at) VALUES ('c1', 'phase_a', 'paused', 0, now() - interval '1 day')",
+              "INSERT INTO jobs (case_id, step, state) VALUES ('c3', 'phase_a', 'queued')",
+              "DELETE FROM merimen_credentials WHERE org_id = 'o1'"]
+    assert claimed(paused)[0] == ["c3"]
+    nodoc = ["INSERT INTO jobs (case_id, step, state, attempts, created_at) VALUES ('c1', 'phase_a', 'failed', 1, now() - interval '1 day')",
+             "UPDATE cases SET status = 'pending_doc' WHERE id = 'c1'",
+             "INSERT INTO jobs (case_id, step, state) VALUES ('c3', 'phase_a', 'queued')"]
+    assert claimed(nodoc)[0] == ["c3"]
+    # a case read again (a new intake) with no Merimen case starts afresh: its Phase A that stopped for a missing document days ago is
+    # no start, so it does not cut in front of the other org's case that started meanwhile; without the new read it would
+    redo = ["INSERT INTO jobs (case_id, step, state, attempts, created_at) VALUES ('c1', 'intake', 'done', 1, now() - interval '3 days'), "
+            "('c1', 'phase_a', 'failed', 1, now() - interval '3 days' + interval '1 minute'), "
+            "('c3', 'phase_a', 'done', 1, now() - interval '2 days')",
+            "UPDATE cases SET status = 'waiting_user' WHERE id = 'c3'",
+            "INSERT INTO jobs (case_id, step, state) VALUES ('c1', 'phase_a', 'queued')"]
+    reread = ["INSERT INTO jobs (case_id, step, state, attempts, created_at) VALUES ('c1', 'intake', 'done', 1, now() - interval '1 hour')"]
+    assert claimed(redo + reread)[0] == [None]
+    assert claimed(redo)[0] == ["c1"]
+    # a read with no new intake row (Read again on the case page) is marked by its "Reading documents" event; while the case waits
+    # for or is in that read it has not started either
+    event = ["INSERT INTO case_events (case_id, step, message, at) VALUES ('c1', 'read_docs', 'Reading documents', now() - interval '1 hour')"]
+    assert claimed(redo + event)[0] == [None]
+    for st in ("uploaded", "reading"):
+        waiting = redo[:2] + [f"UPDATE cases SET status = '{st}' WHERE id = 'c1'", "INSERT INTO jobs (case_id, step, state) VALUES ('c3', 'phase_b', 'queued')",
+                              "UPDATE cases SET status = 'phase_b', photos_done_at = now() WHERE id = 'c3'"]
+        assert claimed(waiting)[0] == ["c3"], st
+    # an earlier case that can never run (its org has no saved login) holds nobody back (rule 4)
+    nologin = both + ["DELETE FROM merimen_credentials WHERE org_id = 'o1'"]
+    assert claimed(nologin)[0] == ["c3"]
+    # empty plates never match
+    assert claimed(both + ["UPDATE cases SET plate = '' WHERE id IN ('c1', 'c3')"], 2)[0] == ["c1", "c3"]
+    # the long-wait mail's read: each waiting case with the case that goes first
+    waits = run([dict(zip(("sql", "params"), to_numbered(*_same_car_waits_sql())))], seed=seed + car + late)
+    assert [tuple(w) for w in waits[0]] == [("c1", "c3")]
+    # one org alone: not this rule's business
+    r = run([claim, claim], seed=seed + ["UPDATE cases SET plate = 'ABC123' WHERE id IN ('c1', 'c2')",
+                                         "INSERT INTO jobs (case_id, step, state) VALUES ('c1', 'phase_a', 'queued'), ('c2', 'phase_a', 'queued')"])
+    assert sorted(row[0][1] for row in r if row) == ["c1", "c2"]
+
+
+def test_the_website_uses_the_same_car_rule_of_the_claim():
+    """The case line's "same car" wait (web/src/lib/ext/chrome-wait.ts SAME_CAR_SQL) is the claim's own SQL, word for word."""
+    import json
+    import re
+    from pathlib import Path
+
+    from autopilot_worker.jobs import SAME_CAR
+
+    ts = (Path(__file__).resolve().parents[2] / "web" / "src" / "lib" / "ext" / "chrome-wait.ts").read_text()
+    web = json.loads(re.search(r"export const SAME_CAR_SQL =\s*(\".*?\");", ts, re.S).group(1))
+    ours = re.sub(r"\s+", " ", " ".join(ln.split("--")[0].strip() for ln in SAME_CAR.splitlines() if ln.split("--")[0].strip()))
+    assert web == ours
+
+
+def _same_car_waits_sql():
+    from autopilot_worker.store import PgRepo
+
+    got = []
+
+    class Db:
+        def execute(self, sql, params=()):
+            got.append((sql, params))
+            return []
+
+    PgRepo("", db=Db()).same_car_waits()
+    return got[0]

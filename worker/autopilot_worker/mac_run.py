@@ -94,6 +94,7 @@ _STOP = [
 _PRICE_STOP = re.compile(r"^(?:PRICE|HINGE) STOP (\S+) (.+)$")  # tools/step2/manual_prices.py, finish.py (plan #246)
 _SOFT_PHOTOS = re.compile(r"original photos not found|run `final` first")
 LOGGED_OUT = 75  # tools/batch/mrm.py wait_login under MRM_WORKER=1
+CHROME_CHANGED = 76  # tools/batch/mrm.py same_chrome: the account's auto Chrome went away under the run (plan #254)
 _NARR = re.compile(r"VERIFY:\s*(.*)")
 _ERR = re.compile(r": ERR ")  # narrpar / reportpar: the page broke for this case
 # one case = one batch, so these lines (they name no plate) are this case's: apply_plan's manual rows or estimate details did not
@@ -116,10 +117,12 @@ class MacRun:
     undone: bool = False  # phase B: 完成 was taken back (or a name changed) during the run: nothing further was written
     logged_out: bool = False  # Merimen logged out during the run (tools/batch/mrm.py wait_login with MRM_WORKER=1: exit 75)
     photo_stage: bool = False  # phase B: the run ended inside phase_b.py after its photo writes began (playbook 06)
+    chrome_changed: bool = False  # the account's own auto Chrome went away under the run (exit 76): put back, plan #254
 
     @property
     def ok(self) -> bool:
-        return self.code == 0 and not self.stops and self.narratives_ok is not False and not self.logged_out and not self.undone
+        return (self.code == 0 and not self.stops and self.narratives_ok is not False and not self.logged_out and not self.undone
+                and not self.chrome_changed)
 
 
 # The worker's own keys, which no batch script reads (the scripts use the Chrome debug port, ~/mrm-bot sessions and TYPESAFE_API_KEY):
@@ -133,9 +136,17 @@ def script_env(env=None) -> dict:
     return {k: v for k, v in e.items() if k not in WORKER_ONLY and not k.startswith(("PG", "DATABASE_"))}
 
 
-def _env(*, batch: str, account: str, test: bool, done: bool, plate: str, manager: str, adjuster: str) -> dict:
+def _env(*, batch: str, account: str, test: bool, done: bool, plate: str, manager: str, adjuster: str, port: int | None = None) -> dict:
     e = {**script_env(), "BATCH_DIR": batch, "MRM_ACCOUNT": account, "PAR": "1", "PYTHONUNBUFFERED": "1", "MRM_WORKER": "1"}
-    port = next((p for p, a in EXTRA_PORTS.items() if a == account), None)
+    from . import chrome_ports
+
+    pm = chrome_ports.current() if chrome_ports.auto_on() else None
+    if not port:  # without the job's own port: the worker's own static Chrome first (never the owner's 9222 by account name)
+        port = next((p for p, a in EXTRA_PORTS.items() if a == account), None) or (pm.port_of_script_account(account) if pm else None)
+    e.pop("MRM_CDP_BROWSER", None)
+    if pm and port and pm.is_auto_key(account):
+        # the browser id this snapshot proved for the account's own Chrome; another Chrome on the port (or none) stops the run
+        e["MRM_CDP_BROWSER"] = pm.browsers.get(str(port), "gone") if pm.script_account(port) == account else "gone"
     if port:
         e["MRM_CDP"] = f"http://127.0.0.1:{port}"   # this account's window is the worker's own Chrome on that port
     else:
@@ -200,12 +211,14 @@ def _run(cmd: list[str], env: dict, timeout: int, cwd: str | None = None) -> tup
     t.start()
     try:
         p.wait(timeout=timeout)
-        t.join(30)
-        if p.returncode < 0:  # the script was killed from outside: its node scripts (own session) must not go on without it
+        if p.returncode < 0 or p.returncode in (LOGGED_OUT, CHROME_CHANGED):
+            # killed from outside, or it stopped itself half way (a logout, or its Chrome went away while other threads of the batch
+            # ran node scripts): nothing it started may go on without it (the job runs again beside them otherwise)
             try:
                 os.killpg(p.pid, signal.SIGKILL)
             except OSError:
                 pass
+        t.join(30)
         return p.returncode, "".join(out)
     except subprocess.TimeoutExpired:
         try:
@@ -365,6 +378,9 @@ def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool
         if line.startswith("LOGGEDOUT"):
             run.logged_out = True
             continue
+        if line.startswith("CHROMECHANGED"):
+            run.chrome_changed = True
+            continue
         if line.startswith("== 7 narratives"):
             narr_step = True
         worklist = "not in the worklist" in line
@@ -388,7 +404,9 @@ def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool
         run.stops = [x for x in run.stops if not x.startswith("Traceback")]
     if code == LOGGED_OUT:
         run.logged_out = True
-    if run.logged_out:
+    if code == CHROME_CHANGED:
+        run.chrome_changed = True
+    if run.logged_out or run.chrome_changed:
         return _ids_timing(run, phase, batch)  # not a stop for a person: the worker logs in again and puts the job back
     if code not in (0,) and not run.stops:
         run.stops.append(f"{script or 'phase_a.py' if phase == 'A' else 'phase_b.py'} ended with code {code}")
@@ -542,9 +560,9 @@ def _checks_b_finish(plate: str, out: str) -> list[str]:
     return stops
 
 
-def phase_a(batch: str, plate: str, *, account: str = "TC0607", test: bool = False, done: bool = False, manager: str = "",
+def phase_a(batch: str, plate: str, *, account: str = "TC0607", port: int | None = None, test: bool = False, done: bool = False, manager: str = "",
             adjuster: str = "", timeout: int = 7200, runner=_run) -> MacRun:
-    env = _env(batch=batch, account=account, test=test, done=done, plate=plate, manager=manager, adjuster=adjuster)
+    env = _env(batch=batch, account=account, test=test, done=done, plate=plate, manager=manager, adjuster=adjuster, port=port)
     code, out = runner([sys.executable, _script("batch", "phase_a.py"), batch, plate], env, timeout)
     run = parse("A", plate, code, out, batch, test=test)
     if not test and run.ok:
@@ -623,11 +641,11 @@ def old_select_parts_copies(home: str | None = None) -> list:
     return [f for f, m in marks.items() if os.path.exists(os.path.join(h, f)) and m not in _read(os.path.join(h, f))]
 
 
-def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: bool = False, manager: str = "", adjuster: str = "",
+def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: int | None = None, test: bool = False, manager: str = "", adjuster: str = "",
             timeout: int = 7200, runner=_run, guard=lambda: True) -> MacRun:
     """phase_b.py, then the planner (REVISE on the changed names, or the full plan when Phase A wrote none), then apply_plan.py.
     `planner(batch, plate, phase_b_output) -> (ok, note)` writes ~/mrm-bot/s2/final_plan_<PLATE>.json."""
-    env = _env(batch=batch, account=account, test=test, done=True, plate=plate, manager=manager, adjuster=adjuster)
+    env = _env(batch=batch, account=account, test=test, done=True, plate=plate, manager=manager, adjuster=adjuster, port=port)
     env["NAMES_DIR"] = os.path.join(batch, "db", "names")
     # never DONE_PRESSED_AT (egm-mac r18): "Try again" re-queues Phase B without a new 完成 time, so with it a person who checked a
     # PRICE STOP's price and pressed Try again would get the same stop back each time; unset = a later Phase B confirms the page price
@@ -732,6 +750,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
         t_apply = time.time() - 1
         code, out = runner([sys.executable, _script("step2", "apply_plan.py"), plate], env, timeout)
     applied = parse("B", plate, code, out, batch, test=test, script="finish.py" if done_branch else "apply_plan.py")
+    cut = applied.logged_out or applied.chrome_changed  # a logout or the account's Chrome going away (exit 76): put back, nothing to say
     clean = True
     if done_branch is False:
         try:
@@ -760,21 +779,21 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
     unl_mark = os.path.join(batch, f"plan_unloaded_{plate}.txt")
     if unloaded and names and _read(unl_mark) == names:
         unloaded = False
-    elif unloaded and names and code == 0 and not applied.logged_out:  # a crash or a logout does not use up the one retry
+    elif unloaded and names and code == 0 and not cut:  # a crash or a logout does not use up the one retry
         with open(unl_mark, "w", encoding="utf-8") as f:
             f.write(names)
     # any Select Parts STOP of apply_plan.py (tickall, the selstate read-back, gonext: a save not confirmed, a crash): apply_plan.py wrote nothing after it on this
     # plate and finish.py did not run on it, so the next 完成 applies the plan again (no done mark). Every "<PLATE> STOP:" line of
     # apply_plan.py is one of these except "CP not in catalogue" (review rounds 6-10, 2026-12-05)
     no_next = done_branch is False and bool(re.search(rf"^\s*{re.escape(plate)} STOP: (?!CP not in catalogue)", out or "", re.M))
-    if done_branch is False and code != 0 and not applied.logged_out:
+    if done_branch is False and code != 0 and not cut:
         say(f"apply_plan.py ended with code {code}: check the estimate; the next 完成 ticks the plan again (a part you unticked comes back)")
     nn_mark = os.path.join(batch, f"plan_notconfirmed_{plate}.txt")
     stop_m = re.search(rf"^\s*{re.escape(plate)} (STOP: .*)$", out or "", re.M)
     stop_line = stop_m.group(1)[:160] if stop_m else ""
     if not no_next and done_branch is False and os.path.exists(nn_mark):
         os.remove(nn_mark)   # "a second time" means the next run of these names, nothing in between (review round 12)
-    if no_next and code == 0 and not applied.logged_out and names and _read(nn_mark) == names:
+    if no_next and code == 0 and not cut and names and _read(nn_mark) == names:
         # review round 11: the same names were not confirmed twice -> a cause that repeats; never a loop of re-applies. Nothing on
         # the estimate was written after Select Parts, and the done mark means only the final checks run next: say all of it
         # the fix comes first and the cause last, so the 400-character cap of say() can only cut the cause (review round 14)
@@ -784,17 +803,17 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
         with open(done_mark, "w", encoding="utf-8") as f:
             f.write(names)
         os.remove(nn_mark)   # review round 21: a later forced re-apply (done mark deleted) starts again at "first time"
-    elif no_next and code == 0 and not applied.logged_out:
+    elif no_next and code == 0 and not cut:
         if names:
             with open(nn_mark, "w", encoding="utf-8") as f:
                 f.write(names)
         say("A save on Select Parts was not confirmed, so the estimate was not filled: press Try again without changing "
             "anything. Cause: " + stop_line)
-    elif done_branch is False and code == 0 and not applied.logged_out and not clean and unloaded:
+    elif done_branch is False and code == 0 and not cut and not clean and unloaded:
         # the Select Parts page never loaded: nothing was ticked that a person could have removed, so the next 完成 applies again
         say("the Select Parts page did not load, the parts were not ticked (manual rows and details were saved): press 完成 again "
             "without changing anything")
-    elif done_branch is False and code == 0 and not applied.logged_out and not clean:
+    elif done_branch is False and code == 0 and not cut and not clean:
         # never applied again by itself: a cause that repeats (a part code not on the page, a row Merimen stores in other words) would
         # tick back what a person removed and add the manual row once more on every press -> the next 完成 runs only the final checks
         say("Step 2 did not fully land in Merimen (ticks, manual rows, PDC, misc or paint): add what is missing by hand, "
@@ -804,7 +823,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
                 f.write(names)
     if done_branch is False and os.environ.get("FINISH", "1") != "1":
         applied.stops.append(f"{plate}: FINISH=0: the final auto-fix and checks did not run, check the estimate by hand")
-    if names and code == 0 and not applied.logged_out and clean and done_branch is False and not no_next:
+    if names and code == 0 and not cut and clean and done_branch is False and not no_next:
         # ran to its end and every apply step landed (a crash, a timeout, a logout or a step that came back empty applies again)
         with open(done_mark, "w", encoding="utf-8") as f:
             f.write(names)
@@ -814,6 +833,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", test: b
     run.lines += applied.lines
     run.stops += applied.stops
     run.logged_out = applied.logged_out
+    run.chrome_changed = run.chrome_changed or applied.chrome_changed
     return run
 
 

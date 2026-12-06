@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { STATIONS, STATION_LABEL, countStations, demoFlow, fmtIdle, lightOf, type FlowCase, type FlowData, type StationId, type WorkerNow } from "@/lib/admin/flow-place";
 import type { Anchor, FlowScene } from "./scene";
 import { AppleMark, CaseRow, DOT, GLOW, StationDetail, StepStrip, TEXT, WhoIcon } from "./explain";
@@ -25,7 +26,7 @@ function Meter({ name, value, pct }: { name: string; value: string | null; pct: 
     <div className="min-w-0">
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-[13px] font-medium text-mute">{name}</span>
-        <span className="num text-[17px] font-semibold text-fg">{value ?? "–"}</span>
+        <span className="num whitespace-nowrap text-[15px] font-semibold text-fg sm:text-[17px]">{value ?? "–"}</span>
       </div>
       <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-hair" role="img" aria-label={`${name}: ${value ?? "not reported"}`}>
         <div className={`h-full rounded-full transition-[width] duration-700 ${tone}`} style={{ width: `${Math.max(0, Math.min(100, pct ?? 0))}%` }} />
@@ -36,6 +37,7 @@ function Meter({ name, value, pct }: { name: string; value: string | null; pct: 
 
 function MacMini({ w, picked, onPick }: { w: WorkerNow; picked: boolean; onPick: () => void }) {
   const mem = w.memUsedGb !== null && w.memTotalGb ? (w.memUsedGb / w.memTotalGb) * 100 : null;
+  const disk = w.diskUsedGb !== null && w.diskTotalGb ? (w.diskUsedGb / w.diskTotalGb) * 100 : null;
   const slots = w.slots ?? 0, shownSlots = Math.min(Math.max(slots, w.busy), 24);
   const unknown = w.online && w.cpu === null && w.gpu === null && mem === null;
   return (
@@ -47,10 +49,11 @@ function MacMini({ w, picked, onPick }: { w: WorkerNow; picked: boolean; onPick:
         <span className="text-[13px] font-medium text-mute" title={w.id ? `Worker: ${w.id}` : undefined}>{[w.chip, w.cores ? `${w.cores} cores` : null, w.memTotalGb ? `${Math.round(w.memTotalGb)} GB` : null].filter(Boolean).join(" · ") || "the worker"}</span>
         <span className={`ml-auto text-[13px] font-semibold ${w.online ? TEXT.run : TEXT.stop}`}>{w.online ? "Online" : w.seenAgoSec === null ? "Never reported" : `Offline for ${fmtIdle(w.seenAgoSec / 60)}`}</span>
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-4 lg:grid-cols-4">
+      <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-4 lg:grid-cols-5">
         <Meter name="CPU" value={w.cpu === null ? null : `${Math.round(w.cpu)}%`} pct={w.cpu} />
         <Meter name="GPU" value={w.gpu === null ? null : `${Math.round(w.gpu)}%`} pct={w.gpu} />
         <Meter name="Memory" value={w.memUsedGb === null ? null : `${w.memUsedGb.toFixed(1)}${w.memTotalGb ? ` / ${Math.round(w.memTotalGb)}` : ""} GB`} pct={mem} />
+        <Meter name="Storage" value={w.diskUsedGb === null ? null : `${Math.round(w.diskUsedGb)}${w.diskTotalGb ? ` / ${Math.round(w.diskTotalGb)}` : ""} GB`} pct={disk} />
         <div className="min-w-0">
           <div className="flex items-baseline justify-between gap-2">
             <span className="text-[13px] font-medium text-mute">Cases at once</span>
@@ -102,9 +105,10 @@ export function FlowView({ initial, internal, demoFirst, still }: { initial: Flo
           for (const a of anchors) {
             const el = tags.current[a.id]; if (!el) continue;
             const w = el.offsetWidth, h = el.offsetHeight;
-            const x = Math.max(4, Math.min(W - w - 4, a.side ? a.x : a.left ? a.x - w + 22 : a.x - (a.id === "ready" && !a.side ? 22 : w / 2)));
-            let y = Math.max(4, a.side ? a.y - h / 2 : a.y - h);
-            if (a.side && !a.off) { y = Math.max(4, Math.min(y, floor - h - 4)); floor = y; }
+            const x = Math.max(4, Math.min(W - w - 4, a.below ? (a.side ? a.x - w / 2 : a.x) : a.side ? a.x : a.left ? a.x - w + 22 : a.x - (a.id === "ready" && !a.side ? 22 : w / 2)));
+            const H = canvas.current?.clientHeight ?? 0;
+            let y = a.below ? Math.max(4, Math.min(H - h - 4, a.y)) : Math.max(4, a.side ? a.y - h / 2 : a.y - h);
+            if (a.side && !a.below && !a.off) { y = Math.max(4, Math.min(y, floor - h - 4)); floor = y; }
             el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
             el.style.opacity = a.off ? "0" : "1"; el.style.visibility = a.off ? "hidden" : "visible"; // hidden: a tag out of the picture is not a Tab stop either
           }
@@ -126,7 +130,7 @@ export function FlowView({ initial, internal, demoFirst, still }: { initial: Flo
   const first = useRef(true); // the server already gave this page its first data
   const dataRef = useRef(data);
   useEffect(() => { dataRef.current = data; scene.current?.update(data.cases, data.doneToday); scene.current?.setWorker(data.worker); }, [data]);
-  useEffect(() => { pickedRef.current = picked; scene.current?.setFocus(picked); }, [picked]);
+  useEffect(() => { pickedRef.current = picked; scene.current?.setFocus(picked); if (picked) { setZoomed(false); setAway(false); } }, [picked]);
 
   // live: ask the server every few seconds; demo: the pretend shift moves on by itself
   useEffect(() => {
@@ -152,14 +156,27 @@ export function FlowView({ initial, internal, demoFirst, still }: { initial: Flo
   }, [demo, internal, still]);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
 
-  // drag sideways to look around
-  const drag = useRef<number | null>(null);
+  // drag moves the picture, the wheel and the buttons zoom it
+  const drag = useRef<{ x: number; y: number } | null>(null);
+  const [zoomed, setZoomed] = useState(false);
+  const [away, setAway] = useState(false); // zoomed OR dragged at full size: Reset is offered either way
+  const zoom = (f: number, px?: number, py?: number) => { const s = scene.current; if (!s) return; if (f === 0) s.resetView(); else s.zoomBy(f, px, py); setZoomed(s.zoom > 1.001); setAway(s.changed); };
+  // the wheel zooms the picture where the pointer is (a listener that may stop the page from scrolling under it)
+  useEffect(() => {
+    const el = canvas.current; if (!el || no3d) return;
+    const onWheel = (e: WheelEvent) => { e.preventDefault(); const r = el.getBoundingClientRect(); zoom(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX - r.left, e.clientY - r.top); };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [no3d]); // eslint-disable-line react-hooks/exhaustive-deps
   const ago = Math.max(0, Math.round((now - new Date(data.at).getTime()) / 1000));
   const head = demo ? { tone: "wait" as const, text: "Demo: pretend cases, not real ones" }
     : lost ? { tone: "stop" as const, text: `Not updating (last ${ago} s ago)` }
     : !data.worker.online ? { tone: "stop" as const, text: data.worker.seenAgoSec === null ? "The Mac mini has never reported" : `Mac mini offline for ${fmtIdle(data.worker.seenAgoSec / 60)}` }
     : { tone: "run" as const, text: "Live" };
 
+  // the state chip (Live / Demo / Not updating) sits beside the page title, which the page shell draws
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setSlot(document.getElementById("flow-status")), []);
   const order = { stop: 0, wait: 1, run: 2, done: 3 } as const;
   const shown: FlowCase[] = (picked ? data.cases.filter((c) => (picked === "worker" ? WORKER_RUNS.includes(c.station) && c.state !== "done" : c.station === picked)) : open.filter((c) => c.state !== "run")).slice().sort((a, b) => order[a.state] - order[b.state] || b.idleMin - a.idleMin);
   const tall = "h-[820px] sm:h-[520px] lg:h-[640px]";
@@ -167,9 +184,11 @@ export function FlowView({ initial, internal, demoFirst, still }: { initial: Flo
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
+        {slot ? createPortal(
         <span className={`flex items-center gap-2 rounded-full px-3 py-1.5 text-[13px] font-semibold ${head.tone === "run" ? "bg-gotint" : head.tone === "wait" ? "bg-ambertint" : "bg-[#fde8e6]"} ${TEXT[head.tone]}`} role="status">
           <span className={`h-2.5 w-2.5 rounded-full ${DOT[head.tone]} ${head.tone === "run" ? "animate-pulse" : ""}`} aria-hidden="true" />{head.text}
-        </span>
+        </span>,
+          slot) : null}
         <Pill tone="run" n={sum.run} label="moving" />
         <Pill tone="wait" n={sum.wait} label="waiting for user" />
         <Pill tone="stop" n={sum.stop} label="stuck" />
@@ -183,9 +202,18 @@ export function FlowView({ initial, internal, demoFirst, still }: { initial: Flo
       {data.openTotal > open.length ? <p className="rounded-xl bg-ambertint px-3 py-2 text-[13px] font-medium text-[#a15c00]" role="status">Showing the newest {open.length} of {data.openTotal} open cases. The older ones are not on the line.</p> : null}
       <div className={`relative overflow-hidden rounded-2xl border border-hair bg-gradient-to-b from-white to-[#eef1f5] ${no3d ? "" : tall}`}>
         {no3d ? null : (
-          <canvas ref={canvas} className="absolute inset-0 h-full w-full touch-pan-y cursor-grab active:cursor-grabbing" aria-hidden="true"
-            onPointerDown={(e) => { drag.current = e.clientX; }} onPointerUp={() => { drag.current = null; }} onPointerLeave={() => { drag.current = null; }}
-            onPointerMove={(e) => { if (drag.current !== null && e.buttons) { scene.current?.turn((drag.current - e.clientX) * 0.005); drag.current = e.clientX; } }} />
+          <canvas ref={canvas} className="absolute inset-0 h-full w-full cursor-grab active:cursor-grabbing" aria-hidden="true"
+            style={{ touchAction: zoomed ? "none" : "pan-y" }} // a finger scrolls the page until the picture is zoomed in; then it moves the picture
+            onPointerDown={(e) => { if (e.pointerType !== "mouse" && !zoomed) return; drag.current = { x: e.clientX, y: e.clientY }; e.currentTarget.setPointerCapture(e.pointerId); }}
+            onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}
+            onPointerMove={(e) => { const d = drag.current; if (!d) return; scene.current?.panBy(e.clientX - d.x, e.clientY - d.y); drag.current = { x: e.clientX, y: e.clientY }; setAway(scene.current?.changed ?? false); }} />
+        )}
+        {no3d ? null : (
+          <div className="absolute right-3 top-3 sm:bottom-3 sm:top-auto flex items-center gap-1 rounded-full bg-panel/90 p-1 shadow-sm" role="group" aria-label="Zoom">
+            {away ? <button type="button" onClick={() => zoom(0)} className="h-8 rounded-full px-3 text-[12px] font-semibold text-fg hover:bg-panel2">Reset</button> : null}
+            <button type="button" onClick={() => zoom(1 / 1.5)} disabled={!zoomed} aria-label="Zoom out" className="grid h-8 w-8 place-items-center rounded-full text-[18px] font-semibold leading-none text-fg hover:bg-panel2 disabled:text-hair2">−</button>
+            <button type="button" onClick={() => zoom(1.5)} aria-label="Zoom in" className="grid h-8 w-8 place-items-center rounded-full text-[18px] font-semibold leading-none text-fg hover:bg-panel2">+</button>
+          </div>
         )}
         <ol className={no3d ? "grid grid-cols-2 gap-2 p-3 sm:grid-cols-4 lg:grid-cols-7" : "contents"} aria-label="Stations of the line">
           {STATIONS.map((id, i) => {
@@ -198,7 +226,7 @@ export function FlowView({ initial, internal, demoFirst, still }: { initial: Flo
                   <span className="flex items-center gap-1.5 text-[12px] font-semibold leading-tight text-fg sm:text-[13px]">
                     {i + 1}. {STATION_LABEL[id].name}
                   </span>
-                  <span className={`flex items-center gap-1 text-[11px] font-medium leading-tight sm:text-[12px] ${TEXT[light]}`}><span className="flex items-center gap-1 text-mute"><WhoIcon who={STATION_INFO[id].who} size={11} />{WHO_SHORT[STATION_INFO[id].who]} ·</span>{line}</span>
+                  <span className={`flex items-center gap-1 text-[11px] font-medium leading-tight sm:text-[12px] ${TEXT[light]}`}><span className="flex items-center gap-1 text-mute"><WhoIcon who={STATION_INFO[id].who} size={11} />{STATION_INFO[id].who === "worker" || STATION_INFO[id].who === "ai" ? null : WHO_SHORT[STATION_INFO[id].who]} ·</span>{line}</span>
                 </button>
               </li>
             );
@@ -211,17 +239,9 @@ export function FlowView({ initial, internal, demoFirst, still }: { initial: Flo
               <AppleMark size={13} className="-mt-px" />Mac mini
             </span>
             <span className={`block text-[11px] font-medium leading-tight sm:text-[12px] ${data.worker.online ? "text-white/70" : "text-[#ff8f86]"}`}>
-              {data.worker.online ? "does steps 3, 5, 6 · online" : data.worker.seenAgoSec === null ? "never reported" : `offline for ${fmtIdle(data.worker.seenAgoSec / 60)}`}
+              {data.worker.online ? <><span className="hidden sm:inline">does steps 3, 5, 6 · </span>online</> : data.worker.seenAgoSec === null ? "never reported" : `offline for ${fmtIdle(data.worker.seenAgoSec / 60)}`}
             </span>
           </button>
-        )}
-        {no3d ? null : (
-          <p className="pointer-events-none absolute bottom-2.5 left-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-full bg-white/85 px-3 py-1 text-[12px] font-medium text-mute backdrop-blur">
-            <span className="flex items-center gap-1.5"><span className={`h-2 w-2 rounded-full ${DOT.run}`} />Moving</span>
-            <span className="flex items-center gap-1.5"><span className={`h-2 w-2 rounded-full ${DOT.wait}`} />Waiting for user</span>
-            <span className="flex items-center gap-1.5"><span className={`h-2 w-2 rounded-full ${DOT.stop}`} />Stuck</span>
-            <span>1 car = 1 case</span><span className="hidden sm:inline">Drag to turn · tap a step to zoom in</span>
-          </p>
         )}
       </div>
 
@@ -232,7 +252,7 @@ export function FlowView({ initial, internal, demoFirst, still }: { initial: Flo
         <section className="rounded-2xl border border-hair bg-panel">
           <h2 className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-hair px-4 py-3 text-[15px] font-semibold text-fg">
             <span>{picked === "worker" ? "Cases the Mac mini is working on" : "Cars that are not moving"} <span className="num ml-1 font-medium text-mute">{shown.length}</span></span>
-            <span className="text-[13px] font-medium text-mute">{picked === "worker" ? <button type="button" onClick={() => setPicked(null)} className="text-link hover:underline">Show all</button> : "Each line says why it stopped and who has to act"}</span>
+            <span className="text-[13px] font-medium text-mute">{picked === "worker" ? <button type="button" onClick={() => setPicked(null)} className="text-link hover:underline">Show all</button> : null}</span>
           </h2>
           <ul className="max-h-[420px] divide-y divide-hair overflow-y-auto">
             {shown.length ? shown.map((c) => <CaseRow key={c.id} c={c} jobs />) : <li className="px-4 py-6 text-center text-[14px] font-medium text-[#0b7a3b]">{picked === "worker" ? "No case with the Mac mini right now" : "Every car is moving. Nothing is stuck or waiting."}</li>}

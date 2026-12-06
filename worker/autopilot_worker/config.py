@@ -64,11 +64,17 @@ def _account_key(key: str) -> bool:
     return bool(key) and len(key) <= 40 and all(c.isalnum() or c in "-_" for c in key)
 
 
-def account_for(org_id: str, accounts: dict[str, int], org_map: dict[str, str]) -> str | None:
-    """One Chrome profile per Merimen login. Several profiles and no mapping: do not guess."""
+def account_for(org_id: str, accounts: dict[str, int], org_map: dict[str, str], *, single_fallback: bool | None = None) -> str | None:
+    """One Chrome profile per Merimen login. Several profiles and no mapping: do not guess. single_fallback (default: on unless
+    WORKER_CHROME_AUTO=on, plan #254): with one profile and no mapping every org uses it. In auto mode an unmapped org gets its
+    own Chrome instead, never the single static one."""
     if org_id in org_map:
         return org_map[org_id] if org_map[org_id] in accounts else None
-    if len(accounts) == 1:
+    if single_fallback is None:
+        import os
+
+        single_fallback = (os.environ.get("WORKER_CHROME_AUTO") or "").strip().lower() != "on"
+    if single_fallback and len(accounts) == 1:
         return next(iter(accounts))
     return None
 
