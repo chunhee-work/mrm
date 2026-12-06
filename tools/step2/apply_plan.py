@@ -148,7 +148,8 @@ def tick_readback(p,c,e,o,P=None,C=None):
             nostop(p,"STOP: Select Parts Save did not keep the ticks (nothing ticked after Save, before any re-tick)"); return False
     # only a part or misc box is ticked again: labour Merimen took off comes off again (tick_check), and a second tickall on an
     # N/R label could swap which column stays ticked; every extra Save is one more Thatcham round
-    if st and any(m.startswith(('CP ','CM ')) for m in st.get('miss') or []):
+    # review round 17: only on a loaded Select Parts (buttons and part boxes); else the STOP below, with no extra Save
+    if st and s1.get('btns') and st.get('n')!=0 and any(m.startswith(('CP ','CM ')) for m in st.get('miss') or []):
         print(p,'not ticked after save 1:',json.dumps(st['miss']),flush=True)
         # the retry file holds only the missing parts / misc: labour is never clicked a second time (N/R column swap)
         mv=lambda k:[m[len(k)+1:] for m in st['miss'] if m.startswith(k+' ')]

@@ -283,3 +283,16 @@ Fixed (rev 23):
 - Not fixed (recorded): unloaded + money stop falls to "did not fully land" (near unreachable).
 
 Local runs: worker suite 1309 passed / 82 skipped; browser files with Chromium + FAKE_MERIMEN_SLOW 50 passed; case-stop passes.
+
+## Round 17 (rev 23): CLEAN (first of two)
+Reviewers: design critic, implementation readiness, codebase details. All ran; no Blocker, no Major.
+
+Nits fixed (rev 24):
+- The re-tick runs only on a loaded Select Parts (buttons and a part box), so a page with no part box is a STOP with no extra
+  Save (apply_plan and applyall); test `test_no_retick_save_on_a_page_with_no_part_box`.
+- Gate run 2 quotes the exact `AUTO MANUAL ROWS (of the earlier run, kept, not ticked again)` text.
+- Constraints and CLAUDE.md: "same instant" is per Merimen account.
+- DECISIONS: CP not in catalogue is re-planned once by itself.
+- `plan_cpcat_<P>` is never cleared (stated); Item 6 tests name their files; bullet order.
+- Not fixed (recorded): the landing count reads only the first tickall line (a re-tick that ticks the rest still reads as not
+  landed; tickall waits for the page, so near unreachable).

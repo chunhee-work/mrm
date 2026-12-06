@@ -352,3 +352,10 @@ def test_a_lost_first_save_stops_before_any_retick(tmp_path):
                                                  "miss": ["CP 10@2", "N Bumper Front"], "gone": [], "n": 1}])
     assert f("X1", "1", "2", "X1 tick ['ticked 1|1|0|0']", {"CP": ["10@2"]}, {}) is False
     assert calls == [] and stops and "before any re-tick" in stops[0]
+
+
+def test_no_retick_save_on_a_page_with_no_part_box(tmp_path):
+    # review round 17: buttons but n = 0 is not the case's Select Parts: STOP with no extra Save (no apply2 tickall)
+    f, calls, stops = _tick_readback(tmp_path, [{"sel": {**SEL_OK, "CM": []}, "miss": ["CM 2"], "gone": ["CP 10@2"], "n": 0}])
+    assert f("X1", "1", "2", "X1 tick ['ticked 0|1|0|1']", {"CP": ["10@2"], "CM": ["2"]}, {}) is False
+    assert calls == [] and stops and "no part boxes" in stops[0]

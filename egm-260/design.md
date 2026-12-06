@@ -1,4 +1,4 @@
-# Port the Mac live-test fixes into the website worker (PR 260, rev 23, 2026-12-06)
+# Port the Mac live-test fixes into the website worker (PR 260, rev 24, 2026-12-06)
 
 Revisions:
 - rev 2 took in `egm-260/zoom_out_report.md`;
@@ -24,7 +24,8 @@ Revisions:
 - rev 20 took in review-loop round 13;
 - rev 21 took in review-loop round 14;
 - rev 22 took in review-loop round 15;
-- rev 23 took in review-loop round 16.
+- rev 23 took in review-loop round 16;
+- rev 24 took in review-loop round 17 (clean; Nits only).
 
 ## Goals & Non-Goals
 ### Goal
@@ -75,7 +76,7 @@ Also out of scope:
 
   Each stop is shown in the UI with a reason and a fix.
 - The playbook is the law for every Merimen step.
-- Never start two Merimen scripts in the same instant.
+- Never start two Merimen scripts of the same Merimen account in the same instant (owner 2026-12-06, §1).
 - Never use `dsp_docmanage` / `act_docinfo` / `dsp_getfile` URLs, never press Logout, and never close the automation Chrome.
 - "No rewritten workflow next to the Mac scripts" (2026-11-29).
   - Item 7 is the owner's own Mac script, with the changes listed in §7, behind a switch that is off.
@@ -256,7 +257,7 @@ finish.py runs it after the hinge rule.
 - `n`: the number of CP boxes on the page.
 
 apply_plan's `tick_readback` runs after tickall's own STOP / "at" check, in this order:
-1. **Re-tick.** If `miss` has a CP or CM entry, tickall runs once more on a retry file (`s2/apply2_<P>.json`) that holds only the
+1. **Re-tick.** If the read-back shows Save / Next and at least one part box (`n` not 0, rev 24) and `miss` has a CP or CM entry, tickall runs once more on a retry file (`s2/apply2_<P>.json`) that holds only the
    missing CP / CM entries, so no labour box is clicked a second time. A STOP from that run, or no `at` line, is a STOP.
    `_selcheck` itself tries twice, 2 s apart. A read-back with Save / Next but no part box at all (`n` = 0) while the plan has
    CPs is not the case's Select Parts: `STOP: Select Parts did not load (no part boxes on the page after Save)`, as applyall
@@ -533,7 +534,8 @@ The owner: "Never stop at a step, all automated, try for 1 time only, if can't t
      run plans again; the head start's snapshot (`headstart_snap_<P>.json`) is removed too, or `mac_headstart.plan` would hand
      back the same plan, so the next run makes a full plan (`mac_plan.plan`, rev 23). The first time for these names that run is
      automatic (`again`, mark `plan_cpcat_<P>`; the requeue event names this cause, `MacRun.again_why`), the second time it stays
-     a stop whose Try again plans once more (rev 22).
+     a stop whose Try again plans once more (rev 22). `plan_cpcat_<P>` is never cleared, not even by a later clean run: the
+     automatic re-plan happens once per set of names (rev 24).
      apply_plan does not take the plate out of the next steps for it (no `nostop`), so finish.py still runs on that case (the
      plan's and Thatcham's deletes, prices, comments): older behaviour, kept;
    - a crash (a `crashed:` line): put back by `mac_phase._cut_off` up to 3 tries, then a stop; a killed run (worker restart) the
@@ -769,7 +771,7 @@ owner's rules repo; confirm it there).
    - **Clean means:**
      - no STOP line except run 7's, and run 4's `PRICE STOP` for the auto row;
      - runs 1 and 3-6 print `AUTO MANUAL ROWS` with `Gate Test Bracket`, and the row is on the estimate after each; run 2 (not
-       reset, automan kept) prints `AUTO MANUAL ROWS of the earlier run kept (not ticked again)` and adds the row no second time;
+       reset, automan kept) prints `AUTO MANUAL ROWS (of the earlier run, kept, not ticked again)` and adds the row no second time;
      - runs 1, 2 and 4 print `applyall done`;
      - runs 5 and 6 print the fallback line and then land clean on the old chain; run 5 ends with no doubled row and no row
        brought back that a delete removed;
@@ -979,13 +981,20 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
     `test_old_select_parts_copies` (a missing selcheck.mjs);
   - `worker/tests/test_mrm_old_copies.py` (modify): `test_mrm_names_old_copies` (`_old` drops `APPLYALL` from the environment);
   - `worker/tests/test_thatcham_delete.py`: `test_thatcham_labour_to_untick`.
-- Round 12 (rev 19):
+- Round 12 (rev 19) and later rounds (each bullet names its rev):
   - `tick_check.manual_rows(items, cat, plan, copies=None)`: a part whose name the plan itself has as a manual row (not an auto
     row, `P['_auto']['manual']`) goes to `copies`; `auto_manual` prints the copy line of §6 step 5 and leaves those parts out of
     `items`;
   - `apply_plan.untick_on()` (`UNTICK_THATCHAM`, between `_tickall` and `auto_manual` so the test helper's cut holds it); a STOP of the untick run is a STOP (rev 20, §6 step 6); `manual_rows` counts as a copy only a name of the plan's own manual
     rows from before the call, so two parts of one name are not a copy (rev 20); `P['_hash']` takes the names sorted (mac_run's
     names hash is order-free too);
+  - `one()` sets `P['_file']` (the plan bytes' hash) and `P['_hash']` (plan bytes plus `side_guard.names_for`, so a revise for
+    new names never brings back the earlier auto rows); `automan_<P>.json` gets `file` too, and `side_guard.cp_labels` reads its
+    manual rows only when `file` matches the current `final_plan_<P>.json` bytes;
+  - tests in `worker/tests/test_tick_check.py`: `test_a_part_whose_manual_copy_is_planned_is_a_note_not_a_silent_drop`,
+    `test_a_copy_part_is_printed_and_not_kept_as_an_auto_row_item`,
+    `test_untick_thatcham_off_saves_nothing`,
+    `test_cp_labels_ignore_an_automan_file_of_another_plan`;
   - rev 21: with `UNTICK_THATCHAM` off, the old chain's `tick_readback` and `applyall()` (after the sel stage) print
     `THATCHAM LABOUR STILL TICKED (untick off)`; an empty `UNTICKED` list is not printed; mac_run's unloaded branch is not
     taken with a money stop; test `test_untick_thatcham_off_still_notes_the_labour_left`;
@@ -993,22 +1002,19 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
     dropped; applyall.mjs adds those to `cpStill`; `tick_check._playbook_name` (Quarter Liner); `sel_lines` prints no empty
     UNTICKED list; mac_run: `AUTO MANUAL ROWS (` is a note (`_NOTE`, `_APPLY_NOTE`), notes are de-duplicated, an unloaded run with
     a money stop writes no unloaded mark, and `CP not in catalogue` drops `plan_made_<P>` and runs once more by itself the first
-    time (`plan_cpcat_<P>`); tests `test_buttons_but_no_part_box_is_a_select_parts_stop`,
-    `test_a_part_the_untick_save_dropped_becomes_a_manual_row`, `test_an_auto_row_follows_the_playbook_quarter_liner_name`,
-    `test_a_cp_not_in_the_catalogue_plans_again_once_by_itself`, `test_auto_manual_rows_are_a_note_on_the_ready_event`;
+    time (`plan_cpcat_<P>`); tests in `worker/tests/test_tick_check.py`: `test_buttons_but_no_part_box_is_a_select_parts_stop`,
+    `test_a_part_the_untick_save_dropped_becomes_a_manual_row`, `test_an_auto_row_follows_the_playbook_quarter_liner_name`;
+    tests in `worker/tests/test_mac_run.py`: `test_a_cp_not_in_the_catalogue_plans_again_once_by_itself`,
+    `test_auto_manual_rows_are_a_note_on_the_ready_event`;
   - rev 23: the lost-Save rule on the first read-back before any re-tick (`tick_readback`; applyall.mjs throws `selfail`);
     prev_auto's line is `AUTO MANUAL ROWS (of the earlier run, ...)` (a note); the CP-not-in-catalogue branch also removes
     `headstart_snap_<P>.json`; `MacRun.again_why` and the requeue event's cause; `KEEP_AFTER_DONE` keeps `plan_notconfirmed` /
-    `plan_cpcat`; `manual_rows` looks qty / cmt up by the catalogue name before the rename; tests
-    `test_a_lost_first_save_stops_before_any_retick`, `test_the_requeue_event_names_the_cause`,
-    `test_the_earlier_runs_auto_rows_are_a_note_too`;
-  - `one()` sets `P['_file']` (the plan bytes' hash) and `P['_hash']` (plan bytes plus `side_guard.names_for`, so a revise for
-    new names never brings back the earlier auto rows); `automan_<P>.json` gets `file` too, and `side_guard.cp_labels` reads its
-    manual rows only when `file` matches the current `final_plan_<P>.json` bytes;
-  - tests in `worker/tests/test_tick_check.py`: `test_a_part_whose_manual_copy_is_planned_is_a_note_not_a_silent_drop`,
-    `test_a_copy_part_is_printed_and_not_kept_as_an_auto_row_item`,
-    `test_untick_thatcham_off_saves_nothing`,
-    `test_cp_labels_ignore_an_automan_file_of_another_plan`.
+    `plan_cpcat`; `manual_rows` looks qty / cmt up by the catalogue name before the rename; test in
+    `worker/tests/test_tick_check.py`: `test_a_lost_first_save_stops_before_any_retick`; tests in `worker/tests/test_mac_run.py`:
+    `test_the_requeue_event_names_the_cause`, `test_the_earlier_runs_auto_rows_are_a_note_too`;
+  - rev 24: the re-tick runs only on a loaded Select Parts (`btns` and `n` not 0 in `tick_readback`, `st.n` in applyall.mjs), so a
+    page with no part box is a STOP with no extra Save; test in `worker/tests/test_tick_check.py`:
+    `test_no_retick_save_on_a_page_with_no_part_box`;
 
 **Item 7. applyall.**
 - Create `tools/mrm-bot/applyall.mjs`. It is based on the owner's `from-mac/applyall.mjs` (handoff zip), with the §7 changes.

@@ -130,8 +130,8 @@ Cloudflare Turnstile checks **sign-up, log-in and forgot-password** for bots (ow
   unticked (one more Select Parts Save); a delete still on the page is tried once more. Owner 2026-12-06 14:40 MYT ("never stop at a step,
   all automated, try for 1 time only, if can't then just pass"): a Select Parts save not confirmed puts the job back once by
   itself, a second time is passed (finish.py runs, a note); "did not fully land", NOT DELETED and the final check lines are
-  notes on the "ready to submit" event, not stops. PRICE / HINGE STOP stay stops (money), as do a plan CP
-  not in the catalogue, a crash after 3 put-backs, and the photo-work stops outside Step 2; each with its reason in the UI.
+  notes on the "ready to submit" event, not stops. PRICE / HINGE STOP stay stops (money); a plan CP not in the catalogue is
+  planned again once by itself (full plan), the second time for the same names it is a stop; so are a crash after 3 put-backs, and the photo-work stops outside Step 2; each with its reason in the UI.
 - **`APPLYALL` (applyall.mjs, the owner's one-tab Mac script) is in the repo and off by default.** Whether it replaces the old
   chain is the owner's call after a clean gate run on 22322366 (design "Rollout"). Until then the worker runs only the old chain.
 - **finish.py writes `state/rows_<P>_now.json` after its last change; checkall.py reads that file (`ROWS_STATE=1`) on every

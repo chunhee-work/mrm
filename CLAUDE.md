@@ -50,6 +50,6 @@ After editing `playbook/` (or names.json, photo-rules, labour rules, model_choic
 ## Never
 - Type, print or commit a password, key, token or `session_base.txt`. The worker logs in from the encrypted login the user saved on `/connection`; you never handle the login.
 - Build Merimen URLs for `dsp_docmanage`, `act_docinfo` or `dsp_getfile`. Never click Logout.
-- Close the automation Chrome (port 9322). Never start Merimen scripts in the same instant (0.5 s apart, through `tools/batch/mrm.py`).
+- Close the automation Chrome (port 9322). Never start Merimen scripts of the same Merimen account in the same instant (0.5 s apart, through `tools/batch/mrm.py`).
 - Pipe a script that saves into `| head`.
 - Touch "Pending for Approval" cases. Send WhatsApp messages. Put personal data in git or test fixtures.
