@@ -8,6 +8,7 @@ front hit: playbook 07 front R list on both sides), R&R jobs (one headlamp repla
 and the bumper / bonnet / boot pairs (sensors, brackets, hinges, struts: playbook 07 companions).
 Never kept without their own photo: Door Front / Door Rear lines (a photo of THAT door, that side) and Front / Centre Pillar lines
 (a photo of a door, pillar or runningboard on that side)."""
+import hashlib
 import json
 import os
 import re
@@ -152,3 +153,134 @@ def sensor_pairs(P, cat):
             done.append(one[0])
     return done
 
+
+def cp_labels(home, plate):
+    """Labels of the CP values the case was ticked with: s2/apply_<P>.json (apply_plan's own list: suffix fixes, pair rule,
+    guard() removals applied), else s2/final_plan_<P>.json; labels from s2/cat_<P>.json. For thatcham_extra's keep."""
+    cp = None
+    for f in (f"{home}/s2/apply_{plate}.json", f"{home}/s2/final_plan_{plate}.json"):
+        try:
+            cp = set(json.load(open(f)).get("CP") or [])
+            break
+        except (OSError, ValueError, AttributeError):
+            continue
+    try:
+        cat = json.load(open(f"{home}/s2/cat_{plate}.json"))
+        lab = [label(l) for v, l, *_ in cat.get("cat", []) if v in (cp or set())]
+    except (OSError, ValueError):
+        lab = []
+    try:   # the plan's own manual rows (a manual "Windscreen Front" is planned too)
+        lab += [m[1] for m in json.load(open(f"{home}/s2/final_plan_{plate}.json")).get("manual") or [] if len(m) > 1]
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
+    try:   # review round 11: a planned part the worker turned into a manual row (apply_plan auto_manual / prev_auto) is planned too
+        am = json.load(open(f"{home}/s2/automan_{plate}.json"))
+        # review round 12: only the file of THIS plan (its bytes' hash, as apply_plan.one() wrote it): an old file of an earlier
+        # plan of the plate would keep a Thatcham row from the delete with no word
+        with open(f"{home}/s2/final_plan_{plate}.json", "rb") as f:
+            now = hashlib.sha1(f.read()).hexdigest()[:16]
+        if am.get("file") == now:
+            lab += [m[1] for m in am.get("manual") or [] if len(m) > 1]
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
+    return lab
+
+
+def thatcham_extra(rows, names, keep=()):
+    """Part rows Thatcham adds by itself that no photo asks for (playbook 07 "Thatcham"): Door Front/Rear LH/RH (from Quarter Panel
+    Outer) and Windscreen Front (from N Front Pillar Outer, DCD4004 / WYP5152). rows = rows.mjs rows; names = names_for() (photo
+    names + Space extras). keep = labels of the plan's own CP (cat_<P>.json): a row the plan ticked is never deleted here.
+    No names, or only view photos -> nothing (never delete blind; the same as guard())."""
+    if not names or not photos_of(names):
+        return []
+    kept = {re.sub(r"\s*\[.*$", "", str(k)).strip().lower() for k in keep}
+    out = []
+    for x in rows:
+        nm = re.sub(r"\s*\[.*$", "", str(x[0])).strip()
+        if nm.lower() in kept:
+            continue
+        m = re.match(r"Door (Front|Rear) (LH|RH)$", nm)
+        # the same door-photo test as guard() / why_not: a photo of that door position on that side keeps the row
+        # ("Door Front Hinge LH", "Front Door LH" ...), so a door the plan kept on purpose is never deleted here
+        if m and not any(door_pos(str(n)) == m.group(1).lower() and side(str(n)) in (m.group(2), None)
+                         for n in names if not VIEW.search(str(n))):
+            out.append(nm)
+        if re.match(r"Windscreen Front$|Front Windscreen$|Windscreen$", nm) and not any(
+                re.search(r"windscreen", str(n), re.I) and not re.search(r"rear|washer|wiper", str(n), re.I) for n in names):
+            out.append(nm)
+    return out
+
+
+THATCHAM_ROWS = ("Door Front LH", "Door Front RH", "Door Rear LH", "Door Rear RH", "Windscreen Front")
+
+
+def thatcham_labour(names, plan_n=(), keep=()):
+    """Owner 2026-12-06 ("all automated"): the N labour Thatcham ticks for a door / windscreen no photo asks for is unticked by the
+    worker, not by a person. -> the names (THATCHAM_ROWS) whose N labour must not stay ticked: the same photo test as
+    thatcham_extra; a label the plan's own N or CP has is never one of them. No names / only view photos -> nothing."""
+    own = {re.sub(r"\s*\[.*$", "", str(k)).strip().lower() for k in list(plan_n) + list(keep)}
+    return [n for n in thatcham_extra([[n] for n in THATCHAM_ROWS], names, keep) if n.lower() not in own]
+
+
+def labour_to_untick(ticked_cl, names, plan_n=(), keep=()):
+    """The ticked N labels (Select Parts CL) whose name without its [bracket] is a thatcham_labour name and not a plan N."""
+    bad = {n.lower() for n in thatcham_labour(names, plan_n, keep)}
+    pn = {str(n) for n in plan_n}
+    return [l for l in ticked_cl or [] if l not in pn and re.sub(r"\s*\[.*$", "", str(l)).strip().lower() in bad]
+
+
+def not_deleted(gone, rows, before=None):
+    """The wanted deletes still on the page after delrow.mjs, matched the way delrow matches: a wanted name with an exact row
+    (field 0, or field 4 = the full name) in `before` (the rows delrow saw) is checked by exact name only; otherwise by the row
+    name without its [bracket]. before=None -> the rows after the delete decide."""
+    # field 0 is cut at 45 characters by rows.mjs; field 4 (when there) is the full name
+    names = lambda x: {str(x[0]), str(x[4]) if len(x) > 4 and x[4] else str(x[0])}
+    key = lambda n: re.sub(r"\s*\[.*$", "", n).strip()
+    ref = rows if before is None else before
+    exact = {g for g in gone if any(n == g for x in ref for n in names(x))}
+    return [g for g in gone if any((n == g) if g in exact else (key(n) == g) for x in rows for n in names(x))]
+
+
+# ---- the rows file state/rows_<P>_now.json (PR 260, item 3b): one rows read shared by finish.py, checkall.py and the full check ----
+def parse_rows(fetch, tries=3, sleep=None):
+    """rows.mjs output -> rows: cut at the first "[" (it sometimes prints noise first), `tries` reads; [] when none parsed."""
+    import time
+    for _ in range(tries):
+        o = (fetch() or "").strip()
+        try:
+            if "[" in o:
+                r = json.loads(o[o.index("["):])
+                if isinstance(r, list):
+                    return r
+        except ValueError:
+            pass
+        (sleep or time.sleep)(5)
+    return []
+
+
+def load_rows(path):
+    """The rows file, or None when it is missing, empty or unreadable: never "no rows"."""
+    try:
+        r = json.load(open(path))
+    except (OSError, ValueError):
+        return None
+    return r if isinstance(r, list) and r else None
+
+
+def save_rows(path, rows):
+    """Write the rows; a failed read (no rows) is never written: the file is removed, so the next reader reads the page."""
+    if rows:
+        with open(path, "w") as f:
+            f.write(json.dumps(rows))
+    elif os.path.exists(path):
+        os.remove(path)
+
+
+def delete_left(gone, after, before):
+    """The NOT DELETED list after delrow.mjs: wanted deletes still on the page (not_deleted); every wanted delete plus a note when
+    the rows could not be read after the delete. The note avoids "could not be read" (web case-stop reads that as our side)."""
+    if not gone:
+        return []
+    if not after:
+        return list(gone) + ["(rows unreadable after the delete)"]
+    return not_deleted(gone, after, before or None)

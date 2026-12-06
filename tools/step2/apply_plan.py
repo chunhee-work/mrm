@@ -1,12 +1,13 @@
 """apply ~/mrm-bot/s2/final_plan_<P>.json in Merimen: tick -> misc -> snapshot -> details -> manual -> estfill -> qty/cmt -> fillempty"""
-import json,subprocess,sys,os
+import json,subprocess,sys,os,time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'batch'))
-from mrm import safe, wait_login, close_tabs_if_alone, old_select_parts_copies, OLD_COPIES_FIX
+from mrm import run as mrm_run, safe, wait_login, close_tabs_if_alone, old_select_parts_copies, OLD_COPIES_FIX
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import side_guard
 import manual_prices
 import hinge_cmt
 import labour_table
+import tick_check
 B=os.environ.get("BATCH_DIR", os.path.dirname(os.path.abspath(__file__))); H=os.path.expanduser('~/mrm-bot')
 ids={l.split()[0]:l.split()[1:] for l in open(B+'/ids.txt') if l.strip()}
 # write every case of this batch into extmap ONCE, merged with the file (batch 7: two apply runs each wrote their own copy
@@ -36,8 +37,8 @@ def nostop(p,line):
     if os.environ.get('MRM_WORKER')!='1':
         print(f"  {p} -> fix: run apply_plan.py again for {p} (nothing after Select Parts was written, finish.py was skipped); if it stops "
               f"again, tick Select Parts and press Save, each Apply & Submit and Next by hand, then fill the estimate by hand (playbook 07, 08), then run finish.py for {p}",flush=True)
-def run(*a,log=None):
-    o=safe(*a)   # waits for the user's relogin and retries if Merimen logged out
+def run(*a,log=None,env=None):
+    o=safe(*a,env=env)   # waits for the user's relogin and retries if Merimen logged out
     if log: open(log,'w').write(o)
     return o
 import re
@@ -60,15 +61,241 @@ def pair_rule(p,P):
                     if x: P['CP'].append(cat[x]); got.add(x); print(p,'pair rule: added',x)
 def _rows(c,e):
     """rows.mjs, parsed (its output is not always plain JSON: finish.py rows()); [] when it gives nothing after 3 tries."""
-    for _ in range(3):
-        o=(run('rows.mjs',c,e,'session_base.txt') or '').strip()
-        try: return json.loads(o[o.index('['):])
-        except ValueError: __import__('time').sleep(3)
-    print('rows.mjs gave no rows for',c,flush=True); return []
+    R=side_guard.parse_rows(lambda: run('rows.mjs',c,e,'session_base.txt'))
+    if not R: print('rows.mjs gave no rows for',c,flush=True)
+    return R
 NO_NEXT=set()   # plates whose Next ("Save & Edit Estimates") did not go through: finish.py must not write on them either
+def _selcheck(c,e,p):
+    """selcheck.mjs: what is ticked now + planned items on the page that are not ticked (read-only). None when unreadable."""
+    for _ in range(2):
+        o=run('selcheck.mjs',c,e,'session_base.txt',f'{H}/s2/apply_{p}.json')
+        for l in reversed(o.splitlines()):
+            if l.startswith('{'):
+                try: return json.loads(l)
+                except ValueError: break
+        __import__('time').sleep(2)
+    return None
+def _tickall(p,c,e,T,name):
+    """One tickall.mjs run on a retry / untick file: its STOP line, or a STOP when it printed no "at" line (Save not confirmed)."""
+    json.dump(T,open(f'{H}/s2/{name}_{p}.json','w'))
+    o=run('tickall.mjs',c,e,'session_base.txt',f'{H}/s2/{name}_{p}.json',log=f'{H}/s2/{name}_{p}.log')
+    ts=[l.strip() for l in o.splitlines() if l.strip().startswith('STOP')]
+    if not ts and not any(l.startswith('at ') for l in o.splitlines()): ts=['STOP: tickall.mjs gave no result (Save not confirmed)']
+    return o,(ts[0] if ts else None)
+def untick_on(env=None):
+    """UNTICK_THATCHAM (default on, owner 2026-12-06 "all automated"): untick Thatcham's N labour for a door / windscreen no photo
+    asks for. Playbook 07 says an untick on dsp_selection may not stick (Apply & Submit adds it back): the gate run decides; off =
+    no untick Save at all, the labour stays and the `STILL TICKED (untick off)` note tells the person (review rounds 12, 14)."""
+    return (env if env is not None else os.environ).get('UNTICK_THATCHAM','1').strip().lower() not in ('0','off','no')
+def auto_manual(p,P,C,cp,gone):
+    """Owner 2026-12-06 ("all automated"): the planned parts (CP) not kept on / not on Select Parts become manual estimate rows
+    (tick_check.manual_rows), added to P['manual'] before the details page. Both paths call it (tick_readback, applyall between its
+    stages); P['_auto'] keeps the rows of an earlier call (applyall's sel stage before the old chain's fallback), so automan_<P>.json,
+    which mac_run's landing check reads, always lists every auto row of this run. A part with no catalogue name is printed, never
+    dropped silently. MANUAL_PRICES off (rollback only): an auto row has no price from anywhere -> a PRICE STOP line per row."""
+    auto=P.setdefault('_auto',{'items':[],'manual':[],'gone':[]})
+    cp=[i for i in cp if i not in auto['items']]   # review round 23: a part that is an auto row already is no second row / note
+    copies,dups=[],[]
+    rows,skipped=tick_check.manual_rows(cp,C or {},P,copies,dups)
+    P.setdefault('manual',[]).extend(rows)
+    # 'items' = the parts that ARE manual rows now (a new row, or already a manual row of the plan); a skipped part (no name) is not
+    # one, so a re-apply ticks it again (prev_auto) and it is reported again (review round 11)
+    auto['items']+=[i for i in cp if i not in auto['items'] and i not in skipped and i not in copies and i not in dups]; auto['manual']+=rows; auto['gone']+=[g for g in gone if g not in auto['gone']]
+    if skipped: print(p,'AUTO MANUAL ROW NOT ADDED (no name in the catalogue file, left out):',json.dumps(skipped),flush=True)
+    # review round 12 (playbook 07 "Same catalogue item needed twice"): the plan's manual copy is on the estimate, the catalogue row
+    # is not: one of the two planned rows is missing -> a note, never silent
+    if copies: print(p,'AUTO MANUAL ROW NOT ADDED (the plan already has a manual copy row of this name; the catalogue row did not stay ticked, so only one of the two rows is on the estimate):',json.dumps(copies),flush=True)
+    # review rounds 22-23: two parts of one name are never one silent row: the second is a note (the person adds or checks it)
+    if dups: print(p,'AUTO MANUAL ROW NOT ADDED (same name as another auto row of this case; the row is on the estimate once, check the qty / add the second part):',json.dumps(dups),flush=True)
+    made=[i for i in cp if i not in skipped and i not in copies and i not in dups]   # review round 24: only the parts that became rows
+    if rows: print(p,'AUTO MANUAL ROWS (not kept on / not on Select Parts):',json.dumps(made),'->',json.dumps([m[1] for m in rows]),flush=True)
+    if rows and not manual_prices.on():
+        for r in rows: print(f"PRICE STOP {p} {r[1]}: an auto manual row has no price (MANUAL_PRICES off). Check and type its price in Merimen, then press 完成 again",flush=True)
+    if rows and P.get('_priced'): P['_priced']=False   # rows made after applyall's det stage failed: the old chain prices again
+    # review round 10: also with only gone CPs (no row: already a manual row of the plan, or no name), so mac_run's landing check
+    # takes them out of the box count; 'plan' ties the file to this plan for a re-apply (one(): prev_auto)
+    if auto['manual'] or auto['gone']: json.dump({**{k:auto[k] for k in ('items','manual','gone')},'plan':P.get('_hash',''),'file':P.get('_file','')},open(f'{H}/s2/automan_{p}.json','w'))
+    else:
+        try: os.remove(f'{H}/s2/automan_{p}.json')
+        except OSError: pass
+def prev_auto(p,P):
+    """Review round 10: a re-apply of the SAME plan (Try again put back by itself, or a fallback) must not tick again a part an
+    earlier run already turned into a manual row: Merimen may keep the tick this time and the part is then billed twice (catalogue
+    row + manual row). The earlier automan_<P>.json of this plan (same 'plan' hash) -> those parts come out of the ticks, their
+    manual rows stay in the plan (addparts skips rows already on the estimate), and P['_auto'] carries them on."""
+    try: am=json.load(open(f'{H}/s2/automan_{p}.json'))
+    except (OSError,ValueError): return
+    if not P.get('_hash') or am.get('plan')!=P['_hash']: return
+    items={i[3:] for i in am.get('items') or [] if str(i).startswith('CP ')}
+    if not items: return
+    P['CP']=[v for v in P.get('CP') or [] if v not in items]
+    have={str(m[1]).lower() for m in P.get('manual') or [] if len(m)>1}
+    P.setdefault('manual',[]).extend([m for m in am.get('manual') or [] if len(m)>1 and str(m[1]).lower() not in have])
+    P['_auto']={'items':list(am.get('items') or []),'manual':list(am.get('manual') or []),'gone':list(am.get('gone') or [])}
+    # review round 16: a note like auto_manual's line (`AUTO MANUAL ROWS (`), so the re-run's ready event still lists them
+    print(p,'AUTO MANUAL ROWS (of the earlier run, kept, not ticked again):',json.dumps(sorted(items)),'->',json.dumps([m[1] for m in am.get('manual') or [] if len(m)>1]),flush=True)
+def tick_readback(p,c,e,o,P=None,C=None):
+    """After tickall (2026-12-06 Mac live test): read Select Parts back, tick once more what did not stick, read again.
+    Owner 2026-12-06 ("all automated", no hand step in Merimen): a part that still does not stick, or is not on Select Parts,
+    becomes a manual estimate row (auto_manual, added to P['manual'] before addparts; a misc is a printed line); the N labour Thatcham ticked for a
+    door / windscreen no photo asks for is unticked (one more Save). Labour Merimen takes off = a note. A Save that did not land
+    (nothing of any kind ticked), or a page that cannot be read (after the tick or the untick Save) = a STOP (nostop; the worker puts the job back once by itself, §9). False = stop."""
+    P=P if P is not None else {}
+    st=_selcheck(c,e,p)
+    # review round 16: the lost-Save rule on the FIRST read-back, before any re-tick: a re-tick that lands would hide a lost Save
+    # (labour never saved, reported as "Merimen took it off"), and it is one more Save after one that did not land (PR 251)
+    s1=(st or {}).get('sel') or {}
+    if st is not None and s1.get('btns') and st.get('n')!=0 and not any(s1.get(k) for k in ('CP','CL','CLR','CM')):
+        try: tk0=[int(x) for x in re.search(r"ticked (\d+)\|(\d+)\|(\d+)\|(\d+)",o).groups()]
+        except AttributeError: tk0=[]
+        if any(tk0):
+            nostop(p,"STOP: Select Parts Save did not keep the ticks (nothing ticked after Save, before any re-tick)"); return False
+    # only a part or misc box is ticked again: labour Merimen took off comes off again (tick_check), and a second tickall on an
+    # N/R label could swap which column stays ticked; every extra Save is one more Thatcham round
+    # review round 17: only on a loaded Select Parts (buttons and part boxes); else the STOP below, with no extra Save
+    if st and s1.get('btns') and st.get('n')!=0 and any(m.startswith(('CP ','CM ')) for m in st.get('miss') or []):
+        print(p,'not ticked after save 1:',json.dumps(st['miss']),flush=True)
+        # the retry file holds only the missing parts / misc: labour is never clicked a second time (N/R column swap)
+        mv=lambda k:[m[len(k)+1:] for m in st['miss'] if m.startswith(k+' ')]
+        o2,ts=_tickall(p,c,e,{'CP':mv('CP'),'N':[],'R':[],'CM':mv('CM')},'apply2')
+        if ts: nostop(p,ts); return False
+        o=o2   # the lost-Save check below counts the boxes of the last tickall
+        st=_selcheck(c,e,p)
+    sel=(st or {}).get('sel') or {}
+    if st is None or not sel.get('btns'):   # no Next / Save on the page: Select Parts did not load (logout, slow page), round 16
+        nostop(p,"STOP: selcheck.mjs gave no result or Select Parts did not load (the ticks after Save could not be read back)"); return False
+    if (P.get('CP') or P.get('CM')) and st.get('n')==0:   # review round 15 (round 18: a misc-only plan too): buttons but no part box at all = not the case's Select Parts (as applyall)
+        nostop(p,"STOP: Select Parts did not load (no part boxes on the page after Save)"); return False
+    lines,cp=tick_check.readback_lines(p,st)
+    for l in lines: print(l,flush=True)
+    # review round 11: plan boxes were on the page (tickall counted them) but none of a kind is ticked now -> that Save did not land.
+    # Labour alone empty is Merimen taking it off (printed above as LABOUR NOT TICKED), not a lost Save.
+    try:
+        tk=[int(x) for x in re.search(r"ticked (\d+)\|(\d+)\|(\d+)\|(\d+)",o).groups()]
+        lost=[k for k,n in zip(('CP','CL','CLR','CM'),tk) if n>0 and not sel.get(k)]
+    except AttributeError: lost=[]
+    # owner 2026-12-06 (all automated) + review round 9: the same rule as applyall's: a lost Save = nothing of any kind ticked now. Every
+    # planned part off while labour / misc stayed ticked is no lost Save: those parts become manual rows below, like applyall's
+    if lost and not any(sel.get(k) for k in ('CP','CL','CLR','CM')):
+        nostop(p,f"STOP: Select Parts Save did not keep the ticks ({', '.join(lost)} empty after Save)"); return False
+    auto_manual(p,P,C,cp,[m[3:] for m in (st.get('gone') or []) if m.startswith('CP ')])
+    un=side_guard.labour_to_untick(sel.get('CL'),side_guard.names_for(B,p,H),P.get('N') or [],side_guard.cp_labels(H,p))
+    if un and not untick_on():   # review round 14: switch off -> the labour stays, but the person is told (a note)
+        print(p,'THATCHAM LABOUR STILL TICKED (untick off):',json.dumps(un),flush=True); un=[]
+    if un:   # owner 2026-12-06: Thatcham's N labour for a door / windscreen with no photo is unticked here, not by a person
+        o3,ts=_tickall(p,c,e,{'CP':[],'N':[],'R':[],'CM':[],'UN':un},'untick')
+        # review round 13: a STOP of the untick run is a STOP, as on applyall's path (PR 251: no further Select Parts Save or
+        # Thatcham press after a Save that was not confirmed; gonext would be both). §9 then runs it once more by itself
+        if ts: nostop(p,ts); return False
+        st3=_selcheck(c,e,p); sel3=((st3 or {}).get('sel') or {})
+        if st3 is None or not sel3.get('btns'):   # the untick Save could not be read back: the same STOP as after the tick Save
+            nostop(p,"STOP: selcheck.mjs gave no result or Select Parts did not load (the untick after Save could not be read back)"); return False
+        if (P.get('CP') or P.get('CM')) and st3.get('n')==0:   # round 19: a misc-only plan too (as the first read-back)
+            nostop(p,"STOP: Select Parts did not load (no part boxes on the page after the untick Save)"); return False
+        if not any(sel3.get(k) for k in ('CP','CL','CLR','CM')):   # review round 10: the lost-Save rule after the untick Save too
+            nostop(p,"STOP: Select Parts Save did not keep the ticks (nothing ticked after the untick Save)"); return False
+        # review round 15: a planned part the untick Save dropped becomes a manual row too (never a silent drop)
+        cp3=[m for m in (st3.get('miss') or []) if m.startswith('CP ') and m not in cp]
+        if cp3: auto_manual(p,P,C,cp3,[])
+        left=[l for l in un if l in (sel3.get('CL') or [])]
+        if [l for l in un if l not in left]: print(p,'THATCHAM LABOUR UNTICKED:',json.dumps([l for l in un if l not in left]),flush=True)
+        if left: print(p,'THATCHAM LABOUR STILL TICKED (Merimen kept it):',json.dumps(left),flush=True)
+        sel=sel3
+    open(f'{H}/state/sel_{p}_mine.json','w').write(json.dumps(sel))
+    return True
+def price_manual(p,c,e,P,C):
+    if P.get('_priced'): return   # applyall priced them before its det stage failed: the old chain keeps those prices (no second PRICE STOP)
+    P['_priced']=True
+    if P.get('manual') and manual_prices.on():
+        # plan #246 A: every manual price is set by code (playbook 08 order), never the agent's; the catalogue rows Merimen priced are
+        # on the details page now (copy rows take their twin's price). Stops are printed as "PRICE STOP <plate> ..." and the case goes on.
+        try: model=json.load(open(B+'/meta.json')).get(p,'')
+        except (OSError,ValueError): model=''
+        pn=side_guard.names_for(B,p,H)
+        known=None if pn is None else {manual_prices.base(n).lower() for n in pn}|{manual_prices.base(side_guard.label(l)).lower() for _,l,_ in (C.get('cat') or [])}
+        R0=_rows(c,e)   # no page rows = no copy-row prices: a reference price would differ from a run that read them -> recorded stop
+        manual_prices.apply(P,plate=p,batch=B,case_id=c,model=model,rows=R0,photo_names=known,
+                            stop_all=None if R0 else "the estimate rows could not be read, so no price was set")
+    for m in P.get('manual',[]):   # user 2026-11-04: Suspension Crossmember Front / Rear ALWAYS in group 130 Undercarriage
+        if re.search(r'suspension crossmember|crossmember.*suspension',m[1],re.I) and m[0]!='130': print(p,'group',m[0],'-> 130 for',m[1]); m[0]='130'
+FRESH=[]   # cases applyall.mjs finished cleanly: finish.py / checkall.py reuse its read-back instead of reading Merimen again
+def applyall_on(env=None):
+    return (env if env is not None else os.environ).get('APPLYALL','0').strip() in ('1','on','yes')
+def _applyall_run(p,c,e,stage,log):
+    # mrm.run, never safe(): safe() runs a script again on a logout / "reading 'value'" marker in its output (owner runs), and a
+    # second applyall would Save Select Parts and press Thatcham again (PR 251). One start, its output logged.
+    o=mrm_run('applyall.mjs',c,e,'session_base.txt',f'{H}/s2/applyall_{p}.json',p,env={'STAGE':stage})
+    open(log,'w').write(o)
+    try: R=json.loads([l for l in o.splitlines() if l.startswith('RESULT ')][-1][7:])
+    except (IndexError,ValueError): R={'ok':False,'why':['applyall printed no RESULT line']}
+    keep=[l[:220] for l in o.splitlines() if re.match(r'(ticked|thatcham|not ticked|planned but|paint|added|set PDC|comment from|manual copy)',l) or re.search(r' done',l)]
+    print(p,'applyall',stage,' | '.join(keep),flush=True)
+    return R
+def applyall(p,c,e,P,C):
+    """2026-12-06 (Mac live test: 完成 -> estimate done in ~40 s instead of 6.5 min): the whole case in ONE tab (applyall.mjs), behind
+    APPLYALL=1. With manual rows priced by code it runs in two stages (Select Parts + Next, then the details page) and prices the rows
+    from the rows Next built, as the old chain does. Returns True = saved and the read-back matches the plan (plate in FRESH);
+    'stop' = a Select Parts Save was not confirmed, nostop() was called and one() returns; False -> the old chain."""
+    t0=time.time()
+    T={'CP':P['CP'],'N':P['N'],'R':P['R'],'CM':P.get('CM',[]),'qty':P.get('qty',{}),'delete':P.get('delete',[])}
+    cm=dict(P.get('cmt') or {})
+    if hinge_cmt.rule_on(): cm={k:v for k,v in cm.items() if not hinge_cmt.HINGE.search(k)}   # door hinge comments: finish.py's code rule
+    T['cmt']=cm
+    # owner 2026-12-06 ("all automated"): Thatcham's N labour for a door / windscreen no photo asks for is unticked in the sel stage,
+    # and a part that does not stick (or is not on Select Parts) becomes a manual row between the two stages: always two stages
+    T['unNames']=side_guard.thatcham_labour(side_guard.names_for(B,p,H),P.get('N') or [],side_guard.cp_labels(H,p)) if untick_on() else []
+    def write():
+        T['manual']=P.get('manual',[]); T['codePrices']=manual_prices.on()
+        json.dump(T,open(f'{H}/s2/applyall_{p}.json','w'))
+    T['manual']=[]; json.dump(T,open(f'{H}/s2/applyall_{p}.json','w'))
+    R1=_applyall_run(p,c,e,'sel',f'{H}/s2/applyall_sel_{p}.log')
+    sel_lines(p,R1)
+    if not untick_on():   # review round 14: switch off -> the Thatcham labour left ticked is a note, as on the old chain
+        off=side_guard.labour_to_untick((R1.get('sel') or {}).get('CL'),side_guard.names_for(B,p,H),P.get('N') or [],side_guard.cp_labels(H,p))
+        if off: print(p,'THATCHAM LABOUR STILL TICKED (untick off):',json.dumps(off),flush=True)
+    if R1.get('stop'):   # a Select Parts Save that was not confirmed: the case stops (PR 251), no fallback Saves
+        nostop(p,R1['stop']); return 'stop'
+    if not R1.get('ok'):
+        print(p,'applyall not clean -> the old chain:',R1.get('why'),flush=True); return False
+    # never a hand fix: parts still off / not on the page are manual rows (playbook 07: a catalogue miss is a manual row, never a drop)
+    cp=list(R1.get('cpStill') or [])+[m for m in R1.get('notOnPage') or [] if m.startswith('CP ') and m not in (R1.get('cpStill') or [])]
+    auto_manual(p,P,C,cp,[m[3:] for m in R1.get('notOnPage') or [] if m.startswith('CP ')])
+    price_manual(p,c,e,P,C); write()
+    R=_applyall_run(p,c,e,'det',f'{H}/s2/applyall_det_{p}.log'); R['sel']=R1.get('sel') or {}
+    if not R.get('ok') or not R.get('rows'):   # no rows to reuse = nothing finish.py / checkall.py could trust
+        print(p,'applyall not clean -> the old chain:',R.get('why') or ['no rows in RESULT'],flush=True); return False
+    for n in ('mine','now'): json.dump(R.get('sel') or {},open(f'{H}/state/sel_{p}_{n}.json','w'))
+    json.dump(R['rows'],open(f'{H}/state/rows_{p}_now.json','w'))
+    # locked rows "(readonly)" never count as empty (applyall's ok, emptycond / fillempty on the old chain): not handed to checkall
+    json.dump({'t':time.time(),'cmt':R.get('cmt') or [],'empty':[x for x in R.get('empty') or [] if not str(x).endswith('(readonly)')],'total':R.get('total')},open(f'{H}/state/fresh_{p}.json','w'))
+    if _plan_manual(P).get('manual') and manual_prices.on() and R['rows']: manual_prices.missing_after_apply(_plan_manual(P),R['rows'],plate=p)
+    print(p,f'applyall done in {time.time()-t0:.0f} s',flush=True)
+    FRESH.append(p); return True
+def _plan_manual(P):
+    """Review round 24: the plan's own manual rows only. An auto row that is not on the estimate is no PRICE STOP with a hand step
+    ("Add it in Merimen", owner 2026-12-06 "no let user do"): mac_run's landing check reads automan_<P>.json and makes it the
+    "did not fully land" note."""
+    am=(P.get('_auto') or {}).get('manual') or []
+    return {**P,'manual':[m for m in P.get('manual') or [] if m not in am]}
+def sel_lines(p,R):
+    """applyall's Select Parts read-back, printed like tick_readback: labour Merimen takes off = a note; planned labour not on the
+    page = the "planned but not on the page" line; parts still off or not on the page become manual rows (applyall()), misc a line;
+    the Thatcham labour untick result."""
+    gl=[m for m in R.get('notOnPage') or [] if not m.startswith(('CP ','CM '))]   # parts: manual rows (applyall)
+    if gl: print(p,'planned but not on the page:',json.dumps(gl),flush=True)
+    cm=list(R.get('miscNotTicked') or [])+[m for m in R.get('notOnPage') or [] if m.startswith('CM ')]
+    if cm: print(p,'MISC NOT TICKED (Merimen does not keep / list it, left out):',json.dumps(cm),flush=True)
+    if [l for l in (R.get('untick') or []) if l not in (R.get('untickLeft') or [])]: print(p,'THATCHAM LABOUR UNTICKED:',json.dumps([l for l in R['untick'] if l not in (R.get('untickLeft') or [])]),flush=True)
+    if R.get('untickLeft'): print(p,'THATCHAM LABOUR STILL TICKED (Merimen kept it):',json.dumps(R['untickLeft']),flush=True)
+    if R.get('keptOther'): print(p,'kept the N/R already ticked:',json.dumps(R['keptOther']),flush=True)
+    if R.get('labourNotTicked'): print(p,'LABOUR NOT TICKED (Merimen took it off, check):',json.dumps(R['labourNotTicked']),flush=True)
 def one(p):
     c,e=ids[p]
-    P=json.load(open(f'{H}/s2/final_plan_{p}.json'))
+    raw=open(f'{H}/s2/final_plan_{p}.json','rb').read(); P=json.loads(raw)
+    # the plan's bytes AND the photo names (review round 12: a revise for changed names can write the same plan bytes, and the
+    # earlier auto rows must not come back past the new names' guard); '_file' = the bytes only, for side_guard.cp_labels
+    import hashlib; P['_file']=hashlib.sha1(raw).hexdigest()[:16]
+    P['_hash']=hashlib.sha1(raw+json.dumps(sorted(side_guard.names_for(B,p,H) or [])).encode()).hexdigest()[:16]
     pair_rule(p,P)
     # 2026-11-29 (b13 PPT5678/TDA3796): a planning agent wrote 52155BZ270 for catalogue 52155BZ250 -> tickall skipped it silently.
     # Every CP value must exist in the catalogue; a wrong suffix with ONE catalogue value of the same group + 5-char part root is
@@ -89,41 +316,28 @@ def one(p):
         for n in labour_table.plan_labour(P,C,plate=p,out=lambda l: print(l,flush=True)): print(f"NOTE {p} {n}",flush=True)
     for k,l,why in side_guard.guard(P,C,side_guard.names_for(B,p,H)): print(p,'SIDE GUARD removed',k,l,'-',why,flush=True)
     for l in side_guard.sensor_pairs(P,C): print(p,'sensor',l,'qty 2 +',P['cmt'][l],flush=True)
+    prev_auto(p,P)
     json.dump({'CP':P['CP'],'N':P['N'],'R':P['R'],'CM':P.get('CM',[])},open(f'{H}/s2/apply_{p}.json','w'))   # parts + labour + misc in ONE save
+    if applyall_on() and applyall(p,c,e,P,C): return
+    if (P.get('_auto') or {}).get('items'):
+        # review round 11: applyall's sel stage made manual rows of some parts and its det stage failed: the old chain must not tick
+        # those parts again (Merimen may keep the tick this time: catalogue row + manual row = billed twice)
+        ai={i[3:] for i in P['_auto']['items'] if i.startswith('CP ')}
+        P['CP']=[v for v in P['CP'] if v not in ai]
+        json.dump({'CP':P['CP'],'N':P['N'],'R':P['R'],'CM':P.get('CM',[])},open(f'{H}/s2/apply_{p}.json','w'))
     o=run('tickall.mjs',c,e,'session_base.txt',f'{H}/s2/apply_{p}.json',log=f'{H}/s2/apply_{p}.log'); print(p,'tick',[l for l in o.splitlines() if 'ticked' in l][:1])
     # review rounds 9-10: tickall's Save / Thatcham Apply & Submit not confirmed (its STOP line, or no "at" line: node crashed) is a
     # STOP like gonext's: gonext (another save) does not run and nothing more is written; selstate reads the ticks back below
     ts=[l.strip() for l in o.splitlines() if l.strip().startswith('STOP')]
     if not ts and not any(l.startswith('at ') for l in o.splitlines()): ts=['STOP: tickall.mjs gave no result (Save not confirmed)']
     if ts: nostop(p,ts[0]); return
-    so=run('selstate.mjs',c,e,'session_base.txt'); open(f'{H}/state/sel_{p}_mine.json','w').write(so)
-    # review round 11: read-back of tickall's Save on a fresh page. Plan boxes were on the page (tickall counted them) but none is
-    # ticked now -> that Save did not land (a late or missed Thatcham dialog): STOP before gonext saves an unticked page
-    try:
-        tk=[int(x) for x in re.search(r"ticked (\d+)\|(\d+)\|(\d+)\|(\d+)",o).groups()]
-        sel=json.loads([l for l in so.splitlines() if l.startswith('{')][-1])
-        lost=[k for k,n in zip(('CP','CL','CLR','CM'),tk) if n>0 and not sel.get(k)]
-        if not sel.get('btns'): lost=None   # no Next / Save on the page: Select Parts did not load (logout, slow page), round 16
-    except Exception: lost=None   # selstate gave nothing readable: not confirmed
-    if lost is None: nostop(p,"STOP: selstate.mjs gave no result or Select Parts did not load (the ticks after Save could not be read back)"); return
-    if lost: nostop(p,f"STOP: Select Parts Save did not keep the ticks ({', '.join(lost)} empty after Save)"); return
+    if not tick_readback(p,c,e,o,P,C): return
     g=run('gonext.mjs',c,e,'session_base.txt',log=f'{H}/s2/gonext_{p}.log')
     # review 2026-12-05: Next ("Save & Edit Estimates") did not happen -> nothing after it may write on the details page
     gs=[l.strip() for l in g.splitlines() if l.strip().startswith('STOP')]
     if not gs and not any(l.startswith('at ') for l in g.splitlines()): gs=['STOP: gonext.mjs gave no result (Next not confirmed)']
     if gs: nostop(p,gs[0]); return
-    if P.get('manual') and manual_prices.on():
-        # plan #246 A: every manual price is set by code (playbook 08 order), never the agent's; the catalogue rows Merimen priced are
-        # on the details page now (copy rows take their twin's price). Stops are printed as "PRICE STOP <plate> ..." and the case goes on.
-        try: model=json.load(open(B+'/meta.json')).get(p,'')
-        except (OSError,ValueError): model=''
-        pn=side_guard.names_for(B,p,H)
-        known=None if pn is None else {manual_prices.base(n).lower() for n in pn}|{manual_prices.base(side_guard.label(l)).lower() for _,l,_ in (C.get('cat') or [])}
-        R0=_rows(c,e)   # no page rows = no copy-row prices: a reference price would differ from a run that read them -> recorded stop
-        manual_prices.apply(P,plate=p,batch=B,case_id=c,model=model,rows=R0,photo_names=known,
-                            stop_all=None if R0 else "the estimate rows could not be read, so no price was set")
-    for m in P.get('manual',[]):   # user 2026-11-04: Suspension Crossmember Front / Rear ALWAYS in group 130 Undercarriage
-        if re.search(r'suspension crossmember|crossmember.*suspension',m[1],re.I) and m[0]!='130': print(p,'group',m[0],'-> 130 for',m[1]); m[0]='130'
+    price_manual(p,c,e,P,C)
     if P.get('manual'):
         json.dump(P['manual'],open(f'{H}/s2/man_{p}.json','w'))
         for _try in range(2):   # 2026-11-12 batch 11: TCH1133/VGL7278 came back 'manual []' (tab closed by another run) -> retry once
@@ -148,8 +362,8 @@ def one(p):
     o=run('fillempty.mjs',c,e,'session_base.txt')
     if os.environ.get('MRM_WORKER')=='1': print('  fillempty',[l.strip()[:80] for l in o.splitlines() if 'empty left' in l][-1:])   # 2026-11-29 website worker: the PDC state after the last fill
     R=_rows(c,e)
-    open(f'{H}/state/rows_{p}_now.json','w').write(json.dumps(R))
-    if P.get('manual') and manual_prices.on() and R: manual_prices.missing_after_apply(P,R,plate=p)
+    side_guard.save_rows(f'{H}/state/rows_{p}_now.json',R)   # a failed read is never written (finish / checkall read the page)
+    if _plan_manual(P).get('manual') and manual_prices.on() and R: manual_prices.missing_after_apply(_plan_manual(P),R,plate=p)
 
 # several cases at once (one tab each). PAR=5 by default; lower it if Merimen gets unstable.
 from concurrent.futures import ThreadPoolExecutor
@@ -167,4 +381,4 @@ close_tabs_if_alone()
 # auto-fix + checks + sheet rows (tools/step2/finish.py); FINISH=0 to skip
 fin=[p for p in sys.argv[1:] if p not in NO_NEXT]
 if os.environ.get('FINISH','1')=='1' and fin:
-    subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)),'finish.py')]+fin,env={**os.environ,'FINISH_FROM_APPLY':'1'})
+    subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)),'finish.py')]+fin,env={**os.environ,'FINISH_FROM_APPLY':'1','FRESH':','.join(x for x in FRESH if x in fin)})

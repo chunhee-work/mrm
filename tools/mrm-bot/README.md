@@ -122,6 +122,8 @@ VEHICLE="<Merimen model text>" python3 "$MRM/typesafe/step2_plan.py" s2/cat_ABC1
 #   READ the plan against the photos and the playbook before ticking. It is a draft, not the answer.
 node tickall.mjs <cid> <ext> session_base.txt s2/tick_ABC1234.json > s2/tick_ABC1234.log 2>&1   # ticks, Save, Thatcham "Apply & Submit"
 node selstate.mjs <cid> <ext> session_base.txt > state/sel_ABC1234_mine.json                   # snapshot MY choice (labour learning)
+node selcheck.mjs <cid> <ext> session_base.txt s2/apply_ABC1234.json   # READ-ONLY: planned items not ticked (apply_plan.py re-ticks once)
+STAGE=all node applyall.mjs <cid> <ext> session_base.txt s2/applyall_ABC1234.json ABC1234       # APPLYALL=1: Step 2 + details in one tab (last line RESULT {...})
 node untick.mjs <cid> <ext> session_base.txt '{"CP":["<part label>"],"CL":["<N label>"],"CLR":["<R label>"],"CM":["<misc label>"]}'
 node gonext.mjs <cid> <ext> session_base.txt                                                   # -> dsp_details
 ```
@@ -139,7 +141,7 @@ node setcmt.mjs <cid> <ext> session_base.txt cmt.json            # {"<exact row 
 node setcond.mjs <cid> <ext> session_base.txt cond.json          # {"<row name prefix>": "Cut"}
 node setqty.mjs <cid> <ext> session_base.txt '{"Bumper Clips":"15","Bumper Rear Sensor":"2"}'   # by row-name prefix
 node rows.mjs <cid> <ext> session_base.txt                       # [[name, qty, price, condition], …] -> check everything
-node delrow.mjs <cid> <ext> session_base.txt "Name A|Name B"     # delete manual rows by exact name
+node delrow.mjs <cid> <ext> session_base.txt "Name A|Name B"     # delete rows by exact name; a name with no exact row also matches a row name without its [bracket]
 node delrow_price.mjs <cid> <ext> session_base.txt "Name@123.45" # delete only the row with that name AND price
 node dedup.mjs <cid> <ext> session_base.txt "<exact name>"       # keep one row of a duplicated name
 ```

@@ -378,8 +378,9 @@ def test_a_put_back_phase_b_applies_the_same_plan_again_not_a_new_one(tmp_path, 
     calls = []
     applied = B_OK.replace("empty left 0", "empty left 1")
     run = mac_run.phase_b(b, "BNN6055", planner=planner, runner=lambda cmd, env, t: (calls.append(cmd), (0, applied if "apply_plan" in " ".join(cmd) else B_OK))[1])
-    assert made == [1, 1] and any("apply_plan" in " ".join(c) for c in calls) and not run.ok  # PDC not filled: a stop
-    assert "by hand" in run.stops[-1] or any("by hand" in x for x in run.stops)
+    # PDC not filled: owner 2026-12-06 ("try 1 time, then pass") -> no stop, a note on the ready event
+    assert made == [1, 1] and any("apply_plan" in " ".join(c) for c in calls) and run.ok
+    assert any("did not fully land" in x and "went on" in x for x in run.notes)
     # a cause that repeats must not tick back a person's fix or add a manual row again: the next 完成 only runs the checks
     # a person fixed the estimate by hand and pressed 完成 again with the same names: only finish.py runs, nothing is ticked again
     calls.clear()
@@ -488,11 +489,11 @@ def test_live_phase_b_needs_the_final_photos_and_clean_final_checks(tmp_path):
     run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=lambda c, e, t: (0, B_OK.replace("mismatch 0", "mismatch 4")))
     assert not run.ok and "do not match" in run.stops[0]
     run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=lambda c, e, t: (0, B_OK.replace("BNN6055: OK\nBNN6055: OK\n", "BNN6055:   EMPTY COND Bonnet\n")))
-    assert not run.ok and "EMPTY COND" in run.stops[-1]
+    assert run.ok and "EMPTY COND" in run.notes[-1]   # owner 2026-12-06: a final check is a note on the ready event, no stop
     run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=lambda c, e, t: (0, B_OK.replace("BNN6055: OK\nBNN6055: OK\n", "")))
-    assert not run.ok and "did not run" in run.stops[-1]
+    assert run.ok and "did not run" in run.notes[-1]
     run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=lambda c, e, t: (0, B_OK.replace("PHOTO ITEMS NOT ON THE ESTIMATE (resolve every line):\n  none\nFULL CHECK BNN6055: ran\n", "")))
-    assert not run.ok and "photo-vs-estimate" in run.stops[-1]
+    assert run.ok and "photo-vs-estimate" in run.notes[-1]
 
 
 def test_fields_that_never_save_do_not_count_as_pink(tmp_path):
@@ -648,18 +649,24 @@ def test_a_select_parts_page_that_never_loaded_is_applied_again(tmp_path):
     only_apply = lambda out: lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK)  # noqa: E731
     b = batch("u")
     run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=only_apply(B_OK.replace("ticked 3|1|1|0", "ticked 0|0|0|0")))
-    assert not run.ok and "did not load" in run.stops[0] and not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
-    # the second unloaded run for the same names: a cause that repeats goes to "add by hand", never a loop of re-applies
+    # owner 2026-12-06 ("try for 1 time only"): the job runs once more by itself, no stop, no done mark
+    assert run.ok and run.again and not run.stops and not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+    assert any("did not load" in x for x in run.lines)
+    # the second unloaded run for the same names: a cause that repeats is passed with a note, never a loop of re-applies
     run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=only_apply(B_OK.replace("BNN6055 tick ['ticked 3|1|1|0']", "BNN6055 tick []")))
-    assert "by hand" in run.stops[0] and os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+    assert run.ok and not run.again and "did not fully land" in run.notes[0] and os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
     # the page loaded but showed none of the plan's codes (labour ticked): not "did not load"
     run = mac_run.phase_b(batch("p"), "BNN6055", planner=ok, runner=only_apply(B_OK.replace("ticked 3|1|1|0", "ticked 0|1|1|0")))
-    assert "by hand" in run.stops[0]
+    assert run.ok and not run.again and "did not fully land" in run.notes[0]
+    # nothing ticked because the plan's boxes are not on the page at all: the read-back saw the page -> "did not fully land" at once
+    gone = B_OK.replace("ticked 3|1|1|0", "ticked 0|0|0|0") + 'BNN6055 planned but not on the page: ["CP 1@1"]\n'
+    run = mac_run.phase_b(batch("g"), "BNN6055", planner=ok, runner=only_apply(gone))
+    assert run.ok and not run.again and "did not fully land" in run.notes[0]
     crash = B_OK + "Traceback (most recent call last):\n  File x\nsubprocess.TimeoutExpired: node\n"
     run = mac_run.phase_b(batch("c"), "BNN6055", planner=ok, runner=lambda c, e, t: (1, crash) if "apply_plan" in " ".join(c) else (0, B_OK))
     assert "ticks the plan again" in run.stops[0]
     run = mac_run.phase_b(batch("e"), "BNN6055", planner=ok, runner=only_apply(B_OK.replace("est ['PDC filled=3", "est []\n  x ['PDC filled=3")))
-    assert "add what is missing by hand" in run.stops[0]
+    assert run.ok and "did not fully land" in run.notes[0]
 
 
 def test_no_final_names_never_starts_step2(tmp_path):
@@ -859,16 +866,29 @@ def test_the_workers_own_chrome_port_reaches_the_scripts(tmp_path, monkeypatch):
     assert "MRM_CDP" not in seen["env"][1]
 
 
-def test_a_next_that_did_not_go_through_is_said_and_applied_again(tmp_path):
-    (tmp_path / "n").mkdir()
-    b = _batch(tmp_path / "n")
+def test_parse_a_delete_left_on_the_page_is_a_note_not_a_stop(tmp_path):
+    # finish.py 2026-12-06: a delete still there after the automatic second delrow; owner 14:40 ("try 1 time, then pass"): a note
+    out = 'BNN6055 NOT DELETED after the automatic second delete (left on the estimate, check before submitting): ["Windscreen Front"]\n'
+    run = mac_run.parse("B", "BNN6055", 0, out, _batch(tmp_path))
+    assert run.stops == [] and any("NOT DELETED" in s for s in run.notes)
+
+
+def _nc_batch(tmp_path, name="n"):
+    (tmp_path / name).mkdir()
+    b = _batch(tmp_path / name)
     os.makedirs(os.path.join(b, "report"), exist_ok=True)
     open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+    return b
+
+
+def test_a_next_that_did_not_go_through_runs_once_more_by_itself(tmp_path):
+    # owner 2026-12-06 ("try for 1 time only"): no "press Try again": the job is put back once by itself (run.again), no done mark
+    b = _nc_batch(tmp_path)
     out = ("BNN6055 tick ['ticked 3|1|1|0']\n"
            "BNN6055 STOP: Next did not reach the estimate page (Save & Edit Estimates did not go through)\n")
     run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
                           runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
-    assert not run.ok and "Save & Edit Estimates" in run.stops[0] and "press Try again without changing" in run.stops[0]
+    assert run.ok and run.again and not run.stops and any("Save & Edit Estimates" in x for x in run.lines)
     assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
     seen = []
 
@@ -877,20 +897,11 @@ def test_a_next_that_did_not_go_through_is_said_and_applied_again(tmp_path):
         return 0, B_OK
 
     mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=again)
-    assert "apply_plan.py" in seen  # the next 完成 applies the plan again, not only the final checks
-    # a gonext that crashed (no "at" line) is said the same way
-    out2 = "BNN6055 tick ['ticked 3|1|1|0']\nBNN6055 STOP: gonext.mjs gave no result (Next not confirmed)\n"
-    (tmp_path / "m").mkdir()
-    b2 = _batch(tmp_path / "m")
-    os.makedirs(os.path.join(b2, "report"), exist_ok=True)
-    open(os.path.join(b2, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
-    run = mac_run.phase_b(b2, "BNN6055", planner=lambda *a, **k: (True, "ok"),
-                          runner=lambda c, e, t: (0, out2) if "apply_plan" in " ".join(c) else (0, B_OK))
-    assert "gonext.mjs gave no result" in run.stops[0] and "press Try again without changing" in run.stops[0]
+    assert "apply_plan.py" in seen  # the run put back applies the plan again, not only the final checks
 
 
-def test_every_gonext_stop_is_said_as_not_confirmed(tmp_path):
-    """Round 7: each STOP text gonext.mjs (or apply_plan.py for it) can print gives the 'press 完成 again' stop, no done mark."""
+def test_every_select_parts_stop_runs_once_more_by_itself(tmp_path):
+    """Round 7 + owner 2026-12-06: each STOP text gonext.mjs / tickall.mjs / apply_plan.py can print puts the job back once."""
     root = os.path.join(os.path.dirname(__file__), "..", "..")
     js = open(os.path.join(root, "tools", "mrm-bot", "gonext.mjs"), encoding="utf-8").read()
     js += open(os.path.join(root, "tools", "mrm-bot", "tickall.mjs"), encoding="utf-8").read()
@@ -904,51 +915,50 @@ def test_every_gonext_stop_is_said_as_not_confirmed(tmp_path):
     assert any(t.startswith("Apply & Submit after Save") for t in texts)  # tickall's time-out, round 9
     assert len(texts) >= 8 and any(t.startswith("Apply & Submit did not finish") for t in texts)
     for n, t in enumerate(texts):
-        (tmp_path / str(n)).mkdir()
-        b = _batch(tmp_path / str(n))
-        os.makedirs(os.path.join(b, "report"), exist_ok=True)
-        open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+        b = _nc_batch(tmp_path, str(n))
         out = f"BNN6055 tick ['ticked 3|1|1|0']\nBNN6055 STOP: {t}\n"
         run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
                               runner=lambda c, e, tm: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
-        assert "press Try again without changing" in run.stops[0], t
+        assert run.again and run.ok, t
         assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt")), t
 
 
-def test_not_confirmed_twice_for_the_same_names_goes_to_hand(tmp_path):
-    """Round 11: a cause that repeats is never a loop of re-applies: the second 'not confirmed' asks for a hand fix."""
-    b = _batch(tmp_path)
-    os.makedirs(os.path.join(b, "report"), exist_ok=True)
-    open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+def test_not_confirmed_twice_goes_on_with_a_note_and_runs_the_final_checks(tmp_path):
+    """Round 11 + owner 2026-12-06 ("if can't then just pass"): never a loop of re-applies and never a hand fix: the second
+    'not confirmed' is a note, the final checks (finish.py) run in the same job and the case ends ready to submit."""
+    b = _nc_batch(tmp_path)
     out = ("BNN6055 tick ['ticked 3|1|1|0']\n"
            "BNN6055 STOP: Apply & Submit did not finish in 30 s (Thatcham parts may not be saved)\n")
-    go = lambda: mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),  # noqa: E731
-                                 runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    seen = []
+
+    def runner(c, e, t):
+        seen.append(os.path.basename(c[1]))
+        return (0, out) if "apply_plan" in " ".join(c) else (0, B_OK)
+
+    go = lambda: mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=runner)  # noqa: E731
     first = go()
-    assert "press Try again without changing" in first.stops[0]
-    assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+    assert first.again and not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+    seen.clear()
     second = go()
-    assert "not confirmed twice" in second.stops[0] and "by hand" in second.stops[0] and "manual rows" in second.stops[0]
-    assert "Apply & Submit did not finish" in second.stops[0]
-    assert os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+    assert second.ok and not second.again and not second.stops
+    assert "not confirmed twice" in second.notes[0] and "went on" in second.notes[0] and "Apply & Submit did not finish" in second.notes[0]
+    assert seen[-1] == "finish.py" and os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+    assert not os.path.exists(os.path.join(b, "plan_notconfirmed_BNN6055.txt"))   # round 21: a later re-apply starts at "first"
 
 
-
-def test_a_long_cause_never_cuts_the_fix(tmp_path):
-    """Round 14: say() keeps 400 characters; the fix text comes before the quoted cause, so a long error cuts only the cause."""
-    b = _batch(tmp_path)
-    os.makedirs(os.path.join(b, "report"), exist_ok=True)
-    open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
-    out = "BNN6055 tick ['ticked 3|1|1|0']\nBNN6055 STOP: gonext.mjs failed: " + "x" * 120 + "\n"
+def test_a_long_cause_never_cuts_the_note(tmp_path):
+    """Round 14: notes keep 400 characters; the note text comes before the quoted cause, so a long error cuts only the cause."""
+    b = _nc_batch(tmp_path)
+    out = "BNN6055 tick ['ticked 3|1|1|0']\nBNN6055 STOP: gonext.mjs failed: " + "x" * 400 + "\n"
     go = lambda: mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),  # noqa: E731
                                  runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
-    assert "press Try again without changing anything. Cause: STOP: gonext.mjs failed" in go().stops[0]
-    second = go().stops[0]
-    assert "then press Try again (only the final checks run then). Cause: STOP: gonext.mjs" in second
+    assert go().again
+    note = go().notes[0]
+    assert "check the ticks, manual rows and estimate details in Merimen before submitting. Cause: STOP: gonext.mjs" in note
 
 
 def test_a_run_in_between_clears_the_not_confirmed_mark(tmp_path):
-    """Round 16: the mark only counts the next run; a crash in between removes it, so the next STOP is a first one again."""
+    """Round 16: the mark only counts the next run; a run in between that went through removes it, so the next STOP is a first one."""
     b = _batch(tmp_path)
     os.makedirs(os.path.join(b, "report"), exist_ok=True)
     open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
@@ -961,34 +971,41 @@ def test_a_run_in_between_clears_the_not_confirmed_mark(tmp_path):
     assert os.path.exists(mark)
     res.update(out="BNN6055 tick ['ticked 3|1|1|0']\nTraceback: boom\n", code=1)
     go()
-    assert not os.path.exists(mark)
+    assert os.path.exists(mark)   # review round 11: a crash run never reached a Save: it does not count as "in between"
+    res.update(out=B_OK, code=0)
+    go()
+    assert not os.path.exists(mark)   # a run that went through clears it
+    os.remove(os.path.join(b, "plan_done_BNN6055.txt"))   # a forced re-apply of the same names
     res.update(out=stop, code=0)
-    assert "press Try again without changing anything" in go().stops[0]
+    assert go().again   # a first "not confirmed" again: put back by itself, not the "twice" note
 
 
 def test_not_confirmed_twice_removes_the_mark(tmp_path):
-    """Round 21: the hand stop removes plan_notconfirmed_<P>.txt, so a later forced re-apply starts at the first sentence."""
-    b = _batch(tmp_path)
-    os.makedirs(os.path.join(b, "report"), exist_ok=True)
-    open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+    """Round 21: the twice note removes plan_notconfirmed_<P>.txt, so a later forced re-apply starts at the first time."""
+    b = _nc_batch(tmp_path)
     out = ("BNN6055 tick ['ticked 3|1|1|0']\n"
            "BNN6055 STOP: Apply & Submit did not finish in 30 s (Thatcham parts may not be saved)\n")
     go = lambda: mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),  # noqa: E731
                                  runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
     go()
     assert os.path.exists(os.path.join(b, "plan_notconfirmed_BNN6055.txt"))
-    assert "not confirmed twice" in go().stops[0]
+    assert "not confirmed twice" in go().notes[0]
     assert not os.path.exists(os.path.join(b, "plan_notconfirmed_BNN6055.txt"))
 
 
-def test_old_select_parts_copies(tmp_path):
+def test_old_select_parts_copies(tmp_path, monkeypatch):
     """Round 22: the node scripts come from ~/mrm-bot; old copies (no PRESS_AS) are named, an absent folder is not judged."""
     h = str(tmp_path / "mrm-bot")
     assert mac_run.old_select_parts_copies(h) == []
     os.makedirs(h)
     for f in ("waitready.mjs", "tickall.mjs", "gonext.mjs"):
         open(os.path.join(h, f), "w").write("export const PRESS_AS = 1" if f != "gonext.mjs" else "old")
+    assert mac_run.old_select_parts_copies(h) == ["gonext.mjs", "selcheck.mjs (missing)"]
+    open(os.path.join(h, "selcheck.mjs"), "w").write("x")
+    monkeypatch.delenv("APPLYALL", raising=False)
     assert mac_run.old_select_parts_copies(h) == ["gonext.mjs"]
+    monkeypatch.setenv("APPLYALL", "1")
+    assert mac_run.old_select_parts_copies(h) == ["gonext.mjs", "applyall.mjs (missing)"]
 
 
 def test_old_copies_stop_before_anything_is_ticked(tmp_path, monkeypatch):
@@ -1001,3 +1018,212 @@ def test_old_copies_stop_before_anything_is_ticked(tmp_path, monkeypatch):
                         runner=lambda c, e, t: (ran.append(" ".join(c)), (0, B_OK))[1])
     assert not any("apply_plan" in c for c in ran)
     assert any("old copies (tickall.mjs)" in s and "RULES_DIR is set" in s for s in r.stops)
+
+
+def test_an_applyall_run_counts_as_landed_when_its_manual_rows_are_on_the_page():
+    # APPLYALL=1 prints no tick / est / fillempty lines; "applyall done" comes only after its own clean read-back
+    plan = {"CP": ["10@1"], "manual": [["10", "Bumper Clips", "1.00", "15", ""]]}
+    out = "BNN6055 applyall all ticked 1|0|0|0\nBNN6055 applyall done in 21 s\n"
+    assert mac_run._apply_clean("BNN6055", out, plan, [["Bumper Clips", "15", "1.00", "A"]])
+    assert not mac_run._apply_clean("BNN6055", out, plan, [["Bumper Front Cover", "1", "100.00", "A"]])
+    # applyall not clean -> the old chain ran: its own lines decide, as before
+    assert not mac_run._apply_clean("BNN6055", "BNN6055 applyall not clean -> the old chain: ['x']\n", plan, [])
+
+
+def test_an_old_apply_plan_printing_a_part_not_on_the_page_fails_the_landing():
+    # guard for an older apply_plan.py copy (rules repo lag): the current one never prints CP / CM on this line (manual rows / misc line)
+    plan, rows = {"CP": ["a", "b", "c"], "manual": [["130", "Bumper Clip", "10"]]}, [["Bumper Clip", "1", "10", "30"]]
+    for gone in ('["CM Fogging"]', '["CP 100@123"]'):
+        assert not mac_run._apply_clean("BNN6055", B_OK + f"BNN6055 planned but not on the page: {gone}\n", plan, rows)
+        done = f"BNN6055 applyall done in 21 s\nBNN6055 planned but not on the page: {gone}\n"
+        assert not mac_run._apply_clean("BNN6055", done, plan, rows)
+    # a labour line not on the page is reported only
+    assert mac_run._apply_clean("BNN6055", B_OK + 'BNN6055 planned but not on the page: ["N Bonnet"]\n', plan, rows)
+
+
+def test_parts_that_do_not_stick_become_manual_rows_and_land_without_a_hand_step(tmp_path):
+    # owner 2026-12-06 ("all automated"): apply_plan.py adds a part that does not stick / is not on Select Parts as a manual row
+    # (s2/automan_<P>.json); the landing check then counts the boxes without the gone part and wants the new manual row on the page
+    b = _batch(tmp_path)
+    s2 = os.path.join(os.environ["HOME"], "mrm-bot", "s2")
+    state = os.path.join(os.environ["HOME"], "mrm-bot", "state")
+    os.makedirs(state, exist_ok=True)
+
+    def runner(rows):
+        def go(cmd, env, t):
+            if "apply_plan" in " ".join(cmd):
+                open(os.path.join(s2, "apply_BNN6055.json"), "w").write(json.dumps({"CP": ["a", "b", "c", "x"]}))
+                open(os.path.join(s2, "automan_BNN6055.json"), "w").write(json.dumps(
+                    {"items": ["CP x"], "manual": [["100", "Door Mirror RH", "300.00", "1", ""]], "gone": ["x"]}))
+                open(os.path.join(state, "rows_BNN6055_now.json"), "w").write(json.dumps(rows))
+                return 0, B_OK + 'BNN6055 AUTO MANUAL ROWS (not kept on / not on Select Parts): ["CP x"] -> ["Door Mirror RH"]\n'
+            return 0, B_OK
+        return go
+
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=runner([["Door Mirror RH", "1", "300.00", "A"]]))
+    assert run.ok and os.path.exists(os.path.join(b, "plan_done_BNN6055.txt")), run.stops
+    assert not any("by hand" in s for s in run.stops)
+    (tmp_path / "d").mkdir()
+    b2 = _batch(tmp_path / "d")
+    run = mac_run.phase_b(b2, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=runner([["Bonnet", "1", "900.00", "A"]]))
+    assert run.ok and "did not fully land" in run.notes[0]   # the auto row is not on the estimate: not landed, a note (owner 2026-12-06)
+
+
+def test_parse_keeps_the_thatcham_delete_line_on_the_timeline(tmp_path):
+    out = '== BNN6055\n  Thatcham add with no photo ["Door Rear LH"]; deleted rows [...]\nBNN6055 THATCHAM DELETED (no photo): ["Door Rear LH"]\n'
+    run = mac_run.parse("B", "BNN6055", 0, out, _batch(tmp_path))
+    assert any("THATCHAM DELETED" in l for l in run.lines)
+    assert not any("THATCHAM" in s for s in run.stops)
+
+
+def test_phase_b_puts_a_not_confirmed_run_back_once_and_shows_notes_on_the_ready_event(tmp_path):
+    """Owner 2026-12-06 14:40 ("never stop at a step ... try for 1 time only, if can't then just pass")."""
+    case = {**_case(), "merimen_caseid": "123", "photos_done_at": "2026-11-30"}
+    again = mac_run.MacRun(phase="B", code=0, plate="BNN6055", again=True)
+    o = mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path / "a"), runner=lambda *a, **k: again)
+    assert o.job_state == "requeue" and "runs once more by itself" in o.event
+    noted = mac_run.MacRun(phase="B", code=0, plate="BNN6055", notes=["BNN6055 NOT DELETED after the automatic second delete: [\"Door Rear RH\"]"])
+    o = mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path / "b"), runner=lambda *a, **k: noted)
+    assert o.job_state == "done" and o.event.startswith("Ready to submit in Merimen by hand") and "Door Rear RH" in o.event
+    assert "tried these once and went on" in o.event
+    price = mac_run.MacRun(phase="B", code=0, plate="BNN6055", stops=["BNN6055: Door Striker: no price"], hard=["BNN6055: Door Striker: no price"])
+    assert mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path / "c"), runner=lambda *a, **k: price).job_state == "failed"
+
+
+def test_final_checks_are_read_and_kept_as_notes_next_to_a_soft_line(tmp_path):
+    # review round 11: an ADD? / est [] line no longer hides the final check results: all of them become notes
+    b = _nc_batch(tmp_path)
+    out = B_OK.replace("BNN6055: OK\nBNN6055: OK\n", "BNN6055:   EMPTY COND Bonnet\n") + "  ADD? Fog Lamp Front LH\n"
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                          runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    assert run.ok and any("ADD?" in n for n in run.notes) and any("EMPTY COND" in n for n in run.notes)
+    assert any(l.startswith("NOTE ") and "EMPTY COND" in l for l in run.lines)   # on the timeline too
+
+
+def test_notes_come_back_on_the_finish_only_run_of_the_same_names(tmp_path):
+    b = _nc_batch(tmp_path)
+    out = B_OK.replace("est ['PDC filled=3", "est []\n  x ['PDC filled=3")
+    first = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                            runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    assert "did not fully land" in first.notes[0] and any("printed nothing (estfill)" in n for n in first.notes)
+    again = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=lambda c, e, t: (0, B_OK))
+    assert any("did not fully land" in n for n in again.notes)   # finish-only run of the same names keeps the earlier notes
+
+
+def test_a_cp_not_in_the_catalogue_writes_no_done_mark(tmp_path):
+    b = _nc_batch(tmp_path)
+    out = "BNN6055 STOP: CP not in catalogue 10@9 candidates []\n"
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                          runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    assert run.again and not run.stops   # review round 15: first time plans again by itself
+    assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))   # the next run applies the plan, nothing was applied
+
+
+def test_finish_off_does_not_fail_a_run_that_is_put_back(tmp_path, monkeypatch):
+    monkeypatch.setenv("FINISH", "0")
+    b = _nc_batch(tmp_path)
+    out = "BNN6055 tick ['ticked 3|1|1|0']\nBNN6055 STOP: Next did not reach the estimate page\n"
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                          runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    assert run.again and run.ok
+
+
+def test_a_stop_event_does_not_carry_the_notes(tmp_path):
+    # review round 12: the web reads the stop kind from the event's words; a note ("check the estimate", ADD?) would change it
+    case = {**_case(), "merimen_caseid": "123", "photos_done_at": "2026-11-30"}
+    price = mac_run.MacRun(phase="B", code=0, plate="BNN6055", stops=["BNN6055: Door Striker: no price"],
+                           hard=["BNN6055: Door Striker: no price"],
+                           notes=["BNN6055: Step 2 did not fully land in Merimen, check the estimate before submitting"])
+    o = mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path), runner=lambda *a, **k: price)
+    assert o.job_state == "failed" and "Door Striker" in o.event and "did not fully land" not in o.event
+
+
+def test_finish_notes_do_not_come_back_on_a_clean_finish_only_run(tmp_path):
+    # review round 12: the finish-only run did the delete and the checks again: their old notes are replaced, not carried
+    b = _nc_batch(tmp_path)
+    nd = 'BNN6055 NOT DELETED after the automatic second delete (left on the estimate, check before submitting): ["Door Rear RH"]\n'
+    out = B_OK.replace("est ['PDC filled=3", "est []\n  x ['PDC filled=3") + nd
+    first = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                            runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    assert any("NOT DELETED" in n for n in first.notes)
+    again = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=lambda c, e, t: (0, B_OK))
+    assert any("did not fully land" in n for n in again.notes) and not any("NOT DELETED" in n for n in again.notes)
+    third = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=lambda c, e, t: (0, B_OK))
+    assert not any("NOT DELETED" in n for n in third.notes)
+
+
+def test_a_not_confirmed_run_that_also_stops_for_money_is_not_put_back(tmp_path):
+    # review round 12: a PRICE STOP stops the case; the one automatic re-run is not used up, so Try again is still the first time
+    b = _nc_batch(tmp_path)
+    out = ("BNN6055 tick ['ticked 3|1|1|0']\nPRICE STOP BNN6055 Door Striker: an auto manual row has no price\n"
+           "BNN6055 STOP: Next did not reach the estimate page\n")
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                          runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    assert not run.again and not run.ok and run.hard
+    assert not os.path.exists(os.path.join(b, "plan_notconfirmed_BNN6055.txt"))
+    assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))   # review round 13: Try again applies the plan again
+    assert not any("did not fully land" in n for n in run.notes)
+    assert not any("runs once more by itself" in x for x in run.lines)
+
+
+def test_a_finish_failure_names_its_cause_in_the_stop(tmp_path):
+    # review round 12: finish.py's own stop line goes into the stop, not only "ended with code 124"
+    b = _nc_batch(tmp_path)
+    mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=lambda c, e, t: (0, B_OK))   # writes the done mark
+    assert os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                          runner=lambda c, e, t: (124, "BNN6055 STOP: finish.py ran over 600 s\n") if "finish.py" in " ".join(c) else (0, B_OK))
+    assert not run.ok and "finish.py ended with code 124" in run.stops[0] and "ran over 600 s" in run.stops[0]
+
+
+def test_a_cp_not_in_the_catalogue_plans_again_once_by_itself(tmp_path):
+    # review round 15: the same plan would repeat the stop on every press: the plan is dropped and made again, once automatically
+    b = _nc_batch(tmp_path)
+    out = "BNN6055 STOP: CP not in catalogue 10@9 candidates []\n"
+    run = lambda: mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                                  runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    open(os.path.join(b, "headstart_snap_BNN6055.json"), "w").write("{}")
+    first = run()
+    assert first.ok and first.again and not os.path.exists(os.path.join(b, "plan_made_BNN6055.txt"))
+    assert not os.path.exists(os.path.join(b, "headstart_snap_BNN6055.json"))   # round 16: the next run makes a full plan
+    assert "catalogue" in first.again_why
+    second = run()
+    assert not second.ok and any("CP not in catalogue" in s for s in second.stops)
+    assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+
+
+def test_a_cp_not_in_the_catalogue_with_a_price_stop_is_not_put_back_and_plans_again(tmp_path):
+    # review round 19 (design rev 25): with a money stop in the same run the case stops on both lines, the plan is still dropped
+    b = _nc_batch(tmp_path)
+    out = "BNN6055 STOP: CP not in catalogue 10@9 candidates []\nPRICE STOP BNN6055 Bracket: no price for this car\n"
+    open(os.path.join(b, "headstart_snap_BNN6055.json"), "w").write("{}")
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                          runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    assert not run.ok and not run.again
+    assert any("CP not in catalogue" in s for s in run.stops) and run.hard and any("no price" in s for s in run.stops)
+    assert not os.path.exists(os.path.join(b, "plan_made_BNN6055.txt"))
+    assert not os.path.exists(os.path.join(b, "headstart_snap_BNN6055.json"))
+    assert not os.path.exists(os.path.join(b, "plan_cpcat_BNN6055.txt"))
+
+
+def test_auto_manual_rows_are_a_note_on_the_ready_event(tmp_path):
+    run = mac_run.parse("B", "BNN6055", 0, 'BNN6055 AUTO MANUAL ROWS (not kept on / not on Select Parts): ["CP 1@2"] -> ["Bracket"]\n', _batch(tmp_path))
+    assert any("AUTO MANUAL ROWS" in n for n in run.notes)
+
+
+def test_the_requeue_event_names_the_cause(tmp_path):
+    case = {**_case(), "merimen_caseid": "123", "photos_done_at": "2026-11-30"}
+    again = mac_run.MacRun(phase="B", code=0, plate="BNN6055", again=True, again_why="the plan named a part code this case's catalogue does not have, so the plan is made again")
+    o = mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path), runner=lambda *a, **k: again)
+    assert o.job_state == "requeue" and "catalogue" in o.event and "Select Parts" not in o.event
+
+
+def test_the_earlier_runs_auto_rows_are_a_note_too(tmp_path):
+    run = mac_run.parse("B", "BNN6055", 0, 'BNN6055 AUTO MANUAL ROWS (of the earlier run, kept, not ticked again): ["CP 1@2"] -> ["Bracket"]\n', _batch(tmp_path))
+    assert any("of the earlier run" in n for n in run.notes)
+
+
+def test_thatcham_labour_still_ticked_is_a_note(tmp_path):
+    # review round 21: the line sel_lines prints for applyall's untickLeft reaches the ready event as a note
+    run = mac_run.parse("B", "BNN6055", 0, 'BNN6055 THATCHAM LABOUR STILL TICKED (Merimen kept it): ["Door Rear RH"]\n', _batch(tmp_path))
+    assert any("THATCHAM LABOUR STILL TICKED" in n for n in run.notes) and not run.stops

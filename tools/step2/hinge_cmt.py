@@ -153,3 +153,41 @@ def hinge_rule(rows, record=None):
             lines.append(f'HINGE CMT {kk}: "{old or ""}" -> "{w}"')
         record[k] = {"written": sorted(want), "count": n}
     return fix, stops, lines, record
+
+
+# ---- 2026-12-06 (WYP5152 / DCD4004): Door Regulator Motor Front/Rear from the row's own bracket ---------------------------------------
+# `Door Regulator Motor [LHF & RHR same]` is ONE part for the LH front and the RH rear door. The plan's comment gives the side; the
+# bracket entry for that side decides Front or Rear (RH + "RHR" -> "Rear RH", "RHF" -> "Front RH"). Same rule as fixc in applyall.mjs.
+REGULATOR = re.compile(r"\bDoor Regulator Motor\b", re.I)
+
+
+def regulator_cmt(full, cmt):
+    """The comment a regulator motor row should carry, from its bracket and the side in `cmt`; `cmt` unchanged when the row has no
+    usable bracket, the comment names no single side, or it names two doors ("&": typed by a person, or a qty-2 row)."""
+    c = _norm(cmt)
+    if not REGULATOR.search(full or "") or "&" in c:
+        return c
+    sides = re.findall(r"\b(LH|RH)\b", c)
+    m = re.search(r"\[([^\]]*)\]", full or "")
+    if len(set(sides)) != 1 or not m:
+        return c
+    e = re.search(rf"\b{sides[0]}([FR])\b", m.group(1))
+    return (("Front " if e.group(1) == "F" else "Rear ") + sides[0]) if e else c
+
+
+def regulator_rule(rows):
+    """rows: rows.mjs rows (field 4 = full text, field 6 = comment) -> ({"=<full>[#n]": comment}, [printed lines]).
+    Only rows whose comment disagrees with their bracket are written (keys as setcmt.mjs full-text keys, #n among identical rows)."""
+    fix, lines, seen, tot = {}, [], {}, {}
+    full = [(_norm(r[4]) if len(r) > 4 and r[4] else _norm(r[0]), _norm(r[6]) if len(r) > 6 and r[6] is not None else "")
+            for r in rows if r and _norm(r[0])]
+    for f, _ in full:
+        tot[f] = tot.get(f, 0) + 1
+    for f, c in full:
+        seen[f] = seen.get(f, 0) + 1
+        want = regulator_cmt(f, c)
+        if c and want != c:
+            k = "=" + f + (f"#{seen[f]}" if tot[f] > 1 else "")
+            fix[k] = want
+            lines.append(f'REGULATOR CMT {f}: "{c}" -> "{want}" (from its bracket)')
+    return fix, lines

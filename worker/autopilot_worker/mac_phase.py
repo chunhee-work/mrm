@@ -42,7 +42,7 @@ def root(env=None) -> str:
 
 # no customer details, only plate, Merimen case ids, the account name and the Step 2 plan (parts): the duplicate guard
 # (ids.txt, create_*) and the "same estimate on a re-run" / ticked-names guards (plan_* marks, final_plan_ copy), egm-mac r5
-KEEP_AFTER_DONE = re.compile(r"^(ids\.txt|create_submitted_.+|create_next_.+|plan_(made|applied|done|unloaded)_.+|final_plan_.+\.json)$")
+KEEP_AFTER_DONE = re.compile(r"^(ids\.txt|create_submitted_.+|create_next_.+|plan_(made|applied|done|unloaded|notconfirmed|cpcat)_.+|plan_notes_.+\.json|final_plan_.+\.json)$")
 
 
 def _stop_other_head_starts(batch: str, case: dict) -> None:
@@ -812,8 +812,14 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
         return gone
     if (again := _cut_off(run, "B", driver, common)):
         return again
+    if run.again and run.ok:   # owner 2026-12-06 ("try for 1 time only"): a Select Parts save not confirmed / page not loaded
+        why = run.again_why or "Select Parts did not go through (a save not confirmed, or the page did not load)"
+        return Outcome("requeue", event=f"Phase B: {why}. It runs once more by itself.", **common)
     if not run.ok:
         why = run.stops[0] if run.stops else f"phase_b ended with code {run.code}"
+        # review round 12: the notes stay OFF the stop event (they are NOTE lines on the timeline and come back on the ready event
+        # of the next run of these names): the web reads the stop kind from the event's words (case-stop.ts), and a note's words
+        # ("check the estimate", ADD?) would change that kind
         return Outcome("failed", case_status="waiting_user", error="mac_phase_b", event=f"Phase B stopped. {why}"[:EVENT_MAX], **common)
     if not writes:
         return Outcome("done", event="Phase B test run (TEST=1): the plan was made, Merimen was not changed.", **common)
@@ -822,8 +828,12 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
             os.remove(os.path.join(batch, f))
         except OSError:
             pass
+    # owner 2026-12-06 14:40: what Step 2 tried once and could not do is shown with the result, never a stop
+    notes = ("" if not run.notes else f" The worker tried these once and went on, check them in Merimen before submitting "
+             f"({len(run.notes)}): " + " | ".join(run.notes))
     return Outcome(
-        "done", case_status="checking", enqueue=["checks"], event="Ready to submit in Merimen by hand (Phase B done by the batch scripts)",
+        "done", case_status="checking", enqueue=["checks"],
+        event=f"Ready to submit in Merimen by hand (Phase B done by the batch scripts).{notes}"[:EVENT_MAX],
         require_snapshot=case.get("photos_snapshot"),
         stale_event="Phase B saved, but the names changed meanwhile. A new Phase B runs once 完成 is pressed on the new names", **common,
     )

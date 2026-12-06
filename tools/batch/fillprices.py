@@ -15,6 +15,7 @@ from mrm import safe, par, ids, wait_login, H
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "tools", "step2"))
+import side_guard  # noqa: E402
 import manual_prices  # noqa: E402  plan #246: ONE fixed-price table + evaluator for manual rows and N/A catalogue rows
 
 
@@ -90,7 +91,11 @@ def main():
     except (OSError, ValueError): META = {}
     def one(p):
         c, e = I[p]
-        rows = json.loads(safe("rows.mjs", c, e, "session_base.txt") or "[]")
+        # 2026-12-06: finish.py passes ROWS_STATE=1 when ~/mrm-bot/state/rows_<P>_now.json is applyall's fresh read-back (no second read)
+        rf = os.path.join(H, "state", f"rows_{p}_now.json")
+        rows = side_guard.load_rows(rf) if os.environ.get("ROWS_STATE") == "1" else None   # None: missing, empty or unreadable
+        if rows is None:
+            rows = side_guard.parse_rows(lambda: safe("rows.mjs", c, e, "session_base.txt"))
         cat = json.load(open(os.path.join(H, "s2", f"cat_{p}.json")))["cat"]
         pl = plan(p, cat, rows, R, META.get(p, ""), manual_prices.twin_prices(b, p) if manual_prices.on() else None)
         for k, (v, src, n) in pl.items():

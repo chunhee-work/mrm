@@ -112,3 +112,34 @@ Cloudflare Turnstile checks **sign-up, log-in and forgot-password** for bots (ow
 - **Runbook:** on "security check" complaints or those log lines, check Cloudflare's status page and the `turnstile-down` counters. If Cloudflare is down more than 15 minutes and sign-ups matter, set `TURNSTILE_ENFORCE=off` and redeploy; set it back when Cloudflare is up; look again every 30 minutes. A bad release: Vercel Instant Rollback first (faster than a redeploy).
 - **Secret rotation:** rotate in Cloudflare → update `TURNSTILE_SECRET_KEY` (production) → redeploy → sign up / log in / reset once on `app.autopilotclaim.com`. Drift shows as `CAPTCHA_CONFIG` + the alert, never as an open door. A wrong **site key** or a domain missing from the widget is different: the widget refuses in the browser before any request reaches us, so there is no server alert (pages say the check could not load, without blaming the visitor's network; a wrong device clock gets its own message). Guarded by the production build (no test or missing keys), the host redirect to listed hosts, and the real-browser check on both hosts after every key or domain change.
 - **Test row:** the production check signs up `delivered+turnstile@resend.dev` (Resend's test inbox): one unverified row, no cases, kept on purpose.
+
+## Mac live-test port (2026-12-06, PR 260, design `egm-260/design.md`)
+- **Start gap is one lock per Merimen account** (`/tmp/mrm-start-<uid>-<account>`, `MRM_START_LOCK`; owner 2026-12-06 13:05
+  MYT rejected the one-lock-for-the-whole-Mac-mini version: "why need to queue 25min"). Every node start `mrm.py` makes (scripts
+  and login checks) for an account is 0.5 s after the previous start of the SAME account, across every process and HOME of the
+  macOS user (the worker on 9322 and the owner's hand runs on 9222 can both be TC0607: one lock). Different accounts' Chromes
+  start in parallel. The evidence (6 starts at once logged TC0607 out, 12 spaced were fine) is about one account's login.
+  - Cost: per account at most 2 starts a second (~25-30 starts per case in Phase B), so many cases on ONE account still queue;
+    the way to 100 cases at once is cases spread over several accounts' Chromes (one Chrome per account, owner 2026-12-05).
+  - Not live-tested with two accounts at once yet: the gate run checks the start lock only (its login check opens no page);
+    two accounts opening Merimen pages in the same second is watched on the first multi-account worker run.
+- **No hand step in Merimen for what the worker can do (owner 2026-12-06 13:05 MYT, "no let user do. All automated").** A part
+  that does not stay ticked after 2 Saves, or is not on Select Parts, becomes a manual estimate row (playbook 07: a catalogue
+  miss is a manual row; named from the catalogue label without code, part number and bracket), priced by `manual_prices.py`; a second part
+  of the same name is not merged into that row but is a NOT ADDED note (a merged qty would be overwritten by plan / fixed qty); a
+  misc is never added by hand (playbook 08) and is a `MISC NOT TICKED` line; the lost-Save stop is only "nothing ticked at all";
+  the account in the start lock is the `MRM_ACCOUNT` label (one label per Merimen login); the N labour Thatcham ticks for a door / windscreen no photo asks for is
+  unticked (one more Select Parts Save); a delete still on the page is tried once more. Owner 2026-12-06 14:40 MYT ("never stop at a step,
+  all automated, try for 1 time only, if can't then just pass"): a Select Parts save not confirmed puts the job back once by
+  itself, a second time is passed (finish.py runs, a note); "did not fully land", NOT DELETED and the final check lines are
+  notes on the "ready to submit" event, not stops. PRICE / HINGE STOP stay stops (money); a plan CP not in the catalogue is
+  planned again once by itself (full plan), the second time for the same names it is a stop; so are a crash after 3 put-backs, and the photo-work stops outside Step 2; each with its reason in the UI.
+- **`APPLYALL` (applyall.mjs, the owner's one-tab Mac script) is in the repo and off by default.** Whether it replaces the old
+  chain is the owner's call after a clean gate run on 22322366 (design "Rollout"). Until then the worker runs only the old chain.
+- **finish.py writes `state/rows_<P>_now.json` after its last change; checkall.py reads that file (`ROWS_STATE=1`) on every
+  path** instead of opening the page again seconds later. With `APPLYALL=1` a clean applyall read-back is reused up to 15 min,
+  as long as finish writes nothing (`FRESH` / `DIRTY` / `REUSE`).
+- **Review round 12 (rev 19):** notes never go on a stop event (the website reads the stop kind from its words); a finish-only
+  run carries over only the apply-stage notes; the Thatcham labour untick is behind `UNTICK_THATCHAM` (default on, owner
+  2026-12-06 "all automated"), its Save not confirmed is a Select Parts STOP on both paths (PR 251; rev 20), and the gate run turns it off if it never sticks (playbook 07
+  says Apply & Submit adds it back).

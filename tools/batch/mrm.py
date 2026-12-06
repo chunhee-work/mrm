@@ -54,8 +54,14 @@ def old_select_parts_copies():
     """Review rounds 22-23: the Select Parts node scripts in ~/mrm-bot that predate the wait-polling STOP / "at" contract (no
     PRESS_AS). apply_plan.py and add_missing.py run from a checkout but these from ~/mrm-bot; an old copy there would tick with the
     old double press and its STOP fix would only repeat the old code. A file that is absent is not judged."""
-    return [f for f in ("waitready.mjs", "tickall.mjs", "gonext.mjs")
-            if os.path.exists(f"{H}/{f}") and "PRESS_AS" not in open(f"{H}/{f}", encoding="utf-8").read()]
+    old = [f for f in ("waitready.mjs", "tickall.mjs", "gonext.mjs")
+           if os.path.exists(f"{H}/{f}") and "PRESS_AS" not in open(f"{H}/{f}", encoding="utf-8").read()]
+    # PR 260 round 2: an installed folder (tickall.mjs there) without the read-back script (or applyall.mjs with APPLYALL on) would
+    # stop every case as "Save not confirmed": the same check stop as an old copy, before anything is ticked
+    if os.path.exists(f"{H}/tickall.mjs"):
+        need = ["selcheck.mjs"] + (["applyall.mjs"] if os.environ.get("APPLYALL", "0").strip() in ("1", "on", "yes") else [])
+        old += [f"{f} (missing)" for f in need if not os.path.exists(f"{H}/{f}")]
+    return old
 
 
 OLD_COPIES_FIX = ("run `bash tools/mrm-bot/sync.sh diff` (keep any hand fix in ~/mrm-bot: `collect` it first), then "
@@ -99,10 +105,58 @@ def acc_env():
     return {**os.environ, "SESSF": SESSF, "CDP": CDP}
 
 
-def run(*a, timeout=900):
+GAP = float(os.environ.get("START_GAP", "0.5"))
+# one start lock per Merimen ACCOUNT (owner 2026-12-06: no 25-min queue for 100 cases): the 0.5 s rule protects one account's login
+# (2026-11-30: 6 starts in the same instant logged TC0607 out), so starts of the same account are spaced across every process and
+# HOME of this macOS user (the worker on 9322 and the owner's hand runs on 9222 can both drive TC0607: /tmp is shared by both),
+# while different accounts' Chromes start in parallel. One lock for the whole Mac mini capped it at 2 starts/s for every case.
+_ACC_TAG = re.sub(r"[^A-Za-z0-9_-]", "_", ACC)[:64] or "x"
+START_LOCK = os.environ.get("MRM_START_LOCK") or f"/tmp/mrm-start-{os.getuid()}-{_ACC_TAG}"
+START_LOCK_HOME = os.environ.get("MRM_START_LOCK_HOME")   # the fallback lock; default: this user's own home folder (pwd), per account
+
+
+def _stagger(clock=time.time, sleep=time.sleep):
+    """2026-11-30 test: 6 scripts started in the SAME instant -> all failed and TC0607 was logged out; started 0.5 s apart,
+    12 ran at once (14/14 OK, still logged in). Every node start of this Merimen account, across all processes and HOMEs of this
+    user, waits until GAP s after the last start of the same account (file lock on START_LOCK); other accounts do not wait. worker/autopilot_worker/mac_run.py relies on this for the .mjs starts."""
+    import fcntl
+    # 0600, never through a link, and only a file of this user: /tmp is shared, a link or another user's file planted there must
+    # not be written through or let someone else hold the lock. Else the same lock in this user's own home folder (pwd, not $HOME:
+    # the worker's HOME differs), so starts stay spaced; only when neither opens does each start wait one full gap.
+    import pwd
+    fd = None
+    for path in (START_LOCK, START_LOCK_HOME or os.path.join(pwd.getpwuid(os.getuid()).pw_dir, f".mrm-start-{_ACC_TAG}.lock")):
+        try:
+            fd = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        except OSError as ex:
+            print(f"mrm.py: start lock {path} unusable ({ex.__class__.__name__})", file=sys.stderr)
+            continue
+        if os.fstat(fd).st_uid == os.getuid():
+            break
+        print(f"mrm.py: start lock {path} belongs to another user", file=sys.stderr)
+        os.close(fd); fd = None
+    if fd is None:
+        sleep(GAP)
+        return
+    with os.fdopen(fd, "r+") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            fh.seek(0); last = float(fh.read().strip() or 0)
+            w = last + GAP - clock()
+            if 0 < w <= GAP:   # a clock jumped back: never wait longer than one gap
+                sleep(w)
+            fh.seek(0); fh.truncate(); fh.write(repr(clock())); fh.flush()
+        except ValueError:
+            fh.seek(0); fh.truncate(); fh.write(repr(clock())); fh.flush()
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
+def run(*a, timeout=900, env=None):
     sync_session()  # checks same_chrome first   # a newer login in the window always wins over the saved file, before ANY script touches Merimen
+    _stagger()       # never two Merimen scripts in the same instant (0.5 s apart)
     a = [SESSF if x == "session_base.txt" else x for x in a]
-    r = subprocess.run(["node", *a], capture_output=True, text=True, cwd=H, timeout=timeout, env=acc_env())
+    r = subprocess.run(["node", *a], capture_output=True, text=True, cwd=H, timeout=timeout, env={**acc_env(), **(env or {})})
     return r.stdout + r.stderr
 
 
@@ -156,10 +210,12 @@ def newest_session(tabs):
 def logged_in():
     # PASSIVE check first: the window's own tab + its own session, no new page, no saved file (never kicks a fresh login out)
     sync_session()
+    _stagger()   # 2026-12-06: the login checks start node too (every apply_plan / finish / checkall starts with them)
     r = subprocess.run(["node", "chklogin_passive.mjs"], cwd=H, capture_output=True, text=True, timeout=60, env=acc_env()).stdout.strip()
     if r.endswith("OK") or r.endswith("LOGGEDOUT"):
         return r.endswith("OK")
     # 2026-11-06: one Chrome window per account -> always test TC0607 (session_base) in its own window, never the newest other session
+    _stagger()
     return subprocess.run(["node", "chklogin.mjs"], cwd=H, capture_output=True, text=True, timeout=120,
                           env=acc_env()).stdout.strip().endswith("OK")
 
@@ -172,6 +228,7 @@ def wait_login():
         print("LOGGEDOUT: Merimen logged out (the worker logs in again and goes on)", flush=True); sys.exit(75)
     f = os.path.join(H, SESSF)
     t0 = os.path.getmtime(f)
+    _stagger()
     subprocess.run(["node", "ensuretab.mjs"], cwd=H, capture_output=True, timeout=120, env=acc_env())   # user 2026-10-30: a merimen.com.my page must be open BEFORE login
     print("LOGGEDOUT: please run  cd ~/mrm-bot && node relogin.mjs   (waiting, will continue by itself)", flush=True)
     # user 2026-11-04: "when you get stuck on the login, just send me a notification" -> flag file; tools/mrm-bot/login_watch.sh
@@ -194,13 +251,13 @@ def wait_login():
 # scripts that only read Merimen: a page blip may still be read again inside one run under the website worker (MRM_WORKER=1)
 READ_ONLY = {"rows.mjs", "chkorder.mjs", "wl.mjs", "listdocs_pdf.mjs", "listphotos.mjs", "vmodel.mjs", "selstate.mjs", "cmtread.mjs",
              "adjtotal.mjs", "esttotal.mjs", "emptycond.mjs", "selcat2.mjs", "miscread.mjs", "pinkchk.mjs", "chklogin.mjs",
-             "chklogin_passive.mjs"}
+             "chklogin_passive.mjs", "selcheck.mjs"}
 
 
-def safe(*a, retries=2, timeout=900):
+def safe(*a, retries=2, timeout=900, env=None):
     """run a script; if the output shows a logout, wait for the user's relogin and run it again"""
     for _ in range(retries + 1):
-        o = run(*a, timeout=timeout)
+        o = run(*a, timeout=timeout, env=env)
         if not any(x in o for x in LOGOUT) and "reading 'value'" not in o:
             return o
         wait_login()   # under MRM_WORKER a logout ends the run here (exit 75)

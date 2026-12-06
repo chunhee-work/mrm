@@ -1,42 +1,55 @@
-# MRM — Merimen motor-claim work (read this first, every session)
+# MRM website + worker (chunhee-work/mrm): read this first, every session
 
-Reply in **Simplified Chinese**, ALWAYS, even when the user writes in English. Merimen part/field names stay in English.
+Reply in **Simplified Chinese**, always, even when the user writes in English. Merimen part and field names stay in English.
 
-**Doing cases: do NOT read `TUTORIAL.md` or `HANDOVER.md`.** They are only for setting up a new machine or handing the work to a new agent. For cases, read only the playbook file for each step (table below). Quick check before Merimen work: `bash tools/mrm-bot/doctor.sh`. Memory lives in the repo folder `memory/` (index `memory/MEMORY.md`): write new memories there and commit them. Script arguments, when needed: `tools/mrm-bot/README.md`.
+This repo is the **website + worker**, not the Mac terminal flow. Most of the old Mac steps are done by the site or the worker now. Do NOT read `TUTORIAL.md`, `HANDOVER.md` or `JEV-HANDOFF.md` unless you are setting up a new machine.
 
-## The rule that matters most
-The step playbooks in `playbook/` hold ALL of the user's rules, one file per step. **Before doing a step, Read its playbook file in full, even if you think you remember it.** Long sessions get compressed and rules are lost. Every past mistake came from skipping this.
+## How a case runs here (do not rebuild what already exists)
+| Step | Who does it | Where |
+|---|---|---|
+| Case arrives | the user uploads on the website | `web/src/app/cases/new`, `api/upload` |
+| Read the PDF bundle (step 1) | the website, through the API, with the playbook 01 copy | `web/src/lib/read-docs.ts` → `cases.case_data` |
+| Photo model + naming | the `photo_model` job + the web page `/cases/[id]/photos` | `pipeline.py`, `typesafe/photo_train/name_rules.py` |
+| 「完成」 | the user presses it on the web page → `phase_b` job | `web/src/lib/photos/server.ts` `setDone`, `pipeline.py` `followup_steps` |
+| Login / relogin | the worker itself (`MERIMEN_RELOGIN`) | `relogin.py`, `login_flow.py`, `keepalive.py` |
+| Phase A | `mac_run` → `tools/batch/phase_a.py` (`WORKER_MAC_SCRIPTS=on`) | cwd `~/apc-worker/mrm`, `.mjs` from `~/apc-worker/home/mrm-bot` |
+| Head-start plan / plan | `mac_headstart.py` / `mac_plan.py` (`claude -p` + `tools/step2/brief.md`) | `~/mrm-bot/s2/final_plan_<P>.json` |
+| Phase B + Step 2 | `phase_b.py` → `apply_plan.py` → `finish.py` | `mac_run.py` |
+| Stops | `mac_run.parse` / `phase_b`. **Stops:** `PRICE STOP` / `HINGE STOP`, `CP not in catalogue` (planned again once by itself first), crashes, a plain non-zero exit, `FINISH=0`, the pre-tick checks (no plan, protected file changed, old copies, no final names), photo names changed after ticking, the Phase B photo work. **Notes** (owner 2026-12-06: try once, then pass) on the "Ready to submit" event, never on a stop event: a Select Parts save not confirmed / page not loaded (runs once more by itself first), "did not fully land", NOT DELETED, `AUTO MANUAL ROWS (` / `AUTO MANUAL ROW NOT ADDED`, `THATCHAM LABOUR STILL TICKED`, `MISC NOT TICKED`, `ADD?` and the other soft lines, the final checks. Full list: `egm-260/design.md` §9 | |
+| End | "Ready to submit in Merimen by hand": the worker never submits | `mac_phase.py` |
 
-| Before you… | Read |
+Not used here, so skip those parts of the playbooks: WhatsApp intake (`wa_watch`, `intake.py`), step-1 reading agents, the claude.ai 照片命名台 artifact / ArtifactData / cron, `autorun.py`, Google Sheet paste, push notifications, the user running `relogin.mjs`, `login_watch`, Mac banners, progress messages.
+
+## Which playbook to read (only these)
+The playbooks hold the claim rules. Read the file in full before you change code or prompts for that step.
+
+| Before you change… | Read |
 |---|---|
-| start any batch / anything with Merimen, WhatsApp, Google Sheet, git | `playbook/00-start-and-rules.md` |
-| read a case's PDF bundle | `playbook/01-read-documents.md` |
-| create a case in Merimen | `playbook/02-create-case.md` **and** `playbook/12-model-choices.md` (which model option for the RC) |
-| name photos / publish or re-read the 照片命名台 | `playbook/03-photo-naming.md` **and** `playbook/10-car-models.md` (this model's rare items + names) **and** `playbook/11-car-logos.md` (badge names) |
-| fill the Adjuster Report | `playbook/04-adjuster-report.md` |
-| set discounts/labour rates, write narratives | `playbook/05-rates-and-narratives.md` |
-| upload documents or photos, relabel photos | `playbook/06-upload-docs-and-photos.md` |
-| **Select Parts + Labour (Step 2)** | `playbook/07-select-parts-and-labour.md`, `memory/mistakes-log-sinar-batch2.md` **and** `playbook/10-car-models.md` |
-| finish any case | add what you learned about that model to `playbook/10-car-models.md` |
-| estimate details (conditions, misc, paint, manual parts, qty, comments) | `playbook/08-estimate-details.md` |
-| finish a batch: report tables, car-model report, sheet, re-sync after review | `playbook/09-finish-and-report.md` |
+| security / script rules | `playbook/00-start-and-rules.md` sections: autonomy, only two waits, security, script hygiene (skip trigger modes, WhatsApp, Sheet, relogin, progress messages) |
+| document reading (site prompt) | `playbook/01-read-documents.md` (extraction rules only) |
+| case creation | `playbook/02-create-case.md` + rules part of `playbook/12-model-choices.md`; 12 tables and `12b` are lookup only (`grep -n -i "<MAKE>.*<MODEL>"`) |
+| photo names | `playbook/03-photo-naming.md` naming rules only + `10-car-models.md` + `11-car-logos.md` |
+| Adjuster Report / rates / narratives / uploads | `playbook/04`, `05`, `06` |
+| Step 2 (parts, labour, estimate details) | `playbook/07`, `playbook/08`, `playbook/10`, `memory/mistakes-log-sinar-batch2.md` |
+| car-model report / final checks | `playbook/09` checks + car-model report only |
 
-## Workflow (one instruction = every case; two phases — user 2026-10-23)
-**Start:** `wa_watch.sh` (background) sees chong's file → `python3 tools/batch/intake.py <batch_dir> <msg_id>` (fetch + unzip + case folders + RC pages, ~5 s) → read ONLY the RC pages → `meta_rc.json` → `META=… photos.py model` (builds the page) → publish at once (playbook 00).
-**Phase A (no stopping):** 1 read docs → 2 photo model → **publish the 照片命名台 FIRST** (user 2026-11-04: so the user can name photos while Claude works) → 3 create → 4 Adjuster Report → 5 rates → 6 narratives → 7 upload DOC → 8 upload photos with the model's names (user 2026-11-04: upload first, the user may name slowly; a case ALREADY marked 「完成」 is skipped with `DONE_PLATES=…` and `phase_b.py` uploads it with the final names) → **car-model report** (playbook 09 format).
-Then push a notification + one line: `照片命名台 ready: <PLATES>`. Start the Step 2 planning agents on the model names now (playbook 07 "head start"); they only plan, nothing is ticked. Also start the 2-min cron that watches each case's 「完成」 (playbook 09). **STOP. Do NOT touch Select Parts, Labour or Miscellaneous until the user says they have finished the 照片命名台.**
-**Phase B (per case, as soon as the user presses that case's 「完成」 on the page — or all cases on "done" in chat):** dump db `names`/`orders`/`extras` (Space-added parts, no photo) → `python3 tools/batch/phase_b.py <batch> <db_dir> <PLATE>` (final names; uploads the photos if not in Merimen yet, else relabel + reorder to the user's names/order and checks; new Step 2 draft + changed names) → 9 planning agents in REVISE mode for the changed names, then ONE `apply_plan.py` run for all cases (ends with `finish.py` auto-fix + checks) → 10 estimate details → 11 Google Sheet. Push a notification when done.
-The other stop: a missing document → send `<PLATE> pending <doc>` and continue with the other cases.
+After editing `playbook/` (or names.json, photo-rules, labour rules, model_choice_stats): run `node scripts/sync-playbook.mjs` (CI runs `--check`).
 
-## When the user corrects something
-1. Fix it in Merimen.
-2. Add the rule to the matching `playbook/0X-*.md`, under the right heading, not just to `memory/`.
-3. Put it into the scripts (`typesafe/step2_plan.py`, `typesafe/photo_train/name_map.py`, `~/mrm-bot/*.mjs`) when it can be automated.
-4. Commit and push.
-Ask (with the photo) only when the reason for a change is unclear.
+## When the user corrects a claim rule
+1. Add the rule to the matching `playbook/0X-*.md` under the right heading.
+2. Put it in the code that applies it (`tools/step2/*`, `tools/mrm-bot/*.mjs`, `typesafe/step2_plan.py`, `name_rules.py`).
+3. `node scripts/sync-playbook.mjs`, tests, PR.
+
+## Work rules of this repo
+- Branch + small commits + PR to `main`. The PR body needs `Plan: #N`, or `Plan: none (<reason, 3+ words>)` with a `fix` / `hotfix` / `copy` label (plan-gate check).
+- Tests before the PR: `python -m pytest worker/tests -q`, `node --test worker/cdp.test.mjs`, in `web/`: lint, typecheck, `npm test`. Tests load `tools/` directly: never replace `tools/` wholesale with another copy; merge.
+- Technical decisions go in `web/DECISIONS.md`. Production migrations only with the owner's OK.
+- After a merge, on the Mac mini: `git pull` in `~/apc-worker/mrm`, then `bash worker/mac_host/setup.sh` (it copies the `.mjs` to `~/apc-worker/home/mrm-bot`).
+- Test in Merimen only on the spare case 22322366. Never create test cases.
 
 ## Never
-- Log in with a password, or print/commit any credential (the handoff file, `typesafe/driver.py`). Never run `relogin*.mjs` / `login.mjs` yourself: the user runs `cd ~/mrm-bot && node relogin.mjs`. Never print or commit `~/mrm-bot/session_base.txt`.
-- Build Merimen URLs for dsp_docmanage / act_docinfo, or fetch files of other accounts' cases. Both log the session out.
-- Close the automation Chrome window (port 9222). keepalive.mjs must be running.
+- Type, print or commit a password, key, token or `session_base.txt`. The worker logs in from the encrypted login the user saved on `/connection`; you never handle the login.
+- Build Merimen URLs for `dsp_docmanage`, `act_docinfo` or `dsp_getfile`. Never click Logout.
+- Close the automation Chrome (port 9322). Never start Merimen scripts of the same Merimen account in the same instant (0.5 s apart, through `tools/batch/mrm.py`).
 - Pipe a script that saves into `| head`.
+- Touch "Pending for Approval" cases. Send WhatsApp messages. Put personal data in git or test fixtures.

@@ -12,11 +12,17 @@ Per case it prints only problems:
   - CMT NOT NEEDED / HINGE NO CMT / AIRCON MISC / CHASSIS SET   user rules 2026-10-30
   - SYNC         photo name <-> estimate row problems (tools/naming-desk/sync_check.py), if <batch_dir>/db_names exists
   - TOTAL        Adj Rpt total (Claim Subfolder page); "< 6000" is flagged
-Needs <batch_dir>/ids.txt; photo names from ~/mrm-bot/photoplan.json.
+  - WINDSCREEN?  Windscreen Front part with no windscreen photo (Thatcham auto-add from N Front Pillar Outer; finish.py deletes it)
+Needs <batch_dir>/ids.txt; photo names from <batch_dir>/report/final_<P>.json + extras (else ~/mrm-bot/photoplan.json).
+2026-12-06, no second read of what was just read: ROWS_STATE=1 = ~/mrm-bot/state/rows_<P>_now.json is fresh (finish.py wrote it);
+REUSE=P1,P2 = applyall.mjs read those cases back seconds ago and nothing changed since (state/fresh_<P>.json: comments, empty
+conditions, total; state/sel_<P>_now.json) -> no Merimen page is opened for them.
 """
 import json, os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mrm import safe, par, ids, wait_login, H, close_tabs_if_alone
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "step2"))
+import side_guard  # noqa: E402
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 CMT_RX = r"Sensor|Bracket|Hinge|Spring|Shock|Driveshaft|Strut|Retainer"
@@ -25,24 +31,44 @@ CMT_RX = r"Sensor|Bracket|Hinge|Spring|Shock|Driveshaft|Strut|Retainer"
 def main():
     b = sys.argv[1]; I = ids(os.path.join(b, "ids.txt")); plates = sys.argv[2:] or list(I)
     wait_login()
-    photos = json.load(open(os.path.join(H, "photoplan.json")))
+    reuse = {x for x in os.environ.get("REUSE", "").split(",") if x}; rows_state = os.environ.get("ROWS_STATE") == "1"
     tmp = os.path.join(b, "_one_ids")
     os.makedirs(tmp, exist_ok=True)
 
     def one(p):
         c, e = I[p]; probs = []
         f1 = os.path.join(tmp, p + ".txt"); open(f1, "w").write(f"{p} {c} {e}\n")
-        rows = json.loads(safe("rows.mjs", c, e, "session_base.txt") or "[]")
-        json.dump(rows, open(os.path.join(H, "state", f"rows_{p}_now.json"), "w"))
-        open(os.path.join(H, "state", f"sel_{p}_now.json"), "w").write(safe("selstate.mjs", c, e, "session_base.txt"))
-        empty = safe("emptycond.mjs", f1).strip().split(" ", 1)[-1]
+        F = None
+        if p in reuse:
+            try:
+                F = json.load(open(os.path.join(H, "state", f"fresh_{p}.json")))
+                if __import__("time").time() - F["t"] >= 900: F = None   # same 15-min boundary as finish.py
+            except (OSError, ValueError, KeyError):
+                F = None
+        rf = os.path.join(H, "state", f"rows_{p}_now.json")
+        rows = None
+        if (F or rows_state) and os.path.exists(rf):
+            rows = side_guard.load_rows(rf)   # missing, empty or unreadable = "not read", never "no rows"
+        if rows is None:
+            rows = side_guard.parse_rows(lambda: safe("rows.mjs", c, e, "session_base.txt"))
+            side_guard.save_rows(rf, rows)   # a failed read is never written: finish.py's last check reads the page again
+            if not rows:
+                probs.append("ROWS NOT READ (rows.mjs gave no rows after 3 tries)")
+        if not F:
+            open(os.path.join(H, "state", f"sel_{p}_now.json"), "w").write(safe("selstate.mjs", c, e, "session_base.txt"))
+        empty = json.dumps(F["empty"]) if F else safe("emptycond.mjs", f1).strip().split(" ", 1)[-1]
+        try:   # a locked row ("... (readonly)") cannot take a condition: not a problem here, as in applyall and finish.py
+            el = [x for x in json.loads(empty) if not str(x).endswith("(readonly)")]
+            empty = json.dumps(el) if el else "[]"
+        except ValueError:
+            pass
         if empty not in ("[]", ""):
             probs.append("EMPTY COND " + empty)
         na = [x[0] for x in rows if x[2] in ("", "N/A", "0.00")]
         if na:
             probs.append("NO PRICE " + ", ".join(na))
         try:
-            cm = json.loads(safe("cmtread.mjs", c, e) or "[]")
+            cm = F["cmt"] if F else json.loads(safe("cmtread.mjs", c, e) or "[]")
         except ValueError:
             cm = []
         has = {}
@@ -86,12 +112,11 @@ def main():
                     miss = sorted({w for w in want if w not in rn})
                     if miss:
                         probs.append(f"CHASSIS SET missing {miss}")
-        names = {x[2] for x in photos.get(p, [])}
-        for x in rows:
-            m = re.match(r"Door (Front|Rear) (LH|RH)$", x[0])
-            if m and not any(n.startswith(f"Door {m.group(1)} {m.group(2)}") for n in names):
-                probs.append(f"DOOR? {x[0]} has no photo (Thatcham? delete with delrow.mjs)")
-        tot = safe("adjtotal.mjs", f1).strip().split()
+        # the same keep as finish.py: a part the case was ticked with is never reported here
+        for nm in side_guard.thatcham_extra(rows, side_guard.names_for(b, p, H), side_guard.cp_labels(H, p)):
+            probs.append(("WINDSCREEN? " if nm.startswith(("Windscreen", "Front Windscreen")) else "DOOR? ") + nm
+                         + " has no photo (Thatcham add? delete it in Merimen, or add a photo of it)")
+        tot = [p, str(F["total"])] if F and F.get("total") else safe("adjtotal.mjs", f1).strip().split()
         t = tot[1] if len(tot) > 1 else "?"
         try:
             low = float(t.replace(",", "")) < 6000

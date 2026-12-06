@@ -9,7 +9,9 @@ const url=`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRestinterface&f
 // element-presence poll isn't a safe stand-in here — keep the original
 // fixed wait for this specific goto.
 await page.goto(url,{waitUntil:'domcontentloaded'});await page.waitForTimeout(4500);
-const existing=await page.evaluate(()=>{const n=+document.querySelector('[name=PROWCNT]').value;const o=[];for(let i=1;i<=n;i++){const d=document.getElementById('PDS'+i);if(d&&d.value)o.push(d.value.trim().toLowerCase());}return o;});
+// 2026-12-06 (WYP5152 test): a SAVED manual row is plain text (td PTDS<i>) + a part-number input PPN<i>, no PDS<i> input ->
+// it was not seen and a second run added the row again. Manual row = PDS<i> input (not saved yet) or PPN<i> (saved).
+const existing=await page.evaluate(()=>{const n=+document.querySelector('[name=PROWCNT]').value;const o=[];for(let i=1;i<=n;i++){const d=document.getElementById('PDS'+i),td=document.getElementById('PTDS'+i);if(d&&d.value)o.push(d.value.trim().toLowerCase());else if(td&&document.querySelector('[name=PPN'+i+']'))o.push(((td.childNodes[0]||{}).textContent||'').replace(/\s+/g,' ').trim().toLowerCase());}return o;});
 let added=0;
 for(const [g,desc,price,qty,cmt] of P){ if(existing.includes(desc.toLowerCase())) continue;
   const r=await page.evaluate(({g,desc,price,qty,cmt})=>{const gp=document.getElementById('PADDGP');gp.setAttribute('KEY',g);gp.value=oest.PGrp[g];
