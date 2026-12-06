@@ -141,7 +141,7 @@ node setcmt.mjs <cid> <ext> session_base.txt cmt.json            # {"<exact row 
 node setcond.mjs <cid> <ext> session_base.txt cond.json          # {"<row name prefix>": "Cut"}
 node setqty.mjs <cid> <ext> session_base.txt '{"Bumper Clips":"15","Bumper Rear Sensor":"2"}'   # by row-name prefix
 node rows.mjs <cid> <ext> session_base.txt                       # [[name, qty, price, condition], …] -> check everything
-node delrow.mjs <cid> <ext> session_base.txt "Name A|Name B"     # delete manual rows by exact name
+node delrow.mjs <cid> <ext> session_base.txt "Name A|Name B"     # delete rows by exact name; a name with no exact row also matches a row name without its [bracket]
 node delrow_price.mjs <cid> <ext> session_base.txt "Name@123.45" # delete only the row with that name AND price
 node dedup.mjs <cid> <ext> session_base.txt "<exact name>"       # keep one row of a duplicated name
 ```

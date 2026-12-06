@@ -108,3 +108,16 @@ Fixed:
   not "everything not on the page".
 
 Settled (added): ht mark reset by a put-back run (accepted, like nn_mark).
+
+## Round 6 (rev 11 -> rev 12): not clean
+Reviewers: design critic, implementation readiness, codebase details. All ran. 1 Major (design critic), Nits; the two plan
+reviewers found no Blocker / Major.
+
+Fixed:
+- Major: playbook 07 still said a planned misc not on Select Parts is a Try-again STOP; now: a box on the page still off = the
+  hand-tick STOP; a planned part / misc not on Select Parts = "did not fully land", added by hand, final checks only. §8 says so.
+- The worker's first-time sentence still had "(a misc that is not on Select Parts ...)" (split string missed in round 5): removed;
+  now equals the pinned sentence. Stray comma in §6 quote fixed.
+- Nits: Goals list the fallback and `stop` path as gate-run covered; `names_for` photoplan.json fallback; gate-run env order
+  (BATCH_DIR before HOME, `$HOME` paths); run 7 STOP line is a prefix check; HINGE CMT only in runs 1, 3-6; README changes named;
+  applyall read-back guards `childNodes[0]` in two more spots; verification record rev 12 (1272 passed / 82 skipped).

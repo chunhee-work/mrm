@@ -1,4 +1,4 @@
-# Port the Mac live-test fixes into the website worker (PR 260, rev 11, 2026-12-06)
+# Port the Mac live-test fixes into the website worker (PR 260, rev 12, 2026-12-06)
 
 Revisions:
 - rev 2 took in `egm-260/zoom_out_report.md`;
@@ -10,7 +10,8 @@ Revisions:
 - rev 8 took in review-loop round 2;
 - rev 9 took in review-loop round 3;
 - rev 10 took in review-loop round 4;
-- rev 11 took in review-loop round 5.
+- rev 11 took in review-loop round 5;
+- rev 12 took in review-loop round 6.
 
 ## Goals & Non-Goals
 ### Goal
@@ -23,8 +24,9 @@ This PR brings those fixes into this repo and merges them with the repo's own wo
 - the per-account Chrome code in `tools/batch/mrm.py`.
 
 This PR is done when all of these hold:
-- every Design item is in the repo with a test, with two exceptions covered by the gate run (Rollout):
-  - the applyall reuse layer (`REUSE` / `FRESH` / `DIRTY`), which is off by default;
+- every Design item is in the repo with a test, with these exceptions covered by the gate run (Rollout):
+  - the applyall reuse layer (`REUSE` / `FRESH` / `DIRTY`), apply_plan's fallback after a not-`ok` applyall run, and its
+    `stop` return (no fallback Saves after an unconfirmed Select Parts Save): gate runs 1, 2 and 4-7; all off by default;
   - the wiring inside finish.py's `one()` and checkall.py's `one()` (which rows read is reused, the order of the delete check):
     both scripts run a batch on import. Their rules (`delete_left`, `not_deleted`, `thatcham_extra`, `cp_labels`, `parse_rows`,
     `load_rows`, `save_rows`) live in `side_guard` and are unit-tested; this wiring is on by default, so gate run 3 checks it;
@@ -110,7 +112,7 @@ Also out of scope:
   the rows, never from the plan.
 - **Manual prices by code** (`MANUAL_PRICES` on, `manual_prices.apply`, plan #246 A): manual row prices are set by code from
   the price rules in playbook 08, never by the planner.
-- **`names_for`** (`side_guard.py`): the case's photo names plus Space extras. It returns `None` when there is no names file.
+- **`names_for`** (`side_guard.py`): the case's photo names plus Space extras. When `report/final_<P>.json` is missing it falls back to `~/mrm-bot/photoplan.json[<P>]`; it returns `None` only when both are missing.
 - **`one()`**: the per-case function in apply_plan.py and in finish.py.
 - **Where things run**:
   - The website worker runs on the owner's Mac mini, from its checkout `~/apc-worker/mrm`, with `HOME=~/apc-worker/home`.
@@ -255,8 +257,8 @@ apply_plan's `tick_readback` runs after tickall's own STOP / "at" check, in this
 Every STOP goes through `nostop`, so gonext, the estimate steps and finish.py do not run for that plate.
 
 The worker's own sentence for the stop (`mac_run.phase_b`):
-- **Step 4 stop, first time**: "Some parts or misc did not stay ticked on Select Parts after 2 tries: tick them in Merimen by hand
- , press Save and each Apply & Submit, then press Try again (the
+- **Step 4 stop, first time**: "Some parts or misc did not stay ticked on Select Parts after 2 tries: tick them in Merimen by hand,
+  press Save and each Apply & Submit, then press Try again (the
   rest of Step 2 runs then)". No done mark is written, so Try again applies the plan again; `batch/plan_handtick_<P>.txt`
   records the photo-names hash (the same hash as the other plan marks), so the second stop is "in a row" only while the photo
   names are unchanged. That re-apply also clicks again the labour Merimen took off; Merimen takes it off again and it is
@@ -402,7 +404,8 @@ playbook/07 gains the 2026-12-06 lines:
 - a saved manual copy row (a manual row with the same name as a catalogue row) counts as manual;
 - comments come from the row's bracket;
 - Thatcham adds with no photo are deleted on every run;
-- the labour read-back.
+- the labour read-back: a box on the page still off is the hand-tick STOP; a planned part or misc not on Select Parts at all
+  ends "Step 2 did not fully land" (added by hand, then only the final checks).
 
 It also replaces its 2026-11-30 "worker-only delete after checkall" bullet with a pointer to the new Thatcham section (that delete
 is gone), so the playbook holds one rule.
@@ -528,7 +531,7 @@ owner's rules repo; confirm it there).
 4. Gate run on spare case 22322366, by hand, from the checkout of step 2 (`RULES_DIR`, else `~/apc-worker/mrm`).
    - **Before step 4:** the automation Chrome on port 9322 must be running and logged in (stopping the worker does not close it;
      never close it).
-   - **Environment:** `HOME=~/apc-worker/home BATCH_DIR=~/apc-worker/home/gate-260 MRM_ACCOUNT=TC0607
+   - **Environment:** `BATCH_DIR=$HOME/apc-worker/home/gate-260 HOME=$HOME/apc-worker/home MRM_ACCOUNT=TC0607
      MRM_CDP=http://127.0.0.1:9322 MANUAL_PRICES=1`, no `MRM_WORKER`. Without `MRM_CDP` mrm.py would use port 9222, the owner's
      Chrome. TC0607 is a fixed account, so no `MRM_CDP_BROWSER` is needed (a worker-made `a…` account would need it). applyall
      runs through `mrm.run`, which never runs a script twice; `safe()`'s owner-path re-run applies only to the old chain's scripts.
@@ -565,7 +568,7 @@ owner's rules repo; confirm it there).
         saved;
      6. `APPLYALL=1 APPLYALL_FORCE_FAIL=1` on the clean case: the fallback before any page opens;
      7. `APPLYALL=1 APPLYALL_FORCE_FAIL=sel` on the clean case: a Select Parts failure after a Save stops the case (expected:
-        one `STOP: applyall Select Parts not confirmed: APPLYALL_FORCE_FAIL=sel` line, exactly one Select Parts Save in the
+        one line starting `STOP: applyall Select Parts not confirmed: APPLYALL_FORCE_FAIL=sel`, exactly one Select Parts Save in the
         applyall log, no Next, no details write, finish.py skipped).
    - **Clean means:**
      - no STOP line except run 7's;
@@ -574,7 +577,8 @@ owner's rules repo; confirm it there).
        brought back that a delete removed;
      - run 2 adds no row;
      - no row of the case's own is deleted; Thatcham re-adds after each Save are deleted and listed in `THATCHAM DELETED`;
-     - the comments follow the bracket rules, and a `HINGE CMT` line is printed for the Door Front Hinge LH;
+     - the comments follow the bracket rules, and in runs 1 and 3-6 a `HINGE CMT` line is printed for the Door Front Hinge LH (run 2 finds the comment already right and
+       prints none; run 7 does not reach finish.py);
      - each applyall stage log holds exactly one `RESULT` line.
    - **Record:** the time of each stage, and which runs started clean. Target: run 1 under 60 s, against the 6.5 min baseline
      (run 3 gives today's time on the same case).
@@ -585,7 +589,7 @@ owner's rules repo; confirm it there).
 6. Turn `APPLYALL=1` on only after a clean gate run and the owner's decision on the old chain.
 
 ## Detailed Implementation Plan
-Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on the branch (2026-12-06, rev 10):
+Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on the branch (2026-12-06, rev 12):
 - `python -m pytest worker/tests -q`: 1272 passed, 82 skipped (CI has no Chromium);
 - the browser files with Chromium (`PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers python -m pytest -rs
   worker/tests/test_saved_manual_rows.py worker/tests/test_thatcham_delete.py worker/tests/test_tick_check.py
@@ -743,7 +747,8 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
   fresh, so checkall gets no `REUSE` for it); the fresh-path conditions on `DIRTY` (from Item 3b).
 - Modify `tools/batch/checkall.py`: new `REUSE`.
 - Modify `tools/batch/fillprices.py`: new `ROWS_STATE`.
-- Modify `worker/mac_host/setup.sh` and `tools/mrm-bot/README.md`. `tools/mrm-bot/sync.sh` needs no change: it installs every file
+- Modify `worker/mac_host/setup.sh` (install and check applyall.mjs / selcheck.mjs) and `tools/mrm-bot/README.md` (the
+  `STAGE=all node applyall.mjs ...` usage line and the delrow exact-first line). `tools/mrm-bot/sync.sh` needs no change: it installs every file
   of the folder.
 - Tests:
   - `worker/tests/test_applyall_fake.py` (new) with `worker/tests/fake_merimen.py` (new; HTTPS fake Merimen in real Chromium):

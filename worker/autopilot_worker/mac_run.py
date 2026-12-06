@@ -846,8 +846,8 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         if names:
             with open(ht_mark, "w", encoding="utf-8") as f:
                 f.write(names)
-        say("Some parts or misc did not stay ticked on Select Parts after 2 tries: tick them in Merimen by hand (a misc that is "
-            "not on Select Parts: add it on the estimate), press Save and each Apply & Submit, then press Try again (the rest of Step 2 runs then). Cause: " + stop_line)
+        say("Some parts or misc did not stay ticked on Select Parts after 2 tries: tick them in Merimen by hand, "
+            "press Save and each Apply & Submit, then press Try again (the rest of Step 2 runs then). Cause: " + stop_line)
     elif no_next and code == 0 and not cut:
         if names:
             with open(nn_mark, "w", encoding="utf-8") as f:

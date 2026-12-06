@@ -196,8 +196,8 @@ const rd=await page.evaluate(()=>{const n=+document.querySelector('[name=PROWCNT
     if(pt){const tr=pt.closest('tr');let d=e?(e.tagName==='INPUT'?e.value:e.textContent):tr.cells[1].textContent;rows.push([d.replace(/\s+/g,' ').trim().slice(0,45),(document.querySelector('[name=PBT'+i+']')||{}).value,pt.value,(pdc||{}).value]);}
     // after the save a manual row is text (td) + PPN<i> (2026-12-06: it was looked for as an input -> every case with a manual row read "manual row not saved" and fell to the old chain)
     if(e&&e.tagName==='INPUT'&&e.value)man.push(e.value.trim().toLowerCase());else if(e&&document.querySelector('[name=PPN'+i+']'))man.push(((e.childNodes[0]||{}).textContent||'').replace(/\s+/g,' ').trim().toLowerCase());
-    if(pdc&&e){const d=(e.tagName==='INPUT'?e.value:e.childNodes[0].textContent).trim();if(!(pdc.value||'').trim())empty.push(d+(pdc.readOnly?' (readonly)':''));}}
-  const cmt=[...document.querySelectorAll('input.clsCmmt')].map(c=>{const td=c.closest('td');return [td.childNodes[0].textContent.trim(),c.value]});
+    if(pdc&&e){const d=(e.tagName==='INPUT'?e.value:((e.childNodes[0]||{}).textContent||'')).trim();if(!(pdc.value||'').trim())empty.push(d+(pdc.readOnly?' (readonly)':''));}}
+  const cmt=[...document.querySelectorAll('input.clsCmmt')].map(c=>{const td=c.closest('td');return [((td.childNodes[0]||{}).textContent||'').trim(),c.value]});
   return {rows,empty,cmt,man,paint:((window.gPWM||{})[0]||{}).manCustom||''};});
 R.rows=await page.evaluate('('+ROWS_FN+')()').catch(()=>[]);R.cmt=rd.cmt;R.empty=rd.empty;
 if(!rd.rows.length)why.push('no rows after save');
