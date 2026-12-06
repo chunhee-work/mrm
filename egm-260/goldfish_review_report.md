@@ -134,3 +134,11 @@ Fixed:
   Item 7 moved to Item 7; Item 7 lists the `one()` applyall call and FRESH to finish; applyall sets `selSaved` before the Save
   click; case-stop pin carries the full STOP text; phase_b: a `ticked 0|0|0|0` with a "planned but not on the page" line is not
   the "page did not load" retry (test).
+
+## Round 8 (rev 13 -> rev 14): not clean
+2 Majors: Thatcham N labour for deleted rows stays (documented + timeline line asks to untick; owner later rejected hand steps,
+see rework); APPLYALL=1 applyall.mjs (missing) check untested (tests added, `_old` drops APPLYALL). Nits fixed: §8 wording,
+run 7 line, gate-run paths / 9322 session, fillprices item placement, no-RESULT fallback accepted, mark-reset wording.
+
+Loop paused 2026-12-06 13:05 MYT: owner rejected the 25-min queue and every hand step in Merimen ("all automated"). Rework
+(per-account start lock, automatic fallbacks instead of hand steps) comes before the next round.

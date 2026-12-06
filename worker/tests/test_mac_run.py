@@ -993,7 +993,7 @@ def test_not_confirmed_twice_removes_the_mark(tmp_path):
     assert not os.path.exists(os.path.join(b, "plan_notconfirmed_BNN6055.txt"))
 
 
-def test_old_select_parts_copies(tmp_path):
+def test_old_select_parts_copies(tmp_path, monkeypatch):
     """Round 22: the node scripts come from ~/mrm-bot; old copies (no PRESS_AS) are named, an absent folder is not judged."""
     h = str(tmp_path / "mrm-bot")
     assert mac_run.old_select_parts_copies(h) == []
@@ -1002,7 +1002,10 @@ def test_old_select_parts_copies(tmp_path):
         open(os.path.join(h, f), "w").write("export const PRESS_AS = 1" if f != "gonext.mjs" else "old")
     assert mac_run.old_select_parts_copies(h) == ["gonext.mjs", "selcheck.mjs (missing)"]
     open(os.path.join(h, "selcheck.mjs"), "w").write("x")
+    monkeypatch.delenv("APPLYALL", raising=False)
     assert mac_run.old_select_parts_copies(h) == ["gonext.mjs"]
+    monkeypatch.setenv("APPLYALL", "1")
+    assert mac_run.old_select_parts_copies(h) == ["gonext.mjs", "applyall.mjs (missing)"]
 
 
 def test_old_copies_stop_before_anything_is_ticked(tmp_path, monkeypatch):

@@ -10,9 +10,9 @@ from autopilot_worker import mac_run
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
-def _old(tmp_path):
-    e = {k: v for k, v in os.environ.items() if not k.startswith("MRM_")}
-    e.update(HOME=str(tmp_path))
+def _old(tmp_path, **extra):
+    e = {k: v for k, v in os.environ.items() if not k.startswith("MRM_") and k != "APPLYALL"}
+    e.update(HOME=str(tmp_path), **extra)
     code = "import sys; sys.path.insert(0, 'tools/batch'); import mrm; print(','.join(mrm.old_select_parts_copies()))"
     return subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=e, capture_output=True, text=True, check=True).stdout.strip()
 
@@ -26,6 +26,7 @@ def test_mrm_names_old_copies(tmp_path):
     assert _old(tmp_path) == "tickall.mjs,selcheck.mjs (missing)"   # an installed folder without the read-back script
     (h / "selcheck.mjs").write_text("x")
     assert _old(tmp_path) == "tickall.mjs"
+    assert _old(tmp_path, APPLYALL="1") == "tickall.mjs,applyall.mjs (missing)"   # APPLYALL on: applyall.mjs is needed too
 
 
 def test_the_two_lists_are_the_same():

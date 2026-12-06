@@ -110,7 +110,7 @@ def one(p):
             out.append("NOT DELETED, delete by hand: " + json.dumps(left))
         tg = [t for t in tx if t not in left] if R else []
         if tg:   # after the check, only rows that are gone; starts with the plate, so mac_run.parse puts it on the case timeline
-            print(f"{p} THATCHAM DELETED (no photo): {json.dumps(tg)}", flush=True)
+            print(f"{p} THATCHAM DELETED (no photo; untick their N labour on Select Parts by hand before submitting): {json.dumps(tg)}", flush=True)
     # owner 2026-11-30 (NCH5773: Bumper Rear Sensor qty 1, no comment; playbook 07 Sensors): ONE side-less bumper sensor row for an
     # axle and no LH / RH sensor row there -> qty 2 (the comment below then adds "Rear LH & Rear RH")
     sq = {}
