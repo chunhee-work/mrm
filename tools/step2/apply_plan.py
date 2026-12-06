@@ -7,6 +7,7 @@ import side_guard
 import manual_prices
 import hinge_cmt
 import labour_table
+import tick_check
 B=os.environ.get("BATCH_DIR", os.path.dirname(os.path.abspath(__file__))); H=os.path.expanduser('~/mrm-bot')
 ids={l.split()[0]:l.split()[1:] for l in open(B+'/ids.txt') if l.strip()}
 # write every case of this batch into extmap ONCE, merged with the file (batch 7: two apply runs each wrote their own copy
@@ -58,6 +59,33 @@ def _rows(c,e):
         try: return json.loads(o[o.index('['):])
         except ValueError: __import__('time').sleep(3)
     print('rows.mjs gave no rows for',c,flush=True); return []
+def _selcheck(c,e,p):
+    """selcheck.mjs: what is ticked now + planned items on the page that are not ticked (read-only). None when unreadable."""
+    for _ in range(2):
+        o=run('selcheck.mjs',c,e,'session_base.txt',f'{H}/s2/apply_{p}.json')
+        for l in reversed(o.splitlines()):
+            if l.startswith('{'):
+                try: return json.loads(l)
+                except ValueError: break
+        __import__('time').sleep(2)
+    return None
+def tick_readback(p,c,e):
+    """After tickall: read the selection page back, tick once more what did not stick, read again. False = stop this case."""
+    st=_selcheck(c,e,p)
+    if st and st.get('miss'):
+        print(p,'not ticked after save 1:',json.dumps(st['miss']),flush=True)
+        run('tickall.mjs',c,e,'session_base.txt',f'{H}/s2/apply_{p}.json',log=f'{H}/s2/apply2_{p}.log')
+        st=_selcheck(c,e,p)
+    if st is None:
+        print(p,'tick read-back could not read the Select Parts page (selstate snapshot instead)',flush=True)
+        open(f'{H}/state/sel_{p}_mine.json','w').write(run('selstate.mjs',c,e,'session_base.txt')); return True
+    open(f'{H}/state/sel_{p}_mine.json','w').write(json.dumps(st.get('sel') or {}))
+    lines,cp=tick_check.readback_lines(p,st)
+    for l in lines: print(l,flush=True)
+    if cp:
+        print(p,'STOP: parts not ticked after 2 tries:',json.dumps(cp),'- tick them in Select Parts by hand, then Try again',flush=True)
+        return False
+    return True
 def one(p):
     c,e=ids[p]
     P=json.load(open(f'{H}/s2/final_plan_{p}.json'))
@@ -83,7 +111,7 @@ def one(p):
     for l in side_guard.sensor_pairs(P,C): print(p,'sensor',l,'qty 2 +',P['cmt'][l],flush=True)
     json.dump({'CP':P['CP'],'N':P['N'],'R':P['R'],'CM':P.get('CM',[])},open(f'{H}/s2/apply_{p}.json','w'))   # parts + labour + misc in ONE save
     o=run('tickall.mjs',c,e,'session_base.txt',f'{H}/s2/apply_{p}.json',log=f'{H}/s2/apply_{p}.log'); print(p,'tick',[l for l in o.splitlines() if 'ticked' in l][:1])
-    open(f'{H}/state/sel_{p}_mine.json','w').write(run('selstate.mjs',c,e,'session_base.txt'))
+    if not tick_readback(p,c,e): return
     run('gonext.mjs',c,e,'session_base.txt')
     if P.get('manual') and manual_prices.on():
         # plan #246 A: every manual price is set by code (playbook 08 order), never the agent's; the catalogue rows Merimen priced are

@@ -145,7 +145,7 @@ def wait_login():
 # scripts that only read Merimen: a page blip may still be read again inside one run under the website worker (MRM_WORKER=1)
 READ_ONLY = {"rows.mjs", "chkorder.mjs", "wl.mjs", "listdocs_pdf.mjs", "listphotos.mjs", "vmodel.mjs", "selstate.mjs", "cmtread.mjs",
              "adjtotal.mjs", "esttotal.mjs", "emptycond.mjs", "selcat2.mjs", "miscread.mjs", "pinkchk.mjs", "chklogin.mjs",
-             "chklogin_passive.mjs"}
+             "chklogin_passive.mjs", "selcheck.mjs"}
 
 
 def safe(*a, retries=2, timeout=900):
