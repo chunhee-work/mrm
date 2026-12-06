@@ -148,10 +148,10 @@ READ_ONLY = {"rows.mjs", "chkorder.mjs", "wl.mjs", "listdocs_pdf.mjs", "listphot
              "chklogin_passive.mjs", "selcheck.mjs"}
 
 
-def safe(*a, retries=2, timeout=900):
+def safe(*a, retries=2, timeout=900, env=None):
     """run a script; if the output shows a logout, wait for the user's relogin and run it again"""
     for _ in range(retries + 1):
-        o = run(*a, timeout=timeout)
+        o = run(*a, timeout=timeout, env=env)
         if not any(x in o for x in LOGOUT) and "reading 'value'" not in o:
             return o
         wait_login()   # under MRM_WORKER a logout ends the run here (exit 75)

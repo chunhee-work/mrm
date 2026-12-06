@@ -35,6 +35,21 @@ def rows(c, e):
     print(f"   rows.mjs gave no rows for {c} after 3 tries", flush=True); return []
 
 
+FRESH = {x for x in os.environ.get("FRESH", "").split(",") if x}   # cases applyall.mjs read back seconds ago (apply_plan.py, APPLYALL=1)
+DIRTY = set()   # cases this script changed in Merimen -> their applyall read-back is stale
+
+
+def fresh(p):
+    """applyall.mjs's read-back of this case (state/fresh_<P>.json: comments, empty conditions, total), when it is under 15 min old."""
+    if p not in FRESH:
+        return None
+    try:
+        F = json.load(open(f"{H}/state/fresh_{p}.json"))
+        return F if __import__("time").time() - F["t"] < 900 and os.path.exists(f"{H}/state/rows_{p}_now.json") else None
+    except (OSError, ValueError, KeyError):
+        return None
+
+
 def _key(x):
     return re.sub(r"\s*\[.*$", "", str(x[0])).strip()
 
@@ -44,24 +59,31 @@ def one(p):
     P = json.load(open(f"{H}/s2/final_plan_{p}.json"))
     # rows to delete: the plan's "delete" + Thatcham's own adds with no photo (Door Front/Rear LH/RH, Windscreen Front; playbook 07).
     # 2026-12-06 (WYP5152 / b14): on every run, not only under MRM_WORKER, and Windscreen Front too (N Front Pillar Outer pulls it in)
-    R0 = rows(c, e)
+    F = fresh(p)
+    rf = f"{H}/state/rows_{p}_now.json"
+    # 2026-12-06: after applyall.mjs its read-back is used (no Merimen page); otherwise one rows read, as before
+    R0 = json.load(open(rf)) if F else rows(c, e)
     have = {x[0] for x in R0} | {_key(x) for x in R0}
     tx = side_guard.thatcham_extra(R0, side_guard.names_for(B, p, H))
-    gone = sorted({d for d in P.get("delete") or [] if d in have} | set(tx))
+    gone = sorted({d for d in P.get("delete") or [] if not R0 or d in have} | set(tx))
     if gone:
-        o = safe("delrow.mjs", c, e, "session_base.txt", "|".join(gone))
+        o = safe("delrow.mjs", c, e, "session_base.txt", "|".join(gone)); DIRTY.add(p)
         last = next((l for l in reversed(o.splitlines()) if l.startswith("deleted rows")), "")
         out.append(("Thatcham add with no photo " + json.dumps(tx) + "; " if tx else "") + (last[:160] or "delrow printed nothing"))
-    o = subprocess.run([sys.executable, os.path.join(REPO, "tools/batch/fillprices.py"), B, p], env={**os.environ, "APPLY": "1"},
+    reuse = bool(F) and p not in DIRTY   # nothing changed since applyall's read-back: fillprices takes the rows file (ROWS_STATE)
+    o = subprocess.run([sys.executable, os.path.join(REPO, "tools/batch/fillprices.py"), B, p],
+                       env={**os.environ, "APPLY": "1", **({"ROWS_STATE": "1"} if reuse else {})},
                        capture_output=True, text=True, cwd=REPO).stdout.strip()
-    if o: out.append("prices: " + " | ".join(o.splitlines()))
+    if o:
+        out.append("prices: " + " | ".join(o.splitlines())); DIRTY.add(p)
+    reuse = bool(F) and p not in DIRTY
     try:
-        cm = json.loads(safe("cmtread.mjs", c, e) or "[]")
+        cm = F["cmt"] if reuse else json.loads(safe("cmtread.mjs", c, e) or "[]")
     except ValueError:
         cm = []
     has = {n for n, v in cm if v.strip()}
     fix = {}
-    R = rows(c, e)
+    R = R0 if reuse else rows(c, e)
     if gone:
         # 2026-12-06 (WYP5152 test): the line said "deleted" while delrow had matched nothing -> say what is still there
         left = side_guard.not_deleted(gone, R)
@@ -78,6 +100,7 @@ def one(p):
             sq[re.sub(r"\s*\[.*$", "", one[0][0]).strip()] = 2
             one[0][1] = "2"
     if sq:
+        DIRTY.add(p)
         o = safe("setqty.mjs", c, e, "session_base.txt", json.dumps(sq)); out.append("sensor qty 2: " + (o.strip()[-120:] or json.dumps(sq)))
     for x in R:
         key = re.sub(r"\s*\[.*$", "", x[0]).strip()
@@ -102,6 +125,7 @@ def one(p):
     fix.update(rfix)
     if fix:
         f = f"{H}/s2/autocmt_{p}.json"; json.dump(fix, open(f, "w"))
+        DIRTY.add(p)
         o = safe("setcmt.mjs", c, e, "session_base.txt", f) or ""; out.append("comments: " + json.dumps(fix, ensure_ascii=False))
         for k in re.findall(r"^NOT SET (.+)$", o, re.M):
             k = k.strip()
@@ -116,13 +140,17 @@ def one(p):
         # plan #246 A: the next 完成 after a price stop (finish-only branch): settle every stopped manual price from the page
         at = os.environ.get("DONE_PRESSED_AT")
         manual_prices.settle(B, p, rows(c, e), pressed_at=float(at) if at else None, out=lambda l: print(l, flush=True))
-    open(f"{H}/state/rows_{p}_now.json", "w").write(json.dumps(rows(c, e)))
+    if not (F and p not in DIRTY):   # applyall's read-back is still what the page shows: no second read
+        open(rf, "w").write(json.dumps(rows(c, e)))
     print(f"== {p}\n  " + ("\n  ".join(out) or "nothing to fix"), flush=True)
 
 
 wait_login()
 par(one, plates)
-chk = subprocess.run([sys.executable, os.path.join(REPO, "tools/batch/checkall.py"), B] + plates, capture_output=True, text=True, cwd=REPO).stdout
+# 2026-12-06: one() has just written every rows_<P>_now.json (ROWS_STATE); a case applyall.mjs read back and nothing changed since opens no
+# page at all in checkall (REUSE)
+chk = subprocess.run([sys.executable, os.path.join(REPO, "tools/batch/checkall.py"), B] + plates, capture_output=True, text=True, cwd=REPO,
+                     env={**os.environ, "ROWS_STATE": "1", "REUSE": ",".join(p for p in plates if fresh(p) and p not in DIRTY)}).stdout
 if os.environ.get("MRM_WORKER") == "1":
     # 2026-11-30 website worker (NCH5773): a Door part with no photo of that door is a Thatcham auto-add (playbook 07, 10:
     # "delete it on the parts page"). On the Mac Claude deletes it by hand; the worker has no one to do that, so delete it here
@@ -130,12 +158,13 @@ if os.environ.get("MRM_WORKER") == "1":
     gone = False
     for p in plates:
         doors = re.findall(rf"^{re.escape(p)}:.*", chk, re.M)
-        doors = sorted(set(re.findall(r"DOOR\? (Door (?:Front|Rear) (?:LH|RH)) has no photo", doors[0] if doors else "")))
+        doors = sorted(set(re.findall(r"(?:DOOR|WINDSCREEN)\? (Door (?:Front|Rear) (?:LH|RH)|Windscreen Front|Front Windscreen|Windscreen) has no photo",
+                                      doors[0] if doors else "")))
         if doors:
             c, e = I[p]
             o = safe("delrow.mjs", c, e, "session_base.txt", "|".join(doors))
             print(f"{p}: door with no photo deleted (Thatcham) {doors}: " + (o.strip().splitlines() or [""])[-1][:160], flush=True)
-            gone = True
+            gone = True; DIRTY.add(p)
     if gone:
         chk = subprocess.run([sys.executable, os.path.join(REPO, "tools/batch/checkall.py"), B] + plates, capture_output=True, text=True, cwd=REPO).stdout
 print(chk)
@@ -144,7 +173,8 @@ if os.environ.get("NAMES_DIR"):
                          capture_output=True, text=True, cwd=REPO).stdout)
 # 2026-11-04 (user audit: 45 cases had photo items never selected): EVERY photo name vs the estimate rows, every case.
 # Fresh rows first. Any "ADD?" line must be resolved (tick / manual row / say why it is covered) before the case is done.
-for p in plates:
+for p in [x for x in plates if x in DIRTY or not os.path.exists(os.path.join(H, "state", f"rows_{x}_now.json"))]:
+    # 2026-12-06: one() wrote every rows file seconds ago; only a case changed since (the door delete above) is read again
     c, e = I[p]
     # 2026-11-30 (NCH5773 "FULL CHECK DID NOT RUN"): the raw rows.mjs output is not always plain JSON, and sync_check json.load()s
     # this file -> it crashed. Write the parsed rows (read again up to 3 times) like one() does.

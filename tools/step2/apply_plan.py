@@ -1,5 +1,5 @@
 """apply ~/mrm-bot/s2/final_plan_<P>.json in Merimen: tick -> misc -> snapshot -> details -> manual -> estfill -> qty/cmt -> fillempty"""
-import json,subprocess,sys,os
+import json,subprocess,sys,os,time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'batch'))
 from mrm import safe, wait_login, close_tabs_if_alone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -30,8 +30,8 @@ def _merge_ext():
             except OSError: pass
             raise
 _merge_ext()
-def run(*a,log=None):
-    o=safe(*a)   # waits for the user's relogin and retries if Merimen logged out
+def run(*a,log=None,env=None):
+    o=safe(*a,env=env)   # waits for the user's relogin and retries if Merimen logged out
     if log: open(log,'w').write(o)
     return o
 import re
@@ -86,6 +86,67 @@ def tick_readback(p,c,e):
         print(p,'STOP: parts not ticked after 2 tries:',json.dumps(cp),'- tick them in Select Parts by hand, then Try again',flush=True)
         return False
     return True
+def price_manual(p,c,e,P,C):
+    if P.get('manual') and manual_prices.on():
+        # plan #246 A: every manual price is set by code (playbook 08 order), never the agent's; the catalogue rows Merimen priced are
+        # on the details page now (copy rows take their twin's price). Stops are printed as "PRICE STOP <plate> ..." and the case goes on.
+        try: model=json.load(open(B+'/meta.json')).get(p,'')
+        except (OSError,ValueError): model=''
+        pn=side_guard.names_for(B,p,H)
+        known=None if pn is None else {manual_prices.base(n).lower() for n in pn}|{manual_prices.base(side_guard.label(l)).lower() for _,l,_ in (C.get('cat') or [])}
+        R0=_rows(c,e)   # no page rows = no copy-row prices: a reference price would differ from a run that read them -> recorded stop
+        manual_prices.apply(P,plate=p,batch=B,case_id=c,model=model,rows=R0,photo_names=known,
+                            stop_all=None if R0 else "the estimate rows could not be read, so no price was set")
+    for m in P.get('manual',[]):   # user 2026-11-04: Suspension Crossmember Front / Rear ALWAYS in group 130 Undercarriage
+        if re.search(r'suspension crossmember|crossmember.*suspension',m[1],re.I) and m[0]!='130': print(p,'group',m[0],'-> 130 for',m[1]); m[0]='130'
+FRESH=[]   # cases applyall.mjs finished cleanly: finish.py / checkall.py reuse its read-back instead of reading Merimen again
+def applyall_on(env=None):
+    return (env if env is not None else os.environ).get('APPLYALL','0').strip() in ('1','on','yes')
+def _applyall_run(p,c,e,stage,log):
+    o=run('applyall.mjs',c,e,'session_base.txt',f'{H}/s2/applyall_{p}.json',p,log=log,env={'STAGE':stage})
+    try: R=json.loads([l for l in o.splitlines() if l.startswith('RESULT ')][-1][7:])
+    except (IndexError,ValueError): R={'ok':False,'why':['applyall printed no RESULT line']}
+    keep=[l[:220] for l in o.splitlines() if re.match(r'(ticked|thatcham|not ticked|planned but|paint|added|set PDC|comment from|manual copy)',l) or re.search(r' done',l)]
+    print(p,'applyall',stage,' | '.join(keep),flush=True)
+    return R
+def applyall(p,c,e,P,C):
+    """2026-12-06 (Mac live test: 完成 -> estimate done in ~40 s instead of 6.5 min): the whole case in ONE tab (applyall.mjs), behind
+    APPLYALL=1. With manual rows priced by code it runs in two stages (Select Parts + Next, then the details page) and prices the rows
+    from the rows Next built, as the old chain does. True = saved and the read-back matches the plan; False -> the old chain."""
+    t0=time.time()
+    T={'CP':P['CP'],'N':P['N'],'R':P['R'],'CM':P.get('CM',[]),'qty':P.get('qty',{}),'delete':P.get('delete',[])}
+    cm=dict(P.get('cmt') or {})
+    if hinge_cmt.rule_on(): cm={k:v for k,v in cm.items() if not hinge_cmt.HINGE.search(k)}   # door hinge comments: finish.py's code rule
+    T['cmt']=cm
+    two=bool(P.get('manual')) and manual_prices.on()
+    def write():
+        T['manual']=P.get('manual',[]); T['codePrices']=manual_prices.on()
+        json.dump(T,open(f'{H}/s2/applyall_{p}.json','w'))
+    if two:
+        T['manual']=[]; json.dump(T,open(f'{H}/s2/applyall_{p}.json','w'))
+        R1=_applyall_run(p,c,e,'sel',f'{H}/s2/applyall_sel_{p}.log')
+        sel_lines(p,R1)
+        if not R1.get('ok'):
+            print(p,'applyall not clean -> the old chain:',R1.get('why'),flush=True); return False
+        price_manual(p,c,e,P,C); write()
+        R=_applyall_run(p,c,e,'det',f'{H}/s2/applyall_det_{p}.log'); R['sel']=R1.get('sel') or {}
+    else:
+        price_manual(p,c,e,P,C); write()
+        R=_applyall_run(p,c,e,'all',f'{H}/s2/applyall_{p}.log'); sel_lines(p,R)
+    if not R.get('ok'):
+        print(p,'applyall not clean -> the old chain:',R.get('why'),flush=True); return False
+    for n in ('mine','now'): json.dump(R.get('sel') or {},open(f'{H}/state/sel_{p}_{n}.json','w'))
+    json.dump(R['rows'],open(f'{H}/state/rows_{p}_now.json','w'))
+    json.dump({'t':time.time(),'cmt':R.get('cmt') or [],'empty':R.get('empty') or [],'total':R.get('total')},open(f'{H}/state/fresh_{p}.json','w'))
+    if P.get('manual') and manual_prices.on() and R['rows']: manual_prices.missing_after_apply(P,R['rows'],plate=p)
+    print(p,f'applyall done in {time.time()-t0:.0f} s',flush=True)
+    FRESH.append(p); return True
+def sel_lines(p,R):
+    """applyall's Select Parts read-back, printed like tick_readback (labour Merimen takes off = a note; a part still off = a STOP
+    by the old chain's own read-back after the fallback)."""
+    if R.get('notOnPage'): print(p,'planned but not on the page:',json.dumps(R['notOnPage']),flush=True)
+    if R.get('keptOther'): print(p,'kept the N/R already ticked:',json.dumps(R['keptOther']),flush=True)
+    if R.get('labourNotTicked'): print(p,'LABOUR NOT TICKED (Merimen took it off, check):',json.dumps(R['labourNotTicked']),flush=True)
 def one(p):
     c,e=ids[p]
     P=json.load(open(f'{H}/s2/final_plan_{p}.json'))
@@ -110,21 +171,11 @@ def one(p):
     for k,l,why in side_guard.guard(P,C,side_guard.names_for(B,p,H)): print(p,'SIDE GUARD removed',k,l,'-',why,flush=True)
     for l in side_guard.sensor_pairs(P,C): print(p,'sensor',l,'qty 2 +',P['cmt'][l],flush=True)
     json.dump({'CP':P['CP'],'N':P['N'],'R':P['R'],'CM':P.get('CM',[])},open(f'{H}/s2/apply_{p}.json','w'))   # parts + labour + misc in ONE save
+    if applyall_on() and applyall(p,c,e,P,C): return
     o=run('tickall.mjs',c,e,'session_base.txt',f'{H}/s2/apply_{p}.json',log=f'{H}/s2/apply_{p}.log'); print(p,'tick',[l for l in o.splitlines() if 'ticked' in l][:1])
     if not tick_readback(p,c,e): return
     run('gonext.mjs',c,e,'session_base.txt')
-    if P.get('manual') and manual_prices.on():
-        # plan #246 A: every manual price is set by code (playbook 08 order), never the agent's; the catalogue rows Merimen priced are
-        # on the details page now (copy rows take their twin's price). Stops are printed as "PRICE STOP <plate> ..." and the case goes on.
-        try: model=json.load(open(B+'/meta.json')).get(p,'')
-        except (OSError,ValueError): model=''
-        pn=side_guard.names_for(B,p,H)
-        known=None if pn is None else {manual_prices.base(n).lower() for n in pn}|{manual_prices.base(side_guard.label(l)).lower() for _,l,_ in (C.get('cat') or [])}
-        R0=_rows(c,e)   # no page rows = no copy-row prices: a reference price would differ from a run that read them -> recorded stop
-        manual_prices.apply(P,plate=p,batch=B,case_id=c,model=model,rows=R0,photo_names=known,
-                            stop_all=None if R0 else "the estimate rows could not be read, so no price was set")
-    for m in P.get('manual',[]):   # user 2026-11-04: Suspension Crossmember Front / Rear ALWAYS in group 130 Undercarriage
-        if re.search(r'suspension crossmember|crossmember.*suspension',m[1],re.I) and m[0]!='130': print(p,'group',m[0],'-> 130 for',m[1]); m[0]='130'
+    price_manual(p,c,e,P,C)
     if P.get('manual'):
         json.dump(P['manual'],open(f'{H}/s2/man_{p}.json','w'))
         for _try in range(2):   # 2026-11-12 batch 11: TCH1133/VGL7278 came back 'manual []' (tab closed by another run) -> retry once
@@ -160,4 +211,4 @@ with ThreadPoolExecutor(int(os.environ.get('PAR', '5'))) as ex:
 close_tabs_if_alone()
 # auto-fix + checks + sheet rows (tools/step2/finish.py); FINISH=0 to skip
 if os.environ.get('FINISH','1')=='1':
-    subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)),'finish.py')]+sys.argv[1:],env={**os.environ,'FINISH_FROM_APPLY':'1'})
+    subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)),'finish.py')]+sys.argv[1:],env={**os.environ,'FINISH_FROM_APPLY':'1','FRESH':','.join(FRESH)})

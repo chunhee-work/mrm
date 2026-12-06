@@ -90,7 +90,9 @@ def main():
     except (OSError, ValueError): META = {}
     def one(p):
         c, e = I[p]
-        rows = json.loads(safe("rows.mjs", c, e, "session_base.txt") or "[]")
+        # 2026-12-06: finish.py passes ROWS_STATE=1 when ~/mrm-bot/state/rows_<P>_now.json is applyall's fresh read-back (no second read)
+        rf = os.path.join(H, "state", f"rows_{p}_now.json")
+        rows = json.load(open(rf)) if os.environ.get("ROWS_STATE") == "1" and os.path.exists(rf) else json.loads(safe("rows.mjs", c, e, "session_base.txt") or "[]")
         cat = json.load(open(os.path.join(H, "s2", f"cat_{p}.json")))["cat"]
         pl = plan(p, cat, rows, R, META.get(p, ""), manual_prices.twin_prices(b, p) if manual_prices.on() else None)
         for k, (v, src, n) in pl.items():

@@ -1,0 +1,122 @@
+"""APPLYALL=1 end to end against a stand-in Merimen (fake_merimen.py): apply_plan.py -> applyall.mjs (Select Parts + Next) ->
+rows.mjs -> code prices (manual_prices.py) -> applyall.mjs (details, one Save) -> read-back. Run twice: the second run adds no row
+(2026-12-06 WYP5152: saved manual rows were not seen and were added again). Skipped where node's playwright-core or Chromium is missing."""
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).parent))
+import fake_merimen  # noqa: E402
+
+PLATE = "TST1234"
+
+
+def _pw_core():
+    for d in (ROOT / "tools/mrm-bot/node_modules/playwright-core", Path("/opt/node-tools/node_modules/playwright-core"),
+              Path(os.environ.get("PW_CORE_DIR", "/nonexistent"))):
+        if d.is_dir():
+            return d
+    return None
+
+
+def _free_port():
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
+
+
+@pytest.fixture
+def env(tmp_path):
+    core = _pw_core()
+    if not core or not shutil.which("node") or not shutil.which("openssl"):
+        pytest.skip("node playwright-core / openssl not available")
+    sync_api = pytest.importorskip("playwright.sync_api")
+    srv, port = fake_merimen.serve(str(tmp_path))
+    cdp = _free_port()
+    pw = sync_api.sync_playwright().start()
+    args = ["--no-sandbox", "--no-proxy-server", f"--remote-debugging-port={cdp}", "--ignore-certificate-errors",
+            f"--host-resolver-rules=MAP www.merimen.com.my:443 127.0.0.1:{port}"]
+    b = None
+    for exe in (None, os.environ.get("CHROME_BIN"), "/opt/pw-browsers/chromium"):
+        try:
+            b = pw.chromium.launch(args=args, **({"executable_path": exe} if exe and os.path.exists(exe) else {}))
+            break
+        except Exception:  # noqa: BLE001
+            continue
+    if b is None:
+        pw.stop(); srv.shutdown(); pytest.skip("no chromium")
+    b.new_context().new_page()  # a context for connectOverCDP's contexts()[0]
+    home = tmp_path / "home"; bot = home / "mrm-bot"
+    (bot / "s2").mkdir(parents=True); (bot / "state").mkdir()
+    for f in (ROOT / "tools/mrm-bot").glob("*.mjs"):
+        shutil.copy(f, bot / f.name)
+    (bot / "chklogin_passive.mjs").write_text("console.log('login OK')\n")
+    (bot / "node_modules").mkdir(); os.symlink(core, bot / "node_modules" / "playwright-core")
+    (bot / "session_base.txt").write_text("CFID=1&CFTOKEN=2")
+    batch = tmp_path / "batch"; (batch / "report").mkdir(parents=True)
+    (batch / "ids.txt").write_text(f"{PLATE} 22322366 999\n")
+    (batch / "meta.json").write_text(json.dumps({PLATE: "PERODUA MYVI 1.5 2018"}))
+    names = ["Door Front RH", "Front Pillar Outer RH", "Bumper Front Cover", "Door Striker", "Door Regulator Motor"]
+    (batch / "report" / f"final_{PLATE}.json").write_text(json.dumps([{"name": n} for n in names]))
+    (bot / "s2" / f"cat_{PLATE}.json").write_text(json.dumps({"cat": [[v, l, ""] for v, l in fake_merimen.CAT]}))
+    plan = {"CP": [v for v, _ in fake_merimen.CAT], "N": ["Bodyside Section Front RH", "Front Pillar Outer RH", "Door Front RH"], "R": [],
+            "CM": ["Electrical (check & diagnose)"],
+            "manual": [["10", "Bumper Clips", "1.00", "15", ""], ["100", "Door Striker", "8.80", "1", "Front RH"]],
+            "qty": {}, "cmt": {"Door Striker": "Rear RH", "Door Regulator Motor": "Front RH"}}
+    (bot / "s2" / f"final_plan_{PLATE}.json").write_text(json.dumps(plan))
+    e = {**os.environ, "HOME": str(home), "BATCH_DIR": str(batch), "APPLYALL": "1", "FINISH": "0", "MRM_CDP": f"http://127.0.0.1:{cdp}",
+         "LABOUR_TABLE": "off", "PRICE_DATA_DIR": str(tmp_path / "noprices"), "START_GAP": "0.05"}
+    yield {"env": e, "state": srv.state, "bot": bot}
+    b.close(); pw.stop(); srv.shutdown()
+
+
+def _run(env):
+    t0 = time.time()
+    r = subprocess.run([sys.executable, str(ROOT / "tools/step2/apply_plan.py"), PLATE], env=env["env"], capture_output=True, text=True,
+                       timeout=400, cwd=str(ROOT))
+    return r.stdout + r.stderr, time.time() - t0
+
+
+def test_applyall_two_stages_then_a_second_run_adds_nothing(env):
+    out, t1 = _run(env)
+    st = env["state"]
+    assert "applyall sel" in out and "applyall det" in out, out
+    assert f"{PLATE} applyall done in" in out, out
+    assert "the old chain" not in out, out
+    assert "LABOUR NOT TICKED" in out and "Front Pillar Outer RH" in out  # Merimen takes it off: reported, not a fallback
+    rows = {(r["full"], r["kind"]): r for r in st.rows}
+    assert ("Bumper Clips", "manual") in rows and rows[("Bumper Clips", "manual")]["price"] in ("10.00", "10")  # owner's fixed price
+    assert rows[("Bumper Clips", "manual")]["qty"] == "15"
+    assert rows[("Door Striker", "manual")]["price"] == "120.00"  # copy row = its catalogue row's price (code, playbook 08)
+    assert rows[("Door Striker", "manual")]["cmt"] == "Front RH" and rows[("Door Striker [FRT & RR Same]", "catalogue")]["cmt"] == "Rear RH"
+    assert rows[("Door Regulator Motor [LHF & RHR same]", "catalogue")]["cmt"] == "Rear RH"  # from its bracket
+    assert all(r["cond"] for r in st.rows)  # no empty Damage Condition
+    assert st.misc["Electrical (check & diagnose)"] == "35.00" and st.misc["Paintwork Materials"] == "500.00"
+    fresh = json.load(open(env["bot"] / "state" / f"fresh_{PLATE}.json"))
+    assert fresh["total"] == "6,543.21"
+    now = json.load(open(env["bot"] / "state" / f"rows_{PLATE}_now.json"))
+    assert len(now[0]) == 7 and {r[4] for r in now} == {r["full"] for r in st.rows}  # rows.mjs format (full name, kind, comment)
+    n_rows = len(st.rows)
+    out2, t2 = _run(env)
+    assert len(st.rows) == n_rows, out2  # no manual row added twice
+    assert "added 0 of 2" in out2, out2
+    print(f"timing: first run {t1:.1f} s, second run {t2:.1f} s")
+
+
+@pytest.mark.skipif(os.environ.get("FAKE_MERIMEN_SLOW") != "1", reason="the old chain's fixed waits take ~4 min: FAKE_MERIMEN_SLOW=1")
+def test_old_chain_reads_back_ticks_and_does_not_add_saved_manual_rows_twice(env):
+    env["env"]["APPLYALL"] = "0"
+    out, _ = _run(env)
+    st = env["state"]
+    assert "applyall" not in out, out
+    assert "not ticked after save 1" in out and "LABOUR NOT TICKED" in out and "STOP" not in out, out
+    assert {(r["full"], r["kind"]) for r in st.rows} >= {("Bumper Clips", "manual"), ("Door Striker", "manual")}, out
+    n = len(st.rows)
+    out2, _ = _run(env)
+    assert len(st.rows) == n, out2
