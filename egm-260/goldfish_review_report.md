@@ -382,3 +382,12 @@ Fixed (rev 31):
   cross-reference for the CP-not-in-catalogue branch.
 - Not fixed (recorded): copies / dups passed again in the fallback call can give two NOT ADDED lines with different lists;
   requeue counting against RETRY_TRIES not stated; long parenthesised rev tags; RESULT notTicked not refreshed after the untick.
+
+## Round 25 (rev 31): CLEAN (first of two)
+Reviewers: design critic, implementation readiness, codebase details. All ran; no Blocker, no Major.
+
+Nits fixed (rev 32): gate input file shapes (final_ / extras_); CLAUDE.md "CP not in catalogue (planned again once by itself
+first)"; applyall runs twice per case, one tab per stage, and the file per stage; a sel-stage error before the Save falls back;
+fallback Save count; Item 6 rev 26 / 31 bullets untangled (applyall call site lands with Item 7; KEEP_AFTER_DONE file named);
+helper-cut list names untick_on; MacRun.notes comes with Item 3.
+Not fixed (recorded): applyall re-tick checks st.n not btns (settled round 21); STILL TICKED wording when the untick found no box.

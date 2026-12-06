@@ -1,4 +1,4 @@
-# Port the Mac live-test fixes into the website worker (PR 260, rev 31, 2026-12-06)
+# Port the Mac live-test fixes into the website worker (PR 260, rev 32, 2026-12-06)
 
 Revisions:
 - rev 2 took in `egm-260/zoom_out_report.md`;
@@ -32,7 +32,8 @@ Revisions:
 - rev 28 took in review-loop round 21;
 - rev 29 took in review-loop round 22;
 - rev 30 took in review-loop round 23;
-- rev 31 took in review-loop round 24.
+- rev 31 took in review-loop round 24;
+- rev 32 took in review-loop round 25 (clean; Nits only).
 
 ## Goals & Non-Goals
 ### Goal
@@ -360,7 +361,8 @@ section prints are all the PR 251 "a save was not confirmed / the page did not l
 
 ### 7. `applyall.mjs` behind `APPLYALL=1`, default off (problem 7)
 **What it does.** With `APPLYALL=1`, apply_plan.py writes `s2/applyall_<P>.json`. The file holds CP, N, R, CM, qty, delete,
-comments, manual rows and `codePrices`. apply_plan.py then runs `applyall.mjs` once per case, in one tab:
+comments, manual rows, `codePrices` and `unNames` (the sel-stage file has `manual: []` and no `codePrices`; `write()` adds
+them before the det stage). apply_plan.py runs `applyall.mjs` twice per case (`STAGE=sel`, then `STAGE=det`, each in its own tab):
 1. Select Parts: tick, Save, Thatcham.
 2. Read Select Parts back. If a CP or CM box is missing: tick only those again, Save, read again. A part still off is `cpStill`
    in `RESULT`, a misc still off `miscNotTicked` (neither is a stop). Thatcham's N labour for a door / windscreen with no photo
@@ -387,6 +389,7 @@ It prints one `RESULT {...}` line holding:
 Before any Save (fallback to the old chain):
 - there are no CP checkboxes on Select Parts (logged out, or the wrong case);
 - there is no Save button on Select Parts;
+- the script threw an error before the Select Parts Save (`selSaved` still false: an `error:` why, no `stop`);
 
 After a Select Parts Save (a `stop` line; the case stops, step 3 above):
 - an Apply & Submit is still showing after the Save, after the second Save, after the untick Save, or after Next;
@@ -449,7 +452,8 @@ time-out (900 s) is not a fallback: it raises `TimeoutExpired` in apply_plan, a 
 - Prices set before a failed `det` stage are kept: `price_manual` runs once per case, unless the old chain's read-back adds new
   auto rows; then it runs once more (all manual rows; the PRICE lines repeat, a stop line is the same sentence and is shown once).
 - After a failed `det` stage, the details page may already hold applyall's writes. The
-  old chain then runs tickall (only unticked boxes, one more Save and Thatcham round) and gonext over it. That is the same
+  old chain then runs tickall (only unticked boxes, one more Save and Thatcham round; its re-tick and untick can add one Save
+  each, with Thatcham presses) and gonext over it. That is the same
   situation as the worker's existing re-apply over a filled estimate (Try again after a hand tick, or a re-apply when the done
   mark is gone): the details rows stay, addparts skips rows already there, and finish deletes Thatcham re-adds and plan deletes
   again. Gate run 5 (`APPLYALL_FORCE_FAIL=det`) checks this on the spare case.
@@ -760,7 +764,8 @@ owner's rules repo; confirm it there).
      no windscreen photo. So the expected Thatcham deletes are `Door Rear RH` and `Windscreen Front`:
      - `$BATCH_DIR/ids.txt`: one line, `<PLATE> 22322366 <extid>`;
      - `$BATCH_DIR/meta.json`: `{"<PLATE>": "<car model>"}` (manual prices use the model);
-     - `$BATCH_DIR/report/final_<PLATE>.json` and `$BATCH_DIR/report/extras_<PLATE>.json`: the photo names and Space extras
+     - `$BATCH_DIR/report/final_<PLATE>.json` (a list of objects, `[{"n": 1, "name": "Door Front Hinge LH"}, ...]`; a list of
+       plain strings crashes `side_guard.names_for`) and `$BATCH_DIR/report/extras_<PLATE>.json` (`["<extra>", ...]`): the photo names and Space extras
        (`side_guard.names_for`);
      - an entry `"<PLATE>": [[n, file, name], ...]` with the same names, MERGED into `~/apc-worker/home/mrm-bot/photoplan.json`
        (never overwrite it: the worker shares the file, naming.py writes it under its lock): finish.py's full photo check
@@ -1031,7 +1036,7 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
     `test_a_reapply_of_the_same_plan_does_not_tick_an_auto_row_part_again` (runs `prev_auto`'s source, cut from `def prev_auto`
     to `def tick_readback`).
     The `_tick_readback` helper runs the source of `apply_plan.py` cut from `def _tickall` to `def price_manual` (apply_plan runs
-    a batch on import), so `_tickall`, `auto_manual`, `prev_auto` and `tick_readback` must stay between those two, in that order;
+    a batch on import), so `_tickall`, `untick_on`, `auto_manual`, `prev_auto` and `tick_readback` must stay between those two, in that order;
   - `worker/tests/test_mac_run.py` (modify): `test_an_old_apply_plan_printing_a_part_not_on_the_page_fails_the_landing`, `test_a_select_parts_page_that_never_loaded_is_applied_again` (modify: a gone line is not "did not load"),
     `test_parts_that_do_not_stick_become_manual_rows_and_land_without_a_hand_step` (the auto row
     on the estimate lands clean; missing from it: "did not fully land"),
@@ -1076,7 +1081,12 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
     the gate's test part must have a reference price; test in `worker/tests/test_tick_check.py`:
     `test_a_misc_only_plan_on_a_page_with_no_part_box_is_a_stop`;
   - rev 26: the `n` = 0 STOP after the untick Save covers a misc-only plan too; test in `worker/tests/test_tick_check.py`:
-    `test_a_misc_only_plan_with_no_part_box_after_the_untick_save_is_a_stop`.
+    `test_a_misc_only_plan_with_no_part_box_after_the_untick_save_is_a_stop`. Item 9 also builds mac_run's CP-not-in-catalogue
+    branch with a money stop in the same run (§9.5 rev 25: not put back, plan and snapshot dropped, no `plan_cpcat` mark, both
+    stops kept); test in `worker/tests/test_mac_run.py`:
+    `test_a_cp_not_in_the_catalogue_with_a_price_stop_is_not_put_back_and_plans_again` (this and the other mac_run /
+    mac_phase bullets of rev 21-26, including rev 23's `mac_phase.KEEP_AFTER_DONE` change in
+    `worker/autopilot_worker/mac_phase.py`, are built with Item 9, which adds `again`, `hard`, `again_why`);
   - rev 30 (review rounds 22-23): `tick_check.manual_rows(items, cat, plan, copies=None, dups=None)`: a part whose cut name is
     already an auto row of this run (`plan['_auto']['manual']` names plus this call's rows) goes to `dups`; `auto_manual` passes
     only parts that are not auto items yet, prints the dups line (§6 step 5) and keeps dups out of `auto['items']`;
@@ -1087,11 +1097,8 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
   - rev 31 (review round 24): `apply_plan._plan_manual(P)` (the plan's manual rows without `P['_auto']['manual']`) is what both
     `missing_after_apply` calls get (old chain and `applyall()`); the AUTO MANUAL ROWS line lists only the parts that became
     rows. Test in `worker/tests/test_tick_check.py`: `test_an_auto_row_not_on_the_estimate_is_no_price_stop_hand_step` (and
-    the line in `test_auto_manual_prints_a_dup_and_keeps_it_out_of_the_auto_items`). Item 9's mac_run work includes the
-    CP-not-in-catalogue branch of the rev 22, 23 and 30 bullets above. mac_run's CP-not-in-catalogue branch with a
-    money stop in the same run (§9.5 rev 25: not put back, plan and snapshot dropped, no `plan_cpcat` mark, both stops kept);
-    test in `worker/tests/test_mac_run.py`: `test_a_cp_not_in_the_catalogue_with_a_price_stop_is_not_put_back_and_plans_again`
-    (this and the other mac_run / mac_phase bullets of rev 21-26 are built with Item 9, which adds `again`, `hard`, `again_why`);
+    the line in `test_auto_manual_prints_a_dup_and_keeps_it_out_of_the_auto_items`). The `applyall()` call site lands with
+    Item 7. Item 9's mac_run work includes the CP-not-in-catalogue branch of the rev 22 and 23 bullets above.
 
 **Item 7. applyall.**
 - rev 27 / 28 (review rounds 20-21): applyall.mjs's untick checks its Save button (`no Save button for the untick`, a `why`, as
@@ -1158,7 +1165,7 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
 
 **Item 9. One automatic re-run, then notes (§9).**
 - Modify `worker/autopilot_worker/mac_run.py`:
-  - `MacRun` gains `notes`, `again` and `hard` (PRICE / HINGE STOP sentences, added in `parse`);
+  - `MacRun` gains `again` and `hard` (`notes` comes with Item 3) (PRICE / HINGE STOP sentences, added in `parse`);
   - `phase_b`: the first not-confirmed / unloaded run sets `again` (its STOP lines leave `stops`, a line says why); the second
     writes the note and the done mark, removes the not-confirmed mark and runs `finish.py` (when `FINISH=1`), merging its
     lines, stops, notes and code; "did not fully land" is a note; after the final checks every stop that is not `hard`, a crash,
