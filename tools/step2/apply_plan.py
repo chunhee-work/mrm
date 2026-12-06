@@ -85,7 +85,10 @@ def tick_readback(p,c,e,o):
     # N/R label could swap which column stays ticked; every extra Save is one more Thatcham round
     if st and any(m.startswith(('CP ','CM ')) for m in st.get('miss') or []):
         print(p,'not ticked after save 1:',json.dumps(st['miss']),flush=True)
-        o2=run('tickall.mjs',c,e,'session_base.txt',f'{H}/s2/apply_{p}.json',log=f'{H}/s2/apply2_{p}.log')
+        # the retry file holds only the missing parts / misc: labour is never clicked a second time (N/R column swap)
+        mv=lambda k:[m[len(k)+1:] for m in st['miss'] if m.startswith(k+' ')]
+        json.dump({'CP':mv('CP'),'N':[],'R':[],'CM':mv('CM')},open(f'{H}/s2/apply2_{p}.json','w'))
+        o2=run('tickall.mjs',c,e,'session_base.txt',f'{H}/s2/apply2_{p}.json',log=f'{H}/s2/apply2_{p}.log')
         ts=[l.strip() for l in o2.splitlines() if l.strip().startswith('STOP')]
         if not ts and not any(l.startswith('at ') for l in o2.splitlines()): ts=['STOP: tickall.mjs gave no result (Save not confirmed)']
         if ts: nostop(p,ts[0]); return False

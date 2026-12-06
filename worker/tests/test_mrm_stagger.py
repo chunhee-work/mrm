@@ -83,3 +83,11 @@ def test_login_checks_are_staggered_too(tmp_path, monkeypatch):
     monkeypatch.setattr(m.subprocess, "run", lambda cmd, **k: (order.append(cmd[1]), R())[1])
     m.logged_in()
     assert order == ["gap", "chklogin_passive.mjs", "gap", "chklogin.mjs"]
+
+
+def test_an_unusable_lock_waits_a_full_gap(tmp_path, monkeypatch):
+    m = load(tmp_path, monkeypatch)
+    os.symlink(tmp_path / "elsewhere", tmp_path / "start.lock")   # O_NOFOLLOW refuses a link
+    slept = []
+    m._stagger(clock=lambda: 100.0, sleep=slept.append)
+    assert slept == [m.GAP] and not (tmp_path / "elsewhere").exists()

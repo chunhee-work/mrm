@@ -744,7 +744,8 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         if os.environ.get("FINISH", "1") != "1":
             run.stops.append(f"{plate}: FINISH=0 and the plan is already applied: nothing to run, check the estimate by hand")
             return run
-        code, out = runner([sys.executable, _script("step2", "finish.py"), plate], env, timeout)
+        # FINISH_ONLY: finish.py does not delete Thatcham door / windscreen rows here (a person may have added one by hand)
+        code, out = runner([sys.executable, _script("step2", "finish.py"), plate], {**env, "FINISH_ONLY": "1"}, timeout)
     else:
         if (old := old_select_parts_copies()):
             # review round 22: apply_plan.py runs from the rules checkout but its node scripts from ~/mrm-bot; an old copy there has no

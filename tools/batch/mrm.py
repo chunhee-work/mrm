@@ -112,7 +112,12 @@ def _stagger(clock=time.time, sleep=time.sleep):
     after the last one (file lock on START_LOCK). worker/autopilot_worker/mac_run.py relies on this for the .mjs starts."""
     import fcntl
     # 0600 and never through a link: /tmp is shared, a link planted there must not make this write over another file
-    fd = os.open(START_LOCK, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        fd = os.open(START_LOCK, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    except OSError as ex:   # a link or a file of another user there: no shared lock -> wait one full gap, so starts stay apart
+        print(f"mrm.py: start lock {START_LOCK} unusable ({ex.__class__.__name__}), waiting {GAP} s instead", file=sys.stderr)
+        sleep(GAP)
+        return
     with os.fdopen(fd, "r+") as fh:
         fcntl.flock(fh, fcntl.LOCK_EX)
         try:

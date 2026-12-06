@@ -1032,3 +1032,10 @@ def test_parts_not_ticked_twice_asks_for_a_tick_by_hand_not_change_nothing(tmp_p
     assert not run.ok and "tick them in Merimen by hand" in run.stops[0] and "without changing" not in run.stops[0]
     assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))   # Try again applies the plan again
     assert not os.path.exists(os.path.join(b, "plan_notconfirmed_BNN6055.txt"))
+
+
+def test_parse_keeps_the_thatcham_delete_line_on_the_timeline(tmp_path):
+    out = '== BNN6055\n  Thatcham add with no photo ["Door Rear LH"]; deleted rows [...]\nBNN6055 THATCHAM DELETED (no photo): ["Door Rear LH"]\n'
+    run = mac_run.parse("B", "BNN6055", 0, out, _batch(tmp_path))
+    assert any("THATCHAM DELETED" in l for l in run.lines)
+    assert not any("THATCHAM" in s for s in run.stops)

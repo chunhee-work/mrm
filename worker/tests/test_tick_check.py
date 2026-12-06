@@ -71,10 +71,11 @@ def _tick_readback(tmp_path, reads, retick_out="at dsp_selection\n"):
     src = (ROOT / "tools/step2/apply_plan.py").read_text()
     body = src[src.index("def tick_readback"):src.index("def price_manual")]
     (tmp_path / "state").mkdir(exist_ok=True)
+    (tmp_path / "s2").mkdir(exist_ok=True)
     calls, stops = [], []
     ns = {"json": _json, "re": _re, "H": str(tmp_path), "tick_check": tc, "time": __import__("time"),
           "_selcheck": lambda c, e, p: reads.pop(0) if reads else None,
-          "run": lambda *a, **k: (calls.append(a[0]), retick_out)[1],
+          "run": lambda *a, **k: (calls.append(a[0]), retick_out)[1],   # a[3] = the apply file tickall gets
           "nostop": lambda p, line: stops.append(line)}
     exec(body, ns)
     return ns["tick_readback"], calls, stops
@@ -93,6 +94,9 @@ def test_readback_part_miss_reticks_once_then_stops_by_hand(tmp_path):
     f, calls, stops = _tick_readback(tmp_path, [miss, dict(miss)])
     assert f("X1", "1", "2", "ticked 2|1|0|0") is False and calls == ["tickall.mjs"]
     assert stops and stops[0].startswith("STOP: parts not ticked after 2 tries") and "by hand" in stops[0]
+    # the retry file holds only the missing part: no labour box is clicked a second time
+    import json as _json
+    assert _json.loads((tmp_path / "s2" / "apply2_X1.json").read_text()) == {"CP": ["10@2"], "N": [], "R": [], "CM": []}
 
 
 def test_readback_unreadable_page_and_lost_save_are_stops(tmp_path):

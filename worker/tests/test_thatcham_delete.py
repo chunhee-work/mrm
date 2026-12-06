@@ -50,3 +50,21 @@ def test_a_door_the_side_guard_keeps_is_never_a_thatcham_add():
     names = ["Front Door Hinge LH", "Quarter Panel Outer RH"]
     assert sg.why_not("Door Front LH", "CP", sg.photos_of(names)) is None   # guard() keeps it
     assert sg.thatcham_extra(rows, names) == ["Door Rear RH"]
+
+
+def test_not_deleted_is_exact_first_like_delrow():
+    # delrow deletes the exact "Door Striker" (the manual copy) and leaves "Door Striker [FRT & RR Same]": not a NOT DELETED stop
+    before = [["Door Striker", "1"], ["Door Striker [FRT & RR Same]", "1"]]
+    after = [["Door Striker [FRT & RR Same]", "1"]]
+    assert sg.not_deleted(["Door Striker"], after, before) == []
+    assert sg.not_deleted(["Door Striker"], before, before) == ["Door Striker"]
+    # no exact row before: the bracket-free name counts (WYP5152 Windscreen Front [Tinted Glass])
+    assert sg.not_deleted(["Windscreen Front"], ROWS, ROWS) == ["Windscreen Front"]
+
+
+def test_only_view_photos_or_a_planned_part_delete_nothing():
+    assert sg.thatcham_extra(ROWS, ["Front View", "Rear View"]) == [] or not sg.photos_of(["Front View", "Rear View"])
+    names = ["Quarter Panel Outer RH"]
+    assert "Windscreen Front" in sg.thatcham_extra(ROWS, names)
+    # the plan ticked Windscreen Front itself (cat_<P>.json label): never deleted here
+    assert "Windscreen Front" not in sg.thatcham_extra(ROWS, names, keep=["Windscreen Front [Tinted Glass]"])

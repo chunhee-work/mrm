@@ -36,7 +36,17 @@ def rows(c, e):
 
 
 FRESH = {x for x in os.environ.get("FRESH", "").split(",") if x}   # cases applyall.mjs read back seconds ago (apply_plan.py, APPLYALL=1)
-DIRTY = set()   # cases this script changed in Merimen -> their applyall read-back is stale
+class _Dirty(set):
+    """cases this script changed in Merimen -> their applyall read-back is stale; n[p] counts the changes (a rows read stays current
+    while n[p] is unchanged)"""
+    n = {}
+
+    def add(self, p):
+        self.n[p] = self.n.get(p, 0) + 1
+        super().add(p)
+
+
+DIRTY = _Dirty()
 
 
 def fresh(p):
@@ -54,6 +64,17 @@ def _key(x):
     return re.sub(r"\s*\[.*$", "", str(x[0])).strip()
 
 
+def _cp_labels(p):
+    """Labels of the plan's CP values (s2/cat_<P>.json + final_plan CP), for side_guard.thatcham_extra's keep."""
+    try:
+        P = json.load(open(f"{H}/s2/final_plan_{p}.json"))
+        cat = json.load(open(f"{H}/s2/cat_{p}.json"))
+    except (OSError, ValueError):
+        return []
+    cp = set(P.get("CP") or [])
+    return [side_guard.label(l) for v, l, *_ in cat.get("cat", []) if v in cp]
+
+
 def one(p):
     c, e = I[p]; out = []
     P = json.load(open(f"{H}/s2/final_plan_{p}.json"))
@@ -62,15 +83,24 @@ def one(p):
     F = fresh(p)
     rf = f"{H}/state/rows_{p}_now.json"
     # 2026-12-06: after applyall.mjs its read-back is used (no Merimen page); otherwise one rows read, as before
-    R0 = json.load(open(rf)) if F else rows(c, e)
+    try:
+        R0 = json.load(open(rf)) if F else None
+    except (OSError, ValueError):
+        F = None; R0 = None
+    if R0 is None or not isinstance(R0, list):
+        F = None; R0 = rows(c, e)
     full = [str(x[4]) if len(x) > 4 and x[4] else str(x[0]) for x in R0]   # field 0 is cut at 45 characters
     have = {x[0] for x in R0} | {_key(x) for x in R0} | set(full) | {_key([n]) for n in full}
-    tx = side_guard.thatcham_extra(R0, side_guard.names_for(B, p, H))
+    # not on the finish-only run after a hand fix (mac_run FINISH_ONLY=1): a row a person added there stays; Thatcham re-adds
+    # only come with a Select Parts Save, which that run does not do
+    tx = [] if os.environ.get("FINISH_ONLY") == "1" else side_guard.thatcham_extra(R0, side_guard.names_for(B, p, H), _cp_labels(p))
     gone = sorted({d for d in P.get("delete") or [] if not R0 or d in have} | set(tx))
     if gone:
         o = safe("delrow.mjs", c, e, "session_base.txt", "|".join(gone)); DIRTY.add(p)
         last = next((l for l in reversed(o.splitlines()) if l.startswith("deleted rows")), "")
         out.append(("Thatcham add with no photo " + json.dumps(tx) + "; " if tx else "") + (last[:160] or "delrow printed nothing"))
+        if tx:   # one line that starts with the plate: mac_run.parse keeps it, so the case timeline shows what was removed
+            print(f"{p} THATCHAM DELETED (no photo): {json.dumps(tx)}", flush=True)
     reuse = bool(F) and p not in DIRTY   # nothing changed since applyall's read-back: fillprices takes the rows file (ROWS_STATE)
     o = subprocess.run([sys.executable, os.path.join(REPO, "tools/batch/fillprices.py"), B, p],
                        env={**os.environ, "APPLY": "1", **({"ROWS_STATE": "1"} if reuse else {})},
@@ -85,12 +115,13 @@ def one(p):
     has = {n for n, v in cm if v.strip()}
     fix = {}
     R = R0 if reuse else rows(c, e)
+    nR = DIRTY.n.get(p, 0)   # R is what the page shows until the next change
     if gone:
         # 2026-12-06 (WYP5152 test): the line said "deleted" while delrow had matched nothing -> say what is still there
-        left = side_guard.not_deleted(gone, R) if R else gone   # the rows could not be read: nothing is known to be gone
+        left = side_guard.not_deleted(gone, R, R0 or None) if R else gone   # the rows could not be read: nothing is known to be gone
         if left:
             if not R:
-                left = left + ["(the rows could not be read after the delete)"]
+                left = left + ["(rows unreadable after the delete)"]
             print(f"{p} NOT DELETED, delete by hand: {json.dumps(left)}", flush=True)
             out.append("NOT DELETED, delete by hand: " + json.dumps(left))
     # owner 2026-11-30 (NCH5773: Bumper Rear Sensor qty 1, no comment; playbook 07 Sensors): ONE side-less bumper sensor row for an
@@ -144,7 +175,7 @@ def one(p):
         at = os.environ.get("DONE_PRESSED_AT")
         manual_prices.settle(B, p, rows(c, e), pressed_at=float(at) if at else None, out=lambda l: print(l, flush=True))
     if not (F and p not in DIRTY):   # applyall's read-back is still what the page shows: no second read
-        Rn = rows(c, e)
+        Rn = R if R and DIRTY.n.get(p, 0) == nR else rows(c, e)   # no change since R was read: R is current
         if Rn:
             open(rf, "w").write(json.dumps(Rn))
         elif os.path.exists(rf):

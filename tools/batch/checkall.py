@@ -35,6 +35,18 @@ def main():
     tmp = os.path.join(b, "_one_ids")
     os.makedirs(tmp, exist_ok=True)
 
+    def _read_rows(c, e):
+        # the same as finish.rows(): rows.mjs sometimes prints noise or nothing -> cut at the first "[", 3 tries, never crash
+        for _ in range(3):
+            o = (safe("rows.mjs", c, e, "session_base.txt") or "").strip()
+            try:
+                if "[" in o:
+                    return json.loads(o[o.index("["):])
+            except ValueError:
+                pass
+            __import__("time").sleep(5)
+        return []
+
     def one(p):
         c, e = I[p]; probs = []
         f1 = os.path.join(tmp, p + ".txt"); open(f1, "w").write(f"{p} {c} {e}\n")
@@ -53,8 +65,12 @@ def main():
             except ValueError:
                 rows = None
         if rows is None:
-            rows = json.loads(safe("rows.mjs", c, e, "session_base.txt") or "[]")
-            json.dump(rows, open(rf, "w"))
+            rows = _read_rows(c, e)
+            if rows:
+                json.dump(rows, open(rf, "w"))
+            else:   # a failed read is never written: finish.py's last check then reads the page again
+                if os.path.exists(rf): os.remove(rf)
+                probs.append("ROWS NOT READ (rows.mjs gave no rows after 3 tries)")
         if not F:
             open(os.path.join(H, "state", f"sel_{p}_now.json"), "w").write(safe("selstate.mjs", c, e, "session_base.txt"))
         empty = json.dumps(F["empty"]) if F else safe("emptycond.mjs", f1).strip().split(" ", 1)[-1]

@@ -153,15 +153,19 @@ def sensor_pairs(P, cat):
     return done
 
 
-def thatcham_extra(rows, names):
+def thatcham_extra(rows, names, keep=()):
     """Part rows Thatcham adds by itself that no photo asks for (playbook 07 "Thatcham"): Door Front/Rear LH/RH (from Quarter Panel
     Outer) and Windscreen Front (from N Front Pillar Outer, DCD4004 / WYP5152). rows = rows.mjs rows; names = names_for() (photo
-    names + Space extras). No names at all -> nothing (never delete blind)."""
-    if not names:
+    names + Space extras). keep = labels of the plan's own CP (cat_<P>.json): a row the plan ticked is never deleted here.
+    No names, or only view photos -> nothing (never delete blind; the same as guard())."""
+    if not names or not photos_of(names):
         return []
+    kept = {re.sub(r"\s*\[.*$", "", str(k)).strip().lower() for k in keep}
     out = []
     for x in rows:
         nm = re.sub(r"\s*\[.*$", "", str(x[0])).strip()
+        if nm.lower() in kept:
+            continue
         m = re.match(r"Door (Front|Rear) (LH|RH)$", nm)
         # the same door-photo test as guard() / why_not: a photo of that door position on that side keeps the row
         # ("Door Front Hinge LH", "Front Door LH" ...), so a door the plan kept on purpose is never deleted here
@@ -174,9 +178,13 @@ def thatcham_extra(rows, names):
     return out
 
 
-def not_deleted(gone, rows):
-    """The wanted deletes still on the page after delrow.mjs: exact row name, or the name without its [bracket] (delrow matches both)."""
+def not_deleted(gone, rows, before=None):
+    """The wanted deletes still on the page after delrow.mjs, matched the way delrow matches: a wanted name with an exact row
+    (field 0, or field 4 = the full name) in `before` (the rows delrow saw) is checked by exact name only; otherwise by the row
+    name without its [bracket]. before=None -> the rows after the delete decide."""
     # field 0 is cut at 45 characters by rows.mjs; field 4 (when there) is the full name
     names = lambda x: {str(x[0]), str(x[4]) if len(x) > 4 and x[4] else str(x[0])}
     key = lambda n: re.sub(r"\s*\[.*$", "", n).strip()
-    return [g for g in gone if any(n == g or key(n) == g for x in rows for n in names(x))]
+    ref = rows if before is None else before
+    exact = {g for g in gone if any(n == g for x in ref for n in names(x))}
+    return [g for g in gone if any((n == g) if g in exact else (key(n) == g) for x in rows for n in names(x))]

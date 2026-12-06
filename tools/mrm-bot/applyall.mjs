@@ -51,11 +51,11 @@ const asShowing=()=>page.evaluate(()=>!![...document.querySelectorAll('input,but
 // 2026-12-06 (first live run, WYP5152): eval('const lab=…') keeps the const inside the eval -> "lab is not defined". LAB is now an
 // expression and the caller binds it.
 const LAB=`(c=>{let t='';let n=c.nextSibling;while(n&&!(n.tagName==='INPUT'||n.tagName==='BR')){t+=n.textContent||'';n=n.nextSibling;}if(!t.trim()){const s=c.closest('span,td');t=s?s.textContent:'';}return t.replace(/\\s+/g,' ').trim();})`;
-const tick=()=>page.evaluate(({T,LAB})=>{const lab=eval(LAB);let p=0,n=0,r=0,m=0,seen={};
+const tick=(X=T)=>page.evaluate(({T,LAB})=>{const lab=eval(LAB);let p=0,n=0,r=0,m=0,seen={};
   document.querySelectorAll('input[type=checkbox][name=CP]').forEach(c=>{if(T.CP.includes(c.value)&&!seen[c.value]){seen[c.value]=1;if(!c.checked){c.click();p++;}}});
   document.querySelectorAll('input[type=checkbox][name=CL]').forEach(c=>{if(T.N.includes(lab(c))&&!c.checked){c.click();n++;}});
   document.querySelectorAll('input[type=checkbox][name=CLR]').forEach(c=>{if(T.R.includes(lab(c))&&!c.checked){c.click();r++;}});
-  document.querySelectorAll('input[type=checkbox][name=CM]').forEach(c=>{if((T.CM||[]).includes(lab(c))&&!c.checked){c.click();m++;}});return p+'|'+n+'|'+r+'|'+m;},{T,LAB});
+  document.querySelectorAll('input[type=checkbox][name=CM]').forEach(c=>{if((T.CM||[]).includes(lab(c))&&!c.checked){c.click();m++;}});return p+'|'+n+'|'+r+'|'+m;},{T:X,LAB});
 // what is ticked now + which planned items are on the page but not ticked
 const state=()=>page.evaluate(({T,LAB})=>{const lab=eval(LAB);const o={};const all={};
   for(const nm of ['CP','CL','CLR','CM']){const cs=[...document.querySelectorAll('input[type=checkbox][name='+nm+']')];o[nm]=[...new Set(cs.filter(c=>c.checked).map(lab))];all[nm]=cs;}
@@ -82,7 +82,9 @@ const ta=await settle(n0,{quiet:3000,nonav:5500});console.log('thatcham',ta);if(
 await open(SEL,'input[type=checkbox][name=CP]');st=await state();
 if(st.miss.some(m=>/^(CP|CM) /.test(m))){   // only parts / misc are ticked again (labour Merimen takes off comes off again)
     // 2026-12-05 b14 review (Door Mirror planned, never ticked): read back, tick what is missing, save again with the old slow waits
-  console.log('not ticked after save 1:',JSON.stringify(st.miss));await tick();n0=navs;await clk('^Save$');await settle(n0,{quiet:6000,nonav:11000});if(await asShowing())why.push('Thatcham Apply & Submit still showing after the second Save');
+  console.log('not ticked after save 1:',JSON.stringify(st.miss));
+  // the retry ticks only the missing parts / misc: a second click on labour could swap the N/R column Merimen kept
+  const mv=k=>st.miss.filter(m=>m.startsWith(k+' ')).map(m=>m.slice(k.length+1));await tick({CP:mv('CP'),N:[],R:[],CM:mv('CM')});n0=navs;await clk('^Save$');await settle(n0,{quiet:6000,nonav:11000});if(await asShowing())why.push('Thatcham Apply & Submit still showing after the second Save');
   await open(SEL,'input[type=checkbox][name=CP]');st=await state();}
 R.sel=st.sel;R.notTicked=st.miss;R.notOnPage=st.gone;
 // PR 251 lost-Save rule: planned boxes on the page but nothing at all ticked now = that Save did not land
@@ -99,12 +101,15 @@ if(st.gone.length)console.log('planned but not on the page:',JSON.stringify(st.g
 // a planned part not on the page: on the old chain _apply_clean fails it ("Step 2 did not fully land"); the same here (old chain, same stop)
 if(st.gone.some(g=>g.startsWith('CP ')))why.push('planned parts not on Select Parts: '+st.gone.filter(g=>g.startsWith('CP ')).join('; '));
 lap('selection saved');
+// PR 251 rule: Select Parts not confirmed -> no Next and no details writes (the old chain's STOP lines then stay true)
+if(why.length)throw new Error('selfail');
 // ---------- 2 Next (builds the detail rows) ----------
 n0=navs;const nx=await clk('^Next');if(!nx)why.push('no Next button');
 await settle(n0,{quiet:2000,nonav:9000});
 const at=(page.url().match(/fuseaction=([a-z_]+)/)||[])[1];console.log('at',at);
 if(nx&&at!=='dsp_details')why.push('Next did not reach the estimate details (at '+at+')');
 if(await asShowing())why.push('Thatcham Apply & Submit still showing after Next');
+if(why.length)throw new Error('selfail');
 }
 if(DO_SEL&&!DO_DET){R.ok=!why.length;lap('done (sel)');}
 if(DO_DET){
@@ -202,5 +207,5 @@ await page.goto(HDR,{waitUntil:'domcontentloaded'});await page.waitForLoadState(
 const tx=await page.evaluate(()=>document.body.innerText);const tm=[...tx.matchAll(/RM\s?([\d,]+\.\d\d)/g)].map(x=>x[1]);R.total=tm.length?tm[0]:(tx.includes('Not Logged')?'LOGGEDOUT':null);
 R.ok=!why.length;lap('done');
 }
-}catch(e){if(e.message!=='nosel'&&e.message!=='nosave')why.push('error: '+String(e.message).slice(0,200));console.log('ERROR',String(e.message).slice(0,300));}
+}catch(e){if(!['nosel','nosave','selfail'].includes(e.message))why.push('error: '+String(e.message).slice(0,200));console.log('ERROR',String(e.message).slice(0,300));}
 finally{console.log('RESULT '+JSON.stringify(R));await page.close().catch(()=>{});await b.close();}
