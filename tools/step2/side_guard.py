@@ -200,6 +200,24 @@ def thatcham_extra(rows, names, keep=()):
     return out
 
 
+THATCHAM_ROWS = ("Door Front LH", "Door Front RH", "Door Rear LH", "Door Rear RH", "Windscreen Front")
+
+
+def thatcham_labour(names, plan_n=(), keep=()):
+    """Owner 2026-12-06 ("all automated"): the N labour Thatcham ticks for a door / windscreen no photo asks for is unticked by the
+    worker, not by a person. -> the names (THATCHAM_ROWS) whose N labour must not stay ticked: the same photo test as
+    thatcham_extra; a label the plan's own N or CP has is never one of them. No names / only view photos -> nothing."""
+    own = {re.sub(r"\s*\[.*$", "", str(k)).strip().lower() for k in list(plan_n) + list(keep)}
+    return [n for n in thatcham_extra([[n] for n in THATCHAM_ROWS], names, keep) if n.lower() not in own]
+
+
+def labour_to_untick(ticked_cl, names, plan_n=(), keep=()):
+    """The ticked N labels (Select Parts CL) whose name without its [bracket] is a thatcham_labour name and not a plan N."""
+    bad = {n.lower() for n in thatcham_labour(names, plan_n, keep)}
+    pn = {str(n) for n in plan_n}
+    return [l for l in ticked_cl or [] if l not in pn and re.sub(r"\s*\[.*$", "", str(l)).strip().lower() in bad]
+
+
 def not_deleted(gone, rows, before=None):
     """The wanted deletes still on the page after delrow.mjs, matched the way delrow matches: a wanted name with an exact row
     (field 0, or field 4 = the full name) in `before` (the rows delrow saw) is checked by exact name only; otherwise by the row

@@ -105,12 +105,18 @@ def one(p):
     if gone:
         # 2026-12-06 (WYP5152 test): the line said "deleted" while delrow had matched nothing -> say what is still there
         left = side_guard.delete_left(gone, R, R0)   # the rows could not be read: nothing is known to be gone
+        if left and R:   # owner 2026-12-06 ("all automated"): the worker deletes once more before anyone is asked
+            o = safe("delrow.mjs", c, e, "session_base.txt", "|".join(left)); DIRTY.add(p)
+            R = rows(c, e); nR = DIRTY.n.get(p, 0)
+            out.append("delete retried: " + (next((l for l in reversed(o.splitlines()) if l.startswith("deleted rows")), "")[:160]
+                                              or "delrow printed nothing"))
+            left = side_guard.delete_left(gone, R, R0)
         if left:
             print(f"{p} NOT DELETED, delete by hand: {json.dumps(left)}", flush=True)
             out.append("NOT DELETED, delete by hand: " + json.dumps(left))
         tg = [t for t in tx if t not in left] if R else []
         if tg:   # after the check, only rows that are gone; starts with the plate, so mac_run.parse puts it on the case timeline
-            print(f"{p} THATCHAM DELETED (no photo; untick their N labour on Select Parts by hand before submitting): {json.dumps(tg)}", flush=True)
+            print(f"{p} THATCHAM DELETED (no photo): {json.dumps(tg)}", flush=True)
     # owner 2026-11-30 (NCH5773: Bumper Rear Sensor qty 1, no comment; playbook 07 Sensors): ONE side-less bumper sensor row for an
     # axle and no LH / RH sensor row there -> qty 2 (the comment below then adds "Rear LH & Rear RH")
     sq = {}

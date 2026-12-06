@@ -114,14 +114,19 @@ Cloudflare Turnstile checks **sign-up, log-in and forgot-password** for bots (ow
 - **Test row:** the production check signs up `delivered+turnstile@resend.dev` (Resend's test inbox): one unverified row, no cases, kept on purpose.
 
 ## Mac live-test port (2026-12-06, PR 260, design `egm-260/design.md`)
-- **Start gap is one lock for the whole Mac mini** (`/tmp/mrm-start-<uid>`, `MRM_START_LOCK`). Every node start `mrm.py` makes
-  (scripts and login checks) is 0.5 s after the previous one, across the worker's cases and accounts. The owner's hand runs are
-  covered too, once their own `mrm.py` has the same `_stagger`. The worker (9322) and the owner (9222) can both be logged in as
-  TC0607. The only evidence (6 at once logged out, 12 spaced were fine) is from one account, so it is not per account.
-  - Cost: at most 2 starts a second. The old chain needs about 25-30 starts per case in Phase B, so with 100 cases at once the
-    wait for start slots is up to 20-25 min. That is against the 100-cases / 3.5-min targets.
-  - Way out: fewer starts per case (`applyall`). A per-account lock only after a live test with two accounts.
-  - Needs the owner's OK.
+- **Start gap is one lock per Merimen account** (`/tmp/mrm-start-<uid>-<account>`, `MRM_START_LOCK`; owner 2026-12-06 13:05
+  MYT rejected the one-lock-for-the-whole-Mac-mini version: "why need to queue 25min"). Every node start `mrm.py` makes (scripts
+  and login checks) for an account is 0.5 s after the previous start of the SAME account, across every process and HOME of the
+  macOS user (the worker on 9322 and the owner's hand runs on 9222 can both be TC0607: one lock). Different accounts' Chromes
+  start in parallel. The evidence (6 starts at once logged TC0607 out, 12 spaced were fine) is about one account's login.
+  - Cost: per account at most 2 starts a second (~25-30 starts per case in Phase B), so many cases on ONE account still queue;
+    the way to 100 cases at once is cases spread over several accounts' Chromes (one Chrome per account, owner 2026-12-05).
+  - Not live-tested with two accounts at once yet: part of the gate run on the Mac mini.
+- **No hand step in Merimen for what the worker can do (owner 2026-12-06 13:05 MYT, "no let user do. All automated").** A part /
+  misc that does not stay ticked after 2 Saves, or is not on Select Parts, becomes a manual estimate row (playbook 07: a catalogue
+  miss is a manual row), priced by `manual_prices.py`; the N labour Thatcham ticks for a door / windscreen no photo asks for is
+  unticked (one more Select Parts Save); a delete still on the page is tried once more. Only what still fails after that stops
+  the case, with the reason in the UI.
 - **`APPLYALL` (applyall.mjs, the owner's one-tab Mac script) is in the repo and off by default.** Whether it replaces the old
   chain is the owner's call after a clean gate run on 22322366 (design "Rollout"). Until then the worker runs only the old chain.
 - **finish.py writes `state/rows_<P>_now.json` after its last change; checkall.py reads that file (`ROWS_STATE=1`) on every

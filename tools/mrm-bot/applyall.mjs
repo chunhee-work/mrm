@@ -101,10 +101,21 @@ if(!['CP','CL','CLR','CM'].some(k=>(st.sel[k]||[]).length)&&(T.CP.length+T.N.len
 // a labour tick Merimen takes off again (LSel: N Front Pillar Outer RH while N Bodyside Section Front RH, which covers it, is ticked) cannot
  // be done better by the old chain (same click) -> reported as LABOUR NOT TICKED, no fallback. A part (CP) that does not stick still falls back.
  const lab2=rest.filter(m=>!/^(CP|CM) /.test(m));if(lab2.length)console.log('LABOUR NOT TICKED (Merimen took it off, check):',JSON.stringify(lab2));
- const cp2=rest.filter(m=>/^(CP|CM) /.test(m));if(cp2.length){why.push('still not ticked: '+cp2.join('; '));R.cpStill=cp2;}R.keptOther=kept;R.labourNotTicked=lab2;}
+ // owner 2026-12-06 ("all automated"): a part / misc still off is no stop: apply_plan.py adds it as a manual row before the det stage
+ const cp2=rest.filter(m=>/^(CP|CM) /.test(m));if(cp2.length){console.log('not kept after 2 Saves (manual rows):',JSON.stringify(cp2));R.cpStill=cp2;}R.keptOther=kept;R.labourNotTicked=lab2;}
 if(st.gone.length)console.log('planned but not on the page:',JSON.stringify(st.gone));
-// a planned part / misc not on the page: no stop (Try again cannot add it); apply_plan prints it and mac_run._apply_clean fails the
-// landing on that line ("did not fully land": a hand fix, then only the final checks), the same as the old chain
+// a planned part / misc not on the page: no stop (Try again cannot add it); apply_plan.py adds it as a manual row too
+// owner 2026-12-06: the N labour Thatcham ticked for a door / windscreen no photo asks for (T.unNames, from side_guard.thatcham_labour)
+// is unticked here, one more Save, before Next (the old chain: tick_readback's untick tickall run)
+{const un=new Set((T.unNames||[]).map(x=>x.toLowerCase()));const nn=new Set(T.N||[]);
+ const bad=(st.sel.CL||[]).filter(l=>!nn.has(l)&&un.has(l.replace(/\s*\[.*$/,'').trim().toLowerCase()));
+ if(bad.length&&!why.length){
+  const u=await page.evaluate(({bad,LAB})=>{const lab=eval(LAB);let u=0;document.querySelectorAll('input[type=checkbox][name=CL]').forEach(c=>{if(c.checked&&bad.includes(lab(c))){c.click();u++;}});return u;},{bad,LAB});
+  n0=navs;await clk('^Save$');await settle(n0,{quiet:6000,nonav:11000});if(await asShowing())why.push('Thatcham Apply & Submit still showing after the untick Save');
+  await open(SEL,'input[type=checkbox][name=CP]');st=await state();
+  const left=bad.filter(l=>(st.sel.CL||[]).includes(l));R.sel=st.sel;
+  console.log('THATCHAM LABOUR UNTICKED:',JSON.stringify(bad.filter(l=>!left.includes(l))),'('+u+' clicks)');
+  if(left.length)console.log('THATCHAM LABOUR STILL TICKED (Merimen kept it):',JSON.stringify(left));R.untick=bad;R.untickLeft=left;}}
 lap('selection saved');
 // PR 251 rule: Select Parts not confirmed -> no Next and no details writes (the old chain's STOP lines then stay true)
 if(why.length)throw new Error('selfail');
@@ -220,6 +231,6 @@ R.ok=!why.length;lap('done');
 // a part / misc not kept gets the old chain's own hand-tick line
 if(selSaved&&!nextOk&&e.message!=='selfail')why.push('error: '+String(e.message).slice(0,200));
 const asw=why.find(w=>/Apply & Submit still showing/.test(w));
-if(e.message==='selfail'||(selSaved&&!nextOk))R.stop=asw?'STOP: applyall Select Parts not confirmed: '+asw:R.cpStill?'STOP: parts not ticked after 2 tries: '+JSON.stringify(R.cpStill)+' - tick them in Select Parts by hand, then Try again':'STOP: applyall Select Parts not confirmed: '+why.join('; ').slice(0,200);
+if(e.message==='selfail'||(selSaved&&!nextOk))R.stop='STOP: applyall Select Parts not confirmed: '+(asw||why.join('; ').slice(0,200));
 if(!['nosel','nosave','selfail'].includes(e.message)&&!(selSaved&&!nextOk))why.push('error: '+String(e.message).slice(0,200));console.log('ERROR',String(e.message).slice(0,300));}
 finally{console.log('RESULT '+JSON.stringify(R));await page.close().catch(()=>{});await b.close();}

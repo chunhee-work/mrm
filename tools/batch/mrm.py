@@ -106,24 +106,26 @@ def acc_env():
 
 
 GAP = float(os.environ.get("START_GAP", "0.5"))
-# one start lock for the whole Mac mini (2026-12-06 review): the worker (HOME=~/apc-worker/home) and the owner's hand runs (own HOME)
-# can drive the same Merimen account (TC0607 on 9322 and on 9222), so their starts are spaced against each other too; a file under
-# each HOME's ~/mrm-bot would not do that. /tmp is shared by every HOME of the same macOS user.
-START_LOCK = os.environ.get("MRM_START_LOCK") or f"/tmp/mrm-start-{os.getuid()}"
-START_LOCK_HOME = os.environ.get("MRM_START_LOCK_HOME")   # the fallback lock; default: this user's own home folder (pwd)
+# one start lock per Merimen ACCOUNT (owner 2026-12-06: no 25-min queue for 100 cases): the 0.5 s rule protects one account's login
+# (2026-11-30: 6 starts in the same instant logged TC0607 out), so starts of the same account are spaced across every process and
+# HOME of this macOS user (the worker on 9322 and the owner's hand runs on 9222 can both drive TC0607: /tmp is shared by both),
+# while different accounts' Chromes start in parallel. One lock for the whole Mac mini capped it at 2 starts/s for every case.
+_ACC_TAG = re.sub(r"[^A-Za-z0-9_-]", "_", ACC)[:64] or "x"
+START_LOCK = os.environ.get("MRM_START_LOCK") or f"/tmp/mrm-start-{os.getuid()}-{_ACC_TAG}"
+START_LOCK_HOME = os.environ.get("MRM_START_LOCK_HOME")   # the fallback lock; default: this user's own home folder (pwd), per account
 
 
 def _stagger(clock=time.time, sleep=time.sleep):
     """2026-11-30 test: 6 scripts started in the SAME instant -> all failed and TC0607 was logged out; started 0.5 s apart,
-    12 ran at once (14/14 OK, still logged in). Every node start, across all processes and HOMEs of this user, waits until GAP s
-    after the last one (file lock on START_LOCK). worker/autopilot_worker/mac_run.py relies on this for the .mjs starts."""
+    12 ran at once (14/14 OK, still logged in). Every node start of this Merimen account, across all processes and HOMEs of this
+    user, waits until GAP s after the last start of the same account (file lock on START_LOCK); other accounts do not wait. worker/autopilot_worker/mac_run.py relies on this for the .mjs starts."""
     import fcntl
     # 0600, never through a link, and only a file of this user: /tmp is shared, a link or another user's file planted there must
     # not be written through or let someone else hold the lock. Else the same lock in this user's own home folder (pwd, not $HOME:
     # the worker's HOME differs), so starts stay spaced; only when neither opens does each start wait one full gap.
     import pwd
     fd = None
-    for path in (START_LOCK, START_LOCK_HOME or os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".mrm-start.lock")):
+    for path in (START_LOCK, START_LOCK_HOME or os.path.join(pwd.getpwuid(os.getuid()).pw_dir, f".mrm-start-{_ACC_TAG}.lock")):
         try:
             fd = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
         except OSError as ex:

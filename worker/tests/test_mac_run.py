@@ -1041,24 +1041,32 @@ def test_a_planned_part_or_misc_not_on_the_page_fails_the_landing():
     assert mac_run._apply_clean("BNN6055", B_OK + 'BNN6055 planned but not on the page: ["N Bonnet"]\n', plan, rows)
 
 
-def test_parts_not_ticked_twice_asks_for_a_tick_by_hand_not_change_nothing(tmp_path):
+def test_parts_that_do_not_stick_become_manual_rows_and_land_without_a_hand_step(tmp_path):
+    # owner 2026-12-06 ("all automated"): apply_plan.py adds a part that does not stick / is not on Select Parts as a manual row
+    # (s2/automan_<P>.json); the landing check then counts the boxes without the gone part and wants the new manual row on the page
     b = _batch(tmp_path)
-    os.makedirs(os.path.join(b, "report"), exist_ok=True)
-    open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
-    out = ("BNN6055 tick ['ticked 3|1|1|0']\n"
-           'BNN6055 STOP: parts not ticked after 2 tries: ["CP 10@1"] - tick them in Select Parts by hand, then Try again\n')
-    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
-                          runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
-    assert not run.ok and "tick them in Merimen by hand" in run.stops[0] and "without changing" not in run.stops[0]
-    assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))   # Try again applies the plan again
-    assert not os.path.exists(os.path.join(b, "plan_notconfirmed_BNN6055.txt"))
-    # review round 3: the same names a second time (a box Merimen always takes off never clears by Try again) -> a hand fix of the
-    # whole estimate and the done mark: the next Try again runs only the final checks, never a loop
-    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
-                          runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
-    assert "twice in a row" in run.stops[0] and "only the final checks run then" in run.stops[0]
-    assert os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
-    assert not os.path.exists(os.path.join(b, "plan_handtick_BNN6055.txt"))
+    s2 = os.path.join(os.environ["HOME"], "mrm-bot", "s2")
+    state = os.path.join(os.environ["HOME"], "mrm-bot", "state")
+    os.makedirs(state, exist_ok=True)
+
+    def runner(rows):
+        def go(cmd, env, t):
+            if "apply_plan" in " ".join(cmd):
+                open(os.path.join(s2, "apply_BNN6055.json"), "w").write(json.dumps({"CP": ["a", "b", "c", "x"]}))
+                open(os.path.join(s2, "automan_BNN6055.json"), "w").write(json.dumps(
+                    {"items": ["CP x"], "manual": [["100", "Door Mirror RH", "300.00", "1", ""]], "gone": ["x"]}))
+                open(os.path.join(state, "rows_BNN6055_now.json"), "w").write(json.dumps(rows))
+                return 0, B_OK + 'BNN6055 AUTO MANUAL ROWS (not kept on / not on Select Parts): ["CP x"] -> ["Door Mirror RH"]\n'
+            return 0, B_OK
+        return go
+
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=runner([["Door Mirror RH", "1", "300.00", "A"]]))
+    assert run.ok and os.path.exists(os.path.join(b, "plan_done_BNN6055.txt")), run.stops
+    assert not any("by hand" in s for s in run.stops)
+    (tmp_path / "d").mkdir()
+    b2 = _batch(tmp_path / "d")
+    run = mac_run.phase_b(b2, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=runner([["Bonnet", "1", "900.00", "A"]]))
+    assert not run.ok and "did not fully land" in run.stops[0]   # the auto row is not on the estimate: not landed
 
 
 def test_parse_keeps_the_thatcham_delete_line_on_the_timeline(tmp_path):

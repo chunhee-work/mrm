@@ -35,7 +35,7 @@ START_GAP = 0.5  # owner 2026-11-30: 6 scripts started in the same instant logge
 def _gap(*, clock=time.time, sleep=time.sleep, gap: float = START_GAP) -> None:
     """Wait until START_GAP has passed since the last batch-script start on this host (every worker process and slot shares one
     lock file), then mark this start. This spaces the worker's own starts of phase_a.py / phase_b.py / apply_plan.py / finish.py
-only. The .mjs starts inside a batch are spaced by tools/batch/mrm.py `_stagger` (/tmp/mrm-start-<uid>: the same 0.5 s across every case
+only. The .mjs starts inside a batch are spaced by tools/batch/mrm.py `_stagger` (/tmp/mrm-start-<uid>-<account>: the same 0.5 s across every case of that account
     of the worker and the owner's own runs); this gap only keeps the Python starts apart."""
     import fcntl
     import tempfile
@@ -793,6 +793,15 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
                 plan_now = {**plan_now, "CP": json.load(open(af, encoding="utf-8")).get("CP") or []}
         except (OSError, ValueError, AttributeError):
             pass
+        try:  # owner 2026-12-06 ("all automated"): parts / misc that did not stick or are not on Select Parts became manual rows
+            amf = os.path.join(os.path.expanduser("~/mrm-bot"), "s2", f"automan_{plate}.json")
+            if plan_now is not None and os.path.getmtime(amf) >= t_apply:
+                am = json.load(open(amf, encoding="utf-8"))
+                gone = set(am.get("gone") or [])
+                plan_now = {**plan_now, "CP": [v for v in plan_now.get("CP") or [] if v not in gone],
+                            "manual": list(plan_now.get("manual") or []) + list(am.get("manual") or [])}
+        except (OSError, ValueError, AttributeError, TypeError):
+            pass
         clean = plan_now is not None and _apply_clean(plate, out, plan_now, rows_now)
     # the stops below go FIRST: the case's event is its first stop, and a raw line (`P tick []`, a Traceback) tells a person nothing
     say = lambda msg: applied.stops.insert(0, f"{plate}: {msg}"[:400])  # noqa: E731
@@ -812,11 +821,9 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     # any Select Parts STOP of apply_plan.py (tickall, the selcheck read-back, gonext: a save not confirmed, a crash): apply_plan.py wrote nothing after it on this
     # plate and finish.py did not run on it, so the next 完成 applies the plan again (no done mark). Every "<PLATE> STOP:" line of
     # apply_plan.py is one of these except "CP not in catalogue" (review rounds 6-10, 2026-12-05)
-    # 2026-12-06: a part / misc box Merimen would not keep after 2 tickall Saves is a fix by hand first (its own sentence below),
-    # not "a save not confirmed, change nothing"
-    hand_tick = done_branch is False and bool(re.search(rf"^\s*{re.escape(plate)} STOP: parts not ticked after 2 tries", out or "", re.M))
-    no_next = done_branch is False and not hand_tick and bool(
-        re.search(rf"^\s*{re.escape(plate)} STOP: (?!CP not in catalogue|parts not ticked after 2 tries)", out or "", re.M))
+    # owner 2026-12-06 ("all automated"): a part / misc box Merimen would not keep is never a stop: apply_plan.py adds it as a manual row
+    no_next = done_branch is False and bool(
+        re.search(rf"^\s*{re.escape(plate)} STOP: (?!CP not in catalogue)", out or "", re.M))
     if done_branch is False and code != 0 and not cut:
         say(f"apply_plan.py ended with code {code}: check the estimate; the next 完成 ticks the plan again (a part you unticked comes back)")
     nn_mark = os.path.join(batch, f"plan_notconfirmed_{plate}.txt")
@@ -824,32 +831,18 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     stop_line = stop_m.group(1)[:160] if stop_m else ""
     if not no_next and done_branch is False and os.path.exists(nn_mark):
         os.remove(nn_mark)   # "a second time" means the next run of these names, nothing in between (review round 12)
-    # PR 260 review round 3: the same parts / misc not kept twice in a row (a box Merimen always takes
-    # off) never clears by Try again -> the second time is a hand fix of the whole estimate, then only the final checks
-    ht_mark = os.path.join(batch, f"plan_handtick_{plate}.txt")
-    if not hand_tick and done_branch is False and os.path.exists(ht_mark):
-        os.remove(ht_mark)
-    ht_twice = hand_tick and code == 0 and not cut and bool(names) and _read(ht_mark) == names
-    if (no_next and code == 0 and not cut and names and _read(nn_mark) == names) or ht_twice:
+    if no_next and code == 0 and not cut and names and _read(nn_mark) == names:
         # review round 11: the same names were not confirmed twice -> a cause that repeats; never a loop of re-applies. Nothing on
         # the estimate was written after Select Parts, and the done mark means only the final checks run next: say all of it
         # the fix comes first and the cause last, so the 400-character cap of say() can only cut the cause (review round 14)
-        say(("Some parts or misc did not stay ticked on Select Parts twice in a row" if ht_twice else
-             "A save on Select Parts was not confirmed twice in a row") + ": in Merimen tick the parts, labour N/R and misc, press "
+        say("A save on Select Parts was not confirmed twice in a row: in Merimen tick the parts, labour N/R and misc, press "
             "Save, each Thatcham Apply & Submit and Next on Select Parts, then on the estimate add the manual rows, conditions, misc, paint, qty and comments by hand, "
             "then press Try again (only the final checks run then). Cause: " + stop_line)
         with open(done_mark, "w", encoding="utf-8") as f:
             f.write(names)
-        for m in (nn_mark, ht_mark):   # review round 21: a later forced re-apply (done mark deleted) starts again at "first time"
+        for m in (nn_mark,):   # review round 21: a later forced re-apply (done mark deleted) starts again at "first time"
             if os.path.exists(m):
                 os.remove(m)
-    elif hand_tick and code == 0 and not cut:
-        # nothing after Select Parts was written: once a person ticked them, Try again applies the plan again and goes on
-        if names:
-            with open(ht_mark, "w", encoding="utf-8") as f:
-                f.write(names)
-        say("Some parts or misc did not stay ticked on Select Parts after 2 tries: tick them in Merimen by hand, "
-            "press Save and each Apply & Submit, then press Try again (the rest of Step 2 runs then). Cause: " + stop_line)
     elif no_next and code == 0 and not cut:
         if names:
             with open(nn_mark, "w", encoding="utf-8") as f:
@@ -870,7 +863,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
                 f.write(names)
     if done_branch is False and os.environ.get("FINISH", "1") != "1":
         applied.stops.append(f"{plate}: FINISH=0: the final auto-fix and checks did not run, check the estimate by hand")
-    if names and code == 0 and not cut and clean and done_branch is False and not no_next and not hand_tick:
+    if names and code == 0 and not cut and clean and done_branch is False and not no_next:
         # ran to its end and every apply step landed (a crash, a timeout, a logout or a step that came back empty applies again)
         with open(done_mark, "w", encoding="utf-8") as f:
             f.write(names)

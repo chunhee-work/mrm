@@ -98,3 +98,24 @@ def test_an_unusable_lock_falls_back_to_the_home_lock_then_a_full_gap(tmp_path, 
     slept.clear()
     m._stagger(clock=lambda: 100.0, sleep=slept.append)
     assert slept == [m.GAP]   # neither lock opens: one full gap
+
+
+def test_the_lock_is_per_merimen_account(tmp_path, monkeypatch):
+    # owner 2026-12-06: no machine-wide queue. Same account (worker 9322 + owner 9222 both TC0607) = one lock; other accounts run free
+    monkeypatch.delenv("MRM_START_LOCK", raising=False)
+    monkeypatch.delenv("MRM_START_LOCK_HOME", raising=False)
+    monkeypatch.delenv("MRM_WORKER", raising=False)
+    def lock(acc, cdp=None):
+        monkeypatch.setenv("MRM_ACCOUNT", acc)
+        if cdp:
+            monkeypatch.setenv("MRM_CDP", cdp)
+        else:
+            monkeypatch.delenv("MRM_CDP", raising=False)
+        spec = importlib.util.spec_from_file_location("mrm_acc_t", _P)
+        m = importlib.util.module_from_spec(spec)
+        monkeypatch.setenv("HOME", str(tmp_path))
+        spec.loader.exec_module(m)
+        return m.START_LOCK
+    a, b = lock("TC0607"), lock("TC0607", "http://127.0.0.1:9322")
+    c = lock("NVISSAC")
+    assert a == b == f"/tmp/mrm-start-{os.getuid()}-TC0607" and c != a

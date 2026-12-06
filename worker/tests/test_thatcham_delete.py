@@ -119,3 +119,11 @@ def test_not_deleted_line_when_the_rows_after_the_delete_are_unreadable():
     assert sg.delete_left(["Windscreen Front"], [], ROWS) == ["Windscreen Front", "(rows unreadable after the delete)"]
     assert sg.delete_left(["Windscreen Front"], ROWS[1:], ROWS) == []
     assert "could not be read" not in " ".join(sg.delete_left(["X"], [], []))
+
+
+def test_thatcham_labour_to_untick():
+    names = ["Quarter Panel Outer Rear RH", "Door Front Hinge LH", "N Front Pillar Outer LH"]
+    assert sg.thatcham_labour(names) == ["Door Front RH", "Door Rear LH", "Door Rear RH", "Windscreen Front"]
+    assert "Door Rear RH" not in sg.thatcham_labour(names, plan_n=["Door Rear RH"])   # the plan's own N stays
+    assert sg.labour_to_untick(["Door Rear RH [x]", "Bonnet", "Door Front LH"], names) == ["Door Rear RH [x]"]
+    assert sg.labour_to_untick(["Door Rear RH"], None) == []   # no photo names: never blind
