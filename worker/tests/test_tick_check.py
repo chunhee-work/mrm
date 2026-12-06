@@ -281,16 +281,30 @@ def test_an_untick_save_not_confirmed_is_a_stop_like_on_applyall(tmp_path):
 
 
 def test_two_parts_of_one_name_are_not_a_manual_copy():
+    # review round 23: the second part is never merged or renamed, and never silently dropped: it is a dup (a note)
     cat = {"cat": [["10@2", "BC001 [All] Bumper Clips [FRT] (1)"], ["11@2", "BC002 [All] Bumper Clips [RR] (2)"]]}
-    copies = []
-    rows, skipped = tc.manual_rows(["CP 10@2", "CP 11@2"], cat, {"manual": []}, copies)
-    assert [r[1] for r in rows] == ["Bumper Clips", "Bumper Clips RR"] and copies == []   # round 22: never one dropped
+    copies, dups = [], []
+    rows, skipped = tc.manual_rows(["CP 10@2", "CP 11@2"], cat, {"manual": []}, copies, dups)
+    assert [r[1] for r in rows] == ["Bumper Clips"] and copies == [] and dups == ["CP 11@2"]
 
 
-def test_two_parts_of_the_same_full_name_add_their_qty():
-    cat = {"cat": [["10@2", "BC001 [All] Bumper Clips (1)"], ["11@2", "BC002 [All] Bumper Clips (2)"]]}
-    rows, skipped = tc.manual_rows(["CP 10@2", "CP 11@2"], cat, {"manual": []})
-    assert [(r[1], r[3]) for r in rows] == [("Bumper Clips", "2")]
+def test_a_part_matching_an_earlier_auto_row_is_a_dup_not_a_silent_drop():
+    cat = {"cat": [["11@2", "BC002 [All] Bumper Clips [RR] (2)"]]}
+    plan = {"manual": [["2", "Bumper Clips", "", "1", ""]], "_auto": {"manual": [["2", "Bumper Clips", "", "1", ""]]}}
+    dups = []
+    rows, skipped = tc.manual_rows(["CP 11@2"], cat, plan, [], dups)
+    assert rows == [] and dups == ["CP 11@2"]
+
+
+def test_auto_manual_prints_a_dup_and_keeps_it_out_of_the_auto_items(tmp_path, capsys):
+    f, calls, stops = _tick_readback(tmp_path, [{"sel": SEL_OK, "miss": [], "gone": []}])
+    am = f.__globals__["auto_manual"]
+    P = {"manual": []}
+    C = {"cat": [["10@2", "BC001 [All] Bumper Clips [FRT] (1)"], ["11@2", "BC002 [All] Bumper Clips [RR] (2)"]]}
+    am("X1", P, C, ["CP 10@2", "CP 11@2"], [])
+    out = capsys.readouterr().out
+    assert 'AUTO MANUAL ROW NOT ADDED (same name as another auto row' in out and '"CP 11@2"' in out
+    assert P["_auto"]["items"] == ["CP 10@2"]
 
 
 def test_untick_thatcham_off_saves_nothing(tmp_path, monkeypatch):
@@ -403,3 +417,8 @@ def test_sel_lines_prints_the_applyall_untick_result_as_plate_lines(capsys):
     out = capsys.readouterr().out
     assert 'X1 THATCHAM LABOUR UNTICKED: ["Door Rear RH"]' in out
     assert 'X1 THATCHAM LABOUR STILL TICKED (Merimen kept it): ["Door Front RH"]' in out
+
+
+def test_untick_switch_off_in_any_case():
+    f, calls, stops = _tick_readback(Path("/tmp"), [])
+    assert f.__globals__["untick_on"]({"UNTICK_THATCHAM": "OFF"}) is False and f.__globals__["untick_on"]({}) is True

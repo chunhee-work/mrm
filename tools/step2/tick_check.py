@@ -9,15 +9,15 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import side_guard  # noqa: E402
 
 
-def manual_rows(items, cat, plan, copies=None):
+def manual_rows(items, cat, plan, copies=None, dups=None):
     """Owner 2026-12-06 ("all automated", playbook 07 "a catalogue miss becomes a MANUAL row, never a drop"): a planned part (CP)
     that does not stay ticked, or is not on Select Parts at all, is added as a manual estimate row instead of a hand fix.
     items = "CP <value>"; cat = cat_<P>.json {"cat": [[value, label, ...]]}, labels like "LT0095 [All] Quarter Panel Liner Rear LH
     (6563858040)". The row name is the catalogue name without the code / group prefix, the part number and any bracket
     (side_guard.label when the first word is a code, then the bracket cut): "Quarter Panel Liner Rear LH"; the group is the part's own catalogue group.
     -> (rows, skipped): rows = [group, name, "", qty, comment] (price "" = set by manual_prices, as every manual row); a name the
-    plan already has as a manual row is left out (it is on the estimate already); two parts of one cut name in this call
-    get two rows (the second keeps its bracket words) or, with the same words, one row with the qty added (review round 22); skipped = the items with no catalogue label
+    plan already has as a manual row is left out (it is on the estimate already); a part whose cut name is already an
+    auto row of this run goes to `dups` (when given): a note, never merged, never a silent drop (review rounds 22-23); skipped = the items with no catalogue label
     (cat_<P>.json missing or without that value): the caller prints them, never a silent drop.
     copies (a list, filled when given): the items whose name the PLAN itself has as a manual row (playbook 07 "Same catalogue item
     needed twice": the catalogue row + a manual copy). Only the copy is on the estimate then, one of the two planned rows: the
@@ -27,7 +27,8 @@ def manual_rows(items, cat, plan, copies=None):
     auto = {_playbook_name(str(m[1])).lower() for m in ((plan.get("_auto") or {}).get("manual") or []) if len(m) > 1}
     own = have - auto   # the plan's own manual rows, before this call adds any (review round 13)
     qty, cmt = plan.get("qty") or {}, plan.get("cmt") or {}
-    out, skipped, mine = [], [], set()
+    out, skipped = [], []
+    taken = set(auto)   # the auto rows' names so far in this run (review round 23)
     for it in items:
         k, _, v = it.partition(" ")
         if k != "CP":
@@ -38,28 +39,21 @@ def manual_rows(items, cat, plan, copies=None):
         if not name:
             skipped.append(it)
             continue
-        q = str(qty.get(full) or qty.get(cut) or qty.get(name) or 1)
-        if name.lower() in mine:
-            # review round 22: a second part whose cut name is one this call already added (Bumper Clips [FRT] / [RR]) is never
-            # dropped: its own row keeps the bracket words (no brackets in a manual row name); same words -> the qty is added
-            br = re.sub(r"[\[\]]", " ", full[len(cut):])
-            alt = re.sub(r"\s+", " ", f"{name} {br}").strip()
-            if alt.lower() != name.lower() and alt.lower() not in have:
-                name = alt
-            else:
-                row = next(r for r in out if r[1].lower() == name.lower())
-                try:
-                    row[3] = str(int(float(row[3])) + int(float(q)))
-                except ValueError:
-                    row[3] = str(row[3])
-                continue
-        elif name.lower() in have:
+        if name.lower() in taken:
+            # review round 23: a part whose cut name is already an auto row (of this call, an earlier call of this run, or the
+            # earlier run kept by prev_auto) is never merged into it (plan qty keys and the price list's fixed qty would overwrite
+            # an added qty) and never dropped silently: it goes to `dups`, printed as a note, and is no auto row (a re-apply
+            # ticks it again)
+            if dups is not None and it not in dups:
+                dups.append(it)
+            continue
+        if name.lower() in have:
             if copies is not None and name.lower() in own and it not in copies:
                 copies.append(it)
             continue
         have.add(name.lower())
-        mine.add(name.lower())
-        out.append([v.split("@")[0], name, "", q, cmt.get(full) or cmt.get(cut) or cmt.get(name) or ""])
+        taken.add(name.lower())
+        out.append([v.split("@")[0], name, "", str(qty.get(full) or qty.get(cut) or qty.get(name) or 1), cmt.get(full) or cmt.get(cut) or cmt.get(name) or ""])
     return out, skipped
 
 

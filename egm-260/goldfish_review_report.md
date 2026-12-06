@@ -362,3 +362,13 @@ Fixed (rev 29):
 - Nits: comment-check test strips any `//`; applyall reports no untick result after a lost Save; UNTICK_THATCHAM any case; state/
   location and sel_ files cleared between gate runs; second-account label must be fixed or `a…`; test placement note.
 - Not fixed (recorded): `_apply_clean` comment wording; finish.py failure cause can name an apply-stage stop on the pass.
+
+## Round 23 (rev 29): not clean (rev 29's same-name rule)
+Reviewers: implementation readiness (4 Majors), codebase details (1 Blocker, 3 Majors), design critic (1 Major). All ran. Every
+Blocker / Major was about rev 29's rule for two parts of one cut name (rename / qty merge): per call not per run (silent drop
+across calls), qty to the wrong row, merged qty overwritten by plan qty keys and FIXED, renamed rows losing their reference price.
+
+Fixed (rev 30): the rename / merge is gone. A part whose cut name is already an auto row of this run (this call, an earlier
+call, or prev_auto's earlier run) is a `dups` item: `AUTO MANUAL ROW NOT ADDED (same name as another auto row ...)`, a note on the
+ready event, and no auto item (a re-apply ticks it again). Parts that are auto items already are not passed again. Tests for one
+call, an earlier auto row, and auto_manual's note; UNTICK_THATCHAM in any case; DECISIONS updated.

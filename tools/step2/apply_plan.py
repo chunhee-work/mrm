@@ -94,16 +94,19 @@ def auto_manual(p,P,C,cp,gone):
     which mac_run's landing check reads, always lists every auto row of this run. A part with no catalogue name is printed, never
     dropped silently. MANUAL_PRICES off (rollback only): an auto row has no price from anywhere -> a PRICE STOP line per row."""
     auto=P.setdefault('_auto',{'items':[],'manual':[],'gone':[]})
-    copies=[]
-    rows,skipped=tick_check.manual_rows(cp,C or {},P,copies)
+    cp=[i for i in cp if i not in auto['items']]   # review round 23: a part that is an auto row already is no second row / note
+    copies,dups=[],[]
+    rows,skipped=tick_check.manual_rows(cp,C or {},P,copies,dups)
     P.setdefault('manual',[]).extend(rows)
     # 'items' = the parts that ARE manual rows now (a new row, or already a manual row of the plan); a skipped part (no name) is not
     # one, so a re-apply ticks it again (prev_auto) and it is reported again (review round 11)
-    auto['items']+=[i for i in cp if i not in auto['items'] and i not in skipped and i not in copies]; auto['manual']+=rows; auto['gone']+=[g for g in gone if g not in auto['gone']]
+    auto['items']+=[i for i in cp if i not in auto['items'] and i not in skipped and i not in copies and i not in dups]; auto['manual']+=rows; auto['gone']+=[g for g in gone if g not in auto['gone']]
     if skipped: print(p,'AUTO MANUAL ROW NOT ADDED (no name in the catalogue file, left out):',json.dumps(skipped),flush=True)
     # review round 12 (playbook 07 "Same catalogue item needed twice"): the plan's manual copy is on the estimate, the catalogue row
     # is not: one of the two planned rows is missing -> a note, never silent
     if copies: print(p,'AUTO MANUAL ROW NOT ADDED (the plan already has a manual copy row of this name; the catalogue row did not stay ticked, so only one of the two rows is on the estimate):',json.dumps(copies),flush=True)
+    # review rounds 22-23: two parts of one name are never one silent row: the second is a note (the person adds or checks it)
+    if dups: print(p,'AUTO MANUAL ROW NOT ADDED (same name as another auto row of this case; the row is on the estimate once, check the qty / add the second part):',json.dumps(dups),flush=True)
     if rows: print(p,'AUTO MANUAL ROWS (not kept on / not on Select Parts):',json.dumps(cp),'->',json.dumps([m[1] for m in rows]),flush=True)
     if rows and not manual_prices.on():
         for r in rows: print(f"PRICE STOP {p} {r[1]}: an auto manual row has no price (MANUAL_PRICES off). Check and type its price in Merimen, then press 完成 again",flush=True)

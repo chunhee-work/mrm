@@ -1,4 +1,4 @@
-# Port the Mac live-test fixes into the website worker (PR 260, rev 29, 2026-12-06)
+# Port the Mac live-test fixes into the website worker (PR 260, rev 30, 2026-12-06)
 
 Revisions:
 - rev 2 took in `egm-260/zoom_out_report.md`;
@@ -30,7 +30,8 @@ Revisions:
 - rev 26 took in review-loop round 19;
 - rev 27 took in review-loop round 20;
 - rev 28 took in review-loop round 21;
-- rev 29 took in review-loop round 22.
+- rev 29 took in review-loop round 22;
+- rev 30 took in review-loop round 23.
 
 ## Goals & Non-Goals
 ### Goal
@@ -303,9 +304,12 @@ apply_plan's `tick_readback` runs after tickall's own STOP / "at" check, in this
    - **Group:** the part's own catalogue group (the value before `@`).
    - **No name** (cat_<P>.json missing, or the value not in it): `<P> AUTO MANUAL ROW NOT ADDED (no name in the catalogue file,
      left out): [...]`, never a silent drop; the case goes on.
-   - Two parts of this run whose cut names are the same are never one row (review round 22, rev 29): the second gets its own row
-     named with its bracket words (`Bumper Clips [RR]` -> `Bumper Clips RR`; a manual row name has no brackets); with the same
-     words (two `Bumper Clips`) the one row takes both quantities.
+   - A part whose cut name is already an auto row of this case (made earlier in this call, in an earlier call of this run, or
+     kept from the earlier run by `prev_auto`) is not merged into that row and not renamed: plan qty keys and the price list's
+     fixed qty would overwrite an added qty, and a renamed row would lose its reference price. It is never dropped silently
+     either: apply_plan prints `<P> AUTO MANUAL ROW NOT ADDED (same name as another auto row of this case; the row is on the
+     estimate once, check the qty / add the second part): [...]` (a note on the ready event, §9), and the part is no auto row,
+     so a re-apply ticks it again (review rounds 22-23, rev 30). A part that is an auto row already is not passed again.
    - A name the plan already has as a manual row is not added twice. When that row is the plan's own (not an auto row of this run or of the
      earlier run of the same plan), it is a manual copy (playbook 07 "Same catalogue item needed twice": the catalogue row plus a manual copy): only the
      copy is on the estimate, one of the two planned rows. apply_plan prints `<P> AUTO MANUAL ROW NOT ADDED (the plan already has
@@ -860,8 +864,8 @@ owner's rules repo; confirm it there).
 6. Turn `APPLYALL=1` on only after a clean gate run and the owner's decision on the old chain.
 
 ## Detailed Implementation Plan
-Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on the branch (2026-12-06, rev 29):
-- `python -m pytest worker/tests -q`: 1317 passed, 82 skipped (CI has no Chromium);
+Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on the branch (2026-12-06, rev 30):
+- `python -m pytest worker/tests -q`: 1319 passed, 82 skipped (CI has no Chromium);
 - the browser files with Chromium (`PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers python -m pytest -rs
   worker/tests/test_saved_manual_rows.py worker/tests/test_thatcham_delete.py worker/tests/test_tick_check.py
   worker/tests/test_applyall_fake.py`, with `FAKE_MERIMEN_SLOW=1`): all passed, none skipped. This local run is the merge gate
@@ -1017,7 +1021,7 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
     `test_readback_unticks_thatcham_door_labour_with_no_photo`, `test_every_part_off_while_labour_stays_ticked_is_manual_rows_not_a_lost_save`,
     `test_an_unreadable_page_after_the_untick_save_is_a_stop`, `test_a_second_readback_keeps_the_earlier_auto_rows_in_automan`,
     `test_auto_rows_with_manual_prices_off_get_a_price_stop_line`, `test_a_label_with_no_code_keeps_its_first_word`,
-    `test_an_untick_save_not_confirmed_is_a_stop_like_on_applyall`, `test_two_parts_of_one_name_are_not_a_manual_copy` (rev 20),
+    `test_an_untick_save_not_confirmed_is_a_stop_like_on_applyall`, `test_two_parts_of_one_name_are_not_a_manual_copy` (rev 20; its assertion is rev 30's, below),
     `test_gone_parts_with_no_new_row_still_write_automan`, `test_nothing_ticked_after_the_untick_save_is_a_stop`,
     `test_a_reapply_of_the_same_plan_does_not_tick_an_auto_row_part_again` (runs `prev_auto`'s source, cut from `def prev_auto`
     to `def tick_readback`).
@@ -1067,7 +1071,14 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
     the gate's test part must have a reference price; test in `worker/tests/test_tick_check.py`:
     `test_a_misc_only_plan_on_a_page_with_no_part_box_is_a_stop`;
   - rev 26: the `n` = 0 STOP after the untick Save covers a misc-only plan too; test in `worker/tests/test_tick_check.py`:
-    `test_a_misc_only_plan_with_no_part_box_after_the_untick_save_is_a_stop`. mac_run's CP-not-in-catalogue branch with a
+    `test_a_misc_only_plan_with_no_part_box_after_the_untick_save_is_a_stop`.
+  - rev 30 (review rounds 22-23): `tick_check.manual_rows(items, cat, plan, copies=None, dups=None)`: a part whose cut name is
+    already an auto row of this run (`plan['_auto']['manual']` names plus this call's rows) goes to `dups`; `auto_manual` passes
+    only parts that are not auto items yet, prints the dups line (§6 step 5) and keeps dups out of `auto['items']`;
+    `untick_on` reads the switch in any case. Tests in `worker/tests/test_tick_check.py`:
+    `test_two_parts_of_one_name_are_not_a_manual_copy` (the second part is a dup),
+    `test_a_part_matching_an_earlier_auto_row_is_a_dup_not_a_silent_drop`,
+    `test_auto_manual_prints_a_dup_and_keeps_it_out_of_the_auto_items`, `test_untick_switch_off_in_any_case`. mac_run's CP-not-in-catalogue branch with a
     money stop in the same run (§9.5 rev 25: not put back, plan and snapshot dropped, no `plan_cpcat` mark, both stops kept);
     test in `worker/tests/test_mac_run.py`: `test_a_cp_not_in_the_catalogue_with_a_price_stop_is_not_put_back_and_plans_again`
     (this and the other mac_run / mac_phase bullets of rev 21-26 are built with Item 9, which adds `again`, `hard`, `again_why`);
@@ -1081,9 +1092,6 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
   `test_sel_lines_prints_the_applyall_untick_result_as_plate_lines`; `worker/tests/test_mac_run.py`
   `test_thatcham_labour_still_ticked_is_a_note`. The untick on a real Thatcham page is checked by gate run 1 only (the fake
   Merimen has no Thatcham). Rev 29: a lost Save after the untick (a `why`) also reports no untick result.
-- rev 29 (Item 6, review round 22): `tick_check.manual_rows` gives two parts of one cut name two rows (bracket words) or one row
-  with the qty added; `untick_on` reads the switch in any case. Tests in `worker/tests/test_tick_check.py`:
-  `test_two_parts_of_one_name_are_not_a_manual_copy` (now two rows), `test_two_parts_of_the_same_full_name_add_their_qty`.
   The mac_run tests named under Items 6 and 7 that assert `again`, notes or `_NOTE` lines build with Item 9.
 - Create `tools/mrm-bot/applyall.mjs`. It is based on the owner's `from-mac/applyall.mjs` (handoff zip), with the §7 changes.
   A failed Select Parts check after a Save throws `selfail` (before Next, and again after Next; at once when Apply & Submit is

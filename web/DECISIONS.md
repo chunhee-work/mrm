@@ -125,7 +125,8 @@ Cloudflare Turnstile checks **sign-up, log-in and forgot-password** for bots (ow
     two accounts opening Merimen pages in the same second is watched on the first multi-account worker run.
 - **No hand step in Merimen for what the worker can do (owner 2026-12-06 13:05 MYT, "no let user do. All automated").** A part
   that does not stay ticked after 2 Saves, or is not on Select Parts, becomes a manual estimate row (playbook 07: a catalogue
-  miss is a manual row; named from the catalogue label without code, part number and bracket), priced by `manual_prices.py`; a
+  miss is a manual row; named from the catalogue label without code, part number and bracket), priced by `manual_prices.py`; a second part
+  of the same name is not merged into that row but is a NOT ADDED note (a merged qty would be overwritten by plan / fixed qty); a
   misc is never added by hand (playbook 08) and is a `MISC NOT TICKED` line; the lost-Save stop is only "nothing ticked at all";
   the account in the start lock is the `MRM_ACCOUNT` label (one label per Merimen login); the N labour Thatcham ticks for a door / windscreen no photo asks for is
   unticked (one more Select Parts Save); a delete still on the page is tried once more. Owner 2026-12-06 14:40 MYT ("never stop at a step,
