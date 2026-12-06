@@ -1,4 +1,4 @@
-# Port the Mac live-test fixes into the website worker (PR 260, rev 17, 2026-12-06)
+# Port the Mac live-test fixes into the website worker (PR 260, rev 18, 2026-12-06)
 
 Revisions:
 - rev 2 took in `egm-260/zoom_out_report.md`;
@@ -18,7 +18,8 @@ Revisions:
   (parts not kept -> manual rows, Thatcham labour unticked, deletes retried);
 - rev 16 took in review-loop round 9;
 - rev 17 took in review-loop round 10 and the owner's 2026-12-06 14:40 MYT rule ("never stop at a step, all automated, try for
-  1 time only, if can't then just pass"): §9 (Step 2 stops become one automatic re-run, then notes on the ready event).
+  1 time only, if can't then just pass"): §9 (Step 2 stops become one automatic re-run, then notes on the ready event);
+- rev 18 took in review-loop round 11.
 
 ## Goals & Non-Goals
 ### Goal
@@ -275,8 +276,9 @@ apply_plan's `tick_readback` runs after tickall's own STOP / "at" check, in this
    off after the re-tick, or a planned CP not on Select Parts at all, is never a stop and never a hand step:
    `tick_check.manual_rows` turns each into a manual estimate row, added to the plan's manual rows before addparts and priced by
    `manual_prices.py` like every manual row (playbook 07: a catalogue miss is a manual row, never a drop).
-   - **Name:** the catalogue label without its `<code> [<GROUP>] ` prefix and part number (`side_guard.label`), then cut at the
-     first `[`: `LT0095 [All] Quarter Panel Liner Rear LH (6563858040)` → `Quarter Panel Liner Rear LH`. The plan's `qty` / `cmt`
+   - **Name:** the catalogue label without its `<code> [<GROUP>] ` prefix and part number (`tick_check._name`: `side_guard.label`
+     when the first word has a digit, i.e. is a code; otherwise only the trailing `(part number)` comes off, so `Windscreen [Tinted
+     Glass] (123)` keeps "Windscreen"), then cut at the first `[`: `LT0095 [All] Quarter Panel Liner Rear LH (6563858040)` → `Quarter Panel Liner Rear LH`. The plan's `qty` / `cmt`
      are looked up by that name (or the name with its bracket).
    - **Group:** the part's own catalogue group (the value before `@`).
    - **No name** (cat_<P>.json missing, or the value not in it): `<P> AUTO MANUAL ROW NOT ADDED (no name in the catalogue file,
@@ -293,14 +295,17 @@ apply_plan's `tick_readback` runs after tickall's own STOP / "at" check, in this
    Thatcham row with no photo (`side_guard.thatcham_labour`: Door Front/Rear LH/RH, Windscreen Front, the same photo test as
    §4's delete; never a plan N or CP) are unticked: one `tickall.mjs` run with `UN` (it unchecks those CL boxes, Saves and presses
    Thatcham's Apply & Submit with the same checks), then one more read-back. `<P> THATCHAM LABOUR UNTICKED: [...]`; a label
-   Merimen keeps is printed `THATCHAM LABOUR STILL TICKED` (a note). A STOP of that tickall run is a STOP like step 1's, and a
+   Merimen keeps is printed `THATCHAM LABOUR STILL TICKED` (a note on the ready event, §9). The old chain picks the labels with
+   `side_guard.labour_to_untick` (the ticked CL labels that `thatcham_labour` names), applyall with `thatcham_labour` itself
+   (`T.unNames`). A STOP of that tickall run is a STOP like step 1's, and a
    read-back after the untick Save with no JSON line or no Save / Next is a STOP like step 2's (`... the untick after Save could
    not be read back`).
    Whether this Save makes Thatcham add its door rows again is not known; finish.py deletes them either way (§4). The gate run
    checks it.
 
-Every STOP goes through `nostop`, so gonext, the estimate steps and finish.py do not run for that plate. The only STOPs left are
-the PR 251 "a save was not confirmed / the page did not load" kind; §9 says what the worker does with them (no hand step).
+Every STOP goes through `nostop`, so gonext, the estimate steps and finish.py do not run for that plate. The STOP lines this
+section prints are all the PR 251 "a save was not confirmed / the page did not load" kind; §9 says what the worker does with them
+(no hand step). Other Step 2 stops (PRICE STOP, `CP not in catalogue`) are listed in §9.5.
 
 ### 7. `applyall.mjs` behind `APPLYALL=1`, default off (problem 7)
 **What it does.** With `APPLYALL=1`, apply_plan.py writes `s2/applyall_<P>.json`. The file holds CP, N, R, CM, qty, delete,
@@ -388,7 +393,8 @@ is a stop, not a fallback: the boxes may already be saved, and the old chain wou
 `RESULT` in a `finally`, so "no `RESULT` line" happens only when node is killed hard; that case falls back (accepted, with
 `APPLYALL` off by default).
 - tickall only ticks what is not ticked, and addparts skips rows already there, so half-done work is completed, not doubled.
-- Prices set before a failed `det` stage are kept: `price_manual` runs once per case.
+- Prices set before a failed `det` stage are kept: `price_manual` runs once per case, unless the old chain's read-back adds new
+  auto rows; then it runs once more (all manual rows; the PRICE lines repeat, a stop line is the same sentence and is shown once).
 - After a failed `det` stage, the details page may already hold applyall's writes. The
   old chain then runs tickall (only unticked boxes, one more Save and Thatcham round) and gonext over it. That is the same
   situation as the worker's existing re-apply over a filled estimate (Try again after a hand tick, or a re-apply when the done
@@ -444,7 +450,8 @@ playbook/07 gains the 2026-12-06 lines:
 - Thatcham adds with no photo are deleted on every run;
 - the Select Parts read-back: a part still off, or not on Select Parts at all, becomes a manual row by the worker
   (`AUTO MANUAL ROWS`); a misc is a `MISC NOT TICKED` line; labour Merimen takes off is a printed line; Thatcham's N labour for a door / windscreen with no photo is
-  unticked by the worker; a delete still on the page is tried once more before the NOT DELETED stop.
+  unticked by the worker; a delete still on the page is tried once more before the NOT DELETED note; the website worker's §9
+  (one automatic re-run, then notes) replaces "press Try again" and the PR 251 hand fix in the playbook 07 PR 251 bullet.
 
 It also replaces its 2026-11-30 "worker-only delete after checkall" bullet with a pointer to the new Thatcham section (that delete
 is gone), so the playbook holds one rule.
@@ -460,22 +467,43 @@ The owner: "Never stop at a step, all automated, try for 1 time only, if can't t
 1. **A Select Parts save not confirmed** (any `<P> STOP:` of apply_plan except `CP not in catalogue`), or **a Select Parts page
    that never loaded** (`tick []` / `ticked 0|0|0|0`), the first time for these names: no stop and no "press Try again". The run
    is marked `again`; `mac_phase.phase_b` puts the job back (`requeue`, "It runs once more by itself"), which is what the person
-   did by pressing Try again. The marks (`plan_notconfirmed_<P>.txt`, `plan_unloaded_<P>.txt`) make it once only.
+   did by pressing Try again. The event says "Select Parts did not go through (a save not confirmed, or the page did not load).
+   It runs once more by itself." The marks make it once only:
+   - `plan_notconfirmed_<P>.txt` (per names) means "twice in a row": a later run of these names that went through (exit 0, not
+     cut off, no STOP) removes it; a crash or logout in between does not;
+   - `plan_unloaded_<P>.txt` (per names) is written only by an unloaded run with no STOP line (a STOP run is the case above), and
+     stays: a later unloaded run of the same names is "did not fully land" at once.
 2. **The second time in a row** (same names): passed. The note `a save on Select Parts was not confirmed twice (tried once more by
    itself), the worker went on: check the ticks, manual rows and estimate details in Merimen before submitting. Cause: <STOP>`,
    the done mark, and `finish.py` runs in the same job (apply_plan skipped it for this plate), so the Thatcham deletes, prices,
    comments and final checks still happen. A second unloaded page is "did not fully land" (3.).
 3. **Step 2 did not fully land** (the landing check): the note `Step 2 did not fully land in Merimen (...), the worker went on:
-   check the estimate before submitting`, and the done mark (a later 完成 runs only the final checks, as before).
-4. **NOT DELETED** (§3) and **every final check line** (checkall / sync_check problems, `ADD?`, "did not run"): notes.
-5. **What stays a stop:** `PRICE STOP` / `HINGE STOP` (money a person must confirm, plan #246; `MacRun.hard`), a plan CP not in
-   the catalogue (nothing was applied), a crash or exit code (put back by `mac_phase._cut_off` up to 3 times, then a stop), and,
-   outside Step 2, the photo names changing after the parts were ticked and the Phase B photo work (playbook 06). These are not
-   changed by this PR.
+   check the estimate before submitting`, and the done mark (a later 完成 runs only the final checks, as before). Not for
+   `STOP: CP not in catalogue`: nothing was applied, so no done mark (5.).
+4. **Notes, not stops:** NOT DELETED (§3), `AUTO MANUAL ROW NOT ADDED`, `THATCHAM LABOUR STILL TICKED`, `MISC NOT TICKED`
+   (`mac_run._NOTE`), the soft lines (`ADD?`, `tick []`, `est []`, `manual []`, said in words by `mac_run._plain`) and every
+   final check line (checkall / sync_check problems, "did not run"). The final checks are read whenever the run itself went
+   through (exit 0, not cut off, not taken back, no stop of 5.), also next to a soft line.
+5. **What stays a stop, and why** (all unchanged by this PR except where said):
+   - `PRICE STOP` / `HINGE STOP`: money a person must confirm (plan #246; `MacRun.hard`), including an auto row with
+     `MANUAL_PRICES` off (§6 step 5);
+   - `STOP: CP not in catalogue`: the plan names a part this case does not have; nothing was applied (new here: no done mark);
+   - a crash (a `crashed:` line): put back by `mac_phase._cut_off` up to 3 tries, then a stop; a killed run (worker restart) the
+     same;
+   - a plain non-zero exit of apply_plan.py with no traceback (a time-out, `sys.exit`): `apply_plan.py ended with code N`, a stop
+     at once (not put back);
+   - `FINISH=0` (a test switch): the final checks did not run (not on a run that is put back);
+   - before anything is ticked: the planner wrote no plan, the planner changed a protected batch file, the Merimen scripts in
+     `~/mrm-bot` are old copies, the final photo names are missing;
+   - outside Step 2: the photo names changing after the parts were ticked, and the Phase B photo work (playbook 06).
 
 The notes are `MacRun.notes`. When the run is otherwise clean, `mac_phase.phase_b` ends the case as before ("Ready to submit in
 Merimen by hand", status `checking`) and adds `The worker tried these once and went on, check them in Merimen before submitting
-(<n>): <note> | <note>` to the event (cut at `EVENT_MAX`). The worker never submits, so a person reads them before submitting.
+(<n>): <note> | <note>` to the event. The event is cut at `EVENT_MAX` (2000 characters; a note is at most 400), so with many
+long notes the last ones are only on the timeline: every note is also a `NOTE <note>` line there. A stopped run (5.) shows its
+notes after the stop sentence. Notes are kept per names in `plan_notes_<P>.json`: a finish-only run of the same names (after a
+put-back, a confirmed price, a crash in the pass) shows them again; a new apply run starts the file again. The worker never
+submits, so a person reads them before submitting.
 
 ## Alternatives Considered
 | Decision | Rejected option | Why rejected |
@@ -510,10 +538,15 @@ Merimen by hand", status `checking`) and adds `The worker tried these once and w
   - Mitigation: finish.py only deletes named rows, fills N/A prices and comments, and reads; it presses no Select Parts Save. The
     note is the first thing on the ready event, the worker never submits, and the person checks the estimate before submitting.
 - **Notes instead of stops (§9).** A case with notes ends "Ready to submit", the same status as a clean one. Mitigation: the
-  event says how many notes and lists them; the owner chose this ("if can't then just pass").
+  event says how many notes and lists them (the rest on the timeline); the owner chose this ("if can't then just pass").
+- **The pass's finish.py run.** It runs without `FINISH_FROM_APPLY`, the same way as the finish-only run after a 完成, so
+  `manual_prices.settle` may run with `DONE_PRESSED_AT` unset. No PRICE STOP comes from the same run, so nothing is confirmed by
+  it; accepted.
 - **A part billed twice after a re-apply.** A part turned into a manual row is ticked again by a later run of the same plan (the
-  §9 put-back, a fallback) and Merimen keeps it this time. Mitigation: `prev_auto` takes those parts out of the ticks when the
-  earlier `automan_<P>.json` is of the same plan (hash); test.
+  §9 put-back) or by the old chain after applyall's det stage failed, and Merimen keeps it this time. Mitigation: `prev_auto`
+  takes those parts out of the ticks when the earlier `automan_<P>.json` is of the same plan (hash), and `one()` takes
+  `P['_auto']` parts out of `apply_<P>.json` before the fallback tickall; `cp_labels` reads the auto rows too, so finish.py
+  never deletes such a row as a Thatcham add. Tests.
 - **The Thatcham labour untick Save.**
   - Risk: the untick is one more Select Parts Save with Thatcham presses per case that has such labour; whether it makes Thatcham
     add its door rows again is not known yet.
@@ -652,14 +685,16 @@ owner's rules repo; confirm it there).
      - a Door Regulator Motor;
      - one CP that is not on this case's Select Parts (auto manual row check): its value and a label are added by hand to
        `cat_<PLATE>.json` with a REAL group of this case's catalogue and a part number that does not exist (for example
-       `["<real group>@0000000000", "GATE [Test] Gate Test Bracket (0000)", ""]`; a made-up group has no `PGrp` entry and the
+       `["<real group>@0000000000", "GT001 [Test] Gate Test Bracket (0000000000)", ""]`; the label needs a code with a digit,
+       §6 step 5; a made-up group has no `PGrp` entry and the
        manual row could not be added), so apply_plan finds it in the
        catalogue file but Select Parts does not show it.
    - **Before:** read the case's rows, ticks and comments (`rows.mjs`, `selstate.mjs`, `cmtread.mjs`), run from
      `~/apc-worker/home/mrm-bot` with `CDP=http://127.0.0.1:9322` and `session_base_9322.txt` (never the owner's 9222 Chrome or
      `session_base.txt`). This is the "clean" state; "After" reads the same way.
    - **Runs**, each starting from the clean state unless it says otherwise (between runs, take off by hand every row and tick
-     the last run added, and check a fresh read against "Before"):
+     the last run added, delete `~/apc-worker/home/mrm-bot/s2/automan_<PLATE>.json` and `$BATCH_DIR`'s marks, and check a fresh
+     read against "Before"):
      1. `APPLYALL=1` on the clean case (two stages, `sel` then `det`, as always): the timing run;
      2. `APPLYALL=1` again, **not** reset: it must add no row;
      3. `APPLYALL` off, on the clean case: the default path the worker runs today;
@@ -673,8 +708,8 @@ owner's rules repo; confirm it there).
         applyall log, no Next, no details write, finish.py skipped).
    - **Clean means:**
      - no STOP line except run 7's, and run 4's `PRICE STOP` for the auto row;
-     - runs 1-6 print `AUTO MANUAL ROWS` with `Gate Test Bracket`, and the row is on the estimate after each (run 2 adds it no
-       second time);
+     - runs 1 and 3-6 print `AUTO MANUAL ROWS` with `Gate Test Bracket`, and the row is on the estimate after each; run 2 (not
+       reset, automan kept) prints `AUTO MANUAL ROWS of the earlier run kept (not ticked again)` and adds the row no second time;
      - runs 1, 2 and 4 print `applyall done`;
      - runs 5 and 6 print the fallback line and then land clean on the old chain; run 5 ends with no doubled row and no row
        brought back that a delete removed;
@@ -701,8 +736,8 @@ owner's rules repo; confirm it there).
 6. Turn `APPLYALL=1` on only after a clean gate run and the owner's decision on the old chain.
 
 ## Detailed Implementation Plan
-Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on the branch (2026-12-06, rev 17):
-- `python -m pytest worker/tests -q`: 1285 passed, 82 skipped (CI has no Chromium);
+Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on the branch (2026-12-06, rev 18):
+- `python -m pytest worker/tests -q`: 1290 passed, 82 skipped (CI has no Chromium);
 - the browser files with Chromium (`PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers python -m pytest -rs
   worker/tests/test_saved_manual_rows.py worker/tests/test_thatcham_delete.py worker/tests/test_tick_check.py
   worker/tests/test_applyall_fake.py`, with `FAKE_MERIMEN_SLOW=1`): all passed, none skipped. This local run is the merge gate
@@ -713,11 +748,12 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
 
 **Order.** The items are built, and land, in this order. Each step leaves the suite green.
 1. Items 1, 2 and 5: independent.
-2. Item 3 together with its `mac_run._STOP` entry, then Item 3b.
+2. Item 3 together with its `mac_run._NOTE` entry, then Item 3b.
 3. Item 4.
 4. Item 6, which needs item 2's PPN check on re-runs.
 5. Item 7, which needs items 2, 3 and 6.
-6. Item 8.
+6. Item 9, which needs items 3 and 6 (the NOTE lines and the not-confirmed STOPs).
+7. Item 8.
 
 **Item 1. Start gap.**
 - Modify `tools/batch/mrm.py`:
@@ -926,7 +962,17 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
     lines, stops, notes and code; "did not fully land" is a note; after the final checks every stop that is not `hard`, a crash,
     an exit code, `FINISH=0` or `CP not in catalogue` moves to `notes`; `run.notes` / `again` / `hard` carry the apply part's.
 - Modify `worker/autopilot_worker/mac_phase.py` `phase_b`: after `_cut_off`, `again` (with no stop) is a `requeue` ("It runs once
-  more by itself"); the ready event gets the notes (cut at `EVENT_MAX`).
+  more by itself"); the ready event gets the notes (cut at `EVENT_MAX`); a "Phase B stopped" event adds them after the stop.
+- Round 11 (in `mac_run.phase_b`): `_NOTE` also takes `AUTO MANUAL ROW NOT ADDED`, `THATCHAM LABOUR STILL TICKED`,
+  `MISC NOT TICKED`; `_plain` says the soft lines in words; the final checks are read when the run went through, not only when
+  `ok`; `plan_notes_<P>.json` keeps the notes per names and every note is a `NOTE` timeline line; no done mark after
+  `CP not in catalogue`; `plan_unloaded_<P>` only on a run with no STOP; `plan_notconfirmed_<P>` removed only by a run that went
+  through; `FINISH=0` never fails a run that is put back.
+- Round 11 (in `apply_plan.py`): `auto_manual` keeps in `items` only parts that are manual rows (not skipped ones); `one()` takes
+  `P['_auto']` parts out of `apply_<P>.json` before the old chain's tickall after an applyall fallback. In `side_guard.cp_labels`:
+  the auto rows of `automan_<P>.json` are in the keep list.
+- `web/src/lib/case-stop.test.ts` keeps its PR 251 "press Try again" / "not confirmed twice" pins on purpose: an old worker
+  (before the restart) still writes those events, and the classifier must still show them. No new stop sentence is added.
 - Modify `tools/step2/finish.py`: the NOT DELETED wording (§3).
 - Modify `web/src/lib/case-stop.test.ts`: remove the NOT DELETED pins (no longer a stop).
 - Modify `playbook/07` (the PR 251 bullet: the worker's re-run and pass; the NOT DELETED line) and `playbook/08` (NOT DELETED).
@@ -936,4 +982,8 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
   `test_not_confirmed_twice_removes_the_mark`, `test_a_select_parts_page_that_never_loaded_is_applied_again`,
   `test_live_phase_b_needs_the_final_photos_and_clean_final_checks` (final checks are notes),
   `test_a_put_back_phase_b_applies_the_same_plan_again_not_a_new_one`,
-  `test_phase_b_puts_a_not_confirmed_run_back_once_and_shows_notes_on_the_ready_event` (new).
+  `test_phase_b_puts_a_not_confirmed_run_back_once_and_shows_notes_on_the_ready_event`,
+  `test_final_checks_are_read_and_kept_as_notes_next_to_a_soft_line`, `test_notes_come_back_on_the_finish_only_run_of_the_same_names`,
+  `test_a_cp_not_in_the_catalogue_writes_no_done_mark`, `test_finish_off_does_not_fail_a_run_that_is_put_back` (new); in
+  `worker/tests/test_tick_check.py`: `test_a_part_with_no_name_is_not_kept_as_an_auto_row_item`.
+- Modify `CLAUDE.md`: the "Stops" row says which lines are stops and which are notes (§9).

@@ -91,7 +91,9 @@ def auto_manual(p,P,C,cp,gone):
     auto=P.setdefault('_auto',{'items':[],'manual':[],'gone':[]})
     rows,skipped=tick_check.manual_rows(cp,C or {},P)
     P.setdefault('manual',[]).extend(rows)
-    auto['items']+=[i for i in cp if i not in auto['items']]; auto['manual']+=rows; auto['gone']+=[g for g in gone if g not in auto['gone']]
+    # 'items' = the parts that ARE manual rows now (a new row, or already a manual row of the plan); a skipped part (no name) is not
+    # one, so a re-apply ticks it again (prev_auto) and it is reported again (review round 11)
+    auto['items']+=[i for i in cp if i not in auto['items'] and i not in skipped]; auto['manual']+=rows; auto['gone']+=[g for g in gone if g not in auto['gone']]
     if skipped: print(p,'AUTO MANUAL ROW NOT ADDED (no name in the catalogue file, left out):',json.dumps(skipped),flush=True)
     if rows: print(p,'AUTO MANUAL ROWS (not kept on / not on Select Parts):',json.dumps(cp),'->',json.dumps([m[1] for m in rows]),flush=True)
     if rows and not manual_prices.on():
@@ -271,6 +273,12 @@ def one(p):
     prev_auto(p,P)
     json.dump({'CP':P['CP'],'N':P['N'],'R':P['R'],'CM':P.get('CM',[])},open(f'{H}/s2/apply_{p}.json','w'))   # parts + labour + misc in ONE save
     if applyall_on() and applyall(p,c,e,P,C): return
+    if (P.get('_auto') or {}).get('items'):
+        # review round 11: applyall's sel stage made manual rows of some parts and its det stage failed: the old chain must not tick
+        # those parts again (Merimen may keep the tick this time: catalogue row + manual row = billed twice)
+        ai={i[3:] for i in P['_auto']['items'] if i.startswith('CP ')}
+        P['CP']=[v for v in P['CP'] if v not in ai]
+        json.dump({'CP':P['CP'],'N':P['N'],'R':P['R'],'CM':P.get('CM',[])},open(f'{H}/s2/apply_{p}.json','w'))
     o=run('tickall.mjs',c,e,'session_base.txt',f'{H}/s2/apply_{p}.json',log=f'{H}/s2/apply_{p}.log'); print(p,'tick',[l for l in o.splitlines() if 'ticked' in l][:1])
     # review rounds 9-10: tickall's Save / Thatcham Apply & Submit not confirmed (its STOP line, or no "at" line: node crashed) is a
     # STOP like gonext's: gonext (another save) does not run and nothing more is written; selstate reads the ticks back below

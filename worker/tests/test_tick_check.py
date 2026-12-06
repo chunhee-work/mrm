@@ -239,3 +239,12 @@ def test_a_reapply_of_the_same_plan_does_not_tick_an_auto_row_part_again(tmp_pat
     P2 = {"CP": ["10@1", "10@2"], "manual": [], "_hash": "other"}   # another plan of the plate: the file is not used
     ns["prev_auto"]("X1", P2)
     assert P2["CP"] == ["10@1", "10@2"] and "_auto" not in P2
+
+
+def test_a_part_with_no_name_is_not_kept_as_an_auto_row_item(tmp_path):
+    import json as _json
+    f, _, _ = _tick_readback(tmp_path, [{"sel": SEL_OK, "miss": [], "gone": ["CP 10@9", "CP 10@8"]}])
+    P = {"CP": ["10@1", "10@8", "10@9"], "N": [], "manual": []}
+    assert f("X1", "1", "2", "ticked 1|1|0|0", P, {"cat": [["10@9", "Fog Lamp Front LH", ""]]}) is True
+    am = _json.loads((tmp_path / "s2" / "automan_X1.json").read_text())
+    assert am["items"] == ["CP 10@9"] and sorted(am["gone"]) == ["10@8", "10@9"]   # 10@8 (no name) is ticked again on a re-apply

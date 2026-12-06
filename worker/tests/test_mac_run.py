@@ -958,7 +958,7 @@ def test_a_long_cause_never_cuts_the_note(tmp_path):
 
 
 def test_a_run_in_between_clears_the_not_confirmed_mark(tmp_path):
-    """Round 16: the mark only counts the next run; a crash in between removes it, so the next STOP is a first one again."""
+    """Round 16: the mark only counts the next run; a run in between that went through removes it, so the next STOP is a first one."""
     b = _batch(tmp_path)
     os.makedirs(os.path.join(b, "report"), exist_ok=True)
     open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
@@ -971,7 +971,11 @@ def test_a_run_in_between_clears_the_not_confirmed_mark(tmp_path):
     assert os.path.exists(mark)
     res.update(out="BNN6055 tick ['ticked 3|1|1|0']\nTraceback: boom\n", code=1)
     go()
-    assert not os.path.exists(mark)
+    assert os.path.exists(mark)   # review round 11: a crash run never reached a Save: it does not count as "in between"
+    res.update(out=B_OK, code=0)
+    go()
+    assert not os.path.exists(mark)   # a run that went through clears it
+    os.remove(os.path.join(b, "plan_done_BNN6055.txt"))   # a forced re-apply of the same names
     res.update(out=stop, code=0)
     assert go().again   # a first "not confirmed" again: put back by itself, not the "twice" note
 
@@ -1084,3 +1088,41 @@ def test_phase_b_puts_a_not_confirmed_run_back_once_and_shows_notes_on_the_ready
     assert "tried these once and went on" in o.event
     price = mac_run.MacRun(phase="B", code=0, plate="BNN6055", stops=["BNN6055: Door Striker: no price"], hard=["BNN6055: Door Striker: no price"])
     assert mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path / "c"), runner=lambda *a, **k: price).job_state == "failed"
+
+
+def test_final_checks_are_read_and_kept_as_notes_next_to_a_soft_line(tmp_path):
+    # review round 11: an ADD? / est [] line no longer hides the final check results: all of them become notes
+    b = _nc_batch(tmp_path)
+    out = B_OK.replace("BNN6055: OK\nBNN6055: OK\n", "BNN6055:   EMPTY COND Bonnet\n") + "  ADD? Fog Lamp Front LH\n"
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                          runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    assert run.ok and any("ADD?" in n for n in run.notes) and any("EMPTY COND" in n for n in run.notes)
+    assert any(l.startswith("NOTE ") and "EMPTY COND" in l for l in run.lines)   # on the timeline too
+
+
+def test_notes_come_back_on_the_finish_only_run_of_the_same_names(tmp_path):
+    b = _nc_batch(tmp_path)
+    out = B_OK.replace("est ['PDC filled=3", "est []\n  x ['PDC filled=3")
+    first = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                            runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    assert "did not fully land" in first.notes[0] and any("printed nothing (estfill)" in n for n in first.notes)
+    again = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=lambda c, e, t: (0, B_OK))
+    assert any("did not fully land" in n for n in again.notes)   # finish-only run of the same names keeps the earlier notes
+
+
+def test_a_cp_not_in_the_catalogue_writes_no_done_mark(tmp_path):
+    b = _nc_batch(tmp_path)
+    out = "BNN6055 STOP: CP not in catalogue 10@9 candidates []\n"
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                          runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    assert not run.ok and any("CP not in catalogue" in s for s in run.stops)
+    assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))   # the next run applies the plan, nothing was applied
+
+
+def test_finish_off_does_not_fail_a_run_that_is_put_back(tmp_path, monkeypatch):
+    monkeypatch.setenv("FINISH", "0")
+    b = _nc_batch(tmp_path)
+    out = "BNN6055 tick ['ticked 3|1|1|0']\nBNN6055 STOP: Next did not reach the estimate page\n"
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                          runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    assert run.again and run.ok

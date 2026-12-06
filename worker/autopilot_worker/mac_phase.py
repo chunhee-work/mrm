@@ -813,9 +813,12 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
     if (again := _cut_off(run, "B", driver, common)):
         return again
     if run.again and run.ok:   # owner 2026-12-06 ("try for 1 time only"): a Select Parts save not confirmed / page not loaded
-        return Outcome("requeue", event="Phase B: a save on Select Parts was not confirmed. It runs once more by itself.", **common)
+        return Outcome("requeue", event="Phase B: Select Parts did not go through (a save not confirmed, or the page did not load). "
+                                        "It runs once more by itself.", **common)
     if not run.ok:
         why = run.stops[0] if run.stops else f"phase_b ended with code {run.code}"
+        if run.notes:   # review round 11: the notes of this run are shown with the stop too (they stay on the timeline as NOTE lines)
+            why += f" Also tried once and went on ({len(run.notes)}): " + " | ".join(run.notes)
         return Outcome("failed", case_status="waiting_user", error="mac_phase_b", event=f"Phase B stopped. {why}"[:EVENT_MAX], **common)
     if not writes:
         return Outcome("done", event="Phase B test run (TEST=1): the plan was made, Merimen was not changed.", **common)

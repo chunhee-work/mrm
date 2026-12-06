@@ -193,7 +193,7 @@ The most error-prone step. Read this whole file before every case. Step 2 = sele
 ## Website worker: 完成 pressed again after the parts were ticked (2026-11-29)
 Ticking only adds. When the final photo names change after `apply_plan.py` already ran, the worker stops: a person removes what only the old names needed (ticks, labour, manual rows), then presses 完成 again, and the worker plans and ticks the new names.
 ## Website worker: Thatcham door with no photo (NCH5773, 2026-11-30)
-- (Replaced 2026-12-06, see "Thatcham adds with no photo, every run" below: the worker-only delete after `checkall.py` is gone; `finish.py` deletes Thatcham adds on every run, and a delete still on the page is a `NOT DELETED` stop.)
+- (Replaced 2026-12-06, see "Thatcham adds with no photo, every run" below: the worker-only delete after `checkall.py` is gone; `finish.py` deletes Thatcham adds on every run, and a delete still on the page is a `NOT DELETED` note (after one automatic second delete; never a stop, owner 2026-12-06).)
 - `finish.py` writes the PARSED rows to `state/rows_<P>_now.json` before the full photo check: the raw `rows.mjs` output is not always plain JSON, and `sync_check.py` crashed on it ("FULL CHECK … DID NOT RUN").
 ## DCD4004 lessons (2026-11-29, Myvi 2011 RH side hit)
 - ⭐ **Shared catalogue value + manual copy (Door Striker, Door Outer Release Handle, Door Regulator Motor [LHF & RHR same]/[RHF & LHR same]):** a plain-name comment key ("Door Striker": "Front RH") hit BOTH rows, so the Front/Rear comments came out swapped. Always key these with `#1/#2` in details-page row order (rear-door group rows come BEFORE front-door rows on Myvi) and check the comments after apply.

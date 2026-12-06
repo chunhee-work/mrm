@@ -172,6 +172,10 @@ def cp_labels(home, plate):
         lab += [m[1] for m in json.load(open(f"{home}/s2/final_plan_{plate}.json")).get("manual") or [] if len(m) > 1]
     except (OSError, ValueError, AttributeError, TypeError):
         pass
+    try:   # review round 11: a planned part the worker turned into a manual row (apply_plan auto_manual / prev_auto) is planned too
+        lab += [m[1] for m in json.load(open(f"{home}/s2/automan_{plate}.json")).get("manual") or [] if len(m) > 1]
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
     return lab
 
 

@@ -182,3 +182,21 @@ Fixed (rev 17), together with the owner's 14:40 rule ("never stop at a step ... 
 
 Local runs: worker suite 1285 passed / 82 skipped; browser files with Chromium + FAKE_MERIMEN_SLOW 38 passed; case-stop,
 waitready, sync-playbook --check pass.
+
+## Round 11 (rev 17): not clean
+Reviewers: design critic, implementation readiness, codebase details. All ran. 0 Blockers, Majors, Nits.
+
+Fixed (rev 18):
+- Major: final checks skipped when a soft line was there (now read whenever the run went through; all become notes).
+- Major: notes lost on a put-back / hard stop (plan_notes_<P>.json per names, NOTE timeline lines, notes after a stop sentence).
+- Major: CP not in catalogue wrote the done mark (no longer).
+- Major: applyall fallback re-ticked auto-row parts (taken out of apply_<P>.json first); cp_labels keeps auto rows.
+- Major: gate label "GATE" lost its name (GT001 code); automan removed between gate runs; run 2 expectation.
+- Major: NOT DELETED still called a stop in §8 / playbook 07 line 196 (note).
+- Major: §9.5 list incomplete / exit code claim wrong (full list).
+- Nits: put-back wording for an unloaded page; mark semantics; EVENT_MAX cut; "only STOPs left"; labour_to_untick naming;
+  CLAUDE.md Stops row; build order Item 9; case-stop pins kept on purpose; pass finish.py settle risk; price_manual wording;
+  skipped parts not in automan items; THATCHAM LABOUR STILL TICKED / MISC NOT TICKED / NOT ADDED are notes; soft lines in words;
+  FINISH=0 never fails a put-back.
+
+Local runs: worker suite 1290 passed / 82 skipped; browser files (Chromium, FAKE_MERIMEN_SLOW) pass; case-stop, sync-playbook pass.

@@ -15,7 +15,7 @@ This repo is the **website + worker**, not the Mac terminal flow. Most of the ol
 | Phase A | `mac_run` → `tools/batch/phase_a.py` (`WORKER_MAC_SCRIPTS=on`) | cwd `~/apc-worker/mrm`, `.mjs` from `~/apc-worker/home/mrm-bot` |
 | Head-start plan / plan | `mac_headstart.py` / `mac_plan.py` (`claude -p` + `tools/step2/brief.md`) | `~/mrm-bot/s2/final_plan_<P>.json` |
 | Phase B + Step 2 | `phase_b.py` → `apply_plan.py` → `finish.py` | `mac_run.py` |
-| Stops | `mac_run.parse` turns `STOP` / `PRICE STOP` / `HINGE STOP` / `ADD?` lines into case stops | |
+| Stops | `mac_run.parse` / `phase_b`: `PRICE STOP` / `HINGE STOP`, `CP not in catalogue`, crashes and the pre-tick checks stop the case; a Select Parts save not confirmed runs once more by itself, then (and `ADD?`, NOT DELETED, final checks) becomes a note on the "Ready to submit" event (owner 2026-12-06: try once, then pass) | |
 | End | "Ready to submit in Merimen by hand": the worker never submits | `mac_phase.py` |
 
 Not used here, so skip those parts of the playbooks: WhatsApp intake (`wa_watch`, `intake.py`), step-1 reading agents, the claude.ai 照片命名台 artifact / ArtifactData / cron, `autorun.py`, Google Sheet paste, push notifications, the user running `relogin.mjs`, `login_watch`, Mac banners, progress messages.

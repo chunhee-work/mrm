@@ -93,7 +93,9 @@ _STOP = [
 ]
 # owner 2026-12-06 14:40 MYT ("never stop at a step, all automated, try for 1 time only, if can't then just pass"): what Step 2
 # tried once and could not do is a NOTE on the "ready to submit" event, never a case stop
-_NOTE = [re.compile(r"NOT DELETED")]   # finish.py: a planned / Thatcham delete still on the page after the automatic second delrow
+# finish.py: a planned / Thatcham delete still on the page after the automatic second delrow; apply_plan.py: a planned part with no
+# catalogue name (left out), Thatcham labour Merimen kept ticked, a misc Merimen does not keep / list (review round 11)
+_NOTE = [re.compile(r"NOT DELETED|AUTO MANUAL ROW NOT ADDED|THATCHAM LABOUR STILL TICKED|MISC NOT TICKED")]
 # naming.py prints these without the plate (one case = one batch, so they are this case's): the photo list was not built
 _PRICE_STOP = re.compile(r"^(?:PRICE|HINGE) STOP (\S+) (.+)$")  # tools/step2/manual_prices.py, finish.py (plan #246)
 _SOFT_PHOTOS = re.compile(r"original photos not found|run `final` first")
@@ -549,6 +551,19 @@ def _checks_b_photos(plate: str, out: str) -> list[str]:
     return []
 
 
+_PLAIN = [(re.compile(r"(?:^|: )\S+ tick \[\]$"), "Select Parts ticking printed nothing (tickall)"),
+          (re.compile(r"(?:^|: )est \[\]$"), "the estimate details (conditions, misc, paint) printed nothing (estfill)"),
+          (re.compile(r"(?:^|: )manual \[\]$"), "the manual rows printed nothing (addparts)")]
+
+
+def _plain(note: str) -> str:
+    """A raw soft line ("<P>: <P> tick []") said in words for the ready event (review round 11)."""
+    for rx, words in _PLAIN:
+        if rx.search(note):
+            return note.split(":", 1)[0] + ": " + words
+    return note
+
+
 def _checks_b_finish(plate: str, out: str) -> list[str]:
     """finish.py's checks (checkall.py, sync_check.py) each print "PLATE: OK" when clean; problems, "N to check", or a check that
     printed nothing (it broke) stop the case: a person looks before it is submitted."""
@@ -824,7 +839,8 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     unl_mark = os.path.join(batch, f"plan_unloaded_{plate}.txt")
     if unloaded and names and _read(unl_mark) == names:
         unloaded = False
-    elif unloaded and names and code == 0 and not cut:  # a crash or a logout does not use up the one retry
+    elif unloaded and names and code == 0 and not cut and not re.search(rf"^\s*{re.escape(plate)} STOP: ", out or "", re.M):
+        # a crash or a logout does not use up the one retry, nor a run that a STOP line puts back (review round 11)
         with open(unl_mark, "w", encoding="utf-8") as f:
             f.write(names)
     # any Select Parts STOP of apply_plan.py (tickall, the selcheck read-back, gonext: a save not confirmed, a crash): apply_plan.py wrote nothing after it on this
@@ -838,7 +854,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     nn_mark = os.path.join(batch, f"plan_notconfirmed_{plate}.txt")
     stop_m = re.search(rf"^\s*{re.escape(plate)} (STOP: .*)$", out or "", re.M)
     stop_line = stop_m.group(1)[:160] if stop_m else ""
-    if not no_next and done_branch is False and os.path.exists(nn_mark):
+    if not no_next and done_branch is False and code == 0 and not cut and os.path.exists(nn_mark):
         os.remove(nn_mark)   # "a second time" means the next run of these names, nothing in between (review round 12)
     if no_next and code == 0 and not cut and names and _read(nn_mark) == names:
         # review round 11: the same names were not confirmed twice -> a cause that repeats; never a loop of re-applies. Nothing on
@@ -874,6 +890,8 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         # only"): the job runs once more by itself (unl_mark: a second time it is "did not fully land", a note below)
         applied.again = True
         applied.lines.append("the Select Parts page did not load, the parts were not ticked: Phase B runs once more by itself")
+    elif done_branch is False and code == 0 and not cut and not clean and re.search(rf"^\s*{re.escape(plate)} STOP: CP not in catalogue", out or "", re.M):
+        pass   # nothing was applied (apply_plan.py stopped before ticking): no done mark, the stop says why (review round 11)
     elif done_branch is False and code == 0 and not cut and not clean:
         # never applied again by itself: a cause that repeats (a part code not on the page, a row Merimen stores in other words) would
         # tick back what a person removed and add the manual row once more on every press -> the next 完成 runs only the final checks
@@ -882,21 +900,37 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         if names:
             with open(done_mark, "w", encoding="utf-8") as f:
                 f.write(names)
-    if done_branch is False and os.environ.get("FINISH", "1") != "1":
+    if done_branch is False and not applied.again and os.environ.get("FINISH", "1") != "1":
         applied.stops.append(f"{plate}: FINISH=0: the final auto-fix and checks did not run, check the estimate by hand")
     if names and code == 0 and not cut and clean and done_branch is False and not no_next:
         # ran to its end and every apply step landed (a crash, a timeout, a logout or a step that came back empty applies again)
         with open(done_mark, "w", encoding="utf-8") as f:
             f.write(names)
-    if (applied.ok or finished) and not applied.again and os.environ.get("FINISH", "1") == "1":
+    # owner 2026-12-06 14:40: everything Step 2 tried and could not do is a note on the "ready to submit" event, never a stop.
+    # Stops that stay: money a person must confirm (PRICE / HINGE STOP), a crash (put back by mac_phase._cut_off) or an exit code,
+    # FINISH=0, a plan that names a CP not in the catalogue (nothing was applied)
+    keep = lambda x: x in applied.hard or " crashed: " in x or "ended with code" in x or "FINISH=0" in x or "CP not in catalogue" in x  # noqa: E731
+    # review round 11: the final checks are read whenever the run itself went through, also when a soft line (ADD?, est []) is
+    # already there: those become notes too, so the check results must not be lost
+    if ((finished and not (applied.logged_out or applied.chrome_changed)) or (applied.code == 0 and not cut and not applied.undone)) and not applied.again and not any(keep(x) for x in applied.stops) \
+            and os.environ.get("FINISH", "1") == "1":
         applied.stops += _checks_b_finish(plate, out)
-    if done_branch is not None:
-        # owner 2026-12-06 14:40: everything Step 2 tried and could not do is a note on the "ready to submit" event, never a stop.
-        # Stops that stay: money a person must confirm (PRICE / HINGE STOP), a crash / exit code (put back by mac_phase._cut_off),
-        # FINISH=0, a plan that names a CP not in the catalogue (nothing was applied)
-        keep = lambda x: x in applied.hard or " crashed: " in x or "ended with code" in x or "FINISH=0" in x or "CP not in catalogue" in x  # noqa: E731
-        applied.notes += [x for x in applied.stops if not keep(x)]
-        applied.stops = [x for x in applied.stops if keep(x)]
+    applied.notes += [_plain(x) for x in applied.stops if not keep(x)]
+    applied.stops = [x for x in applied.stops if keep(x)]
+    # review round 11: notes are kept per names (plan_notes_<P>.json): a finish-only run of the same names (after a put-back, a
+    # price confirmed, a crash in the pass) shows them again; every note also goes on the timeline
+    nf = os.path.join(batch, f"plan_notes_{plate}.json")
+    try:
+        old = json.load(open(nf, encoding="utf-8"))
+        old = old.get("notes") or [] if old.get("names") == names else []
+    except (OSError, ValueError, AttributeError):
+        old = []
+    if done_branch:
+        applied.notes = [n for n in old if n not in applied.notes] + applied.notes
+    if names and not applied.again:
+        with open(nf, "w", encoding="utf-8") as f:
+            json.dump({"names": names, "notes": applied.notes if done_branch or applied.notes else []}, f)
+    applied.lines += [f"NOTE {n}"[:400] for n in applied.notes]
     run.code = applied.code
     run.lines += applied.lines
     run.stops += applied.stops
