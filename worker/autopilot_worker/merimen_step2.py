@@ -34,7 +34,9 @@ _OK = """() => { const t = [...document.querySelectorAll('input,button')].find(e
   if (!t) return ''; const box = t.closest('[role=dialog],[class*=modal],[class*=dialog],[class*=popup]') || t.parentElement; const tx = (box.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 140);
   if (/are you sure|delete|overwrite|duplicate|remove/i.test(tx)) return 'STOP:' + tx; t.click(); return 'OK'; }"""
 _ADD = """(R) => { const out = []; const have = []; const n0 = +((document.querySelector('[name=PROWCNT]') || {}).value || 0);
-  for (let i = 1; i <= n0; i++) { const d = document.getElementById('PDS' + i); if (d && d.value) have.push(d.value.trim().toLowerCase()); }
+  for (let i = 1; i <= n0; i++) { const d = document.getElementById('PDS' + i), td = document.getElementById('PTDS' + i);
+    if (d && d.value) have.push(d.value.trim().toLowerCase());
+    else if (td && document.querySelector('[name=PPN' + i + ']')) have.push(((td.childNodes[0] || {}).textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase()); }
   for (const [g, desc, price, qty, cmt] of R) { if (have.includes(desc.toLowerCase())) { out.push('have'); continue; }
     const gp = document.getElementById('PADDGP'), ds = document.getElementById('PADDDS'), pt = document.getElementById('PADDPT');
     if (!gp || !ds || !pt || typeof PCloneRow !== 'function' || typeof oest === 'undefined' || !oest.PGrp || !(g in oest.PGrp)) { out.push('nogroup'); continue; }
