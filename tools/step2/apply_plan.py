@@ -107,7 +107,8 @@ def auto_manual(p,P,C,cp,gone):
     if copies: print(p,'AUTO MANUAL ROW NOT ADDED (the plan already has a manual copy row of this name; the catalogue row did not stay ticked, so only one of the two rows is on the estimate):',json.dumps(copies),flush=True)
     # review rounds 22-23: two parts of one name are never one silent row: the second is a note (the person adds or checks it)
     if dups: print(p,'AUTO MANUAL ROW NOT ADDED (same name as another auto row of this case; the row is on the estimate once, check the qty / add the second part):',json.dumps(dups),flush=True)
-    if rows: print(p,'AUTO MANUAL ROWS (not kept on / not on Select Parts):',json.dumps(cp),'->',json.dumps([m[1] for m in rows]),flush=True)
+    made=[i for i in cp if i not in skipped and i not in copies and i not in dups]   # review round 24: only the parts that became rows
+    if rows: print(p,'AUTO MANUAL ROWS (not kept on / not on Select Parts):',json.dumps(made),'->',json.dumps([m[1] for m in rows]),flush=True)
     if rows and not manual_prices.on():
         for r in rows: print(f"PRICE STOP {p} {r[1]}: an auto manual row has no price (MANUAL_PRICES off). Check and type its price in Merimen, then press 完成 again",flush=True)
     if rows and P.get('_priced'): P['_priced']=False   # rows made after applyall's det stage failed: the old chain prices again
@@ -267,9 +268,15 @@ def applyall(p,c,e,P,C):
     json.dump(R['rows'],open(f'{H}/state/rows_{p}_now.json','w'))
     # locked rows "(readonly)" never count as empty (applyall's ok, emptycond / fillempty on the old chain): not handed to checkall
     json.dump({'t':time.time(),'cmt':R.get('cmt') or [],'empty':[x for x in R.get('empty') or [] if not str(x).endswith('(readonly)')],'total':R.get('total')},open(f'{H}/state/fresh_{p}.json','w'))
-    if P.get('manual') and manual_prices.on() and R['rows']: manual_prices.missing_after_apply(P,R['rows'],plate=p)
+    if _plan_manual(P).get('manual') and manual_prices.on() and R['rows']: manual_prices.missing_after_apply(_plan_manual(P),R['rows'],plate=p)
     print(p,f'applyall done in {time.time()-t0:.0f} s',flush=True)
     FRESH.append(p); return True
+def _plan_manual(P):
+    """Review round 24: the plan's own manual rows only. An auto row that is not on the estimate is no PRICE STOP with a hand step
+    ("Add it in Merimen", owner 2026-12-06 "no let user do"): mac_run's landing check reads automan_<P>.json and makes it the
+    "did not fully land" note."""
+    am=(P.get('_auto') or {}).get('manual') or []
+    return {**P,'manual':[m for m in P.get('manual') or [] if m not in am]}
 def sel_lines(p,R):
     """applyall's Select Parts read-back, printed like tick_readback: labour Merimen takes off = a note; planned labour not on the
     page = the "planned but not on the page" line; parts still off or not on the page become manual rows (applyall()), misc a line;
@@ -356,7 +363,7 @@ def one(p):
     if os.environ.get('MRM_WORKER')=='1': print('  fillempty',[l.strip()[:80] for l in o.splitlines() if 'empty left' in l][-1:])   # 2026-11-29 website worker: the PDC state after the last fill
     R=_rows(c,e)
     side_guard.save_rows(f'{H}/state/rows_{p}_now.json',R)   # a failed read is never written (finish / checkall read the page)
-    if P.get('manual') and manual_prices.on() and R: manual_prices.missing_after_apply(P,R,plate=p)
+    if _plan_manual(P).get('manual') and manual_prices.on() and R: manual_prices.missing_after_apply(_plan_manual(P),R,plate=p)
 
 # several cases at once (one tab each). PAR=5 by default; lower it if Merimen gets unstable.
 from concurrent.futures import ThreadPoolExecutor

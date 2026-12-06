@@ -372,3 +372,13 @@ Fixed (rev 30): the rename / merge is gone. A part whose cut name is already an 
 call, or prev_auto's earlier run) is a `dups` item: `AUTO MANUAL ROW NOT ADDED (same name as another auto row ...)`, a note on the
 ready event, and no auto item (a re-apply ticks it again). Parts that are auto items already are not passed again. Tests for one
 call, an earlier auto row, and auto_manual's note; UNTICK_THATCHAM in any case; DECISIONS updated.
+
+## Round 24 (rev 30): not clean (one Major); design critic and implementation readiness clean
+Fixed (rev 31):
+- Major: an auto row that did not land gave `missing_after_apply`'s `PRICE STOP ... Add it in Merimen` (a hand step, against the
+  owner's rule): both calls now get only the plan's own manual rows (`_plan_manual`); the landing check's "did not fully land" note
+  covers auto rows. Test added.
+- Nits: AUTO MANUAL ROWS lists only parts that became rows; "row name" wording; dup note wording; test uses tmp_path; Item 9
+  cross-reference for the CP-not-in-catalogue branch.
+- Not fixed (recorded): copies / dups passed again in the fallback call can give two NOT ADDED lines with different lists;
+  requeue counting against RETRY_TRIES not stated; long parenthesised rev tags; RESULT notTicked not refreshed after the untick.

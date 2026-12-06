@@ -1,4 +1,4 @@
-# Port the Mac live-test fixes into the website worker (PR 260, rev 30, 2026-12-06)
+# Port the Mac live-test fixes into the website worker (PR 260, rev 31, 2026-12-06)
 
 Revisions:
 - rev 2 took in `egm-260/zoom_out_report.md`;
@@ -31,7 +31,8 @@ Revisions:
 - rev 27 took in review-loop round 20;
 - rev 28 took in review-loop round 21;
 - rev 29 took in review-loop round 22;
-- rev 30 took in review-loop round 23.
+- rev 30 took in review-loop round 23;
+- rev 31 took in review-loop round 24.
 
 ## Goals & Non-Goals
 ### Goal
@@ -304,11 +305,12 @@ apply_plan's `tick_readback` runs after tickall's own STOP / "at" check, in this
    - **Group:** the part's own catalogue group (the value before `@`).
    - **No name** (cat_<P>.json missing, or the value not in it): `<P> AUTO MANUAL ROW NOT ADDED (no name in the catalogue file,
      left out): [...]`, never a silent drop; the case goes on.
-   - A part whose cut name is already an auto row of this case (made earlier in this call, in an earlier call of this run, or
+   - A part whose row name (the cut name after the playbook rename) is already an auto row of this case (made earlier in this call, in an earlier call of this run, or
      kept from the earlier run by `prev_auto`) is not merged into that row and not renamed: plan qty keys and the price list's
      fixed qty would overwrite an added qty, and a renamed row would lose its reference price. It is never dropped silently
      either: apply_plan prints `<P> AUTO MANUAL ROW NOT ADDED (same name as another auto row of this case; the row is on the
-     estimate once, check the qty / add the second part): [...]` (a note on the ready event, §9), and the part is no auto row,
+     estimate once, check the qty / add the second part): [...]` ("once" is what was asked for; whether that first row landed
+     is the landing check's) (a note on the ready event, §9), and the part is no auto row,
      so a re-apply ticks it again (review rounds 22-23, rev 30). A part that is an auto row already is not passed again.
    - A name the plan already has as a manual row is not added twice. When that row is the plan's own (not an auto row of this run or of the
      earlier run of the same plan), it is a manual copy (playbook 07 "Same catalogue item needed twice": the catalogue row plus a manual copy): only the
@@ -319,7 +321,10 @@ apply_plan's `tick_readback` runs after tickall's own STOP / "at" check, in this
      for this car gets the usual `PRICE STOP <P> <name>: no price for this car ...` of `manual_prices.apply`, a money stop, §9.5; rev 25) and writes `s2/automan_<P>.json` (`items`, `manual`, `gone` CP values) with
      every auto row of this run: `P['_auto']` keeps the rows of applyall's sel stage, so the old chain's read-back after a failed
      det stage does not empty the file. `mac_run.phase_b` reads it (mtime of this run): the landing check counts the boxes
-     without the gone CPs and wants the new rows on the estimate.
+     without the gone CPs and wants the new rows on the estimate. The line lists only the parts that became rows (rev 31).
+     An auto row that is not on the estimate after apply is that check's "did not fully land" note, never a stop:
+     `manual_prices.missing_after_apply` (its `PRICE STOP ... Add it in Merimen`) checks only the plan's own manual rows
+     (`apply_plan._plan_manual`, review round 24, owner 2026-12-06 "no let user do").
    - `MANUAL_PRICES` off (rollback only): an auto row has no price from anywhere, so each one prints
      `PRICE STOP <P> <name>: an auto manual row has no price (MANUAL_PRICES off) ...`, the same PRICE STOP as PR 246's.
 
@@ -864,8 +869,8 @@ owner's rules repo; confirm it there).
 6. Turn `APPLYALL=1` on only after a clean gate run and the owner's decision on the old chain.
 
 ## Detailed Implementation Plan
-Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on the branch (2026-12-06, rev 30):
-- `python -m pytest worker/tests -q`: 1319 passed, 82 skipped (CI has no Chromium);
+Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on the branch (2026-12-06, rev 31):
+- `python -m pytest worker/tests -q`: 1320 passed, 82 skipped (CI has no Chromium);
 - the browser files with Chromium (`PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers python -m pytest -rs
   worker/tests/test_saved_manual_rows.py worker/tests/test_thatcham_delete.py worker/tests/test_tick_check.py
   worker/tests/test_applyall_fake.py`, with `FAKE_MERIMEN_SLOW=1`): all passed, none skipped. This local run is the merge gate
@@ -1078,7 +1083,12 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
     `untick_on` reads the switch in any case. Tests in `worker/tests/test_tick_check.py`:
     `test_two_parts_of_one_name_are_not_a_manual_copy` (the second part is a dup),
     `test_a_part_matching_an_earlier_auto_row_is_a_dup_not_a_silent_drop`,
-    `test_auto_manual_prints_a_dup_and_keeps_it_out_of_the_auto_items`, `test_untick_switch_off_in_any_case`. mac_run's CP-not-in-catalogue branch with a
+    `test_auto_manual_prints_a_dup_and_keeps_it_out_of_the_auto_items`, `test_untick_switch_off_in_any_case`.
+  - rev 31 (review round 24): `apply_plan._plan_manual(P)` (the plan's manual rows without `P['_auto']['manual']`) is what both
+    `missing_after_apply` calls get (old chain and `applyall()`); the AUTO MANUAL ROWS line lists only the parts that became
+    rows. Test in `worker/tests/test_tick_check.py`: `test_an_auto_row_not_on_the_estimate_is_no_price_stop_hand_step` (and
+    the line in `test_auto_manual_prints_a_dup_and_keeps_it_out_of_the_auto_items`). Item 9's mac_run work includes the
+    CP-not-in-catalogue branch of the rev 22, 23 and 30 bullets above. mac_run's CP-not-in-catalogue branch with a
     money stop in the same run (§9.5 rev 25: not put back, plan and snapshot dropped, no `plan_cpcat` mark, both stops kept);
     test in `worker/tests/test_mac_run.py`: `test_a_cp_not_in_the_catalogue_with_a_price_stop_is_not_put_back_and_plans_again`
     (this and the other mac_run / mac_phase bullets of rev 21-26 are built with Item 9, which adds `again`, `hard`, `again_why`);

@@ -305,6 +305,7 @@ def test_auto_manual_prints_a_dup_and_keeps_it_out_of_the_auto_items(tmp_path, c
     out = capsys.readouterr().out
     assert 'AUTO MANUAL ROW NOT ADDED (same name as another auto row' in out and '"CP 11@2"' in out
     assert P["_auto"]["items"] == ["CP 10@2"]
+    assert 'AUTO MANUAL ROWS (not kept on / not on Select Parts): ["CP 10@2"] -> ["Bumper Clips"]' in out   # round 24
 
 
 def test_untick_thatcham_off_saves_nothing(tmp_path, monkeypatch):
@@ -419,6 +420,20 @@ def test_sel_lines_prints_the_applyall_untick_result_as_plate_lines(capsys):
     assert 'X1 THATCHAM LABOUR STILL TICKED (Merimen kept it): ["Door Front RH"]' in out
 
 
-def test_untick_switch_off_in_any_case():
-    f, calls, stops = _tick_readback(Path("/tmp"), [])
+def test_untick_switch_off_in_any_case(tmp_path):
+    f, calls, stops = _tick_readback(tmp_path, [])
     assert f.__globals__["untick_on"]({"UNTICK_THATCHAM": "OFF"}) is False and f.__globals__["untick_on"]({}) is True
+
+
+def test_an_auto_row_not_on_the_estimate_is_no_price_stop_hand_step():
+    # review round 24: missing_after_apply checks only the plan's own manual rows; an auto row that did not land is mac_run's
+    # "did not fully land" note, never "Add it in Merimen"
+    import ast
+    src = (ROOT / "tools/step2/apply_plan.py").read_text()
+    fn = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == "_plan_manual")
+    g = {}
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), "_plan_manual", "exec"), g)
+    auto = ["2", "Bumper Clips", "", "1", ""]
+    P = {"manual": [["9", "Wiper Cowl", "", "1", ""], auto], "_auto": {"manual": [auto]}}
+    assert g["_plan_manual"](P)["manual"] == [["9", "Wiper Cowl", "", "1", ""]] and len(P["manual"]) == 2
+    assert src.count("missing_after_apply(_plan_manual(P)") == 2 and "missing_after_apply(P," not in src
