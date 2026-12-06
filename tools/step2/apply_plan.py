@@ -81,7 +81,9 @@ def tick_readback(p,c,e,o):
     """After tickall (2026-12-06 Mac live test): read Select Parts back, tick once more what did not stick, read again.
     Labour Merimen takes off = a note; a part (CP) still off, or a Save that did not land = a STOP (nostop). False = stop."""
     st=_selcheck(c,e,p)
-    if st and st.get('miss'):
+    # only a part or misc box is ticked again: labour Merimen took off comes off again (tick_check), and a second tickall on an
+    # N/R label could swap which column stays ticked; every extra Save is one more Thatcham round
+    if st and any(m.startswith(('CP ','CM ')) for m in st.get('miss') or []):
         print(p,'not ticked after save 1:',json.dumps(st['miss']),flush=True)
         o2=run('tickall.mjs',c,e,'session_base.txt',f'{H}/s2/apply_{p}.json',log=f'{H}/s2/apply2_{p}.log')
         ts=[l.strip() for l in o2.splitlines() if l.strip().startswith('STOP')]
@@ -106,6 +108,8 @@ def tick_readback(p,c,e,o):
         nostop(p,f"STOP: Select Parts Save did not keep the ticks ({', '.join(lost)} empty after Save)"); return False
     return True
 def price_manual(p,c,e,P,C):
+    if P.get('_priced'): return   # applyall priced them before its det stage failed: the old chain keeps those prices (no second PRICE STOP)
+    P['_priced']=True
     if P.get('manual') and manual_prices.on():
         # plan #246 A: every manual price is set by code (playbook 08 order), never the agent's; the catalogue rows Merimen priced are
         # on the details page now (copy rows take their twin's price). Stops are printed as "PRICE STOP <plate> ..." and the case goes on.

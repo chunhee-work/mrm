@@ -100,15 +100,18 @@ def acc_env():
 
 
 GAP = float(os.environ.get("START_GAP", "0.5"))
+# one start lock for the whole Mac mini (2026-12-06 review): the worker (HOME=~/apc-worker/home) and the owner's hand runs (own HOME)
+# can drive the same Merimen account (TC0607 on 9322 and on 9222), so their starts are spaced against each other too; a file under
+# each HOME's ~/mrm-bot would not do that. /tmp is shared by every HOME of the same macOS user.
+START_LOCK = os.environ.get("MRM_START_LOCK") or f"/tmp/mrm-start-{os.getuid()}"
 
 
 def _stagger(clock=time.time, sleep=time.sleep):
     """2026-11-30 test: 6 scripts started in the SAME instant -> all failed and TC0607 was logged out; started 0.5 s apart,
-    12 ran at once (14/14 OK, still logged in). Every script start, across all processes, waits until GAP s after the last one
-    (file lock on ~/mrm-bot/state/last_start). worker/autopilot_worker/mac_run.py relies on this for the .mjs starts."""
+    12 ran at once (14/14 OK, still logged in). Every node start, across all processes and HOMEs of this user, waits until GAP s
+    after the last one (file lock on START_LOCK). worker/autopilot_worker/mac_run.py relies on this for the .mjs starts."""
     import fcntl
-    os.makedirs(os.path.join(H, "state"), exist_ok=True)
-    with open(os.path.join(H, "state", "last_start"), "a+") as fh:
+    with open(START_LOCK, "a+") as fh:
         fcntl.flock(fh, fcntl.LOCK_EX)
         try:
             fh.seek(0); last = float(fh.read().strip() or 0)

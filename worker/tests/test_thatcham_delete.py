@@ -43,3 +43,10 @@ def test_delrow_bracket_match(browser):  # noqa: F811
     assert p.evaluate(fn, "Windscreen Front|Door Rear LH") == ["1:Windscreen Front [Tinted Glass]", "2:Door Rear LH"]
     assert p.evaluate("q") == ["1=0", "2=0"]
     p.close()
+
+
+def test_a_door_the_side_guard_keeps_is_never_a_thatcham_add():
+    rows = [["Door Front LH", "1", "900.00", "A"], ["Door Rear RH", "1", "900.00", "A"]]
+    names = ["Front Door Hinge LH", "Quarter Panel Outer RH"]
+    assert sg.why_not("Door Front LH", "CP", sg.photos_of(names)) is None   # guard() keeps it
+    assert sg.thatcham_extra(rows, names) == ["Door Rear RH"]

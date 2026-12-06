@@ -35,8 +35,8 @@ START_GAP = 0.5  # owner 2026-11-30: 6 scripts started in the same instant logge
 def _gap(*, clock=time.time, sleep=time.sleep, gap: float = START_GAP) -> None:
     """Wait until START_GAP has passed since the last batch-script start on this host (every worker process and slot shares one
     lock file), then mark this start. This spaces the worker's own starts of phase_a.py / phase_b.py / apply_plan.py / finish.py
-only. The .mjs starts inside a batch are spaced by tools/batch/mrm.py `_stagger` (~/mrm-bot/state/last_start under the worker's HOME, the same 0.5 s
-    across every case of the worker); this gap only keeps the Python starts apart."""
+only. The .mjs starts inside a batch are spaced by tools/batch/mrm.py `_stagger` (/tmp/mrm-start-<uid>: the same 0.5 s across every case
+    of the worker and the owner's own runs); this gap only keeps the Python starts apart."""
     import fcntl
     import tempfile
 

@@ -163,7 +163,10 @@ def thatcham_extra(rows, names):
     for x in rows:
         nm = re.sub(r"\s*\[.*$", "", str(x[0])).strip()
         m = re.match(r"Door (Front|Rear) (LH|RH)$", nm)
-        if m and not any(str(n).startswith(f"Door {m.group(1)} {m.group(2)}") for n in names):
+        # the same door-photo test as guard() / why_not: a photo of that door position on that side keeps the row
+        # ("Door Front Hinge LH", "Front Door LH" ...), so a door the plan kept on purpose is never deleted here
+        if m and not any(door_pos(str(n)) == m.group(1).lower() and side(str(n)) in (m.group(2), None)
+                         for n in names if not VIEW.search(str(n))):
             out.append(nm)
         if re.match(r"Windscreen Front$|Front Windscreen$|Windscreen$", nm) and not any(
                 re.search(r"windscreen", str(n), re.I) and not re.search(r"rear|washer|wiper", str(n), re.I) for n in names):

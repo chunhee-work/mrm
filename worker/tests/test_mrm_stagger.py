@@ -11,6 +11,7 @@ _P = os.path.join(os.path.dirname(__file__), "..", "..", "tools", "batch", "mrm.
 
 def load(home, monkeypatch):
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("MRM_START_LOCK", str(home / "start.lock"))
     spec = importlib.util.spec_from_file_location("mrm_stagger_t", _P)
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
@@ -35,7 +36,7 @@ def test_second_start_waits_the_gap(tmp_path, monkeypatch):
 
 def test_clock_jump_and_bad_file_never_block(tmp_path, monkeypatch):
     m = load(tmp_path, monkeypatch)
-    f = tmp_path / "mrm-bot" / "state" / "last_start"
+    f = tmp_path / "start.lock"
     f.write_text("9999999999")  # a start far in the "future"
     slept = []
     m._stagger(clock=lambda: 100.0, sleep=slept.append)

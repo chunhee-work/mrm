@@ -72,7 +72,7 @@ def env(tmp_path):
             "qty": {}, "cmt": {"Door Striker": "Rear RH", "Door Regulator Motor": "Front RH"}}
     (bot / "s2" / f"final_plan_{PLATE}.json").write_text(json.dumps(plan))
     e = {**os.environ, "HOME": str(home), "BATCH_DIR": str(batch), "APPLYALL": "1", "FINISH": "0", "MRM_CDP": f"http://127.0.0.1:{cdp}",
-         "LABOUR_TABLE": "off", "PRICE_DATA_DIR": str(tmp_path / "noprices"), "START_GAP": "0.05"}
+         "LABOUR_TABLE": "off", "PRICE_DATA_DIR": str(tmp_path / "noprices"), "START_GAP": "0.05", "MRM_START_LOCK": str(tmp_path / "start.lock")}
     yield {"env": e, "state": srv.state, "bot": bot}
     b.close(); pw.stop(); srv.shutdown()
 

@@ -1,6 +1,6 @@
 // Step 2 + estimate details for ONE case in ONE tab (2026-12-06, replaces the chain tickall -> selstate -> gonext -> addparts ->
 // estfill -> setqty -> setcmt -> fillempty -> delrow -> rows/cmtread/emptycond/adjtotal: 9+ tabs and 7 saves became 1 tab, 3 saves).
-// usage: node applyall.mjs <cid> <extid> session_base.txt <s2/apply_<P>.json> <PLATE>
+// usage: node applyall.mjs <cid> <extid> session_base.txt <s2/applyall_<P>.json> <PLATE>
 //   the JSON: {CP,N,R,CM, manual:[[group,desc,price,qty,cmt]], qty:{name:n}, cmt:{name:text}, delete:[row names]}
 // Waits end on a condition (page loaded, button gone), not on fixed sleeps. The last line is `RESULT {json}`:
 //   {ok, why:[...], sel:{CP,CL,CLR,CM,btns}, notTicked:[...], rows:[[name,qty,price,cond]], cmt:[[name,comment]], empty:[...], total}
@@ -35,7 +35,7 @@ const open=async(url,sel)=>{await page.goto(url,{waitUntil:'domcontentloaded'});
 const settle=async(n0,{quiet=2500,nonav=7000,max=40000}={})=>{if(SLOW){quiet=6000;nonav=11000;}
   const s0=Date.now();let last=Date.now(),lastApply=0,applied=0;
   while(Date.now()-s0<max){await page.waitForTimeout(350);let s;
-    try{s=(await page.evaluate(PRESS_AS,applied+1))?'apply':await page.evaluate(()=>{const vis=e=>e.offsetParent!==null;
+    try{s=(applied<3&&await page.evaluate(PRESS_AS,applied+1))?'apply':await page.evaluate(()=>{const vis=e=>e.offsetParent!==null;
       const ok=[...document.querySelectorAll('input,button')].find(e=>/^(OK|Ok)$/.test((e.value||e.innerText||'').trim())&&vis(e));if(ok){ok.click();return 'ok';}
       return document.readyState;});}catch(e){s='nav';}
     if(s==='apply'){lastApply=Date.now();applied++;}
@@ -44,6 +44,8 @@ const settle=async(n0,{quiet=2500,nonav=7000,max=40000}={})=>{if(SLOW){quiet=600
     const idle=Date.now()-last;
     if(navs>n0?idle>=quiet:(Date.now()-s0>=nonav&&idle>=quiet))break;}
   return applied;};
+// PR 251: an Apply & Submit still showing after the settle = the Thatcham submit did not go through
+const asShowing=()=>page.evaluate(()=>!![...document.querySelectorAll('input,button,a,td,span')].find(e=>/^Apply & Submit$/.test((e.value||e.textContent||'').trim())&&e.offsetParent!==null)).catch(()=>false);
 // 2026-12-06 (first live run, WYP5152): eval('const lab=…') keeps the const inside the eval -> "lab is not defined". LAB is now an
 // expression and the caller binds it.
 const LAB=`(c=>{let t='';let n=c.nextSibling;while(n&&!(n.tagName==='INPUT'||n.tagName==='BR')){t+=n.textContent||'';n=n.nextSibling;}if(!t.trim()){const s=c.closest('span,td');t=s?s.textContent:'';}return t.replace(/\\s+/g,' ').trim();})`;
@@ -73,12 +75,16 @@ await open(SEL,'input[type=checkbox][name=CP]');
 let st=await state();
 if(!st.n){why.push('no CP checkboxes on dsp_selection (logged out / wrong case?)');throw new Error('nosel');}
 console.log('ticked',await tick());
-let n0=navs;console.log('save',await clk('^Save$'));console.log('thatcham',await settle(n0,{quiet:3000,nonav:5500}));
+let n0=navs;const sv=await clk('^Save$');console.log('save',sv);if(!sv){why.push('no Save button on Select Parts');throw new Error('nosave');}
+const ta=await settle(n0,{quiet:3000,nonav:5500});console.log('thatcham',ta);if(await asShowing())why.push('Thatcham Apply & Submit still showing after Save ('+ta+' presses)');
 await open(SEL,'input[type=checkbox][name=CP]');st=await state();
-if(st.miss.length){   // 2026-12-05 b14 review (Door Mirror planned, never ticked): read back, tick what is missing, save again with the old slow waits
+if(st.miss.some(m=>/^(CP|CM) /.test(m))){   // only parts / misc are ticked again (labour Merimen takes off comes off again)
+    // 2026-12-05 b14 review (Door Mirror planned, never ticked): read back, tick what is missing, save again with the old slow waits
   console.log('not ticked after save 1:',JSON.stringify(st.miss));await tick();n0=navs;await clk('^Save$');await settle(n0,{quiet:6000,nonav:11000});
   await open(SEL,'input[type=checkbox][name=CP]');st=await state();}
 R.sel=st.sel;R.notTicked=st.miss;R.notOnPage=st.gone;
+// PR 251 lost-Save rule: planned boxes on the page but nothing at all ticked now = that Save did not land
+if(!['CP','CL','CLR','CM'].some(k=>(st.sel[k]||[]).length)&&(T.CP.length+T.N.length+T.R.length+(T.CM||[]).length))why.push('nothing ticked after Save (Save did not land)');
 // 2026-12-06 (WYP5152 test): planned 'R Bodyside Section Front RH' never sticks while 'N Bodyside Section Front RH' is ticked (one of the two per label).
 // Ticking only adds (playbook 07), so the tick already there stays: report it, do not fall back to the old chain for it.
 {const other={N:'CLR',R:'CL'};const kept=st.miss.filter(m=>{const [k,...l]=m.split(' ');return other[k]&&(st.sel[other[k]]||[]).includes(l.join(' '));});
@@ -92,7 +98,8 @@ lap('selection saved');
 // ---------- 2 Next (builds the detail rows) ----------
 n0=navs;const nx=await clk('^Next');if(!nx)why.push('no Next button');
 await settle(n0,{quiet:2000,nonav:9000});
-console.log('at',(page.url().match(/fuseaction=([a-z_]+)/)||[])[1]);
+const at=(page.url().match(/fuseaction=([a-z_]+)/)||[])[1];console.log('at',at);
+if(nx&&at!=='dsp_details')why.push('Next did not reach the estimate details (at '+at+')');
 }
 if(DO_SEL&&!DO_DET){R.ok=!why.length;lap('done (sel)');}
 if(DO_DET){
@@ -188,5 +195,5 @@ await page.goto(HDR,{waitUntil:'domcontentloaded'});await page.waitForLoadState(
 const tx=await page.evaluate(()=>document.body.innerText);const tm=[...tx.matchAll(/RM\s?([\d,]+\.\d\d)/g)].map(x=>x[1]);R.total=tm.length?tm[0]:(tx.includes('Not Logged')?'LOGGEDOUT':null);
 R.ok=!why.length;lap('done');
 }
-}catch(e){if(e.message!=='nosel')why.push('error: '+String(e.message).slice(0,200));console.log('ERROR',String(e.message).slice(0,300));}
+}catch(e){if(e.message!=='nosel'&&e.message!=='nosave')why.push('error: '+String(e.message).slice(0,200));console.log('ERROR',String(e.message).slice(0,300));}
 finally{console.log('RESULT '+JSON.stringify(R));await page.close().catch(()=>{});await b.close();}

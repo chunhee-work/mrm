@@ -38,6 +38,7 @@ def test_apply_plan_rereads_and_reticks_once():
     src = (ROOT / "tools/step2/apply_plan.py").read_text()
     body = src[src.index("def tick_readback"):src.index("def one(p):")]
     assert body.count("run('tickall.mjs'") == 1 and body.count("_selcheck(c,e,p)") == 2
+    assert "m.startswith(('CP ','CM '))" in body   # labour alone never runs tickall again
     assert "tick_readback(p,c,e,o)" in src[src.index("def one(p):"):]
     assert "nostop(p,f\"STOP: parts not ticked" in body   # a part still off = a STOP: no Next, no finish.py
 
