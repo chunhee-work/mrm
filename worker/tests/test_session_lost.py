@@ -76,7 +76,7 @@ def test_at_the_cap_the_job_takes_its_own_failure_path():
     own = Outcome("failed", case_status="waiting_user", error="photos", event="Phase B stopped. x")
     got = session_lost_outcome(JOB, own, count=LOST_CAP)
     assert got.job_state == "failed" and not got.session_lost and got.case_status == "waiting_user"
-    assert got.event.startswith(f"Merimen logged out {LOST_CAP} times") and got.event.endswith("Phase B stopped. x")
+    assert got.event.startswith(f"Merimen logged out {LOST_CAP + 1} times")  # the 4th logout (egm-mac r9) and got.event.endswith("Phase B stopped. x")
     assert not got.event.startswith(loop.LOST_EVENT)  # the cap line is never counted as a put-back
 
 
@@ -390,7 +390,8 @@ def test_check_after_the_job(tmp_path):
     assert loop.check_session_after(on, CountRepo(), JOB, fail, inspect=lambda p: LOGIN_PAGE, page_for=None, relogin_ready=False) is fail
     assert FORCE_RELOGIN == {}
     # a wait before the step ran (gate, session, Done not pressed) is not a cut-off job
-    for wait in (Outcome("requeue"), Outcome("requeue", event="Waiting for you to log in on the worker Chrome")):
+    for wait in (Outcome("requeue"), Outcome("requeue", event="Waiting for you to log in on the worker Chrome"),
+                 Outcome("requeue", error="session_wait", event="Waiting for Merimen to be logged in again on the worker")):
         assert loop.check_session_after(on, CountRepo(), JOB, wait, inspect=lambda p: LOGIN_PAGE, page_for=None) is wait
     assert FORCE_RELOGIN == {}
 

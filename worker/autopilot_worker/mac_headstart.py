@@ -75,18 +75,107 @@ def _live() -> list[int]:
     return [p for p in (_load(_live_file(), []) or []) if isinstance(p, int) and _alive(p)]
 
 
+def stop(batch: str, plate: str) -> bool:
+    """End this case's head-start planner if it still runs, with the agent it started (the agent runs in a process group of its
+    own, recorded in the head start's running file), so a late plan never lands after Phase B stopped waiting for it, or in the next
+    case of the plate (egm-mac r4/r5). Only a process that is provably the one this case started (pid AND start time) is touched,
+    never a reused pid; a head start that wrote its done file has ended already. True when one was ended."""
+    import signal
+
+    from . import mac_run
+
+    if os.path.exists(_p(batch, "done", plate)):
+        return False
+    meta = _load(_p(batch, "pid", plate), {}) or {}
+    pid, began = meta.get("pid"), meta.get("started")
+    if not isinstance(pid, int) or not began:
+        return False
+    ended = False
+    if mac_run._started(pid) == began:
+        try:  # the head start first (its own group), so it starts no new agent while its agents are ended
+            os.killpg(pid, signal.SIGKILL)
+            ended = True
+        except OSError:
+            pass
+    try:  # then its agents, read AFTER that kill; also when the head start itself died and left an agent running
+        with open(mac_run._running_file(owner=pid)) as f:
+            run = json.load(f) or {}
+    except (OSError, ValueError):
+        run = {}
+    if run.get("owner") == began:  # this running file is that head start's (pid AND start time), not a reused pid's
+        for g, st in (run.get("groups") or {}).items():
+            try:
+                if st and mac_run._started(int(g)) == st:
+                    os.killpg(int(g), signal.SIGKILL)  # each agent was started with start_new_session: its pid is its group
+                    ended = True
+            except (OSError, ValueError):
+                pass
+    return ended
+
+
+def stop_others(root: str, plate: str, own: str) -> int:
+    """End a head start of this plate that another case's batch folder left running (a case deleted or failed while it planned):
+    it would read and write the plate's s2 files beside this case (egm-mac r5). Called by this case's Phase A / B under its plate
+    lock. -> how many ended."""
+    import glob
+
+    n = 0
+    for f in glob.glob(os.path.join(glob.escape(root), "*", f"headstart_pid_{plate}.json")):
+        b = os.path.dirname(f)
+        if os.path.abspath(b) != os.path.abspath(own) and stop(b, plate):
+            n += 1
+    return n
+
+
 def start(batch: str, plate: str, *, popen=subprocess.Popen) -> bool:
     """Start the head-start planner for this case once (True when started). Needs Phase A's final names and catalogue."""
+    # a head start of an EARLIER Phase A of this case still plans on old names: end it with its agent first, whatever happens
+    # below (switch off, limit reached, stale catalogue), else it keeps a LIVE_MAX place and writes s2 beside this case (egm-mac r9/r10)
+    _end_earlier(batch, plate)
     if not enabled() or not os.path.exists(os.path.join(batch, "report", f"final_{plate}.json")):
         return False
+    import fcntl
+
+    # one host-wide lock around read-check-write of the live file: two slots ending Phase A together must not both see 1 running
+    os.makedirs(os.path.dirname(_live_file()), mode=0o700, exist_ok=True)
+    with open(_live_file() + ".lock", "a+") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        return _start(batch, plate, popen)
+
+
+def _end_earlier(batch: str, plate: str) -> None:
+    """End this case's earlier head start if it still runs (stop() touches only a provably-own process), and wait for the kill."""
+    meta = _load(_p(batch, "pid", plate), {}) or {}
+    if isinstance(meta.get("pid"), int) and stop(batch, plate):
+        for _ in range(20):  # a killed child is reaped by _alive's waitpid; give the kill a moment to land
+            if not _alive(meta["pid"]):
+                break
+            time.sleep(0.1)
+
+
+def _start(batch: str, plate: str, popen) -> bool:
+    # a head start of an EARLIER Phase A of this case must never be used for this one, also when this one is skipped below:
+    # without its snapshot Phase B plans in full (egm-mac r8)
+    for k in ("snap", "done"):
+        try:
+            os.remove(_p(batch, k, plate))
+        except OSError:
+            pass
     live = _live()
     if len(live) >= LIVE_MAX:  # a batch of many cases would run many opus plans at once (host memory, shared API limits)
         print(f"head start {plate}: skipped, {len(live)} already running (Phase B plans in full)", file=sys.stderr, flush=True)
         return False
-    if not os.path.exists(os.path.join(mac_plan.MRM_BOT, "s2", f"cat_{plate}.json")):
+    cat = os.path.join(mac_plan.MRM_BOT, "s2", f"cat_{plate}.json")
+    try:  # the catalogue must be this Phase A's (step 12 writes it after step 9's final names), not one an earlier case of the
+        # plate or the owner's own run left in the shared s2 folder (egm-mac r5: SPEC=0 or a failed catalogue step)
+        if os.path.getmtime(cat) < os.path.getmtime(os.path.join(batch, "report", f"final_{plate}.json")):
+            print(f"head start {plate}: skipped, the Step 2 catalogue is older than this Phase A (Phase B plans in full)",
+                  file=sys.stderr, flush=True)
+            return False
+    except OSError:
         return False
     pid = _load(_p(batch, "pid", plate), {}) or {}
-    if pid.get("pid") and _alive(int(pid["pid"])):
+    if pid.get("pid") and _alive(int(pid["pid"])):  # an earlier one start() could not prove its own (a reused pid): Phase B plans in full
         return False
     for k in ("done", "plan"):
         try:
@@ -102,8 +191,11 @@ def start(batch: str, plate: str, *, popen=subprocess.Popen) -> bool:
     log = open(_p(batch, "log", plate, "txt"), "w")
     proc = popen([sys.executable, "-m", "autopilot_worker.mac_headstart", batch, plate], stdout=log, stderr=subprocess.STDOUT,
                  cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), start_new_session=True)
+    from . import mac_run
+
     with open(_p(batch, "pid", plate), "w") as f:  # the rules commit it plans on: Phase B re-plans in full when it moved since
-        json.dump({"pid": proc.pid, "at": time.time(), "rules": rules.sha()}, f)
+        # started: with the pid it names this one process (stop() never touches a reused pid)
+        json.dump({"pid": proc.pid, "started": mac_run._started(proc.pid), "at": time.time(), "rules": rules.sha()}, f)
     try:
         with open(_live_file(), "w", encoding="utf-8") as f:
             json.dump(live + [proc.pid], f)
@@ -116,8 +208,19 @@ def _run(batch: str, plate: str, *, planner=mac_plan.plan) -> None:
     """The detached head-start run: the full plan from the snapshot names, into headstart_plan_<P>.json."""
     out = _p(batch, "plan", plate)
     ok, note = planner(batch, plate, "", out=out, text=mac_plan.prompt(batch, plate, out, head_start=True))
-    with open(_p(batch, "done", plate), "w", encoding="utf-8") as f:
-        json.dump({"ok": bool(ok), "note": note}, f, ensure_ascii=False)
+    with open(_p(batch, "done", plate), "w", encoding="utf-8") as f:  # the batch folder: no agent may write it (deny list)
+        # the plan's hash: s2/ is writable by every planner run, so Phase B uses only the very file this run wrote (egm-mac r6)
+        json.dump({"ok": bool(ok), "note": note, "sha": _sha(out) if ok else ""}, f, ensure_ascii=False)
+
+
+def _sha(path: str) -> str:
+    import hashlib
+
+    try:
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return ""
 
 
 def changes(batch: str, plate: str) -> list[str] | None:
@@ -152,6 +255,8 @@ def plan(batch: str, plate: str, phase_b_out: str = "", *, test: bool = False, r
     full = lambda why: _note(mac_plan.plan(batch, plate, phase_b_out, test=test, runner=runner, now=now),  # noqa: E731
                              why + _cost(done, "head start, not used"))
     if test or not enabled() or not os.path.exists(_p(batch, "snap", plate)):
+        if not test:  # no usable head start: one still running from an earlier Phase A of this case must not write beside this plan
+            _end_earlier(batch, plate)
         return mac_plan.plan(batch, plate, phase_b_out, test=test, runner=runner, now=now)
     limit = now() + (wait if wait is not None else int(os.environ.get("WORKER_PLANNER_TIMEOUT") or 900))
     meta = _load(_p(batch, "pid", plate), {}) or {}
@@ -165,6 +270,8 @@ def plan(batch: str, plate: str, phase_b_out: str = "", *, test: bool = False, r
     if not done.get("ok") and agent._BILLING.search(str(done.get("note") or "")):
         agent.BILLING_SEEN[0] = time.time()  # the head start ran in its own process: its out-of-credit answer is raised here
     if not done.get("ok") or not os.path.exists(_p(batch, "plan", plate)):
+        if not done:
+            stop(batch, plate)  # not waited for any longer: it must not write its plan later (egm-mac r4)
         return full("head start " + ("failed: " + str(done.get("note"))[:120] if done else "did not finish"))
     # the head start runs outside the host lock: a pull for another job may have moved the rules while it planned
     then, cur = str(meta.get("rules") or ""), rules.sha()
@@ -174,6 +281,10 @@ def plan(batch: str, plate: str, phase_b_out: str = "", *, test: bool = False, r
     live = mac_plan.plan_path(plate)
     os.makedirs(os.path.dirname(live), exist_ok=True)
     shutil.copyfile(_p(batch, "plan", plate), live)
+    # the copy itself must be the file the head start recorded (a done file with no hash, from older code, is not trusted): s2/ is
+    # writable by every planner run, so a plan changed after the head start ended is never used (egm-mac r6/r7)
+    if not done.get("sha") or _sha(live) != done["sha"]:
+        return full("head-start plan was changed after it was written")
     if not lines:
         os.utime(live)
         return True, "head-start plan used (no names changed after Phase A)" + _cost(done)

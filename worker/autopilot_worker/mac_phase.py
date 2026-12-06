@@ -11,6 +11,8 @@ person with that line. Everything the scripts print for the case goes on its tim
 from __future__ import annotations
 
 import json
+import re
+import sys
 import os
 import subprocess
 import threading
@@ -20,7 +22,12 @@ from . import mac_batch, mac_headstart, mac_plan, mac_run, rules
 from .case_lines import EVENT_MAX
 from .create_spec import SpecError, pending_doc
 
-TIMELINE_LINES = 20  # the last lines of a run written as their own timeline rows (step headers and this case's lines)
+# Rows a run may add to the case timeline: header rows (prep, rules, one odometer cost row; 4 kept as room) + TIMELINE_LINES script lines,
+# all inside store.SCRIPT_ROWS so the newest lines are never cut (egm-mac r9). The script lines keep every step header
+# ("== <n> ...") and the Step 2 planner line first, then fill with the newest lines.
+TIMELINE_HEADERS = 4
+TIMELINE_LINES = 36
+_KEEP_LINE = re.compile(r"^(== \d|.*Step 2 plan|.*closest match \()")
 
 
 def enabled(env=None) -> bool:
@@ -31,6 +38,68 @@ def root(env=None) -> str:
     e = env if env is not None else os.environ
     # one root per HOST (not per worker process): phase_a.py looks at its sibling batch folders for another case of the plate
     return e.get("WORKER_BATCH_ROOT") or os.path.join(mac_plan.MRM_BOT, "worker_batches")
+
+
+# no customer details, only plate, Merimen case ids, the account name and the Step 2 plan (parts): the duplicate guard
+# (ids.txt, create_*) and the "same estimate on a re-run" / ticked-names guards (plan_* marks, final_plan_ copy), egm-mac r5
+KEEP_AFTER_DONE = re.compile(r"^(ids\.txt|create_submitted_.+|create_next_.+|plan_(made|applied|done|unloaded)_.+|final_plan_.+\.json)$")
+
+
+def _stop_other_head_starts(batch: str, case: dict) -> None:
+    """A head start of this plate left by another case (deleted or failed while it planned) must not plan beside this one."""
+    try:
+        mac_headstart.stop_others(os.path.dirname(os.path.abspath(batch)), _plate(case), batch)
+    except Exception:  # noqa: BLE001  (best effort: never stops this case)
+        pass
+
+
+def purge(case: dict, env=None) -> list[str]:
+    """Owner 2026-12-05: once a case is finished its customer files leave the Mac mini at once: the case's batch folder (PDFs,
+    photos, up/ copies, data/<PLATE>.json, logs, head-start files) and ~/mrm-bot/{cases,report,uploads}_<case id>.json. Kept: the
+    folder's ids.txt and create_submitted_/create_next_ marks (KEEP_AFTER_DONE: no customer details), which phase_a.py's
+    duplicate guard reads so the same claim uploaded again stops as a duplicate instead of making a second Merimen case, and the
+    Step 2 plan marks and plan copy that keep a re-run from ticking a second plan; and the
+    plate-keyed files in ~/mrm-bot (s2/, photoplan.json, extmap_b4.json, state/) shared with the owner's own runs and rewritten by
+    the next case of the plate. A still running head start of the case is ended first. Returns what was removed; what would not go
+    is printed to the worker log."""
+    import shutil
+
+    from . import mac_headstart
+
+    cid = str(case.get("id") or "")
+    if not cid or "/" in cid or cid in (".", ".."):
+        return []
+    gone, left = [], []
+    b = os.path.join(root(env), cid)
+    if os.path.isdir(b) and not os.path.islink(b):
+        plate = _plate(case)
+        if plate:
+            mac_headstart.stop(b, plate)
+        for name in os.listdir(b):
+            if KEEP_AFTER_DONE.match(name):
+                continue
+            f = os.path.join(b, name)
+            try:
+                if os.path.isdir(f) and not os.path.islink(f):
+                    shutil.rmtree(f)
+                else:
+                    os.remove(f)
+                gone.append(f)
+            except OSError:
+                left.append(f)
+    for x in ("cases", "report", "uploads"):
+        f = os.path.join(mac_plan.MRM_BOT, f"{x}_{cid}.json")
+        try:
+            os.remove(f)
+            gone.append(f)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            left.append(f)
+    if left:
+        print(f"case {cid}: {len(left)} customer files not deleted after done: {', '.join(os.path.basename(x) for x in left[:5])}",
+              file=sys.stderr, flush=True)
+    return gone
 
 
 def _plate(case: dict) -> str:
@@ -62,7 +131,7 @@ def _prep_line(case: dict, build_s: tuple[float, float], wait_s: tuple[float, fl
         parts.append(f"files {fetch.get('seconds', 0):.0f} s ({fetch.get('fetched', 0)} fetched, {fetch.get('kept', 0)} already here)")
     parts.append(f"case folder {_secs(*build_s)}")
     if wait_s[1] - wait_s[0] >= 1:
-        parts.append(f"waited for another case {_secs(*wait_s)}")
+        parts.append(f"waited for another case or the rules update {_secs(*wait_s)}")  # the span holds rules.refresh() too (egm-mac r9)
     return "Prepared: " + ", ".join(parts)
 
 
@@ -91,6 +160,9 @@ def _workshop(driver, lock: bool):
     return w
 
 
+_colour_final: set[str] = set()  # case ids whose colour Jev answered as final with none (plan #178 addendum)
+
+
 def _extras(driver, case: dict) -> dict:
     """Colour and odometer the documents lack, read from the photos by Jev (owner 2026-11-27 / 2026-11-29), as the report step does."""
     veh = (case.get("case_data") or {}).get("client_vehicle") or {}
@@ -100,7 +172,10 @@ def _extras(driver, case: dict) -> dict:
         from . import jev_colour
 
         try:
-            veh = {**veh, **jev_colour.read(getattr(driver, "jev", None), case, fetch, want=want)}
+            got = jev_colour.read(getattr(driver, "jev", None), case, fetch, want=want)
+            veh = {**veh, **got}
+            if got.get("colour_final") and not got.get("colour"):  # Jev answered, no colour on the list / no photo: a retry cannot help
+                _colour_final.add(str(case.get("id") or ""))
         except Exception:  # noqa: BLE001  (Jev down: build_report says which field is missing)
             pass
     if "odometer" in want and not veh.get("odometer") and fetch:
@@ -144,7 +219,7 @@ def _odo_by_claude(case: dict, fetch, *, runner=None) -> str:
 
         r = agent.run(ask, tools="Read", add_dirs=(d,), cwd=d, timeout=180, runner=runner)
         if r.cost_usd is not None:
-            _odo_cost[str(case.get("id") or "")] = "Odometer photo read by Claude" + agent.cost_note(r)
+            _odo_cost[str(case.get("id") or "")] = "Odometer photo read a second time" + agent.cost_note(r)  # no "Claude" on the case page (owner 2026-12-01)
         if r.code in (124, 127):
             return ""
     lines = r.text.strip().splitlines()
@@ -415,7 +490,7 @@ def _no_account(case: dict, phase: str):
         # plan #254: the org's own Chrome is not up (yet) or the worker computer is full: the job waits, it is not a stop
         return Outcome("requeue", error="chrome_wait", event=f"Phase {phase} waits for this account's Chrome on the worker computer")
     return Outcome("failed", case_status="waiting_user", error="no_account",
-                   event=f"Phase {phase} stopped. This account has no worker Chrome yet (no ready Merimen login, or the worker computer is full)")
+                   event=f"Phase {phase} stopped. This account has no worker Chrome yet: on the worker host map its Chrome port to a Merimen account in MRM_PORT_ACCOUNTS (for example 9322:TC0607), or list the org in WORKER_ORG_ACCOUNTS, and restart the worker")
 
 
 def _keep_model(batch: str, plate: str, data: dict) -> dict:
@@ -477,14 +552,51 @@ def build(case: dict, *, driver, lock: bool, base: str | None = None, need_docs:
     return out
 
 
-def _spec_stop(e: SpecError, case: dict, phase: str):
+GUESS_LINES = 6  # inside SCRIPT_ROWS with the 4 header rows and TIMELINE_LINES
+_FIRST_GUESS = re.compile(r"colou?r|impact|model|Liberty|branch|odometer|Inspected", re.I)
+
+
+def _guesses(batch: str, plate: str) -> list[str]:
+    """Every guess the worker took when it built the case data (plan #178 Risks: "the guess is in the report line"; owner
+    2026-11-30 never skip silently): Liberty branch from the postcode, model from the schedule, impact tie, colour confidence,
+    odometer, city / postcode guesses. They are in data/<PLATE>.json "notes"; one timeline line each (egm-178 r1)."""
+    try:
+        with open(os.path.join(batch, "data", f"{plate}.json"), encoding="utf-8") as f:
+            notes = json.load(f).get("notes") or []
+    except (OSError, ValueError):
+        return []
+    notes = [str(n) for n in notes if str(n).strip()]
+    # the plan's Risks guesses first (colour confidence, impact, model, Liberty branch), then addresses: a long list loses the
+    # least important ones, and the last line says how many were left out (egm-178 r2)
+    first = lambda n: 0 if _FIRST_GUESS.search(n) else 1  # noqa: E731
+    notes = sorted(notes, key=first)
+    out = [mac_run.no_vendor(f"Guessed: {n}")[:EVENT_MAX] for n in notes[:GUESS_LINES]]
+    if len(notes) > GUESS_LINES:
+        out[-1] = f"Guessed: {len(notes) - GUESS_LINES + 1} more, in the case data"
+    return out
+
+
+def _spec_stop(e: SpecError, case: dict, phase: str, driver=None):
+    """A create / report field the documents lack (plan #178 §3): every code pending_doc names a document for (missing_data,
+    insurer_unknown, client_insurance, liberty_branch) waits for that document; Jev giving no colour at all (colour_unknown, Jev
+    down) is put back like any passing failure, up to RETRY_TRIES tries; the rest stop with their code (egm-178 r1)."""
     from .pipeline import Outcome
 
-    doc = pending_doc(e.code, e.detail, case.get("case_data")) if e.code == "missing_data" else None
+    final = str(case.get("id") or "") in _colour_final
+    _colour_final.discard(str(case.get("id") or ""))
+    if e.code == "colour_unknown" and not final and int(getattr(driver, "attempts", RETRY_TRIES) or 0) < RETRY_TRIES:
+        return Outcome("requeue", event=f"Phase {phase} interrupted (the car colour could not be read from the photos yet). It runs again by itself.")
+    if e.code == "colour_unknown" and not final:  # Jev never answered in 3 tries: ours to look at, Retry (not the photo's fault)
+        return Outcome("failed", case_status="waiting_user", error=e.code,
+                       event=f"Phase {phase} stopped. The car colour could not be read: the photo reader gave no answer, press Retry")
+    if e.code in ("colour_unknown", "colour_final"):  # the reason and the fix in words (owner 2026-11-30), shown as a hand note
+        return Outcome("failed", case_status="waiting_user", error=e.code,
+                       event=f"Phase {phase} stopped. The car colour was not found in the photos: add a clear photo of the whole car, then press Try again")
+    doc = pending_doc(e.code, e.detail, case.get("case_data"))
     if doc:
         return Outcome("failed", case_status="pending_doc", pending_doc=doc, error="documents", event=f"{_plate(case)} pending {doc}".strip())
     return Outcome("failed", case_status="waiting_user", error=e.code,
-                   event=f"Phase {phase} stopped. {e.code}" + (f" ({e.detail})" if e.detail else "")[:EVENT_MAX])
+                   event=(f"Phase {phase} stopped. {e.code}" + (f" ({e.detail})" if e.detail else ""))[:EVENT_MAX])
 
 
 def _logged_out(run: mac_run.MacRun, phase: str, common: dict):
@@ -524,8 +636,39 @@ def _cut_off(run: mac_run.MacRun, phase: str, driver, common: dict):
     return Outcome("requeue", event=f"Phase {phase} interrupted ({why}). It runs again by itself from where it stopped."[:EVENT_MAX], **common)
 
 
-def _lines(run: mac_run.MacRun) -> list[str]:
-    return [l[:EVENT_MAX] for l in run.lines[-TIMELINE_LINES:]]
+def _fresh_catalogue(batch: str, plate: str) -> bool:
+    """phase_a.py's step 12 wrote this run's Step 2 catalogue: s2/cat_<PLATE>.json exists and is not older than this Phase A's
+    final names (report/final_<PLATE>.json). Step 12 prints no STOP when it fails, and an older catalogue (an earlier case of the
+    plate, the owner's own run) would otherwise feed Phase B's draft and full plan (egm-mac r20)."""
+    cat = os.path.join(mac_plan.MRM_BOT, "s2", f"cat_{plate}.json")
+    try:
+        return os.path.getmtime(cat) >= os.path.getmtime(os.path.join(batch, "report", f"final_{plate}.json"))
+    except OSError:
+        return False
+
+
+def _no_catalogue(batch: str, plate: str, driver, common: dict):
+    """A live Phase A (SPEC on) that left no fresh catalogue runs again (the scripts skip what Merimen has), up to RETRY_TRIES
+    tries, then stops with a sentence only we can act on ("ours": Retry). None = the catalogue is there, or SPEC is not 1."""
+    from .pipeline import Outcome
+
+    if os.environ.get("SPEC", "1") != "1" or _fresh_catalogue(batch, plate):  # as phase_a.py: any value but 1 skips step 12
+        return None
+    if int(getattr(driver, "attempts", RETRY_TRIES) or 0) < RETRY_TRIES:
+        return Outcome("requeue", event="Phase A interrupted (the Step 2 catalogue was not written). It runs again by itself.", **common)
+    why = ("Step 2 catalogue not written by phase_a.py (step 12)" if os.path.exists(os.path.join(batch, "report", f"final_{plate}.json"))
+           else "phase_a.py wrote no final photo names (step 9)")
+    return Outcome("failed", case_status="waiting_user", error="mac_phase_a", event=f"Phase A stopped. {plate}: {why}"[:EVENT_MAX], **common)
+
+
+def _lines(run: mac_run.MacRun, limit: int = TIMELINE_LINES) -> list[str]:
+    # owner 2026-12-01: users never see "Claude"; the scripts' own lines can name it (phase_a.py's car-model row), egm-mac r8
+    lines = list(run.lines)
+    keep = [i for i, l in enumerate(lines) if _KEEP_LINE.match(l)][-limit:]
+    room = limit - len(keep)
+    rest = [i for i in range(len(lines)) if i not in set(keep)]
+    pick = sorted(set(keep) | set(rest[-room:] if room > 0 else []))
+    return [mac_run.no_vendor(lines[i])[:EVENT_MAX] for i in pick]
 
 
 def _minutes(run: mac_run.MacRun) -> str | None:
@@ -534,11 +677,15 @@ def _minutes(run: mac_run.MacRun) -> str | None:
 
 
 def _with_odo(case: dict, o):
-    """An odometer read made while building the batch shows its cost on this phase's outcome, whatever the outcome (egm r6)."""
+    """An odometer read made while building the batch shows its cost on this phase's outcome, whatever the outcome (egm r6).
+    Every event line is also scrubbed of vendor wording here: a script STOP or crash line becomes the case's own line and the
+    stopped-case popup (owner 2026-12-01: users never see "Claude", egm-mac r9)."""
     from dataclasses import replace
 
     odo = _odo_cost.pop(str(case.get("id") or ""), "")
-    return replace(o, script_lines=[odo] + list(o.script_lines or [])) if odo else o
+    o = replace(o, script_lines=[odo] + list(o.script_lines or [])) if odo else o
+    scrub = {k: mac_run.no_vendor(v)[:EVENT_MAX] for k in ("event", "stale_event") if isinstance(v := getattr(o, k, None), str) and v}
+    return replace(o, **scrub) if scrub else o
 
 
 def phase_a(case: dict, **k):
@@ -559,7 +706,7 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
     try:
         batch = build(case, driver=driver, lock=writes, base=base, need_docs=True)
     except SpecError as e:
-        return _spec_stop(e, case, "A")
+        return _spec_stop(e, case, "A", driver)
     except NoDocuments:
         return Outcome("failed", case_status="pending_doc", pending_doc="documents", error="documents", event=f"{_plate(case)} pending documents".strip())
     except PhotoUnreadable as e:
@@ -577,6 +724,7 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
         return Outcome("failed", case_status="waiting_user", error="rules_missing", event=f"Phase A stopped. {e}"[:EVENT_MAX],
                        script_lines=[odo] if odo else [])
     with lock:
+        _stop_other_head_starts(batch, case)
         if _scripts_old_now(case):  # checked again after the pull above: an old mrm.py would use TC0607's session file
             return _no_account(case, "A")
         prep = _prep_line(case, (t_build, t_wait), (t_wait, time.monotonic()))
@@ -591,7 +739,9 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
         except Exception:  # noqa: BLE001  (the outcome below stores the ids too)
             pass
     odo = _odo_cost.pop(str(case.get("id") or ""), "")
-    common = dict(script_lines=[prep, rules_line] + ([odo] if odo else []) + _lines(run), browser_minutes=_minutes(run), **ids)
+    guesses = _guesses(batch, _plate(case))  # their rows come out of the script lines' share, so SCRIPT_ROWS still holds
+    common = dict(script_lines=[prep, rules_line] + ([odo] if odo else []) + guesses + _lines(run, TIMELINE_LINES - len(guesses)),
+                  browser_minutes=_minutes(run), **ids)
     if run.logged_out:
         return _logged_out(run, "A", common)
     if (gone := _chrome_gone(driver, case, port, run, "A", common)):
@@ -603,6 +753,8 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
         return Outcome("failed", case_status="waiting_user", error="mac_phase_a", event=f"Phase A stopped. {why}"[:EVENT_MAX], **common)
     if not writes:
         return Outcome("done", event="Phase A test run (TEST=1): Merimen was not changed.", **common)
+    if (late := _no_catalogue(batch, _plate(case), driver, common)):
+        return late
     try:  # playbook 07 Step 2 head start: plan on the names the desk has now, while the user names (or Phase B's photo work runs)
         mac_headstart.start(batch, _plate(case))
     except Exception:  # noqa: BLE001  (no head start: Phase B plans in full, as before)
@@ -626,7 +778,7 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
     try:
         batch = build(case, driver=driver, lock=False, base=base)
     except SpecError as e:
-        return _spec_stop(e, case, "B")
+        return _spec_stop(e, case, "B", driver)
     except PhotoUnreadable as e:
         return _unreadable(e, "B")
     acc, port = _account_port(driver, case)
@@ -642,6 +794,7 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
         return Outcome("failed", case_status="waiting_user", error="rules_missing", event=f"Phase B stopped. {e}"[:EVENT_MAX],
                        script_lines=[odo] if odo else [])
     with lock:
+        _stop_other_head_starts(batch, case)
         if _scripts_old_now(case):  # checked again after the pull above: an old mrm.py would use TC0607's session file
             return _no_account(case, "B")
         prep = _prep_line(case, (t_build, t_wait), (t_wait, time.monotonic()))
@@ -681,4 +834,4 @@ def run(phase: str, case: dict, *, writes: bool, driver):
     return phase_a(case, writes=writes, driver=driver) if phase == "A" else phase_b(case, writes=writes, driver=driver)
 
 
-__all__ = ["build", "enabled", "phase_a", "phase_b", "root", "run"]
+__all__ = ["build", "enabled", "phase_a", "phase_b", "purge", "root", "run"]

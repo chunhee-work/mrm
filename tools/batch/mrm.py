@@ -42,6 +42,24 @@ else:
 # 2026-12-02 (owner: website worker moves to the mrm-bot Mac, next to the owner's own Chrome on 9222): MRM_CDP points this account's
 # scripts at the worker's own Chrome window instead (e.g. http://127.0.0.1:9322), so the two never share a window or a login
 CDP = os.environ.get("MRM_CDP") or CDP
+# 2026-12-05 (review): that window has its own session file too. sync_session copies the window's newest session into SESSF before
+# every script; with one shared file the worker's window and the owner's 9222 window kept overwriting each other's session, and a
+# script could open the other window's session in its tab (an old session tested in a browser logs the newer one out)
+# (an auto account or another worker-given name already has its own session_<account>.txt: no port added)
+if ACC in ACCOUNTS and os.environ.get("MRM_CDP") and CDP != ACCOUNTS[ACC][1]:
+    SESSF = f"{SESSF[:-4]}_{CDP.rsplit(':', 1)[-1].strip('/')}.txt"   # session_base.txt + :9322 -> session_base_9322.txt
+
+
+def old_select_parts_copies():
+    """Review rounds 22-23: the Select Parts node scripts in ~/mrm-bot that predate the wait-polling STOP / "at" contract (no
+    PRESS_AS). apply_plan.py and add_missing.py run from a checkout but these from ~/mrm-bot; an old copy there would tick with the
+    old double press and its STOP fix would only repeat the old code. A file that is absent is not judged."""
+    return [f for f in ("waitready.mjs", "tickall.mjs", "gonext.mjs")
+            if os.path.exists(f"{H}/{f}") and "PRESS_AS" not in open(f"{H}/{f}", encoding="utf-8").read()]
+
+
+OLD_COPIES_FIX = ("run `bash tools/mrm-bot/sync.sh diff` (keep any hand fix in ~/mrm-bot: `collect` it first), then "
+                  "`FORCE=1 bash tools/mrm-bot/sync.sh install`; nothing was ticked")
 
 
 # plan #254: the browser id the worker proved for this account's own Chrome (/devtools/browser/<id>). An auto Chrome's port is the

@@ -8,18 +8,36 @@ import sys
 
 from .case_lines import event_rows
 
-SCRIPT_ROWS = 20  # rows a Mac script run may add to the case timeline
+SCRIPT_ROWS = 40  # rows a Mac script run may add to the case timeline (mac_phase.TIMELINE_HEADERS + TIMELINE_LINES fit inside)
 from .db import make_db
 from .gate import worker_gate
 from .jobs import CLAIM_SQL, SAME_CAR, SAME_CAR_COND, CLAIM_SQL_NO_WORKSHOPS, GIVE_BACK_SQL, RECLAIM_SQL, TOUCH_SQL, claim_params
 from .login_page import backoff_seconds
 from .pipeline import Outcome
 
-# requeues that give the claim's try back (60 s wait): they never ran anything in Merimen. A Chrome restart under a run
-# ("chrome_restarted") uses a try, so a run that keeps losing its Chrome ends after REQUEUE_MAX_ATTEMPTS like any other retry
-GIVE_BACK = ("create_busy", "chrome_wait")
 LOST_EVENT = "Merimen logged out during"  # the event every logout put-back writes (loop.session_lost_outcome); the cap counts these
 LOST_WINDOW = "6 hours"
+
+PLATE_AHEAD_SQL = """
+SELECT me.plate, o.org_id = me.org_id FROM cases me
+JOIN jobs mj ON mj.id = %s AND mj.case_id = me.id  -- this job (kept so a job of another case never answers)
+JOIN cases o ON o.id <> me.id AND upper(replace(o.plate, ' ', '')) = upper(replace(me.plate, ' ', ''))
+WHERE me.id = %s
+  AND o.deleted_at IS NULL AND o.status NOT IN ('done', 'failed')
+  AND btrim(coalesce(me.plate, '')) <> ''
+  -- (two Phase jobs of the plate running at once are kept apart by the host's plate lock, loop._plate_lock, not here)
+  -- between its steps (waiting for 完成, stopped): the one with a Merimen case goes first, then the one uploaded first
+  AND o.merimen_caseid IS NOT NULL
+  AND (o.merimen_caseid IS NULL, o.created_at, o.id) < (me.merimen_caseid IS NULL, me.created_at, me.id)
+LIMIT 1
+"""
+PLATE_BUSY = "plate_busy"
+# a Phase job claimed while the org waits for the automatic re-login (another job's logout): never a try (egm-mac r13)
+SESSION_WAIT = "session_wait"
+# requeues that give the claim's try back: they never ran anything in Merimen. A Chrome restart under a run
+# ("chrome_restarted") uses a try, so a run that keeps losing its Chrome ends after REQUEUE_MAX_ATTEMPTS like any other retry
+WAITS = ("create_busy", PLATE_BUSY, SESSION_WAIT, "chrome_wait")
+GIVE_BACK = WAITS  # plan #254's name
 
 MAX_ATTEMPTS = 3  # a lease that ran out (jobs.RECLAIM_SQL) or a worker error (loop.py): the third claim is the last
 # "Try again later" (Outcome "requeue"): try 1 -> wait 30 s -> try 2 -> wait 2 min -> try 3 -> wait 10 min -> try 4 -> failed.
@@ -88,6 +106,13 @@ RETURNING org_id
 """
 
 
+def _paused_steps() -> str:
+    """The steps a blocked login parks: on the Mac-script path the checks job needs no login, so it is never parked (egm-mac r20/r22)."""
+    from . import mac_phase
+
+    return "('phase_a', 'phase_b')" if mac_phase.enabled() else "('phase_a', 'phase_b', 'checks')"
+
+
 def pause_statements(org_id: str, event: str, *, only_if_state: str | None = None) -> list[tuple[str, object]]:
     """Pause the org's Merimen jobs and move its open cases to waiting_user with one case event. Shared by the save-time check
     (store.finish_verify) and the re-login (relogin.py). only_if_state: run only while the login row is in that state AND blocked,
@@ -96,13 +121,20 @@ def pause_statements(org_id: str, event: str, *, only_if_state: str | None = Non
     # updated_at = now(): the row was blocked by THIS transaction (now() is the transaction's start), not by an earlier check
     guard = (" AND EXISTS (SELECT 1 FROM merimen_credentials WHERE org_id = %(org)s AND verify_state = %(state)s AND blocked AND updated_at = now())"
              if only_if_state else "")
+    # on the Mac-script path the checks job needs no login (it only deletes files and marks the case done): never parked by a
+    # blocked login, so a finished case is not shown as waiting for one and its files leave the host (egm-mac r20)
+    from . import mac_phase
+
+    mac = mac_phase.enabled()
+    steps = _paused_steps()
+    moved = "('phase_a', 'phase_b')" if mac else "('phase_a', 'phase_b', 'checking')"
     return [
         (
             """
             -- queued jobs only: a running one (another slot of this worker) ends with its own outcome; a row paused under it would
             -- be resumed later and run its step a second time (plan #150 I2). Until the login is ok again the claim takes none.
             UPDATE jobs SET state = 'paused', locked_by = NULL, locked_at = NULL
-            WHERE state = 'queued' AND step IN ('phase_a', 'phase_b', 'checks')
+            WHERE state = 'queued' AND step IN """ + steps + """
               AND case_id IN (SELECT id FROM cases WHERE org_id = %(org)s)""" + guard,
             p,
         ),
@@ -110,7 +142,7 @@ def pause_statements(org_id: str, event: str, *, only_if_state: str | None = Non
             """
             WITH moved AS (
               UPDATE cases SET status = 'waiting_user'
-              WHERE org_id = %(org)s AND deleted_at IS NULL AND status IN ('phase_a', 'phase_b', 'checking')""" + guard + """
+              WHERE org_id = %(org)s AND deleted_at IS NULL AND status IN """ + moved + guard + """
               RETURNING id
             )
             INSERT INTO case_events (case_id, step, message) SELECT id, 'login', %(event)s FROM moved
@@ -160,6 +192,15 @@ class PgRepo:
             (job["id"], job["case_id"], job["step"], LOST_EVENT + "%"),
         )
         return bool(rows and rows[0][0])
+
+    def plate_ahead(self, job_id: int, case_id: str) -> tuple[str, bool] | None:
+        """Owner 2026-12-05: two cases of one plate never run together (the Mac scripts keep plate-keyed files in ~/mrm-bot, so one
+        case's estimate could land in the other Merimen case). Between its steps, another open case of the plate that already has
+        a Merimen case holds this one back (the one uploaded first between two that both have one). Running jobs are kept apart by
+        the host plate lock (loop._plate_lock). Returns (plate, the other case is in this case's org) when this job must wait;
+        open = not done, failed or deleted. The files are shared by every account on the host, so another org's case counts."""
+        rows = self.db.execute(PLATE_AHEAD_SQL, (job_id, case_id))
+        return (str(rows[0][0]), bool(rows[0][1])) if rows else None
 
     def heartbeat(self, worker_id: str, model: str, chrome_ok: bool) -> None:
         self.db.execute(
@@ -447,8 +488,8 @@ class PgRepo:
         if outcome.job_state == "requeue":
             # put back with a wait (jobs.not_before, migration 0007), and only so many times: `attempts` is the number of claims so far
             attempts = int(job.get("attempts") or 1)
-            # only waited for another case's create, or for the account's own Chrome (plan #254): never a try
-            busy = outcome.error in GIVE_BACK
+            # only waited for another case's create or plate, the org's re-login, or the account's own Chrome (plan #254): never a try
+            busy = outcome.error in WAITS
             gave_up = attempts >= REQUEUE_MAX_ATTEMPTS and not outcome.session_lost and not busy
             state = "failed" if gave_up else "queued"
         if outcome.session_lost and state == "queued":
@@ -462,11 +503,11 @@ class PgRepo:
                 "UPDATE worker_sessions SET status = 'expired', detail = 'not_logged_in' WHERE org_id = %s AND status = 'connected'",
                 (job["org_id"],),
             ))
-        elif outcome.error in GIVE_BACK and state == "queued":
+        elif outcome.error in WAITS and state == "queued":
             st.append((
                 "UPDATE jobs SET state = 'queued', locked_by = NULL, locked_at = NULL, attempts = GREATEST(attempts - 1, 0), "
-                "not_before = now() + interval '60 seconds' WHERE id = %s AND state = 'running'",
-                (job["id"],),
+                "not_before = now() + (%s || ' seconds')::interval WHERE id = %s AND state = 'running'",
+                ("120" if outcome.error == PLATE_BUSY else "60", job["id"]),  # session wait: 60 s, the re-login is quick
             ))
         elif outcome.job_state == "hold":
             st.append(("UPDATE jobs SET locked_at = now() WHERE id = %s AND state = 'running'", (job["id"],)))
@@ -496,7 +537,7 @@ class PgRepo:
             st.append((
                 """
                 UPDATE jobs SET state = 'paused', locked_by = NULL, locked_at = NULL
-                WHERE state = 'queued' AND id <> %s AND step IN ('phase_a', 'phase_b', 'checks')
+                WHERE state = 'queued' AND id <> %s AND step IN """ + _paused_steps() + """
                   AND case_id IN (SELECT id FROM cases WHERE org_id = %s)
                 """,
                 (job["id"], job["org_id"]),
@@ -511,7 +552,7 @@ class PgRepo:
             if outcome.total_rm:  # the estimate is saved in Merimen either way
                 st.append(("UPDATE cases SET total_rm = %s WHERE id = %s", (outcome.total_rm, job["case_id"])))
         error = outcome.error or (((outcome.stop_error + ": " if outcome.stop_error else "") + "gave up after %d tries" % attempts) if gave_up else None)
-        if outcome.error in GIVE_BACK + ("chrome_restarted",) and state == "queued":
+        if outcome.error in WAITS + ("chrome_restarted",) and state == "queued":
             error = None  # waiting for another create is not a problem of this case: its error stays as it was (only the event)
         # a retry that ran out with a stop of its own (a photo list never readable) waits for a person like that stop does, so the
         # Done press can start Phase B (followup_steps wants waiting_user / phase_b; a first Phase A would else stay phase_a)
@@ -547,10 +588,13 @@ class PgRepo:
         # a photo job queued before the user's Claude choice writes no name, so it does not say it named any (web chooseClaude)
         claude_after = (" AND NOT (photos_claude_at IS NOT NULL AND photos_claude_at >= (SELECT created_at::timestamptz FROM jobs WHERE id = %s))", (job["id"],)) \
             if job.get("step") == "photo_model" else ("", ())
+        # a same-plate wait is asked every 2 min for as long as the other case is open: its line is written once, not each time
+        once = (" AND NOT EXISTS (SELECT 1 FROM case_events e1 WHERE e1.case_id = %s AND e1.message = %s"
+                " AND e1.id = (SELECT max(e2.id) FROM case_events e2 WHERE e2.case_id = %s))") if outcome.error in (PLATE_BUSY, SESSION_WAIT) else ""
         for row in event_rows(outcome.event or ""):  # a long event is cut into rows between its step lines (plan #178 §4), in order
             st.append((
-                "INSERT INTO case_events (case_id, step, message) SELECT %s, %s, %s WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + claude_after[0] + ")",
-                (job["case_id"], job["step"], row, job["case_id"]) + final_args + claude_after[1],
+                "INSERT INTO case_events (case_id, step, message) SELECT %s, %s, %s WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + claude_after[0] + ")" + once,
+                (job["case_id"], job["step"], row, job["case_id"]) + final_args + claude_after[1] + ((job["case_id"], row, job["case_id"]) if once else ()),
             ))
         if outcome.summary:  # the playbook 09 completion line: its own row, under the same final-state check as `event`
             st.append((

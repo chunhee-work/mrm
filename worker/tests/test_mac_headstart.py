@@ -41,7 +41,7 @@ def test_no_catalogue_no_head_start(tmp_path, monkeypatch):
 def _ready(b, plan):
     hs.start(b, "ABC1", popen=lambda *a, **k: _P())
     _w(hs._p(b, "plan", "ABC1"), plan)  # in the plan folder (egm r12)
-    _w(os.path.join(b, "headstart_done_ABC1.json"), {"ok": True, "note": "ok"})
+    _w(os.path.join(b, "headstart_done_ABC1.json"), {"ok": True, "note": "ok", "sha": hs._sha(hs._p(b, "plan", "ABC1"))})
 
 
 def test_unchanged_names_use_the_head_start_plan_without_an_agent(tmp_path, monkeypatch):
@@ -137,7 +137,7 @@ def test_rules_moved_since_the_head_start_means_a_full_plan(tmp_path, monkeypatc
 def test_the_head_start_cost_is_on_the_phase_b_line(tmp_path, monkeypatch):
     b, _ = _case(tmp_path, monkeypatch)
     _ready(b, {"CP": ["1@1"]})
-    _w(os.path.join(b, "headstart_done_ABC1.json"), {"ok": True, "note": "plan written (agent cost US$0.84)"})
+    _w(os.path.join(b, "headstart_done_ABC1.json"), {"ok": True, "note": "plan written (agent cost US$0.84)", "sha": hs._sha(hs._p(b, "plan", "ABC1"))})
     ok, note = hs.plan(b, "ABC1", runner=lambda *a, **k: (_ for _ in ()).throw(AssertionError("no agent run")))
     assert ok and note.endswith("(agent cost US$0.84)")
 
@@ -161,6 +161,8 @@ def test_at_most_two_head_starts_run_at_once(tmp_path, monkeypatch):
     import subprocess
     import sys
 
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))  # never the host's real live file
+
     kids = [subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"]) for _ in range(2)]
     try:
         it = iter(kids)
@@ -178,3 +180,203 @@ def test_at_most_two_head_starts_run_at_once(tmp_path, monkeypatch):
         for k in kids:
             k.kill()
             k.wait()
+
+
+def test_two_slots_ending_phase_a_together_do_not_both_take_the_last_place(tmp_path, monkeypatch):
+    """egm-mac r3: the live-file check and write are one locked step, so 8 slots racing for 2 places start exactly 2."""
+    import subprocess
+    import sys
+    import threading
+
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))
+    os.makedirs(tmp_path / "locks")
+    kids = []
+    lock = threading.Lock()
+    real_live = hs._live
+
+    def slow_live():  # widen the gap between read and write, as on a busy host
+        got = real_live()
+        import time
+        time.sleep(0.05)
+        return got
+
+    monkeypatch.setattr(hs, "_live", slow_live)
+
+    def popen(*a, **k):
+        p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        with lock:
+            kids.append(p)
+        return p
+
+    cases = []
+    for i in range(8):
+        b, home = _case(tmp_path, monkeypatch)
+        b = str(tmp_path / f"case{i}")
+        _w(os.path.join(b, "report", f"final_P{i}.json"), [{"n": 1, "name": "Rear Bumper"}])
+        _w(str(home / "s2" / f"cat_P{i}.json"), {"cat": []})
+        cases.append((b, f"P{i}"))
+    res = []
+    ts = [threading.Thread(target=lambda c=c: res.append(hs.start(c[0], c[1], popen=popen))) for c in cases]
+    try:
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        assert res.count(True) == 2
+    finally:
+        for k in kids:
+            k.kill()
+            k.wait()
+
+
+def test_a_head_start_not_waited_for_any_longer_is_ended(tmp_path, monkeypatch):
+    """egm-mac r4: Phase B plans in full after its wait; the head start must not write its plan later (or into the next case)."""
+    import subprocess
+    import sys
+
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))
+    b, _ = _case(tmp_path, monkeypatch)
+    kid = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
+    try:
+        assert hs.start(b, "ABC1", popen=lambda *a, **k: kid)  # records kid's start time: stop() may end it
+
+        class R:
+            returncode, stdout, stderr = 0, "full", ""
+
+        def run(cmd, **k):
+            _w(mac_plan.plan_path("ABC1"), {"CP": []})
+            return R()
+        ok, note = hs.plan(b, "ABC1", runner=run, wait=0)
+        assert ok and "did not finish" in note
+        assert kid.wait(timeout=5) != 0
+    finally:
+        kid.kill()
+        kid.wait()
+
+
+def test_no_head_start_on_a_catalogue_older_than_this_phase_a(tmp_path, monkeypatch):
+    """egm-mac r5: s2/cat_<P>.json is shared by plate; one an earlier case or the owner's run left must not be planned on."""
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))
+    b, home = _case(tmp_path, monkeypatch)
+    cat = home / "s2" / "cat_ABC1.json"
+    old = os.path.getmtime(os.path.join(b, "report", "final_ABC1.json")) - 3600
+    os.utime(cat, (old, old))
+    assert not hs.start(b, "ABC1", popen=lambda *a, **k: _P())
+
+
+def test_a_head_start_plan_changed_after_it_was_written_is_not_used(tmp_path, monkeypatch):
+    """egm-mac r6: every planner run can write s2/; Phase B uses the head-start plan only if it is the file that run wrote."""
+    b, home = _case(tmp_path, monkeypatch)
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))
+    hs.start(b, "ABC1", popen=lambda *a, **k: _P())
+    _w(hs._p(b, "plan", "ABC1"), {"CP": ["mine"]})
+    _w(os.path.join(b, "headstart_done_ABC1.json"), {"ok": True, "note": "ok", "sha": hs._sha(hs._p(b, "plan", "ABC1"))})
+    _w(hs._p(b, "plan", "ABC1"), {"CP": ["someone else's"]})
+
+    class R:
+        returncode, stdout, stderr = 0, "full", ""
+
+    def run(cmd, **k):
+        _w(mac_plan.plan_path("ABC1"), {"CP": []})
+        return R()
+    ok, note = hs.plan(b, "ABC1", runner=run, wait=0)
+    assert ok and "changed after it was written" in note
+
+
+def test_a_done_file_without_a_hash_is_not_trusted(tmp_path, monkeypatch):
+    b, home = _case(tmp_path, monkeypatch)
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))
+    hs.start(b, "ABC1", popen=lambda *a, **k: _P())
+    _w(hs._p(b, "plan", "ABC1"), {"CP": ["x"]})
+    _w(os.path.join(b, "headstart_done_ABC1.json"), {"ok": True, "note": "ok"})
+
+    class R:
+        returncode, stdout, stderr = 0, "full", ""
+
+    def run(cmd, **k):
+        _w(mac_plan.plan_path("ABC1"), {"CP": []})
+        return R()
+    ok, note = hs.plan(b, "ABC1", runner=run, wait=0)
+    assert ok and "changed after it was written" in note
+
+
+def test_a_later_phase_a_whose_head_start_is_skipped_never_reuses_the_earlier_one(tmp_path, monkeypatch):
+    """egm-mac r8: a second Phase A of the case (new files) skipped its head start: Phase B must plan in full, not reuse the old."""
+    b, home = _case(tmp_path, monkeypatch)
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))
+    _ready(b, {"CP": ["old"]})
+    os.remove(home / "s2" / "cat_ABC1.json")  # the second Phase A wrote no fresh catalogue: no head start this time
+    assert not hs.start(b, "ABC1", popen=lambda *a, **k: _P())
+
+    class R:
+        returncode, stdout, stderr = 0, "full", ""
+
+    asked = {}
+
+    def run(cmd, **k):
+        asked["p"] = cmd[cmd.index("-p") + 1]
+        _w(mac_plan.plan_path("ABC1"), {"CP": []})
+        return R()
+    ok, note = hs.plan(b, "ABC1", runner=run, wait=0)
+    assert ok and "IN FULL" in asked["p"] and "head-start plan used" not in note
+
+
+def test_a_later_phase_a_ends_the_earlier_head_start_still_planning(tmp_path, monkeypatch):
+    """egm-mac r9: a second Phase A of the case (new files) must not leave the first head start planning on old names."""
+    import subprocess
+    import sys
+
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))
+    b, _ = _case(tmp_path, monkeypatch)
+    old = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
+    try:
+        assert hs.start(b, "ABC1", popen=lambda *a, **k: old)
+        assert hs.start(b, "ABC1", popen=lambda *a, **k: _P())  # the new head start runs, the old one is ended
+        assert old.poll() is not None or old.wait(timeout=5) != 0
+        assert json.load(open(hs._p(b, "pid", "ABC1")))["pid"] == _P.pid
+    finally:
+        old.kill()
+        old.wait()
+
+
+def test_a_skipped_later_head_start_still_ends_the_earlier_one(tmp_path, monkeypatch):
+    """egm-mac r10: also when the second head start is skipped (stale catalogue), and when Phase B plans with no snapshot."""
+    import subprocess
+    import sys
+
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))
+    b, home = _case(tmp_path, monkeypatch)
+    old = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
+    try:
+        assert hs.start(b, "ABC1", popen=lambda *a, **k: old)
+        os.remove(home / "s2" / "cat_ABC1.json")  # the second Phase A wrote no fresh catalogue
+        assert not hs.start(b, "ABC1", popen=lambda *a, **k: _P())
+        old.wait(timeout=5)  # a 30 s sleep that ends within 5 s was killed (TimeoutExpired otherwise)
+    finally:
+        old.kill()
+        old.wait()
+
+
+def test_phase_b_with_no_snapshot_ends_a_running_head_start(tmp_path, monkeypatch):
+    import subprocess
+    import sys
+
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))
+    b, _ = _case(tmp_path, monkeypatch)
+    old = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
+    try:
+        assert hs.start(b, "ABC1", popen=lambda *a, **k: old)
+        os.remove(hs._p(b, "snap", "ABC1"))
+
+        class R:
+            returncode, stdout, stderr = 0, "full", ""
+
+        def run(cmd, **k):
+            _w(mac_plan.plan_path("ABC1"), {"CP": []})
+            return R()
+        ok, _ = hs.plan(b, "ABC1", runner=run, wait=0)
+        assert ok
+        old.wait(timeout=5)  # killed (TimeoutExpired otherwise)
+    finally:
+        old.kill()
+        old.wait()

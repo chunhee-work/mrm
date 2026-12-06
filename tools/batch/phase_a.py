@@ -197,13 +197,22 @@ def main():
 
     made_ids = ids(os.path.join(b, "ids.txt")) if os.path.exists(os.path.join(b, "ids.txt")) else {}
 
+    # playbook 12 rule 9 (website worker): when the top options are close, the adjusters' choices (model_choice_stats.json, next
+    # to this script) add up to 3 points, so `closest` may be the history pick (plan #178 §1)
+    stats = {}
+    if WORKER:
+        try:
+            stats = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "model_choice_stats.json"), encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            print(f"   model_choice_stats.json not read ({type(e).__name__}): the RC score alone decides")
+
     @step("1 model variant")
     def s1():
         meta = {}
         for p in plates:
             v = data[p]["case"]["veh"]; r = data[p]["report"]["veh"]
             res = pick(opts, {"make": v["make"], "rcModel": v.get("rcModel", ""), "cc": v.get("cc", ""), "transmission": v.get("transmission", ""),
-                              "body": v.get("body", ""), "jpjReg": r.get("jpjReg", ""), "year": v.get("year") or r.get("manYear", "")})
+                              "body": v.get("body", ""), "jpjReg": r.get("jpjReg", ""), "year": v.get("year") or r.get("manYear", "")}, stats)
             if TEST and v.get("modelValue"):
                 ok = "same as before" if res["pick"] == v["modelValue"] else f"DIFFERENT (before {v['modelValue']})"
                 print(f"   {p}: {res['status']} {res.get('text')}  -> {ok}")
@@ -212,13 +221,16 @@ def main():
                 # user/owner 2026-11-29 (playbook 12 rule 9): an UNSURE / CLOSEST model is never a stop; the closest option of the
                 # family is taken, said and flagged ⚠️ in the car-model report (modelStatus). Website worker: never over a model
                 # already chosen for this case (a put-back keeps the value the case was created with)
-                chosen = res["pick"] or (res.get("closest") if not (WORKER and v.get("modelValue")) else None)
+                # an UNSURE pick takes `closest` (it may be the history pick), not the RC-only winner (plan #178 §1)
+                best = res["pick"] if res["status"] == "OK" else (res.get("closest") or res["pick"])
+                chosen = best if (res["pick"] or not (WORKER and v.get("modelValue"))) else None
                 if WORKER and v.get("modelValue") and p in made_ids:   # the case exists with this model: the batch keeps it
                     chosen = None
                 if chosen:
                     v["modelValue"] = chosen
-                    if not res["pick"]:
-                        print(f"   {p}: closest match ({res.get('basis', 'RC')}) {res.get('closest_text') or ''}")
+                    if res["status"] != "OK":
+                        nxt = ", ".join(t for t, sc, val in (res.get("top") or []) if val != chosen and sc > -99)[:160]
+                        print(f"   {p}: closest match ({res.get('basis', 'RC')}) {res.get('closest_text') or ''}" + (f"; also close: {nxt}" if nxt else ""))
                 v["modelStatus"] = res["status"]
             # 2026-11-10 (user: "jev is fast and cheap, add it in"): Jev second vote, ~0.3 s. Test on 16 past cases: when Jev's
             # confidence >= 0.70 it was right 7/7; low-confidence answers were often wrong -> only a high-confidence DISAGREEMENT is flagged.
@@ -426,6 +438,25 @@ def main():
         if TEST and WORKER:
             print("   TEST: rates not saved"); return
         out = safe("disclabourpar.mjs", ",".join(ok), "session_base.txt", rf, timeout=1800)
+        # playbook 05: verify by reload PD 10 / SP 0 / L 30x4 (without the Part Discount every later Save fails). A plate whose
+        # read-back is not that is set once more; still wrong -> the worker stops it with the reason (review 2026-12-05)
+        good = lambda l: re.search(r"PD=10(\.0+)? SP=0(\.0+)? L=30(\.0+)?/30(\.0+)?/30(\.0+)?/30(\.0+)?\b", l)  # noqa: E731
+        # every plate of the step needs a good read-back line: one with no line at all (the script crashed before it) counts too
+        fine = lambda txt, p: any(l.strip().startswith(p + ":") and good(l) for l in txt.splitlines())  # noqa: E731
+        for l in out.splitlines():
+            if "WAIT TIMEOUT" in l: print("   " + l.strip())
+        bad = [p for p in ok if not fine(out, p)]
+        if bad:
+            print(f"   rates not as playbook 05 on reload for {', '.join(bad)}: set again")
+            again = safe("disclabourpar.mjs", ",".join(bad), "session_base.txt", rf, timeout=1800)
+            out = "\n".join(l for l in out.splitlines() if not any(l.strip().startswith(p + ":") for p in bad)) + "\n" + again
+            still = [p for p in bad if not fine(again, p)]
+            if still:
+                print("\n".join("   " + l.strip() for l in again.splitlines() if l.strip()))
+                if WORKER:
+                    print(f"   STOP: {', '.join(still)} rates not saved (Part Discount 10 / Special 0 / Labour 30 not read back after two tries)")
+                    sys.exit(1)
+                print(f"   ⚠️ {', '.join(still)} rates still not as playbook 05 after two tries: set them in Merimen")
         rep = json.load(open(rf))
         for l in out.splitlines():
             m = re.match(r"(\S+): .*Betterment=(.+)$", l.strip())

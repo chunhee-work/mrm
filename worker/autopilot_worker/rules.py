@@ -2,12 +2,14 @@
 copies").
 
 RULES_DIR = a read-only clone of the owner's rules repo (CLAUDE.md, playbook/, memory/, tools/) on the worker host, e.g.
-/opt/mrm-rules. Before every Phase A / Phase B job refresh() runs `git pull --ff-only` there and `bash tools/mrm-bot/sync.sh install`
+/opt/mrm-rules. Before a Phase A / Phase B job refresh() runs `git pull --ff-only` there and `bash tools/mrm-bot/sync.sh install`
+when mac_phase._HostLock allows it (no other case's script running, or no pull tried for PULL_DUE; the first job after a start
+always pulls; otherwise the job keeps the checked-out commit and says "not pulled")
 (the .mjs scripts run from ~/mrm-bot), and the commit the job ran on goes on the case timeline.
 RULES_DIR unset = this repo (the website repo's own copy of the scripts), as before: nothing changes until the host has the clone.
 A pull that fails (network) keeps the checkout as it is and says so on the timeline (and the owner is mailed after 3 in a row);
 a RULES_DIR that is not a git checkout, a checkout with local changes, or a sync.sh that fails or skips a script, stops the job. refresh() runs with the host's script-run lock held EXCLUSIVELY (mac_phase._HostLock: other cases'
-scripts hold it shared), so one job never mixes two commits."""
+scripts hold it shared), so a pulled job never mixes two commits (a "not pulled" job uses whatever ~/mrm-bot holds)."""
 
 from __future__ import annotations
 

@@ -1,7 +1,7 @@
 """apply ~/mrm-bot/s2/final_plan_<P>.json in Merimen: tick -> misc -> snapshot -> details -> manual -> estfill -> qty/cmt -> fillempty"""
 import json,subprocess,sys,os
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'batch'))
-from mrm import safe, wait_login, close_tabs_if_alone
+from mrm import safe, wait_login, close_tabs_if_alone, old_select_parts_copies, OLD_COPIES_FIX
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import side_guard
 import manual_prices
@@ -29,6 +29,13 @@ def _merge_ext():
             except OSError: pass
             raise
 _merge_ext()
+def nostop(p,line):
+    """review rounds 4-17: a Select Parts save not confirmed. The plate gets nothing more (no estimate steps, no finish.py). The worker
+    shows its own sentence; on the owner's own runs the fix is printed with it."""
+    print(p,line,flush=True); NO_NEXT.add(p)
+    if os.environ.get('MRM_WORKER')!='1':
+        print(f"  {p} -> fix: run apply_plan.py again for {p} (nothing after Select Parts was written, finish.py was skipped); if it stops "
+              f"again, tick Select Parts and press Save, each Apply & Submit and Next by hand, then fill the estimate by hand (playbook 07, 08), then run finish.py for {p}",flush=True)
 def run(*a,log=None):
     o=safe(*a)   # waits for the user's relogin and retries if Merimen logged out
     if log: open(log,'w').write(o)
@@ -58,6 +65,7 @@ def _rows(c,e):
         try: return json.loads(o[o.index('['):])
         except ValueError: __import__('time').sleep(3)
     print('rows.mjs gave no rows for',c,flush=True); return []
+NO_NEXT=set()   # plates whose Next ("Save & Edit Estimates") did not go through: finish.py must not write on them either
 def one(p):
     c,e=ids[p]
     P=json.load(open(f'{H}/s2/final_plan_{p}.json'))
@@ -83,8 +91,27 @@ def one(p):
     for l in side_guard.sensor_pairs(P,C): print(p,'sensor',l,'qty 2 +',P['cmt'][l],flush=True)
     json.dump({'CP':P['CP'],'N':P['N'],'R':P['R'],'CM':P.get('CM',[])},open(f'{H}/s2/apply_{p}.json','w'))   # parts + labour + misc in ONE save
     o=run('tickall.mjs',c,e,'session_base.txt',f'{H}/s2/apply_{p}.json',log=f'{H}/s2/apply_{p}.log'); print(p,'tick',[l for l in o.splitlines() if 'ticked' in l][:1])
-    open(f'{H}/state/sel_{p}_mine.json','w').write(run('selstate.mjs',c,e,'session_base.txt'))
-    run('gonext.mjs',c,e,'session_base.txt')
+    # review rounds 9-10: tickall's Save / Thatcham Apply & Submit not confirmed (its STOP line, or no "at" line: node crashed) is a
+    # STOP like gonext's: gonext (another save) does not run and nothing more is written; selstate reads the ticks back below
+    ts=[l.strip() for l in o.splitlines() if l.strip().startswith('STOP')]
+    if not ts and not any(l.startswith('at ') for l in o.splitlines()): ts=['STOP: tickall.mjs gave no result (Save not confirmed)']
+    if ts: nostop(p,ts[0]); return
+    so=run('selstate.mjs',c,e,'session_base.txt'); open(f'{H}/state/sel_{p}_mine.json','w').write(so)
+    # review round 11: read-back of tickall's Save on a fresh page. Plan boxes were on the page (tickall counted them) but none is
+    # ticked now -> that Save did not land (a late or missed Thatcham dialog): STOP before gonext saves an unticked page
+    try:
+        tk=[int(x) for x in re.search(r"ticked (\d+)\|(\d+)\|(\d+)\|(\d+)",o).groups()]
+        sel=json.loads([l for l in so.splitlines() if l.startswith('{')][-1])
+        lost=[k for k,n in zip(('CP','CL','CLR','CM'),tk) if n>0 and not sel.get(k)]
+        if not sel.get('btns'): lost=None   # no Next / Save on the page: Select Parts did not load (logout, slow page), round 16
+    except Exception: lost=None   # selstate gave nothing readable: not confirmed
+    if lost is None: nostop(p,"STOP: selstate.mjs gave no result or Select Parts did not load (the ticks after Save could not be read back)"); return
+    if lost: nostop(p,f"STOP: Select Parts Save did not keep the ticks ({', '.join(lost)} empty after Save)"); return
+    g=run('gonext.mjs',c,e,'session_base.txt',log=f'{H}/s2/gonext_{p}.log')
+    # review 2026-12-05: Next ("Save & Edit Estimates") did not happen -> nothing after it may write on the details page
+    gs=[l.strip() for l in g.splitlines() if l.strip().startswith('STOP')]
+    if not gs and not any(l.startswith('at ') for l in g.splitlines()): gs=['STOP: gonext.mjs gave no result (Next not confirmed)']
+    if gs: nostop(p,gs[0]); return
     if P.get('manual') and manual_prices.on():
         # plan #246 A: every manual price is set by code (playbook 08 order), never the agent's; the catalogue rows Merimen priced are
         # on the details page now (copy rows take their twin's price). Stops are printed as "PRICE STOP <plate> ..." and the case goes on.
@@ -126,10 +153,18 @@ def one(p):
 
 # several cases at once (one tab each). PAR=5 by default; lower it if Merimen gets unstable.
 from concurrent.futures import ThreadPoolExecutor
+# review round 22: the node scripts run from ~/mrm-bot, this file from the repo. An old copy there has no STOP / "at" contract
+# (every save would read as not confirmed, or an old double press pass unchecked): stop before anything is ticked
+# (on the worker mac_run checks this first and shows its own check stop; this line serves the owner's own runs)
+_old=old_select_parts_copies()
+if _old:
+    print(f"OLD COPIES: ~/mrm-bot has old copies of {', '.join(_old)}: {OLD_COPIES_FIX}, then run apply_plan.py again",flush=True)
+    sys.exit(3)
 wait_login()
 with ThreadPoolExecutor(int(os.environ.get('PAR', '5'))) as ex:
     list(ex.map(one, sys.argv[1:]))
 close_tabs_if_alone()
 # auto-fix + checks + sheet rows (tools/step2/finish.py); FINISH=0 to skip
-if os.environ.get('FINISH','1')=='1':
-    subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)),'finish.py')]+sys.argv[1:],env={**os.environ,'FINISH_FROM_APPLY':'1'})
+fin=[p for p in sys.argv[1:] if p not in NO_NEXT]
+if os.environ.get('FINISH','1')=='1' and fin:
+    subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)),'finish.py')]+fin,env={**os.environ,'FINISH_FROM_APPLY':'1'})

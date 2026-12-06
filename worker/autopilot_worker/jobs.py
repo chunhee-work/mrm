@@ -70,6 +70,9 @@ WHERE j.state = 'queued'
   AND NOT (%(no_create)s AND j.step = 'phase_a' AND c.merimen_caseid IS NULL)
   AND (
     j.step NOT IN ('phase_a', 'checks', 'phase_b')
+    -- on the Mac-script path the checks job touches no Merimen and no Chrome: never held back by an org hold or the Chrome owner
+    -- (a finished case's files leave the host at once, owner 2026-12-05, egm-mac r21)
+    OR (%(mac)s AND j.step = 'checks')
     OR (
       -- an org whose Merimen work this process holds back (a logout found in a job, a re-login on its way): no new Merimen step
       NOT (c.org_id = ANY(string_to_array(%(skip_orgs)s, ',')))
@@ -102,7 +105,7 @@ WHERE j.state = 'queued'
     )
   )
   -- the org's limit is for its Merimen and read work: the photo model runs on its own worker and neither counts nor waits
-  AND (j.step = 'photo_model' OR (
+  AND (j.step = 'photo_model' OR (%(mac)s AND j.step = 'checks') OR (
     SELECT count(*)::int FROM jobs j2
     JOIN cases c2 ON c2.id = j2.case_id
     WHERE c2.org_id = c.org_id AND j2.state = 'running' AND j2.step <> 'photo_model'
@@ -139,22 +142,23 @@ WHERE j.state = 'queued'
       AND EXISTS (SELECT 1 FROM ext_consents k WHERE k.org_id = c.org_id)
     )
     OR (
-      %(merimen)s
-      AND j.step = 'checks'
-      AND c.status IN ('checking', 'waiting_user')
-      AND (%(mac)s OR (EXISTS (
+      -- on the Mac-script path the checks job only deletes the case's files and marks it done: no Merimen, no login, no gate, so
+      -- a finished case's customer files leave the host at once whatever the org's settings (owner 2026-12-05, egm-mac r20)
+      j.step = 'checks'
+      -- Mac path: only a case at 'checking' (a checks job parked by the old path under waiting_user is not marked done unchecked)
+      AND ((%(mac)s AND c.status = 'checking') OR (NOT %(mac)s AND c.status IN ('checking', 'waiting_user') AND %(merimen)s AND EXISTS (
         SELECT 1 FROM merimen_credentials mc
         WHERE mc.org_id = c.org_id AND mc.verify_state = 'ok' AND NOT mc.blocked
       )
       AND EXISTS (
         SELECT 1 FROM worker_sessions s
         WHERE s.org_id = c.org_id AND s.status = 'connected'
-      )))
+      )
       AND EXISTS (
         SELECT 1 FROM ext_org_settings g
         WHERE g.org_id = c.org_id AND g.enabled AND btrim(coalesce(g.consent_reference, '')) <> ''
       )
-      AND EXISTS (SELECT 1 FROM ext_consents k WHERE k.org_id = c.org_id)
+      AND EXISTS (SELECT 1 FROM ext_consents k WHERE k.org_id = c.org_id)))
     )
     OR (
       %(merimen)s

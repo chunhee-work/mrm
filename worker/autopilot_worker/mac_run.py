@@ -35,7 +35,7 @@ START_GAP = 0.5  # owner 2026-11-30: 6 scripts started in the same instant logge
 def _gap(*, clock=time.time, sleep=time.sleep, gap: float = START_GAP) -> None:
     """Wait until START_GAP has passed since the last batch-script start on this host (every worker process and slot shares one
     lock file), then mark this start. This spaces the worker's own starts of phase_a.py / phase_b.py / apply_plan.py / finish.py
-only: the .mjs starts inside a batch are spaced by tools/batch/mrm.py itself (the rules repo's _stagger)."""
+only: the .mjs starts inside a batch are NOT spaced (tools/batch/mrm.py has no stagger), across cases or against the owner's runs."""
     import fcntl
     import tempfile
 
@@ -166,11 +166,20 @@ def _env(*, batch: str, account: str, test: bool, done: bool, plate: str, manage
 _STEP = re.compile(r"^== (\d+) ")
 
 
+_VENDOR = re.compile(r"\bClaude(?: Code)?(?: CLI)?\b|\bAnthropic\b", re.I)
+
+
+def no_vendor(text: str) -> str:
+    """A planner note as the case page shows it: the agent's own error lines can name Claude or Anthropic, which users never see
+    (owner 2026-12-01). The worker's log keeps the full text."""
+    t = re.sub(r"\s*\(claude\)", "", text or "", flags=re.I)
+    return re.sub(r"\s{2,}", " ", _VENDOR.sub("planner", t)).replace("planner planner", "planner")
+
+
 def _past_create(line: str) -> bool:
     """phase_a.py started a step after "4 ids" (its step headers are "== <n> <name>"): this case's create in Merimen is over (made,
-    or stopped), so another new case may be created beside the rest of this Phase A (plan #150 G2: one create at a time, the
-    report, documents and photos of the case side by side with the next create). Only a Phase A job of a case with no Merimen
-    case holds the create (store: job["create"]), so a header in any other run changes nothing."""
+    or stopped). Used only when creates are one at a time (the worker's own create step, __main__._creates_one_at_a_time); on
+    this Mac-script path creates run side by side (owner 2026-12-05), so the mark changes nothing there (egm-mac r9)."""
     m = _STEP.match(line)
     return bool(m) and int(m.group(1)) >= 5
 
@@ -624,12 +633,23 @@ def applied_mark(batch: str, plate: str) -> str:
     return os.path.join(batch, f"plan_applied_{plate}.txt")
 
 
+def old_select_parts_copies(home: str | None = None) -> list:
+    """The Select Parts scripts in ~/mrm-bot that predate the wait-polling STOP / "at" contract (review round 22). A file that is
+    absent is not judged here (apply_plan.py fails on its own then)."""
+    h = home or os.path.expanduser("~/mrm-bot")
+    marks = {"waitready.mjs": "PRESS_AS", "tickall.mjs": "PRESS_AS", "gonext.mjs": "PRESS_AS"}
+    return [f for f, m in marks.items() if os.path.exists(os.path.join(h, f)) and m not in _read(os.path.join(h, f))]
+
+
 def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: int | None = None, test: bool = False, manager: str = "", adjuster: str = "",
             timeout: int = 7200, runner=_run, guard=lambda: True) -> MacRun:
     """phase_b.py, then the planner (REVISE on the changed names, or the full plan when Phase A wrote none), then apply_plan.py.
     `planner(batch, plate, phase_b_output) -> (ok, note)` writes ~/mrm-bot/s2/final_plan_<PLATE>.json."""
     env = _env(batch=batch, account=account, test=test, done=True, plate=plate, manager=manager, adjuster=adjuster, port=port)
     env["NAMES_DIR"] = os.path.join(batch, "db", "names")
+    # never DONE_PRESSED_AT (egm-mac r18): "Try again" re-queues Phase B without a new 完成 time, so with it a person who checked a
+    # PRICE STOP's price and pressed Try again would get the same stop back each time; unset = a later Phase B confirms the page price
+    env.pop("DONE_PRESSED_AT", None)
     if test:  # TEST never changes the real photo plan: a copy in the batch folder (phase_b.py and naming.py read PHOTOPLAN)
         env["PHOTOPLAN"] = test_photoplan(batch)
     # `guard()` is False once the user took 完成 back or changed a name (the website cancels only a job still queued and counts on
@@ -684,6 +704,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         # apply_plan.py ticks, the marks decide what runs) are kept as they were and checked after it (egm r11)
         kept = {f: _bytes(f) for f in _control_files(batch, plate, mark, done=os.path.join(batch, f"plan_done_{plate}.txt"))}
         ok, note = planner(batch, plate, out, test=test)
+        note = no_vendor(note)  # these lines go on the case page: never "Claude" there (owner 2026-12-01)
         run.lines.append(f"Step 2 plan: {note}"[:400])
         changed = [os.path.basename(f) for f, b in kept.items() if _bytes(f) != b]
         if changed:
@@ -716,6 +737,13 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
             return run
         code, out = runner([sys.executable, _script("step2", "finish.py"), plate], env, timeout)
     else:
+        if (old := old_select_parts_copies()):
+            # review round 22: apply_plan.py runs from the rules checkout but its node scripts from ~/mrm-bot; an old copy there has no
+            # STOP / "at" contract, so every save would read as "not confirmed" (or an old one pass unchecked): nothing is ticked
+            run.stops.append(f"{plate}: the Merimen scripts in ~/mrm-bot are old copies ({', '.join(old)}): the rules refresh "
+                             "installs them on a pull, so check that RULES_DIR is set and sync.sh on the Mac mini, then press 取消完成 and 完成 again "
+                             "(nothing was ticked)")
+            return run
         if names:  # before the run: a run cut off half way has ticked some parts too
             with open(applied_mark(batch, plate), "w", encoding="utf-8") as f:
                 f.write(names)
@@ -754,9 +782,34 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     elif unloaded and names and code == 0 and not cut:  # a crash or a logout does not use up the one retry
         with open(unl_mark, "w", encoding="utf-8") as f:
             f.write(names)
+    # any Select Parts STOP of apply_plan.py (tickall, the selstate read-back, gonext: a save not confirmed, a crash): apply_plan.py wrote nothing after it on this
+    # plate and finish.py did not run on it, so the next 完成 applies the plan again (no done mark). Every "<PLATE> STOP:" line of
+    # apply_plan.py is one of these except "CP not in catalogue" (review rounds 6-10, 2026-12-05)
+    no_next = done_branch is False and bool(re.search(rf"^\s*{re.escape(plate)} STOP: (?!CP not in catalogue)", out or "", re.M))
     if done_branch is False and code != 0 and not cut:
         say(f"apply_plan.py ended with code {code}: check the estimate; the next 完成 ticks the plan again (a part you unticked comes back)")
-    if done_branch is False and code == 0 and not cut and not clean and unloaded:
+    nn_mark = os.path.join(batch, f"plan_notconfirmed_{plate}.txt")
+    stop_m = re.search(rf"^\s*{re.escape(plate)} (STOP: .*)$", out or "", re.M)
+    stop_line = stop_m.group(1)[:160] if stop_m else ""
+    if not no_next and done_branch is False and os.path.exists(nn_mark):
+        os.remove(nn_mark)   # "a second time" means the next run of these names, nothing in between (review round 12)
+    if no_next and code == 0 and not cut and names and _read(nn_mark) == names:
+        # review round 11: the same names were not confirmed twice -> a cause that repeats; never a loop of re-applies. Nothing on
+        # the estimate was written after Select Parts, and the done mark means only the final checks run next: say all of it
+        # the fix comes first and the cause last, so the 400-character cap of say() can only cut the cause (review round 14)
+        say("A save on Select Parts was not confirmed twice in a row: in Merimen tick the parts, labour N/R and misc, press "
+            "Save, each Thatcham Apply & Submit and Next on Select Parts, then on the estimate add the manual rows, conditions, misc, paint, qty and comments by hand, "
+            "then press Try again (only the final checks run then). Cause: " + stop_line)
+        with open(done_mark, "w", encoding="utf-8") as f:
+            f.write(names)
+        os.remove(nn_mark)   # review round 21: a later forced re-apply (done mark deleted) starts again at "first time"
+    elif no_next and code == 0 and not cut:
+        if names:
+            with open(nn_mark, "w", encoding="utf-8") as f:
+                f.write(names)
+        say("A save on Select Parts was not confirmed, so the estimate was not filled: press Try again without changing "
+            "anything. Cause: " + stop_line)
+    elif done_branch is False and code == 0 and not cut and not clean and unloaded:
         # the Select Parts page never loaded: nothing was ticked that a person could have removed, so the next 完成 applies again
         say("the Select Parts page did not load, the parts were not ticked (manual rows and details were saved): press 完成 again "
             "without changing anything")
@@ -770,7 +823,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
                 f.write(names)
     if done_branch is False and os.environ.get("FINISH", "1") != "1":
         applied.stops.append(f"{plate}: FINISH=0: the final auto-fix and checks did not run, check the estimate by hand")
-    if names and code == 0 and not cut and clean and done_branch is False:
+    if names and code == 0 and not cut and clean and done_branch is False and not no_next:
         # ran to its end and every apply step landed (a crash, a timeout, a logout or a step that came back empty applies again)
         with open(done_mark, "w", encoding="utf-8") as f:
             f.write(names)

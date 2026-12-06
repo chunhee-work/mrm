@@ -246,7 +246,7 @@ export async function setDone(c: CaseRow, done: unknown): Promise<Result> {
     // done yet, so it took nothing back, and the write could not see the change. Such a 完成 is taken back here and tried again.
     const now = rowsOf<{ fp: string }>(await db.execute(sql`SELECT ${stateFp(c.id)} AS fp`))[0]?.fp ?? "";
     if (now !== seen) { await clearDone(c.id); continue; }
-    // The learning rows are extra: the worker writes the same rows when Phase B runs, so a failure here must not undo a 完成 that went through.
+    // The learning rows are extra: a failure here must not undo a 完成 that went through (on the Mac-script path this is their only writer).
     await recordLearning(c.id, c.orgId).catch((e) => console.error(logLine("photos.learning", { caseId: c.id }, e)));
     return ok({ done: true, status: after.status });
   }
@@ -266,7 +266,7 @@ const stateFp = (caseId: string) => sql`md5(
 /**
  * The photo model's learning data: every photo's final name at Done (the label for the next training build), flagged `changed` when the
  * adjuster's name differs from the model's. One row per photo; Done again after a rename updates the label and puts the row back in the
- * queue (exported_at null). Own database only. The worker writes the same rows with the same statement when Phase B runs.
+ * queue (exported_at null). Own database only. The worker's own Phase B (not the Mac-script path) writes the same rows with the same statement.
  */
 export async function recordLearning(caseId: string, orgId: string): Promise<void> {
   await db.execute(sql`

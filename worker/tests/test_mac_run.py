@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import time
 
 import pytest
@@ -742,11 +743,11 @@ def test_rules_that_cannot_be_refreshed_stop_phase_a_and_phase_b_for_a_person(tm
 
 def test_an_odometer_cost_shows_on_any_outcome_of_the_phase(tmp_path, monkeypatch):
     """egm r6: a stop before the scripts (no account here) still shows the odometer read's cost, and it is not kept for later."""
-    mac_phase._odo_cost["c1"] = "Odometer photo read by Claude (agent cost US$0.05)"
+    mac_phase._odo_cost["c1"] = "Odometer photo read a second time (agent cost US$0.05)"
     drv = FakeDriver()
     drv.cdp_port_for = lambda org: None
     o = mac_phase.phase_a(_case(), writes=True, driver=drv, base=str(tmp_path), runner=lambda *a, **k: 1 / 0)
-    assert o.script_lines[0].startswith("Odometer photo read by Claude") and "c1" not in mac_phase._odo_cost
+    assert o.script_lines[0].startswith("Odometer photo read a second time") and "c1" not in mac_phase._odo_cost
 
 
 def test_a_crashed_worker_s_scripts_are_ended_by_the_next_worker_but_a_live_head_start_s_are_not(tmp_path, monkeypatch):
@@ -856,3 +857,147 @@ def test_the_workers_own_chrome_port_reaches_the_scripts(tmp_path, monkeypatch):
     mac_run.phase_a(b, "BNN6055", account="NVISSAC", runner=runner)
     assert seen["env"][0]["MRM_CDP"] == "http://127.0.0.1:9322"
     assert "MRM_CDP" not in seen["env"][1]
+
+
+def test_a_next_that_did_not_go_through_is_said_and_applied_again(tmp_path):
+    (tmp_path / "n").mkdir()
+    b = _batch(tmp_path / "n")
+    os.makedirs(os.path.join(b, "report"), exist_ok=True)
+    open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+    out = ("BNN6055 tick ['ticked 3|1|1|0']\n"
+           "BNN6055 STOP: Next did not reach the estimate page (Save & Edit Estimates did not go through)\n")
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                          runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    assert not run.ok and "Save & Edit Estimates" in run.stops[0] and "press Try again without changing" in run.stops[0]
+    assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+    seen = []
+
+    def again(c, e, t):
+        seen.append(os.path.basename(c[1]))
+        return 0, B_OK
+
+    mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=again)
+    assert "apply_plan.py" in seen  # the next 完成 applies the plan again, not only the final checks
+    # a gonext that crashed (no "at" line) is said the same way
+    out2 = "BNN6055 tick ['ticked 3|1|1|0']\nBNN6055 STOP: gonext.mjs gave no result (Next not confirmed)\n"
+    (tmp_path / "m").mkdir()
+    b2 = _batch(tmp_path / "m")
+    os.makedirs(os.path.join(b2, "report"), exist_ok=True)
+    open(os.path.join(b2, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+    run = mac_run.phase_b(b2, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                          runner=lambda c, e, t: (0, out2) if "apply_plan" in " ".join(c) else (0, B_OK))
+    assert "gonext.mjs gave no result" in run.stops[0] and "press Try again without changing" in run.stops[0]
+
+
+def test_every_gonext_stop_is_said_as_not_confirmed(tmp_path):
+    """Round 7: each STOP text gonext.mjs (or apply_plan.py for it) can print gives the 'press 完成 again' stop, no done mark."""
+    root = os.path.join(os.path.dirname(__file__), "..", "..")
+    js = open(os.path.join(root, "tools", "mrm-bot", "gonext.mjs"), encoding="utf-8").read()
+    js += open(os.path.join(root, "tools", "mrm-bot", "tickall.mjs"), encoding="utf-8").read()
+    texts = [m[1].split("${")[0].strip() for m in re.findall(r"stop\(\s*([`'])(.*?)\1", js)]
+    assert "tickall.mjs failed:" in texts
+    assert "gonext.mjs failed:" in texts
+    py = open(os.path.join(root, "tools", "step2", "apply_plan.py"), encoding="utf-8").read()
+    texts += [t[1].split("{")[0].strip() for t in re.findall(r"""(['"])STOP: (.+?)\1""", py) if not t[1].startswith("CP not")]
+    texts = [t for t in texts if t]
+    assert any(t.startswith("Select Parts Save did not keep the ticks") for t in texts)  # round 11 read-back, round 12
+    assert any(t.startswith("Apply & Submit after Save") for t in texts)  # tickall's time-out, round 9
+    assert len(texts) >= 8 and any(t.startswith("Apply & Submit did not finish") for t in texts)
+    for n, t in enumerate(texts):
+        (tmp_path / str(n)).mkdir()
+        b = _batch(tmp_path / str(n))
+        os.makedirs(os.path.join(b, "report"), exist_ok=True)
+        open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+        out = f"BNN6055 tick ['ticked 3|1|1|0']\nBNN6055 STOP: {t}\n"
+        run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                              runner=lambda c, e, tm: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+        assert "press Try again without changing" in run.stops[0], t
+        assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt")), t
+
+
+def test_not_confirmed_twice_for_the_same_names_goes_to_hand(tmp_path):
+    """Round 11: a cause that repeats is never a loop of re-applies: the second 'not confirmed' asks for a hand fix."""
+    b = _batch(tmp_path)
+    os.makedirs(os.path.join(b, "report"), exist_ok=True)
+    open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+    out = ("BNN6055 tick ['ticked 3|1|1|0']\n"
+           "BNN6055 STOP: Apply & Submit did not finish in 30 s (Thatcham parts may not be saved)\n")
+    go = lambda: mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),  # noqa: E731
+                                 runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    first = go()
+    assert "press Try again without changing" in first.stops[0]
+    assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+    second = go()
+    assert "not confirmed twice" in second.stops[0] and "by hand" in second.stops[0] and "manual rows" in second.stops[0]
+    assert "Apply & Submit did not finish" in second.stops[0]
+    assert os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+
+
+
+def test_a_long_cause_never_cuts_the_fix(tmp_path):
+    """Round 14: say() keeps 400 characters; the fix text comes before the quoted cause, so a long error cuts only the cause."""
+    b = _batch(tmp_path)
+    os.makedirs(os.path.join(b, "report"), exist_ok=True)
+    open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+    out = "BNN6055 tick ['ticked 3|1|1|0']\nBNN6055 STOP: gonext.mjs failed: " + "x" * 120 + "\n"
+    go = lambda: mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),  # noqa: E731
+                                 runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    assert "press Try again without changing anything. Cause: STOP: gonext.mjs failed" in go().stops[0]
+    second = go().stops[0]
+    assert "then press Try again (only the final checks run then). Cause: STOP: gonext.mjs" in second
+
+
+def test_a_run_in_between_clears_the_not_confirmed_mark(tmp_path):
+    """Round 16: the mark only counts the next run; a crash in between removes it, so the next STOP is a first one again."""
+    b = _batch(tmp_path)
+    os.makedirs(os.path.join(b, "report"), exist_ok=True)
+    open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+    stop = "BNN6055 tick ['ticked 3|1|1|0']\nBNN6055 STOP: Next did not reach the estimate page in 30 s\n"
+    res = {"out": stop, "code": 0}
+    go = lambda: mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),  # noqa: E731
+                                 runner=lambda c, e, t: (res["code"], res["out"]) if "apply_plan" in " ".join(c) else (0, B_OK))
+    go()
+    mark = os.path.join(b, "plan_notconfirmed_BNN6055.txt")
+    assert os.path.exists(mark)
+    res.update(out="BNN6055 tick ['ticked 3|1|1|0']\nTraceback: boom\n", code=1)
+    go()
+    assert not os.path.exists(mark)
+    res.update(out=stop, code=0)
+    assert "press Try again without changing anything" in go().stops[0]
+
+
+def test_not_confirmed_twice_removes_the_mark(tmp_path):
+    """Round 21: the hand stop removes plan_notconfirmed_<P>.txt, so a later forced re-apply starts at the first sentence."""
+    b = _batch(tmp_path)
+    os.makedirs(os.path.join(b, "report"), exist_ok=True)
+    open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+    out = ("BNN6055 tick ['ticked 3|1|1|0']\n"
+           "BNN6055 STOP: Apply & Submit did not finish in 30 s (Thatcham parts may not be saved)\n")
+    go = lambda: mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),  # noqa: E731
+                                 runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    go()
+    assert os.path.exists(os.path.join(b, "plan_notconfirmed_BNN6055.txt"))
+    assert "not confirmed twice" in go().stops[0]
+    assert not os.path.exists(os.path.join(b, "plan_notconfirmed_BNN6055.txt"))
+
+
+def test_old_select_parts_copies(tmp_path):
+    """Round 22: the node scripts come from ~/mrm-bot; old copies (no PRESS_AS) are named, an absent folder is not judged."""
+    h = str(tmp_path / "mrm-bot")
+    assert mac_run.old_select_parts_copies(h) == []
+    os.makedirs(h)
+    for f in ("waitready.mjs", "tickall.mjs", "gonext.mjs"):
+        open(os.path.join(h, f), "w").write("export const PRESS_AS = 1" if f != "gonext.mjs" else "old")
+    assert mac_run.old_select_parts_copies(h) == ["gonext.mjs"]
+
+
+def test_old_copies_stop_before_anything_is_ticked(tmp_path, monkeypatch):
+    b = _batch(tmp_path)
+    os.makedirs(os.path.join(b, "report"), exist_ok=True)
+    open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+    monkeypatch.setattr(mac_run, "old_select_parts_copies", lambda home=None: ["tickall.mjs"])
+    ran = []
+    r = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                        runner=lambda c, e, t: (ran.append(" ".join(c)), (0, B_OK))[1])
+    assert not any("apply_plan" in c for c in ran)
+    assert any("old copies (tickall.mjs)" in s and "RULES_DIR is set" in s for s in r.stops)
