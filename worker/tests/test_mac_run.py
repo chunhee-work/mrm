@@ -1008,3 +1008,13 @@ def test_old_copies_stop_before_anything_is_ticked(tmp_path, monkeypatch):
                         runner=lambda c, e, t: (ran.append(" ".join(c)), (0, B_OK))[1])
     assert not any("apply_plan" in c for c in ran)
     assert any("old copies (tickall.mjs)" in s and "RULES_DIR is set" in s for s in r.stops)
+
+
+def test_an_applyall_run_counts_as_landed_when_its_manual_rows_are_on_the_page():
+    # APPLYALL=1 prints no tick / est / fillempty lines; "applyall done" comes only after its own clean read-back
+    plan = {"CP": ["10@1"], "manual": [["10", "Bumper Clips", "1.00", "15", ""]]}
+    out = "BNN6055 applyall all ticked 1|0|0|0\nBNN6055 applyall done in 21 s\n"
+    assert mac_run._apply_clean("BNN6055", out, plan, [["Bumper Clips", "15", "1.00", "A"]])
+    assert not mac_run._apply_clean("BNN6055", out, plan, [["Bumper Front Cover", "1", "100.00", "A"]])
+    # applyall not clean -> the old chain ran: its own lines decide, as before
+    assert not mac_run._apply_clean("BNN6055", "BNN6055 applyall not clean -> the old chain: ['x']\n", plan, [])

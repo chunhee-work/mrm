@@ -151,22 +151,8 @@ par(one, plates)
 # page at all in checkall (REUSE)
 chk = subprocess.run([sys.executable, os.path.join(REPO, "tools/batch/checkall.py"), B] + plates, capture_output=True, text=True, cwd=REPO,
                      env={**os.environ, "ROWS_STATE": "1", "REUSE": ",".join(p for p in plates if fresh(p) and p not in DIRTY)}).stdout
-if os.environ.get("MRM_WORKER") == "1":
-    # 2026-11-30 website worker (NCH5773): a Door part with no photo of that door is a Thatcham auto-add (playbook 07, 10:
-    # "delete it on the parts page"). On the Mac Claude deletes it by hand; the worker has no one to do that, so delete it here
-    # with the same delrow.mjs and check again.
-    gone = False
-    for p in plates:
-        doors = re.findall(rf"^{re.escape(p)}:.*", chk, re.M)
-        doors = sorted(set(re.findall(r"(?:DOOR|WINDSCREEN)\? (Door (?:Front|Rear) (?:LH|RH)|Windscreen Front|Front Windscreen|Windscreen) has no photo",
-                                      doors[0] if doors else "")))
-        if doors:
-            c, e = I[p]
-            o = safe("delrow.mjs", c, e, "session_base.txt", "|".join(doors))
-            print(f"{p}: door with no photo deleted (Thatcham) {doors}: " + (o.strip().splitlines() or [""])[-1][:160], flush=True)
-            gone = True; DIRTY.add(p)
-    if gone:
-        chk = subprocess.run([sys.executable, os.path.join(REPO, "tools/batch/checkall.py"), B] + plates, capture_output=True, text=True, cwd=REPO).stdout
+# 2026-12-06: the worker-only second delete of DOOR? / WINDSCREEN? rows after checkall is gone: one() deletes the same Thatcham adds
+# (side_guard.thatcham_extra) on every run and a delete still on the page is a "NOT DELETED, delete by hand" stop; checkall only reports.
 print(chk)
 if os.environ.get("NAMES_DIR"):
     print(subprocess.run([sys.executable, os.path.join(REPO, "tools/naming-desk/sync_check.py"), os.environ["NAMES_DIR"]] + plates,

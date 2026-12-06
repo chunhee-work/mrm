@@ -6,7 +6,7 @@ import json
 def readback_lines(p, st):
     """-> (lines to print, parts still not ticked). A labour line Merimen takes off again cannot be done better by ticking again
     (N Front Pillar Outer RH while N Bodyside Section Front RH is ticked; N and R on the same label): it is reported, never a stop.
-    "kept the N/R already ticked" = the other column of that label is ticked. A part (CP) that does not stick is a stop."""
+    "kept the N/R already ticked" = the other column of that label is ticked. A part (CP) or misc (CM) box that does not stick is a stop."""
     other = {"N": "CLR", "R": "CL"}
     sel = st.get("sel") or {}
     miss = st.get("miss") or []
@@ -16,8 +16,8 @@ def readback_lines(p, st):
         if k in other and label in (sel.get(other[k]) or []):
             kept.append(m)
     rest = [m for m in miss if m not in kept]
-    lab = [m for m in rest if not m.startswith("CP ")]
-    cp = [m for m in rest if m.startswith("CP ")]
+    lab = [m for m in rest if not m.startswith(("CP ", "CM "))]
+    cp = [m for m in rest if m.startswith(("CP ", "CM "))]   # a misc box (CM) left off is a missing estimate line too: a stop
     out = []
     if kept:
         out.append(f"{p} kept the N/R already ticked: {json.dumps(kept)}")

@@ -35,7 +35,8 @@ START_GAP = 0.5  # owner 2026-11-30: 6 scripts started in the same instant logge
 def _gap(*, clock=time.time, sleep=time.sleep, gap: float = START_GAP) -> None:
     """Wait until START_GAP has passed since the last batch-script start on this host (every worker process and slot shares one
     lock file), then mark this start. This spaces the worker's own starts of phase_a.py / phase_b.py / apply_plan.py / finish.py
-only: the .mjs starts inside a batch are NOT spaced (tools/batch/mrm.py has no stagger), across cases or against the owner's runs."""
+only. The .mjs starts inside a batch are spaced by tools/batch/mrm.py `_stagger` (~/mrm-bot/state/last_start, the same 0.5 s
+    across every case and the owner's runs); this gap only keeps the Python starts apart."""
     import fcntl
     import tempfile
 
@@ -587,10 +588,16 @@ def _apply_clean(plate: str, out: str, plan: dict | None = None, rows: list | No
     - estfill: `PDC filled=k empty=0`, with k > 0 unless the plan has no part at all."""
     plan = plan or {}
     lines = [ln.strip() for ln in (out or "").splitlines()]
+    manual = [_norm_row(m[1]) for m in plan.get("manual") or [] if isinstance(m, (list, tuple)) and len(m) > 1]
+    if any(ln.startswith(f"{plate} applyall done") for ln in lines):
+        # APPLYALL=1 (2026-12-06): applyall.mjs printed "done" only after its own read-back found every planned part and misc box
+        # ticked, every manual row saved, no empty condition and the qty / comments saved; it prints no tick / est / fillempty lines.
+        # The manual rows are still checked here against the rows read after the run.
+        on = {_norm_row(r[0]) for r in rows or [] if isinstance(r, (list, tuple)) and r}
+        return not manual or (bool(rows) and all(d in on for d in manual))
     tick = [m for ln in lines if ln.startswith(f"{plate} tick ") for m in [re.search(r"ticked (\d+)\|(\d+)\|(\d+)\|(\d+)", ln)]]
     if not tick or not all(tick) or any(int(m.group(1)) != len(set(plan.get("CP") or [])) for m in tick):
         return False
-    manual = [_norm_row(m[1]) for m in plan.get("manual") or [] if isinstance(m, (list, tuple)) and len(m) > 1]
     if manual:
         on = {_norm_row(r[0]) for r in rows or [] if isinstance(r, (list, tuple)) and r}
         if not rows or any(d not in on for d in manual):

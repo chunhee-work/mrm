@@ -55,3 +55,9 @@ def test_selcheck_reads_values_and_labels(browser):  # noqa: F811
     assert r["miss"] == ["CP 10@2", "N Front Pillar Outer RH", "R Bodyside Section Front RH"]
     assert r["gone"] == ["CP 10@9"] and r["n"] == 2 and r["sel"]["CL"] == ["Bodyside Section Front RH"]
     p.close()
+
+
+def test_a_misc_box_left_off_is_a_stop_not_labour():
+    lines, stop = tc.readback_lines("X1", {"sel": {}, "miss": ["CM Electrical (check & diagnose)", "N Door Front RH"], "gone": []})
+    assert stop == ["CM Electrical (check & diagnose)"]
+    assert not any("Electrical" in l for l in lines) and any("LABOUR NOT TICKED" in l and "Door Front RH" in l for l in lines)

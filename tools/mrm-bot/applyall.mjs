@@ -11,6 +11,7 @@
 // the manual prices are already the code's, so the copy row is NOT re-priced from its catalogue row here.
 // The read-back rows are rows.mjs rows (7 fields: name45, qty, price, condition, full name, kind, comment), read with rows.mjs's own code.
 import { chromium } from 'playwright-core'; import { readFileSync } from 'fs';
+import { PRESS_AS } from './waitready.mjs';   // PR 251: Apply & Submit pressed once (marked), never again after 6 s
 const [,,CID,EXT,SESSF,PF,PLATE]=process.argv;const SESS=readFileSync(SESSF,'utf8').trim();const T=JSON.parse(readFileSync(PF,'utf8'));
 const src=readFileSync(new URL('./estfill.mjs',import.meta.url),'utf8');
 const fn=name=>{const s=src.indexOf('function '+name+'(');let i=s,dep=0;for(;i<src.length;i++){if(src[i]==='{')dep++;if(src[i]==='}'){dep--;if(dep===0)break;}}return src.slice(s,i+1);};
@@ -34,10 +35,9 @@ const open=async(url,sel)=>{await page.goto(url,{waitUntil:'domcontentloaded'});
 const settle=async(n0,{quiet=2500,nonav=7000,max=40000}={})=>{if(SLOW){quiet=6000;nonav=11000;}
   const s0=Date.now();let last=Date.now(),lastApply=0,applied=0;
   while(Date.now()-s0<max){await page.waitForTimeout(350);let s;
-    try{s=await page.evaluate((mayApply)=>{const vis=e=>e.offsetParent!==null;
-      if(mayApply){const ap=[...document.querySelectorAll('input,button,a,td,span')].find(e=>/^Apply & Submit$/.test((e.value||e.textContent||'').trim())&&vis(e));if(ap){ap.click();return 'apply';}}
+    try{s=(await page.evaluate(PRESS_AS,applied+1))?'apply':await page.evaluate(()=>{const vis=e=>e.offsetParent!==null;
       const ok=[...document.querySelectorAll('input,button')].find(e=>/^(OK|Ok)$/.test((e.value||e.innerText||'').trim())&&vis(e));if(ok){ok.click();return 'ok';}
-      return document.readyState;},Date.now()-lastApply>6000);}catch(e){s='nav';}
+      return document.readyState;});}catch(e){s='nav';}
     if(s==='apply'){lastApply=Date.now();applied++;}
     if(s!=='complete'){last=Date.now();continue;}
     if(Date.now()-lastApply<6000&&lastApply)continue;
@@ -85,8 +85,8 @@ R.sel=st.sel;R.notTicked=st.miss;R.notOnPage=st.gone;
  if(kept.length)console.log('kept the other column already ticked:',JSON.stringify(kept));const rest=st.miss.filter(m=>!kept.includes(m));
 // a labour tick Merimen takes off again (LSel: N Front Pillar Outer RH while N Bodyside Section Front RH, which covers it, is ticked) cannot
  // be done better by the old chain (same click) -> reported as LABOUR NOT TICKED, no fallback. A part (CP) that does not stick still falls back.
- const lab2=rest.filter(m=>!m.startsWith('CP '));if(lab2.length)console.log('LABOUR NOT TICKED (Merimen took it off, check):',JSON.stringify(lab2));
- const cp2=rest.filter(m=>m.startsWith('CP '));if(cp2.length)why.push('still not ticked: '+cp2.join('; '));R.keptOther=kept;R.labourNotTicked=lab2;}
+ const lab2=rest.filter(m=>!/^(CP|CM) /.test(m));if(lab2.length)console.log('LABOUR NOT TICKED (Merimen took it off, check):',JSON.stringify(lab2));
+ const cp2=rest.filter(m=>/^(CP|CM) /.test(m));if(cp2.length)why.push('still not ticked: '+cp2.join('; '));R.keptOther=kept;R.labourNotTicked=lab2;}
 if(st.gone.length)console.log('planned but not on the page:',JSON.stringify(st.gone));
 lap('selection saved');
 // ---------- 2 Next (builds the detail rows) ----------

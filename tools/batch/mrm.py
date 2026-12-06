@@ -180,10 +180,12 @@ def newest_session(tabs):
 def logged_in():
     # PASSIVE check first: the window's own tab + its own session, no new page, no saved file (never kicks a fresh login out)
     sync_session()
+    _stagger()   # 2026-12-06: the login checks start node too (every apply_plan / finish / checkall starts with them)
     r = subprocess.run(["node", "chklogin_passive.mjs"], cwd=H, capture_output=True, text=True, timeout=60, env=acc_env()).stdout.strip()
     if r.endswith("OK") or r.endswith("LOGGEDOUT"):
         return r.endswith("OK")
     # 2026-11-06: one Chrome window per account -> always test TC0607 (session_base) in its own window, never the newest other session
+    _stagger()
     return subprocess.run(["node", "chklogin.mjs"], cwd=H, capture_output=True, text=True, timeout=120,
                           env=acc_env()).stdout.strip().endswith("OK")
 
@@ -196,6 +198,7 @@ def wait_login():
         print("LOGGEDOUT: Merimen logged out (the worker logs in again and goes on)", flush=True); sys.exit(75)
     f = os.path.join(H, SESSF)
     t0 = os.path.getmtime(f)
+    _stagger()
     subprocess.run(["node", "ensuretab.mjs"], cwd=H, capture_output=True, timeout=120, env=acc_env())   # user 2026-10-30: a merimen.com.my page must be open BEFORE login
     print("LOGGEDOUT: please run  cd ~/mrm-bot && node relogin.mjs   (waiting, will continue by itself)", flush=True)
     # user 2026-11-04: "when you get stuck on the login, just send me a notification" -> flag file; tools/mrm-bot/login_watch.sh
