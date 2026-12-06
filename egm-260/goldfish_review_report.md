@@ -236,3 +236,19 @@ Fixed (rev 20):
   unreadable; a cause with hand words in "finish.py ended with code" stated.
 
 Local runs: worker suite 1300 passed / 82 skipped; sync-playbook --check passes.
+
+## Round 14 (rev 20): not clean
+Reviewers: design critic, implementation readiness, codebase details. All ran. 0 Blockers; 1 Major (design critic); the other
+two reviewers found no Blocker or Major.
+
+Fixed (rev 21):
+- Major: with `UNTICK_THATCHAM` off nothing told the person about Thatcham's leftover N labour (checkall's DOOR? reads part rows):
+  both paths print `THATCHAM LABOUR STILL TICKED (untick off)`, a note; test added.
+- Nits: second-time not-confirmed + money stop (pass wins, stated); unloaded branch not taken with a money stop; empty UNTICKED
+  line not printed; gate run 7 fix line exempt; two-account check "normally" opens no page; Alternatives pointer; Item 3 adds
+  `MacRun.notes`; garbled sentence; "no new stop sentence" corrected; verification refreshed.
+- Not fixed (recorded): the §9 requeue counting against the job's try budget (pipeline code out of scope; a person's Try again
+  then is the second time, which passes, matching "try for 1 time only"); applyall's unchecked untick Save button (nothing saved,
+  STILL TICKED note); NOT ADDED may show twice after a det fallback; guard()-dropped manual rows in the landing check (older).
+
+Local runs: worker suite 1301 passed / 82 skipped; browser tick_check / thatcham / saved rows 43 passed; sync-playbook passes.

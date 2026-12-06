@@ -1,4 +1,4 @@
-# Port the Mac live-test fixes into the website worker (PR 260, rev 20, 2026-12-06)
+# Port the Mac live-test fixes into the website worker (PR 260, rev 21, 2026-12-06)
 
 Revisions:
 - rev 2 took in `egm-260/zoom_out_report.md`;
@@ -21,7 +21,8 @@ Revisions:
   1 time only, if can't then just pass"): §9 (Step 2 stops become one automatic re-run, then notes on the ready event);
 - rev 18 took in review-loop round 11;
 - rev 19 took in review-loop round 12;
-- rev 20 took in review-loop round 13.
+- rev 20 took in review-loop round 13;
+- rev 21 took in review-loop round 14.
 
 ## Goals & Non-Goals
 ### Goal
@@ -312,8 +313,10 @@ apply_plan's `tick_readback` runs after tickall's own STOP / "at" check, in this
    A read-back after the untick Save with no JSON line or no Save / Next (`... the untick after Save could not be read back`), or
    with nothing of any kind ticked (the lost-Save rule), is a STOP too. A tickall run with `UN` that finds
    no box to untick (`0|0|0|0 untick 0`) saves nothing and presses no Apply & Submit (`untick nothing to save`).
-   - **Switch `UNTICK_THATCHAM`** (worker env, default on; `0` / `off` / `no` = off): off, no label is picked on either path, no
-     untick Save runs, and the labour stays (a person sees checkall's `DOOR?` line).
+   - **Switch `UNTICK_THATCHAM`** (worker env, default on; `0` / `off` / `no` = off): off, no untick Save runs and the labour
+     stays; both paths still pick the labels (`labour_to_untick` on the read-back's ticked CL) and print
+     `<P> THATCHAM LABOUR STILL TICKED (untick off): [...]`, a note (§9), so the person is told (rev 21: checkall's `DOOR?` reads
+     part rows, not Select Parts labour).
    - **Evidence against it:** playbook 07 ("Thatcham", user 2026-10-24) says an untick on dsp_selection does not stick: Apply &
      Submit adds it back. The expectation is therefore that `STILL TICKED` is the usual result. The owner asked for the untick on
      2026-12-06 ("all automated"), so it ships on, and gate run 1 decides (Rollout, gate rule below). finish.py deletes Thatcham's
@@ -489,9 +492,11 @@ The owner: "Never stop at a step, all automated, try for 1 time only, if can't t
    It runs once more by itself." The marks make it once only:
    - `plan_notconfirmed_<P>.txt` (per names) means "twice in a row": a later apply run that went through (exit 0, not cut off,
      no STOP other than `CP not in catalogue`) removes it, whatever its names (any run in between starts the count again); a crash
-     or logout in between does not. A run that also prints a `PRICE STOP` / `HINGE STOP` is not put back and does not write the
-     mark, no done mark and no "did not fully land" note: it stops for the money (5.), and the person's Try again applies the
-     plan again as the first time (rev 19; the done mark rev 20);
+     or logout in between does not. The FIRST not-confirmed run that also prints a `PRICE STOP` / `HINGE STOP` is not put back and
+     writes no mark, no done mark and no "did not fully land" note: it stops for the money (5.), and the person's Try again
+     applies the plan again as the first time (rev 19; the done mark rev 20). When the mark is already there (the second time),
+     the pass of 2. wins (done mark, finish.py) and the money line still stops the case: a third apply would break "try for 1
+     time only" (rev 21). An unloaded page with a money stop is not put back either;
    - `plan_unloaded_<P>.txt` (per names) is written only by an unloaded run with no STOP line (a STOP run is the case above), and
      stays: a later unloaded run of the same names is "did not fully land" at once.
 2. **The second time in a row** (same names): passed. The note `a save on Select Parts was not confirmed twice (tried once more by
@@ -553,7 +558,7 @@ submits, so a person reads them before submitting.
 | §6 part not kept / not on Select Parts | A stop with a hand tick in Merimen (rev 13-14) | The owner rejected every hand step in Merimen on 2026-12-06 ("no let user do. All automated"). Playbook 07 already makes a catalogue miss a manual row, so the worker does that. (recorded in `web/DECISIONS.md`, PR 260 section) |
 | §6 misc not kept / not listed | A manual part row, like a part (rev 15) | Playbook 08 adds only misc lines Merimen lists, and misc prices exist only for those lines; a misc turned into a part row got a made-up group and a reference price meant for parts. A `MISC NOT TICKED` line, and the case goes on. |
 | §6 lost-Save rule | Stop when the parts (CP) alone are all off (rev 15) | applyall stops only when nothing is ticked; one rule on both paths. Parts off with labour ticked means the Save landed, and the parts become manual rows. |
-| §6 Thatcham labour with no photo | Leave it for a person to untick (rev 13-14) | Owner 2026-12-06: no hand step. The worker unticks it with one more Save, under the same STOP contract as the first. |
+| §6 Thatcham labour with no photo | Leave it for a person to untick (rev 13-14) | Owner 2026-12-06: no hand step. The worker unticks it with one more Save, under the same STOP contract as the first. (recorded in `web/DECISIONS.md`, PR 260 section) |
 | §3 delete still on the page | Stop at once with NOT DELETED (rev 13-14), or stop after the retry (rev 15-16) | Owner 2026-12-06 14:40 ("try for 1 time only, if can't then just pass"): one automatic delrow retry, then a note on the ready event. (recorded in `web/DECISIONS.md`, PR 260 section) |
 | §9 save not confirmed | "Press Try again", then the PR 251 hand fix (rev 1-16) | Owner 2026-12-06 14:40: the worker puts the job back once by itself, then goes on with a note. A person still checks the estimate before submitting (the worker never submits). (recorded in `web/DECISIONS.md`, PR 260 section) |
 | §6 untick Save not confirmed | A note, gonext goes on (rev 19, old chain only) | gonext is one more Select Parts Save with Thatcham presses after a Save that was not confirmed, which PR 251 forbids, and applyall already stopped there: one rule on both paths, a STOP and §9's one re-run. The cost (an untick that never confirms passes without estimate steps) is why `UNTICK_THATCHAM=0` exists and the gate run decides. |
@@ -757,12 +762,14 @@ owner's rules repo; confirm it there).
        `THATCHAM LABOUR STILL TICKED` (what playbook 07 expects, §6 step 6); any door row Thatcham added again is in
        `THATCHAM DELETED`. **Gate rule for the untick:** if run 1 shows `STILL TICKED` (the N box came back), or the untick run's
        Save is not confirmed, put `UNTICK_THATCHAM=0` in the worker's launch environment before the restart (step 4 "After"),
-       so the worker spends no Save on it; the labour then stays and checkall's `DOOR?` note tells the person. Tell the owner
+       so the worker spends no Save on it; the labour then stays and the `STILL TICKED (untick off)` note tells the person. Tell the owner
        which way it went;
-     - no line asks for a hand step except run 4's PRICE STOP. §9 (put back once, then notes) lives in the worker's `mac_run`,
+     - no line asks for a hand step except run 4's PRICE STOP and run 7's `-> fix:` line (the gate runs without `MRM_WORKER`,
+       so `nostop` prints the owner-run fix line after run 7's expected STOP). §9 (put back once, then notes) lives in the worker's `mac_run`,
        which the gate run does not use: it is covered by the `test_mac_run.py` tests and watched on the first worker run
        (step 5).
-   - **Two accounts at once (read-only, no case):** the login check of `mrm.py` opens no new page and saves nothing, and it goes
+   - **Two accounts at once (read-only, no case):** the login check of `mrm.py` normally opens no new page (its passive check; only an unclear answer falls back to
+     `chklogin.mjs` in the account's own window) and saves nothing, and it goes
      through the start lock. With a second account's Chrome running and logged in, start in two shells in the same second:
      - `HOME=$HOME/apc-worker/home MRM_ACCOUNT=TC0607 MRM_CDP=http://127.0.0.1:9322 python tools/batch/mrm.py`;
      - the second account the same way with its own label and port: `MRM_ACCOUNT=<its label> MRM_CDP=http://127.0.0.1:<its
@@ -782,8 +789,8 @@ owner's rules repo; confirm it there).
 6. Turn `APPLYALL=1` on only after a clean gate run and the owner's decision on the old chain.
 
 ## Detailed Implementation Plan
-Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on the branch (2026-12-06, rev 19):
-- `python -m pytest worker/tests -q`: 1300 passed, 82 skipped (CI has no Chromium);
+Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on the branch (2026-12-06, rev 21):
+- `python -m pytest worker/tests -q`: 1301 passed, 82 skipped (CI has no Chromium);
 - the browser files with Chromium (`PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers python -m pytest -rs
   worker/tests/test_saved_manual_rows.py worker/tests/test_thatcham_delete.py worker/tests/test_tick_check.py
   worker/tests/test_applyall_fake.py`, with `FAKE_MERIMEN_SLOW=1`): all passed, none skipped. This local run is the merge gate
@@ -840,7 +847,8 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
   `left` (the rows still on the page, not the whole `gone` list), read the rows again and recompute `left`; only then print
   `<P> NOT DELETED after the automatic second delete (left on the estimate, check before submitting): [...]`. When the rows
   could not be read after the first delete there is no retry: every wanted delete plus `(rows unreadable after the delete)`.
-- Modify `worker/autopilot_worker/mac_run.py`: new `_NOTE` with `NOT DELETED`: `parse` puts such a line in `MacRun.notes`, never
+- Modify `worker/autopilot_worker/mac_run.py`: add the `MacRun.notes` field (Item 9 adds `again` / `hard` and the rest) and a new
+  `_NOTE` with `NOT DELETED`: `parse` puts such a line in `MacRun.notes`, never
   in `stops` (§9, Item 9).
 - Tests:
   - `worker/tests/test_thatcham_delete.py` (new): `test_delrow_bracket_match` (Chromium), `test_not_deleted_matches_with_and_without_bracket`,
@@ -954,10 +962,12 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
   - `tick_check.manual_rows(items, cat, plan, copies=None)`: a part whose name the plan itself has as a manual row (not an auto
     row, `P['_auto']['manual']`) goes to `copies`; `auto_manual` prints the copy line of §6 step 5 and leaves those parts out of
     `items`;
-  - `apply_plan.untick_on()` (`UNTICK_THATCHAM`, between `_tickall` and `auto_manual` so the test helper's cut holds it); the
-    a STOP of the untick run is a STOP (rev 20, §6 step 6); `manual_rows` counts as a copy only a name of the plan's own manual
+  - `apply_plan.untick_on()` (`UNTICK_THATCHAM`, between `_tickall` and `auto_manual` so the test helper's cut holds it); a STOP of the untick run is a STOP (rev 20, §6 step 6); `manual_rows` counts as a copy only a name of the plan's own manual
     rows from before the call, so two parts of one name are not a copy (rev 20); `P['_hash']` takes the names sorted (mac_run's
     names hash is order-free too);
+  - rev 21: with `UNTICK_THATCHAM` off, the old chain's `tick_readback` and `applyall()` (after the sel stage) print
+    `THATCHAM LABOUR STILL TICKED (untick off)`; an empty `UNTICKED` list is not printed; mac_run's unloaded branch is not
+    taken with a money stop; test `test_untick_thatcham_off_still_notes_the_labour_left`;
   - `one()` sets `P['_file']` (the plan bytes' hash) and `P['_hash']` (plan bytes plus `side_guard.names_for`, so a revise for
     new names never brings back the earlier auto rows); `automan_<P>.json` gets `file` too, and `side_guard.cp_labels` reads its
     manual rows only when `file` matches the current `final_plan_<P>.json` bytes;
@@ -1044,7 +1054,8 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
   script (`script or (...)`, the precedence fixed); the stop event carries no notes. Rev 20: a not-confirmed run with a `hard`
   stop takes its own branch (no done mark, no "did not fully land" note).
 - `web/src/lib/case-stop.test.ts` keeps its PR 251 "press Try again" / "not confirmed twice" pins on purpose: an old worker
-  (before the restart) still writes those events, and the classifier must still show them. No new stop sentence is added, and
+  (before the restart) still writes those events, and the classifier must still show them. The only new stop sentence is `<P>: finish.py ended with code N. Cause: ...` (classified as an "ours" stop by its
+  ` ended with code `, unless the cause holds a hand phrase: accepted, §9.5), and
   no note reaches a stop event, so the classifier sees only stop sentences.
 - Modify `tools/step2/finish.py`: the NOT DELETED wording (§3).
 - Modify `web/src/lib/case-stop.test.ts`: remove the NOT DELETED pins (no longer a stop).

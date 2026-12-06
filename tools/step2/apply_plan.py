@@ -163,7 +163,9 @@ def tick_readback(p,c,e,o,P=None,C=None):
     if lost and not any(sel.get(k) for k in ('CP','CL','CLR','CM')):
         nostop(p,f"STOP: Select Parts Save did not keep the ticks ({', '.join(lost)} empty after Save)"); return False
     auto_manual(p,P,C,cp,[m[3:] for m in (st.get('gone') or []) if m.startswith('CP ')])
-    un=side_guard.labour_to_untick(sel.get('CL'),side_guard.names_for(B,p,H),P.get('N') or [],side_guard.cp_labels(H,p)) if untick_on() else []
+    un=side_guard.labour_to_untick(sel.get('CL'),side_guard.names_for(B,p,H),P.get('N') or [],side_guard.cp_labels(H,p))
+    if un and not untick_on():   # review round 14: switch off -> the labour stays, but the person is told (a note)
+        print(p,'THATCHAM LABOUR STILL TICKED (untick off):',json.dumps(un),flush=True); un=[]
     if un:   # owner 2026-12-06: Thatcham's N labour for a door / windscreen with no photo is unticked here, not by a person
         o3,ts=_tickall(p,c,e,{'CP':[],'N':[],'R':[],'CM':[],'UN':un},'untick')
         # review round 13: a STOP of the untick run is a STOP, as on applyall's path (PR 251: no further Select Parts Save or
@@ -175,7 +177,7 @@ def tick_readback(p,c,e,o,P=None,C=None):
         if not any(sel3.get(k) for k in ('CP','CL','CLR','CM')):   # review round 10: the lost-Save rule after the untick Save too
             nostop(p,"STOP: Select Parts Save did not keep the ticks (nothing ticked after the untick Save)"); return False
         left=[l for l in un if l in (sel3.get('CL') or [])]
-        print(p,'THATCHAM LABOUR UNTICKED:',json.dumps([l for l in un if l not in left]),flush=True)
+        if [l for l in un if l not in left]: print(p,'THATCHAM LABOUR UNTICKED:',json.dumps([l for l in un if l not in left]),flush=True)
         if left: print(p,'THATCHAM LABOUR STILL TICKED (Merimen kept it):',json.dumps(left),flush=True)
         sel=sel3
     open(f'{H}/state/sel_{p}_mine.json','w').write(json.dumps(sel))
@@ -227,6 +229,9 @@ def applyall(p,c,e,P,C):
     T['manual']=[]; json.dump(T,open(f'{H}/s2/applyall_{p}.json','w'))
     R1=_applyall_run(p,c,e,'sel',f'{H}/s2/applyall_sel_{p}.log')
     sel_lines(p,R1)
+    if not untick_on():   # review round 14: switch off -> the Thatcham labour left ticked is a note, as on the old chain
+        off=side_guard.labour_to_untick((R1.get('sel') or {}).get('CL'),side_guard.names_for(B,p,H),P.get('N') or [],side_guard.cp_labels(H,p))
+        if off: print(p,'THATCHAM LABOUR STILL TICKED (untick off):',json.dumps(off),flush=True)
     if R1.get('stop'):   # a Select Parts Save that was not confirmed: the case stops (PR 251), no fallback Saves
         nostop(p,R1['stop']); return 'stop'
     if not R1.get('ok'):

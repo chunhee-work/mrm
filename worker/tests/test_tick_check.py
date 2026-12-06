@@ -296,6 +296,17 @@ def test_untick_thatcham_off_saves_nothing(tmp_path, monkeypatch):
     assert f("X1", "1", "2", "X1 tick ['ticked 1|2|0|0']", {"N": ["Bumper Front"]}, {}) is True and calls == []
 
 
+def test_untick_thatcham_off_still_notes_the_labour_left(tmp_path, monkeypatch, capsys):
+    # review round 14: with the switch off the labour stays, and the person is told (a note, `_NOTE` matches it)
+    monkeypatch.setenv("UNTICK_THATCHAM", "0")
+    f, calls, stops = _tick_readback(tmp_path, [{"sel": {**SEL_OK, "CL": ["Bumper Front", "Door Rear LH"]}, "miss": [], "gone": []}])
+    import types
+    f.__globals__["side_guard"] = types.SimpleNamespace(labour_to_untick=lambda *a: ["Door Rear LH"], names_for=lambda *a: ["Bonnet"],
+                                                         cp_labels=lambda *a: [])
+    assert f("X1", "1", "2", "X1 tick ['ticked 1|2|0|0']", {"N": ["Bumper Front"]}, {}) is True and calls == []
+    assert 'THATCHAM LABOUR STILL TICKED (untick off): ["Door Rear LH"]' in capsys.readouterr().out
+
+
 def test_cp_labels_ignore_an_automan_file_of_another_plan(tmp_path):
     import hashlib, json as _j
     s2 = tmp_path / "s2"; s2.mkdir()
