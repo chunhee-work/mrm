@@ -812,20 +812,32 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     stop_line = stop_m.group(1)[:160] if stop_m else ""
     if not no_next and done_branch is False and os.path.exists(nn_mark):
         os.remove(nn_mark)   # "a second time" means the next run of these names, nothing in between (review round 12)
-    if no_next and code == 0 and not cut and names and _read(nn_mark) == names:
+    # PR 260 review round 3: the same parts / misc not kept twice in a row (a misc that is not on Select Parts at all, a box Merimen
+    # always takes off) never clears by Try again -> the second time is a hand fix of the whole estimate, then only the final checks
+    ht_mark = os.path.join(batch, f"plan_handtick_{plate}.txt")
+    if not hand_tick and done_branch is False and os.path.exists(ht_mark):
+        os.remove(ht_mark)
+    ht_twice = hand_tick and code == 0 and not cut and bool(names) and _read(ht_mark) == names
+    if (no_next and code == 0 and not cut and names and _read(nn_mark) == names) or ht_twice:
         # review round 11: the same names were not confirmed twice -> a cause that repeats; never a loop of re-applies. Nothing on
         # the estimate was written after Select Parts, and the done mark means only the final checks run next: say all of it
         # the fix comes first and the cause last, so the 400-character cap of say() can only cut the cause (review round 14)
-        say("A save on Select Parts was not confirmed twice in a row: in Merimen tick the parts, labour N/R and misc, press "
+        say(("Some parts or misc did not stay ticked on Select Parts twice in a row" if ht_twice else
+             "A save on Select Parts was not confirmed twice in a row") + ": in Merimen tick the parts, labour N/R and misc, press "
             "Save, each Thatcham Apply & Submit and Next on Select Parts, then on the estimate add the manual rows, conditions, misc, paint, qty and comments by hand, "
             "then press Try again (only the final checks run then). Cause: " + stop_line)
         with open(done_mark, "w", encoding="utf-8") as f:
             f.write(names)
-        os.remove(nn_mark)   # review round 21: a later forced re-apply (done mark deleted) starts again at "first time"
+        for m in (nn_mark, ht_mark):   # review round 21: a later forced re-apply (done mark deleted) starts again at "first time"
+            if os.path.exists(m):
+                os.remove(m)
     elif hand_tick and code == 0 and not cut:
         # nothing after Select Parts was written: once a person ticked them, Try again applies the plan again and goes on
-        say("Some parts or misc did not stay ticked on Select Parts after 2 tries: tick them in Merimen by hand, then press "
-            "Try again (the rest of Step 2 runs then). Cause: " + stop_line)
+        if names:
+            with open(ht_mark, "w", encoding="utf-8") as f:
+                f.write(names)
+        say("Some parts or misc did not stay ticked on Select Parts after 2 tries: tick them in Merimen by hand (a misc that is "
+            "not on Select Parts: add it on the estimate), then press Try again (the rest of Step 2 runs then). Cause: " + stop_line)
     elif no_next and code == 0 and not cut:
         if names:
             with open(nn_mark, "w", encoding="utf-8") as f:

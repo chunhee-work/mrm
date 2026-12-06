@@ -79,7 +79,8 @@ let st=await state();
 if(!st.n){why.push('no CP checkboxes on dsp_selection (logged out / wrong case?)');throw new Error('nosel');}
 console.log('ticked',await tick());
 let n0=navs;const sv=await clk('^Save$');console.log('save',sv);if(!sv){why.push('no Save button on Select Parts');throw new Error('nosave');}
-const ta=await settle(n0,{quiet:3000,nonav:5500});console.log('thatcham',ta);if(await asShowing())why.push('Thatcham Apply & Submit still showing after Save ('+ta+' presses)');
+const ta=await settle(n0,{quiet:3000,nonav:5500});console.log('thatcham',ta);if(await asShowing()){why.push('Thatcham Apply & Submit still showing after Save ('+ta+' presses)');throw new Error('selfail');}   // PR 251: no more Saves
+if(process.env.APPLYALL_FORCE_FAIL==='sel'){why.push('APPLYALL_FORCE_FAIL=sel (after the Select Parts Save, for the gate run)');throw new Error('selfail');}
 await open(SEL,'input[type=checkbox][name=CP]');st=await state();
 if(st.miss.some(m=>/^(CP|CM) /.test(m))){   // only parts / misc are ticked again (labour Merimen takes off comes off again)
     // 2026-12-05 b14 review (Door Mirror planned, never ticked): read back, tick what is missing, save again with the old slow waits
@@ -97,10 +98,10 @@ if(!['CP','CL','CLR','CM'].some(k=>(st.sel[k]||[]).length)&&(T.CP.length+T.N.len
 // a labour tick Merimen takes off again (LSel: N Front Pillar Outer RH while N Bodyside Section Front RH, which covers it, is ticked) cannot
  // be done better by the old chain (same click) -> reported as LABOUR NOT TICKED, no fallback. A part (CP) that does not stick still falls back.
  const lab2=rest.filter(m=>!/^(CP|CM) /.test(m));if(lab2.length)console.log('LABOUR NOT TICKED (Merimen took it off, check):',JSON.stringify(lab2));
- const cp2=rest.filter(m=>/^(CP|CM) /.test(m));if(cp2.length)why.push('still not ticked: '+cp2.join('; '));R.keptOther=kept;R.labourNotTicked=lab2;}
+ const cp2=rest.filter(m=>/^(CP|CM) /.test(m)).concat(st.gone.filter(g=>g.startsWith('CM ')));if(cp2.length){why.push('still not ticked: '+cp2.join('; '));R.cpStill=cp2;}R.keptOther=kept;R.labourNotTicked=lab2;}
 if(st.gone.length)console.log('planned but not on the page:',JSON.stringify(st.gone));
 // a planned part not on the page: on the old chain _apply_clean fails it ("Step 2 did not fully land"); the same here (old chain, same stop)
-if(st.gone.some(g=>/^(CP|CM) /.test(g)))why.push('planned parts / misc not on Select Parts: '+st.gone.filter(g=>/^(CP|CM) /.test(g)).join('; '));
+if(st.gone.some(g=>g.startsWith('CP ')))why.push('planned parts not on Select Parts: '+st.gone.filter(g=>g.startsWith('CP ')).join('; '));
 lap('selection saved');
 // PR 251 rule: Select Parts not confirmed -> no Next and no details writes (the old chain's STOP lines then stay true)
 if(why.length)throw new Error('selfail');
@@ -211,5 +212,9 @@ const tx=await page.evaluate(()=>document.body.innerText);const tm=[...tx.matchA
 if(process.env.APPLYALL_FORCE_FAIL==='det')why.push('APPLYALL_FORCE_FAIL=det (after the details Save, for the gate run)');
 R.ok=!why.length;lap('done');
 }
-}catch(e){if(!['nosel','nosave','selfail'].includes(e.message))why.push('error: '+String(e.message).slice(0,200));console.log('ERROR',String(e.message).slice(0,300));}
+}catch(e){
+// a Select Parts Save happened and was not confirmed: the case stops here like the old chain's nostop (no fallback = no more Saves);
+// a part / misc not kept gets the old chain's own hand-tick line
+if(e.message==='selfail')R.stop=R.cpStill?'STOP: parts not ticked after 2 tries: '+JSON.stringify(R.cpStill)+' - tick them in Select Parts by hand (a misc not on Select Parts: add it on the estimate by hand), then Try again':'STOP: applyall Select Parts not confirmed: '+why.join('; ').slice(0,200);
+if(!['nosel','nosave','selfail'].includes(e.message))why.push('error: '+String(e.message).slice(0,200));console.log('ERROR',String(e.message).slice(0,300));}
 finally{console.log('RESULT '+JSON.stringify(R));await page.close().catch(()=>{});await b.close();}

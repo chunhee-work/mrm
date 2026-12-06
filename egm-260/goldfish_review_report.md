@@ -54,3 +54,27 @@ Fixed:
   refresh() description, PROMPT cite, header comment, Item 6 test names, _apply_clean note, web check status.
 
 Local after fixes: worker suite 1269 passed / 82 skipped; browser files with Chromium incl. FAKE_MERIMEN_SLOW: 25 passed.
+
+## Round 3 (rev 8 -> rev 9): not clean
+Reviewers: design critic, implementation readiness, codebase details. All ran. 2 Blockers (same B1 from two reviewers) + Majors.
+
+Fixed:
+- B1 hand-tick loop (a misc not on Select Parts, or a box Merimen always takes off, never clears by Try again): the same names a
+  second time get the "twice in a row" hand fix + done mark (`plan_handtick_<P>.txt`); the first sentence names the misc case;
+  test of the second time. (Round 2's CM-gone stop kept; the loop it opened is closed here.)
+- B2 rollout setup.sh without HOME (would overwrite the owner's ~/mrm-bot): `HOME=~/apc-worker/home` (+ RULES_DIR), with a file check.
+- Select Parts failure after a Save: no fallback Saves any more. applyall stops at once on Apply & Submit still showing, sets
+  `RESULT.stop` (parts-not-ticked line or "applyall Select Parts not confirmed"), apply_plan nostops. `APPLYALL_FORCE_FAIL=sel`
+  + gate run 7. Alternatives row.
+- Gate run: exact hinge / QPO / photo choice so the hinge rule and the Thatcham deletes both run; logout recovery; 9322 Chrome
+  must be up; HINGE CMT + one RESULT per log in "Clean means".
+- Start-lock fallback now a per-user home-folder lock (pwd), not a bare sleep; another user's lock file is not used; test.
+- fresh_<P>.json drops `(readonly)` empty conditions.
+- Goal names the finish/checkall `one()` wiring exception honestly (rules unit-tested in side_guard; gate run 3).
+- Playbook 07 stale worker-only delete bullet replaced; read-back line says part / misc / misc not on page; 08 fallback wording.
+- Nits: apply_plan `_rows`/end write and fillprices use parse_rows/load_rows/save_rows; fresh() uses load_rows; pins use the
+  exact STOP text; manual rows in `keep`; flock wording; READ_ONLY order note; sel_mine mention; manifest path; finish read
+  timing wording; gate-order sentence.
+
+Contested:
+- "safe() re-runs applyall on the owner path": applyall runs through `run()`, never `safe()` (apply_plan `_applyall_run`). Doc says so.

@@ -165,9 +165,14 @@ def cp_labels(home, plate):
             continue
     try:
         cat = json.load(open(f"{home}/s2/cat_{plate}.json"))
+        lab = [label(l) for v, l, *_ in cat.get("cat", []) if v in (cp or set())]
     except (OSError, ValueError):
-        return []
-    return [label(l) for v, l, *_ in cat.get("cat", []) if v in (cp or set())]
+        lab = []
+    try:   # the plan's own manual rows (a manual "Windscreen Front" is planned too)
+        lab += [m[1] for m in json.load(open(f"{home}/s2/final_plan_{plate}.json")).get("manual") or [] if len(m) > 1]
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
+    return lab
 
 
 def thatcham_extra(rows, names, keep=()):

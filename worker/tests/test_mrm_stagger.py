@@ -12,6 +12,7 @@ _P = os.path.join(os.path.dirname(__file__), "..", "..", "tools", "batch", "mrm.
 def load(home, monkeypatch):
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("MRM_START_LOCK", str(home / "start.lock"))
+    monkeypatch.setenv("MRM_START_LOCK_HOME", str(home / "home.lock"))
     spec = importlib.util.spec_from_file_location("mrm_stagger_t", _P)
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
@@ -85,9 +86,15 @@ def test_login_checks_are_staggered_too(tmp_path, monkeypatch):
     assert order == ["gap", "chklogin_passive.mjs", "gap", "chklogin.mjs"]
 
 
-def test_an_unusable_lock_waits_a_full_gap(tmp_path, monkeypatch):
+def test_an_unusable_lock_falls_back_to_the_home_lock_then_a_full_gap(tmp_path, monkeypatch):
     m = load(tmp_path, monkeypatch)
     os.symlink(tmp_path / "elsewhere", tmp_path / "start.lock")   # O_NOFOLLOW refuses a link
     slept = []
     m._stagger(clock=lambda: 100.0, sleep=slept.append)
-    assert slept == [m.GAP] and not (tmp_path / "elsewhere").exists()
+    m._stagger(clock=lambda: 100.1, sleep=slept.append)
+    # the home lock spaces starts that come together (a bare sleep would let them all start in the same instant)
+    assert [round(x, 3) for x in slept] == [0.4] and (tmp_path / "home.lock").exists() and not (tmp_path / "elsewhere").exists()
+    os.remove(tmp_path / "home.lock"); os.symlink(tmp_path / "elsewhere", tmp_path / "home.lock")
+    slept.clear()
+    m._stagger(clock=lambda: 100.0, sleep=slept.append)
+    assert slept == [m.GAP]   # neither lock opens: one full gap

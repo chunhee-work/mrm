@@ -52,7 +52,7 @@ def fresh(p):
         return None
     try:
         F = json.load(open(f"{H}/state/fresh_{p}.json"))
-        if __import__("time").time() - F["t"] >= 900 or not isinstance(json.load(open(f"{H}/state/rows_{p}_now.json")), list):
+        if __import__("time").time() - F["t"] >= 900 or side_guard.load_rows(f"{H}/state/rows_{p}_now.json") is None:
             return None
         return F   # a missing or corrupt rows file is not fresh: one() reads the page and checkall gets no REUSE
     except (OSError, ValueError, KeyError):

@@ -110,6 +110,7 @@ GAP = float(os.environ.get("START_GAP", "0.5"))
 # can drive the same Merimen account (TC0607 on 9322 and on 9222), so their starts are spaced against each other too; a file under
 # each HOME's ~/mrm-bot would not do that. /tmp is shared by every HOME of the same macOS user.
 START_LOCK = os.environ.get("MRM_START_LOCK") or f"/tmp/mrm-start-{os.getuid()}"
+START_LOCK_HOME = os.environ.get("MRM_START_LOCK_HOME")   # the fallback lock; default: this user's own home folder (pwd)
 
 
 def _stagger(clock=time.time, sleep=time.sleep):
@@ -117,11 +118,22 @@ def _stagger(clock=time.time, sleep=time.sleep):
     12 ran at once (14/14 OK, still logged in). Every node start, across all processes and HOMEs of this user, waits until GAP s
     after the last one (file lock on START_LOCK). worker/autopilot_worker/mac_run.py relies on this for the .mjs starts."""
     import fcntl
-    # 0600 and never through a link: /tmp is shared, a link planted there must not make this write over another file
-    try:
-        fd = os.open(START_LOCK, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
-    except OSError as ex:   # a link or a file of another user there: no shared lock -> wait one full gap, so starts stay apart
-        print(f"mrm.py: start lock {START_LOCK} unusable ({ex.__class__.__name__}), waiting {GAP} s instead", file=sys.stderr)
+    # 0600, never through a link, and only a file of this user: /tmp is shared, a link or another user's file planted there must
+    # not be written through or let someone else hold the lock. Else the same lock in this user's own home folder (pwd, not $HOME:
+    # the worker's HOME differs), so starts stay spaced; only when neither opens does each start wait one full gap.
+    import pwd
+    fd = None
+    for path in (START_LOCK, START_LOCK_HOME or os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".mrm-start.lock")):
+        try:
+            fd = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        except OSError as ex:
+            print(f"mrm.py: start lock {path} unusable ({ex.__class__.__name__})", file=sys.stderr)
+            continue
+        if os.fstat(fd).st_uid == os.getuid():
+            break
+        print(f"mrm.py: start lock {path} belongs to another user", file=sys.stderr)
+        os.close(fd); fd = None
+    if fd is None:
         sleep(GAP)
         return
     with os.fdopen(fd, "r+") as fh:

@@ -61,11 +61,9 @@ def pair_rule(p,P):
                     if x: P['CP'].append(cat[x]); got.add(x); print(p,'pair rule: added',x)
 def _rows(c,e):
     """rows.mjs, parsed (its output is not always plain JSON: finish.py rows()); [] when it gives nothing after 3 tries."""
-    for _ in range(3):
-        o=(run('rows.mjs',c,e,'session_base.txt') or '').strip()
-        try: return json.loads(o[o.index('['):])
-        except ValueError: __import__('time').sleep(3)
-    print('rows.mjs gave no rows for',c,flush=True); return []
+    R=side_guard.parse_rows(lambda: run('rows.mjs',c,e,'session_base.txt'))
+    if not R: print('rows.mjs gave no rows for',c,flush=True)
+    return R
 NO_NEXT=set()   # plates whose Next ("Save & Edit Estimates") did not go through: finish.py must not write on them either
 def _selcheck(c,e,p):
     """selcheck.mjs: what is ticked now + planned items on the page that are not ticked (read-only). None when unreadable."""
@@ -153,6 +151,8 @@ def applyall(p,c,e,P,C):
         T['manual']=[]; json.dump(T,open(f'{H}/s2/applyall_{p}.json','w'))
         R1=_applyall_run(p,c,e,'sel',f'{H}/s2/applyall_sel_{p}.log')
         sel_lines(p,R1)
+        if R1.get('stop'):   # a Select Parts Save that was not confirmed: the case stops (PR 251), no fallback Saves
+            nostop(p,R1['stop']); return 'stop'
         if not R1.get('ok'):
             print(p,'applyall not clean -> the old chain:',R1.get('why'),flush=True); return False
         price_manual(p,c,e,P,C); write()
@@ -160,11 +160,13 @@ def applyall(p,c,e,P,C):
     else:
         price_manual(p,c,e,P,C); write()
         R=_applyall_run(p,c,e,'all',f'{H}/s2/applyall_{p}.log'); sel_lines(p,R)
+        if R.get('stop'): nostop(p,R['stop']); return 'stop'
     if not R.get('ok') or not R.get('rows'):   # no rows to reuse = nothing finish.py / checkall.py could trust
         print(p,'applyall not clean -> the old chain:',R.get('why') or ['no rows in RESULT'],flush=True); return False
     for n in ('mine','now'): json.dump(R.get('sel') or {},open(f'{H}/state/sel_{p}_{n}.json','w'))
     json.dump(R['rows'],open(f'{H}/state/rows_{p}_now.json','w'))
-    json.dump({'t':time.time(),'cmt':R.get('cmt') or [],'empty':R.get('empty') or [],'total':R.get('total')},open(f'{H}/state/fresh_{p}.json','w'))
+    # locked rows "(readonly)" never count as empty (applyall's ok, emptycond / fillempty on the old chain): not handed to checkall
+    json.dump({'t':time.time(),'cmt':R.get('cmt') or [],'empty':[x for x in R.get('empty') or [] if not str(x).endswith('(readonly)')],'total':R.get('total')},open(f'{H}/state/fresh_{p}.json','w'))
     if P.get('manual') and manual_prices.on() and R['rows']: manual_prices.missing_after_apply(P,R['rows'],plate=p)
     print(p,f'applyall done in {time.time()-t0:.0f} s',flush=True)
     FRESH.append(p); return True
@@ -236,7 +238,7 @@ def one(p):
     o=run('fillempty.mjs',c,e,'session_base.txt')
     if os.environ.get('MRM_WORKER')=='1': print('  fillempty',[l.strip()[:80] for l in o.splitlines() if 'empty left' in l][-1:])   # 2026-11-29 website worker: the PDC state after the last fill
     R=_rows(c,e)
-    open(f'{H}/state/rows_{p}_now.json','w').write(json.dumps(R))
+    side_guard.save_rows(f'{H}/state/rows_{p}_now.json',R)   # a failed read is never written (finish / checkall read the page)
     if P.get('manual') and manual_prices.on() and R: manual_prices.missing_after_apply(P,R,plate=p)
 
 # several cases at once (one tab each). PAR=5 by default; lower it if Merimen gets unstable.
