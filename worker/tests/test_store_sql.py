@@ -345,3 +345,22 @@ def test_the_models_names_replace_claudes_but_never_what_the_adjuster_typed_or_a
     seed_claude = seed + ["UPDATE cases SET photos_claude_at = now() + interval '1 minute' WHERE id = 'c1'"]
     got = {r[0]: r[1:] for r in run(steps, seed=seed_claude)[-1]}
     assert got[2] == ["Door Front Handle Outer RH", None, "named", "claude", None]
+
+
+@needs_pg
+def test_a_refused_login_pause_gives_its_try_back_so_the_case_has_not_started():
+    """plan #254 F: a job paused because the saved login was refused ran no script, so it must not count as a start (attempts > 0)."""
+    rec = Rec()
+    PgRepo("", db=rec).apply({**JOB, "id": 100}, Outcome("paused", case_status="waiting_user", event="e", invalidate=True))
+    steps = [{"sql": t, "params": a} for t, a in (to_numbered(*s) for b in rec.batches for s in b)]
+    steps.append({"sql": "SELECT state, attempts FROM jobs WHERE id IN (100, 101) ORDER BY id"})
+    seed = SEED[:2] + ["INSERT INTO jobs (id, case_id, step, state, attempts, locked_by, locked_at) "
+                       "VALUES (100,'c1','phase_a','running',1,'w',now()), (101,'c2','phase_a','running',1,'w',now())"]
+    r = run(steps, seed=seed)
+    assert r[-1] == [["paused", 0], ["running", 1]]
+    # any other pause keeps the try it used
+    rec = Rec()
+    PgRepo("", db=rec).apply({**JOB, "id": 100}, Outcome("paused", case_status="waiting_user", event="e"))
+    steps = [{"sql": t, "params": a} for t, a in (to_numbered(*s) for b in rec.batches for s in b)]
+    steps.append({"sql": "SELECT state, attempts FROM jobs WHERE id = 100"})
+    assert run(steps, seed=seed)[-1] == [["paused", 1]]

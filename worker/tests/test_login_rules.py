@@ -330,3 +330,33 @@ def test_a_pull_that_keeps_failing_is_mailed_again_each_day(monkeypatch):
     assert alerts.check(cfg, _Repo(set()), now=lambda: t[0]) == []
     t[0] += 24 * 3600
     assert alerts.check(cfg, _Repo(set()), now=lambda: t[0]) == ["pull"] and len(mails) == 2
+
+
+def test_a_long_same_car_wait_mails_the_host_address_once(monkeypatch):
+    """Plan #254 section F: a case that has waited 4 h (timed from the first pass that saw it wait) for the same car in another
+    org mails WORKER_ALERT_EMAIL once, naming both case ids; never a customer org's owner (no host address: nothing is sent)."""
+    from autopilot_worker import alerts
+
+    mails, waiting = [], [("case-9", "case-1")]
+
+    class R(_Repo):
+        def owner_email(self, org):
+            return "customer@x"
+
+        def same_car_waits(self):
+            return list(waiting)
+    cfg = SimpleNamespace(mailer=lambda to, subj, html: mails.append((to, subj, html)))
+    monkeypatch.setenv("WORKER_ALERT_EMAIL", "host@x")
+    h = 3600.0
+    assert alerts.check(cfg, R({"o1"}), now=lambda: 1000.0) == []  # first seen now
+    assert alerts.check(cfg, R({"o1"}), now=lambda: 1000.0 + 3.9 * h) == []
+    monkeypatch.delenv("WORKER_ALERT_EMAIL")
+    assert alerts.check(cfg, R({"o1"}), now=lambda: 1000.0 + 4.1 * h) == []  # no host address: never a customer
+    monkeypatch.setenv("WORKER_ALERT_EMAIL", "host@x")
+    assert alerts.check(cfg, R({"o1"}), now=lambda: 1000.0 + 4.1 * h) == ["car:case-9"]
+    assert alerts.check(cfg, R({"o1"}), now=lambda: 1000.0 + 9 * h) == []
+    assert [m[0] for m in mails] == ["host@x"] and "case-9" in mails[0][2] and "case-1" in mails[0][2]
+    waiting.clear()
+    alerts.check(cfg, R({"o1"}), now=lambda: 1000.0 + 10 * h)  # it no longer waits: forgotten, a new wait is timed afresh
+    waiting.append(("case-7", "case-1"))
+    assert alerts.check(cfg, R({"o1"}), now=lambda: 1000.0 + 11 * h) == []

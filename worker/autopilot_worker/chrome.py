@@ -43,7 +43,7 @@ def chrome_argv(binary: str, port: int, profile: str) -> list[str]:
     mac_path = sys.platform != "darwin"
     if not binary or (mac_path and binary.startswith("/Users/")):
         raise ValueError("chrome binary")
-    if not 1024 <= port <= 65535:
+    if port != 0 and not 1024 <= port <= 65535:  # 0: Chrome picks a free port and writes it to DevToolsActivePort (plan #254)
         raise ValueError("port")
     if not profile.startswith("/") or (mac_path and profile.startswith("/Users/")) or ".." in profile.split("/"):
         raise ValueError("profile")

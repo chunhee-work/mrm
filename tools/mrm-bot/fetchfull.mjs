@@ -1,5 +1,5 @@
 import { chromium } from 'playwright-core'; import { readFileSync, writeFileSync, existsSync } from 'fs';
-const [,,TF,OUT]=process.argv;const T=JSON.parse(readFileSync(TF,'utf8'));const SESS=readFileSync(process.env.HOME+'/mrm-bot/session_base.txt','utf8').trim();
+const [,,TF,OUT]=process.argv;const T=JSON.parse(readFileSync(TF,'utf8'));const SF=process.env.SESSF||'session_base.txt';const SESS=readFileSync(SF.startsWith('/')?SF:process.env.HOME+'/mrm-bot/'+SF,'utf8').trim();
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));const page=await b.contexts()[0].newPage();
 await page.goto('https://www.merimen.com.my/claims/index.cfm?fusebox=MTRroot&fuseaction=dsp_main&'+SESS,{waitUntil:'domcontentloaded'});
 for(const t of T){for(const [k,fn] of [['main',t.id+'.jpg'],['nb1',t.id+'_1.jpg'],['nb2',t.id+'_2.jpg']]){const id=t.docs[k];if(!id)continue;const p=OUT+'/'+fn;if(existsSync(p))continue;

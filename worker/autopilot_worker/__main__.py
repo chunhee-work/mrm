@@ -10,7 +10,8 @@ import sys
 import threading
 import time
 
-from .config import Config, account_for
+from . import chrome_ports
+from .config import Config, account_for  # noqa: F401  (tests import it from here)
 from .case_lines import took
 from .pipeline import Driver
 from .loop import _at, housekeeping, run_job, tick, tick_error_line
@@ -326,6 +327,8 @@ def _one_slots_process(cfg: Config, *, hold: bool = True) -> bool:
         pass  # the open below names the folder
     paths = [os.path.join(cfg.state_dir or ".", "worker_slots.lock")]
     paths += [os.path.join(lock_dir, f"autopilot-worker-chrome-{int(p)}.lock") for p in sorted(set((cfg.accounts or {}).values()))]
+    if chrome_ports.auto_on():  # one auto worker per machine (plan #254): it counts and closes every auto Chrome of the host
+        paths.append(os.path.join(lock_dir, "autopilot-worker-chrome-auto.lock"))
     got = []
     for path in paths:
         try:
@@ -354,13 +357,24 @@ def _one_slots_process(cfg: Config, *, hold: bool = True) -> bool:
     return True
 
 
+def _all_ports(cfg: Config) -> list[int]:
+    """The static Chromes, plus (WORKER_CHROME_AUTO) every auto Chrome of this state folder that runs and proves itself now."""
+    ports = set((cfg.accounts or {}).values())
+    if chrome_ports.auto_on():
+        try:
+            ports |= set(chrome_ports.running_ports(cfg.state_dir))
+        except Exception:  # noqa: BLE001
+            pass
+    return sorted(ports)
+
+
 def _close_left_step_tabs(cfg: Config) -> None:
     """At start (every mode): the step tabs a killed job of the last run left open are closed by their recorded ids. Only those
     ids; a tab the worker did not open itself is never closed here."""
     from .login_flow import close_target
 
     ids = load_step_tabs(cfg.state_dir)
-    for port in sorted(set(cfg.accounts.values())):
+    for port in _all_ports(cfg):
         for tid in ids:
             close_target(port, tid)  # a tab that is gone (or on another Chrome) is a no-op; never the last tab of a window
     # ids Chrome no longer has are forgotten; one close_target would not close (the window's last tab) stays, so it never counts as
@@ -372,7 +386,7 @@ def _forget_gone_step_tabs(cfg: Config, opener=None) -> None:
     from urllib.request import urlopen
 
     alive: set[str] = set()
-    for port in sorted(set(cfg.accounts.values())):
+    for port in _all_ports(cfg):
         try:
             with (opener or urlopen)(f"http://127.0.0.1:{int(port)}/json/list", timeout=5) as r:
                 alive |= {str(t.get("id")) for t in json.loads(r.read() or b"[]") if isinstance(t, dict)}
@@ -422,12 +436,36 @@ def _namer_factory(cfg: Config):
     return namer
 
 
+def _step_tab_ids() -> set[str]:
+    with _STEP_TABS_LOCK:
+        return set(STEP_TABS)
+
+
+def refuse_auto_start(cfg: Config, repo) -> None:
+    """WORKER_CHROME_AUTO=on (plan #254): refused at start when the batch scripts' static table and the config do not fit auto mode."""
+    if not chrome_ports.auto_on():
+        return
+    if int(getattr(cfg, "slots", 1) or 1) <= 1:
+        # the one-slot loop keeps every port it ever saw alive by port number (keepalive), also after the port went to another org
+        raise SystemExit("WORKER_CHROME_AUTO=on needs WORKER_SLOTS of 2 or more")
+    ports = list((cfg.accounts or {}).values())
+    if len(ports) != len(set(ports)):
+        raise SystemExit("WORKER_CHROME_AUTO=on: two WORKER_ACCOUNTS entries use the same port")
+    bad = [k for k in (cfg.accounts or {}) if chrome_ports.KEY_RE.match(k)]
+    if bad:
+        raise SystemExit("WORKER_CHROME_AUTO=on: a WORKER_ACCOUNTS name has the auto form a<32 hex>; rename it")
+    why = chrome_ports.start_check(cfg, repo)
+    if why:
+        raise SystemExit(why)
+
+
 def _launch(argv: list[str]) -> None:
     # The debugging port is bound to 127.0.0.1 by chrome_argv. The profile keeps the human's login.
     # Chrome gets a short list of environment variables (chrome.chrome_env), never the worker's keys.
     from .chrome import chrome_env
 
-    subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, env=chrome_env(os.environ))
+    subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                     env=chrome_env(os.environ))
 
 
 def _inspect(port: int):
@@ -743,27 +781,65 @@ def _page_provider(cfg: Config):
         def pop(self, k, default=None):
             return self._d().pop(k, default)
 
+        def keys(self) -> list:
+            return list(self._d())
+
     state = _State()
 
+    def _forget_stale(pm) -> None:
+        """Auto mode (plan #254): this thread's connections to a Chrome that is no longer in the map, or not the one proven on its
+        port now, are stopped (each holds a Playwright driver process; an auto port is rarely asked for again)."""
+        if not pm.on:
+            return
+        live = {int(p) for p in pm.accounts.values()}
+        for p in state.keys():
+            old = state[p]
+            want = pm.browsers.get(str(p))
+            if p not in live or (want is not None and len(old) > 2 and old[2] != want):
+                state.pop(p, None)
+                try:
+                    old[0].stop()
+                except Exception:  # noqa: BLE001
+                    pass
+
     def _browser(org_id: str):
-        account = account_for(org_id, cfg.accounts, cfg.org_accounts)
-        if not account:
+        pm = chrome_ports.current(cfg)
+        _forget_stale(pm)
+        port = pm.port(org_id)
+        if not port:
             return None, None
-        port = cfg.accounts[account]
+        if port in state and pm.on:
+            # an auto Chrome's port is the OS's to give again (plan #254): a connection to a Chrome that went away, or to an earlier
+            # Chrome on this port, is dropped and its driver stopped, never reused
+            old = state[port]
+            want = pm.browsers.get(str(port))
+            try:
+                dead = not old[1].is_connected()
+            except Exception:  # noqa: BLE001
+                dead = True
+            if dead or (want is not None and len(old) > 2 and old[2] != want):
+                state.pop(port, None)
+                try:
+                    old[0].stop()
+                except Exception:  # noqa: BLE001
+                    pass
         if port not in state:
             from playwright.sync_api import sync_playwright
 
             pw = sync_playwright().start()
             try:
-                state[port] = (pw, pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}"))
+                want = pm.browsers.get(str(port)) if pm.on else None
+                # an auto Chrome is attached by its proven browser id: another Chrome that got the port refuses the connect
+                url = f"ws://127.0.0.1:{port}{want}" if want else f"http://127.0.0.1:{port}"
+                state[port] = (pw, pw.chromium.connect_over_cdp(url), want)
             except Exception:
                 pw.stop()  # a connect that fails leaves no driver process behind
                 raise
         return port, state[port][1]
 
     def _drop(org_id: str) -> None:
-        account = account_for(org_id, cfg.accounts, cfg.org_accounts)
-        old = state.pop(cfg.accounts[account], None) if account else None
+        port = chrome_ports.current(cfg).port(org_id)
+        old = state.pop(port, None) if port else None
         if old:
             try:
                 old[0].stop()
@@ -895,7 +971,8 @@ def main() -> None:
     cfg = replace(Config.from_env(), mailer=_mail)
     refuse_unsafe_start(cfg)
     repo = PgRepo(cfg.database_url, cfg.db_transport)
-    repo.set_ports(cfg.accounts, cfg.org_accounts)  # a portless session row counts only on the Chrome the config gives it
+    refuse_auto_start(cfg, repo)
+    repo.set_ports(cfg.accounts, cfg.org_accounts, chrome_ports.auto_on())  # a portless session row counts only on the Chrome the config gives it
     from . import relogin as relogin_mod
 
     relogin_mod.load_own_tabs(cfg.state_dir)  # which logged-in tab the last re-login opened survives a restart
@@ -903,7 +980,7 @@ def main() -> None:
     page_for = _page_provider(cfg)
     driver = _CdpDriver(script, page_for=page_for)
     # WORKER_MAC_SCRIPTS: the batch scripts pick their Chrome by account name (tools/batch/mrm.py ACCOUNTS): the org's own port
-    driver.cdp_port_for = lambda org_id: cfg.accounts.get(account_for(org_id, cfg.accounts, cfg.org_accounts) or "")
+    driver.cdp_port_for = lambda org_id: chrome_ports.current(cfg).port(org_id)  # one snapshot per call (plan #254)
     from . import step2_ai
 
     driver.step2_reviewer = step2_ai.from_env(dict(os.environ))  # None unless STEP2_AI=on and ANTHROPIC_API_KEY is set
@@ -996,7 +1073,7 @@ def main() -> None:
             subprocess.run(
                 ["node", script, "continue"],
                 env={**os.environ, "CDP_PORT": str(port)},
-                timeout=20, capture_output=True, text=True,
+                timeout=10, capture_output=True, text=True,
             )
         except subprocess.TimeoutExpired:  # a slow tab: try again next tick, never stop the tick (claims and the lease reclaim follow)
             print("keepalive: timeout", file=sys.stderr, flush=True)
@@ -1052,7 +1129,7 @@ def main() -> None:
         while True:
             sweep_files()
             try:
-                housekeeping(cfg, repo, launch=_launch, inspect=_inspect, keep=_keep, fetch_page=fetch_page, master=master,
+                housekeeping(cfg, repo, launch=_launch, inspect=_inspect, keep=_keep, fetch_page=fetch_page, master=master, step_tabs=_step_tab_ids,
                              delete_blob=delete_blob if shots else None, relogin_fetch=relogin_fetch)
             except Exception as e:
                 print(tick_error_line(e), file=sys.stderr)
@@ -1096,7 +1173,7 @@ def main() -> None:
         while not stopping.is_set():
             sweep_files()
             try:
-                relogin = housekeeping(cfg, repo, launch=_launch, inspect=_inspect, keep=_keep, fetch_page=fetch_page, master=master,
+                relogin = housekeeping(cfg, repo, launch=_launch, inspect=_inspect, keep=_keep, fetch_page=fetch_page, master=master, step_tabs=_step_tab_ids,
                                        delete_blob=delete_blob if shots else None, relogin_fetch=relogin_fetch, busy_orgs=pool.busy_orgs,
                                        running_ids=pool.running_ids)
                 fill_slots(cfg, repo, pool, stopping, relogin_ready=relogin is not None, skip_orgs=paused_orgs)

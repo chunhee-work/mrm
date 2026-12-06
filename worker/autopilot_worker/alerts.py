@@ -18,6 +18,7 @@ import time
 from . import agent, progress, rules
 
 STUCK_MIN = 15
+CAR_WAIT_H = 4
 
 
 def _state_path() -> str:
@@ -28,16 +29,18 @@ def _load() -> dict:
     try:
         d = json.load(open(_state_path(), encoding="utf-8"))
         return {"stuck": [int(x) for x in d.get("stuck", [])][-200:], "billing": float(d.get("billing") or 0), "pull": bool(d.get("pull")),
-                "pull_at": float(d.get("pull_at") or 0)}
+                "pull_at": float(d.get("pull_at") or 0), "car": [str(x) for x in d.get("car", [])][-200:],
+                "car_seen": {str(k): float(v) for k, v in dict(d.get("car_seen") or {}).items()}}
     except (OSError, ValueError, TypeError):
-        return {"stuck": [], "billing": 0.0, "pull": False, "pull_at": 0.0}
+        return {"stuck": [], "billing": 0.0, "pull": False, "pull_at": 0.0, "car": [], "car_seen": {}}
 
 
 def _save(st: dict) -> None:
     try:
         p = _state_path()
         with open(p + ".tmp", "w", encoding="utf-8") as f:
-            json.dump({"stuck": st["stuck"][-200:], "billing": st["billing"], "pull": st["pull"], "pull_at": st.get("pull_at", 0.0)}, f)
+            json.dump({"stuck": st["stuck"][-200:], "billing": st["billing"], "pull": st["pull"], "pull_at": st.get("pull_at", 0.0),
+                       "car": st.get("car", [])[-200:], "car_seen": st.get("car_seen", {})}, f)
         os.replace(p + ".tmp", p)
     except OSError:
         pass
@@ -131,6 +134,34 @@ def check(cfg, repo, *, now=time.time) -> list[str]:
                   "the worker computer's GitHub login or network."):
             st["pull"], st["pull_at"] = True, now()
             done.append("pull")
+    # plan #254 section F: a case that has waited CAR_WAIT_H hours for the same car in another org (the other firm's case may
+    # wait for its user for days): one mail per case, to the host address only (case ids only: no plate, no org). The wait is
+    # timed from the first pass that saw it; a case that no longer waits is forgotten
+    try:
+        waits = dict(repo.same_car_waits()) if hasattr(repo, "same_car_waits") else {}
+    except Exception:  # noqa: BLE001
+        waits = None
+    if waits is not None:
+        seen = {k: v for k, v in st["car_seen"].items() if k in waits}
+        for case_id in waits:
+            seen.setdefault(case_id, now())
+        kept = [k for k in st["car"] if k in waits]  # a wait that ended may be mailed again if it comes back
+        if seen != st["car_seen"] or kept != st["car"]:
+            st["car_seen"], st["car"] = seen, kept
+            _save(st)  # the first sighting is kept across a restart
+        fixed = (os.environ.get("WORKER_ALERT_EMAIL") or "").strip()
+        for case_id, first in seen.items():
+            other = waits[case_id]
+            if case_id in st["car"] or not fixed or now() - first < CAR_WAIT_H * 3600:
+                continue
+            if _send(cfg, fixed, f"案子等同一辆车超过 {CAR_WAIT_H} 小时 / A case waits over {CAR_WAIT_H} h for the same car",
+                      f"案子 {case_id} 已经等了 {CAR_WAIT_H} 小时以上，因为另一个账号的案子 {other} 是同一辆车，还没做完（同一车牌的两件案子不会同时在 Merimen 里做）。"
+                      "请联系那件案子的用户把它做完（只有失败的案子，它的用户才能删除；不要在数据库里手动删除）。"
+                      f" / Case {case_id} has waited over {CAR_WAIT_H} hours because case {other} of another account is the same car "
+                      "and is not finished (two cases of one plate never run in Merimen side by side). Please ask that case's user to "
+                      "finish it (its user can delete it only once it has failed; never delete it by hand in the database)."):
+                st["car"].append(case_id)
+                done.append(f"car:{case_id}")
     if done:
         _save(st)
     return done
