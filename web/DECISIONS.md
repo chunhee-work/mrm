@@ -127,8 +127,11 @@ Cloudflare Turnstile checks **sign-up, log-in and forgot-password** for bots (ow
   miss is a manual row; named from the catalogue label without code, part number and bracket), priced by `manual_prices.py`; a
   misc is never added by hand (playbook 08) and is a `MISC NOT TICKED` line; the lost-Save stop is only "nothing ticked at all";
   the account in the start lock is the `MRM_ACCOUNT` label (one label per Merimen login); the N labour Thatcham ticks for a door / windscreen no photo asks for is
-  unticked (one more Select Parts Save); a delete still on the page is tried once more. Only what still fails after that stops
-  the case, with the reason in the UI.
+  unticked (one more Select Parts Save); a delete still on the page is tried once more. Owner 2026-12-06 14:40 MYT ("never stop at a step,
+  all automated, try for 1 time only, if can't then just pass"): a Select Parts save not confirmed puts the job back once by
+  itself, a second time is passed (finish.py runs, a note); "did not fully land", NOT DELETED and the final check lines are
+  notes on the "ready to submit" event, not stops. PRICE / HINGE STOP stay stops (money), as do a plan CP
+  not in the catalogue, a crash after 3 put-backs, and the photo-work stops outside Step 2; each with its reason in the UI.
 - **`APPLYALL` (applyall.mjs, the owner's one-tab Mac script) is in the repo and off by default.** Whether it replaces the old
   chain is the owner's call after a clean gate run on 22322366 (design "Rollout"). Until then the worker runs only the old chain.
 - **finish.py writes `state/rows_<P>_now.json` after its last change; checkall.py reads that file (`ROWS_STATE=1`) on every

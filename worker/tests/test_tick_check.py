@@ -194,3 +194,48 @@ def test_auto_rows_with_manual_prices_off_get_a_price_stop_line(tmp_path, capsys
     P, C = {"CP": ["10@9"], "N": [], "manual": []}, {"cat": [["10@9", "Fog Lamp Front LH", ""]]}
     assert f("X1", "1", "2", "ticked 1|1|0|0", P, C) is True
     assert "PRICE STOP X1 Fog Lamp Front LH: an auto manual row has no price" in capsys.readouterr().out
+
+
+def test_a_label_with_no_code_keeps_its_first_word():
+    cat = {"cat": [["10@1", "Windscreen [Tinted Glass] (123)", ""], ["20@1", "AB12 [Rear] Tail Lamp LH (8155)", ""]]}
+    rows, skipped = tc.manual_rows(["CP 10@1", "CP 20@1"], cat, {})
+    assert [r[1] for r in rows] == ["Windscreen", "Tail Lamp LH"] and skipped == []
+
+
+def test_gone_parts_with_no_new_row_still_write_automan(tmp_path):
+    # review round 10: a gone CP already a manual row of the plan makes no row, but mac_run must still take it out of the box count
+    import json as _json
+    f, _, _ = _tick_readback(tmp_path, [{"sel": SEL_OK, "miss": [], "gone": ["CP 10@9"]}])
+    P = {"CP": ["10@1", "10@9"], "N": [], "manual": [["10", "Fog Lamp Front LH", "", "1", ""]]}
+    assert f("X1", "1", "2", "ticked 1|1|0|0", P, {"cat": [["10@9", "Fog Lamp Front LH", ""]]}) is True
+    am = _json.loads((tmp_path / "s2" / "automan_X1.json").read_text())
+    assert am["gone"] == ["10@9"] and am["manual"] == []
+
+
+def test_nothing_ticked_after_the_untick_save_is_a_stop(tmp_path):
+    import json as _json
+    b = tmp_path / "batch" / "report"; b.mkdir(parents=True)
+    (b / "final_X1.json").write_text(_json.dumps([{"name": "Quarter Panel Outer Rear RH"}]))
+    sel = dict(SEL_OK, CL=["Bumper Front", "Door Rear RH"])
+    empty = {"CP": [], "CL": [], "CLR": [], "CM": [], "btns": ["Save"]}
+    f, _, stops = _tick_readback(tmp_path, [{"sel": sel, "miss": [], "gone": []}, {"sel": empty, "miss": [], "gone": []}])
+    assert f("X1", "1", "2", "ticked 1|1|0|0", {"CP": ["10@1"], "N": ["Bumper Front"]}, {}) is False
+    assert "nothing ticked after the untick Save" in stops[0]
+
+
+def test_a_reapply_of_the_same_plan_does_not_tick_an_auto_row_part_again(tmp_path):
+    # review round 10: Try again (now put back by itself) must not bill a part twice (catalogue tick + the earlier manual row)
+    import json as _json
+    src = (ROOT / "tools/step2/apply_plan.py").read_text()
+    body = src[src.index("def prev_auto"):src.index("def tick_readback")]
+    (tmp_path / "s2").mkdir()
+    (tmp_path / "s2" / "automan_X1.json").write_text(_json.dumps(
+        {"items": ["CP 10@2"], "manual": [["10", "Grille", "", "1", ""]], "gone": [], "plan": "h1"}))
+    ns = {"json": _json, "H": str(tmp_path)}
+    exec(body, ns)
+    P = {"CP": ["10@1", "10@2"], "manual": [], "_hash": "h1"}
+    ns["prev_auto"]("X1", P)
+    assert P["CP"] == ["10@1"] and [m[1] for m in P["manual"]] == ["Grille"] and P["_auto"]["items"] == ["CP 10@2"]
+    P2 = {"CP": ["10@1", "10@2"], "manual": [], "_hash": "other"}   # another plan of the plate: the file is not used
+    ns["prev_auto"]("X1", P2)
+    assert P2["CP"] == ["10@1", "10@2"] and "_auto" not in P2

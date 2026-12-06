@@ -14,7 +14,7 @@ def manual_rows(items, cat, plan):
     that does not stay ticked, or is not on Select Parts at all, is added as a manual estimate row instead of a hand fix.
     items = "CP <value>"; cat = cat_<P>.json {"cat": [[value, label, ...]]}, labels like "LT0095 [All] Quarter Panel Liner Rear LH
     (6563858040)". The row name is the catalogue name without the code / group prefix, the part number and any bracket
-    (side_guard.label, then the bracket cut): "Quarter Panel Liner Rear LH"; the group is the part's own catalogue group.
+    (side_guard.label when the first word is a code, then the bracket cut): "Quarter Panel Liner Rear LH"; the group is the part's own catalogue group.
     -> (rows, skipped): rows = [group, name, "", qty, comment] (price "" = set by manual_prices, as every manual row); a name the
     plan already has as a manual row is left out (it is on the estimate already); skipped = the items with no catalogue label
     (cat_<P>.json missing or without that value): the caller prints them, never a silent drop."""
@@ -26,7 +26,7 @@ def manual_rows(items, cat, plan):
         k, _, v = it.partition(" ")
         if k != "CP":
             continue
-        full = re.sub(r"\s+", " ", side_guard.label(lab.get(v, ""))).strip()
+        full = re.sub(r"\s+", " ", _name(lab.get(v, ""))).strip()
         name = re.sub(r"\s*\[.*$", "", full).strip()
         if not name:
             skipped.append(it)
@@ -36,6 +36,14 @@ def manual_rows(items, cat, plan):
         have.add(name.lower())
         out.append([v.split("@")[0], name, "", str(qty.get(full) or qty.get(name) or 1), cmt.get(full) or cmt.get(name) or ""])
     return out, skipped
+
+
+def _name(label):
+    """side_guard.label, but the "<code> [<GROUP>] " prefix only comes off when its first word has a digit (a code): a label with no
+    code, "Windscreen [Tinted Glass] (123)", keeps its first word (review round 10)."""
+    if re.match(r"^\S*\d\S* \[[^\]]*\] ", label or ""):
+        return side_guard.label(label)
+    return re.sub(r"\s*\([^)]*\)\s*$", "", label or "").strip()
 
 
 def readback_lines(p, st):

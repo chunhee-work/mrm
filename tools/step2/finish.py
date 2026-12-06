@@ -5,7 +5,7 @@
 
 Per case, in parallel:
   1. delrow the plan's "delete" rows + Thatcham's own adds with no photo (Door Front/Rear LH/RH, Windscreen Front); a delete
-     still on the page afterwards is printed "NOT DELETED, delete by hand: [...]"
+     still on the page after one more automatic delete is printed "NOT DELETED after the automatic second delete ...: [...]" (a note)
   2. fillprices APPLY (N/A rows -> other side / price lists / price_lookup; flags < 5 refs)
   3. qty-2 Sensor/Bracket/Hinge/Strut... rows with no comment -> "Front LH & Front RH" / "Rear LH & Rear RH" (08);
      door hinge rows with no Upper/Lower comment -> "Upper LH & Lower LH" / "Upper RH"... (07, 08; tools/step2/hinge_cmt.py)
@@ -111,9 +111,9 @@ def one(p):
             out.append("delete retried: " + (next((l for l in reversed(o.splitlines()) if l.startswith("deleted rows")), "")[:160]
                                               or "delrow printed nothing"))
             left = side_guard.delete_left(gone, R, R0)
-        if left:
-            print(f"{p} NOT DELETED, delete by hand: {json.dumps(left)}", flush=True)
-            out.append("NOT DELETED, delete by hand: " + json.dumps(left))
+        if left:   # owner 2026-12-06 14:40 ("try for 1 time only, if can't then just pass"): a note on the case, never a stop
+            print(f"{p} NOT DELETED after the automatic second delete (left on the estimate, check before submitting): {json.dumps(left)}", flush=True)
+            out.append("NOT DELETED after 2 tries: " + json.dumps(left))
         tg = [t for t in tx if t not in left] if R else []
         if tg:   # after the check, only rows that are gone; starts with the plate, so mac_run.parse puts it on the case timeline
             print(f"{p} THATCHAM DELETED (no photo): {json.dumps(tg)}", flush=True)
@@ -180,7 +180,7 @@ par(one, plates)
 chk = subprocess.run([sys.executable, os.path.join(REPO, "tools/batch/checkall.py"), B] + plates, capture_output=True, text=True, cwd=REPO,
                      env={**os.environ, "ROWS_STATE": "1", "REUSE": ",".join(p for p in plates if fresh(p) and p not in DIRTY)}).stdout
 # 2026-12-06: the worker-only second delete of DOOR? / WINDSCREEN? rows after checkall is gone: one() deletes the same Thatcham adds
-# (side_guard.thatcham_extra) on every run and a delete still on the page is a "NOT DELETED, delete by hand" stop; checkall only reports.
+# (side_guard.thatcham_extra) on every run and a delete still on the page after the second try is a "NOT DELETED" note; checkall only reports.
 print(chk)
 if os.environ.get("NAMES_DIR"):
     print(subprocess.run([sys.executable, os.path.join(REPO, "tools/naming-desk/sync_check.py"), os.environ["NAMES_DIR"]] + plates,

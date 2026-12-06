@@ -88,12 +88,15 @@ if(st.miss.some(m=>/^(CP|CM) /.test(m))){   // only parts / misc are ticked agai
     // 2026-12-05 b14 review (Door Mirror planned, never ticked): read back, tick what is missing, save again with the old slow waits
   console.log('not ticked after save 1:',JSON.stringify(st.miss));
   // the retry ticks only the missing parts / misc: a second click on labour could swap the N/R column Merimen kept
-  const mv=k=>st.miss.filter(m=>m.startsWith(k+' ')).map(m=>m.slice(k.length+1));await tick({CP:mv('CP'),N:[],R:[],CM:mv('CM')});n0=navs;await clk('^Save$');await settle(n0,{quiet:6000,nonav:11000});if(await asShowing())why.push('Thatcham Apply & Submit still showing after the second Save');
+  const mv=k=>st.miss.filter(m=>m.startsWith(k+' ')).map(m=>m.slice(k.length+1));await tick({CP:mv('CP'),N:[],R:[],CM:mv('CM')});n0=navs;if(!await clk('^Save$'))why.push('no Save button for the re-tick');await settle(n0,{quiet:6000,nonav:11000});if(await asShowing())why.push('Thatcham Apply & Submit still showing after the second Save');
   await open(SEL,'input[type=checkbox][name=CP]');st=await state();}
 if(!st.n){why.push('Select Parts did not load after the Save (logged out?)');st.gone=[];st.miss=[];}   // a blank page is not "everything gone"
 R.sel=st.sel;R.notTicked=st.miss;R.notOnPage=st.gone;
 // PR 251 lost-Save rule: planned boxes on the page but nothing at all ticked now = that Save did not land
-if(!['CP','CL','CLR','CM'].some(k=>(st.sel[k]||[]).length)&&(T.CP.length+T.N.length+T.R.length+(T.CM||[]).length))why.push('nothing ticked after Save (Save did not land)');
+// review round 10: the old chain's rule: count only the part boxes that are on the page (a plan whose parts are all missing from
+// Select Parts, with nothing else, is no lost Save: those parts become manual rows)
+{const on=(k,a)=>(a||[]).filter(v=>!st.gone.includes(k+' '+v)).length;
+ if(st.n&&!['CP','CL','CLR','CM'].some(k=>(st.sel[k]||[]).length)&&(on('CP',T.CP)+on('N',T.N)+on('R',T.R)+on('CM',T.CM)))why.push('nothing ticked after Save (Save did not land)');}
 // 2026-12-06 (WYP5152 test): planned 'R Bodyside Section Front RH' never sticks while 'N Bodyside Section Front RH' is ticked (one of the two per label).
 // Ticking only adds (playbook 07), so the tick already there stays: report it, do not fall back to the old chain for it.
 {const other={N:'CLR',R:'CL'};const kept=st.miss.filter(m=>{const [k,...l]=m.split(' ');return other[k]&&(st.sel[other[k]]||[]).includes(l.join(' '));});
@@ -117,6 +120,7 @@ if(st.gone.length)console.log('planned but not on the page:',JSON.stringify(st.g
   n0=navs;await clk('^Save$');await settle(n0,{quiet:6000,nonav:11000});if(await asShowing())why.push('Thatcham Apply & Submit still showing after the untick Save');
   await open(SEL,'input[type=checkbox][name=CP]');st=await state();
   if(!st.n)why.push('Select Parts did not load after the untick Save (logged out?)');   // a blank page is not "unticked"
+  else if(!['CP','CL','CLR','CM'].some(k=>(st.sel[k]||[]).length))why.push('nothing ticked after the untick Save (Save did not land)');
   const left=st.n?bad.filter(l=>(st.sel.CL||[]).includes(l)):bad;if(st.n)R.sel=st.sel;
   console.log('THATCHAM LABOUR UNTICKED:',JSON.stringify(bad.filter(l=>!left.includes(l))),'('+u+' clicks)');
   if(left.length)console.log('THATCHAM LABOUR STILL TICKED (Merimen kept it):',JSON.stringify(left));R.untick=bad;R.untickLeft=left;}}

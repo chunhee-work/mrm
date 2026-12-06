@@ -812,6 +812,8 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
         return gone
     if (again := _cut_off(run, "B", driver, common)):
         return again
+    if run.again and run.ok:   # owner 2026-12-06 ("try for 1 time only"): a Select Parts save not confirmed / page not loaded
+        return Outcome("requeue", event="Phase B: a save on Select Parts was not confirmed. It runs once more by itself.", **common)
     if not run.ok:
         why = run.stops[0] if run.stops else f"phase_b ended with code {run.code}"
         return Outcome("failed", case_status="waiting_user", error="mac_phase_b", event=f"Phase B stopped. {why}"[:EVENT_MAX], **common)
@@ -822,8 +824,12 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
             os.remove(os.path.join(batch, f))
         except OSError:
             pass
+    # owner 2026-12-06 14:40: what Step 2 tried once and could not do is shown with the result, never a stop
+    notes = ("" if not run.notes else f" The worker tried these once and went on, check them in Merimen before submitting "
+             f"({len(run.notes)}): " + " | ".join(run.notes))
     return Outcome(
-        "done", case_status="checking", enqueue=["checks"], event="Ready to submit in Merimen by hand (Phase B done by the batch scripts)",
+        "done", case_status="checking", enqueue=["checks"],
+        event=f"Ready to submit in Merimen by hand (Phase B done by the batch scripts).{notes}"[:EVENT_MAX],
         require_snapshot=case.get("photos_snapshot"),
         stale_event="Phase B saved, but the names changed meanwhile. A new Phase B runs once 完成 is pressed on the new names", **common,
     )

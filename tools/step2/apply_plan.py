@@ -96,10 +96,28 @@ def auto_manual(p,P,C,cp,gone):
     if rows: print(p,'AUTO MANUAL ROWS (not kept on / not on Select Parts):',json.dumps(cp),'->',json.dumps([m[1] for m in rows]),flush=True)
     if rows and not manual_prices.on():
         for r in rows: print(f"PRICE STOP {p} {r[1]}: an auto manual row has no price (MANUAL_PRICES off). Check and type its price in Merimen, then press 完成 again",flush=True)
-    if auto['manual']: json.dump({k:auto[k] for k in ('items','manual','gone')},open(f'{H}/s2/automan_{p}.json','w'))
+    if rows and P.get('_priced'): P['_priced']=False   # rows made after applyall's det stage failed: the old chain prices again
+    # review round 10: also with only gone CPs (no row: already a manual row of the plan, or no name), so mac_run's landing check
+    # takes them out of the box count; 'plan' ties the file to this plan for a re-apply (one(): prev_auto)
+    if auto['manual'] or auto['gone']: json.dump({**{k:auto[k] for k in ('items','manual','gone')},'plan':P.get('_hash','')},open(f'{H}/s2/automan_{p}.json','w'))
     else:
         try: os.remove(f'{H}/s2/automan_{p}.json')
         except OSError: pass
+def prev_auto(p,P):
+    """Review round 10: a re-apply of the SAME plan (Try again put back by itself, or a fallback) must not tick again a part an
+    earlier run already turned into a manual row: Merimen may keep the tick this time and the part is then billed twice (catalogue
+    row + manual row). The earlier automan_<P>.json of this plan (same 'plan' hash) -> those parts come out of the ticks, their
+    manual rows stay in the plan (addparts skips rows already on the estimate), and P['_auto'] carries them on."""
+    try: am=json.load(open(f'{H}/s2/automan_{p}.json'))
+    except (OSError,ValueError): return
+    if not P.get('_hash') or am.get('plan')!=P['_hash']: return
+    items={i[3:] for i in am.get('items') or [] if str(i).startswith('CP ')}
+    if not items: return
+    P['CP']=[v for v in P.get('CP') or [] if v not in items]
+    have={str(m[1]).lower() for m in P.get('manual') or [] if len(m)>1}
+    P.setdefault('manual',[]).extend([m for m in am.get('manual') or [] if len(m)>1 and str(m[1]).lower() not in have])
+    P['_auto']={'items':list(am.get('items') or []),'manual':list(am.get('manual') or []),'gone':list(am.get('gone') or [])}
+    print(p,'AUTO MANUAL ROWS of the earlier run kept (not ticked again):',json.dumps(sorted(items)),flush=True)
 def tick_readback(p,c,e,o,P=None,C=None):
     """After tickall (2026-12-06 Mac live test): read Select Parts back, tick once more what did not stick, read again.
     Owner 2026-12-06 ("all automated", no hand step in Merimen): a part that still does not stick, or is not on Select Parts,
@@ -144,6 +162,8 @@ def tick_readback(p,c,e,o,P=None,C=None):
         left=[l for l in un if l in (sel3.get('CL') or [])]
         print(p,'THATCHAM LABOUR UNTICKED:',json.dumps([l for l in un if l not in left]),flush=True)
         if left: print(p,'THATCHAM LABOUR STILL TICKED (Merimen kept it):',json.dumps(left),flush=True)
+        if not any(sel3.get(k) for k in ('CP','CL','CLR','CM')):   # review round 10: the lost-Save rule after the untick Save too
+            nostop(p,"STOP: Select Parts Save did not keep the ticks (nothing ticked after the untick Save)"); return False
         sel=sel3
     open(f'{H}/state/sel_{p}_mine.json','w').write(json.dumps(sel))
     return True
@@ -226,7 +246,8 @@ def sel_lines(p,R):
     if R.get('labourNotTicked'): print(p,'LABOUR NOT TICKED (Merimen took it off, check):',json.dumps(R['labourNotTicked']),flush=True)
 def one(p):
     c,e=ids[p]
-    P=json.load(open(f'{H}/s2/final_plan_{p}.json'))
+    raw=open(f'{H}/s2/final_plan_{p}.json','rb').read(); P=json.loads(raw)
+    import hashlib; P['_hash']=hashlib.sha1(raw).hexdigest()[:16]
     pair_rule(p,P)
     # 2026-11-29 (b13 PPT5678/TDA3796): a planning agent wrote 52155BZ270 for catalogue 52155BZ250 -> tickall skipped it silently.
     # Every CP value must exist in the catalogue; a wrong suffix with ONE catalogue value of the same group + 5-char part root is
@@ -247,6 +268,7 @@ def one(p):
         for n in labour_table.plan_labour(P,C,plate=p,out=lambda l: print(l,flush=True)): print(f"NOTE {p} {n}",flush=True)
     for k,l,why in side_guard.guard(P,C,side_guard.names_for(B,p,H)): print(p,'SIDE GUARD removed',k,l,'-',why,flush=True)
     for l in side_guard.sensor_pairs(P,C): print(p,'sensor',l,'qty 2 +',P['cmt'][l],flush=True)
+    prev_auto(p,P)
     json.dump({'CP':P['CP'],'N':P['N'],'R':P['R'],'CM':P.get('CM',[])},open(f'{H}/s2/apply_{p}.json','w'))   # parts + labour + misc in ONE save
     if applyall_on() and applyall(p,c,e,P,C): return
     o=run('tickall.mjs',c,e,'session_base.txt',f'{H}/s2/apply_{p}.json',log=f'{H}/s2/apply_{p}.log'); print(p,'tick',[l for l in o.splitlines() if 'ticked' in l][:1])

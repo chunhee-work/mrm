@@ -164,3 +164,21 @@ Fixed (rev 16, commit 3bc5bcd):
 
 Local runs: worker suite 1280 passed / 82 skipped; browser files with Chromium + FAKE_MERIMEN_SLOW 34 passed; cdp, waitready,
 case-stop pass; sync-playbook --check OK.
+
+## Round 10 (rev 16): not clean
+Reviewers: design critic, implementation readiness, codebase details. All ran. 1 Blocker, Majors, Nits.
+
+Fixed (rev 17), together with the owner's 14:40 rule ("never stop at a step ... try for 1 time only, if can't then just pass"):
+- Blocker: NOT DELETED was still a hand stop: now a note on the ready event (§9).
+- Major: the remaining Step 2 hand-step sentences (Try again, not confirmed twice, did not fully land, final checks): §9 put the
+  job back once by itself, then pass with notes; finish.py runs on the pass; PRICE / HINGE STOP stay (money).
+- Major: automan written only with auto rows: now also with gone CPs (landing count).
+- Major: applyall lost-Save rule counted parts not on the page: counts only boxes on the page, like the old chain.
+- Major: a part billed twice on a re-apply: `prev_auto` keeps the earlier auto rows and does not tick those parts again (plan hash).
+- Major: gate catalogue entry with a made-up group: a real group with a part number that does not exist.
+- Major: rows added after a priced det stage were not priced: `_priced` reset.
+- Nits: lost-Save rule after the untick Save (both paths); applyall re-tick Save checked; label with no code keeps its first word;
+  revision list; file list / test names.
+
+Local runs: worker suite 1285 passed / 82 skipped; browser files with Chromium + FAKE_MERIMEN_SLOW 38 passed; case-stop,
+waitready, sync-playbook --check pass.

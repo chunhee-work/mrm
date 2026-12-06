@@ -90,9 +90,10 @@ _STOP = [
     re.compile(r"NOT (re-)?uploaded|NOT relabelled|NOT re-sent|by hand \(.*playbook"),
     re.compile(r"not in photoplan\.json|NO head-start catalogue"),
     re.compile(r"photos still short|hand fix \(playbook"),
-    # finish.py (2026-12-06 WYP5152): a planned / Thatcham delete still on the page after delrow.mjs
-    re.compile(r"NOT DELETED, delete by hand"),
 ]
+# owner 2026-12-06 14:40 MYT ("never stop at a step, all automated, try for 1 time only, if can't then just pass"): what Step 2
+# tried once and could not do is a NOTE on the "ready to submit" event, never a case stop
+_NOTE = [re.compile(r"NOT DELETED")]   # finish.py: a planned / Thatcham delete still on the page after the automatic second delrow
 # naming.py prints these without the plate (one case = one batch, so they are this case's): the photo list was not built
 _PRICE_STOP = re.compile(r"^(?:PRICE|HINGE) STOP (\S+) (.+)$")  # tools/step2/manual_prices.py, finish.py (plan #246)
 _SOFT_PHOTOS = re.compile(r"original photos not found|run `final` first")
@@ -121,6 +122,9 @@ class MacRun:
     logged_out: bool = False  # Merimen logged out during the run (tools/batch/mrm.py wait_login with MRM_WORKER=1: exit 75)
     photo_stage: bool = False  # phase B: the run ended inside phase_b.py after its photo writes began (playbook 06)
     chrome_changed: bool = False  # the account's own auto Chrome went away under the run (exit 76): put back, plan #254
+    notes: list[str] = field(default_factory=list)  # phase B: what Step 2 tried once and could not do (owner 2026-12-06): shown, no stop
+    again: bool = False  # phase B: a Select Parts save was not confirmed the first time: the job runs once more by itself
+    hard: list[str] = field(default_factory=list)  # stops that stay stops in phase B (money: PRICE / HINGE STOP)
 
     @property
     def ok(self) -> bool:
@@ -392,6 +396,9 @@ def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool
             # plan #246 (manual price / door hinge comment a person must check): the case line shows the sentence, not the tag
             if f"{plate}: {ps.group(2)}"[:400] not in run.stops:
                 run.stops.append(f"{plate}: {ps.group(2)}"[:400])
+                run.hard.append(f"{plate}: {ps.group(2)}"[:400])
+        elif any(rx.search(line) for rx in _NOTE) and plate in line:
+            run.notes.append(line[:400])
         elif any(rx.search(line) for rx in _STOP) and (plate in line or line.startswith(("STOP", "Traceback"))) and not (test and worklist):
             run.stops.append(line[:400])  # TEST makes no case, so a new case is never in the worklist
         elif _ERR.search(line) and plate in line:
@@ -776,6 +783,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         t_apply = time.time() - 1
         code, out = runner([sys.executable, _script("step2", "apply_plan.py"), plate], env, timeout)
     applied = parse("B", plate, code, out, batch, test=test, script="finish.py" if done_branch else "apply_plan.py")
+    finished = False   # finish.py ran here after a "not confirmed twice" pass
     cut = applied.logged_out or applied.chrome_changed  # a logout or the account's Chrome going away (exit 76): put back, nothing to say
     clean = True
     if done_branch is False:
@@ -836,29 +844,41 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         # review round 11: the same names were not confirmed twice -> a cause that repeats; never a loop of re-applies. Nothing on
         # the estimate was written after Select Parts, and the done mark means only the final checks run next: say all of it
         # the fix comes first and the cause last, so the 400-character cap of say() can only cut the cause (review round 14)
-        say("A save on Select Parts was not confirmed twice in a row: in Merimen tick the parts, labour N/R and misc, press "
-            "Save, each Thatcham Apply & Submit and Next on Select Parts, then on the estimate add the manual rows, conditions, misc, paint, qty and comments by hand, "
-            "then press Try again (only the final checks run then). Cause: " + stop_line)
+        # owner 2026-12-06 14:40 ("never stop at a step ... try for 1 time only, if can't then just pass"): no hand fix is asked;
+        # the worker goes on with the final auto-fix and checks (finish.py, which apply_plan.py skipped for this plate) and the
+        # case ends "ready to submit" with this note on top
+        applied.notes.insert(0, f"{plate}: a save on Select Parts was not confirmed twice (tried once more by itself), the worker "
+                                f"went on: check the ticks, manual rows and estimate details in Merimen before submitting. Cause: {stop_line}"[:400])
         with open(done_mark, "w", encoding="utf-8") as f:
             f.write(names)
         for m in (nn_mark,):   # review round 21: a later forced re-apply (done mark deleted) starts again at "first time"
             if os.path.exists(m):
                 os.remove(m)
+        applied.stops = [x for x in applied.stops if not re.search(r"\bSTOP: ", x)]   # the not-confirmed STOP is the note above
+        if os.environ.get("FINISH", "1") == "1":
+            code2, out2 = runner([sys.executable, _script("step2", "finish.py"), plate], env, timeout)
+            fin = parse("B", plate, code2, out2, batch, test=test, script="finish.py")
+            applied.lines += fin.lines; applied.stops += fin.stops; applied.notes += fin.notes; applied.hard += fin.hard
+            applied.code, applied.logged_out, applied.chrome_changed = fin.code, fin.logged_out, fin.chrome_changed
+            out, finished = out2, True
     elif no_next and code == 0 and not cut:
+        # owner 2026-12-06: the first time, the job runs once more by itself (what a person did by pressing Try again)
         if names:
             with open(nn_mark, "w", encoding="utf-8") as f:
                 f.write(names)
-        say("A save on Select Parts was not confirmed, so the estimate was not filled: press Try again without changing "
-            "anything. Cause: " + stop_line)
+        applied.again = True
+        applied.stops = [x for x in applied.stops if not re.search(r"\bSTOP: ", x)]
+        applied.lines.append(f"a save on Select Parts was not confirmed: Phase B runs once more by itself. Cause: {stop_line}"[:400])
     elif done_branch is False and code == 0 and not cut and not clean and unloaded:
-        # the Select Parts page never loaded: nothing was ticked that a person could have removed, so the next 完成 applies again
-        say("the Select Parts page did not load, the parts were not ticked (manual rows and details were saved): press 完成 again "
-            "without changing anything")
+        # the Select Parts page never loaded: nothing was ticked that a person could have removed. Owner 2026-12-06 ("try for 1 time
+        # only"): the job runs once more by itself (unl_mark: a second time it is "did not fully land", a note below)
+        applied.again = True
+        applied.lines.append("the Select Parts page did not load, the parts were not ticked: Phase B runs once more by itself")
     elif done_branch is False and code == 0 and not cut and not clean:
         # never applied again by itself: a cause that repeats (a part code not on the page, a row Merimen stores in other words) would
         # tick back what a person removed and add the manual row once more on every press -> the next 完成 runs only the final checks
-        say("Step 2 did not fully land in Merimen (ticks, manual rows, PDC, misc or paint): add what is missing by hand, "
-            "then press 完成 again (only the final checks run then)")
+        applied.notes.insert(0, f"{plate}: Step 2 did not fully land in Merimen (ticks, manual rows, PDC, misc or paint), the worker "
+                                "went on: check the estimate before submitting")
         if names:
             with open(done_mark, "w", encoding="utf-8") as f:
                 f.write(names)
@@ -868,13 +888,23 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         # ran to its end and every apply step landed (a crash, a timeout, a logout or a step that came back empty applies again)
         with open(done_mark, "w", encoding="utf-8") as f:
             f.write(names)
-    if applied.ok and os.environ.get("FINISH", "1") == "1":
+    if (applied.ok or finished) and not applied.again and os.environ.get("FINISH", "1") == "1":
         applied.stops += _checks_b_finish(plate, out)
+    if done_branch is not None:
+        # owner 2026-12-06 14:40: everything Step 2 tried and could not do is a note on the "ready to submit" event, never a stop.
+        # Stops that stay: money a person must confirm (PRICE / HINGE STOP), a crash / exit code (put back by mac_phase._cut_off),
+        # FINISH=0, a plan that names a CP not in the catalogue (nothing was applied)
+        keep = lambda x: x in applied.hard or " crashed: " in x or "ended with code" in x or "FINISH=0" in x or "CP not in catalogue" in x  # noqa: E731
+        applied.notes += [x for x in applied.stops if not keep(x)]
+        applied.stops = [x for x in applied.stops if keep(x)]
     run.code = applied.code
     run.lines += applied.lines
     run.stops += applied.stops
     run.logged_out = applied.logged_out
     run.chrome_changed = run.chrome_changed or applied.chrome_changed
+    run.notes += applied.notes
+    run.again = applied.again
+    run.hard += applied.hard
     return run
 
 
