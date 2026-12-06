@@ -391,3 +391,12 @@ first)"; applyall runs twice per case, one tab per stage, and the file per stage
 fallback Save count; Item 6 rev 26 / 31 bullets untangled (applyall call site lands with Item 7; KEEP_AFTER_DONE file named);
 helper-cut list names untick_on; MacRun.notes comes with Item 3.
 Not fixed (recorded): applyall re-tick checks st.n not btns (settled round 21); STILL TICKED wording when the untick found no box.
+
+## Round 26 (rev 32): CLEAN (second in a row): the loop has converged
+Reviewers: design critic, implementation readiness, codebase details. All ran; no Blocker, no Major.
+
+Nits fixed (rev 33): stale comments (mac_run `_apply_clean`, tick_readback docstring, tick_check `n`); lost-Save count wording
+in Item 6; "created 0600"; verification stamp.
+Not fixed (recorded): revision-log style of Items 6-7; Alternatives rows citing the owner's quotes via DECISIONS.md; windscreen
+view-photo test; §6 step 4 example wording; incomplete "no RESULT line" list; `P['_hash']` wording in one bullet; side_guard
+not named in Item 6's file list; hinge-comment sentence wider than the code.

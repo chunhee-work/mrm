@@ -139,7 +139,7 @@ def tick_readback(p,c,e,o,P=None,C=None):
     Owner 2026-12-06 ("all automated", no hand step in Merimen): a part that still does not stick, or is not on Select Parts,
     becomes a manual estimate row (auto_manual, added to P['manual'] before addparts; a misc is a printed line); the N labour Thatcham ticked for a
     door / windscreen no photo asks for is unticked (one more Save). Labour Merimen takes off = a note. A Save that did not land
-    (nothing of any kind ticked), or a page that cannot be read (after the tick or the untick Save) = a STOP (nostop: Try again, nothing to do in Merimen). False = stop."""
+    (nothing of any kind ticked), or a page that cannot be read (after the tick or the untick Save) = a STOP (nostop; the worker puts the job back once by itself, §9). False = stop."""
     P=P if P is not None else {}
     st=_selcheck(c,e,p)
     # review round 16: the lost-Save rule on the FIRST read-back, before any re-tick: a re-tick that lands would hide a lost Save

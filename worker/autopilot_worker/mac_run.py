@@ -630,8 +630,9 @@ def _apply_clean(plate: str, out: str, plan: dict | None = None, rows: list | No
             if any(str(g).startswith(("CP ", "CM ")) for g in gone or []):
                 return False
     if any(ln.startswith(f"{plate} applyall done") for ln in lines):
-        # APPLYALL=1 (2026-12-06): applyall.mjs printed "done" only after its own read-back found every planned part and misc box
-        # ticked, every manual row saved, no empty condition and the qty / comments saved; it prints no tick / est / fillempty lines.
+        # APPLYALL=1 (2026-12-06): applyall.mjs printed "done" after its read-back (a part still off is cpStill -> an auto manual
+        # row, a misc still off a MISC NOT TICKED note), every manual row saved, no empty condition and the qty / comments saved;
+        # it prints no tick / est / fillempty lines.
         # The manual rows are still checked here against the rows read after the run.
         on = {_norm_row(r[0]) for r in rows or [] if isinstance(r, (list, tuple)) and r}
         return not manual or (bool(rows) and all(d in on for d in manual))

@@ -1,4 +1,4 @@
-# Port the Mac live-test fixes into the website worker (PR 260, rev 32, 2026-12-06)
+# Port the Mac live-test fixes into the website worker (PR 260, rev 33, 2026-12-06)
 
 Revisions:
 - rev 2 took in `egm-260/zoom_out_report.md`;
@@ -33,7 +33,8 @@ Revisions:
 - rev 29 took in review-loop round 22;
 - rev 30 took in review-loop round 23;
 - rev 31 took in review-loop round 24;
-- rev 32 took in review-loop round 25 (clean; Nits only).
+- rev 32 took in review-loop round 25 (clean; Nits only);
+- rev 33 took in review-loop round 26 (clean; Nits only): the loop converged.
 
 ## Goals & Non-Goals
 ### Goal
@@ -187,7 +188,7 @@ Every apply_plan, finish and checkall run starts with the login checks.
   macOS user (`/tmp/mrm-start-<uid>-<account>`, or `MRM_START_LOCK`). The worker and the owner can drive the same account
   (TC0607 on 9322 and 9222), so a lock per `~/mrm-bot` would not space them; different accounts do not wait for each other. The account is the worker's account label `MRM_ACCOUNT` (`mrm.py` `_ACC_TAG`),
   not the Merimen login itself: this assumes one label per Merimen login. Today that holds (TC0607 is the one label of that login;
-  each auto account of plan #254 is its own Merimen user). Two labels on one login would get two locks (Risks). The file is opened 0600,
+  each auto account of plan #254 is its own Merimen user). Two labels on one login would get two locks (Risks). The file is created 0600,
   never through a link, and only used when it belongs to this user. If not, the same lock in the user's own home folder
   (`~/.mrm-start-<account>.lock` from the password database, not `$HOME`, which differs for the worker; `MRM_START_LOCK_HOME` in tests) is
   used, so starts stay spaced. Only when neither opens does each start wait one full gap, with a warning.
@@ -874,7 +875,7 @@ owner's rules repo; confirm it there).
 6. Turn `APPLYALL=1` on only after a clean gate run and the owner's decision on the old chain.
 
 ## Detailed Implementation Plan
-Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on the branch (2026-12-06, rev 31):
+Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on the branch (2026-12-06, rev 33):
 - `python -m pytest worker/tests -q`: 1320 passed, 82 skipped (CI has no Chromium);
 - the browser files with Chromium (`PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers python -m pytest -rs
   worker/tests/test_saved_manual_rows.py worker/tests/test_thatcham_delete.py worker/tests/test_tick_check.py
@@ -1008,7 +1009,7 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
   (untick those CL labels); `s2/automan_<P>.json` for mac_run. `manual_rows` strips the `<code> [<GROUP>] ` prefix only when
   the first word has a digit (`tick_check._name`), so a label with no code keeps its first word.
 - After the untick Save, both paths apply the lost-Save rule again (nothing of any kind ticked = STOP / `why`). applyall's
-  lost-Save rule counts, like the old chain, only planned boxes that are on the page (`st.gone` taken out), and a re-tick with no
+  lost-Save rule counts only planned boxes that are on the page (`st.gone` taken out; §6 step 4: a different count from the old chain's, same intent), and a re-tick with no
   Save button is a `why`.
 - Modify `worker/autopilot_worker/mac_run.py` `phase_b`: read `s2/automan_<P>.json` of this run into the landing check's plan
   (gone CPs out of the count, the new manual rows in).

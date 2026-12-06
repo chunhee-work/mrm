@@ -1,4 +1,4 @@
-"""Select Parts read-back after tickall.mjs (2026-12-06, WYP5152 live test). selcheck.mjs gives {sel, miss, gone}; apply_plan.py ticks
+"""Select Parts read-back after tickall.mjs (2026-12-06, WYP5152 live test). selcheck.mjs gives {sel, miss, gone, n}; apply_plan.py ticks
 once more what did not stick, reads again and calls readback_lines()."""
 import json
 import os
