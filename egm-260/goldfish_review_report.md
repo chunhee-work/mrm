@@ -269,3 +269,17 @@ Fixed (rev 22):
   duplicate listings; first-tick-line-only landing count in a slow-page case; STILL TICKED wording when the untick found no box.
 
 Local runs: worker suite 1306 passed / 82 skipped; browser files with Chromium + FAKE_MERIMEN_SLOW 49 passed; sync-playbook passes.
+
+## Round 16 (rev 22): not clean
+Reviewers: design critic (2 Majors), implementation readiness (1 Major), codebase details (1 Major, same as IR). All ran.
+
+Fixed (rev 23):
+- Major: the CP-not-in-catalogue re-plan got the same head-start plan back: `headstart_snap_<P>.json` is removed too, so a full
+  plan is made.
+- Major: prev_auto's line on a re-run was not a note: now `AUTO MANUAL ROWS (of the earlier run, ...)`.
+- Major: a re-tick before the lost-Save check hid a lost first Save: the rule runs on the first read-back too (both paths).
+- Nits: requeue event names its cause (`again_why`); qty / cmt looked up before the rename; marks kept after done; note lists;
+  gate-run rule for an unconfirmed untick Save; untick-dropped labour / misc not reported (accepted).
+- Not fixed (recorded): unloaded + money stop falls to "did not fully land" (near unreachable).
+
+Local runs: worker suite 1309 passed / 82 skipped; browser files with Chromium + FAKE_MERIMEN_SLOW 50 passed; case-stop passes.

@@ -130,6 +130,7 @@ class MacRun:
     logged_out: bool = False  # Merimen logged out during the run (tools/batch/mrm.py wait_login with MRM_WORKER=1: exit 75)
     photo_stage: bool = False  # phase B: the run ended inside phase_b.py after its photo writes began (playbook 06)
     chrome_changed: bool = False  # the account's own auto Chrome went away under the run (exit 76): put back, plan #254
+    again_why: str = ""   # review round 16: the requeue event's cause when it is not a Select Parts save / page (CP not in catalogue)
     notes: list[str] = field(default_factory=list)  # phase B: what Step 2 tried once and could not do (owner 2026-12-06): shown, no stop
     again: bool = False  # phase B: a Select Parts save was not confirmed the first time: the job runs once more by itself
     hard: list[str] = field(default_factory=list)  # stops that stay stops in phase B (money: PRICE / HINGE STOP)
@@ -904,13 +905,17 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         # nothing was ticked: no done mark (review round 11). Review round 15: a planner error that the same plan repeats on every
         # press -> the plan made for these names is dropped, so the next run plans again; the first time that run is automatic
         # (owner: try once), a second time it stays a stop (its Try again plans once more)
-        if os.path.exists(mark):
-            os.remove(mark)
+        # review round 16: the head start (mac_headstart.plan) would hand back the same plan: its snapshot goes too, so the next
+        # run makes a full plan (mac_plan.plan)
+        for f in (mark, os.path.join(batch, f"headstart_snap_{plate}.json")):
+            if os.path.exists(f):
+                os.remove(f)
         cc_mark = os.path.join(batch, f"plan_cpcat_{plate}.txt")
         if names and _read(cc_mark) != names and not applied.hard:
             with open(cc_mark, "w", encoding="utf-8") as f:
                 f.write(names)
             applied.again = True
+            applied.again_why = "the plan named a part code this case's catalogue does not have, so the plan is made again"
             applied.stops = [x for x in applied.stops if "CP not in catalogue" not in x]
             applied.lines.append("the plan named a part code this case's catalogue does not have: the plan is made again and "
                                  "Phase B runs once more by itself")
@@ -969,6 +974,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     run.chrome_changed = run.chrome_changed or applied.chrome_changed
     run.notes += applied.notes
     run.again = applied.again
+    run.again_why = applied.again_why
     run.hard += applied.hard
     return run
 

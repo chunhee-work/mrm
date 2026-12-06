@@ -344,3 +344,11 @@ def test_an_auto_row_follows_the_playbook_quarter_liner_name():
     cat = {"cat": [["10@2", "LT0095 [All] Quarter Panel Liner Rear LH (6563858040)"]]}
     rows, skipped = tc.manual_rows(["CP 10@2"], cat, {"manual": []})
     assert rows[0][1] == "Quarter Liner LH"
+
+
+def test_a_lost_first_save_stops_before_any_retick(tmp_path):
+    # review round 16: a re-tick that lands would hide a lost Save (the labour never saved)
+    f, calls, stops = _tick_readback(tmp_path, [{"sel": {"CP": [], "CL": [], "CLR": [], "CM": [], "btns": ["Save", "Next"]},
+                                                 "miss": ["CP 10@2", "N Bumper Front"], "gone": [], "n": 1}])
+    assert f("X1", "1", "2", "X1 tick ['ticked 1|1|0|0']", {"CP": ["10@2"]}, {}) is False
+    assert calls == [] and stops and "before any re-tick" in stops[0]

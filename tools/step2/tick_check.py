@@ -32,8 +32,8 @@ def manual_rows(items, cat, plan, copies=None):
         if k != "CP":
             continue
         full = re.sub(r"\s+", " ", _name(lab.get(v, ""))).strip()
-        name = re.sub(r"\s*\[.*$", "", full).strip()
-        name = _playbook_name(name)
+        cut = re.sub(r"\s*\[.*$", "", full).strip()
+        name = _playbook_name(cut)
         if not name:
             skipped.append(it)
             continue
@@ -42,7 +42,7 @@ def manual_rows(items, cat, plan, copies=None):
                 copies.append(it)
             continue
         have.add(name.lower())
-        out.append([v.split("@")[0], name, "", str(qty.get(full) or qty.get(name) or 1), cmt.get(full) or cmt.get(name) or ""])
+        out.append([v.split("@")[0], name, "", str(qty.get(full) or qty.get(cut) or qty.get(name) or 1), cmt.get(full) or cmt.get(cut) or cmt.get(name) or ""])
     return out, skipped
 
 

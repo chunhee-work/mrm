@@ -128,7 +128,8 @@ def prev_auto(p,P):
     have={str(m[1]).lower() for m in P.get('manual') or [] if len(m)>1}
     P.setdefault('manual',[]).extend([m for m in am.get('manual') or [] if len(m)>1 and str(m[1]).lower() not in have])
     P['_auto']={'items':list(am.get('items') or []),'manual':list(am.get('manual') or []),'gone':list(am.get('gone') or [])}
-    print(p,'AUTO MANUAL ROWS of the earlier run kept (not ticked again):',json.dumps(sorted(items)),flush=True)
+    # review round 16: a note like auto_manual's line (`AUTO MANUAL ROWS (`), so the re-run's ready event still lists them
+    print(p,'AUTO MANUAL ROWS (of the earlier run, kept, not ticked again):',json.dumps(sorted(items)),'->',json.dumps([m[1] for m in am.get('manual') or [] if len(m)>1]),flush=True)
 def tick_readback(p,c,e,o,P=None,C=None):
     """After tickall (2026-12-06 Mac live test): read Select Parts back, tick once more what did not stick, read again.
     Owner 2026-12-06 ("all automated", no hand step in Merimen): a part that still does not stick, or is not on Select Parts,
@@ -137,6 +138,14 @@ def tick_readback(p,c,e,o,P=None,C=None):
     (nothing of any kind ticked), or a page that cannot be read (after the tick or the untick Save) = a STOP (nostop: Try again, nothing to do in Merimen). False = stop."""
     P=P if P is not None else {}
     st=_selcheck(c,e,p)
+    # review round 16: the lost-Save rule on the FIRST read-back, before any re-tick: a re-tick that lands would hide a lost Save
+    # (labour never saved, reported as "Merimen took it off"), and it is one more Save after one that did not land (PR 251)
+    s1=(st or {}).get('sel') or {}
+    if st is not None and s1.get('btns') and (st.get('n') or 0)>0 and not any(s1.get(k) for k in ('CP','CL','CLR','CM')):
+        try: tk0=[int(x) for x in re.search(r"ticked (\d+)\|(\d+)\|(\d+)\|(\d+)",o).groups()]
+        except AttributeError: tk0=[]
+        if any(tk0):
+            nostop(p,"STOP: Select Parts Save did not keep the ticks (nothing ticked after Save, before any re-tick)"); return False
     # only a part or misc box is ticked again: labour Merimen took off comes off again (tick_check), and a second tickall on an
     # N/R label could swap which column stays ticked; every extra Save is one more Thatcham round
     if st and any(m.startswith(('CP ','CM ')) for m in st.get('miss') or []):

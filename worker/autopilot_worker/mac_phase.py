@@ -42,7 +42,7 @@ def root(env=None) -> str:
 
 # no customer details, only plate, Merimen case ids, the account name and the Step 2 plan (parts): the duplicate guard
 # (ids.txt, create_*) and the "same estimate on a re-run" / ticked-names guards (plan_* marks, final_plan_ copy), egm-mac r5
-KEEP_AFTER_DONE = re.compile(r"^(ids\.txt|create_submitted_.+|create_next_.+|plan_(made|applied|done|unloaded)_.+|plan_notes_.+\.json|final_plan_.+\.json)$")
+KEEP_AFTER_DONE = re.compile(r"^(ids\.txt|create_submitted_.+|create_next_.+|plan_(made|applied|done|unloaded|notconfirmed|cpcat)_.+|plan_notes_.+\.json|final_plan_.+\.json)$")
 
 
 def _stop_other_head_starts(batch: str, case: dict) -> None:
@@ -813,8 +813,8 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
     if (again := _cut_off(run, "B", driver, common)):
         return again
     if run.again and run.ok:   # owner 2026-12-06 ("try for 1 time only"): a Select Parts save not confirmed / page not loaded
-        return Outcome("requeue", event="Phase B: Select Parts did not go through (a save not confirmed, or the page did not load). "
-                                        "It runs once more by itself.", **common)
+        why = run.again_why or "Select Parts did not go through (a save not confirmed, or the page did not load)"
+        return Outcome("requeue", event=f"Phase B: {why}. It runs once more by itself.", **common)
     if not run.ok:
         why = run.stops[0] if run.stops else f"phase_b ended with code {run.code}"
         # review round 12: the notes stay OFF the stop event (they are NOTE lines on the timeline and come back on the ready event

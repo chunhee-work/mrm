@@ -84,6 +84,9 @@ const sv=await clk('^Save$');console.log('save',sv);if(!sv){selSaved=false;why.p
 const ta=await settle(n0,{quiet:3000,nonav:5500});console.log('thatcham',ta);if(await asShowing()){why.push('Thatcham Apply & Submit still showing after Save ('+ta+' presses)');throw new Error('selfail');}   // PR 251: no more Saves
 if(process.env.APPLYALL_FORCE_FAIL==='sel'){why.push('APPLYALL_FORCE_FAIL=sel (after the Select Parts Save, for the gate run)');throw new Error('selfail');}
 await open(SEL,'input[type=checkbox][name=CP]');st=await state();
+// review round 16: the lost-Save rule on the first read-back, before the re-tick (a re-tick that lands would hide a lost Save)
+{const on=(k,a)=>(a||[]).filter(v=>!st.gone.includes(k+' '+v)).length;
+ if(st.n&&!['CP','CL','CLR','CM'].some(k=>(st.sel[k]||[]).length)&&(on('CP',T.CP)+on('N',T.N)+on('R',T.R)+on('CM',T.CM))){why.push('nothing ticked after Save, before any re-tick (Save did not land)');throw new Error('selfail');}}
 if(st.miss.some(m=>/^(CP|CM) /.test(m))){   // only parts / misc are ticked again (labour Merimen takes off comes off again)
     // 2026-12-05 b14 review (Door Mirror planned, never ticked): read back, tick what is missing, save again with the old slow waits
   console.log('not ticked after save 1:',JSON.stringify(st.miss));

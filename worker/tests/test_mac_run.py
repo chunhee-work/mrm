@@ -1182,8 +1182,11 @@ def test_a_cp_not_in_the_catalogue_plans_again_once_by_itself(tmp_path):
     out = "BNN6055 STOP: CP not in catalogue 10@9 candidates []\n"
     run = lambda: mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
                                   runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    open(os.path.join(b, "headstart_snap_BNN6055.json"), "w").write("{}")
     first = run()
     assert first.ok and first.again and not os.path.exists(os.path.join(b, "plan_made_BNN6055.txt"))
+    assert not os.path.exists(os.path.join(b, "headstart_snap_BNN6055.json"))   # round 16: the next run makes a full plan
+    assert "catalogue" in first.again_why
     second = run()
     assert not second.ok and any("CP not in catalogue" in s for s in second.stops)
     assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
@@ -1192,3 +1195,15 @@ def test_a_cp_not_in_the_catalogue_plans_again_once_by_itself(tmp_path):
 def test_auto_manual_rows_are_a_note_on_the_ready_event(tmp_path):
     run = mac_run.parse("B", "BNN6055", 0, 'BNN6055 AUTO MANUAL ROWS (not kept on / not on Select Parts): ["CP 1@2"] -> ["Bracket"]\n', _batch(tmp_path))
     assert any("AUTO MANUAL ROWS" in n for n in run.notes)
+
+
+def test_the_requeue_event_names_the_cause(tmp_path):
+    case = {**_case(), "merimen_caseid": "123", "photos_done_at": "2026-11-30"}
+    again = mac_run.MacRun(phase="B", code=0, plate="BNN6055", again=True, again_why="the plan named a part code this case's catalogue does not have, so the plan is made again")
+    o = mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path), runner=lambda *a, **k: again)
+    assert o.job_state == "requeue" and "catalogue" in o.event and "Select Parts" not in o.event
+
+
+def test_the_earlier_runs_auto_rows_are_a_note_too(tmp_path):
+    run = mac_run.parse("B", "BNN6055", 0, 'BNN6055 AUTO MANUAL ROWS (of the earlier run, kept, not ticked again): ["CP 1@2"] -> ["Bracket"]\n', _batch(tmp_path))
+    assert any("of the earlier run" in n for n in run.notes)

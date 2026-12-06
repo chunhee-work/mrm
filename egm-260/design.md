@@ -1,4 +1,4 @@
-# Port the Mac live-test fixes into the website worker (PR 260, rev 22, 2026-12-06)
+# Port the Mac live-test fixes into the website worker (PR 260, rev 23, 2026-12-06)
 
 Revisions:
 - rev 2 took in `egm-260/zoom_out_report.md`;
@@ -23,7 +23,8 @@ Revisions:
 - rev 19 took in review-loop round 12;
 - rev 20 took in review-loop round 13;
 - rev 21 took in review-loop round 14;
-- rev 22 took in review-loop round 15.
+- rev 22 took in review-loop round 15;
+- rev 23 took in review-loop round 16.
 
 ## Goals & Non-Goals
 ### Goal
@@ -280,7 +281,9 @@ apply_plan's `tick_readback` runs after tickall's own STOP / "at" check, in this
    when any planned item is on the page and nothing is ticked, so a re-apply whose labour was all ticked already and whose Save was
    lost stops there and not here (accepted: both then go through §9's one re-run). One kind empty while another is
    ticked is not a lost Save: empty labour is Merimen taking it off (step 3), and every planned part off while labour or misc
-   stayed ticked goes to step 5 as manual rows.
+   stayed ticked goes to step 5 as manual rows. The rule is checked on the FIRST read-back too, before any re-tick (rev 23, both
+   paths: `... nothing ticked after Save, before any re-tick`): a re-tick that lands would otherwise hide a lost first Save (the
+   planned labour never saved, then printed as "Merimen took it off"), and it would be one more Save after one that did not land.
 5. **Parts to manual rows (owner 2026-12-06, "all automated"; `apply_plan.auto_manual`, shared with applyall).** A CP box still
    off after the re-tick, or a planned CP not on Select Parts at all, is never a stop and never a hand step:
    `tick_check.manual_rows` turns each into a manual estimate row, added to the plan's manual rows before addparts and priced by
@@ -290,7 +293,7 @@ apply_plan's `tick_readback` runs after tickall's own STOP / "at" check, in this
      Glass] (123)` keeps "Windscreen"), then cut at the first `[`: `LT0095 [All] Door Mirror RH (87910)` → `Door Mirror RH`. Then the playbook's
      manual-row names apply (`tick_check._playbook_name`; playbook 07 has one: "a manual row is named Quarter Liner LH/RH, never
      'Quarter Panel Liner'"), so `Quarter Panel Liner Rear LH` becomes `Quarter Liner LH` (rev 22). The plan's `qty` / `cmt` are
-     looked up by the catalogue name (or the name with its bracket).
+     looked up by the catalogue name with its bracket, then without it (before the rename), then the playbook name.
    - **Group:** the part's own catalogue group (the value before `@`).
    - **No name** (cat_<P>.json missing, or the value not in it): `<P> AUTO MANUAL ROW NOT ADDED (no name in the catalogue file,
      left out): [...]`, never a silent drop; the case goes on.
@@ -313,7 +316,8 @@ apply_plan's `tick_readback` runs after tickall's own STOP / "at" check, in this
    untick Save dropped it) becomes a manual row like step 5's, on both paths (old chain: `auto_manual` again; applyall: added to
    `cpStill`; rev 22). The labels match `THATCHAM_ROWS`' exact names (Door Front/Rear LH/RH, Windscreen Front); a labour label in
    another form is not unticked and stays (finish.py's row delete is not affected). `<P> THATCHAM LABOUR UNTICKED: [...]`
-   (only when the list is not empty); a label
+   (only when the list is not empty). Planned labour or misc that the untick Save dropped is not reported (only parts are
+   checked again; accepted: labour Merimen takes off is a line anyway, rev 23); a label
    Merimen keeps is printed `THATCHAM LABOUR STILL TICKED` (a note on the ready event, §9). The old chain picks the labels with
    `side_guard.labour_to_untick` (the ticked CL labels that `thatcham_labour` names), applyall with `thatcham_labour` itself
    (`T.unNames`). A STOP of that tickall run (Save or Apply & Submit not confirmed) is a STOP like step 1's, on both paths
@@ -516,7 +520,8 @@ The owner: "Never stop at a step, all automated, try for 1 time only, if can't t
 3. **Step 2 did not fully land** (the landing check): the note `Step 2 did not fully land in Merimen (...), the worker went on:
    check the estimate before submitting`, and the done mark (a later 完成 runs only the final checks, as before). Not for
    `STOP: CP not in catalogue`: nothing was ticked, so no done mark (5.).
-4. **Notes, not stops:** NOT DELETED (§3), `AUTO MANUAL ROW NOT ADDED`, `THATCHAM LABOUR STILL TICKED`, `MISC NOT TICKED`
+4. **Notes, not stops:** NOT DELETED (§3), `AUTO MANUAL ROWS (` (also prev_auto's `AUTO MANUAL ROWS (of the earlier run, ...)`
+   on a re-run, rev 23), `AUTO MANUAL ROW NOT ADDED`, `THATCHAM LABOUR STILL TICKED`, `MISC NOT TICKED`
    (`mac_run._NOTE`), the soft lines (`ADD?`, `tick []`, `est []`, `manual []`, said in words by `mac_run._plain`) and every
    final check line (checkall / sync_check problems, "did not run"). The final checks are read whenever the run itself went
    through (exit 0, not cut off, not taken back, no stop of 5.), also next to a soft line.
@@ -525,8 +530,10 @@ The owner: "Never stop at a step, all automated, try for 1 time only, if can't t
      `MANUAL_PRICES` off (§6 step 5);
    - `STOP: CP not in catalogue`: the plan names a part this case does not have; nothing was ticked (new here: no done mark).
      The same plan would repeat it on every press, so the plan made for these names is dropped (`plan_made_<P>`) and the next
-     run plans again; the first time for these names that run is automatic (`again`, mark `plan_cpcat_<P>`), the second time it
-     stays a stop whose Try again plans once more (rev 22).
+     run plans again; the head start's snapshot (`headstart_snap_<P>.json`) is removed too, or `mac_headstart.plan` would hand
+     back the same plan, so the next run makes a full plan (`mac_plan.plan`, rev 23). The first time for these names that run is
+     automatic (`again`, mark `plan_cpcat_<P>`; the requeue event names this cause, `MacRun.again_why`), the second time it stays
+     a stop whose Try again plans once more (rev 22).
      apply_plan does not take the plate out of the next steps for it (no `nostop`), so finish.py still runs on that case (the
      plan's and Thatcham's deletes, prices, comments): older behaviour, kept;
    - a crash (a `crashed:` line): put back by `mac_phase._cut_off` up to 3 tries, then a stop; a killed run (worker restart) the
@@ -547,8 +554,8 @@ long notes the last ones are only on the timeline: every note is also a `NOTE <n
 add its notes to the stop event (rev 19): the website reads the stop's kind and its button from the event's words
 (`web/src/lib/case-stop.ts` `classifyStop`), and a note's words ("check the estimate", `ADD?`) would change that kind; the notes
 are on the timeline and come back on the ready event of the next run. Notes are kept per names in `plan_notes_<P>.json` (kept
-after the case is done, like the marks: `mac_phase.KEEP_AFTER_DONE`). A finish-only run of the same names carries over only the
-apply-stage notes (`mac_run._APPLY_NOTE`: "did not fully land", "not confirmed twice", `AUTO MANUAL ROW NOT ADDED`,
+after the case is done, like the marks `plan_made / applied / done / unloaded / notconfirmed / cpcat`: `mac_phase.KEEP_AFTER_DONE`). A finish-only run of the same names carries over only the
+apply-stage notes (`mac_run._APPLY_NOTE`: "did not fully land", "not confirmed twice", `AUTO MANUAL ROWS (`, `AUTO MANUAL ROW NOT ADDED`,
 `THATCHAM LABOUR STILL TICKED`, `MISC NOT TICKED`, and the soft lines `tick []` / `est []` / `manual []` in words), because it
 does not run that stage again; the notes of finish.py (NOT DELETED, `ADD?`, the final checks) come afresh from its own run, so a
 problem a person fixed in Merimen before the new 完成 clears (rev 19). A new apply run starts the file again. The worker never
@@ -776,7 +783,8 @@ owner's rules repo; confirm it there).
        `THATCHAM DELETED`. **Gate rule for the untick:** if run 1 shows `STILL TICKED` (the N box came back), or the untick run's
        Save is not confirmed, put `UNTICK_THATCHAM=0` in the worker's launch environment before the restart (step 4 "After"),
        so the worker spends no Save on it; the labour then stays and the `STILL TICKED (untick off)` note tells the person. Tell the owner
-       which way it went;
+       which way it went. A run 1 whose untick Save is not confirmed has that STOP: rerun run 1 with `UNTICK_THATCHAM=0` (after
+       resetting the case) and go on with runs 2-7 under it; the gate is then clean by the other rules;
      - no line asks for a hand step except run 4's PRICE STOP and run 7's `-> fix:` line (the gate runs without `MRM_WORKER`,
        so `nostop` prints the owner-run fix line after run 7's expected STOP). §9 (put back once, then notes) lives in the worker's `mac_run`,
        which the gate run does not use: it is covered by the `test_mac_run.py` tests and watched on the first worker run
@@ -802,8 +810,8 @@ owner's rules repo; confirm it there).
 6. Turn `APPLYALL=1` on only after a clean gate run and the owner's decision on the old chain.
 
 ## Detailed Implementation Plan
-Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on the branch (2026-12-06, rev 22):
-- `python -m pytest worker/tests -q`: 1306 passed, 82 skipped (CI has no Chromium);
+Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on the branch (2026-12-06, rev 23):
+- `python -m pytest worker/tests -q`: 1309 passed, 82 skipped (CI has no Chromium);
 - the browser files with Chromium (`PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers python -m pytest -rs
   worker/tests/test_saved_manual_rows.py worker/tests/test_thatcham_delete.py worker/tests/test_tick_check.py
   worker/tests/test_applyall_fake.py`, with `FAKE_MERIMEN_SLOW=1`): all passed, none skipped. This local run is the merge gate
@@ -988,6 +996,12 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
     time (`plan_cpcat_<P>`); tests `test_buttons_but_no_part_box_is_a_select_parts_stop`,
     `test_a_part_the_untick_save_dropped_becomes_a_manual_row`, `test_an_auto_row_follows_the_playbook_quarter_liner_name`,
     `test_a_cp_not_in_the_catalogue_plans_again_once_by_itself`, `test_auto_manual_rows_are_a_note_on_the_ready_event`;
+  - rev 23: the lost-Save rule on the first read-back before any re-tick (`tick_readback`; applyall.mjs throws `selfail`);
+    prev_auto's line is `AUTO MANUAL ROWS (of the earlier run, ...)` (a note); the CP-not-in-catalogue branch also removes
+    `headstart_snap_<P>.json`; `MacRun.again_why` and the requeue event's cause; `KEEP_AFTER_DONE` keeps `plan_notconfirmed` /
+    `plan_cpcat`; `manual_rows` looks qty / cmt up by the catalogue name before the rename; tests
+    `test_a_lost_first_save_stops_before_any_retick`, `test_the_requeue_event_names_the_cause`,
+    `test_the_earlier_runs_auto_rows_are_a_note_too`;
   - `one()` sets `P['_file']` (the plan bytes' hash) and `P['_hash']` (plan bytes plus `side_guard.names_for`, so a revise for
     new names never brings back the earlier auto rows); `automan_<P>.json` gets `file` too, and `side_guard.cp_labels` reads its
     manual rows only when `file` matches the current `final_plan_<P>.json` bytes;
