@@ -19,8 +19,17 @@ if [ -n "${RULES_DIR:-}" ]; then
 else ok "rules: this repo (RULES_DIR not set)"; fi
 command -v node >/dev/null && ok "node $(node -v)" || bad "Node.js 18+ is not installed"
 [ -d "$LIVE/node_modules/playwright-core" ] && ok "playwright-core" || bad "cd ~/mrm-bot && npm install"
-python3 -c "import fitz" 2>/dev/null && ok "PyMuPDF" || bad "pip3 install pymupdf"
-python3 -c "import PIL" 2>/dev/null && ok "Pillow (naming page thumbnails)" || bad "pip3 install pillow"
+# check the python the worker really runs (its venv), not whatever python3 the shell finds first: WORKER_PYTHON, else the
+# running worker's own python, else python3
+PY="${WORKER_PYTHON:-}"
+if [ -z "$PY" ]; then
+  wpid="$(pgrep -f 'autopilot_worker' 2>/dev/null | head -1)"
+  [ -n "$wpid" ] && PY="$(ps -o command= -p "$wpid" 2>/dev/null | awk '{print $1}')"
+  case "$PY" in */python*) ;; *) PY="" ;; esac
+fi
+PY="${PY:-python3}"
+"$PY" -c "import fitz" 2>/dev/null && ok "PyMuPDF ($PY)" || bad "PyMuPDF missing in $PY: $PY -m pip install pymupdf (set WORKER_PYTHON to the worker's python if this is the wrong one)"
+"$PY" -c "import PIL" 2>/dev/null && ok "Pillow (naming page thumbnails, $PY)" || bad "Pillow missing in $PY: $PY -m pip install pillow"
 command -v "${WORKER_PLANNER_CMD:-claude}" >/dev/null && ok "Step 2 planner: ${WORKER_PLANNER_CMD:-claude}" || bad "the Claude Code CLI (claude) is not installed: the Step 2 plan cannot be made"
 [ -s "$LIVE/model_opts_sinar.json" ] && ok "model_opts_sinar.json" || bad "model_opts_sinar.json missing"
 # 2026-12-06: the one-tab Step 2 (APPLYALL=1) and the Select Parts read-back need these two in ~/mrm-bot (new files: sync.sh installs them)
