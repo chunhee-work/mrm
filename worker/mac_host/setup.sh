@@ -23,6 +23,11 @@ python3 -c "import fitz" 2>/dev/null && ok "PyMuPDF" || bad "pip3 install pymupd
 python3 -c "import PIL" 2>/dev/null && ok "Pillow (naming page thumbnails)" || bad "pip3 install pillow"
 command -v "${WORKER_PLANNER_CMD:-claude}" >/dev/null && ok "Step 2 planner: ${WORKER_PLANNER_CMD:-claude}" || bad "the Claude Code CLI (claude) is not installed: the Step 2 plan cannot be made"
 [ -s "$LIVE/model_opts_sinar.json" ] && ok "model_opts_sinar.json" || bad "model_opts_sinar.json missing"
+# 2026-12-06: the one-tab Step 2 (APPLYALL=1) and the Select Parts read-back need these two in ~/mrm-bot (new files: sync.sh installs them)
+for f in applyall.mjs selcheck.mjs; do
+  if [ ! -e "$LIVE/$f" ]; then cp "$RULES/tools/mrm-bot/$f" "$LIVE/$f" && echo "installed $f"; fi
+  cmp -s "$RULES/tools/mrm-bot/$f" "$LIVE/$f" && ok "$f" || bad "$f differs from the repo (FORCE=1 bash tools/mrm-bot/sync.sh install)"
+done
 n=$(bash "$RULES/tools/mrm-bot/sync.sh" diff | tail -1); [[ "$n" == 0* ]] && ok "~/mrm-bot = repo copy" || bad "$n (FORCE=1 bash tools/mrm-bot/sync.sh install)"
 mac=$(grep -l "/Users/" "$LIVE"/*.mjs 2>/dev/null | grep -v grabsess.mjs | xargs -r -n1 basename | tr '\n' ' ')
 [ -z "$mac" ] && ok "no Mac-only paths in the scripts" || bad "Mac-only paths in: $mac"
