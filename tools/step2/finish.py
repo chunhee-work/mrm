@@ -16,7 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.abspath(os.pat
 sys.path.insert(0, os.path.join(REPO, "tools", "batch"))
 from mrm import safe, par, ids, wait_login, H
 from checkall import CMT_RX
-from hinge_cmt import door_hinge_cmts, hinge_rule, rule_on as hinge_rule_on
+from hinge_cmt import door_hinge_cmts, hinge_rule, regulator_rule, rule_on as hinge_rule_on
 sys.path.insert(0, HERE)
 import manual_prices  # noqa: E402
 import side_guard  # noqa: E402
@@ -96,6 +96,10 @@ def one(p):
         fix.update({"=" + k: v for k, v in hfix.items()}); hk = {"=" + k for k in hfix}   # "=" = full-text key in setcmt.mjs
     else:
         fix.update(door_hinge_cmts(R, cm))
+    # 2026-12-06 (WYP5152): Door Regulator Motor [LHF & RHR same] / [RHF & LHR same]: Front/Rear from the row's own bracket
+    rfix, rlines = regulator_rule(R)
+    for l in rlines: print(f"{p} {l}", flush=True)
+    fix.update(rfix)
     if fix:
         f = f"{H}/s2/autocmt_{p}.json"; json.dump(fix, open(f, "w"))
         o = safe("setcmt.mjs", c, e, "session_base.txt", f) or ""; out.append("comments: " + json.dumps(fix, ensure_ascii=False))

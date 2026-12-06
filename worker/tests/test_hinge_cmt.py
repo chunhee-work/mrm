@@ -100,3 +100,25 @@ def test_wrong_comment_we_wrote_and_duplicated_pair_are_overwritten():
 
 def test_switch():
     assert hc.rule_on({}) and not hc.rule_on({"HINGE_CMT_RULE": "off"})
+
+
+# ---- 2026-12-06: Door Regulator Motor Front/Rear from its bracket ----------------------------------------------------------------
+def test_regulator_comment_from_the_bracket():
+    regulator_cmt = hc.regulator_cmt
+    f1, f2 = "Door Regulator Motor [LHF & RHR same]", "Door Regulator Motor [RHF & LHR same]"
+    assert regulator_cmt(f1, "Front RH") == "Rear RH"
+    assert regulator_cmt(f1, "RH") == "Rear RH"
+    assert regulator_cmt(f1, "Rear LH") == "Front LH"
+    assert regulator_cmt(f2, "Rear RH") == "Front RH" and regulator_cmt(f2, "Front LH") == "Rear LH"
+    assert regulator_cmt(f2, "Front LH & Rear RH") == "Front LH & Rear RH"  # two doors: left alone
+    assert regulator_cmt("Door Regulator Motor", "Front RH") == "Front RH"  # manual copy row, no bracket
+    assert regulator_cmt(f1, "") == "" and regulator_cmt("Door Lock [LHF & RHR same]", "Front RH") == "Front RH"
+
+
+def test_regulator_rule_writes_only_wrong_rows_with_full_keys():
+    regulator_rule = hc.regulator_rule
+    R = [["Door Regulator Motor", "1", "1", "Broken", "Door Regulator Motor [LHF & RHR same]", "catalogue", "Front RH"],
+         ["Door Regulator Motor", "1", "1", "Broken", "Door Regulator Motor [RHF & LHR same]", "catalogue", "Front RH"],
+         ["Door Regulator Motor", "1", "1", "Broken", "Door Regulator Motor", "manual", "Rear RH"]]
+    fix, lines = regulator_rule(R)
+    assert fix == {"=Door Regulator Motor [LHF & RHR same]": "Rear RH"} and len(lines) == 1
