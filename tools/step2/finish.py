@@ -63,7 +63,8 @@ def one(p):
     rf = f"{H}/state/rows_{p}_now.json"
     # 2026-12-06: after applyall.mjs its read-back is used (no Merimen page); otherwise one rows read, as before
     R0 = json.load(open(rf)) if F else rows(c, e)
-    have = {x[0] for x in R0} | {_key(x) for x in R0}
+    full = [str(x[4]) if len(x) > 4 and x[4] else str(x[0]) for x in R0]   # field 0 is cut at 45 characters
+    have = {x[0] for x in R0} | {_key(x) for x in R0} | set(full) | {_key([n]) for n in full}
     tx = side_guard.thatcham_extra(R0, side_guard.names_for(B, p, H))
     gone = sorted({d for d in P.get("delete") or [] if not R0 or d in have} | set(tx))
     if gone:
@@ -86,8 +87,10 @@ def one(p):
     R = R0 if reuse else rows(c, e)
     if gone:
         # 2026-12-06 (WYP5152 test): the line said "deleted" while delrow had matched nothing -> say what is still there
-        left = side_guard.not_deleted(gone, R)
+        left = side_guard.not_deleted(gone, R) if R else gone   # the rows could not be read: nothing is known to be gone
         if left:
+            if not R:
+                left = left + ["(the rows could not be read after the delete)"]
             print(f"{p} NOT DELETED, delete by hand: {json.dumps(left)}", flush=True)
             out.append("NOT DELETED, delete by hand: " + json.dumps(left))
     # owner 2026-11-30 (NCH5773: Bumper Rear Sensor qty 1, no comment; playbook 07 Sensors): ONE side-less bumper sensor row for an
@@ -141,7 +144,11 @@ def one(p):
         at = os.environ.get("DONE_PRESSED_AT")
         manual_prices.settle(B, p, rows(c, e), pressed_at=float(at) if at else None, out=lambda l: print(l, flush=True))
     if not (F and p not in DIRTY):   # applyall's read-back is still what the page shows: no second read
-        open(rf, "w").write(json.dumps(rows(c, e)))
+        Rn = rows(c, e)
+        if Rn:
+            open(rf, "w").write(json.dumps(Rn))
+        elif os.path.exists(rf):
+            os.remove(rf)   # a failed read is never handed to checkall as "no rows" (ROWS_STATE): checkall reads the page itself
     print(f"== {p}\n  " + ("\n  ".join(out) or "nothing to fix"), flush=True)
 
 

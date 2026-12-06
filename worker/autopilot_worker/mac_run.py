@@ -791,10 +791,14 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     elif unloaded and names and code == 0 and not cut:  # a crash or a logout does not use up the one retry
         with open(unl_mark, "w", encoding="utf-8") as f:
             f.write(names)
-    # any Select Parts STOP of apply_plan.py (tickall, the selstate read-back, gonext: a save not confirmed, a crash): apply_plan.py wrote nothing after it on this
+    # any Select Parts STOP of apply_plan.py (tickall, the selcheck read-back, gonext: a save not confirmed, a crash): apply_plan.py wrote nothing after it on this
     # plate and finish.py did not run on it, so the next 完成 applies the plan again (no done mark). Every "<PLATE> STOP:" line of
     # apply_plan.py is one of these except "CP not in catalogue" (review rounds 6-10, 2026-12-05)
-    no_next = done_branch is False and bool(re.search(rf"^\s*{re.escape(plate)} STOP: (?!CP not in catalogue)", out or "", re.M))
+    # 2026-12-06: a part / misc box Merimen would not keep after 2 tickall Saves is a fix by hand first (its own sentence below),
+    # not "a save not confirmed, change nothing"
+    hand_tick = done_branch is False and bool(re.search(rf"^\s*{re.escape(plate)} STOP: parts not ticked after 2 tries", out or "", re.M))
+    no_next = done_branch is False and not hand_tick and bool(
+        re.search(rf"^\s*{re.escape(plate)} STOP: (?!CP not in catalogue|parts not ticked after 2 tries)", out or "", re.M))
     if done_branch is False and code != 0 and not cut:
         say(f"apply_plan.py ended with code {code}: check the estimate; the next 完成 ticks the plan again (a part you unticked comes back)")
     nn_mark = os.path.join(batch, f"plan_notconfirmed_{plate}.txt")
@@ -812,6 +816,10 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         with open(done_mark, "w", encoding="utf-8") as f:
             f.write(names)
         os.remove(nn_mark)   # review round 21: a later forced re-apply (done mark deleted) starts again at "first time"
+    elif hand_tick and code == 0 and not cut:
+        # nothing after Select Parts was written: once a person ticked them, Try again applies the plan again and goes on
+        say("Some parts or misc did not stay ticked on Select Parts after 2 tries: tick them in Merimen by hand, then press "
+            "Try again (the rest of Step 2 runs then). Cause: " + stop_line)
     elif no_next and code == 0 and not cut:
         if names:
             with open(nn_mark, "w", encoding="utf-8") as f:
@@ -832,7 +840,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
                 f.write(names)
     if done_branch is False and os.environ.get("FINISH", "1") != "1":
         applied.stops.append(f"{plate}: FINISH=0: the final auto-fix and checks did not run, check the estimate by hand")
-    if names and code == 0 and not cut and clean and done_branch is False and not no_next:
+    if names and code == 0 and not cut and clean and done_branch is False and not no_next and not hand_tick:
         # ran to its end and every apply step landed (a crash, a timeout, a logout or a step that came back empty applies again)
         with open(done_mark, "w", encoding="utf-8") as f:
             f.write(names)

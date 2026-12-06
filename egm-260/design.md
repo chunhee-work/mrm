@@ -1,10 +1,11 @@
-# Port the Mac live-test fixes into the website worker (PR 260, rev 5, 2026-12-06)
+# Port the Mac live-test fixes into the website worker (PR 260, rev 6, 2026-12-06)
 
 Revisions:
 - rev 2 took in `egm-260/zoom_out_report.md`;
 - rev 3 took in `comprehension_report.md`;
 - rev 4 took in `critic_report.md`;
-- rev 5 took in `intermediate_zoom_out_report.md`.
+- rev 5 took in `intermediate_zoom_out_report.md`;
+- rev 6 took in `implementation_readiness_report.md`.
 
 ## Goals & Non-Goals
 ### Goal
@@ -186,7 +187,8 @@ finish.py runs it after the hinge rule.
 `selcheck.mjs` is read-only. It opens Select Parts and prints one JSON line with three parts:
 - `sel`: what is ticked now (CP, CL, CLR, CM), and whether the Save / Next buttons are there;
 - `miss`: planned items on the page that are not ticked;
-- `gone`: planned items that are not on the page.
+- `gone`: planned items that are not on the page;
+- `n`: the number of CP boxes on the page.
 
 apply_plan's `tick_readback` runs after tickall's own STOP / "at" check, in this order:
 1. **Re-tick.** If `miss` has a CP or CM entry, tickall runs once more. A STOP from that run, or no `at` line, is a STOP.
@@ -208,8 +210,14 @@ apply_plan's `tick_readback` runs after tickall's own STOP / "at" check, in this
    `STOP: Select Parts Save did not keep the ticks` when the kind is CP or CM, or when nothing at all is ticked. Labour that is
    empty while parts are ticked is Merimen taking it off: step 3 prints it, and it is not a stop.
 
-Every STOP goes through `nostop`, so gonext, the estimate steps and finish.py do not run for that plate. The web shows a STOP line
-containing "by hand" as a hand stop with the Try again button (`web/src/lib/case-stop.ts`, tested in `case-stop.test.ts`).
+Every STOP goes through `nostop`, so gonext, the estimate steps and finish.py do not run for that plate.
+
+The worker's own sentence for the stop (`mac_run.phase_b`):
+- **Step 4 stop**: "Some parts or misc did not stay ticked on Select Parts after 2 tries: tick them in Merimen by hand, then press Try
+  again (the rest of Step 2 runs then)". No done mark is written, so Try again applies the plan again.
+- **Any other STOP**: the existing PR 251 "not confirmed: press Try again without changing anything" sentence.
+
+The web shows both as a hand stop with the Try again button (`web/src/lib/case-stop.ts`).
 
 ### 7. `applyall.mjs` behind `APPLYALL=1`, default off (problem 7)
 **What it does.** With `APPLYALL=1`, apply_plan.py writes `s2/applyall_<P>.json`. The file holds CP, N, R, CM, qty, delete,
@@ -229,16 +237,20 @@ It prints one `RESULT {...}` line holding:
 **`ok` is false when any of these holds, including:**
 - there are no CP checkboxes on Select Parts (logged out, or the wrong case);
 - there is no Save button on Select Parts;
-- an Apply & Submit is still showing after the settle;
+- an Apply & Submit is still showing after the Save, after the second Save, or after Next;
+- a planned CP is not on Select Parts (the old chain fails the same case in `_apply_clean`);
 - nothing at all is ticked after the Save (lost Save);
 - a CP or CM box is still off after the second Save;
 - Next did not reach `dsp_details`;
 - a manual row was not saved;
 - a condition is empty;
 - a planned qty or comment is not on a row that exists;
-- there are no rows after the details Save;
+- there are no rows after the details Save, or the rows read with rows.mjs's function are not as many as the page's rows;
 - the paint popup was not saved;
-- the script threw an error.
+- the script threw an error;
+- `APPLYALL_FORCE_FAIL=1` is set (for the gate run's fallback check; it prints a not-`ok` `RESULT` before any page opens).
+
+apply_plan also takes a `RESULT` with no rows as not clean.
 
 A qty or comment whose row is absent is not checked here; the final photo-vs-rows check reports the missing row. Labour that
 Merimen took off is printed as in §6 and does not change `ok`.
@@ -278,7 +290,7 @@ The worker's landing check `mac_run._apply_clean` normally needs tickall / estfi
 `applyall done` instead, and still checks the plan's manual rows against the rows read after the run.
 
 **Reuse.**
-- `FRESH` is a set in apply_plan.py. It reaches finish.py as an env list, limited to plates that reach finish.
+- `FRESH` is a list in apply_plan.py. It reaches finish.py as an env list, limited to plates that reach finish.
 - `DIRTY` is a set in finish.py: the cases finish.py wrote to in Merimen.
 - A case is *fresh* when it is in `FRESH`, its `fresh_<P>.json` is under 15 min old, and it is not in `DIRTY`.
 
@@ -292,6 +304,11 @@ For a fresh case:
 
 On every path, applyall or not, finish.py's `one()` writes `state/rows_<P>_now.json` after its last change, and checkall.py
 reads that file (`ROWS_STATE=1`) instead of opening the page again seconds later.
+- A rows read that fails is never written: the file is removed, and checkall reads the page itself.
+- checkall treats an empty or unreadable file the same way.
+- After a delete, a failed rows read prints every wanted delete as `NOT DELETED ... (the rows could not be read after the
+  delete)`, a stop.
+- Deletes are matched on the full row name (rows field 4) as well as the 45-character field 0.
 
 **Install.** `worker/mac_host/setup.sh` installs and checks `applyall.mjs` and `selcheck.mjs`.
 
@@ -392,7 +409,7 @@ playbook/08 gains two lines under "Save + verify":
    - **Runs:**
      1. one with `APPLYALL` off;
      2. two with `APPLYALL=1`;
-     3. one `APPLYALL=1` run with applyall made to fail (rows.mjs moved away), to see the fallback.
+     3. one `APPLYALL=1` run with `APPLYALL_FORCE_FAIL=1`, to see the fallback.
    - **Clean means:**
      - no STOP line;
      - each `APPLYALL=1` run prints `applyall done`;
@@ -406,57 +423,105 @@ playbook/08 gains two lines under "Save + verify":
 6. Turn `APPLYALL=1` on only after a clean gate run and the owner's decision on the old chain.
 
 ## Detailed Implementation Plan
-Files, as built on branch `claude/project-thread-z52ma7`. Every `.mjs` change has a test that runs its page function in Chromium
-on a fixture page (addparts, delrow, selcheck), or runs the whole script on the fake Merimen (applyall).
+Changes on branch `claude/project-thread-z52ma7`. The tests below pass on the branch: 1261 passed, 82 skipped
+(`python -m pytest worker/tests -q`), plus `node --test worker/cdp.test.mjs` and `sync-playbook.mjs --check`.
 
-1. **Start gap.**
-   - `tools/batch/mrm.py`:
-     - `GAP` (env `START_GAP`, default 0.5) and `START_LOCK` (env `MRM_START_LOCK`, default `/tmp/mrm-start-<uid>`);
-     - `_stagger(clock, sleep)`: an exclusive `flock` on `START_LOCK`. It waits only when 0 < last + GAP - now <= GAP, and
-       rewrites a file it cannot parse;
-     - `run(*a, timeout, env)` calls it after `sync_session()`. `logged_in()` and `wait_login()` call it before each node start;
-     - `safe(..., env)`;
-     - `selcheck.mjs` is in `READ_ONLY`, the scripts `safe()` may run again after a worker relogin. The gap applies to them too.
-   - The `mac_run._gap` docstring is corrected.
-   - Test: `worker/tests/test_mrm_stagger.py` (the gap is kept, clock jump, bad file, `run()` calls it).
-2. **Saved manual rows.**
-   - `tools/mrm-bot/addparts.mjs` and `worker/autopilot_worker/merimen_step2.py` `_ADD`: a row with PDS or PPN is manual.
-   - Test: `worker/tests/test_saved_manual_rows.py` (a page with a saved PPN row: no second add).
-3. **Delete by name.**
-   - `tools/mrm-bot/delrow.mjs`: the bracket fallback.
-   - `side_guard.not_deleted`.
-   - finish.py: the `NOT DELETED` line. `mac_run._STOP`: makes it a stop.
-   - Tests: `worker/tests/test_thatcham_delete.py` and `test_mac_run.py::test_parse_a_delete_left_on_the_page_is_a_stop`.
-4. **Thatcham adds.**
-   - `tools/step2/side_guard.py` `thatcham_extra`, using `door_pos` / `side` like `why_not`.
-   - finish.py `one()`: `gone` = the plan's deletes that are on the page, plus `thatcham_extra`.
-   - checkall.py: reports `DOOR?` / `WINDSCREEN?`.
-   - The worker-only post-checkall delete is removed.
-   - Test: `test_thatcham_delete.py`, including a door that `guard()` keeps.
-5. **Regulator comment.**
-   - `tools/step2/hinge_cmt.py`: `REGULATOR`, `regulator_cmt`, `regulator_rule`. finish.py calls the rule.
-   - Test: `worker/tests/test_hinge_cmt.py`.
-6. **Tick read-back.**
-   - `tools/mrm-bot/selcheck.mjs` and `tools/step2/tick_check.py`.
-   - apply_plan.py: `_selcheck`, and `tick_readback(p, c, e, o)` (plate, case id, ext id, tickall's output). It replaces the
-     selstate read-back. selstate.mjs stays, for checkall's `sel_<P>_now.json`.
-   - Test: `worker/tests/test_tick_check.py`. It covers the lines, the CM stop, the re-tick on CP/CM only, the `mac_run` parse,
-     the source calls, and selcheck's page function.
-7. **applyall.**
-   - `tools/mrm-bot/applyall.mjs`: `STAGE`, `PRESS_AS`, the CP/CM re-tick, and the `ok` conditions.
-   - apply_plan.py:
-     - `FRESH`, `applyall_on`, `_applyall_run`, `applyall` and `sel_lines`;
-     - `price_manual`, run once per case.
-   - `mac_run._apply_clean`: accepts `applyall done`.
-   - finish.py: `FRESH`, `fresh()`, `DIRTY`.
-   - checkall.py: `REUSE`, `ROWS_STATE`. fillprices.py: `ROWS_STATE`.
-   - setup.sh: installs and checks applyall.mjs and selcheck.mjs.
-   - Tests:
-     - `test_applyall_fake.py` with `fake_merimen.py` (HTTPS fake Merimen, real Chromium): two `APPLYALL=1` runs, and the second
-       adds no row;
-     - the old chain end to end, behind `FAKE_MERIMEN_SLOW=1` (about 4 min, so CI skips it);
-     - `test_mac_run.py::test_an_applyall_run_counts_as_landed_when_its_manual_rows_are_on_the_page`.
-8. **Playbook and decisions.**
-   - `web/DECISIONS.md`: "Mac live-test port (2026-12-06)" (the start-lock scope and its cost, APPLYALL off, ROWS_STATE).
-   - playbook/07, playbook/08 and the synced copies.
-   - Test: `sync-playbook.mjs --check` in CI.
+**Order.** The items are built, and land, in this order. Each step leaves the suite green.
+1. Items 1, 2 and 5: independent.
+2. Item 3 together with its `mac_run._STOP` entry.
+3. Item 4.
+4. Item 6, which needs item 2's PPN check on re-runs.
+5. Item 7, which needs items 2, 3 and 6.
+6. Item 8.
+
+**Item 1. Start gap.**
+- Modify `tools/batch/mrm.py`:
+  - add `GAP` (env `START_GAP`, default 0.5 s) and `START_LOCK` (env `MRM_START_LOCK`, default `/tmp/mrm-start-<uid>`);
+  - new `_stagger(clock, sleep)`: it sleeps for the rest of the gap (last + GAP - now) when that is between 0 and GAP. A larger
+    value means the clock went back, and then it does not wait. It opens the lock 0600 without following a link, and overwrites
+    a file it cannot parse with the current time;
+  - `run(*a, timeout, env)` calls it after `sync_session()`, and `logged_in()` / `wait_login()` call it before each node start;
+  - `safe()` passes a new `env` argument to `run()`;
+  - add `selcheck.mjs` to `READ_ONLY`. These are the scripts `safe()` may run once more under the worker when their output
+    looked like a logout but the login check says OK.
+- Modify `worker/autopilot_worker/mac_run.py`: the `_gap` docstring now says node starts are spaced in `mrm.py`.
+- Tests in `worker/tests/test_mrm_stagger.py` (new):
+  - `test_second_start_waits_the_gap`;
+  - `test_clock_jump_and_bad_file_never_block`;
+  - `test_run_staggers_every_start_and_keeps_the_cdp`;
+  - `test_processes_started_together_are_spread`;
+  - `test_login_checks_are_staggered_too`.
+
+**Item 2. Saved manual rows.**
+- Modify `tools/mrm-bot/addparts.mjs` and `worker/autopilot_worker/merimen_step2.py` (`_ADD`): a row with a `PDS<i>` input or a
+  `PPN<i>` field is a manual row; its name is the first text node of `PTDS<i>`.
+- Tests in `worker/tests/test_saved_manual_rows.py` (new): `test_worker_add_skips_a_saved_manual_row` and
+  `test_addparts_reads_saved_manual_rows`. Both run the page function on a fixture page.
+
+**Item 3. Delete by name.**
+- Modify `tools/mrm-bot/delrow.mjs`: if the full name does not match, compare the row name without its `[bracket]`.
+- Modify `tools/step2/side_guard.py`: new `not_deleted(gone, rows)`, which matches on field 0 and on the full name.
+- Modify `tools/step2/finish.py`:
+  - print the `NOT DELETED, delete by hand` line, which includes the case where the rows could not be read;
+  - never write a failed rows read.
+- Modify `tools/batch/checkall.py`: an empty rows file is read from the page.
+- Modify `worker/autopilot_worker/mac_run.py`: add `NOT DELETED, delete by hand` to `_STOP`.
+- Tests:
+  - `worker/tests/test_thatcham_delete.py` (new): `test_delrow_bracket_match` and the `not_deleted` tests;
+  - `worker/tests/test_mac_run.py` (modify): `test_parse_a_delete_left_on_the_page_is_a_stop`.
+
+**Item 4. Thatcham adds.**
+- Modify `tools/step2/side_guard.py`: new `thatcham_extra(rows, names)`, using `door_pos` / `side` as `why_not` does.
+- Modify `tools/step2/finish.py` `one()`. `gone` is:
+  - the plan's deletes that are on the page, or all of them when the first rows read was empty;
+  - plus `thatcham_extra`.
+- Delete from `tools/step2/finish.py`: the worker-only delete after checkall.
+- Modify `tools/batch/checkall.py`: report `DOOR?` / `WINDSCREEN?` from `thatcham_extra`.
+- Test: `worker/tests/test_thatcham_delete.py`, including `test_a_door_the_side_guard_keeps_is_never_a_thatcham_add`.
+
+**Item 5. Regulator comment.**
+- Modify `tools/step2/hinge_cmt.py`: new `REGULATOR`, `regulator_cmt` and `regulator_rule`.
+- Modify `tools/step2/finish.py`: call `regulator_rule` after the hinge rule.
+- Test: `worker/tests/test_hinge_cmt.py` (modify), with two regulator tests.
+
+**Item 6. Tick read-back.**
+- Create `tools/mrm-bot/selcheck.mjs` (read-only) and `tools/step2/tick_check.py` (`readback_lines`).
+- Modify `tools/step2/apply_plan.py`:
+  - new `_selcheck`;
+  - new `tick_readback(p, c, e, o)`, which takes the plate, case id, ext id and tickall's output. It replaces the selstate
+    read-back. selstate.mjs stays for checkall's `sel_<P>_now.json`.
+- Modify `worker/autopilot_worker/mac_run.py` `phase_b`: the step 4 stop gets its own sentence and is not "not confirmed".
+- Tests:
+  - `worker/tests/test_tick_check.py` (new):
+    - `readback_lines`, including a CM box being a stop;
+    - selcheck's page function on a fixture page;
+    - `tick_readback` run with fake selcheck answers: labour-only miss, part miss re-ticked then a stop, unreadable page, lost
+      Save, and a re-tick that stops;
+  - `worker/tests/test_mac_run.py`: `test_parts_not_ticked_twice_asks_for_a_tick_by_hand_not_change_nothing`.
+
+**Item 7. applyall.**
+- Create `tools/mrm-bot/applyall.mjs`. It is based on the owner's `from-mac/applyall.mjs` (handoff zip), with the §7 changes.
+- Modify `tools/step2/apply_plan.py`:
+  - new `FRESH`, `applyall_on`, `_applyall_run`, `applyall` and `sel_lines`;
+  - new `price_manual`, shared by both paths and run once per case.
+- Modify `worker/autopilot_worker/mac_run.py` `_apply_clean`: accept the line `<P> applyall done in N s` as a clean apply.
+- Modify `tools/step2/finish.py`: new `FRESH`, `fresh()` and `DIRTY`.
+- Modify `tools/batch/checkall.py`: new `REUSE` and `ROWS_STATE`.
+- Modify `tools/batch/fillprices.py`: new `ROWS_STATE`.
+- Modify `worker/mac_host/setup.sh` and `tools/mrm-bot/README.md`. `tools/mrm-bot/sync.sh` needs no change: it installs every file
+  of the folder.
+- Tests:
+  - `worker/tests/test_applyall_fake.py` (new) with `worker/tests/fake_merimen.py` (new; HTTPS fake Merimen in real Chromium):
+    - `test_applyall_two_stages_then_a_second_run_adds_nothing`;
+    - `test_old_chain_reads_back_ticks_and_does_not_add_saved_manual_rows_twice`, behind `FAKE_MERIMEN_SLOW=1` (about 4 min, so CI skips it);
+  - `worker/tests/test_mac_run.py`: `test_an_applyall_run_counts_as_landed_when_its_manual_rows_are_on_the_page`.
+- Not unit-tested: finish.py / checkall.py / fillprices.py reuse (`FRESH` / `DIRTY` / `REUSE` / `ROWS_STATE`), and the fallback
+  after a not-`ok` run. Both are covered by gate runs 2 and 3, before `APPLYALL` is turned on. Accepted because the path is off by
+  default.
+
+**Item 8. Playbook and decisions.**
+- Modify `playbook/07-select-parts-and-labour.md` and `playbook/08-estimate-details.md` (the §8 lines).
+- Modify the generated copies: `web/src/lib/playbook/generated.ts`, `worker/autopilot_worker/playbook/*` and `manifest.json`
+  (`node scripts/sync-playbook.mjs`).
+- Modify `web/DECISIONS.md`: add "Mac live-test port (2026-12-06)".
+- Test: `sync-playbook.mjs --check` in CI.

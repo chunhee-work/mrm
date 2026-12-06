@@ -905,7 +905,8 @@ def test_every_gonext_stop_is_said_as_not_confirmed(tmp_path):
     assert "tickall.mjs failed:" in texts
     assert "gonext.mjs failed:" in texts
     py = open(os.path.join(root, "tools", "step2", "apply_plan.py"), encoding="utf-8").read()
-    texts += [t[1].split("{")[0].strip() for t in re.findall(r"""(['"])STOP: (.+?)\1""", py) if not t[1].startswith("CP not")]
+    texts += [t[1].split("{")[0].strip() for t in re.findall(r"""(['"])STOP: (.+?)\1""", py)
+              if not t[1].startswith(("CP not", "parts not ticked after 2 tries"))]   # those two have their own sentence
     texts = [t for t in texts if t]
     assert any(t.startswith("Select Parts Save did not keep the ticks") for t in texts)  # round 11 read-back, round 12
     assert any(t.startswith("Apply & Submit after Save") for t in texts)  # tickall's time-out, round 9
@@ -1018,3 +1019,16 @@ def test_an_applyall_run_counts_as_landed_when_its_manual_rows_are_on_the_page()
     assert not mac_run._apply_clean("BNN6055", out, plan, [["Bumper Front Cover", "1", "100.00", "A"]])
     # applyall not clean -> the old chain ran: its own lines decide, as before
     assert not mac_run._apply_clean("BNN6055", "BNN6055 applyall not clean -> the old chain: ['x']\n", plan, [])
+
+
+def test_parts_not_ticked_twice_asks_for_a_tick_by_hand_not_change_nothing(tmp_path):
+    b = _batch(tmp_path)
+    os.makedirs(os.path.join(b, "report"), exist_ok=True)
+    open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+    out = ("BNN6055 tick ['ticked 3|1|1|0']\n"
+           'BNN6055 STOP: parts not ticked after 2 tries: ["CP 10@1"] - tick them in Select Parts by hand, then Try again\n')
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                          runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    assert not run.ok and "tick them in Merimen by hand" in run.stops[0] and "without changing" not in run.stops[0]
+    assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))   # Try again applies the plan again
+    assert not os.path.exists(os.path.join(b, "plan_notconfirmed_BNN6055.txt"))

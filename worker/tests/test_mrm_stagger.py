@@ -63,9 +63,23 @@ def test_run_staggers_every_start_and_keeps_the_cdp(tmp_path, monkeypatch):
 
 
 def test_processes_started_together_are_spread(tmp_path):
-    code = ("import importlib.util,os,time;os.environ['HOME']=%r;s=importlib.util.spec_from_file_location('m',%r);"
-            "m=importlib.util.module_from_spec(s);s.loader.exec_module(m);m._stagger();print(time.time())") % (str(tmp_path), _P)
+    code = ("import importlib.util,os,time;os.environ['HOME']=%r;os.environ['MRM_START_LOCK']=%r;s=importlib.util.spec_from_file_location('m',%r);"
+            "m=importlib.util.module_from_spec(s);s.loader.exec_module(m);m._stagger();print(time.time())") % (str(tmp_path), str(tmp_path / "start.lock"), _P)
     os.makedirs(tmp_path / "mrm-bot" / "state", exist_ok=True)
     ps = [subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True) for _ in range(3)]
     ts = sorted(float(p.communicate(timeout=30)[0]) for p in ps)
     assert all(b - a >= 0.45 for a, b in zip(ts, ts[1:])), ts
+
+
+def test_login_checks_are_staggered_too(tmp_path, monkeypatch):
+    m = load(tmp_path, monkeypatch)
+    order = []
+    monkeypatch.setattr(m, "sync_session", lambda: None)
+    monkeypatch.setattr(m, "_stagger", lambda: order.append("gap"))
+
+    class R:
+        stdout = "not sure"
+
+    monkeypatch.setattr(m.subprocess, "run", lambda cmd, **k: (order.append(cmd[1]), R())[1])
+    m.logged_in()
+    assert order == ["gap", "chklogin_passive.mjs", "gap", "chklogin.mjs"]

@@ -16,6 +16,8 @@ const [,,CID,EXT,SESSF,PF,PLATE]=process.argv;const SESS=readFileSync(SESSF,'utf
 const src=readFileSync(new URL('./estfill.mjs',import.meta.url),'utf8');
 const fn=name=>{const s=src.indexOf('function '+name+'(');let i=s,dep=0;for(;i<src.length;i++){if(src[i]==='{')dep++;if(src[i]==='}'){dep--;if(dep===0)break;}}return src.slice(s,i+1);};
 const COND=fn('cond'),MISC=fn('misc').replace('__LIFT__',process.env.LIFT==='1'?'true':'false');
+// APPLYALL_FORCE_FAIL=1: the gate run's fallback check (design Rollout): a not-ok RESULT before any page opens
+if(process.env.APPLYALL_FORCE_FAIL==='1'){console.log('RESULT '+JSON.stringify({ok:false,why:['APPLYALL_FORCE_FAIL=1']}));process.exit(0);}
 const STAGE=process.env.STAGE||'all';const DO_SEL=STAGE!=='det',DO_DET=STAGE!=='sel';
 // rows.mjs's page function, so the read-back gives exactly what rows.mjs gives (finish.py / hinge_cmt / manual_prices read fields 4-6)
 const rsrc=readFileSync(new URL('./rows.mjs',import.meta.url),'utf8');const ra=rsrc.indexOf('page.evaluate(')+'page.evaluate('.length;const ROWS_FN=rsrc.slice(ra,rsrc.indexOf(')));',ra));
@@ -80,7 +82,7 @@ const ta=await settle(n0,{quiet:3000,nonav:5500});console.log('thatcham',ta);if(
 await open(SEL,'input[type=checkbox][name=CP]');st=await state();
 if(st.miss.some(m=>/^(CP|CM) /.test(m))){   // only parts / misc are ticked again (labour Merimen takes off comes off again)
     // 2026-12-05 b14 review (Door Mirror planned, never ticked): read back, tick what is missing, save again with the old slow waits
-  console.log('not ticked after save 1:',JSON.stringify(st.miss));await tick();n0=navs;await clk('^Save$');await settle(n0,{quiet:6000,nonav:11000});
+  console.log('not ticked after save 1:',JSON.stringify(st.miss));await tick();n0=navs;await clk('^Save$');await settle(n0,{quiet:6000,nonav:11000});if(await asShowing())why.push('Thatcham Apply & Submit still showing after the second Save');
   await open(SEL,'input[type=checkbox][name=CP]');st=await state();}
 R.sel=st.sel;R.notTicked=st.miss;R.notOnPage=st.gone;
 // PR 251 lost-Save rule: planned boxes on the page but nothing at all ticked now = that Save did not land
@@ -94,12 +96,15 @@ if(!['CP','CL','CLR','CM'].some(k=>(st.sel[k]||[]).length)&&(T.CP.length+T.N.len
  const lab2=rest.filter(m=>!/^(CP|CM) /.test(m));if(lab2.length)console.log('LABOUR NOT TICKED (Merimen took it off, check):',JSON.stringify(lab2));
  const cp2=rest.filter(m=>/^(CP|CM) /.test(m));if(cp2.length)why.push('still not ticked: '+cp2.join('; '));R.keptOther=kept;R.labourNotTicked=lab2;}
 if(st.gone.length)console.log('planned but not on the page:',JSON.stringify(st.gone));
+// a planned part not on the page: on the old chain _apply_clean fails it ("Step 2 did not fully land"); the same here (old chain, same stop)
+if(st.gone.some(g=>g.startsWith('CP ')))why.push('planned parts not on Select Parts: '+st.gone.filter(g=>g.startsWith('CP ')).join('; '));
 lap('selection saved');
 // ---------- 2 Next (builds the detail rows) ----------
 n0=navs;const nx=await clk('^Next');if(!nx)why.push('no Next button');
 await settle(n0,{quiet:2000,nonav:9000});
 const at=(page.url().match(/fuseaction=([a-z_]+)/)||[])[1];console.log('at',at);
 if(nx&&at!=='dsp_details')why.push('Next did not reach the estimate details (at '+at+')');
+if(await asShowing())why.push('Thatcham Apply & Submit still showing after Next');
 }
 if(DO_SEL&&!DO_DET){R.ok=!why.length;lap('done (sel)');}
 if(DO_DET){
@@ -185,6 +190,8 @@ const rd=await page.evaluate(()=>{const n=+document.querySelector('[name=PROWCNT
   return {rows,empty,cmt,man,paint:((window.gPWM||{})[0]||{}).manCustom||''};});
 R.rows=await page.evaluate('('+ROWS_FN+')()').catch(()=>[]);R.cmt=rd.cmt;R.empty=rd.empty;
 if(!rd.rows.length)why.push('no rows after save');
+// the rows finish.py / checkall.py reuse must be the page's rows: rows.mjs's function read nothing or a different count -> old chain
+else if(!Array.isArray(R.rows)||R.rows.length!==rd.rows.length)why.push('rows read-back '+(Array.isArray(R.rows)?R.rows.length:'none')+' of '+rd.rows.length);
 for(const m of (T.manual||[]))if(!rd.man.includes(String(m[1]).toLowerCase()))why.push('manual row not saved: '+m[1]);
 if(rd.empty.filter(x=>!/\(readonly\)$/.test(x)).length)why.push('empty conditions: '+rd.empty.join(', '));
 for(const k in (T.qty||{})){const hit=rd.rows.filter(r=>r[0].startsWith(k));if(hit.length&&!hit.some(r=>String(r[1])===String(T.qty[k])))why.push('qty not saved: '+k);}

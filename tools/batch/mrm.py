@@ -111,7 +111,9 @@ def _stagger(clock=time.time, sleep=time.sleep):
     12 ran at once (14/14 OK, still logged in). Every node start, across all processes and HOMEs of this user, waits until GAP s
     after the last one (file lock on START_LOCK). worker/autopilot_worker/mac_run.py relies on this for the .mjs starts."""
     import fcntl
-    with open(START_LOCK, "a+") as fh:
+    # 0600 and never through a link: /tmp is shared, a link planted there must not make this write over another file
+    fd = os.open(START_LOCK, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    with os.fdopen(fd, "r+") as fh:
         fcntl.flock(fh, fcntl.LOCK_EX)
         try:
             fh.seek(0); last = float(fh.read().strip() or 0)

@@ -46,9 +46,13 @@ def main():
             except (OSError, ValueError, KeyError):
                 F = None
         rf = os.path.join(H, "state", f"rows_{p}_now.json")
+        rows = None
         if (F or rows_state) and os.path.exists(rf):
-            rows = json.load(open(rf))
-        else:
+            try:
+                rows = json.load(open(rf)) or None   # an empty file is "not read", never "no rows" (2026-12-06 review)
+            except ValueError:
+                rows = None
+        if rows is None:
             rows = json.loads(safe("rows.mjs", c, e, "session_base.txt") or "[]")
             json.dump(rows, open(rf, "w"))
         if not F:

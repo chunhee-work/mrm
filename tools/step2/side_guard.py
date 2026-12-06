@@ -176,5 +176,7 @@ def thatcham_extra(rows, names):
 
 def not_deleted(gone, rows):
     """The wanted deletes still on the page after delrow.mjs: exact row name, or the name without its [bracket] (delrow matches both)."""
-    key = lambda x: re.sub(r"\s*\[.*$", "", str(x[0])).strip()
-    return [g for g in gone if any(x[0] == g or key(x) == g for x in rows)]
+    # field 0 is cut at 45 characters by rows.mjs; field 4 (when there) is the full name
+    names = lambda x: {str(x[0]), str(x[4]) if len(x) > 4 and x[4] else str(x[0])}
+    key = lambda n: re.sub(r"\s*\[.*$", "", n).strip()
+    return [g for g in gone if any(n == g or key(n) == g for x in rows for n in names(x))]

@@ -62,3 +62,51 @@ def test_a_misc_box_left_off_is_a_stop_not_labour():
     lines, stop = tc.readback_lines("X1", {"sel": {}, "miss": ["CM Electrical (check & diagnose)", "N Door Front RH"], "gone": []})
     assert stop == ["CM Electrical (check & diagnose)"]
     assert not any("Electrical" in l for l in lines) and any("LABOUR NOT TICKED" in l and "Door Front RH" in l for l in lines)
+
+
+def _tick_readback(tmp_path, reads, retick_out="at dsp_selection\n"):
+    """apply_plan.tick_readback run on its own (apply_plan.py runs a batch on import): selcheck answers come from `reads`."""
+    import json as _json
+    import re as _re
+    src = (ROOT / "tools/step2/apply_plan.py").read_text()
+    body = src[src.index("def tick_readback"):src.index("def price_manual")]
+    (tmp_path / "state").mkdir(exist_ok=True)
+    calls, stops = [], []
+    ns = {"json": _json, "re": _re, "H": str(tmp_path), "tick_check": tc, "time": __import__("time"),
+          "_selcheck": lambda c, e, p: reads.pop(0) if reads else None,
+          "run": lambda *a, **k: (calls.append(a[0]), retick_out)[1],
+          "nostop": lambda p, line: stops.append(line)}
+    exec(body, ns)
+    return ns["tick_readback"], calls, stops
+
+
+SEL_OK = {"CP": ["Bumper Front"], "CL": ["Bumper Front"], "CLR": [], "CM": [], "btns": ["Save", "Next"]}
+
+
+def test_readback_labour_only_miss_does_not_retick_and_goes_on(tmp_path):
+    f, calls, stops = _tick_readback(tmp_path, [{"sel": SEL_OK, "miss": ["N Front Pillar Outer RH"], "gone": []}])
+    assert f("X1", "1", "2", "X1 tick ['ticked 1|2|0|0']") is True and calls == [] and stops == []
+
+
+def test_readback_part_miss_reticks_once_then_stops_by_hand(tmp_path):
+    miss = {"sel": SEL_OK, "miss": ["CP 10@2"], "gone": []}
+    f, calls, stops = _tick_readback(tmp_path, [miss, dict(miss)])
+    assert f("X1", "1", "2", "ticked 2|1|0|0") is False and calls == ["tickall.mjs"]
+    assert stops and stops[0].startswith("STOP: parts not ticked after 2 tries") and "by hand" in stops[0]
+
+
+def test_readback_unreadable_page_and_lost_save_are_stops(tmp_path):
+    f, _, stops = _tick_readback(tmp_path, [None])
+    assert f("X1", "1", "2", "ticked 1|0|0|0") is False and "did not load" in stops[0]
+    f, _, stops = _tick_readback(tmp_path, [{"sel": dict(SEL_OK, btns=[]), "miss": [], "gone": []}])
+    assert f("X1", "1", "2", "ticked 1|0|0|0") is False and "did not load" in stops[0]
+    empty = {"CP": [], "CL": [], "CLR": [], "CM": [], "btns": ["Save"]}
+    f, _, stops = _tick_readback(tmp_path, [{"sel": empty, "miss": [], "gone": []}])
+    assert f("X1", "1", "2", "ticked 0|1|0|0") is False and "did not keep the ticks" in stops[0]   # nothing ticked at all
+    f, _, stops = _tick_readback(tmp_path, [{"sel": dict(SEL_OK, CL=[]), "miss": [], "gone": []}])
+    assert f("X1", "1", "2", "ticked 1|1|0|0") is True and stops == []   # labour alone empty: Merimen took it off
+
+
+def test_readback_a_retick_that_stops_is_a_stop(tmp_path):
+    f, _, stops = _tick_readback(tmp_path, [{"sel": SEL_OK, "miss": ["CM Electrical"], "gone": []}], retick_out="STOP: Save not confirmed\n")
+    assert f("X1", "1", "2", "ticked 1|0|0|1") is False and stops == ["STOP: Save not confirmed"]

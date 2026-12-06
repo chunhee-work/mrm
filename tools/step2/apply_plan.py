@@ -89,6 +89,7 @@ def tick_readback(p,c,e,o):
         ts=[l.strip() for l in o2.splitlines() if l.strip().startswith('STOP')]
         if not ts and not any(l.startswith('at ') for l in o2.splitlines()): ts=['STOP: tickall.mjs gave no result (Save not confirmed)']
         if ts: nostop(p,ts[0]); return False
+        o=o2   # the lost-Save check below counts the boxes of the last tickall
         st=_selcheck(c,e,p)
     sel=(st or {}).get('sel') or {}
     if st is None or not sel.get('btns'):   # no Next / Save on the page: Select Parts did not load (logout, slow page), round 16
@@ -156,8 +157,8 @@ def applyall(p,c,e,P,C):
     else:
         price_manual(p,c,e,P,C); write()
         R=_applyall_run(p,c,e,'all',f'{H}/s2/applyall_{p}.log'); sel_lines(p,R)
-    if not R.get('ok'):
-        print(p,'applyall not clean -> the old chain:',R.get('why'),flush=True); return False
+    if not R.get('ok') or not R.get('rows'):   # no rows to reuse = nothing finish.py / checkall.py could trust
+        print(p,'applyall not clean -> the old chain:',R.get('why') or ['no rows in RESULT'],flush=True); return False
     for n in ('mine','now'): json.dump(R.get('sel') or {},open(f'{H}/state/sel_{p}_{n}.json','w'))
     json.dump(R['rows'],open(f'{H}/state/rows_{p}_now.json','w'))
     json.dump({'t':time.time(),'cmt':R.get('cmt') or [],'empty':R.get('empty') or [],'total':R.get('total')},open(f'{H}/state/fresh_{p}.json','w'))
