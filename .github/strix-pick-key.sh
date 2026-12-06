@@ -13,7 +13,7 @@ _pick() {
   local c
   if [ -n "${A_KEY:-}" ]; then
     c=$(_code https://api.anthropic.com/v1/models -H "x-api-key: $A_KEY" -H "anthropic-version: 2023-06-01")
-    if [ "$c" = 200 ]; then echo "Using secret ANTHROPIC_API_KEY"; LLM_API_KEY="$A_KEY"; STRIX_LLM=anthropic/claude-sonnet-4-5; return 0; fi
+    if [ "$c" = 200 ]; then echo "Using secret ANTHROPIC_API_KEY"; LLM_API_KEY="$A_KEY"; STRIX_LLM=anthropic/claude-sonnet-5-5; return 0; fi
     _temp "$c" ANTHROPIC_API_KEY && return 1
     echo "ANTHROPIC_API_KEY does not work (HTTP $c)"
   fi
