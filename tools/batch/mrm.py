@@ -54,8 +54,14 @@ def old_select_parts_copies():
     """Review rounds 22-23: the Select Parts node scripts in ~/mrm-bot that predate the wait-polling STOP / "at" contract (no
     PRESS_AS). apply_plan.py and add_missing.py run from a checkout but these from ~/mrm-bot; an old copy there would tick with the
     old double press and its STOP fix would only repeat the old code. A file that is absent is not judged."""
-    return [f for f in ("waitready.mjs", "tickall.mjs", "gonext.mjs")
-            if os.path.exists(f"{H}/{f}") and "PRESS_AS" not in open(f"{H}/{f}", encoding="utf-8").read()]
+    old = [f for f in ("waitready.mjs", "tickall.mjs", "gonext.mjs")
+           if os.path.exists(f"{H}/{f}") and "PRESS_AS" not in open(f"{H}/{f}", encoding="utf-8").read()]
+    # PR 260 round 2: an installed folder (tickall.mjs there) without the read-back script (or applyall.mjs with APPLYALL on) would
+    # stop every case as "Save not confirmed": the same check stop as an old copy, before anything is ticked
+    if os.path.exists(f"{H}/tickall.mjs"):
+        need = ["selcheck.mjs"] + (["applyall.mjs"] if os.environ.get("APPLYALL", "0").strip() in ("1", "on", "yes") else [])
+        old += [f"{f} (missing)" for f in need if not os.path.exists(f"{H}/{f}")]
+    return old
 
 
 OLD_COPIES_FIX = ("run `bash tools/mrm-bot/sync.sh diff` (keep any hand fix in ~/mrm-bot: `collect` it first), then "

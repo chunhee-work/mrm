@@ -1,4 +1,4 @@
-# Port the Mac live-test fixes into the website worker (PR 260, rev 7, 2026-12-06)
+# Port the Mac live-test fixes into the website worker (PR 260, rev 8, 2026-12-06)
 
 Revisions:
 - rev 2 took in `egm-260/zoom_out_report.md`;
@@ -6,7 +6,8 @@ Revisions:
 - rev 4 took in `critic_report.md`;
 - rev 5 took in `intermediate_zoom_out_report.md`;
 - rev 6 took in `implementation_readiness_report.md`;
-- rev 7 took in review-loop round 1 (`goldfish_review_report.md`).
+- rev 7 took in review-loop round 1 (`goldfish_review_report.md`);
+- rev 8 took in review-loop round 2.
 
 ## Goals & Non-Goals
 ### Goal
@@ -172,21 +173,25 @@ part of the name.
 - `mac_run.parse` turns that line into a case stop.
 
 ### 4. Thatcham adds with no photo, every run (problem 4)
-`side_guard.thatcham_extra(rows, names)` returns two kinds of row:
+`side_guard.thatcham_extra(rows, names, keep)` returns two kinds of row:
 - **Door Front/Rear LH/RH rows with no photo of that door.** The test is the one `guard()` uses before ticking: a photo of that
   door position (front / rear), with the same side or no side, keeps the row. So a door the plan kept on purpose is never deleted
   here.
 - **Windscreen Front / Front Windscreen / Windscreen rows with no windscreen photo.** A rear, washer or wiper photo does not count.
 
-It returns nothing when there are no photo names, or only view photos (the same as `guard()`). A row whose name is the label of
-a CP the plan ticked (`s2/cat_<P>.json`) is never returned: a windscreen the plan chose stays even with no photo named
-"windscreen".
+It returns nothing when there are no photo names, or only view photos (the same as `guard()`). `keep` is
+`side_guard.cp_labels(H, P)`: the labels (`s2/cat_<P>.json`) of the CP values the case was ticked with, from `s2/apply_<P>.json`
+(apply_plan's own list after suffix fixes, the pair rule and `guard()`), else `s2/final_plan_<P>.json`. A row named like one of
+them is never returned: a windscreen the plan chose stays even with no photo named "windscreen", and a door `guard()` took out is
+a Thatcham add again.
 
-finish.py deletes these rows, together with the plan's `delete` rows, on every run that applies the plan. This includes the
-owner's runs. It prints one line per case, `<P> THATCHAM DELETED (no photo): [...]`, which `mac_run.parse` keeps on the case
-timeline (not a stop). The finish-only run after a hand fix (`FINISH_ONLY=1` from `mac_run`) deletes no Thatcham row: a row a
-person added there stays, and Thatcham re-adds only come with a Select Parts Save, which that run does not do. checkall.py only
-reports them, as `DOOR?` / `WINDSCREEN?`.
+finish.py deletes these rows, together with the plan's `delete` rows, on every finish.py run: after apply_plan, on the worker's
+finish-only run after a hand fix, and on the owner's runs. One rule for every run, because the hand fix itself includes a Select
+Parts Save and Thatcham Apply & Submit (the "not confirmed twice" sentence), which brings Thatcham's rows back. After the
+NOT DELETED check it prints one line per case, `<P> THATCHAM DELETED (no photo): [...]`, listing only rows that are gone;
+`mac_run.parse` keeps it on the case timeline (not a stop). checkall.py reports the same rows, with the same `keep`, as `DOOR?` /
+`WINDSCREEN?` ("delete it in Merimen, or add a photo of it"); a row still there after finish's delete is already a NOT DELETED
+stop.
 
 The worker-only second delete after checkall is removed. It could only retry what `one()` had already tried and reported as a
 NOT DELETED stop.
@@ -198,6 +203,10 @@ bracket entry for that side (`LHF`, `RHR`, ...) gives Front or Rear.
 - A comment that disagrees with the bracket is rewritten through setcmt's `=<full>` key (`#n` among identical rows) and printed
   as `REGULATOR CMT ...`.
 - A comment with `&`, or with two sides, is left alone. So is a row with no usable bracket.
+- A rewrite replaces the whole comment with "Front LH" / "Rear RH": other words in a one-side regulator comment are dropped. The
+  playbook comment for this row is the position only.
+- A regulator comment setcmt reports `NOT SET` is printed as `<P> comment NOT SET ...` on the timeline, not a stop (the hinge
+  keys are stops because the hinge rule is the only writer of hinge comments).
 
 finish.py runs it after the hinge rule.
 
@@ -224,9 +233,12 @@ apply_plan's `tick_readback` runs after tickall's own STOP / "at" check, in this
    - `planned but not on the page: [...]`: the `gone` items. On the old chain, a CP that is not on the page also fails the
      worker's landing check: `_apply_clean` requires tickall's found-count to equal the plan's CP count. The case then gets
      "Step 2 did not fully land".
-4. **Part / misc stop.** A CP or CM box that is still off is
-   `STOP: parts not ticked after 2 tries: [...] - tick them in Select Parts by hand, then Try again`.
-5. **Lost Save (PR 251).** Suppose a planned kind that tickall found has no tick at all. That is
+4. **Part / misc stop.** A CP or CM box that is still off, or a planned CM that is not on Select Parts at all (the same missing
+   estimate line), is
+   `STOP: parts not ticked after 2 tries: [...] - tick them in Select Parts by hand (a misc not on Select Parts: add it on the
+   estimate by hand), then Try again`. A planned N / R not on the page stays a printed line (Alternatives).
+5. **Lost Save (PR 251).** Suppose a kind that the last tickall run clicked (its `ticked p|n|r|m` counts: p = CP boxes found,
+   n / r / m = new clicks; after a re-tick, the retry run's counts) has no tick at all. That is
    `STOP: Select Parts Save did not keep the ticks` when the kind is CP or CM, or when nothing at all is ticked. Labour that is
    empty while parts are ticked is Merimen taking it off: step 3 prints it, and it is not a stop.
 
@@ -246,7 +258,8 @@ comments, manual rows and `codePrices`. apply_plan.py then runs `applyall.mjs` o
 2. Read Select Parts back. If a CP or CM box is missing: tick only those again, Save, read again.
 3. If any `ok` condition of Select Parts failed: stop here (no Next, no details writes; PR 251), and the old chain runs. Otherwise
    Next, and the same check after Next.
-4. On the details page: manual rows, conditions, misc, qty, comments and deletes, then one Save.
+4. On the details page: the paint popup with its own Save when paint is not set yet, then manual rows, conditions, misc, qty,
+   comments and deletes in one Save. Deletes use delrow's rule (§3): a wanted name with an exact row deletes only that row.
 5. Read the details page back, and read the Adj Rpt total.
 
 It prints one `RESULT {...}` line holding:
@@ -260,7 +273,7 @@ It prints one `RESULT {...}` line holding:
 - there are no CP checkboxes on Select Parts (logged out, or the wrong case);
 - there is no Save button on Select Parts;
 - an Apply & Submit is still showing after the Save, after the second Save, or after Next;
-- a planned CP is not on Select Parts (the old chain fails the same case in `_apply_clean`);
+- a planned CP or CM is not on Select Parts (the old chain fails a CP in `_apply_clean` and stops on a CM, §6);
 - nothing at all is ticked after the Save (lost Save);
 - a CP or CM box is still off after the second Save;
 - Next did not reach `dsp_details`;
@@ -270,6 +283,8 @@ It prints one `RESULT {...}` line holding:
 - there are no rows after the details Save, or the rows read with rows.mjs's function are not as many as the page's rows;
 - the paint popup was not saved;
 - the script threw an error;
+- the Adj Rpt total page is logged out (the total is then left empty, never the text `LOGGEDOUT`);
+- `APPLYALL_FORCE_FAIL=det` is set (after the details Save, for the gate run's details-stage fallback check);
 - `APPLYALL_FORCE_FAIL=1` is set (for the gate run's fallback check; it prints a not-`ok` `RESULT` before any page opens).
 
 Comments keyed `=<full>` (setcmt's full-text key) are written only by finish.py, never by applyall; the planner does not write
@@ -288,7 +303,9 @@ Merimen took off is printed as in §6 and does not change `ok`.
 - the row function is cut from rows.mjs;
 - Thatcham Apply & Submit is pressed with PR 251's `PRESS_AS` (imported from `waitready.mjs`): each button is pressed once and
   marked, and there are at most 3 presses per Save;
-- the CP/CM-only re-tick;
+- the CP/CM-only re-tick (only the missing CP / CM are clicked again);
+- delrow's exact-first delete rule (the Mac copy deleted every row whose bracket-free name matched);
+- no Next and no details writes after a failed Select Parts check;
 - the `ok` conditions above.
 
 **Two stages.** Manual rows priced by code need the catalogue rows that Merimen priced after Next. So with `MANUAL_PRICES` on and
@@ -302,6 +319,11 @@ Otherwise it runs once, with `STAGE=all`.
 **Fallback.** If applyall is not `ok`, or prints no `RESULT` line, the old chain runs for that case from tickall on.
 - tickall only ticks what is not ticked, and addparts skips rows already there, so half-done work is completed, not doubled.
 - Prices set before a failed `det` stage are kept: `price_manual` runs once per case.
+- After a failed `det` stage (or a failure after Next in `STAGE=all`), the details page may already hold applyall's writes. The
+  old chain then runs tickall (only unticked boxes, one more Save and Thatcham round) and gonext over it. That is the same
+  situation as the worker's existing re-apply over a filled estimate (Try again after a hand tick, or a re-apply when the done
+  mark is gone): the details rows stay, addparts skips rows already there, and finish deletes Thatcham re-adds and plan deletes
+  again. Gate run 5 (`APPLYALL_FORCE_FAIL=det`) checks this on the spare case.
 
 **Success.** When applyall is `ok`:
 - the read-back is written to `state/sel_<P>_mine.json` and `state/sel_<P>_now.json` (both hold the ticks just read);
@@ -323,7 +345,7 @@ For a fresh case:
 - finish.py uses the read-back instead of `rows.mjs` / `cmtread.mjs`;
 - fillprices.py gets `ROWS_STATE=1`, so it reads `state/rows_<P>_now.json` instead of the page;
 - checkall.py gets `ROWS_STATE=1` and `REUSE=<fresh plates>`, so it also takes comments, empty conditions and the total from
-  `fresh_<P>.json` and opens no page;
+  `fresh_<P>.json` and opens no page (it still runs `adjtotal.mjs` when applyall read no total);
 - the final photo-vs-rows check reads no page again (finish's `one()` writes the rows file after its last change; only a missing
   file is read again).
 
@@ -339,7 +361,9 @@ reads that file (`ROWS_STATE=1`) instead of opening the page again seconds later
 - finish writes the rows file from its last read when nothing changed since then, instead of reading again.
 - Deletes are matched on the full row name (rows field 4) as well as the 45-character field 0.
 
-**Install.** `worker/mac_host/setup.sh` installs and checks `applyall.mjs` and `selcheck.mjs`.
+**Install.** `worker/mac_host/setup.sh` installs and checks `applyall.mjs` and `selcheck.mjs`. The worker's preflight and
+apply_plan's own check (`old_select_parts_copies`) give a check stop, before anything is ticked, when an installed `~/mrm-bot`
+has no `selcheck.mjs` (or no `applyall.mjs` with `APPLYALL` on).
 
 ### 8. Playbook
 playbook/07 gains the 2026-12-06 lines:
@@ -365,8 +389,9 @@ playbook/08 gains two lines under "Save + verify":
 | §6 re-tick trigger | Re-tick on any miss (the first port) | Labour that Merimen takes off comes off again, a second tickall can swap an N/R tick, and each extra Save is another Thatcham round. |
 | §6 re-tick scope | Re-run tickall with the full apply file | It clicks labour again, the N/R swap the trigger avoids. The retry file holds only the missing CP / CM. |
 | §6 labour taken off | A case stop, or a warning flag on the case | A stop breaks the owner's stop rule (only missing document, 「完成」, safety). A flag needs a web change; the timeline line is enough until a person reports missing one. The person checks the estimate before submitting. |
-| §4 finish-only run | Delete Thatcham rows there too | That run follows a hand fix; a row a person added on purpose would go. Thatcham re-adds only come with a Save, which it does not do. |
-| §7 delivery | applyall in its own PR after the gate run | The brief asks for it in this port. Behind a switch that is off, the worker runs only the old chain, so nothing changes until the owner turns it on after the gate run. |
+| §4 finish-only run | No Thatcham delete there (rev 7) | The hand fix includes a Select Parts Save and Apply & Submit, so Thatcham's rows come back on that path; checkall then stopped the case on them every Try again. One rule on every finish run instead; a door or windscreen a person wants is kept by a photo of it, as the playbook asks. |
+| §6 planned N / R not on Select Parts | A stop, like a CM | Labour labels differ between catalogues (the labour table picks by name); a missing label is a printed line on the timeline, the same as labour Merimen takes off. A misc is a priced estimate line, so a missing one stops. |
+| §7 delivery | applyall in its own PR after the gate run | The brief asks for it in this port (`from-mac/PROMPT.md`, item 7). Behind a switch that is off, the worker runs only the old chain, so nothing changes until the owner turns it on after the gate run. |
 | §7 page code | One shared ES module imported by rows, estfill, tickall, selcheck and applyall | It would change five scripts the worker runs today, for a path that is off. |
 | §7 reuse | No reuse: finish and checkall read every page again | That gives up most of the applyall path's saved page opens, about 5-8 per case. Its cost is the staleness window (Risks), and only with `APPLYALL=1`. |
 
@@ -378,7 +403,9 @@ playbook/08 gains two lines under "Save + verify":
     20-25 min. That counts Phase B only; Phase A, head-start runs and the owner's hand runs share the lock, so the real wait is
     longer. That conflicts with the owner's targets of 100 cases at once and 3.5 min per case.
   - Risk: `flock` does not serve waiters in order, so one case can wait longer than that.
-  - Mitigation: none in this PR. The planned fix is fewer starts per case: applyall needs 1-3 starts, against the chain's 9.
+  - Mitigation: none in this PR. The planned fix is fewer starts per case: applyall replaces the 9-script chain with 1-2 starts
+    (one per stage), so the per-case Phase B count falls to about 17-22; the login checks, finish and checkall starts stay.
+    Phase B's own photo scripts (phase_b.py) are not in the 25-30 count and add to it.
     Moving to a per-account lock needs a live test with two accounts starting together.
   - The owner's OK is asked for before the merge (`web/DECISIONS.md`). The first multi-case worker run measures the start-queue
     wait (Rollout step 5).
@@ -403,8 +430,9 @@ playbook/08 gains two lines under "Save + verify":
   - Mitigation: stop the worker, then pull and set up, then restart it. With `RULES_DIR`, update `~/apc-worker/mrm` and restart
     the worker before the commits are pushed to the rules repo (the new `mac_run` reads the old scripts' lines the same way), or
     keep the worker stopped until both are updated.
-  - `refresh()` pulls only when no other case's script is running, so the new code takes effect from the next successful pull,
-    not from the next job.
+  - `refresh()` pulls when `mac_phase._HostLock` allows it: no other case's script running, or no pull tried for `PULL_DUE`, and
+    always on the first job after a start (`worker/autopilot_worker/rules.py` docstring). Otherwise a job keeps the checked-out
+    commit and says "not pulled".
 - **Items 1-6 go live without a live run.**
   - Risk: item 4 deletes rows and item 6 can add a Save, and both are tested only on fixtures and the fake Merimen.
   - The fake Merimen (`worker/tests/fake_merimen.py`) models Select Parts checkboxes, Save, Next, the details rows, `PQty`, the
@@ -413,15 +441,16 @@ playbook/08 gains two lines under "Save + verify":
     logged-out page. `test_applyall_fake` runs with `FINISH=0`, so item 4's delete is not run end to end there.
   - Mitigation: the gate run (Rollout) starts with a default-path run (`APPLYALL` off) on 22322366. It watches the case's rows
     and the STOP lines.
-- **Deletes on the owner's hand runs.**
-  - Risk: a door or windscreen row the owner wanted, with no photo, is deleted.
+- **Deletes on hand-fixed and owner runs.**
+  - Risk: a door or windscreen row a person added by hand (after a hand fix, or on the owner's own run that ends with finish.py),
+    with no photo, is deleted by the next finish.py run.
   - Mitigation:
     - the playbook 07 rule;
     - the same door test as `guard()`;
     - nothing deleted without photo names;
     - a planned CP is never deleted;
     - every Thatcham delete is printed as `<P> THATCHAM DELETED (no photo): [...]` on the case timeline;
-    - no Thatcham delete on the finish-only run after a hand fix.
+    - a person who wants such a row adds a photo of it (playbook 07: no photo, no part).
 - **applyall copies page code.**
   - Risk: a reformat of rows.mjs that loses the row function gives a not-`ok` `RESULT`, and the old chain runs. If the function
     start is found but its end is not, the slice runs to the end of the file and the failure shows only at the read-back, after
@@ -443,51 +472,75 @@ playbook/08 gains two lines under "Save + verify":
   - delrow still deletes only through the details page's `PQty(i, 0)`.
 
 ## Rollout (after the merge, not part of this PR)
+First check whether `RULES_DIR` is set in the worker's launch environment on the Mac mini (project notes say the worker runs the
+owner's rules repo; confirm it there).
 1. Stop the worker on the Mac mini.
-2. Get the changes into the code the worker runs:
-   - without `RULES_DIR`: `cd ~/apc-worker/mrm && git pull && FORCE=1 bash worker/mac_host/setup.sh`;
-   - with `RULES_DIR`: the same commits must first be in the owner's rules repo.
+2. Get the changes into the code the worker runs, in this order:
+   - always: `cd ~/apc-worker/mrm && git pull && FORCE=1 bash worker/mac_host/setup.sh` (this checkout carries `mac_run.py`;
+     setup.sh copies the `.mjs` to `~/apc-worker/home/mrm-bot`);
+   - with `RULES_DIR`, then: push the same commits to the owner's rules repo, `git pull` in the `RULES_DIR` checkout, and run
+     `FORCE=1 bash tools/mrm-bot/sync.sh install` from it with `HOME=~/apc-worker/home`, so `~/apc-worker/home/mrm-bot` holds the
+     rules repo's copies (with the worker stopped, `rules.refresh()` does not do this). The gate run then runs from the
+     `RULES_DIR` checkout, the code the worker will run.
 3. Keep the worker stopped through step 4, so no other job runs and `APPLYALL=1` reaches only this case.
-4. Gate run on spare case 22322366, by hand, from `~/apc-worker/mrm`, with this environment:
-   `HOME=~/apc-worker/home BATCH_DIR=<a new batch folder holding ids.txt with only 22322366's plate and its plan>
-   MRM_ACCOUNT=<the worker's account> MRM_CDP=http://127.0.0.1:9322 MANUAL_PRICES=1`, no `MRM_WORKER`, then
-   `python tools/step2/apply_plan.py <PLATE>` (it ends with finish.py). Without `MRM_CDP` mrm.py would use port 9222, the
-   owner's Chrome.
+4. Gate run on spare case 22322366, by hand, from the checkout of step 2 (`RULES_DIR`, else `~/apc-worker/mrm`).
+   - **Environment:** `HOME=~/apc-worker/home BATCH_DIR=~/apc-worker/home/gate-260 MRM_ACCOUNT=TC0607
+     MRM_CDP=http://127.0.0.1:9322 MANUAL_PRICES=1`, no `MRM_WORKER`. Without `MRM_CDP` mrm.py would use port 9222, the owner's
+     Chrome. TC0607 is a fixed account, so no `MRM_CDP_BROWSER` is needed (a worker-made `a…` account would need it). Without
+     `MRM_WORKER`, a logout makes `wait_login` wait for a login with no end: stop the run (Ctrl-C) if it prints the login wait,
+     and let the worker log in on its next start.
+   - **Command:** `python tools/step2/apply_plan.py <PLATE>` (it ends with finish.py).
+   - **Input files** (written by hand for this case; photo names that leave out every door and the windscreen on purpose, so
+     the Thatcham adds have no photo):
+     - `$BATCH_DIR/ids.txt`: one line, `<PLATE> 22322366 <extid>`;
+     - `$BATCH_DIR/meta.json`: `{"<PLATE>": "<car model>"}` (manual prices use the model);
+     - `$BATCH_DIR/report/final_<PLATE>.json` and `$BATCH_DIR/report/extras_<PLATE>.json`: the photo names and Space extras
+       (`side_guard.names_for`);
+     - `$HOME/mrm-bot/s2/final_plan_<PLATE>.json` and `$HOME/mrm-bot/s2/cat_<PLATE>.json`: the plan and the case's catalogue.
    - **The plan has:**
      - a Quarter Panel Outer (Thatcham door);
      - an N Front Pillar Outer (Thatcham windscreen);
      - one manual row, with `MANUAL_PRICES` on;
+     - a misc (CM);
      - a Door Regulator Motor;
      - a door hinge.
-   - **Before:** read the case's rows and comments (`rows.mjs`, `cmtread.mjs`).
-   - **Runs:**
-     1. one with `APPLYALL` off;
-     2. two with `APPLYALL=1` (two stages: `sel`, then `det`, because of the manual row);
-     3. one with `APPLYALL=1` and `MANUAL_PRICES=0`, to run the one-stage path (`STAGE=all`);
-     4. one `APPLYALL=1` run with `APPLYALL_FORCE_FAIL=1`, to see the fallback.
+   - **Before:** read the case's rows, ticks and comments (`rows.mjs`, `selstate.mjs`, `cmtread.mjs`). This is the "clean"
+     state.
+   - **Runs**, each starting from the clean state unless it says otherwise (between runs, take off by hand every row and tick
+     the last run added, and check a fresh read against "Before"):
+     1. `APPLYALL=1` on the clean case (two stages, `sel` then `det`, because of the manual row): the timing run;
+     2. `APPLYALL=1` again, **not** reset: it must add no row;
+     3. `APPLYALL` off, on the clean case: the default path the worker runs today;
+     4. `APPLYALL=1 MANUAL_PRICES=0` on the clean case: the one-stage path (`STAGE=all`);
+     5. `APPLYALL=1 APPLYALL_FORCE_FAIL=det` on the clean case: the old chain runs over a details page applyall already
+        saved;
+     6. `APPLYALL=1 APPLYALL_FORCE_FAIL=1` on the clean case: the fallback before any page opens.
    - **Clean means:**
      - no STOP line;
-     - each `APPLYALL=1` run without `APPLYALL_FORCE_FAIL` prints `applyall done`;
-     - the `APPLYALL_FORCE_FAIL` run prints the fallback lines and then lands clean on the old chain;
-     - the second `APPLYALL=1` run adds no row;
-     - no row of the case's own is deleted (Thatcham re-adds after each Save are deleted and listed);
+     - runs 1, 2 and 4 print `applyall done`;
+     - runs 5 and 6 print the fallback line and then land clean on the old chain; run 5 ends with no doubled row and no row
+       brought back that a delete removed;
+     - run 2 adds no row;
+     - no row of the case's own is deleted; Thatcham re-adds after each Save are deleted and listed in `THATCHAM DELETED`;
      - the comments follow the bracket rules.
-   - **Record:** the time of each stage. Target: under 60 s per case on applyall, against the 6.5 min baseline.
-   - **After:** take off by hand every row and tick the runs added, and compare a fresh read with the one from before. Then
-     restart the worker (step 3's stop ends here).
+   - **Record:** the time of each stage, and which runs started clean. Target: run 1 under 60 s, against the 6.5 min baseline
+     (run 3 gives today's time on the same case).
+   - **After:** take off by hand every row and tick the runs added, and compare a fresh read with "Before". Then restart the
+     worker (step 3's stop ends here).
 5. On the first multi-case worker run after the restart, compare each case's Phase B time (start and end in the worker log) with
    a single-case run. The difference is mostly the start-slot wait.
 6. Turn `APPLYALL=1` on only after a clean gate run and the owner's decision on the old chain.
 
 ## Detailed Implementation Plan
-Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on the branch (2026-12-06, rev 7):
-- `python -m pytest worker/tests -q`: 1265 passed, 82 skipped (CI has no Chromium);
+Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on the branch (2026-12-06, rev 8):
+- `python -m pytest worker/tests -q`: 1269 passed, 82 skipped (CI has no Chromium);
 - the browser files with Chromium (`PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers python -m pytest -rs
   worker/tests/test_saved_manual_rows.py worker/tests/test_thatcham_delete.py worker/tests/test_tick_check.py
-  worker/tests/test_applyall_fake.py`): 20 passed, only the `FAKE_MERIMEN_SLOW` case skipped. This local run is the merge gate
+  worker/tests/test_applyall_fake.py`, with `FAKE_MERIMEN_SLOW=1`): all passed, none skipped. This local run is the merge gate
   for items 2, 3 (delrow), 6 (selcheck) and 7;
 - `node --test worker/cdp.test.mjs`, `node --test tools/mrm-bot/waitready.test.mjs`, `node scripts/sync-playbook.mjs --check`;
-- in `web/`: `src/lib/case-stop.test.ts`; lint, typecheck and the full `npm test` run in CI.
+- in `web/`: `src/lib/case-stop.test.ts` locally; lint, typecheck and the full `npm test` in CI (the "check" job on PR 260;
+  the local `web/node_modules` lacks `@types/node`, so typecheck runs only there).
 
 **Order.** The items are built, and land, in this order. Each step leaves the suite green.
 1. Items 1, 2 and 5: independent.
@@ -530,37 +583,47 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
 - Modify `tools/step2/finish.py`: print `<P> NOT DELETED, delete by hand: [...]`; when the rows could not be read after the
   delete, every wanted delete plus `(rows unreadable after the delete)`.
 - Modify `worker/autopilot_worker/mac_run.py`: add `NOT DELETED, delete by hand` to `_STOP`.
-- Modify `web/src/lib/case-stop.test.ts`: pin both NOT DELETED forms and the step 4 hand-tick sentence (§6) as `hand`.
+- Modify `tools/step2/side_guard.py`: new `delete_left(gone, after, before)`, the NOT DELETED list (with the unreadable note).
+- Modify `web/src/lib/case-stop.test.ts`: pin both NOT DELETED forms as `hand`.
 - Tests:
   - `worker/tests/test_thatcham_delete.py` (new): `test_delrow_bracket_match` (Chromium), `test_not_deleted_matches_with_and_without_bracket`,
-    `test_not_deleted_is_exact_first_like_delrow`;
+    `test_not_deleted_is_exact_first_like_delrow`, `test_not_deleted_line_when_the_rows_after_the_delete_are_unreadable`;
   - `worker/tests/test_mac_run.py` (modify): `test_parse_a_delete_left_on_the_page_is_a_stop`.
 
 **Item 3b. One rows read for the final checks (default path, on every case).**
+- Modify `tools/step2/side_guard.py`: new `parse_rows(fetch, tries, sleep)` (cut at the first `[`, 3 tries, `[]` on failure),
+  `load_rows(path)` (None for a missing, empty or unreadable file) and `save_rows(path, rows)` (no rows = the file is removed).
 - Modify `tools/step2/finish.py`:
-  - `one()` writes `state/rows_<P>_now.json` after its last change: from its last rows read when nothing changed since (a
-    change counter on `DIRTY`), else from a new read; a failed read removes the file;
+  - `rows()` uses `parse_rows`;
+  - new `DIRTY`: a set of the plates finish.py changed in Merimen, with a per-plate change counter `DIRTY.n[p]` (every
+    `DIRTY.add(p)` counts one);
+  - `one()` writes `state/rows_<P>_now.json` with `save_rows` after its last change: from its last rows read when
+    `DIRTY.n[p]` has not moved since, else from a new read;
   - pass `ROWS_STATE=1` to checkall;
-  - the final photo-vs-rows check reads the page only for plates with no rows file.
-- Modify `tools/batch/checkall.py`: with `ROWS_STATE=1` take the rows file; a missing, empty or unreadable file means not read.
-  Its own page read cuts at the first `[` and tries 3 times; a failed read is never written and gives `ROWS NOT READ`.
-- Coverage: the worker suite's finish / checkall tests and gate run 1 (`APPLYALL` off).
+  - the final photo-vs-rows check reads the page only for plates with no rows file, and writes with `save_rows` (a failed read
+    leaves no file, so the full check says DID NOT RUN).
+- Modify `tools/batch/checkall.py`: with `ROWS_STATE=1` take the rows file through `load_rows`; otherwise `parse_rows` on the
+  page, `save_rows`, and `ROWS NOT READ` when no rows came back.
+- Tests in `worker/tests/test_thatcham_delete.py`: `test_rows_read_cuts_noise_retries_and_gives_empty_on_failure`,
+  `test_a_failed_read_is_never_written_and_bad_files_are_not_read`. finish.py and checkall.py run a batch on import, so the
+  rules live in side_guard and are tested there; their wiring is covered by gate run 3 (`APPLYALL` off).
 
 **Item 4. Thatcham adds.**
-- Modify `tools/step2/side_guard.py`: new `thatcham_extra(rows, names, keep)`, using `door_pos` / `side` as `why_not` does;
-  nothing with no photo names or only view photos; never a row named like a label in `keep`.
-- Modify `tools/step2/finish.py`:
-  - new `_cp_labels(p)`: the labels of the plan's CP values from `s2/cat_<P>.json`, passed as `keep`;
-  - `one()`'s `gone` is the plan's deletes that are on the page (all of them when the first rows read was empty), plus
-    `thatcham_extra` unless `FINISH_ONLY=1`;
-  - print `<P> THATCHAM DELETED (no photo): [...]` when there are Thatcham deletes.
-- Modify `worker/autopilot_worker/mac_run.py` `phase_b`: the finish-only branch runs finish.py with `FINISH_ONLY=1`.
+- Modify `tools/step2/side_guard.py`:
+  - new `thatcham_extra(rows, names, keep)`, using `door_pos` / `side` as `why_not` does; nothing with no photo names or only
+    view photos; never a row named like a label in `keep`;
+  - new `cp_labels(home, plate)`: the labels (`s2/cat_<P>.json`) of the CP values in `s2/apply_<P>.json`, else
+    `s2/final_plan_<P>.json`.
+- Modify `tools/step2/finish.py` `one()`: `gone` is the plan's deletes that are on the page (all of them when the first rows
+  read was empty), plus `thatcham_extra(..., cp_labels(H, P))` on every run; after the NOT DELETED check, print
+  `<P> THATCHAM DELETED (no photo): [...]` with the Thatcham rows that are gone.
 - Delete from `tools/step2/finish.py`: the worker-only delete after checkall.
-- Modify `tools/batch/checkall.py`: report `DOOR?` / `WINDSCREEN?` from `thatcham_extra`.
+- Modify `tools/batch/checkall.py`: report `DOOR?` / `WINDSCREEN?` from `thatcham_extra` with the same `cp_labels` keep, worded
+  "delete it in Merimen, or add a photo of it".
 - Tests: `worker/tests/test_thatcham_delete.py`: `test_thatcham_rows_without_a_photo`,
   `test_a_windscreen_photo_keeps_it_and_no_names_deletes_nothing`, `test_a_door_the_side_guard_keeps_is_never_a_thatcham_add`,
-  `test_only_view_photos_or_a_planned_part_delete_nothing`; `worker/tests/test_mac_run.py` (modify):
-  `test_parse_keeps_the_thatcham_delete_line_on_the_timeline`.
+  `test_only_view_photos_or_a_planned_part_delete_nothing`, `test_cp_labels_come_from_what_was_ticked`;
+  `worker/tests/test_mac_run.py` (modify): `test_parse_keeps_the_thatcham_delete_line_on_the_timeline`.
 
 **Item 5. Regulator comment.**
 - Modify `tools/step2/hinge_cmt.py`: new `REGULATOR`, `regulator_cmt` and `regulator_rule`.
@@ -575,25 +638,36 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
   - new `tick_readback(p, c, e, o)`, which takes the plate, case id, ext id and tickall's output. It replaces the selstate
     read-back. selstate.mjs stays for checkall's `sel_<P>_now.json`. The re-tick writes `s2/apply2_<P>.json` with only the
     missing CP / CM.
+- `readback_lines`: a CP / CM still off, and a planned CM not on the page, are the stop list.
 - Modify `worker/autopilot_worker/mac_run.py` `phase_b`: the step 4 stop gets its own sentence and is not "not confirmed".
+- Modify `tools/batch/mrm.py` and `worker/autopilot_worker/mac_run.py` `old_select_parts_copies`: in an installed folder
+  (`tickall.mjs` there), a missing `selcheck.mjs` (and `applyall.mjs` with `APPLYALL` on) is listed as `<file> (missing)`, the
+  existing check stop.
+- Modify `web/src/lib/case-stop.test.ts`: pin the step 4 hand-tick sentence as `hand`.
 - Tests:
-  - `worker/tests/test_tick_check.py` (new):
-    - `readback_lines`, including a CM box being a stop;
-    - selcheck's page function on a fixture page;
-    - `tick_readback` run with fake selcheck answers: labour-only miss, part miss re-ticked then a stop, unreadable page, lost
-      Save, and a re-tick that stops; the part-miss test checks the retry file. The `_tick_readback` helper runs the source
-      of `apply_plan.py` cut from `def tick_readback` to `def price_manual` (apply_plan runs a batch on import), so those two
-      functions must stay in that order;
-  - `worker/tests/test_mac_run.py` (modify): `test_parts_not_ticked_twice_asks_for_a_tick_by_hand_not_change_nothing`.
+  - `worker/tests/test_tick_check.py` (new): `test_labour_taken_off_is_reported_and_parts_stop` (incl. a `gone` CM),
+    `test_all_ticked_says_nothing`, `test_labour_line_is_not_a_case_stop_but_a_part_is`, `test_apply_plan_rereads_and_reticks_once`,
+    `test_selcheck_reads_values_and_labels` (Chromium), `test_a_misc_box_left_off_is_a_stop_not_labour`,
+    `test_readback_labour_only_miss_does_not_retick_and_goes_on`, `test_readback_part_miss_reticks_once_then_stops_by_hand`
+    (checks the retry file), `test_readback_unreadable_page_and_lost_save_are_stops`, `test_readback_a_retick_that_stops_is_a_stop`.
+    The `_tick_readback` helper runs the source of `apply_plan.py` cut from `def tick_readback` to `def price_manual`
+    (apply_plan runs a batch on import), so those two functions must stay in that order;
+  - `worker/tests/test_mac_run.py` (modify): `test_parts_not_ticked_twice_asks_for_a_tick_by_hand_not_change_nothing`,
+    `test_old_select_parts_copies` (a missing selcheck.mjs);
+  - `worker/tests/test_mrm_old_copies.py` (modify): `test_mrm_names_old_copies`.
 
 **Item 7. applyall.**
 - Create `tools/mrm-bot/applyall.mjs`. It is based on the owner's `from-mac/applyall.mjs` (handoff zip), with the §7 changes.
-  A failed Select Parts check throws `selfail` before Next, and again after Next, so no details write follows it.
+  A failed Select Parts check throws `selfail` before Next, and again after Next, so no details write follows it. Deletes use
+  delrow's exact-first rule. A logged-out total page is a `why`. `APPLYALL_FORCE_FAIL=det` adds a `why` after the details
+  Save.
 - Modify `tools/step2/apply_plan.py`:
   - new `FRESH`, `applyall_on`, `_applyall_run`, `applyall` and `sel_lines`;
   - new `price_manual`, shared by both paths and run once per case.
-- Modify `worker/autopilot_worker/mac_run.py` `_apply_clean`: accept the line `<P> applyall done in N s` as a clean apply.
-- Modify `tools/step2/finish.py`: new `FRESH`, `fresh()` (a corrupt rows file is not fresh) and `DIRTY`.
+- Modify `worker/autopilot_worker/mac_run.py` `_apply_clean`: accept the line `<P> applyall done in N s` as a clean apply, and
+  still check the plan's manual rows against the rows read after the run.
+- Modify `tools/step2/finish.py`: new `FRESH` and `fresh()` (a missing or corrupt rows file is not fresh, so checkall gets no
+  `REUSE` for it); the fresh-path conditions on `DIRTY` (from Item 3b).
 - Modify `tools/batch/checkall.py`: new `REUSE`.
 - Modify `tools/batch/fillprices.py`: new `ROWS_STATE`.
 - Modify `worker/mac_host/setup.sh` and `tools/mrm-bot/README.md`. `tools/mrm-bot/sync.sh` needs no change: it installs every file
@@ -604,7 +678,7 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
     - `test_old_chain_reads_back_ticks_and_does_not_add_saved_manual_rows_twice`, behind `FAKE_MERIMEN_SLOW=1` (about 4 min, so CI skips it);
   - `worker/tests/test_mac_run.py` (modify): `test_an_applyall_run_counts_as_landed_when_its_manual_rows_are_on_the_page`.
 - Not unit-tested: the reuse of applyall's read-back (`FRESH` / `DIRTY` / `REUSE`, and fillprices' `ROWS_STATE` on a fresh
-  case), and the fallback after a not-`ok` run. Both are covered by gate runs 2-4, before `APPLYALL` is turned on. Accepted
+  case), and the fallback after a not-`ok` run. Both are covered by gate runs 1, 2 and 4-6, before `APPLYALL` is turned on. Accepted
   because that path is off by default (Item 3b is on by default and is not in this exception).
 
 **Item 8. Playbook and decisions.**

@@ -996,6 +996,8 @@ def test_old_select_parts_copies(tmp_path):
     os.makedirs(h)
     for f in ("waitready.mjs", "tickall.mjs", "gonext.mjs"):
         open(os.path.join(h, f), "w").write("export const PRESS_AS = 1" if f != "gonext.mjs" else "old")
+    assert mac_run.old_select_parts_copies(h) == ["gonext.mjs", "selcheck.mjs (missing)"]
+    open(os.path.join(h, "selcheck.mjs"), "w").write("x")
     assert mac_run.old_select_parts_copies(h) == ["gonext.mjs"]
 
 

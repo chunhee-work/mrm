@@ -35,18 +35,6 @@ def main():
     tmp = os.path.join(b, "_one_ids")
     os.makedirs(tmp, exist_ok=True)
 
-    def _read_rows(c, e):
-        # the same as finish.rows(): rows.mjs sometimes prints noise or nothing -> cut at the first "[", 3 tries, never crash
-        for _ in range(3):
-            o = (safe("rows.mjs", c, e, "session_base.txt") or "").strip()
-            try:
-                if "[" in o:
-                    return json.loads(o[o.index("["):])
-            except ValueError:
-                pass
-            __import__("time").sleep(5)
-        return []
-
     def one(p):
         c, e = I[p]; probs = []
         f1 = os.path.join(tmp, p + ".txt"); open(f1, "w").write(f"{p} {c} {e}\n")
@@ -60,16 +48,11 @@ def main():
         rf = os.path.join(H, "state", f"rows_{p}_now.json")
         rows = None
         if (F or rows_state) and os.path.exists(rf):
-            try:
-                rows = json.load(open(rf)) or None   # an empty file is "not read", never "no rows" (2026-12-06 review)
-            except ValueError:
-                rows = None
+            rows = side_guard.load_rows(rf)   # missing, empty or unreadable = "not read", never "no rows"
         if rows is None:
-            rows = _read_rows(c, e)
-            if rows:
-                json.dump(rows, open(rf, "w"))
-            else:   # a failed read is never written: finish.py's last check then reads the page again
-                if os.path.exists(rf): os.remove(rf)
+            rows = side_guard.parse_rows(lambda: safe("rows.mjs", c, e, "session_base.txt"))
+            side_guard.save_rows(rf, rows)   # a failed read is never written: finish.py's last check reads the page again
+            if not rows:
                 probs.append("ROWS NOT READ (rows.mjs gave no rows after 3 tries)")
         if not F:
             open(os.path.join(H, "state", f"sel_{p}_now.json"), "w").write(safe("selstate.mjs", c, e, "session_base.txt"))
@@ -124,9 +107,10 @@ def main():
                     miss = sorted({w for w in want if w not in rn})
                     if miss:
                         probs.append(f"CHASSIS SET missing {miss}")
-        for nm in side_guard.thatcham_extra(rows, side_guard.names_for(b, p, H)):
+        # the same keep as finish.py: a part the case was ticked with is never reported here
+        for nm in side_guard.thatcham_extra(rows, side_guard.names_for(b, p, H), side_guard.cp_labels(H, p)):
             probs.append(("WINDSCREEN? " if nm.startswith(("Windscreen", "Front Windscreen")) else "DOOR? ") + nm
-                         + " has no photo (Thatcham? finish.py deletes it; by hand: delrow.mjs)")
+                         + " has no photo (Thatcham add? delete it in Merimen, or add a photo of it)")
         tot = [p, str(F["total"])] if F and F.get("total") else safe("adjtotal.mjs", f1).strip().split()
         t = tot[1] if len(tot) > 1 else "?"
         try:

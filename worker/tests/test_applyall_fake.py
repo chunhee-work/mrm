@@ -116,7 +116,8 @@ def test_old_chain_reads_back_ticks_and_does_not_add_saved_manual_rows_twice(env
     out, _ = _run(env)
     st = env["state"]
     assert "applyall" not in out, out
-    assert "not ticked after save 1" in out and "LABOUR NOT TICKED" in out and "STOP" not in out, out
+    # labour Merimen takes off is a note, never a re-tick (only a CP / CM miss re-ticks)
+    assert "not ticked after save 1" not in out and "LABOUR NOT TICKED" in out and "STOP" not in out, out
     assert {(r["full"], r["kind"]) for r in st.rows} >= {("Bumper Clips", "manual"), ("Door Striker", "manual")}, out
     n = len(st.rows)
     out2, _ = _run(env)

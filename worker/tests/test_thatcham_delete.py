@@ -63,8 +63,46 @@ def test_not_deleted_is_exact_first_like_delrow():
 
 
 def test_only_view_photos_or_a_planned_part_delete_nothing():
-    assert sg.thatcham_extra(ROWS, ["Front View", "Rear View"]) == [] or not sg.photos_of(["Front View", "Rear View"])
+    assert sg.thatcham_extra(ROWS, ["Front View", "Rear View"]) == []
     names = ["Quarter Panel Outer RH"]
     assert "Windscreen Front" in sg.thatcham_extra(ROWS, names)
     # the plan ticked Windscreen Front itself (cat_<P>.json label): never deleted here
     assert "Windscreen Front" not in sg.thatcham_extra(ROWS, names, keep=["Windscreen Front [Tinted Glass]"])
+
+
+def test_cp_labels_come_from_what_was_ticked(tmp_path):
+    import json
+    (tmp_path / "s2").mkdir()
+    cat = {"cat": [["10@1", "10 [GLASS] Windscreen Front [Tinted Glass]", 1], ["20@1", "20 [DOOR] Door Rear LH", 1]]}
+    (tmp_path / "s2" / "cat_X1.json").write_text(json.dumps(cat))
+    (tmp_path / "s2" / "final_plan_X1.json").write_text(json.dumps({"CP": ["10@1", "20@1"]}))
+    assert sg.cp_labels(str(tmp_path), "X1") == ["Windscreen Front [Tinted Glass]", "Door Rear LH"]
+    # apply_<P>.json (guard() took Door Rear LH out) wins: that door is a Thatcham add again, the windscreen stays planned
+    (tmp_path / "s2" / "apply_X1.json").write_text(json.dumps({"CP": ["10@1"]}))
+    keep = sg.cp_labels(str(tmp_path), "X1")
+    tx = sg.thatcham_extra(ROWS, ["Quarter Panel Outer RH"], keep)
+    assert "Door Rear LH" in tx and "Windscreen Front" not in tx
+
+
+# ---- item 3b: the rows file shared by finish.py, checkall.py and the full check ----
+def test_rows_read_cuts_noise_retries_and_gives_empty_on_failure():
+    outs = ["", "noise [[\"Bonnet\", \"1\"]]"]
+    assert sg.parse_rows(lambda: outs.pop(0), sleep=lambda s: None) == [["Bonnet", "1"]]
+    assert sg.parse_rows(lambda: "LOGGEDOUT", sleep=lambda s: None) == []
+
+
+def test_a_failed_read_is_never_written_and_bad_files_are_not_read(tmp_path):
+    f = str(tmp_path / "rows_X1_now.json")
+    sg.save_rows(f, [["Bonnet", "1"]])
+    assert sg.load_rows(f) == [["Bonnet", "1"]]
+    sg.save_rows(f, [])   # a failed read removes the file
+    assert not os.path.exists(f) and sg.load_rows(f) is None
+    for bad in ("[]", "", "{not json"):
+        open(f, "w").write(bad)
+        assert sg.load_rows(f) is None   # empty or unreadable = not read: checkall reads the page
+
+
+def test_not_deleted_line_when_the_rows_after_the_delete_are_unreadable():
+    assert sg.delete_left(["Windscreen Front"], [], ROWS) == ["Windscreen Front", "(rows unreadable after the delete)"]
+    assert sg.delete_left(["Windscreen Front"], ROWS[1:], ROWS) == []
+    assert "could not be read" not in " ".join(sg.delete_left(["X"], [], []))

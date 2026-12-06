@@ -153,6 +153,23 @@ def sensor_pairs(P, cat):
     return done
 
 
+def cp_labels(home, plate):
+    """Labels of the CP values the case was ticked with: s2/apply_<P>.json (apply_plan's own list: suffix fixes, pair rule,
+    guard() removals applied), else s2/final_plan_<P>.json; labels from s2/cat_<P>.json. For thatcham_extra's keep."""
+    cp = None
+    for f in (f"{home}/s2/apply_{plate}.json", f"{home}/s2/final_plan_{plate}.json"):
+        try:
+            cp = set(json.load(open(f)).get("CP") or [])
+            break
+        except (OSError, ValueError, AttributeError):
+            continue
+    try:
+        cat = json.load(open(f"{home}/s2/cat_{plate}.json"))
+    except (OSError, ValueError):
+        return []
+    return [label(l) for v, l, *_ in cat.get("cat", []) if v in (cp or set())]
+
+
 def thatcham_extra(rows, names, keep=()):
     """Part rows Thatcham adds by itself that no photo asks for (playbook 07 "Thatcham"): Door Front/Rear LH/RH (from Quarter Panel
     Outer) and Windscreen Front (from N Front Pillar Outer, DCD4004 / WYP5152). rows = rows.mjs rows; names = names_for() (photo
@@ -188,3 +205,48 @@ def not_deleted(gone, rows, before=None):
     ref = rows if before is None else before
     exact = {g for g in gone if any(n == g for x in ref for n in names(x))}
     return [g for g in gone if any((n == g) if g in exact else (key(n) == g) for x in rows for n in names(x))]
+
+
+# ---- the rows file state/rows_<P>_now.json (PR 260, item 3b): one rows read shared by finish.py, checkall.py and the full check ----
+def parse_rows(fetch, tries=3, sleep=None):
+    """rows.mjs output -> rows: cut at the first "[" (it sometimes prints noise first), `tries` reads; [] when none parsed."""
+    import time
+    for _ in range(tries):
+        o = (fetch() or "").strip()
+        try:
+            if "[" in o:
+                r = json.loads(o[o.index("["):])
+                if isinstance(r, list):
+                    return r
+        except ValueError:
+            pass
+        (sleep or time.sleep)(5)
+    return []
+
+
+def load_rows(path):
+    """The rows file, or None when it is missing, empty or unreadable: never "no rows"."""
+    try:
+        r = json.load(open(path))
+    except (OSError, ValueError):
+        return None
+    return r if isinstance(r, list) and r else None
+
+
+def save_rows(path, rows):
+    """Write the rows; a failed read (no rows) is never written: the file is removed, so the next reader reads the page."""
+    if rows:
+        with open(path, "w") as f:
+            f.write(json.dumps(rows))
+    elif os.path.exists(path):
+        os.remove(path)
+
+
+def delete_left(gone, after, before):
+    """The NOT DELETED list after delrow.mjs: wanted deletes still on the page (not_deleted); every wanted delete plus a note when
+    the rows could not be read after the delete. The note avoids "could not be read" (web case-stop reads that as our side)."""
+    if not gone:
+        return []
+    if not after:
+        return list(gone) + ["(rows unreadable after the delete)"]
+    return not_deleted(gone, after, before or None)

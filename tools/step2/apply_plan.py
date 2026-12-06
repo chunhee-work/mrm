@@ -101,7 +101,7 @@ def tick_readback(p,c,e,o):
     lines,cp=tick_check.readback_lines(p,st)
     for l in lines: print(l,flush=True)
     if cp:
-        nostop(p,f"STOP: parts not ticked after 2 tries: {json.dumps(cp)} - tick them in Select Parts by hand, then Try again"); return False
+        nostop(p,f"STOP: parts not ticked after 2 tries: {json.dumps(cp)} - tick them in Select Parts by hand (a misc not on Select Parts: add it on the estimate by hand), then Try again"); return False
     # review round 11: plan boxes were on the page (tickall counted them) but none of a kind is ticked now -> that Save did not land.
     # Labour alone empty is Merimen taking it off (printed above as LABOUR NOT TICKED), not a lost Save.
     try:

@@ -3,7 +3,8 @@
 // usage: node applyall.mjs <cid> <extid> session_base.txt <s2/applyall_<P>.json> <PLATE>
 //   the JSON: {CP,N,R,CM, manual:[[group,desc,price,qty,cmt]], qty:{name:n}, cmt:{name:text}, delete:[row names]}
 // Waits end on a condition (page loaded, button gone), not on fixed sleeps. The last line is `RESULT {json}`:
-//   {ok, why:[...], sel:{CP,CL,CLR,CM,btns}, notTicked:[...], rows:[[name,qty,price,cond]], cmt:[[name,comment]], empty:[...], total}
+//   {ok, why:[...], sel:{CP,CL,CLR,CM,btns}, notTicked, notOnPage, keptOther, labourNotTicked, rows:[7 fields as rows.mjs], cmt:[[name,comment]],
+//    empty:[...], total}
 // ok=false or no RESULT line -> apply_plan.py runs the old chain for that case (every step of it skips what is already there).
 // Website repo (chunhee-work/mrm, 2026-12-06): used only with APPLYALL=1 (apply_plan.py). STAGE=sel does steps 1-2 only (tick +
 // read-back + Next), STAGE=det steps 3-5 only (details, read-back, total): apply_plan.py prices the manual rows by code
@@ -99,7 +100,7 @@ if(!['CP','CL','CLR','CM'].some(k=>(st.sel[k]||[]).length)&&(T.CP.length+T.N.len
  const cp2=rest.filter(m=>/^(CP|CM) /.test(m));if(cp2.length)why.push('still not ticked: '+cp2.join('; '));R.keptOther=kept;R.labourNotTicked=lab2;}
 if(st.gone.length)console.log('planned but not on the page:',JSON.stringify(st.gone));
 // a planned part not on the page: on the old chain _apply_clean fails it ("Step 2 did not fully land"); the same here (old chain, same stop)
-if(st.gone.some(g=>g.startsWith('CP ')))why.push('planned parts not on Select Parts: '+st.gone.filter(g=>g.startsWith('CP ')).join('; '));
+if(st.gone.some(g=>/^(CP|CM) /.test(g)))why.push('planned parts / misc not on Select Parts: '+st.gone.filter(g=>/^(CP|CM) /.test(g)).join('; '));
 lap('selection saved');
 // PR 251 rule: Select Parts not confirmed -> no Next and no details writes (the old chain's STOP lines then stay true)
 if(why.length)throw new Error('selfail');
@@ -162,8 +163,10 @@ const set=await page.evaluate(({COND,MISC,T})=>{eval(COND);eval(MISC);const o={p
     if(/Door Regulator Motor/i.test(full)){const m=br.match(new RegExp('\\b'+sd+'([FR])\\b'));if(m)return (m[1]==='F'?'Front ':'Rear ')+sd;}
     return c;};o.alt={};
   const catKeys=new Set(rows.filter(r=>!r.isMan).map(r=>r.key));const seen={};
+  // delrow's rule (§3): a wanted name with an exact row deletes only that row; the bracket-free name counts only when no row has it exactly
+  const exactW=new Set(D.filter(w=>rows.some(r=>r.full===w)));
   for(const r of rows){const i=r.i;
-    if(D.includes(r.full)||D.includes(r.key)){try{PQty(String(i),0);o.del.push(r.full);}catch(e){o.del.push('ERR '+r.full);}continue;}
+    if(D.includes(r.full)||(D.includes(r.key)&&!exactW.has(r.key))){try{PQty(String(i),0);o.del.push(r.full);}catch(e){o.del.push('ERR '+r.full);}continue;}
     const p=document.querySelector('[name=PDC'+i+']');if(p&&!p.readOnly&&r.full){p.value=cond(r.full);p.dispatchEvent(new Event('input',{bubbles:true}));p.dispatchEvent(new Event('change',{bubbles:true}));o.pdc++;}
     for(const k in Q){if(r.key.startsWith(k)){const q=document.querySelector('[name=PBT'+i+']');if(q&&String(q.value)!==String(Q[k])){q.readOnly=false;q.value=Q[k];q.dispatchEvent(new Event('input',{bubbles:true}));q.dispatchEvent(new Event('change',{bubbles:true}));if(q.onchange)q.onchange();}if(q)o.qty.push(r.key+'='+Q[k]);}}
     // comment: catalogue row -> plan cmt[name]; manual row -> its own manual[4], else cmt[name]. A planner's explicit 'Name#n' key still counts rows in page order.
@@ -204,7 +207,8 @@ for(const k in (T.cmt||{})){const base=k.replace(/#\d+$/,'');if(rd.rows.some(r=>
 if(paint!=='already'&&paint!=='noPWEdit'&&rd.paint!=='anything')why.push('paint popup not saved ('+paint+')');
 // ---------- 5 the Adj Rpt total ----------
 await page.goto(HDR,{waitUntil:'domcontentloaded'});await page.waitForLoadState('load',{timeout:10000}).catch(()=>{});await page.waitForTimeout(SLOW?3500:600);
-const tx=await page.evaluate(()=>document.body.innerText);const tm=[...tx.matchAll(/RM\s?([\d,]+\.\d\d)/g)].map(x=>x[1]);R.total=tm.length?tm[0]:(tx.includes('Not Logged')?'LOGGEDOUT':null);
+const tx=await page.evaluate(()=>document.body.innerText);const tm=[...tx.matchAll(/RM\s?([\d,]+\.\d\d)/g)].map(x=>x[1]);R.total=tm.length?tm[0]:null;if(!tm.length&&tx.includes('Not Logged'))why.push('Adj Rpt total page logged out');
+if(process.env.APPLYALL_FORCE_FAIL==='det')why.push('APPLYALL_FORCE_FAIL=det (after the details Save, for the gate run)');
 R.ok=!why.length;lap('done');
 }
 }catch(e){if(!['nosel','nosave','selfail'].includes(e.message))why.push('error: '+String(e.message).slice(0,200));console.log('ERROR',String(e.message).slice(0,300));}

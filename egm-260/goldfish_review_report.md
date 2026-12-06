@@ -30,3 +30,27 @@ Settled (recorded, not re-opened):
 
 Local runs after the fixes: worker suite 1265 passed / 82 skipped; browser files with Chromium 20 passed (only the
 FAKE_MERIMEN_SLOW case skipped); cdp, waitready, sync-playbook --check and case-stop tests pass.
+
+## Round 2 (rev 7 -> rev 8): not clean
+Reviewers: design critic, implementation readiness, codebase details. All ran. 1 Blocker + Majors.
+
+Fixed:
+- checkall flagged a planned windscreen/door (no `keep`) -> `side_guard.cp_labels(H, P)` shared by finish and checkall; hint
+  text "delete it in Merimen, or add a photo of it".
+- keep read from final_plan -> from `s2/apply_<P>.json` (what was ticked), else final_plan; test.
+- finish-only skip of Thatcham deletes (rev 7) reversed: the hand fix itself Saves Select Parts, so Thatcham rows come back and
+  checkall stopped the case every Try again. One rule on every finish run; Alternatives row records it. Owner runs consistent.
+- applyall deletes now use delrow's exact-first rule.
+- planned CM not on Select Parts -> stop (tick_readback + applyall); N/R absent stays a line (Alternatives row).
+- det-stage fallback: contested with evidence (same as the existing re-apply over a filled estimate) + `APPLYALL_FORCE_FAIL=det`
+  and gate run 5.
+- gate run: clean-state runs, applyall first on a clean case, input files listed, RULES_DIR order, TC0607, logout note.
+- missing selcheck.mjs / applyall.mjs -> existing check stop (both preflights); tests.
+- finish's last loop wrote [] -> `save_rows`; rows-file rules moved into side_guard (`parse_rows`/`load_rows`/`save_rows`/
+  `delete_left`) with named tests; DIRTY moved to Item 3b; fresh() rejects a corrupt rows file.
+- THATCHAM DELETED printed after the check, only rows that are gone; logged-out total is a `why`; view-photo test fixed;
+  old-chain slow test expectation fixed (labour-only miss does not re-tick).
+- Nits: two details Saves, regulator replaces whole comment + NOT SET not a stop (documented), §6 step 5 wording, start count,
+  refresh() description, PROMPT cite, header comment, Item 6 test names, _apply_clean note, web check status.
+
+Local after fixes: worker suite 1269 passed / 82 skipped; browser files with Chromium incl. FAKE_MERIMEN_SLOW: 25 passed.

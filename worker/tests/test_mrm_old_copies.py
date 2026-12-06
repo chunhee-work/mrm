@@ -23,6 +23,8 @@ def test_mrm_names_old_copies(tmp_path):
     h.mkdir(exist_ok=True)
     (h / "waitready.mjs").write_text("export const PRESS_AS = (n) => n")
     (h / "tickall.mjs").write_text("old tickall")
+    assert _old(tmp_path) == "tickall.mjs,selcheck.mjs (missing)"   # an installed folder without the read-back script
+    (h / "selcheck.mjs").write_text("x")
     assert _old(tmp_path) == "tickall.mjs"
 
 

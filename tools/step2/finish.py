@@ -26,13 +26,10 @@ B = os.environ["BATCH_DIR"]; I = ids(os.path.join(B, "ids.txt")); plates = sys.a
 
 def rows(c, e):
     # 2026-11-29 (b13 TBD8129/TCT5203): rows.mjs sometimes prints nothing while other runs use Chrome -> read again, never crash
-    for _ in range(3):
-        o = (safe("rows.mjs", c, e, "session_base.txt") or "").strip()
-        try:
-            return json.loads(o[o.index("["):]) if "[" in o else json.loads("x")
-        except (ValueError, json.JSONDecodeError):
-            __import__("time").sleep(5)
-    print(f"   rows.mjs gave no rows for {c} after 3 tries", flush=True); return []
+    R = side_guard.parse_rows(lambda: safe("rows.mjs", c, e, "session_base.txt"))
+    if not R:
+        print(f"   rows.mjs gave no rows for {c} after 3 tries", flush=True)
+    return R
 
 
 FRESH = {x for x in os.environ.get("FRESH", "").split(",") if x}   # cases applyall.mjs read back seconds ago (apply_plan.py, APPLYALL=1)
@@ -55,24 +52,15 @@ def fresh(p):
         return None
     try:
         F = json.load(open(f"{H}/state/fresh_{p}.json"))
-        return F if __import__("time").time() - F["t"] < 900 and os.path.exists(f"{H}/state/rows_{p}_now.json") else None
+        if __import__("time").time() - F["t"] >= 900 or not isinstance(json.load(open(f"{H}/state/rows_{p}_now.json")), list):
+            return None
+        return F   # a missing or corrupt rows file is not fresh: one() reads the page and checkall gets no REUSE
     except (OSError, ValueError, KeyError):
         return None
 
 
 def _key(x):
     return re.sub(r"\s*\[.*$", "", str(x[0])).strip()
-
-
-def _cp_labels(p):
-    """Labels of the plan's CP values (s2/cat_<P>.json + final_plan CP), for side_guard.thatcham_extra's keep."""
-    try:
-        P = json.load(open(f"{H}/s2/final_plan_{p}.json"))
-        cat = json.load(open(f"{H}/s2/cat_{p}.json"))
-    except (OSError, ValueError):
-        return []
-    cp = set(P.get("CP") or [])
-    return [side_guard.label(l) for v, l, *_ in cat.get("cat", []) if v in cp]
 
 
 def one(p):
@@ -91,16 +79,14 @@ def one(p):
         F = None; R0 = rows(c, e)
     full = [str(x[4]) if len(x) > 4 and x[4] else str(x[0]) for x in R0]   # field 0 is cut at 45 characters
     have = {x[0] for x in R0} | {_key(x) for x in R0} | set(full) | {_key([n]) for n in full}
-    # not on the finish-only run after a hand fix (mac_run FINISH_ONLY=1): a row a person added there stays; Thatcham re-adds
-    # only come with a Select Parts Save, which that run does not do
-    tx = [] if os.environ.get("FINISH_ONLY") == "1" else side_guard.thatcham_extra(R0, side_guard.names_for(B, p, H), _cp_labels(p))
+    # every finish.py run, the finish-only run after a hand fix too (a person's own Select Parts Save brings Thatcham's rows back);
+    # a part the plan ticked (s2/apply_<P>.json) is never one of them
+    tx = side_guard.thatcham_extra(R0, side_guard.names_for(B, p, H), side_guard.cp_labels(H, p))
     gone = sorted({d for d in P.get("delete") or [] if not R0 or d in have} | set(tx))
     if gone:
         o = safe("delrow.mjs", c, e, "session_base.txt", "|".join(gone)); DIRTY.add(p)
         last = next((l for l in reversed(o.splitlines()) if l.startswith("deleted rows")), "")
         out.append(("Thatcham add with no photo " + json.dumps(tx) + "; " if tx else "") + (last[:160] or "delrow printed nothing"))
-        if tx:   # one line that starts with the plate: mac_run.parse keeps it, so the case timeline shows what was removed
-            print(f"{p} THATCHAM DELETED (no photo): {json.dumps(tx)}", flush=True)
     reuse = bool(F) and p not in DIRTY   # nothing changed since applyall's read-back: fillprices takes the rows file (ROWS_STATE)
     o = subprocess.run([sys.executable, os.path.join(REPO, "tools/batch/fillprices.py"), B, p],
                        env={**os.environ, "APPLY": "1", **({"ROWS_STATE": "1"} if reuse else {})},
@@ -118,12 +104,13 @@ def one(p):
     nR = DIRTY.n.get(p, 0)   # R is what the page shows until the next change
     if gone:
         # 2026-12-06 (WYP5152 test): the line said "deleted" while delrow had matched nothing -> say what is still there
-        left = side_guard.not_deleted(gone, R, R0 or None) if R else gone   # the rows could not be read: nothing is known to be gone
+        left = side_guard.delete_left(gone, R, R0)   # the rows could not be read: nothing is known to be gone
         if left:
-            if not R:
-                left = left + ["(rows unreadable after the delete)"]
             print(f"{p} NOT DELETED, delete by hand: {json.dumps(left)}", flush=True)
             out.append("NOT DELETED, delete by hand: " + json.dumps(left))
+        tg = [t for t in tx if t not in left] if R else []
+        if tg:   # after the check, only rows that are gone; starts with the plate, so mac_run.parse puts it on the case timeline
+            print(f"{p} THATCHAM DELETED (no photo): {json.dumps(tg)}", flush=True)
     # owner 2026-11-30 (NCH5773: Bumper Rear Sensor qty 1, no comment; playbook 07 Sensors): ONE side-less bumper sensor row for an
     # axle and no LH / RH sensor row there -> qty 2 (the comment below then adds "Rear LH & Rear RH")
     sq = {}
@@ -176,10 +163,7 @@ def one(p):
         manual_prices.settle(B, p, rows(c, e), pressed_at=float(at) if at else None, out=lambda l: print(l, flush=True))
     if not (F and p not in DIRTY):   # applyall's read-back is still what the page shows: no second read
         Rn = R if R and DIRTY.n.get(p, 0) == nR else rows(c, e)   # no change since R was read: R is current
-        if Rn:
-            open(rf, "w").write(json.dumps(Rn))
-        elif os.path.exists(rf):
-            os.remove(rf)   # a failed read is never handed to checkall as "no rows" (ROWS_STATE): checkall reads the page itself
+        side_guard.save_rows(rf, Rn)   # a failed read is never handed to checkall as "no rows" (ROWS_STATE): checkall reads the page
     print(f"== {p}\n  " + ("\n  ".join(out) or "nothing to fix"), flush=True)
 
 
@@ -202,7 +186,8 @@ for p in [x for x in plates if not os.path.exists(os.path.join(H, "state", f"row
     c, e = I[p]
     # 2026-11-30 (NCH5773 "FULL CHECK DID NOT RUN"): the raw rows.mjs output is not always plain JSON, and sync_check json.load()s
     # this file -> it crashed. Write the parsed rows (read again up to 3 times) like one() does.
-    open(os.path.join(H, "state", f"rows_{p}_now.json"), "w").write(json.dumps(rows(c, e)))
+    # a failed read is never written: the full check then says DID NOT RUN instead of comparing photos with no rows
+    side_guard.save_rows(os.path.join(H, "state", f"rows_{p}_now.json"), rows(c, e))
 fr = subprocess.run([sys.executable, os.path.join(REPO, "tools/naming-desk/sync_check.py"), os.environ.get("NAMES_DIR", "/nonexistent")] + plates,
                     capture_output=True, text=True, cwd=REPO, env={**os.environ, "FULL": "1"})
 full = fr.stdout

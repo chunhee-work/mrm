@@ -647,7 +647,13 @@ def old_select_parts_copies(home: str | None = None) -> list:
     absent is not judged here (apply_plan.py fails on its own then)."""
     h = home or os.path.expanduser("~/mrm-bot")
     marks = {"waitready.mjs": "PRESS_AS", "tickall.mjs": "PRESS_AS", "gonext.mjs": "PRESS_AS"}
-    return [f for f, m in marks.items() if os.path.exists(os.path.join(h, f)) and m not in _read(os.path.join(h, f))]
+    old = [f for f, m in marks.items() if os.path.exists(os.path.join(h, f)) and m not in _read(os.path.join(h, f))]
+    # PR 260 round 2 (same as tools/batch/mrm.py): an installed folder without the read-back script (or applyall.mjs with
+    # APPLYALL on) would turn every case into a "Save not confirmed" stop -> the same check stop as an old copy
+    if os.path.exists(os.path.join(h, "tickall.mjs")):
+        need = ["selcheck.mjs"] + (["applyall.mjs"] if os.environ.get("APPLYALL", "0").strip() in ("1", "on", "yes") else [])
+        old += [f"{f} (missing)" for f in need if not os.path.exists(os.path.join(h, f))]
+    return old
 
 
 def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: int | None = None, test: bool = False, manager: str = "", adjuster: str = "",
@@ -744,8 +750,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         if os.environ.get("FINISH", "1") != "1":
             run.stops.append(f"{plate}: FINISH=0 and the plan is already applied: nothing to run, check the estimate by hand")
             return run
-        # FINISH_ONLY: finish.py does not delete Thatcham door / windscreen rows here (a person may have added one by hand)
-        code, out = runner([sys.executable, _script("step2", "finish.py"), plate], {**env, "FINISH_ONLY": "1"}, timeout)
+        code, out = runner([sys.executable, _script("step2", "finish.py"), plate], env, timeout)
     else:
         if (old := old_select_parts_copies()):
             # review round 22: apply_plan.py runs from the rules checkout but its node scripts from ~/mrm-bot; an old copy there has no
