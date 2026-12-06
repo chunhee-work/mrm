@@ -1,4 +1,4 @@
-# Port the Mac live-test fixes into the website worker (PR 260, rev 9, 2026-12-06)
+# Port the Mac live-test fixes into the website worker (PR 260, rev 10, 2026-12-06)
 
 Revisions:
 - rev 2 took in `egm-260/zoom_out_report.md`;
@@ -8,7 +8,8 @@ Revisions:
 - rev 6 took in `implementation_readiness_report.md`;
 - rev 7 took in review-loop round 1 (`goldfish_review_report.md`);
 - rev 8 took in review-loop round 2;
-- rev 9 took in review-loop round 3.
+- rev 9 took in review-loop round 3;
+- rev 10 took in review-loop round 4.
 
 ## Goals & Non-Goals
 ### Goal
@@ -237,14 +238,14 @@ apply_plan's `tick_readback` runs after tickall's own STOP / "at" check, in this
      it is on the case timeline; the case still ends "ready to submit by hand" with no flag (Alternatives).
    - `kept the N/R already ticked: [...]`: a planned N or R whose other column is ticked on the same label. For example, the
      plan wants R Bodyside Section Front RH, and N Bodyside Section Front RH is ticked.
-   - `planned but not on the page: [...]`: the `gone` items. On the old chain, a CP that is not on the page also fails the
-     worker's landing check: `_apply_clean` requires tickall's found-count to equal the plan's CP count. The case then gets
-     "Step 2 did not fully land".
-4. **Part / misc stop.** A CP or CM box that is still off, or a planned CM that is not on Select Parts at all (the same missing
-   estimate line), is
+   - `planned but not on the page: [...]`: the `gone` items. When the list holds a CP or a CM, on either path, the worker's
+     landing check `_apply_clean` fails, and the case gets "Step 2 did not fully land" (a hand fix, then only the final checks).
+     Try again cannot put an item on Select Parts, so this is never a Try-again stop. A planned N / R not on the page stays a
+     printed line only.
+4. **Part / misc stop.** A CP or CM box that is on the page and still off is
    `STOP: parts not ticked after 2 tries: [...] - tick them in Select Parts by hand (a misc not on Select Parts: add it on the
-   estimate by hand), then Try again`. A planned N / R not on the page stays a printed line (Alternatives). A misc not on Select
-   Parts, or a box Merimen always takes off, does not clear by Try again, so the worker escalates the second time (below).
+   estimate by hand), then Try again`. Items not on the page are step 3's line, not this stop. A box Merimen always takes off
+   does not clear by Try again, so the worker escalates the second time (below).
 5. **Lost Save (PR 251).** Suppose a kind that the last tickall run clicked (its `ticked p|n|r|m` counts: p = CP boxes found,
    n / r / m = new clicks; after a re-tick, the retry run's counts) has no tick at all. That is
    `STOP: Select Parts Save did not keep the ticks` when the kind is CP or CM, or when nothing at all is ticked. Labour that is
@@ -254,8 +255,11 @@ Every STOP goes through `nostop`, so gonext, the estimate steps and finish.py do
 
 The worker's own sentence for the stop (`mac_run.phase_b`):
 - **Step 4 stop, first time**: "Some parts or misc did not stay ticked on Select Parts after 2 tries: tick them in Merimen by hand
-  (a misc that is not on Select Parts: add it on the estimate), then press Try again (the rest of Step 2 runs then)". No done
-  mark is written, so Try again applies the plan again; `batch/plan_handtick_<P>.txt` records the names.
+  (a misc that is not on Select Parts: add it on the estimate), press Save and each Apply & Submit, then press Try again (the
+  rest of Step 2 runs then)". No done mark is written, so Try again applies the plan again; `batch/plan_handtick_<P>.txt`
+  records the photo-names hash (the same hash as the other plan marks), so the second stop is "in a row" only while the photo
+  names are unchanged. That re-apply also clicks again the labour Merimen took off; Merimen takes it off again and it is
+  reported again as a note. This costs one click per line and is accepted rather than adding a state file.
 - **Step 4 stop, second time in a row for the same names**: the PR 251 "twice in a row" hand fix of the whole estimate, opened
   with "Some parts or misc did not stay ticked on Select Parts twice in a row", and the done mark, so the next Try again runs only
   the final checks. Never a loop.
@@ -338,8 +342,10 @@ manual rows in the plan, it runs in two stages:
 Otherwise it runs once, with `STAGE=all`.
 
 **Fallback.** If applyall is not `ok` without a `stop` line, or prints no `RESULT` line, the old chain runs for that case from
-tickall on. applyall runs through `run()`, not `safe()`, so it is never run a second time on a logout or error marker in its
-output.
+tickall on. apply_plan.py calls `mrm.run` for applyall directly (apply_plan's own `run` helper wraps `safe()`), so applyall
+is never run a second time on a logout or error marker in its output. apply_plan's `applyall()` returns True (done), `'stop'`
+(a STOP line: nostop, no fallback) or False (fallback). An exception after the Select Parts Save and before Next is confirmed
+is a stop, not a fallback: the boxes may already be saved, and the old chain would press Apply & Submit again.
 - tickall only ticks what is not ticked, and addparts skips rows already there, so half-done work is completed, not doubled.
 - Prices set before a failed `det` stage are kept: `price_manual` runs once per case.
 - After a failed `det` stage (or a failure after Next in `STAGE=all`), the details page may already hold applyall's writes. The
@@ -524,7 +530,7 @@ owner's rules repo; confirm it there).
    - **Environment:** `HOME=~/apc-worker/home BATCH_DIR=~/apc-worker/home/gate-260 MRM_ACCOUNT=TC0607
      MRM_CDP=http://127.0.0.1:9322 MANUAL_PRICES=1`, no `MRM_WORKER`. Without `MRM_CDP` mrm.py would use port 9222, the owner's
      Chrome. TC0607 is a fixed account, so no `MRM_CDP_BROWSER` is needed (a worker-made `a…` account would need it). applyall
-     runs through `run()`, which never runs a script twice; `safe()`'s owner-path re-run applies only to the old chain's scripts.
+     runs through `mrm.run`, which never runs a script twice; `safe()`'s owner-path re-run applies only to the old chain's scripts.
    - **A logout during the gate run:** without `MRM_WORKER`, `wait_login` waits for a login with no end. Stop the run (Ctrl-C).
      Start the worker with no job queued for it (nothing is queued for the spare case; `APPLYALL` is not in its environment), let
      it log in on 9322, stop it again, reset the case to "Before" and repeat the interrupted run.
@@ -656,8 +662,8 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
 - Modify `tools/batch/fillprices.py`: the rows come from `load_rows` under `ROWS_STATE=1`, else (or when that gives None)
   `parse_rows` on the page.
 - Tests in `worker/tests/test_thatcham_delete.py`: `test_rows_read_cuts_noise_retries_and_gives_empty_on_failure`,
-  `test_a_failed_read_is_never_written_and_bad_files_are_not_read`. finish.py and checkall.py run a batch on import, so the
-  rules live in side_guard and are tested there; their wiring is covered by gate run 3 (`APPLYALL` off).
+  `test_a_failed_read_is_never_written_and_bad_files_are_not_read`. finish.py runs a batch on import, and checkall.py's `one()`
+  is a closure inside `main()`, so neither can be called from a test: the rules live in side_guard and are tested there; their wiring is covered by gate run 3 (`APPLYALL` off).
 
 **Item 4. Thatcham adds.**
 - Modify `tools/step2/side_guard.py`:
@@ -689,7 +695,8 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
   - new `tick_readback(p, c, e, o)`, which takes the plate, case id, ext id and tickall's output. It replaces the selstate
     read-back. selstate.mjs stays for checkall's `sel_<P>_now.json`. The re-tick writes `s2/apply2_<P>.json` with only the
     missing CP / CM. It writes `state/sel_<P>_mine.json` from the read-back `sel`.
-- `readback_lines`: a CP / CM still off, and a planned CM not on the page, are the stop list.
+- `readback_lines`: a CP / CM still off is the stop list; a planned CP / CM not on the page is the printed `gone` line, which
+  `_apply_clean` fails (§6 step 3).
 - Modify `worker/autopilot_worker/mac_run.py` `phase_b`: the step 4 stop gets its own sentence and is not "not confirmed"; the
   names go in `batch/plan_handtick_<P>.txt`, and the same names a second time in a row get the "twice in a row" hand fix and the
   done mark (§6).

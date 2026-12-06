@@ -18,9 +18,8 @@ def readback_lines(p, st):
     rest = [m for m in miss if m not in kept]
     lab = [m for m in rest if not m.startswith(("CP ", "CM "))]
     cp = [m for m in rest if m.startswith(("CP ", "CM "))]   # a misc box (CM) left off is a missing estimate line too: a stop
-    # a planned misc not on Select Parts at all is the same missing estimate line (round 2 review): a stop too. A CP not on the
-    # page already fails the landing check (_apply_clean); labour not on the page stays a printed line (Alternatives)
-    cp += [g for g in (st.get("gone") or []) if g.startswith("CM ")]
+    # a planned part or misc not on Select Parts at all is no stop here (Try again cannot put it on the page): the run goes on and
+    # mac_run._apply_clean fails the landing on the "planned but not on the page" line -> a hand fix, then only the final checks
     out = []
     if kept:
         out.append(f"{p} kept the N/R already ticked: {json.dumps(kept)}")

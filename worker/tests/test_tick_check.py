@@ -16,7 +16,7 @@ def test_labour_taken_off_is_reported_and_parts_stop():
     st = {"sel": {"CL": ["Bodyside Section Front RH"], "CLR": []},
           "miss": ["R Bodyside Section Front RH", "N Front Pillar Outer RH", "CP 100@123"], "gone": ["CM Fogging"]}
     lines, cp = tc.readback_lines("WYP5152", st)
-    assert cp == ["CP 100@123", "CM Fogging"]   # a planned misc not on Select Parts is a missing estimate line: a stop too
+    assert cp == ["CP 100@123"]   # a planned misc not on Select Parts is no stop here (Try again cannot add it): _apply_clean fails it
     assert lines[0].startswith("WYP5152 kept the N/R already ticked") and "R Bodyside Section Front RH" in lines[0]
     assert lines[1].startswith("WYP5152 LABOUR NOT TICKED") and "N Front Pillar Outer RH" in lines[1]
     assert "planned but not on the page" in lines[2]

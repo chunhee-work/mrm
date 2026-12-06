@@ -110,6 +110,18 @@ def test_applyall_two_stages_then_a_second_run_adds_nothing(env):
     print(f"timing: first run {t1:.1f} s, second run {t2:.1f} s")
 
 
+def test_applyall_delete_takes_only_the_exact_row_next_to_its_bracketed_twin(env):
+    st = env["state"]
+    st.rows.append({"name": "Door Regulator Motor", "full": "Door Regulator Motor", "kind": "manual", "price": "50.00", "qty": "1",
+                    "cond": "A", "cmt": "", "group": "100", "cp": None})
+    pf = env["bot"] / "s2" / f"final_plan_{PLATE}.json"
+    plan = json.load(open(pf)); plan["delete"] = ["Door Regulator Motor"]; pf.write_text(json.dumps(plan))
+    out, _ = _run(env)
+    full = {(r["full"], r["kind"]) for r in st.rows}
+    assert ("Door Regulator Motor", "manual") not in full, out
+    assert ("Door Regulator Motor [LHF & RHR same]", "catalogue") in full, out
+
+
 @pytest.mark.skipif(os.environ.get("FAKE_MERIMEN_SLOW") != "1", reason="the old chain's fixed waits take ~4 min: FAKE_MERIMEN_SLOW=1")
 def test_old_chain_reads_back_ticks_and_does_not_add_saved_manual_rows_twice(env):
     env["env"]["APPLYALL"] = "0"

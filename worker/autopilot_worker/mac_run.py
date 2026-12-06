@@ -589,6 +589,16 @@ def _apply_clean(plate: str, out: str, plan: dict | None = None, rows: list | No
     plan = plan or {}
     lines = [ln.strip() for ln in (out or "").splitlines()]
     manual = [_norm_row(m[1]) for m in plan.get("manual") or [] if isinstance(m, (list, tuple)) and len(m) > 1]
+    # a planned part (CP) or misc (CM) that Select Parts does not show (tick_check / applyall "planned but not on the page") did not
+    # land: no Try-again stop for it (a re-tick cannot add it), so the landing fails here -> a hand fix, then only the final checks
+    for ln in lines:
+        if ln.startswith(f"{plate} planned but not on the page:"):
+            try:
+                gone = json.loads(ln.split(":", 1)[1])
+            except ValueError:
+                return False
+            if any(str(g).startswith(("CP ", "CM ")) for g in gone or []):
+                return False
     if any(ln.startswith(f"{plate} applyall done") for ln in lines):
         # APPLYALL=1 (2026-12-06): applyall.mjs printed "done" only after its own read-back found every planned part and misc box
         # ticked, every manual row saved, no empty condition and the qty / comments saved; it prints no tick / est / fillempty lines.
@@ -837,7 +847,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
             with open(ht_mark, "w", encoding="utf-8") as f:
                 f.write(names)
         say("Some parts or misc did not stay ticked on Select Parts after 2 tries: tick them in Merimen by hand (a misc that is "
-            "not on Select Parts: add it on the estimate), then press Try again (the rest of Step 2 runs then). Cause: " + stop_line)
+            "not on Select Parts: add it on the estimate), press Save and each Apply & Submit, then press Try again (the rest of Step 2 runs then). Cause: " + stop_line)
     elif no_next and code == 0 and not cut:
         if names:
             with open(nn_mark, "w", encoding="utf-8") as f:

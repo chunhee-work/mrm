@@ -1,7 +1,7 @@
 """apply ~/mrm-bot/s2/final_plan_<P>.json in Merimen: tick -> misc -> snapshot -> details -> manual -> estfill -> qty/cmt -> fillempty"""
 import json,subprocess,sys,os,time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'batch'))
-from mrm import safe, wait_login, close_tabs_if_alone, old_select_parts_copies, OLD_COPIES_FIX
+from mrm import run as mrm_run, safe, wait_login, close_tabs_if_alone, old_select_parts_copies, OLD_COPIES_FIX
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import side_guard
 import manual_prices
@@ -128,7 +128,10 @@ FRESH=[]   # cases applyall.mjs finished cleanly: finish.py / checkall.py reuse 
 def applyall_on(env=None):
     return (env if env is not None else os.environ).get('APPLYALL','0').strip() in ('1','on','yes')
 def _applyall_run(p,c,e,stage,log):
-    o=run('applyall.mjs',c,e,'session_base.txt',f'{H}/s2/applyall_{p}.json',p,log=log,env={'STAGE':stage})
+    # mrm.run, never safe(): safe() runs a script again on a logout / "reading 'value'" marker in its output (owner runs), and a
+    # second applyall would Save Select Parts and press Thatcham again (PR 251). One start, its output logged.
+    o=mrm_run('applyall.mjs',c,e,'session_base.txt',f'{H}/s2/applyall_{p}.json',p,env={'STAGE':stage})
+    open(log,'w').write(o)
     try: R=json.loads([l for l in o.splitlines() if l.startswith('RESULT ')][-1][7:])
     except (IndexError,ValueError): R={'ok':False,'why':['applyall printed no RESULT line']}
     keep=[l[:220] for l in o.splitlines() if re.match(r'(ticked|thatcham|not ticked|planned but|paint|added|set PDC|comment from|manual copy)',l) or re.search(r' done',l)]
@@ -137,7 +140,8 @@ def _applyall_run(p,c,e,stage,log):
 def applyall(p,c,e,P,C):
     """2026-12-06 (Mac live test: 完成 -> estimate done in ~40 s instead of 6.5 min): the whole case in ONE tab (applyall.mjs), behind
     APPLYALL=1. With manual rows priced by code it runs in two stages (Select Parts + Next, then the details page) and prices the rows
-    from the rows Next built, as the old chain does. True = saved and the read-back matches the plan; False -> the old chain."""
+    from the rows Next built, as the old chain does. Returns True = saved and the read-back matches the plan (plate in FRESH);
+    'stop' = a Select Parts Save was not confirmed, nostop() was called and one() returns; False -> the old chain."""
     t0=time.time()
     T={'CP':P['CP'],'N':P['N'],'R':P['R'],'CM':P.get('CM',[]),'qty':P.get('qty',{}),'delete':P.get('delete',[])}
     cm=dict(P.get('cmt') or {})
@@ -171,8 +175,9 @@ def applyall(p,c,e,P,C):
     print(p,f'applyall done in {time.time()-t0:.0f} s',flush=True)
     FRESH.append(p); return True
 def sel_lines(p,R):
-    """applyall's Select Parts read-back, printed like tick_readback (labour Merimen takes off = a note; a part still off = a STOP
-    by the old chain's own read-back after the fallback)."""
+    """applyall's Select Parts read-back, printed like tick_readback: labour Merimen takes off = a note; a planned part or misc not
+    on the page at all = the "planned but not on the page" line, which mac_run._apply_clean fails (hand fix, no Try again); a part
+    box still off = applyall's own STOP."""
     if R.get('notOnPage'): print(p,'planned but not on the page:',json.dumps(R['notOnPage']),flush=True)
     if R.get('keptOther'): print(p,'kept the N/R already ticked:',json.dumps(R['keptOther']),flush=True)
     if R.get('labourNotTicked'): print(p,'LABOUR NOT TICKED (Merimen took it off, check):',json.dumps(R['labourNotTicked']),flush=True)

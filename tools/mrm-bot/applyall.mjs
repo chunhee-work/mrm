@@ -29,7 +29,7 @@ const BASE='https://www.merimen.com.my/claims/index.cfm?';
 const SEL=`${BASE}fusebox=MTRestinterface&fuseaction=dsp_selection&caseid=${CID}&extid=${EXT}&${SESS}`;
 const DET=`${BASE}fusebox=MTRestinterface&fuseaction=dsp_details&caseid=${CID}&extid=${EXT}&tpins=0&${SESS}`;
 const HDR=`${BASE}fusebox=MTRroot&fuseaction=dsp_clmheader&caseid=${CID}&${SESS}`;
-const why=[];const t0=Date.now();const lap=s=>console.log(PLATE,s,((Date.now()-t0)/1000).toFixed(1)+'s');
+let selSaved=false,nextOk=false;const why=[];const t0=Date.now();const lap=s=>console.log(PLATE,s,((Date.now()-t0)/1000).toFixed(1)+'s');
 const SLOW=process.env.SLOW==='1';   // SLOW=1: the old fixed waits everywhere
 const open=async(url,sel)=>{await page.goto(url,{waitUntil:'domcontentloaded'});if(SLOW){await page.waitForTimeout(5000);return;}
   await page.waitForSelector(sel,{state:'attached',timeout:20000}).catch(()=>{});await page.waitForLoadState('load',{timeout:10000}).catch(()=>{});await page.waitForTimeout(400);};
@@ -79,6 +79,7 @@ let st=await state();
 if(!st.n){why.push('no CP checkboxes on dsp_selection (logged out / wrong case?)');throw new Error('nosel');}
 console.log('ticked',await tick());
 let n0=navs;const sv=await clk('^Save$');console.log('save',sv);if(!sv){why.push('no Save button on Select Parts');throw new Error('nosave');}
+selSaved=true;   // from here until Next is confirmed, any failure is a stop (no fallback Saves, PR 251)
 const ta=await settle(n0,{quiet:3000,nonav:5500});console.log('thatcham',ta);if(await asShowing()){why.push('Thatcham Apply & Submit still showing after Save ('+ta+' presses)');throw new Error('selfail');}   // PR 251: no more Saves
 if(process.env.APPLYALL_FORCE_FAIL==='sel'){why.push('APPLYALL_FORCE_FAIL=sel (after the Select Parts Save, for the gate run)');throw new Error('selfail');}
 await open(SEL,'input[type=checkbox][name=CP]');st=await state();
@@ -98,10 +99,11 @@ if(!['CP','CL','CLR','CM'].some(k=>(st.sel[k]||[]).length)&&(T.CP.length+T.N.len
 // a labour tick Merimen takes off again (LSel: N Front Pillar Outer RH while N Bodyside Section Front RH, which covers it, is ticked) cannot
  // be done better by the old chain (same click) -> reported as LABOUR NOT TICKED, no fallback. A part (CP) that does not stick still falls back.
  const lab2=rest.filter(m=>!/^(CP|CM) /.test(m));if(lab2.length)console.log('LABOUR NOT TICKED (Merimen took it off, check):',JSON.stringify(lab2));
- const cp2=rest.filter(m=>/^(CP|CM) /.test(m)).concat(st.gone.filter(g=>g.startsWith('CM ')));if(cp2.length){why.push('still not ticked: '+cp2.join('; '));R.cpStill=cp2;}R.keptOther=kept;R.labourNotTicked=lab2;}
+ const cp2=rest.filter(m=>/^(CP|CM) /.test(m));if(cp2.length){why.push('still not ticked: '+cp2.join('; '));R.cpStill=cp2;}R.keptOther=kept;R.labourNotTicked=lab2;}
 if(st.gone.length)console.log('planned but not on the page:',JSON.stringify(st.gone));
 // a planned part not on the page: on the old chain _apply_clean fails it ("Step 2 did not fully land"); the same here (old chain, same stop)
-if(st.gone.some(g=>g.startsWith('CP ')))why.push('planned parts not on Select Parts: '+st.gone.filter(g=>g.startsWith('CP ')).join('; '));
+// a planned part / misc not on the page: no stop (Try again cannot add it); apply_plan prints it and mac_run._apply_clean fails the
+// landing on that line ("did not fully land": a hand fix, then only the final checks), the same as the old chain
 lap('selection saved');
 // PR 251 rule: Select Parts not confirmed -> no Next and no details writes (the old chain's STOP lines then stay true)
 if(why.length)throw new Error('selfail');
@@ -109,7 +111,7 @@ if(why.length)throw new Error('selfail');
 n0=navs;const nx=await clk('^Next');if(!nx)why.push('no Next button');
 await settle(n0,{quiet:2000,nonav:9000});
 const at=(page.url().match(/fuseaction=([a-z_]+)/)||[])[1];console.log('at',at);
-if(nx&&at!=='dsp_details')why.push('Next did not reach the estimate details (at '+at+')');
+if(nx&&at!=='dsp_details')why.push('Next did not reach the estimate details (at '+at+')');else if(nx)nextOk=true;
 if(await asShowing())why.push('Thatcham Apply & Submit still showing after Next');
 if(why.length)throw new Error('selfail');
 }
@@ -215,6 +217,8 @@ R.ok=!why.length;lap('done');
 }catch(e){
 // a Select Parts Save happened and was not confirmed: the case stops here like the old chain's nostop (no fallback = no more Saves);
 // a part / misc not kept gets the old chain's own hand-tick line
-if(e.message==='selfail')R.stop=R.cpStill?'STOP: parts not ticked after 2 tries: '+JSON.stringify(R.cpStill)+' - tick them in Select Parts by hand (a misc not on Select Parts: add it on the estimate by hand), then Try again':'STOP: applyall Select Parts not confirmed: '+why.join('; ').slice(0,200);
-if(!['nosel','nosave','selfail'].includes(e.message))why.push('error: '+String(e.message).slice(0,200));console.log('ERROR',String(e.message).slice(0,300));}
+if(selSaved&&!nextOk&&e.message!=='selfail')why.push('error: '+String(e.message).slice(0,200));
+const asw=why.find(w=>/Apply & Submit still showing/.test(w));
+if(e.message==='selfail'||(selSaved&&!nextOk))R.stop=asw?'STOP: applyall Select Parts not confirmed: '+asw:R.cpStill?'STOP: parts not ticked after 2 tries: '+JSON.stringify(R.cpStill)+' - tick them in Select Parts by hand (a misc not on Select Parts: add it on the estimate by hand), then Try again':'STOP: applyall Select Parts not confirmed: '+why.join('; ').slice(0,200);
+if(!['nosel','nosave','selfail'].includes(e.message)&&!(selSaved&&!nextOk))why.push('error: '+String(e.message).slice(0,200));console.log('ERROR',String(e.message).slice(0,300));}
 finally{console.log('RESULT '+JSON.stringify(R));await page.close().catch(()=>{});await b.close();}

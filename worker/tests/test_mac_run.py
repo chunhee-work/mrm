@@ -1023,6 +1023,17 @@ def test_an_applyall_run_counts_as_landed_when_its_manual_rows_are_on_the_page()
     assert not mac_run._apply_clean("BNN6055", "BNN6055 applyall not clean -> the old chain: ['x']\n", plan, [])
 
 
+def test_a_planned_part_or_misc_not_on_the_page_fails_the_landing():
+    # Select Parts does not show it: Try again cannot add it, so no stop; the landing fails -> a hand fix, then the final checks
+    plan, rows = {"CP": ["a", "b", "c"], "manual": [["130", "Bumper Clip", "10"]]}, [["Bumper Clip", "1", "10", "30"]]
+    for gone in ('["CM Fogging"]', '["CP 100@123"]'):
+        assert not mac_run._apply_clean("BNN6055", B_OK + f"BNN6055 planned but not on the page: {gone}\n", plan, rows)
+        done = f"BNN6055 applyall done in 21 s\nBNN6055 planned but not on the page: {gone}\n"
+        assert not mac_run._apply_clean("BNN6055", done, plan, rows)
+    # a labour line not on the page is reported only
+    assert mac_run._apply_clean("BNN6055", B_OK + 'BNN6055 planned but not on the page: ["N Bonnet"]\n', plan, rows)
+
+
 def test_parts_not_ticked_twice_asks_for_a_tick_by_hand_not_change_nothing(tmp_path):
     b = _batch(tmp_path)
     os.makedirs(os.path.join(b, "report"), exist_ok=True)

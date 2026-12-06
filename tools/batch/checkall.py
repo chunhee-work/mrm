@@ -42,7 +42,7 @@ def main():
         if p in reuse:
             try:
                 F = json.load(open(os.path.join(H, "state", f"fresh_{p}.json")))
-                if __import__("time").time() - F["t"] > 900: F = None
+                if __import__("time").time() - F["t"] >= 900: F = None   # same 15-min boundary as finish.py
             except (OSError, ValueError, KeyError):
                 F = None
         rf = os.path.join(H, "state", f"rows_{p}_now.json")
@@ -57,6 +57,11 @@ def main():
         if not F:
             open(os.path.join(H, "state", f"sel_{p}_now.json"), "w").write(safe("selstate.mjs", c, e, "session_base.txt"))
         empty = json.dumps(F["empty"]) if F else safe("emptycond.mjs", f1).strip().split(" ", 1)[-1]
+        try:   # a locked row ("... (readonly)") cannot take a condition: not a problem here, as in applyall and finish.py
+            el = [x for x in json.loads(empty) if not str(x).endswith("(readonly)")]
+            empty = json.dumps(el) if el else "[]"
+        except ValueError:
+            pass
         if empty not in ("[]", ""):
             probs.append("EMPTY COND " + empty)
         na = [x[0] for x in rows if x[2] in ("", "N/A", "0.00")]

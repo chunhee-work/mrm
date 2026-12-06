@@ -45,6 +45,19 @@ def test_delrow_bracket_match(browser):  # noqa: F811
     p.close()
 
 
+def test_delrow_deletes_only_the_exact_row_next_to_its_bracketed_twin(browser):  # noqa: F811
+    src = (ROOT / "tools/mrm-bot/delrow.mjs").read_text()
+    fn = re.search(r"const r=await page\.evaluate\((\(DESC\)=>\{.*?return del;\}),DESC\);", src, re.S).group(1)
+    p = browser.new_page()
+    p.set_content("""<input name=PROWCNT value=2><table>
+      <tr><td><input name=PPT1></td><td id=PTDS1>Door Striker [FRT &amp; RR Same]</td></tr>
+      <tr><td><input name=PPT2></td><td><input id=PDS2 value="Door Striker"></td></tr></table>
+      <script>var q=[];function PQty(i,v){q.push(i+'='+v);}</script>""")
+    assert p.evaluate(fn, "Door Striker") == ["2:Door Striker"]
+    assert p.evaluate("q") == ["2=0"]   # the catalogue row with the bracket stays
+    p.close()
+
+
 def test_a_door_the_side_guard_keeps_is_never_a_thatcham_add():
     rows = [["Door Front LH", "1", "900.00", "A"], ["Door Rear RH", "1", "900.00", "A"]]
     names = ["Front Door Hinge LH", "Quarter Panel Outer RH"]
