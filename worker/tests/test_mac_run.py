@@ -1126,3 +1126,49 @@ def test_finish_off_does_not_fail_a_run_that_is_put_back(tmp_path, monkeypatch):
     run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
                           runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
     assert run.again and run.ok
+
+
+def test_a_stop_event_does_not_carry_the_notes(tmp_path):
+    # review round 12: the web reads the stop kind from the event's words; a note ("check the estimate", ADD?) would change it
+    case = {**_case(), "merimen_caseid": "123", "photos_done_at": "2026-11-30"}
+    price = mac_run.MacRun(phase="B", code=0, plate="BNN6055", stops=["BNN6055: Door Striker: no price"],
+                           hard=["BNN6055: Door Striker: no price"],
+                           notes=["BNN6055: Step 2 did not fully land in Merimen, check the estimate before submitting"])
+    o = mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path), runner=lambda *a, **k: price)
+    assert o.job_state == "failed" and "Door Striker" in o.event and "did not fully land" not in o.event
+
+
+def test_finish_notes_do_not_come_back_on_a_clean_finish_only_run(tmp_path):
+    # review round 12: the finish-only run did the delete and the checks again: their old notes are replaced, not carried
+    b = _nc_batch(tmp_path)
+    nd = 'BNN6055 NOT DELETED after the automatic second delete (left on the estimate, check before submitting): ["Door Rear RH"]\n'
+    out = B_OK.replace("est ['PDC filled=3", "est []\n  x ['PDC filled=3") + nd
+    first = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                            runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    assert any("NOT DELETED" in n for n in first.notes)
+    again = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=lambda c, e, t: (0, B_OK))
+    assert any("did not fully land" in n for n in again.notes) and not any("NOT DELETED" in n for n in again.notes)
+    third = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=lambda c, e, t: (0, B_OK))
+    assert not any("NOT DELETED" in n for n in third.notes)
+
+
+def test_a_not_confirmed_run_that_also_stops_for_money_is_not_put_back(tmp_path):
+    # review round 12: a PRICE STOP stops the case; the one automatic re-run is not used up, so Try again is still the first time
+    b = _nc_batch(tmp_path)
+    out = ("BNN6055 tick ['ticked 3|1|1|0']\nPRICE STOP BNN6055 Door Striker: an auto manual row has no price\n"
+           "BNN6055 STOP: Next did not reach the estimate page\n")
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                          runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    assert not run.again and not run.ok and run.hard
+    assert not os.path.exists(os.path.join(b, "plan_notconfirmed_BNN6055.txt"))
+    assert not any("runs once more by itself" in x for x in run.lines)
+
+
+def test_a_finish_failure_names_its_cause_in_the_stop(tmp_path):
+    # review round 12: finish.py's own stop line goes into the stop, not only "ended with code 124"
+    b = _nc_batch(tmp_path)
+    mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=lambda c, e, t: (0, B_OK))   # writes the done mark
+    assert os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                          runner=lambda c, e, t: (124, "BNN6055 STOP: finish.py ran over 600 s\n") if "finish.py" in " ".join(c) else (0, B_OK))
+    assert not run.ok and "finish.py ended with code 124" in run.stops[0] and "ran over 600 s" in run.stops[0]

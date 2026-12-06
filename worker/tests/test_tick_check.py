@@ -248,3 +248,56 @@ def test_a_part_with_no_name_is_not_kept_as_an_auto_row_item(tmp_path):
     assert f("X1", "1", "2", "ticked 1|1|0|0", P, {"cat": [["10@9", "Fog Lamp Front LH", ""]]}) is True
     am = _json.loads((tmp_path / "s2" / "automan_X1.json").read_text())
     assert am["items"] == ["CP 10@9"] and sorted(am["gone"]) == ["10@8", "10@9"]   # 10@8 (no name) is ticked again on a re-apply
+
+
+def test_a_part_whose_manual_copy_is_planned_is_a_note_not_a_silent_drop():
+    # review round 12 (playbook 07 "Same catalogue item needed twice"): the CP did not stick, the plan's manual copy is there
+    cat = {"cat": [["10@2", "DS001 [All] Door Striker (123)"]]}
+    plan = {"manual": [["2", "Door Striker", "", "1", ""]]}
+    copies = []
+    rows, skipped = tc.manual_rows(["CP 10@2"], cat, plan, copies)
+    assert rows == [] and skipped == [] and copies == ["CP 10@2"]
+
+
+def test_a_copy_part_is_printed_and_not_kept_as_an_auto_row_item(tmp_path, capsys):
+    f, calls, stops = _tick_readback(tmp_path, [{"sel": SEL_OK, "miss": ["CP 10@2"], "gone": []},
+                                                {"sel": SEL_OK, "miss": ["CP 10@2"], "gone": []}])
+    P = {"manual": [["2", "Door Striker", "", "1", ""]], "CP": ["10@2"]}
+    C = {"cat": [["10@2", "DS001 [All] Door Striker (123)"]]}
+    assert f("X1", "1", "2", "X1 tick ['ticked 1|1|0|0']", P, C) is True
+    assert "AUTO MANUAL ROW NOT ADDED (the plan already has a manual copy row" in capsys.readouterr().out
+    assert "CP 10@2" not in P["_auto"]["items"]
+
+
+def test_an_untick_save_not_confirmed_with_the_ticks_still_there_goes_on(tmp_path, monkeypatch, capsys):
+    # review round 12: the untick is cosmetic; its Save not confirmed must not cost the case its estimate steps
+    f, calls, stops = _tick_readback(tmp_path, [{"sel": {**SEL_OK, "CL": ["Bumper Front", "Door Rear LH"]}, "miss": [], "gone": []},
+                                                {"sel": {**SEL_OK, "CL": ["Bumper Front", "Door Rear LH"]}, "miss": [], "gone": []}],
+                                     retick_out="STOP: Select Parts save not confirmed\n")
+    import types
+    f.__globals__["side_guard"] = types.SimpleNamespace(labour_to_untick=lambda *a: ["Door Rear LH"], names_for=lambda *a: ["Bonnet"],
+                                                         cp_labels=lambda *a: [])
+    assert f("X1", "1", "2", "X1 tick ['ticked 1|2|0|0']", {"N": ["Bumper Front"]}, {}) is True and stops == []
+    assert "THATCHAM LABOUR STILL TICKED" in capsys.readouterr().out
+
+
+def test_untick_thatcham_off_saves_nothing(tmp_path, monkeypatch):
+    monkeypatch.setenv("UNTICK_THATCHAM", "0")
+    f, calls, stops = _tick_readback(tmp_path, [{"sel": {**SEL_OK, "CL": ["Bumper Front", "Door Rear LH"]}, "miss": [], "gone": []}])
+    import types
+    f.__globals__["side_guard"] = types.SimpleNamespace(labour_to_untick=lambda *a: ["Door Rear LH"], names_for=lambda *a: ["Bonnet"],
+                                                         cp_labels=lambda *a: [])
+    assert f("X1", "1", "2", "X1 tick ['ticked 1|2|0|0']", {"N": ["Bumper Front"]}, {}) is True and calls == []
+
+
+def test_cp_labels_ignore_an_automan_file_of_another_plan(tmp_path):
+    import hashlib, json as _j
+    s2 = tmp_path / "s2"; s2.mkdir()
+    (s2 / "final_plan_X1.json").write_bytes(b'{"CP": []}')
+    (s2 / "automan_X1.json").write_text(_j.dumps({"manual": [["2", "Door Rear LH", "", "1", ""]], "file": "old"}))
+    _sg = importlib.util.spec_from_file_location("side_guard_cl", ROOT / "tools/step2/side_guard.py")
+    sg = importlib.util.module_from_spec(_sg); _sg.loader.exec_module(sg)
+    assert "Door Rear LH" not in sg.cp_labels(str(tmp_path), "X1")
+    (s2 / "automan_X1.json").write_text(_j.dumps({"manual": [["2", "Door Rear LH", "", "1", ""]],
+                                                  "file": hashlib.sha1(b'{"CP": []}').hexdigest()[:16]}))
+    assert "Door Rear LH" in sg.cp_labels(str(tmp_path), "X1")

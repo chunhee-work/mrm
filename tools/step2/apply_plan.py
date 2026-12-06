@@ -82,6 +82,11 @@ def _tickall(p,c,e,T,name):
     ts=[l.strip() for l in o.splitlines() if l.strip().startswith('STOP')]
     if not ts and not any(l.startswith('at ') for l in o.splitlines()): ts=['STOP: tickall.mjs gave no result (Save not confirmed)']
     return o,(ts[0] if ts else None)
+def untick_on(env=None):
+    """UNTICK_THATCHAM (default on, owner 2026-12-06 "all automated"): untick Thatcham's N labour for a door / windscreen no photo
+    asks for. Playbook 07 says an untick on dsp_selection may not stick (Apply & Submit adds it back): the gate run decides; off =
+    no untick Save at all, the labour stays and checkall's DOOR? line / the STILL TICKED note tells the person (review round 12)."""
+    return (env if env is not None else os.environ).get('UNTICK_THATCHAM','1').strip() not in ('0','off','no')
 def auto_manual(p,P,C,cp,gone):
     """Owner 2026-12-06 ("all automated"): the planned parts (CP) not kept on / not on Select Parts become manual estimate rows
     (tick_check.manual_rows), added to P['manual'] before the details page. Both paths call it (tick_readback, applyall between its
@@ -89,19 +94,23 @@ def auto_manual(p,P,C,cp,gone):
     which mac_run's landing check reads, always lists every auto row of this run. A part with no catalogue name is printed, never
     dropped silently. MANUAL_PRICES off (rollback only): an auto row has no price from anywhere -> a PRICE STOP line per row."""
     auto=P.setdefault('_auto',{'items':[],'manual':[],'gone':[]})
-    rows,skipped=tick_check.manual_rows(cp,C or {},P)
+    copies=[]
+    rows,skipped=tick_check.manual_rows(cp,C or {},P,copies)
     P.setdefault('manual',[]).extend(rows)
     # 'items' = the parts that ARE manual rows now (a new row, or already a manual row of the plan); a skipped part (no name) is not
     # one, so a re-apply ticks it again (prev_auto) and it is reported again (review round 11)
-    auto['items']+=[i for i in cp if i not in auto['items'] and i not in skipped]; auto['manual']+=rows; auto['gone']+=[g for g in gone if g not in auto['gone']]
+    auto['items']+=[i for i in cp if i not in auto['items'] and i not in skipped and i not in copies]; auto['manual']+=rows; auto['gone']+=[g for g in gone if g not in auto['gone']]
     if skipped: print(p,'AUTO MANUAL ROW NOT ADDED (no name in the catalogue file, left out):',json.dumps(skipped),flush=True)
+    # review round 12 (playbook 07 "Same catalogue item needed twice"): the plan's manual copy is on the estimate, the catalogue row
+    # is not: one of the two planned rows is missing -> a note, never silent
+    if copies: print(p,'AUTO MANUAL ROW NOT ADDED (the plan already has a manual copy row of this name; the catalogue row did not stay ticked, so only one of the two rows is on the estimate):',json.dumps(copies),flush=True)
     if rows: print(p,'AUTO MANUAL ROWS (not kept on / not on Select Parts):',json.dumps(cp),'->',json.dumps([m[1] for m in rows]),flush=True)
     if rows and not manual_prices.on():
         for r in rows: print(f"PRICE STOP {p} {r[1]}: an auto manual row has no price (MANUAL_PRICES off). Check and type its price in Merimen, then press 完成 again",flush=True)
     if rows and P.get('_priced'): P['_priced']=False   # rows made after applyall's det stage failed: the old chain prices again
     # review round 10: also with only gone CPs (no row: already a manual row of the plan, or no name), so mac_run's landing check
     # takes them out of the box count; 'plan' ties the file to this plan for a re-apply (one(): prev_auto)
-    if auto['manual'] or auto['gone']: json.dump({**{k:auto[k] for k in ('items','manual','gone')},'plan':P.get('_hash','')},open(f'{H}/s2/automan_{p}.json','w'))
+    if auto['manual'] or auto['gone']: json.dump({**{k:auto[k] for k in ('items','manual','gone')},'plan':P.get('_hash',''),'file':P.get('_file','')},open(f'{H}/s2/automan_{p}.json','w'))
     else:
         try: os.remove(f'{H}/s2/automan_{p}.json')
         except OSError: pass
@@ -154,18 +163,20 @@ def tick_readback(p,c,e,o,P=None,C=None):
     if lost and not any(sel.get(k) for k in ('CP','CL','CLR','CM')):
         nostop(p,f"STOP: Select Parts Save did not keep the ticks ({', '.join(lost)} empty after Save)"); return False
     auto_manual(p,P,C,cp,[m[3:] for m in (st.get('gone') or []) if m.startswith('CP ')])
-    un=side_guard.labour_to_untick(sel.get('CL'),side_guard.names_for(B,p,H),P.get('N') or [],side_guard.cp_labels(H,p))
+    un=side_guard.labour_to_untick(sel.get('CL'),side_guard.names_for(B,p,H),P.get('N') or [],side_guard.cp_labels(H,p)) if untick_on() else []
     if un:   # owner 2026-12-06: Thatcham's N labour for a door / windscreen with no photo is unticked here, not by a person
         o3,ts=_tickall(p,c,e,{'CP':[],'N':[],'R':[],'CM':[],'UN':un},'untick')
-        if ts: nostop(p,ts); return False
         st3=_selcheck(c,e,p); sel3=((st3 or {}).get('sel') or {})
         if st3 is None or not sel3.get('btns'):   # the untick Save could not be read back: the same STOP as after the tick Save
-            nostop(p,"STOP: selcheck.mjs gave no result or Select Parts did not load (the untick after Save could not be read back)"); return False
+            nostop(p,ts or "STOP: selcheck.mjs gave no result or Select Parts did not load (the untick after Save could not be read back)"); return False
+        if not any(sel3.get(k) for k in ('CP','CL','CLR','CM')):   # review round 10: the lost-Save rule after the untick Save too
+            nostop(p,ts or "STOP: Select Parts Save did not keep the ticks (nothing ticked after the untick Save)"); return False
+        # review round 12: an untick Save that was not confirmed while the ticks are still there costs the case nothing: the
+        # labour it was to take off is a note (STILL TICKED below), never a stop that skips the estimate steps
+        if ts: print(p,'untick Save not confirmed, the ticks are still there:',ts,flush=True)
         left=[l for l in un if l in (sel3.get('CL') or [])]
         print(p,'THATCHAM LABOUR UNTICKED:',json.dumps([l for l in un if l not in left]),flush=True)
         if left: print(p,'THATCHAM LABOUR STILL TICKED (Merimen kept it):',json.dumps(left),flush=True)
-        if not any(sel3.get(k) for k in ('CP','CL','CLR','CM')):   # review round 10: the lost-Save rule after the untick Save too
-            nostop(p,"STOP: Select Parts Save did not keep the ticks (nothing ticked after the untick Save)"); return False
         sel=sel3
     open(f'{H}/state/sel_{p}_mine.json','w').write(json.dumps(sel))
     return True
@@ -209,7 +220,7 @@ def applyall(p,c,e,P,C):
     T['cmt']=cm
     # owner 2026-12-06 ("all automated"): Thatcham's N labour for a door / windscreen no photo asks for is unticked in the sel stage,
     # and a part that does not stick (or is not on Select Parts) becomes a manual row between the two stages: always two stages
-    T['unNames']=side_guard.thatcham_labour(side_guard.names_for(B,p,H),P.get('N') or [],side_guard.cp_labels(H,p))
+    T['unNames']=side_guard.thatcham_labour(side_guard.names_for(B,p,H),P.get('N') or [],side_guard.cp_labels(H,p)) if untick_on() else []
     def write():
         T['manual']=P.get('manual',[]); T['codePrices']=manual_prices.on()
         json.dump(T,open(f'{H}/s2/applyall_{p}.json','w'))
@@ -249,7 +260,10 @@ def sel_lines(p,R):
 def one(p):
     c,e=ids[p]
     raw=open(f'{H}/s2/final_plan_{p}.json','rb').read(); P=json.loads(raw)
-    import hashlib; P['_hash']=hashlib.sha1(raw).hexdigest()[:16]
+    # the plan's bytes AND the photo names (review round 12: a revise for changed names can write the same plan bytes, and the
+    # earlier auto rows must not come back past the new names' guard); '_file' = the bytes only, for side_guard.cp_labels
+    import hashlib; P['_file']=hashlib.sha1(raw).hexdigest()[:16]
+    P['_hash']=hashlib.sha1(raw+json.dumps(side_guard.names_for(B,p,H)).encode()).hexdigest()[:16]
     pair_rule(p,P)
     # 2026-11-29 (b13 PPT5678/TDA3796): a planning agent wrote 52155BZ270 for catalogue 52155BZ250 -> tickall skipped it silently.
     # Every CP value must exist in the catalogue; a wrong suffix with ONE catalogue value of the same group + 5-char part root is

@@ -29,8 +29,14 @@ for f in applyall.mjs selcheck.mjs; do
   cmp -s "$RULES/tools/mrm-bot/$f" "$LIVE/$f" && ok "$f" || bad "$f differs from the repo (FORCE=1 bash tools/mrm-bot/sync.sh install)"
 done
 n=$(bash "$RULES/tools/mrm-bot/sync.sh" diff | tail -1); [[ "$n" == 0* ]] && ok "~/mrm-bot = repo copy" || bad "$n (FORCE=1 bash tools/mrm-bot/sync.sh install)"
-mac=$(grep -l "/Users/" "$LIVE"/*.mjs 2>/dev/null | grep -v grabsess.mjs | xargs -r -n1 basename | tr '\n' ' ')
-[ -z "$mac" ] && ok "no Mac-only paths in the scripts" || bad "Mac-only paths in: $mac"
+# only the scripts the repo ships (the ones the worker runs): the owner's own extra files in ~/mrm-bot (old debug / Mac copies, not
+# in the repo, never run by the worker) are listed, not a FIX (owner's setup.sh 2026-12-06: dbgsel, gs, inspph ... made it "Not ready")
+mac=""; extra=""
+for f in $(grep -l "/Users/" "$LIVE"/*.mjs 2>/dev/null | grep -v grabsess.mjs); do
+  b=$(basename "$f"); if [ -e "$RULES/tools/mrm-bot/$b" ]; then mac="$mac$b "; else extra="$extra$b "; fi
+done
+[ -z "$mac" ] && ok "no Mac-only paths in the scripts the worker runs" || bad "Mac-only paths in: $mac"
+[ -z "$extra" ] || echo "  NOTE  not from the repo, never run by the worker (Mac-only paths, left alone): $extra"
 port="${CDP_PORT:-9222}"
 curl -s --max-time 3 "http://127.0.0.1:$port/json/version" >/dev/null && ok "worker Chrome on $port" || bad "no Chrome on port $port"
 [ "$fail" = 0 ] && echo "Ready: set WORKER_MAC_SCRIPTS=on and restart the worker." || echo "Not ready: fix the lines marked FIX."

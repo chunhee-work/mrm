@@ -42,7 +42,7 @@ def root(env=None) -> str:
 
 # no customer details, only plate, Merimen case ids, the account name and the Step 2 plan (parts): the duplicate guard
 # (ids.txt, create_*) and the "same estimate on a re-run" / ticked-names guards (plan_* marks, final_plan_ copy), egm-mac r5
-KEEP_AFTER_DONE = re.compile(r"^(ids\.txt|create_submitted_.+|create_next_.+|plan_(made|applied|done|unloaded)_.+|final_plan_.+\.json)$")
+KEEP_AFTER_DONE = re.compile(r"^(ids\.txt|create_submitted_.+|create_next_.+|plan_(made|applied|done|unloaded)_.+|plan_notes_.+\.json|final_plan_.+\.json)$")
 
 
 def _stop_other_head_starts(batch: str, case: dict) -> None:
@@ -817,8 +817,9 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
                                         "It runs once more by itself.", **common)
     if not run.ok:
         why = run.stops[0] if run.stops else f"phase_b ended with code {run.code}"
-        if run.notes:   # review round 11: the notes of this run are shown with the stop too (they stay on the timeline as NOTE lines)
-            why += f" Also tried once and went on ({len(run.notes)}): " + " | ".join(run.notes)
+        # review round 12: the notes stay OFF the stop event (they are NOTE lines on the timeline and come back on the ready event
+        # of the next run of these names): the web reads the stop kind from the event's words (case-stop.ts), and a note's words
+        # ("check the estimate", ADD?) would change that kind
         return Outcome("failed", case_status="waiting_user", error="mac_phase_b", event=f"Phase B stopped. {why}"[:EVENT_MAX], **common)
     if not writes:
         return Outcome("done", event="Phase B test run (TEST=1): the plan was made, Merimen was not changed.", **common)

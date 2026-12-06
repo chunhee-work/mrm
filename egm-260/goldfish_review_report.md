@@ -200,3 +200,26 @@ Fixed (rev 18):
   FINISH=0 never fails a put-back.
 
 Local runs: worker suite 1290 passed / 82 skipped; browser files (Chromium, FAKE_MERIMEN_SLOW) pass; case-stop, sync-playbook pass.
+
+## Round 12 (rev 18): not clean
+Reviewers: design critic, implementation readiness, codebase details. All ran. 0 Blockers, 6 Majors, many Nits.
+
+Fixed (rev 19):
+- Major: notes after a stop sentence could change the website's stop kind (case-stop.ts reads the words): notes no longer go on
+  a stop event (timeline + next ready event).
+- Major: finish-derived notes came back on every clean finish-only run and never cleared: only apply-stage notes
+  (`mac_run._APPLY_NOTE`) carry over.
+- Major: a part whose manual copy the plan has was dropped silently when its CP did not stick: printed `AUTO MANUAL ROW NOT ADDED
+  (the plan already has a manual copy row ...)`, not an auto-row item.
+- Major: Thatcham untick against playbook 07's "untick does not stick": cited; `UNTICK_THATCHAM` switch; an untick Save not
+  confirmed with the ticks still there is a note; gate rule turns it off if it never sticks.
+- Major: "two accounts at once" gate step had no safe command: read-only `mrm.py` login check per account, env and pass rule.
+- Nits: CP not in catalogue wording (finish.py still runs); not-confirmed mark wording; cp_labels checks the plan file hash;
+  untick run with nothing to untick saves nothing; test placement and tickall.mjs in the file list; CLAUDE.md Stops row and
+  playbook 07 stop list complete; finish.py failure names its cause; parse's script-name precedence; again + hard stop is not
+  put back; prev_auto hash includes the photo names; plan_notes kept after done; redundant condition; lost-Save wording;
+  RESULT-line claim; §4 rationale; Alternatives pointers to web/DECISIONS.md.
+- Also (owner's screenshot): setup.sh lists the owner's own non-repo scripts with Mac paths as a NOTE, not a FIX.
+
+Local runs: worker suite 1299 passed / 82 skipped; browser files (Chromium, FAKE_MERIMEN_SLOW) 44 passed; case-stop,
+sync-playbook --check pass.

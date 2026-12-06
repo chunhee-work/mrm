@@ -8,6 +8,7 @@ front hit: playbook 07 front R list on both sides), R&R jobs (one headlamp repla
 and the bumper / bonnet / boot pairs (sensors, brackets, hinges, struts: playbook 07 companions).
 Never kept without their own photo: Door Front / Door Rear lines (a photo of THAT door, that side) and Front / Centre Pillar lines
 (a photo of a door, pillar or runningboard on that side)."""
+import hashlib
 import json
 import os
 import re
@@ -173,7 +174,13 @@ def cp_labels(home, plate):
     except (OSError, ValueError, AttributeError, TypeError):
         pass
     try:   # review round 11: a planned part the worker turned into a manual row (apply_plan auto_manual / prev_auto) is planned too
-        lab += [m[1] for m in json.load(open(f"{home}/s2/automan_{plate}.json")).get("manual") or [] if len(m) > 1]
+        am = json.load(open(f"{home}/s2/automan_{plate}.json"))
+        # review round 12: only the file of THIS plan (its bytes' hash, as apply_plan.one() wrote it): an old file of an earlier
+        # plan of the plate would keep a Thatcham row from the delete with no word
+        with open(f"{home}/s2/final_plan_{plate}.json", "rb") as f:
+            now = hashlib.sha1(f.read()).hexdigest()[:16]
+        if am.get("file") == now:
+            lab += [m[1] for m in am.get("manual") or [] if len(m) > 1]
     except (OSError, ValueError, AttributeError, TypeError):
         pass
     return lab

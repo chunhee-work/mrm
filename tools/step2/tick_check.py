@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import side_guard  # noqa: E402
 
 
-def manual_rows(items, cat, plan):
+def manual_rows(items, cat, plan, copies=None):
     """Owner 2026-12-06 ("all automated", playbook 07 "a catalogue miss becomes a MANUAL row, never a drop"): a planned part (CP)
     that does not stay ticked, or is not on Select Parts at all, is added as a manual estimate row instead of a hand fix.
     items = "CP <value>"; cat = cat_<P>.json {"cat": [[value, label, ...]]}, labels like "LT0095 [All] Quarter Panel Liner Rear LH
@@ -17,9 +17,13 @@ def manual_rows(items, cat, plan):
     (side_guard.label when the first word is a code, then the bracket cut): "Quarter Panel Liner Rear LH"; the group is the part's own catalogue group.
     -> (rows, skipped): rows = [group, name, "", qty, comment] (price "" = set by manual_prices, as every manual row); a name the
     plan already has as a manual row is left out (it is on the estimate already); skipped = the items with no catalogue label
-    (cat_<P>.json missing or without that value): the caller prints them, never a silent drop."""
+    (cat_<P>.json missing or without that value): the caller prints them, never a silent drop.
+    copies (a list, filled when given): the items whose name the PLAN itself has as a manual row (playbook 07 "Same catalogue item
+    needed twice": the catalogue row + a manual copy). Only the copy is on the estimate then, one of the two planned rows: the
+    caller prints them (review round 12), and they are not auto rows (a re-apply ticks the catalogue row again)."""
     lab = {str(r[0]): str(r[1]) for r in (cat or {}).get("cat") or [] if len(r) > 1}
     have = {str(m[1]).lower() for m in plan.get("manual") or [] if len(m) > 1}
+    auto = {str(m[1]).lower() for m in ((plan.get("_auto") or {}).get("manual") or []) if len(m) > 1}
     qty, cmt = plan.get("qty") or {}, plan.get("cmt") or {}
     out, skipped = [], []
     for it in items:
@@ -32,6 +36,8 @@ def manual_rows(items, cat, plan):
             skipped.append(it)
             continue
         if name.lower() in have:
+            if copies is not None and name.lower() not in auto and it not in copies:
+                copies.append(it)
             continue
         have.add(name.lower())
         out.append([v.split("@")[0], name, "", str(qty.get(full) or qty.get(name) or 1), cmt.get(full) or cmt.get(name) or ""])

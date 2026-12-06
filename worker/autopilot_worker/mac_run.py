@@ -96,6 +96,12 @@ _STOP = [
 # finish.py: a planned / Thatcham delete still on the page after the automatic second delrow; apply_plan.py: a planned part with no
 # catalogue name (left out), Thatcham labour Merimen kept ticked, a misc Merimen does not keep / list (review round 11)
 _NOTE = [re.compile(r"NOT DELETED|AUTO MANUAL ROW NOT ADDED|THATCHAM LABOUR STILL TICKED|MISC NOT TICKED")]
+# notes of the apply stage (Select Parts, manual rows, estimate details): a finish-only run of the same names does not run that
+# stage again, so these carry over to its ready event; every other note (final checks, NOT DELETED, ADD?) comes from finish.py,
+# which runs again and says it afresh (review round 12)
+_APPLY_NOTE = re.compile(r"did not fully land|not confirmed twice|AUTO MANUAL ROW NOT ADDED|THATCHAM LABOUR STILL TICKED|"
+                         r"MISC NOT TICKED|Select Parts ticking printed nothing|the manual rows printed nothing|"
+                         r"the estimate details \(conditions, misc, paint\) printed nothing")
 # naming.py prints these without the plate (one case = one batch, so they are this case's): the photo list was not built
 _PRICE_STOP = re.compile(r"^(?:PRICE|HINGE) STOP (\S+) (.+)$")  # tools/step2/manual_prices.py, finish.py (plan #246)
 _SOFT_PHOTOS = re.compile(r"original photos not found|run `final` first")
@@ -421,7 +427,7 @@ def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool
     if run.logged_out or run.chrome_changed:
         return _ids_timing(run, phase, batch)  # not a stop for a person: the worker logs in again and puts the job back
     if code not in (0,) and not run.stops:
-        run.stops.append(f"{script or 'phase_a.py' if phase == 'A' else 'phase_b.py'} ended with code {code}")
+        run.stops.append(f"{script or ('phase_a.py' if phase == 'A' else 'phase_b.py')} ended with code {code}")
     if phase == "A" and not test and narr_step and run.narratives_ok is None and not run.stops:
         run.narratives_ok = False  # a live run reached the narratives and printed no VERIFY for this case
     if phase == "A" and run.narratives_ok is False and not any("narrative" in s.lower() for s in run.stops):
@@ -877,7 +883,9 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
             applied.lines += fin.lines; applied.stops += fin.stops; applied.notes += fin.notes; applied.hard += fin.hard
             applied.code, applied.logged_out, applied.chrome_changed = fin.code, fin.logged_out, fin.chrome_changed
             out, finished = out2, True
-    elif no_next and code == 0 and not cut:
+    elif no_next and code == 0 and not cut and not applied.hard:
+        # (a run that also stops for money - PRICE / HINGE STOP - is not put back: it stops, and the mark is not used up, so the
+        # person's Try again after the price is still the "first time"; review round 12)
         # owner 2026-12-06: the first time, the job runs once more by itself (what a person did by pressing Try again)
         if names:
             with open(nn_mark, "w", encoding="utf-8") as f:
@@ -906,6 +914,12 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         # ran to its end and every apply step landed (a crash, a timeout, a logout or a step that came back empty applies again)
         with open(done_mark, "w", encoding="utf-8") as f:
             f.write(names)
+    if (done_branch or finished) and applied.code != 0 and not (applied.logged_out or applied.chrome_changed) \
+            and not any("ended with code" in x or " crashed: " in x for x in applied.stops):
+        # review round 12: finish.py's own stop line (its time-out ...) is the cause; without this it went to the notes and the
+        # stop read only "ended with code N"
+        cause = applied.stops[0] if applied.stops else ""
+        applied.stops.insert(0, f"{plate}: finish.py ended with code {applied.code}" + (f". Cause: {cause}" if cause else ""))
     # owner 2026-12-06 14:40: everything Step 2 tried and could not do is a note on the "ready to submit" event, never a stop.
     # Stops that stay: money a person must confirm (PRICE / HINGE STOP), a crash (put back by mac_phase._cut_off) or an exit code,
     # FINISH=0, a plan that names a CP not in the catalogue (nothing was applied)
@@ -926,10 +940,12 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     except (OSError, ValueError, AttributeError):
         old = []
     if done_branch:
-        applied.notes = [n for n in old if n not in applied.notes] + applied.notes
+        # review round 12: only what the APPLY stage could not do carries over (it is not run again); the final checks and the
+        # delete ran again just now, so their old notes are replaced by this run's (a problem fixed by hand clears)
+        applied.notes = [n for n in old if _APPLY_NOTE.search(n) and n not in applied.notes] + applied.notes
     if names and not applied.again:
         with open(nf, "w", encoding="utf-8") as f:
-            json.dump({"names": names, "notes": applied.notes if done_branch or applied.notes else []}, f)
+            json.dump({"names": names, "notes": applied.notes}, f)
     applied.lines += [f"NOTE {n}"[:400] for n in applied.notes]
     run.code = applied.code
     run.lines += applied.lines
