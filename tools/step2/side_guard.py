@@ -152,3 +152,26 @@ def sensor_pairs(P, cat):
             done.append(one[0])
     return done
 
+
+def thatcham_extra(rows, names):
+    """Part rows Thatcham adds by itself that no photo asks for (playbook 07 "Thatcham"): Door Front/Rear LH/RH (from Quarter Panel
+    Outer) and Windscreen Front (from N Front Pillar Outer, DCD4004 / WYP5152). rows = rows.mjs rows; names = names_for() (photo
+    names + Space extras). No names at all -> nothing (never delete blind)."""
+    if not names:
+        return []
+    out = []
+    for x in rows:
+        nm = re.sub(r"\s*\[.*$", "", str(x[0])).strip()
+        m = re.match(r"Door (Front|Rear) (LH|RH)$", nm)
+        if m and not any(str(n).startswith(f"Door {m.group(1)} {m.group(2)}") for n in names):
+            out.append(nm)
+        if re.match(r"Windscreen Front$|Front Windscreen$|Windscreen$", nm) and not any(
+                re.search(r"windscreen", str(n), re.I) and not re.search(r"rear|washer|wiper", str(n), re.I) for n in names):
+            out.append(nm)
+    return out
+
+
+def not_deleted(gone, rows):
+    """The wanted deletes still on the page after delrow.mjs: exact row name, or the name without its [bracket] (delrow matches both)."""
+    key = lambda x: re.sub(r"\s*\[.*$", "", str(x[0])).strip()
+    return [g for g in gone if any(x[0] == g or key(x) == g for x in rows)]

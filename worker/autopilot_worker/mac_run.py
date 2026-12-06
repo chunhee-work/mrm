@@ -89,6 +89,8 @@ _STOP = [
     re.compile(r"NOT (re-)?uploaded|NOT relabelled|NOT re-sent|by hand \(.*playbook"),
     re.compile(r"not in photoplan\.json|NO head-start catalogue"),
     re.compile(r"photos still short|hand fix \(playbook"),
+    # finish.py (2026-12-06 WYP5152): a planned / Thatcham delete still on the page after delrow.mjs
+    re.compile(r"NOT DELETED, delete by hand"),
 ]
 # naming.py prints these without the plate (one case = one batch, so they are this case's): the photo list was not built
 _PRICE_STOP = re.compile(r"^(?:PRICE|HINGE) STOP (\S+) (.+)$")  # tools/step2/manual_prices.py, finish.py (plan #246)

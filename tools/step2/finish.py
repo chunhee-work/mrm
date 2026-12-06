@@ -4,7 +4,8 @@
   BATCH_DIR=<b> [NAMES_DIR=<db dump>/names] [WORKSHOP="LEE KEAN HIN"] python3 tools/step2/finish.py PLATE ...
 
 Per case, in parallel:
-  1. delrow the plan's "delete" rows (Thatcham auto-adds such as Door Rear LH/RH with no photo)
+  1. delrow the plan's "delete" rows + Thatcham's own adds with no photo (Door Front/Rear LH/RH, Windscreen Front); a delete
+     still on the page afterwards is printed "NOT DELETED, delete by hand: [...]"
   2. fillprices APPLY (N/A rows -> other side / price lists / price_lookup; flags < 5 refs)
   3. qty-2 Sensor/Bracket/Hinge/Strut... rows with no comment -> "Front LH & Front RH" / "Rear LH & Rear RH" (08);
      door hinge rows with no Upper/Lower comment -> "Upper LH & Lower LH" / "Upper RH"... (07, 08; tools/step2/hinge_cmt.py)
@@ -18,6 +19,7 @@ from checkall import CMT_RX
 from hinge_cmt import door_hinge_cmts, hinge_rule, rule_on as hinge_rule_on
 sys.path.insert(0, HERE)
 import manual_prices  # noqa: E402
+import side_guard  # noqa: E402
 
 B = os.environ["BATCH_DIR"]; I = ids(os.path.join(B, "ids.txt")); plates = sys.argv[1:] or list(I)
 
@@ -33,11 +35,23 @@ def rows(c, e):
     print(f"   rows.mjs gave no rows for {c} after 3 tries", flush=True); return []
 
 
+def _key(x):
+    return re.sub(r"\s*\[.*$", "", str(x[0])).strip()
+
+
 def one(p):
     c, e = I[p]; out = []
     P = json.load(open(f"{H}/s2/final_plan_{p}.json"))
-    if P.get("delete"):
-        o = safe("delrow.mjs", c, e, "session_base.txt", "|".join(P["delete"])); out.append("deleted " + (o.strip().splitlines() or [""])[-1][:160])
+    # rows to delete: the plan's "delete" + Thatcham's own adds with no photo (Door Front/Rear LH/RH, Windscreen Front; playbook 07).
+    # 2026-12-06 (WYP5152 / b14): on every run, not only under MRM_WORKER, and Windscreen Front too (N Front Pillar Outer pulls it in)
+    R0 = rows(c, e)
+    have = {x[0] for x in R0} | {_key(x) for x in R0}
+    tx = side_guard.thatcham_extra(R0, side_guard.names_for(B, p, H))
+    gone = sorted({d for d in P.get("delete") or [] if d in have} | set(tx))
+    if gone:
+        o = safe("delrow.mjs", c, e, "session_base.txt", "|".join(gone))
+        last = next((l for l in reversed(o.splitlines()) if l.startswith("deleted rows")), "")
+        out.append(("Thatcham add with no photo " + json.dumps(tx) + "; " if tx else "") + (last[:160] or "delrow printed nothing"))
     o = subprocess.run([sys.executable, os.path.join(REPO, "tools/batch/fillprices.py"), B, p], env={**os.environ, "APPLY": "1"},
                        capture_output=True, text=True, cwd=REPO).stdout.strip()
     if o: out.append("prices: " + " | ".join(o.splitlines()))
@@ -48,6 +62,12 @@ def one(p):
     has = {n for n, v in cm if v.strip()}
     fix = {}
     R = rows(c, e)
+    if gone:
+        # 2026-12-06 (WYP5152 test): the line said "deleted" while delrow had matched nothing -> say what is still there
+        left = side_guard.not_deleted(gone, R)
+        if left:
+            print(f"{p} NOT DELETED, delete by hand: {json.dumps(left)}", flush=True)
+            out.append("NOT DELETED, delete by hand: " + json.dumps(left))
     # owner 2026-11-30 (NCH5773: Bumper Rear Sensor qty 1, no comment; playbook 07 Sensors): ONE side-less bumper sensor row for an
     # axle and no LH / RH sensor row there -> qty 2 (the comment below then adds "Rear LH & Rear RH")
     sq = {}

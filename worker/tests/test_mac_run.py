@@ -856,3 +856,10 @@ def test_the_workers_own_chrome_port_reaches_the_scripts(tmp_path, monkeypatch):
     mac_run.phase_a(b, "BNN6055", account="NVISSAC", runner=runner)
     assert seen["env"][0]["MRM_CDP"] == "http://127.0.0.1:9322"
     assert "MRM_CDP" not in seen["env"][1]
+
+
+def test_parse_a_delete_left_on_the_page_is_a_stop(tmp_path):
+    # finish.py 2026-12-06: delrow matched nothing ("Windscreen Front" vs "Windscreen Front [Tinted Glass]") and said "deleted"
+    out = 'BNN6055 NOT DELETED, delete by hand: ["Windscreen Front"]\n'
+    run = mac_run.parse("B", "BNN6055", 0, out, _batch(tmp_path))
+    assert any("NOT DELETED" in s for s in run.stops)
