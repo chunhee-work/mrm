@@ -112,3 +112,18 @@ Cloudflare Turnstile checks **sign-up, log-in and forgot-password** for bots (ow
 - **Runbook:** on "security check" complaints or those log lines, check Cloudflare's status page and the `turnstile-down` counters. If Cloudflare is down more than 15 minutes and sign-ups matter, set `TURNSTILE_ENFORCE=off` and redeploy; set it back when Cloudflare is up; look again every 30 minutes. A bad release: Vercel Instant Rollback first (faster than a redeploy).
 - **Secret rotation:** rotate in Cloudflare → update `TURNSTILE_SECRET_KEY` (production) → redeploy → sign up / log in / reset once on `app.autopilotclaim.com`. Drift shows as `CAPTCHA_CONFIG` + the alert, never as an open door. A wrong **site key** or a domain missing from the widget is different: the widget refuses in the browser before any request reaches us, so there is no server alert (pages say the check could not load, without blaming the visitor's network; a wrong device clock gets its own message). Guarded by the production build (no test or missing keys), the host redirect to listed hosts, and the real-browser check on both hosts after every key or domain change.
 - **Test row:** the production check signs up `delivered+turnstile@resend.dev` (Resend's test inbox): one unverified row, no cases, kept on purpose.
+
+## Mac live-test port (2026-12-06, PR 260, design `egm-260/design.md`)
+- **Start gap is one lock for the whole Mac mini** (`/tmp/mrm-start-<uid>`, `MRM_START_LOCK`). Every node start `mrm.py` makes
+  (scripts and login checks) is 0.5 s after the previous one, across the worker's cases and accounts. The owner's hand runs are
+  covered too, once their own `mrm.py` has the same `_stagger`. The worker (9322) and the owner (9222) can both be logged in as
+  TC0607. The only evidence (6 at once logged out, 12 spaced were fine) is from one account, so it is not per account.
+  - Cost: at most 2 starts a second. The old chain needs about 25-30 starts per case in Phase B, so with 100 cases at once the
+    wait for start slots is up to 20-25 min. That is against the 100-cases / 3.5-min targets.
+  - Way out: fewer starts per case (`applyall`). A per-account lock only after a live test with two accounts.
+  - Needs the owner's OK.
+- **`APPLYALL` (applyall.mjs, the owner's one-tab Mac script) is in the repo and off by default.** Whether it replaces the old
+  chain is the owner's call after a clean gate run on 22322366 (design "Rollout"). Until then the worker runs only the old chain.
+- **finish.py writes `state/rows_<P>_now.json` after its last change; checkall.py reads that file (`ROWS_STATE=1`) on every
+  path** instead of opening the page again seconds later. With `APPLYALL=1` a clean applyall read-back is reused up to 15 min,
+  as long as finish writes nothing (`FRESH` / `DIRTY` / `REUSE`).

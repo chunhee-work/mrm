@@ -159,8 +159,8 @@ if os.environ.get("NAMES_DIR"):
                          capture_output=True, text=True, cwd=REPO).stdout)
 # 2026-11-04 (user audit: 45 cases had photo items never selected): EVERY photo name vs the estimate rows, every case.
 # Fresh rows first. Any "ADD?" line must be resolved (tick / manual row / say why it is covered) before the case is done.
-for p in [x for x in plates if x in DIRTY or not os.path.exists(os.path.join(H, "state", f"rows_{x}_now.json"))]:
-    # 2026-12-06: one() wrote every rows file seconds ago; only a case changed since (the door delete above) is read again
+for p in [x for x in plates if not os.path.exists(os.path.join(H, "state", f"rows_{x}_now.json"))]:
+    # 2026-12-06: one() wrote every rows file after its last change in Merimen (or kept applyall's read-back): read only a missing one
     c, e = I[p]
     # 2026-11-30 (NCH5773 "FULL CHECK DID NOT RUN"): the raw rows.mjs output is not always plain JSON, and sync_check json.load()s
     # this file -> it crashed. Write the parsed rows (read again up to 3 times) like one() does.

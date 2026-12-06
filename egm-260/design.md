@@ -1,9 +1,10 @@
-# Port the Mac live-test fixes into the website worker (PR 260, rev 4, 2026-12-06)
+# Port the Mac live-test fixes into the website worker (PR 260, rev 5, 2026-12-06)
 
 Revisions:
 - rev 2 took in `egm-260/zoom_out_report.md`;
 - rev 3 took in `comprehension_report.md`;
-- rev 4 took in `critic_report.md`.
+- rev 4 took in `critic_report.md`;
+- rev 5 took in `intermediate_zoom_out_report.md`.
 
 ## Goals & Non-Goals
 ### Goal
@@ -125,7 +126,9 @@ Also out of scope:
 ## Design
 ### 1. Start gap (problem 1)
 Contract: no node script that `mrm.py` starts on the Mac mini starts within `START_GAP` (0.5 s) of the previous one. This holds
-across every case and account of the worker, and against the owner's hand runs.
+across every case and account of the worker. It also holds against the owner's hand runs once the `mrm.py` they use has the same
+`_stagger` (this repo's, or the owner's rules repo after the same change; see Rollout). The decision and its cost are in
+`web/DECISIONS.md`.
 
 Covered starts:
 - `run()`, which `safe()` calls;
@@ -223,7 +226,8 @@ It prints one `RESULT {...}` line holding:
 - the rows, in the same 7 fields as `rows.mjs` (the row function is cut from rows.mjs's source at run time; see Risks);
 - the comments, the empty conditions and the total.
 
-**`ok` is false when any of these holds:**
+**`ok` is false when any of these holds, including:**
+- there are no CP checkboxes on Select Parts (logged out, or the wrong case);
 - there is no Save button on Select Parts;
 - an Apply & Submit is still showing after the settle;
 - nothing at all is ticked after the Save (lost Save);
@@ -231,7 +235,10 @@ It prints one `RESULT {...}` line holding:
 - Next did not reach `dsp_details`;
 - a manual row was not saved;
 - a condition is empty;
-- a planned qty or comment is not on a row that exists.
+- a planned qty or comment is not on a row that exists;
+- there are no rows after the details Save;
+- the paint popup was not saved;
+- the script threw an error.
 
 A qty or comment whose row is absent is not checked here; the final photo-vs-rows check reports the missing row. Labour that
 Merimen took off is printed as in §6 and does not change `ok`.
@@ -239,7 +246,8 @@ Merimen took off is printed as in §6 and does not change `ok`.
 **Changes from the owner's Mac copy:**
 - `STAGE` (below);
 - `codePrices`: with it, a manual price is never replaced by a catalogue price;
-- door hinge comments are left out when the hinge rule is on;
+- door hinge comments are left out when the hinge rule is on, and its bracket-comment rule (`fixc`) keeps only the regulator
+  branch: hinge comments come from finish.py on both paths;
 - the row function is cut from rows.mjs;
 - Thatcham Apply & Submit is pressed with PR 251's `PRESS_AS` (imported from `waitready.mjs`): each button is pressed once and
   marked, and there are at most 3 presses per Save;
@@ -279,7 +287,11 @@ For a fresh case:
 - fillprices.py gets `ROWS_STATE=1`, so it reads `state/rows_<P>_now.json` instead of the page;
 - checkall.py gets `ROWS_STATE=1` and `REUSE=<fresh plates>`, so it also takes comments, empty conditions and the total from
   `fresh_<P>.json` and opens no page;
-- the final photo-vs-rows check reads again only the plates in `DIRTY`.
+- the final photo-vs-rows check reads no page again (finish's `one()` writes the rows file after its last change; only a missing
+  file is read again).
+
+On every path, applyall or not, finish.py's `one()` writes `state/rows_<P>_now.json` after its last change, and checkall.py
+reads that file (`ROWS_STATE=1`) instead of opening the page again seconds later.
 
 **Install.** `worker/mac_host/setup.sh` installs and checks `applyall.mjs` and `selcheck.mjs`.
 
@@ -317,13 +329,11 @@ playbook/08 gains two lines under "Save + verify":
     20-25 min. That conflicts with the owner's targets of 100 cases at once and 3.5 min per case.
   - Risk: `flock` does not serve waiters in order, so one case can wait longer than that.
   - Mitigation: none in this PR. The planned fix is fewer starts per case: applyall needs 1-3 starts, against the chain's 9.
-    Moving to a per-account lock needs a live test with two accounts starting together. This trade-off is the owner's to accept.
-- **Start-lock failure modes.**
-  - A lock file it cannot parse is rewritten, and that start does not wait.
-  - A clock that jumped back makes the computed wait longer than the gap, and then nothing waits, because it waits only when
-    0 < wait <= gap.
-  - `/tmp` is cleared on reboot, which is harmless.
-  - A different macOS user does not share the lock.
+    Moving to a per-account lock needs a live test with two accounts starting together.
+  - The owner's OK is asked for before the merge (`web/DECISIONS.md`). The first multi-case worker run measures the start-queue
+    wait (Rollout step 5).
+- **Start-lock failure modes.** The lock never waits longer than one gap and recovers from a bad file (tests). It does not span
+  macOS users.
 - **Rollout.**
   - Risk: with `RULES_DIR` set, the worker runs `tools/` from a clone of the owner's separate rules repo, so a merge here does not
     reach it until the same changes are in that repo.
@@ -352,7 +362,7 @@ playbook/08 gains two lines under "Save + verify":
     only for empty conditions, so that can pass.
   - Mitigation: accepted while `APPLYALL` is off. The fake-Merimen test runs against the current files.
 - **The regulator rule exists twice.** applyall's `fixc` and `hinge_cmt.regulator_rule` both apply it. finish.py runs the Python
-  rule after applyall, so the Python rule decides.
+  rule after applyall, so the Python rule decides. The hinge branch of `fixc` is removed.
 - **Reuse staleness.**
   - Risk: a person's edit in Merimen between applyall's read-back and the end of finish is not seen by this run. The window is up
     to 15 min (the reuse limit), usually seconds to a few minutes.
@@ -391,7 +401,9 @@ playbook/08 gains two lines under "Save + verify":
      - the comments follow the bracket rules.
    - **Record:** the time of each stage. Target: under 60 s per case on applyall, against the 6.5 min baseline.
    - **After:** take off by hand every row and tick the runs added, and compare a fresh read with the one from before.
-5. Turn `APPLYALL=1` on only after a clean gate run and the owner's decision on the old chain.
+5. On the first multi-case worker run after the restart, compare each case's Phase B time (start and end in the worker log) with
+   a single-case run. The difference is mostly the start-slot wait.
+6. Turn `APPLYALL=1` on only after a clean gate run and the owner's decision on the old chain.
 
 ## Detailed Implementation Plan
 Files, as built on branch `claude/project-thread-z52ma7`. Every `.mjs` change has a test that runs its page function in Chromium
@@ -444,6 +456,7 @@ on a fixture page (addparts, delrow, selcheck), or runs the whole script on the 
        adds no row;
      - the old chain end to end, behind `FAKE_MERIMEN_SLOW=1` (about 4 min, so CI skips it);
      - `test_mac_run.py::test_an_applyall_run_counts_as_landed_when_its_manual_rows_are_on_the_page`.
-8. **Playbook.**
+8. **Playbook and decisions.**
+   - `web/DECISIONS.md`: "Mac live-test port (2026-12-06)" (the start-lock scope and its cost, APPLYALL off, ROWS_STATE).
    - playbook/07, playbook/08 and the synced copies.
    - Test: `sync-playbook.mjs --check` in CI.

@@ -148,7 +148,7 @@ const set=await page.evaluate(({COND,MISC,T})=>{eval(COND);eval(MISC);const o={p
   // 2026-12-06 (WYP5152 test: the planner guessed 'Door Rear Hinge#1' = Lower RH from the catalogue order; the page order is the other way round):
   // the row's OWN bracket decides Upper/Lower (door hinge) and Front/Rear (regulator motor); the plan's comment only gives the side.
   const fixc=(full,c)=>{c=String(c);if(/&/.test(c))return c;const sd=(c.match(/\b(LH|RH)\b/)||[])[1],br=(full.match(/\[([^\]]*)\]/)||[])[1]||'';if(!sd||!br)return c;
-    if(/Door (Front|Rear) Hinge/i.test(full)){const m=br.match(new RegExp('\\b'+sd+'\\s+(Upper|Lower)\\b','i'));if(m)return m[1][0].toUpperCase()+m[1].slice(1).toLowerCase()+' '+sd;}
+    // door hinge comments: finish.py's hinge rule / door_hinge_cmts only, as on the old chain (one rule for both paths)
     if(/Door Regulator Motor/i.test(full)){const m=br.match(new RegExp('\\b'+sd+'([FR])\\b'));if(m)return (m[1]==='F'?'Front ':'Rear ')+sd;}
     return c;};o.alt={};
   const catKeys=new Set(rows.filter(r=>!r.isMan).map(r=>r.key));const seen={};
