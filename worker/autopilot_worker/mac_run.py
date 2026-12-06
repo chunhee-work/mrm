@@ -822,8 +822,8 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     stop_line = stop_m.group(1)[:160] if stop_m else ""
     if not no_next and done_branch is False and os.path.exists(nn_mark):
         os.remove(nn_mark)   # "a second time" means the next run of these names, nothing in between (review round 12)
-    # PR 260 review round 3: the same parts / misc not kept twice in a row (a misc that is not on Select Parts at all, a box Merimen
-    # always takes off) never clears by Try again -> the second time is a hand fix of the whole estimate, then only the final checks
+    # PR 260 review round 3: the same parts / misc not kept twice in a row (a box Merimen always takes
+    # off) never clears by Try again -> the second time is a hand fix of the whole estimate, then only the final checks
     ht_mark = os.path.join(batch, f"plan_handtick_{plate}.txt")
     if not hand_tick and done_branch is False and os.path.exists(ht_mark):
         os.remove(ht_mark)

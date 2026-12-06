@@ -30,7 +30,7 @@ def test_labour_line_is_not_a_case_stop_but_a_part_is(tmp_path):
     (tmp_path / "ids.txt").write_text("WYP5152 1 2\n")
     lab = 'WYP5152 LABOUR NOT TICKED (Merimen took it off, check): ["N Front Pillar Outer RH"]\n'
     assert mac_run.parse("B", "WYP5152", 0, lab, str(tmp_path)).stops == []
-    part = 'WYP5152 STOP: parts not ticked after 2 tries: ["CP 100@1"] - tick them in Select Parts by hand (a misc not on Select Parts: add it on the estimate by hand), then Try again\n'
+    part = 'WYP5152 STOP: parts not ticked after 2 tries: ["CP 100@1"] - tick them in Select Parts by hand, then Try again\n'
     assert any(re.search("parts not ticked", s) for s in mac_run.parse("B", "WYP5152", 0, part, str(tmp_path)).stops)
 
 

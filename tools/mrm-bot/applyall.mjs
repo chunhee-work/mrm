@@ -89,6 +89,7 @@ if(st.miss.some(m=>/^(CP|CM) /.test(m))){   // only parts / misc are ticked agai
   // the retry ticks only the missing parts / misc: a second click on labour could swap the N/R column Merimen kept
   const mv=k=>st.miss.filter(m=>m.startsWith(k+' ')).map(m=>m.slice(k.length+1));await tick({CP:mv('CP'),N:[],R:[],CM:mv('CM')});n0=navs;await clk('^Save$');await settle(n0,{quiet:6000,nonav:11000});if(await asShowing())why.push('Thatcham Apply & Submit still showing after the second Save');
   await open(SEL,'input[type=checkbox][name=CP]');st=await state();}
+if(!st.n){why.push('Select Parts did not load after the Save (logged out?)');st.gone=[];st.miss=[];}   // a blank page is not "everything gone"
 R.sel=st.sel;R.notTicked=st.miss;R.notOnPage=st.gone;
 // PR 251 lost-Save rule: planned boxes on the page but nothing at all ticked now = that Save did not land
 if(!['CP','CL','CLR','CM'].some(k=>(st.sel[k]||[]).length)&&(T.CP.length+T.N.length+T.R.length+(T.CM||[]).length))why.push('nothing ticked after Save (Save did not land)');
@@ -101,7 +102,6 @@ if(!['CP','CL','CLR','CM'].some(k=>(st.sel[k]||[]).length)&&(T.CP.length+T.N.len
  const lab2=rest.filter(m=>!/^(CP|CM) /.test(m));if(lab2.length)console.log('LABOUR NOT TICKED (Merimen took it off, check):',JSON.stringify(lab2));
  const cp2=rest.filter(m=>/^(CP|CM) /.test(m));if(cp2.length){why.push('still not ticked: '+cp2.join('; '));R.cpStill=cp2;}R.keptOther=kept;R.labourNotTicked=lab2;}
 if(st.gone.length)console.log('planned but not on the page:',JSON.stringify(st.gone));
-// a planned part not on the page: on the old chain _apply_clean fails it ("Step 2 did not fully land"); the same here (old chain, same stop)
 // a planned part / misc not on the page: no stop (Try again cannot add it); apply_plan prints it and mac_run._apply_clean fails the
 // landing on that line ("did not fully land": a hand fix, then only the final checks), the same as the old chain
 lap('selection saved');
@@ -219,6 +219,6 @@ R.ok=!why.length;lap('done');
 // a part / misc not kept gets the old chain's own hand-tick line
 if(selSaved&&!nextOk&&e.message!=='selfail')why.push('error: '+String(e.message).slice(0,200));
 const asw=why.find(w=>/Apply & Submit still showing/.test(w));
-if(e.message==='selfail'||(selSaved&&!nextOk))R.stop=asw?'STOP: applyall Select Parts not confirmed: '+asw:R.cpStill?'STOP: parts not ticked after 2 tries: '+JSON.stringify(R.cpStill)+' - tick them in Select Parts by hand (a misc not on Select Parts: add it on the estimate by hand), then Try again':'STOP: applyall Select Parts not confirmed: '+why.join('; ').slice(0,200);
+if(e.message==='selfail'||(selSaved&&!nextOk))R.stop=asw?'STOP: applyall Select Parts not confirmed: '+asw:R.cpStill?'STOP: parts not ticked after 2 tries: '+JSON.stringify(R.cpStill)+' - tick them in Select Parts by hand, then Try again':'STOP: applyall Select Parts not confirmed: '+why.join('; ').slice(0,200);
 if(!['nosel','nosave','selfail'].includes(e.message)&&!(selSaved&&!nextOk))why.push('error: '+String(e.message).slice(0,200));console.log('ERROR',String(e.message).slice(0,300));}
 finally{console.log('RESULT '+JSON.stringify(R));await page.close().catch(()=>{});await b.close();}

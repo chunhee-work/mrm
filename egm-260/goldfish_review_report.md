@@ -78,3 +78,33 @@ Fixed:
 
 Contested:
 - "safe() re-runs applyall on the owner path": applyall runs through `run()`, never `safe()` (apply_plan `_applyall_run`). Doc says so.
+
+## Round 4 (rev 9 -> rev 10): not clean
+Reviewers: design critic, implementation readiness, codebase details. All ran. Blocker + Majors.
+
+Fixed:
+- Round 3's contest was wrong: apply_plan's own `run` helper wraps `safe()`. applyall now goes through `mrm.run` directly.
+- CM / CP not on Select Parts is no Try-again stop any more (Try again cannot add it): `_apply_clean` fails the landing on the
+  `planned but not on the page` line holding a CP / CM, on both paths -> "did not fully land" (hand fix, final checks). Test.
+- applyall: an exception after the Select Parts Save and before Next is confirmed is a stop (no fallback that presses Apply &
+  Submit again); `selSaved` / `nextOk`; a gone CM is no longer in the re-tick list.
+- checkall: `(readonly)` rows out of EMPTY COND; 900 s boundary `>=` like finish.py.
+- delrow exact-first browser test (exact "Door Striker" next to its bracketed twin); applyall delete with a bracketed twin in
+  the fake-Merimen test.
+- First hand-tick sentence adds "press Save and each Apply & Submit"; pins updated. Playbook 07: THATCHAM DELETED line is the report.
+- Doc: mrm.run, return values, ht mark = photo-names hash, checkall closure, labour re-click after a hand tick accepted (one
+  click per line, reported again), `readback_lines` / step 3 / step 4 wording.
+
+## Round 5 (rev 10 -> rev 11): not clean
+Reviewers: design critic, implementation readiness, codebase details. All ran. 2 Majors (doc only; code matched), Nits.
+
+Fixed:
+- §7 `ok` list still listed "planned CP / CM not on Select Parts" as a stop: removed (it is the printed line + `_apply_clean`).
+- Item 6 now lists the `_apply_clean` gone-line change and its test.
+- Nits: test lists complete (delrow exact-first, applyall delete twin); verification record rev 10; stop order (Apply & Submit
+  showing wins) and `APPLYALL_FORCE_FAIL=1` documented; ht mark reset by a put-back run documented (same as nn_mark, accepted);
+  gate run names `N Front Pillar Outer LH`; the "(a misc not on Select Parts ...)" advice removed from the stop text and the
+  worker sentence (that case is never this stop); applyall: a Select Parts page that does not load after the Save is a `why`,
+  not "everything not on the page".
+
+Settled (added): ht mark reset by a put-back run (accepted, like nn_mark).

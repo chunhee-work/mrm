@@ -1039,13 +1039,13 @@ def test_parts_not_ticked_twice_asks_for_a_tick_by_hand_not_change_nothing(tmp_p
     os.makedirs(os.path.join(b, "report"), exist_ok=True)
     open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
     out = ("BNN6055 tick ['ticked 3|1|1|0']\n"
-           'BNN6055 STOP: parts not ticked after 2 tries: ["CP 10@1"] - tick them in Select Parts by hand (a misc not on Select Parts: add it on the estimate by hand), then Try again\n')
+           'BNN6055 STOP: parts not ticked after 2 tries: ["CP 10@1"] - tick them in Select Parts by hand, then Try again\n')
     run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
                           runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
     assert not run.ok and "tick them in Merimen by hand" in run.stops[0] and "without changing" not in run.stops[0]
     assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))   # Try again applies the plan again
     assert not os.path.exists(os.path.join(b, "plan_notconfirmed_BNN6055.txt"))
-    # review round 3: the same names a second time (a misc not on Select Parts never clears by Try again) -> a hand fix of the
+    # review round 3: the same names a second time (a box Merimen always takes off never clears by Try again) -> a hand fix of the
     # whole estimate and the done mark: the next Try again runs only the final checks, never a loop
     run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
                           runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))

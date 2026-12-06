@@ -1,4 +1,4 @@
-# Port the Mac live-test fixes into the website worker (PR 260, rev 10, 2026-12-06)
+# Port the Mac live-test fixes into the website worker (PR 260, rev 11, 2026-12-06)
 
 Revisions:
 - rev 2 took in `egm-260/zoom_out_report.md`;
@@ -9,7 +9,8 @@ Revisions:
 - rev 7 took in review-loop round 1 (`goldfish_review_report.md`);
 - rev 8 took in review-loop round 2;
 - rev 9 took in review-loop round 3;
-- rev 10 took in review-loop round 4.
+- rev 10 took in review-loop round 4;
+- rev 11 took in review-loop round 5.
 
 ## Goals & Non-Goals
 ### Goal
@@ -243,8 +244,8 @@ apply_plan's `tick_readback` runs after tickall's own STOP / "at" check, in this
      Try again cannot put an item on Select Parts, so this is never a Try-again stop. A planned N / R not on the page stays a
      printed line only.
 4. **Part / misc stop.** A CP or CM box that is on the page and still off is
-   `STOP: parts not ticked after 2 tries: [...] - tick them in Select Parts by hand (a misc not on Select Parts: add it on the
-   estimate by hand), then Try again`. Items not on the page are step 3's line, not this stop. A box Merimen always takes off
+   `STOP: parts not ticked after 2 tries: [...] - tick them in Select Parts by hand, then Try
+   again`. Items not on the page are step 3's line, not this stop. A box Merimen always takes off
    does not clear by Try again, so the worker escalates the second time (below).
 5. **Lost Save (PR 251).** Suppose a kind that the last tickall run clicked (its `ticked p|n|r|m` counts: p = CP boxes found,
    n / r / m = new clicks; after a re-tick, the retry run's counts) has no tick at all. That is
@@ -255,7 +256,7 @@ Every STOP goes through `nostop`, so gonext, the estimate steps and finish.py do
 
 The worker's own sentence for the stop (`mac_run.phase_b`):
 - **Step 4 stop, first time**: "Some parts or misc did not stay ticked on Select Parts after 2 tries: tick them in Merimen by hand
-  (a misc that is not on Select Parts: add it on the estimate), press Save and each Apply & Submit, then press Try again (the
+ , press Save and each Apply & Submit, then press Try again (the
   rest of Step 2 runs then)". No done mark is written, so Try again applies the plan again; `batch/plan_handtick_<P>.txt`
   records the photo-names hash (the same hash as the other plan marks), so the second stop is "in a row" only while the photo
   names are unchanged. That re-apply also clicks again the labour Merimen took off; Merimen takes it off again and it is
@@ -295,9 +296,9 @@ Before any Save (fallback to the old chain):
 
 After a Select Parts Save (a `stop` line; the case stops, step 3 above):
 - an Apply & Submit is still showing after the Save, after the second Save, or after Next;
-- a planned CP is not on Select Parts (the old chain fails it in `_apply_clean`);
+- Select Parts does not load after the Save (no CP checkboxes: logged out);
 - nothing at all is ticked after the Save (lost Save);
-- a CP or CM box is still off after the second Save, or a planned CM is not on Select Parts;
+- a CP or CM box that is on the page is still off after the second Save;
 - Next did not reach `dsp_details`, or there is no Next button;
 - `APPLYALL_FORCE_FAIL=sel` is set (after the first Select Parts Save, for the gate run);
 
@@ -546,7 +547,8 @@ owner's rules repo; confirm it there).
      - `$HOME/mrm-bot/s2/final_plan_<PLATE>.json` and `$HOME/mrm-bot/s2/cat_<PLATE>.json`: the plan and the case's catalogue.
    - **The plan has:**
      - a Quarter Panel Outer Rear RH (Thatcham door);
-     - an N Front Pillar Outer (Thatcham windscreen);
+     - `N Front Pillar Outer LH` (Thatcham windscreen; LH, the side of the hinge photo, so `guard()` keeps it; confirm the
+       windscreen row on the page after run 1's Save, as for the door);
      - a Door Front Hinge LH (the hinge rule);
      - one manual row, with `MANUAL_PRICES` on;
      - a misc (CM);
@@ -583,8 +585,8 @@ owner's rules repo; confirm it there).
 6. Turn `APPLYALL=1` on only after a clean gate run and the owner's decision on the old chain.
 
 ## Detailed Implementation Plan
-Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on the branch (2026-12-06, rev 9):
-- `python -m pytest worker/tests -q`: 1269 passed, 82 skipped (CI has no Chromium);
+Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on the branch (2026-12-06, rev 10):
+- `python -m pytest worker/tests -q`: 1272 passed, 82 skipped (CI has no Chromium);
 - the browser files with Chromium (`PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers python -m pytest -rs
   worker/tests/test_saved_manual_rows.py worker/tests/test_thatcham_delete.py worker/tests/test_tick_check.py
   worker/tests/test_applyall_fake.py`, with `FAKE_MERIMEN_SLOW=1`): all passed, none skipped. This local run is the merge gate
@@ -641,7 +643,8 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
 - Modify `web/src/lib/case-stop.test.ts`: pin both NOT DELETED forms as `hand`.
 - Tests:
   - `worker/tests/test_thatcham_delete.py` (new): `test_delrow_bracket_match` (Chromium), `test_not_deleted_matches_with_and_without_bracket`,
-    `test_not_deleted_is_exact_first_like_delrow`, `test_not_deleted_line_when_the_rows_after_the_delete_are_unreadable`;
+    `test_not_deleted_is_exact_first_like_delrow`, `test_not_deleted_line_when_the_rows_after_the_delete_are_unreadable`,
+    `test_delrow_deletes_only_the_exact_row_next_to_its_bracketed_twin` (Chromium);
   - `worker/tests/test_mac_run.py` (modify): `test_parse_a_delete_left_on_the_page_is_a_stop`.
 
 **Item 3b. One rows read for the final checks (default path, on every case).**
@@ -699,7 +702,10 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
   `_apply_clean` fails (§6 step 3).
 - Modify `worker/autopilot_worker/mac_run.py` `phase_b`: the step 4 stop gets its own sentence and is not "not confirmed"; the
   names go in `batch/plan_handtick_<P>.txt`, and the same names a second time in a row get the "twice in a row" hand fix and the
-  done mark (§6).
+  done mark (§6). Any run that is not a hand-tick stop removes that mark, a put-back run (logout, Chrome changed) too, so a
+  logout between two hand-tick stops gives one more first-time sentence: the same rule as the PR 251 `nn_mark`, accepted.
+- Modify `worker/autopilot_worker/mac_run.py` `_apply_clean`: a `<P> planned but not on the page:` line holding a `CP ` or
+  `CM ` entry fails the landing, on both paths (applyall's `done` branch too); N / R entries are printed only and do not.
 - Modify `tools/batch/mrm.py` and `worker/autopilot_worker/mac_run.py` `old_select_parts_copies`: in an installed folder
   (`tickall.mjs` there), a missing `selcheck.mjs` (and `applyall.mjs` with `APPLYALL` on) is listed as `<file> (missing)`, the
   existing check stop.
@@ -712,7 +718,8 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
     (checks the retry file), `test_readback_unreadable_page_and_lost_save_are_stops`, `test_readback_a_retick_that_stops_is_a_stop`.
     The `_tick_readback` helper runs the source of `apply_plan.py` cut from `def tick_readback` to `def price_manual`
     (apply_plan runs a batch on import), so those two functions must stay in that order;
-  - `worker/tests/test_mac_run.py` (modify): `test_parts_not_ticked_twice_asks_for_a_tick_by_hand_not_change_nothing` (also
+  - `worker/tests/test_mac_run.py` (modify): `test_a_planned_part_or_misc_not_on_the_page_fails_the_landing`,
+    `test_parts_not_ticked_twice_asks_for_a_tick_by_hand_not_change_nothing` (also
     the second time: the hand fix and the done mark),
     `test_old_select_parts_copies` (a missing selcheck.mjs);
   - `worker/tests/test_mrm_old_copies.py` (modify): `test_mrm_names_old_copies`.
@@ -720,9 +727,12 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
 **Item 7. applyall.**
 - Create `tools/mrm-bot/applyall.mjs`. It is based on the owner's `from-mac/applyall.mjs` (handoff zip), with the §7 changes.
   A failed Select Parts check after a Save throws `selfail` (before Next, and again after Next; at once when Apply & Submit is
-  still showing after the first Save) and sets `RESULT.stop`: the parts-not-ticked line when a CP / CM was not kept, else
-  `STOP: applyall Select Parts not confirmed: <why>`. Deletes use delrow's exact-first rule. A logged-out total page is a `why`.
-  `APPLYALL_FORCE_FAIL=sel` throws after the first Select Parts Save; `=det` adds a `why` after the details Save.
+  still showing after the first Save) and sets `RESULT.stop`: `STOP: applyall Select Parts not confirmed: <why>` when an Apply &
+  Submit is still showing (that wins: the boxes' state is not known), else the parts-not-ticked line when a CP / CM was not
+  kept, else the same not-confirmed line. A Select Parts page that does not load after the Save is a `why`, and its empty
+  read-back is not printed as "not on the page". Deletes use delrow's exact-first rule. A logged-out total page is a `why`.
+  `APPLYALL_FORCE_FAIL=1` gives a not-`ok` RESULT before any page opens (the fallback check); `=sel` throws after the first
+  Select Parts Save; `=det` adds a `why` after the details Save.
 - Modify `tools/step2/apply_plan.py`:
   - new `FRESH`, `applyall_on`, `_applyall_run`, `applyall` and `sel_lines`; `applyall` calls `nostop` with `RESULT.stop` and
     returns (no fallback), and drops `(readonly)` rows from the empty conditions it writes to `fresh_<P>.json`;
@@ -738,6 +748,7 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
 - Tests:
   - `worker/tests/test_applyall_fake.py` (new) with `worker/tests/fake_merimen.py` (new; HTTPS fake Merimen in real Chromium):
     - `test_applyall_two_stages_then_a_second_run_adds_nothing`;
+    - `test_applyall_delete_takes_only_the_exact_row_next_to_its_bracketed_twin`;
     - `test_old_chain_reads_back_ticks_and_does_not_add_saved_manual_rows_twice`, behind `FAKE_MERIMEN_SLOW=1` (about 4 min, so CI skips it);
   - `worker/tests/test_mac_run.py` (modify): `test_an_applyall_run_counts_as_landed_when_its_manual_rows_are_on_the_page`.
 - Not unit-tested: the reuse of applyall's read-back (`FRESH` / `DIRTY` / `REUSE`, and fillprices' `ROWS_STATE` on a fresh
