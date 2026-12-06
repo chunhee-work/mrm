@@ -269,16 +269,22 @@ def test_a_copy_part_is_printed_and_not_kept_as_an_auto_row_item(tmp_path, capsy
     assert "CP 10@2" not in P["_auto"]["items"]
 
 
-def test_an_untick_save_not_confirmed_with_the_ticks_still_there_goes_on(tmp_path, monkeypatch, capsys):
-    # review round 12: the untick is cosmetic; its Save not confirmed must not cost the case its estimate steps
-    f, calls, stops = _tick_readback(tmp_path, [{"sel": {**SEL_OK, "CL": ["Bumper Front", "Door Rear LH"]}, "miss": [], "gone": []},
-                                                {"sel": {**SEL_OK, "CL": ["Bumper Front", "Door Rear LH"]}, "miss": [], "gone": []}],
+def test_an_untick_save_not_confirmed_is_a_stop_like_on_applyall(tmp_path):
+    # review round 13: PR 251 - no gonext (a Save + Thatcham presses) after a Save that was not confirmed; §9 re-runs it once
+    f, calls, stops = _tick_readback(tmp_path, [{"sel": {**SEL_OK, "CL": ["Bumper Front", "Door Rear LH"]}, "miss": [], "gone": []}],
                                      retick_out="STOP: Select Parts save not confirmed\n")
     import types
     f.__globals__["side_guard"] = types.SimpleNamespace(labour_to_untick=lambda *a: ["Door Rear LH"], names_for=lambda *a: ["Bonnet"],
                                                          cp_labels=lambda *a: [])
-    assert f("X1", "1", "2", "X1 tick ['ticked 1|2|0|0']", {"N": ["Bumper Front"]}, {}) is True and stops == []
-    assert "THATCHAM LABOUR STILL TICKED" in capsys.readouterr().out
+    assert f("X1", "1", "2", "X1 tick ['ticked 1|2|0|0']", {"N": ["Bumper Front"]}, {}) is False
+    assert stops == ["STOP: Select Parts save not confirmed"]
+
+
+def test_two_parts_of_one_name_are_not_a_manual_copy():
+    cat = {"cat": [["10@2", "BC001 [All] Bumper Clips [FRT] (1)"], ["11@2", "BC002 [All] Bumper Clips [RR] (2)"]]}
+    copies = []
+    rows, skipped = tc.manual_rows(["CP 10@2", "CP 11@2"], cat, {"manual": []}, copies)
+    assert [r[1] for r in rows] == ["Bumper Clips"] and copies == []
 
 
 def test_untick_thatcham_off_saves_nothing(tmp_path, monkeypatch):

@@ -24,6 +24,7 @@ def manual_rows(items, cat, plan, copies=None):
     lab = {str(r[0]): str(r[1]) for r in (cat or {}).get("cat") or [] if len(r) > 1}
     have = {str(m[1]).lower() for m in plan.get("manual") or [] if len(m) > 1}
     auto = {str(m[1]).lower() for m in ((plan.get("_auto") or {}).get("manual") or []) if len(m) > 1}
+    own = have - auto   # the plan's own manual rows, before this call adds any (review round 13)
     qty, cmt = plan.get("qty") or {}, plan.get("cmt") or {}
     out, skipped = [], []
     for it in items:
@@ -36,7 +37,7 @@ def manual_rows(items, cat, plan, copies=None):
             skipped.append(it)
             continue
         if name.lower() in have:
-            if copies is not None and name.lower() not in auto and it not in copies:
+            if copies is not None and name.lower() in own and it not in copies:
                 copies.append(it)
             continue
         have.add(name.lower())

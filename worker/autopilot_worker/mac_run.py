@@ -893,6 +893,8 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         applied.again = True
         applied.stops = [x for x in applied.stops if not re.search(r"\bSTOP: ", x)]
         applied.lines.append(f"a save on Select Parts was not confirmed: Phase B runs once more by itself. Cause: {stop_line}"[:400])
+    elif no_next and applied.hard:
+        pass   # review round 13: stops for the money; no done mark and no "did not fully land": Try again applies the plan again
     elif done_branch is False and code == 0 and not cut and not clean and unloaded:
         # the Select Parts page never loaded: nothing was ticked that a person could have removed. Owner 2026-12-06 ("try for 1 time
         # only"): the job runs once more by itself (unl_mark: a second time it is "did not fully land", a note below)

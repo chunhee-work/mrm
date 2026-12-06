@@ -223,3 +223,16 @@ Fixed (rev 19):
 
 Local runs: worker suite 1299 passed / 82 skipped; browser files (Chromium, FAKE_MERIMEN_SLOW) 44 passed; case-stop,
 sync-playbook --check pass.
+
+## Round 13 (rev 19): not clean
+Reviewers: design critic, implementation readiness, codebase details. All ran. 0 Blockers, 2 Majors (one raised by all three).
+
+Fixed (rev 20):
+- Major: a not-confirmed run with a PRICE / HINGE STOP fell into "did not fully land" and wrote the done mark, so Try again ran
+  only finish.py: own branch now (no done mark, no note); test asserts it.
+- Major: untick Save not confirmed was a note on the old chain (gonext then Saved again, against PR 251) but a stop on applyall:
+  a STOP on both paths; Alternatives, Risks, playbook 07 and DECISIONS updated.
+- Nits: two parts of one name are not a "manual copy"; `_hash` takes the names sorted; NOT DELETED wording when the rows were
+  unreadable; a cause with hand words in "finish.py ended with code" stated.
+
+Local runs: worker suite 1300 passed / 82 skipped; sync-playbook --check passes.

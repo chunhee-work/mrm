@@ -1161,6 +1161,8 @@ def test_a_not_confirmed_run_that_also_stops_for_money_is_not_put_back(tmp_path)
                           runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
     assert not run.again and not run.ok and run.hard
     assert not os.path.exists(os.path.join(b, "plan_notconfirmed_BNN6055.txt"))
+    assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))   # review round 13: Try again applies the plan again
+    assert not any("did not fully land" in n for n in run.notes)
     assert not any("runs once more by itself" in x for x in run.lines)
 
 

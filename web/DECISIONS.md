@@ -139,5 +139,5 @@ Cloudflare Turnstile checks **sign-up, log-in and forgot-password** for bots (ow
   as long as finish writes nothing (`FRESH` / `DIRTY` / `REUSE`).
 - **Review round 12 (rev 19):** notes never go on a stop event (the website reads the stop kind from its words); a finish-only
   run carries over only the apply-stage notes; the Thatcham labour untick is behind `UNTICK_THATCHAM` (default on, owner
-  2026-12-06 "all automated"), its Save not confirmed is a note, and the gate run turns it off if it never sticks (playbook 07
+  2026-12-06 "all automated"), its Save not confirmed is a Select Parts STOP on both paths (PR 251; rev 20), and the gate run turns it off if it never sticks (playbook 07
   says Apply & Submit adds it back).

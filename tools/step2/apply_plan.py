@@ -166,14 +166,14 @@ def tick_readback(p,c,e,o,P=None,C=None):
     un=side_guard.labour_to_untick(sel.get('CL'),side_guard.names_for(B,p,H),P.get('N') or [],side_guard.cp_labels(H,p)) if untick_on() else []
     if un:   # owner 2026-12-06: Thatcham's N labour for a door / windscreen with no photo is unticked here, not by a person
         o3,ts=_tickall(p,c,e,{'CP':[],'N':[],'R':[],'CM':[],'UN':un},'untick')
+        # review round 13: a STOP of the untick run is a STOP, as on applyall's path (PR 251: no further Select Parts Save or
+        # Thatcham press after a Save that was not confirmed; gonext would be both). §9 then runs it once more by itself
+        if ts: nostop(p,ts); return False
         st3=_selcheck(c,e,p); sel3=((st3 or {}).get('sel') or {})
         if st3 is None or not sel3.get('btns'):   # the untick Save could not be read back: the same STOP as after the tick Save
-            nostop(p,ts or "STOP: selcheck.mjs gave no result or Select Parts did not load (the untick after Save could not be read back)"); return False
+            nostop(p,"STOP: selcheck.mjs gave no result or Select Parts did not load (the untick after Save could not be read back)"); return False
         if not any(sel3.get(k) for k in ('CP','CL','CLR','CM')):   # review round 10: the lost-Save rule after the untick Save too
-            nostop(p,ts or "STOP: Select Parts Save did not keep the ticks (nothing ticked after the untick Save)"); return False
-        # review round 12: an untick Save that was not confirmed while the ticks are still there costs the case nothing: the
-        # labour it was to take off is a note (STILL TICKED below), never a stop that skips the estimate steps
-        if ts: print(p,'untick Save not confirmed, the ticks are still there:',ts,flush=True)
+            nostop(p,"STOP: Select Parts Save did not keep the ticks (nothing ticked after the untick Save)"); return False
         left=[l for l in un if l in (sel3.get('CL') or [])]
         print(p,'THATCHAM LABOUR UNTICKED:',json.dumps([l for l in un if l not in left]),flush=True)
         if left: print(p,'THATCHAM LABOUR STILL TICKED (Merimen kept it):',json.dumps(left),flush=True)
@@ -263,7 +263,7 @@ def one(p):
     # the plan's bytes AND the photo names (review round 12: a revise for changed names can write the same plan bytes, and the
     # earlier auto rows must not come back past the new names' guard); '_file' = the bytes only, for side_guard.cp_labels
     import hashlib; P['_file']=hashlib.sha1(raw).hexdigest()[:16]
-    P['_hash']=hashlib.sha1(raw+json.dumps(side_guard.names_for(B,p,H)).encode()).hexdigest()[:16]
+    P['_hash']=hashlib.sha1(raw+json.dumps(sorted(side_guard.names_for(B,p,H) or [])).encode()).hexdigest()[:16]
     pair_rule(p,P)
     # 2026-11-29 (b13 PPT5678/TDA3796): a planning agent wrote 52155BZ270 for catalogue 52155BZ250 -> tickall skipped it silently.
     # Every CP value must exist in the catalogue; a wrong suffix with ONE catalogue value of the same group + 5-char part root is
