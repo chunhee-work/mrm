@@ -325,3 +325,16 @@ Fixed (rev 26):
   2 / run 7; worker Step 2 switches copied; `_name` needs `[GROUP]`; copy rule wording; test for CP-not-in-catalogue + money stop.
 
 Local runs: worker suite 1313 passed / 82 skipped (see commit).
+
+## Round 20 (rev 26): not clean (one Major)
+Reviewers: design critic (1 Major), implementation readiness (Nits), codebase details (Nits). All ran. The code-side reviewers
+found no Blocker / Major; the Major was in the gate-run instructions.
+
+Fixed (rev 27):
+- Major: the gate's input files did not add the plate to `photoplan.json`, so finish.py's full photo check would print a hand-check
+  line in every run: the entry is merged (never overwritten) and removed in "After".
+- Nits: applyall's untick checks its Save button; an unread page after the untick reports no UNTICKED / STILL TICKED list; the
+  stage logs are cleared between runs; no hand script on TC0607 during the gate; §9.1 STOP wording; the rev 21-26 mac_run bullets
+  build with Item 9; Risks entry for put-backs after a time-out (older behaviour).
+- Not fixed (recorded): `_selcheck` / `parse_rows` sleep once more after the last try; MISC NOT TICKED / AUTO MANUAL ROWS lines
+  printed before a later STOP; requeue event's `Phase B:` prefix; labour-only plans on an n = 0 page (old chain).

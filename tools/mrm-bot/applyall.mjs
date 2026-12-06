@@ -120,13 +120,14 @@ if(st.gone.length)console.log('planned but not on the page:',JSON.stringify(st.g
  const bad=(st.sel.CL||[]).filter(l=>!nn.has(l)&&un.has(l.replace(/\s*\[.*$/,'').trim().toLowerCase()));
  if(bad.length&&!why.length){
   const u=await page.evaluate(({bad,LAB})=>{const lab=eval(LAB);let u=0;document.querySelectorAll('input[type=checkbox][name=CL]').forEach(c=>{if(c.checked&&bad.includes(lab(c))){c.click();u++;}});return u;},{bad,LAB});
-  n0=navs;await clk('^Save$');await settle(n0,{quiet:6000,nonav:11000});if(await asShowing())why.push('Thatcham Apply & Submit still showing after the untick Save');
+  n0=navs;if(!await clk('^Save$'))why.push('no Save button for the untick');   // review round 20: as the re-tick
+  await settle(n0,{quiet:6000,nonav:11000});if(await asShowing())why.push('Thatcham Apply & Submit still showing after the untick Save');
   await open(SEL,'input[type=checkbox][name=CP]');st=await state();
   if(!st.n)why.push('Select Parts did not load after the untick Save (logged out?)');   // a blank page is not "unticked"
   else if(!['CP','CL','CLR','CM'].some(k=>(st.sel[k]||[]).length))why.push('nothing ticked after the untick Save (Save did not land)');
   const left=st.n?bad.filter(l=>(st.sel.CL||[]).includes(l)):bad;if(st.n)R.sel=st.sel;
   console.log('THATCHAM LABOUR UNTICKED:',JSON.stringify(bad.filter(l=>!left.includes(l))),'('+u+' clicks)');
-  if(left.length)console.log('THATCHAM LABOUR STILL TICKED (Merimen kept it):',JSON.stringify(left));R.untick=bad;R.untickLeft=left;
+  if(left.length&&st.n)console.log('THATCHAM LABOUR STILL TICKED (Merimen kept it):',JSON.stringify(left));   // round 20: not on an unread pageR.untick=st.n?bad:[];R.untickLeft=st.n?left:[];   // round 20: an unread page reports no untick result (the why stops it)
   // review round 15: a planned part the untick Save dropped becomes a manual row too (apply_plan reads cpStill), never a silent drop
   if(st.n){const add=(st.miss||[]).filter(m=>/^CP /.test(m)&&!(R.cpStill||[]).includes(m));if(add.length){R.cpStill=(R.cpStill||[]).concat(add);console.log('not ticked after the untick Save:',JSON.stringify(add));}}}}
 lap('selection saved');

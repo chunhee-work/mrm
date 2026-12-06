@@ -1,4 +1,4 @@
-# Port the Mac live-test fixes into the website worker (PR 260, rev 26, 2026-12-06)
+# Port the Mac live-test fixes into the website worker (PR 260, rev 27, 2026-12-06)
 
 Revisions:
 - rev 2 took in `egm-260/zoom_out_report.md`;
@@ -27,7 +27,8 @@ Revisions:
 - rev 23 took in review-loop round 16;
 - rev 24 took in review-loop round 17 (clean; Nits only);
 - rev 25 took in review-loop round 18;
-- rev 26 took in review-loop round 19.
+- rev 26 took in review-loop round 19;
+- rev 27 took in review-loop round 20.
 
 ## Goals & Non-Goals
 ### Goal
@@ -505,7 +506,8 @@ playbook/08 gains two lines under "Save + verify":
 The owner: "Never stop at a step, all automated, try for 1 time only, if can't then just pass". In `mac_run.phase_b`:
 1. **A Select Parts save not confirmed** (any `<P> STOP:` of apply_plan except `CP not in catalogue`), or **a Select Parts page
    that never loaded** (`ticked 0|0|0|0` while the plan, less the automan `gone` CPs, has CPs; a run with no `ticked` line
-   also has apply_plan's `STOP: tickall.mjs gave no result`, so it is a save not confirmed), the first time for these names: no stop and no "press Try again". The run
+   also has a `<P> STOP:` line (tickall's own `STOP: tickall.mjs failed: ...`, or apply_plan's `STOP: tickall.mjs gave no result`),
+   so it is a save not confirmed), the first time for these names: no stop and no "press Try again". The run
    is marked `again`; `mac_phase.phase_b` puts the job back (`requeue`, "It runs once more by itself"), which is what the person
    did by pressing Try again. The event says "Select Parts did not go through (a save not confirmed, or the page did not load).
    It runs once more by itself." The marks make it once only:
@@ -597,6 +599,10 @@ submits, so a person reads them before submitting.
 | §7 reuse | No reuse: finish and checkall read every page again | That gives up most of the applyall path's saved page opens, about 5-8 per case. Its cost is the staleness window (Risks), and only with `APPLYALL=1`. |
 
 ## Risks & Mitigations
+- **A time-out or crash after a Select Parts Save is put back up to 3 times (older behaviour).**
+  - Risk: `mac_phase._cut_off` puts back a run cut off by `mrm.run`'s time-out or a crash, and each put-back applies again: one
+    more Select Parts Save and Thatcham round each, past §9's "once". The old chain's tickall had the same exposure before this PR.
+  - Mitigation: the cap of 3 put-backs, then a stop with its reason (rev 27: recorded, not changed here).
 - **Passing a Select Parts save that was not confirmed twice (§9).**
   - Risk: finish.py then runs on a page whose last Save is not known: the ticks, manual rows or details may be incomplete, and
     Thatcham's Apply & Submit state is not known.
@@ -742,6 +748,10 @@ owner's rules repo; confirm it there).
      - `$BATCH_DIR/meta.json`: `{"<PLATE>": "<car model>"}` (manual prices use the model);
      - `$BATCH_DIR/report/final_<PLATE>.json` and `$BATCH_DIR/report/extras_<PLATE>.json`: the photo names and Space extras
        (`side_guard.names_for`);
+     - an entry `"<PLATE>": [[n, file, name], ...]` with the same names, MERGED into `~/apc-worker/home/mrm-bot/photoplan.json`
+       (never overwrite it: the worker shares the file, naming.py writes it under its lock): finish.py's full photo check
+       (`sync_check.py`) reads the names from there, and without the entry it prints `FULL CHECK <PLATE>: DID NOT RUN, check by
+       hand`, with stale names `ADD? ...` lines (rev 27). "After" removes the entry again;
      - `~/apc-worker/home/mrm-bot/s2/final_plan_<PLATE>.json` and `~/apc-worker/home/mrm-bot/s2/cat_<PLATE>.json`: the plan and the case's catalogue.
    - **The plan has:**
      - a Quarter Panel Outer Rear RH (Thatcham door);
@@ -773,7 +783,8 @@ owner's rules repo; confirm it there).
      `~/apc-worker/home/mrm-bot` with `CDP=http://127.0.0.1:9322` and `session_base_9322.txt` (never the owner's 9222 Chrome or
      `session_base.txt`). This is the "clean" state; "After" reads the same way.
    - **Runs**, each starting from the clean state unless it says otherwise (between runs, take off by hand every row and tick
-     the last run added, delete `~/apc-worker/home/mrm-bot/s2/automan_<PLATE>.json`, and check a fresh read against "Before"; the gate writes
+     the last run added, delete `~/apc-worker/home/mrm-bot/s2/automan_<PLATE>.json` and `~/apc-worker/home/mrm-bot/s2/applyall_*_<PLATE>.log` (so
+     "one RESULT line per stage log" reads this run's logs only), and check a fresh read against "Before"; the gate writes
      no `plan_*` marks (those are `mac_run`'s), and what stays in `$BATCH_DIR` (`manual_prices_<P>.json`, `state/`) does no
      harm: the hinge rule still rewrites a blank comment):
      1. `APPLYALL=1` on the clean case (two stages, `sel` then `det`, as always): the timing run;
@@ -828,7 +839,9 @@ owner's rules repo; confirm it there).
        enough for that pair; tell the owner before the restart (the fallback is one lock for the machine, rev 14).
    - **Record:** the time of each stage, and which runs started clean. Target: run 1 under 60 s, against the 6.5 min baseline
      (run 3 gives today's time on the same case).
-   - **After:** take off by hand every row and tick the runs added, and compare a fresh read with "Before". Then restart the
+   - **After:** take off by hand every row and tick the runs added, remove the gate's `photoplan.json` entry, and compare a
+     fresh read with "Before". During the whole gate run, run no hand script on TC0607 (the owner's 9222 Chrome included): the
+     read scripts here are started with plain `node`, outside the start lock. Then restart the
      worker (step 3's stop ends here).
 5. On the first multi-case worker run after the restart, compare each case's Phase B time (start and end in the worker log) with
    a single-case run. The difference is mostly the start-slot wait. Also read the ready events: a §9 note ("tried these once and
@@ -1046,7 +1059,10 @@ Changes on branch `claude/project-thread-z52ma7`. Verification, all passing on t
   - rev 26: the `n` = 0 STOP after the untick Save covers a misc-only plan too; test in `worker/tests/test_tick_check.py`:
     `test_a_misc_only_plan_with_no_part_box_after_the_untick_save_is_a_stop`. mac_run's CP-not-in-catalogue branch with a
     money stop in the same run (§9.5 rev 25: not put back, plan and snapshot dropped, no `plan_cpcat` mark, both stops kept);
-    test in `worker/tests/test_mac_run.py`: `test_a_cp_not_in_the_catalogue_with_a_price_stop_is_not_put_back_and_plans_again`;
+    test in `worker/tests/test_mac_run.py`: `test_a_cp_not_in_the_catalogue_with_a_price_stop_is_not_put_back_and_plans_again`
+    (this and the other mac_run / mac_phase bullets of rev 21-26 are built with Item 9, which adds `again`, `hard`, `again_why`);
+  - rev 27: applyall.mjs's untick checks its Save button (`no Save button for the untick`, a `why`, as the re-tick) and, on a
+    page that did not load after the untick Save, reports no UNTICKED / STILL TICKED list (the `why` stops the case);
 
 **Item 7. applyall.**
 - Create `tools/mrm-bot/applyall.mjs`. It is based on the owner's `from-mac/applyall.mjs` (handoff zip), with the §7 changes.
