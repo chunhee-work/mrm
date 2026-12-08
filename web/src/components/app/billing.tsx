@@ -28,6 +28,8 @@ type Props = {
 
 const money = (minor: number, cur: "MYR" | "USD", lang: string) =>
   new Intl.NumberFormat(localeOf(lang as "en"), { style: "currency", currency: cur }).format(minor / 100);
+// The saving chip, the "Most popular" badge and the middle card glow so they are seen first (owner 2026-12-08).
+const CHIP = { cls: "bg-[#0071E3] text-white", glow: "0 0 0 1px rgba(0,113,227,.55), 0 0 22px 4px rgba(0,113,227,.6)", card: "0 0 0 2px rgba(0,113,227,.95), 0 0 48px 8px rgba(0,113,227,.4)" }; // blue (option B, owner 2026-12-08)
 const sym = (cur: "MYR" | "USD") => (cur === "MYR" ? "RM" : "US$");
 /** RM25, RM20, RM12.50: no ".00" on a whole number */
 const amount = (minor: number, lang: string) =>
@@ -125,7 +127,6 @@ export default function Billing(p: Props) {
   const PackPick = cur ? (
     <section aria-labelledby="bill-plans" className="text-center">
       <h2 id="bill-plans" className="font-display text-[26px] font-semibold tracking-tight text-fg lg:text-[34px]">{t("bill.plansTitle")}</h2>
-      <p className="mt-2 text-[15px] text-mute">{t("bill.plansSub")}</p>
       <div className="mt-8 grid grid-cols-[minmax(0,1fr)] items-stretch gap-4 lg:grid-cols-3 lg:gap-5">
         {p.packs.map((k) => {
           const ok = packAvail(k.id);
@@ -136,31 +137,24 @@ export default function Billing(p: Props) {
           const dark = k.id === best;
           const soft = dark ? "text-onice/70" : "text-mute";
           return (
-            <div key={k.id} data-testid={`pack-${k.id}`} className={`relative flex flex-col rounded-[28px] p-7 text-left lg:p-8 ${dark ? "bg-ice text-onice lg:-my-3 lg:py-11" : "bg-panel text-fg"} ${ok ? "" : "opacity-45"}`}>
+            <div key={k.id} data-testid={`pack-${k.id}`} style={dark ? { boxShadow: CHIP.card } : undefined} className={`relative flex flex-col rounded-[28px] p-7 text-left lg:p-8 ${dark ? "mt-3 bg-ice text-onice lg:-my-3 lg:py-11" : "bg-panel text-fg"} ${ok ? "" : "opacity-45"}`}>
+              {dark ? <span className="absolute -top-[18px] left-6 whitespace-nowrap rounded-full bg-[#5AA2F0] px-4 py-1.5 text-[14px] font-semibold text-white lg:left-8">{t("bill.popular")}</span> : null}
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h3 className="text-[18px] font-semibold">{t(`bill.pack.${n}`)}</h3>
                   <p className={`mt-1 text-[14px] ${soft}`}>{t(`bill.packDesc.${n}`)}</p>
                 </div>
-                {pct > 0 ? <span className={`shrink-0 rounded-full px-2.5 py-1 text-[12px] font-semibold ${dark ? "bg-onice text-ice" : "bg-band text-fg"}`}>{t("bill.save", { pct: String(pct) })}</span> : null}
+                {pct > 0 ? <span className={`shrink-0 rounded-full px-3 py-1 text-[13px] font-bold ${CHIP.cls}`} style={{ boxShadow: CHIP.glow }}>{t("bill.save", { pct: String(pct) })}</span> : null}
               </div>
               <div className="mt-7 flex items-baseline gap-1.5">
                 <span className={`text-[20px] font-medium ${soft}`}>{sym(cur.currency)}</span>
                 <span className="text-[48px] font-semibold leading-none tabular-nums">{amount(k.price[cur.currency], lang)}</span>
               </div>
-              <p className={`mt-2 text-[14px] ${soft}`}>{t("bill.perCase", { price: `${sym(cur.currency)}${amount(each, lang)}` })}</p>
+              <p className={`mt-2 text-[14px] ${soft}`}>{t("bill.perCase", { price: `${sym(cur.currency)}${amount(each, lang)}` })}{saved > 0 ? <> · <span className={`font-semibold ${dark ? "text-onice" : "text-fg"}`}>{t("bill.saveAmt", { amt: `${sym(cur.currency)}${amount(saved, lang)}` })}</span></> : null}</p>
               <button type="button" disabled={!ok || busy} onClick={() => go(k.id)}
                 className={`mt-7 inline-flex h-12 w-full items-center justify-center rounded-full text-[15px] font-semibold transition-colors disabled:cursor-not-allowed ${dark ? "bg-onice text-ice hover:opacity-90" : "bg-ice text-onice hover:bg-icehi"}`}>
                 {t("bill.choose")}
               </button>
-              <ul className={`mt-7 space-y-3 border-t pt-7 text-[14px] ${dark ? "border-onice/20" : "border-hair"}`}>
-                {[saved > 0 ? t("bill.saveAmt", { amt: `${sym(cur.currency)}${amount(saved, lang)}` }) : t("bill.payGo"), t("bill.packAll"), t("bill.packStop")].map((f) => (
-                  <li key={f} className={`flex items-start gap-3 ${dark ? "text-onice/85" : "text-fg"}`}>
-                    <svg aria-hidden viewBox="0 0 16 16" className="mt-[3px] h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8.5l3 3 7-7" /></svg>
-                    {f}
-                  </li>
-                ))}
-              </ul>
             </div>
           );
         })}
