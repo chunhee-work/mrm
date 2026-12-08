@@ -6,7 +6,7 @@ import { creditOrder, refundOrder, auditPayment } from "../credit";
 import { getOrder } from "../orders";
 import { z } from "zod";
 
-// Lemon Squeezy (merchant of record). Cards and PayPal. Charges in USD (one currency per store).
+// Lemon Squeezy (merchant of record). Cards and PayPal. Store currency MYR (owner 2026-12-08: "use ringgit"); one currency per store, set in LS Settings » General.
 // Plan: chunhee-work/mrm#12. Server-only; never import from a client component.
 
 const API = "https://api.lemonsqueezy.com/v1";
@@ -62,7 +62,7 @@ async function cached<T>(key: string, f: () => Promise<T>): Promise<T> {
 
 export const lemonsqueezy: PaymentProvider = {
   id: "lemonsqueezy",
-  currency: "USD",
+  currency: "MYR",
   hasConfig() {
     return !!(process.env.LEMONSQUEEZY_API_KEY && process.env.LEMONSQUEEZY_STORE_ID && process.env.LEMONSQUEEZY_WEBHOOK_SECRET);
   },
@@ -84,7 +84,7 @@ export const lemonsqueezy: PaymentProvider = {
     try {
       // One source of truth: PACKS. The variant price in Lemon Squeezy must match it.
       const price = await cached(`variant:${id}`, async () => (await ls(`/variants/${id}`)).data?.attributes?.price as number | undefined);
-      if (price !== pack.price.USD) {
+      if (price !== pack.price.MYR) {
         // once per variant per server, not on every billing page view
         if (!mismatchAudited.has(id)) { mismatchAudited.add(id); await auditPayment("payment_price_mismatch", null, `${pack.id} variant ${id}`); }
         return false;
