@@ -1,0 +1,170 @@
+"""The doorbell (plan #273, owner 2026-12-08): the worker asks Cloudflare R2 whether there is work, and touches Neon only when there is.
+
+Before this the worker asked Neon something every POLL_SECONDS (heartbeat, sessions, follow-ups, claim), so Neon's free compute never
+went to sleep and its CU-hours ran out. Now (WORKER_DOORBELL=on, R2 set up):
+
+* The website writes the object `doorbell/ring` whenever it gives the worker work (an upload, 完成, Retry, a stop fixed, a Merimen
+  login saved, a Chrome asked for). The worker does one HEAD on it every poll: a changed ETag = the bell rang.
+* A FULL pass (today's housekeeping + claim, touches Neon) runs when the bell rang, a job runs, less than GRACE s ago something
+  happened, a queued job still waits (EXTEND, up to MAX_EXTEND after the last activity), or every IDLE_FULL s as a safety net.
+* A QUIET pass touches no Neon: only the HEAD, the R2 heartbeat and (their own thread) the Chrome keepalive.
+* The heartbeat is also written to R2 (`heartbeat/<worker id>.json`); the website takes the fresher of R2 and Neon, so Neon may sleep
+  and the admin pages still say online.
+* Any R2 error = fail open: a full pass, exactly as before.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+
+from .blobstore import R2, presign
+
+BELL_KEY = "doorbell/ring"
+BEAT_PREFIX = "heartbeat/"
+GRACE = 180.0  # s of full passes after a ring / a job / the start
+EXTEND = 120.0  # s a full mode lasts past the grace while a queued job waits (checked once per EXTEND)
+MAX_EXTEND = 1800.0  # s after the last activity: no more extending (a job that waits for days must not hold Neon awake)
+IDLE_FULL = 1800.0  # s between two safety-net full passes with nothing ringing
+BEAT_EVERY = 20.0  # s between two heartbeat files (the website calls a worker gone after 90 s)
+TIMEOUT = 8.0
+
+
+def _call(r2: R2, method: str, key: str, data: bytes | None = None, *, opener=None, timeout: float = TIMEOUT):
+    """One presigned R2 call -> (status, headers); a 404 is (404, {}), any other failure is raised."""
+    req = urllib.request.Request(presign(r2, method, key, expires=120), data=data, method=method)
+    try:
+        with (opener or urllib.request.urlopen)(req, timeout=timeout) as r:
+            return r.status, {k.lower(): v for k, v in r.headers.items()}
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return 404, {}
+        raise
+
+
+class Gate:
+    """Decides, once per poll, between a full and a quiet pass. Not thread safe: the main loop only."""
+
+    def __init__(self, r2: R2, *, has_queued=None, clock=time.monotonic, opener=None, grace=GRACE, extend=EXTEND, max_extend=MAX_EXTEND,
+                 idle_full=IDLE_FULL):
+        self.r2, self.has_queued, self.clock, self.opener = r2, has_queued, clock, opener
+        self.grace, self.extend, self.max_extend, self.idle_full = grace, extend, max_extend, idle_full
+        self.etag: str | None = None  # None = never looked (the first look only remembers it, but the start itself is activity)
+        self.looked = False
+        t = clock()
+        self.activity = t  # the start counts: the first pass is a full one
+        self.last_full = t
+        self.extended_until = 0.0
+        self.checked_at = 0.0
+        self.quiet = False
+        self.rings = 0
+        self.swept = False  # this full pass is only the safety-net sweep (nothing rang, nothing runs)
+
+    def rung(self) -> bool:
+        """True when the bell changed since the last look; an R2 error counts as rung (fail open)."""
+        try:
+            status, h = _call(self.r2, "HEAD", BELL_KEY, opener=self.opener)
+        except Exception as e:  # noqa: BLE001
+            self._miss("doorbell", e)
+            return True
+        tag = h.get("etag") if status != 404 else None
+        first = not self.looked
+        self.looked = True
+        changed = tag != self.etag
+        self.etag = tag
+        # the very first look has nothing to compare with: a bell rung before the start is answered by the start's full pass
+        return changed and not first
+
+    def mode(self, busy: bool = False) -> str:
+        """'full' or 'quiet' for this poll. busy = a job runs in this process."""
+        now = self.clock()
+        if self.rung():
+            self.rings += 1
+            self.activity = now
+        if busy:
+            self.activity = now
+        full = now - self.activity < self.grace or now - self.last_full >= self.idle_full or now < self.extended_until
+        if not full and now - self.activity < self.max_extend and now - self.checked_at >= self.extend and self.has_queued:
+            self.checked_at = now
+            try:
+                if self.has_queued():
+                    self.extended_until = now + self.extend
+                    full = True
+            except Exception as e:  # noqa: BLE001  (not known: stay awake one more round, as before)
+                self._miss("queued look", e)
+                full = True
+        self.swept = full and now - self.activity >= self.grace and now >= self.extended_until
+        if full:
+            self.last_full = now
+        self.quiet = not full
+        return "quiet" if self.quiet else "full"
+
+    def activity_now(self) -> None:
+        """A job was claimed or ended: stay in full mode for the grace."""
+        self.activity = self.clock()
+
+    _last_miss = -1e9
+
+    def _miss(self, what: str, e: Exception) -> None:
+        t = time.monotonic()
+        if t - Gate._last_miss >= 60:
+            Gate._last_miss = t
+            print(f"{what} failed (full pass instead): {type(e).__name__}: {str(e)[:160]}", file=sys.stderr, flush=True)
+
+
+# ---- the one gate of this process, set by __main__ (None = doorbell off: nothing here changes any behaviour) ----
+GATE: Gate | None = None
+_beat = {"t": -1e9, "host": None, "miss": -1e9}
+_lock = threading.Lock()
+
+
+def is_quiet() -> bool:
+    """True while the main loop runs quiet passes: threads that ask Neon on their own (alerts) wait for the next full pass."""
+    g = GATE
+    return bool(g and g.quiet)
+
+
+def beat(worker_id: str, model: str, chrome_ok: bool, *, now=time.monotonic, opener=None) -> None:
+    """The heartbeat file in R2, at most every BEAT_EVERY s. Never raises (a missed file only means the Neon row is the proof)."""
+    g = GATE
+    if g is None:
+        return
+    with _lock:
+        if now() - _beat["t"] < BEAT_EVERY:
+            return
+        _beat["t"] = now()
+        body = {"id": worker_id, "photo_model": model if os.environ.get("PHOTO_WORKER", "") == "on" else "", "chrome_ok": bool(chrome_ok),
+                "host_stats": _beat["host"]}
+    try:
+        _call(g.r2, "PUT", f"{BEAT_PREFIX}{worker_id}.json", json.dumps(body).encode(), opener=opener or g.opener)
+    except Exception as e:  # noqa: BLE001
+        if now() - _beat["miss"] >= 60:
+            _beat["miss"] = now()
+            print(f"heartbeat file failed: {type(e).__name__}: {str(e)[:160]}", file=sys.stderr, flush=True)
+
+
+def host(stats_json: str) -> None:
+    """The latest host numbers ride along in the next heartbeat file."""
+    try:
+        v = json.loads(stats_json)
+    except ValueError:
+        return
+    with _lock:
+        _beat["host"] = v
+        _beat["t"] = -1e9  # the next beat is written at once: the page shows fresh numbers
+
+
+def start(cfg, repo) -> Gate | None:
+    """WORKER_DOORBELL=on and R2 set up -> the gate, else None (today's loop)."""
+    global GATE
+    if (os.environ.get("WORKER_DOORBELL", "").strip().lower() not in ("on", "1", "true")) or not isinstance(cfg.r2, R2):
+        GATE = None
+        return None
+    idle = float(os.environ.get("WORKER_IDLE_FULL_SECONDS") or IDLE_FULL)
+    GATE = Gate(cfg.r2, has_queued=getattr(repo, "has_queued", None), idle_full=max(60.0, idle))
+    print(f"worker doorbell on: Neon is asked only when the bell rings, a job runs, or every {int(GATE.idle_full)} s", flush=True)
+    return GATE

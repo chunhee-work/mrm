@@ -161,3 +161,11 @@ Cloudflare Turnstile checks **sign-up, log-in and forgot-password** for bots (ow
 - **Logos** are the owner's set (2026-12-08), 128 px PNGs in `public/admin/platforms/`.
 
 - 2026-12-08 (owner, later): Platforms sits under Workflow in the admin menu. Anthropic shows "API" and a US$200 monthly free credit bar; cost = only the part above US$200. TypeSafe (Jev) is free. No plan subtitle repeats "Free". Vercel has no meters (its call/server-time numbers are only in its own dashboard). Mac mini ring is always green; the (i) still explains offline / disk full. Summary: cost card is the big one; "Needs a look" and "How to read this" are two small cards beside it.
+
+## Doorbell: the Mac mini stops keeping Neon awake (2026-12-08, plan #273)
+- Owner 2026-12-08 17:32 MYT chose "门铃" (doorbell) instead of paying for Neon Launch. Neon free compute ran at 24/7 because the worker asked Neon every 2 s.
+- **The bell is an R2 object `doorbell/ring`.** The Neon client of the website (`web/src/db/index.ts`, `withDoorbell`) rings it right after any write that went through (best effort, one ring per 3 s per server instance, 2 s timeout, never fails the write). One choke point instead of a call in every route: every user action that gives the worker work is a database write.
+- **The worker (`WORKER_DOORBELL=on`, `worker/autopilot_worker/doorbell.py`)** HEADs the bell every poll. Full pass (today's loop) when the bell changed, a job runs, 180 s after the last ring / job end, while a queued job waits (up to 30 min), or every `WORKER_IDLE_FULL_SECONDS` (1800). Otherwise a quiet pass: no Neon query. Any R2 error = full pass (fail open). Off = old behaviour exactly.
+- **Heartbeat also lives in R2** (`heartbeat/<id>.json`, every 20 s, with the host numbers). The website takes the fresher of R2 and Neon (`web/src/lib/worker-beat.ts`), age from R2's own Last-Modified. Old worker + new site and new worker + old site both still show online.
+- The Chrome "Continue Session" keepalive runs from its own thread in both slot modes while the doorbell is on, so Merimen sessions do not lapse while Neon sleeps. The alerts thread waits during quiet passes and runs in the safety-net sweep.
+- R2 cost: heartbeat PUTs ~130 k/month (free 1 M class A), bell HEADs ~1.3 M/month (free 10 M class B).

@@ -1,4 +1,5 @@
 import "server-only";
+import { mergeBeats, r2Beats } from "@/lib/worker-beat";
 import { sql } from "drizzle-orm";
 import { db as defaultDb } from "@/db";
 import { orgSpend } from "./anthropic-admin";
@@ -119,7 +120,7 @@ export async function readPlatforms(db: Db = defaultDb, now = new Date()): Promi
   const { start } = monthOf(now);
   const startIso = start.toISOString();
   const resendFrom = cycleOf(now, RESEND_CYCLE_DAY, RESEND_CYCLE_MINUTE).start.toISOString();
-  const [ownRow, workerRows, neonC, r2, gh, org] = await Promise.all([
+  const [ownRow, workerRows, neonC, r2, gh, org, beats] = await Promise.all([
     db.execute(sql`SELECT pg_database_size(current_database()) db_bytes,
       (SELECT count(*) FROM email_log WHERE status = 'sent' AND at >= ${resendFrom}) em_month,
       (SELECT count(*) FROM email_log WHERE status = 'sent' AND at >= date_trunc('day', now())) em_today,
@@ -137,11 +138,12 @@ export async function readPlatforms(db: Db = defaultDb, now = new Date()): Promi
     within(r2Usage(), SOURCE_MS, { bytes: null, objects: null, missing: "Still counting the files (try again in a minute)" }),
     within(githubMinutes(now), SOURCE_MS, { minutes: null, runs: null, isPrivate: null, missing: "Still counting (try again in a minute)" }),
     within(orgSpend(), SOURCE_MS, { state: "unavailable", reason: "slow", staleAt: null } as Awaited<ReturnType<typeof orgSpend>>),
+    r2Beats(), // plan #273: the worker's heartbeat file in R2 (Neon may be asleep while the worker is up)
   ]);
   // a failed query means "unknown", never "0 emails, 0 sales, Mac mini offline"
   const dbDown = ownRow === null || workerRows === null;
   const own = ownRow ?? {}, workers = workerRows ?? [];
-  const w = pickWorker(workers.map((r) => ({ id: String(r.id), chrome: !!r.chrome_ok, ago: r.ago === null || r.ago === undefined ? null : Number(r.ago), host: typeof r.host === "string" ? safeJson(r.host) : r.host })));
+  const w = pickWorker(mergeBeats(workers.map((r) => ({ id: String(r.id), chrome: !!r.chrome_ok, ago: r.ago === null || r.ago === undefined ? null : Number(r.ago), host: (typeof r.host === "string" ? safeJson(r.host) : r.host) as unknown })), beats));
   const dbNow = Number(workers[0]?.now ?? now.getTime() / 1000);
   const host = hostOf(w?.host ?? null, dbNow);
   const online = !!w && w.ago !== null && w.ago < ONLINE_SEC;

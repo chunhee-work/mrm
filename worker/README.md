@@ -193,3 +193,9 @@ Worker 用本机 Chrome 里已登录的 Merimen 标签页（Playwright 连本机
 - 脚本打印的这个案子的行会写进案子时间线（每次最多 20 行）。STOP、文件缺失、旁白没验证过、照片要手动处理，案子就停下等人。不会提交给保险公司。
 - 已知限制：Phase A 上传文件之后用户再加一份文件，Phase A 重跑时会停下等人（Merimen 已有一部分 PDF），不会自己补传。同一组名字已经勾过零件后，再按「完成」只跑最后的自动修正和检查，不会把整份计划再勾一次（人手改过的地方不会被覆盖）。Step 2 没有完全落进 Merimen（勾选、手动行或 PDC 少了）也一样：停下，人手补上，再按「完成」只跑检查，不会自己再套一次计划。
 - 开关打开前已经由 worker 旧步骤做过 Phase A 的案子，这台机器上没有它的照片计划和目录：Phase B 会停下等人（这种案子要从 Phase A 重新跑）。每次 `git pull` 之后都要重跑 `bash worker/mac_host/setup.sh`：脚本跑的是 `~/mrm-bot` 里的副本，不是 repo 里的文件。
+
+### 门铃（`WORKER_DOORBELL=on`，计划 #273）
+- 网站每次写数据库之后，往 R2 的 `doorbell/ring` 放一个新对象；worker 每个轮询（`POLL_SECONDS`）只对它做一次 HEAD。门铃变了、有 job 在跑、最近 180 秒内有动静、还有排队的 job（最多 30 分钟）、或每 `WORKER_IDLE_FULL_SECONDS`（默认 1800）一次保底巡检，才走完整的一轮（问 Neon）；其余是安静轮：不碰 Neon，只写 R2 心跳（`heartbeat/<WORKER_ID>.json`，每 20 秒）。Neon 因此可以自动休眠。
+- 需要 R2 已配置（`R2_*`）。不设 `WORKER_DOORBELL`，行为和以前完全一样。R2 出错一律当作门铃响了（走完整一轮）。
+- Merimen 的「Continue Session」点击在这个模式下由独立线程负责（两种槽数都一样）。
+- 回滚：去掉 `WORKER_DOORBELL`，重启 worker。

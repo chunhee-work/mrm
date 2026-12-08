@@ -95,7 +95,10 @@ def ensure_thread(cfg, repo, *, every: float = 60.0) -> None:
     def loop():
         while True:
             try:
-                check(cfg, repo)
+                from . import doorbell
+
+                if not doorbell.is_quiet():  # plan #273: a quiet pass leaves Neon asleep; the next full pass runs it
+                    check(cfg, repo)
             except Exception:  # noqa: BLE001  (an alert must never stop the worker)
                 pass
             time.sleep(every)

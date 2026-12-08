@@ -202,7 +202,16 @@ class PgRepo:
         rows = self.db.execute(PLATE_AHEAD_SQL, (job_id, case_id))
         return (str(rows[0][0]), bool(rows[0][1])) if rows else None
 
+    def has_queued(self) -> bool:
+        """Any job waiting for a worker (the doorbell gate keeps the full mode while one does, plan #273)."""
+        return bool(self.db.execute("SELECT 1 FROM jobs WHERE state = 'queued' LIMIT 1"))
+
     def heartbeat(self, worker_id: str, model: str, chrome_ok: bool) -> None:
+        from . import doorbell
+
+        doorbell.beat(worker_id, model, chrome_ok)  # R2 copy (plan #273): the website takes the fresher of it and the row below
+        if doorbell.is_quiet():
+            return  # a quiet pass touches no Neon
         self.db.execute(
             """
             INSERT INTO worker_runtimes (id, seen_at, photo_model, chrome_ok)
@@ -217,6 +226,11 @@ class PgRepo:
 
     def host_stats(self, worker_id: str, stats_json: str) -> None:
         """The host's CPU / GPU / memory / slots for the admin Workflow page (host_stats.report). Only this worker's own row."""
+        from . import doorbell
+
+        doorbell.host(stats_json)  # rides in the R2 heartbeat file (the website stamps its time from R2's own clock)
+        if doorbell.is_quiet():
+            return
         # "at" is stamped with the database's clock: the website compares it with the same clock, so a drifting Mac clock cannot make
         # fresh numbers look stale (or stale ones fresh)
         self.db.execute("UPDATE worker_runtimes SET host_stats = %s::jsonb || jsonb_build_object('at', floor(extract(epoch FROM now()))::bigint) WHERE id = %s",

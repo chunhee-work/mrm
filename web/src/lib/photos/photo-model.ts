@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { after } from "next/server";
 import { db } from "@/db";
 import { sendEmail } from "@/lib/email";
+import { photoAgo, r2Beats, r2PhotoAlive, ringDoorbell } from "@/lib/worker-beat";
 import { userFixable } from "@/lib/case-text";
 import { fallbackOf, modelState, photoWorkerOn, type Fallback, type ModelJob, type ModelState } from "./worker";
 
@@ -46,7 +47,9 @@ export async function queuePhotoModel(caseId: string, o: { claudeNames?: boolean
       AND EXISTS (SELECT 1 FROM case_photos WHERE case_id = ${caseId} AND ${need})
       AND NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued')
     RETURNING id`);
-  return rowsOf(r).length > 0;
+  const queued = rowsOf(r).length > 0;
+  if (queued) await ringDoorbell(); // plan #273: the worker looks at Neon only when this rings
+  return queued;
 }
 
 /**
@@ -67,10 +70,11 @@ export async function retryPhotoModel(caseId: string): Promise<boolean> {
   // a job that waits and is not stuck keeps its place, its age and its note (one email per job). A stuck one (15 min with no photo
   // worker alive) is replaced by a fresh one, so Retry really starts again and says so
   // (a running one left behind by a worker that died is cancelled too, or the reclaim would put it back next to the fresh one)
+  const r2Alive = await r2PhotoAlive(); // the worker's heartbeat file in R2 counts like its Neon row (plan #273)
   await db.execute(sql`
     UPDATE jobs SET state = 'cancelled'
     WHERE case_id = ${caseId} AND step = 'photo_model' AND state IN ('queued', 'running')
-      AND created_at < now() - interval '15 minutes' AND NOT EXISTS (
+      AND created_at < now() - interval '15 minutes' AND NOT ${r2Alive}::boolean AND NOT EXISTS (
             SELECT 1 FROM worker_runtimes WHERE coalesce(photo_model, '') <> '' AND seen_at > now() - interval '15 minutes')`);
   const again = await db.execute(sql`SELECT id FROM jobs WHERE case_id = ${caseId} AND step = 'photo_model' AND state = 'queued'`);
   return rowsOf(again).length > 0 || queuePhotoModel(caseId);
@@ -97,10 +101,11 @@ export async function chooseClaude(caseId: string): Promise<void> {
  */
 export async function photosAdded(caseId: string): Promise<boolean> {
   if (!photoWorkerOn()) return false;
+  const r2Alive = await r2PhotoAlive();
   await db.execute(sql`
     UPDATE cases SET photos_claude_at = NULL
     WHERE id = ${caseId} AND photos_claude_at IS NOT NULL
-      AND EXISTS (SELECT 1 FROM worker_runtimes WHERE coalesce(photo_model, '') <> '' AND seen_at > now() - interval '15 minutes')`);
+      AND (${r2Alive}::boolean OR EXISTS (SELECT 1 FROM worker_runtimes WHERE coalesce(photo_model, '') <> '' AND seen_at > now() - interval '15 minutes'))`);
   return queuePhotoModel(caseId);
 }
 
@@ -152,7 +157,10 @@ export async function photoModelStatus(c: CaseLike, o: { quiet?: boolean } = {})
   if (repair && !reading && (await queuePhotoModel(c.id, { claudeNames: named }))) job = { state: "queued", ageMs: 0 };
   // after the Claude choice the model's old job says nothing about who names the photos: Claude does (namingOwner)
   if (claude && job && (job.state === "queued" || job.state === "running")) job = { state: "cancelled", ageMs: job.ageMs };
-  const hb = row.hb == null ? null : Number(row.hb);
+  // the freshest of the Neon row and the worker's heartbeat file in R2 (plan #273)
+  const r2Ago = photoAgo(await r2Beats(), null);
+  const neonHb = row.hb == null ? null : Number(row.hb);
+  const hb = r2Ago === null ? neonHb : neonHb === null ? r2Ago * 1000 : Math.min(neonHb, r2Ago * 1000);
   // a finished run that left photos without a name stays "unavailable" for those photos (Retry, and Claude where allowed), without an
   // email (below); the banner speaks of "these photos"
   // no car model, so queuePhotoModel (and Retry) can queue nothing, on a failed read that the case page offers "Read again" for

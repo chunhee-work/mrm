@@ -1,0 +1,229 @@
+"""Plan #273: the doorbell gate. A quiet pass must never touch Neon; any R2 trouble means a full pass (today's behaviour)."""
+import io
+import json
+import urllib.error
+
+import pytest
+
+from autopilot_worker import alerts, doorbell
+from autopilot_worker.blobstore import R2
+from autopilot_worker.doorbell import Gate
+
+R = R2(account="a" * 32, key_id="k", bucket="bkt", secret="s")
+
+
+class Clock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+class Bell:
+    """A fake R2: opener(req, timeout) answers HEAD of the bell with its ETag and records PUTs."""
+
+    def __init__(self):
+        self.etag = None  # None = 404
+        self.fail = False
+        self.puts = []
+
+    def __call__(self, req, timeout=0):
+        if self.fail:
+            raise OSError("down")
+        if req.get_method() == "PUT":
+            self.puts.append((req.full_url.split("?")[0].rsplit(".com/", 1)[-1], req.data))
+            return _Resp(200, {})
+        if self.etag is None:
+            raise urllib.error.HTTPError(req.full_url, 404, "nf", {}, io.BytesIO())
+        return _Resp(200, {"ETag": self.etag})
+
+
+class _Resp:
+    def __init__(self, status, headers):
+        self.status, self.headers = status, headers
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def gate(bell, clock, queued=lambda: False, **kw):
+    return Gate(R, has_queued=queued, clock=clock, opener=bell, **kw)
+
+
+def test_start_is_full_then_quiet_after_grace():
+    c, b = Clock(), Bell()
+    g = gate(b, c)
+    assert g.mode() == "full"  # the start itself is activity
+    c.t += 100
+    assert g.mode() == "full"  # still inside the 180 s grace
+    c.t += 100
+    assert g.mode() == "quiet"
+    assert g.quiet is True
+
+
+def test_a_ring_makes_the_next_poll_full_and_only_a_change_counts():
+    c, b = Clock(), Bell()
+    g = gate(b, c)
+    g.mode()
+    c.t += 500
+    assert g.mode() == "quiet"
+    b.etag = '"one"'
+    c.t += 2
+    assert g.mode() == "full"  # changed (404 -> one): rung
+    c.t += 200
+    assert g.mode() == "quiet"
+    b.etag = '"one"'  # same bell, nobody rang
+    c.t += 2
+    assert g.mode() == "quiet"
+    b.etag = '"two"'
+    c.t += 2
+    assert g.mode() == "full"
+    assert g.rings == 2
+
+
+def test_a_bell_rung_before_the_start_is_not_a_ring_but_the_start_is_full_anyway():
+    c, b = Clock(), Bell()
+    b.etag = '"old"'
+    g = gate(b, c)
+    assert g.mode() == "full"
+    c.t += 500
+    assert g.mode() == "quiet"  # the old ring is not counted again
+
+
+def test_r2_error_fails_open_to_full():
+    c, b = Clock(), Bell()
+    g = gate(b, c)
+    g.mode()
+    c.t += 500
+    assert g.mode() == "quiet"
+    b.fail = True
+    c.t += 2
+    assert g.mode() == "full"
+
+
+def test_a_running_job_keeps_it_full_and_the_grace_runs_from_its_end():
+    c, b = Clock(), Bell()
+    g = gate(b, c)
+    for _ in range(10):
+        c.t += 300
+        assert g.mode(busy=True) == "full"
+    c.t += 100
+    assert g.mode() == "full"
+    c.t += 100
+    assert g.mode() == "quiet"
+
+
+def test_queued_job_extends_but_is_capped():
+    c, b = Clock(), Bell()
+    waiting = {"on": True}
+    asked = []
+
+    def queued():
+        asked.append(c.t)
+        return waiting["on"]
+
+    g = gate(b, c, queued=queued)
+    g.mode()
+    c.t += 200  # grace over: one look, a job waits
+    assert g.mode() == "full"
+    assert len(asked) == 1
+    c.t += 60
+    assert g.mode() == "full"  # inside the extension: no second look
+    assert len(asked) == 1
+    start = g.activity
+    while c.t - start < 1800 + 300:  # the job waits for ever: full only until 30 min after the last activity (+ one extension)
+        c.t += 30
+        g.mode()
+    assert g.mode() == "quiet"
+    n = len(asked)
+    c.t += 600
+    g.mode()
+    assert len(asked) == n  # no more looks past the cap
+
+
+def test_idle_sweep_is_full_once_per_period_and_marked():
+    c, b = Clock(), Bell()
+    g = gate(b, c, idle_full=1800)
+    g.mode()
+    c.t += 600
+    assert g.mode() == "quiet" and not g.swept
+    c.t += 1300
+    assert g.mode() == "full" and g.swept
+    c.t += 2
+    assert g.mode() == "quiet"
+
+
+def test_quiet_pass_makes_no_neon_call_but_writes_the_heartbeat_file(monkeypatch):
+    from autopilot_worker.store import PgRepo
+
+    c, b = Clock(), Bell()
+    g = gate(b, c)
+    monkeypatch.setattr(doorbell, "GATE", g)
+    monkeypatch.setattr(doorbell, "_beat", {"t": -1e9, "host": None, "miss": -1e9})
+    g.mode()
+    c.t += 500
+    assert g.mode() == "quiet"
+
+    class NoDb:
+        def execute(self, *a, **k):
+            raise AssertionError("Neon touched in a quiet pass")
+
+    repo = PgRepo.__new__(PgRepo)
+    repo.db = NoDb()
+    repo.heartbeat("w1", "m", chrome_ok=True)
+    repo.host_stats("w1", json.dumps({"cpu": 0.1}))
+    assert b.puts and b.puts[0][0] == "heartbeat/w1.json"
+    repo.heartbeat("w1", "m", chrome_ok=True)  # the host numbers reset the throttle: written again at once
+    body = json.loads(b.puts[-1][1])
+    assert body["id"] == "w1" and body["chrome_ok"] is True and body["host_stats"] == {"cpu": 0.1}
+
+
+def test_full_pass_still_writes_the_row(monkeypatch):
+    from autopilot_worker.store import PgRepo
+
+    c, b = Clock(), Bell()
+    g = gate(b, c)
+    monkeypatch.setattr(doorbell, "GATE", g)
+    monkeypatch.setattr(doorbell, "_beat", {"t": -1e9, "host": None, "miss": -1e9})
+    g.mode()
+    seen = []
+
+    class Db:
+        def execute(self, sql, params=()):
+            seen.append(sql)
+            return []
+
+    repo = PgRepo.__new__(PgRepo)
+    repo.db = Db()
+    repo.heartbeat("w1", "m", chrome_ok=True)
+    assert any("worker_runtimes" in s for s in seen)
+
+
+def test_off_by_default(monkeypatch):
+    monkeypatch.delenv("WORKER_DOORBELL", raising=False)
+
+    class Cfg:
+        r2 = R
+
+    assert doorbell.start(Cfg, object()) is None
+    assert doorbell.is_quiet() is False
+    monkeypatch.setenv("WORKER_DOORBELL", "on")
+
+    class NoR2:
+        r2 = None
+
+    assert doorbell.start(NoR2, object()) is None
+
+
+def test_alerts_thread_waits_while_quiet(monkeypatch):
+    called = []
+    monkeypatch.setattr(alerts, "check", lambda cfg, repo: called.append(1))
+    c, b = Clock(), Bell()
+    g = gate(b, c)
+    monkeypatch.setattr(doorbell, "GATE", g)
+    g.quiet = True
+    assert doorbell.is_quiet() is True
