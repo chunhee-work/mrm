@@ -35,11 +35,11 @@ beforeEach(async () => {
 const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; });
 
-const mk = (provider: "lemonsqueezy" | "toyyibpay" | "mock", o = org, currency: "MYR" | "USD" = provider === "toyyibpay" ? "MYR" : "USD") =>
+const mk = (provider: "lemonsqueezy" | "toyyibpay" | "mock", o = org, currency: "MYR" | "USD" = provider === "mock" ? "USD" : "MYR") =>
   createPendingOrder({ orgId: o, userId: null as unknown as string, provider, pack, currency });
 const sign = (body: string, secret = SECRET) => createHmac("sha256", secret).update(body).digest("hex");
 const lsBody = (name: string, orderId: string, over: Record<string, unknown> = {}, id = "9001") =>
-  JSON.stringify({ meta: { event_name: name, custom_data: { order_id: orderId } }, data: { id, attributes: { status: name === "order_refunded" ? "refunded" : "paid", subtotal: pack.price.USD, currency: "USD", test_mode: true, ...over } } });
+  JSON.stringify({ meta: { event_name: name, custom_data: { order_id: orderId } }, data: { id, attributes: { status: name === "order_refunded" ? "refunded" : "paid", subtotal: pack.price.MYR, currency: "MYR", test_mode: true, ...over } } });
 const hook = (b: string, sig = sign(b)) => handleLemonSqueezyWebhook(b, sig);
 
 test("money parsing is exact", () => {
@@ -79,7 +79,7 @@ test("LS: bad signature is 401 and credits nothing", async () => {
 test("LS: wrong amount, wrong currency, wrong provider credit nothing", async () => {
   const a = await mk("lemonsqueezy");
   assert.equal((await hook(lsBody("order_created", a.id, { subtotal: 1 }))).note, "not credited");
-  assert.equal((await hook(lsBody("order_created", a.id, { currency: "MYR" }, "9002"))).note, "not credited");
+  assert.equal((await hook(lsBody("order_created", a.id, { currency: "USD" }, "9002"))).note, "not credited");
   const t = await mk("toyyibpay");
   assert.equal((await hook(lsBody("order_created", t.id, {}, "9003"))).note, "unknown order");
   assert.equal(await creditBalance(org), 0);
@@ -118,11 +118,11 @@ test("LS: a discounted payment credits only for the owner's own free code (owner
   try {
     const uid = randomUUID(), oid = randomUUID();
     await db.insert(schema.user).values([{ id: uid, email: "owner@example.test", name: "o", emailVerified: true }, { id: oid, email: "other@example.test", name: "x", emailVerified: true }]);
-    const theirs = await createPendingOrder({ orgId: org, userId: oid, provider: "lemonsqueezy", pack, currency: "USD" });
-    assert.equal((await hook(lsBody("order_created", theirs.id, { discount_total: pack.price.USD, user_email: "owner@example.test" }))).note, "not credited");
+    const theirs = await createPendingOrder({ orgId: org, userId: oid, provider: "lemonsqueezy", pack, currency: "MYR" });
+    assert.equal((await hook(lsBody("order_created", theirs.id, { discount_total: pack.price.MYR, user_email: "owner@example.test" }))).note, "not credited");
     assert.equal(await creditBalance(org), 0);
-    const mine = await createPendingOrder({ orgId: org, userId: uid, provider: "lemonsqueezy", pack, currency: "USD" });
-    assert.equal((await hook(lsBody("order_created", mine.id, { discount_total: pack.price.USD }, "9002"))).note, "credited");
+    const mine = await createPendingOrder({ orgId: org, userId: uid, provider: "lemonsqueezy", pack, currency: "MYR" });
+    assert.equal((await hook(lsBody("order_created", mine.id, { discount_total: pack.price.MYR }, "9002"))).note, "credited");
   } finally {
     delete process.env.LEMONSQUEEZY_OWNER_CODE; delete process.env.OWNER_FREE_EMAILS;
     await db.execute(sql`DELETE FROM "user" WHERE email IN ('owner@example.test', 'other@example.test')`);
@@ -133,14 +133,14 @@ test("a test-mode payment never credits on the live site", async () => {
   const o = await mk("lemonsqueezy");
   process.env.PAYMENTS_MODE = "live";
   try {
-    assert.equal(await creditOrder({ orderId: o.id, provider: "lemonsqueezy", providerRef: "T", amountMinor: pack.price.USD, currency: "USD", testMode: true }), "test_in_live");
-    assert.equal(await creditOrder({ orderId: o.id, provider: "lemonsqueezy", providerRef: "T", amountMinor: pack.price.USD, currency: "USD", testMode: true }), "test_in_live");
+    assert.equal(await creditOrder({ orderId: o.id, provider: "lemonsqueezy", providerRef: "T", amountMinor: pack.price.MYR, currency: "MYR", testMode: true }), "test_in_live");
+    assert.equal(await creditOrder({ orderId: o.id, provider: "lemonsqueezy", providerRef: "T", amountMinor: pack.price.MYR, currency: "MYR", testMode: true }), "test_in_live");
     const noted = await db.execute(sql`SELECT count(*)::int AS n FROM audit_log WHERE action = 'payment_test_in_live' AND detail LIKE ${o.id + " %"}`);
     const r = noted as unknown as { rows?: { n: number }[] } & { n: number }[];
     assert.equal((r.rows ?? r)[0].n, 1); // asked twice, written down once
-    assert.equal(await creditOrder({ orderId: o.id, provider: "lemonsqueezy", providerRef: "L", amountMinor: pack.price.USD, currency: "USD", testMode: false }), "credited");
+    assert.equal(await creditOrder({ orderId: o.id, provider: "lemonsqueezy", providerRef: "L", amountMinor: pack.price.MYR, currency: "MYR", testMode: false }), "credited");
     // a test-mode replay for the now credited order is not written down as "paid, not credited"
-    assert.equal(await creditOrder({ orderId: o.id, provider: "lemonsqueezy", providerRef: "T2", amountMinor: pack.price.USD, currency: "USD", testMode: true }), "test_in_live");
+    assert.equal(await creditOrder({ orderId: o.id, provider: "lemonsqueezy", providerRef: "T2", amountMinor: pack.price.MYR, currency: "MYR", testMode: true }), "test_in_live");
     const again = await db.execute(sql`SELECT count(*)::int AS n FROM audit_log WHERE action = 'payment_test_in_live' AND detail LIKE ${o.id + " %"}`);
     const r2 = again as unknown as { rows?: { n: number }[] } & { n: number }[];
     assert.equal((r2.rows ?? r2)[0].n, 1);
@@ -149,8 +149,8 @@ test("a test-mode payment never credits on the live site", async () => {
 
 test("same provider payment cannot credit two orders", async () => {
   const a = await mk("lemonsqueezy"); const b = await mk("lemonsqueezy");
-  assert.equal(await creditOrder({ orderId: a.id, provider: "lemonsqueezy", providerRef: "X", amountMinor: pack.price.USD, currency: "USD", testMode: true }), "credited");
-  assert.equal(await creditOrder({ orderId: b.id, provider: "lemonsqueezy", providerRef: "X", amountMinor: pack.price.USD, currency: "USD", testMode: true }), "duplicate_ref");
+  assert.equal(await creditOrder({ orderId: a.id, provider: "lemonsqueezy", providerRef: "X", amountMinor: pack.price.MYR, currency: "MYR", testMode: true }), "credited");
+  assert.equal(await creditOrder({ orderId: b.id, provider: "lemonsqueezy", providerRef: "X", amountMinor: pack.price.MYR, currency: "MYR", testMode: true }), "duplicate_ref");
   assert.equal(await creditBalance(org), pack.credits);
 });
 
@@ -183,7 +183,7 @@ async function tOrder() {
   await db.execute(sql`UPDATE payment_orders SET checkout_ref = 'bill1' WHERE id = ${o.id}`);
   return o;
 }
-const row = (id: string, over: Record<string, unknown> = {}) => ({ billExternalReferenceNo: id, billpaymentStatus: "1", billpaymentAmount: "20.00", billpaymentInvoiceNo: "TP1", ...over });
+const row = (id: string, over: Record<string, unknown> = {}) => ({ billExternalReferenceNo: id, billpaymentStatus: "1", billpaymentAmount: (pack.price.MYR / 100).toFixed(2), billpaymentInvoiceNo: "TP1", ...over });
 
 test("toyyibPay: one success row credits; replay credits once", async () => {
   const o = await tOrder();
