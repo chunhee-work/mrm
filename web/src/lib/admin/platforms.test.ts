@@ -27,15 +27,15 @@ test("month projection is linear and waits for the first hour", () => {
   assert.equal(projectMonth(10, s, e, new Date("2026-12-01T00:30:00Z")), null);
   assert.equal(Math.round(projectMonth(31, s, e, new Date("2026-12-11T00:00:00Z"))!), 96);
 });
-test("status: OK under 70, Watch from 70, Act now from 90 (used or projected)", () => {
+test("status: OK under 70, Watch from 70, Act now from 90 (used now only; the pace is not a colour)", () => {
   assert.equal(statusOf([{ label: "x", used: 69, limit: 100, unit: "count", source: "live" }]), "ok");
   assert.equal(statusOf([{ label: "x", used: 70, limit: 100, unit: "count", source: "live" }]), "watch");
-  assert.equal(statusOf([{ label: "x", used: 10, limit: 100, unit: "count", source: "live", projected: 95 }]), "act");
+  assert.equal(statusOf([{ label: "x", used: 10, limit: 100, unit: "count", source: "live", projected: 95 }]), "ok");
   assert.equal(statusOf([{ label: "x", used: 99, limit: null, unit: "count", source: "live" }]), "ok");
 });
-test("Neon on pace to run out says the day and Act now", () => {
+test("Neon on pace to run out still says the day in the (i), but its glow follows the bar", () => {
   const n = get(base({ neon: { dbBytes: 1, cuHours: 42.7, periodStart: "2026-12-01T00:00:00Z", periodEnd: "2027-01-01T00:00:00Z" } }), "neon");
-  assert.equal(n.status, "act");
+  assert.equal(n.status, "ok");
   assert.match(n.warn ?? "", /around 18 Dec/);
   const calm = get(base(), "neon");
   assert.equal(calm.warn, undefined);
@@ -131,4 +131,10 @@ test("our database down: counts are unknown, not zero, and the Mac mini is not c
 test("Neon warning says when it rests on our estimate", () => {
   const p = get(base({ neon: { dbBytes: 1, cuHours: 40, periodStart: "2026-12-01T00:00:00Z", periodEnd: "2027-01-01T00:00:00Z", estimated: true } }), "neon");
   assert.match(p.warn ?? "", /^By our estimate/);
+});
+test("Anthropic glow follows its bar (used now), not the month-end pace", () => {
+  const r = base({ now: new Date("2026-12-08T09:00:00Z"), anthropic: { monthUsd: 60.76, source: "live", credit: null } });
+  assert.equal(get(r, "anthropic").status, "ok");
+  assert.equal(get(base({ anthropic: { monthUsd: 150, source: "live", credit: null } }), "anthropic").status, "watch");
+  assert.equal(get(base({ anthropic: { monthUsd: 190, source: "live", credit: null } }), "anthropic").status, "act");
 });

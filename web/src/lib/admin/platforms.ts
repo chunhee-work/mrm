@@ -127,7 +127,7 @@ export function statusOf(meters: Meter[]): Status {
   let worst = 0;
   for (const m of meters) {
     if (m.limit === null || m.limit <= 0) continue;
-    const p = Math.max(pctOf(m) ?? 0, m.projected != null ? (m.projected / m.limit) * 100 : 0);
+    const p = pctOf(m) ?? 0; // glow follows the bar: used now only (owner 2026-12-08); the pace stays in the (i)
     worst = Math.max(worst, p);
   }
   return worst >= 90 ? "act" : worst >= 70 ? "watch" : "ok";
