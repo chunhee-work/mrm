@@ -64,8 +64,8 @@ export function StatusBars({ rows }: { rows: { status: string; n: number }[] }) 
 
 // ---- frame ----
 const NAV = [
-  ["", "Overview", IconOverview], ["flow", "Workflow", IconFlow], ["todo", "To-do", IconTodo], ["users", "Users", IconUsers], ["cost", "Cost", IconCost],
-  ["cases", "Cases", IconCases], ["errors", "Errors", IconErrors], ["platforms", "Platforms", IconPlatforms], ["health", "Health", IconHealth],
+  ["", "Overview", IconOverview], ["flow", "Workflow", IconFlow], ["platforms", "Platforms", IconPlatforms], ["todo", "To-do", IconTodo], ["users", "Users", IconUsers], ["cost", "Cost", IconCost],
+  ["cases", "Cases", IconCases], ["errors", "Errors", IconErrors], ["health", "Health", IconHealth],
 ] as const;
 
 function TestToggle({ scope }: { scope: Scope }) {

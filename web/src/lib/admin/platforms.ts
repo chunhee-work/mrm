@@ -75,6 +75,8 @@ export type Readings = {
 
 const GB = 1024 ** 3;
 const DB_DOWN = "Could not read our database";
+/** Anthropic gives us US$200 of API credit every month (owner 2026-12-08); we pay only above it. */
+export const ANTHROPIC_FREE_USD = 200;
 
 /** Share of the plan used, 0-100+, or null when either side is unknown or there is no limit. */
 export function pctOf(m: Pick<Meter, "used" | "limit">): number | null {
@@ -161,24 +163,21 @@ export function platforms(r: Readings): Platform[] {
 
   const list: Platform[] = [
     {
-      id: "vercel", name: "Vercel", job: "site", plan: "Hobby (free)",
+      id: "vercel", name: "Vercel", job: "site", plan: "Hobby plan",
       does: "Runs the website: every page, button and upload people use goes through it. It also holds the domain autopilotclaim.com.",
       monthlyUsd: 11.25 / 12, costSource: "estimate", costNote: "Hosting is free. The amount is the domain: about US$11 a year, shown per month. Pro is US$20 a month.",
-      meters: [
-        { label: "Page and API calls this month", used: null, limit: 1_000_000, unit: "count", source: "plan", missing: "Vercel shows this in its dashboard only" },
-        { label: "Server time this month", used: null, limit: 4, unit: "hours", source: "plan", missing: "Vercel shows this in its dashboard only" },
-      ],
+      meters: [],
       warn: "The free plan is for non-commercial use. Move to Pro (US$20 a month) before charging customers.",
       status: "watch", link: "https://vercel.com/docs/plans/hobby",
     },
     {
-      id: "turnstile", name: "Cloudflare Turnstile", job: "site", plan: "Free",
+      id: "turnstile", name: "Cloudflare Turnstile", job: "site", plan: "",
       does: "The small \"are you a person?\" check on sign-up, log-in and forgot-password, so robots cannot make accounts.",
-      monthlyUsd: 0, costSource: "plan", costNote: "Free, no limit.",
+      monthlyUsd: 0, costSource: "plan", costNote: "No limit on checks; up to 20 widgets (we use 1).",
       meters: [], status: "ok", link: "https://developers.cloudflare.com/turnstile/",
     },
     {
-      id: "neon", name: "Neon", job: "data", plan: "Free",
+      id: "neon", name: "Neon", job: "data", plan: "",
       does: "The database: users, cases, case steps, payments and the AI bill are all written here.",
       monthlyUsd: 0, costSource: "plan", costNote: `Free plan. Launch plan is usage-based (about US$19 a month for a site this size).${r.neon.estimated ? " Compute is our estimate: the database never sleeps (the Mac mini checks in every 30 s), so it counts 0.25 compute for every hour." : ""}`,
       meters: neonMeters,
@@ -186,7 +185,7 @@ export function platforms(r: Readings): Platform[] {
       status: statusOf(neonMeters), link: "https://neon.com/docs/introduction/plans",
     },
     {
-      id: "r2", name: "Cloudflare R2", job: "data", plan: "Free (10 GB)",
+      id: "r2", name: "Cloudflare R2", job: "data", plan: "10 GB included",
       does: "Keeps the case files: the PDF bundles and car photos users upload. The Mac mini downloads them from here.",
       monthlyUsd: r.r2.bytes !== null && r.r2.bytes > 10 * GB ? ((r.r2.bytes - 10 * GB) / GB) * 0.015 : 0, costSource: r.r2.bytes === null ? "plan" : "live",
       costNote: "Free up to 10 GB, then US$0.015 per GB a month. Downloads are free.",
@@ -197,22 +196,22 @@ export function platforms(r: Readings): Platform[] {
       status: "ok", link: "https://developers.cloudflare.com/r2/pricing/",
     },
     {
-      id: "anthropic", name: "Anthropic (Claude)", job: "ai", plan: "Pay per use",
+      id: "anthropic", name: "Anthropic (Claude)", job: "ai", plan: "API",
       does: "The AI (Claude) that reads the claim documents on the website, and plans the parts and labour on the Mac mini. The nightly security scan of the code uses it too.",
-      monthlyUsd: r.anthropic.monthUsd, costSource: r.anthropic.source,
-      costNote: r.anthropic.source === "live" ? "This month so far, from Anthropic's own bill (a few hours behind)." : "This month so far, counted by our app.",
-      meters: r.anthropic.credit ? [{ label: "Plan credit this month", used: r.anthropic.credit.used, limit: r.anthropic.credit.total, unit: "usd", source: r.anthropic.source, resetsAt: `${r.anthropic.credit.renews}T00:00:00Z` }] : [],
+      monthlyUsd: r.anthropic.monthUsd === null ? null : Math.max(0, r.anthropic.monthUsd - ANTHROPIC_FREE_USD), costSource: r.anthropic.source,
+      costNote: `${r.anthropic.monthUsd === null ? "Spend this month unknown." : `US$${r.anthropic.monthUsd.toFixed(2)} used this month so far${r.anthropic.source === "live" ? ", from Anthropic's own bill (a few hours behind)" : ", counted by our app"}.`} The first US$${ANTHROPIC_FREE_USD} each month is free credit; we pay only above it.`,
+      meters: [{ label: "Free credit this month", used: r.anthropic.monthUsd, limit: ANTHROPIC_FREE_USD, unit: "usd", source: r.anthropic.source, missing: r.anthropic.missing, projected: proj(r.anthropic.monthUsd), resetsAt: end.toISOString() }],
       status: "ok", link: "https://www.anthropic.com/pricing",
     },
     {
-      id: "jev", name: "TypeSafe (Jev)", job: "ai", plan: "Pay per call",
+      id: "jev", name: "TypeSafe (Jev)", job: "ai", plan: "",
       does: "A second AI that double-checks the AI's reading (for example which insurer the case is for) and warns when they disagree. It only reads text, never photos.",
-      monthlyUsd: r.dbDown ? null : r.jev.monthUsd, costSource: "ours",
-      costNote: r.dbDown ? DB_DOWN : r.jev.monthUsd === null ? `${r.jev.monthCalls} calls this month; no price per call is set.` : `${r.jev.monthCalls} calls this month.`,
+      monthlyUsd: 0, costSource: "plan",
+      costNote: r.dbDown ? `Free for us. ${DB_DOWN}.` : `Free for us. ${r.jev.monthCalls} calls this month.`,
       meters: [], status: "ok", link: "https://typesafe.ai",
     },
     {
-      id: "hf", name: "Hugging Face", job: "ai", plan: "Free",
+      id: "hf", name: "Hugging Face", job: "ai", plan: "",
       does: "A private shelf for our photo-naming model. The Mac mini downloads it from here; the naming itself runs on the Mac mini.",
       monthlyUsd: 0, costSource: "plan", costNote: "Free for a private model of this size.",
       meters: [], status: "ok", link: "https://huggingface.co/pricing",
@@ -220,15 +219,14 @@ export function platforms(r: Readings): Platform[] {
     {
       id: "mac", name: "Mac mini", job: "worker", plan: "Our own machine",
       does: "Our own computer in the office. It logs in to Merimen, creates each case, enters the parts and labour, and checks the result.",
-      monthlyUsd: 100 / MYR_PER_USD, costSource: "estimate", costNote: "About RM100 a month: the machine paid off over time plus power. Our estimate.",
+      monthlyUsd: 0, costSource: "plan", costNote: "Our own machine, already paid for (owner 2026-12-08). Only its electricity, a few ringgit a month, is not counted.",
       meters: [
-        { label: "Cases at once", used: r.dbDown ? null : r.mac.busy, limit: r.mac.slots, unit: "count", source: "live", missing: r.dbDown ? DB_DOWN : r.mac.slots === null ? "Mac mini not reporting" : undefined },
         { label: "Memory", used: r.mac.memUsedGb, limit: r.mac.memTotalGb, unit: "gb", source: "live", missing: r.mac.memUsedGb === null ? "Mac mini not reporting" : undefined },
         macDisk,
       ],
       warn: r.dbDown ? "Could not read the Mac mini's check-in from our database, so its state is unknown." : !r.mac.online ? "The Mac mini is offline: cases wait at the Merimen steps until it is back."
         : (pctOf(macDisk) ?? 0) >= 90 ? `Its disk is ${Math.round(pctOf(macDisk) ?? 0)}% full. When it is full the Mac mini cannot save case files; clear old files or add a drive.` : undefined,
-      status: r.dbDown ? "watch" : r.mac.online ? statusOf([macDisk]) : "act", link: "/admin/flow",
+      status: "ok", link: "/admin/flow", // always green (owner 2026-12-08); the (i) still says why
     },
     {
       id: "lemonsqueezy", name: "Lemon Squeezy", job: "money", plan: r.payments.mode === "live" ? "No monthly fee" : "No monthly fee · test mode",
@@ -243,7 +241,7 @@ export function platforms(r: Readings): Platform[] {
       meters: [], status: "ok", link: "https://toyyibpay.com",
     },
     {
-      id: "resend", name: "Resend", job: "mail", plan: "Free",
+      id: "resend", name: "Resend", job: "mail", plan: "3,000 emails a month",
       does: "Sends the site's emails: sign-up codes, log-in codes and password resets.",
       monthlyUsd: 0, costSource: "plan", costNote: "Free up to 3,000 emails a month and 100 a day. Pro is US$20 a month.",
       meters: [
@@ -253,7 +251,7 @@ export function platforms(r: Readings): Platform[] {
       status: "ok", link: "https://resend.com/pricing",
     },
     {
-      id: "github", name: "GitHub", job: "code", plan: r.github.isPrivate === false ? "Free (public code)" : "Free",
+      id: "github", name: "GitHub", job: "code", plan: r.github.isPrivate === false ? "Public code" : "",
       does: "Keeps the program's code and runs the automatic checks and security scan before a change goes live.",
       monthlyUsd: 0, costSource: "plan",
       costNote: r.github.isPrivate === false ? "Check minutes are free while the code is public. If it goes private: 2,000 free minutes, then about US$0.008 a minute." : "2,000 free check minutes a month, then about US$0.008 a minute.",

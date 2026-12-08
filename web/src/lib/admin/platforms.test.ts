@@ -46,11 +46,23 @@ test("Neon without a key shows the reason, never a zero", () => {
   const c = n.meters.find((m) => m.label.startsWith("Compute"))!;
   assert.equal(c.used, null); assert.match(c.missing!, /NEON_API_KEY/);
 });
-test("Mac mini: offline is Act now; a disk over 90% warns", () => {
-  assert.equal(get(base({ mac: { ...base().mac, online: false } }), "mac").status, "act");
+test("Mac mini: always green (owner); offline or a disk over 90% still explains in the (i)", () => {
+  const off = get(base({ mac: { ...base().mac, online: false } }), "mac");
+  assert.equal(off.status, "ok"); assert.match(off.warn ?? "", /offline/);
   const full = get(base({ mac: { ...base().mac, diskUsedGb: 213, diskTotalGb: 228 } }), "mac");
-  assert.equal(full.status, "act"); assert.match(full.warn ?? "", /93% full/);
+  assert.equal(full.status, "ok"); assert.match(full.warn ?? "", /93% full/);
   assert.equal(get(base(), "mac").warn, undefined);
+});
+test("Anthropic: free up to the US$200 monthly credit, then only the part above it", () => {
+  const under = get(base({ anthropic: { monthUsd: 60.76, source: "live", credit: null } }), "anthropic");
+  assert.equal(under.monthlyUsd, 0); assert.equal(under.plan, "API");
+  assert.equal(under.meters[0].limit, 200); assert.equal(under.meters[0].used, 60.76);
+  assert.equal(+get(base({ anthropic: { monthUsd: 250, source: "live", credit: null } }), "anthropic").monthlyUsd!.toFixed(2), 50);
+});
+test("Jev is free; no plan subtitle says Free", () => {
+  assert.equal(get(base(), "jev").monthlyUsd, 0);
+  for (const p of platforms(base())) assert.doesNotMatch(p.plan, /free/i, p.id);
+  assert.equal(get(base(), "vercel").meters.length, 0);
 });
 test("R2 costs nothing until 10 GB", () => {
   assert.equal(get(base(), "r2").monthlyUsd, 0);
@@ -68,7 +80,7 @@ test("GitHub: no limit while public, 2,000 when private", () => {
 test("totals count unknown costs apart", () => {
   const t = totals(platforms(base()));
   assert.equal(t.unknown, 0); // owner 2026-12-08: xAI and OpenAI rows removed, every row has a number
-  assert.ok(t.usd > 24 && t.usd < 27);
+  assert.ok(t.usd > 0.5 && t.usd < 3); // the Mac mini is our own machine: Free (owner 2026-12-08)
 });
 test("every platform has a sentence and a link", () => {
   for (const p of platforms(base())) { assert.ok(p.does.length > 20, p.id); assert.ok(p.link, p.id); }
@@ -113,7 +125,7 @@ test("our database down: counts are unknown, not zero, and the Mac mini is not c
   assert.equal(resend.meters[0].used, null);
   assert.match(resend.meters[0].missing ?? "", /database/);
   assert.equal(get(r, "lemonsqueezy").monthlyUsd, null);
-  assert.equal(mac.status, "watch");
+  assert.equal(mac.status, "ok");
   assert.doesNotMatch(mac.warn ?? "", /offline/);
 });
 test("Neon warning says when it rests on our estimate", () => {
