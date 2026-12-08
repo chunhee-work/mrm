@@ -183,7 +183,7 @@ async function tOrder() {
   await db.execute(sql`UPDATE payment_orders SET checkout_ref = 'bill1' WHERE id = ${o.id}`);
   return o;
 }
-const row = (id: string, over: Record<string, unknown> = {}) => ({ billExternalReferenceNo: id, billpaymentStatus: "1", billpaymentAmount: "20.00", billpaymentInvoiceNo: "TP1", ...over });
+const row = (id: string, over: Record<string, unknown> = {}) => ({ billExternalReferenceNo: id, billpaymentStatus: "1", billpaymentAmount: (pack.price.MYR / 100).toFixed(2), billpaymentInvoiceNo: "TP1", ...over });
 
 test("toyyibPay: one success row credits; replay credits once", async () => {
   const o = await tOrder();
