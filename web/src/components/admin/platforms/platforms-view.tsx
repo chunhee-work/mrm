@@ -146,22 +146,22 @@ function Summary({ list, children }: { list: Platform[]; children?: ReactNode })
   const t = totals(list);
   const look = list.filter((p) => p.status !== "ok");
   return (
-    <div className="mb-4 grid gap-3 lg:grid-cols-[1.3fr_1fr_1fr]">
-      <div className="rounded-[20px] bg-panel p-4 sm:p-5">
+    <div className="mb-4 grid gap-3 lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)]">
+      <div className="rounded-[20px] bg-panel p-5 sm:p-6">
         <p className="text-[13px] font-medium text-mute">Cost this month</p>
-        <p className="num mt-2 font-display text-[30px] font-semibold leading-none tracking-tight text-fg">{money(t.usd)}<span className="ml-2 text-[15px] font-medium text-mute">{rm(t.usd)}</span></p>
+        <p className="num mt-2 font-display text-[40px] font-semibold leading-none tracking-tight text-fg sm:text-[48px]">{money(t.usd)}<span className="ml-2.5 text-[17px] font-medium text-mute">{rm(t.usd)}</span></p>
         <p className="mt-2.5 text-[13px] text-mute">{t.paid} paid · {t.free} free{t.unknown ? ` · ${t.unknown} without a number` : ""}</p>
         {children}
       </div>
-      <div className="rounded-[20px] bg-panel p-4 sm:p-5">
-        <p className="text-[13px] font-medium text-mute">Needs a look</p>
-        <p className="num mt-2 font-display text-[30px] font-semibold leading-none tracking-tight text-fg">{look.length}</p>
-        <p className="mt-2.5 text-[13px] text-mute">{look.length ? look.map((p) => p.name).join(" · ") : "Every platform is inside its plan"}</p>
-      </div>
-      <div className="rounded-[20px] bg-panel p-4 text-[13px] leading-relaxed text-mute sm:p-5">
-        <p className="mb-1.5 font-medium text-fg">How to read this</p>
-        Each bar is how much of a plan we have used. A thin black mark shows where the month will end at today&apos;s pace; under it, the day the count starts again from zero.
-        <span className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">{(["live", "ours", "plan", "estimate"] as Source[]).map((s) => <SourceTag key={s} s={s} />)}</span>
+      <div className="grid content-start gap-3">
+        <div className="flex items-center gap-3 rounded-[16px] bg-panel px-4 py-3">
+          <span className="num font-display text-[22px] font-semibold leading-none text-fg">{look.length}</span>
+          <span className="min-w-0 text-[12px] leading-snug text-mute"><b className="font-medium text-fg">Needs a look</b><br />{look.length ? look.map((p) => p.name).join(" · ") : "Every platform is inside its plan"}</span>
+        </div>
+        <div className="rounded-[16px] bg-panel px-4 py-3 text-[12px] leading-snug text-mute">
+          <b className="font-medium text-fg">How to read this</b> · bar = how much of the plan is used; black mark = where the month ends at today&apos;s pace.
+          <span className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">{(["live", "ours", "plan", "estimate"] as Source[]).map((s) => <SourceTag key={s} s={s} />)}</span>
+        </div>
       </div>
     </div>
   );
@@ -193,7 +193,7 @@ function Row({ p, now }: { p: Platform; now: Date }) {
     <li>
       <details className="group">
         <summary className={`grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2 px-4 py-3.5 hover:bg-bay sm:px-5 lg:items-center lg:gap-5 ${COLS}`}>
-          <span className="flex min-w-0 items-center gap-3"><Mark p={p} size={34} /><span className="min-w-0"><span className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-fg">{p.name}<StatusTag s={p.status} />{p.warn ? <InfoTip text={p.warn} tone={p.status === "act" ? "act" : "warn"} /> : null}</span><span className="block truncate text-[12px] text-mute">{p.plan}</span></span></span>
+          <span className="flex min-w-0 items-center gap-3"><Mark p={p} size={34} /><span className="min-w-0"><span className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-fg">{p.name}<StatusTag s={p.status} />{p.warn ? <InfoTip text={p.warn} tone={p.status === "act" ? "act" : "warn"} /> : null}</span>{p.plan ? <span className="block truncate text-[12px] text-mute">{p.plan}</span> : null}</span></span>
           <span className="order-3 col-span-2 text-[13px] leading-snug text-mute lg:order-none lg:col-span-1">{p.does}</span>
           <span className="order-4 col-span-2 lg:order-none lg:col-span-1">{main ? <MeterRow m={main} compact now={now} /> : <span className="text-[13px] text-mute" aria-label="No quota to watch">–</span>}</span>
           <span className="order-2 flex items-start gap-1.5 lg:order-none"><Cost p={p} /><IconNext size={14} className="mt-1 text-mute transition-transform group-open:rotate-90" /></span>
@@ -215,7 +215,7 @@ function RowA({ p, now, sv = "1" }: { p: Platform; now: Date; sv?: StatusLook })
   return (
     <li className={`relative grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2 px-4 py-3 sm:px-5 lg:items-center lg:gap-5 ${COLS_A}`}>
       {sv === "2" ? <span role="img" aria-label={STATUS[p.status].word} title={STATUS[p.status].word} className={`absolute inset-y-2 left-0 w-1 rounded-r-full ${EDGE[p.status]}`} /> : null}
-      <span className="flex min-w-0 items-center gap-3">{sv === "1" ? <GlowMark p={p} size={30} /> : <Mark p={p} size={30} />}<span className="min-w-0"><span className="flex flex-wrap items-center gap-1.5 text-[14px] font-semibold text-fg">{p.name}{sv === "3" ? <StatusIcon s={p.status} /> : null}{p.warn ? <InfoTip text={p.warn} tone={p.status === "act" ? "act" : "warn"} /> : null}</span><span className="block truncate text-[12px] text-mute">{p.plan}</span></span></span>
+      <span className="flex min-w-0 items-center gap-3">{sv === "1" ? <GlowMark p={p} size={30} /> : <Mark p={p} size={30} />}<span className="min-w-0"><span className="flex flex-wrap items-center gap-1.5 text-[14px] font-semibold text-fg">{p.name}{sv === "3" ? <StatusIcon s={p.status} /> : null}{p.warn ? <InfoTip text={p.warn} tone={p.status === "act" ? "act" : "warn"} /> : null}</span>{p.plan ? <span className="block truncate text-[12px] text-mute">{p.plan}</span> : null}</span></span>
       <span className="order-3 col-span-2 line-clamp-2 text-[13px] leading-snug text-mute lg:order-none lg:col-span-1">{p.does}</span>
       <span className="order-4 col-span-2 space-y-1.5 lg:order-none lg:col-span-1">{p.meters.length ? p.meters.map((m) => <MiniMeter key={m.label} m={m} now={now} />) : <span className="text-[13px] text-mute" aria-label="No quota to watch">–</span>}</span>
       <span className="order-2 flex items-start justify-end gap-1.5 lg:order-none"><Cost p={p} /><span className="mt-[-2px]"><InfoTip text={p.costNote} tone="info" /></span></span>
@@ -238,7 +238,7 @@ function RowB({ p, now }: { p: Platform; now: Date }) {
           <span className="order-2 flex items-center justify-end gap-1.5 lg:order-none">{isFree(p.monthlyUsd) ? <Free size={16} /> : <span className="num font-display text-[16px] font-semibold text-fg">{money(p.monthlyUsd)}<span className="ml-0.5 text-[11px] font-medium text-mute">/mo</span></span>}{rest.length ? <span className="rounded-full bg-hair px-1.5 text-[11px] font-semibold text-mute">+{rest.length}</span> : null}<IconNext size={13} className="text-mute transition-transform group-open:rotate-90" /></span>
         </summary>
         <div className="grid gap-x-8 gap-y-1.5 border-t border-hairsoft bg-bay px-4 py-2.5 sm:px-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,21rem)] lg:pl-[18.25rem]">
-          <p className="text-[12px] leading-snug text-mute">{p.plan} · {p.costNote} <SourceTag s={p.costSource} /></p>
+          <p className="text-[12px] leading-snug text-mute">{p.plan ? `${p.plan} · ` : ""}{p.costNote} <SourceTag s={p.costSource} /></p>
           {rest.length ? <div className="space-y-1.5">{rest.map((m) => <MiniMeter key={m.label} m={m} now={now} />)}</div> : null}
         </div>
       </details>
@@ -252,7 +252,7 @@ function Tile({ p, now }: { p: Platform; now: Date }) {
     <li className="flex min-w-0 flex-col gap-2.5 rounded-[16px] border border-hairsoft bg-panel p-3.5">
       <div className="flex items-start gap-2.5">
         <Mark p={p} size={30} />
-        <div className="min-w-0 flex-1"><p className="flex flex-wrap items-center gap-1.5 text-[14px] font-semibold text-fg">{p.name}<StatusTag s={p.status} />{p.warn ? <InfoTip text={p.warn} tone={p.status === "act" ? "act" : "warn"} /> : null}</p><p className="truncate text-[12px] text-mute">{p.plan}</p></div>
+        <div className="min-w-0 flex-1"><p className="flex flex-wrap items-center gap-1.5 text-[14px] font-semibold text-fg">{p.name}<StatusTag s={p.status} />{p.warn ? <InfoTip text={p.warn} tone={p.status === "act" ? "act" : "warn"} /> : null}</p>{p.plan ? <p className="truncate text-[12px] text-mute">{p.plan}</p> : null}</div>
         <div className="flex items-start gap-1">{isFree(p.monthlyUsd) ? <Free size={16} /> : <p className="num whitespace-nowrap font-display text-[16px] font-semibold text-fg">{money(p.monthlyUsd)}<span className="ml-0.5 text-[11px] font-medium text-mute">/mo</span></p>}<InfoTip text={`${p.costNote} (${SOURCE[p.costSource].word})`} tone="info" /></div>
       </div>
       <p className="line-clamp-2 text-[12px] leading-snug text-mute">{p.does}</p>

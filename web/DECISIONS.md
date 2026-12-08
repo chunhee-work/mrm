@@ -159,3 +159,5 @@ Cloudflare Turnstile checks **sign-up, log-in and forgot-password** for bots (ow
 - **Vercel usage is not read:** Hobby has no usage API; the page says "Vercel shows this in its dashboard only".
 - **`PLATFORMS_FIXTURE`** (JSON file) replaces readings for local screenshots only; ignored when `NODE_ENV=production` or on Vercel.
 - **Logos** are the owner's set (2026-12-08), 128 px PNGs in `public/admin/platforms/`.
+
+- 2026-12-08 (owner, later): Platforms sits under Workflow in the admin menu. Anthropic shows "API" and a US$200 monthly free credit bar; cost = only the part above US$200. TypeSafe (Jev) is free. No plan subtitle repeats "Free". Vercel has no meters (its call/server-time numbers are only in its own dashboard). Mac mini ring is always green; the (i) still explains offline / disk full. Summary: cost card is the big one; "Needs a look" and "How to read this" are two small cards beside it.
