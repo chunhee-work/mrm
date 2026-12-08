@@ -1,4 +1,4 @@
-import { and, desc, eq, gt } from "drizzle-orm";
+import { and, desc, eq, gt, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireUser } from "@/lib/session";
 import { availableProviders } from "@/lib/payments/registry";
@@ -36,6 +36,10 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
     db.select({ id: schema.creditsLedger.id, delta: schema.creditsLedger.delta, reason: schema.creditsLedger.reason, at: schema.creditsLedger.at, plate: schema.cases.plate })
       .from(schema.creditsLedger).leftJoin(schema.cases, eq(schema.cases.id, schema.creditsLedger.caseId))
       .where(eq(schema.creditsLedger.orgId, orgId)).orderBy(desc(schema.creditsLedger.at), desc(schema.creditsLedger.id)).limit(200)]);
+  // cases used this month (Malaysian calendar), net of cases given back, over every row: the table shows only the latest 200
+  const [{ used }] = await db.select({ used: sql<number>`COALESCE(-SUM(${schema.creditsLedger.delta}), 0)::int` }).from(schema.creditsLedger)
+    .where(and(eq(schema.creditsLedger.orgId, orgId), sql`${schema.creditsLedger.reason} LIKE 'case%'`,
+      sql`${schema.creditsLedger.at} >= (date_trunc('month', now() AT TIME ZONE 'Asia/Kuala_Lumpur') AT TIME ZONE 'Asia/Kuala_Lumpur')`));
   const ledger: LedgerView[] = moves.map((m) => ({ id: m.id, delta: m.delta, kind: m.reason.split(":")[0], plate: m.plate ?? null, at: m.at.toISOString() }));
   const now = Date.now();
   const rows: OrderView[] = orders.map((o) => ({
@@ -58,6 +62,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       packs={packs}
       orders={rows}
       ledger={ledger}
+      usedThisMonth={Math.max(0, Number(used))}
       look={sp.h === "b" || sp.h === "c" ? sp.h : "a"}
       // toyyibPay adds status_id=3 when the user cancelled or the bank refused. Only for the wording: it never credits or fails an order.
       watching={watching ? { id: watching.id, status: displayStatus(watching, now), gaveUp: sp.status_id === "3" } : null}

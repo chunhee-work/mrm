@@ -26,6 +26,7 @@ type Props = {
   packs: PackView[];
   orders: OrderView[];
   ledger: LedgerView[];
+  usedThisMonth: number; // credits, counted on the server over the whole month
   look?: "a" | "b" | "c"; // owner picks one (2026-12-08); the others are removed after
   watching: { id: string; status: OrderView["status"]; gaveUp?: boolean } | null;
 };
@@ -214,7 +215,7 @@ export default function Billing(p: Props) {
     </div>
   );
   const Count = <span className="rounded-full border border-fg px-2.5 py-px text-[13px] font-semibold tabular-nums text-fg">{p.ledger.length}</span>;
-  const thisMonth = p.ledger.filter((r) => r.delta < 0 && r.kind !== "refund" && r.at.slice(0, 7) === new Date().toISOString().slice(0, 7)).reduce((n, r) => n + casesOf(r.delta), 0);
+  const thisMonth = casesOf(p.usedThisMonth);
   const History = look === "b" ? (
     <section aria-labelledby="bill-hist" className="mt-12">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
