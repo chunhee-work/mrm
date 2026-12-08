@@ -38,7 +38,7 @@ async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>, fai
 }
 export const _resetPlatformCache = () => cache.clear();
 
-const withTimeout = (f: typeof fetch, ms = TIMEOUT_MS): typeof fetch => (input, init) => f(input, { ...init, signal: AbortSignal.timeout(ms) });
+const withTimeout = (f: typeof fetch, ms: number = TIMEOUT_MS): typeof fetch => (input, init) => f(input, { ...init, signal: AbortSignal.timeout(ms) });
 
 /** Neon compute hours this billing period, from Neon's own API. Needs NEON_API_KEY and NEON_PROJECT_ID (names only in Vercel). */
 export async function neonCompute(env = process.env, f: typeof fetch = fetch): Promise<Pick<Readings["neon"], "cuHours" | "periodStart" | "periodEnd" | "missing">> {
@@ -84,26 +84,27 @@ export async function githubMinutes(now: Date, env = process.env, f: typeof fetc
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return { minutes: null, runs: null, isPrivate: null, missing: "No repository set" };
   const headers: Record<string, string> = { accept: "application/vnd.github+json", "user-agent": "autopilotclaim-admin" };
   if (env.GITHUB_TOKEN?.trim()) headers.authorization = `Bearer ${env.GITHUB_TOKEN.trim()}`;
-  const get = async (path: string) => { const res = await withTimeout(f)(`https://api.github.com/${path}`, { headers, cache: "no-store" }); if (!res.ok) throw new Error(String(res.status)); return res.json(); };
+  // GitHub's run list is slow (seconds a page), so each request gets 20 s and pages after the first are asked for together.
+  const get = async (path: string) => { const res = await withTimeout(f, 20_000)(`https://api.github.com/${path}`, { headers, cache: "no-store" }); if (!res.ok) throw new Error(`GitHub answered ${res.status}`); return res.json(); };
+  type Runs = { total_count?: number; workflow_runs?: { run_started_at?: string; updated_at?: string; status?: string }[] };
   try {
     return await cached(`github:${monthOf(now).start.toISOString().slice(0, 7)}`, 60 * 60_000, async () => {
-      const meta = (await get(`repos/${repo}`)) as { private?: boolean };
       const from = monthOf(now).start.toISOString().slice(0, 10);
+      const runsPage = (page: number) => get(`repos/${repo}/actions/runs?created=%3E%3D${from}&per_page=100&page=${page}`) as Promise<Runs>;
+      const [meta, first] = await Promise.all([get(`repos/${repo}`) as Promise<{ private?: boolean }>, runsPage(1)]);
+      const pages = Math.min(10, Math.ceil((first.total_count ?? 0) / 100));
+      const rest = pages > 1 ? await Promise.all(Array.from({ length: pages - 1 }, (_, i) => runsPage(i + 2))) : [];
       let ms = 0, runs = 0;
-      for (let page = 1; page <= 10; page++) {
-        const r = (await get(`repos/${repo}/actions/runs?created=%3E%3D${from}&per_page=100&page=${page}`)) as { workflow_runs?: { run_started_at?: string; updated_at?: string; status?: string }[] };
-        const list = r.workflow_runs ?? [];
-        for (const w of list) {
-          const a = Date.parse(w.run_started_at ?? ""), b = Date.parse(w.updated_at ?? "");
-          if (w.status === "completed" && Number.isFinite(a) && Number.isFinite(b) && b >= a) ms += Math.min(b - a, 6 * 3600_000);
-          runs++;
-        }
-        if (list.length < 100) break;
+      for (const r of [first, ...rest]) for (const w of r.workflow_runs ?? []) {
+        const a = Date.parse(w.run_started_at ?? ""), b = Date.parse(w.updated_at ?? "");
+        if (w.status === "completed" && Number.isFinite(a) && Number.isFinite(b) && b >= a) ms += Math.min(b - a, 6 * 3600_000);
+        runs++;
       }
       return { minutes: ms / 60_000, runs, isPrivate: meta.private === true };
     });
-  } catch {
-    return { minutes: null, runs: null, isPrivate: null, missing: "GitHub did not answer (asked again in 15 minutes)" };
+  } catch (err) {
+    const why = err instanceof Error && /^GitHub answered \d+$/.test(err.message) ? err.message : err instanceof Error && err.name === "TimeoutError" ? "GitHub was too slow" : "GitHub did not answer";
+    return { minutes: null, runs: null, isPrivate: null, missing: `${why} (asked again in 15 minutes)` };
   }
 }
 
