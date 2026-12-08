@@ -67,7 +67,7 @@ test("GitHub: no limit while public, 2,000 when private", () => {
 });
 test("totals count unknown costs apart", () => {
   const t = totals(platforms(base()));
-  assert.equal(t.unknown, 2); // xAI and OpenAI are not measured
+  assert.equal(t.unknown, 0); // owner 2026-12-08: xAI and OpenAI rows removed, every row has a number
   assert.ok(t.usd > 24 && t.usd < 27);
 });
 test("every platform has a sentence and a link", () => {
@@ -98,7 +98,7 @@ test("every monthly quota says when it resets", () => {
   const list = platforms(base());
   for (const id of ["neon", "resend", "github"]) assert.ok(get(base(), id).meters.some((m) => m.resetsAt), id);
   assert.match(get(base({ neon: { dbBytes: 1, cuHours: 42.7, periodStart: "2026-12-01T00:00:00Z", periodEnd: "2027-01-01T00:00:00Z" } }), "neon").warn ?? "", /in 10 days.*resets on 1 Jan/);
-  assert.ok(list.length >= 13);
+  assert.ok(list.length >= 12);
 });
 test("no projection in the first 3 days, so early events never cry Act now", async () => {
   const { cycleOf, RESEND_CYCLE_DAY, RESEND_CYCLE_MINUTE } = await import("./platforms");

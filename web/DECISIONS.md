@@ -145,8 +145,9 @@ Cloudflare Turnstile checks **sign-up, log-in and forgot-password** for bots (ow
   says Apply & Submit adds it back).
 
 ## Admin Platforms page (2026-12-08, plan #264)
+- Owner 2026-12-08 15:11 MYT: "remove grok" / "and open ai": the xAI (Grok) and OpenAI review services are not listed.
 - **`/admin/platforms` lists every outside service** (Vercel, Turnstile, Neon, R2, Anthropic, TypeSafe, Hugging Face, Mac mini,
-  Lemon Squeezy, toyyibPay, Resend, GitHub, xAI, OpenAI) with % of plan used, reset day + countdown, and cost a month. Owner
+  Lemon Squeezy, toyyibPay, Resend, GitHub) with % of plan used, reset day + countdown, and cost a month. Owner
   picked layout B grouped by job; warnings sit behind an (i).
 - **Plan limits and prices are typed by hand** in `src/lib/admin/platforms.ts` with `PLAN_FACTS_CHECKED`; the page warns after
   90 days. Every number is tagged Live / Our count / Plan fact / Estimate.

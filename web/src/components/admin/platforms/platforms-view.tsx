@@ -33,7 +33,7 @@ const rm = (n: number) => `≈ RM${Math.round(n * MYR_PER_USD).toLocaleString("e
 // The owner's logo set (2026-12-08), 128 px tiles in public/admin/platforms. Platforms with no logo keep a letter tile; the Mac mini uses the Apple mark, as on the Workflow page.
 const LOGO: Record<string, string> = {
   vercel: "vercel", turnstile: "cloudflare", r2: "cloudflare", neon: "neon", anthropic: "anthropic", jev: "jev", hf: "hf",
-  toyyibpay: "toyyibpay", resend: "resend", github: "github", openai: "openai",
+  toyyibpay: "toyyibpay", resend: "resend", github: "github",
 };
 function Mark({ p, size = 40 }: { p: Platform; size?: number }) {
   const box = { width: size, height: size };

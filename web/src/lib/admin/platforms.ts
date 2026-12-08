@@ -257,18 +257,6 @@ export function platforms(r: Readings): Platform[] {
       meters: [{ label: "Check minutes this month", used: r.github.minutes, limit: r.github.isPrivate === false ? null : 2000, unit: "minutes", source: "live", projected: proj(r.github.minutes), missing: r.github.missing, resetsAt: end.toISOString() }],
       status: "ok", link: "https://docs.github.com/en/billing/managing-billing-for-your-products/managing-billing-for-github-actions/about-billing-for-github-actions",
     },
-    {
-      id: "xai", name: "xAI (Grok)", job: "code", plan: "Pay per use",
-      does: "An outside AI that reviews each new plan before it is built (the \"Grok\" review on GitHub).",
-      monthlyUsd: null, costSource: "plan", costNote: "Billed by xAI per review, a few cents each. Not counted here.",
-      meters: [], status: "ok", link: "https://x.ai/api",
-    },
-    {
-      id: "openai", name: "OpenAI (Dots, Codex)", job: "code", plan: "Pay per use",
-      does: "A second outside reviewer: \"Dots\" reviews plans and Codex reviews code changes on GitHub.",
-      monthlyUsd: null, costSource: "plan", costNote: "Billed by OpenAI. The plan reviews stop at US$20 a month. Not counted here.",
-      meters: [], status: "ok", link: "https://openai.com/api/pricing/",
-    },
   ];
   // a meter rule can only make a platform's own status worse, never hide its warning
   return list.map((p) => ({ ...p, status: p.id === "mac" || p.id === "vercel" ? p.status : worse(p.status, statusOf(p.meters)) }));
