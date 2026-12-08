@@ -71,7 +71,7 @@ export function MeterRow({ m, compact, now }: { m: Meter; compact?: boolean; now
   const reset = m.resetsAt ? countdown(m.resetsAt, now) : null;
   const pct = pctOf(m);
   const proj = m.projected != null && m.limit ? (m.projected / m.limit) * 100 : null;
-  const worst = Math.max(pct ?? 0, proj ?? 0);
+  const worst = pct ?? 0; // colour = how much is used now (owner 2026-12-08); the pace shows as the black mark and red text
   const tone = pct === null ? "bg-hair2" : worst >= 90 ? "bg-[#e5352b]" : worst >= 70 ? "bg-[#f59e0b]" : "bg-[#12a150]";
   const value = m.used === null ? "–" : m.limit === null ? fmtAmount(m.used, m.unit) : `${fmtAmount(m.used, m.unit)} / ${fmtAmount(m.limit, m.unit)}`;
   return (
@@ -101,7 +101,7 @@ export function MiniMeter({ m, now }: { m: Meter; now: Date }) {
   const reset = m.resetsAt ? countdown(m.resetsAt, now) : null;
   const pct = pctOf(m);
   const proj = m.projected != null && m.limit ? (m.projected / m.limit) * 100 : null;
-  const worst = Math.max(pct ?? 0, proj ?? 0);
+  const worst = pct ?? 0; // colour = how much is used now (owner 2026-12-08); the pace shows as the black mark and red text
   const tone = pct === null ? "bg-hair2" : worst >= 90 ? "bg-[#e5352b]" : worst >= 70 ? "bg-[#f59e0b]" : "bg-[#12a150]";
   const value = m.used === null ? "–" : m.limit === null ? fmtAmount(m.used, m.unit) : `${fmtAmount(m.used, m.unit)} / ${fmtAmount(m.limit, m.unit)}`;
   const over = proj !== null && proj >= 100;
