@@ -291,7 +291,7 @@
    The still from the landing scene is turned into its negative (dark room to white paper, light lines to ink), multiplied onto the page
    and faded out all round. The ball is the same still shown as it is and darkened, cut to the ball's outline, so it is as dark as the car.
    components/auth-scene.tsx then draws the same frame live, in 3D, over the still (same negative, same fade).
-   --edge is the form's left edge (.wrap); --w is the picture's width: as tall as the page allows, never past the screen. */
+   --edge is the form's outer (right) edge (.wrap); the form sits on the right, the car on the left (owner 2026-12-08); --w is the picture's width: as tall as the page allows, never past the screen. */
 .auth-scene { display: none; }
 @media (min-width: 1024px) {
   .auth-scene {
@@ -302,7 +302,7 @@
   }
   .auth-scene > * {
     position: absolute; max-width: none; width: var(--w); height: calc(var(--w) * 9 / 16);
-    left: calc(var(--edge) + 500px - var(--w) * 0.2); top: calc(50% - var(--w) * 9 / 32);
+    right: calc(var(--edge) + 500px - var(--w) * 0.2); top: calc(50% - var(--w) * 9 / 32);
   }
   .auth-scene-ink {
     filter: invert(1) hue-rotate(180deg) contrast(0.9); mix-blend-mode: multiply;

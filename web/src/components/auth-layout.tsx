@@ -29,8 +29,8 @@ export default async function AuthLayout({ children }: { children: React.ReactNo
       </header>
 
       <main id="main" className="pointer-events-none relative flex flex-1 flex-col pb-4 pt-9 sm:pb-5 sm:pt-10">
-        <div className="wrap flex flex-1 flex-col lg:grid lg:grid-cols-[440px_minmax(0,1fr)] lg:items-center lg:gap-x-[clamp(40px,5vw,88px)]">
-          <div className="pointer-events-auto relative mx-auto w-full max-w-[440px] sm:my-auto lg:mx-0">
+        <div className="wrap flex flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_440px] lg:items-center lg:gap-x-[clamp(40px,5vw,88px)]">
+          <div className="pointer-events-auto relative mx-auto w-full max-w-[440px] sm:my-auto lg:col-start-2 lg:mx-0">
             <div className="sheet relative rounded-[28px] bg-panel">
               <TurnstileProvider siteKey={turnstileState(process.env).siteKey}><PageSlot>{children}</PageSlot></TurnstileProvider>
             </div>
