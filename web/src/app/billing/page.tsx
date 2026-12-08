@@ -6,12 +6,12 @@ import { creditBalance } from "@/lib/payments/credit";
 import { displayStatus, listOrders } from "@/lib/payments/orders";
 import { PACKS, paymentsMode } from "@/lib/payments/packs";
 import { recheckToyyibPayOrder } from "@/lib/payments/providers/toyyibpay";
-import Billing, { type OrderView } from "@/components/app/billing";
+import Billing, { type LedgerView, type OrderView } from "@/components/app/billing";
 
 export const dynamic = "force-dynamic";
 const lastAsked = new Map<string, number>();
 
-export default async function BillingPage({ searchParams }: { searchParams: Promise<{ order?: string | string[]; status_id?: string | string[] }> }) {
+export default async function BillingPage({ searchParams }: { searchParams: Promise<{ order?: string | string[]; status_id?: string | string[]; h?: string | string[] }> }) {
   const { orgId } = await requireUser();
   const sp = await searchParams;
   const order = typeof sp.order === "string" ? sp.order : undefined; // ?order=a&order=b is not ours: ignored
@@ -31,7 +31,12 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   for (const o of due) lastAsked.set(o.id, Date.now());
   await Promise.all(due.map((o) => recheckToyyibPayOrder(o.id).catch(() => null)));
   const [org] = await db.select().from(schema.organizations).where(eq(schema.organizations.id, orgId)).limit(1);
-  const [balance, providers, orders] = await Promise.all([creditBalance(orgId), availableProviders(), listOrders(orgId, 30)]);
+  const [balance, providers, orders, moves] = await Promise.all([creditBalance(orgId), availableProviders(), listOrders(orgId, 30),
+    // every move of credits for the transactions table, newest first, with the case's plate when it was a case
+    db.select({ id: schema.creditsLedger.id, delta: schema.creditsLedger.delta, reason: schema.creditsLedger.reason, at: schema.creditsLedger.at, plate: schema.cases.plate })
+      .from(schema.creditsLedger).leftJoin(schema.cases, eq(schema.cases.id, schema.creditsLedger.caseId))
+      .where(eq(schema.creditsLedger.orgId, orgId)).orderBy(desc(schema.creditsLedger.at), desc(schema.creditsLedger.id)).limit(200)]);
+  const ledger: LedgerView[] = moves.map((m) => ({ id: m.id, delta: m.delta, kind: m.reason.split(":")[0], plate: m.plate ?? null, at: m.at.toISOString() }));
   const now = Date.now();
   const rows: OrderView[] = orders.map((o) => ({
     id: o.id,
@@ -52,6 +57,8 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       providers={providers}
       packs={packs}
       orders={rows}
+      ledger={ledger}
+      look={sp.h === "b" || sp.h === "c" ? sp.h : "a"}
       // toyyibPay adds status_id=3 when the user cancelled or the bank refused. Only for the wording: it never credits or fails an order.
       watching={watching ? { id: watching.id, status: displayStatus(watching, now), gaveUp: sp.status_id === "3" } : null}
     />

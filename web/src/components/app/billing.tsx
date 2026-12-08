@@ -14,6 +14,8 @@ export type OrderView = {
   status: "pending" | "paid" | "failed" | "refunded" | "expired";
   testMode: boolean;
 };
+// One move of credits: a pack bought (+), a case started (-), a case given back (+), a money refund (-)
+export type LedgerView = { id: number; delta: number; kind: string; plate: string | null; at: string };
 type PackView = { id: string; credits: number; price: Record<"MYR" | "USD", number> };
 type ProviderView = { id: "lemonsqueezy" | "toyyibpay" | "mock"; currency: "MYR" | "USD"; packs: { id: string; available: boolean }[] };
 type Props = {
@@ -23,6 +25,8 @@ type Props = {
   providers: ProviderView[];
   packs: PackView[];
   orders: OrderView[];
+  ledger: LedgerView[];
+  look?: "a" | "b" | "c"; // owner picks one (2026-12-08); the others are removed after
   watching: { id: string; status: OrderView["status"]; gaveUp?: boolean } | null;
 };
 
@@ -43,7 +47,7 @@ export default function Billing(p: Props) {
   const [packId, setPackId] = useState<string>(p.packs[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [allOrders, setAllOrders] = useState(false); // U7: checkouts that were never completed are folded away
+  const [tab, setTab] = useState<"all" | "in" | "out">("all");
 
   // A pending order the customer just came back to: refresh until it settles (max ~2 min).
   // R2-B06: the clock is read after mount, never while rendering, so the server HTML and the first client render are the same
@@ -88,19 +92,6 @@ export default function Billing(p: Props) {
       {p.watching?.status === "paid" && <div role="status" className="mb-5 rounded-[18px] bg-panel px-5 py-3.5 text-[14px] font-semibold text-fg">{t("bill.thanks")}</div>}
       {p.watching?.status === "pending" && <div role="status" className="mb-5 rounded-[18px] bg-panel px-5 py-3.5 text-[14px] text-fg">{t(p.watching.gaveUp ? "bill.notPaid" : "bill.processing")}</div>}
     </>
-  );
-
-  // The customer thinks in cases, not credits: the number of cases is the headline, the credits are the small print
-  const Balance = (
-    <div className="rounded-[28px] bg-panel p-5 sm:p-7">
-      <div className="text-[13px] font-medium text-mute">{t("bill.left")}</div>
-      <div className="mt-1 flex items-baseline gap-2 text-fg" data-testid="bill-cases">
-        <span className="text-[40px] font-semibold leading-none tabular-nums">{wholeCases.toLocaleString(localeOf(lang))}</span>
-        <span className="text-[16px] font-medium">{t(wholeCases === 1 ? "bill.unitOne" : "bill.unitMany")}</span>
-      </div>
-      <div className="mt-2 text-[13px] text-mute">{t("bill.credits", { n: p.balance.toLocaleString(localeOf(lang)) })} · {t("bill.balanceHint")}</div>
-      {p.orgName && <div className="mt-3 truncate text-[13px] text-mute">{t("bill.org", { org: p.orgName })}</div>}
-    </div>
   );
 
   const ProviderPick = !p.providers.length ? (
@@ -170,33 +161,98 @@ export default function Billing(p: Props) {
     </div>
   );
 
-  // Each payment is one row of two lines (date + pack on the left, amount + state on the right), so nothing is cut off
-  // in the narrow side column or on a phone. The box has a fixed height and scrolls inside.
-  const abandoned = p.orders.filter((o) => o.status === "expired").length;
-  const shownOrders = allOrders ? p.orders : p.orders.filter((o) => o.status !== "expired");
-  const History = (
-    <section aria-labelledby="bill-hist">
-      <h2 id="bill-hist" className="mb-2 text-[14px] font-semibold text-mute">{t("bill.history")}</h2>
-      {!shownOrders.length ? <div className="rounded-[28px] bg-panel p-5 text-[14px] text-mute sm:p-7">{t("bill.noHistory")}</div> : (
-        <ul tabIndex={0} aria-labelledby="bill-hist" className="app-scroll max-h-[320px] overflow-y-auto overscroll-contain rounded-[28px] bg-panel focus-visible:outline-offset-[-2px]">
-          {shownOrders.map((o) => (
-            <li key={o.id} className="flex items-center justify-between gap-4 border-b border-hairsoft px-5 py-3 last:border-b-0 sm:px-6">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px] font-medium text-fg">
-                  {t("bill.credits", { n: o.packCredits.toLocaleString(localeOf(lang)) })}
-                  {o.testMode && <span className="rounded-full border border-hair px-2 py-px text-[11px] font-medium text-mute">{t("bill.tag.test")}</span>}
-                </div>
-                <div className="mt-0.5 text-[13px] text-mute">{new Date(o.createdAt).toLocaleDateString(localeOf(lang), { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kuala_Lumpur" })}</div>
-              </div>
-              <div className="shrink-0 text-right">
-                <div className="text-[15px] font-medium tabular-nums text-fg">{money(o.amountMinor, o.currency, lang)}</div>
-                <div className={`mt-0.5 text-[13px] ${o.status === "paid" ? "font-semibold text-go" : "text-mute"}`}>{o.status === "paid" ? "✓ " : ""}{t(`bill.s.${o.status}`)}</div>
-              </div>
-            </li>
-          ))}
-        </ul>
+  // Every move of credits in one small table (owner 2026-12-08, "small and simple" like her transaction list):
+  // + green when cases come in, - red when a case uses one. Counted in cases, the unit the customer thinks in.
+  const look = p.look ?? "a";
+  const loc = localeOf(lang);
+  const shown = p.ledger.filter((r) => tab === "all" || (tab === "in" ? r.delta > 0 : r.delta < 0));
+  const casesOf = (d: number) => Math.round((Math.abs(d) / 1000) * 10) / 10;
+  const signed = (d: number) => `${d > 0 ? "+" : "−"}${t("bill.cases", { n: casesOf(d).toLocaleString(loc) })}`;
+  const what = (r: LedgerView) => r.kind === "purchase" || r.kind === "refund" ? t("bill.what.pack", { n: casesOf(r.delta).toLocaleString(loc) }) : (r.plate ?? "—");
+  const act = (r: LedgerView) => t(["purchase", "case", "case-retry", "case-refund", "refund"].includes(r.kind) ? `bill.a.${r.kind}` : "bill.a.other");
+  const when = (iso: string) => new Date(iso).toLocaleString(loc, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Kuala_Lumpur" });
+  const whenShort = (iso: string) => new Date(iso).toLocaleString(loc, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Kuala_Lumpur" });
+  const tone = (d: number) => (d > 0 ? "text-go" : "text-[#D70015]");
+  const left = <span data-testid="bill-cases">{t("bill.leftShort")} <b className="font-semibold tabular-nums text-fg">{t("bill.cases", { n: wholeCases.toLocaleString(loc) })}</b></span>;
+  const Tabs = (
+    <div role="tablist" className={look === "b" ? "inline-flex rounded-full bg-band p-1" : "flex gap-6 border-b border-hair"}>
+      {(["all", "in", "out"] as const).map((k) => (
+        <button key={k} role="tab" type="button" aria-selected={tab === k} onClick={() => setTab(k)}
+          className={look === "b"
+            ? `rounded-full px-4 py-1.5 text-[14px] font-semibold ${tab === k ? "bg-panel text-fg shadow-sm" : "text-mute"}`
+            : `-mb-px border-b-2 pb-2.5 text-[15px] font-semibold ${tab === k ? "border-fg text-fg" : "border-transparent text-mute hover:text-fg"}`}>
+          {t(`bill.tab.${k}`)}
+        </button>
+      ))}
+    </div>
+  );
+  const Empty = <p className="px-1 py-6 text-[14px] text-mute">{t("bill.noLedger")}</p>;
+  const Table = (
+    <div tabIndex={0} className="app-scroll max-h-[420px] overflow-y-auto overscroll-contain focus-visible:outline-offset-[-2px]">
+      {!shown.length ? Empty : (
+        <table className="w-full table-fixed text-left text-[14px]">
+          <thead className="sticky top-0 bg-panel">
+            <tr className="border-b-2 border-fg text-[12px] font-semibold uppercase tracking-wide text-mute">
+              <th className="w-[34%] py-2.5 pr-3 sm:w-[24%]">{t("bill.col.cases")}</th>
+              <th className="py-2.5 pr-3">{t("bill.col.what")}</th>
+              <th className="hidden py-2.5 pr-3 sm:table-cell">{t("bill.col.action")}</th>
+              <th className="w-[30%] py-2.5 text-right sm:w-[26%] sm:text-left">{t("bill.col.date")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((r) => (
+              <tr key={r.id} className="border-b border-dashed border-hair last:border-b-0">
+                <td className={`py-3 pr-3 font-semibold tabular-nums ${tone(r.delta)}`}>{signed(r.delta)}</td>
+                <td className="truncate py-3 pr-3 font-medium text-fg">{what(r)}</td>
+                <td className="hidden py-3 pr-3 text-fg sm:table-cell">{act(r)}</td>
+                <td className="py-3 text-right text-[13px] text-mute tabular-nums sm:text-left"><span className="sm:hidden">{whenShort(r.at)}</span><span className="hidden sm:inline">{when(r.at)}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
-      {abandoned > 0 && <button type="button" className="btn-quiet mt-2" onClick={() => setAllOrders((v) => !v)}>{allOrders ? t("case.showLess") : t("bill.unfinished", { n: String(abandoned) })}</button>}
+    </div>
+  );
+  const Count = <span className="rounded-full border border-fg px-2.5 py-px text-[13px] font-semibold tabular-nums text-fg">{p.ledger.length}</span>;
+  const thisMonth = p.ledger.filter((r) => r.delta < 0 && r.kind !== "refund" && r.at.slice(0, 7) === new Date().toISOString().slice(0, 7)).reduce((n, r) => n + casesOf(r.delta), 0);
+  const History = look === "b" ? (
+    <section aria-labelledby="bill-hist" className="mt-12">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <h2 id="bill-hist" className="text-[18px] font-semibold text-fg">{t("bill.ledger")}</h2>
+        {Tabs}
+      </div>
+      <p className="mb-3 text-[14px] text-mute">{left}</p>
+      <ul tabIndex={0} className="app-scroll max-h-[420px] overflow-y-auto overscroll-contain rounded-[28px] bg-panel">
+        {!shown.length ? <li className="px-6">{Empty}</li> : shown.map((r) => (
+          <li key={r.id} className="flex items-center justify-between gap-4 border-b border-hairsoft px-5 py-3 last:border-b-0 sm:px-6">
+            <div className="min-w-0">
+              <div className="truncate text-[15px] font-medium text-fg">{what(r)}</div>
+              <div className="text-[13px] text-mute">{act(r)} · {when(r.at)}</div>
+            </div>
+            <div className={`shrink-0 text-[15px] font-semibold tabular-nums ${tone(r.delta)}`}>{signed(r.delta)}</div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  ) : look === "c" ? (
+    <section aria-labelledby="bill-hist" className="mt-12">
+      <div className="grid grid-cols-2 gap-3 sm:max-w-[520px]">
+        <div className="rounded-[20px] bg-panel px-5 py-4"><div className="text-[13px] text-mute">{t("bill.leftShort")}</div><div className="mt-1 text-[24px] font-semibold tabular-nums text-fg" data-testid="bill-cases">{t("bill.cases", { n: wholeCases.toLocaleString(loc) })}</div></div>
+        <div className="rounded-[20px] bg-panel px-5 py-4"><div className="text-[13px] text-mute">{t("bill.usedMonth")}</div><div className="mt-1 text-[24px] font-semibold tabular-nums text-fg">{t("bill.cases", { n: thisMonth.toLocaleString(loc) })}</div></div>
+      </div>
+      <h2 id="bill-hist" className="mb-2 mt-8 text-[14px] font-semibold text-mute">{t("bill.ledger")}</h2>
+      <div className="rounded-[28px] bg-panel px-5 py-2 sm:px-7">{Table}</div>
+    </section>
+  ) : (
+    <section aria-labelledby="bill-hist" className="mt-12">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <h2 id="bill-hist" className="flex items-center gap-2.5 text-[13px] font-semibold uppercase tracking-[0.08em] text-mute">{t("bill.ledger")} {Count}</h2>
+        <p className="text-[14px] text-mute">{left}</p>
+      </div>
+      <div className="rounded-[28px] border-2 border-fg bg-panel px-5 pt-5 pb-2 sm:px-8 sm:pt-6">
+        {Tabs}
+        {Table}
+      </div>
     </section>
   );
 
@@ -214,7 +270,7 @@ export default function Billing(p: Props) {
       <h1 className="display-2 mb-6 font-display text-[30px] font-semibold tracking-tight text-fg lg:text-[40px]">{t("bill.title")}</h1>
       {Banner}
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">{ProviderPick}{PackPick}{p.providers.length > 0 && Go}</div>
-      <div className="mt-12 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2 lg:items-start">{Balance}{History}</div>
+      {History}
     </div>
   );
 }
