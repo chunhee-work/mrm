@@ -143,3 +143,19 @@ Cloudflare Turnstile checks **sign-up, log-in and forgot-password** for bots (ow
   run carries over only the apply-stage notes; the Thatcham labour untick is behind `UNTICK_THATCHAM` (default on, owner
   2026-12-06 "all automated"), its Save not confirmed is a Select Parts STOP on both paths (PR 251; rev 20), and the gate run turns it off if it never sticks (playbook 07
   says Apply & Submit adds it back).
+
+## Admin Platforms page (2026-12-08, plan #264)
+- Owner 2026-12-08 15:13 MYT: "quite massive" → compact layout: every quota on one line inside its row, no opening (`?d=a`, default); `?d=b` slim rows and `?d=c` tiles kept until the owner picks.
+- Owner 2026-12-08 15:11 MYT: "remove grok" / "and open ai": the xAI (Grok) and OpenAI review services are not listed.
+- **`/admin/platforms` lists every outside service** (Vercel, Turnstile, Neon, R2, Anthropic, TypeSafe, Hugging Face, Mac mini,
+  Lemon Squeezy, toyyibPay, Resend, GitHub) with % of plan used, reset day + countdown, and cost a month. Owner
+  picked layout B grouped by job; warnings sit behind an (i).
+- **Plan limits and prices are typed by hand** in `src/lib/admin/platforms.ts` with `PLAN_FACTS_CHECKED`; the page warns after
+  90 days. Every number is tagged Live / Our count / Plan fact / Estimate.
+- **Reads, all optional and read-only:** our own database (one query), R2 list with the existing R2 keys (10 min cache), GitHub
+  public Actions API (1 h cache, `GITHUB_TOKEN` optional), Neon project API with `NEON_API_KEY` + `NEON_PROJECT_ID` (5 min
+  cache; without them compute is estimated as 0.25 CU × hours, since the database never sleeps). Per-instance cache only, no
+  table; a failure is cached 15 min so a refusing platform is not asked on every 60 s refresh.
+- **Vercel usage is not read:** Hobby has no usage API; the page says "Vercel shows this in its dashboard only".
+- **`PLATFORMS_FIXTURE`** (JSON file) replaces readings for local screenshots only; ignored when `NODE_ENV=production` or on Vercel.
+- **Logos** are the owner's set (2026-12-08), 128 px PNGs in `public/admin/platforms/`.
