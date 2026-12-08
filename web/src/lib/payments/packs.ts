@@ -1,6 +1,7 @@
 // Credit packs. 1000 credits = 1 case (owner, 2026-11-15).
 //
-// Prices approved by the owner for go-live (2026-11-27). While `approved` is false a pack is only sold in test mode.
+// Prices approved by the owner for go-live (2026-11-27); option B picked 2026-12-08: 1 = RM25, 10 = RM200 (RM20 each), 50 = RM750 (RM15 each).
+// USD = MYR / 4.16 rounded. Lemon Squeezy variant prices must match the USD price, or the pack is greyed out for that provider. While `approved` is false a pack is only sold in test mode.
 // Changing a price or title: bump `version`.
 export type Currency = "MYR" | "USD";
 
@@ -15,9 +16,9 @@ export type Pack = {
 };
 
 export const PACKS: readonly Pack[] = [
-  { id: "pack_1", title: "1 case", version: 1, credits: 1000, price: { MYR: 2000, USD: 500 }, approved: true },
-  { id: "pack_5", title: "5 cases", version: 1, credits: 5000, price: { MYR: 8000, USD: 2000 }, approved: true },
-  { id: "pack_10", title: "10 cases", version: 1, credits: 10000, price: { MYR: 14000, USD: 3500 }, approved: true },
+  { id: "pack_1", title: "1 case", version: 2, credits: 1000, price: { MYR: 2500, USD: 600 }, approved: true },
+  { id: "pack_10", title: "10 cases", version: 2, credits: 10000, price: { MYR: 20000, USD: 4800 }, approved: true },
+  { id: "pack_50", title: "50 cases", version: 1, credits: 50000, price: { MYR: 75000, USD: 18000 }, approved: true },
 ];
 
 export function getPack(id: string): Pack | undefined {

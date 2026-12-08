@@ -28,6 +28,10 @@ type Props = {
 
 const money = (minor: number, cur: "MYR" | "USD", lang: string) =>
   new Intl.NumberFormat(localeOf(lang as "en"), { style: "currency", currency: cur }).format(minor / 100);
+const sym = (cur: "MYR" | "USD") => (cur === "MYR" ? "RM" : "US$");
+/** RM25, RM20, RM12.50: no ".00" on a whole number */
+const amount = (minor: number, lang: string) =>
+  new Intl.NumberFormat(localeOf(lang as "en"), { minimumFractionDigits: minor % 100 ? 2 : 0, maximumFractionDigits: 2 }).format(minor / 100);
 
 export default function Billing(p: Props) {
   const { t, lang } = useT();
@@ -63,11 +67,11 @@ export default function Billing(p: Props) {
     return () => window.removeEventListener("pageshow", back);
   }, []);
 
-  async function go() {
+  async function go(pack = packId) {
     if (!provider || busy) return;
-    setBusy(true); setErr(null);
+    setPackId(pack); setBusy(true); setErr(null);
     try {
-      const r = await fetch("/api/payments/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ provider, packId }) });
+      const r = await fetch("/api/payments/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ provider, packId: pack }) });
       const j = await r.json().catch(() => ({}));
       if (r.ok && j.url) { window.location.href = j.url; return; }
       setErr(t(j.error === "rate_limited" ? "bill.err.rate_limited" : j.error === "unavailable" ? "bill.err.unavailable" : "bill.err.generic"));
@@ -113,30 +117,62 @@ export default function Billing(p: Props) {
     </fieldset>
   );
 
+  // Three cards side by side (owner 2026-12-08, the "growth plans" layout without the yearly switch). Each card's button goes
+  // straight to payment for that pack. The middle pack is the recommended one; the saving is against buying 1 case at a time.
+  const unit = (k: PackView, c: "MYR" | "USD") => k.price[c] / (k.credits / 1000);
+  const base = cur ? Math.max(...p.packs.map((k) => unit(k, cur.currency))) : 0;
+  const best = p.packs[Math.floor(p.packs.length / 2)]?.id;
   const PackPick = cur ? (
-    <fieldset className="min-w-0">
-      <legend className="mb-2 text-[14px] font-semibold text-mute">{t("bill.pick")}</legend>
-      <div className={"grid gap-2 sm:grid-cols-3"}>
+    <section aria-labelledby="bill-plans" className="text-center">
+      <h2 id="bill-plans" className="font-display text-[26px] font-semibold tracking-tight text-fg lg:text-[34px]">{t("bill.plansTitle")}</h2>
+      <p className="mt-2 text-[15px] text-mute">{t("bill.plansSub")}</p>
+      <div className="mt-8 grid grid-cols-[minmax(0,1fr)] items-stretch gap-4 lg:grid-cols-3 lg:gap-5">
         {p.packs.map((k) => {
           const ok = packAvail(k.id);
+          const n = k.credits / 1000;
+          const each = unit(k, cur.currency);
+          const pct = base ? Math.round((1 - each / base) * 100) : 0;
+          const saved = base * n - k.price[cur.currency];
+          const dark = k.id === best;
+          const soft = dark ? "text-onice/70" : "text-mute";
           return (
-            <label key={k.id} className={`flex cursor-pointer items-center justify-between gap-3 rounded-[18px] border px-5 py-3 sm:flex-col sm:items-start sm:gap-1 ${packId === k.id ? "border-ice bg-icetint" : "border-hair bg-panel hover:border-mute"} ${ok ? "" : "pointer-events-none opacity-45"}`}>
-              <input type="radio" name="pack" className="sr-only" disabled={!ok} checked={packId === k.id} onChange={() => setPackId(k.id)} />
-              <span className="text-[16px] font-semibold text-fg">{t(`bill.pack.${k.credits / 1000}`)}</span>
-              <span className="text-[18px] font-semibold tabular-nums text-fg">{money(k.price[cur.currency], cur.currency, lang)}</span>
-            </label>
+            <div key={k.id} data-testid={`pack-${k.id}`} className={`relative flex flex-col rounded-[28px] p-7 text-left lg:p-8 ${dark ? "bg-ice text-onice lg:-my-3 lg:py-11" : "bg-panel text-fg"} ${ok ? "" : "opacity-45"}`}>
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-[18px] font-semibold">{t(`bill.pack.${n}`)}</h3>
+                  <p className={`mt-1 text-[14px] ${soft}`}>{t(`bill.packDesc.${n}`)}</p>
+                </div>
+                {pct > 0 ? <span className={`shrink-0 rounded-full px-2.5 py-1 text-[12px] font-semibold ${dark ? "bg-onice text-ice" : "bg-band text-fg"}`}>{t("bill.save", { pct: String(pct) })}</span> : null}
+              </div>
+              <div className="mt-7 flex items-baseline gap-1.5">
+                <span className={`text-[20px] font-medium ${soft}`}>{sym(cur.currency)}</span>
+                <span className="text-[48px] font-semibold leading-none tabular-nums">{amount(k.price[cur.currency], lang)}</span>
+              </div>
+              <p className={`mt-2 text-[14px] ${soft}`}>{t("bill.perCase", { price: `${sym(cur.currency)}${amount(each, lang)}` })}</p>
+              <button type="button" disabled={!ok || busy} onClick={() => go(k.id)}
+                className={`mt-7 inline-flex h-12 w-full items-center justify-center rounded-full text-[15px] font-semibold transition-colors disabled:cursor-not-allowed ${dark ? "bg-onice text-ice hover:opacity-90" : "bg-ice text-onice hover:bg-icehi"}`}>
+                {t("bill.choose")}
+              </button>
+              <ul className={`mt-7 space-y-3 border-t pt-7 text-[14px] ${dark ? "border-onice/20" : "border-hair"}`}>
+                {[saved > 0 ? t("bill.saveAmt", { amt: `${sym(cur.currency)}${amount(saved, lang)}` }) : t("bill.payGo"), t("bill.packAll"), t("bill.packStop")].map((f) => (
+                  <li key={f} className={`flex items-start gap-3 ${dark ? "text-onice/85" : "text-fg"}`}>
+                    <svg aria-hidden viewBox="0 0 16 16" className="mt-[3px] h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8.5l3 3 7-7" /></svg>
+                    {f}
+                  </li>
+                ))}
+              </ul>
+            </div>
           );
         })}
       </div>
-    </fieldset>
+    </section>
   ) : null;
 
   const Go = (
-    <div>
+    <div className="text-center lg:mt-4">
       {err && <div role="alert" className="mb-3 text-[14px] font-semibold text-fg">⚠ {err}</div>}
-      <button type="button" onClick={go} disabled={!provider || !packAvail(packId) || busy} className="btn-primary !h-12 w-full sm:w-auto sm:px-8">{busy ? t("bill.going") : t("bill.go")}</button>
       {/* one way to pay is not a choice: say it in one quiet line instead of a radio button with a single option */}
-      {p.providers.length === 1 && cur && <p className="mt-3 text-[13px] text-mute" data-testid="bill-one-way">{t(`bill.provider.${cur.id}`)} · {t(`bill.provider.${cur.id}.sub`)}</p>}
+      {p.providers.length === 1 && cur && <p className="text-[13px] text-mute" data-testid="bill-one-way">{t(`bill.provider.${cur.id}`)} · {t(`bill.provider.${cur.id}.sub`)}</p>}
     </div>
   );
 
@@ -183,10 +219,8 @@ export default function Billing(p: Props) {
       )}
       <h1 className="display-2 mb-6 font-display text-[30px] font-semibold tracking-tight text-fg lg:text-[40px]">{t("bill.title")}</h1>
       {Banner}
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)] lg:items-start">
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6"><h2 className="font-display text-[21px] font-semibold tracking-tight text-fg">{t("bill.buy")}</h2>{ProviderPick}{PackPick}{p.providers.length > 0 && Go}</div>
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6 lg:sticky lg:top-6">{Balance}{History}</div>
-      </div>
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">{ProviderPick}{PackPick}{p.providers.length > 0 && Go}</div>
+      <div className="mt-12 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2 lg:items-start">{Balance}{History}</div>
     </div>
   );
 }
