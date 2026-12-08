@@ -6,7 +6,7 @@ import { creditLeft } from "./credit";
 import { hostOf, pickWorker, ONLINE_SEC } from "./flow-place";
 import { ANTHROPIC_ONLY } from "./queries";
 import { r2Config, r2ListSized } from "@/lib/store/r2";
-import { monthOf, NEON_CU, type Readings } from "./platforms";
+import { cycleOf, monthOf, NEON_CU, RESEND_CYCLE_DAY, type Readings } from "./platforms";
 
 // The live numbers behind /admin/platforms. Read-only. Every source is independent: one that fails or has no key
 // gives null with a short reason, never an error page. Nothing here prints or returns a key.
@@ -100,9 +100,10 @@ export async function githubMinutes(now: Date, env = process.env, f: typeof fetc
 export async function readPlatforms(db: Db = defaultDb, now = new Date()): Promise<Readings> {
   const { start } = monthOf(now);
   const startIso = start.toISOString();
+  const resendFrom = cycleOf(now, RESEND_CYCLE_DAY).start.toISOString();
   const [ownRow, workers, neonC, r2, gh, org] = await Promise.all([
     db.execute(sql`SELECT pg_database_size(current_database()) db_bytes,
-      (SELECT count(*) FROM email_log WHERE status = 'sent' AND at >= ${startIso}) em_month,
+      (SELECT count(*) FROM email_log WHERE status = 'sent' AND at >= ${resendFrom}) em_month,
       (SELECT count(*) FROM email_log WHERE status = 'sent' AND at >= date_trunc('day', now())) em_today,
       (SELECT count(*) FROM payment_orders WHERE status = 'paid' AND provider = 'lemonsqueezy' AND paid_at >= ${startIso}) ls_n,
       (SELECT coalesce(sum(amount_minor), 0) FROM payment_orders WHERE status = 'paid' AND provider = 'lemonsqueezy' AND paid_at >= ${startIso}) ls_cents,
@@ -134,7 +135,7 @@ export async function readPlatforms(db: Db = defaultDb, now = new Date()): Promi
       ? { cuHours: (NEON_CU * (now.getTime() - start.getTime())) / 3600_000, periodStart: startIso, periodEnd: monthOf(now).end.toISOString(), estimated: true }
       : neonC) },
     r2,
-    anthropic: { monthUsd: fromBill ?? n(ownRow.ai_usd), source: fromBill !== null ? "live" : "ours", credit: credit ? { used: credit.used, total: credit.total } : null },
+    anthropic: { monthUsd: fromBill ?? n(ownRow.ai_usd), source: fromBill !== null ? "live" : "ours", credit: credit ? { used: credit.used, total: credit.total, renews: credit.renews } : null },
     jev: { monthCalls: n(ownRow.jev_n), monthUsd: ownRow.jev_usd === null || ownRow.jev_usd === undefined ? (n(ownRow.jev_n) ? null : 0) : n(ownRow.jev_usd) },
     resend: { month: n(ownRow.em_month), today: n(ownRow.em_today) },
     payments: { lsSales: n(ownRow.ls_n), lsUsd: n(ownRow.ls_cents) / 100, toyyibSales: n(ownRow.ty_n), mode: process.env.PAYMENTS_MODE === "live" ? "live" : "test" },

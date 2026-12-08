@@ -36,6 +36,8 @@ export type Meter = {
   projected?: number | null;
   /** a short reason when `used` is null */
   missing?: string;
+  /** when the counter starts again from zero (ISO); none for things that do not reset, such as storage */
+  resetsAt?: string | null;
 };
 export type Status = "ok" | "watch" | "act";
 export type Platform = {
@@ -61,7 +63,7 @@ export type Readings = {
   now: Date;
   neon: { dbBytes: number | null; cuHours: number | null; periodStart: string | null; periodEnd: string | null; missing?: string; /** "estimate" = no API key: 0.25 CU for every hour of the month so far */ estimated?: boolean };
   r2: { bytes: number | null; objects: number | null; missing?: string };
-  anthropic: { monthUsd: number | null; source: Source; credit: { used: number; total: number } | null; missing?: string };
+  anthropic: { monthUsd: number | null; source: Source; credit: { used: number; total: number; renews: string } | null; missing?: string };
   jev: { monthCalls: number; monthUsd: number | null };
   resend: { month: number; today: number };
   payments: { lsSales: number; lsUsd: number; toyyibSales: number; mode: "test" | "live" };
@@ -84,6 +86,27 @@ export function projectMonth(used: number, start: Date, end: Date, now: Date): n
   if (gone < 3600_000 || all <= 0) return null;
   return used * (all / gone);
 }
+
+/** Resend's monthly email count runs from the account's own day of the month, not the 1st (Resend usage page, checked 2026-12-08: resets on the 14th, 13:58 UTC). */
+export const RESEND_CYCLE_DAY = 14;
+
+/** A monthly cycle that restarts on `day` (1-28) of each month, UTC. */
+export function cycleOf(now: Date, day: number) {
+  const y = now.getUTCFullYear(), m = now.getUTCMonth();
+  const thisOne = new Date(Date.UTC(y, m, day));
+  const start = now >= thisOne ? thisOne : new Date(Date.UTC(y, m - 1, day));
+  const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, day));
+  return { start, end };
+}
+
+/** "Resets 1 Jan · in 24 days" pieces: the day in Malaysia time and whole days left (0 = today). */
+export function countdown(iso: string, now: Date) {
+  const at = new Date(iso);
+  const myt = (d: Date) => new Date(d.getTime() + 8 * 3600_000).toISOString().slice(0, 10);
+  const days = Math.round((Date.parse(myt(at)) - Date.parse(myt(now))) / 86400_000);
+  return { day: at.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kuala_Lumpur" }), days };
+}
+export const inDays = (n: number) => (n <= 0 ? "today" : n === 1 ? "tomorrow" : `in ${n} days`);
 
 /** UTC calendar month around `now`, for counters that reset on the 1st. */
 export function monthOf(now: Date) {
@@ -119,7 +142,7 @@ export function platforms(r: Readings): Platform[] {
   const nEnd = r.neon.periodEnd ? new Date(r.neon.periodEnd) : end;
   const neonMeters: Meter[] = [
     { label: "Storage", used: r.neon.dbBytes, limit: 1 * GB, unit: "bytes", source: "live", missing: r.neon.dbBytes === null ? "Could not read" : undefined },
-    { label: "Compute this month", used: r.neon.cuHours, limit: 100, unit: "hours", source: r.neon.estimated ? "estimate" : "live", projected: r.neon.cuHours === null ? null : projectMonth(r.neon.cuHours, nStart, nEnd, r.now), missing: r.neon.missing },
+    { label: "Compute this month", used: r.neon.cuHours, limit: 100, unit: "hours", source: r.neon.estimated ? "estimate" : "live", projected: r.neon.cuHours === null ? null : projectMonth(r.neon.cuHours, nStart, nEnd, r.now), missing: r.neon.missing, resetsAt: nEnd.toISOString() },
   ];
   const neonCompute = neonMeters[1];
   const neonOver = neonCompute.projected != null && neonCompute.projected > 100;
@@ -154,7 +177,7 @@ export function platforms(r: Readings): Platform[] {
       does: "The database: users, cases, case steps, payments and the AI bill are all written here.",
       monthlyUsd: 0, costSource: "plan", costNote: `Free plan. Launch plan is usage-based (about US$19 a month for a site this size).${r.neon.estimated ? " Compute is our estimate: the database never sleeps (the Mac mini checks in every 30 s), so it counts 0.25 compute for every hour." : ""}`,
       meters: neonMeters,
-      warn: neonOver ? `At this pace the free compute runs out${neonDay ? ` around ${neonDay.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kuala_Lumpur" })}` : ""}; then the database stops until next month. Move to the Launch plan before that.` : undefined,
+      warn: neonOver ? `At this pace the free compute runs out${neonDay ? ` around ${countdown(neonDay.toISOString(), r.now).day} (${inDays(countdown(neonDay.toISOString(), r.now).days)})` : ""}; then the database stops until it resets on ${countdown(nEnd.toISOString(), r.now).day}. Move to the Launch plan before that.` : undefined,
       status: statusOf(neonMeters), link: "https://neon.com/docs/introduction/plans",
     },
     {
@@ -173,7 +196,7 @@ export function platforms(r: Readings): Platform[] {
       does: "The AI (Claude) that reads the claim documents on the website, and plans the parts and labour on the Mac mini. The nightly security scan of the code uses it too.",
       monthlyUsd: r.anthropic.monthUsd, costSource: r.anthropic.source,
       costNote: r.anthropic.source === "live" ? "This month so far, from Anthropic's own bill (a few hours behind)." : "This month so far, counted by our app.",
-      meters: r.anthropic.credit ? [{ label: "Plan credit this month", used: r.anthropic.credit.used, limit: r.anthropic.credit.total, unit: "usd", source: r.anthropic.source }] : [],
+      meters: r.anthropic.credit ? [{ label: "Plan credit this month", used: r.anthropic.credit.used, limit: r.anthropic.credit.total, unit: "usd", source: r.anthropic.source, resetsAt: `${r.anthropic.credit.renews}T00:00:00Z` }] : [],
       status: "ok", link: "https://www.anthropic.com/pricing",
     },
     {
@@ -219,8 +242,8 @@ export function platforms(r: Readings): Platform[] {
       does: "Sends the site's emails: sign-up codes, log-in codes and password resets.",
       monthlyUsd: 0, costSource: "plan", costNote: "Free up to 3,000 emails a month and 100 a day. Pro is US$20 a month.",
       meters: [
-        { label: "Emails this month", used: r.resend.month, limit: 3000, unit: "count", source: "ours", projected: proj(r.resend.month) },
-        { label: "Emails today", used: r.resend.today, limit: 100, unit: "count", source: "ours" },
+        { label: "Emails this month", used: r.resend.month, limit: 3000, unit: "count", source: "ours", projected: projectMonth(r.resend.month, cycleOf(r.now, RESEND_CYCLE_DAY).start, cycleOf(r.now, RESEND_CYCLE_DAY).end, r.now), resetsAt: cycleOf(r.now, RESEND_CYCLE_DAY).end.toISOString() },
+        { label: "Emails today", used: r.resend.today, limit: 100, unit: "count", source: "ours", resetsAt: new Date(Date.UTC(r.now.getUTCFullYear(), r.now.getUTCMonth(), r.now.getUTCDate() + 1)).toISOString() },
       ],
       status: "ok", link: "https://resend.com/pricing",
     },
@@ -229,7 +252,7 @@ export function platforms(r: Readings): Platform[] {
       does: "Keeps the program's code and runs the automatic checks and security scan before a change goes live.",
       monthlyUsd: 0, costSource: "plan",
       costNote: r.github.isPrivate === false ? "Check minutes are free while the code is public. If it goes private: 2,000 free minutes, then about US$0.008 a minute." : "2,000 free check minutes a month, then about US$0.008 a minute.",
-      meters: [{ label: "Check minutes this month", used: r.github.minutes, limit: r.github.isPrivate === false ? null : 2000, unit: "minutes", source: "live", projected: proj(r.github.minutes), missing: r.github.missing }],
+      meters: [{ label: "Check minutes this month", used: r.github.minutes, limit: r.github.isPrivate === false ? null : 2000, unit: "minutes", source: "live", projected: proj(r.github.minutes), missing: r.github.missing, resetsAt: end.toISOString() }],
       status: "ok", link: "https://docs.github.com/en/billing/managing-billing-for-your-products/managing-billing-for-github-actions/about-billing-for-github-actions",
     },
     {

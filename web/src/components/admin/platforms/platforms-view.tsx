@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { JOBS, MYR_PER_USD, PLAN_FACTS_CHECKED, fmtAmount, pctOf, totals, type Job, type Meter, type Platform, type Source, type Status } from "@/lib/admin/platforms";
+import { AppleMark } from "@/components/admin/flow/explain";
+import { JOBS, MYR_PER_USD, PLAN_FACTS_CHECKED, countdown, fmtAmount, inDays, pctOf, totals, type Job, type Meter, type Platform, type Source, type Status } from "@/lib/admin/platforms";
 
 // The admin Platforms page: every outside service the product runs on. Server-rendered, no client code.
 // Three layouts exist while the owner picks one (?v=a cards, ?v=b one list, ?v=c by job); the chosen one stays.
@@ -24,7 +25,15 @@ const STATUS: Record<Status, { word: string; cls: string }> = {
 export const money = (n: number | null) => (n === null ? "–" : n < 0.005 ? "US$0" : `US$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 const rm = (n: number) => `≈ RM${Math.round(n * MYR_PER_USD).toLocaleString("en-US")}`;
 
+// The owner's logo set (2026-12-08), 128 px tiles in public/admin/platforms. Platforms with no logo keep a letter tile; the Mac mini uses the Apple mark, as on the Workflow page.
+const LOGO: Record<string, string> = {
+  vercel: "vercel", turnstile: "cloudflare", r2: "cloudflare", neon: "neon", anthropic: "anthropic", jev: "jev", hf: "hf",
+  toyyibpay: "toyyibpay", resend: "resend", github: "github", openai: "openai",
+};
 function Mark({ p, size = 40 }: { p: Platform; size?: number }) {
+  const box = { width: size, height: size };
+  if (LOGO[p.id]) return <img src={`/admin/platforms/${LOGO[p.id]}.png`} alt="" width={size} height={size} className="shrink-0 rounded-[12px] border border-hairsoft object-cover" style={box} />;
+  if (p.id === "mac") return <span aria-hidden="true" className="flex shrink-0 items-center justify-center rounded-[12px] bg-[#1d1d1f] text-white" style={box}><AppleMark size={size * 0.5} /></span>;
   return <span aria-hidden="true" className={`flex shrink-0 items-center justify-center rounded-[12px] font-display font-semibold ${JOB_TINT[p.job]}`} style={{ width: size, height: size, fontSize: size * 0.42 }}>{p.name.slice(0, 1)}</span>;
 }
 export function SourceTag({ s }: { s: Source }) {
@@ -36,7 +45,8 @@ function StatusTag({ s }: { s: Status }) {
 }
 
 /** One quota: name, "used / limit", a bar, and a thin mark where the month will end at today's pace. A number we could not read is a dash with the reason. */
-export function MeterRow({ m, compact }: { m: Meter; compact?: boolean }) {
+export function MeterRow({ m, compact, now }: { m: Meter; compact?: boolean; now: Date }) {
+  const reset = m.resetsAt ? countdown(m.resetsAt, now) : null;
   const pct = pctOf(m);
   const proj = m.projected != null && m.limit ? (m.projected / m.limit) * 100 : null;
   const worst = Math.max(pct ?? 0, proj ?? 0);
@@ -52,11 +62,12 @@ export function MeterRow({ m, compact }: { m: Meter; compact?: boolean }) {
         <div className={`h-full rounded-full ${tone}`} style={{ width: `${Math.max(m.used ? 2 : 0, Math.min(100, pct ?? 0))}%` }} />
         {proj !== null && proj > (pct ?? 0) + 1 ? <span title="Where this month ends at today's pace" className="absolute -top-1 h-4 w-0.5 rounded bg-fg/70" style={{ left: `calc(${Math.min(100, proj)}% - 1px)` }} /> : null}
       </div>
-      {!compact || m.used === null || proj !== null ? (
+      {!compact || m.used === null || proj !== null || reset ? (
         <p className="mt-1 flex flex-wrap items-center gap-x-3 text-[12px] text-mute">
           {m.used === null ? <span>{m.missing ?? "Not measured"}</span> : <SourceTag s={m.source} />}
           {m.limit === null && m.used !== null ? <span>no limit</span> : null}
           {proj !== null && m.projected != null ? <span className={proj >= 100 ? "font-semibold text-[#c22a21]" : ""}>month ends ≈ {fmtAmount(m.projected, m.unit)}{proj >= 100 ? " (over)" : ""}</span> : null}
+          {reset ? <span className="whitespace-nowrap">resets {reset.day} · <b className="font-semibold text-fg">{inDays(reset.days)}</b></span> : null}
         </p>
       ) : null}
     </div>
@@ -77,7 +88,7 @@ function Warn({ children }: { children: ReactNode }) {
 }
 
 /** The card used by A and C. */
-function PlatformCard({ p }: { p: Platform }) {
+function PlatformCard({ p, now }: { p: Platform; now: Date }) {
   return (
     <article className="flex flex-col rounded-[22px] bg-panel p-4 sm:p-5">
       <div className="flex items-start gap-3">
@@ -89,7 +100,7 @@ function PlatformCard({ p }: { p: Platform }) {
         <Cost p={p} />
       </div>
       <p className="mt-3 text-[14px] leading-snug text-fg">{p.does}</p>
-      {p.meters.length ? <div className="mt-4 grid gap-3">{p.meters.map((m) => <MeterRow key={m.label} m={m} />)}</div> : null}
+      {p.meters.length ? <div className="mt-4 grid gap-3">{p.meters.map((m) => <MeterRow key={m.label} m={m} now={now} />)}</div> : null}
       {p.warn ? <Warn>{p.warn}</Warn> : null}
       <p className="mt-auto pt-3 text-[12px] leading-snug text-mute">{p.costNote}</p>
     </article>
@@ -114,7 +125,7 @@ function Summary({ list, children }: { list: Platform[]; children?: ReactNode })
       </div>
       <div className="rounded-[20px] bg-panel p-4 text-[13px] leading-relaxed text-mute sm:p-5">
         <p className="mb-1.5 font-medium text-fg">How to read this</p>
-        Each bar is how much of a plan we have used. A thin black mark shows where the month will end at today&apos;s pace.
+        Each bar is how much of a plan we have used. A thin black mark shows where the month will end at today&apos;s pace; under it, the day the count starts again from zero.
         <span className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">{(["live", "ours", "plan", "estimate"] as Source[]).map((s) => <SourceTag key={s} s={s} />)}</span>
       </div>
     </div>
@@ -122,12 +133,12 @@ function Summary({ list, children }: { list: Platform[]; children?: ReactNode })
 }
 
 /** A: one card per platform, all on one grid. */
-export function CardsView({ list }: { list: Platform[] }) {
-  return (<><Summary list={list} /><div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">{list.map((p) => <PlatformCard key={p.id} p={p} />)}</div></>);
+export function CardsView({ list, now }: { list: Platform[]; now: Date }) {
+  return (<><Summary list={list} /><div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">{list.map((p) => <PlatformCard key={p.id} p={p} now={now} />)}</div></>);
 }
 
 /** B: one list, a row per platform, its biggest quota in the row; a click opens the rest. */
-export function ListView({ list }: { list: Platform[] }) {
+export function ListView({ list, now }: { list: Platform[]; now: Date }) {
   const main = (p: Platform) => [...p.meters].sort((a, b) => (pctOf(b) ?? -1) - (pctOf(a) ?? -1))[0];
   const t = totals(list);
   return (
@@ -146,11 +157,11 @@ export function ListView({ list }: { list: Platform[] }) {
                   <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2 px-4 py-3.5 hover:bg-bay sm:px-5 lg:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_minmax(0,16rem)_7.5rem] lg:items-center lg:gap-5">
                     <span className="flex min-w-0 items-center gap-3"><Mark p={p} size={34} /><span className="min-w-0"><span className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-fg">{p.name}<StatusTag s={p.status} /></span><span className="block truncate text-[12px] text-mute">{p.plan}</span></span></span>
                     <span className="order-3 col-span-2 text-[13px] leading-snug text-mute lg:order-none lg:col-span-1">{p.does}</span>
-                    <span className="order-4 col-span-2 lg:order-none lg:col-span-1">{m ? <MeterRow m={m} compact /> : <span className="text-[13px] text-mute">No quota to watch</span>}</span>
+                    <span className="order-4 col-span-2 lg:order-none lg:col-span-1">{m ? <MeterRow m={m} compact now={now} /> : <span className="text-[13px] text-mute">No quota to watch</span>}</span>
                     <span className="order-2 lg:order-none"><Cost p={p} /></span>
                   </summary>
                   <div className="border-t border-hairsoft bg-bay px-4 py-3 sm:px-5 lg:pl-[18.5rem]">
-                    {p.meters.length > 1 ? <div className="mb-3 grid gap-3 sm:grid-cols-2">{p.meters.map((x) => <MeterRow key={x.label} m={x} />)}</div> : null}
+                    {p.meters.length > 1 ? <div className="mb-3 grid gap-3 sm:grid-cols-2">{p.meters.map((x) => <MeterRow key={x.label} m={x} now={now} />)}</div> : null}
                     {p.warn ? <Warn>{p.warn}</Warn> : null}
                     <p className="mt-2 text-[12px] text-mute">{p.costNote}</p>
                   </div>
@@ -166,7 +177,7 @@ export function ListView({ list }: { list: Platform[] }) {
 }
 
 /** C: grouped by the job each platform does for us, with "where the money goes" on top. */
-export function JobsView({ list }: { list: Platform[] }) {
+export function JobsView({ list, now }: { list: Platform[]; now: Date }) {
   const t = totals(list);
   const paid = list.filter((p) => (p.monthlyUsd ?? 0) >= 0.005).sort((a, b) => (b.monthlyUsd ?? 0) - (a.monthlyUsd ?? 0));
   const split = (
@@ -194,7 +205,7 @@ export function JobsView({ list }: { list: Platform[] }) {
                 <span className="text-[13px] text-mute">{j.line}</span>
                 <span className="num ml-auto text-[13px] font-semibold text-fg">{money(sum)}<span className="font-medium text-mute"> /mo</span></span>
               </div>
-              <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">{items.map((p) => <PlatformCard key={p.id} p={p} />)}</div>
+              <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">{items.map((p) => <PlatformCard key={p.id} p={p} now={now} />)}</div>
             </section>
           );
         })}

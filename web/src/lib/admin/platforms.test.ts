@@ -86,3 +86,17 @@ test("Neon compute without a key is tagged Estimate and says why", () => {
   const n = get(base({ neon: { dbBytes: 1, cuHours: 40, periodStart: "2026-12-01T00:00:00Z", periodEnd: "2027-01-01T00:00:00Z", estimated: true } }), "neon");
   assert.equal(n.meters[1].source, "estimate"); assert.match(n.costNote, /never sleeps/);
 });
+test("cycles restart on their own day; countdown is in Malaysia days", async () => {
+  const { cycleOf, countdown, inDays } = await import("./platforms");
+  assert.deepEqual(cycleOf(new Date("2026-12-08T00:00:00Z"), 14).end.toISOString(), "2026-12-14T00:00:00.000Z");
+  assert.deepEqual(cycleOf(new Date("2026-12-20T00:00:00Z"), 14).start.toISOString(), "2026-12-14T00:00:00.000Z");
+  const c = countdown("2027-01-01T00:00:00Z", new Date("2026-12-08T07:00:00Z"));
+  assert.equal(c.day, "1 Jan"); assert.equal(c.days, 24);
+  assert.equal(inDays(0), "today"); assert.equal(inDays(1), "tomorrow"); assert.equal(inDays(5), "in 5 days");
+});
+test("every monthly quota says when it resets", () => {
+  const list = platforms(base());
+  for (const id of ["neon", "resend", "github"]) assert.ok(get(base(), id).meters.some((m) => m.resetsAt), id);
+  assert.match(get(base({ neon: { dbBytes: 1, cuHours: 42.7, periodStart: "2026-12-01T00:00:00Z", periodEnd: "2027-01-01T00:00:00Z" } }), "neon").warn ?? "", /in 10 days.*resets on 1 Jan/);
+  assert.ok(list.length >= 13);
+});
