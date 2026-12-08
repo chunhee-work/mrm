@@ -4,7 +4,7 @@ import { IconChip, IconCode, IconComputer, IconCost, IconDb, IconGauge, IconGlob
 import { InfoTip } from "./info-tip";
 import { JOBS, MYR_PER_USD, PLAN_FACTS_CHECKED, countdown, fmtAmount, inDays, pctOf, totals, type Job, type Meter, type Platform, type Source, type Status } from "@/lib/admin/platforms";
 
-// The admin Platforms page: every outside service the product runs on. Server-rendered, no client code.
+// The admin Platforms page: every outside service the product runs on. Server-rendered; the (i) tips are the only client part.
 // Layout: one list grouped by job (owner picked "B with 按用途分组", 2026-12-08).
 
 const JOB_TINT: Record<Job, string> = {
@@ -73,6 +73,36 @@ export function MeterRow({ m, compact, now }: { m: Meter; compact?: boolean; now
           {m.limit === null && m.used !== null ? <span>no limit</span> : null}
           {proj !== null && m.projected != null ? <span className={proj >= 100 ? "font-semibold text-[#c22a21]" : ""}>month ends ≈ {fmtAmount(m.projected, m.unit)}{proj >= 100 ? " (over)" : ""}</span> : null}
           {reset ? <span className="whitespace-nowrap">resets {reset.day} · <b className="font-semibold text-fg">{inDays(reset.days)}</b></span> : null}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** One quota on one line (label, thin bar, value), and a small second line only for the reset day, month-end pace or why it is missing. */
+export function MiniMeter({ m, now }: { m: Meter; now: Date }) {
+  const reset = m.resetsAt ? countdown(m.resetsAt, now) : null;
+  const pct = pctOf(m);
+  const proj = m.projected != null && m.limit ? (m.projected / m.limit) * 100 : null;
+  const worst = Math.max(pct ?? 0, proj ?? 0);
+  const tone = pct === null ? "bg-hair2" : worst >= 90 ? "bg-[#e5352b]" : worst >= 70 ? "bg-[#f59e0b]" : "bg-ice";
+  const value = m.used === null ? "–" : m.limit === null ? fmtAmount(m.used, m.unit) : `${fmtAmount(m.used, m.unit)} / ${fmtAmount(m.limit, m.unit)}`;
+  const over = proj !== null && proj >= 100;
+  return (
+    <div className="min-w-0">
+      <div className="grid grid-cols-[6.5rem_minmax(2.5rem,1fr)_auto] items-center gap-2.5">
+        <span className="truncate text-[12px] font-medium text-mute" title={m.label}>{m.label.replace(/ this month$/, "")}</span>
+        <span className="relative h-1.5 rounded-full bg-hair" role="img" aria-label={`${m.label}: ${value}${pct !== null ? `, ${Math.round(pct)}% used` : ""}`}>
+          <span className={`block h-full rounded-full ${tone}`} style={{ width: `${Math.max(m.used ? 3 : 0, Math.min(100, pct ?? 0))}%` }} />
+          {proj !== null && proj > (pct ?? 0) + 1 ? <span title="Where this month ends at today's pace" className="absolute -top-[3px] h-3 w-0.5 rounded bg-fg/70" style={{ left: `calc(${Math.min(100, proj)}% - 1px)` }} /> : null}
+        </span>
+        <span className="num whitespace-nowrap text-right text-[13px] font-semibold text-fg">{value}</span>
+      </div>
+      {m.used === null || reset || over ? (
+        <p className="mt-0.5 pl-[7.125rem] text-[11px] leading-tight text-mute">
+          {m.used === null ? (m.missing ?? "Not measured") : null}
+          {over && m.projected != null ? <span className="font-semibold text-[#c22a21]">ends ≈ {fmtAmount(m.projected, m.unit)} (over){reset ? " · " : ""}</span> : null}
+          {reset && m.used !== null ? <span className="whitespace-nowrap">resets {reset.day} · <b className="font-semibold text-fg">{inDays(reset.days)}</b></span> : null}
         </p>
       ) : null}
     </div>
@@ -154,16 +184,69 @@ function Row({ p, now }: { p: Platform; now: Date }) {
   );
 }
 
+export type Density = "a" | "b" | "c";
+const COLS_A = "lg:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_minmax(0,21rem)_7.5rem]";
+
+/** A: no opening; every quota sits in the row on one line each, the cost note is an (i) by the price. */
+function RowA({ p, now }: { p: Platform; now: Date }) {
+  return (
+    <li className={`grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2 px-4 py-3 sm:px-5 lg:items-center lg:gap-5 ${COLS_A}`}>
+      <span className="flex min-w-0 items-center gap-3"><Mark p={p} size={30} /><span className="min-w-0"><span className="flex flex-wrap items-center gap-1.5 text-[14px] font-semibold text-fg">{p.name}<StatusTag s={p.status} />{p.warn ? <InfoTip text={p.warn} tone={p.status === "act" ? "act" : "warn"} /> : null}</span><span className="block truncate text-[12px] text-mute">{p.plan}</span></span></span>
+      <span className="order-3 col-span-2 line-clamp-2 text-[13px] leading-snug text-mute lg:order-none lg:col-span-1">{p.does}</span>
+      <span className="order-4 col-span-2 space-y-1.5 lg:order-none lg:col-span-1">{p.meters.length ? p.meters.map((m) => <MiniMeter key={m.label} m={m} now={now} />) : <span className="text-[12px] text-mute">No quota to watch</span>}</span>
+      <span className="order-2 flex items-start justify-end gap-1.5 lg:order-none"><Cost p={p} /><span className="mt-[-2px]"><InfoTip text={p.costNote} tone="info" /></span></span>
+    </li>
+  );
+}
+
+/** B: a slim row with the busiest quota; opening it shows only the other quotas (never the same bar twice) and the cost note. */
+const COLS_B = "lg:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_minmax(0,19rem)_9.5rem]";
+function RowB({ p, now }: { p: Platform; now: Date }) {
+  const sorted = [...p.meters].sort((a, b) => (pctOf(b) ?? -1) - (pctOf(a) ?? -1));
+  const [main, ...rest] = sorted;
+  return (
+    <li>
+      <details className="group">
+        <summary className={`grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1.5 px-4 py-2.5 hover:bg-bay sm:px-5 lg:items-center lg:gap-5 ${COLS_B}`}>
+          <span className="flex min-w-0 items-center gap-3"><Mark p={p} size={28} /><span className="flex min-w-0 flex-wrap items-center gap-1.5 text-[14px] font-semibold text-fg">{p.name}<StatusTag s={p.status} />{p.warn ? <InfoTip text={p.warn} tone={p.status === "act" ? "act" : "warn"} /> : null}</span></span>
+          <span className="order-3 col-span-2 truncate text-[13px] text-mute lg:order-none lg:col-span-1" title={p.does}>{p.does}</span>
+          <span className="order-4 col-span-2 lg:order-none lg:col-span-1">{main ? <MiniMeter m={main} now={now} /> : <span className="text-[12px] text-mute">No quota to watch</span>}</span>
+          <span className="order-2 flex items-center justify-end gap-1.5 lg:order-none"><span className="num font-display text-[16px] font-semibold text-fg">{money(p.monthlyUsd)}<span className="ml-0.5 text-[11px] font-medium text-mute">/mo</span></span>{rest.length ? <span className="rounded-full bg-hair px-1.5 text-[11px] font-semibold text-mute">+{rest.length}</span> : null}<IconNext size={13} className="text-mute transition-transform group-open:rotate-90" /></span>
+        </summary>
+        <div className="grid gap-x-8 gap-y-1.5 border-t border-hairsoft bg-bay px-4 py-2.5 sm:px-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,21rem)] lg:pl-[18.25rem]">
+          <p className="text-[12px] leading-snug text-mute">{p.plan} · {p.costNote} <SourceTag s={p.costSource} /></p>
+          {rest.length ? <div className="space-y-1.5">{rest.map((m) => <MiniMeter key={m.label} m={m} now={now} />)}</div> : null}
+        </div>
+      </details>
+    </li>
+  );
+}
+
+/** C: small tiles, two or three across per job; everything is visible, no opening. */
+function Tile({ p, now }: { p: Platform; now: Date }) {
+  return (
+    <li className="flex min-w-0 flex-col gap-2.5 rounded-[16px] border border-hairsoft bg-panel p-3.5">
+      <div className="flex items-start gap-2.5">
+        <Mark p={p} size={30} />
+        <div className="min-w-0 flex-1"><p className="flex flex-wrap items-center gap-1.5 text-[14px] font-semibold text-fg">{p.name}<StatusTag s={p.status} />{p.warn ? <InfoTip text={p.warn} tone={p.status === "act" ? "act" : "warn"} /> : null}</p><p className="truncate text-[12px] text-mute">{p.plan}</p></div>
+        <div className="flex items-start gap-1"><p className="num whitespace-nowrap font-display text-[16px] font-semibold text-fg">{money(p.monthlyUsd)}<span className="ml-0.5 text-[11px] font-medium text-mute">/mo</span></p><InfoTip text={`${p.costNote} (${SOURCE[p.costSource].word})`} tone="info" /></div>
+      </div>
+      <p className="line-clamp-2 text-[12px] leading-snug text-mute">{p.does}</p>
+      {p.meters.length ? <div className="space-y-1.5 border-t border-hairsoft pt-2.5">{p.meters.map((m) => <MiniMeter key={m.label} m={m} now={now} />)}</div> : null}
+    </li>
+  );
+}
+
 /** The page (owner 2026-12-08: layout B, grouped by job): one list in a fixed-height box, a heading row per job with its total. */
-export function PlatformsView({ list, now }: { list: Platform[]; now: Date }) {
+export function PlatformsView({ list, now, d = "a" }: { list: Platform[]; now: Date; d?: Density }) {
   const t = totals(list);
   return (
     <>
       <Summary list={list}><MoneySplit list={list} /></Summary>
       <section className="overflow-hidden rounded-[22px] bg-panel">
-        <div className={`hidden gap-5 border-b border-hairsoft px-5 py-2.5 text-[12px] font-semibold text-mute lg:grid ${COLS}`}>
+        {d === "c" ? null : <div className={`hidden gap-5 border-b border-hairsoft px-5 py-2.5 text-[12px] font-semibold text-mute lg:grid ${d === "b" ? COLS_B : COLS_A}`}>
           <span className="flex items-center gap-1.5"><IconPlatforms size={14} />Platform</span><span className="flex items-center gap-1.5"><IconInfo size={14} />What it does</span><span className="flex items-center gap-1.5"><IconGauge size={14} />Most used part of the plan</span><span className="flex items-center justify-end gap-1.5"><IconCost size={14} />A month</span>
-        </div>
+        </div>}
         <div className="app-scroll max-h-[72vh] overflow-auto">
           {JOBS.map((j) => {
             const items = list.filter((p) => p.job === j.id);
@@ -177,7 +260,7 @@ export function PlatformsView({ list, now }: { list: Platform[]; now: Date }) {
                   <span className="text-[12px] font-normal text-fg/70">{j.line}</span>
                   <span className="num ml-auto text-[13px] font-semibold text-fg">{money(sum)}<span className="font-medium text-fg/60"> /mo</span></span>
                 </h2>
-                <ul className="divide-y divide-hairsoft">{items.map((p) => <Row key={p.id} p={p} now={now} />)}</ul>
+                {d === "c" ? <ul className="grid gap-2.5 bg-bay p-2.5 sm:grid-cols-2 xl:grid-cols-3">{items.map((p) => <Tile key={p.id} p={p} now={now} />)}</ul> : <ul className="divide-y divide-hairsoft">{items.map((p) => (d === "a" ? <RowA key={p.id} p={p} now={now} /> : <RowB key={p.id} p={p} now={now} />))}</ul>}
               </section>
             );
           })}

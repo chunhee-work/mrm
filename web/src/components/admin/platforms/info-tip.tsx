@@ -5,7 +5,7 @@ const W = 300;
 
 /** A small (i) in a row: pointing at it (or tapping it on a phone) shows the sentence; the row itself does not open.
  *  The sentence is placed on the screen itself (fixed), so the scrolling list box never cuts it off. */
-export function InfoTip({ text, tone = "warn" }: { text: string; tone?: "warn" | "act" }) {
+export function InfoTip({ text, tone = "warn" }: { text: string; tone?: "warn" | "act" | "info" }) {
   const btn = useRef<HTMLButtonElement>(null);
   const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; width: number } | null>(null);
   const show = () => {
@@ -24,7 +24,7 @@ export function InfoTip({ text, tone = "warn" }: { text: string; tone?: "warn" |
     window.addEventListener("resize", hide);
     return () => { window.removeEventListener("scroll", hide, true); window.removeEventListener("resize", hide); };
   }, [pos]);
-  const ring = tone === "act" ? "bg-[#fdecea] text-[#c22a21]" : "bg-ambertint text-amber";
+  const ring = tone === "act" ? "bg-[#fdecea] text-[#c22a21]" : tone === "info" ? "bg-hair text-mute" : "bg-ambertint text-amber";
   return (
     <span className="relative inline-flex" onMouseEnter={show} onMouseLeave={hide}>
       <button ref={btn} type="button" aria-label={text} aria-expanded={pos !== null}
