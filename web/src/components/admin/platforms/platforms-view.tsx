@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { AppleMark } from "@/components/admin/flow/explain";
-import { IconChip, IconCode, IconComputer, IconCost, IconDb, IconGauge, IconGlobe, IconInfo, IconMail, IconNext, IconPlatforms } from "@/app/admin/_icons";
+import { IconChip, IconClock, IconCode, IconComputer, IconCost, IconDb, IconErrors, IconGauge, IconGlobe, IconInfo, IconMail, IconNext, IconOk, IconPlatforms } from "@/app/admin/_icons";
 import { InfoTip } from "./info-tip";
 import { JOBS, MYR_PER_USD, PLAN_FACTS_CHECKED, countdown, fmtAmount, inDays, pctOf, totals, type Job, type Meter, type Platform, type Source, type Status } from "@/lib/admin/platforms";
 
@@ -33,12 +33,12 @@ const rm = (n: number) => `≈ RM${Math.round(n * MYR_PER_USD).toLocaleString("e
 // The owner's logo set (2026-12-08), 128 px tiles in public/admin/platforms. Platforms with no logo keep a letter tile; the Mac mini uses the Apple mark, as on the Workflow page.
 const LOGO: Record<string, string> = {
   vercel: "vercel", turnstile: "cloudflare", r2: "cloudflare", neon: "neon", anthropic: "anthropic", jev: "jev", hf: "hf",
-  toyyibpay: "toyyibpay", resend: "resend", github: "github",
+  lemonsqueezy: "lemonsqueezy", toyyibpay: "toyyibpay", resend: "resend", github: "github",
 };
 function Mark({ p, size = 40 }: { p: Platform; size?: number }) {
   const box = { width: size, height: size };
   if (LOGO[p.id]) return <img src={`/admin/platforms/${LOGO[p.id]}.png`} alt="" width={size} height={size} className="shrink-0 rounded-[12px] border border-hairsoft object-cover" style={box} />;
-  if (p.id === "mac") return <span aria-hidden="true" className="flex shrink-0 items-center justify-center rounded-[12px] bg-[#1d1d1f] text-white" style={box}><AppleMark size={size * 0.5} /></span>;
+  if (p.id === "mac") return <span aria-hidden="true" className="flex shrink-0 items-center justify-center rounded-[12px] bg-[#1d1d1f] text-white" style={box}>{/* the apple's body sits low in its box (the leaf is light), so it is lifted a little to look centred */}<AppleMark size={size * 0.5} className="-translate-x-[3%] -translate-y-[9%]" /></span>;
   return <span aria-hidden="true" className={`flex shrink-0 items-center justify-center rounded-[12px] font-display font-semibold ${JOB_TINT[p.job]}`} style={{ width: size, height: size, fontSize: size * 0.42 }}>{p.name.slice(0, 1)}</span>;
 }
 export function SourceTag({ s }: { s: Source }) {
@@ -47,6 +47,23 @@ export function SourceTag({ s }: { s: Source }) {
 }
 function StatusTag({ s }: { s: Status }) {
   return <span className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-[12px] font-semibold ${STATUS[s].cls}`}>{STATUS[s].word}</span>;
+}
+
+/** Status without words (owner 2026-12-08 "let the visual do the explaining"). The word stays for screen readers and on hover.
+ *  1 = a glowing ring round the logo (the Workflow page's outline), 2 = a coloured edge down the row, 3 = an icon. */
+export type StatusLook = "1" | "2" | "3";
+const GLOW: Record<Status, string> = {
+  ok: "shadow-[0_0_0_2px_#12a150,0_0_14px_-1px_rgb(18_161_80/0.55)]",
+  watch: "shadow-[0_0_0_2px_#f59e0b,0_0_16px_-1px_rgb(245_158_11/0.65)]",
+  act: "shadow-[0_0_0_2px_#e5352b,0_0_18px_0px_rgb(229_53_43/0.65)]",
+};
+const EDGE: Record<Status, string> = { ok: "bg-[#12a150]", watch: "bg-[#f59e0b]", act: "bg-[#e5352b]" };
+function GlowMark({ p, size }: { p: Platform; size: number }) {
+  return <span role="img" aria-label={STATUS[p.status].word} title={STATUS[p.status].word} className={`inline-flex shrink-0 rounded-[12px] ${GLOW[p.status]}`}><Mark p={p} size={size} /></span>;
+}
+function StatusIcon({ s }: { s: Status }) {
+  const v = s === "ok" ? { I: IconOk, c: "text-[#12a150]" } : s === "watch" ? { I: IconClock, c: "text-[#d97706]" } : { I: IconErrors, c: "text-[#e5352b]" };
+  return <span role="img" aria-label={STATUS[s].word} title={STATUS[s].word} className={`inline-flex ${v.c}`}><v.I size={17} /></span>;
 }
 
 /** One quota: name, "used / limit", a bar, and a thin mark where the month will end at today's pace. A number we could not read is a dash with the reason. */
@@ -188,10 +205,11 @@ export type Density = "a" | "b" | "c";
 const COLS_A = "lg:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_minmax(0,21rem)_7.5rem]";
 
 /** A: no opening; every quota sits in the row on one line each, the cost note is an (i) by the price. */
-function RowA({ p, now }: { p: Platform; now: Date }) {
+function RowA({ p, now, sv = "1" }: { p: Platform; now: Date; sv?: StatusLook }) {
   return (
-    <li className={`grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2 px-4 py-3 sm:px-5 lg:items-center lg:gap-5 ${COLS_A}`}>
-      <span className="flex min-w-0 items-center gap-3"><Mark p={p} size={30} /><span className="min-w-0"><span className="flex flex-wrap items-center gap-1.5 text-[14px] font-semibold text-fg">{p.name}<StatusTag s={p.status} />{p.warn ? <InfoTip text={p.warn} tone={p.status === "act" ? "act" : "warn"} /> : null}</span><span className="block truncate text-[12px] text-mute">{p.plan}</span></span></span>
+    <li className={`relative grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2 px-4 py-3 sm:px-5 lg:items-center lg:gap-5 ${COLS_A}`}>
+      {sv === "2" ? <span role="img" aria-label={STATUS[p.status].word} title={STATUS[p.status].word} className={`absolute inset-y-2 left-0 w-1 rounded-r-full ${EDGE[p.status]}`} /> : null}
+      <span className="flex min-w-0 items-center gap-3">{sv === "1" ? <GlowMark p={p} size={30} /> : <Mark p={p} size={30} />}<span className="min-w-0"><span className="flex flex-wrap items-center gap-1.5 text-[14px] font-semibold text-fg">{p.name}{sv === "3" ? <StatusIcon s={p.status} /> : null}{p.warn ? <InfoTip text={p.warn} tone={p.status === "act" ? "act" : "warn"} /> : null}</span><span className="block truncate text-[12px] text-mute">{p.plan}</span></span></span>
       <span className="order-3 col-span-2 line-clamp-2 text-[13px] leading-snug text-mute lg:order-none lg:col-span-1">{p.does}</span>
       <span className="order-4 col-span-2 space-y-1.5 lg:order-none lg:col-span-1">{p.meters.length ? p.meters.map((m) => <MiniMeter key={m.label} m={m} now={now} />) : <span className="text-[12px] text-mute">No quota to watch</span>}</span>
       <span className="order-2 flex items-start justify-end gap-1.5 lg:order-none"><Cost p={p} /><span className="mt-[-2px]"><InfoTip text={p.costNote} tone="info" /></span></span>
@@ -238,7 +256,7 @@ function Tile({ p, now }: { p: Platform; now: Date }) {
 }
 
 /** The page (owner 2026-12-08: layout B, grouped by job): one list in a fixed-height box, a heading row per job with its total. */
-export function PlatformsView({ list, now, d = "a" }: { list: Platform[]; now: Date; d?: Density }) {
+export function PlatformsView({ list, now, d = "a", sv = "1" }: { list: Platform[]; now: Date; d?: Density; sv?: StatusLook }) {
   const t = totals(list);
   return (
     <>
@@ -260,7 +278,7 @@ export function PlatformsView({ list, now, d = "a" }: { list: Platform[]; now: D
                   <span className="text-[12px] font-normal text-fg/70">{j.line}</span>
                   <span className="num ml-auto text-[13px] font-semibold text-fg">{money(sum)}<span className="font-medium text-fg/60"> /mo</span></span>
                 </h2>
-                {d === "c" ? <ul className="grid gap-2.5 bg-bay p-2.5 sm:grid-cols-2 xl:grid-cols-3">{items.map((p) => <Tile key={p.id} p={p} now={now} />)}</ul> : <ul className="divide-y divide-hairsoft">{items.map((p) => (d === "a" ? <RowA key={p.id} p={p} now={now} /> : <RowB key={p.id} p={p} now={now} />))}</ul>}
+                {d === "c" ? <ul className="grid gap-2.5 bg-bay p-2.5 sm:grid-cols-2 xl:grid-cols-3">{items.map((p) => <Tile key={p.id} p={p} now={now} />)}</ul> : <ul className="divide-y divide-hairsoft">{items.map((p) => (d === "a" ? <RowA key={p.id} p={p} now={now} sv={sv} /> : <RowB key={p.id} p={p} now={now} />))}</ul>}
               </section>
             );
           })}
