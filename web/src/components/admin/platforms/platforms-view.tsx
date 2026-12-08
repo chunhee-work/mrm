@@ -71,7 +71,7 @@ export function MeterRow({ m, compact, now }: { m: Meter; compact?: boolean; now
   const reset = m.resetsAt ? countdown(m.resetsAt, now) : null;
   const pct = pctOf(m);
   const proj = m.projected != null && m.limit ? (m.projected / m.limit) * 100 : null;
-  const worst = pct ?? 0; // colour = how much is used now (owner 2026-12-08); the pace shows as the black mark and red text
+  const worst = pct ?? 0; // colour = how much is used now (owner 2026-12-08); the pace shows only as the black mark (no "ends ≈" text, owner)
   const tone = pct === null ? "bg-hair2" : worst >= 90 ? "bg-[#e5352b]" : worst >= 70 ? "bg-[#f59e0b]" : "bg-[#12a150]";
   const value = m.used === null ? "–" : m.limit === null ? fmtAmount(m.used, m.unit) : `${fmtAmount(m.used, m.unit)} / ${fmtAmount(m.limit, m.unit)}`;
   return (
@@ -88,7 +88,6 @@ export function MeterRow({ m, compact, now }: { m: Meter; compact?: boolean; now
         <p className="mt-1 flex flex-wrap items-center gap-x-3 text-[12px] text-mute">
           {m.used === null ? <span>{m.missing ?? "Not measured"}</span> : <SourceTag s={m.source} />}
           {m.limit === null && m.used !== null ? <span>no limit</span> : null}
-          {proj !== null && m.projected != null ? <span className={proj >= 100 ? "font-semibold text-[#c22a21]" : ""}>month ends ≈ {fmtAmount(m.projected, m.unit)}{proj >= 100 ? " (over)" : ""}</span> : null}
           {reset ? <span className="whitespace-nowrap">resets {reset.day} · <b className="font-semibold text-fg">{inDays(reset.days)}</b></span> : null}
         </p>
       ) : null}
@@ -101,10 +100,9 @@ export function MiniMeter({ m, now }: { m: Meter; now: Date }) {
   const reset = m.resetsAt ? countdown(m.resetsAt, now) : null;
   const pct = pctOf(m);
   const proj = m.projected != null && m.limit ? (m.projected / m.limit) * 100 : null;
-  const worst = pct ?? 0; // colour = how much is used now (owner 2026-12-08); the pace shows as the black mark and red text
+  const worst = pct ?? 0; // colour = how much is used now (owner 2026-12-08); the pace shows only as the black mark (no "ends ≈" text, owner)
   const tone = pct === null ? "bg-hair2" : worst >= 90 ? "bg-[#e5352b]" : worst >= 70 ? "bg-[#f59e0b]" : "bg-[#12a150]";
   const value = m.used === null ? "–" : m.limit === null ? fmtAmount(m.used, m.unit) : `${fmtAmount(m.used, m.unit)} / ${fmtAmount(m.limit, m.unit)}`;
-  const over = proj !== null && proj >= 100;
   return (
     <div className="min-w-0">
       <div className="grid grid-cols-[6.5rem_minmax(2.5rem,1fr)_auto] items-center gap-2.5">
@@ -115,10 +113,9 @@ export function MiniMeter({ m, now }: { m: Meter; now: Date }) {
         </span>
         <span className="num whitespace-nowrap text-right text-[13px] font-semibold text-fg">{value}</span>
       </div>
-      {m.used === null || reset || over ? (
+      {m.used === null || reset ? (
         <p className="mt-0.5 pl-[7.125rem] text-[11px] leading-tight text-mute">
           {m.used === null ? (m.missing ?? "Not measured") : null}
-          {over && m.projected != null ? <span className="font-semibold text-[#c22a21]">ends ≈ {fmtAmount(m.projected, m.unit)} (over){reset ? " · " : ""}</span> : null}
           {reset && m.used !== null ? <span className="whitespace-nowrap">resets {reset.day} · <b className="font-semibold text-fg">{inDays(reset.days)}</b></span> : null}
         </p>
       ) : null}
