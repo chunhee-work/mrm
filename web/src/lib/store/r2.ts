@@ -137,3 +137,15 @@ export async function r2List(r: R2, prefix: string, cursor?: string, limit = 100
   const more = /<IsTruncated>true<\/IsTruncated>/.test(xml) && !!next;
   return { keys, hasMore: more, cursor: more ? xmlText(next!) : undefined };
 }
+
+/** Like r2List, with each object's size: for the admin Platforms page's storage total. */
+export async function r2ListSized(r: R2, prefix: string, cursor?: string, limit = 1000, signal?: AbortSignal) {
+  const query: Record<string, string> = { "list-type": "2", prefix, "max-keys": String(limit) };
+  if (cursor) query["continuation-token"] = cursor;
+  const res = await call(presignUrl(r, { method: "GET", host: r.host, path: "/", query, expiresSec: 300 }), { signal }, "list", false);
+  const xml = await res.text();
+  const items = [...xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)].map((m) => ({ size: Number(/<Size>(\d+)<\/Size>/.exec(m[1])?.[1] ?? 0) }));
+  const next = /<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/.exec(xml)?.[1];
+  const more = /<IsTruncated>true<\/IsTruncated>/.test(xml) && !!next;
+  return { items, hasMore: more, cursor: more ? xmlText(next!) : undefined };
+}

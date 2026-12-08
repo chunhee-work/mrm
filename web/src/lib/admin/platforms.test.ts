@@ -1,0 +1,88 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { factsAgeDays, fmtAmount, pctOf, platforms, projectMonth, statusOf, totals, type Readings } from "./platforms";
+
+const GB = 1024 ** 3;
+const base = (over: Partial<Readings> = {}): Readings => ({
+  now: new Date("2026-12-08T06:00:00Z"),
+  neon: { dbBytes: 13_615_104, cuHours: 10, periodStart: "2026-12-01T00:00:00Z", periodEnd: "2027-01-01T00:00:00Z" },
+  r2: { bytes: 53_452_452, objects: 486 },
+  anthropic: { monthUsd: 0.75, source: "ours", credit: null },
+  jev: { monthCalls: 0, monthUsd: 0 },
+  resend: { month: 2, today: 0 },
+  payments: { lsSales: 0, lsUsd: 0, toyyibSales: 0, mode: "test" },
+  github: { minutes: 1346, runs: 798, isPrivate: false },
+  mac: { online: true, cpu: 2, memUsedGb: 8, memTotalGb: 16, diskUsedGb: 100, diskTotalGb: 228, busy: 0, slots: 20 },
+  ...over,
+});
+const get = (r: Readings, id: string) => platforms(r).find((p) => p.id === id)!;
+
+test("percent needs both sides and a limit", () => {
+  assert.equal(pctOf({ used: 25, limit: 100 }), 25);
+  assert.equal(pctOf({ used: null, limit: 100 }), null);
+  assert.equal(pctOf({ used: 5, limit: null }), null);
+});
+test("month projection is linear and waits for the first hour", () => {
+  const s = new Date("2026-12-01T00:00:00Z"), e = new Date("2027-01-01T00:00:00Z");
+  assert.equal(projectMonth(10, s, e, new Date("2026-12-01T00:30:00Z")), null);
+  assert.equal(Math.round(projectMonth(31, s, e, new Date("2026-12-11T00:00:00Z"))!), 96);
+});
+test("status: OK under 70, Watch from 70, Act now from 90 (used or projected)", () => {
+  assert.equal(statusOf([{ label: "x", used: 69, limit: 100, unit: "count", source: "live" }]), "ok");
+  assert.equal(statusOf([{ label: "x", used: 70, limit: 100, unit: "count", source: "live" }]), "watch");
+  assert.equal(statusOf([{ label: "x", used: 10, limit: 100, unit: "count", source: "live", projected: 95 }]), "act");
+  assert.equal(statusOf([{ label: "x", used: 99, limit: null, unit: "count", source: "live" }]), "ok");
+});
+test("Neon on pace to run out says the day and Act now", () => {
+  const n = get(base({ neon: { dbBytes: 1, cuHours: 42.7, periodStart: "2026-12-01T00:00:00Z", periodEnd: "2027-01-01T00:00:00Z" } }), "neon");
+  assert.equal(n.status, "act");
+  assert.match(n.warn ?? "", /around 18 Dec/);
+  const calm = get(base(), "neon");
+  assert.equal(calm.warn, undefined);
+  assert.equal(calm.status, "ok");
+});
+test("Neon without a key shows the reason, never a zero", () => {
+  const n = get(base({ neon: { dbBytes: 5, cuHours: null, periodStart: null, periodEnd: null, missing: "Needs NEON_API_KEY and NEON_PROJECT_ID" } }), "neon");
+  const c = n.meters.find((m) => m.label.startsWith("Compute"))!;
+  assert.equal(c.used, null); assert.match(c.missing!, /NEON_API_KEY/);
+});
+test("Mac mini: offline is Act now; a disk over 90% warns", () => {
+  assert.equal(get(base({ mac: { ...base().mac, online: false } }), "mac").status, "act");
+  const full = get(base({ mac: { ...base().mac, diskUsedGb: 213, diskTotalGb: 228 } }), "mac");
+  assert.equal(full.status, "act"); assert.match(full.warn ?? "", /93% full/);
+  assert.equal(get(base(), "mac").warn, undefined);
+});
+test("R2 costs nothing until 10 GB", () => {
+  assert.equal(get(base(), "r2").monthlyUsd, 0);
+  assert.equal(+get(base({ r2: { bytes: 12 * GB, objects: 1 } }), "r2").monthlyUsd!.toFixed(3), 0.03);
+});
+test("payment fees follow each provider's price", () => {
+  const r = base({ payments: { lsSales: 2, lsUsd: 50, toyyibSales: 4, mode: "live" } });
+  assert.equal(get(r, "lemonsqueezy").monthlyUsd, 3.5);
+  assert.equal(+get(r, "toyyibpay").monthlyUsd!.toFixed(2), 0.96);
+});
+test("GitHub: no limit while public, 2,000 when private", () => {
+  assert.equal(get(base(), "github").meters[0].limit, null);
+  assert.equal(get(base({ github: { minutes: 10, runs: 1, isPrivate: true } }), "github").meters[0].limit, 2000);
+});
+test("totals count unknown costs apart", () => {
+  const t = totals(platforms(base()));
+  assert.equal(t.unknown, 2); // xAI and OpenAI are not measured
+  assert.ok(t.usd > 24 && t.usd < 27);
+});
+test("every platform has a sentence and a link", () => {
+  for (const p of platforms(base())) { assert.ok(p.does.length > 20, p.id); assert.ok(p.link, p.id); }
+});
+test("formats", () => {
+  assert.equal(fmtAmount(13_615_104, "bytes"), "13 MB");
+  assert.equal(fmtAmount(10 * GB, "bytes"), "10 GB");
+  assert.equal(fmtAmount(42.7, "hours"), "43 h");
+  assert.equal(fmtAmount(8.5, "count"), "9");
+  assert.equal(fmtAmount(213.2, "gb"), "213 GB");
+  assert.equal(fmtAmount(null, "count"), "–");
+  assert.equal(factsAgeDays(new Date("2027-03-10T00:00:00Z"), "2026-12-08"), 92);
+});
+test("Neon compute without a key is tagged Estimate and says why", () => {
+  const n = get(base({ neon: { dbBytes: 1, cuHours: 40, periodStart: "2026-12-01T00:00:00Z", periodEnd: "2027-01-01T00:00:00Z", estimated: true } }), "neon");
+  assert.equal(n.meters[1].source, "estimate"); assert.match(n.costNote, /never sleeps/);
+});

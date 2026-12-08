@@ -1,0 +1,156 @@
+import "server-only";
+import { sql } from "drizzle-orm";
+import { db as defaultDb } from "@/db";
+import { orgSpend } from "./anthropic-admin";
+import { creditLeft } from "./credit";
+import { hostOf, pickWorker, ONLINE_SEC } from "./flow-place";
+import { ANTHROPIC_ONLY } from "./queries";
+import { r2Config, r2ListSized } from "@/lib/store/r2";
+import { monthOf, NEON_CU, type Readings } from "./platforms";
+
+// The live numbers behind /admin/platforms. Read-only. Every source is independent: one that fails or has no key
+// gives null with a short reason, never an error page. Nothing here prints or returns a key.
+type Db = typeof defaultDb;
+const TIMEOUT_MS = 6000;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const rowsOf = (r: any): any[] => (r?.rows ?? r) as any[];
+const n = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
+
+/** Small per-instance cache so an admin refreshing the page does not ask the platforms again each time. */
+const cache = new Map<string, { at: number; v: unknown }>();
+async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < ttlMs) return hit.v as T;
+  const v = await load();
+  cache.set(key, { at: Date.now(), v });
+  return v;
+}
+export const _resetPlatformCache = () => cache.clear();
+
+const withTimeout = (f: typeof fetch, ms = TIMEOUT_MS): typeof fetch => (input, init) => f(input, { ...init, signal: AbortSignal.timeout(ms) });
+
+/** Neon compute hours this billing period, from Neon's own API. Needs NEON_API_KEY and NEON_PROJECT_ID (names only in Vercel). */
+export async function neonCompute(env = process.env, f: typeof fetch = fetch): Promise<Pick<Readings["neon"], "cuHours" | "periodStart" | "periodEnd" | "missing">> {
+  const key = env.NEON_API_KEY?.trim(), id = env.NEON_PROJECT_ID?.trim();
+  if (!key || !id || !/^[a-z0-9-]{1,60}$/.test(id)) return { cuHours: null, periodStart: null, periodEnd: null, missing: "Needs NEON_API_KEY and NEON_PROJECT_ID" };
+  try {
+    return await cached("neon", 5 * 60_000, async () => {
+      const res = await withTimeout(f)(`https://console.neon.tech/api/v2/projects/${id}`, { headers: { authorization: `Bearer ${key}`, accept: "application/json" }, cache: "no-store" });
+      if (!res.ok) throw new Error(`Neon answered ${res.status}`);
+      const p = ((await res.json()) as { project?: Record<string, unknown> }).project ?? {};
+      const secs = Number(p.compute_time_seconds);
+      if (!Number.isFinite(secs) || secs < 0) throw new Error("no compute number");
+      return { cuHours: secs / 3600, periodStart: typeof p.consumption_period_start === "string" ? p.consumption_period_start : null, periodEnd: typeof p.consumption_period_end === "string" ? p.consumption_period_end : null };
+    });
+  } catch (e) {
+    return { cuHours: null, periodStart: null, periodEnd: null, missing: e instanceof Error && e.message.startsWith("Neon answered") ? e.message : "Neon did not answer" };
+  }
+}
+
+/** Total size and number of files in the case-files bucket (paged list, at most 50 pages = 50,000 files). */
+export async function r2Usage(env = process.env): Promise<Readings["r2"]> {
+  const r = r2Config(env);
+  if (!r) return { bytes: null, objects: null, missing: "Files are not on R2" };
+  try {
+    return await cached("r2", 10 * 60_000, async () => {
+      let bytes = 0, objects = 0, cursor: string | undefined;
+      for (let page = 0; page < 50; page++) {
+        const l = await r2ListSized(r, "", cursor, 1000, AbortSignal.timeout(TIMEOUT_MS));
+        for (const o of l.items) { bytes += o.size; objects++; }
+        if (!l.hasMore) return { bytes, objects };
+        cursor = l.cursor;
+      }
+      return { bytes, objects, missing: "More than 50,000 files: counted the first 50,000" };
+    });
+  } catch {
+    return { bytes: null, objects: null, missing: "R2 did not answer" };
+  }
+}
+
+/** Minutes of GitHub check runs this month (wall time of each run, a close stand-in for billed minutes) and whether the code is private. */
+export async function githubMinutes(now: Date, env = process.env, f: typeof fetch = fetch): Promise<Readings["github"]> {
+  const repo = (env.PLATFORMS_GITHUB_REPO ?? "chunhee-work/mrm").trim();
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return { minutes: null, runs: null, isPrivate: null, missing: "No repository set" };
+  const headers: Record<string, string> = { accept: "application/vnd.github+json", "user-agent": "autopilotclaim-admin" };
+  if (env.GITHUB_TOKEN?.trim()) headers.authorization = `Bearer ${env.GITHUB_TOKEN.trim()}`;
+  const get = async (path: string) => { const res = await withTimeout(f)(`https://api.github.com/${path}`, { headers, cache: "no-store" }); if (!res.ok) throw new Error(String(res.status)); return res.json(); };
+  try {
+    return await cached("github", 60 * 60_000, async () => {
+      const meta = (await get(`repos/${repo}`)) as { private?: boolean };
+      const from = monthOf(now).start.toISOString().slice(0, 10);
+      let ms = 0, runs = 0;
+      for (let page = 1; page <= 10; page++) {
+        const r = (await get(`repos/${repo}/actions/runs?created=%3E%3D${from}&per_page=100&page=${page}`)) as { workflow_runs?: { run_started_at?: string; updated_at?: string; status?: string }[] };
+        const list = r.workflow_runs ?? [];
+        for (const w of list) {
+          const a = Date.parse(w.run_started_at ?? ""), b = Date.parse(w.updated_at ?? "");
+          if (w.status === "completed" && Number.isFinite(a) && Number.isFinite(b) && b >= a) ms += Math.min(b - a, 6 * 3600_000);
+          runs++;
+        }
+        if (list.length < 100) break;
+      }
+      return { minutes: ms / 60_000, runs, isPrivate: meta.private === true };
+    });
+  } catch {
+    return { minutes: null, runs: null, isPrivate: null, missing: "GitHub did not answer (try again in an hour)" };
+  }
+}
+
+/** Everything the page needs, read in parallel. */
+export async function readPlatforms(db: Db = defaultDb, now = new Date()): Promise<Readings> {
+  const { start } = monthOf(now);
+  const startIso = start.toISOString();
+  const [ownRow, workers, neonC, r2, gh, org] = await Promise.all([
+    db.execute(sql`SELECT pg_database_size(current_database()) db_bytes,
+      (SELECT count(*) FROM email_log WHERE status = 'sent' AND at >= ${startIso}) em_month,
+      (SELECT count(*) FROM email_log WHERE status = 'sent' AND at >= date_trunc('day', now())) em_today,
+      (SELECT count(*) FROM payment_orders WHERE status = 'paid' AND provider = 'lemonsqueezy' AND paid_at >= ${startIso}) ls_n,
+      (SELECT coalesce(sum(amount_minor), 0) FROM payment_orders WHERE status = 'paid' AND provider = 'lemonsqueezy' AND paid_at >= ${startIso}) ls_cents,
+      (SELECT count(*) FROM payment_orders WHERE status = 'paid' AND provider = 'toyyibpay' AND paid_at >= ${startIso}) ty_n,
+      (SELECT coalesce(sum(cost_usd), 0) FROM llm_calls c WHERE at >= ${startIso} AND ${ANTHROPIC_ONLY}) ai_usd,
+      (SELECT count(*) FROM llm_calls c WHERE at >= ${startIso} AND c.model LIKE 'jev%') jev_n,
+      (SELECT sum(cost_usd) FROM llm_calls c WHERE at >= ${startIso} AND c.model LIKE 'jev%') jev_usd,
+      (SELECT count(*) FROM jobs WHERE state = 'running') busy`).then((r) => rowsOf(r)[0] ?? {}),
+    db.execute(sql`SELECT id, extract(epoch FROM now() - seen_at) ago, to_jsonb(w) -> 'host_stats' host FROM worker_runtimes w ORDER BY seen_at DESC LIMIT 5`).then(rowsOf).catch(() => []),
+    neonCompute(),
+    r2Usage(),
+    githubMinutes(now),
+    orgSpend(),
+  ]);
+  const w = pickWorker(workers.map((r) => ({ id: String(r.id), chrome: true, ago: r.ago === null || r.ago === undefined ? null : Number(r.ago), host: typeof r.host === "string" ? JSON.parse(r.host) : r.host })));
+  const host = hostOf(w?.host ?? null, now.getTime() / 1000);
+  const online = !!w && w.ago !== null && w.ago < ONLINE_SEC;
+
+  // Anthropic: its own bill when connected (whole account, a few hours behind), else our own count
+  const orgDays = org.state === "ok" ? org.days : org.state === "unavailable" ? org.days ?? [] : [];
+  const monthKey = startIso.slice(0, 10);
+  const fromBill = orgDays.length ? orgDays.filter((d) => d.date >= monthKey).reduce((a, d) => a + d.usd, 0) : null;
+  const credit = org.state === "not_connected" ? null : creditLeft(orgDays, now);
+
+  const out: Readings = {
+    now,
+    // no Neon key: the database never sleeps (the worker checks in every 30 s), so a fair estimate is its fixed size times the hours so far
+    neon: { dbBytes: ownRow.db_bytes === undefined ? null : n(ownRow.db_bytes), ...(neonC.cuHours === null && neonC.missing?.startsWith("Needs")
+      ? { cuHours: (NEON_CU * (now.getTime() - start.getTime())) / 3600_000, periodStart: startIso, periodEnd: monthOf(now).end.toISOString(), estimated: true }
+      : neonC) },
+    r2,
+    anthropic: { monthUsd: fromBill ?? n(ownRow.ai_usd), source: fromBill !== null ? "live" : "ours", credit: credit ? { used: credit.used, total: credit.total } : null },
+    jev: { monthCalls: n(ownRow.jev_n), monthUsd: ownRow.jev_usd === null || ownRow.jev_usd === undefined ? (n(ownRow.jev_n) ? null : 0) : n(ownRow.jev_usd) },
+    resend: { month: n(ownRow.em_month), today: n(ownRow.em_today) },
+    payments: { lsSales: n(ownRow.ls_n), lsUsd: n(ownRow.ls_cents) / 100, toyyibSales: n(ownRow.ty_n), mode: process.env.PAYMENTS_MODE === "live" ? "live" : "test" },
+    github: gh,
+    mac: { online, cpu: host.cpu, memUsedGb: host.memUsedGb, memTotalGb: host.memTotalGb, diskUsedGb: host.diskUsedGb, diskTotalGb: host.diskTotalGb, busy: n(ownRow.busy), slots: host.slots },
+  };
+  return withFixture(out);
+}
+
+/** Local screenshots only (never in production): PLATFORMS_FIXTURE names a JSON file whose parts replace the readings, so a page can be shown with numbers the local machine cannot fetch. */
+export function withFixture(r: Readings, env: NodeJS.ProcessEnv = process.env): Readings {
+  const file = env.PLATFORMS_FIXTURE?.trim();
+  if (!file || env.NODE_ENV === "production" || env.VERCEL) return r;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const fx = JSON.parse(require("node:fs").readFileSync(file, "utf8")) as Partial<Record<keyof Readings, object>>;
+  const merged = { ...r } as Record<string, unknown>;
+  for (const [k, v] of Object.entries(fx)) if (k !== "now" && v && typeof v === "object") merged[k] = { ...(merged[k] as object), ...v };
+  return merged as Readings;
+}

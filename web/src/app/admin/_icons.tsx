@@ -16,6 +16,7 @@ export const IconUsers = (p: P) => <I {...p}><circle cx="6.75" cy="6" r="2.75" /
 export const IconCost = (p: P) => <I {...p}><circle cx="9" cy="9" r="6.75" /><path d="M11.25 6.75c-.4-.8-1.2-1.25-2.25-1.25-1.4 0-2.25.7-2.25 1.75 0 2.5 4.75 1 4.75 3.5 0 1.05-1 1.75-2.5 1.75-1.15 0-2.05-.5-2.5-1.35M9 4v1.5M9 12.5V14" /></I>;
 export const IconCases = (p: P) => <I {...p}><path d="M3.75 1.75h7.5l3 3v11.5H3.75z" /><path d="M11.25 1.75v3h3M6.5 8.25h5M6.5 11.25h5" /></I>;
 export const IconErrors = (p: P) => <I {...p}><path d="M9 2.25l7 12.5H2z" /><path d="M9 7v3.75M9 12.25v.75" /></I>;
+export const IconPlatforms = (p: P) => <I {...p}><path d="M2.75 2.75h12.5v3.5H2.75zM2.75 7.75h12.5v3.5H2.75zM2.75 12.75h12.5v2.5H2.75z" /><path d="M5 4.5h.01M5 9.5h.01" strokeWidth="2" /></I>;
 export const IconHealth = (p: P) => <I {...p}><path d="M1.5 9.5h3.25l1.75-4.5 3.25 8.5 2-5 .9 1h3.85" /></I>;
 export const IconTodo = (p: P) => <I {...p}><path d="M2.5 4.5l1.5 1.5 2.5-3M2.5 11.5l1.5 1.5 2.5-3M9.25 4.75h6.25M9.25 11.75h6.25" /></I>;
 export const IconMail = (p: P) => <I {...p}><path d="M2.25 3.75h13.5v10.5H2.25z" /><path d="M2.5 4.25L9 9.75l6.5-5.5" /></I>;
