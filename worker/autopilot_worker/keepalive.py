@@ -28,6 +28,11 @@ class KeepAlive:
         with self._lock:
             self._ports.add(int(port))
 
+    def discard(self, port: int) -> None:
+        """A Chrome that is gone or logged out: the next full pass adds it again if it is logged in."""
+        with self._lock:
+            self._ports.discard(int(port))
+
     def ports(self) -> list[int]:
         with self._lock:
             return sorted(self._ports)

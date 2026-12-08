@@ -255,3 +255,46 @@ def test_a_chrome_that_lost_its_login_wakes_the_pass_but_not_more_than_every_10_
     c.t += 61
     c.t += 200
     assert g.mode() == "full"
+
+
+def test_a_ring_clears_an_old_wake_time_so_a_nearer_job_is_seen():
+    c, b = Clock(), Bell()
+    due = {"v": 1500.0}
+    g = gate(b, c, queued=lambda: due["v"])
+    g.mode()
+    c.t += 200
+    assert g.mode() == "quiet" and g.wake_at > 0
+    b.etag = '"r"'
+    c.t += 2
+    assert g.mode() == "full" and g.wake_at == 0  # the ring starts the look over
+    due["v"] = 300.0
+    c.t += 200
+    assert g.mode() == "quiet"  # grace over, due in 300 s
+    c.t += 301
+    assert g.mode() == "full"
+
+
+def test_nothing_waiting_is_asked_once_per_activity():
+    c, b = Clock(), Bell()
+    asked = []
+    g = gate(b, c, queued=lambda: asked.append(1))  # returns None
+    g.mode()
+    for _ in range(15):
+        c.t += 130
+        g.mode()
+    assert len(asked) == 1
+    b.etag = '"r"'
+    c.t += 2
+    g.mode()
+    c.t += 200
+    g.mode()
+    assert len(asked) == 2
+
+
+def test_keepalive_discard():
+    from autopilot_worker.keepalive import KeepAlive
+
+    k = KeepAlive(lambda p: None)
+    k.add(9322)
+    k.discard(9322)
+    assert k.ports() == []

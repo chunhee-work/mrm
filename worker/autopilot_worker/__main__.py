@@ -1091,7 +1091,13 @@ def main() -> None:
         # a quiet pass, no Neon: a Chrome the last full pass kept has lost its Merimen login (or is gone) -> the full pass logs it in again
         from .cdp_client import page_block as _pb
 
-        return any((lambda i: i is None or _pb(i) is not None)(_inspect(port)) for port in (alive_box[0].ports() if alive_box[0] else []))
+        out = False
+        for port in (alive_box[0].ports() if alive_box[0] else []):
+            info = _inspect(port)
+            if info is None or _pb(info) is not None:
+                alive_box[0].discard(port)  # asked once per loss: the full pass it wakes adds the port again only if it is logged in
+                out = True
+        return out
 
     gate = _doorbell.start(cfg, repo, health=_chromes_out)
     alive = _KeepAlive(_keep) if gate else None

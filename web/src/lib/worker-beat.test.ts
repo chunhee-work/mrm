@@ -54,7 +54,13 @@ test("ringDoorbell: never throws, needs R2, rings at most once per 3 s", async (
     assert.ok(urls[0].includes("/doorbell/ring?"));
     globalThis.fetch = (async () => { throw new Error("down"); }) as typeof fetch;
     t += 4000;
-    await ringDoorbell(ENV, () => t); // fails quietly
+    let n = 0;
+    globalThis.fetch = (async () => { n++; throw new Error("down"); }) as typeof fetch;
+    await ringDoorbell(ENV, () => t); // fails quietly: two tries
+    assert.equal(n, 2);
+    await ringDoorbell(ENV, () => t + 5000); // inside the 10 s pause: no call at all
+    assert.equal(n, 2);
+    t += 11000;
     // a failed ring does not silence the next one
     let calls = 0;
     globalThis.fetch = (async () => { calls++; return calls === 1 ? new Response("", { status: 500 }) : new Response("", { status: 200 }); }) as typeof fetch;

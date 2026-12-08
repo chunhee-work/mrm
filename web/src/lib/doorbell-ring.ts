@@ -6,11 +6,13 @@ const RING_MS = 1500;
 const EVERY_MS = 3000; // one ring per server instance per 3 s is enough: the worker answers within its 2 s look
 
 let lastRing = -1e12;
+let failedAt = -1e12; // R2 down: no ring for FAIL_PAUSE_MS, so a route with many writes is not slowed by every one of them
+const FAIL_PAUSE_MS = 10_000;
 
 export async function ringDoorbell(env: NodeJS.ProcessEnv = process.env, nowMs: () => number = Date.now): Promise<void> {
   const r = r2Config(env);
   if (!r) return;
-  if (nowMs() - lastRing < EVERY_MS) return; // the worker's full mode lasts far longer than this (doorbell.py GRACE)
+  if (nowMs() - lastRing < EVERY_MS || nowMs() - failedAt < FAIL_PAUSE_MS) return; // the worker's full mode lasts far longer than this (doorbell.py GRACE)
   // `lastRing` is set only once the bell really rang, so a failed ring never silences the next write. One retry on a fault.
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -22,11 +24,12 @@ export async function ringDoorbell(env: NodeJS.ProcessEnv = process.env, nowMs: 
       if (res.ok) { lastRing = nowMs(); return; }
     } catch { /* tried once more below */ }
   }
+  failedAt = nowMs();
   console.error("doorbell not rung"); // the worker's 30-minute sweep still finds the work
 }
 
 /** Tests only. */
-export const forgetRing = () => { lastRing = -1e12; };
+export const forgetRing = () => { lastRing = -1e12; failedAt = -1e12; };
 
 // Anything that is not a plain read counts as a write (a missed ring costs the worker up to 30 minutes, an extra one costs nothing much).
 // A WITH query is a write only when it contains one.

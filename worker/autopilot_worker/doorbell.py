@@ -59,6 +59,7 @@ class Gate:
         self.health_at = 0.0
         self.health_wake = -1e9
         self.wake_at = 0.0
+        self.nothing_waits = False  # next_work() said None: it cannot change without activity, so no more looks until then
         self.grace, self.extend, self.max_extend, self.idle_full = grace, extend, max_extend, idle_full
         self.etag: str | None = None  # None = never looked (the first look only remembers it, but the start itself is activity)
         self.looked = False
@@ -91,18 +92,20 @@ class Gate:
         now = self.clock()
         if self.rung():
             self.rings += 1
-            self.activity = now
+            self._touch(now)
         if busy:
-            self.activity = now
+            self._touch(now)
         full = now - self.activity < self.grace or now - self.last_full >= self.idle_full or now < self.extended_until
         if self.wake_at and now >= self.wake_at:  # a job's not_before came due
             self.wake_at = 0.0
             self.extended_until = now + self.extend
             full = True
-        if not full and not self.wake_at and now - self.activity < self.max_extend and now - self.checked_at >= self.extend and self.next_work:
+        if not full and not self.wake_at and not self.nothing_waits and now - self.activity < self.max_extend and now - self.checked_at >= self.extend and self.next_work:
             self.checked_at = now
             try:
                 wait = self.next_work()
+                if wait is None:
+                    self.nothing_waits = True
                 if wait is not None and wait <= self.extend:
                     self.extended_until = now + self.extend
                     full = True
@@ -116,7 +119,7 @@ class Gate:
             try:
                 if self.health() and now - self.health_wake >= HEALTH_WAKE_MIN:
                     self.health_wake = now  # a session fell out while idle: the full pass logs it in again, as before
-                    self.activity = now
+                    self._touch(now)
                     full = True
             except Exception as e:  # noqa: BLE001
                 self._miss("chrome look", e)
@@ -126,9 +129,16 @@ class Gate:
         self.quiet = not full
         return "quiet" if self.quiet else "full"
 
+    def _touch(self, now: float) -> None:
+        """Something happened (a ring, a job, a wake): the waiting-work look starts over."""
+        self.activity = now
+        self.wake_at = 0.0
+        self.checked_at = 0.0
+        self.nothing_waits = False
+
     def activity_now(self) -> None:
         """A job was claimed or ended: stay in full mode for the grace."""
-        self.activity = self.clock()
+        self._touch(self.clock())
 
     _last_miss = -1e9
 
