@@ -65,19 +65,31 @@ test("isWrite: only changes ring", () => {
   for (const q of ["SELECT 1", " select * from jobs", "", undefined]) assert.equal(isWrite(q), false, String(q));
 });
 
-test("withDoorbell: rings after a write, not after a read, and once after a transaction", async () => {
+test("withDoorbell: rings after a write (also through client.query), not after a read or a failed write", async () => {
   const rang: string[] = [];
-  const raw = Object.assign(async (q: string) => ({ q }), { transaction: async () => ["ok"], extra: 1 });
+  class Lazy extends Promise<unknown> { queryData?: string } // like neon's NeonQueryPromise: a Promise subclass that carries its query
+  const lazy = (q: string, fail = false) => {
+    const p = new Lazy((res, rej) => setTimeout(() => (fail ? rej(new Error("x")) : res({ q })), 0));
+    p.queryData = q;
+    return p;
+  };
+  const raw = Object.assign((q: string) => lazy(q, q.includes("FAIL")), { query: (q: string) => lazy(q, q.includes("FAIL")), transaction: async () => ["ok"], extra: 1 });
   const db = withDoorbell(raw, async () => { rang.push("ring"); }) as typeof raw;
   assert.deepEqual(await db("SELECT 1"), { q: "SELECT 1" });
   assert.equal(rang.length, 0);
-  await db("UPDATE jobs SET state = 'queued'");
+  assert.deepEqual(await db("UPDATE jobs SET state = 'queued'"), { q: "UPDATE jobs SET state = 'queued'" });
   assert.equal(rang.length, 1);
-  assert.deepEqual(await db.transaction(), ["ok"]);
+  await db.query("INSERT INTO t");
   assert.equal(rang.length, 2);
+  await db.query("SELECT 2");
+  assert.equal(rang.length, 2);
+  const lz = db.query("DELETE FROM t") as unknown as { queryData?: string };
+  assert.equal(lz.queryData, "DELETE FROM t"); // a batch still finds the query on the lazy promise
+  await lz;
+  assert.equal(rang.length, 3);
+  assert.deepEqual(await db.transaction(), ["ok"]);
+  assert.equal(rang.length, 4);
   assert.equal(db.extra, 1);
-  // a failed write does not ring
-  const bad = withDoorbell(async (_q: string) => { throw new Error("x"); }, async () => { rang.push("bad"); });
-  await assert.rejects(() => bad("INSERT INTO t"));
-  assert.equal(rang.includes("bad"), false);
+  await assert.rejects(() => db("UPDATE FAIL") as Promise<unknown>);
+  assert.equal(rang.length, 4);
 });
