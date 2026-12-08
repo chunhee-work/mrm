@@ -1085,8 +1085,17 @@ def main() -> None:
     from . import doorbell as _doorbell
     from .keepalive import KeepAlive as _KeepAlive
 
-    gate = _doorbell.start(cfg, repo)
+    alive_box: list = [None]
+
+    def _chromes_out() -> bool:
+        # a quiet pass, no Neon: a Chrome the last full pass kept has lost its Merimen login (or is gone) -> the full pass logs it in again
+        from .cdp_client import page_block as _pb
+
+        return any((lambda i: i is None or _pb(i) is not None)(_inspect(port)) for port in (alive_box[0].ports() if alive_box[0] else []))
+
+    gate = _doorbell.start(cfg, repo, health=_chromes_out)
     alive = _KeepAlive(_keep) if gate else None
+    alive_box[0] = alive
     if alive:
         alive.start()
 
@@ -1235,13 +1244,16 @@ def main() -> None:
                 host_stats.report(repo, cfg.worker_id, cfg.slots)
                 time.sleep(cfg.poll_seconds)
                 continue
-            ran = tick(cfg, repo, launch=_launch, inspect=_inspect, namer=namer, driver=driver, download=download, keep=_keep_and_track, fetch_page=fetch_page, master=master,
-                 page_for=page_for if shots else None, put_blob=put_blob if shots else None, delete_blob=delete_blob if shots else None, side_check=side_check,
-                 forget_files=forget_files, relogin_fetch=relogin_fetch)
-            if gate:
-                if ran:
+            ran = True  # a tick that raised counts as activity too (a job may have run long before it)
+            try:
+                ran = tick(cfg, repo, launch=_launch, inspect=_inspect, namer=namer, driver=driver, download=download, keep=_keep_and_track, fetch_page=fetch_page, master=master,
+                           page_for=page_for if shots else None, put_blob=put_blob if shots else None, delete_blob=delete_blob if shots else None, side_check=side_check,
+                           forget_files=forget_files, relogin_fetch=relogin_fetch)
+            finally:
+                if gate and ran:
                     gate.activity_now()  # a job just ended: the follow-up passes stay full for the grace
-                elif gate.swept:
+            if gate:
+                if not ran and gate.swept:
                     _alerts.check(cfg, repo)
         except Exception as e:
             print(tick_error_line(e), file=sys.stderr)

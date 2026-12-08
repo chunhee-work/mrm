@@ -202,9 +202,17 @@ class PgRepo:
         rows = self.db.execute(PLATE_AHEAD_SQL, (job_id, case_id))
         return (str(rows[0][0]), bool(rows[0][1])) if rows else None
 
-    def has_queued(self) -> bool:
-        """Any job waiting for a worker (the doorbell gate keeps the full mode while one does, plan #273)."""
-        return bool(self.db.execute("SELECT 1 FROM jobs WHERE state = 'queued' LIMIT 1"))
+    def next_work(self, lease_seconds: int = 900) -> float | None:
+        """Seconds until the earliest job a worker can take: a queued job (its not_before, 0 when due), or a running one whose lease has
+        run out (0: reclaim_stale puts it back). None = nothing waits. The doorbell gate keeps full mode while this is small (plan #273)."""
+        rows = self.db.execute(
+            """SELECT MIN(w) FROM (
+                 SELECT GREATEST(0, EXTRACT(EPOCH FROM (COALESCE(not_before, now()) - now()))) AS w FROM jobs WHERE state = 'queued'
+                 UNION ALL
+                 SELECT 0 FROM jobs WHERE state = 'running' AND (locked_at IS NULL OR locked_at < now() - (%s || ' seconds')::interval)
+               ) t""", (int(lease_seconds),))
+        v = rows[0][0] if rows else None
+        return None if v is None else float(v)
 
     def heartbeat(self, worker_id: str, model: str, chrome_ok: bool) -> None:
         from . import doorbell

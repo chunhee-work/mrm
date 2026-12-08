@@ -26,12 +26,14 @@ from .blobstore import R2, presign
 
 BELL_KEY = "doorbell/ring"
 BEAT_PREFIX = "heartbeat/"
-GRACE = 180.0  # s of full passes after a ring / a job / the start
+GRACE = 180.0  # s of full passes after a ring / a job / the start. Must stay far above the website's ring throttle (doorbell-ring.ts EVERY_MS, 3 s): a ring it skipped is caught by this
 EXTEND = 120.0  # s a full mode lasts past the grace while a queued job waits (checked once per EXTEND)
 MAX_EXTEND = 1800.0  # s after the last activity: no more extending (a job that waits for days must not hold Neon awake)
 IDLE_FULL = 1800.0  # s between two safety-net full passes with nothing ringing
 BEAT_EVERY = 20.0  # s between two heartbeat files (the website calls a worker gone after 90 s)
-TIMEOUT = 8.0
+TIMEOUT = 4.0
+HEALTH_EVERY = 60.0  # s between two local looks at the Chromes in a quiet pass (no Neon)
+HEALTH_WAKE_MIN = 600.0  # s between two wake-ups the Chrome look may ask for (a login that cannot be fixed must not hold Neon awake)
 
 
 def _call(r2: R2, method: str, key: str, data: bytes | None = None, *, opener=None, timeout: float = TIMEOUT):
@@ -49,9 +51,14 @@ def _call(r2: R2, method: str, key: str, data: bytes | None = None, *, opener=No
 class Gate:
     """Decides, once per poll, between a full and a quiet pass. Not thread safe: the main loop only."""
 
-    def __init__(self, r2: R2, *, has_queued=None, clock=time.monotonic, opener=None, grace=GRACE, extend=EXTEND, max_extend=MAX_EXTEND,
+    def __init__(self, r2: R2, *, next_work=None, health=None, clock=time.monotonic, opener=None, grace=GRACE, extend=EXTEND, max_extend=MAX_EXTEND,
                  idle_full=IDLE_FULL):
-        self.r2, self.has_queued, self.clock, self.opener = r2, has_queued, clock, opener
+        # next_work() -> seconds until the earliest job a worker can take (0 = now, a stale lease counts as 0), None = nothing waits (one Neon query)
+        # health() -> True when a Chrome the last full pass kept is logged out or gone (local look, no Neon)
+        self.r2, self.next_work, self.health, self.clock, self.opener = r2, next_work, health, clock, opener
+        self.health_at = 0.0
+        self.health_wake = -1e9
+        self.wake_at = 0.0
         self.grace, self.extend, self.max_extend, self.idle_full = grace, extend, max_extend, idle_full
         self.etag: str | None = None  # None = never looked (the first look only remembers it, but the start itself is activity)
         self.looked = False
@@ -88,15 +95,31 @@ class Gate:
         if busy:
             self.activity = now
         full = now - self.activity < self.grace or now - self.last_full >= self.idle_full or now < self.extended_until
-        if not full and now - self.activity < self.max_extend and now - self.checked_at >= self.extend and self.has_queued:
+        if self.wake_at and now >= self.wake_at:  # a job's not_before came due
+            self.wake_at = 0.0
+            self.extended_until = now + self.extend
+            full = True
+        if not full and not self.wake_at and now - self.activity < self.max_extend and now - self.checked_at >= self.extend and self.next_work:
             self.checked_at = now
             try:
-                if self.has_queued():
+                wait = self.next_work()
+                if wait is not None and wait <= self.extend:
                     self.extended_until = now + self.extend
                     full = True
+                elif wait is not None:
+                    self.wake_at = now + wait  # quiet until it is due
             except Exception as e:  # noqa: BLE001  (not known: stay awake one more round, as before)
                 self._miss("queued look", e)
                 full = True
+        if not full and self.health and now - self.health_at >= HEALTH_EVERY:
+            self.health_at = now
+            try:
+                if self.health() and now - self.health_wake >= HEALTH_WAKE_MIN:
+                    self.health_wake = now  # a session fell out while idle: the full pass logs it in again, as before
+                    self.activity = now
+                    full = True
+            except Exception as e:  # noqa: BLE001
+                self._miss("chrome look", e)
         self.swept = full and now - self.activity >= self.grace and now >= self.extended_until
         if full:
             self.last_full = now
@@ -158,13 +181,14 @@ def host(stats_json: str) -> None:
         _beat["t"] = -1e9  # the next beat is written at once: the page shows fresh numbers
 
 
-def start(cfg, repo) -> Gate | None:
+def start(cfg, repo, health=None) -> Gate | None:
     """WORKER_DOORBELL=on and R2 set up -> the gate, else None (today's loop)."""
     global GATE
     if (os.environ.get("WORKER_DOORBELL", "").strip().lower() not in ("on", "1", "true")) or not isinstance(cfg.r2, R2):
         GATE = None
         return None
     idle = float(os.environ.get("WORKER_IDLE_FULL_SECONDS") or IDLE_FULL)
-    GATE = Gate(cfg.r2, has_queued=getattr(repo, "has_queued", None), idle_full=max(60.0, idle))
+    nw = getattr(repo, "next_work", None)
+    GATE = Gate(cfg.r2, next_work=(lambda: nw(cfg.lease_seconds)) if nw else None, health=health, idle_full=max(60.0, idle))
     print(f"worker doorbell on: Neon is asked only when the bell rings, a job runs, or every {int(GATE.idle_full)} s", flush=True)
     return GATE

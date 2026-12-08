@@ -50,8 +50,8 @@ class _Resp:
         return False
 
 
-def gate(bell, clock, queued=lambda: False, **kw):
-    return Gate(R, has_queued=queued, clock=clock, opener=bell, **kw)
+def gate(bell, clock, queued=lambda: None, **kw):
+    return Gate(R, next_work=queued, clock=clock, opener=bell, **kw)
 
 
 def test_start_is_full_then_quiet_after_grace():
@@ -119,12 +119,11 @@ def test_a_running_job_keeps_it_full_and_the_grace_runs_from_its_end():
 
 def test_queued_job_extends_but_is_capped():
     c, b = Clock(), Bell()
-    waiting = {"on": True}
     asked = []
 
     def queued():
         asked.append(c.t)
-        return waiting["on"]
+        return 0.0  # a job can be taken now
 
     g = gate(b, c, queued=queued)
     g.mode()
@@ -227,3 +226,32 @@ def test_alerts_thread_waits_while_quiet(monkeypatch):
     monkeypatch.setattr(doorbell, "GATE", g)
     g.quiet = True
     assert doorbell.is_quiet() is True
+
+
+def test_a_job_due_later_keeps_it_quiet_until_it_is_due():
+    c, b = Clock(), Bell()
+    g = gate(b, c, queued=lambda: 400.0)
+    g.mode()
+    c.t += 200
+    assert g.mode() == "quiet"  # asked once: due in 400 s
+    c.t += 300
+    assert g.mode() == "quiet"
+    c.t += 150  # past 400 s since the look
+    assert g.mode() == "full"
+
+
+def test_a_chrome_that_lost_its_login_wakes_the_pass_but_not_more_than_every_10_min():
+    c, b = Clock(), Bell()
+    out = {"v": False}
+    g = gate(b, c, health=lambda: out["v"])
+    g.mode()
+    c.t += 300
+    assert g.mode() == "quiet"
+    out["v"] = True
+    c.t += 61
+    assert g.mode() == "full"
+    c.t += 400  # grace over, still logged out: not again before 10 min
+    assert g.mode() == "quiet"
+    c.t += 61
+    c.t += 200
+    assert g.mode() == "full"

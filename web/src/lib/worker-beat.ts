@@ -26,7 +26,7 @@ const withAt = (h: unknown, ago: number, now: number) =>
 const decode = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
 
 async function readBeats(r: R2, now: number): Promise<R2Beat[]> {
-  const q = { "list-type": "2", prefix: BEAT_PREFIX, "max-keys": "20" };
+  const q = { "list-type": "2", prefix: BEAT_PREFIX, "max-keys": "100" };
   const listUrl = presignUrl(r, { method: "GET", host: r.host, path: "/", query: q, expiresSec: 60 });
   const res = await fetch(listUrl, { cache: "no-store", signal: AbortSignal.timeout(READ_MS) });
   if (!res.ok) throw new Error(`list ${res.status}`);

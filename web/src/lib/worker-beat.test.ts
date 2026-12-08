@@ -55,14 +55,22 @@ test("ringDoorbell: never throws, needs R2, rings at most once per 3 s", async (
     globalThis.fetch = (async () => { throw new Error("down"); }) as typeof fetch;
     t += 4000;
     await ringDoorbell(ENV, () => t); // fails quietly
+    // a failed ring does not silence the next one
+    let calls = 0;
+    globalThis.fetch = (async () => { calls++; return calls === 1 ? new Response("", { status: 500 }) : new Response("", { status: 200 }); }) as typeof fetch;
+    t += 4000;
+    await ringDoorbell(ENV, () => t); // first try 500, retry 200
+    assert.equal(calls, 2);
+    await ringDoorbell(ENV, () => t + 100); // rang: throttled now
+    assert.equal(calls, 2);
   } finally {
     globalThis.fetch = real;
   }
 });
 
 test("isWrite: only changes ring", () => {
-  for (const q of ["INSERT INTO jobs", "  update cases set", "delete from x", "WITH q AS (UPDATE jobs ...) SELECT 1"]) assert.equal(isWrite(q), true, q);
-  for (const q of ["SELECT 1", " select * from jobs", "", undefined]) assert.equal(isWrite(q), false, String(q));
+  for (const q of ["INSERT INTO jobs", "  update cases set", "delete from x", "WITH q AS (UPDATE jobs ...) SELECT 1", "(UPDATE x SET a=1)", "TRUNCATE t", "CALL f()"]) assert.equal(isWrite(q), true, q);
+  for (const q of ["SELECT 1", " select * from jobs", "WITH a AS (SELECT 1) SELECT * FROM a", "", undefined]) assert.equal(isWrite(q), false, String(q));
 });
 
 test("withDoorbell: rings after a write (also through client.query), not after a read or a failed write", async () => {

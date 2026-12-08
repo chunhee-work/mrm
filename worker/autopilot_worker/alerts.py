@@ -106,7 +106,15 @@ def ensure_thread(cfg, repo, *, every: float = 60.0) -> None:
     _thread[0].start()
 
 
+_check_lock = __import__("threading").Lock()
+
+
 def check(cfg, repo, *, now=time.time) -> list[str]:
+    with _check_lock:  # the alerts thread and the doorbell's sweep pass may meet: one at a time (one state file)
+        return _check(cfg, repo, now=now)
+
+
+def _check(cfg, repo, *, now=time.time) -> list[str]:
     """One pass (housekeeping). -> what was mailed, as fixed words (for tests and the log)."""
     done = []
     st = _load()
