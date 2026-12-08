@@ -33,7 +33,7 @@ test("GitHub: pages through runs, caps one run at 6 h, reads private", async () 
   _resetPlatformCache();
   const run = (mins: number) => ({ status: "completed", run_started_at: "2026-12-02T00:00:00Z", updated_at: new Date(Date.parse("2026-12-02T00:00:00Z") + mins * 60_000).toISOString() });
   const pages: Record<string, unknown> = {
-    "1": { workflow_runs: Array.from({ length: 100 }, () => run(2)) },
+    "1": { total_count: 102, workflow_runs: Array.from({ length: 100 }, () => run(2)) },
     "2": { workflow_runs: [run(1000), { status: "in_progress", run_started_at: "2026-12-02T00:00:00Z", updated_at: "2026-12-02T01:00:00Z" }] },
   };
   const r = await githubMinutes(new Date("2026-12-08T00:00:00Z"), {} as NodeJS.ProcessEnv, (async (u: string) => {
@@ -60,5 +60,10 @@ test("GitHub: a refusal is kept for a while, not asked again on the next refresh
   const now = new Date("2026-12-08T00:00:00Z");
   await githubMinutes(now, {} as NodeJS.ProcessEnv, f);
   await githubMinutes(now, {} as NodeJS.ProcessEnv, f);
-  assert.equal(calls, 1);
+  assert.equal(calls, 2); // the first try asks for the repo and page 1 together; the second refresh asks nothing
+});
+test("GitHub: a refused token shows GitHub's answer code", async () => {
+  _resetPlatformCache();
+  const r = await githubMinutes(new Date("2026-12-08T00:00:00Z"), { GITHUB_TOKEN: "x" } as unknown as NodeJS.ProcessEnv, (async () => json({}, 401)) as unknown as typeof fetch);
+  assert.match(r.missing ?? "", /^GitHub answered 401/);
 });
