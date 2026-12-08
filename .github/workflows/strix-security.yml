@@ -144,7 +144,7 @@ jobs:
             echo "LEMONSQUEEZY_API_KEY=fake-not-a-real-key"
             echo "LEMONSQUEEZY_STORE_ID=1"
             echo "LEMONSQUEEZY_VARIANT_PACK_1=1"
-            echo "LEMONSQUEEZY_VARIANT_PACK_50=50"
+            echo "LEMONSQUEEZY_VARIANT_PACK_5=5"
             echo "LEMONSQUEEZY_VARIANT_PACK_10=10"
             echo "TOYYIBPAY_SECRET_KEY=fake-not-a-real-key"
             echo "TOYYIBPAY_CATEGORY_CODE=fake"
