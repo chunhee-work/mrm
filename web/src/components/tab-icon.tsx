@@ -70,8 +70,9 @@ export function AdminTabIcon() {
   return null;
 }
 
-/** Is the tab bar dark? Chrome follows the system's light or dark look, as icon.svg's own media query does. */
-const darkTabs = () => window.matchMedia("(prefers-color-scheme: dark)").matches;
+/** One look on every tab bar: a black ball with white eyes (owner 2026-12-08: "the icon on google chrome sometime is white").
+ *  The white dark-tab version (owner 2026-11-30) is retired; kept as a switch so the drawing code stays in one place. */
+const darkTabs = () => false;
 
 function paint(pose: Pose): string | null {
   const canvas = document.createElement("canvas");
