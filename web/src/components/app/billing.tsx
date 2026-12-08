@@ -138,7 +138,7 @@ export default function Billing(p: Props) {
           const soft = dark ? "text-onice/70" : "text-mute";
           return (
             <div key={k.id} data-testid={`pack-${k.id}`} style={dark ? { boxShadow: CHIP.card } : undefined} className={`relative flex flex-col rounded-[28px] p-7 text-left lg:p-8 ${dark ? "mt-3 bg-ice text-onice lg:-my-3 lg:py-11" : "bg-panel text-fg"} ${ok ? "" : "opacity-45"}`}>
-              {dark ? <span className={`absolute -top-4 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full px-4 py-1.5 text-[13px] font-bold ${CHIP.cls}`} style={{ boxShadow: CHIP.glow }}>{t("bill.popular")}</span> : null}
+              {dark ? <span className="absolute -top-[18px] left-6 whitespace-nowrap rounded-full bg-[#5AA2F0] px-4 py-1.5 text-[14px] font-semibold text-white lg:left-8">{t("bill.popular")}</span> : null}
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h3 className="text-[18px] font-semibold">{t(`bill.pack.${n}`)}</h3>
@@ -150,19 +150,11 @@ export default function Billing(p: Props) {
                 <span className={`text-[20px] font-medium ${soft}`}>{sym(cur.currency)}</span>
                 <span className="text-[48px] font-semibold leading-none tabular-nums">{amount(k.price[cur.currency], lang)}</span>
               </div>
-              <p className={`mt-2 text-[14px] ${soft}`}>{t("bill.perCase", { price: `${sym(cur.currency)}${amount(each, lang)}` })}</p>
+              <p className={`mt-2 text-[14px] ${soft}`}>{t("bill.perCase", { price: `${sym(cur.currency)}${amount(each, lang)}` })}{saved > 0 ? <> · <span className={`font-semibold ${dark ? "text-onice" : "text-fg"}`}>{t("bill.saveAmt", { amt: `${sym(cur.currency)}${amount(saved, lang)}` })}</span></> : null}</p>
               <button type="button" disabled={!ok || busy} onClick={() => go(k.id)}
                 className={`mt-7 inline-flex h-12 w-full items-center justify-center rounded-full text-[15px] font-semibold transition-colors disabled:cursor-not-allowed ${dark ? "bg-onice text-ice hover:opacity-90" : "bg-ice text-onice hover:bg-icehi"}`}>
                 {t("bill.choose")}
               </button>
-              <ul className={`mt-7 space-y-3 border-t pt-7 text-[14px] ${dark ? "border-onice/20" : "border-hair"}`}>
-                {[saved > 0 ? t("bill.saveAmt", { amt: `${sym(cur.currency)}${amount(saved, lang)}` }) : t("bill.payGo")].map((f) => (
-                  <li key={f} className={`flex items-start gap-3 ${dark ? "text-onice/85" : "text-fg"}`}>
-                    <svg aria-hidden viewBox="0 0 16 16" className="mt-[3px] h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8.5l3 3 7-7" /></svg>
-                    {f}
-                  </li>
-                ))}
-              </ul>
             </div>
           );
         })}
