@@ -29,7 +29,7 @@ type Props = {
 const money = (minor: number, cur: "MYR" | "USD", lang: string) =>
   new Intl.NumberFormat(localeOf(lang as "en"), { style: "currency", currency: cur }).format(minor / 100);
 // The saving chip, the "Most popular" badge and the middle card glow so they are seen first (owner 2026-12-08).
-const CHIP = { cls: "bg-[#FFB020] text-[#1D1D1F]", glow: "0 0 0 1px rgba(255,176,32,.55), 0 0 22px 4px rgba(255,176,32,.6)", card: "0 0 0 2px rgba(255,176,32,.95), 0 0 48px 8px rgba(255,176,32,.4)" }; // gold (option A, owner 2026-12-08); B blue #0071E3, C green #12B76A
+const CHIP = { cls: "bg-[#0071E3] text-white", glow: "0 0 0 1px rgba(0,113,227,.55), 0 0 22px 4px rgba(0,113,227,.6)", card: "0 0 0 2px rgba(0,113,227,.95), 0 0 48px 8px rgba(0,113,227,.4)" }; // blue (option B, owner 2026-12-08)
 const sym = (cur: "MYR" | "USD") => (cur === "MYR" ? "RM" : "US$");
 /** RM25, RM20, RM12.50: no ".00" on a whole number */
 const amount = (minor: number, lang: string) =>
