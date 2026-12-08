@@ -10,7 +10,9 @@ import sys
 import threading
 import time
 
+from . import alerts as _alerts
 from . import chrome_ports
+from . import host_stats
 from .config import Config, account_for  # noqa: F401  (tests import it from here)
 from .case_lines import took
 from .pipeline import Driver
@@ -1078,6 +1080,36 @@ def main() -> None:
         except subprocess.TimeoutExpired:  # a slow tab: try again next tick, never stop the tick (claims and the lease reclaim follow)
             print("keepalive: timeout", file=sys.stderr, flush=True)
 
+    # plan #273: the doorbell. Quiet passes never reach housekeeping, so the Merimen "Continue Session" click runs from its own thread
+    # over the Chromes the last full pass kept (the same thread as with one slot)
+    from . import doorbell as _doorbell
+    from .keepalive import KeepAlive as _KeepAlive
+
+    alive_box: list = [None]
+
+    def _chromes_out() -> bool:
+        # a quiet pass, no Neon: a Chrome the last full pass kept has lost its Merimen login (or is gone) -> the full pass logs it in again
+        from .cdp_client import page_block as _pb
+
+        out = False
+        for port in (alive_box[0].ports() if alive_box[0] else []):
+            info = _inspect(port)
+            if info is None or _pb(info) is not None:
+                alive_box[0].discard(port)  # asked once per loss: the full pass it wakes adds the port again only if it is logged in
+                out = True
+        return out
+
+    gate = _doorbell.start(cfg, repo, health=_chromes_out)
+    alive = _KeepAlive(_keep) if gate else None
+    alive_box[0] = alive
+    if alive:
+        alive.start()
+
+    def keep_fn(port: int) -> None:
+        if alive:
+            alive.add(port)
+        _keep(port)
+
     master = b""
     if os.environ.get("MERIMEN_CRED_KEY"):
         try:
@@ -1173,10 +1205,18 @@ def main() -> None:
         while not stopping.is_set():
             sweep_files()
             try:
-                relogin = housekeeping(cfg, repo, launch=_launch, inspect=_inspect, keep=_keep, fetch_page=fetch_page, master=master, step_tabs=_step_tab_ids,
+                if gate and gate.mode(busy=bool(pool.running_ids())) == "quiet":
+                    # nothing rang and nothing runs: no Neon. Only the heartbeat file in R2 (store.heartbeat skips the row)
+                    repo.heartbeat(cfg.worker_id, cfg.hf_repo, chrome_ok=True)
+                    host_stats.report(repo, cfg.worker_id, cfg.slots)
+                    stopping.wait(cfg.poll_seconds)
+                    continue
+                relogin = housekeeping(cfg, repo, launch=_launch, inspect=_inspect, keep=keep_fn, fetch_page=fetch_page, master=master, step_tabs=_step_tab_ids,
                                        delete_blob=delete_blob if shots else None, relogin_fetch=relogin_fetch, busy_orgs=pool.busy_orgs,
                                        running_ids=pool.running_ids)
                 fill_slots(cfg, repo, pool, stopping, relogin_ready=relogin is not None, skip_orgs=paused_orgs)
+                if gate and gate.swept:
+                    _alerts.check(cfg, repo)  # the safety-net sweep also runs the alert look (its own thread sleeps while quiet)
             except Exception as e:
                 print(tick_error_line(e), file=sys.stderr)
             stopping.wait(cfg.poll_seconds)
@@ -1192,12 +1232,11 @@ def main() -> None:
 
     _give_back_on_stop(cfg, repo)
 
-    from .keepalive import KeepAlive
-
     # one slot: a job blocks the housekeeping pass for its whole length, so "Continue Session" is clicked from a thread too
     # (Merimen logged a busy session out ~30 min after each login: keepalive.py)
-    alive = KeepAlive(_keep)
-    alive.start()
+    if alive is None:
+        alive = _KeepAlive(_keep)
+        alive.start()
 
     def _keep_and_track(port: int) -> None:
         alive.add(port)
@@ -1206,9 +1245,22 @@ def main() -> None:
     while True:
         sweep_files()
         try:
-            tick(cfg, repo, launch=_launch, inspect=_inspect, namer=namer, driver=driver, download=download, keep=_keep_and_track, fetch_page=fetch_page, master=master,
-                 page_for=page_for if shots else None, put_blob=put_blob if shots else None, delete_blob=delete_blob if shots else None, side_check=side_check,
-                 forget_files=forget_files, relogin_fetch=relogin_fetch)
+            if gate and gate.mode() == "quiet":
+                repo.heartbeat(cfg.worker_id, cfg.hf_repo, chrome_ok=True)
+                host_stats.report(repo, cfg.worker_id, cfg.slots)
+                time.sleep(cfg.poll_seconds)
+                continue
+            ran = True  # a tick that raised counts as activity too (a job may have run long before it)
+            try:
+                ran = tick(cfg, repo, launch=_launch, inspect=_inspect, namer=namer, driver=driver, download=download, keep=_keep_and_track, fetch_page=fetch_page, master=master,
+                           page_for=page_for if shots else None, put_blob=put_blob if shots else None, delete_blob=delete_blob if shots else None, side_check=side_check,
+                           forget_files=forget_files, relogin_fetch=relogin_fetch)
+            finally:
+                if gate and ran:
+                    gate.activity_now()  # a job just ended: the follow-up passes stay full for the grace
+            if gate:
+                if not ran and gate.swept:
+                    _alerts.check(cfg, repo)
         except Exception as e:
             print(tick_error_line(e), file=sys.stderr)
         time.sleep(cfg.poll_seconds)

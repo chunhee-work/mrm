@@ -1,4 +1,5 @@
 import "server-only";
+import { r2PhotoAlive } from "@/lib/worker-beat";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import {
@@ -212,11 +213,12 @@ export async function setDone(c: CaseRow, done: unknown): Promise<Result> {
     ]);
     // the on-site model is replacing Claude's names right now (a live photo worker has its job): 完成 would freeze names nobody
     // has seen yet, so it waits for the model (as Phase A does)
+    const r2Alive = photoWorkerOn() ? await r2PhotoAlive() : false; // plan #273: the worker's heartbeat file in R2
     const replacing = photoWorkerOn() ? rowsOf<{ n: number }>(await db.execute(sql`
       SELECT count(*)::int AS n FROM case_photos
       WHERE case_id = ${c.id} AND final_name IS NULL AND model_name IS NOT NULL AND named_by IS DISTINCT FROM 'dinov2'
         AND EXISTS (SELECT 1 FROM jobs WHERE case_id = ${c.id} AND step = 'photo_model' AND state IN ('queued', 'running'))
-        AND EXISTS (SELECT 1 FROM worker_runtimes WHERE coalesce(photo_model, '') <> '' AND seen_at > now() - interval '15 minutes')
+        AND (${r2Alive}::boolean OR EXISTS (SELECT 1 FROM worker_runtimes WHERE coalesce(photo_model, '') <> '' AND seen_at > now() - interval '15 minutes'))
         AND NOT EXISTS (SELECT 1 FROM cases WHERE id = ${c.id} AND photos_claude_at IS NOT NULL)`))[0]?.n ?? 0 : 0;
     const block = doneBlock(photos) ?? (replacing ? { reason: "naming" as const, count: replacing } : null);
     if (block) return fail(409, "blocked", block);

@@ -3,6 +3,7 @@ import { cache } from "react";
 import { eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { envOn } from "./gate";
+import { r2Beats } from "@/lib/worker-beat";
 import { decideWorkerGate, missingRelation } from "./worker-gate";
 import type { ExtState } from "./gate";
 import { profileComplete, type Workshop } from "./profile";
@@ -73,6 +74,8 @@ export async function profileBlocks(orgId: string): Promise<boolean> {
 }
 
 export async function workerOnline(): Promise<boolean> {
+  // the worker's heartbeat file in R2 first (plan #273): a live worker needs no Neon question, and Neon may be asleep
+  if ((await r2Beats())?.some((b) => b.ago < 90)) return true;
   try {
     const r = await db.execute(sql`SELECT 1 FROM worker_runtimes WHERE seen_at > now() - interval '90 seconds' LIMIT 1`);
     const rows = (r as { rows?: unknown[] }).rows ?? [];

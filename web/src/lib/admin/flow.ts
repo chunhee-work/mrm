@@ -1,4 +1,5 @@
 import "server-only";
+import { mergeBeats, r2Beats } from "@/lib/worker-beat";
 import { sql } from "drizzle-orm";
 import { db as defaultDb } from "@/db";
 import { stopsOf } from "@/lib/case-stop-server";
@@ -32,7 +33,7 @@ export async function workshopAsk(ids: string[], db: Db): Promise<Set<string>> {
 
 export async function flowNow(scope: Scope, db: Db = defaultDb, stopsFor: typeof stopsOf = stopsOf, askFor: typeof workshopAsk = workshopAsk): Promise<FlowData> {
   const ok = idOk(scope, "c.created_by");
-  const [list, workers, done, running, openAll] = await Promise.all([
+  const [list, workers, done, running, openAll, beats] = await Promise.all([
     db.execute(sql`SELECT c.id, c.plate, c.status, c.car_model, c.pending_doc, c.error, c.photos_done_at IS NOT NULL AS photos_done,
         (SELECT j.step FROM jobs j WHERE j.case_id = c.id AND j.state IN ('queued', 'running') ORDER BY j.id DESC LIMIT 1) AS active_job,
         (SELECT j.state FROM jobs j WHERE j.case_id = c.id AND j.state IN ('queued', 'running') ORDER BY j.id DESC LIMIT 1) AS active_state,
@@ -53,10 +54,12 @@ export async function flowNow(scope: Scope, db: Db = defaultDb, stopsFor: typeof
     // every job a worker has in hand now, whoever's case it is: the machine's load, not a list of cases. A job whose lease ran out is not load.
     db.execute(sql`SELECT j.locked_by AS worker, count(DISTINCT j.case_id) AS n, count(*) AS jobs FROM jobs j WHERE j.state = 'running' AND j.locked_at > now() - make_interval(secs => ${LEASE_SEC}) GROUP BY j.locked_by`),
     db.execute(sql`SELECT count(*) AS n FROM cases c WHERE c.deleted_at IS NULL AND ${ok} AND c.status <> 'done'`),
+    r2Beats(), // the worker's heartbeat file in R2 (plan #273): Neon may be asleep while the worker is up
   ]);
   const rows = rowsOf(list);
   const dbNow = Number(rowsOf(workers)[0]?.now ?? Date.now() / 1000);
-  const w = pickWorker(rowsOf(workers).map((r) => ({ id: String(r.id), chrome: !!r.chrome_ok, ago: r.ago === null || r.ago === undefined ? null : Number(r.ago), host: typeof r.host === "string" ? safeJson(r.host) : r.host })));
+  const seenRows = mergeBeats(rowsOf(workers).map((r) => ({ id: String(r.id), chrome: !!r.chrome_ok, ago: r.ago === null || r.ago === undefined ? null : Number(r.ago), host: (typeof r.host === "string" ? safeJson(r.host) : r.host) as unknown })), beats);
+  const w = pickWorker(seenRows);
   const host = w?.host;
   const seenAgoSec = w ? Math.max(0, Math.round(w.ago as number)) : null;
   const online = seenAgoSec !== null && seenAgoSec < ONLINE_SEC;
@@ -65,7 +68,7 @@ export async function flowNow(scope: Scope, db: Db = defaultDb, stopsFor: typeof
   // busy: cases (what the card says). held: jobs, which is what the slots limit.
   const busy = mine.reduce((n, r) => n + Number(r.n ?? 0), 0), held = mine.reduce((n, r) => n + Number(r.jobs ?? r.n ?? 0), 0);
   // other workers that are online themselves: a case whose job one of THEM holds is moving even when the machine on the page is not
-  const others = new Set(rowsOf(workers).filter((r) => String(r.id) !== w?.id && r.ago !== null && r.ago !== undefined && Number(r.ago) < ONLINE_SEC).map((r) => String(r.id)));
+  const others = new Set(seenRows.filter((r) => r.id !== w?.id && r.ago !== null && r.ago < ONLINE_SEC).map((r) => r.id));
   const shown = hostOf(host, dbNow);
   // slots unknown (worker not updated yet): a queued job behind at least one running job is a queue all the same
   const full = online && held >= (shown.slots ?? 1);

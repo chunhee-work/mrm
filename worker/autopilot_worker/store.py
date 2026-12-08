@@ -202,7 +202,24 @@ class PgRepo:
         rows = self.db.execute(PLATE_AHEAD_SQL, (job_id, case_id))
         return (str(rows[0][0]), bool(rows[0][1])) if rows else None
 
+    def next_work(self, lease_seconds: int = 900) -> float | None:
+        """Seconds until the earliest job a worker can take: a queued job (its not_before, 0 when due), or a running one whose lease has
+        run out (0: reclaim_stale puts it back). None = nothing waits. The doorbell gate keeps full mode while this is small (plan #273)."""
+        rows = self.db.execute(
+            """SELECT MIN(w) FROM (
+                 SELECT GREATEST(0, EXTRACT(EPOCH FROM (COALESCE(not_before, now()) - now()))) AS w FROM jobs WHERE state = 'queued'
+                 UNION ALL
+                 SELECT 0 FROM jobs WHERE state = 'running' AND (locked_at IS NULL OR locked_at < now() - (%s || ' seconds')::interval)
+               ) t""", (int(lease_seconds),))
+        v = rows[0][0] if rows else None
+        return None if v is None else float(v)
+
     def heartbeat(self, worker_id: str, model: str, chrome_ok: bool) -> None:
+        from . import doorbell
+
+        doorbell.beat(worker_id, model, chrome_ok)  # R2 copy (plan #273): the website takes the fresher of it and the row below
+        if doorbell.is_quiet():
+            return  # a quiet pass touches no Neon
         self.db.execute(
             """
             INSERT INTO worker_runtimes (id, seen_at, photo_model, chrome_ok)
@@ -217,6 +234,11 @@ class PgRepo:
 
     def host_stats(self, worker_id: str, stats_json: str) -> None:
         """The host's CPU / GPU / memory / slots for the admin Workflow page (host_stats.report). Only this worker's own row."""
+        from . import doorbell
+
+        doorbell.host(stats_json)  # rides in the R2 heartbeat file (the website stamps its time from R2's own clock)
+        if doorbell.is_quiet():
+            return
         # "at" is stamped with the database's clock: the website compares it with the same clock, so a drifting Mac clock cannot make
         # fresh numbers look stale (or stale ones fresh)
         self.db.execute("UPDATE worker_runtimes SET host_stats = %s::jsonb || jsonb_build_object('at', floor(extract(epoch FROM now()))::bigint) WHERE id = %s",
