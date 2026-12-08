@@ -72,7 +72,7 @@ export function MeterRow({ m, compact, now }: { m: Meter; compact?: boolean; now
   const pct = pctOf(m);
   const proj = m.projected != null && m.limit ? (m.projected / m.limit) * 100 : null;
   const worst = Math.max(pct ?? 0, proj ?? 0);
-  const tone = pct === null ? "bg-hair2" : worst >= 90 ? "bg-[#e5352b]" : worst >= 70 ? "bg-[#f59e0b]" : "bg-ice";
+  const tone = pct === null ? "bg-hair2" : worst >= 90 ? "bg-[#e5352b]" : worst >= 70 ? "bg-[#f59e0b]" : "bg-[#12a150]";
   const value = m.used === null ? "–" : m.limit === null ? fmtAmount(m.used, m.unit) : `${fmtAmount(m.used, m.unit)} / ${fmtAmount(m.limit, m.unit)}`;
   return (
     <div className="min-w-0">
@@ -102,7 +102,7 @@ export function MiniMeter({ m, now }: { m: Meter; now: Date }) {
   const pct = pctOf(m);
   const proj = m.projected != null && m.limit ? (m.projected / m.limit) * 100 : null;
   const worst = Math.max(pct ?? 0, proj ?? 0);
-  const tone = pct === null ? "bg-hair2" : worst >= 90 ? "bg-[#e5352b]" : worst >= 70 ? "bg-[#f59e0b]" : "bg-ice";
+  const tone = pct === null ? "bg-hair2" : worst >= 90 ? "bg-[#e5352b]" : worst >= 70 ? "bg-[#f59e0b]" : "bg-[#12a150]";
   const value = m.used === null ? "–" : m.limit === null ? fmtAmount(m.used, m.unit) : `${fmtAmount(m.used, m.unit)} / ${fmtAmount(m.limit, m.unit)}`;
   const over = proj !== null && proj >= 100;
   return (
