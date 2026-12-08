@@ -68,10 +68,13 @@ export type Readings = {
   resend: { month: number; today: number };
   payments: { lsSales: number; lsUsd: number; toyyibSales: number; mode: "test" | "live" };
   github: { minutes: number | null; runs: number | null; isPrivate: boolean | null; missing?: string };
+  /** our own database could not be read: its counts are unknown, not zero */
+  dbDown?: boolean;
   mac: { online: boolean; cpu: number | null; memUsedGb: number | null; memTotalGb: number | null; diskUsedGb: number | null; diskTotalGb: number | null; busy: number; slots: number | null };
 };
 
 const GB = 1024 ** 3;
+const DB_DOWN = "Could not read our database";
 
 /** Share of the plan used, 0-100+, or null when either side is unknown or there is no limit. */
 export function pctOf(m: Pick<Meter, "used" | "limit">): number | null {
@@ -179,7 +182,7 @@ export function platforms(r: Readings): Platform[] {
       does: "The database: users, cases, case steps, payments and the AI bill are all written here.",
       monthlyUsd: 0, costSource: "plan", costNote: `Free plan. Launch plan is usage-based (about US$19 a month for a site this size).${r.neon.estimated ? " Compute is our estimate: the database never sleeps (the Mac mini checks in every 30 s), so it counts 0.25 compute for every hour." : ""}`,
       meters: neonMeters,
-      warn: neonOver ? `At this pace the free compute runs out${neonDay ? ` around ${countdown(neonDay.toISOString(), r.now).day} (${inDays(countdown(neonDay.toISOString(), r.now).days)})` : ""}; then the database stops until it resets on ${countdown(nEnd.toISOString(), r.now).day}. Move to the Launch plan before that.` : undefined,
+      warn: neonOver ? `${r.neon.estimated ? "By our estimate, at" : "At"} this pace the free compute runs out${neonDay ? ` around ${countdown(neonDay.toISOString(), r.now).day} (${inDays(countdown(neonDay.toISOString(), r.now).days)})` : ""}; then the database stops until it resets on ${countdown(nEnd.toISOString(), r.now).day}. Move to the Launch plan before that.` : undefined,
       status: statusOf(neonMeters), link: "https://neon.com/docs/introduction/plans",
     },
     {
@@ -204,8 +207,8 @@ export function platforms(r: Readings): Platform[] {
     {
       id: "jev", name: "TypeSafe (Jev)", job: "ai", plan: "Pay per call",
       does: "A second AI that double-checks the AI's reading (for example which insurer the case is for) and warns when they disagree. It only reads text, never photos.",
-      monthlyUsd: r.jev.monthUsd, costSource: "ours",
-      costNote: r.jev.monthUsd === null ? `${r.jev.monthCalls} calls this month; no price per call is set.` : `${r.jev.monthCalls} calls this month.`,
+      monthlyUsd: r.dbDown ? null : r.jev.monthUsd, costSource: "ours",
+      costNote: r.dbDown ? DB_DOWN : r.jev.monthUsd === null ? `${r.jev.monthCalls} calls this month; no price per call is set.` : `${r.jev.monthCalls} calls this month.`,
       meters: [], status: "ok", link: "https://typesafe.ai",
     },
     {
@@ -219,24 +222,24 @@ export function platforms(r: Readings): Platform[] {
       does: "Our own computer in the office. It logs in to Merimen, creates each case, enters the parts and labour, and checks the result.",
       monthlyUsd: 100 / MYR_PER_USD, costSource: "estimate", costNote: "About RM100 a month: the machine paid off over time plus power. Our estimate.",
       meters: [
-        { label: "Cases at once", used: r.mac.busy, limit: r.mac.slots, unit: "count", source: "live", missing: r.mac.slots === null ? "Mac mini not reporting" : undefined },
+        { label: "Cases at once", used: r.dbDown ? null : r.mac.busy, limit: r.mac.slots, unit: "count", source: "live", missing: r.dbDown ? DB_DOWN : r.mac.slots === null ? "Mac mini not reporting" : undefined },
         { label: "Memory", used: r.mac.memUsedGb, limit: r.mac.memTotalGb, unit: "gb", source: "live", missing: r.mac.memUsedGb === null ? "Mac mini not reporting" : undefined },
         macDisk,
       ],
-      warn: !r.mac.online ? "The Mac mini is offline: cases wait at the Merimen steps until it is back."
+      warn: r.dbDown ? "Could not read the Mac mini's check-in from our database, so its state is unknown." : !r.mac.online ? "The Mac mini is offline: cases wait at the Merimen steps until it is back."
         : (pctOf(macDisk) ?? 0) >= 90 ? `Its disk is ${Math.round(pctOf(macDisk) ?? 0)}% full. When it is full the Mac mini cannot save case files; clear old files or add a drive.` : undefined,
-      status: r.mac.online ? statusOf([macDisk]) : "act", link: "/admin/flow",
+      status: r.dbDown ? "watch" : r.mac.online ? statusOf([macDisk]) : "act", link: "/admin/flow",
     },
     {
       id: "lemonsqueezy", name: "Lemon Squeezy", job: "money", plan: r.payments.mode === "live" ? "No monthly fee" : "No monthly fee · test mode",
       does: "Takes card and PayPal payments when a customer buys case credits. It sends the money to us after its fee.",
-      monthlyUsd: lsFees, costSource: "ours", costNote: `5% + US$0.50 per sale. ${r.payments.lsSales} sale${r.payments.lsSales === 1 ? "" : "s"} this month.`,
+      monthlyUsd: r.dbDown ? null : lsFees, costSource: "ours", costNote: r.dbDown ? `5% + US$0.50 per sale. ${DB_DOWN}.` : `5% + US$0.50 per sale. ${r.payments.lsSales} sale${r.payments.lsSales === 1 ? "" : "s"} this month.`,
       meters: [], status: "ok", link: "https://www.lemonsqueezy.com/pricing",
     },
     {
       id: "toyyibpay", name: "toyyibPay", job: "money", plan: r.payments.mode === "live" ? "No monthly fee" : "No monthly fee · test mode",
       does: "Takes FPX online-banking payments from Malaysian banks.",
-      monthlyUsd: toyyibFees, costSource: "ours", costNote: `RM1 per paid bill. ${r.payments.toyyibSales} paid this month.`,
+      monthlyUsd: r.dbDown ? null : toyyibFees, costSource: "ours", costNote: r.dbDown ? `RM1 per paid bill. ${DB_DOWN}.` : `RM1 per paid bill. ${r.payments.toyyibSales} paid this month.`,
       meters: [], status: "ok", link: "https://toyyibpay.com",
     },
     {
@@ -244,8 +247,8 @@ export function platforms(r: Readings): Platform[] {
       does: "Sends the site's emails: sign-up codes, log-in codes and password resets.",
       monthlyUsd: 0, costSource: "plan", costNote: "Free up to 3,000 emails a month and 100 a day. Pro is US$20 a month.",
       meters: [
-        { label: "Emails this month", used: r.resend.month, limit: 3000, unit: "count", source: "ours", projected: projectMonth(r.resend.month, cycleOf(r.now, RESEND_CYCLE_DAY, RESEND_CYCLE_MINUTE).start, cycleOf(r.now, RESEND_CYCLE_DAY, RESEND_CYCLE_MINUTE).end, r.now), resetsAt: cycleOf(r.now, RESEND_CYCLE_DAY, RESEND_CYCLE_MINUTE).end.toISOString() },
-        { label: "Emails today", used: r.resend.today, limit: 100, unit: "count", source: "ours", resetsAt: new Date(Date.UTC(r.now.getUTCFullYear(), r.now.getUTCMonth(), r.now.getUTCDate() + 1)).toISOString() },
+        { label: "Emails this month", used: r.dbDown ? null : r.resend.month, missing: r.dbDown ? DB_DOWN : undefined, limit: 3000, unit: "count", source: "ours", projected: projectMonth(r.resend.month, cycleOf(r.now, RESEND_CYCLE_DAY, RESEND_CYCLE_MINUTE).start, cycleOf(r.now, RESEND_CYCLE_DAY, RESEND_CYCLE_MINUTE).end, r.now), resetsAt: cycleOf(r.now, RESEND_CYCLE_DAY, RESEND_CYCLE_MINUTE).end.toISOString() },
+        { label: "Emails today", used: r.dbDown ? null : r.resend.today, missing: r.dbDown ? DB_DOWN : undefined, limit: 100, unit: "count", source: "ours", resetsAt: new Date(Date.UTC(r.now.getUTCFullYear(), r.now.getUTCMonth(), r.now.getUTCDate() + 1)).toISOString() },
       ],
       status: "ok", link: "https://resend.com/pricing",
     },

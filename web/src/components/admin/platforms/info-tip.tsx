@@ -16,7 +16,8 @@ export function InfoTip({ text, tone = "warn" }: { text: string; tone?: "warn" |
     const left = Math.max(12, Math.min(r.left + r.width / 2 - width / 2, vw - width - 12));
     setPos(vh - r.bottom > 160 ? { left, top: r.bottom + 6, width } : { left, bottom: vh - r.top + 6, width });
   };
-  const hide = () => setPos(null);
+  const pinned = useRef(false);
+  const hide = () => { pinned.current = false; setPos(null); };
   // A fixed sentence would float away from its (i) when the page or the list scrolls: close it instead.
   useEffect(() => {
     if (!pos) return;
@@ -26,9 +27,9 @@ export function InfoTip({ text, tone = "warn" }: { text: string; tone?: "warn" |
   }, [pos]);
   const ring = tone === "act" ? "bg-[#fdecea] text-[#c22a21]" : tone === "info" ? "bg-hair text-mute" : "bg-ambertint text-amber";
   return (
-    <span className="relative inline-flex" onMouseEnter={show} onMouseLeave={hide}>
+    <span className="relative inline-flex" onMouseEnter={show} onMouseLeave={() => { if (!pinned.current) setPos(null); }}>
       <button ref={btn} type="button" aria-label={text} aria-expanded={pos !== null}
-        onClick={(e) => { e.preventDefault(); e.stopPropagation(); if (pos) hide(); else show(); }}
+        onClick={(e) => { e.preventDefault(); e.stopPropagation(); if (pinned.current) hide(); else { pinned.current = true; show(); } }}
         onBlur={hide}
         className={`flex h-[22px] w-[22px] items-center justify-center rounded-full font-serif text-[13px] font-bold italic leading-none ${ring} focus-visible:outline focus-visible:outline-2 focus-visible:outline-ice`}>i</button>
       {pos ? (

@@ -107,3 +107,16 @@ test("no projection in the first 3 days, so early events never cry Act now", asy
   assert.equal(m.projected, null); assert.equal(get(r, "resend").status, "ok");
   assert.equal(cycleOf(new Date("2026-12-14T10:00:00Z"), RESEND_CYCLE_DAY, RESEND_CYCLE_MINUTE).start.toISOString(), "2026-11-14T13:58:00.000Z");
 });
+test("our database down: counts are unknown, not zero, and the Mac mini is not called offline", () => {
+  const r = base({ dbDown: true, mac: { online: false, cpu: null, memUsedGb: null, memTotalGb: null, diskUsedGb: null, diskTotalGb: null, busy: 0, slots: null } });
+  const resend = get(r, "resend"), mac = get(r, "mac");
+  assert.equal(resend.meters[0].used, null);
+  assert.match(resend.meters[0].missing ?? "", /database/);
+  assert.equal(get(r, "lemonsqueezy").monthlyUsd, null);
+  assert.equal(mac.status, "watch");
+  assert.doesNotMatch(mac.warn ?? "", /offline/);
+});
+test("Neon warning says when it rests on our estimate", () => {
+  const p = get(base({ neon: { dbBytes: 1, cuHours: 40, periodStart: "2026-12-01T00:00:00Z", periodEnd: "2027-01-01T00:00:00Z", estimated: true } }), "neon");
+  assert.match(p.warn ?? "", /^By our estimate/);
+});

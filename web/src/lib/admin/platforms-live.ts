@@ -103,34 +103,44 @@ export async function githubMinutes(now: Date, env = process.env, f: typeof fetc
       return { minutes: ms / 60_000, runs, isPrivate: meta.private === true };
     });
   } catch {
-    return { minutes: null, runs: null, isPrivate: null, missing: "GitHub did not answer (try again in an hour)" };
+    return { minutes: null, runs: null, isPrivate: null, missing: "GitHub did not answer (asked again in 15 minutes)" };
   }
 }
+
+/** A slow platform must not hold the page: after `ms` the page shows the fallback (a dash) while the read finishes into the cache for the next refresh. */
+function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([p, new Promise<T>((res) => { t = setTimeout(() => res(fallback), ms); })]).finally(() => clearTimeout(t));
+}
+const SOURCE_MS = 8000;
 
 /** Everything the page needs, read in parallel. */
 export async function readPlatforms(db: Db = defaultDb, now = new Date()): Promise<Readings> {
   const { start } = monthOf(now);
   const startIso = start.toISOString();
   const resendFrom = cycleOf(now, RESEND_CYCLE_DAY, RESEND_CYCLE_MINUTE).start.toISOString();
-  const [ownRow, workers, neonC, r2, gh, org] = await Promise.all([
+  const [ownRow, workerRows, neonC, r2, gh, org] = await Promise.all([
     db.execute(sql`SELECT pg_database_size(current_database()) db_bytes,
       (SELECT count(*) FROM email_log WHERE status = 'sent' AND at >= ${resendFrom}) em_month,
       (SELECT count(*) FROM email_log WHERE status = 'sent' AND at >= date_trunc('day', now())) em_today,
-      (SELECT count(*) FROM payment_orders WHERE status = 'paid' AND NOT test_mode AND provider = 'lemonsqueezy' AND paid_at >= ${startIso}) ls_n,
+      (SELECT count(*) FROM payment_orders WHERE status = 'paid' AND NOT test_mode AND provider = 'lemonsqueezy' AND currency = 'USD' AND paid_at >= ${startIso}) ls_n,
       (SELECT coalesce(sum(amount_minor), 0) FROM payment_orders WHERE status = 'paid' AND NOT test_mode AND provider = 'lemonsqueezy' AND currency = 'USD' AND paid_at >= ${startIso}) ls_cents,
       (SELECT count(*) FROM payment_orders WHERE status = 'paid' AND NOT test_mode AND provider = 'toyyibpay' AND paid_at >= ${startIso}) ty_n,
       (SELECT coalesce(sum(cost_usd), 0) FROM llm_calls c WHERE at >= ${startIso} AND ${ANTHROPIC_ONLY}) ai_usd,
       (SELECT count(*) FROM llm_calls c WHERE at >= ${startIso} AND c.model LIKE 'jev%') jev_n,
-      (SELECT sum(cost_usd) FROM llm_calls c WHERE at >= ${startIso} AND c.model LIKE 'jev%') jev_usd`).then((r) => rowsOf(r)[0] ?? {}).catch(() => ({} as Record<string, unknown>)),
+      (SELECT sum(cost_usd) FROM llm_calls c WHERE at >= ${startIso} AND c.model LIKE 'jev%') jev_usd`).then((r) => rowsOf(r)[0] ?? {}).catch(() => null),
     // the same worker reading as the Workflow page (flow.ts): its row choice, the database's clock, and only jobs inside their lease count as load
     db.execute(sql`SELECT w.id, w.chrome_ok, extract(epoch FROM now() - w.seen_at) AS ago, extract(epoch FROM now()) AS now, to_jsonb(w) -> 'host_stats' AS host,
       (SELECT count(DISTINCT j.case_id) FROM jobs j WHERE j.state = 'running' AND j.locked_by = w.id AND j.locked_at > now() - make_interval(secs => ${LEASE_SEC})) AS busy
-      FROM worker_runtimes w ORDER BY w.seen_at DESC LIMIT 20`).then(rowsOf).catch(() => []),
-    neonCompute(),
-    r2Usage(),
-    githubMinutes(now),
-    orgSpend(),
+      FROM worker_runtimes w ORDER BY w.seen_at DESC LIMIT 20`).then(rowsOf).catch(() => null),
+    within(neonCompute(), SOURCE_MS, { cuHours: null, periodStart: null, periodEnd: null, missing: "Neon is slow to answer" }),
+    within(r2Usage(), SOURCE_MS, { bytes: null, objects: null, missing: "Still counting the files (try again in a minute)" }),
+    within(githubMinutes(now), SOURCE_MS, { minutes: null, runs: null, isPrivate: null, missing: "Still counting (try again in a minute)" }),
+    within(orgSpend(), SOURCE_MS, { state: "unavailable", reason: "slow", staleAt: null } as Awaited<ReturnType<typeof orgSpend>>),
   ]);
+  // a failed query means "unknown", never "0 emails, 0 sales, Mac mini offline"
+  const dbDown = ownRow === null || workerRows === null;
+  const own = ownRow ?? {}, workers = workerRows ?? [];
   const w = pickWorker(workers.map((r) => ({ id: String(r.id), chrome: !!r.chrome_ok, ago: r.ago === null || r.ago === undefined ? null : Number(r.ago), host: typeof r.host === "string" ? safeJson(r.host) : r.host })));
   const dbNow = Number(workers[0]?.now ?? now.getTime() / 1000);
   const host = hostOf(w?.host ?? null, dbNow);
@@ -139,23 +149,27 @@ export async function readPlatforms(db: Db = defaultDb, now = new Date()): Promi
 
   // Anthropic: its own bill when connected (whole account, a few hours behind), else our own count
   const orgDays = org.state === "ok" ? org.days : org.state === "unavailable" ? org.days ?? [] : [];
+  const fresh = org.state === "ok";
   const monthKey = startIso.slice(0, 10);
-  const fromBill = orgDays.length ? orgDays.filter((d) => d.date >= monthKey).reduce((a, d) => a + d.usd, 0) : null;
+  // only a fresh bill with days in this month counts as "Live"; a kept copy or a bill still behind on the 1st falls back to our own count
+  const monthDays = fresh ? orgDays.filter((d) => d.date >= monthKey) : [];
+  const fromBill = monthDays.length ? monthDays.reduce((a, d) => a + d.usd, 0) : null;
   // no Anthropic days at all (not connected, or down with nothing kept): the credit is unknown, not "US$0 used"
   const credit = orgDays.length ? creditLeft(orgDays, now) : null;
 
   const out: Readings = {
     now,
     // no Neon key: the database never sleeps (the worker checks in every 30 s), so a fair estimate is its fixed size times the hours so far
-    neon: { dbBytes: ownRow.db_bytes === undefined ? null : n(ownRow.db_bytes), ...(neonC.cuHours === null && neonC.missing?.startsWith("Needs")
+    neon: { dbBytes: own.db_bytes === undefined ? null : n(own.db_bytes), ...(neonC.cuHours === null && neonC.missing?.startsWith("Needs")
       ? { cuHours: (NEON_CU * (now.getTime() - start.getTime())) / 3600_000, periodStart: startIso, periodEnd: monthOf(now).end.toISOString(), estimated: true }
       : neonC) },
     r2,
-    anthropic: { monthUsd: fromBill ?? n(ownRow.ai_usd), source: fromBill !== null ? "live" : "ours", credit: credit ? { used: credit.used, total: credit.total, renews: credit.renews } : null },
-    jev: { monthCalls: n(ownRow.jev_n), monthUsd: ownRow.jev_usd === null || ownRow.jev_usd === undefined ? (n(ownRow.jev_n) ? null : 0) : n(ownRow.jev_usd) },
-    resend: { month: n(ownRow.em_month), today: n(ownRow.em_today) },
-    payments: { lsSales: n(ownRow.ls_n), lsUsd: n(ownRow.ls_cents) / 100, toyyibSales: n(ownRow.ty_n), mode: process.env.PAYMENTS_MODE === "live" ? "live" : "test" },
+    anthropic: { monthUsd: fromBill ?? (ownRow === null ? null : n(own.ai_usd)), missing: fromBill === null && ownRow === null ? "Could not read our database" : undefined, source: fromBill !== null ? "live" : "ours", credit: credit ? { used: credit.used, total: credit.total, renews: credit.renews } : null },
+    jev: { monthCalls: n(own.jev_n), monthUsd: own.jev_usd === null || own.jev_usd === undefined ? (n(own.jev_n) ? null : 0) : n(own.jev_usd) },
+    resend: { month: n(own.em_month), today: n(own.em_today) },
+    payments: { lsSales: n(own.ls_n), lsUsd: n(own.ls_cents) / 100, toyyibSales: n(own.ty_n), mode: process.env.PAYMENTS_MODE === "live" ? "live" : "test" },
     github: gh,
+    dbDown,
     mac: { online, cpu: host.cpu, memUsedGb: host.memUsedGb, memTotalGb: host.memTotalGb, diskUsedGb: host.diskUsedGb, diskTotalGb: host.diskTotalGb, busy, slots: host.slots },
   };
   return withFixture(out);
