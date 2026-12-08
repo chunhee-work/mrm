@@ -6,7 +6,7 @@ import { creditLeft } from "./credit";
 import { hostOf, pickWorker, ONLINE_SEC } from "./flow-place";
 import { ANTHROPIC_ONLY } from "./queries";
 import { r2Config, r2ListSized } from "@/lib/store/r2";
-import { cycleOf, monthOf, NEON_CU, RESEND_CYCLE_DAY, type Readings } from "./platforms";
+import { cycleOf, monthOf, NEON_CU, RESEND_CYCLE_DAY, RESEND_CYCLE_MINUTE, type Readings } from "./platforms";
 
 // The live numbers behind /admin/platforms. Read-only. Every source is independent: one that fails or has no key
 // gives null with a short reason, never an error page. Nothing here prints or returns a key.
@@ -15,15 +15,26 @@ const TIMEOUT_MS = 6000;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const rowsOf = (r: any): any[] => (r?.rows ?? r) as any[];
 const n = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
+const safeJson = (s: string): unknown => { try { return JSON.parse(s); } catch { return null; } };
+/** a running job whose lease is older than this belongs to a worker that died (same as flow.ts) */
+const LEASE_SEC = 900;
 
-/** Small per-instance cache so an admin refreshing the page does not ask the platforms again each time. */
-const cache = new Map<string, { at: number; v: unknown }>();
-async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
+/** Small per-instance cache so an admin refreshing the page does not ask the platforms again each time. A failure is kept too
+ * (for `failMs`), so a platform that refuses us (GitHub's rate limit) is not asked again on every 60 s refresh. */
+const cache = new Map<string, { at: number; v?: unknown; err?: unknown }>();
+const FAIL_MS = 15 * 60_000;
+async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>, failMs = FAIL_MS): Promise<T> {
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < ttlMs) return hit.v as T;
-  const v = await load();
-  cache.set(key, { at: Date.now(), v });
-  return v;
+  if (hit && "err" in hit && Date.now() - hit.at < failMs) throw hit.err;
+  if (hit && "v" in hit && Date.now() - hit.at < ttlMs) return hit.v as T;
+  try {
+    const v = await load();
+    cache.set(key, { at: Date.now(), v });
+    return v;
+  } catch (err) {
+    cache.set(key, { at: Date.now(), err });
+    throw err;
+  }
 }
 export const _resetPlatformCache = () => cache.clear();
 
@@ -75,7 +86,7 @@ export async function githubMinutes(now: Date, env = process.env, f: typeof fetc
   if (env.GITHUB_TOKEN?.trim()) headers.authorization = `Bearer ${env.GITHUB_TOKEN.trim()}`;
   const get = async (path: string) => { const res = await withTimeout(f)(`https://api.github.com/${path}`, { headers, cache: "no-store" }); if (!res.ok) throw new Error(String(res.status)); return res.json(); };
   try {
-    return await cached("github", 60 * 60_000, async () => {
+    return await cached(`github:${monthOf(now).start.toISOString().slice(0, 7)}`, 60 * 60_000, async () => {
       const meta = (await get(`repos/${repo}`)) as { private?: boolean };
       const from = monthOf(now).start.toISOString().slice(0, 10);
       let ms = 0, runs = 0;
@@ -100,33 +111,38 @@ export async function githubMinutes(now: Date, env = process.env, f: typeof fetc
 export async function readPlatforms(db: Db = defaultDb, now = new Date()): Promise<Readings> {
   const { start } = monthOf(now);
   const startIso = start.toISOString();
-  const resendFrom = cycleOf(now, RESEND_CYCLE_DAY).start.toISOString();
+  const resendFrom = cycleOf(now, RESEND_CYCLE_DAY, RESEND_CYCLE_MINUTE).start.toISOString();
   const [ownRow, workers, neonC, r2, gh, org] = await Promise.all([
     db.execute(sql`SELECT pg_database_size(current_database()) db_bytes,
       (SELECT count(*) FROM email_log WHERE status = 'sent' AND at >= ${resendFrom}) em_month,
       (SELECT count(*) FROM email_log WHERE status = 'sent' AND at >= date_trunc('day', now())) em_today,
-      (SELECT count(*) FROM payment_orders WHERE status = 'paid' AND provider = 'lemonsqueezy' AND paid_at >= ${startIso}) ls_n,
-      (SELECT coalesce(sum(amount_minor), 0) FROM payment_orders WHERE status = 'paid' AND provider = 'lemonsqueezy' AND paid_at >= ${startIso}) ls_cents,
-      (SELECT count(*) FROM payment_orders WHERE status = 'paid' AND provider = 'toyyibpay' AND paid_at >= ${startIso}) ty_n,
+      (SELECT count(*) FROM payment_orders WHERE status = 'paid' AND NOT test_mode AND provider = 'lemonsqueezy' AND paid_at >= ${startIso}) ls_n,
+      (SELECT coalesce(sum(amount_minor), 0) FROM payment_orders WHERE status = 'paid' AND NOT test_mode AND provider = 'lemonsqueezy' AND currency = 'USD' AND paid_at >= ${startIso}) ls_cents,
+      (SELECT count(*) FROM payment_orders WHERE status = 'paid' AND NOT test_mode AND provider = 'toyyibpay' AND paid_at >= ${startIso}) ty_n,
       (SELECT coalesce(sum(cost_usd), 0) FROM llm_calls c WHERE at >= ${startIso} AND ${ANTHROPIC_ONLY}) ai_usd,
       (SELECT count(*) FROM llm_calls c WHERE at >= ${startIso} AND c.model LIKE 'jev%') jev_n,
-      (SELECT sum(cost_usd) FROM llm_calls c WHERE at >= ${startIso} AND c.model LIKE 'jev%') jev_usd,
-      (SELECT count(*) FROM jobs WHERE state = 'running') busy`).then((r) => rowsOf(r)[0] ?? {}),
-    db.execute(sql`SELECT id, extract(epoch FROM now() - seen_at) ago, to_jsonb(w) -> 'host_stats' host FROM worker_runtimes w ORDER BY seen_at DESC LIMIT 5`).then(rowsOf).catch(() => []),
+      (SELECT sum(cost_usd) FROM llm_calls c WHERE at >= ${startIso} AND c.model LIKE 'jev%') jev_usd`).then((r) => rowsOf(r)[0] ?? {}).catch(() => ({} as Record<string, unknown>)),
+    // the same worker reading as the Workflow page (flow.ts): its row choice, the database's clock, and only jobs inside their lease count as load
+    db.execute(sql`SELECT w.id, w.chrome_ok, extract(epoch FROM now() - w.seen_at) AS ago, extract(epoch FROM now()) AS now, to_jsonb(w) -> 'host_stats' AS host,
+      (SELECT count(DISTINCT j.case_id) FROM jobs j WHERE j.state = 'running' AND j.locked_by = w.id AND j.locked_at > now() - make_interval(secs => ${LEASE_SEC})) AS busy
+      FROM worker_runtimes w ORDER BY w.seen_at DESC LIMIT 20`).then(rowsOf).catch(() => []),
     neonCompute(),
     r2Usage(),
     githubMinutes(now),
     orgSpend(),
   ]);
-  const w = pickWorker(workers.map((r) => ({ id: String(r.id), chrome: true, ago: r.ago === null || r.ago === undefined ? null : Number(r.ago), host: typeof r.host === "string" ? JSON.parse(r.host) : r.host })));
-  const host = hostOf(w?.host ?? null, now.getTime() / 1000);
+  const w = pickWorker(workers.map((r) => ({ id: String(r.id), chrome: !!r.chrome_ok, ago: r.ago === null || r.ago === undefined ? null : Number(r.ago), host: typeof r.host === "string" ? safeJson(r.host) : r.host })));
+  const dbNow = Number(workers[0]?.now ?? now.getTime() / 1000);
+  const host = hostOf(w?.host ?? null, dbNow);
   const online = !!w && w.ago !== null && w.ago < ONLINE_SEC;
+  const busy = online ? n(workers.find((r) => String(r.id) === w?.id)?.busy) : 0;
 
   // Anthropic: its own bill when connected (whole account, a few hours behind), else our own count
   const orgDays = org.state === "ok" ? org.days : org.state === "unavailable" ? org.days ?? [] : [];
   const monthKey = startIso.slice(0, 10);
   const fromBill = orgDays.length ? orgDays.filter((d) => d.date >= monthKey).reduce((a, d) => a + d.usd, 0) : null;
-  const credit = org.state === "not_connected" ? null : creditLeft(orgDays, now);
+  // no Anthropic days at all (not connected, or down with nothing kept): the credit is unknown, not "US$0 used"
+  const credit = orgDays.length ? creditLeft(orgDays, now) : null;
 
   const out: Readings = {
     now,
@@ -140,7 +156,7 @@ export async function readPlatforms(db: Db = defaultDb, now = new Date()): Promi
     resend: { month: n(ownRow.em_month), today: n(ownRow.em_today) },
     payments: { lsSales: n(ownRow.ls_n), lsUsd: n(ownRow.ls_cents) / 100, toyyibSales: n(ownRow.ty_n), mode: process.env.PAYMENTS_MODE === "live" ? "live" : "test" },
     github: gh,
-    mac: { online, cpu: host.cpu, memUsedGb: host.memUsedGb, memTotalGb: host.memTotalGb, diskUsedGb: host.diskUsedGb, diskTotalGb: host.diskTotalGb, busy: n(ownRow.busy), slots: host.slots },
+    mac: { online, cpu: host.cpu, memUsedGb: host.memUsedGb, memTotalGb: host.memTotalGb, diskUsedGb: host.diskUsedGb, diskTotalGb: host.diskTotalGb, busy, slots: host.slots },
   };
   return withFixture(out);
 }

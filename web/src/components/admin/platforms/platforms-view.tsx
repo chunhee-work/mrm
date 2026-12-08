@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { AppleMark } from "@/components/admin/flow/explain";
-import { IconNext } from "@/app/admin/_icons";
+import { IconChip, IconCode, IconComputer, IconCost, IconDb, IconGauge, IconGlobe, IconInfo, IconMail, IconNext, IconPlatforms } from "@/app/admin/_icons";
+import { InfoTip } from "./info-tip";
 import { JOBS, MYR_PER_USD, PLAN_FACTS_CHECKED, countdown, fmtAmount, inDays, pctOf, totals, type Job, type Meter, type Platform, type Source, type Status } from "@/lib/admin/platforms";
 
 // The admin Platforms page: every outside service the product runs on. Server-rendered, no client code.
@@ -9,6 +10,9 @@ import { JOBS, MYR_PER_USD, PLAN_FACTS_CHECKED, countdown, fmtAmount, inDays, pc
 const JOB_TINT: Record<Job, string> = {
   site: "bg-[#e8f0fe] text-[#1a56db]", data: "bg-[#e6f6ee] text-[#0e7a43]", ai: "bg-[#f3ecfd] text-[#7a3fd1]", worker: "bg-[#eef0f3] text-[#1f2937]",
   money: "bg-[#fff4e0] text-[#a85d00]", mail: "bg-[#fde8f0] text-[#c0266d]", code: "bg-[#eceff4] text-[#3b4252]",
+};
+const JOB_ICON: Record<Job, (p: { size?: number; className?: string }) => ReactNode> = {
+  site: IconGlobe, data: IconDb, ai: IconChip, worker: IconComputer, money: IconCost, mail: IconMail, code: IconCode,
 };
 const JOB_BAR: Record<Job, string> = { site: "#3b74f0", data: "#17a35a", ai: "#8b5cf6", worker: "#1f2937", money: "#f59e0b", mail: "#e0457b", code: "#64748b" };
 const SOURCE: Record<Source, { word: string; dot: string; title: string }> = {
@@ -84,9 +88,6 @@ function Cost({ p, big }: { p: Platform; big?: boolean }) {
   );
 }
 
-function Warn({ children }: { children: ReactNode }) {
-  return <p className="mt-3 rounded-[14px] bg-ambertint px-3 py-2 text-[13px] font-medium leading-snug text-fg">{children}</p>;
-}
 
 function Summary({ list, children }: { list: Platform[]; children?: ReactNode }) {
   const t = totals(list);
@@ -139,11 +140,10 @@ function Row({ p, now }: { p: Platform; now: Date }) {
     <li>
       <details className="group">
         <summary className={`grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2 px-4 py-3.5 hover:bg-bay sm:px-5 lg:items-center lg:gap-5 ${COLS}`}>
-          <span className="flex min-w-0 items-center gap-3"><Mark p={p} size={34} /><span className="min-w-0"><span className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-fg">{p.name}<StatusTag s={p.status} /></span><span className="block truncate text-[12px] text-mute">{p.plan}</span></span></span>
+          <span className="flex min-w-0 items-center gap-3"><Mark p={p} size={34} /><span className="min-w-0"><span className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-fg">{p.name}<StatusTag s={p.status} />{p.warn ? <InfoTip text={p.warn} tone={p.status === "act" ? "act" : "warn"} /> : null}</span><span className="block truncate text-[12px] text-mute">{p.plan}</span></span></span>
           <span className="order-3 col-span-2 text-[13px] leading-snug text-mute lg:order-none lg:col-span-1">{p.does}</span>
           <span className="order-4 col-span-2 lg:order-none lg:col-span-1">{main ? <MeterRow m={main} compact now={now} /> : <span className="text-[13px] text-mute">No quota to watch</span>}</span>
           <span className="order-2 flex items-start gap-1.5 lg:order-none"><Cost p={p} /><IconNext size={14} className="mt-1 text-mute transition-transform group-open:rotate-90" /></span>
-          {p.warn ? <span className="order-5 col-span-2 lg:col-span-4"><Warn>{p.warn}</Warn></span> : null}
         </summary>
         <div className="border-t border-hairsoft bg-bay px-4 py-3 sm:px-5 lg:pl-[18.5rem]">
           {p.meters.length > 1 ? <div className="mb-3 grid gap-3 sm:grid-cols-2">{p.meters.map((x) => <MeterRow key={x.label} m={x} now={now} />)}</div> : null}
@@ -162,19 +162,20 @@ export function PlatformsView({ list, now }: { list: Platform[]; now: Date }) {
       <Summary list={list}><MoneySplit list={list} /></Summary>
       <section className="overflow-hidden rounded-[22px] bg-panel">
         <div className={`hidden gap-5 border-b border-hairsoft px-5 py-2.5 text-[12px] font-semibold text-mute lg:grid ${COLS}`}>
-          <span>Platform</span><span>What it does</span><span>Most used part of the plan</span><span className="text-right">A month</span>
+          <span className="flex items-center gap-1.5"><IconPlatforms size={14} />Platform</span><span className="flex items-center gap-1.5"><IconInfo size={14} />What it does</span><span className="flex items-center gap-1.5"><IconGauge size={14} />Most used part of the plan</span><span className="flex items-center justify-end gap-1.5"><IconCost size={14} />A month</span>
         </div>
         <div className="app-scroll max-h-[72vh] overflow-auto">
           {JOBS.map((j) => {
             const items = list.filter((p) => p.job === j.id);
             if (!items.length) return null;
             const sum = items.reduce((a, p) => a + (p.monthlyUsd ?? 0), 0);
+            const Icon = JOB_ICON[j.id];
             return (
               <section key={j.id} aria-label={j.title}>
-                <h2 className="sticky top-0 z-10 flex flex-wrap items-baseline gap-x-3 border-b border-hairsoft bg-panel2 px-4 py-2 sm:px-5">
-                  <span className="font-display text-[15px] font-semibold tracking-tight text-fg">{j.title}</span>
-                  <span className="text-[12px] font-normal text-mute">{j.line}</span>
-                  <span className="num ml-auto text-[13px] font-semibold text-fg">{money(sum)}<span className="font-medium text-mute"> /mo</span></span>
+                <h2 className={`sticky top-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-hairsoft px-4 py-2 sm:px-5 ${JOB_TINT[j.id]}`}>
+                  <span className="flex items-center gap-2 font-display text-[15px] font-semibold tracking-tight"><Icon size={16} />{j.title}</span>
+                  <span className="text-[12px] font-normal text-fg/70">{j.line}</span>
+                  <span className="num ml-auto text-[13px] font-semibold text-fg">{money(sum)}<span className="font-medium text-fg/60"> /mo</span></span>
                 </h2>
                 <ul className="divide-y divide-hairsoft">{items.map((p) => <Row key={p.id} p={p} now={now} />)}</ul>
               </section>

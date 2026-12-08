@@ -100,3 +100,10 @@ test("every monthly quota says when it resets", () => {
   assert.match(get(base({ neon: { dbBytes: 1, cuHours: 42.7, periodStart: "2026-12-01T00:00:00Z", periodEnd: "2027-01-01T00:00:00Z" } }), "neon").warn ?? "", /in 10 days.*resets on 1 Jan/);
   assert.ok(list.length >= 13);
 });
+test("no projection in the first 3 days, so early events never cry Act now", async () => {
+  const { cycleOf, RESEND_CYCLE_DAY, RESEND_CYCLE_MINUTE } = await import("./platforms");
+  const r = base({ now: new Date("2026-12-14T16:00:00Z"), resend: { month: 10, today: 10 } });
+  const m = get(r, "resend").meters[0];
+  assert.equal(m.projected, null); assert.equal(get(r, "resend").status, "ok");
+  assert.equal(cycleOf(new Date("2026-12-14T10:00:00Z"), RESEND_CYCLE_DAY, RESEND_CYCLE_MINUTE).start.toISOString(), "2026-11-14T13:58:00.000Z");
+});

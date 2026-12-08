@@ -79,23 +79,25 @@ export function pctOf(m: Pick<Meter, "used" | "limit">): number | null {
   return (m.used / m.limit) * 100;
 }
 
-/** Where a monthly counter ends at today's pace. null before the first full hour of the period. */
+/** Where a monthly counter ends at today's pace. null for the first 3 days of the period: a few early events would project far past any limit. */
+export const PROJECT_AFTER_MS = 3 * 86400_000;
 export function projectMonth(used: number, start: Date, end: Date, now: Date): number | null {
   const gone = now.getTime() - start.getTime();
   const all = end.getTime() - start.getTime();
-  if (gone < 3600_000 || all <= 0) return null;
+  if (gone < PROJECT_AFTER_MS || all <= 0) return null;
   return used * (all / gone);
 }
 
 /** Resend's monthly email count runs from the account's own day of the month, not the 1st (Resend usage page, checked 2026-12-08: resets on the 14th, 13:58 UTC). */
 export const RESEND_CYCLE_DAY = 14;
+export const RESEND_CYCLE_MINUTE = 13 * 60 + 58;
 
-/** A monthly cycle that restarts on `day` (1-28) of each month, UTC. */
-export function cycleOf(now: Date, day: number) {
+/** A monthly cycle that restarts on `day` (1-28) of each month at `minute` past midnight, UTC. */
+export function cycleOf(now: Date, day: number, minute = 0) {
+  const at = (y: number, m: number) => new Date(Date.UTC(y, m, day, 0, minute));
   const y = now.getUTCFullYear(), m = now.getUTCMonth();
-  const thisOne = new Date(Date.UTC(y, m, day));
-  const start = now >= thisOne ? thisOne : new Date(Date.UTC(y, m - 1, day));
-  const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, day));
+  const start = now >= at(y, m) ? at(y, m) : at(y, m - 1);
+  const end = at(start.getUTCFullYear(), start.getUTCMonth() + 1);
   return { start, end };
 }
 
@@ -242,7 +244,7 @@ export function platforms(r: Readings): Platform[] {
       does: "Sends the site's emails: sign-up codes, log-in codes and password resets.",
       monthlyUsd: 0, costSource: "plan", costNote: "Free up to 3,000 emails a month and 100 a day. Pro is US$20 a month.",
       meters: [
-        { label: "Emails this month", used: r.resend.month, limit: 3000, unit: "count", source: "ours", projected: projectMonth(r.resend.month, cycleOf(r.now, RESEND_CYCLE_DAY).start, cycleOf(r.now, RESEND_CYCLE_DAY).end, r.now), resetsAt: cycleOf(r.now, RESEND_CYCLE_DAY).end.toISOString() },
+        { label: "Emails this month", used: r.resend.month, limit: 3000, unit: "count", source: "ours", projected: projectMonth(r.resend.month, cycleOf(r.now, RESEND_CYCLE_DAY, RESEND_CYCLE_MINUTE).start, cycleOf(r.now, RESEND_CYCLE_DAY, RESEND_CYCLE_MINUTE).end, r.now), resetsAt: cycleOf(r.now, RESEND_CYCLE_DAY, RESEND_CYCLE_MINUTE).end.toISOString() },
         { label: "Emails today", used: r.resend.today, limit: 100, unit: "count", source: "ours", resetsAt: new Date(Date.UTC(r.now.getUTCFullYear(), r.now.getUTCMonth(), r.now.getUTCDate() + 1)).toISOString() },
       ],
       status: "ok", link: "https://resend.com/pricing",

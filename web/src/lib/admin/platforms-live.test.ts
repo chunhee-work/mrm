@@ -53,3 +53,12 @@ test("the screenshot fixture is ignored in production and on Vercel", () => {
   assert.equal(withFixture(r, { PLATFORMS_FIXTURE: "/nope.json", NODE_ENV: "production" } as unknown as NodeJS.ProcessEnv), r);
   assert.equal(withFixture(r, { PLATFORMS_FIXTURE: "/nope.json", VERCEL: "1" } as unknown as NodeJS.ProcessEnv), r);
 });
+test("GitHub: a refusal is kept for a while, not asked again on the next refresh", async () => {
+  _resetPlatformCache();
+  let calls = 0;
+  const f = (async () => { calls++; return json({}, 403); }) as unknown as typeof fetch;
+  const now = new Date("2026-12-08T00:00:00Z");
+  await githubMinutes(now, {} as NodeJS.ProcessEnv, f);
+  await githubMinutes(now, {} as NodeJS.ProcessEnv, f);
+  assert.equal(calls, 1);
+});
