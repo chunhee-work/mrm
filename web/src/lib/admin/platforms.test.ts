@@ -68,7 +68,7 @@ test("GitHub: no limit while public, 2,000 when private", () => {
 test("totals count unknown costs apart", () => {
   const t = totals(platforms(base()));
   assert.equal(t.unknown, 0); // owner 2026-12-08: xAI and OpenAI rows removed, every row has a number
-  assert.ok(t.usd > 24 && t.usd < 27);
+  assert.ok(t.usd > 0.5 && t.usd < 3); // the Mac mini is our own machine: Free (owner 2026-12-08)
 });
 test("every platform has a sentence and a link", () => {
   for (const p of platforms(base())) { assert.ok(p.does.length > 20, p.id); assert.ok(p.link, p.id); }

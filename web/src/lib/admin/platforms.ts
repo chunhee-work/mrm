@@ -220,9 +220,8 @@ export function platforms(r: Readings): Platform[] {
     {
       id: "mac", name: "Mac mini", job: "worker", plan: "Our own machine",
       does: "Our own computer in the office. It logs in to Merimen, creates each case, enters the parts and labour, and checks the result.",
-      monthlyUsd: 100 / MYR_PER_USD, costSource: "estimate", costNote: "About RM100 a month: the machine paid off over time plus power. Our estimate.",
+      monthlyUsd: 0, costSource: "plan", costNote: "Our own machine, already paid for (owner 2026-12-08). Only its electricity, a few ringgit a month, is not counted.",
       meters: [
-        { label: "Cases at once", used: r.dbDown ? null : r.mac.busy, limit: r.mac.slots, unit: "count", source: "live", missing: r.dbDown ? DB_DOWN : r.mac.slots === null ? "Mac mini not reporting" : undefined },
         { label: "Memory", used: r.mac.memUsedGb, limit: r.mac.memTotalGb, unit: "gb", source: "live", missing: r.mac.memUsedGb === null ? "Mac mini not reporting" : undefined },
         macDisk,
       ],
