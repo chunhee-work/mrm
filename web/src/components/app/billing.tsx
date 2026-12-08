@@ -133,7 +133,8 @@ export default function Billing(p: Props) {
                 </div>
                 {pct > 0 ? <span className={`shrink-0 rounded-full px-3 py-1 text-[13px] font-bold ${CHIP.cls}`} style={{ boxShadow: CHIP.glow }}>{t("bill.save", { pct: String(pct) })}</span> : null}
               </div>
-              <div className="mt-7 flex items-baseline gap-1.5">
+              <p className={`mt-5 inline-flex w-fit rounded-full px-3 py-1 text-[13px] font-semibold tabular-nums ${dark ? "bg-onice/15 text-onice" : "bg-band text-fg"}`} data-testid={`pack-credits-${k.id}`}>{t("bill.getCredits", { n: k.credits.toLocaleString(localeOf(lang)) })}</p>
+              <div className="mt-4 flex items-baseline gap-1.5">
                 <span className={`text-[20px] font-medium ${soft}`}>{sym(cur.currency)}</span>
                 <span className="text-[48px] font-semibold leading-none tabular-nums">{amount(k.price[cur.currency], lang)}</span>
               </div>
