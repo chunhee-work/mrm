@@ -186,9 +186,9 @@ export function platforms(r: Readings): Platform[] {
     },
     {
       id: "r2", name: "Cloudflare R2", job: "data", plan: "Auto-delete after 30 days",
-      does: "Keeps the case files: the PDF bundles and car photos users upload. Files of closed cases are deleted automatically (bucket rule: 30 days after last written); open cases get their files written again so they are kept. The Mac mini downloads them from here.",
+      does: "Keeps the case files: the PDF bundles and car photos users upload. Files of closed cases are deleted automatically (bucket rule: 30 days after last written); open cases that are still moving get their files written again so they are kept (a case with no activity for about 30 days is deleted too). The Mac mini downloads them from here.",
       monthlyUsd: r.r2.bytes !== null && r.r2.bytes > 10 * GB ? ((r.r2.bytes - 10 * GB) / GB) * 0.015 : 0, costSource: r.r2.bytes === null ? "plan" : "live",
-      costNote: "Files of closed cases are deleted automatically within 30 days of closing (bucket lifecycle rule); open cases are exempt: a daily job writes their files again. Free up to 10 GB, then US$0.015 per GB a month. Downloads are free.",
+      costNote: "Files of closed cases are deleted automatically within 30 days of closing (bucket lifecycle rule); open cases that are still moving are exempt (a daily job writes their files again), a case stuck for about 30 days is deleted too. Free up to 10 GB, then US$0.015 per GB a month. Downloads are free.",
       meters: [
         { label: "Storage", used: r.r2.bytes, limit: 10 * GB, unit: "bytes", source: "live", missing: r.r2.missing },
         { label: "Files", used: r.r2.objects, limit: null, unit: "count", source: "live", missing: r.r2.missing },
