@@ -44,6 +44,12 @@ jobs:
           if [ -f scripts/migrate.ts ]; then npx tsx scripts/migrate.ts; fi
           npm test --if-present
           SKIP_ENV_VALIDATION=1 npm run build --if-present
+      - name: reader output schema is accepted by the API (real call, no document)
+        # PR #282 broke every read with "compiled grammar is too large"; mocked tests cannot see that. Skipped when the secret is absent (fork PRs).
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -f web/package.json ]; then cd web && npm run check:schema; fi
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"

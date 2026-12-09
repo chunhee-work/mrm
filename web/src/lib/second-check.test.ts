@@ -138,3 +138,25 @@ test("selectPages: only the named pages of the named files, 4 overview photos at
   assert.equal(await selectPages(pdfs, []), null);
   assert.equal(await selectPages(pdfs, [{ kind: "rc", file: "nope.pdf", pages: [1] }]), null);
 });
+
+test("hotfix: the three chain-collision facts come from the second reader, not the reader's schema", async () => {
+  const f = base() as never as { at_fault: { plate: string }; police: Record<string, unknown> };
+  f.at_fault.plate = "QQQ7777"; f.police.blamed_plate = "KLM5555";
+  const ans = [...same(base()), { key: "atfault_plate", value: "KLM 5555" },
+    { key: "plates_named", value: "KLM5555, QQQ 7777" }, { key: "policy_plate", value: "QQQ7777" }, { key: "office_postcode", value: "21600" }];
+  const { r, asked } = await run(f as never, [ans.filter((v, i) => !(v.key === "atfault_plate" && i < 12))]);
+  const d = r.data as { police: { plates_named: string[]; office_postcode: string }; at_fault: { policy_plate: string } };
+  assert.deepEqual(d.police.plates_named, ["KLM5555", "QQQ 7777"]);
+  assert.equal(d.at_fault.policy_plate, "QQQ7777"); assert.equal(d.police.office_postcode, "21600");
+  assert.ok(r.notes.some((n) => /Chain collision: claim against QQQ7777, police blamed KLM5555/.test(n)));
+  assert.deepEqual(r.missing, []);
+  assert.match(asked[0], /plates_named/);
+});
+
+test("hotfix: an empty supplement answer adds nothing and never blanks a field", async () => {
+  const f = base() as never as { police: Record<string, unknown> };
+  f.police.office_postcode = "20000";
+  const { r } = await run(f as never, [[...same(base()), { key: "office_postcode", value: "" }, { key: "plates_named", value: "" }]]);
+  assert.equal((r.data as { police: Record<string, unknown> }).police.office_postcode, "20000");
+  assert.equal((r.data as { police: Record<string, unknown> }).police.plates_named, undefined);
+});
