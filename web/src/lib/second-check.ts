@@ -55,12 +55,18 @@ export function norm(cmp: CheckField["cmp"], v: unknown): string {
 }
 
 /** A plain code test of the FIRST read for a locked field: "fail" only when the read itself is inconsistent, "pass" or "unknown" otherwise. */
-export function codeTest(key: string, d: Loose): "pass" | "fail" | "unknown" {
+export function codeTest(key: string, d: Loose): "pass" | "fail" | "unknown" | "chain" {
   const s = (v: unknown) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
-  if (key === "atfault_plate") { // the plate the policy side names must be the plate the Keputusan blames (both read from different pages)
+  if (key === "atfault_plate") {
+    // PASS = the plate the Keputusan blames, or (chain collision, playbook 01) the plate whose insurance page is in the bundle AND that a police report names.
     const plate = s(getPath(d, ["at_fault", "plate"])), blamed = s(getPath(d, ["police", "blamed_plate"]));
     if (!plate) return "fail";
-    return blamed ? (plate === blamed ? "pass" : "fail") : "unknown";
+    if (blamed && plate === blamed) return "pass";
+    const named = getPath(d, ["police", "plates_named"]), page = getPath(d, ["at_fault", "policy_plate"]);
+    if (!Array.isArray(named) || page === undefined) return "unknown"; // an older read without these fields: never decided here
+    const onInsurancePage = s(page) === plate, inReports = named.some((x) => s(x) === plate);
+    if (onInsurancePage && inReports) return "chain";
+    return onInsurancePage || inReports ? "unknown" : "fail"; // "fail" = on neither the Keputusan, an insurance page, nor any police report of the bundle
   }
   if (key === "atfault_policy") {
     const no = s(getPath(d, ["at_fault", "policy", "policy_no"]));
@@ -170,6 +176,9 @@ export async function secondCheck(first: Loose, pagePdf: Buffer, deps: CheckDeps
   // PR #282 follow-up (batch-13 on the owner's Mac): the check NEVER changes the first read (it moved the score by one field and made some
   // fields worse). It only adds a note "please check X". A locked field makes the case wait only when a plain code test of the first read
   // also fails (see codeTest), so a doubt of the model alone can never stop a case.
+  if (codeTest("atfault_plate", data) === "chain") { // not a problem: the claim goes against the car that directly hit our client (playbook 01)
+    notes.push(`Chain collision: claim against ${String(getPath(data, ["at_fault", "plate"]))}, police blamed ${String(getPath(data, ["police", "blamed_plate"]))} (playbook 01)`);
+  }
   if (thirdFailed) notes.push(`Second check: the deciding call did not finish for ${disputed.length} field(s); the first read is kept, please look at them`);
   for (const f of disputed) {
     const a = reader[f.key], b = second.get(f.key)!.value, t = third.get(f.key);
@@ -177,7 +186,7 @@ export async function secondCheck(first: Loose, pagePdf: Buffer, deps: CheckDeps
     if (pick !== null && pick === norm(f.cmp, a)) continue; // two of three agree with the first read: nothing to say
     const where = `${f.doc}`;
     notes.push(`Please check ${f.label}: first read ${JSON.stringify(a)}, check read ${JSON.stringify(b)} (${where})`);
-    if (f.locked && !thirdFailed && codeTest(f.key, data) === "fail") {
+    if (f.locked && !thirdFailed && codeTest(f.key, data) === "fail") { // "chain", "pass" and "unknown" never wait
       missing.push(`${f.label} (unclear in the ${f.doc}, send a clearer copy)`);
       notes.push(`${f.label} cannot be changed after the case is saved and the first read fails the code check, so the case waits for a clearer ${f.doc}`);
     }

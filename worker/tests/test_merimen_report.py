@@ -183,7 +183,7 @@ def test_an_empty_accident_postcode_takes_the_towns_main_postcode():
     d = report_case()
     d["police"].update(loss_city="Dungun", loss_state="Terengganu Darul Iman", loss_postcode="", place="KM 362.8 LPT2")
     D = build_report(d, case_id="1234", ext_id="5678", workshop=WS, photo_names=NAMES, today=TODAY)
-    assert D["lossPostcode"] == "23000" and "accident postcode 23000 (main postcode of Dungun)" in D["cityGuessed"]
+    assert D["lossPostcode"] == "23000" and "accident postcode 23000 (from main postcode of Dungun)" in D["cityGuessed"]
     from autopilot_worker.my_postcode import postcode_for
     assert postcode_for("Kuala Terengganu") == "20000" and postcode_for("Dungun", "Selangor Darul Ehsan") == "" and postcode_for("Nowhere") == ""
 
@@ -390,4 +390,43 @@ def test_address_and_place_are_in_the_mac_shape():
     assert _full_addr("-", "", "", "") == "-"
     assert _acc_place("jalan kuala berang, ulu terengganu", "Terengganu") == "JALAN KUALA BERANG, ULU TERENGGANU, TERENGGANU"
     assert _acc_place("KM 5 JALAN X, TERENGGANU", "Terengganu") == "KM 5 JALAN X, TERENGGANU"
+    assert _acc_place("KM 5 JALAN X", "Terengganu", "Marang") == "KM 5 JALAN X, MARANG, TERENGGANU"
     assert _acc_place("", "Terengganu") == ""
+
+
+def test_acc_place_has_three_parts_and_the_postcode_has_sources():
+    from autopilot_worker.report_spec import _acc_place, loss_postcode_pick
+    assert _acc_place("jalan kuala berang, kg bukit payong", "Terengganu", "Marang") == "JALAN KUALA BERANG, KG BUKIT PAYONG, MARANG, TERENGGANU"
+    assert _acc_place("JALAN X, MARANG, TERENGGANU", "Terengganu", "Marang") == "JALAN X, MARANG, TERENGGANU"
+    assert _acc_place("JALAN X", "", "") == "JALAN X"
+    # (a) printed, (b) a party's address in the same area, (c) the police office, (d) the town's main postcode
+    assert loss_postcode_pick("JALAN X", "21600", [], "", "", "") == ("21600", "printed with the accident place")
+    assert loss_postcode_pick("JALAN KUALA BERANG, KG BUKIT PAYONG", "", ["NO 3 KG BUKIT PAYONG, 21700 MARANG"], "21600 MARANG", "Marang", "Terengganu")[0] == "21700"
+    assert loss_postcode_pick("KM 5 JALAN X", "", ["LOT 1 TAMAN MAJU, 20000 KT"], "21600 MARANG", "Marang", "Terengganu") == ("21600", "the investigating police office")
+    pc, src = loss_postcode_pick("KM 5 JALAN X", "", [], "", "Marang", "Terengganu")
+    assert pc and src.startswith("main postcode of Marang")
+
+
+def test_loss_desc_has_no_takaful_special_case():
+    from autopilot_worker.report_spec import build_report
+    import inspect
+    assert "Motor Collision" not in inspect.getsource(build_report)
+
+
+def test_a_labour_list_with_one_option_is_picked_directly(browser):  # noqa: F811
+    # owner 2026-12-09: the list holds one option (the car model fixes it): take it even when its text does not match
+    from autopilot_worker.merimen_report import ONLY_OPTION_JS
+    page = browser.new_page()
+    page.set_content("<select name=ddlbLABTYPE><option value=''>-</option><option value=7>THATCHAM 3 DR COUPE</option></select>"
+                     "<select name=two><option value=''>-</option><option value=1>A</option><option value=2>B</option></select>")
+    assert page.evaluate(ONLY_OPTION_JS, "ddlbLABTYPE") == 1
+    assert page.evaluate("() => document.querySelector('[name=ddlbLABTYPE]').value") == "7"
+    assert page.evaluate(ONLY_OPTION_JS, "two") == 0 and page.evaluate("() => document.querySelector('[name=two]').value") == ""
+    page.close()
+
+
+def test_both_paths_fall_back_to_the_only_labour_option():
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[2]
+    assert "SVonly('ddlbLABTYPE')" in (root / "tools/mrm-bot/reportpar.mjs").read_text()
+    assert "ONLY_OPTION_JS" in (root / "worker/autopilot_worker/merimen_report.py").read_text()

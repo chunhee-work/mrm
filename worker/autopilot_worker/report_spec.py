@@ -303,13 +303,48 @@ def address_set(report: dict, policy: dict) -> tuple[dict, list[str]]:
     return out, notes
 
 
-def _acc_place(place: str, state: str) -> str:
-    """The accident place as the Mac data holds it: in capitals, ending ", <STATE>" (step1_example.json), when the text has no state yet."""
+_AREA_STOP = {"jalan", "jln", "lorong", "lebuh", "persiaran", "kampung", "kg", "taman", "tmn", "batu", "kilometer", "bandar", "pekan", "simpang",
+              "lebuhraya", "highway", "depan", "berhampiran", "bertentangan", "hadapan", "dekat", "arah", "dari", "ke", "dan", "kuala", "bukit", "sungai", "sg"}
+
+
+def _area_words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z]{4,}", (text or "").lower()) if w not in _AREA_STOP}
+
+
+def loss_postcode_pick(place: str, printed: str, party_addrs: list[str], office_pc: str, city: str, state: str) -> tuple[str, str]:
+    """(postcode, where it came from), the first source found wins (owner 2026-12-09, batch 13): (a) printed with the accident place;
+    (b) the postcode of a party's address in the same village / area as the place; (c) the postcode of the investigating police office;
+    (d) the main postcode of the loss town (my_postcode). "" only when none of them knows one."""
+    pc = (re.search(r"\b\d{5}\b", printed or "") or [""])[0]
+    if pc:
+        return pc, "printed with the accident place"
+    words = _area_words(place)
+    if words:
+        for addr in party_addrs:
+            m = re.search(r"\b\d{5}\b", addr or "")
+            if m and words & _area_words(re.sub(r"\b\d{5}\b", " ", addr)):
+                return m[0], "a party's address in the same area as the accident place"
+    pc = (re.search(r"\b\d{5}\b", office_pc or "") or [""])[0]
+    if pc:
+        return pc, "the investigating police office"
+    pc = postcode_for(city, state) if city else ""
+    return (pc, f"main postcode of {city}") if pc else ("", "")
+
+
+def _acc_place(place: str, state: str, town: str = "") -> str:
+    """The accident place as the Mac data holds it: THREE parts in capitals, "<Tempat Kejadian as written>, <TOWN>, <STATE>" (batch 13);
+    the town (the loss city) and the state are added when the text does not end with them already."""
     t = re.sub(r"\s+", " ", place).strip().rstrip(",").upper()
+    if not t:
+        return ""
     st = state_name(state).upper()
-    if t and st and not re.search(r"(^|,\s*)" + re.escape(st) + r"$", t):
-        t += f", {st}"
-    return t
+    tw = re.sub(r"\s+", " ", town or "").strip().upper()
+    body = re.sub(r",\s*" + re.escape(st) + r"$", "", t) if st else t
+    if body == st:
+        body = ""
+    if tw and not re.search(r"(^|,\s*)" + re.escape(tw) + r"$", body):
+        body += f", {tw}"
+    return body + (f", {st}" if st else "")
 
 
 def _full_addr(addr: str, postcode: str, city: str, state: str) -> str:
@@ -379,6 +414,7 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     ins_driver.update(insured_addr)
     loss_state, loss_city = state_name(_s(police.get("loss_state"))), city_name(_s(police.get("loss_city")))
     loss_pc = (re.search(r"\b\d{5}\b", _s(police.get("loss_postcode"))) or [""])[0]
+    loss_pc_from = "printed with the accident place" if loss_pc else ""
     loss_guessed = ""
     if not loss_city and (loss_pc or _s(police.get("place"))):
         loss_city, loss_state, loss_guessed = guess_city(postcode=loss_pc, state=loss_state, address=_s(police.get("place")))
@@ -389,10 +425,11 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     guessed += addr_notes
     if loss_guessed:
         guessed.append(f"accident city {loss_city} (from the {loss_guessed})")
-    if not loss_pc and loss_city:  # DCD4004: "KM 362.8 LPT2", Dungun, no postcode; Merimen refuses an empty sleAPcode
-        loss_pc = postcode_for(loss_city, loss_state)
+    if not loss_pc:  # DCD4004: "KM 362.8 LPT2", Dungun, no postcode; Merimen refuses an empty sleAPcode. Sources in order, the first found wins
+        loss_pc, loss_pc_from = loss_postcode_pick(_s(police.get("place")), "", [_s(p.get("addr")) for p in (ins_driver, claimant, clm_driver)],
+                                                   _s(police.get("office_postcode")), loss_city, loss_state)
         if loss_pc:
-            guessed.append(f"accident postcode {loss_pc} (main postcode of {loss_city})")
+            guessed.append(f"accident postcode {loss_pc} (from {loss_pc_from})")
     guessed += [f"{who} {p['pcGuessed']}" for who, p in parties if p.get("pcGuessed")]
     miss = [k for k, v in (
         ("police report no", _s(police.get("report_no")).replace(" ", "")),
@@ -458,9 +495,9 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
         "stationGuessed": not station,
         "damType": "THIRD PARTY PROPERTY DAMAGE" if takaful_my else "Collision",
         "collType": coll_type(d),
-        "lossDescCat": "Motor Collision" if takaful_my else LOSS[impact], "impact": impact,
+        "lossDescCat": LOSS[impact], "impact": impact,
         "lossSelect": "Collision" if takaful_my else "",
-        "accPlace": _acc_place(_s(police.get("place")), loss_state), "lossState": loss_state, "lossCity": loss_city,
+        "accPlace": _acc_place(_s(police.get("place")), loss_state, loss_city), "lossState": loss_state, "lossCity": loss_city,
         "lossPostcode": loss_pc, "cityGuessed": guessed + [g for g in (lab_guessed, impact_guess, colour_guess) if g],
         "isCompanyInsured": is_company(insured["name"]),
         "insured": insured,

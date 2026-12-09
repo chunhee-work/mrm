@@ -62,11 +62,23 @@ test("second check: a locked field waits ONLY when the first read also fails the
   assert.deepEqual(a.r.missing, [], "code test passes: note only");
   assert.deepEqual(a.r.data, d1);
   assert.match(a.r.notes[0], /Please check at-fault plate/);
-  // the first read's plate differs from the blamed plate -> code test fails -> the case waits
+  // the plate differs from the blamed one and the new fields are not there (an older read): unknown, never waits
   const d2 = structuredClone(d1); d2.at_fault.plate = "WXY1111";
-  const b = await run(d2 as never, [doubt(["atfault_plate"]), [{ key: "atfault_plate", value: "ZZZ 1111", unsure: true }]]);
+  const b0 = await run(d2 as never, [doubt(["atfault_plate"]), [{ key: "atfault_plate", value: "ZZZ 1111", unsure: true }]]);
+  assert.deepEqual(b0.r.missing, []);
+  // chain collision: another plate is blamed, but ours is on the bundle's insurance page AND named by a police report -> pass, with a note
+  const d2c = structuredClone(d2); d2c.police.plates_named = ["WXY 1111", "KLM 5555", "BBB 2222"]; d2c.at_fault.policy_plate = "WXY1111";
+  const bc = await run(d2c as never, [doubt(["atfault_plate"]), [{ key: "atfault_plate", value: "ZZZ 1111", unsure: true }]]);
+  assert.deepEqual(bc.r.missing, [], "a chain collision never waits");
+  assert.ok(bc.r.notes.some((n) => /^Chain collision: claim against WXY1111, police blamed WXY 9999 \(playbook 01\)$/.test(n)), bc.r.notes.join("|"));
+  // on neither an insurance page nor a police report -> the case waits
+  const d2f = structuredClone(d2); d2f.police.plates_named = ["KLM 5555"]; d2f.at_fault.policy_plate = "QQQ7777";
+  const b = await run(d2f as never, [doubt(["atfault_plate"]), [{ key: "atfault_plate", value: "ZZZ 1111", unsure: true }]]);
   assert.equal(b.r.missing.length, 1);
   assert.match(b.r.missing[0], /^at-fault plate/);
+  // on one of the two only: unknown, a note
+  const d2m = structuredClone(d2); d2m.police.plates_named = ["WXY1111"]; d2m.at_fault.policy_plate = "QQQ7777";
+  assert.deepEqual((await run(d2m as never, [doubt(["atfault_plate"]), [{ key: "atfault_plate", value: "ZZZ 1111", unsure: true }]])).r.missing, []);
   // a policy that does not cover the accident date fails; one that does passes
   const d3 = structuredClone(d1); d3.at_fault.policy.expiry = "2026-03-01";
   const c = await run(d3 as never, [doubt(["atfault_policy"]), [{ key: "atfault_policy", value: "P/9", unsure: true }]]);

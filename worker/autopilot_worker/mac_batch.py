@@ -63,7 +63,7 @@ def case_part(spec: Spec, case_data: dict, impact: str) -> dict:
     addr = lambda p, d: {f"{p}Addr": _s(d.get("address")), f"{p}State": _s(d.get("state")), f"{p}City": _s(d.get("city")),  # noqa: E731
                          f"{p}Postcode": _s(str(d.get("postcode") or ""))}
     return {
-        "insCOID": spec.ins_coid, "insName": INS_FULL.get(spec.ins_coid, spec.insurer), "branchMatch": spec.branch_match, "polcover": spec.polcover,
+        "insCOID": spec.ins_coid, "insName": INS_FULL.get(spec.ins_coid, spec.insurer), "branchMatch": spec.branch_match, "polcover": {"Fire|TPFT": "TP, Fire & Theft"}.get(spec.polcover, spec.polcover),  # the Mac data holds the cover text (formats.json), createpar2 matches it as a regex
         "insVehClass": "Private/Company",
         "acc": {"date": spec.acc_date, "time": spec.acc_hour or (f"{int(t.group(1)):02d}" if t else ""), "impact": impact},
         "client": {"name": spec.client.get("name", ""), "nric": spec.client.get("nric", ""), "isCompany": bool(spec.client.get("is_company")),

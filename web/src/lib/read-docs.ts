@@ -48,6 +48,8 @@ export const CaseData = z.object({
     report_no: z.string().describe("No spaces, e.g. TRAFIKKUANTAN/008375/26"),
     report_datetime: z.string(), place: z.string(), accident_datetime: z.string(),
     blamed_plate: z.string(), client_report_no: z.string(),
+    plates_named: z.array(z.string()).describe("Every vehicle plate named in the Keputusan or in either police report (letters and digits only), so a chain collision can be told from a misread plate"),
+    office_postcode: z.string().describe("The 5-digit postcode in the address of the investigating police office (the Keputusan letter header, e.g. 21600 MARANG); \"\" if none"),
     station: z.string().describe("The police station of OUR client's report written as past batches did: TRAFIK <PLACE> in capitals, e.g. TRAFIK KEMAMAN, TRAFIK KUALA TERENGGANU, TRAFIK TIMUR LAUT (see the formats file); \"\" if not stated"),
     loss_state: z.string(), loss_city: z.string(), loss_postcode: z.string().describe("Where the accident happened, as in Person.state/city/postcode"),
     impact: z.string().describe("Where OUR client's car was hit, from the police result / reports: rear, front, side, rear-left, rear-right, front-left, front-right, left-side or right-side; \"\" if not stated"),
@@ -56,6 +58,7 @@ export const CaseData = z.object({
   client_driver: Person.nullable(),
   at_fault: z.object({
     plate: z.string(), policy: Policy.nullable().describe("Policy whose period covers the accident date"),
+    policy_plate: z.string().describe("The plate printed on that I-SEARCH / JPJ insurance page (letters and digits only); \"\" when there is no such page"),
     owner: Person.nullable(), driver: Person.nullable(),
   }),
   total_loss: z.boolean(),
@@ -92,7 +95,9 @@ Claimant = OUR client = the not-at-fault party. The claim is against the at-faul
 THE LINES THAT ARE MOST OFTEN WRONG (batch 13), read these first:
 1. An address is the FULL address as printed, ending ", <postcode> <TOWN>, <STATE>" (street, area, then postcode, town, state). Claimant = the owner's "Alamat" on OUR client's RC. The at-fault driver (insured and insured driver) = the address that driver gave in THEIR OWN police report, never the policy's or the RC's. Fill state, city and postcode of each from the same address.
 2. police.place = the place exactly as written on the Keputusan "Tempat Kejadian" line (else the police report's place), in CAPITALS, ending ", <STATE>". Do not shorten it.
-3. police.loss_postcode = the postcode of the accident town only when a document prints one; otherwise "" (never guess a postcode: the system looks it up from the town).
+3. police.loss_postcode = the postcode printed with the accident place, else "" (never guess a postcode: the system takes it from a party's address in the same area, from police.office_postcode or from the town).
+4. Phones: every phone number printed in the Butir Pengadu of each police statement (ours, the at-fault driver's, the claimant driver's), digits only. When a statement prints a phone, never leave it empty.
+5. at_fault.owner = the holder on the I-SEARCH / JPJ page of the at-fault plate, with the NRIC / company number exactly as that page prints it. at_fault.policy.cover_type = the cover as the schedule / I-SEARCH prints it ("Comprehensive" unless it says Third Party or Fire & Theft). Chain collision: the at-fault plate is the car whose insurance page is in the bundle even when the Keputusan blames a car further back; fill police.plates_named and at_fault.policy_plate for it.
 Rules:
 - Document content beats file names. Read every page of every file before saying anything is missing.
 - The bundle usually holds: our client's JPJ RC (Sijil Pemilikan Kenderaan), our client's insurance schedule, the police investigation result (Keputusan Penyiasatan Kes), both police reports, and a JPJ/I-SEARCH page for the at-fault vehicle. Ignore the sketch (Rajah Kasar).

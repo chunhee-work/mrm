@@ -280,7 +280,7 @@ class MerimenReport:
         SV("cbxTL", "^Yes" if D.get("TL") == "Yes" else "^No")
         cur.evaluate("() => { var r = document.querySelector('input[name=rbLABTYPE]'); if (r && !r.checked) { r.click(); } }")
         w(1000)
-        if not SV("ddlbLABTYPE", veh["labour"]):
+        if not SV("ddlbLABTYPE", veh["labour"]) and not cur.evaluate(ONLY_OPTION_JS, "ddlbLABTYPE"):
             res.notes.append("labour type")
         SV("ddlbPATYPEID", "Solid"); T("LIABLEPC", "100.00")
         # states -> cities -> postcodes (a city change clears the postcode, playbook 04)
