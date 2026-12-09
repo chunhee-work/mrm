@@ -7,6 +7,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -16,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import fake_merimen  # noqa: E402
 
 # slowest first on purpose is not needed: the order must be the file's, whatever page answers first
-IDS = "AAA1 770001 1\nBBB2 7799 1\nCCC3 770003 1\nDDD4 770004 1\n"
+IDS = "AAA1 770001 1\nBBB2 779999 1\nCCC3 770003 1\nDDD4 770004 1\n"
 
 
 def _pw_core():
@@ -47,14 +48,14 @@ def env(tmp_path):
             continue
     if b is None:
         pw.stop(); srv.shutdown(); pytest.skip("no chromium")
-    ctx = b.new_context(); ctx.new_page()
+    b.new_context().new_page()
     bot = tmp_path / "bot"; bot.mkdir()
     for f in ("vmodel.mjs", "pinkchk.mjs", "adjtotal.mjs"):
         shutil.copy(ROOT / "tools/mrm-bot" / f, bot / f)
     (bot / "node_modules").mkdir(); os.symlink(core, bot / "node_modules" / "playwright-core")
     (bot / "session_base.txt").write_text("CFID=1&CFTOKEN=2")
     (bot / "ids.txt").write_text(IDS)
-    yield {"bot": bot, "cdp": f"http://127.0.0.1:{cdp}", "ctx": ctx}
+    yield {"bot": bot, "cdp": f"http://127.0.0.1:{cdp}", "browser": b}
     b.close(); pw.stop(); srv.shutdown()
 
 
@@ -87,7 +88,11 @@ def test_pinkchk_keeps_order_prints_error_for_a_failed_case(env):
 
 
 def test_no_tab_is_left_open(env):
-    before = len(env["ctx"].pages)
+    def n_tabs():  # what Chrome itself lists (the scripts' tabs belong to another client, so Playwright's own page list misses them)
+        with urllib.request.urlopen(env["cdp"] + "/json/list", timeout=10) as r:
+            return sum(1 for t in json.load(r) if t.get("type") == "page")
+
+    before = n_tabs()
     for s in ("adjtotal.mjs", "vmodel.mjs", "pinkchk.mjs"):
         _node(env, s)
-    assert len(env["ctx"].pages) == before
+    assert n_tabs() == before
