@@ -30,19 +30,37 @@ const ADDRESS_PARTS = (who: string[]): Companion[] => [
   { key: "city", path: [...who, "city"], ask: "the town of that address, from its last line; \"\" if not in it" },
   { key: "postcode", path: [...who, "postcode"], ask: "the 5-digit postcode of that address; \"\" if not in it" },
 ];
+// The at-fault policy line and its holder, as on the I-SEARCH page (the policy number and the insurer are the field and its first part).
+const POLICY_PARTS: Companion[] = [
+  { key: "cover_note_no", path: ["at_fault", "policy", "cover_note_no"], ask: "the cover note number on that same policy line; \"\" if none" },
+  { key: "effective", path: ["at_fault", "policy", "effective"], ask: "that policy's start date, YYYY-MM-DD", required: true },
+  { key: "expiry", path: ["at_fault", "policy", "expiry"], ask: "that policy's end date, YYYY-MM-DD", required: true },
+  { key: "cover_type", path: ["at_fault", "policy", "cover_type"], ask: "that policy's cover type as written; \"\" if not shown" },
+  { key: "holder_name", path: ["at_fault", "owner", "name"], ask: "that policy's holder name as written; \"\" if not shown" },
+  { key: "holder_nric", path: ["at_fault", "owner", "nric"], ask: "that policy holder's NRIC / company number; \"\" if not shown" },
+];
+/** Fields read from the at-fault vehicle's own pages: a corrected plate brings all of them again (the pages first chosen may be of the wrong vehicle). */
+const AT_FAULT_FIELDS = ["atfault_policy", "atfault_insurer", "insured_address", "atfault_phone"];
 export const CHECK_FIELDS: CheckField[] = [
   { key: "impact", label: "impact", path: ["police", "impact"], cmp: "impact", locked: false, doc: "police result", ask: "Where our client's car was hit, in the words front, rear, side, rear-left, rear-right, front-left, front-right, left-side or right-side, from the Keputusan / police reports. Say the side too when the reports give it. lossDescCat follows: front = Head on collision, rear = Head to Rear, side = Head to Side." },
   { key: "coll_type", label: "claim type (collType)", path: ["coll_type"], cmp: "text", locked: true, doc: "police result", ask: "The collision type = what the at-fault vehicle is: \"Private Vehicle\", \"Motor Cycle\", \"Commercial Vehicle\", \"Lorry\" or \"Bus\"." },
-  { key: "atfault_plate", label: "at-fault plate", path: ["at_fault", "plate"], cmp: "text", locked: true, doc: "police result", ask: "The plate the Keputusan says is at fault (disalahkan), letters and digits only." },
+  { key: "atfault_plate", label: "at-fault plate", path: ["at_fault", "plate"], cmp: "text", locked: true, doc: "police result", ask: "The plate the Keputusan says is at fault (disalahkan), letters and digits only.",
+    // Codex PR #282: a corrected plate never keeps the first vehicle's policy, holder or driver; without that plate's own I-SEARCH line the case waits
+    with: [
+      { key: "policy_no", path: ["at_fault", "policy", "policy_no"], ask: "the policy number on the I-SEARCH page of THAT plate whose period covers the accident date (cover note / certificate number for Allianz N/A and takaful); \"\" if that plate's I-SEARCH page is not among these pages", required: true },
+      { key: "insurer", path: ["at_fault", "policy", "insurer"], ask: "the insurer on that same policy line, name as written", required: true },
+      ...POLICY_PARTS,
+      { key: "driver_name", path: ["at_fault", "driver", "name"], ask: "the name of the driver of THAT plate in their own police report; \"\" if not shown" },
+      { key: "driver_nric", path: ["at_fault", "driver", "nric"], ask: "that driver's NRIC in their own police report; \"\" if not shown" },
+      { key: "driver_phone", path: ["at_fault", "driver", "phone"], ask: "that driver's phone in their own police report; \"\" if not shown" },
+      { key: "driver_address", path: ["at_fault", "driver", "address"], ask: "the address that driver gave in their own police report (never the policy's address), as one line; \"\" if not shown" },
+      ...ADDRESS_PARTS(["at_fault", "driver"]).map((c) => ({ ...c, key: `driver_${c.key}`, ask: c.ask.replace("that address", "that driver's address") })),
+      { key: "blamed_plate", path: ["police", "blamed_plate"], ask: "the same plate again, as the police result writes it" },
+    ] },
   { key: "atfault_policy", label: "at-fault policy number", path: ["at_fault", "policy", "policy_no"], cmp: "text", locked: true, doc: "I-SEARCH", ask: "The policy number on the I-SEARCH page of that plate whose period covers the accident date (cover note / certificate number for Allianz N/A and takaful).",
     with: [
       { key: "insurer", path: ["at_fault", "policy", "insurer"], ask: "the insurer on that same policy line, name as written", required: true },
-      { key: "cover_note_no", path: ["at_fault", "policy", "cover_note_no"], ask: "the cover note number on that same policy line; \"\" if none" },
-      { key: "effective", path: ["at_fault", "policy", "effective"], ask: "that policy's start date, YYYY-MM-DD", required: true },
-      { key: "expiry", path: ["at_fault", "policy", "expiry"], ask: "that policy's end date, YYYY-MM-DD", required: true },
-      { key: "cover_type", path: ["at_fault", "policy", "cover_type"], ask: "that policy's cover type as written; \"\" if not shown" },
-      { key: "holder_name", path: ["at_fault", "owner", "name"], ask: "that policy's holder name as written; \"\" if not shown" },
-      { key: "holder_nric", path: ["at_fault", "owner", "nric"], ask: "that policy holder's NRIC / company number; \"\" if not shown" },
+      ...POLICY_PARTS,
     ] },
   { key: "atfault_insurer", label: "at-fault insurer", path: ["at_fault", "policy", "insurer"], cmp: "insurer", locked: true, doc: "I-SEARCH", ask: "The insurer on that same I-SEARCH policy line, name as written." },
   { key: "client_insurer", label: "claimant insurer", path: ["client_policy", "insurer"], cmp: "insurer", locked: false, doc: "our policy", ask: "The insurer on OUR client's policy schedule, name as written." },
@@ -174,15 +192,20 @@ export async function secondCheck(first: Loose, pagePdf: Buffer, deps: CheckDeps
       third = await call(`Two readers disagree on these fields. Decide each from the pages: give the value the pages really show, or unsure=true when they do not settle it.\n${ask(disputed, reader, sv, true)}\nFor every "<field>.<part>" line give the part that belongs to the value you give for that field (the same policy line, the same address), from the pages.`);
     } catch { thirdFailed = true; } // a late or failed third call is a problem of the check, not of a document: nothing is blocked, said below
   }
+  let plateChanged = false;
+  const noParts = new Map<string, string>(); // fields whose new value came without its own details: the value the pages show
   for (const f of disputed) {
+    // the plate was corrected with all its vehicle's details: the reads of the first vehicle's policy and driver no longer apply
+    if (plateChanged && AT_FAULT_FIELDS.includes(f.key)) continue;
     const a = reader[f.key], b = second.get(f.key)!.value, t = third.get(f.key);
     const pick = t && !t.unsure && norm(f.cmp, t.value) !== "" ? norm(f.cmp, t.value) : null; // an empty third answer decides nothing
     if (pick !== null && pick === norm(f.cmp, b)) { // the third call sides with the second reader: the value changes
       // the parts of the same policy / address come with it, all or nothing (Codex PR #282: never a case with details of two policies)
       const parts = (f.with ?? []).map((c) => ({ c, a: third.get(`${f.key}.${c.key}`) }));
-      if (parts.some(({ c, a }) => !a || a.unsure || (c.required && !a.value.trim()))) { unsure.add(f.key); continue; }
+      if (parts.some(({ c, a }) => !a || a.unsure || (c.required && !a.value.trim()))) { unsure.add(f.key); noParts.set(f.key, b); continue; }
       if (setPath(data, f.path, f.cmp === "impact" ? canonImpact(b) : b)) {
         for (const { c, a } of parts) setPath(data, c.path, a!.value.trim());
+        if (f.key === "atfault_plate") plateChanged = true;
         notes.push(`Second check changed ${f.label}${parts.length ? ` (with its ${parts.map(({ c }) => c.key.replace(/_/g, " ")).join(", ")})` : ""}`);
       }
     } else if (pick !== null && pick === norm(f.cmp, a)) { /* the first read stands: two of three agree, nothing to say */ }
@@ -194,7 +217,11 @@ export async function secondCheck(first: Loose, pagePdf: Buffer, deps: CheckDeps
   }
   for (const f of CHECK_FIELDS) {
     if (!unsure.has(f.key)) continue;
-    if (f.locked) { missing.push(`${f.label} (unclear in the ${f.doc}, send a clearer copy)`); notes.push(`Second check not sure about ${f.label}: it cannot be changed after the case is saved, so the case waits for a clearer ${f.doc}`); }
+    const nv = noParts.get(f.key);
+    if (f.locked && nv !== undefined) {
+      missing.push(`${f.label}: the pages show ${JSON.stringify(nv)}, but not all of its own details (policy line, dates, holder), send its I-SEARCH page`);
+      notes.push(`Second check reads ${f.label} as ${JSON.stringify(nv)}, not ${JSON.stringify(reader[f.key])}, but could not confirm its details: nothing changed and the case waits`);
+    } else if (f.locked) { missing.push(`${f.label} (unclear in the ${f.doc}, send a clearer copy)`); notes.push(`Second check not sure about ${f.label}: it cannot be changed after the case is saved, so the case waits for a clearer ${f.doc}`); }
     else notes.push(`Second check not sure about ${f.label}: kept as read, please look at it`);
   }
   return { data, notes, missing, costUsd, usage: tot };
