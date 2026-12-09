@@ -189,3 +189,24 @@ test("follow-up 3: an at-fault owner NRIC that is the driver's number is replace
   const b = await run(mk("200505055555") as never, [ans]);
   assert.equal((b.r.data as { at_fault: { owner: { nric: string } } }).at_fault.owner.nric, "200505055555");
 });
+
+test("follow-up 4: an at-fault owner the first read left NULL is still asked and filled, even with the driver's own number (owner = driver)", async () => {
+  const f = base() as never as { at_fault: Record<string, unknown> };
+  f.at_fault.owner = null; (f.at_fault.driver as Record<string, unknown>).name = "ALI BIN ABU"; (f.at_fault.driver as Record<string, unknown>).nric = "900101-11-1111";
+  const ans = [...same(base()), { key: "atfault_owner_nric", value: "900101111111" }];
+  const a = await run(f as never, [ans]);
+  assert.match(a.asked[0], /atfault_owner_nric/, "asked although the owner was null");
+  const d = a.r.data as { at_fault: { owner: { nric: string; name: string } } };
+  assert.equal(d.at_fault.owner.nric, "900101111111");
+  assert.equal(d.at_fault.owner.name, "");
+  assert.ok(a.r.notes.some((n) => /left the owner empty.*same number as the driver/.test(n)));
+  assert.deepEqual(a.r.missing, []);
+  // an unsure or empty answer leaves the null owner alone
+  const g = base() as never as { at_fault: Record<string, unknown> }; g.at_fault.owner = null;
+  const b = await run(g as never, [[...same(base()), { key: "atfault_owner_nric", value: "", unsure: true }]]);
+  assert.equal((b.r.data as { at_fault: { owner: unknown } }).at_fault.owner, null);
+  // no at-fault party at all: not asked
+  const h = base() as never as Record<string, unknown>; h.at_fault = null;
+  const c = await run(h as never, [same(base())]);
+  assert.ok(!/atfault_owner_nric/.test(c.asked[0]));
+});

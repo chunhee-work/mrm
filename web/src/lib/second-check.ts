@@ -165,7 +165,10 @@ export async function secondCheck(first: Loose, pagePdf: Buffer, deps: CheckDeps
   const reader: Record<string, string> = {};
   const live = CHECK_FIELDS.filter((f) => {
     const parent = getPath(data, f.path.slice(0, -1));
-    if (f.path.length > 1 && (parent === null || parent === undefined)) return false;
+    // the at-fault OWNER is asked even when the first read left it null (batch 13 on 8025387c, 2 cases: owner null, so the key was never asked
+    // and the owner NRIC stayed empty), as long as there is an at-fault party at all
+    const ownerAsk = f.key === "atfault_owner_nric" && !!data.at_fault && typeof data.at_fault === "object";
+    if (f.path.length > 1 && (parent === null || parent === undefined) && !ownerAsk) return false;
     reader[f.key] = String(getPath(data, f.path) ?? "");
     return true;
   });
@@ -202,14 +205,24 @@ export async function secondCheck(first: Loose, pagePdf: Buffer, deps: CheckDeps
     const f = CHECK_FIELDS.find((x) => x.key === "atfault_owner_nric")!;
     const v = second.get(f.key);
     const digits = (x: unknown) => String(x ?? "").replace(/\D/g, ""), name = (x: unknown) => String(x ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const owner = getPath(data, ["at_fault", "owner"]) as Loose | null | undefined, drv = getPath(data, ["at_fault", "driver"]) as Loose | null | undefined;
+    const af = getPath(data, ["at_fault"]) as Loose | null | undefined;
+    let owner = getPath(data, ["at_fault", "owner"]) as Loose | null | undefined;
+    const drv = getPath(data, ["at_fault", "driver"]) as Loose | null | undefined;
+    // an owner the first read left EMPTY (null, or no name and no number): the check read is taken even when it is the driver's number
+    // (owner = driver is the common case: 8 of the 12 batch-13 cases); the worker still takes the insured's name / address from the driver
+    const blank = !owner || typeof owner !== "object" || (!name(owner.name) && !digits(owner.nric));
+    if (blank && af && typeof af === "object" && v && !v.unsure && digits(v.value)) {
+      owner = { name: "", nric: "", address: "", phone: "", dob: "", gender: "", state: "", city: "", postcode: "", ...(owner && typeof owner === "object" ? owner : {}) };
+      af.owner = owner;
+    }
     if (owner && typeof owner === "object" && v && !v.unsure && digits(v.value)) {
-      const sameWho = !drv || !name(drv.name) || name(drv.name) === name(owner.name);
+      const sameWho = blank || !drv || !name(drv.name) || name(drv.name) === name(owner.name);
       const drvNo = drv ? digits(drv.nric) : "";
       const firstFails = !digits(owner.nric) || (!sameWho && !!drvNo && digits(owner.nric) === drvNo);
       const checkPasses = sameWho || !drvNo || digits(v.value) !== drvNo;
       if (firstFails && checkPasses && digits(v.value) !== digits(owner.nric)) {
-        notes.push(`${f.label}: first read ${JSON.stringify(String(owner.nric ?? ""))} is the driver's number or empty; the check read of the ${f.doc} says ${JSON.stringify(v.value)}, used`);
+        notes.push(blank ? `${f.label}: the first read left the owner empty; the check read of the ${f.doc} says ${JSON.stringify(v.value)}, used${drv && digits(drv.nric) === digits(v.value) ? " (the same number as the driver's)" : ""}`
+          : `${f.label}: first read ${JSON.stringify(String(owner.nric ?? ""))} is the driver's number or empty; the check read of the ${f.doc} says ${JSON.stringify(v.value)}, used`);
         owner.nric = v.value.trim();
       }
     }

@@ -459,6 +459,8 @@ def test_a_shorter_reader_city_becomes_the_postcodes_town_and_a_different_town_i
     assert fix_city("Marang", "21300", "Terengganu") == ("Marang", "")  # a different town: kept
     assert fix_city("Terengganu", "", "") == ("Terengganu", "")  # no postcode: unchanged
     assert fix_city("Terengganu", "21300", "Pahang") == ("Terengganu", "")  # another state: not used
+    assert fix_city("Kuala Terengganu Jaya", "21300", "Terengganu") == ("Kuala Terengganu Jaya", "")  # never shortened to the table's name
+    assert fix_city("Kuala Terengganu|Kuala Nerus", "21300", "Terengganu") == ("Kuala Terengganu|Kuala Nerus", "")  # a pattern: untouched
     d = report_case()
     d["client_vehicle"]["owner"].update(city="Terengganu", postcode="21300", state="Terengganu", address="NO 5 JALAN SATU, TAMAN DUA, 21300")
     D = build_report(d, case_id="1234", ext_id="5678", workshop=WS, photo_names=NAMES, today=TODAY)
@@ -471,3 +473,14 @@ def test_a_shorter_reader_city_becomes_the_postcodes_town_and_a_different_town_i
     d["police"].update(loss_postcode="")  # no printed postcode, no party in the same area: the office / main postcode never rewrites the town
     D = build_report(d, case_id="1234", ext_id="5678", workshop=WS, photo_names=NAMES, today=TODAY)
     assert D["lossCity"] == "Terengganu"
+
+
+def test_a_city_pattern_from_the_read_is_one_town_in_the_report_and_the_address():
+    d = report_case()
+    d["client_vehicle"]["owner"].update(city="Kemaman|Chukai", postcode="24000", state="Terengganu", address="NO 5 JALAN SATU, 24000 CHUKAI")
+    D = build_report(d, case_id="1234", ext_id="5678", workshop=WS, photo_names=NAMES, today=TODAY)
+    assert D["claimant"]["city"] == "Chukai"  # the alternative the address prints (the site's own filler escapes the city: one town)
+    assert "|" not in D["claimant"]["addr"]
+    d["client_vehicle"]["owner"].update(address="NO 5 JALAN SATU, 24000")
+    D = build_report(d, case_id="1234", ext_id="5678", workshop=WS, photo_names=NAMES, today=TODAY)
+    assert D["claimant"]["city"] == "Kemaman" and "|" not in D["claimant"]["addr"]  # none printed: the first one

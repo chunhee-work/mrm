@@ -334,7 +334,7 @@ def build_spec(case_data: dict | None, plate: str, profile: dict | None, worksho
     return Spec(
         plate=plate, insurer=ins_name, ins_coid=coid, branch_match=branch,
         acc_date=date_dmy(_s(police.get("accident_datetime"))) or "", acc_hour=hour,
-        client={"name": cn, "nric": cid, "phone": re.sub(r"[^0-9]", "", _s(owner.get("phone"))), "is_company": is_company(cn, cid),
+        client={"name": cn, "nric": cid, "phone": re.sub(r"[^0-9]", "", _s(owner.get("phone")) or _s((d.get("client_driver") or {}).get("phone"))),  # none of the owner's: the phone in our client's police report (its driver's; batch 13) "is_company": is_company(cn, cid),
                 "policy": own_ins[1] if own_ins else "", "ins_coid": own_ins[0] if own_ins else ""},
         veh={"make": make, "rc_model": rc_model, "cc": (re.search(r"\d{3,5}", _s(veh.get("cc")).replace(",", "")) or [""])[0], "body": _s(veh.get("body_type")), "chassis": _s(veh.get("chassis_no")).upper(),
              "transmission": transmission_of(model_text) or transmission_of(rc_model), "reg_date": reg_date or "", "year": (re.search(r"(?:19|20)\d{2}", _s(veh.get("year_body"))) or [(reg_date or "")[-4:]])[0]},

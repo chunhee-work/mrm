@@ -50,8 +50,13 @@ def coll_type(d: dict) -> str:
     return "Private Vehicle"
 
 
-def city_name(raw: str) -> str:
+def city_name(raw: str, addr: str = "") -> str:
+    """One town. A Merimen city pattern from the read ("Kemaman|Chukai|Cukai", formats.json) becomes the alternative the address prints,
+    else its first one: the site's own report filler and the address tail need ONE town (mac_batch turns it back into the pattern)."""
     t = _s(raw)
+    if "|" in t:
+        alts = [a.strip() for a in t.split("|") if a.strip()]
+        t = next((a for a in alts if re.search(r"\b" + re.escape(a) + r"\b", addr or "", re.I)), alts[0] if alts else "")
     return "George Town" if re.fullmatch(r"george\s*town|georgetown", t, re.I) else t
 
 
@@ -390,7 +395,8 @@ def _person(p: dict | None, today: date) -> dict:
     dob = dob or ndob
     gender = gender if gender in ("Male", "Female") else ngender
     passport = bool(re.search(r"[A-Za-z]", nric)) and not is_company(_s(p.get("name")))
-    addr, state, city = _s(p.get("address")), state_name(_s(p.get("state"))), city_name(_s(p.get("city")))
+    addr, state = _s(p.get("address")), state_name(_s(p.get("state")))
+    city = city_name(_s(p.get("city")), addr)
     postcode = (re.search(r"\b\d{5}\b", _s(p.get("postcode"))) or re.search(r"\b\d{5}\b", addr) or [""])[0]
     guessed = ""
     if not city and (addr or postcode):  # owner 2026-11-28: never stop on a missing city; the guess is said on the case
@@ -430,6 +436,9 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     drv = af.get("driver") or af.get("owner")
     own = af.get("owner") if _s((af.get("owner") or {}).get("name")) else drv
     claimant = _person(veh.get("owner"), today)
+    cd_phone = phone(_s((d.get("client_driver") or {}).get("phone")))
+    if claimant["phone"] == DEFAULT_PHONE and cd_phone != DEFAULT_PHONE:  # the owner's phone not read: the one in our client's police report (batch 13)
+        claimant["phone"] = cd_phone
     clm_driver = _person(d.get("client_driver"), today) if _s((d.get("client_driver") or {}).get("name")) else dict(claimant)
     ins_driver = _person(drv, today)
     insured = _person(own, today)
@@ -438,7 +447,7 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     insured_addr, addr_notes = address_set(ins_driver, insured)
     insured.update(insured_addr)
     ins_driver.update(insured_addr)
-    loss_state, loss_city = state_name(_s(police.get("loss_state"))), city_name(_s(police.get("loss_city")))
+    loss_state, loss_city = state_name(_s(police.get("loss_state"))), city_name(_s(police.get("loss_city")), _s(police.get("place")))
     loss_pc = (re.search(r"\b\d{5}\b", _s(police.get("loss_postcode"))) or [""])[0]
     loss_pc_from = "printed with the accident place" if loss_pc else ""
     loss_guessed = ""

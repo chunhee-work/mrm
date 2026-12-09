@@ -7,7 +7,7 @@ import os
 import pytest
 
 from autopilot_worker.create_spec import SpecError
-from autopilot_worker.mac_batch import data_json, desk_layout, side_of, workshop_keys, write_batch
+from autopilot_worker.mac_batch import city_pattern, data_json, desk_layout, side_of, workshop_keys, write_batch
 from test_create_spec import PROFILE, WORKSHOP
 from test_merimen_report import NAMES, report_case
 
@@ -143,3 +143,43 @@ def test_loss_desc_is_the_full_merimen_text():
 def test_polcover_is_the_cover_text_of_the_mac_data():
     d = data_json(_case(), profile=PROFILE, workshop=WORKSHOP, photo_names=NAMES)
     assert d["case"]["polcover"] in ("Comprehensive", "TP, Fire & Theft") or d["case"]["polcover"].startswith("^Third")
+
+
+def test_the_city_is_the_value_past_batches_used_most_for_that_town():
+    # formats.json cities_by_state (Terengganu: "Kemaman|Chukai" 50 times, "Kemaman" 4; "Kuala Terengganu" 80, "Kuala Terengganu|Kuala Nerus" 1)
+    assert city_pattern("Kemaman", "Terengganu") == "Kemaman|Chukai"
+    assert city_pattern("CHUKAI", "Terengganu") == "Kemaman|Chukai"
+    assert city_pattern("Kuala Terengganu", "Terengganu") == "Kuala Terengganu"
+    assert city_pattern("Kemaman|Cukai", "Terengganu") == "Kemaman|Cukai"  # already a pattern: unchanged
+    assert city_pattern("Nowhere Town", "Terengganu") == "Nowhere Town"  # in no value: unchanged
+    assert city_pattern("Kemaman", "") == "Kemaman"  # no state: unchanged
+    assert city_pattern("George Town", "Pulau Pinang (Island)") == "George Town"
+
+
+def test_data_json_report_cities_use_the_pattern():
+    d = report_case()
+    d["client_vehicle"]["owner"].update(city="Kemaman", postcode="24000", state="Terengganu", address="NO 5 JALAN SATU, 24000 KEMAMAN")
+    out = data_json({"plate": "ABC1234", "case_data": d}, profile=PROFILE, workshop=WORKSHOP, photo_names=[])
+    assert out["report"]["claimant"]["city"] == "Kemaman|Chukai"
+    assert out["report"]["claimant"]["addr"].endswith("24000 KEMAMAN, Terengganu")
+
+
+def test_owner_without_nric_takes_the_drivers_when_it_is_the_same_person():
+    d = report_case()
+    d["at_fault"]["owner"] = None
+    out = data_json({"plate": "ABC1234", "case_data": d}, profile=PROFILE, workshop=WORKSHOP, photo_names=[])
+    af = out["case"]["atfault"]
+    assert af["ownerNric"] == af["driverNric"] and af["ownerNric"]
+    d = report_case()
+    d["at_fault"]["owner"] = {**(d["at_fault"]["driver"] or {}), "name": "SYARIKAT LAIN SDN BHD", "nric": ""}
+    out = data_json({"plate": "ABC1234", "case_data": d}, profile=PROFILE, workshop=WORKSHOP, photo_names=[])
+    assert out["case"]["atfault"]["ownerNric"] == ""  # another owner: never the driver's number
+
+
+def test_client_phone_falls_back_to_our_drivers_phone():
+    d = report_case()
+    d["client_vehicle"]["owner"]["phone"] = ""
+    d["client_driver"] = {**(d.get("client_driver") or {}), "name": d["client_vehicle"]["owner"].get("name", "X"), "phone": "019-777 6666"}
+    out = data_json({"plate": "ABC1234", "case_data": d}, profile=PROFILE, workshop=WORKSHOP, photo_names=[])
+    assert out["case"]["client"]["phone"] == "0197776666"
+    assert out["report"]["claimant"]["phone"] == "0197776666"
