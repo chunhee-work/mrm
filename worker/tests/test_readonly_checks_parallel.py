@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import fake_merimen  # noqa: E402
 
 # the output order must be the ids file's, whatever page answers first (the fake answers in order, so this checks the format and the failure line, not a race)
-IDS = "AAA1 770001 1\nBBB2 779999 1\nCCC3 770003 1\nDDD4 770004 1\n"
+IDS = "AAA1 770001 1\nBBB2 779999 1\nCCC3 770003 1\nDDD4 779998 1\nEEE5 770005 1\n"
 
 
 def _pw_core():
@@ -59,32 +59,47 @@ def env(tmp_path):
     b.close(); pw.stop(); srv.shutdown()
 
 
-def _node(env, script):
-    r = subprocess.run(["node", script, "ids.txt"], cwd=str(env["bot"]), env={**os.environ, "CDP": env["cdp"]},
+def _node(env, script, ids="ids.txt"):
+    r = subprocess.run(["node", script, ids], cwd=str(env["bot"]), env={**os.environ, "CDP": env["cdp"]},
                        capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stderr
     return r.stdout
 
 
-def test_adjtotal_keeps_order_and_one_failure_does_not_stop_the_rest(env):
+IDS_ORDER = ["AAA1", "BBB2", "CCC3", "DDD4", "EEE5"]
+
+
+def test_adjtotal_keeps_order_a_failure_says_why_and_a_logout_is_marked(env):
     lines = _node(env, "adjtotal.mjs").splitlines()
-    assert [l.split()[0] for l in lines] == ["AAA1", "BBB2", "CCC3", "DDD4"]
-    assert lines[0].startswith("AAA1 1,234.56 ") and lines[2].startswith("CCC3 3,234.56 ") and lines[3].startswith("DDD4 4,234.56 ")
-    assert lines[1] == "BBB2 ?"
+    assert [l.split()[0] for l in lines] == IDS_ORDER
+    assert lines[0].startswith("AAA1 1,234.56 ") and lines[2].startswith("CCC3 3,234.56 ") and lines[4].startswith("EEE5 5,234.56 ")
+    assert "CFTOKEN" not in lines[1] and "CFID" not in lines[1]  # the reason never carries the session URL
+    assert lines[1].startswith("BBB2 ? (")  # a dropped connection: '?' + the reason (checkall reads word 2, final_report skips it)
+    assert lines[3].startswith("DDD4 LOGGEDOUT")  # mrm.py's LOGOUT list: safe() waits for the login and runs it again
 
 
-def test_vmodel_json_keeps_order_and_failure_reads_question_mark(env):
+def test_vmodel_json_keeps_order_failure_is_question_mark_logout_is_marked(env):
     out = json.loads(_node(env, "vmodel.mjs"))
-    assert list(out) == ["AAA1", "BBB2", "CCC3", "DDD4"]
-    assert out["AAA1"] == "MODEL-770001 [2015-2019]" and out["BBB2"] == "?" and out["DDD4"] == "MODEL-770004 [2015-2019]"
+    assert list(out) == IDS_ORDER
+    assert out["AAA1"] == "MODEL-770001 [2015-2019]" and out["EEE5"] == "MODEL-770005 [2015-2019]"
+    assert out["BBB2"] == "?" and out["DDD4"] == "LOGGEDOUT"
 
 
-def test_pinkchk_keeps_order_prints_error_for_a_failed_case(env):
+def test_pinkchk_keeps_order_error_for_a_failed_case_and_logout_marker(env):
     lines = _node(env, "pinkchk.mjs").splitlines()
-    assert [l.split()[0] for l in lines] == ["AAA1", "BBB2", "CCC3", "DDD4"]
-    assert lines[1].startswith("BBB2 ERROR ")
+    assert [l.split()[0] for l in lines] == IDS_ORDER
+    assert lines[1].startswith("BBB2 ERROR ") and "CFTOKEN" not in lines[1]
+    assert lines[3] == "DDD4 LOGGEDOUT"  # never read as "no pink fields"
     r = json.loads(lines[0].split(" ", 1)[1])
     assert r["pink"] == ["pinkone"] and r["station"] == "PS-770001"  # the same JSON shape mac_run._checks_a reads
+
+
+def test_a_page_that_never_shows_its_content_is_not_a_clean_read(env):
+    (env["bot"] / "blank.txt").write_text("FFF6 779997 1\n")
+    pink = _node(env, "pinkchk.mjs", "blank.txt").strip()
+    assert pink == "FFF6 ERROR page not loaded (12 s)"  # an empty pink list would pass the check
+    tot = _node(env, "adjtotal.mjs", "blank.txt").strip()
+    assert tot.startswith("FFF6 ? (no RM total on the page)")
 
 
 def test_no_tab_is_left_open(env):

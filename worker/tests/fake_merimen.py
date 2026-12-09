@@ -104,6 +104,10 @@ def make_handler(st):
                 # read-only check pages (vmodel / adjtotal / pinkchk tests): one stand-in page per case; 7799 = a dropped connection
                 if cid == "779999":
                     self.close_connection = True; self.connection.close(); return
+                if cid == "779998":  # Merimen's logged-out page
+                    return self._send("<html><body>User Not Logged In, please login</body></html>")
+                if cid == "779997":  # a page that loads but has none of the content the scripts wait for
+                    return self._send("<html><body>blank</body></html>")
                 if fa == "dsp_clmheader":
                     return self._send(f"<html><body>Claim Subfolder Adj Rpt RM{cid[-1]},234.56</body></html>")
                 if fa == "dsp_details":
