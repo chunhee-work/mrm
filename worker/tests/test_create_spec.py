@@ -193,3 +193,10 @@ def test_insurer_tables_agree_with_the_web_table():
     web = dict(_re.findall(r'coid:\s*"(\d+)",\s*text:\s*"([^"]+)"', src))
     assert web == INS_FULL
     assert {c for _, _, c in INSURERS} <= set(INS_FULL)
+
+
+def test_front_corner_loss_text_is_head_to_side():
+    from autopilot_worker.create_spec import loss_text
+    assert loss_text("front-left") == "COLLISION- HEAD TO SIDE (INSURED HIT TP)"
+    assert loss_text("front") == "COLLISION- HEAD TO ON (INSURED HIT TP)"
+    assert loss_text("rear-left") == "COLLISION- HEAD TO REAR (INSURED HIT TP)"

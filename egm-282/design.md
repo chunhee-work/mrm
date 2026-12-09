@@ -65,3 +65,5 @@ Sweeper for leaked provider files; manual confirm for a pending case; police sta
 - **Alternatives for the check**: one stronger single read costs the same as two and shares its blind spots; a deterministic check (postcode table) covers only city and state; majority vote needs three full reads, so the third call is limited to disputed fields.
 
 - **Impact**: the reader and second check read the fine value (rear-left, front-right...); the worker reduces it to three ways, and a front corner counts as Head to Side per playbook 04 (`_said_impact`).
+- **Impact output**: the worker's report impact has five values (front, rear, side, left-side, right-side, the side taken from RH/LH words in photo names); the second check's left/right is read and checked but not used. Front corners give Head to Side in both the create-form text and the report.
+- **Police station placeholder**: `TRAFIK <TOWN>` keeps spaces when the report number has them; the reader writes it without spaces, so a multi-word town can read as one word. It is flagged as guessed (`stationGuessed`) and the Adjuster Report step corrects it.

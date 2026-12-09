@@ -420,7 +420,9 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     if band is None:
         raise SpecError("missing_data", "police report time")
     station = _s(police.get("station"))
-    town = re.sub(r"^TRAFIK", "", (re.match(r"([A-Z ]+?)/", _s(police.get("report_no")).upper().replace(" ", "")) or ["", ""])[1] or "")
+    rn = _s(police.get("report_no")).upper().strip()
+    # keep the spaces of a multi-word town when the report number has them ("TRAFIK KUALA TERENGGANU/..."); the reader writes it without spaces otherwise
+    town = re.sub(r"^TRAFIK\s*", "", (re.match(r"([A-Z ]+?)\s*/", rn) or ["", ""])[1] or "").strip()
     year = (re.search(r"(?:19|20)\d{2}", _s(veh.get("year_body"))) or [(date_dmy(_s(veh.get("registration_date"))) or "")[-4:]])[0]
     inspect_at, has_town = inspect_at_of(workshop)
     if not has_town:

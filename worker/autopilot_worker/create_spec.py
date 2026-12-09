@@ -166,7 +166,9 @@ def loss_text(impact: str) -> str:
     """mleLossDesc. The Adjuster Report step sets the real circumstances later (and clears this first), so an unknown impact
     gets a neutral line, never a guessed direction."""
     i = (impact or "").lower()
-    if re.search(r"rear", i):
+    if re.search(r"front[\s_-]*(left|right)", i):  # a front corner is Head to Side (playbook 04)
+        d = "SIDE"
+    elif re.search(r"rear", i):
         d = "REAR"
     elif re.search(r"^front$|front(?!.*side)|head\s*on", i):
         d = "ON"
