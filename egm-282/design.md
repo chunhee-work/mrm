@@ -50,7 +50,7 @@ No auto-submit to the insurer (owner decision 2026-11-28, in project memory). No
 | Second/third call returns an empty value | An empty answer is never a dispute and never overwrites a field. |
 | Third call fails | Note on the timeline, first read kept, no pending. |
 | A pending case has no exit button | Known gap (a pending case has no exit button of its own: the person sends a better document and the case re-queues): the owner can fix the document and re-queue; a manual confirm is a follow-up. |
-| Time: read budget 250 s of 300 s | Each check call is skipped with a note when under 20 s of the budget remain before it (and no check starts after 60 s of waiting). A skipped third call keeps the first read and adds no pending, so a wrong locked field can pass unflagged: accepted, the note tells the person to look. |
+| Time: read budget 250 s of 300 s | Each check call is skipped with a note when under 20 s of the budget remain before it. A skipped third call keeps the first read and adds no pending, so a wrong locked field can pass unflagged: accepted, the note tells the person to look. |
 | Cost | One extra call on a few pages per case; measured only once a live key and batch-13 PDFs exist. |
 
 ## Open follow-ups
@@ -58,8 +58,8 @@ Sweeper for leaked provider files; manual confirm for a pending case; police sta
 
 ## Further risks and limits
 - **Privacy**: case PDFs are uploaded to the model provider for the Files API path and deleted in a `finally` right after the read; a failed delete is swallowed, so a killed function can leave a file there until the provider's retention ends. No personal data goes to git, logs or the PR.
-- **Scale**: a 50 MB PDF is about 67 MB of base64 in memory; above 200 MB of base64 the read fails as "too long for one case".
-- **Companions**: a changed at-fault policy carries its dates, holder and address, and a changed at-fault plate carries that vehicle's own policy, holder and driver, all or nothing (or the case waits). A changed at-fault insurer alone changes alone (known limit).
+- **Scale**: a 50 MB PDF is about 67 MB of base64 in memory; above 200 MB of base64 (counted on both paths) the read fails as "too long for one case".
+- **Companions**: a changed at-fault policy carries its cover note, dates, cover type and holder name and NRIC (the holder's address is not re-read), and a changed at-fault plate carries that vehicle's own policy, holder and driver, all or nothing (or the case waits). A changed at-fault insurer alone changes alone (known limit).
 - **Unverified**: the Files API with the beta header on the live API, and whether the second reader's one-line address matches the first reader's split fields.
 - **Acceptance**: this PR does not claim the 95% target; a batch-13 measurement run is the follow-up that gates rollout. A test with a PDF set over 28 MB of base64 covers the Files API path.
 - **Alternatives for the check**: one stronger single read costs the same as two and shares its blind spots; a deterministic check (postcode table) covers only city and state; majority vote needs three full reads, so the third call is limited to disputed fields.
