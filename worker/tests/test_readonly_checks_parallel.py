@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).parent))
 import fake_merimen  # noqa: E402
 
-# slowest first on purpose is not needed: the order must be the file's, whatever page answers first
+# the output order must be the ids file's, whatever page answers first (the fake answers in order, so this checks the format and the failure line, not a race)
 IDS = "AAA1 770001 1\nBBB2 779999 1\nCCC3 770003 1\nDDD4 770004 1\n"
 
 
