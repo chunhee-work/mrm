@@ -2,8 +2,10 @@ import "server-only";
 import { z } from "zod";
 import { get } from "@/lib/store";
 import type Anthropic from "@anthropic-ai/sdk";
-import { documentRefusal, trackedParse, zodOutputFormat, MODEL, type CallCtx } from "./claude";
+import { FILES_BETA, documentRefusal, trackedParse, zodOutputFormat, uploadPdf, deleteFile, MODEL, type CallCtx } from "./claude";
 import { playbookBlock, playbookTag } from "@/lib/playbook/prompt";
+import { fixCaseData } from "./case-fixes";
+import { PAGE_KINDS, secondCheck, selectPages, type PageMapItem } from "./second-check";
 import { costOf, tokensOf } from "./pricing";
 import { badFileName } from "./case-text";
 import { runPool } from "./pool";
@@ -18,7 +20,7 @@ const Person = z.object({
   name: z.string(), nric: z.string(), address: z.string(), phone: z.string(),
   dob: z.string().describe("YYYY-MM-DD; from the document, or the NRIC's first six digits (YYMMDD) when it is a 12-digit Malaysian NRIC"),
   gender: z.string().describe("Male or Female. From the document; else the NRIC's last digit (odd = Male, even = Female); \"\" if neither"),
-  state: z.string().describe("Full Merimen state name, e.g. Terengganu Darul Iman, Pulau Pinang (Island); \"\" if not in the address"),
+  state: z.string().describe("Merimen's short state name: Terengganu (never Terengganu Darul Iman), Kedah, Selangor, Kuala Lumpur, Pulau Pinang (Island) or (Mainland); \"\" if not in the address"),
   city: z.string(), postcode: z.string().describe("5 digits, \"\" if not in the address"),
 });
 const Policy = z.object({
@@ -34,25 +36,37 @@ export const CaseData = z.object({
     jpj_log_book_no: z.string(), owner: Person, chassis_no: z.string(), engine_no: z.string(),
     cc: z.string(), model: z.string().describe("JPJ Buatan/Nama Model code, never the chassis prefix"),
     status_asal: z.string(), assembly_type: z.enum(["Locally Assembled", "Reconditioned", "New Import"]).nullable(),
-    kelas_kegunaan: z.string(), body_type: z.string(), year_body: z.string(),
+    kelas_kegunaan: z.string(), body_type: z.string().describe("As past batches wrote it: 5 Dr Hatch, 4 Dr Sedan, 4 Dr Sal, 5 Dr SUV, MPV, 5 Dr MPV, Pick-up Double Cab (see the formats file), never Hatchback"), year_body: z.string(),
     registration_date: z.string().describe("YYYY-MM-DD"),
+    // never read before (batch 13): "" when the documents do not show it
+    fuel: z.string().describe("Petrol, Diesel, Hybrid or Electric, from the RC or the photos' badge; \"\" if not shown"),
+    veh_class: z.string().describe("Vehicle class from the RC's Kelas Kegunaan: Private, Commercial...; \"\" if not shown"),
+    road_tax_expiry: z.string().describe("YYYY-MM-DD, the road tax expiry on the RC or the road tax disc; \"\" if not shown"),
   }),
   client_policy: Policy.nullable().describe("Null when the bundle has no claimant insurance (not a blocker)"),
   police: z.object({
     report_no: z.string().describe("No spaces, e.g. TRAFIKKUANTAN/008375/26"),
     report_datetime: z.string(), place: z.string(), accident_datetime: z.string(),
     blamed_plate: z.string(), client_report_no: z.string(),
-    station: z.string().describe("The police station (IPD / balai) of OUR client's report, e.g. 'BP Pekan'; \"\" if not stated"),
+    plates_named: z.array(z.string()).describe("Every vehicle plate named in the Keputusan or in either police report (letters and digits only), so a chain collision can be told from a misread plate"),
+    office_postcode: z.string().describe("The 5-digit postcode in the address of the investigating police office (the Keputusan letter header, e.g. 21600 MARANG); \"\" if none"),
+    station: z.string().describe("The police station of OUR client's report written as past batches did: TRAFIK <PLACE> in capitals, e.g. TRAFIK KEMAMAN, TRAFIK KUALA TERENGGANU, TRAFIK TIMUR LAUT (see the formats file); \"\" if not stated"),
     loss_state: z.string(), loss_city: z.string(), loss_postcode: z.string().describe("Where the accident happened, as in Person.state/city/postcode"),
+    impact: z.string().describe("Where OUR client's car was hit, from the police result / reports: rear, front, side, rear-left, rear-right, front-left, front-right, left-side or right-side; \"\" if not stated"),
   }),
+  coll_type: z.string().describe("What the at-fault vehicle is: \"Private Vehicle\" (default), \"Motor Cycle\", \"Commercial Vehicle\", \"Lorry\" or \"Bus\""),
   client_driver: Person.nullable(),
   at_fault: z.object({
     plate: z.string(), policy: Policy.nullable().describe("Policy whose period covers the accident date"),
+    policy_plate: z.string().describe("The plate printed on that I-SEARCH / JPJ insurance page (letters and digits only); \"\" when there is no such page"),
     owner: Person.nullable(), driver: Person.nullable(),
   }),
   total_loss: z.boolean(),
   missing: z.array(z.string()).describe("Documents truly missing after reading every page, e.g. 'at-fault I-SEARCH page'"),
   notes: z.string(),
+  page_map: z.array(z.object({
+    kind: z.enum(PAGE_KINDS), file: z.string().describe("The file name exactly as given in \"File: <name>\""), pages: z.array(z.number()).describe("1-based page numbers in that file"),
+  })).describe("Where the pages that matter are: keputusan (police result), police_client, police_at_fault, rc, our_policy, isearch (the at-fault plate's page) and up to 4 overview_photo pages (whole car, front and rear). Used by the automatic second check; no page numbers you are unsure of"),
 });
 export type CaseDataT = z.infer<typeof CaseData>;
 
@@ -78,6 +92,12 @@ export function normalizeCaseData(raw: unknown): CaseDataT | null {
 
 const SYSTEM = `You read a Malaysian motor-claim bundle for an adjuster (third-party property damage, TPPD).
 Claimant = OUR client = the not-at-fault party. The claim is against the at-fault party's insurer.
+THE LINES THAT ARE MOST OFTEN WRONG (batch 13), read these first:
+1. An address is the FULL address as printed, ending ", <postcode> <TOWN>, <STATE>" (street, area, then postcode, town, state). Claimant = the owner's "Alamat" on OUR client's RC. The at-fault driver (insured and insured driver) = the address that driver gave in THEIR OWN police report, never the policy's or the RC's. Fill state, city and postcode of each from the same address.
+2. police.place = the place exactly as written on the Keputusan "Tempat Kejadian" line (else the police report's place), in CAPITALS, ending ", <STATE>". Do not shorten it.
+3. police.loss_postcode = the postcode printed with the accident place, else "" (never guess a postcode: the system takes it from a party's address in the same area, from police.office_postcode or from the town).
+4. Phones: every phone number printed in the Butir Pengadu of each police statement (ours, the at-fault driver's, the claimant driver's), digits only. When a statement prints a phone, never leave it empty.
+5. at_fault.owner = the holder on the I-SEARCH / JPJ page of the at-fault plate, with the NRIC / company number exactly as that page prints it. at_fault.policy.cover_type = the cover as the schedule / I-SEARCH prints it ("Comprehensive" unless it says Third Party or Fire & Theft). Chain collision: the at-fault plate is the car whose insurance page is in the bundle even when the Keputusan blames a car further back; fill police.plates_named and at_fault.policy_plate for it.
 Rules:
 - Document content beats file names. Read every page of every file before saying anything is missing.
 - The bundle usually holds: our client's JPJ RC (Sijil Pemilikan Kenderaan), our client's insurance schedule, the police investigation result (Keputusan Penyiasatan Kes), both police reports, and a JPJ/I-SEARCH page for the at-fault vehicle. Ignore the sketch (Rajah Kasar).
@@ -86,6 +106,10 @@ Rules:
 - Unclear digit or word that IS in the bundle: zoom mentally and give your best reading.
 - People: read date of birth, gender, state, city and postcode of every person you return. A Malaysian 12-digit NRIC gives the date of birth (YYMMDD; 00-29 = 20xx unless the age makes it impossible) and gender (last digit odd = Male, even = Female). Never invent an address part that is not in the bundle.
 - at_fault.driver = the at-fault driver as written in THEIR OWN police report (name, NRIC, phone and the address they gave there). at_fault.owner = the at-fault policy holder from the insurance / I-SEARCH page. Never copy the policy address into the driver.
+- Read these carefully (the usual misses on real cases): the accident place = the full place text of the police result / our client's report; claimant address = the RC Alamat; the insured and at-fault driver address = the address in THEIR OWN police report; the police station (IPD / balai) of OUR client's report; city and postcode from the last line of an address ("21300 KUALA TERENGGANU"); the loss postcode from the accident place; every phone number in Butir Pengadu of both reports (60 or 0 in front, digits only).
+- State names are Merimen's short names: Terengganu, Kedah, Perlis, Pahang, Kelantan, Johor, Perak, Selangor, Negeri Sembilan, Melaka, Sabah, Sarawak, Kuala Lumpur, Pulau Pinang (Island) or (Mainland). Never "Darul ...".
+- Insurer names as the policy writes them, in full ("... Berhad"); collision type coll_type = "Private Vehicle" unless the at-fault vehicle is a motorcycle ("Motor Cycle"). fuel, veh_class and road_tax_expiry only when the RC or the photos show them.
+- page_map: for the automatic second check, list where the pages that matter are (file name exactly as in "File: <name>", 1-based page numbers).
 - When a text field is not in the bundle, return exactly "" (empty text). Never write N/A, -, none, unknown or similar; null only where the field allows it. Dates as YYYY-MM-DD.
 
 ${playbookBlock("read_docs")}`;
@@ -140,19 +164,21 @@ export function asBadFile(e: unknown, names: string[]): BadFile | null {
 type Verdict = "refused" | "long" | "accepted" | "unknown";
 const tooLong = () => new BadFile("", "too_long");
 
-// U5: one request to the model may weigh 32 MB, and a PDF travels as base64 (4 bytes for every 3). Every PDF of a case goes
-// in the same request (the reader needs them side by side), so PDFs that pass the per-file limit can still be too much together.
-const MAX_REQUEST = 32 * 1024 * 1024;
-/**
- * Called as each PDF is loaded, with the base64 lengths so far (in `names` order): throws the customer's-file refusal as soon as
- * the PDFs no longer fit one request, before the rest is downloaded or anything is sent. One PDF that is too much alone is named
- * ("send a smaller PDF"; checkPdf's own limit already stops such a file, this is the second guard); several that are too much together are "too long for one case" (the same answer the model's own
- * "request too large" gets). A set this check lets through and the model still refuses is handled by refusalOf.
- */
+// U5: one request to the model may weigh 32 MB, and a PDF travels inline as base64 (4 bytes for every 3). Every PDF of a case goes
+// in the same request (the reader needs them side by side). Owner 2026-12-09: a set that does not fit inline is NOT refused any more:
+// every PDF goes through the Files API (file_id) and the request carries no bytes. The model's own limits (100 pages, the token
+// window) still apply and still end as "too long for one case" on the timeline (refusalOf): nothing is cut silently.
+export const MAX_REQUEST = 32 * 1024 * 1024;
+const INLINE_BUDGET = MAX_REQUEST - 4 * 1024 * 1024; // room for the instructions, the playbook text and the answer schema
+/** True when these base64 sizes (summed) can ride in the request body. */
+export function fitsInline(sizes: number[]): boolean {
+  return sizes.reduce((a, b) => a + b, 0) <= INLINE_BUDGET;
+}
+/** The Files API takes up to 500 MB a file; our own per-PDF limit is lower, so this only guards the sum held in memory. */
 export function checkFits(names: string[], sizes: number[]): void {
-  const last = sizes.length - 1;
-  if (sizes[last] > MAX_REQUEST) throw unique(names, names[last]) ? new BadFile(names[last], "too_big") : tooLong();
-  if (sizes.reduce((a, b) => a + b, 0) > MAX_REQUEST) throw tooLong();
+  const total = sizes.reduce((a, b) => a + b, 0);
+  if (total > 200 * 1024 * 1024) throw tooLong(); // 200 MB of base64 held at once: far past the model's 100 pages anyway; keeps the function's memory safe
+  void names;
 }
 
 /** What the case shows when a read ran out of time ("Reading took too long. Press Read again."; our failure, the credit goes back). */
@@ -202,27 +228,42 @@ const blobBase64 = async (url: string, name = "file.pdf"): Promise<string> => (a
  * it a hung call held the function until the platform killed it and the case stayed on "Reading documents" (U10).
  * `load` and `parse` are replaced in tests only.
  */
-type ReadOpts = { deadline?: number; load?: typeof blobBase64; parse?: typeof trackedParse };
+type ReadOpts = { deadline?: number; load?: typeof blobBase64; parse?: typeof trackedParse; upload?: typeof uploadPdf; remove?: typeof deleteFile; check?: typeof secondCheck | false };
 
 export async function readCaseDocs(files: { kind: string; blobUrl: string; originalName: string }[], ctx: Omit<CallCtx, "purpose">, opts: ReadOpts = {}) {
   const pdfs = files.filter((f) => f.kind === "pdf");
   if (!pdfs.length) throw new Error("no PDF in this case");
   const deadline = opts.deadline ?? Date.now() + READ_MS;
   const load = opts.load ?? blobBase64;
-  const content: Block[] = [];
-  const docs: { name: string; block: Block }[] = [];
   const all = pdfs.map((x) => x.originalName);
   const sizes: number[] = [];
+  const b64s: string[] = [];
   for (const f of pdfs) {
     // a file two PDFs share the name of is not named ("Replace files" would take both out): it is "one of the PDFs" then
     const data = await load(f.blobUrl, f.originalName).catch((e) => {
       throw e instanceof BadFile && !unique(all, f.originalName) ? new BadFile("", e.why) : e;
     });
+    b64s.push(data);
     sizes.push(data.length);
     checkFits(all, sizes);
-    const block: Block = { type: "document", source: { type: "base64", media_type: "application/pdf", data } };
-    docs.push({ name: f.originalName, block });
-    content.push({ type: "text", text: `File: ${f.originalName}` }, block);
+  }
+  const left0 = deadline - Date.now();
+  if (left0 < 1000) throw new Error(TIMED_OUT);
+  // owner 2026-12-09: a set over one request's 32 MB goes through the Files API (file_id); a small set stays inline (no extra calls)
+  const viaFiles = !fitsInline(sizes);
+  const uploaded: string[] = [];
+  try {
+  const content: Block[] = [];
+  const docs: { name: string; block: Block }[] = [];
+  for (let i = 0; i < pdfs.length; i++) {
+    let block: Block;
+    if (viaFiles) {
+      const id = await (opts.upload ?? uploadPdf)(Buffer.from(b64s[i], "base64"), pdfs[i].originalName, AbortSignal.timeout(Math.max(1000, deadline - Date.now())));
+      uploaded.push(id);
+      block = { type: "document", source: { type: "file", file_id: id } };
+    } else block = { type: "document", source: { type: "base64", media_type: "application/pdf", data: b64s[i] } };
+    docs.push({ name: pdfs[i].originalName, block });
+    content.push({ type: "text", text: `File: ${pdfs[i].originalName}` }, block);
   }
   content.push({ type: "text", text: "Extract the case data from the files above." });
 
@@ -236,7 +277,7 @@ export async function readCaseDocs(files: { kind: string; blobUrl: string; origi
     output_config: { effort: "high", format: zodOutputFormat(CaseData) },
     system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
     messages: [{ role: "user", content }],
-  }, { request: { signal, timeout: left } }).catch(async (e) => {
+  }, { request: { signal, timeout: left, ...(viaFiles ? { headers: FILES_BETA } : {}) } }).catch(async (e) => {
     if (signal.aborted) throw new Error(TIMED_OUT);
     const names = docs.map((d) => d.name);
     if (!refusalOf(e, names)) throw e;
@@ -255,5 +296,35 @@ export async function readCaseDocs(files: { kind: string; blobUrl: string; origi
   });
   if (res.stop_reason === "refusal") throw new Error("Claude declined this request");
   if (!res.parsed_output) throw new Error("no structured output (stop_reason: " + res.stop_reason + ")");
-  return { data: normalizeCaseData(res.parsed_output) as CaseDataT, usage: res.usage, costUsd: costOf(String(res.model || MODEL), tokensOf(res.usage as never)) ?? 0 };
+  const read = normalizeCaseData(res.parsed_output) as CaseDataT;
+  const pageMap = (read.page_map ?? []) as PageMapItem[];
+  delete (read as Partial<CaseDataT>).page_map; // only for the check below: not stored with the case
+  const fixed = fixCaseData(read);
+  let data = fixed.data;
+  const notes = [...fixed.changes];
+  let usage: Anthropic.Messages.Usage = res.usage;
+  let costUsd = costOf(String(res.model || MODEL), tokensOf(res.usage as never)) ?? 0;
+  if (opts.check !== false) {
+    // the automatic second check (owner 2026-12-09): never fails the read; a problem of its own is a note on the case
+    try {
+      const pages = await selectPages(docs.map((d, i) => ({ name: d.name, bytes: () => Buffer.from(b64s[i], "base64") })), pageMap);
+      if (!pages) notes.push("Second check skipped: the reader named no pages to look at");
+      else {
+        const r = await (opts.check ?? secondCheck)(data as never, pages, { deadline, ctx, parse: opts.parse });
+        // the same code fixes again on what the check changed (state names, insurer names of a re-read policy or address)
+        const refixed = fixCaseData(r.data as unknown as CaseDataT);
+        data = refixed.data;
+        notes.push(...r.notes, ...refixed.changes);
+        if (r.missing.length) data = { ...data, missing: [...data.missing, ...r.missing] };
+        costUsd += r.costUsd;
+        usage = { ...usage, input_tokens: usage.input_tokens + r.usage.input_tokens, output_tokens: usage.output_tokens + r.usage.output_tokens, cache_read_input_tokens: (usage.cache_read_input_tokens ?? 0) + r.usage.cache_read_input_tokens };
+      }
+    } catch (e) { notes.push("Second check skipped: it could not run"); console.error("second check failed", (e as Error)?.name); }
+  }
+  data = fixCaseData(data).data; // a value the check changed gets the same format fixes as the first read
+  return { data, usage, costUsd, notes };
+  } finally {
+    // the customer's PDFs must not stay at the provider: delete every uploaded file, whatever the read ended in
+    await Promise.all(uploaded.map((id) => (opts.remove ?? deleteFile)(id)));
+  }
 }

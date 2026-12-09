@@ -19,7 +19,7 @@ import json
 import os
 import re
 
-from .create_spec import SpecError, Spec, build_spec
+from .create_spec import INS_FULL, SpecError, Spec, build_spec
 from .report_spec import build_report, resolve_impact
 
 _TIME = re.compile(r"\b(\d{1,2}):(\d{2})\b")
@@ -63,13 +63,15 @@ def case_part(spec: Spec, case_data: dict, impact: str) -> dict:
     addr = lambda p, d: {f"{p}Addr": _s(d.get("address")), f"{p}State": _s(d.get("state")), f"{p}City": _s(d.get("city")),  # noqa: E731
                          f"{p}Postcode": _s(str(d.get("postcode") or ""))}
     return {
-        "insCOID": spec.ins_coid, "insName": spec.insurer, "branchMatch": spec.branch_match, "polcover": spec.polcover,
+        "insCOID": spec.ins_coid, "insName": INS_FULL.get(spec.ins_coid, spec.insurer), "branchMatch": spec.branch_match, "polcover": {"Fire|TPFT": "TP, Fire & Theft"}.get(spec.polcover, spec.polcover),  # the Mac data holds the cover text (formats.json), createpar2 matches it as a regex
         "insVehClass": "Private/Company",
         "acc": {"date": spec.acc_date, "time": spec.acc_hour or (f"{int(t.group(1)):02d}" if t else ""), "impact": impact},
         "client": {"name": spec.client.get("name", ""), "nric": spec.client.get("nric", ""), "isCompany": bool(spec.client.get("is_company")),
                    "phone": spec.client.get("phone", ""), "insCOID": spec.client.get("ins_coid", ""), "policy": spec.client.get("policy", ""),
                    "insName": _s(((case_data or {}).get("client_policy") or {}).get("insurer"))},
-        "veh": {"make": spec.veh.get("make", ""), "rcModel": spec.veh.get("rc_model", ""), "cc": spec.veh.get("cc", ""),
+        "veh": {"make": spec.veh.get("make", ""), "rcModel": (f"{spec.veh['make']} / {spec.veh['rc_model']}" if spec.veh.get("make") and spec.veh.get("rc_model") else spec.veh.get("rc_model", "")),  # "MAKE / MODEL" as on the RC (lessons 2026-12-09)
+                "fuel": _s(((case_data or {}).get("client_vehicle") or {}).get("fuel")) or "Petrol", "status": _s(((case_data or {}).get("client_vehicle") or {}).get("status_asal")),
+                "cc": spec.veh.get("cc", ""),
                 "body": spec.veh.get("body", ""), "transmission": spec.veh.get("transmission", ""), "year": spec.veh.get("year", ""),
                 "chassis": spec.veh.get("chassis", ""), "regDate": spec.veh.get("reg_date", ""), "odo": ""},
         "atfault": {"plate": spec.atfault.get("plate", ""), "policy": spec.atfault.get("policy", ""), "from": spec.atfault.get("from", ""),
@@ -90,8 +92,10 @@ def report_part(case_data: dict, *, workshop: dict, photo_names: list[str], extr
     veh = r.get("veh") or {}
     if "labour" in veh:  # reportpar.mjs reads the labour type as veh.body (ddlbLABTYPE)
         veh["body"] = veh.pop("labour")
+    if r.get("lossDescCat") in ("Head to Rear", "Head to Side", "Head on collision"):  # the full Merimen text, as the Mac data holds it (formats.json); reportpar matches it as a regex
+        r["lossDescCat"] = "Collision- " + r["lossDescCat"]
     r["afplate"] = at_fault_plate
-    r["tpKind"] = "m/cycle" if r.get("collType") == "Motor Cycle" else "m/car"  # narrpar: "a third party m/cycle reg. no. …"
+    r["tpKind"] = {"Motor Cycle": "m/cycle", "Lorry": "lorry", "Commercial Vehicle": "lorry", "Bus": "bus"}.get(r.get("collType"), "m/car")  # narrpar: "a third party m/cycle reg. no. …"
     return r
 
 

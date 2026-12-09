@@ -29,12 +29,12 @@ def test_report_json_follows_playbook_04():
     D = build_report(report_case(), case_id="22322999", ext_id="9800111", workshop=WS, photo_names=NAMES, today=TODAY)
     assert D["adjFile"] == "EXT/22322999/TP" and D["reserve"] == "10000.00" and D["TL"] == "No"
     assert D["police"] == "TRAFIKKUANTAN/008375/26" and D["policeDate"] == "07/09/2026" and D["policeTimeBand"] == "23"
-    assert D["policeStation"] == "IPD Kuantan" and D["stationGuessed"]  # no station in the report: placeholder, flagged for a person
-    assert D["lossDescCat"] == "Head to Rear" and D["lossState"] == "Pahang Darul Makmur"
+    assert D["policeStation"] == "TRAFIK KUANTAN" and D["stationGuessed"]  # no station in the report: placeholder, flagged for a person
+    assert D["lossDescCat"] == "Head to Rear" and D["lossState"] == "Pahang"
     i, c = D["insDriver"], D["claimant"]
-    assert (i["dob"], i["gender"], i["exp"], i["phone"], i["state"]) == ("01/01/1990", "Male", "18", "0139998888", "Terengganu Darul Iman")
-    assert D["insured"]["name"] == "MUHAMMAD RAKHIMIE" and D["insured"]["addr"] == "Lot 2 Kg Dua"  # insured address = at-fault party's
-    assert (c["dob"], c["gender"], c["state"]) == ("24/01/1977", "Female", "Pahang Darul Makmur")
+    assert (i["dob"], i["gender"], i["exp"], i["phone"], i["state"]) == ("01/01/1990", "Male", "18", "0139998888", "Terengganu")
+    assert D["insured"]["name"] == "MUHAMMAD RAKHIMIE" and D["insured"]["addr"] == "Lot 2 Kg Dua, 24000 KEMAMAN, Terengganu"  # insured address = at-fault party's
+    assert (c["dob"], c["gender"], c["state"]) == ("24/01/1977", "Female", "Pahang")
     assert D["clmDriver"]["name"] == c["name"]  # no separate driver: the claimant drove
     v = D["veh"]
     assert (v["eng"], v["jpjLogbook"], v["jpjReg"], v["cc"], v["odo"], v["labour"]) == ("K3VE123456", "-", "24/11/2015", "1495", "169199", "5 DR HATCH")
@@ -47,8 +47,8 @@ def test_dcd4004_owner_fixes_2026_11_29():
                               "state": "Selangor", "city": "Cyberjaya", "postcode": "63000", "phone": "", "dob": "", "gender": ""}
     D = build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)
     for who in ("insured", "insDriver"):  # never the policy's Cyberjaya address
-        assert (D[who]["addr"], D[who]["city"], D[who]["postcode"]) == ("Lot 2 Kg Dua", "Kemaman", "24000")
-        assert D[who]["state"] == "Terengganu Darul Iman"
+        assert (D[who]["addr"], D[who]["city"], D[who]["postcode"]) == ("Lot 2 Kg Dua, 24000 KEMAMAN, Terengganu", "Kemaman", "24000")
+        assert D[who]["state"] == "Terengganu"
     assert D["inspectAt"] == "Bengkel Kereta Sinar Gemilang, Kemaman"
     assert not any("odometer" in g or "Inspected" in g for g in D["cityGuessed"])
     # the police report gives no street: the policy street, said on the case
@@ -107,7 +107,7 @@ def test_dcd4004_owner_fixes_2026_11_29():
     kl = _person({"name": "A", "address": "No 3 Jalan Kuala Lumpur", "city": "Kuantan"}, TODAY)
     kb = _person({"name": "A", "address": "No 3 Jalan Kuala Lumpur", "city": "Kampung Batin"}, TODAY)
     assert kb["state"] == ""  # an unknown town with no postcode: no state from the street (the policy fills it for the same town)
-    assert kl["state"] == "Pahang Darul Makmur"  # the town's own state, never the town a street is named after
+    assert kl["state"] == "Pahang"  # the town's own state, never the town a street is named after
     pz = _person({"name": "A", "address": "LOT 20673K TAMAN PERMINT", "city": "Kuala Terengganu", "postcode": "21300"}, TODAY)
     assert pz["state"] and pz["cityGuessed"] == "town"  # filled from the town, and said on the case
     pcg = dict(rep, addr="-", state="Terengganu Darul Iman", city="Kemaman", postcode="24000", cityGuessed="postcode")
@@ -183,7 +183,7 @@ def test_an_empty_accident_postcode_takes_the_towns_main_postcode():
     d = report_case()
     d["police"].update(loss_city="Dungun", loss_state="Terengganu Darul Iman", loss_postcode="", place="KM 362.8 LPT2")
     D = build_report(d, case_id="1234", ext_id="5678", workshop=WS, photo_names=NAMES, today=TODAY)
-    assert D["lossPostcode"] == "23000" and "accident postcode 23000 (main postcode of Dungun)" in D["cityGuessed"]
+    assert D["lossPostcode"] == "23000" and "accident postcode 23000 (from main postcode of Dungun)" in D["cityGuessed"]
     from autopilot_worker.my_postcode import postcode_for
     assert postcode_for("Kuala Terengganu") == "20000" and postcode_for("Dungun", "Selangor Darul Ehsan") == "" and postcode_for("Nowhere") == ""
 
@@ -205,7 +205,7 @@ def test_helpers():
     assert impact_of(["Front Bumper", "Fender RH", "Front Door RH"]) == "side"  # a front corner is Head to Side
     assert impact_of(["Rear Bumper", "Front Bumper"]) is None
     assert labour_rx("SEDAN") == "4 DR|SALOON" and labour_rx("MPV") == "MPV" and labour_rx("") is None
-    assert state_name("Penang") == "Pulau Pinang (Island)" and state_name("Kedah") == "Kedah Darul Aman"
+    assert state_name("Penang") == "Pulau Pinang (Island)" and state_name("Kedah") == "Kedah"
 
 
 # --- the page: a cut-down dsp_estmain with the owner's field names -------------------------------------------------------------------------
@@ -313,3 +313,120 @@ def test_workshop_town_is_used_only_for_the_workshop_the_case_was_made_with():
     assert "place" not in _CdpDriver._workshop_with_place(other)
     old = SimpleNamespace(workshop=lambda _l: {"name": "Bengkel Ali Jaya"}, workshop_place=lambda: "Bengkel Ali Jaya, Kuantan")
     assert "place" not in _CdpDriver._workshop_with_place(old)  # no record of which workshop: never guessed
+
+
+def test_owner_2026_12_09_state_short_name_experience_on_accident_date_coll_type_and_new_vehicle_fields():
+    from autopilot_worker.my_postcode import _key
+    # one key for the short and the long state names, so a postcode's state matches whichever spelling the report has
+    assert _key("Terengganu") == _key("Terengganu Darul Iman") == _key("Terengganu D.I.") == "terengganu"
+    assert _key("Wilayah Persekutuan Kuala Lumpur") == _key("Kuala Lumpur")
+    assert state_name("Terengganu Darul Iman") == "Terengganu" and state_name("Johor Darul Ta'zim") == "Johor" and state_name("Negeri Sembilan Darul Khusus") == "Negeri Sembilan"
+    assert state_name("Pulau Pinang (Mainland)") == "Pulau Pinang (Mainland)"
+    # driving experience = full years of age on the accident date - 18, whatever day the report is built
+    d = report_case()
+    d["police"]["accident_datetime"] = "2026-01-10 14:00"
+    d["at_fault"]["driver"].update(nric="900115-03-5531")  # born 15 Jan 1990: 35 on 10 Jan 2026 -> 35-18 = 17 (36 on 15 Jan)
+    late = build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES)  # built "today" (2026-12-09 or later): age then would be 36
+    assert late["insDriver"]["exp"] == "17"
+    d["at_fault"]["driver"].update(nric="900110-03-5531")  # birthday on the accident day: 36 -> 18
+    assert build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES)["insDriver"]["exp"] == "18"
+    # Merimen's collision type is "Private Vehicle"; the new RC fields travel when read, stay "" when not
+    D = build_report(report_case(), case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)
+    assert D["collType"] == "Private Vehicle" and (D["veh"]["fuel"], D["veh"]["vehClass"], D["veh"]["roadTax"]) == ("", "", "")
+    d = report_case()
+    d["client_vehicle"].update(fuel="Diesel", veh_class="Private", road_tax_expiry="2027-03-01")
+    v = build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)["veh"]
+    assert (v["fuel"], v["vehClass"], v["roadTax"]) == ("Diesel", "Private", "01/03/2027")
+    assert state_name("Kuala Lumpur") == "Kuala Lumpur" and state_name("Wilayah Persekutuan Kuala Lumpur") == "Kuala Lumpur"
+
+
+def test_coll_type_comes_from_the_read_then_the_notes():
+    d = report_case()
+    assert build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)["collType"] == "Private Vehicle"
+    d["coll_type"] = "Motor Cycle"
+    assert build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)["collType"] == "Motor Cycle"
+    d["coll_type"], d["notes"] = "", "the at-fault vehicle is a motosikal"
+    assert build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)["collType"] == "Motor Cycle"
+
+
+def test_data_json_has_the_mac_shape_for_the_new_fields():
+    """tools/batch/step1_example.json: rcModel "MAKE / MODEL", case.veh.fuel + status, Etiqa branch "ET HQ|HQ|Head", full insurer names, tpKind by collType."""
+    import json, os
+    from autopilot_worker.mac_batch import data_json
+    from test_create_spec import PROFILE
+    d = report_case()
+    d["client_vehicle"].update(status_asal="PEMASANGAN TEMPATAN", fuel="Diesel")
+    case = {"plate": "BNN6055", "case_data": d}
+    out = data_json(case, profile=PROFILE, workshop={"slot": 1, "name": WS["name"], "place": WS["place"]}, photo_names=NAMES)
+    ex = json.load(open(os.path.join(os.path.dirname(__file__), "..", "..", "tools", "batch", "step1_example.json")))
+    v = out["case"]["veh"]
+    assert " / " in v["rcModel"] and v["rcModel"].startswith(v["make"] + " / ")
+    assert (v["fuel"], v["status"]) == ("Diesel", "PEMASANGAN TEMPATAN")
+    assert out["case"]["insName"].endswith(("Berhad", "Bhd")) and out["case"]["insCOID"]
+    # every key of the example's case/report blocks exists in ours (nested ones too), so the Mac scripts find what they read
+    def keys(o, pre=""):
+        return {pre + k for k in o} | {x for k, val in o.items() if isinstance(val, dict) for x in keys(val, pre + k + ".")}
+    missing = (keys(ex["case"]) - keys(out["case"])) | {"report." + k for k in keys(ex["report"]) - keys(out["report"])}
+    assert not missing, sorted(missing)
+    d["coll_type"] = "Lorry"
+    assert data_json({"plate": "BNN6055", "case_data": d}, profile=PROFILE, workshop={"slot": 1, "name": WS["name"], "place": WS["place"]}, photo_names=NAMES)["report"]["tpKind"] == "lorry"
+    d["at_fault"]["policy"]["insurer"] = "Etiqa General Takaful Berhad"
+    assert data_json({"plate": "BNN6055", "case_data": d}, profile=PROFILE, workshop={"slot": 1, "name": WS["name"], "place": WS["place"]}, photo_names=NAMES)["case"]["branchMatch"] == "ET HQ|HQ|Head"
+
+
+def test_front_corner_police_impact_is_head_to_side():
+    from autopilot_worker.report_spec import _said_impact
+    assert _said_impact({"police": {"impact": "front-left"}}) == "side"
+    assert _said_impact({"police": {"impact": "front-right"}}) == "side"
+    assert _said_impact({"police": {"impact": "front"}}) == "front"
+    assert _said_impact({"police": {"impact": "rear-left"}}) == "rear"
+
+
+def test_address_and_place_are_in_the_mac_shape():
+    from autopilot_worker.report_spec import _acc_place, _full_addr
+    assert _full_addr("NO 5 JALAN SATU, TAMAN DUA", "21300", "Kuala Terengganu", "Terengganu") == "NO 5 JALAN SATU, TAMAN DUA, 21300 KUALA TERENGGANU, Terengganu"
+    assert _full_addr("NO 5 JALAN SATU, 21300 KUALA TERENGGANU, TERENGGANU", "21300", "Kuala Terengganu", "Terengganu").endswith("21300 KUALA TERENGGANU, TERENGGANU")
+    assert _full_addr("NO 5 JALAN SATU, KUALA TERENGGANU, TERENGGANU", "21300", "Kuala Terengganu", "Terengganu") == "NO 5 JALAN SATU, 21300 KUALA TERENGGANU, Terengganu"
+    assert _full_addr("-", "", "", "") == "-"
+    assert _acc_place("jalan kuala berang, ulu terengganu", "Terengganu") == "JALAN KUALA BERANG, ULU TERENGGANU, TERENGGANU"
+    assert _acc_place("KM 5 JALAN X, TERENGGANU", "Terengganu") == "KM 5 JALAN X, TERENGGANU"
+    assert _acc_place("KM 5 JALAN X", "Terengganu", "Marang") == "KM 5 JALAN X, MARANG, TERENGGANU"
+    assert _acc_place("", "Terengganu") == ""
+
+
+def test_acc_place_has_three_parts_and_the_postcode_has_sources():
+    from autopilot_worker.report_spec import _acc_place, loss_postcode_pick
+    assert _acc_place("jalan kuala berang, kg bukit payong", "Terengganu", "Marang") == "JALAN KUALA BERANG, KG BUKIT PAYONG, MARANG, TERENGGANU"
+    assert _acc_place("JALAN X, MARANG, TERENGGANU", "Terengganu", "Marang") == "JALAN X, MARANG, TERENGGANU"
+    assert _acc_place("JALAN X", "", "") == "JALAN X"
+    # (a) printed, (b) a party's address in the same area, (c) the police office, (d) the town's main postcode
+    assert loss_postcode_pick("JALAN X", "21600", [], "", "", "") == ("21600", "printed with the accident place")
+    assert loss_postcode_pick("JALAN KUALA BERANG, KG BUKIT PAYONG", "", ["NO 3 KG BUKIT PAYONG, 21700 MARANG"], "21600 MARANG", "Marang", "Terengganu")[0] == "21700"
+    assert loss_postcode_pick("KM 5 JALAN X", "", ["LOT 1 TAMAN MAJU, 20000 KT"], "21600 MARANG", "Marang", "Terengganu") == ("21600", "the investigating police office")
+    pc, src = loss_postcode_pick("KM 5 JALAN X", "", [], "", "Marang", "Terengganu")
+    assert pc and src.startswith("main postcode of Marang")
+
+
+def test_loss_desc_has_no_takaful_special_case():
+    from autopilot_worker.report_spec import build_report
+    import inspect
+    assert "Motor Collision" not in inspect.getsource(build_report)
+
+
+def test_a_labour_list_with_one_option_is_picked_directly(browser):  # noqa: F811
+    # owner 2026-12-09: the list holds one option (the car model fixes it): take it even when its text does not match
+    from autopilot_worker.merimen_report import ONLY_OPTION_JS
+    page = browser.new_page()
+    page.set_content("<select name=ddlbLABTYPE><option value=''>-</option><option value=7>THATCHAM 3 DR COUPE</option></select>"
+                     "<select name=two><option value=''>-</option><option value=1>A</option><option value=2>B</option></select>")
+    assert page.evaluate(ONLY_OPTION_JS, "ddlbLABTYPE") == 1
+    assert page.evaluate("() => document.querySelector('[name=ddlbLABTYPE]').value") == "7"
+    assert page.evaluate(ONLY_OPTION_JS, "two") == 0 and page.evaluate("() => document.querySelector('[name=two]').value") == ""
+    page.close()
+
+
+def test_both_paths_fall_back_to_the_only_labour_option():
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[2]
+    assert "SVonly('ddlbLABTYPE')" in (root / "tools/mrm-bot/reportpar.mjs").read_text()
+    assert "ONLY_OPTION_JS" in (root / "worker/autopilot_worker/merimen_report.py").read_text()

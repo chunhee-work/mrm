@@ -66,6 +66,10 @@ _MSGS = """() => { var o = []; document.querySelectorAll('*').forEach(e => { var
   return [...new Set(o)].slice(0, 8); }"""
 
 
+# a select with exactly ONE real option (the car model fixes it; owner 2026-12-09): take it, whatever its text says
+ONLY_OPTION_JS = "(n) => { var s = document.querySelector('select[name=' + n + ']'); if (!s) return 0; var os = [...s.options].filter(x => x.value && x.value !== ''); if (os.length !== 1) return 0; s.value = os[0].value; s.dispatchEvent(new Event('change', {bubbles: true})); if (s.onchange) s.onchange(); return 1; }"
+
+
 @dataclass
 class ReportResult:
     ok: bool = False
@@ -280,7 +284,7 @@ class MerimenReport:
         SV("cbxTL", "^Yes" if D.get("TL") == "Yes" else "^No")
         cur.evaluate("() => { var r = document.querySelector('input[name=rbLABTYPE]'); if (r && !r.checked) { r.click(); } }")
         w(1000)
-        if not SV("ddlbLABTYPE", veh["labour"]):
+        if not SV("ddlbLABTYPE", veh["labour"]) and not cur.evaluate(ONLY_OPTION_JS, "ddlbLABTYPE"):
             res.notes.append("labour type")
         SV("ddlbPATYPEID", "Solid"); T("LIABLEPC", "100.00")
         # states -> cities -> postcodes (a city change clears the postcode, playbook 04)

@@ -15,12 +15,14 @@ from .my_postcode import guess_city, postcode_for
 
 DEFAULT_PHONE = "0123456789"  # user rule 2026-08-17: never NOPHONE, a valid MY mobile placeholder
 
-# playbook 04 "State names are the full ones". The reader is told to write them in full; short forms are mapped here.
+# Merimen's own state spelling (owner 2026-12-09, batch 13 against the data really used): the short name, "Terengganu", never
+# "Terengganu Darul Iman". reportpar's SV() matches the option text as a regex, so the short name finds the option either way.
+# Kuala Lumpur is "Kuala Lumpur" in formats.json (batches 13/14); Pulau Pinang keeps (Island) / (Mainland).
 STATES = {
-    "terengganu": "Terengganu Darul Iman", "kedah": "Kedah Darul Aman", "perlis": "Perlis Indera Kayangan", "pahang": "Pahang Darul Makmur",
-    "kelantan": "Kelantan Darul Naim", "johor": "Johor Darul Takzim", "perak": "Perak Darul Ridzuan", "selangor": "Selangor Darul Ehsan",
-    "negeri sembilan": "Negeri Sembilan Darul Khusus", "melaka": "Melaka", "malacca": "Melaka", "sabah": "Sabah", "sarawak": "Sarawak",
-    "kuala lumpur": "Wilayah Persekutuan Kuala Lumpur", "putrajaya": "Wilayah Persekutuan Putrajaya", "labuan": "Wilayah Persekutuan Labuan",
+    "terengganu": "Terengganu", "kedah": "Kedah", "perlis": "Perlis", "pahang": "Pahang",
+    "kelantan": "Kelantan", "johor": "Johor", "perak": "Perak", "selangor": "Selangor",
+    "negeri sembilan": "Negeri Sembilan", "melaka": "Melaka", "malacca": "Melaka", "sabah": "Sabah", "sarawak": "Sarawak",
+    "kuala lumpur": "Kuala Lumpur", "putrajaya": "Wilayah Persekutuan Putrajaya", "labuan": "Wilayah Persekutuan Labuan",
 }
 
 
@@ -32,9 +34,20 @@ def state_name(raw: str) -> str:
     if "pinang" in low or "penang" in low:
         return t if "(" in t else "Pulau Pinang (Island)"  # the reader keeps Island / Mainland when the address says it
     for k, v in STATES.items():
-        if low.startswith(k) or low == v.lower():
+        if low.startswith(k) or low == v.lower() or low.startswith("wilayah persekutuan " + k):
             return v
     return t
+
+
+def coll_type(d: dict) -> str:
+    """Merimen's collision type: the read's own `coll_type` (the second check settles it), else the notes; "Private Vehicle" by default."""
+    t = _s(d.get("coll_type"))
+    if re.search(r"motor\s*cycle|motosikal", t or _s(d.get("notes")), re.I):
+        return "Motor Cycle"
+    for word in ("Commercial Vehicle", "Lorry", "Bus"):  # the other collision types batches 13/14 used (formats.json report.collType)
+        if t.lower() == word.lower():
+            return word
+    return "Private Vehicle"
 
 
 def city_name(raw: str) -> str:
@@ -52,6 +65,14 @@ def nric_dob_gender(nric: str, today: date) -> tuple[str, str]:
         return "", ""
     y = 2000 + yy if 2000 + yy <= today.year - 16 else 1900 + yy  # a driver is at least 16
     return f"{dd:02d}/{mm:02d}/{y}", ("Male" if int(n[-1]) % 2 else "Female")
+
+
+def _dmy_to_date(dmy: str | None) -> date | None:
+    m = re.match(r"(\d{2})/(\d{2})/(\d{4})$", dmy or "")
+    try:
+        return date(int(m.group(3)), int(m.group(2)), int(m.group(1))) if m else None
+    except ValueError:
+        return None
 
 
 def driving_exp(dob: str, today: date) -> str:
@@ -125,6 +146,8 @@ def _said_impact(d: dict) -> str | None:
         t = _s(raw).lower()
         if t in LOSS:
             return t
+        if re.search(r"front[\s_-]*(left|right|kiri|kanan)", t):  # a front corner is "Head to Side" (playbook 04)
+            return "side"
         hits = [k for k, rx in _SAID if rx.search(t)]
         if len(hits) == 1:
             return hits[0]
@@ -280,6 +303,62 @@ def address_set(report: dict, policy: dict) -> tuple[dict, list[str]]:
     return out, notes
 
 
+_AREA_STOP = {"jalan", "jln", "lorong", "lebuh", "persiaran", "kampung", "kg", "taman", "tmn", "batu", "kilometer", "bandar", "pekan", "simpang",
+              "lebuhraya", "highway", "depan", "berhampiran", "bertentangan", "hadapan", "dekat", "arah", "dari", "ke", "dan", "kuala", "bukit", "sungai", "sg"}
+
+
+def _area_words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z]{4,}", (text or "").lower()) if w not in _AREA_STOP}
+
+
+def loss_postcode_pick(place: str, printed: str, party_addrs: list[str], office_pc: str, city: str, state: str) -> tuple[str, str]:
+    """(postcode, where it came from), the first source found wins (owner 2026-12-09, batch 13): (a) printed with the accident place;
+    (b) the postcode of a party's address in the same village / area as the place; (c) the postcode of the investigating police office;
+    (d) the main postcode of the loss town (my_postcode). "" only when none of them knows one."""
+    pc = (re.search(r"\b\d{5}\b", printed or "") or [""])[0]
+    if pc:
+        return pc, "printed with the accident place"
+    words = _area_words(place)
+    if words:
+        for addr in party_addrs:
+            m = re.search(r"\b\d{5}\b", addr or "")
+            if m and words & _area_words(re.sub(r"\b\d{5}\b", " ", addr)):
+                return m[0], "a party's address in the same area as the accident place"
+    pc = (re.search(r"\b\d{5}\b", office_pc or "") or [""])[0]
+    if pc:
+        return pc, "the investigating police office"
+    pc = postcode_for(city, state) if city else ""
+    return (pc, f"main postcode of {city}") if pc else ("", "")
+
+
+def _acc_place(place: str, state: str, town: str = "") -> str:
+    """The accident place as the Mac data holds it: THREE parts in capitals, "<Tempat Kejadian as written>, <TOWN>, <STATE>" (batch 13);
+    the town (the loss city) and the state are added when the text does not end with them already."""
+    t = re.sub(r"\s+", " ", place).strip().rstrip(",").upper()
+    if not t:
+        return ""
+    st = state_name(state).upper()
+    tw = re.sub(r"\s+", " ", town or "").strip().upper()
+    body = re.sub(r",\s*" + re.escape(st) + r"$", "", t) if st else t
+    if body == st:
+        body = ""
+    if tw and not re.search(r"(^|,\s*)" + re.escape(tw) + r"$", body):
+        body += f", {tw}"
+    return body + (f", {st}" if st else "")
+
+
+def _full_addr(addr: str, postcode: str, city: str, state: str) -> str:
+    """The address as printed, ending ", <postcode> <TOWN>, <STATE>" (step1_example.json): when the text lacks its postcode, the town and
+    state the code knows are appended (a town or state already at its end is not said twice)."""
+    a = re.sub(r"\s+", " ", addr).strip().rstrip(",")
+    if not a or a == "-" or not postcode or postcode in a:
+        return addr or "-"
+    for tail in (state, city):
+        if tail:
+            a = re.sub(r",?\s*" + re.escape(tail) + r"\s*$", "", a, flags=re.I)
+    return f"{a}, {postcode} {city.upper()}, {state}".replace(" ,", ",").strip(", ") if city or state else f"{a}, {postcode}"
+
+
 def _person(p: dict | None, today: date) -> dict:
     p = p or {}
     nric = _s(p.get("nric"))
@@ -294,6 +373,7 @@ def _person(p: dict | None, today: date) -> dict:
     guessed = ""
     if not city and (addr or postcode):  # owner 2026-11-28: never stop on a missing city; the guess is said on the case
         city, state, guessed = guess_city(postcode=postcode, state=state, address=addr)
+        state = state_name(state)
     elif city and not state:  # "21300 Kuala Terengganu" with no state: the town's own state (never another source's), said on the case
         # the city alone, else the postcode: a street named after another town ("Jalan Kuala Lumpur") never gives the state
         state = state_name(guess_city(postcode="", state="", address=city)[1] or (guess_city(postcode=postcode, state="", address=postcode)[1] if postcode else ""))
@@ -303,15 +383,16 @@ def _person(p: dict | None, today: date) -> dict:
         postcode = postcode_for(city, state)
         pc_guessed = postcode and f"postcode {postcode} (main postcode of {city})"
     return {"name": _s(p.get("name")).upper(), "nric": nric, "idType": "Passport" if passport else "NRIC", "dob": dob, "gender": gender,
-            "addr": addr or "-", "state": state, "city": city,
+            "addr": _full_addr(addr, postcode, city, state), "state": state, "city": city,
             "postcode": postcode, "phone": phone(_s(p.get("phone"))), "cityGuessed": guessed, "pcGuessed": pc_guessed}
 
 
 def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop: dict | None, photo_names: list[str], extras: dict | None = None,
                  today: date | None = None) -> dict:
     """The report JSON reportpar.mjs reads (same keys), for one case. `extras` may carry what only a photo shows: colour, odometer."""
-    today = today or date.today()
     d = case_data or {}
+    # owner 2026-12-09: driving experience = full years of age ON THE ACCIDENT DATE - 18 (not on the day the report is built)
+    today = today or _dmy_to_date(date_dmy(_s((d.get("police") or {}).get("accident_datetime")))) or date.today()
     ex = extras or {}
     if not case_id or not ext_id:
         raise SpecError("no_case", "the Merimen case id or ext id is not stored")
@@ -333,19 +414,22 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     ins_driver.update(insured_addr)
     loss_state, loss_city = state_name(_s(police.get("loss_state"))), city_name(_s(police.get("loss_city")))
     loss_pc = (re.search(r"\b\d{5}\b", _s(police.get("loss_postcode"))) or [""])[0]
+    loss_pc_from = "printed with the accident place" if loss_pc else ""
     loss_guessed = ""
     if not loss_city and (loss_pc or _s(police.get("place"))):
         loss_city, loss_state, loss_guessed = guess_city(postcode=loss_pc, state=loss_state, address=_s(police.get("place")))
+        loss_state = state_name(loss_state)
     parties = [("at-fault driver", ins_driver), ("claimant", claimant), ("claimant driver", clm_driver)]  # the insured shares the driver's set
     guessed = [f"{who} state {p['state']} (from the town {p['city']})" if p["cityGuessed"] == "town" else
                f"{who} city {p['city']} (from the {p['cityGuessed']})" for who, p in parties if p.get("cityGuessed")]
     guessed += addr_notes
     if loss_guessed:
         guessed.append(f"accident city {loss_city} (from the {loss_guessed})")
-    if not loss_pc and loss_city:  # DCD4004: "KM 362.8 LPT2", Dungun, no postcode; Merimen refuses an empty sleAPcode
-        loss_pc = postcode_for(loss_city, loss_state)
+    if not loss_pc:  # DCD4004: "KM 362.8 LPT2", Dungun, no postcode; Merimen refuses an empty sleAPcode. Sources in order, the first found wins
+        loss_pc, loss_pc_from = loss_postcode_pick(_s(police.get("place")), "", [_s(p.get("addr")) for p in (ins_driver, claimant, clm_driver)],
+                                                   _s(police.get("office_postcode")), loss_city, loss_state)
         if loss_pc:
-            guessed.append(f"accident postcode {loss_pc} (main postcode of {loss_city})")
+            guessed.append(f"accident postcode {loss_pc} (from {loss_pc_from})")
     guessed += [f"{who} {p['pcGuessed']}" for who, p in parties if p.get("pcGuessed")]
     miss = [k for k, v in (
         ("police report no", _s(police.get("report_no")).replace(" ", "")),
@@ -394,7 +478,9 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     if band is None:
         raise SpecError("missing_data", "police report time")
     station = _s(police.get("station"))
-    town = re.sub(r"^TRAFIK", "", (re.match(r"([A-Z ]+?)/", _s(police.get("report_no")).upper().replace(" ", "")) or ["", ""])[1] or "")
+    rn = _s(police.get("report_no")).upper().strip()
+    # keep the spaces of a multi-word town when the report number has them ("TRAFIK KUALA TERENGGANU/..."); the reader writes it without spaces otherwise
+    town = re.sub(r"^TRAFIK\s*", "", (re.match(r"([A-Z ]+?)\s*/", rn) or ["", ""])[1] or "").strip()
     year = (re.search(r"(?:19|20)\d{2}", _s(veh.get("year_body"))) or [(date_dmy(_s(veh.get("registration_date"))) or "")[-4:]])[0]
     inspect_at, has_town = inspect_at_of(workshop)
     if not has_town:
@@ -405,13 +491,13 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
         "police": _s(police.get("report_no")).replace(" ", "").upper(),
         "policeDate": date_dmy(rep_dt) or date_dmy(_s(police.get("accident_datetime"))) or "",
         "policeTimeBand": band,
-        "policeStation": station or (f"IPD {town.title()}" if town else ""),
+        "policeStation": station or (f"TRAFIK {town.upper()}" if town else ""),
         "stationGuessed": not station,
         "damType": "THIRD PARTY PROPERTY DAMAGE" if takaful_my else "Collision",
-        "collType": "Motor Cycle" if re.search(r"motor\s*cycle|motosikal", _s(d.get("notes")), re.I) else "Private",
-        "lossDescCat": "Motor Collision" if takaful_my else LOSS[impact], "impact": impact,
+        "collType": coll_type(d),
+        "lossDescCat": LOSS[impact], "impact": impact,
         "lossSelect": "Collision" if takaful_my else "",
-        "accPlace": _s(police.get("place")), "lossState": loss_state, "lossCity": loss_city,
+        "accPlace": _acc_place(_s(police.get("place")), loss_state, loss_city), "lossState": loss_state, "lossCity": loss_city,
         "lossPostcode": loss_pc, "cityGuessed": guessed + [g for g in (lab_guessed, impact_guess, colour_guess) if g],
         "isCompanyInsured": is_company(insured["name"]),
         "insured": insured,
@@ -421,6 +507,8 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
         "veh": {"eng": _s(veh.get("engine_no")).upper(), "jpjLogbook": _s(veh.get("jpj_log_book_no")) or "-",
                 "jpjReg": date_dmy(_s(veh.get("registration_date"))) or "", "manYear": year,
                 "cc": (re.search(r"\d{3,5}", _s(veh.get("cc")).replace(",", "")) or [""])[0],
-                "assembly": veh.get("assembly_type") or "Locally Assembled", "colour": colour, "odo": odo or "0", "labour": lab},
+                "assembly": veh.get("assembly_type") or "Locally Assembled", "colour": colour, "odo": odo or "0", "labour": lab,
+                # read from the RC / photos (owner 2026-12-09); "" = not read, the script keeps its old default (Petrol / Private)
+                "fuel": _s(veh.get("fuel")), "vehClass": _s(veh.get("veh_class")), "roadTax": date_dmy(_s(veh.get("road_tax_expiry"))) or ""},
     }
     return out

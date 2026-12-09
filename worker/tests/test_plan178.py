@@ -16,8 +16,8 @@ from autopilot_worker.pick_model import pick
 from autopilot_worker.pipeline import DriveResult, Driver, run_phase
 from test_create_spec import PROFILE, WORKSHOP, case_data
 
-# the only create stops that are not a document (plan §3 "Kept as stops"): account setup and the Lonpac guard
-GUARDS = {"profile_incomplete", "workshop_missing", "insurer_lonpac"}
+# the only create stops that are not a document (plan §3 "Kept as stops"): account setup
+GUARDS = {"profile_incomplete", "workshop_missing"}
 
 # field -> how to blank it in case_data(); the document the plan's table names for it
 FIELDS = {
@@ -124,11 +124,13 @@ def test_every_insurer_the_create_knows_and_the_two_new_aliases_pass_and_none_is
     assert r.ok is False or "Allianz" in (r.line or "")
 
 
-def test_lonpac_stays_a_stop_and_says_why():
-    cd = case_data()
-    cd["at_fault"]["policy"]["insurer"] = "Lonpac Insurance Bhd"
-    r = create(cd)
-    assert not r.ok and r.fatal and r.error == "insurer_lonpac" and r.pending_doc is None
+def test_lonpac_and_tune_are_created_like_any_other_insurer():
+    for text, name, coid in (("Lonpac Insurance Bhd", "Lonpac", "34"), ("LONPAC INSURANCE BERHAD", "Lonpac", "34"),
+                             ("Tune Insurance Malaysia Berhad", "Tune", "46"), ("TUNE INSURANCE MALAYSIA BERHAD", "Tune", "46")):
+        cd = case_data()
+        cd["at_fault"]["policy"]["insurer"] = text
+        r = create(cd)
+        assert r.ok, (text, r.error)
 
 
 @pytest.mark.parametrize("police,branch,source", [

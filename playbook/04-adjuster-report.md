@@ -45,7 +45,7 @@ Side mapping: INSURED / Insured Driver = the AT-FAULT party; CLAIMANT = OUR clie
   - Worker (plan #178, owner 2026-11-29: never a stop): the police report's impact words first; else the photo names (a clear winner); a tie → the direction of the first damage photo in the naming-desk order; no photo name shows a direction → side. A guess is said in the report line (`impact … (photo names tie; the first damage photo)`). `report_spec.resolve_impact`, also used by narrative 500.
 - Then click "Add Below" (`AddLD`) to fill `mleLossDesc`; don't type it (clear it first if pre-filled). reportpar's fallback text: "COLLISION- HEAD TO REAR/ON/SIDE (INSURED HIT TP)". [merimen-adjuster-report-fields] [merimen-az-progress]
 - Acc place `sleAccPlace`, state `ddlbLossState`, city `ddlbLOSSCITY`, postcode `sleAPcode`; GPS blank. [merimen-adjuster-report-fields]
-- State names are the full ones: Terengganu Darul Iman, Kedah Darul Aman, Perlis Indera Kayangan, Pahang Darul Makmur; Penang = "Pulau Pinang (Island)" vs "Pulau Pinang (Mainland)"; city "George Town" (not Georgetown). [merimen-session-timeout-workflow]
+- ⭐ State names are Merimen's SHORT names (owner 2026-12-09, batch 13 against the data really used): Terengganu, Kedah, Perlis, Pahang, Kelantan, Johor, Perak, Selangor, Negeri Sembilan, Melaka, Kuala Lumpur (formats.json: Merimen's state is "Kuala Lumpur"); never "Terengganu Darul Iman". The code drops the "Darul …" tail after the read (`state_name`, web `case-fixes.ts`), the model is not trusted with it; the postcode key matches short and long names. Penang = "Pulau Pinang (Island)" vs "Pulau Pinang (Mainland)"; city "George Town" (not Georgetown). [merimen-session-timeout-workflow]
 - **No city in the bundle → never stop (owner 2026-11-28, DCD4004):** take the town the address names, else the postcode's town (21300 → Kuala Terengganu), else the state's main town; say the guessed city in the "check by hand" line. Worker: `my_postcode.guess_city`.
 - **No postcode (accident or a person) → the town's main postcode (owner 2026-11-28, DCD4004 Dungun → 23000):** Merimen refuses an empty `sleAPcode`. Said in the "check by hand" line. Worker: `my_postcode.postcode_for`.
 - **RC body type only says MOTOKAR (car) → labour type from the model (owner 2026-11-28, DCD4004):** Myvi/Axia… = 5 DR HATCH, Saga/Bezza… = 4 DR|SALOON, Alza/Exora… = MPV; an unknown model = 4 DR|SALOON. Say it in the "check by hand" line. Worker: `report_spec.labour_from_model`.
@@ -63,7 +63,7 @@ Side mapping: INSURED / Insured Driver = the AT-FAULT party; CLAIMANT = OUR clie
 - Fields vary per insurer form: fill whatever the form shows. [merimen-adjuster-report-fields]
 
 ## Insured Driver (at-fault driver)
-- From the at-fault police report. Driving Experience `sleCDDRVEXP` = age − 18. Provisional Licence = No. Relationship `sleDRelation` = Others. [merimen-adjuster-report-fields] [merimen-az-progress]
+- From the at-fault police report. Driving Experience `sleCDDRVEXP` = age − 18 (full years of age on the ACCIDENT date, owner 2026-12-09). Provisional Licence = No. Relationship `sleDRelation` = Others. [merimen-adjuster-report-fields] [merimen-az-progress]
 
 ## Claimant + Claimant Driver (our client)
 - Claimant Address `sleCLMAddr1` = the "Alamat" on the RC page; then state → city → postcode. [merimen-adjuster-report-fields]

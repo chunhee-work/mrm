@@ -28,15 +28,39 @@ INSURERS: list[tuple[re.Pattern, str, str]] = [
     (re.compile(r"liberty", re.I), "Liberty", "61"),
     (re.compile(r"ikhlas", re.I), "Takaful Ikhlas", "1713"),
     (re.compile(r"takaful\s+malaysia|syarikat\s+takaful", re.I), "Syarikat Takaful Malaysia Am", "72"),
-    (re.compile(r"generali", re.I), "Generali", "37"),
+    (re.compile(r"^(?!.*motor insurance pool).*generali", re.I), "Generali", "37"),
     (re.compile(r"sompo|berjaya\s+general", re.I), "Berjaya Sompo", "32"),
+    (re.compile(r"hong\s*leong.*(?:msig|takaful)|(?:msig|takaful).*hong\s*leong", re.I), "Hong Leong MSIG Takaful", "8070"),
     (re.compile(r"msig|mitsui\s+sumitomo", re.I), "MSIG", "44"),
     (re.compile(r"\brhb\b", re.I), "RHB", "67"),
     (re.compile(r"tokio", re.I), "Tokio Marine", "64"),
     (re.compile(r"\baig\b", re.I), "AIG", "29"),
     (re.compile(r"pacific\s*(?:&|and)\s*orient|\bp\s*&\s*o\b", re.I), "Pacific & Orient", "38"),
     (re.compile(r"the\s+pacific|pacific\s+insurance", re.I), "The Pacific", "57"),
+    # owner 2026-12-09 (batch 13): the Merimen insurer dropdown (ddlbInsurer / ddlb3INSCOID, tools/batch + mac_host/model_opts_*.json __ins3) holds
+    # these too; the create picks by COID, so a case against them is created like any other. Lonpac: its cases cannot be deleted in Merimen, so the
+    # duplicate-case check before the create (create_step / case_guard) must stay on.
+    (re.compile(r"lonpac", re.I), "Lonpac", "34"),
+    (re.compile(r"\btune\b", re.I), "Tune", "46"),
+    (re.compile(r"\baia\b", re.I), "AIA General", "77"),
+    (re.compile(r"chubb", re.I), "Chubb", "50"),
+    (re.compile(r"great\s+eastern", re.I), "Great Eastern General", "69"),
+    (re.compile(r"progressive\s+insurance", re.I), "Progressive", "40"),
+    (re.compile(r"\bqbe\b", re.I), "QBE", "41"),
+    (re.compile(r"prudential.*takaful|\bbsn\b.*takaful", re.I), "Prudential BSN Takaful", "3062"),
+    (re.compile(r"sun\s*life.*takaful", re.I), "Sun Life Malaysia Takaful", "2622"),
 ]
+
+# The names the Mac data writes for `case.insName` (tools/step1/formats.json insurer_coid, owner 2026-12-09), by COID.
+INS_FULL = {
+    "35": "Allianz General Insurance Company (Malaysia) Berhad", "32": "Berjaya Sompo Insurance Berhad", "50": "Chubb Insurance Malaysia Berhad",
+    "9517": "Etiqa General Insurance Berhad", "9516": "Etiqa General Takaful Berhad", "37": "Generali Insurance Malaysia Berhad",
+    "69": "Great Eastern General Insurance (Malaysia) Berhad", "61": "Liberty General Insurance Berhad", "34": "Lonpac Insurance Berhad",
+    "44": "MSIG Insurance (Malaysia) Bhd", "67": "RHB Insurance Berhad", "72": "Syarikat Takaful Malaysia Am Berhad",
+    "1713": "Takaful Ikhlas General Berhad", "57": "The Pacific Insurance Bhd", "64": "Tokio Marine Insurans (Malaysia) Berhad",
+    "46": "Tune Insurance Malaysia Berhad", "29": "AIG Malaysia Insurance Berhad", "38": "Pacific & Orient Insurance Co.Berhad", "8070": "Hong Leong MSIG Takaful Berhad",
+    "77": "AIA General Berhad", "40": "Progressive Insurance Bhd", "41": "QBE Insurance (Malaysia) Berhad", "3062": "Prudential BSN Takaful Berhad", "2622": "Sun Life Malaysia Takaful Berhad", "70": "Zurich General Insurance Malaysia Berhad", "9616": "Zurich General Takaful Malaysia Berhad",
+}
 
 # Liberty files by region, from the accident place (a branch "HQ" fails the create with VDV9302). Same rules as jev-checks.ts.
 LIBERTY_REGIONS: list[tuple[str, re.Pattern]] = [
@@ -71,7 +95,7 @@ PLAN_FIELD = {"plate": "plate", "chassis_no": "chassis", "vehicle_model": "vehic
 
 
 def pending_doc(code: str, detail: str, case_data: dict | None) -> str | None:
-    """The document a create stop waits for, or None when the stop is not about a document (account setup, Lonpac)."""
+    """The document a create stop waits for, or None when the stop is not about a document (account setup)."""
     d = case_data or {}
     af = d.get("at_fault") or {}
     afplate = _s(af.get("plate") or (d.get("police") or {}).get("blamed_plate")).upper().replace(" ", "")
@@ -142,7 +166,9 @@ def loss_text(impact: str) -> str:
     """mleLossDesc. The Adjuster Report step sets the real circumstances later (and clears this first), so an unknown impact
     gets a neutral line, never a guessed direction."""
     i = (impact or "").lower()
-    if re.search(r"rear", i):
+    if re.search(r"front[\s_-]*(left|right)", i):  # a front corner is Head to Side (playbook 04)
+        d = "SIDE"
+    elif re.search(r"rear", i):
         d = "REAR"
     elif re.search(r"^front$|front(?!.*side)|head\s*on", i):
         d = "ON"
@@ -263,14 +289,11 @@ def build_spec(case_data: dict | None, plate: str, profile: dict | None, worksho
     if hour is None:
         raise SpecError("missing_data", "accident time")
     ins = insurer_of(_s(pol.get("insurer")))
-    if ins is None and re.search(r"lonpac", _s(pol.get("insurer")), re.I):
-        # playbook 02: Lonpac cases cannot be deleted in Merimen, the spare Lonpac case is reused by hand instead of making a new one
-        raise SpecError("insurer_lonpac", "reuse the spare Lonpac case (playbook 02), do not create a new one")
     if ins is None:
         raise SpecError("insurer_unknown", _s(pol.get("insurer"))[:80])
     ins_name, coid = ins
     warnings: list[str] = []
-    branch = "HQ|Head"
+    branch = "ET HQ|HQ|Head" if ins_name.startswith("Etiqa") else "HQ|Head"  # lessons 2026-12-09: Etiqa's head office is "ET HQ"
     if ins_name == "Liberty":
         reg, src = liberty_region(_s(police.get("place"))), ""
         if reg is None:  # owner 2026-11-29: not a stop while the bundle still tells where it happened
