@@ -28,7 +28,7 @@ INSURERS: list[tuple[re.Pattern, str, str]] = [
     (re.compile(r"liberty", re.I), "Liberty", "61"),
     (re.compile(r"ikhlas", re.I), "Takaful Ikhlas", "1713"),
     (re.compile(r"takaful\s+malaysia|syarikat\s+takaful", re.I), "Syarikat Takaful Malaysia Am", "72"),
-    (re.compile(r"generali", re.I), "Generali", "37"),
+    (re.compile(r"^(?!.*motor insurance pool).*generali", re.I), "Generali", "37"),
     (re.compile(r"sompo|berjaya\s+general", re.I), "Berjaya Sompo", "32"),
     (re.compile(r"hong\s*leong.*(?:msig|takaful)|(?:msig|takaful).*hong\s*leong", re.I), "Hong Leong MSIG Takaful", "8070"),
     (re.compile(r"msig|mitsui\s+sumitomo", re.I), "MSIG", "44"),
@@ -58,7 +58,8 @@ INS_FULL = {
     "69": "Great Eastern General Insurance (Malaysia) Berhad", "61": "Liberty General Insurance Berhad", "34": "Lonpac Insurance Berhad",
     "44": "MSIG Insurance (Malaysia) Bhd", "67": "RHB Insurance Berhad", "72": "Syarikat Takaful Malaysia Am Berhad",
     "1713": "Takaful Ikhlas General Berhad", "57": "The Pacific Insurance Bhd", "64": "Tokio Marine Insurans (Malaysia) Berhad",
-    "46": "Tune Insurance Malaysia Berhad", "70": "Zurich General Insurance Malaysia Berhad", "9616": "Zurich General Takaful Malaysia Berhad",
+    "46": "Tune Insurance Malaysia Berhad", "29": "AIG Malaysia Insurance Berhad", "38": "Pacific & Orient Insurance Co.Berhad", "8070": "Hong Leong MSIG Takaful Berhad",
+    "77": "AIA General Berhad", "40": "Progressive Insurance Bhd", "41": "QBE Insurance (Malaysia) Berhad", "3062": "Prudential BSN Takaful Berhad", "2622": "Sun Life Malaysia Takaful Berhad", "70": "Zurich General Insurance Malaysia Berhad", "9616": "Zurich General Takaful Malaysia Berhad",
 }
 
 # Liberty files by region, from the accident place (a branch "HQ" fails the create with VDV9302). Same rules as jev-checks.ts.

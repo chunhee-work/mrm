@@ -23,14 +23,6 @@ export function bodyName(raw: string): string {
   return t.replace(/\bhatch\s*back\b/gi, (m) => (m[0] === "H" ? "Hatch" : "hatch"));
 }
 
-/** Full years of age on the accident date, minus 18 (playbook 04); the Mac flow's number. Dates as YYYY-MM-DD; "" when either is missing. */
-export function drivingExperience(dob: string, accident: string): number | null {
-  const b = /^(\d{4})-(\d{2})-(\d{2})/.exec(dob || ""), a = /^(\d{4})-(\d{2})-(\d{2})/.exec(accident || "");
-  if (!b || !a) return null;
-  const age = Number(a[1]) - Number(b[1]) - (Number(a[2]) * 100 + Number(a[3]) < Number(b[2]) * 100 + Number(b[3]) ? 1 : 0);
-  return Math.max(1, Math.min(age - 18, 60));
-}
-
 type Loose = Record<string, unknown>;
 const isObj = (v: unknown): v is Loose => !!v && typeof v === "object" && !Array.isArray(v);
 

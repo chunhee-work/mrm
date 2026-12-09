@@ -181,3 +181,15 @@ def test_no_model_on_the_rc_takes_the_insurance_schedules_model_and_says_so():
     with pytest.raises(SpecError) as e:  # nothing names the model: pending the RC (playbook 12 rule 13)
         build_spec(cd, "BNN6055", PROFILE, WORKSHOP)
     assert e.value.code == "missing_data" and "vehicle model" in e.value.detail
+
+
+def test_insurer_tables_agree_with_the_web_table():
+    """web/src/lib/insurers.ts and create_spec.INS_FULL carry the same COID -> Merimen name pairs; every worker rule has a full name."""
+    import pathlib
+    import re as _re
+    from autopilot_worker.create_spec import INSURERS, INS_FULL
+
+    src = (pathlib.Path(__file__).resolve().parents[2] / "web/src/lib/insurers.ts").read_text()
+    web = dict(_re.findall(r'coid:\s*"(\d+)",\s*text:\s*"([^"]+)"', src))
+    assert web == INS_FULL
+    assert {c for _, _, c in INSURERS} <= set(INS_FULL)

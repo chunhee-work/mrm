@@ -31,7 +31,7 @@ function client(): Anthropic {
  */
 export async function documentRefusal(content: Anthropic.Messages.ContentBlockParam[]): Promise<unknown | null> {
   try {
-    await client().messages.countTokens({ model: MODEL, messages: [{ role: "user", content }] }, { timeout: 30_000, maxRetries: 0 });
+    await client().messages.countTokens({ model: MODEL, messages: [{ role: "user", content }] }, { timeout: 30_000, maxRetries: 0, ...(JSON.stringify(content).includes('"type":"file"') ? { headers: FILES_BETA } : {}) });
     return null;
   } catch (e) {
     if ((e as { status?: number }).status === 400) return e;

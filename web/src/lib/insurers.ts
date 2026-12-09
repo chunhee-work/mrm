@@ -11,7 +11,7 @@ const T: [RegExp, MerimenInsurer][] = [
   [/liberty/i, { coid: "61", text: "Liberty General Insurance Berhad" }],
   [/ikhlas/i, { coid: "1713", text: "Takaful Ikhlas General Berhad" }],
   [/takaful\s+malaysia|syarikat\s+takaful/i, { coid: "72", text: "Syarikat Takaful Malaysia Am Berhad" }],
-  [/generali/i, { coid: "37", text: "Generali Insurance Malaysia Berhad" }],
+  [/^(?!.*motor insurance pool).*generali/i, { coid: "37", text: "Generali Insurance Malaysia Berhad" }],
   [/sompo|berjaya\s+general/i, { coid: "32", text: "Berjaya Sompo Insurance Berhad" }],
   [/hong\s*leong.*(?:msig|takaful)|(?:msig|takaful).*hong\s*leong/i, { coid: "8070", text: "Hong Leong MSIG Takaful Berhad" }],
   [/msig|mitsui\s+sumitomo/i, { coid: "44", text: "MSIG Insurance (Malaysia) Bhd" }],
