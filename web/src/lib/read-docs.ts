@@ -98,7 +98,7 @@ Rules:
 - People: read date of birth, gender, state, city and postcode of every person you return. A Malaysian 12-digit NRIC gives the date of birth (YYMMDD; 00-29 = 20xx unless the age makes it impossible) and gender (last digit odd = Male, even = Female). Never invent an address part that is not in the bundle.
 - at_fault.driver = the at-fault driver as written in THEIR OWN police report (name, NRIC, phone and the address they gave there). at_fault.owner = the at-fault policy holder from the insurance / I-SEARCH page. Never copy the policy address into the driver.
 - Read these carefully (the usual misses on real cases): the accident place = the full place text of the police result / our client's report; claimant address = the RC Alamat; the insured and at-fault driver address = the address in THEIR OWN police report; the police station (IPD / balai) of OUR client's report; city and postcode from the last line of an address ("21300 KUALA TERENGGANU"); the loss postcode from the accident place; every phone number in Butir Pengadu of both reports (60 or 0 in front, digits only).
-- State names are Merimen's short names: Terengganu, Kedah, Perlis, Pahang, Kelantan, Johor, Perak, Selangor, Negeri Sembilan, Melaka, Sabah, Sarawak, Wilayah Persekutuan Kuala Lumpur, Pulau Pinang (Island) or (Mainland). Never "Darul ...".
+- State names are Merimen's short names: Terengganu, Kedah, Perlis, Pahang, Kelantan, Johor, Perak, Selangor, Negeri Sembilan, Melaka, Sabah, Sarawak, Kuala Lumpur, Pulau Pinang (Island) or (Mainland). Never "Darul ...".
 - Insurer names as the policy writes them, in full ("... Berhad"); collision type coll_type = "Private Vehicle" unless the at-fault vehicle is a motorcycle ("Motor Cycle"). fuel, veh_class and road_tax_expiry only when the RC or the photos show them.
 - page_map: for the automatic second check, list where the pages that matter are (file name exactly as in "File: <name>", 1-based page numbers).
 - When a text field is not in the bundle, return exactly "" (empty text). Never write N/A, -, none, unknown or similar; null only where the field allows it. Dates as YYYY-MM-DD.
@@ -312,6 +312,7 @@ export async function readCaseDocs(files: { kind: string; blobUrl: string; origi
       }
     } catch (e) { notes.push("Second check skipped: it could not run"); console.error("second check failed", (e as Error)?.name); }
   }
+  data = fixCaseData(data).data; // a value the check changed gets the same format fixes as the first read
   return { data, usage, costUsd, notes };
   } finally {
     // the customer's PDFs must not stay at the provider: delete every uploaded file, whatever the read ended in

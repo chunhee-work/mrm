@@ -180,14 +180,17 @@ export async function secondCheck(first: Loose, pagePdf: Buffer, deps: CheckDeps
   try { second = await call(`Fields to read from the pages (the first reader's value is in brackets, check it, do not copy it):\n${ask(live, reader)}`); }
   catch (e) { return { data, notes: [`Second check skipped: ${(e as Error)?.message === "no time left" ? "no time left" : "the check call failed"}`], missing, costUsd, usage: tot }; }
   // a field the second reader is unsure of but reads the same as the first reader is not a disagreement
-  const disputed = live.filter((f) => { const s = second.get(f.key); return s && norm(f.cmp, s.value) !== norm(f.cmp, reader[f.key]); });
+  // An empty answer from the second reader means "the pages do not show it" (often a page missing from the map): that is no evidence
+  // against the first reader's value, so it is never a dispute and can never blank a field.
+  const disputed = live.filter((f) => { const s = second.get(f.key); return s && norm(f.cmp, s.value) !== "" && norm(f.cmp, s.value) !== norm(f.cmp, reader[f.key]); });
   const unsure = new Set<string>();
   let third = new Map<string, { key: string; value: string; unsure: boolean }>();
+  let thirdFailed = false;
   if (disputed.length) {
     try {
       const sv = Object.fromEntries(disputed.map((f) => [f.key, second.get(f.key)!.value]));
       third = await call(`Two readers disagree on these fields. Decide each from the pages: give the value the pages really show, or unsure=true when they do not settle it.\n${ask(disputed, reader, sv, true)}\nFor every "<field>.<part>" line give the part that belongs to the value you give for that field (the same policy line, the same address), from the pages.`);
-    } catch { /* the third call failed: the disputed fields count as unsure below */ }
+    } catch { thirdFailed = true; } // a late or failed third call is a problem of the check, not of a document: nothing is blocked, said below
   }
   let plateChanged = false;
   const noParts = new Map<string, string>(); // fields whose new value came without its own details: the value the pages show
@@ -195,7 +198,7 @@ export async function secondCheck(first: Loose, pagePdf: Buffer, deps: CheckDeps
     // the plate was corrected with all its vehicle's details: the reads of the first vehicle's policy and driver no longer apply
     if (plateChanged && AT_FAULT_FIELDS.includes(f.key)) continue;
     const a = reader[f.key], b = second.get(f.key)!.value, t = third.get(f.key);
-    const pick = t && !t.unsure ? norm(f.cmp, t.value) : null;
+    const pick = t && !t.unsure && norm(f.cmp, t.value) !== "" ? norm(f.cmp, t.value) : null; // an empty third answer decides nothing
     if (pick !== null && pick === norm(f.cmp, b)) { // the third call sides with the second reader: the value changes
       // the parts of the same policy / address come with it, all or nothing (Codex PR #282: never a case with details of two policies)
       const parts = (f.with ?? []).map((c) => ({ c, a: third.get(`${f.key}.${c.key}`) }));
@@ -208,13 +211,17 @@ export async function secondCheck(first: Loose, pagePdf: Buffer, deps: CheckDeps
     } else if (pick !== null && pick === norm(f.cmp, a)) { /* the first read stands: two of three agree, nothing to say */ }
     else unsure.add(f.key);
   }
+  if (thirdFailed) {
+    notes.push(`Second check skipped for ${disputed.length} field(s): the deciding call did not finish; kept as read, please look at them`);
+    return { data, notes, missing, costUsd, usage: tot };
+  }
   for (const f of CHECK_FIELDS) {
     if (!unsure.has(f.key)) continue;
     const nv = noParts.get(f.key);
     if (f.locked && nv !== undefined) {
-      missing.push(`${f.label}: the pages show ${JSON.stringify(nv)}, but not all of its own details (policy line, dates, holder); send its I-SEARCH page`);
+      missing.push(`${f.label}: the pages show ${JSON.stringify(nv)}, but not all of its own details (policy line, dates, holder), send its I-SEARCH page`);
       notes.push(`Second check reads ${f.label} as ${JSON.stringify(nv)}, not ${JSON.stringify(reader[f.key])}, but could not confirm its details: nothing changed and the case waits`);
-    } else if (f.locked) { missing.push(`${f.label} (unclear in the ${f.doc}; send a clearer copy)`); notes.push(`Second check not sure about ${f.label}: it cannot be changed after the case is saved, so the case waits for a clearer ${f.doc}`); }
+    } else if (f.locked) { missing.push(`${f.label} (unclear in the ${f.doc}, send a clearer copy)`); notes.push(`Second check not sure about ${f.label}: it cannot be changed after the case is saved, so the case waits for a clearer ${f.doc}`); }
     else notes.push(`Second check not sure about ${f.label}: kept as read, please look at it`);
   }
   return { data, notes, missing, costUsd, usage: tot };

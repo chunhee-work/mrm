@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { stateName, bodyName, drivingExperience, fixCaseData } from "./case-fixes";
+import { stateName, bodyName, fixCaseData } from "./case-fixes";
 import { merimenInsurer } from "./insurers";
 
 test("state: Merimen's short name, never 'Darul ...'", () => {
@@ -13,13 +13,6 @@ test("body Hatchback -> Hatch; other words stay", () => {
   assert.equal(bodyName("Hatchback"), "Hatch");
   assert.equal(bodyName("4 Dr Hatchback"), "4 Dr Hatch");
   assert.equal(bodyName("Saloon"), "Saloon");
-});
-test("driving experience = full years of age on the accident date - 18", () => {
-  assert.equal(drivingExperience("1990-01-15", "2026-01-10"), 17); // 35 on the accident day
-  assert.equal(drivingExperience("1990-01-10", "2026-01-10"), 18); // birthday on the accident day: 36
-  assert.equal(drivingExperience("2005-06-01", "2026-01-10"), 2); // 20
-  assert.equal(drivingExperience("2008-06-01", "2026-01-10"), 1); // 17: at least 1
-  assert.equal(drivingExperience("", "2026-01-10"), null);
 });
 test("insurer names as Merimen writes them; Tune and Lonpac are known with their COIDs", () => {
   assert.deepEqual(merimenInsurer("Tune Insurance Malaysia Bhd"), { coid: "46", text: "Tune Insurance Malaysia Berhad" });

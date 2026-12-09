@@ -61,13 +61,24 @@ test("second check: still unsure -> a field that cannot change after save waits 
   assert.match(r.notes.join("|"), /insured address: kept as read/);
 });
 
-test("second check: a failed third call counts as unsure; no time left skips the check with a note", async () => {
+test("second check: an empty second or third answer never blanks a field", async () => {
+  const second = same(base()).map((v) => (v.key === "loss_postcode" ? { ...v, value: "" } : v));
+  const a = await run(base(), [second]);
+  assert.equal(a.calls, 1, "an empty second answer is not a dispute");
+  assert.equal((a.r.data as ReturnType<typeof base>).police.loss_postcode, "21300");
+  const second2 = same(base()).map((v) => (v.key === "claimant_phone" ? { ...v, value: "0199999999" } : v));
+  const b = await run(base(), [second2, [{ key: "claimant_phone", value: "" }]]);
+  assert.equal((b.r.data as ReturnType<typeof base>).client_vehicle.owner.phone, "0123456789");
+});
+
+test("second check: a failed third call -> note, nothing changed, no pending; no time left skips the check with a note", async () => {
   const second = same(base()).map((v) => (v.key === "coll_type" ? { ...v, value: "Motor Cycle" } : v));
   let n = 0;
   const parse = (async () => { if (n++ === 0) return reply(second); throw new Error("overloaded"); }) as never;
   const r = await secondCheck(base() as never, Buffer.from("%PDF"), { parse, deadline: Date.now() + 120_000, ctx: { userId: null, orgId: null, caseId: null } });
   assert.equal(r.data.coll_type, "Private Vehicle");
-  assert.match(r.missing[0], /^claim type/);
+  assert.deepEqual(r.missing, []);
+  assert.ok(r.notes.length >= 1);
   const late = await secondCheck(base() as never, Buffer.from("%PDF"), { parse: (async () => { throw new Error("never"); }) as never, deadline: Date.now() + 1000, ctx: { userId: null, orgId: null, caseId: null } });
   assert.deepEqual(late.notes, ["Second check skipped: no time left"]);
   assert.deepEqual(late.data, base());

@@ -17,7 +17,7 @@ export const FILES = [
   "02-create-case.md", "04-adjuster-report.md",
 ];
 // Files that are a part of a playbook file: the reader gets the rules of 12-model-choices.md (lines 1-152), not its lookup tables.
-const DERIVED = { "12-model-choices.rules.md": () => read("playbook/12-model-choices.md").split("\n").slice(0, 152).join("\n") + "\n" };
+const DERIVED = { "12-model-choices.rules.md": () => { const t = read("playbook/12-model-choices.md"); const i = t.indexOf("\n## All RCs read"); if (i < 0) throw new Error("12-model-choices.md: heading '## All RCs read' not found"); return t.slice(0, i + 1); } };
 // owner 2026-12-09: the Mac step-1 hand-over (tools/step1, tools/batch/step1_example.json) goes to the site's reader as extra prompt files.
 const EXTRA = { "step1-brief.md": "tools/step1/brief.md", "step1-lessons.md": "tools/step1/lessons.md", "step1-formats.json": "tools/step1/formats.json", "step1-example.json": "tools/batch/step1_example.json" };
 const ALL = () => [...FILES, ...Object.keys(DERIVED), ...Object.keys(EXTRA)];
