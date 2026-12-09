@@ -35,6 +35,18 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing: editing0, c
   const editing = readOnly ? null : editing0;
   const canDrag = canDrag0 && !readOnly;
   const [over, setOver] = useState(false);
+  // a closed case's photo is deleted after 30 days. A failed picture is only called "deleted" once the server answers 404 for it;
+  // any other failure (network, signed out, server error) shows a neutral tile with a "Try again" button.
+  const [bad, setBad] = useState<null | "check" | "gone" | "failed">(null);
+  const [tries, setTries] = useState(0);
+  const shownSrc = tries ? `${src}${src.includes("?") ? "&" : "?"}r=${tries}` : src;
+  const failed = () => {
+    if (!readOnly || bad) return;
+    setBad("check");
+    fetch(shownSrc, { cache: "no-store", credentials: "same-origin" })
+      .then((r) => { void r.body?.cancel(); setBad(r.status === 404 ? "gone" : "failed"); })
+      .catch(() => setBad("failed"));
+  };
   const [dragging, setDragging] = useState(false);
   // owner 2026-11-30: a pressed Copy / Paste turns into a green tick for a moment, so the user sees it worked
   const [done, setDone] = useState<"copy" | "paste" | null>(null);
@@ -76,11 +88,22 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing: editing0, c
         onDragEnd={canDrag ? () => { setDragging(false); a.dragEnd(); } : undefined}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
+        {bad === "gone" ? (
+          <div className="flex h-full w-full items-center justify-center px-3 text-center text-[12.5px] text-mute" data-testid="photo-gone">{t("photoGone")}</div>
+        ) : bad === "failed" ? (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-3 text-center text-[12.5px] text-mute" data-testid="photo-failed">
+            <span>{t("photoFailed")}</span>
+            <button type="button" onClick={() => { setBad(null); setTries((n) => n + 1); }} className="rounded-full px-3 py-1 text-[12.5px] font-medium text-fg ring-1 ring-hairsoft hover:bg-panel">{t("photoRetry")}</button>
+          </div>
+        ) : (
         <img
-          src={src} alt={t("photoAlt", { n, name: name ?? t("noName") })}
+          ref={readOnly ? (el) => { if (el && el.complete && el.naturalWidth === 0) failed(); } : undefined} // the picture may fail before this page is live, so a failure already past is checked here too
+          onError={readOnly ? failed : undefined}
+          src={shownSrc} alt={t("photoAlt", { n, name: name ?? t("noName") })}
           loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : "auto"} decoding="async" draggable={false} // the first screen of photos loads at once
           className="h-full w-full select-none object-cover"
         />
+        )}
         {!compact && !readOnly && (
         <button
           type="button"

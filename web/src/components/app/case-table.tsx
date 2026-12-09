@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useT } from "@/components/lang-provider";
-import { Bin, Chevron, Cross, NoMatchArt, Search, Tick, Working } from "./marks";
+import { Bin, BinClock, Chevron, Cross, NoMatchArt, Search, Tick, Working } from "./marks";
 import ConfirmDelete from "./confirm-delete";
 import BackLink from "./back-link";
 import { bucketOf, inView, type View } from "./status";
@@ -128,6 +128,7 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
         </div>
       </div>
 
+      {view === "closed" && <p className="mt-3 flex items-start gap-2 text-[13.5px] leading-snug text-mute" data-testid="closed-note"><BinClock className="mt-px shrink-0" />{t("closed.note")}</p>}
       {shown.length === 0 ? (
         <div className="mt-5 flex min-h-[280px] flex-col items-center justify-center px-6 py-10 text-center">
           <NoMatchArt />

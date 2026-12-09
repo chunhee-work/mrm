@@ -185,10 +185,10 @@ export function platforms(r: Readings): Platform[] {
       status: statusOf(neonMeters), link: "https://neon.com/docs/introduction/plans",
     },
     {
-      id: "r2", name: "Cloudflare R2", job: "data", plan: "10 GB included",
-      does: "Keeps the case files: the PDF bundles and car photos users upload. The Mac mini downloads them from here.",
+      id: "r2", name: "Cloudflare R2", job: "data", plan: "Auto-delete after 30 days",
+      does: "Keeps the case files: the PDF bundles and car photos users upload. Every file is deleted automatically 30 days after upload. The Mac mini downloads them from here.",
       monthlyUsd: r.r2.bytes !== null && r.r2.bytes > 10 * GB ? ((r.r2.bytes - 10 * GB) / GB) * 0.015 : 0, costSource: r.r2.bytes === null ? "plan" : "live",
-      costNote: "Free up to 10 GB, then US$0.015 per GB a month. Downloads are free.",
+      costNote: "Every case file is deleted automatically 30 days after upload (bucket lifecycle rule). Free up to 10 GB, then US$0.015 per GB a month. Downloads are free.",
       meters: [
         { label: "Storage", used: r.r2.bytes, limit: 10 * GB, unit: "bytes", source: "live", missing: r.r2.missing },
         { label: "Files", used: r.r2.objects, limit: null, unit: "count", source: "live", missing: r.r2.missing },
