@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "@/components/lang-provider";
 import BackLink from "@/components/app/back-link";
-import { Tick } from "@/components/app/marks";
+import { BinClock, Tick } from "@/components/app/marks";
 import { type Extra, type Photo } from "@/lib/photos/desk-rules";
 import { photoT } from "@/lib/photos/strings";
 import { PhotoCard, type CardActions } from "./photo-card";
@@ -73,7 +73,7 @@ export default function ClosedPhotos({ caseId, plate, carModel, workshop, photos
           </div>
           <span className="inline-flex items-center gap-2 text-[14px] font-medium text-fg"><Tick className="h-[18px] w-[18px] text-go" />{tApp("status.done")}</span>
         </div>
-        <p className="mb-3 px-1 text-[13.5px] leading-snug text-mute" data-testid="closed-note">{tApp("closed.note")}</p>
+        <p className="mb-3 flex items-start gap-2 px-1 text-[13.5px] leading-snug text-mute" data-testid="closed-note"><BinClock className="mt-px shrink-0" />{tApp("closed.note")}</p>
         {/* the window: a fixed height, the photos scroll inside it (the page itself is never cut) */}
         <section ref={box} style={h ? { height: h } : undefined} aria-label={tApp("desk.window", { plate: plate || tApp("dash.noPlate") })} className="flex h-[min(78dvh,980px)] flex-col overflow-hidden rounded-[28px] bg-panel2 ring-1 ring-hairsoft" data-testid="closed-photos">
           {bar}
