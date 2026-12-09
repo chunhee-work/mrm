@@ -60,3 +60,14 @@ export async function listPrefix(prefix: string): Promise<string[]> {
   } while (cursor);
   return out;
 }
+
+/** Writes a stored file again under the same name, so the bucket's 30-day delete rule counts from now. False when the file is not there. */
+export async function rewritePhoto(p: string): Promise<boolean> {
+  const dir = localDir();
+  if (dir) return fs.access(localFile(dir, p)).then(() => true, () => false); // a local folder has no delete rule
+  const r = await get(p, { access: "private" });
+  if (!r || r.statusCode !== 200) return false;
+  const bytes = Buffer.from(await new Response(r.stream).arrayBuffer());
+  await put(p, bytes, { access: "private", contentType: r.blob.contentType || "application/octet-stream", addRandomSuffix: false, allowOverwrite: true });
+  return true;
+}
