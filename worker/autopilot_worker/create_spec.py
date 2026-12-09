@@ -51,6 +51,16 @@ INSURERS: list[tuple[re.Pattern, str, str]] = [
     (re.compile(r"sun\s*life.*takaful", re.I), "Sun Life Malaysia Takaful", "2622"),
 ]
 
+# The names the Mac data writes for `case.insName` (tools/step1/formats.json insurer_coid, owner 2026-12-09), by COID.
+INS_FULL = {
+    "35": "Allianz General Insurance Company (Malaysia) Berhad", "32": "Berjaya Sompo Insurance Berhad", "50": "Chubb Insurance Malaysia Berhad",
+    "9517": "Etiqa General Insurance Berhad", "9516": "Etiqa General Takaful Berhad", "37": "Generali Insurance Malaysia Berhad",
+    "69": "Great Eastern General Insurance (Malaysia) Berhad", "61": "Liberty General Insurance Berhad", "34": "Lonpac Insurance Berhad",
+    "44": "MSIG Insurance (Malaysia) Bhd", "67": "RHB Insurance Berhad", "72": "Syarikat Takaful Malaysia Am Berhad",
+    "1713": "Takaful Ikhlas General Berhad", "57": "The Pacific Insurance Bhd", "64": "Tokio Marine Insurans (Malaysia) Berhad",
+    "46": "Tune Insurance Malaysia Berhad", "70": "Zurich General Insurance Malaysia Berhad", "9616": "Zurich General Takaful Malaysia Berhad",
+}
+
 # Liberty files by region, from the accident place (a branch "HQ" fails the create with VDV9302). Same rules as jev-checks.ts.
 LIBERTY_REGIONS: list[tuple[str, re.Pattern]] = [
     ("East Coast", re.compile(r"terengganu|pahang|kelantan|kuantan|kuala\s+terengganu|kota\s+bharu", re.I)),
@@ -280,7 +290,7 @@ def build_spec(case_data: dict | None, plate: str, profile: dict | None, worksho
         raise SpecError("insurer_unknown", _s(pol.get("insurer"))[:80])
     ins_name, coid = ins
     warnings: list[str] = []
-    branch = "HQ|Head"
+    branch = "ET HQ|HQ|Head" if ins_name.startswith("Etiqa") else "HQ|Head"  # lessons 2026-12-09: Etiqa's head office is "ET HQ"
     if ins_name == "Liberty":
         reg, src = liberty_region(_s(police.get("place"))), ""
         if reg is None:  # owner 2026-11-29: not a stop while the bundle still tells where it happened

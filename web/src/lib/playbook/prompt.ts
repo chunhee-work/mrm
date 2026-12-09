@@ -7,7 +7,7 @@ import { PLAYBOOK_FILES, PLAYBOOK_VERSION } from "./generated";
 export type PlaybookKind = "read_docs" | "name_photos" | "step2";
 const SECTIONS: Record<PlaybookKind, string[]> = {
   // owner 2026-12-09: the reader gets the same rules the Mac hand-over had: create-case (02), Adjuster Report (04) and the rules part of 12 (lines 1-152)
-  read_docs: ["01-read-documents.md", "02-create-case.md", "04-adjuster-report.md", "12-model-choices.rules.md"],
+  read_docs: ["01-read-documents.md", "02-create-case.md", "04-adjuster-report.md", "12-model-choices.rules.md", "step1-brief.md", "step1-lessons.md", "step1-formats.json", "step1-example.json"],
   name_photos: ["03-photo-naming.md", "11-car-logos.md"],
   step2: ["07-select-parts-and-labour.md", "08-estimate-details.md", "10-car-models.md"],
 };

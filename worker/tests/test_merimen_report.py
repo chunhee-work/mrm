@@ -29,7 +29,7 @@ def test_report_json_follows_playbook_04():
     D = build_report(report_case(), case_id="22322999", ext_id="9800111", workshop=WS, photo_names=NAMES, today=TODAY)
     assert D["adjFile"] == "EXT/22322999/TP" and D["reserve"] == "10000.00" and D["TL"] == "No"
     assert D["police"] == "TRAFIKKUANTAN/008375/26" and D["policeDate"] == "07/09/2026" and D["policeTimeBand"] == "23"
-    assert D["policeStation"] == "IPD Kuantan" and D["stationGuessed"]  # no station in the report: placeholder, flagged for a person
+    assert D["policeStation"] == "TRAFIK KUANTAN" and D["stationGuessed"]  # no station in the report: placeholder, flagged for a person
     assert D["lossDescCat"] == "Head to Rear" and D["lossState"] == "Pahang"
     i, c = D["insDriver"], D["claimant"]
     assert (i["dob"], i["gender"], i["exp"], i["phone"], i["state"]) == ("01/01/1990", "Male", "18", "0139998888", "Terengganu")
@@ -332,11 +332,12 @@ def test_owner_2026_12_09_state_short_name_experience_on_accident_date_coll_type
     assert build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES)["insDriver"]["exp"] == "18"
     # Merimen's collision type is "Private Vehicle"; the new RC fields travel when read, stay "" when not
     D = build_report(report_case(), case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)
-    assert D["collType"] == "Private Vehicle" and (D["veh"]["fuel"], D["veh"]["vehClass"], D["veh"]["status"], D["veh"]["roadTax"]) == ("", "", "", "")
+    assert D["collType"] == "Private Vehicle" and (D["veh"]["fuel"], D["veh"]["vehClass"], D["veh"]["roadTax"]) == ("", "", "")
     d = report_case()
-    d["client_vehicle"].update(fuel="Diesel", veh_class="Private", status="Locally Assembled", road_tax_expiry="2027-03-01")
+    d["client_vehicle"].update(fuel="Diesel", veh_class="Private", road_tax_expiry="2027-03-01")
     v = build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)["veh"]
-    assert (v["fuel"], v["vehClass"], v["status"], v["roadTax"]) == ("Diesel", "Private", "Locally Assembled", "01/03/2027")
+    assert (v["fuel"], v["vehClass"], v["roadTax"]) == ("Diesel", "Private", "01/03/2027")
+    assert state_name("Kuala Lumpur") == "Kuala Lumpur" and state_name("Wilayah Persekutuan Kuala Lumpur") == "Kuala Lumpur"
 
 
 def test_coll_type_comes_from_the_read_then_the_notes():
@@ -346,3 +347,28 @@ def test_coll_type_comes_from_the_read_then_the_notes():
     assert build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)["collType"] == "Motor Cycle"
     d["coll_type"], d["notes"] = "", "the at-fault vehicle is a motosikal"
     assert build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)["collType"] == "Motor Cycle"
+
+
+def test_data_json_has_the_mac_shape_for_the_new_fields():
+    """tools/batch/step1_example.json: rcModel "MAKE / MODEL", case.veh.fuel + status, Etiqa branch "ET HQ|HQ|Head", full insurer names, tpKind by collType."""
+    import json, os
+    from autopilot_worker.mac_batch import data_json
+    from test_create_spec import PROFILE
+    d = report_case()
+    d["client_vehicle"].update(status_asal="PEMASANGAN TEMPATAN", fuel="Diesel")
+    case = {"plate": "BNN6055", "case_data": d}
+    out = data_json(case, profile=PROFILE, workshop={"slot": 1, "name": WS["name"], "place": WS["place"]}, photo_names=NAMES)
+    ex = json.load(open(os.path.join(os.path.dirname(__file__), "..", "..", "tools", "batch", "step1_example.json")))
+    v = out["case"]["veh"]
+    assert " / " in v["rcModel"] and v["rcModel"].startswith(v["make"] + " / ")
+    assert (v["fuel"], v["status"]) == ("Diesel", "PEMASANGAN TEMPATAN")
+    assert out["case"]["insName"].endswith(("Berhad", "Bhd")) and out["case"]["insCOID"]
+    # every key of the example's case/report blocks exists in ours (nested ones too), so the Mac scripts find what they read
+    def keys(o, pre=""):
+        return {pre + k for k in o} | {x for k, val in o.items() if isinstance(val, dict) for x in keys(val, pre + k + ".")}
+    missing = (keys(ex["case"]) - keys(out["case"])) | {"report." + k for k in keys(ex["report"]) - keys(out["report"])}
+    assert not missing, sorted(missing)
+    d["coll_type"] = "Lorry"
+    assert data_json({"plate": "BNN6055", "case_data": d}, profile=PROFILE, workshop={"slot": 1, "name": WS["name"], "place": WS["place"]}, photo_names=NAMES)["report"]["tpKind"] == "lorry"
+    d["at_fault"]["policy"]["insurer"] = "Etiqa General Takaful Berhad"
+    assert data_json({"plate": "BNN6055", "case_data": d}, profile=PROFILE, workshop={"slot": 1, "name": WS["name"], "place": WS["place"]}, photo_names=NAMES)["case"]["branchMatch"] == "ET HQ|HQ|Head"

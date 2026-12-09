@@ -81,6 +81,8 @@ test("second check: a null parent (no at-fault driver) is not checked; compariso
   assert.equal(norm("digits", "+60 12-345 6789"), "0123456789");
   assert.equal(norm("insurer", "Tune Insurance Malaysia Bhd"), norm("insurer", "TUNE INSURANCE MALAYSIA BERHAD"));
   assert.equal(norm("impact", "Head to Rear"), "rear");
+  assert.notEqual(norm("impact", "rear-left"), norm("impact", "rear-right"));
+  assert.equal(norm("impact", "Left side"), "left-side");
 });
 
 test("selectPages: only the named pages of the named files, 4 overview photos at most; none named -> null", async () => {

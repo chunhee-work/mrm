@@ -20,7 +20,7 @@ const Person = z.object({
   name: z.string(), nric: z.string(), address: z.string(), phone: z.string(),
   dob: z.string().describe("YYYY-MM-DD; from the document, or the NRIC's first six digits (YYMMDD) when it is a 12-digit Malaysian NRIC"),
   gender: z.string().describe("Male or Female. From the document; else the NRIC's last digit (odd = Male, even = Female); \"\" if neither"),
-  state: z.string().describe("Merimen's short state name: Terengganu (never Terengganu Darul Iman), Kedah, Selangor, Wilayah Persekutuan Kuala Lumpur, Pulau Pinang (Island) or (Mainland); \"\" if not in the address"),
+  state: z.string().describe("Merimen's short state name: Terengganu (never Terengganu Darul Iman), Kedah, Selangor, Kuala Lumpur, Pulau Pinang (Island) or (Mainland); \"\" if not in the address"),
   city: z.string(), postcode: z.string().describe("5 digits, \"\" if not in the address"),
 });
 const Policy = z.object({
@@ -36,11 +36,10 @@ export const CaseData = z.object({
     jpj_log_book_no: z.string(), owner: Person, chassis_no: z.string(), engine_no: z.string(),
     cc: z.string(), model: z.string().describe("JPJ Buatan/Nama Model code, never the chassis prefix"),
     status_asal: z.string(), assembly_type: z.enum(["Locally Assembled", "Reconditioned", "New Import"]).nullable(),
-    kelas_kegunaan: z.string(), body_type: z.string(), year_body: z.string(),
+    kelas_kegunaan: z.string(), body_type: z.string().describe("As past batches wrote it: 5 Dr Hatch, 4 Dr Sedan, 4 Dr Sal, 5 Dr SUV, MPV, 5 Dr MPV, Pick-up Double Cab (see the formats file), never Hatchback"), year_body: z.string(),
     registration_date: z.string().describe("YYYY-MM-DD"),
     // never read before (batch 13): "" when the documents do not show it
     fuel: z.string().describe("Petrol, Diesel, Hybrid or Electric, from the RC or the photos' badge; \"\" if not shown"),
-    status: z.string().describe("The vehicle's status as the RC words it (Status Asal), verbatim; \"\" if not shown"),
     veh_class: z.string().describe("Vehicle class from the RC's Kelas Kegunaan: Private, Commercial...; \"\" if not shown"),
     road_tax_expiry: z.string().describe("YYYY-MM-DD, the road tax expiry on the RC or the road tax disc; \"\" if not shown"),
   }),
@@ -49,11 +48,11 @@ export const CaseData = z.object({
     report_no: z.string().describe("No spaces, e.g. TRAFIKKUANTAN/008375/26"),
     report_datetime: z.string(), place: z.string(), accident_datetime: z.string(),
     blamed_plate: z.string(), client_report_no: z.string(),
-    station: z.string().describe("The police station (IPD / balai) of OUR client's report, e.g. 'BP Pekan'; \"\" if not stated"),
+    station: z.string().describe("The police station of OUR client's report written as past batches did: TRAFIK <PLACE> in capitals, e.g. TRAFIK KEMAMAN, TRAFIK KUALA TERENGGANU, TRAFIK TIMUR LAUT (see the formats file); \"\" if not stated"),
     loss_state: z.string(), loss_city: z.string(), loss_postcode: z.string().describe("Where the accident happened, as in Person.state/city/postcode"),
-    impact: z.string().describe("Where OUR client's car was hit, as the police result / reports say it: front, rear or side (left/right = side); \"\" if not stated"),
+    impact: z.string().describe("Where OUR client's car was hit, from the police result / reports: rear, front, side, rear-left, rear-right, front-left, front-right, left-side or right-side; \"\" if not stated"),
   }),
-  coll_type: z.string().describe("\"Private Vehicle\" or \"Motor Cycle\": what the at-fault vehicle is"),
+  coll_type: z.string().describe("What the at-fault vehicle is: \"Private Vehicle\" (default), \"Motor Cycle\", \"Commercial Vehicle\", \"Lorry\" or \"Bus\""),
   client_driver: Person.nullable(),
   at_fault: z.object({
     plate: z.string(), policy: Policy.nullable().describe("Policy whose period covers the accident date"),

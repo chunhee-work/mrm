@@ -1,0 +1,528 @@
+{
+ "_about": "values used in past batches (final, checked). Pick from these; a new value only when the document clearly needs it.",
+ "fields": {
+  "case.acc.impact": {
+   "rear": 36,
+   "front-right": 9,
+   "rear-right": 6,
+   "front-left": 5,
+   "rear-left": 4,
+   "right-side": 3,
+   "left-side": 3,
+   "side": 2,
+   "front": 1
+  },
+  "case.acc.time": {
+   "15": 8,
+   "10": 7,
+   "14": 6,
+   "16": 5,
+   "07": 5,
+   "19": 4,
+   "08": 4,
+   "12": 4,
+   "09": 4,
+   "17": 3,
+   "11": 3,
+   "18": 2,
+   "13": 2,
+   "22": 2,
+   "06": 2,
+   "20": 1,
+   "21": 1,
+   "15:15": 1,
+   "16:00": 1,
+   "17:00": 1,
+   "12:00": 1,
+   "13:45": 1,
+   "23": 1
+  },
+  "case.atfault.isCoverNote": {
+   "False": 59,
+   "True": 10
+  },
+  "case.atfault.ownerIsCompany": {
+   "False": 62,
+   "True": 7
+  },
+  "case.branchMatch": {
+   "HQ|Head": 55,
+   "ET HQ|HQ|Head": 5,
+   "ET/EI HQ|HQ": 2,
+   "ET/EI HQ|HQ|Head": 2,
+   "East Coast": 1,
+   "ET HQ|HQ": 1,
+   "HQ": 1,
+   "East Coast|HQ|Head": 1,
+   "Klang Valley": 1
+  },
+  "case.client.insCOID": {
+   "35": 13,
+   "9616": 11,
+   "9516": 8,
+   "72": 5,
+   "70": 5,
+   "1713": 5,
+   "64": 3,
+   "44": 3,
+   "61": 3,
+   "9517": 2,
+   "37": 2,
+   "32": 2,
+   "67": 1,
+   "57": 1,
+   "46": 1
+  },
+  "case.client.insName": {
+   "Allianz General Insurance Company (Malaysia) Berhad": 9,
+   "Zurich General Takaful Malaysia Berhad": 8,
+   "Etiqa General Takaful Berhad": 6,
+   "Zurich General Insurance Malaysia Berhad": 5,
+   "Syarikat Takaful Malaysia Am Berhad": 4,
+   "Tokio Marine Insurans (Malaysia) Berhad": 3,
+   "Liberty General Insurance Berhad": 3,
+   "Allianz": 3,
+   "Etiqa General Insurance Berhad": 2,
+   "MSIG Insurance (Malaysia) Bhd": 2,
+   "Takaful Ikhlas General Berhad": 2,
+   "RHB Insurance Berhad": 1,
+   "The Pacific Insurance Bhd": 1,
+   "Tune Insurance Malaysia Berhad": 1,
+   "Generali Insurance Malaysia Berhad": 1,
+   "Zurich General Takaful": 1,
+   "Berjaya Sompo Insurance Berhad": 1
+  },
+  "case.client.isCompany": {
+   "False": 68,
+   "True": 1
+  },
+  "case.insCOID": {
+   "35": 15,
+   "9516": 10,
+   "9616": 8,
+   "1713": 6,
+   "44": 5,
+   "9517": 4,
+   "34": 4,
+   "70": 4,
+   "61": 3,
+   "37": 3,
+   "46": 2,
+   "72": 2,
+   "50": 1,
+   "69": 1,
+   "67": 1
+  },
+  "case.insName": {
+   "Allianz General Insurance Company (Malaysia) Berhad": 8,
+   "Etiqa General Takaful Berhad": 8,
+   "Zurich General Takaful Malaysia Berhad": 7,
+   "Takaful Ikhlas General Berhad": 5,
+   "Lonpac Insurance Berhad": 4,
+   "MSIG Insurance (Malaysia) Bhd": 4,
+   "Liberty General Insurance Berhad": 3,
+   "Generali Insurance Malaysia Berhad": 3,
+   "Zurich General Insurance Malaysia Berhad": 3,
+   "Tune Insurance Malaysia Berhad": 2,
+   "Etiqa General Insurance Berhad": 1,
+   "Chubb Insurance Malaysia Berhad": 1,
+   "Great Eastern General Insurance (Malaysia) Berhad": 1,
+   "Syarikat Takaful Malaysia Am Berhad": 1,
+   "RHB Insurance Berhad": 1,
+   "Allianz General Insurance Company (Malaysia) Bhd": 1,
+   "Zurich General Insurance": 1,
+   "Syarikat Takaful Malaysia Am": 1,
+   "Allianz": 1
+  },
+  "case.polcover": {
+   "Comprehensive": 61,
+   "TP, Fire & Theft": 8
+  },
+  "case.veh.body": {
+   "5 Dr Hatch": 24,
+   "4 Dr Sedan": 18,
+   "4 Dr Sal": 12,
+   "5 Dr SUV": 6,
+   "5 Dr Hatchback": 3,
+   "Pick-up Double Cab": 2,
+   "MPV": 2,
+   "3 Dr Hatch": 1,
+   "5 Dr MPV": 1
+  },
+  "case.veh.fuel": {
+   "Petrol": 67,
+   "Diesel": 2
+  },
+  "case.veh.make": {
+   "PERODUA": 29,
+   "PROTON": 14,
+   "TOYOTA": 9,
+   "HONDA": 8,
+   "NISSAN": 2,
+   "MITSUBISHI": 2,
+   "MAZDA": 2,
+   "MERCEDES-BENZ": 1,
+   "SUBARU": 1,
+   "MINI": 1
+  },
+  "case.veh.status": {
+   "PEMASANGAN TEMPATAN": 40,
+   "KENDERAAN IMPORT BARU": 1,
+   "KENDERAAN IMPORT TERPAKAI": 1
+  },
+  "case.veh.transmission": {
+   "Auto": 47,
+   "Manual": 17,
+   "Auto (CVT)": 1
+  },
+  "case.workshopKeyword": {
+   "bengkel kereta sinar": 53,
+   "extreme": 11,
+   "lee kean hin": 4,
+   "vp air": 1
+  },
+  "case.workshopMatch": {
+   "Bengkel Kereta Sinar Gemilang": 36,
+   "Sinar Gemilang": 17,
+   "Extreme Auto Car Care": 11,
+   "Lee kean Hin Car Body Repairs": 3,
+   "Lee Kean Hin": 1,
+   "Vp Airbresh Services": 1
+  },
+  "report.TL": {
+   "No": 84,
+   "Yes": 1
+  },
+  "report.claimant.gender": {
+   "Male": 43,
+   "Female": 40
+  },
+  "report.clmDriver.idType": {
+   "NRIC": 83,
+   "Passport": 2
+  },
+  "report.collType": {
+   "Private Vehicle": 71,
+   "Motor Cycle": 4,
+   "Commercial Vehicle": 4,
+   "Lorry": 4,
+   "Bus": 2
+  },
+  "report.damType": {
+   "Collision": 85
+  },
+  "report.impact": {
+   "rear": 44,
+   "front-right": 9,
+   "front-left": 7,
+   "rear-right": 7,
+   "rear-left": 4,
+   "right-side": 4,
+   "front": 4,
+   "left-side": 3,
+   "side": 3
+  },
+  "report.insDriver.gender": {
+   "Male": 53,
+   "Female": 32
+  },
+  "report.insDriver.idType": {
+   "NRIC": 83,
+   "Passport": 2
+  },
+  "report.inspectAt": {
+   "Bengkel Kereta Sinar Gemilang, Kemaman": 61,
+   "Extreme Auto Car Care, Kuantan": 11,
+   "Lee Kean Hin Car Body Repairs Sdn Bhd, George Town": 8,
+   "VP AIRBRESH": 3,
+   "VP Airbresh": 2
+  },
+  "report.insured.gender": {
+   "Male": 47,
+   "Female": 32
+  },
+  "report.insured.idType": {
+   "NRIC": 74,
+   "Company Reg": 3,
+   "CoReg": 3,
+   "Passport": 2,
+   "Co Reg No": 1,
+   "Company": 1,
+   "Company Reg No": 1
+  },
+  "report.isCompanyInsured": {
+   "False": 76,
+   "True": 9
+  },
+  "report.lossDescCat": {
+   "Collision- Head to Rear": 50,
+   "Collision- Head to Side": 31,
+   "Collision- Head on collision": 4
+  },
+  "report.lossState": {
+   "Terengganu": 56,
+   "Pahang": 11,
+   "Pulau Pinang (Island)": 5,
+   "Selangor": 4,
+   "Terengganu Darul Iman": 4,
+   "Kuala Lumpur": 2,
+   "Pulau Pinang": 2,
+   "Kelantan": 1
+  },
+  "report.policeStation": {
+   "TRAFIK KEMAMAN": 22,
+   "TRAFIK KUALA TERENGGANU": 20,
+   "TRAFIK KUANTAN": 10,
+   "TRAFIK DUNGUN": 8,
+   "TRAFIK TIMUR LAUT": 5,
+   "TRAFIK MARANG": 4,
+   "TRAFIK HULU TERENGGANU": 3,
+   "TRAFIK BESUT": 2,
+   "TRAFIK SERDANG": 2,
+   "TRAFIK TANAH MERAH": 1,
+   "TRAFIK MARAN": 1,
+   "SUNGAI BESI": 1,
+   "TRAFIK SEBERANG PERAI UTARA": 1,
+   "TRAFIK SEBERANG PERAI TENGAH": 1,
+   "TRAFIK KAJANG": 1,
+   "TRAFIK PETALING JAYA": 1,
+   "TRAFIK KUALA LUMPUR": 1,
+   "TRAFIK K/TERENGGANU": 1
+  },
+  "report.policeTimeBand": {
+   "14": 9,
+   "21": 8,
+   "17": 8,
+   "13": 7,
+   "10": 7,
+   "12": 6,
+   "16": 6,
+   "18": 5,
+   "11": 5,
+   "09": 4,
+   "19": 4,
+   "15": 4,
+   "20": 3,
+   "08": 3,
+   "22": 2,
+   "00": 2,
+   "01": 1,
+   "23": 1
+  },
+  "report.repdays": {
+   "25": 85
+  },
+  "report.reserve": {
+   "10000.00": 85
+  },
+  "report.tpKind": {
+   "m/car": 71,
+   "lorry": 8,
+   "m/cycle": 4,
+   "bus": 2
+  },
+  "report.veh.assembly": {
+   "Locally Assembled": 75,
+   "New Import": 3,
+   "Reconditioned": 3
+  },
+  "report.veh.body": {
+   "MYVI": 15,
+   "SAGA": 7,
+   "VIOS": 6,
+   "VIVA": 5,
+   "BEZZA": 5,
+   "CITY": 4,
+   "JAZZ": 4,
+   "ALZA": 3,
+   "AXIA": 3,
+   "YARIS": 2,
+   "PERSONA": 2,
+   "WIRA": 2,
+   "ATIVA": 2,
+   "KELISA": 2,
+   "HILUX": 2,
+   "ALMERA": 1,
+   "200": 1,
+   "SAVVY": 1,
+   "TRITON": 1,
+   "HR-V": 1,
+   "CX-8": 1,
+   "SENTRA": 1,
+   "IMPREZA": 1,
+   "Corolla Altis": 1,
+   "Kenari": 1,
+   "ASX": 1,
+   "Persona": 1,
+   "GRAND STAREX": 1,
+   "PREVE": 1,
+   "CX-5": 1,
+   "COOPER S": 1,
+   "MAZDA3": 1,
+   "WISH": 1,
+   "WAJA": 1,
+   "X70": 1,
+   "SWIFT": 1
+  },
+  "report.veh.colour": {
+   "Silver": 20,
+   "White": 18,
+   "Grey": 15,
+   "Black": 10,
+   "Red": 8,
+   "Blue": 4,
+   "Gold": 4,
+   "Green": 2,
+   "Yellow": 1,
+   "Orange": 1,
+   "Dark Blue": 1,
+   "Brown": 1
+  },
+  "report.veh.fuel": {
+   "Petrol": 77,
+   "Diesel": 4
+  },
+  "report.veh.vehClass": {
+   "Private": 80,
+   "Company": 1
+  }
+ },
+ "cities_by_state": {
+  "Johor": {
+   "Bandar Tenggara|Kulai": 2,
+   "Iskandar Puteri|Nusajaya|Johor Bahru": 1,
+   "Johor Bahru": 1
+  },
+  "Kedah": {
+   "Sungai Petani": 3,
+   "Yan": 1
+  },
+  "Kelantan": {
+   "Kota Bharu|Kota Bahru": 5,
+   "Pasir Mas": 3,
+   "Jeli": 2,
+   "Bachok": 2,
+   "Tumpat": 1,
+   "Tanah Merah": 1,
+   "Machang": 1
+  },
+  "Kuala Lumpur": {
+   "Kuala Lumpur": 3,
+   "Kuala Lumpur|Cheras": 2,
+   "Cheras": 1
+  },
+  "Melaka": {
+   "Batu Berendam|Melaka": 2,
+   "Melaka": 1
+  },
+  "Negeri Sembilan": {
+   "Seremban": 5
+  },
+  "Pahang": {
+   "Kuantan": 33,
+   "Maran": 3,
+   "Temerloh": 2,
+   "Pekan": 2,
+   "Bandar Tun Abdul Razak|Bandar Tun Razak|Rompin": 1,
+   "Sungai Lembing|Kuantan": 1,
+   "Bandar Jengka|Jengka|Bandar Pusat Jengka": 1,
+   "Karak": 1,
+   "Bera": 1
+  },
+  "Perak": {
+   "Kuala Sepetang|Taiping": 1,
+   "Ayer Tawar": 1
+  },
+  "Pulau Pinang": {
+   "Kepala Batas": 3,
+   "Seberang Jaya": 1,
+   "Simpang Ampat": 1
+  },
+  "Pulau Pinang (Island)": {
+   "George Town": 7,
+   "Ayer Itam": 4,
+   "Relau|Bayan Lepas": 2,
+   "Gelugor": 2,
+   "Ayer Itam|Air Itam": 1,
+   "Bayan Lepas": 1
+  },
+  "Pulau Pinang (Mainland)": {
+   "Bukit Mertajam": 2,
+   "Butterworth": 1
+  },
+  "Selangor": {
+   "Puchong": 5,
+   "Petaling Jaya": 3,
+   "Cheras": 3,
+   "Batu Arang|Rawang": 2,
+   "Subang Jaya": 2,
+   "Kajang": 1,
+   "Semenyih": 1,
+   "Ampang": 1
+  },
+  "Terengganu": {
+   "Kuala Terengganu": 80,
+   "Kemaman|Chukai": 50,
+   "Marang": 17,
+   "Dungun": 10,
+   "Kuala Berang": 8,
+   "Paka|Dungun": 5,
+   "Kemaman": 4,
+   "Kerteh|Kemaman": 3,
+   "Kemaman|Kijal": 2,
+   "Kijal|Kemaman": 2,
+   "Besut|Jerteh|Kampung Raja": 2,
+   "Jerteh|Besut": 2,
+   "Kemaman|Kerteh": 2,
+   "Ajil|Kuala Berang": 1,
+   "Kerteh": 1,
+   "Ajil": 1,
+   "Kuala Terengganu|Kuala Nerus": 1,
+   "Ketengah Jaya|Dungun": 1,
+   "Jertih|Jerteh": 1,
+   "Kemaman|Kemasik": 1,
+   "Permaisuri|Bandar Permaisuri|Setiu": 1,
+   "Dungun|Bukit Besi": 1,
+   "Kuala Berang|Hulu Terengganu": 1
+  },
+  "Terengganu Darul Iman": {
+   "Kuala Terengganu": 4,
+   "Ajil": 4,
+   "Kemaman": 4,
+   "Marang": 2,
+   "Kuala Berang": 1,
+   "Dungun": 1
+  },
+  "Wilayah Persekutuan": {
+   "Kuala Lumpur": 2
+  },
+  "Wilayah Persekutuan Kuala Lumpur": {
+   "Kuala Lumpur": 1
+  }
+ },
+ "insurer_coid": {
+  "Allianz": "35",
+  "Allianz General Insurance Company (Malaysia) Berhad": "35",
+  "Allianz General Insurance Company (Malaysia) Bhd": "35",
+  "Berjaya Sompo Insurance Berhad": "32",
+  "Chubb Insurance Malaysia Berhad": "50",
+  "Etiqa General Insurance Berhad": "9517",
+  "Etiqa General Takaful Berhad": "9516",
+  "Generali Insurance Malaysia Berhad": "37",
+  "Great Eastern General Insurance (Malaysia) Berhad": "69",
+  "Liberty General Insurance Berhad": "61",
+  "Lonpac Insurance Berhad": "34",
+  "MSIG Insurance (Malaysia) Bhd": "44",
+  "RHB Insurance Berhad": "67",
+  "Syarikat Takaful Malaysia Am": "72",
+  "Syarikat Takaful Malaysia Am Berhad": "72",
+  "Takaful Ikhlas General Berhad": "1713",
+  "The Pacific Insurance Bhd": "57",
+  "Tokio Marine Insurans (Malaysia) Berhad": "64",
+  "Tune Insurance Malaysia Berhad": "46",
+  "Zurich General Insurance": "70",
+  "Zurich General Insurance Malaysia Berhad": "70",
+  "Zurich General Takaful": "9616",
+  "Zurich General Takaful Malaysia Berhad": "9616"
+ }
+}

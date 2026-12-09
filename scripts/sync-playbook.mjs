@@ -18,7 +18,9 @@ export const FILES = [
 ];
 // Files that are a part of a playbook file: the reader gets the rules of 12-model-choices.md (lines 1-152), not its lookup tables.
 const DERIVED = { "12-model-choices.rules.md": () => read("playbook/12-model-choices.md").split("\n").slice(0, 152).join("\n") + "\n" };
-const ALL = () => [...FILES, ...Object.keys(DERIVED)];
+// owner 2026-12-09: the Mac step-1 hand-over (tools/step1, tools/batch/step1_example.json) goes to the site's reader as extra prompt files.
+const EXTRA = { "step1-brief.md": "tools/step1/brief.md", "step1-lessons.md": "tools/step1/lessons.md", "step1-formats.json": "tools/step1/formats.json", "step1-example.json": "tools/batch/step1_example.json" };
+const ALL = () => [...FILES, ...Object.keys(DERIVED), ...Object.keys(EXTRA)];
 const NAMES_SRC = "tools/naming-desk/names.json";
 const RULES_SRC = "playbook/photo-rules.json";
 const LABOUR_SRC = "tools/labour_rules.json"; // the labour N/R rules Step 2 plans with (worker only)
@@ -32,7 +34,7 @@ const sha = (s) => createHash("sha256").update(s).digest("hex");
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
 
 export function build() {
-  const md = { ...Object.fromEntries(FILES.map((f) => [f, read(`playbook/${f}`)])), ...Object.fromEntries(Object.entries(DERIVED).map(([f, fn]) => [f, fn()])) };
+  const md = { ...Object.fromEntries(FILES.map((f) => [f, read(`playbook/${f}`)])), ...Object.fromEntries(Object.entries(DERIVED).map(([f, fn]) => [f, fn()])), ...Object.fromEntries(Object.entries(EXTRA).map(([f, p]) => [f, read(p)])) };
   const names = read(NAMES_SRC);
   const rules = read(RULES_SRC);
   const labour = read(LABOUR_SRC);

@@ -17,12 +17,12 @@ DEFAULT_PHONE = "0123456789"  # user rule 2026-08-17: never NOPHONE, a valid MY 
 
 # Merimen's own state spelling (owner 2026-12-09, batch 13 against the data really used): the short name, "Terengganu", never
 # "Terengganu Darul Iman". reportpar's SV() matches the option text as a regex, so the short name finds the option either way.
-# Wilayah Persekutuan names stay as they are; Pulau Pinang keeps (Island) / (Mainland).
+# Kuala Lumpur is "Kuala Lumpur" in formats.json (batches 13/14); Pulau Pinang keeps (Island) / (Mainland).
 STATES = {
     "terengganu": "Terengganu", "kedah": "Kedah", "perlis": "Perlis", "pahang": "Pahang",
     "kelantan": "Kelantan", "johor": "Johor", "perak": "Perak", "selangor": "Selangor",
     "negeri sembilan": "Negeri Sembilan", "melaka": "Melaka", "malacca": "Melaka", "sabah": "Sabah", "sarawak": "Sarawak",
-    "kuala lumpur": "Wilayah Persekutuan Kuala Lumpur", "putrajaya": "Wilayah Persekutuan Putrajaya", "labuan": "Wilayah Persekutuan Labuan",
+    "kuala lumpur": "Kuala Lumpur", "putrajaya": "Wilayah Persekutuan Putrajaya", "labuan": "Wilayah Persekutuan Labuan",
 }
 
 
@@ -44,7 +44,10 @@ def coll_type(d: dict) -> str:
     t = _s(d.get("coll_type"))
     if re.search(r"motor\s*cycle|motosikal", t or _s(d.get("notes")), re.I):
         return "Motor Cycle"
-    return t if re.fullmatch(r"private vehicle", t, re.I) else "Private Vehicle"
+    for word in ("Commercial Vehicle", "Lorry", "Bus"):  # the other collision types batches 13/14 used (formats.json report.collType)
+        if t.lower() == word.lower():
+            return word
+    return "Private Vehicle"
 
 
 def city_name(raw: str) -> str:
@@ -426,7 +429,7 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
         "police": _s(police.get("report_no")).replace(" ", "").upper(),
         "policeDate": date_dmy(rep_dt) or date_dmy(_s(police.get("accident_datetime"))) or "",
         "policeTimeBand": band,
-        "policeStation": station or (f"IPD {town.title()}" if town else ""),
+        "policeStation": station or (f"TRAFIK {town.upper()}" if town else ""),
         "stationGuessed": not station,
         "damType": "THIRD PARTY PROPERTY DAMAGE" if takaful_my else "Collision",
         "collType": coll_type(d),
@@ -444,6 +447,6 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
                 "cc": (re.search(r"\d{3,5}", _s(veh.get("cc")).replace(",", "")) or [""])[0],
                 "assembly": veh.get("assembly_type") or "Locally Assembled", "colour": colour, "odo": odo or "0", "labour": lab,
                 # read from the RC / photos (owner 2026-12-09); "" = not read, the script keeps its old default (Petrol / Private)
-                "fuel": _s(veh.get("fuel")), "status": _s(veh.get("status")), "vehClass": _s(veh.get("veh_class")), "roadTax": date_dmy(_s(veh.get("road_tax_expiry"))) or ""},
+                "fuel": _s(veh.get("fuel")), "vehClass": _s(veh.get("veh_class")), "roadTax": date_dmy(_s(veh.get("road_tax_expiry"))) or ""},
     }
     return out

@@ -1,7 +1,7 @@
 {
- "version": "b34b5abcbda5",
+ "version": "4937b240c9c4",
  "files": {
-  "01-read-documents.md": "5f0c193f6dbecc42163808d17344816c5f695b007f97763471232fbf882d08da",
+  "01-read-documents.md": "d23ad8e5ec65294ea8ac987ddecc059432ed9993095885144693f5f0586b19e7",
   "03-photo-naming.md": "cc9bbd172130b34c3cc771034a7d67e86134272b31c4efa1a91ef985dcab9caa",
   "06-upload-docs-and-photos.md": "06651b03ca90b3c11a6bddc7fc2799d12bbbbeaa16f6e6c73080c9b6391360fc",
   "07-select-parts-and-labour.md": "7d044ccdc4bbaf19f3db35936c32f7a1ce12a663ae3757536ed6e10d4aea4eb9",
@@ -9,8 +9,12 @@
   "10-car-models.md": "f53ee9c6367600bbd142624b91e90e3de8adda4d1794ddb09bb1d5ba939d4807",
   "11-car-logos.md": "67b05a71a018bed9c3371c94aa5ba8c03602541ab84bb955d9ec675b012556f5",
   "02-create-case.md": "e92048b1df84525d1bfb36556bcb08ee7f7bb0243595da6f2ce34448b0dbf7bd",
-  "04-adjuster-report.md": "58819d5a20113382f5d8496a78cf29bed0ff43bd237801df8323b3ea7e7083f8",
+  "04-adjuster-report.md": "82e361f30aaf31d243a8b42c49d2c77599fc6058fda932b22564c74fbd5816d2",
   "12-model-choices.rules.md": "7c27ad6c284673b2a52b0012ccb7587ae4804768bbfc6ca2fc685e1056cdff8f",
+  "step1-brief.md": "1bb5b9464d133a20e04bbd0ec422d15ab4c4e960c9c0ac8b345ad2f986ed95ab",
+  "step1-lessons.md": "c5ee626be1dffe4b1246b270cdab704c7e14e11fa94335833a54e325c1d78879",
+  "step1-formats.json": "70c8409d4adc35bc7d234a3f0b5751772c3c89e096911dd16a53861e9a6a0269",
+  "step1-example.json": "5edcf1703586a2f1de1c1c4c63be3a114f4dd8ad02e15385fac9d2e69df7a31c",
   "names.json": "d64c76f5958f6e1f1fc7a7e37f9d1af5f65705789878e8862561b7346ce17567",
   "photo-rules.json": "d59bf3426b81a738b4681d9ac02b3311bb4b3ab24525b1bae98237eb32a37049",
   "labour_rules.json": "a84f7e04d631ebab1d7022618993c21579559ac0c92405999c2ccc9905f9241b",

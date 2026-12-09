@@ -5,8 +5,8 @@ import { merimenInsurer } from "./insurers";
 
 test("state: Merimen's short name, never 'Darul ...'", () => {
   for (const [raw, want] of [["Terengganu Darul Iman", "Terengganu"], ["KEDAH DARUL AMAN", "Kedah"], ["Johor Darul Ta'zim", "Johor"], ["Negeri Sembilan Darul Khusus", "Negeri Sembilan"],
-    ["Perlis Indera Kayangan", "Perlis"], ["Pahang Darul Makmur", "Pahang"], ["Selangor", "Selangor"], ["Malacca", "Melaka"], ["Kuala Lumpur", "Wilayah Persekutuan Kuala Lumpur"],
-    ["Wilayah Persekutuan Kuala Lumpur", "Wilayah Persekutuan Kuala Lumpur"], ["Penang", "Pulau Pinang (Island)"], ["Pulau Pinang (Mainland)", "Pulau Pinang (Mainland)"], ["", ""]])
+    ["Perlis Indera Kayangan", "Perlis"], ["Pahang Darul Makmur", "Pahang"], ["Selangor", "Selangor"], ["Malacca", "Melaka"], ["Kuala Lumpur", "Kuala Lumpur"],
+    ["Wilayah Persekutuan Kuala Lumpur", "Kuala Lumpur"], ["Penang", "Pulau Pinang (Island)"], ["Pulau Pinang (Mainland)", "Pulau Pinang (Mainland)"], ["", ""]])
     assert.equal(stateName(raw), want, raw);
 });
 test("body Hatchback -> Hatch; other words stay", () => {
@@ -22,7 +22,7 @@ test("driving experience = full years of age on the accident date - 18", () => {
   assert.equal(drivingExperience("", "2026-01-10"), null);
 });
 test("insurer names as Merimen writes them; Tune and Lonpac are known with their COIDs", () => {
-  assert.deepEqual(merimenInsurer("Tune Insurance Malaysia Bhd"), { coid: "46", text: "TUNE INSURANCE MALAYSIA BERHAD" });
+  assert.deepEqual(merimenInsurer("Tune Insurance Malaysia Bhd"), { coid: "46", text: "Tune Insurance Malaysia Berhad" });
   assert.equal(merimenInsurer("Lonpac Insurance Berhad")?.coid, "34");
   assert.equal(merimenInsurer("Kurnia Insurans"), null);
 });
@@ -35,6 +35,6 @@ test("fixCaseData fixes states, body and insurer names on a copy", () => {
   assert.equal(r.data.client_vehicle.body_type, "Hatch");
   assert.equal(r.data.at_fault.driver.state, "Pahang");
   assert.equal(r.data.police.loss_state, "Kedah");
-  assert.equal(r.data.client_policy.insurer, "TUNE INSURANCE MALAYSIA BERHAD");
+  assert.equal(r.data.client_policy.insurer, "Tune Insurance Malaysia Berhad");
   assert.equal(d.client_vehicle.owner.state, "Terengganu Darul Iman"); // the input is not touched
 });

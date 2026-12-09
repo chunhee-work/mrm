@@ -22,8 +22,8 @@ export type CheckField = {
   locked: boolean; ask: string; doc: string;
 };
 export const CHECK_FIELDS: CheckField[] = [
-  { key: "impact", label: "impact", path: ["police", "impact"], cmp: "impact", locked: false, doc: "police result", ask: "Where our client's car was hit: front, rear or side (side = left or right). From the Keputusan / police reports. lossDescCat follows: front = Head on collision, rear = Head to Rear, side = Head to Side." },
-  { key: "coll_type", label: "claim type (collType)", path: ["coll_type"], cmp: "text", locked: true, doc: "police result", ask: "The collision type: \"Private Vehicle\" or \"Motor Cycle\" (what the at-fault vehicle is)." },
+  { key: "impact", label: "impact", path: ["police", "impact"], cmp: "impact", locked: false, doc: "police result", ask: "Where our client's car was hit, in the words front, rear, side, rear-left, rear-right, front-left, front-right, left-side or right-side, from the Keputusan / police reports. Say the side too when the reports give it. lossDescCat follows: front = Head on collision, rear = Head to Rear, side = Head to Side." },
+  { key: "coll_type", label: "claim type (collType)", path: ["coll_type"], cmp: "text", locked: true, doc: "police result", ask: "The collision type = what the at-fault vehicle is: \"Private Vehicle\", \"Motor Cycle\", \"Commercial Vehicle\", \"Lorry\" or \"Bus\"." },
   { key: "atfault_plate", label: "at-fault plate", path: ["at_fault", "plate"], cmp: "text", locked: true, doc: "police result", ask: "The plate the Keputusan says is at fault (disalahkan), letters and digits only." },
   { key: "atfault_policy", label: "at-fault policy number", path: ["at_fault", "policy", "policy_no"], cmp: "text", locked: true, doc: "I-SEARCH", ask: "The policy number on the I-SEARCH page of that plate whose period covers the accident date (cover note / certificate number for Allianz N/A and takaful)." },
   { key: "atfault_insurer", label: "at-fault insurer", path: ["at_fault", "policy", "insurer"], cmp: "insurer", locked: true, doc: "I-SEARCH", ask: "The insurer on that same I-SEARCH policy line, name as written." },
@@ -45,13 +45,19 @@ function setPath(d: Loose, p: string[], v: string): boolean {
   return true;
 }
 const SIDES: [RegExp, string][] = [[/front|head\s*on|depan/i, "front"], [/rear|head\s*to\s*rear|belakang/i, "rear"], [/side|corner|kiri|kanan|left|right/i, "side"]];
+/** front-left, rear-right, left-side ...: the direction and, when given, the side (rear-left and rear-right ARE a disagreement, lessons 2026-12-09). */
+function canonImpact(t: string): string {
+  const base = SIDES.find(([rx]) => rx.test(t))?.[1] ?? t.toLowerCase();
+  const lr = /left|kiri/i.test(t) ? "left" : /right|kanan/i.test(t) ? "right" : "";
+  return base === "side" ? (lr ? `${lr}-side` : "side") : lr ? `${base}-${lr}` : base;
+}
 /** One comparable form of a value: texts by their letters and digits, phones and postcodes by digits (+60 = 0), insurers by Merimen COID, impact by side. */
 export function norm(cmp: CheckField["cmp"], v: unknown): string {
   const t = typeof v === "string" ? v.trim() : "";
   if (!t) return "";
   if (cmp === "digits") { const x = t.replace(/\D/g, ""); return x.startsWith("60") && x.length > 9 ? "0" + x.slice(2) : x; }
   if (cmp === "insurer") return merimenInsurer(t)?.coid ?? t.toLowerCase().replace(/[^a-z0-9]/g, "");
-  if (cmp === "impact") return SIDES.find(([rx]) => rx.test(t))?.[1] ?? t.toLowerCase();
+  if (cmp === "impact") return canonImpact(t);
   return t.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
@@ -150,7 +156,7 @@ export async function secondCheck(first: Loose, pagePdf: Buffer, deps: CheckDeps
     const a = reader[f.key], b = second.get(f.key)!.value, t = third.get(f.key);
     const pick = t && !t.unsure ? norm(f.cmp, t.value) : null;
     if (pick !== null && pick === norm(f.cmp, b)) { // the third call sides with the second reader: the value changes
-      if (setPath(data, f.path, f.cmp === "impact" ? (SIDES.find(([rx]) => rx.test(b))?.[1] ?? b) : b)) notes.push(`Second check changed ${f.label}`);
+      if (setPath(data, f.path, f.cmp === "impact" ? canonImpact(b) : b)) notes.push(`Second check changed ${f.label}`);
     } else if (pick !== null && pick === norm(f.cmp, a)) { /* the first read stands: two of three agree, nothing to say */ }
     else unsure.add(f.key);
   }

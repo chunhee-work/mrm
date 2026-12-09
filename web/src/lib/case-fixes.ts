@@ -8,7 +8,9 @@ export function stateName(raw: string): string {
   if (!t) return "";
   if (/pinang|penang/i.test(t)) return /\(/.test(t) ? t.replace(/\s*\(\s*(island|mainland)\s*\)/i, (_m, w: string) => ` (${w[0].toUpperCase()}${w.slice(1).toLowerCase()})`) : "Pulau Pinang (Island)";
   if (/^(?:wilayah\s+persekutuan|w\.?\s?p\.?)\s+/i.test(t) || /^(?:kuala\s+lumpur|putrajaya|labuan)$/i.test(t)) {
-    const city = /putrajaya/i.test(t) ? "Putrajaya" : /labuan/i.test(t) ? "Labuan" : /kuala\s+lumpur|\bkl\b/i.test(t) ? "Kuala Lumpur" : "";
+    // formats.json: Merimen's state is "Kuala Lumpur" (the "Wilayah Persekutuan ..." spelling was only an older reading)
+    if (/kuala\s+lumpur|\bkl\b/i.test(t)) return "Kuala Lumpur";
+    const city = /putrajaya/i.test(t) ? "Putrajaya" : /labuan/i.test(t) ? "Labuan" : "";
     return city ? `Wilayah Persekutuan ${city}` : t;
   }
   const cut = t.replace(/\s+(?:dar(?:ul|ol|-ul)?\b.*|d\.[a-z]\.?|indera\s+kayangan)$/i, "").trim();

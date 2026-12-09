@@ -123,7 +123,8 @@ def _key(state: str) -> str:
     t = re.sub(r"\s*\(.*\)", "", state or "").strip().lower()
     t = re.sub(r"^wilayah\s+persekutuan\s+", "", t)
     t = re.sub(r"\s+(?:dar(?:ul|ol|-ul)?\b.*|d\.[a-z]\.?|indera\s+kayangan)$", "", t)
-    return t.strip()
+    t = t.strip()
+    return "melaka" if t == "malacca" else t
 
 
 def lookup(postcode: str) -> tuple[str, str] | None:
