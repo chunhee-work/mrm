@@ -572,20 +572,23 @@ test("purge: a shared file is kept even when the other case stored its name esca
   assert.equal(r.skipped, 1);
 });
 
-// ---- open cases keep their files: after 20 days they are written again, every 10 days while open (lib/keep-open-case-files) ----
-test("keep: an open case older than 20 days gets its files written again, once per 10 days; closed, deleted and young cases are left alone", async () => {
-  const mkOpen = async (ageDays: number, o: { status?: string; deleted?: boolean } = {}) => {
+// ---- open cases keep their files while they move: after 20 days they are written again, every 10 days; a stuck case is not (lib/keep-open-case-files) ----
+test("keep: a moving open case older than 20 days gets its files written again, once per 10 days; stuck, closed, deleted and young cases are left alone", async () => {
+  const mkOpen = async (ageDays: number, o: { status?: string; deleted?: boolean; eventDaysAgo?: number } = {}) => {
     const id = randomUUID();
     await db.insert(schema.cases).values({ id, orgId: org, plate: "KEEP123", status: o.status ?? "failed", createdAt: new Date(Date.now() - ageDays * 86_400_000), deletedAt: o.deleted ? new Date() : null });
     await db.insert(schema.casePhotos).values({ caseId: id, position: 0, origN: 1, srcName: "1.jpg", blobPath: `${org}/${id}/photos/1.jpg`, thumbPath: `${org}/${id}/photos/t1.jpg` });
+    if (o.eventDaysAgo != null) await db.insert(schema.caseEvents).values({ caseId: id, step: "x", message: "m", at: new Date(Date.now() - o.eventDaysAgo * 86_400_000) });
     return id;
   };
-  const old = await mkOpen(25), young = await mkOpen(10), closed = await mkOpen(25, { status: "done" }), gone = await mkOpen(25, { deleted: true });
+  const old = await mkOpen(25, { eventDaysAgo: 1 }), young = await mkOpen(10, { eventDaysAgo: 1 }), stuck = await mkOpen(25, { eventDaysAgo: 12 });
+  const closed = await mkOpen(25, { status: "done", eventDaysAgo: 1 }), gone = await mkOpen(25, { deleted: true, eventDaysAgo: 1 });
   const written: string[] = [];
   const r = await keepOpenCaseFiles(async (p) => { written.push(p); return true; });
   assert.deepEqual({ cases: r.cases, files: r.files, failed: r.failed }, { cases: 1, files: 2, failed: 0 });
-  assert.ok(written.every((p) => p.includes(old)) && ![young, closed, gone].some((id) => written.some((p) => p.includes(id))));
+  assert.ok(written.every((p) => p.includes(old)) && ![young, stuck, closed, gone].some((id) => written.some((p) => p.includes(id))));
   assert.equal((await keepOpenCaseFiles(async () => { throw new Error("already done today"); })).cases, 0); // a second run the same day does nothing
+  await db.insert(schema.caseEvents).values({ caseId: stuck, step: "x", message: "back", at: new Date(Date.now() + 10.5 * 86_400_000) }); // the stuck case moves again
   const later = await keepOpenCaseFiles(async () => true, { now: new Date(Date.now() + 11 * 86_400_000) });
-  assert.equal(later.cases, 2); // 11 days later: the old case again, and the young one has passed 20 days too
+  assert.equal(later.cases, 1); // 11 days later: only the case that moved (the old one is idle by now)
 });
