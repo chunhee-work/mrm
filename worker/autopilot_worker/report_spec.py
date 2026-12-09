@@ -303,6 +303,27 @@ def address_set(report: dict, policy: dict) -> tuple[dict, list[str]]:
     return out, notes
 
 
+def _acc_place(place: str, state: str) -> str:
+    """The accident place as the Mac data holds it: in capitals, ending ", <STATE>" (step1_example.json), when the text has no state yet."""
+    t = re.sub(r"\s+", " ", place).strip().rstrip(",").upper()
+    st = state_name(state).upper()
+    if t and st and not re.search(r"(^|,\s*)" + re.escape(st) + r"$", t):
+        t += f", {st}"
+    return t
+
+
+def _full_addr(addr: str, postcode: str, city: str, state: str) -> str:
+    """The address as printed, ending ", <postcode> <TOWN>, <STATE>" (step1_example.json): when the text lacks its postcode, the town and
+    state the code knows are appended (a town or state already at its end is not said twice)."""
+    a = re.sub(r"\s+", " ", addr).strip().rstrip(",")
+    if not a or a == "-" or not postcode or postcode in a:
+        return addr or "-"
+    for tail in (state, city):
+        if tail:
+            a = re.sub(r",?\s*" + re.escape(tail) + r"\s*$", "", a, flags=re.I)
+    return f"{a}, {postcode} {city.upper()}, {state}".replace(" ,", ",").strip(", ") if city or state else f"{a}, {postcode}"
+
+
 def _person(p: dict | None, today: date) -> dict:
     p = p or {}
     nric = _s(p.get("nric"))
@@ -327,7 +348,7 @@ def _person(p: dict | None, today: date) -> dict:
         postcode = postcode_for(city, state)
         pc_guessed = postcode and f"postcode {postcode} (main postcode of {city})"
     return {"name": _s(p.get("name")).upper(), "nric": nric, "idType": "Passport" if passport else "NRIC", "dob": dob, "gender": gender,
-            "addr": addr or "-", "state": state, "city": city,
+            "addr": _full_addr(addr, postcode, city, state), "state": state, "city": city,
             "postcode": postcode, "phone": phone(_s(p.get("phone"))), "cityGuessed": guessed, "pcGuessed": pc_guessed}
 
 
@@ -439,7 +460,7 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
         "collType": coll_type(d),
         "lossDescCat": "Motor Collision" if takaful_my else LOSS[impact], "impact": impact,
         "lossSelect": "Collision" if takaful_my else "",
-        "accPlace": _s(police.get("place")), "lossState": loss_state, "lossCity": loss_city,
+        "accPlace": _acc_place(_s(police.get("place")), loss_state), "lossState": loss_state, "lossCity": loss_city,
         "lossPostcode": loss_pc, "cityGuessed": guessed + [g for g in (lab_guessed, impact_guess, colour_guess) if g],
         "isCompanyInsured": is_company(insured["name"]),
         "insured": insured,

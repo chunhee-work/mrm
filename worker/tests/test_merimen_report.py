@@ -33,7 +33,7 @@ def test_report_json_follows_playbook_04():
     assert D["lossDescCat"] == "Head to Rear" and D["lossState"] == "Pahang"
     i, c = D["insDriver"], D["claimant"]
     assert (i["dob"], i["gender"], i["exp"], i["phone"], i["state"]) == ("01/01/1990", "Male", "18", "0139998888", "Terengganu")
-    assert D["insured"]["name"] == "MUHAMMAD RAKHIMIE" and D["insured"]["addr"] == "Lot 2 Kg Dua"  # insured address = at-fault party's
+    assert D["insured"]["name"] == "MUHAMMAD RAKHIMIE" and D["insured"]["addr"] == "Lot 2 Kg Dua, 24000 KEMAMAN, Terengganu"  # insured address = at-fault party's
     assert (c["dob"], c["gender"], c["state"]) == ("24/01/1977", "Female", "Pahang")
     assert D["clmDriver"]["name"] == c["name"]  # no separate driver: the claimant drove
     v = D["veh"]
@@ -47,7 +47,7 @@ def test_dcd4004_owner_fixes_2026_11_29():
                               "state": "Selangor", "city": "Cyberjaya", "postcode": "63000", "phone": "", "dob": "", "gender": ""}
     D = build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)
     for who in ("insured", "insDriver"):  # never the policy's Cyberjaya address
-        assert (D[who]["addr"], D[who]["city"], D[who]["postcode"]) == ("Lot 2 Kg Dua", "Kemaman", "24000")
+        assert (D[who]["addr"], D[who]["city"], D[who]["postcode"]) == ("Lot 2 Kg Dua, 24000 KEMAMAN, Terengganu", "Kemaman", "24000")
         assert D[who]["state"] == "Terengganu"
     assert D["inspectAt"] == "Bengkel Kereta Sinar Gemilang, Kemaman"
     assert not any("odometer" in g or "Inspected" in g for g in D["cityGuessed"])
@@ -380,3 +380,14 @@ def test_front_corner_police_impact_is_head_to_side():
     assert _said_impact({"police": {"impact": "front-right"}}) == "side"
     assert _said_impact({"police": {"impact": "front"}}) == "front"
     assert _said_impact({"police": {"impact": "rear-left"}}) == "rear"
+
+
+def test_address_and_place_are_in_the_mac_shape():
+    from autopilot_worker.report_spec import _acc_place, _full_addr
+    assert _full_addr("NO 5 JALAN SATU, TAMAN DUA", "21300", "Kuala Terengganu", "Terengganu") == "NO 5 JALAN SATU, TAMAN DUA, 21300 KUALA TERENGGANU, Terengganu"
+    assert _full_addr("NO 5 JALAN SATU, 21300 KUALA TERENGGANU, TERENGGANU", "21300", "Kuala Terengganu", "Terengganu").endswith("21300 KUALA TERENGGANU, TERENGGANU")
+    assert _full_addr("NO 5 JALAN SATU, KUALA TERENGGANU, TERENGGANU", "21300", "Kuala Terengganu", "Terengganu") == "NO 5 JALAN SATU, 21300 KUALA TERENGGANU, Terengganu"
+    assert _full_addr("-", "", "", "") == "-"
+    assert _acc_place("jalan kuala berang, ulu terengganu", "Terengganu") == "JALAN KUALA BERANG, ULU TERENGGANU, TERENGGANU"
+    assert _acc_place("KM 5 JALAN X, TERENGGANU", "Terengganu") == "KM 5 JALAN X, TERENGGANU"
+    assert _acc_place("", "Terengganu") == ""

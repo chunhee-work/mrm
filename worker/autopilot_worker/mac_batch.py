@@ -92,6 +92,8 @@ def report_part(case_data: dict, *, workshop: dict, photo_names: list[str], extr
     veh = r.get("veh") or {}
     if "labour" in veh:  # reportpar.mjs reads the labour type as veh.body (ddlbLABTYPE)
         veh["body"] = veh.pop("labour")
+    if r.get("lossDescCat") in ("Head to Rear", "Head to Side", "Head on collision"):  # the full Merimen text, as the Mac data holds it (formats.json); reportpar matches it as a regex
+        r["lossDescCat"] = "Collision- " + r["lossDescCat"]
     r["afplate"] = at_fault_plate
     r["tpKind"] = {"Motor Cycle": "m/cycle", "Lorry": "lorry", "Commercial Vehicle": "lorry", "Bus": "bus"}.get(r.get("collType"), "m/car")  # narrpar: "a third party m/cycle reg. no. …"
     return r

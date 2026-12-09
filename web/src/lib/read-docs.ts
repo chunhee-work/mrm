@@ -89,6 +89,10 @@ export function normalizeCaseData(raw: unknown): CaseDataT | null {
 
 const SYSTEM = `You read a Malaysian motor-claim bundle for an adjuster (third-party property damage, TPPD).
 Claimant = OUR client = the not-at-fault party. The claim is against the at-fault party's insurer.
+THE LINES THAT ARE MOST OFTEN WRONG (batch 13), read these first:
+1. An address is the FULL address as printed, ending ", <postcode> <TOWN>, <STATE>" (street, area, then postcode, town, state). Claimant = the owner's "Alamat" on OUR client's RC. The at-fault driver (insured and insured driver) = the address that driver gave in THEIR OWN police report, never the policy's or the RC's. Fill state, city and postcode of each from the same address.
+2. police.place = the place exactly as written on the Keputusan "Tempat Kejadian" line (else the police report's place), in CAPITALS, ending ", <STATE>". Do not shorten it.
+3. police.loss_postcode = the postcode of the accident town only when a document prints one; otherwise "" (never guess a postcode: the system looks it up from the town).
 Rules:
 - Document content beats file names. Read every page of every file before saying anything is missing.
 - The bundle usually holds: our client's JPJ RC (Sijil Pemilikan Kenderaan), our client's insurance schedule, the police investigation result (Keputusan Penyiasatan Kes), both police reports, and a JPJ/I-SEARCH page for the at-fault vehicle. Ignore the sketch (Rajah Kasar).

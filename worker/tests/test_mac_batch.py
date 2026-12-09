@@ -133,3 +133,8 @@ def test_the_workshop_match_is_the_exact_escaped_name():
     assert kw == "bengkel a.b"
     assert rx.search("BENGKEL A.B") and rx.search(" Bengkel A.B (HQ) ")
     assert not rx.search("Bengkel A.B Jaya") and not rx.search("Bengkel AxB") and not rx.search("Ah Bengkel A.B")
+
+
+def test_loss_desc_is_the_full_merimen_text():
+    d = data_json(_case(), profile=PROFILE, workshop=WORKSHOP, photo_names=NAMES)
+    assert d["report"]["lossDescCat"] in ("Collision- Head to Rear", "Collision- Head to Side", "Collision- Head on collision")
