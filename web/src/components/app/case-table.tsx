@@ -34,6 +34,7 @@ export type CaseRow = {
   wsSlot?: number; // the workshop (1..3) the case goes to
   wsName?: string | null; // the workshop name the worker fixed once the case was made in Merimen
   workshop?: string | null; // the workshop to show in the table: the fixed name, else the account's workshop in that slot (owner 2026-11-30)
+  filesLeftDays?: number; // open case within 7 days of its files being deleted (30 days after upload): the line warns; 0 = today or past
   chromeWait?: "full" | "broken" | "car"; // plan #254: its Merimen step waits (worker busy with other accounts / cannot open the Chrome now / an earlier case of the same car in another account)
 };
 
@@ -128,7 +129,7 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
         </div>
       </div>
 
-      {view === "closed" && <p className="mt-3 flex items-start gap-2 text-[13.5px] leading-snug text-mute" data-testid="closed-note"><BinClock className="mt-px shrink-0" />{t("closed.note")}</p>}
+      {view === "closed" && mine.length > 0 && <p className="mt-3 flex items-start gap-2 text-[13.5px] leading-snug text-mute" data-testid="closed-note"><BinClock className="mt-px shrink-0" />{t("closed.note")}</p>}
       {shown.length === 0 ? (
         <div className="mt-5 flex min-h-[280px] flex-col items-center justify-center px-6 py-10 text-center">
           <NoMatchArt />
