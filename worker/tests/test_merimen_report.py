@@ -449,3 +449,25 @@ def test_follow_up_address_tail_area_part_phones_and_jpj_note():
     # transmission words on the RC
     from autopilot_worker.create_spec import transmission_of
     assert [transmission_of(x) for x in ("VIVA 1.0 (AUTO)", "ALTIS 1.8 4AT", "CITY 1.5 E-CVT", "AXIA 1.0 5MT", "MYVI")] == ["Auto", "Auto", "Auto", "Manual", ""]
+
+
+def test_a_shorter_reader_city_becomes_the_postcodes_town_and_a_different_town_is_kept():
+    from autopilot_worker.my_postcode import fix_city
+    assert fix_city("Terengganu", "21300", "Terengganu") == ("Kuala Terengganu", "short form")
+    assert fix_city("", "21300", "") == ("Kuala Terengganu", "empty")
+    assert fix_city("Kuala Terengganu", "21300", "Terengganu") == ("Kuala Terengganu", "")
+    assert fix_city("Marang", "21300", "Terengganu") == ("Marang", "")  # a different town: kept
+    assert fix_city("Terengganu", "", "") == ("Terengganu", "")  # no postcode: unchanged
+    assert fix_city("Terengganu", "21300", "Pahang") == ("Terengganu", "")  # another state: not used
+    d = report_case()
+    d["client_vehicle"]["owner"].update(city="Terengganu", postcode="21300", state="Terengganu", address="NO 5 JALAN SATU, TAMAN DUA, 21300")
+    D = build_report(d, case_id="1234", ext_id="5678", workshop=WS, photo_names=NAMES, today=TODAY)
+    assert D["claimant"]["city"] == "Kuala Terengganu" and D["claimant"]["addr"].endswith("21300 KUALA TERENGGANU, Terengganu")
+    assert any("claimant city Kuala Terengganu (from the postcode, the read said Terengganu)" in g for g in D["cityGuessed"])
+    d = report_case()
+    d["police"].update(loss_city="Terengganu", loss_state="Terengganu Darul Iman", loss_postcode="21300", place="JALAN X")
+    D = build_report(d, case_id="1234", ext_id="5678", workshop=WS, photo_names=NAMES, today=TODAY)
+    assert D["lossCity"] == "Kuala Terengganu"
+    d["police"].update(loss_postcode="")  # no printed postcode, no party in the same area: the office / main postcode never rewrites the town
+    D = build_report(d, case_id="1234", ext_id="5678", workshop=WS, photo_names=NAMES, today=TODAY)
+    assert D["lossCity"] == "Terengganu"

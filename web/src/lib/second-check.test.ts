@@ -173,3 +173,19 @@ test("follow-up: the accident area is supplied; an empty phone or JPJ code is fi
   assert.equal(d.at_fault.driver.phone, "0139998888"); // present in the first read: only a note
   assert.ok(r.notes.some((n) => /claimant phone was empty in the first read/.test(n)));
 });
+
+test("follow-up 3: an at-fault owner NRIC that is the driver's number is replaced by the check read; a good one is kept; an unsure JPJ code still fills an empty one", async () => {
+  const mk = (ownerNric: string) => { const f = base() as never as { at_fault: Record<string, unknown>; client_vehicle: { jpj_log_book_no?: string } };
+    f.at_fault.owner = { name: "SYARIKAT AB SDN BHD", nric: ownerNric }; (f.at_fault.driver as Record<string, unknown>).name = "ALI BIN ABU"; (f.at_fault.driver as Record<string, unknown>).nric = "900101-11-1111";
+    f.client_vehicle.jpj_log_book_no = ""; return f; };
+  const ans = [...same(base()).filter((v) => v.key !== "jpj_log_book"), { key: "atfault_owner_nric", value: "201001012345" }, { key: "jpj_log_book", value: "C333", unsure: true }];
+  const a = await run(mk("900101111111") as never, [ans]);
+  const d = a.r.data as { at_fault: { owner: { nric: string } }; client_vehicle: { jpj_log_book_no: string } };
+  assert.equal(d.at_fault.owner.nric, "201001012345");
+  assert.ok(a.r.notes.some((n) => /owner NRIC.*used/.test(n)));
+  assert.equal(d.client_vehicle.jpj_log_book_no, "C333");
+  assert.ok(a.r.notes.some((n) => /JPJ log book no\. was empty.*unsure/.test(n)));
+  assert.deepEqual(a.r.missing, []);
+  const b = await run(mk("200505055555") as never, [ans]);
+  assert.equal((b.r.data as { at_fault: { owner: { nric: string } } }).at_fault.owner.nric, "200505055555");
+});

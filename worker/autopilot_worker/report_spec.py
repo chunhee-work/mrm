@@ -11,7 +11,7 @@ import re
 from datetime import date
 
 from .create_spec import SpecError, date_dmy, hour_of, insurer_of, is_company, _s
-from .my_postcode import guess_city, postcode_for
+from .my_postcode import fix_city, guess_city, postcode_for
 
 DEFAULT_PHONE = "0123456789"  # user rule 2026-08-17: never NOPHONE, a valid MY mobile placeholder
 
@@ -400,6 +400,10 @@ def _person(p: dict | None, today: date) -> dict:
         # the city alone, else the postcode: a street named after another town ("Jalan Kuala Lumpur") never gives the state
         state = state_name(guess_city(postcode="", state="", address=city)[1] or (guess_city(postcode=postcode, state="", address=postcode)[1] if postcode else ""))
         guessed = "town" if state else ""
+    if city and postcode:  # the reader's city is a shorter form of the postcode's town ("TERENGGANU" for "KUALA TERENGGANU"): the town, so the address and the city field agree
+        fixed, how = fix_city(city, postcode, state)
+        if how == "short form":
+            guessed, city = f"postcode, the read said {city}", fixed
     pc_guessed = ""
     if not postcode and city:  # Merimen requires the postcode too: the town's main one, said on the case
         postcode = postcode_for(city, state)
@@ -454,6 +458,12 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
                                                    _s(police.get("office_postcode")), loss_city, loss_state)
         if loss_pc:
             guessed.append(f"accident postcode {loss_pc} (from {loss_pc_from})")
+    if loss_pc and loss_city and (loss_pc_from.startswith("printed") or loss_pc_from.startswith("a party's address")):
+        # the accident town is checked only against a postcode that belongs to the place (not the office's or the town's own main postcode)
+        fixed, how = fix_city(loss_city, loss_pc, loss_state)
+        if how == "short form":
+            guessed.append(f"accident city {fixed} (from the postcode; the read said {loss_city})")
+            loss_city = fixed
     guessed += [f"{who} {p['pcGuessed']}" for who, p in parties if p.get("pcGuessed")]
     miss = [k for k, v in (
         ("police report no", _s(police.get("report_no")).replace(" ", "")),

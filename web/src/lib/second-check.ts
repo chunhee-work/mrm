@@ -34,6 +34,7 @@ export const CHECK_FIELDS: CheckField[] = [
   { key: "loss_postcode", label: "loss postcode", path: ["police", "loss_postcode"], cmp: "digits", locked: false, doc: "police report", ask: "The 5-digit postcode of where the accident happened (from the place text), \"\" if none." },
   { key: "claimant_phone", label: "claimant phone", path: ["client_vehicle", "owner", "phone"], cmp: "digits", locked: false, doc: "police report", ask: "Our client's (the claimant's) phone in their own police report (Butir Pengadu); the policy schedule's phone ONLY when no statement prints one." },
   { key: "client_driver_phone", label: "our client's driver phone", path: ["client_driver", "phone"], cmp: "digits", locked: false, doc: "police report", ask: "The phone of the driver of OUR client's car in their own police report (Butir Pengadu); the policy schedule's phone ONLY when no statement prints one." },
+  { key: "atfault_owner_nric", label: "at-fault owner NRIC / company no.", path: ["at_fault", "owner", "nric"], cmp: "digits", locked: false, doc: "I-SEARCH / JPJ page", ask: "The NRIC or company number of the OWNER on the I-SEARCH / JPJ page of the at-fault vehicle, exactly as that page prints it; NEVER the driver's number from a police statement (the owner and the driver may be different people)." },
   { key: "atfault_phone", label: "at-fault driver phone", path: ["at_fault", "driver", "phone"], cmp: "digits", locked: false, doc: "at-fault police report", ask: "The at-fault driver's phone in their own police report." },
 ];
 
@@ -171,6 +172,8 @@ export async function secondCheck(first: Loose, pagePdf: Buffer, deps: CheckDeps
   let second: Map<string, { key: string; value: string; unsure: boolean }>;
   try { second = await call(`Fields to read from the pages (the first reader's value is in brackets, check it, do not copy it):\n${ask(live, reader)}${SUPPLY}`); }
   catch (e) { return { data, notes: [`Second check skipped: ${(e as Error)?.message === "no time left" ? "no time left" : "the check call failed"}`], missing, costUsd, usage: tot }; }
+  // The raw answer, values MASKED (first character and length only), so a test run shows what the second reader said per key (batch 13: the JPJ code stayed empty).
+  console.info("second-check answer", JSON.stringify([...second.values()].map((v) => ({ k: v.key, len: String(v.value ?? "").length, head: String(v.value ?? "").slice(0, 1), unsure: !!v.unsure }))));
   // Hotfix 2026-12-09: these three are NOT in the reader's output schema (it went over the API's grammar limit); the second reader supplies them
   // (they are new facts, not a change of anything the first read said), and codeTest / the worker use them when present.
   for (const [k, path] of [["plates_named", ["police", "plates_named"]], ["policy_plate", ["at_fault", "policy_plate"]], ["office_postcode", ["police", "office_postcode"]], ["accident_area", ["police", "area"]]] as const) {
@@ -185,11 +188,32 @@ export async function secondCheck(first: Loose, pagePdf: Buffer, deps: CheckDeps
   for (const f of CHECK_FIELDS.filter((x) => FILL_WHEN_EMPTY.has(x.key))) {
     const v = second.get(f.key);
     const parent = getPath(data, f.path.slice(0, -1));
-    if (!v || v.unsure || !String(v.value ?? "").trim() || !parent || typeof parent !== "object") continue;
+    // an UNSURE answer still fills an EMPTY value (batch 13: the reader marked the RC's top-right code unsure and the field stayed empty; empty is never better), but it says so
+    if (!v || (v.unsure && f.key !== "jpj_log_book") || !String(v.value ?? "").trim() || !parent || typeof parent !== "object") continue;
     if (String((parent as Loose)[f.path[f.path.length - 1]] ?? "").trim()) continue;
     (parent as Loose)[f.path[f.path.length - 1]] = f.cmp === "digits" ? v.value.replace(/[^\d+]/g, "") : v.value.trim();
     reader[f.key] = String(getPath(data, f.path) ?? "");
-    notes.push(`${f.label} was empty in the first read; filled from the check read (${f.doc})`);
+    notes.push(`${f.label} was empty in the first read; filled from the check read (${f.doc})${v.unsure ? ", the check read was unsure of it: please look" : ""}`);
+  }
+  // At-fault OWNER NRIC (batch 13, WVF4608: it came from another person). Note-only field. The page text is not available to code (no PDF text library), so the code
+  // test is: the owner's number must not be the at-fault DRIVER's number unless it is the same person. When the first read fails it and the check read passes
+  // it (a different, non-empty number), the check read is used, with a note. Never a reason to wait.
+  {
+    const f = CHECK_FIELDS.find((x) => x.key === "atfault_owner_nric")!;
+    const v = second.get(f.key);
+    const digits = (x: unknown) => String(x ?? "").replace(/\D/g, ""), name = (x: unknown) => String(x ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const owner = getPath(data, ["at_fault", "owner"]) as Loose | null | undefined, drv = getPath(data, ["at_fault", "driver"]) as Loose | null | undefined;
+    if (owner && typeof owner === "object" && v && !v.unsure && digits(v.value)) {
+      const sameWho = !drv || !name(drv.name) || name(drv.name) === name(owner.name);
+      const drvNo = drv ? digits(drv.nric) : "";
+      const firstFails = !digits(owner.nric) || (!sameWho && !!drvNo && digits(owner.nric) === drvNo);
+      const checkPasses = sameWho || !drvNo || digits(v.value) !== drvNo;
+      if (firstFails && checkPasses && digits(v.value) !== digits(owner.nric)) {
+        notes.push(`${f.label}: first read ${JSON.stringify(String(owner.nric ?? ""))} is the driver's number or empty; the check read of the ${f.doc} says ${JSON.stringify(v.value)}, used`);
+        owner.nric = v.value.trim();
+      }
+    }
+    reader[f.key] = String(getPath(data, f.path) ?? "");
   }
   // a field the second reader is unsure of but reads the same as the first reader is not a disagreement
   // An empty answer from the second reader means "the pages do not show it" (often a page missing from the map): that is no evidence
