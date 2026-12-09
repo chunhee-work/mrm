@@ -26,6 +26,22 @@ function client(): Anthropic {
 }
 
 /**
+ * Does the API COMPILE this output schema? (A schema over the API's grammar limit is refused at once, 400 "compiled grammar is too large", before any
+ * document is read.) One tiny real call with no document and no personal data, 16 output tokens at most; not logged. Used by scripts/check-reader-schema.ts.
+ * Returns null when it compiles, else the API's error text.
+ */
+export async function schemaCompileError(format: ReturnType<typeof zodOutputFormat>): Promise<string | null> {
+  try {
+    await client().messages.create({ model: MODEL, max_tokens: 16, output_config: { format }, messages: [{ role: "user", content: "Reply with an empty answer." }] } as never, { maxRetries: 0, timeout: 60_000 });
+    return null;
+  } catch (e) {
+    const m = e instanceof Error ? e.message : String(e);
+    if (/grammar|schema/i.test(m)) return m;
+    throw e; // a network or key problem is not a schema answer
+  }
+}
+
+/**
  * Free check (no answer is written, nothing is billed): does the API take this document? null = yes, else the API's 400 error.
  * Short timeout and no retries: it only narrows down which PDF a refusal was about, inside the read's time limit.
  */

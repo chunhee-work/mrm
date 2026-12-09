@@ -80,7 +80,14 @@ export function codeTest(key: string, d: Loose): "pass" | "fail" | "unknown" | "
   return "unknown";
 }
 
-const Answer = z.object({ values: z.array(z.object({ key: z.string(), value: z.string().describe("What the pages say; \"\" if they do not show it"), unsure: z.boolean().describe("true when the pages are unclear or contradict each other") })) });
+/** Asked of the second reader together with the fields: three facts the reader's own schema cannot hold (it would be over the grammar limit). */
+const SUPPLY = `
+Also give these three (no first value to check; "" when the pages do not show it):
+- plates_named: EVERY vehicle plate named in the Keputusan or in either police report, letters and digits only, in ONE string separated by commas.
+- policy_plate: the plate printed on the at-fault I-SEARCH / JPJ insurance page, letters and digits only.
+- office_postcode: the 5-digit postcode in the address of the investigating police office (the Keputusan letter header, e.g. 21600 MARANG).`;
+
+export const Answer = z.object({ values: z.array(z.object({ key: z.string(), value: z.string().describe("What the pages say; \"\" if they do not show it"), unsure: z.boolean().describe("true when the pages are unclear or contradict each other") })) });
 
 const SYSTEM = `You are the second reader of a Malaysian motor-claim case (third-party property damage). Claimant = OUR client = the not-at-fault party.
 You get only the pages that matter: the police result (Keputusan Penyiasatan), both police reports, our client's RC and policy, the at-fault I-SEARCH page and some overview photos.
@@ -159,8 +166,17 @@ export async function secondCheck(first: Loose, pagePdf: Buffer, deps: CheckDeps
     return true;
   });
   let second: Map<string, { key: string; value: string; unsure: boolean }>;
-  try { second = await call(`Fields to read from the pages (the first reader's value is in brackets, check it, do not copy it):\n${ask(live, reader)}`); }
+  try { second = await call(`Fields to read from the pages (the first reader's value is in brackets, check it, do not copy it):\n${ask(live, reader)}${SUPPLY}`); }
   catch (e) { return { data, notes: [`Second check skipped: ${(e as Error)?.message === "no time left" ? "no time left" : "the check call failed"}`], missing, costUsd, usage: tot }; }
+  // Hotfix 2026-12-09: these three are NOT in the reader's output schema (it went over the API's grammar limit); the second reader supplies them
+  // (they are new facts, not a change of anything the first read said), and codeTest / the worker use them when present.
+  for (const [k, path] of [["plates_named", ["police", "plates_named"]], ["policy_plate", ["at_fault", "policy_plate"]], ["office_postcode", ["police", "office_postcode"]]] as const) {
+    const v = second.get(k)?.value;
+    if (typeof v !== "string" || !v.trim()) continue; // an empty answer supplies nothing
+    const parent = getPath(data, path.slice(0, -1) as string[]);
+    if (!parent || typeof parent !== "object") continue;
+    (parent as Loose)[path[path.length - 1]] = k === "plates_named" ? v.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean) : v.trim();
+  }
   // a field the second reader is unsure of but reads the same as the first reader is not a disagreement
   // An empty answer from the second reader means "the pages do not show it" (often a page missing from the map): that is no evidence
   // against the first reader's value, so it is never a dispute and can never blank a field.
