@@ -220,9 +220,9 @@ def make_and_model(rc_model: str) -> tuple[str, str]:
 def transmission_of(rc_model: str) -> str:
     """Playbook 12 rule 2 words on the RC: AUTO / AUTOMATIK / A/T / AT / CVT / (A) -> "Auto"; MANUAL / M/T / MT / (M) -> "Manual"."""
     t = (rc_model or "").upper()
-    if re.search(r"MANUAL|M/T|\bMT\b|\(M\)", t):
+    if re.search(r"MANUAL|M/T|\bMT\b|\d\s*MT\b|\(M\)", t):
         return "Manual"
-    if re.search(r"\bAUTO(?:MATIK|MATIC)?\b|A/T|\bAT\b|\bCVT\b|\(A\)", t):
+    if re.search(r"\bAUTO(?:MATIK|MATIC)?\b|A/T|\bAT\b|\d\s*AT\b|\bE?-?CVT\b|\bDCT\b|\bDSG\b|TIPTRONIC|STEPTRONIC|\(A\)", t):
         return "Auto"
     return ""
 
@@ -337,7 +337,7 @@ def build_spec(case_data: dict | None, plate: str, profile: dict | None, worksho
         client={"name": cn, "nric": cid, "phone": re.sub(r"[^0-9]", "", _s(owner.get("phone"))), "is_company": is_company(cn, cid),
                 "policy": own_ins[1] if own_ins else "", "ins_coid": own_ins[0] if own_ins else ""},
         veh={"make": make, "rc_model": rc_model, "cc": (re.search(r"\d{3,5}", _s(veh.get("cc")).replace(",", "")) or [""])[0], "body": _s(veh.get("body_type")), "chassis": _s(veh.get("chassis_no")).upper(),
-             "transmission": transmission_of(rc_model), "reg_date": reg_date or "", "year": (re.search(r"(?:19|20)\d{2}", _s(veh.get("year_body"))) or [(reg_date or "")[-4:]])[0]},
+             "transmission": transmission_of(model_text) or transmission_of(rc_model), "reg_date": reg_date or "", "year": (re.search(r"(?:19|20)\d{2}", _s(veh.get("year_body"))) or [(reg_date or "")[-4:]])[0]},
         atfault={"plate": _s(af.get("plate") or police.get("blamed_plate")).upper().replace(" ", ""), "policy": _s(pol.get("policy_no")),
                  "from": date_dmy(_s(pol.get("effective"))) or "", "to": date_dmy(_s(pol.get("expiry"))) or "",
                  "is_cover_note": bool(_s(pol.get("cover_note_no"))) and _s(pol.get("cover_note_no")) == _s(pol.get("policy_no")) or bool(re.match(r"AEK[TN]", _s(pol.get("policy_no")), re.I)),

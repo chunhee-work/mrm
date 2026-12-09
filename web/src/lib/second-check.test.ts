@@ -160,3 +160,16 @@ test("hotfix: an empty supplement answer adds nothing and never blanks a field",
   assert.equal((r.data as { police: Record<string, unknown> }).police.office_postcode, "20000");
   assert.equal((r.data as { police: Record<string, unknown> }).police.plates_named, undefined);
 });
+
+test("follow-up: the accident area is supplied; an empty phone or JPJ code is filled, a present one never changed", async () => {
+  const f = base() as never as { client_vehicle: { jpj_log_book_no?: string; owner: { phone: string } }; police: Record<string, unknown>; at_fault: { driver: { phone: string } } };
+  f.client_vehicle.owner.phone = ""; f.client_vehicle.jpj_log_book_no = ""; // at-fault phone stays as read (0139998888)
+  const ans = same(base()).map((v) => v.key === "claimant_phone" ? { key: "claimant_phone", value: "012-345 6789" } : v.key === "atfault_phone" ? { key: "atfault_phone", value: "0111111111" } : v)
+    .concat([{ key: "accident_area", value: "KG BATU 14" }, { key: "jpj_log_book", value: "B222" }]).filter((v, i, a) => v.key !== "jpj_log_book" || a.findIndex((x) => x.key === "jpj_log_book") === i || v.value === "B222");
+  const { r } = await run(f as never, [ans.filter((v) => !(v.key === "jpj_log_book" && v.value === "A111"))]);
+  const d = r.data as { client_vehicle: { jpj_log_book_no: string; owner: { phone: string } }; police: { area: string }; at_fault: { driver: { phone: string } } };
+  assert.equal(d.police.area, "KG BATU 14");
+  assert.equal(d.client_vehicle.owner.phone, "0123456789"); assert.equal(d.client_vehicle.jpj_log_book_no, "B222");
+  assert.equal(d.at_fault.driver.phone, "0139998888"); // present in the first read: only a note
+  assert.ok(r.notes.some((n) => /claimant phone was empty in the first read/.test(n)));
+});

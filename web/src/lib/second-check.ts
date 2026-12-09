@@ -32,10 +32,12 @@ export const CHECK_FIELDS: CheckField[] = [
   { key: "insured_address", label: "insured address", path: ["at_fault", "driver", "address"], cmp: "text", locked: false, doc: "at-fault police report", ask: "The at-fault driver's address in THEIR OWN police report (never the policy's address)." },
   { key: "jpj_log_book", label: "JPJ log book no.", path: ["client_vehicle", "jpj_log_book_no"], cmp: "text", locked: false, doc: "RC", ask: "The code in the TOP-RIGHT corner of our client's RC." },
   { key: "loss_postcode", label: "loss postcode", path: ["police", "loss_postcode"], cmp: "digits", locked: false, doc: "police report", ask: "The 5-digit postcode of where the accident happened (from the place text), \"\" if none." },
-  { key: "claimant_phone", label: "claimant phone", path: ["client_vehicle", "owner", "phone"], cmp: "digits", locked: false, doc: "police report", ask: "Our client's phone in their own police report (Butir Pengadu)." },
+  { key: "claimant_phone", label: "claimant phone", path: ["client_vehicle", "owner", "phone"], cmp: "digits", locked: false, doc: "police report", ask: "Our client's (the claimant's) phone in their own police report (Butir Pengadu); the policy schedule's phone ONLY when no statement prints one." },
+  { key: "client_driver_phone", label: "our client's driver phone", path: ["client_driver", "phone"], cmp: "digits", locked: false, doc: "police report", ask: "The phone of the driver of OUR client's car in their own police report (Butir Pengadu); the policy schedule's phone ONLY when no statement prints one." },
   { key: "atfault_phone", label: "at-fault driver phone", path: ["at_fault", "driver", "phone"], cmp: "digits", locked: false, doc: "at-fault police report", ask: "The at-fault driver's phone in their own police report." },
 ];
 
+const FILL_WHEN_EMPTY = new Set(["claimant_phone", "atfault_phone", "client_driver_phone", "jpj_log_book"]);
 const getPath = (d: Loose, p: string[]): unknown => p.reduce<unknown>((o, k) => (o && typeof o === "object" ? (o as Loose)[k] : undefined), d);
 const SIDES: [RegExp, string][] = [[/front|head\s*on|depan/i, "front"], [/rear|head\s*to\s*rear|belakang/i, "rear"], [/side|corner|kiri|kanan|left|right/i, "side"]];
 /** front-left, rear-right, left-side ...: the direction and, when given, the side (rear-left and rear-right ARE a disagreement, lessons 2026-12-09). */
@@ -85,7 +87,8 @@ const SUPPLY = `
 Also give these three (no first value to check; "" when the pages do not show it):
 - plates_named: EVERY vehicle plate named in the Keputusan or in either police report, letters and digits only, in ONE string separated by commas.
 - policy_plate: the plate printed on the at-fault I-SEARCH / JPJ insurance page, letters and digits only.
-- office_postcode: the 5-digit postcode in the address of the investigating police office (the Keputusan letter header, e.g. 21600 MARANG).`;
+- office_postcode: the 5-digit postcode in the address of the investigating police office (the Keputusan letter header, e.g. 21600 MARANG).
+- accident_area: the village / area (kampung, taman, a "batu" marker such as KG BATU 14) that a POLICE STATEMENT names for where the accident happened, in capitals, NOT the whole place line and not the town; "" when no statement names one.`;
 
 export const Answer = z.object({ values: z.array(z.object({ key: z.string(), value: z.string().describe("What the pages say; \"\" if they do not show it"), unsure: z.boolean().describe("true when the pages are unclear or contradict each other") })) });
 
@@ -170,12 +173,23 @@ export async function secondCheck(first: Loose, pagePdf: Buffer, deps: CheckDeps
   catch (e) { return { data, notes: [`Second check skipped: ${(e as Error)?.message === "no time left" ? "no time left" : "the check call failed"}`], missing, costUsd, usage: tot }; }
   // Hotfix 2026-12-09: these three are NOT in the reader's output schema (it went over the API's grammar limit); the second reader supplies them
   // (they are new facts, not a change of anything the first read said), and codeTest / the worker use them when present.
-  for (const [k, path] of [["plates_named", ["police", "plates_named"]], ["policy_plate", ["at_fault", "policy_plate"]], ["office_postcode", ["police", "office_postcode"]]] as const) {
+  for (const [k, path] of [["plates_named", ["police", "plates_named"]], ["policy_plate", ["at_fault", "policy_plate"]], ["office_postcode", ["police", "office_postcode"]], ["accident_area", ["police", "area"]]] as const) {
     const v = second.get(k)?.value;
     if (typeof v !== "string" || !v.trim()) continue; // an empty answer supplies nothing
     const parent = getPath(data, path.slice(0, -1) as string[]);
     if (!parent || typeof parent !== "object") continue;
     (parent as Loose)[path[path.length - 1]] = k === "plates_named" ? v.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean) : v.trim();
+  }
+  // A phone or the JPJ code the first read left EMPTY while the second reader finds it printed: filled (owner 2026-12-09: never empty when any document prints one).
+  // Only an empty value is ever filled; a value the first read has is never changed.
+  for (const f of CHECK_FIELDS.filter((x) => FILL_WHEN_EMPTY.has(x.key))) {
+    const v = second.get(f.key);
+    const parent = getPath(data, f.path.slice(0, -1));
+    if (!v || v.unsure || !String(v.value ?? "").trim() || !parent || typeof parent !== "object") continue;
+    if (String((parent as Loose)[f.path[f.path.length - 1]] ?? "").trim()) continue;
+    (parent as Loose)[f.path[f.path.length - 1]] = f.cmp === "digits" ? v.value.replace(/[^\d+]/g, "") : v.value.trim();
+    reader[f.key] = String(getPath(data, f.path) ?? "");
+    notes.push(`${f.label} was empty in the first read; filled from the check read (${f.doc})`);
   }
   // a field the second reader is unsure of but reads the same as the first reader is not a disagreement
   // An empty answer from the second reader means "the pages do not show it" (often a page missing from the map): that is no evidence

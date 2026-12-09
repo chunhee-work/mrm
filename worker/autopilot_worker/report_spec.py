@@ -331,28 +331,50 @@ def loss_postcode_pick(place: str, printed: str, party_addrs: list[str], office_
     return (pc, f"main postcode of {city}") if pc else ("", "")
 
 
-def _acc_place(place: str, state: str, town: str = "") -> str:
-    """The accident place as the Mac data holds it: THREE parts in capitals, "<Tempat Kejadian as written>, <TOWN>, <STATE>" (batch 13);
-    the town (the loss city) and the state are added when the text does not end with them already."""
+def _acc_place(place: str, state: str, town: str = "", area: str = "") -> str:
+    """The accident place as the Mac data holds it: "<Tempat Kejadian as written>, [<village / area the police statements name>,] <TOWN>, <STATE>" in
+    capitals (batch 13): FOUR parts when a statement names the area (and the place does not already say it), else three. The town (the loss
+    city) and the state are added when the text does not end with them already."""
     t = re.sub(r"\s+", " ", place).strip().rstrip(",").upper()
     if not t:
         return ""
     st = state_name(state).upper()
     tw = re.sub(r"\s+", " ", town or "").strip().upper()
+    ar = re.sub(r"\s+", " ", area or "").strip().strip(",").upper()
     body = re.sub(r",\s*" + re.escape(st) + r"$", "", t) if st else t
     if body == st:
         body = ""
     if tw and not re.search(r"(^|,\s*)" + re.escape(tw) + r"$", body):
+        if ar and ar != tw and ar not in body and not re.search(re.escape(ar) + r"$", tw):
+            body += f", {ar}"
         body += f", {tw}"
+    elif ar and ar not in body:
+        body = re.sub(r",\s*" + re.escape(tw) + r"$", "", body) + f", {ar}" + (f", {tw}" if tw else "")
     return body + (f", {st}" if st else "")
 
 
 def _full_addr(addr: str, postcode: str, city: str, state: str) -> str:
-    """The address as printed, ending ", <postcode> <TOWN>, <STATE>" (step1_example.json): when the text lacks its postcode, the town and
-    state the code knows are appended (a town or state already at its end is not said twice)."""
+    """The address as printed, ending ", <postcode> <TOWN>, <STATE>" (step1_example.json). What the print lacks is added: no postcode -> the
+    town's postcode the code knows, no town -> the town of the postcode, no state -> the state. The street / village / taman part before the
+    postcode is never touched (a town or state already at the end is not said twice)."""
     a = re.sub(r"\s+", " ", addr).strip().rstrip(",")
-    if not a or a == "-" or not postcode or postcode in a:
+    if not a or a == "-" or not postcode:
         return addr or "-"
+    if postcode in a:
+        head, tail = a.rsplit(postcode, 1)
+        head = head.rstrip(" ,")
+        rest = tail.strip(" ,")
+        for t in (city, state, city):  # what follows the postcode: the printed town and state, either order
+            if t:
+                rest = re.sub(r",?\s*" + re.escape(t) + r"\s*$", "", rest, flags=re.I).strip(" ,")
+        if rest:  # the print has its own words after the postcode (e.g. a second place name): keep them, only add a missing state
+            low = tail.lower()
+            return a if (not state or state.lower() in low) else f"{a}, {state}"
+        low = tail.lower()
+        no_city = low.replace(city.lower(), " ") if city else low  # "Terengganu" inside "Kuala Terengganu" is the town, not the state
+        if not (city or state) or ((not city or city.lower() in low) and (not state or state.lower() in no_city)):
+            return a  # the print already ends with its town and state
+        return f"{head}, {postcode} {city.upper()}, {state}".replace(" ,", ",").strip(", ") if head else f"{postcode} {city.upper()}, {state}".strip(", ")
     for tail in (state, city):
         if tail:
             a = re.sub(r",?\s*" + re.escape(tail) + r"\s*$", "", a, flags=re.I)
@@ -423,10 +445,12 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     guessed = [f"{who} state {p['state']} (from the town {p['city']})" if p["cityGuessed"] == "town" else
                f"{who} city {p['city']} (from the {p['cityGuessed']})" for who, p in parties if p.get("cityGuessed")]
     guessed += addr_notes
+    if "jpj_log_book_no" in veh and not _s(veh.get("jpj_log_book_no")):  # the RC's top-right code may be cut at the scan edge: "-" and said on the case
+        guessed.append("JPJ log book code not read (top-right corner of the RC may be cut at the scan edge)")
     if loss_guessed:
         guessed.append(f"accident city {loss_city} (from the {loss_guessed})")
     if not loss_pc:  # DCD4004: "KM 362.8 LPT2", Dungun, no postcode; Merimen refuses an empty sleAPcode. Sources in order, the first found wins
-        loss_pc, loss_pc_from = loss_postcode_pick(_s(police.get("place")), "", [_s(p.get("addr")) for p in (ins_driver, claimant, clm_driver)],
+        loss_pc, loss_pc_from = loss_postcode_pick(_s(police.get("place")) + " " + _s(police.get("area")), "", [_s(p.get("addr")) for p in (ins_driver, claimant, clm_driver)],
                                                    _s(police.get("office_postcode")), loss_city, loss_state)
         if loss_pc:
             guessed.append(f"accident postcode {loss_pc} (from {loss_pc_from})")
@@ -497,7 +521,7 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
         "collType": coll_type(d),
         "lossDescCat": LOSS[impact], "impact": impact,
         "lossSelect": "Collision" if takaful_my else "",
-        "accPlace": _acc_place(_s(police.get("place")), loss_state, loss_city), "lossState": loss_state, "lossCity": loss_city,
+        "accPlace": _acc_place(_s(police.get("place")), loss_state, loss_city, _s(police.get("area"))), "lossState": loss_state, "lossCity": loss_city,
         "lossPostcode": loss_pc, "cityGuessed": guessed + [g for g in (lab_guessed, impact_guess, colour_guess) if g],
         "isCompanyInsured": is_company(insured["name"]),
         "insured": insured,
