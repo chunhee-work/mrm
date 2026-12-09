@@ -13,7 +13,7 @@ In: PDF size limit, Lonpac and Tune creation, the reader prompt and schema, code
 1. **50 MB per PDF.** `MAX_PDF_BYTES` is 50 MB at upload, zip split and read. One model request holds 32 MB and a PDF travels inline as base64 (x4/3). If the base64 total of a case's PDFs exceeds 28 MB, every PDF is uploaded through the Files API and the request carries `file_id`s; the uploaded files are deleted in a `finally`. Pages are never dropped. The model's own page and token limits still end as "too long for one case" on the case timeline.
 2. **Lonpac.** The `insurer_lonpac` stop is removed. Lonpac (COID 34) joins the insurer table. The duplicate-case check before create stays, because Lonpac cases cannot be deleted in Merimen.
 3. **Insurer table.** Names and COIDs come from `tools/step1/formats.json` `insurer_coid` (Tune 46, Lonpac 34, Chubb 50, Great Eastern 69, ...), plus the remaining entries of Merimen's own dropdown. The worker table (`create_spec.INSURERS`, `INS_FULL`) and the web table (`insurers.ts`) are kept equal by hand.
-4. **Hand-over.** The Mac `brief.md`, `lessons.md`, `formats.json` and `step1_example.json` are copied into the repo and, with playbook 02, 04 and the rules part of 12 (lines 1-152), into the reader's prompt (`sync-playbook.mjs`: `FILES`, `DERIVED`, `EXTRA`). The schema gains fuel, veh_class, road_tax_expiry, police.impact, coll_type and page_map.
+4. **Hand-over.** The Mac `brief.md`, `lessons.md`, `formats.json` and `step1_example.json` are copied into the repo and, with playbook 02, 04 and the rules part of 12 (everything before the heading "## All RCs read"), into the reader's prompt (`sync-playbook.mjs`: `FILES`, `DERIVED`, `EXTRA`). The schema gains fuel, veh_class, road_tax_expiry, police.impact, coll_type and page_map.
 5. **Fixes in code, after the read** (never by the model): short state names, Hatchback to Hatch, insurer text as Merimen writes it, driving experience as full years of age on the accident date minus 18, `rcModel` as "MAKE / MODEL", Etiqa `branchMatch` "ET HQ|HQ|Head", `tpKind` by collision type, police station placeholder "TRAFIK <TOWN>", city and postcode from `my_postcode` whose `_key` matches short and long state names. A test holds `data_json` to every key of `step1_example.json`.
 6. **Second check.** The first read returns `page_map` (file and 1-based pages for Keputusan, both police reports, RC, our policy, I-SEARCH, up to 4 overview photos). `selectPages` builds one small PDF of those pages (pdf-lib). One call reads 12 fields from those pages (impact, collType, at-fault plate, policy and insurer, claimant insurer, claimant address, insured address, JPJ log book no., loss postcode, two phones). A field is disputed when the normalised values differ. One more call decides the disputed fields only. The third call siding with the second reader changes the value (note on the timeline). Siding with the first reader keeps it silently. Otherwise the field is unsure: kept as read with a timeline note, and if it is locked (at-fault insurer, claim type, at-fault policy, at-fault plate) it is added to `missing`, so the case waits as pending like a missing document. A failing or late check (under 20 s left of the 250 s read budget) never fails the read: a note says it was skipped.
 
@@ -30,17 +30,17 @@ No live API call, no batch-13 PDFs and truth files were available: the real 24.1
 All web and worker tests pass, `sync-playbook.mjs --check` is clean; a 24.1 MB PDF is accepted; a Lonpac and a Tune case produce a create spec; the second-check disagreement path is covered by tests; no personal data in git, logs or the PR.
 
 ## Non-goals
-No auto-submit to the insurer (owner rule). No change to the Mac flow or its repo. No new Merimen steps. Colour is not second-checked.
+No auto-submit to the insurer (owner decision 2026-11-28, in project memory). No change to the Mac flow or its repo. No new Merimen steps. Colour is not second-checked.
 
 ## Terms
-- **COID**: Merimen's numeric insurer code. **Second check**: one extra model call on only the key pages. **Third call**: arbiter on the disputed fields only. **Locked field**: insurer, claim type, at-fault policy, which cannot change after the case is saved in Merimen.
+- **COID**: Merimen's numeric insurer code. **Second check**: one extra model call on only the key pages. **Third call**: arbiter on the disputed fields only. **Locked field**: client insurer is not locked; the four locked ones are claim type, at-fault plate, at-fault policy, at-fault insurer, which cannot change after the case is saved in Merimen.
 
 ## Alternatives considered
 | Option | Why not |
 |---|---|
 | Re-render scanned PDFs to small images | Loses text quality, and silently drops pages. The Files API sends the original bytes. |
 | Check every field twice | Cost and time grow with no gain: the twelve fields are where batch 13 disagreed. |
-| Ask the owner when the check is unsure | The owner rule is no stops for data gaps; a locked field stops as pending only because it cannot be fixed later. |
+| Ask the owner when the check is unsure | Owner decision 2026-11-28 (never stop at a data gap, in project memory); a locked field stops as pending only because it cannot be fixed later. |
 | Share one insurer table through a generated file | Two languages, no build step between them. A parity test (worker INS_FULL vs web insurers.ts) catches drift. |
 
 ## Risks and mitigations
@@ -50,8 +50,16 @@ No auto-submit to the insurer (owner rule). No change to the Mac flow or its rep
 | Second/third call returns an empty value | An empty answer is never a dispute and never overwrites a field. |
 | Third call fails | Note on the timeline, first read kept, no pending. |
 | A pending case has no exit button | Known gap (review M2): the owner can fix the document and re-queue; a manual confirm is a follow-up. |
-| Time: read budget 250 s of 300 s | The second check is skipped with a note when under 120 s remain. |
+| Time: read budget 250 s of 300 s | Each check call is skipped with a note when under 20 s of the budget remain before it (and no check starts after 60 s of waiting). A skipped third call keeps the first read and adds no pending, so a wrong locked field can pass unflagged: accepted, the note tells the person to look. |
 | Cost | One extra call on a few pages per case; measured only once a live key and batch-13 PDFs exist. |
 
 ## Open follow-ups
 Sweeper for leaked provider files; manual confirm for a pending case; police station placeholder wording; fuel default "Petrol" is a Mac-flow default; jev-checks.ts still carries a third insurer table.
+
+## Further risks and limits
+- **Privacy**: case PDFs are uploaded to the model provider for the Files API path and deleted in a `finally` right after the read; a failed delete is swallowed, so a killed function can leave a file there until the provider's retention ends. No personal data goes to git, logs or the PR.
+- **Scale**: a 50 MB PDF is about 67 MB of base64 in memory; above 200 MB of base64 the read fails as "too long for one case".
+- **Companions**: only at-fault policy carries its dates, holder and address with it. A changed at-fault insurer or plate changes alone (known limit).
+- **Unverified**: the Files API with the beta header on the live API, and whether the second reader's one-line address matches the first reader's split fields.
+- **Acceptance**: this PR does not claim the 95% target; a batch-13 measurement run is the follow-up that gates rollout. A test with a PDF set over 28 MB of base64 covers the Files API path.
+- **Alternatives for the check**: one stronger single read costs the same as two and shares its blind spots; a deterministic check (postcode table) covers only city and state; majority vote needs three full reads, so the third call is limited to disputed fields.
