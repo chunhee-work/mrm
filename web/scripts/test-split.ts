@@ -392,7 +392,7 @@ async function main() {
       assert.deepEqual(asked.sort(), [pdfUrl, photoUrl].sort()); // one question per file
       assert.equal(await bal(), 1000);
       // a PDF over the limit that says 10 bytes: the answer a PDF too big gets
-      stored.set(pdfUrl, 23 * MB + 1);
+      stored.set(pdfUrl, 50 * MB + 1);
       const lie = await create(newBody());
       assert.deepEqual([lie.status, lie.j.error], [400, "pdf_big"]);
       // zips that say 10 bytes each and hold more than a case may in all
@@ -416,7 +416,7 @@ async function main() {
       const MB = 1024 * 1024;
       await db.insert(schema.cases).values({ id: "w1", orgId: ORG, plate: "", status: "pending_doc", pendingDoc: "police report" });
       const f = addFile("w1", "police.pdf");
-      stored.set(f.url, 23 * MB + 1);
+      stored.set(f.url, 50 * MB + 1);
       const lie = await addFiles("w1", [f]);
       assert.deepEqual([lie.status, (await lie.json()).error], [400, "pdf_big"]);
       stored.set(f.url, null);
