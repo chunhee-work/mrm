@@ -35,12 +35,12 @@ test("second check: everything agrees -> one call, nothing changed, no note", as
 
 test("second check: a disagreement goes to a third call; it sides with the second reader -> the value changes, one note", async () => {
   const second = same(base()).map((v) => (v.key === "loss_postcode" ? { ...v, value: "21400" } : v));
-  const { r, calls, asked } = await run(base(), [second, [{ key: "loss_postcode", value: "21400" }]]);
+  const { r, calls, asked } = await run(base(), [second, [{ key: "loss_postcode", value: "21400" }, { key: "loss_postcode.state", value: "Terengganu" }, { key: "loss_postcode.city", value: "Kuala Nerus" }]]);
   assert.equal(calls, 2);
   assert.match(asked[1], /disagree/);
   assert.ok(!asked[1].includes("impact:"), "the third call is only about the disputed fields");
   assert.equal((r.data as ReturnType<typeof base>).police.loss_postcode, "21400");
-  assert.deepEqual(r.notes, ["Second check changed loss postcode"]);
+  assert.deepEqual(r.notes, ["Second check changed loss postcode (with its state, city)"]);
   assert.deepEqual(r.missing, []);
 });
 
@@ -181,4 +181,14 @@ test("second check: after a plate correction the first vehicle's disputed policy
   const { r } = await run(structuredClone(d) as never, [second, [{ key: "atfault_plate", value: "VBC1111" }, ...parts, { key: "atfault_policy", value: "", unsure: true }]]);
   assert.equal((r.data as Record<string, any>).at_fault.policy.policy_no, "R/777");
   assert.deepEqual(r.missing, []);
+});
+
+test("second check: a corrected loss postcode brings the loss town and state of the same place", async () => {
+  const d = base() as Record<string, any>; d.police.loss_city = "Kuala Terengganu"; d.police.loss_state = "Terengganu";
+  const second = same(base()).map((v) => (v.key === "loss_postcode" ? { ...v, value: "24000" } : v));
+  const { r } = await run(d as never, [second, [
+    { key: "loss_postcode", value: "24000" }, { key: "loss_postcode.state", value: "Terengganu" }, { key: "loss_postcode.city", value: "Kemaman" },
+  ]]);
+  const out = r.data as Record<string, any>;
+  assert.deepEqual([out.police.loss_postcode, out.police.loss_city, out.police.loss_state], ["24000", "Kemaman", "Terengganu"]);
 });

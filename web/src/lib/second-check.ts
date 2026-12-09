@@ -67,7 +67,12 @@ export const CHECK_FIELDS: CheckField[] = [
   { key: "claimant_address", label: "claimant address", path: ["client_vehicle", "owner", "address"], cmp: "text", locked: false, doc: "RC", ask: "The owner's address (Alamat) on our client's RC, as one line.", with: ADDRESS_PARTS(["client_vehicle", "owner"]) },
   { key: "insured_address", label: "insured address", path: ["at_fault", "driver", "address"], cmp: "text", locked: false, doc: "at-fault police report", ask: "The at-fault driver's address in THEIR OWN police report (never the policy's address).", with: ADDRESS_PARTS(["at_fault", "driver"]) },
   { key: "jpj_log_book", label: "JPJ log book no.", path: ["client_vehicle", "jpj_log_book_no"], cmp: "text", locked: false, doc: "RC", ask: "The code in the TOP-RIGHT corner of our client's RC." },
-  { key: "loss_postcode", label: "loss postcode", path: ["police", "loss_postcode"], cmp: "digits", locked: false, doc: "police report", ask: "The 5-digit postcode of where the accident happened (from the place text), \"\" if none." },
+  { key: "loss_postcode", label: "loss postcode", path: ["police", "loss_postcode"], cmp: "digits", locked: false, doc: "police report", ask: "The 5-digit postcode of where the accident happened (from the place text), \"\" if none.",
+    // Codex PR #282 round 5: a corrected loss postcode brings the town and state of that place again, so the first read's city never stays beside it
+    with: [
+      { key: "state", path: ["police", "loss_state"], ask: "Merimen's short state name of the accident place; \"\" if not shown" },
+      { key: "city", path: ["police", "loss_city"], ask: "the town of the accident place; \"\" if not shown" },
+    ] },
   { key: "claimant_phone", label: "claimant phone", path: ["client_vehicle", "owner", "phone"], cmp: "digits", locked: false, doc: "police report", ask: "Our client's phone in their own police report (Butir Pengadu)." },
   { key: "atfault_phone", label: "at-fault driver phone", path: ["at_fault", "driver", "phone"], cmp: "digits", locked: false, doc: "at-fault police report", ask: "The at-fault driver's phone in their own police report." },
 ];
