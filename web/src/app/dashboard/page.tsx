@@ -1,4 +1,3 @@
-import { filesLeftDays } from "@/lib/files-expiry";
 import { orgWorkshops, slotState } from "@/lib/ext/workshops";
 import { stopsOf } from "@/lib/case-stop-server";
 import type { Stop } from "@/lib/case-stop";
@@ -122,7 +121,6 @@ async function caseRows(rows: LineCase[]): Promise<CaseRow[]> {
   const chromeWait = rows.length ? await chromeWaitIds(rows[0].orgId, open) : new Map<string, ChromeWait>();
   return rows.map((c) => ({
     chromeWait: chromeWait.get(c.id),
-    filesLeftDays: c.status === "done" ? undefined : filesLeftDays(c.createdAt),
     deskConfirm: confirm.get(c.id) ?? 0,
     deskTotal: total.get(c.id) ?? 0,
     photosDone: c.photosDoneAt != null,

@@ -1,4 +1,7 @@
 {
   "regions": ["sin1"],
-  "crons": [{ "path": "/api/cron/purge-deleted-cases", "schedule": "0 19 * * *" }]
+  "crons": [
+    { "path": "/api/cron/purge-deleted-cases", "schedule": "0 19 * * *" },
+    { "path": "/api/cron/keep-open-case-files", "schedule": "30 19 * * *" }
+  ]
 }
