@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { get } from "@/lib/store";
 import type Anthropic from "@anthropic-ai/sdk";
-import { documentRefusal, trackedParse, zodOutputFormat, MODEL, type CallCtx } from "./claude";
+import { FILES_BETA, documentRefusal, trackedParse, zodOutputFormat, uploadPdf, deleteFile, MODEL, type CallCtx } from "./claude";
 import { playbookBlock, playbookTag } from "@/lib/playbook/prompt";
 import { costOf, tokensOf } from "./pricing";
 import { badFileName } from "./case-text";
@@ -140,19 +140,21 @@ export function asBadFile(e: unknown, names: string[]): BadFile | null {
 type Verdict = "refused" | "long" | "accepted" | "unknown";
 const tooLong = () => new BadFile("", "too_long");
 
-// U5: one request to the model may weigh 32 MB, and a PDF travels as base64 (4 bytes for every 3). Every PDF of a case goes
-// in the same request (the reader needs them side by side), so PDFs that pass the per-file limit can still be too much together.
-const MAX_REQUEST = 32 * 1024 * 1024;
-/**
- * Called as each PDF is loaded, with the base64 lengths so far (in `names` order): throws the customer's-file refusal as soon as
- * the PDFs no longer fit one request, before the rest is downloaded or anything is sent. One PDF that is too much alone is named
- * ("send a smaller PDF"; checkPdf's own limit already stops such a file, this is the second guard); several that are too much together are "too long for one case" (the same answer the model's own
- * "request too large" gets). A set this check lets through and the model still refuses is handled by refusalOf.
- */
+// U5: one request to the model may weigh 32 MB, and a PDF travels inline as base64 (4 bytes for every 3). Every PDF of a case goes
+// in the same request (the reader needs them side by side). Owner 2026-12-09: a set that does not fit inline is NOT refused any more:
+// every PDF goes through the Files API (file_id) and the request carries no bytes. The model's own limits (100 pages, the token
+// window) still apply and still end as "too long for one case" on the timeline (refusalOf): nothing is cut silently.
+export const MAX_REQUEST = 32 * 1024 * 1024;
+const INLINE_BUDGET = MAX_REQUEST - 4 * 1024 * 1024; // room for the instructions, the playbook text and the answer schema
+/** True when these base64 sizes (summed) can ride in the request body. */
+export function fitsInline(sizes: number[]): boolean {
+  return sizes.reduce((a, b) => a + b, 0) <= INLINE_BUDGET;
+}
+/** The Files API takes up to 500 MB a file; our own per-PDF limit is lower, so this only guards the sum held in memory. */
 export function checkFits(names: string[], sizes: number[]): void {
-  const last = sizes.length - 1;
-  if (sizes[last] > MAX_REQUEST) throw unique(names, names[last]) ? new BadFile(names[last], "too_big") : tooLong();
-  if (sizes.reduce((a, b) => a + b, 0) > MAX_REQUEST) throw tooLong();
+  const total = sizes.reduce((a, b) => a + b, 0);
+  if (total > 200 * 1024 * 1024) throw tooLong(); // 200 MB of base64 held at once: far past the model's 100 pages anyway; keeps the function's memory safe
+  void names;
 }
 
 /** What the case shows when a read ran out of time ("Reading took too long. Press Read again."; our failure, the credit goes back). */
@@ -202,27 +204,43 @@ const blobBase64 = async (url: string, name = "file.pdf"): Promise<string> => (a
  * it a hung call held the function until the platform killed it and the case stayed on "Reading documents" (U10).
  * `load` and `parse` are replaced in tests only.
  */
-type ReadOpts = { deadline?: number; load?: typeof blobBase64; parse?: typeof trackedParse };
+type ReadOpts = { deadline?: number; load?: typeof blobBase64; parse?: typeof trackedParse; upload?: typeof uploadPdf; remove?: typeof deleteFile };
 
 export async function readCaseDocs(files: { kind: string; blobUrl: string; originalName: string }[], ctx: Omit<CallCtx, "purpose">, opts: ReadOpts = {}) {
   const pdfs = files.filter((f) => f.kind === "pdf");
   if (!pdfs.length) throw new Error("no PDF in this case");
   const deadline = opts.deadline ?? Date.now() + READ_MS;
   const load = opts.load ?? blobBase64;
-  const content: Block[] = [];
-  const docs: { name: string; block: Block }[] = [];
   const all = pdfs.map((x) => x.originalName);
   const sizes: number[] = [];
+  const b64s: string[] = [];
   for (const f of pdfs) {
     // a file two PDFs share the name of is not named ("Replace files" would take both out): it is "one of the PDFs" then
     const data = await load(f.blobUrl, f.originalName).catch((e) => {
       throw e instanceof BadFile && !unique(all, f.originalName) ? new BadFile("", e.why) : e;
     });
+    b64s.push(data);
     sizes.push(data.length);
     checkFits(all, sizes);
-    const block: Block = { type: "document", source: { type: "base64", media_type: "application/pdf", data } };
-    docs.push({ name: f.originalName, block });
-    content.push({ type: "text", text: `File: ${f.originalName}` }, block);
+  }
+  const left0 = deadline - Date.now();
+  if (left0 < 1000) throw new Error(TIMED_OUT);
+  // owner 2026-12-09: a set over one request's 32 MB goes through the Files API (file_id); a small set stays inline (no extra calls)
+  const viaFiles = !fitsInline(sizes);
+  const uploaded: string[] = [];
+  try {
+  const content: Block[] = [];
+  const docs: { name: string; block: Block }[] = [];
+  for (let i = 0; i < pdfs.length; i++) {
+    let block: Block;
+    if (viaFiles) {
+      const id = await (opts.upload ?? uploadPdf)(Buffer.from(b64s[i], "base64"), pdfs[i].originalName, AbortSignal.timeout(Math.max(1000, deadline - Date.now())));
+      uploaded.push(id);
+      block = { type: "document", source: { type: "file", file_id: id } };
+    } else block = { type: "document", source: { type: "base64", media_type: "application/pdf", data: b64s[i] } };
+    b64s[i] = ""; // free the text as soon as it is uploaded or placed
+    docs.push({ name: pdfs[i].originalName, block });
+    content.push({ type: "text", text: `File: ${pdfs[i].originalName}` }, block);
   }
   content.push({ type: "text", text: "Extract the case data from the files above." });
 
@@ -236,7 +254,7 @@ export async function readCaseDocs(files: { kind: string; blobUrl: string; origi
     output_config: { effort: "high", format: zodOutputFormat(CaseData) },
     system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
     messages: [{ role: "user", content }],
-  }, { request: { signal, timeout: left } }).catch(async (e) => {
+  }, { request: { signal, timeout: left, ...(viaFiles ? { headers: FILES_BETA } : {}) } }).catch(async (e) => {
     if (signal.aborted) throw new Error(TIMED_OUT);
     const names = docs.map((d) => d.name);
     if (!refusalOf(e, names)) throw e;
@@ -256,4 +274,8 @@ export async function readCaseDocs(files: { kind: string; blobUrl: string; origi
   if (res.stop_reason === "refusal") throw new Error("Claude declined this request");
   if (!res.parsed_output) throw new Error("no structured output (stop_reason: " + res.stop_reason + ")");
   return { data: normalizeCaseData(res.parsed_output) as CaseDataT, usage: res.usage, costUsd: costOf(String(res.model || MODEL), tokensOf(res.usage as never)) ?? 0 };
+  } finally {
+    // the customer's PDFs must not stay at the provider: delete every uploaded file, whatever the read ended in
+    await Promise.all(uploaded.map((id) => (opts.remove ?? deleteFile)(id)));
+  }
 }

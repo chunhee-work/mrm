@@ -30,9 +30,10 @@ test("B06 body: photos only (no PDF and no zip) is refused before a case is made
 });
 
 test("B07 body: a PDF over the reader's limit is refused with its own reason", () => {
-  assert.equal(bodyProblem(CaseBody.parse(ok({ size: 30 * 1024 * 1024 })), "org1"), "pdf_big");
-  assert.equal(bodyProblem(CaseBody.parse(ok({ size: 24 * 1024 * 1024 })), "org1"), "pdf_big"); // it was taken here and then could never be read
-  assert.equal(bodyProblem(CaseBody.parse(ok({ size: 23 * 1024 * 1024 })), "org1"), null);
+  assert.equal(bodyProblem(CaseBody.parse(ok({ size: 51 * 1024 * 1024 })), "org1"), "pdf_big"); // owner 2026-12-09: 50 MB per PDF
+  assert.equal(bodyProblem(CaseBody.parse(ok({ size: 50 * 1024 * 1024 + 1 })), "org1"), "pdf_big");
+  assert.equal(bodyProblem(CaseBody.parse(ok({ size: 50 * 1024 * 1024 })), "org1"), null);
+  assert.equal(bodyProblem(CaseBody.parse(ok({ size: Math.round(24.1 * 1024 * 1024) })), "org1"), null); // the 24.1 MB scanned PDF of batch 13
 });
 
 test("U3 body: a file whose name has two dots in a row is accepted; a path that steps out of the folder is not", () => {

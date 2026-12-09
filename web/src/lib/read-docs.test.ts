@@ -47,10 +47,10 @@ test("B06/B07 checkPdf: empty, corrupt and oversize PDFs are refused with the fi
   const why = (f: () => void) => { try { f(); } catch (e) { return e instanceof BadFile ? e.message : "other"; } return "ok"; };
   assert.equal(why(() => checkPdf("a.pdf", new Uint8Array(0))), "bad_file:a.pdf|empty");
   assert.equal(why(() => checkPdf("b.pdf", Buffer.from("not a pdf"))), "bad_file:b.pdf|corrupt");
-  assert.equal(why(() => checkPdf("c.pdf", new Uint8Array(26 * 1024 * 1024).fill(37))), "bad_file:c.pdf|too_big");
+  assert.equal(why(() => checkPdf("c.pdf", new Uint8Array(51 * 1024 * 1024).fill(37))), "bad_file:c.pdf|too_big");
   // one limit for a PDF, the same at upload and at reading: what the upload takes, the reader takes, and nothing more
   const pdf = (bytes: number) => { const b = Buffer.alloc(bytes, 32); b.write("%PDF-1.7\n1 0 obj<<>>endobj\nstartxref\n"); return b; };
-  assert.equal(MAX_PDF_BYTES, 23 * 1024 * 1024);
+  assert.equal(MAX_PDF_BYTES, 50 * 1024 * 1024); // owner 2026-12-09: 50 MB accepted, 51 MB refused
   assert.equal(why(() => checkPdf("f.pdf", pdf(MAX_PDF_BYTES))), "ok");
   assert.equal(why(() => checkPdf("g.pdf", pdf(MAX_PDF_BYTES + 1))), "bad_file:g.pdf|too_big");
   const token = process.env.BLOB_READ_WRITE_TOKEN;
@@ -59,7 +59,8 @@ test("B06/B07 checkPdf: empty, corrupt and oversize PDFs are refused with the fi
     assert.equal(bodyProblem({ files: [{ kind: "pdf", url: "https://s.private.blob.vercel-storage.com/org1/b/f.pdf", name: "f.pdf", size: MAX_PDF_BYTES }] }, "org1"), null);
     assert.equal(bodyProblem({ files: [{ kind: "pdf", url: "https://s.private.blob.vercel-storage.com/org1/b/g.pdf", name: "g.pdf", size: MAX_PDF_BYTES + 1 }] }, "org1"), "pdf_big");
   } finally { if (token === undefined) delete process.env.BLOB_READ_WRITE_TOKEN; else process.env.BLOB_READ_WRITE_TOKEN = token; }
-  assert.ok(Math.ceil(MAX_PDF_BYTES / 3) * 4 < 32 * 1024 * 1024 - 1024 * 1024); // encoded, the largest PDF leaves 1 MB of the request for the rest
+  assert.equal(why(() => checkPdf("h.pdf", pdf(51 * 1024 * 1024))), "bad_file:h.pdf|too_big");
+  assert.equal(why(() => checkPdf("i.pdf", pdf(24.1 * 1024 * 1024 | 0))), "ok"); // the 24.1 MB scanned PDF of batch 13
   assert.equal(why(() => checkPdf("d.pdf", Buffer.from("%PDF-1.7\n1 0 obj<<>>endobj\ntrailer<<>>\nstartxref\n0\n%%EOF"))), "ok");
   // R2-B03: a valid header followed by garbage is the customer's file too
   assert.equal(why(() => checkPdf("e.pdf", Buffer.from("%PDF-1.7\n\u0000\u0001garbage garbage"))), "bad_file:e.pdf|corrupt");
@@ -123,30 +124,45 @@ test("a refused read: page limits are not a broken file; the counter names one P
   assert.equal(refusalOf(pdf400, ["a.pdf", "b.pdf"], ["accepted", "unknown"])!.message, "bad_file:|corrupt");
 });
 
-import { checkFits, readCaseDocs, TIMED_OUT } from "./read-docs";
-test("U5: PDFs that cannot fit one request to the model are refused before anything is sent, with the customer's-file reasons", () => {
+import { checkFits, fitsInline, readCaseDocs, TIMED_OUT } from "./read-docs";
+test("U5/owner 2026-12-09: what fits one request goes inline; a bigger set goes through the Files API; only an absurd set is refused", () => {
   const MB = 1024 * 1024;
   const why = (names: string[], sizes: number[]) => { try { checkFits(names, sizes); } catch (e) { return e instanceof BadFile ? e.message : "other"; } return "ok"; };
-  assert.equal(why(["a.pdf"], [20 * MB]), "ok");
-  assert.equal(why(["a.pdf", "b.pdf", "c.pdf"], [10 * MB, 10 * MB, 12 * MB]), "ok"); // exactly the limit still goes
-  // several PDFs, each under its own limit, too much together: "too long for one case", no file named
-  assert.equal(why(["a.pdf", "b.pdf", "c.pdf"], [14 * MB, 14 * MB]), "ok");
-  assert.equal(why(["a.pdf", "b.pdf", "c.pdf"], [14 * MB, 14 * MB, 5 * MB]), "bad_file:|too_long");
-  // one PDF that is too much alone (33 MB once encoded; the per-PDF limit stops such a file before this): that file, by name
-  assert.equal(why(["big.pdf", "b.pdf"], [33 * MB]), "bad_file:big.pdf|too_big");
-  assert.equal(why(["a.pdf", "big.pdf"], [1 * MB, 33 * MB]), "bad_file:big.pdf|too_big");
-  assert.equal(why(["same.pdf", "same.pdf"], [33 * MB]), "bad_file:|too_long"); // a name two files share is never named
+  assert.equal(fitsInline([20 * MB]), true);
+  assert.equal(fitsInline([14 * MB, 14 * MB]), true);
+  assert.equal(fitsInline([14 * MB, 14 * MB, 5 * MB]), false); // over the request: Files API, no longer a refusal
+  assert.equal(fitsInline([33 * MB]), false);
+  assert.equal(why(["a.pdf", "b.pdf", "c.pdf"], [14 * MB, 14 * MB, 5 * MB]), "ok");
+  assert.equal(why(["big.pdf"], [67 * MB]), "ok"); // a 50 MB PDF is 67 MB of base64
+  assert.equal(why(["a.pdf", "b.pdf", "c.pdf", "d.pdf"], [67 * MB, 67 * MB, 67 * MB, 67 * MB]), "bad_file:|too_long");
 });
 
-test("U5: the reader stops loading at the PDF that breaks the limit and never calls the model", async () => {
+test("owner 2026-12-09: a 24.1 MB scanned PDF is read: it goes through the Files API, the request holds a file_id and no bytes, the file is deleted afterwards", async () => {
   const MB = 1024 * 1024;
-  const loaded: string[] = [];
-  let called = 0;
-  const files = ["a.pdf", "b.pdf", "c.pdf", "d.pdf"].map((n) => ({ kind: "pdf", blobUrl: n, originalName: n }));
-  const load = async (url: string) => { loaded.push(url); return "x".repeat(12 * MB); };
-  await assert.rejects(readCaseDocs(files, { userId: null, orgId: null, caseId: null }, { load, parse: (async () => { called++; throw new Error("unreachable"); }) as never }), /^BadFile: bad_file:\|too_long$/);
-  assert.deepEqual(loaded, ["a.pdf", "b.pdf", "c.pdf"]); // 36 MB after the third: the fourth is not downloaded
-  assert.equal(called, 0);
+  const files = [{ kind: "pdf", blobUrl: "a", originalName: "a.pdf" }, { kind: "pdf", blobUrl: "b", originalName: "b.pdf" }];
+  const load = async () => Buffer.alloc(18 * MB, 65).toString("base64"); // 2 x 24 MB of base64: too much inline
+  const up: string[] = [], gone: string[] = [];
+  let seen: { content?: { source?: { type?: string; file_id?: string; data?: string } }[] } = {};
+  let hdr: Record<string, string> | undefined;
+  const parse = (async (_c: unknown, params: { messages: { content: never[] }[] }, deps: { request?: { headers?: Record<string, string> } }) => {
+    seen = { content: params.messages[0].content }; hdr = deps.request?.headers;
+    return { stop_reason: "end_turn", parsed_output: { plate: "X1", missing: [] }, usage: {}, model: "m" };
+  }) as never;
+  const r = await readCaseDocs(files, { userId: null, orgId: null, caseId: null }, { load, parse, upload: (async (_b: Buffer, n: string) => { up.push(n); return `file_${up.length}`; }) as never, remove: (async (id: string) => { gone.push(id); }) as never });
+  assert.deepEqual(up, ["a.pdf", "b.pdf"]);
+  const docs = (seen.content ?? []).filter((b) => b.source);
+  assert.deepEqual(docs.map((b) => [b.source!.type, b.source!.file_id, b.source!.data]), [["file", "file_1", undefined], ["file", "file_2", undefined]]);
+  assert.ok(hdr?.["anthropic-beta"]?.includes("files-api"));
+  assert.deepEqual(gone.sort(), ["file_1", "file_2"]);
+  assert.equal(r.data.plate, "X1");
+  // a small set stays inline: no upload at all
+  up.length = 0; gone.length = 0;
+  await readCaseDocs(files.slice(0, 1), { userId: null, orgId: null, caseId: null }, { load: async () => "JVBERi0=", parse, upload: (async () => { up.push("x"); return "f"; }) as never, remove: (async (id: string) => { gone.push(id); }) as never });
+  assert.deepEqual([up.length, gone.length], [0, 0]);
+  // the files are deleted even when the read fails
+  gone.length = 0;
+  await assert.rejects(readCaseDocs(files, { userId: null, orgId: null, caseId: null }, { load, parse: (async () => { throw Object.assign(new Error("overloaded"), { status: 529 }); }) as never, upload: (async () => "f1") as never, remove: (async (id: string) => { gone.push(id); }) as never }), /overloaded/);
+  assert.deepEqual(gone, ["f1", "f1"]);
 });
 
 import { loadPdf } from "./read-docs";

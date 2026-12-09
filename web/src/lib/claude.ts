@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import Anthropic from "@anthropic-ai/sdk";
+import Anthropic, { toFile } from "@anthropic-ai/sdk";
 import type { MessageCreateParamsNonStreaming } from "@anthropic-ai/sdk/resources/messages/messages";
 import { parseMessage, type ExtractParsedContentFromParams, type ParsedMessage } from "@anthropic-ai/sdk/lib/parser";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
@@ -39,12 +39,25 @@ export async function documentRefusal(content: Anthropic.Messages.ContentBlockPa
   }
 }
 
+/**
+ * Files API (owner 2026-12-09, 50 MB PDFs): one request may weigh 32 MB, so a set of PDFs that does not fit inline is uploaded and
+ * referenced by file_id (the bytes never ride in the request). The caller deletes every file it uploaded when the read is over.
+ */
+export const FILES_BETA = { "anthropic-beta": "files-api-2025-04-14" };
+export async function uploadPdf(data: Buffer, name: string, signal?: AbortSignal): Promise<string> {
+  const f = await client().files.upload({ file: await toFile(data, name.replace(/[^\w.\- ]+/g, "_") || "file.pdf", { type: "application/pdf" }) }, { signal, maxRetries: 2, headers: FILES_BETA });
+  return f.id;
+}
+export async function deleteFile(id: string): Promise<void> {
+  await client().files.delete(id, undefined, { timeout: 15_000, maxRetries: 1, headers: FILES_BETA }).catch(() => {}); // a failed clean-up never fails a read
+}
+
 /** Who and what a call is for. userId/orgId/caseId are null for system calls (cron, admin, webhooks). */
 export type CallCtx = { userId: string | null; orgId: string | null; caseId: string | null; purpose: "read_docs" | "name_photos" | "system_other"; playbook?: string };
 export type ParseParams = MessageCreateParamsNonStreaming;
 
 /** request: per-call limits (a shorter timeout, fewer tries, a signal that ends the call and its retries at a set time) for calls that sit inside a time-boxed route. */
-type Deps = { client?: { messages: { create: Anthropic["messages"]["create"] } }; record?: (row: LedgerRow) => Promise<unknown>; request?: { timeout?: number; maxRetries?: number; signal?: AbortSignal } };
+type Deps = { client?: { messages: { create: Anthropic["messages"]["create"] } }; record?: (row: LedgerRow) => Promise<unknown>; request?: { timeout?: number; maxRetries?: number; signal?: AbortSignal; headers?: Record<string, string> } };
 
 /**
  * messages.create() + parseMessage() (what messages.parse() does) plus one ledger row per call. The row is written as soon as the
