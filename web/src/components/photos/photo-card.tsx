@@ -35,6 +35,7 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing: editing0, c
   const editing = readOnly ? null : editing0;
   const canDrag = canDrag0 && !readOnly;
   const [over, setOver] = useState(false);
+  const [gone, setGone] = useState(false); // a closed case's photo is deleted after 30 days: a gray tile says so instead of a broken picture
   const [dragging, setDragging] = useState(false);
   // owner 2026-11-30: a pressed Copy / Paste turns into a green tick for a moment, so the user sees it worked
   const [done, setDone] = useState<"copy" | "paste" | null>(null);
@@ -76,11 +77,17 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing: editing0, c
         onDragEnd={canDrag ? () => { setDragging(false); a.dragEnd(); } : undefined}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
+        {gone ? (
+          <div className="flex h-full w-full items-center justify-center px-3 text-center text-[12.5px] text-mute" data-testid="photo-gone">{t("photoGone")}</div>
+        ) : (
         <img
+          ref={readOnly ? (el) => { if (el && el.complete && el.naturalWidth === 0) setGone(true); } : undefined} // the picture may fail before this page is live, so a failure already past is checked here too
+          onError={readOnly ? () => setGone(true) : undefined}
           src={src} alt={t("photoAlt", { n, name: name ?? t("noName") })}
           loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : "auto"} decoding="async" draggable={false} // the first screen of photos loads at once
           className="h-full w-full select-none object-cover"
         />
+        )}
         {!compact && !readOnly && (
         <button
           type="button"

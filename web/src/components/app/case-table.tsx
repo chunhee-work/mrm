@@ -128,6 +128,7 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
         </div>
       </div>
 
+      {view === "closed" && <p className="mt-3 text-[13.5px] leading-snug text-mute" data-testid="closed-note">{t("closed.note")}</p>}
       {shown.length === 0 ? (
         <div className="mt-5 flex min-h-[280px] flex-col items-center justify-center px-6 py-10 text-center">
           <NoMatchArt />
