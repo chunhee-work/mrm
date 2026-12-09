@@ -99,6 +99,17 @@ def make_handler(st):
         def do_GET(self):
             q = parse_qs(urlparse(self.path).query)
             fa = (q.get("fuseaction") or [""])[0]
+            cid = (q.get("caseid") or [""])[0]
+            if cid.startswith("77") and fa in ("dsp_details", "dsp_clmheader", "dsp_estmain"):
+                # read-only check pages (vmodel / adjtotal / pinkchk tests): one stand-in page per case; 7799 = a dropped connection
+                if cid == "7799":
+                    self.close_connection = True; self.connection.close(); return
+                if fa == "dsp_clmheader":
+                    return self._send(f"<html><body>Claim Subfolder Adj Rpt RM{cid[-1]},234.56</body></html>")
+                if fa == "dsp_details":
+                    return self._send(f"<html><body><div>Vehicle Model : MODEL-{cid} [2015-2019]</div></body></html>")
+                return self._send(f"<html><body><input name=pinkone style='background:rgb(242,204,204)'>"
+                                  f"<input name=vaCDPOLICESTATION value='PS-{cid}'></body></html>")
             if fa == "dsp_selection":
                 return self._send(sel_page(st))
             if fa == "dsp_details":
