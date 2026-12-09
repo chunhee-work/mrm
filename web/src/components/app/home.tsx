@@ -4,7 +4,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useT } from "@/components/lang-provider";
-import { Bin, Photo, Plus, Search, Tick, Upload, UploadArt, Working } from "./marks";
+import { Bin, BinClock, Photo, Plus, Search, Tick, Upload, UploadArt, Working } from "./marks";
 import ConfirmDelete from "./confirm-delete";
 import NeedCard from "./case-detail";
 import { failTr, userFixable } from "@/lib/case-text";
@@ -190,6 +190,11 @@ function Who({ r, team, className = "" }: { r: CaseRow; team: Team; className?: 
           {main.length > 0 && team2.length > 0 && <div aria-hidden="true" className="col-span-2 my-1 border-t border-hairsoft" />}
           {team2.map(([k, v]) => <div key={k} className="contents text-[12.5px]" data-testid="home-team"><dt className="text-mute/80">{t(`row.${k}`)}</dt><dd className="min-w-0 text-mute [overflow-wrap:anywhere]">{v}</dd></div>)}
         </dl>
+      )}
+      {r.filesLeftDays !== undefined && (
+        <p className="mt-2 flex items-start gap-1.5 text-[12.5px] font-medium leading-snug text-amber" data-testid="home-expires">
+          <BinClock className="mt-px shrink-0" />{t(r.filesLeftDays === 0 ? "case.expires0" : r.filesLeftDays === 1 ? "case.expires1" : "case.expires", { n: String(r.filesLeftDays) })}
+        </p>
       )}
     </div>
   );

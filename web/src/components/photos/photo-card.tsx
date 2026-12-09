@@ -43,8 +43,8 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing: editing0, c
   const failed = () => {
     if (!readOnly || bad) return;
     setBad("check");
-    fetch(shownSrc, { cache: "no-store", credentials: "same-origin" })
-      .then((r) => { void r.body?.cancel(); setBad(r.status === 404 ? "gone" : "failed"); })
+    fetch(shownSrc, { method: "HEAD", cache: "no-store", credentials: "same-origin" }) // HEAD: the status only, no picture sent again
+      .then((r) => { setBad(r.status === 404 ? "gone" : "failed"); })
       .catch(() => setBad("failed"));
   };
   const [dragging, setDragging] = useState(false);
@@ -90,7 +90,7 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing: editing0, c
         {bad === "gone" ? (
           <div className="flex h-full w-full items-center justify-center px-3 text-center text-[12.5px] text-mute" data-testid="photo-gone">{t("photoGone")}</div>
         ) : bad === "failed" ? (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-3 text-center text-[12.5px] text-mute" data-testid="photo-failed">
+          <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-3 text-center text-[12.5px] text-mute" data-testid="photo-failed" role="status">
             <span>{t("photoFailed")}</span>
             <button type="button" onClick={() => { setBad(null); setTries((n) => n + 1); }} className="rounded-full px-3 py-1 text-[12.5px] font-medium text-fg ring-1 ring-hairsoft hover:bg-panel">{t("photoRetry")}</button>
           </div>
