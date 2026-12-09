@@ -87,7 +87,6 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing: editing0, c
         onDragStart={canDrag ? (e) => { e.dataTransfer.setData("text/plain", String(p.id)); e.dataTransfer.effectAllowed = "move"; setDragging(true); a.dragStart(p.id); } : undefined}
         onDragEnd={canDrag ? () => { setDragging(false); a.dragEnd(); } : undefined}
       >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
         {bad === "gone" ? (
           <div className="flex h-full w-full items-center justify-center px-3 text-center text-[12.5px] text-mute" data-testid="photo-gone">{t("photoGone")}</div>
         ) : bad === "failed" ? (
@@ -96,6 +95,7 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing: editing0, c
             <button type="button" onClick={() => { setBad(null); setTries((n) => n + 1); }} className="rounded-full px-3 py-1 text-[12.5px] font-medium text-fg ring-1 ring-hairsoft hover:bg-panel">{t("photoRetry")}</button>
           </div>
         ) : (
+        /* eslint-disable-next-line @next/next/no-img-element */
         <img
           ref={readOnly ? (el) => { if (el && el.complete && el.naturalWidth === 0) failed(); } : undefined} // the picture may fail before this page is live, so a failure already past is checked here too
           onError={readOnly ? failed : undefined}

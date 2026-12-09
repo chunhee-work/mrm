@@ -106,7 +106,6 @@ export function NoMatchArt() {
   );
 }
 
-/** Delete a case: the bin on the list row. */
 /** A bin with a small clock: files that delete themselves after a time (the 30-day note on Closed cases). */
 export function BinClock({ className = "" }: { className?: string }) {
   return (
@@ -118,6 +117,7 @@ export function BinClock({ className = "" }: { className?: string }) {
   );
 }
 
+/** Delete a case: the bin on the list row. */
 export function Bin({ className = "" }: { className?: string }) {
   return (
     <svg className={className} width="16" height="16" viewBox="0 0 16 16" {...line}>
