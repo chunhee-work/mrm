@@ -59,7 +59,7 @@ Sweeper for leaked provider files; manual confirm for a pending case; police sta
 ## Further risks and limits
 - **Privacy**: case PDFs are uploaded to the model provider for the Files API path and deleted in a `finally` right after the read; a failed delete is swallowed, so a killed function can leave a file there until the provider's retention ends. No personal data goes to git, logs or the PR.
 - **Scale**: a 50 MB PDF is about 67 MB of base64 in memory; above 200 MB of base64 the read fails as "too long for one case".
-- **Companions**: only at-fault policy carries its dates, holder and address with it. A changed at-fault insurer or plate changes alone (known limit).
+- **Companions**: a changed at-fault policy carries its dates, holder and address, and a changed at-fault plate carries that vehicle's own policy, holder and driver, all or nothing (or the case waits). A changed at-fault insurer alone changes alone (known limit).
 - **Unverified**: the Files API with the beta header on the live API, and whether the second reader's one-line address matches the first reader's split fields.
 - **Acceptance**: this PR does not claim the 95% target; a batch-13 measurement run is the follow-up that gates rollout. A test with a PDF set over 28 MB of base64 covers the Files API path.
 - **Alternatives for the check**: one stronger single read costs the same as two and shares its blind spots; a deterministic check (postcode table) covers only city and state; majority vote needs three full reads, so the third call is limited to disputed fields.
