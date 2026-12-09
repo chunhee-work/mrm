@@ -160,7 +160,7 @@ def test_a_missing_city_comes_from_the_postcode_and_is_said():
     assert "at-fault driver city Kuala Terengganu (from the postcode)" in D["cityGuessed"]
     assert any(g.startswith("accident city Kuantan") for g in D["cityGuessed"])
     full = build_report(report_case(), case_id="1234", ext_id="5678", workshop=WS, photo_names=NAMES, today=TODAY)
-    assert full["cityGuessed"] == [] and full["insDriver"]["city"] == "Kemaman"  # a city the bundle gives is never replaced
+    assert [g for g in full["cityGuessed"] if not g.startswith("JPJ log book")] == [] and full["insDriver"]["city"] == "Kemaman"  # a city the bundle gives is never replaced
 
 
 def test_a_body_type_that_says_only_car_takes_the_labour_type_from_the_model():
@@ -430,3 +430,57 @@ def test_both_paths_fall_back_to_the_only_labour_option():
     root = pathlib.Path(__file__).resolve().parents[2]
     assert "SVonly('ddlbLABTYPE')" in (root / "tools/mrm-bot/reportpar.mjs").read_text()
     assert "ONLY_OPTION_JS" in (root / "worker/autopilot_worker/merimen_report.py").read_text()
+
+
+def test_follow_up_address_tail_area_part_phones_and_jpj_note():
+    from autopilot_worker.report_spec import _acc_place, _full_addr, loss_postcode_pick
+    # the print has the postcode but no town / state: both are added, the village between street and postcode stays
+    assert _full_addr("NO 5 JALAN SATU, TAMAN DUA, 21300", "21300", "Kuala Terengganu", "Terengganu") == "NO 5 JALAN SATU, TAMAN DUA, 21300 KUALA TERENGGANU, Terengganu"
+    assert _full_addr("NO 5 JALAN SATU, TAMAN DUA, 21300 KUALA TERENGGANU", "21300", "Kuala Terengganu", "Terengganu") == "NO 5 JALAN SATU, TAMAN DUA, 21300 KUALA TERENGGANU, Terengganu"
+    assert _full_addr("NO 5 JALAN SATU, 21300 KUALA TERENGGANU, TERENGGANU", "21300", "Kuala Terengganu", "Terengganu").endswith("21300 KUALA TERENGGANU, TERENGGANU")
+    # no postcode in the print: the postcode and town are added after the whole print
+    assert _full_addr("LOT 1 KG BARU, TAMAN INDAH", "21300", "Kuala Terengganu", "Terengganu") == "LOT 1 KG BARU, TAMAN INDAH, 21300 KUALA TERENGGANU, Terengganu"
+    # four parts when a statement names the area, three when not
+    assert _acc_place("JALAN KUALA BERANG", "Terengganu", "Marang", "KG BATU 14") == "JALAN KUALA BERANG, KG BATU 14, MARANG, TERENGGANU"
+    assert _acc_place("JALAN KUALA BERANG, KG BATU 14", "Terengganu", "Marang", "KG BATU 14") == "JALAN KUALA BERANG, KG BATU 14, MARANG, TERENGGANU"
+    assert _acc_place("JALAN KUALA BERANG", "Terengganu", "Marang", "") == "JALAN KUALA BERANG, MARANG, TERENGGANU"
+    # the area named by the statements counts as "same area" for a party's address
+    assert loss_postcode_pick("JALAN X KG BATU TIGABELAS", "", ["LOT 3 KG BATU TIGABELAS, 21700 MARANG"], "20000", "Marang", "Terengganu")[0] == "21700"
+    # transmission words on the RC
+    from autopilot_worker.create_spec import transmission_of
+    assert [transmission_of(x) for x in ("VIVA 1.0 (AUTO)", "ALTIS 1.8 4AT", "CITY 1.5 E-CVT", "AXIA 1.0 5MT", "MYVI")] == ["Auto", "Auto", "Auto", "Manual", ""]
+
+
+def test_a_shorter_reader_city_becomes_the_postcodes_town_and_a_different_town_is_kept():
+    from autopilot_worker.my_postcode import fix_city
+    assert fix_city("Terengganu", "21300", "Terengganu") == ("Kuala Terengganu", "short form")
+    assert fix_city("", "21300", "") == ("Kuala Terengganu", "empty")
+    assert fix_city("Kuala Terengganu", "21300", "Terengganu") == ("Kuala Terengganu", "")
+    assert fix_city("Marang", "21300", "Terengganu") == ("Marang", "")  # a different town: kept
+    assert fix_city("Terengganu", "", "") == ("Terengganu", "")  # no postcode: unchanged
+    assert fix_city("Terengganu", "21300", "Pahang") == ("Terengganu", "")  # another state: not used
+    assert fix_city("Kuala Terengganu Jaya", "21300", "Terengganu") == ("Kuala Terengganu Jaya", "")  # never shortened to the table's name
+    assert fix_city("Kuala Terengganu|Kuala Nerus", "21300", "Terengganu") == ("Kuala Terengganu|Kuala Nerus", "")  # a pattern: untouched
+    d = report_case()
+    d["client_vehicle"]["owner"].update(city="Terengganu", postcode="21300", state="Terengganu", address="NO 5 JALAN SATU, TAMAN DUA, 21300")
+    D = build_report(d, case_id="1234", ext_id="5678", workshop=WS, photo_names=NAMES, today=TODAY)
+    assert D["claimant"]["city"] == "Kuala Terengganu" and D["claimant"]["addr"].endswith("21300 KUALA TERENGGANU, Terengganu")
+    assert any("claimant city Kuala Terengganu (from the postcode, the read said Terengganu)" in g for g in D["cityGuessed"])
+    d = report_case()
+    d["police"].update(loss_city="Terengganu", loss_state="Terengganu Darul Iman", loss_postcode="21300", place="JALAN X")
+    D = build_report(d, case_id="1234", ext_id="5678", workshop=WS, photo_names=NAMES, today=TODAY)
+    assert D["lossCity"] == "Kuala Terengganu"
+    d["police"].update(loss_postcode="")  # no printed postcode, no party in the same area: the office / main postcode never rewrites the town
+    D = build_report(d, case_id="1234", ext_id="5678", workshop=WS, photo_names=NAMES, today=TODAY)
+    assert D["lossCity"] == "Terengganu"
+
+
+def test_a_city_pattern_from_the_read_is_one_town_in_the_report_and_the_address():
+    d = report_case()
+    d["client_vehicle"]["owner"].update(city="Kemaman|Chukai", postcode="24000", state="Terengganu", address="NO 5 JALAN SATU, 24000 CHUKAI")
+    D = build_report(d, case_id="1234", ext_id="5678", workshop=WS, photo_names=NAMES, today=TODAY)
+    assert D["claimant"]["city"] == "Chukai"  # the alternative the address prints (the site's own filler escapes the city: one town)
+    assert "|" not in D["claimant"]["addr"]
+    d["client_vehicle"]["owner"].update(address="NO 5 JALAN SATU, 24000")
+    D = build_report(d, case_id="1234", ext_id="5678", workshop=WS, photo_names=NAMES, today=TODAY)
+    assert D["claimant"]["city"] == "Kemaman" and "|" not in D["claimant"]["addr"]  # none printed: the first one

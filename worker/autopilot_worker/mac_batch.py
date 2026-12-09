@@ -23,6 +23,41 @@ from .create_spec import INS_FULL, SpecError, Spec, build_spec
 from .report_spec import build_report, resolve_impact
 
 _TIME = re.compile(r"\b(\d{1,2}):(\d{2})\b")
+_FORMATS = os.path.join(os.path.dirname(__file__), "playbook", "step1-formats.json")
+_CITY_COUNTS: dict[str, dict[str, int]] | None = None
+
+
+def _norm(t: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (t or "").lower())
+
+
+def city_pattern(city: str, state: str) -> str:
+    """The city as the Mac data holds it (formats.json cities_by_state: the values past batches really used, with how often). Some are
+    Merimen city PATTERNS ("Kemaman|Chukai"): reportpar.mjs selects the city with new RegExp(city), and the pattern is there because
+    Merimen's option may carry the OTHER name. Of the values of that state that name the town, the most used one wins ("Kuala Terengganu"
+    80 times beats "Kuala Terengganu|Kuala Nerus" once; "Kemaman|Chukai" 50 beats "Kemaman" 4). A town in no value, or a city that already
+    is a pattern, is returned unchanged."""
+    global _CITY_COUNTS
+    c = _s(city)
+    if not c or "|" in c:
+        return c
+    if _CITY_COUNTS is None:
+        try:
+            with open(_FORMATS, encoding="utf-8") as f:
+                cbs = json.load(f).get("cities_by_state") or {}
+            _CITY_COUNTS = {st: {k: int(n) for k, n in v.items()} for st, v in cbs.items() if isinstance(v, dict)}
+        except (OSError, ValueError):
+            _CITY_COUNTS = {}
+    st = _norm(re.sub(r"\s*\(.*\)", "", state or ""))
+    if not st:
+        return c
+    counts: dict[str, int] = {}
+    for k, v in _CITY_COUNTS.items():  # "Terengganu" also takes the old "Terengganu Darul Iman" rows; Pulau Pinang its Island / Mainland rows
+        if _norm(k).startswith(st):
+            for val, n in v.items():
+                counts[val] = counts.get(val, 0) + n
+    hits = [(n, val) for val, n in counts.items() if _norm(c) in (_norm(x) for x in val.split("|"))]
+    return max(hits)[1] if hits else c
 
 
 def _s(v) -> str:
@@ -60,6 +95,11 @@ def case_part(spec: Spec, case_data: dict, impact: str) -> dict:
     police = (case_data or {}).get("police") or {}
     t = _TIME.search(_s(police.get("accident_datetime")))
     kw, match = workshop_keys(spec.workshop_name)
+    owner_name = _s(own.get("name")) or spec.atfault.get("owner_name", "")
+    # playbook 01: owner unknown or owner without an NRIC -> the at-fault DRIVER (batch 13: 2 cases had the owner null and the check read found
+    # no owner number; the data really used held the driver's NRIC, as the owner was the driver)
+    same_person = not owner_name or _norm(owner_name) == _norm(_s(drv.get("name")))
+    owner_nric = _s(own.get("nric")) or (_s(drv.get("nric")) if same_person else "")
     addr = lambda p, d: {f"{p}Addr": _s(d.get("address")), f"{p}State": _s(d.get("state")), f"{p}City": _s(d.get("city")),  # noqa: E731
                          f"{p}Postcode": _s(str(d.get("postcode") or ""))}
     return {
@@ -76,7 +116,7 @@ def case_part(spec: Spec, case_data: dict, impact: str) -> dict:
                 "chassis": spec.veh.get("chassis", ""), "regDate": spec.veh.get("reg_date", ""), "odo": ""},
         "atfault": {"plate": spec.atfault.get("plate", ""), "policy": spec.atfault.get("policy", ""), "from": spec.atfault.get("from", ""),
                     "to": spec.atfault.get("to", ""), "isCoverNote": bool(spec.atfault.get("is_cover_note")),
-                    "ownerName": _s(own.get("name")) or spec.atfault.get("owner_name", ""), "ownerNric": _s(own.get("nric")),
+                    "ownerName": owner_name, "ownerNric": owner_nric,
                     "ownerIsCompany": bool(spec.atfault.get("owner_is_company")),
                     "driverName": _s(drv.get("name")), "driverNric": _s(drv.get("nric")), **addr("driver", drv), **addr("owner", own)},
         "workshopKeyword": kw, "workshopMatch": match,
@@ -94,6 +134,12 @@ def report_part(case_data: dict, *, workshop: dict, photo_names: list[str], extr
         veh["body"] = veh.pop("labour")
     if r.get("lossDescCat") in ("Head to Rear", "Head to Side", "Head on collision"):  # the full Merimen text, as the Mac data holds it (formats.json); reportpar matches it as a regex
         r["lossDescCat"] = "Collision- " + r["lossDescCat"]
+    for who in ("insured", "insDriver", "claimant", "clmDriver"):  # the Merimen city pattern, as the Mac data holds it (formats.json)
+        p = r.get(who)
+        if isinstance(p, dict) and p.get("city"):
+            p["city"] = city_pattern(p["city"], _s(p.get("state")))
+    if r.get("lossCity"):
+        r["lossCity"] = city_pattern(r["lossCity"], _s(r.get("lossState")))
     r["afplate"] = at_fault_plate
     r["tpKind"] = {"Motor Cycle": "m/cycle", "Lorry": "lorry", "Commercial Vehicle": "lorry", "Bus": "bus"}.get(r.get("collType"), "m/car")  # narrpar: "a third party m/cycle reg. no. …"
     return r

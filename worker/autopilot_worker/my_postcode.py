@@ -164,3 +164,26 @@ def postcode_for(city: str, state: str = "") -> str:
         if town.lower() == c and (not state or _key(st) == _key(state)):
             return f"{lo:05d}"
     return ""
+
+
+def fix_city(city: str, postcode: str, state: str = "") -> tuple[str, str]:
+    """(city, how) with the reader's city checked against the town of the party's postcode (batch 13 on #284: the reader wrote a SHORTER form of the
+    right town, "TERENGGANU" for "KUALA TERENGGANU"). The table's town replaces the reader's city when that city is empty, or when its words are
+    a PART of the town's name. Never the other way round: the table often holds the SHORTER name (batch 13 on 8025387c: a right "<TOWN> JAYA"
+    became "<TOWN>"), and a Merimen city pattern ("Kemaman|Chukai|Cukai", formats.json) is never touched. A DIFFERENT town is kept: the table
+    knows only the main town of a postcode block, so it cannot say the reader is wrong. `how` is "" when nothing changed."""
+    c = re.sub(r"\s+", " ", city or "").strip()
+    if "|" in c:
+        return c, ""
+    hit = lookup(postcode)
+    if not hit or (state and _key(hit[1]) != _key(state)):
+        return c, ""
+    town = hit[0]
+    if not c:
+        return town, "empty"
+    cw, tw = set(re.findall(r"[a-z]+", c.lower())), set(re.findall(r"[a-z]+", town.lower()))
+    if cw == tw:
+        return c, ""
+    if cw and tw and cw < tw:
+        return town, "short form"
+    return c, ""

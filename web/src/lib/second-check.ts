@@ -32,10 +32,13 @@ export const CHECK_FIELDS: CheckField[] = [
   { key: "insured_address", label: "insured address", path: ["at_fault", "driver", "address"], cmp: "text", locked: false, doc: "at-fault police report", ask: "The at-fault driver's address in THEIR OWN police report (never the policy's address)." },
   { key: "jpj_log_book", label: "JPJ log book no.", path: ["client_vehicle", "jpj_log_book_no"], cmp: "text", locked: false, doc: "RC", ask: "The code in the TOP-RIGHT corner of our client's RC." },
   { key: "loss_postcode", label: "loss postcode", path: ["police", "loss_postcode"], cmp: "digits", locked: false, doc: "police report", ask: "The 5-digit postcode of where the accident happened (from the place text), \"\" if none." },
-  { key: "claimant_phone", label: "claimant phone", path: ["client_vehicle", "owner", "phone"], cmp: "digits", locked: false, doc: "police report", ask: "Our client's phone in their own police report (Butir Pengadu)." },
+  { key: "claimant_phone", label: "claimant phone", path: ["client_vehicle", "owner", "phone"], cmp: "digits", locked: false, doc: "police report", ask: "Our client's (the claimant's) phone in their own police report (Butir Pengadu); the policy schedule's phone ONLY when no statement prints one." },
+  { key: "client_driver_phone", label: "our client's driver phone", path: ["client_driver", "phone"], cmp: "digits", locked: false, doc: "police report", ask: "The phone of the driver of OUR client's car in their own police report (Butir Pengadu); the policy schedule's phone ONLY when no statement prints one." },
+  { key: "atfault_owner_nric", label: "at-fault owner NRIC / company no.", path: ["at_fault", "owner", "nric"], cmp: "digits", locked: false, doc: "I-SEARCH / JPJ page", ask: "The NRIC or company number of the OWNER on the I-SEARCH / JPJ page of the at-fault vehicle, exactly as that page prints it; NEVER the driver's number from a police statement (the owner and the driver may be different people)." },
   { key: "atfault_phone", label: "at-fault driver phone", path: ["at_fault", "driver", "phone"], cmp: "digits", locked: false, doc: "at-fault police report", ask: "The at-fault driver's phone in their own police report." },
 ];
 
+const FILL_WHEN_EMPTY = new Set(["claimant_phone", "atfault_phone", "client_driver_phone", "jpj_log_book"]);
 const getPath = (d: Loose, p: string[]): unknown => p.reduce<unknown>((o, k) => (o && typeof o === "object" ? (o as Loose)[k] : undefined), d);
 const SIDES: [RegExp, string][] = [[/front|head\s*on|depan/i, "front"], [/rear|head\s*to\s*rear|belakang/i, "rear"], [/side|corner|kiri|kanan|left|right/i, "side"]];
 /** front-left, rear-right, left-side ...: the direction and, when given, the side (rear-left and rear-right ARE a disagreement, lessons 2026-12-09). */
@@ -85,7 +88,8 @@ const SUPPLY = `
 Also give these three (no first value to check; "" when the pages do not show it):
 - plates_named: EVERY vehicle plate named in the Keputusan or in either police report, letters and digits only, in ONE string separated by commas.
 - policy_plate: the plate printed on the at-fault I-SEARCH / JPJ insurance page, letters and digits only.
-- office_postcode: the 5-digit postcode in the address of the investigating police office (the Keputusan letter header, e.g. 21600 MARANG).`;
+- office_postcode: the 5-digit postcode in the address of the investigating police office (the Keputusan letter header, e.g. 21600 MARANG).
+- accident_area: the village / area (kampung, taman, a "batu" marker such as KG BATU 14) that a POLICE STATEMENT names for where the accident happened, in capitals, NOT the whole place line and not the town; "" when no statement names one.`;
 
 export const Answer = z.object({ values: z.array(z.object({ key: z.string(), value: z.string().describe("What the pages say; \"\" if they do not show it"), unsure: z.boolean().describe("true when the pages are unclear or contradict each other") })) });
 
@@ -161,21 +165,68 @@ export async function secondCheck(first: Loose, pagePdf: Buffer, deps: CheckDeps
   const reader: Record<string, string> = {};
   const live = CHECK_FIELDS.filter((f) => {
     const parent = getPath(data, f.path.slice(0, -1));
-    if (f.path.length > 1 && (parent === null || parent === undefined)) return false;
+    // the at-fault OWNER is asked even when the first read left it null (batch 13 on 8025387c, 2 cases: owner null, so the key was never asked
+    // and the owner NRIC stayed empty), as long as there is an at-fault party at all
+    const ownerAsk = f.key === "atfault_owner_nric" && !!data.at_fault && typeof data.at_fault === "object";
+    if (f.path.length > 1 && (parent === null || parent === undefined) && !ownerAsk) return false;
     reader[f.key] = String(getPath(data, f.path) ?? "");
     return true;
   });
   let second: Map<string, { key: string; value: string; unsure: boolean }>;
   try { second = await call(`Fields to read from the pages (the first reader's value is in brackets, check it, do not copy it):\n${ask(live, reader)}${SUPPLY}`); }
   catch (e) { return { data, notes: [`Second check skipped: ${(e as Error)?.message === "no time left" ? "no time left" : "the check call failed"}`], missing, costUsd, usage: tot }; }
+  // The raw answer, values MASKED (first character and length only), so a test run shows what the second reader said per key (batch 13: the JPJ code stayed empty).
+  console.info("second-check answer", JSON.stringify([...second.values()].map((v) => ({ k: v.key, len: String(v.value ?? "").length, head: String(v.value ?? "").slice(0, 1), unsure: !!v.unsure }))));
   // Hotfix 2026-12-09: these three are NOT in the reader's output schema (it went over the API's grammar limit); the second reader supplies them
   // (they are new facts, not a change of anything the first read said), and codeTest / the worker use them when present.
-  for (const [k, path] of [["plates_named", ["police", "plates_named"]], ["policy_plate", ["at_fault", "policy_plate"]], ["office_postcode", ["police", "office_postcode"]]] as const) {
+  for (const [k, path] of [["plates_named", ["police", "plates_named"]], ["policy_plate", ["at_fault", "policy_plate"]], ["office_postcode", ["police", "office_postcode"]], ["accident_area", ["police", "area"]]] as const) {
     const v = second.get(k)?.value;
     if (typeof v !== "string" || !v.trim()) continue; // an empty answer supplies nothing
     const parent = getPath(data, path.slice(0, -1) as string[]);
     if (!parent || typeof parent !== "object") continue;
     (parent as Loose)[path[path.length - 1]] = k === "plates_named" ? v.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean) : v.trim();
+  }
+  // A phone or the JPJ code the first read left EMPTY while the second reader finds it printed: filled (owner 2026-12-09: never empty when any document prints one).
+  // Only an empty value is ever filled; a value the first read has is never changed.
+  for (const f of CHECK_FIELDS.filter((x) => FILL_WHEN_EMPTY.has(x.key))) {
+    const v = second.get(f.key);
+    const parent = getPath(data, f.path.slice(0, -1));
+    // an UNSURE answer still fills an EMPTY value (batch 13: the reader marked the RC's top-right code unsure and the field stayed empty; empty is never better), but it says so
+    if (!v || (v.unsure && f.key !== "jpj_log_book") || !String(v.value ?? "").trim() || !parent || typeof parent !== "object") continue;
+    if (String((parent as Loose)[f.path[f.path.length - 1]] ?? "").trim()) continue;
+    (parent as Loose)[f.path[f.path.length - 1]] = f.cmp === "digits" ? v.value.replace(/[^\d+]/g, "") : v.value.trim();
+    reader[f.key] = String(getPath(data, f.path) ?? "");
+    notes.push(`${f.label} was empty in the first read; filled from the check read (${f.doc})${v.unsure ? ", the check read was unsure of it: please look" : ""}`);
+  }
+  // At-fault OWNER NRIC (batch 13, WVF4608: it came from another person). Note-only field. The page text is not available to code (no PDF text library), so the code
+  // test is: the owner's number must not be the at-fault DRIVER's number unless it is the same person. When the first read fails it and the check read passes
+  // it (a different, non-empty number), the check read is used, with a note. Never a reason to wait.
+  {
+    const f = CHECK_FIELDS.find((x) => x.key === "atfault_owner_nric")!;
+    const v = second.get(f.key);
+    const digits = (x: unknown) => String(x ?? "").replace(/\D/g, ""), name = (x: unknown) => String(x ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const af = getPath(data, ["at_fault"]) as Loose | null | undefined;
+    let owner = getPath(data, ["at_fault", "owner"]) as Loose | null | undefined;
+    const drv = getPath(data, ["at_fault", "driver"]) as Loose | null | undefined;
+    // an owner the first read left EMPTY (null, or no name and no number): the check read is taken even when it is the driver's number
+    // (owner = driver is the common case: 8 of the 12 batch-13 cases); the worker still takes the insured's name / address from the driver
+    const blank = !owner || typeof owner !== "object" || (!name(owner.name) && !digits(owner.nric));
+    if (blank && af && typeof af === "object" && v && !v.unsure && digits(v.value)) {
+      owner = { name: "", nric: "", address: "", phone: "", dob: "", gender: "", state: "", city: "", postcode: "", ...(owner && typeof owner === "object" ? owner : {}) };
+      af.owner = owner;
+    }
+    if (owner && typeof owner === "object" && v && !v.unsure && digits(v.value)) {
+      const sameWho = blank || !drv || !name(drv.name) || name(drv.name) === name(owner.name);
+      const drvNo = drv ? digits(drv.nric) : "";
+      const firstFails = !digits(owner.nric) || (!sameWho && !!drvNo && digits(owner.nric) === drvNo);
+      const checkPasses = sameWho || !drvNo || digits(v.value) !== drvNo;
+      if (firstFails && checkPasses && digits(v.value) !== digits(owner.nric)) {
+        notes.push(blank ? `${f.label}: the first read left the owner empty; the check read of the ${f.doc} says ${JSON.stringify(v.value)}, used${drv && digits(drv.nric) === digits(v.value) ? " (the same number as the driver's)" : ""}`
+          : `${f.label}: first read ${JSON.stringify(String(owner.nric ?? ""))} is the driver's number or empty; the check read of the ${f.doc} says ${JSON.stringify(v.value)}, used`);
+        owner.nric = v.value.trim();
+      }
+    }
+    reader[f.key] = String(getPath(data, f.path) ?? "");
   }
   // a field the second reader is unsure of but reads the same as the first reader is not a disagreement
   // An empty answer from the second reader means "the pages do not show it" (often a page missing from the map): that is no evidence
