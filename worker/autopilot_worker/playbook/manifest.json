@@ -1,13 +1,16 @@
 {
- "version": "99b5c681f81a",
+ "version": "b34b5abcbda5",
  "files": {
-  "01-read-documents.md": "1a0e816ad4580472518f9f04cd966de36c1445388f1f7558b057679b556c4423",
+  "01-read-documents.md": "5f0c193f6dbecc42163808d17344816c5f695b007f97763471232fbf882d08da",
   "03-photo-naming.md": "cc9bbd172130b34c3cc771034a7d67e86134272b31c4efa1a91ef985dcab9caa",
   "06-upload-docs-and-photos.md": "06651b03ca90b3c11a6bddc7fc2799d12bbbbeaa16f6e6c73080c9b6391360fc",
   "07-select-parts-and-labour.md": "7d044ccdc4bbaf19f3db35936c32f7a1ce12a663ae3757536ed6e10d4aea4eb9",
   "08-estimate-details.md": "60f35b0db926b5b28eedcdcc070e73e7475ff235b0cf7a8c598a858557439653",
   "10-car-models.md": "f53ee9c6367600bbd142624b91e90e3de8adda4d1794ddb09bb1d5ba939d4807",
   "11-car-logos.md": "67b05a71a018bed9c3371c94aa5ba8c03602541ab84bb955d9ec675b012556f5",
+  "02-create-case.md": "e92048b1df84525d1bfb36556bcb08ee7f7bb0243595da6f2ce34448b0dbf7bd",
+  "04-adjuster-report.md": "58819d5a20113382f5d8496a78cf29bed0ff43bd237801df8323b3ea7e7083f8",
+  "12-model-choices.rules.md": "7c27ad6c284673b2a52b0012ccb7587ae4804768bbfc6ca2fc685e1056cdff8f",
   "names.json": "d64c76f5958f6e1f1fc7a7e37f9d1af5f65705789878e8862561b7346ce17567",
   "photo-rules.json": "d59bf3426b81a738b4681d9ac02b3311bb4b3ab24525b1bae98237eb32a37049",
   "labour_rules.json": "a84f7e04d631ebab1d7022618993c21579559ac0c92405999c2ccc9905f9241b",

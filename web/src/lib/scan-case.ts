@@ -160,7 +160,7 @@ export async function scanCase(id: string, mode: ScanMode = "retry", seen: strin
     // photos go to the naming desk in the background while the documents are read (R2-B14); a problem here must not stop the read
     photos = importCasePhotos(id, claimed[0].orgId).catch((e) => { console.error("scan: photo import failed", id, (e as Error)?.name); });
     const files = await db.select().from(schema.caseFiles).where(eq(schema.caseFiles.caseId, id));
-    const { data, usage, costUsd } = await readCaseDocs(files, { userId: claimed[0].createdBy, orgId: claimed[0].orgId, caseId: id }, { deadline: started + READ_BUDGET_MS });
+    const { data, usage, costUsd, notes } = await readCaseDocs(files, { userId: claimed[0].createdBy, orgId: claimed[0].orgId, caseId: id }, { deadline: started + READ_BUDGET_MS });
     const done = await db.update(schema.cases).set({
       status: data.missing.length ? "pending_doc" : "phase_a",
       error: null,
@@ -177,6 +177,8 @@ export async function scanCase(id: string, mode: ScanMode = "retry", seen: strin
       cacheTokens: usage.cache_read_input_tokens ?? 0, costUsd: costUsd.toFixed(4),
     });
     if (done.length) await db.insert(schema.caseEvents).values({ caseId: id, step: "read_docs", message: data.missing.length ? `Pending: ${data.missing.join("; ")}` : "Documents read" });
+    // what the code fixed and what the automatic second check changed or was unsure of (playbook 01): each on the case's activity, no personal data in the text
+    if (done.length) for (const message of notes.slice(0, 20)) await db.insert(schema.caseEvents).values({ caseId: id, step: "second_check", message }).catch(() => {});
     await notePhotosLeftOut(id, await photos); // the result is shown first; the case page and the desk pick the photos up when they are in
     // the worker's own intake used to queue the photo model; the web read closes that job, so the web queues it (owner 2026-12-01).
     // Before the intake closes: closing it lets the worker queue Phase A, whose gate waits on this job

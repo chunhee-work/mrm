@@ -30,11 +30,11 @@ def test_report_json_follows_playbook_04():
     assert D["adjFile"] == "EXT/22322999/TP" and D["reserve"] == "10000.00" and D["TL"] == "No"
     assert D["police"] == "TRAFIKKUANTAN/008375/26" and D["policeDate"] == "07/09/2026" and D["policeTimeBand"] == "23"
     assert D["policeStation"] == "IPD Kuantan" and D["stationGuessed"]  # no station in the report: placeholder, flagged for a person
-    assert D["lossDescCat"] == "Head to Rear" and D["lossState"] == "Pahang Darul Makmur"
+    assert D["lossDescCat"] == "Head to Rear" and D["lossState"] == "Pahang"
     i, c = D["insDriver"], D["claimant"]
-    assert (i["dob"], i["gender"], i["exp"], i["phone"], i["state"]) == ("01/01/1990", "Male", "18", "0139998888", "Terengganu Darul Iman")
+    assert (i["dob"], i["gender"], i["exp"], i["phone"], i["state"]) == ("01/01/1990", "Male", "18", "0139998888", "Terengganu")
     assert D["insured"]["name"] == "MUHAMMAD RAKHIMIE" and D["insured"]["addr"] == "Lot 2 Kg Dua"  # insured address = at-fault party's
-    assert (c["dob"], c["gender"], c["state"]) == ("24/01/1977", "Female", "Pahang Darul Makmur")
+    assert (c["dob"], c["gender"], c["state"]) == ("24/01/1977", "Female", "Pahang")
     assert D["clmDriver"]["name"] == c["name"]  # no separate driver: the claimant drove
     v = D["veh"]
     assert (v["eng"], v["jpjLogbook"], v["jpjReg"], v["cc"], v["odo"], v["labour"]) == ("K3VE123456", "-", "24/11/2015", "1495", "169199", "5 DR HATCH")
@@ -48,7 +48,7 @@ def test_dcd4004_owner_fixes_2026_11_29():
     D = build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)
     for who in ("insured", "insDriver"):  # never the policy's Cyberjaya address
         assert (D[who]["addr"], D[who]["city"], D[who]["postcode"]) == ("Lot 2 Kg Dua", "Kemaman", "24000")
-        assert D[who]["state"] == "Terengganu Darul Iman"
+        assert D[who]["state"] == "Terengganu"
     assert D["inspectAt"] == "Bengkel Kereta Sinar Gemilang, Kemaman"
     assert not any("odometer" in g or "Inspected" in g for g in D["cityGuessed"])
     # the police report gives no street: the policy street, said on the case
@@ -107,7 +107,7 @@ def test_dcd4004_owner_fixes_2026_11_29():
     kl = _person({"name": "A", "address": "No 3 Jalan Kuala Lumpur", "city": "Kuantan"}, TODAY)
     kb = _person({"name": "A", "address": "No 3 Jalan Kuala Lumpur", "city": "Kampung Batin"}, TODAY)
     assert kb["state"] == ""  # an unknown town with no postcode: no state from the street (the policy fills it for the same town)
-    assert kl["state"] == "Pahang Darul Makmur"  # the town's own state, never the town a street is named after
+    assert kl["state"] == "Pahang"  # the town's own state, never the town a street is named after
     pz = _person({"name": "A", "address": "LOT 20673K TAMAN PERMINT", "city": "Kuala Terengganu", "postcode": "21300"}, TODAY)
     assert pz["state"] and pz["cityGuessed"] == "town"  # filled from the town, and said on the case
     pcg = dict(rep, addr="-", state="Terengganu Darul Iman", city="Kemaman", postcode="24000", cityGuessed="postcode")
@@ -205,7 +205,7 @@ def test_helpers():
     assert impact_of(["Front Bumper", "Fender RH", "Front Door RH"]) == "side"  # a front corner is Head to Side
     assert impact_of(["Rear Bumper", "Front Bumper"]) is None
     assert labour_rx("SEDAN") == "4 DR|SALOON" and labour_rx("MPV") == "MPV" and labour_rx("") is None
-    assert state_name("Penang") == "Pulau Pinang (Island)" and state_name("Kedah") == "Kedah Darul Aman"
+    assert state_name("Penang") == "Pulau Pinang (Island)" and state_name("Kedah") == "Kedah"
 
 
 # --- the page: a cut-down dsp_estmain with the owner's field names -------------------------------------------------------------------------
@@ -313,3 +313,36 @@ def test_workshop_town_is_used_only_for_the_workshop_the_case_was_made_with():
     assert "place" not in _CdpDriver._workshop_with_place(other)
     old = SimpleNamespace(workshop=lambda _l: {"name": "Bengkel Ali Jaya"}, workshop_place=lambda: "Bengkel Ali Jaya, Kuantan")
     assert "place" not in _CdpDriver._workshop_with_place(old)  # no record of which workshop: never guessed
+
+
+def test_owner_2026_12_09_state_short_name_experience_on_accident_date_coll_type_and_new_vehicle_fields():
+    from autopilot_worker.my_postcode import _key
+    # one key for the short and the long state names, so a postcode's state matches whichever spelling the report has
+    assert _key("Terengganu") == _key("Terengganu Darul Iman") == _key("Terengganu D.I.") == "terengganu"
+    assert _key("Wilayah Persekutuan Kuala Lumpur") == _key("Kuala Lumpur")
+    assert state_name("Terengganu Darul Iman") == "Terengganu" and state_name("Johor Darul Ta'zim") == "Johor" and state_name("Negeri Sembilan Darul Khusus") == "Negeri Sembilan"
+    assert state_name("Pulau Pinang (Mainland)") == "Pulau Pinang (Mainland)"
+    # driving experience = full years of age on the accident date - 18, whatever day the report is built
+    d = report_case()
+    d["police"]["accident_datetime"] = "2026-01-10 14:00"
+    d["at_fault"]["driver"].update(nric="900115-03-5531")  # born 15 Jan 1990: 35 on 10 Jan 2026 -> 35-18 = 17 (36 on 15 Jan)
+    late = build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES)  # built "today" (2026-12-09 or later): age then would be 36
+    assert late["insDriver"]["exp"] == "17"
+    d["at_fault"]["driver"].update(nric="900110-03-5531")  # birthday on the accident day: 36 -> 18
+    assert build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES)["insDriver"]["exp"] == "18"
+    # Merimen's collision type is "Private Vehicle"; the new RC fields travel when read, stay "" when not
+    D = build_report(report_case(), case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)
+    assert D["collType"] == "Private Vehicle" and (D["veh"]["fuel"], D["veh"]["vehClass"], D["veh"]["status"], D["veh"]["roadTax"]) == ("", "", "", "")
+    d = report_case()
+    d["client_vehicle"].update(fuel="Diesel", veh_class="Private", status="Locally Assembled", road_tax_expiry="2027-03-01")
+    v = build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)["veh"]
+    assert (v["fuel"], v["vehClass"], v["status"], v["roadTax"]) == ("Diesel", "Private", "Locally Assembled", "01/03/2027")
+
+
+def test_coll_type_comes_from_the_read_then_the_notes():
+    d = report_case()
+    assert build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)["collType"] == "Private Vehicle"
+    d["coll_type"] = "Motor Cycle"
+    assert build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)["collType"] == "Motor Cycle"
+    d["coll_type"], d["notes"] = "", "the at-fault vehicle is a motosikal"
+    assert build_report(d, case_id="1", ext_id="2", workshop=WS, photo_names=NAMES, today=TODAY)["collType"] == "Motor Cycle"

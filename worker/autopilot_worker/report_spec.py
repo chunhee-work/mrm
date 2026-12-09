@@ -15,11 +15,13 @@ from .my_postcode import guess_city, postcode_for
 
 DEFAULT_PHONE = "0123456789"  # user rule 2026-08-17: never NOPHONE, a valid MY mobile placeholder
 
-# playbook 04 "State names are the full ones". The reader is told to write them in full; short forms are mapped here.
+# Merimen's own state spelling (owner 2026-12-09, batch 13 against the data really used): the short name, "Terengganu", never
+# "Terengganu Darul Iman". reportpar's SV() matches the option text as a regex, so the short name finds the option either way.
+# Wilayah Persekutuan names stay as they are; Pulau Pinang keeps (Island) / (Mainland).
 STATES = {
-    "terengganu": "Terengganu Darul Iman", "kedah": "Kedah Darul Aman", "perlis": "Perlis Indera Kayangan", "pahang": "Pahang Darul Makmur",
-    "kelantan": "Kelantan Darul Naim", "johor": "Johor Darul Takzim", "perak": "Perak Darul Ridzuan", "selangor": "Selangor Darul Ehsan",
-    "negeri sembilan": "Negeri Sembilan Darul Khusus", "melaka": "Melaka", "malacca": "Melaka", "sabah": "Sabah", "sarawak": "Sarawak",
+    "terengganu": "Terengganu", "kedah": "Kedah", "perlis": "Perlis", "pahang": "Pahang",
+    "kelantan": "Kelantan", "johor": "Johor", "perak": "Perak", "selangor": "Selangor",
+    "negeri sembilan": "Negeri Sembilan", "melaka": "Melaka", "malacca": "Melaka", "sabah": "Sabah", "sarawak": "Sarawak",
     "kuala lumpur": "Wilayah Persekutuan Kuala Lumpur", "putrajaya": "Wilayah Persekutuan Putrajaya", "labuan": "Wilayah Persekutuan Labuan",
 }
 
@@ -32,9 +34,17 @@ def state_name(raw: str) -> str:
     if "pinang" in low or "penang" in low:
         return t if "(" in t else "Pulau Pinang (Island)"  # the reader keeps Island / Mainland when the address says it
     for k, v in STATES.items():
-        if low.startswith(k) or low == v.lower():
+        if low.startswith(k) or low == v.lower() or low.startswith("wilayah persekutuan " + k):
             return v
     return t
+
+
+def coll_type(d: dict) -> str:
+    """Merimen's collision type: the read's own `coll_type` (the second check settles it), else the notes; "Private Vehicle" by default."""
+    t = _s(d.get("coll_type"))
+    if re.search(r"motor\s*cycle|motosikal", t or _s(d.get("notes")), re.I):
+        return "Motor Cycle"
+    return t if re.fullmatch(r"private vehicle", t, re.I) else "Private Vehicle"
 
 
 def city_name(raw: str) -> str:
@@ -52,6 +62,14 @@ def nric_dob_gender(nric: str, today: date) -> tuple[str, str]:
         return "", ""
     y = 2000 + yy if 2000 + yy <= today.year - 16 else 1900 + yy  # a driver is at least 16
     return f"{dd:02d}/{mm:02d}/{y}", ("Male" if int(n[-1]) % 2 else "Female")
+
+
+def _dmy_to_date(dmy: str | None) -> date | None:
+    m = re.match(r"(\d{2})/(\d{2})/(\d{4})$", dmy or "")
+    try:
+        return date(int(m.group(3)), int(m.group(2)), int(m.group(1))) if m else None
+    except ValueError:
+        return None
 
 
 def driving_exp(dob: str, today: date) -> str:
@@ -294,6 +312,7 @@ def _person(p: dict | None, today: date) -> dict:
     guessed = ""
     if not city and (addr or postcode):  # owner 2026-11-28: never stop on a missing city; the guess is said on the case
         city, state, guessed = guess_city(postcode=postcode, state=state, address=addr)
+        state = state_name(state)
     elif city and not state:  # "21300 Kuala Terengganu" with no state: the town's own state (never another source's), said on the case
         # the city alone, else the postcode: a street named after another town ("Jalan Kuala Lumpur") never gives the state
         state = state_name(guess_city(postcode="", state="", address=city)[1] or (guess_city(postcode=postcode, state="", address=postcode)[1] if postcode else ""))
@@ -310,8 +329,9 @@ def _person(p: dict | None, today: date) -> dict:
 def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop: dict | None, photo_names: list[str], extras: dict | None = None,
                  today: date | None = None) -> dict:
     """The report JSON reportpar.mjs reads (same keys), for one case. `extras` may carry what only a photo shows: colour, odometer."""
-    today = today or date.today()
     d = case_data or {}
+    # owner 2026-12-09: driving experience = full years of age ON THE ACCIDENT DATE - 18 (not on the day the report is built)
+    today = today or _dmy_to_date(date_dmy(_s((d.get("police") or {}).get("accident_datetime")))) or date.today()
     ex = extras or {}
     if not case_id or not ext_id:
         raise SpecError("no_case", "the Merimen case id or ext id is not stored")
@@ -336,6 +356,7 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
     loss_guessed = ""
     if not loss_city and (loss_pc or _s(police.get("place"))):
         loss_city, loss_state, loss_guessed = guess_city(postcode=loss_pc, state=loss_state, address=_s(police.get("place")))
+        loss_state = state_name(loss_state)
     parties = [("at-fault driver", ins_driver), ("claimant", claimant), ("claimant driver", clm_driver)]  # the insured shares the driver's set
     guessed = [f"{who} state {p['state']} (from the town {p['city']})" if p["cityGuessed"] == "town" else
                f"{who} city {p['city']} (from the {p['cityGuessed']})" for who, p in parties if p.get("cityGuessed")]
@@ -408,7 +429,7 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
         "policeStation": station or (f"IPD {town.title()}" if town else ""),
         "stationGuessed": not station,
         "damType": "THIRD PARTY PROPERTY DAMAGE" if takaful_my else "Collision",
-        "collType": "Motor Cycle" if re.search(r"motor\s*cycle|motosikal", _s(d.get("notes")), re.I) else "Private",
+        "collType": coll_type(d),
         "lossDescCat": "Motor Collision" if takaful_my else LOSS[impact], "impact": impact,
         "lossSelect": "Collision" if takaful_my else "",
         "accPlace": _s(police.get("place")), "lossState": loss_state, "lossCity": loss_city,
@@ -421,6 +442,8 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
         "veh": {"eng": _s(veh.get("engine_no")).upper(), "jpjLogbook": _s(veh.get("jpj_log_book_no")) or "-",
                 "jpjReg": date_dmy(_s(veh.get("registration_date"))) or "", "manYear": year,
                 "cc": (re.search(r"\d{3,5}", _s(veh.get("cc")).replace(",", "")) or [""])[0],
-                "assembly": veh.get("assembly_type") or "Locally Assembled", "colour": colour, "odo": odo or "0", "labour": lab},
+                "assembly": veh.get("assembly_type") or "Locally Assembled", "colour": colour, "odo": odo or "0", "labour": lab,
+                # read from the RC / photos (owner 2026-12-09); "" = not read, the script keeps its old default (Petrol / Private)
+                "fuel": _s(veh.get("fuel")), "status": _s(veh.get("status")), "vehClass": _s(veh.get("veh_class")), "roadTax": date_dmy(_s(veh.get("road_tax_expiry"))) or ""},
     }
     return out

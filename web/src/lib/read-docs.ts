@@ -4,6 +4,8 @@ import { get } from "@/lib/store";
 import type Anthropic from "@anthropic-ai/sdk";
 import { FILES_BETA, documentRefusal, trackedParse, zodOutputFormat, uploadPdf, deleteFile, MODEL, type CallCtx } from "./claude";
 import { playbookBlock, playbookTag } from "@/lib/playbook/prompt";
+import { fixCaseData } from "./case-fixes";
+import { PAGE_KINDS, secondCheck, selectPages, type PageMapItem } from "./second-check";
 import { costOf, tokensOf } from "./pricing";
 import { badFileName } from "./case-text";
 import { runPool } from "./pool";
@@ -18,7 +20,7 @@ const Person = z.object({
   name: z.string(), nric: z.string(), address: z.string(), phone: z.string(),
   dob: z.string().describe("YYYY-MM-DD; from the document, or the NRIC's first six digits (YYMMDD) when it is a 12-digit Malaysian NRIC"),
   gender: z.string().describe("Male or Female. From the document; else the NRIC's last digit (odd = Male, even = Female); \"\" if neither"),
-  state: z.string().describe("Full Merimen state name, e.g. Terengganu Darul Iman, Pulau Pinang (Island); \"\" if not in the address"),
+  state: z.string().describe("Merimen's short state name: Terengganu (never Terengganu Darul Iman), Kedah, Selangor, Wilayah Persekutuan Kuala Lumpur, Pulau Pinang (Island) or (Mainland); \"\" if not in the address"),
   city: z.string(), postcode: z.string().describe("5 digits, \"\" if not in the address"),
 });
 const Policy = z.object({
@@ -36,6 +38,11 @@ export const CaseData = z.object({
     status_asal: z.string(), assembly_type: z.enum(["Locally Assembled", "Reconditioned", "New Import"]).nullable(),
     kelas_kegunaan: z.string(), body_type: z.string(), year_body: z.string(),
     registration_date: z.string().describe("YYYY-MM-DD"),
+    // never read before (batch 13): "" when the documents do not show it
+    fuel: z.string().describe("Petrol, Diesel, Hybrid or Electric, from the RC or the photos' badge; \"\" if not shown"),
+    status: z.string().describe("The vehicle's status as the RC words it (Status Asal), verbatim; \"\" if not shown"),
+    veh_class: z.string().describe("Vehicle class from the RC's Kelas Kegunaan: Private, Commercial...; \"\" if not shown"),
+    road_tax_expiry: z.string().describe("YYYY-MM-DD, the road tax expiry on the RC or the road tax disc; \"\" if not shown"),
   }),
   client_policy: Policy.nullable().describe("Null when the bundle has no claimant insurance (not a blocker)"),
   police: z.object({
@@ -44,7 +51,9 @@ export const CaseData = z.object({
     blamed_plate: z.string(), client_report_no: z.string(),
     station: z.string().describe("The police station (IPD / balai) of OUR client's report, e.g. 'BP Pekan'; \"\" if not stated"),
     loss_state: z.string(), loss_city: z.string(), loss_postcode: z.string().describe("Where the accident happened, as in Person.state/city/postcode"),
+    impact: z.string().describe("Where OUR client's car was hit, as the police result / reports say it: front, rear or side (left/right = side); \"\" if not stated"),
   }),
+  coll_type: z.string().describe("\"Private Vehicle\" or \"Motor Cycle\": what the at-fault vehicle is"),
   client_driver: Person.nullable(),
   at_fault: z.object({
     plate: z.string(), policy: Policy.nullable().describe("Policy whose period covers the accident date"),
@@ -53,6 +62,9 @@ export const CaseData = z.object({
   total_loss: z.boolean(),
   missing: z.array(z.string()).describe("Documents truly missing after reading every page, e.g. 'at-fault I-SEARCH page'"),
   notes: z.string(),
+  page_map: z.array(z.object({
+    kind: z.enum(PAGE_KINDS), file: z.string().describe("The file name exactly as given in \"File: <name>\""), pages: z.array(z.number()).describe("1-based page numbers in that file"),
+  })).describe("Where the pages that matter are: keputusan (police result), police_client, police_at_fault, rc, our_policy, isearch (the at-fault plate's page) and up to 4 overview_photo pages (whole car, front and rear). Used by the automatic second check; no page numbers you are unsure of"),
 });
 export type CaseDataT = z.infer<typeof CaseData>;
 
@@ -86,6 +98,10 @@ Rules:
 - Unclear digit or word that IS in the bundle: zoom mentally and give your best reading.
 - People: read date of birth, gender, state, city and postcode of every person you return. A Malaysian 12-digit NRIC gives the date of birth (YYMMDD; 00-29 = 20xx unless the age makes it impossible) and gender (last digit odd = Male, even = Female). Never invent an address part that is not in the bundle.
 - at_fault.driver = the at-fault driver as written in THEIR OWN police report (name, NRIC, phone and the address they gave there). at_fault.owner = the at-fault policy holder from the insurance / I-SEARCH page. Never copy the policy address into the driver.
+- Read these carefully (the usual misses on real cases): the accident place = the full place text of the police result / our client's report; claimant address = the RC Alamat; the insured and at-fault driver address = the address in THEIR OWN police report; the police station (IPD / balai) of OUR client's report; city and postcode from the last line of an address ("21300 KUALA TERENGGANU"); the loss postcode from the accident place; every phone number in Butir Pengadu of both reports (60 or 0 in front, digits only).
+- State names are Merimen's short names: Terengganu, Kedah, Perlis, Pahang, Kelantan, Johor, Perak, Selangor, Negeri Sembilan, Melaka, Sabah, Sarawak, Wilayah Persekutuan Kuala Lumpur, Pulau Pinang (Island) or (Mainland). Never "Darul ...".
+- Insurer names as the policy writes them, in full ("... Berhad"); collision type coll_type = "Private Vehicle" unless the at-fault vehicle is a motorcycle ("Motor Cycle"). fuel, veh_class and road_tax_expiry only when the RC or the photos show them.
+- page_map: for the automatic second check, list where the pages that matter are (file name exactly as in "File: <name>", 1-based page numbers).
 - When a text field is not in the bundle, return exactly "" (empty text). Never write N/A, -, none, unknown or similar; null only where the field allows it. Dates as YYYY-MM-DD.
 
 ${playbookBlock("read_docs")}`;
@@ -204,7 +220,7 @@ const blobBase64 = async (url: string, name = "file.pdf"): Promise<string> => (a
  * it a hung call held the function until the platform killed it and the case stayed on "Reading documents" (U10).
  * `load` and `parse` are replaced in tests only.
  */
-type ReadOpts = { deadline?: number; load?: typeof blobBase64; parse?: typeof trackedParse; upload?: typeof uploadPdf; remove?: typeof deleteFile };
+type ReadOpts = { deadline?: number; load?: typeof blobBase64; parse?: typeof trackedParse; upload?: typeof uploadPdf; remove?: typeof deleteFile; check?: typeof secondCheck | false };
 
 export async function readCaseDocs(files: { kind: string; blobUrl: string; originalName: string }[], ctx: Omit<CallCtx, "purpose">, opts: ReadOpts = {}) {
   const pdfs = files.filter((f) => f.kind === "pdf");
@@ -238,7 +254,6 @@ export async function readCaseDocs(files: { kind: string; blobUrl: string; origi
       uploaded.push(id);
       block = { type: "document", source: { type: "file", file_id: id } };
     } else block = { type: "document", source: { type: "base64", media_type: "application/pdf", data: b64s[i] } };
-    b64s[i] = ""; // free the text as soon as it is uploaded or placed
     docs.push({ name: pdfs[i].originalName, block });
     content.push({ type: "text", text: `File: ${pdfs[i].originalName}` }, block);
   }
@@ -273,7 +288,30 @@ export async function readCaseDocs(files: { kind: string; blobUrl: string; origi
   });
   if (res.stop_reason === "refusal") throw new Error("Claude declined this request");
   if (!res.parsed_output) throw new Error("no structured output (stop_reason: " + res.stop_reason + ")");
-  return { data: normalizeCaseData(res.parsed_output) as CaseDataT, usage: res.usage, costUsd: costOf(String(res.model || MODEL), tokensOf(res.usage as never)) ?? 0 };
+  const read = normalizeCaseData(res.parsed_output) as CaseDataT;
+  const pageMap = (read.page_map ?? []) as PageMapItem[];
+  delete (read as Partial<CaseDataT>).page_map; // only for the check below: not stored with the case
+  const fixed = fixCaseData(read);
+  let data = fixed.data;
+  const notes = [...fixed.changes];
+  let usage: Anthropic.Messages.Usage = res.usage;
+  let costUsd = costOf(String(res.model || MODEL), tokensOf(res.usage as never)) ?? 0;
+  if (opts.check !== false) {
+    // the automatic second check (owner 2026-12-09): never fails the read; a problem of its own is a note on the case
+    try {
+      const pages = await selectPages(docs.map((d, i) => ({ name: d.name, bytes: () => Buffer.from(b64s[i], "base64") })), pageMap);
+      if (!pages) notes.push("Second check skipped: the reader named no pages to look at");
+      else {
+        const r = await (opts.check ?? secondCheck)(data as never, pages, { deadline, ctx, parse: opts.parse });
+        data = r.data as unknown as CaseDataT;
+        notes.push(...r.notes);
+        if (r.missing.length) data = { ...data, missing: [...data.missing, ...r.missing] };
+        costUsd += r.costUsd;
+        usage = { ...usage, input_tokens: usage.input_tokens + r.usage.input_tokens, output_tokens: usage.output_tokens + r.usage.output_tokens, cache_read_input_tokens: (usage.cache_read_input_tokens ?? 0) + r.usage.cache_read_input_tokens };
+      }
+    } catch (e) { notes.push("Second check skipped: it could not run"); console.error("second check failed", (e as Error)?.name); }
+  }
+  return { data, usage, costUsd, notes };
   } finally {
     // the customer's PDFs must not stay at the provider: delete every uploaded file, whatever the read ended in
     await Promise.all(uploaded.map((id) => (opts.remove ?? deleteFile)(id)));

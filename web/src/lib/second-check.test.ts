@@ -1,0 +1,96 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { PDFDocument } from "pdf-lib";
+import { secondCheck, selectPages, norm } from "./second-check";
+
+const base = () => ({
+  plate: "ABC1234", impact: "", coll_type: "Private Vehicle",
+  client_vehicle: { jpj_log_book_no: "A111", owner: { address: "NO 1 JALAN SATU 21300 KUALA TERENGGANU", phone: "0123456789" } },
+  client_policy: { insurer: "Allianz General Insurance Company (Malaysia) Berhad" },
+  at_fault: { plate: "WXY9999", policy: { policy_no: "P/123/45", insurer: "Etiqa General Insurance Berhad" }, driver: { address: "LOT 2 KG DUA", phone: "0139998888" } },
+  police: { impact: "rear", loss_postcode: "21300" },
+  missing: [] as string[],
+});
+type V = { key: string; value: string; unsure?: boolean };
+const reply = (vals: V[]) => ({ model: "claude-opus-5-5", usage: { input_tokens: 1000, output_tokens: 200 }, parsed_output: { values: vals.map((v) => ({ unsure: false, ...v })) } });
+const run = (first: ReturnType<typeof base>, answers: V[][]) => {
+  let n = 0; const asked: string[] = [];
+  const parse = (async (_c: unknown, params: { messages: { content: { text?: string }[] }[] }) => { asked.push(params.messages[0].content[1].text ?? ""); return reply(answers[n++] ?? []); }) as never;
+  return secondCheck(first as never, Buffer.from("%PDF"), { parse, deadline: Date.now() + 120_000, ctx: { userId: null, orgId: null, caseId: null } }).then((r) => ({ r, calls: n, asked }));
+};
+const same = (d: ReturnType<typeof base>): V[] => [
+  { key: "impact", value: "rear" }, { key: "coll_type", value: "Private Vehicle" }, { key: "atfault_plate", value: "WXY 9999" }, { key: "atfault_policy", value: "P/123/45" },
+  { key: "atfault_insurer", value: "Etiqa General Insurance" }, { key: "client_insurer", value: "Allianz" }, { key: "claimant_address", value: d.client_vehicle.owner.address },
+  { key: "insured_address", value: "Lot 2, Kg Dua" }, { key: "jpj_log_book", value: "A111" }, { key: "loss_postcode", value: "21300" },
+  { key: "claimant_phone", value: "+60123456789" }, { key: "atfault_phone", value: "013-999 8888" },
+];
+
+test("second check: everything agrees -> one call, nothing changed, no note", async () => {
+  const { r, calls } = await run(base(), [same(base())]);
+  assert.equal(calls, 1);
+  assert.deepEqual([r.notes, r.missing], [[], []]);
+  assert.deepEqual(r.data, base());
+  assert.ok(r.costUsd > 0 && r.usage.input_tokens === 1000);
+});
+
+test("second check: a disagreement goes to a third call; it sides with the second reader -> the value changes, one note", async () => {
+  const second = same(base()).map((v) => (v.key === "loss_postcode" ? { ...v, value: "21400" } : v));
+  const { r, calls, asked } = await run(base(), [second, [{ key: "loss_postcode", value: "21400" }]]);
+  assert.equal(calls, 2);
+  assert.match(asked[1], /disagree/);
+  assert.ok(!asked[1].includes("impact:"), "the third call is only about the disputed fields");
+  assert.equal((r.data as ReturnType<typeof base>).police.loss_postcode, "21400");
+  assert.deepEqual(r.notes, ["Second check changed loss postcode"]);
+  assert.deepEqual(r.missing, []);
+});
+
+test("second check: the third call sides with the reader -> nothing changes", async () => {
+  const second = same(base()).map((v) => (v.key === "claimant_phone" ? { ...v, value: "0199999999" } : v));
+  const { r } = await run(base(), [second, [{ key: "claimant_phone", value: "0123456789" }]]);
+  assert.equal((r.data as ReturnType<typeof base>).client_vehicle.owner.phone, "0123456789");
+  assert.deepEqual([r.notes, r.missing], [[], []]);
+});
+
+test("second check: still unsure -> a field that cannot change after save waits like a missing document; another field only gets a note", async () => {
+  const second = same(base()).map((v) => (v.key === "atfault_policy" ? { ...v, value: "P/123/46" } : v.key === "insured_address" ? { ...v, value: "Lot 9 Kg Tiga" } : v));
+  const { r } = await run(base(), [second, [{ key: "atfault_policy", value: "", unsure: true }, { key: "insured_address", value: "", unsure: true }]]);
+  assert.equal((r.data as ReturnType<typeof base>).at_fault.policy.policy_no, "P/123/45", "unsure: the reader's value is kept");
+  assert.equal(r.missing.length, 1);
+  assert.match(r.missing[0], /^at-fault policy number/);
+  assert.equal(r.notes.length, 2);
+  assert.match(r.notes.join("|"), /insured address: kept as read/);
+});
+
+test("second check: a failed third call counts as unsure; no time left skips the check with a note", async () => {
+  const second = same(base()).map((v) => (v.key === "coll_type" ? { ...v, value: "Motor Cycle" } : v));
+  let n = 0;
+  const parse = (async () => { if (n++ === 0) return reply(second); throw new Error("overloaded"); }) as never;
+  const r = await secondCheck(base() as never, Buffer.from("%PDF"), { parse, deadline: Date.now() + 120_000, ctx: { userId: null, orgId: null, caseId: null } });
+  assert.equal(r.data.coll_type, "Private Vehicle");
+  assert.match(r.missing[0], /^claim type/);
+  const late = await secondCheck(base() as never, Buffer.from("%PDF"), { parse: (async () => { throw new Error("never"); }) as never, deadline: Date.now() + 1000, ctx: { userId: null, orgId: null, caseId: null } });
+  assert.deepEqual(late.notes, ["Second check skipped: no time left"]);
+  assert.deepEqual(late.data, base());
+});
+
+test("second check: a null parent (no at-fault driver) is not checked; comparison forms", async () => {
+  const d = base() as Record<string, any>; d.at_fault.driver = null;
+  const { r, asked } = await run(d as never, [same(base()).filter((v) => !/insured_address|atfault_phone/.test(v.key))]);
+  assert.ok(!asked[0].includes("insured_address") && !asked[0].includes("atfault_phone"));
+  assert.deepEqual(r.notes, []);
+  assert.equal(norm("digits", "+60 12-345 6789"), "0123456789");
+  assert.equal(norm("insurer", "Tune Insurance Malaysia Bhd"), norm("insurer", "TUNE INSURANCE MALAYSIA BERHAD"));
+  assert.equal(norm("impact", "Head to Rear"), "rear");
+});
+
+test("selectPages: only the named pages of the named files, 4 overview photos at most; none named -> null", async () => {
+  const mk = async (n: number) => { const p = await PDFDocument.create(); for (let i = 0; i < n; i++) p.addPage([100 + i, 100]); return Buffer.from(await p.save()); };
+  const a = await mk(6), b = await mk(3);
+  const pdfs = [{ name: "a.pdf", bytes: () => a }, { name: "b.pdf", bytes: () => b }];
+  const out = await selectPages(pdfs, [{ kind: "rc", file: "a.pdf", pages: [2] }, { kind: "keputusan", file: "b.pdf", pages: [1, 9] }, { kind: "overview_photo", file: "a.pdf", pages: [3, 4, 5, 6, 6] }, { kind: "other", file: "a.pdf", pages: [1] }]);
+  const doc = await PDFDocument.load(out!);
+  assert.equal(doc.getPageCount(), 6); // a.pdf pages 2 (rc) and 3-6 (four overview photos), b.pdf page 1; page 9 does not exist, the 'other' kind is ignored
+  assert.deepEqual(doc.getPages().map((pg) => pg.getWidth()), [101, 102, 103, 104, 105, 100]);
+  assert.equal(await selectPages(pdfs, []), null);
+  assert.equal(await selectPages(pdfs, [{ kind: "rc", file: "nope.pdf", pages: [1] }]), null);
+});

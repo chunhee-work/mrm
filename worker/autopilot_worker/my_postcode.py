@@ -118,7 +118,12 @@ _TOWNS = sorted(_TOWN_STATE, key=len, reverse=True)
 
 
 def _key(state: str) -> str:
-    return re.sub(r"\s*\(.*\)", "", state or "").strip().lower()
+    """One key for a state's short and long names (Merimen writes "Terengganu", the table "Terengganu Darul Iman", an address
+    "Terengganu D.I."): the "(Island)" part, a "Wilayah Persekutuan" prefix and a "Darul ..."/"Indera Kayangan" tail are dropped."""
+    t = re.sub(r"\s*\(.*\)", "", state or "").strip().lower()
+    t = re.sub(r"^wilayah\s+persekutuan\s+", "", t)
+    t = re.sub(r"\s+(?:dar(?:ul|ol|-ul)?\b.*|d\.[a-z]\.?|indera\s+kayangan)$", "", t)
+    return t.strip()
 
 
 def lookup(postcode: str) -> tuple[str, str] | None:

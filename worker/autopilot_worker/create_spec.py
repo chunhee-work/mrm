@@ -30,12 +30,25 @@ INSURERS: list[tuple[re.Pattern, str, str]] = [
     (re.compile(r"takaful\s+malaysia|syarikat\s+takaful", re.I), "Syarikat Takaful Malaysia Am", "72"),
     (re.compile(r"generali", re.I), "Generali", "37"),
     (re.compile(r"sompo|berjaya\s+general", re.I), "Berjaya Sompo", "32"),
+    (re.compile(r"hong\s*leong.*(?:msig|takaful)|(?:msig|takaful).*hong\s*leong", re.I), "Hong Leong MSIG Takaful", "8070"),
     (re.compile(r"msig|mitsui\s+sumitomo", re.I), "MSIG", "44"),
     (re.compile(r"\brhb\b", re.I), "RHB", "67"),
     (re.compile(r"tokio", re.I), "Tokio Marine", "64"),
     (re.compile(r"\baig\b", re.I), "AIG", "29"),
     (re.compile(r"pacific\s*(?:&|and)\s*orient|\bp\s*&\s*o\b", re.I), "Pacific & Orient", "38"),
     (re.compile(r"the\s+pacific|pacific\s+insurance", re.I), "The Pacific", "57"),
+    # owner 2026-12-09 (batch 13): the Merimen insurer dropdown (ddlbInsurer / ddlb3INSCOID, tools/batch + mac_host/model_opts_*.json __ins3) holds
+    # these too; the create picks by COID, so a case against them is created like any other. Lonpac: its cases cannot be deleted in Merimen, so the
+    # duplicate-case check before the create (create_step / case_guard) must stay on.
+    (re.compile(r"lonpac", re.I), "Lonpac", "34"),
+    (re.compile(r"\btune\b", re.I), "Tune", "46"),
+    (re.compile(r"\baia\b", re.I), "AIA General", "77"),
+    (re.compile(r"chubb", re.I), "Chubb", "50"),
+    (re.compile(r"great\s+eastern", re.I), "Great Eastern General", "69"),
+    (re.compile(r"progressive\s+insurance", re.I), "Progressive", "40"),
+    (re.compile(r"\bqbe\b", re.I), "QBE", "41"),
+    (re.compile(r"prudential.*takaful|\bbsn\b.*takaful", re.I), "Prudential BSN Takaful", "3062"),
+    (re.compile(r"sun\s*life.*takaful", re.I), "Sun Life Malaysia Takaful", "2622"),
 ]
 
 # Liberty files by region, from the accident place (a branch "HQ" fails the create with VDV9302). Same rules as jev-checks.ts.
@@ -71,7 +84,7 @@ PLAN_FIELD = {"plate": "plate", "chassis_no": "chassis", "vehicle_model": "vehic
 
 
 def pending_doc(code: str, detail: str, case_data: dict | None) -> str | None:
-    """The document a create stop waits for, or None when the stop is not about a document (account setup, Lonpac)."""
+    """The document a create stop waits for, or None when the stop is not about a document (account setup)."""
     d = case_data or {}
     af = d.get("at_fault") or {}
     afplate = _s(af.get("plate") or (d.get("police") or {}).get("blamed_plate")).upper().replace(" ", "")
@@ -263,9 +276,6 @@ def build_spec(case_data: dict | None, plate: str, profile: dict | None, worksho
     if hour is None:
         raise SpecError("missing_data", "accident time")
     ins = insurer_of(_s(pol.get("insurer")))
-    if ins is None and re.search(r"lonpac", _s(pol.get("insurer")), re.I):
-        # playbook 02: Lonpac cases cannot be deleted in Merimen, the spare Lonpac case is reused by hand instead of making a new one
-        raise SpecError("insurer_lonpac", "reuse the spare Lonpac case (playbook 02), do not create a new one")
     if ins is None:
         raise SpecError("insurer_unknown", _s(pol.get("insurer"))[:80])
     ins_name, coid = ins

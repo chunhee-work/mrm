@@ -76,7 +76,7 @@ async function reportOne(ctx,PLATE){
   var mph=ph(D.claimant.phone&&D.claimant.phone!=='NOPHONE'?D.claimant.phone:DEFPHONE);if(mph[1]){await setPref('sleCMDPhone1pref',mph[0]);await T('sleCMDPhone1',mph[1]);}
   // VEHICLE
   await T('sleENGNO',D.veh.eng);await T('sleJPJNO',D.veh.jpjLogbook);await T('sleJPJREG',D.veh.jpjReg);await T('sleVHMANYEAR',D.veh.manYear);await T('sleVehCC',D.veh.cc);
-  await SV('ddlbAssemType','Locally Assembled');await SV('ddlbVehClass','Private');await SV('sleFUELTYPE','Petrol');
+  await SV('ddlbAssemType','Locally Assembled');await SV('ddlbVehClass',D.veh.vehClass||'Private');await SV('sleFUELTYPE',D.veh.fuel||'Petrol');
   await SV('ddlbCOLORID','^'+D.veh.colour+'$');await T('sleODO',D.veh.odo);await SV('ddlbODOUNITS','km|Kilo');
   // CONDITION
   await SV('ddlbGENCON','Good');await SV('ddlbDRIVEABLE','Yes');await SV('ddlbConDamage','Moderate');await SV('ddlbPREDAMAGE','^No');

@@ -62,10 +62,11 @@ def test_an_unknown_at_fault_insurer_stops():
     with pytest.raises(SpecError) as e:
         build_spec(cd, "BNN6055", PROFILE, WORKSHOP)
     assert e.value.code == "insurer_unknown"
-    cd["at_fault"]["policy"]["insurer"] = "Lonpac Insurance Bhd"  # the spare-case rule (playbook 02) has its own reason
-    with pytest.raises(SpecError) as e:
-        build_spec(cd, "BNN6055", PROFILE, WORKSHOP)
-    assert e.value.code == "insurer_lonpac" and "spare" in e.value.detail
+    # owner 2026-12-09: Lonpac and Tune are known insurers now (COID 34 / 46), the create builds a spec for them
+    for text, name, coid in (("Lonpac Insurance Bhd", "Lonpac", "34"), ("Tune Insurance Malaysia Berhad", "Tune", "46")):
+        cd["at_fault"]["policy"]["insurer"] = text
+        sp = build_spec(cd, "BNN6055", PROFILE, WORKSHOP)
+        assert (sp.insurer, sp.ins_coid) == (name, coid)
 
 
 def test_liberty_needs_a_region_from_the_place_and_hq_never_goes_out():
@@ -158,7 +159,7 @@ def test_a_missing_field_names_the_document_that_holds_it():
     assert pending_doc("insurer_unknown", "Some Insurer", d) == "ABC123 insurer name"
     assert pending_doc("client_insurance", "", d) == "claimant insurance policy"
     assert pending_doc("liberty_branch", "", d) == "police report (accident place)"
-    for code in ("profile_incomplete", "workshop_missing", "insurer_lonpac"):  # account setup and Lonpac are not documents
+    for code in ("profile_incomplete", "workshop_missing"):  # account setup is not a document
         assert pending_doc(code, "", d) is None
 
 
