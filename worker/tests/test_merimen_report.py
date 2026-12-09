@@ -372,3 +372,11 @@ def test_data_json_has_the_mac_shape_for_the_new_fields():
     assert data_json({"plate": "BNN6055", "case_data": d}, profile=PROFILE, workshop={"slot": 1, "name": WS["name"], "place": WS["place"]}, photo_names=NAMES)["report"]["tpKind"] == "lorry"
     d["at_fault"]["policy"]["insurer"] = "Etiqa General Takaful Berhad"
     assert data_json({"plate": "BNN6055", "case_data": d}, profile=PROFILE, workshop={"slot": 1, "name": WS["name"], "place": WS["place"]}, photo_names=NAMES)["case"]["branchMatch"] == "ET HQ|HQ|Head"
+
+
+def test_front_corner_police_impact_is_head_to_side():
+    from autopilot_worker.report_spec import _said_impact
+    assert _said_impact({"police": {"impact": "front-left"}}) == "side"
+    assert _said_impact({"police": {"impact": "front-right"}}) == "side"
+    assert _said_impact({"police": {"impact": "front"}}) == "front"
+    assert _said_impact({"police": {"impact": "rear-left"}}) == "rear"

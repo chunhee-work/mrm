@@ -40,7 +40,7 @@ No auto-submit to the insurer (owner decision 2026-11-28, in project memory). No
 |---|---|
 | Re-render scanned PDFs to small images | Loses text quality, and silently drops pages. The Files API sends the original bytes. |
 | Check every field twice | Cost and time grow with no gain: the twelve fields are where batch 13 disagreed. |
-| Ask the owner when the check is unsure | Owner decision 2026-11-28 (never stop at a data gap, in project memory); a locked field stops as pending only because it cannot be fixed later. |
+| Ask the owner when the check is unsure | Pausing on every unsure field would turn the check into a manual queue (owner decision 2026-11-28, recorded in the project memory index, not a public link); a locked field stops as pending only because it cannot be fixed later. |
 | Share one insurer table through a generated file | Two languages, no build step between them. A parity test (worker INS_FULL vs web insurers.ts) catches drift. |
 
 ## Risks and mitigations
@@ -49,7 +49,7 @@ No auto-submit to the insurer (owner decision 2026-11-28, in project memory). No
 | Uploaded files stay at the provider if the function is killed mid-read | Deleted in a `finally`; a killed function can leak one file. Accepted for now: a sweeper is a follow-up, listed as open. |
 | Second/third call returns an empty value | An empty answer is never a dispute and never overwrites a field. |
 | Third call fails | Note on the timeline, first read kept, no pending. |
-| A pending case has no exit button | Known gap (review M2): the owner can fix the document and re-queue; a manual confirm is a follow-up. |
+| A pending case has no exit button | Known gap (a pending case has no exit button of its own: the person sends a better document and the case re-queues): the owner can fix the document and re-queue; a manual confirm is a follow-up. |
 | Time: read budget 250 s of 300 s | Each check call is skipped with a note when under 20 s of the budget remain before it (and no check starts after 60 s of waiting). A skipped third call keeps the first read and adds no pending, so a wrong locked field can pass unflagged: accepted, the note tells the person to look. |
 | Cost | One extra call on a few pages per case; measured only once a live key and batch-13 PDFs exist. |
 
@@ -63,3 +63,5 @@ Sweeper for leaked provider files; manual confirm for a pending case; police sta
 - **Unverified**: the Files API with the beta header on the live API, and whether the second reader's one-line address matches the first reader's split fields.
 - **Acceptance**: this PR does not claim the 95% target; a batch-13 measurement run is the follow-up that gates rollout. A test with a PDF set over 28 MB of base64 covers the Files API path.
 - **Alternatives for the check**: one stronger single read costs the same as two and shares its blind spots; a deterministic check (postcode table) covers only city and state; majority vote needs three full reads, so the third call is limited to disputed fields.
+
+- **Impact**: the reader and second check read the fine value (rear-left, front-right...); the worker reduces it to three ways, and a front corner counts as Head to Side per playbook 04 (`_said_impact`).

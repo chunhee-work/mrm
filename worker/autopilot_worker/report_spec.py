@@ -146,6 +146,8 @@ def _said_impact(d: dict) -> str | None:
         t = _s(raw).lower()
         if t in LOSS:
             return t
+        if re.search(r"front[\s_-]*(left|right|kiri|kanan)", t):  # a front corner is "Head to Side" (playbook 04)
+            return "side"
         hits = [k for k, rx in _SAID if rx.search(t)]
         if len(hits) == 1:
             return hits[0]
