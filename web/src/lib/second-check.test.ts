@@ -129,3 +129,45 @@ test("second check: a changed address comes with its state, city and postcode", 
   assert.equal((unsure.r.data as Record<string, any>).client_vehicle.owner.postcode, "21300");
   assert.match(unsure.r.notes[0], /claimant address: kept as read/);
 });
+
+test("second check: a corrected at-fault plate brings that vehicle's own policy, holder and driver; without its I-SEARCH line nothing changes and the case waits", async () => {
+  const d = base() as Record<string, any>;
+  d.at_fault.policy = { ...d.at_fault.policy, cover_note_no: "", effective: "2025-01-01", expiry: "2025-12-31", cover_type: "Comprehensive" };
+  d.at_fault.owner = { name: "OLD HOLDER", nric: "800101011111" };
+  Object.assign(d.at_fault.driver, { name: "OLD DRIVER", nric: "810101011111", state: "Terengganu", city: "KUALA TERENGGANU", postcode: "21300" });
+  d.police.blamed_plate = "WXY9999";
+  // the second reader reads another plate but (from the first vehicle's I-SEARCH page) the same policy: only the plate is disputed
+  const second = same(base()).map((v) => (v.key === "atfault_plate" ? { ...v, value: "VBC 1111" } : v));
+  const row = [{ key: "atfault_plate", value: "VBC1111" }, { key: "atfault_plate.policy_no", value: "R/777" }, { key: "atfault_plate.insurer", value: "Lonpac Insurance Bhd" },
+    { key: "atfault_plate.cover_note_no", value: "" }, { key: "atfault_plate.effective", value: "2026-03-01" }, { key: "atfault_plate.expiry", value: "2027-02-28" },
+    { key: "atfault_plate.cover_type", value: "Third Party" }, { key: "atfault_plate.holder_name", value: "NEW HOLDER" }, { key: "atfault_plate.holder_nric", value: "900202022222" },
+    { key: "atfault_plate.driver_name", value: "NEW DRIVER" }, { key: "atfault_plate.driver_nric", value: "910202022222" }, { key: "atfault_plate.driver_phone", value: "0177777777" },
+    { key: "atfault_plate.driver_address", value: "NO 7 JALAN TUJUH 24000 KEMAMAN" }, { key: "atfault_plate.driver_state", value: "Terengganu" },
+    { key: "atfault_plate.driver_city", value: "KEMAMAN" }, { key: "atfault_plate.driver_postcode", value: "24000" }, { key: "atfault_plate.blamed_plate", value: "VBC1111" }];
+  const { r, asked } = await run(structuredClone(d) as never, [second, row]);
+  assert.match(asked[1], /atfault_plate\.policy_no/);
+  assert.match(asked[1], /atfault_plate\.driver_address/);
+  const out = r.data as Record<string, any>, af = out.at_fault;
+  assert.deepEqual([af.plate, af.policy.policy_no, af.policy.insurer, af.policy.effective, af.policy.expiry, af.owner.name, af.driver.name, af.driver.phone, af.driver.postcode, out.police.blamed_plate],
+    ["VBC 1111", "R/777", "Lonpac Insurance Bhd", "2026-03-01", "2027-02-28", "NEW HOLDER", "NEW DRIVER", "0177777777", "24000", "VBC1111"]);
+  assert.deepEqual(r.missing, []);
+  // the chosen pages only hold the first vehicle's I-SEARCH: no policy line for the corrected plate -> nothing changes, the case waits
+  const noIsearch = await run(structuredClone(d) as never, [second, row.map((v) => (/policy_no|insurer|effective|expiry/.test(v.key) ? { ...v, value: "" } : v))]);
+  const af2 = (noIsearch.r.data as Record<string, any>).at_fault;
+  assert.deepEqual([af2.plate, af2.policy.policy_no, af2.owner.name, af2.driver.name], ["WXY9999", "P/123/45", "OLD HOLDER", "OLD DRIVER"]);
+  assert.equal(noIsearch.r.missing.length, 1);
+  assert.match(noIsearch.r.missing[0], /^at-fault plate: the pages show "VBC 1111"/);
+});
+
+test("second check: after a plate correction the first vehicle's disputed policy is not decided on its own", async () => {
+  const d = base() as Record<string, any>;
+  d.at_fault.policy = { ...d.at_fault.policy, cover_note_no: "", effective: "2025-01-01", expiry: "2025-12-31", cover_type: "" };
+  d.at_fault.owner = { name: "", nric: "" };
+  const second = same(base()).map((v) => (v.key === "atfault_plate" ? { ...v, value: "VBC1111" } : v.key === "atfault_policy" ? { ...v, value: "Q/1" } : v));
+  const parts = ["policy_no:R/777", "insurer:Lonpac", "cover_note_no:", "effective:2026-03-01", "expiry:2027-02-28", "cover_type:", "holder_name:", "holder_nric:",
+    "driver_name:", "driver_nric:", "driver_phone:", "driver_address:", "driver_state:", "driver_city:", "driver_postcode:", "blamed_plate:VBC1111"]
+    .map((x) => { const [k, v] = x.split(":"); return { key: `atfault_plate.${k}`, value: v }; });
+  const { r } = await run(structuredClone(d) as never, [second, [{ key: "atfault_plate", value: "VBC1111" }, ...parts, { key: "atfault_policy", value: "", unsure: true }]]);
+  assert.equal((r.data as Record<string, any>).at_fault.policy.policy_no, "R/777");
+  assert.deepEqual(r.missing, []);
+});
