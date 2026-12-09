@@ -302,8 +302,10 @@ export async function readCaseDocs(files: { kind: string; blobUrl: string; origi
       if (!pages) notes.push("Second check skipped: the reader named no pages to look at");
       else {
         const r = await (opts.check ?? secondCheck)(data as never, pages, { deadline, ctx, parse: opts.parse });
-        data = r.data as unknown as CaseDataT;
-        notes.push(...r.notes);
+        // the same code fixes again on what the check changed (state names, insurer names of a re-read policy or address)
+        const refixed = fixCaseData(r.data as unknown as CaseDataT);
+        data = refixed.data;
+        notes.push(...r.notes, ...refixed.changes);
         if (r.missing.length) data = { ...data, missing: [...data.missing, ...r.missing] };
         costUsd += r.costUsd;
         usage = { ...usage, input_tokens: usage.input_tokens + r.usage.input_tokens, output_tokens: usage.output_tokens + r.usage.output_tokens, cache_read_input_tokens: (usage.cache_read_input_tokens ?? 0) + r.usage.cache_read_input_tokens };

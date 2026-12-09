@@ -96,3 +96,36 @@ test("selectPages: only the named pages of the named files, 4 overview photos at
   assert.equal(await selectPages(pdfs, []), null);
   assert.equal(await selectPages(pdfs, [{ kind: "rc", file: "nope.pdf", pages: [1] }]), null);
 });
+
+test("second check: a changed at-fault policy comes with its own dates, cover type and holder; without them nothing changes and the case waits", async () => {
+  const d = base() as Record<string, any>;
+  d.at_fault.policy = { ...d.at_fault.policy, cover_note_no: "", effective: "2025-01-01", expiry: "2025-12-31", cover_type: "Comprehensive" };
+  d.at_fault.owner = { name: "OLD HOLDER", nric: "800101011111" };
+  const second = same(base()).map((v) => (v.key === "atfault_policy" ? { ...v, value: "Q/999" } : v));
+  const row = [{ key: "atfault_policy", value: "Q/999" }, { key: "atfault_policy.insurer", value: "Etiqa General Insurance Berhad" }, { key: "atfault_policy.cover_note_no", value: "" },
+    { key: "atfault_policy.effective", value: "2026-02-01" }, { key: "atfault_policy.expiry", value: "2027-01-31" }, { key: "atfault_policy.cover_type", value: "Third Party" },
+    { key: "atfault_policy.holder_name", value: "NEW HOLDER" }, { key: "atfault_policy.holder_nric", value: "900202022222" }];
+  const { r, asked } = await run(structuredClone(d) as never, [second, row]);
+  assert.match(asked[1], /atfault_policy\.effective/);
+  const af = (r.data as Record<string, any>).at_fault;
+  assert.deepEqual([af.policy.policy_no, af.policy.effective, af.policy.expiry, af.policy.cover_type, af.owner.name, af.owner.nric], ["Q/999", "2026-02-01", "2027-01-31", "Third Party", "NEW HOLDER", "900202022222"]);
+  assert.deepEqual(r.missing, []);
+  const noDates = await run(structuredClone(d) as never, [second, row.map((v) => (v.key === "atfault_policy.expiry" ? { ...v, value: "" } : v))]);
+  const af2 = (noDates.r.data as Record<string, any>).at_fault;
+  assert.deepEqual([af2.policy.policy_no, af2.policy.expiry, af2.owner.name], ["P/123/45", "2025-12-31", "OLD HOLDER"], "all or nothing: the first policy stays whole");
+  assert.match(noDates.r.missing[0], /^at-fault policy number/);
+});
+
+test("second check: a changed address comes with its state, city and postcode", async () => {
+  const d = base() as Record<string, any>;
+  Object.assign(d.client_vehicle.owner, { state: "Terengganu", city: "KUALA TERENGGANU", postcode: "21300" });
+  const second = same(base()).map((v) => (v.key === "claimant_address" ? { ...v, value: "NO 5 JALAN DUA 24000 KEMAMAN" } : v));
+  const { r } = await run(d as never, [second, [{ key: "claimant_address", value: "NO 5 JALAN DUA 24000 KEMAMAN" }, { key: "claimant_address.state", value: "Terengganu" },
+    { key: "claimant_address.city", value: "KEMAMAN" }, { key: "claimant_address.postcode", value: "24000" }]]);
+  const o = (r.data as Record<string, any>).client_vehicle.owner;
+  assert.deepEqual([o.address, o.city, o.postcode], ["NO 5 JALAN DUA 24000 KEMAMAN", "KEMAMAN", "24000"]);
+  assert.match(r.notes[0], /claimant address \(with its state, city, postcode\)/);
+  const unsure = await run(structuredClone(d) as never, [second, [{ key: "claimant_address", value: "NO 5 JALAN DUA 24000 KEMAMAN" }]]);
+  assert.equal((unsure.r.data as Record<string, any>).client_vehicle.owner.postcode, "21300");
+  assert.match(unsure.r.notes[0], /claimant address: kept as read/);
+});

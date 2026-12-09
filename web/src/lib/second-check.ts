@@ -16,20 +16,38 @@ import { playbookTag } from "@/lib/playbook/prompt";
 export const PAGE_KINDS = ["keputusan", "police_client", "police_at_fault", "rc", "our_policy", "isearch", "overview_photo"] as const;
 type Loose = Record<string, unknown>;
 
+/** A field that belongs to the same source as a checked field (the policy row, the address): re-read with it when that field changes. */
+export type Companion = { key: string; path: string[]; ask: string; /** "" is not an answer: the change is not made without it */ required?: boolean };
 export type CheckField = {
   key: string; label: string; path: string[]; cmp: "text" | "digits" | "insurer" | "impact";
   /** cannot be changed in Merimen after the case is saved: unsure = the case waits like a missing document */
   locked: boolean; ask: string; doc: string;
+  /** read again by the deciding call; a change is made only with all of them, so the case never mixes two policies or two addresses */
+  with?: Companion[];
 };
+const ADDRESS_PARTS = (who: string[]): Companion[] => [
+  { key: "state", path: [...who, "state"], ask: "Merimen's short state name of that address (Terengganu, Kedah, Selangor, Kuala Lumpur, Pulau Pinang (Island) or (Mainland)); \"\" if not in it" },
+  { key: "city", path: [...who, "city"], ask: "the town of that address, from its last line; \"\" if not in it" },
+  { key: "postcode", path: [...who, "postcode"], ask: "the 5-digit postcode of that address; \"\" if not in it" },
+];
 export const CHECK_FIELDS: CheckField[] = [
   { key: "impact", label: "impact", path: ["police", "impact"], cmp: "impact", locked: false, doc: "police result", ask: "Where our client's car was hit, in the words front, rear, side, rear-left, rear-right, front-left, front-right, left-side or right-side, from the Keputusan / police reports. Say the side too when the reports give it. lossDescCat follows: front = Head on collision, rear = Head to Rear, side = Head to Side." },
   { key: "coll_type", label: "claim type (collType)", path: ["coll_type"], cmp: "text", locked: true, doc: "police result", ask: "The collision type = what the at-fault vehicle is: \"Private Vehicle\", \"Motor Cycle\", \"Commercial Vehicle\", \"Lorry\" or \"Bus\"." },
   { key: "atfault_plate", label: "at-fault plate", path: ["at_fault", "plate"], cmp: "text", locked: true, doc: "police result", ask: "The plate the Keputusan says is at fault (disalahkan), letters and digits only." },
-  { key: "atfault_policy", label: "at-fault policy number", path: ["at_fault", "policy", "policy_no"], cmp: "text", locked: true, doc: "I-SEARCH", ask: "The policy number on the I-SEARCH page of that plate whose period covers the accident date (cover note / certificate number for Allianz N/A and takaful)." },
+  { key: "atfault_policy", label: "at-fault policy number", path: ["at_fault", "policy", "policy_no"], cmp: "text", locked: true, doc: "I-SEARCH", ask: "The policy number on the I-SEARCH page of that plate whose period covers the accident date (cover note / certificate number for Allianz N/A and takaful).",
+    with: [
+      { key: "insurer", path: ["at_fault", "policy", "insurer"], ask: "the insurer on that same policy line, name as written", required: true },
+      { key: "cover_note_no", path: ["at_fault", "policy", "cover_note_no"], ask: "the cover note number on that same policy line; \"\" if none" },
+      { key: "effective", path: ["at_fault", "policy", "effective"], ask: "that policy's start date, YYYY-MM-DD", required: true },
+      { key: "expiry", path: ["at_fault", "policy", "expiry"], ask: "that policy's end date, YYYY-MM-DD", required: true },
+      { key: "cover_type", path: ["at_fault", "policy", "cover_type"], ask: "that policy's cover type as written; \"\" if not shown" },
+      { key: "holder_name", path: ["at_fault", "owner", "name"], ask: "that policy's holder name as written; \"\" if not shown" },
+      { key: "holder_nric", path: ["at_fault", "owner", "nric"], ask: "that policy holder's NRIC / company number; \"\" if not shown" },
+    ] },
   { key: "atfault_insurer", label: "at-fault insurer", path: ["at_fault", "policy", "insurer"], cmp: "insurer", locked: true, doc: "I-SEARCH", ask: "The insurer on that same I-SEARCH policy line, name as written." },
   { key: "client_insurer", label: "claimant insurer", path: ["client_policy", "insurer"], cmp: "insurer", locked: false, doc: "our policy", ask: "The insurer on OUR client's policy schedule, name as written." },
-  { key: "claimant_address", label: "claimant address", path: ["client_vehicle", "owner", "address"], cmp: "text", locked: false, doc: "RC", ask: "The owner's address (Alamat) on our client's RC, as one line." },
-  { key: "insured_address", label: "insured address", path: ["at_fault", "driver", "address"], cmp: "text", locked: false, doc: "at-fault police report", ask: "The at-fault driver's address in THEIR OWN police report (never the policy's address)." },
+  { key: "claimant_address", label: "claimant address", path: ["client_vehicle", "owner", "address"], cmp: "text", locked: false, doc: "RC", ask: "The owner's address (Alamat) on our client's RC, as one line.", with: ADDRESS_PARTS(["client_vehicle", "owner"]) },
+  { key: "insured_address", label: "insured address", path: ["at_fault", "driver", "address"], cmp: "text", locked: false, doc: "at-fault police report", ask: "The at-fault driver's address in THEIR OWN police report (never the policy's address).", with: ADDRESS_PARTS(["at_fault", "driver"]) },
   { key: "jpj_log_book", label: "JPJ log book no.", path: ["client_vehicle", "jpj_log_book_no"], cmp: "text", locked: false, doc: "RC", ask: "The code in the TOP-RIGHT corner of our client's RC." },
   { key: "loss_postcode", label: "loss postcode", path: ["police", "loss_postcode"], cmp: "digits", locked: false, doc: "police report", ask: "The 5-digit postcode of where the accident happened (from the place text), \"\" if none." },
   { key: "claimant_phone", label: "claimant phone", path: ["client_vehicle", "owner", "phone"], cmp: "digits", locked: false, doc: "police report", ask: "Our client's phone in their own police report (Butir Pengadu)." },
@@ -100,8 +118,9 @@ export async function selectPages(pdfs: { name: string; bytes: () => Buffer }[],
   return n ? Buffer.from(await out.save()) : null;
 }
 
-const ask = (fields: CheckField[], reader: Record<string, string>, extra: Record<string, string> = {}) =>
-  fields.map((f) => `- ${f.key}: ${f.ask}${key(reader, f.key, "The reader wrote", extra)}`).join("\n");
+const ask = (fields: CheckField[], reader: Record<string, string>, extra: Record<string, string> = {}, companions = false) =>
+  fields.map((f) => `- ${f.key}: ${f.ask}${key(reader, f.key, "The reader wrote", extra)}` +
+    (companions && f.with ? f.with.map((c) => `\n- ${f.key}.${c.key}: for the ${f.key} you give, ${c.ask}`).join("") : "")).join("\n");
 const key = (reader: Record<string, string>, k: string, label: string, extra: Record<string, string>) =>
   ` (${label}: ${JSON.stringify(reader[k] ?? "")}${extra[k] !== undefined ? `; the second reader wrote: ${JSON.stringify(extra[k])}` : ""})`;
 
@@ -149,14 +168,20 @@ export async function secondCheck(first: Loose, pagePdf: Buffer, deps: CheckDeps
   if (disputed.length) {
     try {
       const sv = Object.fromEntries(disputed.map((f) => [f.key, second.get(f.key)!.value]));
-      third = await call(`Two readers disagree on these fields. Decide each from the pages: give the value the pages really show, or unsure=true when they do not settle it.\n${ask(disputed, reader, sv)}`);
+      third = await call(`Two readers disagree on these fields. Decide each from the pages: give the value the pages really show, or unsure=true when they do not settle it.\n${ask(disputed, reader, sv, true)}\nFor every "<field>.<part>" line give the part that belongs to the value you give for that field (the same policy line, the same address), from the pages.`);
     } catch { /* the third call failed: the disputed fields count as unsure below */ }
   }
   for (const f of disputed) {
     const a = reader[f.key], b = second.get(f.key)!.value, t = third.get(f.key);
     const pick = t && !t.unsure ? norm(f.cmp, t.value) : null;
     if (pick !== null && pick === norm(f.cmp, b)) { // the third call sides with the second reader: the value changes
-      if (setPath(data, f.path, f.cmp === "impact" ? canonImpact(b) : b)) notes.push(`Second check changed ${f.label}`);
+      // the parts of the same policy / address come with it, all or nothing (Codex PR #282: never a case with details of two policies)
+      const parts = (f.with ?? []).map((c) => ({ c, a: third.get(`${f.key}.${c.key}`) }));
+      if (parts.some(({ c, a }) => !a || a.unsure || (c.required && !a.value.trim()))) { unsure.add(f.key); continue; }
+      if (setPath(data, f.path, f.cmp === "impact" ? canonImpact(b) : b)) {
+        for (const { c, a } of parts) setPath(data, c.path, a!.value.trim());
+        notes.push(`Second check changed ${f.label}${parts.length ? ` (with its ${parts.map(({ c }) => c.key.replace(/_/g, " ")).join(", ")})` : ""}`);
+      }
     } else if (pick !== null && pick === norm(f.cmp, a)) { /* the first read stands: two of three agree, nothing to say */ }
     else unsure.add(f.key);
   }
