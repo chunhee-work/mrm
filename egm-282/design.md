@@ -21,7 +21,7 @@ In: PDF size limit, Lonpac and Tune creation, the reader prompt and schema, code
 - Files API over re-rendering scans: Vercel has no PDF renderer and nothing is lost.
 - The second check is booked as purpose `read_docs` to avoid a ledger migration; its cost is therefore not separable in the admin cost view.
 - `lossDescCat` stays "Head to Rear": the Merimen driver matches that word.
-- Impact finer than rear / front / side is read and checked but the worker still reports the three-way impact.
+- Impact finer than rear / front / side is read and checked but the worker's create-form text and report category use three ways (front, rear, side; the report's side may be left-side/right-side from RH/LH photo names), and the second check's left/right is not used.
 
 ## Not verified
 No live API call, no batch-13 PDFs and truth files were available: the real 24.1 MB read, the second-check cost per case and the 95% score are unmeasured.
@@ -64,6 +64,6 @@ Sweeper for leaked provider files; manual confirm for a pending case; police sta
 - **Acceptance**: this PR does not claim the 95% target; a batch-13 measurement run is the follow-up that gates rollout. A test with a PDF set over 28 MB of base64 covers the Files API path.
 - **Alternatives for the check**: one stronger single read costs the same as two and shares its blind spots; a deterministic check (postcode table) covers only city and state; majority vote needs three full reads, so the third call is limited to disputed fields.
 
-- **Impact**: the reader and second check read the fine value (rear-left, front-right...); the worker reduces it to three ways, and a front corner counts as Head to Side per playbook 04 (`_said_impact`).
+- **Impact**: the reader and second check read the fine value (rear-left, front-right...); the worker reduces it as described under "Impact output", and a front corner counts as Head to Side per playbook 04 (`_said_impact`).
 - **Impact output**: the worker's report impact has five values (front, rear, side, left-side, right-side, the side taken from RH/LH words in photo names); the second check's left/right is read and checked but not used. Front corners give Head to Side in both the create-form text and the report.
 - **Police station placeholder**: `TRAFIK <TOWN>` keeps spaces when the report number has them; the reader writes it without spaces, so a multi-word town can read as one word. It is flagged as guessed (`stationGuessed`) and the Adjuster Report step corrects it.
