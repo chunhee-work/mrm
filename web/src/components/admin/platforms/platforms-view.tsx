@@ -88,7 +88,7 @@ export function MeterRow({ m, compact, now }: { m: Meter; compact?: boolean; now
         <p className="mt-1 flex flex-wrap items-center gap-x-3 text-[12px] text-mute">
           {m.used === null ? <span>{m.missing ?? "Not measured"}</span> : <SourceTag s={m.source} />}
           {m.limit === null && m.used !== null ? <span>no limit</span> : null}
-          {reset ? <span className="whitespace-nowrap">resets {reset.day} · <b className="font-semibold text-fg">{inDays(reset.days)}</b></span> : null}
+          {reset ? <span className="whitespace-nowrap">{m.expires ? "ends" : "resets"} {reset.day} · <b className="font-semibold text-fg">{inDays(reset.days)}</b></span> : null}
         </p>
       ) : null}
     </div>
@@ -116,7 +116,7 @@ export function MiniMeter({ m, now }: { m: Meter; now: Date }) {
       {m.used === null || reset ? (
         <p className="mt-0.5 pl-[7.125rem] text-[11px] leading-tight text-mute">
           {m.used === null ? (m.missing ?? "Not measured") : null}
-          {reset && m.used !== null ? <span className="whitespace-nowrap">resets {reset.day} · <b className="font-semibold text-fg">{inDays(reset.days)}</b></span> : null}
+          {reset && m.used !== null ? <span className="whitespace-nowrap">{m.expires ? "ends" : "resets"} {reset.day} · <b className="font-semibold text-fg">{inDays(reset.days)}</b></span> : null}
         </p>
       ) : null}
     </div>
