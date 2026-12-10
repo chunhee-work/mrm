@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PDFDocument } from "pdf-lib";
-import { secondCheck, selectPages, norm } from "./second-check";
+import { secondCheck, selectPages, norm, codeTest, jpjSearchForKeputusan } from "./second-check";
 
 const base = () => ({
   plate: "ABC1234", impact: "", coll_type: "Private Vehicle",
@@ -209,4 +209,45 @@ test("follow-up 4: an at-fault owner the first read left NULL is still asked and
   const h = base() as never as Record<string, unknown>; h.at_fault = null;
   const c = await run(h as never, [same(base())]);
   assert.ok(!/atfault_owner_nric/.test(c.asked[0]));
+});
+
+// Owner 2026-12-10 (playbook 01, Mac TAX9985): no Keputusan but a JPJ SEARCH page -> not pending, at-fault = that page's plate. Made-up plates.
+test("JPJ SEARCH instead of a Keputusan: the Keputusan line leaves missing, the plate is the page's, other missing documents stay", () => {
+  const d = base() as Record<string, any>;
+  d.police.blamed_plate = ""; d.at_fault.plate = "KLM5555"; d.at_fault.policy_plate = "WXY 9999";
+  d.missing = ["Keputusan Penyiasatan (police investigation result)", "at-fault plate (unclear in the police result, send a clearer copy)", "claimant RC back page"];
+  const notes = jpjSearchForKeputusan(d, ["police_client", "isearch", "rc"]);
+  assert.equal(d.at_fault.plate, "WXY9999");
+  assert.deepEqual(d.missing, ["claimant RC back page"]);
+  assert.ok(notes.some((n) => /At-fault plate set to WXY9999, the plate on the JPJ SEARCH page \(first read "KLM5555"\)/.test(n)), notes.join("|"));
+  assert.ok(notes.some((n) => /^No police result \(Keputusan\) but a JPJ SEARCH page: at-fault = WXY9999, not pending/.test(n)));
+  assert.equal(codeTest("atfault_plate", d), "pass", "the JPJ SEARCH plate passes the code test with no blamed plate");
+});
+
+test("JPJ SEARCH instead of a Keputusan: an I-SEARCH page mapped (no page plate) still clears the Keputusan line and keeps the plate", () => {
+  const d = base() as Record<string, any>;
+  d.police.blamed_plate = ""; d.missing = ["police result (Keputusan)"];
+  const notes = jpjSearchForKeputusan(d, ["isearch"]);
+  assert.deepEqual(d.missing, []); assert.equal(d.at_fault.plate, "WXY9999"); assert.equal(notes.length, 1);
+});
+
+test("JPJ SEARCH instead of a Keputusan: not applied with a Keputusan, a blamed plate, no JPJ SEARCH page or no at-fault policy", () => {
+  const cases: [Record<string, any>, string[]][] = [];
+  const a = base() as Record<string, any>; a.police.blamed_plate = "WXY9999"; a.missing = ["Keputusan page 2"]; cases.push([a, ["isearch"]]);
+  const b = base() as Record<string, any>; b.missing = ["Keputusan"]; cases.push([b, ["isearch", "keputusan"]]);
+  const c = base() as Record<string, any>; c.missing = ["Keputusan"]; cases.push([c, ["rc", "police_client"]]);
+  const e = base() as Record<string, any>; e.at_fault.policy = null; e.at_fault.policy_plate = "WXY9999"; e.missing = ["Keputusan", "at-fault insurance"]; cases.push([e, ["isearch"]]);
+  for (const [d, kinds] of cases) {
+    const before = structuredClone(d);
+    assert.deepEqual(jpjSearchForKeputusan(d, kinds), []);
+    assert.deepEqual(d, before, "nothing changed");
+  }
+});
+
+test("second check supplies the schedule's model text as client_policy.vehicle_model, never over a value already there", async () => {
+  const { r } = await run(base(), [[...same(base()), { key: "sched_model", value: "HONDA CITY S" }]]);
+  assert.equal((r.data as { client_policy: Record<string, unknown> }).client_policy.vehicle_model, "HONDA CITY S");
+  const f = base() as Record<string, any>; f.client_policy.vehicle_model = "PROTON SAGA";
+  const k = await run(f as never, [[...same(base()), { key: "sched_model", value: "HONDA CITY S" }]]);
+  assert.equal((k.r.data as { client_policy: Record<string, unknown> }).client_policy.vehicle_model, "PROTON SAGA");
 });

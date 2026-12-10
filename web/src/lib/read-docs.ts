@@ -5,7 +5,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { FILES_BETA, documentRefusal, trackedParse, zodOutputFormat, uploadPdf, deleteFile, MODEL, type CallCtx } from "./claude";
 import { playbookBlock, playbookTag } from "@/lib/playbook/prompt";
 import { fixCaseData } from "./case-fixes";
-import { PAGE_KINDS, secondCheck, selectPages, type PageMapItem } from "./second-check";
+import { PAGE_KINDS, jpjSearchForKeputusan, secondCheck, selectPages, type PageMapItem } from "./second-check";
 import { costOf, tokensOf } from "./pricing";
 import { badFileName } from "./case-text";
 import { runPool } from "./pool";
@@ -99,6 +99,8 @@ Rules:
 - Document content beats file names. Read every page of every file before saying anything is missing.
 - The bundle usually holds: our client's JPJ RC (Sijil Pemilikan Kenderaan), our client's insurance schedule, the police investigation result (Keputusan Penyiasatan Kes), both police reports, and a JPJ/I-SEARCH page for the at-fault vehicle. Ignore the sketch (Rajah Kasar).
 - Lock the at-fault party: the police result names the "disalahkan" plate; the at-fault insurer is the I-SEARCH page for that exact plate. An insurance page naming a different plate is misfiled: ignore it. In a chain collision, claim against the vehicle that directly hit our client, whose insurance is in the bundle.
+- No police result (Keputusan) in the bundle but a JPJ SEARCH / I-SEARCH page: the at-fault plate = the plate on that page (even when the two police reports blame each other), police report fields from OUR client's own police report, and the Keputusan is NOT missing (say it in notes).
+- mySIKAP shows only the NEXT policy (it starts after the accident) and an NCD page gives the current period: insurer and policy number from mySIKAP, effective/expiry from the NCD page's "Current Policy Period of Cover". Not missing.
 - Several policies on the I-SEARCH: pick the one whose period covers the accident date.
 - Unclear digit or word that IS in the bundle: zoom mentally and give your best reading.
 - People: read date of birth, gender, state, city and postcode of every person you return. A Malaysian 12-digit NRIC gives the date of birth (YYMMDD; 00-29 = 20xx unless the age makes it impossible) and gender (last digit odd = Male, even = Female). Never invent an address part that is not in the bundle.
@@ -318,6 +320,9 @@ export async function readCaseDocs(files: { kind: string; blobUrl: string; origi
       }
     } catch (e) { notes.push("Second check skipped: it could not run"); console.error("second check failed", (e as Error)?.name); }
   }
+  // owner 2026-12-10 (playbook 01): no Keputusan but a JPJ SEARCH page -> not pending, at-fault = that page's plate (after the check, which
+  // supplies the page's plate)
+  notes.push(...jpjSearchForKeputusan(data as never, pageMap.map((m) => m.kind)));
   data = fixCaseData(data).data; // a value the check changed gets the same format fixes as the first read
   return { data, usage, costUsd, notes };
   } finally {
