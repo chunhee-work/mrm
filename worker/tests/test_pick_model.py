@@ -83,3 +83,42 @@ def test_the_car_model_line_follows_playbook_09():
 
 def test_took_says_seconds_then_minutes():
     assert took(41.2) == " (41 s)" and took(125) == " (2 min 05 s)" and took(-1) == " (0 s)"
+
+
+# Mac b16 2026-12-10 (playbook 12): the grade from the insurance schedule when the RC names none, year-only brackets, a used import
+# bracketed by the year made. Both copies (the worker's and tools/batch, which phase_a runs) must give the same answers. Made-up data.
+def _both():
+    import importlib.util
+    import os
+
+    from autopilot_worker import pick_model as worker_copy
+
+    path = os.path.join(os.path.dirname(__file__), "..", "..", "tools", "batch", "pick_model.py")
+    spec = importlib.util.spec_from_file_location("tools_batch_pick_model", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return (worker_copy, mod)
+
+
+CITY = [opt("e", "City 2008 To 2013 4 Dr Sal 1.5 i-VTEC (Grade E) (A) [09/08-12/13]"), opt("s", "City 2008 To 2013 4 Dr Sal 1.5 i-VTEC (Grade S) (A) [09/08-12/13]")]
+CITY_CASE = {"make": "HONDA", "rcModel": "HONDA / CITY 1.5L I-VTEC", "cc": "1497", "transmission": "Auto", "body": "4 Dr Sal", "jpjReg": "10/05/2010", "year": "2010"}
+
+
+def test_b16_rc_without_a_grade_takes_the_schedules_grade_and_an_rc_grade_still_wins():
+    for m in _both():
+        assert m.pick({"HONDA": CITY}, CITY_CASE)["status"] == "UNSURE"  # E and S tie on the RC alone
+        r = m.pick({"HONDA": CITY}, {**CITY_CASE, "schedModel": "HONDA CITY S"})
+        assert r["status"] == "OK" and r["pick"] == "s" and "sched-trim:S" in r["why"]
+        r = m.pick({"HONDA": CITY}, {**CITY_CASE, "rcModel": "HONDA / CITY 1.5 E", "schedModel": "HONDA CITY S"})
+        assert r["pick"] == "e"  # the RC's own grade (+5) beats the schedule's (+3)
+
+
+def test_b16_year_only_brackets_and_a_used_import_by_the_year_made():
+    imp = [opt("a20", "Alphard MPV 2.5 DBA-AGH30W (A) [20-]"), opt("a15", "Alphard MPV 2.5 DBA-AGH30W (A) [15-]")]
+    case = {"make": "TOYOTA", "rcModel": "TOYOTA / ALPHARD 2.5", "cc": "2493", "transmission": "Auto", "body": "MPV", "jpjReg": "03/02/2020", "year": "2015"}
+    for m in _both():
+        assert m.bracket("x [15-]") == ((2015, 1), None) and m.bracket("x [15-19]") == ((2015, 1), (2019, 12))
+        assert m.bracket("x [01/15-10/17]") == ((2015, 1), (2017, 10))
+        assert m.pick({"TOYOTA": imp}, case)["closest"] == "a20"  # registered 2020: both brackets hold it, the first option wins the tie
+        r = m.pick({"TOYOTA": imp}, {**case, "status": "KENDERAAN IMPORT TERPAKAI"})
+        assert r["status"] == "OK" and r["pick"] == "a15"  # made 2015: only [15-] holds the year made

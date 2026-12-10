@@ -44,7 +44,7 @@ After editing `playbook/` (or names.json, photo-rules, labour rules, model_choic
 - Branch + small commits + PR to `main`. The PR body needs `Plan: #N`, or `Plan: none (<reason, 3+ words>)` with a `fix` / `hotfix` / `copy` label (plan-gate check).
 - Tests before the PR: `python -m pytest worker/tests -q`, `node --test worker/cdp.test.mjs`, in `web/`: lint, typecheck, `npm test`. Tests load `tools/` directly: never replace `tools/` wholesale with another copy; merge.
 - Technical decisions go in `web/DECISIONS.md`. Production migrations only with the owner's OK.
-- After a merge, on the Mac mini: `git pull` in `~/apc-worker/mrm`, then `bash worker/mac_host/setup.sh` (it copies the `.mjs` to `~/apc-worker/home/mrm-bot`).
+- After a merge, on the Mac mini: `git pull` in `~/apc-worker/mrm`, then `HOME=~/apc-worker/home bash worker/mac_host/setup.sh` (it copies the `.mjs` to `$HOME/mrm-bot`; with the normal HOME it would overwrite the owner's own `~/mrm-bot`, Mac b16).
 - Test in Merimen only on the spare case 22322366. Never create test cases.
 
 ## Never

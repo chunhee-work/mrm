@@ -23,6 +23,7 @@ function cond(name){var n=(name||'').toLowerCase();
  if(/reinforcement/.test(n))return'Bent';
  if(/liner/.test(n))return'Damage';
  if(/reflector|fog lamp|lamp assembly|head ?lamp|signal lamp|tail ?lamp|\blamp\b/.test(n))return'Cracked';
+ if(/regulator|motor|switch|channel|run\b/.test(n)&&/window/.test(n)&&!/glass/.test(n))return'Bent'; // 2026-12-05 b14 review: Door Window Regulator = Bent, not Cracked
  if(/glass|window/.test(n))return'Cracked';
  if(/sensor/.test(n))return'Necessary';
  if(/clip|retainer|\bguide\b|nozzle|grommet|washer/.test(n))return'Necessary';

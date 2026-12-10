@@ -22,6 +22,7 @@
    "make": "HONDA",
    "chassis": "<chassis>",
    "rcModel": "HONDA / CITY 1.5L I-VTEC",
+   "schedModel": "",
    "cc": "1497",
    "year": "2010",
    "fuel": "Petrol",

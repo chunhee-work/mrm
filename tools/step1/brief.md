@@ -30,6 +30,7 @@ Open the page pngs you need; re-render at ~230 dpi with PyMuPDF when a number is
   (city lists are regexes: `Kemaman|Chukai`).
 - Address fields (`addr`): the FULL address as printed, ending `, <postcode> <TOWN>, <STATE>`, plus the split `state` / `city` / `postcode`.
 - Which document gives which address: claimant = the RC "Alamat"; insured AND insured driver = the at-fault DRIVER's police report (never the policy) — playbook 04.
+- `case.veh.schedModel` = the vehicle model text exactly as OUR client's insurance schedule prints it (e.g. `HONDA CITY S`, `PROTON PERSONA SV MT`); `""` if none. The model picker takes the grade from it when the RC names none (user 2026-12-10).
 - Time = hour only `HH`; dates `dd/mm/yyyy`; transmission `Auto` / `Manual`; names and plates in capitals as printed.
 - `impact` (`case.acc.impact` and `report.impact`): from the police report's impact words first, then the photos (playbook 04). Write in
   `notes` exactly which words / photos you used — Claude checks this field every time.

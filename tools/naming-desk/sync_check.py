@@ -40,7 +40,8 @@ ALIAS = [
     (r"Rear Bumper (Inner |Outer |Centre )?Sensor", "Bumper Rear Sensor|Rear Bumper Sensor"),   # 2026-11-19 VLH9486: one qty-2 row "Rear LH & Rear RH (Inner)" covers both sides
     (r"Front Bumper (Inner |Outer |Centre )?Sensor", "Bumper Front Sensor|Front Bumper Sensor"),
     (r"Runningboard Panel (LH|RH)", "Centre Pillar & Runningboard|Runningboard Panel"),   # 2026-11-19 CCG1323 Vios NCP93: Toyota 61411/61412 = rocker outer panel (number not found online; flagged in report)
-    (r"^Rear Panel$", "Rear Panel Lower|Rear Panel Assembly|Rear Panel$"),   # 2026-11-12 TCH1133/VGL7278 Yaris: the only rear panel part is Rear Panel Lower (58307)
+    (r"^Rear Panel$", "Rear Panel Lower|Rear Panel Assembly|Rear Panel Inner$|Rear Panel$"),   # 2026-11-12 TCH1133/VGL7278 Yaris: the only rear panel part is Rear Panel Lower (58307); 2026-12-10 b16 VNF4385 Axia: Perodua 58308 "Rear Panel Inner" is the only rear panel (as TCT5203 Myvi)
+    (r"Tailgate Hinge", "Tailgate Upper Hinge|Tailgate Hinge"),   # 2026-12-10 b16 VNF4385 Axia: LH/RH share 68801BZ120 -> one row qty 2 "Rear LH & Rear RH"
     (r"Floor Panel", "Floor Pan Front|Floor Panel"),   # user 2026-11-11 TBH3142: cabin floor = Floor Pan Front (58111), not Boot Floor
     (r"Fender Inner (LH|RH)", "Fender Front Inner|Fender Inner"),   # 2026-11-11: playbook 07 pair rule (Fender Front Inner / Inner Upper / Inner Reinforcement)
     (r"Quarter Panel (LH|RH)", "Bodyside"),   # 2026-11-11 TBH3142 Viva: playbook 10 (quarter outer = Bodyside LH/RH, 61112)
@@ -81,7 +82,8 @@ ALIAS = [
 ]
 # kept by a rule even without its own photo (playbook 07 companions / suspension set)
 KEEP = re.compile(r"Bumper Reinforcement|Shock Absorber|Suspension Spring|Steering Tie Rod|Lower Arm|Wishbone|Crossmember|Subframe|Knuckle|Driveshaft|Stabiliser|"
-                  r"Bumper Clips|Bumper Bracket|Number Plate|Bumper .*Sensor|Hinge|Lock|Striker|Weatherstrip|Liner|Wheel Hub|Wheel Centre|Badge \[FRT", re.I)
+                  r"Bumper Clips|Bumper Bracket|Number Plate|Bumper .*Sensor|Hinge|Lock|Striker|Weatherstrip|Liner|Wheel Hub|Wheel Centre|Badge \[FRT|"
+                  r"Fog Lamp Finisher", re.I)   # 2026-12-10 b16 JMS1491: playbook 07 fog lamp -> its finisher (companion, no own photo)
 
 
 PARTWORDS = {"liner", "bracket", "moulding", "finisher", "trim", "lamp", "sensor", "support", "reinforcement", "inner", "upper",

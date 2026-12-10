@@ -66,6 +66,8 @@ export function codeTest(key: string, d: Loose): "pass" | "fail" | "unknown" | "
     if (!plate) return "fail";
     if (blamed && plate === blamed) return "pass";
     const named = getPath(d, ["police", "plates_named"]), page = getPath(d, ["at_fault", "policy_plate"]);
+    // owner 2026-12-10 (playbook 01, TAX9985): no Keputusan (no blamed plate) but a JPJ SEARCH page -> the at-fault party IS that page's plate
+    if (!blamed && page !== undefined && s(page) === plate) return "pass";
     if (!Array.isArray(named) || page === undefined) return "unknown"; // an older read without these fields: never decided here
     const onInsurancePage = s(page) === plate, inReports = named.some((x) => s(x) === plate);
     if (onInsurancePage && inReports) return "chain";
@@ -83,13 +85,14 @@ export function codeTest(key: string, d: Loose): "pass" | "fail" | "unknown" | "
   return "unknown";
 }
 
-/** Asked of the second reader together with the fields: three facts the reader's own schema cannot hold (it would be over the grammar limit). */
+/** Asked of the second reader together with the fields: facts the reader's own schema cannot hold (it would be over the grammar limit). */
 const SUPPLY = `
-Also give these three (no first value to check; "" when the pages do not show it):
+Also give these (no first value to check; "" when the pages do not show it):
 - plates_named: EVERY vehicle plate named in the Keputusan or in either police report, letters and digits only, in ONE string separated by commas.
 - policy_plate: the plate printed on the at-fault I-SEARCH / JPJ insurance page, letters and digits only.
 - office_postcode: the 5-digit postcode in the address of the investigating police office (the Keputusan letter header, e.g. 21600 MARANG).
-- accident_area: the village / area (kampung, taman, a "batu" marker such as KG BATU 14) that a POLICE STATEMENT names for where the accident happened, in capitals, NOT the whole place line and not the town; "" when no statement names one.`;
+- accident_area: the village / area (kampung, taman, a "batu" marker such as KG BATU 14) that a POLICE STATEMENT names for where the accident happened, in capitals, NOT the whole place line and not the town; "" when no statement names one.
+- sched_model: the vehicle make and model text exactly as OUR client's insurance schedule / policy prints it (e.g. HONDA CITY S), "" when no schedule page shows it.`;
 
 export const Answer = z.object({ values: z.array(z.object({ key: z.string(), value: z.string().describe("What the pages say; \"\" if they do not show it"), unsure: z.boolean().describe("true when the pages are unclear or contradict each other") })) });
 
@@ -179,11 +182,14 @@ export async function secondCheck(first: Loose, pagePdf: Buffer, deps: CheckDeps
   console.info("second-check answer", JSON.stringify([...second.values()].map((v) => ({ k: v.key, len: String(v.value ?? "").length, head: String(v.value ?? "").slice(0, 1), unsure: !!v.unsure }))));
   // Hotfix 2026-12-09: these three are NOT in the reader's output schema (it went over the API's grammar limit); the second reader supplies them
   // (they are new facts, not a change of anything the first read said), and codeTest / the worker use them when present.
-  for (const [k, path] of [["plates_named", ["police", "plates_named"]], ["policy_plate", ["at_fault", "policy_plate"]], ["office_postcode", ["police", "office_postcode"]], ["accident_area", ["police", "area"]]] as const) {
+  // Mac b16 2026-12-10: sched_model = the schedule's model text, so the worker's model picker takes the grade from it when the RC names
+  // none (playbook 12); held as client_policy.vehicle_model, the key create_spec already reads, and only filled when empty
+  for (const [k, path] of [["plates_named", ["police", "plates_named"]], ["policy_plate", ["at_fault", "policy_plate"]], ["office_postcode", ["police", "office_postcode"]], ["accident_area", ["police", "area"]], ["sched_model", ["client_policy", "vehicle_model"]]] as const) {
     const v = second.get(k)?.value;
     if (typeof v !== "string" || !v.trim()) continue; // an empty answer supplies nothing
     const parent = getPath(data, path.slice(0, -1) as string[]);
     if (!parent || typeof parent !== "object") continue;
+    if (k === "sched_model" && String((parent as Loose).vehicle_model ?? "").trim()) continue;
     (parent as Loose)[path[path.length - 1]] = k === "plates_named" ? v.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean) : v.trim();
   }
   // A phone or the JPJ code the first read left EMPTY while the second reader finds it printed: filled (owner 2026-12-09: never empty when any document prints one).
@@ -259,4 +265,35 @@ export async function secondCheck(first: Loose, pagePdf: Buffer, deps: CheckDeps
     }
   }
   return { data, notes, missing, costUsd, usage: tot };
+}
+
+const KEPUTUSAN = /keputusan|investigation result|penyiasatan|police result/i;
+const plateOf = (v: unknown) => String(v ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+/**
+ * Owner 2026-12-10 (playbook 00 + 01, Mac TAX9985: "I have said"): NO police result (Keputusan) in the bundle but a JPJ SEARCH / I-SEARCH
+ * page -> the case is NOT pending. The at-fault party = the plate on that JPJ SEARCH page (the workshop ordered that search for the party
+ * at fault), even when the two police reports blame each other; the police fields come from our client's own police report.
+ * `kinds` = the page kinds the reader mapped. Applies only when no Keputusan page was mapped, no blamed plate was read, a JPJ SEARCH page
+ * is there (mapped, or its plate supplied by the second reader) and the at-fault policy was read. Drops the Keputusan line(s) from
+ * `missing` (and an at-fault-plate wait the page now settles), sets the at-fault plate to the page's plate when the second reader gave
+ * one, and returns the notes for the case. Every other missing document stays (no at-fault insurance is still pending).
+ */
+export function jpjSearchForKeputusan(data: Loose, kinds: string[]): string[] {
+  const police = getPath(data, ["police"]) as Loose | null | undefined, af = getPath(data, ["at_fault"]) as Loose | null | undefined;
+  if (!police || typeof police !== "object" || !af || typeof af !== "object") return [];
+  if (plateOf(police.blamed_plate) || kinds.includes("keputusan")) return []; // a Keputusan is there: the normal rules
+  const page = plateOf(af.policy_plate);
+  if (!(kinds.includes("isearch") || page) || !af.policy || typeof af.policy !== "object") return [];
+  const notes: string[] = [];
+  if (page && plateOf(af.plate) !== page) {
+    notes.push(`At-fault plate set to ${page}, the plate on the JPJ SEARCH page (first read ${JSON.stringify(String(af.plate ?? ""))}); no Keputusan in the bundle (playbook 01)`);
+    af.plate = page;
+  }
+  const missing = Array.isArray(data.missing) ? (data.missing as unknown[]).map(String) : [];
+  const settled = !!page && plateOf(af.plate) === page;
+  const kept = missing.filter((m) => !KEPUTUSAN.test(m) && !(settled && /^at-fault plate\b/i.test(m)));
+  data.missing = kept;
+  notes.push(`No police result (Keputusan) but a JPJ SEARCH page: at-fault = ${plateOf(af.plate) || "the JPJ SEARCH plate"}, not pending; police report no., date, time and place from our client's own police report (playbook 01, owner 2026-12-10)`);
+  return notes;
 }

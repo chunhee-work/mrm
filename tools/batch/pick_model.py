@@ -22,8 +22,12 @@ def toks(s):
 
 def bracket(t):
     m = re.search(r"\[(\d\d)/(\d\d)-(?:(\d\d)/(\d\d))?\]", t)
-    if not m:
-        return None
+    if not m:   # b16 VFB2273: year-only brackets "[15-]", "[20-]", "[15-19]" (Alphard import options) = Jan of the first year .. Dec of the last
+        y = re.search(r"\[(\d\d)-(\d\d)?\]", t)
+        if not y:
+            return None
+        yy = lambda v: 2000 + int(v) if int(v) < 50 else 1900 + int(v)  # noqa: E731
+        return (yy(y.group(1)), 1), ((yy(y.group(2)), 12) if y.group(2) else None)
     a = 2000 + int(m.group(2)) if int(m.group(2)) < 50 else 1900 + int(m.group(2))
     s = (a, int(m.group(1)))
     e = None
@@ -130,12 +134,26 @@ def score(opt, c):
     for ed in ("TRD", "SPORTIVO", "LIMITED", "EDITION", "EXCLUSIVE", "BLACK SERIES", "GR SPORT"):
         if ed in T and ed not in rc:
             sc -= 3; why.append("edition-out"); break
+    # user 2026-12-10 (b16 WC2332N, "got S = S"): the RC names no grade but the insurance schedule does ("HONDA CITY S") -> that grade
+    if c.get("schedModel"):   # +3 < the RC's own trim word (+5): a grade printed on the RC still wins
+        st = [x for x in toks(strip_make(c["schedModel"], c.get("make") or "")) if x not in STOP]
+        while st and st[0] in ((c.get("make") or "").upper(), "MAZDA", "TOYOTA", "HONDA", "PROTON", "PERODUA", "NISSAN", "MITSUBISHI") and len(st) > 1:
+            st = st[1:]   # "HONDA CITY S": the schedule has no "MAKE /" separator
+        if st and (st[0] == fam or family_alias(st[0], fam, c.get("make") or "")):
+            for x in st[1:]:
+                if re.match(r"^\d", x) or x in rct or x in ("SEDAN", "SALOON", "HATCHBACK", "MPV", "SUV", "AUTO", "MANUAL", "AT", "MT", "CVT"):
+                    continue
+                if re.search(r"(?<![A-Z0-9])(?:GRADE\s+)?" + re.escape(x) + r"(?![A-Z0-9])", T):
+                    sc += 3; why.append("sched-trim:" + x); break
     for w in trims:
         alts = SYN.get(w, [w])
         if any(re.search(r"(?<![A-Z])" + re.escape(a) + r"(?![A-Z])", T) for a in alts):
             sc += 5; why.append("trim:" + w)
     # date bracket containing the registration date
     br = bracket(t); reg = c.get("jpjReg", "")
+    # playbook 12 rules 1 + 16 (b16 VFB2273 Alphard, made 2015, registered here 2020): a USED import's bracket must hold the YEAR MADE
+    if re.search(r"IMPORT\s+TERPAKAI|RECOND", str(c.get("status") or ""), re.I) and re.match(r"(?:19|20)\d\d$", str(c.get("year") or "")):
+        reg = "01/06/" + str(c["year"])
     if br and re.match(r"\d\d/\d\d/\d{4}", reg):
         y, mo = int(reg[6:]), int(reg[3:5]); s, e = br
         inside = (y, mo) >= s and (e is None or (y, mo) <= e)

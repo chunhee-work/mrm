@@ -32,6 +32,11 @@ Format per model: Merimen model text · case(s) · photo name → catalogue item
 - Labour (WVH6628, front-LH + LH side): user added N Wheel Arch Extension Front LH, Wheel Arch Rear Extension LH (the wheel arc finishers replaced); R Centre Pillar Inner LH, Centre Pillar Reinforcement LH Lower, Fender Front Inner Side Reinforcement LH, Fender Front Inner Support Panel LH, Front Panel Support Panel LH, Front Pillar Inner LH, Front Pillar Reinforcement LH, Grille Front, Quarter Pillar Front Reinforcement Panel LH + Upper LH.
 
 
+### Alphard MPV 2.5 DBA-AGH30W (A) [15-] (grey import, rear-RH hit) · VFB2273 (b16 2026-12-10)
+- Merimen option: the import bracket follows the YEAR MADE (made 2015, registered 2020 → [15-], not [20-]). It is a white option: NO catalogue, every part is a manual row.
+- ⭐ **Photo "Door Rear RH/LH" on an Alphard/Vellfire = the SLIDING door → price it as "Sliding Door": RH 67003-58110 = RM6,177.00, LH 67004-58080 = RM6,417.00** (our AGH30R grey-import cases, the same part number again and again; user 2026-12-10: the planner's RM305 was a median of small "Door Rear RH" rows of other cars). Runners: Centre RM524, Upper RM200 per side.
+- Price every manual row from the Alphard / Vellfire AGH30 blocks first (`python3 tools/price_lookup.py part "<name>" --model ALPHARD`), never an all-model median.
+
 ### Avanza 1.5 G (MPV) · SK64A
 - Tailgate MPV: Tailgate Spare Wheel Carrier. Quarter Liner LH/RH.
 - **Yaris 2020+ hatch (batch 11 TCH1133 / VGL7278):** Boot Floor ≠ Spare Wheel Well (user 2026-11-12) -> manual Boot Floor 1,067.00 (Toyota 58311 ref), group 75; Rear Panel = Rear Panel Lower 583070D400 (only rear panel part); Rear Lamp = Lamp Assembly Rear [LED Type] 815600DD01, inner = 815900DA31; Tailgate Hinge LH/RH = one value 688010D180 (qty 2, 'Rear LH & Rear RH'); Tailgate Aperture Weatherstrip = Tailgate Weatherstrip 67881; Rear Bumper Bracket Side = Bumper Rear Retainer 52576/52575; Quarter Liner manual 345.00 / 405.60 (Toyota refs, no Yaris row); Spare Wheel Foam manual 250.00 (no refs - confirm); badge = Emblem [YARIS] 754420D470, page name Tailgate Badge (YARIS).

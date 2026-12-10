@@ -113,7 +113,10 @@ def case_part(spec: Spec, case_data: dict, impact: str) -> dict:
                 "fuel": _s(((case_data or {}).get("client_vehicle") or {}).get("fuel")) or "Petrol", "status": _s(((case_data or {}).get("client_vehicle") or {}).get("status_asal")),
                 "cc": spec.veh.get("cc", ""),
                 "body": spec.veh.get("body", ""), "transmission": spec.veh.get("transmission", ""), "year": spec.veh.get("year", ""),
-                "chassis": spec.veh.get("chassis", ""), "regDate": spec.veh.get("reg_date", ""), "odo": ""},
+                "chassis": spec.veh.get("chassis", ""), "regDate": spec.veh.get("reg_date", ""), "odo": "",
+                # Mac b16 2026-12-10: the model text as OUR client's insurance schedule prints it (the second check supplies it as
+                # client_policy.vehicle_model); pick_model takes the grade from it when the RC names none
+                "schedModel": spec.veh.get("sched_model", "")},
         "atfault": {"plate": spec.atfault.get("plate", ""), "policy": spec.atfault.get("policy", ""), "from": spec.atfault.get("from", ""),
                     "to": spec.atfault.get("to", ""), "isCoverNote": bool(spec.atfault.get("is_cover_note")),
                     "ownerName": owner_name, "ownerNric": owner_nric,
