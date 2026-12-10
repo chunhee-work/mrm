@@ -229,6 +229,19 @@ const rd=await page.evaluate(()=>{const n=+document.querySelector('[name=PROWCNT
     if(pdc&&e){const d=(e.tagName==='INPUT'?e.value:((e.childNodes[0]||{}).textContent||'')).trim();if(!(pdc.value||'').trim())empty.push(d+(pdc.readOnly?' (readonly)':''));}}
   const cmt=[...document.querySelectorAll('input.clsCmmt')].map(c=>{const td=c.closest('td');return [((td.childNodes[0]||{}).textContent||'').trim(),c.value]});
   return {rows,empty,cmt,man,paint:((window.gPWM||{})[0]||{}).manCustom||''};});
+// Mac 2026-12-10 (b16: 10 of 11 cases went to the old chain with "empty conditions" on the manual rows added in this run; after this fix
+// VQC4489 applied clean in 34 s): a new manual row gets its condition field only after the save, so the first pass could not fill it.
+// Fill the empty ones now and save once more, instead of falling to the old chain (~2-3 min per case, and that chain doubled manual rows).
+if(rd.empty.filter(x=>!/\(readonly\)$/.test(x)).length){
+  const n2=await page.evaluate(({COND})=>{eval(COND);let k=0;const n=+document.querySelector('[name=PROWCNT]').value;
+    for(let i=1;i<=n;i++){const pdc=document.querySelector('[name=PDC'+i+']');const e=document.getElementById('PDS'+i)||document.getElementById('PTDS'+i);
+      if(!pdc||pdc.readOnly||!e||(pdc.value||'').trim())continue;const full=(e.tagName==='INPUT'?e.value:e.textContent).replace(/\s+/g,' ').trim();
+      pdc.value=cond(full);pdc.dispatchEvent(new Event('input',{bubbles:true}));pdc.dispatchEvent(new Event('change',{bubbles:true}));k++;}return k;},{COND});
+  console.log('second pass: conditions set on',n2,'new manual rows');
+  if(n2){await saveDetails();await open(DET,'[name=PROWCNT]');
+    rd.empty=await page.evaluate(()=>{const n=+document.querySelector('[name=PROWCNT]').value;const empty=[];for(let i=1;i<=n;i++){const pdc=document.querySelector('[name=PDC'+i+']');const e=document.getElementById('PDS'+i)||document.getElementById('PTDS'+i);
+      if(pdc&&e){const d=(e.tagName==='INPUT'?e.value:((e.childNodes[0]||{}).textContent||'')).trim();if(!(pdc.value||'').trim())empty.push(d+(pdc.readOnly?' (readonly)':''));}}return empty;});
+    lap('conditions 2nd pass');}}
 R.rows=await page.evaluate('('+ROWS_FN+')()').catch(()=>[]);R.cmt=rd.cmt;R.empty=rd.empty;
 if(!rd.rows.length)why.push('no rows after save');
 // the rows finish.py / checkall.py reuse must be the page's rows: rows.mjs's function read nothing or a different count -> old chain

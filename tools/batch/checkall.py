@@ -84,7 +84,14 @@ def main():
             brk = [x for x in rows if re.search(r"Bracket|Retainer", x[0]) and re.search(ax, x[0])]
             if bump and not brk:
                 probs.append(f"NO {ax.upper()} BUMPER BRACKET (bumper selected, no {ax} bracket/retainer)")
-        hinges = [x for x in rows if re.search(r"(Boot Lid|Tailgate) Hinge", x[0])]
+        # b16 (2026-12-10): applyall added the manual rows, the old-chain fallback added them again (23 rows in 8 cases). Two MANUAL rows
+        # with the same name and price = a duplicate (a catalogue row + its manual copy is fine: that is one manual row).
+        from collections import Counter
+        dup = Counter((x[0], x[2]) for x in rows if len(x) > 5 and x[5] == "manual" and str(x[1]).strip() not in ("0", ""))
+        for (nm, pr), k in dup.items():
+            if k > 1:
+                probs.append(f"DUP ROW {nm} x{k} at {pr} (node dedup_rows.mjs <cid> <ext> <session file> \"{nm}\")")
+        hinges = [x for x in rows if re.search(r"(Boot Lid|Tailgate)( Upper| Lower)? Hinge", x[0])]   # b16 VNF4385 Axia: "Tailgate Upper Hinge LH" (LH/RH share one part no.)
         if len(hinges) == 1 and hinges[0][1] != "2":
             probs.append(f"HINGE {hinges[0][0]} qty {hinges[0][1]} (must be 2 + Rear LH & Rear RH)")
         # user 2026-10-30 (batch 5 review)

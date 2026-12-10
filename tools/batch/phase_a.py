@@ -212,7 +212,9 @@ def main():
         for p in plates:
             v = data[p]["case"]["veh"]; r = data[p]["report"]["veh"]
             res = pick(opts, {"make": v["make"], "rcModel": v.get("rcModel", ""), "cc": v.get("cc", ""), "transmission": v.get("transmission", ""),
-                              "body": v.get("body", ""), "jpjReg": r.get("jpjReg", ""), "year": v.get("year") or r.get("manYear", "")}, stats)
+                              "body": v.get("body", ""), "jpjReg": r.get("jpjReg", ""), "year": v.get("year") or r.get("manYear", ""),
+                              # Mac b16 2026-12-10: RC without a grade -> the schedule's grade; a used import is bracketed by the year made
+                              "schedModel": v.get("schedModel", ""), "status": v.get("status", "")}, stats)
             if TEST and v.get("modelValue"):
                 ok = "same as before" if res["pick"] == v["modelValue"] else f"DIFFERENT (before {v['modelValue']})"
                 print(f"   {p}: {res['status']} {res.get('text')}  -> {ok}")
@@ -363,13 +365,16 @@ def main():
                 CREATE_NOTE[m_.group(1)] = "the form says: " + l.split(" HINT=", 1)[1].split(" => ")[0].strip()[:160]
         # 2026-11-04: retry a failed create once at once (batch 9 TDG7387 failed then worked on a manual re-run, ~10 min lost).
         # Only when Merimen REJECTED the form (MSG=... and still on dsp_clmreg): no case was made, so a retry cannot duplicate one.
-        # Mac, as it always ran: the retry is asked for the line's first word WITH its colon, which createpar2 does not know, so
-        # nothing is submitted a second time. Left so on purpose (2026-11-30): a real second submit needs a check on the real machine first.
+        # Mac 2026-12-10 b16: TBG379 + TBW2429 (Zurich General Takaful) came back "must have Handling Insurer indicated" while Merimen was still
+        # "Contacting ZURICH for policy enquiries"; no case was made and a second submit made exactly one case each. So the Mac retry is real now:
+        # the plate WITHOUT the colon, after 20 s, only for a form Merimen answered with a message and only when no duplicate page was shown.
         # Website worker: no retry inside the run. A form Merimen answered with a message (MSG not empty, no duplicate-warning page)
         # made no case: its marks go (submit_result) and the reason is the stop, so the next run (Try again) submits afresh.
-        fail = [] if WORKER else [l.split()[0] for l in out.splitlines() if "=>" in l and "caseid=?" in l and "MSG=" in l and "dsp_clmreg" in l]
+        fail = [] if WORKER else [l.split()[0].rstrip(":") for l in out.splitlines()
+                                  if "=>" in l and "caseid=?" in l and "MSG=" in l and "MSG=[]" not in l and "dsp_clmreg" in l and "DUPCONFIRM" not in l]
         out2 = ""
         if fail:
+            time.sleep(20)
             print("   retry create:", fail, flush=True)
             out2 = safe("createpar2_sinar.mjs", ",".join(fail), "session_base.txt", cf, "submit", timeout=1200)
             print("\n".join("   " + l for l in out2.splitlines() if "=>" in l))
