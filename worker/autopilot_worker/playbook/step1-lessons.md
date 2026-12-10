@@ -29,3 +29,9 @@ each batch: what the readers wrote vs the final value (after Claude's check and 
 - Insured / driver phone: copy it from the police report "Butir Pengadu" when it is there (1 case left it empty).
 - Workshop: 3 readers left it empty; now filled from the batch's file names (step1_auto.py batch_workshop).
 - Driving experience: now computed in code (full years of age on the accident date - 18).
+
+- (user 2026-12-10, TAX9985) No Keputusan but a JPJ SEARCH page: at-fault = the JPJ SEARCH plate, NOT pending; police fields from our client's own police report; say it in notes, never in `missing`.
+- (user 2026-12-10, TAU1771) mySIKAP lists only the next policy (starts after the accident) + an NCD page with the current period: same insurer and policy no. from mySIKAP, period from the NCD page's Current Policy Period of Cover. Not pending.
+
+## 2026-12-10 batch b16: 1626/1627 fields as final
+- WUH1984 `report.TL`: reader `No` → final `Yes`

@@ -91,4 +91,5 @@ Side mapping: INSURED / Insured Driver = the AT-FAULT party; CLAIMANT = OUR clie
 ## Information for calculating estimates
 - `cbxTL` Total Loss = **Yes when the folder/file says TOTAL LOSS / TOTALOST**, otherwise No (user 2026-10-20). JSON `TL`; narrpar adds narrative 550.
 - Labour Calculations `ddlbLABTYPE` (required): click the `rbLABTYPE` radio first (the list is empty until then), then pick the THATCHAM type matching the body (5-door → "…5 DR HATCH", 4-door → "…4 DR"/SALOON, MPV → MPV option). [merimen-adjuster-report-fields] [merimen-session-timeout-workflow]
+  - Checked 2026-12-09 (`node labtypeopts.mjs <ids file>`, read-only, 6 b14 cases): after `rbLABTYPE` the list holds exactly ONE option, set by the vehicle model chosen at create (`THATCHAM 2 MEDIUM 5 DR HATCH`, `THATCHAM 2 MEDIUM MPV`, `PROTON SAGA 2016 ON 4 DOOR SAL 1.3 Premium`). So the value sent (model word or body pattern) only matters when a list ever has more than one option; with one option take it (`reportpar.mjs` does: `SVonly`).
 - Paint Type `ddlbPATYPEID` = Solid (also empty until `rbLABTYPE` is clicked); Liability = 100 (auto). [merimen-az-progress] [merimen-session-timeout-workflow]

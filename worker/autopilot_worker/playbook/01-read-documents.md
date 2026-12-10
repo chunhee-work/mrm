@@ -38,6 +38,7 @@
 - Document content beats file/folder names (folder `PMV7499`, docs `PMW7499` → case is PMW7499). [merimen-data-conflict-rules]
 - Claimant's own policy/cover note: always key the number in the bundle; never date-match it to the accident. [merimen-data-conflict-rules] [merimen-claimant-insurance-fields]
 - At-fault policy: pick the policy whose period covers the accident date (I-SEARCH may list several). [claim-extraction-output-format]
+- ⭐⭐ **mySIKAP shows only the NEXT policy (starts after the accident) but an NCD page gives the current period → use it (user 2026-12-10, TAU1771 / TBW6157):** insurer + policy no. from the mySIKAP page, period = the NCD page's "Current Policy Period of Cover" (e.g. 11/12/2025 - 10/12/2026). Not pending.
 - Policy-number conflict between I-SEARCH and another doc for the same period → use the I-SEARCH number. [claim-extraction-output-format]
 - At-fault Policy Cover = whatever the I-SEARCH row says (e.g. "TP, Fire & Theft", Third Party); if the bundle doesn't say → Comprehensive, don't ask. [merimen-data-conflict-rules] [merimen-az-progress]
 - RC vs insurance schedule conflict (chassis no., CC…) → either value is fine; pick one and move on. [merimen-data-conflict-rules]
@@ -47,6 +48,7 @@
 ## Missing data
 - No usable photos at all → pass the case (pending), finish all others, report at the end. [merimen-missing-photo-data-rules]
 - No at-fault insurance / no police report / unreadable key field with no rule → pending line, carry on. [batch-autonomy-rule]
+- ⭐⭐ **No Keputusan Penyiasatan but a JPJ SEARCH / I-SEARCH page in the bundle → NOT pending (user 2026-12-10, TAX9985):** at-fault = the plate on the JPJ SEARCH page (the workshop ordered that search for the party at fault), even when the two police reports blame each other. Accident date/time, report no. and place from OUR client's police report. Write it in `notes`, never in `missing`. Pending only when neither a Keputusan nor a JPJ SEARCH page is there.
 - No claimant insurance in the bundle → NOT a blocker: leave the INS fields blank, untick TPOWN, say so in the final report. [merimen-claimant-insurance-fields]
 - Odometer unreadable (LCD off / no cluster photo) → key `0`; never blank, never guess. [merimen-missing-photo-data-rules]
 - Colour → what the PHOTO shows, even if wrapped in film (SMG5678 pink/rose); never the catalogue/document colour. [merimen-missing-photo-data-rules]
