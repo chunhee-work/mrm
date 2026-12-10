@@ -34,6 +34,9 @@ Read with playbook 02 "Vehicle model" before every create. **The RC always wins*
    | Grand Starex 2.5 | Royale |
    | Hilux DOUBLE CAB 2.5 AT | G |
    | Civic 2.0L i-VTEC (2006–09) | 2 S |
+   | City 1.5L i-VTEC (2008–13, no grade word) | 1.5 i-VTEC (Grade S) — b16 WC2332N: pick_model tied E/S; the schedule said "CITY S" |
+
+   - ⭐ **RC with no grade word but the insurance schedule names the grade → take that grade (user 2026-12-10, WC2332N: "got S = S").** The schedule said "HONDA CITY S" → Grade S. The RC still wins whenever the RC itself prints a grade. (`pick_model.py`: +3 for the schedule's grade word, +5 for the RC's own grade; website: the second check reads the schedule's model text into `client_policy.vehicle_model`.)
 
    - **Saga FL 1.3 AUTOMATIK (2011–14), no grade:** other adjusters chose FLX (Executive) 2 times and FLX (Standard) once (ours, accepted by the user). Follow this rule (Standard) unless the RC or the photos show Executive.
 6. **RC trim word → Merimen word** (all confirmed on real RCs):

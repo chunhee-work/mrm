@@ -201,3 +201,24 @@ No field was added to the reader's output schema. The area the police statements
 - At-fault owner left null by the read: the second check now asks `atfault_owner_nric` anyway (a null parent skipped it) and fills it, also with the driver's number (owner = driver is the common case). When it finds none, `mac_batch` follows playbook 01 ("owner unknown or no NRIC → the at-fault driver"): `ownerNric` = the driver's when the owner name is empty or the driver's.
 - Client / claimant phone: when the owner's phone is not read, the phone in our client's police report (`client_driver.phone`) is used.
 - Measured on the owner's Mac (tools/step1/webtest, 2 reads of the 12 cases, scored with a formats.json built WITHOUT batch 13): 94.3% and 94.0% without the format-only fields (with the live formats.json: 94.7% / 94.5%); 0 pending; ownerNric 1 wrong (= #283).
+
+## 2026-12-10 Mac batch 16 port (owner: "same workflow, a little change for them")
+What the owner's Mac repo learned on 2026-12-09/10, brought here in the website's own form.
+- Ported as on the Mac: playbook 00/01/04/07/10/12 rules (website wording where the Mac named Mac tools); `tools/step1/*` and
+  `step1_example.json` (the reader's hand-over: two new lessons, formats counts); `pick_model.py` in BOTH copies (tools/batch and
+  `worker/autopilot_worker`): the schedule's grade (+3, an RC grade +5 still wins), year-only brackets `[15-]`, a used import
+  (`KENDERAAN IMPORT TERPAKAI`) bracketed by the year made; `checkall.py` DUP ROW + Upper/Lower tailgate hinge; `sync_check.py`
+  aliases (Rear Panel Inner, Tailgate Upper Hinge) and KEEP Fog Lamp Finisher; `applyall.mjs` second pass for the conditions of new
+  manual rows (no old-chain fallback on "empty conditions"; still behind `APPLYALL=1`); `setcmt.mjs` row-bracket Upper/Lower;
+  `uploadphotos.mjs` CDP file set (no 50 MB limit); `estfill.mjs` window regulator = Bent; new `dedup_rows.mjs` and the read-only
+  `labtypeopts.mjs` (URL masked in its error line).
+- Website form: "no Keputusan but a JPJ SEARCH page = not pending, at-fault = that page's plate" is a reader prompt line plus
+  `second-check.ts` `jpjSearchForKeputusan` (drops the Keputusan line from `missing`, sets the plate to the page's plate the second
+  reader supplies, a note) and `codeTest` passing that plate; the schedule's model text is a new second-check key `sched_model`
+  stored as `client_policy.vehicle_model` (no reader schema field: the API grammar limit, #283) and passed by `create_spec` /
+  `mac_batch` as `schedModel` + `status` to both pickers. `phase_a.py`: the Mac create retry (20 s, plate without the colon) only on
+  the non-worker path; the worker keeps its no-retry rule (a refused create stops, "Try again" submits afresh).
+- Left out (Mac only): WhatsApp intake / `intake.py` / `step1_auto.py` (loose PDF, TOTALOST folder), `autorun.py` (batch end: here
+  `finish.py` runs checkall + sync_check per case), `doctor.sh` drift, `DONE_PLATES`, the artifact 64 MB split, `UPLOAD_SPLIT`
+  (tested on the Mac, photo order breaks), phase_a step 5 re-reading `data/<P>.json` and the early create (Claude checks the reader's
+  data on the Mac; the worker has no such wait). The naming page already loads 900 px copies.
