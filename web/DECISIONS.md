@@ -216,8 +216,15 @@ What the owner's Mac repo learned on 2026-12-09/10, brought here in the website'
   `second-check.ts` `jpjSearchForKeputusan` (drops the Keputusan line from `missing`, sets the plate to the page's plate the second
   reader supplies, a note) and `codeTest` passing that plate; the schedule's model text is a new second-check key `sched_model`
   stored as `client_policy.vehicle_model` (no reader schema field: the API grammar limit, #283) and passed by `create_spec` /
-  `mac_batch` as `schedModel` + `status` to both pickers. `phase_a.py`: the Mac create retry (20 s, plate without the colon) only on
-  the non-worker path; the worker keeps its no-retry rule (a refused create stops, "Try again" submits afresh).
+  `mac_batch` as `schedModel` + `status` to both pickers. `phase_a.py`: the Mac create retry (20 s, plate without the colon) on
+  the non-worker path. Worker (owner decision 2026-12-10): ONLY Merimen's "must have Handling Insurer indicated" (the insurer
+  enquiry still running when Next was pressed; still on dsp_clmreg, no duplicate page, no ERR = no case made) is submitted again,
+  20 s apart, at most 5 tries in all (`retry_handling_insurer`; the cap stops a broken insurer service from looping). Each new
+  submit first reads the worklist: a case of the plate new since the first submit (the create_submitted_<P> "before" list) or
+  another website case of the plate = no new submit; the create_next_<P> mark is cleared before each submit; `submit_result`
+  then keeps the case a later try made, or removes the marks when every try was refused. After the 5th refusal: the usual
+  stop with Merimen's message plus "(retried 5 times, 20 s apart)". Any other message keeps the stop (Try again submits afresh).
+  The legacy in-worker create path (`create_step.py`, without WORKER_MAC_SCRIPTS) is unchanged.
 - Left out (Mac only): WhatsApp intake / `intake.py` / `step1_auto.py` (loose PDF, TOTALOST folder), `autorun.py` (batch end: here
   `finish.py` runs checkall + sync_check per case), `doctor.sh` drift, `DONE_PLATES`, the artifact 64 MB split, `UPLOAD_SPLIT`
   (tested on the Mac, photo order breaks), phase_a step 5 re-reading `data/<P>.json` and the early create (Claude checks the reader's

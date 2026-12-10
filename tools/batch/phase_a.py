@@ -125,6 +125,84 @@ def submit_result(p, lines):
         for f in (_mark(p), _next(p)):
             try: os.remove(f)
             except OSError: pass
+
+
+# Owner 2026-12-10 (Mac b16 TBG379 / TBW2429, Zurich General Takaful): Merimen answers the create "must have Handling Insurer indicated"
+# when its insurer policy enquiry ("Contacting ZURICH for policy enquiries") is still running as Next is pressed. The form stays on
+# dsp_clmreg, NO case is made, and a later submit makes exactly one. So the worker submits again after 20 s, automatically, until it
+# goes through, at most CREATE_TRIES tries in all (a safety cap: a broken insurer service never loops for ever). Only this answer is
+# retried; any other message keeps the stop. Before each new submit the worklist is read (no case of the plate new since the first
+# submit, no other website case of the plate), and the create_submitted_<P> mark keeps the first "before" list.
+HANDLING_INSURER = re.compile(r"must have Handling Insurer indicated", re.I)
+CREATE_TRIES = 5
+CREATE_WAIT_S = 20
+
+
+def _mine(p, lines):
+    return [l for l in lines if " => " in l and re.match(rf"\s*{re.escape(p)}:?\s", l)]
+
+
+def form_refused(l):
+    """A create line where Merimen answered the form with a message and stayed on it (no duplicate-warning page): no case was made."""
+    return "caseid=?" in l and "MSG=" in l and "MSG=[]" not in l and "DUPCONFIRM" not in l and "dsp_clmreg" in l
+
+
+def handling_insurer_refused(p, lines):
+    """This try of the plate came back "must have Handling Insurer indicated": every result line of the plate is that refusal and no
+    line of it ended in ERR (a try that ended in ERR may have saved)."""
+    mine = _mine(p, lines)
+    return bool(mine) and all(form_refused(l) and HANDLING_INSURER.search(l.split("MSG=", 1)[1]) for l in mine) \
+        and not any(re.match(rf"\s*{re.escape(p)}:+\s*ERR", l) for l in lines)
+
+
+def retry_handling_insurer(todo, out, submit, read_wl, sleep=time.sleep, tries=CREATE_TRIES):
+    """Website worker: submits the plates whose create Merimen refused with "must have Handling Insurer indicated" again, CREATE_WAIT_S
+    apart, until they go through or `tries` tries were made. `submit(plates)` -> the createpar2 output of one submit, `read_wl()` ->
+    wl.mjs output. Returns (the lines of every try, {plate: tries made})."""
+    lines = out.splitlines(); n = {p: 1 for p in todo}
+    wait = [p for p in todo if handling_insurer_refused(p, lines)]
+    while True:
+        wait = [p for p in wait if n[p] < tries]
+        if not wait:
+            break
+        sleep(CREATE_WAIT_S)
+        wl = read_wl() or ""
+        if not any(len(l.split()) == 3 for l in wl.splitlines()):   # no worklist, no proof that no case was made: no new submit
+            print(f"   {', '.join(wait)}: not submitted again: the worklist could not be read", flush=True); break
+        rows = wl_rows(wl); go = []
+        for p in wait:
+            new = new_rows(p, rows)
+            if new:   # a case of the plate showed up since the first submit: never a second submit (s4 takes it or stops)
+                print(f"   {p}: not submitted again: the worklist shows a new case of this plate ({', '.join(new)})", flush=True); continue
+            sib = sibling_cases(p, rows)
+            if sib:
+                print(f"   {p}: not submitted again: another website case of this plate ({', '.join(f'{c} ({d})' for c, d in sib.items())})", flush=True); continue
+            go.append(p)
+        if not go:
+            break
+        for p in go:
+            try: os.remove(_next(p))   # this submit has not pressed Next yet
+            except OSError: pass
+        print(f"   create again after {CREATE_WAIT_S} s (Merimen: must have Handling Insurer indicated): {', '.join(f'{p} try {n[p] + 1} of {tries}' for p in go)}", flush=True)
+        o = submit(go) or ""
+        lines += o.splitlines()
+        print("\n".join("   " + l for l in o.splitlines() if "=>" in l), flush=True)
+        for p in go: n[p] += 1
+        wait = [p for p in go if handling_insurer_refused(p, o.splitlines())]
+    return lines, n
+
+
+def create_stops(todo, lines, n):
+    """Website worker: the STOP line of every plate whose LAST try Merimen refused with a message (no case made)."""
+    out = []
+    for p in todo:
+        mine = _mine(p, lines)
+        if mine and form_refused(mine[-1]):
+            msg = mine[-1].split("MSG=", 1)[1].split(" => ")[0][:200]
+            out.append(f"   STOP: {p} not created: Merimen did not accept the form: {msg}" + (f" (retried {n[p]} times, {CREATE_WAIT_S} s apart)" if n.get(p, 1) > 1 else ""))
+    return out
+
+
 T = {}
 CREATE_NOTE = {}   # plate -> why this run's submit shows no case (s3 fills it, s4 prints it when the case is not in the worklist)
 
@@ -368,20 +446,22 @@ def main():
         # Mac 2026-12-10 b16: TBG379 + TBW2429 (Zurich General Takaful) came back "must have Handling Insurer indicated" while Merimen was still
         # "Contacting ZURICH for policy enquiries"; no case was made and a second submit made exactly one case each. So the Mac retry is real now:
         # the plate WITHOUT the colon, after 20 s, only for a form Merimen answered with a message and only when no duplicate page was shown.
-        # Website worker: no retry inside the run. A form Merimen answered with a message (MSG not empty, no duplicate-warning page)
-        # made no case: its marks go (submit_result) and the reason is the stop, so the next run (Try again) submits afresh.
-        fail = [] if WORKER else [l.split()[0].rstrip(":") for l in out.splitlines()
-                                  if "=>" in l and "caseid=?" in l and "MSG=" in l and "MSG=[]" not in l and "dsp_clmreg" in l and "DUPCONFIRM" not in l]
+        # Website worker: only Merimen's "must have Handling Insurer indicated" is submitted again inside the run (owner 2026-12-10,
+        # retry_handling_insurer: 20 s apart, at most CREATE_TRIES tries, worklist checked before each). Any other message (MSG not
+        # empty, no duplicate-warning page) made no case: its marks go (submit_result) and the reason is the stop, so the next run
+        # (Try again) submits afresh.
+        fail = [] if WORKER else [l.split()[0].rstrip(":") for l in out.splitlines() if "=>" in l and form_refused(l)]
         out2 = ""
         if fail:
             time.sleep(20)
             print("   retry create:", fail, flush=True)
             out2 = safe("createpar2_sinar.mjs", ",".join(fail), "session_base.txt", cf, "submit", timeout=1200)
             print("\n".join("   " + l for l in out2.splitlines() if "=>" in l))
-        for l in out.splitlines() if WORKER else []:
-            if "=>" in l and "caseid=?" in l and "dsp_clmreg" in l and "MSG=" in l and "MSG=[]" not in l and "DUPCONFIRM" not in l:
-                print(f"   STOP: {l.split()[0].rstrip(':')} not created: Merimen did not accept the form: {l.split('MSG=', 1)[1].split(' => ')[0][:200]}")
         if WORKER:
+            every, tried = retry_handling_insurer(todo, out, lambda ps: safe("createpar2_sinar.mjs", ",".join(ps), "session_base.txt", cf, "submit", timeout=2400),
+                                                  lambda: safe("wl.mjs"))
+            out2 = "\n".join(every[len(out.splitlines()):])
+            for l in create_stops(todo, every, tried): print(l)
             for p in todo: submit_result(p, out.splitlines() + out2.splitlines())
     s3()
 
