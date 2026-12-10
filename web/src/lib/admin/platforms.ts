@@ -1,3 +1,4 @@
+import { creditConfig } from "./credit";
 // /admin/platforms: every outside service the product runs on, what it does in plain words, how much of its plan is used,
 // and what it costs a month. Pure (no fetch, no database): the page and the tests import it. The live numbers are read in
 // platforms-live.ts and passed in as `Readings`.
@@ -38,6 +39,8 @@ export type Meter = {
   missing?: string;
   /** when the counter starts again from zero (ISO); none for things that do not reset, such as storage */
   resetsAt?: string | null;
+  /** a one-off grant: the date is when it ends, not a reset */
+  expires?: boolean;
 };
 export type Status = "ok" | "watch" | "act";
 export type Platform = {
@@ -63,7 +66,7 @@ export type Readings = {
   now: Date;
   neon: { dbBytes: number | null; cuHours: number | null; periodStart: string | null; periodEnd: string | null; missing?: string; /** "estimate" = no API key: 0.25 CU for every hour of the month so far */ estimated?: boolean };
   r2: { bytes: number | null; objects: number | null; missing?: string };
-  anthropic: { monthUsd: number | null; source: Source; credit: { used: number; total: number; renews: string } | null; missing?: string };
+  anthropic: { monthUsd: number | null; source: Source; credit: { used: number; total: number; expires: string; purchasedLeft: number; purchasedAsOf: string } | null; missing?: string };
   jev: { monthCalls: number; monthUsd: number | null };
   resend: { month: number; today: number };
   payments: { lsSales: number; lsUsd: number; toyyibSales: number; mode: "test" | "live" };
@@ -75,8 +78,9 @@ export type Readings = {
 
 const GB = 1024 ** 3;
 const DB_DOWN = "Could not read our database";
-/** Anthropic gives us US$200 of API credit every month (owner 2026-12-08); we pay only above it. */
+/** Anthropic gave us a ONE-OFF US$200 API credit (granted 20 Nov, ends 23 Dec 2026; owner Console check 2026-12-10); we pay only above it. */
 export const ANTHROPIC_FREE_USD = 200;
+export const ANTHROPIC_EXPIRES = "2026-12-23";
 
 /** Share of the plan used, 0-100+, or null when either side is unknown or there is no limit. */
 export function pctOf(m: Pick<Meter, "used" | "limit">): number | null {
@@ -142,6 +146,7 @@ export function factsAgeDays(now: Date, checked = PLAN_FACTS_CHECKED) {
 /** The whole list, in the order of JOBS. Plan facts: checked PLAN_FACTS_CHECKED on each platform's own price page (link). */
 export function platforms(r: Readings): Platform[] {
   const { start, end } = monthOf(r.now);
+  const ac = r.anthropic.credit;
   const proj = (used: number | null) => (used === null ? null : projectMonth(used, start, end, r.now));
 
   // ---- Neon ----
@@ -198,9 +203,11 @@ export function platforms(r: Readings): Platform[] {
     {
       id: "anthropic", name: "Anthropic (Claude)", job: "ai", plan: "API",
       does: "The AI (Claude) that reads the claim documents on the website, and plans the parts and labour on the Mac mini. The nightly security scan of the code uses it too.",
-      monthlyUsd: r.anthropic.monthUsd === null ? null : Math.max(0, r.anthropic.monthUsd - ANTHROPIC_FREE_USD), costSource: r.anthropic.source,
-      costNote: `${r.anthropic.monthUsd === null ? "Spend this month unknown." : `US$${r.anthropic.monthUsd.toFixed(2)} used this month so far${r.anthropic.source === "live" ? ", from Anthropic's own bill (a few hours behind)" : ", counted by our app"}.`} The first US$${ANTHROPIC_FREE_USD} each month is free credit; we pay only above it.`,
-      meters: [{ label: "Free credit this month", used: r.anthropic.monthUsd, limit: ANTHROPIC_FREE_USD, unit: "usd", source: r.anthropic.source, missing: r.anthropic.missing, projected: proj(r.anthropic.monthUsd), resetsAt: end.toISOString() }],
+      monthlyUsd: ac ? Math.max(0, ac.used - ac.total) : r.anthropic.monthUsd === null ? null : Math.max(0, r.anthropic.monthUsd - ANTHROPIC_FREE_USD), costSource: r.anthropic.source,
+      costNote: ac
+        ? `Same numbers as the Claude Console. Free credit: US$${ac.used.toFixed(2)} of US$${ac.total.toFixed(2)} used since the grant, one-off, ends ${countdown(`${ac.expires}T00:00:00+08:00`, r.now).day}${r.anthropic.source === "live" ? " (Anthropic's own bill, a few hours behind)" : ""}. We pay only above it. Bought credit left: about US$${ac.purchasedLeft.toFixed(2)} (read in the Console on ${ac.purchasedAsOf}; Anthropic's API cannot read it).`
+        : `${r.anthropic.monthUsd === null ? "Spend this month unknown." : `US$${r.anthropic.monthUsd.toFixed(2)} used this month so far${r.anthropic.source === "live" ? ", from Anthropic's own bill (a few hours behind)" : ", counted by our app"}.`} The free credit is a one-off US$${ANTHROPIC_FREE_USD} that ends ${countdown(`${ANTHROPIC_EXPIRES}T00:00:00+08:00`, r.now).day}; we pay only above it.`,
+      meters: [{ label: "Free credit (one-off)", used: ac ? ac.used : r.anthropic.monthUsd, limit: ac ? ac.total : ANTHROPIC_FREE_USD, unit: "usd", source: r.anthropic.source, missing: r.anthropic.missing, expires: true, resetsAt: `${ac ? ac.expires : ANTHROPIC_EXPIRES}T00:00:00+08:00`, projected: ac ? projectMonth(ac.used, new Date(`${creditConfig().since}T00:00:00Z`), new Date(`${ac.expires}T00:00:00+08:00`), r.now) : proj(r.anthropic.monthUsd) }],
       status: "ok", link: "https://www.anthropic.com/pricing",
     },
     {

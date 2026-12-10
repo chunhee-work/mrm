@@ -167,7 +167,7 @@ export async function readPlatforms(db: Db = defaultDb, now = new Date()): Promi
       ? { cuHours: (NEON_CU * (now.getTime() - start.getTime())) / 3600_000, periodStart: startIso, periodEnd: monthOf(now).end.toISOString(), estimated: true }
       : neonC) },
     r2,
-    anthropic: { monthUsd: fromBill ?? (ownRow === null ? null : n(own.ai_usd)), missing: fromBill === null && ownRow === null ? "Could not read our database" : undefined, source: fromBill !== null ? "live" : "ours", credit: credit ? { used: credit.used, total: credit.total, renews: credit.renews } : null },
+    anthropic: { monthUsd: fromBill ?? (ownRow === null ? null : n(own.ai_usd)), missing: fromBill === null && ownRow === null ? "Could not read our database" : undefined, source: fromBill !== null ? "live" : "ours", credit: credit ? { used: credit.used, total: credit.total, expires: credit.expires, purchasedLeft: credit.purchasedLeft, purchasedAsOf: credit.purchasedAsOf } : null },
     jev: { monthCalls: n(own.jev_n), monthUsd: own.jev_usd === null || own.jev_usd === undefined ? (n(own.jev_n) ? null : 0) : n(own.jev_usd) },
     resend: { month: n(own.em_month), today: n(own.em_today) },
     payments: { lsSales: n(own.ls_n), lsUsd: n(own.ls_cents) / 100, toyyibSales: n(own.ty_n), mode: process.env.PAYMENTS_MODE === "live" ? "live" : "test" },

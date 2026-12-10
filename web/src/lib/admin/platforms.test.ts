@@ -138,3 +138,12 @@ test("Anthropic glow follows its bar (used now), not the month-end pace", () => 
   assert.equal(get(base({ anthropic: { monthUsd: 150, source: "live", credit: null } }), "anthropic").status, "watch");
   assert.equal(get(base({ anthropic: { monthUsd: 190, source: "live", credit: null } }), "anthropic").status, "act");
 });
+
+test("anthropic credit is a one-off grant that ends on its expiry date, with the bought balance in the note", () => {
+  const r = base({ now: new Date("2026-12-10T05:00:00Z"), anthropic: { monthUsd: 90, source: "live", credit: { used: 128.37, total: 200, expires: "2026-12-23", purchasedLeft: 17.73, purchasedAsOf: "2026-12-10" } } });
+  const a = get(r, "anthropic");
+  assert.equal(a.monthlyUsd, 0);
+  assert.equal(a.meters[0].used, 128.37); assert.equal(a.meters[0].expires, true);
+  assert.match(a.costNote, /17\.73/);
+  assert.match(a.meters[0].resetsAt ?? "", /^2026-12-23/);
+});

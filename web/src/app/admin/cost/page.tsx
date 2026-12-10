@@ -51,8 +51,9 @@ export default async function Cost({ searchParams }: { searchParams: Sp }) {
         </div>
       ) : null}
       {credit ? (
-        <div className="mb-3">
-          <Stat icon={<IconCost />} label="Plan credit left this month" value={`${pending > 0 ? "≈ " : ""}${usd(creditNow)}`} sub={`${usd(credit.used + pending)} of ${usd(credit.total)} used since ${dayLabel(credit.since)} · renews ${dayLabel(credit.renews)}${pending > 0 ? ` · incl. ${usd(pending)} not yet on the Anthropic bill` : ""}`} alert={creditNow < credit.total * 0.1 ? "Less than 10% of the credit is left" : false} />
+        <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Stat icon={<IconCost />} label="Free credit left (one-off)" value={`${pending > 0 ? "≈ " : ""}${usd(creditNow)}`} sub={`${usd(credit.used + pending)} of ${usd(credit.total)} used since ${dayLabel(credit.since)} · ends ${dayLabel(credit.expires)} 8:00 (GMT+8), no renewal${pending > 0 ? ` · incl. ${usd(pending)} not yet on the Anthropic bill` : ""}`} alert={creditNow < credit.total * 0.1 ? "Less than 10% of the credit is left" : false} />
+          <Stat icon={<IconCost />} label="Bought credit left" value={`≈ ${usd(credit.purchasedLeft)}`} sub={`Read in the Claude Console on ${dayLabel(credit.purchasedAsOf)} (Anthropic's API cannot read it) · total balance ≈ ${usd(creditNow + credit.purchasedLeft)}`} />
         </div>
       ) : null}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -71,8 +72,9 @@ export default async function Cost({ searchParams }: { searchParams: Sp }) {
           {orgDays.length ? <>
             <Bars label="Anthropic cost per day" data={orgDays.map((d) => ({ date: d.date, v: d.usd }))} fmt={usd} />
             <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[14px]"><span className="num font-semibold">{usd(compareTo)}</span>
-              {Math.abs(diff) < 0.01 ? <Tag>Matches our count</Tag> : <Tag warn>{diff > 0 ? `${usd(diff)} more than our count` : `${usd(-diff)} less than our count`}</Tag>}
+              {Math.abs(diff) < 0.01 ? <Tag>Matches our count</Tag> : diff > 0 ? <Tag warn>{usd(diff)} not counted by this app</Tag> : <Tag warn>{usd(-diff)} less than our count</Tag>}
               {appKey ? <span className="text-mute">this app’s key only (bars: whole account)</span> : <span className="text-mute">whole account</span>}</p>
+            {diff > 0.01 ? <p className="mt-1 text-[13px] text-mute">This page counts only the website’s own AI calls. The rest is Claude use it cannot see: the Mac mini planning parts and labour, the GitHub checks and security scan, and anything else on the same Anthropic account. Whole account {usd(orgTotal)} = this app’s key {usd(compareTo)} + other keys {usd(Math.max(0, orgTotal - compareTo))}; our count {usd(total)}.</p> : null}
             {refreshedAt ? <p className="mt-1 text-[13px] text-mute">Anthropic data complete until {when(refreshedAt)}</p> : null}
           </> : null}
         </Card>
