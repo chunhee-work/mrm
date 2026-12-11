@@ -62,7 +62,7 @@ ALIAS = [
     (r"Door (Front|Rear) Window", "Door Glass"),
     (r"Rear Bumper Bracket (Side|Upper)", "Bumper Bracket Rear|Bumper Rear Retainer|Bumper Retainer Rear|Bumper Rear Bracket"),
     (r"Rear Wheelhouse (LH|RH)", "Wheel Arch Inner Rear|Wheel House"),   # user 2026-11-04: same part by part number (Mazda 70-15X / 71-15X)
-    (r"Rear Exhaust Pipe", "Exhaust Silencer|Rear Exhaust Pipe|Exhaust Tailpipe"),   # user round 3 (3345273): Exhaust Silencer -> Rear Exhaust Pipe
+    (r"Rear Exhaust Pipe", "Exhaust Silencer|Rear Exhaust Pipe|Exhaust Tailpipe|Exhaust Assembly|Exhaust Rear Pipe"),   # user round 3 (3345273): Exhaust Silencer -> Rear Exhaust Pipe; playbook 03: Exhaust Assembly = Exhaust Rear Pipe = Rear Exhaust Pipe (WUH1984 2026-12-11: false ADD?)
     (r"Bumper Front Lower Grille", "Grille Front Lower|Bumper Front Lower Grille"),   # user 2026-11-04 (JSF901): same part
     (r"Firewall Panel", "Engine Partition Panel|Firewall Panel"),   # user 2026-11-04 (VAW8266): same part
     (r"Front Bumper Bracket", "Bumper Bracket Front|Bumper Front Bracket|Bumper Front Retainer|Bumper Front Side Retainer"),
