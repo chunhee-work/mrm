@@ -67,6 +67,12 @@ Format per model: Merimen model text · case(s) · photo name → catalogue item
 - Rear Lamp Panel LH/RH: no catalogue part → MANUAL row with a price (user 2026-10-29, TCB9624; was "labour only").
 - **Jazz 2014+ (batch 11 QS8472K):** Boot Floor ≠ Spare Wheel Well (user 2026-11-12) -> manual Boot Floor 1,341.35 (Jazz, 13 refs), group 75; Quarter Panel LH/RH = Bodyside Rear Section 04646/04636; Tailgate Lock manual 498.19 (11 refs); Rear Exhaust Pipe manual 1,557.00 (1 ref - confirm). Jazz has 4 rear sensors (inner/outer).
 
+### HR-V 2015 To 2022 5 Dr SUV 1.8 E (rear hit) · VHC8905 (b13 2026-11-29)
+- Rear Lamp Inner RH = 34150T7AJ31; the catalogue also has J51 (facelift?) — check the lamp type on the details page.
+- Rear Bumper Moulding: manual 420.00 (1 ref). Rear Bumper Reflector RH: manual 400.00 (1 ref). Quarter Liner LH/RH: manual 325.54 (~50 refs).
+- Rear Bumper Bracket Side LH/RH = the HR-V Bumper Rear Retainer price 42.49 (manual). Chassis Member Rear Extension exists only LH in the catalogue.
+- New tailgate → N Spoiler Rear R&R + N Windscreen Rear R&R (glass and roof spoiler move over).
+
 ## Proton
 ### Saga 2022 On 4 Dr 1.3 (front-RH) · MDP5464
 - Catalogue has no Bumper Clips → manual "Bumper Clips" 15 × 10.00 (user's own row).
@@ -88,6 +94,17 @@ Format per model: Merimen model text · case(s) · photo name → catalogue item
 - Door Front/Rear Window LH (photo) = Door Glass labour/parts. Windscreen Front/Rear, Rooflining, Front Pillar Outer RH exist (120@).
 - Door Rear Weatherstrip Outer LH (user's name).
 - **Persona 2016-2021 (batch 11 ALS4761 / TCG9645):** rear = torsion beam -> Suspension Crossmember Rear 130@PW920400, NO lower arm, NO side comment (user 2026-11-12: one part); rim 110@PW925130A0228 (455.23); front bumper bracket = Bumper Front Bracket Support LH/RH; no catalogue Headlamp Panel / Front Panel Assembly -> manual **1,106.47** (Preve 2012 PW934420; user 2026-11-12: 307.42 was too cheap — it came from the old Gen-2. Price modern Proton manual rows from modern Proton models: Preve / Exora / Iriz, not Gen-2 / Saga / Iswara). **Saga FLX (CCV8434):** Grille Front Moulding value is [LH - Chrome] -> comment 'LH'; Grille Clips manual 5.07. **Wira 1993+ (WFL7322):** cheap parts (~RM7.8k), alloy rim manual 345.41, bumper bracket manual 10.55.
+
+### Savvy 2005 On 5 Dr Hatch 1.2 (M) (front-LH) · QAT110 (b13)
+- RC "SAVVY 1.2L MT" has no trim → base option (Lite / R3 also exist, same score).
+- Front Panel Assembly: catalogue has only Front Panel Upper (PW863097X1ED, number not confirmed) → manual Front Panel Assembly 356.11 (Proton, 171 refs).
+- Fender Inner Wheelhouse LH = Fender Front Inner Assembly LH [Wheelhouse & Headlamp Panel] (covers the headlamp panel too).
+- Knuckle Arm / Driveshaft come as ABS / Non-ABS: check the car.
+### Saga 2008 To 2016 4 Dr Sal 1.3 FLX (Standard) (M) (front-LH) · WVN5368 (b13)
+- RC "SAGA FL 1.3 MANUAL" → FLX (Standard) (M) [07/11-06/14].
+- Front Bumper Bracket LH = Bumper Front Bracket Support LH (not Retainer Reinforcement).
+- Suspension Crossmember Front: manual 1,248.52 (1 Saga ref; Proton median 597.89) — confirm.
+- Only Wheel Rim Steel [Silver] in the catalogue even with aftermarket alloys.
 
 ## Perodua
 - Labour (KCM8604, LH side hit, both LH doors): user added R Fender Front Inner Reinforcement LH, Fender Front Inner Section LH, Front Pillar Reinforcement LH, Quarter Panel Inner Striker Reinforcement Panel LH.
@@ -130,9 +147,45 @@ Format per model: Merimen model text · case(s) · photo name → catalogue item
 - Runningboard Spoiler RH: manual 290.34 (same model, 1 row).
 - **Bezza 2020 (batch 11 RAS7511):** Door Lock Rear manual 188.00 (3 refs); rear sensor colour variants (White/Silver/B1/D1/E0/J1) - pick the car colour. **Myvi 2021+ (TCP2136 / VMX9916):** Striker 69410BZ070 and hinges 68750/68760BZ120 are shared front/rear -> tick once + manual copy (8.80 / 16.40); front sensor [Sensor Ultrasonic] 89341BZ440D1 on black trim; Driveshaft Front manual 685.60 (2 refs). **Myvi 2005 (BSK1561):** catalogue has Quarter Panel LH only -> RH manual 962.40; Tailgate Support Strut = one value (qty 2).
 
+### Ativa 2021 On 5 Dr SUV 1.0 AV (rear hit) · PPT5678, TDA3796 (b13)
+- Rear Panel = Rear Panel Outer 58371BZ260 (N); Rear Panel Garnish is the Rear Panel Inner Trim (ALIAS).
+- Rear Bumper Bracket Side LH/RH = Bumper Rear Mounting Bracket 52156BZ270 / **52155BZ250** (not BZ270: a typo skipped it silently).
+- Rear Bumper Moulding = Bumper Rear Finisher/s 52751BZ180. Bumper Clips [FRT & RR Bumper Same] 9004468378 ×15.
+- Tailgate Strut and Tailgate Hinge: one value each → qty 2 "Rear LH & Rear RH". Number Plate Lamp LH/RH: one value 81270BZ060, qty 2.
+- Badges: Emblem Boot/Tailgate 75311BZ220 (PERODUA); ATIVA word = Badge Tailgate Lower [RH,ATIVA] 75441BZ490; AV (ADVANCE) badge 75443BZ200 not identified → manual "Tailgate Badge" 44.10 (3 refs).
+- Bumper Rear Sensor has 5 colour codes (A0/B0/B1/C0/D0) — check the colour code.
+### Myvi 2005 On 1.3 EZi / SX (rear-LH, rear, chain) · TAP9700, WVF4608, NCH5773 (b13)
+- Only one Bumper Rear Sensor value ([White] 89341BZ010A0, RM36.90) whatever the colour.
+- Bumper Clips: use [FRT & RR Bumper Same] 9004468378; never add the [FRT] 9004467555 on a rear hit (NCH5773).
+- Torsion-beam rear: no Lower Arm Rear. Rear corner set = Shock Absorber Rear, Suspension Spring Rear, Wheel Hub Rear, Wheel Centre (comment the side); Rear Suspension Crossmember = 130@48710BZ150, no side comment.
+- Runningboard Spoiler only as Spoiler Runningboard Extension [Set (LH & RH)] 7580544R01 (1,354.60).
+- Shared door values ([FRT & RR Same] Striker / Release Handle / Regulator Motor) → tick once + manual copy, `#1/#2` comment keys.
+- Quarter Panel RH: catalogue only LH on some → manual 962.40 (15 refs, BSK1561).
+- Bumper off the car (WVF4608) → still Bumper Rear Sensor ×2 (user 2026-11-29).
+### Myvi 2011 On 1.3 EZi Premium (A) (rear hit) · TBD8129 (b13)
+- Quarter Panel LH/RH = Bodyside LH/RH 61112BZ560 / 61111BZ480 (no Quarter Panel Outer; ALIAS). Rear Bumper Bracket Side = Bumper Bracket Rear [Support].
+- Bumper Rear Sensor: [ivory white,White] 89341BZ111A0 vs Pearl White 89341BZ110A1 — check.
+### Myvi 2021 On 1.5 X (rear hit) · TCT5203 (b13)
+- Rear Lamp Panel RH = Quarter Panel Extension RH [Rear] 61031BZ200. Rear Panel = Rear Panel Inner 58308BZ270. Tailgate Aperture Weatherstrip = Tailgate Weatherstrip 67881BZ170.
+- Badges: Emblem [MYVI] 75441BZ410 "(MYVI)", X badge = Badge Tailgate Lower [X] 75444BZ460 "(X)".
+- Tailgate Support Strut LH/RH: manual 211.40 (33 refs). Rear Exhaust Pipe: manual 967.80 group 130 (2 refs).
+### Kelisa 2001 On 5 Dr Hatch 0.85 EX (M) (rear hit) · WLP3140 (b13)
+- **No quarter liner** (user 2026-11-29). Tailgate Support Strut = "Tailgate Support" (68950) one value, qty 2.
+- Only Tailgate [w/o Rr. Wiper] in the catalogue. Emergency Reflector (warning-triangle box): manual 185.60 (1 ref).
+- Manual (few refs): Number Plate Holder Rear 200, Rear Bumper Spoiler 550, Spare Wheel Cover Board 250.
+
+### Subaru Impreza GH-GDB (WRX STI, recond import) · TBS84 (b14 2026-12-02)
+- **Sedan = Boot Lid** (user 2026-12-02). The RC only says "IMPREZA GH-GDB" and the insurance schedule wrongly says HATCHBACK; GDB = the 4-door WRX STI. Merimen option: `IMPREZA 4 DR SAL 2.0 WRX STI (GH-GDB) (M)` (no price data ⚠️). Give the photo model VEHICLE "SUBARU IMPREZA 4 Dr Sal WRX STI GH-GDB" so it never says Tailgate.
+
 ## Mitsubishi
 - Labour (WA9150L, front-RH + door front RH): user added R Fender Front Inner Side Reinforcement Section RH, Fender Front Inner Upper Support Panel RH, Runningboard Panel Reinforcement RH (+ Centre Section, Section Rear), Runningboard Panel Section Centre RH.
 
+
+### Triton 2015 To 2019 4 Dr Pickup Dbl.Cab 2.4 VGT (A) (rear hit) · VBD9393 (b13)
+- Pickup = **Tailgate** (never Boot Lid). Pickup tailgate set: Tailgate Lock LH + RH, Tailgate Striker ×2, Tailgate Hinge (one value, qty 2), Tailgate Checkstrap ×2; no strut, no aperture weatherstrip; the rear glass is on the cab (no Windscreen Rear R).
+- Bed side = N Bodyside Rear RH (Quarter Panel RH). Rear Bumper = Bumper Rear Cover 6410C967; Treadplate RH 6420A020.
+- Rear Chassis Member LH/RH (ladder frame): not in the catalogue → manual 3,254.00 each (Lancer refs, 1-2) — confirm.
+- RC "2.4L VGT HS 4X4 DC AT" → base 2.4 VGT (A) (Adventure / Adventure X also exist).
 
 ### Lancer 2007 4 Dr 2.0 GT (rear hit, boot lid) · JNC9717
 - User's parts: Bumper Clips ×15, Chassis Member Rear LH, Lamp Assembly Rear LH/RH (tts), Quarter Liner (catalogue Quarter Panel Liner Rear Part LH), Quarter Panel Outer LH, Rear Lamp Panel LH [Housing], Boot Lid Hinge RH ×2 ("Rear LH & Rear RH"), Boot Lid Lock, Boot Lid Striker, Bumper Rear Cover, Bumper Rear Reinforcement, Rear Panel, Rear Panel Inner Trim [Black], Bumper Rear Spoiler. Bumper Rear Sensor manual row needs the comment.
@@ -166,6 +219,12 @@ Format per model: Merimen model text · case(s) · photo name → catalogue item
 
 ### Mazda CX-5 2019 To 2024 2.5 · QS6559M
 - Boot floor well photos = **Spare Wheel Well** (manual, 487.00, few refs). Tailgate Hinge LH/RH share one value. Thatcham adds N: Calibrate ADAS VM Specific, Chassis Member Rear Closing Extension LH/RH, Emissions Additive Tank Bracket (+ Rear). Chassis Member Rear Assembly LH/RH have NO price (N/A) → priced 1038.40 each (all-model median).
+
+### Mazda CX-8 2019 To 2022 2.5 SkyActiv-G (High) (rear hit) · VHT7701 (b13)
+- Part numbers decide: Rear Bumper Bracket Side LH/RH = Bumper Rear Retainer/Guide 50-2J1 / 50-2H1; Rear Lamp Inner LH = 51-3G0; Rear Panel Inner Trim = Rear Panel Garnish 68-89X; Tailgate Aperture Weatherstrip 62-761.
+- Rear Chassis Member = Chassis Member Rear Assembly + Section Rear (N), Assembly may have no price → 1,771.00 (11 refs).
+- Rear Bumper Moulding: manual 289.30 (3 Mazda refs; a CX-9 ref was 785.00) — confirm. Bumper Rear Proximity Sensor ×2: check the colour variant.
+- Never N Quarter Panel without a quarter photo (pulls both panels in) → R only.
 
 ### Wira 1993 On 4 Dr Sal 1.5 GL · JJL6007
 - Rear lamps: Inner = Lamp Assembly Rear Reverse LH/RH [Inner (at Bootlid)], Outer = Lamp Assembly Rear LH/RH (tts) [outer]. Rear Lamp Mask Panel LH/RH [Inner(Short)] exists. Bootlid Finisher: no catalogue item → manual 361.23 (Saga ref). No Bumper Rear R&R / Lamp (tts) labour labels. Parts total low (~RM4,253).

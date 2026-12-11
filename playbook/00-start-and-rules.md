@@ -38,8 +38,6 @@ Read this at the start of every session/batch. Newer rules override older ones; 
 ## Trigger modes
 - "create case" / "do" (+ plate or folder) → full A-Z in Merimen. [merimen-create-case-procedure]
 - "send me data" (+ PDF) → only extract and present the data (copy-box format, see 01); do not touch Merimen. [motor-claim-adjuster-workflow]
-- "下载" / "download" → WhatsApp download (below), then run the full workflow. [whatsapp-download-trigger]
-<!-- SYNC CHECK: Mac vs web wording -->
 - "下载" / "download" → `wa_fetch.sh` + `intake.py` (below), then run the full workflow. [whatsapp-download-trigger]
 - ⭐ **"do the new case" / "do new case(s)" = the same as "下载"** (user 2026-11-03): go to WhatsApp, download the newest file at once and run Phase A. Never stop to ask where the case is.
 
@@ -130,8 +128,6 @@ Read this at the start of every session/batch. Newer rules override older ones; 
 ## Tabs + parallel work
 - ⭐ **Batch tools (user 2026-10-29, "faster")** — `tools/batch/`, every case at once:
   - `photos.py model <batch_dir>` (photo model: 2026-12-09 ONE `predict_multi.py` process loads the models once and names every case, any number of cases, same names as before (b14 8/8 identical, 69 s vs 99 s); `PRED_MULTI=0` = the old one-process-per-case) · `photos.py upload <batch_dir>` (photo upload + chkorder, every case at once; each upload logs `UPLOAD_SPEED <MB> in <s> = <MB/s>`).
-<!-- SYNC CHECK: Mac vs web wording -->
-  - `photos.py model <batch_dir>` (photo model, 3 at once) · `photos.py upload <batch_dir>` (photo upload + chkorder, 5 at once).
   - `fillprices.py <batch_dir>` (dry) / `APPLY=1 …` — fills rows Merimen shows as N/A from the other side, the user's price lists, price_lookup; flags < 5 refs.
   - `checkall.py <batch_dir>` — ONE command for the end checks: empty conditions, no price, qty-2 comments, lone hinge, Thatcham Door Rear, photo↔parts sync (`<batch_dir>/db_names` → the names dump), Adj Rpt total < 6000. ~1 min for 9 cases.
   - All of them (and `tools/step2/apply_plan.py`) WAIT on a logout: print one line asking for `node relogin.mjs`, poll until the session works, then continue by themselves — no re-run.
@@ -142,14 +138,8 @@ Read this at the start of every session/batch. Newer rules override older ones; 
   - **Speed switches (2026-12-06), all on by default; set the value shown to get the old behaviour back:** `LANES=0` (phase_a: one step after the other; log lines of the two lanes start with `L1| ` / `L2| `) · `SETTLE_POLL=0` (photos.py: fixed waits after an upload) · `RC_AUTO=0` (intake: no automatic RC read / photo model start) · `APPLYALL=0` (apply_plan: the old 9-script chain) · `SLIM=0` (autorun: planner reads `brief.md` + playbooks, no head start).
   - **Read once, use everywhere (2026-12-06):** `apply_plan.py` → `finish.py` → `checkall.py` → `fillprices.py` pass the rows / ticks / comments / total on through `~/mrm-bot/state/` (`rows_<P>_now.json`, `sel_<P>_now.json`, `fresh_<P>.json`) and the login check through `LOGIN_OK` (2 min). A script run by hand reads Merimen itself, as before. Merimen is read again only after something was changed.
   - Failed scripts leave Merimen tabs open (2026-11-30: 20 leftover dsp_details tabs). Close them after a run (`close_tabs_if_alone()` / closetabs.mjs) — many open tabs are another logout risk.
-<!-- SYNC CHECK: Mac vs web wording -->
-- ⭐⭐ **Step 2 apply: up to 6 cases in Merimen at once, each case as soon as its plan is ready (user 2026-11-29, b13).** b13 applied in groups of 2–3 and waited for the previous group: 22:55→23:12 (17 min) for 12 cases. Now: start `apply_plan.py <PLATE>` for a case the moment its final plan exists (REVISE done or no change), never wait for other cases or for a group to finish; keep at most 6 cases running (`pgrep -f apply_plan.py`), queue the rest and start the next one when any finishes. If Merimen gives empty reads, pages that do not load or a logout, drop to 4–5 and note it in the timing log. Target: 12 cases in ~8 min of apply, ~4 min/case end to end.
-- **More at once:** planning/reading agents = one per case (or 2 cases each), all launched in ONE message; Merimen scripts run PAR=5 cases at once by default (lower PAR if Merimen gets unstable).
 - **More at once:** reading (step 1) and Step 2 planning agents = **one agent per case**, all launched in ONE message (user 2026-11-30: no grouping of 2–3 cases); Merimen scripts run every case at once, starts 0.5 s apart (see above).
-<!-- SYNC CHECK: Mac vs web wording -->
 - ⭐⭐ **Phase A from the next batch on (user 2026-10-29: "下一批就正式用"):**
-  1. Download → step-1 agents (one per case or 2 each, one message) write `<batch_dir>/data/<PLATE>.json`; dump the makes with `dumpmodels_sinar.mjs` meanwhile.
-<!-- SYNC CHECK: Mac vs web wording -->
   1. Download → `intake.py` starts the step-1 readers itself (2026-12-09, `step1_auto.py`, log `step1.log`, `STEP1 ALL DONE`; `STEP1_AUTO=0` = launch agents by hand as before) → `<batch_dir>/data/<PLATE>.json`. Claude CHECKS each file (every `missing`/notes line, the at-fault plate = Keputusan + JPJ SEARCH, insurer COIDs) before phase_a; a `STEP1 <P> FAILED` case is read by hand. Dump the makes with `dumpmodels_sinar.mjs` meanwhile.
   2. `python3 tools/batch/phase_a.py <batch_dir>` — picks the model variant (`pick_model.py`; tested 22/22 on batch 3+4; UNSURE/CLOSEST picks are used as they are, never a stop, and flagged ⚠️ in the car-model report), photo model in the background, create (stops if the workshop COID is wrong), report + pink check, rates + betterment, narratives, DOC upload, naming page build, photo upload + chkorder, car-model report table → `car_model_report.md`; timing → `phase_a_timing.json`.
   3. Claude: publish the 照片命名台, write the 选择理由 column (say why for every ⚠️ closest model), send `照片命名台 ready` + the notification.
@@ -158,11 +148,6 @@ Read this at the start of every session/batch. Newer rules override older ones; 
 - ⭐⭐ **Speed (user 2026-10-29; 2026-11-30: one agent per case, no groups of 2–3): any slow, per-case step runs as several agents at the same time**, the way step 1 (reading the PDFs) does: one Agent per case, all launched in ONE message.
   - Step 1 read documents → `step1_auto.py` (started by intake.py; headless `claude -p` per case, format = `tools/batch/step1_example.json`) writes `data/<PLATE>.json` (read-only, no Merimen).
   - Step 2 planning → `tools/batch/autorun.py` starts one headless planner per case (short prompt from `tools/step2/slim_brief.py`; `tools/step2/brief.md` is the long form for an agent started by hand) and writes `~/mrm-bot/s2/final_plan_<P>.json`; `apply_plan.py` applies every case in ONE run (each case its own tab, starts 0.5 s apart).
-<!-- SYNC CHECK: Mac vs web wording -->
-- ⭐⭐ **Speed (user 2026-10-29): any slow, per-case step runs as several agents at the same time**, the way step 1 (reading the PDFs) does: split the cases into groups of 2–3 and launch one Agent per group in ONE message.
-  - Step 1 read documents → agents write `data/<PLATE>.json` (read-only, no Merimen).
-  - Step 2 planning → agents follow `tools/step2/brief.md` (copy it into the batch folder, set <BATCH_DIR>) and write `~/mrm-bot/s2/final_plan_<P>.json`; Claude applies the plans with `BATCH_DIR=<dir> python3 tools/step2/apply_plan.py P1 P2 …`, several processes at once (one per group of cases; each script opens its own tab).
-  - Agents never touch Merimen; only Claude runs the .mjs scripts. Start the agents as soon as the inputs exist (catalogue dump + final names), not one case at a time.
 - Work cases in parallel where scripts allow: one tab per case, driven concurrently (`Promise.all(plates.map(p => doOne(ctx.newPage(), p)))`, popup handler per page). Never a disguised one-at-a-time loop. [merimen-batch-workflow] [merimen-az-progress] [batch-autonomy-rule]
 - After each batch step and at the end, close every page in the 9222 Chrome except one Merimen tab (labourfill/estfill and failed scripts leave tabs open). [merimen-logout-causes]
 - ⭐ **closetabs never kills another run (2026-11-12, batch 11):** apply_plan / checkall / photos used to run `closetabs.mjs` at the end and closed the tabs of a run still working (estfill 'Target page closed' -> `est []`, `manual []`, a stale total RM5,713 for VMX9916 that was really RM6,878). Now `mrm.close_tabs_if_alone()` closes tabs only when no other mrm run is alive, and apply_plan retries addparts / estfill once when they come back empty.
