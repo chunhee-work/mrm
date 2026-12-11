@@ -7,7 +7,7 @@ from autopilot_worker import photo_sync as ps
 from autopilot_worker.config import Config
 from autopilot_worker.db import to_numbered
 from autopilot_worker.loop import (
-    FORCE_RELOGIN, LOST_CAP, session_alive, session_lost_outcome, sync_sessions,
+    FORCE_RELOGIN, session_alive, session_lost_outcome, sync_sessions,
 )
 from autopilot_worker.photo_rules import snapshot_of
 from autopilot_worker.pipeline import Outcome
@@ -72,12 +72,15 @@ def test_under_the_cap_the_job_is_put_back_and_keeps_what_it_wrote():
     assert got.event.startswith(loop.LOST_EVENT + " Phase B.")
 
 
-def test_at_the_cap_the_job_takes_its_own_failure_path():
+def test_there_is_no_cap_the_job_is_always_put_back_with_a_longer_wait():
+    """Owner 2026-12-11: the login always goes on until it works and never asks the user; only the wait before the next claim grows."""
     own = Outcome("failed", case_status="waiting_user", error="photos", event="Phase B stopped. x")
-    got = session_lost_outcome(JOB, own, count=LOST_CAP)
-    assert got.job_state == "failed" and not got.session_lost and got.case_status == "waiting_user"
-    assert got.event.startswith(f"Merimen logged out {LOST_CAP + 1} times")  # the 4th logout (egm-mac r9) and got.event.endswith("Phase B stopped. x")
-    assert not got.event.startswith(loop.LOST_EVENT)  # the cap line is never counted as a put-back
+    for n in (3, 4, 10, 100):
+        got = session_lost_outcome(JOB, own, count=n)
+        assert got.job_state == "requeue" and got.session_lost and got.case_status is None and got.error is None and got.lost_count == n + 1
+        assert got.event.startswith(loop.LOST_EVENT)
+    from autopilot_worker.store import lost_wait_seconds
+    assert [lost_wait_seconds(n) for n in (1, 2, 3, 4, 5, 6, 7, 50)] == [30, 60, 120, 240, 480, 900, 900, 900]
 
 
 class Rec:
@@ -299,12 +302,12 @@ def test_a_refused_relogin_holds_further_put_backs(tmp_path):
     loop.RELOGIN_HELD.clear()
 
 
-def test_at_the_cap_the_job_fails_but_a_relogin_is_still_booked(tmp_path):
+def test_after_many_logouts_the_job_is_still_put_back_and_a_relogin_is_booked(tmp_path):
     FORCE_RELOGIN.clear()
     on = cfg(tmp_path, MERIMEN_RELOGIN="on", MERIMEN_LOGIN="on")
     retry = Outcome("requeue", error="report", event="Phase A not saved")
-    got = loop.check_session_after(on, CountRepo(LOST_CAP), JOB, retry, inspect=lambda p: LOGIN_PAGE, page_for=None)
-    assert got.job_state == "failed" and "o1" in FORCE_RELOGIN
+    got = loop.check_session_after(on, CountRepo(50), JOB, retry, inspect=lambda p: LOGIN_PAGE, page_for=None)
+    assert got.job_state == "requeue" and got.session_lost and "o1" in FORCE_RELOGIN
     FORCE_RELOGIN.clear()
 
 
@@ -396,9 +399,9 @@ def test_check_after_the_job(tmp_path):
     assert FORCE_RELOGIN == {}
 
 
-def test_at_the_cap_a_bare_requeue_still_leaves_the_case_waiting_for_a_person():
-    got = session_lost_outcome(JOB, Outcome("requeue", event="Phase B stopped. could not read the photos in Merimen"), count=LOST_CAP)
-    assert got.job_state == "failed" and got.error == "session_lost" and got.case_status == "waiting_user"
+def test_a_bare_requeue_is_put_back_however_often_it_happened():
+    got = session_lost_outcome(JOB, Outcome("requeue", event="Phase B stopped. could not read the photos in Merimen"), count=9)
+    assert got.job_state == "requeue" and got.session_lost and got.error is None
 
 
 def test_phase_a_refuses_a_cut_off_upload_with_a_gap():
@@ -592,24 +595,19 @@ def test_phase_b_waits_for_a_phase_a_that_finished():
     assert followup_steps(case, [], writes=True) == ["phase_b"]  # no Phase A job here (made before the worker): as before
 
 
-def test_an_org_logged_out_again_and_again_is_held_and_waits(tmp_path):
+def test_an_org_logged_out_again_and_again_is_never_held(tmp_path):
+    """Owner 2026-12-11: no org cap any more, every logout is put back and a re-login is booked (the re-login's own limits for a bad login stay)."""
     on = cfg(tmp_path, MERIMEN_RELOGIN="on", MERIMEN_LOGIN="on")
     retry = Outcome("requeue", error="report", event="Phase A not saved")
     t = [1000.0]
-    for i in range(loop.ORG_CAP):  # ORG_CAP cases, one put-back each, inside the window (separate logouts, minutes apart)
+    for i in range(10):  # ten cases, one logout each, inside the old 3 h window
         got = loop.check_session_after(on, CountRepo(), {**JOB, "case_id": f"c{i}"}, retry, inspect=lambda p: LOGIN_PAGE,
                                        page_for=None, seen_login=True, now=lambda: t[0])
-        assert got.session_lost
+        assert got.session_lost and "o1" in FORCE_RELOGIN
+        assert not loop.held("o1", now=lambda: t[0])
         t[0] += loop.SAME_LOGOUT + 1
-    got = loop.check_session_after(on, CountRepo(), {**JOB, "case_id": "c9"}, retry, inspect=lambda p: LOGIN_PAGE, page_for=None,
-                                   seen_login=True, now=lambda: t[0])
-    assert got is retry and loop.held("o1", now=lambda: t[0])  # the 5th logout in 3 h is not put back: the org is held
-    asked = []
-    repo = SessRepo([row("connected")])
-    sync_sessions(cfg(tmp_path, MERIMEN_RELOGIN="on", MERIMEN_LOGIN="on"), repo, launch=lambda a: None, inspect=lambda p: LOGGED_IN,
-                  now=lambda: t[0], relogin=lambda o, p: asked.append(o) or "ok")
-    # the stale address is not believed: not connected, and the org cap books no login at all
-    assert asked == [] and repo.sessions[-1][1]["detail"] == "relogin_held" and repo.sessions[-1][1]["status"] != "connected"
+    FORCE_RELOGIN.clear()
+    loop.ORG_PUTBACKS.clear()
 
 
 def test_a_held_org_that_is_logged_out_books_the_usual_relogin(tmp_path):
@@ -718,7 +716,7 @@ def test_a_photo_list_that_stays_unreadable_still_lets_phase_b_follow():
     assert not [1 for s, p in applied(job(3), out) if "UPDATE cases SET" in s]  # a retry still leaves the case alone
     case_update = [p for s, p in applied(job(4), out) if "UPDATE cases SET" in s]
     assert case_update[0][5] == "photos: gave up after 4 tries" and case_update[0][0] == "waiting_user"  # a first Phase A was phase_a
-    assert session_lost_outcome({**JOB, "step": "phase_a"}, out, count=LOST_CAP).error == "photos"
+    assert session_lost_outcome({**JOB, "step": "phase_a"}, out, count=3).stop_error == "photos"  # put back: the photo stop stays for when the job ends
     case = {"status": "waiting_user", "photos_done_at": "x", "done_epoch": 100, "photos_snapshot": "s", "error": "photos: gave up after 4 tries"}
     assert followup_steps(case, [{"step": "phase_a", "state": "failed", "created_epoch": 50}], writes=True) == ["phase_b"]
 

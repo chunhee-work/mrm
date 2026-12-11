@@ -169,7 +169,6 @@ def _print_error(job: dict, e: BaseException) -> None:
 
 # ---- Merimen logged out during a job (owner 2026-11-28: "will the worker notice, log in and go on?") ----
 PHASE_STEPS = ("phase_a", "phase_b")  # the jobs that drive Merimen (Phase B runs its own checks); the `checks` job only waits
-LOST_CAP = 3  # put-backs for one case in LOST_WINDOW (store.LOST_EVENT, store.LOST_WINDOW); the next one fails and the case waits
 _PHASE_NAME = {"phase_a": "Phase A", "phase_b": "Phase B", "checks": "the checks"}
 # a mark that no re-login cleared within 25 min (two re-login cooldowns and some room) ends, and the org is then HELD (RELOGIN_HELD): the address decides again, but no
 # logout is put back for HOLD_SECONDS, so a stale tab that now counts as connected can never loop into more forced password tries.
@@ -303,17 +302,13 @@ def _where(event: str) -> str:
 
 
 def session_lost_outcome(job: dict, outcome: Outcome, *, count: int) -> Outcome:
-    """The outcome of a job that Merimen logged out half way. Under the cap: put back without using a try, nothing it found is
-    taken as the case's state (no status, error or follow-up job), what it did write (the case number, the photo and Step 2 logs)
-    is kept. At the cap: the job's own outcome as a failure, with one line that says why it stops."""
+    """The outcome of a job that Merimen logged out half way: put back without using a try, nothing it found is taken as the case's
+    state (no status, error or follow-up job), what it did write (the case number, the photo and Step 2 logs) is kept. There is no cap
+    (owner 2026-12-11: the login "should always auto login until success, should never ask from user"): the job waits longer after each
+    logout (store.lost_wait_seconds, from `lost_count`) and tries again, the case never stops for this."""
     phase = _PHASE_NAME.get(job["step"], job["step"])
-    if count >= LOST_CAP:
-        lead = f"Merimen logged out {count + 1} times in {LOST_WINDOW}: {phase} is not tried again by itself."
-        # a put-back job's own outcome may be a bare requeue (no error, no status): the case still has to show it waits for a person
-        return replace(outcome, job_state="failed", error=outcome.error or outcome.stop_error or "session_lost", case_status=outcome.case_status or "waiting_user",
-                       event=(lead + (f" {outcome.event}" if outcome.event else ""))[:2000])
     return replace(
-        outcome, job_state="requeue", session_lost=True, case_status=None, error=None, enqueue=[], done=False, pending_doc=None,
+        outcome, job_state="requeue", session_lost=True, lost_count=count + 1, case_status=None, error=None, enqueue=[], done=False, pending_doc=None,
         require_snapshot=None, stale_event=None, invalidate=False, verify_state=None,
         event=(f"{LOST_EVENT} {phase}. Logging in again, then it goes on from where it stopped."
                + (f" ({_where(outcome.event)})" if outcome.event else ""))[:2000],
@@ -401,16 +396,10 @@ def check_session_after(cfg: Config, repo, job: dict, outcome: Outcome, *, inspe
         # meets the logout the first one just counted never pushes the org over the cap
         same = bool(getattr(cfg, "slots", 1) > 1 and times and now() - times[-1] < SAME_LOGOUT
                     and RELOGIN_OK.get(org, float("-inf")) < times[-1])
-        if not same and len(times) >= ORG_CAP:
-            # this org was logged out ORG_CAP times within ORG_WINDOW (3 h, any cases): stop putting back, keep the job's own outcome
-            ORG_PUTBACKS[org] = times
-            _hold_locked(org, now, "held_org_cap")
-            HELD_PAUSED.add(org)
-            return outcome
-        # the case cap's stop counts too: it also books a re-login
+        # every logout counts here (only for the log); no cap: the next logout is put back again (owner 2026-12-11)
         ORG_PUTBACKS[org] = times if same else times + [now()]
         FORCE_RELOGIN[job["org_id"]] = now()  # logged out: book a re-login, also at the cap (only the job stops there, not the login)
-    note(job["org_id"], "put_back" if got.job_state != "failed" else "cap_reached", now)
+    note(job["org_id"], "put_back" if got.job_state != "failed" else "cap_reached", now)  # "cap_reached" only when the job failed for its own reason
     return got
 
 

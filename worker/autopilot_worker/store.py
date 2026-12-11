@@ -54,6 +54,12 @@ PHOTO_WAIT = """AND NOT (EXISTS (SELECT 1 FROM jobs pm WHERE pm.case_id = j.case
   AND EXISTS (SELECT 1 FROM case_photos cp WHERE cp.case_id = j.case_id AND cp.final_name IS NULL AND cp.named_by IS DISTINCT FROM 'dinov2'))"""
 
 
+def lost_wait_seconds(count: int) -> int:
+    """How long a job waits after Merimen logged the worker out `count` times for this case (no cap on the number of logouts, owner
+    2026-12-11): 30 s, then 1, 2, 4, 8 min, at most 15 min, so a session that keeps being cut is not hit with a login every minute."""
+    return min(30 * 2 ** max(int(count or 1) - 1, 0), 900)
+
+
 def _one_line(sql: str) -> str:
     """A multi-line SQL fragment as one line: `--` comment lines dropped (joined, they would comment out the rest)."""
     return " ".join(ln.strip() for ln in sql.splitlines() if ln.strip() and not ln.strip().startswith("--"))
@@ -175,7 +181,7 @@ class PgRepo:
         )
 
     def session_lost_count(self, case_id: str) -> int:
-        """Put-backs because Merimen logged out (LOST_EVENT) for this case in the last LOST_WINDOW (the cap is loop.LOST_CAP)."""
+        """Put-backs because Merimen logged out (LOST_EVENT) for this case in the last LOST_WINDOW (only the wait after a logout grows with it, there is no cap)."""
         rows = self.db.execute(
             "SELECT count(*) FROM case_events WHERE case_id = %s AND message LIKE %s AND at > now() - %s::interval",
             (case_id, LOST_EVENT + "%", LOST_WINDOW),
@@ -518,8 +524,8 @@ class PgRepo:
             # Merimen logged out half way: the claim's try is given back, and the session waits for the re-login before the next claim
             st.append((
                 "UPDATE jobs SET state = 'queued', locked_by = NULL, locked_at = NULL, attempts = GREATEST(attempts - 1, 0), "
-                "not_before = now() + interval '30 seconds' WHERE id = %s AND state = 'running'",
-                (job["id"],),
+                "not_before = now() + (%s || ' seconds')::interval WHERE id = %s AND state = 'running'",
+                (str(lost_wait_seconds(outcome.lost_count)), job["id"]),
             ))
             st.append((
                 "UPDATE worker_sessions SET status = 'expired', detail = 'not_logged_in' WHERE org_id = %s AND status = 'connected'",
