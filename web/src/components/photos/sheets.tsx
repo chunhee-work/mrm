@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Cross, Plus, Tick } from "@/components/app/marks";
 import { canonName, inList, PART_NAMES } from "@/lib/photos/rules";
 import type { Extra } from "@/lib/photos/desk-rules";
@@ -71,9 +72,14 @@ export function Palette({ extras, photoNames, onAdd, onRemove, onClose, t }: {
 
   // the cursor goes back to the box at once and again when the save returns (R3-B05)
   const add = (name: string) => {
-    setQ(""); input.current?.focus();
+    // the box is cleared on screen BEFORE the add starts: onAdd does work on the busy desk, and with the clear only queued the old
+    // text stayed in the box until that work was done (owner 2026-12-11: "when I chose an item the search text did not reset")
+    flushSync(() => setQ(""));
+    if (input.current) input.current.value = "";
+    input.current?.focus();
     if (have.has(name.toLowerCase())) return;
-    void Promise.resolve(onAdd(name)).finally(() => input.current?.focus());
+    // one task later, so the cleared box has been painted before the add runs
+    setTimeout(() => { void Promise.resolve(onAdd(name)).finally(() => input.current?.focus()); }, 0);
   };
 
   return (
