@@ -2,7 +2,7 @@
   "owner": "chunhee-work",
   "base": "main",
   "branchPrefix": "fix-loop/",
-  "trusted": [],
+  "trusted": ["chunhee00"],
   "issueLabels": [
     "fix-loop"
   ],
