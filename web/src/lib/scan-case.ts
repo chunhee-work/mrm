@@ -4,7 +4,10 @@ import { db, schema } from "@/db";
 import { readCaseDocs, BadFile } from "@/lib/read-docs";
 import { expandBundles } from "@/lib/expand-bundles";
 import { importCasePhotos, type PhotoImport } from "@/lib/photos/import-files";
-import { photosAdded, queuePhotoModel } from "@/lib/photos/photo-model";
+import { photosAdded, queuePhotoModel, renameAfterVehicleChange } from "@/lib/photos/photo-model";
+import { earlyVehicleOn, readEarlyVehicle, sameVehicleClass } from "@/lib/early-vehicle";
+import { fitsInline, loadPdf } from "@/lib/read-docs";
+import { splitTallPages } from "@/lib/tall-pages";
 import { MAX_BYTES, MAX_PHOTOS } from "@/lib/photos/rules";
 import { userFixable, zipRefunded, zipRejectedName, eventTr } from "@/lib/case-text";
 import { enforcing, exempt, refundCase } from "@/lib/payments/case-credit";
@@ -160,6 +163,9 @@ export async function scanCase(id: string, mode: ScanMode = "retry", seen: strin
     // photos go to the naming desk in the background while the documents are read (R2-B14); a problem here must not stop the read
     photos = importCasePhotos(id, claimed[0].orgId).catch((e) => { console.error("scan: photo import failed", id, (e as Error)?.name); });
     const files = await db.select().from(schema.caseFiles).where(eq(schema.caseFiles.caseId, id));
+    // EARLY_VEHICLE (owner 2026-12-11, tested on 14 b16 cases: 13 the same text as the full read, 1 no answer, ~11 s): the card's car
+    // model, read beside the full read, lets the photo model start now instead of after it (~30 s sooner to Phase A)
+    const early = earlyVehicleOn() ? earlyVehicleStart(id, claimed[0], files, photos, mine, started) : Promise.resolve(null);
     const { data, usage, costUsd, notes } = await readCaseDocs(files, { userId: claimed[0].createdBy, orgId: claimed[0].orgId, caseId: id }, { deadline: started + READ_BUDGET_MS });
     const done = await db.update(schema.cases).set({
       status: data.missing.length ? "pending_doc" : "phase_a",
@@ -183,6 +189,12 @@ export async function scanCase(id: string, mode: ScanMode = "retry", seen: strin
     // the worker's own intake used to queue the photo model; the web read closes that job, so the web queues it (owner 2026-12-01).
     // Before the intake closes: closing it lets the worker queue Phase A, whose gate waits on this job
     await queuePhotoModelSafe(id, await photos);
+    // the early car model was of another make, family or body: the model's names are made again with the read's car model
+    const ev = await Promise.race([early, new Promise<null>((r) => setTimeout(() => r(null), 5_000))]);
+    if (ev && done.length && !sameVehicleClass(ev, data.client_vehicle.model || "")) {
+      await renameAfterVehicleChange(id).catch((e) => console.error("scan: rename after vehicle change failed", id, (e as Error)?.name));
+      await db.insert(schema.caseEvents).values({ caseId: id, step: "photo_model", message: "Photo names made again: the documents name another car model" }).catch(() => {});
+    }
     await closeIntakeJobs(id); // the read above IS the intake: the queued job must not make the worker do it again (B15)
     // Jev second vote on the insurers and the Liberty branch (playbook 02). It runs last, after the result is saved and shown, so the result never
     // waits for it (a "Read again" button reply can wait at most a few seconds). It only adds a line to the case's activity (the same line is never added twice on a re-read); the case never changes status
@@ -214,6 +226,33 @@ export async function scanCase(id: string, mode: ScanMode = "retry", seen: strin
     await notePhotosLeftOut(id, await photos);
     await queuePhotoModelSafe(id, await photos); // a failed read still has its photos: the model names them once a car model is known (an earlier read); else after Read again
     return { ok: false, missing: [], claimed: true };
+  }
+}
+
+/**
+ * EARLY_VEHICLE: read the card's car model beside the full read; once the photos are in, put it on the case (only when the case has
+ * none: a corrected one wins) and queue the photo model while the read still runs. -> the early car model, or null (nothing done:
+ * the photo model is queued after the read, as before). Never throws.
+ */
+async function earlyVehicleStart(id: string, c: { createdBy: string | null; orgId: string }, files: { kind?: string | null; blobUrl: string; originalName: string }[],
+  photos: Promise<PhotoImport | void>, mine: ReturnType<typeof and>, started: number): Promise<string | null> {
+  try {
+    const pdfs = files.filter((f) => (f.kind ?? "pdf") === "pdf" && f.originalName.toLowerCase().endsWith(".pdf"));
+    const docs: { name: string; base64: string }[] = [];
+    for (const f of pdfs) docs.push({ name: f.originalName, base64: (await splitTallPages(await loadPdf(f.blobUrl, f.originalName))).toString("base64") });
+    if (!docs.length || !fitsInline(docs.map((d) => d.base64.length))) return null;
+    const v = await readEarlyVehicle(docs, { userId: c.createdBy, orgId: c.orgId, caseId: id }, { deadlineMs: Math.min(60_000, started + READ_BUDGET_MS - Date.now()) });
+    if (!v) return null;
+    const r = await photos;
+    const set = await db.update(schema.cases).set({ carModel: v })
+      .where(and(mine, sql`coalesce(${schema.cases.carModel}, '') IN ('', 'OTHER')`)).returning({ id: schema.cases.id });
+    if (!set.length) return null; // the read finished first, or the case has a car model already: nothing early
+    await ((r?.added ?? 0) > 0 ? photosAdded(id, { early: true }) : queuePhotoModel(id, { early: true }));
+    await db.insert(schema.caseEvents).values({ caseId: id, step: "photo_model", message: "Photo model started while the documents are read" }).catch(() => {});
+    return v;
+  } catch (e) {
+    console.error("scan: early vehicle failed", id, (e as Error)?.name);
+    return null;
   }
 }
 
