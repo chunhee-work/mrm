@@ -148,7 +148,7 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
               const plateCls = `num min-w-0 text-left [overflow-wrap:anywhere] font-mono text-[16px] font-semibold tracking-[0.01em] text-fg underline-offset-4 before:absolute before:inset-0 before:content-[''] hover:underline`;
               const plate = r.plate || <span className="font-sans text-[15px] font-normal text-mute">{r.firstFile || t("dash.noPlate")}</span>;
               return (
-                <li key={r.id} className={`relative border-b border-hairsoft px-5 py-3.5 transition-colors duration-150 last:border-b-0 hover:bg-panel2 lg:min-h-[56px] lg:px-7 lg:py-2 ${COLS}`} data-bucket={bucketOf(r)}>
+                <li key={r.id} className={`relative border-b border-hairsoft px-5 py-3.5 transition-colors duration-150 last:border-b-0 hover:bg-rowhover lg:min-h-[56px] lg:px-7 lg:py-2 ${COLS}`} data-bucket={bucketOf(r)}>
                   <div className="flex items-center justify-between gap-4 lg:contents">
                     {/* an open case opens in its line on the Cases page (everything stays on the first page); a closed one has its record page */}
                     <Link href={r.status === "done" ? `/cases/${r.id}?view=closed` : `/dashboard?open=${encodeURIComponent(r.id)}`} className={plateCls}>{plate}</Link>

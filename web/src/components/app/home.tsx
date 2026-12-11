@@ -518,7 +518,7 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
             const quiet = !r.canDelete && !r.stop && act(r).kind === null && (r.deskTotal ?? 0) > 0 && !DESK_WAITS.includes(r.status) && r.status !== "pending_doc";
             return (
               <li key={r.id} className="scroll-mt-20 border-b border-hairsoft last:border-b-0" data-line={r.id} data-bucket={bucketOf(r)} data-open={on || undefined}>
-                <div className={`relative px-5 py-4 transition-colors duration-150 hover:bg-panel2 md:px-7 ${on ? "bg-panel2" : ""} ${COLS} ${quiet ? "md:grid-rows-[1fr_auto_auto_1fr]" : ""}`}>
+                <div className={`relative px-5 py-4 transition-colors duration-150 hover:bg-rowhover md:px-7 ${on ? "bg-rowhover" : ""} ${COLS} ${quiet ? "md:grid-rows-[1fr_auto_auto_1fr]" : ""}`}>
                   {/* the whole line is one button that opens the details window; the action button sits on top of it */}
                   {!quiet && <button
                     type="button" aria-haspopup="dialog" onClick={() => (photoJob(r) ? setDeskFor(r.id) : toggle(r.id))}
@@ -545,7 +545,7 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
         </ul>
       )}
       {total > rows.length && !needle && (
-        <Link href="/dashboard?view=open" className="block border-t border-hair px-5 py-4 text-[14px] font-medium text-link hover:bg-panel2 md:px-7">{t("tray.more.all", { n: String(total) })} →</Link>
+        <Link href="/dashboard?view=open" className="block border-t border-hair px-5 py-4 text-[14px] font-medium text-link hover:bg-rowhover md:px-7">{t("tray.more.all", { n: String(total) })} →</Link>
       )}
     </section>
   );

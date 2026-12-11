@@ -24,6 +24,7 @@
   --c-onice: 7 9 12; /* text on a primary button: the room */
   --c-link: 191 233 255;
   --c-band: 21 26 33;
+  --c-rowhover: 21 26 33; /* a list line under the pointer */
   --btn-r: 3px; /* the night landing keeps its square-cut buttons */
   --logo-eye: #ffffff;
 }
@@ -35,6 +36,7 @@
   --c-bay: 245 245 247; /* #F5F5F7 Studio Mist: page band behind white cards */
   --c-panel: 255 255 255; /* #FFFFFF Gallery White: cards, inputs, menus */
   --c-panel2: 245 245 247; /* #F5F5F7: hover, wells */
+  --c-rowhover: 232 238 248; /* #E8EEF8: a list line under the pointer (owner 2026-12-11: panel2 equals the page band, the line seemed to vanish) */
   --c-hair: 214 214 214; /* #D6D6D6 Hairline Silver */
   --c-hair2: 134 134 139; /* #86868B Steel: input outlines, inactive marks */
   --c-hairsoft: 230 230 232; /* #E6E6E8 Control Gray */
