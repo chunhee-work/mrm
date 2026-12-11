@@ -30,7 +30,7 @@ COOLDOWN = "10 minutes"
 CAP = 12  # typed tries in 24 h that did NOT log in (a rejected, unclear or lost answer)
 # every typed try in 24 h, the ones that worked too: a ceiling against a loop. A login that worked never risks the account, and
 # Merimen ends an idle session often (NCH5773 2026-11-28: 12 good logins by 01:10 MYT, then 16 h of no work behind the old cap of 12)
-TOTAL_CAP = 48
+TOTAL_CAP = 150  # 2026-12-11 (owner: always log in again, never ask the user): 48 was reached by a session that Merimen kept cutting; the 12 tries that did NOT log in stay the limit for a bad login
 STREAK = 6  # put-backs in a row (nothing typed) before one mail
 STREAK_WINDOW = "6 hours"
 UNCLEAR_BLOCK = "24 hours"

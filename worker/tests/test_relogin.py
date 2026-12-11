@@ -1034,4 +1034,4 @@ def test_a_reached_ceiling_is_mailed_once_per_episode(tmp_path):
 
 def test_the_capped_mail_names_no_secret():
     subject, html = relogin.relogin_email("capped")
-    assert "12" in html and "48" in html and "password" not in html.lower()
+    assert "12" in html and str(relogin.TOTAL_CAP) in html and "password" not in html.lower()

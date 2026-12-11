@@ -115,6 +115,7 @@ class Outcome:
     # Merimen logged the worker out during the job (owner 2026-11-28): put back WITHOUT using a try, the session marked for a re-login;
     # the job then goes on from where it stopped (every step skips what Merimen already has). Set only by loop.session_lost_outcome
     session_lost: bool = False
+    lost_count: int = 0  # with session_lost: how many logouts of this case so far (the wait before the next claim grows with it)
     # a retry that ends the job (tries used up, or the logout cap) leaves this as the case's error: "photos" for a photo list that
     # could not be read, so Phase B still follows the Done press (a photo-only stop)
     stop_error: str | None = None
