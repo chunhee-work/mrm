@@ -22,7 +22,7 @@ mkdirSync(STORE, { recursive: true });
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 // 1×1 grey JPEG, stretched by CSS: a placeholder, not a customer photo
-const JPEG = Buffer.from("/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=", "base64");
+const JPEG = process.env.E2E_JPEG ? (await import("node:fs")).readFileSync(process.env.E2E_JPEG) : Buffer.from("/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=", "base64");
 const stamp = Date.now();
 const email = `e2e-${stamp}@example.test`;
 const password = "e2e-password-123";
@@ -596,6 +596,42 @@ try {
       await photoLine.getByTestId("home-act").click();
       await photoLine.getByTestId("home-desk").getByTestId("done-btn").waitFor();
       assert.equal(new URL(page.url()).pathname, "/dashboard", "the photo desk opens inside the line");
+      // a press on a photo opens it full size over the window (owner 2026-12-11); Esc / × close it, the arrows go to the next photo
+      {
+        const cards = photoLine.locator("article[data-pid]");
+        if (SHOTS) await page.screenshot({ path: path.join(SHOTS, "window-desktop.png") });
+        await cards.first().locator("img").click();
+        const v = page.getByTestId("photo-viewer");
+        await v.waitFor();
+        assert.ok((await v.getByTestId("viewer-img").getAttribute("src")).includes("size=full"), "the viewer shows the full-size picture");
+        if (SHOTS) await page.screenshot({ path: path.join(SHOTS, "viewer-open.png") });
+        const first = await v.getByTestId("viewer-name").innerText();
+        if (SHOTS) {
+          await page.waitForTimeout(400);
+          await page.screenshot({ path: path.join(SHOTS, "viewer-desktop.png") });
+          const vp = page.viewportSize();
+          await page.setViewportSize({ width: 390, height: 844 });
+          await page.waitForTimeout(500);
+          await page.screenshot({ path: path.join(SHOTS, "viewer-phone.png") });
+          await v.getByRole("button", { name: /close|关闭|tutup/i }).click();
+          await page.waitForTimeout(300);
+          await page.screenshot({ path: path.join(SHOTS, "window-phone.png") });
+          await cards.first().locator("img").click();
+          await v.waitFor();
+          await page.setViewportSize(vp);
+        }
+        await page.keyboard.press("ArrowRight");
+        await page.waitForTimeout(150);
+        assert.ok(await v.getByTestId("viewer-img").getAttribute("src"), "the next photo shows");
+        await page.keyboard.press("Escape");
+        await v.waitFor({ state: "detached" });
+        await photoLine.getByTestId("home-desk").getByTestId("done-btn").waitFor(); // Esc closed the viewer only, not the window
+        await cards.first().getByTestId("photo-zoom").click();
+        await v.waitFor();
+        await v.getByRole("button", { name: /close|关闭|tutup/i }).click();
+        await v.waitFor({ state: "detached" });
+        void first;
+      }
       // the desk is a window over the page (owner 2026-11-29): its × closes it; nothing drops down under the line (owner 2026-12-01)
       await photoLine.getByTestId("desk-window-close").click();
       await photoLine.getByTestId("home-desk").waitFor({ state: "detached" });

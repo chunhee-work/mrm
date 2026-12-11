@@ -19,6 +19,8 @@ export type CardActions = {
   dragStart: (id: number) => void;
   dragEnd: () => void;
   dropOn: (id: number) => void;
+  /** open the photo full size over the window (owner 2026-12-11); a closed case has none */
+  view?: (id: number) => void;
 };
 
 type Props = {
@@ -81,9 +83,10 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing: editing0, c
       {edited && <span aria-hidden="true" className="absolute inset-y-0 left-0 z-[1] w-[3px] bg-ice" />}
 
       <div
-        className={`relative aspect-[4/3] bg-panel2 ${compact ? "sm:col-start-1 sm:row-start-1 sm:h-[var(--desk-ph)] sm:w-auto" : ""} ${canDrag ? "cursor-grab active:cursor-grabbing" : ""}`}
+        className={`relative aspect-[4/3] bg-panel2 ${a.view && !bad ? "cursor-zoom-in" : ""} ${compact ? "sm:col-start-1 sm:row-start-1 sm:h-[var(--desk-ph)] sm:w-auto" : ""} ${canDrag ? "cursor-grab active:cursor-grabbing" : ""}`}
         draggable={canDrag}
         title={canDrag ? t("dragHint") : undefined}
+        onClick={a.view && !bad ? (e) => { e.stopPropagation(); a.select(p.id); a.view?.(p.id); } : undefined}
         onDragStart={canDrag ? (e) => { e.dataTransfer.setData("text/plain", String(p.id)); e.dataTransfer.effectAllowed = "move"; setDragging(true); a.dragStart(p.id); } : undefined}
         onDragEnd={canDrag ? () => { setDragging(false); a.dragEnd(); } : undefined}
       >
@@ -115,6 +118,13 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing: editing0, c
             {n}<span className="text-mute group-hover:text-onice">/{total}</span>
           </span>
         </button>
+        )}
+        {a.view && !bad && (
+          <button
+            type="button" data-testid="photo-zoom" aria-label={t("viewFull", { n })} title={t("viewFull", { n })}
+            onClick={(e) => { e.stopPropagation(); a.select(p.id); a.view?.(p.id); }}
+            className="absolute bottom-1.5 right-1.5 grid h-8 w-8 place-items-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-colors hover:bg-black/75"
+          ><svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14M7 5v4M5 7h4" /></svg></button>
         )}
         {/* owner 2026-11-29: the only tag on the top right is "Edited", on a photo you renamed */}
         {edited && <span className="absolute right-2 top-2 inline-flex h-6 items-center rounded-full bg-ice px-2.5 font-mono text-[11.5px] font-semibold leading-none tracking-wide text-onice">{t("edited")}</span>}

@@ -11,7 +11,7 @@ import { canonName, inList, MAX_EXTRAS, PART_NAMES } from "@/lib/photos/rules";
 import { photoT } from "@/lib/photos/strings";
 import { whenOf } from "@/lib/fmt-when";
 import { PhotoCard, type CardActions, type Editing } from "./photo-card";
-import { ExtraChip, HelpSheet, MoveSheet, Palette } from "./sheets";
+import { ExtraChip, HelpSheet, MoveSheet, Palette, PhotoViewer } from "./sheets";
 import { uploadPhotos } from "./upload";
 import { loginUrl } from "@/lib/next-path";
 
@@ -106,6 +106,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   const focusName = useRef<(id: number) => void>(() => {});
   const [palette, setPalette] = useState(false);
   const [moveId, setMoveId] = useState<number | null>(null);
+  const [viewId, setViewId] = useState<number | null>(null); // the photo open full size
   const [help, setHelp] = useState(false);
   const [up, setUp] = useState<{ done: number; total: number } | null>(null);
   const upRef = useRef(false); // set at once (state waits for a render): two quick drops cannot both start
@@ -704,6 +705,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
 
   const actions = useMemo<CardActions>(() => ({
     select: (id) => setCur(id),
+    ...(embedded ? { view: (id: number) => setViewId(id) } : {}), // only in the first page's Name photos window
     startEdit: (id) => {
       const p = photoOf(id);
       if (!p) return;
@@ -775,7 +777,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
       if (from == null || from === id || !c) return;
       moveTo(from, c.photos.findIndex((p) => p.id === id));
     },
-  }), [commitEdit, rename, say, setEditing, moveTo]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [commitEdit, rename, say, setEditing, moveTo, embedded]); // eslint-disable-line react-hooks/exhaustive-deps
 
   focusName.current = (id) => actions.startEdit(id);
 
@@ -855,7 +857,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
       const host = root.current?.closest("dialog") ?? root.current;
       if (embedded && !(el && host?.contains(el)) && !(el === document.body && active.current)) return;
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
-      if (palette || moveId != null || help) return;
+      if (palette || moveId != null || help || viewId != null) return;
       // a window open over the desk (the case's Files): the desk behind it takes no keys. The desk may sit in a window itself
       // (the first page's photo window): only a window that does not hold the desk counts
       if (embedded && [...document.querySelectorAll("dialog[open]")].some((d) => !d.contains(root.current))) return;
@@ -910,7 +912,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [palette, moveId, help, undoLast, pressDone, goCase, goNextOpen, say, actions, disarm, embedded]);
+  }, [palette, moveId, help, viewId, undoLast, pressDone, goCase, goNextOpen, say, actions, disarm, embedded]);
 
   // ───────────── draw ─────────────
   const n = useMemo(() => (st ? counts(st.photos) : null), [st]);
@@ -1200,6 +1202,12 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
         <MoveSheet
           n={indexOf.get(movePhoto.id) ?? 1} total={st.photos.length} name={shownName(movePhoto)} src={img(movePhoto.id)}
           onMove={(to) => { const id = movePhoto.id; setMoveId(null); moveTo(id, to); }} onClose={() => setMoveId(null)} t={t}
+        />
+      )}
+      {viewId != null && st && (
+        <PhotoViewer
+          items={list.map((p) => ({ id: p.id, n: indexOf.get(p.id) ?? 0, name: shownName(p), src: `/api/cases/${caseId}/photos/${p.id}/img?size=full` }))}
+          id={viewId} total={st.photos.length} onGo={(id) => { setViewId(id); setCur(id); reveal(id); }} onClose={() => setViewId(null)} t={t}
         />
       )}
       {help && <HelpSheet onClose={() => setHelp(false)} t={t} />}
