@@ -238,3 +238,6 @@ What the owner's Mac repo learned on 2026-12-09/10, brought here in the website'
   the Merimen upload are untouched; a file with no tall page is passed on as the same bytes; anything pdf-lib cannot open or cut goes on
   unchanged. Measured on the real WUH1984 bundle (owner's Mac, tools/step1/webtest): before, every police field empty; after, report
   no., dates, place, station and the blamed plate RY8801 read, nothing missing (68 s, US$0.30).
+
+## 2026-12-11 Vercel Speed Insights
+`<SpeedInsights />` in the root layout (package `@vercel/speed-insights`). It loads `/_vercel/speed-insights/script.js` and posts to `/_vercel/speed-insights/vitals`, both same-origin, so no CSP change. Needs Speed Insights enabled on the Vercel project (Hobby: score only).
