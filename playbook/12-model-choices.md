@@ -161,6 +161,8 @@ Read with playbook 02 "Vehicle model" before every create. **The RC always wins*
     Two different families never join: X50 is not X5, City is not Civic.
 
 ## All RCs read → model chosen in the case
+> **LOOKUP ONLY from here down (user 2026-11-30):** never read these tables in full; search them for the case's make/model, e.g. `grep -n -i "perodua.*myvi" playbook/12-model-choices.md playbook/12b-model-rc-table-aman-rare.md`. `pick_model.py` already picks the variant; these tables are for UNSURE/CLOSEST picks.
+
 ### TC0607
 | RC (Buatan / Nama Model) | cc | Made | Registered | Chosen in Merimen | |
 |---|---|---|---|---|---|
