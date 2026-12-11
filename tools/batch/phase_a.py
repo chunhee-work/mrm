@@ -552,6 +552,56 @@ def main():
         json.dump(rep, open(rf, "w"), indent=1)
     s6()
 
+    # 2026-12-11 (web WUH1984 speed): naming page + catalogue right after the rates (step 6), so the Step 2 head start runs beside
+    # steps 7-11. Never before step 6: the catalogue page (dsp_selection) is opened only after the rates are saved (Mac lanes, 2026-12-06)
+    @step("9 naming page (wait for photo model)")
+    def s9():
+        if photo_proc:
+            photo_proc.wait()
+        nd = os.path.join(REPO, "tools", "naming-desk", "naming.py")
+        print("   " + (subprocess.run([sys.executable, nd, "build", os.path.join(b, "report"), os.path.join(b, "meta.json")], capture_output=True, text=True).stdout.strip().splitlines() or ["naming page not built"])[-1][:120])
+        db0 = os.path.join(b, "db0"); os.makedirs(os.path.join(db0, "names"), exist_ok=True); os.makedirs(os.path.join(db0, "orders"), exist_ok=True)
+        open(os.path.join(db0, "orders", ".listed"), "w").close()   # 2026-11-04: Phase A has no user edits yet; naming.py final refuses to run without this (batch 8 photo upload crashed)
+        # website worker: no plate left (a STOP above) -> naming.py with no plates would mean EVERY rows_*.json and rewrite
+        # ~/mrm-bot/photoplan.json for a plate whose case belongs to another batch
+        if not TEST and (ok or not WORKER):
+            subprocess.run([sys.executable, nd, "final", os.path.join(b, "report"), db0, *ok], capture_output=True)
+            subprocess.run([sys.executable, nd, "plan", os.path.join(b, "report"), b, *ok], capture_output=True)
+        print("   -> Claude publishes report/naming.html to the 照片命名台 URL (Artifact tool)")
+    s9()
+
+    @step("12 Step 2 head start (read-only)")
+    def s12():
+        # 2026-11-04 (user: "make the workflow faster"): while the user names photos, dump every catalogue (READ ONLY, nothing is
+        # ticked) and draft a plan from the model's names, so Claude can start the planning agents now and only re-plan the
+        # photos the user changes. SPEC=0 skips it.
+        if TEST or os.environ.get("SPEC", "1") != "1":
+            return
+        os.makedirs(os.path.join(H, "s2"), exist_ok=True)
+        def cat(p):
+            o = safe("selcat2.mjs", *I[p], "session_base.txt", f"s2/cat_{p}.json")
+            fin = os.path.join(b, "report", f"final_{p}.json")
+            if not os.path.exists(os.path.join(H, "s2", f"cat_{p}.json")) or not os.path.exists(fin):
+                return f"{p}: no catalogue/final ({o.strip()[-80:]})"
+            imp = data[p].get("report", {}).get("impact") or data[p]["case"]["acc"].get("impact", "front")
+            r = subprocess.run([sys.executable, os.path.join(REPO, "typesafe", "step2_plan.py"), f"s2/cat_{p}.json", fin, imp,
+                                f"s2/tick_{p}.json", f"s2/miss_{p}.json"], cwd=H, capture_output=True, text=True,
+                               env={**os.environ, "VEHICLE": data[p]["case"]["veh"].get("modelText", "")})
+            open(os.path.join(H, "s2", f"plan_{p}.log"), "w").write(r.stdout + r.stderr)
+            return f"{p}: catalogue {len(json.load(open(os.path.join(H, 's2', f'cat_{p}.json')))['cat'])} items, draft plan ok"
+        for l in par(cat, ok):
+            print("   " + l)
+        print("   -> Claude starts the planning agents now (tools/step2/brief.md, model names); after the user's done: REVISE mode")
+    s12()
+    if WORKER and not TEST and os.environ.get("HEADSTART_EARLY", "on") != "off":
+        # web WUH1984 (2026-12-11): the Step 2 head start (an agent run of ~5 min) starts HERE, while steps 7-11 fill Merimen,
+        # instead of after Phase A (2-3 min later). The worker's end-of-Phase-A start() keeps this one (same names, rules, catalogue).
+        for p in ok:
+            r = subprocess.run([sys.executable, "-c", "import sys\nfrom autopilot_worker import mac_headstart as h\n"
+                                "print('head start', sys.argv[2], 'started now' if h.start(sys.argv[1], sys.argv[2]) else 'not started now')", b, p],
+                               capture_output=True, text=True)
+            print("   " + ((r.stdout.strip() or r.stderr.strip()[-160:] or "head start: no answer").splitlines() or [""])[-1])
+
     @step("7 narratives")
     def s7():
         if TEST and WORKER:
@@ -613,21 +663,6 @@ def main():
             print(f"   {p}: PDF rows in Merimen = {n}" + ("" if n >= len(U[p]["files"]) else "   <-- MISSING, re-upload!"))
     s8()
 
-    @step("9 naming page (wait for photo model)")
-    def s9():
-        if photo_proc:
-            photo_proc.wait()
-        nd = os.path.join(REPO, "tools", "naming-desk", "naming.py")
-        print("   " + (subprocess.run([sys.executable, nd, "build", os.path.join(b, "report"), os.path.join(b, "meta.json")], capture_output=True, text=True).stdout.strip().splitlines() or ["naming page not built"])[-1][:120])
-        db0 = os.path.join(b, "db0"); os.makedirs(os.path.join(db0, "names"), exist_ok=True); os.makedirs(os.path.join(db0, "orders"), exist_ok=True)
-        open(os.path.join(db0, "orders", ".listed"), "w").close()   # 2026-11-04: Phase A has no user edits yet; naming.py final refuses to run without this (batch 8 photo upload crashed)
-        # website worker: no plate left (a STOP above) -> naming.py with no plates would mean EVERY rows_*.json and rewrite
-        # ~/mrm-bot/photoplan.json for a plate whose case belongs to another batch
-        if not TEST and (ok or not WORKER):
-            subprocess.run([sys.executable, nd, "final", os.path.join(b, "report"), db0, *ok], capture_output=True)
-            subprocess.run([sys.executable, nd, "plan", os.path.join(b, "report"), b, *ok], capture_output=True)
-        print("   -> Claude publishes report/naming.html to the 照片命名台 URL (Artifact tool)")
-    s9()
 
     @step("10 photo upload")
     def s10():
@@ -675,29 +710,6 @@ def main():
         open(f, "w").write("\n".join(rows) + "\n"); print("\n".join(rows))
     s11()
 
-    @step("12 Step 2 head start (read-only)")
-    def s12():
-        # 2026-11-04 (user: "make the workflow faster"): while the user names photos, dump every catalogue (READ ONLY, nothing is
-        # ticked) and draft a plan from the model's names, so Claude can start the planning agents now and only re-plan the
-        # photos the user changes. SPEC=0 skips it.
-        if TEST or os.environ.get("SPEC", "1") != "1":
-            return
-        os.makedirs(os.path.join(H, "s2"), exist_ok=True)
-        def cat(p):
-            o = safe("selcat2.mjs", *I[p], "session_base.txt", f"s2/cat_{p}.json")
-            fin = os.path.join(b, "report", f"final_{p}.json")
-            if not os.path.exists(os.path.join(H, "s2", f"cat_{p}.json")) or not os.path.exists(fin):
-                return f"{p}: no catalogue/final ({o.strip()[-80:]})"
-            imp = data[p].get("report", {}).get("impact") or data[p]["case"]["acc"].get("impact", "front")
-            r = subprocess.run([sys.executable, os.path.join(REPO, "typesafe", "step2_plan.py"), f"s2/cat_{p}.json", fin, imp,
-                                f"s2/tick_{p}.json", f"s2/miss_{p}.json"], cwd=H, capture_output=True, text=True,
-                               env={**os.environ, "VEHICLE": data[p]["case"]["veh"].get("modelText", "")})
-            open(os.path.join(H, "s2", f"plan_{p}.log"), "w").write(r.stdout + r.stderr)
-            return f"{p}: catalogue {len(json.load(open(os.path.join(H, 's2', f'cat_{p}.json')))['cat'])} items, draft plan ok"
-        for l in par(cat, ok):
-            print("   " + l)
-        print("   -> Claude starts the planning agents now (tools/step2/brief.md, model names); after the user's done: REVISE mode")
-    s12()
 
     T["TOTAL"] = round(time.time() - t_all, 1)
     json.dump(T, open(os.path.join(b, "phase_a_timing.json"), "w"), indent=1)

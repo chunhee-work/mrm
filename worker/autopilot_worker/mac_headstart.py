@@ -129,6 +129,8 @@ def stop_others(root: str, plate: str, own: str) -> int:
 
 def start(batch: str, plate: str, *, popen=subprocess.Popen) -> bool:
     """Start the head-start planner for this case once (True when started). Needs Phase A's final names and catalogue."""
+    if _same_run(batch, plate):
+        return True   # phase_a.py started it mid-Phase A (web WUH1984 2026-12-11 speed): same names, rules and catalogue -> keep it
     # a head start of an EARLIER Phase A of this case still plans on old names: end it with its agent first, whatever happens
     # below (switch off, limit reached, stale catalogue), else it keeps a LIVE_MAX place and writes s2 beside this case (egm-mac r9/r10)
     _end_earlier(batch, plate)
@@ -141,6 +143,30 @@ def start(batch: str, plate: str, *, popen=subprocess.Popen) -> bool:
     with open(_live_file() + ".lock", "a+") as lk:
         fcntl.flock(lk, fcntl.LOCK_EX)
         return _start(batch, plate, popen)
+
+
+def _same_run(batch: str, plate: str) -> bool:
+    """True when this Phase A's head start already runs (or ran) on exactly what start() would give it now: the same names snapshot,
+    the same rules commit, and a catalogue written before it started (a later Phase A that rewrote cat_<P>.json starts a new one).
+    phase_a.py starts it right after the catalogue step; the worker's start() at the end of Phase A must not end and restart it."""
+    if not enabled():
+        return False
+    snap, meta = _load(_p(batch, "snap", plate)), _load(_p(batch, "pid", plate), {}) or {}
+    pid, at = meta.get("pid"), meta.get("at")
+    if not snap or not isinstance(pid, int) or not isinstance(at, (int, float)) or snap != _names(batch, plate):
+        return False
+    if not meta.get("rules") or meta.get("rules") != rules.sha():
+        return False
+    try:
+        if os.path.getmtime(os.path.join(mac_plan.MRM_BOT, "s2", f"cat_{plate}.json")) > at:
+            return False
+    except OSError:
+        return False
+    if os.path.exists(_p(batch, "done", plate)):
+        return True
+    from . import mac_run
+
+    return _alive(pid) and mac_run._started(pid) == meta.get("started")
 
 
 def _end_earlier(batch: str, plate: str) -> None:

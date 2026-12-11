@@ -321,6 +321,36 @@ def test_a_later_phase_a_whose_head_start_is_skipped_never_reuses_the_earlier_on
     assert ok and "IN FULL" in asked["p"] and "head-start plan used" not in note
 
 
+def _touch_catalogue(tmp_path):
+    import time
+
+    t = time.time() + 2
+    os.utime(tmp_path / "mrm-bot" / "s2" / "cat_ABC1.json", (t, t))
+
+
+def test_the_end_of_phase_a_keeps_the_head_start_phase_a_started_mid_way(tmp_path, monkeypatch):
+    """web WUH1984 2026-12-11 speed: phase_a.py starts the head start right after the catalogue; the worker's start() at the end of
+    the same Phase A keeps it (same names, rules, catalogue) instead of ending it and planning again from zero."""
+    import subprocess
+    import sys
+
+    monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))
+    b, _ = _case(tmp_path, monkeypatch)
+    early = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
+    try:
+        assert hs.start(b, "ABC1", popen=lambda *a, **k: early)
+        started = []
+        assert hs.start(b, "ABC1", popen=lambda *a, **k: started.append(1) or _P())
+        assert started == [] and early.poll() is None  # not restarted, still planning
+        assert json.load(open(hs._p(b, "pid", "ABC1")))["pid"] == early.pid
+        _w(os.path.join(b, "report", "final_ABC1.json"), [{"n": 1, "name": "Front Bumper"}])  # other names: a new head start
+        _touch_catalogue(tmp_path)  # (with its own catalogue, written after the names)
+        assert hs.start(b, "ABC1", popen=lambda *a, **k: started.append(1) or _P()) and started == [1]
+    finally:
+        early.kill()
+        early.wait()
+
+
 def test_a_later_phase_a_ends_the_earlier_head_start_still_planning(tmp_path, monkeypatch):
     """egm-mac r9: a second Phase A of the case (new files) must not leave the first head start planning on old names."""
     import subprocess
@@ -331,6 +361,7 @@ def test_a_later_phase_a_ends_the_earlier_head_start_still_planning(tmp_path, mo
     old = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
     try:
         assert hs.start(b, "ABC1", popen=lambda *a, **k: old)
+        _touch_catalogue(tmp_path)  # the second Phase A wrote its own catalogue (step 12)
         assert hs.start(b, "ABC1", popen=lambda *a, **k: _P())  # the new head start runs, the old one is ended
         assert old.poll() is not None or old.wait(timeout=5) != 0
         assert json.load(open(hs._p(b, "pid", "ABC1")))["pid"] == _P.pid
