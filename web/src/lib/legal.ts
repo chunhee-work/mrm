@@ -33,6 +33,7 @@ const privacyEn: LegalDoc = {
         "Case data: registration cards, insurance policies, police reports, names, identity card numbers, addresses, phone numbers, vehicle details, vehicle photos, and the claim details keyed into Merimen.",
         "Merimen connection: you sign in to Merimen yourself. We never receive your Merimen password. The session that lets us work in your account is kept encrypted and only while the connection is active.",
         "Cookies: only the ones needed to keep you signed in and remember your language. No advertising or tracking cookies.",
+        "Site statistics: our host, Vercel, counts page visits and page load times (page address, referring site, browser and device type, country). It uses no cookies and does not identify you or follow you across other sites.",
       ],
     },
     {
@@ -125,6 +126,7 @@ const privacyMs: LegalDoc = {
         "Data kes: kad pendaftaran kenderaan, polisi insurans, laporan polis, nama, nombor kad pengenalan, alamat, nombor telefon, butiran kenderaan, gambar kenderaan dan butiran tuntutan yang dimasukkan ke dalam Merimen.",
         "Sambungan Merimen: anda sendiri yang log masuk ke Merimen. Kami tidak pernah menerima kata laluan Merimen anda. Sesi yang membolehkan kami bekerja dalam akaun anda disimpan secara tersulit dan hanya semasa sambungan aktif.",
         "Kuki: hanya yang perlu untuk mengekalkan log masuk dan mengingati bahasa anda. Tiada kuki pengiklanan atau penjejakan.",
+        "Statistik laman: hos kami, Vercel, mengira lawatan halaman dan masa pemuatan halaman (alamat halaman, laman rujukan, jenis pelayar dan peranti, negara). Tiada kuki digunakan dan anda tidak dikenal pasti atau diikuti ke laman lain.",
       ],
     },
     {
@@ -215,6 +217,7 @@ const privacyZh: LegalDoc = {
         "案件资料：车辆注册卡、保单、报案纸、姓名、身份证号码、地址、电话、车辆资料、车辆照片，以及录入 Merimen 的理赔内容。",
         "Merimen 连接：由你本人登录 Merimen，我们不会收到你的 Merimen 密码。让我们在你账号里操作的会话信息以加密方式保存，而且只在连接有效期间保留。",
         "Cookie：只用保持登录和记住语言所必需的。没有广告或追踪 Cookie。",
+        "网站统计：我们的托管方 Vercel 会统计页面访问次数和页面加载时间（页面地址、来源网站、浏览器和设备类型、国家）。不使用 Cookie，不识别你的身份，也不会跟着你去其他网站。",
       ],
     },
     {
