@@ -13,7 +13,7 @@ export function accepted(f: File) {
  * Mac junk (.DS_Store, ._x) is dropped silently. The entries must be taken during the drop event itself, before any await.
  */
 type Entry = { isFile: boolean; isDirectory: boolean; name: string; file?: (ok: (f: File) => void, err: () => void) => void; createReader?: () => { readEntries: (ok: (e: Entry[]) => void, err: () => void) => void } };
-const junk = (n: string) => n.startsWith(".");
+const junk = (n: string) => n === ".DS_Store" || n.startsWith("._") || n === "__MACOSX" || n === "Thumbs.db";
 async function walk(en: Entry, out: File[], depth = 0): Promise<void> {
   if (junk(en.name) || depth > 8) return;
   if (en.isFile && en.file) { const f = await new Promise<File | null>((r) => en.file!(r, () => r(null))); if (f) out.push(f); return; }
@@ -36,7 +36,7 @@ export async function filesOfDrop(dt: DataTransfer | null): Promise<File[]> {
   return out;
 }
 /** Files chosen with a folder picker: everything inside it, minus Mac junk. */
-export const filesOfFolderPick = (list: FileList | null) => Array.from(list ?? []).filter((f) => !junk(f.name));
+export const filesOfFolderPick = (list: FileList | null) => Array.from(list ?? []).filter((f) => !junk(f.name) && !(f.webkitRelativePath ?? "").split("/").some(junk));
 const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
 // a part of the page that takes files itself (the photo desk inside a first-page line)
 const inEmbedded = (e: DragEvent) => !!(e.target as Element | null)?.closest?.("[data-embedded]");
@@ -141,10 +141,13 @@ export default function DropZone({
         />
       )}
       {compact ? (
+        <>
         <button type="button" onClick={pick} disabled={disabled} className="relative flex h-11 items-center gap-2 rounded-full px-4 text-[15px] font-medium text-link disabled:cursor-not-allowed">
           <Plus />
           {addMore}
         </button>
+        {folderLabel && <button type="button" onClick={() => !disabled && folder.current?.click()} disabled={disabled} className="relative flex h-11 items-center gap-2 rounded-full px-4 text-[15px] font-medium text-link disabled:cursor-not-allowed [@media(pointer:coarse)]:hidden">{folderLabel}</button>}
+        </>
       ) : (
         <>
           <span className="relative text-ice"><UploadArt lift={over} /></span>

@@ -117,6 +117,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
   const [failed, setFailed] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<string[]>([]); // names of chosen files left out (wrong type)
   const [showPhotos, setShowPhotos] = useState(false); // many photos fold into one row (R2-U07)
+  const [addedNone, setAddedNone] = useState(false); // the last add attempt put nothing in the list
   const [notes, setNotes] = useState<string[]>([]); // why some chosen files were left out (empty, too large)
   const [noCredit, setNoCredit] = useState(false);
   const [ups, setUps] = useState<Record<number, number>>({}); // per-file progress while several upload at once
@@ -227,6 +228,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
     const skip = list.filter((f) => !accepted(f)).map((f) => f.name);
     setSkipped(skip);
     const leftOut = why.length > 0 || skip.length > 0;
+    setAddedNone(ok.length === 0);
     if (!ok.length) return { ok: [], leftOut };
     setMsg(""); setFailed(null); setNoCredit(false);
     setFiles((cur) => {
@@ -391,8 +393,8 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
               </div>
             )}
             {(notes.length > 0 || skipped.length > 0) && (
-              <div role={n === 0 ? "alert" : "status"} data-testid="new-leftout" className={n === 0 ? "rounded-[18px] border border-[#e5a3a3] bg-[#fdecec] px-5 py-4 text-[14px] text-fg" : "rounded-[18px] bg-ambertint px-5 py-4 text-[14px] text-fg"}>
-                <p className={`font-semibold ${n === 0 ? "text-[#b91c1c]" : ""}`}>{n === 0 ? <span aria-hidden="true">✕ </span> : null}{t(n === 0 ? "new.leftOutNone" : "new.leftOutTitle")}</p>
+              <div role={n === 0 && addedNone ? "alert" : "status"} data-testid="new-leftout" className={n === 0 && addedNone ? "rounded-[18px] border border-[#e5a3a3] bg-[#fdecec] px-5 py-4 text-[14px] text-fg" : "rounded-[18px] bg-ambertint px-5 py-4 text-[14px] text-fg"}>
+                <p className={`font-semibold ${n === 0 && addedNone ? "text-[#b91c1c]" : ""}`}>{n === 0 && addedNone ? <span aria-hidden="true">✕ </span> : null}{t(n === 0 && addedNone ? "new.leftOutNone" : "new.leftOutTitle")}</p>
                 <ul className="mt-1 grid gap-1">
                   {notes.map((x) => <li key={x}>{x}</li>)}
                   {skipped.slice(0, 8).map((x) => <li key={x}>{t("new.wrongType", { name: x })}</li>)}
@@ -523,10 +525,10 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
               numbered steps with a line between them, so they never read as three of the same thing ("give layering design") */}
           {(n > 0 || askWs) && (
             // no files yet: only the workshop, unnumbered (there is no step 1 or 3 to count with yet)
-            <div className={`grid items-stretch gap-6 ${n === 0 ? "grid-cols-[minmax(0,340px)]" : askWs ? "grid-cols-[minmax(0,1fr)_minmax(0,340px)_auto]" : "grid-cols-[minmax(0,1fr)_auto]"}`}>
-              {n > 0 && <div className="field min-w-0 content-start"><StepHead n={1} label={t("new.files")} />{fileList}</div>}
+            <div className={`grid items-stretch gap-6 ${n === 0 ? "grid-cols-[minmax(0,340px)]" : askWs ? "grid-cols-[minmax(0,340px)_auto] justify-between" : "grid-cols-[minmax(0,1fr)_auto]"}`}>
+              {n > 0 && <div className={`field min-w-0 content-start ${askWs ? "col-span-2 border-b border-hair pb-5" : ""}`}><StepHead n={1} label={t("new.files")} />{fileList}</div>}
               {askWs && (
-                <div className={`field min-w-0 content-start ${n > 0 ? "border-l border-hair pl-6" : ""}`}><StepHead n={n > 0 ? 2 : undefined} label={t("pf.caseWs")} help={t("new.wsHint")} helpLabel={t("new.wsHelp")} testid="new-ws" />{wsPick}</div>
+                <div className="field min-w-0 content-start"><StepHead n={n > 0 ? 2 : undefined} label={t("pf.caseWs")} help={t("new.wsHint")} helpLabel={t("new.wsHelp")} testid="new-ws" />{wsPick}</div>
               )}
               {n > 0 && <div className="field content-start border-l border-hair pl-6"><StepHead n={askWs ? 3 : 2} label={t(askWs ? "new.stepConfirm" : "new.stepUpload")} />{submitBtn}</div>}
             </div>
