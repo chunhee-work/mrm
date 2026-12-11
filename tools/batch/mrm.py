@@ -220,8 +220,18 @@ def logged_in():
                           env=acc_env()).stdout.strip().endswith("OK")
 
 
-def wait_login():
+def wait_login(start=False):
+    # 2026-12-06 Mac (ported 2026-12-11): start=True = the check at the top of a script. A parent script that checked less than 2 min ago
+    # passes LOGIN_OK=<time> to its children (apply_plan -> finish -> checkall -> fillprices each checked again: ~2 s x 4 per case).
+    # safe() after a logout in a script's output always checks for real (start=False); under MRM_WORKER that still ends the run (exit 75).
+    if start:
+        try:
+            if time.time() - float(os.environ.get("LOGIN_OK", "0")) < 120:
+                return
+        except ValueError:
+            pass
     if logged_in():
+        os.environ["LOGIN_OK"] = str(time.time())
         return
     if os.environ.get("MRM_WORKER") == "1":
         # 2026-11-29 website worker: it logs in by itself; the run ends here (exit 75) and the worker logs in again and puts the job back
@@ -244,6 +254,7 @@ def wait_login():
         if (os.path.getmtime(f) != t0 or n % 6 == 0) and logged_in():
             try: os.remove(nf)
             except OSError: pass
+            os.environ["LOGIN_OK"] = str(time.time())
             print("login OK, continuing", flush=True)
             return
 

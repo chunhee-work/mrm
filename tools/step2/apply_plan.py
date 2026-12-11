@@ -374,7 +374,7 @@ _old=old_select_parts_copies()
 if _old:
     print(f"OLD COPIES: ~/mrm-bot has old copies of {', '.join(_old)}: {OLD_COPIES_FIX}, then run apply_plan.py again",flush=True)
     sys.exit(3)
-wait_login()
+wait_login(True)
 with ThreadPoolExecutor(int(os.environ.get('PAR', '5'))) as ex:
     list(ex.map(one, sys.argv[1:]))
 close_tabs_if_alone()
