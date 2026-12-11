@@ -75,7 +75,9 @@ def workshop_keys(name: str) -> tuple[str, str]:
     "Bengkel Ali" never picks "Bengkel Ali Jaya". Hyphens stay as they are (the script turns them into "."); spaces stay plain so
     phase_a.py's check of the owner's workshops still finds their names in it. No cell matching -> no repairer -> phase_a.py stops."""
     words = re.sub(r"\s*\(HQ\)\s*$", "", _s(name), flags=re.I).split()
-    return " ".join(words[:3]).lower(), r"^\s*" + _RX.sub(r"\\\1", " ".join(words)) + r"( \(HQ\))?\s*$"
+    # The Lookup row is "Motor Repairer - <name> - <town>" in one cell (WUH1984 2026-12-11: the old ^name$ match never hit such a row), or the name
+    # alone in its own cell: the name must start the text or follow " - ", and end the text or be followed by " - " ("Bengkel Ali" is not "Bengkel Ali Jaya").
+    return " ".join(words[:3]).lower(), r"(^|\s-\s)\s*" + _RX.sub(r"\\\1", " ".join(words)) + r"( \(HQ\))?\s*(\s-\s|$)"
 
 
 def side_of(impact: str, photo_names: list[str]) -> str:
