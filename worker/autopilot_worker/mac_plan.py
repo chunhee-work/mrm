@@ -52,19 +52,53 @@ def _brief(batch: str) -> str:
     return brief.replace("`python3 tools/price_lookup.py", f"`python3 {_price()}")
 
 
-def prompt(batch: str, plate: str, out: str | None = None, *, head_start: bool = False) -> str:
-    """The brief with this host's paths, for one case, in full-plan mode (Phase B runs once, after the user's 「完成」). head_start:
-    right after Phase A, on the names the desk has now (mostly the model's), while the user is still naming (playbook 07 head start)."""
-    brief = _brief(batch)
-    who = ("The user is still naming the photos (playbook 07 Step 2 head start): B/headstart_names_{p}.json holds the names the "
-           "desk had after Phase A (mostly the model's); use it in place of B/report/final_{p}.json, which may change while you work, "
-           if head_start else "The user has pressed 完成: B/report/final_{p}.json holds the user's final names").format(p=plate)
+def _host_lines() -> tuple[str, str]:
     mp = "MANUAL_PRICES=off: price the manual rows yourself" if os.environ.get("MANUAL_PRICES", "on").lower() in ("off", "0", "no") \
         else "MANUAL_PRICES=on: write 0 as every manual row's price (the code prices them)"
     lt = ("LABOUR_TABLE=on: do not write N or R; the labour table decides (playbook 07). Write only labour_extra / labour_drop "
           "([{\"label\", \"box\", \"photos\": [n...], \"why\"}], drop without box), each with photo numbers and why"
           if os.environ.get("LABOUR_TABLE", "off").lower() in ("on", "1", "true", "yes")
           else "LABOUR_TABLE=off: write N and R yourself (playbook 07)")
+    return mp, lt
+
+
+def slim_prompt(batch: str, plate: str, out: str, *, head_start: bool = False, revise_lines: list[str] | None = None) -> str | None:
+    """The Mac's short prompt (tools/step2/slim_brief.py, playbook 07 Autopilot): the rules that matter for this case, the names,
+    the draft and the whole catalogue INSIDE the prompt, so the planner reads no playbook (web WUH1984 2026-12-11: brief.md took
+    4 min 40 s; A/B on 6 b16 cases: slim ~70 s, recall 95% vs 91%). None when it cannot be built (no catalogue, WORKER_SLIM=off):
+    the caller then uses the brief.md prompt, as before."""
+    if os.environ.get("WORKER_SLIM", "on").lower() in ("off", "0", "no"):
+        return None
+    try:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("slim_brief", rules.path("tools", "step2", "slim_brief.py"))
+        sb = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sb)
+        sb.H = MRM_BOT
+        mp, lt = _host_lines()
+        own_prices = mp.startswith("MANUAL_PRICES=off")
+        extra = (f"THIS HOST (wins over the lines above): {mp}. {lt}. Write only {out}; every other file is read-only to you."
+                 + ("" if own_prices else " Do not run the price script: every manual row's price is 0."))
+        names = os.path.join(batch, f"headstart_names_{plate}.json") if head_start else None
+        return sb.build(batch, plate, revise=bool(revise_lines), out=out, names_file=names, revise_lines=revise_lines,
+                        price_cmd=f"python3 {_price()}", extra=extra, lookup=own_prices)
+    except (Exception, SystemExit):  # noqa: BLE001  (slim_brief exits when the catalogue is missing): the brief.md prompt
+        return None
+
+
+def prompt(batch: str, plate: str, out: str | None = None, *, head_start: bool = False) -> str:
+    """The brief with this host's paths, for one case, in full-plan mode (Phase B runs once, after the user's 「完成」). head_start:
+    right after Phase A, on the names the desk has now (mostly the model's), while the user is still naming (playbook 07 head start).
+    The short prompt first (slim_prompt); brief.md when it cannot be built."""
+    slim = slim_prompt(batch, plate, out or plan_path(plate), head_start=head_start)
+    if slim:
+        return slim
+    brief = _brief(batch)
+    who = ("The user is still naming the photos (playbook 07 Step 2 head start): B/headstart_names_{p}.json holds the names the "
+           "desk had after Phase A (mostly the model's); use it in place of B/report/final_{p}.json, which may change while you work, "
+           if head_start else "The user has pressed 完成: B/report/final_{p}.json holds the user's final names").format(p=plate)
+    mp, lt = _host_lines()
     return (
         f"{brief}\n\n---\n{mp}.\n{lt}.\nCase: {plate}. B = {batch}. {who} "
         f"and B/report/extras_{plate}.json the parts added with Space. Plan this case IN FULL (not REVISE: there is no earlier "
@@ -101,4 +135,4 @@ def plan(batch: str, plate: str, _phase_b_out: str = "", *, test: bool = False, 
     return True, (last or "plan written") + agent.cost_note(res)
 
 
-__all__ = ["plan", "prompt"]
+__all__ = ["plan", "prompt", "slim_prompt"]
