@@ -381,17 +381,6 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
               folderLabel={t("new.folder")}
             />
             <p className="hint">{t("new.limit", { mb: String(MAX_FILE_BYTES / 1048576), pdf: String(MAX_PDF_BYTES / 1048576) })}</p>
-            {/* what to put in (owner 2026-11-22): the box with its title and a dotted list, as it was. On a phone one item per
-                line; on a wider screen the items run on after each other (each still with its dot), so the box is 2 or 3 lines
-                tall, not 5. It sits under the drop zone, which comes first. */}
-            {n === 0 && (
-              <div className="mt-1 rounded-[18px] bg-panel2 px-5 py-4" data-testid="new-check">
-                <p className="label">{t("new.checkTitle")}</p>
-                <ul className="mt-2 grid gap-x-6 gap-y-1 text-[14px] text-mute sm:flex sm:flex-wrap">
-                  {[1, 2, 3, 4, 5, 6, 7].map((i) => <li key={i} className="flex min-w-0 gap-2"><span aria-hidden="true">•</span><span className="min-w-0 [overflow-wrap:anywhere]">{t(`new.check${i}`)}</span></li>)}
-                </ul>
-              </div>
-            )}
             {(notes.length > 0 || skipped.length > 0) && (
               <div role={n === 0 && addedNone ? "alert" : "status"} data-testid="new-leftout" className={n === 0 && addedNone ? "rounded-[18px] border border-[#e5a3a3] bg-[#fdecec] px-5 py-4 text-[14px] text-fg" : "rounded-[18px] bg-ambertint px-5 py-4 text-[14px] text-fg"}>
                 <p className={`font-semibold ${n === 0 && addedNone ? "text-[#b91c1c]" : ""}`}>{n === 0 && addedNone ? <span aria-hidden="true">✕ </span> : null}{t(n === 0 && addedNone ? "new.leftOutNone" : "new.leftOutTitle")}</p>
@@ -523,7 +512,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
           <div className="field min-w-0 grid-cols-[minmax(0,1fr)]">{dropBlock}{progress}</div>
           {/* row 3 (owner 2026-12-01: "3 of them 1 line together"): the files, the workshop and the button on one line, as three
               numbered steps with a line between them, so they never read as three of the same thing ("give layering design") */}
-          {(n > 0 || askWs) && (
+          {n > 0 && (
             // no files yet: only the workshop, unnumbered (there is no step 1 or 3 to count with yet)
             <div className={`grid items-stretch gap-6 ${n === 0 ? "grid-cols-[minmax(0,340px)]" : askWs ? "grid-cols-[minmax(0,340px)_auto] justify-between" : "grid-cols-[minmax(0,1fr)_auto]"}`}>
               {n > 0 && <div className={`field min-w-0 content-start ${askWs ? "col-span-2 border-b border-hair pb-5" : ""}`}><StepHead n={1} label={t("new.files")} />{fileList}</div>}
@@ -539,7 +528,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
         // one under the other with a hairline between them; the button is step 3 (not a footer), the workshop note behind the "?"
         <div className="grid grid-cols-[minmax(0,1fr)] px-5 py-6 sm:px-8 sm:py-8">
           <div className="field min-w-0 grid-cols-[minmax(0,1fr)]"><StepHead n={1} label={t("new.files")} />{dropBlock}{summary}{progress}{fileList}</div>
-          {askWs && <div className="field mt-6 min-w-0 border-t border-hair pt-6"><StepHead n={2} label={t("pf.caseWs")} help={t("new.wsHint")} helpLabel={t("new.wsHelp")} testid="new-ws" />{wsPick}</div>}
+          {askWs && n > 0 && <div className="field mt-6 min-w-0 border-t border-hair pt-6"><StepHead n={2} label={t("pf.caseWs")} help={t("new.wsHint")} helpLabel={t("new.wsHelp")} testid="new-ws" />{wsPick}</div>}
           {n > 0 && <div className="field mt-6 min-w-0 border-t border-hair pt-6"><StepHead n={askWs ? 3 : 2} label={t(askWs ? "new.stepConfirm" : "new.stepUpload")} /><div>{submitBtn}</div></div>}
         </div>
         )}

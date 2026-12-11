@@ -503,7 +503,7 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
   // owner 2026-12-01 ("make all the button ... 1 line"): from 1280 px the action button sits in the third track, on the same
   // line as the steps, so that track is wide enough for the longest one ("Confirm the workshop"). Narrower, the case info
   // would be squeezed to a word a line, so the button stays under the steps there.
-  const COLS = "md:grid md:grid-cols-[minmax(170px,1fr)_240px_160px] md:items-center md:gap-x-4 xl:grid-cols-[minmax(150px,1fr)_260px_280px] xl:gap-x-6";
+  const COLS = "md:grid md:grid-cols-[minmax(170px,1fr)_240px_160px] md:items-center md:gap-x-4 xl:grid-cols-[minmax(110px,1fr)_240px_minmax(190px,260px)] xl:gap-x-6";
   return (
     <section aria-labelledby="open-title" className="sheet overflow-clip rounded-[28px] bg-panel" data-testid="home-open">
       <div className={`border-b border-hair bg-band px-5 pb-4 pt-5 md:px-7 ${COLS}`}>
