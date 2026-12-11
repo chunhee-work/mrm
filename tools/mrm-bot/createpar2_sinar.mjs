@@ -41,7 +41,19 @@ async function createOne(ctx,PLATE){
     await pop.evaluate((kw)=>{var t=document.querySelector('input[name=MTRworkshopslcFilter],input[type=text]');t.value=kw;t.dispatchEvent(new Event('input',{bubbles:true}));t.dispatchEvent(new Event('change',{bubbles:true}));},D.workshopKeyword);
     await pop.evaluate(()=>{var b=[...document.querySelectorAll('input[type=button],button')].find(x=>/^\s*Search\s*$/i.test(x.value||x.innerText||''));if(b)b.click();});
     await pop.waitForTimeout(2500);
-    const sel=await pop.evaluate((mt)=>{var t=[...document.querySelectorAll('tr,a,td')].find(e=>new RegExp(mt.replace(/[-]/g,'.'),'i').test((e.innerText||'').replace(/\s+/g,' ')));if(!t)return'no';var c=t.closest('a')||t;c.click();return'clicked';},D.workshopMatch);
+    // 2026-12-11 (WUH1984 "Workshop not found"): the result list can still be empty 2.5 s after Search (slow Lookup). Try the click once more
+    // after a longer wait (owner rule: retry once), and on a miss log the rows the Lookup did show (names only) so a real name mismatch is visible.
+    const pick=()=>pop.evaluate((mt)=>{var t=[...document.querySelectorAll('tr,a,td')].find(e=>new RegExp(mt.replace(/[-]/g,'.'),'i').test((e.innerText||'').replace(/\s+/g,' ')));if(!t)return'no';var c=t.closest('a')||t;c.click();return'clicked';},D.workshopMatch);
+    let sel=await pick();
+    if(sel==='no'){
+      await pop.evaluate(()=>{var b=[...document.querySelectorAll('input[type=button],button')].find(x=>/^\s*Search\s*$/i.test(x.value||x.innerText||''));if(b)b.click();}).catch(()=>{});
+      await pop.waitForTimeout(5000);
+      sel=await pick(); if(sel==='clicked') log.push('ws_retry=1');
+    }
+    if(sel==='no'){
+      const rows=await pop.evaluate(()=>[...document.querySelectorAll('tr')].map(r=>(r.innerText||'').replace(/\s+/g,' ').trim()).filter(t=>t&&t.length<120).slice(0,12)).catch(()=>[]);
+      log.push('ws_rows='+JSON.stringify(rows));
+    }
     log.push('ws='+sel); await page.waitForTimeout(2500); pop=null;
   } else log.push('ws=NOPOPUP');
   log.push('rep='+await page.evaluate(()=>(document.querySelector('[name=ddlbREPCOID]')||{}).value));
