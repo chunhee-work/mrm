@@ -13,7 +13,7 @@ Steps (playbook 00 Phase A), every case in parallel inside each step; a case tha
   11 car-model report table (playbook 09 format) -> <batch_dir>/car_model_report.md
 Timing of every step is printed and written to <batch_dir>/phase_a_timing.json.
 """
-import json, os, re, subprocess, sys, time
+import json, os, re, subprocess, sys, threading, time, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mrm import safe, wait_login, ids, par, H
 from pick_model import pick
@@ -21,6 +21,45 @@ from pick_model import pick
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 TEST = os.environ.get("TEST") == "1"
 WORKER = os.environ.get("MRM_WORKER") == "1"   # 2026-11-29 website worker: the Mac runs as before when this is not set
+# 2026-12-11 (Mac 2026-12-06 two lanes, ported for the worker: web WUH1984 Phase A 215 s one step after the other). Lane 1 = Merimen
+# report pages: 5 report -> 6 rates -> 12 catalogue + Step 2 head start (never before the rates are saved) -> 7 narratives (after the
+# betterment was read). Lane 2 = 9 naming page -> 8 DOC upload -> 10 photo upload -> 11 car-model report. LANES=0 = one step after
+# the other, as before. The worker reads the lines without a lane tag (mac_run's checks anchor on "^PLATE: ..."); every line goes out
+# whole (_LaneOut), so the two lanes never cut into each other's lines.
+LANES = os.environ.get("LANES", "1") != "0"
+LANE_TAGS = not WORKER   # `L1| ` / `L2| ` in front of a lane's lines on the Mac only
+_TL = threading.local()   # .lane = "L1"/"L2" inside a lane thread, .step = the step it is in (for the error line)
+
+
+class _LaneOut:
+    """Two lanes print at once: every line goes out WHOLE (never half of one lane inside the other's), at once (a LOGGEDOUT line must
+    not sit in a buffer). On the Mac a lane's line has `L1| ` / `L2| ` in front; blank lines of a lane are dropped."""
+    def __init__(self, raw):
+        self.raw, self.lock, self.buf = raw, threading.Lock(), {}
+
+    def write(self, s):
+        tag = getattr(_TL, "lane", None); k = tag or threading.get_ident()
+        with self.lock:
+            *lines, rest = (self.buf.pop(k, "") + s).split("\n")
+            if rest: self.buf[k] = rest
+            for l in lines:
+                if tag and not l.strip(): continue
+                self.raw.write(f"{tag}| {l}\n" if tag and LANE_TAGS else l + "\n")
+            if lines: self.raw.flush()
+        return len(s)
+
+    def flush(self):
+        with self.lock: self.raw.flush()
+
+    def close_lanes(self):
+        """the lanes are done: what is left without a line end goes out, the real stdout comes back"""
+        with self.lock:
+            for k, rest in self.buf.items(): self.raw.write(rest + "\n")
+            self.buf.clear(); self.raw.flush()
+        return self.raw
+
+    def __getattr__(self, k):
+        return getattr(self.raw, k)
 
 
 def wl_rows(wl):
@@ -210,10 +249,64 @@ CREATE_NOTE = {}   # plate -> why this run's submit shows no case (s3 fills it, 
 def step(name):
     def deco(fn):
         def w(*a, **k):
+            _TL.step = name
             t0 = time.time(); print(f"\n== {name}", flush=True)
-            r = fn(*a, **k); T[name] = round(time.time() - t0, 1); print(f"   ({T[name]} s)", flush=True); return r
+            # inside a lane the time line names its step (the other lane's lines may stand in between)
+            r = fn(*a, **k); T[name] = round(time.time() - t0, 1); print(f"   ({T[name]} s)" + (f"   <- {name}" if getattr(_TL, "lane", None) else ""), flush=True); return r
         return w
     return deco
+
+
+def run_lanes(s5, s6, s9, s12, headstart, s7, s8, s10, s11):
+    """Phase A's two lanes (see LANES). Order rules kept: 12 (catalogue page) only after 6 (rates saved) and 9 (final names); 7
+    (narratives) after 6 (betterment read). A lane that fails or exits (wait_login's exit 75 under the worker) lets the other lane
+    finish, then the run ends with that code (75 first), as an error always did."""
+    ERR, named, named_ok = [], threading.Event(), []   # named: step 9 is over (report/final_<P>.json written, or it failed)
+
+    def lane(tag, fn):
+        _TL.lane = tag; _TL.step = "-"; t0 = time.time()
+        try:
+            fn()
+        except BaseException as e:   # also SystemExit: wait_login()'s exit 75 (worker logout) would end only this thread, unseen
+            ERR.append((tag, getattr(_TL, "step", "-"), e, traceback.format_exc()))
+        finally:
+            T[f"lane {tag[1:]}"] = round(time.time() - t0, 1)
+            named.set()   # never leave lane 1 waiting on a lane 2 that ended
+
+    def lane1():
+        s5(); s6()
+        named.wait()
+        if not named_ok:   # step 9 failed: no final names for the catalogue plan (the run ends non-zero below anyway)
+            print("   12 Step 2 head start skipped: step 9 (naming page) did not finish", flush=True)
+        else:
+            s12(); headstart()
+        s7()   # order kept: narratives only after the betterment was read (playbook 05)
+
+    def lane2():
+        try:
+            s9(); named_ok.append(1)
+        finally:
+            named.set()
+        s8(); s10(); s11()
+
+    out0 = sys.stdout; sys.stdout = _LaneOut(out0)
+    th = [threading.Thread(target=lane, args=(t, f), name=t, daemon=True) for t, f in (("L1", lane1), ("L2", lane2))]
+    try:
+        for t in th: t.start()
+        for t in th: t.join()
+    finally:
+        sys.stdout = sys.stdout.close_lanes() if isinstance(sys.stdout, _LaneOut) else out0
+    if ERR:
+        # a lane failed: the other one has finished; now the error is said and the run ends non-zero, as an error always did
+        codes = []
+        for tag, st, e, tb in ERR:
+            if isinstance(e, SystemExit):
+                codes.append(e.code); print(f"\nLANE {tag} STOPPED in step '{st}' (exit {e.code})", flush=True)
+            else:
+                print(f"\nLANE {tag} FAILED in step '{st}': {type(e).__name__}: {str(e)[:200]}", flush=True)
+                sys.stderr.write(tb); sys.stderr.flush()
+        real = any(not isinstance(e, SystemExit) for _, _, e, _ in ERR)
+        sys.exit(75 if 75 in codes else 1 if real or not codes else (codes[0] if codes[0] not in (0, None) else 1))
 
 
 def main():
@@ -516,7 +609,6 @@ def main():
         print("\n".join("   " + l for l in out.splitlines() if re.match(r"^\S+: ", l)))
         f = os.path.join(b, "_ids_ok.txt"); open(f, "w").write("".join(f"{p} {I[p][0]} {I[p][1]}\n" for p in ok))
         print("\n".join("   " + l for l in safe("pinkchk.mjs", f).splitlines()))
-    s5()
 
     @step("6 rates + betterment")
     def s6():
@@ -550,7 +642,6 @@ def main():
             elif ": ERR " in l:
                 print("   " + l.strip())
         json.dump(rep, open(rf, "w"), indent=1)
-    s6()
 
     # 2026-12-11 (web WUH1984 speed): naming page + catalogue right after the rates (step 6), so the Step 2 head start runs beside
     # steps 7-11. Never before step 6: the catalogue page (dsp_selection) is opened only after the rates are saved (Mac lanes, 2026-12-06)
@@ -568,7 +659,6 @@ def main():
             subprocess.run([sys.executable, nd, "final", os.path.join(b, "report"), db0, *ok], capture_output=True)
             subprocess.run([sys.executable, nd, "plan", os.path.join(b, "report"), b, *ok], capture_output=True)
         print("   -> Claude publishes report/naming.html to the 照片命名台 URL (Artifact tool)")
-    s9()
 
     @step("12 Step 2 head start (read-only)")
     def s12():
@@ -592,8 +682,9 @@ def main():
         for l in par(cat, ok):
             print("   " + l)
         print("   -> Claude starts the planning agents now (tools/step2/brief.md, model names); after the user's done: REVISE mode")
-    s12()
-    if WORKER and not TEST and os.environ.get("HEADSTART_EARLY", "on") != "off":
+    def headstart_early():
+        if not (WORKER and not TEST and os.environ.get("HEADSTART_EARLY", "on") != "off"):
+            return
         # web WUH1984 (2026-12-11): the Step 2 head start (an agent run of ~5 min) starts HERE, while steps 7-11 fill Merimen,
         # instead of after Phase A (2-3 min later). The worker's end-of-Phase-A start() keeps this one (same names, rules, catalogue).
         for p in ok:
@@ -608,7 +699,6 @@ def main():
             print("   TEST: narratives not saved"); return
         out = safe("narrpar.mjs", ",".join(ok), "session_base.txt", rf, timeout=1800)
         print("\n".join("   " + l for l in out.splitlines() if "VERIFY" in l or "STOP" in l or ": ERR " in l))
-    s7()
 
     @step("8 DOC upload")
     def s8():
@@ -661,7 +751,6 @@ def main():
             v = safe("listdocs_pdf.mjs", *I[p]).strip().splitlines()
             n = int(v[-1]) if v and v[-1].strip().isdigit() else -1
             print(f"   {p}: PDF rows in Merimen = {n}" + ("" if n >= len(U[p]["files"]) else "   <-- MISSING, re-upload!"))
-    s8()
 
 
     @step("10 photo upload")
@@ -686,11 +775,19 @@ def main():
                 print(f"   {p}: {have.strip()[:70]} — skipped (already has photos)")
             else:
                 todo.append(p)
+        def photos_upload(pl, env=None):
+            cmd = [sys.executable, os.path.join(os.path.dirname(__file__), "photos.py"), "upload", b, *pl]
+            if not getattr(_TL, "lane", None):
+                subprocess.run(cmd, env=env); return
+            # two lanes: photos.py's lines come through this lane's print (whole lines), as they are written
+            pr = subprocess.Popen(cmd, env={**(env or os.environ), "PYTHONUNBUFFERED": "1"}, stdout=subprocess.PIPE, text=True, errors="replace")
+            for l in pr.stdout:
+                print(l.rstrip("\n"), flush=True)
+            pr.wait()
         if todo and not TEST:
-            subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "photos.py"), "upload", b, *todo])
+            photos_upload(todo)
         if resume:
-            subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "photos.py"), "upload", b, *resume], env={**os.environ, "FORCE": "1"})
-    s10()
+            photos_upload(resume, env={**os.environ, "FORCE": "1"})
 
     @step("11 car-model report")
     def s11():
@@ -708,10 +805,14 @@ def main():
         keep = [l for l in old if l.split("|")[1].strip() not in new]
         rows = rows[:2] + keep + list(new.values())
         open(f, "w").write("\n".join(rows) + "\n"); print("\n".join(rows))
-    s11()
 
+    if not LANES:
+        # LANES=0: one step after the other, the order before the lanes
+        s5(); s6(); s9(); s12(); headstart_early(); s7(); s8(); s10(); s11()
+    else:
+        run_lanes(s5, s6, s9, s12, headstart_early, s7, s8, s10, s11)
 
-    T["TOTAL"] = round(time.time() - t_all, 1)
+    T["TOTAL"] = round(time.time() - t_all, 1)   # wall time (with two lanes: less than the sum of the steps)
     json.dump(T, open(os.path.join(b, "phase_a_timing.json"), "w"), indent=1)
     print("\nTIMING (s):", json.dumps(T))
 
