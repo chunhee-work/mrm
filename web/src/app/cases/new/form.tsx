@@ -295,7 +295,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
         if (bytes > MAX_TOTAL_BYTES) { left.push(`${g.name}: ${t("new.tooMuch", { gb: String(MAX_TOTAL_BYTES / 1024 ** 3), size: sizeOf(bytes) })}`); continue; }
         const pre = await fetch("/api/cases/credit");
         if (pre.status === 403) { if (embed) { setBusy(false); setStep(-1); router.refresh(); embed.onClose(); return; } leaving.current = true; window.location.assign("/dashboard"); return; }
-        if (pre.status === 402) { setNoCredit(true); stop = true; left.push(`${g.name}: ${t("new.noCredits")}`); continue; }
+        if (pre.status === 402) { setNoCredit(true); stop = true; continue; }
         try {
           const batchId = crypto.randomUUID();
           const used = new Set<string>(); // two sub-folders of one case may hold the same file name: the upload path must differ
@@ -315,7 +315,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
           if (!alive.current) return;
           reached.current = true;
           const r = await fetch("/api/cases", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ files: done, ...wsBody() }) });
-          if (r.status === 402) { setNoCredit(true); stop = true; left.push(`${g.name}: ${t("new.noCredits")}`); continue; }
+          if (r.status === 402) { setNoCredit(true); stop = true; continue; }
           if (r.status === 400 && ((await r.clone().json().catch(() => null)) as { error?: string } | null)?.error === "workshop_unknown") { wsGone(); if (made.length) router.refresh(); return; }
           if (!r.ok) { left.push(`${g.name}: ${t("new.fail")}`); continue; }
           made.push(...fs); madeN++;
@@ -327,7 +327,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
       if (alive.current) { setBusy(false); setStep(-1); }
     }
     if (!alive.current) return;
-    if (!left.length) { // every folder became a case
+    if (madeN === groups.length) { // every folder became a case
       leaving.current = true;
       if (embed) { embed.onMade(null); return; }
       window.location.href = "/dashboard";
