@@ -512,7 +512,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
           <div className="field min-w-0 grid-cols-[minmax(0,1fr)]">{dropBlock}{progress}</div>
           {/* row 3 (owner 2026-12-01: "3 of them 1 line together"): the files, the workshop and the button on one line, as three
               numbered steps with a line between them, so they never read as three of the same thing ("give layering design") */}
-          {(n > 0 || askWs) && (
+          {n > 0 && (
             // no files yet: only the workshop, unnumbered (there is no step 1 or 3 to count with yet)
             <div className={`grid items-stretch gap-6 ${n === 0 ? "grid-cols-[minmax(0,340px)]" : askWs ? "grid-cols-[minmax(0,340px)_auto] justify-between" : "grid-cols-[minmax(0,1fr)_auto]"}`}>
               {n > 0 && <div className={`field min-w-0 content-start ${askWs ? "col-span-2 border-b border-hair pb-5" : ""}`}><StepHead n={1} label={t("new.files")} />{fileList}</div>}
@@ -528,7 +528,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
         // one under the other with a hairline between them; the button is step 3 (not a footer), the workshop note behind the "?"
         <div className="grid grid-cols-[minmax(0,1fr)] px-5 py-6 sm:px-8 sm:py-8">
           <div className="field min-w-0 grid-cols-[minmax(0,1fr)]"><StepHead n={1} label={t("new.files")} />{dropBlock}{summary}{progress}{fileList}</div>
-          {askWs && <div className="field mt-6 min-w-0 border-t border-hair pt-6"><StepHead n={2} label={t("pf.caseWs")} help={t("new.wsHint")} helpLabel={t("new.wsHelp")} testid="new-ws" />{wsPick}</div>}
+          {askWs && n > 0 && <div className="field mt-6 min-w-0 border-t border-hair pt-6"><StepHead n={2} label={t("pf.caseWs")} help={t("new.wsHint")} helpLabel={t("new.wsHelp")} testid="new-ws" />{wsPick}</div>}
           {n > 0 && <div className="field mt-6 min-w-0 border-t border-hair pt-6"><StepHead n={askWs ? 3 : 2} label={t(askWs ? "new.stepConfirm" : "new.stepUpload")} /><div>{submitBtn}</div></div>}
         </div>
         )}
