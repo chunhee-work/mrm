@@ -330,7 +330,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
         if (r && r.status === 402) { setNoCredit(true); stop = true; continue; }
         if (r && r.status === 400 && ((await r.clone().json().catch(() => null)) as { error?: string } | null)?.error === "workshop_unknown") {
           if (made.length) { setFiles((cur) => cur.filter((f) => !made.includes(f))); router.refresh(); } // the cases made stay made and leave the box before a new pick
-          setNotes([...left, ...maybe.map((n) => t("new.groupMaybe", { name: n }))].slice(0, 8));
+          setNotes([...maybe.map((n) => t("new.groupMaybe", { name: n })), ...left].slice(0, 8));
           wsGone(); return;
         }
         if (r && r.ok) { made.push(...fs); madeN++; continue; }
@@ -342,7 +342,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
       if (alive.current) { setBusy(false); setStep(-1); }
     }
     if (!alive.current) return;
-    if (maybe.length) left.push(...maybe.map((n) => t("new.groupMaybe", { name: n })));
+    if (maybe.length) left.unshift(...maybe.map((n) => t("new.groupMaybe", { name: n }))); // first: this warning must never be cut off
     if (madeN === groups.length) { // every folder became a case
       leaving.current = true;
       if (embed) { embed.onMade(null); return; }
@@ -354,7 +354,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
       router.refresh();
     }
     setNotes(left.slice(0, 8));
-    setMsg(!madeN && groups.length - maybe.length === 0 ? t("new.groupAllMaybe") : t(made.length ? "new.groupSome" : "new.groupNone", { made: String(madeN), left: String(groups.length - madeN - maybe.length) }));
+    setMsg(!madeN && groups.length - maybe.length === 0 ? t("new.groupAllMaybe") : t(madeN ? "new.groupSome" : "new.groupNone", { made: String(madeN), left: String(groups.length - madeN - maybe.length) }));
     setUps({});
   }
 
