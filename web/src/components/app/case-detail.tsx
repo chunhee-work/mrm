@@ -109,10 +109,9 @@ export default function NeedCard({ row, orgId, sent, onSent, onPhotos, onBusy }:
       </>
     ) : docs.length ? (
       <>
-        {/* one line says how many, the names follow in two columns. The numbers run down the left column first, then the
-            right one (owner 2026-11-22: 1, 2 on the left and 3, 4 on the right), not across */}
+        {/* one line says how many, the names follow in ONE column, top to bottom (owner 2026-12-11; was two columns) */}
         <p className={say} data-testid="missing-count">{t("dash.d.missingN", { n: String(docs.length) })}</p>
-        <ol className="mt-2.5 grid gap-x-8 gap-y-1.5 sm:grid-flow-col sm:grid-cols-2 sm:[grid-template-rows:repeat(var(--rows),auto)]" style={{ "--rows": Math.ceil(names.length / 2) } as React.CSSProperties} data-testid="missing-list">
+        <ol className="mt-2.5 grid gap-y-1.5" data-testid="missing-list">
           {names.map((d, i) => (
             <li key={`${i}${d}`} className="flex items-baseline gap-2 text-[15px] leading-snug text-fg [overflow-wrap:anywhere]">
               <span className="num w-5 shrink-0 font-semibold">{i + 1}.</span>
@@ -157,20 +156,6 @@ export default function NeedCard({ row, orgId, sent, onSent, onPhotos, onBusy }:
             />
           )}
         </button>
-        {/* R3-B01 / B06: always one line about the photo names: how many to check, "press 完成", or confirmed */}
-        {(row.deskTotal ?? 0) > 0 && (
-          (() => {
-            const inner = (
-              <>
-                {row.photosDone && !row.deskConfirm ? <Tick className="h-4 w-4 text-go" /> : <Photo />}
-                <span>{row.deskConfirm ? t("dash.d.photosN", { n: String(row.deskConfirm) }) : row.photosDone ? t("dash.d.photosDone") : t("dash.d.photosPress")}</span>
-              </>
-            );
-            return onPhotos
-              ? <button type="button" onClick={onPhotos} className="btn-quiet !w-full sm:!w-auto" data-testid="photos-link">{inner}</button>
-              : <Link href={`/cases/${row.id}/photos`} className="btn-quiet !w-full sm:!w-auto" data-testid="photos-link">{inner}</Link>;
-          })()
-        )}
       </div>
     );
   } else if (row.status === "failed") {
@@ -187,7 +172,7 @@ export default function NeedCard({ row, orgId, sent, onSent, onPhotos, onBusy }:
     const label = (
       <>
         {row.photosDone && !row.deskConfirm ? <Tick className="h-4 w-4" /> : <Photo />}
-        <span id={actId}>{row.deskConfirm ? t("dash.d.photosN", { n: String(row.deskConfirm) }) : row.photosDone ? t("dash.d.photosDone") : (row.deskTotal ?? 0) > 0 ? t("dash.d.photosPress") : t("dash.d.photos")}</span>
+        <span id={actId}>{row.deskConfirm ? t("dash.d.photosN", { n: String(row.deskConfirm), total: String(row.deskTotal ?? 0) }) : row.photosDone ? t("dash.d.photosDone", { total: String(row.deskTotal ?? 0) }) : (row.deskTotal ?? 0) > 0 ? t("dash.d.photosPress", { total: String(row.deskTotal ?? 0) }) : t("dash.d.photos")}</span>
       </>
     );
     // on the first page the desk opens in the line itself (onPhotos); elsewhere the button goes to the desk page

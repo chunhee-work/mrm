@@ -143,7 +143,7 @@ export default function CaseView({ c }: { c: CaseDetail }) {
     : c.status === "phase_b" ? "case.next.checking" : c.status === "checking" ? "case.next.done" : null;
   const deskBtn = c.desk && c.desk.total > 0 ? (
     <Link href={`/cases/${c.id}/photos`} className="btn-primary shrink-0" data-testid="desk-link">
-      {c.desk.confirm > 0 ? t("case.namePhotosN", { n: String(c.desk.confirm) }) : c.desk.doneAt ? t("case.namePhotosDone") : t("case.namePhotosPress")}
+      {c.desk.confirm > 0 ? t("case.namePhotosN", { n: String(c.desk.confirm), total: String(c.desk.total) }) : c.desk.doneAt ? t("case.namePhotosDone") : t("case.namePhotosPress", { total: String(c.desk!.total) })}
     </Link>
   ) : null;
 
@@ -225,7 +225,7 @@ export default function CaseView({ c }: { c: CaseDetail }) {
         </p>
         {deskShown && !photoTurn && ( /* the banner above has the button on the user's turn */
           <Link href={`/cases/${c.id}/photos`} className="btn-primary" data-testid="desk-link">
-            {c.desk!.confirm > 0 ? t("case.namePhotosN", { n: String(c.desk!.confirm) }) : c.desk!.doneAt ? t("case.namePhotosDone") : t("case.namePhotosPress")}
+            {c.desk!.confirm > 0 ? t("case.namePhotosN", { n: String(c.desk!.confirm), total: String(c.desk!.total) }) : c.desk!.doneAt ? t("case.namePhotosDone") : t("case.namePhotosPress", { total: String(c.desk!.total) })}
           </Link>
         )}
       </div>
