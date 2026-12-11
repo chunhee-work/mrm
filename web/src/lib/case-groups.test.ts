@@ -15,6 +15,12 @@ test("several folders dropped together: one group each", () => {
 test("one parent folder holding case folders is looked through", () => {
   assert.deepEqual(run([["a.pdf", ["All", "CFE4197"]], ["b.pdf", ["All", "JMS1491"]], ["c.jpg", ["All", "JMS1491", "photos"]]]), [["CFE4197", 1], ["JMS1491", 2]]);
 });
+test("one case folder holding only Documents/ and Photos/ stays one case", () => {
+  assert.deepEqual(run([["a.pdf", ["Claim123", "Documents"]], ["b.jpg", ["Claim123", "Photos"]]]), [["Claim123", 2]]);
+});
+test("a folder whose case folders each hold a PDF is looked through even with sub-folders", () => {
+  assert.deepEqual(run([["a.pdf", ["All", "A"]], ["b.pdf", ["All", "B", "docs"]], ["c.jpg", ["All", "B", "photos"]]]), [["A", 1], ["B", 2]]);
+});
 test("a single case folder with sub-folders stays one group", () => {
   assert.deepEqual(run([["a.pdf", ["WUH1984"]], ["b.jpg", ["WUH1984", "photos"]]]), [["WUH1984", 2]]);
 });

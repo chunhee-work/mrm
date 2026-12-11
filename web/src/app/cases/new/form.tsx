@@ -162,7 +162,9 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
       setBusy(false);
       // a zip whose list could not be read may still hold several cars, so it waits too
       const unsure = ok.some((x) => carsOf(x) > 1 || (kindOf(x) === "bundle_zip" && zipCars.current.get(keyOf(x)) === null));
-      if (ok.length && !leftOut && !unsure && !askWs) void send(ok); // two or more workshops: waits for the pick and its Confirm
+      // several folders will make several cases and charge each: the user sees the list of cases and presses Upload
+      const gs = groupsOf(ok, (x) => pathOfFile.get(x) ?? []); const several = gs.length >= 2 && gs.every((g) => g.name);
+      if (ok.length && !leftOut && !unsure && !several && !askWs) void send(ok); // two or more workshops: waits for the pick and its Confirm
     }, () => { setBusy(false); setMsg(t("new.dropLost")); }); // the files could not be looked at: the box is free again, never left busy
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -279,6 +281,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
     setBusy(true); setMsg(""); setFailed(null); setSkipped([]); setNotes([]); setNoCredit(false); setUps({});
     const made: File[] = []; // files of folders that became cases
     let madeN = 0; // how many cases
+    const maybe: string[] = []; // folders whose case may exist (the answer was lost): taken out of the box, checked in the list
     const left: string[] = []; // folders left in the box, each with its reason
     let finished = 0;
     let stop = false; // no credit / details missing / lost workshop: the rest would fail the same way
@@ -290,16 +293,17 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
         const hasDoc = fs.some((f) => kindOf(f) === "pdf" || (kindOf(f) === "bundle_zip" && zipPdf.current.get(keyOf(f)) !== false));
         const bytes = fs.reduce((a, f) => a + f.size, 0);
         if (!hasDoc) { left.push(t("new.groupNoDocs", { name: g.name })); continue; }
-        if (fs.some((f) => carsOf(f) > 1)) { left.push(t("new.zipMultiAlone", { name: g.name })); continue; }
+        // a zip that may hold several cars (or whose list cannot be read) must go up alone, through the single-file path
+        { const z = fs.find((f) => kindOf(f) === "bundle_zip" && (carsOf(f) > 1 || zipCars.current.get(keyOf(f)) === null || zipLayout.current.get(keyOf(f)))); if (z) { left.push(`${g.name}: ${t("new.zipMultiAlone", { name: z.name })}`); continue; } }
         if (fs.length > MAX_FILES) { left.push(`${g.name}: ${t("new.tooMany", { max: String(MAX_FILES), n: String(fs.length) })}`); continue; }
         if (bytes > MAX_TOTAL_BYTES) { left.push(`${g.name}: ${t("new.tooMuch", { gb: String(MAX_TOTAL_BYTES / 1024 ** 3), size: sizeOf(bytes) })}`); continue; }
         const pre = await fetch("/api/cases/credit");
         if (pre.status === 403) { if (embed) { setBusy(false); setStep(-1); router.refresh(); embed.onClose(); return; } leaving.current = true; window.location.assign("/dashboard"); return; }
         if (pre.status === 402) { setNoCredit(true); stop = true; continue; }
+        const batchId = crypto.randomUUID();
+        const used = new Set<string>(); // two sub-folders of one case may hold the same file name: the upload path must differ
+        const done: { kind: Kind; url: string; name: string; size: number }[] = new Array(fs.length);
         try {
-          const batchId = crypto.randomUUID();
-          const used = new Set<string>(); // two sub-folders of one case may hold the same file name: the upload path must differ
-          const done: { kind: Kind; url: string; name: string; size: number }[] = new Array(fs.length);
           await runPool(fs.length, 3, async (i) => {
             const f = fs[i];
             if (!alive.current) throw new Error("left");
@@ -312,21 +316,29 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
             done[i] = { kind: kindOf(f), url: b.url, name, size: f.size };
             setUps((u) => ({ ...u, [idx]: 100 })); finished++; setStep(finished);
           });
-          if (!alive.current) return;
-          reached.current = true;
-          const r = await fetch("/api/cases", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ files: done, ...wsBody() }) });
-          if (r.status === 402) { setNoCredit(true); stop = true; continue; }
-          if (r.status === 400 && ((await r.clone().json().catch(() => null)) as { error?: string } | null)?.error === "workshop_unknown") { wsGone(); if (made.length) router.refresh(); return; }
-          if (!r.ok) { left.push(`${g.name}: ${t("new.fail")}`); continue; }
-          made.push(...fs); madeN++;
-        } catch (e) {
+        } catch (e) { // nothing was made yet: the folder stays for another try
           left.push(`${g.name}: ${e instanceof UploadStalled ? t("new.stalled") : t("new.failUpload")}`);
+          continue;
         }
+        if (!alive.current) return;
+        reached.current = true;
+        let r: Response | null = null;
+        try { r = await fetch("/api/cases", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ files: done, ...wsBody() }) }); } catch { r = null; }
+        if (r && r.status === 402) { setNoCredit(true); stop = true; continue; }
+        if (r && r.status === 400 && ((await r.clone().json().catch(() => null)) as { error?: string } | null)?.error === "workshop_unknown") {
+          if (made.length) { setFiles((cur) => cur.filter((f) => !made.includes(f))); router.refresh(); } // the cases made stay made and leave the box before a new pick
+          wsGone(); return;
+        }
+        if (r && r.ok) { made.push(...fs); madeN++; continue; }
+        if (r && r.status < 500) { left.push(`${g.name}: ${t("new.fail")}`); continue; } // refused: no case was made, the folder stays
+        // the answer was lost or the server failed: the case may exist. Never offer a blind retry (a second, charged case)
+        made.push(...fs); maybe.push(g.name);
       }
     } finally {
       if (alive.current) { setBusy(false); setStep(-1); }
     }
     if (!alive.current) return;
+    if (maybe.length) left.push(...maybe.map((n) => t("new.groupMaybe", { name: n })));
     if (madeN === groups.length) { // every folder became a case
       leaving.current = true;
       if (embed) { embed.onMade(null); return; }
@@ -338,7 +350,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
       router.refresh();
     }
     setNotes(left.slice(0, 8));
-    setMsg(t(made.length ? "new.groupSome" : "new.groupNone", { made: String(madeN), left: String(groups.length - madeN) }));
+    setMsg(t(made.length ? "new.groupSome" : "new.groupNone", { made: String(madeN), left: String(groups.length - madeN - maybe.length) }));
     setUps({});
   }
 
@@ -500,10 +512,13 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
             )}
 
   </>;
+  const mixedNote = groups.length >= 2 && groups.some((g) => !g.name) && <p role="status" data-testid="new-mixed" className="rounded-[18px] bg-ambertint px-5 py-3 text-[14px] text-fg">{t("new.groupMixed")}</p>;
   const progress = <>
             {n === 1 && (zipCars.current.get(keyOf(files[0]))?.length ?? 0) > 1 && (
               <p role="status" className="text-[14px] text-fg">{t("new.zipSplit", { name: files[0].name, n: String(zipCars.current.get(keyOf(files[0]))!.length), list: zipCars.current.get(keyOf(files[0]))!.slice(0, 4).join(", ") + (zipCars.current.get(keyOf(files[0]))!.length > 4 ? "…" : "") })}</p>
             )}
+
+            {mixedNote}
 
             {n > 0 && busy && (
               <div aria-live="polite">
