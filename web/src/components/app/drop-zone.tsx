@@ -126,7 +126,7 @@ export default function DropZone({
       data-over={over}
       className={`relative rounded-[28px] border border-ice transition-colors duration-150 ${over ? "border-solid bg-icetint ring-1 ring-inset ring-ice" : "border-dashed bg-panel"} ${
         disabled ? "opacity-55" : "cursor-pointer hover:bg-icetint/60"
-      } ${compact ? "flex h-[60px] items-center justify-center" : "flex min-h-[236px] flex-col items-center justify-center px-5 py-8 text-center"}`}
+      } ${compact ? "flex min-h-[76px] flex-wrap items-center justify-center gap-3 px-5 py-3" : "flex min-h-[236px] flex-col items-center justify-center px-5 py-8 text-center"}`}
     >
       <input
         ref={input}
@@ -152,7 +152,7 @@ export default function DropZone({
           <Plus />
           {addMore}
         </button>
-        {folderLabel && <button type="button" onClick={() => !disabled && folder.current?.click()} disabled={disabled} className="btn-line relative ml-3 !h-10 bg-panel !px-4 disabled:cursor-not-allowed [@media(pointer:coarse)]:hidden">{folderLabel}</button>}
+        {folderLabel && <button type="button" onClick={() => !disabled && folder.current?.click()} disabled={disabled} className="btn-line relative !h-10 bg-panel !px-4 disabled:cursor-not-allowed [@media(pointer:coarse)]:hidden">{folderLabel}</button>}
         </>
       ) : (
         <>
