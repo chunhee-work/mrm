@@ -203,9 +203,11 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
   }, [busy, t]);
 
   // returns the files that passed (so a drop can send exactly those) and whether a "left out" note is now shown
-  async function addFiles(list: File[]): Promise<{ ok: File[]; leftOut: boolean }> {
+  async function addFiles(list: File[], lost = 0): Promise<{ ok: File[]; leftOut: boolean }> {
     const typed = list.filter(accepted);
     const why: string[] = [];
+    if (!list.length && !lost) why.push(t("new.folderEmpty")); // a folder with nothing in it to add
+    if (lost) why.push(t("new.folderLost", { n: String(lost) })); // files that could not be read out of a dropped folder
     // R2-B10: what is inside counts, not the name: a text file called .jpg is left out, and a zip is looked into
     const fake = new Set<File>();
     await Promise.all(typed.map(async (f) => {
@@ -218,11 +220,26 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
         else zipCars.current.set(keyOf(f), null);
       }
     }));
-    const ok = typed.filter((f) => {
+    const okRaw = typed.filter((f) => {
       if (fake.has(f)) { why.push(t("new.notPhoto", { name: f.name })); return false; }
       if (f.size === 0) { why.push(t("new.empty", { name: f.name })); return false; }
       if (f.size > MAX_FILE_BYTES || (kindOf(f) === "pdf" && f.size > MAX_PDF_BYTES)) { why.push(t("new.tooBig", { name: f.name, mb: String(MAX_FILE_BYTES / 1048576), pdf: String(MAX_PDF_BYTES / 1048576) })); return false; }
       return true;
+    });
+    // two different files of one name (IMG_0001.jpg in two sub-folders) would overwrite each other on upload: later ones get "(2)"
+    const taken = new Set(files.map((f) => f.name));
+    const seen = new Set(files.map(keyOf));
+    const ok = okRaw.map((f0) => {
+      let f = f0;
+      if (kindOf(f) !== "bundle_zip" && !seen.has(keyOf(f)) && taken.has(f.name)) {
+        const dot = f.name.lastIndexOf(".");
+        const base = dot > 0 ? f.name.slice(0, dot) : f.name, ext = dot > 0 ? f.name.slice(dot) : "";
+        let i = 2;
+        while (taken.has(`${base} (${i})${ext}`)) i++;
+        f = new File([f], `${base} (${i})${ext}`, { type: f.type, lastModified: f.lastModified });
+      }
+      taken.add(f.name); seen.add(keyOf(f));
+      return f;
     });
     setNotes(why.slice(0, 5));
     const skip = list.filter((f) => !accepted(f)).map((f) => f.name);
@@ -240,6 +257,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
     return { ok: ok.filter((f, i) => ok.findIndex((g) => keyOf(g) === keyOf(f)) === i), leftOut };
   }
   function remove(f: File) {
+    if (files.length <= 1) { setNotes([]); setSkipped([]); setAddedNone(false); } // an empty list carries no old failure
     setFiles((cur) => cur.filter((x) => keyOf(x) !== keyOf(f)));
     if (failed === keyOf(f)) { setFailed(null); setMsg(""); }
   }
@@ -373,7 +391,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
               compact={n > 0}
               disabled={busy}
               dragOff={embed?.dragOff}
-              onFiles={(l) => void addFiles(l)}
+              onFiles={(l, lost) => void addFiles(l, lost)}
               title={t("new.drop")}
               hint={t("new.dropHint")}
               browse={t("new.browse")}

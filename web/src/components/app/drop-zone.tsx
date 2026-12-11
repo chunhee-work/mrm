@@ -13,27 +13,33 @@ export function accepted(f: File) {
  * Mac junk (.DS_Store, ._x) is dropped silently. The entries must be taken during the drop event itself, before any await.
  */
 type Entry = { isFile: boolean; isDirectory: boolean; name: string; file?: (ok: (f: File) => void, err: () => void) => void; createReader?: () => { readEntries: (ok: (e: Entry[]) => void, err: () => void) => void } };
-const junk = (n: string) => n === ".DS_Store" || n.startsWith("._") || n === "__MACOSX" || n === "Thumbs.db";
-async function walk(en: Entry, out: File[], depth = 0): Promise<void> {
-  if (junk(en.name) || depth > 8) return;
-  if (en.isFile && en.file) { const f = await new Promise<File | null>((r) => en.file!(r, () => r(null))); if (f) out.push(f); return; }
+const JUNK = /^(\.ds_store|\._.*|__macosx|thumbs\.db|desktop\.ini)$/i;
+const junk = (n: string) => JUNK.test(n);
+/** `lost` counts what could not be read (a failed read, a folder nested deeper than 8 levels): the form tells the user, never silent. */
+async function walk(en: Entry, out: File[], lost: { n: number }, depth = 0): Promise<void> {
+  if (junk(en.name)) return;
+  if (depth > 8) { lost.n++; return; }
+  if (en.isFile && en.file) { const f = await new Promise<File | null>((r) => en.file!(r, () => r(null))); if (f) out.push(f); else lost.n++; return; }
   if (en.isDirectory && en.createReader) {
     const rd = en.createReader();
     for (;;) { // readEntries returns at most ~100 at a time
-      const batch = await new Promise<Entry[]>((r) => rd.readEntries(r, () => r([])));
+      let failed = false;
+      const batch = await new Promise<Entry[]>((r) => rd.readEntries(r, () => { failed = true; r([]); }));
+      if (failed) lost.n++;
       if (!batch.length) break;
-      for (const c of batch) await walk(c, out, depth + 1);
+      for (const c of batch) await walk(c, out, lost, depth + 1);
     }
   }
 }
-export async function filesOfDrop(dt: DataTransfer | null): Promise<File[]> {
-  if (!dt) return [];
+export async function filesOfDrop(dt: DataTransfer | null): Promise<{ files: File[]; lost: number }> {
+  if (!dt) return { files: [], lost: 0 };
   const entries = Array.from(dt.items ?? []).map((i) => (i.kind === "file" ? ((i as unknown as { webkitGetAsEntry?: () => Entry | null }).webkitGetAsEntry?.() ?? null) : null));
   const plain = Array.from(dt.files ?? []);
-  if (!entries.length || entries.some((e) => !e) || !entries.some((e) => e?.isDirectory)) return plain.filter((f) => !junk(f.name));
+  if (!entries.length || entries.some((e) => !e) || !entries.some((e) => e?.isDirectory)) return { files: plain.filter((f) => !junk(f.name)), lost: 0 };
   const out: File[] = [];
-  for (const e of entries) await walk(e as Entry, out);
-  return out;
+  const lost = { n: 0 };
+  for (const e of entries) await walk(e as Entry, out, lost);
+  return { files: out, lost: lost.n };
 }
 /** Files chosen with a folder picker: everything inside it, minus Mac junk. */
 export const filesOfFolderPick = (list: FileList | null) => Array.from(list ?? []).filter((f) => !junk(f.name) && !(f.webkitRelativePath ?? "").split("/").some(junk));
@@ -47,7 +53,7 @@ const inEmbedded = (e: DragEvent) => !!(e.target as Element | null)?.closest?.("
  * a node replaced mid-drag), so `over` also resets when no dragover has come for 1 s (browsers repeat it every 350 ± 200 ms).
  */
 /** `enabled` "off": no listeners at all, because another drop target on the page (the embedded new-case form) takes the window's drops. */
-export function useFileDrag(enabled: boolean | "off", onFiles: (files: File[]) => void) {
+export function useFileDrag(enabled: boolean | "off", onFiles: (files: File[], lost?: number) => void) {
   const [over, setOver] = useState(false);
   const cb = useRef(onFiles);
   cb.current = onFiles;
@@ -73,7 +79,7 @@ export function useFileDrag(enabled: boolean | "off", onFiles: (files: File[]) =
       if (!hasFiles(e) || inEmbedded(e)) return;
       e.preventDefault();
       reset();
-      void filesOfDrop(e.dataTransfer).then((files) => { if (files.length) cb.current(files); });
+      void filesOfDrop(e.dataTransfer).then(({ files, lost }) => cb.current(files, lost)); // an empty folder still answers: the user is told
     };
     window.addEventListener("dragenter", enter);
     window.addEventListener("dragover", move);
@@ -101,7 +107,7 @@ export default function DropZone({
   compact: boolean;
   disabled: boolean;
   dragOff?: boolean; // the page drop is refused (a photo desk open on the first page takes its own drops), the button still picks
-  onFiles: (files: File[]) => void;
+  onFiles: (files: File[], lost?: number) => void;
   title: string;
   hint: string;
   browse: string;
@@ -116,7 +122,7 @@ export default function DropZone({
 
   return (
     <div
-      onClick={(e) => { if (!(e.target as HTMLElement).closest("button")) pick(); }}
+      onClick={(e) => { if (!(e.target as HTMLElement).closest("button, input")) pick(); }}
       data-over={over}
       className={`relative rounded-[28px] border border-ice transition-colors duration-150 ${over ? "border-solid bg-icetint ring-1 ring-inset ring-ice" : "border-dashed bg-panel"} ${
         disabled ? "opacity-55" : "cursor-pointer hover:bg-icetint/60"
