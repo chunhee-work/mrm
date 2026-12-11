@@ -445,10 +445,13 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
   const caseList = manyCases && (
     <ul ref={ledger} aria-label={t("new.files")} data-testid="new-groups" className={`overflow-hidden rounded-[18px] border border-hair ${wide ? "max-h-[240px] overflow-y-auto" : "mt-1"}`}>
       {groups.map((g) => (
-        <li key={g.name} className="relative flex h-12 items-center gap-3 border-b border-hair pl-3 last:border-b-0 sm:pl-4">
+        <li key={g.name} className="relative flex min-h-12 items-center gap-3 border-b border-hair py-1.5 pl-3 last:border-b-0 sm:pl-4">
           <span className="note flex h-[22px] shrink-0 items-center justify-center rounded-full border border-hair2 px-2.5 !text-[11.5px] font-medium text-mute">{t("new.kind.folder")}</span>
-          <span className="min-w-0 flex-1 truncate text-[15px] text-fg" title={g.name}>{g.name}</span>
-          <span className="num note shrink-0 !text-[12.5px] text-mute">{t("new.groupFiles", { n: String(g.files.length) })} · {sizeOf(g.files.reduce((a, f) => a + f.size, 0))}</span>
+          <span className="min-w-0 flex-1 text-[15px] text-fg" title={g.name}>
+            <span className="block truncate">{g.name}</span>
+            <span className="num note block !text-[12.5px] text-mute sm:hidden">{t("new.groupFiles", { n: String(g.files.length) })} · {sizeOf(g.files.reduce((a, f) => a + f.size, 0))}</span>
+          </span>
+          <span className="num note hidden shrink-0 !text-[12.5px] text-mute sm:block">{t("new.groupFiles", { n: String(g.files.length) })} · {sizeOf(g.files.reduce((a, f) => a + f.size, 0))}</span>
           {!busy && (
             <button type="button" aria-label={`${t("new.groupRemove")} ${g.name}`} title={t("new.groupRemove")} onClick={() => setFiles((cur) => cur.filter((x) => !g.files.includes(x)))} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-mute transition-colors duration-150 hover:bg-panel2 hover:text-fg">
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" /></svg>
