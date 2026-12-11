@@ -1003,10 +1003,10 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
       {st?.extras.map((e) => <ExtraChip key={e.id} e={e} onRemove={removeExtra} t={t} />)}
       <button
         type="button" disabled={!st} onClick={() => setPalette(true)}
-        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium text-link transition-colors duration-150 hover:bg-icetint disabled:opacity-40"
+        className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-panel2 px-3.5 text-[13px] font-semibold text-fg transition-colors duration-150 hover:bg-hairsoft disabled:opacity-40"
       >
-        <Plus className="h-3 w-3" />{t("addPart")}
-        <kbd className="ml-1 hidden rounded-full border border-hair px-1.5 font-mono text-[10.5px] font-normal text-mute lg:inline">A</kbd>
+        <Plus className="h-3.5 w-3.5" />{t("addPart")}
+        <kbd className="ml-1 hidden rounded-full border border-hair2 px-1.5 font-mono text-[10.5px] font-normal text-mute lg:inline">A</kbd>
       </button>
       {/* what "Add part" is for, on a mouse over (or a tap / the keyboard focus) on the ? (owner 2026-11-29) */}
       <span className="group relative inline-flex shrink-0">
