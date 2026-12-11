@@ -1000,7 +1000,6 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
     <div className={`flex items-center gap-1.5 overflow-x-auto lg:flex-wrap lg:overflow-visible ${noBar}`}>
       {/* in a line of the first page the bar has no label for these (owner 2026-11-28) */}
       {!embedded && <span className="shrink-0 pr-1 text-[12.5px] text-mute">{t("extras")}</span>}
-      {st?.extras.map((e) => <ExtraChip key={e.id} e={e} onRemove={removeExtra} t={t} />)}
       <button
         type="button" disabled={!st} onClick={() => setPalette(true)}
         className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-panel2 px-3.5 text-[13px] font-semibold text-link transition-colors duration-150 hover:bg-hairsoft disabled:opacity-40"
@@ -1016,6 +1015,14 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
       </span>
     </div>
   );
+  // the parts the user added sit in their own bar under the main bar, only once there is one (owner 2026-12-11)
+  const chipsBar = st && st.extras.length > 0 ? (
+    <div className="max-h-[92px] overflow-y-auto border-t border-hair px-5 py-2 max-sm:px-3 lg:px-6" data-testid="extras-bar">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {st.extras.map((e) => <ExtraChip key={e.id} e={e} onRemove={removeExtra} t={t} />)}
+      </div>
+    </div>
+  ) : null;
   const head = (
     // one raised card holds everything about this case: the cases, the case, its extra parts
     // in a line of the first page this bar stays at the top of the screen (under the phone's top bar) while the page scrolls the photos
@@ -1049,6 +1056,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
           </div>}
           {/* inside a line of the first page: ONE line, the number of photos, the parts with no photo and 完成 (owner 2026-11-28: no To confirm / Edited, no Add photos) */}
           {embedded ? (
+            <>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-2.5 lg:px-6" data-testid="desk-bar">
               <div role="group" aria-label={t("filter")} className="flex shrink-0 rounded-full bg-panel2 p-0.5" data-testid="desk-filter">{soft("all", t("f.all"), n?.total ?? null, false)}</div>
               {/* the case's documents (police report, insurance papers), beside the photos: given by the first page */}
@@ -1058,6 +1066,8 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
               {/* the picker stays for the empty desk's own Add photos; dropping photos on the desk still adds them */}
               <span hidden>{addBtn}</span>
             </div>
+            {chipsBar}
+            </>
           ) : <>
           {/* one row: the case, the filter with its three numbers, add photos, and 完成 at the right end (a phone gets 完成 as a bar along the bottom edge, R3-B03) */}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-2.5 lg:px-6">
@@ -1069,6 +1079,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
             <div className={embedded ? "max-sm:w-full" : "max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-40 max-sm:border-t max-sm:border-hair max-sm:bg-panel max-sm:p-2.5 max-sm:pb-[calc(10px+env(safe-area-inset-bottom))]"} data-testid="done-wrap">{doneBtn}</div>
           </div>
           <div className="border-t border-hair px-5 py-2 max-sm:py-1.5 lg:px-6">{extrasRow}</div>
+          {chipsBar}
           </>}
         </div>
       </div>
