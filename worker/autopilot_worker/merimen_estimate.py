@@ -352,12 +352,14 @@ class MerimenEstimate:
                     if page.locator(f"[name={n}]").count() == 0:
                         got[n] = "none"
                         continue
-                    have = loc.input_value(timeout=self._ms(2500) or 1)
+                    # a box's own action keeps at least 1.5 s whatever the time scale (CI 2026-12-11: at the tests' 0.05 scale a busy
+                    # runner failed PARTDISCPC in 125-200 ms; live the scale is 1, so 2.5 s as before)
+                    have = loc.input_value(timeout=max(self._ms(2500), 1500))
                     if have.strip() and float(have) == float(RATES[n]):
                         got[n] = "ok"
                         continue
-                    loc.click(timeout=max(self._ms(2500), 200))
-                    loc.fill(RATES[n], timeout=max(self._ms(2500), 200))
+                    loc.click(timeout=max(self._ms(2500), 1500))
+                    loc.fill(RATES[n], timeout=max(self._ms(2500), 1500))
                     got[n] = "set"
                 except Exception:  # noqa: BLE001 - a box that cannot be typed into is reported, the next one still goes in
                     got[n] = "fail"
