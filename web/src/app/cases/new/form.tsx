@@ -460,7 +460,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
                         <span className="truncate whitespace-pre">{f.name.slice(0, cut)}</span>
                         <span className="shrink-0 whitespace-pre">{f.name.slice(cut)}</span>
                       </span>
-                      <span className="num note flex shrink-0 items-center gap-2.5 !text-[12.5px] text-mute">
+                      <span className={`num note flex shrink-0 items-center gap-2.5 !text-[12.5px] text-mute ${askWs ? "[@media(min-width:1280px)]:hidden" : ""}`}>
                         {state === "failed" && <span className="h-[9px] w-[9px] rounded-full bg-amber" aria-hidden="true" />}
                         {state === "up" ? `${Math.round(pi ?? 0)}%` : sizeOf(f.size)}
                       </span>
@@ -532,7 +532,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
               numbered steps with a line between them, so they never read as three of the same thing ("give layering design") */}
           {n > 0 && (
             // no files yet: only the workshop, unnumbered (there is no step 1 or 3 to count with yet)
-            <div className={`grid items-stretch gap-6 ${n === 0 ? "grid-cols-[minmax(0,340px)]" : askWs ? "grid-cols-[minmax(150px,1fr)_minmax(0,250px)_minmax(0,200px)]" : "grid-cols-[minmax(0,1fr)_auto]"}`}>
+            <div className={`grid items-stretch gap-6 ${n === 0 ? "grid-cols-[minmax(0,340px)]" : askWs ? "grid-cols-[minmax(200px,1fr)_minmax(0,240px)_minmax(0,200px)]" : "grid-cols-[minmax(0,1fr)_auto]"}`}>
               {n > 0 && <div className="field min-w-0 content-start"><StepHead n={1} label={t("new.files")} />{fileList}</div>}
               {askWs && (
                 <div className={`field min-w-0 content-start ${n > 0 ? "border-l border-hair pl-6" : ""}`}><StepHead n={n > 0 ? 2 : undefined} label={t("pf.caseWs")} help={t("new.wsHint")} helpLabel={t("new.wsHelp")} testid="new-ws" />{wsPick}</div>
