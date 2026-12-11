@@ -162,6 +162,8 @@ def test_at_most_two_head_starts_run_at_once(tmp_path, monkeypatch):
     import sys
 
     monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))  # never the host's real live file
+    assert hs._live_max() == 6  # the default since 2026-12-11 (owner "do all"); the cap itself is tested at 2 below
+    monkeypatch.setenv("WORKER_HEADSTART_MAX", "2")
 
     kids = [subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"]) for _ in range(2)]
     try:
@@ -188,6 +190,7 @@ def test_two_slots_ending_phase_a_together_do_not_both_take_the_last_place(tmp_p
     import sys
     import threading
 
+    monkeypatch.setenv("WORKER_HEADSTART_MAX", "2")  # the race is the point here, not the size of the cap
     monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path / "locks"))
     os.makedirs(tmp_path / "locks")
     kids = []
