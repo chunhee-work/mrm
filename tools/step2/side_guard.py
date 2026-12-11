@@ -269,9 +269,11 @@ def load_rows(path):
 
 def save_rows(path, rows):
     """Write the rows; a failed read (no rows) is never written: the file is removed, so the next reader reads the page."""
-    if rows:
-        with open(path, "w") as f:
+    if rows:   # atomic (2026-12-11): finish.py's three checks read these files while checkall may rewrite one
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "w") as f:
             f.write(json.dumps(rows))
+        os.replace(tmp, path)
     elif os.path.exists(path):
         os.remove(path)
 

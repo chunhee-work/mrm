@@ -85,7 +85,7 @@ def plan(p, cat, rows, R, model="", twins=None):
 def main():
     b = sys.argv[1]; I = ids(os.path.join(b, "ids.txt")); plates = sys.argv[2:] or list(I); R = refs(); apply = os.environ.get("APPLY") == "1"
     if apply:
-        wait_login()
+        wait_login(True)
     global META
     try: META = json.load(open(os.path.join(b, "meta.json")))
     except (OSError, ValueError): META = {}

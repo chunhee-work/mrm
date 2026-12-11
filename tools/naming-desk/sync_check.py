@@ -40,6 +40,9 @@ ALIAS = [
     (r"Rear Bumper (Inner |Outer |Centre )?Sensor", "Bumper Rear Sensor|Rear Bumper Sensor"),   # 2026-11-19 VLH9486: one qty-2 row "Rear LH & Rear RH (Inner)" covers both sides
     (r"Front Bumper (Inner |Outer |Centre )?Sensor", "Bumper Front Sensor|Front Bumper Sensor"),
     (r"Runningboard Panel (LH|RH)", "Centre Pillar & Runningboard|Runningboard Panel"),   # 2026-11-19 CCG1323 Vios NCP93: Toyota 61411/61412 = rocker outer panel (number not found online; flagged in report)
+    (r"Bumper Side Bracket", "Bumper Rear Retainer|Bumper Bracket Rear|Bumper Rear Mounting Bracket"),   # 2026-12-02 b14 DDE906
+    (r"Bootlid Rear", "Boot Lid"),   # 2026-12-02 b14 CBP5072: inside of the boot lid = the Boot Lid row
+    (r"Door (Front|Rear) Tread Plate", "Runningboard Panel Tread Plate"),   # 2026-12-02 b14 WTG2350
     (r"^Rear Panel$", "Rear Panel Lower|Rear Panel Assembly|Rear Panel Inner$|Rear Panel$"),   # 2026-11-12 TCH1133/VGL7278 Yaris: the only rear panel part is Rear Panel Lower (58307); 2026-12-10 b16 VNF4385 Axia: Perodua 58308 "Rear Panel Inner" is the only rear panel (as TCT5203 Myvi)
     (r"Tailgate Hinge", "Tailgate Upper Hinge|Tailgate Hinge"),   # 2026-12-10 b16 VNF4385 Axia: LH/RH share 68801BZ120 -> one row qty 2 "Rear LH & Rear RH"
     (r"Floor Panel", "Floor Pan Front|Floor Panel"),   # user 2026-11-11 TBH3142: cabin floor = Floor Pan Front (58111), not Boot Floor

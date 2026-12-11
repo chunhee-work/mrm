@@ -30,7 +30,7 @@ CMT_RX = r"Sensor|Bracket|Hinge|Spring|Shock|Driveshaft|Strut|Retainer"
 
 def main():
     b = sys.argv[1]; I = ids(os.path.join(b, "ids.txt")); plates = sys.argv[2:] or list(I)
-    wait_login()
+    wait_login(True)
     reuse = {x for x in os.environ.get("REUSE", "").split(",") if x}; rows_state = os.environ.get("ROWS_STATE") == "1"
     tmp = os.path.join(b, "_one_ids")
     os.makedirs(tmp, exist_ok=True)

@@ -173,20 +173,9 @@ def one(p):
     print(f"== {p}\n  " + ("\n  ".join(out) or "nothing to fix"), flush=True)
 
 
-wait_login()
+wait_login(True)
 par(one, plates)
-# 2026-12-06: one() has just written every rows_<P>_now.json (ROWS_STATE); a case applyall.mjs read back and nothing changed since opens no
-# page at all in checkall (REUSE)
-chk = subprocess.run([sys.executable, os.path.join(REPO, "tools/batch/checkall.py"), B] + plates, capture_output=True, text=True, cwd=REPO,
-                     env={**os.environ, "ROWS_STATE": "1", "REUSE": ",".join(p for p in plates if fresh(p) and p not in DIRTY)}).stdout
-# 2026-12-06: the worker-only second delete of DOOR? / WINDSCREEN? rows after checkall is gone: one() deletes the same Thatcham adds
-# (side_guard.thatcham_extra) on every run and a delete still on the page after the second try is a "NOT DELETED" note; checkall only reports.
-print(chk)
-if os.environ.get("NAMES_DIR"):
-    print(subprocess.run([sys.executable, os.path.join(REPO, "tools/naming-desk/sync_check.py"), os.environ["NAMES_DIR"]] + plates,
-                         capture_output=True, text=True, cwd=REPO).stdout)
-# 2026-11-04 (user audit: 45 cases had photo items never selected): EVERY photo name vs the estimate rows, every case.
-# Fresh rows first. Any "ADD?" line must be resolved (tick / manual row / say why it is covered) before the case is done.
+# Fresh rows first (the full check below needs every case's rows file; checkall then reads the same files).
 for p in [x for x in plates if not os.path.exists(os.path.join(H, "state", f"rows_{x}_now.json"))]:
     # 2026-12-06: one() wrote every rows file after its last change in Merimen (or kept applyall's read-back): read only a missing one
     c, e = I[p]
@@ -194,11 +183,28 @@ for p in [x for x in plates if not os.path.exists(os.path.join(H, "state", f"row
     # this file -> it crashed. Write the parsed rows (read again up to 3 times) like one() does.
     # a failed read is never written: the full check then says DID NOT RUN instead of comparing photos with no rows
     side_guard.save_rows(os.path.join(H, "state", f"rows_{p}_now.json"), rows(c, e))
-fr = subprocess.run([sys.executable, os.path.join(REPO, "tools/naming-desk/sync_check.py"), os.environ.get("NAMES_DIR", "/nonexistent")] + plates,
-                    capture_output=True, text=True, cwd=REPO, env={**os.environ, "FULL": "1"})
-full = fr.stdout
+# 2026-12-06: one() has just written every rows_<P>_now.json (ROWS_STATE); a case applyall.mjs read back and nothing changed since opens no
+# page at all in checkall (REUSE). 2026-12-11 (Mac 2026-12-06 port, web WUH1984 speed): checkall + the two sync checks run AT THE SAME
+# TIME (they only read the state files written above; they ran one after the other before). checkall rewrites a rows file only when
+# it could not read it, and that write is atomic (side_guard.save_rows).
+env = {**os.environ, "ROWS_STATE": "1", "REUSE": ",".join(p for p in plates if fresh(p) and p not in DIRTY)}
+py = lambda path, *a, **k: subprocess.Popen([sys.executable, path, *a], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,  # noqa: E731
+                                            cwd=REPO, env={**k.pop("base", os.environ), **k})
+SC = os.path.join(REPO, "tools/naming-desk/sync_check.py")
+j_chk = py(os.path.join(REPO, "tools/batch/checkall.py"), B, *plates, base=env)
+j_syn = py(SC, os.environ["NAMES_DIR"], *plates) if os.environ.get("NAMES_DIR") else None
+# 2026-11-04 (user audit: 45 cases had photo items never selected): EVERY photo name vs the estimate rows, every case.
+# Any "ADD?" line must be resolved (tick / manual row / say why it is covered) before the case is done.
+j_full = py(SC, os.environ.get("NAMES_DIR", "/nonexistent"), *plates, FULL="1")
+chk = j_chk.communicate()[0]
+# 2026-12-06: the worker-only second delete of DOOR? / WINDSCREEN? rows after checkall is gone: one() deletes the same Thatcham adds
+# (side_guard.thatcham_extra) on every run and a delete still on the page after the second try is a "NOT DELETED" note; checkall only reports.
+print(chk)
+if j_syn:
+    print(j_syn.communicate()[0])
+full, ferr = j_full.communicate()
 # 2026-11-30 (NCH5773, still "DID NOT RUN" after #197): say WHY - the last stderr line of sync_check (it was thrown away)
-why = ((fr.stderr or "").strip().splitlines() or [""])[-1][:200]
+why = ((ferr or "").strip().splitlines() or [""])[-1][:200]
 miss = [l for l in full.splitlines() if "ADD?" in l and not re.search(r"Chassis Number|Engine Number|Tyre (Size|Brand)", l)]
 print("PHOTO ITEMS NOT ON THE ESTIMATE (resolve every line):\n" + ("\n".join(miss) if miss else "  none"))
 # 2026-11-29 (website worker): say per case whether the full check really ran (a bad rows read crashes sync_check: "none" alone is no pass)
