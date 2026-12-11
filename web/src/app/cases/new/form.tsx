@@ -16,7 +16,7 @@ import { zipWhyKey } from "@/lib/case-text";
 import { DROPPED_PARAM, takeDropped } from "@/lib/dropped-files";
 import { useRouter } from "next/navigation";
 
-const keyOf = (f: File) => `${f.name}:${f.size}`;
+const keyOf = (f: File) => `${(pathOfFile.get(f) ?? []).join("/")}/${f.name}:${f.size}`; // the folder is part of the key: two folders may hold the same file name and size
 function sizeOf(n: number) {
   if (n < 1e6) return `${Math.max(1, Math.round(n / 1e3))} KB`;
   if (n < 1e9) return `${(n / 1e6).toFixed(1)} MB`;
@@ -270,10 +270,83 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
     void send(files);
   }
 
+  /**
+   * Several folders dropped together: one case per folder, made one after the other (credit and the Merimen queue stay calm).
+   * A folder that cannot become a case (no PDF, too big, ...) is left in the box with its reason; the others still go.
+   * Cases already made stay made; the folders left are sent again by the next press of Upload.
+   */
+  async function sendGroups(all: File[], groups: { name: string; files: File[] }[]) {
+    setBusy(true); setMsg(""); setFailed(null); setSkipped([]); setNotes([]); setNoCredit(false); setUps({});
+    const made: File[] = []; // files of folders that became cases
+    let madeN = 0; // how many cases
+    const left: string[] = []; // folders left in the box, each with its reason
+    let finished = 0;
+    let stop = false; // no credit / details missing / lost workshop: the rest would fail the same way
+    setStep(0);
+    try {
+      for (const g of groups) {
+        if (stop || !alive.current) break;
+        const fs = g.files;
+        const hasDoc = fs.some((f) => kindOf(f) === "pdf" || (kindOf(f) === "bundle_zip" && zipPdf.current.get(keyOf(f)) !== false));
+        const bytes = fs.reduce((a, f) => a + f.size, 0);
+        if (!hasDoc) { left.push(t("new.groupNoDocs", { name: g.name })); continue; }
+        if (fs.some((f) => carsOf(f) > 1)) { left.push(t("new.zipMultiAlone", { name: g.name })); continue; }
+        if (fs.length > MAX_FILES) { left.push(`${g.name}: ${t("new.tooMany", { max: String(MAX_FILES), n: String(fs.length) })}`); continue; }
+        if (bytes > MAX_TOTAL_BYTES) { left.push(`${g.name}: ${t("new.tooMuch", { gb: String(MAX_TOTAL_BYTES / 1024 ** 3), size: sizeOf(bytes) })}`); continue; }
+        const pre = await fetch("/api/cases/credit");
+        if (pre.status === 403) { if (embed) { setBusy(false); setStep(-1); router.refresh(); embed.onClose(); return; } leaving.current = true; window.location.assign("/dashboard"); return; }
+        if (pre.status === 402) { setNoCredit(true); stop = true; left.push(`${g.name}: ${t("new.noCredits")}`); continue; }
+        try {
+          const batchId = crypto.randomUUID();
+          const used = new Set<string>(); // two sub-folders of one case may hold the same file name: the upload path must differ
+          const done: { kind: Kind; url: string; name: string; size: number }[] = new Array(fs.length);
+          await runPool(fs.length, 3, async (i) => {
+            const f = fs[i];
+            if (!alive.current) throw new Error("left");
+            let name = f.name, n2 = 2;
+            const dot = f.name.lastIndexOf(".");
+            while (used.has(name)) { name = dot > 0 ? `${f.name.slice(0, dot)} (${n2})${f.name.slice(dot)}` : `${f.name} (${n2})`; n2++; }
+            used.add(name);
+            const idx = all.indexOf(f);
+            const b = await uploadGuarded(`${orgId}/${batchId}/${name}`, f, (p) => setUps((u) => ({ ...u, [idx]: p })));
+            done[i] = { kind: kindOf(f), url: b.url, name, size: f.size };
+            setUps((u) => ({ ...u, [idx]: 100 })); finished++; setStep(finished);
+          });
+          if (!alive.current) return;
+          reached.current = true;
+          const r = await fetch("/api/cases", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ files: done, ...wsBody() }) });
+          if (r.status === 402) { setNoCredit(true); stop = true; left.push(`${g.name}: ${t("new.noCredits")}`); continue; }
+          if (r.status === 400 && ((await r.clone().json().catch(() => null)) as { error?: string } | null)?.error === "workshop_unknown") { wsGone(); if (made.length) router.refresh(); return; }
+          if (!r.ok) { left.push(`${g.name}: ${t("new.fail")}`); continue; }
+          made.push(...fs); madeN++;
+        } catch (e) {
+          left.push(`${g.name}: ${e instanceof UploadStalled ? t("new.stalled") : t("new.failUpload")}`);
+        }
+      }
+    } finally {
+      if (alive.current) { setBusy(false); setStep(-1); }
+    }
+    if (!alive.current) return;
+    if (!left.length) { // every folder became a case
+      leaving.current = true;
+      if (embed) { embed.onMade(null); return; }
+      window.location.href = "/dashboard";
+      return;
+    }
+    if (made.length) { // some are made: take them out of the box, keep the rest with the reasons, show the new cases on the page
+      setFiles((cur) => cur.filter((f) => !made.includes(f)));
+      router.refresh();
+    }
+    setNotes(left.slice(0, 8));
+    setMsg(t(made.length ? "new.groupSome" : "new.groupNone", { made: String(madeN), left: String(groups.length - madeN) }));
+    setUps({});
+  }
+
   // the list is passed in (not read from state) so a drop can send right after addFiles, before React re-renders
   async function send(files: File[]) {
     if (busy) return; // a second click while uploading does nothing
     if (askWs && !wsNow.current) { setMsg(t("new.pickWs")); return; }
+    { const gs = groupsOf(files, (f) => pathOfFile.get(f) ?? []); if (gs.length >= 2 && gs.every((g) => g.name)) return sendGroups(files, gs); } // several folders: one case each
     if (!files.some((f) => kindOf(f) === "pdf" || (kindOf(f) === "bundle_zip" && zipPdf.current.get(keyOf(f)) !== false))) {
       const photoZip = files.find((f) => kindOf(f) === "bundle_zip");
       setMsg(photoZip ? t("new.zipNoPdf", { name: photoZip.name }) : t("new.noDocs")); return;

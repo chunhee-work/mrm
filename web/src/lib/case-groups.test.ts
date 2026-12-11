@@ -1,0 +1,26 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { groupsOf } from "./case-groups";
+
+const f = (name: string) => new File(["x"], name);
+const run = (rows: [string, string[]][]) => {
+  const map = new Map<File, string[]>();
+  const files = rows.map(([n, p]) => { const x = f(n); map.set(x, p); return x; });
+  return groupsOf(files, (x) => map.get(x) ?? []).map((g) => [g.name, g.files.length]);
+};
+
+test("several folders dropped together: one group each", () => {
+  assert.deepEqual(run([["a.pdf", ["CFE4197"]], ["b.jpg", ["CFE4197"]], ["c.pdf", ["JMS1491"]]]), [["CFE4197", 2], ["JMS1491", 1]]);
+});
+test("one parent folder holding case folders is looked through", () => {
+  assert.deepEqual(run([["a.pdf", ["All", "CFE4197"]], ["b.pdf", ["All", "JMS1491"]], ["c.jpg", ["All", "JMS1491", "photos"]]]), [["CFE4197", 1], ["JMS1491", 2]]);
+});
+test("a single case folder with sub-folders stays one group", () => {
+  assert.deepEqual(run([["a.pdf", ["WUH1984"]], ["b.jpg", ["WUH1984", "photos"]]]), [["WUH1984", 2]]);
+});
+test("loose files are a group with an empty name", () => {
+  assert.deepEqual(run([["a.pdf", ["CFE4197"]], ["b.pdf", []]]), [["CFE4197", 1], ["", 1]]);
+});
+test("no folders at all: one unnamed group", () => {
+  assert.deepEqual(run([["a.pdf", []], ["b.pdf", []]]), [["", 2]]);
+});
