@@ -532,10 +532,10 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
               numbered steps with a line between them, so they never read as three of the same thing ("give layering design") */}
           {n > 0 && (
             // no files yet: only the workshop, unnumbered (there is no step 1 or 3 to count with yet)
-            <div className={`grid items-stretch gap-6 ${n === 0 ? "grid-cols-[minmax(0,340px)]" : askWs ? "grid-cols-[minmax(0,340px)_auto] justify-between" : "grid-cols-[minmax(0,1fr)_auto]"}`}>
-              {n > 0 && <div className={`field min-w-0 content-start ${askWs ? "col-span-2 border-b border-hair pb-5" : ""}`}><StepHead n={1} label={t("new.files")} />{fileList}</div>}
+            <div className={`grid items-stretch gap-6 ${n === 0 ? "grid-cols-[minmax(0,340px)]" : askWs ? "grid-cols-[minmax(0,1fr)_minmax(0,340px)_auto]" : "grid-cols-[minmax(0,1fr)_auto]"}`}>
+              {n > 0 && <div className="field min-w-0 content-start"><StepHead n={1} label={t("new.files")} />{fileList}</div>}
               {askWs && (
-                <div className="field min-w-0 content-start"><StepHead n={n > 0 ? 2 : undefined} label={t("pf.caseWs")} help={t("new.wsHint")} helpLabel={t("new.wsHelp")} testid="new-ws" />{wsPick}</div>
+                <div className={`field min-w-0 content-start ${n > 0 ? "border-l border-hair pl-6" : ""}`}><StepHead n={n > 0 ? 2 : undefined} label={t("pf.caseWs")} help={t("new.wsHint")} helpLabel={t("new.wsHelp")} testid="new-ws" />{wsPick}</div>
               )}
               {n > 0 && <div className="field content-start border-l border-hair pl-6"><StepHead n={askWs ? 3 : 2} label={t(askWs ? "new.stepConfirm" : "new.stepUpload")} />{submitBtn}</div>}
             </div>
