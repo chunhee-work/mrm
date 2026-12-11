@@ -3,7 +3,8 @@ import WorkshopPicker, { type WorkshopOpt } from "@/components/app/workshop-pick
 import { useEffect, useId, useRef, useState } from "react";
 import { uploadGuarded, UploadStalled } from "@/lib/upload-guard";
 import { useT } from "@/components/lang-provider";
-import DropZone, { accepted } from "@/components/app/drop-zone";
+import DropZone, { accepted, pathOfFile } from "@/components/app/drop-zone";
+import { groupsOf } from "@/lib/case-groups";
 import { Cross, Tick } from "@/components/app/marks";
 import ScanEdge from "@/components/scan-edge";
 import { kindOf, type FileKind as Kind } from "@/lib/file-kind";
@@ -366,6 +367,8 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
   }
 
   const n = files.length;
+  const groups = groupsOf(files, (f) => pathOfFile.get(f) ?? []);
+  const manyCases = groups.length >= 2 && groups.every((g) => g.name);
   const total = files.reduce((s, f) => s + f.size, 0);
   const nZip = files.filter((f) => kindOf(f) === "bundle_zip").length;
   const nPdf = files.filter((f) => kindOf(f) === "pdf").length;
@@ -414,7 +417,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
   const summary = <>
             {n > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-3 text-[14px] text-mute">
-                <p className="num" aria-live="polite">{[nZip ? `${nZip} zip` : "", nPdf ? `${nPdf} PDF` : "", nPhoto ? t(nPhoto === 1 ? "new.photosOne" : "new.photosN", { n: String(nPhoto) }) : "", sizeOf(total)].filter(Boolean).join(" · ")}</p>
+                <p className="num" aria-live="polite">{(manyCases ? [t("new.groupCases", { n: String(groups.length) }), t("new.groupFiles", { n: String(n) }), sizeOf(total)] : [nZip ? `${nZip} zip` : "", nPdf ? `${nPdf} PDF` : "", nPhoto ? t(nPhoto === 1 ? "new.photosOne" : "new.photosN", { n: String(nPhoto) }) : "", sizeOf(total)]).filter(Boolean).join(" · ")}</p>
                 {/* owner 2026-12-01 ("remove the x, both are same function"): on the first page Remove all also closes the box, so the
                     box shows one of them: Remove all while it holds files, the cross only while it is empty */}
                 {!busy && <button type="button" className="btn-quiet" data-testid="new-remove-all" onClick={() => { if (embed) { embed.onClose(); return; } setFiles([]); setNotes([]); setSkipped([]); setNoCredit(false); setShowPhotos(false); setMsg(""); setFailed(null); }}>{t("new.removeAll")}</button>}
@@ -437,7 +440,23 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
             )}
 
   </>;
-  const fileList = <>
+  const caseList = manyCases && (
+    <ul ref={ledger} aria-label={t("new.files")} data-testid="new-groups" className={`overflow-hidden rounded-[18px] border border-hair ${wide ? "max-h-[240px] overflow-y-auto" : "mt-1"}`}>
+      {groups.map((g) => (
+        <li key={g.name} className="relative flex h-12 items-center gap-3 border-b border-hair pl-3 last:border-b-0 sm:pl-4">
+          <span className="note flex h-[22px] shrink-0 items-center justify-center rounded-full border border-hair2 px-2.5 !text-[11.5px] font-medium text-mute">{t("new.kind.folder")}</span>
+          <span className="min-w-0 flex-1 truncate text-[15px] text-fg" title={g.name}>{g.name}</span>
+          <span className="num note shrink-0 !text-[12.5px] text-mute">{t("new.groupFiles", { n: String(g.files.length) })} · {sizeOf(g.files.reduce((a, f) => a + f.size, 0))}</span>
+          {!busy && (
+            <button type="button" aria-label={`${t("new.groupRemove")} ${g.name}`} title={t("new.groupRemove")} onClick={() => setFiles((cur) => cur.filter((x) => !g.files.includes(x)))} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-mute transition-colors duration-150 hover:bg-panel2 hover:text-fg">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" /></svg>
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+  const fileList = caseList || <>
             {n > 0 && (
               <ul ref={ledger} aria-label={t("new.files")} className={`overflow-hidden rounded-[18px] border border-hair ${wide ? "max-h-[240px] overflow-y-auto" : "mt-1"}`}>
                 {fold && (

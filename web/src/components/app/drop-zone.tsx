@@ -13,13 +13,15 @@ export function accepted(f: File) {
  * Mac junk (.DS_Store, ._x) is dropped silently. The entries must be taken during the drop event itself, before any await.
  */
 type Entry = { isFile: boolean; isDirectory: boolean; name: string; file?: (ok: (f: File) => void, err: () => void) => void; createReader?: () => { readEntries: (ok: (e: Entry[]) => void, err: () => void) => void } };
+/** The folder path a dropped or picked file came from (no entry for a loose file). */
+export const pathOfFile = new WeakMap<File, string[]>();
 const JUNK = /^(\.ds_store|\._.*|__macosx|thumbs\.db|desktop\.ini)$/i;
 const junk = (n: string) => JUNK.test(n);
 /** `lost` counts what could not be read (a failed read, a folder nested deeper than 8 levels): the form tells the user, never silent. */
-async function walk(en: Entry, out: File[], lost: { n: number }, depth = 0): Promise<void> {
+async function walk(en: Entry, out: File[], lost: { n: number }, depth = 0, dir: string[] = []): Promise<void> {
   if (junk(en.name)) return;
   if (depth > 8) { lost.n++; return; }
-  if (en.isFile && en.file) { const f = await new Promise<File | null>((r) => en.file!(r, () => r(null))); if (f) out.push(f); else lost.n++; return; }
+  if (en.isFile && en.file) { const f = await new Promise<File | null>((r) => en.file!(r, () => r(null))); if (f) { if (dir.length) pathOfFile.set(f, dir); out.push(f); } else lost.n++; return; }
   if (en.isDirectory && en.createReader) {
     const rd = en.createReader();
     for (;;) { // readEntries returns at most ~100 at a time
@@ -27,7 +29,7 @@ async function walk(en: Entry, out: File[], lost: { n: number }, depth = 0): Pro
       const batch = await new Promise<Entry[]>((r) => rd.readEntries(r, () => { failed = true; r([]); }));
       if (failed) lost.n++;
       if (!batch.length) break;
-      for (const c of batch) await walk(c, out, lost, depth + 1);
+      for (const c of batch) await walk(c, out, lost, depth + 1, [...dir, en.name]);
     }
   }
 }
@@ -42,7 +44,12 @@ export async function filesOfDrop(dt: DataTransfer | null): Promise<{ files: Fil
   return { files: out, lost: lost.n };
 }
 /** Files chosen with a folder picker: everything inside it, minus Mac junk. */
-export const filesOfFolderPick = (list: FileList | null) => Array.from(list ?? []).filter((f) => !junk(f.name) && !(f.webkitRelativePath ?? "").split("/").some(junk));
+export const filesOfFolderPick = (list: FileList | null) => Array.from(list ?? []).filter((f) => {
+  const parts = (f.webkitRelativePath ?? "").split("/");
+  if (junk(f.name) || parts.some(junk)) return false;
+  if (parts.length > 1) pathOfFile.set(f, parts.slice(0, -1));
+  return true;
+});
 const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
 // a part of the page that takes files itself (the photo desk inside a first-page line)
 const inEmbedded = (e: DragEvent) => !!(e.target as Element | null)?.closest?.("[data-embedded]");
