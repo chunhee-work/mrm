@@ -49,7 +49,7 @@ def test_values_follow_the_mac_formats():
     d = data_json(_case(), profile=PROFILE, workshop=WORKSHOP, photo_names=NAMES)
     c, r = d["case"], d["report"]
     assert len(c["acc"]["time"]) == 2 and c["acc"]["time"].isdigit()  # the hour, as the Mac writes it ("18")
-    assert c["workshopKeyword"] == "bengkel kereta sinar" and c["workshopMatch"] == r"^\s*Bengkel Kereta Sinar Gemilang( \(HQ\))?\s*$"
+    assert c["workshopKeyword"] == "bengkel kereta sinar" and c["workshopMatch"] == r"(^|\s-\s)\s*Bengkel Kereta Sinar Gemilang( \(HQ\))?\s*(\s-\s|$)"
     assert r["afplate"] == c["atfault"]["plate"] and r["tpKind"] in ("m/car", "m/cycle")
     assert r["veh"]["body"] and "labour" not in r["veh"]  # reportpar reads the labour type as veh.body
     assert not {"cid", "extid", "adjFile"} & set(r)  # placeholders never reach Merimen: phase_a sets them
@@ -71,7 +71,7 @@ def test_side_takes_the_side_most_photos_name(names, out):
 
 
 def test_workshop_keys():
-    assert workshop_keys("Extreme Auto Car Care") == ("extreme auto car", r"^\s*Extreme Auto Car Care( \(HQ\))?\s*$")
+    assert workshop_keys("Extreme Auto Car Care") == ("extreme auto car", r"(^|\s-\s)\s*Extreme Auto Car Care( \(HQ\))?\s*(\s-\s|$)")
 
 
 DESK = [  # the desk in the user's order (ORDER BY position): photo 3 moved first, photo 2 renamed
@@ -133,6 +133,19 @@ def test_the_workshop_match_is_the_exact_escaped_name():
     assert kw == "bengkel a.b"
     assert rx.search("BENGKEL A.B") and rx.search(" Bengkel A.B (HQ) ")
     assert not rx.search("Bengkel A.B Jaya") and not rx.search("Bengkel AxB") and not rx.search("Ah Bengkel A.B")
+
+
+def test_the_workshop_match_hits_the_lookup_row_text():
+    """WUH1984 2026-12-11: Merimen's Lookup row is one line "Motor Repairer - <name> - <town>"; the old ^name$ never matched it."""
+    import re as _re
+
+    _, mt = workshop_keys("Bengkel Kereta Sinar Gemilang (HQ)")
+    rx = _re.compile(mt.replace("-", "."), _re.I)
+    assert rx.search("Motor Repairer - Bengkel Kereta Sinar Gemilang (HQ) - Kemaman")
+    assert rx.search("Motor Repairer - Bengkel Kereta Sinar Gemilang - Kemaman")
+    assert rx.search("Bengkel Kereta Sinar Gemilang (HQ)")
+    assert not rx.search("Motor Repairer - Bengkel Kereta Sinar Gemilang Jaya - Kemaman")
+    assert not rx.search("Motor Repairer - Bengkel Kereta Sinar Jaya - Kemaman")
 
 
 def test_loss_desc_is_the_full_merimen_text():

@@ -43,7 +43,9 @@ async function createOne(ctx,PLATE){
     await pop.waitForTimeout(2500);
     // 2026-12-11 (WUH1984 "Workshop not found"): the result list can still be empty 2.5 s after Search (slow Lookup). Try the click once more
     // after a longer wait (owner rule: retry once), and on a miss log the rows the Lookup did show (names only) so a real name mismatch is visible.
-    const pick=()=>pop.evaluate((mt)=>{var t=[...document.querySelectorAll('tr,a,td')].find(e=>new RegExp(mt.replace(/[-]/g,'.'),'i').test((e.innerText||'').replace(/\s+/g,' ')));if(!t)return'no';var c=t.closest('a')||t;c.click();return'clicked';},D.workshopMatch);
+    // The Lookup row reads "Motor Repairer - <name> - <town>" (playbook 04), so the match is looked for in the LEAF rows first (a row with no
+    // table inside it: an outer table's text holds every row), then in links and cells; the click goes to the row's link, else the row.
+    const pick=()=>pop.evaluate((mt)=>{var rx=new RegExp(mt.replace(/[-]/g,'.'),'i'),tx=e=>(e.innerText||'').replace(/\s+/g,' ').trim();var t=[...document.querySelectorAll('tr')].filter(r=>!r.querySelector('tr')).find(e=>rx.test(tx(e)))||[...document.querySelectorAll('a,td')].find(e=>rx.test(tx(e)));if(!t)return'no';var c=t.closest('a')||t.querySelector('a')||t;c.click();return'clicked';},D.workshopMatch);
     let sel=await pick();
     if(sel==='no'){
       await pop.evaluate(()=>{var b=[...document.querySelectorAll('input[type=button],button')].find(x=>/^\s*Search\s*$/i.test(x.value||x.innerText||''));if(b)b.click();}).catch(()=>{});
