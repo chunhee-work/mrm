@@ -381,17 +381,6 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
               folderLabel={t("new.folder")}
             />
             <p className="hint">{t("new.limit", { mb: String(MAX_FILE_BYTES / 1048576), pdf: String(MAX_PDF_BYTES / 1048576) })}</p>
-            {/* what to put in (owner 2026-11-22): the box with its title and a dotted list, as it was. On a phone one item per
-                line; on a wider screen the items run on after each other (each still with its dot), so the box is 2 or 3 lines
-                tall, not 5. It sits under the drop zone, which comes first. */}
-            {n === 0 && (
-              <div className="mt-1 rounded-[18px] bg-panel2 px-5 py-4" data-testid="new-check">
-                <p className="label">{t("new.checkTitle")}</p>
-                <ul className="mt-2 grid gap-x-6 gap-y-1 text-[14px] text-mute sm:flex sm:flex-wrap">
-                  {[1, 2, 3, 4, 5, 6, 7].map((i) => <li key={i} className="flex min-w-0 gap-2"><span aria-hidden="true">•</span><span className="min-w-0 [overflow-wrap:anywhere]">{t(`new.check${i}`)}</span></li>)}
-                </ul>
-              </div>
-            )}
             {(notes.length > 0 || skipped.length > 0) && (
               <div role={n === 0 && addedNone ? "alert" : "status"} data-testid="new-leftout" className={n === 0 && addedNone ? "rounded-[18px] border border-[#e5a3a3] bg-[#fdecec] px-5 py-4 text-[14px] text-fg" : "rounded-[18px] bg-ambertint px-5 py-4 text-[14px] text-fg"}>
                 <p className={`font-semibold ${n === 0 && addedNone ? "text-[#b91c1c]" : ""}`}>{n === 0 && addedNone ? <span aria-hidden="true">✕ </span> : null}{t(n === 0 && addedNone ? "new.leftOutNone" : "new.leftOutTitle")}</p>
