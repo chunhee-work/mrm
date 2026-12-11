@@ -237,7 +237,9 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
         const base = dot > 0 ? f.name.slice(0, dot) : f.name, ext = dot > 0 ? f.name.slice(dot) : "";
         let i = 2;
         while (taken.has(`${base} (${i})${ext}`)) i++;
-        f = new File([f], `${base} (${i})${ext}`, { type: f.type, lastModified: f.lastModified });
+        const nf = new File([f], `${base} (${i})${ext}`, { type: f.type, lastModified: f.lastModified });
+        const dir = pathOfFile.get(f); if (dir) pathOfFile.set(nf, dir); // the renamed copy stays in its folder
+        f = nf;
       }
       taken.add(f.name); seen.add(keyOf(f));
       return f;
