@@ -1,6 +1,7 @@
 # 08 · Estimate details (dsp_details, step 10)
 
 ## Order of commands
+> 2026-12-06: `tools/step2/apply_plan.py` now does steps 2–6 in ONE tab and ONE Save per case (`applyall.mjs`: paint popup, manual rows, Damage Conditions, misc prices, qty, comments, deletes), then `finish.py` fills N/A prices and runs the checks. The single scripts below are what it falls back to when its read-back is not clean (`applyall not clean -> the old chain`), and what to use for a fix by hand. The rules in this file are the same either way.
 1. `node labourfill.mjs <cid> <ext> session_base.txt AUT apply` (account: AUT = Autoris, NV = Newvest, RW = Rawang) → labour/misc from the 5 most similar past cases (ticks what ≥3 of 5 ticked; skips if the case already has ticks). Snapshot selstate again afterwards (07). [merimen-batch-workflow] [labour-n-r-selection]
 2. `node estfill.mjs <PLATE> session_base.txt extmap.json v` → paint popup first, then Damage Conditions + misc prices + Paintwork 500 (`v` prints the plan). [merimen-batch-workflow] [step2-paint-popup-method]
 3. Manual parts: `node addparts.mjs <cid> <ext> session_base.txt add.json save` (rows `[group, name, price, qty, comment]`). [merimen-batch-workflow]
