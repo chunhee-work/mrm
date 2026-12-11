@@ -163,8 +163,48 @@ def _workshop(driver, lock: bool):
 _colour_final: set[str] = set()  # case ids whose colour Jev answered as final with none (plan #178 addendum)
 
 
-def _extras(driver, case: dict) -> dict:
-    """Colour and odometer the documents lack, read from the photos by Jev (owner 2026-11-27 / 2026-11-29), as the report step does."""
+EXTRAS_FILE = "colour_odometer.json"  # in the case's batch folder (2026-12-11, see _extras)
+
+
+def _extras_key(case: dict) -> str:
+    """The photos the colour and odometer are read from (pick_photos: by the desk names); another photo = another reading."""
+    from . import jev_colour
+
+    over, dash = jev_colour.pick_photos(case.get("desk") or [])
+    return json.dumps([(over or {}).get("blob_path") or "", (dash or {}).get("blob_path") or ""])
+
+
+def _extras(driver, case: dict, batch: str | None = None) -> dict:
+    """Colour and odometer the documents lack, read from the photos by Jev (owner 2026-11-27 / 2026-11-29), as the report step does.
+    2026-12-11 (web WUH1984: Phase B and every put-back read them again, the odometer with a second paid agent call, ~10-30 s): the
+    answer is kept in the case's batch folder for the same two photos (same overview + same "Odometer Reading" photo) and reused by
+    every later run of the case, also after a worker restart. A new photo or another name picks other photos and reads again;
+    only a whole answer (colour AND odometer) is kept, so a missing one (Jev down, odometer unreadable or timed out) is read again
+    exactly as before."""
+    cache = os.path.join(batch, EXTRAS_FILE) if batch else ""
+    key = _extras_key(case)
+    if cache:
+        try:
+            with open(cache, encoding="utf-8") as f:
+                kept = json.load(f)
+            if kept.get("key") == key and isinstance(kept.get("got"), dict):
+                return kept["got"]
+        except (OSError, ValueError):
+            pass
+    got = _extras_read(driver, case)
+    if cache and got.get("colour") and got.get("odometer"):   # only a whole answer is kept: a missing colour / odometer is read again
+        try:
+            os.makedirs(batch, exist_ok=True)
+            tmp = f"{cache}.{os.getpid()}.tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"key": key, "got": got}, f, ensure_ascii=False)
+            os.replace(tmp, cache)
+        except OSError:
+            pass
+    return got
+
+
+def _extras_read(driver, case: dict) -> dict:
     veh = (case.get("case_data") or {}).get("client_vehicle") or {}
     want = tuple(k for k in ("colour", "odometer") if not veh.get(k))
     fetch = getattr(driver, "fetch_bytes", None)
@@ -528,8 +568,8 @@ def build(case: dict, *, driver, lock: bool, base: str | None = None, need_docs:
     names = [d.get("final_name") or d.get("model_name") or "" for d in desk]
     prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
     ws = _workshop(driver, lock)
-    data = mac_batch.data_json(case, profile=prof, workshop=ws or {}, photo_names=names, extras=_extras(driver, case))
     b = os.path.join(base or root(), str(case["id"]))
+    data = mac_batch.data_json(case, profile=prof, workshop=ws or {}, photo_names=names, extras=_extras(driver, case, b))
     if case.get("merimen_caseid") or plate in _ids_file(os.path.join(b, "ids.txt")):  # after the create only: before it, s1 picks the model again (the RC may have been replaced)
         data = _keep_model(b, plate, data)
     fetch = getattr(driver, "fetch_bytes", None)
