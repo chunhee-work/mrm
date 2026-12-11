@@ -186,7 +186,8 @@ console.log('added',added,'of',(T.manual||[]).length,'(existing',existing.length
 // conditions + misc prices + qty + comments (by ROW TYPE, not by page order) + deletes, all on the open page
 const set=await page.evaluate(({COND,MISC,T})=>{eval(COND);eval(MISC);const o={pdc:0,misc:[],qty:[],cmt:[],del:[]};
   const n=+document.querySelector('[name=PROWCNT]').value;const norm=s=>(s||'').replace(/\s+/g,' ').trim();
-  const man={};for(const m of (T.manual||[]))man[String(m[1]).toLowerCase()]=m;const C=T.cmt||{},Q=T.qty||{},D=(T.delete||[]).map(norm);
+  const man={};for(const m of (T.manual||[]).slice().sort((a,b)=>(parseInt(a[0])||0)-(parseInt(b[0])||0))){const k=String(m[1]).toLowerCase();(man[k]=man[k]||[]).push(m);}const mseen={};// WUH1984 (2026-12-11): two manual copies of one name (Door Striker 50 Rear LH + 90 Rear RH) -> a list in group order; the map kept only the last, both rows got "Rear RH"
+  const C=T.cmt||{},Q=T.qty||{},D=(T.delete||[]).map(norm);
   const rows=[];for(let i=1;i<=n;i++){const pt=document.querySelector('[name=PPT'+i+']');if(!pt)continue;const inp=document.getElementById('PDS'+i),td=document.getElementById('PTDS'+i);const e=td||inp;if(!e)continue;
     const isMan=(!td&&!!inp&&inp.tagName==='INPUT')||(!!td&&!!document.querySelector('[name=PPN'+i+']'));const full=norm(e.tagName==='INPUT'?e.value:e.textContent);const key=norm(e.tagName==='INPUT'?e.value:(e.childNodes[0]||{}).textContent);rows.push({i,isMan,full,key});}
   // 2026-12-06 (WYP5152 test: the planner guessed 'Door Rear Hinge#1' = Lower RH from the catalogue order; the page order is the other way round):
@@ -203,7 +204,7 @@ const set=await page.evaluate(({COND,MISC,T})=>{eval(COND);eval(MISC);const o={p
     const p=document.querySelector('[name=PDC'+i+']');if(p&&!p.readOnly&&r.full){p.value=cond(r.full);p.dispatchEvent(new Event('input',{bubbles:true}));p.dispatchEvent(new Event('change',{bubbles:true}));o.pdc++;}
     for(const k in Q){if(r.key.startsWith(k)){const q=document.querySelector('[name=PBT'+i+']');if(q&&String(q.value)!==String(Q[k])){q.readOnly=false;q.value=Q[k];q.dispatchEvent(new Event('input',{bubbles:true}));q.dispatchEvent(new Event('change',{bubbles:true}));if(q.onchange)q.onchange();}if(q)o.qty.push(r.key+'='+Q[k]);}}
     // comment: catalogue row -> plan cmt[name]; manual row -> its own manual[4], else cmt[name]. A planner's explicit 'Name#n' key still counts rows in page order.
-    seen[r.key]=(seen[r.key]||0)+1;let c;const m=man[r.key.toLowerCase()];
+    seen[r.key]=(seen[r.key]||0)+1;let c;const ml=man[r.key.toLowerCase()]||[];let m=ml[0];if(r.isMan&&ml.length){const lk=r.key.toLowerCase();mseen[lk]=(mseen[lk]||0)+1;m=ml[Math.min(mseen[lk],ml.length)-1];}
     if((r.key+'#'+seen[r.key]) in C)c=C[r.key+'#'+seen[r.key]];
     else if(r.isMan)c=(m&&m[4])?m[4]:((r.key in C)&&!(m&&catKeys.has(r.key)&&Object.keys(C).some(k=>k.startsWith(r.key+'#')))?C[r.key]:undefined);
     else if(r.key in C)c=C[r.key];
