@@ -644,7 +644,7 @@ export default function Home({ name, counts, cases, busy = false, waiting = fals
   const boxShown = !!panel && (!blocked || upBusy); // a box already sending finishes even if the details turn incomplete meanwhile
   useEffect(() => { if (panel && blocked && !upBusy) setPanel(null); }, [panel, blocked, upBusy]);
   // while the box is shown its own drop zone takes the window's drops (added to its list; refused while it uploads)
-  const over = useFileDrag(boxShown ? "off" : !blocked && !deskShown, (files) => start(files));
+  const over = useFileDrag(boxShown ? "off" : !blocked && !deskShown, (files) => start(files.length ? files : "lost"));
   // a send that ended may have made cases on any path (a split cut short, a lost answer): read the list again
   // Only when online: a refresh that cannot reach the server makes Next reload the whole page, losing the box and its message.
   // navigator.onLine is not enough (Wi-Fi with no internet, a server error): first ask the server something small, and refresh
