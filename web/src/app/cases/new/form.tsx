@@ -538,13 +538,11 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
     <ul ref={ledger} aria-label={t("new.files")} data-testid="new-groups" className={`overflow-hidden rounded-[18px] border border-hair ${wide ? "max-h-[240px] overflow-y-auto" : "mt-1"}`}>
       {groups.map((g) => (
         <li key={g.name} className="relative flex min-h-12 items-center gap-3 border-b border-hair py-1.5 pl-3 last:border-b-0 sm:pl-4">
-          <span className="note flex h-[22px] shrink-0 items-center justify-center rounded-full border border-hair2 px-2.5 !text-[11.5px] font-medium text-mute">{t("new.kind.folder")}</span>
           <span className="min-w-0 flex-1 text-[15px] text-fg" title={g.name}>
             <span className="block truncate">{g.name}</span>
-            <span className="num note block !text-[12.5px] text-mute sm:hidden">{t("new.groupFiles", { n: String(g.files.length) })} · {sizeOf(g.files.reduce((a, f) => a + f.size, 0))}</span>
+            <span className="num note block !text-[12.5px] text-mute">{t("new.groupFiles", { n: String(g.files.length) })} · {sizeOf(g.files.reduce((a, f) => a + f.size, 0))}</span>
           </span>
-          <span className="num note hidden shrink-0 !text-[12.5px] text-mute sm:block">{t("new.groupFiles", { n: String(g.files.length) })} · {sizeOf(g.files.reduce((a, f) => a + f.size, 0))}</span>
-          {!busy && (
+                    {!busy && (
             <button type="button" aria-label={`${t("new.groupRemove")} ${g.name}`} title={t("new.groupRemove")} onClick={() => setFiles((cur) => cur.filter((x) => !g.files.includes(x)))} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-mute transition-colors duration-150 hover:bg-panel2 hover:text-fg">
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" /></svg>
             </button>
@@ -649,7 +647,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
           {n > 0 && (
             // no files yet: only the workshop, unnumbered (there is no step 1 or 3 to count with yet)
             <div className={`grid items-stretch gap-6 ${n === 0 ? "grid-cols-[minmax(0,340px)]" : askWs ? "grid-cols-[minmax(200px,1fr)_minmax(0,240px)_minmax(0,200px)]" : "grid-cols-[minmax(0,1fr)_auto]"}`}>
-              {n > 0 && <div className={`field min-w-0 content-start ${manyCases && askWs ? "col-span-3 border-b border-hair pb-5" : ""}`}><StepHead n={1} label={t("new.files")} />{fileList}</div>}
+              {n > 0 && <div className={`field min-w-0 content-start `}><StepHead n={1} label={t("new.files")} />{fileList}</div>}
               {askWs && (
                 <div className={`field min-w-0 content-start ${n > 0 ? "border-l border-hair pl-6" : ""}`}><StepHead n={n > 0 ? 2 : undefined} label={t("pf.caseWs")} help={t("new.wsHint")} helpLabel={t("new.wsHelp")} testid="new-ws" />{wsPick}</div>
               )}
