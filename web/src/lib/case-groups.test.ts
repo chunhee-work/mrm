@@ -1,0 +1,35 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { groupsOf } from "./case-groups";
+
+const f = (name: string) => new File(["x"], name);
+const run = (rows: [string, string[]][]) => {
+  const map = new Map<File, string[]>();
+  const files = rows.map(([n, p]) => { const x = f(n); map.set(x, p); return x; });
+  return groupsOf(files, (x) => map.get(x) ?? []).map((g) => [g.name, g.files.length]);
+};
+
+test("several folders dropped together: one group each", () => {
+  assert.deepEqual(run([["a.pdf", ["CFE4197"]], ["b.jpg", ["CFE4197"]], ["c.pdf", ["JMS1491"]]]), [["CFE4197", 2], ["JMS1491", 1]]);
+});
+test("one parent folder holding case folders is looked through", () => {
+  assert.deepEqual(run([["a.pdf", ["All", "CFE4197"]], ["b.pdf", ["All", "JMS1491"]], ["c.jpg", ["All", "JMS1491", "photos"]]]), [["CFE4197", 1], ["JMS1491", 2]]);
+});
+test("one case folder holding only Documents/ and Photos/ stays one case", () => {
+  assert.deepEqual(run([["a.pdf", ["Claim123", "Documents"]], ["b.jpg", ["Claim123", "Photos"]]]), [["Claim123", 2]]);
+});
+test("a folder whose case folders each hold a PDF is looked through even with sub-folders", () => {
+  assert.deepEqual(run([["a.pdf", ["All", "A"]], ["b.pdf", ["All", "B", "docs"]], ["c.jpg", ["All", "B", "photos"]]]), [["A", 1], ["B", 2]]);
+});
+test("a folder where only some cars have documents yet is still split, the rest is reported on its own", () => {
+  assert.deepEqual(run([["a.pdf", ["All", "A"]], ["b.pdf", ["All", "B"]], ["c.jpg", ["All", "C"]]]), [["A", 1], ["B", 1], ["C", 1]]);
+});
+test("a single case folder with sub-folders stays one group", () => {
+  assert.deepEqual(run([["a.pdf", ["WUH1984"]], ["b.jpg", ["WUH1984", "photos"]]]), [["WUH1984", 2]]);
+});
+test("loose files are a group with an empty name", () => {
+  assert.deepEqual(run([["a.pdf", ["CFE4197"]], ["b.pdf", []]]), [["CFE4197", 1], ["", 1]]);
+});
+test("no folders at all: one unnamed group", () => {
+  assert.deepEqual(run([["a.pdf", []], ["b.pdf", []]]), [["", 2]]);
+});
