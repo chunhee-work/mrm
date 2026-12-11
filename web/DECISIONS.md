@@ -241,3 +241,6 @@ What the owner's Mac repo learned on 2026-12-09/10, brought here in the website'
 
 ## 2026-12-11 Vercel Speed Insights
 `<SpeedInsights />` in the root layout (package `@vercel/speed-insights`). It loads `/_vercel/speed-insights/script.js` and posts to `/_vercel/speed-insights/vitals`, both same-origin, so no CSP change. Needs Speed Insights enabled on the Vercel project (Hobby: score only).
+
+## 2026-12-11 Vercel Web Analytics
+`<Analytics />` next to `<SpeedInsights />` in the root layout. Cookieless; script and events are same-origin (`/_vercel/insights/*`), so the CSP needs no change. The Privacy Notice (EN/MS/ZH, "What we collect") now lists site statistics; the "no tracking cookies" line stays true. Needs Web Analytics enabled on the Vercel project.

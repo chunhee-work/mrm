@@ -8,6 +8,7 @@ import { savedLoginOn } from "@/lib/ext/worker-gate";
 import { LangProvider } from "@/components/lang-provider";
 import { TabIcon } from "@/components/tab-icon";
 import { SpeedInsights } from "@vercel/speed-insights/next";
+import { Analytics } from "@vercel/analytics/next";
 
 // Text and display: the system SF Pro stack (brand guide, docs/brand-guide.md; see tailwind.config.ts).
 // Brand: Outfit, the face the wordmark is drawn in, for the landing page's big lettering only.
@@ -44,6 +45,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <TabIcon />
         {/* Vercel Speed Insights: script and reports are served from our own /_vercel path, so the CSP ('self') already allows them */}
         <SpeedInsights />
+        {/* Vercel Web Analytics: cookieless page-visit counts, same-origin /_vercel/insights path (CSP 'self'); privacy notice lists it */}
+        <Analytics />
       </body>
     </html>
   );
