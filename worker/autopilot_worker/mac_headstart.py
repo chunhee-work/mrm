@@ -61,7 +61,17 @@ def _alive(pid: int) -> bool:
         return True
 
 
-LIVE_MAX = 2  # head-start planners alive at once on this host; one more is not started and Phase B plans in full (egm r16)
+# head-start planners alive at once on this host; one more is not started and Phase B plans in full (egm r16). 2026-12-11 (owner "do all",
+# audit vs the Mac: autorun has no cap): 2 -> 6. A planner is one `claude -p` (~300 MB; the Mac mini has 16 GB) and the short prompt
+# (slim_brief) makes each run ~70 s, so 6 at once is ~2 GB. WORKER_HEADSTART_MAX overrides.
+def _live_max() -> int:
+    try:
+        return max(1, int(os.environ.get("WORKER_HEADSTART_MAX") or 6))
+    except ValueError:
+        return 6
+
+
+LIVE_MAX = _live_max()
 
 
 def _live_file() -> str:
@@ -188,7 +198,7 @@ def _start(batch: str, plate: str, popen) -> bool:
         except OSError:
             pass
     live = _live()
-    if len(live) >= LIVE_MAX:  # a batch of many cases would run many opus plans at once (host memory, shared API limits)
+    if len(live) >= _live_max():  # a batch of many cases would run many opus plans at once (host memory, shared API limits)
         print(f"head start {plate}: skipped, {len(live)} already running (Phase B plans in full)", file=sys.stderr, flush=True)
         return False
     cat = os.path.join(mac_plan.MRM_BOT, "s2", f"cat_{plate}.json")

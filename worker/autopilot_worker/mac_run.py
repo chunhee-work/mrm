@@ -697,6 +697,74 @@ def old_select_parts_copies(home: str | None = None) -> list:
     return old
 
 
+class _PlanBeside:
+    """2026-12-11 (playbook 07, Mac TBH3142 2026-11-11: "Launch the planning agent the MOMENT its inputs exist"): with NO head start
+    for this case (none started, LIVE_MAX reached, an earlier failure), Phase B planned only after phase_b.py's photo work (upload
+    with the final names / relabel + reorder: 2-5 min). This starts the same planner the moment phase_b.py has written this run's
+    final names, beside the photo work. Only on a case's first Phase B (no plan made, nothing ticked yet). Its plan is used only when
+    the names are still the same after phase_b.py and no guarded batch file changed while it planned; else it is thrown away and the
+    plan runs as before. Always joined before Phase B goes on (a late write must never land on a later plan).
+    WORKER_PLAN_BESIDE_PHOTOS=off = the old order."""
+
+    def __init__(self, batch: str, plate: str, planner, mark: str, done: str):
+        self.batch, self.plate, self.planner, self.mark, self.done = batch, plate, planner, mark, done
+        self.result: tuple[bool, str] | None = None
+        self.names = ""
+        self.clean = False
+        self.tampered: list[str] = []
+        self.stop = threading.Event()
+        self.t0 = time.time()
+        self.th = threading.Thread(target=self._go, name=f"plan-beside-{plate}", daemon=True)
+
+    @staticmethod
+    def wanted(batch: str, plate: str, mark: str, test: bool) -> bool:
+        if test or os.environ.get("WORKER_PLAN_BESIDE_PHOTOS", "on").lower() in ("off", "0", "no"):
+            return False
+        if os.path.exists(os.path.join(batch, f"headstart_snap_{plate}.json")):
+            return False  # mac_headstart.plan uses (or waits for) the head start
+        return not (_read(mark) or _read(applied_mark(batch, plate)) or _read(os.path.join(batch, f"plan_done_{plate}.txt")))
+
+    def _names_ready(self) -> bool:
+        fin = os.path.join(self.batch, "report", f"final_{self.plate}.json")
+        try:
+            return os.path.getmtime(fin) > self.t0 and bool(_names_hash(self.batch, self.plate))  # written by THIS run's phase_b.py
+        except OSError:
+            return False
+
+    def _go(self) -> None:
+        while not self.stop.is_set() and not self._names_ready():
+            self.stop.wait(0.5)
+        if self.stop.is_set() and not self._names_ready():
+            return
+        time.sleep(1)  # phase_b.py writes final + extras one after the other: let both land
+        self.names = _names_hash(self.batch, self.plate)
+        kept = {f: _bytes(f) for f in _control_files(self.batch, self.plate, self.mark, done=self.done)}
+        try:
+            self.result = self.planner(self.batch, self.plate, "", test=False)
+        except Exception as e:  # noqa: BLE001  (the plan then runs as before)
+            self.result = (False, f"plan beside the photos failed: {type(e).__name__}")
+        # the same last guard as the plan below (egm r11): a guarded batch file the planner changed is put back, and Phase B stops
+        self.tampered = [os.path.basename(f) for f, b in kept.items() if _bytes(f) != b]
+        for f, b in kept.items():
+            if _bytes(f) != b:
+                _put_back(f, b)
+        self.clean = not self.tampered
+
+    def start(self) -> "_PlanBeside":
+        self.th.start()
+        return self
+
+    def finish(self) -> None:
+        """phase_b.py has ended: a planner not started yet is not started any more; a running one is waited for."""
+        self.stop.set()
+        self.th.join()
+
+    def usable(self, names: str) -> tuple[bool, str] | None:
+        if self.result and self.result[0] and self.clean and names and self.names == names:
+            return self.result[0], self.result[1] + " (planned beside the photo work)"
+        return None
+
+
 def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: int | None = None, test: bool = False, manager: str = "", adjuster: str = "",
             timeout: int = 7200, runner=_run, guard=lambda: True) -> MacRun:
     """phase_b.py, then the planner (REVISE on the changed names, or the full plan when Phase A wrote none), then apply_plan.py.
@@ -719,7 +787,14 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
 
     if (early := _undone("the photos")):
         return early
-    code, out = runner([sys.executable, _script("batch", "phase_b.py"), batch, os.path.join(batch, "db"), plate], env, timeout)
+    mark = os.path.join(batch, f"plan_made_{plate}.txt")
+    beside = _PlanBeside(batch, plate, planner, mark, os.path.join(batch, f"plan_done_{plate}.txt")).start() \
+        if _PlanBeside.wanted(batch, plate, mark, test) else None
+    try:
+        code, out = runner([sys.executable, _script("batch", "phase_b.py"), batch, os.path.join(batch, "db"), plate], env, timeout)
+    finally:
+        if beside:
+            beside.finish()  # joined on every path: its plan file never lands after Phase B went on
     run = parse("B", plate, code, out, batch, test=test)
     if re.search(rf"HEALABLE {re.escape(plate)}\b", out):  # every photo is in with the final names: only the order is off, and the
         # stop from _checks_b_photos says the next 完成 fixes it, so photos.py's "do not match ... check by hand" would mislead
@@ -728,10 +803,13 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         run.stops = _checks_b_photos(plate, out) + run.stops
     elif not test and run.ok:
         run.stops += _checks_b_photos(plate, out)
+    if beside and beside.tampered:
+        run.stops.append(f"{plate}: the planning agent changed {', '.join(beside.tampered)} (put back): Step 2 not applied, check the "
+                         f"plan by hand"[:400])
+        return run
     if not run.ok:
         run.photo_stage = not test and "2 photoplan:" in out  # phase_b.py's last line before its first write to Merimen
         return run
-    mark = os.path.join(batch, f"plan_made_{plate}.txt")
     names = _names_hash(batch, plate)
     if not test and not names:  # every guard below is per names: without them a second plan would be ticked on top of the first
         run.stops.append(f"{plate}: phase_b.py wrote no final photo names (report/final_{plate}.json): Step 2 not started")
@@ -759,7 +837,8 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         # the batch is not a working folder of the planner and its files are denied by name (egm r12); as a last guard the files the next scripts trust (ids.txt picks the Merimen case
         # apply_plan.py ticks, the marks decide what runs) are kept as they were and checked after it (egm r11)
         kept = {f: _bytes(f) for f in _control_files(batch, plate, mark, done=os.path.join(batch, f"plan_done_{plate}.txt"))}
-        ok, note = planner(batch, plate, out, test=test)
+        early_plan = beside.usable(names) if beside else None
+        ok, note = early_plan or planner(batch, plate, out, test=test)
         note = no_vendor(note)  # these lines go on the case page: never "Claude" there (owner 2026-12-01)
         run.lines.append(f"Step 2 plan: {note}"[:400])
         changed = [os.path.basename(f) for f, b in kept.items() if _bytes(f) != b]
