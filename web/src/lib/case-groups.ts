@@ -1,8 +1,7 @@
 /**
  * Several folders dropped together are several cases: group the files by the folder each one came from.
  * `pathOf` gives a file's folder path (["Parent","CFE4197","sub"]); a file with no folder has an empty path.
- * A parent folder is looked through only when it holds nothing but case folders: at least two of them, and every one
- * holds a document (PDF or zip). So "All cars/" with a folder per car gives one case per car, while one case folder with
+ * A parent folder is looked through only when at least two of its child folders hold a document (PDF or zip). So "All cars/" with a folder per car gives one case per car, while one case folder with
  * "Documents/" and "Photos/" inside stays ONE case.
  */
 export type CaseGroup = { name: string; files: File[] };
@@ -15,7 +14,7 @@ export function groupsOf(files: File[], pathOf: (f: File) => string[], isDoc: (f
     if (!paths.length || !paths.every((p) => p.length > cut + 1 && p[cut] === paths[0][cut])) break;
     const kids = new Map<string, boolean>(); // child folder -> holds a document
     files.forEach((f, i) => { const k = paths[i][cut + 1]; kids.set(k, (kids.get(k) ?? false) || isDoc(f)); });
-    if (kids.size < 2 || [...kids.values()].some((d) => !d)) break;
+    if ([...kids.values()].filter((d) => d).length < 2) break; // at least two case folders holding a document; a folder without one is then reported by itself
     cut++;
   }
   const by = new Map<string, File[]>();

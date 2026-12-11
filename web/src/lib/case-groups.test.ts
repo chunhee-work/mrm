@@ -21,6 +21,9 @@ test("one case folder holding only Documents/ and Photos/ stays one case", () =>
 test("a folder whose case folders each hold a PDF is looked through even with sub-folders", () => {
   assert.deepEqual(run([["a.pdf", ["All", "A"]], ["b.pdf", ["All", "B", "docs"]], ["c.jpg", ["All", "B", "photos"]]]), [["A", 1], ["B", 2]]);
 });
+test("a folder where only some cars have documents yet is still split, the rest is reported on its own", () => {
+  assert.deepEqual(run([["a.pdf", ["All", "A"]], ["b.pdf", ["All", "B"]], ["c.jpg", ["All", "C"]]]), [["A", 1], ["B", 1], ["C", 1]]);
+});
 test("a single case folder with sub-folders stays one group", () => {
   assert.deepEqual(run([["a.pdf", ["WUH1984"]], ["b.jpg", ["WUH1984", "photos"]]]), [["WUH1984", 2]]);
 });

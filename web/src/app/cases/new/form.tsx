@@ -128,6 +128,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
   const zipLayout = useRef<Map<string, boolean>>(new Map()); // car folders at different levels: refused before upload
   const zipCars = useRef<Map<string, string[] | null>>(new Map()); // vehicle folders of each chosen zip (null: its file list could not be read)
   const leaving = useRef(false); // R2-B01: set once the case exists, so our own redirect never trips the leave guard
+  const isDocFile = (f: File) => kindOf(f) === "pdf" || (kindOf(f) === "bundle_zip" && zipPdf.current.get(keyOf(f)) !== false); // a document: a PDF, or a zip that holds one
   const carsOf = (f: File) => (kindOf(f) === "bundle_zip" ? zipCars.current.get(keyOf(f))?.length ?? 0 : 0); // vehicles in a zip, 0 if none or unknown
   // false once the page is gone (Back during a send): the files already up stay, but no case is made and no credit spent
   const alive = useRef(true);
@@ -163,7 +164,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
       // a zip whose list could not be read may still hold several cars, so it waits too
       const unsure = ok.some((x) => carsOf(x) > 1 || (kindOf(x) === "bundle_zip" && zipCars.current.get(keyOf(x)) === null));
       // several folders will make several cases and charge each: the user sees the list of cases and presses Upload
-      const gs = groupsOf(ok, (x) => pathOfFile.get(x) ?? []); const several = gs.length >= 2 && gs.every((g) => g.name);
+      const gs = groupsOf(ok, (x) => pathOfFile.get(x) ?? [], isDocFile); const several = gs.length >= 2; // folders, or folders with loose files: the user looks first
       if (ok.length && !leftOut && !unsure && !several && !askWs) void send(ok); // two or more workshops: waits for the pick and its Confirm
     }, () => { setBusy(false); setMsg(t("new.dropLost")); }); // the files could not be looked at: the box is free again, never left busy
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -297,7 +298,9 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
         { const z = fs.find((f) => kindOf(f) === "bundle_zip" && (carsOf(f) > 1 || zipCars.current.get(keyOf(f)) === null || zipLayout.current.get(keyOf(f)))); if (z) { left.push(`${g.name}: ${t("new.zipMultiAlone", { name: z.name })}`); continue; } }
         if (fs.length > MAX_FILES) { left.push(`${g.name}: ${t("new.tooMany", { max: String(MAX_FILES), n: String(fs.length) })}`); continue; }
         if (bytes > MAX_TOTAL_BYTES) { left.push(`${g.name}: ${t("new.tooMuch", { gb: String(MAX_TOTAL_BYTES / 1024 ** 3), size: sizeOf(bytes) })}`); continue; }
-        const pre = await fetch("/api/cases/credit");
+        let pre: Response | null = null;
+        try { pre = await fetch("/api/cases/credit"); } catch { pre = null; }
+        if (!pre) { left.push(`${g.name}: ${t("new.fail")}`); stop = true; continue; } // no answer: nothing was made for this folder, and the next ones would fail the same way
         if (pre.status === 403) { if (embed) { setBusy(false); setStep(-1); router.refresh(); embed.onClose(); return; } leaving.current = true; window.location.assign("/dashboard"); return; }
         if (pre.status === 402) { setNoCredit(true); stop = true; continue; }
         const batchId = crypto.randomUUID();
@@ -327,6 +330,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
         if (r && r.status === 402) { setNoCredit(true); stop = true; continue; }
         if (r && r.status === 400 && ((await r.clone().json().catch(() => null)) as { error?: string } | null)?.error === "workshop_unknown") {
           if (made.length) { setFiles((cur) => cur.filter((f) => !made.includes(f))); router.refresh(); } // the cases made stay made and leave the box before a new pick
+          setNotes([...left, ...maybe.map((n) => t("new.groupMaybe", { name: n }))].slice(0, 8));
           wsGone(); return;
         }
         if (r && r.ok) { made.push(...fs); madeN++; continue; }
@@ -350,7 +354,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
       router.refresh();
     }
     setNotes(left.slice(0, 8));
-    setMsg(t(made.length ? "new.groupSome" : "new.groupNone", { made: String(madeN), left: String(groups.length - madeN - maybe.length) }));
+    setMsg(!madeN && groups.length - maybe.length === 0 ? t("new.groupAllMaybe") : t(made.length ? "new.groupSome" : "new.groupNone", { made: String(madeN), left: String(groups.length - madeN - maybe.length) }));
     setUps({});
   }
 
@@ -358,7 +362,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
   async function send(files: File[]) {
     if (busy) return; // a second click while uploading does nothing
     if (askWs && !wsNow.current) { setMsg(t("new.pickWs")); return; }
-    { const gs = groupsOf(files, (f) => pathOfFile.get(f) ?? []); if (gs.length >= 2 && gs.every((g) => g.name)) return sendGroups(files, gs); } // several folders: one case each
+    { const gs = groupsOf(files, (f) => pathOfFile.get(f) ?? [], isDocFile); if (gs.length >= 2 && gs.every((g) => g.name)) return sendGroups(files, gs); } // several folders: one case each
     if (!files.some((f) => kindOf(f) === "pdf" || (kindOf(f) === "bundle_zip" && zipPdf.current.get(keyOf(f)) !== false))) {
       const photoZip = files.find((f) => kindOf(f) === "bundle_zip");
       setMsg(photoZip ? t("new.zipNoPdf", { name: photoZip.name }) : t("new.noDocs")); return;
@@ -454,7 +458,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
   }
 
   const n = files.length;
-  const groups = groupsOf(files, (f) => pathOfFile.get(f) ?? []);
+  const groups = groupsOf(files, (f) => pathOfFile.get(f) ?? [], isDocFile);
   const manyCases = groups.length >= 2 && groups.every((g) => g.name);
   const total = files.reduce((s, f) => s + f.size, 0);
   const nZip = files.filter((f) => kindOf(f) === "bundle_zip").length;
