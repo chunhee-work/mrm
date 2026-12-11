@@ -29,7 +29,7 @@ export const NOT_AVAILABLE = "Photo model not available";
  * At most one queued job per case (a second call while one waits does nothing). One running and one queued is allowed: photos added
  * while the model runs are named by the queued one right after. Returns true when a job was queued.
  */
-export async function queuePhotoModel(caseId: string, o: { claudeNames?: boolean } = {}): Promise<boolean> {
+export async function queuePhotoModel(caseId: string, o: { claudeNames?: boolean; early?: boolean } = {}): Promise<boolean> {
   if (!photoWorkerOn()) return false;
   // claudeNames: a case Claude named before the model was on (or never had a model job) gets one too, so its names become the model's
   const need = o.claudeNames
@@ -41,7 +41,9 @@ export async function queuePhotoModel(caseId: string, o: { claudeNames?: boolean
     WHERE EXISTS (SELECT 1 FROM cases WHERE id = ${caseId} AND deleted_at IS NULL
                     -- a Claude choice counts only while the organisation still allows Claude (photo_fallback = ask)
                     AND (photos_claude_at IS NULL OR NOT EXISTS (SELECT 1 FROM organizations o WHERE o.id = cases.org_id AND o.photo_fallback = 'ask'))
-                    AND photos_done_at IS NULL AND status NOT IN ('checking', 'done', 'uploaded', 'reading')
+                    AND photos_done_at IS NULL AND status NOT IN ('checking', 'done', 'uploaded')
+                    -- early (EARLY_VEHICLE, lib/early-vehicle.ts): the read is still running but the card's car model is already on the case
+                    AND (status <> 'reading' OR ${!!o.early}::boolean)
                     -- the model needs the car model (VEHICLE): a case whose read found none (a failed read) waits for "Read again"
                     AND (coalesce(car_model, '') NOT IN ('', 'OTHER') OR coalesce(case_data->'client_vehicle'->>'model', '') <> ''))
       AND EXISTS (SELECT 1 FROM case_photos WHERE case_id = ${caseId} AND ${need})
@@ -50,6 +52,18 @@ export async function queuePhotoModel(caseId: string, o: { claudeNames?: boolean
   const queued = rowsOf(r).length > 0;
   if (queued) await ringDoorbell(); // plan #273: the worker looks at Neon only when this rings
   return queued;
+}
+
+/**
+ * EARLY_VEHICLE (lib/early-vehicle.ts): the full read found a car model of another class than the early one the photo model ran with.
+ * The model's names (never the adjuster's) wait again, and the model is queued again with the read's car model. -> queued.
+ */
+export async function renameAfterVehicleChange(caseId: string): Promise<boolean> {
+  if (!(await caseOpen(caseId))) return false;
+  await db.execute(sql`
+    UPDATE case_photos SET name_state = 'pending', name_error = NULL, claimed_at = NULL
+    WHERE case_id = ${caseId} AND final_name IS NULL AND named_by = 'dinov2' AND name_state = 'named'`);
+  return queuePhotoModel(caseId);
 }
 
 /**
@@ -99,14 +113,14 @@ export async function chooseClaude(caseId: string): Promise<void> {
  * is queued; as on every case not yet done (owner 2026-12-01), its run then gives its names to the case's photos, Claude's included.
  * While no photo worker beats the choice stands: Claude names the new photos too, and an old job stuck before the choice stays blocked.
  */
-export async function photosAdded(caseId: string): Promise<boolean> {
+export async function photosAdded(caseId: string, o: { early?: boolean } = {}): Promise<boolean> {
   if (!photoWorkerOn()) return false;
   const r2Alive = await r2PhotoAlive();
   await db.execute(sql`
     UPDATE cases SET photos_claude_at = NULL
     WHERE id = ${caseId} AND photos_claude_at IS NOT NULL
       AND (${r2Alive}::boolean OR EXISTS (SELECT 1 FROM worker_runtimes WHERE coalesce(photo_model, '') <> '' AND seen_at > now() - interval '15 minutes'))`);
-  return queuePhotoModel(caseId);
+  return queuePhotoModel(caseId, { early: o.early });
 }
 
 export type ModelStatus = { state: ModelState; fallback: Fallback; waiting: number; claude: boolean; needsRead?: boolean };
