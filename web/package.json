@@ -17,6 +17,7 @@
     "@anthropic-ai/sdk": "^1.8.0",
     "@neondatabase/serverless": "^1.2.1",
     "@vercel/blob": "^2.9.0",
+    "@vercel/speed-insights": "^2.1.1",
     "better-auth": "^1.7.23",
     "drizzle-orm": "^0.45.4",
     "fflate": "^0.8.3",
