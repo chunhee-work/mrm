@@ -162,6 +162,10 @@ Format per model: Merimen model text · case(s) · photo name → catalogue item
 - Shared door values ([FRT & RR Same] Striker / Release Handle / Regulator Motor) → tick once + manual copy, `#1/#2` comment keys.
 - Quarter Panel RH: catalogue only LH on some → manual 962.40 (15 refs, BSK1561).
 - Bumper off the car (WVF4608) → still Bumper Rear Sensor ×2 (user 2026-11-29).
+### Myvi 2005 On 5 Dr Hatch 1.3 EZi (A) (TOTAL LOSS, front + LH side + rear RH) · WUH1984 (web, 2026-12-11)
+- The user added after the website's Step 2: N Chassis Member Front LH, N Runningboard Panel LH (manual part), N Door Glass Front Window LH (tts) (plan had R); R Bodyside Section Front LH + RH, Centre Pillar & Runningboard LH + RH, Chassis Member Front Extension LH, Doorskin Front LH, Doorskin Rear RH, Fender Front Inner Section LH + RH, Front Panel Assembly, Front Pillar Outer LH, Quarter Panel (B) RH, Quarter Panel Inner Striker Reinforcement Panel LH.
+- Bumper Clips [FRT] 9004467555 + [FRT & RR Bumper Same] 9004468378 both at qty 15. Wheel Rim Alloy 42611BZ060 one row qty 2 "Front LH & Rear RH" (front LH tyre + rear RH rim photos).
+- Front door hinges are two part numbers: 68770B1020 = LH Lower (+ RH Upper), 68780B1020 = LH Upper (+ RH Lower) -> comments "Lower LH" / "Upper LH".
 ### Myvi 2011 On 1.3 EZi Premium (A) (rear hit) · TBD8129 (b13)
 - Quarter Panel LH/RH = Bodyside LH/RH 61112BZ560 / 61111BZ480 (no Quarter Panel Outer; ALIAS). Rear Bumper Bracket Side = Bumper Bracket Rear [Support].
 - Bumper Rear Sensor: [ivory white,White] 89341BZ111A0 vs Pearl White 89341BZ110A1 — check.
