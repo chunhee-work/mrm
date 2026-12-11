@@ -378,7 +378,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
     {/* the note is behind the "?", so the reason the button waits is said here, only while it waits */}
     <p role="status" className="hint !text-fg font-medium empty:hidden" data-testid="new-ws-pick">{n > 0 && !ws && msg !== t("new.pickWs") ? t("new.pickWs") : ""}</p></>) : null;
   const submitBtn = (
-    <button className={`btn-primary w-full sm:w-auto sm:min-w-[184px] ${busy ? "cursor-progress !opacity-100 hover:!bg-ice" : ""}`} disabled={busy || (askWs && !ws)} data-testid="new-submit">
+    <button className={`btn-primary w-full sm:w-auto sm:min-w-[184px] [@media(min-width:1280px)]:w-full [@media(min-width:1280px)]:!h-auto [@media(min-width:1280px)]:min-h-12 [@media(min-width:1280px)]:whitespace-normal [@media(min-width:1280px)]:!px-4 [@media(min-width:1280px)]:py-2 ${busy ? "cursor-progress !opacity-100 hover:!bg-ice" : ""}`} disabled={busy || (askWs && !ws)} data-testid="new-submit">
       {busy ? <span className="num">{t("new.uploading")} {Math.max(step, 0)}/{n}</span> : askWs ? t("new.submitWs") : t("new.submit")}
     </button>);
 
@@ -460,7 +460,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
                         <span className="truncate whitespace-pre">{f.name.slice(0, cut)}</span>
                         <span className="shrink-0 whitespace-pre">{f.name.slice(cut)}</span>
                       </span>
-                      <span className="num note flex shrink-0 items-center gap-2.5 !text-[12.5px] text-mute">
+                      <span className={`num note flex shrink-0 items-center gap-2.5 !text-[12.5px] text-mute ${askWs ? "[@media(min-width:1280px)]:hidden" : ""}`}>
                         {state === "failed" && <span className="h-[9px] w-[9px] rounded-full bg-amber" aria-hidden="true" />}
                         {state === "up" ? `${Math.round(pi ?? 0)}%` : sizeOf(f.size)}
                       </span>
@@ -532,10 +532,10 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
               numbered steps with a line between them, so they never read as three of the same thing ("give layering design") */}
           {n > 0 && (
             // no files yet: only the workshop, unnumbered (there is no step 1 or 3 to count with yet)
-            <div className={`grid items-stretch gap-6 ${n === 0 ? "grid-cols-[minmax(0,340px)]" : askWs ? "grid-cols-[minmax(0,340px)_auto] justify-between" : "grid-cols-[minmax(0,1fr)_auto]"}`}>
-              {n > 0 && <div className={`field min-w-0 content-start ${askWs ? "col-span-2 border-b border-hair pb-5" : ""}`}><StepHead n={1} label={t("new.files")} />{fileList}</div>}
+            <div className={`grid items-stretch gap-6 ${n === 0 ? "grid-cols-[minmax(0,340px)]" : askWs ? "grid-cols-[minmax(200px,1fr)_minmax(0,240px)_minmax(0,200px)]" : "grid-cols-[minmax(0,1fr)_auto]"}`}>
+              {n > 0 && <div className="field min-w-0 content-start"><StepHead n={1} label={t("new.files")} />{fileList}</div>}
               {askWs && (
-                <div className="field min-w-0 content-start"><StepHead n={n > 0 ? 2 : undefined} label={t("pf.caseWs")} help={t("new.wsHint")} helpLabel={t("new.wsHelp")} testid="new-ws" />{wsPick}</div>
+                <div className={`field min-w-0 content-start ${n > 0 ? "border-l border-hair pl-6" : ""}`}><StepHead n={n > 0 ? 2 : undefined} label={t("pf.caseWs")} help={t("new.wsHint")} helpLabel={t("new.wsHelp")} testid="new-ws" />{wsPick}</div>
               )}
               {n > 0 && <div className="field content-start border-l border-hair pl-6"><StepHead n={askWs ? 3 : 2} label={t(askWs ? "new.stepConfirm" : "new.stepUpload")} />{submitBtn}</div>}
             </div>

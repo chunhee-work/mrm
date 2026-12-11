@@ -126,7 +126,7 @@ export default function DropZone({
       data-over={over}
       className={`relative rounded-[28px] border border-ice transition-colors duration-150 ${over ? "border-solid bg-icetint ring-1 ring-inset ring-ice" : "border-dashed bg-panel"} ${
         disabled ? "opacity-55" : "cursor-pointer hover:bg-icetint/60"
-      } ${compact ? "flex h-[60px] items-center justify-center" : "flex min-h-[236px] flex-col items-center justify-center px-5 py-8 text-center"}`}
+      } ${compact ? "flex min-h-[76px] flex-wrap items-center justify-center gap-3 px-5 py-3" : "flex min-h-[236px] flex-col items-center justify-center px-5 py-8 text-center"}`}
     >
       <input
         ref={input}
@@ -148,11 +148,11 @@ export default function DropZone({
       )}
       {compact ? (
         <>
-        <button type="button" onClick={pick} disabled={disabled} className="relative flex h-11 items-center gap-2 rounded-full px-4 text-[15px] font-medium text-link disabled:cursor-not-allowed">
+        <button type="button" onClick={pick} disabled={disabled} className="btn-line relative !h-10 gap-2 bg-panel !px-4 disabled:cursor-not-allowed">
           <Plus />
           {addMore}
         </button>
-        {folderLabel && <button type="button" onClick={() => !disabled && folder.current?.click()} disabled={disabled} className="relative flex h-11 items-center gap-2 rounded-full px-4 text-[15px] font-medium text-link disabled:cursor-not-allowed [@media(pointer:coarse)]:hidden">{folderLabel}</button>}
+        {folderLabel && <button type="button" onClick={() => !disabled && folder.current?.click()} disabled={disabled} className="btn-line relative !h-10 bg-panel !px-4 disabled:cursor-not-allowed [@media(pointer:coarse)]:hidden">{folderLabel}</button>}
         </>
       ) : (
         <>
@@ -162,7 +162,7 @@ export default function DropZone({
           <button type="button" onClick={pick} disabled={disabled} className="btn-line relative mt-5 !h-11 bg-panel !px-5">
             {browse}
           </button>
-          {folderLabel && <button type="button" onClick={() => !disabled && folder.current?.click()} disabled={disabled} className="relative mt-2 flex h-11 [@media(pointer:coarse)]:hidden items-center rounded-full px-4 text-[15px] font-medium text-link disabled:cursor-not-allowed" data-testid="new-folder-btn">{folderLabel}</button>}
+          {folderLabel && <button type="button" onClick={() => !disabled && folder.current?.click()} disabled={disabled} className="btn-line relative mt-3 !h-11 bg-panel !px-5 disabled:cursor-not-allowed [@media(pointer:coarse)]:hidden" data-testid="new-folder-btn">{folderLabel}</button>}
         </>
       )}
     </div>
