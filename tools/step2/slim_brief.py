@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+"""Build the Step 2 planning prompt for ONE case with everything inline (2026-12-06, "规划 agent 读得太多").
+
+  python3 tools/step2/slim_brief.py <batch_dir> <PLATE> [--revise] [--out <plan.json>]   -> prints the prompt
+
+The old brief made the agent Read playbook 07 + 08 + 10 + the mistakes log + the catalogue JSON + the price tsv (~230 KB,
+8+ tool round trips). This takes only the planning sections BY HEADING (so it follows the playbooks when they change), only
+this make's part of playbook 10, the case data, the draft and the catalogue as short lines. The agent reads nothing else;
+it only opens a photo when a name is ambiguous and runs price_lookup for a manual row that has no price below.
+SLIM=0 in autorun.py goes back to the old brief.
+Website worker (2026-12-11, web WUH1984: the brief.md prompt took 4 min 40 s; this one ~70 s, A/B on 6 b16 cases recall 95% vs 91%):
+worker/autopilot_worker/mac_plan.py builds its prompt with build(..., names_file=, revise_lines=, price_cmd=, extra=). WORKER_SLIM=off = brief.md.
+"""
+import json, os, re, subprocess, sys
+
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+H = os.path.expanduser("~/mrm-bot")
+
+# `##` headings (prefix match) the planner needs. A heading that is not found is reported on stderr, never silently dropped.
+P07 = ["Rule 1", "Rule 2", "Group codes", "Quantity + comments", "Sensors", "Companion parts", "Labour N / R", "Misc ticks",
+       "Website worker: Thatcham door with no photo", "DCD4004 lessons"]
+P07_PART = {"Tools + commands": r"Thatcham|b14 deep review"}   # only the top-level bullets (with their sub-bullets) that match
+P08 = ["Row comments", "Liners", "Manual-row groups", "Manual parts + pricing", "Quantities to check on every case"]
+MIS = ["Select Parts", "Prices", "14.", "16.", "17."]
+MAKES = ("toyota honda proton perodua mitsubishi nissan hyundai mini mercedes mazda subaru kia ford bmw volkswagen suzuki isuzu "
+         "daihatsu lexus audi volvo peugeot chevrolet").split()
+# exact Misc label texts (tickall matches the text). Used when the catalogue dump has no "misc" list (dumps before 2026-12-06).
+MISC = ["Electrical (check & diagnose)", "Other items", "Underseal materials",
+        "Mounting/dismounting onto Car-O-Liner frame aligner bench; knock, putty & respray to make good clamp marks on RH & LH Rocker Panel",
+        "Floor board sealant", "Tail lamp sealant", "Windscreen sealant, rear", "Number plate, rear", "Number plate, front",
+        "Road test", "Road wheel alignment", "Road wheel balancing", "Air cond system checking", "Air-cond gas (Normal)", "Radiator coolant",
+        "Tyre LH, front", "Tyre RH, front", "Tyre LH, rear", "Tyre RH, rear"]
+VIEW = re.compile(r"(?i)\bview\b|road tax|odometer|chassis number|engine compartment|^dashboard$|tyre (brand|size)")
+
+
+def blocks(path):
+    """[(level, heading, text)] split at every ## / ### heading; level 0 = the text before the first heading."""
+    out, lvl, head, buf = [], 0, "", []
+    for l in open(os.path.join(REPO, path), encoding="utf-8").read().splitlines():
+        m = re.match(r"(#{2,3}) +(.*)", l)
+        if m:
+            out.append((lvl, head, "\n".join(buf))); lvl, head, buf = len(m.group(1)), m.group(2).strip(), [l]
+        else:
+            buf.append(l)
+    out.append((lvl, head, "\n".join(buf)))
+    return out
+
+
+def pick(path, wanted, part=None):
+    """the wanted `##` sections with their `###` children, in file order."""
+    bl, out, found, on = blocks(path), [], set(), None
+    for lvl, head, text in bl:
+        if lvl == 2:
+            on = next((w for w in wanted if head.startswith(w)), None)
+            pk = next((k for k in (part or {}) if head.startswith(k)), None)
+            if pk:
+                found.add(pk); keep, cur = [], []
+                for l in text.splitlines()[1:] + ["- "]:
+                    if l.startswith("- "):
+                        if cur and re.search(part[pk], "\n".join(cur)): keep += cur
+                        cur = [l]
+                    elif cur: cur.append(l)
+                if keep: out.append(f"## {head} (only the planning rules)\n" + "\n".join(keep))
+        if lvl >= 2 and on:
+            found.add(on); out.append(text)
+    for w in list(wanted) + list(part or {}):
+        if w not in found: print(f"slim_brief: heading not found in {path}: {w}", file=sys.stderr)
+    return "\n".join(out).strip()
+
+
+def models(make, model):
+    """playbook 10: the intro, this make's whole section, and any other section whose heading names the make or the model."""
+    mk = re.split(r"[^a-z]", make.lower())[0]
+    rx = [r"\b%s\b" % re.escape(mk)] if mk else []
+    if model: rx.append(r"\b%s\b" % re.escape(model.lower()) if len(model) > 2 and not model.isdigit() else r"\b%s\s*%s\b" % (re.escape(mk), re.escape(model.lower())))
+    hit = lambda h: any(re.search(r, h.lower()) for r in rx)
+    out, sec = [], False
+    for lvl, head, text in blocks("playbook/10-car-models.md"):
+        if lvl == 0: out.append(text); continue
+        if lvl == 2: sec = head.lower().split()[0].startswith(mk) if mk else False
+        other = any(re.search(r"\b%s\b" % m, head.lower()) for m in MAKES if m != mk)
+        if hit(head) or (sec and (lvl == 2 or not other)): out.append(text)
+    return "\n".join(out).strip()
+
+
+def brief_rules():
+    s = open(os.path.join(REPO, "tools", "step2", "brief.md"), encoding="utf-8").read()
+    a = s.index("Rules to apply that the draft often misses:"); b = s.index("## REVISE mode")
+    return s[a:b].strip(), s[b:].strip()
+
+
+def jload(f, d=None):
+    try: return json.load(open(f))
+    except Exception: return d
+
+
+def case(B, p, names_file=None):
+    meta = (jload(os.path.join(B, "meta.json"), {}) or {}).get(p) or (jload(os.path.join(B, "meta_rc.json"), {}) or {}).get(p, "")
+    d = jload(os.path.join(B, "data", f"{p}.json"), {}) or {}
+    rep, cs = d.get("report") or {}, d.get("case") or {}
+    imp = rep.get("impact") or (cs.get("acc") or {}).get("impact") or ""
+    fin = jload(names_file or os.path.join(B, "report", f"final_{p}.json"), []) or []
+    ext = jload(os.path.join(B, "report", f"extras_{p}.json"), []) or []
+    return meta, imp, rep, cs, fin, ext, d.get("notes")
+
+
+def catalogue(p):
+    C = jload(os.path.join(H, "s2", f"cat_{p}.json"))
+    if not C: sys.exit(f"slim_brief: no catalogue ~/mrm-bot/s2/cat_{p}.json (Phase A head start / selcat2.mjs)")
+    lab, g, out = {}, None, []
+    for v, l, _ in C["cat"]:
+        lab[v] = l
+        grp, _, no = v.partition("@")
+        if grp != g: g = grp; out.append(f"-- group {g}@")
+        s = re.sub(r"^[A-Z]{2,3}\d{3,4} ", "", l)                    # Thatcham code, not needed
+        s = s[:-len(no) - 2].rstrip() if no and s.endswith(f"({no})") else s  # the part number is already the value
+        out.append(f"{no}|{s}")
+    return "\n".join(out), [l for l, _ in C["labs"]], lab, (C.get("misc") or MISC)
+
+
+def precedent(p, meta):
+    """N / R / CM of the latest plans for the same make + model (index ~/mrm-bot/s2/models.json, kept by this script)."""
+    f = os.path.join(H, "s2", "models.json"); M = jload(f, {}) or {}
+    if meta and M.get(p) != meta:
+        M[p] = meta; json.dump(M, open(f, "w"), ensure_ascii=False, indent=0)
+    key = lambda t: " ".join(t.lower().split()[:2])
+    same = [q for q, t in M.items() if q != p and meta and key(t) == key(meta) and os.path.exists(os.path.join(H, "s2", f"final_plan_{q}.json"))]
+    same.sort(key=lambda q: -os.path.getmtime(os.path.join(H, "s2", f"final_plan_{q}.json")))
+    out = []
+    for q in same[:2]:
+        P = jload(os.path.join(H, "s2", f"final_plan_{q}.json"), {}) or {}
+        out.append(f"- {q} ({M[q]}): N {json.dumps(P.get('N', []))} | R {json.dumps(P.get('R', []))} | CM {json.dumps(P.get('CM', []))}")
+    # the user's FINAL labour for cases of this model in memory/labour-diff-log.md (plates from the playbook-10 headings of this model)
+    mk, md = (meta.split() + ["", ""])[:2]
+    pl = set()
+    for lvl, head, _ in blocks("playbook/10-car-models.md"):
+        if lvl and md and len(md) > 2 and re.search(r"\b%s\b" % re.escape(md.lower()), head.lower()) and "·" in head:
+            pl |= set(re.findall(r"\b[A-Z]{1,3}\d{1,4}[A-Z]?\b", head.split("·", 1)[1]))
+    try:
+        log = open(os.path.join(REPO, "memory", "labour-diff-log.md"), encoding="utf-8").read().splitlines()
+    except OSError:
+        log = []
+    for q in sorted(pl - {p})[:3]:
+        hit = [l for l in log if re.match(r"- (\*\*%s\*\*|%s:)" % (q, q), l)]
+        out += [f"- labour log, {md} {l[2:1400]}" for l in hit[-2:]]
+    return "\n".join(out)
+
+
+def price(name, model):
+    try:
+        o = subprocess.run([sys.executable, os.path.join(REPO, "tools", "price_lookup.py"), "ref", name, "--model", model],
+                           capture_output=True, text=True, timeout=60, cwd=REPO).stdout
+        m = re.search(r"REF .*?RM([\d,]+\.\d\d)\s+<- median of (\d+) rows, ([^\n]*)", o)
+        return f"{m.group(1).replace(',', '')} ({m.group(2)} rows, {m.group(3).strip()[:60]})" if m else "no reference"
+    except Exception as e:
+        return f"lookup failed ({type(e).__name__})"
+
+
+def build(B, p, revise=False, out=None, names_file=None, revise_lines=None, price_cmd=None, extra="", lookup=True):
+    """names_file: the names to plan on (website head start: headstart_names_<P>.json); revise_lines: the changed names as lines
+    (website REVISE); price_cmd: the price script as the planner may run it; extra: host lines (MANUAL_PRICES / LABOUR_TABLE);
+    lookup=False: no price lookups here (the code prices the manual rows)."""
+    out = out or os.path.join(H, "s2", f"final_plan_{p}.json")
+    pc = price_cmd or "python3 tools/price_lookup.py"
+    meta, imp, rep, cs, fin, ext, notes = case(B, p, names_file)
+    tok = meta.split()
+    make, model = (tok[0] if tok else ""), (tok[1] if len(tok) > 1 else "")
+    cat, labs, lab, misc = catalogue(p)
+    prec = precedent(p, meta)
+    tick = jload(os.path.join(H, "s2", f"tick_{p}.json"), {}) or {}
+    miss = jload(os.path.join(H, "s2", f"miss_{p}.json"), {}) or {}
+    why = miss.get("why") or {}
+    rules, rev = brief_rules()
+    names = [f"{x.get('n')}. {x.get('name')}" for x in fin]
+    prices = [f"- {n}: {price(n, meta)}" for n in (miss.get("missing") or []) if not VIEW.search(n)] if lookup else []
+    S = [f"""You are a Step 2 PLANNING agent for ONE Merimen motor-claim case: {p} ({meta}; impact: {imp or '?'}).
+PLANNING ONLY. Never touch Merimen, never run any .mjs or anything that talks to Chrome. You write ONE file: {out}
+
+Everything you need is in this message: the user's rules (cut from the playbooks), the case's photo names, the draft and the
+whole catalogue. Do NOT read the playbooks, brief.md, the catalogue JSON or tools/price-refs. Allowed tool use, only when needed:
+- open a photo when a name is ambiguous (side, how many sensors, replaced or repaired, steel or alloy wheel):
+  {B}/report/photos/{p}/NN.jpg  (NN = the photo number below, two digits);
+- a price for a manual row that is not listed under PRICES (run from {REPO}):
+  {pc} ref "<part name>" --model "{meta}"   -> one price; note the row count, flag < 5 rows.
+Decide from the names first and write the file once. Before writing, check: every CP value is in the catalogue below and in a
+group that fits the part (07 Group codes: a Boot Lid Hinge under 100@ Front Door is wrong -> the other side's value, qty 2,
+comment "Rear LH & Rear RH"); every N / R / CM text is copied exactly from the LABOUR / MISC lists below."""
+         + (f"\n{extra}" if extra else ""),
+         "# RULES — brief\n" + rules,
+         "# RULES — playbook 07 (Select Parts + Labour)\n" + pick("playbook/07-select-parts-and-labour.md", P07, P07_PART),
+         "# RULES — playbook 08 (estimate details: comments, manual rows, quantities)\n" + pick("playbook/08-estimate-details.md", P08),
+         "# RULES — past mistakes\n" + pick("memory/mistakes-log-sinar-batch2.md", MIS),
+         f"# RULES — playbook 10, this make ({make} {model})\n" + models(make, model),
+         f"# CASE {p}\nMerimen model: {meta}\nImpact: {imp}\nVehicle (case data): {json.dumps(cs.get('veh') or rep.get('veh') or {}, ensure_ascii=False)}"
+         + (f"\nNotes: {json.dumps(notes, ensure_ascii=False)[:600]}" if notes else ""),
+         "## Photo names (the names decide the parts; n = photo number)\n" + "\n".join(names),
+         "## Parts the user added with Space (no photo; select them exactly like a photo name)\n" + (json.dumps(ext, ensure_ascii=False) if ext else "none"),
+         "## DRAFT from step2_plan.py (often wrong: wrong group, same value twice, one side only, missed items — fix it)\n"
+         + "CP:\n" + "\n".join(f"{v} | {lab.get(v, '?? NOT IN CATALOGUE')} | {why.get(v, '')}" for v in tick.get("CP", []))
+         + "\nN: " + json.dumps(tick.get("N", [])) + "\nR: " + json.dumps(tick.get("R", [])) + "\nCM: " + json.dumps(tick.get("CM", []))
+         + "\nNames the draft found no catalogue item for: " + json.dumps(miss.get("missing") or []),
+         "## Earlier cases of the same model (precedent for labour and misc — e.g. which R&R jobs and inner panels the user keeps; NOT rules, "
+         "the photo names of THIS case decide)\n" + (prec or "none"),
+         "## PRICES already looked up for those names (same model -> same brand -> all)\n" + ("\n".join(prices) or "none"),
+         "## CATALOGUE (every item). Line = partno|label ; the CP value is <group>@<partno> with the group header above the line. "
+         "Copy values exactly.\n" + cat,
+         "## LABOUR labels (N and R use ONLY these exact texts)\n" + "\n".join(labs),
+         "## MISC labels (CM uses ONLY these exact texts; the playbook's short names such as \"Car-O-Liner bench\" or \"Windscreen sealant rear\" "
+         "mean the full label here)\n" + "\n".join(misc),
+         f"""# OUTPUT — write {out} as JSON with exactly these keys
+"CP": ["<group>@<partno>", ...]            catalogue values to tick (each value once)
+"N": [labour labels], "R": [labour labels]  exact texts from LABOUR labels
+"CM": [misc labels]                         exact texts from MISC labels (sets: playbook 07 Misc ticks)
+"manual": [["<group>", "<name>", "<price>", "<qty>", "<comment>"], ...]   rows with no catalogue item (photo name)
+"qty": {{"<row name>": "<n>"}}                row name = the catalogue label's part name
+"cmt": {{"<row name>": "<comment>"}}
+"delete": ["<display name>", ...]           Thatcham auto-added rows with no photo (Door Rear LH, Windscreen Front ...)
+"after": [notes for the person applying], "flags": [every doubt, every price with < 5 rows],
+"coverage": {{"<photo name>": "<what covers it: label value / manual / evidence only>"}}   EVERY non-view photo name
+Then reply in 5 lines or fewer: counts (CP/N/R/CM/manual), flags."""]
+    if revise:
+        rv = jload(os.path.join(B, f"revise_{p}.json"), {}) or {}
+        old = open(out).read() if os.path.exists(out) else "{}"
+        changed = ("  " + "\n  ".join(revise_lines)) if revise_lines else (
+            f"  new names:     {json.dumps(rv.get('new') or [], ensure_ascii=False)}\n"
+            f"  removed names: {json.dumps(rv.get('removed') or [], ensure_ascii=False)}")
+        S.insert(1, f"""# REVISE MODE — do NOT plan from zero
+{rev}
+
+The existing plan (made from the MODEL's names) is below. The user's final names differ ONLY in:
+{changed}
+Remove what only a removed name needed, add what each new name needs (companions, labour, misc, qty/cmt, price), fix
+"coverage" for those names, keep everything else as it is, and overwrite {out}.
+
+EXISTING PLAN:
+{old}""")
+    return "\n\n".join(S)
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    o = a[a.index("--out") + 1] if "--out" in a else None
+    print(build(os.path.abspath(a[0]), a[1], "--revise" in a, o))

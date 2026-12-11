@@ -264,6 +264,9 @@ def changes(batch: str, plate: str) -> list[str] | None:
 
 
 def revise_prompt(batch: str, plate: str, out: str, lines: list[str]) -> str:
+    slim = mac_plan.slim_prompt(batch, plate, out, revise_lines=lines)  # the Mac's short REVISE prompt (playbook 07 Autopilot)
+    if slim:
+        return slim
     return (
         f"{mac_plan._brief(batch)}\n\n---\nCase: {plate}. B = {batch}. REVISE mode (see the brief): {out} was planned from the names the "
         f"desk had before the user finished naming. The user has pressed 完成: B/report/final_{plate}.json holds the final names, "
