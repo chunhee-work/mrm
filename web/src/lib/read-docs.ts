@@ -1,4 +1,5 @@
 import "server-only";
+import { splitTallPages } from "./tall-pages";
 import { z } from "zod";
 import { get } from "@/lib/store";
 import type Anthropic from "@anthropic-ai/sdk";
@@ -220,7 +221,8 @@ export async function loadPdf(url: string, name = "file.pdf", open: typeof get =
   checkPdf(name, buf);
   return buf;
 }
-const blobBase64 = async (url: string, name = "file.pdf"): Promise<string> => (await loadPdf(url, name)).toString("base64");
+// owner 2026-12-11 (WUH1984): a very tall scanned page (several A4 sheets in one) is cut into A4-sized pages for the reader only (tall-pages.ts)
+const blobBase64 = async (url: string, name = "file.pdf"): Promise<string> => (await splitTallPages(await loadPdf(url, name))).toString("base64");
 
 /**
  * `deadline` (a time in ms): the model call, with its retries, is ended at that time and the read fails as TIMED_OUT. Without

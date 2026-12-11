@@ -229,3 +229,12 @@ What the owner's Mac repo learned on 2026-12-09/10, brought here in the website'
   `finish.py` runs checkall + sync_check per case), `doctor.sh` drift, `DONE_PLATES`, the artifact 64 MB split, `UPLOAD_SPLIT`
   (tested on the Mac, photo order breaks), phase_a step 5 re-reading `data/<P>.json` and the early create (Claude checks the reader's
   data on the Mac; the worker has no such wait). The naming page already loads 900 px copies.
+
+## 2026-12-11 tall scanned pages are cut for the reader (WUH1984 "pending: Police report" although it was there)
+- A phone scan app (CamScanner) saved the Keputusan, both police reports, the sketch and the police photos as ONE page of 1000 x 6979 pt.
+  The model sees each PDF page as one picture, so that page was shrunk until nothing could be read: every police field came back empty
+  and the case asked for the police report. `tall-pages.ts` cuts every page taller than 2.2 x its width into A4-sized slices (top first,
+  4 % overlap) in the copy the reader gets (`blobBase64` in read-docs.ts, so the second check sees the same pages). The stored file and
+  the Merimen upload are untouched; a file with no tall page is passed on as the same bytes; anything pdf-lib cannot open or cut goes on
+  unchanged. Measured on the real WUH1984 bundle (owner's Mac, tools/step1/webtest): before, every police field empty; after, report
+  no., dates, place, station and the blamed plate RY8801 read, nothing missing (68 s, US$0.30).
