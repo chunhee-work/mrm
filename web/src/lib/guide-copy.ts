@@ -36,7 +36,7 @@ const en: GuideCopy = {
     locked: "Choose one workshop on each case. It cannot be changed once Step 3 (Merimen) begins.",
   },
   steps: [
-    { tag: "Step 1", name: "Documents", lines: ["Press New case and pick files, or drop them on the front page.", "They upload at once.", "One zip, or PDFs and photos.", "We read the documents for you."] },
+    { tag: "Step 1", name: "Documents", lines: ["Press New case and pick files, or drop them on the front page.", "They upload at once.", "One zip, a folder, or PDFs and photos.", "We read the documents for you."] },
     { tag: "Step 2", name: "Name photos", lines: ["We suggest a part name for each damage photo.", "Check the names. Fix any that are wrong.", "Then press Done."] },
     { tag: "Step 3", name: "Merimen", lines: ["We sign in to your own Merimen account.", "The claim is keyed in for you.", "Nothing for you to do.", "This step is ticked when the case is finished."] },
     { tag: "Step 4", name: "Finished", lines: ["The case is done.", "Open it to see the result."] },

@@ -8,6 +8,35 @@ export const ACCEPT = ".zip,.pdf,image/*";
 export function accepted(f: File) {
   return UPLOAD_EXT.test(f.name); // the same list the server enforces (a .gif would be refused there anyway)
 }
+/**
+ * A dropped folder arrives as one entry, not as files: walk it (every level) and hand back the files inside, like a zip's content.
+ * Mac junk (.DS_Store, ._x) is dropped silently. The entries must be taken during the drop event itself, before any await.
+ */
+type Entry = { isFile: boolean; isDirectory: boolean; name: string; file?: (ok: (f: File) => void, err: () => void) => void; createReader?: () => { readEntries: (ok: (e: Entry[]) => void, err: () => void) => void } };
+const junk = (n: string) => n.startsWith(".");
+async function walk(en: Entry, out: File[], depth = 0): Promise<void> {
+  if (junk(en.name) || depth > 8) return;
+  if (en.isFile && en.file) { const f = await new Promise<File | null>((r) => en.file!(r, () => r(null))); if (f) out.push(f); return; }
+  if (en.isDirectory && en.createReader) {
+    const rd = en.createReader();
+    for (;;) { // readEntries returns at most ~100 at a time
+      const batch = await new Promise<Entry[]>((r) => rd.readEntries(r, () => r([])));
+      if (!batch.length) break;
+      for (const c of batch) await walk(c, out, depth + 1);
+    }
+  }
+}
+export async function filesOfDrop(dt: DataTransfer | null): Promise<File[]> {
+  if (!dt) return [];
+  const entries = Array.from(dt.items ?? []).map((i) => (i.kind === "file" ? ((i as unknown as { webkitGetAsEntry?: () => Entry | null }).webkitGetAsEntry?.() ?? null) : null));
+  const plain = Array.from(dt.files ?? []);
+  if (!entries.length || entries.some((e) => !e) || !entries.some((e) => e?.isDirectory)) return plain.filter((f) => !junk(f.name));
+  const out: File[] = [];
+  for (const e of entries) await walk(e as Entry, out);
+  return out;
+}
+/** Files chosen with a folder picker: everything inside it, minus Mac junk. */
+export const filesOfFolderPick = (list: FileList | null) => Array.from(list ?? []).filter((f) => !junk(f.name));
 const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
 // a part of the page that takes files itself (the photo desk inside a first-page line)
 const inEmbedded = (e: DragEvent) => !!(e.target as Element | null)?.closest?.("[data-embedded]");
@@ -44,8 +73,7 @@ export function useFileDrag(enabled: boolean | "off", onFiles: (files: File[]) =
       if (!hasFiles(e) || inEmbedded(e)) return;
       e.preventDefault();
       reset();
-      const files = Array.from(e.dataTransfer?.files ?? []);
-      if (files.length) cb.current(files);
+      void filesOfDrop(e.dataTransfer).then((files) => { if (files.length) cb.current(files); });
     };
     window.addEventListener("dragenter", enter);
     window.addEventListener("dragover", move);
@@ -67,7 +95,7 @@ export function useFileDrag(enabled: boolean | "off", onFiles: (files: File[]) =
  * or picked with the button. Shrinks to a strip once files are chosen.
  */
 export default function DropZone({
-  inputId, compact, disabled, dragOff = false, onFiles, title, hint, browse, addMore,
+  inputId, compact, disabled, dragOff = false, onFiles, title, hint, browse, addMore, folderLabel,
 }: {
   inputId: string;
   compact: boolean;
@@ -78,8 +106,10 @@ export default function DropZone({
   hint: string;
   browse: string;
   addMore: string;
+  folderLabel?: string; // when set, a second button picks a whole folder
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const folder = useRef<HTMLInputElement>(null);
   const over = useFileDrag(!disabled && !dragOff, onFiles);
 
   const pick = () => { if (!disabled) input.current?.click(); };
@@ -103,6 +133,13 @@ export default function DropZone({
         className="sr-only"
         onChange={(e) => { onFiles(Array.from(e.target.files ?? [])); e.target.value = ""; }}
       />
+      {folderLabel && (
+        <input
+          ref={folder} type="file" multiple tabIndex={-1} disabled={disabled} className="sr-only" data-testid="new-folder-input"
+          {...({ webkitdirectory: "" } as Record<string, string>)}
+          onChange={(e) => { onFiles(filesOfFolderPick(e.target.files)); e.target.value = ""; }}
+        />
+      )}
       {compact ? (
         <button type="button" onClick={pick} disabled={disabled} className="relative flex h-11 items-center gap-2 rounded-full px-4 text-[15px] font-medium text-link disabled:cursor-not-allowed">
           <Plus />
@@ -116,6 +153,7 @@ export default function DropZone({
           <button type="button" onClick={pick} disabled={disabled} className="btn-line relative mt-5 !h-11 bg-panel !px-5">
             {browse}
           </button>
+          {folderLabel && <button type="button" onClick={() => !disabled && folder.current?.click()} disabled={disabled} className="relative mt-2 flex h-11 [@media(pointer:coarse)]:hidden items-center rounded-full px-4 text-[15px] font-medium text-link disabled:cursor-not-allowed" data-testid="new-folder-btn">{folderLabel}</button>}
         </>
       )}
     </div>
