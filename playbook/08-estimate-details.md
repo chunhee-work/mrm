@@ -79,7 +79,7 @@
 - List every manual price in the end-of-batch manual-price list (09). [merimen-batch-workflow]
 
 ## Quantities to check on every case
-- Bumper Clips 15 (per bumper) · Grille Clips 9 · Bonnet Hinge 2 (single row) · sensors/brackets 2 (single row) · Boot Lid/Tailgate Hinge 2 (single row) · Tailgate Support Strut 2 (single row) · door hinge single row 2 · rims 2 when both axles share the item. [estimate-companion-parts-rule] [estimate-select-parts-rules-2026-10-17] [mistakes-log-sinar-batch2]
+- Bumper Clips 15 (per bumper; `finish.py` sets every Bumper Clips row to 15 and checkall flags `CLIPS QTY`, user 2026-12-11 web WUH1984: both rows were left at 1) · Grille Clips 9 · Bonnet Hinge 2 (single row) · sensors/brackets 2 (single row) · Boot Lid/Tailgate Hinge 2 (single row) · Tailgate Support Strut 2 (single row) · door hinge single row 2 · rims 2 when both axles share the item. [estimate-companion-parts-rule] [estimate-select-parts-rules-2026-10-17] [mistakes-log-sinar-batch2]
 
 ## Save + verify
 - 2026-12-06: `delrow.mjs` also matches a row by its name without the `[bracket]` ("Windscreen Front" = "Windscreen Front [Tinted Glass]"); `finish.py` deletes once more and then prints `NOT DELETED after the automatic second delete (…): […]` (a note, not a stop) when a planned delete is still there. Never trust a bare "deleted".

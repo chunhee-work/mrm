@@ -104,6 +104,8 @@ The most error-prone step. Read this whole file before every case. Step 2 = sele
 - ⭐⭐ **Front/Rear Bumper selected → its Bumper Bracket MUST be there** (user 2026-10-30, repeated; `checkall.py` now flags a bumper without a bracket/retainer).
 - **Bumper → ALWAYS Bumper Sensor LH & RH + Bumper Bracket LH & RH**, front or rear to match the bumper (confirmed (user 2026-10-20)). [estimate-companion-parts-rule]
 - **Grille** → Grille Clips, qty 9. [estimate-companion-parts-rule]
+- ⭐ **A tyre photo (Front/Rear Tyre LH/RH) → ALSO the Wheel Rim of that corner** (user 2026-12-11, web WUH1984: "Front Tyre LH" photos had no rim; the user added Wheel Rim Alloy). One side-less rim item (Myvi `Wheel Rim Alloy`) → one row, qty = the number of corners, comment "Front LH & Rear RH". The tyre itself stays a Misc tick (below). `step2_plan.py` adds the rim.
+- ⭐ **Cowl Panel Grille LH / RH → ALWAYS also the Cowl Grille Clips** (user 2026-12-11). The catalogue's cowl grille clip item; none → manual row "Cowl Grille Clips". `step2_plan.py` adds it; checkall flags `COWL CLIPS`.
 - ⭐ **Front Bumper Fog Lamp (LH/RH) → ALWAYS also Front Bumper Fog Lamp Finisher (same side)** (user 2026-11-04, WQR9733). Catalogue "Fog Lamp Finisher" / "Bumper Front Fog Lamp Cover" item by part number; none → manual row "Front Bumper Fog Lamp Finisher LH/RH".
 - **Bonnet** → Bonnet Hinge LH + RH (separate items → tick both; else one row qty 2, comment "Front LH & Front RH"). [estimate-companion-parts-rule]
 - **Fender** LH/RH → Fender Liner, same side. [estimate-companion-parts-rule]
@@ -145,6 +147,7 @@ The most error-prone step. Read this whole file before every case. Step 2 = sele
 - **Front Panel replaced** → R on BOTH sides: Chassis Member Front End Closing LH + RH, Chassis Member Front LH + RH Front Section. [estimate-select-parts-rules-2026-10-17] [labour-diff-log]
 - **Fender Front replaced** → R Fender Front Inner Upper (same side). [estimate-select-parts-rules-2026-10-17]
 - **SIDE / door hit** — N: the replaced Door Front/Rear, Runningboard Panel if replaced. R: Door Glass Front/Rear Window, Doorskin, Door Weatherstrip Retainer Panel, Centre Pillar (& Reinforcement), Runningboard Panel Section, Front Pillar Outer. [labour-n-r-selection]
+- ⭐ **A replaced panel that is a MANUAL row still gets its N labour** (user 2026-12-11, WUH1984: manual Runningboard Panel LH had no N; the user ticked N Runningboard Panel LH). Same for a glass that is replaced as a PART: N its (tts) label, not R (WUH1984: Door Glass Front Window LH part -> N "Door Glass Front Window LH (tts)", the plan had R).
 - **Every replaced door** → R its glass: Door Glass Front Window (front door); Door Glass Rear Window + Door Glass Quarter Rear (rear door). **Front door** → R Door Mirror (tts) (don't tick N Door Mirror unless the mirror itself is damaged). [estimate-select-parts-rules-2026-10-17] [labour-diff-log]
 
 ### Labour lessons from the user's corrections (sinar batch 2, 2026-10-20). I ticked far too few R.
