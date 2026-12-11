@@ -100,6 +100,9 @@ def main():
         if any(re.match(r"Cowl (Panel )?Grille", x[0], re.I) and not re.search(r"Clip", x[0], re.I) for x in rows) \
                 and not any(re.search(r"Cowl.*Clip|Clip.*Cowl", x[0], re.I) for x in rows):   # playbook 07 (user 2026-12-11)
             probs.append("COWL CLIPS missing (Cowl Panel Grille selected, no Cowl Grille Clips row)")
+        for x in rows:   # user 2026-12-11: Cowl Grille Clips qty 9
+            if re.search(r"Cowl.*Clip|Clip.*Cowl", x[0], re.I) and str(x[1]).strip() not in ("9", "0"):
+                probs.append(f"CLIPS QTY {x[0]} qty {x[1]} (must be 9)")
         hinges = [x for x in rows if re.search(r"(Boot Lid|Tailgate)( Upper| Lower)? Hinge", x[0])]   # b16 VNF4385 Axia: "Tailgate Upper Hinge LH" (LH/RH share one part no.)
         if len(hinges) == 1 and hinges[0][1] != "2":
             probs.append(f"HINGE {hinges[0][0]} qty {hinges[0][1]} (must be 2 + Rear LH & Rear RH)")

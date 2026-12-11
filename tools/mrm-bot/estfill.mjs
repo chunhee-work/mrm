@@ -17,6 +17,9 @@ function cond(name){var n=(name||'').toLowerCase();
  if(/windscreen|windshield/.test(n))return'Broken';
  if(/centre guide|center guide/.test(n))return'Broken';
  if(/spare wheel retainer/.test(n))return'Bent';   // user 2026-11-04
+ if(/fog lamp (finisher|cover)|lamp finisher/.test(n))return'Broken';   // user 2026-12-11 WUH1984: a finisher is trim, not a lamp
+ if(/splash shield|engine under ?cover/.test(n))return'Broken';   // user 2026-12-11 WUH1984
+ if(/manifold cover|heat ?shield/.test(n))return'Bent';   // user 2026-12-11 WUH1984: Exhaust Manifold Cover is Bent (not a trim cover)
  if(/spare wheel well|wheel well/.test(n))return'Broken';
  if(/lock|striker|hinge/.test(n))return'Bent';
  if(/lamp panel/.test(n))return'Bent';

@@ -129,12 +129,33 @@ def one(p):
     if sq:
         DIRTY.add(p)
         o = safe("setqty.mjs", c, e, "session_base.txt", json.dumps(sq)); out.append("sensor qty 2: " + (o.strip()[-120:] or json.dumps(sq)))
+    # user 2026-12-11 (WUH1984 + 7 b16 cases): a catalogue row keeps its catalogue price, always. Price boxes that moved (rows shifted
+    # down after manual rows were inserted mid-table) are set back to the catalogue price in one page load and read again
+    lp = safe("listprice.mjs", "session_base.txt", c, e)
+    try:
+        lpr = json.loads(lp[lp.rindex("{\"set\""):lp.rindex("}") + 1])
+        if lpr.get("set"):
+            out.append(f"catalogue prices put back: {lpr['set']} rows" + (f", STILL OFF {lpr['after_mismatch']}" if lpr.get("after_mismatch") else ""))
+            DIRTY.add(p)
+    except ValueError:
+        out.append("catalogue price check did not run (listprice.mjs)")
+    # user 2026-12-11 (JMS1491): Front Panel Upper is ONE part: no side comment
+    fpu = {x[0]: "" for x in R if re.match(r"^Front Panel Upper\b(?!.*\b(LH|RH)\b)", x[0]) and len(x) > 6 and str(x[6] or "").strip()}
+    if fpu:
+        f2 = f"{H}/s2/fpu_{p}.json"; json.dump(fpu, open(f2, "w"))
+        safe("setcmt.mjs", c, e, "session_base.txt", f2); out.append("side comment taken off: " + ", ".join(fpu))
     # playbook 07/08 (user 2026-12-11, web WUH1984: both Bumper Clips rows left at 1): every Bumper Clips row = 15, one set per bumper
     cq = [x for x in R if re.match(r"^Bumper Clips\b", x[0], re.I) and str(x[1]).strip() != "15"]
     if cq:
         o = safe("setqty.mjs", c, e, "session_base.txt", json.dumps({"Bumper Clips": "15"})); out.append("clips qty 15: " + (o.strip()[-120:] or str(len(cq))))
         for x in cq:
             x[1] = "15"
+    # user 2026-12-11: every Cowl Grille Clips row = 9
+    wq = [x for x in R if re.search(r"Cowl.*Clip|Clip.*Cowl", x[0], re.I) and str(x[1]).strip() != "9"]
+    if wq:
+        o = safe("setqty.mjs", c, e, "session_base.txt", json.dumps({_key(x): "9" for x in wq})); out.append("cowl clips qty 9: " + (o.strip()[-120:] or str(len(wq))))
+        for x in wq:
+            x[1] = "9"
     for x in R:
         key = re.sub(r"\s*\[.*$", "", x[0]).strip()
         if x[1] == "2" and re.search(CMT_RX, key) and not re.search(r"Door .*Hinge", key) and key not in has:

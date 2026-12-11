@@ -97,7 +97,7 @@ comp(re.search(r"^Grille|\| Grille", txt), "Grille Clips", "grille -> clips")
 if any(re.match(r"(Front|Rear) Tyre (LH|RH)$", n) for n in names):
     comp(True, "Wheel Rim", "tyre -> wheel rim of that corner")
 # user 2026-12-11: Cowl Panel Grille LH / RH ALWAYS comes with the Cowl Grille Clips
-comp(re.search(r"Cowl (Panel )?Grille", txt) or any(re.match(r"Cowl (Panel )?Grille", n) for n in names), "Cowl Grille Clip", "cowl grille -> cowl grille clips", manual="Cowl Grille Clips")
+comp(re.search(r"Cowl (Panel )?Grille", txt) or any(re.match(r"Cowl (Panel )?Grille", n) for n in names), "Cowl Grille Clip", "cowl grille -> cowl grille clips x9 (QTY=9)", manual="Cowl Grille Clips  (qty 9)")
 if re.search(r"(^|\| )Bonnet( |$|\|)", txt + " "):
     comp(True, "Bonnet Hinge LH", "bonnet -> hinge"); comp(True, "Bonnet Hinge RH", "bonnet -> hinge")
 for s in ("LH", "RH"):
