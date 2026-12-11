@@ -73,6 +73,17 @@ def test_single_row_and_odd_brackets_fall_back_to_the_count_rule():
         "Door Front Hinge [Upr. RH,Lwr. LH]": "Upper RH"}
 
 
+def test_perodua_cut_bracket_gives_each_row_its_own_position_wuh1984():
+    # 2026-12-11 web WUH1984 (Myvi): both front hinge rows got "Upper LH & Lower LH"; 68770B1020 is the LH lower one, 68780B1020 the LH upper one
+    rows = [_full("Door Front LH"), _full("Door Glass Front Window LH"),
+            _full("Door Front Hinge [LH Lower RH Upper,LH Lower,RH]"), _full("Door Front Hinge [RH Lower LH Upper,RH Lower,LH]")]
+    fix, stops, _, _ = hc.hinge_rule(rows)
+    assert fix == {"Door Front Hinge [LH Lower RH Upper,LH Lower,RH]": "Lower LH", "Door Front Hinge [RH Lower LH Upper,RH Lower,LH]": "Upper LH"}
+    assert stops == []
+    assert hc.bracket_entries("Door Front Hinge [LH Lower RH Upper,LH Lower,RH]") == [("LH", "Lower"), ("RH", "Upper")]
+    assert hc.bracket_entries("Door Hinge [LH Upper LH Lower]") is None   # one side, two positions: the count rule decides
+
+
 def test_unknown_side_is_a_stop():
     for rows in ([_full("Door Front Hinge [RH Upper,LH Lower]")],
                  [_full("Door Front LH"), _full("Door Front RH"), _full("Door Front Hinge [RH Upper,LH Lower]")]):

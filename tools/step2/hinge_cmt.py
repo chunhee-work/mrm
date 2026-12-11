@@ -85,9 +85,26 @@ def bracket_entries(full):
         s = re.findall(r"\b(LH|RH)\b", part)
         p = re.findall(r"\b(Upper|Upr|Lower|Lwr)\b\.?", part, re.I)
         if len(s) != 1 or len(p) != 1:
-            return None
+            return _paired_entries(m.group(1))
         out.append((s[0], "Upper" if p[0].lower().startswith("up") else "Lower"))
     return out or None
+
+
+def _paired_entries(text):
+    """Perodua's cut catalogue text (WUH1984 2026-12-11, Myvi 68770B1020): `[LH Lower RH Upper,LH Lower,RH]` = ONE part for the LH lower
+    and the RH upper hinge. Every "side position" (or "position side") pair in the bracket, once each; None when no pair is found or a side
+    gets two different positions (then the count rule decides, as before)."""
+    pos = lambda t: "Upper" if t.lower().startswith("up") else "Lower"
+    pairs = [(sd, pos(ps)) for sd, ps in re.findall(r"\b(LH|RH)\s+(Upper|Upr|Lower|Lwr)\b", text, re.I)]
+    if not pairs:   # one reading order only: in "LH Lower RH Upper" the words "Lower RH" are not a pair
+        pairs = [(sd, pos(ps)) for ps, sd in re.findall(r"\b(Upper|Upr|Lower|Lwr)\.?\s+(LH|RH)\b", text, re.I)]
+    out = []
+    for e in pairs:
+        if e not in out:
+            out.append(e)
+    if not out or len({sd for sd, _ in out}) != len(out):
+        return None
+    return out
 
 
 def _door_side(base, supports):

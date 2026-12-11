@@ -89,6 +89,9 @@ def main():
         from collections import Counter
         dup = Counter((x[0], x[2]) for x in rows if len(x) > 5 and x[5] == "manual" and str(x[1]).strip() not in ("0", ""))
         for (nm, pr), k in dup.items():
+            same = [x for x in rows if re.sub(r"\s*\[.*$", "", x[0]).strip() == nm]
+            if len({v for v in has.get(nm, []) if v}) >= len(same):   # WUH1984 (2026-12-11): one shared part no. copied per door, each row its own comment (Rear LH / Rear RH) = not a duplicate
+                continue
             if k > 1:
                 probs.append(f"DUP ROW {nm} x{k} at {pr} (node dedup_rows.mjs <cid> <ext> <session file> \"{nm}\")")
         hinges = [x for x in rows if re.search(r"(Boot Lid|Tailgate)( Upper| Lower)? Hinge", x[0])]   # b16 VNF4385 Axia: "Tailgate Upper Hinge LH" (LH/RH share one part no.)
