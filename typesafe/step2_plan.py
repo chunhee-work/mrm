@@ -93,6 +93,8 @@ for pos in ("Front", "Rear"):     # user 2026-10-20: bumper -> ALWAYS sensors + 
                 if not find(q, f"{pos.lower()} bumper -> {x.lower()}", photo=f"{pos} Bumper"): missing.append(q + f"  (companion: {pos.lower()} bumper)")
 comp(re.search(r"Spoiler Bumper Front|Bumper Front Spoiler", txt), "Bumper Front Cover", "bumper spoiler -> bumper")
 comp(re.search(r"^Grille|\| Grille", txt), "Grille Clips", "grille -> clips")
+# user 2026-12-11: Cowl Panel Grille LH / RH ALWAYS comes with the Cowl Grille Clips
+comp(re.search(r"Cowl (Panel )?Grille", txt) or any(re.match(r"Cowl (Panel )?Grille", n) for n in names), "Cowl Grille Clip", "cowl grille -> cowl grille clips", manual="Cowl Grille Clips")
 if re.search(r"(^|\| )Bonnet( |$|\|)", txt + " "):
     comp(True, "Bonnet Hinge LH", "bonnet -> hinge"); comp(True, "Bonnet Hinge RH", "bonnet -> hinge")
 for s in ("LH", "RH"):

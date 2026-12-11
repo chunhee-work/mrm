@@ -94,6 +94,12 @@ def main():
                 continue
             if k > 1:
                 probs.append(f"DUP ROW {nm} x{k} at {pr} (node dedup_rows.mjs <cid> <ext> <session file> \"{nm}\")")
+        for x in rows:   # playbook 08 (user 2026-12-11 web WUH1984): every Bumper Clips row is 15
+            if re.match(r"^Bumper Clips\b", x[0], re.I) and str(x[1]).strip() not in ("15", "0"):
+                probs.append(f"CLIPS QTY {x[0]} qty {x[1]} (must be 15)")
+        if any(re.match(r"Cowl (Panel )?Grille", x[0], re.I) and not re.search(r"Clip", x[0], re.I) for x in rows) \
+                and not any(re.search(r"Cowl.*Clip|Clip.*Cowl", x[0], re.I) for x in rows):   # playbook 07 (user 2026-12-11)
+            probs.append("COWL CLIPS missing (Cowl Panel Grille selected, no Cowl Grille Clips row)")
         hinges = [x for x in rows if re.search(r"(Boot Lid|Tailgate)( Upper| Lower)? Hinge", x[0])]   # b16 VNF4385 Axia: "Tailgate Upper Hinge LH" (LH/RH share one part no.)
         if len(hinges) == 1 and hinges[0][1] != "2":
             probs.append(f"HINGE {hinges[0][0]} qty {hinges[0][1]} (must be 2 + Rear LH & Rear RH)")

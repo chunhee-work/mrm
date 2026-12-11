@@ -196,13 +196,14 @@ const set=await page.evaluate(({COND,MISC,T})=>{eval(COND);eval(MISC);const o={p
     // door hinge comments: finish.py's hinge rule / door_hinge_cmts only, as on the old chain (one rule for both paths)
     if(/Door Regulator Motor/i.test(full)){const m=br.match(new RegExp('\\b'+sd+'([FR])\\b'));if(m)return (m[1]==='F'?'Front ':'Rear ')+sd;}
     return c;};o.alt={};
-  const catKeys=new Set(rows.filter(r=>!r.isMan).map(r=>r.key));const seen={};
+  const catKeys=new Set(rows.filter(r=>!r.isMan).map(r=>r.key));const seen={};const qseen={};   // 2026-12-11 web WUH1984: qty keys 'Bumper Clips#1' / '#2' (n-th row of that name, page order) were never matched, both clips rows stayed at 1
+  
   // delrow's rule (§3): a wanted name with an exact row deletes only that row; the bracket-free name counts only when no row has it exactly
   const exactW=new Set(D.filter(w=>rows.some(r=>r.full===w)));
   for(const r of rows){const i=r.i;
     if(D.includes(r.full)||(D.includes(r.key)&&!exactW.has(r.key))){try{PQty(String(i),0);o.del.push(r.full);}catch(e){o.del.push('ERR '+r.full);}continue;}
     const p=document.querySelector('[name=PDC'+i+']');if(p&&!p.readOnly&&r.full){p.value=cond(r.full);p.dispatchEvent(new Event('input',{bubbles:true}));p.dispatchEvent(new Event('change',{bubbles:true}));o.pdc++;}
-    for(const k in Q){if(r.key.startsWith(k)){const q=document.querySelector('[name=PBT'+i+']');if(q&&String(q.value)!==String(Q[k])){q.readOnly=false;q.value=Q[k];q.dispatchEvent(new Event('input',{bubbles:true}));q.dispatchEvent(new Event('change',{bubbles:true}));if(q.onchange)q.onchange();}if(q)o.qty.push(r.key+'='+Q[k]);}}
+    qseen[r.key]=(qseen[r.key]||0)+1;for(const k in Q){const mq=k.match(/^(.*)#(\d+)$/);if(r.key.startsWith(mq?mq[1]:k)&&(!mq||+mq[2]===qseen[r.key])){const q=document.querySelector('[name=PBT'+i+']');if(q&&String(q.value)!==String(Q[k])){q.readOnly=false;q.value=Q[k];q.dispatchEvent(new Event('input',{bubbles:true}));q.dispatchEvent(new Event('change',{bubbles:true}));if(q.onchange)q.onchange();}if(q)o.qty.push(r.key+'='+Q[k]);}}
     // comment: catalogue row -> plan cmt[name]; manual row -> its own manual[4], else cmt[name]. A planner's explicit 'Name#n' key still counts rows in page order.
     seen[r.key]=(seen[r.key]||0)+1;let c;const ml=man[r.key.toLowerCase()]||[];let m=ml[0];if(r.isMan&&ml.length){const lk=r.key.toLowerCase();mseen[lk]=(mseen[lk]||0)+1;m=ml[Math.min(mseen[lk],ml.length)-1];}
     if((r.key+'#'+seen[r.key]) in C)c=C[r.key+'#'+seen[r.key]];
