@@ -174,11 +174,16 @@ def ref_info(blocks, kw, model):
     AB = {"frt": "front", "fr": "front", "rr": "rear", "assy": "assembly", "l": "lh", "r": "rh"}
     toks = lambda t: [AB.get(w, w) for w in re.findall(r"[a-z0-9]+", re.sub(r"\[[^]]*\]|\([^)]*\)", " ", t.lower()))]
     want = toks(kw)
+    KIND = {"trim", "clip", "clips", "moulding", "garnish", "cover", "seal", "weatherstrip", "bracket", "finisher", "lamp", "badge", "emblem",
+            "retainer", "sticker", "liner", "mat", "handle", "switch", "sensor", "motor", "hinge", "lock", "striker", "strut", "reinforcement",
+            "inner", "extension", "bolt", "nut", "screw", "rubber", "pad", "cap", "bush", "mounting"}
     def hits(pred):
         rows = [(num(c[-1]), c[0], b["model"]) for b in blocks if pred(b) for c in b["parts"] if num(c[-1]) > 0]
         def match(w2):
             exact = [r for r in rows if sorted(toks(r[1])) == sorted(w2)]          # same words, any order (Door Hinge Front LH = Door Front Hinge LH)
-            return exact or [r for r in rows if all(w in toks(r[1]) for w in w2)]  # else: contains all the words
+            # else: contains all the words, but never a DIFFERENT kind of part (owner 2026-12-11, WUH1984: "Front Pillar RH" took
+            # "Front Pillar Outer Trim RH" RM7.40): a reference with an extra part-kind word the query lacks is not the same part
+            return exact or [r for r in rows if all(w in toks(r[1]) for w in w2) and not ((set(toks(r[1])) - set(w2)) & KIND)]
         sw = {"lh": "rh", "rh": "lh"}
         return match(want) or match([sw.get(w, w) for w in want])   # 2026-11-04: the other side's price at the same level beats a looser level
     tiers = []

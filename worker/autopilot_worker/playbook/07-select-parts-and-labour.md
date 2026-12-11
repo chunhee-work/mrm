@@ -90,6 +90,7 @@ The most error-prone step. Read this whole file before every case. Step 2 = sele
 - Qty = the blue number button at the row's left (click to change 1 → 2). Check qty on every case ("u missed all"). [estimate-select-parts-rules-2026-10-17]
 - Catalogue clips come in at qty 1 → fix to 15 in 08 with `setqty.mjs`. [merimen-batch-workflow]
 - Paired items as ONE row (qty 2 + comment) only when the catalogue has a single side-less/one-side item or it is a manual row. If the catalogue has separate LH/RH (or Upper/Lower) items, tick each, no comment. [estimate-companion-parts-rule]
+- **Front Panel Upper is ONE part: never a side comment** (user 2026-12-11, JMS1491 had "RH"). `finish.py` takes such a comment off.
 - Comments: rear pair "Rear LH & Rear RH"; front pair "Front LH & Front RH"; door hinge pair "Upper LH & Lower LH" / "Upper RH & Lower RH". [estimate-companion-parts-rule]
 - Never strip a comment the user already put on a row. [estimate-companion-parts-rule]
 
@@ -105,7 +106,7 @@ The most error-prone step. Read this whole file before every case. Step 2 = sele
 - **Bumper → ALWAYS Bumper Sensor LH & RH + Bumper Bracket LH & RH**, front or rear to match the bumper (confirmed (user 2026-10-20)). [estimate-companion-parts-rule]
 - **Grille** → Grille Clips, qty 9. [estimate-companion-parts-rule]
 - ⭐ **A tyre photo (Front/Rear Tyre LH/RH) → ALSO the Wheel Rim of that corner** (user 2026-12-11, web WUH1984: "Front Tyre LH" photos had no rim; the user added Wheel Rim Alloy). One side-less rim item (Myvi `Wheel Rim Alloy`) → one row, qty = the number of corners, comment "Front LH & Rear RH". The tyre itself stays a Misc tick (below). `step2_plan.py` adds the rim.
-- ⭐ **Cowl Panel Grille LH / RH → ALWAYS also the Cowl Grille Clips** (user 2026-12-11). The catalogue's cowl grille clip item; none → manual row "Cowl Grille Clips". `step2_plan.py` adds it; checkall flags `COWL CLIPS`.
+- ⭐ **Cowl Panel Grille LH / RH → ALWAYS also the Cowl Grille Clips, qty 9** (user 2026-12-11). The catalogue's cowl grille clip item; none → manual row "Cowl Grille Clips". `step2_plan.py` adds it; checkall flags `COWL CLIPS`.
 - ⭐ **Front Bumper Fog Lamp (LH/RH) → ALWAYS also Front Bumper Fog Lamp Finisher (same side)** (user 2026-11-04, WQR9733). Catalogue "Fog Lamp Finisher" / "Bumper Front Fog Lamp Cover" item by part number; none → manual row "Front Bumper Fog Lamp Finisher LH/RH".
 - **Bonnet** → Bonnet Hinge LH + RH (separate items → tick both; else one row qty 2, comment "Front LH & Front RH"). [estimate-companion-parts-rule]
 - **Fender** LH/RH → Fender Liner, same side. [estimate-companion-parts-rule]
