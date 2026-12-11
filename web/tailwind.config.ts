@@ -18,6 +18,7 @@ export default {
         bay: v("bay"), // the room — page
         panel: v("panel"), // raised surface — cards, inputs, menus
         panel2: v("panel2"), // second level — hover, wells
+        rowhover: v("rowhover"), // a list line under the pointer
         hair: v("hair"), // hairline
         hair2: v("hair2"), // a stronger hairline, for line drawings
         hairsoft: v("hairsoft"), // faint grid
