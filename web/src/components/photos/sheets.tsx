@@ -228,3 +228,53 @@ export function HelpSheet({ onClose, t }: { onClose: () => void; t: PT }) {
     </Sheet>
   );
 }
+
+// ───────────── a photo full size, over the window (owner 2026-12-11) ─────────────
+export type ViewItem = { id: number; n: number; name: string | null; src: string };
+
+/** Full-size photo over the Name photos window: × / Esc / a press on the dark area close it, ← → (or the side buttons) go to the photo before / after. */
+export function PhotoViewer({ items, id, total, onGo, onClose, t }: {
+  items: ViewItem[]; id: number; total: number; onGo: (id: number) => void; onClose: () => void; t: PT;
+}) {
+  const at = items.findIndex((x) => x.id === id);
+  const cur = items[at < 0 ? 0 : at];
+  const ref = useRef({ at, items, onGo, onClose }); ref.current = { at, items, onGo, onClose };
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => { setLoaded(false); }, [cur?.id]);
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    const onKey = (e: KeyboardEvent) => {
+      const r = ref.current;
+      const go = (d: number) => { const nx = r.items[r.at + d]; if (nx) r.onGo(nx.id); };
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); r.onClose(); }
+      else if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); e.stopPropagation(); go(-1); }
+      else if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); e.stopPropagation(); go(1); }
+      else if (e.key === "Tab") e.preventDefault();
+      else if (!e.metaKey && !e.ctrlKey && !e.altKey) e.stopPropagation();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => { window.removeEventListener("keydown", onKey, true); before?.focus?.({ preventScroll: true }); };
+  }, []);
+  if (!cur) return null;
+  const nav = "absolute top-1/2 z-[1] grid h-12 w-12 -translate-y-1/2 place-items-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-colors hover:bg-black/75 disabled:hidden";
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex flex-col bg-black/85" role="dialog" aria-modal="true" aria-label={t("viewFull", { n: cur.n })} data-testid="photo-viewer"
+      onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <div className="flex shrink-0 items-center gap-3 px-4 py-3 text-white" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+        <span className="font-mono text-[13px] font-semibold">{cur.n}<span className="text-white/60">/{total}</span></span>
+        <span className="min-w-0 flex-1 truncate text-[15px] font-semibold" data-testid="viewer-name">{cur.name ?? t("noName")}</span>
+        <button type="button" autoFocus onClick={onClose} aria-label={t("close")} className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-white hover:bg-white/15"><Cross /></button>
+      </div>
+      <div className="relative flex min-h-0 flex-1 items-center justify-center px-2 pb-[max(12px,env(safe-area-inset-bottom))] sm:px-14" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img key={cur.id} src={cur.src} alt={t("photoAlt", { n: cur.n, name: cur.name ?? t("noName") })} onLoad={() => setLoaded(true)} draggable={false}
+          className={`max-h-full max-w-full select-none rounded-[8px] object-contain transition-opacity duration-150 ${loaded ? "opacity-100" : "opacity-0"}`} data-testid="viewer-img" />
+        {!loaded && <span className="absolute text-[13px] text-white/70" aria-hidden="true">…</span>}
+        <button type="button" disabled={at <= 0} onClick={() => onGo(items[at - 1].id)} aria-label={t("viewPrev")} className={`${nav} left-2 sm:left-3`}><svg aria-hidden="true" viewBox="0 0 16 16" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10 3L5 8l5 5" /></svg></button>
+        <button type="button" disabled={at >= items.length - 1} onClick={() => onGo(items[at + 1].id)} aria-label={t("viewNext")} className={`${nav} right-2 sm:right-3`}><svg aria-hidden="true" viewBox="0 0 16 16" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 3l5 5-5 5" /></svg></button>
+      </div>
+    </div>
+  );
+}

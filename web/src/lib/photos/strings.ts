@@ -148,6 +148,9 @@ const en: Dict = {
   tabEdited: "{n} changed",
   workshop: "Workshop",
   photoAlt: "Photo {n}: {name}",
+  viewFull: "View photo {n} full size",
+  viewPrev: "Previous photo",
+  viewNext: "Next photo",
   noName: "no name yet",
   fileType: "Merimen type",
 };
@@ -296,6 +299,9 @@ const zh: Dict = {
   tabEdited: "已改 {n}",
   workshop: "修车厂",
   photoAlt: "第 {n} 张：{name}",
+  viewFull: "放大查看第 {n} 张",
+  viewPrev: "上一张",
+  viewNext: "下一张",
   noName: "还没有名称",
   fileType: "Merimen 类型",
 };
@@ -444,6 +450,9 @@ const ms: Dict = {
   tabEdited: "{n} diubah",
   workshop: "Bengkel",
   photoAlt: "Gambar {n}: {name}",
+  viewFull: "Lihat gambar {n} saiz penuh",
+  viewPrev: "Gambar sebelumnya",
+  viewNext: "Gambar seterusnya",
   noName: "belum ada nama",
   fileType: "Jenis Merimen",
 };
