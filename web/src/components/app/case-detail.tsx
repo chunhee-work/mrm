@@ -92,6 +92,7 @@ export default function NeedCard({ row, orgId, sent, onSent, onPhotos, onBusy }:
   const button = `btn-primary relative w-full overflow-hidden !gap-2.5 !px-5 sm:w-auto sm:min-w-[168px] ${busy ? "cursor-progress hover:!bg-ice" : ""}`;
 
   let need: React.ReactNode; // what is needed, in plain words
+  let photosRow: React.ReactNode = null; // photo names link: its own line under the banner, not inside the amber box
   let act: React.ReactNode = null; // the one button, if there is something the user can do here
   if (sent) {
     need = (
@@ -124,6 +125,20 @@ export default function NeedCard({ row, orgId, sent, onSent, onPhotos, onBusy }:
     ) : (
       <p className={say}>{t("dash.d.missingAny")}</p>
     );
+        {/* R3-B01 / B06: always one line about the photo names: how many to check, "press 完成", or confirmed */}
+        photosRow = (row.deskTotal ?? 0) > 0 ? (
+          (() => {
+            const inner = (
+              <>
+                {row.photosDone && !row.deskConfirm ? <Tick className="h-4 w-4 text-go" /> : <Photo />}
+                <span>{row.deskConfirm ? t("dash.d.photosN", { n: String(row.deskConfirm), total: String(row.deskTotal ?? 0) }) : row.photosDone ? t("dash.d.photosDone", { total: String(row.deskTotal ?? 0) }) : t("dash.d.photosPress", { total: String(row.deskTotal ?? 0) })}</span>
+              </>
+            );
+            return onPhotos
+              ? <button type="button" onClick={onPhotos} className="btn-quiet" data-testid="photos-link">{inner}</button>
+              : <Link href={`/cases/${row.id}/photos`} className="btn-quiet" data-testid="photos-link">{inner}</Link>;
+          })()
+        ) : null;
     act = (
       <div className="grid gap-3">
         <input
@@ -157,20 +172,6 @@ export default function NeedCard({ row, orgId, sent, onSent, onPhotos, onBusy }:
             />
           )}
         </button>
-        {/* R3-B01 / B06: always one line about the photo names: how many to check, "press 完成", or confirmed */}
-        {(row.deskTotal ?? 0) > 0 && (
-          (() => {
-            const inner = (
-              <>
-                {row.photosDone && !row.deskConfirm ? <Tick className="h-4 w-4 text-go" /> : <Photo />}
-                <span>{row.deskConfirm ? t("dash.d.photosN", { n: String(row.deskConfirm) }) : row.photosDone ? t("dash.d.photosDone") : t("dash.d.photosPress")}</span>
-              </>
-            );
-            return onPhotos
-              ? <button type="button" onClick={onPhotos} className="btn-quiet !w-full sm:!w-auto" data-testid="photos-link">{inner}</button>
-              : <Link href={`/cases/${row.id}/photos`} className="btn-quiet !w-full sm:!w-auto" data-testid="photos-link">{inner}</Link>;
-          })()
-        )}
       </div>
     );
   } else if (row.status === "failed") {
@@ -187,7 +188,7 @@ export default function NeedCard({ row, orgId, sent, onSent, onPhotos, onBusy }:
     const label = (
       <>
         {row.photosDone && !row.deskConfirm ? <Tick className="h-4 w-4" /> : <Photo />}
-        <span id={actId}>{row.deskConfirm ? t("dash.d.photosN", { n: String(row.deskConfirm) }) : row.photosDone ? t("dash.d.photosDone") : (row.deskTotal ?? 0) > 0 ? t("dash.d.photosPress") : t("dash.d.photos")}</span>
+        <span id={actId}>{row.deskConfirm ? t("dash.d.photosN", { n: String(row.deskConfirm), total: String(row.deskTotal ?? 0) }) : row.photosDone ? t("dash.d.photosDone", { total: String(row.deskTotal ?? 0) }) : (row.deskTotal ?? 0) > 0 ? t("dash.d.photosPress", { total: String(row.deskTotal ?? 0) }) : t("dash.d.photos")}</span>
       </>
     );
     // on the first page the desk opens in the line itself (onPhotos); elsewhere the button goes to the desk page
@@ -198,6 +199,7 @@ export default function NeedCard({ row, orgId, sent, onSent, onPhotos, onBusy }:
 
   // no second box and no second heading: the banner sits right under the case's title
   return (
+    <>
     <li className={`list-none border-b border-hair px-5 py-5 sm:px-8 ${sent ? "bg-gotint" : "bg-ambertint"}`} role={row.status === "failed" ? "alert" : "status"}>
       <h3 id={titleId} className="sr-only">{row.plate || t("dash.noPlate")}</h3>
       <div className="flex flex-wrap items-start justify-between gap-x-10 gap-y-4">
@@ -206,5 +208,7 @@ export default function NeedCard({ row, orgId, sent, onSent, onPhotos, onBusy }:
       </div>
       {err && !sent && <p role="alert" className="field-error mt-3">{err}</p>}
     </li>
+    {photosRow && <li className="list-none border-b border-hair bg-white px-5 py-3 sm:px-8">{photosRow}</li>}
+    </>
   );
 }
