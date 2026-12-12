@@ -105,6 +105,17 @@ def apply_case(rows, vehicle, norm, save=None):
                 log.append(f"plain Rear Lamp -> Rear Lamp {to}")
         if changed:
             save()
+    # user 2026-12-12 ("when the last few images are Boot Floor, Floor Panel would not appear"): a model "Floor Panel" with Boot Floor
+    # among the 3 photos before it is the boot floor -> Boot Floor, marked unsure (runs flip one after another). In past Merimen cases
+    # only 30 of 2,278 Floor Panel photos came within 3 after a Boot Floor. A name the user typed is never changed.
+    named = rs_with_name(rows); bf = 0
+    for i, r in enumerate(named):
+        if r["name"] == "Floor Panel" and r.get("how") in (None, "model") and any(x["name"] == "Boot Floor" for x in named[max(0, i - 3):i]):
+            r["alts"] = ["Floor Panel"] + [a for a in r.get("alts", []) if a not in ("Floor Panel", "Boot Floor")]
+            r["name"], r["conf"] = "Boot Floor", min(r.get("conf", 0), 0.59); bf += 1
+    if bf:
+        log.append(f"{bf} Floor Panel after Boot Floor -> Boot Floor")
+        save()
     return log
 
 
