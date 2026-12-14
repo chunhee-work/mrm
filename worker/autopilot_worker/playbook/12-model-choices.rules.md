@@ -8,6 +8,7 @@ Read with playbook 02 "Vehicle model" before every create. **The RC always wins*
 ## Rules
 1. **Date bracket.** Use the RC **Tarikh Pendaftaran** to choose the generation ("YYYY On" / "YYYY To YYYY") and the `[mm/yy-mm/yy]` bracket that contains it, not the newest bracket.
    - For a **used import** (Status Asal "KENDERAAN IMPORT TERPAKAI", e.g. MINI, Mercedes, Alphard/Vellfire), the bracket must hold the **Tahun Dibuat** (year made).
+     - ⭐ **Year made on a model-change year → take the newer bracket that the registration falls in or nearest to, and the grade the insurance schedule names** (user 2026-12-14, WUH8189 BMW 525i: made 2007, registered 09/2010, schedule "5 25I SPORTS … E60 FACELIFT" → `525i Sports (E60) N52B25 215Bhp (A) [08/07-04/10]`, not the pre-facelift `525i (E60) … [09/03-07/07]`; "it's 2010 and this is also 04/2010").
    - Mistakes seen:
      - Myvi 1.5 SE registered 2016 was given [09/11-12/14]; it should be [01/15-10/17].
      - Alza 1.5 SE registered 2014 was given [09/18-07/22].
