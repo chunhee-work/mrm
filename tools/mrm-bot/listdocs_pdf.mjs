@@ -6,4 +6,8 @@ await page.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRdoc&fuse
 await page.waitForFunction(() => /\d+\s[^]*Load (PDF|JPG)/.test(document.body.innerText), null, { timeout: 30000 }).catch(() => {}); await page.waitForTimeout(1500);
 // a document row reads "<n>\t<date>\t<name>\t\tLoad PDF" (the page header row also contains the words, so require the row number first)
 const n = await page.evaluate(() => [...document.querySelectorAll('tr')].filter(tr => (/^\s*\d+\s/.test(tr.innerText) && /Load PDF/.test(tr.innerText))).length);
+if (process.env.LISTROWS) { // 2026-12-14: also print each PDF row's text (one line, "ROW: ...") so the caller can see WHICH documents are there
+  const rows = await page.evaluate(() => [...document.querySelectorAll('tr')].filter(tr => (/^\s*\d+\s/.test(tr.innerText) && /Load PDF/.test(tr.innerText))).map(tr => tr.innerText.replace(/\s+/g, ' ').trim()));
+  for (const r of rows) console.log('ROW: ' + r);
+}
 console.log(n); await page.close(); await b.close();
