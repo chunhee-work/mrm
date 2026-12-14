@@ -4,7 +4,7 @@ import { fileIdentity, fileProblem, uploadRefusal, type Photo } from "@/lib/phot
 import { MAX_BYTES, MAX_REGISTER, photoPath } from "@/lib/photos/rules";
 
 // Photo intake in the browser (plan #9, M / AO): per file a ~900 px JPEG copy, then the original, straight to the private
-// store; 4 files at a time; each upload retried twice (never after the server said no); one registration per 40 files.
+// store; 3 files at a time; each upload retried twice (never after the server said no); one registration per 40 files.
 
 export type UploadReport = { added: Photo[]; duplicates: string[]; failed: { name: string; reason: string }[]; unchecked: number };
 type Ready = { blobPath: string; thumbPath: string; name: string; size: number; hash: string | null };
@@ -113,7 +113,7 @@ export async function uploadPhotos(
       onProgress(++done, files.length);
     }
   }
-  await Promise.all(Array.from({ length: 4 }, worker));
+  await Promise.all(Array.from({ length: 3 }, worker));
 
   const list = ready.filter((r): r is Ready => r != null); // file order is kept
   for (let i = 0; i < list.length; i += MAX_REGISTER) {

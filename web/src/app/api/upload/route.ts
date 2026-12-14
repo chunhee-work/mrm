@@ -27,7 +27,7 @@ export async function POST(req: Request) {
     try {
       if (!(await takeUploadToken(me.orgId, "case", Date.now(), items.length))) return NextResponse.json({ error: "refused" }, { status: 429 });
       const tickets = await Promise.all(items.map(async (payload) => {
-        try { return await handleUpload({ body: { type: "blob.generate-client-token", payload } as HandleUploadBody, request: req, limits, onBeforeGenerateToken: async (pathname) => { guard(pathname); return opts; } }); }
+        try { return await handleUpload({ body: { type: "blob.generate-client-token", payload: { ...payload, multipart: false } } as HandleUploadBody, request: req, limits, onBeforeGenerateToken: async (pathname) => { guard(pathname); return opts; } }); }
         catch { return null; } // that file asks for its own ticket and gets the real reason
       }));
       return NextResponse.json({ tickets });
