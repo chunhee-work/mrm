@@ -54,6 +54,7 @@
 - Green = has parts/price data (option class `clsMTRModelLevel1`, background rgb(218,250,220)); white = `clsMTRModelLevel0`, no data. Pick a green variant whenever one fits the RC; dump options with `dumpmodels_sinar.mjs` (`c` = class). [car-model-report-warning]
 - White model chosen → mark ⚠️ in the step-12 car-model report and say why no green one fitted (see 09). [car-model-report-warning]
 - Model registration is valid only 3 days; changing it later costs RM12 → get it right first time. [merimen-model-variant-trim-match]
+- ⭐ **Wrong model on a case already created → `node setmodel.mjs <cid> <ext> <option value> [save]`** (2026-12-14, WUH8189 523i → 525i Sports, user "figure out how to do it"). The page is the claim's **Edit Reg** (`MTRclaim dsp_clmreg &caseid &extid &tpins=0`, the create form again): only `ddlbModel` is set, every other field is compared before the submit ("Next (Save & Return) >>" = `SubmitEntry()`), then the page is read again. Without `save` = dry run. The option value comes from `~/mrm-bot/model_opts_sinar.json`. Do it BEFORE Step 2 (the Select Parts catalogue follows the model), within the 3 days; check with `vmodel.mjs` after. WUH8189: no alert, only the model changed.
 - The model string decides body type for photos (4 Dr/Sal = Boot Lid; 5 Dr/Hatch/MPV = Tailgate) and PERODUA/LORRY naming → start the photo artifact (03) as soon as the model is chosen. [case-workflow-order]
 
 ## After "Next (Enter Details)"

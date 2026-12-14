@@ -34,6 +34,7 @@ def side(s):
 # photo name -> catalogue wording (playbook 07 / 10). ONLY pairs the USER confirmed (user 2026-11-04: never add a pair on my own
 # judgement — the PART NUMBER decides). An unconfirmed pair = check the part number first, never alias by name.
 ALIAS = [
+    (r"Front Chassis Member (LH|RH)", "Fender Front Inner Wheel House & Chassis Member"),   # user 2026-12-14 b17 CBL181 Kancil: one combined part (Kenari too)
     (r"Rear Lamp Panel", "Quarter Panel Extension"),   # 2026-11-29 b13 TCT5203: Perodua 61031 = Rear Lamp Panel / Quarter Panel Extension [Rear]
     (r"Tailgate Support Strut", "Tailgate Support"),   # 2026-11-29 b13 WLP3140 Kelisa: one value "Tailgate Support" qty 2
     (r"Rear Bumper Bracket Side", "Bumper Rear Mounting Bracket|Bumper Bracket Rear|Bumper Rear Retainer"),   # 2026-11-29 b13 PPT5678/TDA3796 Ativa

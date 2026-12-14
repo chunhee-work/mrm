@@ -55,7 +55,7 @@ def family_alias(fam, first, make=""):
     glued engine or code after the name (XV2.0I -> XV, SERENA2.0L -> Serena, GLC200-X253 -> GLC, NPR81UKH -> NPR81) or a missing
     hyphen (CX5 -> CX-5); the make glued in front (MAZDA2 -> 2); a Mercedes class code (E300, C 300, C200-W205A -> E-/C-Class);
     a BMW series number (330E, 320I -> 3-Series)."""
-    f, w = fam.upper().replace("-", ""), first.upper()
+    f, w = re.sub(r"(?<=[A-Z])\.(?=\d)", "", fam.upper().replace("-", "")), first.upper()   # b17 DBB1830: RC "GEN.2" = Merimen "Gen-2"
     if not f or not w:
         return False
     m = re.match(r"^([A-Z])-CLASS$", w)
@@ -88,12 +88,24 @@ def score(opt, c):
     if not re.match(re.escape(fam) + r"(?![A-Z0-9])", T) and fam not in T.split()[0:2] and not family_alias(fam, T.split()[0] if T.split() else "", c["make"]):
         return -99, ["family"]
     sc += 10; why.append("family")
+    # b17 WUH8189 (RC "525I" -> picked 523i): a BMW/Mercedes model code that only matched through the series/class alias must be
+    # in the option text; another code there (523i for a 525i) is a different car
+    mc = re.match(r"^([A-Z]?\d{3})([A-Z]{0,2})$", fam)
+    if mc and not re.match(re.escape(fam) + r"(?![A-Z0-9])", T):
+        if re.search(r"(?<![A-Z0-9])" + re.escape(mc.group(1)) + r"(?![0-9])", T):
+            sc += 5; why.append("code:" + fam)
+        elif re.search(r"(?<![A-Z0-9])[A-Z]?\d{3}[A-Z]{0,2}(?![A-Z0-9])", T):
+            sc -= 5; why.append("code-out")
     # engine size
     m = re.search(r"(?:Sal|Hatch|SUV|MPV|Van|Cab|Wagon|Coupe|Pickup|Conv)\.?\s+(\d(?:\.\d+)?)\s", t)
     cc = re.sub(r"\D", "", str(c.get("cc") or ""))  # "1,495 cc" or junk from a misread RC never breaks the pick
     if m and cc:
         d = abs(float(m.group(1)) - int(cc) / 1000)
         sc += 4 if d <= 0.06 else (1 if d <= 0.15 else -6); why.append(f"eng{d:.2f}")
+    elif cc:   # b17 DBB1830: old ALL-CAPS options ("GEN 2 5 DR HATCH 1.3 (M)") had no engine check -> a wrong size is out (no bonus)
+        m = re.search(r"(?:SAL|HATCH|SUV|MPV|VAN|CAB|WAGON|COUPE|PICKUP|CONV)\.?\s+(\d\.\d+)\s", T)
+        if m and abs(float(m.group(1)) - int(cc) / 1000) > 0.15:
+            sc -= 6; why.append("eng-out")
     # body
     if c.get("body"):
         b = c["body"].upper()
