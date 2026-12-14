@@ -8,6 +8,7 @@ Read with playbook 02 "Vehicle model" before every create. **The RC always wins*
 ## Rules
 1. **Date bracket.** Use the RC **Tarikh Pendaftaran** to choose the generation ("YYYY On" / "YYYY To YYYY") and the `[mm/yy-mm/yy]` bracket that contains it, not the newest bracket.
    - For a **used import** (Status Asal "KENDERAAN IMPORT TERPAKAI", e.g. MINI, Mercedes, Alphard/Vellfire), the bracket must hold the **Tahun Dibuat** (year made).
+     - ⭐ **Year made on a model-change year → take the newer bracket that the registration falls in or nearest to, and the grade the insurance schedule names** (user 2026-12-14, WUH8189 BMW 525i: made 2007, registered 09/2010, schedule "5 25I SPORTS … E60 FACELIFT" → `525i Sports (E60) N52B25 215Bhp (A) [08/07-04/10]`, not the pre-facelift `525i (E60) … [09/03-07/07]`; "it's 2010 and this is also 04/2010").
    - Mistakes seen:
      - Myvi 1.5 SE registered 2016 was given [09/11-12/14]; it should be [01/15-10/17].
      - Alza 1.5 SE registered 2014 was given [09/18-07/22].
@@ -369,6 +370,7 @@ Read with playbook 02 "Vehicle model" before every create. **The RC always wins*
 | BMW / BMW 330E | 1998 | 2017 | 19/05/2017 | BMW 3-Series 2012 To 2019 4 Dr Sal 2 330e M Sport 184Bhp (A) [02/17-02/19] | ✓ |
 | BMW / BMW 330E | 1998 | 2017 | 22/11/2017 | BMW 3-Series 2012 To 2019 4 Dr Sal 2 330e Sport 184Bhp (A) [08/16-02/19] | ✓ |
 | BMW / BMW 525I SPORTS E60 | 2497 | 2008 | 24/02/2009 | BMW 5-Series 2003 To 2010 4 Dr Sal 2.5 525i Sports (E60) N52B25 215Bhp (A) [08/07-04/10] | ✓ |
+| BMW / 525I (import, schedule "SPORTS E60 FACELIFT") — WUH8189 b17 | 2497 | 2007 | 15/09/2010 | BMW 5-Series 2003 To 2010 4 Dr Sal 2.5 525i Sports (E60) N52B25 215Bhp (A) [08/07-04/10] | ✓ user 2026-12-14 |
 | BMW / X3 XDRIVE30I | 1998 | 2021 | 28/10/2021 | BMW X3 2018 On 5 Dr SUV 2 xDrive30i M Sport 252Bhp (A) [09/19-] | ✓ |
 | CHERY / OMODA 5 (H) | 1498 | 2023 | 02/10/2023 | CHERY Omoda 5 2023 On 5 Dr SUV 1.5 H 156Bhp [07/23-] | ✓ |
 | FORD / FIESTA 1.6L SPORT AUTO | 1596 | 2012 | 19/07/2012 | FORD Fiesta 2010 On 5 Dr Hatch 1.6 S 118Bhp (A) [10/10-09/13] | ✓ |

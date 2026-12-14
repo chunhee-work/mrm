@@ -127,6 +127,9 @@ Format per model: Merimen model text · case(s) · photo name → catalogue item
 - Labour (CBL8902, user review 2026-10-24, front-RH + side hit): user added R Bumper Front Reinforcement Panel, Front Panel, Headlamp Assembly LH (tts) (other side's headlamp), Quarter Panel Inner RH, Quarter Panel Inner Reinforcement Lower RH + Upper RH.
 
 
+### Kancil 2002 On 5 Dr Hatch 0.85 EX (front-RH) · CBL181 (b17 2026-12-14)
+- ✅ User-confirmed: photo **Front Chassis Member RH** = catalogue **Fender Front Inner Wheel House & Chassis Member RH** (one combined part, as on Kenari); no separate chassis member / End Plate / Section items. In sync_check ALIAS.
+
 ### Viva 2007 On 5 Dr Hatch · TAW8095, WUE6407
 - ⭐ Enforced in code now (user repeated 2026-10-30, WUE6407 #21/22): `name_rules.py` (naming.py build and the worker) replaces any "Quarter Liner" on a Viva with the next alternative and marks it unsure (modelBans in `playbook/photo-rules.json`); `step2_plan.py` never adds the quarter-liner companion on a Viva.
 - ⭐ **Viva lessons (user 2026-11-11, TBH3142):** **Bodyside LH/RH (61112) = Quarter Panel ONLY** (user correction 2026-11-11: "Centre Pillar / Front Pillar / Bodyside are different things") — Centre Pillar Outer and Front Pillar get their OWN rows (manual when the catalogue has no outer pillar: Centre Pillar Outer ~912.80, Front Pillar Outer ~570.60 Myvi list). "Floor Panel" (cabin floor) = **Floor Pan Front** (58111), not Boot Floor. **No Bumper Rear Sensor** when the bumper has no sensor holes (pick Bumper Rear Cover [w/o Reverse Sensor Hole]). **No Suspension Lower Arm Rear** (torsion beam = Suspension Crossmember Rear). Wheel rim: the catalogue steel rim is fine even for alloy photos (user: no manual alloy row). Proton price refs are fine for Perodua manual rows (same price tier).

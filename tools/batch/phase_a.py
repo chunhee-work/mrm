@@ -325,6 +325,8 @@ def main():
     # 2026-11-04: a make with no model list (batch 9 SUZUKI) made the create fail -> dump it first (dumpmodels merges makes)
     need = sorted({data[p]["case"]["veh"]["make"].upper() for p in plates} - {k for k, v in opts.items() if v})
     if need and not TEST:
+        # 2026-12-14 (Mac b17): dumped while logged out -> an empty BMW list and WUH8189 got no model; wait for the login first
+        wait_login()
         print("   dumping model lists for", need, flush=True); safe("dumpmodels_sinar.mjs", ",".join(need), timeout=900)
         opts = json.load(open(os.path.join(H, "model_opts_sinar.json")))
     tag = os.path.basename(os.path.normpath(b))
