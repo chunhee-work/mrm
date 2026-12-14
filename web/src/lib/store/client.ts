@@ -147,8 +147,9 @@ async function ticketFor(pathname: string, body: Blob, type: string, opts: Uploa
 }
 
 /** Tickets for many files in ONE request (R2 only). Any failure answers null: each file then asks for its own ticket as before. */
-export async function fetchTickets(handleUploadUrl: string, items: { pathname: string; body: Blob; contentType?: string; multipart?: boolean; clientPayload?: string }[], signal: AbortSignal | undefined = AbortSignal.timeout(20_000)): Promise<(Ticket | null)[] | null> {
+export async function fetchTickets(handleUploadUrl: string, items: { pathname: string; body: Blob; contentType?: string; multipart?: boolean; clientPayload?: string }[], signal?: AbortSignal): Promise<(Ticket | null)[] | null> {
   try {
+    signal ??= typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(20_000) : undefined; // older browsers: no timeout, still no throw
     const res = await fetch(handleUploadUrl, {
       method: "POST", headers: { "content-type": "application/json" }, signal,
       body: JSON.stringify({ type: "r2.batch", items: items.map((i) => ({ pathname: i.pathname, clientPayload: i.clientPayload ?? null, multipart: !!i.multipart, size: i.body.size, contentType: typeOf(i.pathname, i.body, i.contentType) })) }),
@@ -168,7 +169,7 @@ export async function upload(pathname: string, body: Blob, opts: UploadOptions):
   if (!opts.ticket) return uploadWith(pathname, body, opts);
   try { return await uploadWith(pathname, body, opts); } catch (e) {
     // a ticket got ahead of time can be too old by now (R2 answers 403): ask for a fresh one and go again, once
-    if (e instanceof PutFailed && e.status === 403 && !opts.abortSignal?.aborted) return uploadWith(pathname, body, { ...opts, ticket: undefined });
+    if (e instanceof PutFailed && e.status === 403 && !opts.abortSignal?.aborted) { opts.onRetry?.(); return uploadWith(pathname, body, { ...opts, ticket: undefined }); }
     throw e;
   }
 }
