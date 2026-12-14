@@ -4,7 +4,7 @@ import { fileIdentity, fileProblem, uploadRefusal, type Photo } from "@/lib/phot
 import { MAX_BYTES, MAX_REGISTER, photoPath } from "@/lib/photos/rules";
 
 // Photo intake in the browser (plan #9, M / AO): per file a ~900 px JPEG copy, then the original, straight to the private
-// store; 6 files at a time; each upload retried twice (never after the server said no); one registration per 40 files.
+// store; 4 files at a time; each upload retried twice (never after the server said no); one registration per 40 files.
 
 export type UploadReport = { added: Photo[]; duplicates: string[]; failed: { name: string; reason: string }[]; unchecked: number };
 type Ready = { blobPath: string; thumbPath: string; name: string; size: number; hash: string | null };
@@ -85,13 +85,13 @@ export async function uploadPhotos(
     if (!ident.hash) report.unchecked++;
     const thumbPath = photoPath(orgId, caseId, ident.id, "s", f.name.replace(/\.[^.]+$/, "") + ".jpg");
     const blobPath = photoPath(orgId, caseId, ident.id, "f", f.name);
-    let thumbUp = false;
+    let thumbUp = false, blobUp = false;
     try {
       const thumb = await thumbOf(f);
       // the small copy and the original go up together (they used to go one after the other)
       const [a, b] = await Promise.allSettled([
         put(caseId, thumbPath, thumb, "image/jpeg", ident.hash).then(() => { thumbUp = true; }),
-        put(caseId, blobPath, f, f.type, ident.hash),
+        put(caseId, blobPath, f, f.type, ident.hash).then(() => { blobUp = true; }),
       ]);
       if (a.status === "rejected" && b.status === "rejected") throw a.reason instanceof Refused ? a.reason : b.reason;
       if (a.status === "rejected") throw a.reason;
@@ -102,6 +102,7 @@ export async function uploadPhotos(
       else report.failed.push({ name: f.name, reason: e instanceof Refused ? e.reason : "upload" });
       if (e instanceof Refused && (e.reason === "limit" || e.reason === "status")) closed = e.reason;
       if (thumbUp) strays.push(thumbPath); // a file with one failed upload is not registered
+      if (blobUp) strays.push(blobPath);
     }
   }
   async function worker() {
@@ -112,7 +113,7 @@ export async function uploadPhotos(
       onProgress(++done, files.length);
     }
   }
-  await Promise.all(Array.from({ length: 6 }, worker));
+  await Promise.all(Array.from({ length: 4 }, worker));
 
   const list = ready.filter((r): r is Ready => r != null); // file order is kept
   for (let i = 0; i < list.length; i += MAX_REGISTER) {

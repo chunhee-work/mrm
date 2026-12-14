@@ -147,7 +147,7 @@ async function ticketFor(pathname: string, body: Blob, type: string, opts: Uploa
 }
 
 /** Tickets for many files in ONE request (R2 only). Any failure answers null: each file then asks for its own ticket as before. */
-export async function fetchTickets(handleUploadUrl: string, items: { pathname: string; body: Blob; contentType?: string; multipart?: boolean; clientPayload?: string }[], signal?: AbortSignal): Promise<(Ticket | null)[] | null> {
+export async function fetchTickets(handleUploadUrl: string, items: { pathname: string; body: Blob; contentType?: string; multipart?: boolean; clientPayload?: string }[], signal: AbortSignal | undefined = AbortSignal.timeout(20_000)): Promise<(Ticket | null)[] | null> {
   try {
     const res = await fetch(handleUploadUrl, {
       method: "POST", headers: { "content-type": "application/json" }, signal,
@@ -165,6 +165,15 @@ export async function fetchTickets(handleUploadUrl: string, items: { pathname: s
  * A big file asked for as multipart comes back as parts (sendParts): only a part that failed is sent again.
  */
 export async function upload(pathname: string, body: Blob, opts: UploadOptions): Promise<{ url: string; pathname: string }> {
+  if (!opts.ticket) return uploadWith(pathname, body, opts);
+  try { return await uploadWith(pathname, body, opts); } catch (e) {
+    // a ticket got ahead of time can be too old by now (R2 answers 403): ask for a fresh one and go again, once
+    if (e instanceof PutFailed && e.status === 403 && !opts.abortSignal?.aborted) return uploadWith(pathname, body, { ...opts, ticket: undefined });
+    throw e;
+  }
+}
+
+async function uploadWith(pathname: string, body: Blob, opts: UploadOptions): Promise<{ url: string; pathname: string }> {
   const type = typeOf(pathname, body, opts.contentType);
   const t = opts.ticket ?? await ticketFor(pathname, body, type, opts);
   if (t.clientToken && t.type !== "r2.put" && t.type !== "r2.multipart") {
