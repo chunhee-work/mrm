@@ -84,6 +84,11 @@ def seg_of(model):
     m = re.sub(r"^\[OURS[^\]]*\]\s*", "", model or "").upper()
     return next((n for n, rx in SEG if re.search(rx, m)), None)
 # lookup-only name variants (prices only; the estimate row keeps the photo name)
+# user-set prices: win over every median (part regex on the cleaned name, model regex on the Merimen model text, price, why)
+USER_REF = [
+    (r"^suspension crossmember rear$", r"\bproton\b.*\bgen-?2\b", 750.0,
+     "user 2026-12-14 web DBB1830: RM650-850 (no Gen-2 row; the brand median RM1,344.77 is too high)"),
+]
 PRICE_ALIAS = [(r"^rear wheelhouse", "wheel house inner rear"), (r"^wheel arch inner rear", "wheel house inner rear"), (r"^front wheelhouse", "wheel house inner front")]
 
 def tier_of(model):
@@ -174,6 +179,9 @@ def ref_info(blocks, kw, model):
     AB = {"frt": "front", "fr": "front", "rr": "rear", "assy": "assembly", "l": "lh", "r": "rh"}
     toks = lambda t: [AB.get(w, w) for w in re.findall(r"[a-z0-9]+", re.sub(r"\[[^]]*\]|\([^)]*\)", " ", t.lower()))]
     want = toks(kw)
+    for prx, mrx, val, why in USER_REF:   # n=5: a user price is never flagged "< 5 rows"
+        if re.search(prx, " ".join(want)) and re.search(mrx, m, re.I):
+            return val, 5, f"user price ({why})", []
     KIND = {"trim", "clip", "clips", "moulding", "garnish", "cover", "seal", "weatherstrip", "bracket", "finisher", "lamp", "badge", "emblem",
             "retainer", "sticker", "liner", "mat", "handle", "switch", "sensor", "motor", "hinge", "lock", "striker", "strut", "reinforcement",
             "inner", "extension", "bolt", "nut", "screw", "rubber", "pad", "cap", "bush", "mounting"}
