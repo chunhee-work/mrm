@@ -323,7 +323,7 @@ function LineDesk({ r, orgId, onDesk, relist, onClose }: { r: CaseRow; orgId: st
   const plate = r.plate || t("dash.noPlate");
   return (
     <DeskWindow title={t("desk.window", { plate })} onClose={onClose}>
-      <NamingDesk orgId={orgId} initialId={r.id} embedded barExtra={files.length > 0 ? <CaseFiles caseId={r.id} files={files} look="chip" testid="desk-files" /> : undefined} onDone={relist}
+      <NamingDesk orgId={orgId} initialId={r.id} embedded barExtra={files.length > 0 ? <CaseFiles caseId={r.id} files={files} look="chip" testid="desk-files" /> : undefined} onDone={relist} onFinished={() => onClose()}
         tabs={[{ id: r.id, plate, carModel: r.carModel, done: !!r.photosDone, photos: r.deskTotal ?? 0, at: r.createdAt ?? "", dup: false, edited: 0 }]} />
     </DeskWindow>
   );
@@ -349,8 +349,8 @@ function More({ r, orgId, onDesk, workshops, ctl }: { r: CaseRow; orgId: string;
   useEffect(() => { if (!sent) return; const id = window.setTimeout(() => setSent(false), 4000); return () => window.clearTimeout(id); }, [sent]);
   // a document is uploaded right here, with the same picker, limits and progress as the case page (one component, NeedCard)
   // the photo desk: the job of step 2. Owner 2026-11-29: it is a window over the page (like the Files window), never a part
-  // that drops down under the line. It opens by itself when the line is opened for naming, and stays open after 完成 (the
-  // 完成 button turns green with a tick, as on the desk page); the line keeps a "Photo names" card to open it again.
+  // that drops down under the line. It opens by itself when the line is opened for naming, and closes after 完成 (owner 2026-12-14, replaces
+  // the 2026-11-29 rule that kept it open); the line keeps a "Photo names" card to open it again.
   // It waits only while documents are being read or one is missing.
   const hasDesk = (r.deskTotal ?? 0) > 0;
   // not while the workshop still waits for its Confirm: the line was opened for that, and the desk window would cover it
@@ -370,7 +370,7 @@ function More({ r, orgId, onDesk, workshops, ctl }: { r: CaseRow; orgId: string;
   const plate = r.plate || t("dash.noPlate");
   const desk = (
     <DeskWindow title={t("desk.window", { plate })} onClose={() => setDeskOpen(false)}>
-      <NamingDesk orgId={orgId} initialId={r.id} embedded barExtra={files.length > 0 ? <CaseFiles caseId={r.id} files={files} look="chip" testid="desk-files" /> : undefined} onDone={ctl.relist} onFinished={(said, status) => { if (status === "pending_doc") return; setFinished(said); }}
+      <NamingDesk orgId={orgId} initialId={r.id} embedded barExtra={files.length > 0 ? <CaseFiles caseId={r.id} files={files} look="chip" testid="desk-files" /> : undefined} onDone={ctl.relist} onFinished={(said) => { setFinished(said); setDeskOpen(false); }} /* owner 2026-12-14: 完成 went through, so the window closes */
         tabs={[{ id: r.id, plate, carModel: r.carModel, done: !!r.photosDone, photos: r.deskTotal ?? 0, at: r.createdAt ?? "", dup: false, edited: 0 }]} />
     </DeskWindow>
   );
