@@ -3,8 +3,18 @@ import { readFileSync } from 'fs';
 const PLATES=process.argv[2].split(',');
 const SESS=readFileSync(process.argv[3],'utf8').trim();
 const U=JSON.parse(readFileSync(process.argv[4],'utf8'));
+// 2026-12-14 (web DBB1830: 2 PDFs "uploaded 2/2", only 1 in Merimen; the 4.0 MB one): a fixed 6 s wait after Start upload counted a
+// file as done before it landed, and the next file's popup started on top of it. Now each file is done only when the PDF row count of
+// the case's dsp_docview has gone up (popup left open while it uploads, up to UPLOAD_WAIT_S, default 90 s); else "unconfirmed".
+const DOCVIEW=D=>`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRdoc&fuseaction=dsp_docview&domainid=1&objid=${D.cid}&extid=${D.ext}&corole=4&${SESS}`;
+async function pdfRows(pg,D,wait){
+  await pg.goto(DOCVIEW(D),{waitUntil:'domcontentloaded'}).catch(()=>{});
+  await pg.waitForFunction(()=>/\d+\s[^]*Load (PDF|JPG)/.test(document.body.innerText),null,{timeout:wait}).catch(()=>{}); await pg.waitForTimeout(800);
+  return pg.evaluate(()=>[...document.querySelectorAll('tr')].filter(tr=>(/^\s*\d+\s/.test(tr.innerText)&&/Load PDF/.test(tr.innerText))).length).catch(()=>-1);
+}
 async function uploadOne(ctx,PLATE){
-  const D=U[PLATE]; let done=0;
+  const D=U[PLATE]; let done=0; const unconf=[];
+  const chk=await ctx.newPage(); let before=await pdfRows(chk,D,8000);
   for(const file of D.files){
     const page=await ctx.newPage();
     let pop=null; page.on('popup',p=>{pop=p;});
@@ -22,16 +32,21 @@ async function uploadOne(ctx,PLATE){
       let st=false;
       try{ await pop.getByRole('button',{name:/Start upload/i}).first().click({force:true,timeout:3000}); st=true;}catch(e){}
       if(!st) await pop.evaluate(()=>{var b=[...document.querySelectorAll('button,a,input')].find(e=>/Start upload/i.test((e.innerText||e.value||'')));if(b)b.click();});
-      await pop.waitForTimeout(6000); done++;
+      await pop.waitForTimeout(3000);
+      let ok=false; const t0=Date.now(), lim=1000*Number(process.env.UPLOAD_WAIT_S||90);
+      if(before<0){ ok=true; } // the list did not read before: old behaviour (phase_a's verify after this script still counts)
+      while(!ok && Date.now()-t0<lim){ const n=await pdfRows(chk,D,6000); if(n>before){ before=n; ok=true; break; } await chk.waitForTimeout(3000); }
+      if(ok) done++; else unconf.push(file.fdesc);
     }catch(e){}
     await page.close().catch(()=>{});
   }
+  await chk.close().catch(()=>{});
   const page2=await ctx.newPage();
   await page2.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRdoc&fuseaction=dsp_docview&domainid=1&objid=${D.cid}&extid=${D.ext}&corole=4&${SESS}`,{waitUntil:'domcontentloaded'}).catch(()=>{});
   await page2.waitForTimeout(2500);
   const n=await page2.evaluate(()=>document.querySelectorAll('a[href*=SVCDOCAttView]').length).catch(()=>'?');
   await page2.close().catch(()=>{});
-  return PLATE+': uploaded '+done+'/'+D.files.length+' docsInList='+n;
+  return PLATE+': uploaded '+done+'/'+D.files.length+' docsInList='+n+(unconf.length?' UNCONFIRMED '+unconf.join(','):'');
 }
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));
 const ctx=b.contexts()[0];

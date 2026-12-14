@@ -94,6 +94,18 @@ def main():
                 continue
             if k > 1:
                 probs.append(f"DUP ROW {nm} x{k} at {pr} (node dedup_rows.mjs <cid> <ext> <session file> \"{nm}\")")
+        # web DBB1830 (2026-12-14): the same part twice = a catalogue row + its manual copy (front + rear rim / centre, front + rear
+        # door striker): EVERY copy needs its own comment, all different (playbook 07). The DUP ROW check above only sees manual pairs.
+        if rows and all(len(x) > 6 for x in rows):
+            grp = {}
+            for x in rows:
+                if str(x[1]).strip() not in ("0", ""):
+                    grp.setdefault(re.sub(r"\s*\[.*$", "", x[4] or x[0]).strip(), []).append(x)
+            for nm, xs in grp.items():
+                if len(xs) > 1 and any(x[5] == "manual" for x in xs):
+                    cms = [(x[6] or "").strip() for x in xs]
+                    if not all(cms) or len(set(cms)) < len(cms):
+                        probs.append(f"COPY NO CMT {nm} x{len(xs)} comments {cms} (each copy its own, e.g. Front LH / Rear LH)")
         for x in rows:   # playbook 08 (user 2026-12-11 web WUH1984): every Bumper Clips row is 15
             if re.match(r"^Bumper Clips\b", x[0], re.I) and str(x[1]).strip() not in ("15", "0"):
                 probs.append(f"CLIPS QTY {x[0]} qty {x[1]} (must be 15)")
