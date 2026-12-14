@@ -9,7 +9,7 @@ A case is not done until BOTH its documents and its photos are in Merimen; say s
   - one combined bundle → `DOC`
   - our client's ownership cert (`… GERAN.pdf`) → `RC`
   - our client's own insurance (`… POLICY.pdf`) → `INS`
-  - police report → `P.REPORT`
+  - police report → `P.REPORT` (also the police case result "Keputusan Penyiasatan Kes", e.g. `AMENDED KEPUTUSAN KES <plate>.pdf`: user 2026-12-14 web DBB1830; phase_a.py matches POLICE|POLIS|KEPUTUSAN)
   - at-fault party's insurance / I-SEARCH (`JPJ SEARCH ….pdf`, `… TP INS.pdf`) → `JPJ SEARCH`
 - FTYPE (Type dropdown `#Type0`) = "Other" (value `32`) on every row; empty = silent failure. FCMMT blank. [merimen-document-upload-naming] [macos-native-dialog-automation]
 - Compress ONLY files over 5 MB; files ≤ 5 MB upload as-is (user 2026-10-20). Use PyMuPDF (render pages to JPEG and rebuild) to get under 5 MB.
