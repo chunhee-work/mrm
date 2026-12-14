@@ -711,7 +711,8 @@ def main():
             for f in sorted(os.listdir(os.path.join(b, p))):
                 if not f.lower().endswith(".pdf"):
                     continue
-                desc = "P.REPORT" if re.search(r"POLICE", f, re.I) else ("JPJ SEARCH" if re.search(r"JPJ|SEARCH", f, re.I) else "DOC")
+                # user 2026-12-14 (web DBB1830): "AMENDED KEPUTUSAN KES <plate>.pdf" (police Keputusan Penyiasatan Kes) = P.REPORT, not DOC
+                desc = "P.REPORT" if re.search(r"POLICE|POLIS|KEPUTUSAN", f, re.I) else ("JPJ SEARCH" if re.search(r"JPJ|SEARCH", f, re.I) else "DOC")
                 src = os.path.join(b, p, f); dst = os.path.join(b, "up", f"{p}_{desc.replace('.', '').replace(' ', '_')}.pdf")
                 k = 1
                 while any(x["path"] == dst for x in files):  # 2026-11-29: two police reports / two DOCs must not overwrite each other
