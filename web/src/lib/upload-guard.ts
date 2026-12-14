@@ -1,4 +1,4 @@
-import { upload } from "@/lib/store/client";
+import { upload, type Ticket } from "@/lib/store/client";
 
 /** How long an upload may sit without moving before it is given up (the storage client would otherwise retry in silence for minutes). */
 export const STALL_MS = 45_000;
@@ -36,10 +36,10 @@ export async function guarded<T>(run: (signal: AbortSignal, touch: () => void) =
 }
 
 /** One file to private storage; UploadStalled if no new bytes go up for STALL_MS (instead of "Uploading 0%" forever). */
-export function uploadGuarded(path: string, file: File, onPct: (pct: number) => void) {
+export function uploadGuarded(path: string, file: File, onPct: (pct: number) => void, ticket?: Ticket | null) {
   let last = -1;
   return guarded((signal, touch) => upload(path, file, {
-    access: "private", handleUploadUrl: "/api/upload", multipart: file.size > 20e6, abortSignal: signal,
+    access: "private", handleUploadUrl: "/api/upload", multipart: file.size > 20e6, abortSignal: signal, ticket: ticket ?? undefined,
     onRetry: () => { last = -1; touch(); }, // R2 sends the file again from 0 (at most twice): that is a new start, not a stall
     onUploadProgress: (p) => {
       if (p.percentage > last) { last = p.percentage; touch(); } // only real progress resets the clock

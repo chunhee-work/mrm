@@ -21,14 +21,14 @@ const rowsOf = (res: unknown): unknown[] => { const r = res as { rows?: unknown[
  * counters; no new table), raised in a single statement so requests at the same moment are all counted. Rows of past
  * hours are removed when a new hour starts.
  */
-export async function takeUploadToken(orgId: string, kind: keyof typeof LIMIT, now = Date.now()): Promise<boolean> {
+export async function takeUploadToken(orgId: string, kind: keyof typeof LIMIT, now = Date.now(), count = 1): Promise<boolean> {
   const key = `upload-tokens:${kind}:${orgId}`;
   const [row] = rowsOf(await db.execute(sql`
     INSERT INTO verification (id, identifier, value, expires_at)
-    VALUES (${`${key}:${Math.floor(now / HOUR_MS)}`}, ${key}, '1', now() + interval '2 hours')
-    ON CONFLICT (id) DO UPDATE SET value = (verification.value::int + 1)::text, updated_at = now()
+    VALUES (${`${key}:${Math.floor(now / HOUR_MS)}`}, ${key}, ${String(count)}, now() + interval '2 hours')
+    ON CONFLICT (id) DO UPDATE SET value = (verification.value::int + ${count})::text, updated_at = now()
     RETURNING value`)) as { value: string }[];
   const n = Number(row?.value);
-  if (n === 1) await db.execute(sql`DELETE FROM verification WHERE identifier = ${key} AND expires_at < now()`).catch(() => {}); // tidy only: never fails the upload
+  if (n === count) await db.execute(sql`DELETE FROM verification WHERE identifier = ${key} AND expires_at < now()`).catch(() => {}); // tidy only: never fails the upload
   return Number.isFinite(n) && n <= LIMIT[kind];
 }
