@@ -4,7 +4,7 @@ import { fileIdentity, fileProblem, uploadRefusal, type Photo } from "@/lib/phot
 import { MAX_BYTES, MAX_REGISTER, photoPath } from "@/lib/photos/rules";
 
 // Photo intake in the browser (plan #9, M / AO): per file a ~900 px JPEG copy, then the original, straight to the private
-// store; 3 files at a time; each upload retried twice (never after the server said no); one registration per 40 files.
+// store; 6 files at a time; each upload retried twice (never after the server said no); one registration per 40 files.
 
 export type UploadReport = { added: Photo[]; duplicates: string[]; failed: { name: string; reason: string }[]; unchecked: number };
 type Ready = { blobPath: string; thumbPath: string; name: string; size: number; hash: string | null };
@@ -88,9 +88,14 @@ export async function uploadPhotos(
     let thumbUp = false;
     try {
       const thumb = await thumbOf(f);
-      await put(caseId, thumbPath, thumb, "image/jpeg", ident.hash);
-      thumbUp = true;
-      await put(caseId, blobPath, f, f.type, ident.hash);
+      // the small copy and the original go up together (they used to go one after the other)
+      const [a, b] = await Promise.allSettled([
+        put(caseId, thumbPath, thumb, "image/jpeg", ident.hash).then(() => { thumbUp = true; }),
+        put(caseId, blobPath, f, f.type, ident.hash),
+      ]);
+      if (a.status === "rejected" && b.status === "rejected") throw a.reason instanceof Refused ? a.reason : b.reason;
+      if (a.status === "rejected") throw a.reason;
+      if (b.status === "rejected") throw b.reason;
       ready[i] = { blobPath, thumbPath, name: f.name, size: f.size, hash: ident.hash };
     } catch (e) {
       if (e instanceof Refused && e.reason === "duplicate") report.duplicates.push(f.name);
@@ -107,7 +112,7 @@ export async function uploadPhotos(
       onProgress(++done, files.length);
     }
   }
-  await Promise.all([worker(), worker(), worker()]);
+  await Promise.all(Array.from({ length: 6 }, worker));
 
   const list = ready.filter((r): r is Ready => r != null); // file order is kept
   for (let i = 0; i < list.length; i += MAX_REGISTER) {

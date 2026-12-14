@@ -308,7 +308,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
         const used = new Set<string>(); // two sub-folders of one case may hold the same file name: the upload path must differ
         const done: { kind: Kind; url: string; name: string; size: number }[] = new Array(fs.length);
         try {
-          await runPool(fs.length, 6, async (i) => {
+          await runPool(fs.length, 8, async (i) => {
             const f = fs[i];
             if (!alive.current) throw new Error("left");
             let name = f.name, n2 = 2;
@@ -395,12 +395,12 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
       const done: { kind: Kind; url: string; name: string; size: number }[] = new Array(files.length);
       let finished = 0;
       setStep(0);
-      // one request for every small file's ticket (the old way: one request per file, three at a time), and 6 files going up at once
+      // one request for every small file's ticket (the old way: one request per file, three at a time), and 8 files going up at once
       const small = files.map((f, i) => i).filter((i) => files[i].size <= 20e6);
       const got = await fetchTickets("/api/upload", small.map((i) => ({ pathname: `${orgId}/${batchId}/${files[i].name}`, body: files[i] })));
       const tickets = new Map<number, NonNullable<typeof got>[number]>();
       if (got) small.forEach((i, k) => tickets.set(i, got[k]));
-      await runPool(files.length, 6, async (i) => {
+      await runPool(files.length, 8, async (i) => {
         const f = files[i];
         if (!alive.current) throw new Error("left"); // the page is gone: start no more uploads
         try {
