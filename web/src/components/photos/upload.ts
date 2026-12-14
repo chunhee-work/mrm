@@ -85,18 +85,24 @@ export async function uploadPhotos(
     if (!ident.hash) report.unchecked++;
     const thumbPath = photoPath(orgId, caseId, ident.id, "s", f.name.replace(/\.[^.]+$/, "") + ".jpg");
     const blobPath = photoPath(orgId, caseId, ident.id, "f", f.name);
-    let thumbUp = false;
+    let thumbUp = false, blobUp = false;
     try {
       const thumb = await thumbOf(f);
-      await put(caseId, thumbPath, thumb, "image/jpeg", ident.hash);
-      thumbUp = true;
-      await put(caseId, blobPath, f, f.type, ident.hash);
+      // the small copy and the original go up together (they used to go one after the other)
+      const [a, b] = await Promise.allSettled([
+        put(caseId, thumbPath, thumb, "image/jpeg", ident.hash).then(() => { thumbUp = true; }),
+        put(caseId, blobPath, f, f.type, ident.hash).then(() => { blobUp = true; }),
+      ]);
+      if (a.status === "rejected" && b.status === "rejected") throw a.reason instanceof Refused ? a.reason : b.reason;
+      if (a.status === "rejected") throw a.reason;
+      if (b.status === "rejected") throw b.reason;
       ready[i] = { blobPath, thumbPath, name: f.name, size: f.size, hash: ident.hash };
     } catch (e) {
       if (e instanceof Refused && e.reason === "duplicate") report.duplicates.push(f.name);
       else report.failed.push({ name: f.name, reason: e instanceof Refused ? e.reason : "upload" });
       if (e instanceof Refused && (e.reason === "limit" || e.reason === "status")) closed = e.reason;
       if (thumbUp) strays.push(thumbPath); // a file with one failed upload is not registered
+      if (blobUp) strays.push(blobPath);
     }
   }
   async function worker() {
@@ -107,7 +113,7 @@ export async function uploadPhotos(
       onProgress(++done, files.length);
     }
   }
-  await Promise.all([worker(), worker(), worker()]);
+  await Promise.all(Array.from({ length: 3 }, worker));
 
   const list = ready.filter((r): r is Ready => r != null); // file order is kept
   for (let i = 0; i < list.length; i += MAX_REGISTER) {

@@ -2,6 +2,7 @@
 import WorkshopPicker, { type WorkshopOpt } from "@/components/app/workshop-picker";
 import { useEffect, useId, useRef, useState } from "react";
 import { uploadGuarded, UploadStalled } from "@/lib/upload-guard";
+import { fetchTickets } from "@/lib/store/client";
 import { useT } from "@/components/lang-provider";
 import DropZone, { accepted, pathOfFile } from "@/components/app/drop-zone";
 import { groupsOf } from "@/lib/case-groups";
@@ -307,7 +308,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
         const used = new Set<string>(); // two sub-folders of one case may hold the same file name: the upload path must differ
         const done: { kind: Kind; url: string; name: string; size: number }[] = new Array(fs.length);
         try {
-          await runPool(fs.length, 3, async (i) => {
+          await runPool(fs.length, 6, async (i) => {
             const f = fs[i];
             if (!alive.current) throw new Error("left");
             let name = f.name, n2 = 2;
@@ -394,11 +395,16 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
       const done: { kind: Kind; url: string; name: string; size: number }[] = new Array(files.length);
       let finished = 0;
       setStep(0);
-      await runPool(files.length, 3, async (i) => {
+      // one request for every small file's ticket (the old way: one request per file, three at a time), and 6 files going up at once
+      const small = files.map((f, i) => i).filter((i) => files[i].size <= 20e6);
+      const got = await fetchTickets("/api/upload", small.map((i) => ({ pathname: `${orgId}/${batchId}/${files[i].name}`, body: files[i] })));
+      const tickets = new Map<number, NonNullable<typeof got>[number]>();
+      if (got) small.forEach((i, k) => tickets.set(i, got[k]));
+      await runPool(files.length, 6, async (i) => {
         const f = files[i];
         if (!alive.current) throw new Error("left"); // the page is gone: start no more uploads
         try {
-          const b = await uploadGuarded(`${orgId}/${batchId}/${f.name}`, f, (p) => setUps((u) => ({ ...u, [i]: p })));
+          const b = await uploadGuarded(`${orgId}/${batchId}/${f.name}`, f, (p) => setUps((u) => ({ ...u, [i]: p })), tickets.get(i));
           done[i] = { kind: kindOf(f), url: b.url, name: f.name, size: f.size };
         } catch (e) { if (bad < 0) bad = i; throw e; }
         setUps((u) => ({ ...u, [i]: 100 })); finished++; setStep(finished);

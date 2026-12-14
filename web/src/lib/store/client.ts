@@ -25,6 +25,8 @@ export type UploadOptions = {
   onUploadProgress?: (p: { loaded: number; total: number; percentage: number }) => void;
   /** R2: the PUT starts again from 0 (a dropped connection); progress before it no longer counts. */
   onRetry?: () => void;
+  /** A ticket got ahead of time (fetchTickets): the file goes straight up, no ticket request of its own. */
+  ticket?: Ticket;
 };
 
 /** status 0 = the network dropped, 5xx = R2's fault: both are tried again. */
@@ -132,7 +134,7 @@ async function sendParts(t: MultiTicket, body: Blob, opts: UploadOptions): Promi
   }
 }
 
-type Ticket = { type?: string; url?: string; blobUrl?: string; pathname?: string; clientToken?: string };
+export type Ticket = { type?: string; url?: string; blobUrl?: string; pathname?: string; clientToken?: string };
 type MultiTicket = { type: "r2.multipart"; parts: string[]; partSize: number; complete: string; abort: string; check: string; blobUrl: string; pathname: string };
 
 async function ticketFor(pathname: string, body: Blob, type: string, opts: UploadOptions): Promise<Ticket> {
@@ -144,14 +146,37 @@ async function ticketFor(pathname: string, body: Blob, type: string, opts: Uploa
   return (await res.json()) as Ticket;
 }
 
+/** Tickets for many files in ONE request (R2 only). Any failure answers null: each file then asks for its own ticket as before. */
+export async function fetchTickets(handleUploadUrl: string, items: { pathname: string; body: Blob; contentType?: string; multipart?: boolean; clientPayload?: string }[], signal?: AbortSignal): Promise<(Ticket | null)[] | null> {
+  try {
+    signal ??= typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(20_000) : undefined; // older browsers: no timeout, still no throw
+    const res = await fetch(handleUploadUrl, {
+      method: "POST", headers: { "content-type": "application/json" }, signal,
+      body: JSON.stringify({ type: "r2.batch", items: items.map((i) => ({ pathname: i.pathname, clientPayload: i.clientPayload ?? null, multipart: !!i.multipart, size: i.body.size, contentType: typeOf(i.pathname, i.body, i.contentType) })) }),
+    });
+    if (!res.ok) return null;
+    const j = (await res.json()) as { tickets?: (Ticket | null)[] };
+    return Array.isArray(j.tickets) && j.tickets.length === items.length ? j.tickets : null;
+  } catch { return null; }
+}
+
 /**
  * One file up. With R2 a dropped connection or a server fault is tried twice more with the SAME ticket (same key, so a PUT that
  * did land but lost its answer is only overwritten, never left behind as a second copy); a refusal (4xx) is final.
  * A big file asked for as multipart comes back as parts (sendParts): only a part that failed is sent again.
  */
 export async function upload(pathname: string, body: Blob, opts: UploadOptions): Promise<{ url: string; pathname: string }> {
+  if (!opts.ticket) return uploadWith(pathname, body, opts);
+  try { return await uploadWith(pathname, body, opts); } catch (e) {
+    // a ticket got ahead of time can be too old by now (R2 answers 403): ask for a fresh one and go again, once
+    if (e instanceof PutFailed && e.status === 403 && !opts.abortSignal?.aborted) { opts.onRetry?.(); return uploadWith(pathname, body, { ...opts, ticket: undefined }); }
+    throw e;
+  }
+}
+
+async function uploadWith(pathname: string, body: Blob, opts: UploadOptions): Promise<{ url: string; pathname: string }> {
   const type = typeOf(pathname, body, opts.contentType);
-  const t = await ticketFor(pathname, body, type, opts);
+  const t = opts.ticket ?? await ticketFor(pathname, body, type, opts);
   if (t.clientToken && t.type !== "r2.put" && t.type !== "r2.multipart") {
     const b = await vercelPut(pathname, body, {
       access: "private", token: t.clientToken, contentType: type, multipart: opts.multipart,
