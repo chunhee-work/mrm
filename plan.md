@@ -50,7 +50,7 @@ disagree with §A, §A wins.
 
 Until N3: no new UI polish (bug fixes only).
 
-**Targets:** 100 cases at once and 3.5 min per case stay the long-term goals; today's working number is 20 at once. Per-case minutes go on the timeline (N2) so the real number is known.
+**Targets:** 100 cases at once and 3.5 min per case stay the long-term goals; today's setting is 20 at once (not yet measured under that load). Per-case minutes go on the timeline (N2) so the real number is known.
 
 ### A5. Waiting for the owner (explained 2026-12-15)
 - One mail to the owner for each stop only we can fix (egm-mac Q12, recommended).

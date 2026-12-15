@@ -3,8 +3,8 @@
 Rev 1 (2026-11-29) was the plan; the code was built from it and has moved on (Mac mini host, several cases at once, head-start
 planner). Rev 2-22 came from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
 Owner rules this design must keep: `egm-mac/owner_rules_context.md`.
-Rev 23 (2026-12-15, plan review `egm-mac/resolve-2026-12-15/`; rev 2-23 describe the code as it is now, plus decisions still to build): a logout no longer holds the org and
-no longer stops a case (PR #301, owner 2026-12-11; a logout still counts as a try during the 6 h re-login hold, whose triggers are listed under Stops, and with re-login off or not ready (`EXT_CONNECT`, `MERIMEN_RELOGIN` and a usable saved login, `loop.puts_back`)); head-start cap
+Rev 23 (2026-12-15, plan review `egm-mac/resolve-2026-12-15/`; rev 2-23 describe the code as it is now, plus decisions still to build): a logout by itself no longer holds the org (only the re-login hold does) and
+no longer stops a case (PR #301, owner 2026-12-11; a logout still counts as a try during the 6 h re-login hold, whose triggers are listed under Stops, and with re-login off or not built; Stops "Put back" lists the switches); head-start cap
 2 → 6 (2026-12-11, `mac_headstart.LIVE_MAX`, no PR number recorded) and the plan beside the photo work (PR #310); Phase A on two lanes (PR #309); colour / odometer kept per case (PR #311); Step 2 notes vs stops follow `egm-260/design.md` §9;
 slots stay 20 (owner 2026-12-15); owner answers to open questions 5, 8, 10, 11 recorded below (10 partly; what is left is noted there) (12 waiting for the owner; 6, 7, 9 and 13 still open). Where this file and `egm-260/design.md` §9 differ on
 stops and notes, §9 wins.
@@ -196,7 +196,7 @@ the removed list passes to the scripts, including the agent's API credentials.
 
 ## Switches
 `WORKER_MAC_SCRIPTS=on` (this path), `MERIMEN_WRITES` + `WORKER_SUBMIT` and not `MERIMEN_DRYRUN` (= live writes; dry run forces
-`TEST=1`; counts only as `on`), `MERIMEN_CREATE_ONLY_CASE` (every other case runs as TEST), `WORKER_HEADSTART` (default on), `WORKER_HEADSTART_MAX` (env, head starts at once on the host, default 6; this is the limit that governs, read again at each start by `mac_headstart._live_max()`), `HEADSTART_EARLY` (phase_a.py, default on, only the value `off` turns it off: start the head start right after step 12), `WORKER_PLAN_BESIDE_PHOTOS` (default on; `off` / `0` / `no` turn it off; never on TEST runs),
+`TEST=1`; counts only as `on`), `MERIMEN_CREATE_ONLY_CASE` (every other case runs as TEST), `WORKER_HEADSTART` (default on), `WORKER_HEADSTART_MAX` (env, head starts at once on the host, default 6; this is the limit that governs, read again at each start by `mac_headstart._live_max()`), `HEADSTART_EARLY` (phase_a.py, default on, only the value `off` turns it off: start the head start in Phase A's first lane right after step 12, once step 9's final names exist), `WORKER_PLAN_BESIDE_PHOTOS` (default on; `off` / `0` / `no` turn it off; never on TEST runs),
 `WORKER_SLOTS` (up to 200), `ORG_CONCURRENCY`, `WORKER_ACCOUNTS`, `MRM_PORT_ACCOUNTS`, `WORKER_AGENT_MODEL` / `WORKER_AGENT_EFFORT`,
 login: `EXT_CONNECT`, `MERIMEN_LOGIN`, `MERIMEN_RELOGIN`, `WORKER_KICK_HOLD`, `RELOGIN_BUSY_WAIT` (default 0); host:
 `WORKER_LOCK_DIR` (start gap, head-start file, alerts state, plate locks, running files, kick-hold and pull-failure files, the one-worker-per-Chrome-port lock, agent settings; **must be set** on the Mac mini so
@@ -278,7 +278,7 @@ the reason and the fix (stopped-case popup).
   again, and two unclear answers in a row stop the same way. The owner's older "at most 2 tries, then stop and notify" is superseded
   (2026-12-11) for logouts: with re-login on and no re-login hold, logouts do not stop a case (the part that still holds: a rejected
   password stops the re-login, an unclear answer blocks it for 24 h, and a second unclear answer in a row stops it); only the re-login holds above (a refused or failed re-login, a forced
-  re-login that timed out, a saved login that cannot be used) pause the org.
+  re-login that timed out, a saved login that cannot be used, an unclear answer) pause the org.
 - The Mac mini runs `WORKER_SLOTS=20` (set 2026-12-05; owner 2026-12-15: keep this number). Not yet measured: memory and CPU of N tabs,
   and per-case minutes with many cases at once; the timeline will show per-case minutes (project plan N2).
 

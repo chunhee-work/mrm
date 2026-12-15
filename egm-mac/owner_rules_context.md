@@ -1,4 +1,4 @@
-# Owner rules that bind the website worker (context for reviewers, 2026-12-05)
+# Owner rules that bind the website worker (context for reviewers, 2026-12-05, login rule updated 2026-12-11)
 
 Taken from the project's saved owner decisions. Each line is a rule the design must not break.
 
@@ -10,7 +10,7 @@ Taken from the project's saved owner decisions. Each line is a rule the design m
   Merimen, at most 2 tries, then stop and notify. After being kicked out, log in again at once (2026-12-01).
   **Superseded 2026-12-11 (owner):** always log in again until it works; a logout no longer stops a case, except
   with re-login off or not set up, or during the 6 h re-login hold (4 counted tries). The owner is mailed once for repeated
-  failed tries, an unclear answer, a lost try and the try ceilings (`relogin.MAIL_KINDS`).
+  failed tries, an unclear answer, a try whose outcome was never written, and the try ceilings (`relogin.MAIL_KINDS`).
   See `egm-mac/design.md` rev 23, Stops, for what pauses or blocks the re-login.
   One Merimen account can be logged in from several places at once (2026-12-01).
 - The worker stops a case only for a missing document and the user's 「完成」 on the naming page. An UNSURE car model takes

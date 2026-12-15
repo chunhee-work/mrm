@@ -124,3 +124,11 @@ Project rule (owner 2026-11-28): no round cap; loop continues.
 | comprehension-10-4,6,7 | Nit | limit naming; start check placement; "not set up" | PROPOSE FIX | N1.1b added |
 | comprehension-10-5 | Nit | `~/Library` exception | DECLINE | Spelled out as the host user's own home |
 | codebase-10-1..4 | Nit | lane order, HEADSTART_EARLY value, final checks note, 'not set up' | PROPOSE FIX | Codebase round 10 clean |
+
+# Round 11: comprehension not clean (2 Majors, wording)
+| Id | Severity | Finding | Decision | Fix |
+|---|---|---|---|---|
+| comprehension-11-1 | Major | header "not ready" list differs from Stops | PROPOSE FIX | Header points to Stops for the switches |
+| comprehension-11-2 | Major | early head start timing unclear in Switches | PROPOSE FIX | "first lane, after step 12, once step 9's names exist" |
+| comprehension-11-4..7 | Nit | org hold wording, unclear block, "lost try", "working number" | PROPOSE FIX | |
+| comprehension-11-3,8,9 | Nit | LIVE_MAX name; RM4.4 source; consent thread | DECLINE | Switches says which governs; cost source is pricing-per-case review 2026-12-08 (memory); thread is the coordinator's |
