@@ -7,10 +7,12 @@ import { whenOf, logWhen } from "@/lib/fmt-when";
 export type Cred = {
   saved: boolean; usernameHint: string | null; verifyState: string; blocked: boolean; updatedAt?: string | null;
   workshop: string | null; workshops: { slot: number; name: string }[]; manager: string | null; adjuster: string | null; complete: boolean; storageOk: boolean; keyOk: boolean; blocks: boolean;
+  auth?: { id: string; firmName: string; signerName: string; signerPosition: string; agreedAt: string; revokedAt: string | null } | null; // the signed authorisation (plan #330)
   held?: number; // only in the answer of a save: stopped cases that have run 4 times this hour already and wait
   reran?: number; // only in the answer of a save: stopped cases that run again with the corrected names
 };
 
+import AuthorisationForm from "./authorisation-form";
 import { BAD, checking as isChecking, SIDE_REFRESH } from "@/lib/ext/login-state";
 
 function Modal({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: React.ReactNode }) {
@@ -91,7 +93,9 @@ const focused = useRef(false);
   const person = (v: string, set: (s: string) => void) => { const clean = personName(v); setBadChar(clean !== v); set(clean); };
   const [user, setUser] = useState("");
   const [pass, setPass] = useState("");
-  const [ok, setOk] = useState(false);
+  const [signing, setSigning] = useState(false); // look C: the sign-up window is open
+  const [look3, setLook3] = useState<"a" | "b" | "c">("b"); // prototype switch (?auth=a|b|c) for the owner's comparison; only the chosen look stays
+  useEffect(() => { const m = /[?&]auth=([abc])/.exec(window.location.search); if (m) setLook3(m[1] as "a" | "b" | "c"); }, []);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -116,7 +120,7 @@ const focused = useRef(false);
   }, [cred.verifyState, setCred]);
 
   // `c`: what to put in the boxes, the saved answer right after a save (the `cred` prop is still the old one then)
-  function fill(c: Cred = cred) { const n = ["", "", ""]; for (const w of c.workshops ?? []) if (w.slot >= 1 && w.slot <= 3) n[w.slot - 1] = w.name; if (!n[0] && c.workshop) n[0] = c.workshop; setNames(n); setRemoved([false, false, false]); setOpened([true, false, false]); setManager(personName(c.manager ?? "")); setBadChar(false); setAdjuster(personName(c.adjuster ?? "")); setUser(""); setPass(""); setOk(false); setErr(null); setSure(false); }
+  function fill(c: Cred = cred) { const n = ["", "", ""]; for (const w of c.workshops ?? []) if (w.slot >= 1 && w.slot <= 3) n[w.slot - 1] = w.name; if (!n[0] && c.workshop) n[0] = c.workshop; setNames(n); setRemoved([false, false, false]); setOpened([true, false, false]); setManager(personName(c.manager ?? "")); setBadChar(false); setAdjuster(personName(c.adjuster ?? "")); setUser(""); setPass(""); setErr(null); setSure(false); }
   // the full form opens with what is saved (the workshop list outlives a deleted login), so a save never drops workshops the user cannot see
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (!compact) fill(); }, []);
@@ -129,7 +133,8 @@ const focused = useRef(false);
   const wsDup = new Set(lower).size !== lower.length; // two workshops with the same name
   const first = !cred.saved;
   const loginTyped = !!(user || pass);
-  const canSend = configured && cred.storageOk && !busy && ok && !!names[0].trim() && !wsDup && !!manager.trim() && !!adjuster.trim()
+  const needsAuth = (first || loginTyped) && !cred.auth; // a login can only be saved once the firm has signed (plan #330)
+  const canSend = configured && cred.storageOk && !busy && !needsAuth && !!names[0].trim() && !wsDup && !!manager.trim() && !!adjuster.trim()
     && (first ? !!user && !!pass : (!loginTyped || (!!user && !!pass)));
 
   // first time: send at once. An edit: ask in a pop-up first.
@@ -141,7 +146,7 @@ const focused = useRef(false);
   async function send() {
     setBusy(true); setErr(null); setSavedAt(null);
     try {
-      const r = await fetch("/api/ext/worker/credentials", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ workshops: names.map((name, i) => ({ slot: i + 1, name })).filter((w, i) => i === 0 || w.name.trim()), manager, adjuster, ...(loginTyped ? { username: user, password: pass } : {}), consent: true }) });
+      const r = await fetch("/api/ext/worker/credentials", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ workshops: names.map((name, i) => ({ slot: i + 1, name })).filter((w, i) => i === 0 || w.name.trim()), manager, adjuster, ...(loginTyped ? { username: user, password: pass } : {}) }) });
       if (r.status === 409) { setErr(t("pf.wsInUse")); setConfirming(false); }
       else if (r.status === 503) { setErr(t("ml.notReady")); setConfirming(false); }
       else if (r.status === 429) { setErr(t("pf.tooMany")); setConfirming(false); }
@@ -166,13 +171,40 @@ const focused = useRef(false);
     setBusy(true); setErr(null);
     try {
       const r = await fetch("/api/ext/worker/credentials", { method: "DELETE" });
-      if (r.ok) { const next: Cred = { ...cred, saved: false, usernameHint: null, verifyState: "none", blocked: false, updatedAt: null, manager: null, adjuster: null, complete: false, blocks: cred.keyOk && cred.storageOk }; setCred(next); closeAll(); fill(next); onSaved?.(); }
+      if (r.ok) { const next: Cred = { ...cred, auth: null, saved: false, usernameHint: null, verifyState: "none", blocked: false, updatedAt: null, manager: null, adjuster: null, complete: false, blocks: cred.keyOk && cred.storageOk }; setCred(next); closeAll(); fill(next); onSaved?.(); }
       else setErr(t("w.err")); // nothing was deleted: say so under the form
     } catch { setErr(t("w.err")); } finally { setBusy(false); setSure(false); setDelAsk(false); }
   }
 
+  const signedNow = (a: NonNullable<Cred["auth"]>) => { setCred({ ...cred, auth: a }); setSigning(false); onSaved?.(); };
+  const lock = <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>;
+  const AuthBlock = cred.auth ? (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[16px] bg-gotint px-4 py-3 text-[14px] leading-snug text-go" data-testid="auth-signed">
+      <span className="font-semibold">✓ {t("auth.signed", { name: cred.auth.signerName, pos: cred.auth.signerPosition, when: whenOf(cred.auth.agreedAt, lang) })}</span>
+      <a href={`/api/authorisation/${cred.auth.id}/pdf`} className="underline underline-offset-2" data-testid="auth-pdf">{t("auth.pdf")}</a>
+    </div>
+  ) : (
+    <div className="grid gap-3" data-testid="auth-block">
+      {cred.saved && <p role="status" className="rounded-[16px] bg-[#fef9c3] px-4 py-3 text-[14px] leading-snug text-fg" data-testid="auth-renew">{t("auth.renew")}</p>}
+      {look3 === "b" && (
+        <>
+          <div><h3 className="font-display text-[17px] font-semibold tracking-tight text-fg">{t("auth.step1")}</h3><p className="mt-0.5 text-[14px] text-mute">{t("auth.lead")}</p></div>
+          <AuthorisationForm onSigned={signedNow} flat />
+        </>
+      )}
+      {look3 !== "b" && (
+        <div className="flex flex-wrap items-center gap-3 rounded-[16px] border border-hair2 bg-panel2 px-4 py-3" data-testid="auth-locked">
+          <span className="flex items-center gap-2 text-[14.5px] text-fg">{lock}{t("auth.locked")}</span>
+          {look3 === "a" ? <a href="/authorisation" className="btn-primary !h-10 !px-5" data-testid="auth-open">{t("auth.open")}</a>
+            : <button type="button" onClick={() => setSigning(true)} className="btn-primary !h-10 !px-5" data-testid="auth-open">{t("auth.open")}</button>}
+        </div>
+      )}
+    </div>
+  );
+
   const Fields = (editMode: boolean) => (
     <div className="grid gap-4" data-testid="pf-fields">
+      {look3 === "b" && AuthBlock}
       <div className="grid gap-3" data-testid="pf-workshops">
         <span className="label">{t("pf.workshops")}</span>
         {[0, 1, 2].filter((i) => i === 0 || opened[i] || names[i]).map((i) => (
@@ -210,10 +242,7 @@ const focused = useRef(false);
         </label>
       </div>
       {(editMode || cred.saved) && <p className="-mt-2 text-[13.5px] text-mute">{t("pf.keep")}</p>}
-      <label className="flex cursor-pointer items-start gap-3 text-[14.5px] leading-snug text-fg">
-        <input type="checkbox" className="mt-[3px] h-[18px] w-[18px] shrink-0 accent-ice" checked={ok} onChange={(e) => setOk(e.target.checked)} data-testid="pf-consent" disabled={!configured} />
-        <span>{t("ml.consent")}</span>
-      </label>
+      {look3 !== "b" && AuthBlock}
       {err && <div role="alert" className="field-error" data-testid="pf-error">{err}</div>}
     </div>
   );
@@ -232,6 +261,10 @@ const focused = useRef(false);
             <button type="button" onClick={remove} disabled={busy} className="btn-quiet !h-11 !text-mute" data-testid="pf-delete">{sure ? t("ml.removeSure") : t("ml.remove")}</button>
           </div>
         </form>
+      </Modal>
+      <Modal open={signing} onClose={() => setSigning(false)} title={t("auth.title")}>
+        <p className="mb-3 text-[14px] text-mute">{t("auth.lead")}</p>
+        <AuthorisationForm onSigned={signedNow} flat />
       </Modal>
       <Modal open={delAsk} onClose={() => { if (!busy) { setDelAsk(false); setSure(false); } }} title={t("ml.delTitle")}>
         <p className="mb-5 text-[15px] leading-snug text-fg [text-wrap:pretty]" data-testid="pf-del-text">{t("ml.delBody")}</p>

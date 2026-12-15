@@ -196,7 +196,7 @@ function NewCase({ onNew, blocked = false, testId = "new-case" }: { onNew: boole
 }
 
 /** Pages with no New case button at all: Billing (owner 2026-11-29) and Your details & workshop (owner 2026-11-30). */
-export const noNewCase = (path: string) => path.startsWith("/billing") || path.startsWith("/details");
+export const noNewCase = (path: string) => path.startsWith("/billing") || path.startsWith("/details") || path.startsWith("/authorisation");
 /** Closed cases (owner 2026-11-30): the list and a closed case's page are read-only records, so no New case on them. */
 const closedCase = (path: string, sp: { get(k: string): string | null }) =>
   sp.get("view") === "closed" && (path === "/dashboard" || (/^\/cases\/[^/]+$/.test(path) && path !== "/cases/new"));

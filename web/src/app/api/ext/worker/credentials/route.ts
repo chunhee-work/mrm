@@ -9,6 +9,7 @@ import { cleanPassword, masterKey, seal } from "@/lib/crypto/merimen-cred";
 import { cleanProfile } from "@/lib/ext/profile";
 import { retryAfterDetails } from "@/lib/case-stop-server";
 import { grantWorkerConsent, revokeWorkerConsent } from "@/lib/ext/consent-grant";
+import { activeAuthorisation, revokeAuthorisation } from "@/lib/authorisation/store";
 
 export const maxDuration = 60; // a save also puts the cases stopped on a name back in the queue
 
@@ -27,7 +28,6 @@ export async function POST(req: Request) {
   const key = masterKey(process.env.MERIMEN_CRED_KEY);
   if (!key) return NextResponse.json({ error: "not_configured" }, { status: 503 });
   const body = await req.json().catch(() => null);
-  if (body?.consent !== true) return NextResponse.json({ error: "consent_required" }, { status: 400 });
   const profile = cleanProfile(body);
   if (!profile) return NextResponse.json({ error: "invalid" }, { status: 400 });
   const wantsLogin = !!(body?.username || body?.password);
@@ -35,6 +35,8 @@ export async function POST(req: Request) {
   const username = wantsLogin ? cleanPassword(rawUser, 80) : null; // refuses control characters instead of silently changing the name
   const password = wantsLogin ? cleanPassword(body?.password, 200) : null;
   if (wantsLogin && (!username || !password)) return NextResponse.json({ error: "invalid" }, { status: 400 });
+  // plan #330: saving a login needs the firm's signed authorisation (the form replaces the old tick box). Names-only saves do not.
+  if (wantsLogin && !(await activeAuthorisation(me.orgId).catch(() => null))) return NextResponse.json({ error: "authorisation_required" }, { status: 403 });
   // each new login re-queues one check by the worker, so a loop of saves must not become a loop of Merimen log-ins:
   // at most 3 login saves (a wrong password retried must not lock the Merimen account) per organisation in 10 minutes. The audit row is written FIRST and then counted, so parallel
   // requests cannot all pass the count; refused attempts count too (a sliding limit). An error here is not allowed to pass.
@@ -120,7 +122,7 @@ export async function POST(req: Request) {
         .where(eq(schema.merimenCredentials.orgId, me.orgId));
     }
     if (!wantsLogin) await db.insert(schema.merimenCredAudit).values({ orgId: me.orgId, userId: me.user.id, action: "save_names" });
-    // the tick box (required above) is the consent the worker's Phase A gate needs
+    // the signed authorisation (required above for a login) is the consent the worker's Phase A gate needs
     await grantWorkerConsent(me.orgId, me.user.id, wantsLogin);
   } catch (e) { if (missingRelation(e)) return NextResponse.json({ error: "not_configured" }, { status: 503 }); throw e; }
   // owner 2026-11-30: "the worker need to know user will edit and ... try again". The save itself is done: a failure here only
@@ -138,6 +140,7 @@ export async function DELETE() {
     await db.delete(schema.merimenCredentials).where(eq(schema.merimenCredentials.orgId, me.orgId));
     await db.insert(schema.merimenCredAudit).values({ orgId: me.orgId, userId: me.user.id, action: "delete" });
     await revokeWorkerConsent(me.orgId);
+    await revokeAuthorisation(me.orgId, me.user.id).catch((e) => console.error("revoke authorisation failed", e));
   } catch (e) { if (missingRelation(e)) return NextResponse.json({ error: "not_configured" }, { status: 503 }); throw e; }
   return NextResponse.json({ saved: false });
 }

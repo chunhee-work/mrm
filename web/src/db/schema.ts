@@ -466,3 +466,25 @@ export const photoLearning = pgTable("photo_learning", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   exportedAt: timestamp("exported_at", { withTimezone: true }), // null = not yet taken into a training build
 }, (t) => [uniqueIndex("photo_learning_case_photo").on(t.caseId, t.photoId), index("photo_learning_open").on(t.exportedAt)]);
+
+// ---- Customer authorisation form (plan chunhee-work/mrm#330, migration 0024). Additive. ----
+// The firm's signed authorisation to store its Merimen login and use it to prepare claims. Every field is a snapshot taken when
+// the person agreed; later changes to the account never change a signed row. Revoking (deleting the saved login) only sets revoked_at.
+export const loginAuthorisations = pgTable("login_authorisations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  firmName: text("firm_name").notNull(),
+  ssmNo: text("ssm_no"),
+  signerName: text("signer_name").notNull(),
+  signerPosition: text("signer_position").notNull(),
+  accountEmail: text("account_email").notNull(),
+  locale: text("locale").notNull(), // en | zh | ms: the language of wording_text
+  wordingVersion: text("wording_version").notNull(),
+  wordingText: text("wording_text").notNull(),
+  agreedAt: timestamp("agreed_at").notNull().defaultNow(),
+  userAgent: text("user_agent"),
+  revokedAt: timestamp("revoked_at"),
+  revokedBy: text("revoked_by"),
+  revokeReason: text("revoke_reason"),
+}, (t) => [uniqueIndex("login_authorisations_one_active").on(t.orgId).where(sql`${t.revokedAt} IS NULL`)]);

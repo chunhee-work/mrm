@@ -155,7 +155,6 @@ try {
     assert.equal(await box.inputValue(), "Vincent Kang HQ");
     await page.getByTestId("pf-person-bad").waitFor();
     await box.fill("Vincent Kang Wei");
-    await page.getByTestId("pf-consent").check();
     await page.getByTestId("pf-save").click();
     await page.getByTestId("pf-confirm").click();
     await page.getByTestId("pf-saved").waitFor({ timeout: 15000 });
@@ -169,7 +168,6 @@ try {
   });
 
   await step("saving again without changing a name queues nothing more", async () => {
-    await page.getByTestId("pf-consent").check();
     await page.getByTestId("pf-save").click();
     await page.getByTestId("pf-confirm").click();
     await page.getByTestId("pf-saved").waitFor({ timeout: 15000 });
