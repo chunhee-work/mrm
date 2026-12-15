@@ -21,3 +21,18 @@ Reviewers: egm-codebase-details (completed), egm-comprehension (completed). Roun
 | comprehension-1-10 | Nit | Rev header PR #310 wording; "rev 2-22" | PROPOSE FIX | Header reworded |
 | comprehension-1-12 | Nit | egm-178/273/282 undefined | PROPOSE FIX | One-line description in plan A6 |
 | (outside scope) | — | loop.py comments still mention ORG_CAP and 48 tries | DECLINE | Code comment, not this doc PR |
+
+# Round 2 (fresh reviewers): not clean (comprehension Majors)
+
+| Id | Severity | Finding | Decision | Fix |
+|---|---|---|---|---|
+| comprehension-2-1 | Major | Body still says pulls install into the owner's `~/mrm-bot` | PROPOSE FIX | Pull paragraph and Risks line say the worker runs with `HOME=~/apc-worker/home` |
+| comprehension-2-2 | Major | 5.8 h worst case adds steps that now overlap | PROPOSE FIX | Noted "added up; a little less since PR #310" |
+| comprehension-2-3 | Major | Person-stop list still has Select Parts not loaded / not fully landed / final checks (notes under §9) | PROPOSE FIX | Removed from the list |
+| comprehension-2-4 | Major | "Re-login hold" names two things | PROPOSE FIX | Header names the 6 h loop hold |
+| comprehension-2-5 | Major | plan A1 "until it works" omits try limits | PROPOSE FIX | Limits and rejected-password rule added |
+| comprehension-2-6 | Major | Q8 "decided" vs A5 "to confirm" | PROPOSE FIX | Both: decided, owner asked only to confirm web search |
+| comprehension-2-7 | Major | `WORKER_HEADSTART_MAX` undefined | PROPOSE FIX | Added to Switches |
+| comprehension-2-8..15 | Nit | header wording, Q12 attribution, duplicate rev sentence, try count, stray blank line, /admin page, "widened" tense, terms | PROPOSE FIX (most) / DECLINE (NCH5773, two H1s: history section is intended) | |
+| codebase-2-1,4,5 | Nit | plan-beside conditions; pinned tag needs rules.py guard change; HOME is a host setting | PROPOSE FIX | Added |
+| codebase-2-2,3 | Nit | Dead ORG_CAP code/comments in loop.py; login regex unused | DECLINE | Code cleanup, outside this doc PR |
