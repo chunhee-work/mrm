@@ -30,7 +30,7 @@ showing Phase B's steps is a next-plan item. In all at most 36 script rows after
 (today only `phase_a_timing.json` browser minutes, the prep line, and each job's start and end in the worker log, not on the
 timeline, are measured; its "waited" part also holds the job's own rules pull).
 
-**The targets are not reachable as built** (review round 2): Phase A alone took about 4 min (`config.py`; two lanes since PR #309, not re-measured), at most 6 Step 2 head
+**The targets are not reachable as built** (review round 2): Phase A alone took about 4 min (`config.py`; two lanes since PR #309, not re-measured), at most 6 (default, `WORKER_HEADSTART_MAX`) Step 2 head
 starts run on the host at once (`mac_headstart.LIVE_MAX`, 2 → 6 on 2026-12-11, `WORKER_HEADSTART_MAX`; with no head start the plan now runs beside Phase B's photo work on a case's first Phase B, not on TEST runs, switch `WORKER_PLAN_BESIDE_PHOTOS`, thrown away, and the plan run again, if the planner run failed, the names change, or the planner changed a guarded batch file (then the file is put back and Phase B stops), PR #310), so most cases plan in full after 「完成」 (a planner run of up to 900 s,
 retried after 30 s and 90 s on a busy API), and a head start is thrown away when the rules commit moved. Reaching 3.5 min and 100
 cases needs, at least: a measured time budget per step (Phase A, desk dump, phase_b.py, planner, apply_plan, finish), a host head-start
@@ -121,8 +121,9 @@ limit at least as high as the slots in use (it went from 2 to 6, still below 20 
    report, Step 2 catalogue + draft plan (step 12, skipped with `SPEC=0`; with no fresh catalogue there is no head start, and with no
    catalogue file at all Phase B stops: phase_b.py prints "NO head-start catalogue", a stop only we can fix; an older catalogue
    another case or the owner's run left is not refused by Phase B, see Risks), then, on a live run only (TEST / dry run starts
-   none), the **Step 2 head start** (on a live run phase_a.py starts it early, right after step 12 and before steps 7-11, inside Phase A and so
-   while the host lock is held, switch `HEADSTART_EARLY`, default on; the worker's `mac_headstart.start` at the end of Phase A only keeps
+   none), the **Step 2 head start** (on a live run phase_a.py tries it early, right after step 12 and before step 7 (the other lane runs steps 9, 8, 10, 11 meanwhile), through the same
+   `mac_headstart.start`, so the same checks and the same limit apply: it starts only if this run's final names already exist, and the
+   detached run is outside the host lock and outlives Phase A; switch `HEADSTART_EARLY`, default on; the worker's `mac_headstart.start` at the end of Phase A only keeps
    that run going or starts it when the early start did not; at most 6 at once on the host, checked and recorded under one file lock; a
    skipped one means a full plan in Phase B).
 3. **phase_b job** (on 「完成」) → desk dump to `db/` → `phase_b.py <batch> <batch>/db <PLATE>` → planner → `apply_plan.py`
@@ -150,7 +151,7 @@ limit at least as high as the slots in use (it went from 2 to 6, still below 20 
    start runs only on a catalogue not older than this Phase A's final names (not one an earlier case or the owner's run left in
    `s2/`). Tools: Read/Glob/Grep/WebSearch, `price_lookup.py`, and Write/Edit in `~/mrm-bot/s2` (acceptEdits), with a deny list on
    this case's batch files and the session files. It can write any other plate's file in `s2` (only the prompt says not to), and
-   read every case folder under `worker_batches` (the odometer read, Read only, can too), and Read/Glob/Grep reach any file the host user can read outside the deny list (for example under the real home's `~/Library`), since the agent has no folder limit for reading. The planner runs in the rules checkout
+   read every case folder under `worker_batches` (the odometer read, Read only, can too), and Read/Glob/Grep reach any file the host user can read outside the deny list (for example under the host user's own home `~/Library`), since the agent has no folder limit for reading. The planner runs in the rules checkout
    with `--setting-sources project` and `--strict-mcp-config` (no MCP servers) (owner brief 2026-11-30), so that checkout's `.claude/settings.json` allow rules and its
    `CLAUDE.md` (which asks for Chinese replies, so a note may be in Chinese) also apply; the worker's deny list wins over them and
    also refuses other shells and runners (for example `node`, `npx`, `bash`, `curl`, `python3 -c`) and every Merimen script (`*.mjs`, `phase_a.py` … `mrm.py`;
@@ -276,7 +277,7 @@ the reason and the fix (stopped-case popup).
   24 h (48 → 150 in PR #301), and the re-login holds above (open question 7). A password Merimen rejects is never typed again until the user saves the login
   again, and two unclear answers in a row stop the same way. The owner's older "at most 2 tries, then stop and notify" is superseded
   (2026-12-11) for logouts: with re-login on and no re-login hold, logouts do not stop a case (the part that still holds: a rejected
-  password or two unclear answers stop the re-login); only the re-login holds above (a refused or failed re-login, a forced
+  password stops the re-login, an unclear answer blocks it for 24 h, and a second unclear answer in a row stops it); only the re-login holds above (a refused or failed re-login, a forced
   re-login that timed out, a saved login that cannot be used) pause the org.
 - The Mac mini runs `WORKER_SLOTS=20` (set 2026-12-05; owner 2026-12-15: keep this number). Not yet measured: memory and CPU of N tabs,
   and per-case minutes with many cases at once; the timeline will show per-case minutes (project plan N2).
@@ -366,7 +367,7 @@ risks between two worker cases stay.
 3. ~~Keep files~~ decided (owner 2026-12-05): delete at once when the case is done (`mac_phase.purge`).
 4. ~~Same plate~~ decided (owner 2026-12-05): the second case waits until the first is finished (`store.plate_ahead`).
 5. **Decided (owner 2026-12-15): the worker keeps its own `mrm-bot` (the per-run folder is Q8). Partly built:** the worker's `.mjs` already come from its own `~/apc-worker/home/mrm-bot`
-   because the worker process is launched with `HOME=~/apc-worker/home`; this rests on that host launch setting, not on repo code (`rules.py` installs into whatever `$HOME` the worker has; `worker/mac_host/setup.sh`'s HOME only sets where it copies once). What is left for Q5: the worker should refuse to start when its HOME is the owner's home (not built; with Q6's start checks). The folder per run is Q8 (project plan `plan.md` §A4 N1.1). Original question (2026-12-05): the worker's rules pull overwrites changed `.mjs` files in the `~/mrm-bot` folder the owner's own runs use. Give the worker its own
+   because the worker process is launched with `HOME=~/apc-worker/home`; this rests on that host launch setting, not on repo code (`rules.py` installs into whatever `$HOME` the worker has; `worker/mac_host/setup.sh`'s HOME only sets where it copies once). What is left for Q5: the worker should refuse to start when its HOME is the owner's home (not built; it can be built alone or together with Q6's suggested start checks). The folder per run is Q8 (project plan `plan.md` §A4 N1.1). Original question (2026-12-05): the worker's rules pull overwrites changed `.mjs` files in the `~/mrm-bot` folder the owner's own runs use. Give the worker its own
    `~/mrm-bot` copy, or keep one shared folder? (Note 2026-12-15: the host-lock pull wait stays either way.)
 6. Should the worker refuse to start when its Chrome port is 9222 or has no `MRM_PORT_ACCOUNTS` entry? (Suggested: yes.)
 7. The org-cap hold (5 logouts in 3 h) was removed in PR #301. What is left is the 6 h re-login hold (see Stops): today the case

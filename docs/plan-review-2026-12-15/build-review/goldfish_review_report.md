@@ -104,3 +104,13 @@ Project rule (owner 2026-11-28): no round cap; loop continues.
 | comprehension-8-7,8 | Nit | tab registry location; clone URL in history | DECLINE | registry is `state/run.lock` under the scripts' folder, covered by the HOME note; the URL fix keeps the history usable |
 | codebase-8-1 | Major | Head start actually starts inside Phase A (`HEADSTART_EARLY`), not after it | PROPOSE FIX | Flow 2 and Switches corrected (old text, found now) |
 | codebase-8-2,3 | Nit | `_live_max()` read per start; 20 + 6 planner runs | PROPOSE FIX | |
+
+# Round 9 (changed lines only): comprehension not clean
+| Id | Severity | Finding | Decision | Fix |
+|---|---|---|---|---|
+| comprehension-9-1 | Major | rules file says logouts never stop; drops "notify" | PROPOSE FIX | Exceptions named; mail still sent (relogin.py MAIL_KINDS) |
+| comprehension-9-2,3 | Major | Early head start vs freshness check, limit, host lock | PROPOSE FIX | Same `start()` checks: needs final names, counts in the limit, outside host lock (mac_headstart.py:140-201, 315) |
+| comprehension-9-4 | Major | "two unclear answers" vs 24 h block | PROPOSE FIX | Both stated |
+| comprehension-9-5,8,9,10 | Nit | pointer, Q6 dependency, "real home", default 6 | PROPOSE FIX | |
+| comprehension-9-6,7 | Nit | idle case files (intended, keep-open-case-files.ts); Q5/Q8 cross-refs | DECLINE | plan row states the rule; Q5 says "the per-run folder is Q8" |
+| codebase-9-1 | Nit | early head-start order with two lanes | PROPOSE FIX | Codebase round 9 clean |
