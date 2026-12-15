@@ -52,6 +52,19 @@ test("car-model rules: a Perodua has no Front Panel Assembly; other makes have n
   const t = normalizePick({ n: 1, name: "Fender Inner LH", confidence: 0.95, alts: [] }, "TOYOTA VIOS", 20);
   assert.equal(t.modelName, "Front Panel Assembly");
 });
+test("Mac b18: a pick-up has a Tailgate, never a Boot Lid; only a Perodua keeps Headlamp Panel", () => {
+  for (const v of ["TOYOTA HILUX D C 2.4", "NISSAN NAVARA 2.5 DBL CAB", "ISUZU D-MAX 1.9 S/C", "MITSUBISHI TRITON SINGLE CAB"]) {
+    assert.equal(normalizePick({ n: 1, name: "Boot Lid Hinge LH", confidence: 0.9, alts: [] }, v, 20).modelName, "Tailgate Hinge LH", v);
+  }
+  assert.equal(normalizePick({ n: 1, name: "Boot Lid", confidence: 0.9, alts: [] }, "PROTON SAGA 1.3 4D", 20).modelName, "Boot Lid");
+  // a Boot Lid name with no Tailgate twin is dropped on a pick-up: the next guess takes over, marked unsure
+  const d = normalizePick({ n: 1, name: "Boot Lid Insulation", confidence: 0.9, alts: ["Tailgate"] }, "TOYOTA HILUX D C", 20);
+  assert.equal(d.modelName, "Tailgate");
+  assert.ok((d.confidence ?? 1) <= 0.3);
+  assert.equal(normalizePick({ n: 1, name: "Headlamp Panel LH", confidence: 0.9, alts: [] }, "TOYOTA AVANZA 1.5", 20).modelName, "Front Panel Assembly");
+  assert.equal(normalizePick({ n: 1, name: "Headlamp Panel LH", confidence: 0.9, alts: [] }, "PERODUA MYVI 1.5", 20).modelName, "Headlamp Panel LH");
+  assert.ok(/every pick-up/.test(SYSTEM) && /"Headlamp Panel LH\/RH"/.test(SYSTEM));
+});
 test("confidence is clamped to 0..1 and alternatives are capped at two, without repeats", () => {
   const r = normalizePick({ n: 1, name: "Bonnet", confidence: 7, alts: ["Bonnet", "Front Bumper", "Headlamp LH", "Headlamp RH"] }, "", 20);
   assert.equal(r.confidence, 1);

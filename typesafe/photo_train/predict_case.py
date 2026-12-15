@@ -93,7 +93,9 @@ def fix_make(p):
 # = Tailgate…  Move each name's probability to its counterpart (Tailgate Hinge LH <-> Boot Lid Hinge LH). Striker follows
 # the doors too (user 2026-10-16); while the model only knows "Tailgate Striker", rename it for 4-door cars.
 _V = os.environ.get("VEHICLE", "")
-_DOORS = "tail" if re.search(r"\bpick ?-?up\b|\bdbl\.? ?cab\b|\bdouble cab\b", _V, re.I) else \
+# user 2026-12-15 (b18 VJW4318 "HILUX D C" got Boot Lid): a Hilux / any pick-up ALWAYS has a Tailgate; RC texts say "D C", "S/C", "SINGLE CAB"
+PICKUP_RE = r"\bpick ?-?up\b|\bdbl\.? ?cab\b|\b(double|single) cab\b|\b[DS] ?/? ?C\b|\bHILUX\b|\bNAVARA\b|\bTRITON\b|\bRANGER\b|\bD-?MAX\b|\bAMAROK\b"
+_DOORS = "tail" if re.search(PICKUP_RE, _V, re.I) else \
          "boot" if re.search(r"\b4 ?D(r|oor)?\b|\bsal(oon)?\b|\bsedan\b", _V, re.I) else \
          "tail" if re.search(r"\b[35] ?D(r|oor)?\b|\bhatch|\bMPV\b|\bSUV\b|\bwagon\b", _V, re.I) else None
 # user 2026-11-29 (TCT5203 Myvi got "Boot Lid"): the RC text ("PERODUA MYVI - 1500 X (CVT)") names no body -> take the body

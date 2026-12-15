@@ -432,3 +432,55 @@ def test_low_confidence_engine_number_is_engine_compartment():
     r = apply_name_rules([P("Engine Number", "Engine Compartment", "Bonnet", conf=0.2)], "PROTON SAGA", IDENT)[0]
     assert r.model_name == "Engine Compartment" and r.alts[0] == "Engine Number" and r.confidence == 0.2
     assert apply_name_rules([P("Engine Number", conf=0.8)], "PROTON SAGA", IDENT)[0].model_name == "Engine Number"
+
+
+# ---- Mac b18 2026-12-15 port: badge follows the car, pick-up = Tailgate, non-Perodua Headlamp Panel, Boot Lid spelling ----
+def test_b18_badge_follows_the_car():
+    out = apply_name_rules([P("Tailgate Badge (PERODUA)", conf=0.9), P("Boot Lid Badge (SAGA)", conf=0.9), P("Tailgate Badge (TOYOTA)", conf=0.9)],
+                           "TOYOTA VELLFIRE 2.4", IDENT)
+    assert out[0].model_name == "Tailgate Badge (TOYOTA)" and out[0].confidence == 0.59      # another make's logo -> the car's brand, unsure
+    assert out[1].model_name == "Boot Lid Badge (VELLFIRE)" and out[1].confidence == 0.59    # another make's model badge -> the car's model word
+    assert out[2].model_name == "Tailgate Badge (TOYOTA)" and out[2].confidence == 0.9       # its own badge stays as it is
+    assert apply_name_rules([P("Boot Lid Badge (ELITE)")], "TOYOTA VIOS", IDENT)[0].model_name == "Boot Lid Badge (ELITE)"  # grade words are shared
+
+
+def test_b18_pick_up_is_always_tailgate():
+    for v in ("TOYOTA HILUX D C 2.4", "NISSAN NAVARA 2.5 DBL CAB", "ISUZU D-MAX 1.9 S/C", "MITSUBISHI TRITON 2.4 SINGLE CAB"):
+        out = apply_name_rules([P("Boot Lid", "Tailgate Hinge LH"), P("Boot Lid Hinge LH", "Boot Lid")], v, IDENT)
+        assert [o.model_name for o in out] == ["Tailgate", "Tailgate Hinge LH"], v
+        assert out[1].alts == ("Tailgate",)
+    assert apply_name_rules([P("Boot Lid")], "PROTON SAGA 1.3 4D", IDENT)[0].model_name == "Boot Lid"
+
+
+def test_b18_headlamp_panel_is_front_panel_assembly_except_on_a_perodua():
+    assert apply_name_rules([P("Headlamp Panel LH", "Headlamp LH")], "TOYOTA AVANZA 1.5", IDENT)[0].model_name == "Front Panel Assembly"
+    assert apply_name_rules([P("Headlamp Panel RH")], "PERODUA MYVI 1.5", IDENT)[0].model_name == "Headlamp Panel RH"
+    assert apply_name_rules([P("Headlamp Panel RH")], "  PERODUA ALZA", IDENT)[0].model_name == "Headlamp Panel RH"
+
+
+def test_b18_shared_badge_and_pickup_data_match_name_rules():
+    # the website (web/src/lib/photos) reads badge.logoBrands / badge.modelBadges / pickup from photo-rules.json; name_rules.py keeps the
+    # Mac's own copy (same file on both machines): the two must agree
+    import re
+    from autopilot_worker.photos import load_rules
+    _, nr = load_rules()
+    pr = json.load(open(nr._RULES_JSON, encoding="utf-8"))
+    want = {b: b for b in pr["badge"]["logoBrands"]}
+    for make, models in pr["badge"]["modelBadges"].items():
+        want.update({m: make for m in models})
+    assert nr._BADGE_MAKE == want
+    for v, is_pickup in (("TOYOTA HILUX D C", True), ("NISSAN NAVARA", True), ("FORD RANGER 2.2", True), ("ISUZU D-MAX", True),
+                         ("TOYOTA HILUX S/C", True), ("pick-up 2.5", True), ("PROTON SAGA 1.3 CVT", False), ("HONDA CITY 1.5 S", False)):
+        assert bool(re.search(pr["pickup"]["vehicle"], v, re.I)) is is_pickup, v
+        got = apply_name_rules([P("Boot Lid")], v, IDENT)[0].model_name
+        assert (got == "Tailgate") is is_pickup, v
+
+
+def test_b18_boot_lid_spelling_and_new_names():
+    from autopilot_worker.photos import load_rules
+    final, _ = load_rules()
+    assert final("Bootlid Rear") == "Boot Lid" and final("Boot Lid Rear") == "Boot Lid"
+    assert final("Rear Lamp Outer LH") == "Rear Lamp Outer LH"   # no longer merged into Rear Lamp LH
+    names = set(json.load(open(os.path.join(os.path.dirname(__file__), "..", "..", "tools", "naming-desk", "names.json"), encoding="utf-8")))
+    assert {"Sliding Door LH Centre Roller", "Sliding Door RH Centre Roller", "Rear Lamp Outer LH"} <= names
+    assert not any(n.startswith("Bootlid") for n in names)

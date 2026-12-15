@@ -79,21 +79,43 @@ export function brandOf(vehicle: string): string {
 }
 const BADGE = new RegExp(`^(${R.badge.families.join("|")}) \\((.*)\\)$`, "i");
 const cap = (s: string) => s.toUpperCase();
+// badge text -> the make it belongs to: brand logos + model badges (same data as name_rules._BADGE_MAKE on the worker)
+const MAKE_OF = new Map<string, string>([
+  ...R.badge.logoBrands.map((b) => [b, b] as [string, string]),
+  ...Object.entries(R.badge.modelBadges).flatMap(([make, models]) => models.map((m) => [m, make] as [string, string])),
+]);
+const BADGE_UNSURE = 0.59; // a badge moved to the car's own make: the user looks (name_rules.py does the same)
 
-/**
- * Playbook 11: the text in a badge bracket is ALWAYS CAPITALS, and a bare logo badge ("LOGO", or one letter) is the car's brand.
- * Returns the name to use, or null when no change is needed. A brand that is not in the name list is not invented (the caller marks it for confirming).
- */
-export function badgeName(name: string, vehicle: string): string | null {
+/** The badge rules on one name: the new name and whether it is a guess the user should check, or null when no change is needed. */
+export function badgeFix(name: string, vehicle: string): { name: string; unsure: boolean } | null {
   const m = BADGE.exec(name);
   if (!m) return null;
   const family = R.badge.families.find((f) => f.toLowerCase() === m[1].toLowerCase())!;
   const raw = m[2].trim();
   const bare = raw.length === 1 || (R.badge.logoWords as readonly string[]).includes(raw.toUpperCase());
   const brand = brandOf(vehicle);
-  const want = `${family} (${cap(bare && brand ? brand : raw)})`;
+  let text = cap(bare && brand ? brand : raw);
+  // Mac b18 2026-12-15 (CDT2000 Vellfire got "Tailgate Badge (PERODUA)" x4): the badge follows the car. Another make's logo becomes the
+  // car's brand; another make's model badge becomes the car's model word when it has one (VELLFIRE), else its brand (playbook 11).
+  const owner = MAKE_OF.get(text);
+  let unsure = false;
+  if (brand && owner && text !== brand && owner !== brand) {
+    const word = vehicle.toUpperCase().trim().split(/\s+/).slice(1).find((w) => MAKE_OF.get(w) === brand);
+    text = owner === text ? brand : (word ?? brand);
+    unsure = true;
+  }
+  const want = `${family} (${text})`;
   if (want === name) return null;
-  return inList(want) ? want : null;
+  return inList(want) ? { name: want, unsure } : null;
+}
+
+/**
+ * Playbook 11: the text in a badge bracket is ALWAYS CAPITALS, a bare logo badge ("LOGO", or one letter) is the car's brand, and another
+ * make's badge becomes the car's own. Returns the name to use, or null when no change is needed. A name that is not in the list is not
+ * invented (the caller marks it for confirming).
+ */
+export function badgeName(name: string, vehicle: string): string | null {
+  return badgeFix(name, vehicle)?.name ?? null;
 }
 
 /**
@@ -108,8 +130,11 @@ export function applyCaseRules(rows: RuleRow[], vehicle: string): RuleChange[] {
   const to = have.size ? (have.has("Inner") ? "Outer" : "Inner") : null;
   for (const r of rows) {
     if (!r.modelName) continue;
-    const b = badgeName(r.modelName, vehicle);
-    if (b) { out.push({ id: r.id, modelName: b, confidence: r.confidence, why: "badge" }); continue; }
+    const b = badgeFix(r.modelName, vehicle);
+    if (b) {
+      out.push({ id: r.id, modelName: b.name, confidence: b.unsure ? Math.min(r.confidence ?? 1, BADGE_UNSURE) : r.confidence, why: "badge" });
+      continue;
+    }
     const m = plain.exec(r.modelName);
     if (m && to) {
       const next = `Rear Lamp ${to} ${m[1]}`;

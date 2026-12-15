@@ -70,6 +70,15 @@ test("badge: (LOGO) and a single letter become the brand, brackets are CAPITALS,
   assert.equal(badgeName("Bonnet", "PERODUA MYVI"), null);
   assert.equal(badgeName("Tailgate Badge (LOGO)", "ZZZ UNKNOWN"), null); // Tailgate Badge (ZZZ) is not in the name list
 });
+test("Mac b18: the badge follows the car (another make's logo -> the brand, its model badge -> the car's model word), marked unsure", () => {
+  assert.equal(badgeName("Tailgate Badge (PERODUA)", "TOYOTA VELLFIRE 2.4"), "Tailgate Badge (TOYOTA)");
+  assert.equal(badgeName("Boot Lid Badge (SAGA)", "TOYOTA VIOS 1.5"), "Boot Lid Badge (VIOS)");
+  assert.equal(badgeName("Tailgate Badge (MYVI)", "TOYOTA VELLFIRE 2.4"), null); // Tailgate Badge (VELLFIRE) is not in the name list: not invented
+  assert.equal(badgeName("Tailgate Badge (TOYOTA)", "TOYOTA VELLFIRE 2.4"), null); // its own badge
+  assert.equal(badgeName("Boot Lid Badge (ELITE)", "TOYOTA VIOS"), null); // grade words are shared by makes
+  const ch = applyCaseRules([{ id: 1, modelName: "Tailgate Badge (PERODUA)", confidence: 0.95 }, { id: 2, modelName: "Grille Badge (LOGO)", confidence: 0.9 }], "TOYOTA AVANZA");
+  assert.deepEqual(ch.map((c) => [c.id, c.modelName, c.confidence]), [[1, "Tailgate Badge (TOYOTA)", 0.59], [2, "Grille Badge (TOYOTA)", 0.9]]);
+});
 test("rear lamps come as a pair: plain Rear Lamp becomes the missing Inner/Outer and is marked unsure", () => {
   const rows = [
     { id: 1, modelName: "Rear Lamp Inner LH", confidence: 0.95 },

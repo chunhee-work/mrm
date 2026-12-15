@@ -17,7 +17,7 @@
   - Grille Front Badge, Badge Boot Lid, Emblem Boot/Tailgate, Badge [P]
   - lower-case brackets
 - `naming.py` turns these into the format above. When the bracket is only a single letter (P, T, H) or "logo", it puts the case's brand there.
-- Check the brand against the vehicle model in the RC/Merimen. A logo that does not match the car's brand (a rebadged car or an aftermarket badge) → name what is on the car and flag it.
+- ⭐⭐ **The badge follows the car model (user 2026-12-15, b18 CDT2000 Vellfire got "Tailgate Badge (PERODUA)" ×4).** Another make's LOGO → the car's brand (Tailgate Badge (TOYOTA)); another make's MODEL badge (MYVI on a Toyota) → the car's model word when it has a badge (VELLFIRE, VIOS), else its brand. Grade words shared by makes (ELITE, DVVT, SE) stay. Done by `name_rules.apply_case` (`_BADGE_MAKE`), marked unsure so the user looks. Website: `badgeFix` in `web/src/lib/photos/order-rules.ts`, data `badge.logoBrands` / `badge.modelBadges` in `playbook/photo-rules.json` (a worker test keeps it equal to `_BADGE_MAKE`).
 
 ## Brand logos (every brand in our price data; tier as in playbook 08)
 | Brand | What the logo looks like | Name |
