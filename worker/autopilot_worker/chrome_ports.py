@@ -691,7 +691,7 @@ def refresh(cfg, repo, rows: list[dict], *, launch, now=time.monotonic, ps=_ps, 
             if org is not None:
                 _failed_start(org, key, t, mail)
             continue
-        stuck = org is not None and held(org)  # a re-login hold (cap, failures, kick wait): none of its jobs can run now
+        stuck = org is not None and held(org)  # the org is paused (a logout waits for its re-login, loop.paused_orgs): none of its jobs can be claimed now
         if someone_waits and stuck:  # its slot goes to an org that can work: its queued jobs cannot be claimed during the hold
             busy = key in scripts or _tabs_busy(port, tabs) or stepping(org)  # a step that runs (e.g. its planner) keeps it
         else:

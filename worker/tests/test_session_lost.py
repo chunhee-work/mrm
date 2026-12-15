@@ -286,22 +286,6 @@ def test_an_upload_whose_check_meets_the_login_form_is_a_logout_stop():
     login_seen.reset()
 
 
-def test_a_refused_relogin_holds_further_put_backs(tmp_path):
-    FORCE_RELOGIN.clear()
-    loop.RELOGIN_HELD.clear()
-    FORCE_RELOGIN["o1"] = time.monotonic()
-    sync_sessions(cfg(tmp_path), SessRepo([row()]), launch=lambda a: None, inspect=lambda p: LOGGED_IN, relogin=lambda o, p: "streak")
-    assert "o1" in loop.RELOGIN_HELD
-    on = cfg(tmp_path, MERIMEN_RELOGIN="on", MERIMEN_LOGIN="on")
-    retry = Outcome("requeue", error="report", event="Phase A not saved")
-    # the stale tab may count as connected later: the job keeps its own tries, no new forced re-login is booked
-    assert loop.check_session_after(on, CountRepo(), JOB, retry, inspect=lambda p: LOGIN_PAGE, page_for=None, seen_login=True) is retry
-    sync_sessions(cfg(tmp_path), SessRepo([row()]), launch=lambda a: None, inspect=lambda p: LOGGED_IN, relogin=lambda o, p: "ok")
-    assert "o1" not in loop.RELOGIN_HELD  # a re-login that worked lifts the hold
-    FORCE_RELOGIN.clear()
-    loop.RELOGIN_HELD.clear()
-
-
 def test_after_many_logouts_the_job_is_still_put_back_and_a_relogin_is_booked(tmp_path):
     FORCE_RELOGIN.clear()
     on = cfg(tmp_path, MERIMEN_RELOGIN="on", MERIMEN_LOGIN="on")
@@ -317,13 +301,6 @@ def test_a_resumed_phase_a_that_finds_all_its_photos_logs_them_as_its_upload():
     assert rep.ok and rep.action == "upload" and rep.upload == 0 and rep.row()["action"] == "upload"
     rep = ps.phase_a({"merimen_caseid": "1"}, TEN, writes=True, merimen=Fake(held=names))
     assert rep.action == "none"  # not after a put-back: as before
-
-
-def test_the_hold_runs_out():
-    loop.RELOGIN_HELD["o1"] = 100.0
-    assert loop.held("o1", lambda: 100.0 + loop.HOLD_SECONDS - 1)
-    assert not loop.held("o1", lambda: 100.0 + loop.HOLD_SECONDS)
-    assert not loop.held("o2", lambda: 0.0)
 
 
 def test_the_put_back_line_keeps_what_the_job_said():
@@ -435,18 +412,6 @@ def test_stops_that_are_not_about_the_session_are_left_alone(tmp_path):
     assert FORCE_RELOGIN == {}
 
 
-def test_the_mark_runs_out_after_its_time(tmp_path):
-    FORCE_RELOGIN.clear()
-    FORCE_RELOGIN["o1"] = 0.0
-    asked = []
-    sync_sessions(cfg(tmp_path), SessRepo([row()]), launch=lambda a: None,
-                  inspect=lambda p: LOGGED_IN, now=lambda: loop.FORCE_TTL + 1, relogin=lambda o, p: asked.append(o) or "ok")
-    assert asked == [] and "o1" not in FORCE_RELOGIN
-    # no re-login cleared it in time: the org is held, so a stale tab that now counts as connected never books forced tries
-    assert loop.held("o1", now=lambda: loop.FORCE_TTL + 2)
-    loop.RELOGIN_HELD.clear()
-
-
 def test_prefix_done_refuses_a_start_whose_captions_repeat():
     plan = [{"name": n} for n in ("Front Bumper", "Front Bumper", "Bonnet", "Grille")]
     assert ps.prefix_done(["Front Bumper"], plan) == 0  # which of the two went up is not known
@@ -485,21 +450,6 @@ class HeldRepo:
     def load(self, case_id):
         self.case = {"id": "c1", "org_id": "o1", "status": "phase_a", "plate": "A1", "case_data": {}, "photos": [], "files": []}
         return self.case
-
-
-def test_a_put_back_job_is_told_so_also_while_its_org_is_held(tmp_path):
-    from autopilot_worker.pipeline import Driver
-
-    loop._last_cleanup[0] = 1e12
-    loop.RELOGIN_HELD["o1"] = time.monotonic()
-    try:
-        repo = HeldRepo()
-        loop.tick(cfg(tmp_path, MERIMEN_RELOGIN="on", MERIMEN_LOGIN="on"), repo, launch=lambda a: None, inspect=lambda p: None,
-                  namer=None, driver=Driver(), download=lambda *a: None)
-        # a partial photo list or document set then stops for a person instead of counting as "already in Merimen"
-        assert repo.case["resumed_after_logout"] is True
-    finally:
-        loop.RELOGIN_HELD.clear()
 
 
 def test_the_relogin_tab_survives_a_worker_restart(tmp_path):
@@ -595,32 +545,6 @@ def test_phase_b_waits_for_a_phase_a_that_finished():
     assert followup_steps(case, [], writes=True) == ["phase_b"]  # no Phase A job here (made before the worker): as before
 
 
-def test_an_org_logged_out_again_and_again_is_never_held(tmp_path):
-    """Owner 2026-12-11: no org cap any more, every logout is put back and a re-login is booked (the re-login's own limits for a bad login stay)."""
-    on = cfg(tmp_path, MERIMEN_RELOGIN="on", MERIMEN_LOGIN="on")
-    retry = Outcome("requeue", error="report", event="Phase A not saved")
-    t = [1000.0]
-    for i in range(10):  # ten cases, one logout each, inside the old 3 h window
-        got = loop.check_session_after(on, CountRepo(), {**JOB, "case_id": f"c{i}"}, retry, inspect=lambda p: LOGIN_PAGE,
-                                       page_for=None, seen_login=True, now=lambda: t[0])
-        assert got.session_lost and "o1" in FORCE_RELOGIN
-        assert not loop.held("o1", now=lambda: t[0])
-        t[0] += loop.SAME_LOGOUT + 1
-    FORCE_RELOGIN.clear()
-    loop.ORG_PUTBACKS.clear()
-
-
-def test_a_held_org_that_is_logged_out_books_the_usual_relogin(tmp_path):
-    on = cfg(tmp_path, MERIMEN_RELOGIN="on", MERIMEN_LOGIN="on")
-    loop._hold("o1", time.monotonic, "held_relogin_streak")
-    retry = Outcome("requeue", error="report", event="Phase A not saved")
-    assert loop.check_session_after(on, CountRepo(), JOB, retry, inspect=lambda p: LOGIN_PAGE, page_for=None, seen_login=True) is retry
-    asked = []
-    sync_sessions(on, SessRepo([row("connected")]), launch=lambda a: None, inspect=lambda p: LOGGED_IN,
-                  relogin=lambda o, p: asked.append(o) or "ok")
-    assert asked == ["o1"] and not loop.held("o1")  # within the DB limits as always; one that works lifts the hold
-
-
 def test_a_cut_off_start_renamed_on_the_desk_meanwhile_is_resumed_under_the_names_merimen_holds():
     rs = rows((1, "a.jpg", "Front Bumper", None), (2, "b.jpg", "Bonnet", "Bonnet Dent"), (3, "c.jpg", "Grille", None))
     m = Fake(held=["Front Bumper", "Bonnet"])  # uploaded with the model's names; the desk renamed photo 2 while the job waited
@@ -649,29 +573,6 @@ def test_a_cut_off_start_is_resumed_only_when_a_second_read_gives_the_same_list(
 
 # ---------- review round 14 ----------
 
-def test_the_org_cap_books_no_login_even_when_the_address_is_logged_out(tmp_path):
-    t = [1000.0]
-    loop._hold("o1", lambda: t[0], "held_org_cap")
-    loop.HELD_PAUSED.add("o1")
-    asked = []
-    repo = SessRepo([row("connected")])
-    sync_sessions(cfg(tmp_path, MERIMEN_RELOGIN="on", MERIMEN_LOGIN="on"), repo, launch=lambda a: None, inspect=lambda p: LOGIN_PAGE,
-                  now=lambda: t[0], relogin=lambda o, p: asked.append(o) or "ok")
-    assert asked == [] and repo.sessions[-1][1]["detail"] == "relogin_held"
-
-
-def test_refusals_while_held_do_not_make_the_hold_longer(tmp_path):
-    t = [1000.0]
-    loop._hold("o1", lambda: t[0], "held_relogin_orphan")
-    loop.HELD_PAUSED.add("o1")
-    on = cfg(tmp_path, MERIMEN_RELOGIN="on", MERIMEN_LOGIN="on")
-    for t[0] in (2000.0, 3000.0):
-        sync_sessions(on, SessRepo([row()]), launch=lambda a: None, inspect=lambda p: LOGIN_PAGE, now=lambda: t[0],
-                      relogin=lambda o, p: "orphan")
-    assert loop.RELOGIN_HELD["o1"] == 1000.0  # it still ends 6 h after it began
-    assert not loop.held("o1", now=lambda: 1000.0 + loop.HOLD_SECONDS + 1)
-
-
 def test_a_failed_second_read_is_tried_again_not_a_hand_fix():
     class Flaky(Fake):
         def __init__(self):
@@ -686,16 +587,6 @@ def test_a_failed_second_read_is_tried_again_not_a_hand_fix():
     rep = ps.phase_a(RESUMED, THREE, writes=True, merimen=m)
     assert rep.code == "unreadable" and m.writes == []
 
-
-def test_a_stale_tab_seen_while_held_does_not_end_a_failed_streak(tmp_path):
-    loop._hold("o1", time.monotonic, "held_relogin_streak")
-    repo = SessRepo([row("expired")])
-    sync_sessions(cfg(tmp_path, MERIMEN_RELOGIN="on", MERIMEN_LOGIN="on"), repo, launch=lambda a: None, inspect=lambda p: LOGGED_IN,
-                  relogin=lambda o, p: "ok")
-    assert repo.seen == []
-
-
-# ---------- egm round 8 ----------
 
 def test_a_photo_list_that_stays_unreadable_still_lets_phase_b_follow():
     """Phase A whose photo list could not be read until its tries ran out (or the logout cap) is a photo-only stop: Phase B follows Done."""
@@ -736,60 +627,77 @@ def test_an_empty_second_read_is_tried_again_not_a_hand_fix():
     assert rep.code == "unreadable" and m.writes == []
 
 
-def test_jobs_that_find_the_same_logout_side_by_side_count_once_for_the_org_cap(tmp_path):
-    """WORKER_SLOTS > 1 (plan #150): several running jobs meet ONE logout within SAME_LOGOUT; that is one logout, not several."""
-    on = cfg(tmp_path, MERIMEN_RELOGIN="on", MERIMEN_LOGIN="on", WORKER_SLOTS="3")
-    retry = Outcome("requeue", error="report", event="Phase A not saved")
-    for st in (loop.ORG_PUTBACKS, loop.FORCE_RELOGIN, loop.RELOGIN_OK, loop.HELD_PAUSED, loop.RELOGIN_HELD, loop.HOLD_KIND):
-        st.clear()  # earlier tests used the real clock; these use a fixed one (a host up longer than t would mix them)
-    t = [5000.0]
-    for i in range(loop.ORG_CAP + 2):  # more jobs than the cap, all in the same minute
-        got = loop.check_session_after(on, CountRepo(), {**JOB, "case_id": f"s{i}"}, retry, inspect=lambda p: LOGIN_PAGE,
-                                       page_for=None, seen_login=True, now=lambda: t[0])
-        assert got.session_lost  # every one is put back
-        t[0] += 5
-    assert len(loop.ORG_PUTBACKS["o1"]) == 1 and not loop.held("o1", now=lambda: t[0])
 
 
-def test_a_job_meeting_the_logout_late_in_the_relogin_wait_counts_once(tmp_path):
-    """egm r43: the re-login waits up to RELOGIN_BUSY_WAIT (10 min) for running steps; one that meets the logout 8 min after the
-    first is the same logout, not a second one toward the org cap."""
-    assert loop.SAME_LOGOUT > loop.RELOGIN_BUSY_WAIT
-    on = cfg(tmp_path, MERIMEN_RELOGIN="on", MERIMEN_LOGIN="on", WORKER_SLOTS="3")
-    retry = Outcome("requeue", error="report", event="Phase A not saved")
-    for st in (loop.ORG_PUTBACKS, loop.FORCE_RELOGIN, loop.RELOGIN_OK, loop.HELD_PAUSED, loop.RELOGIN_HELD, loop.HOLD_KIND):
-        st.clear()
-    t = [7000.0]
-    for i, gap in enumerate((0, 480, 60)):
-        t[0] += gap
-        got = loop.check_session_after(on, CountRepo(), {**JOB, "case_id": f"w{i}"}, retry, inspect=lambda p: LOGIN_PAGE,
-                                       page_for=None, seen_login=True, now=lambda: t[0])
-        assert got.session_lost
-    assert len(loop.ORG_PUTBACKS["o1"]) == 1
-    loop.RELOGIN_OK["o1"] = t[0] + 1  # the re-login worked: a logout after it is a new one
-    t[0] += 10
-    loop.check_session_after(on, CountRepo(), {**JOB, "case_id": "w9"}, retry, inspect=lambda p: LOGIN_PAGE,
-                             page_for=None, seen_login=True, now=lambda: t[0])
-    assert len(loop.ORG_PUTBACKS["o1"]) == 2
-    for st in (loop.ORG_PUTBACKS, loop.FORCE_RELOGIN, loop.RELOGIN_OK):
-        st.clear()
+# ---- owner 2026-12-15: no 25 min limit, no 6 h hold: the worker tries again until it logs in ----
+
+def test_the_mark_never_runs_out_and_a_failed_try_leaves_no_hold(tmp_path):
+    from autopilot_worker import loop
+
+    assert not hasattr(loop, "FORCE_TTL") and not hasattr(loop, "RELOGIN_HELD") and not hasattr(loop, "held")
+    FORCE_RELOGIN.clear()
+    FORCE_RELOGIN["o1"] = time.monotonic() - 10 * 24 * 3600.0  # a mark ten days old is still a logout to fix
+    assert loop.paused_orgs() == ["o1"]
+    asked = []
+    for got in ("unclear", "bad_credentials", "put_back", "cooldown"):
+        sync_sessions(cfg(tmp_path), SessRepo([row()]), launch=lambda a: None, inspect=lambda p: LOGGED_IN,
+                      relogin=lambda o, p, g=got: asked.append(g) or g)
+    assert asked == ["unclear", "bad_credentials", "put_back", "cooldown"]  # every tick asks again
+    assert "o1" in FORCE_RELOGIN
+    sync_sessions(cfg(tmp_path), SessRepo([row()]), launch=lambda a: None, inspect=lambda p: LOGGED_IN, relogin=lambda o, p: "cred")
+    assert "o1" not in FORCE_RELOGIN  # the saved login cannot be used: the mark does not pause the org until a person saves it again
+    FORCE_RELOGIN["o1"] = time.monotonic()
+    sync_sessions(cfg(tmp_path), SessRepo([row()]), launch=lambda a: None, inspect=lambda p: LOGGED_IN, relogin=lambda o, p: "ok")
+    assert "o1" not in FORCE_RELOGIN and loop.paused_orgs() == []
 
 
-def test_a_second_job_meeting_the_logout_just_counted_never_pushes_the_org_over_the_cap(tmp_path):
-    """Codex #156: ORG_CAP - 1 earlier logouts, then two side-by-side jobs meet the next one. The second is that same logout: both
-    are put back and the org is not held."""
-    on = cfg(tmp_path, MERIMEN_RELOGIN="on", MERIMEN_LOGIN="on", WORKER_SLOTS="2")
-    retry = Outcome("requeue", error="report", event="Phase A not saved")
-    for st in (loop.ORG_PUTBACKS, loop.FORCE_RELOGIN, loop.RELOGIN_OK, loop.HELD_PAUSED, loop.RELOGIN_HELD, loop.HOLD_KIND):
-        st.clear()  # earlier tests used the real clock; these use a fixed one (a host up longer than t would mix them)
-    t = [9000.0]
-    loop.ORG_PUTBACKS["o1"] = [t[0] - 3000 + 600 * i for i in range(loop.ORG_CAP - 1)]  # earlier, separate logouts
-    for i in range(2):
-        got = loop.check_session_after(on, CountRepo(), {**JOB, "case_id": f"q{i}"}, retry, inspect=lambda p: LOGIN_PAGE,
-                                       page_for=None, seen_login=True, now=lambda: t[0])
-        assert got.session_lost
-        t[0] += 5
-    assert len(loop.ORG_PUTBACKS["o1"]) == loop.ORG_CAP and not loop.held("o1", now=lambda: t[0])
-    loop.ORG_PUTBACKS.clear()
-    loop.FORCE_RELOGIN.clear()
-    loop.RELOGIN_OK.clear()
+def test_a_logout_is_not_put_back_while_the_saved_login_cannot_be_used(tmp_path):
+    """Round 3: a rejected / locked login books `cred` every tick and nothing can log in, so a job that meets the logout keeps its own
+    outcome (no put-back -> mark -> cred -> mark gone cycle with a case line saying it logs in again)."""
+    from autopilot_worker import loop
+
+    loop.NO_LOGIN.clear()
+    FORCE_RELOGIN.clear()
+    FORCE_RELOGIN["o1"] = time.monotonic()
+    sync_sessions(cfg(tmp_path), SessRepo([row()]), launch=lambda a: None, inspect=lambda p: LOGGED_IN, relogin=lambda o, p: "cred")
+    assert "o1" in loop.NO_LOGIN and "o1" not in FORCE_RELOGIN
+    FORCE_RELOGIN["o1"] = time.monotonic()  # a later logout marks the org again; the user has saved the login meanwhile
+    sync_sessions(cfg(tmp_path), SessRepo([row()]), launch=lambda a: None, inspect=lambda p: LOGGED_IN, relogin=lambda o, p: "ok")
+    assert "o1" not in loop.NO_LOGIN  # the user saved the login again and it worked
+    loop.NO_LOGIN.clear()
+
+
+def test_a_login_saved_again_that_finds_the_session_live_ends_the_no_login_state():
+    """Round 4: verify_once accepting the re-saved login through the session_live path must also clear NO_LOGIN and the mark."""
+    from types import SimpleNamespace
+
+    from autopilot_worker import loop
+
+    loop.NO_LOGIN.add("o1")
+    FORCE_RELOGIN["o1"] = time.monotonic()
+
+    class Repo:
+        def claim_verify(self, skip=()):
+            return {"org_id": "o1"}
+
+        def owner_email(self, org):
+            return None
+
+        def finish_verify(self, *a, **k):
+            pass
+
+    import autopilot_worker.login_flow as lf
+    orig = lf.run_verify
+    lf.run_verify = lambda claimed, master, fetch: {"verify_state": "ok", "session_live": True}
+    try:
+        c = SimpleNamespace(slots=1, mailer=None, state_dir="/tmp", accounts={"default": 9222}, org_accounts={"o1": "default"})
+        import autopilot_worker.chrome_ports as cp
+        orig_cur = cp.current
+        cp.current = lambda cfg=None: cp.make_map({"default": 9222}, {"o1": "default"}, {}, on=False)
+        try:
+            loop.verify_once(c, Repo(), lambda u, p, port: {}, b"k")
+        finally:
+            cp.current = orig_cur
+    finally:
+        lf.run_verify = orig
+    assert "o1" not in loop.NO_LOGIN and "o1" not in FORCE_RELOGIN

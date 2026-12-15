@@ -15,7 +15,7 @@ from .jobs import CLAIM_SQL, SAME_CAR, SAME_CAR_COND, CLAIM_SQL_NO_WORKSHOPS, GI
 from .login_page import backoff_seconds
 from .pipeline import Outcome
 
-LOST_EVENT = "Merimen logged out during"  # the event every logout put-back writes (loop.session_lost_outcome); the cap counts these
+LOST_EVENT = "Merimen logged out during"  # the event every logout put-back writes (loop.session_lost_outcome); its own count of these is only for the log
 LOST_WINDOW = "6 hours"
 
 PLATE_AHEAD_SQL = """
@@ -1131,7 +1131,7 @@ class PgRepo:
 
     def book_relogin(self, org_id: str) -> dict:
         """One transaction (db.batch): the advisory lock, the conditional booking row, then a read-only look at why it was refused.
-        {"booked": bool, "reason": None|cred|orphan|cap|streak|unclear_block|cooldown|db_error, "streak_first": bool,
+        {"booked": bool, "reason": None|cred|unresolved|db_error, "streak_first": bool,
         "try_id": the booked row's id (only when booked)}."""
         from .relogin import booking_statements, read_refusal
 
@@ -1160,12 +1160,6 @@ class PgRepo:
         from .relogin import outcome_written_statement
 
         return bool(self.db.execute(*outcome_written_statement(org_id, try_id)))
-
-    def relogin_unclear_in_a_row(self, org_id: str) -> int:
-        from .relogin import unclear_count_statement
-
-        rows = self.db.execute(*unclear_count_statement(org_id))
-        return int(rows[0][0]) if rows else 0
 
     def finish_relogin(self, org_id: str, statements: list[tuple[str, object]]) -> list[list[tuple]]:
         return self.db.batch(statements)

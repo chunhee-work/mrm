@@ -101,9 +101,8 @@ class _Step(threading.local):
 
 STEP = _Step()
 
-# FORCE_RELOGIN, RELOGIN_HELD, HELD_PAUSED, HOLD_KIND, ORG_PUTBACKS are read and changed by the main thread (sync_sessions) and,
-# with WORKER_SLOTS > 1, by job threads (check_session_after). Each read-change-write of them (_forced, held, _hold, _lift, the org
-# cap count) holds this lock; no Chrome look, login or database call is ever made while holding it (plan #150).
+# FORCE_RELOGIN, ORG_PUTBACKS, RELOGIN_OK are read and changed by the main thread (sync_sessions) and,
+# with WORKER_SLOTS > 1, by job threads (check_session_after). Each read-change-write of them holds this lock; no Chrome look, login or database call is ever made while holding it (plan #150).
 SESSION_LOCK = threading.RLock()
 # org -> when the main thread first wanted to re-login it while a job of that org still ran in this process. The re-login waits for
 # those jobs (a step cut off half way by a new login is worse than a short wait), at most RELOGIN_BUSY_WAIT seconds.
@@ -170,43 +169,29 @@ def _print_error(job: dict, e: BaseException) -> None:
 # ---- Merimen logged out during a job (owner 2026-11-28: "will the worker notice, log in and go on?") ----
 PHASE_STEPS = ("phase_a", "phase_b")  # the jobs that drive Merimen (Phase B runs its own checks); the `checks` job only waits
 _PHASE_NAME = {"phase_a": "Phase A", "phase_b": "Phase B", "checks": "the checks"}
-# a mark that no re-login cleared within 25 min (two re-login cooldowns and some room) ends, and the org is then HELD (RELOGIN_HELD): the address decides again, but no
-# logout is put back for HOLD_SECONDS, so a stale tab that now counts as connected can never loop into more forced password tries.
-# Until then the org is not "connected" on purpose: a stale tab with the old address cannot be told from a hand login
-FORCE_TTL = 1500.0
 # org -> when a job found its session logged out: the next sync_sessions books a re-login even if a tab address still carries the
-# session marks (a page that shows a password box at an old address). Cleared when a re-login is ok or finds the session live.
+# session marks (a page that shows a password box at an old address). Cleared ONLY when a re-login is ok or finds the session live:
+# there is no timeout and no hold (owner 2026-12-15: "when the worker gets kicked out, log in again at once, no limit, until it
+# logs in successfully"). The one stop left is a password Merimen rejected (relogin.py), which waits for the user to save it again.
 FORCE_RELOGIN: dict[str, float] = {}
-# orgs whose forced re-login was refused or failed (monotonic time): no logout put-back for HOLD_SECONDS; the job keeps its own
-# outcome (its normal tries, or a stop for a person). Cleared by a re-login that works.
-RELOGIN_HELD: dict[str, float] = {}
-HOLD_SECONDS = 6 * 3600.0
-# orgs held while a job of theirs still met the login form: not "connected" (the stale tab address is not believed), so the queue
-# waits instead of every case of the org meeting the login form and stopping one by one. A held re-login / timeout org is then
-# simply logged out: the usual re-login is booked with all its DB limits, and one that works lifts the hold. An org held by
-# ORG_CAP books nothing until its hold ends (one page that logs out every time must not spend the account's login tries)
-HELD_PAUSED: set[str] = set()
-HOLD_KIND: dict[str, str] = {}
-# org -> times of its logouts found in jobs (put-backs and case-cap stops, all cases): ORG_CAP within ORG_WINDOW holds the org, so
-# one page that logs out every time (or a login-looking box Merimen shows while logged in) cannot spend the account's login tries
-# case after case. 3 h: a logout followed by a re-login cooldown and a long Phase B still falls inside it. The hard ceiling stays the
-# re-login's own limits: 12 tries that did not log in, 48 tries in all, per 24 h
+# orgs whose saved login cannot be used (the last booking answered `cred`: rejected / locked / code prompt / deleted). Nothing can log
+# in for them until the user saves the login again, so a logout found in their jobs is NOT put back (the job keeps its own outcome and
+# the user is told on the site), instead of cycling put-back -> mark -> `cred` -> mark gone. Cleared when a re-login or a save-time
+# check works, or when a later booking is no longer refused for `cred`.
+NO_LOGIN: set[str] = set()
+# org -> times of its logouts found in jobs (for the log and for SAME_LOGOUT only: there is no cap and no hold, owner 2026-12-15)
 ORG_PUTBACKS: dict[str, list[float]] = {}
-ORG_CAP = 4
 ORG_WINDOW = 3 * 3600.0
-SAME_LOGOUT = 720.0  # 12 min: a step that meets the same logout late (a long script, a re-login cooldown) counts as the same one; RELOGIN_BUSY_WAIT is 0 by default (owner: re-login at once)
+SAME_LOGOUT = 720.0  # 12 min: a step that meets the same logout late (a long script) counts as the same one; RELOGIN_BUSY_WAIT is 0 by default (owner: re-login at once)
 RELOGIN_OK: dict[str, float] = {}  # org -> when its last re-login worked (ok / session_live): a logout after it is a new one
 
 
 def paused_orgs(now=time.monotonic) -> list[str]:
-    """Orgs whose Merimen steps are not claimed right now (WORKER_SLOTS > 1): a job found their session logged out (a re-login is on
-    its way) or they are held after a job met the login form. Without this, free slots would take more of their cases into the same
-    logout before the next session sync marks them not connected. Only reads: the force mark's timeout is left to sync_sessions."""
+    """Orgs whose Merimen steps are not claimed right now (WORKER_SLOTS > 1): a job found their session logged out and a re-login is
+    on its way (it ends only when a re-login works, no timeout). Without this, free slots would take more of their cases into the same
+    logout before the next session sync marks them not connected."""
     with SESSION_LOCK:
-        t = now()
-        out = {o for o, at in FORCE_RELOGIN.items() if t - at < FORCE_TTL}
-        out |= {o for o in HELD_PAUSED if o in RELOGIN_HELD and t - RELOGIN_HELD[o] < HOLD_SECONDS}
-        return sorted(out)
+        return sorted(FORCE_RELOGIN)
 
 
 _noted: dict[tuple[str, str], float] = {}
@@ -231,14 +216,7 @@ def _forced(org_id: str, now) -> bool:
 
 
 def _forced_locked(org_id: str, now) -> bool:
-    t = FORCE_RELOGIN.get(org_id)
-    if t is None:
-        return False
-    if now() - t >= FORCE_TTL:
-        FORCE_RELOGIN.pop(org_id, None)
-        _hold(org_id, now, "held_force_timeout")  # no re-login fixed it in time: the old stops stand for a while (a person looks)
-        return False
-    return True
+    return org_id in FORCE_RELOGIN
 
 
 def session_alive(cfg: Config, inspect, page_for, org_id: str) -> bool:
@@ -315,50 +293,6 @@ def session_lost_outcome(job: dict, outcome: Outcome, *, count: int) -> Outcome:
     )
 
 
-def held(org_id: str, now=time.monotonic) -> bool:
-    """The org's last re-login was refused or failed, its force mark timed out, or it was put back ORG_CAP times in ORG_WINDOW,
-    less than HOLD_SECONDS ago."""
-    with SESSION_LOCK:
-        return _held_locked(org_id, now)
-
-
-def _held_locked(org_id: str, now) -> bool:
-    t = RELOGIN_HELD.get(org_id)
-    if t is not None and now() - t < HOLD_SECONDS:
-        return True
-    HELD_PAUSED.discard(org_id)
-    HOLD_KIND.pop(org_id, None)
-    return False
-
-
-def _hold(org_id: str, now, word: str) -> None:
-    with SESSION_LOCK:
-        _hold_locked(org_id, now, word)
-
-
-def _hold_locked(org_id: str, now, word: str) -> None:
-    # a refusal while already held does not make the hold longer: it ends HOLD_SECONDS after it began (or with a re-login that
-    # works). Only the org cap, the stronger hold, starts its own full time
-    if word == "held_org_cap" or not held(org_id, now):
-        RELOGIN_HELD[org_id] = now()
-    if HOLD_KIND.get(org_id) != "held_org_cap":  # the org cap is the stronger hold: a later refusal does not soften it
-        HOLD_KIND[org_id] = word
-    note(org_id, word, now)
-
-
-def _lift(org_id: str) -> None:
-    """A re-login worked: the hold ends, except the org cap's (it ends only with its time)."""
-    with SESSION_LOCK:
-        _lift_locked(org_id)
-
-
-def _lift_locked(org_id: str) -> None:
-    if HOLD_KIND.get(org_id) != "held_org_cap":
-        HELD_PAUSED.discard(org_id)
-        RELOGIN_HELD.pop(org_id, None)
-        HOLD_KIND.pop(org_id, None)
-
-
 def puts_back(cfg: Config, relogin_ready: bool = True) -> bool:
     """A logout half way is put back only when the worker can really log in again: EXT_CONNECT, MERIMEN_RELOGIN and the re-login
     itself built (MERIMEN_LOGIN, the key, the login page). Without it nobody logs in, the job keeps its own outcome and the usual
@@ -374,15 +308,9 @@ def check_session_after(cfg: Config, repo, job: dict, outcome: Outcome, *, inspe
     if job["step"] not in PHASE_STEPS or not puts_back(cfg, relogin_ready) or not _may_come_from_logout(job, outcome, seen_login):
         return outcome
     org = job["org_id"]
-    if held(org, now):
-        try:
-            if seen_login or not session_alive(cfg, inspect, page_for, org):
-                with SESSION_LOCK:
-                    HELD_PAUSED.add(org)  # logged out while held: the org waits (not connected) until the hold ends, nothing typed
-                note(org, "not_put_back_held", now)
-        except Exception:  # noqa: BLE001
-            pass
-        return outcome  # the last forced re-login was refused: never loop into more password tries
+    with SESSION_LOCK:
+        if org in NO_LOGIN:
+            return outcome
     try:
         if not seen_login and session_alive(cfg, inspect, page_for, org):
             return outcome
@@ -426,10 +354,7 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
     from .login_page import release_verify
 
     t = now()
-    _kick_load(t)
-    # a push-out hold covers the save-time check too: it would log in while the owner works (egm r3)
-    held = {o for o, u in KICKED_UNTIL.items() if u > t} if kick_hold_on() else set()
-    skip = sorted({org for org, w in _verify_wait.items() if t < w["until"]} | held)
+    skip = sorted({org for org, w in _verify_wait.items() if t < w["until"]})
     claimed = repo.claim_verify(skip=skip) if skip else repo.claim_verify()
     if not claimed:
         return
@@ -477,10 +402,12 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
             print(f"login check put back, no try counted: reason={reason}", file=sys.stderr, flush=True)
     else:
         _verify_wait.pop(org, None)
-        if decision.get("verify_state") == "ok" and not decision.get("session_live"):
-            # egm r6: a check that logged in is a worker login too, so a logout soon after it is a push-out (rule c), as after a re-login
-            RELOGIN_OK[org] = t
-            _kick_save(t)
+        if decision.get("verify_state") == "ok":
+            if not decision.get("session_live"):
+                RELOGIN_OK[org] = t  # a check that logged in is a worker login too (a logout right after it is a new one)
+            with SESSION_LOCK:  # the saved login is accepted, a typed login or a session already live: the old logout is over
+                FORCE_RELOGIN.pop(org, None)
+                NO_LOGIN.discard(org)
     email = repo.owner_email(org) if decision.get("email") else None
     repo.finish_verify(org, decision, email_to=email, poster=cfg.mailer)
 
@@ -612,104 +539,29 @@ def _not_known(repo, org, account, port, now) -> None:
 
 
 # what relogin(org, port) returns when it really ran a try (anything else: refused, throttled, pending, nothing typed or opened)
-TRIED = ("ok", "session_live", "put_back", "unclear", "unclear_stop", "bad_credentials", "locked", "otp", "pending")
+TRIED = ("ok", "session_live", "put_back", "unclear", "bad_credentials", "locked", "otp", "pending")
 
 
 # owner 2026-11-30 (login rules, step 6): the worker logs in only when a job needs Merimen. (The "I am using Merimen" switch that
-# also kept it out while the owner worked was removed 2026-12-01.) The old rule was: Merimen keeps one session per account, so a logout soon after our own login means someone else logged in:
-# no new login for KICK_HOLD (it would push them out), and the owner gets one mail.
-# owner 2026-12-01: "remove this setting" (wait 30 min after a push-out). One Merimen account CAN be logged in at several places
-# at once, so a logout soon after our login is not someone else's login: the worker logs in again at once. WORKER_KICK_HOLD=on
-# brings the old hold back (rollback only); the 48 typed tries per 24 h cap still bounds a run of logouts.
-def kick_hold_on() -> bool:
-    return (os.environ.get("WORKER_KICK_HOLD") or "").strip().lower() == "on"
-
-
-KICK_WINDOW = 20 * 60.0
-KICK_HOLD = 30 * 60.0
-KICK_HOLD_MAX = 8 * 3600.0
-KICKED_UNTIL: dict[str, float] = {}
-KICK_COUNT: dict[str, int] = {}  # kicks in a row for an org: each hold is twice the last (30 min, 1 h, 2 h ... 8 h), one mail
-_kick_loaded = [False]
-
-
-def _kick_file() -> str:
-    import tempfile
-
-    return os.path.join(os.environ.get("WORKER_LOCK_DIR") or tempfile.gettempdir(), f"mrm-kicked-{os.getuid()}.json")
-
-
-def _kick_save(t: float) -> None:
-    """The holds survive a restart (systemd Restart=always): kept as wall-clock times in a small file."""
-    try:
-        wall = time.time()
-        with open(_kick_file() + ".tmp", "w", encoding="utf-8") as f:
-            json.dump({"until": {o: wall + (u - t) for o, u in KICKED_UNTIL.items() if u > t}, "count": KICK_COUNT,
-                       "ok": {o: wall + (u - t) for o, u in RELOGIN_OK.items()}}, f)
-        os.replace(_kick_file() + ".tmp", _kick_file())
-    except OSError:
-        pass
-
-
-def _kick_load(t: float) -> None:
-    if _kick_loaded[0]:
-        return
-    _kick_loaded[0] = True
-    try:
-        d = json.load(open(_kick_file(), encoding="utf-8"))
-        wall = time.time()
-        for o, w in (d.get("until") or {}).items():
-            if float(w) > wall:
-                KICKED_UNTIL.setdefault(str(o), t + float(w) - wall)
-        for o, n in (d.get("count") or {}).items():
-            KICK_COUNT.setdefault(str(o), int(n))
-        for o, w in (d.get("ok") or {}).items():  # our last working login: a push-out right after a restart is still seen
-            RELOGIN_OK.setdefault(str(o), t + float(w) - wall)
-    except (OSError, ValueError, TypeError, AttributeError):
-        pass
+# also kept it out while the owner worked was removed 2026-12-01.) One Merimen account CAN be logged in at several places at once
+# (owner 2026-12-01), so a logout soon after our own login is never a reason to wait: the old 30 min .. 8 h push-out hold
+# (WORKER_KICK_HOLD) and its mail are gone (owner 2026-12-15).
 
 
 def _relogin_wanted(cfg, repo, want: list, now) -> list:
     """The logged-out orgs a re-login may go ahead for now: a Merimen job (phase_a / phase_b, queued, running or paused; checks
-    too when owner-scripts mode is off, see PgRepo.merimen_work_orgs) waits for it, and the org was not pushed out by another login of the same
-    account."""
+    too when owner-scripts mode is off, see PgRepo.merimen_work_orgs) waits for it. Nothing else holds a re-login back here."""
     try:
         need = repo.merimen_work_orgs() if hasattr(repo, "merimen_work_orgs") else None
-    except Exception:  # noqa: BLE001  (not known this pass: the booking's own DB limits still decide)
+    except Exception:  # noqa: BLE001  (not known this pass: the booking itself still decides)
         need = None
-    if getattr(cfg, "login_only", False):  # WORKER_LOGIN_ONLY=on (2026-12-02): no job ever waits, so "no job" would hold every re-login forever;
-        need = None     # every other check here (kick hold, cooldown) still applies, so this stays a real, gated login try
+    if getattr(cfg, "login_only", False):  # WORKER_LOGIN_ONLY=on (2026-12-02): no job ever waits, so "no job" would hold every re-login forever
+        need = None
     kept = []
     for org, port in want:
-        t = now()
-        _kick_load(t)
-        if not kick_hold_on():  # owner 2026-12-01: no push-out hold; an old hold on file is ignored
-            if need is not None and org not in need:
-                note(org, "relogin_no_job", now)
-                continue
-            kept.append((org, port))
-            continue
-        if KICKED_UNTIL.get(org, 0.0) > t:
-            note(org, "relogin_kicked_wait", now)
-            continue
-        # the push-out check comes before the job check: a push-out while no job waits still starts a hold (egm r3)
-        ok_at = RELOGIN_OK.get(org)
-        if ok_at is not None and t - ok_at < KICK_WINDOW and KICKED_UNTIL.get(org, 0.0) <= t:  # an ended hold left in place counts as none (egm r10)
-            n = KICK_COUNT.get(org, 0) + 1
-            KICK_COUNT[org] = n
-            KICKED_UNTIL[org] = t + min(KICK_HOLD * 2 ** (n - 1), KICK_HOLD_MAX)
-            RELOGIN_OK.pop(org, None)  # this kick is counted once
-            _kick_save(t)
-            note(org, "relogin_kicked", now)
-            if n == 1:  # one mail per run of kicks; the holds grow while the owner keeps working
-                _kicked_mail(cfg, repo, org)
-            continue
-        if ok_at is not None and t - ok_at >= KICK_WINDOW and KICK_COUNT.pop(org, None) is not None:
-            _kick_save(t)  # our last login lasted: the run of kicks is over
         if need is not None and org not in need:
             note(org, "relogin_no_job", now)
             continue
-        KICKED_UNTIL.pop(org, None)  # the hold ended: one more login may go (and a new kick after it holds again)
         kept.append((org, port))
     return kept
 
@@ -743,16 +595,6 @@ def _chrome_mail(cfg, repo, org: str, kind: str = "start") -> None:
     alerts._send(cfg, to, subject, body)
 
 
-def _kicked_mail(cfg, repo, org: str) -> None:
-    from .relogin import _send
-
-    subject = "Merimen 自动登录暂停 30 分钟 / Merimen automatic login paused for 30 minutes"
-    body = ("worker 刚登录不久就被登出了，通常是有人在别处用同一个 Merimen 账号登录。为了不把你挤下线，30 分钟内不会再自动登录；"
-            "如果之后又被挤下线，等待时间会加倍（最长 8 小时），不再另发邮件。如果不是你，请检查账号。 / The worker was logged out soon after its own login, usually because someone logged in to the same "
-            "Merimen account elsewhere. So as not to push you out, it will not log in again for 30 minutes; if it is pushed out again, the wait doubles each time (up to 8 hours) with no further mail. If that was not you, check the account.")
-    _send(getattr(cfg, "mailer", None), lambda: repo.owner_email(org), (subject, f"<p>{body}</p>"))
-
-
 def _auto_tick(cfg, repo, rows, *, auto_launch, now, step_tabs, mail, busy_orgs=None):
     """Plan #254 (WORKER_CHROME_AUTO=on): one refresh of the auto Chromes; None when the switch is off."""
     from . import chrome_ports
@@ -775,14 +617,10 @@ def _auto_tick(cfg, repo, rows, *, auto_launch, now, step_tabs, mail, busy_orgs=
             return True
 
     paused = set(paused_orgs(now))
-    connected = {r["org_id"] for r in rows if r.get("status") == "connected"}
 
     def held_for_chrome(o):
-        # a hold counts for the Chrome rules only while the org's jobs cannot be claimed (plan #254 r38): paused, logged out,
-        # kicked, or held with its row not connected. A held org whose row is connected again still claims, so it keeps its place.
-        if o in paused or o in _busy_since or (kick_hold_on() and o in KICKED_UNTIL and KICKED_UNTIL[o] > t):
-            return True
-        return held(o, now) and o not in connected
+        # an org's jobs cannot be claimed while a re-login is on its way (paused) or a step waits for it (plan #254 r38)
+        return o in paused or o in _busy_since
 
     tick = chrome_ports.refresh(cfg, repo, rows, launch=auto_launch or chrome_ports.spawn_logged, now=now,
                                 step_tabs=set(step_tabs() if callable(step_tabs) else (step_tabs or ())),
@@ -911,11 +749,6 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
                 clear_login_notice(cfg.state_dir)  # an old notice from before the switch would mislead
             continue
         reason = page_block(info)
-        if HOLD_KIND.get(org) == "held_org_cap" and org in HELD_PAUSED and held(org, now):
-            reason = "relogin_held"  # the org cap books nothing until its hold ends, whatever the tab address says (no try below)
-        elif reason is None and org in HELD_PAUSED and held(org, now):
-            # held, and a job saw the login form: the stale address is not believed; a plain logout (the usual re-login, DB limits)
-            reason = "not_logged_in"
         if _forced(org, now):
             if relogin and reason is None:
                 reason = "not_logged_in"  # a job found this session logged out: book a re-login whatever the tab address says
@@ -931,9 +764,8 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
             # job's step tab, so it waits while the org has a Merimen step running (that step keeps the session in use anyway)
             if not (getattr(cfg, "slots", 1) > 1 and busy_orgs and org in set(busy_orgs())):
                 to_keep.append(port)  # run after this loop, within the tick's keepalive budget (plan #254 r41)
-            if relogin and row.get("status") != "connected" and not held(org, now):
-                # ends an open put-back streak, however Chrome was fixed. Not while held: a stale tab that counts as connected then
-                # must not end a failed re-login streak (that would book more password tries)
+            if relogin and row.get("status") != "connected":
+                # ends an open put-back streak, however Chrome was fixed
                 repo.seen_connected(org)
                 from .relogin import clear_detail
 
@@ -1001,24 +833,20 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
                 if pm_now.account(org) in live or "*" in live:
                     note(org, "relogin_waits_for_script", now)
                     continue
-            got = relogin(org, ports[org])  # a try that did not log in keeps the wait's start: the next try is not 10 min later (egm r8)
+            got = relogin(org, ports[org])  # no wait after a try that did not log in: the next tick tries again (owner 2026-12-15)
+            if got == "cred":
+                with SESSION_LOCK:
+                    FORCE_RELOGIN.pop(org, None)  # the saved login cannot be used (rejected, deleted): nothing acts on the mark until the user saves it again
+                    NO_LOGIN.add(org)
+            elif got is not None:
+                with SESSION_LOCK:
+                    NO_LOGIN.discard(org)
             if got in ("ok", "session_live"):
                 _busy_since.pop(org, None)
-                _lift(org)
                 with SESSION_LOCK:
                     RELOGIN_OK[org] = now()
-                _kick_save(now())  # kept across a restart, so a push-out right after one is still seen
-            # short waits, nothing typed: no hold. `cred` (the saved login is not ok, or could not be read) holds: a held org that still
-            # meets the login form books the usual re-login, so a passing read error only costs one more booking, and one that works lifts it
-            elif got not in (None, "pending", "db_error", "cooldown", "put_back"):
-                # refused or failed: no more put-backs for this org for a while, so a stale tab that later counts as connected never
-                # books more password tries by itself (the refusal already mailed / showed why)
-                _hold(org, now, f"held_relogin_{got}" if isinstance(got, str) and got.isidentifier() else "held_relogin")
-            if got in ("ok", "session_live"):
-                # logged in again: the mark goes. Any other answer (refused, put back, cooldown) keeps it until FORCE_TTL: a stale tab
-                # must not count as connected meanwhile, which would end a failed streak and book more password tries
-                with SESSION_LOCK:
-                    FORCE_RELOGIN.pop(org, None)
+                    FORCE_RELOGIN.pop(org, None)  # logged in again: the mark goes. Any other answer keeps it, so a stale tab
+                    # never counts as connected before a re-login really worked
             if got in TRIED:
                 break
 
@@ -1289,8 +1117,7 @@ def _run_job(cfg: Config, repo: PgRepo, job: dict, *, case, inspect, namer, driv
             driver.workshop = lambda lock: repo.claim_workshop_for_case(job["case_id"]) if lock else repo.peek_workshop_for_case(job["case_id"])
             # asked before every photo write in Merimen: Done must still be pressed on the same version of the names
             driver.guard = lambda: repo.still_final(job["case_id"], case.get("photos_snapshot")) if job["step"] == "phase_b" else True
-            # while the org is held the old stops stand (a person looks), exactly as with re-login off
-            driver.relogin_ready = puts_back(cfg, relogin is not None) and not held(job["org_id"], now)
+            driver.relogin_ready = puts_back(cfg, relogin is not None)
             outcome = handle_job(
                 job, case, case["photos"], gate=gate, session=session,
                 photo_worker=cfg.photo_worker, writes=cfg.live_writes, namer=namer, driver=driver,
