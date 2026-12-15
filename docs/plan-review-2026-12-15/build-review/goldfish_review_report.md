@@ -36,3 +36,16 @@ Reviewers: egm-codebase-details (completed), egm-comprehension (completed). Roun
 | comprehension-2-8..15 | Nit | header wording, Q12 attribution, duplicate rev sentence, try count, stray blank line, /admin page, "widened" tense, terms | PROPOSE FIX (most) / DECLINE (NCH5773, two H1s: history section is intended) | |
 | codebase-2-1,4,5 | Nit | plan-beside conditions; pinned tag needs rules.py guard change; HOME is a host setting | PROPOSE FIX | Added |
 | codebase-2-2,3 | Nit | Dead ORG_CAP code/comments in loop.py; login regex unused | DECLINE | Code cleanup, outside this doc PR |
+
+# Round 3 (fresh reviewers): not clean (comprehension Majors); codebase clean (Nits only)
+
+| Id | Severity | Finding | Decision | Fix |
+|---|---|---|---|---|
+| comprehension-3-1 | Major | Finished-case text still names "a logout hold" | PROPOSE FIX | "(a re-login hold)" |
+| comprehension-3-2 | Major | Popup line still lists "Select Parts did not load" (now a note) | PROPOSE FIX | Removed |
+| comprehension-3-3 | Major | Risks say plate files are shared with the owner's runs | PROPOSE FIX | One scoping note at the top of Risks (normal HOME only) |
+| comprehension-3-4 | Major | Own copy said to end the pull wait | PROPOSE FIX | Q5 and Risks: the host-lock wait stays; fix is a per-job rules copy |
+| comprehension-3-5 | Major | Q10 decision silent on case (a) / folder check | PROPOSE FIX | Q10 says what stays open |
+| comprehension-3-6 | Major | Decided items still under A5 | PROPOSE FIX | Moved to A4 |
+| comprehension-3-7..14 | Nit | open-question count, "one per host", long sentence, two lanes, 5.8 h note, host setting, login pauses, paths | PROPOSE FIX (7, 8, 11, 12, 13) / DECLINE (9, 10, 14: wording, PR refs suffice) | |
+| codebase-3-1..4 | Nit | HOME source, held_relogin scope, 5.8 h bound, R2 idle limit | PROPOSE FIX | Reworded |
