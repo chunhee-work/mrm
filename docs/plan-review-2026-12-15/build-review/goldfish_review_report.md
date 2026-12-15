@@ -1,3 +1,4 @@
+Status: resolved
 Status: round 1 resolved
 
 # Goldfish Annotated Review Report — PR 329 build (round 1)
@@ -183,3 +184,12 @@ Project rule (owner 2026-11-28): no round cap; loop continues.
 | code-15-1 | codebase | Nit | 25 min limit and 6 h hold also apply with one slot; only the claim pause needs >1 | PROPOSE FIX (rev note, Stops) |
 | code-15-2 | codebase | Nit | step 2 photo model runs in background, step 9 waits | PROPOSE FIX (Flow 2) |
 | comp-15-1..8 | comprehension | Nit | wording (beside-plan "no head start", 25 min pause case line, setup.sh copy, mail once, A1 density, egm paths) | DECLINE |
+
+## Round 16 (head 95b82dc) — CLEAN (0 Blocker / 0 Major in both reviewers). Converged: rounds 15 and 16 clean.
+
+| id | reviewer | sev | finding | decision |
+|---|---|---|---|---|
+| code-16-1 | codebase | Nit | 6 h hold starts at the next session check that reaches the org | DECLINE (edge case) |
+| code-16-2 | codebase | Nit | person-stop list omits "CP not in catalogue" and "finish.py ended with code N" | DECLINE (both in Stops list and egm-260 §9) |
+| code-16-3 | codebase | Nit | head-start limit named twice in Targets | DECLINE (settled) |
+| comp-16-1..6 | comprehension | Nit | "loop hold" vs "re-login hold", pause/hold wording, lane head start conditional, beside planner not started, wait doubling scope, Q8/10/11 old-question labels | DECLINE |
