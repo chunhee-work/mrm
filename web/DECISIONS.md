@@ -244,3 +244,9 @@ What the owner's Mac repo learned on 2026-12-09/10, brought here in the website'
 
 ## 2026-12-11 Vercel Web Analytics
 `<Analytics />` next to `<SpeedInsights />` in the root layout. Cookieless; script and events are same-origin (`/_vercel/insights/*`), so the CSP needs no change. The Privacy Notice (EN/MS/ZH, "What we collect") now lists site statistics; the "no tracking cookies" line stays true. Needs Web Analytics enabled on the Vercel project.
+
+## 2026-12-15: customer authorisation form (plan #330)
+- The gate is on the server, on the one path that writes credentials (a save with a non-empty username and password). Names-only saves, the worker and deleting never need it. Retyping a login counts as replacing it.
+- The signed text is always the English wording (the PDF font cannot print Chinese); the page shows a translation and a switch to the English text. A fingerprint test forces a version bump when the English text changes.
+- `login_authorisations.user_id` has no foreign key on purpose: the signed record outlives the person's account. Deleting the saved login (and the admin wipe) ends the authorisation; the authorisation ends first, then the credentials are deleted.
+- A second signing while one is active returns the existing record (the green line names the signer), so a double click or race is safe.

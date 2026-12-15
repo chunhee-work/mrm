@@ -3,7 +3,7 @@
 CREATE TABLE IF NOT EXISTS login_authorisations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   org_id text NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-  user_id text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+  user_id text NOT NULL, -- no foreign key on purpose: the signed record outlives the person's account
   firm_name text NOT NULL,
   ssm_no text,
   signer_name text NOT NULL,

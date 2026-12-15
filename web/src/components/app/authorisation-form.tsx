@@ -37,7 +37,8 @@ export default function AuthorisationForm({ onSigned, flat = false }: { onSigned
       onSigned((await r.json()).authorisation);
     } catch { setErr(t("auth.err")); } finally { setBusy(false); }
   }
-  const noEnter = (e: React.KeyboardEvent) => { if (e.key === "Enter") e.preventDefault(); };
+  // Enter in a text box must not save the Details form this sits inside; Enter on the button or tick still works
+  const noEnter = (e: React.KeyboardEvent) => { const el = e.target as HTMLElement; if (e.key === "Enter" && el.tagName === "INPUT" && (el as HTMLInputElement).type !== "checkbox") e.preventDefault(); };
 
   return (
     <div className={flat ? "grid gap-4" : "grid gap-4 rounded-[20px] border border-hair2 bg-panel p-4 sm:p-5"} data-testid="auth-form" onKeyDown={noEnter}>

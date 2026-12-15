@@ -71,7 +71,7 @@ export const wordingTick = (loc: Loc) => W[loc].tick;
 export function wordingBlocks(loc: Loc, firm: string) {
   const w = W[loc];
   const name = firm.trim() || (loc === "zh" ? "［公司名称］" : loc === "ms" ? "[Nama syarikat]" : "[Company name]");
-  return { title: w.title, lead: w.lead.replace("{firm}", name), items: w.items, paras: [...w.paras, w.confirm] };
+  return { title: w.title, lead: w.lead.replace("{firm}", () => name), items: w.items, paras: [...w.paras, w.confirm] };
 }
 
 export type Signer = { firmName: string; ssmNo?: string | null; signerName: string; signerPosition: string; accountEmail: string };

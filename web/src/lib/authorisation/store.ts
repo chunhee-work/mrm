@@ -46,7 +46,7 @@ export async function revokeAuthorisation(orgId: string, byUserId: string, reaso
 }
 
 export async function authorisationRow(id: string): Promise<AuthRow | null> {
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
   const [r] = await db.select().from(schema.loginAuthorisations).where(eq(schema.loginAuthorisations.id, id)).limit(1);
   return r ?? null;
 }

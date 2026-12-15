@@ -473,7 +473,7 @@ export const photoLearning = pgTable("photo_learning", {
 export const loginAuthorisations = pgTable("login_authorisations", {
   id: uuid("id").primaryKey().defaultRandom(),
   orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
-  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull(), // no foreign key on purpose: the signed record outlives the person's account
   firmName: text("firm_name").notNull(),
   ssmNo: text("ssm_no"),
   signerName: text("signer_name").notNull(),

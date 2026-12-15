@@ -103,3 +103,9 @@ test("wording and version change together: the English text has a fixed fingerpr
   // Changing a sentence changes this fingerprint: bump WORDING_VERSION (auth-<n+1>) and put the new fingerprint here in the same commit.
   assert.deepEqual([WORDING_VERSION, fp], ["auth-1", "6bfb129027da"]);
 });
+
+test("a firm name with $ characters is kept word for word; a non-UUID id is not looked up", async () => {
+  const t = snapshotText("en", { firmName: "Ah Seng $& $$ Sdn Bhd", signerName: "A", signerPosition: "B", accountEmail: "a@b.c" }, new Date());
+  assert.match(t, /We, Ah Seng \$& \$\$ Sdn Bhd, authorise/);
+  assert.equal(await authorisationRow("-".repeat(36)), null);
+});

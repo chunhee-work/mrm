@@ -138,10 +138,12 @@ export async function DELETE() {
   const me = await getUserOrNull();
   if (!me) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   try {
+    // the authorisation ends first: if this fails the request fails and the login stays, so a login never outlives its ended authorisation
+    // (before migration 0024 there is no table to end)
+    await revokeAuthorisation(me.orgId, me.user.id).catch((e) => { if (!missingRelation(e)) throw e; });
     await db.delete(schema.merimenCredentials).where(eq(schema.merimenCredentials.orgId, me.orgId));
     await db.insert(schema.merimenCredAudit).values({ orgId: me.orgId, userId: me.user.id, action: "delete" });
     await revokeWorkerConsent(me.orgId);
-    await revokeAuthorisation(me.orgId, me.user.id).catch((e) => console.error("revoke authorisation failed", e));
   } catch (e) { if (missingRelation(e)) return NextResponse.json({ error: "not_configured" }, { status: 503 }); throw e; }
   return NextResponse.json({ saved: false });
 }
