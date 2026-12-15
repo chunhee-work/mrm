@@ -1,8 +1,9 @@
 """Log in again by itself (MERIMEN_RELOGIN, plan #133, owner 2026-11-28: "fully automation").
 
-When the worker's Chrome answers but no tab is logged in to Merimen, the worker types the login the user saved on the website ONCE,
-into its own fresh tab. Hard rules: the account is never put at risk of locking; a rejected password is never typed again until the
-user saves the login again; an unclear answer is not retried for 24 h, and a second unclear answer in a row stops it like a rejection.
+When the worker's Chrome answers but no tab is logged in to Merimen, the worker types the login the user saved on the website
+into its own fresh tab. Owner 2026-12-15: after a logout the worker logs in again AT ONCE and keeps trying until it works: no cooldown,
+no daily cap, no put-back streak, no block after an unclear answer. The ONE stop left: a password Merimen rejected (or an account it
+locked, or a code prompt) is never typed again until the user saves the login again, so the firm's Merimen account is not locked by us.
 verify_state stays 'ok' while a re-login runs; this module never calls repo.finish_verify.
 
 Every audit action is a fixed string. No address, page text, user name or password is logged or stored.
@@ -26,19 +27,9 @@ from .login_page import (
     login_email,
 )
 
-COOLDOWN = "10 minutes"
-CAP = 12  # typed tries in 24 h that did NOT log in (a rejected, unclear or lost answer)
-# every typed try in 24 h, the ones that worked too: a ceiling against a loop. A login that worked never risks the account, and
-# Merimen ends an idle session often (NCH5773 2026-11-28: 12 good logins by 01:10 MYT, then 16 h of no work behind the old cap of 12)
-TOTAL_CAP = 150  # 2026-12-11 (owner: always log in again, never ask the user): 48 was reached by a session that Merimen kept cutting; the 12 tries that did NOT log in stay the limit for a bad login
-STREAK = 6  # put-backs in a row (nothing typed) before one mail
-STREAK_WINDOW = "6 hours"
-UNCLEAR_BLOCK = "24 hours"
-UNCLEAR_IN_A_ROW = 2  # the second one stops like a rejection (G2)
-
 SUCCESS_ACTIONS = ("relogin_ok", "login_session_live", "login_ok", "session_seen_connected")
 EPISODE_ACTIONS = ("relogin_put_back", "relogin_unclear", "relogin_capped")
-MAIL_KINDS = ("relogin_failed", "relogin_unclear", "otp", "orphan", "capped")
+MAIL_KINDS = ("otp",)
 PROVEN_ACTIONS = ("relogin_ok", "login_ok")
 
 
@@ -48,86 +39,38 @@ def _sql_list(actions) -> str:
 
 
 
-# the time of the last success for this org; every "since the last success" count uses it
+# the time of the last success for this org (the mail episode and the seen-connected row use it)
 _LAST_OK = (
     "coalesce((SELECT max(at) FROM merimen_cred_audit WHERE org_id = %(org)s AND action IN "
     f"{_sql_list(SUCCESS_ACTIONS)}), '-infinity'::timestamp)"
 )
-# only a login that TESTED the saved password lifts an unclear block (G1 + critic): a person logged in by hand (login_session_live)
-# or a tab seen connected says nothing about whether the saved password works
 _LAST_PROVEN = (
     "coalesce((SELECT max(at) FROM merimen_cred_audit WHERE org_id = %(org)s AND action IN "
     f"{_sql_list(PROVEN_ACTIONS)}), '-infinity'::timestamp)"
 )
-# speed test 2026-12-02 08:26 MYT: a re-login that WORKED, then a logout seen 30 s later (a stale session file), waited the whole 10 min
-# before the next try while Phase A sat paused. A try whose login worked is followed by another after OK_COOLDOWN only: a login that
-# worked never risks the account, and TOTAL_CAP still bounds a run of them.
-OK_COOLDOWN = "1 minute"
-_LAST_TRY = "(SELECT max(at) FROM merimen_cred_audit WHERE org_id = %(org)s AND action = 'relogin_try')"
-_COOLDOWN = (
-    f"(EXISTS (SELECT 1 FROM merimen_cred_audit WHERE org_id = %(org)s AND action = 'relogin_try' AND at > now() - interval '{COOLDOWN}') "
-    f"AND NOT ({_LAST_TRY} < now() - interval '{OK_COOLDOWN}' AND EXISTS (SELECT 1 FROM merimen_cred_audit WHERE org_id = %(org)s "
-    f"AND action = 'relogin_ok' AND at >= {_LAST_TRY})))"
-)
-_TYPED_24H = "(SELECT count(*) FROM merimen_cred_audit WHERE org_id = %(org)s AND action = 'relogin_typed' AND at > now() - interval '24 hours')"
-_OK_24H = "(SELECT count(*) FROM merimen_cred_audit WHERE org_id = %(org)s AND action = 'relogin_ok' AND at > now() - interval '24 hours')"
-_CAPPED = f"({_TYPED_24H} - {_OK_24H} >= {CAP} OR {_TYPED_24H} >= {TOTAL_CAP})"
-_UNCLEAR = (
-    f"EXISTS (SELECT 1 FROM merimen_cred_audit WHERE org_id = %(org)s AND action = 'relogin_unclear' AND at > now() - interval '{UNCLEAR_BLOCK}' "
-    f"AND at > {_LAST_PROVEN})"
-)
-# a try whose outcome was never written (the DB call after the typing failed, or the worker died): it may have been a rejected
-# password, so it blocks like an unclear answer (code review: a lost outcome write must never lead to the same password again)
-# It does NOT end after 24 h: only a password-proving success (relogin_ok, or the save-time login_ok after the user saves again) ends
-# it, because the lost answer may have been a rejection (loop review round 1).
+# the actions that close a try (so outcome_written / the orphan mail episode can tell a try whose outcome write was lost)
 OUTCOME_ACTIONS = ("relogin_put_back", "relogin_typed", "login_session_live", "relogin_key_mismatch", "relogin_cred_gone", "relogin_cred_unread")
-_ORPHAN = (
-    "EXISTS (SELECT 1 FROM merimen_cred_audit t WHERE t.org_id = %(org)s AND t.action = 'relogin_try' "
-    "AND t.at < now() - interval '3 minutes' "
-    f"AND t.at > {_LAST_PROVEN} "
-    "AND NOT EXISTS (SELECT 1 FROM merimen_cred_audit o WHERE o.org_id = t.org_id "
-    f"AND o.action IN {_sql_list(OUTCOME_ACTIONS)} AND o.id > t.id))"
-)
-_STREAK = (
-    f"(SELECT count(*) FROM merimen_cred_audit WHERE org_id = %(org)s AND action = 'relogin_put_back' AND at > now() - interval '{STREAK_WINDOW}' "
-    f"AND at > {_LAST_OK}) >= {STREAK}"
-)
 _CRED_OK = "EXISTS (SELECT 1 FROM merimen_credentials WHERE org_id = %(org)s AND verify_state = 'ok' AND NOT blocked)"
 
 
 def booking_statements(org_id: str) -> list[tuple[str, object]]:
-    """Lock, book, and (read only) every reason a booking can be refused, in one transaction (G6, G7, D4)."""
+    """Lock, book, and (read only) the one reason a booking can be refused: the saved login is not ok or is blocked (a rejected
+    password waits for the user to save it again). Nothing else holds a try back (owner 2026-12-15)."""
     p = {"org": org_id, "key": "relogin:" + org_id}
     return [
         ("SELECT pg_advisory_xact_lock(hashtext(%(key)s))", p),
-        (
-            f"INSERT INTO merimen_cred_audit (org_id, action) SELECT %(org)s, 'relogin_try' "
-            f"WHERE {_CRED_OK} AND NOT {_COOLDOWN} AND NOT {_CAPPED} AND NOT {_UNCLEAR} AND NOT {_ORPHAN} AND NOT {_STREAK} RETURNING id",
-            p,
-        ),
-        (
-            f"SELECT NOT {_CRED_OK}, {_COOLDOWN}, {_CAPPED}, {_UNCLEAR}, {_STREAK}, "
-            f"EXISTS (SELECT 1 FROM merimen_cred_audit WHERE org_id = %(org)s AND action = 'relogin_mailed_relogin_failed' AND at > {_LAST_OK}), "
-            f"{_ORPHAN}",
-            p,
-        ),
+        (f"INSERT INTO merimen_cred_audit (org_id, action) SELECT %(org)s, 'relogin_try' WHERE {_CRED_OK} RETURNING id", p),
+        (f"SELECT NOT {_CRED_OK}", p),
     ]
 
 
 def read_refusal(res: list) -> dict:
-    """What the booking batch answered. A booked row wins (with its id); otherwise the first true reason in this order:
-    cred, orphan, cap, streak, unclear, cooldown."""
+    """What the booking batch answered. A booked row wins (with its id); otherwise `cred` when the saved login is not usable."""
     booked = bool(res and len(res) > 1 and res[1])
     if booked:
         return {"booked": True, "reason": None, "streak_first": False, "try_id": res[1][0][0]}
-    flags = list(res[2][0]) if res and len(res) > 2 and res[2] else [False] * 7
-    flags += [False] * (7 - len(flags))
-    names = ("cred", "cooldown", "cap", "unclear", "streak", "_mailed", "orphan")
-    # the cooldown hides the others most of the time; the cap and the streak are still reported, so their session detail stays on
-    for name in ("cred", "orphan", "cap", "streak", "unclear", "cooldown"):
-        if flags[names.index(name)]:
-            # the unclear REFUSAL gets its own word: "unclear" is the outcome of a typed try (loop.TRIED), this typed nothing
-            return {"booked": False, "reason": "unclear_block" if name == "unclear" else name, "streak_first": name == "streak" and not flags[5]}
+    if res and len(res) > 2 and res[2] and res[2][0] and res[2][0][0]:
+        return {"booked": False, "reason": "cred", "streak_first": False}
     return {"booked": False, "reason": "db_error", "streak_first": False}
 
 
@@ -150,23 +93,13 @@ def outcome_written_statement(org_id: str, try_id) -> tuple[str, object]:
     )
 
 
-def unclear_count_statement(org_id: str) -> tuple[str, object]:
-    return (f"SELECT count(*) FROM merimen_cred_audit WHERE org_id = %(org)s AND action = 'relogin_unclear' AND at > {_LAST_PROVEN}", {"org": org_id})
-
-
 def mail_booking_statement(org_id: str, kind: str) -> tuple[str, object]:
     """Book one mail of this kind for this episode (an episode ends on a success). RETURNING 1 = send it (D2)."""
     if kind not in MAIL_KINDS:
         raise ValueError("mail kind")
     p = {"org": org_id, "mailed": "relogin_mailed_" + kind}
-    since = _LAST_PROVEN if kind == "orphan" else _LAST_OK
-    # the orphan mail episode ends exactly when the orphan block does: on a proven success OR on any outcome row (the block's own
-    # list, login_session_live included). So the same orphan is mailed once, and a later new orphan is mailed again (loop review 20).
-    after_outcome = (
-        " AND id > (SELECT coalesce(max(id), 0) FROM merimen_cred_audit WHERE org_id = %(org)s AND action IN "
-        f"{_sql_list(OUTCOME_ACTIONS)})"
-        if kind == "orphan" else ""
-    )
+    since = _LAST_OK
+    after_outcome = ""
     return (
         "INSERT INTO merimen_cred_audit (org_id, action) SELECT %(org)s, %(mailed)s "
         f"WHERE NOT EXISTS (SELECT 1 FROM merimen_cred_audit WHERE org_id = %(org)s AND action = %(mailed)s AND at > {since}{after_outcome}) RETURNING 1",
@@ -210,21 +143,12 @@ def block_statement(org_id: str, state: str, action: str, mail_kind: str | None,
 
 
 EVENT_RELOGIN_OTP = "Merimen 显示了验证码。请先确认登录在 Merimen 能用，再到「连接」页重新保存。 / Merimen showed a code prompt. Check that the login works on Merimen, then save it again on the Connection page."
-EVENT_RELOGIN_UNKNOWN = "Merimen 两次都没有明确回复自动登录。请先确认用户名和密码在 Merimen 能用，再到「连接」页重新保存登录；我们不会自动再试。 / Merimen twice gave no clear answer to the automatic login. Check that the user name and password work on Merimen, then save the login again on the Connection page. We will not try again automatically."
 
 
 def relogin_email(kind: str) -> tuple[str, str]:
-    """Subject and HTML for the four new kinds (orphan reuses the save-time "unknown" text). No user name, no password, no address."""
+    """Subject and HTML of the one re-login mail left (a code prompt). No user name, no password, no address."""
     subject = "Merimen 自动登录 / Merimen automatic login"
-    if kind == "relogin_failed":
-        body = "6 小时内已经 6 次没有找到 Merimen 登录页（或 Chrome 没有回应），什么都没有输入。请检查工作电脑上的 Chrome。 / 6 tries within 6 hours found no Merimen login page (or Chrome did not answer); nothing was typed. Please check the Chrome on the worker computer."
-    elif kind == "relogin_unclear":
-        body = "Merimen 没有明确回复这次自动登录。24 小时内我们不会再试。如果密码改过，请在「连接」页重新保存。 / Merimen gave no clear answer to the automatic login. We will not try again for 24 hours. If the password changed, save it again on the Connection page."
-    elif kind == "orphan":
-        return login_email("unknown")
-    elif kind == "capped":  # egm r16: a ceiling reached is reported once per episode, like the other stops
-        body = f"24 小时内自动登录的次数到了上限（{CAP} 次没登上，或一共 {TOTAL_CAP} 次），在次数降下来之前不会再自动登录，这个机构的 Merimen 步骤要等。如果一直这样，请看一下工作电脑和 Merimen 账号。 / The automatic login reached its limit for 24 hours ({CAP} tries that did not log in, or {TOTAL_CAP} in all). It will not log in again until the count drops, so this organisation's Merimen steps wait. If this keeps happening, please check the worker computer and the Merimen account."
-    elif kind == "otp":
+    if kind == "otp":
         body = "Merimen 显示了验证码，自动登录已停止，没有再输入任何东西。这不代表密码一定正确：请先确认用户名和密码在 Merimen 能用，再打开「连接」页重新保存登录。 / Merimen showed a code prompt. The automatic login stopped and nothing more was typed. This does not prove the password is right: check that the user name and password work on Merimen, then open the Connection page and save the login again."
     else:
         raise ValueError("mail kind")
@@ -269,18 +193,9 @@ def finish(repo, org_id: str, page: dict, *, email_to=None, poster=None, seen_no
         repo.finish_relogin(org_id, _audit(org_id, "relogin_typed", "relogin_ok"))
         return out
     if out == RESULT_UNKNOWN:
-        # cdp.mjs already looked once, read only, at ITS OWN tab before giving "unknown" (a logged-in own tab comes back as a read page).
-        # Another tab is never taken as proof: a person may have logged in there while this password failed.
-        if repo.relogin_unclear_in_a_row(org_id) + 1 >= UNCLEAR_IN_A_ROW:
-            # the second unclear answer with no success between: stop like the save-time "unknown" (blocked, paused, existing mail)
-            res = repo.finish_relogin(org_id, _audit(org_id, "relogin_typed") + [block_statement(org_id, RESULT_UNKNOWN, "relogin_unclear_stop", None, seen_nonce)]
-                                      + _pause(org_id, RESULT_UNKNOWN, EVENT_RELOGIN_UNKNOWN))
-            if _changed(res, 1):
-                _send(poster, email_to, login_email("unknown"))
-            return "unclear_stop"
-        res = repo.finish_relogin(org_id, _audit(org_id, "relogin_typed", "relogin_unclear") + [mail_booking_statement(org_id, "relogin_unclear")])
-        if res and len(res) > 2 and res[2]:
-            _send(poster, email_to, relogin_email("relogin_unclear"))
+        # cdp.mjs already looked once, read only, at ITS OWN tab before giving "unknown". An unclear answer is not a rejection: it is
+        # written as typed + unclear and the next tick tries again (owner 2026-12-15: no block, no stop, no mail for it)
+        repo.finish_relogin(org_id, _audit(org_id, "relogin_typed", "relogin_unclear"))
         return "unclear"
     if out in (RESULT_BAD, RESULT_LOCKED):
         event = EVENT_BAD if out == RESULT_BAD else EVENT_LOCKED
@@ -306,7 +221,7 @@ def _changed(res, i: int) -> bool:
 
 
 # ---- the loop side: who may try now, and the fixed log lines ----
-ATTEMPT_EVERY = 60.0  # seconds between booking asks for one org (the DB cooldown is 10 min; this only saves queries)
+ATTEMPT_EVERY = 5.0  # seconds between booking asks for one org: only keeps the loop from spinning, it is not a wait (a typed try itself takes seconds)
 LOG_EVERY = 3600.0
 
 _asked: dict[str, float] = {}
@@ -317,11 +232,10 @@ _detail: dict[str, str | None] = {}
 def clear_detail(org_id: str) -> None:
     """The org is connected again: no re-login refusal is shown any more."""
     _detail.pop(org_id, None)
-    _capped_logged.discard(org_id)
 
 
 def detail_for(org_id: str) -> str | None:
-    """relogin_failed (streak), relogin_capped (cap), relogin_unclear (24 h unclear block) or relogin_stopped (orphan, key mismatch). Set when that refusal is seen; cleared
+    """relogin_stopped (key mismatch). Set when that refusal is seen; cleared
     only by an ok / session_live try or when the org turns connected, so it may stay on after the refusal itself has ended."""
     return _detail.get(org_id)
 
@@ -336,7 +250,7 @@ def log_line(org_id: str, reason: str, *, now=time.monotonic) -> None:
 
 
 # A stop (SIGTERM) that lands between a re-login's booking and its outcome write would leave a relogin_try with no outcome, which
-# blocks re-login until a user saves the login again (_ORPHAN); one inside a save-time check would leave it 'checking'. So while
+# is simply retried by the next tick (no orphan block any more); one inside a save-time check would leave it 'checking'. So while
 # either is in flight the stop waits for it: the handler leaves its own call in STOP_PENDING, and the step runs it once its
 # outcome is written (egm r14). Worst case: the 90 s login script, 15 s to read its output after a kill, a 5 s tab close and the
 # database writes, so the unit's TimeoutStopSec is 130 s (egm r15, test_worker_env.py).
@@ -385,23 +299,6 @@ def _try_once(cfg, repo, org_id: str, port: int, *, fetch_page, master: bytes, n
         return "db_error"
     if not booking["booked"]:
         reason = booking["reason"]
-        if reason == "streak":
-            _detail[org_id] = "relogin_failed"
-            if booking.get("streak_first") and _book_mail(repo, org_id, "relogin_failed"):
-                _send(cfg.mailer, lambda: repo.owner_email(org_id), relogin_email("relogin_failed"))
-        elif reason == "orphan":
-            _detail[org_id] = "relogin_stopped"
-            if _book_mail(repo, org_id, "orphan"):
-                _send(cfg.mailer, lambda: repo.owner_email(org_id), relogin_email("orphan"))
-        elif reason == "cap":
-            if org_id not in _capped_logged:
-                repo.audit(org_id, "relogin_capped")
-                _capped_logged.add(org_id)
-            if _book_mail(repo, org_id, "capped"):
-                _send(cfg.mailer, lambda: repo.owner_email(org_id), relogin_email("capped"))
-            _detail[org_id] = "relogin_capped"
-        elif reason == "unclear_block":
-            _detail[org_id] = "relogin_unclear"  # the website shows why it waits (owner 2026-11-28); nothing is mailed again
         log_line(org_id, reason, now=now)
         return reason
     try_id = booking.get("try_id")
@@ -451,7 +348,6 @@ def _try_once(cfg, repo, org_id: str, port: int, *, fetch_page, master: bytes, n
     shown = outcome_of(page) if out == "pending" else out
     if out in ("ok", "session_live"):
         _detail.pop(org_id, None)  # the detail clears only on a success or when the org is seen connected (G7)
-        _capped_logged.discard(org_id)
     if shown in ("ok", "session_live"):
         if page.get("relogin_target"):
             _own_tab[org_id] = str(page["relogin_target"])
@@ -468,7 +364,7 @@ def _try_once(cfg, repo, org_id: str, port: int, *, fetch_page, master: bytes, n
 
 
 # org -> the page of a try whose outcome write failed. Written again every tick (retry_pending) until it commits. If the worker
-# dies meanwhile, the DB still has the relogin_try row without an outcome, and the booking treats it as unclear (_ORPHAN).
+# dies meanwhile, the DB still has the relogin_try row without an outcome, and the next tick books a new try.
 _pending: dict[str, dict] = {}
 # org -> the own tab a successful try kept (it holds the session). Closed before the next try. Kept in a small file in the state
 # folder too (Chrome target ids only, no session data), so a worker restart still knows which of two logged-in tabs is the new one.
@@ -507,8 +403,6 @@ def load_own_tabs(state_dir) -> None:
             _own_tab.update({str(k): str(v) for k, v in got.items() if isinstance(v, (str, int))})
     except Exception:  # noqa: BLE001
         pass
-# orgs whose relogin_capped row this process already wrote (one per worker-process episode, whatever detail came between)
-_capped_logged: set[str] = set()
 
 
 def _book_mail(repo, org_id: str, kind: str) -> bool:
@@ -548,7 +442,6 @@ def reset() -> None:
     """For tests: forget the in-process timers."""
     _pending.clear()
     _own_tab.clear()
-    _capped_logged.clear()
     _asked.clear()
     _logged.clear()
     _detail.clear()

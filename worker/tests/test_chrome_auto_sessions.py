@@ -48,6 +48,9 @@ class Repo:
     def ensure_sessions(self):
         pass
 
+    def seen_connected(self, org):
+        pass
+
     def wanted(self):
         return self.rows
 
@@ -312,9 +315,9 @@ def test_unknown_running_steps_count_as_stepping(monkeypatch):
     assert seen["stepping"]("o") is True and seen["stepping"]("other") is False
 
 
-def test_a_held_org_whose_row_is_connected_again_does_not_count_as_held_for_chrome(monkeypatch):
-    """Plan #254 C (round 38): a re-login hold whose org shows logged in again (row connected, not paused) can still claim its
-    jobs, so its Chrome is not closed early nor sorted last; held and not connected, or paused, still counts as held."""
+def test_only_a_paused_org_counts_as_held_for_chrome(monkeypatch):
+    """Plan #254 C: an org whose logout is waiting for a re-login (paused) counts as held for the Chrome rules; there is no other
+    hold any more (owner 2026-12-15), so a logged-out org with no forced mark is not held."""
     from types import SimpleNamespace
 
     from autopilot_worker import loop
@@ -328,14 +331,12 @@ def test_a_held_org_whose_row_is_connected_again_does_not_count_as_held_for_chro
         return cp.Tick(pm, {}, frozenset())
 
     monkeypatch.setattr(cp, "refresh", fake)
-    monkeypatch.setattr(loop, "held", lambda o, now=None: o in ("back", "down"))
     monkeypatch.setattr(loop, "paused_orgs", lambda now=None: ["paused"])
     cfg = SimpleNamespace(accounts={"main": 9322}, org_accounts={"owner": "main"})
-    rows = [{"org_id": "back", "status": "connected"}, {"org_id": "down", "status": "waiting_login"}]
+    rows = [{"org_id": "down", "status": "waiting_login"}]
     loop._auto_tick(cfg, SimpleNamespace(), rows, auto_launch=None, now=lambda: 0.0, step_tabs=(), mail=None)
-    assert seen["held"]("back") is False
-    assert seen["held"]("down") is True
     assert seen["held"]("paused") is True
+    assert seen["held"]("down") is False
     assert seen["held"]("free") is False
 
 

@@ -14,21 +14,6 @@ def _kick_hold_on(monkeypatch, request):
         monkeypatch.setenv("WORKER_KICK_HOLD", "on")
 
 
-def test_no_hold_after_a_logout_soon_after_our_login(monkeypatch):
-    """Owner 2026-12-01: one Merimen account can be logged in at several places, so a quick logout is no push-out: log in again
-    at once, no mail, and an old hold left on file is ignored."""
-    monkeypatch.delenv("WORKER_KICK_HOLD", raising=False)
-    t = [10_000.0]
-    mails = []
-    cfg = SimpleNamespace(mailer=lambda to, subj, html: mails.append(subj))
-    loop._kick_loaded[0] = True
-    loop.RELOGIN_OK["o1"] = t[0] - 5 * 60
-    loop.KICKED_UNTIL["o1"] = t[0] + 20 * 60
-    assert loop._relogin_wanted(cfg, _Repo({"o1"}), [("o1", 9222)], lambda: t[0]) == [("o1", 9222)]
-    assert mails == []
-    assert loop._relogin_wanted(cfg, _Repo(set()), [("o1", 9222)], lambda: t[0]) == []  # still only when a job needs Merimen
-
-
 def test_login_only_tries_login_even_with_no_job_waiting(monkeypatch):
     """WORKER_LOGIN_ONLY=on (2026-12-02, Mac migration login test): a worker with no real case to run must still be able to try
     logging in — the "no job" gate (note "relogin_no_job") would otherwise hold every login forever on a freshly started host."""
@@ -62,29 +47,6 @@ def test_no_job_no_login():
 def test_db_error_leaves_it_to_the_booking():
     t = [1000.0]
     assert loop._relogin_wanted(SimpleNamespace(), _Repo(RuntimeError("down")), [("o1", 9222)], lambda: t[0]) == [("o1", 9222)]
-
-
-def test_kicked_soon_after_our_login_waits_30_min_and_mails_once():
-    t = [10_000.0]
-    mails = []
-    cfg = SimpleNamespace(mailer=lambda to, subj, html: mails.append(subj))
-    repo = _Repo({"o1"})
-    loop.RELOGIN_OK["o1"] = t[0] - 5 * 60   # our login worked 5 min ago, now logged out again
-    assert loop._relogin_wanted(cfg, repo, [("o1", 9222)], lambda: t[0]) == []
-    assert len(mails) == 1 and "30" in mails[0]
-    t[0] += 29 * 60
-    assert loop._relogin_wanted(cfg, repo, [("o1", 9222)], lambda: t[0]) == [] and len(mails) == 1
-    t[0] += 2 * 60   # the 30 min are over: one login may go
-    assert loop._relogin_wanted(cfg, repo, [("o1", 9222)], lambda: t[0]) == [("o1", 9222)]
-    loop.RELOGIN_OK["o1"] = t[0]  # it worked, and 5 min later the owner pushes us out again
-    t[0] += 5 * 60
-    assert loop._relogin_wanted(cfg, repo, [("o1", 9222)], lambda: t[0]) == [] and len(mails) == 1  # no second mail
-    assert loop.KICKED_UNTIL["o1"] - t[0] == 60 * 60  # the hold doubled
-    t[0] += 61 * 60
-    assert loop._relogin_wanted(cfg, repo, [("o1", 9222)], lambda: t[0]) == [("o1", 9222)]
-    loop.RELOGIN_OK["o1"] = t[0] - 45 * 60  # a login that lasted: the run of kicks is over
-    loop._relogin_wanted(cfg, repo, [("o1", 9222)], lambda: t[0])
-    assert "o1" not in loop.KICK_COUNT
 
 
 def test_a_logout_long_after_our_login_is_an_idle_drop():
@@ -176,18 +138,6 @@ def test_agent_retries_overload_but_not_billing():
     agent.BILLING_SEEN[0] = 0.0
 
 
-def test_a_kick_hold_survives_a_restart():
-    t = [5_000.0]
-    loop.RELOGIN_OK["o1"] = t[0] - 60
-    assert loop._relogin_wanted(SimpleNamespace(), _Repo({"o1"}), [("o1", 9222)], lambda: t[0]) == []
-    loop.KICKED_UNTIL.clear()
-    loop.RELOGIN_OK.clear()
-    loop._kick_loaded[0] = False  # a new process
-    t[0] = 100.0  # its own clock starts again
-    assert loop._relogin_wanted(SimpleNamespace(), _Repo({"o1"}), [("o1", 9222)], lambda: t[0]) == []
-    assert 100.0 + 29 * 60 < loop.KICKED_UNTIL["o1"] <= 100.0 + 30 * 60
-
-
 def test_three_failed_pulls_mail_once_until_a_pull_works(monkeypatch):
     from autopilot_worker import alerts, rules
 
@@ -214,82 +164,6 @@ def test_checks_job_needs_no_login_in_mac_mode(monkeypatch):
     assert go().job_state == "done"
     monkeypatch.setenv("WORKER_MAC_SCRIPTS", "off")
     assert go().job_state == "requeue"
-
-
-def test_a_push_out_with_no_job_waiting_still_holds_and_the_last_login_survives_a_restart():
-    """egm r3: the push-out check runs before the job check, and our last working login is kept in the hold file."""
-    t = [10_000.0]
-    mails = []
-    cfg = SimpleNamespace(mailer=lambda to, subj, html: mails.append(subj))
-    loop.RELOGIN_OK["o1"] = t[0] - 60
-    loop._kick_loaded[0] = True
-    loop._kick_save(t[0])
-    loop.RELOGIN_OK.clear()
-    loop._kick_loaded[0] = False  # a new process: the login of a minute ago is read back
-    assert loop._relogin_wanted(cfg, _Repo(set()), [("o1", 9222)], lambda: t[0]) == []  # no job, but the push-out is seen
-    assert loop.KICKED_UNTIL["o1"] > t[0] and len(mails) == 1
-
-
-def test_the_save_time_check_waits_out_a_push_out_hold():
-    from autopilot_worker.config import Config
-
-    seen = []
-
-    class R:
-        def claim_verify(self, skip=()):
-            seen.append(tuple(skip))
-            return None
-    loop._kick_loaded[0] = True
-    loop.KICKED_UNTIL["o1"] = 1e9
-    loop.verify_once(Config.from_env({"MERIMEN_LOGIN": "on"}), R(), None, b"k", now=lambda: 100.0)
-    assert seen == [("o1",)]
-
-
-def test_a_save_time_check_that_logged_in_starts_the_push_out_window(monkeypatch):
-    """egm r6: the check is a worker login, so a logout within 20 min of it is a push-out, as after a re-login (rule c)."""
-    from autopilot_worker import login_flow
-    from autopilot_worker.login_page import finish_verify, RESULT_OK
-
-    done = []
-
-    class R:
-        def claim_verify(self, skip=()):
-            return {"org_id": "o1"}
-
-        def finish_verify(self, org, decision, email_to=None, poster=None):
-            done.append(decision["verify_state"])
-    monkeypatch.setattr(login_flow, "run_verify", lambda row, master, fetch: finish_verify(RESULT_OK))
-    monkeypatch.setattr(loop, "_kick_save", lambda t: None)
-    cfg = SimpleNamespace(accounts={"a": 9222}, org_accounts={}, slots=1, mailer=None)
-    monkeypatch.setattr(loop, "account_for", lambda org, accounts, org_accounts: "a")
-    loop._kick_loaded[0] = True
-    loop.KICKED_UNTIL.clear()
-    loop.RELOGIN_OK.clear()
-    loop.verify_once(cfg, R(), None, b"k", now=lambda: 500.0)
-    assert done == ["ok"] and loop.RELOGIN_OK["o1"] == 500.0
-    loop.RELOGIN_OK.clear()
-
-
-def test_a_check_login_after_an_ended_hold_still_starts_the_push_out_window():
-    """egm r10: a hold that ran out while no job waited stays in KICKED_UNTIL; a save-time check then logs in and someone logs
-    in elsewhere 5 min later. That is a push-out, not a free re-login."""
-    t = [50_000.0]
-    loop._kick_loaded[0] = True
-    loop.KICK_COUNT.clear()
-    loop.KICKED_UNTIL.clear()
-    loop.KICKED_UNTIL["o1"] = t[0] - 60          # the hold ended a minute ago, no login went since
-    loop.RELOGIN_OK["o1"] = t[0] - 5 * 60        # the save-time check logged in 5 min ago
-    import autopilot_worker.loop as L
-    saved = L._kick_save
-    L._kick_save = lambda now: None
-    try:
-        assert loop._relogin_wanted(SimpleNamespace(mailer=None), _Repo({"o1"}), [("o1", 9222)], lambda: t[0]) == []
-        assert loop.KICKED_UNTIL["o1"] > t[0]
-    finally:
-        L._kick_save = saved
-        loop.KICKED_UNTIL.clear()
-        loop.KICK_COUNT.clear()
-        loop.RELOGIN_OK.clear()
 
 
 def test_the_real_mailer_says_when_a_mail_did_not_go(monkeypatch):
