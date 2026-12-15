@@ -132,3 +132,5 @@ Project rule (owner 2026-11-28): no round cap; loop continues.
 | comprehension-11-2 | Major | early head start timing unclear in Switches | PROPOSE FIX | "first lane, after step 12, once step 9's names exist" |
 | comprehension-11-4..7 | Nit | org hold wording, unclear block, "lost try", "working number" | PROPOSE FIX | |
 | comprehension-11-3,8,9 | Nit | LIVE_MAX name; RM4.4 source; consent thread | DECLINE | Switches says which governs; cost source is pricing-per-case review 2026-12-08 (memory); thread is the coordinator's |
+| codebase-11-1 | Major | Mail kinds misdescribed (OTP missing, "failed tries" is the put-back streak) | PROPOSE FIX | Reworded from relogin.py:41, 219-228 |
+| codebase-11-2,3 | Nit | `_live_max()` everywhere; end-of-Phase-A start may restart | PROPOSE FIX | |
