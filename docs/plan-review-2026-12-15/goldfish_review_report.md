@@ -32,8 +32,8 @@
 *   **Affected Scope:** §6 "no passwords are ever stored or seen by us", §8 "Never log in to Merimen with a password"
 *   **Discrepancy Description:** Reversed by the owner (worker logs in with the user's saved, encrypted login; 2026-12-11 "always auto login until success"). For outside firms this is a PDPA and Merimen terms-of-use question; endless retries of a wrong password could lock a customer's Merimen account.
 *   ***AI Suggestion:*** ESCALATE
-*   ***Justification:*** Owner decision stands (relogin.py still refuses a password Merimen rejected). Council asks for: written consent + a way to remove a saved login before outside firms; Merimen terms checked.
-*   ***Proposed Edit:*** Rewrite §6/§8 to the owner's decision and list the consent/terms check as a pre-pilot task.
+*   ***Justification:*** Owner decision stands (relogin.py still refuses a password Merimen rejected). Council asks for: written consent from the customer firm (the holder of the Merimen account whose login is saved) + a way to remove a saved login before outside firms. Owner 2026-12-15: skip the Merimen terms / PDPA check.
+*   ***Proposed Edit:*** Rewrite §6/§8 to the owner's decision and list the customer firm's consent as a pre-pilot task (no terms/PDPA check, owner 2026-12-15).
 
 ### [Issue 6] [`council: all 5`] - Severity: Major
 *   **Affected Scope:** §6 time target (10 min after 「完成」) vs owner targets 3.5 min end to end and 100 at once (2026-12-02 / 12-05)
