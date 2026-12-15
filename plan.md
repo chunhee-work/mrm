@@ -51,7 +51,7 @@ Until N3: no new UI polish (bug fixes only).
 **Targets:** 100 cases at once and 3.5 min per case stay the long-term goals; today's working number is 20 at once. Per-case minutes go on the timeline (N2) so the real number is known.
 
 ### A5. Waiting for the owner (explained 2026-12-15)
-- Step 2 planner sees only its own case and has no web search (egm-mac Q8, recommended).
+- Step 2 planner sees only its own case (decided with N1.1). Web search stays on: brief.md uses it to check a part number against the maker's part name; without it those parts become manual rows (2026-12-15).
 - One mail to the owner for each stop only we can fix (egm-mac Q12, recommended).
 - Customer consent text before a firm's Merimen login is saved (Claude drafts it; consent from the customer firm).
 - Managed service (we upload and name photos for the first firms) as a way to start; doc-only product: not now.

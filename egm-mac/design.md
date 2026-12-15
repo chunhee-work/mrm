@@ -357,7 +357,7 @@ the reason and the fix (stopped-case popup).
 7. (Since PR #301 only relogin.py's refusals hold the org; the org-cap hold is gone.) 5 logouts of one account in 3 h hold that account's Merimen work for 6 h (a guard against a login loop); today the case line
    only says "paused", with no reason or fix. Keep the hold (and show it as a stop with its reason), shorten it, or drop it, given
    "re-login at once"?
-8. **Owner 2026-12-15: own folder per run decided (with Q5); planner without web search recommended, waiting for the owner.** The Step 2 planner (and the odometer read) can read other cases' folders, the planner can write other plates' Step 2 files,
+8. **Owner 2026-12-15: own folder per run decided (with Q5). Web search stays: `tools/step2/brief.md` checks part numbers with it.** The Step 2 planner (and the odometer read) can read other cases' folders, the planner can write other plates' Step 2 files,
    and it can search the web. Give each run its own folder (the worker copies the result into `s2/`), and/or drop web search?
 9. A case of the same plate in **another firm** that stays open holds this firm's case with no end, and this user cannot act.
    Add a time limit after which an operator is alerted, or let the second case go after N hours?
