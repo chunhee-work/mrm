@@ -33,8 +33,8 @@ timeline, are measured; its "waited" part also holds the job's own rules pull).
 **The targets are not reachable as built** (review round 2): Phase A alone took about 4 min (`config.py`; two lanes since PR #309, not re-measured), at most 6 Step 2 head
 starts run on the host at once (`mac_headstart.LIVE_MAX`, 2 → 6 on 2026-12-11, `WORKER_HEADSTART_MAX`; with no head start the plan now runs beside Phase B's photo work on a case's first Phase B, not on TEST runs, switch `WORKER_PLAN_BESIDE_PHOTOS`, thrown away, and the plan run again, if the planner run failed, the names change, or the planner changed a guarded batch file (then the file is put back and Phase B stops), PR #310), so most cases plan in full after 「完成」 (a planner run of up to 900 s,
 retried after 30 s and 90 s on a busy API), and a head start is thrown away when the rules commit moved. Reaching 3.5 min and 100
-cases needs, at least: a measured time budget per step (Phase A, desk dump, phase_b.py, planner, apply_plan, finish), a head-start
-limit that covers every case (the host limit went from 2 to 6, still below 20 slots), and a load test on the Mac mini (below). The rest is not built yet.
+cases needs, at least: a measured time budget per step (Phase A, desk dump, phase_b.py, planner, apply_plan, finish), a host head-start
+limit at least as high as the slots in use (it went from 2 to 6, still below 20 slots), and a load test on the Mac mini (below). The rest is not built yet.
 
 ## Non-goals
 - No Merimen step written in the worker itself (the old worker steps stay only behind the switch for rollback).
@@ -121,7 +121,9 @@ limit that covers every case (the host limit went from 2 to 6, still below 20 sl
    report, Step 2 catalogue + draft plan (step 12, skipped with `SPEC=0`; with no fresh catalogue there is no head start, and with no
    catalogue file at all Phase B stops: phase_b.py prints "NO head-start catalogue", a stop only we can fix; an older catalogue
    another case or the owner's run left is not refused by Phase B, see Risks), then, on a live run only (TEST / dry run starts
-   none), the **Step 2 head start** (`mac_headstart.start`, at most 6 at once on the host, checked and recorded under one file lock; outside the host lock; a
+   none), the **Step 2 head start** (on a live run phase_a.py starts it early, right after step 12 and before steps 7-11, inside Phase A and so
+   while the host lock is held, switch `HEADSTART_EARLY`, default on; the worker's `mac_headstart.start` at the end of Phase A only keeps
+   that run going or starts it when the early start did not; at most 6 at once on the host, checked and recorded under one file lock; a
    skipped one means a full plan in Phase B).
 3. **phase_b job** (on 「完成」) → desk dump to `db/` → `phase_b.py <batch> <batch>/db <PLATE>` → planner → `apply_plan.py`
    (ends with `finish.py`). Since PR #310, with no head start, on a case's first Phase B the planner starts as soon as phase_b.py has
@@ -148,13 +150,13 @@ limit that covers every case (the host limit went from 2 to 6, still below 20 sl
    start runs only on a catalogue not older than this Phase A's final names (not one an earlier case or the owner's run left in
    `s2/`). Tools: Read/Glob/Grep/WebSearch, `price_lookup.py`, and Write/Edit in `~/mrm-bot/s2` (acceptEdits), with a deny list on
    this case's batch files and the session files. It can write any other plate's file in `s2` (only the prompt says not to), and
-   read every case folder under `worker_batches` (the odometer read, Read only, can too), and Read/Glob/Grep reach any file the host user can read outside the deny list (for example under `~/Library`), since the agent has no folder limit for reading. The planner runs in the rules checkout
+   read every case folder under `worker_batches` (the odometer read, Read only, can too), and Read/Glob/Grep reach any file the host user can read outside the deny list (for example under the real home's `~/Library`), since the agent has no folder limit for reading. The planner runs in the rules checkout
    with `--setting-sources project` and `--strict-mcp-config` (no MCP servers) (owner brief 2026-11-30), so that checkout's `.claude/settings.json` allow rules and its
    `CLAUDE.md` (which asks for Chinese replies, so a note may be in Chinese) also apply; the worker's deny list wins over them and
    also refuses other shells and runners (for example `node`, `npx`, `bash`, `curl`, `python3 -c`) and every Merimen script (`*.mjs`, `phase_a.py` … `mrm.py`;
    `mac_plan.PLANNER_DENY`), whatever the checkout allows. Any other command the checkout allows outside `PLANNER_DENY` (which also refuses `git`, `gh`, `ssh`, `scp`) still runs, for example other `python3` runs (open question 11). `mac_headstart.plan` reuses the head-start plan, revises only changed names, or
    plans in full. In Phase B a batch file the agent changed anyway is put back and the case stops; the head-start run has only the
-   deny list (no snapshot check). There is no host-wide limit on Phase B planner runs, the plan beside the photo work included (only head starts count toward the 6), so with 20 slots up to 20 planner runs can be live at once. Every head-start
+   deny list (no snapshot check). There is no host-wide limit on Phase B planner runs, the plan beside the photo work included (only head starts count toward the 6), so with 20 slots up to 20 Phase B planner runs plus up to 6 head starts (detached, they outlive Phase A's slot) can be live at once. Every head-start
    attempt of a case (also one then skipped for the limit, a stale catalogue or the switch) and a Phase B with no snapshot first
    end an earlier head start of the same case still running (a second Phase A, for new files); one whose pid cannot be proven to
    be that run is left, and then no new head start runs (Phase B plans in full).
@@ -167,7 +169,7 @@ limit that covers every case (the host limit went from 2 to 6, still below 20 sl
    submit in Merimen by hand" (before the person submits; "done" here means the worker's part is finished, not that the claim was submitted. The `checks` job needs no Merimen login and no open org gate on this path: the claim takes it while the gate is closed, while the org is held (a re-login hold), whatever org owns the shared Chrome and past the org's running cap, but only for a case at `checking`; a blocked login does not pause it (neither `pause_statements`, a job's own `invalidate` nor `handle_job`'s blocked-login / OTP branch parks it).
    **Roll-out check:** before round 20 a blocked login on this path moved `checking` cases to `waiting_user` with their `checks`
    job paused; such a case is never claimed now. Before switching on, list cases at `waiting_user` with a queued or paused
-   `checks` job and set them back to `checking` (not yet run: the production query needs the owner's OK); a done case gets no further worker job, and once purged the price record and logs are gone, so
+   `checks` job and set them back to `checking` (not yet run: the production query needs the owner's OK); a done case gets no further worker job, and once purged the price record and logs are gone (a small per-case record without IC numbers or addresses is planned, `plan.md` §A4 N1.4), so
    a later question about a price is answered from Merimen). It runs `mac_phase.purge` just before it marks the case done. It ends a
    head start still running, then deletes the batch folder's contents (PDFs, photos, `up/`, `data/<PLATE>.json`, logs, head-start
    files in the folder; the head-start plan copy in `s2/` stays, see Risks) and `~/mrm-bot/{cases,report,uploads}_<case id>.json`. It keeps (`KEEP_AFTER_DONE`, no customer details): `ids.txt`
@@ -193,7 +195,7 @@ the removed list passes to the scripts, including the agent's API credentials.
 
 ## Switches
 `WORKER_MAC_SCRIPTS=on` (this path), `MERIMEN_WRITES` + `WORKER_SUBMIT` and not `MERIMEN_DRYRUN` (= live writes; dry run forces
-`TEST=1`; counts only as `on`), `MERIMEN_CREATE_ONLY_CASE` (every other case runs as TEST), `WORKER_HEADSTART` (default on), `WORKER_HEADSTART_MAX` (env, head starts at once on the host, default 6; `mac_headstart.LIVE_MAX` holds the value in effect), `WORKER_PLAN_BESIDE_PHOTOS` (default on; `off` / `0` / `no` turn it off; never on TEST runs),
+`TEST=1`; counts only as `on`), `MERIMEN_CREATE_ONLY_CASE` (every other case runs as TEST), `WORKER_HEADSTART` (default on), `WORKER_HEADSTART_MAX` (env, head starts at once on the host, default 6; read again at each start by `mac_headstart._live_max()`), `HEADSTART_EARLY` (phase_a.py, default on: start the head start right after step 12), `WORKER_PLAN_BESIDE_PHOTOS` (default on; `off` / `0` / `no` turn it off; never on TEST runs),
 `WORKER_SLOTS` (up to 200), `ORG_CONCURRENCY`, `WORKER_ACCOUNTS`, `MRM_PORT_ACCOUNTS`, `WORKER_AGENT_MODEL` / `WORKER_AGENT_EFFORT`,
 login: `EXT_CONNECT`, `MERIMEN_LOGIN`, `MERIMEN_RELOGIN`, `WORKER_KICK_HOLD`, `RELOGIN_BUSY_WAIT` (default 0); host:
 `WORKER_LOCK_DIR` (start gap, head-start file, alerts state, plate locks, running files, kick-hold and pull-failure files, the one-worker-per-Chrome-port lock, agent settings; **must be set** on the Mac mini so
@@ -291,7 +293,7 @@ risks between two worker cases stay.
 - **One hung run** can hold the rules pull, and with it every new start on the host, for about 5.8 h (7200 s phase_b.py + about 6540 s planning + 7200 s apply_plan, added up; since PR #310 the planning can run beside phase_b.py's photo work, so it can be less; a plan thrown away after a name change keeps the worst case) (see Several cases at once).
   Under steady load a due pull (every 2 h) waits for the longest Phase B in flight. Mitigation: a per-job copy of the rules (Alternatives); the worker's own `mrm-bot` does not end this wait.
 - **Duplicate Merimen case through the owner's own runs**: a claim run both on the owner's Mac and through the website on the
-  same account gets two Merimen cases (open question 10).
+  same account gets two Merimen cases (open question 10: the decided worklist check covers this case).
 - **Duplicate Merimen case after a long wait**: the same-plate wait can push the first upload's create to after the second case
   is finished and submitted; phase_a.py's duplicate guard only sees Merimen cases still in the worklist, so that create can make
   a second Merimen case for the same claim. Mitigation: open question 10 (decided in part).
@@ -364,7 +366,7 @@ risks between two worker cases stay.
 3. ~~Keep files~~ decided (owner 2026-12-05): delete at once when the case is done (`mac_phase.purge`).
 4. ~~Same plate~~ decided (owner 2026-12-05): the second case waits until the first is finished (`store.plate_ahead`).
 5. **Decided (owner 2026-12-15): the worker keeps its own `mrm-bot` (the per-run folder is Q8). Partly built:** the worker's `.mjs` already come from its own `~/apc-worker/home/mrm-bot`
-   because the worker process is launched with `HOME=~/apc-worker/home`; this rests on that host launch setting, not on repo code (`rules.py` installs into whatever `$HOME` the worker has; `worker/mac_host/setup.sh`'s HOME only sets where it copies once). What is left is its own folder per run (with Q8, project plan `plan.md` §A4 N1.1). Original question (2026-12-05): the worker's rules pull overwrites changed `.mjs` files in the `~/mrm-bot` folder the owner's own runs use. Give the worker its own
+   because the worker process is launched with `HOME=~/apc-worker/home`; this rests on that host launch setting, not on repo code (`rules.py` installs into whatever `$HOME` the worker has; `worker/mac_host/setup.sh`'s HOME only sets where it copies once). What is left for Q5: the worker should refuse to start when its HOME is the owner's home (not built; with Q6's start checks). The folder per run is Q8 (project plan `plan.md` §A4 N1.1). Original question (2026-12-05): the worker's rules pull overwrites changed `.mjs` files in the `~/mrm-bot` folder the owner's own runs use. Give the worker its own
    `~/mrm-bot` copy, or keep one shared folder? (Note 2026-12-15: the host-lock pull wait stays either way.)
 6. Should the worker refuse to start when its Chrome port is 9222 or has no `MRM_PORT_ACCOUNTS` entry? (Suggested: yes.)
 7. The org-cap hold (5 logouts in 3 h) was removed in PR #301. What is left is the 6 h re-login hold (see Stops): today the case

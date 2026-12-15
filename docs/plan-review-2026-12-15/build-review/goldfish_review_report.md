@@ -92,3 +92,15 @@ Project rule (owner 2026-11-28): no round cap; loop continues.
 | comprehension-7-4 | Major | Stale-catalogue "owner's run" not scoped | PROPOSE FIX | Scoped to normal HOME |
 | comprehension-7-5..10 | Nit | head-start need, Q5 original, plan file-delete gaps, pause causes, doc-only, loose "Also decided" | PROPOSE FIX | |
 | codebase-7-1..3 | Nit | exception scope in header, plan pause trigger, failed beside-plan | PROPOSE FIX | Codebase round 7 clean (Nits only) |
+
+# Round 8: comprehension not clean
+| Id | Severity | Finding | Decision | Fix |
+|---|---|---|---|---|
+| comprehension-8-1 | Major | owner_rules_context.md still has "at most 2 tries" | PROPOSE FIX | Superseded note added there |
+| comprehension-8-2 | Major | HOME setting unchecked; Q5 remaining work unclear | PROPOSE FIX | Start check added to Q5 and N1.1 |
+| comprehension-8-3 | Major | `~/Library` ambiguous after `~` rule | PROPOSE FIX | "the real home's" |
+| comprehension-8-4 | Major | Purge text ignores N1.4 record | PROPOSE FIX | Cross-reference |
+| comprehension-8-5,6 | Nit | head-start need, Q10 covers (b) | PROPOSE FIX | |
+| comprehension-8-7,8 | Nit | tab registry location; clone URL in history | DECLINE | registry is `state/run.lock` under the scripts' folder, covered by the HOME note; the URL fix keeps the history usable |
+| codebase-8-1 | Major | Head start actually starts inside Phase A (`HEADSTART_EARLY`), not after it | PROPOSE FIX | Flow 2 and Switches corrected (old text, found now) |
+| codebase-8-2,3 | Nit | `_live_max()` read per start; 20 + 6 planner runs | PROPOSE FIX | |
