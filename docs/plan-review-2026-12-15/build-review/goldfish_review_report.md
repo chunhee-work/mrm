@@ -134,3 +134,16 @@ Project rule (owner 2026-11-28): no round cap; loop continues.
 | comprehension-11-3,8,9 | Nit | LIVE_MAX name; RM4.4 source; consent thread | DECLINE | Switches says which governs; cost source is pricing-per-case review 2026-12-08 (memory); thread is the coordinator's |
 | codebase-11-1 | Major | Mail kinds misdescribed (OTP missing, "failed tries" is the put-back streak) | PROPOSE FIX | Reworded from relogin.py:41, 219-228 |
 | codebase-11-2,3 | Nit | `_live_max()` everywhere; end-of-Phase-A start may restart | PROPOSE FIX | |
+
+## Round 12 (head 1a38b7d) — not clean (4 Major)
+
+| id | reviewer | sev | finding | decision |
+|---|---|---|---|---|
+| comp-12-1 | comprehension | Major | owner_rules "Superseded" did not say what of the old 2-tries rule still binds | PROPOSE FIX: listed rejected password / 24 h unclear block / second unclear stop; "4 logouts count as 4 tries" for both cases |
+| comp-12-2 | comprehension | Major | early head start placement: Flow vs Switches unclear (which lane runs step 12) | PROPOSE FIX: both now say lane 1 runs 12 after lane 2's step 9, head start, then 7; LANES=0 order spelled out (phase_a.py run_lanes) |
+| comp-12-3 | comprehension | Nit | N1.1 promise vs plate-keyed shared files | DECLINE |
+| comp-12-4 | comprehension | Nit | credits deducted missing from N2 | PROPOSE FIX: added to N2 |
+| comp-12-5 | comprehension | Nit | A1 login row omits 4-tries in hold | DECLINE (design.md / owner_rules carry it) |
+| code-12-1 | codebase | Major | every logout pauses the org up to 25 min (`FORCE_RELOGIN`, `paused_orgs`, `FORCE_TTL`), doc said only the hold pauses | PROPOSE FIX: rev header, Stops bullet, plan.md A1 |
+| code-12-2 | codebase | Major | mails for rejected password / locked / second unclear are outside `MAIL_KINDS` | PROPOSE FIX: owner_rules lists them (`relogin.finish`) |
+| code-12-3 | codebase | Nit | plan beside photos is joined when phase_b.py ends, not "before apply_plan" | PROPOSE FIX |

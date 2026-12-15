@@ -3,7 +3,7 @@
 Rev 1 (2026-11-29) was the plan; the code was built from it and has moved on (Mac mini host, several cases at once, head-start
 planner). Rev 2-22 came from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
 Owner rules this design must keep: `egm-mac/owner_rules_context.md`.
-Rev 23 (2026-12-15, plan review `egm-mac/resolve-2026-12-15/`; rev 2-23 describe the code as it is now, plus decisions still to build): a logout by itself no longer holds the org (only the re-login hold does) and
+Rev 23 (2026-12-15, plan review `egm-mac/resolve-2026-12-15/`; rev 2-23 describe the code as it is now, plus decisions still to build): a logout by itself no longer holds the org for 6 h (only the re-login hold does; each logout still pauses taking that org's Merimen jobs for up to 25 min, `FORCE_TTL`, or until a re-login works) and
 no longer stops a case (PR #301, owner 2026-12-11; a logout still counts as a try during the 6 h re-login hold, whose triggers are listed under Stops, and with re-login off or not built; Stops "Put back" lists the switches); head-start cap
 2 → 6 (2026-12-11, `mac_headstart._live_max()` / `WORKER_HEADSTART_MAX`, no PR number recorded) and the plan beside the photo work (PR #310); Phase A on two lanes (PR #309); colour / odometer kept per case (PR #311); Step 2 notes vs stops follow `egm-260/design.md` §9;
 slots stay 20 (owner 2026-12-15); owner answers to open questions 5, 8, 10, 11 recorded below (10 partly; what is left is noted there) (12 waiting for the owner; 6, 7, 9 and 13 still open). Where this file and `egm-260/design.md` §9 differ on
@@ -121,14 +121,14 @@ limit at least as high as the slots in use (it went from 2 to 6, still below 20 
    report, Step 2 catalogue + draft plan (step 12, skipped with `SPEC=0`; with no fresh catalogue there is no head start, and with no
    catalogue file at all Phase B stops: phase_b.py prints "NO head-start catalogue", a stop only we can fix; an older catalogue
    another case or the owner's run left is not refused by Phase B, see Risks), then, on a live run only (TEST / dry run starts
-   none), the **Step 2 head start** (on a live run phase_a.py tries it early, after step 9 (lane 2) and step 12, before step 7 (lane 2 runs steps 8, 10, 11 meanwhile; with `LANES=0` all in order), only on worker runs (`MRM_WORKER`; the owner's own Mac runs never start one), by calling the worker's
+   none), the **Step 2 head start** (on a live run phase_a.py tries it early, in lane 1 right after step 12, which lane 1 runs once lane 2 has finished step 9, and before lane 1's step 7; lane 2 goes on with steps 8, 10, 11 at the same time; with `LANES=0` the order is 5, 6, 9, 12, head start, 7, 8, 10, 11, only on worker runs (`MRM_WORKER`; the owner's own Mac runs never start one), by calling the worker's
    `mac_headstart.start` in a child Python process, so the same checks and the same limit apply: it starts only if this run's final names already exist, and the
    detached run is outside the host lock and outlives Phase A; switch `HEADSTART_EARLY`, default on; the worker's `mac_headstart.start` at the end of Phase A keeps
    that run only when names, rules commit and catalogue are unchanged, else ends it and starts again, and starts one when the early start did not; at most 6 at once on the host, checked and recorded under one file lock; a
    skipped one means a full plan in Phase B).
 3. **phase_b job** (on 「完成」) → desk dump to `db/` → `phase_b.py <batch> <batch>/db <PLATE>` → planner → `apply_plan.py`
    (ends with `finish.py`). Since PR #310, with no head start, on a case's first Phase B the planner starts as soon as phase_b.py has
-   written the final names, beside its photo work (`mac_run._PlanBeside`), and is joined before `apply_plan.py`. If the plan for the same names is already applied, only `finish.py` runs. If phase_b.py wrote no final
+   written the final names, beside its photo work (`mac_run._PlanBeside`), and is joined as soon as phase_b.py ends (on every path, also when Phase B failed), so before `apply_plan.py`. If the plan for the same names is already applied, only `finish.py` runs. If phase_b.py wrote no final
    names and no extra parts (`report/final_<P>.json` and `extras_<P>.json` both empty files or missing; a file holding `[]` is not empty) Step 2 does not start (a
    person stop).
    What this path writes back: the case line, the timeline rows, the Merimen ids and Phase A's browser minutes. The photo model's
@@ -196,7 +196,7 @@ the removed list passes to the scripts, including the agent's API credentials.
 
 ## Switches
 `WORKER_MAC_SCRIPTS=on` (this path), `MERIMEN_WRITES` + `WORKER_SUBMIT` and not `MERIMEN_DRYRUN` (= live writes; dry run forces
-`TEST=1`; counts only as `on`), `MERIMEN_CREATE_ONLY_CASE` (every other case runs as TEST), `WORKER_HEADSTART` (default on), `WORKER_HEADSTART_MAX` (env, head starts at once on the host, default 6; this is the limit that governs, read again at each start by `mac_headstart._live_max()`), `HEADSTART_EARLY` (phase_a.py, default on, only the value `off` turns it off: start the head start in Phase A's first lane right after step 12, once step 9's final names exist), `WORKER_PLAN_BESIDE_PHOTOS` (default on; `off` / `0` / `no` turn it off; never on TEST runs),
+`TEST=1`; counts only as `on`), `MERIMEN_CREATE_ONLY_CASE` (every other case runs as TEST), `WORKER_HEADSTART` (default on), `WORKER_HEADSTART_MAX` (env, head starts at once on the host, default 6; this is the limit that governs, read again at each start by `mac_headstart._live_max()`), `HEADSTART_EARLY` (phase_a.py, default on, only the value `off` turns it off: start the head start in lane 1 right after step 12; lane 1 runs step 12 only once lane 2 has finished step 9, so the final names exist), `WORKER_PLAN_BESIDE_PHOTOS` (default on; `off` / `0` / `no` turn it off; never on TEST runs),
 `WORKER_SLOTS` (up to 200), `ORG_CONCURRENCY`, `WORKER_ACCOUNTS`, `MRM_PORT_ACCOUNTS`, `WORKER_AGENT_MODEL` / `WORKER_AGENT_EFFORT`,
 login: `EXT_CONNECT`, `MERIMEN_LOGIN`, `MERIMEN_RELOGIN`, `WORKER_KICK_HOLD`, `RELOGIN_BUSY_WAIT` (default 0); host:
 `WORKER_LOCK_DIR` (start gap, head-start file, alerts state, plate locks, running files, kick-hold and pull-failure files, the one-worker-per-Chrome-port lock, agent settings; **must be set** on the Mac mini so
@@ -276,9 +276,9 @@ the reason and the fix (stopped-case popup).
   within the re-login's own limits: 10 min after a try that did not log in, 1 min after a good one, 12 failed / 150 typed tries per
   24 h (48 → 150 in PR #301), and the re-login holds above (open question 7). A password Merimen rejects is never typed again until the user saves the login
   again, and two unclear answers in a row stop the same way. The owner's older "at most 2 tries, then stop and notify" is superseded
-  (2026-12-11) for logouts: with re-login on and no re-login hold, logouts do not stop a case (the part that still holds: a rejected
+  (2026-12-11) for logouts: with re-login on and no re-login hold, logouts do not stop a case, but each logout books a re-login and, with more than one slot, pauses taking that org's Merimen jobs for up to 25 min (`loop.FORCE_TTL`, `paused_orgs`) or until a re-login works (the part that still holds: a rejected
   password stops the re-login, an unclear answer blocks it for 24 h, and a second unclear answer in a row stops it); only the re-login holds above (a refused or failed re-login, a forced
-  re-login that timed out, a saved login that cannot be used, an unclear answer) pause the org.
+  re-login that timed out, a saved login that cannot be used, an unclear answer) pause the org for up to 6 h.
 - The Mac mini runs `WORKER_SLOTS=20` (set 2026-12-05; owner 2026-12-15: keep this number). Not yet measured: memory and CPU of N tabs,
   and per-case minutes with many cases at once; the timeline will show per-case minutes (project plan N2).
 
