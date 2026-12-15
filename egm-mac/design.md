@@ -4,7 +4,7 @@ Rev 1 (2026-11-29) was the plan; the code was built from it and has moved on (Ma
 planner). Rev 2-22 came from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
 Owner rules this design must keep: `egm-mac/owner_rules_context.md`.
 Rev 23 (2026-12-15, plan review `egm-mac/resolve-2026-12-15/`; rev 2-23 describe the code as it is now, plus decisions still to build): a logout no longer holds the org and
-no longer stops a case (PR #301, owner 2026-12-11; a logout still counts as a try during the 6 h re-login hold, whose triggers are listed under Stops, and with re-login off or not set up); head-start cap
+no longer stops a case (PR #301, owner 2026-12-11; a logout still counts as a try during the 6 h re-login hold, whose triggers are listed under Stops, and with re-login off or not ready (`EXT_CONNECT`, `MERIMEN_RELOGIN` and a usable saved login, `loop.puts_back`)); head-start cap
 2 → 6 (2026-12-11, `mac_headstart.LIVE_MAX`, no PR number recorded) and the plan beside the photo work (PR #310); Phase A on two lanes (PR #309); colour / odometer kept per case (PR #311); Step 2 notes vs stops follow `egm-260/design.md` §9;
 slots stay 20 (owner 2026-12-15); owner answers to open questions 5, 8, 10, 11 recorded below (10 partly; what is left is noted there) (12 waiting for the owner; 6, 7, 9 and 13 still open). Where this file and `egm-260/design.md` §9 differ on
 stops and notes, §9 wins.
@@ -121,7 +121,7 @@ limit at least as high as the slots in use (it went from 2 to 6, still below 20 
    report, Step 2 catalogue + draft plan (step 12, skipped with `SPEC=0`; with no fresh catalogue there is no head start, and with no
    catalogue file at all Phase B stops: phase_b.py prints "NO head-start catalogue", a stop only we can fix; an older catalogue
    another case or the owner's run left is not refused by Phase B, see Risks), then, on a live run only (TEST / dry run starts
-   none), the **Step 2 head start** (on a live run phase_a.py tries it early, right after step 12 and before step 7 (the other lane runs steps 9, 8, 10, 11 meanwhile), only on worker runs (`MRM_WORKER`; the owner's own Mac runs never start one), by calling the worker's
+   none), the **Step 2 head start** (on a live run phase_a.py tries it early, after step 9 (lane 2) and step 12, before step 7 (lane 2 runs steps 8, 10, 11 meanwhile; with `LANES=0` all in order), only on worker runs (`MRM_WORKER`; the owner's own Mac runs never start one), by calling the worker's
    `mac_headstart.start` in a child Python process, so the same checks and the same limit apply: it starts only if this run's final names already exist, and the
    detached run is outside the host lock and outlives Phase A; switch `HEADSTART_EARLY`, default on; the worker's `mac_headstart.start` at the end of Phase A only keeps
    that run going or starts it when the early start did not; at most 6 at once on the host, checked and recorded under one file lock; a
@@ -196,7 +196,7 @@ the removed list passes to the scripts, including the agent's API credentials.
 
 ## Switches
 `WORKER_MAC_SCRIPTS=on` (this path), `MERIMEN_WRITES` + `WORKER_SUBMIT` and not `MERIMEN_DRYRUN` (= live writes; dry run forces
-`TEST=1`; counts only as `on`), `MERIMEN_CREATE_ONLY_CASE` (every other case runs as TEST), `WORKER_HEADSTART` (default on), `WORKER_HEADSTART_MAX` (env, head starts at once on the host, default 6; this is the limit that governs, read again at each start by `mac_headstart._live_max()`), `HEADSTART_EARLY` (phase_a.py, default on: start the head start right after step 12), `WORKER_PLAN_BESIDE_PHOTOS` (default on; `off` / `0` / `no` turn it off; never on TEST runs),
+`TEST=1`; counts only as `on`), `MERIMEN_CREATE_ONLY_CASE` (every other case runs as TEST), `WORKER_HEADSTART` (default on), `WORKER_HEADSTART_MAX` (env, head starts at once on the host, default 6; this is the limit that governs, read again at each start by `mac_headstart._live_max()`), `HEADSTART_EARLY` (phase_a.py, default on, only the value `off` turns it off: start the head start right after step 12), `WORKER_PLAN_BESIDE_PHOTOS` (default on; `off` / `0` / `no` turn it off; never on TEST runs),
 `WORKER_SLOTS` (up to 200), `ORG_CONCURRENCY`, `WORKER_ACCOUNTS`, `MRM_PORT_ACCOUNTS`, `WORKER_AGENT_MODEL` / `WORKER_AGENT_EFFORT`,
 login: `EXT_CONNECT`, `MERIMEN_LOGIN`, `MERIMEN_RELOGIN`, `WORKER_KICK_HOLD`, `RELOGIN_BUSY_WAIT` (default 0); host:
 `WORKER_LOCK_DIR` (start gap, head-start file, alerts state, plate locks, running files, kick-hold and pull-failure files, the one-worker-per-Chrome-port lock, agent settings; **must be set** on the Mac mini so
@@ -247,7 +247,7 @@ the reason and the fix (stopped-case popup).
   changed control files, names changed after ticking, half-done Phase B photo write, `no_account`,
   `rules_missing`, Phase B with no Merimen case, script timeout, a crash after 3 tries, Step 2 plan not
   written (planner failed, timed out, not installed, out of credit), `apply_plan.py` non-zero,
-  `FINISH=0`, an old `reportpar.mjs`, the pink-box or final checks did not run, phase_b.py wrote no final names, 4 logouts with
+  `FINISH=0`, an old `reportpar.mjs`, the pink-box check did not run, phase_b.py wrote no final names, 4 logouts with
   re-login off or while a re-login hold is on. (`case_mismatch` / `home_tab_write` belong to the worker's own Playwright steps, not this path.)
   How the popup shows them (`web/src/lib/case-stop.ts`, pinned in its test): a field the user can fix (Manager / Adjuster /
   workshop) opens Details; a stop only we can fix (`no_account`, every `rules_missing` including a

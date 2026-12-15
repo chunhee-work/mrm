@@ -123,3 +123,4 @@ Project rule (owner 2026-11-28): no round cap; loop continues.
 | comprehension-10-3 | Major | Owner script calls worker code; owner runs counted? | PROPOSE FIX | Only with `MRM_WORKER` (phase_a.py:23, 688) |
 | comprehension-10-4,6,7 | Nit | limit naming; start check placement; "not set up" | PROPOSE FIX | N1.1b added |
 | comprehension-10-5 | Nit | `~/Library` exception | DECLINE | Spelled out as the host user's own home |
+| codebase-10-1..4 | Nit | lane order, HEADSTART_EARLY value, final checks note, 'not set up' | PROPOSE FIX | Codebase round 10 clean |
