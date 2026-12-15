@@ -8,6 +8,7 @@ import { decideWorkerGate, missingRelation } from "./worker-gate";
 import type { ExtState } from "./gate";
 import { profileComplete, type Workshop } from "./profile";
 import { credKeyReady } from "@/lib/crypto/merimen-cred";
+import { activeAuthorisation, type AuthView } from "@/lib/authorisation/store";
 
 export async function getWorkerState(orgId: string): Promise<ExtState> {
   if (!envOn()) return "off";
@@ -29,18 +30,20 @@ export type CredView = {
   complete: boolean; // login saved and the three names filled: a case may be started
   storageOk: boolean; // false while the table or the 0013 columns are not in the database
   keyOk: boolean; // the master key is set on this server
+  auth: AuthView | null; // the firm's signed authorisation (plan #330); a new login can only be saved while it is there
   blocks: boolean; // a case may NOT be started: details incomplete AND saving really works. ONE definition, used by server and page
 };
-const NONE: Omit<CredView, "keyOk" | "blocks"> = { saved: false, usernameHint: null, verifyState: "none", blocked: false, updatedAt: null, workshop: null, workshops: [], manager: null, adjuster: null, complete: false, storageOk: true };
+const NONE: Omit<CredView, "keyOk" | "blocks" | "auth"> = { saved: false, usernameHint: null, verifyState: "none", blocked: false, updatedAt: null, workshop: null, workshops: [], manager: null, adjuster: null, complete: false, storageOk: true };
 
 // one read per page render (the layout, the page and the banner all ask)
 export const credView = cache(credViewUncached);
 async function credViewUncached(orgId: string): Promise<CredView> {
   const v = await readCred(orgId);
   const keyOk = credKeyReady();
-  return { ...v, keyOk, blocks: keyOk && v.storageOk && !v.complete };
+  const auth = await activeAuthorisation(orgId).catch(() => null); // table missing before migration 0024: no signature yet
+  return { ...v, auth, keyOk, blocks: keyOk && v.storageOk && !v.complete };
 }
-async function readCred(orgId: string): Promise<Omit<CredView, "keyOk" | "blocks">> {
+async function readCred(orgId: string): Promise<Omit<CredView, "keyOk" | "blocks" | "auth">> {
   try {
     // the version sequence of migration 0013 must exist and be usable too, or saving would fail while cases were blocked
     const seq = await db.execute(sql`SELECT (to_regclass('merimen_profile_seq') IS NOT NULL) AND (to_regclass('merimen_workshops') IS NOT NULL) AND (to_regclass('merimen_case_workshop') IS NOT NULL) AND has_sequence_privilege(current_user, to_regclass('merimen_profile_seq'), 'USAGE') AS ok`);

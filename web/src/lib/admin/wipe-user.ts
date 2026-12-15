@@ -155,6 +155,8 @@ export async function wipeUser(rawEmail: string, confirm: string, store: WipeSto
       for (const t of ["merimen_credentials", "merimen_workshops", "merimen_connections", "merimen_otp", "ext_pairing_codes", "ext_installs"]) {
         await db.execute(sql`DELETE FROM ${sql.raw(t)} WHERE org_id IN ${arr}`);
       }
+      // the saved login is gone, so the signed authorisation ends too (plan #330); the row stays as history
+      await db.execute(sql`UPDATE login_authorisations SET revoked_at = now(), revoke_reason = 'admin wipe' WHERE org_id IN ${arr} AND revoked_at IS NULL`).catch((e) => console.error("wipe: authorisation revoke", errorKind(e)));
     }
   } catch (e) {
     console.error("wipe: database step failed", "user", userId, errorKind(e));
