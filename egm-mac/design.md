@@ -31,7 +31,7 @@ showing Phase B's steps is a next-plan item. In all at most 36 script rows after
 timeline, are measured; its "waited" part also holds the job's own rules pull).
 
 **The targets are not reachable as built** (review round 2): Phase A alone took about 4 min (`config.py`; two lanes since PR #309, not re-measured), at most 6 (default, `WORKER_HEADSTART_MAX`) Step 2 head
-starts run on the host at once (`mac_headstart.LIVE_MAX`, 2 → 6 on 2026-12-11, `WORKER_HEADSTART_MAX`; with no head start the plan now runs beside Phase B's photo work on a case's first Phase B, not on TEST runs, switch `WORKER_PLAN_BESIDE_PHOTOS`, thrown away, and the plan run again, if the planner run failed, the names change, or the planner changed a guarded batch file (then the file is put back and Phase B stops), PR #310), so most cases plan in full after 「完成」 (a planner run of up to 900 s,
+starts run on the host at once (`mac_headstart.LIVE_MAX`, 2 → 6 on 2026-12-11, `WORKER_HEADSTART_MAX`; with no head start the plan now runs beside Phase B's photo work on a case's first Phase B, not on TEST runs, switch `WORKER_PLAN_BESIDE_PHOTOS`, thrown away and planned again if the planner run failed or the names changed; if it changed a guarded batch file, the file is put back and Phase B stops instead, PR #310), so most cases plan in full after 「完成」 (a planner run of up to 900 s,
 retried after 30 s and 90 s on a busy API), and a head start is thrown away when the rules commit moved. Reaching 3.5 min and 100
 cases needs, at least: a measured time budget per step (Phase A, desk dump, phase_b.py, planner, apply_plan, finish), a host head-start
 limit at least as high as the slots in use (it went from 2 to 6, still below 20 slots), and a load test on the Mac mini (below). The rest is not built yet.
@@ -121,8 +121,8 @@ limit at least as high as the slots in use (it went from 2 to 6, still below 20 
    report, Step 2 catalogue + draft plan (step 12, skipped with `SPEC=0`; with no fresh catalogue there is no head start, and with no
    catalogue file at all Phase B stops: phase_b.py prints "NO head-start catalogue", a stop only we can fix; an older catalogue
    another case or the owner's run left is not refused by Phase B, see Risks), then, on a live run only (TEST / dry run starts
-   none), the **Step 2 head start** (on a live run phase_a.py tries it early, right after step 12 and before step 7 (the other lane runs steps 9, 8, 10, 11 meanwhile), through the same
-   `mac_headstart.start`, so the same checks and the same limit apply: it starts only if this run's final names already exist, and the
+   none), the **Step 2 head start** (on a live run phase_a.py tries it early, right after step 12 and before step 7 (the other lane runs steps 9, 8, 10, 11 meanwhile), only on worker runs (`MRM_WORKER`; the owner's own Mac runs never start one), by calling the worker's
+   `mac_headstart.start` in a child Python process, so the same checks and the same limit apply: it starts only if this run's final names already exist, and the
    detached run is outside the host lock and outlives Phase A; switch `HEADSTART_EARLY`, default on; the worker's `mac_headstart.start` at the end of Phase A only keeps
    that run going or starts it when the early start did not; at most 6 at once on the host, checked and recorded under one file lock; a
    skipped one means a full plan in Phase B).
@@ -196,7 +196,7 @@ the removed list passes to the scripts, including the agent's API credentials.
 
 ## Switches
 `WORKER_MAC_SCRIPTS=on` (this path), `MERIMEN_WRITES` + `WORKER_SUBMIT` and not `MERIMEN_DRYRUN` (= live writes; dry run forces
-`TEST=1`; counts only as `on`), `MERIMEN_CREATE_ONLY_CASE` (every other case runs as TEST), `WORKER_HEADSTART` (default on), `WORKER_HEADSTART_MAX` (env, head starts at once on the host, default 6; read again at each start by `mac_headstart._live_max()`), `HEADSTART_EARLY` (phase_a.py, default on: start the head start right after step 12), `WORKER_PLAN_BESIDE_PHOTOS` (default on; `off` / `0` / `no` turn it off; never on TEST runs),
+`TEST=1`; counts only as `on`), `MERIMEN_CREATE_ONLY_CASE` (every other case runs as TEST), `WORKER_HEADSTART` (default on), `WORKER_HEADSTART_MAX` (env, head starts at once on the host, default 6; this is the limit that governs, read again at each start by `mac_headstart._live_max()`), `HEADSTART_EARLY` (phase_a.py, default on: start the head start right after step 12), `WORKER_PLAN_BESIDE_PHOTOS` (default on; `off` / `0` / `no` turn it off; never on TEST runs),
 `WORKER_SLOTS` (up to 200), `ORG_CONCURRENCY`, `WORKER_ACCOUNTS`, `MRM_PORT_ACCOUNTS`, `WORKER_AGENT_MODEL` / `WORKER_AGENT_EFFORT`,
 login: `EXT_CONNECT`, `MERIMEN_LOGIN`, `MERIMEN_RELOGIN`, `WORKER_KICK_HOLD`, `RELOGIN_BUSY_WAIT` (default 0); host:
 `WORKER_LOCK_DIR` (start gap, head-start file, alerts state, plate locks, running files, kick-hold and pull-failure files, the one-worker-per-Chrome-port lock, agent settings; **must be set** on the Mac mini so

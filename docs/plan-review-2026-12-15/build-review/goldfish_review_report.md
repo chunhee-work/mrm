@@ -114,3 +114,12 @@ Project rule (owner 2026-11-28): no round cap; loop continues.
 | comprehension-9-5,8,9,10 | Nit | pointer, Q6 dependency, "real home", default 6 | PROPOSE FIX | |
 | comprehension-9-6,7 | Nit | idle case files (intended, keep-open-case-files.ts); Q5/Q8 cross-refs | DECLINE | plan row states the rule; Q5 says "the per-run folder is Q8" |
 | codebase-9-1 | Nit | early head-start order with two lanes | PROPOSE FIX | Codebase round 9 clean |
+
+# Round 10 (changed lines only): codebase pending; comprehension not clean
+| Id | Severity | Finding | Decision | Fix |
+|---|---|---|---|---|
+| comprehension-10-1 | Major | "mailed when refused" overstated | PROPOSE FIX | Lists the mail kinds (relogin.py:41, 389-401) |
+| comprehension-10-2 | Major | Beside-plan "planned again" vs "Phase B stops" | PROPOSE FIX | Split the two outcomes |
+| comprehension-10-3 | Major | Owner script calls worker code; owner runs counted? | PROPOSE FIX | Only with `MRM_WORKER` (phase_a.py:23, 688) |
+| comprehension-10-4,6,7 | Nit | limit naming; start check placement; "not set up" | PROPOSE FIX | N1.1b added |
+| comprehension-10-5 | Nit | `~/Library` exception | DECLINE | Spelled out as the host user's own home |

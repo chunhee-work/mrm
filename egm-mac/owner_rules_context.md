@@ -9,7 +9,8 @@ Taken from the project's saved owner decisions. Each line is a rule the design m
 - Merimen login is automatic 24/7: worker code (never the agent) logs in with saved credentials, only when a job needs
   Merimen, at most 2 tries, then stop and notify. After being kicked out, log in again at once (2026-12-01).
   **Superseded 2026-12-11 (owner):** always log in again until it works; a logout no longer stops a case, except
-  with re-login off or during the 6 h re-login hold (4 counted tries). The owner is still mailed when the re-login is refused.
+  with re-login off or not set up, or during the 6 h re-login hold (4 counted tries). The owner is mailed once for repeated
+  failed tries, an unclear answer, a lost try and the try ceilings (`relogin.MAIL_KINDS`).
   See `egm-mac/design.md` rev 23, Stops, for what pauses or blocks the re-login.
   One Merimen account can be logged in from several places at once (2026-12-01).
 - The worker stops a case only for a missing document and the user's 「完成」 on the naming page. An UNSURE car model takes
