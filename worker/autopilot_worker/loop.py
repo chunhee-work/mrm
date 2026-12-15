@@ -174,6 +174,11 @@ _PHASE_NAME = {"phase_a": "Phase A", "phase_b": "Phase B", "checks": "the checks
 # there is no timeout and no hold (owner 2026-12-15: "when the worker gets kicked out, log in again at once, no limit, until it
 # logs in successfully"). The one stop left is a password Merimen rejected (relogin.py), which waits for the user to save it again.
 FORCE_RELOGIN: dict[str, float] = {}
+# orgs whose saved login cannot be used (the last booking answered `cred`: rejected / locked / code prompt / deleted). Nothing can log
+# in for them until the user saves the login again, so a logout found in their jobs is NOT put back (the job keeps its own outcome and
+# the user is told on the site), instead of cycling put-back -> mark -> `cred` -> mark gone. Cleared when a re-login or a save-time
+# check works, or when a later booking is no longer refused for `cred`.
+NO_LOGIN: set[str] = set()
 # org -> times of its logouts found in jobs (for the log and for SAME_LOGOUT only: there is no cap and no hold, owner 2026-12-15)
 ORG_PUTBACKS: dict[str, list[float]] = {}
 ORG_WINDOW = 3 * 3600.0
@@ -303,6 +308,9 @@ def check_session_after(cfg: Config, repo, job: dict, outcome: Outcome, *, inspe
     if job["step"] not in PHASE_STEPS or not puts_back(cfg, relogin_ready) or not _may_come_from_logout(job, outcome, seen_login):
         return outcome
     org = job["org_id"]
+    with SESSION_LOCK:
+        if org in NO_LOGIN:
+            return outcome
     try:
         if not seen_login and session_alive(cfg, inspect, page_for, org):
             return outcome
@@ -399,6 +407,7 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
             RELOGIN_OK[org] = t
             with SESSION_LOCK:
                 FORCE_RELOGIN.pop(org, None)  # a login the user saved again worked: the logout mark is over
+                NO_LOGIN.discard(org)
     email = repo.owner_email(org) if decision.get("email") else None
     repo.finish_verify(org, decision, email_to=email, poster=cfg.mailer)
 
@@ -828,6 +837,10 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
             if got == "cred":
                 with SESSION_LOCK:
                     FORCE_RELOGIN.pop(org, None)  # the saved login cannot be used (rejected, deleted): nothing acts on the mark until the user saves it again
+                    NO_LOGIN.add(org)
+            elif got is not None:
+                with SESSION_LOCK:
+                    NO_LOGIN.discard(org)
             if got in ("ok", "session_live"):
                 _busy_since.pop(org, None)
                 with SESSION_LOCK:

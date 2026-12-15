@@ -649,3 +649,19 @@ def test_the_mark_never_runs_out_and_a_failed_try_leaves_no_hold(tmp_path):
     FORCE_RELOGIN["o1"] = time.monotonic()
     sync_sessions(cfg(tmp_path), SessRepo([row()]), launch=lambda a: None, inspect=lambda p: LOGGED_IN, relogin=lambda o, p: "ok")
     assert "o1" not in FORCE_RELOGIN and loop.paused_orgs() == []
+
+
+def test_a_logout_is_not_put_back_while_the_saved_login_cannot_be_used(tmp_path):
+    """Round 3: a rejected / locked login books `cred` every tick and nothing can log in, so a job that meets the logout keeps its own
+    outcome (no put-back -> mark -> cred -> mark gone cycle with a case line saying it logs in again)."""
+    from autopilot_worker import loop
+
+    loop.NO_LOGIN.clear()
+    FORCE_RELOGIN.clear()
+    FORCE_RELOGIN["o1"] = time.monotonic()
+    sync_sessions(cfg(tmp_path), SessRepo([row()]), launch=lambda a: None, inspect=lambda p: LOGGED_IN, relogin=lambda o, p: "cred")
+    assert "o1" in loop.NO_LOGIN and "o1" not in FORCE_RELOGIN
+    FORCE_RELOGIN["o1"] = time.monotonic()  # a later logout marks the org again; the user has saved the login meanwhile
+    sync_sessions(cfg(tmp_path), SessRepo([row()]), launch=lambda a: None, inspect=lambda p: LOGGED_IN, relogin=lambda o, p: "ok")
+    assert "o1" not in loop.NO_LOGIN  # the user saved the login again and it worked
+    loop.NO_LOGIN.clear()

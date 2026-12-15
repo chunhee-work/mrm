@@ -168,9 +168,6 @@ class TryRepo:
     def owner_email(self, org):
         return "owner@example.test"
 
-    def relogin_unclear_in_a_row(self, org):
-        return self.unclear
-
     def outcome_written(self, org, try_id):
         return False  # like production: the replay always asks first
 
@@ -632,74 +629,23 @@ def book(seed_extra=(), n=1):
 
 
 @needs_pg
-def test_pg_first_booking_goes_and_a_second_is_the_cooldown():
+def test_pg_first_booking_goes_and_a_second_waits_only_for_the_first_outcome():
     (first, second), rows = book(n=2)
-    assert first["booked"] and second == {"booked": False, "reason": "cooldown", "streak_first": False} and rows == 1
+    assert first["booked"] and second == {"booked": False, "reason": "unresolved", "streak_first": False} and rows == 1
 
 
 @needs_pg
-def test_pg_a_try_that_logged_in_has_a_one_minute_cooldown_only():
-    worked = [audit("relogin_try", "3 minutes"), audit("relogin_typed", "3 minutes"), audit("relogin_ok", "3 minutes")]
-    (b,), _ = book(worked)
-    assert b["booked"]  # speed test 2026-12-02: logged out 30 s after a good login, the next try waited 10 min
-    (b,), _ = book([audit("relogin_try", "30 seconds"), audit("relogin_ok", "25 seconds")])
-    assert b["reason"] == "cooldown"  # still one minute between tries
-    (b,), _ = book([audit("relogin_try", "3 minutes"), audit("relogin_typed", "3 minutes")])
-    assert b["reason"] == "cooldown"  # a try that did not log in keeps the 10 minutes
-    (b,), _ = book(worked + [audit("relogin_try", "2 minutes")])
-    assert b["reason"] == "cooldown"  # the LAST try decides: a newer one that did not log in waits
-
-
-@needs_pg
-def test_pg_cap_counts_typed_tries_only():
-    (b,), _ = book([audit("relogin_try", f"{i * 30 + 21} minutes") for i in range(20)] + [audit("relogin_put_back", f"{i * 30 + 20} minutes") for i in range(20)]
-                   + [audit("session_seen_connected", f"{i * 30 + 19} minutes") for i in range(20)])
-    assert b["booked"]  # 20 tries but nothing typed: put-backs never use up the cap
-    (b,), _ = book([audit("relogin_typed", f"{i + 20} minutes") for i in range(12)])
-    assert b["reason"] == "cap"
-
-
-@needs_pg
-def test_pg_logins_that_worked_do_not_use_up_the_cap_but_hit_the_ceiling():
-    good = lambda n: [a for i in range(n) for a in (audit("relogin_typed", f"{i * 25 + 20} minutes"), audit("relogin_ok", f"{i * 25 + 20} minutes"))]
-    (b,), _ = book(good(12))
-    assert b["booked"]  # NCH5773 2026-11-28: 12 good logins must not stop the work for the rest of the day
-    close = lambda n: [a for i in range(n) for a in (audit("relogin_typed", f"{i * 5 + 20} minutes"), audit("relogin_ok", f"{i * 5 + 20} minutes"))]  # all inside 24 h
-    (b,), _ = book(close(relogin.TOTAL_CAP - 1) + [audit("relogin_typed", f"{i + 20} minutes") for i in range(relogin.CAP - 1)])
-    assert b["reason"] == "cap"  # TOTAL_CAP - 1 good + 11 that did not log in: the ceiling of typed tries
-    (b,), _ = book(good(20) + [audit("relogin_typed", f"{i + 20} minutes") for i in range(relogin.CAP)])
-    assert b["reason"] == "cap"  # 12 that did not log in still stop it
-
-
-@needs_pg
-def test_pg_unclear_blocks_24h_unless_a_success_came_after():
-    (b,), _ = book([audit("relogin_unclear", "2 hours")])
-    assert b["reason"] == "unclear_block"
-    (b,), _ = book([audit("relogin_unclear", "2 hours"), audit("login_ok", "1 hour")])
-    assert b["booked"]  # the user saved again and it worked: re-login is back (G1)
-    (b,), _ = book([audit("relogin_unclear", "25 hours")])
-    assert b["booked"]
-
-
-@needs_pg
-def test_pg_streak_first_reaching_six_and_its_end():
-    six = [audit("relogin_put_back", f"{20 + i} minutes") for i in range(6)]
-    (b,), _ = book(six)
-    assert b == {"booked": False, "reason": "streak", "streak_first": True}
-    (b,), _ = book(six + [audit("relogin_mailed_relogin_failed", "15 minutes")])
-    assert b["reason"] == "streak" and b["streak_first"] is False  # already mailed this episode
-    (b,), _ = book(six + [audit("session_seen_connected", "11 minutes")])
-    assert b["booked"]  # Chrome was fixed some other way: the streak ended by itself
-    (b,), _ = book([audit("relogin_put_back", f"{7 * 60 + i} minutes") for i in range(6)] + [audit("relogin_put_back", "20 minutes")])
-    assert b["booked"]  # most of them fell out of the 6 h window
-
-
-@needs_pg
-def test_pg_refusal_reason_order():
-    (b,), _ = book([audit("relogin_typed", f"{i + 1} minutes") for i in range(12)] + [audit("relogin_try", "1 minute"), audit("relogin_unclear", "1 minute")])
-    assert b["reason"] == "cap"  # cap before unclear before cooldown
-    (b,), _ = book([audit("relogin_try", "1 minute"), audit("relogin_unclear", "1 minute")])
-    assert b["reason"] == "unclear_block"
+def test_pg_no_cooldown_cap_streak_or_unclear_block_any_more():
+    (b,), _ = book([audit("relogin_try", "30 seconds"), audit("relogin_typed", "30 seconds"), audit("relogin_ok", "25 seconds")])
+    assert b["booked"]  # a try that logged in: the next one goes at once (owner 2026-12-15, no cooldown)
+    (b,), _ = book([audit("relogin_try", "20 seconds"), audit("relogin_typed", "19 seconds")])
+    assert b["booked"]  # a try that did not log in: no 10 minutes either
+    (b,), _ = book([audit("relogin_typed", f"{i + 1} minutes") for i in range(200)])
+    assert b["booked"]  # no daily cap, however many typed tries
+    (b,), _ = book([audit("relogin_put_back", f"{20 + i} minutes") for i in range(10)])
+    assert b["booked"]  # no put-back streak
+    (b,), _ = book([audit("relogin_unclear", "2 hours"), audit("relogin_unclear", "1 hour")])
+    assert b["booked"]  # no unclear block and no stop after two unclear answers
 
 
 @needs_pg
@@ -763,29 +709,11 @@ def test_pg_outcome_written_looks_only_after_the_try():
 
 @needs_pg
 def test_pg_mail_booking_once_per_episode_and_again_after_a_success():
-    st = relogin.mail_booking_statement("o1", "relogin_unclear")
+    st = relogin.mail_booking_statement("o1", "otp")
     r = run(steps([st, st]), seed=SEED)
     assert r == [[[1]], []]
-    r = run(steps([st]), seed=SEED + [audit("relogin_mailed_relogin_unclear", "2 hours"), audit("relogin_ok", "1 hour")])
+    r = run(steps([st]), seed=SEED + [audit("relogin_mailed_otp", "2 hours"), audit("relogin_ok", "1 hour")])
     assert r == [[[1]]]
-
-
-@needs_pg
-def test_pg_orphan_mail_episode_ends_when_the_orphan_block_ends():
-    st = relogin.mail_booking_statement("o1", "orphan")
-    # the same orphan, refused again: mailed once already, nothing ended it -> no second mail
-    assert run(steps([st]), seed=SEED + [audit("relogin_try", "20 minutes"), audit("relogin_mailed_orphan", "10 minutes")]) == [[]]
-    # a proven success ends the episode
-    assert run(steps([st]), seed=SEED + [audit("relogin_mailed_orphan", "2 hours"), audit("login_ok", "1 hour")]) == [[[1]]]
-    # any outcome row ends the orphan block (login_session_live too), so a later new orphan is mailed again (loop review 20)
-    assert run(steps([st]), seed=SEED + [audit("relogin_mailed_orphan", "2 hours"), audit("login_session_live", "1 hour"),
-                                          audit("relogin_try", "20 minutes")]) == [[[1]]]
-
-
-@needs_pg
-def test_pg_a_cred_gone_row_ends_the_orphan():
-    (b,), _ = book([audit("relogin_try", "20 minutes"), audit("relogin_cred_gone", "19 minutes")])
-    assert b["booked"]
 
 
 @needs_pg
@@ -797,11 +725,8 @@ def test_pg_seen_connected_only_while_an_episode_is_open():
 
 
 @needs_pg
-def test_pg_unclear_count_and_order():
+def test_pg_relogin_order():
     from autopilot_worker.store import PgRepo
-
-    r = run(steps([relogin.unclear_count_statement("o1")]), seed=SEED + [audit("relogin_unclear", "3 hours"), audit("relogin_ok", "2 hours"), audit("relogin_unclear", "1 hour")])
-    assert r == [[[1]]]
 
     class Db:
         def execute(self, sql, params=()):
@@ -844,27 +769,22 @@ def test_end_to_end_restart_relogin_connected(tmp_path):
 
 
 @needs_pg
-def test_pg_a_try_without_an_outcome_blocks_like_unclear():
+def test_pg_a_try_under_three_minutes_old_with_no_outcome_holds_one_booking():
+    (b,), _ = book([audit("relogin_try", "1 minute")])
+    assert b["reason"] == "unresolved"  # a crash right after typing: the lost answer may have been a rejection
     (b,), _ = book([audit("relogin_try", "20 minutes")])
-    assert b["reason"] == "orphan"  # typed or not, nobody wrote what happened: never type again until a proven success
+    assert b["booked"]  # after 3 minutes it is tried again: at most one retype after a crash
     (b,), _ = book([audit("relogin_try", "30 hours")])
-    assert b["reason"] == "orphan"  # no 24 h end: the lost answer may have been a rejection (loop review round 1)
-    (b,), _ = book([audit("relogin_try", "30 hours"), audit("login_session_live", "1 hour"), audit("session_seen_connected", "1 hour")])
-    assert b["booked"]  # an outcome row after the try: it is no orphan
-    (b,), _ = book([audit("relogin_try", "30 hours"), audit("login_ok", "1 hour")])
-    assert b["booked"]  # the user saved again and the save-time check proved the password
-    (b,), _ = book([audit("relogin_try", "20 minutes"), audit("relogin_key_mismatch", "19 minutes")])
     assert b["booked"]
-    (b,), _ = book([audit("relogin_try", "20 minutes"), audit("relogin_put_back", "19 minutes")])
-    assert b["booked"]
-    (b,), _ = book([audit("relogin_try", "20 minutes"), audit("relogin_typed", "19 minutes"), audit("relogin_ok", "19 minutes")])
-    assert b["booked"]
+    for outcome in ("relogin_put_back", "relogin_key_mismatch", "relogin_cred_gone", "relogin_cred_unread", "relogin_typed", "login_session_live"):
+        (b,), _ = book([audit("relogin_try", "1 minute"), audit(outcome, "50 seconds")])
+        assert b["booked"], outcome  # an outcome row after the try: it is resolved
 
 
 @needs_pg
-def test_pg_a_hand_login_does_not_lift_the_unclear_block():
-    (b,), _ = book([audit("relogin_unclear", "2 hours"), audit("login_session_live", "1 hour"), audit("session_seen_connected", "1 hour")])
-    assert b["reason"] == "unclear_block"  # neither tested the saved password
+def test_pg_an_unusable_saved_login_beats_the_unresolved_wait():
+    r = run(steps(relogin.booking_statements("o1")), seed=SEED + [audit("relogin_try", "1 minute"), "UPDATE merimen_credentials SET blocked = true"])
+    assert relogin.read_refusal(r)["reason"] == "cred"
 
 
 # --- round 10: shared stop texts and the screenshot tab ---------------------------------------------------------------------

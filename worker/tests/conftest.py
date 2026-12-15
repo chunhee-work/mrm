@@ -46,11 +46,13 @@ def _fresh_login_seen():
     login_seen.reset()
     relogin.reset()
     loop.FORCE_RELOGIN.clear()
+    loop.NO_LOGIN.clear()
     loop.ORG_PUTBACKS.clear()
     loop._noted.clear()
     yield
     login_seen.reset()
     loop.FORCE_RELOGIN.clear()
+    loop.NO_LOGIN.clear()
     loop.ORG_PUTBACKS.clear()
     loop._noted.clear()
     relogin.reset()
