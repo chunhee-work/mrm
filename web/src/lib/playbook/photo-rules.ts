@@ -28,7 +28,7 @@ export const PHOTO_RULES = {
   ],
   "pickup": {
     "_about": "Mac b18 2026-12-15 (VJW4318 HILUX D C): a pick-up always has a Tailgate, never a Boot Lid. Same regex as predict_case.PICKUP_RE and name_rules.apply_case.",
-    "vehicle": "\\bpick ?-?up\\b|\\bdbl\\.? ?cab\\b|\\b(double|single) cab\\b|\\b[DS] ?/? ?C\\b|\\bHILUX\\b|\\bNAVARA\\b|\\bTRITON\\b|\\bRANGER\\b|\\bD-?MAX\\b|\\bAMAROK\\b",
+    "vehicle": "\\bpick ?-?up\\b|\\bdbl\\.? ?cab\\b|\\b(double|single) cab\\b|\\b[DS] ?/? ?C\\b|\\bHILUX\\b|\\bNAVARA\\b|\\bTRITON\\b|\\bRANGER\\b|\\bD-?MAX\\b|\\bAMAROK\\b|\\b4 ?X ?4\\b|\\b4WD\\b",
     "from": "^Boot ?Lid",
     "to": "Tailgate"
   },

@@ -470,7 +470,8 @@ def test_b18_shared_badge_and_pickup_data_match_name_rules():
         want.update({m: make for m in models})
     assert nr._BADGE_MAKE == want
     for v, is_pickup in (("TOYOTA HILUX D C", True), ("NISSAN NAVARA", True), ("FORD RANGER 2.2", True), ("ISUZU D-MAX", True),
-                         ("TOYOTA HILUX S/C", True), ("pick-up 2.5", True), ("PROTON SAGA 1.3 CVT", False), ("HONDA CITY 1.5 S", False)):
+                         ("TOYOTA HILUX S/C", True), ("pick-up 2.5", True), ("PROTON SAGA 1.3 CVT", False), ("HONDA CITY 1.5 S", False),
+                         ("MITSUBISHI PAJERO 3.0 4X4", True), ("HONDA CR-V 2.0 4WD", True), ("PERODUA BEZZA - 1300 X (AUTO)", False)):   # user 2026-12-15: all 4x4 = Tailgate
         assert bool(re.search(pr["pickup"]["vehicle"], v, re.I)) is is_pickup, v
         got = apply_name_rules([P("Boot Lid")], v, IDENT)[0].model_name
         assert (got == "Tailgate") is is_pickup, v

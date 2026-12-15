@@ -94,7 +94,7 @@ def fix_make(p):
 # the doors too (user 2026-10-16); while the model only knows "Tailgate Striker", rename it for 4-door cars.
 _V = os.environ.get("VEHICLE", "")
 # user 2026-12-15 (b18 VJW4318 "HILUX D C" got Boot Lid): a Hilux / any pick-up ALWAYS has a Tailgate; RC texts say "D C", "S/C", "SINGLE CAB"
-PICKUP_RE = r"\bpick ?-?up\b|\bdbl\.? ?cab\b|\b(double|single) cab\b|\b[DS] ?/? ?C\b|\bHILUX\b|\bNAVARA\b|\bTRITON\b|\bRANGER\b|\bD-?MAX\b|\bAMAROK\b"
+PICKUP_RE = r"\bpick ?-?up\b|\bdbl\.? ?cab\b|\b(double|single) cab\b|\b[DS] ?/? ?C\b|\bHILUX\b|\bNAVARA\b|\bTRITON\b|\bRANGER\b|\bD-?MAX\b|\bAMAROK\b|\b4 ?X ?4\b|\b4WD\b"
 _DOORS = "tail" if re.search(PICKUP_RE, _V, re.I) else \
          "boot" if re.search(r"\b4 ?D(r|oor)?\b|\bsal(oon)?\b|\bsedan\b", _V, re.I) else \
          "tail" if re.search(r"\b[35] ?D(r|oor)?\b|\bhatch|\bMPV\b|\bSUV\b|\bwagon\b", _V, re.I) else None

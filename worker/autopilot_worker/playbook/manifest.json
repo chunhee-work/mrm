@@ -1,8 +1,8 @@
 {
- "version": "69bc0004ec51",
+ "version": "3d7bbda313a3",
  "files": {
   "01-read-documents.md": "a57cc0d7e97d58ae04c6b6808733618f3807a117fc924cb09acbd01450a236ef",
-  "03-photo-naming.md": "9c6148f30dc3e1d255f1c736780af16427e1628bdef41c3e08def21122e6fbd8",
+  "03-photo-naming.md": "9874634a1eba6409e1039535374d6cfdf54274f6665ed72ea657852f4892720b",
   "06-upload-docs-and-photos.md": "760f7a5b27d9ca22ea1c4c4bd36a11a26a477b28bd17cc8c4d34912c3026295b",
   "07-select-parts-and-labour.md": "36ae0b4e8f70515c2ddf5e2c545d1ed35960165a60575e436598562d279957de",
   "08-estimate-details.md": "9f97554cc7dcd5d4ee891dc1b67645ac60d539fa1205f718695e409776e9a368",
@@ -16,7 +16,7 @@
   "step1-formats.json": "8ab3113653a5e65bda4e884d4a1dcf2235d8056089b02b03020de5bbf4090fb3",
   "step1-example.json": "bcedf012804bd0078c105ab7347e2bbee5afba559bf6e738800d8593e24fbae3",
   "names.json": "0a6782445cfb79f876b4b14d44e9d02c2332384a14633f676d80edf68723409d",
-  "photo-rules.json": "6e637339bffd1659f987eb71520cadac608b1992692b72cad72adfee78d669f5",
+  "photo-rules.json": "a1c3b484a9bd83cd95179fbfd811a35365eef54978f4613e38d28e250f2f9ac0",
   "labour_rules.json": "a84f7e04d631ebab1d7022618993c21579559ac0c92405999c2ccc9905f9241b",
   "model_choice_stats.json": "ced48d41dc883712d439c108f0cb2c31d011e23eb396e12a38ef087209f0f841"
  }
