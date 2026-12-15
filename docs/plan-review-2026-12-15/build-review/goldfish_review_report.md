@@ -71,3 +71,14 @@ Reviewers: egm-codebase-details (completed), egm-comprehension (completed). Roun
 | codebase-5-1 | Major | Logout stop shows Retry ("Stopped after N tries" → kind ours), not Try again | PROPOSE FIX | Moved to the Retry list |
 | comprehension-5-4..12 | Nit | stop list, garbled sentence, web search hedge, Q10 refs, plan path, ~ path, R2 idle, Q5 decision text | PROPOSE FIX (all but 8 merged into 5-1) | |
 Project rule (owner 2026-11-28): no round cap; loop continues.
+
+# Round 6: not clean (comprehension Majors); codebase pending at fix time
+| Id | Severity | Finding | Decision | Fix |
+|---|---|---|---|---|
+| comprehension-6-1 | Major | Plan promises planner read isolation not designed | PROPOSE FIX | N1.1: own folder + read limit still to design (owner 2026-12-15 limited the planner's folder) |
+| comprehension-6-2 | Major | Plan merges 24 h re-login block with 6 h org pause | PROPOSE FIX | Split in A1 |
+| comprehension-6-3 | Major | "Re-login holds" heading covers two mechanisms | PROPOSE FIX | Heading: blocks vs the 6 h hold |
+| comprehension-6-4 | Major | N1.2 drops Q10's open parts | PROPOSE FIX | Caveats added |
+| comprehension-6-5..9 | Nit | Q5/Q8 split, rev wording, setup.sh path, who shares plate files, re-login not set up | PROPOSE FIX | |
+| codebase-6-1 | Major | `WORKER_PLAN_BESIDE_PHOTOS` missing from Switches | PROPOSE FIX | Added |
+| codebase-6-2,3 | Nit | hold sources (FORCE_TTL, cred); LIVE_MAX wording | PROPOSE FIX | Reworded |

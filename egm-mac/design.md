@@ -3,8 +3,8 @@
 Rev 1 (2026-11-29) was the plan; the code was built from it and has moved on (Mac mini host, several cases at once, head-start
 planner). Rev 2-22 came from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
 Owner rules this design must keep: `egm-mac/owner_rules_context.md`.
-Rev 23 (2026-12-15, plan review `egm-mac/resolve-2026-12-15/`; rev 2-23 describe the code as it is now): a logout no longer stops a case
-and no longer holds the org (PR #301, owner 2026-12-11; the exceptions are the 6 h re-login hold, whose triggers are listed under Stops, and re-login off); head-start cap
+Rev 23 (2026-12-15, plan review `egm-mac/resolve-2026-12-15/`; rev 2-23 describe the code as it is now, plus decisions still to build): a logout no longer stops a case
+and no longer holds the org (PR #301, owner 2026-12-11; the exceptions are the 6 h re-login hold, whose triggers are listed under Stops, and re-login off or not set up); head-start cap
 2 → 6 (2026-12-11, `mac_headstart.LIVE_MAX`, no PR number recorded) and the plan beside the photo work (PR #310); Phase A on two lanes (PR #309); colour / odometer kept per case (PR #311); Step 2 notes vs stops follow `egm-260/design.md` §9;
 slots stay 20 (owner 2026-12-15); owner answers to open questions 5, 8, 10, 11 recorded below (10 partly; what is left is noted there) (12 waiting for the owner; 6, 7, 9 and 13 still open). Where this file and `egm-260/design.md` §9 differ on
 stops and notes, §9 wins.
@@ -192,7 +192,7 @@ the removed list passes to the scripts, including the agent's API credentials.
 
 ## Switches
 `WORKER_MAC_SCRIPTS=on` (this path), `MERIMEN_WRITES` + `WORKER_SUBMIT` and not `MERIMEN_DRYRUN` (= live writes; dry run forces
-`TEST=1`; counts only as `on`), `MERIMEN_CREATE_ONLY_CASE` (every other case runs as TEST), `WORKER_HEADSTART` (default on), `WORKER_HEADSTART_MAX` (env, head starts at once on the host, default 6 = `mac_headstart.LIVE_MAX`),
+`TEST=1`; counts only as `on`), `MERIMEN_CREATE_ONLY_CASE` (every other case runs as TEST), `WORKER_HEADSTART` (default on), `WORKER_HEADSTART_MAX` (env, head starts at once on the host, default 6; `mac_headstart.LIVE_MAX` holds the value in effect), `WORKER_PLAN_BESIDE_PHOTOS` (default on; `off` / `0` / `no` turn it off; never on TEST runs),
 `WORKER_SLOTS` (up to 200), `ORG_CONCURRENCY`, `WORKER_ACCOUNTS`, `MRM_PORT_ACCOUNTS`, `WORKER_AGENT_MODEL` / `WORKER_AGENT_EFFORT`,
 login: `EXT_CONNECT`, `MERIMEN_LOGIN`, `MERIMEN_RELOGIN`, `WORKER_KICK_HOLD`, `RELOGIN_BUSY_WAIT` (default 0); host:
 `WORKER_LOCK_DIR` (start gap, head-start file, alerts state, plate locks, running files, kick-hold and pull-failure files, the one-worker-per-Chrome-port lock, agent settings; **must be set** on the Mac mini so
@@ -226,7 +226,7 @@ the reason and the fix (stopped-case popup).
   (`store.lost_wait_seconds`: 30 s, doubling, at most 15 min), not a case stop, and no org hold for the number of logouts (they are
   still counted for the log; with `WORKER_SLOTS > 1`, logouts within 12 min with no good re-login between count once). The one
   exception is the re-login hold below: while it is on, a logout is not put back and the job keeps its own outcome (a counted try).
-  **Re-login holds** (set in `loop.py`, `RELOGIN_HELD` / `_hold`; the limits that trigger them are in relogin.py): the first unclear login answer blocks automatic re-login for 24 h (the owner gets a
+  **Re-login blocks and the re-login hold** (blocks: relogin.py refuses to type; the 6 h re-login hold: `loop.py` `RELOGIN_HELD` / `_hold`, set from relogin.py's answers, including an unreadable saved login (`cred`), and from the loop's own 25 min limit on a forced re-login, `FORCE_TTL`): the first unclear login answer blocks automatic re-login for 24 h (the owner gets a
   mail); a try whose outcome was never written blocks it until a re-login works or the user saves the login again; 6 put-backs
   with nothing typed in 6 h refuse it; a rejected password, a missing key or the try caps refuse it. Each also sets a 6 h loop
   hold (`loop._hold`; also set when a forced re-login does not log in in time, `held_force_timeout`, and for every refused or failed re-login answer,
@@ -362,8 +362,8 @@ risks between two worker cases stay.
 2. ~~Re-login wait~~ decided (owner 2026-12-01 10:47 MYT): log in again at once; `RELOGIN_BUSY_WAIT` now defaults to 0.
 3. ~~Keep files~~ decided (owner 2026-12-05): delete at once when the case is done (`mac_phase.purge`).
 4. ~~Same plate~~ decided (owner 2026-12-05): the second case waits until the first is finished (`store.plate_ahead`).
-5. **Decided (owner 2026-12-15): the worker keeps its own `mrm-bot`, and each run gets its own folder. Partly built:** the worker's `.mjs` already come from its own `~/apc-worker/home/mrm-bot`
-   because the worker process is launched with `HOME=~/apc-worker/home`; this rests on that host launch setting, not on repo code (`rules.py` installs into whatever `$HOME` the worker has; setup.sh's HOME only sets where it copies once). What is left is its own folder per run (with Q8, project plan `plan.md` §A4 N1.1). Original question: the worker's rules pull overwrites changed `.mjs` files in the `~/mrm-bot` folder the owner's own runs use. Give the worker its own
+5. **Decided (owner 2026-12-15): the worker keeps its own `mrm-bot` (the per-run folder is Q8). Partly built:** the worker's `.mjs` already come from its own `~/apc-worker/home/mrm-bot`
+   because the worker process is launched with `HOME=~/apc-worker/home`; this rests on that host launch setting, not on repo code (`rules.py` installs into whatever `$HOME` the worker has; `worker/mac_host/setup.sh`'s HOME only sets where it copies once). What is left is its own folder per run (with Q8, project plan `plan.md` §A4 N1.1). Original question: the worker's rules pull overwrites changed `.mjs` files in the `~/mrm-bot` folder the owner's own runs use. Give the worker its own
    `~/mrm-bot` copy, or keep one shared folder? (The host-lock pull wait stays either way.)
 6. Should the worker refuse to start when its Chrome port is 9222 or has no `MRM_PORT_ACCOUNTS` entry? (Suggested: yes.)
 7. The org-cap hold (5 logouts in 3 h) was removed in PR #301. What is left is the 6 h re-login hold (see Stops): today the case
