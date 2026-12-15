@@ -4,7 +4,7 @@ Rev 1 (2026-11-29) was the plan; the code was built from it and has moved on (Ma
 planner). Rev 2-22 came from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
 Owner rules this design must keep: `egm-mac/owner_rules_context.md`.
 Rev 23 (2026-12-15, plan review `egm-mac/resolve-2026-12-15/`; rev 2-23 describe the code as it is now): a logout no longer stops a case
-and no longer holds the org (PR #301, owner 2026-12-11; the exceptions are the 6 h re-login hold, set after a refused or failed re-login or a forced re-login not done in time (see Stops), and re-login off); head-start cap
+and no longer holds the org (PR #301, owner 2026-12-11; the exceptions are the 6 h re-login hold, whose triggers are listed under Stops, and re-login off); head-start cap
 2 → 6 (2026-12-11, `mac_headstart.LIVE_MAX`, no PR number recorded) and the plan beside the photo work (PR #310); Phase A on two lanes (PR #309); colour / odometer kept per case (PR #311); Step 2 notes vs stops follow `egm-260/design.md` §9;
 slots stay 20 (owner 2026-12-15); owner answers to open questions 5, 8, 10, 11 recorded below (10 partly; what is left is noted there) (12 waiting for the owner; 6, 7, 9 and 13 still open). Where this file and `egm-260/design.md` §9 differ on
 stops and notes, §9 wins.
@@ -77,7 +77,7 @@ per-case head-start limit, and a load test on the Mac mini (below). The host lim
   `tools/mrm-bot/sync.sh install` with `FORCE=1` into `~/mrm-bot`. On the Mac mini the worker runs with `HOME=~/apc-worker/home`
   (the worker process is launched with that HOME, a host setting recorded 2026-12-02; no repo code sets it. `rules.py` runs
   `sync.sh install` with the worker's own environment, so this launch HOME, not setup.sh's, decides the folder); in this file `~/` in a worker path (`~/mrm-bot`, `~/.claude/projects/`) means
-  the worker's `$HOME`, so there `~/apc-worker/home/…`, so that is the worker's own `~/apc-worker/home/mrm-bot`, not the owner's; with the normal
+  the worker's `$HOME` (on the Mac mini `~/apc-worker/home/…`), so that is the worker's own `~/apc-worker/home/mrm-bot`, not the owner's; with the normal
   HOME it would be the folder the owner's own runs use and a changed `.mjs` would be replaced (old copy kept as `.bak`) even while an
   owner batch runs (open question 5). An old `reportpar.mjs` there stops the case.
 - **Process supervision on the Mac** (roll-out requirement): the worker code's stop timings were written for the old Linux
@@ -244,13 +244,13 @@ the reason and the fix (stopped-case popup).
   `rules_missing`, Phase B with no Merimen case, script timeout, a crash after 3 tries, Step 2 plan not
   written (planner failed, timed out, not installed, out of credit), `apply_plan.py` non-zero,
   `FINISH=0`, an old `reportpar.mjs`, the pink-box or final checks did not run, phase_b.py wrote no final names, 4 logouts with
-  re-login off. (`case_mismatch` / `home_tab_write` belong to the worker's own Playwright steps, not this path.)
+  re-login off or while a re-login hold is on. (`case_mismatch` / `home_tab_write` belong to the worker's own Playwright steps, not this path.)
   How the popup shows them (`web/src/lib/case-stop.ts`, pinned in its test): a field the user can fix (Manager / Adjuster /
-  workshop) opens Details; a logout stop (only with re-login off, or counted tries (4) while a re-login hold is on) shows Try again; a stop only we can fix (`no_account`, every `rules_missing` including a
+  workshop) opens Details; a stop only we can fix (`no_account`, every `rules_missing` including a
   failed `~/mrm-bot` sync, the planner not installed or out of credit, duplicate case or an unclear create ("a case may exist",
   "not created again"), no Merimen model option in the family, the create-data codes `insurer_lonpac` and the rare
   `insurer_unknown` / `liberty_branch` / `client_insurance` / `missing_data` for which no document can be named (when one can,
-  `mac_phase._spec_stop` waits for that document, plan #178 §3), an old script copy, Phase B with no Merimen case, Phase B's "NO head-start catalogue") shows the reason with no button; our own failure (a crash, phase_a.py / phase_b.py over 7200 s, also mid photo write, a plain Retry on purpose since phase_b.py resumes from its own marks (an apply_plan.py time-out shows its "check the estimate" sentence), a planner time-out or
+  `mac_phase._spec_stop` waits for that document, plan #178 §3), an old script copy, Phase B with no Merimen case, Phase B's "NO head-start catalogue") shows the reason with no button; our own failure (a crash, a logout stop after 4 counted tries ("Stopped after 4 tries", only with re-login off or while a re-login hold is on), phase_a.py / phase_b.py over 7200 s, also mid photo write, a plain Retry on purpose since phase_b.py resumes from its own marks (an apply_plan.py time-out shows its "check the estimate" sentence), a planner time-out or
   no plan written, phase_b.py wrote no final names, Phase A's "Step 2 catalogue not written") shows Retry; something to mend in Merimen by hand, and every stop whose
   sentence says what to press (photos out of order: 完成 twice; apply_plan.py failed: check
   the estimate; PRICE / HINGE STOP: fix that row or comment in Merimen, then 完成 again) shows the worker's sentence and Try again; anything else shows Try again.
@@ -272,7 +272,8 @@ the reason and the fix (stopped-case popup).
   within the re-login's own limits: 10 min after a try that did not log in, 1 min after a good one, 12 failed / 150 typed tries per
   24 h (48 → 150 in PR #301), and the re-login holds above (open question 7). A password Merimen rejects is never typed again until the user saves the login
   again, and two unclear answers in a row stop the same way. The owner's older "at most 2 tries, then stop and notify" is superseded
-  (2026-12-11): with re-login on, logouts do not stop a case; only the re-login holds above (a refused or failed re-login, a forced
+  (2026-12-11) for logouts: with re-login on and no re-login hold, logouts do not stop a case (the part that still holds: a rejected
+  password or two unclear answers stop the re-login); only the re-login holds above (a refused or failed re-login, a forced
   re-login that timed out, a saved login that cannot be used) pause the org.
 - The Mac mini runs `WORKER_SLOTS=20` (set 2026-12-05; owner 2026-12-15: keep this number). Not yet measured: memory and CPU of N tabs,
   and per-case minutes with many cases at once; the timeline will show per-case minutes (project plan N2).
@@ -292,12 +293,13 @@ risks between two worker cases stay.
   same account gets two Merimen cases (open question 10).
 - **Duplicate Merimen case after a long wait**: the same-plate wait can push the first upload's create to after the second case
   is finished and submitted; phase_a.py's duplicate guard only sees Merimen cases still in the worklist, so that create can make
-  a second Merimen case for the same claim. Mitigation: open question 10.
+  a second Merimen case for the same claim. Mitigation: open question 10 (decided in part).
 - **Planner write scope** covers every plate's files in `s2` and its inputs include user-typed photo names and text read from the
   documents (prompt injection path); only this case's batch files are checked and put back. It can also read other cases'
   folders and has WebSearch, a path for customer data to leave the host, and can write another plate's `final_plan_` /
   `headstart_plan_` / `cat_` while that case waits for 「完成」. Mitigation: the head-start plan hash (Flow 4); own folder per run (open question 8, to build). WebSearch
-  stays on (owner 2026-12-15): the path for data to leave the host through a search query is an accepted risk.
+  stays on (owner 2026-12-15; the owner may still say otherwise): the path for data to leave the host through a search query is
+  an accepted risk.
 - **Script output contract and bad rules commits**: the worker decides stop or pass from about 25 patterns on the scripts'
   output lines. Most missing lines fail closed (a stop), but a reworded stop line (for example "NOT uploaded") would pass silently.
   The rules checkout is pulled from `main` (`rules.refresh`, about every 2 h or before an idle job) while the patterns live in the
@@ -315,7 +317,7 @@ risks between two worker cases stay.
 - **Customer data on disk**: each case folder keeps PDFs, photos, `up/` copies, `data/<PLATE>.json` (names, IC numbers,
   addresses) and the last 20 script logs, and `~/mrm-bot/cases_`, `report_`, `uploads_<case id>.json` hold the same details.
   Deleted as soon as the case is done (owner 2026-12-05, `mac_phase.purge`). **Still left after done** (known gaps, next PR): the
-  agent runs' own session transcripts under the host user's `~/.claude/projects/` (the planner and the odometer read may have read
+  agent runs' own session transcripts under the worker's `~/.claude/projects/` (the planner and the odometer read may have read
   `data/<PLATE>.json`); plate-keyed files shared with the owner's runs (`photoplan.json` photo names, `extmap_b4.json`,
   `state/rows_` / `sel_`, `s2/*_<PLATE>`); and every file of a case the user deletes or that never finishes (it never reaches
   `checks`). Kept on purpose: `ids.txt` and the create marks (plate + Merimen case id) for the duplicate guard.
@@ -360,8 +362,8 @@ risks between two worker cases stay.
 2. ~~Re-login wait~~ decided (owner 2026-12-01 10:47 MYT): log in again at once; `RELOGIN_BUSY_WAIT` now defaults to 0.
 3. ~~Keep files~~ decided (owner 2026-12-05): delete at once when the case is done (`mac_phase.purge`).
 4. ~~Same plate~~ decided (owner 2026-12-05): the second case waits until the first is finished (`store.plate_ahead`).
-5. **Decided (owner 2026-12-15), partly built:** the worker's `.mjs` already come from its own `~/apc-worker/home/mrm-bot`
-   because the worker process is launched with `HOME=~/apc-worker/home`; this rests on that host launch setting, not on repo code (`rules.py` installs into whatever `$HOME` the worker has; setup.sh's HOME only sets where it copies once). What is left is its own folder per run (with Q8, project plan N1.1). Original question: the worker's rules pull overwrites changed `.mjs` files in the `~/mrm-bot` folder the owner's own runs use. Give the worker its own
+5. **Decided (owner 2026-12-15): the worker keeps its own `mrm-bot`, and each run gets its own folder. Partly built:** the worker's `.mjs` already come from its own `~/apc-worker/home/mrm-bot`
+   because the worker process is launched with `HOME=~/apc-worker/home`; this rests on that host launch setting, not on repo code (`rules.py` installs into whatever `$HOME` the worker has; setup.sh's HOME only sets where it copies once). What is left is its own folder per run (with Q8, project plan `plan.md` §A4 N1.1). Original question: the worker's rules pull overwrites changed `.mjs` files in the `~/mrm-bot` folder the owner's own runs use. Give the worker its own
    `~/mrm-bot` copy, or keep one shared folder? (The host-lock pull wait stays either way.)
 6. Should the worker refuse to start when its Chrome port is 9222 or has no `MRM_PORT_ACCOUNTS` entry? (Suggested: yes.)
 7. The org-cap hold (5 logouts in 3 h) was removed in PR #301. What is left is the 6 h re-login hold (see Stops): today the case
@@ -371,12 +373,12 @@ risks between two worker cases stay.
    and it can search the web. Give each run its own folder (the worker copies the result into `s2/`), and/or drop web search?
 9. A case of the same plate in **another firm** that stays open holds this firm's case with no end, and this user cannot act.
    Add a time limit after which an operator is alerted, or let the second case go after N hours?
-10. **Decided (owner 2026-12-15): stop case creation when the account's worklist has an open case of the plate, whoever made it (project plan N1.2).** phase_a.py's guard already stops on the worker's own cases; the new part is the wider check. Still open: case (a) below, when the first Merimen case has already left the worklist (the "worker folder in the last N days" check), and who changes phase_a.py (the owner's script). A second Merimen case for the same claim: (a) after a long same-plate wait (the duplicate guard only sees worker cases still
+10. **Decided (owner 2026-12-15): stop case creation when the account's worklist has an open case of the plate, whoever made it (project plan `plan.md` §A4 N1.2).** phase_a.py's guard already stops on the worker's own cases; the new part is the wider check. Still open: case (a) below, when the first Merimen case has already left the worklist (the "worker folder in the last N days" check), and who changes phase_a.py (the owner's script). A second Merimen case for the same claim: (a) after a long same-plate wait (the duplicate guard only sees worker cases still
    in the worklist), and (b) when one claim goes both through the owner's own Mac run and through the website on the same account
    (the guard only looks at the worker's own batch folders; on the worker path phase_a.py creates the case and confirms Merimen's
    "already an active claim"). Stop whenever the account's worklist (or a worker folder in the last N days) already has an open
    case of the plate, whoever made it? (A change to phase_a.py's guard, the owner's script.)
-11. **Decided (owner 2026-12-15): pinned tag + CI on rules commits (project plan N1.3).** Needs `rules.py`'s "must be on main" guard changed. To settle when it is built: who moves the tag (suggested: the thread that merges a rules change, after CI is green) and whether the same check refuses planner allow rules (suggested: yes). Rules safety: pull a pinned tag instead of `main`, and/or run the worker's output-line tests (`worker/tests/test_mac_*.py`)
+11. **Decided (owner 2026-12-15): pinned tag + CI on rules commits (project plan `plan.md` §A4 N1.3).** Needs `rules.py`'s "must be on main" guard changed. To settle when it is built: who moves the tag (suggested: the thread that merges a rules change, after CI is green) and whether the same check refuses planner allow rules (suggested: yes). Rules safety: pull a pinned tag instead of `main`, and/or run the worker's output-line tests (`worker/tests/test_mac_*.py`)
    in CI on every rules commit before it reaches `main`? The same check could refuse a commit that adds planner allow rules in
    the rules checkout's `.claude/settings.json` (the planner loads them) or changes its `CLAUDE.md` reply language.
 12. **Waiting for the owner (Claude's recommendation 2026-12-15: one mail per case).** A stop only we can fix (no Chrome account mapping, rules checkout, planner missing, duplicate case, no model option in the

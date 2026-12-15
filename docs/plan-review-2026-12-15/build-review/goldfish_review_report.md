@@ -61,3 +61,13 @@ Reviewers: egm-codebase-details (completed), egm-comprehension (completed). Roun
 | comprehension-4-5..10 | Nit | Q10 partly, hold triggers in header, relogin.py "holds", 6-24 h, PR number, line 55 | PROPOSE FIX | Reworded |
 | codebase-4-1 | Major | Own mrm-bot attributed to setup.sh's HOME; it is the worker's launch HOME | PROPOSE FIX | Q5, pull bullet and plan N1.1 name the launch HOME (host setting) |
 | codebase-4-2..4 | Nit | header hold triggers, beside-plan discard reason, R2 rewrite timing | PROPOSE FIX | Reworded |
+
+# Round 5: not clean
+| Id | Severity | Finding | Decision | Fix |
+|---|---|---|---|---|
+| comprehension-5-1 | Major | "logouts do not stop a case" drops the re-login-hold exception | PROPOSE FIX | Qualified; says which part of the old 2-tries rule still holds |
+| comprehension-5-2 | Major | N1.1 promised no case files can mix, but plate-keyed files stay shared | PROPOSE FIX | N1.1 scoped to planner runs; plate files wait instead |
+| comprehension-5-3 | Major | Header lists only some hold triggers | PROPOSE FIX | Header points to Stops for the list |
+| codebase-5-1 | Major | Logout stop shows Retry ("Stopped after N tries" → kind ours), not Try again | PROPOSE FIX | Moved to the Retry list |
+| comprehension-5-4..12 | Nit | stop list, garbled sentence, web search hedge, Q10 refs, plan path, ~ path, R2 idle, Q5 decision text | PROPOSE FIX (all but 8 merged into 5-1) | |
+Project rule (owner 2026-11-28): no round cap; loop continues.
