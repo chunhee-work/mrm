@@ -9,6 +9,7 @@ import { cleanPassword, masterKey, seal } from "@/lib/crypto/merimen-cred";
 import { cleanProfile } from "@/lib/ext/profile";
 import { retryAfterDetails } from "@/lib/case-stop-server";
 import { grantWorkerConsent, revokeWorkerConsent } from "@/lib/ext/consent-grant";
+import { loginSaveAllowed } from "@/lib/authorisation/gate";
 import { activeAuthorisation, revokeAuthorisation } from "@/lib/authorisation/store";
 
 export const maxDuration = 60; // a save also puts the cases stopped on a name back in the queue
@@ -36,7 +37,7 @@ export async function POST(req: Request) {
   const password = wantsLogin ? cleanPassword(body?.password, 200) : null;
   if (wantsLogin && (!username || !password)) return NextResponse.json({ error: "invalid" }, { status: 400 });
   // plan #330: saving a login needs the firm's signed authorisation (the form replaces the old tick box). Names-only saves do not.
-  if (wantsLogin && !(await activeAuthorisation(me.orgId).catch(() => null))) return NextResponse.json({ error: "authorisation_required" }, { status: 403 });
+  if (wantsLogin && !loginSaveAllowed(wantsLogin, !!(await activeAuthorisation(me.orgId).catch(() => null)))) return NextResponse.json({ error: "authorisation_required" }, { status: 403 });
   // each new login re-queues one check by the worker, so a loop of saves must not become a loop of Merimen log-ins:
   // at most 3 login saves (a wrong password retried must not lock the Merimen account) per organisation in 10 minutes. The audit row is written FIRST and then counted, so parallel
   // requests cannot all pass the count; refused attempts count too (a sliding limit). An error here is not allowed to pass.

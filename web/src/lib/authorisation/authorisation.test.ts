@@ -7,6 +7,7 @@ import { db, schema } from "@/db";
 import { activeAuthorisation, authorisationRow, orgAuthorisations, revokeAuthorisation, signAuthorisation } from "./store";
 import { authorisationList } from "./admin";
 import { authorisationPdf } from "./pdf";
+import { loginSaveAllowed, loginSaveNeedsAuthorisation } from "./gate";
 import { cleanSigning, snapshotText, wordingBlocks, WORDING_VERSION } from "./wording";
 
 const made: string[] = [];
@@ -78,4 +79,20 @@ test("admin list: search and status filter together; the PDF is a real PDF with 
   assert.equal((await authorisationList("zebra workshop", "revoked", 0)).rows.length, 0);
   const pdf = await authorisationPdf((await authorisationRow(a.id))!.wordingText);
   assert.equal(Buffer.from(pdf.slice(0, 4)).toString(), "%PDF");
+});
+
+test("the PDF copes with a very long unbroken name, a Chinese name and a long text", async () => {
+  const pdf = await authorisationPdf(["Title", "Agreed by: " + "A".repeat(400) + " 陈大文", ...Array.from({ length: 120 }, (_, i) => `line ${i} ` + "word ".repeat(30))].join("\n"));
+  assert.equal(Buffer.from(pdf.slice(0, 4)).toString(), "%PDF");
+  assert.ok(pdf.length > 3000);
+});
+
+test("gate: only a save that carries a login needs the signature", () => {
+  assert.equal(loginSaveNeedsAuthorisation({ username: "u", password: "p" }), true);
+  assert.equal(loginSaveNeedsAuthorisation({ username: "", password: "" }), false); // empty strings are not a login
+  assert.equal(loginSaveNeedsAuthorisation({}), false); // names only, unchanged login
+  assert.equal(loginSaveNeedsAuthorisation(null), false);
+  assert.equal(loginSaveAllowed(true, false), false); // new / replaced / retyped login, nothing signed
+  assert.equal(loginSaveAllowed(true, true), true);
+  assert.equal(loginSaveAllowed(false, false), true); // names-only save with no signature still works
 });

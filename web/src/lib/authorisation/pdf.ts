@@ -12,7 +12,14 @@ export async function authorisationPdf(text: string): Promise<Uint8Array> {
   const W = 595.28, H = 841.89, M = 56, size = 11, lead = 16;
   const wrap = (line: string, f: PDFFont, sz: number): string[] => {
     const out: string[] = []; let cur = "";
-    for (const word of line.split(" ")) {
+    // a word wider than the page (a long name typed without spaces) is cut into pieces that fit
+    const words = line.split(" ").flatMap((w) => {
+      if (f.widthOfTextAtSize(w, sz) <= W - 2 * M) return [w];
+      const parts: string[] = []; let cut = "";
+      for (const c of Array.from(w)) { if (f.widthOfTextAtSize(cut + c, sz) > W - 2 * M) { parts.push(cut); cut = ""; } cut += c; }
+      return [...parts, cut];
+    });
+    for (const word of words) {
       const t = cur ? `${cur} ${word}` : word;
       if (f.widthOfTextAtSize(t, sz) > W - 2 * M && cur) { out.push(cur); cur = word; } else cur = t;
     }
