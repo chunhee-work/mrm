@@ -397,6 +397,8 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
         if decision.get("verify_state") == "ok" and not decision.get("session_live"):
             # egm r6: a check that logged in is a worker login too, so a logout soon after it is a push-out (rule c), as after a re-login
             RELOGIN_OK[org] = t
+            with SESSION_LOCK:
+                FORCE_RELOGIN.pop(org, None)  # a login the user saved again worked: the logout mark is over
     email = repo.owner_email(org) if decision.get("email") else None
     repo.finish_verify(org, decision, email_to=email, poster=cfg.mailer)
 
@@ -823,6 +825,9 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
                     note(org, "relogin_waits_for_script", now)
                     continue
             got = relogin(org, ports[org])  # no wait after a try that did not log in: the next tick tries again (owner 2026-12-15)
+            if got == "cred":
+                with SESSION_LOCK:
+                    FORCE_RELOGIN.pop(org, None)  # the saved login cannot be used (rejected, deleted): nothing acts on the mark until the user saves it again
             if got in ("ok", "session_live"):
                 _busy_since.pop(org, None)
                 with SESSION_LOCK:

@@ -944,15 +944,16 @@ def test_the_one_slot_loop_prints_slow_claim_too(tmp_path, monkeypatch, capsys):
 
 def test_the_booking_has_no_cooldown_cap_streak_unclear_or_orphan_block():
     sql = " ".join(s for s, _ in relogin.booking_statements("o1"))
-    for word in ("interval", "relogin_unclear", "relogin_capped", "relogin_put_back", "relogin_typed"):
+    for word in ("10 minutes", "1 minute", "24 hours", "6 hours", "relogin_unclear", "relogin_capped"):
         assert word not in sql, word
     assert not hasattr(relogin, "CAP") and not hasattr(relogin, "TOTAL_CAP") and not hasattr(relogin, "COOLDOWN")
 
 
 def test_read_refusal_knows_only_the_saved_login():
     assert relogin.read_refusal([[], [(7,)], []])["booked"] is True
-    assert relogin.read_refusal([[], [], [(True,)]])["reason"] == "cred"
-    assert relogin.read_refusal([[], [], [(False,)]])["reason"] == "db_error"
+    assert relogin.read_refusal([[], [], [(True, False)]])["reason"] == "cred"
+    assert relogin.read_refusal([[], [], [(False, True)]])["reason"] == "unresolved"
+    assert relogin.read_refusal([[], [], [(False, False)]])["reason"] == "db_error"
 
 
 def test_an_unclear_answer_is_written_and_tried_again_never_stopped_or_mailed(tmp_path):
@@ -970,3 +971,26 @@ def test_a_rejected_password_is_still_the_one_stop(tmp_path):
     repo = TryRepo()
     out, fetched, sent = go(tmp_path, repo, BAD_PAGE)
     assert out == "bad_credentials" and any(isinstance(a, tuple) and a[0] == "block" for a in actions(repo))
+
+
+def test_the_only_wait_in_the_booking_is_a_try_with_no_outcome_row_yet():
+    """A crash right after a rejected password must not retype it at once: a try under 3 minutes old with no outcome blocks one booking."""
+    sql = " ".join(s for s, _ in relogin.booking_statements("o1"))
+    assert sql.count("interval '3 minutes'") == 2 and "NOT EXISTS (SELECT 1 FROM merimen_cred_audit o" in sql
+
+
+def test_a_try_that_typed_nothing_for_a_bad_key_is_not_asked_every_five_seconds(tmp_path):
+    relogin.reset()
+    repo = TryRepo()
+    repo.relogin_cred = lambda org: {"org_id": org, "password_nonce": "N0", "bad": True}
+    import autopilot_worker.crypto as crypto
+    orig = crypto.open_secret
+    crypto.open_secret = lambda *a: (_ for _ in ()).throw(ValueError("wrong key"))
+    try:
+        c = cfg(tmp_path)
+        out = relogin.try_once(c, repo, "o1", 9222, fetch_page=lambda *a: OK_PAGE, master=b"k", now=lambda: 0.0)
+        again = relogin.try_once(c, repo, "o1", 9222, fetch_page=lambda *a: OK_PAGE, master=b"k", now=lambda: 30.0)
+        later = relogin.try_once(c, repo, "o1", 9222, fetch_page=lambda *a: OK_PAGE, master=b"k", now=lambda: 61.0)
+    finally:
+        crypto.open_secret = orig
+    assert (out, again, later) == ("key_mismatch", None, "key_mismatch")

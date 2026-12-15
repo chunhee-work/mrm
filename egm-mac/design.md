@@ -8,11 +8,10 @@ Rev 24 (2026-12-15, owner: "when the worker gets kicked out, log in again at onc
 re-login has **no waits, caps or holds any more**. Gone: the 25 min pause limit (`FORCE_TTL`) and the 6 h re-login hold (`RELOGIN_HELD`,
 `_hold`, `held_*`), the 30 min..8 h push-out hold (`WORKER_KICK_HOLD`, its mail), the 10 min cool-down, the 1 min cool-down after a good
 try, the 12-failed / 150-typed daily caps, the 24 h block after an unclear answer, the stop after two unclear answers, the orphan block
-and the put-back streak (with their mails). What is left: a logout puts the case back and marks the org (`loop.FORCE_RELOGIN`); the mark
-ends **only** when a re-login works; every tick books and types a try (5 s apart, only to keep the loop from spinning); the org's jobs
-wait while the mark stands. The one stop kept (owner chose it 2026-12-15): a password Merimen rejected (or an account it locked, or a
-code prompt) is not typed again until the user saves the login again, so the firm's account is not locked by us; an unreadable saved
-login (`cred`) waits the same way. Where text below still describes a removed limit, this paragraph wins.
+and the put-back streak (with their mails). One new guard: a try typed under 3 minutes ago with no outcome row yet (a crash after typing) holds one booking back, so a rejected password is retyped at most once after a crash. What is left: a logout puts the case back and marks the org (`loop.FORCE_RELOGIN`); the mark
+ends **only** when a re-login works; every tick books and types a try for an org with a Merimen job waiting (5 s apart, only to keep the loop from spinning; one real try per tick); the org's jobs
+wait while the mark stands. The mark also goes when the saved login cannot be used (`cred`: nothing acts on it) or a login the user saved again works. The one stop kept (owner chose it 2026-12-15): a password Merimen rejected (or an account it locked, or a
+code prompt) is not typed again until the user saves the login again, so the firm's account is not locked by us; a saved login that is not ok or is blocked (`cred`) waits the same way; a wrong worker key (`key_mismatch`) and a DB read error are asked again after 60 s (nothing typed). Where text below still describes a removed limit, this paragraph wins.
 What changed since rev 22:
 - A logout no longer stops a case (PR #301, owner 2026-12-11). Each logout books a re-login that stays booked until one works (no
   time limit since rev 24); with more than one slot the worker takes none of that org's Merimen jobs meanwhile.
@@ -187,7 +186,7 @@ limit at least as high as the slots in use (it went from 2 to 6, still below 20 
 5. **Same estimate on a re-run** (plan #246): plans are reused by a hash of the names (`plan_made_` / `plan_applied_` /
    `plan_done_` marks); manual prices and door hinge comments are set by code (`manual_prices.py`, `hinge_cmt.py`).
 6. **Finished case** (owner 2026-12-05): on this path the `checks` job only purges and marks the case done, right after "Ready to
-   submit in Merimen by hand" (before the person submits; "done" here means the worker's part is finished, not that the claim was submitted. The `checks` job needs no Merimen login and no open org gate on this path: the claim takes it while the gate is closed, while the org is held (a re-login hold), whatever org owns the shared Chrome and past the org's running cap, but only for a case at `checking`; a blocked login does not pause it (neither `pause_statements`, a job's own `invalidate` nor `handle_job`'s blocked-login / OTP branch parks it).
+   submit in Merimen by hand" (before the person submits; "done" here means the worker's part is finished, not that the claim was submitted. The `checks` job needs no Merimen login and no open org gate on this path: the claim takes it while the gate is closed, while the org is paused for a re-login or its login is blocked, whatever org owns the shared Chrome and past the org's running cap, but only for a case at `checking`; a blocked login does not pause it (neither `pause_statements`, a job's own `invalidate` nor `handle_job`'s blocked-login / OTP branch parks it).
    **Roll-out check:** before round 20 a blocked login on this path moved `checking` cases to `waiting_user` with their `checks`
    job paused; such a case is never claimed now. Before switching on, list cases at `waiting_user` with a queued or paused
    `checks` job and set them back to `checking` (not yet run: the production query needs the owner's OK); a done case gets no further worker job, and once purged the price record and logs are gone (a small per-case record without IC numbers or addresses is planned, `plan.md` §A4 N1.4), so
@@ -250,7 +249,7 @@ the reason and the fix (stopped-case popup).
   (`store.lost_wait_seconds`: 30 s, doubling, at most 15 min), not a case stop, and no org hold for the number of logouts. Each logout also books a forced re-login (`loop.FORCE_RELOGIN`); with
   `WORKER_SLOTS > 1` the worker takes none of that org's Merimen jobs until a re-login works (`paused_orgs`; no time limit since rev 24; with one slot there is no other job to hold back). There is no re-login hold any more. Logouts are
   still counted for the log (with `WORKER_SLOTS > 1`, logouts within 12 min with no good re-login between count once).
-  **Re-login stops** (rev 24: there are no blocks, caps, cool-downs or holds any more): relogin.py refuses to type in only these cases, and each one waits for the user to save the login again: a password Merimen rejected, an account it locked, a code prompt (mailed once), an unreadable saved login (`cred`) or a missing key. An unclear answer, a put-back (no login page, Chrome not answering) and a try that did not log in are simply tried again on the next tick (at least 5 s apart). Open question 7 is closed by this. With re-login
+  **Re-login stops** (rev 24: there are no blocks, caps, cool-downs or holds any more): relogin.py refuses to type in only these cases. These wait for the user to save the login again: a password Merimen rejected, an account it locked, a code prompt (mailed once), a saved login that is not ok or is blocked (`cred`). These are asked again after 60 s with nothing typed (detail `relogin_stopped`): a wrong worker key (`key_mismatch`), an unreadable saved login. A try typed under 3 minutes ago with no outcome row yet holds one booking back (crash safety). An unclear answer, a put-back (no login page, Chrome not answering) and a try that did not log in are simply tried again on the next tick (at least 5 s apart). Open question 7 is closed by this. With re-login
   off a logout is an ordinary try: the 4th gives up (error "session: gave up after 4 tries", event "Stopped after 4 tries", shown with Retry). Also put back: a killed or
   crashed script (up to 3 tries), an unreadable stored file (after 4 tries "Stopped after 4 tries", shown with Retry), and the same-plate wait (not a try). A
   `.mjs` over its own limit raises in mrm.py: a crash, put back up to 2 times (3 tries) (a person stop in Phase B's photo stage); only the
@@ -262,13 +261,13 @@ the reason and the fix (stopped-case popup).
   `rules_missing`, Phase B with no Merimen case, script timeout, a crash after 3 tries, Step 2 plan not
   written (planner failed, timed out, not installed, out of credit), `apply_plan.py` non-zero,
   `FINISH=0`, an old `reportpar.mjs`, the pink-box check did not run, phase_b.py wrote no final names, 4 logouts with
-  re-login off or while a re-login hold is on. (`case_mismatch` / `home_tab_write` belong to the worker's own Playwright steps, not this path.)
+  re-login off. (`case_mismatch` / `home_tab_write` belong to the worker's own Playwright steps, not this path.)
   How the popup shows them (`web/src/lib/case-stop.ts`, pinned in its test): a field the user can fix (Manager / Adjuster /
   workshop) opens Details; a stop only we can fix (`no_account`, every `rules_missing` including a
   failed `~/mrm-bot` sync, the planner not installed or out of credit, duplicate case or an unclear create ("a case may exist",
   "not created again"), no Merimen model option in the family, the create-data codes `insurer_lonpac` and the rare
   `insurer_unknown` / `liberty_branch` / `client_insurance` / `missing_data` for which no document can be named (when one can,
-  `mac_phase._spec_stop` waits for that document, plan #178 §3), an old script copy, Phase B with no Merimen case, Phase B's "NO head-start catalogue") shows the reason with no button; our own failure (a crash, a logout stop after 4 counted tries ("Stopped after 4 tries", only with re-login off or while a re-login hold is on), phase_a.py / phase_b.py over 7200 s, also mid photo write, a plain Retry on purpose since phase_b.py resumes from its own marks (an apply_plan.py time-out shows its "check the estimate" sentence), a planner time-out or
+  `mac_phase._spec_stop` waits for that document, plan #178 §3), an old script copy, Phase B with no Merimen case, Phase B's "NO head-start catalogue") shows the reason with no button; our own failure (a crash, a logout stop after 4 counted tries ("Stopped after 4 tries", only with re-login off), phase_a.py / phase_b.py over 7200 s, also mid photo write, a plain Retry on purpose since phase_b.py resumes from its own marks (an apply_plan.py time-out shows its "check the estimate" sentence), a planner time-out or
   no plan written, phase_b.py wrote no final names, Phase A's "Step 2 catalogue not written") shows Retry; something to mend in Merimen by hand, and every stop whose
   sentence says what to press (photos out of order: 完成 twice; apply_plan.py failed: check
   the estimate; PRICE / HINGE STOP: fix that row or comment in Merimen, then 完成 again) shows the worker's sentence and Try again; anything else shows Try again.

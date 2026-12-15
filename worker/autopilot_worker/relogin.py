@@ -28,7 +28,7 @@ from .login_page import (
 )
 
 SUCCESS_ACTIONS = ("relogin_ok", "login_session_live", "login_ok", "session_seen_connected")
-EPISODE_ACTIONS = ("relogin_put_back", "relogin_unclear", "relogin_capped")
+EPISODE_ACTIONS = ("relogin_put_back", "relogin_unclear")
 MAIL_KINDS = ("otp",)
 PROVEN_ACTIONS = ("relogin_ok", "login_ok")
 
@@ -48,29 +48,43 @@ _LAST_PROVEN = (
     "coalesce((SELECT max(at) FROM merimen_cred_audit WHERE org_id = %(org)s AND action IN "
     f"{_sql_list(PROVEN_ACTIONS)}), '-infinity'::timestamp)"
 )
-# the actions that close a try (so outcome_written / the orphan mail episode can tell a try whose outcome write was lost)
+# a try typed in the last 3 minutes whose outcome row is not written yet (a crash or a lost write right after a rejected password):
+# one more try waits until that window has passed, so a rejected password is retyped at most once after a crash (owner 2026-12-15:
+# the one stop kept is a rejected password). Not a cool-down: a try that wrote its outcome never waits.
+_UNRESOLVED = (
+    "EXISTS (SELECT 1 FROM merimen_cred_audit t WHERE t.org_id = %(org)s AND t.action = 'relogin_try' "
+    "AND t.at > now() - interval '3 minutes' "
+    "AND NOT EXISTS (SELECT 1 FROM merimen_cred_audit o WHERE o.org_id = t.org_id "
+    "AND o.action IN ('relogin_put_back','relogin_typed','login_session_live','relogin_key_mismatch','relogin_cred_gone','relogin_cred_unread') AND o.id > t.id))"
+)
+# the actions that close a try (so outcome_written can tell a try whose outcome write was lost)
 OUTCOME_ACTIONS = ("relogin_put_back", "relogin_typed", "login_session_live", "relogin_key_mismatch", "relogin_cred_gone", "relogin_cred_unread")
 _CRED_OK = "EXISTS (SELECT 1 FROM merimen_credentials WHERE org_id = %(org)s AND verify_state = 'ok' AND NOT blocked)"
 
 
 def booking_statements(org_id: str) -> list[tuple[str, object]]:
-    """Lock, book, and (read only) the one reason a booking can be refused: the saved login is not ok or is blocked (a rejected
-    password waits for the user to save it again). Nothing else holds a try back (owner 2026-12-15)."""
+    """Lock, book, and (read only) the two reasons a booking can be refused: the saved login is not ok or is blocked (a rejected
+    password waits for the user to save it again), or a try typed under 3 minutes ago has no outcome row yet. Nothing else holds a
+    try back (owner 2026-12-15)."""
     p = {"org": org_id, "key": "relogin:" + org_id}
     return [
         ("SELECT pg_advisory_xact_lock(hashtext(%(key)s))", p),
-        (f"INSERT INTO merimen_cred_audit (org_id, action) SELECT %(org)s, 'relogin_try' WHERE {_CRED_OK} RETURNING id", p),
-        (f"SELECT NOT {_CRED_OK}", p),
+        (f"INSERT INTO merimen_cred_audit (org_id, action) SELECT %(org)s, 'relogin_try' WHERE {_CRED_OK} AND NOT {_UNRESOLVED} RETURNING id", p),
+        (f"SELECT NOT {_CRED_OK}, {_UNRESOLVED}", p),
     ]
 
 
 def read_refusal(res: list) -> dict:
-    """What the booking batch answered. A booked row wins (with its id); otherwise `cred` when the saved login is not usable."""
+    """What the booking batch answered. A booked row wins (with its id); otherwise `cred` (the saved login is not usable) or
+    `unresolved` (a try from the last 3 minutes has no outcome yet)."""
     booked = bool(res and len(res) > 1 and res[1])
     if booked:
         return {"booked": True, "reason": None, "streak_first": False, "try_id": res[1][0][0]}
-    if res and len(res) > 2 and res[2] and res[2][0] and res[2][0][0]:
+    flags = list(res[2][0]) if res and len(res) > 2 and res[2] and res[2][0] else []
+    if flags and flags[0]:
         return {"booked": False, "reason": "cred", "streak_first": False}
+    if len(flags) > 1 and flags[1]:
+        return {"booked": False, "reason": "unresolved", "streak_first": False}
     return {"booked": False, "reason": "db_error", "streak_first": False}
 
 
@@ -99,10 +113,9 @@ def mail_booking_statement(org_id: str, kind: str) -> tuple[str, object]:
         raise ValueError("mail kind")
     p = {"org": org_id, "mailed": "relogin_mailed_" + kind}
     since = _LAST_OK
-    after_outcome = ""
     return (
         "INSERT INTO merimen_cred_audit (org_id, action) SELECT %(org)s, %(mailed)s "
-        f"WHERE NOT EXISTS (SELECT 1 FROM merimen_cred_audit WHERE org_id = %(org)s AND action = %(mailed)s AND at > {since}{after_outcome}) RETURNING 1",
+        f"WHERE NOT EXISTS (SELECT 1 FROM merimen_cred_audit WHERE org_id = %(org)s AND action = %(mailed)s AND at > {since}) RETURNING 1",
         p,
     )
 
@@ -223,6 +236,7 @@ def _changed(res, i: int) -> bool:
 # ---- the loop side: who may try now, and the fixed log lines ----
 ATTEMPT_EVERY = 5.0  # seconds between booking asks for one org: only keeps the loop from spinning, it is not a wait (a typed try itself takes seconds)
 LOG_EVERY = 3600.0
+NOTHING_TYPED_WAIT = 60.0  # after a try that typed nothing because the saved login or key cannot be used: asked again after this (no audit row per 5 s)
 
 _asked: dict[str, float] = {}
 _logged: dict[tuple[str, str], float] = {}
@@ -250,7 +264,7 @@ def log_line(org_id: str, reason: str, *, now=time.monotonic) -> None:
 
 
 # A stop (SIGTERM) that lands between a re-login's booking and its outcome write would leave a relogin_try with no outcome, which
-# is simply retried by the next tick (no orphan block any more); one inside a save-time check would leave it 'checking'. So while
+# is simply retried by the next tick (only the 3 minute unresolved-try wait above); one inside a save-time check would leave it 'checking'. So while
 # either is in flight the stop waits for it: the handler leaves its own call in STOP_PENDING, and the step runs it once its
 # outcome is written (egm r14). Worst case: the 90 s login script, 15 s to read its output after a kill, a 5 s tab close and the
 # database writes, so the unit's TimeoutStopSec is 130 s (egm r15, test_worker_env.py).
@@ -310,6 +324,7 @@ def _try_once(cfg, repo, org_id: str, port: int, *, fetch_page, master: bytes, n
     if not row:  # the login stopped being ok since the booking (or could not be read): nothing typed, not a put-back
         _write_or_keep(repo, org_id, "relogin_cred_unread" if unread else "relogin_cred_gone", try_id)
         log_line(org_id, "cred_unread" if unread else "cred_gone", now=now)
+        _asked[org_id] = t + NOTHING_TYPED_WAIT - ATTEMPT_EVERY  # nothing was typed and it cannot fix itself in seconds: not an audit row every 5 s
         return "cred"
     nonce = row.get("password_nonce")
     try:
@@ -321,6 +336,7 @@ def _try_once(cfg, repo, org_id: str, port: int, *, fetch_page, master: bytes, n
         _write_or_keep(repo, org_id, "relogin_key_mismatch", try_id)
         _detail[org_id] = "relogin_stopped"
         log_line(org_id, "key_mismatch", now=now)
+        _asked[org_id] = t + NOTHING_TYPED_WAIT - ATTEMPT_EVERY
         return "key_mismatch"
     old_tab = _own_tab.pop(org_id, None)
     if old_tab:  # the tab a past success kept: the session there has ended (0 logged-in tabs), so it is closed, not left to pile up
@@ -405,15 +421,8 @@ def load_own_tabs(state_dir) -> None:
         pass
 
 
-def _book_mail(repo, org_id: str, kind: str) -> bool:
-    try:
-        return bool(repo.book_mail(org_id, kind))
-    except Exception:  # noqa: BLE001  (nothing booked: the next refusal asks again)
-        return False
-
-
 def _write_or_keep(repo, org_id: str, action: str, try_id) -> None:
-    """The outcome row of a try that typed nothing. If the write fails it is kept and written before any new try (no false orphan)."""
+    """The outcome row of a try that typed nothing. If the write fails it is kept and written before any new try (no false unresolved try)."""
     try:
         repo.finish_relogin(org_id, _audit(org_id, action))
     except Exception:  # noqa: BLE001

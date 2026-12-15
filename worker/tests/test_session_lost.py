@@ -639,10 +639,13 @@ def test_the_mark_never_runs_out_and_a_failed_try_leaves_no_hold(tmp_path):
     FORCE_RELOGIN["o1"] = time.monotonic() - 10 * 24 * 3600.0  # a mark ten days old is still a logout to fix
     assert loop.paused_orgs() == ["o1"]
     asked = []
-    for got in ("unclear", "bad_credentials", "cred", "put_back", "cooldown"):
+    for got in ("unclear", "bad_credentials", "put_back", "cooldown"):
         sync_sessions(cfg(tmp_path), SessRepo([row()]), launch=lambda a: None, inspect=lambda p: LOGGED_IN,
                       relogin=lambda o, p, g=got: asked.append(g) or g)
-    assert asked == ["unclear", "bad_credentials", "cred", "put_back", "cooldown"]  # every tick asks again
+    assert asked == ["unclear", "bad_credentials", "put_back", "cooldown"]  # every tick asks again
     assert "o1" in FORCE_RELOGIN
+    sync_sessions(cfg(tmp_path), SessRepo([row()]), launch=lambda a: None, inspect=lambda p: LOGGED_IN, relogin=lambda o, p: "cred")
+    assert "o1" not in FORCE_RELOGIN  # the saved login cannot be used: the mark does not pause the org until a person saves it again
+    FORCE_RELOGIN["o1"] = time.monotonic()
     sync_sessions(cfg(tmp_path), SessRepo([row()]), launch=lambda a: None, inspect=lambda p: LOGGED_IN, relogin=lambda o, p: "ok")
     assert "o1" not in FORCE_RELOGIN and loop.paused_orgs() == []

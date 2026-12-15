@@ -7,17 +7,9 @@ import pytest
 from autopilot_worker import loop
 
 
-@pytest.fixture(autouse=True)
-def _kick_hold_on(monkeypatch, request):
-    """The push-out hold is off since owner 2026-12-01; the tests below pin how it works when WORKER_KICK_HOLD=on brings it back."""
-    if not request.node.name.startswith("test_no_hold"):
-        monkeypatch.setenv("WORKER_KICK_HOLD", "on")
-
-
 def test_login_only_tries_login_even_with_no_job_waiting(monkeypatch):
     """WORKER_LOGIN_ONLY=on (2026-12-02, Mac migration login test): a worker with no real case to run must still be able to try
     logging in — the "no job" gate (note "relogin_no_job") would otherwise hold every login forever on a freshly started host."""
-    monkeypatch.delenv("WORKER_KICK_HOLD", raising=False)
     t = [10_000.0]
     cfg = SimpleNamespace(mailer=None, login_only=True)
     assert loop._relogin_wanted(cfg, _Repo(set()), [("o1", 9222)], lambda: t[0]) == [("o1", 9222)]
