@@ -1,7 +1,7 @@
 // Plan #330. Needs the local test database (DATABASE_URL, migrations applied), like tests/payments.test.ts.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { activeAuthorisation, authorisationRow, orgAuthorisations, revokeAuthorisation, signAuthorisation } from "./store";
@@ -95,4 +95,11 @@ test("gate: only a save that carries a login needs the signature", () => {
   assert.equal(loginSaveAllowed(true, false), false); // new / replaced / retyped login, nothing signed
   assert.equal(loginSaveAllowed(true, true), true);
   assert.equal(loginSaveAllowed(false, false), true); // names-only save with no signature still works
+});
+
+test("wording and version change together: the English text has a fixed fingerprint tied to the version", () => {
+  const b = wordingBlocks("en", "X");
+  const fp = createHash("sha256").update(JSON.stringify([b.title, b.lead, b.items, b.paras])).digest("hex").slice(0, 12);
+  // Changing a sentence changes this fingerprint: bump WORDING_VERSION (auth-<n+1>) and put the new fingerprint here in the same commit.
+  assert.deepEqual([WORDING_VERSION, fp], ["auth-1", "6bfb129027da"]);
 });
