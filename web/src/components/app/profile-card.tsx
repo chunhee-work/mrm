@@ -93,9 +93,6 @@ const focused = useRef(false);
   const person = (v: string, set: (s: string) => void) => { const clean = personName(v); setBadChar(clean !== v); set(clean); };
   const [user, setUser] = useState("");
   const [pass, setPass] = useState("");
-  const [signing, setSigning] = useState(false); // look C: the sign-up window is open
-  const [look3, setLook3] = useState<"a" | "b" | "c">("b"); // prototype switch (?auth=a|b|c) for the owner's comparison; only the chosen look stays
-  useEffect(() => { const m = /[?&]auth=([abc])/.exec(window.location.search); if (m) setLook3(m[1] as "a" | "b" | "c"); }, []);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -176,8 +173,7 @@ const focused = useRef(false);
     } catch { setErr(t("w.err")); } finally { setBusy(false); setSure(false); setDelAsk(false); }
   }
 
-  const signedNow = (a: NonNullable<Cred["auth"]>) => { setCred({ ...cred, auth: a }); setSigning(false); onSaved?.(); };
-  const lock = <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>;
+  const signedNow = (a: NonNullable<Cred["auth"]>) => { setCred({ ...cred, auth: a }); onSaved?.(); };
   const AuthBlock = cred.auth ? (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[16px] bg-gotint px-4 py-3 text-[14px] leading-snug text-go" data-testid="auth-signed">
       <span className="font-semibold">✓ {t("auth.signed", { name: cred.auth.signerName, pos: cred.auth.signerPosition, when: whenOf(cred.auth.agreedAt, lang) })}</span>
@@ -186,25 +182,14 @@ const focused = useRef(false);
   ) : (
     <div className="grid gap-3" data-testid="auth-block">
       {cred.saved && <p role="status" className="rounded-[16px] bg-[#fef9c3] px-4 py-3 text-[14px] leading-snug text-fg" data-testid="auth-renew">{t("auth.renew")}</p>}
-      {look3 === "b" && (
-        <>
-          <div><h3 className="font-display text-[17px] font-semibold tracking-tight text-fg">{t("auth.step1")}</h3><p className="mt-0.5 text-[14px] text-mute">{t("auth.lead")}</p></div>
-          <AuthorisationForm onSigned={signedNow} flat />
-        </>
-      )}
-      {look3 !== "b" && (
-        <div className="flex flex-wrap items-center gap-3 rounded-[16px] border border-hair2 bg-panel2 px-4 py-3" data-testid="auth-locked">
-          <span className="flex items-center gap-2 text-[14.5px] text-fg">{lock}{t("auth.locked")}</span>
-          {look3 === "a" ? <a href="/authorisation" className="btn-primary !h-10 !px-5" data-testid="auth-open">{t("auth.open")}</a>
-            : <button type="button" onClick={() => setSigning(true)} className="btn-primary !h-10 !px-5" data-testid="auth-open">{t("auth.open")}</button>}
-        </div>
-      )}
+      <div><h3 className="font-display text-[17px] font-semibold tracking-tight text-fg">{t("auth.step1")}</h3><p className="mt-0.5 text-[14px] text-mute">{t("auth.lead")}</p></div>
+      <AuthorisationForm onSigned={signedNow} flat />
     </div>
   );
 
   const Fields = (editMode: boolean) => (
     <div className="grid gap-4" data-testid="pf-fields">
-      {look3 === "b" && AuthBlock}
+      {AuthBlock}
       <div className="grid gap-3" data-testid="pf-workshops">
         <span className="label">{t("pf.workshops")}</span>
         {[0, 1, 2].filter((i) => i === 0 || opened[i] || names[i]).map((i) => (
@@ -242,7 +227,6 @@ const focused = useRef(false);
         </label>
       </div>
       {(editMode || cred.saved) && <p className="-mt-2 text-[13.5px] text-mute">{t("pf.keep")}</p>}
-      {look3 !== "b" && AuthBlock}
       {err && <div role="alert" className="field-error" data-testid="pf-error">{err}</div>}
     </div>
   );
@@ -261,10 +245,6 @@ const focused = useRef(false);
             <button type="button" onClick={remove} disabled={busy} className="btn-quiet !h-11 !text-mute" data-testid="pf-delete">{sure ? t("ml.removeSure") : t("ml.remove")}</button>
           </div>
         </form>
-      </Modal>
-      <Modal open={signing} onClose={() => setSigning(false)} title={t("auth.title")}>
-        <p className="mb-3 text-[14px] text-mute">{t("auth.lead")}</p>
-        <AuthorisationForm onSigned={signedNow} flat />
       </Modal>
       <Modal open={delAsk} onClose={() => { if (!busy) { setDelAsk(false); setSure(false); } }} title={t("ml.delTitle")}>
         <p className="mb-5 text-[15px] leading-snug text-fg [text-wrap:pretty]" data-testid="pf-del-text">{t("ml.delBody")}</p>
