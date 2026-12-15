@@ -10,9 +10,9 @@ disagree with §A, §A wins.
 | Part | Today | Was in the 2026-11-14 plan |
 |---|---|---|
 | Website | Next.js on Vercel (`autoclaim-web`, team chunhee-work), Neon Postgres, Better Auth + Resend, Turnstile; brand Autopilotclaim, autopilotclaim.com | same stack; brand open |
-| Case files | Cloudflare R2, auto-deleted about 30 days after the last write (a daily job rewrites open cases' files unless the case was idle for 5 days); worker deletes a case's files on the Mac mini when the case is done | Vercel Blob (paused 2026-12-01, free tier full) |
+| Case files | Cloudflare R2, auto-deleted about 30 days after the last write (a daily job rewrites an open case's files after 20 days, then every 10 days, unless the case was idle for 5 days); worker deletes a case's files on the Mac mini when the case is done | Vercel Blob (paused 2026-12-01, free tier full) |
 | Merimen browser | One Mac mini (since 2026-12-02), Chrome over CDP on the worker's own port, one Chrome profile per Merimen account | Browserbase cloud browser (dropped) |
-| Merimen login | Worker logs in itself with the firm's saved, encrypted login; after a logout it always logs in again until it works (owner 2026-12-11), with pauses of up to 6-24 h after a refused or unclear login and within the daily try limits (12 failed / 150 typed per 24 h); a password Merimen rejects waits until the user saves the login again | user logs in by hand in a live view; "no passwords stored" |
+| Merimen login | Worker logs in itself with the firm's saved, encrypted login; after a logout it always logs in again until it works (owner 2026-12-11), with pauses after a refused or unclear login (6 h, or 24 h after an unclear answer) and within the daily try limits (12 failed / 150 typed per 24 h); a password Merimen rejects waits until the user saves the login again | user logs in by hand in a live view; "no passwords stored" |
 | Case work | The owner's Mac scripts (`phase_a.py` → `phase_b.py` → `apply_plan.py` → `finish.py`), see CLAUDE.md table and `egm-mac/design.md` | rewritten pipeline |
 | Several cases | `WORKER_SLOTS=20` on the Mac mini (set 2026-12-05; owner 2026-12-15: keep this number) | one case at a time |
 | Payments | Lemon Squeezy cards + toyyibPay FPX, credit packs (plan #12) built | provider open |
@@ -27,7 +27,7 @@ disagree with §A, §A wins.
 ### A3. Owner rules added since 2026-11-14 (they bind every change)
 - Never submit to the insurer; a person submits in Merimen (2026-11-28).
 - The worker stops only for a missing document and the user's 「完成」, plus the kept safety stops, each shown in the UI with reason and fix (2026-11-29, 2026-11-30, 2026-12-05).
-- Never stop at a Merimen step: try once, then pass, and put a note on "Ready to submit" (2026-12-06). Exception: the duplicate-case stop (an open Merimen case of the plate stops case creation; Merimen cases cannot be deleted). It is one of the kept safety stops; on 2026-12-15 the owner decided to widen it to cases anyone made (to build, N1.2).
+- Never stop at a Merimen step: try once, then pass, and put a note on "Ready to submit" (2026-12-06). This covers the soft steps; the kept safety stops (PRICE / HINGE STOP and the others) still stop, and the full split of stops and notes is `egm-260/design.md` §9. One of the kept stops: the duplicate-case stop (an open Merimen case of the plate stops case creation; Merimen cases cannot be deleted). On 2026-12-15 the owner decided to widen it to cases anyone made (to build, N1.2).
 - Photo naming by the on-site photo model only; the UI never mentions Claude (2026-12-01).
 - Re-login at once after a logout, until it works (2026-12-01, 2026-12-11); one Merimen account can be logged in from several places.
 - Same plate twice: the second case waits for the first (2026-12-05).
@@ -35,7 +35,7 @@ disagree with §A, §A wins.
 
 ### A4. Next milestones (owner 2026-12-15)
 **N1. Safety before a second firm**
-1. Each run gets its own folder (the worker already has its own `~/mrm-bot` copy under `~/apc-worker/home`, through a Mac mini setting, not repo code), so one case's files can never land in another case (egm-mac open questions 5 and 8).
+1. Each run gets its own folder (the worker already has its own `~/mrm-bot` copy under `~/apc-worker/home`, because the worker process is launched with that HOME on the Mac mini, a host setting, not repo code), so one case's files can never land in another case (egm-mac open questions 5 and 8).
 2. Before creating a Merimen case, stop if the account's worklist already has an open case of the plate, whoever made it (egm-mac Q10).
 3. The worker pulls a pinned rules tag, not `main` (the rules checkout guard in `rules.py` that requires `main` changes with it); CI runs `worker/tests/test_mac_*.py` on every rules commit (egm-mac Q11).
 4. Each finished case keeps a small record without IC numbers or addresses (fields typed, parts, prices, totals), so a later dispute can be answered after the files are deleted.

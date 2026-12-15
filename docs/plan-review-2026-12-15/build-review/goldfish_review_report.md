@@ -49,3 +49,15 @@ Reviewers: egm-codebase-details (completed), egm-comprehension (completed). Roun
 | comprehension-3-6 | Major | Decided items still under A5 | PROPOSE FIX | Moved to A4 |
 | comprehension-3-7..14 | Nit | open-question count, "one per host", long sentence, two lanes, 5.8 h note, host setting, login pauses, paths | PROPOSE FIX (7, 8, 11, 12, 13) / DECLINE (9, 10, 14: wording, PR refs suffice) | |
 | codebase-3-1..4 | Nit | HOME source, held_relogin scope, 5.8 h bound, R2 idle limit | PROPOSE FIX | Reworded |
+
+# Round 4: codebase pending at fix time; comprehension not clean
+
+| Id | Severity | Finding | Decision | Fix |
+|---|---|---|---|---|
+| comprehension-4-1 | Major | plan A3 "never stop" reads as if only duplicate case stops | PROPOSE FIX | A3 names the kept safety stops and points to egm-260 §9 |
+| comprehension-4-2 | Major | `~` means two homes | PROPOSE FIX | Defined once: worker paths mean worker `$HOME` |
+| comprehension-4-3 | Major | Risks still cite Q8 as fix for WebSearch | PROPOSE FIX | Recorded as accepted risk |
+| comprehension-4-4 | Major | Pinned tag: who moves it, rollback, allow-rule check | PROPOSE FIX | Rollback = move tag back; suggestions recorded, settled at build |
+| comprehension-4-5..10 | Nit | Q10 partly, hold triggers in header, relogin.py "holds", 6-24 h, PR number, line 55 | PROPOSE FIX | Reworded |
+| codebase-4-1 | Major | Own mrm-bot attributed to setup.sh's HOME; it is the worker's launch HOME | PROPOSE FIX | Q5, pull bullet and plan N1.1 name the launch HOME (host setting) |
+| codebase-4-2..4 | Nit | header hold triggers, beside-plan discard reason, R2 rewrite timing | PROPOSE FIX | Reworded |

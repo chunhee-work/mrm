@@ -4,9 +4,9 @@ Rev 1 (2026-11-29) was the plan; the code was built from it and has moved on (Ma
 planner). Rev 2-22 came from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
 Owner rules this design must keep: `egm-mac/owner_rules_context.md`.
 Rev 23 (2026-12-15, plan review `egm-mac/resolve-2026-12-15/`; rev 2-23 describe the code as it is now): a logout no longer stops a case
-and no longer holds the org (PR #301, owner 2026-12-11; the exceptions are the 6 h loop hold after a refused or failed re-login, and re-login off, see Stops); head-start cap
-2 → 6 (2026-12-11, `mac_headstart.LIVE_MAX`) and the plan beside the photo work (PR #310); Phase A on two lanes (PR #309); colour / odometer kept per case (PR #311); Step 2 notes vs stops follow `egm-260/design.md` §9;
-slots stay 20 (owner 2026-12-15); owner answers to open questions 5, 8, 10, 11 recorded below (12 waiting for the owner; 6, 7, 9 and 13 still open). Where this file and `egm-260/design.md` §9 differ on
+and no longer holds the org (PR #301, owner 2026-12-11; the exceptions are the 6 h re-login hold, set after a refused or failed re-login or a forced re-login not done in time (see Stops), and re-login off); head-start cap
+2 → 6 (2026-12-11, `mac_headstart.LIVE_MAX`, no PR number recorded) and the plan beside the photo work (PR #310); Phase A on two lanes (PR #309); colour / odometer kept per case (PR #311); Step 2 notes vs stops follow `egm-260/design.md` §9;
+slots stay 20 (owner 2026-12-15); owner answers to open questions 5, 8, 10, 11 recorded below (10 partly; what is left is noted there) (12 waiting for the owner; 6, 7, 9 and 13 still open). Where this file and `egm-260/design.md` §9 differ on
 stops and notes, §9 wins.
 
 ## Goal
@@ -31,7 +31,7 @@ showing Phase B's steps is a next-plan item. In all at most 36 script rows after
 timeline, are measured; its "waited" part also holds the job's own rules pull).
 
 **The targets are not reachable as built** (review round 2): Phase A alone took about 4 min (`config.py`; two lanes since PR #309, not re-measured), at most 6 Step 2 head
-starts run on the host at once (`mac_headstart.LIVE_MAX`, 2 → 6 on 2026-12-11, `WORKER_HEADSTART_MAX`; with no head start the plan now runs beside Phase B's photo work on a case's first Phase B, not on TEST runs, switch `WORKER_PLAN_BESIDE_PHOTOS`, thrown away if the names change, PR #310), so most cases plan in full after 「完成」 (a planner run of up to 900 s,
+starts run on the host at once (`mac_headstart.LIVE_MAX`, 2 → 6 on 2026-12-11, `WORKER_HEADSTART_MAX`; with no head start the plan now runs beside Phase B's photo work on a case's first Phase B, not on TEST runs, switch `WORKER_PLAN_BESIDE_PHOTOS`, thrown away if the names change or the planner changed a guarded batch file (then the file is put back and Phase B stops), PR #310), so most cases plan in full after 「完成」 (a planner run of up to 900 s,
 retried after 30 s and 90 s on a busy API), and a head start is thrown away when the rules commit moved. Reaching 3.5 min and 100
 cases needs, at least: a measured time budget per step (Phase A, desk dump, phase_b.py, planner, apply_plan, finish), a higher or
 per-case head-start limit, and a load test on the Mac mini (below). The host limit went from 2 to 6; the rest is not built yet.
@@ -52,7 +52,7 @@ per-case head-start limit, and a load test on the Mac mini (below). The host lim
 | Queue cases to the owner's own Mac runs | Needs a person at the Mac; the website must run 24/7. |
 | One batch for many cases (`PAR>1`) | A batch-level stop would stop every case in it; one case = one batch keeps stops apart. |
 | Several Chrome windows / Merimen accounts for 100 cases | One worker Chrome **per firm account** (one org per Chrome port, `chrome_taken_by_other`; each needs its own `MRM_PORT_ACCOUNTS` entry, never two ports for one account). One account can be logged in many times (owner 2026-12-01, `egm-mac/owner_rules_context.md`), so one worker Chrome with one tab per case is the simplest; not yet load-tested (below). |
-| Rules pull that never waits (per-commit copy of the rules per job) | Not built: today a pull waits for running scripts (host lock). A per-job copy is the fix if the load test shows the wait (open question 5 covers the shared folder). |
+| Rules pull that never waits (per-commit copy of the rules per job) | Not built: today a pull waits for running scripts (host lock). A per-job copy is the fix if the load test shows the wait (the worker's own `mrm-bot`, open question 5, does not end this wait). |
 | Same plate: per-case copies of the plate-keyed files instead of a wait | The files are named by plate inside the owner's scripts (`extmap_b4.json`, `s2/*_<PLATE>`, `state/rows_`): keying them by case is a change to the owner's scripts and to the owner's own runs; the owner chose the wait (2026-12-05, `egm-mac/owner_rules_context.md`). |
 | Head-start limit per case instead of one host-wide limit | Not built: a limit per case would let every case's head start run, so the number of opus runs at once and their cost would have no bound on the host (100 cases = up to 100 runs); a host limit (6 since 2026-12-11) keeps that bounded, at the price that with 20 slots most cases still plan in full after 「完成」 (beside the photo work since PR #310). |
 
@@ -75,7 +75,9 @@ per-case head-start limit, and a load test on the Mac mini (below). The host lim
   `~/mrm-bot` sync, so the `.mjs` there stay as last installed). The worker pulls it before a job
   whenever no worker script is running, and after `PULL_DUE` (2 h) a pull waits for running scripts. Each pull runs
   `tools/mrm-bot/sync.sh install` with `FORCE=1` into `~/mrm-bot`. On the Mac mini the worker runs with `HOME=~/apc-worker/home`
-  (a host setting; no repo code sets it, see CLAUDE.md), so that is the worker's own `~/apc-worker/home/mrm-bot`, not the owner's; with the normal
+  (the worker process is launched with that HOME, a host setting recorded 2026-12-02; no repo code sets it. `rules.py` runs
+  `sync.sh install` with the worker's own environment, so this launch HOME, not setup.sh's, decides the folder); in this file `~/` in a worker path (`~/mrm-bot`, `~/.claude/projects/`) means
+  the worker's `$HOME`, so there `~/apc-worker/home/…`, so that is the worker's own `~/apc-worker/home/mrm-bot`, not the owner's; with the normal
   HOME it would be the folder the owner's own runs use and a changed `.mjs` would be replaced (old copy kept as `.bak`) even while an
   owner batch runs (open question 5). An old `reportpar.mjs` there stops the case.
 - **Process supervision on the Mac** (roll-out requirement): the worker code's stop timings were written for the old Linux
@@ -96,7 +98,7 @@ per-case head-start limit, and a load test on the Mac mini (below). The host lim
 | `mac_plan.py`, `mac_headstart.py` | the Step 2 planner (below) |
 | `loop.py`, `pool.py`, `store.py`, `jobs.py` | claim, slots, login, re-login, the same-plate wait (`store.plate_ahead`) |
 | `agent.py`, `rules.py`, `pipeline.py`, `__main__.py` | the agent runner and its deny list, the rules checkout, the `checks` job; `__main__._creates_one_at_a_time` is off on this path, so new cases are created side by side |
-| `relogin.py`, `config.py` | the re-login and its database limits (holds, caps, cool-downs); the worker's core switches (the others are read where they are used, see Switches) |
+| `relogin.py`, `config.py` | the re-login and its database limits (blocks, caps, cool-downs; the 6 h loop hold itself is in `loop.py`); the worker's core switches (the others are read where they are used, see Switches) |
 
 ## Flow
 1. **Same plate** (owner 2026-12-05), before every Phase A / B job: (a) a host lock per plate (`loop._plate_lock`, a file lock in
@@ -294,14 +296,14 @@ risks between two worker cases stay.
 - **Planner write scope** covers every plate's files in `s2` and its inputs include user-typed photo names and text read from the
   documents (prompt injection path); only this case's batch files are checked and put back. It can also read other cases'
   folders and has WebSearch, a path for customer data to leave the host, and can write another plate's `final_plan_` /
-  `headstart_plan_` / `cat_` while that case waits for 「完成」. Mitigation: the head-start plan hash (Flow 4); for the rest open
-  question 8.
+  `headstart_plan_` / `cat_` while that case waits for 「完成」. Mitigation: the head-start plan hash (Flow 4); own folder per run (open question 8, to build). WebSearch
+  stays on (owner 2026-12-15): the path for data to leave the host through a search query is an accepted risk.
 - **Script output contract and bad rules commits**: the worker decides stop or pass from about 25 patterns on the scripts'
   output lines. Most missing lines fail closed (a stop), but a reworded stop line (for example "NOT uploaded") would pass silently.
   The rules checkout is pulled from `main` (`rules.refresh`, about every 2 h or before an idle job) while the patterns live in the
   deployed worker, so a commit that rewords a line and fixes the pattern takes effect in two steps, and a bad rules commit
   (including one an AI session on the owner's Mac pushed) reaches the 24/7 worker with no review. Rollback today: revert the
-  commit on `main` (the next pull takes it). Mitigation: open question 11.
+  commit on `main` (the next pull takes it). Mitigation: open question 11 (pinned tag + CI, decided, to build; then rollback = move the tag back).
 - **One worker Chrome crash** (memory, a restart) cuts every running case of that firm at once. Each shows its own symptom: a
   Python crash is put back, a `.mjs` `ERR` / empty read or a cut in Phase B's photo stage is a person stop, a create cut after
   Next is "check Merimen by hand". So one crash can mean N hand checks. The session sync relaunches Chrome and re-logs in.
@@ -359,7 +361,7 @@ risks between two worker cases stay.
 3. ~~Keep files~~ decided (owner 2026-12-05): delete at once when the case is done (`mac_phase.purge`).
 4. ~~Same plate~~ decided (owner 2026-12-05): the second case waits until the first is finished (`store.plate_ahead`).
 5. **Decided (owner 2026-12-15), partly built:** the worker's `.mjs` already come from its own `~/apc-worker/home/mrm-bot`
-   (setup.sh run with `HOME=~/apc-worker/home`); this rests on the host setting, not on repo code (`rules.py` installs into whatever `$HOME` the worker has). What is left is its own folder per run (with Q8, project plan N1.1). Original question: the worker's rules pull overwrites changed `.mjs` files in the `~/mrm-bot` folder the owner's own runs use. Give the worker its own
+   because the worker process is launched with `HOME=~/apc-worker/home`; this rests on that host launch setting, not on repo code (`rules.py` installs into whatever `$HOME` the worker has; setup.sh's HOME only sets where it copies once). What is left is its own folder per run (with Q8, project plan N1.1). Original question: the worker's rules pull overwrites changed `.mjs` files in the `~/mrm-bot` folder the owner's own runs use. Give the worker its own
    `~/mrm-bot` copy, or keep one shared folder? (The host-lock pull wait stays either way.)
 6. Should the worker refuse to start when its Chrome port is 9222 or has no `MRM_PORT_ACCOUNTS` entry? (Suggested: yes.)
 7. The org-cap hold (5 logouts in 3 h) was removed in PR #301. What is left is the 6 h re-login hold (see Stops): today the case
@@ -374,7 +376,7 @@ risks between two worker cases stay.
    (the guard only looks at the worker's own batch folders; on the worker path phase_a.py creates the case and confirms Merimen's
    "already an active claim"). Stop whenever the account's worklist (or a worker folder in the last N days) already has an open
    case of the plate, whoever made it? (A change to phase_a.py's guard, the owner's script.)
-11. **Decided (owner 2026-12-15): pinned tag + CI on rules commits (project plan N1.3).** Needs `rules.py`'s "must be on main" guard changed. Rules safety: pull a pinned tag instead of `main`, and/or run the worker's output-line tests (`worker/tests/test_mac_*.py`)
+11. **Decided (owner 2026-12-15): pinned tag + CI on rules commits (project plan N1.3).** Needs `rules.py`'s "must be on main" guard changed. To settle when it is built: who moves the tag (suggested: the thread that merges a rules change, after CI is green) and whether the same check refuses planner allow rules (suggested: yes). Rules safety: pull a pinned tag instead of `main`, and/or run the worker's output-line tests (`worker/tests/test_mac_*.py`)
    in CI on every rules commit before it reaches `main`? The same check could refuse a commit that adds planner allow rules in
    the rules checkout's `.claude/settings.json` (the planner loads them) or changes its `CLAUDE.md` reply language.
 12. **Waiting for the owner (Claude's recommendation 2026-12-15: one mail per case).** A stop only we can fix (no Chrome account mapping, rules checkout, planner missing, duplicate case, no model option in the
