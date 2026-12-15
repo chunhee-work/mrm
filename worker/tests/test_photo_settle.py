@@ -71,3 +71,25 @@ def test_a_short_list_is_never_taken_early(monkeypatch, tmp_path, capsys):
     # the short list still needs two agreeing reads 10 s apart; the dropped photo is re-sent once, then the list is read again
     assert ("3", "4") in calls["up"]
     assert clock["slept"] >= 20 + 20 + 20
+
+
+def _plan(tmp_path, n):
+    (tmp_path / "photoplan.json").write_text(json.dumps({"ABC1": [[f"/x/{i}.jpg", "", f"Part {i}"] for i in range(n)]}))
+
+
+def test_b18_a_long_plan_goes_up_in_chunks_of_30(monkeypatch, tmp_path):
+    # Mac b18 2026-12-15: 10 cases each sending its whole plan in one window stalled; chunks of 30 per call, one after the other per case
+    e70, f70 = "ABC1 photos 0 plan 70 mismatch 70", "ABC1 photos 70 plan 70 mismatch 0"
+    ph, b, clock, calls = _load(monkeypatch, tmp_path, [e70, e70, e70, f70])
+    _plan(tmp_path, 70)
+    ph.upload(b, ["ABC1"])
+    assert calls["up"] == [("0", "30"), ("30", "60"), ("60", "70")]
+
+
+def test_b18_upload_chunk_0_is_one_window_as_before(monkeypatch, tmp_path):
+    monkeypatch.setenv("UPLOAD_CHUNK", "0")
+    e70, f70 = "ABC1 photos 0 plan 70 mismatch 70", "ABC1 photos 70 plan 70 mismatch 0"
+    ph, b, clock, calls = _load(monkeypatch, tmp_path, [e70, e70, e70, f70])
+    _plan(tmp_path, 70)
+    ph.upload(b, ["ABC1"])
+    assert calls["up"] == [("0", "999")]
