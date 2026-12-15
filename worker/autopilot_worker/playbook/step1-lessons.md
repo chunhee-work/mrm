@@ -35,3 +35,9 @@ each batch: what the readers wrote vs the final value (after Claude's check and 
 
 ## 2026-12-10 batch b16: 1626/1627 fields as final
 - WUH1984 `report.TL`: reader `No` → final `Yes`
+
+## 2026-12-15 batch b18: 942/942 fields as final
+- every field as final
+
+## 2026-12-15 batch b18b: 352/352 fields as final
+- every field as final

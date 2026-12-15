@@ -23,13 +23,29 @@ export const PHOTO_RULES = {
   ],
   "modelSwaps": [
     { "notVehicle": "^PERODUA\\b", "name": "^Bonnet Latch Stud Plate", "to": "Front Panel Assembly" },
-    { "notVehicle": "^PERODUA\\b", "name": "^Fender Inner (LH|RH)$", "to": "Front Panel Assembly" }
+    { "notVehicle": "^PERODUA\\b", "name": "^Fender Inner (LH|RH)$", "to": "Front Panel Assembly" },
+    { "notVehicle": "\\bPERODUA\\b", "name": "^Headlamp Panel( (LH|RH))?$", "to": "Front Panel Assembly" }
   ],
+  "pickup": {
+    "_about": "Mac b18 2026-12-15 (VJW4318 HILUX D C): a pick-up always has a Tailgate, never a Boot Lid. Same regex as predict_case.PICKUP_RE and name_rules.apply_case.",
+    "vehicle": "\\bpick ?-?up\\b|\\bdbl\\.? ?cab\\b|\\b(double|single) cab\\b|\\b[DS] ?/? ?C\\b|\\bHILUX\\b|\\bNAVARA\\b|\\bTRITON\\b|\\bRANGER\\b|\\bD-?MAX\\b|\\bAMAROK\\b",
+    "from": "^Boot ?Lid",
+    "to": "Tailgate"
+  },
   "bannedNames": "general view",
   "badge": {
     "families": ["Grille Badge", "Boot Lid Badge", "Tailgate Badge"],
     "logoWords": ["LOGO"],
-    "twoWordBrands": ["LAND ROVER", "GREAT WALL", "KING LONG", "DONG FENG"]
+    "twoWordBrands": ["LAND ROVER", "GREAT WALL", "KING LONG", "DONG FENG"],
+    "_followsCar": "Mac b18 2026-12-15 (CDT2000 Vellfire got Tailgate Badge (PERODUA)): another make's logo becomes the car's brand, another make's model badge the car's model word (else its brand). Same data as name_rules._BADGE_MAKE (a worker test keeps them equal). Grade words shared by makes (ELITE, DVVT, SE) are left out.",
+    "logoBrands": ["PERODUA", "PROTON", "TOYOTA", "HONDA", "NISSAN", "MAZDA", "SUZUKI", "MITSUBISHI", "HYUNDAI", "KIA", "ISUZU", "FORD", "VOLKSWAGEN", "MERCEDES-BENZ", "BMW", "LEXUS", "SUBARU", "PEUGEOT", "BYD", "CHERY", "DAIHATSU", "INOKOM", "NAZA", "HICOM", "AUDI", "VOLVO", "MINI"],
+    "modelBadges": {
+      "PERODUA": ["MYVI", "AXIA", "BEZZA", "ALZA", "VIVA", "KANCIL", "KENARI", "KELISA", "ARUZ", "ATIVA"],
+      "PROTON": ["SAGA", "PERSONA", "WAJA", "WIRA", "IRIZ", "PREVE", "EXORA", "X50", "X70", "FLX"],
+      "TOYOTA": ["VIOS", "YARIS", "HILUX", "AVANZA", "VELLFIRE", "ALPHARD", "INNOVA", "CAMRY", "WISH"],
+      "HONDA": ["CITY", "JAZZ", "CIVIC", "ACCORD", "I-VTEC", "ECO IDLE", "HR-V", "CR-V"],
+      "NISSAN": ["ALMERA", "LIVINA", "X-TRAIL", "NAVARA"]
+    }
   },
   "rearLamp": {
     "plain": "^Rear Lamp (LH|RH)$",

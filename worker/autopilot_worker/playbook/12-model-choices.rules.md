@@ -24,7 +24,7 @@ Read with playbook 02 "Vehicle model" before every create. **The RC always wins*
    | RC | Merimen |
    |---|---|
    | Saga 1.3 AUTOMATIK / MANUAL (2008–10) | B-Line |
-   | Saga 1.3L CVT (2016–19) | Standard |
+   | Saga 1.3L CVT (2016–19) | **Executive** (user 2026-12-15, b18 VBU4435: "CVT = Executive"; was Standard) |
    | Saga FL 1.3 MANUAL | FL (Standard) (M) |
    | Persona 1.6 AUTOMATIK (2007–10) | Base Line |
    | Preve 1.6L CVT | Executive |
@@ -111,6 +111,7 @@ Read with playbook 02 "Vehicle model" before every create. **The RC always wins*
     - Not proven, check the option list first:
       - X-Trail 2.5L 4WD (2012–2014) was given `X-Trail 2010 On 2 137Bhp`. In 7,239 cases nobody chose a 2.5 option for that generation, so Merimen may only list the 2.0. If no 2.5 / 4WD option exists, the closest same-generation option is acceptable; note it.
       - CR-V 2.0 i-VTEC (2015) was given 4WD. The RC does not say 2WD/4WD; the "RM1 = 2WD" reading came from the chassis number only. Both `2WD` and `4WD` options exist, so decide from the RC or insurance (4WD/AWD written?) or the photos (AWD badge).
+16. ⭐ **Automated 2026-12-15 (b18 CDT2000 / BLN93):** `pick_model.py` takes the Japanese model code from the RC text (DBA-ANH20W → ANH20) or, when the RC has none, from a Japanese chassis number (ANH25-8055326 → ANH25): options with that code +5, options with another code −6, a green "(Grey Import)" option with the code +2 more. Emission prefixes (DBA/CBA/DAA…) are not trim words.
 16. **Grey imports (KENDERAAN IMPORT TERPAKAI) use the import option with the Japanese chassis code on the RC** (DBA-ANH20W, DBA-AGH30W, DBA-XG20, MXUA80-), and the bracket for the year made. Don't use the local "R" model (ANH20R, AGH30R, MXUA80R) or a newer bracket.
     - Mistakes seen: Alphard, Vellfire, Harrier, BMW 520i.
 17. **Facelift brackets — check the exact month.**

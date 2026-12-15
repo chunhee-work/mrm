@@ -2,6 +2,8 @@
 
 A case is not done until BOTH its documents and its photos are in Merimen; say so in the completion table. [merimen-document-upload-naming] [case-photo-naming-artifact]
 
+- ⭐⭐ **Photos go up in chunks of 30 per call, every case at once (b18 2026-12-15).** 10 cases each sending its whole plan in one window stalled (17–49 photos in 930 s, then the 900 s wait cut them); chunks of 30 took ~23 s each. `photos.py` `send()` = chunks one after the other per case (`UPLOAD_CHUNK`, 0 = old one window). One window per case only, never two (b16: order breaks). After the upload chkorder checks the count and every label in plan order; a mismatch stops the case for a hand check.
+
 ## Documents (step 7)
 - Run `node uploadpar.mjs <PLATE[,PLATE…]> session_base.txt <json>` (JSON per plate: `cid`, `ext`, `files`). FDESC = DOC, FTYPE = Other. [merimen-batch-workflow]
 - Every source PDF in the case folder must be uploaded; never optional. [merimen-document-upload-naming]
