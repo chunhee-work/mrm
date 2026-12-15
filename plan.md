@@ -10,9 +10,9 @@ disagree with §A, §A wins.
 | Part | Today | Was in the 2026-11-14 plan |
 |---|---|---|
 | Website | Next.js on Vercel (`autoclaim-web`, team chunhee-work), Neon Postgres, Better Auth + Resend, Turnstile; brand Autopilotclaim, autopilotclaim.com | same stack; brand open |
-| Case files | Cloudflare R2, auto-deleted about 30 days after the last write (a daily job rewrites an open case's files after 20 days, then every 10 days, unless the case had no activity in the last 5 days; such a case's files then expire 30 days after their last write); worker deletes a case's files on the Mac mini when the case is done | Vercel Blob (paused 2026-12-01, free tier full) |
+| Case files | Cloudflare R2, auto-deleted about 30 days after the last write (a daily job rewrites an open case's files after 20 days, then every 10 days, unless the case had no activity in the last 5 days; such a case's files then expire 30 days after their last write); worker deletes a case's files on the Mac mini when the case is done (agent transcripts and plate-keyed files are still left, see `egm-mac/design.md` Risks) | Vercel Blob (paused 2026-12-01, free tier full) |
 | Merimen browser | One Mac mini (since 2026-12-02), Chrome over CDP on the worker's own port, one Chrome profile per Merimen account | Browserbase cloud browser (dropped) |
-| Merimen login | Worker logs in itself with the firm's saved, encrypted login; after a logout it always logs in again until it works (owner 2026-12-11), with pauses after a refused or unclear login (the firm's jobs wait up to 6 h or until a re-login works; an unclear answer also blocks automatic re-login for 24 h) and within the daily try limits (12 failed / 150 typed per 24 h); a password Merimen rejects waits until the user saves the login again | user logs in by hand in a live view; "no passwords stored" |
+| Merimen login | Worker logs in itself with the firm's saved, encrypted login; after a logout it always logs in again until it works (owner 2026-12-11), with pauses after a refused, failed or timed-out re-login or an unreadable saved login (once a job meets the login form, the firm's jobs wait up to 6 h or until a re-login works; an unclear answer also blocks automatic re-login for 24 h) and within the daily try limits (12 failed / 150 typed per 24 h); a password Merimen rejects waits until the user saves the login again | user logs in by hand in a live view; "no passwords stored" |
 | Case work | The owner's Mac scripts (`phase_a.py` → `phase_b.py` → `apply_plan.py` → `finish.py`), see CLAUDE.md table and `egm-mac/design.md` | rewritten pipeline |
 | Several cases | `WORKER_SLOTS=20` on the Mac mini (set 2026-12-05; owner 2026-12-15: keep this number) | one case at a time |
 | Payments | Lemon Squeezy cards + toyyibPay FPX, credit packs (plan #12) built | provider open |
@@ -32,6 +32,7 @@ disagree with §A, §A wins.
 - Re-login at once after a logout, until it works (2026-12-01, 2026-12-11); one Merimen account can be logged in from several places.
 - Same plate twice: the second case waits for the first (2026-12-05).
 - Merimen terms / PDPA check: skipped by the owner (2026-12-15).
+- Step 2 planner keeps web search (brief.md uses it to check a part number against the maker's part name; without it those parts become manual rows) (2026-12-15; the owner may still say otherwise).
 
 ### A4. Next milestones (owner 2026-12-15)
 **N1. Safety before a second firm**
@@ -50,12 +51,10 @@ Until N3: no new UI polish (bug fixes only).
 
 **Targets:** 100 cases at once and 3.5 min per case stay the long-term goals; today's working number is 20 at once. Per-case minutes go on the timeline (N2) so the real number is known.
 
-Also decided 2026-12-15: each Step 2 planner run works in its own folder (N1.1); web search stays on (brief.md uses it to check a part number against the maker's part name; without it those parts become manual rows). The owner may still say otherwise on web search.
-
 ### A5. Waiting for the owner (explained 2026-12-15)
 - One mail to the owner for each stop only we can fix (egm-mac Q12, recommended).
-- Customer consent text before a firm's Merimen login is saved (Claude drafts it; consent from the customer firm).
-- Managed service (we upload and name photos for the first firms) as a way to start; doc-only product: not now.
+- Customer consent text before a firm's Merimen login is saved: Claude drafted it; the owner approves the text (a separate thread builds the form on the website); the customer firm gives the consent.
+- Managed service (we upload and name photos for the first firms) as a way to start; a product that only reads the documents (no Merimen work): not now.
 
 ### A6. Sub-plans
 `egm-mac/design.md` (worker runs the Mac scripts), `egm-260/design.md` (Step 2 stops and notes, §9), `egm-178` (worker stop policy and closest-model pick), `egm-273` (doorbell: the Mac worker sleeps until a job arrives), `egm-282` (step-1 reader accuracy), open plan issues on GitHub (label `plan`).

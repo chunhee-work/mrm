@@ -82,3 +82,13 @@ Project rule (owner 2026-11-28): no round cap; loop continues.
 | comprehension-6-5..9 | Nit | Q5/Q8 split, rev wording, setup.sh path, who shares plate files, re-login not set up | PROPOSE FIX | |
 | codebase-6-1 | Major | `WORKER_PLAN_BESIDE_PHOTOS` missing from Switches | PROPOSE FIX | Added |
 | codebase-6-2,3 | Nit | hold sources (FORCE_TTL, cred); LIVE_MAX wording | PROPOSE FIX | Reworded |
+
+# Round 7: not clean
+| Id | Severity | Finding | Decision | Fix |
+|---|---|---|---|---|
+| comprehension-7-1 | Major | Flow 3 still strictly sequential | PROPOSE FIX | Flow 3 notes the plan beside the photo work |
+| comprehension-7-2 | Major | Does plan-beside count toward 6? | PROPOSE FIX | No (code: `_PlanBeside` has no limit); up to 20 live planner runs stated |
+| comprehension-7-3 | Major | Logout stop text ambiguous | PROPOSE FIX | error vs event text, Retry |
+| comprehension-7-4 | Major | Stale-catalogue "owner's run" not scoped | PROPOSE FIX | Scoped to normal HOME |
+| comprehension-7-5..10 | Nit | head-start need, Q5 original, plan file-delete gaps, pause causes, doc-only, loose "Also decided" | PROPOSE FIX | |
+| codebase-7-1..3 | Nit | exception scope in header, plan pause trigger, failed beside-plan | PROPOSE FIX | Codebase round 7 clean (Nits only) |
