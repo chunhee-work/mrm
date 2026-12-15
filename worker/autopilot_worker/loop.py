@@ -177,7 +177,7 @@ FORCE_RELOGIN: dict[str, float] = {}
 # org -> times of its logouts found in jobs (for the log and for SAME_LOGOUT only: there is no cap and no hold, owner 2026-12-15)
 ORG_PUTBACKS: dict[str, list[float]] = {}
 ORG_WINDOW = 3 * 3600.0
-SAME_LOGOUT = 720.0  # 12 min: a step that meets the same logout late (a long script, a re-login cooldown) counts as the same one; RELOGIN_BUSY_WAIT is 0 by default (owner: re-login at once)
+SAME_LOGOUT = 720.0  # 12 min: a step that meets the same logout late (a long script) counts as the same one; RELOGIN_BUSY_WAIT is 0 by default (owner: re-login at once)
 RELOGIN_OK: dict[str, float] = {}  # org -> when its last re-login worked (ok / session_live): a logout after it is a new one
 
 
