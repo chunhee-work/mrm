@@ -14,7 +14,7 @@ What changed since rev 22:
   beside the photo work when there was no head start (PR #310); Phase A runs on two lanes (PR #309); colour / odometer kept per case (PR #311).
 - Step 2 notes vs stops follow `egm-260/design.md` §9; where this file and §9 differ on stops and notes, §9 wins.
 - Slots stay 20 (owner 2026-12-15). Owner answers to open questions 5, 8, 10, 11 are recorded below (10 partly; what is left is noted
-  there); 12 waits for the owner; 6, 7, 9 and 13 are still open.
+  there); 12 decided 2026-12-15 (one mail per stop, to build); 6, 7, 9 and 13 are still open.
 
 ## Goal
 Owner decision 2026-11-29 16:08 MYT: the website worker does a case by running the existing Mac scripts
@@ -401,7 +401,7 @@ risks between two worker cases stay.
 11. **Decided (owner 2026-12-15): pinned tag + CI on rules commits (project plan `plan.md` §A4 N1.3).** Needs `rules.py`'s "must be on main" guard changed. To settle when it is built: who moves the tag (suggested: the thread that merges a rules change, after CI is green) and whether the same check refuses planner allow rules (suggested: yes). Rules safety: pull a pinned tag instead of `main`, and/or run the worker's output-line tests (`worker/tests/test_mac_*.py`)
    in CI on every rules commit before it reaches `main`? The same check could refuse a commit that adds planner allow rules in
    the rules checkout's `.claude/settings.json` (the planner loads them) or changes its `CLAUDE.md` reply language.
-12. **Waiting for the owner (Claude's recommendation 2026-12-15: one mail per case).** A stop only we can fix (no Chrome account mapping, rules checkout, planner missing, duplicate case, no model option in the
+12. **Owner decided 2026-12-15 13:21 MYT: one mail per stop, to build.** A stop only we can fix (no Chrome account mapping, rules checkout, planner missing, duplicate case, no model option in the
    family (its sentence asks to pick the model by hand, which the website cannot do), create-data codes, no catalogue) leaves the
    case waiting with nothing the user can press, and today no mail tells the owner. Mail the owner once per such case
    (suggested), or show these on an operator page?

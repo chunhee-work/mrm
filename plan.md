@@ -46,16 +46,17 @@ disagree with §A, §A wins.
 
 **N2. Prove it:** 10 real cases in a row through the website; the owner checks each in Merimen; the timeline shows each case's minutes, cost and every stop or note, and each case's credit is deducted.
 
-**N3. One pilot firm**, invoiced by hand; card/FPX checkout opened to all after about 3 paying firms.
+**N3. First paying firms, self-serve from day one** (owner 2026-12-15): firms sign up, pay by card/FPX on the site and run cases on their own; we step in only when they ask or a stop needs us. Needs the checkout and a support/contact page working before the first firm.
 
 Until N3: no new UI polish (bug fixes only).
 
 **Targets:** 100 cases at once and 3.5 min per case stay the long-term goals; today's setting is 20 at once (not yet measured under that load). Per-case minutes go on the timeline (N2) so the real number is known.
 
-### A5. Waiting for the owner (explained 2026-12-15)
-- One mail to the owner for each stop only we can fix (egm-mac Q12, recommended).
-- Customer consent text before a firm's Merimen login is saved: Claude drafted it; the owner approves the text (a separate thread builds the form on the website); the customer firm gives the consent.
-- Managed service (we upload and name photos for the first firms) as a way to start; a product that only reads the documents (no Merimen work): not now.
+### A5. Owner answers (2026-12-15) and what still waits
+- Planner web search: kept (owner, 13:21 MYT).
+- One mail to the owner for each stop only we can fix (egm-mac Q12): yes, one mail per stop (owner, 13:21 MYT; to build).
+- Managed service first: no (owner, 13:21 MYT); self-serve from the first firm (N3). A product that only reads the documents (no Merimen work): not now.
+- Still waiting: customer consent text before a firm's Merimen login is saved: Claude drafted it; the owner approves the text (a separate thread builds the form on the website); the customer firm gives the consent.
 
 ### A6. Sub-plans
 `egm-mac/design.md` (worker runs the Mac scripts), `egm-260/design.md` (Step 2 stops and notes, §9), `egm-178` (worker stop policy and closest-model pick), `egm-273` (doorbell: the Mac worker sleeps until a job arrives), `egm-282` (step-1 reader accuracy), open plan issues on GitHub (label `plan`).
