@@ -73,3 +73,22 @@
 ### [Issue 13] [`council: Executor`] - Severity: Nit
 *   **Description:** Mac mini disk 93% (2026-12-08) and Neon free compute running out (~2026-12-18) are not tracked anywhere in the plan.
 *   ***AI Suggestion:*** PROPOSE FIX — "Running costs and limits" line pointing to /admin/platforms.
+
+## Added from the council's peer reviews (blind spots)
+
+### [Issue 14] [`peer reviews: 4 of 5`] - Severity: Major
+*   **Description:** One Mac mini (shared with the owner's own runs) is a single point of failure: no backup, restore or failover plan.
+*   ***AI Suggestion:*** ESCALATE (recommend: a written restore recipe + daily heartbeat alert before the pilot)
+
+### [Issue 15] [`peer reviews: 2 of 5`] - Severity: Major
+*   **Description:** Deleting case files when done (owner 2026-12-05) also deletes the proof of what the worker read and typed if an insurer disputes a claim later.
+*   ***AI Suggestion:*** ESCALATE (recommend: keep a small per-case record without IC numbers/addresses: fields typed, parts, prices, totals)
+
+### [Issue 16] [`peer reviews: 2 of 5`] - Severity: Major
+*   **Description:** No safe test place (test cases forbidden, one spare case). A replay test exists (`tools/replay/replay.py`, 2026-11-30) but is not a gate on worker changes.
+*   ***AI Suggestion:*** PROPOSE FIX — name the replay test as the gate for worker PRs in the plan.
+
+### [Issue 17] [`peer review`] - Severity: Nit
+*   **Description:** "Retry login could clash with the adjuster's own session."
+*   ***AI Suggestion:*** CONTEST
+*   ***Justification:*** Owner confirmed 2026-12-01 that one Merimen account can be logged in from several places at once (`egm-mac/owner_rules_context.md`).
