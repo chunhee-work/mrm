@@ -175,3 +175,11 @@ Project rule (owner 2026-11-28): no round cap; loop continues.
 | comp-14-6,7,9,10,11 | comprehension | Nit | wording | DECLINE |
 | code-14-2,3,4 | codebase | Nit | 25 min from latest logout; held org pauses only after login form; step 9 failure path; beside-planner waited for, not ended | PROPOSE FIX |
 | code-14-1,5 | codebase | Nit | cooldown sets no hold; old "logged out N times" mapping kept in case-stop.ts | DECLINE |
+
+## Round 15 (head 0455d10) — CLEAN (0 Blocker / 0 Major in both reviewers)
+
+| id | reviewer | sev | finding | decision |
+|---|---|---|---|---|
+| code-15-1 | codebase | Nit | 25 min limit and 6 h hold also apply with one slot; only the claim pause needs >1 | PROPOSE FIX (rev note, Stops) |
+| code-15-2 | codebase | Nit | step 2 photo model runs in background, step 9 waits | PROPOSE FIX (Flow 2) |
+| comp-15-1..8 | comprehension | Nit | wording (beside-plan "no head start", 25 min pause case line, setup.sh copy, mail once, A1 density, egm paths) | DECLINE |

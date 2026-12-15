@@ -5,9 +5,9 @@ planner). Rev 2-22 came from the egm review of 2026-12-05 (`egm-mac/goldfish_rev
 Owner rules this design must keep: `egm-mac/owner_rules_context.md`.
 Rev 23 (2026-12-15, plan review `egm-mac/resolve-2026-12-15/`; rev 2-23 describe the code as it is now, plus decisions still to build).
 What changed since rev 22:
-- A logout no longer stops a case (PR #301, owner 2026-12-11). Each logout books a re-login and, with more than one slot, the worker
-  takes none of that org's Merimen jobs until a re-login works, for up to 25 min from the latest logout (`loop.FORCE_TTL`). If no re-login works in those
-  25 min, the org is held for 6 h (the re-login hold; its jobs pause only once one meets the login form; its other triggers are listed under Stops).
+- A logout no longer stops a case (PR #301, owner 2026-12-11). Each logout books a re-login with a 25 min limit from the latest
+  logout (`loop.FORCE_TTL`); with more than one slot the worker also takes none of that org's Merimen jobs until a re-login works or
+  the 25 min pass. If no re-login works in those 25 min (with any number of slots), the org is held for 6 h (the re-login hold; its jobs pause only once one meets the login form; its other triggers are listed under Stops).
 - A logout still counts as one of 4 tries, and so can stop a case, in two cases only: during that 6 h hold, and when re-login is off or
   not built. Stops "Put back" lists the switches.
 - Head-start cap 2 → 6 (2026-12-11, `mac_headstart._live_max()` / `WORKER_HEADSTART_MAX`, no PR number recorded); the plan runs
@@ -129,7 +129,7 @@ limit at least as high as the slots in use (it went from 2 to 6, still below 20 
    catalogue file at all Phase B stops: phase_b.py prints "NO head-start catalogue", a stop only we can fix; an older catalogue
    another case or the owner's run left is not refused by Phase B, see Risks), then, on a live run only (TEST / dry run starts
    none), the **Step 2 head start**. How it is timed:
-   - Lanes: phase_a.py's numbered steps 5 to 12 run on two threads, "lanes" (`run_lanes`; steps 1 to 4 run before, in order).
+   - Lanes: phase_a.py's numbered steps 5 to 12 run on two threads, "lanes" (`run_lanes`; steps 1 to 4 run before, in order; step 2 starts the photo model in the background and step 9 waits for it).
      Lane 1 runs steps 5 and 6, waits for step 9, then runs 12, the head start and 7 (if step 9 failed, 12 and the head start are skipped and the run ends non-zero). Lane 2 runs 9, then 8, 10 and 11 at the
      same time as lane 1. With `LANES=0` all run in one order: 5, 6, 9, 12, head start, 7, 8, 10, 11.
    - Early start: only on worker runs (`MRM_WORKER`; the owner's own Mac runs never start one) and with `HEADSTART_EARLY` on
@@ -243,7 +243,7 @@ the reason and the fix (stopped-case popup).
   (`store.lost_wait_seconds`: 30 s, doubling, at most 15 min), not a case stop, and no org hold for the number of logouts. Each logout also books a forced re-login (`loop.FORCE_RELOGIN`); with
   `WORKER_SLOTS > 1` the worker takes none of that org's Merimen jobs until a re-login works, for up to 25 min (`FORCE_TTL`,
   `paused_orgs`; with one slot there is no other job to hold back), and if none works by then the 6 h re-login hold below starts
-  (`held_force_timeout`). This 25 min wait is called a pause; the 6 h one is the hold. Logouts are
+  (`held_force_timeout`; this timeout and the hold apply with one slot too). This 25 min wait is called a pause; the 6 h one is the hold. Logouts are
   still counted for the log (with `WORKER_SLOTS > 1`, logouts within 12 min with no good re-login between count once). The one
   exception is the re-login hold below: while it is on, a logout is not put back and the job keeps its own outcome (a counted try).
   **Re-login blocks and the re-login hold** (blocks: relogin.py refuses to type; the 6 h re-login hold: `loop.py` `RELOGIN_HELD` / `_hold`, set from relogin.py's answers, including an unreadable saved login (`cred`), and from the loop's own 25 min limit on a forced re-login, `FORCE_TTL`): the first unclear login answer blocks automatic re-login for 24 h (the owner gets a
