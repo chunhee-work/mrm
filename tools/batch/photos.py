@@ -125,6 +125,18 @@ def upload(b, plates):
                 print(p, "photos already there are not a clean start of the plan: NOT uploaded, check by hand (playbook 06)", flush=True); return None
             return k
         def send(frm, to):
+            """Mac 2026-12-15 (b18: 10 cases at once, each with its whole plan in one window, stalled - 17-49 photos in 930 s, then
+            uploadphotos.mjs's 900 s wait cut them; chunks of 30 photos per call took ~23 s each, every case at once): upload
+            plan[frm:to] in chunks of UPLOAD_CHUNK (default 30, 0 = one window as before), one after the other per case."""
+            ch = int(os.environ.get("UPLOAD_CHUNK", "30"))
+            end = min(to, len(names))
+            if ch <= 0 or end - frm <= ch:
+                return send1(frm, to)
+            for a in range(frm, end, ch):
+                if not send1(a, min(a + ch, end)):
+                    return False
+            return True
+        def send1(frm, to):
             """Upload plan[frm:to] once. A logout is NEVER answered by running the same upload again (that re-sends what landed before it,
             DCD4004): after the relogin the list is read and the upload goes on from what is there. -> False when it had to stop."""
             o = run("uploadphotos.mjs", p, c, e, str(frm), str(to), timeout=3600)

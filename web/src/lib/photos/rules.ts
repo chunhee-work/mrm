@@ -41,6 +41,9 @@ const MODEL_BANS: [RegExp, RegExp][] = PHOTO_RULES.modelBans.map((b) => [new Reg
 // [vehicle must NOT match, name regex, replacement]: only Perodua has these.
 const MODEL_SWAPS: [RegExp, RegExp, string][] = PHOTO_RULES.modelSwaps.map((b) => [new RegExp(b.notVehicle, "i"), new RegExp(b.name), b.to]);
 const BANNED = new RegExp(PHOTO_RULES.bannedNames, "i");
+// Mac b18 2026-12-15 (VJW4318 "HILUX D C" got Boot Lid): a pick-up always has a Tailgate, never a Boot Lid (playbook 03).
+const PICKUP = new RegExp(PHOTO_RULES.pickup.vehicle, "i");
+const PICKUP_FROM = new RegExp(PHOTO_RULES.pickup.from);
 
 function allowed(name: string, vehicle: string): string | null {
   const n = BY_LOWER.get(name.trim().toLowerCase());
@@ -48,6 +51,7 @@ function allowed(name: string, vehicle: string): string | null {
   if (vehicle) {
     if (MODEL_BANS.some(([v, b]) => v.test(vehicle) && b.test(n))) return null;
     for (const [v, b, to] of MODEL_SWAPS) if (!v.test(vehicle) && b.test(n)) return to;
+    if (PICKUP.test(vehicle) && PICKUP_FROM.test(n)) return BY_LOWER.get(n.replace(PICKUP_FROM, PHOTO_RULES.pickup.to).toLowerCase()) ?? null;
   }
   return n;
 }

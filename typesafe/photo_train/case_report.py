@@ -10,6 +10,7 @@ sys.path.insert(0, HERE)
 from name_rules import FIX, alts_of, pick  # old training spellings; one copy shared with naming.py and the worker
 OPEN = ["Front View Right", "Front View Left", "Rear View Right", "Rear View Left"]
 ID_ORDER = ["Interior View", "Road Tax", "Odometer Reading", "Chassis Number", "Engine Compartment"]
+VIEW_MARGIN = float(os.environ.get("VIEW_MARGIN", "0.3"))   # how much better the model's corner order must be than the shooting order
 
 
 def key(f):
@@ -23,6 +24,11 @@ from name_map import final as _final
 def name_of(p):
     """best model name after the user's naming rules (name_map.final); names the user banned fall to the next guess"""
     return pick([t[0] for t in p["top"]], _final)[0]
+
+
+def viewish(p):
+    """the model sees an outside view of the car in this photo (any Front/Rear View name in its top 3)"""
+    return any(re.match(r"^(Front|Rear) View\b", FIX.get(t[0], t[0])) for t in p["top"][:3])
 
 
 def is_view(p):
@@ -40,9 +46,24 @@ def arrange(P):
     for n in ID_ORDER:
         hit = [i for i in range(WI) if name_of(P[i]) == n and P[i]["conf"] >= 0.5]
         ids += hit if n == "Engine Compartment" else hit[:1]
-    views = [next(i for i in range(W) if name_of(P[i]) == n) for n in OPEN if any(name_of(P[i]) == n for i in range(W))]
-    views += [i for i in range(W) if is_view(P[i]) and i not in ids and i not in views][:4 - len(views)]
-    views.sort(key=lambda i: (OPEN.index(name_of(P[i])) if name_of(P[i]) in OPEN else 9, i))   # FVR, FVL, RVR, RVL (names are given by position)
+    # user 2026-12-15 (b18 CCC2817: the 4 corner shots were re-sorted by the model's wrong view guesses; "be flexible, not always
+    # fixed with the start 4 image"): the corner views are the first 4 photos in SHOOTING order (19 past cases: 17 had exactly
+    # FVR, FVL, RVR, RVL as files 1-4 in the user's final names), kept in that order. A photo there that the model does not see
+    # as a view at all (no view in its top 3) is NOT forced into a corner name, and no photo is pulled in from further down
+    # (AED4645 / WUH8189 / DBB1830: a straight Front View / a damage shot was pulled in and named a corner).
+    first = [i for i in range(W) if i not in ids][:4]
+    views = [i for i in first if viewish(P[i])]
+    # user 2026-12-15 "if can help me to arrange when the order is wrong": the model's corner-view probabilities are reliable
+    # (b14-b17: 56/56 corner names right whenever it gave one; CCC2817 1001-1004 all right too, the old sort used its top-1
+    # "Front View"/"Bonnet" instead). Put the 4 into FVR, FVL, RVR, RVL by the best assignment of those probabilities, and only
+    # when it beats the shooting order clearly (MARGIN); a tie keeps the file order.
+    if len(views) == 4:
+        import itertools
+        pr = lambda i, n: max([c for t, c in P[i]["top"] if FIX.get(t, t) == n] or [0.0])
+        score = lambda perm: sum(pr(i, OPEN[k]) for k, i in enumerate(perm))
+        best = max(itertools.permutations(views), key=score)
+        if score(best) > score(tuple(views)) + VIEW_MARGIN:
+            views = list(best)
     if not ids and len(views) < 4:
         return list(range(len(P))), False
     want = views + sorted(ids, key=lambda i: (ID_ORDER.index(name_of(P[i])), i))

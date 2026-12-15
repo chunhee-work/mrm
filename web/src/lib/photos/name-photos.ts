@@ -45,10 +45,11 @@ How to pick the name
 - The case normally opens with the four corner views (Front View Right, Front View Left, Rear View Right, Rear View Left), then Interior View (shot through the windscreen or of the dashboard) or Road Tax (the paper slip or disc), then Odometer Reading, Chassis Number, Engine Compartment.
 - A dashboard photo, or a shot through the windscreen into the cabin, is "Interior View", even when a sticker is on the glass. "Road Tax" is only for a photo whose centre is filled by the road tax slip or the inspection disc itself.
 - "Front Bumper" and "Rear Bumper" are one piece each: never add LH or RH to them. The side belongs to the smaller parts on the bumper (bracket, reflector, sensor, moulding).
-- Boot Lid names are for 4-door saloons; Tailgate names are for hatchbacks, MPVs and SUVs. Never both on one car.
+- Boot Lid names are for 4-door saloons; Tailgate names are for hatchbacks, MPVs, SUVs and every pick-up (Hilux, Navara, Triton, Ranger, D-Max, double or single cab). Never both on one car.
+- A badge carries the car's own brand or model word in CAPITALS, never another make's (no "Tailgate Badge (PERODUA)" on a Toyota).
 - One-piece rear lamp = Rear Lamp LH/RH. Split lamp: the piece on the body = Rear Lamp Outer LH/RH, the piece on the boot lid or tailgate = Rear Lamp Inner.
 - Marked damage on the painted front bumper skin (around the grille opening or beside the headlamp) is "Front Bumper", not the grille or the fender.
-- Only a PERODUA has "Bonnet Latch Stud Plate" and "Fender Inner LH/RH"; other makes use "Front Panel Assembly" for that area. A PERODUA has no "Front Panel Assembly".
+- Only a PERODUA has "Bonnet Latch Stud Plate", "Fender Inner LH/RH" and "Headlamp Panel LH/RH"; other makes use "Front Panel Assembly" for that area. A PERODUA has no "Front Panel Assembly".
 
 ${playbookBlock("name_photos")}
 

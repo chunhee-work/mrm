@@ -387,7 +387,7 @@ def main():
             res = pick(opts, {"make": v["make"], "rcModel": v.get("rcModel", ""), "cc": v.get("cc", ""), "transmission": v.get("transmission", ""),
                               "body": v.get("body", ""), "jpjReg": r.get("jpjReg", ""), "year": v.get("year") or r.get("manYear", ""),
                               # Mac b16 2026-12-10: RC without a grade -> the schedule's grade; a used import is bracketed by the year made
-                              "schedModel": v.get("schedModel", ""), "status": v.get("status", "")}, stats)
+                              "schedModel": v.get("schedModel", ""), "status": v.get("status", ""), "chassis": v.get("chassis", "")}, stats)   # Mac b18: Japanese chassis no. -> model code
             if TEST and v.get("modelValue"):
                 ok = "same as before" if res["pick"] == v["modelValue"] else f"DIFFERENT (before {v['modelValue']})"
                 print(f"   {p}: {res['status']} {res.get('text')}  -> {ok}")

@@ -27,6 +27,17 @@ MODEL_BANS = [(b["vehicle"], b["name"]) for b in _PR["modelBans"]]
 MODEL_SWAPS = [(w["notVehicle"], w["name"], w["to"]) for w in _PR["modelSwaps"]]
 
 
+# badge text -> the make it belongs to (brand logos + model badges in names.json); grade words shared by makes (ELITE, DVVT, SE) are left out
+_BADGE_MAKE = {b: b for b in ("PERODUA", "PROTON", "TOYOTA", "HONDA", "NISSAN", "MAZDA", "SUZUKI", "MITSUBISHI", "HYUNDAI", "KIA",
+                              "ISUZU", "FORD", "VOLKSWAGEN", "MERCEDES-BENZ", "BMW", "LEXUS", "SUBARU", "PEUGEOT", "BYD", "CHERY",
+                              "DAIHATSU", "INOKOM", "NAZA", "HICOM", "AUDI", "VOLVO", "MINI")}
+_BADGE_MAKE.update({m: "PERODUA" for m in ("MYVI", "AXIA", "BEZZA", "ALZA", "VIVA", "KANCIL", "KENARI", "KELISA", "ARUZ", "ATIVA")})
+_BADGE_MAKE.update({m: "PROTON" for m in ("SAGA", "PERSONA", "WAJA", "WIRA", "IRIZ", "PREVE", "EXORA", "X50", "X70", "FLX")})
+_BADGE_MAKE.update({m: "TOYOTA" for m in ("VIOS", "YARIS", "HILUX", "AVANZA", "VELLFIRE", "ALPHARD", "INNOVA", "CAMRY", "WISH")})
+_BADGE_MAKE.update({m: "HONDA" for m in ("CITY", "JAZZ", "CIVIC", "ACCORD", "I-VTEC", "ECO IDLE", "HR-V", "CR-V")})
+_BADGE_MAKE.update({m: "NISSAN" for m in ("ALMERA", "LIVINA", "X-TRAIL", "NAVARA")})
+
+
 def brand_of(vehicle):
     w = (vehicle or "").upper().split()
     return " ".join(w[:2]) if w[:2] in _TWO_WORD else (w[0] if w else "")
@@ -80,6 +91,19 @@ def apply_case(rows, vehicle, norm, save=None):
                     log.append(f"model swap -> {rep}")
     if swapped:
         save()
+    # user 2026-12-15 (b18 VJW4318): a Hilux / any pick-up always has a Tailgate, never a Boot Lid (also after name merges such as
+    # Bootlid Rear -> Boot Lid that run after predict_case's door rule)
+    if re.search(r"\bpick ?-?up\b|\bdbl\.? ?cab\b|\b(double|single) cab\b|\b[DS] ?/? ?C\b|\bHILUX\b|\bNAVARA\b|\bTRITON\b|\bRANGER\b|\bD-?MAX\b|\bAMAROK\b", vehicle, re.I):
+        for r in rs_with_name(rows):
+            if re.match(r"^Boot ?Lid", r["name"]):
+                new = re.sub(r"^Boot ?Lid", "Tailgate", r["name"]); log.append(f"#{r.get('n', '?')}: {r['name']} -> {new} (pick-up)"); r["name"] = new
+            r["alts"] = [re.sub(r"^Boot ?Lid", "Tailgate", a) for a in r.get("alts", [])]
+    # user 2026-12-15 (b18 CCC2817 Avanza): every make EXCEPT Perodua has no separate Headlamp Panel photo name -> Front Panel Assembly
+    if vehicle and not re.search(r"\bPERODUA\b", vehicle, re.I):
+        for r in rs_with_name(rows):
+            if re.match(r"^Headlamp Panel( (LH|RH))?$", r["name"]):
+                log.append(f"#{r.get('n', '?')}: {r['name']} -> Front Panel Assembly (not Perodua)"); r["name"] = "Front Panel Assembly"
+            r["alts"] = list(dict.fromkeys("Front Panel Assembly" if re.match(r"^Headlamp Panel( (LH|RH))?$", a) else a for a in r.get("alts", [])))
     brand = brand_of(vehicle)
     for r in rs_with_name(rows):   # only names the naming rules allow (merged spelling, banned names dropped)
         n0 = norm(r["name"])
@@ -91,6 +115,17 @@ def apply_case(rows, vehicle, norm, save=None):
         r["name"] = n0 or r["name"]
         if brand and r["name"].endswith("Badge (LOGO)"):   # playbook 11: a bare logo badge = the car's brand, in CAPITALS
             r["name"] = r["name"].replace("(LOGO)", "(" + brand + ")")
+        # user 2026-12-15 (b18 CDT2000 Vellfire got "Tailgate Badge (PERODUA)" x4): the badge follows the car model -> another
+        # make's logo or another make's model badge becomes the car's own (its model word when that badge exists, else its brand)
+        mb = re.match(r"^(Grille|Boot Lid|Tailgate) Badge \((.+)\)$", r["name"])
+        if brand and mb and mb.group(2) != brand:
+            owner = _BADGE_MAKE.get(mb.group(2))
+            if owner and owner != brand:
+                mw = next((w for w in vehicle.upper().split()[1:] if w in _BADGE_MAKE and _BADGE_MAKE[w] == brand), None)
+                is_logo = _BADGE_MAKE.get(mb.group(2)) == mb.group(2)   # another make's LOGO -> our logo; its MODEL badge -> our model word
+                new = "%s Badge (%s)" % (mb.group(1), brand if is_logo else (mw or brand))
+                log.append(f"#{r.get('n', '?')}: {r['name']} -> {new} (badge follows the car)")
+                r["name"], r["conf"] = new, min(r.get("conf", 0), 0.59)
         r["alts"] = list(dict.fromkeys(n for n in map(norm, r.get("alts", [])) if n))
     # user 2026-11-03: a car with Rear Lamp Inner also has Rear Lamp Outer (and the other way round) -> plain "Rear Lamp LH/RH" becomes the missing one
     have = {m.group(1) for m in (re.match(_LAMP_PAIR, r["name"]) for r in rs_with_name(rows)) if m}
