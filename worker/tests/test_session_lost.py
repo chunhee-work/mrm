@@ -665,3 +665,39 @@ def test_a_logout_is_not_put_back_while_the_saved_login_cannot_be_used(tmp_path)
     sync_sessions(cfg(tmp_path), SessRepo([row()]), launch=lambda a: None, inspect=lambda p: LOGGED_IN, relogin=lambda o, p: "ok")
     assert "o1" not in loop.NO_LOGIN  # the user saved the login again and it worked
     loop.NO_LOGIN.clear()
+
+
+def test_a_login_saved_again_that_finds_the_session_live_ends_the_no_login_state():
+    """Round 4: verify_once accepting the re-saved login through the session_live path must also clear NO_LOGIN and the mark."""
+    from types import SimpleNamespace
+
+    from autopilot_worker import loop
+
+    loop.NO_LOGIN.add("o1")
+    FORCE_RELOGIN["o1"] = time.monotonic()
+
+    class Repo:
+        def claim_verify(self, skip=()):
+            return {"org_id": "o1"}
+
+        def owner_email(self, org):
+            return None
+
+        def finish_verify(self, *a, **k):
+            pass
+
+    import autopilot_worker.login_flow as lf
+    orig = lf.run_verify
+    lf.run_verify = lambda claimed, master, fetch: {"verify_state": "ok", "session_live": True}
+    try:
+        c = SimpleNamespace(slots=1, mailer=None, state_dir="/tmp", accounts={"default": 9222}, org_accounts={"o1": "default"})
+        import autopilot_worker.chrome_ports as cp
+        orig_cur = cp.current
+        cp.current = lambda cfg=None: cp.make_map({"default": 9222}, {"o1": "default"}, {}, on=False)
+        try:
+            loop.verify_once(c, Repo(), lambda u, p, port: {}, b"k")
+        finally:
+            cp.current = orig_cur
+    finally:
+        lf.run_verify = orig
+    assert "o1" not in loop.NO_LOGIN and "o1" not in FORCE_RELOGIN

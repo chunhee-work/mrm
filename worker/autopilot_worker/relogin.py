@@ -325,7 +325,7 @@ def _try_once(cfg, repo, org_id: str, port: int, *, fetch_page, master: bytes, n
         _write_or_keep(repo, org_id, "relogin_cred_unread" if unread else "relogin_cred_gone", try_id)
         log_line(org_id, "cred_unread" if unread else "cred_gone", now=now)
         _asked[org_id] = t + NOTHING_TYPED_WAIT - ATTEMPT_EVERY  # nothing was typed and it cannot fix itself in seconds: not an audit row every 5 s
-        return "cred"
+        return "cred_unread" if unread else "cred"  # only "cred" means the saved login is unusable (the loop then stops putting jobs back)
     nonce = row.get("password_nonce")
     try:
         if not nonce:  # the block must be tied to the typed password; without its nonce nothing is typed

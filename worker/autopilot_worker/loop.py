@@ -402,11 +402,11 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
             print(f"login check put back, no try counted: reason={reason}", file=sys.stderr, flush=True)
     else:
         _verify_wait.pop(org, None)
-        if decision.get("verify_state") == "ok" and not decision.get("session_live"):
-            # egm r6: a check that logged in is a worker login too, so a logout soon after it is a push-out (rule c), as after a re-login
-            RELOGIN_OK[org] = t
-            with SESSION_LOCK:
-                FORCE_RELOGIN.pop(org, None)  # a login the user saved again worked: the logout mark is over
+        if decision.get("verify_state") == "ok":
+            if not decision.get("session_live"):
+                RELOGIN_OK[org] = t  # a check that logged in is a worker login too (a logout right after it is a new one)
+            with SESSION_LOCK:  # the saved login is accepted, a typed login or a session already live: the old logout is over
+                FORCE_RELOGIN.pop(org, None)
                 NO_LOGIN.discard(org)
     email = repo.owner_email(org) if decision.get("email") else None
     repo.finish_verify(org, decision, email_to=email, poster=cfg.mailer)

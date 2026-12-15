@@ -404,7 +404,7 @@ def test_a_db_error_after_booking_still_writes_the_outcome_row_before_any_new_tr
 
     repo = Down(booking={"booked": True, "reason": None, "streak_first": False, "try_id": 7})
     out, fetched, _ = go(tmp_path, repo, OK_PAGE, now=lambda: 0.0)
-    assert out == "cred" and fetched == []
+    assert out == "cred_unread" and fetched == []
     out, fetched, _ = go(tmp_path, repo, OK_PAGE, now=lambda: 100.0)
     assert out == "pending" and fetched == []  # kept: no new booking
     repo.down = False
