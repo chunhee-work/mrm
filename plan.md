@@ -1,3 +1,68 @@
+# plan.md — Autopilotclaim project plan
+
+**Status 2026-12-15:** §A below is the live plan (owner review of 2026-12-15, reports in `docs/plan-review-2026-12-15/` and
+`egm-mac/resolve-2026-12-15/`). §0-§9 further down are the original hand-over plan of 2026-11-14, kept for history; where they
+disagree with §A, §A wins.
+
+## A. Where we are and what comes next (2026-12-15)
+
+### A1. What runs today
+| Part | Today | Was in the 2026-11-14 plan |
+|---|---|---|
+| Website | Next.js on Vercel (`autoclaim-web`, team chunhee-work), Neon Postgres, Better Auth + Resend, Turnstile; brand Autopilotclaim, autopilotclaim.com | same stack; brand open |
+| Case files | Cloudflare R2, auto-deleted after 30 days; worker deletes a case's files on the Mac mini when the case is done | Vercel Blob (paused 2026-12-01, free tier full) |
+| Merimen browser | One Mac mini (since 2026-12-02), Chrome over CDP on the worker's own port, one Chrome profile per Merimen account | Browserbase cloud browser (dropped) |
+| Merimen login | Worker logs in itself with the firm's saved, encrypted login; after a logout it always logs in again until it works (owner 2026-12-11) | user logs in by hand in a live view; "no passwords stored" |
+| Case work | The owner's Mac scripts (`phase_a.py` → `phase_b.py` → `apply_plan.py` → `finish.py`), see CLAUDE.md table and `egm-mac/design.md` | rewritten pipeline |
+| Several cases | `WORKER_SLOTS=20` on the Mac mini (set 2026-12-05; owner 2026-12-15: keep this number) | one case at a time |
+| Payments | Lemon Squeezy cards + toyyibPay FPX, credit packs (plan #12) built | provider open |
+| AI cost | ≈ RM4.4 per case (≈ USD 1), under the USD 2.5 target | ≈ USD 10.6 |
+
+### A2. Stage status
+- Stage 1 (foundation): done.
+- Stage 2 (real case end to end through the website): done, first case NCH5773 on 2026-11-30.
+- Stage 3: cost target met; "10 cases in a row, cost shown, credits deducted" not yet shown (milestone N2 below).
+- Stage 4: GPU cloud worker, Malaysian browser server, WhatsApp intake, Chrome extension: dropped (CLAUDE.md lists WhatsApp intake as not used; extension dropped 2026-11-16).
+
+### A3. Owner rules added since 2026-11-14 (they bind every change)
+- Never submit to the insurer; a person submits in Merimen (2026-11-28).
+- The worker stops only for a missing document and the user's 「完成」, plus the kept safety stops, each shown in the UI with reason and fix (2026-11-29, 2026-11-30, 2026-12-05).
+- Never stop at a Merimen step: try once, then pass, and put a note on "Ready to submit" (2026-12-06). Exception decided 2026-12-15: an open Merimen case of the same plate stops case creation (Merimen cases cannot be deleted).
+- Photo naming by the on-site photo model only; the UI never mentions Claude (2026-12-01).
+- Re-login at once after a logout, until it works (2026-12-01, 2026-12-11); one Merimen account can be logged in from several places.
+- Same plate twice: the second case waits for the first (2026-12-05).
+- Merimen terms / PDPA check: skipped by the owner (2026-12-15).
+
+### A4. Next milestones (owner 2026-12-15)
+**N1. Safety before a second firm**
+1. The worker gets its own `~/mrm-bot`; each run gets its own folder, so one case's files can never land in another case (egm-mac open questions 5 and 8).
+2. Before creating a Merimen case, stop if the account's worklist already has an open case of the plate, whoever made it (egm-mac Q10).
+3. The worker pulls a pinned rules tag, not `main`; CI runs `worker/tests/test_mac_*.py` on every rules commit (egm-mac Q11).
+4. Each finished case keeps a small record without IC numbers or addresses (fields typed, parts, prices, totals), so a later dispute can be answered after the files are deleted.
+5. A written restore recipe for the Mac mini and a daily "worker alive" alert.
+6. Worker PRs pass the replay test (`tools/replay/replay.py`) before merge.
+
+**N2. Prove it:** 10 real cases in a row through the website; the owner checks each in Merimen; the timeline shows each case's minutes, cost and every stop or note.
+
+**N3. One pilot firm**, invoiced by hand; card/FPX checkout opened to all after about 3 paying firms.
+
+Until N3: no new UI polish (bug fixes only).
+
+**Targets:** 100 cases at once and 3.5 min per case stay the long-term goals; today's working number is 20 at once. Per-case minutes go on the timeline (N2) so the real number is known.
+
+### A5. Waiting for the owner (explained 2026-12-15)
+- Step 2 planner sees only its own case and has no web search (egm-mac Q8, recommended).
+- One mail to the owner for each stop only we can fix (egm-mac Q12, recommended).
+- Customer consent text before a firm's Merimen login is saved (Claude drafts it; consent from the customer firm).
+- Managed service (we upload and name photos for the first firms) as a way to start; doc-only product: not now.
+
+### A6. Sub-plans
+`egm-mac/design.md` (worker runs the Mac scripts), `egm-260/design.md` (Step 2 stops and notes, §9), `egm-178`, `egm-273` (doorbell), `egm-282`, open plan issues on GitHub (label `plan`).
+
+---
+
+# Original hand-over plan (2026-11-14, history)
+
 # plan.md — Build the MRM website (hand-over to a new AI agent)
 
 Written 2026-11-14 by the agent that built the current system, for the agent that will build the website.
@@ -8,7 +73,7 @@ Read this file in full before you write any code.
 ## 0. Start here
 
 ```bash
-git clone https://github.com/chunhee00/mrm.git
+git clone https://github.com/chunhee-work/mrm.git
 cd mrm
 ```
 

@@ -1,3 +1,5 @@
+Status: resolved (owner 2026-12-15: all recommendations accepted; slots stay 20; terms/PDPA check skipped; items 2, 5, 6, 16 explained, awaiting answer)
+
 # Goldfish Annotated Review Report
 
 **Target:** `plan.md` (`full file`, written 2026-11-14)

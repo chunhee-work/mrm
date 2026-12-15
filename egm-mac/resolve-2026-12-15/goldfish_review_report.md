@@ -1,3 +1,5 @@
+Status: resolved (owner 2026-12-15: all recommendations accepted; slots stay 20; terms/PDPA check skipped; items 2, 5, 6, 16 explained, awaiting answer)
+
 # Goldfish Annotated Review Report
 
 **Target:** `egm-mac/design.md` (`full file`, rev 22, 2026-12-05)
