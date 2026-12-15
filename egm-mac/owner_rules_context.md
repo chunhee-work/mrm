@@ -9,7 +9,7 @@ Taken from the project's saved owner decisions. Each line is a rule the design m
 - Merimen login is automatic 24/7: worker code (never the agent) logs in with saved credentials, only when a job needs
   Merimen, at most 2 tries, then stop and notify. After being kicked out, log in again at once (2026-12-01).
   **Superseded 2026-12-11 (owner):** always log in again until it works; a logout no longer stops a case, except
-  with re-login off or not set up, or during the 6 h re-login hold (in both, 4 logouts count as 4 tries and stop the case).
+  with re-login off or not set up, or during the 6 h re-login hold (in both, a logout counts as a try, and 4 counted tries stop the case).
   What still holds of the old rule: a password Merimen rejects is not typed again until the user saves the login again,
   an unclear answer blocks the re-login for 24 h, and a second unclear answer in a row stops it. The owner is mailed once for 6 put-backs
   in 6 h with nothing typed, an unclear answer, a code (OTP) prompt, a try whose outcome was never written, and the try

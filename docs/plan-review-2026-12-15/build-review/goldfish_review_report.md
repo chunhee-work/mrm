@@ -160,3 +160,18 @@ Project rule (owner 2026-11-28): no round cap; loop continues.
 | code-13-3 | codebase | Nit | 25 min pause only with >1 slot | PROPOSE FIX: plan.md A1 says so (rev note already does) |
 | code-13-4 | codebase | Nit | "every head-start attempt ends an earlier one" contradicts `_same_run` keep | PROPOSE FIX: exception added |
 | code-13-1,2,5 | codebase | Nit | HOME launch record, `~/Library`, child PYTHONPATH | DECLINE |
+
+## Round 14 (head d514190) — not clean (5 Major, all comprehension); codebase reviewer: 0 Blocker / 0 Major (second clean codebase round)
+
+| id | reviewer | sev | finding | decision |
+|---|---|---|---|---|
+| comp-14-1 | comprehension | Major | Flow 2 head-start sentence unparseable; `LANES` not in Switches | PROPOSE FIX: split into 4 bullets (lanes / early start / end-of-Phase-A / limit); `LANES` added to Switches |
+| comp-14-2 | comprehension | Major | Flow 4 "except … also" reads as excepting skipped attempts | PROPOSE FIX: "including one then skipped"; exception moved to its own clause |
+| comp-14-3 | comprehension | Major | 25 min pause missing from Stops "Put back"; pause vs hold not defined | PROPOSE FIX: added there, with "pause" (25 min) vs "hold" (6 h) |
+| comp-14-4 | comprehension | Major | "books a re-login" not tied to forced re-login; why >1 slot | PROPOSE FIX: "books a forced re-login (`FORCE_RELOGIN`)"; one slot has no other job to hold back |
+| comp-14-5 | comprehension | Major | "part that still holds" parenthetical misplaced | PROPOSE FIX: moved right after "superseded … for logouts" |
+| comp-14-8 | comprehension | Nit | worklist check not built yet | PROPOSE FIX: "once built, plan N1.2" |
+| comp-14-12 | comprehension | Nit | "4 logouts count as 4 tries" | PROPOSE FIX: "a logout counts as a try, 4 counted tries stop" |
+| comp-14-6,7,9,10,11 | comprehension | Nit | wording | DECLINE |
+| code-14-2,3,4 | codebase | Nit | 25 min from latest logout; held org pauses only after login form; step 9 failure path; beside-planner waited for, not ended | PROPOSE FIX |
+| code-14-1,5 | codebase | Nit | cooldown sets no hold; old "logged out N times" mapping kept in case-stop.ts | DECLINE |
