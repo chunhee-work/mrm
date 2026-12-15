@@ -3,11 +3,18 @@
 Rev 1 (2026-11-29) was the plan; the code was built from it and has moved on (Mac mini host, several cases at once, head-start
 planner). Rev 2-22 came from the egm review of 2026-12-05 (`egm-mac/goldfish_review_report.md`).
 Owner rules this design must keep: `egm-mac/owner_rules_context.md`.
-Rev 23 (2026-12-15, plan review `egm-mac/resolve-2026-12-15/`; rev 2-23 describe the code as it is now, plus decisions still to build): a logout by itself no longer holds the org for 6 h (only the re-login hold does; each logout still pauses taking that org's Merimen jobs for up to 25 min, `FORCE_TTL`, or until a re-login works) and
-no longer stops a case (PR #301, owner 2026-12-11; a logout still counts as a try during the 6 h re-login hold, whose triggers are listed under Stops, and with re-login off or not built; Stops "Put back" lists the switches); head-start cap
-2 → 6 (2026-12-11, `mac_headstart._live_max()` / `WORKER_HEADSTART_MAX`, no PR number recorded) and the plan beside the photo work (PR #310); Phase A on two lanes (PR #309); colour / odometer kept per case (PR #311); Step 2 notes vs stops follow `egm-260/design.md` §9;
-slots stay 20 (owner 2026-12-15); owner answers to open questions 5, 8, 10, 11 recorded below (10 partly; what is left is noted there) (12 waiting for the owner; 6, 7, 9 and 13 still open). Where this file and `egm-260/design.md` §9 differ on
-stops and notes, §9 wins.
+Rev 23 (2026-12-15, plan review `egm-mac/resolve-2026-12-15/`; rev 2-23 describe the code as it is now, plus decisions still to build).
+What changed since rev 22:
+- A logout no longer stops a case (PR #301, owner 2026-12-11). Each logout books a re-login and, with more than one slot, the worker
+  takes none of that org's Merimen jobs until a re-login works, for up to 25 min (`loop.FORCE_TTL`). If no re-login works in those
+  25 min, the org is held for 6 h (the re-login hold; its other triggers are listed under Stops).
+- A logout still counts as one of 4 tries, and so can stop a case, in two cases only: during that 6 h hold, and when re-login is off or
+  not built. Stops "Put back" lists the switches.
+- Head-start cap 2 → 6 (2026-12-11, `mac_headstart._live_max()` / `WORKER_HEADSTART_MAX`, no PR number recorded); the plan runs
+  beside the photo work when there was no head start (PR #310); Phase A runs on two lanes (PR #309); colour / odometer kept per case (PR #311).
+- Step 2 notes vs stops follow `egm-260/design.md` §9; where this file and §9 differ on stops and notes, §9 wins.
+- Slots stay 20 (owner 2026-12-15). Owner answers to open questions 5, 8, 10, 11 are recorded below (10 partly; what is left is noted
+  there); 12 waits for the owner; 6, 7, 9 and 13 are still open.
 
 ## Goal
 Owner decision 2026-11-29 16:08 MYT: the website worker does a case by running the existing Mac scripts
@@ -31,7 +38,7 @@ showing Phase B's steps is a next-plan item. In all at most 36 script rows after
 timeline, are measured; its "waited" part also holds the job's own rules pull).
 
 **The targets are not reachable as built** (review round 2): Phase A alone took about 4 min (`config.py`; two lanes since PR #309, not re-measured), at most 6 (default, `WORKER_HEADSTART_MAX`) Step 2 head
-starts run on the host at once (`mac_headstart._live_max()`, 2 → 6 on 2026-12-11, `WORKER_HEADSTART_MAX`; with no head start the plan now runs beside Phase B's photo work on a case's first Phase B, not on TEST runs, switch `WORKER_PLAN_BESIDE_PHOTOS`, thrown away and planned again if the planner run failed or the names changed; if it changed a guarded batch file, the file is put back and Phase B stops instead, PR #310), so most cases plan in full after 「完成」 (a planner run of up to 900 s,
+starts run on the host at once (`mac_headstart._live_max()`, 2 → 6 on 2026-12-11, `WORKER_HEADSTART_MAX`; a case with no head start plans beside Phase B's photo work instead, see Flow 3), so most cases plan in full after 「完成」 (a planner run of up to 900 s,
 retried after 30 s and 90 s on a busy API), and a head start is thrown away when the rules commit moved. Reaching 3.5 min and 100
 cases needs, at least: a measured time budget per step (Phase A, desk dump, phase_b.py, planner, apply_plan, finish), a host head-start
 limit at least as high as the slots in use (it went from 2 to 6, still below 20 slots), and a load test on the Mac mini (below). The rest is not built yet.
@@ -121,7 +128,7 @@ limit at least as high as the slots in use (it went from 2 to 6, still below 20 
    report, Step 2 catalogue + draft plan (step 12, skipped with `SPEC=0`; with no fresh catalogue there is no head start, and with no
    catalogue file at all Phase B stops: phase_b.py prints "NO head-start catalogue", a stop only we can fix; an older catalogue
    another case or the owner's run left is not refused by Phase B, see Risks), then, on a live run only (TEST / dry run starts
-   none), the **Step 2 head start** (on a live run phase_a.py tries it early, in lane 1 right after step 12, which lane 1 runs once lane 2 has finished step 9, and before lane 1's step 7; lane 2 goes on with steps 8, 10, 11 at the same time; with `LANES=0` the order is 5, 6, 9, 12, head start, 7, 8, 10, 11, only on worker runs (`MRM_WORKER`; the owner's own Mac runs never start one), by calling the worker's
+   none), the **Step 2 head start** (phase_a.py's numbered steps run on two threads, "lanes" (`run_lanes`): lane 1 runs steps 5 and 6, waits for step 9, then runs 12, the head start and 7; lane 2 runs 9, 8, 10 and 11. On a live run phase_a.py tries the head start early, in lane 1 right after step 12, which lane 1 runs once lane 2 has finished step 9, and before lane 1's step 7; lane 2 goes on with steps 8, 10, 11 at the same time; with `LANES=0` the order is 5, 6, 9, 12, head start, 7, 8, 10, 11, only on worker runs (`MRM_WORKER`; the owner's own Mac runs never start one), by calling the worker's
    `mac_headstart.start` in a child Python process, so the same checks and the same limit apply: it starts only if this run's final names already exist, and the
    detached run is outside the host lock and outlives Phase A; switch `HEADSTART_EARLY`, default on; the worker's `mac_headstart.start` at the end of Phase A keeps
    that run only when names, rules commit and catalogue are unchanged, else ends it and starts again, and starts one when the early start did not; at most 6 at once on the host, checked and recorded under one file lock; a
@@ -158,7 +165,7 @@ limit at least as high as the slots in use (it went from 2 to 6, still below 20 
    `mac_plan.PLANNER_DENY`), whatever the checkout allows. Any other command the checkout allows outside `PLANNER_DENY` (which also refuses `git`, `gh`, `ssh`, `scp`) still runs, for example other `python3` runs (open question 11). `mac_headstart.plan` reuses the head-start plan, revises only changed names, or
    plans in full. In Phase B a batch file the agent changed anyway is put back and the case stops; the head-start run has only the
    deny list (no snapshot check). There is no host-wide limit on Phase B planner runs, the plan beside the photo work included (only head starts count toward the 6), so with 20 slots up to 20 Phase B planner runs plus up to 6 head starts (detached, they outlive Phase A's slot) can be live at once. Every head-start
-   attempt of a case (also one then skipped for the limit, a stale catalogue or the switch) and a Phase B with no snapshot first
+   attempt of a case (except the end-of-Phase-A start that keeps an unchanged early run, see Flow 2; also one then skipped for the limit, a stale catalogue or the switch) and a Phase B with no snapshot first
    end an earlier head start of the same case still running (a second Phase A, for new files); one whose pid cannot be proven to
    be that run is left, and then no new head start runs (Phase B plans in full).
    Its cost and its notes, every script line on the timeline and every case line (the stop text the popup shows; not the worker's own "Prepared:" and

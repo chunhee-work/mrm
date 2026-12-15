@@ -147,3 +147,16 @@ Project rule (owner 2026-11-28): no round cap; loop continues.
 | code-12-1 | codebase | Major | every logout pauses the org up to 25 min (`FORCE_RELOGIN`, `paused_orgs`, `FORCE_TTL`), doc said only the hold pauses | PROPOSE FIX: rev header, Stops bullet, plan.md A1 |
 | code-12-2 | codebase | Major | mails for rejected password / locked / second unclear are outside `MAIL_KINDS` | PROPOSE FIX: owner_rules lists them (`relogin.finish`) |
 | code-12-3 | codebase | Nit | plan beside photos is joined when phase_b.py ends, not "before apply_plan" | PROPOSE FIX |
+
+## Round 13 (head 1a05065) — not clean (4 Major, all comprehension); codebase reviewer: 0 Blocker / 0 Major
+
+| id | reviewer | sev | finding | decision |
+|---|---|---|---|---|
+| comp-13-1 | comprehension | Major | lanes and step numbers not defined in Flow 2 | PROPOSE FIX: Flow 2 now says what each lane runs (`run_lanes`) |
+| comp-13-2 | comprehension | Major | how the 25 min pause relates to the 6 h hold | PROPOSE FIX: "if no re-login works in 25 min, the org is held 6 h" in rev note and plan.md A1 |
+| comp-13-3 | comprehension | Major | rev 23 note one unreadable sentence | PROPOSE FIX: split into a bullet list |
+| comp-13-4 | comprehension | Major | Targets parenthetical carries the whole plan-beside feature | PROPOSE FIX: replaced by a pointer to Flow 3 |
+| comp-13-5..13 | comprehension | Nit | duplicate hold trigger lists, `~` meanings, "normal HOME", "limit that governs", dropped stops, terms, R2 rule wording | DECLINE |
+| code-13-3 | codebase | Nit | 25 min pause only with >1 slot | PROPOSE FIX: plan.md A1 says so (rev note already does) |
+| code-13-4 | codebase | Nit | "every head-start attempt ends an earlier one" contradicts `_same_run` keep | PROPOSE FIX: exception added |
+| code-13-1,2,5 | codebase | Nit | HOME launch record, `~/Library`, child PYTHONPATH | DECLINE |
