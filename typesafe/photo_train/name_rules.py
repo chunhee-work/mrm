@@ -93,7 +93,7 @@ def apply_case(rows, vehicle, norm, save=None):
         save()
     # user 2026-12-15 (b18 VJW4318): a Hilux / any pick-up always has a Tailgate, never a Boot Lid (also after name merges such as
     # Bootlid Rear -> Boot Lid that run after predict_case's door rule)
-    if re.search(r"\bpick ?-?up\b|\bdbl\.? ?cab\b|\b(double|single) cab\b|\b[DS] ?/? ?C\b|\bHILUX\b|\bNAVARA\b|\bTRITON\b|\bRANGER\b|\bD-?MAX\b|\bAMAROK\b", vehicle, re.I):
+    if re.search(r"\bpick ?-?up\b|\bdbl\.? ?cab\b|\b(double|single) cab\b|\b[DS] ?/? ?C\b|\bHILUX\b|\bNAVARA\b|\bTRITON\b|\bRANGER\b|\bD-?MAX\b|\bAMAROK\b|\b4 ?X ?4\b|\b4WD\b", vehicle, re.I):
         for r in rs_with_name(rows):
             if re.match(r"^Boot ?Lid", r["name"]):
                 new = re.sub(r"^Boot ?Lid", "Tailgate", r["name"]); log.append(f"#{r.get('n', '?')}: {r['name']} -> {new} (pick-up)"); r["name"] = new
