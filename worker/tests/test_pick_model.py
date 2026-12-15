@@ -122,3 +122,30 @@ def test_b16_year_only_brackets_and_a_used_import_by_the_year_made():
         assert m.pick({"TOYOTA": imp}, case)["closest"] == "a20"  # registered 2020: both brackets hold it, the first option wins the tie
         r = m.pick({"TOYOTA": imp}, {**case, "status": "KENDERAAN IMPORT TERPAKAI"})
         assert r["status"] == "OK" and r["pick"] == "a15"  # made 2015: only [15-] holds the year made
+
+
+# Mac b18 2026-12-15 (playbook 12 rule 5 + 16): Saga 1.3L CVT with no trim word = Executive; the Japanese model code from the RC text or a
+# Japanese chassis number decides, and the green Grey Import option with that code wins. Both copies. Made-up data.
+SAGA = [opt("std", "Saga 2016 On 4 Dr Sal 1.3 Standard (A) [09/16-12/19]"), opt("exe", "Saga 2016 On 4 Dr Sal 1.3 Executive (A) [09/16-12/19]")]
+SAGA_CASE = {"make": "PROTON", "rcModel": "PROTON / SAGA 1.3L CVT", "cc": "1332", "transmission": "Auto", "body": "4 Dr Sal", "jpjReg": "10/05/2018", "year": "2018"}
+VELL = [opt("g20", "Vellfire MPV 3.5 DBA-GGH20W (A) [08-]", green=False), opt("a25", "Vellfire MPV 2.4 (Grey Import) DBA-ANH25W (A) [08-]"),
+        opt("a20", "Vellfire MPV 2.4 (Grey Import) DBA-ANH20W (A) [08-]")]
+VELL_CASE = {"make": "TOYOTA", "rcModel": "TOYOTA / VELLFIRE", "cc": "2362", "transmission": "Auto", "body": "MPV", "jpjReg": "03/02/2014", "year": "2010",
+             "status": "KENDERAAN IMPORT TERPAKAI"}
+
+
+def test_b18_saga_cvt_without_a_trim_is_executive():
+    for m in _both():
+        r = m.pick({"PROTON": SAGA}, SAGA_CASE)
+        assert r["status"] == "OK" and r["pick"] == "exe" and "saga-cvt-executive" in r["why"]
+        assert m.pick({"PROTON": SAGA}, {**SAGA_CASE, "rcModel": "PROTON / SAGA 1.3L STANDARD CVT"})["pick"] == "std"  # an RC trim still wins
+
+
+def test_b18_japanese_model_code_from_the_rc_or_the_chassis():
+    for m in _both():
+        assert m.pick({"TOYOTA": VELL}, VELL_CASE)["status"] == "UNSURE"   # the RC alone cannot tell ANH20 from ANH25
+        r = m.pick({"TOYOTA": VELL}, {**VELL_CASE, "chassis": "ANH25-8055326"})
+        assert r["status"] == "OK" and r["pick"] == "a25" and "jcode:ANH25" in r["why"] and "grey-green" in r["why"]
+        r = m.pick({"TOYOTA": VELL}, {**VELL_CASE, "rcModel": "TOYOTA / VELLFIRE DBA-ANH20W", "chassis": "ANH25-8055326"})
+        assert r["status"] == "OK" and r["pick"] == "a20"   # the RC's own code comes first; DBA- is not a trim word
+        assert m.pick({"TOYOTA": VELL}, {**VELL_CASE, "chassis": "JTEBX3FJ10K012345"})["status"] == "UNSURE"   # a local VIN has no code

@@ -13,7 +13,7 @@ import json, os, re, sys
 
 SYN = {"AV": ["ADVANCE", "ADVANCED", "AV"], "ADVANCE": ["ADVANCE", "ADVANCED", "AV"], "BASE": ["B-LINE", "BASE"],
        "BASELINE": ["B-LINE", "BASE LINE"], "HIGH": ["GLS", "HIGH"], "STD": ["STANDARD"], "STANDARD": ["STANDARD"]}
-STOP = {"AUTO", "AUTOMATIK", "AUTOMATIC", "MANUAL", "CVT", "AT", "MT", "L", "I-VTEC", "IVTEC", "VVT", "DOHC", "2WD", "4WD", "TURBO"}
+STOP = {"AUTO", "AUTOMATIK", "AUTOMATIC", "MANUAL", "CVT", "AT", "MT", "L", "I-VTEC", "IVTEC", "VVT", "DOHC", "2WD", "4WD", "TURBO", "DBA", "CBA", "DAA", "3BA", "5BA", "6AA", "LDA"}   # b18: Japanese emission prefixes (DBA-ANH20W) are not trim words
 
 
 def toks(s):
@@ -132,12 +132,17 @@ def score(opt, c):
     # trim words (everything in the RC model after the family, minus engine/transmission words)
     trims = []
     for x in rct[1:]:
+        x = re.sub(r"^(?:DBA|CBA|DAA|3BA|5BA|6AA|LDA)-", "", x)   # b18 BLN93: "DBA-ANH20W" -> ANH20W, as the grey-import options write it
         g = re.match(r"^\d(?:\.\d+)?L?([A-Z]+)$", x)          # "1.5G" -> G
         if g and g.group(1) not in STOP and g.group(1) != "L":
             trims.append(g.group(1))
         elif not re.match(r"^\d", x) and x not in STOP:
             trims.append(x)
-    if not re.search(r"EXECUTIVE|PREMIUM|PREMIER|SPORT|ELITE|LIMITED|HIGH", rc):   # RC names no upper trim -> prefer the base trim (Saga KER815/TBE8692: Standard)
+    # user 2026-12-15 (b18 VBU4435 "SAGA 1.3L CVT" got Standard): a Proton Saga RC with CVT and no trim word = Executive
+    saga_cvt = "SAGA" in rc and re.search(r"\bCVT\b", rc) and not re.search(r"EXECUTIVE|PREMIUM|PREMIER|STANDARD|STD", rc)
+    if saga_cvt and re.search(r"\bEXECUTIVE\b", T):
+        sc += 4; why.append("saga-cvt-executive")
+    elif not re.search(r"EXECUTIVE|PREMIUM|PREMIER|SPORT|ELITE|LIMITED|HIGH", rc):   # RC names no upper trim -> prefer the base trim (TBE8692: Standard)
         if re.search(r"\b(STANDARD|STD|BASE|B-LINE|N-LINE)\b", T):
             sc += 2; why.append("base-trim")
         elif re.search(r"\b(EXECUTIVE|PREMIUM|PREMIER|SPORT|ELITE|LIMITED)\b", T):
@@ -179,6 +184,26 @@ def score(opt, c):
             sc += 2; why.append("gen")
         else:
             sc -= 4; why.append("gen-out")
+    # b18 2026-12-15: a Japanese model code decides (playbook 12 rules 11 + 16). CDT2000 RC "VELLFIRE" with chassis ANH25-8055326 got
+    # a GGH20W option (3.5 V6); BLN93 RC "DBA-ANH20W" got the white option although the green "(Grey Import) ... ANH20W-..." exists.
+    # The code comes from the RC model text, else from a Japanese chassis number ("ANH25-8055326"; a local VIN has no dash).
+    jc = None
+    for x in toks(rc):
+        m = re.match(r"^(?:[0-9A-Z]{3}-)?([A-Z]{2,4}\d{2,3})[A-Z]{0,2}$", x)
+        if m and not re.match(r"^\d", m.group(1)):
+            jc = m.group(1); break
+    if not jc:
+        m = re.match(r"^([A-Z]{2,4}\d{2,3})[A-Z]{0,2}-\d{5,}$", str(c.get("chassis") or "").strip().upper())
+        jc = m.group(1) if m else None
+    if jc:
+        oc = set(re.findall(r"(?<![A-Z0-9])([A-Z]{2,4}\d{2,3})[A-Z]{0,2}(?=-|\)|\s|$)", T))
+        oc = {x for x in oc if not re.match(r"^(DR|SAL|MPV)\d", x)}
+        if jc in oc:
+            sc += 5; why.append("jcode:" + jc)
+            if "GREY IMPORT" in T and opt.get("c", "").endswith("1"):
+                sc += 2; why.append("grey-green")
+        elif oc:
+            sc -= 6; why.append("jcode-out")
     if opt.get("c", "").endswith("1"):
         sc += 1; why.append("green")
     return sc, why
@@ -240,6 +265,10 @@ def pick(opts, c, stats=None):
     return res
 
 
+# answers the user changed later: KER815 RC "SAGA 1.3L CVT" was taken as Standard in batch 3; user 2026-12-15: Saga CVT = Executive
+TRUTH_OVERRIDE = {"KER815": "8889"}
+
+
 def test():
     H = os.path.expanduser("~/mrm-bot"); opts = json.load(open(os.path.join(H, "model_opts_sinar.json")))
     cases = []
@@ -253,6 +282,7 @@ def test():
                               "body": v.get("body", ""), "jpjReg": R[p]["veh"].get("jpjReg", ""), "year": v.get("year") or R[p]["veh"].get("manYear", "")}, v["modelValue"]))
     ok = unsure_right = wrong = 0
     for p, c, truth in cases:
+        truth = TRUTH_OVERRIDE.get(p, truth)
         r = pick(opts, c)
         right = r["pick"] == truth
         tt = next((o["t"] for o in opts.get(c["make"].upper(), []) if o["v"] == truth), "?")
