@@ -156,6 +156,17 @@ def one(p):
         o = safe("setqty.mjs", c, e, "session_base.txt", json.dumps({_key(x): "9" for x in wq})); out.append("cowl clips qty 9: " + (o.strip()[-120:] or str(len(wq))))
         for x in wq:
             x[1] = "9"
+    # b19 2026-12-17 (Mac QCL288 Yaris, catalogue = ONE value "Tailgate Hinge LH"): playbook 07: one Boot Lid / Tailgate Hinge row (or one
+    # Tailgate Support Strut row) = qty 2 + "Rear LH & Rear RH", even when its name says LH or RH
+    rp = side_guard.rear_pairs(R, {n: v for n, v in cm if str(v).strip()})
+    rq = {k: "2" for k, d in rp.items() if d["qty"]}
+    if rq:
+        o = safe("setqty.mjs", c, e, "session_base.txt", json.dumps(rq)); out.append("hinge/strut qty 2: " + (o.strip()[-120:] or json.dumps(rq))); DIRTY.add(p)
+        for x in R:
+            if _key(x) in rq: x[1] = "2"
+    for k, d in rp.items():
+        if d["cmt"]: fix[k] = d["cmt"]
+        if d.get("note"): out.append(f"⚠ {k} {d['note']}")
     for x in R:
         key = re.sub(r"\s*\[.*$", "", x[0]).strip()
         if x[1] == "2" and re.search(CMT_RX, key) and not re.search(r"Door .*Hinge", key) and key not in has:
@@ -218,12 +229,14 @@ env = {**os.environ, "ROWS_STATE": "1", "REUSE": ",".join(p for p in plates if f
 py = lambda path, *a, **k: subprocess.Popen([sys.executable, path, *a], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,  # noqa: E731
                                             cwd=REPO, env={**k.pop("base", os.environ), **k})
 SC = os.path.join(REPO, "tools/naming-desk/sync_check.py")
+# b19 2026-12-17 (Mac QCL288: false "ADD? Front Number Plate"): checkall rewrites state/sel_<P>_now.json and sync_check reads the Misc ticks
+# from that same file -> run together, sync_check found it empty. So the sync checks start only after checkall has finished.
 j_chk = py(os.path.join(REPO, "tools/batch/checkall.py"), B, *plates, base=env)
+chk = j_chk.communicate()[0]
 j_syn = py(SC, os.environ["NAMES_DIR"], *plates) if os.environ.get("NAMES_DIR") else None
 # 2026-11-04 (user audit: 45 cases had photo items never selected): EVERY photo name vs the estimate rows, every case.
 # Any "ADD?" line must be resolved (tick / manual row / say why it is covered) before the case is done.
 j_full = py(SC, os.environ.get("NAMES_DIR", "/nonexistent"), *plates, FULL="1")
-chk = j_chk.communicate()[0]
 # 2026-12-06: the worker-only second delete of DOOR? / WINDSCREEN? rows after checkall is gone: one() deletes the same Thatcham adds
 # (side_guard.thatcham_extra) on every run and a delete still on the page after the second try is a "NOT DELETED" note; checkall only reports.
 print(chk)
