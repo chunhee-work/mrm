@@ -44,6 +44,11 @@ Format per model: Merimen model text · case(s) · photo name → catalogue item
 - Tailgate MPV: Tailgate Spare Wheel Carrier. Quarter Liner LH/RH.
 - **Yaris 2020+ hatch (batch 11 TCH1133 / VGL7278):** Boot Floor ≠ Spare Wheel Well (user 2026-11-12) -> manual Boot Floor 1,067.00 (Toyota 58311 ref), group 75; Rear Panel = Rear Panel Lower 583070D400 (only rear panel part); Rear Lamp = Lamp Assembly Rear [LED Type] 815600DD01, inner = 815900DA31; Tailgate Hinge LH/RH = one value 688010D180 (qty 2, 'Rear LH & Rear RH'); Tailgate Aperture Weatherstrip = Tailgate Weatherstrip 67881; Rear Bumper Bracket Side = Bumper Rear Retainer 52576/52575; Quarter Liner manual 345.00 / 405.60 (Toyota refs, no Yaris row); Spare Wheel Foam manual 250.00 (no refs - confirm); badge = Emblem [YARIS] 754420D470, page name Tailgate Badge (YARIS).
 
+### Yaris 2019 To 2020 5 Dr Hatch 1.5 G (NSP151R) (rear hit + pushed into the car in front) · QCL288 (b19, 2026-12-17)
+- RC "TOYOTA / TOYOTA YARIS 1.5G A/T" → `1.5 G (NSP151R-BHXGKE YS) 105Bhp [04/19-12/20]` (green). Total RM34,916.10 (front + rear damage, incl. A/C Condenser).
+- Tailgate Hinge: catalogue only "Tailgate Hinge LH" (688010D180, both sides) → qty 2 "Rear LH & Rear RH" (now automatic, playbook 07). Front Number Plate photo = Misc "Number plate, front".
+- User's names: front bumper close-ups = Front Bumper (not Grille Front); rear lamps = Rear Lamp Outer LH/RH; Front Panel Upper photos = Front Panel Assembly (non-Perodua, playbook 03).
+
 ## Honda
 ### Civic 2016–2020 4 Dr 1.5 TC (front hit) · FB438
 - Front parts used by the user: Bumper Front Bracket Support LH, Bumper Front Finisher LH, Bumper Front Fog Lamp Finisher LH, Bumper Front Number Plate Holder, Bumper Front Reinforcement Panel, Bumper Front Side Retainer RH, Grille Badge, Grille Front Backing, Grille Front Moulding [Centre] + LH, Headlamp Assy LH/RH, Headlamp Lower Bracket LH.

@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Offline tests (no Merimen): side_guard.rear_pairs (hinge / strut qty 2) and sync_check's misc / qty-2 coverage.
+Run: python3 tools/step2/test_side_guard.py   (b19 2026-12-17, QCL288 Yaris)"""
+import json, os, subprocess, sys, tempfile, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
+sys.path.insert(0, HERE)
+import side_guard
+
+SC = os.path.join(REPO, "tools", "naming-desk", "sync_check.py")
+row = lambda n, q="1": [n, q, "100.00", "Bent", n, "catalogue", ""]
+
+
+class RearPairs(unittest.TestCase):
+    def test_single_hinge_qty1(self):   # QCL288: "Tailgate Hinge LH" qty 1, no comment
+        r = side_guard.rear_pairs([row("Tailgate Hinge LH"), row("Bonnet Hinge LH")], {})
+        self.assertEqual(r, {"Tailgate Hinge LH": {"qty": "2", "cmt": "Rear LH & Rear RH"}})
+
+    def test_single_hinge_qty2_no_comment(self):
+        r = side_guard.rear_pairs([row("Boot Lid Hinge", "2")], {})
+        self.assertEqual(r, {"Boot Lid Hinge": {"qty": None, "cmt": "Rear LH & Rear RH"}})
+
+    def test_already_right(self):
+        self.assertEqual(side_guard.rear_pairs([row("Tailgate Hinge LH", "2")], {"Tailgate Hinge LH": "Rear LH & Rear RH"}), {})
+
+    def test_lh_and_rh_rows_untouched(self):
+        self.assertEqual(side_guard.rear_pairs([row("Tailgate Hinge LH"), row("Tailgate Hinge RH")], {}), {})
+
+    def test_single_strut(self):
+        r = side_guard.rear_pairs([row("Tailgate Support"), row("Tailgate Support Strut LH") ][:1], {})
+        self.assertEqual(r, {"Tailgate Support": {"qty": "2", "cmt": "Rear LH & Rear RH"}})
+
+    def test_user_comment_kept(self):   # review 2026-12-17: never overwrite the user's own comment (playbook 07)
+        r = side_guard.rear_pairs([row("Tailgate Hinge LH")], {"Tailgate Hinge LH": "Upper RH"})
+        self.assertEqual(r["Tailgate Hinge LH"]["cmt"], None); self.assertEqual(r["Tailgate Hinge LH"]["qty"], "2")
+        self.assertIn("check by hand", r["Tailgate Hinge LH"]["note"])
+
+    def test_not_the_hinge_itself(self):   # Hinge Cover / Support Bracket are other parts
+        self.assertEqual(side_guard.rear_pairs([row("Tailgate Hinge Cover")], {}), {})
+        self.assertEqual(side_guard.rear_pairs([row("Tailgate Support Bracket")], {}), {})
+
+    def test_qty3_left_alone(self):
+        self.assertEqual(side_guard.rear_pairs([row("Tailgate Hinge LH", "3")], {"Tailgate Hinge LH": "Rear LH & Rear RH"}), {})
+
+    def test_two_struts_untouched(self):
+        self.assertEqual(side_guard.rear_pairs([row("Tailgate Support Strut LH"), row("Tailgate Support Strut RH")], {}), {})
+
+    def test_door_and_bonnet_hinge_ignored(self):
+        self.assertEqual(side_guard.rear_pairs([row("Door Rear Hinge Upper LH"), row("Bonnet Hinge LH")], {}), {})
+
+    def test_unticked_row_ignored(self):
+        self.assertEqual(side_guard.rear_pairs([row("Tailgate Hinge LH", "0")], {}), {})
+
+
+def sync(plan_names, rows, sel=None, sel_raw=None):
+    """run sync_check FULL (JEV=0) in a fake HOME; returns stdout"""
+    with tempfile.TemporaryDirectory() as h:
+        os.makedirs(f"{h}/mrm-bot/state"); os.makedirs(f"{h}/names")
+        json.dump({"T1": [["x", "y", n] for n in plan_names]}, open(f"{h}/mrm-bot/photoplan.json", "w"))
+        json.dump(rows, open(f"{h}/mrm-bot/state/rows_T1_now.json", "w"))
+        if sel is not None:
+            json.dump(sel, open(f"{h}/mrm-bot/state/sel_T1_now.json", "w"))
+        if sel_raw is not None:
+            open(f"{h}/mrm-bot/state/sel_T1_now.json", "w").write(sel_raw)
+        return subprocess.run([sys.executable, SC, f"{h}/names", "T1"], capture_output=True, text=True,
+                              env={**os.environ, "HOME": h, "FULL": "1", "JEV": "0", "BATCH_DIR": h}).stdout
+
+
+NAMES = ["Front Number Plate", "Tailgate Hinge LH", "Tailgate Hinge RH", "Bonnet Latch"]
+SEL = {"CM": ["Air cond system checking", "Number plate, front", "Number plate, rear"]}
+
+
+class SyncCheck(unittest.TestCase):
+    def test_qty1_hinge_still_reports_rh_and_missing_misc_reports_plate(self):
+        o = sync(NAMES, [row("Tailgate Hinge LH", "1")], {"CM": []})
+        self.assertIn("'Tailgate Hinge RH' has a photo", o)
+        self.assertIn("'Front Number Plate' has a photo", o)
+
+    def test_qty2_hinge_and_misc_cover_but_real_miss_stays(self):
+        o = sync(NAMES, [row("Tailgate Hinge LH", "2")], SEL)
+        self.assertNotIn("Tailgate Hinge RH", o)
+        self.assertNotIn("Front Number Plate", o)
+        self.assertIn("'Bonnet Latch' has a photo", o)   # the check is not loosened
+
+    def test_empty_sel_file_is_reported_not_silent(self):   # the checkall race: file truncated while selstate runs
+        o = sync(NAMES, [row("Tailgate Hinge LH", "2")], sel_raw="")
+        self.assertIn("note: Misc ticks not read", o)
+        self.assertIn("'Front Number Plate' has a photo", o)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

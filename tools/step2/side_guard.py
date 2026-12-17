@@ -154,6 +154,33 @@ def sensor_pairs(P, cat):
     return done
 
 
+_NOT_PART = r"(?!\s+(Cover|Bolt|Bush|Pin|Bracket|Rod|Mounting|Cap|Clip))"
+REAR_PAIR = (re.compile(r"(Boot Lid|Tailgate)( Upper| Lower)? Hinge\b" + _NOT_PART, re.I),
+             re.compile(r"(Boot Lid|Tailgate) (Support Strut|Support|Strut)\b" + _NOT_PART, re.I))
+
+
+def rear_pairs(rows, cmts=None):
+    """Playbook 07 (user 2026-10-29; b19 QCL288 Yaris: catalogue had ONE value "Tailgate Hinge LH", apply left qty 1, no comment): ONE
+    Boot Lid / Tailgate Hinge row (or ONE Tailgate Support Strut row), even if its name says LH or RH -> qty 2 + "Rear LH & Rear RH".
+    Separate LH + RH rows are left alone. rows = rows.mjs rows [name, qty, ...]; cmts = {row name: comment} (cmtread). Returns
+    {key: {"qty": "2" or None, "cmt": text or None}} for the rows that need a change (empty = nothing to do)."""
+    cmts = cmts or {}
+    out = {}
+    for rx in REAR_PAIR:
+        hit = [x for x in rows if rx.search(re.sub(r"\s*\[.*$", "", str(x[0]))) and str(x[1]).strip() not in ("0", "")]
+        if len(hit) != 1:
+            continue
+        k = re.sub(r"\s*\[.*$", "", str(hit[0][0])).strip()
+        need_q = str(hit[0][1]).strip() == "1"   # only qty 1 -> 2 (a qty 3/4 row was set on purpose: leave it)
+        old = str(cmts.get(k, "")).strip()
+        need_c = not old   # playbook 07: never strip or overwrite a comment the user already put on a row
+        note = None if not old or re.search(r"\bLH\b\s*&.*\bRH\b", old) else f"has comment '{old}' (not LH & RH): check by hand"
+        if need_q or need_c or note:
+            out[k] = {"qty": "2" if need_q else None, "cmt": "Rear LH & Rear RH" if need_c else None}
+            if note: out[k]["note"] = note
+    return out
+
+
 def cp_labels(home, plate):
     """Labels of the CP values the case was ticked with: s2/apply_<P>.json (apply_plan's own list: suffix fixes, pair rule,
     guard() removals applied), else s2/final_plan_<P>.json; labels from s2/cat_<P>.json. For thatcham_extra's keep."""
