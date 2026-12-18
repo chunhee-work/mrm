@@ -68,7 +68,7 @@ export default async function CasePage({ params, searchParams }: { params: Promi
   // show "Nothing for you to do now" with a spinner, or send a price stop to the photo desk. The same rule as the first page.
   if (c.status !== "failed") {
     const stop = (await stopsOf([id]).catch((e) => { console.error("stop flag failed", id, e); return new Map(); })).get(id);
-    if (stop) redirect("/dashboard");
+    if (stop) redirect(`/dashboard?open=${encodeURIComponent(id)}`); // r9: the case's own window opens there
   }
 
   // the newest 100, oldest first; rows written in one transaction share `at`, so the id keeps their order

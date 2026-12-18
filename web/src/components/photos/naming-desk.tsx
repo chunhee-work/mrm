@@ -471,7 +471,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
     if (r.ok || (r.status === 409 && r.body.photo)) touch(e.caseId);
     if (r.ok && !r.body?.photo) {
       say(tRef.current("undoFailed")); // review r8: saved or not is unknown: the stored names come back, the queued pick still goes
-      void load(e.caseId, true);
+      await load(e.caseId, true).catch(() => {}); // r9: awaited, so the queued pick goes on the stored version, not a stale one
     } else if (r.ok) {
       const row = r.body.photo as Photo;
       undo.current.done(e, row.version);

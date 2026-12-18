@@ -65,7 +65,7 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
   const [ask, setAsk] = useState<CaseRow | null>(null); // the row the pop-up asks about
 
   const mine = (view ? rows.filter((r) => inView(r, view)) : rows).filter((r) => !gone.has(r.id));
-  const live = mine.some((r) => ["uploaded", "reading", "phase_a", "phase_b", "checking"].includes(r.status));
+  const live = mine.some((r) => !r.stop && !r.canDelete && ["uploaded", "reading", "phase_a", "phase_b", "checking"].includes(r.status));
   useEffect(() => {
     if (!live) return;
     // not in a hidden tab, and not while offline: a refresh that cannot reach the server makes Next load the whole page again,
@@ -93,6 +93,9 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
     const b = bucketOf(r);
     if (b === "closed") return <><Tick className="h-4 w-4 shrink-0 text-go" /><span className="min-w-0 truncate">{t("dash.done")}</span></>;
     const wait = (say: string) => <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-amber" /><span className="min-w-0 truncate font-semibold">{say}</span></>;
+    // review r9: a stopped or crashed case is never shown as being worked on (the same words as the first page's line)
+    if (r.stop) return wait(t(`stop.${r.stop.kind === "names" ? r.stop.field ?? "manager" : r.stop.kind}`));
+    if (r.canDelete) return wait(t("ev.w.error"));
     if (b === "active" && r.status === "checking") return <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" /><span className="min-w-0 truncate">{t(alone ? "list.s.checkingAlone" : "list.s.checking")}</span></>;
     if (b === "active") return <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" /><span className="min-w-0 truncate">{t(r.chromeWait === "full" ? "list.s.chromeFull" : r.chromeWait === "broken" ? "list.s.chromeBroken" : r.chromeWait === "car" ? "list.s.chromeCar" : alone ? "list.s.merimenAlone" : "list.s.merimen")}</span></>;
     if (b === "hold") return wait(t("dash.d.failed"));

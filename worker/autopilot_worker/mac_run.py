@@ -759,6 +759,8 @@ class _PlanBeside:
         if self.stop.is_set() and not self._names_ready():
             return
         time.sleep(1)  # phase_b.py writes final + extras one after the other: let both land
+        if self.stop.is_set():  # r9: phase_b.py already ended (a stop, a logout): no planner run is started and thrown away
+            return
         self.names = _names_hash(self.batch, self.plate)
         kept = {f: _bytes(f) for f in _control_files(self.batch, self.plate, self.mark, done=self.done)}
         try:

@@ -27,7 +27,10 @@ export const FAULT_LINE = "Worker error"; // = WORKER_ERROR in worker/autopilot_
 export const faultedSql = (c = sql.raw("c")) => sql`EXISTS (SELECT 1 FROM case_events e WHERE e.case_id = ${c}.id AND e.message = ${FAULT_LINE}
   AND e.id > COALESCE((SELECT max(a.id) FROM case_events a WHERE a.case_id = ${c}.id AND a.message LIKE 'Trying again%'), 0)
   AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.case_id = ${c}.id AND j.step = e.step AND j.state IN ('done', 'queued', 'running', 'paused')
-    AND j.id >= COALESCE((SELECT max(k.id) FROM jobs k WHERE k.case_id = ${c}.id AND k.step = e.step AND k.created_at <= e.at), 0)))`;
+    AND j.id >= COALESCE((SELECT max(k.id) FROM jobs k WHERE k.case_id = ${c}.id AND k.step = e.step AND k.created_at <= e.at), 0))
+  -- review r9: a photo-model crash is mended once the case went on without it (the user named the photos and pressed 完成, or
+  -- Phase A ran): a case worked in Merimen is never offered for delete + refund because of the photo model
+  AND NOT (e.step = 'photo_model' AND (${c}.photos_done_at IS NOT NULL OR EXISTS (SELECT 1 FROM jobs j2 WHERE j2.case_id = ${c}.id AND j2.step = 'phase_a' AND j2.state = 'done'))))`;
 /** SQL: something works on the case now: a document read, or a worker job. */
 export const busySql = (c = sql.raw("c")) => sql`(${c}.status = 'reading' OR EXISTS (SELECT 1 FROM jobs j WHERE j.case_id = ${c}.id AND j.state = 'running'))`;
 /** SQL: the whole rule, one boolean per case, used by the list (no join, so no duplicate rows) and by deleteCase. */

@@ -103,6 +103,14 @@ _DOORS = "tail" if re.search(PICKUP_RE, _V, re.I) else \
 # user 2026-11-29 (TCT5203 Myvi got "Boot Lid"): the RC text ("PERODUA MYVI - 1500 X (CVT)") names no body -> take the body
 # that past cases of the same make + model family had (lamp_models.json; Myvi 1150/1150 Tailgate), when >= 90% agree.
 if _DOORS is None and _V:
+    # review r9: lamp_models.json is the owner's case list (not in git, not on the worker), so the worker never had it: the families
+    # already worked out are committed in body_families.json and read first
+    try:
+        from build_priors import family as _fam
+        _DOORS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "body_families.json"))).get(_fam(_V))
+    except Exception as e:
+        print("body family table skipped:", e, file=sys.stderr)
+if _DOORS is None and _V:
     try:
         from build_priors import family as _fam
         _C = collections.Counter()

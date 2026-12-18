@@ -18,7 +18,10 @@ export async function GET(req: Request) {
   const since = new Date(Date.now() - 72 * 3600_000);
   const rows = await db.select({ id: schema.paymentOrders.id }).from(schema.paymentOrders)
     .where(and(eq(schema.paymentOrders.provider, "toyyibpay"), eq(schema.paymentOrders.status, "pending"), gt(schema.paymentOrders.createdAt, since), isNotNull(schema.paymentOrders.checkoutRef)))
-    .orderBy(asc(schema.paymentOrders.createdAt)).limit(60); // review r8: oldest first: an order about to leave the 72 h window is asked before newer ones (the billing page also rechecks those)
+    .orderBy(asc(schema.paymentOrders.createdAt)).limit(61); // review r8: oldest first: an order about to leave the 72 h window is asked before newer ones (the billing page also rechecks those)
+  // review r9: one row past the 60 asked shows that more are waiting (old unpaid bills can fill the 60): the run then answers 500
+  const more = rows.length > 60;
+  rows.splice(60);
   let asked = 0, failed = 0;
   const end = Date.now() + 45_000;
   for (const o of rows) {
@@ -28,5 +31,5 @@ export async function GET(req: Request) {
     const out = await recheckToyyibPayOrder(o.id).catch(() => null);
     if (!out || out.http >= 500) failed++;
   }
-  return NextResponse.json({ pending: rows.length, asked, failed }, { status: failed || asked < rows.length ? 500 : 200 }); // a failure, or a run cut short, shows in the cron log
+  return NextResponse.json({ pending: rows.length, more, asked, failed }, { status: failed || more || asked < rows.length ? 500 : 200 }); // a failure, or a run cut short, shows in the cron log
 }

@@ -9,7 +9,7 @@ on:
   issue_comment:
     types: [created]
   issues:
-    types: [closed, unlabeled]   # review r7: a plan closed or unlabeled re-runs the PRs that name it (r8: an edit changes no result)
+    types: [edited, closed, unlabeled]   # a plan edited (r8: the gate wants reviews after the last edit), closed or unlabeled re-runs the PRs that name it
 
 permissions:
   contents: read

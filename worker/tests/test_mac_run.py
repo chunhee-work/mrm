@@ -1260,3 +1260,19 @@ def test_a_page_that_never_loaded_in_a_run_that_stops_for_money_writes_no_done_m
     assert not os.path.exists(os.path.join(b, "plan_unloaded_BNN6055.txt"))
     assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
     assert not any("did not fully land" in n for n in run.notes)
+
+
+def test_a_prices_not_written_line_is_a_note_not_a_stop(tmp_path):
+    """review r9: finish.py's fillprices failure line (round 8) must reach the ready event as a note."""
+    out = "PRICES NOT WRITTEN BNN6055: fillprices.py failed (boom): check the N/A rows and the settled prices in Merimen\n"
+    run = mac_run.parse("B", "BNN6055", 0, out, _batch(tmp_path))
+    assert run.stops == [] and any("PRICES NOT WRITTEN" in n for n in run.notes)
+
+
+def test_the_body_family_table_is_committed_and_names_the_myvi_a_tailgate():
+    """review r9: lamp_models.json never reaches the worker; the committed table carries the TCT5203 rule."""
+    import json as _j
+    root = os.path.join(os.path.dirname(__file__), "..", "..", "typesafe", "photo_train")
+    table = _j.load(open(os.path.join(root, "body_families.json")))
+    assert table["PERODUA MYVI"] == "tail"
+    assert "body_families.json" in open(os.path.join(root, "predict_case.py")).read()

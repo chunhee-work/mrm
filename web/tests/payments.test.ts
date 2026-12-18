@@ -411,6 +411,22 @@ test("delete: a customer's bad file is not our side, a zip with several cars or 
     assert.deepEqual(await deleteCase(org, "u1", await failedWith(e, fault)), { ok: true, refunded: false }, e);
 });
 
+test("delete: a photo-model crash is mended once the case went on without it (r9)", async () => {
+  const { canDeleteSql } = await import("../src/lib/case-delete");
+  const mk = async (done: boolean, phaseA: boolean) => {
+    const id = await mkCase("waiting_user", { fault: null });
+    await db.insert(schema.jobs).values({ caseId: id, step: "photo_model", state: "failed" });
+    await db.insert(schema.caseEvents).values({ caseId: id, step: "photo_model", message: "Worker error" });
+    if (done) await db.update(schema.cases).set({ photosDoneAt: new Date() }).where(sql`${schema.cases.id} = ${id}`);
+    if (phaseA) await db.insert(schema.jobs).values({ caseId: id, step: "phase_a", state: "done" });
+    return id;
+  };
+  const still = await mk(false, false), named = await mk(true, false), worked = await mk(false, true);
+  const r = await db.execute(sql`SELECT c.id, ${canDeleteSql()} AS ok FROM cases c WHERE c.id IN (${still}, ${named}, ${worked})`);
+  const rows = ((r as { rows?: unknown[] }).rows ?? r) as { id: string; ok: boolean }[];
+  assert.deepEqual(Object.fromEntries(rows.map((x) => [x.id, x.ok])), { [still]: true, [named]: false, [worked]: false });
+});
+
 test("delete: the list's flag is the same rule, one answer per case with many lines and jobs", async () => {
   const { canDeleteSql, deletableIds, createPendingIds } = await import("../src/lib/case-delete");
   const yes = await mkCase("waiting_user");

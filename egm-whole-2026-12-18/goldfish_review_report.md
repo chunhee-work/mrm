@@ -332,3 +332,34 @@ Ten fresh reviewers. Result: NOT clean (12 Major, no Blocker). All fixed.
 | # | Sev | Finding | Resolution |
 |---|---|---|---|
 | S25 | Nit | Accepted: two plate-cleaning rules (every writer stores A-Z0-9 only); Try again gives one automatic retry instead of two; the screenshot sweep is keyed by plate; one DB error in the follow-up loop ends that pass; admin "stuck" count and other admin display nits; schema.ts behind hand-written migrations; CI minute spam by comments; Liberty region from a street name; hand-run script nits (setcond, rcshot, pricegrab, revokephotos, relogin.example, miscfix, labour_predict, learning); `CREDITS_ENFORCE` not on Health; "Replace files"+"Read again" pressed together; keep-open batch by bytes | ACCEPTED |
+
+## Round 9
+
+Ten fresh reviewers. Result: NOT clean (13 Major, no Blocker). All fixed.
+
+### Earlier fixes that had to be corrected
+
+| # | Finding | Fix |
+|---|---|---|
+| 79 (again) | The case table still showed a stopped or crashed case as "Working…" and kept refreshing; the redirect lost which case | The line says the stop (or "something went wrong on our side"); redirect to `/dashboard?open=<id>` |
+| 80 (again) | A logout inside fillprices (exit 75) was taken as fine: the case reached "Ready to submit" unpriced; a time-out left setprices running | Exit 75 ends finish.py with LOGGEDOUT (the job is put back); fillprices runs in its own process group, killed on time-out |
+| 61 (again) | After an upload time-out the second try could send the same PDF twice; an unconfirmed file left the row count stale, so the next file was "confirmed" by it and its popup cut off | No second try after a time-out; the count is read again after an unconfirmed file; the confirm wait shares the run budget |
+| 77 (again) | Dropping the `edited` trigger left a PR green after its plan was edited | `edited` back: the gate wants reviews after the last edit |
+| 81 (again) | The payment recheck's 60 slots could all go to old unpaid bills, with a 200 answer | One row more is read; more pending than 60 answers 500 |
+| 12 (again) | Jobs cut off by a deploy counted as tries and failed with the crash line on the third deploy | The slots stop gives cut-off jobs back with the try not counted |
+| 72 (again) | A photo-model crash left a worked case deletable with a refund | A photo-model crash is mended once 完成 was pressed or Phase A ran |
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 83 | Major | A photo import that clashed with a desk upload lost the rest of its photos and did not take 完成 back | FIX: on a clash the desk's rows are read again and the photo retried; 完成 is taken back whenever a photo was added |
+| 84 | Major | The Myvi "Tailgate, not Boot Lid" rule never ran on the worker (its data file is not in git) | FIX: committed `body_families.json` (no customer data) read first |
+| 85 | Major | Two playbook lines still told people to use dsp_getfile, which CLAUDE.md and 00 forbid | FIX: struck through with the reason; copies synced |
+| 86 | Minor | Undo with a lost answer sent the queued pick on a stale version; the photo-model email named Claude; the planner beside the photos started after phase_b.py had ended; tests for the PRICES NOT WRITTEN note and the body table | FIX |
+
+### Settled in round 9, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S26 | Nit | Accepted: PLATE_AHEAD vs SAME_CAR on a failed case with a Merimen case (within one org); stuck mail keyed by job id / long photo run; keepalive child env; settings dir in /tmp; systemd unit is the old host's; Pending-for-Approval check before finish writes (needs a person acting out of order); retry limit / time budgets in two places; uploadphotos UNFINISHED line; hand-run scripts (deldocs_ui, editpol); paste tick; fixCaseData change list; admin nits (hard-test /admin, platforms time zone, wipe-user window, to-do text); keep-open/purge 200 on a cut run; credentials consent count; toyyibPay host in live mode; discard vs import; seal round-trip test; smoke login bot check; CI re-run `|| true`, title edits, 4WD token, loop-ui switch, Dots spend cap | ACCEPTED |

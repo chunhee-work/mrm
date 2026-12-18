@@ -11,7 +11,7 @@ Per case, in parallel:
      door hinge rows with no Upper/Lower comment -> "Upper LH & Lower LH" / "Upper RH"... (07, 08; tools/step2/hinge_cmt.py)
 Then checkall.py and sync_check.py (when NAMES_DIR is given), and the Google Sheet rows (09) to paste.
 """
-import datetime, json, os, re, subprocess, sys
+import datetime, json, os, re, signal, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "tools", "batch"))
 from mrm import safe, par, ids, wait_login, H
@@ -94,16 +94,25 @@ def one(p):
         at = os.environ.get("DONE_PRESSED_AT")
         manual_prices.settle(B, p, rows(c, e), pressed_at=float(at) if at else None, out=lambda l: print(l, flush=True))
     reuse = bool(F) and p not in DIRTY   # nothing changed since applyall's read-back: fillprices takes the rows file (ROWS_STATE)
+    # r9: its own process group, so a time-out also ends the setprices.mjs it started (never two saves on one page)
+    fp = subprocess.Popen([sys.executable, os.path.join(REPO, "tools/batch/fillprices.py"), B, p],
+                          env={**os.environ, "APPLY": "1", **({"ROWS_STATE": "1"} if reuse else {})},
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=REPO, start_new_session=True)
     try:
-        fr = subprocess.run([sys.executable, os.path.join(REPO, "tools/batch/fillprices.py"), B, p],
-                            env={**os.environ, "APPLY": "1", **({"ROWS_STATE": "1"} if reuse else {})},
-                            capture_output=True, text=True, cwd=REPO, timeout=1800)
-        o, rc, err = fr.stdout.strip(), fr.returncode, (fr.stderr or "").strip()
+        so, se = fp.communicate(timeout=1800)
+        o, rc, err = (so or "").strip(), fp.returncode, (se or "").strip()
     except subprocess.TimeoutExpired:
+        try:
+            os.killpg(fp.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        fp.communicate()
         o, rc, err = "", -1, "ran over 1800 s"
+    if rc == 75:   # r9: fillprices gave up on a logout: this run ends too, so the worker logs in and runs it again (never "ready" unpriced)
+        print("LOGGEDOUT: Merimen logged out while the prices were written (fillprices.py)", flush=True); sys.exit(75)
     if o:
         out.append("prices: " + " | ".join(o.splitlines())); DIRTY.add(p)
-    if rc not in (0, 75):   # review r8: a crash of fillprices is said on the case, never silent (75 = logged out, handled by safe)
+    if rc != 0:   # review r8: a crash of fillprices is said on the case, never silent
         last = (err.splitlines() or ["?"])[-1][:160]
         out.append(f"prices: fillprices.py failed (exit {rc}): {last}"); DIRTY.add(p)
         print(f"PRICES NOT WRITTEN {p}: fillprices.py failed ({last}): check the N/A rows and the settled prices in Merimen", flush=True)  # a note (mac_run _NOTE)
