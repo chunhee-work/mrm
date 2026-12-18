@@ -395,3 +395,32 @@ Ten fresh reviewers. Result: NOT clean (11 Major, no Blocker). All fixed.
 | # | Sev | Finding | Resolution |
 |---|---|---|---|
 | S27 | Nit | Accepted: hung job given back uncounted on each deploy; give-back racing a finishing outcome (scripts may run twice, S9); dead OTP hold branches; recheck-payments pages only 60 (500 alerts); third import clash throws; queued/cancelled later job blocks delete; read-again 20 s false "could not start"; dead NeedCard branch; import leftover copies (30-day purge); planner tests; doomed planner join; photo_stage with tampered; save-time OTP email text; slim_brief lock; brief.md hinge clause; photos.py upload time-out; rc_api unbound err; setqty/emptycond guards; uploadpar crash hook; relabel exit code; dumpmodels logout; listprice usage line; backfill-qc; platforms credit time zone; wipe email in URL (the lookup is a GET by design); Anthropic truncated reading; CI key exposure to same-repo writers; run re-run by branch name; heading regex; guessed city from street; fix-loop token (switched off) | ACCEPTED |
+
+## Round 11
+
+Ten fresh reviewers. Result: NOT clean (1 Blocker, 9 Major). All fixed or escalated.
+
+### Earlier fixes that had to be corrected
+
+| # | Finding | Fix |
+|---|---|---|
+| 72 (again) | On the production Mac path no "Create pressed" event is ever written, so the delete guard and pop-up warning never fired | The worker writes "Create was pressed … a Merimen case may exist" when phase_a.py left its mark with no id back; the website also reads phase_a.py's own "may exist / not created again" stop lines (MAY_EXIST), tested on both sides |
+| 89 (again) | An aborted FIRST photo chunk stopped the case ("reads 0 after an upload ran"); a crashed chunk still read as success | A first chunk that sent nothing trusts two agreeing reads of 0; a crash or an unread upload state prints ABORT batch, so the chunk is resumed |
+| 61 (again) | RANOVER was missed when the file cut at the limit was the plate's last | Said after any unconfirmed file closed at the limit |
+| 79 (again) | The case table's order still differed from the first page's | The same order as the first page (failed read, documents, stop with a fix, workshop, photos, other stops, our failure, worker state) |
+| 94 (again) | A lost register answer said "Nothing was added" | "No answer came back for N photos: the list shows the ones that arrived", and the line is refreshed |
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 95 | Blocker | A file dropped on an open case window quietly started a new, charged case | FIX: while a case window is open the page-wide drop is off |
+| 96 | Major | The Step 2 planner could write another case's plan or catalogue in the shared plan folder | FIX: each run writes in its own private folder; every file of the shared folder is denied; the plan is moved into place after the run (REVISE edits a copy) |
+| 97 | Minor | SIGSTOP before the time-out kill of fillprices; hinge comments kept over a rules change; a re-upload round stops on a short form; car-model report rows kept when vmodel prints nothing; Platforms page shows the live bought credit and warns under US$5; `?open=` removed after Next patches history; plan-gate re-run reads an indented Plan line; honest Dots pause text; give-back budget leaves room for one call; rules-change test; held intake row made when the hold update failed | FIX |
+
+### Settled in round 11, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S28 | Major | An open case that is never finished (a stop no one fixes, a withdrawn claim) blocks every other firm's case of the same car for ever: there is no "close case" and no time-out | ESCALATED to the owner (product decision: a "close case" button, or release after N quiet days) |
+| S29 | Nit | Accepted: planner-beside progress tick; head start pid reuse; half-written draft read; duplicate account name in MRM_PORT_ACCOUNTS; give-back racing an outcome; pool wait_idle naming; text-only relogin test; Dots paused by 1,000 public comments (fails closed); `/review` prefix; 30-day re-run limit; jev colour cache; credit pre-check on same-size zips; keep-open count; large file buffering; checkout host fallback; toyyibPay response shapes comment (to be checked with a real sandbox reply); old-case Phase B; desk reorder/add-part lost body; billing failed/expired banner; admin cost nits (monthly after the grant, analytics paging, users list counts, doorbell comment, row keys, wipe NaN); purge of plate-keyed screenshots; hand-run script nits (build_report workshop, pricegrab2, tickparts/delrow_price/dedup hooks) | ACCEPTED |

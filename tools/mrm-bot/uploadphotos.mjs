@@ -2,7 +2,7 @@ import { chromium } from 'playwright-core'; import { readFileSync, statSync } fr
 const [,,PLATE,CID,EXT,FROM,TO]=process.argv;const SESS=readFileSync(process.env.SESSF||'session_base.txt','utf8').trim();
 const ALL=JSON.parse(readFileSync('photoplan.json','utf8'))[PLATE].slice(+FROM,+TO);
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));const ctx=b.contexts()[0];
-const OPEN=new Set();process.on('uncaughtException',async e=>{console.error(String((e&&e.message)||e).split('\n')[0].replace(/https?:\S+/g,'<url>'));for(const p of OPEN)await p.close().catch(()=>{});process.exit(1);});// review r6: a throw never leaves an upload tab open
+const OPEN=new Set();process.on('uncaughtException',async e=>{console.error(String((e&&e.message)||e).split('\n')[0].replace(/https?:\S+/g,'<url>'));console.log('ABORT batch (crashed)');/* review r11: photos.py reads the list again and resumes */for(const p of OPEN)await p.close().catch(()=>{});process.exit(1);});// review r6: a throw never leaves an upload tab open
 const DV=`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRdoc&fuseaction=dsp_docview&domainid=1&objid=${CID}&extid=${EXT}&corole=4&${SESS}`;
 // 2026-11-30 (WYP5152 test): Playwright refuses setInputFiles over 50 MB on a CDP browser. Fix: give Chrome the file PATHS via
 // CDP DOM.setFileInputFiles (Chrome reads the disk itself, no size limit) -> one batch of up to 250 files. SIZE_SPLIT=1 = old 45 MB batches.
@@ -12,7 +12,7 @@ for(const [s,B] of GROUPS){
  pop.on('dialog',d=>d.accept().catch(()=>{}));
  await pop.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=SVCdoc&fuseaction=dsp_docupload&domainid=1&objid=${CID}&corole=4&docclassid=2&maxno=250&picwidth=&picheight=&picfixort=&BCO_FLAGMODE=ADD&BCOREAD=&BCOCONTROL=&SHOWLABEL=0&DEFAULTSEL=&nolayout=1&${SESS}`,{waitUntil:'domcontentloaded'});await pop.waitForTimeout(3000);
  // 2026-12-02: a lapsed session shows the login page: say so (photos.py logs in again and resumes from Merimen's count), never wait on it
- if(await pop.evaluate(()=>!!document.querySelector('input[type=password]')).catch(()=>false)){console.log(PLATE,'LOGGEDOUT: the upload page shows the Merimen login');await page.close().catch(()=>{});await b.close();process.exit(0);}
+ if(await pop.evaluate(()=>!!document.querySelector('input[type=password]')||/Not Logged|Session Timeout|Please login|User Not Logged/i.test(document.body.innerText)).catch(()=>false)){console.log(PLATE,'LOGGEDOUT: the upload page shows the Merimen login');await page.close().catch(()=>{});await b.close();process.exit(0);}
  try{const cdp=await ctx.newCDPSession(pop);const {root}=await cdp.send('DOM.getDocument',{depth:-1,pierce:true});const {nodeId}=await cdp.send('DOM.querySelector',{nodeId:root.nodeId,selector:'input[type=file]'});await cdp.send('DOM.setFileInputFiles',{files:B.map(x=>x[0]),nodeId});}
  catch(e){console.log('CDP file set failed, fallback',String(e).slice(0,80));await pop.locator('input[type=file]').first().setInputFiles(B.map(x=>x[0]));}await pop.waitForTimeout(3000+B.length*80);
  const r=await pop.evaluate((B)=>{const T=[...document.querySelectorAll('select[name=FTYPE]')],D=[...document.querySelectorAll('input[name=FDESC]')];const bad=[];
@@ -21,7 +21,7 @@ for(const [s,B] of GROUPS){
  console.log(PLATE,'batch',FROM*1+s,JSON.stringify(r));
  if(r.rows!==B.length||r.bad.length){console.log('ABORT batch');await page.close();break;}
  await pop.locator('button.start,button:has-text("Start upload")').first().click({force:true});
- for(let i=0;i<900;i++){await pop.waitForTimeout(1000);const left=await pop.evaluate(()=>document.querySelectorAll('.template-upload').length).catch(()=>0);if(!left)break;}
+ for(let i=0;i<900;i++){await pop.waitForTimeout(1000);const left=await pop.evaluate(()=>document.querySelectorAll('.template-upload').length).catch(()=>-1);if(left<0){console.log('ABORT batch (upload state not read)');break;}if(!left)break;}
  await pop.waitForTimeout(2000);await page.close().catch(()=>{});
 }
 const p2=await ctx.newPage();OPEN.add(p2);await p2.goto(DV,{waitUntil:'domcontentloaded'});await p2.waitForTimeout(3000);

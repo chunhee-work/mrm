@@ -6,7 +6,7 @@ import { MAX_BYTES, MAX_REGISTER, photoPath } from "@/lib/photos/rules";
 // Photo intake in the browser (plan #9, M / AO): per file a ~900 px JPEG copy, then the original, straight to the private
 // store; 3 files at a time; each upload retried twice (never after the server said no); one registration per 40 files.
 
-export type UploadReport = { added: Photo[]; duplicates: string[]; failed: { name: string; reason: string }[]; unchecked: number };
+export type UploadReport = { added: Photo[]; duplicates: string[]; failed: { name: string; reason: string }[]; unchecked: number; maybe: number };
 type Ready = { blobPath: string; thumbPath: string; name: string; size: number; hash: string | null };
 
 async function thumbOf(file: File): Promise<Blob> {
@@ -68,7 +68,7 @@ const post = (url: string, body: unknown) => fetch(url, { method: "POST", header
 export async function uploadPhotos(
   caseId: string, orgId: string, files: File[], onProgress: (done: number, total: number) => void,
 ): Promise<UploadReport> {
-  const report: UploadReport = { added: [], duplicates: [], failed: [], unchecked: 0 };
+  const report: UploadReport = { added: [], duplicates: [], failed: [], unchecked: 0, maybe: 0 };
   const ready: (Ready | null)[] = new Array(files.length).fill(null);
   let done = 0, next = 0;
   const digest = globalThis.crypto?.subtle ? (a: string, d: ArrayBuffer) => globalThis.crypto.subtle.digest(a, d) : null;
@@ -124,10 +124,13 @@ export async function uploadPhotos(
     if (r?.ok) {
       // review r10: the server took the photos; a lost answer body is not "N photos failed" (the reload counts them)
       const b = (await r.json().catch(() => null)) as { added: Photo[]; duplicates: string[]; rejected: string[] } | null;
-      if (!b) continue;
+      if (!b) { report.maybe += chunk.length; continue; }
       report.added.push(...b.added);
       report.duplicates.push(...b.duplicates);
       for (const name of b.rejected) report.failed.push({ name, reason: "upload" });
+    } else if (!r) {
+      // review r11: no answer at all: the server may have taken them (never "failed"); the reload shows what arrived
+      report.maybe += chunk.length;
     } else {
       const why = r && r.status < 500 ? ((await r.json().catch(() => ({}))) as { error?: string }).error : null;
       const reason = why === "limit" || why === "status" ? why : "register";

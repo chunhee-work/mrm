@@ -331,7 +331,7 @@ def apply(plan, *, plate, batch, case_id, model, rows, photo_names=None, lookup=
     reuse = old.get("case_id") == str(case_id) and old.get("rules_hash") == rh
     if old and not reuse:
         out(f"PRICE {plate}: recorded prices not reused ({'other case' if old.get('case_id') != str(case_id) else 'rules changed; settled answers kept'})")
-    data = {"case_id": str(case_id), "rules_hash": rh, "rows": {}, "hinge": old.get("hinge", {}) if reuse else {}}
+    data = {"case_id": str(case_id), "rules_hash": rh, "rows": {}, "hinge": old.get("hinge", {}) if old.get("case_id") == str(case_id) else {}}  # r11: the person's hinge comments survive a rules change
     stops = []
     for m in list(manual):
         if not isinstance(m, list) or len(m) < 2:

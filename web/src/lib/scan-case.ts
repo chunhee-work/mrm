@@ -175,7 +175,7 @@ export async function scanCase(id: string, mode: ScanMode = "retry", seen: strin
     // review r5: "Read again" on a failed case has no queued intake job any more (the failed read closed it), so nothing held the
     // worker back and it could queue Phase A before the photo model below. A held intake job is made for it; closeIntakeJobs at
     // the end closes it like any other.
-    if (held && !held.length) await db.insert(schema.jobs).values({ caseId: id, step: "intake", state: "queued", notBefore: sql`now() + interval '6 minutes'` }).catch(() => {});
+    if (!held?.length) await db.insert(schema.jobs).values({ caseId: id, step: "intake", state: "queued", notBefore: sql`now() + interval '6 minutes'` }).catch(() => {});
     const done = await db.update(schema.cases).set({
       status: data.missing.length ? "pending_doc" : "phase_a",
       error: null,

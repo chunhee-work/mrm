@@ -63,7 +63,7 @@ def test_changed_names_revise_only_those(tmp_path, monkeypatch):
 
     def run(cmd, **k):
         asked["p"] = cmd[cmd.index("-p") + 1]
-        _w(mac_plan.plan_path("ABC1"), {"CP": ["1@2"]})
+        _w(mac_plan.private_path(mac_plan.plan_path("ABC1")), {"CP": ["1@2"]})
         return R()
     ok, note = hs.plan(b, "ABC1", runner=run)
     assert ok and "1 changed names" in note
@@ -84,7 +84,7 @@ def test_a_revise_that_rewrites_nothing_falls_back_to_the_full_plan(tmp_path, mo
         p = cmd[cmd.index("-p") + 1]
         asked.append(p)
         if "Rear Lamp RH -> Rear Lamp LH" not in p:
-            _w(mac_plan.plan_path("ABC1"), {"CP": ["1@2"]})
+            _w(mac_plan.private_path(mac_plan.plan_path("ABC1")), {"CP": ["1@2"]})
         return R()
     ok, note = hs.plan(b, "ABC1", runner=run)
     assert len(asked) == 2 and "Rear Lamp RH -> Rear Lamp LH" in asked[0] and "Rear Lamp RH -> Rear Lamp LH" not in asked[1]
@@ -102,7 +102,7 @@ def test_failed_head_start_falls_back_to_the_full_plan(tmp_path, monkeypatch):
 
     def run(cmd, **k):
         asked["p"] = cmd[cmd.index("-p") + 1]
-        _w(mac_plan.plan_path("ABC1"), {"CP": []})
+        _w(mac_plan.private_path(mac_plan.plan_path("ABC1")), {"CP": []})
         return R()
     ok, note = hs.plan(b, "ABC1", runner=run, wait=0)
     assert ok and "full plan: head start failed" in note and "IN FULL" in asked["p"]
@@ -128,7 +128,7 @@ def test_rules_moved_since_the_head_start_means_a_full_plan(tmp_path, monkeypatc
         returncode, stdout, stderr = 0, "full", ""
 
     def run(cmd, **k):
-        _w(mac_plan.plan_path("ABC1"), {"CP": []})
+        _w(mac_plan.private_path(mac_plan.plan_path("ABC1")), {"CP": []})
         return R()
     ok, note = hs.plan(b, "ABC1", runner=run, wait=0)
     assert ok and "rules moved since the head start (aaaa -> bbbb)" in note
@@ -247,7 +247,7 @@ def test_a_head_start_not_waited_for_any_longer_is_ended(tmp_path, monkeypatch):
             returncode, stdout, stderr = 0, "full", ""
 
         def run(cmd, **k):
-            _w(mac_plan.plan_path("ABC1"), {"CP": []})
+            _w(mac_plan.private_path(mac_plan.plan_path("ABC1")), {"CP": []})
             return R()
         ok, note = hs.plan(b, "ABC1", runner=run, wait=0)
         assert ok and "did not finish" in note
@@ -280,7 +280,7 @@ def test_a_head_start_plan_changed_after_it_was_written_is_not_used(tmp_path, mo
         returncode, stdout, stderr = 0, "full", ""
 
     def run(cmd, **k):
-        _w(mac_plan.plan_path("ABC1"), {"CP": []})
+        _w(mac_plan.private_path(mac_plan.plan_path("ABC1")), {"CP": []})
         return R()
     ok, note = hs.plan(b, "ABC1", runner=run, wait=0)
     assert ok and "changed after it was written" in note
@@ -297,7 +297,7 @@ def test_a_done_file_without_a_hash_is_not_trusted(tmp_path, monkeypatch):
         returncode, stdout, stderr = 0, "full", ""
 
     def run(cmd, **k):
-        _w(mac_plan.plan_path("ABC1"), {"CP": []})
+        _w(mac_plan.private_path(mac_plan.plan_path("ABC1")), {"CP": []})
         return R()
     ok, note = hs.plan(b, "ABC1", runner=run, wait=0)
     assert ok and "changed after it was written" in note
@@ -318,7 +318,7 @@ def test_a_later_phase_a_whose_head_start_is_skipped_never_reuses_the_earlier_on
 
     def run(cmd, **k):
         asked["p"] = cmd[cmd.index("-p") + 1]
-        _w(mac_plan.plan_path("ABC1"), {"CP": []})
+        _w(mac_plan.private_path(mac_plan.plan_path("ABC1")), {"CP": []})
         return R()
     ok, note = hs.plan(b, "ABC1", runner=run, wait=0)
     assert ok and "IN FULL" in asked["p"] and "head-start plan used" not in note
@@ -406,7 +406,7 @@ def test_phase_b_with_no_snapshot_ends_a_running_head_start(tmp_path, monkeypatc
             returncode, stdout, stderr = 0, "full", ""
 
         def run(cmd, **k):
-            _w(mac_plan.plan_path("ABC1"), {"CP": []})
+            _w(mac_plan.private_path(mac_plan.plan_path("ABC1")), {"CP": []})
             return R()
         ok, _ = hs.plan(b, "ABC1", runner=run, wait=0)
         assert ok

@@ -54,6 +54,9 @@ async function uploadOne(ctx,PLATE){
     // r8: one budget for the whole run, so the drains of many slow files never push the run past phase_a's 2400 s limit
     if(pop&&!pop.isClosed()&&unconf.includes(file.fdesc)){ const t1=Date.now(), dl=Math.min(1000*(Number(process.env.UPLOAD_DRAIN_S)||240), RUN_T0+2200000-Date.now());
       while(Date.now()-t1<dl){ const left=await pop.evaluate(()=>document.querySelectorAll('.template-upload').length).catch(()=>0); if(!left) break; await pop.waitForTimeout(2000).catch(()=>{}); } }
+    // review r11: an unconfirmed file closed at or past the run's limit (its wait was cut short) may still land: say RANOVER, so
+    // phase_a never sends it a second time (also when it is the plate's last file)
+    if(unconf.includes(file.fdesc)&&Date.now()-RUN_T0>2195000) console.log(PLATE,'RANOVER: the upload run reached its 2200 s limit');
     if(pop) await pop.close().catch(()=>{});   // review r6: the upload popup is never left in the shared Chrome
     await page.close().catch(()=>{});
     // r9: an unconfirmed file may have landed during the drain: count again, or the next file would be "confirmed" by its row

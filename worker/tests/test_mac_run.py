@@ -136,10 +136,14 @@ def test_planner_is_ok_only_when_it_wrote_the_plan_file(tmp_path, monkeypatch):
         # the dev-machine literal in brief.md (mac_plan._brief) must be gone, replaced by THIS host's own repo path -
         # not "no /Users/ substring survives": on a real Mac host (2026-12-02) that replacement is itself a /Users/ path
         assert "BNN6055" in prompt_ and "/Users/chunhee/Documents/VS Code/gacha-smm-playbook/mrm" not in prompt_
-        out.write_text("{}")
+        own = mac_plan.private_path(str(out))   # review r11: the planner writes only its private copy; plan() moves it
+        assert own in prompt_ and str(out) not in prompt_.replace(own, "")
+        os.makedirs(os.path.dirname(own), exist_ok=True)
+        open(own, "w").write("{}")
         return R()
 
     ok, note = mac_plan.plan("/b", "BNN6055", runner=writes)
+    assert out.read_text() == "{}"
     assert ok and note.startswith("12 parts")
     ok, note = mac_plan.plan("/b", "BNN6055", runner=lambda cmd, **k: R(), now=lambda: 4e9)  # the file is older than this run
     assert not ok and "no final plan" in note
@@ -854,7 +858,9 @@ def test_the_planner_runs_the_price_script_only_by_its_path_in_the_rules_checkou
     assert seen["writes"] is True  # the plan file is written, so Write and Edit are not taken away (egm r17)
     for f in ("ids.txt", "plan_*", "final_plan_*", "data/**", "report/**", "headstart_*"):
         assert f"Write(/{tmp_path}/B/{f})" in deny and f"Edit(/{tmp_path}/B/{f})" in deny
-    assert seen["add_dirs"] == (str(tmp_path),)  # egm r12: only the plan's folder is a working folder, the batch is not
+    # egm r12 / review r11: only the run's private folder is a working folder; the batch and the shared plan folder are not
+    assert seen["add_dirs"] == (str(tmp_path / "run_p"),)
+    assert f"Write(/{tmp_path}/*)" in deny and f"Edit(/{tmp_path}/*)" in deny
 
 
 def test_the_workers_own_chrome_port_reaches_the_scripts(tmp_path, monkeypatch):
@@ -1284,3 +1290,15 @@ def test_the_body_family_table_is_committed_and_names_the_myvi_a_tailgate():
         assert table.get(family("PERODUA MYVI - 1500 X (CVT)")) == "tail"
     finally:
         _s.path.remove(root)
+
+
+def test_the_create_pressed_line_is_one_the_website_reads_as_may_exist_r11():
+    """review r11: the Mac path's Create press reaches the website only through this line (case-delete.ts MAY_EXIST)."""
+    import re as _re
+
+    from autopilot_worker import mac_phase
+
+    src = open(os.path.join(os.path.dirname(__file__), "..", "..", "web", "src", "lib", "case-delete.ts")).read()
+    pat = _re.search(r'export const MAY_EXIST = "([^"]+)"', src).group(1)
+    assert _re.search(pat, mac_phase.PRESSED_LINE, _re.I)
+    assert "pressed = [PRESSED_LINE]" in open(mac_phase.__file__).read()

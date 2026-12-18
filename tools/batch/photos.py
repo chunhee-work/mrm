@@ -149,10 +149,13 @@ def upload(b, plates):
                 return True
             # review r10: an aborted chunk (the form showed fewer rows than files) is read again and resumed like a cut upload,
             # never skipped while the next chunk uploads past the gap
-            if any(x in o for x in LOGOUT):
+            out_ = any(x in o for x in LOGOUT)
+            if out_:
                 wait_login()
             seen["cut"] = True   # after a cut upload the final check always reads again (never a kept read)
-            k = resume_point(False)  # after an upload ran, a 0 read is the page blip, never "upload from 0" (a hand fix instead)
+            # after an upload ran, a 0 read is the page blip, never "upload from 0" (a hand fix instead). r11: an aborted FIRST chunk
+            # sent nothing (closed before Start upload), so two agreeing reads of 0 are trusted there, as on the first read
+            k = resume_point(frm == 0 and not out_ and "ABORT batch" in o and "reading 'value'" not in o)
             if k is None:
                 return False
             if k >= min(to, len(names)):  # all there after all: the checks below still run
@@ -196,10 +199,10 @@ def upload(b, plates):
             sent = []
             for i in miss:
                 o = run("uploadphotos.mjs", p, c, e, i, str(int(i) + 1), timeout=600)
-                if any(x in o for x in LOGOUT) or "reading 'value'" in o:  # never sent again blind: the check below says what is short
+                if any(x in o for x in LOGOUT) or "reading 'value'" in o or "ABORT batch" in o:  # never sent again blind: the check below says what is short
                     if any(x in o for x in LOGOUT):
                         wait_login()
-                    print(p, "re-upload stopped at", i, "(logout or page not loaded): the rest NOT sent", flush=True); break
+                    print(p, "re-upload stopped at", i, "(logout, page not loaded or form short): the rest NOT sent", flush=True); break
                 sent.append(i)
             resent = sent; wrote = True   # a re-upload round ran (even a cut one): the final check reads again
             print(p, "re-uploaded missing photos", ",".join(sent) or "none", "(once; anything still short = hand fix)", flush=True)

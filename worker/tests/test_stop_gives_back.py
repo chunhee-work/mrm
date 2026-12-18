@@ -96,3 +96,4 @@ def test_a_slots_stop_gives_back_every_cut_off_job_even_after_one_fails_r10():
     t = iter([0.0, 0.0, 30.0, 30.0])
     calls.clear()
     assert _give_back_cut_off(Repo(), [1, 3], "w1", budget=25.0, clock=lambda: next(t)) == [1]
+    assert calls == [(1, "w1")]   # job 3 is never sent once the budget is spent

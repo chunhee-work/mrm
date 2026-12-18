@@ -1343,12 +1343,12 @@ def main() -> None:
         time.sleep(cfg.poll_seconds)
 
 
-def _give_back_cut_off(repo, ids, worker_id, *, budget=25.0, clock=time.monotonic) -> list:
+def _give_back_cut_off(repo, ids, worker_id, *, budget=20.0, clock=time.monotonic) -> list:
     """Review r9/r10: the jobs a slots stop cut off go back to the queue, try not counted. One failure never stops the rest, and the
     loop ends within `budget` seconds (the supervisor kills the process soon after: what is left, the restart take-back returns)."""
     end, given = clock() + budget, []
     for jid in ids:
-        if clock() > end:
+        if clock() > end - 5.0:   # r11: a call that cannot end in time is not started
             print(f"worker stop: no time left to give back job {jid} (the restart take-back returns it)", file=sys.stderr, flush=True)
             continue
         try:

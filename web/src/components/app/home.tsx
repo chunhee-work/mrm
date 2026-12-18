@@ -360,9 +360,9 @@ function More({ r, orgId, onDesk, workshops, ctl }: { r: CaseRow; orgId: string;
   const bucket = bucketOf(r);
   const stopped = !!r.stop; // the stop comes first: the desk does not open over it by itself
   useEffect(() => { if (bucket === "photos" && !r.wsAsk && !stopped) setDeskOpen(true); else if (DESK_WAITS.includes(r.status)) setDeskOpen(false); }, [bucket, r.status, r.wsAsk, stopped]);
-  // while the desk is open, a dropped file goes to the desk and does not start a new case (the page-wide drop is off)
-  const takesFiles = deskOpen;
-  useEffect(() => { if (!takesFiles) return; onDesk(true); return () => onDesk(false); }, [onDesk, takesFiles]);
+  // while a case's window is open, a dropped file never starts a new (charged) case: the page-wide drop is off (review r11; the
+  // desk takes drops itself; a window asking for a document is uploaded through its own button)
+  useEffect(() => { onDesk(true); return () => onDesk(false); }, [onDesk]);
   // the case's files, read by Brief below: they sit in the desk's bar (the Files button), not in a second list
   const [files, setFiles] = useState<CaseFile[]>([]);
   const plate = r.plate || t("dash.noPlate");
@@ -484,7 +484,7 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
   // review r10: ?open= is read once; take it out of the address so a reload does not open the case again
   useEffect(() => {
     const url = new URL(window.location.href);
-    if (url.searchParams.has("open")) { url.searchParams.delete("open"); window.history.replaceState(null, "", url.pathname + url.search); }
+    if (url.searchParams.has("open")) { url.searchParams.delete("open"); window.setTimeout(() => window.history.replaceState(null, "", url.pathname + url.search), 0); } // after Next patches history (as the hand-off below)
   }, []);
   // a search typed while a line is open keeps that line (and the photo desk in it) on screen
   const kept = open && !found.some((x) => x.id === open) ? all.find((x) => x.id === open) : undefined;

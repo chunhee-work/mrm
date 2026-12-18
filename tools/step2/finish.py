@@ -11,7 +11,7 @@ Per case, in parallel:
      door hinge rows with no Upper/Lower comment -> "Upper LH & Lower LH" / "Upper RH"... (07, 08; tools/step2/hinge_cmt.py)
 Then checkall.py and sync_check.py (when NAMES_DIR is given), and the Google Sheet rows (09) to paste.
 """
-import datetime, json, os, re, subprocess, sys
+import datetime, json, os, re, signal, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "tools", "batch"))
 from mrm import safe, par, ids, wait_login, H
@@ -104,6 +104,7 @@ def one(p):
             so, se = fp.communicate(timeout=1800)
             return (so or "").strip(), fp.returncode, (se or "").strip()
         except subprocess.TimeoutExpired:
+            fp.send_signal(signal.SIGSTOP)   # r11: frozen first, so it cannot start a new setprices.mjs between the two kills
             subprocess.run(["pkill", "-KILL", "-P", str(fp.pid)], check=False)
             fp.kill()
             fp.communicate()

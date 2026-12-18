@@ -877,7 +877,9 @@ def main():
     @step("11 car-model report")
     def s11():
         vmm = re.search(r"\{.*\}", safe("vmodel.mjs", os.path.join(b, "_ids_ok.txt")), re.S)
-        vm = json.loads(vmm.group(0)) if vmm else {}   # review r10: no JSON (Chrome not reached) is an empty report, not a crash
+        if not vmm:   # review r10/r11: no JSON (Chrome not reached): no crash, and the rows already in the report stay as they are
+            print("   car-model report not read (vmodel.mjs printed nothing)"); return
+        vm = json.loads(vmm.group(0))
         rows = ["| 车牌 | Registration Date | RC 资料 | Merimen 选的车型 | 车型年份范围 | 选择理由 |", "|---|---|---|---|---|---|"]
         for p in ok:
             v = data[p]["case"]["veh"]; reg = data[p]["report"]["veh"].get("jpjReg", "")

@@ -429,9 +429,12 @@ test("delete: a photo-model crash is mended once the case went on without it (r9
   const stopped = await mk({ step: "phase_a", state: "failed" }), inMerimen = await mk(null, true), early = await mk(null, false, true);
   const pressed = await mk(null, false, true); // r10: Create pressed in Merimen, no id came back: a Merimen case may exist
   await db.insert(schema.caseEvents).values({ caseId: pressed, step: "create_submitted", message: "Create pressed" });
-  const r = await db.execute(sql`SELECT c.id, ${canDeleteSql()} AS ok FROM cases c WHERE c.id IN (${still}, ${named}, ${worked}, ${stopped}, ${inMerimen}, ${early}, ${pressed})`);
+  // r11: the Mac scripts say it in the stop sentence (no create_submitted event on that path)
+  const macPressed = await mk(null, false, true);
+  await db.insert(schema.caseEvents).values({ caseId: macPressed, step: "phase_a", message: "Phase A stopped. STOP: XX1 not created again: an earlier submit of this batch did not report its result. Check Merimen by hand (playbook 02): a case without an adjuster may exist." });
+  const r = await db.execute(sql`SELECT c.id, ${canDeleteSql()} AS ok FROM cases c WHERE c.id IN (${still}, ${named}, ${worked}, ${stopped}, ${inMerimen}, ${early}, ${pressed}, ${macPressed})`);
   const rows = ((r as { rows?: unknown[] }).rows ?? r) as { id: string; ok: boolean }[];
-  assert.deepEqual(Object.fromEntries(rows.map((x) => [x.id, x.ok])), { [still]: true, [named]: false, [worked]: false, [stopped]: false, [inMerimen]: false, [early]: true, [pressed]: false });
+  assert.deepEqual(Object.fromEntries(rows.map((x) => [x.id, x.ok])), { [still]: true, [named]: false, [worked]: false, [stopped]: false, [inMerimen]: false, [early]: true, [pressed]: false, [macPressed]: false });
 });
 
 test("delete: the list's flag is the same rule, one answer per case with many lines and jobs", async () => {

@@ -408,3 +408,18 @@ def test_a_twin_counts_as_written_only_when_the_read_back_shows_its_price():
     # review r8: the manual copy row with the same text already shows the settled price; the twin itself did not take it
     assert fp.landed("VERIFY Wiper Cowl x1 @40.00 | Wiper Cowl x1 @55.00", {"Wiper Cowl": "55.00"}) == set()
     assert fp.landed("VERIFY Wiper Cowl x1 @55.00 | Wiper Cowl x1 @55.00", {"Wiper Cowl": "55.00"}) == {"Wiper Cowl"}
+
+
+def test_a_rules_change_keeps_the_persons_settled_answers_and_prices_the_rest_again_r10(tmp_path):
+    lk = _lookup({"Wiper Cowl": {"price": "50.00", "rows": 9, "label": "m"}, "Door Seal": {"price": "20.00", "rows": 9, "label": "m"}})
+    names = {"wiper cowl", "door seal"}
+    _apply(tmp_path, [["10", "Wiper Cowl", "", "1", ""], ["20", "Door Seal", "", "1", ""]], [], lookup=lk, names=names)
+    st = mp.load(str(tmp_path), "TST1")
+    st["rules_hash"] = "older rules"
+    st["rows"]["manual|Wiper Cowl|10"].update({"settled": True, "applied": "66.00", "twin_forced": "66.00"})
+    mp.save(str(tmp_path), "TST1", st)
+    lk2 = _lookup({"Wiper Cowl": {"price": "70.00", "rows": 9, "label": "m"}, "Door Seal": {"price": "30.00", "rows": 9, "label": "m"}})
+    plan, _, lines, st2 = _apply(tmp_path, [["10", "Wiper Cowl", "", "1", ""], ["20", "Door Seal", "", "1", ""]], [], lookup=lk2, names=names)
+    assert "settled answers kept" in lines[0]
+    assert plan["manual"][0][2] == "66.00" and st2["rows"]["manual|Wiper Cowl|10"]["twin_forced"] == "66.00"
+    assert plan["manual"][1][2] == "30.00"   # not settled: priced again with the new rules

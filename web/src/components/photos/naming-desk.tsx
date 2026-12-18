@@ -863,7 +863,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
     setUp({ done: 0, total: files.length });
     let rep;
     try { rep = await uploadPhotos(cid, orgId, files, (done, total) => setUp({ done, total })); }
-    catch { rep = { added: [], duplicates: [], failed: files.map((f) => ({ name: f.name, reason: "upload" })), unchecked: 0 }; }
+    catch { rep = { added: [], duplicates: [], failed: files.map((f) => ({ name: f.name, reason: "upload" })), unchecked: 0, maybe: 0 }; }
     finally { uploading(cid, false); }
     upRef.current = false;
     setUp(null);
@@ -879,8 +879,9 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
       parts.push(`${tt("up.failed", { n: rep.failed.length })}${["heic", "type", "size", "limit"].includes(why) ? `: ${tt(`up.${why}`)}` : why === "status" ? `: ${tt("block.status")}` : ""}`);
     }
     if (rep.unchecked) parts.push(tt("up.unchecked", { n: rep.unchecked }));
+    if (rep.maybe) parts.push(tt("up.maybe", { n: rep.maybe }));
     say(parts.length ? parts.join(" · ") : tt("up.none"));
-    if (rep.added.length) onDoneRef.current?.(); // inside a first-page line: the line's counts and step dots follow the new photos
+    if (rep.added.length || rep.maybe) onDoneRef.current?.(); // inside a first-page line: the line's counts and step dots follow the new photos
   }, [up, orgId, load, say]);
   useEffect(() => {
     if (!up) return;

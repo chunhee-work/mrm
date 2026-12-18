@@ -45,7 +45,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           N: ${{ github.event.issue.number }}
         run: |
-          gh pr list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,body,headRefName --jq ".[] | select(.body | test(\"(?m)^Plan:\\\\s*#$N\\\\s*$\")) | .headRefName" |
+          gh pr list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,body,headRefName --jq ".[] | select(.body | test(\"(?m)^\\\\s*Plan:\\\\s*#$N\\\\s*$\")) | .headRefName" |
             while read -r br; do
               run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow plan-gate.yml --branch "$br" --event pull_request --limit 1 --json databaseId --jq '.[0].databaseId')
               [ -n "$run" ] && gh run rerun "$run" -R "$GITHUB_REPOSITORY" || true

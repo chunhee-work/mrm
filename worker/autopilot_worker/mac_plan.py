@@ -11,6 +11,7 @@ WORKER_PLANNER_CMD (default "claude") is the command; WORKER_PLANNER_TIMEOUT sec
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import re
 import time
@@ -163,10 +164,20 @@ def plan(batch: str, plate: str, _phase_b_out: str = "", *, test: bool = False, 
     file and prompt (the head start and REVISE runs, mac_headstart)."""
     out = out or plan_path(plate, test)
     t0 = now()
-    # only the plan's folder is a working folder (acceptEdits writes there); the batch folder is read, never written (egm r12)
-    res = agent.run(text or prompt(batch, plate, out), tools=tools(), add_dirs=(os.path.dirname(out),),
+    # review r11: the planner writes only inside a private folder of this run (its one working folder), never the shared s2 folder
+    # where other cases' plans and catalogues sit (another firm's text must not reach their files): every file directly in s2 is
+    # denied, and the finished plan is moved to `out` here. A REVISE edits a copy of the live plan.
+    own = private_path(out)
+    os.makedirs(os.path.dirname(own), exist_ok=True)
+    if os.path.exists(out):
+        shutil.copy2(out, own)
+    elif os.path.exists(own):
+        os.remove(own)
+    s2 = agent._abs(os.path.dirname(out))
+    task = (text or prompt(batch, plate, out)).replace(out, own)
+    res = agent.run(task, tools=tools(), add_dirs=(os.path.dirname(own),),
                     timeout=int(os.environ.get("WORKER_PLANNER_TIMEOUT") or 900), runner=runner,
-                    extra_deny=_batch_deny(batch, plate), writes=True)
+                    extra_deny=_batch_deny(batch, plate) + [f"Write({s2}/*)", f"Edit({s2}/*)"], writes=True)
     if res.code in (124, 127):
         why = "the planning agent ran over its time" if res.code == 124 else "the planning agent (claude) is not installed on the worker host"
         return False, why + agent.cost_note(res)
@@ -174,9 +185,16 @@ def plan(batch: str, plate: str, _phase_b_out: str = "", *, test: bool = False, 
     if res.code != 0:
         # claude -p prints its own failures (not signed in, usage limit) on stdout, so fall back to it when stderr is empty
         return False, f"the planning agent ended with code {res.code}: {' '.join(x for x in (res.error, last) if x)[:300]}" + agent.cost_note(res)
-    if not os.path.exists(out) or os.path.getmtime(out) < t0 - 2:  # 2 s: a file time can read a few ms older than the clock that took t0
+    if not os.path.exists(own) or os.path.getmtime(own) < t0 - 2:  # 2 s: a file time can read a few ms older than the clock that took t0
         return False, "the planning agent wrote no final plan" + agent.cost_note(res)  # a failed run is billed too (egm r12)
+    os.replace(own, out)
     return True, (last or "plan written") + agent.cost_note(res)
+
+
+def private_path(out: str) -> str:
+    """The run's own copy of `out`: s2/run_<name>/<name>.json (review r11)."""
+    name = os.path.basename(out)
+    return os.path.join(os.path.dirname(out), "run_" + os.path.splitext(name)[0], name)
 
 
 __all__ = ["plan", "prompt", "slim_prompt"]

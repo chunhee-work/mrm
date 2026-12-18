@@ -259,7 +259,9 @@ async function review(full, which) {
     // review r10: a full 1,000-comment read may miss later spend markers: fail closed (count it as the ceiling reached)
     const spent = month.length >= 1000 ? pcfg.dots.monthlyCeilingUsd : monthSpend(month)
     if (spent >= pcfg.dots.monthlyCeilingUsd) {
-      await gh(`/issues/${n}/comments`, { method: 'POST', body: { body: `Dots is paused: this month's reviews have used US$${spent} of the US$${pcfg.dots.monthlyCeilingUsd} ceiling.` } })
+      await gh(`/issues/${n}/comments`, { method: 'POST', body: { body: month.length >= 1000
+        ? `Dots is paused: this month's spend could not be counted (over 1,000 comments in the repository this month).`
+        : `Dots is paused: this month's reviews have used US$${spent} of the US$${pcfg.dots.monthlyCeilingUsd} ceiling.` } })
       continue
     }
     const out = await chat('https://api.openai.com/v1/chat/completions', env.OPENAI_API_KEY, pcfg.dots.model, prompt)
