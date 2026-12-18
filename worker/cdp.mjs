@@ -208,6 +208,9 @@ export const LOGIN_SIGNALS = `(() => JSON.stringify({
     (e.autocomplete === "one-time-code" || (${otpName.toString()})(e.name || "") || (${otpName.toString()})(e.id || ""))),
   text: [...document.querySelectorAll(".error, .err, #msg, .alert, .warning")].filter((e) => !!(e.offsetWidth || e.offsetHeight))
     .map((e) => e.innerText || "").join(" ").replace(/\\s+/g, " ").trim().slice(0, 500),
+  // what the watch after the submit counts as "the page changed" (the first box, as before review r4): a static notice in a
+  // later box must not end the watch on the old login page
+  first: (((document.querySelector(".error, .err, #msg, .alert, .warning") || {}).innerText) || "").trim().slice(0, 50),
   // the whole page, for a rejection or lock message shown outside those boxes; read for those two answers only (review r4)
   body: (((document.body || {}).innerText) || "").replace(/\\s+/g, " ").slice(0, 2000)
 }))()`;
@@ -283,7 +286,7 @@ export async function runLogin({ port, cred, tabs = listTabs, attach = attachTab
     const seen = await read();
     if (seen) {
       last = seen;
-      const changed = seen.href !== before || !seen.hasPassword || !!seen.hasOtp || !!seen.text;
+      const changed = seen.href !== before || !seen.hasPassword || !!seen.hasOtp || !!seen.first;
       if (changed && seen.ready === "complete") {
         await wait(AFTER_SUBMIT_EVERY_MS); // let the new page settle, then take the picture that is classified
         last = (await read()) || last;

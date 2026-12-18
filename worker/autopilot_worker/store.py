@@ -363,7 +363,8 @@ class PgRepo:
             SELECT id, org_id, status, plate, case_data, photos_done_at, merimen_caseid, car_model,
                    (SELECT count(*) FROM case_files f WHERE f.case_id = cases.id),
                    (SELECT count(*) FROM case_photos p WHERE p.case_id = cases.id),
-                   created_by, merimen_extid
+                   created_by, merimen_extid,
+                   extract(epoch from GREATEST(photos_done_at, (SELECT max(e.at) FROM case_events e WHERE e.case_id = cases.id AND e.message LIKE 'Trying again%%')))
             FROM cases WHERE id = %s
             """,
             (case_id,),
@@ -398,6 +399,8 @@ class PgRepo:
             "photos_done_at": c[5].isoformat() if c[5] else None,
             "merimen_caseid": c[6], "car_model": c[7], "file_count": c[8], "photo_count": c[9],
             "created_by": c[10], "merimen_extid": c[11],
+            # when a person last asked for Phase B (完成, or Try again on a stop): a PRICE STOP shown after it is not confirmed by it
+            "seen_at": float(c[12]) if len(c) > 12 and c[12] is not None else None,
             "photos": [{"id": p[0], "src_name": p[1], "file": p[1], "blob_path": p[2], "orig_n": p[3], "needs": bool(p[4]),
                         "by_hand": bool(p[5]) if len(p) > 5 else False,  # the adjuster named it
                         "waiting": bool(p[6]) if len(p) > 6 else True} for p in photos],  # no name of any kind yet
@@ -547,7 +550,7 @@ class PgRepo:
 
     def apply(self, job: dict, outcome: Outcome, guard: str | None = None) -> None:
         """All writes of one outcome go out as one transaction (one HTTPS request on the http transport).
-        guard (a worker id, only on a second send): the batch fails as a whole unless the job row is still running under that
+        guard (a worker id, on every send of a job outcome): the batch fails as a whole unless the job row is still running under that
         worker. The row lock makes it wait for a first send that is still in flight, so the two can never both land."""
         state = outcome.job_state
         st: list[tuple[str, object]] = []
@@ -638,7 +641,7 @@ class PgRepo:
             st.append((
                 """
                 UPDATE cases SET
-                  status = COALESCE(%s, status),
+                  status = COALESCE((SELECT CASE WHEN x.v = 'phase_b' AND cases.photos_done_at IS NULL THEN 'waiting_user' ELSE x.v END FROM (SELECT %s::text AS v) x), status),
                   merimen_caseid = COALESCE(%s, merimen_caseid),
                   merimen_extid = COALESCE(%s, merimen_extid),
                   total_rm = COALESCE(%s, total_rm),
@@ -699,7 +702,8 @@ class PgRepo:
         for step in outcome.enqueue:
             # the photo model: one queued per case, and never while the user's "Name with Claude instead" stands (web chooseClaude)
             pm = " AND (coalesce(car_model, '') NOT IN ('', 'OTHER') OR coalesce(case_data->'client_vehicle'->>'model', '') <> '')" \
-                " AND (photos_claude_at IS NULL OR NOT EXISTS (SELECT 1 FROM organizations o WHERE o.id = cases.org_id AND o.photo_fallback = 'ask')) AND NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = cases.id AND step = 'photo_model' AND state = 'queued')" if step == "photo_model" else ""
+                " AND (photos_claude_at IS NULL OR NOT EXISTS (SELECT 1 FROM organizations o WHERE o.id = cases.org_id AND o.photo_fallback = 'ask')) AND NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = cases.id AND step = 'photo_model' AND state = 'queued')" if step == "photo_model" else \
+                " AND photos_done_at IS NOT NULL" if step == "phase_b" else ""  # 完成 taken back while Phase A ran: the next press queues it
             st.append((
                 "INSERT INTO jobs (case_id, step, state) SELECT %s, %s, 'queued' WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + pm + ")",
                 (job["case_id"], step, job["case_id"]) + final_args,

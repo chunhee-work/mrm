@@ -96,3 +96,76 @@ def test_a_follow_up_job_is_only_queued_while_the_case_is_still_where_the_step_b
     seen.clear()
     r.enqueue("c1", "phase_b")
     assert "status IN ('waiting_user', 'phase_b')" in seen[0][0] and seen[0][1] == ("c1", "phase_b", "c1")
+
+
+# ---- round 5 ----
+def test_a_plate_that_is_not_letters_and_digits_never_becomes_a_path():
+    from autopilot_worker import mac_phase
+    from autopilot_worker.create_spec import SpecError
+
+    for plate in ("../../../PHOTOPLAN", "N/A", "..", "", "A" * 21):
+        with pytest.raises(SpecError) as e:
+            mac_phase.build({"id": "c1", "plate": plate, "desk": []}, driver=object(), lock=False)
+        assert e.value.code == "missing_data" and e.value.detail == "plate"
+
+
+def test_a_five_door_suv_body_is_an_suv():
+    from autopilot_worker.report_spec import labour_rx
+
+    assert labour_rx("5 Dr SUV") == "4X4|SUV|ESTATE|PICK" and labour_rx("Pick-up Double Cab 4 Dr") == "4X4|SUV|ESTATE|PICK"
+    assert labour_rx("4 Dr Hatch") == "5 DR HATCH" and labour_rx("4 Dr Saloon") == "4 DR|SALOON" and labour_rx("MPV") == "MPV"
+
+
+def test_the_login_result_that_could_not_be_written_is_kept_from_the_first_failure(monkeypatch):
+    """review r5: the read between two write tries can fail too; the put-back must already be remembered then."""
+    from autopilot_worker import chrome_ports, login_flow, loop
+    from autopilot_worker.db import DbError
+
+    class Repo:
+        def stale_checks(self, minutes=15, typed=True): return []
+        def claim_verify(self, skip=()): return {"org_id": "o1"}
+        def mark_typing(self, org): pass
+        def owner_email(self, org): return None
+        def verify_state(self, org): raise DbError("away")
+        def finish_verify(self, org, decision, email_to=None, poster=None): raise DbError("away")
+
+    class PM:
+        accounts = {"acc": 9322}
+        def account(self, org): return "acc"
+        def is_auto(self, org): return False
+
+    class Cfg:
+        mailer = None
+        slots = 1
+
+    monkeypatch.setattr(chrome_ports, "current", lambda cfg: PM())
+    monkeypatch.setattr(chrome_ports, "same_browser", lambda port: True)
+    monkeypatch.setattr(login_flow, "open_secret", lambda *a, **k: "x")
+    monkeypatch.setattr(loop.time, "sleep", lambda s: None)
+    loop._verify_wait.clear(); loop._unwritten_release.clear()
+    with pytest.raises(DbError):
+        loop.verify_once(Cfg(), Repo(), fetch_page=lambda *a, **k: {"result": "not_login_page", "submitted": False}, master=b"k")
+    assert loop._unwritten_release["o1"]["reason"] == "not_login_page"
+    loop._verify_wait.clear(); loop._unwritten_release.clear()
+
+
+def test_phase_a_moves_to_phase_b_only_while_done_still_stands():
+    """完成 taken back while Phase A ran: no Phase B job and no 'phase_b' status from Phase A's old reading (review r5)."""
+    from autopilot_worker.pipeline import Outcome
+    from test_requeue import applied
+
+    st = applied({"id": 1, "case_id": "c1", "step": "phase_a", "org_id": "o1", "attempts": 1},
+                 Outcome("done", case_status="phase_b", enqueue=["phase_b"], event="Phase A done"))
+    ins = [s for s, _ in st if s.startswith("INSERT INTO jobs")]
+    assert len(ins) == 1 and "photos_done_at IS NOT NULL" in ins[0]
+    upd = [s for s, _ in st if "UPDATE cases SET" in s]
+    assert "photos_done_at IS NULL THEN 'waiting_user'" in upd[0]
+
+
+def test_the_case_carries_when_a_person_last_asked_for_phase_b():
+    import inspect
+
+    from autopilot_worker import mac_phase, store
+
+    assert "Trying again%%" in inspect.getsource(store.PgRepo.load) and '"seen_at"' in inspect.getsource(store.PgRepo.load)
+    assert 'pressed_at' in inspect.getsource(mac_phase._phase_b)

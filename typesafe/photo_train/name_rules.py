@@ -150,7 +150,7 @@ def apply_case(rows, vehicle, norm, save=None):
         if brand and mb and mb.group(2) != brand:
             owner = _BADGE_MAKE.get(mb.group(2))
             if owner and owner != brand:
-                mw = next((w for w in vehicle.upper().split()[1:] if w in _BADGE_MAKE and _BADGE_MAKE[w] == brand), None)
+                mw = next((w for w in re.split(r"[\s/]+", vehicle.upper())[1:] if w in _BADGE_MAKE and _BADGE_MAKE[w] == brand), None)
                 is_logo = _BADGE_MAKE.get(mb.group(2)) == mb.group(2)   # another make's LOGO -> our logo; its MODEL badge -> our model word
                 new = "%s Badge (%s)" % (mb.group(1), brand if is_logo else (mw or brand))
                 log.append(f"#{r.get('n', '?')}: {r['name']} -> {new} (badge follows the car)")

@@ -3,6 +3,7 @@ import { readFileSync } from 'fs';
 import { pollUntil, clickOks } from './waitready.mjs';
 const [,,CID,EXT,SESSF,PARTSF,MODE]=process.argv;const SESS=readFileSync(SESSF,'utf8').trim();const P=JSON.parse(readFileSync(PARTSF,'utf8'));
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));const page=await b.contexts()[0].newPage();page.on('dialog',async d=>{await d.accept().catch(()=>{});});
+process.on('uncaughtException',async e=>{console.error((e&&e.stack)||e);try{await page.close();}catch{}process.exit(1);});// a throw must not leave this tab open in the shared Chrome (review r5)
 const url=`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRestinterface&fuseaction=dsp_details&caseid=${CID}&extid=${EXT}&tpins=0&${SESS}`;
 // RC confirmed (10/10 vs 2/7-4/7 reproduction): the row's price field can
 // still be unpopulated right after PDC/row elements exist, so the

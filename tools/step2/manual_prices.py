@@ -472,9 +472,20 @@ def settled_twins(batch, plate) -> dict:
     typed over it later (playbook 08: a price the user gives wins). Review 2026-12-18 round 4."""
     out = {}
     for ent in (load(batch, plate).get("rows") or {}).values():
-        if ent.get("twin") and ent.get("twin_price") and ent.get("settled") and ent.get("applied") and money(ent["twin_price"]) == money(ent["applied"]):
+        if ent.get("twin") and ent.get("twin_price") and ent.get("settled") and ent.get("applied") and money(ent["twin_price"]) == money(ent["applied"]) \
+                and ent.get("twin_forced") != money(ent["applied"]):   # written once: what a person types on the twin later stays (r5)
             out[ent["twin"]] = ent["twin_price"]
     return out
+
+
+def mark_twins_forced(batch, plate, twins) -> None:
+    """The settled price was written over these catalogue twins: never forced a second time for the same price."""
+    data = load(batch, plate); hit = False
+    for ent in (data.get("rows") or {}).values():
+        if ent.get("twin") in twins and ent.get("applied"):
+            ent["twin_forced"] = money(ent["applied"]); hit = True
+    if hit:
+        save(batch, plate, data)
 
 
 def main(argv):

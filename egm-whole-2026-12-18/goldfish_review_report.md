@@ -196,3 +196,44 @@ Ten fresh reviewers. Not clean: 17 Major findings (8 of them half fixes of earli
 |---|---|---|---|
 | S20 | Major | Playbook 06 says the Phase B "redrop" heal runs on the website since 2026-12-18; the code keeps it Mac only (`not WORKER`) | ESCALATE: turning it on changes a live upload path and needs a test on spare case 22322366 first; the playbook text is the owner's |
 | S21 | Nit | Not changed this round: the take-back window also matches a lease just renewed; `finish_verify` mails when its UPDATE changed nothing; a same-plate wait keeps Neon awake; `fetch_bytes` has no hard deadline; old settings files of the planner; OTP mail text; stale relogin tests and a docstring; `setup.sh` hides a failed install; a rules pull can wait behind a hung script; `dry_done` re-queue with DRYRUN on; json files of deleted cases outside the batch folder; `retryPhotoModel` vs a running job's write; two plate normalisations; the files route debit before its UPDATE (same shape as S10); platforms page after the grant's end; naming-desk and profile-card items; toyyibPay list parse; `.env.example` names | ACCEPT for now: none loses data or writes to Merimen wrongly; listed for a later pass |
+
+## Round 5
+
+Ten fresh reviewers. Result: NOT clean (18 Major, no Blocker). All 18 fixed.
+
+### Earlier fixes that had to be corrected
+
+| # | Finding | Fix |
+|---|---|---|
+| 34 (again) | The "moved" message stayed after the next successful send | Cleared on the next send (home and case page) |
+| 20 (again) | "Read again" after a failed read had no held intake job: Phase A could start before the photos were named | `scanCase` adds a held intake job when none is queued |
+| 33 (again) | File keeper: a case last touched before day 20 was "idle" at its first write and lost its files 20 days after its last activity; one file that outlasts the function blocked its case for ever | The first write looks back 20 days; after 3 runs stuck at the same spot the batch is done one file at a time, marked before each |
+| 16 (again) | A failed write of a release was only remembered on the second failure; the first job apply had no owner guard | Remembered from the first failure; every apply is guarded by the worker id |
+| 46 (again) | `settled_twins` forced the twin price on every run | Once per settled price (`twin_forced`) |
+| 52, 53 (again) | `selcat2` wrote an empty catalogue file for a page that did not load; `chklogin` read a blank page as logged in; `chklogin_passive` read the oldest tab | LOGGEDOUT / NOTLOADED, no file; newest `lastlogon` tab |
+| 55 (again) | Labour type: "SUV 4 DR" read as a saloon | Pick-up / SUV words before door counts |
+| 56 (again) | `badgeFix` and the model word did not split on "/" | Split on spaces and "/" |
+| 58 (again) | `apply_plan` filled the missing CP/N/R lists after `pair_rule` used them | Filled first |
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 59 | Major | Document list unread twice: nothing was uploaded and nothing said so (owner 2026-12-14 allows going on, but the documents then never reach Merimen) | FIX: uploaded once when this batch has not sent them yet (marker written before the upload) |
+| 60 | Major | `setqty` / `applyall` matched a row by prefix: "Door" also hit "Door Handle" | FIX: exact name first, prefix only when no exact row |
+| 61 | Major | mrm-bot scripts left their tab open after a crash (tabs pile up in the automation Chrome) | FIX: the page is closed on an uncaught error in 18 scripts |
+| 62 | Major | A hinge stop came back on every run after the person typed the side in Merimen | FIX: rows that already hold a typed Upper/Lower + LH/RH comment are kept, no stop |
+| 63 | Major | A plate with "/" or ".." was used in file paths on the Mac | FIX: `build` stops with "missing data: plate" unless the plate is letters and digits |
+| 64 | Major | The Strix "deep" job ran on every label event and showed as a skipped check on each PR | FIX: own workflow, only on the label |
+| 65 | Major | A Phase B that started by itself after a PRICE STOP (完成 pressed again during the run, or a Phase B queued by Phase A on a 完成 since taken back) confirmed the price with nobody having looked | FIX: the scripts get the time a person last asked (完成 or Try again); a stop shown after it is not confirmed. Phase A moves to Phase B only while 完成 still stands |
+| 66 | Minor | New-case form said "could not create" when only the answer was unreadable; plates with spaces or dashes; `checkall` read an unread page as "no comments"; `slim_brief` tmp name shared by threads; `_others_deny` skipped a folder it could not list; relogin scripts got the worker's whole environment; the login watch missed a second message box | FIX |
+
+### Settled in round 5, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S22 | Nit | Accepted: migration 0019 has no re-run guard; some tests cannot fail; three "list loaded" tests and the make alias table exist twice (worker and website); five readers of on/off switches; `wl` TRUNCATED is only on stderr; dead branch in `phase_b.py`; stale README / `.env` example lines; a rename racing Phase B's last write; Try again on a Phase B job while the case is at `phase_a`; `pending_doc` read again through the API without new files; a photo-model error written into the case on its last try; cases stay "your turn" after a login pause is lifted; `refuse_mistyped_safety` is not the first line of `main` | KEEP: none loses data or stops a case; each is cosmetic, a short window, or cleanup outside this review's fixes |
+
+### Checks after the round-5 fixes
+
+Worker pytest, node tests (59), `tools/step2` tests (14), playbook sync check, web typecheck and web tests (511 + 42 + 122 + scripts): all pass.

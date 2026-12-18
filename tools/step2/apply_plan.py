@@ -296,11 +296,11 @@ def one(p):
     # earlier auto rows must not come back past the new names' guard); '_file' = the bytes only, for side_guard.cp_labels
     import hashlib; P['_file']=hashlib.sha1(raw).hexdigest()[:16]
     P['_hash']=hashlib.sha1(raw+json.dumps(sorted(side_guard.names_for(B,p,H) or [])).encode()).hexdigest()[:16]
+    for k in ('CP','N','R'): P[k]=P.get(k) or []   # a plan file without one of them (or with null) is an empty list, never a crash below
     pair_rule(p,P)
     # 2026-11-29 (b13 PPT5678/TDA3796): a planning agent wrote 52155BZ270 for catalogue 52155BZ250 -> tickall skipped it silently.
     # Every CP value must exist in the catalogue; a wrong suffix with ONE catalogue value of the same group + 5-char part root is
     # corrected (printed), anything else stops this case before ticking.
-    for k in ('CP','N','R'): P.setdefault(k,[])   # a plan file without one of them is an empty list, never a crash below
     try:
         CV=[v for v,l,_ in json.load(open(f'{H}/s2/cat_{p}.json'))['cat']]
         for i,v in enumerate(list(P['CP'])):

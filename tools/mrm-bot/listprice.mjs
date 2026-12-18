@@ -6,6 +6,7 @@ import { chromium } from 'playwright-core';
 import { readFileSync } from 'fs';
 const SESS=readFileSync(process.argv[2],'utf8').trim(); const CID=process.argv[3], EXT=process.argv[4];
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));const page=await b.contexts()[0].newPage();
+process.on('uncaughtException',async e=>{console.error((e&&e.stack)||e);try{await page.close();}catch{}process.exit(1);});// a throw must not leave this tab open in the shared Chrome (review r5)
 page.on('dialog',async d=>{await d.accept().catch(()=>{});});
 const url=`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRestinterface&fuseaction=dsp_details&caseid=${CID}&extid=${EXT}&tpins=0&${SESS}`;
 const scan=()=>page.evaluate(()=>{const n=+document.querySelector('[name=PROWCNT]').value;const o=[];for(let i=1;i<=n;i++){const pt=document.querySelector('[name=PPT'+i+']');if(!pt)continue;

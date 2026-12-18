@@ -101,7 +101,7 @@ class _Repo:
             raise RuntimeError("db down")
         return self.ahead
 
-    def apply(self, job, outcome):
+    def apply(self, job, outcome, guard=None):
         self.applied.append(outcome)
 
 

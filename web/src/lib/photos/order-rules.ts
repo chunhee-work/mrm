@@ -103,7 +103,7 @@ export function badgeFix(name: string, vehicle: string): { name: string; unsure:
   const owner = MAKE_OF.get(text);
   let unsure = false;
   if (brand && owner && text !== brand && owner !== brand) {
-    const word = vehicle.toUpperCase().trim().split(/\s+/).slice(1).find((w) => MAKE_OF.get(w) === brand);
+    const word = vehicle.toUpperCase().trim().split(/[\s/]+/).slice(1).find((w) => MAKE_OF.get(w) === brand);
     text = owner === text ? brand : (word ?? brand);
     unsure = true;
   }

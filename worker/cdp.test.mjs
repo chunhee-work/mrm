@@ -683,3 +683,13 @@ test("a code box is seen by a camelCase or prefixed field name, and plain words 
   assert.equal(run([{ type: "text", offsetWidth: 10, name: "", id: "sleTAC" }]), true);
   assert.equal(run([{ type: "hidden", offsetWidth: 0, name: "txtOTP" }, { type: "text", offsetWidth: 10, name: "contact" }]), false);
 });
+
+test("the page text is read for a rejection outside the message boxes, and only the first box counts as 'the page changed' (review r4/r5)", () => {
+  const box = (t, w) => ({ innerText: t, offsetWidth: w });
+  const page = { location: { href: "https://x/" }, document: { readyState: "complete", body: { innerText: "Login\n Invalid   password" },
+    querySelector: (s) => (s.startsWith(".error") ? box("", 0) : null), querySelectorAll: (s) => (s.startsWith(".error") ? [box("", 0), box("Notice: maintenance", 10)] : []) } };
+  const seen = JSON.parse(vm.runInNewContext(LOGIN_SIGNALS, page));
+  assert.equal(seen.body, "Login Invalid password");
+  assert.equal(seen.text, "Notice: maintenance");
+  assert.equal(seen.first, ""); // a static notice in a later box does not end the watch
+});

@@ -11,6 +11,7 @@ SLIM=0 in autorun.py goes back to the old brief.
 Website worker (2026-12-11, web WUH1984: the brief.md prompt took 4 min 40 s; this one ~70 s, A/B on 6 b16 cases recall 95% vs 91%):
 worker/autopilot_worker/mac_plan.py builds its prompt with build(..., names_file=, revise_lines=, price_cmd=, extra=). WORKER_SLIM=off = brief.md.
 """
+import threading
 import json, os, re, subprocess, sys
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -123,7 +124,7 @@ def precedent(p, meta):
     f = os.path.join(H, "s2", "models.json"); M = jload(f, {}) or {}
     if meta and M.get(p) != meta:
         M[p] = meta
-        tmp = f"{f}.{os.getpid()}.tmp"   # up to 20 planners at once: never a half-written index (a broken read would wipe it)
+        tmp = f"{f}.{os.getpid()}.{threading.get_ident()}.tmp"   # up to 20 planners at once: never a half-written index (a broken read would wipe it)
         json.dump(M, open(tmp, "w"), ensure_ascii=False, indent=0); os.replace(tmp, f)
     key = lambda t: " ".join(t.lower().split()[:2])
     same = [q for q, t in M.items() if q != p and meta and key(t) == key(meta) and os.path.exists(os.path.join(H, "s2", f"final_plan_{q}.json"))]

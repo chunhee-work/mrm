@@ -60,6 +60,7 @@ function misc(name){var LIFT=__LIFT__;var n=(name||'').toLowerCase();
 const url=`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRestinterface&fuseaction=dsp_details&caseid=${D.cid}&extid=${D.extid}&tpins=0&${SESS}`;
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));
 const page=await b.contexts()[0].newPage();
+process.on('uncaughtException',async e=>{console.error((e&&e.stack)||e);try{await page.close();}catch{}process.exit(1);});// a throw must not leave this tab open in the shared Chrome (review r5)
 page.on('dialog',async d=>{await d.accept().catch(()=>{});});
 // RC confirmed (8/8 vs 4/4): right after PDC/row elements exist, the row's
 // price field (PPT) can still be empty — same race as addparts.mjs. Keep
@@ -89,4 +90,4 @@ await page.waitForLoadState('networkidle',{timeout:1500}).catch(()=>{}); // the 
 await page.goto(url,{waitUntil:'domcontentloaded'}); await page.waitForTimeout(3500);
 const vr=await page.evaluate(()=>{var pn=+(document.querySelector('[name=PROWCNT]')||{}).value||0;var filled=0,empty=0;for(var i=1;i<=pn;i++){var e=document.querySelector('[name=PDC'+i+']');if(!e)continue;var ppt=document.querySelector('[name=PPT'+i+']');if(!ppt)continue;var tr=ppt.closest('tr');var hasName=tr&&[...tr.querySelectorAll('td')].some(td=>{var t=(td.innerText||'').trim();return t&&!/^[<>=*]$/.test(t);});if(!hasName)continue;if((e.value||'').trim())filled++;else empty++;}var g=(window.gPWM||{})[0]||{};var pwv=[];var mn2=+(document.querySelector('[name=MROWCNT]')||{}).value||0;for(var k=1;k<=mn2;k++){var m=document.querySelector('[name=MMI'+k+']');if(!m)continue;var tr=m.closest('tr');var t=(tr?tr.textContent:'').replace(/\s+/g,' ');if(/Paintwork/i.test(t))pwv.push(t.trim().slice(0,28)+'='+m.value);}return 'PDC filled='+filled+' empty='+empty+' | PW['+pwv.join('; ')+'] | PaintMan='+((document.getElementById('pwm_man0')||{}).innerText||'?')+' custom='+(g.manCustom||'')+' consum='+(g.csmb||0);});
 console.log(PLATE+' VERIFY '+vr);
-await b.close();
+await page.close().catch(()=>{});await b.close();

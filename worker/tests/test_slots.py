@@ -1305,7 +1305,7 @@ def _run_one(tmp_path, monkeypatch, behaviour):
         def gate(self, org, env_on): return "off"
         def session_status(self, org): return "idle"
         def touch(self, *a, **k): return True
-        def apply(self, job, outcome): applied.append(outcome)
+        def apply(self, job, outcome, guard=None): applied.append(outcome)
         def __getattr__(self, name): return lambda *a, **k: None
 
     def fake_handle(*a, **k):

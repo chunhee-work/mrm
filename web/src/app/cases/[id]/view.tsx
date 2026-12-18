@@ -170,7 +170,7 @@ export default function CaseView({ c }: { c: CaseDetail }) {
   const needsFiles = c.status === "pending_doc" || (c.status === "failed" && userFixable(c.error));
   const MissingList = () => needsFiles ? (
     <ul className="min-w-0">
-      <NeedCard row={{ id: c.id, plate: c.plate, carModel: c.carModel, insurer: c.insurer, status: c.status, pendingDoc: c.missing.join("; "), error: c.error, deskConfirm: c.desk?.confirm }} orgId={c.orgId} onSent={() => router.refresh()} onMoved={() => setMoved(true)} />
+      <NeedCard row={{ id: c.id, plate: c.plate, carModel: c.carModel, insurer: c.insurer, status: c.status, pendingDoc: c.missing.join("; "), error: c.error, deskConfirm: c.desk?.confirm }} orgId={c.orgId} onSent={() => { setMoved(false); router.refresh(); }} onMoved={() => setMoved(true)} />
     </ul>
   ) : null;
 

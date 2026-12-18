@@ -468,7 +468,15 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
       if (r.status === 402) { setNoCredit(true); setStep(-1); setBusy(false); return; }
       if (r.status === 400 && ((await r.clone().json().catch(() => null)) as { error?: string } | null)?.error === "workshop_unknown") { wsGone(); return; }
       if (!r.ok) throw new Error(t("new.fail"));
-      const { id } = (await r.json()) as { id: string };
+      const made = (await r.json().catch(() => null)) as { id?: string } | null;
+      if (!made?.id) {
+        // the server said yes and its answer could not be read (the line dropped after the headers): the case exists. Never
+        // "could not create": a second try would make, and charge, a second case
+        if (!alive.current) return;
+        setFiles([]); setMsg(t("new.maybe")); setFailed(null); setStep(-1); setBusy(false);
+        return;
+      }
+      const id = made.id;
       if (!alive.current) return; // left meanwhile: the case exists, but the user is not pulled back
       leaving.current = true;
       if (embed) { setBusy(false); embed.onMade(id); return; } // the first page lists it; nothing navigates away

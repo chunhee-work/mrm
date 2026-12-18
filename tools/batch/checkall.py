@@ -68,14 +68,17 @@ def main():
         if na:
             probs.append("NO PRICE " + ", ".join(na))
         try:
-            cm = F["cmt"] if F else json.loads(safe("cmtread.mjs", c, e) or "[]")
+            cm = F["cmt"] if F else json.loads(safe("cmtread.mjs", c, e) or "null")
         except ValueError:
-            cm = []
+            cm = None
+        if not isinstance(cm, list):   # review r5: the page did not load (NOTLOADED): not read is not "no comments"
+            cm = None; probs.append("COMMENTS NOT READ (the page did not load): comment checks skipped")
+        cm_read = cm is not None
         has = {}
-        for n, v in cm:
+        for n, v in cm or []:
             has.setdefault(n, []).append(v.strip())
         for x in rows:
-            if x[1] == "2" and re.search(CMT_RX, x[0]) and not re.search(r"Door .*Hinge", x[0]):
+            if cm_read and x[1] == "2" and re.search(CMT_RX, x[0]) and not re.search(r"Door .*Hinge", x[0]):
                 key = re.sub(r"\s*\[.*$", "", x[0]).strip()
                 if not any(v for k, vs in has.items() if k == key or k.startswith(key) for v in vs):
                     probs.append(f"QTY2 NO CMT {x[0]}")
@@ -123,12 +126,14 @@ def main():
             key = re.sub(r"\s*\[.*$", "", x[0]).strip()
             if re.search(r"\b(LH|RH)\b", key) and x[1] != "2" and not re.search(r"Door .*Hinge", key) and any(v for v in has.get(key, [])):   # qty 2 keeps "LH & RH" (08)
                 probs.append(f"CMT NOT NEEDED {key} ({has[key]})")
-            if re.search(r"Door .*Hinge", key) and not re.search(r"Upper|Lower", key) and not any(re.search(r"Upper|Lower", v) for v in has.get(key, [])):
+            if cm_read and re.search(r"Door .*Hinge", key) and not re.search(r"Upper|Lower", key) and not any(re.search(r"Upper|Lower", v) for v in has.get(key, [])):
                 probs.append(f"HINGE NO CMT {key} (needs Upper LH & Lower LH etc.)")
         try:
             sel = json.load(open(os.path.join(H, "state", f"sel_{p}_now.json")))
         except ValueError:
             sel = {}
+        if not isinstance(sel, dict) or not sel:   # NOTLOADED / an empty file: the misc ticks were not read
+            sel = {}; probs.append("SELECT PARTS NOT READ (the page did not load): misc checks skipped")
         if not any(re.search(r"Radiator|Condenser", x[0]) for x in rows):   # air-cond / coolant misc only with Radiator / A/C Condenser
             bad = [m for m in sel.get("CM", []) if re.search(r"Air.cond|Radiator coolant", m)]
             if bad:

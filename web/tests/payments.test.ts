@@ -581,14 +581,15 @@ test("keep: a moving open case older than 20 days gets its files written again, 
     if (o.eventDaysAgo != null) await db.insert(schema.caseEvents).values({ caseId: id, step: "x", message: "m", at: new Date(Date.now() - o.eventDaysAgo * 86_400_000) });
     return id;
   };
-  const old = await mkOpen(25, { eventDaysAgo: 1 }), young = await mkOpen(10, { eventDaysAgo: 1 }), stuck = await mkOpen(25, { eventDaysAgo: 12 });
+  const old = await mkOpen(25, { eventDaysAgo: 1 }), young = await mkOpen(10, { eventDaysAgo: 1 }), stuck = await mkOpen(25, { eventDaysAgo: 22 });
+  const quiet = await mkOpen(25, { eventDaysAgo: 12 }); // never written yet: the first write looks back 20 days, so its files do not expire 20 days after its last activity
   const closed = await mkOpen(25, { status: "done", eventDaysAgo: 1 }), gone = await mkOpen(25, { deleted: true, eventDaysAgo: 1 });
   const written: string[] = [];
   const r = await keepOpenCaseFiles(async (p) => { written.push(p); return true; });
-  assert.deepEqual({ cases: r.cases, files: r.files, failed: r.failed }, { cases: 1, files: 2, failed: 0 });
-  assert.ok(written.every((p) => p.includes(old)) && ![young, stuck, closed, gone].some((id) => written.some((p) => p.includes(id))));
+  assert.deepEqual({ cases: r.cases, files: r.files, failed: r.failed }, { cases: 2, files: 4, failed: 0 });
+  assert.ok(written.every((p) => p.includes(old) || p.includes(quiet)) && written.some((p) => p.includes(quiet)) && ![young, stuck, closed, gone].some((id) => written.some((p) => p.includes(id))));
   assert.equal((await keepOpenCaseFiles(async () => { throw new Error("already done today"); })).cases, 0); // a second run the same day does nothing
   await db.insert(schema.caseEvents).values({ caseId: stuck, step: "x", message: "back", at: new Date(Date.now() + 10.5 * 86_400_000) }); // the stuck case moves again
   const later = await keepOpenCaseFiles(async () => true, { now: new Date(Date.now() + 11 * 86_400_000) });
-  assert.equal(later.cases, 1); // 11 days later: only the case that moved (the old one is idle by now)
+  assert.equal(later.cases, 2); // 11 days later: the case that moved, and the young one's first write (now 21 days old); the two written before are idle by now
 });

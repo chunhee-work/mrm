@@ -193,6 +193,8 @@ def labour_rx(body: str) -> str | None:
     b = (body or "").lower()
     if re.search(r"mpv|multi\s*purpose|van", b):
         return "MPV"
+    if re.search(r"pick\s*-?\s*up|double\s*cab|d/c|4x4|suv|wagon|estate", b):  # before the door counts: "5 Dr SUV" is an SUV (review r5)
+        return "4X4|SUV|ESTATE|PICK"
     if re.search(r"3\s*d(?:r|oor)?\b.*hatch|three\s*door", b):
         return "3 DR HATCH"
     if re.search(r"hatch|5\s*d|five\s*door", b):  # RC "4 Dr Hatch" (Myvi) is a five-door hatch in Thatcham terms

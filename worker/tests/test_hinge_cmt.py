@@ -91,6 +91,14 @@ def test_unknown_side_is_a_stop():
         assert fix == {} and len(stops) == 1 and any(l.startswith("HINGE SIDE UNKNOWN") for l in lines)
 
 
+def test_unknown_side_with_the_comment_the_stop_asked_for_is_no_stop():
+    r = _full("Door Front Hinge [RH Upper,LH Lower]"); r[6] = "Upper RH"   # what the person wrote after the stop (review r5)
+    fix, stops, lines, _ = hc.hinge_rule([r])
+    assert fix == {} and stops == [] and any(l.startswith("HINGE CMT kept, typed in Merimen") for l in lines)
+    r[6] = "see photo"   # not an answer: still the stop
+    assert len(hc.hinge_rule([r])[1]) == 1
+
+
 def test_typed_comment_is_kept_and_no_record_keeps_the_page_comment():
     rec = {"catalogue|Door Front Hinge [RH Lower,LH Upper]|": {"written": ["Lower RH"], "count": 1}}
     rows = [_full("Door Front RH"), _full("Door Front Hinge [RH Lower,LH Upper]", "Lower RH (bent)")]

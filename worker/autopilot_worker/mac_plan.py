@@ -51,9 +51,14 @@ def _others_deny(batch: str) -> list[str]:
     try:
         from . import mac_phase  # only folders that still hold customer files: a purged case keeps just its marks, for ever
 
+        def holds_files(d):
+            try:
+                return any(not mac_phase.KEEP_AFTER_DONE.match(n) for n in os.listdir(os.path.join(root, d)))
+            except OSError:
+                return True  # a folder that cannot be listed is denied, and never drops the rule for the others (review r5)
+
         out += [f"Read({agent._abs(os.path.join(root, d))}/**)" for d in sorted(os.listdir(root))
-                if d != own and os.path.isdir(os.path.join(root, d))
-                and any(not mac_phase.KEEP_AFTER_DONE.match(n) for n in os.listdir(os.path.join(root, d)))]
+                if d != own and os.path.isdir(os.path.join(root, d)) and holds_files(d)]
     except OSError:
         pass
     try:

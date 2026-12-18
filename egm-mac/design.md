@@ -203,8 +203,10 @@ limit at least as high as the slots in use (it went from 2 to 6, still below 20 
 
 ## Env contract for the scripts (`mac_run._env`)
 `BATCH_DIR`, `DONE_PLATES`, `PAR=1`, `MRM_ACCOUNT`, `MRM_CDP` (only when `MRM_PORT_ACCOUNTS` maps a port to the account; otherwise removed, so the scripts use the account's default 9222-9225 window), `MRM_WORKER=1`, `PYTHONUNBUFFERED=1`, `TEST`, `MGR`, `ADJ` (only when the profile has the name; otherwise the worker's own environment passes through); in
-Phase B `NAMES_DIR`, not `DONE_PRESSED_AT` (on purpose: "Try again" re-queues Phase B with the old 「完成」 time, so a PRICE STOP
-would never clear on Try again; any later Phase B confirms the price on the page) (and `PHOTOPLAN` under TEST). The worker's own secrets (`WORKER_ONLY` list, `PG*`, `DATABASE_*`) are removed.
+Phase B `NAMES_DIR` and `DONE_PRESSED_AT` = when a person last asked for Phase B: the newer of the 「完成」 time and the newest
+"Trying again" line (review 2026-12-18 r5). A PRICE STOP shown after that moment is not confirmed by the run (a Phase B queued by
+itself must not confirm a price nobody saw); a Try again pressed on the stop is newer than it, so it confirms the price on the
+page (and `PHOTOPLAN` under TEST). The worker's own secrets (`WORKER_ONLY` list, `PG*`, `DATABASE_*`) are removed.
 `MRM_WORKER=1` makes a logout end the script with exit 75 (the job is put back and re-run after the re-login) instead of waiting
 for a hand login, and a write script is never re-run after a logout. Timeout: 7200 s per script run (the process group is killed,
 exit 124 with a `STOP:` line, a person stop, not a put-back); each `.mjs` inside has its own limit: 900 s by default (`mrm.run`),

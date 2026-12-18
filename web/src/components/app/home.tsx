@@ -387,7 +387,7 @@ function More({ r, orgId, onDesk, workshops, ctl }: { r: CaseRow; orgId: string;
   const job = sent || r.status === "pending_doc" || (r.status === "failed" && userFixable(r.error ?? null))
     ? (
       <>
-        <ul className="overflow-hidden rounded-[18px]"><NeedCard row={r} orgId={orgId} sent={sent ? "files" : undefined} onSent={() => setSent(true)} onMoved={() => setMoved(true)} onBusy={ctl.onUpload} onPhotos={() => { if (!DESK_WAITS.includes(r.status)) setDeskOpen((v) => !v); }} /></ul>
+        <ul className="overflow-hidden rounded-[18px]"><NeedCard row={r} orgId={orgId} sent={sent ? "files" : undefined} onSent={() => { setMoved(false); setSent(true); }} onMoved={() => setMoved(true)} onBusy={ctl.onUpload} onPhotos={() => { if (!DESK_WAITS.includes(r.status)) setDeskOpen((v) => !v); }} /></ul>
       </>
     )
     : r.status === "failed" ? <RetryHere r={r} look={ctl.look} relist={ctl.relist} />

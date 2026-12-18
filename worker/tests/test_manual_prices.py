@@ -163,6 +163,11 @@ def test_only_a_twin_whose_price_a_person_settled_is_a_settled_twin(tmp_path):
     }})
     assert mp.twin_prices(b, "TST1") == {"A [All]": "50.00", "B [All]": "70.00", "C [All]": "40.00"}
     assert mp.settled_twins(b, "TST1") == {"B [All]": "70.00"}
+    # review r5: forced once. After the write a price typed on the twin later is the person's and is never written over again
+    mp.mark_twins_forced(b, "TST1", {"B [All]"})
+    assert mp.settled_twins(b, "TST1") == {}
+    d = mp.load(b, "TST1"); d["rows"]["manual|B|10"]["applied"] = d["rows"]["manual|B|10"]["twin_price"] = "80.00"; mp.save(b, "TST1", d)
+    assert mp.settled_twins(b, "TST1") == {"B [All]": "80.00"}   # a new settled price is written once more
 
 
 def test_agent_price_is_ignored_and_switch_off_keeps_it(tmp_path):

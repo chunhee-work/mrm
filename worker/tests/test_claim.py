@@ -414,7 +414,7 @@ def test_an_outcome_whose_write_dropped_is_sent_again_only_while_the_job_is_stil
     r = Repo(fails=2, mine=True)
     loop.apply_outcome(r, {"id": 7}, object(), "w", sleep=lambda s: None)
     assert r.calls == 3  # the batch had not landed: sent until it does
-    assert r.guards == [None, "w", "w"]  # every second send carries the "still ours" guard, so two sends can never both land
+    assert r.guards == ["w", "w", "w"]  # every send carries the "still ours" guard, so two sends can never both land
     r = Repo(fails=1, mine=False)
     loop.apply_outcome(r, {"id": 7}, object(), "w", sleep=lambda s: None)
     assert r.calls == 1  # the batch landed and only its answer was lost: never written twice

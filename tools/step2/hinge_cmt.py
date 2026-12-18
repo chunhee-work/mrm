@@ -145,6 +145,12 @@ def hinge_rule(rows, record=None):
                 want = [f"Upper {side}", f"Lower {side}"]
             elif n == 2 and len(sides) == 2:
                 want = ["Upper LH & Lower LH", "Upper RH & Lower RH"]
+        typed = [c for c in cmts if c and re.search(r"Upper|Lower", c, re.I) and re.search(r"\b(LH|RH)\b", c)]
+        if want is None and len(typed) == n:
+            # review r5: the stop asks the person to write the comment; once every row of the group has one, that is the answer
+            # (before, the same stop came back on every 完成 and the case could never reach Ready)
+            lines.append(f"HINGE CMT kept, typed in Merimen: {f} {sorted(typed)}")
+            continue
         if want is None:
             lines.append(f"HINGE SIDE UNKNOWN {f}")
             stops.append(f"door hinge side unclear: {f}. Write Upper/Lower and the side in its comment in Merimen, then press 完成 again")

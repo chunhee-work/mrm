@@ -1,6 +1,7 @@
 import { chromium } from 'playwright-core'; import { readFileSync } from 'fs';
 const [,,PLATE,CID,EXT]=process.argv;const SESS=readFileSync(process.env.SESSF||'session_base.txt','utf8').trim();const P=JSON.parse(readFileSync('photoplan.json','utf8'))[PLATE].map(x=>x[2]);
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));const page=await b.contexts()[0].newPage();
+process.on('uncaughtException',async e=>{console.error((e&&e.stack)||e);try{await page.close();}catch{}process.exit(1);});// a throw must not leave this tab open in the shared Chrome (review r5)
 await page.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRdoc&fuseaction=dsp_docview&domainid=1&objid=${CID}&extid=${EXT}&corole=4&${SESS}`,{waitUntil:'domcontentloaded'});await page.waitForTimeout(3000);
 // 2026-12-02 (WYP5152 test: 4 photos in Merimen read as 0): a lapsed session shows the login page, which has no photo list and read
 // as "0 photos". Say LOGGEDOUT instead (mrm.safe logs in again / the worker puts the job back), never a count.

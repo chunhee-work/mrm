@@ -10,6 +10,8 @@ import { db, schema } from "@/db";
  */
 export const FIRST_DAYS = 20;
 export const EVERY_DAYS = 10;
+// The FIRST write looks back FIRST_DAYS instead (review r5): nothing is written before day 20, so a case last touched on day 10
+// was "idle" on every run from day 20 on and lost its files on day 30, only 20 days after its last activity.
 export const IDLE_DAYS = 5; // not written again once nothing happened for this long: the files then expire 30 days after the last write, about 30-35 days after the last activity
 export type KeepResult = { cases: number; files: number; failed: number; partial?: number };
 const PARALLEL = 8;
@@ -23,7 +25,7 @@ export async function keepOpenCaseFiles(rewrite: (path: string) => Promise<boole
   const c = schema.cases;
   const due = await db.select({ id: c.id, orgId: c.orgId }).from(c)
     .where(and(isNull(c.deletedAt), ne(c.status, "done"), lt(c.createdAt, new Date(now.getTime() - FIRST_DAYS * 86_400_000)),
-      sql`GREATEST(${c.createdAt}, COALESCE((SELECT max(e.at) FROM case_events e WHERE e.case_id = ${c.id}), ${c.createdAt}), COALESCE((SELECT max(j.created_at) FROM jobs j WHERE j.case_id = ${c.id}), ${c.createdAt})) > ${new Date(now.getTime() - IDLE_DAYS * 86_400_000).toISOString()}::timestamp`,
+      sql`GREATEST(${c.createdAt}, COALESCE((SELECT max(e.at) FROM case_events e WHERE e.case_id = ${c.id}), ${c.createdAt}), COALESCE((SELECT max(j.created_at) FROM jobs j WHERE j.case_id = ${c.id}), ${c.createdAt})) > (CASE WHEN EXISTS (SELECT 1 FROM audit_log a WHERE a.action = 'files.keep' AND a.detail = ${c.id}::text) THEN ${new Date(now.getTime() - IDLE_DAYS * 86_400_000).toISOString()}::timestamp ELSE ${new Date(now.getTime() - FIRST_DAYS * 86_400_000).toISOString()}::timestamp END)`,
       sql`NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.action = 'files.keep' AND a.detail = ${c.id}::text AND a.at > ${new Date(now.getTime() - EVERY_DAYS * 86_400_000).toISOString()}::timestamp)`))
     // oldest case first: it is the closest to its files expiring. A case the last run ran out of time on goes LAST and goes on
     // from where it stopped (`files.keep.try`, detail = "<case id>:<files done>"): before, one big case was first every night,
@@ -54,7 +56,22 @@ export async function keepOpenCaseFiles(rewrite: (path: string) => Promise<boole
       // before the first batch: a run the platform kills inside it (a file too big to finish in time) must still leave a mark, or
       // this case would stay at the front and block every later case, night after night (review 2026-12-18 round 4)
       if (todo.length) await mark(last);
-      for (let i = 0; i < todo.length; i += PARALLEL) {
+      // the same stopping point for the third night: a file in the next batch outlasts the function every time (review r5). That
+      // batch is then done one file at a time, each marked BEFORE it is written, so the run that dies in the big file leaves the
+      // mark on it and the next night goes on behind it (that one file is given up, and said in the log), instead of this case
+      // never finishing and every file behind it expiring.
+      const sameSpot = await db.select({ n: sql<number>`count(*)::int` }).from(schema.auditLog)
+        .where(and(eq(schema.auditLog.action, "files.keep.try"), eq(schema.auditLog.detail, `${k.id}:${last}`), sql`${schema.auditLog.at} > ${new Date(now.getTime() - EVERY_DAYS * 86_400_000).toISOString()}::timestamp`));
+      let start = 0;
+      if (todo.length && (sameSpot[0]?.n ?? 0) >= 3) {
+        console.error("keeping the files of an open case: stuck at the same file for 3 runs, going one file at a time", k.id);
+        for (; start < Math.min(PARALLEL, todo.length); start++) {
+          if (Date.now() - t0 > BUDGET_MS) throw new OutOfTime();
+          await mark(todo[start]);
+          if (await rewrite(todo[start])) n++;
+        }
+      }
+      for (let i = start; i < todo.length; i += PARALLEL) {
         if (Date.now() - t0 > BUDGET_MS) throw new OutOfTime(); // no `files.keep` mark: the case is not done; the try mark below says where to go on
         const part = todo.slice(i, i + PARALLEL);
         n += (await Promise.all(part.map(rewrite))).filter(Boolean).length;

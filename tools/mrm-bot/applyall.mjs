@@ -203,7 +203,7 @@ const set=await page.evaluate(({COND,MISC,T})=>{eval(COND);eval(MISC);const o={p
   for(const r of rows){const i=r.i;
     if(D.includes(r.full)||(D.includes(r.key)&&!exactW.has(r.key))){try{PQty(String(i),0);o.del.push(r.full);}catch(e){o.del.push('ERR '+r.full);}continue;}
     const p=document.querySelector('[name=PDC'+i+']');if(p&&!p.readOnly&&r.full){p.value=cond(r.full);p.dispatchEvent(new Event('input',{bubbles:true}));p.dispatchEvent(new Event('change',{bubbles:true}));o.pdc++;}
-    qseen[r.key]=(qseen[r.key]||0)+1;for(const k in Q){const mq=k.match(/^(.*)#(\d+)$/);if(r.key.startsWith(mq?mq[1]:k)&&(!mq||+mq[2]===qseen[r.key])){const q=document.querySelector('[name=PBT'+i+']');if(q&&String(q.value)!==String(Q[k])){q.readOnly=false;q.value=Q[k];q.dispatchEvent(new Event('input',{bubbles:true}));q.dispatchEvent(new Event('change',{bubbles:true}));if(q.onchange)q.onchange();}if(q)o.qty.push(r.key+'='+Q[k]);}}
+    qseen[r.key]=(qseen[r.key]||0)+1;for(const k in Q){const mq=k.match(/^(.*)#(\d+)$/);const qb=mq?mq[1]:k;/* review r5: exact name first; the prefix only when no row has that exact name */if((rows.some(x=>x.key===qb)?r.key===qb:r.key.startsWith(qb))&&(!mq||+mq[2]===qseen[r.key])){const q=document.querySelector('[name=PBT'+i+']');if(q&&String(q.value)!==String(Q[k])){q.readOnly=false;q.value=Q[k];q.dispatchEvent(new Event('input',{bubbles:true}));q.dispatchEvent(new Event('change',{bubbles:true}));if(q.onchange)q.onchange();}if(q)o.qty.push(r.key+'='+Q[k]);}}
     // comment: catalogue row -> plan cmt[name]; manual row -> its own manual[4], else cmt[name]. A planner's explicit 'Name#n' key still counts rows in page order.
     seen[r.key]=(seen[r.key]||0)+1;let c;const ml=man[r.key.toLowerCase()]||[];let m=ml[0];if(r.isMan&&ml.length){const lk=r.key.toLowerCase();mseen[lk]=(mseen[lk]||0)+1;m=ml[Math.min(mseen[lk],ml.length)-1];}
     if((r.key+'#'+seen[r.key]) in C)c=C[r.key+'#'+seen[r.key]];
@@ -255,9 +255,9 @@ else if(!Array.isArray(R.rows)||R.rows.length!==rd.rows.length)why.push('rows re
 for(const m of (T.manual||[]))if(!rd.man.includes(String(m[1]).toLowerCase()))why.push('manual row not saved: '+m[1]);
 if(rd.empty.filter(x=>!/\(readonly\)$/.test(x)).length)why.push('empty conditions: '+rd.empty.join(', '));
 // a 'Name#n' key is the n-th row of that name (the same count as the fill above): compare THAT row, not a name with '#n' in it
-for(const k in (T.qty||{})){const mq=k.match(/^(.*)#(\d+)$/);const base=mq?mq[1]:k;const hit=rd.rows.filter(r=>r[0].startsWith(base));
+for(const k in (T.qty||{})){const mq=k.match(/^(.*)#(\d+)$/);const base=mq?mq[1]:k;const kk=(rd.keys||[]);const exq=rd.rows.some((r,ix)=>(kk[ix]||r[0])===base);const hit=rd.rows.filter((r,ix)=>exq?(kk[ix]||r[0])===base:r[0].startsWith(base));
  if(!mq){if(hit.length&&!hit.some(r=>String(r[1])===String(T.qty[k])))why.push('qty not saved: '+k);continue;}
- const sn={};let found=false,ok=false;rd.rows.forEach((r,ix)=>{const key=(rd.keys||[])[ix]||r[0];sn[key]=(sn[key]||0)+1;if(key.startsWith(base)&&sn[key]===+mq[2]){found=true;if(String(r[1])===String(T.qty[k]))ok=true;}});
+ const sn={};let found=false,ok=false;rd.rows.forEach((r,ix)=>{const key=(rd.keys||[])[ix]||r[0];sn[key]=(sn[key]||0)+1;if((exq?key===base:key.startsWith(base))&&sn[key]===+mq[2]){found=true;if(String(r[1])===String(T.qty[k]))ok=true;}});
  if(found&&!ok)why.push('qty not saved: '+k);}
 // Mac b19 2026-12-16: a manual row's own comment (manual[4]) must be on the page too, once per copy (a warning only: never sends the case to the old chain)
 {const want={};for(const m of (T.manual||[]))if(m[4]){const k=String(m[1]);(want[k]=want[k]||[]).push(String(m[4]));}

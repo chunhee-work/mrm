@@ -445,7 +445,7 @@ class HeldRepo:
     def gate(self, org, env_on): return "off"
     def session_status(self, org): return "idle"
     def was_put_back(self, job): return True
-    def apply(self, job, outcome): self.applied.append(outcome)
+    def apply(self, job, outcome, guard=None): self.applied.append(outcome)
 
     def load(self, case_id):
         self.case = {"id": "c1", "org_id": "o1", "status": "phase_a", "plate": "A1", "case_data": {}, "photos": [], "files": []}

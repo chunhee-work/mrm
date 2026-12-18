@@ -488,17 +488,19 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
     for i in range(3):
         try:
             repo.finish_verify(org, decision, email_to=email, poster=cfg.mailer)
+            _unwritten_release.pop(org, None)
             break
         except DbError:
+            if decision.get("release") or decision.get("session_live"):
+                # nothing was typed, and the row may carry a typing mark: this result is written first on the next pass, so the
+                # check never becomes the "no clear answer" stop. Kept from the first failure on: the read below can fail too (r5)
+                _unwritten_release[org] = decision
             if i == 2:
-                if decision.get("release"):
-                    # nothing was typed, and the row may carry a typing mark: the put-back is written first on the next pass,
-                    # so this check never becomes the "no clear answer" stop (review r4)
-                    _unwritten_release[org] = decision
-                raise  # the next pass writes the "no clear answer" stop for a check left at `checking` (_close_stale_checks)
+                raise  # a typed check left at `checking` becomes the "no clear answer" stop 15 minutes later (_close_stale_checks)
             time.sleep(2.0 * (i + 1))
             state = getattr(repo, "verify_state", lambda _o: "checking")(org)
             if state != "checking":
+                _unwritten_release.pop(org, None)
                 break  # the result landed; only its answer was lost (sending it again would repeat the timeline lines)
 
 
@@ -1276,7 +1278,9 @@ def apply_outcome(repo, job: dict, outcome, worker_id: str, *, tries: int = 4, s
     ran it again in Merimen (review 2026-12-18)."""
     for i in range(tries):
         try:
-            repo.apply(job, outcome, guard=worker_id) if i else repo.apply(job, outcome)
+            # every send carries the "still ours" guard (review r5): a first send given up by its deadline can still reach the
+            # database after the second one landed, and without the guard its inserts (timeline, the next phase's job) ran twice
+            repo.apply(job, outcome, guard=worker_id)
             return
         except DbError:
             still = getattr(repo, "still_mine", None)

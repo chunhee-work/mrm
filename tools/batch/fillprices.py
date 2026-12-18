@@ -119,7 +119,10 @@ def main():
         if apply and forced:
             # only these keys, with FORCE=1: the catalogue twin already holds the first run's price and must take the settled one
             f = os.path.join(H, "s2", f"autoprice_settled_{p}.json"); json.dump(forced, open(f, "w"))
-            print(p, (safe("setprices.mjs", c, e, "session_base.txt", f, env={**os.environ, "FORCE": "1"}).strip().splitlines() or ["setprices printed nothing"])[-1], flush=True)
+            fo = safe("setprices.mjs", c, e, "session_base.txt", f, env={**os.environ, "FORCE": "1"}).strip()
+            print(p, (fo.splitlines() or ["setprices printed nothing"])[-1], flush=True)
+            if fo and "LOGGEDOUT" not in fo and "Error" not in fo:
+                manual_prices.mark_twins_forced(b, p, set(forced))   # once: a price typed on the twin afterwards is the person's
     par(one, plates)
 
 

@@ -619,6 +619,10 @@ def build(case: dict, *, driver, lock: bool, base: str | None = None, need_docs:
     # report/side_fixes_<PLATE>.json for the report (playbook 03)
     desk, flips = mac_batch.fix_lone_sides(case.get("desk") or [])
     names = [d.get("final_name") or d.get("model_name") or "" for d in desk]
+    if not re.fullmatch(r"[A-Z0-9]{1,20}", _plate(case)):
+        # review r5: the plate becomes a folder and file name on this Mac ("../.." or "N/A" would leave the case folder or crash):
+        # only letters and digits ever reach a path
+        raise SpecError("missing_data", "plate")
     prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
     ws = _workshop(driver, lock)
     b = os.path.join(base or root(), str(case["id"]))
@@ -914,7 +918,7 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
         prep = _prep_line(case, (t_build, t_wait), (t_wait, time.monotonic()))
         run = runner(batch, _plate(case), planner=planner, account=acc, port=port, test=not writes,
                      manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "",
-                     guard=getattr(driver, "guard", None) or (lambda: True))
+                     guard=getattr(driver, "guard", None) or (lambda: True), **({"pressed_at": case["seen_at"]} if case.get("seen_at") else {}))
     odo = _odo_cost.pop(str(case.get("id") or ""), "")  # a read made while building Phase B's batch (egm r5: every cost shown)
     common = dict(script_lines=[prep, rules_line] + ([odo] if odo else []) + _lines(run))
     if run.undone:  # not a stop for a person: the next 完成 press is a new Phase B (followup_steps: Done later than this job)

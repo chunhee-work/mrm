@@ -796,6 +796,10 @@ def main():
                     n, rows = _pdf_rows(p)
                 if n >= len(U[p]["files"]):
                     print(f"   {p}: {n} PDF rows already in Merimen, not uploaded again"); send.remove(p)
+                elif n < 0 and not os.path.exists(os.path.join(b, f"docs_sent_{p}")):
+                    # review r5: no upload of this case was ever started from this batch, so nothing can be there twice: upload.
+                    # (Leaving a new case without its documents, with no word on the case, is worse than the unread list.)
+                    print(f"   {p}: the Merimen document list did not read twice; no upload was started before, so the documents are uploaded")
                 elif n < 0:
                     print(f"   {p}: the Merimen document list did not read twice: not uploaded again (a duplicate is worse), carrying on"); send.remove(p)
                 elif n > 0:
@@ -808,6 +812,8 @@ def main():
                     json.dump(U, open(uf, "w"), indent=1)
         if not send:
             return
+        for p in send:   # written before the upload starts: a later run with an unread list then never uploads a second time
+            open(os.path.join(b, f"docs_sent_{p}"), "w").write(time.strftime("%Y-%m-%d %H:%M:%S"))
         out = safe("uploadpar.mjs", ",".join(send), "session_base.txt", uf, timeout=2400)
         print("\n".join("   " + l for l in out.splitlines() if "uploaded" in l or "skip" in l.lower()))
         # verify: every case must now list all its PDF rows (docsInList counts photos too, so check PDF rows only).

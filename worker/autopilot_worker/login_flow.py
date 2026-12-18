@@ -117,7 +117,7 @@ def script_fetch(script: str, *, popen=subprocess.Popen, timeout: float = 90, no
     unknown too, never put back."""
 
     def fetch_page(user: str, password: str, port: int) -> dict:
-        env = env_for(port) if env_for else {**os.environ, "CDP_PORT": str(int(port))}
+        env = env_for(port) if env_for else relogin_env(os.environ, port)  # never the worker's own keys (review r5)
         try:
             out, timed_out = run_script([node, script, *args], json.dumps({"username": user, "password": password}), env, timeout, popen)
         except OSError:  # node is not installed or cannot start: nothing ran

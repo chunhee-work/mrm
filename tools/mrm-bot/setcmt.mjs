@@ -2,6 +2,7 @@ import { chromium } from 'playwright-core';
 import { readFileSync } from 'fs';
 const [,,CID,EXT,SESSF,CMTF]=process.argv;const SESS=readFileSync(SESSF,'utf8').trim();const C=JSON.parse(readFileSync(CMTF,'utf8'));
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));const page=await b.contexts()[0].newPage();page.on('dialog',async d=>{await d.accept().catch(()=>{});});
+process.on('uncaughtException',async e=>{console.error((e&&e.stack)||e);try{await page.close();}catch{}process.exit(1);});// a throw must not leave this tab open in the shared Chrome (review r5)
 const url=`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRestinterface&fuseaction=dsp_details&caseid=${CID}&extid=${EXT}&tpins=0&${SESS}`;
 await page.goto(url,{waitUntil:'domcontentloaded'});await page.waitForTimeout(4500);
 // A plain key is the cell's first text, #n counted among rows of that first text (as before: apply_plan.py's "Door Striker#1" =
