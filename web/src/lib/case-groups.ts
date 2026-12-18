@@ -11,9 +11,11 @@ export function groupsOf(files: File[], pathOf: (f: File) => string[], isDoc: (f
   let cut = 0;
   for (;;) {
     // the parent at `cut` must hold every file and sit above everything
-    if (!paths.length || !paths.every((p) => p.length > cut + 1 && p[cut] === paths[0][cut])) break;
+    // review r13: a loose file directly in the parent does not stop the look-through (it became one charged case of two cars):
+    // it ends up in the "" group, which the form reports by itself
+    if (!paths.length || !paths.every((p) => p.length > cut && p[cut] === paths[0][cut])) break;
     const kids = new Map<string, boolean>(); // child folder -> holds a document
-    files.forEach((f, i) => { const k = paths[i][cut + 1]; kids.set(k, (kids.get(k) ?? false) || isDoc(f)); });
+    files.forEach((f, i) => { if (paths[i].length <= cut + 1) return; const k = paths[i][cut + 1]; kids.set(k, (kids.get(k) ?? false) || isDoc(f)); });
     if ([...kids.values()].filter((d) => d).length < 2) break; // at least two case folders holding a document; a folder without one is then reported by itself
     cut++;
   }

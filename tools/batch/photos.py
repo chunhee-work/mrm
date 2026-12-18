@@ -200,8 +200,13 @@ def upload(b, plates):
         elif miss:
             sent = []
             for i in miss:
-                o = run("uploadphotos.mjs", p, c, e, i, str(int(i) + 1), timeout=600)
-                if any(x in o for x in LOGOUT) or "reading 'value'" in o or "ABORT batch" in o:  # never sent again blind: the check below says what is short
+                # review r13: above the script's own 900 s wait (a kill at 600 s left its tab open and crashed this run), and
+                # done only with the closing line, as in send1
+                try:
+                    o = run("uploadphotos.mjs", p, c, e, i, str(int(i) + 1), timeout=1200)
+                except subprocess.TimeoutExpired:
+                    o = "ABORT batch (ran over)"
+                if any(x in o for x in LOGOUT) or "reading 'value'" in o or "ABORT batch" in o or "docs now" not in o:  # never sent again blind: the check below says what is short
                     if any(x in o for x in LOGOUT):
                         wait_login()
                     print(p, "re-upload stopped at", i, "(logout, page not loaded or form short): the rest NOT sent", flush=True); break

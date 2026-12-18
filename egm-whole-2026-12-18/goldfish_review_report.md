@@ -453,3 +453,30 @@ Ten fresh reviewers. Result: NOT clean (0 Blocker, 9 Major). All fixed or escala
 |---|---|---|---|
 | S30 | Major | A PR can edit its own `plan-gate.yml` / `ci.yml` and turn the required checks green | ESCALATED to the owner: needs a repository rule (CODEOWNERS on `.github/**` with required owner review, or required workflows) that only the owner can set; moving the gate to `pull_request_target` changes how its re-runs are found and was not done blind |
 | S31 | Nit | Accepted: give-back margin vs DB time-out (fits under the supervisor limit today); restart not counted as "resumed" (old in-worker path only); keepalive comment; download threads at stop; test_slots env dependence; Platforms expired-grant meter colour and pending spend; purchasedAsOf day split; truncated analytics; wipe audit row on a late-file error; RANOVER per plate; chklogin error page; listprice usage line; two simultaneous new cases both refused; refused-case blobs left for the 30-day rule; step drop-down cache; sub-folder split; import place on save error; refresh during desk upload; desk window reopening; stand-alone desk drop; reset-password lost answer; Grok review authorship; gate re-run while running; NaN photo row; retired fix-loop checks; checkall HINGE regex; add_missing raw rows; sandbox case id in two hand-run scripts | ACCEPTED |
+
+## Round 13
+
+Ten fresh reviewers. Result: NOT clean (0 Blocker, 7 Major). All fixed.
+
+### Earlier fixes that had to be corrected
+
+| # | Finding | Fix |
+|---|---|---|
+| 89 (again) | An upload still running after the script's 900 s wait was closed and counted as done; the one-photo re-upload's 600 s limit killed the script mid-wait (tab left open, photos.py crashed) and did not need the closing line | "ABORT batch (upload not finished)" when uploads are still listed, no next group behind an unconfirmed one; re-upload limit 1200 s (also Phase B), a time-out is a stopped re-upload, and the closing line is required there too |
+| 97 (again) | A slow Anthropic answer dropped the kept credit reading, so the low-credit warning vanished; with no reading after 23 Dec the tile still counted the ended free credit | The page falls back to the kept copy (up to 1 h); with no reading the grant's end (from the config, 00:00 UTC) makes the whole month paid, the free meter goes, and the tile asks to check the bought balance. Tested |
+| 100 (again) | CI still never compiled the photo-model script and skipped the naming test on an import error | predict_case, zones, build_priors, name_rules, name_map and naming.py are compiled; the naming fixture fails under CI |
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 102 | Major | A lot or house number in an address with no postcode was taken as the postcode (wrong city/state, a false "from the postcode" note, a party's lot number as the accident postcode) | FIX: only the last 5-digit group followed by town/state words, and only when its state agrees. Tested |
+| 103 | Major | A case already past 完成 and paused for a Merimen login showed "your turn to name the photos" and stopped refreshing | FIX: waiting_user is the user's turn only before 完成, and the page keeps a slow refresh in waiting_user |
+| 104 | Major | A loose file in the parent folder merged two car folders into one charged case | FIX: the loose file goes in the unnamed group (reported), the cars stay separate. Tested |
+| 105 | Minor | Planner run folder removed after every run; prompt names a real path; a test wrote outside its temp folder; a test pins the backdated plan copy; keep-open test pins "activity after the last write"; release procedure for a "Next pressed" case on the Mac path (remove both marks AND add create_cleared); README slot limit and port; applyall comment reader guard; dead condition in upload.ts | FIX |
+
+### Settled in round 13, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S32 | Nit | Accepted: wait lines for chrome_wait/create_busy each minute (auto Chrome off in production); downloads before the session check; 404 retries; doorbell keeps Neon awake for non-claimable queued jobs; bare int() errors in config; manual_price.py is old-path only; agent settings folder owner check (per-user temp on the Mac); Jev rows in the Users AI cost; Jev `in` check; migrate.ts without a transaction (hand-run with the owner's OK); read-try count over the case's life; Replace files + Read again in the same instant; zip-split lock by size; discard of another tab's in-flight upload; import name order on early returns; unreachable branches in case-detail / view; LOGGEDOUT first chunk resume; intake.py legacy imports; rc_api page index; manual-prices test name; apply_plan CP value without "@"; plan-gate `labeled`/`reopened` issue events; PICKUP_RE 4WD/DC; NaN guard (S31); stale mac_headstart comments and its second backdating; give-back retries in the pipeline's gate race | ACCEPTED |

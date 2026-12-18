@@ -65,17 +65,18 @@ export default function CaseView({ c }: { c: CaseDetail }) {
   const pending = c.status === "pending_doc";
   // whose turn it is (owner 2026-11-27): the user's when the photo names wait for them, or the worker asks for them
   const photosOpen = c.desk != null && c.desk.total > 0 && !c.desk.doneAt;
-  const photoTurn = !working && !failed && !pending && (c.status === "waiting_user" || (photosOpen && ["naming", "phase_a"].includes(c.status)));
+  const photoTurn = !working && !failed && !pending && ((c.status === "waiting_user" && !c.desk?.doneAt) || (photosOpen && ["naming", "phase_a"].includes(c.status)));
   // owner 2026-11-29: the worker does not make the case in Merimen before the workshop is confirmed, so that is the user's turn too
   // (the same rule as the list's wsTurn); like the list's button, the banner names the workshop first (the desk button stays)
   const wsTurn = !working && !failed && !pending && !!c.workshop?.needsConfirm && ["naming", "phase_a", "waiting_user"].includes(c.status);
   const yourTurn = photoTurn || wsTurn;
   // poll while the case moves by itself (read, then the worker's steps); stop when it waits for a person or is done
-  const moving = working || ["naming", "phase_a", "phase_b", "checking"].includes(c.status);
+  // review r13: waiting_user too (a Merimen-login pause puts Phase A/B cases there): the page sees the worker go on by itself
+  const moving = working || ["naming", "phase_a", "phase_b", "checking", "waiting_user"].includes(c.status);
   // Fast only while something is in progress: the system is working, or "Read again" was pressed and its answer is still out.
   // On the user's turn nothing here waits for the system, but it still works behind (photos are still being brought in, the
   // worker makes the case in Merimen): a look now and then is enough, and the photo count can be up to SLOW_MS behind.
-  const everyMs = busy ? REFRESH_MS : !moving ? 0 : yourTurn ? SLOW_MS : REFRESH_MS;
+  const everyMs = busy ? REFRESH_MS : !moving ? 0 : yourTurn || c.status === "waiting_user" ? SLOW_MS : REFRESH_MS;
   useEffect(() => {
     if (!everyMs) return;
     // stop at any other status, pause in a hidden tab and while offline (a refresh that cannot reach the server makes Next

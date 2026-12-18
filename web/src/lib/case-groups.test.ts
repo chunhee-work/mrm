@@ -33,3 +33,6 @@ test("loose files are a group with an empty name", () => {
 test("no folders at all: one unnamed group", () => {
   assert.deepEqual(run([["a.pdf", []], ["b.pdf", []]]), [["", 2]]);
 });
+test("review r13: a loose file in the parent does not merge two car folders into one case", () => {
+  assert.deepEqual(run([["a.pdf", ["All", "A"]], ["b.pdf", ["All", "B"]], ["list.pdf", ["All"]]]), [["A", 1], ["B", 1], ["", 1]]);
+});

@@ -21,8 +21,10 @@ for(const [s,B] of GROUPS){
  console.log(PLATE,'batch',FROM*1+s,JSON.stringify(r));
  if(r.rows!==B.length||r.bad.length){console.log(STARTED?'ABORT batch (form short)':'ABORT batch (nothing sent)');await page.close();break;}// review r12: only a form closed before any Start upload of this call sent nothing
  STARTED=true;await pop.locator('button.start,button:has-text("Start upload")').first().click({force:true});
- for(let i=0;i<900;i++){await pop.waitForTimeout(1000);const left=await pop.evaluate(()=>document.querySelectorAll('.template-upload').length).catch(()=>-1);if(left<0){console.log('ABORT batch (upload state not read)');break;}if(!left)break;}
- await pop.waitForTimeout(2000);await page.close().catch(()=>{});
+ let left=-1;for(let i=0;i<900;i++){await pop.waitForTimeout(1000);left=await pop.evaluate(()=>document.querySelectorAll('.template-upload').length).catch(()=>-1);if(left<0){console.log('ABORT batch (upload state not read)');break;}if(!left)break;}
+ // review r13: still uploading after 900 s is a cut upload too (photos.py reads the list again and resumes), never a done chunk
+ if(left>0)console.log('ABORT batch (upload not finished)');
+ await pop.waitForTimeout(2000);await page.close().catch(()=>{});if(left!==0)break;// review r13: no next group behind an unconfirmed one
 }
 const p2=await ctx.newPage();OPEN.add(p2);await p2.goto(DV,{waitUntil:'domcontentloaded'});await p2.waitForTimeout(3000);
 if(await p2.evaluate(()=>!!document.querySelector('input[type=password]')||/Not Logged|Session Timeout|Please login|User Not Logged/i.test(document.body.innerText)).catch(()=>false)){console.log(PLATE,'LOGGEDOUT: the photo list shows the Merimen login after the upload');await p2.close();await b.close();process.exit(0);}

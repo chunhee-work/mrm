@@ -161,6 +161,8 @@ def _naming():
     try:
         spec.loader.exec_module(m)
     except ImportError as e:  # the naming rules module is not importable here
+        if os.environ.get("CI"):  # review r13: in CI a broken naming.py / name_rules fails, never a silent skip
+            raise
         pytest.skip(f"naming.py imports: {e}")
     return m
 

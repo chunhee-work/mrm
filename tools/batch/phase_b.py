@@ -100,7 +100,7 @@ def redrop(p, ids, old, new, lf, b):
         js.append(j[0])
     open(mark, "w").close()
     for j in js:   # photoplan.json holds the final plan by now: slice [j, j+1) = that file with its final name
-        o = run("uploadphotos.mjs", p, *ids, str(j), str(j + 1), timeout=600)
+        o = run("uploadphotos.mjs", p, *ids, str(j), str(j + 1), timeout=1200)  # review r13: above the script's 900 s wait
         if any(x in o for x in LOGOUT) or "reading 'value'" in o:   # never sent again blind
             print(f"   {p}: re-upload of the dropped photo stopped (logout or page not loaded)"); return None
     time.sleep(10)

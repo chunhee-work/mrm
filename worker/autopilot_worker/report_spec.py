@@ -350,7 +350,8 @@ def loss_postcode_pick(place: str, printed: str, party_addrs: list[str], office_
     words = _area_words(place)
     if words:
         for addr in party_addrs:
-            m = re.search(r"\b\d{5}\b", addr or "")
+            pc_a = my_postcode.address_postcode(addr or "")  # review r13: the address's own postcode, never a lot number
+            m = [pc_a] if pc_a else None
             got = my_postcode.lookup(m[0]) if m else None
             if state and got and my_postcode._key(got[1]) != my_postcode._key(state):
                 continue  # review r6: a party living in another state is never "the same area"
@@ -424,7 +425,7 @@ def _person(p: dict | None, today: date) -> dict:
     passport = bool(re.search(r"[A-Za-z]", nric)) and not is_company(_s(p.get("name")))
     addr, state = _s(p.get("address")), state_name(_s(p.get("state")))
     city = city_name(_s(p.get("city")), addr)
-    postcode = (re.search(r"\b\d{5}\b", _s(p.get("postcode"))) or re.search(r"\b\d{5}\b", addr) or [""])[0]
+    postcode = (re.search(r"\b\d{5}\b", _s(p.get("postcode"))) or [""])[0] or my_postcode.address_postcode(addr, state)  # r13: never a lot number
     guessed = ""
     if not city and (addr or postcode):  # owner 2026-11-28: never stop on a missing city; the guess is said on the case
         city, state, guessed = guess_city(postcode=postcode, state=state, address=addr)

@@ -2,7 +2,7 @@ import "server-only";
 import { mergeBeats, r2Beats } from "@/lib/worker-beat";
 import { sql } from "drizzle-orm";
 import { db as defaultDb } from "@/db";
-import { orgSpend } from "./anthropic-admin";
+import { orgSpend, keptOrgSpend } from "./anthropic-admin";
 import { creditLeft } from "./credit";
 import { hostOf, pickWorker, ONLINE_SEC } from "./flow-place";
 import { ANTHROPIC_ONLY } from "./queries";
@@ -138,7 +138,7 @@ export async function readPlatforms(db: Db = defaultDb, now = new Date()): Promi
     within(neonCompute(), SOURCE_MS, { cuHours: null, periodStart: null, periodEnd: null, missing: "Neon is slow to answer" }),
     within(r2Usage(), SOURCE_MS, { bytes: null, objects: null, missing: "Still counting the files (try again in a minute)" }),
     within(githubMinutes(now), SOURCE_MS, { minutes: null, runs: null, isPrivate: null, missing: "Still counting (try again in a minute)" }),
-    within(orgSpend(), SOURCE_MS, { state: "unavailable", reason: "slow", staleAt: null } as Awaited<ReturnType<typeof orgSpend>>),
+    within(orgSpend(), SOURCE_MS, keptOrgSpend("slow")),
     r2Beats(), // plan #273: the worker's heartbeat file in R2 (Neon may be asleep while the worker is up)
   ]);
   // a failed query means "unknown", never "0 emails, 0 sales, Mac mini offline"

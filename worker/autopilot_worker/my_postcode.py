@@ -139,11 +139,27 @@ def lookup(postcode: str) -> tuple[str, str] | None:
     return None
 
 
+def address_postcode(address: str, state: str = "") -> str:
+    """review r13: the postcode written inside an address, or "". Only the LAST 5-digit group counts, and only when nothing but town
+    or state words follows it ("LOT 10234 KG X, KEMAMAN" holds a lot number, not a postcode); when a state was read, the number's
+    own state must agree with it."""
+    ms = list(re.finditer(r"\b(\d{5})\b", address or ""))
+    if not ms:
+        return ""
+    m = ms[-1]
+    if re.search(r"\d", address[m.end():]) or re.search(r"\b(?:LOT|NO|JALAN|JLN|BATU|KM|BLOK|BLOCK|UNIT|LORONG|LRG)\b\.?\s*$", address[:m.start()], re.I):
+        return ""
+    got = lookup(m.group(1))
+    if not got or (state and _key(got[1]) != _key(state)):
+        return ""
+    return m.group(1)
+
+
 def guess_city(*, postcode: str, state: str, address: str) -> tuple[str, str, str]:
     """(city, state, how) for an address with no city: a town the address names, else the postcode's town, else the state's main town.
     `how` is "" when nothing could be guessed. A postcode in another state than the one given is not used for the city."""
     addr = (address or "").upper()
-    hit = lookup(postcode or address)
+    hit = lookup(postcode or address_postcode(address, state))  # review r13: never a lot or house number
     st = state or (hit[1] if hit else "")
     for town in _TOWNS:  # "..., 21300 KUALA TERENGGANU": the longest name first, so "Kuala Terengganu" wins over a shorter one
         if re.search(r"\b" + re.escape(town.upper()) + r"\b", addr) and (not st or _key(_TOWN_STATE[town]) == _key(st)):

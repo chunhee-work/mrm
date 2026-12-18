@@ -33,6 +33,12 @@ const STALE_MS = 3600_000;
 const MAX_PAGES = 6;
 let last: { at: number; data: OrgData } | null = null;
 export function _resetCache() { last = null; }
+/** review r13: the copy orgSpend keeps (up to an hour old), for a caller whose own wait ran out: a slow answer never drops the
+ * credit reading the page had a minute ago. */
+export function keptOrgSpend(reason: string, now = Date.now()): OrgSpend {
+  const ok = last && now - last.at < STALE_MS;
+  return { state: "unavailable", reason, staleAt: ok ? last!.at : null, ...(ok ? last!.data : {}) } as OrgSpend;
+}
 
 /** Does this key list entry belong to the app's own key? Compares only the visible hint (first and last characters), never the secret. */
 export function hintMatches(hint: string | null | undefined, appKey: string | undefined): boolean {

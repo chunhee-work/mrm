@@ -147,6 +147,12 @@ def test_planner_is_ok_only_when_it_wrote_the_plan_file(tmp_path, monkeypatch):
     assert ok and note.startswith("12 parts")
     ok, note = mac_plan.plan("/b", "BNN6055", runner=lambda cmd, **k: R(), now=lambda: 4e9)  # the file is older than this run
     assert not ok and "no final plan" in note
+    # review r13: the live plan was just written (dated now) and the run writes nothing: its private copy is dated before the run,
+    # so this is still "no final plan", never the old plan passed off as new
+    out.write_text('{"old": 1}')
+    ok, note = mac_plan.plan("/b", "BNN6055", runner=lambda cmd, **k: R())
+    assert not ok and "no final plan" in note and out.read_text() == '{"old": 1}'
+    assert not os.path.exists(os.path.dirname(mac_plan.private_path(str(out))))  # the run folder is removed
 
 
 
@@ -855,14 +861,14 @@ def test_the_planner_runs_the_price_script_only_by_its_path_in_the_rules_checkou
     assert "tools/price_lookup.py:*)" not in mac_plan.tools().replace("/opt/mrm-rules/tools/price_lookup.py:*)", "")
     seen = {}
     monkeypatch.setattr(agent, "run", lambda task, **k: seen.update(k) or agent.Result(1, "", None, "x"))
-    mac_plan.plan(str(tmp_path / "B"), "BNN6055", out=str(tmp_path / "p.json"), text="t")
+    mac_plan.plan(str(tmp_path / "B"), "BNN6055", out=str(tmp_path / "s2" / "p.json"), text="t")
     deny = seen["extra_deny"]
     assert seen["writes"] is True  # the plan file is written, so Write and Edit are not taken away (egm r17)
     for f in ("ids.txt", "plan_*", "final_plan_*", "data/**", "report/**", "headstart_*"):
         assert f"Write(/{tmp_path}/B/{f})" in deny and f"Edit(/{tmp_path}/B/{f})" in deny
     # egm r12 / review r11: only the run's private folder is a working folder; the batch and the shared plan folder are not
-    assert seen["add_dirs"] == (str(tmp_path.parent / "s2_runs" / "run_p"),)
-    assert f"Write(/{tmp_path}/*)" in deny and f"Edit(/{tmp_path}/*)" in deny
+    assert seen["add_dirs"] == (str(tmp_path / "s2_runs" / "run_p"),)
+    assert f"Write(/{tmp_path}/s2/*)" in deny and f"Edit(/{tmp_path}/s2/*)" in deny
 
 
 def test_the_workers_own_chrome_port_reaches_the_scripts(tmp_path, monkeypatch):

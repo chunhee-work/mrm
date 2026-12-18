@@ -233,7 +233,7 @@ const rd=await page.evaluate(()=>{const n=+document.querySelector('[name=PROWCNT
     // after the save a manual row is text (td) + PPN<i> (2026-12-06: it was looked for as an input -> every case with a manual row read "manual row not saved" and fell to the old chain)
     if(e&&e.tagName==='INPUT'&&e.value)man.push(e.value.trim().toLowerCase());else if(e&&document.querySelector('[name=PPN'+i+']'))man.push(((e.childNodes[0]||{}).textContent||'').replace(/\s+/g,' ').trim().toLowerCase());
     if(pdc&&e){const d=(e.tagName==='INPUT'?e.value:((e.childNodes[0]||{}).textContent||'')).trim();if(!(pdc.value||'').trim())empty.push(d+(pdc.readOnly?' (readonly)':''));}}
-  const cmt=[...document.querySelectorAll('input.clsCmmt')].map(c=>{const td=c.closest('td');return [((td.childNodes[0]||{}).textContent||'').trim(),c.value]});
+  const cmt=[...document.querySelectorAll('input.clsCmmt')].map(c=>{const td=c.closest('td');return [(((td&&td.childNodes[0])||{}).textContent||'').trim(),c.value]});
   return {keys,rows,empty,cmt,man,paint:((window.gPWM||{})[0]||{}).manCustom||''};});
 // Mac 2026-12-10 (b16: 10 of 11 cases went to the old chain with "empty conditions" on the manual rows added in this run; after this fix
 // VQC4489 applied clean in 34 s): a new manual row gets its condition field only after the save, so the first pass could not fill it.

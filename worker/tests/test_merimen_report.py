@@ -484,3 +484,12 @@ def test_a_city_pattern_from_the_read_is_one_town_in_the_report_and_the_address(
     d["client_vehicle"]["owner"].update(address="NO 5 JALAN SATU, 24000")
     D = build_report(d, case_id="1234", ext_id="5678", workshop=WS, photo_names=NAMES, today=TODAY)
     assert D["claimant"]["city"] == "Kemaman" and "|" not in D["claimant"]["addr"]  # none printed: the first one
+
+
+def test_r13_a_lot_number_in_an_address_is_never_taken_as_its_postcode():
+    from autopilot_worker import my_postcode as mp
+    assert mp.address_postcode("LOT 10234 KG X, KEMAMAN, TERENGGANU", "Terengganu") == ""
+    assert mp.address_postcode("NO 5, JALAN A, 24000 KEMAMAN, TERENGGANU", "Terengganu") == "24000"
+    assert mp.address_postcode("NO 5, JALAN A, 10234 KEMAMAN, TERENGGANU", "Terengganu") == ""  # a Penang number with a Terengganu state
+    # no city read: the address's own town, never George Town / Butterworth from the lot number
+    assert mp.guess_city(postcode="", state="", address="LOT 10234 KG X, KEMAMAN, TERENGGANU")[0] == "Kemaman"

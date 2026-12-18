@@ -80,7 +80,7 @@ HTTP 方式下没有长连接，所以：领取 job 是**一条** `UPDATE … WH
 
 ### 同时做几单（`WORKER_SLOTS`，计划 #150）
 
-- `WORKER_SLOTS=1`（默认）：一次一单，和以前一样（主要不同点：按案子上传顺序领；同一案子不同时跑两个 job；启动时关掉上次开槽位留下的步骤标签页；记下的步骤标签页不算会话标签页；同一个 state 文件夹或同一个 Chrome 上已有 worker 在跑时拒绝启动；打开写入且 `ORG_CONCURRENCY` 大于 1 时拒绝启动；会话同步找已登录地址时不算记下的步骤标签页；worker 自己启动的 Chrome 带三个后台不降速参数；保存的登录被判错误时只暂停排队中的 job）。`2` 到 `8`：一个 worker 进程同时跑这么多 job，每个 job 一个线程，自己的 Playwright 连接，每个 Merimen 步骤开自己的标签页（playbook 00「one tab per case」）。
+- `WORKER_SLOTS=1`（默认）：一次一单，和以前一样（主要不同点：按案子上传顺序领；同一案子不同时跑两个 job；启动时关掉上次开槽位留下的步骤标签页；记下的步骤标签页不算会话标签页；同一个 state 文件夹或同一个 Chrome 上已有 worker 在跑时拒绝启动；打开写入且 `ORG_CONCURRENCY` 大于 1 时拒绝启动；会话同步找已登录地址时不算记下的步骤标签页；worker 自己启动的 Chrome 带三个后台不降速参数；保存的登录被判错误时只暂停排队中的 job）。`2` 到 `200`（生产用 20）：一个 worker 进程同时跑这么多 job，每个 job 一个线程，自己的 Playwright 连接，每个 Merimen 步骤开自己的标签页（playbook 00「one tab per case」）。
 - 顺序：**先上传的案子先做**，包括它后面的步骤（`ORDER BY cases.created_at, cases.id, jobs.created_at, jobs.id`）。用户 1 先上传，用户 1 的案子先占满空位；用户 2 的照片模型可以用剩下的空位。
 - 同一个案子永远不会同时跑两个 job。
 - 一个 Chrome 只装一个 Merimen 登录（只在开槽位时检查）：几个有 Merimen 登录的机构共用同一个 Chrome 端口时，只有拥有它的机构能跑 Merimen 步骤：现在正有 Merimen 步骤在跑的机构优先（跑着的时候归属不会换，就算它保存的登录在这期间被锁、或者会话行丢了端口也一样），都没有或都有时，第一个（未删除）案子最早的那个（还没有案子的排最后，时间一样按机构 id；做完的案子也算，所以实际上第一个机构一直拥有）；别的机构不会被自动登录到这个 Chrome（会话 `waiting_login`，detail `shared_chrome`），登录检查也跳过它（不输入密码、不算一次尝试；只要这个 Chrome 上已经有别的机构，不管谁拥有，新保存的登录都不在这里检查，免得碰上别人还活着的会话就算通过；别的机构的会话行还没写端口时（刚启动，端口在登录检查之后才写），只要配置会把它放到这个 Chrome（只有这一个 Chrome，或者 `WORKER_ORG_ACCOUNTS` 把它对到这个端口）就算在这个 Chrome 上，等它有了端口再说；用别的 Chrome 的机构不会挡住这里；领 job 和会话同步对「没有端口但有 Merimen 步骤在跑」的机构也用同一条配置规则）；会话已停止（stopped）的机构会话行还留着旧端口，但只在它还有 Merimen 步骤在跑时才算在这个 Chrome 上，跑完就把 Chrome 让出来），它的 Merimen 步骤一直排队，直到它有自己的 Chrome 配置（`WORKER_ACCOUNTS` + `WORKER_ORG_ACCOUNTS`）。不会把一个用户的案子写进另一个用户的 Merimen 账号。
@@ -102,7 +102,7 @@ HTTP 方式下没有长连接，所以：领取 job 是**一条** `UPDATE … WH
 - 从日志里的 job id 找到案子（只在 Neon 里查，日志不写案子和机构）：`SELECT j.id, j.step, c.id AS case_id, c.org_id, c.plate FROM jobs j JOIN cases c ON c.id = j.case_id WHERE j.id = <job id>;`
 - driver 的每个属性都要写进 `pool.SHARED`（所有槽位共用，线程安全）或 `pool.PER_JOB`（每个 job 重新设置）；有新属性没写进去，测试会失败。
 - 停止（SIGTERM）：不再领新 job（收到信号时正在领的那个也马上放回队列，不开始），正在跑的最多再等 `WORKER_STOP_SECONDS`（默认 80 秒，最多 85 秒，从收到信号算起），还没完的被切断，随进程结束，租约到期（900 秒）回到队列，再跑时从已经保存的地方接着做（建案靠「按过 Next」标记，绝不建第二个；报告重新填；文件和照片跳过 Merimen 已有的，读不全清单就停下等人，不会传两次）。停止信号如果在重新登录或登录检查那一步（通常最多约 70 秒，卡住时 90 秒被杀，再加最多 15 秒读输出）里到，要等那一步做完才算，所以可能超过 85 秒，管进程的工具会直接 kill，结果一样是切断。Phase A 要几分钟，所以想不切断，就在每个槽位日志最后一行都是 `end` 时再重启。管进程的工具给的停止时间要比它长：mrm-worker.service 设了 130 秒（只开一个槽位时，停止会等正在做的重新登录或登录检查写完结果再停，不会把登录卡住）；systemd 默认 90 秒不够；pm2 要加 `--kill-timeout 90000`；`kill` 只发 TERM，然后等 90 秒再看。
-- 每个槽位多一个 Playwright 连接（node 进程）和一个 Chrome 标签页。先开 2，看机器内存（Chrome + worker 的 RSS）再开 3；最多 8。启动时 stdout 打印 `worker slots: N, jobs per org: M`；env 里只要有写了数字的 `ORG_CONCURRENCY` 这一行，它就盖过默认值（空的 `ORG_CONCURRENCY=` 不算）：写成 1，同一个用户还是一次一单。开槽位之前把这一行删掉，启动行要显示 `jobs per org: N`（N = 槽位数）。
+- 每个槽位多一个 Playwright 连接（node 进程）和一个 Chrome 标签页。先开 2，看机器内存（Chrome + worker 的 RSS）再开 3；代码上限 200，生产是 20。启动时 stdout 打印 `worker slots: N, jobs per org: M`；env 里只要有写了数字的 `ORG_CONCURRENCY` 这一行，它就盖过默认值（空的 `ORG_CONCURRENCY=` 不算）：写成 1，同一个用户还是一次一单。开槽位之前把这一行删掉，启动行要显示 `jobs per org: N`（N = 槽位数）。
 - 一个 state 文件夹只跑一个 worker 进程（同一个案子不同时跑两个 job，这一点只在一个进程里保证）：每个 worker（不管开不开槽位）启动时锁住 `<state>/worker_slots.lock`，再按它用的每个 Chrome 端口锁住 `autopilot-worker-chrome-<port>.lock`（在 `WORKER_LOCK_DIR`，默认临时文件夹；同一台机器上的所有 worker 要看到同一个文件夹，不要开 systemd 的 `PrivateTmp`；用容器（Docker、Fly）时，除非这个文件夹是共享挂载，否则不支持开槽位），第二个（同一个 state 文件夹或同一个 Chrome）就拒绝启动，报错里写出被占住的那个锁文件（不然它启动时会关掉第一个的步骤标签页）；进程结束（包括被 kill）锁自动放开；锁文件本身打不开（例如临时文件夹里有别的用户建的同名文件）时，启动报 `cannot open the worker lock file …`，不是「另一个 worker 在跑」，把 `WORKER_LOCK_DIR` 设到这个用户自己的文件夹。不开槽位、打开写入且 `ORG_CONCURRENCY` 大于 1：启动时就拒绝（每个 job 的 `concurrency_unsafe` 还留着当第二道保险）。
 - 步骤开的标签页 id 记在 `<state>/step_tabs.json`；job 结束时关掉自己的；重启时按 id 关掉上次留下的（`WORKER_SLOTS=1` 也关，回滚之后不会因为旧标签页变成 `several_tabs`；Chrome 里已经没有的 id 直接删掉），从不关主标签页、从不关窗口的最后一个标签页。
 
@@ -166,7 +166,7 @@ Worker 用本机 Chrome 里已登录的 Merimen 标签页（Playwright 连本机
 
 停下来的情况（案子进入 `waiting_user`，时间线写明原因，不自动重试）：缺资料（写明缺哪项）、用户信息不全、工坊缺失或查到的不是恰好一行、保险公司不在表里（Lonpac 和 Tune 已在表里，2026-12-09）、Liberty 看不出地区、车型没把握（前两名太接近）、某个下拉选项找不到、Merimen 出现“已有进行中的案子”提示（**不会自动确认**，因为崩溃后重试也会碰到同一个提示，会建出第二个案子）、Merimen 拒绝表单（显示它自己的话）、保存后落地页不明（重试前先看 worklist）。没有已登录标签页或表单打不开：稍后重试（见「队列」：30 秒、2 分钟、10 分钟，第 4 次为止）。
 
-**放行一个被「按过 Next」标记挡住的案子**：先在 Merimen 工作清单（worklist）按车牌搜，确认真的没有这个案子，然后由人在 `case_events` 里给该案子插一行 `step = 'create_cleared'`（之后才可以重跑）。如果搜到了案子，把案号写进该案子的 `merimen_caseid` 即可，不要放行。
+**放行一个被「按过 Next」标记挡住的案子**：先在 Merimen 工作清单（worklist）按车牌搜，确认真的没有这个案子，然后两件事都要做（review r13）：① 在 Mac mini 上该案子的批次文件夹里删掉 `create_submitted_<车牌>` 和 `create_next_<车牌>`（生产走 Mac 脚本，phase_a.py 只看这两个文件）；② 在 `case_events` 里给该案子插一行 `step = 'create_cleared'`（网站的「Merimen 里可能已有案子」提示和删除规则看这一行）。之后才可以重跑。如果搜到了案子，把案号写进该案子的 `merimen_caseid` 即可，不要放行。
 
 只自动化了建案这一步。建好之后案子进入 `waiting_user`，时间线写明 Adjuster Report、文件和照片还没有自动化，截图里程碑只记“案件已打开”。已有 Merimen 编号的案子不会再建第二个。manager 或 adjuster 在 Merimen 里匹配不上：案子照样记下编号，时间线请人手动补。
 

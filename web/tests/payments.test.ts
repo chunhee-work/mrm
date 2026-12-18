@@ -623,6 +623,8 @@ test("keep: a moving open case older than 20 days gets its files written again, 
   assert.ok(written.every((p) => p.includes(old) || p.includes(quiet)) && written.some((p) => p.includes(quiet)) && ![young, stuck, closed, gone].some((id) => written.some((p) => p.includes(id))));
   assert.equal((await keepOpenCaseFiles(async () => { throw new Error("already done today"); })).cases, 0); // a second run the same day does nothing
   await db.insert(schema.caseEvents).values({ caseId: stuck, step: "x", message: "back", at: new Date(Date.now() + 10.5 * 86_400_000) }); // the stuck case moves again
+  // review r13: activity 4.9 days after a write, then nothing: it is followed by a write (it was "not in the last 5 days" on day 11 before)
+  await db.insert(schema.caseEvents).values({ caseId: old, step: "x", message: "late", at: new Date(Date.now() + 4.9 * 86_400_000) });
   const later = await keepOpenCaseFiles(async () => true, { now: new Date(Date.now() + 11 * 86_400_000) });
-  assert.equal(later.cases, 2); // 11 days later: the case that moved, and the young one's first write (now 21 days old); the two written before are idle by now
+  assert.equal(later.cases, 3); // 11 days later: the case that moved, the one active after its write, and the young one's first write (now 21 days old); the quiet one is idle by now
 });

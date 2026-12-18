@@ -177,21 +177,24 @@ def plan(batch: str, plate: str, _phase_b_out: str = "", *, test: bool = False, 
     task = (text or prompt(batch, plate, out)).replace(out, own)
     # review r12: the brief's own text (REVISE) still names ~/mrm-bot/s2/final_plan_<P>.json, which is read-only for this run
     task += (f"\n\nYour plan file for this run is {own}: read and write the plan only there. Files directly in "
-             f"{agent._abs(os.path.dirname(out))} are read-only for you; any s2 final_plan path in the brief means this file.")
-    res = agent.run(task, tools=tools(), add_dirs=(os.path.dirname(own),),
-                    timeout=int(os.environ.get("WORKER_PLANNER_TIMEOUT") or 900), runner=runner,
-                    extra_deny=_batch_deny(batch, plate) + [f"Write({agent._abs(os.path.dirname(out))}/*)", f"Edit({agent._abs(os.path.dirname(out))}/*)"], writes=True)
-    if res.code in (124, 127):
-        why = "the planning agent ran over its time" if res.code == 124 else "the planning agent (claude) is not installed on the worker host"
-        return False, why + agent.cost_note(res)
-    last = (res.text.strip().splitlines() or [""])[-1][:300]
-    if res.code != 0:
-        # claude -p prints its own failures (not signed in, usage limit) on stdout, so fall back to it when stderr is empty
-        return False, f"the planning agent ended with code {res.code}: {' '.join(x for x in (res.error, last) if x)[:300]}" + agent.cost_note(res)
-    if not os.path.exists(own) or os.path.getmtime(own) < t0 - 2:  # 2 s: a file time can read a few ms older than the clock that took t0
-        return False, "the planning agent wrote no final plan" + agent.cost_note(res)  # a failed run is billed too (egm r12)
-    os.replace(own, out)
-    return True, (last or "plan written") + agent.cost_note(res)
+             f"{os.path.abspath(os.path.dirname(out))} are read-only for you; any s2 final_plan path in the brief means this file.")
+    try:
+        res = agent.run(task, tools=tools(), add_dirs=(os.path.dirname(own),),
+                        timeout=int(os.environ.get("WORKER_PLANNER_TIMEOUT") or 900), runner=runner,
+                        extra_deny=_batch_deny(batch, plate) + [f"Write({agent._abs(os.path.dirname(out))}/*)", f"Edit({agent._abs(os.path.dirname(out))}/*)"], writes=True)
+        if res.code in (124, 127):
+            why = "the planning agent ran over its time" if res.code == 124 else "the planning agent (claude) is not installed on the worker host"
+            return False, why + agent.cost_note(res)
+        last = (res.text.strip().splitlines() or [""])[-1][:300]
+        if res.code != 0:
+            # claude -p prints its own failures (not signed in, usage limit) on stdout, so fall back to it when stderr is empty
+            return False, f"the planning agent ended with code {res.code}: {' '.join(x for x in (res.error, last) if x)[:300]}" + agent.cost_note(res)
+        if not os.path.exists(own) or os.path.getmtime(own) < t0 - 2:  # 2 s: a file time can read a few ms older than the clock that took t0
+            return False, "the planning agent wrote no final plan" + agent.cost_note(res)  # a failed run is billed too (egm r12)
+        os.replace(own, out)
+        return True, (last or "plan written") + agent.cost_note(res)
+    finally:
+        shutil.rmtree(os.path.dirname(own), ignore_errors=True)   # review r13: no copy of a plan is left behind in s2_runs
 
 
 def private_path(out: str) -> str:

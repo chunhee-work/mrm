@@ -1,6 +1,6 @@
 # mrm-bot — Merimen scripts (reference)
 
-Playwright scripts that drive the **automation Chrome** (port 9222) over CDP. They never log in: they read the
+Playwright scripts that drive the **automation Chrome** (port 9322 and up; 9222 is the owner's own Chrome, never the worker's) over CDP. They never log in: they read the
 session from `session_base.txt` (written by the user's `relogin.mjs`).
 
 - **Live copy:** `~/mrm-bot` — always run scripts from there (`cd ~/mrm-bot && node <script> …`). Several scripts

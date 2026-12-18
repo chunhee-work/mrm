@@ -133,7 +133,7 @@ export async function uploadPhotos(
       // taken them (never "failed", files kept); the reload shows what arrived
       report.maybe += chunk.length;
     } else {
-      const why = r && r.status < 500 ? ((await r.json().catch(() => ({}))) as { error?: string }).error : null;
+      const why = ((await r.json().catch(() => ({}))) as { error?: string }).error;
       const reason = why === "limit" || why === "status" ? why : "register";
       // only a clear "no" makes the files strays. With no answer (or a server fault) the register may still be running on the
       // server: deleting its files now would leave photos with no picture behind them. The 24-hour sweep removes real strays.
