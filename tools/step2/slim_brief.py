@@ -127,8 +127,13 @@ def precedent(p, meta):
         tmp = f"{f}.{os.getpid()}.{threading.get_ident()}.tmp"   # up to 20 planners at once: never a half-written index (a broken read would wipe it)
         json.dump(M, open(tmp, "w"), ensure_ascii=False, indent=0); os.replace(tmp, f)
     key = lambda t: " ".join(t.lower().split()[:2])
-    same = [q for q, t in M.items() if q != p and meta and key(t) == key(meta) and os.path.exists(os.path.join(H, "s2", f"final_plan_{q}.json"))]
-    same.sort(key=lambda q: -os.path.getmtime(os.path.join(H, "s2", f"final_plan_{q}.json")))
+    def _mt(q):   # review r19: another case's plan may be purged between the look and the read (20 planners at once)
+        try:
+            return os.path.getmtime(os.path.join(H, "s2", f"final_plan_{q}.json"))
+        except OSError:
+            return None
+    same = [(q, m) for q, t in M.items() if q != p and meta and key(t) == key(meta) for m in [_mt(q)] if m is not None]
+    same = [q for q, _ in sorted(same, key=lambda x: -x[1])]
     out = []
     for q in same[:2]:
         P = jload(os.path.join(H, "s2", f"final_plan_{q}.json"), {}) or {}

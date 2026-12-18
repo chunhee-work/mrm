@@ -122,6 +122,18 @@ def test_phase_b_runs_the_planner_then_apply_and_stops_when_no_plan(tmp_path):
     assert run.ok and calls == ["phase_b.py"]  # TEST: the plan is not applied
 
 
+def test_phase_a_guesses_reach_the_ready_event_but_not_the_plan_notes(tmp_path):
+    """review r18/r19: phase_a_notes_<P>.json is added to the Phase B ready event (after the Step 2 notes), never stored as a plan note."""
+    b = _batch(tmp_path)
+    g = "BNN6055 REPORT FIELD GUESSED: ddlbLABTYPE (left empty)"
+    with open(os.path.join(b, "phase_a_notes_BNN6055.json"), "w") as f:
+        json.dump([g], f)
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=lambda cmd, env, timeout: (0, B_OK))
+    assert run.ok and g in run.notes
+    pn = os.path.join(b, "plan_notes_BNN6055.json")
+    assert not os.path.exists(pn) or g not in open(pn).read()
+
+
 def test_planner_is_ok_only_when_it_wrote_the_plan_file(tmp_path, monkeypatch):
     monkeypatch.setattr(mac_plan, "MRM_BOT", str(tmp_path))
     (tmp_path / "s2").mkdir()
@@ -1314,11 +1326,12 @@ def test_a_paint_not_set_line_is_a_note_not_a_stop(tmp_path):
 def test_qty_and_estimate_details_not_set_are_notes(tmp_path):
     """review r17: a plan quantity that matched no row, and a details page that never loaded, reach the ready event as notes."""
     for i, line in enumerate(("BNN6055 QTY NOT SET Grille Clips", "BNN6055 ESTIMATE DETAILS NOT SET: BNN6055 NOTLOADED estimate details page did not load",
-                 "BNN6055 APPLY comment NOT SET Bumper Front", "BNN6055 REPORT FIELD GUESSED: ddlbLABTYPE (no match)")):
+                 "BNN6055 APPLY comment NOT SET Bumper Front", "BNN6055 REPORT FIELD GUESSED: ddlbLABTYPE (no match)",
+                 "BNN6055 CATALOGUE PRICES STILL OFF: [[3, 'Bonnet']]", "BNN6055 CATALOGUE PRICES NOT CHECKED: listprice.mjs gave no result")):
         (tmp_path / str(i)).mkdir()
         run = mac_run.parse("B", "BNN6055", 0, line + "\n", _batch(tmp_path / str(i)))
         assert run.stops == [] and any(line.split()[1] in n for n in run.notes), line
-        assert "GUESSED" in line or mac_run._APPLY_NOTE.search(line)  # the report line is Phase A, not the apply stage
+        assert "GUESSED" in line or "CATALOGUE" in line or mac_run._APPLY_NOTE.search(line)  # Phase A / finish.py lines are not apply notes
 
 
 def test_draft_and_naming_build_failures_are_notes(tmp_path):

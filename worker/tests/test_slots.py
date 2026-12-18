@@ -2050,6 +2050,41 @@ def test_a_login_check_never_runs_on_a_chrome_holding_another_orgs_session(tmp_p
     loop._verify_wait.clear()
 
 
+def test_a_holder_check_that_fails_is_its_own_reason_and_never_files_no_chrome(tmp_path, fresh):
+    """review r19: a DB blip during the holder check puts the login check back as holder_unknown, never as shared_chrome, so three
+    blips never mail the operator that the firm has no Chrome of its own."""
+    from autopilot_worker import alerts
+
+    cfg = Config.from_env({"EXT_CONNECT": "on", "WORKER_STATE": str(tmp_path), "CHROME_BIN": "/usr/bin/true", "WORKER_SLOTS": "2"})
+    loop.load_holders(cfg)
+
+    class VRepo:
+        finished = None
+
+        def claim_verify(self, skip=()):
+            return {"org_id": "oA"}
+
+        def chrome_used_by_other(self, org, port):
+            raise RuntimeError("db blip")
+
+        def chrome_taken_by_other(self, org, port):
+            raise RuntimeError("db blip")
+
+        def owner_email(self, org):
+            return None
+
+        def finish_verify(self, org, decision, **k):
+            VRepo.finished = decision
+
+    loop._verify_wait.clear()
+    for _ in range(4):
+        loop._verify_wait.get("oA", {})["until"] = 0
+        loop.verify_once(cfg, VRepo(), lambda user, password, port: None, b"k" * 32)
+        assert VRepo.finished["reason"] == "holder_unknown"
+    assert "oA" not in alerts.NO_CHROME
+    loop._verify_wait.clear()
+
+
 def test_the_one_slot_loop_also_obeys_the_fuse(tmp_path):
     from autopilot_worker import case_guard as g
 
@@ -2547,6 +2582,12 @@ def test_the_same_car_in_another_org_waits_for_the_earlier_case():
     # an earlier case that can never run (its org has no saved login) holds nobody back (rule 4)
     nologin = both + ["DELETE FROM merimen_credentials WHERE org_id = 'o1'"]
     assert claimed(nologin)[0] == ["c3"]
+    # review r19: an earlier case still waiting for its own user's workshop Confirm (two workshops, none confirmed) can never run
+    # until then: it holds nobody back either
+    unconfirmed = both + ["INSERT INTO merimen_workshops (org_id, slot, name) VALUES ('o1', 1, 'W1'), ('o1', 2, 'W2')"]
+    assert claimed(unconfirmed)[0] == ["c3"]
+    confirmed = unconfirmed + ["INSERT INTO merimen_case_workshop (case_id, slot, confirmed_at) VALUES ('c1', 1, now())"]
+    assert claimed(confirmed)[0] == ["c1"]
     # empty plates never match
     assert claimed(both + ["UPDATE cases SET plate = '' WHERE id IN ('c1', 'c3')"], 2)[0] == ["c1", "c3"]
     # the long-wait mail's read: each waiting case with the case that goes first

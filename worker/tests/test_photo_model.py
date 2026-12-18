@@ -450,6 +450,8 @@ def test_r18_rebadged_cars_keep_the_logo_on_the_car():
     assert apply_name_rules([P("Grille Badge (KIA)", conf=0.9)], "NAZA KIA FORTE", IDENT)[0].model_name == "Grille Badge (KIA)"
     out = apply_name_rules([P("Grille Badge (MINI)", conf=0.9)], "BMW MINI COOPER S", IDENT)[0]
     assert out.model_name == "Grille Badge (MINI)" and out.confidence == 0.9
+    logo = apply_name_rules([P("Grille Badge (LOGO)", conf=0.95)], "INOKOM ATOS 1.1", IDENT)[0]
+    assert logo.model_name == "Grille Badge (INOKOM)" and logo.confidence == 0.59  # r19: it may wear the Hyundai H: a person confirms
 
 
 def test_b18_pick_up_is_always_tailgate():

@@ -594,10 +594,11 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
       if (!statesRef.current[cid]) return false;
       // photos still going up: they are registered after the upload and that takes Done back, so a Done now would say
       // "confirmed" and then quietly not be (the case never reaches the worker)
-      if (UPLOADING.has(cid)) { say(tt("doneUpWait")); return false; } // that case's own upload, even from a desk since closed
       // What the button said when it was pressed decides between "finish" and "take back": a failed save reloads the case
       // while this press waits, and a "Finished" that reload brings back must not turn a press on 完成 into taking it back.
       const wasDone = statesRef.current[cid].done;
+      // review r19: only a send waits for the upload; taking 完成 back is always safe
+      if (!wasDone && UPLOADING.has(cid)) { say(tt("doneUpWait")); return false; } // that case's own upload, even from a desk since closed
       // What is still on its way goes first: a name left in the box, then every save of this case. 完成 is pressed on what is stored;
       // a save that reached the server after it would take it back while the page still said "Finished".
       const e = editingRef.current;

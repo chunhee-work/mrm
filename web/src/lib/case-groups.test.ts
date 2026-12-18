@@ -76,3 +76,11 @@ test("review r18: a loose photo beside a wrapper folder of two cars is refused",
   assert.equal(refused([["x.jpg", []], ["a.pdf", ["All", "A"]], ["b.pdf", ["All", "B"]]]), true);
   assert.equal(refused([["x.jpg", []], ["a.pdf", ["CAR", "Docs"]], ["b.jpg", ["CAR", "Photos"]]]), false);
 });
+test("review r19: a wrapper folder of two cars beside another car folder is refused, never one case of two cars", () => {
+  assert.equal(refused([["a.pdf", ["CFE4197"]], ["b.pdf", ["Batch2", "JMS1491"]], ["c.pdf", ["Batch2", "ABC1234"]]]), true);
+  assert.equal(refused([["a.pdf", ["All", "CFE4197"]], ["b.pdf", ["All", "Batch2", "JMS1491"]], ["c.pdf", ["All", "Batch2", "ABC1234"]]]), true);
+  assert.equal(refused([["a.pdf", ["CFE4197", "Docs"]], ["p.jpg", ["CFE4197", "Photos"]], ["b.pdf", ["JMS1491"]]]), false);
+});
+test("review r19: one car folder with two document sub-folders beside a loose photo is refused (looks like two cars)", () => {
+  assert.equal(refused([["p.pdf", ["CAR", "police"]], ["r.pdf", ["CAR", "rc"]], ["x.jpg", []]]), true);
+});

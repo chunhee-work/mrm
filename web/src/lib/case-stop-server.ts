@@ -19,13 +19,14 @@ const stoppedSql = sql`c.deleted_at IS NULL AND c.status IN ('phase_a', 'phase_b
   AND NOT (j.step = 'phase_a' AND c.status = 'phase_a' AND EXISTS (SELECT 1 FROM jobs i WHERE i.case_id = c.id AND i.step = 'intake' AND i.created_at > j.created_at))`;
 const newestJob = sql`JOIN LATERAL (SELECT k.id, k.step, k.state, k.created_at FROM jobs k WHERE k.case_id = c.id AND k.step IN ${PHASES} ORDER BY k.id DESC LIMIT 1) j ON true`;
 
+// review r19: a photo-model crash after a Phase A stop never takes that stop's place (its line is not the Merimen step's stop)
 type Row = { id: string; step: Stop["step"]; message: string | null; slot: number | null };
 
 /** The stop of each of these cases that has one (the first page shows it on the case's line). */
 export async function stopsOf(ids: string[]): Promise<Map<string, Stop>> {
   if (!ids.length) return new Map();
   const r = await db.execute(sql`SELECT c.id, j.step,
-      (SELECT e.message || CASE WHEN e.message ~ '^Phase [AB] stopped\\.$' THEN ' ' || COALESCE((SELECT n.message FROM case_events n WHERE n.case_id = c.id AND n.id > e.id ORDER BY n.id LIMIT 1), '') ELSE '' END FROM case_events e WHERE e.case_id = c.id AND e.at >= j.created_at AND e.message ~ ${STOP_LINE}\n        AND e.id > COALESCE((SELECT max(a.id) FROM case_events a WHERE a.case_id = c.id AND a.message LIKE ${AGAIN_LINE + "%"}), 0) ORDER BY e.id DESC LIMIT 1) AS message,
+      (SELECT e.message || CASE WHEN e.message ~ '^Phase [AB] stopped\\.$' THEN ' ' || COALESCE((SELECT n.message FROM case_events n WHERE n.case_id = c.id AND n.id > e.id ORDER BY n.id LIMIT 1), '') ELSE '' END FROM case_events e WHERE e.case_id = c.id AND e.at >= j.created_at AND e.message ~ ${STOP_LINE} AND e.step IS DISTINCT FROM 'photo_model'\n        AND e.id > COALESCE((SELECT max(a.id) FROM case_events a WHERE a.case_id = c.id AND a.message LIKE ${AGAIN_LINE + "%"}), 0) ORDER BY e.id DESC LIMIT 1) AS message,
       (SELECT cw.slot FROM merimen_case_workshop cw WHERE cw.case_id = c.id LIMIT 1) AS slot
     FROM cases c ${newestJob}
     WHERE c.id IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)}) AND ${stoppedSql}`);

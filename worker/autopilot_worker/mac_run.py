@@ -1097,7 +1097,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     if names and not applied.again:
         with open(nf, "w", encoding="utf-8") as f:
             json.dump({"names": names, "notes": applied.notes}, f)
-    applied.notes = [n for n in pa if n not in applied.notes] + applied.notes
+    applied.notes = applied.notes + [n for n in pa if n not in applied.notes]  # r19: after the Step 2 notes the code puts first
     applied.lines += [f"NOTE {n}"[:400] for n in applied.notes]
     run.code = applied.code
     run.lines += applied.lines

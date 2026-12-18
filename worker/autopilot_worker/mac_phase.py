@@ -890,8 +890,9 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
         guessed = [str(n) for n in json.load(open(nf, encoding="utf-8")) or []]
     except (OSError, ValueError, TypeError):
         guessed = []
-    guessed += [n for n in run.notes if "REPORT FIELD GUESSED" in n and n not in guessed]
-    if guessed:
+    new_g = [n for n in run.notes if "REPORT FIELD GUESSED" in n and n not in guessed] if writes else []  # r19: never a test run's
+    guessed += new_g
+    if new_g:
         try:
             with open(nf, "w", encoding="utf-8") as f:
                 json.dump(guessed, f)

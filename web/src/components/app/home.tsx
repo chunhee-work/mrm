@@ -359,7 +359,12 @@ function More({ r, orgId, onDesk, workshops, ctl }: { r: CaseRow; orgId: string;
   const [finished, setFinished] = useState("");
   const bucket = bucketOf(r);
   const stopped = !!r.stop; // the stop comes first: the desk does not open over it by itself
-  useEffect(() => { if (bucket === "photos" && !r.wsAsk && !stopped) setDeskOpen(true); else if (DESK_WAITS.includes(r.status)) setDeskOpen(false); }, [bucket, r.status, r.wsAsk, stopped]);
+  // review r19: it opens by itself once per window; a refresh inside the photos step never reopens a desk the user closed
+  const autoOpened = useRef(false);
+  useEffect(() => {
+    if (bucket === "photos" && !r.wsAsk && !stopped) { if (!autoOpened.current) { autoOpened.current = true; setDeskOpen(true); } }
+    else if (DESK_WAITS.includes(r.status)) setDeskOpen(false);
+  }, [bucket, r.status, r.wsAsk, stopped]);
   // while a case's window is open, a dropped file never starts a new (charged) case: the page-wide drop is off (review r11; the
   // desk takes drops itself; a window asking for a document is uploaded through its own button)
   useEffect(() => { onDesk(true); return () => onDesk(false); }, [onDesk]);

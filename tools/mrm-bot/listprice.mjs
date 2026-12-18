@@ -13,7 +13,7 @@ const scan=()=>page.evaluate(()=>{const n=+document.querySelector('[name=PROWCNT
   const td=document.getElementById('PTDS'+i)||document.getElementById('PDS'+i);const d=td?(td.value||((td.childNodes[0]||{}).textContent)||'').trim():'';
   const tr=pt.closest('tr');const list=tr?([...tr.querySelectorAll('td')].map(c=>c.innerText.trim()).find(t=>/^\d[\d,]*\.\d\d\s*F$/.test(t))||''):'';
   const lv=list?list.replace(/[^\d.]/g,''):'';const bv=String(pt.value).replace(/,/g,'');
-  if(lv&&Math.abs(parseFloat(lv)-parseFloat(bv||'0'))>0.005)o.push([i,d.slice(0,40),lv,bv]);}return o;});
+  if(lv&&parseFloat(lv)>0&&Math.abs(parseFloat(lv)-parseFloat(bv||'0'))>0.005)o.push([i,d.slice(0,40),lv,bv]);}return o;});
 await page.goto(url,{waitUntil:'domcontentloaded'});await page.waitForTimeout(4500);
 const wrong=await scan();
 if(!wrong.length){console.log(JSON.stringify({set:0,after_mismatch:[]}));await page.close();await b.close();process.exit(0);}

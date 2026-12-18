@@ -42,6 +42,9 @@ export function groupsOf(files: File[], pathOf: (f: File) => string[], isDoc: (f
  *  charged case. One folder of photos (or no document) with a loose PDF stays one case. */
 export function mixedRefused(gs: CaseGroup[], isDoc: (f: File) => boolean, pathOf: (f: File) => string[]): boolean {
   const named = gs.filter((g) => g.name), loose = gs.filter((g) => !g.name);
+  // review r19: a named group whose own files split into cars (CFE4197/ beside Batch2/{JMS1491,ABC1234}/) would go up as one
+  // charged case of two cars: refused, loose files or not (zips have the same refusal, zip_layout)
+  if (named.some((g) => groupsOf(g.files, pathOf, isDoc).filter((x) => x.name).length >= 2)) return true;
   if (!loose.length) return false;
   if (named.length >= 2) return true;
   // review r18: a wrapper folder of several cars beside a loose file (All/CAR1 + All/CAR2 + x.jpg) is one named group here, but

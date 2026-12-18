@@ -176,8 +176,9 @@ def one(p):
         if lpr.get("after_mismatch"):   # review r18: a note on the ready event (mac_run _NOTE), never only in the summary
             print(p, "CATALOGUE PRICES STILL OFF:", str(lpr["after_mismatch"])[:160], flush=True)
     except ValueError:
-        out.append("catalogue price check did not run (listprice.mjs)")
-        print(p, "CATALOGUE PRICES NOT CHECKED: listprice.mjs did not run", flush=True)
+        out.append("catalogue price check gave no result (listprice.mjs)")
+        DIRTY.add(p)   # review r19: it may have saved part of it before the page broke
+        print(p, "CATALOGUE PRICES NOT CHECKED: listprice.mjs gave no result (it may have saved part of it)", flush=True)
     # user 2026-12-11 (JMS1491): Front Panel Upper is ONE part: no side comment
     fpu = {x[0]: "" for x in R if re.match(r"^Front Panel Upper\b(?!.*\b(LH|RH)\b)", x[0]) and len(x) > 6 and str(x[6] or "").strip()}
     if fpu:

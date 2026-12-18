@@ -40,6 +40,8 @@ if [ -z "$PY" ]; then
   case "$PY" in */python*) ;; *) PY="" ;; esac
 fi
 PY="${PY:-python3}"
+# review r19: the batch scripts run under this Python (mac_run starts them with sys.executable); numpy 2.2 needs 3.10 or newer
+"$PY" -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" 2>/dev/null && ok "worker Python $("$PY" -c 'import platform; print(platform.python_version())')" || bad "worker Python $PY is older than 3.10: install 3.10+ and set WORKER_PYTHON"
 "$PY" -c "import fitz" 2>/dev/null && ok "PyMuPDF ($PY)" || bad "PyMuPDF missing in $PY: $PY -m pip install pymupdf (set WORKER_PYTHON to the worker's python if this is the wrong one)"
 "$PY" -c "import PIL" 2>/dev/null && ok "Pillow (naming page thumbnails, $PY)" || bad "Pillow missing in $PY: $PY -m pip install pillow"
 command -v "${WORKER_PLANNER_CMD:-claude}" >/dev/null && ok "Step 2 planner: ${WORKER_PLANNER_CMD:-claude}" || bad "the Claude Code CLI (claude) is not installed: the Step 2 plan cannot be made"

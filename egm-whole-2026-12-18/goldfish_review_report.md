@@ -626,3 +626,33 @@ Late round-16 report (Merimen scripts): 2 more Major, fixed in the same commit.
 | # | Sev | Finding | Resolution |
 |---|---|---|---|
 | S38 | Nit | Accepted: Jev month spend not on the Platforms tile; wipe held-list race; jev ledger await; flow placement after 完成; `_fresh_draft` keeps a partial draft written in its own failed run and has no file test (phase_b drafts again); head-start snapshot before popen; schema check on fork PRs; fillprices ignores price_lookup exit; NaN guard in predict_case; rule renames without the confidence cap; step-9 rules with conf 1.0; leave warning on a missing-document upload; drop on the standalone desk; stopped case desk redirect; zip credit pre-check by size; read-again hold double failure; login banner sub-line after 完成; logout words in cmtread/emptycond/selstate/miscread/selcat2; estfill crash path; finish.py's own qty writes; three copies of the draft-failed text | ACCEPTED |
+
+## Round 19
+
+10 fresh reviewers. Not clean: 5 Major, all fixed below. No Blocker.
+
+### Earlier fixes corrected
+
+| # | Finding | Fix |
+|---|---|---|
+| 104 (again) | A wrapper folder of two cars dropped beside another car folder (CFE4197/ + Batch2/{JMS1491,ABC1234}/) went up as one charged case of two cars | Any named group whose own files split into cars is refused, loose files or not. Tested both layouts, and the one-car-with-sub-folders case |
+| 115 (again) | A setcmt run that died (page not loaded, crash) set none of the plan's comments and said nothing | Every planned comment is told as `APPLY comment NOT SET … (setcmt did not run)` when setcmt printed no VERIFY line |
+| 118 (again) | A failed holder check (a DB blip) was reported as shared_chrome, so three blips mailed "no Chrome of its own" | The failed check is its own reason, holder_unknown, which never files NO_CHROME. Tested |
+| 122 (again) | The web side's unsure mark for a bare logo on an Inokom / Naza had no effect ("Grille Badge (INOKOM)" is not a Merimen name) | The dead line is removed; the test pins that the LOGO name stays for the user |
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 124 | Major | agent_guard.py (the planner's PreToolUse hook) crashed at import on Python 3.9, so its env/key/cookie block was silently off | `from __future__ import annotations`; CI runs the hook on 3.9 and checks it blocks (exit 2); the 3.9 compile list now covers every production file; setup.sh checks the worker Python is 3.10+ (numpy 2.2 needs it) |
+| 125 | Major | A case waiting for its own user's workshop Confirm held another firm's case of the same car with no end (same-car rule 4) | Rule 4 asks the claim's workshop gate of the earlier case; the website copy and the no-workshops fallback follow. Tested on the real schema |
+| 126 | Minor | A photo-model crash after a Phase A stop took that stop's place on the case line (wrong button, Details save no longer re-ran it) | The stop line never comes from a photo_model event |
+| 127 | Minor | No startup line when RESEND_API_KEY or EMAIL_FROM is missing (every mail fails quietly) | Start-up warning. Tested |
+| 128 | Minor | Taking 完成 back was refused while photos upload; the photo window reopened by itself after the user closed it; listprice treated a 0.00 list price as a real price; toyyibPay fix #123 had no test that could fail | Only a send waits for the upload; the window opens by itself once; a 0.00 list price is left alone; one toyyibPay test |
+| 129 | Minor | Phase A guesses came before the Step 2 notes; a TEST run (writes off) stored guesses; a finish.py listprice crash left the plate clean; slim_brief could crash on a file removed mid-sort | Order fixed; guesses kept only when writes are on; DIRTY set; mtime read safely |
+
+### Settled in round 19, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S39 | Nit | Accepted: phase_a_notes never shrunk (a guess fixed by hand still shows until the case ends: safer to over-tell); old untagged "comment NOT SET" plan notes lost once at deploy; REBADGE / BMW MINI hand-copied in Python and TS (two lines each, tested both sides); scan-case success path waits for the photo import and its budget starts in scanCase (recovered by the held intake job); step drop-down ticks cached per status; full-page desk has no file drop; untick.mjs double press (hand-run reset only); Anthropic monthly figure after grant expiry; no apply_plan / finish print tests; repeat_check dead compare; strix-summary run.json; price_lookup fam() case; worker_restart waits 60 s |

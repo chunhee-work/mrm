@@ -430,7 +430,7 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
         decision = release_verify("no_account")
     else:
         port = pm.accounts[account]
-        taken = False
+        taken = unknown = False
         if getattr(cfg, "slots", 1) > 1 and hasattr(repo, "chrome_taken_by_other"):
             try:  # another org is already on this Chrome (one Merimen login per Chrome, plan #150): a new login is never checked
                 # here, owner or not. The check would meet the other org's live session and pass without testing this password (egm r7)
@@ -442,9 +442,9 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
                     others = others_on_port(cfg, repo, org, port)
                     taken = True if others is None else others
             except Exception:  # noqa: BLE001  (not known: nothing is typed now, the check comes back later)
-                taken = True
-        if taken:
-            decision = release_verify("shared_chrome")
+                taken = unknown = True
+        if taken:  # r19: a failed holder check (a DB blip) is its own reason, so it never mails "no Chrome of its own"
+            decision = release_verify("holder_unknown" if unknown else "shared_chrome")
         else:
             if chrome_ports.same_browser(port):
                 # the mark must land before anything may be typed: without it a check left at `checking` counts as never typed.
@@ -470,7 +470,7 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
         before = _verify_wait.get(org) or {"n": 0, "reason": None}
         n = before["n"] + 1
         _verify_wait[org] = {"until": t + verify_wait_seconds(n), "n": n, "reason": reason}
-        if reason in ("shared_chrome", "no_account") and n >= 3:  # r17/r18: put back 3 times in a row (not one blip): the operator is mailed
+        if reason in ("shared_chrome", "no_account") and n >= 3 and before["reason"] == reason:  # r19: the same reason twice before  # r17/r18: put back 3 times in a row (not one blip): the operator is mailed
             from . import alerts
 
             alerts.NO_CHROME[str(org)] = reason

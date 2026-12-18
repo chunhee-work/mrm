@@ -629,6 +629,9 @@ def _say_merimen_path(cfg, env=None, out=None) -> list[str]:
         lines.append("WARNING: WORKER_DOORBELL is on but " + ", ".join(r2) + " is missing: the doorbell stays off and the worker asks the database all the time.")
     if not str(e.get("WORKER_ALERT_EMAIL") or "").strip():  # review r18: the operator mails (no Chrome for an org, same car) need it
         lines.append("WARNING: WORKER_ALERT_EMAIL is not set: the operator is not mailed when a firm has no Chrome of its own or a case waits for the same car.")
+    missing = [n for n in ("RESEND_API_KEY", "EMAIL_FROM") if not str(e.get(n) or "").strip()]
+    if missing:  # review r19: without these every mail (operator alerts, stuck jobs, no Chrome, same car) fails quietly
+        lines.append("WARNING: " + " and ".join(missing) + " not set: the worker sends no email at all.")
     for ln in lines:
         say(ln)
     return lines

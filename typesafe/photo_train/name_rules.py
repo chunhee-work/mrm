@@ -148,6 +148,8 @@ def apply_case(rows, vehicle, norm, save=None):
         r["name"] = n0 or r["name"]
         if brand and r["name"].endswith("Badge (LOGO)"):   # playbook 11: a bare logo badge = the car's brand, in CAPITALS
             r["name"] = r["name"].replace("(LOGO)", "(" + brand + ")")
+            if brand in _REBADGE:   # review r19: an Inokom / Naza may wear the Hyundai H / KIA / Peugeot logo: a person confirms
+                r["conf"] = min(r.get("conf", 0), 0.59)
         # user 2026-12-15 (b18 CDT2000 Vellfire got "Tailgate Badge (PERODUA)" x4): the badge follows the car model -> another
         # make's logo or another make's model badge becomes the car's own (its model word when that badge exists, else its brand)
         mb = re.match(r"^(Grille|Boot Lid|Tailgate) Badge \((.+)\)$", r["name"])

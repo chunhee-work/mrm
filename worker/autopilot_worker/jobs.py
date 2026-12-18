@@ -35,6 +35,41 @@ def _start(x: str) -> str:
             f"CASE WHEN {x}.merimen_caseid IS NOT NULL THEN {x}.created_at END) END)")
 
 
+WS_GATE = """-- owner 2026-11-29: with two or more workshops the user confirms the case's workshop once (migration 0019) before Phase A.
+-- The same rule as the page (web/src/lib/ext/workshop-rules.ts workshopState: a Confirm is asked when the block is shown and the
+-- workshop is neither fixed nor confirmed on a workshop that still exists). Here: the job may go when no Confirm is asked.
+AND (
+  c.merimen_caseid IS NOT NULL
+  OR EXISTS (
+    SELECT 1 FROM merimen_case_workshop cw
+    WHERE cw.case_id = c.id AND (
+      (cw.locked_at IS NOT NULL AND (cw.locked_name IS NOT NULL OR EXISTS (SELECT 1 FROM merimen_workshops w WHERE w.org_id = c.org_id AND w.slot = cw.slot)))
+      OR (cw.confirmed_at IS NOT NULL AND EXISTS (SELECT 1 FROM merimen_workshops w WHERE w.org_id = c.org_id AND w.slot = cw.slot))
+    )
+  )
+  -- no block shown: fewer than two workshops and the case's own one still exists (or only the old single name is saved)
+  OR (
+    (SELECT count(*) FROM merimen_workshops w WHERE w.org_id = c.org_id) < 2
+    AND (
+      NOT EXISTS (SELECT 1 FROM merimen_workshops w WHERE w.org_id = c.org_id)
+      OR EXISTS (
+        SELECT 1 FROM merimen_workshops w WHERE w.org_id = c.org_id
+          AND w.slot = COALESCE((SELECT cw.slot FROM merimen_case_workshop cw WHERE cw.case_id = c.id), 1)
+      )
+    )
+  )
+)
+"""
+
+
+def _ws_gate_of(x: str) -> str:
+    """WS_GATE for the case alias `x` (review r19: the same-car rule asks it of the other firm's case), one line, no comments."""
+    import re as _re
+
+    body = " ".join(ln.strip() for ln in WS_GATE.splitlines() if ln.strip() and not ln.strip().startswith("--"))
+    return _re.sub(r"(?<![\w.])c\.", x + ".", body)
+
+
 PLATE_KEY = "regexp_replace(upper({x}.plate), '[^A-Z0-9]', '', 'g')"
 SAME_CAR_COND = f"""cq.org_id <> c.org_id AND cq.deleted_at IS NULL AND cq.status <> 'done'
           AND (cq.status <> 'failed' OR {_start("cq")} IS NOT NULL)
@@ -48,10 +83,18 @@ SAME_CAR_COND = f"""cq.org_id <> c.org_id AND cq.deleted_at IS NULL AND cq.statu
                    AND EXISTS (SELECT 1 FROM ext_org_settings gq WHERE gq.org_id = cq.org_id AND gq.enabled
                                AND btrim(coalesce(gq.consent_reference, '')) <> '')
                    AND EXISTS (SELECT 1 FROM ext_consents kq WHERE kq.org_id = cq.org_id)
-                   AND NOT EXISTS (SELECT 1 FROM worker_sessions sq WHERE sq.org_id = cq.org_id AND sq.status = 'stopped')))"""
+                   AND NOT EXISTS (SELECT 1 FROM worker_sessions sq WHERE sq.org_id = cq.org_id AND sq.status = 'stopped')
+                   {{ws_gate_cq}}))"""
+# review r19: rule 4's earlier case holds the other firm's case only when it can run: one still waiting for its own user's workshop
+# Confirm never holds anybody (the claim's WS_GATE, asked of cq). Before migration 0019 there is no gate (CLAIM_SQL_NO_WORKSHOPS).
+SAME_CAR_COND_NO_WS = SAME_CAR_COND.replace("\n                   {ws_gate_cq}", "")
+SAME_CAR_COND = SAME_CAR_COND.replace("{ws_gate_cq}", _ws_gate_of("cq"))
 SAME_CAR = f"""EXISTS (
         SELECT 1 FROM cases cq
         WHERE {SAME_CAR_COND})"""
+SAME_CAR_NO_WS = f"""EXISTS (
+        SELECT 1 FROM cases cq
+        WHERE {SAME_CAR_COND_NO_WS})"""
 
 _CLAIM_TEMPLATE = """
 UPDATE jobs SET state = 'running', locked_by = %(worker)s, locked_at = now(), attempts = attempts + 1
@@ -190,36 +233,11 @@ RETURNING id, case_id, step, attempts, (SELECT c3.org_id FROM cases c3 WHERE c3.
   (SELECT c9.merimen_caseid IS NULL FROM cases c9 WHERE c9.id = jobs.case_id)
 """
 
-WS_GATE = """-- owner 2026-11-29: with two or more workshops the user confirms the case's workshop once (migration 0019) before Phase A.
--- The same rule as the page (web/src/lib/ext/workshop-rules.ts workshopState: a Confirm is asked when the block is shown and the
--- workshop is neither fixed nor confirmed on a workshop that still exists). Here: the job may go when no Confirm is asked.
-AND (
-  c.merimen_caseid IS NOT NULL
-  OR EXISTS (
-    SELECT 1 FROM merimen_case_workshop cw
-    WHERE cw.case_id = c.id AND (
-      (cw.locked_at IS NOT NULL AND (cw.locked_name IS NOT NULL OR EXISTS (SELECT 1 FROM merimen_workshops w WHERE w.org_id = c.org_id AND w.slot = cw.slot)))
-      OR (cw.confirmed_at IS NOT NULL AND EXISTS (SELECT 1 FROM merimen_workshops w WHERE w.org_id = c.org_id AND w.slot = cw.slot))
-    )
-  )
-  -- no block shown: fewer than two workshops and the case's own one still exists (or only the old single name is saved)
-  OR (
-    (SELECT count(*) FROM merimen_workshops w WHERE w.org_id = c.org_id) < 2
-    AND (
-      NOT EXISTS (SELECT 1 FROM merimen_workshops w WHERE w.org_id = c.org_id)
-      OR EXISTS (
-        SELECT 1 FROM merimen_workshops w WHERE w.org_id = c.org_id
-          AND w.slot = COALESCE((SELECT cw.slot FROM merimen_case_workshop cw WHERE cw.case_id = c.id), 1)
-      )
-    )
-  )
-)
-"""
 
 CLAIM_SQL = _CLAIM_TEMPLATE.replace("{same_car}", SAME_CAR).replace("{ws_gate}", "\n      ".join(WS_GATE.strip().splitlines()) + "\n")
 # Before migration 0019 (or 0014) the gate's table or column is not there: the whole statement would fail and stop every job,
 # not only Phase A. Without those there is nothing to confirm either, so the store falls back to the claim without the gate.
-CLAIM_SQL_NO_WORKSHOPS = _CLAIM_TEMPLATE.replace("{same_car}", SAME_CAR).replace("{ws_gate}", "")
+CLAIM_SQL_NO_WORKSHOPS = _CLAIM_TEMPLATE.replace("{same_car}", SAME_CAR_NO_WS).replace("{ws_gate}", "")
 
 
 # Another org with a verified Merimen login (or a Merimen step running) shares this org's Chrome port and has a Merimen step running (or, when neither or both

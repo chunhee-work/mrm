@@ -217,6 +217,13 @@ test("toyyibPay: many success rows credit once; malformed or down answers 503 an
   assert.equal((await getOrder(p.id))?.status, "pending");
 });
 
+test("review r19: a wrong-amount success row before the right one still credits (the matching row is used)", async () => {
+  const o = await tOrder();
+  txFetch([row(o.id, { billpaymentAmount: "1.00", billpaymentInvoiceNo: "TPx" }), row(o.id)]);
+  assert.equal((await recheckToyyibPayOrder(o.id)).note, "credited");
+  assert.equal(await creditBalance(org), pack.credits);
+});
+
 test("unapproved packs are refused in live mode, allowed in test mode", () => {
   const unapproved = { ...pack, approved: false };
   process.env.PAYMENTS_MODE = "live";

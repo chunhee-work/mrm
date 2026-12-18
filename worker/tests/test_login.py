@@ -184,6 +184,9 @@ def test_the_start_lines_name_a_switch_that_is_set_but_not_on():
     assert "PHOTO_WORKER=off" in text and "EXT_CONNECT=on" in text
     assert "WARNING: PHOTO_WORKER is set to a value" in text and "WARNING: EXT_CONNECT" not in text
     assert "MERIMEN_CRED_KEY is not set" in text and "WORKER_DOORBELL is on but" in text
+    assert "RESEND_API_KEY and EMAIL_FROM not set" in text  # review r19: no mail at all is said at start
+    env.update(RESEND_API_KEY="k", EMAIL_FROM="a@example.invalid")
+    assert "sends no email" not in "\n".join(m._say_merimen_path(Cfg(), env=env, out=lambda l: None))
 
 
 def test_a_check_that_never_reached_merimen_is_put_back_not_stopped():

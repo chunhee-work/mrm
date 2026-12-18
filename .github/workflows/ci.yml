@@ -61,7 +61,10 @@ jobs:
         with:
           python-version: "3.9"
       - name: production Python compiles on 3.9
-        run: python -m py_compile tools/batch/*.py tools/step2/*.py worker/autopilot_worker/*.py typesafe/step2_plan.py typesafe/partmatch.py typesafe/photo_train/name_rules.py typesafe/photo_train/predict_case.py typesafe/photo_train/name_map.py typesafe/photo_train/zones.py tools/naming-desk/naming.py tools/labour_predict.py tools/price_lookup.py
+        run: |
+          python -m py_compile tools/batch/*.py tools/step2/*.py worker/autopilot_worker/*.py typesafe/step2_plan.py typesafe/partmatch.py typesafe/photo_train/name_rules.py typesafe/photo_train/predict_case.py typesafe/photo_train/name_map.py typesafe/photo_train/zones.py typesafe/photo_train/build_dataset.py typesafe/photo_train/build_priors.py typesafe/photo_train/case_report.py tools/naming-desk/naming.py tools/labour_predict.py tools/price_lookup.py
+          # review r19: compiling does not run annotations; the planner's safety hook runs as its own script on that Python
+          rc=0; echo '{"tool_input":{"command":"printenv"}}' | python worker/autopilot_worker/agent_guard.py || rc=$?; test "$rc" -eq 2
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"

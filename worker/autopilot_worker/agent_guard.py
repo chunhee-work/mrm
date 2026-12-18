@@ -1,5 +1,7 @@
 """PreToolUse hook for the worker's Claude Code runs (agent.py): blocks a Bash command that would print a Merimen session, a key,
 a password or the environment, or that logs in to Merimen. Exit 2 = blocked (Claude Code shows the reason to the agent)."""
+from __future__ import annotations  # review r19: run by the Mac's Python 3.9 as a hook; `str | None` would crash it (exit 1 = not blocked)
+
 import json
 import re
 import sys
