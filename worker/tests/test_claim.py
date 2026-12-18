@@ -398,19 +398,23 @@ def test_an_outcome_whose_write_dropped_is_sent_again_only_while_the_job_is_stil
 
     class Repo:
         def __init__(self, fails, mine):
-            self.fails, self.mine, self.calls = fails, mine, 0
+            self.fails, self.mine, self.calls, self.guards = fails, mine, 0, []
 
-        def apply(self, job, outcome):
+        def apply(self, job, outcome, guard=None):
             self.calls += 1
+            self.guards.append(guard)
             if self.calls <= self.fails:
                 raise DbError("database unreachable")
 
         def still_mine(self, job_id, worker_id):
+            if isinstance(self.mine, Exception):
+                raise self.mine
             return self.mine
 
     r = Repo(fails=2, mine=True)
     loop.apply_outcome(r, {"id": 7}, object(), "w", sleep=lambda s: None)
     assert r.calls == 3  # the batch had not landed: sent until it does
+    assert r.guards == [None, "w", "w"]  # every second send carries the "still ours" guard, so two sends can never both land
     r = Repo(fails=1, mine=False)
     loop.apply_outcome(r, {"id": 7}, object(), "w", sleep=lambda s: None)
     assert r.calls == 1  # the batch landed and only its answer was lost: never written twice
@@ -420,9 +424,106 @@ def test_an_outcome_whose_write_dropped_is_sent_again_only_while_the_job_is_stil
         raise AssertionError("must raise")
     except DbError:
         assert r.calls == 4
+    # the "is it still ours" question itself got no answer: never sent again blind
+    r = Repo(fails=9, mine=DbError("database unreachable"))
+    try:
+        loop.apply_outcome(r, {"id": 7}, object(), "w", sleep=lambda s: None)
+        raise AssertionError("must raise")
+    except DbError:
+        assert r.calls == 1
+
+
+def test_the_second_send_of_an_outcome_starts_with_the_ownership_guard():
+    from autopilot_worker.pipeline import Outcome
+    from autopilot_worker.store import PgRepo
+
+    sent = []
+
+    class Db:
+        def batch(self, st):
+            sent.append(st)
+            return []
+
+    repo = PgRepo.__new__(PgRepo)
+    repo.db = Db()
+    job = {"id": 7, "case_id": 1, "org_id": "o", "step": "checks", "attempts": 1}
+    repo.apply(job, Outcome(job_state="done"))
+    repo.apply(job, Outcome(job_state="done"), guard="w1")
+    assert "FOR UPDATE" not in sent[0][0][0]
+    assert "FOR UPDATE" in sent[1][0][0] and sent[1][0][1] == (7, "w1") and len(sent[1]) == len(sent[0]) + 1
+
+
+def _fill(repo, running):
+    import threading
+
+    from autopilot_worker import __main__ as m
+
+    class Pool:
+        def free(self):
+            return 1
+
+        def create_running(self):
+            return False
+
+        def running(self):
+            return running
+
+        def running_ids(self):
+            return [j["id"] for j in running]
+
+    class Cfg:
+        ext_connect, worker_id, org_limit = True, "w1", 5
+
+    m.fill_slots(Cfg(), repo, Pool(), threading.Event(), relogin_ready=False, skip_orgs=list)
 
 
 def test_a_running_photo_job_keeps_the_claim_from_taking_a_second_one():
-    from autopilot_worker.jobs import claim_params
+    seen = []
 
-    assert claim_params(True, photo=True)["photo"] is True and claim_params(True, photo=False)["photo"] is False
+    class Repo:
+        def claim(self, **k):
+            seen.append(k["no_photo"])
+            return None
+
+    _fill(Repo(), [{"id": 3, "step": "photo_model"}])
+    _fill(Repo(), [{"id": 3, "step": "phase_a"}])
+    assert seen == [True, False]
+
+
+def test_a_claim_whose_answer_was_lost_is_taken_back_at_once():
+    from autopilot_worker.db import DbError
+
+    calls = []
+
+    class Repo:
+        def claim(self, **k):
+            raise DbError("database unreachable")
+
+        def reclaim_orphans(self, worker_id, running, older_than=60, give_back=False):
+            calls.append((worker_id, list(running), older_than, give_back))
+            return 1
+
+    try:
+        _fill(Repo(), [{"id": 3, "step": "phase_a"}])
+        raise AssertionError("must raise")
+    except DbError:
+        pass
+    assert calls == [("w1", [3], 0, True)]  # the try is given back: nothing ran
+
+
+def test_a_restart_orphan_keeps_its_try_counted():
+    # a job that kills the worker must still fail on its third claim, and its second run stays the strict one
+    from autopilot_worker.store import PgRepo
+
+    sent = []
+
+    class Db:
+        def execute(self, sql, params=()):
+            sent.append(params)
+            return []
+
+    repo = PgRepo.__new__(PgRepo)
+    repo.db = Db()
+    repo.reclaim_orphans("w1", [4, 5])
+    repo.reclaim_orphans("w1", [], older_than=0, give_back=True)
+    assert sent == [(0, "w1", 60, "4,5"), (1, "w1", 0, "")]

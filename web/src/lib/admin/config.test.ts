@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { internalEmails, missingConfig, parseEmailList, REQUIRED_CONFIG } from "./config";
+import { internalEmails, missingConfig, parseEmailList, REQUIRED_CONFIG, REQUIRED_ON } from "./config";
 
 test("parseEmailList trims, lowercases, dedupes and drops empties", () => {
   assert.deepEqual(parseEmailList("  A@x.com, a@X.com ,, b@y.com ").emails, ["a@x.com", "b@y.com"]);
@@ -13,12 +13,14 @@ test("internalEmails always holds the smoke account plus admins and extras", () 
   assert.deepEqual(internalEmails(undefined, undefined), ["smoke-tester@autoclaim.invalid"]);
 });
 test("health only ever names the fixed setting list", () => {
-  assert.deepEqual(missingConfig({}), [...REQUIRED_CONFIG]);
+  assert.deepEqual(missingConfig({}), [...REQUIRED_CONFIG, ...REQUIRED_ON.map((k) => `${k} (must be "on")`)]);
+  // a switch that is set but is not the exact word "on" counts as off, so it is named too
+  assert.deepEqual(missingConfig({ ...Object.fromEntries([...REQUIRED_CONFIG, "VERCEL_BLOB_STORE_ID"].map((k) => [k, "x"])), PHOTO_WORKER: "On", WORKER_UI: "on", EXT_CONNECT: "on" }), ['PHOTO_WORKER (must be "on")']);
   assert.deepEqual(missingConfig({ DATABASE_URL: "x", SOMETHING_ELSE: "y" }).includes("SOMETHING_ELSE" as never), false);
 });
 
 test("the file store is R2 (all four names) or Vercel Blob; a half-set R2 names what is missing", () => {
-  const base = Object.fromEntries(REQUIRED_CONFIG.filter((k) => k !== "BLOB_READ_WRITE_TOKEN").map((k) => [k, "x"]));
+  const base = { ...Object.fromEntries(REQUIRED_CONFIG.filter((k) => k !== "BLOB_READ_WRITE_TOKEN").map((k) => [k, "x"])), ...Object.fromEntries(REQUIRED_ON.map((k) => [k, "on"])) };
   assert.deepEqual(missingConfig({ ...base, R2_ACCOUNT_ID: "0123456789abcdef0123456789abcdef", R2_ACCESS_KEY_ID: "b", R2_SECRET_ACCESS_KEY: "c", R2_BUCKET: "case-files", VERCEL_BLOB_STORE_ID: "s" }), []);
   assert.deepEqual(missingConfig({ ...base, R2_ACCOUNT_ID: "0123456789abcdef0123456789abcdef", R2_ACCESS_KEY_ID: "b", R2_SECRET_ACCESS_KEY: "c", R2_BUCKET: "case-files" }), ["VERCEL_BLOB_STORE_ID"]);
   // a mistyped account id is named, and the store is then missing too (nothing else is set up)

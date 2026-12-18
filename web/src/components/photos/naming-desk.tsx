@@ -75,7 +75,7 @@ function noNamer(raw: CaseState): boolean {
 /** ...so those photos ask the adjuster for a name. The same view for what the page shows AND for what 完成 and its jump act on:
  * with the raw states 完成 said "still being named" and never walked to them (review 2026-12-18). */
 function askForNames(raw: CaseState): CaseState {
-  return { ...raw, photos: raw.photos.map((p) => ((p.state === "pending" || p.state === "running") && !p.finalName ? { ...p, state: "failed", error: "worker: not available" } : p)) };
+  return { ...raw, photos: raw.photos.map((p) => ((p.state === "pending" || p.state === "running") && !p.finalName ? { ...p, state: "failed", error: "worker: not available", modelName: null } : p)) };
 }
 const asShown = (raw: CaseState): CaseState => (noNamer(raw) ? askForNames(raw) : raw);
 

@@ -449,11 +449,13 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
       reached.current = true;
       let r: Response | null;
       try { r = await fetch("/api/cases", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ files: done, ...wsBody() }) }); } catch { r = null; }
-      if (!r || r.status >= 500) {
+      if (!r || (r.status >= 500 && r.status !== 502)) {
         // the answer was lost or the server failed: the case may exist and its credit may be taken. Never offer a blind retry (a
-        // second, charged case): the box is emptied and the list is read again, as the many-folders path does (review 2026-12-18)
+        // second, charged case): the box is emptied and the message stays (review 2026-12-18). No router.refresh() here: with the
+        // server unreachable Next reloads the whole page and the message would be gone; the embedded list reads itself again
+        // (reached -> onEnded). A 502 is "the file store did not answer", sent before anything is written: the plain retry below.
         if (!alive.current) return;
-        setFiles([]); setMsg(t("new.maybe")); setFailed(null); setStep(-1); setBusy(false); router.refresh();
+        setFiles([]); setMsg(t("new.maybe")); setFailed(null); setStep(-1); setBusy(false);
         return;
       }
       if (r.status === 402) { setNoCredit(true); setStep(-1); setBusy(false); return; }

@@ -313,3 +313,26 @@ def test_a_price_the_person_already_settled_is_not_asked_again_on_the_next_apply
     plan, stops, lines, st = _apply(tmp_path, manual, [_row("Wiper Cowl", "88.00", "manual")])
     ent = st["rows"]["manual|Wiper Cowl|10"]
     assert stops == [] and plan["manual"][0][2] == "88.00" and ent["settled"] and ent["applied"] == "88.00" and not ent["stop"]
+
+
+def test_an_unreadable_page_settles_nothing(tmp_path):
+    # review 2026-12-18: rows.mjs gave nothing -> every open stop was recorded "removed in Merimen" and the case went to Ready
+    manual = [["10", "Wiper Cowl", "", "1", ""]]
+    _apply(tmp_path, manual, [])
+    said = []
+    left = mp.settle(str(tmp_path), "TST1", [], pressed_at=200.0, out=said.append)
+    ent = mp.load(str(tmp_path), "TST1")["rows"]["manual|Wiper Cowl|10"]
+    assert left == ["manual|Wiper Cowl|10"] and not ent.get("settled") and ent["stop"]
+    assert any(l.startswith("PRICE STOP TST1 Wiper Cowl") for l in said)
+
+
+def test_a_row_the_person_deleted_is_not_added_or_asked_again(tmp_path):
+    manual = [["10", "Wiper Cowl", "", "1", ""], ["130", "Door Striker", "", "1", ""]]
+    _apply(tmp_path, [list(m) for m in manual], [])
+    # the person answered the stop by deleting the Wiper Cowl row; another row is still on the page
+    assert "manual|Wiper Cowl|10" not in mp.settle(str(tmp_path), "TST1", [_row("Door Striker", "55.00", "manual")], pressed_at=200.0, out=lambda l: None)
+    ent = mp.load(str(tmp_path), "TST1")["rows"]["manual|Wiper Cowl|10"]
+    assert ent["settled"] and ent["source"] == "removed in Merimen"
+    plan, stops, lines, st = _apply(tmp_path, [list(m) for m in manual], [_row("Door Striker", "55.00", "manual")])
+    assert [m[1] for m in plan["manual"]] == ["Door Striker"]
+    assert not any("Wiper Cowl" in s for s in stops) and any("removed by the person" in l for l in lines)

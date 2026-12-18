@@ -302,14 +302,15 @@ class PgRepo:
         keep = ",".join(str(int(i)) for i in running)
         return len(self.db.execute(RECLAIM_SQL, (max_attempts, int(lease_seconds), keep)))
 
-    def reclaim_orphans(self, worker_id: str, running=(), older_than: int = 60) -> int:
-        """Rows this worker id holds as running that no slot of this process runs (the worker was restarted in the middle of a job,
-        or the answer to a claim was lost): back to the queue at once with the try given back, not after the whole lease. Only one
-        worker process runs per id (the start lock), so such a row has no owner. Review 2026-12-18."""
+    def reclaim_orphans(self, worker_id: str, running=(), older_than: int = 60, give_back: bool = False) -> int:
+        """Rows this worker id holds as running that no slot of this process runs: back to the queue at once, not after the whole
+        lease. Only one worker process runs per id (the start lock), so such a row has no owner. After a restart the try stays
+        counted (a job that kills the worker must still fail on its third claim, and the second run stays the strict one);
+        give_back is for a claim whose answer was lost, where nothing ran. Review 2026-12-18."""
         from .jobs import ORPHAN_SQL
 
         keep = ",".join(str(int(i)) for i in running)
-        return len(self.db.execute(ORPHAN_SQL, (worker_id, int(older_than), keep)))
+        return len(self.db.execute(ORPHAN_SQL, (1 if give_back else 0, worker_id, int(older_than), keep)))
 
     def still_mine(self, job_id, worker_id: str) -> bool:
         """The job row is still running under this worker: the outcome batch did not land."""
@@ -474,8 +475,8 @@ class PgRepo:
             # a stopped session is never claimed (the claim wants it connected): its queued jobs hold no Chrome
             " AND NOT EXISTS (SELECT 1 FROM worker_sessions s WHERE s.org_id = c.org_id AND s.status = 'stopped')))"
             # a saved login waiting for its first check needs the org's Chrome too (verify_once types it there)
-            # (a check left at 'checking' by a worker that died mid-check is never claimed again: after 15 min it is no work, so it
-            # holds no Chrome for ever)
+            # (a check left at 'checking' by a worker that died mid-check is never typed again: after 15 min it is no work, so it
+            # holds no Chrome for ever, and verify_once turns it into the "no clear answer" stop)
             " UNION ALL SELECT org_id, updated_at FROM merimen_credentials WHERE NOT blocked AND (verify_state = 'queued'"
             " OR (verify_state = 'checking' AND updated_at > now() - interval '15 minutes'))"
             ") w GROUP BY org_id"
@@ -532,10 +533,17 @@ class PgRepo:
             (org_id, account or "default", port, status, wanted, detail),
         )
 
-    def apply(self, job: dict, outcome: Outcome) -> None:
-        """All writes of one outcome go out as one transaction (one HTTPS request on the http transport)."""
+    def apply(self, job: dict, outcome: Outcome, guard: str | None = None) -> None:
+        """All writes of one outcome go out as one transaction (one HTTPS request on the http transport).
+        guard (a worker id, only on a second send): the batch fails as a whole unless the job row is still running under that
+        worker. The row lock makes it wait for a first send that is still in flight, so the two can never both land."""
         state = outcome.job_state
         st: list[tuple[str, object]] = []
+        if guard:
+            st.append((
+                "SELECT 1 / count(*) FROM (SELECT 1 FROM jobs WHERE id = %s AND state = 'running' AND locked_by = %s FOR UPDATE) q",
+                (job["id"], guard),
+            ))
         gave_up = False
         if outcome.job_state == "requeue":
             # put back with a wait (jobs.not_before, migration 0007), and only so many times: `attempts` is the number of claims so far
@@ -1039,10 +1047,7 @@ class PgRepo:
         SET verify_state = 'checking', login_attempts = login_attempts + 1, updated_at = now()
         WHERE m.org_id = (
           SELECT org_id FROM merimen_credentials
-          WHERE ((verify_state = 'queued' AND login_attempts = 0)
-                 -- a check whose result was never written (the database dropped right after the login): taken again, or the
-                 -- firm's jobs wait for ever with no stop shown (review 2026-12-18). No check runs this long.
-                 OR (verify_state = 'checking' AND updated_at < now() - interval '10 minutes'))
+          WHERE verify_state = 'queued' AND login_attempts = 0
             AND NOT (org_id = ANY(string_to_array(%s::text, %s::text)))
           ORDER BY updated_at
           FOR UPDATE SKIP LOCKED
@@ -1063,6 +1068,20 @@ class PgRepo:
             self.db.execute("INSERT INTO merimen_cred_audit (org_id, action) VALUES (%s, %s)", (org_id, action[:60]))
         except Exception as e:  # noqa: BLE001
             print("login audit row skipped:", type(e).__name__, file=sys.stderr, flush=True)
+
+    def stale_checks(self, minutes: int = 15) -> list[str]:
+        """Firms whose login check was left at `checking` (the worker restarted or the database dropped right after the login was
+        typed). The password is never typed a second time for them (Merimen locks the account): loop.verify_once writes the
+        "no clear answer" stop instead, so the user saves the login again. Review 2026-12-18."""
+        rows = self.db.execute(
+            "SELECT org_id FROM merimen_credentials WHERE verify_state = 'checking' AND updated_at < now() - (%s || ' minutes')::interval",
+            (str(int(minutes)),),
+        )
+        return [str(r[0]) for r in rows]
+
+    def verify_state(self, org_id: str) -> str | None:
+        rows = self.db.execute("SELECT verify_state FROM merimen_credentials WHERE org_id = %s", (org_id,))
+        return str(rows[0][0]) if rows else None
 
     def finish_verify(self, org_id: str, decision: dict, email_to: str | None = None, poster=None) -> None:
         from .login_page import login_email

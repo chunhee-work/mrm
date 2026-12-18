@@ -31,7 +31,8 @@ before(async () => {
   const call = (rid: string, user: string | null, caseId: string | null, usd: string | null, ageH: number, ok = true) => ({
     requestId: rid, userId: user, caseId, purpose: "read_docs", model: "claude-opus-5-5", inputTokens: 10, outputTokens: 5, costUsd: usd, at: hrs(ageH), ok });
   await db.insert(schema.llmCalls).values([
-    call("r1", "a", "c1", "1.50000000", 1), call("r2", "a", "c2", "0.50000000", 30), call("r3", "b", "c3", "2.25000000", 1),
+    // "today" rows are seconds old, not an hour: at 00:00-01:00 UTC an hour ago is yesterday and the `today` number would be 0
+    call("r1", "a", "c1", "1.50000000", 0.005), call("r2", "a", "c2", "0.50000000", 30), call("r3", "b", "c3", "2.25000000", 0.005),
     call("r4", "owner", "c4", "9.00000000", 1), call("r5", "smoke", null, "7.00000000", 1), call("r6", null, null, "0.25000000", 1),
     call("r7", "a", "c1", null, 1), call("r8", "a", null, "0", 1, false),
   ]);

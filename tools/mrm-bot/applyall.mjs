@@ -252,7 +252,11 @@ if(!rd.rows.length)why.push('no rows after save');
 else if(!Array.isArray(R.rows)||R.rows.length!==rd.rows.length)why.push('rows read-back '+(Array.isArray(R.rows)?R.rows.length:'none')+' of '+rd.rows.length);
 for(const m of (T.manual||[]))if(!rd.man.includes(String(m[1]).toLowerCase()))why.push('manual row not saved: '+m[1]);
 if(rd.empty.filter(x=>!/\(readonly\)$/.test(x)).length)why.push('empty conditions: '+rd.empty.join(', '));
-for(const k in (T.qty||{})){const hit=rd.rows.filter(r=>r[0].startsWith(k));if(hit.length&&!hit.some(r=>String(r[1])===String(T.qty[k])))why.push('qty not saved: '+k);}
+// a 'Name#n' key is the n-th row of that name (the same count as the fill above): compare THAT row, not a name with '#n' in it
+for(const k in (T.qty||{})){const mq=k.match(/^(.*)#(\d+)$/);const base=mq?mq[1]:k;const hit=rd.rows.filter(r=>r[0].startsWith(base));
+ if(!mq){if(hit.length&&!hit.some(r=>String(r[1])===String(T.qty[k])))why.push('qty not saved: '+k);continue;}
+ const sn={};let found=false,ok=false;for(const r of hit){sn[r[0]]=(sn[r[0]]||0)+1;if(sn[r[0]]===+mq[2]){found=true;if(String(r[1])===String(T.qty[k]))ok=true;}}
+ if(found&&!ok)why.push('qty not saved: '+k);}
 // Mac b19 2026-12-16: a manual row's own comment (manual[4]) must be on the page too, once per copy (a warning only: never sends the case to the old chain)
 {const want={};for(const m of (T.manual||[]))if(m[4]){const k=String(m[1]);(want[k]=want[k]||[]).push(String(m[4]));}
  for(const k in want){const got=rd.cmt.filter(c=>c[0]===k).map(c=>c[1]);for(const w of want[k])if(!got.includes(w)&&!got.includes((set.alt||{})[k]))console.log('MANUAL COMMENT MISSING '+k+' "'+w+'" (checkall COPY NO CMT; fix with setcmt #n)');}}

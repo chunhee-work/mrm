@@ -1,6 +1,6 @@
 #!/bin/bash
 # Sets up the owner's Mac batch scripts on the worker host, for WORKER_MAC_SCRIPTS=on (plan egm-mac). Run once per host, and again
-# after a pull that changed tools/mrm-bot:   bash worker/mac_host/setup.sh
+# after a pull that changed tools/mrm-bot:   HOME=~/apc-worker/home bash worker/mac_host/setup.sh   (the worker's own HOME)
 # It copies tools/mrm-bot to ~/mrm-bot (sync.sh install), adds the Merimen model lists, and checks what the scripts need.
 # Never touches Merimen, never logs in, never prints a session (the worker's own login is read from its Chrome tab by the scripts).
 set -uo pipefail
@@ -14,6 +14,13 @@ ok() { echo "  OK    $*"; }; bad() { echo "  FIX   $*"; fail=1; }
 # login user's own HOME nothing is forced: that folder is the owner's (Mac b16).
 OWN_HOME="$(eval echo "~$(id -un)")"; FIXHOME=""
 if [ "$HOME" != "$OWN_HOME" ]; then export FORCE="${FORCE:-1}"; FIXHOME="HOME=$HOME "; fi
+# the login user's own HOME on a host that has the worker's HOME: that would update the owner's ~/mrm-bot and leave the worker's
+# scripts old while saying "Ready". Stop with the right command (OWN_HOME_OK=1 to set up the owner's own folder on purpose).
+if [ "$HOME" = "$OWN_HOME" ] && [ -d "$OWN_HOME/apc-worker/home" ] && [ "${OWN_HOME_OK:-}" != 1 ]; then
+  echo "STOP: this would set up $HOME/mrm-bot, not the worker's folder. Run:"
+  echo "  HOME=$OWN_HOME/apc-worker/home bash worker/mac_host/setup.sh"
+  exit 1
+fi
 bash "$RULES/tools/mrm-bot/sync.sh" install | grep -v "relogin.mjs" || true   # relogin.mjs is not used here: the worker logs in itself
 mkdir -p "$LIVE/s2" "$LIVE/state"
 [ -s "$LIVE/model_opts_sinar.json" ] || { cp "$REPO/worker/mac_host/model_opts_sinar.json" "$LIVE/"; echo "installed model_opts_sinar.json"; }

@@ -20,6 +20,7 @@ from .loop import _at, housekeeping, run_job, tick, tick_error_line
 from .photos import (ModelError, apply_name_rules, ensure_weights, model_revision, names_for_photos, parse_predict_stdout, predict_command,
                      load_rules, predict_env, predict_slot, predict_timeout)
 from .store import PgRepo
+from .db import DbError
 
 
 # Making a NEW case in Merimen (duplicate warnings, the workshop popup, the "Next pressed" mark) runs one at a time in this process,
@@ -604,6 +605,21 @@ def _say_merimen_path(cfg, env=None, out=None) -> list[str]:
                 lines.append(f"WARNING: worker Chrome '{name}' is on port {port}, the owner's own hand-run port range, and MRM_PORT_ACCOUNTS "
                              "does not map it: the scripts would use the owner's window. Give the worker its own port (9322) in "
                              "WORKER_ACCOUNTS and map it in MRM_PORT_ACCOUNTS.")
+    # the plain switches count only as the exact word "on": say what each one came out as, and shout at a value that is set but
+    # is not "on" (On, 1, true, yes): it silently means off
+    names = ("EXT_CONNECT", "PHOTO_WORKER", "MERIMEN_LOGIN", "MERIMEN_RELOGIN", "MERIMEN_WRITES", "WORKER_SUBMIT", "WORKER_UI")
+    lines.append("switches: " + " ".join(f"{n}={'on' if e.get(n, '') == 'on' else 'off'}" for n in names))
+    for n in names:
+        v = str(e.get(n) or "")
+        if v and v != "on" and v.strip().lower() not in ("off", "0", "false", "no"):
+            lines.append(f"WARNING: {n} is set to a value that is not exactly \"on\", so it counts as OFF. Write {n}=on.")
+    if e.get("MERIMEN_LOGIN", "") == "on" and not str(e.get("MERIMEN_CRED_KEY") or "").strip():
+        lines.append("WARNING: MERIMEN_LOGIN is on and MERIMEN_CRED_KEY is not set: no saved login can be opened, so no login or re-login will run.")
+    r2 = [n for n in ("R2_ACCOUNT_ID", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY") if not str(e.get(n) or "").strip()]
+    if len(r2) == 4:
+        lines.append("WARNING: no R2_* name is set: case files would be read from Vercel Blob, which production no longer uses.")
+    if r2 and str(e.get("WORKER_DOORBELL") or "").strip().lower() in ("on", "1", "true"):
+        lines.append("WARNING: WORKER_DOORBELL is on but " + ", ".join(r2) + " is missing: the doorbell stays off and the worker asks the database all the time.")
     for ln in lines:
         say(ln)
     return lines
@@ -617,9 +633,18 @@ def fill_slots(cfg, repo, pool, stopping, *, relogin_ready: bool, skip_orgs) -> 
         _at("claim")  # a failed claim logs `tick … step=claim`, not the last housekeeping step
         t0 = time.monotonic()
         # after a case_mismatch or home_tab_write the fuse is set: no Merimen step is claimed again until a restart (egm r16)
-        job = repo.claim(ext_connect=cfg.ext_connect and not case_guard.FUSE.is_set(), worker_id=cfg.worker_id, org_limit=cfg.org_limit, skip_orgs=skip_orgs(),
-                         one_chrome=True, no_create=_creates_one_at_a_time() and (pool.create_running() or _CREATE_LOCK.locked()),
-                         no_photo=any(j.get("step") == "photo_model" for j in (pool.running() if hasattr(pool, "running") else ())))
+        try:
+            job = repo.claim(ext_connect=cfg.ext_connect and not case_guard.FUSE.is_set(), worker_id=cfg.worker_id, org_limit=cfg.org_limit, skip_orgs=skip_orgs(),
+                             one_chrome=True, no_create=_creates_one_at_a_time() and (pool.create_running() or _CREATE_LOCK.locked()),
+                             no_photo=any(j.get("step") == "photo_model" for j in pool.running()))
+        except DbError:
+            # the claim may have landed with its answer lost: that row is running under this worker with no slot. Claims and
+            # submits are both on this thread, so any such row outside the pool is exactly that one: back at once, try given back
+            try:
+                repo.reclaim_orphans(cfg.worker_id, pool.running_ids(), older_than=0, give_back=True)
+            except (DbError, AttributeError):
+                pass
+            raise
         took = time.monotonic() - t0
         if took > SLOW_CLAIM_S:  # the claim's cost grows with the queue: a slow one shows here long before a DB timeout (egm r15)
             print(f"slow claim {took:.1f} s", file=sys.stderr, flush=True)

@@ -333,7 +333,7 @@ def apply(plan, *, plate, batch, case_id, model, rows, photo_names=None, lookup=
         out(f"PRICE {plate}: recorded prices not reused ({'other case' if old.get('case_id') != str(case_id) else 'rules changed'})")
     data = {"case_id": str(case_id), "rules_hash": rh, "rows": {}, "hinge": old.get("hinge", {}) if reuse else {}}
     stops = []
-    for m in manual:
+    for m in list(manual):
         if not isinstance(m, list) or len(m) < 2:
             continue
         while len(m) < 5:
@@ -341,6 +341,12 @@ def apply(plan, *, plate, batch, case_id, model, rows, photo_names=None, lookup=
         k = key("manual", m[1], m[0])
         agent = money(m[2])
         prev = (old.get("rows") or {}).get(k) if reuse else None
+        if prev and prev.get("settled") and not prev.get("applied") and prev.get("source") == "removed in Merimen" and norm(m[1]) not in nop:
+            # the person answered the stop by deleting the row: it is not added again (and not asked again) on a later apply
+            manual.remove(m)
+            data["rows"].setdefault(k, {**prev, "stop": None})
+            out(f"PRICE {plate} {m[1]}: removed by the person in Merimen, not added again")
+            continue
         if prev and prev.get("source") == "rows unread":
             prev = None  # a stop written only because the rows could not be read is never reused: price it again
         if prev and not prev.get("written"):
@@ -355,7 +361,7 @@ def apply(plan, *, plate, batch, case_id, model, rows, photo_names=None, lookup=
             # review 2026-12-18: a stop the person already answered (typed / confirmed the price, 完成) is not asked again on the next
             # apply of the same case: their price is the value, and the row stays settled
             res = {"price": prev["applied"], "qty": prev.get("qty") or (str(m[3]) if m[3] else None), "source": prev.get("source"),
-                   "rows": prev.get("rows", 0), "twin": prev.get("twin"), "twin_price": prev.get("twin_price"), "stop": None,
+                   "rows": prev.get("rows", 0), "twin": prev.get("twin"), "twin_price": prev["applied"] if prev.get("twin") else None, "stop": None,
                    "note": "price settled by the person reused", "settled": True}
         elif prev and prev.get("written") and norm(m[1]) not in nop:
             res = {"price": prev["written"], "qty": prev.get("qty") or (str(m[3]) if m[3] else None), "source": prev.get("source"),
@@ -407,6 +413,14 @@ def settle(batch, plate, rows, *, pressed_at=None, out=print):
         return []
     page = page_rows(rows)
     left = []
+    if not page:
+        # the estimate rows could not be read (rows.mjs gave nothing): an empty page proves nothing. Every open stop stays open and
+        # is shown again; nothing is recorded as "removed in Merimen". Review 2026-12-18.
+        for k, ent in sorted(data["rows"].items()):
+            if ent.get("stop") and not ent.get("settled"):
+                left.append(k)
+                out(f"PRICE STOP {plate} {(k.split('|', 2) + [''])[1]}: {ent['stop']}. Check and type its price in Merimen, then press 完成 again")
+        return left
     for k, ent in sorted(data["rows"].items()):
         if not ent.get("stop") or ent.get("settled"):
             continue

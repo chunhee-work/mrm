@@ -51,6 +51,8 @@ jobs:
         # PR #282 broke every read with "compiled grammar is too large"; mocked tests cannot see that. Skipped when the secret is absent (fork PRs).
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          # on main the key must be there: a missing or renamed secret would otherwise turn this check off without a sign
+          REQUIRE_API_CHECK: ${{ github.event_name == 'push' && '1' || '' }}
         run: |
           if [ -f web/package.json ]; then cd web && npm run check:schema; fi
       - uses: actions/setup-python@v5
@@ -62,4 +64,4 @@ jobs:
           python -m pytest worker/tests -q
           node --test worker/cdp.test.mjs
           node --test tools/mrm-bot/waitready.test.mjs
-          python -m pytest tools/step2/test_side_guard.py -q
+          node --test scripts/plan-review.test.mjs

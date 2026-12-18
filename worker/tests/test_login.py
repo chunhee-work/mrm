@@ -31,6 +31,8 @@ def test_otp_page_and_not_a_word_inside_contact():
     assert classify_login(text="Enter the verification code", has_password=False) == "otp"
     assert classify_login(text="Please contact support", has_password=True) == "unknown"
     assert classify_login(text="", has_otp=True, has_password=True) == "otp"
+    # a logged-in page is logged in, whatever a field on it is named (review 2026-12-18: a false code box blocked the firm)
+    assert classify_login(url="https://www.merimen.com.my/claims/index.cfm?CFID=1&CFTOKEN=2&RID=3", has_otp=True, has_password=False) == "success"
 
 
 def test_success_is_a_claims_address_without_a_password_box():
@@ -133,3 +135,52 @@ def test_a_code_prompt_at_the_save_check_is_a_stop_not_a_wait_for_a_code():
     d = finish_verify(RESULT_OTP)
     assert d["verify_state"] == RESULT_UNKNOWN and d["blocked"] and d["pause"] and not d["resume"]
     assert "Connection page" in d["event"]
+
+
+def test_a_check_left_at_checking_becomes_the_no_clear_answer_stop_and_is_never_typed_again():
+    # review 2026-12-18 round 2: taking it again typed the same (maybe rejected) password every 10 minutes
+    from autopilot_worker import loop, login_page
+
+    done = []
+
+    class Repo:
+        def stale_checks(self):
+            return ["org1"]
+
+        def owner_email(self, org):
+            return "o@x.test"
+
+        def finish_verify(self, org, decision, email_to=None, poster=None):
+            done.append((org, decision["verify_state"], decision["blocked"], decision["pause"], email_to))
+
+        def claim_verify(self, skip=()):
+            return None
+
+    class Cfg:
+        mailer = None
+
+    loop.verify_once(Cfg(), Repo(), fetch_page=lambda *a, **k: (_ for _ in ()).throw(AssertionError("typed")), master=b"k")
+    assert done == [("org1", login_page.RESULT_UNKNOWN, True, True, "o@x.test")]
+
+
+def test_the_claim_takes_only_a_queued_check():
+    import inspect
+
+    from autopilot_worker.store import PgRepo
+
+    sql = inspect.getsource(PgRepo.claim_verify)
+    assert "verify_state = 'queued' AND login_attempts = 0" in sql and "'checking'" not in sql.split("WHERE m.org_id")[1].split("RETURNING")[0]
+
+
+def test_the_start_lines_name_a_switch_that_is_set_but_not_on():
+    from autopilot_worker import __main__ as m
+
+    class Cfg:
+        live_writes, accounts = True, {}
+
+    env = {"WORKER_MAC_SCRIPTS": "on", "PHOTO_WORKER": "On", "EXT_CONNECT": "on", "MERIMEN_LOGIN": "on", "WORKER_DOORBELL": "on", "R2_BUCKET": "b"}
+    lines = m._say_merimen_path(Cfg(), env=env, out=lambda l: None)
+    text = "\n".join(lines)
+    assert "PHOTO_WORKER=off" in text and "EXT_CONNECT=on" in text
+    assert "WARNING: PHOTO_WORKER is set to a value" in text and "WARNING: EXT_CONNECT" not in text
+    assert "MERIMEN_CRED_KEY is not set" in text and "WORKER_DOORBELL is on but" in text

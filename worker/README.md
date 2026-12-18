@@ -1,4 +1,15 @@
-# Autopilot Linux worker
+# Autopilot worker
+
+## 现在线上是什么样（2026-12-18，先读这一段）
+- 只有一台机器：owner 的 Mac mini，用 launchd 跑，不是 Linux / systemd / Docker。下面凡是讲 Linux、pm2、Fly、Browserbase、「几台机器」的段落都是旧笔记，不是线上现状。
+- `WORKER_MAC_SCRIPTS=on`：Phase A / Phase B / Step 2 跑 repo 里的 Mac 批次脚本（`tools/batch`、`tools/step2`、`tools/mrm-bot`）。worker 自己的 Merimen 步骤（`merimen_*.py`、`step2*.py`）不在线上跑；已经用批次脚本开始的案子不能靠关掉这个开关回滚。
+- `WORKER_SLOTS=20`：最多 20 个案子同时跑，每个 Merimen 账号一个 Chrome（自动化 Chrome 的端口是 9322 起，9222 是 owner 自己手动用的）。
+- 案件文件在 Cloudflare R2（`R2_*`），不是 Vercel Blob。
+- 开关只认 `on`（`WORKER_MAC_SCRIPTS`、`WORKER_DOORBELL` 也认 `1` / `true`）。启动时 worker 会把每个开关的结果打印一行；写错的值会有一行 WARNING。
+- 合并之后：在 `~/apc-worker/mrm` 里 `git pull`，然后 `HOME=~/apc-worker/home bash worker/mac_host/setup.sh`，再重启 worker。不带 `HOME=` 会被脚本拒绝（那样更新的是 owner 自己的 `~/mrm-bot`）。
+- 保存登录时遇到验证码：按「没有明确回复」停下，等用户重新保存登录（不再有输入验证码这一步）。
+
+（以下是较早的说明。）
 
 网站仍然负责登录、上传和读文件。这台机器负责：从 Neon 领取 `jobs`、从私有 Blob 取文件、用店里的 DINOv2 模型给照片起名、在本机 Chrome 里登录 Merimen 并做 Phase A / Phase B。Browserbase 的代码还在，`WORKER_UI` 不打开时网站仍走原来的窗口。
 
@@ -185,14 +196,14 @@ Worker 用本机 Chrome 里已登录的 Merimen 标签页（Playwright 连本机
 - 用户的最终名字写进 `photo_learning`（改过的标 `changed`）。取走：`python -m autopilot_worker.learning export`（JSON lines，取走的行会标记）。
 
 ## 跑 Mac 的批次脚本（`WORKER_MAC_SCRIPTS=on`，计划 egm-mac，owner 2026-11-29）
-开着时 phase_a / phase_b 不用 worker 自己的 Merimen 步骤，而是跑 repo 里的 `tools/batch/phase_a.py`、`phase_b.py`、`tools/step2/apply_plan.py`（结尾跑 `finish.py`），和 Mac 上一模一样。关掉（不设）就回到 worker 自己的步骤，回滚只要改这个变量再重启。
-- 先在这台机器跑一次 `bash worker/mac_host/setup.sh`：把 `tools/mrm-bot` 装到 `~/mrm-bot`、放好车型清单，并检查 node、playwright-core、PyMuPDF、`claude`（Step 2 规划用）和 Chrome。全部 OK 才开。
-- 每个案子一个批次文件夹：`<WORKER_BATCH_ROOT>/<case id>/`（默认 `~/mrm-bot/worker_batches`，一台机器一个：同一台机器上的几个 worker 进程要用同一个，脚本靠它看到同车牌的其它案子）。同一台机器同时只跑一个脚本（`~/mrm-bot/state/worker_run.lock`）。Phase B 要在做 Phase A 的那台机器上跑（照片计划和目录在那台机器的 `~/mrm-bot`）。两个 phase 之间保留，`ids.txt` 保证一个案子不会建两次。
+开着时 phase_a / phase_b 不用 worker 自己的 Merimen 步骤，而是跑 repo 里的 `tools/batch/phase_a.py`、`phase_b.py`、`tools/step2/apply_plan.py`（结尾跑 `finish.py`），和 Mac 上一模一样。关掉（不设）就回到 worker 自己的步骤；注意已经用批次脚本开始的案子不能这样回滚（旧步骤不读批次脚本留下的记号）。
+- 先在这台机器跑一次 `HOME=~/apc-worker/home bash worker/mac_host/setup.sh`：把 `tools/mrm-bot` 装到 `~/mrm-bot`、放好车型清单，并检查 node、playwright-core、PyMuPDF、`claude`（Step 2 规划用）和 Chrome。全部 OK 才开。
+- 每个案子一个批次文件夹：`<WORKER_BATCH_ROOT>/<case id>/`（默认 `~/mrm-bot/worker_batches`，一台机器一个：同一台机器上的几个 worker 进程要用同一个，脚本靠它看到同车牌的其它案子）。Phase B 要在做 Phase A 的那台机器上跑（照片计划和目录在那台机器的 `~/mrm-bot`）。两个 phase 之间保留，`ids.txt` 保证一个案子不会建两次。
 - Step 2 规划：`WORKER_PLANNER_CMD`（默认 `claude`）按 `tools/step2/brief.md` 写 `~/mrm-bot/s2/final_plan_<车牌>.json`，`WORKER_PLANNER_TIMEOUT` 秒（默认 900）。
 - 没开写入（或 `MERIMEN_DRYRUN=on`）时脚本以 `TEST=1` 跑：不建案子、报告只演练、不上传、不应用 Step 2 计划。
 - 脚本打印的这个案子的行会写进案子时间线（每次最多 20 行）。STOP、文件缺失、旁白没验证过、照片要手动处理，案子就停下等人。不会提交给保险公司。
 - 已知限制：Phase A 上传文件之后用户再加一份文件，Phase A 重跑时会停下等人（Merimen 已有一部分 PDF），不会自己补传。同一组名字已经勾过零件后，再按「完成」只跑最后的自动修正和检查，不会把整份计划再勾一次（人手改过的地方不会被覆盖）。Step 2 没有完全落进 Merimen（勾选、手动行或 PDC 少了）也一样：停下，人手补上，再按「完成」只跑检查，不会自己再套一次计划。
-- 开关打开前已经由 worker 旧步骤做过 Phase A 的案子，这台机器上没有它的照片计划和目录：Phase B 会停下等人（这种案子要从 Phase A 重新跑）。每次 `git pull` 之后都要重跑 `bash worker/mac_host/setup.sh`：脚本跑的是 `~/mrm-bot` 里的副本，不是 repo 里的文件。
+- 开关打开前已经由 worker 旧步骤做过 Phase A 的案子，这台机器上没有它的照片计划和目录：Phase B 会停下等人（这种案子要从 Phase A 重新跑）。每次 `git pull` 之后都要重跑 `HOME=~/apc-worker/home bash worker/mac_host/setup.sh`：脚本跑的是 `~/mrm-bot` 里的副本，不是 repo 里的文件。
 
 ### 门铃（`WORKER_DOORBELL=on`，计划 #273）
 - 网站每次写数据库之后，往 R2 的 `doorbell/ring` 放一个新对象；worker 每个轮询（`POLL_SECONDS`）只对它做一次 HEAD。门铃变了、有 job 在跑、最近 180 秒内有动静、还有排队的 job（最多 30 分钟）、或每 `WORKER_IDLE_FULL_SECONDS`（默认 1800）一次保底巡检，才走完整的一轮（问 Neon）；其余是安静轮：不碰 Neon，只写 R2 心跳（`heartbeat/<WORKER_ID>.json`，每 20 秒）。Neon 因此可以自动休眠。

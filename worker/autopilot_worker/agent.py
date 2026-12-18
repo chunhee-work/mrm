@@ -108,7 +108,9 @@ def settings_file(extra_deny=()) -> str:
     p = os.path.join(d, f"settings-{hashlib.sha256(want.encode()).hexdigest()[:12]}.json")
     if os.path.isfile(p) and not os.path.islink(p):
         return p
-    tmp = f"{p}.{os.getpid()}.tmp"
+    # pid + thread + random: two slots of one process write the same settings at the same moment, and a .tmp left by a crash of an
+    # older process with this pid must not block for ever
+    tmp = f"{p}.{os.getpid()}.{threading.get_ident()}.{os.urandom(4).hex()}.tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(want)

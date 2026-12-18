@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Download every case's photos + Merimen captions into photo_train/data (resumable).
 Captions are stored exactly as Merimen has them; nothing is renamed."""
+import sys as _sys
+_sys.exit("STOP: harvest.py downloads photos with dsp_getfile, which logs the Merimen account out (playbook 00, 2026-11-29: never fetch dsp_getfile at all). It must not be run. Use the local photos.")
+
 import base64, html, json, os, re, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))

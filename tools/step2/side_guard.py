@@ -47,9 +47,10 @@ def door_pos(s):
 
 
 def _end(n, pz):
-    """The END of the car a photo proves. A door / pillar photo ("Door Front RH") names a door position, not the front end:
-    it never lets a front / rear END line through on its own (playbook 07, WYN5733: side hit got front misc). Review 2026-12-18."""
-    return None if SIDE_WALL.search(n or "") else pz
+    """The END of the car a photo proves. A door or a front / centre pillar photo ("Door Front RH", "Front Pillar LH") names a
+    position along the side, not the front end: it never lets a front / rear END line through on its own (playbook 07, WYN5733:
+    side hit got front misc). A "Quarter Pillar RH" or "Door Back" photo IS a rear photo and keeps its zone. Review 2026-12-18."""
+    return None if (door_pos(n) or PILLAR.search(n or "")) else pz
 
 
 def photos_of(names):

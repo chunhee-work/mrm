@@ -304,9 +304,10 @@ def one(p):
         CV=[v for v,l,_ in json.load(open(f'{H}/s2/cat_{p}.json'))['cat']]
         for i,v in enumerate(list(P['CP'])):
             if v in CV: continue
-            g,pn=v.split('@',1); m=[x for x in CV if x.split('@')[0]==g and x.split('@',1)[1][:5]==pn[:5] and x not in P['CP']]
+            g,_,pn=str(v).partition('@'); m=[x for x in CV if pn and x.split('@')[0]==g and x.split('@',1)[1][:5]==pn[:5] and x not in P['CP']]
             if len(m)==1: print(p,'CP fixed',v,'->',m[0],flush=True); P['CP'][i]=m[0]
-            else: print(p,'STOP: CP not in catalogue',v,'candidates',m,flush=True); return
+            # NO_NEXT: finish.py must not write on an estimate this plan was never applied to
+            else: print(p,'STOP: CP not in catalogue',v,'candidates',m,flush=True); NO_NEXT.add(p); return
     except OSError: pass
     # owner 2026-11-30 (NCH5773, playbook 07 "Same side as the photo"): every line needs a photo on the SAME side / end of the car;
     # the rest is taken out here, before anything is ticked, and printed. Then one side-less bumper sensor row = qty 2 + comment.

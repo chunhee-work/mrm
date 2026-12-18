@@ -19,6 +19,7 @@ async function uploadOne(ctx,PLATE){
   const D=U[PLATE]; let done=0; const unconf=[];
   const chk=await ctx.newPage(); let before=await pdfRows(chk,D,8000);
   for(const file of D.files){
+    if(before<0) before=await pdfRows(chk,D,8000);   // the first read did not load: read again before every file, never guess
     const page=await ctx.newPage();
     let pop=null; page.on('popup',p=>{pop=p;});
     try{
@@ -37,8 +38,10 @@ async function uploadOne(ctx,PLATE){
       if(!st) await pop.evaluate(()=>{var b=[...document.querySelectorAll('button,a,input')].find(e=>/Start upload/i.test((e.innerText||e.value||'')));if(b)b.click();});
       await pop.waitForTimeout(3000);
       let ok=false; const t0=Date.now(), lim=1000*Number(process.env.UPLOAD_WAIT_S||90);
-      if(before<0){ ok=true; } // the list did not read before: old behaviour (phase_a's verify after this script still counts)
-      while(!ok && Date.now()-t0<lim){ const n=await pdfRows(chk,D,6000); if(n>=0&&n>before){ before=n; ok=true; break; } await chk.waitForTimeout(3000); }
+      // the list never read: this file cannot be confirmed here. Wait the old fixed time so the next popup does not start on top
+      // of this upload (DBB1830, 2026-12-14), and report it unconfirmed: phase_a's verify after this script decides
+      if(before<0){ await pop.waitForTimeout(12000); }
+      while(!ok && before>=0 && Date.now()-t0<lim){ const n=await pdfRows(chk,D,6000); if(n>=0&&n>before){ before=n; ok=true; break; } await chk.waitForTimeout(3000); }
       if(ok) done++; else unconf.push(file.fdesc);
     }catch(e){}
     await page.close().catch(()=>{});

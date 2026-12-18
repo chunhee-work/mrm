@@ -25,7 +25,11 @@ export async function keepOpenCaseFiles(rewrite: (path: string) => Promise<boole
     .where(and(isNull(c.deletedAt), ne(c.status, "done"), lt(c.createdAt, new Date(now.getTime() - FIRST_DAYS * 86_400_000)),
       sql`GREATEST(${c.createdAt}, COALESCE((SELECT max(e.at) FROM case_events e WHERE e.case_id = ${c.id}), ${c.createdAt}), COALESCE((SELECT max(j.created_at) FROM jobs j WHERE j.case_id = ${c.id}), ${c.createdAt})) > ${new Date(now.getTime() - IDLE_DAYS * 86_400_000).toISOString()}::timestamp`,
       sql`NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.action = 'files.keep' AND a.detail = ${c.id}::text AND a.at > ${new Date(now.getTime() - EVERY_DAYS * 86_400_000).toISOString()}::timestamp)`))
-    .orderBy(c.createdAt).limit(opts.limit ?? 40); // oldest case first: it is the closest to its files expiring
+    // oldest case first: it is the closest to its files expiring. A case the last run ran out of time on goes LAST and goes on
+    // from where it stopped (`files.keep.try`, detail = "<case id>:<files done>"): before, one big case was first every night,
+    // never finished, and no later case was ever reached, so their files expired while they were open (review 2026-12-18).
+    .orderBy(sql`EXISTS (SELECT 1 FROM audit_log a WHERE a.action = 'files.keep.try' AND a.detail LIKE ${c.id}::text || ':%' AND a.at > ${new Date(now.getTime() - 2 * 86_400_000).toISOString()}::timestamp)`, c.createdAt)
+    .limit(opts.limit ?? 40);
   const out: KeepResult = { cases: 0, files: 0, failed: 0 };
   const t0 = Date.now();
   for (const k of due) {
@@ -37,9 +41,18 @@ export async function keepOpenCaseFiles(rewrite: (path: string) => Promise<boole
       const ups = await db.select({ p: schema.photoUploads.path }).from(schema.photoUploads).where(eq(schema.photoUploads.caseId, k.id));
       const stray = opts.listPrefix ? [...await opts.listPrefix(`${k.orgId}/${k.id}/`), ...await opts.listPrefix(`${k.orgId}/${k.id}-add-`)] : [];
       const paths = [...new Set([...stray, ...files.map((f) => f.p), ...photos.flatMap((p) => [p.p, p.t]), ...shots.map((s) => s.p), ...ups.map((u) => u.p)].filter(Boolean).map((p) => bareOf(p as string)))];
+      paths.sort(); // one order every run, so "files done" means the same files next time
+      const tried = await db.select({ d: schema.auditLog.detail }).from(schema.auditLog)
+        .where(and(eq(schema.auditLog.action, "files.keep.try"), sql`${schema.auditLog.detail} LIKE ${k.id + ":%"}`, sql`${schema.auditLog.at} > ${new Date(now.getTime() - EVERY_DAYS * 86_400_000).toISOString()}::timestamp`))
+        .orderBy(sql`${schema.auditLog.at} DESC`).limit(1);
+      const from = Math.min(Math.max(0, Number((tried[0]?.d ?? "").split(":").pop()) || 0), paths.length);
       let n = 0;
-      for (let i = 0; i < paths.length; i += PARALLEL) {
-        if (Date.now() - t0 > BUDGET_MS) throw new OutOfTime(); // no mark is written: the case is first in line again next run
+      for (let i = from; i < paths.length; i += PARALLEL) {
+        if (Date.now() - t0 > BUDGET_MS) {
+          // no `files.keep` mark: the case is not done. Where it stopped is remembered, so the next run goes on from there
+          await db.insert(schema.auditLog).values({ orgId: k.orgId, userId: null, action: "files.keep.try", detail: `${k.id}:${i}` }).catch(() => {});
+          throw new OutOfTime();
+        }
         n += (await Promise.all(paths.slice(i, i + PARALLEL).map(rewrite))).filter(Boolean).length;
       }
       await db.insert(schema.auditLog).values({ orgId: k.orgId, userId: null, action: "files.keep", detail: k.id }); // last: a failed case is tried again

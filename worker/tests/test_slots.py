@@ -1705,6 +1705,12 @@ def test_the_slots_main_loop_fills_free_slots_and_gives_back_a_claim_it_cannot_s
         def create_running(self):
             return self.creating
 
+        def running(self):
+            return []
+
+        def running_ids(self):
+            return []
+
         def has(self, jid):
             return jid in self.held
 
@@ -1807,6 +1813,12 @@ def test_a_slow_claim_is_logged(tmp_path, monkeypatch, capsys):
         def create_running(self):
             return False
 
+        def running(self):
+            return []
+
+        def running_ids(self):
+            return []
+
         def has(self, jid):
             return False
 
@@ -1862,6 +1874,12 @@ def test_after_the_fuse_no_merimen_step_is_claimed(tmp_path, capsys):
 
         def create_running(self):
             return False
+
+        def running(self):
+            return []
+
+        def running_ids(self):
+            return []
 
     class Repo:
         def claim(self, **k):

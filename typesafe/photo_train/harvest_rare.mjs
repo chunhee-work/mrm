@@ -2,6 +2,7 @@
 // node harvest_rare.mjs [minutes]   cwd = typesafe/photo_train. Reads all_cases.json, done_cases.txt, rare_lt100.json, name_map.tsv.
 // Per case: docview list (captions) -> keep photos whose official name is a rare part (+ the photo before/after) -> 256 px JPEGs
 // into data/<cid>/NNN_docid.jpg + index.jsonl (same format as harvest.py). Logged out -> NEED_LOGIN flag + stop. PAUSE file -> wait.
+console.error('STOP: harvest_rare.mjs downloads photos with dsp_getfile, which logs the Merimen account out (playbook 00, 2026-11-29: never fetch dsp_getfile at all). It must not be run. Use the local photos.');process.exit(2);
 import { chromium } from '/Users/chunhee/mrm-bot/node_modules/playwright-core/index.mjs';
 import fs from 'fs'; import os from 'os'; import path from 'path';
 const H=process.cwd(), MIN=+(process.argv[2]||0), T0=Date.now();

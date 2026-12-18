@@ -51,14 +51,14 @@ export const reviewId = (who, issue, round) => `${who === 'grok' ? 'GPR' : 'DPR'
 export const REVIEW_BOT = 'github-actions[bot]'
 
 /** A reviewer's reviews on an issue, oldest first: { id, round, clean, at }. */
-export function reviewsOf(who, comments, issue) {
+export function reviewsOf(who, comments, issue, authors = [REVIEW_BOT]) {
   const re = new RegExp(`^${NAMES[who]} plan review (${who === 'grok' ? 'GPR' : 'DPR'}-${issue}-(\\d+))`, 'm')
   const out = []
   const seen = new Set()
   for (const c of comments) {
-    // only the reviews this workflow posted itself: on a public repository anyone can write a comment that looks like a clean
-    // review (and use up the rounds). Review 2026-12-18.
-    if (c.user?.login !== REVIEW_BOT) continue
+    // only reviews by the workflow itself or a trusted account (the Grok routine comments as the owner): on a public repository
+    // anyone can write a comment that looks like a clean review (and use up the rounds). Review 2026-12-18.
+    if (!authors.includes(c.user?.login)) continue
     const m = re.exec(String(c.body ?? ''))
     if (!m || seen.has(m[1])) continue
     seen.add(m[1])
@@ -79,7 +79,7 @@ export function monthSpend(comments, now = Date.now()) {
   const start = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)
   let usd = 0
   for (const c of comments) {
-    if (Date.parse(c.created_at) < start) continue
+    if (Date.parse(c.created_at) < start || c.user?.login !== REVIEW_BOT) continue  // a stranger's marker must not pause Dots
     const m = /<!-- plan-review:dots usd=([\d.]+) -->/.exec(String(c.body ?? ''))
     if (m) usd += Number(m[1])
   }
@@ -126,7 +126,7 @@ export function judgeGate({ prBody, prLabels, comments, issue, pcfg }) {
   if (issue !== undefined && line.n !== issue) return { green: false, why: 'internal: wrong plan issue' }
   let newest = 0
   for (const who of pcfg.reviewers) {
-    const rs = reviewsOf(who, comments, line.n)
+    const rs = reviewsOf(who, comments, line.n, [REVIEW_BOT, ...pcfg.trusted])
     if (!rs.length) return { green: false, why: `#${line.n} has no ${NAMES[who]} review yet` }
     const last = rs.at(-1)
     if (!last.clean && last.round < pcfg.maxRounds) return { green: false, why: `${last.id} is not clean (round ${last.round} of ${pcfg.maxRounds}): answer it, fix the plan, ask again` }
@@ -204,7 +204,7 @@ async function review(full, which) {
   const answers = comments.filter((c) => pcfg.trusted.includes(c.user?.login) && /^\s*\**Answers to/i.test(c.body ?? '')).map((c) => c.body).join('\n\n---\n\n')
   const who = which === 'both' ? pcfg.reviewers : [which].filter((w) => pcfg.reviewers.includes(w))
   for (const w of who) {
-    const round = reviewsOf(w, comments, n).length + 1
+    const round = reviewsOf(w, comments, n, [REVIEW_BOT, ...pcfg.trusted]).length + 1
     if (round > pcfg.maxRounds) {
       await gh(`/issues/${n}/comments`, { method: 'POST', body: { body: `${NAMES[w]} has reviewed this plan ${pcfg.maxRounds} times (the cap); no further round.` } })
       continue

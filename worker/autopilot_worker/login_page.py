@@ -87,12 +87,14 @@ def classify_login(*, url: str = "", text: str = "", has_password: bool = False,
     blob = (text or "").lower()
     if _has(blob, _LOCKED):
         return RESULT_LOCKED
-    if has_otp or _has(blob, _OTP):
+    if _has(blob, _OTP):
         return RESULT_OTP
     if _has(blob, _BAD):
         return RESULT_BAD
     if _logged_in(url) and not has_password:
-        return RESULT_OK
+        return RESULT_OK  # a logged-in page is logged in, whatever input names it carries (a field named like a code box)
+    if has_otp:
+        return RESULT_OTP
     return RESULT_UNKNOWN
 
 

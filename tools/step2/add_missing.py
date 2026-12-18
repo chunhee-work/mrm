@@ -42,6 +42,9 @@ def model_text(p):
 def submitted():
     """caseids in the worklist's stat=3 list (submitted, Pending for Approval) — read-only caselist.mjs"""
     f = os.path.join(H, "state", "caselist_now.json")
+    if not os.path.exists(os.path.join(H, "caselist.mjs")):   # not shipped in the repo: only the owner's own ~/mrm-bot has it
+        print("STOP: caselist.mjs is not in ~/mrm-bot, so the submitted cases cannot be listed: nothing was ticked", flush=True)
+        sys.exit(3)
     try: os.remove(f)   # review 2026-12-18: never read LAST time's list when this run's read wrote nothing
     except OSError: pass
     safe("caselist.mjs", "session_base.txt", f, timeout=600)

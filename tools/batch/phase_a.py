@@ -686,8 +686,11 @@ def main():
         # website worker: no plate left (a STOP above) -> naming.py with no plates would mean EVERY rows_*.json and rewrite
         # ~/mrm-bot/photoplan.json for a plate whose case belongs to another batch
         if not TEST and ok:   # Mac 2026-12-16 (review): on the owner's runs too, no plate left = never naming.py for EVERY case
-            subprocess.run([sys.executable, nd, "final", os.path.join(b, "report"), db0, *ok], capture_output=True)
-            subprocess.run([sys.executable, nd, "plan", os.path.join(b, "report"), b, *ok], capture_output=True)
+            for what, args in (("final", [os.path.join(b, "report"), db0]), ("plan", [os.path.join(b, "report"), b])):
+                o = subprocess.run([sys.executable, nd, what, *args, *ok], capture_output=True, text=True)
+                if o.returncode != 0:   # review 2026-12-18 (same as phase_b.py): never upload from an older photoplan.json
+                    print(f"STOP: {' '.join(ok)} naming.py {what} failed (exit {o.returncode}): {(o.stderr or o.stdout or '').strip().splitlines()[-1:] or ['no output']}", flush=True)
+                    sys.exit(1)
         print("   -> Claude publishes report/naming.html to the 照片命名台 URL (Artifact tool)")
 
     @step("12 Step 2 head start (read-only)")

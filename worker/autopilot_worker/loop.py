@@ -346,6 +346,21 @@ def verify_wait_seconds(n: int) -> int:
     return min(VERIFY_WAIT_MAX, 2 ** max(n, 1))
 
 
+def _close_stale_checks(cfg: Config, repo) -> None:
+    """A check left at `checking` long ago has no result and never will. The password is not typed again: the firm gets the
+    "no clear answer" stop and saves its login again."""
+    from . import login_page
+
+    for org in getattr(repo, "stale_checks", lambda: [])():
+        decision = login_page.finish_verify(login_page.RESULT_UNKNOWN)
+        try:
+            email = repo.owner_email(org)
+        except DbError:
+            email = None
+        repo.finish_verify(org, decision, email_to=email, poster=cfg.mailer)
+        print("login check had no result: stopped, the login must be saved again", file=sys.stderr, flush=True)
+
+
 def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=time.monotonic) -> None:
     """At most one login check per tick, against the Chrome of the org's own account (fetch_page(user, password, port)).
     A check that is put back (key_mismatch, not_login_page, offline, no_account) waits before it is taken again, and its reason goes
@@ -353,6 +368,10 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
     from .login_flow import run_verify
     from .login_page import release_verify
 
+    try:
+        _close_stale_checks(cfg, repo)
+    except DbError:
+        pass  # the next pass asks again
     t = now()
     skip = sorted({org for org, w in _verify_wait.items() if t < w["until"]})
     claimed = repo.claim_verify(skip=skip) if skip else repo.claim_verify()
@@ -418,8 +437,11 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
             break
         except DbError:
             if i == 2:
-                raise  # claim_verify takes a check left at `checking` again after 10 minutes
+                raise  # the next pass writes the "no clear answer" stop for a check left at `checking` (_close_stale_checks)
             time.sleep(2.0 * (i + 1))
+            state = getattr(repo, "verify_state", lambda _o: "checking")(org)
+            if state != "checking":
+                break  # the result landed; only its answer was lost (sending it again would repeat the timeline lines)
 
 
 # port -> when this process last started Chrome on it. Chrome needs a few seconds before its debugging port answers; starting it a
@@ -881,7 +903,8 @@ def housekeeping(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _por
     # a slot failed under it, and that keeps its try and waits for the lease (reclaim_stale), so it cannot loop for ever
     if running_ids and hasattr(repo, "reclaim_orphans") and time.monotonic() - _STARTED < ORPHAN_WINDOW:
         try:
-            repo.reclaim_orphans(cfg.worker_id, running_ids())
+            if repo.reclaim_orphans(cfg.worker_id, running_ids()):
+                print("took back jobs left running by the last worker process", file=sys.stderr, flush=True)
         except DbError:
             pass  # the next pass asks again
     _at("cleanup")
@@ -1194,15 +1217,14 @@ def apply_outcome(repo, job: dict, outcome, worker_id: str, *, tries: int = 4, s
     ran it again in Merimen (review 2026-12-18)."""
     for i in range(tries):
         try:
-            repo.apply(job, outcome)
+            repo.apply(job, outcome, guard=worker_id) if i else repo.apply(job, outcome)
             return
         except DbError:
             still = getattr(repo, "still_mine", None)
             if still is None or i == tries - 1:
                 raise
             sleep(2.0 * (i + 1))
-            try:
-                if not still(job["id"], worker_id):
-                    return  # the batch landed; only its answer was lost
-            except DbError:
-                continue
+            # never send the batch again without a clear "the row is still ours": its inserts (the next phase's job, the timeline
+            # lines) have no guard of their own. A lost answer here raises, and the lease takes the row back.
+            if not still(job["id"], worker_id):
+                return  # the batch landed; only its answer was lost

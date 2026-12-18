@@ -197,7 +197,8 @@ export const LOGIN_SIGNALS = `(() => JSON.stringify({
   href: location.href,
   ready: document.readyState,
   hasPassword: !!document.querySelector("input[type=password]"),
-  hasOtp: !!document.querySelector("input[autocomplete='one-time-code'], input[name*=otp i], input[name*=tac i]"),
+  hasOtp: [...document.querySelectorAll("input")].some((e) => e.type !== "hidden" && !!(e.offsetWidth || e.offsetHeight) &&
+    (e.autocomplete === "one-time-code" || /(^|[^a-z])(otp|tac)([^a-z]|$)/i.test(e.name || ""))),
   text: (((document.querySelector(".error, .err, #msg, .alert, .warning") || {}).innerText) || "").replace(/\\s+/g, " ").slice(0, 500)
 }))()`;
 

@@ -183,11 +183,13 @@ export async function scanCase(id: string, mode: ScanMode = "retry", seen: strin
       carModel: data.client_vehicle.model || null,
     }).where(mine).returning({ id: cid });
     // The Claude call was paid for either way, so the usage row is written even if a newer attempt took over.
+    // the case is already moved on: a hiccup on these two rows must not come back as "the read failed" (the caller would then
+    // skip the row that lets the worker start Phase A, and the case would sit at "Working…")
     await db.insert(schema.usage).values({
       caseId: id, inputTokens: usage.input_tokens, outputTokens: usage.output_tokens,
       cacheTokens: usage.cache_read_input_tokens ?? 0, costUsd: costUsd.toFixed(4),
-    });
-    if (done.length) await db.insert(schema.caseEvents).values({ caseId: id, step: "read_docs", message: data.missing.length ? `Pending: ${data.missing.join("; ")}` : "Documents read" });
+    }).catch((e) => console.error("usage row not written", id, e));
+    if (done.length) await db.insert(schema.caseEvents).values({ caseId: id, step: "read_docs", message: data.missing.length ? `Pending: ${data.missing.join("; ")}` : "Documents read" }).catch((e) => console.error("read event not written", id, e));
     // what the code fixed and what the automatic second check changed or was unsure of (playbook 01): each on the case's activity, no personal data in the text
     if (done.length) for (const message of (notes ?? []).slice(0, 20)) await db.insert(schema.caseEvents).values({ caseId: id, step: "second_check", message }).catch(() => {});
     await notePhotosLeftOut(id, await photos); // the result is shown first; the case page and the desk pick the photos up when they are in

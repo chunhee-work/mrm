@@ -302,7 +302,7 @@ SELECT id FROM moved
 # A running row of this worker id that no slot of the process runs (PgRepo.reclaim_orphans). The age guard keeps a claim made a
 # moment ago, whose slot is still starting, out of it.
 ORPHAN_SQL = """
-UPDATE jobs SET state = 'queued', locked_by = NULL, locked_at = NULL, attempts = GREATEST(attempts - 1, 0)
+UPDATE jobs SET state = 'queued', locked_by = NULL, locked_at = NULL, attempts = GREATEST(attempts - %s::int, 0)
 WHERE state = 'running' AND locked_by = %s AND locked_at < now() - (%s || ' seconds')::interval
   AND NOT (id::text = ANY(string_to_array(%s, ',')))
 RETURNING id

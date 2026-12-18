@@ -26,7 +26,6 @@ predict_case.py      新案件逐张命名（看车型、前后照片），输�
 
 辅助：
 - `lamp_models.py` — 查每个案件的车型（Vehicle Model），给 Perodua / Lorry 规则用 → `lamp_models.json`
-- `fetch_fullres.py` — 只读取原图（最大 1280 px），给标注台用
 - `sam_segments.py` — SAM 2.1 自动把照片切成零件形状，标注台里点一下就能选
 - `motor.py` — 找出摩托车案件（不训练、不标注）→ `motor_cases.json`
 - `shrink.py` — 把已下载照片缩到 256 px 省空间
@@ -98,7 +97,7 @@ PATHS_FILE=big_paths.txt META_FILE=big_meta.tsv INIT=models/dinov2_b_big10a.pt \
 VEHICLE="PERODUA Myvi ..." .venv/bin/python predict_case.py models/dinov2_b_big10a.pt data/<案件>/*.jpg
 
 # 标注台：原图 + 自动切形状
-python3 fetch_fullres.py tasks.json full/
+# （fetch_fullres.py 已删除：它用 dsp_getfile 下载，会把 Merimen 登出。标注一律用本地照片。）
 .venv_sam2/bin/python sam_segments.py segs.json full/t*.jpg
 ```
 

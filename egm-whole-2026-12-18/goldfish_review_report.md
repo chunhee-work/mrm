@@ -65,3 +65,53 @@ Resolution key: **FIX** = changed in this branch, **ACCEPT** = settled, stays as
 | Website tests (with a local database) | 509 pass, 0 fail |
 | Admin database tests | 15 pass |
 | Rules sync check | ok |
+
+## Round 2
+
+10 fresh reviewers (same areas). Not clean: 0 Blocker left after fixes, 1 Blocker and about 25 Major found; 8 of them were round-1 fixes that were wrong or half done.
+
+### Round-1 fixes that had to be corrected
+
+| R1 # | What was wrong | Now |
+|---|---|---|
+| 26 | Blocker: the plan gate counted only the workflow's own account, but the Grok review is posted from the owner's account: every plan PR would have stayed red | Reviews count from the workflow or a trusted account; a stranger's spend marker no longer pauses Dots; a test for the gate was added and runs in CI |
+| 12 | Giving the try back to an orphan job removed the "fails on the third try" limit: a job that kills the worker would loop for ever | The try stays counted after a restart; it is given back only when a claim's answer was lost (nothing ran), and that case is now taken back at once |
+| 13 | The second send of a result could land twice (the "still ours?" question itself failed, or the first send was still in flight) | Never sent again without a clear "still ours"; every second send starts with a row-locking ownership check, so two sends cannot both land |
+| 16 | Taking a stuck login check again typed the same password every 10 minutes (account lock risk) | Never typed again: after 15 minutes it becomes the "no clear answer" stop and the user saves the login again |
+| 19 | `setup.sh` did not refuse the wrong folder | It stops with the right command when run under the login user's own HOME on the worker host |
+| 4 | The upload check still guessed when the first list read failed | Read again before every file; an unreadable list waits the fixed time and reports the file as unconfirmed |
+| 5 | Experience years used today's year, not the accident date | Full years of age on the accident date, as the worker's own report builder |
+| 7 | The door rule also took the zone from "Quarter Pillar" and "Door Back" photos, removing rear parts that had a photo | Only door and front / centre pillar photos are side photos |
+| 8 | A row the person deleted came back with its stop; the twin row kept the old price | The deleted row is not added again; the twin takes the settled price |
+| 3 | Three training scripts still used the forbidden download | One deleted, two refuse to run; README and playbook corrected |
+| 21 | The "may already exist" message was wiped by a page reload when offline; a 502 (nothing made) was treated the same | No reload; 502 keeps the plain retry |
+| 23 | Naming desk still said "being named" when the vehicle changed and the model was away (flag off in production) | Fixed in the shared rule |
+| 24 | The daily payment recheck said "all fine" when toyyibPay did not answer | A missing answer counts as failed; newest orders first |
+| 25 | The Platforms page never received the "expired" flag | Passed through; text says the credit has ended |
+| 26 | The newly added CI database test failed every day between 08:00 and 09:00 MYT | Seed rows are seconds old |
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 28 | Major | An unreadable estimate page marked every open price stop as "removed", so the case went to Ready with an unconfirmed price | FIX: an empty read settles nothing, stops are shown again |
+| 29 | Major | Phase A ignored a failed naming step (same as R1 #6 in Phase B) | FIX: stops |
+| 30 | Major | A "CP not in catalogue" stop still ran the finishing fixes on that estimate; a CP value without "@" crashed the whole run | FIX |
+| 31 | Major | A false "code box" on a logged-in page blocked the firm | FIX: only visible, exactly named inputs count; a logged-in page wins |
+| 32 | Major | A `Name#2` quantity was never checked after the save | FIX: the n-th row is compared |
+| 33 | Major | One big open case blocked the nightly file keeper for every later case, so their files would expire while open | FIX: a case that ran out of time goes last and goes on from where it stopped |
+| 34 | Major | Adding a missing file: a lost answer showed "not saved" for ever | FIX: "no longer waiting" refreshes the row |
+| 35 | Major | Worker and website switches failed silently on a mistyped or missing value | FIX: the worker prints every switch at start with warnings; the admin Health page names a missing cron secret, login key and the three switches that must be on |
+| 36 | Major | Documents told the next engineer false things (worker README, root README, plan.md port) | FIX: "production today" section and corrections |
+| 37 | Major | Reader-schema check in CI could switch itself off on main | FIX: required on main |
+| 38 | Minor | Tab closer could close a login page being typed into; temp settings file name clashed between slots; a database hiccup after a good read came back as "read failed"; tests that could not fail for their fix | FIX |
+
+### Settled in round 2, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S11 | Major | Tab closer keeps the first Merimen tab, which may be the old one after a re-login | ESCALATE: tab order must be seen on the live Chrome; only the login-page protection was added |
+| S12 | Major | The worker's own old Merimen steps (`merimen_*.py`, photo page by "more than 20 rows", strict-rerun rule) | ACCEPT: not the live path (`WORKER_MAC_SCRIPTS=on`); documented as not a safe rollback |
+| S13 | Major | CI has no lint step (no lint script exists) | ACCEPT: adding a linter is a new dependency and a large unrelated diff |
+| S14 | Major | Fix-loop PRs carry no `Plan:` line | ACCEPT: the Codex fix loop is switched off (owner 2026-12-11) |
+| S15 | Nit | Dead OTP route and states; `add_missing.py` needs the owner's own `caselist.mjs`; admin count details; migration journal; cron for the unused remote-browser sweep; other Nits listed by the reviewers | ACCEPT: no user-visible fault |
