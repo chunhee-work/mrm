@@ -164,20 +164,23 @@ def plan(batch: str, plate: str, _phase_b_out: str = "", *, test: bool = False, 
     file and prompt (the head start and REVISE runs, mac_headstart)."""
     out = out or plan_path(plate, test)
     t0 = now()
-    # review r11: the planner writes only inside a private folder of this run (its one working folder), never the shared s2 folder
+    # review r11/r12: the planner writes only inside a private folder of this run (its one working folder), never the shared s2 folder
     # where other cases' plans and catalogues sit (another firm's text must not reach their files): every file directly in s2 is
     # denied, and the finished plan is moved to `out` here. A REVISE edits a copy of the live plan.
     own = private_path(out)
     os.makedirs(os.path.dirname(own), exist_ok=True)
     if os.path.exists(out):
         shutil.copy2(out, own)
+        os.utime(own, (t0 - 60, t0 - 60))   # r12: dated before this run, so a run that writes nothing never counts as a new plan
     elif os.path.exists(own):
         os.remove(own)
-    s2 = agent._abs(os.path.dirname(out))
     task = (text or prompt(batch, plate, out)).replace(out, own)
+    # review r12: the brief's own text (REVISE) still names ~/mrm-bot/s2/final_plan_<P>.json, which is read-only for this run
+    task += (f"\n\nYour plan file for this run is {own}: read and write the plan only there. Files directly in "
+             f"{agent._abs(os.path.dirname(out))} are read-only for you; any s2 final_plan path in the brief means this file.")
     res = agent.run(task, tools=tools(), add_dirs=(os.path.dirname(own),),
                     timeout=int(os.environ.get("WORKER_PLANNER_TIMEOUT") or 900), runner=runner,
-                    extra_deny=_batch_deny(batch, plate) + [f"Write({s2}/*)", f"Edit({s2}/*)"], writes=True)
+                    extra_deny=_batch_deny(batch, plate) + [f"Write({agent._abs(os.path.dirname(out))}/*)", f"Edit({agent._abs(os.path.dirname(out))}/*)"], writes=True)
     if res.code in (124, 127):
         why = "the planning agent ran over its time" if res.code == 124 else "the planning agent (claude) is not installed on the worker host"
         return False, why + agent.cost_note(res)
@@ -192,9 +195,10 @@ def plan(batch: str, plate: str, _phase_b_out: str = "", *, test: bool = False, 
 
 
 def private_path(out: str) -> str:
-    """The run's own copy of `out`: s2/run_<name>/<name>.json (review r11)."""
+    """The run's own copy of `out`: s2_runs/run_<name>/<name>.json beside s2 (review r11/r12: outside the denied s2 folder, so a
+    deny rule on s2/* can never reach it)."""
     name = os.path.basename(out)
-    return os.path.join(os.path.dirname(out), "run_" + os.path.splitext(name)[0], name)
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(out))), "s2_runs", "run_" + os.path.splitext(name)[0], name)
 
 
 __all__ = ["plan", "prompt", "slim_prompt"]

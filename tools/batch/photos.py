@@ -145,7 +145,9 @@ def upload(b, plates):
             """Upload plan[frm:to] once. A logout is NEVER answered by running the same upload again (that re-sends what landed before it,
             DCD4004): after the relogin the list is read and the upload goes on from what is there. -> False when it had to stop."""
             o = run("uploadphotos.mjs", p, c, e, str(frm), str(to), timeout=3600)
-            if not any(x in o for x in LOGOUT) and "reading 'value'" not in o and "ABORT batch" not in o:
+            # review r12: done only when the script reached its closing "docs now" line (a crash before its handler, or a kill,
+            # prints neither ABORT nor a logout and is a cut upload too)
+            if not any(x in o for x in LOGOUT) and "reading 'value'" not in o and "ABORT batch" not in o and "docs now" in o:
                 return True
             # review r10: an aborted chunk (the form showed fewer rows than files) is read again and resumed like a cut upload,
             # never skipped while the next chunk uploads past the gap
@@ -153,15 +155,15 @@ def upload(b, plates):
             if out_:
                 wait_login()
             seen["cut"] = True   # after a cut upload the final check always reads again (never a kept read)
-            # after an upload ran, a 0 read is the page blip, never "upload from 0" (a hand fix instead). r11: an aborted FIRST chunk
-            # sent nothing (closed before Start upload), so two agreeing reads of 0 are trusted there, as on the first read
-            k = resume_point(frm == 0 and not out_ and "ABORT batch" in o and "reading 'value'" not in o)
+            # after an upload ran, a 0 read is the page blip, never "upload from 0" (a hand fix instead). r11/r12: only a FIRST chunk
+            # that says "nothing sent" (closed or crashed before any Start upload) trusts two agreeing reads of 0, as on the first read
+            k = resume_point(frm == 0 and not out_ and "ABORT batch (nothing sent)" in o and "reading 'value'" not in o)
             if k is None:
                 return False
             if k >= min(to, len(names)):  # all there after all: the checks below still run
                 return True
             o = run("uploadphotos.mjs", p, c, e, str(k), str(to), timeout=3600)
-            if any(x in o for x in LOGOUT) or "reading 'value'" in o or "ABORT batch" in o:
+            if any(x in o for x in LOGOUT) or "reading 'value'" in o or "ABORT batch" in o or "docs now" not in o:
                 if any(x in o for x in LOGOUT):
                     wait_login()
                 print(p, "the resumed upload stopped again (logout, page not loaded or form short): NOT re-sent, run again (playbook 06)", flush=True); return False

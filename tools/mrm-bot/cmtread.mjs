@@ -7,4 +7,4 @@ await page.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRestinter
 // review r4: a page that did not load has no row counter: say so (not JSON), never "[]" = "no comments" (finish.py then wrote
 // its own comments over the ones on the page)
 if(!(await page.evaluate(()=>!!document.querySelector('[name=PROWCNT]')).catch(()=>false))){console.log((await page.evaluate(()=>!!document.querySelector('input[type=password]')).catch(()=>false))?'LOGGEDOUT':'NOTLOADED');await page.close();await b.close();process.exit(0);}
-console.log(JSON.stringify(await page.evaluate(()=>[...document.querySelectorAll('input.clsCmmt')].map(c=>{const td=c.closest('td');return [td.childNodes[0].textContent.trim(),c.value]}))));await page.close();await b.close();
+console.log(JSON.stringify(await page.evaluate(()=>[...document.querySelectorAll('input.clsCmmt')].map(c=>{const td=c.closest('td');return [(((td&&td.childNodes[0])||{}).textContent||'').trim(),c.value]}))));await page.close();await b.close();

@@ -253,6 +253,6 @@ What the owner's Mac repo learned on 2026-12-09/10, brought here in the website'
 
 ## 2026-12-18: whole-project review (rounds 8-10) policy choices
 - fillprices.py failing inside finish.py (crash or 1800 s time-out) is tried once more (a crash only), then passes as a note `PRICES NOT WRITTEN <plate>` on "Ready to submit", never a stop (owner 2026-12-06: try once, then pass). Exit 75 (logout) ends the run so the worker logs in and runs it again.
-- A job cut off by a worker stop (deploy, restart) is given back with its try not counted, within a 25 s budget; what is left is returned by the restart take-back with its try counted.
+- A job cut off by a worker stop (deploy, restart) is given back with its try not counted, within a 20 s budget (no new call started in its last 5 s); what is left is returned by the restart take-back with its try counted.
 - After a rules change, recorded manual prices are priced again, except the person's settled answers (a typed price, a row removed in Merimen), which are kept.
 - A photo-model crash no longer makes a case deletable once the case is in Merimen or a Phase A/B job was made after the crash.

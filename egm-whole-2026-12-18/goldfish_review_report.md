@@ -424,3 +424,32 @@ Ten fresh reviewers. Result: NOT clean (1 Blocker, 9 Major). All fixed or escala
 |---|---|---|---|
 | S28 | Major | An open case that is never finished (a stop no one fixes, a withdrawn claim) blocks every other firm's case of the same car for ever: there is no "close case" and no time-out | ESCALATED to the owner (product decision: a "close case" button, or release after N quiet days) |
 | S29 | Nit | Accepted: planner-beside progress tick; head start pid reuse; half-written draft read; duplicate account name in MRM_PORT_ACCOUNTS; give-back racing an outcome; pool wait_idle naming; text-only relogin test; Dots paused by 1,000 public comments (fails closed); `/review` prefix; 30-day re-run limit; jev colour cache; credit pre-check on same-size zips; keep-open count; large file buffering; checkout host fallback; toyyibPay response shapes comment (to be checked with a real sandbox reply); old-case Phase B; desk reorder/add-part lost body; billing failed/expired banner; admin cost nits (monthly after the grant, analytics paging, users list counts, doorbell comment, row keys, wipe NaN); purge of plate-keyed screenshots; hand-run script nits (build_report workshop, pricegrab2, tickparts/delrow_price/dedup hooks) | ACCEPTED |
+
+## Round 12
+
+Ten fresh reviewers. Result: NOT clean (0 Blocker, 9 Major). All fixed or escalated.
+
+### Earlier fixes that had to be corrected
+
+| # | Finding | Fix |
+|---|---|---|
+| 89 (again) | "ABORT batch" now also meant a crash or an unread state AFTER Start upload, so a first chunk could be uploaded twice; a crash before the script's handler still counted as a done chunk | Only "ABORT batch (nothing sent)" (form short or crash before any Start upload in that call) trusts two reads of 0; the crash hook is registered first; a chunk is done only when the script's closing "docs now" line came out. Tested (nothing sent / crashed / state not read / form short / no closing line) |
+| 96 (again) | The deny rule `s2/*` could cover the run's own folder inside s2 (gitignore matching), so every planner run could end "wrote no plan"; the brief's REVISE text still named the s2 file | The private folder moved beside s2 (`s2_runs/`); the copy of the live plan is dated before the run; the prompt names the run's own plan file |
+| 72 (again) | The "Create was pressed" line was written when only the form had been filled (no Next); MAY_EXIST matched the sibling case's stop and info lines and never cleared | The line needs phase_a.py's `create_next_` mark; MAY_EXIST matches only this case's own sentences, and a later `create_cleared` clears it. Tested (sibling, cleared) |
+| 97 (again) | Low bought credit only showed inside the cost note | The Anthropic tile gets a warning and turns red under US$5. Tested |
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 98 | Major | setcmt.mjs called AddCmmt on rows that already had a comment box (manual copies), the Mac b19 blank-comment failure | FIX: the existing box is used, AddCmmt only when there is none |
+| 99 | Major | An idle open case could lose its files ~24 days after its last activity | FIX: after the first write a case is written again when it had any activity after its last write, so files last 30+ days after the last activity |
+| 100 | Major | CI passed with a broken phase_a.py (tests skip on import errors) and never parsed the Merimen scripts | FIX: CI compiles tools/batch and tools/step2, runs `node --check` on every .mjs, and the three phase_a fixtures fail instead of skipping under CI; a missing web/package.json fails CI |
+| 101 | Minor | Case table put "checking" before a Chrome wait; a 5xx on photo register said "failed"; the intake hold is tried twice before a held row is added; three readers crashed on a cell with no text node; text-only logout after the upload; DECISIONS.md give-back budget | FIX |
+
+### Settled in round 12, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S30 | Major | A PR can edit its own `plan-gate.yml` / `ci.yml` and turn the required checks green | ESCALATED to the owner: needs a repository rule (CODEOWNERS on `.github/**` with required owner review, or required workflows) that only the owner can set; moving the gate to `pull_request_target` changes how its re-runs are found and was not done blind |
+| S31 | Nit | Accepted: give-back margin vs DB time-out (fits under the supervisor limit today); restart not counted as "resumed" (old in-worker path only); keepalive comment; download threads at stop; test_slots env dependence; Platforms expired-grant meter colour and pending spend; purchasedAsOf day split; truncated analytics; wipe audit row on a late-file error; RANOVER per plate; chklogin error page; listprice usage line; two simultaneous new cases both refused; refused-case blobs left for the 30-day rule; step drop-down cache; sub-folder split; import place on save error; refresh during desk upload; desk window reopening; stand-alone desk drop; reset-password lost answer; Grok review authorship; gate re-run while running; NaN photo row; retired fix-loop checks; checkall HINGE regex; add_missing raw rows; sandbox case id in two hand-run scripts | ACCEPTED |

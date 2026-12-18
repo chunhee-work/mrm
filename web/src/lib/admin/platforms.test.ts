@@ -147,3 +147,10 @@ test("anthropic credit is a one-off grant that ends on its expiry date, with the
   assert.match(a.costNote, /17\.73/);
   assert.match(a.meters[0].resetsAt ?? "", /^2026-12-23/);
 });
+
+test("review r12: bought credit under US$5 marks the Anthropic tile itself, not only its cost note", () => {
+  const low = get(base({ now: new Date("2026-12-10T05:00:00Z"), anthropic: { monthUsd: 90, source: "live", credit: { used: 10, total: 200, expires: "2026-12-23", purchasedLeft: 3.2, purchasedAsOf: "2026-12-10" } } }), "anthropic");
+  assert.equal(low.status, "act"); assert.match(low.warn ?? "", /almost used up/);
+  const fine = get(base({ now: new Date("2026-12-10T05:00:00Z"), anthropic: { monthUsd: 90, source: "live", credit: { used: 10, total: 200, expires: "2026-12-23", purchasedLeft: 17.73, purchasedAsOf: "2026-12-10" } } }), "anthropic");
+  assert.equal(fine.warn, undefined); assert.equal(fine.status, "ok");
+});

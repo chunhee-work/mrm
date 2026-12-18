@@ -542,6 +542,8 @@ def test_phase_a_takes_only_the_worklist_row_new_since_its_own_submit(tmp_path, 
         pa = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(pa)
     except Exception as e:  # noqa: BLE001  (needs the scripts' own imports)
+        if os.environ.get("CI"):  # review r12: in CI a broken phase_a.py fails, never a silent skip
+            raise
         pytest.skip(f"phase_a.py does not import here: {e}")
     tmp_path = tmp_path / "c1"
     tmp_path.mkdir()
@@ -859,7 +861,7 @@ def test_the_planner_runs_the_price_script_only_by_its_path_in_the_rules_checkou
     for f in ("ids.txt", "plan_*", "final_plan_*", "data/**", "report/**", "headstart_*"):
         assert f"Write(/{tmp_path}/B/{f})" in deny and f"Edit(/{tmp_path}/B/{f})" in deny
     # egm r12 / review r11: only the run's private folder is a working folder; the batch and the shared plan folder are not
-    assert seen["add_dirs"] == (str(tmp_path / "run_p"),)
+    assert seen["add_dirs"] == (str(tmp_path.parent / "s2_runs" / "run_p"),)
     assert f"Write(/{tmp_path}/*)" in deny and f"Edit(/{tmp_path}/*)" in deny
 
 

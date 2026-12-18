@@ -23,6 +23,8 @@ def pa(monkeypatch):
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
     except Exception as e:  # noqa: BLE001  (needs the scripts' own imports)
+        if os.environ.get("CI"):  # review r12: in CI a broken phase_a.py fails, never a silent skip
+            raise
         pytest.skip(f"phase_a.py does not import here: {e}")
     return mod
 

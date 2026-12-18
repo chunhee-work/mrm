@@ -1,8 +1,8 @@
 import { chromium } from 'playwright-core'; import { readFileSync, statSync } from 'fs';
+const OPEN=new Set();let STARTED=false;process.on('uncaughtException',async e=>{console.error(String((e&&e.message)||e).split('\n')[0].replace(/https?:\S+/g,'<url>'));console.log(STARTED?'ABORT batch (crashed)':'ABORT batch (nothing sent)');/* review r11/r12: photos.py reads the list again and resumes; registered first so a CDP connect or photoplan failure is caught too, and "nothing sent" only before any Start upload */for(const p of OPEN)await p.close().catch(()=>{});process.exit(1);});// review r6: a throw never leaves an upload tab open
 const [,,PLATE,CID,EXT,FROM,TO]=process.argv;const SESS=readFileSync(process.env.SESSF||'session_base.txt','utf8').trim();
 const ALL=JSON.parse(readFileSync('photoplan.json','utf8'))[PLATE].slice(+FROM,+TO);
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));const ctx=b.contexts()[0];
-const OPEN=new Set();process.on('uncaughtException',async e=>{console.error(String((e&&e.message)||e).split('\n')[0].replace(/https?:\S+/g,'<url>'));console.log('ABORT batch (crashed)');/* review r11: photos.py reads the list again and resumes */for(const p of OPEN)await p.close().catch(()=>{});process.exit(1);});// review r6: a throw never leaves an upload tab open
 const DV=`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRdoc&fuseaction=dsp_docview&domainid=1&objid=${CID}&extid=${EXT}&corole=4&${SESS}`;
 // 2026-11-30 (WYP5152 test): Playwright refuses setInputFiles over 50 MB on a CDP browser. Fix: give Chrome the file PATHS via
 // CDP DOM.setFileInputFiles (Chrome reads the disk itself, no size limit) -> one batch of up to 250 files. SIZE_SPLIT=1 = old 45 MB batches.
@@ -19,13 +19,13 @@ for(const [s,B] of GROUPS){
   B.forEach((x,i)=>{const s=T[i],d=D[i];if(!s||!d){bad.push(i);return;}const o=[...s.options].find(o=>o.text.trim()===x[1]);if(!o){bad.push('type'+i);return;}s.value=o.value;if(window.jQuery)jQuery(s).val(o.value).trigger('change');else s.dispatchEvent(new Event('change',{bubbles:true}));d.value=x[2];d.dispatchEvent(new Event('change',{bubbles:true}));d.dispatchEvent(new Event('input',{bubbles:true}));});
   return {rows:T.length,bad};},B);
  console.log(PLATE,'batch',FROM*1+s,JSON.stringify(r));
- if(r.rows!==B.length||r.bad.length){console.log('ABORT batch');await page.close();break;}
- await pop.locator('button.start,button:has-text("Start upload")').first().click({force:true});
+ if(r.rows!==B.length||r.bad.length){console.log(STARTED?'ABORT batch (form short)':'ABORT batch (nothing sent)');await page.close();break;}// review r12: only a form closed before any Start upload of this call sent nothing
+ STARTED=true;await pop.locator('button.start,button:has-text("Start upload")').first().click({force:true});
  for(let i=0;i<900;i++){await pop.waitForTimeout(1000);const left=await pop.evaluate(()=>document.querySelectorAll('.template-upload').length).catch(()=>-1);if(left<0){console.log('ABORT batch (upload state not read)');break;}if(!left)break;}
  await pop.waitForTimeout(2000);await page.close().catch(()=>{});
 }
 const p2=await ctx.newPage();OPEN.add(p2);await p2.goto(DV,{waitUntil:'domcontentloaded'});await p2.waitForTimeout(3000);
-if(await p2.evaluate(()=>!!document.querySelector('input[type=password]')).catch(()=>false)){console.log(PLATE,'LOGGEDOUT: the photo list shows the Merimen login after the upload');await p2.close();await b.close();process.exit(0);}
+if(await p2.evaluate(()=>!!document.querySelector('input[type=password]')||/Not Logged|Session Timeout|Please login|User Not Logged/i.test(document.body.innerText)).catch(()=>false)){console.log(PLATE,'LOGGEDOUT: the photo list shows the Merimen login after the upload');await p2.close();await b.close();process.exit(0);}
 console.log('docs now',await p2.evaluate(()=>document.querySelectorAll('a[href*=SVCDOCAttView]').length));
 const t=await p2.evaluate(()=>document.body.innerText.replace(/\s+/g,' '));console.log(t.slice(t.indexOf('Thumbnail'),t.indexOf('Thumbnail')+900));
 await p2.close();await b.close();

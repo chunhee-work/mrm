@@ -128,8 +128,9 @@ export async function uploadPhotos(
       report.added.push(...b.added);
       report.duplicates.push(...b.duplicates);
       for (const name of b.rejected) report.failed.push({ name, reason: "upload" });
-    } else if (!r) {
-      // review r11: no answer at all: the server may have taken them (never "failed"); the reload shows what arrived
+    } else if (!r || r.status >= 500) {
+      // review r11/r12: no answer at all, or a server fault (e.g. a time-out after the rows were written): the server may have
+      // taken them (never "failed", files kept); the reload shows what arrived
       report.maybe += chunk.length;
     } else {
       const why = r && r.status < 500 ? ((await r.json().catch(() => ({}))) as { error?: string }).error : null;

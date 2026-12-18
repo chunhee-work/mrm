@@ -432,9 +432,16 @@ test("delete: a photo-model crash is mended once the case went on without it (r9
   // r11: the Mac scripts say it in the stop sentence (no create_submitted event on that path)
   const macPressed = await mk(null, false, true);
   await db.insert(schema.caseEvents).values({ caseId: macPressed, step: "phase_a", message: "Phase A stopped. STOP: XX1 not created again: an earlier submit of this batch did not report its result. Check Merimen by hand (playbook 02): a case without an adjuster may exist." });
-  const r = await db.execute(sql`SELECT c.id, ${canDeleteSql()} AS ok FROM cases c WHERE c.id IN (${still}, ${named}, ${worked}, ${stopped}, ${inMerimen}, ${early}, ${pressed}, ${macPressed})`);
+  // r12: the sibling's stop ("another website case ... pressed Create for this plate") made nothing, and a may-exist line the admin
+  // cleared (create_cleared after it) no longer blocks the delete
+  const sibling = await mk(null, false, true);
+  await db.insert(schema.caseEvents).values({ caseId: sibling, step: "phase_a", message: "Phase A stopped. STOP: XX2 not created: another website case (abc) pressed Create for this plate and its result is not known" });
+  const cleared = await mk(null, false, true);
+  await db.insert(schema.caseEvents).values({ caseId: cleared, step: "phase_a", message: "Create was pressed in Merimen and no case id came back: a Merimen case may exist" });
+  await db.insert(schema.caseEvents).values({ caseId: cleared, step: "create_cleared", message: "nothing in Merimen" });
+  const r = await db.execute(sql`SELECT c.id, ${canDeleteSql()} AS ok FROM cases c WHERE c.id IN (${still}, ${named}, ${worked}, ${stopped}, ${inMerimen}, ${early}, ${pressed}, ${macPressed}, ${sibling}, ${cleared})`);
   const rows = ((r as { rows?: unknown[] }).rows ?? r) as { id: string; ok: boolean }[];
-  assert.deepEqual(Object.fromEntries(rows.map((x) => [x.id, x.ok])), { [still]: true, [named]: false, [worked]: false, [stopped]: false, [inMerimen]: false, [early]: true, [pressed]: false, [macPressed]: false });
+  assert.deepEqual(Object.fromEntries(rows.map((x) => [x.id, x.ok])), { [still]: true, [named]: false, [worked]: false, [stopped]: false, [inMerimen]: false, [early]: true, [pressed]: false, [macPressed]: false, [sibling]: true, [cleared]: true });
 });
 
 test("delete: the list's flag is the same rule, one answer per case with many lines and jobs", async () => {

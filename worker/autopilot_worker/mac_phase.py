@@ -886,7 +886,8 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
     # review r11: phase_a.py keeps its Create press in the batch folder (create_submitted_<P>); with no case id back, the case says
     # so in its events, which the website reads (case-delete.ts MAY_EXIST: never deleted with a refund, the pop-up warns)
     pressed = [PRESSED_LINE] if writes and not run.case_id and not case.get("merimen_caseid") \
-        and os.path.exists(os.path.join(batch, f"create_submitted_{_plate(case)}")) else []
+        and os.path.exists(os.path.join(batch, f"create_submitted_{_plate(case)}")) \
+        and os.path.exists(os.path.join(batch, f"create_next_{_plate(case)}")) else []   # r12: Next was really pressed (phase_a.py next_pressed)
     common = dict(script_lines=[prep, rules_line] + pressed + ([odo] if odo else []) + guesses + _lines(run, TIMELINE_LINES - len(guesses) - len(pressed)),
                   browser_minutes=_minutes(run), **ids)
     if run.logged_out:

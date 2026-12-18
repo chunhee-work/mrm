@@ -110,7 +110,8 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
     }
     if (r.stop) return wait(t(stopSay(r.stop)));
     if (r.canDelete) return wait(t("ev.w.error"));
-    if (r.status === "checking") return <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" /><span className="min-w-0 truncate">{t(alone ? "list.s.checkingAlone" : "list.s.checking")}</span></>;
+    // review r12: a Chrome wait comes before "checking", as on the first page (home.tsx useAct)
+    if (r.status === "checking" && !r.chromeWait) return <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" /><span className="min-w-0 truncate">{t(alone ? "list.s.checkingAlone" : "list.s.checking")}</span></>;
     if (!r.chromeWait && !systemBusy(r)) return wait(t("list.s.waitingAlone"));
     return <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" /><span className="min-w-0 truncate">{t(r.chromeWait === "full" ? "list.s.chromeFull" : r.chromeWait === "broken" ? "list.s.chromeBroken" : r.chromeWait === "car" ? "list.s.chromeCar" : alone ? "list.s.merimenAlone" : "list.s.merimen")}</span></>;
   };
