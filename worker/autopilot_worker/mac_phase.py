@@ -250,7 +250,10 @@ def _extras(driver, case: dict, batch: str | None = None) -> dict:
             with open(cache, encoding="utf-8") as f:
                 kept = json.load(f)
             if kept.get("key") == key and isinstance(kept.get("got"), dict):
-                return kept["got"]
+                # review r21: what the documents say now always wins over a kept photo reading (an RC uploaded after a
+                # pending_doc stop brings the real colour)
+                veh = (case.get("case_data") or {}).get("client_vehicle") or {}
+                return {**kept["got"], **{k: veh[k] for k in ("colour", "odometer") if veh.get(k)}}
         except (OSError, ValueError):
             pass
     got = _extras_read(driver, case)
@@ -863,6 +866,8 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
     except WorkerStopping:
         return _restart_outcome("A")
     except rules.RulesMissing as e:
+        if e.transient:  # review r21: one host hiccup must not stop the case for good: put back (normal tries, then Try again)
+            return Outcome("requeue", stop_error="rules_missing", event=f"Phase A paused. {e}. It runs again by itself."[:EVENT_MAX])
         odo = _odo_cost.pop(str(case.get("id") or ""), "")
         return Outcome("failed", case_status="waiting_user", error="rules_missing", event=f"Phase A stopped. {e}"[:EVENT_MAX],
                        script_lines=[odo] if odo else [])
@@ -955,6 +960,8 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
     except WorkerStopping:
         return _restart_outcome("B")
     except rules.RulesMissing as e:
+        if e.transient:  # review r21: one host hiccup must not stop the case for good: put back (normal tries, then Try again)
+            return Outcome("requeue", stop_error="rules_missing", event=f"Phase B paused. {e}. It runs again by itself."[:EVENT_MAX])
         odo = _odo_cost.pop(str(case.get("id") or ""), "")
         return Outcome("failed", case_status="waiting_user", error="rules_missing", event=f"Phase B stopped. {e}"[:EVENT_MAX],
                        script_lines=[odo] if odo else [])

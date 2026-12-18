@@ -21,7 +21,9 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 
 class RulesMissing(RuntimeError):
-    pass
+    def __init__(self, msg: str, transient: bool = False):
+        super().__init__(msg)
+        self.transient = transient  # review r21: a git status timeout or a failed sync clears by itself: the job is put back, not stopped
 
 
 def root(env=None) -> str:
@@ -75,7 +77,7 @@ def _refresh(d: str, runner) -> str:
     except (OSError, subprocess.SubprocessError) as x:
         r, bad = None, f"git status failed: {type(x).__name__}"
     if bad:  # egm r7: a checkout that cannot be checked is not taken as clean
-        raise RulesMissing(f"the rules checkout could not be checked for local changes. Rules: {_sha(d, runner) or '?'} ({bad})")
+        raise RulesMissing(f"the rules checkout could not be checked for local changes. Rules: {_sha(d, runner) or '?'} ({bad})", transient=True)
     if (r.stdout or "").strip():
         # egm r5: the commit on the timeline would not say what ran; the checkout is read-only by design, so a person looks
         raise RulesMissing("the rules checkout has local changes, so its commit would not say what ran. "
@@ -107,7 +109,7 @@ def _refresh(d: str, runner) -> str:
     if any(n.startswith(("sync.sh", "no tools/mrm-bot/sync.sh")) for n in notes):
         # egm r4: ~/mrm-bot/*.mjs would stay on the old commit while tools/*.py run from the new one: a job never runs on two
         # commits, so it stops (waiting_user, the line says why) and the next job tries the sync again.
-        raise RulesMissing(f"~/mrm-bot could not be brought to the rules commit. {line}")
+        raise RulesMissing(f"~/mrm-bot could not be brought to the rules commit. {line}", transient=any(n.startswith("sync.sh install failed") for n in notes))
     return line
 
 

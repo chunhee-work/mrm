@@ -47,6 +47,7 @@ export function mixedRefused(gs: CaseGroup[], isDoc: (f: File) => boolean, pathO
   // review r20: folders found by looking inside ONE dropped folder are cars only when the ones with documents are named by plate:
   // CAR/police + CAR/rc (one car's papers) and All/A + All/B (two cars) look the same otherwise. Folders dropped side by side
   // are the user's own split and stay as they are.
+  if (oneCarFolder(gs, isDoc, pathOf)) return false; // review r21: CFE4197/Police + CFE4197/Claim is that one car
   const docs = named.filter((g) => g.files.some(isDoc));
   const tops = new Set(gs.flatMap((g) => g.files.map((f) => pathOf(f)[0] ?? "")));
   if (docs.length >= 2 && tops.size === 1 && !tops.has("") && !docs.every((g) => isPlate(g.name))) return true;
@@ -64,6 +65,17 @@ export function mixedRefused(gs: CaseGroup[], isDoc: (f: File) => boolean, pathO
 /** review r20: what the form's Upload does with a drop, in this order: refused (mixedRefused, asked first, so a named group of two
  *  cars never goes out as one case), one case per folder when every group is a named folder, else one case. */
 export function sendPlan(gs: CaseGroup[], isDoc: (f: File) => boolean, pathOf: (f: File) => string[]): "refuse" | "groups" | "one" {
+  if (oneCarFolder(gs, isDoc, pathOf)) return "one";
   if (mixedRefused(gs, isDoc, pathOf)) return "refuse";
   return gs.length >= 2 && gs.every((g) => g.name) ? "groups" : "one";
+}
+
+/** review r21: one dropped folder named by plate whose document sub-folders are not plates (CFE4197/Police + CFE4197/Claim +
+ *  CFE4197/Photos) is that one car: one case, never refused and never split. */
+export function oneCarFolder(gs: CaseGroup[], isDoc: (f: File) => boolean, pathOf: (f: File) => string[]): boolean {
+  const tops = new Set(gs.flatMap((g) => g.files.map((f) => pathOf(f)[0] ?? "")));
+  if (tops.size !== 1 || tops.has("")) return false;
+  const top = [...tops][0];
+  const docs = gs.filter((g) => g.name && g.files.some(isDoc));
+  return gs.every((g) => g.name) && isPlate(top) && docs.length >= 2 && docs.every((g) => !isPlate(g.name));
 }

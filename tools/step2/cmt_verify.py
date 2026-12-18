@@ -8,7 +8,7 @@ import re
 
 def _rows(out: str) -> list[tuple[str, str]] | None:
     m = re.search(r"^VERIFY ?(.*)$", out or "", re.M)
-    if not m:
+    if not m or m.group(1).strip() == "NOTLOADED":   # review r21: the reload after Save did not show the estimate
         return None
     rows = []
     for part in m.group(1).split(" | "):
@@ -27,20 +27,30 @@ def _side(s: str) -> str:
     return ",".join(sorted(set(re.findall(r"\b(LH|RH)\b", s or ""))))
 
 
+_REWRITTEN = re.compile(r"door (front|rear) hinge|door regulator motor", re.I)   # setcmt's fixc rewrites these from the bracket
+
+
 def missing(planned: dict, out: str) -> list[str]:
-    """The planned keys whose comment the VERIFY line does not show (every key when there is no VERIFY line)."""
+    """The planned keys whose comment the VERIFY line does not show (every key when there is no VERIFY line).
+    review r21: a key is checked against ITS row (the n-th row of that name, as setcmt counts, when the page lists that many),
+    rows of exactly that name before rows that only start with it, and a same-side comment counts only on the rows setcmt
+    rewrites (door hinge, door regulator motor)."""
     rows = _rows(out)
     if rows is None:
         return list(planned)
     miss = []
     for k, v in planned.items():
         want, n = str(v or "").strip(), _name(k)
-        mine = [val for name, val in rows if name.lower() == n or name.lower().startswith(n) or (name and n.startswith(name.lower()))]
+        nth = re.search(r"#([0-9]+)$", k)
+        exact = [val for name, val in rows if name.lower() == n]
+        mine = exact or [val for name, val in rows if name.lower().startswith(n) or (name and n.startswith(name.lower()))]
+        if nth and exact and len(exact) >= int(nth.group(1)) >= 1:
+            mine = [exact[int(nth.group(1)) - 1]]
+        side_ok = bool(_REWRITTEN.search(n))
         if want == "":
-            ok = any(val == "" for val in mine) or not mine   # taken off: an empty box, or the box is gone
+            ok = any(val == "" for val in mine) or (not mine and bool(rows))   # taken off: an empty box, or the box is gone
         else:
-            # setcmt rewrites a door hinge / regulator comment from the row's own bracket (fixc): the same side is enough there
-            ok = any(val == want or (_side(want) and val and _side(val) == _side(want)) for val in mine)
+            ok = any(val == want or (side_ok and _side(want) and val and _side(val) == _side(want)) for val in mine)
         if not ok:
             miss.append(k)
     return miss

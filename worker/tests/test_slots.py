@@ -2702,3 +2702,22 @@ def _same_car_waits_sql():
 
     PgRepo("", db=Db()).same_car_waits()
     return got[0]
+
+
+def test_a_verified_org_held_as_shared_chrome_for_ten_minutes_is_filed():
+    """review r21: sync_sessions holds an org whose login is already ok; after 10 minutes without a break the operator is told,
+    and seeing it connected clears it."""
+    from autopilot_worker import alerts
+
+    t = [1000.0]
+    loop._shared_since.clear()
+    loop._held_shared("oB", now=lambda: t[0])
+    assert "oB" not in alerts.NO_CHROME
+    t[0] += 599
+    loop._held_shared("oB", now=lambda: t[0])
+    assert "oB" not in alerts.NO_CHROME
+    t[0] += 2
+    loop._held_shared("oB", now=lambda: t[0])
+    assert alerts.NO_CHROME.get("oB") == "shared_chrome"
+    loop._shared_since.clear()
+    alerts.NO_CHROME.clear()

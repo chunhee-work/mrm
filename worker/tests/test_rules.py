@@ -105,8 +105,9 @@ def test_a_checkout_that_cannot_be_checked_stops(tmp_path):
         if "status" in cmd:
             return _R(128, "", "fatal: detected dubious ownership")
         return _R(0, "c0ffee\n" if "rev-parse" in cmd else "")
-    with pytest.raises(rules.RulesMissing, match="could not be checked"):
+    with pytest.raises(rules.RulesMissing, match="could not be checked") as e:
         rules.refresh(env={"RULES_DIR": str(d)}, runner=run)
+    assert e.value.transient  # review r21: put back, not a stop for good
     assert not [c for c in seen if c[0] == "bash" or "pull" in c]
 
 

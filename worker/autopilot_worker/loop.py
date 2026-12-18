@@ -210,6 +210,23 @@ def note(org_id: str, word: str, now=time.monotonic) -> None:
     print(f"session_lost: {word} org={org}", file=sys.stderr, flush=True)
 
 
+_shared_since: dict[str, float] = {}  # org -> when sync_sessions first held it as shared_chrome, while it stays held
+SHARED_MAIL_AFTER = 600.0
+
+
+def _held_shared(org_id: str, now=time.monotonic) -> None:
+    """review r21: an org whose login is already ok is held as shared_chrome by sync_sessions (verify_once never sees it): held
+    for 10 minutes without a break, it is filed for the operator's "no Chrome of its own" mail like a login check is."""
+    note(org_id, "shared_chrome", now)
+    t = now()
+    first = _shared_since.setdefault(str(org_id), t)
+    if t - first >= SHARED_MAIL_AFTER:
+        from . import alerts
+
+        alerts.NO_CHROME[str(org_id)] = "shared_chrome"
+        alerts.CHROME_OK.discard(str(org_id))
+
+
 def _forced(org_id: str, now) -> bool:
     with SESSION_LOCK:
         return _forced_locked(org_id, now)
@@ -818,7 +835,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
                 continue
             if taken:  # one Chrome holds one Merimen login: never log it in as this org, never count it connected (plan #150)
                 repo.set_session(org, status="waiting_login", wanted="start", account=account, port=port, detail="shared_chrome")
-                note(org, "shared_chrome", now)
+                _held_shared(org, now)
                 continue
         profile = profile_dir(cfg.state_dir, account)
         argv = chrome_argv(cfg.chrome_bin, port, profile)
@@ -828,7 +845,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
             if holder_other(port, org):
                 # that Chrome holds the other org's session: never this org's, whatever its tab addresses say (egm r20)
                 repo.set_session(org, status="waiting_login", wanted="start", account=account, port=port, detail="shared_chrome")
-                note(org, "shared_chrome", now)
+                _held_shared(org, now)
                 continue
             if port not in SESSION_HOLDER:
                 others = others_on_port(cfg, repo, org, port)
@@ -839,7 +856,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
                     # no record, and another org's login may sit in that Chrome (e.g. typed in at 1 slot): whose session it is
                     # cannot be read, so nobody is counted connected or logged in there until each org has its own Chrome
                     repo.set_session(org, status="waiting_login", wanted="start", account=account, port=port, detail="shared_chrome")
-                    note(org, "shared_chrome", now)
+                    _held_shared(org, now)
                     continue
         if info is None and not auto_org and not running(profile):  # nor one that holds the profile but is slow to answer (an auto Chrome is started by chrome_ports only)
             t = now()
@@ -863,6 +880,10 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
         status = next_status(row["status"] or "idle", reason is None)
         if reason is None:
             seen_live.add(org)
+            if _shared_since.pop(str(org), None) is not None:  # review r21: it has its Chrome now: its no-Chrome mail is cleared
+                from . import alerts
+
+                alerts.CHROME_OK.add(str(org))
             if getattr(cfg, "slots", 1) > 1 and port not in SESSION_HOLDER:
                 _set_holder(port, org)  # the first org found logged in on this Chrome holds its session from now on
             # the keep-alive script clicks "Continue session" in the first Merimen tab it finds; with slots that can be a running
@@ -903,7 +924,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
             try:
                 if repo.chrome_taken_by_other(org, port):
                     repo.set_session(org, status="waiting_login", wanted="start", account=pm.account(org), port=port, detail="shared_chrome")
-                    note(org, "shared_chrome", now)
+                    _held_shared(org, now)
                     continue
             except Exception:  # noqa: BLE001  (not known: no login for it this pass)
                 continue

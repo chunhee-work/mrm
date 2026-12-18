@@ -101,3 +101,7 @@ test("review r20: one car folder with police/ and rc/ (not plates) is refused; p
   assert.equal(plan([["a.pdf", ["All", "CFE4197"]], ["b.pdf", ["All", "JMS1491"]]]), "groups");
   assert.equal(plan([["a.pdf", ["Ahmad"]], ["b.pdf", ["Siti"]]]), "groups"); // folders dropped side by side: the user's own split
 });
+test("review r21: one plate-named folder holding Police/ and Claim/ is that one car (one case, not refused)", () => {
+  assert.equal(plan([["r.pdf", ["CFE4197", "Police"]], ["f.pdf", ["CFE4197", "Claim"]], ["x.jpg", ["CFE4197", "Photos"]]]), "one");
+  assert.equal(plan([["a.pdf", ["CFE4197", "JMS1491"]], ["b.pdf", ["CFE4197", "ABC1234"]]]), "groups");
+});

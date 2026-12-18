@@ -18,6 +18,6 @@ const r=await page.evaluate((C)=>{const fixc=(full,c)=>{c=String(c);if(/&/.test(
 console.log('comments set on',r.o.join(', '));for(const k of r.miss)console.log('NOT SET',k);
 await page.evaluate(()=>{document.querySelectorAll('img').forEach(im=>im.style.pointerEvents='none');});await page.getByText('Save',{exact:true}).first().click({force:true}).catch(()=>{});await page.waitForTimeout(6000);
 for(let i=0;i<3;i++){const ok=await page.evaluate(()=>{const t=[...document.querySelectorAll('input,button')].find(e=>/^OK$/.test((e.value||e.innerText||'').trim())&&e.offsetParent!==null);if(t){t.click();return true;}return false;});if(!ok)break;await page.waitForTimeout(1200);}
-await page.goto(url,{waitUntil:'domcontentloaded'});await page.waitForTimeout(4500);
-console.log('VERIFY',await page.evaluate(()=>[...document.querySelectorAll('input.clsCmmt')].map(c=>{const td=c.closest('td');return (((td&&td.childNodes[0])||{}).textContent||'').trim()+' -> '+c.value}).join(' | ')));
+await page.goto(url,{waitUntil:'domcontentloaded'}).catch(()=>{});await page.waitForTimeout(4500);   // review r21: a reload that did not load prints VERIFY NOTLOADED (every planned comment then counts as not landed), never an empty VERIFY
+console.log('VERIFY',await page.evaluate(()=>!document.querySelector('[name=PROWCNT]')?'NOTLOADED':[...document.querySelectorAll('input.clsCmmt')].map(c=>{const td=c.closest('td');return (((td&&td.childNodes[0])||{}).textContent||'').trim()+' -> '+c.value}).join(' | ')));
 await page.close();await b.close();

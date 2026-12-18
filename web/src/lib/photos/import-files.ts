@@ -45,7 +45,10 @@ export async function importCasePhotos(caseId: string, orgId: string): Promise<P
   await runPool(files.length, 8, async (i) => {
     const f = files[i];
     let done!: () => void;
-    decided[i] = new Promise<void>((r) => { done = r; });
+    // review r21: a file is decided only once the file before it is, so a file that returns early (already on the desk, a skip)
+    // never lets the next one take a place ahead of an earlier one still on its way
+    const before = decided[i - 1] ?? Promise.resolve();
+    decided[i] = new Promise<void>((r) => { done = () => { void before.then(() => r()); }; });
     try {
       if (/\.(heic|heif)$/i.test(f.originalName)) return skip(f, "heic");
       if (f.size > MAX_BYTES) return skip(f, "big");

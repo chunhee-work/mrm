@@ -801,6 +801,21 @@ def test_rules_that_cannot_be_refreshed_stop_phase_a_and_phase_b_for_a_person(tm
     assert (o.job_state, o.case_status, o.error) == ("failed", "waiting_user", "rules_missing") and o.event.startswith("Phase B stopped.")
 
 
+def test_a_passing_rules_hiccup_puts_the_job_back_instead_of_stopping_it(tmp_path, monkeypatch):
+    """review r21: a git status timeout or a failed sync.sh install clears by itself: the job is put back (normal tries)."""
+    from autopilot_worker import rules
+
+    def hiccup():
+        raise rules.RulesMissing("the rules checkout could not be checked for local changes. Rules: abc (git status failed: TimeoutExpired)", transient=True)
+    monkeypatch.setattr(rules, "refresh", hiccup)
+    boom = lambda *a, **k: 1 / 0  # noqa: E731
+    o = mac_phase.phase_a(_case(), writes=True, driver=FakeDriver(), base=str(tmp_path / "a"), runner=boom)
+    assert (o.job_state, o.case_status, o.stop_error) == ("requeue", None, "rules_missing") and o.event.startswith("Phase A paused.")
+    o = mac_phase.phase_b(_case(status="phase_b", merimen_caseid="22549300"), writes=True, driver=FakeDriver(),
+                          base=str(tmp_path / "b"), runner=boom, planner=boom)
+    assert o.job_state == "requeue" and o.event.startswith("Phase B paused.")
+
+
 def test_an_odometer_cost_shows_on_any_outcome_of_the_phase(tmp_path, monkeypatch):
     """egm r6: a stop before the scripts (no account here) still shows the odometer read's cost, and it is not kept for later."""
     mac_phase._odo_cost["c1"] = "Odometer photo read a second time (agent cost US$0.05)"

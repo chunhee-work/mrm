@@ -51,3 +51,12 @@ def test_without_a_batch_folder_it_reads_as_before(monkeypatch):
     mac_phase._extras(None, {"id": "c1", "desk": DESK})
     mac_phase._extras(None, {"id": "c1", "desk": DESK})
     assert len(calls) == 2
+
+
+def test_r21_a_colour_the_documents_gain_later_wins_over_the_kept_photo_reading(tmp_path, monkeypatch):
+    calls = _count(monkeypatch, [{"colour": "Silver", "odometer": "1000"}])
+    b = str(tmp_path / "c1")
+    mac_phase._extras(None, {"id": "c1", "desk": DESK}, b)
+    later = {"id": "c1", "desk": DESK, "case_data": {"client_vehicle": {"colour": "WHITE"}}}  # the RC came after a pending_doc stop
+    got = mac_phase._extras(None, later, b)
+    assert got["colour"] == "WHITE" and got["odometer"] == "1000" and len(calls) == 1

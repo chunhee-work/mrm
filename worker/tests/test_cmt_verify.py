@@ -20,3 +20,21 @@ def test_full_text_and_rewritten_hinge_and_taking_off():
     out = "VERIFY Door Front Hinge -> Upper LH | Front Panel Upper -> "
     assert cmt_verify.missing({"=Door Front Hinge [LH Upper]": "LH", "=Front Panel Upper [x]": ""}, out) == []
     assert cmt_verify.missing({"=Front Panel Upper [x]": ""}, "VERIFY Front Panel Upper -> LH") == ["=Front Panel Upper [x]"]
+
+
+def test_r21_same_side_on_another_row_is_not_enough():
+    out = "VERIFY Door Striker -> Rear LH | Door Striker -> "
+    assert cmt_verify.missing({"Door Striker#2": "Front LH"}, out) == ["Door Striker#2"]
+    assert cmt_verify.missing({"Sensor Rear": "Rear LH (Inner)"}, "VERIFY Sensor Rear -> Rear LH") == ["Sensor Rear"]
+    assert cmt_verify.missing({"=Door Front Hinge [LH Upper]#2": "Lower RH"}, "VERIFY Door Front Hinge -> Upper RH | Door Front Hinge -> ") == ["=Door Front Hinge [LH Upper]#2"]
+
+
+def test_r21_exact_name_before_a_longer_one_and_empty_verify():
+    out = "VERIFY Bumper Front Bracket Upper -> LH | Bumper Front Bracket -> "
+    assert cmt_verify.missing({"Bumper Front Bracket": "LH"}, out) == ["Bumper Front Bracket"]
+    assert cmt_verify.missing({"=Front Panel Upper [x]": ""}, "VERIFY ") == ["=Front Panel Upper [x]"]
+
+
+def test_a_reload_that_did_not_load_counts_every_comment_as_missing():
+    """review r21: setcmt prints VERIFY NOTLOADED when the reload after Save shows no estimate: a planned take-off is not counted as gone."""
+    assert cmt_verify.missing({"Front Panel Upper": "", "Bonnet": "LH"}, "comments set on Bonnet\nVERIFY NOTLOADED") == ["Front Panel Upper", "Bonnet"]

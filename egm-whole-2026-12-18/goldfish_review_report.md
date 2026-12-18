@@ -685,3 +685,31 @@ Late round-16 report (Merimen scripts): 2 more Major, fixed in the same commit.
 | # | Sev | Finding | Resolution |
 |---|---|---|---|
 | S40 | Nit | Accepted: worker writes a badge name outside the list for a bare logo (the desk asks the user to confirm any name not in the list); photo-model crash still writes the case error (the case line no longer reads it as the stop, #126); Phase B self-retry text after the last try; setup.sh CDP_PORT default; same-car SQL kept in two copies (pinned word for word by a test); hand-run script nits (dumpmodels, branchopts, wslookup, setmodel, showlogin, editpol, untick); createpar2 loose regex on the Mac only; files-route credit race on a refunded zip (S10); split-marks name equal to size; purge scan cost; admin credit tiles with no spend in 30 days; wipe refusal test; check-schema hint text; smoke comment; jev/claim_cost/fix-loop docstrings; naming.py extras opened several times; mac_run comment placement; note-order and writes=False tests; sweep_batches listing; dead r18 line in mixedRefused (kept as a guard) |
+
+## Round 21
+
+10 fresh reviewers. Not clean: 9 Major (some found by two reviewers), all fixed below.
+
+### Earlier fixes corrected
+
+| # | Finding | Fix |
+|---|---|---|
+| 104 (again) | One car folder named by its plate (CFE4197/Police, Claim, Photos) was refused as "several cars" | A single plate-named top folder whose document folders are not plates is one car and goes up as one case; the form's "several cases" label and the drop hand-off follow the same decision. Tested |
+| 115 (again) | cmt_verify matched loosely (a prefix row or any side counted as set); a reload that did not load gave an empty VERIFY, which counted a planned take-off as gone | Exact row names first, `#n` picks the n-th row, side-only acceptance only where setcmt rewrites the comment; setcmt prints `VERIFY NOTLOADED` when the reload shows no estimate and every planned comment then counts as not landed. Tested |
+| 118 (again) | A verified firm held as shared_chrome was never mailed | After 10 minutes held it is filed for the NO_CHROME mail; cleared once the firm runs. Tested |
+| 132 (again) | A door hinge comment not on the page after Save was only a note, and the "taken off" summary could be empty | A missing hinge comment is a HINGE STOP and its catalogue record is dropped; the summary is printed only when something was taken off |
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 134 | Major | A kept Phase A answer overrode the colour and odometer read later from the photos | The case data's colour / odometer win over a kept answer. Tested |
+| 135 | Major | dumpmodels waited a fixed 3 s for the model list; a slow load or a logged-out page stored an empty (or placeholder) list for that make for good | Waits up to 20 s for a real option; a list that never loads prints NOTLOADED / LOGGEDOUT and is left out of the merge, which keeps only lists with a real option |
+| 136 | Major | One git status timeout or a failed sync.sh install stopped every Phase A/B that started then for good, with no Try again | Those two put the job back (normal tries); a rules-checkout stop now has Try again on the website. Tested both sides |
+| 137 | Minor | Photo imports could report done out of order; fillempty guessed "Bent" for a row with no PDS/PTDS; fix-loop workflow put the PR number straight in the shell; agent_guard comment | Imports settle in order; fillempty reads the row's own cell and skips a row with no name; PR passed through env; comment fixed |
+
+### Settled in round 21, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S41 | Nit | Accepted: applyall.mjs per-name count (APPLYALL off in production); dedup_rows PPN fallback (hand-run); credit pre-check and authorisation catch wording; /admin hard test, creditLeft 120 days, cost page time budget, flow.ts comments; plan-gate reuse, sync.sh stale files, 3.9 CI step premise; worker node starts outside the 0.5 s lock (different accounts); no_chrome fallback tests and rule-4 extra coverage; test_mac_run assertion wording |

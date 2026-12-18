@@ -187,7 +187,8 @@ def one(p):
         f2 = f"{H}/s2/fpu_{p}.json"; json.dump(fpu, open(f2, "w"))
         o2 = safe("setcmt.mjs", c, e, "session_base.txt", f2) or ""; DIRTY.add(p)
         left = set(k.strip() for k in re.findall(r"^NOT SET (.+)$", o2, re.M)) | set(cmt_verify.missing(fpu, o2))
-        out.append("side comment taken off: " + ", ".join(k.lstrip("=") for k in fpu if k not in left))
+        gone = [k.lstrip("=") for k in fpu if k not in left]
+        if gone: out.append("side comment taken off: " + ", ".join(gone))
         for k in left: print(f"{p} comment NOT SET {k.lstrip('=')} (side comment not taken off)", flush=True)
     # playbook 07/08 (user 2026-12-11, web WUH1984: both Bumper Clips rows left at 1): every Bumper Clips row = 15, one set per bumper
     cq = [x for x in R if re.match(r"^Bumper Clips\b", x[0], re.I) and str(x[1]).strip() != "15"]
@@ -284,7 +285,12 @@ def one(p):
                 print(f"HINGE STOP {p} door hinge comment could not be written: {k}. Write it in Merimen, then press 完成 again", flush=True)
                 if rec is not None: rec.pop(f"catalogue|{re.sub(r'#[0-9]+$', '', k)}|", None)
         for k in cmt_verify.missing(fix, o):   # review r20: not on the page after the Save: it did not land
-            if k not in told: print(f"{p} comment NOT SET {k.lstrip('=')} (not on the page after Save)", flush=True)
+            if k in told:
+                continue
+            print(f"{p} comment NOT SET {k.lstrip('=')} (not on the page after Save)", flush=True)
+            if k in hk:   # review r21: the same as a hinge key setcmt could not write: a stop, and its record is not kept as written
+                print(f"HINGE STOP {p} door hinge comment could not be written: {k[1:]}. Write it in Merimen, then press 完成 again", flush=True)
+                if rec is not None: rec.pop(f"catalogue|{re.sub(r'#[0-9]+$', '', k[1:])}|", None)
     if rec is not None:
         st = manual_prices.load(B, p); st["hinge"] = rec; manual_prices.save(B, p, st)
     if not (F and p not in DIRTY):   # applyall's read-back is still what the page shows: no second read

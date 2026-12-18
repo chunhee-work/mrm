@@ -171,7 +171,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
       // a zip whose list could not be read may still hold several cars, so it waits too
       const unsure = ok.some((x) => carsOf(x) > 1 || (kindOf(x) === "bundle_zip" && zipCars.current.get(keyOf(x)) === null));
       // several folders will make several cases and charge each: the user sees the list of cases and presses Upload
-      const gs = groupsOf(ok, (x) => pathOfFile.get(x) ?? [], isDocFile); const several = gs.filter((g) => g.name).length >= 2 || mixedRefused(gs, isDocFile, (x) => pathOfFile.get(x) ?? []); // r17: several cases, or a refused mix: the user looks first
+      const gs = groupsOf(ok, (x) => pathOfFile.get(x) ?? [], isDocFile); const several = sendPlan(gs, isDocFile, (x) => pathOfFile.get(x) ?? []) !== "one"; // r17: several cases, or a refused mix: the user looks first
       if (ok.length && !leftOut && !unsure && !several && !askWs) void send(ok); // two or more workshops: waits for the pick and its Confirm
     }, () => { setBusy(false); setMsg(t("new.dropLost")); }); // the files could not be looked at: the box is free again, never left busy
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -490,7 +490,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
 
   const n = files.length;
   const groups = groupsOf(files, (f) => pathOfFile.get(f) ?? [], isDocFile);
-  const manyCases = groups.length >= 2 && groups.every((g) => g.name);
+  const manyCases = sendPlan(groups, isDocFile, (x) => pathOfFile.get(x) ?? []) === "groups"; // review r21: as Upload will do it
   const total = files.reduce((s, f) => s + f.size, 0);
   const nZip = files.filter((f) => kindOf(f) === "bundle_zip").length;
   const nPdf = files.filter((f) => kindOf(f) === "pdf").length;

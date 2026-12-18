@@ -13,10 +13,10 @@ const LINES: [string, string, string | null][] = [
   ["Phase A stopped. STOP: NCH5773 not created again: an earlier submit of this batch did not report its result", "check", null],
   ["Phase A stopped. This account has no worker Chrome the batch scripts know (9222-9225)", "check", null], // only we can set that up
   ["Phase A stopped. This account has no worker Chrome yet: on the worker host map its Chrome port to a Merimen account in MRM_PORT_ACCOUNTS (for example 9322:TC0607), or list the org in WORKER_ORG_ACCOUNTS, and restart the worker", "check", null],
-  ["Phase A stopped. the rules checkout has local changes, so its commit would not say what ran. Rules: abc1234", "check", null],
-  ["Phase B stopped. the rules checkout is not on main (dev), so the owner's rules would not arrive.", "check", null],
+  ["Phase A stopped. the rules checkout has local changes, so its commit would not say what ran. Rules: abc1234", "ours", null],
+  ["Phase B stopped. the rules checkout is not on main (dev), so the owner's rules would not arrive.", "ours", null],
   ["Phase B stopped. XX1: Step 2 plan not written (the planning agent is not installed on the worker host)", "check", null],
-  ["Phase A stopped. ~/mrm-bot could not be brought to the rules commit. Rules: abc1234 (sync.sh install failed: TimeoutExpired)", "check", null],
+  ["Phase A stopped. ~/mrm-bot could not be brought to the rules commit. Rules: abc1234 (sync.sh install failed: TimeoutExpired)", "ours", null],
   ["Phase B stopped. XX1: Step 2 plan not written (the planning agent ran over its time)", "ours", null],
   ["Phase B stopped. XX1: Step 2 plan not written (the planning agent wrote no final plan)", "ours", null],
   ["Phase A stopped. XX1: Step 2 catalogue not written by phase_a.py (step 12)", "ours", null],
