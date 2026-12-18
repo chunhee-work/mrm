@@ -466,6 +466,17 @@ def twin_prices(batch, plate) -> dict:
     return out
 
 
+def settled_twins(batch, plate) -> dict:
+    """twin_prices, but only for a manual row whose price a PERSON settled (a price stop answered with 完成). Only these may be
+    written over a catalogue twin that already holds a price: a twin priced by the first run with no stop keeps whatever a person
+    typed over it later (playbook 08: a price the user gives wins). Review 2026-12-18 round 4."""
+    out = {}
+    for ent in (load(batch, plate).get("rows") or {}).values():
+        if ent.get("twin") and ent.get("twin_price") and ent.get("settled") and ent.get("applied") and money(ent["twin_price"]) == money(ent["applied"]):
+            out[ent["twin"]] = ent["twin_price"]
+    return out
+
+
 def main(argv):
     if len(argv) >= 4 and argv[0] == "settle":
         batch, plate, rows_f = argv[1], argv[2], argv[3]

@@ -38,9 +38,16 @@ _BADGE_MAKE.update({m: "HONDA" for m in ("CITY", "JAZZ", "CIVIC", "ACCORD", "I-V
 _BADGE_MAKE.update({m: "NISSAN" for m in ("ALMERA", "LIVINA", "X-TRAIL", "NAVARA")})
 
 
+_MAKE_ALIAS = {"MERCEDES": "MERCEDES-BENZ", "MERC": "MERCEDES-BENZ", "BENZ": "MERCEDES-BENZ", "VW": "VOLKSWAGEN"}
+
+
 def brand_of(vehicle):
-    w = (vehicle or "").upper().split()
-    return " ".join(w[:2]) if w[:2] in _TWO_WORD else (w[0] if w else "")
+    """The car's make as the badge names write it. review r4: "KIA/CERATO" gave the brand "KIA/CERATO" and "MERCEDES BENZ C200"
+    gave "MERCEDES" (the badge is "MERCEDES-BENZ"): split at a slash too, and the two-word Mercedes is one make."""
+    w = [x for x in re.split(r"[\s/]+", (vehicle or "").upper()) if x]
+    if w[:2] in _TWO_WORD:
+        return " ".join(w[:2])
+    return _MAKE_ALIAS.get(w[0], w[0]) if w else ""
 
 
 def pick(top, final):
@@ -79,6 +86,8 @@ def apply_case(rows, vehicle, norm, save=None):
                 alt = next((a for a in r.get("alts", []) if a and not any(re.search(b, a) for b in bans)), None)
                 if alt:
                     r["name"], r["conf"] = alt, min(r.get("conf", 0), 0.3)
+                else:
+                    r["conf"] = 0.0   # review r4: a name this car does not have, with nothing to take its place: the user looks
         save()
     # user 2026-11-30 (b13: 11 of 15 engine-bay shots came out "Engine Number" at 4-33%): a photo that shows the whole engine is
     # Engine Compartment; Engine Number only for the zoomed-in shot where the number can be read -> a low-confidence

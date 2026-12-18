@@ -31,7 +31,7 @@ export default async function Cost({ searchParams }: { searchParams: Sp }) {
   const totalAll = scope.includeInternal ? total : (await costPage({ ...scope, includeInternal: true }).catch(() => null))?.byDay.reduce((a, d) => a + d.usd, 0) ?? total;
   const diff = compareTo - totalAll;
   // no days at all = Anthropic did not answer and no kept copy: unknown, never "the whole credit is left"
-  const credit = org.state === "not_connected" || !orgDays.length ? null : creditLeft(orgDays);
+  const credit = org.state === "not_connected" || !orgDays.length ? null : creditLeft(org.creditDays ?? orgDays);
   // Anthropic lags by hours: add what this app has spent since its numbers stopped being complete, so the balance moves at once (an estimate).
   const pending = credit && refreshedAt ? await ownSpendSince(new Date(refreshedAt)).catch(() => 0) : 0;
   const creditNow = credit ? Math.max(0, credit.left - pending) : 0;

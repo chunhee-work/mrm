@@ -9,6 +9,10 @@ const t=await page.evaluate(()=>document.body.innerText.replace(/\s+/g,' '));
 // review 2026-12-18: a session-timeout page has no password box and no photo list either: it read as "photos 0" and the whole
 // set could be uploaded a second time. Only when the photo list itself is absent; same words as adjtotal.mjs.
 if(!/Thumbnail Print/.test(t)&&/Not Logged|Session Timeout|Please login|User Not Logged/i.test(t)){console.log(PLATE,'LOGGEDOUT: the photo list page shows a logged-out message');await page.close();await b.close();process.exit(0);}
+// review r4: any other page without the list (blank, an error page, still loading) also read as "photos 0". The list page is
+// known by a document row or its own Upload Documents button; without them no count line is printed (the callers read that as
+// "not read": photos.py uploads nothing, phase_b.py is put back).
+if(!/Thumbnail Print/.test(t)&&!/Load (PDF|JPG)/.test(t)&&!/Upload Documents/i.test(t)&&!(await page.evaluate(()=>[...document.querySelectorAll('input')].some(e=>/Upload Documents/i.test(e.value||''))).catch(()=>false))){console.log(PLATE,'UNREADABLE: the photo list page did not load');await page.close();await b.close();process.exit(0);}
 const seg=t.slice(t.indexOf('Thumbnail Print'),t.indexOf('Documentation 1 per page'));
 const L=[...seg.matchAll(/\d+ \d\d\/\d\d\/\d\d \d\d:\d\d (.+?) Load JPG/g)].map(m=>m[1]);
 const bad=P.map((n,i)=>n===L[i]?null:i+1+':'+n+'≠'+L[i]).filter(Boolean);// 2026-11-04: photos are uploaded in plan order, so walk both lists; a plan photo with no match is MISSING (batch 9: 3 photos silently dropped)

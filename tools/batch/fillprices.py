@@ -46,10 +46,10 @@ def lookup(name, model=""):
 SETTLED = "the price settled on its manual copy row (plan #246)"
 
 
-def plan(p, cat, rows, R, model="", twins=None):
+def plan(p, cat, rows, R, model="", twins=None, settled=None):
     """twins (plan #246 A): {catalogue row full name: value} recorded by manual_prices.py for an N/A catalogue twin of a manual copy
     row; that row gets exactly that value (never its own lookup), so the two rows cannot differ."""
-    out = {}; twins = twins or {}
+    out = {}; twins = twins or {}; settled = settled or {}   # settled: manual_prices.settled_twins (a person's price), the only forced write
     # setprices.mjs writes a key into EVERY unpriced row of that text: a catalogue row whose text is also a manual row's text gets
     # only the recorded twin value, never its own lookup (that would fill a stopped 0.00 manual row behind the code's back)
     mtext = {str(x[4]).lower() for x in rows if len(x) > 5 and x[5] == "manual" and x[4]} if manual_prices.on() else set()
@@ -58,9 +58,9 @@ def plan(p, cat, rows, R, model="", twins=None):
     for x in rows:
         if x[2] not in ("", "N/A", "0.00"):
             # review 2026-12-18: a catalogue twin that already holds a price (the other-tier value of the first run) still takes the
-            # price the person settled on its manual copy row, so the two rows never differ
+            # price a PERSON settled on its manual copy row (never a price the code only recorded: a hand-typed price wins)
             fl = re.sub(r"\s+", " ", str(x[4])).strip() if len(x) > 4 and x[4] else x[0]
-            tw = twins.get(fl) or twins.get(x[0])
+            tw = settled.get(fl) or settled.get(x[0])
             if tw and tw != "0.00" and not (len(x) > 5 and x[5] == "manual") and manual_prices.money(x[2]) != manual_prices.money(tw):
                 out[fl] = (tw, SETTLED, 99)
             continue
@@ -107,7 +107,8 @@ def main():
         if rows is None:
             rows = side_guard.parse_rows(lambda: safe("rows.mjs", c, e, "session_base.txt"))
         cat = json.load(open(os.path.join(H, "s2", f"cat_{p}.json")))["cat"]
-        pl = plan(p, cat, rows, R, META.get(p, ""), manual_prices.twin_prices(b, p) if manual_prices.on() else None)
+        pl = plan(p, cat, rows, R, META.get(p, ""), manual_prices.twin_prices(b, p) if manual_prices.on() else None,
+                  manual_prices.settled_twins(b, p) if manual_prices.on() else None)
         for k, (v, src, n) in pl.items():
             print(f"{p}  {k} -> {v}  ({src}){'  FLAG <5 refs' if n < 5 else ''}", flush=True)
         plain = {k: v for k, (v, src, _) in pl.items() if src != SETTLED}

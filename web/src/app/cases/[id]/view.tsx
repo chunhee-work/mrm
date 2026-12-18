@@ -58,6 +58,7 @@ export default function CaseView({ c }: { c: CaseDetail }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(""); // the message key of what went wrong with "Read again"
   const [allLog, setAllLog] = useState(false);
+  const [moved, setMoved] = useState(false); // a file was sent to a case that had moved on: said here, the upload card goes with the refresh
 
   const working = c.status === "uploaded" || c.status === "reading";
   const failed = c.status === "failed";
@@ -169,7 +170,7 @@ export default function CaseView({ c }: { c: CaseDetail }) {
   const needsFiles = c.status === "pending_doc" || (c.status === "failed" && userFixable(c.error));
   const MissingList = () => needsFiles ? (
     <ul className="min-w-0">
-      <NeedCard row={{ id: c.id, plate: c.plate, carModel: c.carModel, insurer: c.insurer, status: c.status, pendingDoc: c.missing.join("; "), error: c.error, deskConfirm: c.desk?.confirm }} orgId={c.orgId} onSent={() => router.refresh()} />
+      <NeedCard row={{ id: c.id, plate: c.plate, carModel: c.carModel, insurer: c.insurer, status: c.status, pendingDoc: c.missing.join("; "), error: c.error, deskConfirm: c.desk?.confirm }} orgId={c.orgId} onSent={() => router.refresh()} onMoved={() => setMoved(true)} />
     </ul>
   ) : null;
 
@@ -300,6 +301,7 @@ export default function CaseView({ c }: { c: CaseDetail }) {
           <Link href="/details" className="btn-primary !h-11">{t("pf.edit")}</Link>
         </div>
       )}
+      {moved && !needsFiles && <p role="alert" className="field-error mx-5 mt-3 sm:mx-8" data-testid="case-moved">{t("dash.d.moved")}</p>}
       {needsFiles ? (
         // what is missing and the button that sends it, once, right under the title (it used to be said four times on this page)
         MissingList()

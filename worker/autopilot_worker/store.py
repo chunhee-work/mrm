@@ -826,7 +826,10 @@ class PgRepo:
             return []
         by_case: dict[str, list[dict]] = {c[0]: [] for c in cases}
         for case_id, step, state, created in self.db.execute(
-            "SELECT case_id, step, state, extract(epoch from created_at) FROM jobs WHERE case_id IN (SELECT id FROM cases WHERE status IN ('phase_a', 'waiting_user', 'phase_b') AND deleted_at IS NULL)"
+            # by the ids just read, never by the case status again: a case that changed status between the two statements would be
+            # judged with an empty job list, and "never had this job" queues a stray Phase A / B (review r4)
+            "SELECT case_id, step, state, extract(epoch from created_at) FROM jobs WHERE case_id::text = ANY(string_to_array(%s, ','))",
+            (",".join(str(c[0]) for c in cases),),
         ):
             by_case.setdefault(case_id, []).append({"step": step, "state": state, "created_epoch": float(created) if created is not None else None})
         # photos still without a name (never named, or the website reset them for the model): the photo model's follow-up
@@ -861,7 +864,14 @@ class PgRepo:
                 (case_id, case_id, case_id, case_id),
             )
             return
-        self.db.execute("INSERT INTO jobs (case_id, step, state) VALUES (%s, %s, 'queued')", (case_id, step))
+        # only while the case is still where that step belongs: the follow-up was decided on a read a moment old (review r4)
+        need = {"phase_a": "status = 'phase_a'", "phase_b": "status IN ('waiting_user', 'phase_b') AND photos_done_at IS NOT NULL"}.get(step)
+        if need:
+            self.db.execute(
+                "INSERT INTO jobs (case_id, step, state) SELECT %s, %s, 'queued' "
+                f"WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s AND deleted_at IS NULL AND {need})", (case_id, step, case_id))
+        else:
+            self.db.execute("INSERT INTO jobs (case_id, step, state) VALUES (%s, %s, 'queued')", (case_id, step))
         if step == "phase_b":
             # 完成 pressed while Phase A still ran: Phase A ended on what it read at its start and wrote waiting_user, so the page
             # said "your turn: check the photo names" for the whole Phase B (and a name changed then cancels it). The case is with

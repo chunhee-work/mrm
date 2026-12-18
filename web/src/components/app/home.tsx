@@ -344,6 +344,7 @@ function More({ r, orgId, onDesk, workshops, ctl }: { r: CaseRow; orgId: string;
   const { t } = useT();
   const router = useRouter();
   const [sent, setSent] = useState(false);
+  const [moved, setMoved] = useState(false); // a file was sent to a case that had moved on: said here, the card itself goes with the refresh
   const [ask, setAsk] = useState(false);
   // "Received" stays a moment after the upload (the case has moved on by then), then the card is back to what the case needs
   useEffect(() => { if (!sent) return; const id = window.setTimeout(() => setSent(false), 4000); return () => window.clearTimeout(id); }, [sent]);
@@ -386,7 +387,7 @@ function More({ r, orgId, onDesk, workshops, ctl }: { r: CaseRow; orgId: string;
   const job = sent || r.status === "pending_doc" || (r.status === "failed" && userFixable(r.error ?? null))
     ? (
       <>
-        <ul className="overflow-hidden rounded-[18px]"><NeedCard row={r} orgId={orgId} sent={sent ? "files" : undefined} onSent={() => setSent(true)} onBusy={ctl.onUpload} onPhotos={() => { if (!DESK_WAITS.includes(r.status)) setDeskOpen((v) => !v); }} /></ul>
+        <ul className="overflow-hidden rounded-[18px]"><NeedCard row={r} orgId={orgId} sent={sent ? "files" : undefined} onSent={() => setSent(true)} onMoved={() => setMoved(true)} onBusy={ctl.onUpload} onPhotos={() => { if (!DESK_WAITS.includes(r.status)) setDeskOpen((v) => !v); }} /></ul>
       </>
     )
     : r.status === "failed" ? <RetryHere r={r} look={ctl.look} relist={ctl.relist} />
@@ -404,6 +405,7 @@ function More({ r, orgId, onDesk, workshops, ctl }: { r: CaseRow; orgId: string;
         </div>
       )}
       {r.stop && <StopCard r={r} stop={r.stop} relist={ctl.relist} onNames={folded && namesCard ? () => setDeskOpen(true) : undefined} onDelete={folded && r.canDelete ? () => setAsk(true) : undefined} />}
+      {moved && !(r.status === "pending_doc" || (r.status === "failed" && userFixable(r.error ?? null))) && <p role="alert" className="field-error mt-3" data-testid="case-moved">{t("dash.d.moved")}</p>}
       {!(folded && job === namesCard) && job}
       {deskOpen && desk}
       <Brief r={r} workshops={workshops} relist={ctl.relist} onFiles={setFiles} filesInDesk={hasDesk} />

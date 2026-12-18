@@ -145,10 +145,24 @@ def test_a_priced_catalogue_twin_takes_the_price_settled_on_its_manual_copy_row(
     fp = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(fp)
     rows = [_row("Door Striker [All]", "95.00"), _row("Bonnet", "300.00")]
-    out = fp.plan("TST1", [], rows, [], MYVI, {"Door Striker [All]": "120.00"})
+    tw = {"Door Striker [All]": "120.00"}
+    out = fp.plan("TST1", [], rows, [], MYVI, tw, tw)
     assert out == {"Door Striker [All]": ("120.00", fp.SETTLED, 99)}  # its own forced write; a row with no twin is left alone
-    assert fp.plan("TST1", [], [_row("Door Striker [All]", "120.00")], [], MYVI, {"Door Striker [All]": "120.00"}) == {}  # already the same
-    assert fp.plan("TST1", [], [_row("Door Striker [All]", "95.00")], [], MYVI, {"Door Striker [All]": "0.00"}) == {}  # never a stopped 0.00
+    assert fp.plan("TST1", [], [_row("Door Striker [All]", "120.00")], [], MYVI, tw, tw) == {}  # already the same
+    assert fp.plan("TST1", [], [_row("Door Striker [All]", "95.00")], [], MYVI, {"Door Striker [All]": "0.00"}, {"Door Striker [All]": "0.00"}) == {}
+    # round 4: a twin the code only recorded (no price stop, nobody settled it) never overwrites a price a person typed
+    assert fp.plan("TST1", [], rows, [], MYVI, tw) == {} and fp.plan("TST1", [], rows, [], MYVI, tw, {}) == {}
+
+
+def test_only_a_twin_whose_price_a_person_settled_is_a_settled_twin(tmp_path):
+    b = str(tmp_path)
+    mp.save(b, "TST1", {"case_id": "1", "rules_hash": "x", "rows": {
+        "manual|A|10": {"twin": "A [All]", "twin_price": "50.00", "applied": "50.00"},  # priced by the code, no stop
+        "manual|B|10": {"twin": "B [All]", "twin_price": "70.00", "applied": "70.00", "settled": True},
+        "manual|C|10": {"twin": "C [All]", "twin_price": "40.00", "applied": "45.00", "settled": True},  # twin value is not the settled one
+    }})
+    assert mp.twin_prices(b, "TST1") == {"A [All]": "50.00", "B [All]": "70.00", "C [All]": "40.00"}
+    assert mp.settled_twins(b, "TST1") == {"B [All]": "70.00"}
 
 
 def test_agent_price_is_ignored_and_switch_off_keeps_it(tmp_path):

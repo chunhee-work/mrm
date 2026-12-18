@@ -140,7 +140,12 @@ def sweep_batches(repo, env=None, **kw) -> int:
     known = repo.case_ends(ids)  # {id: (plate, ended)}
     n = 0
     for cid in ids:
-        plate, ended = known.get(cid, ("", True))
+        if cid in known:
+            plate, ended = known[cid]
+        else:
+            # not in the database: purged only when the database knows at least one of the other folders (a worker pointed at
+            # another database must not empty every waiting case's folder) and the folder was untouched for a week
+            plate, ended = "", bool(known) and cid in left_batches(env, older_than=7 * 86400.0, now=kw.get("now"))
         if ended and purge({"id": cid, "plate": plate}, env):
             n += 1
     return n
@@ -454,6 +459,8 @@ class _HostLock:
             except BlockingIOError:
                 if not wait or (until and until()):
                     return False
+                if mac_run.STOPPING:  # a deploy restart: this wait must not outlive the stop (review r4)
+                    raise WorkerStopping()
                 progress.tick()  # waiting for another case's script is not "stuck" (egm r5)
                 time.sleep(2)
 
@@ -478,6 +485,8 @@ class _HostLock:
                     self._take(fcntl.LOCK_SH, wait=True)  # not atomic: another pull may slip in between, so the commit is read again
                 return self._same(line)
             while _want_holder():  # a due pull waits for the running scripts: no new one starts before it
+                if mac_run.STOPPING:
+                    raise WorkerStopping()
                 progress.tick()
                 time.sleep(2)
             self._take(fcntl.LOCK_SH, wait=True)
@@ -696,6 +705,18 @@ def _logged_out(run: mac_run.MacRun, phase: str, common: dict):
 RETRY_TRIES = 3  # as the loop's own "worker error" retries
 
 
+class WorkerStopping(Exception):
+    """The worker is stopping (a deploy restart) while this job waited for the host lock: no script was started."""
+
+
+def _restart_outcome(phase: str):
+    """A job that only waited when the worker stopped: given back like a script the stop cut off, its try not counted."""
+    from .pipeline import Outcome
+
+    return Outcome("requeue", error="worker_restart",
+                   event=f"Phase {phase} interrupted (the worker was restarted). It runs again by itself from where it stopped."[:EVENT_MAX])
+
+
 def _cut_off(run: mac_run.MacRun, phase: str, driver, common: dict):
     """A run that was cut off or broke on something passing is put back, not left for a person (owner: the worker stops only for a
     missing document and for 完成): the script was killed by a signal (a worker restart also ends the batch scripts), or a script
@@ -808,6 +829,8 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
     try:
         lock = _lock(acc, rules.refresh)
         rules_line = lock.__enter__()  # the rules are pulled before any script of this host runs again (or the pull is skipped)
+    except WorkerStopping:
+        return _restart_outcome("A")
     except rules.RulesMissing as e:
         odo = _odo_cost.pop(str(case.get("id") or ""), "")
         return Outcome("failed", case_status="waiting_user", error="rules_missing", event=f"Phase A stopped. {e}"[:EVENT_MAX],
@@ -878,6 +901,8 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
     try:
         lock = _lock(acc, rules.refresh)
         rules_line = lock.__enter__()  # the rules are pulled before any script of this host runs again (or the pull is skipped)
+    except WorkerStopping:
+        return _restart_outcome("B")
     except rules.RulesMissing as e:
         odo = _odo_cost.pop(str(case.get("id") or ""), "")
         return Outcome("failed", case_status="waiting_user", error="rules_missing", event=f"Phase B stopped. {e}"[:EVENT_MAX],

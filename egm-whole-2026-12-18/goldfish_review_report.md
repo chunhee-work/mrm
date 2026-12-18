@@ -156,3 +156,43 @@ Ten fresh reviewers (8 code areas, design, zoom-out). Result: NOT clean. No Bloc
 | S17 | Major | #46 changes a live Merimen write (`setprices.mjs` with FORCE for the twin) | Needs a live test on spare case 22322366 before it is trusted, with S1-S3 |
 | S18 | Nit | Stop texts say "press 完成 again" where only Try again (or Undo + 完成) starts a new Phase B | ACCEPT: the stop popup's button is Try again; texts are matched by `case-stop.ts` |
 | S19 | Nit | Other Nits listed by the reviewers (labour regex order, dead name-map rules, health port on all interfaces, heartbeat throttle, relogin tab on time-out, launchd plist not in the repo, `run_job` load outside the retry, CI `--if-present`, Strix skipped on fork PRs) | ACCEPT: no user-visible fault on the live path |
+
+## Round 4
+
+Ten fresh reviewers. Not clean: 17 Major findings (8 of them half fixes of earlier rounds). All fixed except S20.
+
+### Earlier fixes that had to be corrected
+
+| # | What was wrong with the fix | Corrected |
+|---|---|---|
+| 46 (again) | The forced twin-price write also overwrote a price a person typed on a twin that was not settled | Only twins whose manual copy row is settled, applied and equal in money are forced (`settled_twins`) |
+| 35 (again) | `MERIMEN_DRYRUN="on "` passed the refusal and then counted as OFF | The raw value is compared; test added |
+| 16 (again) | A login check where nothing was typed (wrong key, not the login page) and whose put-back could not be written became the "no clear answer" stop | The typing mark is written at the moment of typing; an unwritten put-back is written first on the next pass |
+| 40 (again) | A job waiting for the head-start planner or the host lock when the worker stops still lost a try | Those waits end on stop and the job is given back as `worker_restart` |
+| 39 (again) | The deny list named every kept folder for ever | Only folders that still hold case files |
+| 42 (again) | The sweep purged a folder when the database simply did not return its id | Only with a non-empty answer and a folder untouched for 7 days; skipped in login-only mode |
+| 33 (again) | The file keeper marked nothing before its first batch | Marks before the first batch and after each |
+| 34 (again) | The "moved" message was lost when the card disappeared | Home and the case page keep and show it |
+| 48 (again) | Credit windows: the grant window could start before the 30 days asked from the API; overage before the Console reading was counted twice | Own window for the credit; overage before the reading is left out; tests |
+| 47 (again) | `chkorder` still printed "photos 0" for any page without the list | No count line unless the list page is there; Phase B's second read is "not read", never 0 |
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 50 | Major | A rejected password or a lock shown outside the message boxes read as "unknown", so the same password was typed again every few seconds | FIX: every visible message box is read, plus the page text for a rejection or a lock only (the loose phrases stay out) |
+| 51 | Major | `followup_cases` read the jobs by case status a second time: a case that changed in between was judged with no jobs and got a stray Phase A / B job | FIX: jobs are read by the ids just read; `enqueue` inserts only while the case is still where the step belongs |
+| 52 | Major | `listdocs_pdf.mjs` printed 0 for a list that did not load (every PDF uploaded again) | FIX: -1 / LOGGEDOUT |
+| 53 | Major | `cmtread`, `emptycond`, `selstate`, `miscread` printed "nothing there" for a page that did not load; `finish.py` then wrote its comments over the page's | FIX: NOTLOADED; `finish.py` reads once more, then writes no pair / hinge comment and says so |
+| 54 | Major | The worklist was read 60 rows deep | FIX: 500, with a TRUNCATED line on stderr at the cap |
+| 55 | Major | Labour type from a model text: ADVANCE read as a van, "D/C 4 DR" as a saloon | FIX: whole words, pick-up first |
+| 56 | Major | Badge brand from "KIA/CERATO" or "MERCEDES BENZ" was wrong (worker and website) | FIX |
+| 57 | Major | The colour photo could be "Interior View" or a number plate | FIX: a whole-car name first |
+| 58 | Minor | Phase B stop when `chkorder` printed no line; `apply_plan` with a plan missing CP/N/R; precedent line with a plate; `models.json` written in place; a banned name with no alternative kept its score; `_fresh_draft` passed the worker's keys to the rules script; start line for `WORKER_CHROME_AUTO` | FIX |
+
+### Settled in round 4, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S20 | Major | Playbook 06 says the Phase B "redrop" heal runs on the website since 2026-12-18; the code keeps it Mac only (`not WORKER`) | ESCALATE: turning it on changes a live upload path and needs a test on spare case 22322366 first; the playbook text is the owner's |
+| S21 | Nit | Not changed this round: the take-back window also matches a lease just renewed; `finish_verify` mails when its UPDATE changed nothing; a same-plate wait keeps Neon awake; `fetch_bytes` has no hard deadline; old settings files of the planner; OTP mail text; stale relogin tests and a docstring; `setup.sh` hides a failed install; a rules pull can wait behind a hung script; `dry_done` re-queue with DRYRUN on; json files of deleted cases outside the batch folder; `retryPhotoModel` vs a running job's write; two plate normalisations; the files route debit before its UPDATE (same shape as S10); platforms page after the grant's end; naming-desk and profile-card items; toyyibPay list parse; `.env.example` names | ACCEPT for now: none loses data or writes to Merimen wrongly; listed for a later pass |

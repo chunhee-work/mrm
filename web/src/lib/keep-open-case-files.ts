@@ -51,13 +51,16 @@ export async function keepOpenCaseFiles(rewrite: (path: string) => Promise<boole
       const todo = last ? paths.filter((p) => p > last) : paths;
       const mark = (path: string) => db.insert(schema.auditLog).values({ orgId: k.orgId, userId: null, action: "files.keep.try", detail: `${k.id}:${path}` }).then(() => {}, () => {});
       let n = 0;
+      // before the first batch: a run the platform kills inside it (a file too big to finish in time) must still leave a mark, or
+      // this case would stay at the front and block every later case, night after night (review 2026-12-18 round 4)
+      if (todo.length) await mark(last);
       for (let i = 0; i < todo.length; i += PARALLEL) {
         if (Date.now() - t0 > BUDGET_MS) throw new OutOfTime(); // no `files.keep` mark: the case is not done; the try mark below says where to go on
         const part = todo.slice(i, i + PARALLEL);
         n += (await Promise.all(part.map(rewrite))).filter(Boolean).length;
-        // late in the run a batch may be the last thing this function does (a big file can outlast the platform's limit): leave
-        // the mark after every batch from then on, so a killed run still moves this case to the back and goes on from here
-        if (Date.now() - t0 > BUDGET_MS / 3 && i + PARALLEL < todo.length) await mark(part[part.length - 1]);
+        // any batch may be the last thing this function does (a big file can outlast the platform's limit): the mark after every
+        // batch moves a killed run's case to the back and lets it go on from here
+        if (i + PARALLEL < todo.length) await mark(part[part.length - 1]);
       }
       await db.insert(schema.auditLog).values({ orgId: k.orgId, userId: null, action: "files.keep", detail: k.id }); // last: a failed case is tried again
       out.cases++; out.files += n;

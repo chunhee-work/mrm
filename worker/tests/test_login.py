@@ -281,7 +281,76 @@ def test_a_typing_mark_that_cannot_be_written_types_nothing(monkeypatch):
 
     monkeypatch.setattr(chrome_ports, "current", lambda cfg: PM())
     monkeypatch.setattr(chrome_ports, "same_browser", lambda port: True)
+    from autopilot_worker import login_flow
+
+    monkeypatch.setattr(login_flow, "open_secret", lambda *a, **k: "x")
     loop._verify_wait.clear()
     loop.verify_once(Cfg(), Repo(), fetch_page=lambda *a, **k: (_ for _ in ()).throw(AssertionError("typed")), master=b"k")
     loop._verify_wait.clear()
     assert done and done[0].get("release") and done[0]["reason"] == "offline"
+
+
+def test_a_put_back_whose_write_failed_is_written_first_on_the_next_pass_and_a_wrong_key_is_never_marked(monkeypatch):
+    """review r4: nothing was typed (wrong key), the put-back could not be written; the check must not become the stop."""
+    import pytest
+
+    from autopilot_worker import chrome_ports, loop
+    from autopilot_worker.db import DbError
+
+    calls, marks = [], []
+
+    class Repo:
+        down = True
+
+        def stale_checks(self, minutes=15, typed=True):
+            return []
+
+        def claim_verify(self, skip=()):
+            return {"org_id": "o1"} if self.down else None
+
+        def mark_typing(self, org):
+            marks.append(org)
+
+        def owner_email(self, org):
+            return None
+
+        def verify_state(self, org):
+            return "checking"
+
+        def finish_verify(self, org, decision, email_to=None, poster=None):
+            if self.down:
+                raise DbError("away")
+            calls.append(decision)
+
+    class PM:
+        accounts = {"acc": 9322}
+
+        def account(self, org): return "acc"
+        def is_auto(self, org): return False
+
+    class Cfg:
+        mailer = None
+        slots = 1
+
+    monkeypatch.setattr(chrome_ports, "current", lambda cfg: PM())
+    monkeypatch.setattr(chrome_ports, "same_browser", lambda port: True)
+    monkeypatch.setattr(loop.time, "sleep", lambda s: None)
+    loop._verify_wait.clear(); loop._unwritten_release.clear()
+    repo = Repo()
+    with pytest.raises(DbError):
+        loop.verify_once(Cfg(), repo, fetch_page=lambda *a, **k: (_ for _ in ()).throw(AssertionError("typed")), master=b"k")
+    assert marks == [] and "o1" in loop._unwritten_release
+    repo.down = False
+    loop.verify_once(Cfg(), repo, fetch_page=None, master=b"k")
+    loop._verify_wait.clear()
+    assert calls and calls[0].get("release") and calls[0]["reason"] == "key_mismatch" and not loop._unwritten_release
+
+
+def test_a_rejection_shown_as_plain_page_text_is_read_and_a_help_link_is_not(monkeypatch):
+    from autopilot_worker.login_page import classify_login
+
+    u = "https://www.merimen.com.my/claims/index.cfm"
+    assert classify_login(url=u, has_password=True, body="Login. Invalid password. Try again") == "bad_credentials"
+    assert classify_login(url=u, has_password=True, body="Your account has been locked for 15 minutes") == "locked"
+    assert classify_login(url=u, has_password=True, body="Forgot your User ID or Password? Enter the security code OTP") == "unknown"
+    assert classify_login(url=u, has_password=False, body="invalid password") == "unknown"

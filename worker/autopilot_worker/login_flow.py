@@ -33,6 +33,7 @@ def page_result(page: dict) -> str:
         return classify_login(
             url=page.get("url") or "",
             text=page.get("text") or "",
+            body=page.get("body") or "",
             has_password=bool(page.get("has_password")),
             has_otp=bool(page.get("has_otp")),
         )
@@ -89,7 +90,7 @@ def read_login_output(stdout) -> dict:
         return dict(_OFFLINE)
     if final.get("result") or final.get("offline") or final.get("error") or not isinstance(final.get("url"), str):
         return dict(_SENT_UNREAD)
-    return {"submitted": True, "url": final["url"], "text": str(final.get("text") or ""), "has_password": bool(final.get("has_password")), "has_otp": bool(final.get("has_otp"))}
+    return {"submitted": True, "url": final["url"], "text": str(final.get("text") or ""), "body": str(final.get("body") or ""), "has_password": bool(final.get("has_password")), "has_otp": bool(final.get("has_otp"))}
 
 
 def run_script(argv: list[str], payload: str, env: dict, timeout: float, popen=subprocess.Popen) -> tuple[str | None, bool]:

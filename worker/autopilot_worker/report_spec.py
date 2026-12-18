@@ -213,11 +213,27 @@ _MODEL_LABOUR = (
 )
 
 
+def _labour_in_model(m: str) -> str | None:
+    """A body named inside a model text, whole words only (review r4): labour_rx is written for the RC body-type field, and on a
+    model text its loose "van" / "5 d" / "4 d" read ADVANCE as MPV and a "D/C 4 DR" pick-up as a saloon. Pick-up words first."""
+    if re.search(r"pick\s*-?\s*up|double\s*cab|\bd/c\b|\b4x4\b|\bsuv\b|\bwagon\b|\bestate\b", m):
+        return "4X4|SUV|ESTATE|PICK"
+    if re.search(r"\bmpv\b|multi\s*purpose|\b(mini)?van\b", m):
+        return "MPV"
+    if re.search(r"\b3\s*d(?:r|oors?)\b.*hatch|three\s*door", m):
+        return "3 DR HATCH"
+    if re.search(r"hatch|\b5\s*d(?:r|oors?)\b|five\s*door", m):
+        return "5 DR HATCH"
+    if re.search(r"saloon|sedan|\b4\s*d(?:r|oors?)\b|four\s*door", m):
+        return "4 DR|SALOON"
+    return None
+
+
 def labour_from_model(model: str) -> str | None:
     m = (model or "").lower()
     if not m:
         return None
-    hit = labour_rx(m)  # a model text that names the body ("Myvi 2011 On 5 Dr Hatch") wins
+    hit = _labour_in_model(m)  # a model text that names the body ("Myvi 2011 On 5 Dr Hatch") wins
     if hit:
         return hit
     for rx, lab in _MODEL_LABOUR:

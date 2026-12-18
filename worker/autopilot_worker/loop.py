@@ -338,7 +338,7 @@ def maybe_sweep_batches(cfg: Config, repo, *, every: float = 3600.0, now=time.mo
     """Hourly, on the Mac-script path: the customer files of deleted and finished cases leave the host (mac_phase.sweep_batches)."""
     from . import mac_phase
 
-    if not mac_phase.enabled() or not hasattr(repo, "case_ends") or now() - _last_batch_sweep[0] < every:
+    if getattr(cfg, "login_only", False) or not mac_phase.enabled() or not hasattr(repo, "case_ends") or now() - _last_batch_sweep[0] < every:
         return 0
     _last_batch_sweep[0] = now()
     try:
@@ -366,6 +366,10 @@ def verify_wait_seconds(n: int) -> int:
     return min(VERIFY_WAIT_MAX, 2 ** max(n, 1))
 
 
+# org -> a put-back (nothing typed) whose write failed three times. Written first on the next pass.
+_unwritten_release: dict[str, dict] = {}
+
+
 def _close_stale_checks(cfg: Config, repo) -> None:
     """A check left at `checking` long ago has no result and never will. The password is not typed again: the firm gets the
     "no clear answer" stop and saves its login again."""
@@ -374,10 +378,9 @@ def _close_stale_checks(cfg: Config, repo) -> None:
     stale = getattr(repo, "stale_checks", None)
     if stale is None:
         return
-    try:
-        never = stale(typed=False)
-    except TypeError:  # a repo without the split
-        never = []
+    import inspect
+
+    never = stale(typed=False) if "typed" in inspect.signature(stale).parameters else []  # a repo without the split
     for org in never:
         # the check never reached Merimen (the claim's answer was lost, or its put-back could not be written): nothing was typed,
         # so it is simply asked again. No stop, no mail (review 2026-12-18)
@@ -401,6 +404,10 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
     from .login_page import release_verify
 
     try:
+        for o, d in list(_unwritten_release.items()):  # a put-back that could not be written: before anything is called stale
+            if getattr(repo, "verify_state", lambda _o: "checking")(o) == "checking":
+                repo.finish_verify(o, d, email_to=None, poster=None)
+            _unwritten_release.pop(o, None)
         _close_stale_checks(cfg, repo)
     except DbError:
         pass  # the next pass asks again
@@ -440,10 +447,21 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
             decision = release_verify("shared_chrome")
         else:
             if chrome_ports.same_browser(port):
-                try:  # the mark must land before anything may be typed: without it a check left at `checking` counts as never typed
-                    getattr(repo, "mark_typing", lambda _o: None)(org)
-                    decision = run_verify(claimed, master, lambda user, password: fetch_page(user, password, port))
-                except DbError:
+                # the mark must land before anything may be typed: without it a check left at `checking` counts as never typed.
+                # It is written at the last moment (the login is already decrypted), so a check that never reaches the page
+                # (key_mismatch) carries no mark; a mark that cannot be written means nothing is typed (review r4)
+                failed: list[bool] = []
+
+                def fetch(user, password):
+                    try:
+                        getattr(repo, "mark_typing", lambda _o: None)(org)
+                    except DbError:
+                        failed.append(True)
+                        return {"offline": True, "submitted": False}
+                    return fetch_page(user, password, port)
+
+                decision = run_verify(claimed, master, fetch)
+                if failed:
                     decision = release_verify("offline")
             else:  # another Chrome answers on this auto port now: the login is never typed into it
                 decision = release_verify("offline")
@@ -473,6 +491,10 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
             break
         except DbError:
             if i == 2:
+                if decision.get("release"):
+                    # nothing was typed, and the row may carry a typing mark: the put-back is written first on the next pass,
+                    # so this check never becomes the "no clear answer" stop (review r4)
+                    _unwritten_release[org] = decision
                 raise  # the next pass writes the "no clear answer" stop for a check left at `checking` (_close_stale_checks)
             time.sleep(2.0 * (i + 1))
             state = getattr(repo, "verify_state", lambda _o: "checking")(org)

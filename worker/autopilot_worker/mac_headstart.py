@@ -300,7 +300,13 @@ def plan(batch: str, plate: str, phase_b_out: str = "", *, test: bool = False, r
     limit = now() + (wait if wait is not None else int(os.environ.get("WORKER_PLANNER_TIMEOUT") or 900))
     meta = _load(_p(batch, "pid", plate), {}) or {}
     pid = meta.get("pid")
+    from . import mac_run
+
     while pid and not os.path.exists(_p(batch, "done", plate)) and _alive(int(pid)) and now() < limit:
+        if mac_run.STOPPING:
+            # a deploy restart: the wait ends now and the job is given back (mac_run turns this into a cut-off run, mac_phase
+            # into `worker_restart`). The head start keeps running by itself and the next run uses it (review r4)
+            return False, "the worker is stopping"
         progress.tick()  # waiting on our own planner is not "stuck" (the limit above ends the wait)
         sleep(5)
     done.update(_load(_p(batch, "done", plate), {}) or {})

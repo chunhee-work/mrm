@@ -82,7 +82,14 @@ def _has(blob: str, phrases: tuple[str, ...]) -> bool:
     return False
 
 
-def classify_login(*, url: str = "", text: str = "", has_password: bool = False, has_otp: bool = False) -> str:
+# Read in the whole page text too (not only the message boxes), and only while the password box is still there: a rejection or a
+# lock shown as plain text must stop the next try (review r4). The loose phrases stay out: "user id or password" is also what a
+# "forgot your user id or password?" link says.
+_BODY_BAD = tuple(p for p in _BAD if p not in ("user id or password", "userid or password", "username or password", "tidak sah"))
+_BODY_LOCKED = tuple(p for p in _LOCKED if p != "locktime")
+
+
+def classify_login(*, url: str = "", text: str = "", has_password: bool = False, has_otp: bool = False, body: str = "") -> str:
     """One of success, bad_credentials, locked, otp, unknown. Input text is not copied into the result."""
     blob = (text or "").lower()
     if _logged_in(url) and not has_password:
@@ -97,6 +104,12 @@ def classify_login(*, url: str = "", text: str = "", has_password: bool = False,
         return RESULT_BAD
     if has_otp:
         return RESULT_OTP
+    if has_password and body:
+        whole = body.lower()
+        if _has(whole, _BODY_LOCKED):
+            return RESULT_LOCKED
+        if _has(whole, _BODY_BAD):
+            return RESULT_BAD
     return RESULT_UNKNOWN
 
 

@@ -609,9 +609,15 @@ def _say_merimen_path(cfg, env=None, out=None) -> list[str]:
     # is not "on" (On, 1, true, yes): it silently means off
     names = ("EXT_CONNECT", "PHOTO_WORKER", "MERIMEN_LOGIN", "MERIMEN_RELOGIN", "MERIMEN_WRITES", "WORKER_SUBMIT", "WORKER_UI",
              "MERIMEN_DRYRUN", "WORKER_LOGIN_ONLY", "WORKER_CHROME_AUTO", "STEP2_AI")
-    lines.append("switches: " + " ".join(f"{n}={'on' if e.get(n, '') == 'on' else 'off'}" for n in names))
+    from . import chrome_ports as _cp
+
+    # WORKER_CHROME_AUTO has its own, looser reader (On, " on "): the line says what that reader says (review r4)
+    is_on = lambda n: _cp.auto_on(e) if n == "WORKER_CHROME_AUTO" else e.get(n, "") == "on"  # noqa: E731
+    lines.append("switches: " + " ".join(f"{n}={'on' if is_on(n) else 'off'}" for n in names))
     for n in names:
         v = str(e.get(n) or "")
+        if n == "WORKER_CHROME_AUTO" and is_on(n):
+            continue
         if v and v != "on" and v.strip().lower() not in ("off", "0", "false", "no"):
             lines.append(f"WARNING: {n} is set to a value that is not exactly \"on\", so it counts as OFF. Write {n}=on.")
     if e.get("MERIMEN_LOGIN", "") == "on" and not str(e.get("MERIMEN_CRED_KEY") or "").strip():
@@ -631,9 +637,9 @@ def refuse_mistyped_safety(env=None) -> None:
     not exactly "on" (On, 1, true) silently means off, so the worker would write to Merimen or take real jobs: refuse to start."""
     e = os.environ if env is None else env
     for n in ("MERIMEN_DRYRUN", "WORKER_LOGIN_ONLY"):
-        v = str(e.get(n) or "").strip()
-        if v and v != "on" and v.lower() not in ("off", "0", "false", "no"):
-            raise SystemExit(f'{n} is set to "{v}", which is not exactly "on" and would count as OFF. Write {n}=on (or {n}=off) and start again.')
+        v = str(e.get(n) or "")  # the raw value, as every reader compares it: "on " (a trailing space or a CR) is not "on" either
+        if v and v != "on" and v.strip().lower() not in ("off", "0", "false", "no", ""):
+            raise SystemExit(f'{n} is set to {v!r}, which is not exactly "on" and would count as OFF. Write {n}=on (or {n}=off) and start again.')
 
 
 def fill_slots(cfg, repo, pool, stopping, *, relogin_ready: bool, skip_orgs) -> None:

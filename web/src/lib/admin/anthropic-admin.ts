@@ -1,3 +1,4 @@
+import { creditConfig } from "./credit";
 import { z } from "zod";
 
 // Near-real-time spend of the Anthropic organization, from the Admin API (needs ANTHROPIC_ADMIN_KEY).
@@ -7,7 +8,9 @@ import { z } from "zod";
 // Best-effort cache per server instance (60 s fresh, up to 1 h stale when Anthropic is unreachable). Never throws.
 export type Day = { date: string; usd: number };
 export type KeySpend = { id: string | null; name: string | null; hint: string | null; usd: number; today: number; isApp: boolean };
-export type OrgData = { days: Day[]; keys: KeySpend[]; refreshedAt: string | null; truncated: boolean; split: boolean };
+/** creditDays: every day from the free grant's first day on (the 30-day `days` no longer hold it once the grant is older than
+ * 30 days, and the credit sums then shrank day by day; review 2026-12-18 round 4). Absent on the old report: use `days`. */
+export type OrgData = { days: Day[]; keys: KeySpend[]; refreshedAt: string | null; truncated: boolean; split: boolean; creditDays?: Day[] };
 export type OrgSpend =
   | { state: "not_connected" }
   | ({ state: "unavailable"; reason: string; staleAt: number | null } & Partial<OrgData>)
@@ -56,6 +59,12 @@ export async function orgSpend(opts: { key?: string; appKey?: string; fetchImpl?
   const start = new Date(now - 30 * 86400000);
   start.setUTCHours(0, 0, 0, 0);
   const startQ = encodeURIComponent(start.toISOString());
+  const from30 = start.toISOString().slice(0, 10);
+  // the key analytics are asked from the grant's first day when that is earlier (never more than 120 days back)
+  const since = Date.parse(`${creditConfig().since}T00:00:00Z`);
+  const wide = new Date(Math.max(Math.min(start.getTime(), Number.isFinite(since) ? since : start.getTime()), now - 120 * 86400000));
+  wide.setUTCHours(0, 0, 0, 0);
+  const wideQ = encodeURIComponent(wide.toISOString());
   const todayKey = new Date(now).toISOString().slice(0, 10);
 
   try {
@@ -64,7 +73,7 @@ export async function orgSpend(opts: { key?: string; appKey?: string; fetchImpl?
     let refreshedAt: string | null = null, more = false, page: string | null = null, status = 200, bad = false;
     for (let i = 0; i < MAX_PAGES; i++) {
       const end = encodeURIComponent(new Date(now).toISOString());
-      const res = await get(`/v1/organizations/analytics/cost?starting_at=${startQ}&ending_at=${end}&time_bucket_width=1d&group_by%5B%5D=api_key_id&limit=1000${page ? `&page=${encodeURIComponent(page)}` : ""}`, true);
+      const res = await get(`/v1/organizations/analytics/cost?starting_at=${wideQ}&ending_at=${end}&time_bucket_width=1d&group_by%5B%5D=api_key_id&limit=1000${page ? `&page=${encodeURIComponent(page)}` : ""}`, true);
       status = res.status;
       if (!res.ok) break;
       const p = Analytics.safeParse(await res.json().catch(() => null));
@@ -82,10 +91,13 @@ export async function orgSpend(opts: { key?: string; appKey?: string; fetchImpl?
     if (status !== 200 && rows.length > 0) return fail(`Unexpected answer (${status})`);
     if (status === 200) {
       const perDay = new Map<string, number>();
+      const perAll = new Map<string, number>();
       const perKey = new Map<string, { usd: number; today: number }>();
       for (const r of rows) {
         const usd = (Number(r.cost.amount) || 0) / 100; // amounts are cents, decimal strings
         const d = r.starting_at.slice(0, 10);
+        perAll.set(d, (perAll.get(d) ?? 0) + usd);
+        if (d < from30) continue; // older than the page's 30 days: only the credit sums use it
         perDay.set(d, (perDay.get(d) ?? 0) + usd);
         const k = r.group?.api_key_id ?? "";
         const e = perKey.get(k) ?? { usd: 0, today: 0 };
@@ -107,7 +119,8 @@ export async function orgSpend(opts: { key?: string; appKey?: string; fetchImpl?
         return { id: id || null, name: n?.name ?? null, hint: n?.hint ?? null, usd: v.usd, today: v.today, isApp: !!id && hintMatches(n?.hint, appKey) };
       }).sort((a, b) => b.usd - a.usd);
       const days = [...perDay.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([date, usd]) => ({ date, usd }));
-      const data: OrgData = { days, keys, refreshedAt, truncated: more, split: true };
+      const creditDays = [...perAll.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([date, usd]) => ({ date, usd }));
+      const data: OrgData = { days, keys, refreshedAt, truncated: more, split: true, creditDays };
       last = { at: now, data };
       return { state: "ok", fetchedAt: now, ...data };
     }

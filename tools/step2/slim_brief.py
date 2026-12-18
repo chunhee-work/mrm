@@ -122,14 +122,17 @@ def precedent(p, meta):
     """N / R / CM of the latest plans for the same make + model (index ~/mrm-bot/s2/models.json, kept by this script)."""
     f = os.path.join(H, "s2", "models.json"); M = jload(f, {}) or {}
     if meta and M.get(p) != meta:
-        M[p] = meta; json.dump(M, open(f, "w"), ensure_ascii=False, indent=0)
+        M[p] = meta
+        tmp = f"{f}.{os.getpid()}.tmp"   # up to 20 planners at once: never a half-written index (a broken read would wipe it)
+        json.dump(M, open(tmp, "w"), ensure_ascii=False, indent=0); os.replace(tmp, f)
     key = lambda t: " ".join(t.lower().split()[:2])
     same = [q for q, t in M.items() if q != p and meta and key(t) == key(meta) and os.path.exists(os.path.join(H, "s2", f"final_plan_{q}.json"))]
     same.sort(key=lambda q: -os.path.getmtime(os.path.join(H, "s2", f"final_plan_{q}.json")))
     out = []
     for q in same[:2]:
         P = jload(os.path.join(H, "s2", f"final_plan_{q}.json"), {}) or {}
-        out.append(f"- {q} ({M[q]}): N {json.dumps(P.get('N', []))} | R {json.dumps(P.get('R', []))} | CM {json.dumps(P.get('CM', []))}")
+        # no plate: the other case may be another firm's, and this text goes to an agent whose last line is shown on the case page
+        out.append(f"- an earlier case ({M[q]}): N {json.dumps(P.get('N', []))} | R {json.dumps(P.get('R', []))} | CM {json.dumps(P.get('CM', []))}")
     # the user's FINAL labour for cases of this model in memory/labour-diff-log.md (plates from the playbook-10 headings of this model)
     mk, md = (meta.split() + ["", ""])[:2]
     pl = set()

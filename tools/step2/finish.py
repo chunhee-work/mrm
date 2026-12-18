@@ -100,10 +100,18 @@ def one(p):
     if o:
         out.append("prices: " + " | ".join(o.splitlines())); DIRTY.add(p)
     reuse = bool(F) and p not in DIRTY
-    try:
-        cm = F["cmt"] if reuse else json.loads(safe("cmtread.mjs", c, e) or "[]")
-    except ValueError:
-        cm = []
+    cm = F["cmt"] if reuse else None
+    for _ in range(2):   # review r4: a page that did not load prints NOTLOADED, not "[]": read once more, then "not read"
+        if isinstance(cm, list):
+            break
+        try:
+            cm = json.loads(safe("cmtread.mjs", c, e) or "null")
+        except ValueError:
+            cm = None
+    cm_read = isinstance(cm, list)
+    if not cm_read:
+        # the comments on the page are not known: nothing here may write a comment where one could already stand
+        cm = []; out.append("⚠ row comments not read (page did not load twice): pair / hinge comments NOT written, check before submitting")
     has = {n for n, v in cm if v.strip()}
     fix = {}
     R = R0 if reuse else rows(c, e)
@@ -149,17 +157,17 @@ def one(p):
     fpu = {x[0]: "" for x in R if re.match(r"^Front Panel Upper\b(?!.*\b(LH|RH)\b)", x[0]) and len(x) > 6 and str(x[6] or "").strip()}
     if fpu:
         f2 = f"{H}/s2/fpu_{p}.json"; json.dump(fpu, open(f2, "w"))
-        safe("setcmt.mjs", c, e, "session_base.txt", f2); out.append("side comment taken off: " + ", ".join(fpu))
+        safe("setcmt.mjs", c, e, "session_base.txt", f2); out.append("side comment taken off: " + ", ".join(fpu)); DIRTY.add(p)
     # playbook 07/08 (user 2026-12-11, web WUH1984: both Bumper Clips rows left at 1): every Bumper Clips row = 15, one set per bumper
     cq = [x for x in R if re.match(r"^Bumper Clips\b", x[0], re.I) and str(x[1]).strip() != "15"]
     if cq:
-        o = safe("setqty.mjs", c, e, "session_base.txt", json.dumps({"Bumper Clips": "15"})); out.append("clips qty 15: " + (o.strip()[-120:] or str(len(cq))))
+        o = safe("setqty.mjs", c, e, "session_base.txt", json.dumps({"Bumper Clips": "15"})); out.append("clips qty 15: " + (o.strip()[-120:] or str(len(cq)))); DIRTY.add(p)
         for x in cq:
             x[1] = "15"
     # user 2026-12-11: every Cowl Grille Clips row = 9
     wq = [x for x in R if re.search(r"Cowl.*Clip|Clip.*Cowl", x[0], re.I) and str(x[1]).strip() != "9"]
     if wq:
-        o = safe("setqty.mjs", c, e, "session_base.txt", json.dumps({_key(x): "9" for x in wq})); out.append("cowl clips qty 9: " + (o.strip()[-120:] or str(len(wq))))
+        o = safe("setqty.mjs", c, e, "session_base.txt", json.dumps({_key(x): "9" for x in wq})); out.append("cowl clips qty 9: " + (o.strip()[-120:] or str(len(wq)))); DIRTY.add(p)
         for x in wq:
             x[1] = "9"
     # b19 2026-12-17 (Mac QCL288 Yaris, catalogue = ONE value "Tailgate Hinge LH"): playbook 07: one Boot Lid / Tailgate Hinge row (or one
@@ -173,11 +181,11 @@ def one(p):
         for x in R:
             if _key(x) in rq: x[1] = "2"
     for k, d in rp.items():
-        if d["cmt"]: fix[k] = d["cmt"]
+        if d["cmt"] and cm_read: fix[k] = d["cmt"]
         if d.get("note"): out.append(f"⚠ {k} {d['note']}")
     for x in R:
         key = re.sub(r"\s*\[.*$", "", x[0]).strip()
-        if x[1] == "2" and re.search(CMT_RX, key) and not re.search(r"Door .*Hinge", key) and key not in has:
+        if x[1] == "2" and re.search(CMT_RX, key) and not re.search(r"Door .*Hinge", key) and key not in has and cm_read:
             ax = "Front" if re.search(r"\bF(ro)?nt\b|Front", key) else "Rear" if re.search(r"\bRe?a?r\b|Rear|Tailgate|Boot", key) else None
             if ax: fix[key] = f"{ax} LH & {ax} RH"
     # Mac b19 2026-12-16 (WSS2376): the two checks below need the full rows shape (field 5 catalogue/manual, field 6 comment); a short
@@ -224,7 +232,7 @@ def one(p):
         for l in hlines: print(f"{p} {l}", flush=True)
         for s_ in hstops: print(f"HINGE STOP {p} {s_}", flush=True)
         fix.update({"=" + k: v for k, v in hfix.items()}); hk = {"=" + k for k in hfix}   # "=" = full-text key in setcmt.mjs
-    else:
+    elif cm_read:
         fix.update(door_hinge_cmts(R, cm))
     # 2026-12-06 (WYP5152): Door Regulator Motor [LHF & RHR same] / [RHF & LHR same]: Front/Rear from the row's own bracket
     rfix, rlines = regulator_rule(R)

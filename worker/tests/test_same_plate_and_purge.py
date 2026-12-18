@@ -379,6 +379,10 @@ def test_left_folders_of_deleted_done_and_gone_cases_are_purged_hourly(tmp_path,
     for cid in os.listdir(root):
         if cid != "fresh001":
             os.utime(root / cid, (old, old))
+    (root / "gone0002" / "data").mkdir(parents=True)  # not in the database, but only two hours old: kept (a week first)
+    (root / "gone0002" / "data" / "P1.json").write_text("{}")
+    os.utime(root / "gone0002", (old, old))
+    os.utime(root / "gone0001", (old - 8 * 86400, old - 8 * 86400))
     monkeypatch.setenv("WORKER_BATCH_ROOT", str(root))
     monkeypatch.setattr(mac_plan, "MRM_BOT", str(tmp_path / "bot"))
     asked = []
@@ -389,10 +393,18 @@ def test_left_folders_of_deleted_done_and_gone_cases_are_purged_hourly(tmp_path,
             return {"deleted1": ("P1", True), "done0001": ("P1", True), "waiting1": ("P1", False), "running1": ("P1", False)}
 
     assert mac_phase.sweep_batches(Repo()) == 3
-    assert asked == [["deleted1", "done0001", "gone0001", "running1", "waiting1"]]  # not the fresh one, not the purged one
+    assert asked == [["deleted1", "done0001", "gone0001", "gone0002", "running1", "waiting1"]]  # not the fresh one, not the purged one
     left = {c: sorted(os.listdir(root / c)) for c in os.listdir(root)}
     assert left["deleted1"] == left["done0001"] == left["gone0001"] == ["ids.txt"]  # the duplicate guard's marks stay
-    assert left["waiting1"] == left["running1"] == left["fresh001"] == ["data", "ids.txt"]
+    assert left["waiting1"] == left["running1"] == left["fresh001"] == ["data", "ids.txt"] and left["gone0002"] == ["data"]
+
+    class Other:  # a database that knows none of the folders (the worker points at another one): nothing is purged
+        def case_ends(self, ids):
+            return {}
+
+    (root / "gone0003" / "data").mkdir(parents=True)
+    os.utime(root / "gone0003", (old - 8 * 86400, old - 8 * 86400))
+    assert mac_phase.sweep_batches(Other()) == 0 and os.path.isdir(root / "gone0003" / "data")
     sql = []
 
     class Db:

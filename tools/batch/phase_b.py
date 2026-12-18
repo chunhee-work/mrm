@@ -160,14 +160,19 @@ def main():
         wait_login()
         for p in plates:   # Merimen vs the OLD plan, before the plan file changes
             lf = os.path.join(b, f"merimen_labels_{p}.json"); os.environ["LABELS_OUT"] = lf
-            o = [l for l in safe("chkorder.mjs", p, *I[p]).strip().splitlines() if " photos " in l][-1]; m = re.search(r"photos (\d+) plan (\d+) mismatch (\d+)", o)
+            o = ([l for l in safe("chkorder.mjs", p, *I[p]).strip().splitlines() if " photos " in l] or [""])[-1]; m = re.search(r"photos (\d+) plan (\d+) mismatch (\d+)", o)
             os.environ.pop("LABELS_OUT", None)
+            if not m:   # no count line (a logged-out or broken page): unreadable, never "0 photos". Raised with a clear reason: the
+                # worker puts a crashed run back by itself (nothing was changed yet), where a STOP would wait for a person
+                raise RuntimeError(f"{p}: the photo list in Merimen could not be read (chkorder.mjs printed no count line)")
             have[p] = (int(m.group(1)), int(m.group(3))) if m else (0, 0)
             if m and int(m.group(1)) == 0:   # 2026-11-12: a flaky page load reads 0 photos -> read once more before deciding "upload"
                 os.environ["LABELS_OUT"] = lf
-                o = [l for l in safe("chkorder.mjs", p, *I[p]).strip().splitlines() if " photos " in l][-1]; m = re.search(r"photos (\d+) plan (\d+) mismatch (\d+)", o)
+                o = ([l for l in safe("chkorder.mjs", p, *I[p]).strip().splitlines() if " photos " in l] or [""])[-1]; m = re.search(r"photos (\d+) plan (\d+) mismatch (\d+)", o)
                 os.environ.pop("LABELS_OUT", None)
-                have[p] = (int(m.group(1)), int(m.group(3))) if m else (0, 0)
+                if not m:  # review r4: the second read printed no count line: not read is never "0 photos" (a second upload)
+                    raise RuntimeError(f"{p}: the photo list in Merimen could not be read (chkorder.mjs printed no count line)")
+                have[p] = (int(m.group(1)), int(m.group(3)))
             if WORKER and m and int(m.group(1)) == int(m.group(2)) == len(fileplan[p]) > 0 and int(m.group(3)) == 0 \
                     and [x[2] for x in oldplan[p]] != [x[2] for x in fileplan[p]]:  # chkorder reads labels only: they must tell the plans apart
                 # Merimen holds exactly the plan file (a hand fix, or a put-back whose relabel had finished): that is the old plan now

@@ -206,7 +206,10 @@ export const LOGIN_SIGNALS = `(() => JSON.stringify({
   hasPassword: !!document.querySelector("input[type=password]"),
   hasOtp: [...document.querySelectorAll("input")].some((e) => e.type !== "hidden" && !!(e.offsetWidth || e.offsetHeight) &&
     (e.autocomplete === "one-time-code" || (${otpName.toString()})(e.name || "") || (${otpName.toString()})(e.id || ""))),
-  text: (((document.querySelector(".error, .err, #msg, .alert, .warning") || {}).innerText) || "").replace(/\\s+/g, " ").slice(0, 500)
+  text: [...document.querySelectorAll(".error, .err, #msg, .alert, .warning")].filter((e) => !!(e.offsetWidth || e.offsetHeight))
+    .map((e) => e.innerText || "").join(" ").replace(/\\s+/g, " ").trim().slice(0, 500),
+  // the whole page, for a rejection or lock message shown outside those boxes; read for those two answers only (review r4)
+  body: (((document.body || {}).innerText) || "").replace(/\\s+/g, " ").slice(0, 2000)
 }))()`;
 
 export const AFTER_SUBMIT_MS = 15000; // how long the page is watched after the one submit
@@ -290,7 +293,7 @@ export async function runLogin({ port, cred, tabs = listTabs, attach = attachTab
     if (now() >= end) break;
   }
   if (!last) return UNKNOWN;
-  return { submitted: true, url: last.href, text: String(last.text || ""), has_password: !!last.hasPassword, has_otp: !!last.hasOtp };
+  return { submitted: true, url: last.href, text: String(last.text || ""), body: String(last.body || ""), has_password: !!last.hasPassword, has_otp: !!last.hasOtp };
 }
 
 // ---- re-login (MERIMEN_RELOGIN, plan #133): the worker's own fresh tab, never anyone else's ----
@@ -386,7 +389,7 @@ export async function runRelogin({ port, cred, open = openTab, close = closeTab,
           try {
             const seen = JSON.parse(await a.eval(LOGIN_SIGNALS));
             if (seen && typeof seen.href === "string" && isLoggedInUrl(seen.href) && !seen.hasPassword) {
-              out = { submitted: true, url: seen.href, text: String(seen.text || ""), has_password: false, has_otp: !!seen.hasOtp };
+              out = { submitted: true, url: seen.href, text: String(seen.text || ""), body: "", has_password: false, has_otp: !!seen.hasOtp };
             }
           } finally { a.close(); }
         }

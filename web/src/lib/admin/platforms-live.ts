@@ -158,7 +158,7 @@ export async function readPlatforms(db: Db = defaultDb, now = new Date()): Promi
   const monthDays = fresh ? orgDays.filter((d) => d.date >= monthKey) : [];
   const fromBill = monthDays.length ? monthDays.reduce((a, d) => a + d.usd, 0) : null;
   // no Anthropic days at all (not connected, or down with nothing kept): the credit is unknown, not "US$0 used"
-  const credit = orgDays.length ? creditLeft(orgDays, now) : null;
+  const credit = orgDays.length ? creditLeft((org.state !== "not_connected" && org.creditDays) || orgDays, now) : null;
 
   const out: Readings = {
     now,

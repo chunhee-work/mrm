@@ -300,6 +300,7 @@ def one(p):
     # 2026-11-29 (b13 PPT5678/TDA3796): a planning agent wrote 52155BZ270 for catalogue 52155BZ250 -> tickall skipped it silently.
     # Every CP value must exist in the catalogue; a wrong suffix with ONE catalogue value of the same group + 5-char part root is
     # corrected (printed), anything else stops this case before ticking.
+    for k in ('CP','N','R'): P.setdefault(k,[])   # a plan file without one of them is an empty list, never a crash below
     try:
         CV=[v for v,l,_ in json.load(open(f'{H}/s2/cat_{p}.json'))['cat']]
         for i,v in enumerate(list(P['CP'])):

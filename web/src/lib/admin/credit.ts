@@ -22,7 +22,8 @@ export function creditLeft(days: { date: string; usd: number }[], now = new Date
   // what the bought credit has paid since it was read in the Console: every day from the grant's end on (and after the reading),
   // plus anything above the grant. An estimate, never above the reading and never below 0: before, the page kept showing the
   // reading untouched while every call was drawing on it.
-  const paid = days.filter((d) => d.date >= cfg.expires && d.date > cfg.purchasedAsOf).reduce((a, d) => a + d.usd, 0) + Math.max(0, used - cfg.total);
+  const paid = days.filter((d) => d.date >= cfg.expires && d.date > cfg.purchasedAsOf).reduce((a, d) => a + d.usd, 0)
+    + Math.max(0, used - cfg.total - Math.max(0, days.filter((d) => d.date >= cfg.since && d.date < cfg.expires && d.date <= cfg.purchasedAsOf).reduce((a, d) => a + d.usd, 0) - cfg.total)); // overage before the reading is already in the reading
   const purchasedNow = Math.max(0, cfg.purchasedLeft - paid);
   return { total: cfg.total, used, left: expired ? 0 : Math.max(0, cfg.total - used), since: cfg.since, expires: cfg.expires, purchasedLeft: cfg.purchasedLeft, purchasedAsOf: cfg.purchasedAsOf, expired, purchasedNow };
 }

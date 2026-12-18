@@ -148,7 +148,7 @@ def test_script_output_is_read_line_by_line():
     assert read_login_output(MARK + '{"result":"not_login_page","submitted":false}\n') == {"result": "not_login_page", "submitted": False}
     assert read_login_output(MARK + '{"result":"unknown","submitted":true}\n') == {"result": "unknown", "submitted": True}
     page = read_login_output(MARK + '{"submitted":true,"url":"https://www.merimen.com.my/claims/x.cfm?CFID=1&RID=2","text":"hi","has_password":false,"has_otp":false}\n')
-    assert page == {"submitted": True, "url": "https://www.merimen.com.my/claims/x.cfm?CFID=1&RID=2", "text": "hi", "has_password": False, "has_otp": False}
+    assert page == {"submitted": True, "url": "https://www.merimen.com.my/claims/x.cfm?CFID=1&RID=2", "text": "hi", "body": "", "has_password": False, "has_otp": False}
 
 
 def test_session_live_output_is_passed_on_unless_the_mark_was_written():

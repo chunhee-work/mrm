@@ -712,7 +712,7 @@ def _fresh_draft(batch: str, plate: str) -> bool:
         veh = ((d.get("case") or {}).get("veh") or {}).get("modelText") or ""
         r = subprocess.run([sys.executable, os.path.join(rules.root(), "typesafe", "step2_plan.py"), f"s2/cat_{plate}.json",
                             os.path.join(batch, "report", f"final_{plate}.json"), imp, f"s2/tick_{plate}.json", f"s2/miss_{plate}.json"],
-                           cwd=h, capture_output=True, text=True, timeout=120, env={**os.environ, "VEHICLE": veh})
+                           cwd=h, capture_output=True, text=True, timeout=120, env={**script_env(), "VEHICLE": veh})  # never the worker's own keys (review r4)
         return r.returncode == 0
     except (OSError, ValueError, subprocess.SubprocessError):
         return False
