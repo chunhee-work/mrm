@@ -40,9 +40,12 @@ export function groupsOf(files: File[], pathOf: (f: File) => string[], isDoc: (f
 /** review r16/r17: a drop the form refuses with new.groupMixed. Two or more car folders beside loose files: which car the loose
  *  files belong to is unknown. One car folder that holds a document beside a loose document: two cars' papers would be read as one
  *  charged case. One folder of photos (or no document) with a loose PDF stays one case. */
-export function mixedRefused(gs: CaseGroup[], isDoc: (f: File) => boolean): boolean {
+export function mixedRefused(gs: CaseGroup[], isDoc: (f: File) => boolean, pathOf: (f: File) => string[]): boolean {
   const named = gs.filter((g) => g.name), loose = gs.filter((g) => !g.name);
   if (!loose.length) return false;
   if (named.length >= 2) return true;
+  // review r18: a wrapper folder of several cars beside a loose file (All/CAR1 + All/CAR2 + x.jpg) is one named group here, but
+  // its own files split into cars: refused too, never one case of two cars
+  if (named.length === 1 && groupsOf(named[0].files, pathOf, isDoc).filter((g) => g.name).length >= 2) return true;
   return named.length === 1 && named[0].files.some(isDoc) && loose.some((g) => g.files.some(isDoc));
 }

@@ -444,6 +444,14 @@ def test_b18_badge_follows_the_car():
     assert apply_name_rules([P("Boot Lid Badge (ELITE)")], "TOYOTA VIOS", IDENT)[0].model_name == "Boot Lid Badge (ELITE)"  # grade words are shared
 
 
+def test_r18_rebadged_cars_keep_the_logo_on_the_car():
+    """playbook 11: an Inokom wears the Hyundai H, a Naza a KIA / Peugeot badge, a BMW MINI the MINI logo."""
+    assert apply_name_rules([P("Grille Badge (HYUNDAI)", conf=0.9)], "INOKOM ATOS 1.1", IDENT)[0].model_name == "Grille Badge (HYUNDAI)"
+    assert apply_name_rules([P("Grille Badge (KIA)", conf=0.9)], "NAZA KIA FORTE", IDENT)[0].model_name == "Grille Badge (KIA)"
+    out = apply_name_rules([P("Grille Badge (MINI)", conf=0.9)], "BMW MINI COOPER S", IDENT)[0]
+    assert out.model_name == "Grille Badge (MINI)" and out.confidence == 0.9
+
+
 def test_b18_pick_up_is_always_tailgate():
     for v in ("TOYOTA HILUX D C 2.4", "NISSAN NAVARA 2.5 DBL CAB", "ISUZU D-MAX 1.9 S/C", "MITSUBISHI TRITON 2.4 SINGLE CAB"):
         out = apply_name_rules([P("Boot Lid", "Tailgate Hinge LH"), P("Boot Lid Hinge LH", "Boot Lid")], v, IDENT)

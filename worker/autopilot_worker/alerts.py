@@ -22,6 +22,7 @@ CAR_WAIT_H = 4
 # review r17: orgs whose login check was put back because no Chrome of their own is set up (loop.verify_once): their cases wait
 # with no end, so WORKER_ALERT_EMAIL is mailed once per org (org id only)
 NO_CHROME: dict[str, str] = {}
+CHROME_OK: set[str] = set()  # review r18: orgs whose login check passed since: their saved "mailed" mark is cleared (positive evidence only)
 
 
 def _state_path() -> str:
@@ -185,6 +186,10 @@ def _check(cfg, repo, *, now=time.time) -> list[str]:
                 st["car"].append(case_id)
                 done.append(f"car:{case_id}")
     fixed = (os.environ.get("WORKER_ALERT_EMAIL") or "").strip()
+    kept = [o for o in st["nochrome"] if o not in CHROME_OK]  # review r18: an org whose Chrome works again may be mailed again later
+    if kept != st["nochrome"]:
+        st["nochrome"] = kept
+        _save(st)
     for org, why in list(NO_CHROME.items()):
         if org in st["nochrome"] or not fixed:
             continue

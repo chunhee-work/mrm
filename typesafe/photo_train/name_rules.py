@@ -38,6 +38,8 @@ _BADGE_MAKE.update({m: "HONDA" for m in ("CITY", "JAZZ", "CIVIC", "ACCORD", "I-V
 _BADGE_MAKE.update({m: "NISSAN" for m in ("ALMERA", "LIVINA", "X-TRAIL", "NAVARA")})
 
 
+# review r18 (playbook 11: write the logo on the car): these makes sell other makes' cars with that make's badge on them
+_REBADGE = {"INOKOM": {"HYUNDAI"}, "NAZA": {"KIA", "PEUGEOT"}}
 _MAKE_ALIAS = {"MERCEDES": "MERCEDES-BENZ", "MERC": "MERCEDES-BENZ", "BENZ": "MERCEDES-BENZ", "VW": "VOLKSWAGEN"}
 
 
@@ -47,6 +49,8 @@ def brand_of(vehicle):
     w = [x for x in re.split(r"[\s/]+", (vehicle or "").upper()) if x]
     if w[:2] in _TWO_WORD:
         return " ".join(w[:2])
+    if w[:2] == ["BMW", "MINI"]:   # review r18: the RC writes a MINI as "BMW MINI ..." (create_spec.make_and_model); its logo is MINI
+        return "MINI"
     return _MAKE_ALIAS.get(w[0], w[0]) if w else ""
 
 
@@ -149,7 +153,7 @@ def apply_case(rows, vehicle, norm, save=None):
         mb = re.match(r"^(Grille|Boot Lid|Tailgate) Badge \((.+)\)$", r["name"])
         if brand and mb and mb.group(2) != brand:
             owner = _BADGE_MAKE.get(mb.group(2))
-            if owner and owner != brand:
+            if owner and owner != brand and owner not in _REBADGE.get(brand, ()):
                 mw = next((w for w in re.split(r"[\s/]+", vehicle.upper())[1:] if w in _BADGE_MAKE and _BADGE_MAKE[w] == brand), None)
                 is_logo = _BADGE_MAKE.get(mb.group(2)) == mb.group(2)   # another make's LOGO -> our logo; its MODEL badge -> our model word
                 new = "%s Badge (%s)" % (mb.group(1), brand if is_logo else (mw or brand))

@@ -733,7 +733,7 @@ def main():
                         os.remove(os.path.join(H, "s2", n))
                     except OSError:
                         pass
-                return f"{p}: NOTE draft plan failed (exit {r.returncode}): {" ".join((r.stderr or r.stdout or "").split())[-120:]}"
+                return f"{p}: NOTE draft plan failed (exit {r.returncode}): {' '.join((r.stderr or r.stdout or '').split())[-120:]}"
             return f"{p}: catalogue {len(json.load(open(os.path.join(H, 's2', f'cat_{p}.json')))['cat'])} items, draft plan ok"
         for l in par(cat, ok):
             print("   " + l)

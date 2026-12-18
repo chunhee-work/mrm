@@ -597,3 +597,32 @@ Late round-16 report (Merimen scripts): 2 more Major, fixed in the same commit.
 | # | Sev | Finding | Resolution |
 |---|---|---|---|
 | S37 | Nit | Accepted: apply-path phase_b status over a paused Phase B (display only); enqueue guard test; sync.sh collect leak pattern and npm install (hand-run); model swaps with an empty vehicle (tests pin today's naming); waiting_user with 0 photos; case-credit races (S10); Phase B put back after 完成 undone (ms window, scripts are re-runnable); selcheck/tickall/gonext LOGGEDOUT words; narrpar saves twice; applyall paint check (flag off); worker-beat pagination; LEASE_SEC duplicated; agent retry sleep vs STOPPING; settings file pile-up; relogin int cast; the postcode rules should later be frozen behind a table of real addresses | ACCEPTED |
+
+## Round 18
+
+10 fresh reviewers. Not clean: 1 Blocker and 8 Major, all fixed below.
+
+### Earlier fixes corrected
+
+| # | Finding | Fix |
+|---|---|---|
+| 113 (again) | Blocker: the round-17 "draft plan failed" lines used a same-quote f-string, a SyntaxError on Python before 3.12: on the Mac mini every Phase A and Phase B would have stopped | Single quotes inside; CI now compiles every production Python file on Python 3.9 too (checked here with 3.9.25) |
+| 116 (again) | REPORT FIELD GUESSED never reached the ready event; a re-run found the field filled and lost the guess; only labour type / city / state were told | Phase A keeps the guesses in phase_a_notes_<P>.json (kept after done, never shrunk) and shows them on its event; Phase B adds them to the ready event; every guessed dropdown is told. Tested over two runs |
+| 115 (again) | A setqty that never ran (page not loaded, crash) set no quantity and said nothing; ESTIMATE DETAILS NOT SET also fired after a good Save | Every planned quantity is told as QTY NOT SET when setqty printed no `set` line; the details note only on "estimate details page did not load". apply_plan's comment note is tagged `APPLY comment NOT SET` so finish.py's own comment lines are not carried over |
+| 118 (again) | The no-Chrome mail fired on one blip, was never cleared, and stayed off silently without WORKER_ALERT_EMAIL | Filed after 3 put-backs in a row, cleared once the org's login check passes (kept across restarts until then), start-up warning when WORKER_ALERT_EMAIL is empty, test state reset |
+| 104 (again) | A loose photo beside a wrapper folder of two cars (All/A + All/B + x.jpg) went out as one charged case with no press | Refused too: the named group's own files splitting into cars counts as several. Tested |
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 120 | Major | reportpar matched dropdown text as a regex: "Pulau Pinang (Island)" never matched, so every Penang party got the first state and city | Exact text first, then the pattern, then the escaped pattern |
+| 121 | Major | listprice not run, or catalogue prices still off after its Save, reached the ready event silently (only in the summary) | finish.py prints `<P> CATALOGUE PRICES STILL OFF / NOT CHECKED`, both notes |
+| 122 | Major | "Badge follows the car" turned a correct Inokom HYUNDAI, Naza KIA / PEUGEOT or BMW MINI logo into INOKOM / NAZA / BMW (playbook 11: the logo on the car) | Rebadge makes keep their badge; "BMW MINI" is the MINI brand; same on the website side. Tested both sides |
+| 123 | Minor | toyyibPay row that pays this order's amount is preferred | Fixed |
+
+### Settled in round 18, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S38 | Nit | Accepted: Jev month spend not on the Platforms tile; wipe held-list race; jev ledger await; flow placement after 完成; `_fresh_draft` keeps a partial draft written in its own failed run and has no file test (phase_b drafts again); head-start snapshot before popen; schema check on fork PRs; fillprices ignores price_lookup exit; NaN guard in predict_case; rule renames without the confidence cap; step-9 rules with conf 1.0; leave warning on a missing-document upload; drop on the standalone desk; stopped case desk redirect; zip credit pre-check by size; read-again hold double failure; login banner sub-line after 完成; logout words in cmtread/emptycond/selstate/miscread/selcat2; estfill crash path; finish.py's own qty writes; three copies of the draft-failed text | ACCEPTED |

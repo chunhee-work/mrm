@@ -135,7 +135,8 @@ export async function recheckToyyibPayOrder(orderId: string): Promise<CallbackOu
 
   const wins = rows.filter((r) => r.billExternalReferenceNo === order.id && String(r.billpaymentStatus) === SUCCESS_STATUS);
   if (!wins.length) return { http: 200, note: "not paid" };
-  const first = wins.find((w) => decimalToMinor(String(w.billpaymentAmount)) !== null) ?? wins[0]; // review r17: a good row is never hidden by a bad one
+  const first = wins.find((w) => decimalToMinor(String(w.billpaymentAmount)) === order.amountMinor) // r18: the row that pays this order
+    ?? wins.find((w) => decimalToMinor(String(w.billpaymentAmount)) !== null) ?? wins[0]; // review r17: a good row is never hidden by a bad one
   const amount = decimalToMinor(String(first.billpaymentAmount));
   if (amount === null) {
     await auditPayment("payment_bad_payload", order.id, "toyyibpay amount");

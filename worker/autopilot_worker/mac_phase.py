@@ -44,7 +44,7 @@ def root(env=None) -> str:
 
 # no customer details, only plate, Merimen case ids, the account name and the Step 2 plan (parts): the duplicate guard
 # (ids.txt, create_*) and the "same estimate on a re-run" / ticked-names guards (plan_* marks, final_plan_ copy), egm-mac r5
-KEEP_AFTER_DONE = re.compile(r"^(ids\.txt|create_submitted_.+|create_next_.+|plan_(made|applied|done|unloaded|notconfirmed|cpcat)_.+|plan_notes_.+\.json|final_plan_.+\.json)$")
+KEEP_AFTER_DONE = re.compile(r"^(ids\.txt|create_submitted_.+|create_next_.+|plan_(made|applied|done|unloaded|notconfirmed|cpcat)_.+|plan_notes_.+\.json|phase_a_notes_.+\.json|final_plan_.+\.json)$")
 
 
 def _stop_other_head_starts(batch: str, case: dict) -> None:
@@ -883,6 +883,20 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
             pass
     odo = _odo_cost.pop(str(case.get("id") or ""), "")
     guesses = _guesses(batch, _plate(case))  # their rows come out of the script lines' share, so SCRIPT_ROWS still holds
+    # review r18: a report field Phase A had to guess is kept for the Phase B ready event (mac_run.phase_b reads
+    # phase_a_notes_<P>.json), on every outcome and never shrunk: a later run finds the field filled and cannot see the guess again
+    nf = os.path.join(batch, f"phase_a_notes_{_plate(case)}.json")
+    try:
+        guessed = [str(n) for n in json.load(open(nf, encoding="utf-8")) or []]
+    except (OSError, ValueError, TypeError):
+        guessed = []
+    guessed += [n for n in run.notes if "REPORT FIELD GUESSED" in n and n not in guessed]
+    if guessed:
+        try:
+            with open(nf, "w", encoding="utf-8") as f:
+                json.dump(guessed, f)
+        except OSError:
+            pass
     # review r11: phase_a.py keeps its Create press in the batch folder (create_submitted_<P>); with no case id back, the case says
     # so in its events, which the website reads (case-delete.ts MAY_EXIST: never deleted with a refund, the pop-up warns)
     pressed = [PRESSED_LINE] if writes and not run.case_id and not case.get("merimen_caseid") \
@@ -911,7 +925,7 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
     moves = case.get("status") in ("phase_a", None)
     nxt = ("phase_b" if done else "waiting_user") if moves else None
     return Outcome("done", case_status=nxt, enqueue=(["phase_b"] if nxt == "phase_b" else []), partial=False,
-                   event="Phase A done by the batch scripts. 照片命名台 ready.", **common)
+                   event=("Phase A done by the batch scripts. 照片命名台 ready." + (" Check: " + "; ".join(guessed) if guessed else ""))[:EVENT_MAX], **common)
 
 
 def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runner=mac_run.phase_b, planner=mac_headstart.plan):

@@ -218,6 +218,26 @@ def test_mac_phase_a_done_already_queues_phase_b_and_a_stop_waits_for_a_person(t
     assert o.job_state == "failed" and o.case_status == "waiting_user" and "Lonpac" in o.event
 
 
+def test_a_guessed_report_field_is_told_on_phase_a_and_kept_for_the_ready_event(tmp_path):
+    """review r18: REPORT FIELD GUESSED (reportpar, Phase A) is on the Phase A event and in phase_a_notes_<P>.json for Phase B."""
+    out = A_OUT + "   BNN6055 REPORT FIELD GUESSED: ddlbLABTYPE (no match, the first option was picked: check in Merimen)\n"
+    seen = {}
+
+    def ok(batch, plate, **k):
+        seen["b"] = batch
+        return mac_run.parse("A", plate, 0, out, _batch_ids(batch))
+
+    o = mac_phase.phase_a(_case(), writes=True, driver=FakeDriver(), base=str(tmp_path), runner=ok)
+    assert o.job_state == "done" and "ddlbLABTYPE" in o.event
+    assert "ddlbLABTYPE" in open(os.path.join(seen["b"], "phase_a_notes_BNN6055.json")).read()
+    assert mac_phase.KEEP_AFTER_DONE.match("phase_a_notes_BNN6055.json")
+    # a second Phase A finds the field filled (no line): the note is kept, never shrunk
+    plain = lambda batch, plate, **k: mac_run.parse("A", plate, 0, A_OUT, _batch_ids(batch))  # noqa: E731
+    o = mac_phase.phase_a(_case(), writes=True, driver=FakeDriver(), base=str(tmp_path), runner=plain)
+    assert o.job_state == "done" and "ddlbLABTYPE" in o.event
+    assert "ddlbLABTYPE" in open(os.path.join(seen["b"], "phase_a_notes_BNN6055.json")).read()
+
+
 def test_mac_phase_a_missing_field_waits_for_its_document(tmp_path):
     case = _case()
     case["case_data"]["client_vehicle"]["chassis_no"] = ""
@@ -1294,7 +1314,7 @@ def test_a_paint_not_set_line_is_a_note_not_a_stop(tmp_path):
 def test_qty_and_estimate_details_not_set_are_notes(tmp_path):
     """review r17: a plan quantity that matched no row, and a details page that never loaded, reach the ready event as notes."""
     for i, line in enumerate(("BNN6055 QTY NOT SET Grille Clips", "BNN6055 ESTIMATE DETAILS NOT SET: BNN6055 NOTLOADED estimate details page did not load",
-                 "BNN6055 comment NOT SET Bumper Front", "BNN6055 REPORT FIELD GUESSED: ddlbLABTYPE (no match)")):
+                 "BNN6055 APPLY comment NOT SET Bumper Front", "BNN6055 REPORT FIELD GUESSED: ddlbLABTYPE (no match)")):
         (tmp_path / str(i)).mkdir()
         run = mac_run.parse("B", "BNN6055", 0, line + "\n", _batch(tmp_path / str(i)))
         assert run.stops == [] and any(line.split()[1] in n for n in run.notes), line

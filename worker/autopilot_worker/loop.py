@@ -470,16 +470,21 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
         before = _verify_wait.get(org) or {"n": 0, "reason": None}
         n = before["n"] + 1
         _verify_wait[org] = {"until": t + verify_wait_seconds(n), "n": n, "reason": reason}
-        if reason in ("shared_chrome", "no_account"):  # review r17: this org has no Chrome of its own: the operator is mailed (alerts)
+        if reason in ("shared_chrome", "no_account") and n >= 3:  # r17/r18: put back 3 times in a row (not one blip): the operator is mailed
             from . import alerts
 
             alerts.NO_CHROME[str(org)] = reason
+            alerts.CHROME_OK.discard(str(org))
         if before["reason"] != reason:
             decision = {**decision, "audit": reason}
             print(f"login check put back, no try counted: reason={reason}", file=sys.stderr, flush=True)
     else:
         _verify_wait.pop(org, None)
         if decision.get("verify_state") == "ok":
+            from . import alerts
+
+            alerts.NO_CHROME.pop(str(org), None)  # review r18: its Chrome works now: a later loss may be mailed again
+            alerts.CHROME_OK.add(str(org))
             if not decision.get("session_live"):
                 RELOGIN_OK[org] = t  # a check that logged in is a worker login too (a logout right after it is a new one)
             with SESSION_LOCK:  # the saved login is accepted, a typed login or a session already live: the old logout is over

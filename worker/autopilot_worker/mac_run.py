@@ -95,12 +95,12 @@ _STOP = [
 # tried once and could not do is a NOTE on the "ready to submit" event, never a case stop
 # finish.py: a planned / Thatcham delete still on the page after the automatic second delrow; apply_plan.py: a planned part with no
 # catalogue name (left out), Thatcham labour Merimen kept ticked, a misc Merimen does not keep / list (review round 11)
-_NOTE = [re.compile(r"PRICES NOT WRITTEN|NOT DELETED|AUTO MANUAL ROW NOT ADDED|AUTO MANUAL ROWS \(|THATCHAM LABOUR STILL TICKED|MISC NOT TICKED|PAINT NOT SET|QTY NOT SET|comment NOT SET|ESTIMATE DETAILS NOT SET|draft plan failed|naming page build failed|REPORT FIELD GUESSED")]
+_NOTE = [re.compile(r"PRICES NOT WRITTEN|NOT DELETED|AUTO MANUAL ROW NOT ADDED|AUTO MANUAL ROWS \(|THATCHAM LABOUR STILL TICKED|MISC NOT TICKED|PAINT NOT SET|QTY NOT SET|comment NOT SET|ESTIMATE DETAILS NOT SET|draft plan failed|naming page build failed|REPORT FIELD GUESSED|CATALOGUE PRICES STILL OFF|CATALOGUE PRICES NOT CHECKED")]
 # notes of the apply stage (Select Parts, manual rows, estimate details): a finish-only run of the same names does not run that
 # stage again, so these carry over to its ready event; every other note (final checks, NOT DELETED, ADD?) comes from finish.py,
 # which runs again and says it afresh (review round 12)
 _APPLY_NOTE = re.compile(r"did not fully land|not confirmed twice|AUTO MANUAL ROW NOT ADDED|AUTO MANUAL ROWS \(|THATCHAM LABOUR STILL TICKED|"
-                         r"MISC NOT TICKED|PAINT NOT SET|QTY NOT SET|comment NOT SET|ESTIMATE DETAILS NOT SET|Select Parts ticking printed nothing|the manual rows printed nothing|"
+                         r"MISC NOT TICKED|PAINT NOT SET|QTY NOT SET|APPLY comment NOT SET|ESTIMATE DETAILS NOT SET|Select Parts ticking printed nothing|the manual rows printed nothing|"
                          r"the estimate details \(conditions, misc, paint\) printed nothing")
 # naming.py prints these without the plate (one case = one batch, so they are this case's): the photo list was not built
 _PRICE_STOP = re.compile(r"^(?:PRICE|HINGE) STOP (\S+) (.+)$")  # tools/step2/manual_prices.py, finish.py (plan #246)
@@ -1090,9 +1090,14 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         # review round 12: only what the APPLY stage could not do carries over (it is not run again); the final checks and the
         # delete ran again just now, so their old notes are replaced by this run's (a problem fixed by hand clears)
         applied.notes = [n for n in old if _APPLY_NOTE.search(n) and n not in applied.notes] + applied.notes
+    try:  # review r18: Phase A's guessed report fields (mac_phase) are told on the ready event too, never stored with the plan notes
+        pa = [str(n) for n in json.load(open(os.path.join(batch, f"phase_a_notes_{plate}.json"), encoding="utf-8")) or []]
+    except (OSError, ValueError, TypeError):
+        pa = []
     if names and not applied.again:
         with open(nf, "w", encoding="utf-8") as f:
             json.dump({"names": names, "notes": applied.notes}, f)
+    applied.notes = [n for n in pa if n not in applied.notes] + applied.notes
     applied.lines += [f"NOTE {n}"[:400] for n in applied.notes]
     run.code = applied.code
     run.lines += applied.lines

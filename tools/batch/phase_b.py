@@ -267,7 +267,7 @@ def main():
                         os.remove(os.path.join(H, "s2", n))
                     except OSError:
                         pass
-                print(f"   NOTE {p}: draft plan failed (exit {r.returncode}): {" ".join((r.stderr or r.stdout or "").split())[-120:]}")
+                print(f"   NOTE {p}: draft plan failed (exit {r.returncode}): {' '.join((r.stderr or r.stdout or '').split())[-120:]}")
         print(f"4 {p}: new names {changed or '-'} | removed {gone or '-'}" + ("" if os.path.exists(cat) else " | NO head-start catalogue"))
         json.dump({"new": changed, "removed": gone}, open(os.path.join(b, f"revise_{p}.json"), "w"), indent=1)
 

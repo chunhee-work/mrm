@@ -60,7 +60,7 @@ test("review r16: a PDF beside a photo folder is one named group plus the loose 
 const refused = (rows: [string, string[]][]) => {
   const map = new Map<File, string[]>();
   const files = rows.map(([n, p]) => { const x = f(n); map.set(x, p); return x; });
-  return mixedRefused(groupsOf(files, (x) => map.get(x) ?? []), (x) => /\.(pdf|zip)$/i.test(x.name));
+  return mixedRefused(groupsOf(files, (x) => map.get(x) ?? []), (x) => /\.(pdf|zip)$/i.test(x.name), (x) => map.get(x) ?? []);
 };
 test("review r17: a loose PDF beside a Photos folder is one case (not refused)", () => {
   assert.equal(refused([["claim.pdf", []], ["x.jpg", ["Photos"]]]), false);
@@ -71,4 +71,8 @@ test("review r17: a car folder with a PDF beside a loose PDF of another car is r
 test("review r17: two car folders beside a loose file are refused; folders alone are not", () => {
   assert.equal(refused([["a.pdf", ["CFE4197"]], ["b.pdf", ["JMS1491"]], ["x.jpg", []]]), true);
   assert.equal(refused([["a.pdf", ["CFE4197"]], ["b.pdf", ["JMS1491"]]]), false);
+});
+test("review r18: a loose photo beside a wrapper folder of two cars is refused", () => {
+  assert.equal(refused([["x.jpg", []], ["a.pdf", ["All", "A"]], ["b.pdf", ["All", "B"]]]), true);
+  assert.equal(refused([["x.jpg", []], ["a.pdf", ["CAR", "Docs"]], ["b.jpg", ["CAR", "Photos"]]]), false);
 });

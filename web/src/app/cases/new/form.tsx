@@ -171,7 +171,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
       // a zip whose list could not be read may still hold several cars, so it waits too
       const unsure = ok.some((x) => carsOf(x) > 1 || (kindOf(x) === "bundle_zip" && zipCars.current.get(keyOf(x)) === null));
       // several folders will make several cases and charge each: the user sees the list of cases and presses Upload
-      const gs = groupsOf(ok, (x) => pathOfFile.get(x) ?? [], isDocFile); const several = gs.filter((g) => g.name).length >= 2 || mixedRefused(gs, isDocFile); // r17: several cases, or a refused mix: the user looks first
+      const gs = groupsOf(ok, (x) => pathOfFile.get(x) ?? [], isDocFile); const several = gs.filter((g) => g.name).length >= 2 || mixedRefused(gs, isDocFile, (x) => pathOfFile.get(x) ?? []); // r17: several cases, or a refused mix: the user looks first
       if (ok.length && !leftOut && !unsure && !several && !askWs) void send(ok); // two or more workshops: waits for the pick and its Confirm
     }, () => { setBusy(false); setMsg(t("new.dropLost")); }); // the files could not be looked at: the box is free again, never left busy
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -369,7 +369,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
   async function send(files: File[]) {
     if (busy) return; // a second click while uploading does nothing
     if (askWs && !wsNow.current) { setMsg(t("new.pickWs")); return; }
-    { const gs = groupsOf(files, (f) => pathOfFile.get(f) ?? [], isDocFile); if (gs.length >= 2 && gs.every((g) => g.name)) return sendGroups(files, gs); if (mixedRefused(gs, isDocFile)) { setMsg(t("new.groupMixed")); return; } /* r16/r17: a Photos folder + a loose PDF stays one case */ } // several folders: one case each
+    { const gs = groupsOf(files, (f) => pathOfFile.get(f) ?? [], isDocFile); if (gs.length >= 2 && gs.every((g) => g.name)) return sendGroups(files, gs); if (mixedRefused(gs, isDocFile, (x) => pathOfFile.get(x) ?? [])) { setMsg(t("new.groupMixed")); return; } /* r16/r17: a Photos folder + a loose PDF stays one case */ } // several folders: one case each
     if (!files.some((f) => kindOf(f) === "pdf" || (kindOf(f) === "bundle_zip" && zipPdf.current.get(keyOf(f)) !== false))) {
       const photoZip = files.find((f) => kindOf(f) === "bundle_zip");
       setMsg(photoZip ? t("new.zipNoPdf", { name: photoZip.name }) : t("new.noDocs")); return;
@@ -547,7 +547,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
             )}
 
   </>;
-  const mixedNote = mixedRefused(groups, isDocFile) && <p role="status" data-testid="new-mixed" className="rounded-[18px] bg-ambertint px-5 py-3 text-[14px] text-fg">{t("new.groupMixed")}</p>;
+  const mixedNote = mixedRefused(groups, isDocFile, (x) => pathOfFile.get(x) ?? []) && <p role="status" data-testid="new-mixed" className="rounded-[18px] bg-ambertint px-5 py-3 text-[14px] text-fg">{t("new.groupMixed")}</p>;
   const progress = <>
             {n === 1 && (zipCars.current.get(keyOf(files[0]))?.length ?? 0) > 1 && (
               <p role="status" className="text-[14px] text-fg">{t("new.zipSplit", { name: files[0].name, n: String(zipCars.current.get(keyOf(files[0]))!.length), list: zipCars.current.get(keyOf(files[0]))!.slice(0, 4).join(", ") + (zipCars.current.get(keyOf(files[0]))!.length > 4 ? "…" : "") })}</p>

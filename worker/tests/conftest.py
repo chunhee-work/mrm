@@ -41,6 +41,9 @@ def _fresh_login_seen():
         _agent.BILLING_SEEN[0] = 0.0
         from autopilot_worker import rules as _rules
         _rules.PULL_STATE.update(ok_at=0.0, fails=0, loaded=False)
+        from autopilot_worker import alerts as _alerts
+        _alerts.NO_CHROME.clear()
+        _alerts.CHROME_OK.clear()  # review r18: filled by verify_once, read by alerts.check
 
     _slots_state()
     login_seen.reset()

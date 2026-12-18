@@ -354,9 +354,11 @@ def one(p):
         if 'PAINT NOT SET' in l: print(l.strip()[:160],flush=True)   # review r14: a note on the ready event (mac_run)
     if not any('PDC filled' in l for l in est):   # review r17: the details page never loaded twice: conditions, misc and paint were not written
         for l in o.splitlines():
-            if 'NOTLOADED' in l: print(p,'ESTIMATE DETAILS NOT SET:',l.strip()[:120],flush=True); break
+            if 'estimate details page did not load' in l: print(p,'ESTIMATE DETAILS NOT SET:',l.strip()[:120],flush=True); break   # r18: not the after-Save check
     if P.get('qty'):
         o=run('setqty.mjs',c,e,'session_base.txt',json.dumps(P['qty'])); print('  qty',o.strip()[-120:])
+        if not re.search(r'^set ',o,re.M):   # review r18: setqty did not run to its end (page not loaded, crash): no quantity was set
+            for k in P['qty']: print(p,'QTY NOT SET',k,'(setqty did not run)',flush=True)
         for k in re.findall(r'NOT SET ([^,\n\]\'"]+)',o): print(p,'QTY NOT SET',k.strip(),flush=True)   # review r17: a plan quantity that matched no row
     if P.get('cmt'):
         # 2026-11-11 TBH3142: a manual COPY row has the same display name as its catalogue row (Bumper Clips, Door Striker…);
@@ -367,7 +369,7 @@ def one(p):
         for m in P.get('manual',[]):
             if len(m)>4 and m[4] and m[1] in C and C[m[1]]!=m[4]: C[m[1]+'#1']=C.pop(m[1]); C[m[1]+'#2']=m[4]
         json.dump(C,open(f'{H}/s2/cmt_{p}.json','w')); o=run('setcmt.mjs',c,e,'session_base.txt',f'{H}/s2/cmt_{p}.json'); print('  cmt',[l[:200] for l in o.splitlines() if 'VERIFY' in l][:1])
-        for k in re.findall(r'^NOT SET (.+)$',o,re.M): print(p,'comment NOT SET',k,flush=True)   # a key that matched no row is never silent
+        for k in re.findall(r'^NOT SET (.+)$',o,re.M): print(p,'APPLY comment NOT SET',k,flush=True)   # a key that matched no row is never silent
     o=run('fillempty.mjs',c,e,'session_base.txt')
     if os.environ.get('MRM_WORKER')=='1': print('  fillempty',[l.strip()[:80] for l in o.splitlines() if 'empty left' in l][-1:])   # 2026-11-29 website worker: the PDC state after the last fill
     R=_rows(c,e)

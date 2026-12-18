@@ -627,6 +627,8 @@ def _say_merimen_path(cfg, env=None, out=None) -> list[str]:
         lines.append("WARNING: no R2_* name is set: case files would be read from Vercel Blob, which production no longer uses.")
     if r2 and str(e.get("WORKER_DOORBELL") or "").strip().lower() in ("on", "1", "true"):
         lines.append("WARNING: WORKER_DOORBELL is on but " + ", ".join(r2) + " is missing: the doorbell stays off and the worker asks the database all the time.")
+    if not str(e.get("WORKER_ALERT_EMAIL") or "").strip():  # review r18: the operator mails (no Chrome for an org, same car) need it
+        lines.append("WARNING: WORKER_ALERT_EMAIL is not set: the operator is not mailed when a firm has no Chrome of its own or a case waits for the same car.")
     for ln in lines:
         say(ln)
     return lines
