@@ -372,3 +372,35 @@ def test_a_row_the_person_deleted_is_not_added_or_asked_again(tmp_path):
     plan, stops, lines, st = _apply(tmp_path, [list(m) for m in manual], [_row("Door Striker", "55.00", "manual")])
     assert [m[1] for m in plan["manual"]] == ["Door Striker"]
     assert not any("Wiper Cowl" in s for s in stops) and any("removed by the person" in l for l in lines)
+
+
+def test_a_reference_price_never_comes_from_a_different_part_with_extra_words():
+    # review r6/r7: only position words may be extra ("Radiator" never took "Radiator Hose Upper" / "Radiator Fan")
+    import price_lookup as pl
+    same = [{"model": "PERODUA Myvi 2011", "case": "1", "parts": [["Radiator Hose Upper", "x", "40.00"], ["Radiator Fan", "x", "150.00"]], "totals": ""}]
+    other = [{"model": "PERODUA Axia 2016", "case": "2", "parts": [["Radiator", "x", "300.00"]], "totals": ""}]
+    info = pl.ref_info(same + other, "Radiator", MYVI)
+    assert info is None or info[0] not in (40.0, 150.0, 95.0)
+    lh = [{"model": "PERODUA Myvi 2011", "case": "3", "parts": [["Front Bumper Upper", "x", "200.00"]], "totals": ""}]
+    assert pl.ref_info(lh, "Front Bumper", MYVI)[0] == 200.0   # a position word is still allowed
+
+
+def test_a_row_missing_before_anybody_saw_the_stop_stays_a_stop(tmp_path):
+    # review r6/r7: a 完成 pressed before the stop was shown does not turn a missing row into "removed by the person"
+    manual = [["10", "Wiper Cowl", "", "1", ""]]
+    _apply(tmp_path, manual, [], now=lambda: 300.0)
+    assert mp.settle(str(tmp_path), "TST1", [], pressed_at=200.0, out=lambda l: None) == ["manual|Wiper Cowl|10"]
+    ent = mp.load(str(tmp_path), "TST1")["rows"]["manual|Wiper Cowl|10"]
+    assert not ent.get("settled") and ent.get("source") != "removed in Merimen"
+
+
+def test_a_twin_counts_as_written_only_when_the_read_back_shows_its_price():
+    # review r7: setprices.mjs does not check its own save; its VERIFY line is the proof
+    spec = importlib.util.spec_from_file_location("fillprices", ROOT / "tools" / "batch" / "fillprices.py")
+    sys.path.insert(0, str(ROOT / "tools" / "batch"))
+    fp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fp)
+    out = "prices set 2\nVERIFY Door Striker [All] x1 @120.00 | Bonnet x1 @1,095.00\nunpriced: none"
+    assert fp.landed(out, {"Door Striker [All]": "120.00", "Bonnet": "1095"}) == {"Door Striker [All]", "Bonnet"}
+    assert fp.landed(out.replace("@120.00", "@95.00"), {"Door Striker [All]": "120.00"}) == set()
+    assert fp.landed("page.goto: Timeout 30000ms exceeded.", {"Door Striker [All]": "120.00"}) == set()

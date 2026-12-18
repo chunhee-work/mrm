@@ -1,6 +1,7 @@
 import { chromium } from 'playwright-core'; import { readFileSync } from 'fs';
 const [,,CID,EXT,SESSF,JS]=process.argv;const SESS=readFileSync(SESSF,'utf8').trim();const Q=JSON.parse(JS);
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));const page=await b.contexts()[0].newPage();page.on('dialog',async d=>{await d.accept().catch(()=>{});});
+process.on('uncaughtException',async e=>{console.error(String((e&&e.message)||e).split('\n')[0].replace(/https?:\S+/g,'<url>'));try{await page.close();}catch{}process.exit(1);});// review r7: no Playwright call log (with the session in its URL) in the output
 const url=`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRestinterface&fuseaction=dsp_details&caseid=${CID}&extid=${EXT}&tpins=0&${SESS}`;
 try{
 await page.goto(url,{waitUntil:'domcontentloaded'});await page.waitForTimeout(4500);

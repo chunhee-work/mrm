@@ -2,7 +2,7 @@
 # makes a skipped `deep` that replaces a red one, and a label never makes a skipped `quick`. Another label (fix, hotfix, copy) still
 # starts this workflow (GitHub cannot filter labels by name): its own concurrency group, so it never cancels a running deep scan;
 # its run shows the `deep` job as skipped beside the real one (review r6, accepted).
-# The repo owner adds the label `strix-deep` to a same-repo PR (a label added by anyone else is ignored). See strix-security.yml
+# The repo owner adds the label `strix-deep` to a same-repo PR (a label added by anyone but the owner's accounts is ignored). See strix-security.yml
 # for the rules both scans share (public repo: no Strix output in the log, sealed report, key only inside the Strix step).
 name: strix-deep
 
@@ -23,7 +23,7 @@ jobs:
     if: >-
       github.event.action == 'labeled' && github.event.label.name == 'strix-deep' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.sender.login == github.repository_owner
+      (github.event.sender.login == github.repository_owner || github.event.sender.login == 'chunhee00')
     runs-on: ubuntu-latest
     timeout-minutes: 240
     services:

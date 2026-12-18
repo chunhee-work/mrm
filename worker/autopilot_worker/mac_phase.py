@@ -89,6 +89,17 @@ def purge(case: dict, env=None) -> list[str]:
                 gone.append(f)
             except OSError:
                 left.append(f)
+    # review r7: the full-page shots reportpar / createpar2_sinar keep after a failed save (names, NRIC, addresses, phones)
+    plate = _plate(case)
+    shots = [os.path.join(mac_plan.MRM_BOT, f"{x}_{plate}.png") for x in ("rep", "creg")] if plate and "/" not in plate else []
+    for f in shots:
+        try:
+            os.remove(f)
+            gone.append(f)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            left.append(f)
     for x in ("cases", "report", "uploads"):
         f = os.path.join(mac_plan.MRM_BOT, f"{x}_{cid}.json")
         try:
@@ -395,6 +406,7 @@ def _chrome_gone(driver, case: dict, port_at_start: int | None, run, phase: str,
 # written under their own file lock by the scripts (naming.py, apply_plan.py); everything else they write is per plate.
 # The rules pull is the one thing that never runs beside a script: it changes the checkout and ~/mrm-bot under it.
 PULL_DUE = 7200.0  # RULES_DIR set: a pull older than this waits for the running scripts (and holds new ones back); fresher = skipped
+PULL_WAIT_MAX = 600.0  # review r7: a due pull waits this long for the running scripts at most, then runs on the current commit
 WANT_MAX = 3 * 3600.0  # a pull-wanted mark not touched for this long is a leftover (its waiter touches it; scripts stop at 2 h)
 _PULL_TRY = {"at": 0.0}  # when this process last ran rules.refresh() (worked or not: a failing pull must not hold every run back)
 
@@ -510,11 +522,17 @@ class _HostLock:
         if not _want_holder():
             with open(_state("worker_pull.want"), "w", encoding="utf-8") as w:
                 w.write(self.tok)
+        t0 = time.time()
         def stop() -> bool:
             try:
                 os.utime(_state("worker_pull.want"))  # still waiting: never taken for a leftover
             except OSError:
                 pass
+            if time.time() - t0 >= PULL_WAIT_MAX:
+                # review r7: one long or hung script must not hold every other case of the host back: give up, run on the current
+                # commit, and try the pull again only after another PULL_DUE (the mark is dropped by the caller)
+                _PULL_TRY["at"] = time.time()
+                return True
             return not self._due()
 
         got = False

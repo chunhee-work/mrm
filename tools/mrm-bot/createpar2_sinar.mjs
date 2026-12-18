@@ -56,7 +56,7 @@ async function createOne(ctx,PLATE){
       const rows=await pop.evaluate(()=>[...document.querySelectorAll('tr')].map(r=>(r.innerText||'').replace(/\s+/g,' ').trim()).filter(t=>t&&t.length<120).slice(0,12)).catch(()=>[]);
       log.push('ws_rows='+JSON.stringify(rows));
     }
-    log.push('ws='+sel); await page.waitForTimeout(2500); pop=null;
+    log.push('ws='+sel); await page.waitForTimeout(2500); if(sel!=='clicked'&&!pop.isClosed()) await pop.close().catch(()=>{}); pop=null;   // review r7: a Lookup with no match is not left open in the shared Chrome
   } else log.push('ws=NOPOPUP');
   log.push('rep='+await page.evaluate(()=>(document.querySelector('[name=ddlbREPCOID]')||{}).value));
   await T('slePOLNO',D.atfault.policy);

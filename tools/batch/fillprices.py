@@ -92,6 +92,18 @@ def plan(p, cat, rows, R, model="", twins=None, settled=None):
     return out
 
 
+def landed(out, prices):
+    """The keys whose price setprices.mjs read back after its save (its VERIFY line: "<desc> x<qty> @<price> | ..."). Review r7: a
+    save that did not land must not count as written (the settled twin would never be written again)."""
+    v = next((l for l in (out or "").splitlines()[::-1] if l.startswith("VERIFY")), "")
+    got = {}
+    for part in v[len("VERIFY"):].split(" | "):
+        m = re.match(r"\s*(.*?) x\S* @(.*)$", part)
+        if m:
+            got.setdefault(m[1].strip().lower(), set()).add(manual_prices.money(m[2].replace(",", "").strip()))
+    return {k for k, val in prices.items() if manual_prices.money(val) in got.get(k.lower(), set())}
+
+
 def main():
     b = sys.argv[1]; I = ids(os.path.join(b, "ids.txt")); plates = sys.argv[2:] or list(I); R = refs(); apply = os.environ.get("APPLY") == "1"
     if apply:
@@ -120,16 +132,16 @@ def main():
             # a settled twin filled by the plain write (it was still N/A) counts as written too: a price the person types on it
             # later is theirs, never forced over (review r6)
             st = manual_prices.settled_twins(b, p) if manual_prices.on() else {}
-            done = {k for k in plain if k in st and manual_prices.money(plain[k]) == manual_prices.money(st[k])}
-            if done and po and "LOGGEDOUT" not in po and "Error" not in po:
+            done = landed(po, {k: plain[k] for k in plain if k in st and manual_prices.money(plain[k]) == manual_prices.money(st[k])})
+            if done:
                 manual_prices.mark_twins_forced(b, p, done)
         if apply and forced:
             # only these keys, with FORCE=1: the catalogue twin already holds the first run's price and must take the settled one
             f = os.path.join(H, "s2", f"autoprice_settled_{p}.json"); json.dump(forced, open(f, "w"))
             fo = safe("setprices.mjs", c, e, "session_base.txt", f, env={**os.environ, "FORCE": "1"}).strip()
             print(p, (fo.splitlines() or ["setprices printed nothing"])[-1], flush=True)
-            if fo and "LOGGEDOUT" not in fo and "Error" not in fo:
-                manual_prices.mark_twins_forced(b, p, set(forced))   # once: a price typed on the twin afterwards is the person's
+            if (done := landed(fo, forced)):
+                manual_prices.mark_twins_forced(b, p, done)   # once: a price typed on the twin afterwards is the person's
     par(one, plates)
 
 

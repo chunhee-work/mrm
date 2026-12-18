@@ -16,6 +16,17 @@ import { uploadPhotos } from "./upload";
 import { loginUrl } from "@/lib/next-path";
 
 /** `at` = when the case was uploaded (ISO); `dup` = another tab has the same plate, so the time tells them apart (shown in the page language, R3-B08). */
+// Photos going up, per case, for the life of the page (review r7): closing the photo window does not stop an upload, and its
+// registration takes 完成 back when it lands. So the guard and the leave warning live here, not in one desk.
+const UPLOADING = new Set<string>();
+const leaveWarn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+function uploading(cid: string, on: boolean) {
+  if (on) UPLOADING.add(cid); else UPLOADING.delete(cid);
+  if (typeof window === "undefined") return;
+  window.removeEventListener("beforeunload", leaveWarn);
+  if (UPLOADING.size) window.addEventListener("beforeunload", leaveWarn);
+}
+
 export type DeskTab = { id: string; plate: string; carModel: string | null; done: boolean; photos: number; at: string; dup: boolean; edited: number; workshop?: string | null };
 type Reply = { ok: boolean; status: number; body: Record<string, unknown> };
 
@@ -388,10 +399,21 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
     w.busy = true;
     let job: { target: string | null; session?: string } = { target, session };
     let saved = true;
+    try {
     for (;;) {
       const base = server.current.get(id) ?? p;
       w.by = job.session;
       const r = await api("PATCH", `/api/cases/${cid}/photos/${id}`, { finalName: job.target, version: base.version });
+      if (r.ok && !r.body?.photo) {
+        // review r7: saved, but the answer was lost after its headers: what is stored is not known, so it counts as not saved
+        // (完成 then waits) and the page reads the case again instead of trusting the name on screen
+        w.next = undefined;
+        saved = false;
+        patchPhoto(cid, id, () => base);
+        say(tRef.current(failKey(r)));
+        void load(cid, true);
+        break;
+      }
       if (r.ok) {
         const row = r.body.photo as Photo;
         if (job.session) savedBy.current = { session: job.session, name: row.finalName };
@@ -422,8 +444,10 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
       }
       break;
     }
-    w.busy = false;
-    w.by = undefined;
+    } finally {   // review r7: a throw never leaves this photo's saves held for the rest of the visit
+      w.busy = false;
+      w.by = undefined;
+    }
     return saved;
   }, [patchPhoto, cancelDone, setDoneLocal, touch, say, load, foreignName]);
   const rename = useCallback((cid: string, id: number, target: string | null, session?: string) => track(cid, renameNow(cid, id, target, session)), [track, renameNow]);
@@ -566,7 +590,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
       if (!statesRef.current[cid]) return false;
       // photos still going up: they are registered after the upload and that takes Done back, so a Done now would say
       // "confirmed" and then quietly not be (the case never reaches the worker)
-      if (upRef.current && cid === caseRef.current) { say(tt("doneUpWait")); return false; }
+      if (UPLOADING.has(cid)) { say(tt("doneUpWait")); return false; } // that case's own upload, even from a desk since closed
       // What the button said when it was pressed decides between "finish" and "take back": a failed save reloads the case
       // while this press waits, and a "Finished" that reload brings back must not turn a press on 完成 into taking it back.
       const wasDone = statesRef.current[cid].done;
@@ -831,10 +855,12 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
     const cid = caseRef.current;
     const tt = tRef.current;
     upRef.current = true;
+    uploading(cid, true);
     setUp({ done: 0, total: files.length });
     let rep;
     try { rep = await uploadPhotos(cid, orgId, files, (done, total) => setUp({ done, total })); }
     catch { rep = { added: [], duplicates: [], failed: files.map((f) => ({ name: f.name, reason: "upload" })), unchecked: 0 }; }
+    finally { uploading(cid, false); }
     upRef.current = false;
     setUp(null);
     await load(cid, true);

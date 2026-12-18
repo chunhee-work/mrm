@@ -1091,7 +1091,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     run.again = applied.again
     run.again_why = applied.again_why
     run.hard += applied.hard
-    if not test and any("PRICE STOP" in x for x in applied.stops):
+    if not test and applied.hard:   # review r7: parse() rewrites "PRICE STOP" lines, so the money stops (hard) are the signal
         _stamp_price_stops(batch, plate)
     return run
 

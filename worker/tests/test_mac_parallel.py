@@ -101,6 +101,22 @@ def test_a_due_pull_waits_for_running_scripts_and_holds_new_ones_back(host, monk
     assert not (host / "state" / "worker_pull.want").exists()
 
 
+def test_a_due_pull_gives_up_after_pull_wait_max_and_runs_on_the_current_commit(host, monkeypatch):
+    """review r7: one hung script must not hold every other case of the host back for hours."""
+    order = []
+    first = mac_phase._lock("TC0607", lambda: "Rules: abc123")
+    first.__enter__()  # a script that does not end
+    mac_phase._PULL_TRY["at"] = 0.0
+    monkeypatch.setenv("RULES_DIR", "/opt/rules")
+    monkeypatch.setattr(mac_phase, "PULL_WAIT_MAX", 0.3)
+    with mac_phase._lock("TC0607", lambda: order.append("pull") or "Rules: abc123") as line:
+        order.append("ran")
+    assert order == ["ran"] and "not pulled" in line
+    assert not (host / "state" / "worker_pull.want").exists()
+    assert not mac_phase._HostLock(lambda: "x")._due()  # the next job does not wait again at once
+    first.__exit__()
+
+
 def test_a_want_mark_of_a_dead_process_is_ignored(host):
     (host / "state").mkdir(exist_ok=True)
     (host / "state" / "worker_pull.want").write_text("999999999:1")

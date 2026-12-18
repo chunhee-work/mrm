@@ -3,7 +3,7 @@
 // Runs before `next build`. No DATABASE_URL (a plain local build): nothing to check. Apply migrations first: `npm run db:migrate`.
 const url = process.env.DATABASE_URL;
 const NEED_COLUMNS = [["cases", "photos_snapshot"], ["cases", "photos_arranged_at"], ["cases", "deleted_at"], ["merimen_case_workshop", "confirmed_at"], ["merimen_credentials", "owner_busy_until"], ["case_photos", "named_by"], ["case_photos", "model_rev"], ["organizations", "photo_fallback"], ["jobs", "noted_at"], ["cases", "photos_claude_at"], ["cases", "photos_arranged_rev"]] as const; // 0021: no longer read, but schema.ts still maps it, so full-row selects (e.g. the code box) need it; 0022: the photo desk selects named_by/model_rev, the naming route reads photo_fallback
-const NEED_TABLES = ["photo_upload_log", "step2_log", "photo_learning"];
+const NEED_TABLES = ["photo_upload_log", "step2_log", "photo_learning", "login_authorisations"]; // 0024: saving a Merimen login needs a signed authorisation (review r7: else every save answers 403 with no word)
 
 async function run(q: string): Promise<{ rows: Record<string, string>[] }> {
   if (/@(localhost|127\.0\.0\.1)[:/]/.test(url!)) {

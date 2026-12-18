@@ -8,6 +8,8 @@ on:
     types: [opened, edited, synchronize, labeled, unlabeled, reopened]
   issue_comment:
     types: [created]
+  issues:
+    types: [edited, closed, unlabeled]   # review r7: a plan changed, closed or unlabeled re-runs the PRs that name it
 
 permissions:
   contents: read
@@ -17,7 +19,7 @@ permissions:
 
 jobs:
   plan-gate:
-    if: github.event_name == 'pull_request' || (github.event.issue.pull_request == null && contains(github.event.comment.body, 'Reviews resolved'))
+    if: github.event_name == 'pull_request' || github.event_name == 'issues' || (github.event.issue.pull_request == null && contains(github.event.comment.body, 'Reviews resolved'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -38,13 +40,13 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/plan-review.mjs gate
       - name: a plan was resolved; re-run open PRs that name it
-        if: github.event_name == 'issue_comment'
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           N: ${{ github.event.issue.number }}
         run: |
-          gh pr list -R "$GITHUB_REPOSITORY" --state open --json number,body --jq ".[] | select(.body | test(\"(?m)^Plan:\\\\s*#$N\\\\s*$\")) | .number" |
-            while read -r pr; do
-              run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow plan-gate.yml --branch "$(gh pr view "$pr" -R "$GITHUB_REPOSITORY" --json headRefName --jq .headRefName)" --limit 1 --json databaseId --jq '.[0].databaseId')
+          gh pr list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,body,headRefName --jq ".[] | select(.body | test(\"(?m)^Plan:\\\\s*#$N\\\\s*$\")) | .headRefName" |
+            while read -r br; do
+              run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow plan-gate.yml --branch "$br" --event pull_request --limit 1 --json databaseId --jq '.[0].databaseId')
               [ -n "$run" ] && gh run rerun "$run" -R "$GITHUB_REPOSITORY" || true
             done

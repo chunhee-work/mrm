@@ -1175,6 +1175,18 @@ def test_a_not_confirmed_run_that_also_stops_for_money_is_not_put_back(tmp_path)
     assert not any("runs once more by itself" in x for x in run.lines)
 
 
+def test_the_price_stop_time_moves_to_the_end_of_the_run_that_shows_it(tmp_path):
+    # review r7: parse() rewrites the "PRICE STOP" line, so the stamp keys on the money stop itself
+    import json
+    b = _nc_batch(tmp_path)
+    f = os.path.join(b, "manual_prices_BNN6055.json")
+    json.dump({"rows": {"manual|Door Striker|10": {"stop": "an auto manual row has no price", "stop_at": 1.0}}}, open(f, "w"))
+    out = "BNN6055 tick ['ticked 3|1|1|0']\nPRICE STOP BNN6055 Door Striker: an auto manual row has no price\n"
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                          runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    assert run.hard and json.load(open(f))["rows"]["manual|Door Striker|10"]["stop_at"] > 1000
+
+
 def test_a_finish_failure_names_its_cause_in_the_stop(tmp_path):
     # review round 12: finish.py's own stop line goes into the stop, not only "ended with code 124"
     b = _nc_batch(tmp_path)

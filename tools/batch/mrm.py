@@ -211,13 +211,19 @@ def logged_in():
     # PASSIVE check first: the window's own tab + its own session, no new page, no saved file (never kicks a fresh login out)
     sync_session()
     _stagger()   # 2026-12-06: the login checks start node too (every apply_plan / finish / checkall starts with them)
-    r = subprocess.run(["node", "chklogin_passive.mjs"], cwd=H, capture_output=True, text=True, timeout=60, env=acc_env()).stdout.strip()
+    try:
+        r = subprocess.run(["node", "chklogin_passive.mjs"], cwd=H, capture_output=True, text=True, timeout=60, env=acc_env()).stdout.strip()
+    except subprocess.TimeoutExpired:   # review r7: a hung check is "not read", never a crash of the script that asked
+        r = ""
     if r.endswith("OK") or r.endswith("LOGGEDOUT"):
         return r.endswith("OK")
     # 2026-11-06: one Chrome window per account -> always test TC0607 (session_base) in its own window, never the newest other session
     for _ in range(2):   # review r6: NOTLOADED / no answer = the page did not load, not a logout: read once more first
         _stagger()
-        r = subprocess.run(["node", "chklogin.mjs"], cwd=H, capture_output=True, text=True, timeout=120, env=acc_env()).stdout.strip()
+        try:
+            r = subprocess.run(["node", "chklogin.mjs"], cwd=H, capture_output=True, text=True, timeout=120, env=acc_env()).stdout.strip()
+        except subprocess.TimeoutExpired:
+            r = ""
         if r.endswith("OK") or r.endswith("LOGGEDOUT"):
             break
     return r.endswith("OK")

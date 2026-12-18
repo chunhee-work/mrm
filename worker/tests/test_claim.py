@@ -100,6 +100,7 @@ def test_crash_line_is_the_one_the_web_matches():
     assert WORKER_ERROR == "Worker error"
     loop = (HERE.parent / "autopilot_worker" / "loop.py").read_text()
     assert 'event=WORKER_ERROR' in loop and '"Worker error"' not in loop
+    assert 'event=WORKER_ERROR if last else None' in loop  # review r7: never on a requeue (the same job row runs again)
     web = (HERE.parent.parent / "web" / "src" / "lib" / "case-delete.ts").read_text()
     assert 'FAULT_LINE = "Worker error"' in web
 

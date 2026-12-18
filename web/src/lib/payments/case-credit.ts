@@ -53,6 +53,9 @@ export async function debitRetry(orgId: string, caseId: string): Promise<"charge
     SELECT ${orgId}, ${-CASE_COST}, ${"case-retry:" + caseId + ":" + crypto.randomUUID()}, ${caseId}
     WHERE (SELECT count(*) FROM credits_ledger WHERE case_id = ${caseId} AND reason LIKE 'case-refund:%')
         >= (SELECT count(*) FROM credits_ledger WHERE case_id = ${caseId} AND delta < 0 AND (reason = ${"case:" + caseId} OR reason LIKE 'case-retry:%'))
+      -- a case never charged (made while charging was off or the org was exempt) that was already read is paid for, as in scanCase
+      AND (EXISTS (SELECT 1 FROM credits_ledger WHERE case_id = ${caseId} AND delta < 0)
+        OR NOT EXISTS (SELECT 1 FROM case_events WHERE case_id = ${caseId} AND step = 'read_docs' AND message = 'Reading documents'))
     RETURNING id`);
   if (!rowsOf(res).length) return "free"; // the case is still paid for: a free retry
   if ((await creditBalance(orgId)) >= 0) return "charged";

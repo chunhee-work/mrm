@@ -44,6 +44,10 @@ async function uploadOne(ctx,PLATE){
       while(!ok && before>=0 && Date.now()-t0<lim){ const n=await pdfRows(chk,D,6000); if(n>=0&&n>before){ before=n; ok=true; break; } await chk.waitForTimeout(3000); }
       if(ok) done++; else unconf.push(file.fdesc);
     }catch(e){ if(!unconf.includes(file.fdesc)) unconf.push(file.fdesc); }   // review r6: a file that threw is said, not only counted
+    // review r7: an unconfirmed file may still be uploading (XHR in the popup): closing now would cut it off. Wait while the
+    // popup still shows an upload in progress (as uploadphotos), at most UPLOAD_DRAIN_S (default 240 s), then close it.
+    if(pop&&!pop.isClosed()&&unconf.includes(file.fdesc)){ const t1=Date.now(), dl=1000*Number(process.env.UPLOAD_DRAIN_S||240);
+      while(Date.now()-t1<dl){ const left=await pop.evaluate(()=>document.querySelectorAll('.template-upload').length).catch(()=>0); if(!left) break; await pop.waitForTimeout(2000).catch(()=>{}); } }
     if(pop) await pop.close().catch(()=>{});   // review r6: the upload popup is never left in the shared Chrome
     await page.close().catch(()=>{});
   }

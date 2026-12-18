@@ -268,3 +268,37 @@ Ten fresh reviewers (from here on with the newer model the owner chose). Result:
 | # | Sev | Finding | Resolution |
 |---|---|---|---|
 | S23 | Nit | Accepted: the Mac clock and the database clock are compared for a price stop (both kept in sync by the OS); the money indexes are not in the build gate (cannot see production from here: owner to confirm 0011 and 0020 are applied); a skipped `deep` check beside the real one; Home does not refresh by itself while only naming; uploads, billing and login-card polling details; admin page text and estimates; slow-step log lines; plate wait and lost-claim take-back retries; `labour_all.json` holding plate keys (owner to decide) | KEEP: none changes money or a case's result in a likely path |
+
+## Round 7
+
+Ten fresh reviewers. Result: NOT clean (16 Major, no Blocker). All fixed.
+
+### Earlier fixes that had to be corrected
+
+| # | Finding | Fix |
+|---|---|---|
+| 65 (again) | The price-stop time was never stamped: `parse()` rewrites the PRICE STOP line before the stamp looked for it | Stamped from the parsed result (`applied.hard`) |
+| 46 (again) | A price write counted as landed when the output only lacked "LOGGEDOUT"/"Error" | `landed()` reads setprices' VERIFY line back, for plain and forced writes |
+| 60 (again) | The hinge quantity guard missed a bracket-free part name | Guard matches the name with or without the bracket |
+| 70 (again, passive check) | The passive login check called a failed or hung read a logout (so the second read never ran, and a hang crashed the script) | Only a login / time-out page is LOGGEDOUT; anything else NOTLOADED; 20 s fetch limit; a timeout is "not read" |
+| 61 (again) | The upload popup was closed while a slow upload was still running | An unconfirmed popup is closed only after its uploads end (max 240 s) |
+| r5 selcat2 | The "not loaded" test on Select Parts stopped every case whose model has no catalogue | Loaded = any CP/CL/CLR/CM box or Next/Save, as selstate |
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 71 | Major | "Read again" charged a case that was never charged (made while charging was off) | FIX: a retry charges only a case with a debit, or one never read (as scanCase counts paid) |
+| 72 | Major | One transient worker crash, then a later stop of the same job row, made a worked case deletable with a refund | FIX: the "Worker error" line is written only when the job is given up, as RECLAIM_SQL |
+| 73 | Major | A due rules pull waited without limit for one hung script and held every other case of the host back | FIX: the pull waits 10 min at most, then runs on the current commit and is tried again after another PULL_DUE |
+| 74 | Major | Failed-save screenshots (names, NRIC, addresses) stayed on the Mac mini for ever | FIX: `purge` removes `rep_/creg_<PLATE>.png` |
+| 75 | Major | The build gate did not know table `login_authorisations` (0024) | FIX: added to `NEED_TABLES` |
+| 76 | Major | Leaving the photo page during an upload lost it silently; a rename that threw left the photo busy; a "saved" answer with no photo counted as saved | FIX: leave warning while uploading, 完成 waits for uploads, busy reset in finally, no-photo answer = not saved |
+| 77 | Major | A plan issue edited or closed after a PR never re-ran plan-gate; plan-review could not re-run it | FIX: plan-gate listens to issue edits/close/unlabel; plan-review re-runs the gate of PRs naming the issue |
+| 78 | Minor | `strix-deep` sender check, `setqty` crash hook, workshop Lookup popup left open, token route 500 on a bad body, no test for the unknown-shot 404, `plate_unusable` shown as Try again | FIX |
+
+### Settled in round 7, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S24 | Nit | Accepted: credit pre-check vs split by zip size (no money lost); the pending-order cap can be passed by parallel clicks (each order is its own bill, credited once); `emptycond` "not read" wording; hand-run scripts (`setmodel`, `branchopts`, `wslookup`, `untick`) tab/exit nits; `listphotos`/`esttotal` listed but unused; the plate-wait `repo.apply` nit | ACCEPTED |

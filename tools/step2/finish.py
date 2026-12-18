@@ -176,7 +176,7 @@ def one(p):
     rq = {k: "2" for k, d in rp.items() if d["qty"]}
     # review 2026-12-18: setqty matched by prefix. Since r5 it takes the exact name first (r6: so only a name with no exact row and
     # several rows starting with it is left alone)
-    for k in [k for k in rq if not any(str(x[0]).strip() == k for x in R) and sum(1 for x in R if str(x[0]).startswith(k)) > 1]:
+    for k in [k for k in rq if not any(_key(x) == k for x in R) and sum(1 for x in R if _key(x).startswith(k)) > 1]:   # r7: setqty's bracket-free name
         rq.pop(k); out.append(f"⚠ {k}: qty 2 NOT set (another row starts with the same name, e.g. a Cover/Bracket; setqty would change it too) -> set by hand")
     if rq:
         o = safe("setqty.mjs", c, e, "session_base.txt", json.dumps(rq)); out.append("hinge/strut qty 2: " + (o.strip()[-120:] or json.dumps(rq))); DIRTY.add(p)

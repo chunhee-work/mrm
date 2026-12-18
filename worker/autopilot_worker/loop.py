@@ -1252,7 +1252,10 @@ def _run_job(cfg: Config, repo: PgRepo, job: dict, *, case, inspect, namer, driv
                 case_guard.trip("case_mismatch")
                 outcome = _case_mismatch()
             else:
-                outcome = Outcome("requeue" if job["attempts"] < 3 else "failed", error="worker error", event=WORKER_ERROR)
+                # review r7: the crash line only when the job is given up, as RECLAIM_SQL: on a requeue the SAME job row runs again,
+                # and a later stop of that row would make the website read the mended crash as ours (delete + refund of a worked case)
+                last = job["attempts"] >= 3
+                outcome = Outcome("failed" if last else "requeue", error="worker error", event=WORKER_ERROR if last else None)
             if job["step"] in ("phase_a", "phase_b", "checks"):
                 shoot("failed")
     finally:
