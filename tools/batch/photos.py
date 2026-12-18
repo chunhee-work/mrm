@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Step 3 + 8 in parallel.
 
-  python3 photos.py model  <batch_dir>             # photo model for every case in <batch_dir>/meta.json, PAR_MODEL at once (default 3)
+  python3 photos.py model  <batch_dir> [PLATE ...] # photo model for every case in <batch_dir>/meta.json (or only these plates), PAR_MODEL at once (default 3)
   python3 photos.py upload <batch_dir> [PLATE ...] # upload photos (photoplan.json) + chkorder, PAR cases at once (default 5)
 
 <batch_dir> holds <PLATE>/ (original photos), meta.json {PLATE: "<Merimen model text>"}, ids.txt (PLATE cid ext), report/ (case_report output).
@@ -19,16 +19,21 @@ try: POLL = float(os.environ.get("SETTLE_POLL", "3"))
 except ValueError: POLL = 3.0
 
 
-def model(b):
+def model(b, plates=None):
     # META=<file>: e.g. meta_rc.json (RC make/model only) so the 照片命名台 can go out before step 1 is finished (user 2026-11-04)
     mf = os.environ.get("META") or os.path.join(b, "meta.json"); meta = json.load(open(mf))
+    # Mac 2026-12-16 (user-approved, review E2): PLATE args = only those cases (a late pending case), so the rows of the cases the user
+    # may be naming are never rewritten (new rows change the photo numbers under their edits)
+    for p in plates or []:
+        if p not in meta: print(p, f"NOT in {os.path.basename(mf)}: add its make/model first", flush=True)
+    todo = [p for p in meta if not plates or p in plates]
     def one(p):
         r = subprocess.run([os.path.join(PT, ".venv/bin/python"), "case_report.py", os.path.join(b, p), p, meta[p], os.path.join(b, "report")],
                            cwd=PT, capture_output=True, text=True)
         line = (r.stdout + r.stderr).strip().splitlines()[-1:] or ["?"]
         print(p, line[0], flush=True)
     with ThreadPoolExecutor(int(os.environ.get("PAR_MODEL", "3"))) as ex:
-        list(ex.map(one, meta))
+        list(ex.map(one, todo))
     nd = os.path.join(REPO, "tools", "naming-desk", "naming.py")
     o = subprocess.run([sys.executable, nd, "build", os.path.join(b, "report"), mf], capture_output=True, text=True)
     print("NAMING PAGE BUILT -> publish report/naming.html now:", (o.stdout + o.stderr).strip().splitlines()[-1:], flush=True)
@@ -221,4 +226,4 @@ def upload(b, plates):
 
 if __name__ == "__main__":
     cmd, b = sys.argv[1], sys.argv[2]
-    model(b) if cmd == "model" else upload(b, sys.argv[3:])
+    model(b, sys.argv[3:]) if cmd == "model" else upload(b, sys.argv[3:])

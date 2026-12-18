@@ -8,15 +8,28 @@
 3 one folder per case: <batch_dir>/<PLATE>/ (photos + its PDFs; a PDF at the zip root whose name starts with the plate goes in)
 4 RC pages for the quick make/model read: <batch_dir>/rc/<PLATE>_<page>.png (first 3 pages of each PDF, 110 dpi)
 5 starts page_index.py in the background (Jev page triage -> <batch_dir>/page_index.json, ~20 s; playbook 01)
-Prints one line per case: plate · photos · PDFs · pages. Next: read the RC pages -> meta_rc.json -> photos.py model (playbook 00).
+6 (2026-12-06) reads the RC make/model by itself: rc_api.py (its own process; it takes its key from the Keychain) on the rc/ pages
+  -> <batch_dir>/meta_rc.json {PLATE: "MAKE MODEL VARIANT"}; a plate it cannot read for sure prints `RC BY HAND: <PLATE>` and is
+  left out. Every plate read -> `photos.py model` starts in the background (log photo_model.log) and `PHOTO MODEL started` is
+  printed; else the command to run once meta_rc.json is complete is printed. DUPLICATE? plates are never sent to the model.
+  RC_AUTO=0 = off (read the RC pages by hand, as before). Whatever goes wrong in 6, intake still ends well and says what to do.
+7 (2026-12-09 user "do all 1-5") starts step1_auto.py in the background: one headless reader per case, all at once, as soon as
+  page_index.json is there -> <batch_dir>/data/<PLATE>.json (log step1.log, `STEP1 ALL DONE`). DUPLICATE? plates are read too (2026-12-16: dup_check.py compares their JPJ SEARCH).
+  STEP1_AUTO=0 = off (Claude launches the reading agents by hand, as before).
+Prints one line per case: plate · photos · PDFs · pages. Next (only for what 6 left): read the RC pages -> meta_rc.json ->
+photos.py model (playbook 00).
 """
-import os, re, shutil, subprocess, sys, zipfile
+import json, os, re, shutil, subprocess, sys, time, zipfile
 PLATE = re.compile(r"^[A-Z]{1,3}\d{1,4}[A-Z]?$")
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 
 def main():
-    b, src = sys.argv[1], sys.argv[2]; os.makedirs(b, exist_ok=True)
+    b, src = sys.argv[1], sys.argv[2]
+    # 2026-12-17: /private/tmp is cleared by a reboot (b19 was lost); batch folders belong in ~/mrm-bot/batches/b<N> (warning only)
+    if not os.path.realpath(b).startswith(os.path.realpath(os.path.expanduser("~/mrm-bot/batches")) + os.sep):
+        print(f"WARNING: batch folder {b} is not under ~/mrm-bot/batches/ - a reboot or disk clean-up can delete it. Use ~/mrm-bot/batches/b<N>.", flush=True)
+    os.makedirs(b, exist_ok=True)
     if re.fullmatch(r"\d+", src):
         o = subprocess.run([os.path.join(REPO, "tools", "whatsapp", "wa_fetch.sh"), src], capture_output=True, text=True).stdout
         print(o.strip()); m = re.search(r"SAVED (.+) \d+$", o.strip())
@@ -39,7 +52,27 @@ def main():
                     m = re.match(r"\s*([A-Za-z]{1,3}\s?\d{1,4}[A-Za-z]?)\b", f) if f.lower().endswith(".pdf") else None
                     if m:
                         print(f"folder {t} -> {m.group(1)} (from {f})"); plate = re.sub(r"\s+", "", m.group(1)).upper(); break
+            else:   # 2026-12-02 b14: folder "CDM9704" held "CDW9704 sinar.pdf" (RC = CDW9704) -> the PDF's plate wins when it differs
+                pdfp = [re.sub(r"\s+", "", m.group(1)).upper() for f in sorted(os.listdir(p)) if f.lower().endswith(".pdf")
+                        for m in [re.match(r"\s*([A-Za-z]{1,3}\s?\d{1,4}[A-Za-z]?)\b", f)] if m]
+                pdfp = [x for x in pdfp if PLATE.match(x)]
+                if pdfp and plate not in pdfp and len(set(pdfp)) == 1:
+                    print(f"PLATE FIX: folder {t} -> {pdfp[0]} (the PDF says {pdfp[0]}; check the RC)"); plate = pdfp[0]
             plates[plate] = p
+    # 2026-12-05 b15: 4 of 5 LKH cases were a resend of b7 (already created in Merimen) -> flag before anything is created
+    import glob
+    dup = set()   # 2026-12-06: the flagged plates, kept so that step 6 never sends them to the photo model
+    # 2026-12-16 (user): the same claimant car can be hit again by a DIFFERENT car. The plate alone is not a repeat: after the
+    # readers, tools/batch/dup_check.py compares this case's at-fault plate (JPJ SEARCH) with the earlier cases' -> same = repeat
+    # (never create), different = a new accident (create with NEW_ACCIDENT=<P>). The earlier at-fault plates go to duplicates.json.
+    import dup_check   # the same lookup phase_a uses: only earlier cases with a real case id, never this batch's own files
+    earlier = {p: r for p in plates for r in [dup_check.earlier_cases(p, os.path.basename(os.path.normpath(b)))] if r}
+    for plate, rows in earlier.items():
+        dup.add(plate)
+        print(f"DUPLICATE? {plate} has an earlier case ({', '.join(r['tag'] + ' cid ' + r['cid'] + ' at-fault ' + (r['afplate'] or '?') for r in rows)}) "
+              f"-> not created until its reader is done; python3 tools/batch/dup_check.py {b} (playbook 02 \"Same car already in Merimen\")")
+    if earlier:
+        json.dump(earlier, open(os.path.join(b, "duplicates.json"), "w"), indent=1)
     import fitz
     for plate, p in plates.items():
         dst = os.path.join(b, plate)
@@ -48,6 +81,27 @@ def main():
         for f in os.listdir(root):   # root-level PDFs that belong to this plate
             if f.lower().endswith(".pdf") and re.sub(r"\s+", "", f).upper().startswith(plate):
                 shutil.copy(os.path.join(root, f), dst)
+        # 2026-12-05 b15 LKH: photos sat in a sub-folder ("PJX3058 H. CITY/") or an inner zip ("VAW8266 T. VIOS-…zip") -> unpack + flatten
+        import zipfile as _zf
+        for dp, dn, fn in list(os.walk(dst)):
+            for f in fn:
+                if f.lower().endswith(".zip"):
+                    zp = os.path.join(dp, f)
+                    with _zf.ZipFile(zp) as z:
+                        z.extractall(os.path.join(dst, "_inner"))
+                    os.remove(zp); print(f"{plate}: unpacked inner zip {f}")
+        for dp, dn, fn in list(os.walk(dst)):
+            if dp == dst or "__MACOSX" in dp:
+                continue
+            for f in fn:
+                if f.lower().endswith((".jpg", ".jpeg", ".png", ".heic", ".pdf")) and not f.startswith("."):
+                    t = os.path.join(dst, f)
+                    if os.path.exists(t):
+                        t = os.path.join(dst, os.path.basename(dp).replace(" ", "_") + "_" + f)
+                    shutil.move(os.path.join(dp, f), t)
+        for x in sorted(os.listdir(dst)):
+            if os.path.isdir(os.path.join(dst, x)):
+                shutil.rmtree(os.path.join(dst, x))
         files = os.listdir(dst); pdfs = [f for f in files if f.lower().endswith(".pdf")]
         photos = [f for f in files if f.lower().endswith((".jpg", ".jpeg", ".png", ".heic"))]
         os.makedirs(os.path.join(b, "rc"), exist_ok=True); pages = 0; k = 0
@@ -60,6 +114,124 @@ def main():
     if loose:
         print("NOT MATCHED to a case (check by hand):", loose)
     start_page_index(b)
+    start_step1(b, list(plates))   # 2026-12-16: DUPLICATE? plates too: dup_check.py needs their JPJ SEARCH at-fault plate
+    try:
+        rc_auto(b, list(plates), dup)
+    except Exception as e:   # step 6 must never break intake
+        print(f"RC AUTO failed ({type(e).__name__}: {hide(e)}) -> read the RC pages by hand -> meta_rc.json -> {model_cmd(b)}")
+    tl(b, "intake_end")
+
+
+def tl(b, name):
+    """2026-12-06: intake's marks in <batch_dir>/timeline.tsv, in the one format that file has (autorun.py tl(): name<TAB>HH:MM:SS,
+    appended). Intake did not write this file before; a mark that cannot be written is left out, never an error."""
+    try:
+        with open(os.path.join(b, "timeline.tsv"), "a") as f:
+            f.write(f"{name}\t{time.strftime('%H:%M:%S')}\n")
+    except OSError:
+        pass
+
+
+def hide(x):
+    """text of another process or an error, cut short, with anything that looks like an API key taken out (never print a key)"""
+    return re.sub(r"sk-[A-Za-z0-9_\-]{6,}", "sk-***", str(x)).strip()[:200]
+
+
+def model_cmd(b):
+    return f'META="{os.path.join(b, "meta_rc.json")}" python3 "{os.path.join(REPO, "tools", "batch", "photos.py")}" model "{b}"'
+
+
+def rc_text(plate, r):
+    """one rc_api.py answer -> (model text, None) or (None, why it is read by hand). By hand whenever the read is not sure:
+    no card found / an error, the model field marked unsure, the card's plate is another plate, or Jev says the card does not
+    show this model. The text is the card's "Buatan/Nama Model" as printed ("/" -> space); the card has no transmission, so
+    there is no "(TRANS)": step 1 (meta.json) still decides the Merimen model."""
+    m = re.sub(r"\s+", " ", str((r or {}).get("rcModel") or "").replace("/", " ")).strip()
+    if not r:
+        return None, "no answer"
+    if not m or m.upper() == "ERROR" or m.upper().startswith("NOT FOUND"):
+        return None, hide(r.get("note") or m or "no model")[:90]
+    u = r.get("unsure"); u = u if isinstance(u, (list, tuple)) else [u] if u else []
+    if any("model" in str(x).lower() for x in u):
+        return None, f"model not read clearly ({m})"
+    cp = re.sub(r"[^A-Z0-9]", "", str(r.get("plate") or "").upper())
+    if cp and cp != plate:
+        return None, f"the card read is plate {cp} ({m})"
+    j = r.get("jev") if isinstance(r.get("jev"), dict) else {}
+    if j.get("rcModel") is False or str(j.get("rcModel")).strip().lower() in ("no", "false", "n"):
+        return None, f"Jev: the card does not show this model ({m})"
+    return m, None
+
+
+def rc_auto(b, plates, dup):
+    """6 (2026-12-06, the RC read by hand was ~1 min of every batch before the 照片命名台 could go out): rc_api.py reads the RC
+    pages intake just wrote -> meta_rc.json -> the photo model starts by itself. rc_api.py is a script (it runs on import and
+    gets its own key from the Keychain), so it is started as its own process and only its result file is read."""
+    if os.environ.get("RC_AUTO", "1") == "0":
+        return
+    todo = [p for p in plates if p not in dup]
+    if not todo:
+        return
+    mf = os.path.join(b, "meta_rc.json")
+    try: meta = {p: v for p, v in json.load(open(mf)).items() if isinstance(v, str) and v.strip()}   # entries written by hand stay
+    except Exception: meta = {}
+    hand = {}
+    need = [p for p in todo if p not in meta]
+    for p in list(need):
+        if not os.path.exists(os.path.join(b, "rc", f"{p}_1.png")):
+            hand[p] = "no PDF page"; need.remove(p)
+    if need:
+        cf, of = os.path.join(b, "rc_cases.json"), os.path.join(b, "rc_api.json")
+        json.dump([{"plate": p, "chosen": ""} for p in need], open(cf, "w"))
+        t0 = time.time(); why = ""
+        try:
+            r = subprocess.run([sys.executable, os.path.join(REPO, "tools", "batch", "rc_api.py"), os.path.join(b, "rc"), cf, of],
+                               capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=float(os.environ.get("RC_TIMEOUT", "240")))
+            if r.returncode != 0:
+                why = hide(((r.stderr or r.stdout or "").strip().splitlines() or ["exit %d" % r.returncode])[-1])
+        except subprocess.TimeoutExpired:
+            why = "no answer in time"
+        except Exception as e:
+            why = hide(e)
+        try: res = json.load(open(of))
+        except Exception: res = {}
+        if why:
+            print(f"RC AUTO: rc_api.py did not finish ({why})")
+        for p in need:
+            txt, no = rc_text(p, res.get(p) if isinstance(res, dict) else None)
+            if txt:
+                meta[p] = txt
+                j = res[p].get("jev") if isinstance(res[p].get("jev"), dict) else {}
+                print(f"RC {p}: {txt}" + ("" if j and not j.get("err") else "   (Jev did not check it)"))
+            else:
+                hand[p] = no
+        print(f"RC AUTO: {len(need) - sum(1 for p in need if p in hand)}/{len(need)} read in {time.time() - t0:.0f} s")
+    if meta:
+        json.dump(meta, open(mf, "w"), indent=1, ensure_ascii=False)
+    for p in todo:
+        if p in hand:
+            print(f"RC BY HAND: {p}   ({hand[p]})")
+    if hand:
+        print(f"-> read these RC pages ({os.path.join(b, 'rc')}), add them to {mf}, then run:  {model_cmd(b)}")
+        return
+    # 2026-11-04 (phase_a step 2): the photo model is never run again over rows that are there, the user may be naming on the page
+    if any(os.path.exists(os.path.join(b, "report", f"rows_{p}.json")) for p in meta):
+        print(f"PHOTO MODEL not started: rows are already there in {os.path.join(b, 'report')} (never run again over the user's names)")
+        return
+    extra = [p for p in meta if p not in todo]   # photos.py model runs every plate in the file
+    if extra:
+        print(f"PHOTO MODEL not started: {mf} holds other plates ({', '.join(extra)}) -> check it, then run:  {model_cmd(b)}")
+        return
+    try:
+        lf = os.path.join(b, "photo_model.log"); log = open(lf, "w")
+        pr = subprocess.Popen([sys.executable, os.path.join(REPO, "tools", "batch", "photos.py"), "model", b], env={**os.environ, "META": mf},
+                              stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+        try: open(os.path.join(b, "photo_model.pid"), "w").write(str(pr.pid))   # phase_a step 2 waits for THIS model, never starts a second one over it
+        except (OSError, AttributeError): pass
+        tl(b, "photo_model_start")
+        print(f"PHOTO MODEL started (log {lf}) -> when it says NAMING PAGE BUILT: publish report/naming.html")
+    except Exception as e:
+        print(f"PHOTO MODEL not started ({hide(e)}) -> run:  {model_cmd(b)}")
 
 
 def start_page_index(b):
@@ -71,6 +243,19 @@ def start_page_index(b):
         print(f"page_index.py started in background -> {os.path.join(b, 'page_index.json')} (log page_index.log)")
     except Exception as e:
         print("page_index.py not started (read pages by hand):", e)
+
+
+def start_step1(b, plates):
+    """7 step-1 readers in the background (step1_auto.py waits for page_index.json itself). Never blocks or breaks intake."""
+    if os.environ.get("STEP1_AUTO", "1") == "0" or not plates:
+        return
+    try:
+        log = open(os.path.join(b, "step1.log"), "w")
+        subprocess.Popen([sys.executable, os.path.join(REPO, "tools", "batch", "step1_auto.py"), b] + plates, env={**os.environ, "STEP1_WAIT": "1"},
+                         stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+        print(f"STEP1 readers started in background for {' '.join(plates)} -> data/<PLATE>.json (log step1.log)")
+    except Exception as e:
+        print("step1_auto.py not started (launch the reading agents by hand):", e)
 
 
 if __name__ == "__main__":

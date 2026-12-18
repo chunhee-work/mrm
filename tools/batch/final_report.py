@@ -25,7 +25,7 @@ for l in open(os.path.join(b, "car_model_report.md")).read().strip().splitlines(
     elif l.startswith("|"):
         p = l.split("|")[1].strip(); t = tot.get(p)
         if t: s += float(t.replace(",", "")); n += 1
-        out.append(l + f" {'RM' + t if t else '?'}{'  ⚠️ < 6000' if t and float(t.replace(',', '')) < 6000 else ''} |")
+        out.append(l + f" {'RM' + t if t else '?  ⚠️ 总价没读到 (RM6,000 未检查)'}{'  ⚠️ < 6000' if t and float(t.replace(',', '')) < 6000 else ''} |")
     else:
         out.append(l)
 out.append(f"\n合计 {n} 个 case：RM{s:,.2f}")

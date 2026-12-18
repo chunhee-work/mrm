@@ -35,9 +35,9 @@ Side mapping: INSURED / Insured Driver = the AT-FAULT party; CLAIMANT = OUR clie
 
 ## Claim loss / police
 - Police fields come from OUR client's police report: `slePoliceRef` with NO spaces (e.g. `TRAFIKKUANTAN/008375/26`), `slePOLICERPTDT` date, `slePOLICERPTTM` time band. [merimen-adjuster-report-fields]
-- Police Station `vaCDPOLICESTATION`: Claude chooses it (user 2026-10-20): Claude fills it via the "Browse..." popup (real gesture): click the STATE, then the station matching the town in the report no. (e.g. TRAFIKPEKAN → "BP Pekan"); that sets station name AND PIAM IPD Code together (was: "leave blank, user fills it" and "TYPE it, e.g. TRAFIK DUNGUN"). [merimen-adjuster-report-fields] [macos-native-dialog-automation] [merimen-az-progress]
+- Police Station `vaCDPOLICESTATION`: Claude chooses it (user 2026-10-20): Claude fills it via the "Browse..." popup (real gesture): click the STATE, then the station matching the town in the report no. (e.g. TRAFIKPEKAN → "BP Pekan"); that sets station name AND PIAM IPD Code together. [merimen-adjuster-report-fields] [macos-native-dialog-automation] [merimen-az-progress]
 - If the popup can't be opened, type a placeholder "IPD <town>" so the save isn't blocked (Liberty hard-blocks an empty station) and flag it. [merimen-adjuster-report-fields]
-- PIAM IPD Code `slePOLICEDCODE`: Claude chooses it via the Browse popup (user 2026-10-20); can't be typed (opaque codes PHG01…, TRG01…): set via the Browse popup or leave it and flag (was: "pick any random option"). [merimen-pink-required-fields]
+- PIAM IPD Code `slePOLICEDCODE`: Claude chooses it via the Browse popup (user 2026-10-20); can't be typed (opaque codes PHG01…, TRG01…): set via the Browse popup or leave it and flag. [merimen-pink-required-fields]
 - `ddlbFault` Party At Fault = Third Party. [merimen-adjuster-report-fields]
 - `ddlbDAMTYPE` = Collision; `ddlbLossDesc` list fills only after the damage type changes. [merimen-pink-required-fields]
 - `ddlbCollType` Collision With = Private Vehicle ("Motor Cycle" when the TP is a motorcycle). [merimen-adjuster-report-fields] [merimen-batch-workflow]

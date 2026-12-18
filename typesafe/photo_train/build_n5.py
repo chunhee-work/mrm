@@ -39,12 +39,15 @@ for i, r in enumerate(rows):
     else: r[0] = m; st["map rename"] += 1
 train_labels = {r[0] for r in rows if r[3] == "train" and r[0]}
 known = {(r[1], r[2]) for r in rows}
+# 2026-12-15 weak_eval set B: these finished cases are the fixed test for weak parts -> never "train" (weak_eval/holdout_patch_proposal.md)
+HOLD = {l.strip() for l in open(os.path.join(HERE, "weak_eval", "holdout_caseids.txt")) if l.strip()}
 for l in open(os.path.join(HERE, "train_queue.tsv")):
     q = l.rstrip("\n").split("\t")
     if len(q) < 4 or (q[1], q[2]) in known: continue
     lab = norm(q[0]); lab = {"KEEP": lab, "DROP": ""}.get(MAP.get(lab, lab), MAP.get(lab, lab)) if MAP.get(lab) not in ("MAKE",) else ""
-    ok = lab and lab in train_labels and os.path.exists(os.path.join(HERE, q[3]))
+    ok = lab and lab in train_labels and os.path.exists(os.path.join(HERE, q[3])) and q[1] not in HOLD
     rows.append([lab, q[1], q[2], "train" if ok else "skip"]); paths.append(q[3]); known.add((q[1], q[2])); st["queue " + ("train" if ok else "skip")] += 1
+assert not any(r[1] in HOLD and r[3] == "train" for r in rows), "held-out case in train"
 open(os.path.join(HERE, "big_meta_n5.tsv"), "w").write("\n".join("\t".join(r) for r in rows) + "\n")
 open(os.path.join(HERE, "big_paths_n5.txt"), "w").write("\n".join(paths))
 tr = collections.Counter(r[0] for r in rows if r[3] == "train")

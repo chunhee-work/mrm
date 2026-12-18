@@ -20,7 +20,7 @@ SYN_FULL = {"inspection disc": "Road Tax", "odometer": "Odometer Reading", "road
 
 
 # user-confirmed same part: collapse to one training name
-MERGE = [(r"^Front Pillar Outer (LH|RH)$", r"Front Pillar \1"), (r"^Washer Tank Screen$", "Windscreen Washer Tank"), (r"^Front Panel$", "Front Panel Assembly"), (r"^Rear End Panel$", "Rear Panel"), (r"^Quarter Panel Outer (LH|RH)$", r"Quarter Panel \1"), (r"^Door Lower Moulding (LH|RH)$", r"Door Rear Lower Moulding \1"), (r"^Front Wheel (LH|RH)$", r"Front Wheel Rim \1")]
+MERGE = [(r"^Front Pillar Outer (LH|RH)$", r"Front Pillar \1"), (r"^Washer Tank Screen$", "Windscreen Washer Tank"), (r"^Front Panel$", "Front Panel Assembly"), (r"^Rear End Panel$", "Rear Panel"), (r"^Quarter Panel Outer (LH|RH)$", r"Quarter Panel \1"), (r"^Door Lower Moulding (LH|RH)$", r"Door Rear Lower Moulding \1"), (r"^Front Wheel (LH|RH)$", r"Front Wheel Rim \1"), (r"^Runningboard Extension (LH|RH)$", r"Runningboard Spoiler \1")]   # user 2026-12-16 (b19 DDD4435): Runningboard Spoiler, never Runningboard Extension
 # user-confirmed same part, matched on the raw caption (catches typos not in the official list)
 RAW_MERGE = [(r"^rear end panel$", "Rear Panel"),  # user: never use "Rear End Panel"
              (r"^(front |frt )?engine (compartment|room|bay)( view| photo)?$", "Engine Compartment"),
@@ -235,7 +235,8 @@ FINAL = [  # (regex on the final label, replacement; None = never use / drop)
     (r"^Rear End (View|Assembly)$", None),                                            # 15 never use
     (r"^Bumper Bracket Rear (LH|RH) \[side - Outer\]$", r"Rear Bumper Bracket Side \1"),  # 16 same
     (r"^Quarter Inner Trim (LH|RH)$", r"Quarter Panel Inner Trim \1"),                # 17 same
-    (r"^Runningboard Panel Extension (LH|RH)$", r"Runningboard Extension \1"),        # 18 same
+    (r"^Runningboard Panel Extension (LH|RH)$", r"Runningboard Spoiler \1"),        # 18 same; user 2026-12-16: never "Runningboard Extension"
+    (r"^Runningboard Extension (LH|RH)$", r"Runningboard Spoiler \1"),   # user 2026-12-16 (b19): use Runningboard Spoiler, never Runningboard Extension
     (r"^Door (Front|Rear) Weatherstrip (LH|RH)$", r"Door \1 Outer Weatherstrip \2"),  # 19 same; user labelled them "Outer" in 部位标注台 2026-10-20
     (r"^(BUMPER REAR LOWER|BUMPER RR LOWER COVER)$", "Bumper Rear Lower Cover"),      # 20
     (r"^Lamp Assembly Rear Outer$", "Lamp Assembly Rear"),                            # 21 same

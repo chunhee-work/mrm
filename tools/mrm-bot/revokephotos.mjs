@@ -7,10 +7,13 @@ const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222')
 await page.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRdoc&fuseaction=dsp_docview&domainid=1&objid=${CID}&extid=${EXT}&corole=4&${SESS}`,{waitUntil:'domcontentloaded'}); await page.waitForTimeout(2500);
 let tp=null; const links=page.locator('a:has-text("Relabel/Reorder")'); const n=await links.count();
 for(let i=n-1;i>=0&&!tp;i--){let pop=null;const h=p=>{pop=p};page.on('popup',h);await links.nth(i).click();for(let k=0;k<20&&!pop;k++)await page.waitForTimeout(300);page.off('popup',h);
- const t=pop||page;await t.waitForTimeout(2500);if(await t.locator('input[name^=ONM]').count()>20)tp=t;else if(pop)await pop.close();}
-if(!tp){console.log('no manage page');process.exit(1);}
+ const t=pop||page;await t.waitForTimeout(2500);const cnt=await t.locator('input[name^=ONM]').count(); if(process.env.EXPECT_ROWS?cnt===+process.env.EXPECT_ROWS:cnt>20)tp=t;else if(pop)await pop.close();}
+if(!tp){console.log('no manage page');await page.close();process.exit(1);}
 const names=await tp.evaluate(()=>[...document.querySelectorAll('input[name^=ONM]')].map(e=>e.value.trim()));
 console.log('rows',names.length); let ok=0,skip=[];
+// 2026-12-16 (auto dedup): EXPECT_ROWS = the photo count the caller read just before; any other count (a re-run after some were
+// already removed, or a change in between) removes nothing, so positions never point at a different photo
+if(process.env.EXPECT_ROWS&&names.length!==+process.env.EXPECT_ROWS){console.log('rows changed: expected',process.env.EXPECT_ROWS,'found',names.length,'- removed 0');try{await tp.close()}catch(e){};await page.close();process.exit(0);}
 for(let pos=+TO;pos>=+FROM;pos--){
  let p2=null; const h=p=>{p2=p}; tp.on('popup',h);
  await tp.locator('img[onclick*="docinfo"]').nth(pos-1).click().catch(()=>{}); for(let k=0;k<30&&!p2;k++) await tp.waitForTimeout(250); tp.off('popup',h);

@@ -160,6 +160,8 @@ def one(p):
     # Tailgate Support Strut row) = qty 2 + "Rear LH & Rear RH", even when its name says LH or RH
     rp = side_guard.rear_pairs(R, {n: v for n, v in cm if str(v).strip()})
     rq = {k: "2" for k, d in rp.items() if d["qty"]}
+    for k in [k for k in rq if sum(1 for x in R if str(x[0]).startswith(k)) > 1]:   # review 2026-12-18: setqty matches by prefix
+        rq.pop(k); out.append(f"⚠ {k}: qty 2 NOT set (another row starts with the same name, e.g. a Cover/Bracket; setqty would change it too) -> set by hand")
     if rq:
         o = safe("setqty.mjs", c, e, "session_base.txt", json.dumps(rq)); out.append("hinge/strut qty 2: " + (o.strip()[-120:] or json.dumps(rq))); DIRTY.add(p)
         for x in R:
@@ -172,6 +174,40 @@ def one(p):
         if x[1] == "2" and re.search(CMT_RX, key) and not re.search(r"Door .*Hinge", key) and key not in has:
             ax = "Front" if re.search(r"\bF(ro)?nt\b|Front", key) else "Rear" if re.search(r"\bRe?a?r\b|Rear|Tailgate|Boot", key) else None
             if ax: fix[key] = f"{ax} LH & {ax} RH"
+    # Mac b19 2026-12-16 (WSS2376): the two checks below need the full rows shape (field 5 catalogue/manual, field 6 comment); a short
+    # read-back has neither -> read the rows once more
+    if any(len(x) < 7 for x in R):
+        R = rows(c, e); nR = DIRTY.n.get(p, 0)
+    # Mac b19 2026-12-16 (BQV446 Estima, 4 rear sensors): the plan's sensor comments carry the position "(Inner)" / "(Outer)" but its
+    # keys ("... RH#1") did not match the page names ("... LH") -> when the axle's sensor rows equal the plan's positioned comments,
+    # write them in page order where a row has no position yet
+    cmts = dict(P.get("cmt") or {})
+    nth = lambda k: int(k.rsplit("#", 1)[1]) if re.search(r"#\d+$", k) else 0  # noqa: E731
+    for ax in ("Front", "Rear"):
+        vals = [cmts[k] for k in sorted((k for k in cmts if re.search(r"Sensor", k, re.I) and re.search(rf"\b{ax}\b", k)
+                                         and re.search(r"\((Inner|Outer|Centre)\)", str(cmts[k]))), key=nth)]
+        sr = [x for x in R if re.search(rf"Bumper {ax}\b.*Sensor|{ax} Bumper Sensor", x[0], re.I) and str(x[1]).strip() not in ("0", "")]
+        if vals and len(vals) == len(sr):
+            cnt = {}
+            for x in R:
+                k = _key(x); cnt[k] = cnt.get(k, 0) + 1
+                ix = [i for i, y in enumerate(sr) if y is x]   # review 2026-12-18: identical rows are equal lists -> match by identity
+                if ix and not re.search(r"\((Inner|Outer|Centre)\)", str(x[6] if len(x) > 6 else "")):
+                    fix[f"{k}#{cnt[k]}"] = vals[ix[0]]
+    # Mac b19 2026-12-16 (BHX8151, CCJ5558, JPT8273): a manual row's own comment (plan manual[4]) was lost in the apply save; write it
+    # again with '#n' keys (n = n-th row of that base name in page order), manual copies in group order, only where the row's comment
+    # is still blank
+    want = {}
+    for m in sorted(P.get("manual") or [], key=lambda m: int(str(m[0]) or 0) if str(m[0]).isdigit() else 0):
+        if len(m) > 4 and m[4]:
+            want.setdefault(str(m[1]).strip(), []).append(str(m[4]))
+    seen_n, used = {}, {}
+    for x in R:
+        k = _key(x); seen_n[k] = seen_n.get(k, 0) + 1
+        if len(x) > 6 and x[5] == "manual" and k in want:
+            i = used.get(k, 0); used[k] = i + 1
+            if i < len(want[k]) and not str(x[6] or "").strip():
+                fix[f"{k}#{seen_n[k]}"] = want[k][i]
     # 2026-12-02 (DCD4004 speed test 4): door hinge rows the plan left without "Upper LH & Lower LH"... (07, 08) -> fill them here
     hk, rec = set(), None
     if hinge_rule_on():

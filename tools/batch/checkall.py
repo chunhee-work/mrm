@@ -145,7 +145,7 @@ def main():
                         probs.append(f"CHASSIS SET missing {miss}")
         # the same keep as finish.py: a part the case was ticked with is never reported here
         for nm in side_guard.thatcham_extra(rows, side_guard.names_for(b, p, H), side_guard.cp_labels(H, p)):
-            probs.append(("WINDSCREEN? " if nm.startswith(("Windscreen", "Front Windscreen")) else "DOOR? ") + nm
+            probs.append(("WINDSCREEN? " if nm.startswith(("Windscreen", "Front Windscreen")) else "LAMP? " if nm.startswith("Lamp") else "DOOR? ") + nm
                          + " has no photo (Thatcham add? delete it in Merimen, or add a photo of it)")
         tot = [p, str(F["total"])] if F and F.get("total") else safe("adjtotal.mjs", f1).strip().split()
         t = tot[1] if len(tot) > 1 else "?"

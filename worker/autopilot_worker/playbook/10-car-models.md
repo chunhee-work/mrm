@@ -7,6 +7,60 @@ catalogue does not have (manual row + price used). Newest entry wins.
 
 Format per model: Merimen model text · case(s) · photo name → catalogue item (or "manual").
 
+## Which models have split rear lamps (Inner + Outer) and 4 rear sensors (research 2026-12-16)
+User 2026-12-16: "research what car model have Lamp Inner Outer & Rear Bumper Sensor Inner & Outer". Sources: our Merimen catalogue dumps
+(plate), this playbook, photo counts of past cases (`typesafe/photo_train`), paultan.org spec pages for the sensor count. No web source
+covers the lamp layout, so the lamp column rests on our own cases. **Split lamps = name the photos Rear Lamp Inner LH/RH (boot lid /
+tailgate) and Rear Lamp Outer LH/RH (body). 4 sensors = Rear Bumper Sensor Inner LH/RH + Outer LH/RH** (photo names; the estimate row
+comment carries the position, playbook 07 "Sensors"). Not in the table, or "uncertain" → look at the photo: a lamp cut by the boot lid gap = split.
+
+| Model (years) | Split rear lamps | Rear sensors | Evidence |
+|---|---|---|---|
+| Toyota Vios 2003–2020 (before the NSP151 facelift) | no | 2 | 50+ past cases, none split |
+| Toyota Vios 2019–22 (NSP151 facelift) | **yes** | **4** on 1.5G (E: check) | VDD414, VDV9302; web |
+| Toyota Vios 2023+ (NGC102) | **yes** | **4**, all trims | CCQ6119, VLH9486, BRS8642 |
+| Toyota Yaris hatch 2019–22 / 2023+ | **yes** | **4** on 1.5G | TCH1133, VGL7278 |
+| Toyota Corolla Altis 2008–18 | **yes** | 4 on 1.8G (likely) | BMN7769 |
+| Toyota Alphard / Vellfire (AGH30, ANH20), Estima ACR50 | **yes** | **4** | BLN93, CDT2000, VFB2273, BQV446 |
+| Toyota Rush 2018+, C-HR, Corolla Cross, Harrier 2018+ | yes (likely) | check | 1–2 cases each |
+| Toyota Innova 2016+ | yes (likely) | 2 | |
+| Toyota Innova 2005–16, Avanza, Hilux (all) | no | 2 | |
+| Honda City GD 2005–08 | yes (likely) | 2 | |
+| Honda City GM2 2008–14 | no | 2 | 17 cases |
+| Honda City GM6 2014–19, City GN2 2020+ | **yes** | 2 | AKF8382, TCB9624; web |
+| Honda Jazz GE 2008–14 | no | 4 (likely) | |
+| Honda Jazz GK 2014+ | **yes** | **4** (web disagrees after the 2017 facelift: check) | NDG4731, BPA5858, QS8472K |
+| Honda Civic FD 2006–12 | **yes** | 4 | WQF8918 |
+| Honda Civic FB 2012–16 | yes (likely) | 2 | |
+| Honda Civic FC 2016–20 (1.5 TC, 1.8 i-VTEC) | **yes** | **4** (1.8S) | JYX3217 (user 2026-12-16), FB438 |
+| Honda Civic FE 2022+ | yes (likely) | check | |
+| Honda HR-V 2015–22 | **yes** | 2 | VHC8905 |
+| Honda Accord 2003+, Odyssey | yes (likely) | 4 (likely) | |
+| Honda CR-V 2007–17 / 2017+ | no / yes (likely) | 4 on 2015–17 | |
+| Proton Wira 1993+ | **yes** | 2 or none | JJL6007, WFL7322 |
+| Proton Saga 2016–19 | **yes** | 2 | KER815 |
+| Proton Saga 2019–22 | **yes** | **4** on our case (web says 2: check) | TCH9615 |
+| Proton Saga 2022+ | **yes** | 2 | 14 of 19 cases; web |
+| Proton Preve 2012+ | **yes** | 2 | TBR1334 |
+| Proton Waja, Persona (all), Iriz, Exora, Gen-2, Saga BLM/FLX 2008–16 | no | 2 | 100+ cases |
+| Proton X50, X70 | uncertain | 2 | look at the photo |
+| Perodua Kancil, Kelisa, Kenari, Viva, Myvi 2005–17, Alza 2009–21, Axia, Bezza | no | 2 or none | |
+| Perodua Myvi 2017–20, Myvi 2020+ (D51A) | **yes** | 2 | TCP4539, TCP2136, VMX9916, TCT5203 |
+| Perodua Alza 2022+, Aruz 2019+ | yes (likely) | 2 | |
+| Perodua Ativa 2021+ | **yes** | 2 | PPT5678, TDA3796, VQC4489 |
+| Nissan Almera 2012–20, Sylphy, Sentra | no | 2 | |
+| Nissan Grand Livina 2007+ | uncertain (some trims) | 2 | look at the photo |
+| Mazda 3 2014+ | **yes** | 4 (likely) | PRM7898 |
+| Mazda CX-5 2012–24 | **yes** | **4** | QS6559M |
+| Mazda CX-8 2019–22 | **yes** | check | VHT7701 |
+| Mitsubishi ASX 2010+, Lancer 2007+ | **yes** | 2 | JNV969, JNC9717 |
+| Mitsubishi Triton 2015+ / Xpander 2020+ | no / yes (likely) | Triton 4 (1 case) | |
+| Hyundai Grand Starex | check | 4 | VCD3926 |
+| Peugeot 408 2012–16 | yes ("[At Bootlid]" in the catalogue) | check | CCJ5558 |
+| Subaru XV, Chevrolet Cruze, Kia Sorento / Optima / Rio, Hyundai Kona / Tucson, BMW X1, Mercedes W205 | yes (likely) | check (Kia Carnival, Sorento 2016: 4) | 1–3 cases each |
+
+Open: Saga 2019–22 sensors (our 4 vs web 2) and Jazz GK after 2017 — trust the photos of the case.
+
 ## Toyota
 ### Vios 2023 To 2026 1.5 G (side hit) · BRS8642
 - Front + Rear Wheel Rim RH (same text in two groups → both, or qty 2), Runningboard Spoiler RH, Door Mirror RH — all missed once; select every one.
@@ -49,6 +103,9 @@ Format per model: Merimen model text · case(s) · photo name → catalogue item
 - Tailgate Hinge: catalogue only "Tailgate Hinge LH" (688010D180, both sides) → qty 2 "Rear LH & Rear RH" (now automatic, playbook 07). Front Number Plate photo = Misc "Number plate, front".
 - User's names: front bumper close-ups = Front Bumper (not Grille Front); rear lamps = Rear Lamp Outer LH/RH; Front Panel Upper photos = Front Panel Assembly (non-Perodua, playbook 03).
 
+### Estima (Grey Import) MPV 2.4 ACR50W · BQV446 (b19 2026-12-16)
+- 4 rear sensors, one catalogue value per type: Bumper Rear Proximity Sensor (Outer, 8934142060C5) and [Inner] (8934160051C0); both rows show the name "… LH" on the page. One row each, qty 2, comments **"Rear LH & Rear RH (Outer)"** / **"Rear LH & Rear RH (Inner)"** (key by `#1/#2` page order: Outer first).
+
 ## Honda
 ### Civic 2016–2020 4 Dr 1.5 TC (front hit) · FB438
 - Front parts used by the user: Bumper Front Bracket Support LH, Bumper Front Finisher LH, Bumper Front Fog Lamp Finisher LH, Bumper Front Number Plate Holder, Bumper Front Reinforcement Panel, Bumper Front Side Retainer RH, Grille Badge, Grille Front Backing, Grille Front Moulding [Centre] + LH, Headlamp Assy LH/RH, Headlamp Lower Bracket LH.
@@ -56,6 +113,10 @@ Format per model: Merimen model text · case(s) · photo name → catalogue item
 ### Civic 2007 (FD) 2.0 (rear hit) · WQF8918
 - Split rear lamps: Rear Lamp Outer LH/RH (body) + Rear Lamp Inner (boot lid). Rear Wheelhouse LH; Rear Chassis Member LH (not "Rear LH Chassis Frame").
 - Labour (user): also the opposite side's Chassis Member Rear Section Rear and Quarter Panel Inner Striker Reinforcement Panel.
+### Civic 1.8L i-VTEC (A) (rear hit) · JYX3217 (b19 2026-12-16)
+- Merimen option: **Civic 2016 To 2020 4 Dr Sal 1.8 S 139Bhp [06/16-02/20]** (8875). Never the Level0 `CIVIC 4 DR SAL 1.8 S (A) [16-]` (8668): no price data, the estimate page does not open (playbook 12 rule 9b).
+- ⭐ **User 2026-12-16: the Civic 1.8L i-VTEC has split rear lamps: Rear Lamp Inner LH/RH (on the boot lid) + Rear Lamp Outer LH/RH (on the body), never one "Rear Lamp".** Name the photos and pick the parts that way (same as the 2.0 FD above).
+
 ### Jazz 2014 On 5 Dr Hatch 1.5 (GK) · NDG4731, BPA5858
 - **4 rear sensors**: Rear Bumper Sensor Inner LH/RH + Outer LH/RH → always write Inner/Outer (user 2026-10-23). Catalogue: one "Bumper Rear Sensor" row, qty = damaged count, comment lists positions.
 - **Rear lamps**: Outer LH/RH (on the body) + Inner LH/RH (on the tailgate). Inner not in the catalogue → manual (465.60 each, City reference).
@@ -247,6 +308,17 @@ Format per model: Merimen model text · case(s) · photo name → catalogue item
 
 ### Axia 2019 On 1.0 E (2026) · TDG4394
 - Bumper Bracket Front RH, Bumper Clips [FRT], Bumper Front Sensor [W09] come with NO price (N/A) → set 21.60 / 10.00 / 62.90.
+
+## Peugeot
+### 408 2012 To 2016 4 Dr Sal 2.0 145Bhp (A) · CCJ5558 (b19 2026-12-16)
+- RC "PEUGEOT / PEUGEOT 408", 1997 cc, 2014 → option 8020 (picker fixed for the repeated make, playbook 12 rule 9b).
+- Door badge photo "Door Front Badge LH (2.0)" = catalogue **Badge [2.0]** 8666CV (listed in groups 10/30/70/110, not in the door group; comment "(2.0)").
+- 4-door hit: Door Striker / Door Outer Release Handle [All Doors] / Door Check Strap [LH/RH] are one catalogue value each → catalogue row + manual copies, each copy its own comment Front LH / Rear LH / Rear RH / Front RH (they came out blank; fixed by hand).
+- Total RM62,203.84 (4 doors, both bumpers, both quarter panels).
+
+## Proton Waja
+### Waja 2000 On 4 Dr Sal 1.6 CAMPRO (M) · BHX8151 (b19 2026-12-16)
+- Door Regulator Motor LH [Frt. & Rr. Door] = one value → catalogue row "Front LH" + manual copy "Rear LH". Two Bumper Clips manual rows → "Front Bumper" / "Rear Bumper"; Weather Sheeting Door ×2 → "Front LH" / "Rear LH".
 
 ## MINI
 - **MINI Cooper 2021 On 3 Dr Hatch Cooper S (PRY826, LKH)** — front RH hit: the user wants **Front Panel Assembly** and **Front Chassis Member** selected in Select Parts (user 2026-10-30), even when no photo is named that way (the front panel / chassis member is behind the bumper, bracket and headlamp damage).

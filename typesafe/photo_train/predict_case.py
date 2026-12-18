@@ -38,6 +38,7 @@ def load_backbone(ck):
         b = torch.hub.load(_HUB, "dinov2_" + bbn, source="local", pretrained=False)
     b.load_state_dict({k[2:]: v for k, v in st.items() if k.startswith("0.")})
     h = nn.Linear(dim, len(ck["labels"])); h.weight.data = st["1.weight"]; h.bias.data = st["1.bias"]
+    ck["state"].clear(); st = None   # b and h hold their own copies: free the loaded ones (ViT-L: 1.2 GB) before the next group
     return b.to(dev).eval(), h.to(dev).eval(), ck["labels"], dim
 GROUPS = []   # each: dict(bb, head, hl (head labels), dim, ctx=[(Ctx, labels, crop)])
 if AUTO:
@@ -64,6 +65,7 @@ else:
     if CTX:
         labels = sorted({n for _, ls, _ in CTX for n in ls}); _LI = {n: k for k, n in enumerate(labels)}
     GROUPS = [dict(bb=bb, ctx=CTX)] if CTX else []
+# ==== PER CASE: predict_multi.py runs everything above once (models) and everything below once per case. Keep this line. ====
 mean = np.array([0.485, 0.456, 0.406], np.float32); std = np.array([0.229, 0.224, 0.225], np.float32)
 def load(p, crop=0):
     im = Image.open(p).convert("RGB")
@@ -71,7 +73,7 @@ def load(p, crop=0):
         w, h = im.size; cw, ch = w * crop, h * crop; im = im.crop((int((w - cw) / 2), int((h - ch) / 2), int((w + cw) / 2), int((h + ch) / 2)))
     a = np.asarray(im.resize((224, 224), Image.BICUBIC), np.float32) / 255
     return ((a - mean) / std).transpose(2, 0, 1)
-SPLIT = [k for k, n in enumerate(labels) if re.match(r"^(Front Panel Upper|Fender Inner (LH|RH)|Front Crossmember|Front Panel Lower)$", n)]
+SPLIT = [k for k, n in enumerate(labels) if re.match(r"^(Front Panel Upper( (LH|RH|Centre))?|Fender Inner (LH|RH)|Front Crossmember|Front Panel Lower)$", n)]
 ASSY = [k for k, n in enumerate(labels) if n == "Front Panel Assembly"]
 PERODUA = "PERODUA" in os.environ.get("VEHICLE", "").upper()
 def fix_make(p):

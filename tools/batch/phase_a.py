@@ -434,7 +434,9 @@ def main():
         # naming photos on the page and new rows would change the photo numbers under their edits
         if all(os.path.exists(os.path.join(b, "report", f"rows_{p}.json")) for p in plates):
             print("   rows already there, skipped"); return None
-        return subprocess.Popen([sys.executable, os.path.join(os.path.dirname(__file__), "photos.py"), "model", b])
+        # Mac 2026-12-16 (user-approved, review E2): only the plates with no rows yet (a late pending case), never every case again
+        need = [p for p in plates if not os.path.exists(os.path.join(b, "report", f"rows_{p}.json"))]
+        return subprocess.Popen([sys.executable, os.path.join(os.path.dirname(__file__), "photos.py"), "model", b] + need)
     photo_proc = s2()
 
     @step("3 create")
@@ -442,7 +444,8 @@ def main():
         if TEST:
             print("   TEST: no create"); return
         # 2026-11-29 (website worker): a plate already in ids.txt exists in Merimen (an earlier run made it) -> never create it twice
-        idf = os.path.join(b, "ids.txt"); have = ids(idf) if WORKER and os.path.exists(idf) else {}
+        # Mac 2026-12-16: on the owner's runs too (ids.txt is what stops a second create of a plate made by an earlier run)
+        idf = os.path.join(b, "ids.txt"); have = ids(idf) if os.path.exists(idf) else {}
         old = [p for p in plates if p in have]
         if old:
             print(f"   {', '.join(old)}: already in ids.txt, not created again")
@@ -490,7 +493,9 @@ def main():
             # Mac 2026-11-29: a plate already in the worklist is never created again (a re-run for 1-2 plates must not make
             # duplicates). The website worker checks the worklist above by rows new since its own submit instead (an older claim
             # on the same car must not block a new case there).
-            have_wl = {l.split()[0] for l in safe("wl.mjs").splitlines() if len(l.split()) == 3}
+            wlt = safe("wl.mjs"); have_wl = {l.split()[0] for l in wlt.splitlines() if len(l.split()) == 3}
+            if not have_wl:   # Mac 2026-12-16: a blank page prints nothing; the account always has open cases -> no check possible, no create
+                print(f"   STOP: {', '.join(todo)} not created: the worklist could not be read ({wlt.strip()[-80:]})"); sys.exit(1)
             old = [p for p in todo if p in have_wl]
             if old:
                 print(f"   already in the worklist, not created again: {', '.join(old)}")
@@ -547,11 +552,16 @@ def main():
         # (Try again) submits afresh.
         fail = [] if WORKER else [l.split()[0].rstrip(":") for l in out.splitlines() if "=>" in l and form_refused(l)]
         out2 = ""
-        if fail:
-            time.sleep(20)
-            print("   retry create:", fail, flush=True)
-            out2 = safe("createpar2_sinar.mjs", ",".join(fail), "session_base.txt", cf, "submit", timeout=1200)
-            print("\n".join("   " + l for l in out2.splitlines() if "=>" in l))
+        # Mac 2026-12-10 (user "wait 20 s and try again until it succeeds"): up to 5 tries, but after the first retry only Merimen's
+        # "must have Handling Insurer indicated" (the insurer's policy enquiry still running) is tried again; a rejected form made no case
+        tries = 0
+        while fail and tries < 5:
+            tries += 1; time.sleep(20)
+            print(f"   retry create ({tries}):", fail, flush=True)
+            o2 = safe("createpar2_sinar.mjs", ",".join(fail), "session_base.txt", cf, "submit", timeout=1200)
+            out2 += "\n" + o2
+            print("\n".join("   " + l for l in o2.splitlines() if "=>" in l))
+            fail = [l.split()[0].rstrip(":") for l in o2.splitlines() if "=>" in l and form_refused(l) and HANDLING_INSURER.search(l)]
         if WORKER:
             every, tried = retry_handling_insurer(todo, out, lambda ps: safe("createpar2_sinar.mjs", ",".join(ps), "session_base.txt", cf, "submit", timeout=2400),
                                                   lambda: safe("wl.mjs"))
@@ -597,18 +607,36 @@ def main():
             print("   not in the worklist (create failed?):", miss)
         return I
     I = s4(); ok = [p for p in plates if p in I]
-    if WORKER and not TEST and not ok:
+    if not TEST and not ok:   # Mac 2026-12-16 (review): on the owner's runs too: every plate stopped -> no step 5-12 on empty ids
+        print("   no case left to work on in this run (every stop is printed above)")
         sys.exit(1)   # no case to work on (its stop is printed above): the later steps would only open Merimen pages of no case
 
     @step("5 Adjuster Report")
     def s5():
         rep = json.load(open(rf)) if os.path.exists(rf) else {}
+        # Mac 2026-12-10 (user "do 2 & 3"): the create may start before the whole field check is done, so the report takes
+        # data/<P>.json as it is NOW, not as it was when phase_a started
+        for p in ok:
+            try:
+                fresh = json.load(open(os.path.join(b, "data", p + ".json")))
+                if isinstance(fresh.get("report"), dict) and fresh["report"] != data[p].get("report"):
+                    data[p]["report"] = fresh["report"]; print(f"   {p}: report data re-read (changed after the start)", flush=True)
+            except (OSError, ValueError):
+                pass
         for p in ok:
             c, e = I[p]; r = dict(data[p]["report"]); r.update(cid=c, extid=e, adjFile=f"EXT/{c}/TP")
+            # Mac b19 2026-12-16 (WSS2376, 2009 RC with no log book no.): Merimen refuses the save "JPJ Log Book No should be specified." and
+            # lands on dsp_estmain -> nothing saved, no catalogue. A blank log book no. is sent as "-" (BHX8151 saved that way)
+            if not str((r.get("veh") or {}).get("jpjLogbook") or "").strip():
+                r["veh"] = {**(r.get("veh") or {}), "jpjLogbook": "-"}; print(f"   {p}: no JPJ log book no. read from the RC -> '-' (check the RC)", flush=True)
             r.update({k: v for k, v in rep.get(p, {}).items() if k == "betterment"}); rep[p] = r
         json.dump(rep, open(rf, "w"), indent=1)
         out = safe("reportpar.mjs", ",".join(ok), "session_base.txt", rf, *([] if TEST else ["save"]), timeout=2400)
         print("\n".join("   " + l for l in out.splitlines() if re.match(r"^\S+: ", l)))
+        # Mac b19 2026-12-16: a save that did not reach the next page -> show Merimen's own message (was hidden: "JPJ Log Book No should be specified.")
+        al = list(dict.fromkeys(l.strip() for l in out.splitlines() if re.match(r"^\s+\[\d+\] ", l)))
+        if al:
+            print("   Merimen said: " + " | ".join(al[:3]), flush=True)
         f = os.path.join(b, "_ids_ok.txt"); open(f, "w").write("".join(f"{p} {I[p][0]} {I[p][1]}\n" for p in ok))
         print("\n".join("   " + l for l in safe("pinkchk.mjs", f).splitlines()))
 
@@ -657,7 +685,7 @@ def main():
         open(os.path.join(db0, "orders", ".listed"), "w").close()   # 2026-11-04: Phase A has no user edits yet; naming.py final refuses to run without this (batch 8 photo upload crashed)
         # website worker: no plate left (a STOP above) -> naming.py with no plates would mean EVERY rows_*.json and rewrite
         # ~/mrm-bot/photoplan.json for a plate whose case belongs to another batch
-        if not TEST and (ok or not WORKER):
+        if not TEST and ok:   # Mac 2026-12-16 (review): on the owner's runs too, no plate left = never naming.py for EVERY case
             subprocess.run([sys.executable, nd, "final", os.path.join(b, "report"), db0, *ok], capture_output=True)
             subprocess.run([sys.executable, nd, "plan", os.path.join(b, "report"), b, *ok], capture_output=True)
         print("   -> Claude publishes report/naming.html to the 照片命名台 URL (Artifact tool)")
@@ -756,8 +784,9 @@ def main():
             return out
 
         send = list(ok); full = {p: list(U[p]["files"]) for p in ok}
-        if os.environ.get("MRM_WORKER") == "1":
+        if True:
             # 2026-11-29 website worker: a job put back after a logout runs this step again; uploadpar.mjs does not look first
+            # Mac 2026-12-15: the owner's runs too (b18: a stopped phase_a re-run uploaded BRT3706/CCC2817/CDT2000's first PDF a second time)
             for p in ok:
                 n, rows = _pdf_rows(p)
                 if n < 0:  # owner 2026-12-14 (DBB1830): the list did not read -> read it once more, then go on without uploading (never a stop)
