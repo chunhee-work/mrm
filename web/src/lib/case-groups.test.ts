@@ -33,8 +33,8 @@ test("loose files are a group with an empty name", () => {
 test("no folders at all: one unnamed group", () => {
   assert.deepEqual(run([["a.pdf", []], ["b.pdf", []]]), [["", 2]]);
 });
-test("review r14: a loose document in the parent makes the parent the case", () => {
-  assert.deepEqual(run([["a.pdf", ["All", "A"]], ["b.pdf", ["All", "B"]], ["list.pdf", ["All"]]]), [["All", 3]]);
+test("review r15: a loose document beside two car folders is left in the unnamed group (the form refuses it)", () => {
+  assert.deepEqual(run([["a.pdf", ["All", "A"]], ["b.pdf", ["All", "B"]], ["list.pdf", ["All"]]]), [["A", 1], ["B", 1], ["", 1]]);
 });
 test("review r14: a loose photo in the parent is looked through and left in the unnamed group", () => {
   assert.deepEqual(run([["a.pdf", ["All", "A"]], ["b.pdf", ["All", "B"]], ["x.jpg", ["All"]]]), [["A", 1], ["B", 1], ["", 1]]);
@@ -45,6 +45,12 @@ test("review r14: a wrapper folder around the car folders is looked through", ()
 test("review r14: a wrapper around one car stays one case named by the top folder", () => {
   assert.deepEqual(run([["a.pdf", ["X", "Docs"]], ["b.jpg", ["X", "Docs", "photos"]]]), [["X", 2]]);
 });
-test("review r14: one car folder with a loose PDF and two document sub-folders stays one case", () => {
-  assert.deepEqual(run([["claim.pdf", ["CAR"]], ["a.pdf", ["CAR", "police"]], ["b.pdf", ["CAR", "rc"]]]), [["CAR", 3]]);
+test("review r15: a loose PDF beside two document sub-folders is ambiguous: split with an unnamed group (refused)", () => {
+  assert.deepEqual(run([["claim.pdf", ["CAR"]], ["a.pdf", ["CAR", "police"]], ["b.pdf", ["CAR", "rc"]]]), [["", 1], ["police", 1], ["rc", 1]]);
+});
+test("review r15: a loose PDF beside one document sub-folder stays one case", () => {
+  assert.deepEqual(run([["claim.pdf", ["CAR"]], ["a.pdf", ["CAR", "police"]], ["b.jpg", ["CAR", "photos"]]]), [["CAR", 3]]);
+});
+test("review r15: a loose photo beside a wrapper does not merge the cars below it", () => {
+  assert.deepEqual(run([["x.jpg", ["X"]], ["a.pdf", ["X", "All", "A"]], ["b.pdf", ["X", "All", "B"]]]), [["", 1], ["A", 1], ["B", 1]]);
 });

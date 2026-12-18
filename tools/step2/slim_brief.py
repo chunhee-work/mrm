@@ -199,7 +199,8 @@ comment "Rear LH & Rear RH"); every N / R / CM text is copied exactly from the L
          + (f"\nNotes: {json.dumps(notes, ensure_ascii=False)[:600]}" if notes else ""),
          "## Photo names (the names decide the parts; n = photo number)\n" + "\n".join(names),
          "## Parts the user added with Space (no photo; select them exactly like a photo name)\n" + (json.dumps(ext, ensure_ascii=False) if ext else "none"),
-         "## DRAFT from step2_plan.py (often wrong: wrong group, same value twice, one side only, missed items — fix it)\n"
+         ("## DRAFT: none (step2_plan.py failed or had no catalogue): plan from the photo names and the catalogue below\n" if not os.path.exists(os.path.join(H, "s2", f"tick_{p}.json")) else "")  # review r15
+         + "## DRAFT from step2_plan.py (often wrong: wrong group, same value twice, one side only, missed items — fix it)\n"
          + "CP:\n" + "\n".join(f"{v} | {lab.get(v, '?? NOT IN CATALOGUE')} | {why.get(v, '')}" for v in tick.get("CP", []))
          + "\nN: " + json.dumps(tick.get("N", [])) + "\nR: " + json.dumps(tick.get("R", [])) + "\nCM: " + json.dumps(tick.get("CM", []))
          + "\nNames the draft found no catalogue item for: " + json.dumps(miss.get("missing") or []),

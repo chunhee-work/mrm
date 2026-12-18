@@ -139,8 +139,12 @@ def lookup(postcode: str) -> tuple[str, str] | None:
     return None
 
 
-_LOT_BEFORE = re.compile(r"\b(?:LOT|NO|JALAN|JLN|BATU|KM|BLOK|BLOCK|UNIT|LORONG|LRG|PT|PTD|PTB|HS\s*\(?[DM]\)?|HSD|HSM|GERAN|GRN|PLOT|PN|GM|LADANG)\b[\s.:#-]*$", re.I)
+_LOT_BEFORE = re.compile(r"\b(?:LOT|NO|JALAN|JLN|BATU|KM|BLOK|BLOCK|UNIT|LORONG|LRG|PT|PTD|PTB|HS\s*\(?[DM]\)?|HSD|HSM|GERAN|GRN|PLOT|PN|GM|LADANG)(?!\w)[\s.:#)-]*$", re.I)
 _STREET_AFTER = re.compile(r"\b(?:JALAN|JLN|LORONG|LRG|TAMAN|TMN|KAMPUNG|KAMPONG|KG|BATU|LOT|NO|BLOK|BLOCK|UNIT|LEBUH|PERSIARAN|SIMPANG|BT|KM|MUKIM|DAERAH)\b", re.I)
+
+
+_STATE_WORDS = {"WILAYAH", "PERSEKUTUAN", "DARUL", "DAROL", "EHSAN", "MAKMUR", "TAKZIM", "TAKZIM", "RIDZUAN", "AMAN", "NAIM", "IMAN", "KHUSUS",
+                "MALAYSIA", "D", "T", "E"}  # r15: a state's long name after the town is not counted
 
 
 def address_postcode(address: str, state: str = "") -> str:
@@ -154,7 +158,8 @@ def address_postcode(address: str, state: str = "") -> str:
         return ""
     m = ms[-1]
     tail = address[m.end():]
-    if re.search(r"\d", tail) or _STREET_AFTER.search(tail) or len(re.findall(r"[A-Za-z]+", tail)) > 5:
+    town_first = any(re.match(r"[\s,]*" + re.escape(t.upper()) + r"\b", tail.upper()) for t in _TOWNS)  # r15: "68100 BATU CAVES" is a town
+    if re.search(r"\d", tail) or (_STREET_AFTER.search(tail) and not town_first) or len([w for w in re.findall(r"[A-Za-z]+", tail) if w.upper() not in _STATE_WORDS]) > 5:
         return ""
     if _LOT_BEFORE.search(address[:m.start()]):
         return ""
@@ -176,9 +181,9 @@ def guess_city(*, postcode: str, state: str, address: str) -> tuple[str, str, st
     hit = lookup(postcode or address_postcode(address, state))  # review r13: never a lot or house number
     st = state or (hit[1] if hit else "")
     for town in _TOWNS:  # "..., 21300 KUALA TERENGGANU": the longest name first, so "Kuala Terengganu" wins over a shorter one
-        if re.search(r"\b" + re.escape(town.upper()) + r"\b", addr) and (not st or _key(_TOWN_STATE[town]) == _key(st)):
+        if re.search(r"\b" + re.escape(town.upper()) + r"\b", addr) and (not st or _area(_TOWN_STATE[town]) == _area(st)):
             return town, st or _TOWN_STATE[town], "address"
-    if hit and (not st or _key(hit[1]) == _key(st)):
+    if hit and (not st or _area(hit[1]) == _area(st)):
         return hit[0], st or hit[1], "postcode"
     for name, capital in CAPITAL.items():
         if st and _key(name) == _key(st):

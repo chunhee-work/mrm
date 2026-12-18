@@ -1283,6 +1283,14 @@ def test_a_prices_not_written_line_is_a_note_not_a_stop(tmp_path):
     assert run.stops == [] and any("PRICES NOT WRITTEN" in n for n in run.notes)
 
 
+def test_a_paint_not_set_line_is_a_note_not_a_stop(tmp_path):
+    """review r15: estfill's PAINT NOT SET (round 14) reaches the ready event as a note, never a stop."""
+    out = "BNN6055 PAINT NOT SET (man=?, page: ?/): Paint Manufacturer not saved as Other/anything, check by hand\n"
+    run = mac_run.parse("B", "BNN6055", 0, out, _batch(tmp_path))
+    assert run.stops == [] and any("PAINT NOT SET" in n for n in run.notes)
+    assert mac_run._APPLY_NOTE.search(out)
+
+
 def test_the_body_family_table_is_committed_and_names_the_myvi_a_tailgate():
     """review r9: lamp_models.json never reaches the worker; the committed table carries the TCT5203 rule."""
     import json as _j

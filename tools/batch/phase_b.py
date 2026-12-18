@@ -104,7 +104,7 @@ def redrop(p, ids, old, new, lf, b):
             o = run("uploadphotos.mjs", p, *ids, str(j), str(j + 1), timeout=1200)  # review r13: above the script's 900 s wait
         except subprocess.TimeoutExpired:  # review r14: a run over its limit is a cut upload, never a crash of Phase B
             o = "ABORT batch (ran over)"
-        if any(x in o for x in LOGOUT) or "reading 'value'" in o or "docs now" not in o:   # never sent again blind; r14: only a finished upload counts
+        if any(x in o for x in LOGOUT) or "reading 'value'" in o or "ABORT batch" in o or "docs now" not in o:   # never sent again blind; r14: only a finished upload counts
             print(f"   {p}: re-upload of the dropped photo stopped (logout or page not loaded)"); return None
     time.sleep(10)
     M2 = read()

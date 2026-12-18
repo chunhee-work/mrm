@@ -13,13 +13,17 @@ export function groupsOf(files: File[], pathOf: (f: File) => string[], isDoc: (f
   let settled = 0; // the last level where the files really split into cases
   for (;;) {
     // the parent at `cut` must hold every file and sit above everything
-    if (!paths.length || !paths.every((p) => p.length > cut && p[cut] === paths[0][cut])) break;
+    // r15: files left loose on a wrapper level above stay behind (the "" group); everything below must share this folder
+    const deep = paths.filter((p) => p.length > cut);
+    if (!deep.length || (cut === 0 && deep.length < paths.length) || !deep.every((p) => p[cut] === deep[0][cut])) break;
     const loose = files.filter((_, i) => paths[i].length === cut + 1); // files directly in this folder
-    if (loose.some(isDoc)) break; // review r14: a document right here makes this folder the case
     const kids = new Map<string, boolean>(); // child folder -> holds a document
     files.forEach((f, i) => { if (paths[i].length <= cut + 1) return; const k = paths[i][cut + 1]; kids.set(k, (kids.get(k) ?? false) || isDoc(f)); });
-    if ([...kids.values()].filter((d) => d).length >= 2) { cut++; settled = cut; continue; } // two or more case folders; loose photos here end up in the "" group, which the form refuses
-    if (kids.size === 1 && !loose.length) { cut++; continue; } // a wrapper folder (X/X/CAR1): look inside, kept only if a split follows
+    // two or more folders holding a document: split. Anything loose here (even a PDF: one car with police/ and rc/ sub-folders
+    // and two cars with a list beside them look the same, review r15) ends in the "" group, which the form refuses: never a guess
+    if ([...kids.values()].filter((d) => d).length >= 2) { cut++; settled = cut; continue; }
+    if (loose.some(isDoc)) break; // a document right here and at most one document folder below: this folder is the case
+    if (kids.size === 1) { cut++; continue; } // a wrapper folder (X/X/CAR1): look inside, kept only if a split follows; r15: loose photos beside it end in the "" group
     break;
   }
   cut = settled;

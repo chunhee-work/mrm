@@ -130,7 +130,7 @@ def main():
                 probs.append(f"HINGE NO CMT {key} (needs Upper LH & Lower LH etc.)")
         try:
             sel = json.load(open(os.path.join(H, "state", f"sel_{p}_now.json")))
-        except ValueError:
+        except (ValueError, OSError):  # review r15: a missing file is "not read" too
             sel = {}
         if not isinstance(sel, dict) or not sel:   # NOTLOADED / an empty file: the misc ticks were not read
             sel = {}; probs.append("SELECT PARTS NOT READ (the page did not load): misc checks skipped")

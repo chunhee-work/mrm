@@ -496,6 +496,11 @@ def test_r13_a_lot_number_in_an_address_is_never_taken_as_its_postcode():
     # review r14: title words, street words after the number, and the KL/Selangor block
     assert mp.address_postcode("LOT PT 12345, KG BUKIT, KEMAMAN", "") == ""
     assert mp.address_postcode("HS(D) 23456 MUKIM X", "") == ""
+    assert mp.address_postcode("HS(D) 23456, KEMAMAN, TERENGGANU", "Terengganu") == ""  # r15: the bracket form itself
+    assert mp.address_postcode("HS (M) 23456, KEMAMAN", "") == ""
+    assert mp.address_postcode("NO 4, JALAN E, 83000 BATU PAHAT, JOHOR", "Johor") == "83000"  # r15: a town that starts with BATU
     assert mp.address_postcode("GERAN 24000, KEMAMAN", "") == ""
     assert mp.address_postcode("12345 KG BUKIT BESAR", "") == ""
     assert mp.address_postcode("NO 3, JALAN B, 53100 GOMBAK, SELANGOR", "Selangor") == "53100"
+    assert mp.address_postcode("NO 1, JALAN C, 50480 KUALA LUMPUR, WILAYAH PERSEKUTUAN KUALA LUMPUR", "") == "50480"
+    assert mp.address_postcode("NO 2, JALAN D, 43000 KAJANG, HULU LANGAT, SELANGOR DARUL EHSAN", "Selangor") == "43000"

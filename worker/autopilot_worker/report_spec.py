@@ -353,7 +353,7 @@ def loss_postcode_pick(place: str, printed: str, party_addrs: list[str], office_
             pc_a = my_postcode.address_postcode(addr or "")  # review r13: the address's own postcode, never a lot number
             m = [pc_a] if pc_a else None
             got = my_postcode.lookup(m[0]) if m else None
-            if state and got and my_postcode._key(got[1]) != my_postcode._key(state):
+            if state and got and my_postcode._area(got[1]) != my_postcode._area(state):  # r15: KL / Selangor / Putrajaya as one
                 continue  # review r6: a party living in another state is never "the same area"
             if m and words & _area_words(re.sub(r"\b\d{5}\b", " ", addr)):
                 return m[0], "a party's address in the same area as the accident place"

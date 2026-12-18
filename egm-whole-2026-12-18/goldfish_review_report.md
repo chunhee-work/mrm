@@ -509,3 +509,29 @@ Ten fresh reviewers. Result: NOT clean (0 Blocker, 9 Major). All fixed.
 |---|---|---|---|
 | S33 | Major | The "spare case 22322366" named in CLAUDE.md for Merimen tests is a real claim (TAP9700); the scripts use sandbox 21499064 | ESCALATED to the owner: which case is allowed for tests; the instructions are the owner's to change |
 | S34 | Nit | Accepted: a `failed` case with a Merimen case does not hold the plate for the same firm (a deliberate, tested rule; the close-case button follows); pwset calls PWEdit directly instead of clicking the Miscellaneous tab (needs a live Merimen test; now reported when it fails); checkout bookkeeping after a created bill; plan-review concurrency from a stranger's comment; price_lookup exit code; tight make text; Rear Lamp inner/outer; LOGGEDOUT in selcheck/gonext/tickall; crash hook in relabel/reorder; killed re-upload tab; same-name manual rows on re-apply; setqty #n prefix keys; mac_plan folder made before the try; head-start s2_runs location; MANUAL_PRICES strip; cost-report and credit-route nits; save_consent order; email throw in production | ACCEPTED |
+
+## Round 15
+
+Ten fresh reviewers. Result: NOT clean (0 Blocker, 5 Major, all corrections of round-14 fixes). All fixed.
+
+### Earlier fixes that had to be corrected
+
+| # | Finding | Fix |
+|---|---|---|
+| 104 (again) | Round 14's rules still made one case of two cars when a loose file sat beside a wrapper folder or a loose PDF beside two car folders, and the amber note said "remove" while Upload still made one case | When the folders cannot tell which car a file belongs to, the drop is refused with one clear sentence (move the files into a car folder, or upload one car at a time); a loose file left on a wrapper level stays behind in the unnamed group; the note and the refusal use the same rule. Tested |
+| 109 (again) | "PAINT NOT SET" judged only the popup's own answer ("man=?" passed, a lost Save passed); pwset crashed when the custom box was missing | Judged from the page after the reload (manufacturer read and custom = "anything"); pwset returns "noCustom". Note path tested |
+| 110 (again) | The upload time-out fix covered only the first of the two upload calls; a killed upload was resumed while its popup might still send | Both calls caught; a run over its limit is never resumed ("NOT re-sent, run again"); the Phase B re-upload also refuses an "ABORT batch" run |
+| 102 (again) | The HS(D)/HS(M) title rule never matched (no word boundary after ")") and its test passed for another reason; BATU/KG towns and long state names after the postcode were refused; the KL/Selangor rule was in one place only | Rule fixed and tested on a clean tail; a known town right after the number is accepted; state words are not counted; the same area rule in the city guess and the accident-postcode pick |
+| 107 (again) | No draft on an early "no catalogue" return; the planner saw an empty draft as real; the failure note went nowhere | Old draft removed there too; the brief says "DRAFT: none"; "draft plan failed" is a note on the ready event |
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 111 | Minor | A paused Phase B and the follow-up path were not counted by the one-open-Phase-B guard; the plate-wait test did not check the guard; keepalive printed "timeout" for a missing node; a test docstring moved; a failed naming.py build was silent; checkall crashed on a missing Select Parts file; download names with ' ( ) * | FIX |
+
+### Settled in round 15, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S35 | Nit | Accepted: a case page kept open during a blocked Merimen login refreshes every 30 s; Neon CU estimate without NEON_API_KEY; bought-credit figure lag between Cost and Platforms; credit null with no spend; keptOrgSpend test; cost-report fallback creditDays; Jev ledger await in the race; wipe revoked_by; credit-route same-size zip; bundle zip read without a cap; smoke log-in without the bot check; toyyibPay test reading; desk final_name re-ruled when the model gave none; APPLYALL paint (flag off); labour_predict own case (hand-run); add_missing (hand-run); cond() order for a spare-wheel retainer bracket; test_side_guard.py not in CI; agent hook on unreadable input (deny list still applies) | ACCEPTED |

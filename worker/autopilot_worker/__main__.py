@@ -1149,8 +1149,8 @@ def main() -> None:
                 env={**os.environ, "CDP_PORT": str(port)},
                 timeout=10, capture_output=True, text=True,
             )
-        except (subprocess.TimeoutExpired, OSError):  # review r14: node missing too; a slow tab: try again next tick, never stop the tick (claims and the lease reclaim follow)
-            print("keepalive: timeout", file=sys.stderr, flush=True)
+        except (subprocess.TimeoutExpired, OSError) as ex:  # review r14: node missing too; a slow tab: try again next tick, never stop the tick (claims and the lease reclaim follow)
+            print(f"keepalive: {type(ex).__name__}", file=sys.stderr, flush=True)
 
     # plan #273: the doorbell. Quiet passes never reach housekeeping, so the Merimen "Continue Session" click runs from its own thread
     # over the Chromes the last full pass kept (the same thread as with one slot)

@@ -6,7 +6,7 @@ export async function paintStep(page){
   const has=await page.evaluate(()=>typeof PWEdit==='function');if(!has)return 'noPWEdit';
   await page.evaluate(()=>PWEdit(0,0));await page.waitForTimeout(2000);
   const st=await page.evaluate(()=>{const m=document.getElementById('slePNTMAN');if(!m)return 'noPopup';m.value='-1';m.dispatchEvent(new Event('change',{bubbles:true}));
-    const c=document.getElementById('sleMANCUSTOM');c.style.display='';c.value='anything';c.dispatchEvent(new Event('change',{bubbles:true}));c.dispatchEvent(new Event('blur',{bubbles:true}));
+    const c=document.getElementById('sleMANCUSTOM');if(!c)return 'noCustom';c.style.display='';c.value='anything';c.dispatchEvent(new Event('change',{bubbles:true}));c.dispatchEvent(new Event('blur',{bubbles:true}));
     const k=document.getElementById('slePNTCONSUM');if(k&&k.checked)k.click();
     const s=[...document.querySelectorAll('input[type=button]')].find(e=>e.value==='Submit'&&/PWSubmitConfirm/.test(e.getAttribute('onclick')||''));if(!s)return 'noSubmit';s.click();return 'submitted';});
   if(st!=='submitted')return st;

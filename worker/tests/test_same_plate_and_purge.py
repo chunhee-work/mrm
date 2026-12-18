@@ -1,6 +1,6 @@
-import types
 """Owner 2026-12-05: a second case of one plate waits until the first is finished, and a finished case's customer files leave
 the Mac mini at once."""
+import types
 import os
 
 from autopilot_worker import loop, mac_phase, mac_plan, pipeline
@@ -104,6 +104,7 @@ class _Repo:
 
     def apply(self, job, outcome, guard=None):
         self.applied.append(outcome)
+        self.guards = getattr(self, "guards", []) + [guard]  # review r15: the plate wait goes through apply_outcome (guarded)
 
 
 JOBA = {"id": 1, "case_id": "c2", "step": "phase_a", "org_id": "o1", "attempts": 1}
@@ -116,6 +117,7 @@ def test_run_job_waits_without_opening_anything_when_another_case_of_the_plate_g
     assert loop.run_job(types.SimpleNamespace(worker_id="w1"), repo, JOBA, inspect=None, namer=None, driver=None, download=None) == "phase_a"
     o = repo.applied[0]
     assert o.error == PLATE_BUSY and "ABC1" in o.event and "完成" in o.event and "Claude" not in o.event
+    assert repo.guards == ["w1"]
     # another firm's case: no fix this user cannot do, nothing about that case
     other = _Repo(ahead=("ABC1", False))
     loop.run_job(types.SimpleNamespace(worker_id="w1"), other, {**JOBA, "id": 5}, inspect=None, namer=None, driver=None, download=None)

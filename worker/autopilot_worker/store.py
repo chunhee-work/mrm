@@ -705,7 +705,7 @@ class PgRepo:
                 " AND (photos_claude_at IS NULL OR NOT EXISTS (SELECT 1 FROM organizations o WHERE o.id = cases.org_id AND o.photo_fallback = 'ask')) AND NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = cases.id AND step = 'photo_model' AND state = 'queued')" if step == "photo_model" else \
                 " AND photos_done_at IS NOT NULL" if step == "phase_b" else ""  # 完成 taken back while Phase A ran: the next press queues it
             # review r14: never a second open Phase B of the case (a Try again re-queued the stopped one while Phase A ran)
-            one = " AND NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = cases.id AND step = 'phase_b' AND id <> %s AND state IN ('queued', 'running'))" \
+            one = " AND NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = cases.id AND step = 'phase_b' AND id <> %s AND state IN ('queued', 'running', 'paused'))" \
                 if step == "phase_b" else ""
             st.append((
                 "INSERT INTO jobs (case_id, step, state) SELECT %s, %s, 'queued' WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + pm + one + ")",
@@ -872,7 +872,8 @@ class PgRepo:
             )
             return
         # only while the case is still where that step belongs: the follow-up was decided on a read a moment old (review r4)
-        need = {"phase_a": "status = 'phase_a'", "phase_b": "status IN ('waiting_user', 'phase_b') AND photos_done_at IS NOT NULL"}.get(step)
+        need = {"phase_a": "status = 'phase_a'", "phase_b": "status IN ('waiting_user', 'phase_b') AND photos_done_at IS NOT NULL"
+                " AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.case_id = cases.id AND j.step = 'phase_b' AND j.state IN ('queued', 'running', 'paused'))"}.get(step)  # r15: one open Phase B
         if need:
             self.db.execute(
                 "INSERT INTO jobs (case_id, step, state) SELECT %s, %s, 'queued' "

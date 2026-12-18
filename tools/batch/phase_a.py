@@ -683,7 +683,10 @@ def main():
         if photo_proc:
             photo_proc.wait()
         nd = os.path.join(REPO, "tools", "naming-desk", "naming.py")
-        print("   " + (subprocess.run([sys.executable, nd, "build", os.path.join(b, "report"), os.path.join(b, "meta.json")], capture_output=True, text=True).stdout.strip().splitlines() or ["naming page not built"])[-1][:120])
+        rb = subprocess.run([sys.executable, nd, "build", os.path.join(b, "report"), os.path.join(b, "meta.json")], capture_output=True, text=True)
+        print("   " + (rb.stdout.strip().splitlines() or ["naming page not built"])[-1][:120])
+        if rb.returncode != 0:  # review r15: never silent (the worker's own names stand; the build only re-applies the rules)
+            print(f"   NOTE naming.py build failed (exit {rb.returncode}): {(rb.stderr or rb.stdout).strip()[-120:]}")
         db0 = os.path.join(b, "db0"); os.makedirs(os.path.join(db0, "names"), exist_ok=True); os.makedirs(os.path.join(db0, "orders"), exist_ok=True)
         open(os.path.join(db0, "orders", ".listed"), "w").close()   # 2026-11-04: Phase A has no user edits yet; naming.py final refuses to run without this (batch 8 photo upload crashed)
         # website worker: no plate left (a STOP above) -> naming.py with no plates would mean EVERY rows_*.json and rewrite
@@ -708,6 +711,11 @@ def main():
             o = safe("selcat2.mjs", *I[p], "session_base.txt", f"s2/cat_{p}.json")
             fin = os.path.join(b, "report", f"final_{p}.json")
             if not os.path.exists(os.path.join(H, "s2", f"cat_{p}.json")) or not os.path.exists(fin):
+                for n in (f"tick_{p}.json", f"miss_{p}.json"):  # review r15: no older draft left behind here either
+                    try:
+                        os.remove(os.path.join(H, "s2", n))
+                    except OSError:
+                        pass
                 return f"{p}: no catalogue/final ({o.strip()[-80:]})"
             imp = data[p].get("report", {}).get("impact") or data[p]["case"]["acc"].get("impact", "front")
             r = subprocess.run([sys.executable, os.path.join(REPO, "typesafe", "step2_plan.py"), f"s2/cat_{p}.json", fin, imp,
