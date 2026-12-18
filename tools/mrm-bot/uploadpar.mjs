@@ -27,7 +27,7 @@ async function uploadOne(ctx,PLATE){
       await page.waitForTimeout(2500);
       await page.getByRole('button',{name:/Upload Documents/i}).first().click({force:true,timeout:6000}).catch(()=>{});
       for(let i=0;i<24 && !pop;i++) await page.waitForTimeout(300);
-      if(!pop){ await page.close(); continue; }
+      if(!pop){ await page.close(); unconf.push(file.fdesc); continue; }
       pop.on('dialog',async d=>{await d.accept().catch(()=>{});});
       await pop.waitForTimeout(2000);
       await pop.locator('input[type=file]').first().setInputFiles(file.path);
@@ -43,7 +43,8 @@ async function uploadOne(ctx,PLATE){
       if(before<0){ await pop.waitForTimeout(12000); }
       while(!ok && before>=0 && Date.now()-t0<lim){ const n=await pdfRows(chk,D,6000); if(n>=0&&n>before){ before=n; ok=true; break; } await chk.waitForTimeout(3000); }
       if(ok) done++; else unconf.push(file.fdesc);
-    }catch(e){}
+    }catch(e){ if(!unconf.includes(file.fdesc)) unconf.push(file.fdesc); }   // review r6: a file that threw is said, not only counted
+    if(pop) await pop.close().catch(()=>{});   // review r6: the upload popup is never left in the shared Chrome
     await page.close().catch(()=>{});
   }
   await chk.close().catch(()=>{});

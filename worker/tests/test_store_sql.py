@@ -374,3 +374,24 @@ def test_a_refused_login_pause_gives_its_try_back_so_the_case_has_not_started():
     steps = [{"sql": t, "params": a} for t, a in (to_numbered(*s) for b in rec.batches for s in b)]
     steps.append({"sql": "SELECT state, attempts FROM jobs WHERE id = 100"})
     assert run(steps, seed=seed)[-1] == [["paused", 1]]
+
+
+@needs_pg
+def test_the_ownership_guard_and_the_done_taken_back_rule_run_on_postgres():
+    """review r6: every outcome starts with the guard; run it for real (mine: written; another worker's: nothing written), and
+    Phase A's move to Phase B when 完成 was taken back while it ran (no phase_b job, the case waits for the user)."""
+    def steps_of(job, outcome, guard):
+        rec = Rec()
+        PgRepo("", db=rec).apply(job, outcome, guard=guard)
+        return [dict(zip(("sql", "params"), to_numbered(*st))) for b in rec.batches for st in b]
+    a = {**JOB, "id": 100, "step": "phase_a"}
+    seed = SEED[:2] + ["INSERT INTO jobs (id, case_id, step, state, locked_by) VALUES (100,'c1','phase_a','running','w1')"]
+    tail = [{"sql": "SELECT status FROM cases WHERE id = 'c1'"}, {"sql": "SELECT count(*) FROM jobs WHERE case_id = 'c1' AND step = 'phase_b'"},
+            {"sql": "SELECT state FROM jobs WHERE id = 100"}]
+    done = Outcome("done", case_status="phase_b", enqueue=["phase_b"], event="Phase A done")
+    r = run(steps_of(a, done, "w1") + tail, seed=seed)   # 完成 not pressed (taken back): waits for the user, no Phase B job
+    assert r[-3] == [["waiting_user"]] and r[-2] == [[0]] and r[-1] == [["done"]]
+    r = run(steps_of(a, done, "w1") + tail, seed=seed + ["UPDATE cases SET photos_done_at = now() WHERE id = 'c1'"])
+    assert r[-3] == [["phase_b"]] and r[-2] == [[1]]
+    with pytest.raises(AssertionError):   # the row is another worker's: the batch fails and nothing lands
+        run(steps_of(a, done, "w2") + tail, seed=seed)

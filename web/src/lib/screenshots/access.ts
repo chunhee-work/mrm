@@ -47,8 +47,8 @@ export function shotHandlers(d: Deps) {
       const v = await d.viewer();
       if (!v) return json(401, { error: "unauthorized" });
       const [c, shot] = await Promise.all([d.loadCase(caseId), d.loadShot(shotId)]);
-      if (!mayView(v, c, shot)) return NOT_FOUND();
-      const o = await d.open(shot!.blobPathname);
+      if (!shot || !mayView(v, c, shot)) return NOT_FOUND(); // an unknown shot is a 404, not a 500 (review r6)
+      const o = await d.open(shot.blobPathname);
       if (!o) return NOT_FOUND();
       return new Response(o.body, { status: 200, headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
     },

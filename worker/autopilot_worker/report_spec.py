@@ -12,6 +12,7 @@ from datetime import date
 
 from .create_spec import SpecError, date_dmy, hour_of, insurer_of, is_company, _s
 from .my_postcode import fix_city, guess_city, postcode_for
+from . import my_postcode
 
 DEFAULT_PHONE = "0123456789"  # user rule 2026-08-17: never NOPHONE, a valid MY mobile placeholder
 
@@ -327,7 +328,12 @@ def address_set(report: dict, policy: dict) -> tuple[dict, list[str]]:
 
 
 _AREA_STOP = {"jalan", "jln", "lorong", "lebuh", "persiaran", "kampung", "kg", "taman", "tmn", "batu", "kilometer", "bandar", "pekan", "simpang",
-              "lebuhraya", "highway", "depan", "berhampiran", "bertentangan", "hadapan", "dekat", "arah", "dari", "ke", "dan", "kuala", "bukit", "sungai", "sg"}
+              "lebuhraya", "highway", "depan", "berhampiran", "bertentangan", "hadapan", "dekat", "arah", "dari", "ke", "dan", "kuala", "bukit", "sungai", "sg",
+              # review r6: state names and common street words are shared by places far apart (an address always ends with its state)
+              "johor", "kedah", "kelantan", "melaka", "malacca", "negeri", "sembilan", "pahang", "perak", "perlis", "pinang", "penang", "pulau",
+              "sabah", "sarawak", "selangor", "terengganu", "lumpur", "putrajaya", "labuan", "wilayah", "persekutuan", "darul", "ehsan", "makmur",
+              "takzim", "aman", "naim", "ridzuan", "khusus", "iman", "raya", "baru", "besar", "jaya", "lama", "utama", "indah", "kota", "timur",
+              "barat", "utara", "selatan", "tengah", "seksyen", "section"}
 
 
 def _area_words(text: str) -> set[str]:
@@ -345,6 +351,9 @@ def loss_postcode_pick(place: str, printed: str, party_addrs: list[str], office_
     if words:
         for addr in party_addrs:
             m = re.search(r"\b\d{5}\b", addr or "")
+            got = my_postcode.lookup(m[0]) if m else None
+            if state and got and my_postcode._key(got[1]) != my_postcode._key(state):
+                continue  # review r6: a party living in another state is never "the same area"
             if m and words & _area_words(re.sub(r"\b\d{5}\b", " ", addr)):
                 return m[0], "a party's address in the same area as the accident place"
     pc = (re.search(r"\b\d{5}\b", office_pc or "") or [""])[0]

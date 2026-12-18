@@ -4,6 +4,7 @@ const SESS=readFileSync(process.env.SESSF||'session_base.txt','utf8').trim();
 const MAKES=process.argv[2].split(',');
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));
 const page=await b.contexts()[0].newPage();
+process.on('uncaughtException',async e=>{console.error(String((e&&e.message)||e).split('\n')[0].replace(/https?:\S+/g,'<url>'));try{await page.close();}catch{}process.exit(1);});// review r6
 page.on('dialog',async d=>{await d.accept().catch(()=>{});});
 await page.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRclaim&fuseaction=dsp_clmreg&${SESS}`,{waitUntil:'domcontentloaded'});await page.waitForTimeout(3000);
 const out={};

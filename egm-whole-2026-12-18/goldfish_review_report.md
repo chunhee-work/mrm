@@ -237,3 +237,34 @@ Ten fresh reviewers. Result: NOT clean (18 Major, no Blocker). All 18 fixed.
 ### Checks after the round-5 fixes
 
 Worker pytest, node tests (59), `tools/step2` tests (14), playbook sync check, web typecheck and web tests (511 + 42 + 122 + scripts): all pass.
+
+## Round 6
+
+Ten fresh reviewers (from here on with the newer model the owner chose). Result: NOT clean (14 Major, no Blocker). All fixed or settled.
+
+### Earlier fixes that had to be corrected
+
+| # | Finding | Fix |
+|---|---|---|
+| 46 (again) | The "forced once" mark of a settled twin was lost on every full apply and never set when the plain write filled the twin | Kept by `apply`; set after a plain write of the settled price |
+| 59 (again) | The blind upload on an unread document list went against the owner's rule (2026-12-14) and could upload a second time when the case holds PDFs from another batch folder | Reverted: read once more, then go on without uploading, as the owner decided |
+| 64 (again) | Any other label cancelled a running deep scan | Each label has its own concurrency group; a skipped `deep` beside the real one is accepted |
+| 65 (again) | The stop time was the moment the row was priced, so a 完成 pressed later in the same run still confirmed it; a row missing before anybody saw the stop was recorded as removed by the person | The stop is stamped when the run that shows it ends; a missing row stays a stop when the press came before it |
+| 61 (again) | The crash hook printed the whole stack (with the Merimen address and session); upload, model-list and report tabs were still left open | One line, address removed; those tabs and the upload popup are closed |
+| 60 (again) | `setqty` ignored `Name#n` keys and said nothing for a key with no row | Counts rows like `applyall`; prints `NOT SET <key>` |
+| 63 (again) | Stripping the plate in one place only gave one case two plate keys and let `../..` through again | One cleaning for all parts; a plate that is not letters and digits stops with its own message (not "pending RC") |
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 67 | Major | A plate outside the old Mac pattern (4+ letters, 5 digits) crashed Phase A on every try | FIX: plates given on the command line are loaded by name |
+| 68 | Major | Accident postcode taken from a party in another town or state (shared state name or street word) | FIX: state and common street words ignored; a party in another state never counts |
+| 69 | Major | A reference price could be another part's ("Radiator" took "Radiator Hose Upper") | FIX: only position words may be extra; otherwise the next tier |
+| 70 | Minor | Login check: a blank page twice read as a logout (now read once more); the first message box counted while hidden; the retry time compared as local time; an unknown screenshot gave 500; the hinge qty guard left after #60 | FIX |
+
+### Settled in round 6, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S23 | Nit | Accepted: the Mac clock and the database clock are compared for a price stop (both kept in sync by the OS); the money indexes are not in the build gate (cannot see production from here: owner to confirm 0011 and 0020 are applied); a skipped `deep` check beside the real one; Home does not refresh by itself while only naming; uploads, billing and login-card polling details; admin page text and estimates; slow-step log lines; plate wait and lost-claim take-back retries; `labour_all.json` holding plate keys (owner to decide) | KEEP: none changes money or a case's result in a likely path |

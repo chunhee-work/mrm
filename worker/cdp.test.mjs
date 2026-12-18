@@ -692,4 +692,6 @@ test("the page text is read for a rejection outside the message boxes, and only 
   assert.equal(seen.body, "Login Invalid password");
   assert.equal(seen.text, "Notice: maintenance");
   assert.equal(seen.first, ""); // a static notice in a later box does not end the watch
+  const hidden = { ...page, document: { ...page.document, querySelector: (s) => (s.startsWith(".error") ? box("Please log in", 0) : null) } };
+  assert.equal(JSON.parse(vm.runInNewContext(LOGIN_SIGNALS, hidden)).first, ""); // review r6: a hidden first box with text does not either
 });

@@ -384,6 +384,8 @@ def apply(plan, *, plate, batch, case_id, model, rows, photo_names=None, lookup=
                            "stop": res["stop"], "stop_at": now() if res["stop"] else None}
         if res.get("settled"):
             data["rows"][k]["applied"], data["rows"][k]["settled"] = res["price"], True
+            if prev and prev.get("twin_forced"):  # a full apply keeps the mark: the settled twin price is never forced a second time (r6)
+                data["rows"][k]["twin_forced"] = prev["twin_forced"]
         tail = f" (agent wrote {agent}, ignored)" if agent and agent != res["price"] else ""
         out(f"PRICE {plate} {m[1]}: {res['price']} ({res['source']}, {res['rows']} rows){tail}" + (f" [{res['note']}]" if res["note"] else ""))
         if res["stop"]:
@@ -445,7 +447,9 @@ def settle(batch, plate, rows, *, pressed_at=None, out=print):
                 ent["applied"], ent["source"] = p, "confirmed by 完成"
         if ent.get("twin") and ent.get("applied"):
             ent["twin_price"] = ent["applied"]  # the N/A catalogue twin follows the price the person settled (fillprices.py writes it)
-        if res["removed"] and not got:
+        if res["removed"] and not got and early:
+            res["zero"] += 1  # review r6: a row missing before anybody saw the stop was not removed by a person: the stop stays
+        elif res["removed"] and not got:
             ent["source"] = "removed in Merimen"
         out(f"PRICE SETTLE {plate} {desc}: written {written}, page {got or 'none'} -> " + ", ".join(f"{v} {n}" for n, v in res.items() if v))
         if res["zero"]:

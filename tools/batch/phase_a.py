@@ -314,7 +314,10 @@ def main():
         try: os.remove(os.path.join(sys.argv[1], "phase_a_timing.json"))
         except OSError: pass
     b = sys.argv[1]; data = {os.path.basename(f)[:-5]: json.load(open(os.path.join(b, "data", f)))
-                             for f in os.listdir(os.path.join(b, "data")) if f.endswith(".json") and re.fullmatch(r"[A-Z]{1,3}\d{1,4}[A-Z]?\.json", f)}   # 2026-11-12: only plate-named files (a _TEMPLATE file once created a duplicate case)
+                             for f in os.listdir(os.path.join(b, "data")) if f.endswith(".json") and (
+                                 f[:-5] in sys.argv[2:] if sys.argv[2:] else re.fullmatch(r"[A-Z]{1,3}\d{1,4}[A-Z]?\.json", f))}
+    # 2026-11-12: only plate-named files (a _TEMPLATE file once created a duplicate case). Review r6: plates given on the command line
+    # (the worker always gives one) are loaded by name, so a plate outside the old pattern (PUTRAJAYA1, 1M4U12) is not dropped
     # 2026-11-04: a missing CLAIMANT own insurance is not a blocker (playbook 01) -> never skip a case for it (VDV9302 was skipped)
     blocking = lambda d: [m for m in d.get("missing", []) if not re.search(r"own insurance|claimant.*insurance|\bINS\b", m, re.I)]
     plates = sys.argv[2:] or [p for p, d in data.items() if "case" in d and not blocking(d)]
@@ -796,11 +799,7 @@ def main():
                     n, rows = _pdf_rows(p)
                 if n >= len(U[p]["files"]):
                     print(f"   {p}: {n} PDF rows already in Merimen, not uploaded again"); send.remove(p)
-                elif n < 0 and not os.path.exists(os.path.join(b, f"docs_sent_{p}")):
-                    # review r5: no upload of this case was ever started from this batch, so nothing can be there twice: upload.
-                    # (Leaving a new case without its documents, with no word on the case, is worse than the unread list.)
-                    print(f"   {p}: the Merimen document list did not read twice; no upload was started before, so the documents are uploaded")
-                elif n < 0:
+                elif n < 0:  # review r6: no upload on a list that did not load (the case may hold its PDFs from another batch folder)
                     print(f"   {p}: the Merimen document list did not read twice: not uploaded again (a duplicate is worse), carrying on"); send.remove(p)
                 elif n > 0:
                     # owner 2026-12-14 (DBB1830 had 1 of 2): upload ONLY the missing PDFs, never the ones already there
@@ -812,8 +811,6 @@ def main():
                     json.dump(U, open(uf, "w"), indent=1)
         if not send:
             return
-        for p in send:   # written before the upload starts: a later run with an unread list then never uploads a second time
-            open(os.path.join(b, f"docs_sent_{p}"), "w").write(time.strftime("%Y-%m-%d %H:%M:%S"))
         out = safe("uploadpar.mjs", ",".join(send), "session_base.txt", uf, timeout=2400)
         print("\n".join("   " + l for l in out.splitlines() if "uploaded" in l or "skip" in l.lower()))
         # verify: every case must now list all its PDF rows (docsInList counts photos too, so check PDF rows only).

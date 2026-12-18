@@ -82,8 +82,9 @@ def test_login_checks_are_staggered_too(tmp_path, monkeypatch):
         stdout = "not sure"
 
     monkeypatch.setattr(m.subprocess, "run", lambda cmd, **k: (order.append(cmd[1]), R())[1])
-    m.logged_in()
-    assert order == ["gap", "chklogin_passive.mjs", "gap", "chklogin.mjs"]
+    assert m.logged_in() is False
+    # review r6: no clear answer (a page that did not load) is read once more, each start spaced like any other
+    assert order == ["gap", "chklogin_passive.mjs", "gap", "chklogin.mjs", "gap", "chklogin.mjs"]
 
 
 def test_an_unusable_lock_falls_back_to_the_home_lock_then_a_full_gap(tmp_path, monkeypatch):

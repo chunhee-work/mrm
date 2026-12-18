@@ -174,7 +174,9 @@ def one(p):
     # Tailgate Support Strut row) = qty 2 + "Rear LH & Rear RH", even when its name says LH or RH
     rp = side_guard.rear_pairs(R, {n: v for n, v in cm if str(v).strip()})
     rq = {k: "2" for k, d in rp.items() if d["qty"]}
-    for k in [k for k in rq if sum(1 for x in R if str(x[0]).startswith(k)) > 1]:   # review 2026-12-18: setqty matches by prefix
+    # review 2026-12-18: setqty matched by prefix. Since r5 it takes the exact name first (r6: so only a name with no exact row and
+    # several rows starting with it is left alone)
+    for k in [k for k in rq if not any(str(x[0]).strip() == k for x in R) and sum(1 for x in R if str(x[0]).startswith(k)) > 1]:
         rq.pop(k); out.append(f"⚠ {k}: qty 2 NOT set (another row starts with the same name, e.g. a Cover/Bracket; setqty would change it too) -> set by hand")
     if rq:
         o = safe("setqty.mjs", c, e, "session_base.txt", json.dumps(rq)); out.append("hinge/strut qty 2: " + (o.strip()[-120:] or json.dumps(rq))); DIRTY.add(p)

@@ -115,7 +115,14 @@ def main():
         forced = {k: v for k, (v, src, _) in pl.items() if src == SETTLED}
         if apply and plain:
             f = os.path.join(H, "s2", f"autoprice_{p}.json"); json.dump(plain, open(f, "w"))
-            print(p, (safe("setprices.mjs", c, e, "session_base.txt", f).strip().splitlines() or ["setprices printed nothing"])[-1], flush=True)
+            po = safe("setprices.mjs", c, e, "session_base.txt", f).strip()
+            print(p, (po.splitlines() or ["setprices printed nothing"])[-1], flush=True)
+            # a settled twin filled by the plain write (it was still N/A) counts as written too: a price the person types on it
+            # later is theirs, never forced over (review r6)
+            st = manual_prices.settled_twins(b, p) if manual_prices.on() else {}
+            done = {k for k in plain if k in st and manual_prices.money(plain[k]) == manual_prices.money(st[k])}
+            if done and po and "LOGGEDOUT" not in po and "Error" not in po:
+                manual_prices.mark_twins_forced(b, p, done)
         if apply and forced:
             # only these keys, with FORCE=1: the catalogue twin already holds the first run's price and must take the settled one
             f = os.path.join(H, "s2", f"autoprice_settled_{p}.json"); json.dump(forced, open(f, "w"))

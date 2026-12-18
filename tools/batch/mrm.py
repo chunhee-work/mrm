@@ -215,9 +215,12 @@ def logged_in():
     if r.endswith("OK") or r.endswith("LOGGEDOUT"):
         return r.endswith("OK")
     # 2026-11-06: one Chrome window per account -> always test TC0607 (session_base) in its own window, never the newest other session
-    _stagger()
-    return subprocess.run(["node", "chklogin.mjs"], cwd=H, capture_output=True, text=True, timeout=120,
-                          env=acc_env()).stdout.strip().endswith("OK")
+    for _ in range(2):   # review r6: NOTLOADED / no answer = the page did not load, not a logout: read once more first
+        _stagger()
+        r = subprocess.run(["node", "chklogin.mjs"], cwd=H, capture_output=True, text=True, timeout=120, env=acc_env()).stdout.strip()
+        if r.endswith("OK") or r.endswith("LOGGEDOUT"):
+            break
+    return r.endswith("OK")
 
 
 def wait_login(start=False):

@@ -60,7 +60,7 @@ function misc(name){var LIFT=__LIFT__;var n=(name||'').toLowerCase();
 const url=`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRestinterface&fuseaction=dsp_details&caseid=${D.cid}&extid=${D.extid}&tpins=0&${SESS}`;
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));
 const page=await b.contexts()[0].newPage();
-process.on('uncaughtException',async e=>{console.error((e&&e.stack)||e);try{await page.close();}catch{}process.exit(1);});// a throw must not leave this tab open in the shared Chrome (review r5)
+process.on('uncaughtException',async e=>{console.error(String((e&&e.message)||e).split('\n')[0].replace(/https?:\S+/g,'<url>'));try{await page.close();}catch{}process.exit(1);});// a throw must not leave this tab open in the shared Chrome (review r5)
 page.on('dialog',async d=>{await d.accept().catch(()=>{});});
 // RC confirmed (8/8 vs 4/4): right after PDC/row elements exist, the row's
 // price field (PPT) can still be empty — same race as addparts.mjs. Keep

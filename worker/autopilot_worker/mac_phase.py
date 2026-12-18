@@ -152,6 +152,8 @@ def sweep_batches(repo, env=None, **kw) -> int:
 
 
 def _plate(case: dict) -> str:
+    # the same cleaning as mac_batch, loop._plate_wait and PLATE_AHEAD_SQL (one plate key per case: review r6); build() refuses
+    # anything that is not letters and digits, so no path is ever made from it
     return str(case.get("plate") or "").upper().replace(" ", "")
 
 
@@ -622,7 +624,7 @@ def build(case: dict, *, driver, lock: bool, base: str | None = None, need_docs:
     if not re.fullmatch(r"[A-Z0-9]{1,20}", _plate(case)):
         # review r5: the plate becomes a folder and file name on this Mac ("../.." or "N/A" would leave the case folder or crash):
         # only letters and digits ever reach a path
-        raise SpecError("missing_data", "plate")
+        raise SpecError("missing_data", "plate") if not _plate(case) else SpecError("plate_unusable", _plate(case)[:30])
     prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
     ws = _workshop(driver, lock)
     b = os.path.join(base or root(), str(case["id"]))
@@ -689,6 +691,10 @@ def _spec_stop(e: SpecError, case: dict, phase: str, driver=None):
     if e.code in ("colour_unknown", "colour_final"):  # the reason and the fix in words (owner 2026-11-30), shown as a hand note
         return Outcome("failed", case_status="waiting_user", error=e.code,
                        event=f"Phase {phase} stopped. The car colour was not found in the photos: add a clear photo of the whole car, then press Try again")
+    if e.code == "plate_unusable":  # review r6: a plate is there but is not letters and digits: not a missing RC
+        return Outcome("failed", case_status="waiting_user", error=e.code,
+                       event=f"Phase {phase} stopped. The plate {e.detail!r} has characters other than letters and digits, so it cannot be used "
+                             "for this case's files. Our side: we fix the plate and run it again"[:EVENT_MAX])
     doc = pending_doc(e.code, e.detail, case.get("case_data"))
     if doc:
         return Outcome("failed", case_status="pending_doc", pending_doc=doc, error="documents", event=f"{_plate(case)} pending {doc}".strip())

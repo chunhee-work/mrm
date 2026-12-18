@@ -1091,7 +1091,28 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     run.again = applied.again
     run.again_why = applied.again_why
     run.hard += applied.hard
+    if not test and any("PRICE STOP" in x for x in applied.stops):
+        _stamp_price_stops(batch, plate)
     return run
+
+
+def _stamp_price_stops(batch: str, plate: str, now=time.time) -> None:
+    """The person sees a PRICE STOP only when this run ends, minutes after apply_plan priced the row: an unsettled stop's time is
+    moved to now, so a 完成 pressed during the run (an automatic next Phase B) never counts as having seen it (review r6)."""
+    f = os.path.join(batch, f"manual_prices_{plate}.json")
+    try:
+        with open(f, encoding="utf-8") as fh:
+            d = json.load(fh)
+        hit = False
+        for ent in (d.get("rows") or {}).values():
+            if isinstance(ent, dict) and ent.get("stop") and not ent.get("settled"):
+                ent["stop_at"] = now(); hit = True
+        if hit:
+            with open(f + ".tmp", "w", encoding="utf-8") as fh:
+                json.dump(d, fh, ensure_ascii=False, indent=1, sort_keys=True)
+            os.replace(f + ".tmp", f)
+    except (OSError, ValueError, AttributeError):
+        pass   # no record: settle() then has no stop to confirm either
 
 
 __all__ = ["ACCOUNT_OF_PORT", "MacRun", "parse", "phase_a", "phase_b"]

@@ -1,7 +1,7 @@
 import { chromium } from 'playwright-core'; import { readFileSync } from 'fs';
 const [,,CID,EXT,SESSF,DESC]=process.argv;const SESS=readFileSync(SESSF,'utf8').trim();
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));const page=await b.contexts()[0].newPage();page.on('dialog',async d=>{await d.accept().catch(()=>{});});
-process.on('uncaughtException',async e=>{console.error((e&&e.stack)||e);try{await page.close();}catch{}process.exit(1);});// a throw must not leave this tab open in the shared Chrome (review r5)
+process.on('uncaughtException',async e=>{console.error(String((e&&e.message)||e).split('\n')[0].replace(/https?:\S+/g,'<url>'));try{await page.close();}catch{}process.exit(1);});// a throw must not leave this tab open in the shared Chrome (review r5)
 const url=`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRestinterface&fuseaction=dsp_details&caseid=${CID}&extid=${EXT}&tpins=0&${SESS}`;
 await page.goto(url,{waitUntil:'domcontentloaded'});await page.waitForTimeout(5000);
 const r=await page.evaluate((DESC)=>{const n=+document.querySelector('[name=PROWCNT]').value;let seen=0,del=[];const rows=[];for(let i=1;i<=n;i++){const pt=document.querySelector('[name=PPT'+i+']');if(!pt)continue;const e=document.getElementById('PDS'+i)||document.getElementById('PTDS'+i);const d=e?(e.tagName==='INPUT'?e.value:e.textContent).replace(/\s+/g,' ').trim():pt.closest('tr').cells[1].textContent.replace(/\s+/g,' ').trim();rows.push([i,d]);}

@@ -345,6 +345,10 @@ def test_a_price_the_person_already_settled_is_not_asked_again_on_the_next_apply
     plan, stops, lines, st = _apply(tmp_path, manual, [_row("Wiper Cowl", "88.00", "manual")])
     ent = st["rows"]["manual|Wiper Cowl|10"]
     assert stops == [] and plan["manual"][0][2] == "88.00" and ent["settled"] and ent["applied"] == "88.00" and not ent["stop"]
+    # review r6: the "forced once" mark of its twin survives the next full apply (else the person's twin price is written over again)
+    d = mp.load(str(tmp_path), "TST1"); d["rows"]["manual|Wiper Cowl|10"]["twin_forced"] = "88.00"; mp.save(str(tmp_path), "TST1", d)
+    plan, stops, lines, st = _apply(tmp_path, manual, [_row("Wiper Cowl", "88.00", "manual")])
+    assert st["rows"]["manual|Wiper Cowl|10"].get("twin_forced") == "88.00"
 
 
 def test_an_unreadable_page_settles_nothing(tmp_path):

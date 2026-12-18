@@ -103,10 +103,15 @@ def test_a_plate_that_is_not_letters_and_digits_never_becomes_a_path():
     from autopilot_worker import mac_phase
     from autopilot_worker.create_spec import SpecError
 
-    for plate in ("../../../PHOTOPLAN", "N/A", "..", "", "A" * 21):
+    for plate in ("../../../PHOTOPLAN", "N/A", "..", "WXY-1234", "A" * 21):
         with pytest.raises(SpecError) as e:
             mac_phase.build({"id": "c1", "plate": plate, "desk": []}, driver=object(), lock=False)
-        assert e.value.code == "missing_data" and e.value.detail == "plate"
+        assert e.value.code == "plate_unusable"   # review r6: never a path, and not "pending RC" either
+    with pytest.raises(SpecError) as e:
+        mac_phase.build({"id": "c1", "plate": "", "desk": []}, driver=object(), lock=False)
+    assert e.value.code == "missing_data" and e.value.detail == "plate"
+    out = mac_phase._spec_stop(SpecError("plate_unusable", "WXY-1234"), {"id": "c1", "plate": "WXY-1234"}, "A")
+    assert out.case_status == "waiting_user" and not out.pending_doc and "letters and digits" in out.event
 
 
 def test_a_five_door_suv_body_is_an_suv():
@@ -169,3 +174,28 @@ def test_the_case_carries_when_a_person_last_asked_for_phase_b():
 
     assert "Trying again%%" in inspect.getsource(store.PgRepo.load) and '"seen_at"' in inspect.getsource(store.PgRepo.load)
     assert 'pressed_at' in inspect.getsource(mac_phase._phase_b)
+
+
+def test_a_price_stop_is_stamped_when_the_run_that_shows_it_ends(tmp_path):
+    """review r6: stop_at = the end of the run (when the person can see it), not the moment apply_plan priced the row."""
+    import json
+
+    from autopilot_worker import mac_run
+
+    f = tmp_path / "manual_prices_TST1.json"
+    f.write_text(json.dumps({"rows": {"manual|A|10": {"stop": "no price", "stop_at": 10.0},
+                                      "manual|B|10": {"stop": "no price", "stop_at": 10.0, "settled": True},
+                                      "manual|C|10": {"stop": None}}}))
+    mac_run._stamp_price_stops(str(tmp_path), "TST1", now=lambda: 500.0)
+    rows = json.loads(f.read_text())["rows"]
+    assert rows["manual|A|10"]["stop_at"] == 500.0 and rows["manual|B|10"]["stop_at"] == 10.0 and "stop_at" not in rows["manual|C|10"]
+    mac_run._stamp_price_stops(str(tmp_path / "none"), "TST1")   # no record: nothing to do, no error
+
+
+def test_the_loss_postcode_is_never_taken_from_a_party_by_a_state_name_or_a_street_word():
+    from autopilot_worker.report_spec import loss_postcode_pick as pick
+
+    assert pick("JALAN SULTAN OMAR, KUALA TERENGGANU", "", ["NO 1, 24000 KEMAMAN, Terengganu"], "", "KUALA TERENGGANU", "Terengganu")[0] != "24000"
+    assert pick("KM 12 JALAN RAYA KUANTAN-KEMAMAN", "", ["JALAN RAYA TIMUR, 41000 KLANG, Selangor"], "", "KUANTAN", "Pahang")[0] != "41000"
+    assert pick("KAMPUNG GONG PAUH, DUNGUN", "", ["LOT 5 KAMPUNG GONG PAUH, 23000 DUNGUN, Terengganu"], "", "DUNGUN", "Terengganu") == \
+        ("23000", "a party's address in the same area as the accident place")

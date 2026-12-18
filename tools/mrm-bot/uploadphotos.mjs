@@ -2,12 +2,13 @@ import { chromium } from 'playwright-core'; import { readFileSync, statSync } fr
 const [,,PLATE,CID,EXT,FROM,TO]=process.argv;const SESS=readFileSync(process.env.SESSF||'session_base.txt','utf8').trim();
 const ALL=JSON.parse(readFileSync('photoplan.json','utf8'))[PLATE].slice(+FROM,+TO);
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));const ctx=b.contexts()[0];
+const OPEN=new Set();process.on('uncaughtException',async e=>{console.error(String((e&&e.message)||e).split('\n')[0].replace(/https?:\S+/g,'<url>'));for(const p of OPEN)await p.close().catch(()=>{});process.exit(1);});// review r6: a throw never leaves an upload tab open
 const DV=`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRdoc&fuseaction=dsp_docview&domainid=1&objid=${CID}&extid=${EXT}&corole=4&${SESS}`;
 // 2026-11-30 (WYP5152 test): Playwright refuses setInputFiles over 50 MB on a CDP browser. Fix: give Chrome the file PATHS via
 // CDP DOM.setFileInputFiles (Chrome reads the disk itself, no size limit) -> one batch of up to 250 files. SIZE_SPLIT=1 = old 45 MB batches.
 const GROUPS=[];{let g=[],sz=0,st=0;ALL.forEach((x,i)=>{const f=statSync(x[0]).size;if(g.length&&(g.length>=250||(process.env.SIZE_SPLIT==='1'&&sz+f>45*1048576))){GROUPS.push([st,g]);g=[];sz=0;st=i;}g.push(x);sz+=f;});if(g.length)GROUPS.push([st,g]);}
 for(const [s,B] of GROUPS){
- const page=await ctx.newPage();const pop=page;
+ const page=await ctx.newPage();OPEN.add(page);const pop=page;
  pop.on('dialog',d=>d.accept().catch(()=>{}));
  await pop.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=SVCdoc&fuseaction=dsp_docupload&domainid=1&objid=${CID}&corole=4&docclassid=2&maxno=250&picwidth=&picheight=&picfixort=&BCO_FLAGMODE=ADD&BCOREAD=&BCOCONTROL=&SHOWLABEL=0&DEFAULTSEL=&nolayout=1&${SESS}`,{waitUntil:'domcontentloaded'});await pop.waitForTimeout(3000);
  // 2026-12-02: a lapsed session shows the login page: say so (photos.py logs in again and resumes from Merimen's count), never wait on it
@@ -23,7 +24,7 @@ for(const [s,B] of GROUPS){
  for(let i=0;i<900;i++){await pop.waitForTimeout(1000);const left=await pop.evaluate(()=>document.querySelectorAll('.template-upload').length).catch(()=>0);if(!left)break;}
  await pop.waitForTimeout(2000);await page.close().catch(()=>{});
 }
-const p2=await ctx.newPage();await p2.goto(DV,{waitUntil:'domcontentloaded'});await p2.waitForTimeout(3000);
+const p2=await ctx.newPage();OPEN.add(p2);await p2.goto(DV,{waitUntil:'domcontentloaded'});await p2.waitForTimeout(3000);
 if(await p2.evaluate(()=>!!document.querySelector('input[type=password]')).catch(()=>false)){console.log(PLATE,'LOGGEDOUT: the photo list shows the Merimen login after the upload');await p2.close();await b.close();process.exit(0);}
 console.log('docs now',await p2.evaluate(()=>document.querySelectorAll('a[href*=SVCDOCAttView]').length));
 const t=await p2.evaluate(()=>document.body.innerText.replace(/\s+/g,' '));console.log(t.slice(t.indexOf('Thumbnail'),t.indexOf('Thumbnail')+900));

@@ -210,7 +210,7 @@ export const LOGIN_SIGNALS = `(() => JSON.stringify({
     .map((e) => e.innerText || "").join(" ").replace(/\\s+/g, " ").trim().slice(0, 500),
   // what the watch after the submit counts as "the page changed" (the first box, as before review r4): a static notice in a
   // later box must not end the watch on the old login page
-  first: (((document.querySelector(".error, .err, #msg, .alert, .warning") || {}).innerText) || "").trim().slice(0, 50),
+  first: (((f) => (f && (f.offsetWidth || f.offsetHeight) ? f.innerText || "" : ""))(document.querySelector(".error, .err, #msg, .alert, .warning"))).trim().slice(0, 50),  // the first box, only while shown (r6)
   // the whole page, for a rejection or lock message shown outside those boxes; read for those two answers only (review r4)
   body: (((document.body || {}).innerText) || "").replace(/\\s+/g, " ").slice(0, 2000)
 }))()`;

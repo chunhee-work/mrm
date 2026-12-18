@@ -1,5 +1,7 @@
 # Strix deep scan (plan #199), split from strix-security.yml (review r5): this file runs only on a label event, so a push never
-# makes a skipped `deep` that replaces a red one, and a label never makes a skipped `quick`.
+# makes a skipped `deep` that replaces a red one, and a label never makes a skipped `quick`. Another label (fix, hotfix, copy) still
+# starts this workflow (GitHub cannot filter labels by name): its own concurrency group, so it never cancels a running deep scan;
+# its run shows the `deep` job as skipped beside the real one (review r6, accepted).
 # The repo owner adds the label `strix-deep` to a same-repo PR (a label added by anyone else is ignored). See strix-security.yml
 # for the rules both scans share (public repo: no Strix output in the log, sealed report, key only inside the Strix step).
 name: strix-deep
@@ -13,8 +15,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: strix-${{ github.event.pull_request.number }}-deep
-  cancel-in-progress: true   # re-adding the label replaces a running deep scan
+  group: strix-${{ github.event.pull_request.number }}-deep-${{ github.event.label.name }}
+  cancel-in-progress: true   # re-adding `strix-deep` replaces a running deep scan; any other label has a group of its own
 
 jobs:
   deep:

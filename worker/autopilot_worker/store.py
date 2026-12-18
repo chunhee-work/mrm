@@ -364,7 +364,7 @@ class PgRepo:
                    (SELECT count(*) FROM case_files f WHERE f.case_id = cases.id),
                    (SELECT count(*) FROM case_photos p WHERE p.case_id = cases.id),
                    created_by, merimen_extid,
-                   extract(epoch from GREATEST(photos_done_at, (SELECT max(e.at) FROM case_events e WHERE e.case_id = cases.id AND e.message LIKE 'Trying again%%')))
+                   extract(epoch from GREATEST(photos_done_at, (SELECT max(e.at AT TIME ZONE 'UTC') FROM case_events e WHERE e.case_id = cases.id AND e.message LIKE 'Trying again%%')))
             FROM cases WHERE id = %s
             """,
             (case_id,),
