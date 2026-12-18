@@ -696,7 +696,7 @@ def main():
             for what, args in (("final", [os.path.join(b, "report"), db0]), ("plan", [os.path.join(b, "report"), b])):
                 o = subprocess.run([sys.executable, nd, what, *args, *ok], capture_output=True, text=True)
                 if o.returncode != 0:   # review 2026-12-18 (same as phase_b.py): never upload from an older photoplan.json
-                    print(f"STOP: {' '.join(ok)} naming.py {what} failed (exit {o.returncode}): {(o.stderr or o.stdout or '').strip().splitlines()[-1:] or ['no output']}", flush=True)
+                    print(f"STOP: {' '.join(ok)} naming.py {what} failed (exit {o.returncode}): {((o.stderr or o.stdout or '').strip().splitlines() or ['no output'])[-1]}", flush=True)
                     sys.exit(1)
         print("   -> Claude publishes report/naming.html to the 照片命名台 URL (Artifact tool)")
 

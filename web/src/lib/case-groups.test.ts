@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { groupsOf, mixedRefused } from "./case-groups";
+import { groupsOf, mixedRefused, sendPlan } from "./case-groups";
 
 const f = (name: string) => new File(["x"], name);
 const run = (rows: [string, string[]][]) => {
@@ -83,4 +83,21 @@ test("review r19: a wrapper folder of two cars beside another car folder is refu
 });
 test("review r19: one car folder with two document sub-folders beside a loose photo is refused (looks like two cars)", () => {
   assert.equal(refused([["p.pdf", ["CAR", "police"]], ["r.pdf", ["CAR", "rc"]], ["x.jpg", []]]), true);
+});
+const plan = (rows: [string, string[]][]) => {
+  const map = new Map<File, string[]>();
+  const files = rows.map(([n, p]) => { const x = f(n); map.set(x, p); return x; });
+  const pathOf = (x: File) => map.get(x) ?? [];
+  return sendPlan(groupsOf(files, pathOf), (x) => /\.(pdf|zip)$/i.test(x.name), pathOf);
+};
+test("review r20: Upload refuses a wrapper of two cars beside another car folder before it sends one case per folder", () => {
+  assert.equal(plan([["a.pdf", ["CFE4197"]], ["b.pdf", ["Batch2", "JMS1491"]], ["c.pdf", ["Batch2", "ABC1234"]]]), "refuse");
+  assert.equal(plan([["a.pdf", ["All", "CFE4197"]], ["b.pdf", ["All", "Batch2", "JMS1491"]], ["c.pdf", ["All", "Batch2", "ABC1234"]]]), "refuse");
+  assert.equal(plan([["a.pdf", ["CFE4197"]], ["b.pdf", ["JMS1491"]]]), "groups");
+  assert.equal(plan([["claim.pdf", []], ["x.jpg", ["Photos"]]]), "one");
+});
+test("review r20: one car folder with police/ and rc/ (not plates) is refused; plate folders inside one folder still split", () => {
+  assert.equal(plan([["p.pdf", ["CAR", "police"]], ["r.pdf", ["CAR", "rc"]], ["x.jpg", ["CAR", "Photos"]]]), "refuse");
+  assert.equal(plan([["a.pdf", ["All", "CFE4197"]], ["b.pdf", ["All", "JMS1491"]]]), "groups");
+  assert.equal(plan([["a.pdf", ["Ahmad"]], ["b.pdf", ["Siti"]]]), "groups"); // folders dropped side by side: the user's own split
 });

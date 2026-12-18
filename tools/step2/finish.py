@@ -20,6 +20,7 @@ from hinge_cmt import door_hinge_cmts, hinge_rule, regulator_rule, rule_on as hi
 sys.path.insert(0, HERE)
 import manual_prices  # noqa: E402
 import side_guard  # noqa: E402
+import cmt_verify  # noqa: E402
 
 B = os.environ["BATCH_DIR"]; I = ids(os.path.join(B, "ids.txt")); plates = sys.argv[1:] or list(I)
 
@@ -180,10 +181,14 @@ def one(p):
         DIRTY.add(p)   # review r19: it may have saved part of it before the page broke
         print(p, "CATALOGUE PRICES NOT CHECKED: listprice.mjs gave no result (it may have saved part of it)", flush=True)
     # user 2026-12-11 (JMS1491): Front Panel Upper is ONE part: no side comment
-    fpu = {x[0]: "" for x in R if re.match(r"^Front Panel Upper\b(?!.*\b(LH|RH)\b)", x[0]) and len(x) > 6 and str(x[6] or "").strip()}
+    # review r20: keyed by the row's full text ("=" in setcmt.mjs, as the hinge rule): a plain key only matches the cell's first text
+    fpu = {("=" + x[4] if len(x) > 4 and x[4] else x[0]): "" for x in R if re.match(r"^Front Panel Upper\b(?!.*\b(LH|RH)\b)", x[0]) and len(x) > 6 and str(x[6] or "").strip()}
     if fpu:
         f2 = f"{H}/s2/fpu_{p}.json"; json.dump(fpu, open(f2, "w"))
-        safe("setcmt.mjs", c, e, "session_base.txt", f2); out.append("side comment taken off: " + ", ".join(fpu)); DIRTY.add(p)
+        o2 = safe("setcmt.mjs", c, e, "session_base.txt", f2) or ""; DIRTY.add(p)
+        left = set(k.strip() for k in re.findall(r"^NOT SET (.+)$", o2, re.M)) | set(cmt_verify.missing(fpu, o2))
+        out.append("side comment taken off: " + ", ".join(k.lstrip("=") for k in fpu if k not in left))
+        for k in left: print(f"{p} comment NOT SET {k.lstrip('=')} (side comment not taken off)", flush=True)
     # playbook 07/08 (user 2026-12-11, web WUH1984: both Bumper Clips rows left at 1): every Bumper Clips row = 15, one set per bumper
     cq = [x for x in R if re.match(r"^Bumper Clips\b", x[0], re.I) and str(x[1]).strip() != "15"]
     if cq:
@@ -270,13 +275,16 @@ def one(p):
         f = f"{H}/s2/autocmt_{p}.json"; json.dump(fix, open(f, "w"))
         DIRTY.add(p)
         o = safe("setcmt.mjs", c, e, "session_base.txt", f) or ""; out.append("comments: " + json.dumps(fix, ensure_ascii=False))
+        told = set()
         for k in re.findall(r"^NOT SET (.+)$", o, re.M):
-            k = k.strip()
+            k = k.strip(); told.add(k)
             print(f"{p} comment NOT SET {k}", flush=True)
             if k in hk:
                 k = k[1:]
                 print(f"HINGE STOP {p} door hinge comment could not be written: {k}. Write it in Merimen, then press 完成 again", flush=True)
                 if rec is not None: rec.pop(f"catalogue|{re.sub(r'#[0-9]+$', '', k)}|", None)
+        for k in cmt_verify.missing(fix, o):   # review r20: not on the page after the Save: it did not land
+            if k not in told: print(f"{p} comment NOT SET {k.lstrip('=')} (not on the page after Save)", flush=True)
     if rec is not None:
         st = manual_prices.load(B, p); st["hinge"] = rec; manual_prices.save(B, p, st)
     if not (F and p not in DIRTY):   # applyall's read-back is still what the page shows: no second read

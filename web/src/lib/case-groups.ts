@@ -1,3 +1,5 @@
+import { isPlate } from "@/lib/peek-files";
+
 /**
  * Several folders dropped together are several cases: group the files by the folder each one came from.
  * `pathOf` gives a file's folder path (["Parent","CFE4197","sub"]); a file with no folder has an empty path.
@@ -42,6 +44,12 @@ export function groupsOf(files: File[], pathOf: (f: File) => string[], isDoc: (f
  *  charged case. One folder of photos (or no document) with a loose PDF stays one case. */
 export function mixedRefused(gs: CaseGroup[], isDoc: (f: File) => boolean, pathOf: (f: File) => string[]): boolean {
   const named = gs.filter((g) => g.name), loose = gs.filter((g) => !g.name);
+  // review r20: folders found by looking inside ONE dropped folder are cars only when the ones with documents are named by plate:
+  // CAR/police + CAR/rc (one car's papers) and All/A + All/B (two cars) look the same otherwise. Folders dropped side by side
+  // are the user's own split and stay as they are.
+  const docs = named.filter((g) => g.files.some(isDoc));
+  const tops = new Set(gs.flatMap((g) => g.files.map((f) => pathOf(f)[0] ?? "")));
+  if (docs.length >= 2 && tops.size === 1 && !tops.has("") && !docs.every((g) => isPlate(g.name))) return true;
   // review r19: a named group whose own files split into cars (CFE4197/ beside Batch2/{JMS1491,ABC1234}/) would go up as one
   // charged case of two cars: refused, loose files or not (zips have the same refusal, zip_layout)
   if (named.some((g) => groupsOf(g.files, pathOf, isDoc).filter((x) => x.name).length >= 2)) return true;
@@ -51,4 +59,11 @@ export function mixedRefused(gs: CaseGroup[], isDoc: (f: File) => boolean, pathO
   // its own files split into cars: refused too, never one case of two cars
   if (named.length === 1 && groupsOf(named[0].files, pathOf, isDoc).filter((g) => g.name).length >= 2) return true;
   return named.length === 1 && named[0].files.some(isDoc) && loose.some((g) => g.files.some(isDoc));
+}
+
+/** review r20: what the form's Upload does with a drop, in this order: refused (mixedRefused, asked first, so a named group of two
+ *  cars never goes out as one case), one case per folder when every group is a named folder, else one case. */
+export function sendPlan(gs: CaseGroup[], isDoc: (f: File) => boolean, pathOf: (f: File) => string[]): "refuse" | "groups" | "one" {
+  if (mixedRefused(gs, isDoc, pathOf)) return "refuse";
+  return gs.length >= 2 && gs.every((g) => g.name) ? "groups" : "one";
 }

@@ -14,7 +14,8 @@ await page.goto(url,{waitUntil:'domcontentloaded'});await page.waitForTimeout(45
 // it was not seen and a second run added the row again. Manual row = PDS<i> input (not saved yet) or PPN<i> (saved).
 const existing=await page.evaluate(()=>{const n=+document.querySelector('[name=PROWCNT]').value;const o=[];for(let i=1;i<=n;i++){const d=document.getElementById('PDS'+i),td=document.getElementById('PTDS'+i);if(d&&d.value)o.push(d.value.trim().toLowerCase());else if(td&&document.querySelector('[name=PPN'+i+']'))o.push(((td.childNodes[0]||{}).textContent||'').replace(/\s+/g,' ').trim().toLowerCase());}return o;});
 let added=0;
-for(const [g,desc,price,qty,cmt] of P){ if(existing.includes(desc.toLowerCase())) continue;
+// review r20 (WUH1984: Door Striker Rear LH + Rear RH): counted per name, so a second manual copy of one name is still added
+for(const [g,desc,price,qty,cmt] of P){ const at=existing.indexOf(desc.toLowerCase()); if(at>=0){existing.splice(at,1);continue;}
   const r=await page.evaluate(({g,desc,price,qty,cmt})=>{const gp=document.getElementById('PADDGP');gp.setAttribute('KEY',g);gp.value=oest.PGrp[g];
     const ds=document.getElementById('PADDDS');ds.value=desc;const pt=document.getElementById('PADDPT');pt.value=price;
     try{PCloneRow(null,true);}catch(e){return 'ERR '+e.message;}

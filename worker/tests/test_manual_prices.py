@@ -207,6 +207,14 @@ def test_missing_manual_row_right_after_apply_is_a_stop():
     assert gone == ["Wiper Cowl"] and lines[0].startswith("PRICE STOP TST1 Wiper Cowl")
 
 
+def test_a_second_manual_copy_of_one_name_is_counted():
+    """review r20 (WUH1984): two plan copies of Door Striker need two manual rows on the page."""
+    plan = {"manual": [["10", "Door Striker", "1", "1", "Rear LH"], ["10", "Door Striker", "1", "1", "Rear RH"]]}
+    one = [_row("Door Striker", "30.00", "manual")]
+    assert mp.missing_after_apply(plan, one, plate="TST1", out=lambda l: None) == ["Door Striker"]
+    assert mp.missing_after_apply(plan, one + [_row("Door Striker", "30.00", "manual")], plate="TST1", out=lambda l: None) == []
+
+
 def test_copy_row_and_twin_with_the_same_name_keep_separate_keys(tmp_path):
     rows = [_row("Weather Sheeting", "25.00")]
     _, _, _, st = _apply(tmp_path, [["50", "Weather Sheeting", "", "1", "Rear LH"]], rows)

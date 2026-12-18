@@ -2085,6 +2085,79 @@ def test_a_holder_check_that_fails_is_its_own_reason_and_never_files_no_chrome(t
     loop._verify_wait.clear()
 
 
+def test_a_holder_lookup_whose_login_list_fails_is_holder_unknown(tmp_path, fresh):
+    """review r20: others_on_port swallows a failed login_orgs read (None): that too is holder_unknown, never shared_chrome."""
+    from autopilot_worker import alerts
+
+    cfg = Config.from_env({"EXT_CONNECT": "on", "WORKER_STATE": str(tmp_path), "CHROME_BIN": "/usr/bin/true", "WORKER_SLOTS": "2"})
+    loop.load_holders(cfg)
+    loop.SESSION_HOLDER.clear()
+
+    class VRepo:
+        finished = None
+
+        def claim_verify(self, skip=()):
+            return {"org_id": "oA"}
+
+        def chrome_used_by_other(self, org, port):
+            return False
+
+        def chrome_taken_by_other(self, org, port):
+            return False
+
+        def login_orgs(self):
+            raise RuntimeError("db blip")
+
+        def owner_email(self, org):
+            return None
+
+        def finish_verify(self, org, decision, **k):
+            VRepo.finished = decision
+
+    loop._verify_wait.clear()
+    for _ in range(4):
+        loop._verify_wait.get("oA", {})["until"] = 0
+        loop.verify_once(cfg, VRepo(), lambda user, password, port: None, b"k" * 32)
+        assert VRepo.finished["reason"] == "holder_unknown"
+    assert "oA" not in alerts.NO_CHROME
+    loop._verify_wait.clear()
+
+
+def test_no_chrome_needs_three_put_backs_of_the_same_reason(tmp_path, fresh):
+    """review r20: two holder_unknown then two shared_chrome is not three in a row; a third shared_chrome is."""
+    from autopilot_worker import alerts
+
+    cfg = Config.from_env({"EXT_CONNECT": "on", "WORKER_STATE": str(tmp_path), "CHROME_BIN": "/usr/bin/true", "WORKER_SLOTS": "2"})
+    loop.load_holders(cfg)
+    answers = iter(["boom", "boom", True, True, True])
+
+    class VRepo:
+        def claim_verify(self, skip=()):
+            return {"org_id": "oZ"}
+
+        def chrome_used_by_other(self, org, port):
+            a = next(answers)
+            if a == "boom":
+                raise RuntimeError("db blip")
+            return a
+
+        def chrome_taken_by_other(self, org, port):
+            return False
+
+        def owner_email(self, org):
+            return None
+
+        def finish_verify(self, org, decision, **k):
+            pass
+
+    loop._verify_wait.clear()
+    for i in range(5):
+        loop._verify_wait.get("oZ", {})["until"] = 0
+        loop.verify_once(cfg, VRepo(), lambda user, password, port: None, b"k" * 32)
+        assert ("oZ" in alerts.NO_CHROME) == (i == 4), i
+    loop._verify_wait.clear()
+
+
 def test_the_one_slot_loop_also_obeys_the_fuse(tmp_path):
     from autopilot_worker import case_guard as g
 
@@ -2588,6 +2661,10 @@ def test_the_same_car_in_another_org_waits_for_the_earlier_case():
     assert claimed(unconfirmed)[0] == ["c3"]
     confirmed = unconfirmed + ["INSERT INTO merimen_case_workshop (case_id, slot, confirmed_at) VALUES ('c1', 1, now())"]
     assert claimed(confirmed)[0] == ["c1"]
+    # review r20: nor one whose firm waits for a Chrome of its own (another firm owns that Chrome, or none is mapped)
+    for why in ("shared_chrome", "no_account"):
+        held = both + [f"INSERT INTO worker_sessions (org_id, account_key, port, status, wanted, detail) VALUES ('o1','default',NULL,'waiting_login','start','{why}') ON CONFLICT ON CONSTRAINT worker_sessions_pkey DO UPDATE SET status = EXCLUDED.status, detail = EXCLUDED.detail"]
+        assert claimed(held)[0] == ["c3"], why
     # empty plates never match
     assert claimed(both + ["UPDATE cases SET plate = '' WHERE id IN ('c1', 'c3')"], 2)[0] == ["c1", "c3"]
     # the long-wait mail's read: each waiting case with the case that goes first

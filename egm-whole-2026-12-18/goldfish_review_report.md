@@ -656,3 +656,32 @@ Late round-16 report (Merimen scripts): 2 more Major, fixed in the same commit.
 | # | Sev | Finding | Resolution |
 |---|---|---|---|
 | S39 | Nit | Accepted: phase_a_notes never shrunk (a guess fixed by hand still shows until the case ends: safer to over-tell); old untagged "comment NOT SET" plan notes lost once at deploy; REBADGE / BMW MINI hand-copied in Python and TS (two lines each, tested both sides); scan-case success path waits for the photo import and its budget starts in scanCase (recovered by the held intake job); step drop-down ticks cached per status; full-page desk has no file drop; untick.mjs double press (hand-run reset only); Anthropic monthly figure after grant expiry; no apply_plan / finish print tests; repeat_check dead compare; strix-summary run.json; price_lookup fam() case; worker_restart waits 60 s |
+
+## Round 20
+
+10 fresh reviewers. Not clean: 1 Blocker and 6 Major, all fixed below.
+
+### Earlier fixes corrected
+
+| # | Finding | Fix |
+|---|---|---|
+| 104 (again) | Blocker: Upload sent one case per folder before asking the refusal, so a wrapper of two cars beside another car folder still went up as one charged case of two cars | `sendPlan` asks the refusal first, then one case per folder; Upload uses it. Tested through the same decision |
+| 104 (again) | One car folder with police/ and rc/ inside went up as two charged cases | Folders found by looking inside ONE dropped folder are cars only when the ones with documents are named by plate; the message now says so in all three languages. Folders dropped side by side stay the user's own split |
+| 115 (again) | A setcmt Save that did not land still counted as written (VERIFY was only checked to exist); finish.py never looked at VERIFY | `cmt_verify.missing` compares the plan's comments with the page read back after Save; apply_plan and finish.py turn a missing one into a `comment NOT SET … (not on the page after Save)` note; no duplicate notes. Tested |
+| 118 (again) | A failed login list read (others_on_port) was still reported as shared_chrome; the "3 in a row" counted any reason | Both are holder_unknown; NO_CHROME needs 3 put-backs of the same reason in a row. Tested |
+| 125 (again) | A firm waiting for a Chrome of its own (another firm owns it, or none is mapped) still held another firm's case of the same car; the no-workshops fallbacks broke | Rule 4 skips a firm whose session waits with shared_chrome / no_account; `chrome_work` and `same_car_waits` use the no-workshops form before migration 0019; website copy follows. Tested on the real schema |
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 130 | Major | The car model and insurer branch were set after fixed waits; a slow list left the model blank or wrong and the log said it was set | The select waits up to 20 s for its option and reports 0 when it is missing; the branch is tried again; the submit never presses Next when the model on the form is not the planned one (an ERR create note, the case is not made) |
+| 131 | Major | A second manual copy of one name (WUH1984 Door Striker Rear LH + Rear RH) was never added, and the check after apply could not see it | addparts and `missing_after_apply` count per name. Tested |
+| 132 | Major | finish.py's Front Panel Upper side-comment removal used a key setcmt never matches, and said "taken off" anyway | Full-text key; what did not change is told as a note |
+| 133 | Minor | The naming.py STOP line printed a Python list; sync_check.py was not compiled in CI; cmt_verify is 3.9-safe | Fixed |
+
+### Settled in round 20, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S40 | Nit | Accepted: worker writes a badge name outside the list for a bare logo (the desk asks the user to confirm any name not in the list); photo-model crash still writes the case error (the case line no longer reads it as the stop, #126); Phase B self-retry text after the last try; setup.sh CDP_PORT default; same-car SQL kept in two copies (pinned word for word by a test); hand-run script nits (dumpmodels, branchopts, wslookup, setmodel, showlogin, editpol, untick); createpar2 loose regex on the Mac only; files-route credit race on a refunded zip (S10); split-marks name equal to size; purge scan cost; admin credit tiles with no spend in 30 days; wipe refusal test; check-schema hint text; smoke comment; jev/claim_cost/fix-loop docstrings; naming.py extras opened several times; mac_run comment placement; note-order and writes=False tests; sweep_batches listing; dead r18 line in mixedRefused (kept as a guard) |

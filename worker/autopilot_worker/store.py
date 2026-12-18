@@ -11,7 +11,7 @@ from .case_lines import event_rows
 SCRIPT_ROWS = 40  # rows a Mac script run may add to the case timeline (mac_phase.TIMELINE_HEADERS + TIMELINE_LINES fit inside)
 from .db import make_db
 from .gate import worker_gate
-from .jobs import CLAIM_SQL, SAME_CAR, SAME_CAR_COND, CLAIM_SQL_NO_WORKSHOPS, GIVE_BACK_SQL, RECLAIM_SQL, TOUCH_SQL, claim_params
+from .jobs import CLAIM_SQL, SAME_CAR, SAME_CAR_COND, SAME_CAR_NO_WS, SAME_CAR_COND_NO_WS, CLAIM_SQL_NO_WORKSHOPS, GIVE_BACK_SQL, RECLAIM_SQL, TOUCH_SQL, claim_params
 from .login_page import backoff_seconds
 from .pipeline import Outcome
 
@@ -460,19 +460,27 @@ class PgRepo:
         except Exception as e:  # noqa: BLE001
             if not _missing_workshops(e):
                 raise
-            return self._chrome_work("", enabled())  # no workshop tables yet: no Confirm can be asked (as the claim's fallback)
+            return self._chrome_work("", enabled(), same_car=SAME_CAR_NO_WS)  # no workshop tables yet: no Confirm can be asked (as the claim's fallback)
 
     def same_car_waits(self) -> list[tuple[str, str]]:
         """Plan #254 section F: (case, the other org's case that goes first) for each case whose queued Phase A or B waits for
         the same car now. The long-wait mail times the wait itself, from the first pass it sees it."""
-        rows = self.db.execute(
-            "SELECT c.id, min(cq.id) FROM cases c JOIN jobs j ON j.case_id = c.id JOIN cases cq ON " + _one_line(SAME_CAR_COND)
-            + " WHERE c.deleted_at IS NULL AND j.state = 'queued'"
-            " AND (j.step = 'phase_a' OR (j.step = 'phase_b' AND c.photos_done_at IS NOT NULL))"  # not one that waits for its user
-            " GROUP BY c.id")  # one case that goes first per waiting case, always the same one
+        def q(cond):
+            return self.db.execute(
+                "SELECT c.id, min(cq.id) FROM cases c JOIN jobs j ON j.case_id = c.id JOIN cases cq ON " + _one_line(cond)
+                + " WHERE c.deleted_at IS NULL AND j.state = 'queued'"
+                " AND (j.step = 'phase_a' OR (j.step = 'phase_b' AND c.photos_done_at IS NOT NULL))"  # not one that waits for its user
+                " GROUP BY c.id")  # one case that goes first per waiting case, always the same one
+
+        try:
+            rows = q(SAME_CAR_COND)
+        except Exception as e:  # noqa: BLE001
+            if not _missing_workshops(e):
+                raise
+            rows = q(SAME_CAR_COND_NO_WS)  # review r20: before migration 0019, as the claim's fallback
         return [(str(r[0]), str(r[1])) for r in rows if r and r[0]]
 
-    def _chrome_work(self, ws_gate: str, mac: bool) -> dict[str, object]:
+    def _chrome_work(self, ws_gate: str, mac: bool, same_car: str = SAME_CAR) -> dict[str, object]:
         checks = "" if mac else " OR (j.step = 'checks' AND c.status IN ('checking', 'waiting_user'))"
         running = "('phase_a', 'phase_b')" if mac else "('phase_a', 'phase_b', 'checks')"
         rows = self.db.execute(
@@ -482,7 +490,7 @@ class PgRepo:
             " OR (j.state = 'queued' AND ("
             "  (j.step = 'phase_a' AND c.status IN ('phase_a', 'waiting_user') " + ws_gate + " " + _one_line(PHOTO_WAIT) + ")"
             "  OR (j.step = 'phase_b' AND c.status IN ('waiting_user', 'phase_b') AND c.photos_done_at IS NOT NULL)" + checks +
-            " ) AND NOT (j.step IN ('phase_a', 'phase_b') AND " + _one_line(SAME_CAR) + ")" +  # waits for the same car: no Chrome
+            " ) AND NOT (j.step IN ('phase_a', 'phase_b') AND " + _one_line(same_car) + ")" +  # waits for the same car: no Chrome
             " AND EXISTS (SELECT 1 FROM merimen_credentials mc WHERE mc.org_id = c.org_id AND mc.verify_state = 'ok' AND NOT mc.blocked)"
             " AND EXISTS (SELECT 1 FROM ext_org_settings g WHERE g.org_id = c.org_id AND g.enabled"
             " AND btrim(coalesce(g.consent_reference, '')) <> '')"

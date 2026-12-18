@@ -84,9 +84,11 @@ SAME_CAR_COND = f"""cq.org_id <> c.org_id AND cq.deleted_at IS NULL AND cq.statu
                                AND btrim(coalesce(gq.consent_reference, '')) <> '')
                    AND EXISTS (SELECT 1 FROM ext_consents kq WHERE kq.org_id = cq.org_id)
                    AND NOT EXISTS (SELECT 1 FROM worker_sessions sq WHERE sq.org_id = cq.org_id AND sq.status = 'stopped')
+                   AND NOT EXISTS (SELECT 1 FROM worker_sessions sx WHERE sx.org_id = cq.org_id AND sx.detail IN ('shared_chrome', 'no_account'))
                    {{ws_gate_cq}}))"""
 # review r19: rule 4's earlier case holds the other firm's case only when it can run: one still waiting for its own user's workshop
-# Confirm never holds anybody (the claim's WS_GATE, asked of cq). Before migration 0019 there is no gate (CLAIM_SQL_NO_WORKSHOPS).
+# Confirm never holds anybody (the claim's WS_GATE, asked of cq), nor one whose firm waits for a Chrome of its own (review r20:
+# another firm owns that Chrome, or none is mapped). Before migration 0019 there is no gate (CLAIM_SQL_NO_WORKSHOPS).
 SAME_CAR_COND_NO_WS = SAME_CAR_COND.replace("\n                   {ws_gate_cq}", "")
 SAME_CAR_COND = SAME_CAR_COND.replace("{ws_gate_cq}", _ws_gate_of("cq"))
 SAME_CAR = f"""EXISTS (

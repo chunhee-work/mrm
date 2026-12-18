@@ -440,7 +440,10 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
                 taken = taken or holder_other(port, org)  # that Chrome still holds another org's session (egm r17)
                 if not taken and port not in SESSION_HOLDER:  # no record, and another org's login may sit there (egm r20)
                     others = others_on_port(cfg, repo, org, port)
-                    taken = True if others is None else others
+                    if others is None:  # review r20: not known this pass (a DB error): its own reason, never "no Chrome"
+                        taken = unknown = True
+                    else:
+                        taken = others
             except Exception:  # noqa: BLE001  (not known: nothing is typed now, the check comes back later)
                 taken = unknown = True
         if taken:  # r19: a failed holder check (a DB blip) is its own reason, so it never mails "no Chrome of its own"
@@ -469,8 +472,9 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
         reason = str(decision.get("reason") or "offline")
         before = _verify_wait.get(org) or {"n": 0, "reason": None}
         n = before["n"] + 1
-        _verify_wait[org] = {"until": t + verify_wait_seconds(n), "n": n, "reason": reason}
-        if reason in ("shared_chrome", "no_account") and n >= 3 and before["reason"] == reason:  # r19: the same reason twice before  # r17/r18: put back 3 times in a row (not one blip): the operator is mailed
+        streak = (before.get("streak") or 0) + 1 if before["reason"] == reason else 1  # review r20: put-backs of THIS reason in a row
+        _verify_wait[org] = {"until": t + verify_wait_seconds(n), "n": n, "reason": reason, "streak": streak}
+        if reason in ("shared_chrome", "no_account") and streak >= 3:  # r17-r20: put back 3 times in a row for this same reason (not one blip): the operator is mailed
             from . import alerts
 
             alerts.NO_CHROME[str(org)] = reason

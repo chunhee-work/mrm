@@ -401,10 +401,17 @@ def apply(plan, *, plate, batch, case_id, model, rows, photo_names=None, lookup=
 def missing_after_apply(plan, rows, *, plate, out=print):
     """A plan manual row with no manual row on the page right after apply: a stop, never a silent fall-through."""
     page = page_rows(rows)
-    have = {r["full"].lower() for r in page if r["kind"] in ("manual", None)} | {r["name"].lower() for r in page if r["kind"] is None}
+    # review r20: counted per row, so two plan copies of one name (Door Striker Rear LH + Rear RH) need two rows on the page
+    have = [{r["full"].lower()} | ({r["name"].lower()} if r["kind"] is None else set()) for r in page if r["kind"] in ("manual", None)]
     gone = []
     for m in plan.get("manual") or []:
-        if isinstance(m, list) and len(m) > 1 and norm(m[1]).lower() not in have and norm(m[1])[:45].strip().lower() not in have:
+        if not (isinstance(m, list) and len(m) > 1):
+            continue
+        keys = {norm(m[1]).lower(), norm(m[1])[:45].strip().lower()}
+        at = next((i for i, h in enumerate(have) if h & keys), None)
+        if at is not None:
+            have.pop(at)
+        else:
             gone.append(norm(m[1]))
             out(f"PRICE STOP {plate} {norm(m[1])}: the manual row is not on the estimate after apply. Add it in Merimen, then press 完成 again")
     return gone

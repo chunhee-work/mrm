@@ -8,6 +8,7 @@ import manual_prices
 import hinge_cmt
 import labour_table
 import tick_check
+import cmt_verify
 B=os.environ.get("BATCH_DIR", os.path.dirname(os.path.abspath(__file__))); H=os.path.expanduser('~/mrm-bot')
 ids={l.split()[0]:l.split()[1:] for l in open(B+'/ids.txt') if l.strip()}
 # write every case of this batch into extmap ONCE, merged with the file (batch 7: two apply runs each wrote their own copy
@@ -370,8 +371,13 @@ def one(p):
             if len(m)>4 and m[4] and m[1] in C and C[m[1]]!=m[4]: C[m[1]+'#1']=C.pop(m[1]); C[m[1]+'#2']=m[4]
         json.dump(C,open(f'{H}/s2/cmt_{p}.json','w')); o=run('setcmt.mjs',c,e,'session_base.txt',f'{H}/s2/cmt_{p}.json'); print('  cmt',[l[:200] for l in o.splitlines() if 'VERIFY' in l][:1])
         for k in re.findall(r'^NOT SET (.+)$',o,re.M): print(p,'APPLY comment NOT SET',k,flush=True)   # a key that matched no row is never silent
+        told=set(k.strip() for k in re.findall(r'^NOT SET (.+)$',o,re.M))
         if not re.search(r'^VERIFY',o,re.M):   # review r19: setcmt did not run to its end (page not loaded, crash): no comment was saved
-            for k in C: print(p,'APPLY comment NOT SET',k,'(setcmt did not run)',flush=True)
+            for k in C:
+                if k not in told: print(p,'APPLY comment NOT SET',k,'(setcmt did not run)',flush=True)
+        else:   # review r20: a comment the page does not show after the Save did not land
+            for k in cmt_verify.missing(C,o):
+                if k not in told: print(p,'APPLY comment NOT SET',k,'(not on the page after Save)',flush=True)
     o=run('fillempty.mjs',c,e,'session_base.txt')
     if os.environ.get('MRM_WORKER')=='1': print('  fillempty',[l.strip()[:80] for l in o.splitlines() if 'empty left' in l][-1:])   # 2026-11-29 website worker: the PDC state after the last fill
     R=_rows(c,e)

@@ -14,7 +14,8 @@ async function createOne(ctx,PLATE){
 // Manager / Adjuster by name (playbook 02: exact text, first match; the plain name, not the alternate spelling). 1 = set, 0 = no such name.
 // A name typed on the website is plain text, never a pattern. The Mac (no MRM_WORKER) falls back to the old loose match.
  const SVname=(n,name)=>page.evaluate(({n,name,loose})=>{var s=document.querySelector('select[name='+n+']');if(!s)return 0;var norm=x=>(''+x).replace(/\s+/g,' ').trim().toLowerCase();var bare=x=>norm(x).replace(/^(\([^)]*\)\s*)+/,'');var os=[...s.options].filter(x=>x.value!=='');var o=os.find(x=>norm(x.text)===norm(name))||(norm(name)===bare(name)?os.find(x=>bare(x.text)===bare(name)):null);if(!o&&loose){try{o=os.find(x=>new RegExp(name,'i').test(x.text.trim()));}catch(e){}}if(!o)return 0;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return 1;},{n,name,loose:process.env.MRM_WORKER!=='1'});
- const SVval=(n,v)=>page.evaluate(({n,v})=>{var s=document.querySelector('select[name='+n+']');if(!s)return 0;s.value=v;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return 1;},{n,v});
+ // review r20: a list filled by AJAX (the model list after the make) may still be loading: wait up to 20 s for the option; 0 = not there
+ const SVval=async(n,v)=>{for(let i=0;i<40;i++){const r=await page.evaluate(({n,v})=>{var s=document.querySelector('select[name='+n+']');if(!s)return -1;if(![...s.options].some(x=>x.value===String(v)))return 0;s.value=String(v);s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return s.value===String(v)?1:0;},{n,v});if(r===1)return 1;if(r===-1)return 0;await page.waitForTimeout(500);}return 0;};
  const SVhour=(n,hh)=>page.evaluate(({n,hh})=>{var s=document.querySelector('select[name='+n+']');if(!s){var t=document.querySelector('input[name='+n+']');if(!t)return 0;t.value=(hh.length>2?hh:hh+':00');t.dispatchEvent(new Event('change',{bubbles:true}));if(t.onblur)t.onblur();return 'txt';}var o=[...s.options].find(x=>new RegExp('^'+hh+':').test(x.text.trim()));if(!o)return 0;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return 1;},{n,hh});
  const log=[];
  try{
@@ -25,7 +26,7 @@ async function createOne(ctx,PLATE){
   await page.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRclaim&fuseaction=dsp_clmreg${RUQ}&${SESS}`,{waitUntil:'domcontentloaded'});
   await page.waitForTimeout(3000);
   await SVval('ddlbInsurer',D.insCOID); await page.waitForTimeout(2800);
-  log.push('branch='+await SV('ddlbINSCOID',D.branchMatch||'HQ|Head')); await page.waitForTimeout(1500);
+  {let b=0;for(let i=0;i<8&&!b;i++){b=await SV('ddlbINSCOID',D.branchMatch||'HQ|Head');if(!b)await page.waitForTimeout(1500);}log.push('branch='+b);} await page.waitForTimeout(1500); // review r20: the branch list loads after the insurer
   await SVval('ddlbCLAIMTYPE','TP'); await page.waitForTimeout(2800);
   if(D.insCOID==='64') await SV('ddlbVehClass_TMI','Private');
   await T('sleCURINSCOID',D.insCOID);
@@ -86,6 +87,8 @@ async function createOne(ctx,PLATE){
   if(!DO){ await page.close(); return PLATE+' FILL v=next2 '+log.join(' ')+' '+JSON.stringify(chk); } // v=next2: this copy writes create_next_<PLATE> and reports only Merimen's ANSWER in MSG (phase_a.py asks for it)
   // review r17: the submit run looks the workshop up again; a Lookup that found nothing this time never presses Next with no repairer
   if(!/^\d+$/.test(String(chk.rep||'').trim())){await page.close();return PLATE+': ERR workshop not selected on the submit form, Next not pressed';}
+  // review r20: the car model list loads after the make; a model that did not take is never submitted blank or wrong
+  if(D.veh.modelValue&&String(chk.model)!==String(D.veh.modelValue)){await page.close();return PLATE+': ERR car model not set on the submit form (the model list did not load), Next not pressed';}
   // website worker: the form's own hints as they stand before Next, so MSG below holds only what Merimen ANSWERED (a page still
   // loading after Next shows the same hints and must not read as a rejection: phase_a.py retries only on a real message)
   const MSGS=()=>page.evaluate(()=>{var o=[];document.querySelectorAll('*').forEach(e=>{var t=(e.childNodes[0]&&e.childNodes[0].nodeValue||'').trim();if(t&&/should|required|must|invalid|specified|cannot|please|exist|duplicate/i.test(t)&&e.offsetParent!==null&&t.length<160)o.push(t);});return [...new Set(o)];});

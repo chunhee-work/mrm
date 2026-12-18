@@ -5,7 +5,7 @@ import { uploadGuarded, UploadStalled } from "@/lib/upload-guard";
 import { fetchTickets } from "@/lib/store/client";
 import { useT } from "@/components/lang-provider";
 import DropZone, { accepted, pathOfFile } from "@/components/app/drop-zone";
-import { groupsOf, mixedRefused } from "@/lib/case-groups";
+import { groupsOf, mixedRefused, sendPlan } from "@/lib/case-groups";
 import { Cross, Tick } from "@/components/app/marks";
 import ScanEdge from "@/components/scan-edge";
 import { kindOf, type FileKind as Kind } from "@/lib/file-kind";
@@ -369,7 +369,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
   async function send(files: File[]) {
     if (busy) return; // a second click while uploading does nothing
     if (askWs && !wsNow.current) { setMsg(t("new.pickWs")); return; }
-    { const gs = groupsOf(files, (f) => pathOfFile.get(f) ?? [], isDocFile); if (gs.length >= 2 && gs.every((g) => g.name)) return sendGroups(files, gs); if (mixedRefused(gs, isDocFile, (x) => pathOfFile.get(x) ?? [])) { setMsg(t("new.groupMixed")); return; } /* r16/r17: a Photos folder + a loose PDF stays one case */ } // several folders: one case each
+    { const gs = groupsOf(files, (f) => pathOfFile.get(f) ?? [], isDocFile); const how = sendPlan(gs, isDocFile, (x) => pathOfFile.get(x) ?? []); if (how === "refuse") { setMsg(t("new.groupMixed")); return; } if (how === "groups") return sendGroups(files, gs); /* r16/r17: a Photos folder + a loose PDF stays one case */ } // several folders: one case each (review r20: the refusal is asked first)
     if (!files.some((f) => kindOf(f) === "pdf" || (kindOf(f) === "bundle_zip" && zipPdf.current.get(keyOf(f)) !== false))) {
       const photoZip = files.find((f) => kindOf(f) === "bundle_zip");
       setMsg(photoZip ? t("new.zipNoPdf", { name: photoZip.name }) : t("new.noDocs")); return;
