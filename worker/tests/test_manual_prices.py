@@ -431,3 +431,15 @@ def test_a_rules_change_keeps_the_persons_settled_answers_and_prices_the_rest_ag
     assert "settled answers kept" in lines[0]
     assert plan["manual"][0][2] == "66.00" and st2["rows"]["manual|Wiper Cowl|10"]["twin_forced"] == "66.00"
     assert plan["manual"][1][2] == "30.00"   # not settled: priced again with the new rules
+
+
+def test_fillprices_never_copies_a_manual_rows_price_to_the_other_side():
+    """review r22: a manual row's 88.00 may be an unconfirmed other-tier PRICE STOP value: the RH catalogue row is not filled
+    from it as "other side in this case"."""
+    spec = importlib.util.spec_from_file_location("fillprices", ROOT / "tools" / "batch" / "fillprices.py")
+    sys.path.insert(0, str(ROOT / "tools" / "batch"))
+    fp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fp)
+    rows = [["Lamp Head LH", "1", "88.00", "", "Lamp Head LH", "manual", ""], ["Lamp Head RH", "1", "N/A", "", "Lamp Head RH", "catalogue", ""]]
+    out = fp.plan("TST1", [], rows, [], MYVI, {})
+    assert out.get("Lamp Head RH", ("", "", 0))[1] != "other side in this case"

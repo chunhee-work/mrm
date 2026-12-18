@@ -713,3 +713,32 @@ Late round-16 report (Merimen scripts): 2 more Major, fixed in the same commit.
 | # | Sev | Finding | Resolution |
 |---|---|---|---|
 | S41 | Nit | Accepted: applyall.mjs per-name count (APPLYALL off in production); dedup_rows PPN fallback (hand-run); credit pre-check and authorisation catch wording; /admin hard test, creditLeft 120 days, cost page time budget, flow.ts comments; plan-gate reuse, sync.sh stale files, 3.9 CI step premise; worker node starts outside the 0.5 s lock (different accounts); no_chrome fallback tests and rule-4 extra coverage; test_mac_run assertion wording |
+
+## Round 22
+
+10 fresh reviewers. Not clean: 9 Major (several found by two or three reviewers), all fixed below.
+
+### Earlier fixes corrected
+
+| # | Finding | Fix |
+|---|---|---|
+| 104 (again) | A plate folder with its photos (or a PDF) loose beside Police/ and Claim/, or papers in KP1/ KP2/ / "RC 1/", was refused or split into charged cases | Files loose in the plate folder itself are that car's; inside a plate folder only a plate with 3+ digits is another car (the zip rule). Tested |
+| 115 / 132 (again) | A reload that did not load after a good Save became a HINGE STOP for every door hinge comment; `#n` keys were checked against the wrong row (a boxless row ahead shifted the count) | setcmt reloads twice and prints VERIFYK: each key read back from the very row it wrote, with the write's own counting. A page not read back is "comment not checked" (a note), never a stop or "taken off". Tested |
+| 118 (again) | The shared_chrome mail was never cleared once the firm had its Chrome (mailed again every minute); a break in the hold did not restart the 10 minutes | Seen live clears NO_CHROME too; a 5-minute break starts the count again; mail wording fits both paths. Tested through alerts.check |
+| 135 (again) | Phase A treated a placeholder-only stored list as present, and a list that did not load still ended as "pick it by hand" | Phase A uses the same "real option" test as the merge, dumps twice, and a list still not loaded stops as "did not load" with Try again; a missing make prints NOOPTION |
+| 136 (again) | A failed sync left the next 2 h of jobs on old scripts (the pull timer was already set); any non-zero git status counted as passing | A rules failure makes the next job due again; only a timeout / no start is transient. Tested |
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 138 | Major | A "check" stop the owner fixes on the host or the account (no worker Chrome, tool not installed, credit or usage limit) could never run again and held the same car's other cases | Same sentence, now with Try again. Stops that need a look in Merimen first (a case may exist) stay without. Tested |
+| 139 | Major | fillprices copied a manual row's unconfirmed PRICE STOP value onto the other side's catalogue row as "other side in this case" | Only catalogue rows give an other-side price. Tested |
+| 140 | Major | A photo named by hand (no model name) was rewritten by name_decisions ("Exhaust Silencer" → "Rear Exhaust Pipe") with no word | It is recorded as the user's name, which naming.py keeps. Tested |
+| 141 | Minor | fillempty and the desk's 完成 take-back did not check that their request worked | Checked |
+
+### Settled in round 22, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S42 | Nit | Accepted: rules-checkout lines kept "ours" with Try again (after the owner fixes the host the user needs a way to restart without the database); addparts VERIFY line (nothing parses it); wipe refusal on a dead worker's job (safe side); files-route double submit on a refunded case (no money lost, S10); upload token counted twice near the cap; checks-job crash deletable case and test-run Phase B status (production writes on, worker restarts take back); sync.sh npm install on package.json change; Front Panel Upper rule with no vehicle (matches the model); 3.9 compile list for hand-run mrm-bot .py; add_missing hand-run fillprices folder; take-off on a row the page never showed; finish.py hinge tests beyond cmt_verify |

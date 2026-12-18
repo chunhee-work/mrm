@@ -53,7 +53,9 @@ def plan(p, cat, rows, R, model="", twins=None, settled=None):
     # setprices.mjs writes a key into EVERY unpriced row of that text: a catalogue row whose text is also a manual row's text gets
     # only the recorded twin value, never its own lookup (that would fill a stopped 0.00 manual row behind the code's back)
     mtext = {str(x[4]).lower() for x in rows if len(x) > 5 and x[5] == "manual" and x[4]} if manual_prices.on() else set()
-    priced = {base(x[0]): x[2] for x in rows if x[2] not in ("", "N/A", "0.00")}
+    # review r22: with MANUAL_PRICES on, a manual row's price may be an unconfirmed PRICE STOP value (other tier, copy tie): it is
+    # never copied to the other side's catalogue row; only catalogue rows give an "other side" price
+    priced = {base(x[0]): x[2] for x in rows if x[2] not in ("", "N/A", "0.00") and not (manual_prices.on() and len(x) > 5 and x[5] == "manual")}
     pn = {l: (re.search(r"\(([^)]+)\)\s*$", l) or [None, None])[1] for _, l, _ in cat}
     for x in rows:
         if x[2] not in ("", "N/A", "0.00"):

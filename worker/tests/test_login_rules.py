@@ -240,3 +240,26 @@ def test_an_org_with_no_chrome_of_its_own_mails_the_operator_once(monkeypatch):
     assert alerts.check(cfg, r, now=lambda: 1e6) == ["nochrome:org-b"]
     assert alerts.check(cfg, r, now=lambda: 1e6 + 1) == []
     assert mails and mails[0][0] == "ops@x"
+
+
+def test_a_shared_chrome_org_seen_live_again_is_not_mailed_every_minute(monkeypatch):
+    """review r22: sync_sessions' live path takes a filed org out of NO_CHROME too; left there it was mailed again each pass."""
+    from autopilot_worker import alerts, loop
+
+    mails = []
+    monkeypatch.setenv("WORKER_ALERT_EMAIL", "ops@x")
+    monkeypatch.setattr(alerts, "NO_CHROME", {})
+    t = [1000.0]
+    loop._held_shared("org-b", now=lambda: t[0])
+    t[0] += 30
+    for _ in range(25):
+        t[0] += 30
+        loop._held_shared("org-b", now=lambda: t[0])
+    assert alerts.NO_CHROME == {"org-b": "shared_chrome"}
+    cfg = SimpleNamespace(mailer=lambda to, subj, html: mails.append((to, subj)))
+    r = _Repo(set())
+    assert alerts.check(cfg, r, now=lambda: 1e6) == ["nochrome:org-b"]
+    loop._shared_live("org-b")
+    assert alerts.check(cfg, r, now=lambda: 1e6 + 60) == []
+    assert alerts.check(cfg, r, now=lambda: 1e6 + 120) == []
+    assert len(mails) == 1

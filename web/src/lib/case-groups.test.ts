@@ -105,3 +105,10 @@ test("review r21: one plate-named folder holding Police/ and Claim/ is that one 
   assert.equal(plan([["r.pdf", ["CFE4197", "Police"]], ["f.pdf", ["CFE4197", "Claim"]], ["x.jpg", ["CFE4197", "Photos"]]]), "one");
   assert.equal(plan([["a.pdf", ["CFE4197", "JMS1491"]], ["b.pdf", ["CFE4197", "ABC1234"]]]), "groups");
 });
+
+test("review r22: a plate folder with its photos loose beside Police/ and Claim/, or papers in KP1/ KP2/ or RC 1/, is that one car", () => {
+  assert.equal(plan([["x.jpg", ["CFE4197"]], ["r.pdf", ["CFE4197", "Police"]], ["f.pdf", ["CFE4197", "Claim"]]]), "one");
+  assert.equal(plan([["rc.pdf", ["CFE4197"]], ["r.pdf", ["CFE4197", "Police"]], ["f.pdf", ["CFE4197", "Claim"]]]), "one");
+  assert.equal(plan([["a.pdf", ["WA1234B", "KP1"]], ["b.pdf", ["WA1234B", "KP2"]], ["x.jpg", ["WA1234B", "Photos"]]]), "one");
+  assert.equal(plan([["a.pdf", ["WA1234B", "RC 1"]], ["b.pdf", ["WA1234B", "Police"]]]), "one");
+});

@@ -77,5 +77,9 @@ export function oneCarFolder(gs: CaseGroup[], isDoc: (f: File) => boolean, pathO
   if (tops.size !== 1 || tops.has("")) return false;
   const top = [...tops][0];
   const docs = gs.filter((g) => g.name && g.files.some(isDoc));
-  return gs.every((g) => g.name) && isPlate(top) && docs.length >= 2 && docs.every((g) => !isPlate(g.name));
+  // review r22: files loose in the plate folder itself (the camera dump beside Police/ and Claim/) are that car's too; and inside a
+  // plate folder only a plate with three or more digits is another car (zips: vehicleLayout), so KP1/, KP2/, "RC 1/" are its papers
+  const ownLoose = (g: CaseGroup) => g.files.every((f) => pathOf(f).length === 1 && pathOf(f)[0] === top);
+  const innerCar = (n: string) => isPlate(n) && /\d{3}/.test(n);
+  return gs.every((g) => g.name || ownLoose(g)) && isPlate(top) && docs.length >= 2 && docs.every((g) => !innerCar(g.name));
 }

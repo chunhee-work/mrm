@@ -194,9 +194,9 @@ def _check(cfg, repo, *, now=time.time) -> list[str]:
         if org in st["nochrome"] or not fixed:
             continue
         if _send(cfg, fixed, "一个账号没有自己的工作浏览器 / An account has no worker Chrome of its own",
-                  f"账号 {org} 的 Merimen 登录检查一直被放回（{why}）：工作电脑上没有给它开的 Chrome，它的案子会一直排队。"
+                  f"账号 {org} 的 Merimen 登录检查或案子一直在等（{why}）：工作电脑上没有给它开的 Chrome，它的案子会一直排队。"
                   "请按「每个账号一个 Chrome」的上线步骤给它开好（WORKER_CHROME_AUTO 或 WORKER_ORG_ACCOUNTS）。"
-                  f" / The Merimen login check of account {org} keeps being put back ({why}): no Chrome of its own is set up on the worker "
+                  f" / The Merimen login check or the cases of account {org} keep being held ({why}): no Chrome of its own is set up on the worker "
                   "computer, so its cases wait with no end. Please set one up (WORKER_CHROME_AUTO or WORKER_ORG_ACCOUNTS)."):
             st["nochrome"].append(org)
             done.append(f"nochrome:{org}")

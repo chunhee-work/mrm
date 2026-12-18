@@ -212,6 +212,8 @@ def note(org_id: str, word: str, now=time.monotonic) -> None:
 
 _shared_since: dict[str, float] = {}  # org -> when sync_sessions first held it as shared_chrome, while it stays held
 SHARED_MAIL_AFTER = 600.0
+_shared_last: dict[str, float] = {}  # org -> when it was last held (sessions are synced about once a minute)
+SHARED_BREAK = 300.0
 
 
 def _held_shared(org_id: str, now=time.monotonic) -> None:
@@ -219,12 +221,26 @@ def _held_shared(org_id: str, now=time.monotonic) -> None:
     for 10 minutes without a break, it is filed for the operator's "no Chrome of its own" mail like a login check is."""
     note(org_id, "shared_chrome", now)
     t = now()
+    if t - _shared_last.get(str(org_id), t) > SHARED_BREAK:  # review r22: a break in the hold starts the 10 minutes again
+        _shared_since.pop(str(org_id), None)
+    _shared_last[str(org_id)] = t
     first = _shared_since.setdefault(str(org_id), t)
     if t - first >= SHARED_MAIL_AFTER:
         from . import alerts
 
         alerts.NO_CHROME[str(org_id)] = "shared_chrome"
         alerts.CHROME_OK.discard(str(org_id))
+
+
+def _shared_live(org_id: str) -> None:
+    """review r21/r22: an org seen logged in has its Chrome now: its no-Chrome filing is cleared (left in NO_CHROME it was mailed
+    again every minute, since CHROME_OK drops it from the mailed list)."""
+    _shared_last.pop(str(org_id), None)
+    if _shared_since.pop(str(org_id), None) is not None:
+        from . import alerts
+
+        alerts.NO_CHROME.pop(str(org_id), None)
+        alerts.CHROME_OK.add(str(org_id))
 
 
 def _forced(org_id: str, now) -> bool:
@@ -880,10 +896,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
         status = next_status(row["status"] or "idle", reason is None)
         if reason is None:
             seen_live.add(org)
-            if _shared_since.pop(str(org), None) is not None:  # review r21: it has its Chrome now: its no-Chrome mail is cleared
-                from . import alerts
-
-                alerts.CHROME_OK.add(str(org))
+            _shared_live(org)
             if getattr(cfg, "slots", 1) > 1 and port not in SESSION_HOLDER:
                 _set_holder(port, org)  # the first org found logged in on this Chrome holds its session from now on
             # the keep-alive script clicks "Continue session" in the first Merimen tab it finds; with slots that can be a running

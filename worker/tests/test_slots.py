@@ -2711,13 +2711,28 @@ def test_a_verified_org_held_as_shared_chrome_for_ten_minutes_is_filed():
 
     t = [1000.0]
     loop._shared_since.clear()
-    loop._held_shared("oB", now=lambda: t[0])
+    for _ in range(10):  # held at every sync pass (about once a minute) for 9 min 59 s
+        loop._held_shared("oB", now=lambda: t[0])
+        t[0] += 59.9
+    t[0] -= 59.9
     assert "oB" not in alerts.NO_CHROME
-    t[0] += 599
-    loop._held_shared("oB", now=lambda: t[0])
-    assert "oB" not in alerts.NO_CHROME
-    t[0] += 2
+    t[0] += 61
     loop._held_shared("oB", now=lambda: t[0])
     assert alerts.NO_CHROME.get("oB") == "shared_chrome"
     loop._shared_since.clear()
     alerts.NO_CHROME.clear()
+    loop._shared_last.clear()
+
+
+def test_a_break_in_the_shared_chrome_hold_starts_the_ten_minutes_again():
+    """review r22: an org held once, then not held for a while, is not filed at once when it is held again days later."""
+    from autopilot_worker import alerts
+
+    t = [1000.0]
+    loop._held_shared("oB", now=lambda: t[0])
+    t[0] += 86400
+    loop._held_shared("oB", now=lambda: t[0])
+    assert "oB" not in alerts.NO_CHROME
+    loop._shared_since.clear()
+    loop._shared_last.clear()
+

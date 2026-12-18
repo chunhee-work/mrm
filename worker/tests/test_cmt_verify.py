@@ -38,3 +38,16 @@ def test_r21_exact_name_before_a_longer_one_and_empty_verify():
 def test_a_reload_that_did_not_load_counts_every_comment_as_missing():
     """review r21: setcmt prints VERIFY NOTLOADED when the reload after Save shows no estimate: a planned take-off is not counted as gone."""
     assert cmt_verify.missing({"Front Panel Upper": "", "Bonnet": "LH"}, "comments set on Bonnet\nVERIFY NOTLOADED") == ["Front Panel Upper", "Bonnet"]
+
+
+def test_keyed_read_back_checks_each_key_against_the_row_setcmt_wrote():
+    """review r22: VERIFYK holds the write's own keys: a boxless catalogue row ahead no longer shifts #2 onto #3's comment."""
+    out = 'VERIFYK {"Door Striker#2": "Rear LH", "Door Striker#3": "Rear RH"}\nVERIFY Door Striker -> Rear LH | Door Striker -> Rear RH'
+    assert cmt_verify.missing({"Door Striker#2": "Rear LH", "Door Striker#3": "Rear RH"}, out) == []
+    out = 'VERIFYK {"=Door Front Hinge [LH Upper,LH Lower]#1": "Upper LH", "Bonnet": null}\nVERIFY Door Front Hinge -> Upper LH'
+    assert cmt_verify.missing({"=Door Front Hinge [LH Upper,LH Lower]#1": "LH", "Bonnet": "LH", "=Front Panel Upper": ""}, out) == ["Bonnet"]
+
+
+def test_a_page_not_read_back_is_unread_not_missing_proof():
+    assert cmt_verify.unread("comments set on Bonnet\nVERIFY NOTLOADED") and cmt_verify.unread("comments set on Bonnet")
+    assert not cmt_verify.unread("VERIFY ") and not cmt_verify.unread('VERIFYK {}\nVERIFY ')

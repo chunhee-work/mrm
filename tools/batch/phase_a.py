@@ -326,12 +326,21 @@ def main():
         print(f"   SKIPPED {p}: missing {blocking(data[p]) or 'no case key'}  (notes that are not missing documents go in 'notes')", flush=True)
     opts = json.load(open(os.path.join(H, "model_opts_sinar.json")))
     # 2026-11-04: a make with no model list (batch 9 SUZUKI) made the create fail -> dump it first (dumpmodels merges makes)
-    need = sorted({data[p]["case"]["veh"]["make"].upper() for p in plates} - {k for k, v in opts.items() if v})
+    # review r22: a list counts only with a real option (non-empty value), the same test dumpmodels' merge uses; a placeholder-only
+    # list stored before is asked for again. A list still not loaded after two dumps ends the case as "did not load", never "pick it by hand".
+    real = lambda o: {k for k, v in o.items() if k != "__ins3" and isinstance(v, list) and any(isinstance(x, dict) and x.get("v") for x in v)}
+    need = sorted({data[p]["case"]["veh"]["make"].upper() for p in plates} - real(opts))
+    unloaded = set()
     if need and not TEST:
         # 2026-12-14 (Mac b17): dumped while logged out -> an empty BMW list and WUH8189 got no model; wait for the login first
-        wait_login()
-        print("   dumping model lists for", need, flush=True); safe("dumpmodels_sinar.mjs", ",".join(need), timeout=900)
-        opts = json.load(open(os.path.join(H, "model_opts_sinar.json")))
+        for _ in range(2):
+            wait_login()
+            print("   dumping model lists for", need, flush=True); safe("dumpmodels_sinar.mjs", ",".join(need), timeout=900)
+            opts = json.load(open(os.path.join(H, "model_opts_sinar.json")))
+            need = sorted(set(need) - real(opts))
+            if not need:
+                break
+        unloaded = set(need)
     tag = os.path.basename(os.path.normpath(b))
     cf, rf, uf = (os.path.join(H, f"{x}_{tag}.json") for x in ("cases", "report", "uploads"))
     t_all = time.time()
@@ -414,6 +423,9 @@ def main():
             # confidence >= 0.70 it was right 7/7; low-confidence answers were often wrong -> only a high-confidence DISAGREEMENT is flagged.
             jo = jev_options(data[p]["case"], data[p]["report"])
             if jo: print("   " + p + ": " + jo)
+            if WORKER and not v.get("modelValue") and v.get("make", "").upper() in unloaded:   # review r22: not a missing option
+                print(f"   STOP: {p} the Merimen model list of {v.get('make', '')} did not load (tried twice)")
+                sys.exit(1)
             if WORKER and not v.get("modelValue"):   # no Merimen option in the family at all: a person picks it (never a guess)
                 print(f"   STOP: {p} no Merimen model option in the {v.get('make', '')} {v.get('rcModel', '')} family, pick it by hand (playbook 12)")
                 sys.exit(1)

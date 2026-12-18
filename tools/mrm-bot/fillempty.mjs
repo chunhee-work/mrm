@@ -12,6 +12,6 @@ const r=await page.evaluate((COND)=>{eval(COND);const n=+document.querySelector(
 console.log('filled',r.join(' | '));
 if(r.length){await page.evaluate(()=>{document.querySelectorAll('img').forEach(im=>im.style.pointerEvents='none');});await page.getByText('Save',{exact:true}).first().click({force:true}).catch(()=>{});await page.waitForTimeout(6000);
  for(let k=0;k<3;k++){const ok=await page.evaluate(()=>{const t=[...document.querySelectorAll('input,button')].find(e=>/^OK$/.test((e.value||e.innerText||'').trim())&&e.offsetParent!==null);if(t){t.click();return true;}return false;});if(!ok)break;await page.waitForTimeout(1200);}}
-await page.goto(url,{waitUntil:'domcontentloaded'});await page.waitForTimeout(4500);
-console.log('empty left',await page.evaluate(()=>{const n=+document.querySelector('[name=PROWCNT]').value;let e=0;for(let i=1;i<=n;i++){const p=document.querySelector('[name=PDC'+i+']');if(p&&!p.readOnly&&!p.value)e++;}return e;}));
+await page.goto(url,{waitUntil:'domcontentloaded'}).catch(()=>{});await page.waitForTimeout(4500);
+console.log('empty left',await page.evaluate(()=>{const pc=document.querySelector('[name=PROWCNT]');if(!pc)return 'NOTLOADED';const n=+pc.value;let e=0;for(let i=1;i<=n;i++){const p=document.querySelector('[name=PDC'+i+']');if(p&&!p.readOnly&&!p.value)e++;}return e;}));
 await page.close();await b.close();

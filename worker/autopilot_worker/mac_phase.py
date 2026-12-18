@@ -496,7 +496,11 @@ class _HostLock:
             if self._take(fcntl.LOCK_EX, wait=False) or (self._due() and self._wait_pull()):
                 try:
                     _PULL_TRY["at"] = time.time()
-                    line = self.refresh()
+                    try:
+                        line = self.refresh()
+                    except rules.RulesMissing:
+                        _PULL_TRY["at"] = 0.0  # review r22: the next job is due again and redoes the sync, not a 2 h run on old scripts
+                        raise
                 finally:
                     self._drop_want()
                     self._take(fcntl.LOCK_SH, wait=True)  # not atomic: another pull may slip in between, so the commit is read again

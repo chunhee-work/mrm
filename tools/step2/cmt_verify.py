@@ -3,15 +3,16 @@ that is not on that line did not land (the Save click is swallowed, the save was
 into a NOT SET note instead of counting it as written."""
 from __future__ import annotations
 
+import json
 import re
 
 
 def _rows(out: str) -> list[tuple[str, str]] | None:
-    m = re.search(r"^VERIFY ?(.*)$", out or "", re.M)
-    if not m or m.group(1).strip() == "NOTLOADED":   # review r21: the reload after Save did not show the estimate
+    m = re.search(r"^VERIFY(?: (.*))?$", out or "", re.M)   # not the VERIFYK line
+    if not m or (m.group(1) or "").strip() == "NOTLOADED":   # review r21: the reload after Save did not show the estimate
         return None
     rows = []
-    for part in m.group(1).split(" | "):
+    for part in (m.group(1) or "").split(" | "):
         if " -> " in part:
             name, val = part.split(" -> ", 1)
             rows.append((name.strip(), val.strip()))
@@ -30,11 +31,40 @@ def _side(s: str) -> str:
 _REWRITTEN = re.compile(r"door (front|rear) hinge|door regulator motor", re.I)   # setcmt's fixc rewrites these from the bracket
 
 
+def _keyed(out: str) -> dict | None:
+    """review r22: setcmt's VERIFYK line, {key: comment, or None for a row with no box}, read with the write's own keys."""
+    m = re.search(r"^VERIFYK (\{.*\})\s*$", out or "", re.M)
+    if not m:
+        return None
+    try:
+        d = json.loads(m.group(1))
+    except ValueError:
+        return None
+    return d if isinstance(d, dict) else None
+
+
+def unread(out: str) -> bool:
+    """review r22: the page was not read back after the Save (VERIFY NOTLOADED, or setcmt died first): the comments are unknown,
+    which callers must not treat as "not written" (a note, never a stop)."""
+    return _keyed(out) is None and _rows(out) is None
+
+
+def _ok(k: str, want: str, val, side_ok: bool) -> bool:
+    if want == "":
+        return not val   # taken off: an empty box, or the box is gone
+    return val is not None and (val == want or (side_ok and bool(_side(want)) and bool(val) and _side(val) == _side(want)))
+
+
 def missing(planned: dict, out: str) -> list[str]:
     """The planned keys whose comment the VERIFY line does not show (every key when there is no VERIFY line).
     review r21: a key is checked against ITS row (the n-th row of that name, as setcmt counts, when the page lists that many),
     rows of exactly that name before rows that only start with it, and a same-side comment counts only on the rows setcmt
     rewrites (door hinge, door regulator motor)."""
+    keyed = _keyed(out)
+    if keyed is not None:   # review r22: each key against the very row setcmt wrote
+        return [k for k, v in planned.items()
+                if not (k not in keyed and str(v or "").strip() == "")   # a take-off whose row is gone
+                and not _ok(k, str(v or "").strip(), keyed.get(k), bool(_REWRITTEN.search(_name(k))))]
     rows = _rows(out)
     if rows is None:
         return list(planned)

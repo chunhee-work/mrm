@@ -646,8 +646,9 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
           // a save that hung past the first wait and failed only now: 完成 went out on the old name. It is taken back and the
           // failure stays on screen, as when the save fails before 完成 is sent.
           if (failed(cid) !== failedBefore) {
-            await api("PUT", `/api/cases/${cid}/photos/done`, { done: false }, 60_000);
-            setDoneLocal(cid, false);
+            const back = await api("PUT", `/api/cases/${cid}/photos/done`, { done: false }, 60_000);
+            if (back.ok) setDoneLocal(cid, false); // review r22: a take-back that failed too leaves the done state to the reload below
+            else say(tt("saveFailed"));
             void load(cid, true);
             onDoneRef.current?.();
             return false;

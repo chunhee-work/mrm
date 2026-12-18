@@ -73,11 +73,11 @@ def _refresh(d: str, runner) -> str:
     notes = []
     try:
         r = runner(["git", "-C", d, "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True, timeout=20)
-        bad = None if r.returncode == 0 else f"git status failed: {_tail(r)}"
+        bad, hiccup = (None if r.returncode == 0 else f"git status failed: {_tail(r)}"), False
     except (OSError, subprocess.SubprocessError) as x:
-        r, bad = None, f"git status failed: {type(x).__name__}"
+        r, bad, hiccup = None, f"git status failed: {type(x).__name__}", True  # review r22: only a timeout / no start is passing
     if bad:  # egm r7: a checkout that cannot be checked is not taken as clean
-        raise RulesMissing(f"the rules checkout could not be checked for local changes. Rules: {_sha(d, runner) or '?'} ({bad})", transient=True)
+        raise RulesMissing(f"the rules checkout could not be checked for local changes. Rules: {_sha(d, runner) or '?'} ({bad})", transient=hiccup)
     if (r.stdout or "").strip():
         # egm r5: the commit on the timeline would not say what ran; the checkout is read-only by design, so a person looks
         raise RulesMissing("the rules checkout has local changes, so its commit would not say what ran. "

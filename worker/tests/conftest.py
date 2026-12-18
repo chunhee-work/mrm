@@ -45,6 +45,7 @@ def _fresh_login_seen():
         _alerts.NO_CHROME.clear()
         _alerts.CHROME_OK.clear()  # review r18: filled by verify_once, read by alerts.check
         loop._shared_since.clear()  # review r21
+        loop._shared_last.clear()
 
     _slots_state()
     login_seen.reset()

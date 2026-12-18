@@ -87,6 +87,12 @@ def test_desk_numbers_by_arrival_and_keeps_the_users_order_and_edits():
     assert names == {2: "Fender Front RH"} and order == [3, 1, 2] and ex == ["Bumper Clips"]
 
 
+def test_a_photo_named_by_hand_with_no_model_name_is_a_user_name():
+    """review r22: naming.py keeps a user's desk-list name as picked; a hand-named photo was not marked and got rewritten."""
+    rows, names, order, ex = desk_layout("BNN6055", [{"id": "p1", "src_name": "a.jpg", "model_name": None, "final_name": "Exhaust Silencer"}])
+    assert rows[0]["name"] == "Exhaust Silencer" and names == {1: "Exhaust Silencer"}
+
+
 def test_the_batch_folder_is_what_phase_a_and_naming_py_read(tmp_path):
     d = data_json(_case(), profile=PROFILE, workshop=WORKSHOP, photo_names=NAMES)
     b = write_batch(str(tmp_path), _case(), d, desk=DESK, files=[("BNN6055 SINAR.pdf", b"%PDF")],

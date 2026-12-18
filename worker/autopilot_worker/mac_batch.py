@@ -232,7 +232,9 @@ def desk_layout(plate: str, desk: list[dict], extras: list | None = None) -> tup
     # img: the photo itself, relative to report/ (naming.py build reads it for the page thumbnails; the worker never publishes them)
     out = [{"n": num[id(r)], "name": r.get("model_name") or r.get("final_name") or "", "conf": 1.0, "how": "desk",
             "src": photo_file(r), "img": os.path.join("..", plate, photo_file(r))} for r in by_id]
-    names = {num[id(r)]: r["final_name"] for r in by_id if r.get("final_name") and r["final_name"] != (r.get("model_name") or r["final_name"])}
+    # review r22: a photo the model never named (named by hand) is a user name too, so naming.py keeps a desk-list name as picked
+    # ("Exhaust Silencer" was rewritten to "Rear Exhaust Pipe" by name_decisions, with no word)
+    names = {num[id(r)]: r["final_name"] for r in by_id if r.get("final_name") and (not r.get("model_name") or r["final_name"] != r["model_name"])}
     order = [num[id(r)] for r in rows]  # the desk rows come in the user's order (ORDER BY position)
     ex = sorted({_s(x.get("name") if isinstance(x, dict) else x) for x in extras or []} - {""})
     return out, names, order, ex

@@ -369,12 +369,15 @@ def one(p):
             for k in [k for k in C if hinge_cmt.HINGE.search(k)]: print(p,'hinge comment left to the code rule:',k,'=',C.pop(k))
         for m in P.get('manual',[]):
             if len(m)>4 and m[4] and m[1] in C and C[m[1]]!=m[4]: C[m[1]+'#1']=C.pop(m[1]); C[m[1]+'#2']=m[4]
-        json.dump(C,open(f'{H}/s2/cmt_{p}.json','w')); o=run('setcmt.mjs',c,e,'session_base.txt',f'{H}/s2/cmt_{p}.json'); print('  cmt',[l[:200] for l in o.splitlines() if 'VERIFY' in l][:1])
+        json.dump(C,open(f'{H}/s2/cmt_{p}.json','w')); o=run('setcmt.mjs',c,e,'session_base.txt',f'{H}/s2/cmt_{p}.json'); print('  cmt',[l[:200] for l in o.splitlines() if l.startswith('VERIFY ') or l=='VERIFY'][:1])
         for k in re.findall(r'^NOT SET (.+)$',o,re.M): print(p,'APPLY comment NOT SET',k,flush=True)   # a key that matched no row is never silent
         told=set(k.strip() for k in re.findall(r'^NOT SET (.+)$',o,re.M))
         if not re.search(r'^VERIFY',o,re.M):   # review r19: setcmt did not run to its end (page not loaded, crash): no comment was saved
             for k in C:
                 if k not in told: print(p,'APPLY comment NOT SET',k,'(setcmt did not run)',flush=True)
+        elif cmt_verify.unread(o):   # review r22: VERIFY NOTLOADED: the page was not read back, so nothing is known either way
+            for k in C:
+                if k not in told: print(p,'APPLY comment not checked',k,'(the page did not load after Save)',flush=True)
         else:   # review r20: a comment the page does not show after the Save did not land
             for k in cmt_verify.missing(C,o):
                 if k not in told: print(p,'APPLY comment NOT SET',k,'(not on the page after Save)',flush=True)

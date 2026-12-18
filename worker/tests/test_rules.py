@@ -107,8 +107,21 @@ def test_a_checkout_that_cannot_be_checked_stops(tmp_path):
         return _R(0, "c0ffee\n" if "rev-parse" in cmd else "")
     with pytest.raises(rules.RulesMissing, match="could not be checked") as e:
         rules.refresh(env={"RULES_DIR": str(d)}, runner=run)
-    assert e.value.transient  # review r21: put back, not a stop for good
+    assert not e.value.transient  # review r22: a non-zero exit (dubious ownership) is a lasting fault: it stops at once
     assert not [c for c in seen if c[0] == "bash" or "pull" in c]
+
+
+def test_a_git_status_timeout_is_a_passing_hiccup(tmp_path):
+    """review r22: a timeout is put back (transient); nothing is pulled or synced."""
+    d = _checkout(tmp_path)
+
+    def run(cmd, **k):
+        if "status" in cmd:
+            raise subprocess.TimeoutExpired(cmd, 20)
+        return _R(0, "c0ffee\n" if "rev-parse" in cmd else "")
+    with pytest.raises(rules.RulesMissing, match="could not be checked") as e:
+        rules.refresh(env={"RULES_DIR": str(d)}, runner=run)
+    assert e.value.transient
 
 
 def test_a_rules_dir_that_is_not_a_checkout_stops(tmp_path):

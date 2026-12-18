@@ -16,6 +16,7 @@ const LINES: [string, string, string | null][] = [
   ["Phase A stopped. the rules checkout has local changes, so its commit would not say what ran. Rules: abc1234", "ours", null],
   ["Phase B stopped. the rules checkout is not on main (dev), so the owner's rules would not arrive.", "ours", null],
   ["Phase B stopped. XX1: Step 2 plan not written (the planning agent is not installed on the worker host)", "check", null],
+  ["Phase A stopped. STOP: XX1 the Merimen model list of PROTON did not load (tried twice)", "ours", null],
   ["Phase A stopped. ~/mrm-bot could not be brought to the rules commit. Rules: abc1234 (sync.sh install failed: TimeoutExpired)", "ours", null],
   ["Phase B stopped. XX1: Step 2 plan not written (the planning agent ran over its time)", "ours", null],
   ["Phase B stopped. XX1: Step 2 plan not written (the planning agent wrote no final plan)", "ours", null],
@@ -80,6 +81,12 @@ test("a stop the user mends on the Details page has no Try again (saving the det
   assert.equal(classifyStop(LINES[4][0], "phase_a").retry, false);
   assert.equal(classifyStop(LINES[6][0], "phase_a").retry, false); // a possible second case: we look first
   assert.equal(classifyStop("Worker error", "phase_b").retry, true);
+  // review r22: a stop the owner fixes on the worker host or the account keeps its "check" sentence and gets Try again
+  for (const m of ["Phase A stopped. This account has no worker Chrome the batch scripts know (9222-9225)", "Phase B stopped. XX1: the planning agent ended with code 1: usage limit reached"]) {
+    const c = classifyStop(m, "phase_b");
+    assert.equal(c.kind, "check", m);
+    assert.equal(c.retry, true, m);
+  }
   assert.equal(classifyStop("Phase B stopped. NCH5773: apply_plan.py crashed: IndexError", "phase_b").retry, true);
 });
 
