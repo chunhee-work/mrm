@@ -554,3 +554,21 @@ def test_the_lost_claim_take_back_leaves_older_orphans_alone_on_the_engine():
     r = run([orphan(1, 0, 6), look, orphan(0, 60, -1), look], seed=seed)
     assert [list(x) for x in r[1]] == [["c1", "queued", 1], ["c2", "running", 2], ["c3", "running", 2]]  # only the fresh claim, try back
     assert [list(x) for x in r[3]] == [["c1", "queued", 1], ["c2", "running", 2], ["c3", "queued", 2]]  # housekeeping: older than 60 s, try kept
+
+
+@needs_pg
+def test_a_job_that_kills_the_worker_is_given_up_on_its_third_try_on_the_engine():
+    """review r8: the restart take-back fails a row whose third try was counted, with the crash line, instead of queueing it for ever."""
+    from autopilot_worker.jobs import ORPHAN_SQL
+
+    seed = [
+        "INSERT INTO organizations (id, name) VALUES ('o1', 'One')",
+        "INSERT INTO cases (id, org_id, plate, status) VALUES ('c1','o1','A1','phase_a'), ('c2','o1','A2','phase_a')",
+        "INSERT INTO jobs (case_id, step, state, locked_by, locked_at, attempts) VALUES "
+        "('c1','phase_a','running','w1', now() - interval '5 minutes', 3), ('c2','phase_a','running','w1', now() - interval '5 minutes', 2)",
+    ]
+    sql, args = to_numbered(ORPHAN_SQL, (0, "w1", 60, -1, 0, ""))
+    r = run([{"sql": sql, "params": args}, {"sql": "SELECT case_id, state, attempts FROM jobs ORDER BY case_id"},
+             {"sql": "SELECT case_id, message FROM case_events ORDER BY case_id"}], seed=seed)
+    assert [list(x) for x in r[1]] == [["c1", "failed", 3], ["c2", "queued", 2]]
+    assert [list(x) for x in r[2]] == [["c1", "Worker error"]]

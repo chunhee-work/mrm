@@ -53,4 +53,10 @@ test('«Plan: #N» must name an open issue that carries the plan label', () => {
   assert.equal(g({ state: 'open', labels: [{ name: 'bug' }] }), false)
   assert.equal(g({ state: 'open', labels: [{ name: 'plan' }], pull_request: {} }), false)
   assert.equal(g(null), false) // the issue could not be read
+  // review r8: a plan edited after its reviews and resolve is not the reviewed plan; an edit read as false fails closed
+  assert.equal(g({ state: 'open', labels: [{ name: 'plan' }], lastEditedAt: '2026-12-09T00:00:00Z' }), true)
+  assert.equal(g({ state: 'open', labels: [{ name: 'plan' }], lastEditedAt: null }), true)
+  assert.equal(g({ state: 'open', labels: [{ name: 'plan' }], lastEditedAt: '2026-12-10T00:03:00Z' }), false)
+  assert.equal(g({ state: 'open', labels: [{ name: 'plan' }], lastEditedAt: '2026-12-10T00:00:30Z' }), false) // after Grok's review
+  assert.equal(g({ state: 'open', labels: [{ name: 'plan' }], lastEditedAt: false }), false)
 })

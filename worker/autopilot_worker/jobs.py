@@ -283,6 +283,7 @@ def claim_params(ext_connect: bool, org_limit: int = 1, worker_id: str = "worker
 # The case line the worker writes when it crashed on a job (our fault). The web app's delete rule matches it exactly
 # (web/src/lib/case-delete.ts FAULT_LINE; both sides have a test that pins it), so change both together or not at all.
 WORKER_ERROR = "Worker error"
+ORPHAN_MAX_TRIES = 3  # loop.py gives a crashing job up on its third try (attempts >= 3)
 
 # A running job whose lease ran out goes back to the queue (or to failed after too many tries). One statement.
 # A job given up this way (the worker hung or died on it) gets the crash line too, so the case can be deleted (plan #159).
@@ -303,12 +304,21 @@ SELECT id FROM moved
 # moment ago, whose slot is still starting, out of it. The second age (fresh_within, -1 = no limit) keeps the take-back of a claim
 # whose answer was lost to the row locked during that very claim: a restart orphan or a job whose outcome could not be written is
 # older and waits for housekeeping with its try counted.
+# Review r8: a row whose third try was counted (a job that kills the worker process each time) is given up here, as RECLAIM_SQL does,
+# with the crash line; before, it went back to the queue for ever and took the whole host down on every claim.
 ORPHAN_SQL = """
-UPDATE jobs SET state = 'queued', locked_by = NULL, locked_at = NULL, attempts = GREATEST(attempts - %s::int, 0)
-WHERE state = 'running' AND locked_by = %s AND locked_at < now() - (%s || ' seconds')::interval
-  AND (%s::int < 0 OR locked_at >= now() - (%s || ' seconds')::interval)
-  AND NOT (id::text = ANY(string_to_array(%s, ',')))
-RETURNING id
+WITH p AS (SELECT %s::int AS give), moved AS (
+UPDATE jobs SET state = CASE WHEN p.give = 0 AND jobs.attempts >= """ + str(ORPHAN_MAX_TRIES) + """ THEN 'failed' ELSE 'queued' END,
+  locked_by = NULL, locked_at = NULL, attempts = GREATEST(jobs.attempts - p.give, 0)
+FROM p
+WHERE jobs.state = 'running' AND jobs.locked_by = %s AND jobs.locked_at < now() - (%s || ' seconds')::interval
+  AND (%s::int < 0 OR jobs.locked_at >= now() - (%s || ' seconds')::interval)
+  AND NOT (jobs.id::text = ANY(string_to_array(%s, ',')))
+RETURNING jobs.id, jobs.case_id, jobs.step, jobs.state
+), lost AS (
+INSERT INTO case_events (case_id, step, message) SELECT case_id, step, '""" + WORKER_ERROR + """' FROM moved WHERE state = 'failed'
+)
+SELECT id FROM moved
 """
 
 # The worker that holds a job renews the lease. A renewal for a job another worker has since taken matches nothing.

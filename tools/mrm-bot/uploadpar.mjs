@@ -1,4 +1,5 @@
 import { chromium } from 'playwright-core';
+const RUN_T0=Date.now();   // review r8: the start of this run (the popup drains share one budget)
 import { readFileSync } from 'fs';
 const PLATES=process.argv[2].split(',');
 const SESS=readFileSync(process.argv[3],'utf8').trim();
@@ -46,7 +47,8 @@ async function uploadOne(ctx,PLATE){
     }catch(e){ if(!unconf.includes(file.fdesc)) unconf.push(file.fdesc); }   // review r6: a file that threw is said, not only counted
     // review r7: an unconfirmed file may still be uploading (XHR in the popup): closing now would cut it off. Wait while the
     // popup still shows an upload in progress (as uploadphotos), at most UPLOAD_DRAIN_S (default 240 s), then close it.
-    if(pop&&!pop.isClosed()&&unconf.includes(file.fdesc)){ const t1=Date.now(), dl=1000*Number(process.env.UPLOAD_DRAIN_S||240);
+    // r8: one budget for the whole run, so the drains of many slow files never push the run past phase_a's 2400 s limit
+    if(pop&&!pop.isClosed()&&unconf.includes(file.fdesc)){ const t1=Date.now(), dl=Math.min(1000*Number(process.env.UPLOAD_DRAIN_S||240), RUN_T0+1800000-Date.now());
       while(Date.now()-t1<dl){ const left=await pop.evaluate(()=>document.querySelectorAll('.template-upload').length).catch(()=>0); if(!left) break; await pop.waitForTimeout(2000).catch(()=>{}); } }
     if(pop) await pop.close().catch(()=>{});   // review r6: the upload popup is never left in the shared Chrome
     await page.close().catch(()=>{});

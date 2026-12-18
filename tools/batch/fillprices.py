@@ -100,8 +100,10 @@ def landed(out, prices):
     for part in v[len("VERIFY"):].split(" | "):
         m = re.match(r"\s*(.*?) x\S* @(.*)$", part)
         if m:
-            got.setdefault(m[1].strip().lower(), set()).add(manual_prices.money(m[2].replace(",", "").strip()))
-    return {k for k, val in prices.items() if manual_prices.money(val) in got.get(k.lower(), set())}
+            got.setdefault(m[1].strip().lower(), []).append(manual_prices.money(m[2].replace(",", "").strip()))
+    # review r8: EVERY row of that text must show it: the manual copy row often has the twin's exact text and already holds the
+    # settled price, so "any row" would count a twin whose save did not land
+    return {k for k, val in prices.items() if got.get(k.lower()) and all(x == manual_prices.money(val) for x in got[k.lower()])}
 
 
 def main():

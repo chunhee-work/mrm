@@ -18,10 +18,11 @@ import { loginUrl } from "@/lib/next-path";
 /** `at` = when the case was uploaded (ISO); `dup` = another tab has the same plate, so the time tells them apart (shown in the page language, R3-B08). */
 // Photos going up, per case, for the life of the page (review r7): closing the photo window does not stop an upload, and its
 // registration takes 完成 back when it lands. So the guard and the leave warning live here, not in one desk.
-const UPLOADING = new Set<string>();
+const UPLOADING = new Map<string, number>(); // uploads going up per case (review r8: two desks of one case can each run one)
 const leaveWarn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
 function uploading(cid: string, on: boolean) {
-  if (on) UPLOADING.add(cid); else UPLOADING.delete(cid);
+  const n = (UPLOADING.get(cid) ?? 0) + (on ? 1 : -1);
+  if (n > 0) UPLOADING.set(cid, n); else UPLOADING.delete(cid);
   if (typeof window === "undefined") return;
   window.removeEventListener("beforeunload", leaveWarn);
   if (UPLOADING.size) window.addEventListener("beforeunload", leaveWarn);
@@ -462,13 +463,16 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
     if (!base) { undo.current.dropPhoto(e.caseId, e.photoId); say(tRef.current("undoNone")); return; }
     w.busy = true;
     const req = api("PATCH", `/api/cases/${e.caseId}/photos/${e.photoId}`, { finalName: e.prev, version: base.version });
-    void track(e.caseId, req.then((x) => x.ok));
+    void track(e.caseId, req.then((x) => x.ok && !!x.body?.photo)); // review r8: a 200 whose answer was lost is not a known save
     const r = await req;
     w.busy = false;
     const queued = w.next; // a name picked while the undo was on its way: it goes out next, on top of the undo
     w.next = undefined;
     if (r.ok || (r.status === 409 && r.body.photo)) touch(e.caseId);
-    if (r.ok) {
+    if (r.ok && !r.body?.photo) {
+      say(tRef.current("undoFailed")); // review r8: saved or not is unknown: the stored names come back, the queued pick still goes
+      void load(e.caseId, true);
+    } else if (r.ok) {
       const row = r.body.photo as Photo;
       undo.current.done(e, row.version);
       server.current.set(row.id, row);

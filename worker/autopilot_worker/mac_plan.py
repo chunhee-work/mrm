@@ -66,6 +66,8 @@ def _others_deny(batch: str) -> list[str]:
                 if (m := _CASE_FILE.match(f)) and m.group(2) != own]
     except OSError:
         pass
+    # review r8: the failed-save screenshots (rep_/creg_<PLATE>.png, full forms with names and NRIC) of any case, its own included
+    out += [f"Read({agent._abs(MRM_BOT)}/{x}_*.png)" for x in ("rep", "creg")]
     try:
         import pwd
 

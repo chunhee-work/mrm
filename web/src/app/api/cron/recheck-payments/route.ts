@@ -4,7 +4,7 @@
 // Crediting stays exactly-once (recheckToyyibPayOrder -> creditOrder). Vercel calls it with `Authorization: Bearer $CRON_SECRET`.
 import { NextResponse } from "next/server";
 import { createHash, timingSafeEqual } from "node:crypto";
-import { and, desc, eq, gt, isNotNull } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { recheckToyyibPayOrder } from "@/lib/payments/providers/toyyibpay";
 
@@ -18,7 +18,7 @@ export async function GET(req: Request) {
   const since = new Date(Date.now() - 72 * 3600_000);
   const rows = await db.select({ id: schema.paymentOrders.id }).from(schema.paymentOrders)
     .where(and(eq(schema.paymentOrders.provider, "toyyibpay"), eq(schema.paymentOrders.status, "pending"), gt(schema.paymentOrders.createdAt, since), isNotNull(schema.paymentOrders.checkoutRef)))
-    .orderBy(desc(schema.paymentOrders.createdAt)).limit(60); // newest first: one order every run, the same rows are not asked by chance
+    .orderBy(asc(schema.paymentOrders.createdAt)).limit(60); // review r8: oldest first: an order about to leave the 72 h window is asked before newer ones (the billing page also rechecks those)
   let asked = 0, failed = 0;
   const end = Date.now() + 45_000;
   for (const o of rows) {
@@ -28,5 +28,5 @@ export async function GET(req: Request) {
     const out = await recheckToyyibPayOrder(o.id).catch(() => null);
     if (!out || out.http >= 500) failed++;
   }
-  return NextResponse.json({ pending: rows.length, asked, failed }, { status: failed ? 500 : 200 }); // a failure shows in the cron log
+  return NextResponse.json({ pending: rows.length, asked, failed }, { status: failed || asked < rows.length ? 500 : 200 }); // a failure, or a run cut short, shows in the cron log
 }

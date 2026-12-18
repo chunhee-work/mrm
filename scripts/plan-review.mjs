@@ -142,12 +142,17 @@ export function judgeGate({ prBody, prLabels, comments, issue, pcfg, planIssue }
     if (!labels.includes(pcfg.planLabel)) return { green: false, why: `#${line.n} does not carry the «${pcfg.planLabel}» label` }
     if (planIssue.state !== 'open') return { green: false, why: `#${line.n} is closed: a plan covers the PR that builds it, open a new plan issue` }
   }
-  let newest = 0
+  // review r8: a plan whose text changed after its reviews is not the plan that was reviewed (lastEditedAt: the body's last edit;
+  // REST updated_at moves with every comment). The gate passes the edit time, or false when it could not be read (fails closed).
+  const edited = planIssue?.lastEditedAt
+  if (edited === false) return { green: false, why: `could not read when #${line.n} was last edited: run the check again` }
+  let newest = edited ? Date.parse(edited) : 0
   for (const who of pcfg.reviewers) {
     const rs = reviewsOf(who, comments, line.n, [REVIEW_BOT, ...pcfg.trusted])
     if (!rs.length) return { green: false, why: `#${line.n} has no ${NAMES[who]} review yet` }
     const last = rs.at(-1)
     if (!last.clean && last.round < pcfg.maxRounds) return { green: false, why: `${last.id} is not clean (round ${last.round} of ${pcfg.maxRounds}): answer it, fix the plan, ask again` }
+    if (edited && Date.parse(last.at) < Date.parse(edited)) return { green: false, why: `#${line.n} was edited after its newest ${NAMES[who]} review: ask for a review again` }
     newest = Math.max(newest, Date.parse(last.at))
   }
   const resolved = comments.some(
@@ -261,6 +266,23 @@ async function review(full, which) {
   }
 }
 
+/** When the plan's text was last edited (null: never), or false when GitHub did not answer. GraphQL only: REST has no such field. */
+async function lastEdited(n) {
+  const [owner, name] = REPO.split('/')
+  try {
+    const r = await fetch('https://api.github.com/graphql', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${env.GITHUB_TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ query: 'query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){lastEditedAt}}}', variables: { o: owner, r: name, n } }),
+    })
+    const j = await r.json()
+    const issue = j?.data?.repository?.issue
+    return r.ok && issue ? (issue.lastEditedAt ?? null) : false
+  } catch {
+    return false
+  }
+}
+
 async function gate(full) {
   const pcfg = planConfig(full)
   const out = (k, v) => env.GITHUB_OUTPUT && appendFileSync(env.GITHUB_OUTPUT, `${k}=${v}\n`)
@@ -276,6 +298,7 @@ async function gate(full) {
   const line = planLine(pr.body)
   const comments = line.kind === 'plan' ? await all(`/issues/${line.n}/comments`) : []
   const planIssue = line.kind === 'plan' ? await gh(`/issues/${line.n}`).catch(() => null) : undefined
+  if (planIssue) planIssue.lastEditedAt = await lastEdited(line.n)
   const v = judgeGate({ prBody: pr.body, prLabels: pr.labels.map((l) => l.name), comments, pcfg, planIssue })
   console.log(`${v.green ? '✅' : '❌'} ${v.why}`)
   out('why', v.why)

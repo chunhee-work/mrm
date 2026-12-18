@@ -94,11 +94,19 @@ def one(p):
         at = os.environ.get("DONE_PRESSED_AT")
         manual_prices.settle(B, p, rows(c, e), pressed_at=float(at) if at else None, out=lambda l: print(l, flush=True))
     reuse = bool(F) and p not in DIRTY   # nothing changed since applyall's read-back: fillprices takes the rows file (ROWS_STATE)
-    o = subprocess.run([sys.executable, os.path.join(REPO, "tools/batch/fillprices.py"), B, p],
-                       env={**os.environ, "APPLY": "1", **({"ROWS_STATE": "1"} if reuse else {})},
-                       capture_output=True, text=True, cwd=REPO).stdout.strip()
+    try:
+        fr = subprocess.run([sys.executable, os.path.join(REPO, "tools/batch/fillprices.py"), B, p],
+                            env={**os.environ, "APPLY": "1", **({"ROWS_STATE": "1"} if reuse else {})},
+                            capture_output=True, text=True, cwd=REPO, timeout=1800)
+        o, rc, err = fr.stdout.strip(), fr.returncode, (fr.stderr or "").strip()
+    except subprocess.TimeoutExpired:
+        o, rc, err = "", -1, "ran over 1800 s"
     if o:
         out.append("prices: " + " | ".join(o.splitlines())); DIRTY.add(p)
+    if rc not in (0, 75):   # review r8: a crash of fillprices is said on the case, never silent (75 = logged out, handled by safe)
+        last = (err.splitlines() or ["?"])[-1][:160]
+        out.append(f"prices: fillprices.py failed (exit {rc}): {last}"); DIRTY.add(p)
+        print(f"PRICES NOT WRITTEN {p}: fillprices.py failed ({last}): check the N/A rows and the settled prices in Merimen", flush=True)  # a note (mac_run _NOTE)
     reuse = bool(F) and p not in DIRTY
     cm = F["cmt"] if reuse else None
     for _ in range(2):   # review r4: a page that did not load prints NOTLOADED, not "[]": read once more, then "not read"

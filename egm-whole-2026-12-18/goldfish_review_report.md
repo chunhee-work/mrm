@@ -302,3 +302,33 @@ Ten fresh reviewers. Result: NOT clean (16 Major, no Blocker). All fixed.
 | # | Sev | Finding | Resolution |
 |---|---|---|---|
 | S24 | Nit | Accepted: credit pre-check vs split by zip size (no money lost); the pending-order cap can be passed by parallel clicks (each order is its own bill, credited once); `emptycond` "not read" wording; hand-run scripts (`setmodel`, `branchopts`, `wslookup`, `untick`) tab/exit nits; `listphotos`/`esttotal` listed but unused; the plate-wait `repo.apply` nit | ACCEPTED |
+
+## Round 8
+
+Ten fresh reviewers. Result: NOT clean (12 Major, no Blocker). All fixed.
+
+### Earlier fixes that had to be corrected
+
+| # | Finding | Fix |
+|---|---|---|
+| 46 (again) | `landed()` accepted a twin when ANY row of that text showed the price; the manual copy row often has the same text and already holds it | Every row of that text must show the price |
+| 76 (again) | The upload guard was one flag per case: a second desk's upload ending cleared it while the first still ran; Undo took a 200 with a lost answer as saved and crashed | A count per case; Undo with a lost answer says it failed, reloads, still sends the queued pick |
+| 61 (again) | The upload popup drain could push a run past phase_a's 2400 s limit (a crash stop) | One drain budget per run; phase_a treats a run that ran over as "unconfirmed" |
+| 74 (again) | The planner could read other cases' failed-save screenshots | `rep_*.png` / `creg_*.png` denied to the planner |
+| 77 (again) | A plan edited after its reviews still passed the gate; the `edited` trigger did nothing | The gate reads the plan's last edit time and wants reviews and «Reviews resolved» after it; `edited` trigger dropped |
+| 12 (again) | A job that kills the worker process was put back after every restart, for ever | The restart take-back fails a row on its third counted try, with the crash line |
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 79 | Major | The case page never showed a worker stop ("Nothing for you to do now", or a price stop sent to the photo desk) | FIX: a stopped case goes to the first page, where its sentence and fix button are |
+| 80 | Major | `finish.py` ignored a crash of `fillprices.py` (prices not written, nothing said) | FIX: exit code read; a "PRICES NOT WRITTEN" note on the ready event |
+| 81 | Major | The payment recheck asked the newest orders first and could miss an old paid order on all three nights, answering 200 | FIX: oldest first; a run cut short answers 500 |
+| 82 | Minor | `createpar2` popup on a throw, admin flow route cached check, token route array body, a settle test that could not fail | FIX |
+
+### Settled in round 8, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S25 | Nit | Accepted: two plate-cleaning rules (every writer stores A-Z0-9 only); Try again gives one automatic retry instead of two; the screenshot sweep is keyed by plate; one DB error in the follow-up loop ends that pass; admin "stuck" count and other admin display nits; schema.ts behind hand-written migrations; CI minute spam by comments; Liberty region from a street name; hand-run script nits (setcond, rcshot, pricegrab, revokephotos, relogin.example, miscfix, labour_predict, learning); `CREDITS_ENFORCE` not on Health; "Replace files"+"Read again" pressed together; keep-open batch by bytes | ACCEPTED |

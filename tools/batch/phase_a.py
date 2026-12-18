@@ -811,7 +811,10 @@ def main():
                     json.dump(U, open(uf, "w"), indent=1)
         if not send:
             return
-        out = safe("uploadpar.mjs", ",".join(send), "session_base.txt", uf, timeout=2400)
+        try:
+            out = safe("uploadpar.mjs", ",".join(send), "session_base.txt", uf, timeout=2400)
+        except subprocess.TimeoutExpired:   # review r8: ran over: unconfirmed, the verify below decides (never a crash)
+            out = "uploadpar ran over 2400 s: files unconfirmed"
         print("\n".join("   " + l for l in out.splitlines() if "uploaded" in l or "skip" in l.lower()))
         # verify: every case must now list all its PDF rows (docsInList counts photos too, so check PDF rows only).
         # owner 2026-12-14: still short -> ONE more try with only the missing ones, then carry on (never a stop)
@@ -823,7 +826,10 @@ def main():
                     print(f"   {p}: PDF rows in Merimen = {n} [short, not clear which: not blocking, carrying on]"); continue
                 U[p]["files"] = miss; json.dump(U, open(uf, "w"), indent=1)
                 print(f"   {p}: {n} of {len(full[p])} PDF rows after the upload: one more try with the missing {len(miss)}")
-                safe("uploadpar.mjs", p, "session_base.txt", uf, timeout=2400)
+                try:
+                    safe("uploadpar.mjs", p, "session_base.txt", uf, timeout=2400)
+                except subprocess.TimeoutExpired:
+                    print(f"   {p}: the second upload ran over 2400 s")
                 n, rows = _pdf_rows(p)
             print(f"   {p}: PDF rows in Merimen = {n}" + ("" if n >= len(full[p]) else "   [short: not blocking, carrying on]"))
 

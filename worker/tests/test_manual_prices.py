@@ -389,7 +389,8 @@ def test_a_row_missing_before_anybody_saw_the_stop_stays_a_stop(tmp_path):
     # review r6/r7: a 完成 pressed before the stop was shown does not turn a missing row into "removed by the person"
     manual = [["10", "Wiper Cowl", "", "1", ""]]
     _apply(tmp_path, manual, [], now=lambda: 300.0)
-    assert mp.settle(str(tmp_path), "TST1", [], pressed_at=200.0, out=lambda l: None) == ["manual|Wiper Cowl|10"]
+    page = [_row("Door Striker", "55.00", "manual")]  # review r8: a readable page, so the "removed" branch itself is what runs
+    assert mp.settle(str(tmp_path), "TST1", page, pressed_at=200.0, out=lambda l: None) == ["manual|Wiper Cowl|10"]
     ent = mp.load(str(tmp_path), "TST1")["rows"]["manual|Wiper Cowl|10"]
     assert not ent.get("settled") and ent.get("source") != "removed in Merimen"
 
@@ -404,3 +405,6 @@ def test_a_twin_counts_as_written_only_when_the_read_back_shows_its_price():
     assert fp.landed(out, {"Door Striker [All]": "120.00", "Bonnet": "1095"}) == {"Door Striker [All]", "Bonnet"}
     assert fp.landed(out.replace("@120.00", "@95.00"), {"Door Striker [All]": "120.00"}) == set()
     assert fp.landed("page.goto: Timeout 30000ms exceeded.", {"Door Striker [All]": "120.00"}) == set()
+    # review r8: the manual copy row with the same text already shows the settled price; the twin itself did not take it
+    assert fp.landed("VERIFY Wiper Cowl x1 @40.00 | Wiper Cowl x1 @55.00", {"Wiper Cowl": "55.00"}) == set()
+    assert fp.landed("VERIFY Wiper Cowl x1 @55.00 | Wiper Cowl x1 @55.00", {"Wiper Cowl": "55.00"}) == {"Wiper Cowl"}

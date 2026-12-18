@@ -11,7 +11,7 @@ const TOKEN_MS = 3 * 60_000; // how long one photo upload token works (one try o
 // Upload token for one photo file. The browser sends the file straight to the private store, under this case's prefix.
 export const POST = photoRoute("photos.token", async ({ req, c, me }) => {
   const body = (await req.json().catch(() => null)) as HandleUploadBody | null;
-  if (!body || typeof body !== "object") return NextResponse.json({ error: "bad_request" }, { status: 400 }); // review r7: not a server error
+  if (!body || typeof body !== "object" || Array.isArray(body)) return NextResponse.json({ error: "bad_request" }, { status: 400 }); // review r7: not a server error
   let refused: string | null = null;
   try {
     const res = await handleUpload({

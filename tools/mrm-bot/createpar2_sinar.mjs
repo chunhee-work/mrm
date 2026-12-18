@@ -125,7 +125,7 @@ async function createOne(ctx,PLATE){
   log.push('MSG='+JSON.stringify(same?[]:fresh)); if(same&&fresh.length) log.push('HINT='+JSON.stringify(fresh));} // HINT: what the page itself wrote, for the person who looks (never read as an answer)
   const res=PLATE+': '+log.join(' ')+' => '+((page.url().match(/fuseaction=([a-z_]+)/i)||[])[1])+' caseid='+cid+(dialogs.length?' D='+JSON.stringify(dialogs.slice(0,3)):'');
   await page.close(); return res;
- }catch(e){await page.close().catch(()=>{});return PLATE+': ERR '+e.message.slice(0,50);}
+ }catch(e){if(pop&&!pop.isClosed())await pop.close().catch(()=>{});await page.close().catch(()=>{});return PLATE+': ERR '+e.message.slice(0,50);}   // r8: the Lookup popup too
 }
 const b=await chromium.connectOverCDP(process.env.CDP||'http://127.0.0.1:9222');
 const ctx=b.contexts()[0];

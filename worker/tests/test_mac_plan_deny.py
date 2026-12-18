@@ -19,6 +19,7 @@ def test_every_other_case_folder_and_case_file_is_denied_by_name(tmp_path, monke
     assert not any("/mine" in r for r in reads)  # its own case stays readable (the photos)
     assert f"Read(/{bot}/cases_other1.json)" in reads and f"Read(/{bot}/report_other2.json)" in reads and f"Read(/{bot}/uploads_other1.json)" in reads
     assert not any("photoplan" in r for r in reads)
+    assert f"Read(/{bot}/rep_*.png)" in reads and f"Read(/{bot}/creg_*.png)" in reads  # review r8: failed-save screenshots
     assert any(r.startswith("Edit(") for r in deny) and "Bash(node *)" in deny  # the old rules are all still there
 
 
