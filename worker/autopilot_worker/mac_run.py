@@ -95,7 +95,7 @@ _STOP = [
 # tried once and could not do is a NOTE on the "ready to submit" event, never a case stop
 # finish.py: a planned / Thatcham delete still on the page after the automatic second delrow; apply_plan.py: a planned part with no
 # catalogue name (left out), Thatcham labour Merimen kept ticked, a misc Merimen does not keep / list (review round 11)
-_NOTE = [re.compile(r"PRICES NOT WRITTEN|NOT DELETED|AUTO MANUAL ROW NOT ADDED|AUTO MANUAL ROWS \(|THATCHAM LABOUR STILL TICKED|MISC NOT TICKED|PAINT NOT SET|draft plan failed")]
+_NOTE = [re.compile(r"PRICES NOT WRITTEN|NOT DELETED|AUTO MANUAL ROW NOT ADDED|AUTO MANUAL ROWS \(|THATCHAM LABOUR STILL TICKED|MISC NOT TICKED|PAINT NOT SET|draft plan failed|naming page build failed")]
 # notes of the apply stage (Select Parts, manual rows, estimate details): a finish-only run of the same names does not run that
 # stage again, so these carry over to its ready event; every other note (final checks, NOT DELETED, ADD?) comes from finish.py,
 # which runs again and says it afresh (review round 12)
@@ -713,9 +713,16 @@ def _fresh_draft(batch: str, plate: str) -> bool:
         r = subprocess.run([sys.executable, os.path.join(rules.root(), "typesafe", "step2_plan.py"), f"s2/cat_{plate}.json",
                             os.path.join(batch, "report", f"final_{plate}.json"), imp, f"s2/tick_{plate}.json", f"s2/miss_{plate}.json"],
                            cwd=h, capture_output=True, text=True, timeout=120, env={**script_env(), "VEHICLE": veh})  # never the worker's own keys (review r4)
-        return r.returncode == 0
+        if r.returncode == 0:
+            return True
     except (OSError, ValueError, subprocess.SubprocessError):
-        return False
+        pass
+    for n in (f"tick_{plate}.json", f"miss_{plate}.json"):  # review r16: never an older draft left as if made on these names
+        try:
+            os.remove(os.path.join(h, "s2", n))
+        except OSError:
+            pass
+    return False
 
 
 class _PlanBeside:

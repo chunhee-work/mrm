@@ -1142,11 +1142,13 @@ def main() -> None:
         else:
             print("jev page check off: PyMuPDF is not installed", flush=True)
 
+    from .mac_run import script_env as _script_env
+
     def _keep(port: int) -> None:
         try:
             subprocess.run(
                 ["node", script, "continue"],
-                env={**os.environ, "CDP_PORT": str(port)},
+                env={**_script_env(), "CDP_PORT": str(port)},  # review r16: never the worker's own keys
                 timeout=10, capture_output=True, text=True,
             )
         except (subprocess.TimeoutExpired, OSError) as ex:  # review r14: node missing too; a slow tab: try again next tick, never stop the tick (claims and the lease reclaim follow)

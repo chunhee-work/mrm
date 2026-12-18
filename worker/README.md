@@ -172,7 +172,7 @@ Worker 用本机 Chrome 里已登录的 Merimen 标签页（Playwright 连本机
 
 **已知限制（建案子）**：
 - 选择器没在真实网站上验证过，APC bot 的演练就是验证；演练通过标准写在 `/mnt/project-files/merimen-login/APC-BOT-ADDENDUM-3-create-case.md`，没过标准不开写入开关。
-- 一次只建一个：同一个 worker 进程里建案子这一步用锁排队（`WORKER_SLOTS` 大于 1 也一样，计划 #150）。「按过 Next」标记用事务里的 advisory lock 加条件写入，第二个 worker 拿不到标记就到不了 Next。
+- 一次只建一个（只限旧的进程内建案路径）：建案子这一步用锁排队（`WORKER_SLOTS` 大于 1 也一样，计划 #150）。生产用 Mac 脚本（`WORKER_MAC_SCRIPTS=on`）时不排队，多个案子同时建（主人 2026-12-05；review r16）。「按过 Next」标记用事务里的 advisory lock 加条件写入，第二个 worker 拿不到标记就到不了 Next。
 - Next 之前不会去 worklist 搜重复；Merimen 只在 1 天内有进行中的案子时才弹重复警告。出现 `create_unclear` / `duplicate_warning` / `unexpected_dialog` 都要先在 worklist 搜车牌。
 - 「预计费用」固定选 `10,000 - 12,500`（和主人的脚本一样）；创建时还不知道撞击方向，损失描述先用中性文字。
 - 点 OK 只点保险公司 API 提示和积分框（有白名单）；任何别的框、任何在问问题的框都不点，案子停下。

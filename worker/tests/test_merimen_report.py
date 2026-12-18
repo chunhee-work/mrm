@@ -498,7 +498,11 @@ def test_r13_a_lot_number_in_an_address_is_never_taken_as_its_postcode():
     assert mp.address_postcode("HS(D) 23456 MUKIM X", "") == ""
     assert mp.address_postcode("HS(D) 23456, KEMAMAN, TERENGGANU", "Terengganu") == ""  # r15: the bracket form itself
     assert mp.address_postcode("HS (M) 23456, KEMAMAN", "") == ""
-    assert mp.address_postcode("NO 4, JALAN E, 83000 BATU PAHAT, JOHOR", "Johor") == "83000"  # r15: a town that starts with BATU
+    assert mp.address_postcode("NO 4, JALAN E, 83000 BATU PAHAT, JOHOR", "Johor") == "83000"
+    assert mp.address_postcode("NO 3, JALAN X, 68100 BATU CAVES, SELANGOR", "Selangor") == "68100"  # r16: a town not in the table
+    assert mp.address_postcode("12345 KG BUKIT BESAR", "") == ""  # still refused with no state to agree
+    # review r16: the city keeps its exact state (a road named after a Selangor town is not a KL city)
+    assert mp.guess_city(postcode="58100", state="Kuala Lumpur", address="NO 12, JALAN KLANG LAMA, 58100")[0] != "Klang"  # r15: a town that starts with BATU
     assert mp.address_postcode("GERAN 24000, KEMAMAN", "") == ""
     assert mp.address_postcode("12345 KG BUKIT BESAR", "") == ""
     assert mp.address_postcode("NO 3, JALAN B, 53100 GOMBAK, SELANGOR", "Selangor") == "53100"

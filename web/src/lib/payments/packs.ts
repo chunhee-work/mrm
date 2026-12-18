@@ -27,7 +27,7 @@ export function getPack(id: string): Pack | undefined {
 
 export type PaymentsMode = "test" | "live";
 export function paymentsMode(): PaymentsMode {
-  return process.env.PAYMENTS_MODE === "live" ? "live" : "test";
+  return (process.env.PAYMENTS_MODE ?? "").trim().toLowerCase() === "live" ? "live" : "test"; // review r16: "Live" / "live " are live too
 }
 /** In live mode only approved packs can be sold. */
 export function packSellable(p: Pack, mode: PaymentsMode = paymentsMode()): boolean {

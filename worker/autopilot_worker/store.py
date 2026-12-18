@@ -884,7 +884,9 @@ class PgRepo:
             # 完成 pressed while Phase A still ran: Phase A ended on what it read at its start and wrote waiting_user, so the page
             # said "your turn: check the photo names" for the whole Phase B (and a name changed then cancels it). The case is with
             # the worker now; only while 完成 still stands.
-            self.db.execute("UPDATE cases SET status = 'phase_b' WHERE id = %s AND status = 'waiting_user' AND photos_done_at IS NOT NULL", (case_id,))
+            self.db.execute("UPDATE cases SET status = 'phase_b' WHERE id = %s AND status = 'waiting_user' AND photos_done_at IS NOT NULL"
+                            " AND EXISTS (SELECT 1 FROM jobs WHERE case_id = %s AND step = 'phase_b' AND state IN ('queued', 'running'))",  # r16: not over a paused one
+                            (case_id, case_id))
 
     def owner_email(self, org_id: str) -> str | None:
         rows = self.db.execute(

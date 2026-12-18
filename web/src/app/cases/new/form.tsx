@@ -369,7 +369,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
   async function send(files: File[]) {
     if (busy) return; // a second click while uploading does nothing
     if (askWs && !wsNow.current) { setMsg(t("new.pickWs")); return; }
-    { const gs = groupsOf(files, (f) => pathOfFile.get(f) ?? [], isDocFile); if (gs.length >= 2 && gs.every((g) => g.name)) return sendGroups(files, gs); if (gs.length >= 2 && gs.some((g) => !g.name)) { setMsg(t("new.groupMixed")); return; } } // several folders: one case each
+    { const gs = groupsOf(files, (f) => pathOfFile.get(f) ?? [], isDocFile); if (gs.length >= 2 && gs.every((g) => g.name)) return sendGroups(files, gs); if (gs.filter((g) => g.name).length >= 2 && gs.some((g) => !g.name)) { setMsg(t("new.groupMixed")); return; } /* r16: one car folder + a loose PDF stays one case */ } // several folders: one case each
     if (!files.some((f) => kindOf(f) === "pdf" || (kindOf(f) === "bundle_zip" && zipPdf.current.get(keyOf(f)) !== false))) {
       const photoZip = files.find((f) => kindOf(f) === "bundle_zip");
       setMsg(photoZip ? t("new.zipNoPdf", { name: photoZip.name }) : t("new.noDocs")); return;
@@ -547,7 +547,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
             )}
 
   </>;
-  const mixedNote = groups.length >= 2 && groups.some((g) => !g.name) && <p role="status" data-testid="new-mixed" className="rounded-[18px] bg-ambertint px-5 py-3 text-[14px] text-fg">{t("new.groupMixed")}</p>;
+  const mixedNote = groups.filter((g) => g.name).length >= 2 && groups.some((g) => !g.name) && <p role="status" data-testid="new-mixed" className="rounded-[18px] bg-ambertint px-5 py-3 text-[14px] text-fg">{t("new.groupMixed")}</p>;
   const progress = <>
             {n === 1 && (zipCars.current.get(keyOf(files[0]))?.length ?? 0) > 1 && (
               <p role="status" className="text-[14px] text-fg">{t("new.zipSplit", { name: files[0].name, n: String(zipCars.current.get(keyOf(files[0]))!.length), list: zipCars.current.get(keyOf(files[0]))!.slice(0, 4).join(", ") + (zipCars.current.get(keyOf(files[0]))!.length > 4 ? "…" : "") })}</p>

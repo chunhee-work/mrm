@@ -54,3 +54,6 @@ test("review r15: a loose PDF beside one document sub-folder stays one case", ()
 test("review r15: a loose photo beside a wrapper does not merge the cars below it", () => {
   assert.deepEqual(run([["x.jpg", ["X"]], ["a.pdf", ["X", "All", "A"]], ["b.pdf", ["X", "All", "B"]]]), [["", 1], ["A", 1], ["B", 1]]);
 });
+test("review r16: a PDF beside a photo folder is one named group plus the loose PDF (the form keeps it one case)", () => {
+  assert.deepEqual(run([["claim.pdf", []], ["x.jpg", ["Photos"]]]), [["", 1], ["Photos", 1]]);
+});

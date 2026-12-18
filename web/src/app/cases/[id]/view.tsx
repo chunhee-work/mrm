@@ -139,7 +139,7 @@ export default function CaseView({ c }: { c: CaseDetail }) {
   // where the case is and what comes next (owner 2026-11-27: after "Read" the page said nothing about what happens now,
   // whose turn it is, or what comes after). The system's turn says "nothing for you to do"; the user's turn has the button.
   const later = !working && !failed && !pending && c.status !== "done"; // read, and the work goes on after it
-  const nowKey = wsTurn ? "case.now.ws" : yourTurn ? "case.now.you" : ({ naming: "case.now.naming", phase_a: "case.now.phase_a", waiting_user: c.desk?.doneAt ? "case.now.login" : "case.now.phase_a", /* r15: after 完成 a waiting_user case waits for the login (Phase A or B) */ phase_b: "case.now.phase_b", checking: "case.now.checking" } as Record<string, string>)[c.status];
+  const nowKey = wsTurn ? "case.now.ws" : yourTurn ? "case.now.you" : ({ naming: "case.now.naming", phase_a: "case.now.phase_a", waiting_user: c.desk?.doneAt ? (merimenAsk ? "w.banner" : "case.now.login") : "case.now.phase_a", /* r15/r16: after 完成 it waits for the login; one the user must fix says so */ phase_b: "case.now.phase_b", checking: "case.now.checking" } as Record<string, string>)[c.status];
   const nextKey = yourTurn ? (c.status === "waiting_user" ? "case.next.phase_b" : "case.next.phase_a")
     : c.status === "naming" ? "case.next.you"
     : c.status === "phase_a" ? (c.desk?.doneAt ? "case.next.phase_b" : "case.next.you")
@@ -248,7 +248,7 @@ export default function CaseView({ c }: { c: CaseDetail }) {
         <div className="min-w-0">
           <p className="font-display text-[17px] font-semibold leading-snug tracking-tight text-fg">{t(nowKey!)}</p>
           {nextKey && <p className="mt-1 text-[14px] text-mute">{t(nextKey)}</p>}
-          {!yourTurn && <p className="mt-1 text-[14px] text-mute">{t("case.idle")}</p>}
+          {!yourTurn && !merimenAsk && <p className="mt-1 text-[14px] text-mute">{t("case.idle")}</p>}
         </div>
       </div>
       {photoTurn && deskBtn}

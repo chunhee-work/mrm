@@ -535,3 +535,35 @@ Ten fresh reviewers. Result: NOT clean (0 Blocker, 5 Major, all corrections of r
 | # | Sev | Finding | Resolution |
 |---|---|---|---|
 | S35 | Nit | Accepted: a case page kept open during a blocked Merimen login refreshes every 30 s; Neon CU estimate without NEON_API_KEY; bought-credit figure lag between Cost and Platforms; credit null with no spend; keptOrgSpend test; cost-report fallback creditDays; Jev ledger await in the race; wipe revoked_by; credit-route same-size zip; bundle zip read without a cap; smoke log-in without the bot check; toyyibPay test reading; desk final_name re-ruled when the model gave none; APPLYALL paint (flag off); labour_predict own case (hand-run); add_missing (hand-run); cond() order for a spare-wheel retainer bracket; test_side_guard.py not in CI; agent hook on unreadable input (deny list still applies) | ACCEPTED |
+
+## Round 16
+
+Ten fresh reviewers. Result: NOT clean (0 Blocker, 5 Major). All fixed.
+
+### Earlier fixes that had to be corrected
+
+| # | Finding | Fix |
+|---|---|---|
+| 104 (again) | Round 15 refused the everyday one-car upload "a PDF plus a Photos folder" | The form refuses only when two or more car folders sit beside loose files; one folder plus loose files stays one case. Tested |
+| 103 (again) | After 完成, a login the user must fix (rejected password, locked account) showed "the system logs in again by itself" and "nothing for you to do" under the red login banner | The step line says the login needs the user and the "nothing to do" line is hidden while the login banner shows |
+| 102 (again) | Round 15's KL/Selangor rule in the city guess took a town named in a road ("Jalan Klang Lama" in KL gave Klang; "Jalan Kuala Lumpur-Ipoh, Rawang" gave Kuala Lumpur); "68100 BATU CAVES" (a town not in the table) was still refused | The city keeps its exact state again (the area rule only accepts the postcode); a number whose own state agrees with the state read is kept after a BATU/KG town. Tested |
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 112 | Major | The Mac-script installer copied every entry of tools/mrm-bot with `cp`; a stray folder (a `__pycache__`) made it fail and stopped every Phase job; CI never syntax-checked it | Files only; CI runs `bash -n` on it and the Mac setup script. Checked with a folder present |
+| 113 | Minor | Naming build failure note without the plate (never reached the case); planner brief showed an empty draft beside "DRAFT: none"; `_fresh_draft` left an old draft on failure; the enqueue moved a case to phase_b over a paused Phase B; keepalive got the worker's own keys; README create-lock line; payments mode "Live"/"live "; tests for the new notes | FIX |
+
+### Settled in round 16, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S36 | Nit | Accepted: 完成 take-back answer not checked after a failed slow save; folder dropped on the desk; precedent index without a lock; fillprices import side effects in tests; test_side_guard dead row; Phase A draft note not carried to Phase B; beside-planner joined after a stop; dead pause/hold branches (S15); price `cache_creation` fallback; jev dead `??`; wipe back link scope; plan-gate on deleted comments; badge rename not normalised; fix_city key; Lemon Squeezy webhook while disabled; id length on four routes; seal test strength | ACCEPTED |
+
+Late round-16 report (Merimen scripts): 2 more Major, fixed in the same commit.
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 109 (again) | Major | PAINT NOT SET was skipped whenever the first page load had no paint editor, even when the reloaded page showed the paint unset; a popup that failed on a re-run gave a false note | Judged only from the page after the reload (paint editor present, manufacturer read, custom = "anything") |
+| 114 | Major | A details page that did not load was reported as "filled" (every read null-guarded), so misc prices and paint were never written and estfill was never run again | estfill prints NOTLOADED / LOGGEDOUT and saves nothing; apply_plan then runs it once more; the code-only condition rules are now listed in playbook 08 |

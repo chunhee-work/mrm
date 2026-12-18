@@ -1291,6 +1291,14 @@ def test_a_paint_not_set_line_is_a_note_not_a_stop(tmp_path):
     assert mac_run._APPLY_NOTE.search(out)
 
 
+def test_draft_and_naming_build_failures_are_notes(tmp_path):
+    """review r16: the round-14/15 lines reach the ready event as notes."""
+    for i, out in enumerate(("   NOTE BNN6055: draft plan failed (exit 1): x\n", "   NOTE BNN6055: naming page build failed (exit 1): x\n")):
+        (tmp_path / str(i)).mkdir()
+        run = mac_run.parse("B", "BNN6055", 0, out, _batch(tmp_path / str(i)))
+        assert run.stops == [] and run.notes, out
+
+
 def test_the_body_family_table_is_committed_and_names_the_myvi_a_tailgate():
     """review r9: lamp_models.json never reaches the worker; the committed table carries the TCT5203 rule."""
     import json as _j
