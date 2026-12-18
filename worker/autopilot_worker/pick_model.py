@@ -83,7 +83,9 @@ def score(opt, c):
     rc = strip_make(c["rcModel"], c.get("make") or "")   # drop "PERODUA / ", "MERCEDES-BENZ / ", "LAND ROVER / ", never "HILUX D/"
     rct = [x for x in toks(rc) if x not in STOP]
     fam = rct[0] if rct else ""
-    while fam in ("MAZDA", "TOYOTA", "HONDA", "PROTON", "PERODUA", "MINI", "BMW", "NISSAN", "MITSUBISHI") and len(rct) > 1:   # "BMW / MINI COOPER S" -> COOPER
+    own = re.sub(r"[^A-Z]", "", str(c.get("make") or "").upper())
+    # b19 CCJ5558 RC "PEUGEOT / PEUGEOT 408": the case's own make repeated after the slash is never the family
+    while (fam in ("MAZDA", "TOYOTA", "HONDA", "PROTON", "PERODUA", "MINI", "BMW", "NISSAN", "MITSUBISHI") or (own and fam == own)) and len(rct) > 1:   # "BMW / MINI COOPER S" -> COOPER
         rct = rct[1:]; fam = rct[0]
     if not re.match(re.escape(fam) + r"(?![A-Z0-9])", T) and fam not in T.split()[0:2] and not family_alias(fam, T.split()[0] if T.split() else "", c["make"]):
         return -99, ["family"]
@@ -241,6 +243,9 @@ def pick(opts, c, stats=None):
     alone ("RC") or the adjusters' history ("history") decided it. A wrong family (score -99) is never taken."""
     make = c["make"].upper()
     scored = [(score(o, c), o) for o in opts.get(make, []) if o.get("t")]
+    # Mac b19 JYX3217: an old-style Level0 option (no bracket, no price data / parts catalogue: dsp_estmain fails) won by 1 point on "(A)"
+    # over the bracketed Level1 option of the same car -> Level0 counts 2 points less (still taken when it is the only fit)
+    scored = [((s[0] - 2, s[1] + ["level0"]) if s[0] > -99 and o.get("c", "").endswith("0") else s, o) for s, o in scored]
     order = lambda sc_o, extra: (-(sc_o[0][0] + extra.get(sc_o[1]["v"], 0)), not sc_o[1].get("c", "").endswith("1"), len(sc_o[1]["t"]))  # noqa: E731
     cands = sorted(scored, key=lambda x: order(x, {}))
     top3 = lambda cs, extra=None: [(o["t"], s[0] + (extra or {}).get(o["v"], 0), o["v"]) for s, o in cs[:3]]  # noqa: E731

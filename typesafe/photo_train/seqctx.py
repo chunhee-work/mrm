@@ -45,6 +45,10 @@ if mode == "extract":
     else:
         bb = torch.hub.load(_HUB, "dinov2_" + BBN, source="local")
     bb.load_state_dict({k[2:]: v for k, v in ck["state"].items() if k.startswith("0.")}); bb = bb.to(dev).eval()
+    # 2026-12-09 user "do 1": fp16 backbone (features are stored fp16 anyway). ViT-L test, 512 photos: 14.1 -> 17.2 photos/s (+22%),
+    # cosine to fp32 >= 0.9986, stage-1 top1 same 511/512 (= fp32 run-to-run noise). MLX fp16 was no faster. EXTRACT_FP16=0 = old fp32.
+    F16 = os.environ.get("EXTRACT_FP16", "1") == "1" and dev == "mps"
+    if F16: bb = bb.half()
     N = len(meta); F = np.lib.format.open_memmap(FEATS + ".part", "w+", np.float16, (N, DIM)); t0 = time.time()
     # 2026-11-03: BASE_FEATS=<old feats .npy> -> copy its rows (same photo order) and only run the new photos after them
     BASE = os.environ.get("BASE_FEATS"); START = 0
@@ -69,6 +73,7 @@ if mode == "extract":
         for n, k in enumerate(range(0, len(todo), 128)):
             ii = todo[k:k + 128]
             x = torch.from_numpy(np.stack(list(ex.map(img, ii)))).to(dev)
+            if F16: x = x.half()
             F[ii] = bb(x).float().cpu().numpy().astype(np.float16)
             if n % 200 == 0: print("extract", k, "/", len(todo), int(time.time() - t0), "s", flush=True)
     F.flush(); del F; os.replace(FEATS + ".part", FEATS); print("extract done", int(time.time() - t0), "s", flush=True); sys.exit()

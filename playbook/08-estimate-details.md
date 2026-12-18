@@ -56,7 +56,7 @@
 - Miscellaneous tab → Paintwork Materials row → Edit (`PWEdit(0,0)`, click the button; don't call PWEdit directly). [step2-paint-popup-method] [merimen-step2-estimate-detail-fill]
 - Popup: Paint Manufacturer `#slePNTMAN` = Other (value -1), `#sleMANCUSTOM` = `anything`; Base/Type/Range blank; Paint Consumables UNTICKED; no panels. [step2-paint-popup-method]
 - Submit (`PWSubmitConfirm`) → "Unsaved values will be reset…" / "Retrieval completed!" → OK → row reads "Paint Manufacturer: anything". [step2-paint-popup-method] [merimen-step2-estimate-detail-fill]
-- Then that row's price `MMI1` = 500.00 (force readOnly off), not 0 (was: price 0.00, 2026-10-07; and before that tick MPWCB1 + MPWCV1 = 500). [step2-paint-popup-method]
+- Then that row's price `MMI1` = 500.00 (force readOnly off), not 0. [step2-paint-popup-method]
 - If the estimate instead lists "Paintwork material (Solvent)" + "(Water-based)": Solvent = 500.00, Water-based stays 0.00, skip the generic row — never 500 twice. [step2-paint-popup-method]
 - Old cases keep their old paint values unless the user asks (the 2026-10-05 batch keeps MMI1 = 500). [step2-paint-popup-method]
 - Implemented in `~/mrm-bot/pwset.mjs` (`paintStep`), used by estfill.mjs. [step2-paint-popup-method]

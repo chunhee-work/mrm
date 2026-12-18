@@ -28,7 +28,10 @@ def group(cat, name):
 
 def model_text(p):
     import glob
-    for f in glob.glob("/private/tmp/claude-501/*/*/scratchpad/*/meta.json"):
+    # 2026-12-17: batch folders live in ~/mrm-bot/batches/b<N> (a reboot clears /private/tmp); the scratchpad glob stays for old runs
+    B = os.path.expanduser("~/mrm-bot/batches")
+    fs = glob.glob(B + "/*/meta.json") + glob.glob(B + "/*/meta_rc.json") + glob.glob("/private/tmp/claude-501/*/*/scratchpad/*/meta.json") + glob.glob("/private/tmp/claude-501/*/*/scratchpad/*/meta_rc.json")
+    for f in sorted(fs, key=lambda x: os.path.getmtime(x), reverse=True):   # newest batch first (a plate can be in several batches)
         try:
             m = json.load(open(f))
             if p in m: return m[p]
@@ -67,6 +70,7 @@ def main():
                                    capture_output=True, text=True, cwd=REPO).stdout
                 m = re.search(r"REF .*?RM([\d,]+\.\d\d)\s+<- median of (\d+) rows, ([^\n]*)", r)
                 price = m.group(1).replace(",", "") if m and "OTHER TIER" not in m.group(3) else ""
+                price = x.get("price") or price   # 2026-12-05: a price chosen by hand (price_lookup on a near name) wins
                 man.append([group(inp["catalogue"], x["manual_name"]), x["manual_name"], price, "1", ""])
         print(f"{p}: tick {adds} | manual {[(m[1], m[2] or 'NO PRICE') for m in man]}", flush=True)
         if DRY or not (adds or man):
@@ -93,9 +97,13 @@ def main():
                       f"{adds}, press Save and each Apply & Submit on Select Parts, then {left}", flush=True)
                 continue
         if man:
+            # 2026-12-06 (b15): a manual row with no price was dropped here without a word -> say it, every time
+            for m in man:
+                if not m[2]:
+                    print(f"   {p}: NOT ADDED (no price) {m[1]} -> give it a price: \"price\" in the input (tools/price_lookup.py ref on a near name)", flush=True)
             json.dump([m for m in man if m[2]], open(f"{H}/s2/addman_{p}.json", "w"))
             print("  ", [l for l in safe("addparts.mjs", c, e, "session_base.txt", f"{H}/s2/addman_{p}.json", "save").splitlines() if "added" in l][:1])
-        subprocess.run([sys.executable, os.path.join(REPO, "tools", "batch", "fillprices.py"), d, p], env={**os.environ, "APPLY": "1"}, capture_output=True)
+        subprocess.run([sys.executable, os.path.join(REPO, "tools", "batch", "fillprices.py"), d, p], env={**os.environ, "APPLY": "1", "ROWS_STATE": "0"}, capture_output=True)
         safe("fillempty.mjs", c, e, "session_base.txt")
         open(f"{H}/state/rows_{p}_now.json", "w").write(safe("rows.mjs", c, e, "session_base.txt"))
         print(f"   {p} done in {__import__('time').time() - t0:.0f} s", flush=True)

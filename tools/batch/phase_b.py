@@ -12,9 +12,9 @@ Steps per case: 1 final names (user edits + rules) -> 2 photoplan in the final o
 photo names that changed since the head start (= what the REVISE planning agent must look at). Then Claude: REVISE agent (only if
 something changed) -> apply_plan.py for these plates (ends with finish.py).
 """
-import json, os, re, subprocess, sys
+import json, os, re, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from mrm import H, safe, ids, wait_login
+from mrm import H, safe, ids, wait_login, run, LOGOUT
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ND = os.path.join(REPO, "tools", "naming-desk", "naming.py")
@@ -68,6 +68,48 @@ def heal(p, old, new, labels_file):
         ordm[str(m + 1)] = [newname[i], newpos[i]]
     if sorted(v[1] for v in ordm.values()) != list(range(1, len(M) + 1)): return None
     return lab, ordm
+
+
+def redrop(p, ids, old, new, lf, b):
+    """2026-12-06: Merimen holds FEWER photos than the Phase A plan (a photo dropped at upload and the one re-upload round of
+    photos.py did not bring it back). Before: "NOT relabelled, fix by hand". Now the dropped photo is sent once more, with its
+    final name, and the old plan is rewritten to what Merimen then holds, so heal() below relabels and reorders by label.
+    Which photo is absent comes from the label COUNTS (not from chkorder's order walk, which reads a photo that was re-sent to
+    the end as MISSING again: DCD4004, 7 photos stored twice). It is refused (None) when the labels in Merimen are not a part
+    of the plan's labels, when an absent label belongs to more than one photo, when a file is in the plan twice, when two reads
+    of the list differ, and after the one try (marker redrop_<P>). Mac only."""
+    from collections import Counter
+    mark = os.path.join(b, f"redrop_{p}")
+    def read():
+        os.environ["LABELS_OUT"] = lf
+        try: safe("chkorder.mjs", p, *ids)
+        finally: os.environ.pop("LABELS_OUT", None)
+        try: return json.load(open(lf))
+        except (OSError, ValueError): return None
+    try: M = json.load(open(lf))
+    except (OSError, ValueError): return None
+    oldl = [x[2] for x in old]
+    gone = Counter(oldl) - Counter(M)
+    if os.path.exists(mark) or not M or Counter(M) - Counter(oldl) or sum(gone.values()) != len(old) - len(M) \
+            or any(oldl.count(l) != 1 for l in gone) or read() != M:
+        return None
+    idx = [i for i, l in enumerate(oldl) if l in gone]; js = []
+    for i in idx:
+        j = [k for k, x in enumerate(new) if x[0] == old[i][0]]
+        if len(j) != 1 or sum(1 for x in old if x[0] == old[i][0]) != 1: return None
+        js.append(j[0])
+    open(mark, "w").close()
+    for j in js:   # photoplan.json holds the final plan by now: slice [j, j+1) = that file with its final name
+        o = run("uploadphotos.mjs", p, *ids, str(j), str(j + 1), timeout=600)
+        if any(x in o for x in LOGOUT) or "reading 'value'" in o:   # never sent again blind
+            print(f"   {p}: re-upload of the dropped photo stopped (logout or page not loaded)"); return None
+    time.sleep(10)
+    M2 = read()
+    old2 = [x for i, x in enumerate(old) if i not in idx] + [list(new[j]) for j in js]
+    if M2 is None or sorted(M2) != sorted(x[2] for x in old2):
+        print(f"   {p}: after the re-upload Merimen has {len(M2 or [])} photos, the plan {len(old2)}"); return None
+    print(f"   {p}: {len(js)} dropped photo(s) sent again with the final name (once): {[new[j][2] for j in js]}")
+    return old2, (len(M2), sum(1 for a, x in zip(M2, old2) if a != x[2]))
 
 
 def done_clean(p, chk, n):
@@ -143,6 +185,9 @@ def main():
     if up:
         subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "photos.py"), "upload", b, *up])
     for p in plates:
+        if not TEST and not WORKER and p not in up and 0 < have[p][0] < len(oldplan[p]):
+            r = redrop(p, I[p], oldplan[p], newplan[p], os.path.join(b, f"merimen_labels_{p}.json"), b)
+            if r: oldplan[p], have[p] = r
         lab, ordm = maps(oldplan[p], newplan[p])
         print(f"3 {p}: " + ("upload with final names" if p in up else f"relabel {len(lab)} · reorder {sum(1 for k, v in ordm.items() if int(k) != v[1])}"))
         json.dump(lab, open(os.path.join(b, f"relabel_{p}.json"), "w")); json.dump(ordm, open(os.path.join(b, f"reorder_{p}.json"), "w"))

@@ -1,15 +1,15 @@
 # 00 · Start of every batch + standing rules
 
-Read this at the start of every session/batch. Newer rules override older ones; "(was: …)" marks a superseded rule.
+Read this at the start of every session/batch. Newer rules override older ones; old versions are in git history.
 
 ## Autonomy (never ask)
 - ⭐⭐ **Two phases (user 2026-10-23).** One instruction ("do", "do sinar and lkh", "download" + go) = EVERY case in the batch through **Phase A**: read → create → photo artifact (照片命名台) → adjuster report → rates → narratives → DOC upload → photo upload → **car-model report** (09 format). Then push a notification + `照片命名台 ready: <PLATES>` and **wait**. **Phase B starts only when the user says the 照片命名台 is finished**: re-read db names → relabel photos → Step 2 parts + labour + misc from the final names → estimate details → sheet. Never select parts, labour or misc before the user's done (was: everything 0→100% in one go). [merimen-batch-workflow]
 - "do" means all cases, never just one; never finish one case and report back. [batch-autonomy-rule]
 - Never stop to ask. Use memory rules first, then sensible defaults; list every assumption in the final summary. [merimen-batch-workflow]
-- Never pause at milestones and never show "confirm before save" tables (was: show a compact table and wait for the user before "Next (Enter Details)" [merimen-create-case-procedure]). [batch-autonomy-rule]
+- Never pause at milestones and never show "confirm before save" tables. [batch-autonomy-rule]
 - Never stop after create; finishing one stage across the batch is not finishing. [batch-autonomy-rule]
-- Step 2 (parts + labour + misc) waits ONLY for the user's 照片命名台 "done" (user 2026-10-23), then you do it yourself from the photos and the final names (was: Step 2 without waiting (was: "Step 2 genuinely waits on the user" / "part selection is the user's" [batch-autonomy-rule] [merimen-az-progress]). [merimen-batch-workflow] [step2-paint-popup-method]
-- Start Merimen work straight away (was: "do not start operating Merimen until the user gives the go-ahead" [motor-claim-adjuster-workflow]). [merimen-batch-workflow]
+- Step 2 (parts + labour + misc) waits ONLY for the user's 照片命名台 "done" (user 2026-10-23), then you do it yourself from the photos and the final names. [merimen-batch-workflow] [step2-paint-popup-method]
+- Start Merimen work straight away. [merimen-batch-workflow]
 - Apply anomaly rules silently and note them in the final per-case summary. [merimen-data-conflict-rules]
 - Do straightforward cases first; come back to odd ones (e.g. EV with watts instead of CC) only if Merimen refuses. [merimen-data-conflict-rules]
 
@@ -42,7 +42,7 @@ Read this at the start of every session/batch. Newer rules override older ones; 
 - ⭐ **"do the new case" / "do new case(s)" = the same as "下载"** (user 2026-11-03): go to WhatsApp, download the newest file at once and run Phase A. Never stop to ask where the case is.
 
 ## Progress messages
-- ⭐⭐ **Progress = ONE line, every 10 minutes while working cases** (user 2026-11-04), exactly like:
+- ⭐⭐ **Progress = ONE line, only when the user asks (user 2026-12-14: no 10-minute line any more; was every 10 min, user 2026-11-04)**, exactly like:
   `🔄 3 cases | ✅ 0 done | 27 minutes | 19%`
 - ⭐⭐ **Minutes and % come from MEASURED step times, never a guess (user 2026-11-04: "your estimate time is not really correct").** Add up what is left with this table, then re-check every 10 min against the real elapsed time (log each step's start/end in `<batch>/timeline.tsv`; update this table when a batch is clearly faster or slower).
 
@@ -61,7 +61,7 @@ Read this at the start of every session/batch. Newer rules override older ones; 
   | Merimen read-only scan of all cases (rows.mjs / selcat2.mjs, 4 at once) | ~3 min per 45 cases |
 
   - 🔄 = cases still running, ✅ = cases done (a case moves 🔄 → ✅ when finished); minutes = ESTIMATED time left; % = ESTIMATED progress of the whole job.
-  - Set a 10-minute CronCreate reminder at the start of the work and delete it at the end.
+  - No progress line while the user names photos; send this line only when the user asks. 完成 tracking = every 5 min and stops itself after a tick with no new press (user 2026-12-16, playbook 09 "One 「完成」 per case").
   - When everything is done: `🔄 0 cases | ✅ 13 done | 100%` (no minutes), then the final report (09). Nothing else mid-batch except blocking questions.
 - ⭐⭐ **Mac batch 16 lessons (2026-12-10) that apply here too:**
   - No Keputusan but a JPJ SEARCH page → not pending (above, playbook 01); mySIKAP showing only the next policy → period from the NCD page (01); an RC with no grade → the insurance schedule's grade (12; the second check supplies the schedule's model text as `client_policy.vehicle_model`, `pick_model.py` takes the grade from it); a used import's model bracket follows the year made (12).
@@ -75,7 +75,7 @@ Read this at the start of every session/batch. Newer rules override older ones; 
 - ⭐ **Naming page publish: drop finished batches' pics** (b14: the artifact hit its 256 MB limit). When a new batch is published, pass `null` for every `pics/<PLATE>*.json` of a batch whose cases are all done; the user's names stay in the db.
 
 - ⭐⭐ **Phase B on autopilot (user 2026-12-05: "自动接着跑、能重叠就重叠"):** `python3 tools/batch/autorun.py <batch> P1 P2 …` in the background right after Phase A. Each case runs its own chain the moment `<batch>/db/done_<P>` exists: phase_b → planning (`claude -p`, falls back to the Keychain API key on a usage limit) → apply_plan → lift if < 6000 → checkall + sync_check. Claude's only job per case: on 「完成」 dump `names` (query case==P), `orders`, `extras` into `<batch>/db/` and `touch <batch>/db/done_<P>`. PJX3058 (b15): 完成 → estimate done in 6.5 min with no hand step.
-- ⭐ **Duplicate resend (b15 2026-12-05):** 4 of 5 LKH cases were the b7 cases again (same PDF + photos, cid 22225217–20). `intake.py` now prints `DUPLICATE? <P> already done in report_bN cid …`: never create those; ask the user.
+- ⭐ **Duplicate resend (b15 2026-12-05):** 4 of 5 LKH cases were the b7 cases again (same PDF + photos, cid 22225217–20). `intake.py` now prints `DUPLICATE? <P> already done in report_bN cid …`. ⭐⭐ **Same car, earlier case in Merimen (user 2026-12-16): repeat or new accident?** Same at-fault plate (JPJ SEARCH) = repeat, never create; a different at-fault car = a new case. The whole rule: playbook 02 "Same car already in Merimen".
 - ⭐ **Zip layouts (b15):** photos may sit in a sub-folder (`PJX3058/PJX3058 H. CITY/`) or an inner Google-Drive zip (`VAW8266 T. VIOS-…zip`); `intake.py` unpacks and flattens both.
 - ⭐⭐ **b16 lessons (2026-12-10), all fixed in code — keep them that way:**
   - Check the Merimen login IN THE SAME MINUTE the WhatsApp file arrives (next to intake), and ask for the login at once: b16 waited ~4 min on a logout before Phase A.

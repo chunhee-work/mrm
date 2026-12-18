@@ -130,6 +130,17 @@ node gonext.mjs <cid> <ext> session_base.txt                                    
 `untick` matches the visible LABEL text (selstate output), `tickall` matches catalogue VALUES (`NN@partno`).
 `CL` = labour N (left box), `CLR` = labour R (right box), `CM` = misc. Ticking N on a part label also adds that part.
 
+**One tab for the whole of Step 2 + estimate details (2026-12-06; `tools/step2/apply_plan.py` runs it, on the worker only with `APPLYALL=1`; the scripts above are the fallback):**
+```bash
+node applyall.mjs <cid> <ext> session_base.txt s2/apply_ABC1234.json ABC1234
+#   apply json: {"CP":[values],"N":[labels],"R":[labels],"CM":[misc labels],"manual":[[group,desc,price,qty,comment]],
+#                "qty":{"<row name prefix>":2},"cmt":{"<row name>":"text"},"delete":["<row name>"]}
+#   tick + Save + Thatcham -> read back, tick again what is missing -> Next -> paint popup -> manual rows + conditions +
+#   misc prices + qty + comments + deletes in ONE Save -> read back -> total.
+#   last line: RESULT {"ok":true|false,"why":[...],"sel":{...},"notTicked":[...],"notOnPage":[...],"rows":[...],"cmt":[...],"empty":[...],"total":"…"}
+#   env: SLOW=1 fixed waits · LIFT=1 misc lift prices (Paintwork 700, Car-O-Liner 600)
+```
+
 ## Step 10 · estimate details (`playbook/08-estimate-details.md`)
 
 ```bash

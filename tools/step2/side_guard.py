@@ -221,9 +221,19 @@ def thatcham_extra(rows, names, keep=()):
     if not names or not photos_of(names):
         return []
     kept = {re.sub(r"\s*\[.*$", "", str(k)).strip().lower() for k in keep}
+    kept_full = {re.sub(r"\s+", " ", str(k)).strip().lower() for k in keep}
     out = []
     for x in rows:
         nm = re.sub(r"\s*\[.*$", "", str(x[0])).strip()
+        # Mac b19 2026-12-16 (JYX3217 Civic): N "Lamp Assembly Rear LH (tts)" pulls in the INNER boot-lid lamp "[At Bootlid]" -> no
+        # Inner photo, out. Checked on the full row name (bracket kept): the plan's outer lamp has the same name without bracket.
+        m = re.match(r"Lamp Assembly Rear (LH|RH)", nm)
+        if m and re.search(r"\[(At )?Boot ?lid|\[Inner|Tailgate\]", str(x[0]), re.I) \
+                and re.sub(r"\s+", " ", str(x[0])).strip().lower() not in kept_full and not any(
+                re.search(rf"(Rear Lamp|Lamp Rear|Tail Lamp).*Inner.*{m.group(1)}|Inner.*(Rear Lamp|Tail Lamp).*{m.group(1)}", str(n), re.I)
+                for n in names):
+            out.append(str(x[0]).strip())
+            continue
         if nm.lower() in kept:
             continue
         m = re.match(r"Door (Front|Rear) (LH|RH)$", nm)

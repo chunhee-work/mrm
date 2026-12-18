@@ -98,6 +98,14 @@ def apply_case(rows, vehicle, norm, save=None):
             if re.match(r"^Boot ?Lid", r["name"]):
                 new = re.sub(r"^Boot ?Lid", "Tailgate", r["name"]); log.append(f"#{r.get('n', '?')}: {r['name']} -> {new} (pick-up)"); r["name"] = new
             r["alts"] = [re.sub(r"^Boot ?Lid", "Tailgate", a) for a in r.get("alts", [])]
+    # user 2026-12-16 (b19 QCL288 Yaris got "Front Panel Upper RH"): Front Panel Upper is ONE part, never LH / RH / Centre; and only Perodua
+    # has it as a photo name -> every other make: Front Panel Assembly
+    FPU = r"^Front Panel Upper( (LH|RH|Centre))?$"
+    fpu_to = "Front Panel Upper" if re.search(r"\bPERODUA\b", vehicle or "", re.I) else "Front Panel Assembly"
+    for r in rs_with_name(rows):
+        if re.match(FPU, r["name"]) and r["name"] != fpu_to:
+            log.append(f"#{r.get('n', '?')}: {r['name']} -> {fpu_to} (one part{'' if fpu_to == 'Front Panel Upper' else ', not Perodua'})"); r["name"] = fpu_to
+        r["alts"] = [a for a in dict.fromkeys(fpu_to if re.match(FPU, a) else a for a in r.get("alts", [])) if a != r["name"]]
     # user 2026-12-15 (b18 CCC2817 Avanza): every make EXCEPT Perodua has no separate Headlamp Panel photo name -> Front Panel Assembly
     if vehicle and not re.search(r"\bPERODUA\b", vehicle, re.I):
         for r in rs_with_name(rows):

@@ -1,7 +1,11 @@
 # usage: python3 build_report.py <cases.json> <extract.json> <extmap.json> <out_report.json>
 import json,re,sys,os,importlib.util
-_sp=importlib.util.spec_from_file_location("my_postcode",os.path.join(os.path.dirname(os.path.abspath(__file__)),"..","..","worker","autopilot_worker","my_postcode.py"))
-MP=importlib.util.module_from_spec(_sp);_sp.loader.exec_module(MP)  # the worker's postcode table: a police-report postcode names its town
+# the postcode table (a police-report postcode names its town): website repo = worker/autopilot_worker/my_postcode.py,
+# rules repo = tools/batch/my_postcode.py, live ~/mrm-bot = my_postcode.py next to this file (merged 2026-11-30). Missing -> skipped.
+_here=os.path.dirname(os.path.abspath(__file__)); MP=None
+for _c in (os.path.join(_here,"..","..","worker","autopilot_worker","my_postcode.py"),os.path.join(_here,"..","batch","my_postcode.py"),os.path.join(_here,"my_postcode.py")):
+    if os.path.exists(_c):
+        _sp=importlib.util.spec_from_file_location("my_postcode",_c);MP=importlib.util.module_from_spec(_sp);_sp.loader.exec_module(MP);break
 C=json.load(open(sys.argv[1]));X=json.load(open(sys.argv[2]));E=json.load(open(sys.argv[3]))
 def dg(n):
     n=''.join(c for c in str(n) if c.isdigit())
@@ -17,7 +21,7 @@ for p,c in C.items():
     dn=cl.get("driverName") or cl["name"];dnr=cl.get("driverNric") or cl["nric"];mdob,mg=dg(dnr)
     # playbook 04 (owner 2026-11-29, DCD4004): Insured + Insured Driver take the at-fault DRIVER's police-report address; the policy only fills
     # what it lacks, street and town chosen apart (the report's town first, never a town from another state), each fill said in the output
-    if not af.get("driverCity") and af.get("driverPostcode") and (hit:=MP.lookup(af["driverPostcode"])) and (not af.get("driverState") or re.sub(r"\s+darul.*$","",hit[1].strip().lower())==re.sub(r"\s+darul.*$","",af["driverState"].strip().lower())):
+    if not af.get("driverCity") and af.get("driverPostcode") and MP and (hit:=MP.lookup(af["driverPostcode"])) and (not af.get("driverState") or re.sub(r"\s+darul.*$","",hit[1].strip().lower())==re.sub(r"\s+darul.*$","",af["driverState"].strip().lower())):
         af["driverCity"],af["driverState"]=hit[0],af.get("driverState") or hit[1]; print(p,"| check by hand: insured town from the police report's postcode")
     k="driver" if af.get("driverAddr") else "owner"
     # street and town chosen apart: the police report's town first (even with no street), the policy's only when the report has none, same state

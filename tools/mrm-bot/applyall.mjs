@@ -210,7 +210,9 @@ const set=await page.evaluate(({COND,MISC,T})=>{eval(COND);eval(MISC);const o={p
     else if(r.isMan)c=(m&&m[4])?m[4]:((r.key in C)&&!(m&&catKeys.has(r.key)&&Object.keys(C).some(k=>k.startsWith(r.key+'#')))?C[r.key]:undefined);
     else if(r.key in C)c=C[r.key];
     if(c!==undefined&&c!==null){const c2=fixc(r.full,c);if(c2!==String(c)){const ck=((r.key+'#'+seen[r.key]) in C)?r.key+'#'+seen[r.key]:r.key;o.alt[ck]=c2;}c=c2;}
-    if(c!==undefined&&c!==null){let cm=null;try{cm=AddCmmt('P',String(i));}catch(e){}cm=cm||document.getElementById('PCM'+i);
+    // Mac b19 2026-12-16 (BHX8151/CCJ5558: every manual copy came out blank): a new manual row already has its comment box (filled right after PCloneRow);
+    // AddCmmt on a row that has one is not needed and may clear it -> use the existing box, AddCmmt only when there is none
+    if(c!==undefined&&c!==null){let cm=document.getElementById('PCM'+i);if(!cm){try{cm=AddCmmt('P',String(i));}catch(e){}cm=cm||document.getElementById('PCM'+i);}
       if(cm){cm.value=c;if(typeof FormStoreUpdate==='function')FormStoreUpdate(cm);if(cm.onblur)cm.onblur();o.cmt.push(r.key+(r.isMan?' (manual)':''));}}}
   const rowName=el=>{const tr=el.closest('tr');if(!tr)return'';const tds=tr.querySelectorAll('td');for(let j=0;j<tds.length;j++){const t=(tds[j].innerText||'').trim();if(t&&!/^[<>=*]$/.test(t))return t;}return'';};
   const mn=+(document.querySelector('[name=MROWCNT]')||{}).value||0;let hasSolvent=false;
@@ -251,6 +253,9 @@ else if(!Array.isArray(R.rows)||R.rows.length!==rd.rows.length)why.push('rows re
 for(const m of (T.manual||[]))if(!rd.man.includes(String(m[1]).toLowerCase()))why.push('manual row not saved: '+m[1]);
 if(rd.empty.filter(x=>!/\(readonly\)$/.test(x)).length)why.push('empty conditions: '+rd.empty.join(', '));
 for(const k in (T.qty||{})){const hit=rd.rows.filter(r=>r[0].startsWith(k));if(hit.length&&!hit.some(r=>String(r[1])===String(T.qty[k])))why.push('qty not saved: '+k);}
+// Mac b19 2026-12-16: a manual row's own comment (manual[4]) must be on the page too, once per copy (a warning only: never sends the case to the old chain)
+{const want={};for(const m of (T.manual||[]))if(m[4]){const k=String(m[1]);(want[k]=want[k]||[]).push(String(m[4]));}
+ for(const k in want){const got=rd.cmt.filter(c=>c[0]===k).map(c=>c[1]);for(const w of want[k])if(!got.includes(w)&&!got.includes((set.alt||{})[k]))console.log('MANUAL COMMENT MISSING '+k+' "'+w+'" (checkall COPY NO CMT; fix with setcmt #n)');}}
 for(const k in (T.cmt||{})){const base=k.replace(/#\d+$/,'');if(rd.rows.some(r=>r[0].startsWith(base))&&!rd.cmt.some(c=>c[0]===base&&(c[1]===T.cmt[k]||c[1]===(set.alt||{})[k])))why.push('comment not saved: '+k);}
 if(paint!=='already'&&paint!=='noPWEdit'&&rd.paint!=='anything')why.push('paint popup not saved ('+paint+')');
 // ---------- 5 the Adj Rpt total ----------

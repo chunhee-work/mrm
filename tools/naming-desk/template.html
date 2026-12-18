@@ -1,5 +1,5 @@
 <title>🚙 照片命名台</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600;700&family=Noto+Sans+SC:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&display=swap">
 <style>
 :root{--bg:#f3f5f8;--surface:#ffffff;--raised:#f8fafc;--ink:#0f1720;--mut:#5b6776;--line:#dfe4ea;--acc:#4f5bd5;--accInk:#ffffff;--warn:#b45309;--ed:#0e7490;--edbg:#dcf1f6;--jev:#86369e;--jevbg:#f3e6f7;--ok:#15803d;--okInk:#ffffff;--shadow:0 1px 2px rgba(15,23,32,.06),0 4px 14px rgba(15,23,32,.05)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0b0f14;--surface:#121821;--raised:#18202b;--ink:#e7ecf2;--mut:#8b97a6;--line:#243041;--acc:#8b93ff;--accInk:#0b0f14;--warn:#fbbf24;--ed:#22d3ee;--edbg:#0b2a31;--jev:#e3a6f5;--jevbg:#2c1834;--ok:#4ade80;--okInk:#0b0f14;--shadow:0 1px 2px rgba(0,0,0,.4);color-scheme:dark}}
@@ -103,22 +103,91 @@ button.chip{cursor:pointer;min-height:28px}
 @container (max-width:420px){.alts{flex-wrap:wrap;overflow-x:visible;white-space:normal}.alts span{flex-basis:100%}.alts button{flex:1 1 100%;text-align:left;min-height:40px;padding:6px 12px;border-radius:10px;white-space:normal}}  /* user 2026-11-09 phone: 其他可能 all visible, one per line, no side scrolling */  /* 2026-11-09 phone: iOS zooms in on inputs under 16px */
 @media (hover:none) and (max-width:700px){.namerow{grid-template-columns:1fr 1fr;gap:8px}.namerow .nm,.namerow .nmin{grid-column:1/-1}.namerow .paste{min-height:44px;font-size:15px;border-radius:10px}}  /* user 2026-11-09 phone only: name on its own line, Copy + Paste bigger on one line below */
 @media (max-width:560px){.tabs{flex:1 1 100%;order:9}.donebtn{margin-left:auto;min-height:36px;padding:0 14px;font-size:13px}}  /* user 2026-11-09 phone: 完成 top right, the case tabs get the whole second row */
+/* 2026-12-16 user: Apple-style look from the design guide (neutral theater, blue only for actions/focus/current tab, flat 28px cards, pills, local glass top bar). Layout, phone rules, data and functions unchanged. */
+:root{--bg:#f5f5f7;--surface:#ffffff;--raised:#f5f5f7;--ctl:#e8e8ed;--ink:#1d1d1f;--mut:#6e6e73;--line:#d2d2d7;--edge:transparent;--acc:#0071e3;--accInk:#ffffff;--link:#0066cc;--linkbg:rgba(0,113,227,.08);--warn:#b64400;--ed:#007a87;--edbg:#e0f2f4;--jev:#8944ab;--jevbg:#f3e8f8;--ok:#248a3d;--okInk:#ffffff;--add:#5856d6;--addbg:#ececfb;--scrim:rgba(0,0,0,.32);--glass:rgba(245,245,247,.8);--glassEdge:#d2d2d7;--seg:#ffffff;--shadow:none;--fd:"SF Pro Display","Inter","Noto Sans SC","PingFang SC","Helvetica Neue",Helvetica,Arial,sans-serif;--ft:"SF Pro Text","Inter","Noto Sans SC","PingFang SC","Helvetica Neue",Helvetica,Arial,sans-serif;--fm:"SF Mono",ui-monospace,"IBM Plex Mono",Menlo,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#000000;--surface:#1d1d1f;--raised:#2a2a2d;--ctl:#1d1d1f;--ink:#f5f5f7;--mut:#86868b;--line:#333336;--edge:#333336;--acc:#0071e3;--accInk:#ffffff;--link:#2997ff;--linkbg:rgba(41,151,255,.12);--warn:#ff9f0a;--ed:#40c8e0;--edbg:#0d2c33;--jev:#bf5af2;--jevbg:#2b1838;--ok:#30d158;--okInk:#000000;--add:#7d7aff;--addbg:#1f1e3d;--scrim:rgba(0,0,0,.6);--glass:rgba(18,18,18,.8);--glassEdge:rgb(40,40,40);--seg:#424245;--shadow:none;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#000000;--surface:#1d1d1f;--raised:#2a2a2d;--ctl:#1d1d1f;--ink:#f5f5f7;--mut:#86868b;--line:#333336;--edge:#333336;--acc:#0071e3;--accInk:#ffffff;--link:#2997ff;--linkbg:rgba(41,151,255,.12);--warn:#ff9f0a;--ed:#40c8e0;--edbg:#0d2c33;--jev:#bf5af2;--jevbg:#2b1838;--ok:#30d158;--okInk:#000000;--add:#7d7aff;--addbg:#1f1e3d;--scrim:rgba(0,0,0,.6);--glass:rgba(18,18,18,.8);--glassEdge:rgb(40,40,40);--seg:#424245;--shadow:none;color-scheme:dark}
+body{font:15px/1.47 var(--ft);letter-spacing:-.01em;-webkit-font-smoothing:antialiased}
+:focus-visible{outline:2px solid #0071e3;outline-offset:3px}
+.top{background:var(--glass);-webkit-backdrop-filter:saturate(1.8) blur(20px);backdrop-filter:saturate(1.8) blur(20px);border-bottom:0;box-shadow:0 1px 0 0 var(--glassEdge)}
+.top .in{padding:10px 16px}
+.tab{min-height:40px;padding:0 16px;border-radius:980px;border:1px solid transparent;background:var(--ctl);font-family:var(--ft)}
+.tab:hover{border-color:transparent;background:var(--line)}
+.tab .p{font:600 15px/1 var(--fd);letter-spacing:.004em;font-variant-numeric:tabular-nums}
+.tab .c{font-size:12px;color:var(--mut)}
+.tab[aria-current="true"],.tab[aria-current="true"]:hover{background:var(--acc);border-color:var(--acc);color:#fff}
+.tab .edc{font:600 12px/1 var(--ft);padding:4px 9px;border-radius:980px;background:var(--ed);color:#fff;box-shadow:none}
+.tab[aria-current="true"] .edc{background:rgba(255,255,255,.22);color:#fff}
+.tab .dn{font:600 12px var(--ft);background:var(--ok);color:var(--okInk)}
+.tabarr{width:36px;height:36px;border-radius:50%;border:0;background:var(--ctl);color:var(--ink);font:400 20px/1 var(--ft)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .tabarr{background:rgba(66,66,69,.72);color:rgba(255,255,255,.8)}:root:not([data-theme="light"]) .tabarr:hover:not(:disabled){background:rgba(73,73,76,.73)}}
+:root[data-theme="dark"] .tabarr{background:rgba(66,66,69,.72);color:rgba(255,255,255,.8)}
+.tabarr:hover:not(:disabled){border-color:transparent;background:var(--line)}.tabarr:disabled{opacity:.36}
+.seg{padding:3px;border-radius:980px;background:var(--ctl);border:0}
+.seg button{min-height:30px;padding:0 12px;border-radius:980px;font:600 12px var(--ft);color:var(--mut)}
+.seg button[aria-pressed="true"]{background:var(--seg);color:var(--ink)}
+.donebtn{min-height:36px;padding:0 16px;border-radius:980px;border:1px solid transparent;background:var(--acc);color:#fff;font:400 14px var(--ft);letter-spacing:-.016em}
+.donebtn:hover{background:#0076df}.donebtn:active{background:#006edb}
+.donebtn.ask{background:var(--warn);border-color:transparent;color:#fff}.donebtn.ok{background:var(--ok);border-color:transparent;color:var(--okInk)}
+main{padding:28px 16px 80px;gap:20px}
+.plate{font:600 40px/1.1 var(--fd);letter-spacing:-.005em;font-variant-numeric:tabular-nums}
+.veh{color:var(--mut);font:400 17px/1.3 var(--ft);letter-spacing:-.022em;margin-top:6px}
+.kpis{gap:12px}
+.kpi{min-width:112px;padding:14px 18px;border-radius:18px;background:var(--surface);border:1px solid var(--edge)}
+.kpi .k{font:400 12px var(--ft);color:var(--mut);letter-spacing:0}
+.kpi .v{font:600 28px/1.15 var(--fd);letter-spacing:.004em;font-variant-numeric:tabular-nums}
+.grid{gap:20px}
+.card{background:var(--surface);border:1px solid var(--edge);border-radius:28px;box-shadow:none}
+.card.warn{border-color:var(--warn);box-shadow:inset 0 0 0 1px var(--warn)}
+.card.edited{border-color:var(--ed);box-shadow:inset 0 0 0 1px var(--ed)}
+.card.warn::before,.card.edited::before{display:none}
+.card.kc{outline:2px solid #0071e3;outline-offset:3px}
+.card.over{outline:2px dashed #0071e3;outline-offset:-4px}
+.ph{background:var(--raised)}
+.grip,.badge{font:600 12px/1.3 var(--ft);letter-spacing:-.01em;padding:5px 10px;border-radius:980px;background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);color:#fff}
+.badge.ok{background:rgba(36,138,61,.92)}.badge.low{background:rgba(201,52,0,.92)}.badge.rule{background:rgba(88,86,214,.92)}
+.body{padding:16px 18px 18px;gap:12px}
+.nm{border:1px solid transparent;border-radius:14px;background:var(--raised);font-family:var(--ft);font-weight:600;letter-spacing:-.016em}
+.nm:hover{border-color:var(--acc);background:var(--surface)}
+.nmin{font-family:var(--ft);font-weight:600;border:2px solid var(--acc);border-radius:14px;background:var(--surface)}
+.paste,.namerow .paste{border-radius:980px;border:1px solid var(--link);background:transparent;color:var(--link);font-family:var(--ft);font-weight:400;letter-spacing:-.016em}
+.paste:hover{background:var(--linkbg)}
+.chip{font:600 12px/1.3 var(--ft);padding:4px 10px;border-radius:980px}
+.src{font:400 12px var(--fm);color:var(--mut)}
+.alts{font-size:13px;color:var(--mut)}
+.alts button{min-height:34px;padding:0 14px;border-radius:980px;border:1px solid transparent;background:var(--raised);color:var(--ink);font:400 13px var(--ft)}
+.alts button:hover{border-color:var(--acc)}
+@container (max-width:420px){.alts button{border-radius:12px}}
+.xstrip .lab{font:600 12px var(--ft);color:var(--add);letter-spacing:0}
+.xchip{background:var(--addbg);color:var(--add);border:0;border-radius:980px;padding:3px 4px 3px 12px;font:600 12.5px var(--ft)}
+.xadd{border:1px dashed var(--add);border-radius:980px;padding:3px 12px;font:600 12.5px var(--ft)}
+.xscrim{background:var(--scrim);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.xpal{border-radius:28px;background:var(--surface);border:1px solid var(--edge);box-shadow:none;padding:14px;gap:10px}
+.xin{border:2px solid var(--add);border-radius:980px;padding:6px 16px;background:var(--raised)}
+.xin input{font:400 17px var(--ft);letter-spacing:-.022em}
+.xsug button{border-radius:12px;padding:10px 14px;font:400 15px var(--ft)}
+.xsug small{font:400 11.5px var(--fm)}
+.nsug{border:1px solid var(--edge);border-radius:18px;padding:6px;background:var(--surface)}
+.xhint{font-size:12px;color:var(--mut);padding:0 6px}
+.kbd{font:600 11px var(--ft);border:1px solid var(--line);border-bottom-width:1px;border-radius:6px;padding:1px 6px;background:var(--raised)}
+.toast{border-radius:980px;padding:12px 20px;background:rgba(29,29,31,.92);color:#f5f5f7;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);box-shadow:none}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .toast{background:rgba(66,66,69,.92)}}
+:root[data-theme="dark"] .toast{background:rgba(66,66,69,.92)}
+.empty{border-radius:28px;border:1px dashed var(--line);color:var(--mut)}
+@media (max-width:560px){.card{border-radius:20px}.body{padding:12px 12px 14px;gap:10px}.plate{font-size:30px}.grid{gap:10px}.donebtn{min-height:36px;padding:0 14px;font-size:13px}}
 </style>
 <header class="top"><div class="in">
  <button class="tabarr" id="tabL" aria-label="上一个案件 / 向左">‹</button>
  <nav class="tabs" id="tabs" aria-label="案件"></nav>
  <button class="tabarr" id="tabR" aria-label="下一个案件 / 向右">›</button>
  <div class="seg" role="group" aria-label="筛选"><button id="fAll" aria-pressed="true">全部</button><button id="fLow" aria-pressed="false">要确认</button><button id="fEd" aria-pressed="false">已改</button></div>
- <button class="donebtn" id="doneBtn" title="这个案件命名好后按这里（按两次），Claude 马上做这个案件的 Step 2">完成</button>
+ <button class="donebtn" id="doneBtn" title="这个案件命名好后按这里（按两次）。Claude 每 5 分钟看一次；它停了就在聊天里说一声">完成</button>
 </div></header>
 <main>
  <section class="head">
   <div><h1 class="plate" id="plate"></h1><div class="veh" id="veh"></div><div class="xstrip" id="xstrip" aria-label="要选的零件（没照片）"></div></div>
   <div class="kpis" id="kpis"></div>
  </section>
- <details class="legend"><summary>图例与用法</summary><div class="row">
-  <span><span class="badge ok">95%</span> 模型有把握</span><span><span class="badge low">70%</span> 低于 90% 要确认（橙色边；按「要确认」只看这些）</span><span><span class="badge rule">固定</span> 开头 4 个角度 + Interior View</span><span><span class="chip jev">TypeSafe</span> 问过第二意见</span><span><span class="chip ed">已改</span> 你改过（蓝色边）</span>
-  <span>拖照片可以调整顺序，名称会跟着照片走。</span><span>点名称框就能改：从清单选一个就马上保存，打字的话停手 1 秒自动保存（Esc 取消）。按一下 Paste 就换成你最后复制的名称（在这个页面里复制的一定可以；从别的 App 复制的，浏览器不让读时会改成输入框，再按 ⌘V）。</span></div></details>
  <datalist id="names"></datalist>
  <section class="grid" id="grid"></section>
 </main>
@@ -152,7 +221,7 @@ function xstrip(){const pc=q("#xpchips");if(pc){pc.innerHTML="";xchips(pc,XTR[CA
  const w=q("#xstrip");if(!w)return;w.innerHTML="";const L=(XTR[CASE]||[]);
  if(L.length)w.append(el("span","lab","要选的零件（没照片）"));
  L.forEach(x=>{const c=el("span","xchip",x.name);const b=el("button",null,"×");b.setAttribute("aria-label","删除 "+x.name);b.onclick=()=>xdel(x);c.append(b);w.append(c)});
- const a=el("button","xadd","＋ 加零件 (Space)");a.onclick=xopen;w.append(a)}
+ const a=el("button","xadd","＋ 加零件 (A)");a.onclick=xopen;w.append(a)}
 async function xsave(name){const c=CASE;name=name.replace(/\s+/g," ").trim();if(!name)return;
  if((XTR[c]||[]).some(x=>x.name.toLowerCase()===name.toLowerCase())){toast("已经有了："+name);return}
  if(!db){toast("还没连上，请稍等");return}
@@ -239,10 +308,10 @@ document.addEventListener("keydown",ev=>{const t=ev.target;const inField=t&&(t.t
   if(u.c!==CASE){const b=[...document.querySelectorAll("#tabs .tab")].find(x=>x.querySelector(".p").textContent===u.c);if(b)b.click()}
   save(u.r,u.prev,true).then(()=>{setKC(u.r.n,true);toast("已撤销：第 "+u.r.n+" 张 → "+(u.prev||u.r.name))});return}
  if(ev.metaKey||ev.ctrlKey||ev.altKey||inField)return;
- if(ev.key===" "&&!(t&&t.tagName==="BUTTON")){ev.preventDefault();xopen();return}
+ if(ev.key.toLowerCase()==="a"){ev.preventDefault();xopen();return}   // user 2026-12-16: A (was Space) opens 加零件
  if(ev.key==="Enter"&&!(t&&t.tagName==="BUTTON")){ev.preventDefault();const now=Date.now();   // user 2026-11-04: Enter Enter = this case 完成 + go to the right case
   if(now-(window.__ent||0)<700){window.__ent=0;if(!db){toast("还没连上，请稍等");return}const c=CASE,i=CASES.indexOf(c);
-   (DONEC[c]?Promise.resolve():setDone(c,true)).then(()=>{DONEC[c]=true;tabs();doneUI();if(i<CASES.length-1)q("#tabR").click();else toast("最后一个案件了")})}
+   (DONEC[c]?Promise.resolve(true):setDone(c,true)).then(ok=>{if(!ok)return;DONEC[c]=true;tabs();doneUI();if(i<CASES.length-1)q("#tabR").click();else toast("最后一个案件了："+(CASES.every(x=>DONEC[x])?"全部标记完成（Claude 5 分钟内会看到）":c+" 已标记完成"))})}
   else{window.__ent=now;toast("再按一次 Enter：完成 "+CASE+" 并到右边的案件")}return}
  if(ev.key==="ArrowLeft"||ev.key==="<"||ev.key===","){ev.preventDefault();q("#tabL").click();return}   // user 2026-11-04: < left case, > right case
  if(ev.key==="ArrowRight"||ev.key===">"||ev.key==="."){ev.preventDefault();q("#tabR").click();return}
@@ -262,15 +331,15 @@ async function pasteNow(r,f){let tx="";
  if(!tx)tx=CLIP;
  if(tx){if(tx!==cur(r))save(r,tx===r.name?null:tx);else toast("名称一样，没有改动");return}
  edit(r,f,true)}
-async function saveOrder(o){const c=CASE;undone(c);const prev=ORD[c];ORD[c]=o;render();
+async function saveOrder(o){const c=CASE,was=undone(c);const prev=ORD[c];ORD[c]=o;render();
  if(!db){toast("这个视图不能保存（请在 claude.ai 登录后打开）。");return}
- try{await db.collection("orders").doc(c).set({case:c,order:o,at:Date.now()});toast("顺序已保存")}
+ try{await db.collection("orders").doc(c).set({case:c,order:o,at:Date.now()});toast("顺序已保存"+(was?"（"+c+" 改了，改好后请再按「完成」）":""))}
  catch(e){ORD[c]=prev;render();toast("顺序保存失败（"+(e&&e.code||"未知")+"），请再试一次。")}}
-async function save(r,name,noUndo){const c=CASE,id=c+"-"+String(r.n).padStart(2,"0");undone(c);const prev=EDIT[r.n];if(!noUndo)UNDO.push({c,r,prev:prev?prev.name:null});
+async function save(r,name,noUndo){const c=CASE,id=c+"-"+String(r.n).padStart(2,"0"),was=undone(c);const prev=EDIT[r.n];if(!noUndo)UNDO.push({c,r,prev:prev?prev.name:null});
  if(name)EDIT[r.n]={name};else delete EDIT[r.n];ALL[c]=EDIT;render();tabs();
  if(!db){toast("这个视图不能保存（请在 claude.ai 登录后打开）。");return}
  try{const d=db.collection("names").doc(id);if(name)await d.set({case:c,n:r.n,src:r.src,model:r.name,name:name,at:Date.now()});else await d.delete();
-  toast(name?("已保存：第 "+r.n+" 张 → "+name):("已还原第 "+r.n+" 张"))}
+  toast((name?("已保存：第 "+r.n+" 张 → "+name):("已还原第 "+r.n+" 张"))+(was?"（"+c+" 改了，改好后请再按「完成」）":""))}
  catch(e){if(prev)EDIT[r.n]=prev;else delete EDIT[r.n];render();toast("保存失败（"+(e&&e.code||"未知")+"），请再试一次。")}}
 [["fAll","all"],["fLow","low"],["fEd","ed"]].forEach(([id,v])=>{q("#"+id).onclick=()=>{filter=v;["fAll","fLow","fEd"].forEach(x=>q("#"+x).setAttribute("aria-pressed",String(x===id)));render()}});
 tabs();render();
@@ -280,17 +349,17 @@ tabs();render();
  L.onclick=()=>go(-1);R.onclick=()=>go(1);
  new MutationObserver(()=>{const a=t.querySelector('[aria-current="true"]');if(a){const x=a.getBoundingClientRect().left-t.getBoundingClientRect().left+t.scrollLeft-(t.clientWidth-a.offsetWidth)/2;if(Math.abs(t.scrollLeft-x)>2)t.scrollLeft=Math.max(0,x)}upd()}).observe(t,{childList:true});upd();})();  // 2026-11-09 phone: tab strip scrolls itself, no scrollIntoView (it moved the whole page)
 // 2026-11-04 user: one 「完成」 per case -> db status/case_<PLATE> {key,case,done,at}; when every case is done also status/done (old form).
-// Claude polls status and does Step 2 for each case as soon as it is done. Editing a done case undoes its 完成.
+// 2026-12-16 (user): Claude checks status every 5 min and stops after a check with no new press; then the user says it in chat. Editing a done case undoes its 完成.
 let askT=null;const KEY=CASES.slice().sort().join(",");
 function doneUI(){const b=q("#doneBtn");if(!b)return;const ok=!!DONEC[CASE];b.classList.toggle("ok",ok);b.classList.remove("ask");
  const n=CASES.filter(c=>DONEC[c]).length;
  const NR=matchMedia("(max-width:560px)").matches;b.textContent=(ok?(NR?"":CASE+" ")+"已完成 ✓":"完成"+(NR?"":" "+CASE))+"  ("+n+"/"+CASES.length+")";  // phone: the plate is in the tab, keep the button short
 b.disabled=!db}
-async function setDone(c,v){try{await db.collection("status").doc("case_"+c).set({key:KEY,case:c,done:v,at:Date.now()});
+async function setDone(c,v,quiet){try{await db.collection("status").doc("case_"+c).set({key:KEY,case:c,done:v,at:Date.now()});
   const all=CASES.every(x=>x===c?v:DONEC[x]);
   if(all||!v)await db.collection("status").doc("done").set({key:KEY,cases:CASES,done:all,at:Date.now()});
-  toast(v?(all?"全部完成，已通知 Claude":"已通知 Claude："+c+" 开始 Step 2"):"已撤销 "+c+" 的「完成」")}catch(e){toast("没保存成功，请再按一次")}}
-function undone(c){if(DONEC[c]&&db){DONEC[c]=false;setDone(c,false);toast(c+" 改了，改好后请再按「完成」");tabs();doneUI()}}
+  if(!quiet)toast(v?(all?"全部标记完成（Claude 5 分钟内会看到；没反应就在聊天里说一声）":"已标记 "+c+" 完成（Claude 5 分钟内会看到）"):"已撤销 "+c+" 的「完成」");return true}catch(e){toast("没保存成功，请再按一次");return false}}
+function undone(c){if(DONEC[c]&&db){DONEC[c]=false;setDone(c,false,true);toast(c+" 改了，改好后请再按「完成」");tabs();doneUI();return true}return false}
 q("#doneBtn").onclick=()=>{const b=q("#doneBtn");if(!db){toast("还没连上，请稍等");return}const ok=!!DONEC[CASE];
  if(!b.classList.contains("ask")){b.classList.add("ask");b.textContent=ok?"再按一次撤销":(matchMedia("(max-width:560px)").matches?"再按一次确认":"再按一次确认 "+CASE+" 完成");clearTimeout(askT);askT=setTimeout(doneUI,4000);return}
  clearTimeout(askT);setDone(CASE,!ok)};

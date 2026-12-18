@@ -1,4 +1,5 @@
 # 12b · Aman Kepong rare models — RC read vs model chosen (2026-11-01, rechecked)
+> **LOOKUP ONLY (user 2026-11-30):** search for the make/model with `grep -n -i`, never read this file in full.
 
 One case for each of the 1,655 least-used Merimen options chosen at Aman Kepong (rules: playbook 12). Read by opening each case's DOC; 418 had no RC in the bundle. Every row was checked for date bracket, transmission, engine/fuel, body, trim and model code. ✗ = the choice does not fit the RC (someone else's mistake; reason after the dash). ? = the RC does not show enough to decide (reason after the dash).
 
