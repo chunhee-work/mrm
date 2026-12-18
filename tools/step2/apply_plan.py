@@ -308,7 +308,7 @@ def one(p):
             if len(m)==1: print(p,'CP fixed',v,'->',m[0],flush=True); P['CP'][i]=m[0]
             # NO_NEXT: finish.py must not write on an estimate this plan was never applied to
             else: print(p,'STOP: CP not in catalogue',v,'candidates',m,flush=True); NO_NEXT.add(p); return
-    except OSError: pass
+    except (OSError, ValueError, KeyError): pass   # no / unreadable catalogue file: the check is skipped, never a crash of the whole run
     # owner 2026-11-30 (NCH5773, playbook 07 "Same side as the photo"): every line needs a photo on the SAME side / end of the car;
     # the rest is taken out here, before anything is ticked, and printed. Then one side-less bumper sensor row = qty 2 + comment.
     try: C=json.load(open(f'{H}/s2/cat_{p}.json'))

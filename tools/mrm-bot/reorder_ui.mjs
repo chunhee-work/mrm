@@ -13,7 +13,7 @@ try{await page.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRdoc&
   if(!bad.length)rows.forEach((x,i)=>{x.sdo.value=String(J[String(i+1)][1]);x.sdo.dispatchEvent(new Event('change',{bubbles:true}));x.sdo.dispatchEvent(new Event('blur'));});
   return {bad,n:rows.length};},J);
  console.log('rows',r.n,'bad',JSON.stringify(r.bad));
- if(MODE==='save'&&!r.bad.length){await target.evaluate(()=>{const bs=[...document.querySelectorAll('input[type=button],button,input[type=submit]')].find(e=>/^\s*Save\s*$/i.test(e.value||e.innerText||''));if(bs)bs.click();});await target.waitForTimeout(5000);
+ if(MODE==='save'&&!r.bad.length){const clicked=await target.evaluate(()=>{const bs=[...document.querySelectorAll('input[type=button],button,input[type=submit]')].find(e=>/^\s*Save\s*$/i.test(e.value||e.innerText||''));if(bs)bs.click();return !!bs;});await target.waitForTimeout(5000);
   for(let i=0;i<3;i++){const ok=await target.evaluate(()=>{const t=[...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null);if(t){t.click();return true;}return false;}).catch(()=>false);if(!ok)break;await target.waitForTimeout(1200);}
-  console.log('saved');}}
+  if(clicked)console.log('saved');else{console.log('NOT SAVED: no Save button on the page');process.exitCode=1;}}}
 }finally{for(const p of mine)await p.close().catch(()=>{});await b.close();}   // only this script's own tabs: other cases share this Chrome

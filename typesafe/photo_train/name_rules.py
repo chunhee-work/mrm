@@ -50,6 +50,16 @@ def pick(top, final):
     return name, alts_of(top, name, final)
 
 
+def pick_conf(top, final, conf):
+    """pick, plus the score that belongs to the picked name: the model's score is the top-1 name's. When the rules dropped that
+    name and a lower one was taken (or none was allowed), the row is unsure, never above the "sure" line (review 2026-12-18:
+    a 0.04 second name was stored at the banned top name's 0.92, so nobody was asked to confirm it)."""
+    name, alts = pick(top, final)
+    if name != final(FIX.get(top[0], top[0])):
+        conf = min(conf or 0, 0.59)
+    return name, alts, conf
+
+
 def alts_of(top, name, final):
     """up to two allowed alternatives from the model's 2nd-4th names, other than name"""
     return [a for a in (final(FIX.get(t, t)) for t in top[1:4]) if a and a != name][:2]
@@ -120,6 +130,8 @@ def apply_case(rows, vehicle, norm, save=None):
             if n0:
                 r["conf"] = min(r.get("conf", 0), 0.59)
                 log.append(f"#{r.get('n', '?')}: banned {r['name']} -> {n0}")
+            else:   # no allowed name at all: the banned one stays as a placeholder, at no confidence (a person names it)
+                r["conf"] = 0.0
         r["name"] = n0 or r["name"]
         if brand and r["name"].endswith("Badge (LOGO)"):   # playbook 11: a bare logo badge = the car's brand, in CAPITALS
             r["name"] = r["name"].replace("(LOGO)", "(" + brand + ")")

@@ -105,8 +105,8 @@ def apply_name_rules(preds: list[Prediction], vehicle: str, final=None) -> list[
         if p.model_name is None or not top:  # no name from the model: stays empty (the website shows it unnamed)
             rows.append(None)
             continue
-        name, alts = nr.pick(top, final)
-        rows.append({"n": i, "name": name, "conf": 0.0 if p.confidence is None else p.confidence, "alts": alts})
+        name, alts, conf = nr.pick_conf(top, final, 0.0 if p.confidence is None else p.confidence)
+        rows.append({"n": i, "name": name, "conf": conf, "alts": alts})
     for line in nr.apply_case([r for r in rows if r], vehicle, final):
         print(f"name rules: {line}", file=sys.stderr)
     out = []

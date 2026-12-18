@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import re
 import time
 
 from . import agent, rules
@@ -32,7 +33,40 @@ def _price() -> str:
 def _batch_deny(batch: str, plate: str) -> list[str]:
     """The batch files the next scripts trust; mac_run.phase_b also checks them after the run."""
     b = agent._abs(batch)
-    return [f"{v}({b}/{f})" for f in ("ids.txt", "meta.json", "plan_*", "final_plan_*", "headstart_*", "data/**", "db/**", "report/**") for v in ("Edit", "Write")] + PLANNER_DENY
+    return [f"{v}({b}/{f})" for f in ("ids.txt", "meta.json", "plan_*", "final_plan_*", "headstart_*", "data/**", "db/**", "report/**") for v in ("Edit", "Write")] \
+        + _others_deny(batch) + PLANNER_DENY
+
+
+_CASE_FILE = re.compile(r"^(cases|report|uploads)_(.+)\.json$")
+
+
+def _others_deny(batch: str) -> list[str]:
+    """Review 2026-12-18: the planner reads text that comes from a user's own documents and its last line is shown on that user's
+    case page, so it must not be able to open another firm's case: every OTHER case's batch folder and ~/mrm-bot case file that
+    exists when it starts is denied by name (a deny rule wins over the bare Read), and so are the hidden files of the login
+    user's real home (the worker's HOME is its own folder, so agent.DENY's ~/ rules do not reach it)."""
+    own = os.path.basename(os.path.abspath(batch))
+    root = os.path.dirname(os.path.abspath(batch))
+    out: list[str] = []
+    try:
+        out += [f"Read({agent._abs(os.path.join(root, d))}/**)" for d in sorted(os.listdir(root))
+                if d != own and os.path.isdir(os.path.join(root, d))]
+    except OSError:
+        pass
+    try:
+        out += [f"Read({agent._abs(os.path.join(MRM_BOT, f))})" for f in sorted(os.listdir(MRM_BOT))
+                if (m := _CASE_FILE.match(f)) and m.group(2) != own]
+    except OSError:
+        pass
+    try:
+        import pwd
+
+        real = pwd.getpwuid(os.getuid()).pw_dir
+        if real and os.path.abspath(real) != os.path.abspath(os.path.expanduser("~")):
+            out += [f"Read({agent._abs(real)}/.*)", f"Read({agent._abs(real)}/.*/**)"]
+    except (ImportError, KeyError, OSError):
+        pass
+    return out
 
 
 # egm-mac r9: the planner runs in the rules checkout with its project settings (owner brief 2026-11-30), so an allow rule there

@@ -19,8 +19,8 @@ try{
    for(const k in J){const e=onm[+k-1];if(!e){bad.push(k+':missing');continue;}if(e.value.trim()!==J[k][0]){bad.push(k+':is '+e.value);continue;}e.value=J[k][1];e.dispatchEvent(new Event('change',{bubbles:true}));out.push(k+'->'+J[k][1]);}
    return {out,bad};},J);
   console.log('set',r.out.length,'bad',JSON.stringify(r.bad));
-  if(MODE==='save'&&!r.bad.length){await target.evaluate(()=>{var bs=[...document.querySelectorAll('input[type=button],button,input[type=submit]')].find(e=>/^\s*Save\s*$/i.test(e.value||e.innerText||''));if(bs)bs.click();});await target.waitForTimeout(4000);
+  if(MODE==='save'&&!r.bad.length){const clicked=await target.evaluate(()=>{const bs=[...document.querySelectorAll('input[type=button],button,input[type=submit]')].find(e=>/^\s*Save\s*$/i.test(e.value||e.innerText||''));if(bs)bs.click();return !!bs;});await target.waitForTimeout(4000);
    for(let i=0;i<3;i++){const ok=await target.evaluate(()=>{const t=[...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null);if(t){t.click();return true;}return false;}).catch(()=>false);if(!ok)break;await target.waitForTimeout(1200);}
-   console.log('saved');}
+   if(clicked)console.log('saved');else{console.log('NOT SAVED: no Save button on the page');process.exitCode=1;}}
  }
 }finally{for(const p of mine)await p.close().catch(()=>{});await b.close();}   // only this script's own tabs: other cases share this Chrome

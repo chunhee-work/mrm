@@ -300,10 +300,13 @@ SELECT id FROM moved
 """
 
 # A running row of this worker id that no slot of the process runs (PgRepo.reclaim_orphans). The age guard keeps a claim made a
-# moment ago, whose slot is still starting, out of it.
+# moment ago, whose slot is still starting, out of it. The second age (fresh_within, -1 = no limit) keeps the take-back of a claim
+# whose answer was lost to the row locked during that very claim: a restart orphan or a job whose outcome could not be written is
+# older and waits for housekeeping with its try counted.
 ORPHAN_SQL = """
 UPDATE jobs SET state = 'queued', locked_by = NULL, locked_at = NULL, attempts = GREATEST(attempts - %s::int, 0)
 WHERE state = 'running' AND locked_by = %s AND locked_at < now() - (%s || ' seconds')::interval
+  AND (%s::int < 0 OR locked_at >= now() - (%s || ' seconds')::interval)
   AND NOT (id::text = ANY(string_to_array(%s, ',')))
 RETURNING id
 """

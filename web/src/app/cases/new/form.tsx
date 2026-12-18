@@ -18,6 +18,12 @@ import { DROPPED_PARAM, takeDropped } from "@/lib/dropped-files";
 import { useRouter } from "next/navigation";
 
 const keyOf = (f: File) => `${(pathOfFile.get(f) ?? []).join("/")}/${f.name}:${f.size}`; // the folder is part of the key: two folders may hold the same file name and size
+// Our own "the file store did not answer" (api/cases, sent before anything is written): status 502 AND the body { error: "store" }.
+// A 502 the platform sends when the function died or timed out has no such body, and then the case may already exist.
+async function storeDown(r: Response): Promise<boolean> {
+  if (r.status !== 502) return false;
+  return ((await r.clone().json().catch(() => null)) as { error?: string } | null)?.error === "store";
+}
 function sizeOf(n: number) {
   if (n < 1e6) return `${Math.max(1, Math.round(n / 1e3))} KB`;
   if (n < 1e9) return `${(n / 1e6).toFixed(1)} MB`;
@@ -335,7 +341,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
           wsGone(); return;
         }
         if (r && r.ok) { made.push(...fs); madeN++; continue; }
-        if (r && r.status < 500) { left.push(`${g.name}: ${t("new.fail")}`); continue; } // refused: no case was made, the folder stays
+        if (r && (r.status < 500 || (await storeDown(r)))) { left.push(`${g.name}: ${t("new.fail")}`); continue; } // refused (or our own 502 { error: "store" }: the file store did not answer, sent before anything is written): no case was made, the folder stays
         // the answer was lost or the server failed: the case may exist. Never offer a blind retry (a second, charged case)
         made.push(...fs); maybe.push(g.name);
       }
@@ -436,7 +442,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
           if (sp.status === 409) { setMsg(t("new.splitBusy")); setStep(-1); setBusy(false); return; }
           if (sp.status === 400 && j?.error === "workshop_unknown") { wsGone(); return; }
           // 400/401/502: no case was made; 500 with nothing kept: all were rolled back; else (time-out, kept cases) some cars may be made
-          const undone = sp.status === 400 || sp.status === 401 || sp.status === 502 || (sp.status === 500 && j?.error === "failed" && !(j as { kept?: number }).kept);
+          const undone = sp.status === 400 || sp.status === 401 || (sp.status === 502 && j?.error === "download") || (sp.status === 500 && j?.error === "failed" && !(j as { kept?: number }).kept);
           if (!sp.ok) { setMsg(j?.why ? t(zipWhyKey(j.why)) : undone ? t(sp.status === 500 ? "new.splitUndone" : "new.fail") : t("new.splitFail")); setStep(-1); setBusy(false); return; }
           if (!alive.current) return; // left meanwhile: the cases exist, but the user is not pulled back
           leaving.current = true;
@@ -449,11 +455,12 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
       reached.current = true;
       let r: Response | null;
       try { r = await fetch("/api/cases", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ files: done, ...wsBody() }) }); } catch { r = null; }
-      if (!r || (r.status >= 500 && r.status !== 502)) {
+      if (!r || (r.status >= 500 && !(await storeDown(r)))) {
         // the answer was lost or the server failed: the case may exist and its credit may be taken. Never offer a blind retry (a
         // second, charged case): the box is emptied and the message stays (review 2026-12-18). No router.refresh() here: with the
         // server unreachable Next reloads the whole page and the message would be gone; the embedded list reads itself again
-        // (reached -> onEnded). A 502 is "the file store did not answer", sent before anything is written: the plain retry below.
+        // (reached -> onEnded). Our own 502 { error: "store" } is "the file store did not answer", sent before anything is written: the
+        // plain retry below. A 502 from the platform (the function died or timed out) has no such body: the case may exist.
         if (!alive.current) return;
         setFiles([]); setMsg(t("new.maybe")); setFailed(null); setStep(-1); setBusy(false);
         return;

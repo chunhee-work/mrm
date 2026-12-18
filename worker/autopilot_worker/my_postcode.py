@@ -63,9 +63,9 @@ _RANGES: list[tuple[int, int, str, str]] = [
     (43300, 43399, "Seri Kembangan", "Selangor Darul Ehsan"),
     (43650, 43699, "Bandar Baru Bangi", "Selangor Darul Ehsan"),
     (45000, 45099, "Kuala Selangor", "Selangor Darul Ehsan"),
+    (47100, 47199, "Puchong", "Selangor Darul Ehsan"),  # before Petaling Jaya: the first row that fits wins
     (46000, 47399, "Petaling Jaya", "Selangor Darul Ehsan"),
     (47500, 47699, "Subang Jaya", "Selangor Darul Ehsan"),
-    (47100, 47199, "Puchong", "Selangor Darul Ehsan"),
     (48000, 48099, "Rawang", "Selangor Darul Ehsan"),
     (63000, 63999, "Cyberjaya", "Selangor Darul Ehsan"),
     (64000, 64999, "Sepang", "Selangor Darul Ehsan"),

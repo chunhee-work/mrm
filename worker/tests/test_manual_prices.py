@@ -138,6 +138,19 @@ def test_fillprices_uses_the_shared_table_and_twin_values():
     assert out["Bumper Clips [FRT]"][0] == "10.00" and out["Door Striker [All]"][0] == "120.00"
 
 
+def test_a_priced_catalogue_twin_takes_the_price_settled_on_its_manual_copy_row():
+    # review 2026-12-18 round 3: the twin kept the first run's price, so the two rows of one part differed after the person settled
+    spec = importlib.util.spec_from_file_location("fillprices", ROOT / "tools" / "batch" / "fillprices.py")
+    sys.path.insert(0, str(ROOT / "tools" / "batch"))
+    fp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fp)
+    rows = [_row("Door Striker [All]", "95.00"), _row("Bonnet", "300.00")]
+    out = fp.plan("TST1", [], rows, [], MYVI, {"Door Striker [All]": "120.00"})
+    assert out == {"Door Striker [All]": ("120.00", fp.SETTLED, 99)}  # its own forced write; a row with no twin is left alone
+    assert fp.plan("TST1", [], [_row("Door Striker [All]", "120.00")], [], MYVI, {"Door Striker [All]": "120.00"}) == {}  # already the same
+    assert fp.plan("TST1", [], [_row("Door Striker [All]", "95.00")], [], MYVI, {"Door Striker [All]": "0.00"}) == {}  # never a stopped 0.00
+
+
 def test_agent_price_is_ignored_and_switch_off_keeps_it(tmp_path):
     assert mp.on({}) and not mp.on({"MANUAL_PRICES": "off"})
 

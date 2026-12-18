@@ -331,6 +331,26 @@ def check_session_after(cfg: Config, repo, job: dict, outcome: Outcome, *, inspe
     return got
 
 
+_last_batch_sweep = [float("-inf")]
+
+
+def maybe_sweep_batches(cfg: Config, repo, *, every: float = 3600.0, now=time.monotonic) -> int:
+    """Hourly, on the Mac-script path: the customer files of deleted and finished cases leave the host (mac_phase.sweep_batches)."""
+    from . import mac_phase
+
+    if not mac_phase.enabled() or not hasattr(repo, "case_ends") or now() - _last_batch_sweep[0] < every:
+        return 0
+    _last_batch_sweep[0] = now()
+    try:
+        n = mac_phase.sweep_batches(repo)
+        if n:
+            print(f"left case folders purged: {n}", flush=True)
+        return n
+    except Exception as e:  # noqa: BLE001  (never stops housekeeping; asked again next hour)
+        print("case folder sweep skipped:", type(e).__name__, file=sys.stderr, flush=True)
+        return 0
+
+
 def maybe_cleanup(cfg: Config, repo: PgRepo, delete, *, every: float = 3600.0, now=time.monotonic) -> int:
     if not (cfg.worker_ui and delete) or now() - _last_cleanup[0] < every:
         return 0
@@ -351,7 +371,19 @@ def _close_stale_checks(cfg: Config, repo) -> None:
     "no clear answer" stop and saves its login again."""
     from . import login_page
 
-    for org in getattr(repo, "stale_checks", lambda: [])():
+    stale = getattr(repo, "stale_checks", None)
+    if stale is None:
+        return
+    try:
+        never = stale(typed=False)
+    except TypeError:  # a repo without the split
+        never = []
+    for org in never:
+        # the check never reached Merimen (the claim's answer was lost, or its put-back could not be written): nothing was typed,
+        # so it is simply asked again. No stop, no mail (review 2026-12-18)
+        repo.finish_verify(org, login_page.release_verify("offline"), email_to=None, poster=None)
+        print("login check never started: put back, no try counted", file=sys.stderr, flush=True)
+    for org in stale():
         decision = login_page.finish_verify(login_page.RESULT_UNKNOWN)
         try:
             email = repo.owner_email(org)
@@ -408,7 +440,11 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
             decision = release_verify("shared_chrome")
         else:
             if chrome_ports.same_browser(port):
-                decision = run_verify(claimed, master, lambda user, password: fetch_page(user, password, port))
+                try:  # the mark must land before anything may be typed: without it a check left at `checking` counts as never typed
+                    getattr(repo, "mark_typing", lambda _o: None)(org)
+                    decision = run_verify(claimed, master, lambda user, password: fetch_page(user, password, port))
+                except DbError:
+                    decision = release_verify("offline")
             else:  # another Chrome answers on this auto port now: the login is never typed into it
                 decision = release_verify("offline")
     if decision.get("release"):
@@ -909,6 +945,7 @@ def housekeeping(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _por
             pass  # the next pass asks again
     _at("cleanup")
     maybe_cleanup(cfg, repo, delete_blob)
+    maybe_sweep_batches(cfg, repo)
     _at("session_sync")
     relogin = None
     if cfg.merimen_relogin and cfg.merimen_login and relogin_fetch and master:

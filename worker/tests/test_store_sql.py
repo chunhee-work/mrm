@@ -53,9 +53,14 @@ def test_every_statement_apply_and_finish_verify_build_runs_on_postgres():
     repo.finish_verify("o1", {"verify_state": "bad_credentials", "blocked": True, "pause": True, "resume": False, "event": "bad", "email": None})
     repo.finish_verify("o1", {"verify_state": "ok", "blocked": False, "pause": False, "resume": True, "event": "ok", "email": None})
     steps = []
-    for st in [s for b in rec.batches for s in b]:
-        text, args = to_numbered(*st)
-        steps.append({"sql": text, "params": args})
+    for i, b in enumerate(rec.batches):  # db.batch is one transaction: a check result's follow-up statements look for the row it changed in it
+        if i:  # each check result belongs to a check that is running (review 2026-12-18: a result for a row no longer checking writes nothing)
+            steps.append({"sql": "UPDATE merimen_credentials SET verify_state = 'checking' WHERE org_id = 'o1'"})
+        steps.append({"sql": "BEGIN"})
+        for st in b:
+            text, args = to_numbered(*st)
+            steps.append({"sql": text, "params": args})
+        steps.append({"sql": "COMMIT"})
     seed = SEED[:2] + [
         "INSERT INTO merimen_credentials (org_id, username_hint, wrapped_dek, dek_nonce, username_ct, username_nonce, password_ct, password_nonce, verify_state) "
         "VALUES ('o1','u','a','b','c','d','e','f','checking')",
@@ -91,9 +96,14 @@ def test_step2_log_learning_upsert_and_export_run_on_postgres():
     repo.apply(job, one("Door Mirror RH", True))
     repo.apply(job, one("Door Mirror RH", True))  # Done again with the same name: still one row
     steps = []
-    for st in [s for b in rec.batches for s in b]:
-        text, args = to_numbered(*st)
-        steps.append({"sql": text, "params": args})
+    for i, b in enumerate(rec.batches):  # db.batch is one transaction: a check result's follow-up statements look for the row it changed in it
+        if i:  # each check result belongs to a check that is running (review 2026-12-18: a result for a row no longer checking writes nothing)
+            steps.append({"sql": "UPDATE merimen_credentials SET verify_state = 'checking' WHERE org_id = 'o1'"})
+        steps.append({"sql": "BEGIN"})
+        for st in b:
+            text, args = to_numbered(*st)
+            steps.append({"sql": text, "params": args})
+        steps.append({"sql": "COMMIT"})
     take, targs = to_numbered("UPDATE photo_learning SET exported_at = now() WHERE exported_at IS NULL RETURNING label, changed", ())
     steps += [
         {"sql": "SELECT count(*), max(label) FROM photo_learning"},

@@ -5,7 +5,11 @@ await page.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRdoc&fuse
 // 2026-12-02 (WYP5152 test: 4 photos in Merimen read as 0): a lapsed session shows the login page, which has no photo list and read
 // as "0 photos". Say LOGGEDOUT instead (mrm.safe logs in again / the worker puts the job back), never a count.
 if(await page.evaluate(()=>!!document.querySelector('input[type=password]')).catch(()=>false)){console.log(PLATE,'LOGGEDOUT: the photo list page shows the Merimen login');await page.close();await b.close();process.exit(0);}
-const t=await page.evaluate(()=>document.body.innerText.replace(/\s+/g,' '));const seg=t.slice(t.indexOf('Thumbnail Print'),t.indexOf('Documentation 1 per page'));
+const t=await page.evaluate(()=>document.body.innerText.replace(/\s+/g,' '));
+// review 2026-12-18: a session-timeout page has no password box and no photo list either: it read as "photos 0" and the whole
+// set could be uploaded a second time. Only when the photo list itself is absent; same words as adjtotal.mjs.
+if(!/Thumbnail Print/.test(t)&&/Not Logged|Session Timeout|Please login|User Not Logged/i.test(t)){console.log(PLATE,'LOGGEDOUT: the photo list page shows a logged-out message');await page.close();await b.close();process.exit(0);}
+const seg=t.slice(t.indexOf('Thumbnail Print'),t.indexOf('Documentation 1 per page'));
 const L=[...seg.matchAll(/\d+ \d\d\/\d\d\/\d\d \d\d:\d\d (.+?) Load JPG/g)].map(m=>m[1]);
 const bad=P.map((n,i)=>n===L[i]?null:i+1+':'+n+'≠'+L[i]).filter(Boolean);// 2026-11-04: photos are uploaded in plan order, so walk both lists; a plan photo with no match is MISSING (batch 9: 3 photos silently dropped)
 {const miss=[];let j=0;P.forEach((n,i)=>{if(L[j]===n)j++;else miss.push(i);});if(L.length<P.length)console.log(PLATE,'MISSING',miss.join(','));}

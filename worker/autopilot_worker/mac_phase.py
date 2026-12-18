@@ -104,6 +104,48 @@ def purge(case: dict, env=None) -> list[str]:
     return gone
 
 
+_CASE_ID = re.compile(r"^[A-Za-z0-9_-]{6,80}$")
+
+
+def left_batches(env=None, *, older_than: float = 3600.0, now=None) -> list[str]:
+    """Case folders under the batch root that still hold customer files (anything but the KEEP_AFTER_DONE marks) and were not
+    touched for an hour: the ones a finished or deleted case may have left behind."""
+    import time as _t
+
+    r, out = root(env), []
+    t = _t.time() if now is None else now
+    try:
+        names = sorted(os.listdir(r))
+    except OSError:
+        return out
+    for cid in names:
+        b = os.path.join(r, cid)
+        try:
+            if not _CASE_ID.match(cid) or os.path.islink(b) or not os.path.isdir(b) or t - os.path.getmtime(b) < older_than:
+                continue
+            if any(not KEEP_AFTER_DONE.match(n) for n in os.listdir(b)):
+                out.append(cid)
+        except OSError:
+            continue
+    return out
+
+
+def sweep_batches(repo, env=None, **kw) -> int:
+    """Review 2026-12-18: purge() ran only in the checks step, so a case the user deleted (or one whose purge failed) kept its
+    documents and photos on the Mac mini for ever. Hourly: every left folder whose case is deleted, done, or no longer in the
+    database (and has no running job) is purged the same way. A case that is only waiting keeps its files. -> folders purged."""
+    ids = left_batches(env, **kw)
+    if not ids:
+        return 0
+    known = repo.case_ends(ids)  # {id: (plate, ended)}
+    n = 0
+    for cid in ids:
+        plate, ended = known.get(cid, ("", True))
+        if ended and purge({"id": cid, "plate": plate}, env):
+            n += 1
+    return n
+
+
 def _plate(case: dict) -> str:
     return str(case.get("plate") or "").upper().replace(" ", "")
 
@@ -672,6 +714,11 @@ def _cut_off(run: mac_run.MacRun, phase: str, driver, common: dict):
         # own marks (oldplan_<PLATE>, phase_b_upload_<PLATE>), as after a logout.
         run.stops.insert(0, f"{run.plate}: the photo work in Merimen broke half way: look at the case's photos in Merimen, then press Try again (playbook 06)")
         return None
+    if killed and mac_run.STOPPING:
+        # the worker itself stopped the script (a deploy restart): not a try of the job, whatever its count, as in the one-slot
+        # worker (GIVE_BACK_SQL). store.WAITS gives the try back and leaves the case's error alone (review 2026-12-18)
+        return Outcome("requeue", error="worker_restart",
+                       event=f"Phase {phase} interrupted (the worker was restarted). It runs again by itself from where it stopped."[:EVENT_MAX], **common)
     if int(getattr(driver, "attempts", RETRY_TRIES) or 0) >= RETRY_TRIES:
         return None
     why = "the worker was restarted" if killed else crashed

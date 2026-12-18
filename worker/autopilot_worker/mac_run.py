@@ -697,6 +697,27 @@ def old_select_parts_copies(home: str | None = None) -> list:
     return old
 
 
+def _fresh_draft(batch: str, plate: str) -> bool:
+    """The Step 2 draft (s2/tick_<P>.json, miss_<P>.json) made again on this run's final names, exactly as phase_b.py's step 4
+    does after the photo work. The planner beside the photos starts before that step, so without this its DRAFT and its list of
+    names with no catalogue item still came from the model's names (review 2026-12-18). No catalogue = nothing to draft from.
+    False = the draft could not be made: the plan then runs in the normal order."""
+    h = os.path.expanduser("~/mrm-bot")
+    if not os.path.exists(os.path.join(h, "s2", f"cat_{plate}.json")):
+        return True
+    try:
+        with open(os.path.join(batch, "data", plate + ".json"), encoding="utf-8") as f:
+            d = json.load(f)
+        imp = (d.get("report") or {}).get("impact") or ((d.get("case") or {}).get("acc") or {}).get("impact") or "front"
+        veh = ((d.get("case") or {}).get("veh") or {}).get("modelText") or ""
+        r = subprocess.run([sys.executable, os.path.join(rules.root(), "typesafe", "step2_plan.py"), f"s2/cat_{plate}.json",
+                            os.path.join(batch, "report", f"final_{plate}.json"), imp, f"s2/tick_{plate}.json", f"s2/miss_{plate}.json"],
+                           cwd=h, capture_output=True, text=True, timeout=120, env={**os.environ, "VEHICLE": veh})
+        return r.returncode == 0
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+
 class _PlanBeside:
     """2026-12-11 (playbook 07, Mac TBH3142 2026-11-11: "Launch the planning agent the MOMENT its inputs exist"): with NO head start
     for this case (none started, LIVE_MAX reached, an earlier failure), Phase B planned only after phase_b.py's photo work (upload
@@ -706,8 +727,9 @@ class _PlanBeside:
     plan runs as before. Always joined before Phase B goes on (a late write must never land on a later plan).
     WORKER_PLAN_BESIDE_PHOTOS=off = the old order."""
 
-    def __init__(self, batch: str, plate: str, planner, mark: str, done: str):
+    def __init__(self, batch: str, plate: str, planner, mark: str, done: str, drafter=None):
         self.batch, self.plate, self.planner, self.mark, self.done = batch, plate, planner, mark, done
+        self.drafter = drafter or _fresh_draft
         self.result: tuple[bool, str] | None = None
         self.names = ""
         self.clean = False
@@ -740,6 +762,9 @@ class _PlanBeside:
         self.names = _names_hash(self.batch, self.plate)
         kept = {f: _bytes(f) for f in _control_files(self.batch, self.plate, self.mark, done=self.done)}
         try:
+            if not self.drafter(self.batch, self.plate):
+                self.result = (False, "the draft on the final names could not be made")
+                return
             self.result = self.planner(self.batch, self.plate, "", test=False)
         except Exception as e:  # noqa: BLE001  (the plan then runs as before)
             self.result = (False, f"plan beside the photos failed: {type(e).__name__}")
@@ -850,6 +875,10 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
             return run
         if not ok:
             run.stops.append(f"{plate}: Step 2 plan not written ({note})"[:400])
+            if STOPPING and run.code >= 0:
+                # the worker is stopping (a deploy restart) and killed the planner: this is a cut-off run, put back by
+                # mac_phase._cut_off, not a stop for a person (review 2026-12-18)
+                run.code = -signal.SIGTERM
             return run
         if not test and names:
             shutil.copyfile(live, copy)

@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   plan-gate:
-    if: github.event_name == 'pull_request' || (github.event.issue.pull_request == null && contains(github.event.comment.body, 'Reviews resolved'))
+    if: github.event_name == 'pull_request' || (github.event.issue.pull_request == null && (contains(github.event.comment.body, 'Reviews resolved') || contains(github.event.comment.body, 'reviews resolved') || contains(github.event.comment.body, 'REVIEWS RESOLVED')))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -36,7 +36,8 @@ PLATE_BUSY = "plate_busy"
 SESSION_WAIT = "session_wait"
 # requeues that give the claim's try back: they never ran anything in Merimen. A Chrome restart under a run
 # ("chrome_restarted") uses a try, so a run that keeps losing its Chrome ends after REQUEUE_MAX_ATTEMPTS like any other retry
-WAITS = ("create_busy", PLATE_BUSY, SESSION_WAIT, "chrome_wait")
+RESTARTED = "worker_restart"  # the worker was stopped (a deploy) and killed the job's script: put back at once, the try given back
+WAITS = ("create_busy", PLATE_BUSY, SESSION_WAIT, "chrome_wait", RESTARTED)
 GIVE_BACK = WAITS  # plan #254's name
 
 MAX_ATTEMPTS = 3  # a lease that ran out (jobs.RECLAIM_SQL) or a worker error (loop.py): the third claim is the last
@@ -302,15 +303,26 @@ class PgRepo:
         keep = ",".join(str(int(i)) for i in running)
         return len(self.db.execute(RECLAIM_SQL, (max_attempts, int(lease_seconds), keep)))
 
-    def reclaim_orphans(self, worker_id: str, running=(), older_than: int = 60, give_back: bool = False) -> int:
+    def reclaim_orphans(self, worker_id: str, running=(), older_than: int = 60, give_back: bool = False, fresh_within: int = -1) -> int:
         """Rows this worker id holds as running that no slot of this process runs: back to the queue at once, not after the whole
         lease. Only one worker process runs per id (the start lock), so such a row has no owner. After a restart the try stays
         counted (a job that kills the worker must still fail on its third claim, and the second run stays the strict one);
-        give_back is for a claim whose answer was lost, where nothing ran. Review 2026-12-18."""
+        give_back is for a claim whose answer was lost, where nothing ran: fresh_within (seconds) limits it to a row locked during that
+        claim. Review 2026-12-18."""
         from .jobs import ORPHAN_SQL
 
         keep = ",".join(str(int(i)) for i in running)
-        return len(self.db.execute(ORPHAN_SQL, (1 if give_back else 0, worker_id, int(older_than), keep)))
+        return len(self.db.execute(ORPHAN_SQL, (1 if give_back else 0, worker_id, int(older_than), int(fresh_within), int(max(fresh_within, 0)), keep)))
+
+    def case_ends(self, ids) -> dict:
+        """{case id: (plate, ended)} for the ids that exist. ended: deleted or done, and no job of it is running now."""
+        rows = self.db.execute(
+            "SELECT c.id::text, COALESCE(c.plate, ''), (c.deleted_at IS NOT NULL OR c.status = 'done') "
+            "AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.case_id = c.id AND j.state = 'running') "
+            "FROM cases c WHERE c.id::text = ANY(string_to_array(%s, ','))",
+            (",".join(str(i) for i in ids),),
+        )
+        return {str(r[0]): (str(r[1] or ""), bool(r[2])) for r in rows}
 
     def still_mine(self, job_id, worker_id: str) -> bool:
         """The job row is still running under this worker: the outcome batch did not land."""
@@ -614,6 +626,10 @@ class PgRepo:
         error = outcome.error or (((outcome.stop_error + ": " if outcome.stop_error else "") + "gave up after %d tries" % attempts) if gave_up else None)
         if outcome.error in WAITS + ("chrome_restarted",) and state == "queued":
             error = None  # waiting for another create is not a problem of this case: its error stays as it was (only the event)
+        if job.get("step") == "photo_model" and error == "worker error" and state == "queued":
+            # a photo run that broke once and is tried again is not the case's stop reason: the case's own error (a Phase A stop)
+            # stays, and a later good photo run leaves nothing to clear (review 2026-12-18)
+            error = None
         # a retry that ran out with a stop of its own (a photo list never readable) waits for a person like that stop does, so the
         # Done press can start Phase B (followup_steps wants waiting_user / phase_b; a first Phase A would else stay phase_a)
         status = outcome.case_status or ("waiting_user" if gave_up and outcome.stop_error else None)
@@ -1069,12 +1085,21 @@ class PgRepo:
         except Exception as e:  # noqa: BLE001
             print("login audit row skipped:", type(e).__name__, file=sys.stderr, flush=True)
 
-    def stale_checks(self, minutes: int = 15) -> list[str]:
-        """Firms whose login check was left at `checking` (the worker restarted or the database dropped right after the login was
-        typed). The password is never typed a second time for them (Merimen locks the account): loop.verify_once writes the
-        "no clear answer" stop instead, so the user saves the login again. Review 2026-12-18."""
+    def mark_typing(self, org_id: str) -> None:
+        """Written BEFORE the saved login may be typed into Merimen, and it must land (a DbError is raised to the caller, which then
+        types nothing): stale_checks tells a check that may have typed from one that never got that far."""
+        self.db.execute("INSERT INTO merimen_cred_audit (org_id, action) VALUES (%s, 'login_typing')", (org_id,))
+
+    def stale_checks(self, minutes: int = 15, typed: bool = True) -> list[str]:
+        """Firms whose login check was left at `checking` (the worker restarted or the database dropped). typed=True: the login may
+        have been typed (mark_typing landed after the claim). The password is never typed a second time for them (Merimen locks
+        the account): loop.verify_once writes the "no clear answer" stop instead, so the user saves the login again.
+        typed=False: the check never reached Merimen (the claim's answer was lost, or a release could not be written): it goes
+        back to queued, no stop. Review 2026-12-18."""
         rows = self.db.execute(
-            "SELECT org_id FROM merimen_credentials WHERE verify_state = 'checking' AND updated_at < now() - (%s || ' minutes')::interval",
+            "SELECT m.org_id FROM merimen_credentials m WHERE m.verify_state = 'checking' AND m.updated_at < now() - (%s || ' minutes')::interval AND "
+            + ("" if typed else "NOT ")
+            + "EXISTS (SELECT 1 FROM merimen_cred_audit a WHERE a.org_id = m.org_id AND a.action = 'login_typing' AND a.at >= m.updated_at)",
             (str(int(minutes)),),
         )
         return [str(r[0]) for r in rows]
@@ -1115,21 +1140,26 @@ class PgRepo:
             ),
         ]
         if not live:
-            st.append(("INSERT INTO merimen_cred_audit (org_id, action) VALUES (%s, %s)", (org_id, "login_" + str(decision["verify_state"])[:40])))
-        if decision.get("pause"):
+            st.append(("INSERT INTO merimen_cred_audit (org_id, action) SELECT %s, %s WHERE EXISTS (SELECT 1 FROM merimen_credentials WHERE org_id = %s AND verify_state = %s AND updated_at = now())",
+                       (org_id, "login_" + str(decision["verify_state"])[:40], org_id, decision["verify_state"])))
+        # everything below runs only when the UPDATE above changed the row in this transaction (updated_at = now()): a check whose
+        # login was saved again meanwhile (the row is queued) pauses or resumes nothing and writes no line (review 2026-12-18)
+        mine = "EXISTS (SELECT 1 FROM merimen_credentials WHERE org_id = %s AND verify_state = %s AND updated_at = now())"
+        if decision.get("pause") and decision.get("blocked"):
+            st.extend(pause_statements(org_id, event, only_if_state=str(decision["verify_state"])))
+        elif decision.get("pause"):
             st.extend(pause_statements(org_id, event))
         if decision.get("resume"):
             st.append((
                 """
                 UPDATE jobs SET state = 'queued', locked_by = NULL, locked_at = NULL, not_before = NULL
                 WHERE state = 'paused' AND step IN ('phase_a', 'phase_b', 'checks')
-                  AND case_id IN (SELECT id FROM cases WHERE org_id = %s)
-                """,
-                (org_id,),
+                  AND case_id IN (SELECT id FROM cases WHERE org_id = %s) AND """ + mine,
+                (org_id, org_id, decision["verify_state"]),
             ))
             st.append((
-                "INSERT INTO case_events (case_id, step, message) SELECT id, 'login', %s FROM cases WHERE org_id = %s AND deleted_at IS NULL AND status = 'waiting_user'",
-                (event, org_id),
+                "INSERT INTO case_events (case_id, step, message) SELECT id, 'login', %s FROM cases WHERE org_id = %s AND deleted_at IS NULL AND status = 'waiting_user' AND " + mine,
+                (event, org_id, org_id, decision["verify_state"]),
             ))
         self.db.batch(st)
         if live:

@@ -87,6 +87,12 @@ def one(p):
         o = safe("delrow.mjs", c, e, "session_base.txt", "|".join(gone)); DIRTY.add(p)
         last = next((l for l in reversed(o.splitlines()) if l.startswith("deleted rows")), "")
         out.append(("Thatcham add with no photo " + json.dumps(tx) + "; " if tx else "") + (last[:160] or "delrow printed nothing"))
+    if manual_prices.on() and os.environ.get("FINISH_FROM_APPLY") != "1" and manual_prices.load(B, p).get("rows"):
+        # plan #246 A: the next 完成 after a price stop (finish-only branch): settle every stopped manual price from the page.
+        # Before fillprices.py (review 2026-12-18): the N/A catalogue twin must be written with the price the person just settled,
+        # not once more with the stopped 0.00
+        at = os.environ.get("DONE_PRESSED_AT")
+        manual_prices.settle(B, p, rows(c, e), pressed_at=float(at) if at else None, out=lambda l: print(l, flush=True))
     reuse = bool(F) and p not in DIRTY   # nothing changed since applyall's read-back: fillprices takes the rows file (ROWS_STATE)
     o = subprocess.run([sys.executable, os.path.join(REPO, "tools/batch/fillprices.py"), B, p],
                        env={**os.environ, "APPLY": "1", **({"ROWS_STATE": "1"} if reuse else {})},
@@ -237,10 +243,6 @@ def one(p):
                 if rec is not None: rec.pop(f"catalogue|{re.sub(r'#[0-9]+$', '', k)}|", None)
     if rec is not None:
         st = manual_prices.load(B, p); st["hinge"] = rec; manual_prices.save(B, p, st)
-    if manual_prices.on() and os.environ.get("FINISH_FROM_APPLY") != "1" and manual_prices.load(B, p).get("rows"):
-        # plan #246 A: the next 完成 after a price stop (finish-only branch): settle every stopped manual price from the page
-        at = os.environ.get("DONE_PRESSED_AT")
-        manual_prices.settle(B, p, rows(c, e), pressed_at=float(at) if at else None, out=lambda l: print(l, flush=True))
     if not (F and p not in DIRTY):   # applyall's read-back is still what the page shows: no second read
         Rn = R if R and DIRTY.n.get(p, 0) == nR else rows(c, e)   # no change since R was read: R is current
         side_guard.save_rows(rf, Rn)   # a failed read is never handed to checkall as "no rows" (ROWS_STATE): checkall reads the page

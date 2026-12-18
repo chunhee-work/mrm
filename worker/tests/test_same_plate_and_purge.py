@@ -361,3 +361,45 @@ def test_a_blocked_login_never_parks_a_mac_checks_job(monkeypatch):
     o = pipeline.handle_job({"step": "checks"}, {"id": "c1"}, [], gate="off", session="none", photo_worker=False, writes=True,
                             namer=None, driver=None, login_result="otp", cred_blocked=True)
     assert o.case_status == "done"
+
+
+def test_left_folders_of_deleted_done_and_gone_cases_are_purged_hourly(tmp_path, monkeypatch):
+    # review 2026-12-18: only the checks step purged, so a deleted case kept its documents on the Mac mini for ever
+    import time
+
+    root = tmp_path / "batches"
+    for cid in ("deleted1", "done0001", "waiting1", "gone0001", "fresh001", "purged01", "running1"):
+        (root / cid / "data").mkdir(parents=True)
+        (root / cid / "data" / "P1.json").write_text("{}")
+        (root / cid / "ids.txt").write_text("P1 1 2\n")
+    import shutil
+
+    shutil.rmtree(root / "purged01" / "data")  # already purged: only the kept marks
+    old = time.time() - 7200
+    for cid in os.listdir(root):
+        if cid != "fresh001":
+            os.utime(root / cid, (old, old))
+    monkeypatch.setenv("WORKER_BATCH_ROOT", str(root))
+    monkeypatch.setattr(mac_plan, "MRM_BOT", str(tmp_path / "bot"))
+    asked = []
+
+    class Repo:
+        def case_ends(self, ids):
+            asked.append(sorted(ids))
+            return {"deleted1": ("P1", True), "done0001": ("P1", True), "waiting1": ("P1", False), "running1": ("P1", False)}
+
+    assert mac_phase.sweep_batches(Repo()) == 3
+    assert asked == [["deleted1", "done0001", "gone0001", "running1", "waiting1"]]  # not the fresh one, not the purged one
+    left = {c: sorted(os.listdir(root / c)) for c in os.listdir(root)}
+    assert left["deleted1"] == left["done0001"] == left["gone0001"] == ["ids.txt"]  # the duplicate guard's marks stay
+    assert left["waiting1"] == left["running1"] == left["fresh001"] == ["data", "ids.txt"]
+    sql = []
+
+    class Db:
+        def execute(self, q, params=()):
+            sql.append(q)
+            return [("a", "P1", True)]
+
+    repo = PgRepo.__new__(PgRepo)
+    repo.db = Db()
+    assert repo.case_ends(["a"]) == {"a": ("P1", True)} and "state = 'running'" in sql[0] and "deleted_at IS NOT NULL" in sql[0]

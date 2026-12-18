@@ -443,6 +443,8 @@ def settle(batch, plate, rows, *, pressed_at=None, out=print):
             else:
                 res["confirmed"] += 1
                 ent["applied"], ent["source"] = p, "confirmed by 完成"
+        if ent.get("twin") and ent.get("applied"):
+            ent["twin_price"] = ent["applied"]  # the N/A catalogue twin follows the price the person settled (fillprices.py writes it)
         if res["removed"] and not got:
             ent["source"] = "removed in Merimen"
         out(f"PRICE SETTLE {plate} {desc}: written {written}, page {got or 'none'} -> " + ", ".join(f"{v} {n}" for n, v in res.items() if v))

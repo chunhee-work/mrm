@@ -41,19 +41,23 @@ export async function keepOpenCaseFiles(rewrite: (path: string) => Promise<boole
       const ups = await db.select({ p: schema.photoUploads.path }).from(schema.photoUploads).where(eq(schema.photoUploads.caseId, k.id));
       const stray = opts.listPrefix ? [...await opts.listPrefix(`${k.orgId}/${k.id}/`), ...await opts.listPrefix(`${k.orgId}/${k.id}-add-`)] : [];
       const paths = [...new Set([...stray, ...files.map((f) => f.p), ...photos.flatMap((p) => [p.p, p.t]), ...shots.map((s) => s.p), ...ups.map((u) => u.p)].filter(Boolean).map((p) => bareOf(p as string)))];
-      paths.sort(); // one order every run, so "files done" means the same files next time
+      paths.sort(); // one order every run
+      // where the last run stopped: the last PATH it finished (not a position: the list changes between runs when a photo is
+      // discarded or a file replaced, and a position would then skip a file, which would expire on an open case)
       const tried = await db.select({ d: schema.auditLog.detail }).from(schema.auditLog)
         .where(and(eq(schema.auditLog.action, "files.keep.try"), sql`${schema.auditLog.detail} LIKE ${k.id + ":%"}`, sql`${schema.auditLog.at} > ${new Date(now.getTime() - EVERY_DAYS * 86_400_000).toISOString()}::timestamp`))
         .orderBy(sql`${schema.auditLog.at} DESC`).limit(1);
-      const from = Math.min(Math.max(0, Number((tried[0]?.d ?? "").split(":").pop()) || 0), paths.length);
+      const last = tried[0]?.d ? tried[0].d.slice(k.id.length + 1) : "";
+      const todo = last ? paths.filter((p) => p > last) : paths;
+      const mark = (path: string) => db.insert(schema.auditLog).values({ orgId: k.orgId, userId: null, action: "files.keep.try", detail: `${k.id}:${path}` }).then(() => {}, () => {});
       let n = 0;
-      for (let i = from; i < paths.length; i += PARALLEL) {
-        if (Date.now() - t0 > BUDGET_MS) {
-          // no `files.keep` mark: the case is not done. Where it stopped is remembered, so the next run goes on from there
-          await db.insert(schema.auditLog).values({ orgId: k.orgId, userId: null, action: "files.keep.try", detail: `${k.id}:${i}` }).catch(() => {});
-          throw new OutOfTime();
-        }
-        n += (await Promise.all(paths.slice(i, i + PARALLEL).map(rewrite))).filter(Boolean).length;
+      for (let i = 0; i < todo.length; i += PARALLEL) {
+        if (Date.now() - t0 > BUDGET_MS) throw new OutOfTime(); // no `files.keep` mark: the case is not done; the try mark below says where to go on
+        const part = todo.slice(i, i + PARALLEL);
+        n += (await Promise.all(part.map(rewrite))).filter(Boolean).length;
+        // late in the run a batch may be the last thing this function does (a big file can outlast the platform's limit): leave
+        // the mark after every batch from then on, so a killed run still moves this case to the back and goes on from here
+        if (Date.now() - t0 > BUDGET_MS / 3 && i + PARALLEL < todo.length) await mark(part[part.length - 1]);
       }
       await db.insert(schema.auditLog).values({ orgId: k.orgId, userId: null, action: "files.keep", detail: k.id }); // last: a failed case is tried again
       out.cases++; out.files += n;

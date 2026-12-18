@@ -607,7 +607,8 @@ def _say_merimen_path(cfg, env=None, out=None) -> list[str]:
                              "WORKER_ACCOUNTS and map it in MRM_PORT_ACCOUNTS.")
     # the plain switches count only as the exact word "on": say what each one came out as, and shout at a value that is set but
     # is not "on" (On, 1, true, yes): it silently means off
-    names = ("EXT_CONNECT", "PHOTO_WORKER", "MERIMEN_LOGIN", "MERIMEN_RELOGIN", "MERIMEN_WRITES", "WORKER_SUBMIT", "WORKER_UI")
+    names = ("EXT_CONNECT", "PHOTO_WORKER", "MERIMEN_LOGIN", "MERIMEN_RELOGIN", "MERIMEN_WRITES", "WORKER_SUBMIT", "WORKER_UI",
+             "MERIMEN_DRYRUN", "WORKER_LOGIN_ONLY", "WORKER_CHROME_AUTO", "STEP2_AI")
     lines.append("switches: " + " ".join(f"{n}={'on' if e.get(n, '') == 'on' else 'off'}" for n in names))
     for n in names:
         v = str(e.get(n) or "")
@@ -625,6 +626,16 @@ def _say_merimen_path(cfg, env=None, out=None) -> list[str]:
     return lines
 
 
+def refuse_mistyped_safety(env=None) -> None:
+    """MERIMEN_DRYRUN and WORKER_LOGIN_ONLY are the two switches somebody sets to hold the worker back. A value that is set but is
+    not exactly "on" (On, 1, true) silently means off, so the worker would write to Merimen or take real jobs: refuse to start."""
+    e = os.environ if env is None else env
+    for n in ("MERIMEN_DRYRUN", "WORKER_LOGIN_ONLY"):
+        v = str(e.get(n) or "").strip()
+        if v and v != "on" and v.lower() not in ("off", "0", "false", "no"):
+            raise SystemExit(f'{n} is set to "{v}", which is not exactly "on" and would count as OFF. Write {n}=on (or {n}=off) and start again.')
+
+
 def fill_slots(cfg, repo, pool, stopping, *, relogin_ready: bool, skip_orgs) -> None:
     """One pass of the slots main loop: claim a job for every free slot, the case uploaded first in front (the claim order)."""
     while pool.free() > 0 and not stopping.is_set():
@@ -638,10 +649,12 @@ def fill_slots(cfg, repo, pool, stopping, *, relogin_ready: bool, skip_orgs) -> 
                              one_chrome=True, no_create=_creates_one_at_a_time() and (pool.create_running() or _CREATE_LOCK.locked()),
                              no_photo=any(j.get("step") == "photo_model" for j in pool.running()))
         except DbError:
-            # the claim may have landed with its answer lost: that row is running under this worker with no slot. Claims and
-            # submits are both on this thread, so any such row outside the pool is exactly that one: back at once, try given back
+            # the claim may have landed with its answer lost: that row is running under this worker with no slot. Only a row locked
+            # during this very claim is that one (a restart orphan, or a job whose outcome could not be written, is older and
+            # keeps its try): back at once, try given back
             try:
-                repo.reclaim_orphans(cfg.worker_id, pool.running_ids(), older_than=0, give_back=True)
+                repo.reclaim_orphans(cfg.worker_id, pool.running_ids(), older_than=0, give_back=True,
+                                     fresh_within=int(time.monotonic() - t0) + 5)
             except (DbError, AttributeError):
                 pass
             raise
@@ -1207,6 +1220,7 @@ def main() -> None:
     except Exception as e:  # noqa: BLE001
         print(f"leftover check failed: {type(e).__name__}", file=sys.stderr, flush=True)
     _close_left_step_tabs(cfg)
+    refuse_mistyped_safety()
     _say_merimen_path(cfg)
     if cfg.login_only:
         # WORKER_LOGIN_ONLY=on (2026-12-02, Mac migration login test): run only housekeeping (heartbeat, Merimen login/re-login,

@@ -30,3 +30,27 @@ test("a stranger's spend marker does not count", () => {
   const comments = [c('stranger', '<!-- plan-review:dots usd=20 -->'), c(REVIEW_BOT, '<!-- plan-review:dots usd=0.5 -->')]
   assert.equal(monthSpend(comments, now), 0.5)
 })
+
+test('the gate fails closed on a missing or mistyped switch, and only the word false turns it off', async () => {
+  const { gateSwitch } = await import('./plan-review.mjs')
+  const on = { enabled: true, gate: true }
+  assert.equal(gateSwitch('true', on), 'on')
+  assert.equal(gateSwitch('false', on), 'off')
+  for (const v of [undefined, '', 'True', '1', 'yes']) assert.equal(gateSwitch(v, on), 'bad', String(v))
+  assert.equal(gateSwitch(undefined, { enabled: true, gate: false }), 'off') // the config itself says no gate
+})
+
+test('«Plan: #N» must name an open issue that carries the plan label', () => {
+  const pcfg = { reviewers: ['grok', 'dots'], trusted: ['owner'], maxRounds: 5, fixLabels: ['fix'], planLabel: 'plan' }
+  const comments = [
+    c('owner', clean('GPR-7-1'), '2026-12-10T00:00:00Z'),
+    c(REVIEW_BOT, clean('DPR-7-1', 'Dots'), '2026-12-10T00:01:00Z'),
+    c('owner', 'Reviews resolved', '2026-12-10T00:02:00Z'),
+  ]
+  const g = (planIssue) => judgeGate({ prBody: 'Plan: #7', prLabels: [], comments, pcfg, planIssue }).green
+  assert.equal(g({ state: 'open', labels: [{ name: 'plan' }] }), true)
+  assert.equal(g({ state: 'closed', labels: [{ name: 'plan' }] }), false) // an old plan, already built
+  assert.equal(g({ state: 'open', labels: [{ name: 'bug' }] }), false)
+  assert.equal(g({ state: 'open', labels: [{ name: 'plan' }], pull_request: {} }), false)
+  assert.equal(g(null), false) // the issue could not be read
+})

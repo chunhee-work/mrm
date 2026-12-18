@@ -42,6 +42,10 @@ def lookup(name, model=""):
     return (m.group(1).replace(",", ""), int(m.group(2)))
 
 
+# a twin that already holds a price: written by its own setprices.mjs run with FORCE=1 (the plain run never touches a priced row)
+SETTLED = "the price settled on its manual copy row (plan #246)"
+
+
 def plan(p, cat, rows, R, model="", twins=None):
     """twins (plan #246 A): {catalogue row full name: value} recorded by manual_prices.py for an N/A catalogue twin of a manual copy
     row; that row gets exactly that value (never its own lookup), so the two rows cannot differ."""
@@ -53,6 +57,12 @@ def plan(p, cat, rows, R, model="", twins=None):
     pn = {l: (re.search(r"\(([^)]+)\)\s*$", l) or [None, None])[1] for _, l, _ in cat}
     for x in rows:
         if x[2] not in ("", "N/A", "0.00"):
+            # review 2026-12-18: a catalogue twin that already holds a price (the other-tier value of the first run) still takes the
+            # price the person settled on its manual copy row, so the two rows never differ
+            fl = re.sub(r"\s+", " ", str(x[4])).strip() if len(x) > 4 and x[4] else x[0]
+            tw = twins.get(fl) or twins.get(x[0])
+            if tw and tw != "0.00" and not (len(x) > 5 and x[5] == "manual") and manual_prices.money(x[2]) != manual_prices.money(tw):
+                out[fl] = (tw, SETTLED, 99)
             continue
         if manual_prices.on() and len(x) > 5 and x[5] == "manual":
             continue  # plan #246 A: manual prices are set by code; a 0.00 manual row is a PRICE STOP waiting for the user, never filled here
@@ -100,9 +110,15 @@ def main():
         pl = plan(p, cat, rows, R, META.get(p, ""), manual_prices.twin_prices(b, p) if manual_prices.on() else None)
         for k, (v, src, n) in pl.items():
             print(f"{p}  {k} -> {v}  ({src}){'  FLAG <5 refs' if n < 5 else ''}", flush=True)
-        if apply and pl:
-            f = os.path.join(H, "s2", f"autoprice_{p}.json"); json.dump({k: v for k, (v, _, _) in pl.items()}, open(f, "w"))
-            print(p, safe("setprices.mjs", c, e, "session_base.txt", f).strip().splitlines()[-1], flush=True)
+        plain = {k: v for k, (v, src, _) in pl.items() if src != SETTLED}
+        forced = {k: v for k, (v, src, _) in pl.items() if src == SETTLED}
+        if apply and plain:
+            f = os.path.join(H, "s2", f"autoprice_{p}.json"); json.dump(plain, open(f, "w"))
+            print(p, (safe("setprices.mjs", c, e, "session_base.txt", f).strip().splitlines() or ["setprices printed nothing"])[-1], flush=True)
+        if apply and forced:
+            # only these keys, with FORCE=1: the catalogue twin already holds the first run's price and must take the settled one
+            f = os.path.join(H, "s2", f"autoprice_settled_{p}.json"); json.dump(forced, open(f, "w"))
+            print(p, (safe("setprices.mjs", c, e, "session_base.txt", f, env={**os.environ, "FORCE": "1"}).strip().splitlines() or ["setprices printed nothing"])[-1], flush=True)
     par(one, plates)
 
 

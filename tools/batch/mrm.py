@@ -7,7 +7,7 @@
 - par(fn, items, n)     run fn(item) for many cases at once (PAR env, default 5)
 - ids(path)             {PLATE: (cid, ext)} from an ids.txt (lines: PLATE cid ext)
 """
-import os, re, subprocess, sys, time
+import os, re, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
 H = os.path.expanduser("~/mrm-bot")
@@ -175,7 +175,7 @@ def sync_session():
     q = newest_session(tabs)
     if q and (q["CFID"], q["CFTOKEN"]) != (old.get("CFID"), old.get("CFTOKEN")):
         # 2026-12-02: swapped in whole (several cases' scripts sync at once after a re-login: a node script must never read half a file)
-        tmp = f"{f}.{os.getpid()}.tmp"
+        tmp = f"{f}.{os.getpid()}.{threading.get_ident()}.tmp"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # a live Merimen session: only this user may read it
         with os.fdopen(fd, "w") as out:
             out.write("&".join(f"{k}={q[k]}" for k in ("CFID", "CFTOKEN", "USID", "RID") if k in q))

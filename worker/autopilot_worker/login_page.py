@@ -85,14 +85,16 @@ def _has(blob: str, phrases: tuple[str, ...]) -> bool:
 def classify_login(*, url: str = "", text: str = "", has_password: bool = False, has_otp: bool = False) -> str:
     """One of success, bad_credentials, locked, otp, unknown. Input text is not copied into the result."""
     blob = (text or "").lower()
+    if _logged_in(url) and not has_password:
+        # a logged-in page is logged in, whatever input names or notice text it carries (a field named like a code box, a home
+        # page notice that says "locked" or "security code")
+        return RESULT_OK
     if _has(blob, _LOCKED):
         return RESULT_LOCKED
     if _has(blob, _OTP):
         return RESULT_OTP
     if _has(blob, _BAD):
         return RESULT_BAD
-    if _logged_in(url) and not has_password:
-        return RESULT_OK  # a logged-in page is logged in, whatever input names it carries (a field named like a code box)
     if has_otp:
         return RESULT_OTP
     return RESULT_UNKNOWN

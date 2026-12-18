@@ -46,7 +46,7 @@ def test_one_failure_stops_further_logins():
     assert bad["blocked"] is True and bad["pause"] is True and bad["resume"] is False
     assert should_login(verify_state=bad["verify_state"], blocked=True, session="expired") is False
     locked = finish_verify("locked")
-    assert locked["verify_state"] == "locked" and "lock" in locked["event"].lower() or "锁定" in locked["event"]
+    assert locked["verify_state"] == "locked" and ("lock" in locked["event"].lower() or "锁定" in locked["event"])
     ok = finish_verify("success")
     assert ok["resume"] is True and ok["blocked"] is False
     assert should_login(verify_state="ok", blocked=False, session="expired") is True
@@ -184,3 +184,104 @@ def test_the_start_lines_name_a_switch_that_is_set_but_not_on():
     assert "PHOTO_WORKER=off" in text and "EXT_CONNECT=on" in text
     assert "WARNING: PHOTO_WORKER is set to a value" in text and "WARNING: EXT_CONNECT" not in text
     assert "MERIMEN_CRED_KEY is not set" in text and "WORKER_DOORBELL is on but" in text
+
+
+def test_a_check_that_never_reached_merimen_is_put_back_not_stopped():
+    # review 2026-12-18 round 3: a claim whose database answer was lost typed nothing, yet 15 minutes later the firm got the
+    # "no clear answer" stop with every job paused
+    from autopilot_worker import loop
+
+    done = []
+
+    class Repo:
+        def stale_checks(self, minutes=15, typed=True):
+            return ["typed1"] if typed else ["never1"]
+
+        def owner_email(self, org):
+            return "o@x.test"
+
+        def finish_verify(self, org, decision, email_to=None, poster=None):
+            done.append((org, bool(decision.get("release")), decision["blocked"], decision["pause"], email_to))
+
+        def claim_verify(self, skip=()):
+            return None
+
+    class Cfg:
+        mailer = None
+
+    loop.verify_once(Cfg(), Repo(), fetch_page=lambda *a, **k: (_ for _ in ()).throw(AssertionError("typed")), master=b"k")
+    assert done == [("never1", True, False, False, None), ("typed1", False, True, True, "o@x.test")]
+
+
+def test_the_typing_mark_and_the_guards_of_a_check_result():
+    import inspect
+
+    from autopilot_worker.store import PgRepo
+
+    sent = []
+
+    class Db:
+        def execute(self, sql, params=()):
+            sent.append(("execute", sql, params))
+            return []
+
+        def batch(self, st):
+            sent.append(("batch", st))
+
+    repo = PgRepo.__new__(PgRepo)
+    repo.db = Db()
+    repo.mark_typing("o1")
+    assert "login_typing" in sent[-1][1] and "self._audit(" not in inspect.getsource(PgRepo.mark_typing)  # strict: a DbError reaches the caller
+    repo.stale_checks(typed=False)
+    assert "NOT EXISTS" in sent[-1][1] and "login_typing" in sent[-1][1]
+    repo.stale_checks()
+    assert "NOT EXISTS" not in sent[-1][1] and "EXISTS" in sent[-1][1]
+    from autopilot_worker.login_page import finish_verify
+
+    repo.finish_verify("o1", finish_verify("unknown"))
+    st = sent[-1][1]
+    # every statement after the guarded UPDATE runs only when that UPDATE changed the row in this transaction
+    assert all("updated_at = now()" in sql for sql, _ in st[1:]), [sql for sql, _ in st[1:] if "updated_at = now()" not in sql]
+    repo.finish_verify("o1", finish_verify("success"))
+    st = sent[-1][1]
+    assert all("updated_at = now()" in sql for sql, _ in st[1:])
+
+
+def test_a_typing_mark_that_cannot_be_written_types_nothing(monkeypatch):
+    from autopilot_worker import chrome_ports, loop
+    from autopilot_worker.db import DbError
+
+    done = []
+
+    class Repo:
+        def stale_checks(self, minutes=15, typed=True):
+            return []
+
+        def claim_verify(self, skip=()):
+            return {"org_id": "o1"}
+
+        def mark_typing(self, org):
+            raise DbError("away")
+
+        def owner_email(self, org):
+            return None
+
+        def finish_verify(self, org, decision, email_to=None, poster=None):
+            done.append(decision)
+
+    class PM:
+        accounts = {"acc": 9322}
+
+        def account(self, org): return "acc"
+        def is_auto(self, org): return False
+
+    class Cfg:
+        mailer = None
+        slots = 1
+
+    monkeypatch.setattr(chrome_ports, "current", lambda cfg: PM())
+    monkeypatch.setattr(chrome_ports, "same_browser", lambda port: True)
+    loop._verify_wait.clear()
+    loop.verify_once(Cfg(), Repo(), fetch_page=lambda *a, **k: (_ for _ in ()).throw(AssertionError("typed")), master=b"k")
+    loop._verify_wait.clear()
+    assert done and done[0].get("release") and done[0]["reason"] == "offline"

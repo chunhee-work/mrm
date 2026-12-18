@@ -493,14 +493,15 @@ def test_a_running_photo_job_keeps_the_claim_from_taking_a_second_one():
 def test_a_claim_whose_answer_was_lost_is_taken_back_at_once():
     from autopilot_worker.db import DbError
 
-    calls = []
+    calls, fresh = [], []
 
     class Repo:
         def claim(self, **k):
             raise DbError("database unreachable")
 
-        def reclaim_orphans(self, worker_id, running, older_than=60, give_back=False):
+        def reclaim_orphans(self, worker_id, running, older_than=60, give_back=False, fresh_within=-1):
             calls.append((worker_id, list(running), older_than, give_back))
+            fresh.append(fresh_within)
             return 1
 
     try:
@@ -509,6 +510,7 @@ def test_a_claim_whose_answer_was_lost_is_taken_back_at_once():
     except DbError:
         pass
     assert calls == [("w1", [3], 0, True)]  # the try is given back: nothing ran
+    assert 5 <= fresh[0] <= 10  # only a row locked during this very claim, not a restart orphan or an unwritten outcome
 
 
 def test_a_restart_orphan_keeps_its_try_counted():
@@ -526,4 +528,28 @@ def test_a_restart_orphan_keeps_its_try_counted():
     repo.db = Db()
     repo.reclaim_orphans("w1", [4, 5])
     repo.reclaim_orphans("w1", [], older_than=0, give_back=True)
-    assert sent == [(0, "w1", 60, "4,5"), (1, "w1", 0, "")]
+    repo.reclaim_orphans("w1", [], older_than=0, give_back=True, fresh_within=6)
+    assert sent == [(0, "w1", 60, -1, 0, "4,5"), (1, "w1", 0, -1, 0, ""), (1, "w1", 0, 6, 6, "")]
+
+
+@needs_pg
+def test_the_lost_claim_take_back_leaves_older_orphans_alone_on_the_engine():
+    from autopilot_worker.jobs import ORPHAN_SQL
+
+    seed = [
+        "INSERT INTO organizations (id, name) VALUES ('o1', 'One')",
+        "INSERT INTO cases (id, org_id, plate, status) VALUES ('c1','o1','A1','phase_a'), ('c2','o1','A2','phase_a'), ('c3','o1','A3','phase_a')",
+        # 1: locked this second (the lost claim). 2: locked 40 s ago (restart orphan / unwritten outcome). 3: locked 5 minutes ago
+        "INSERT INTO jobs (case_id, step, state, locked_by, locked_at, attempts) VALUES "
+        "('c1','phase_a','running','w1', now(), 2), ('c2','phase_a','running','w1', now() - interval '40 seconds', 2), "
+        "('c3','phase_a','running','w1', now() - interval '5 minutes', 2)",
+    ]
+
+    def orphan(give, older, fresh, keep=""):
+        sql, args = to_numbered(ORPHAN_SQL, (give, "w1", older, fresh, max(fresh, 0), keep))
+        return {"sql": sql, "params": args}
+
+    look = {"sql": "SELECT case_id, state, attempts FROM jobs ORDER BY case_id"}
+    r = run([orphan(1, 0, 6), look, orphan(0, 60, -1), look], seed=seed)
+    assert [list(x) for x in r[1]] == [["c1", "queued", 1], ["c2", "running", 2], ["c3", "running", 2]]  # only the fresh claim, try back
+    assert [list(x) for x in r[3]] == [["c1", "queued", 1], ["c2", "running", 2], ["c3", "queued", 2]]  # housekeeping: older than 60 s, try kept

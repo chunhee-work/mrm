@@ -53,9 +53,10 @@ export default function NeedCard({ row, orgId, sent, onSent, onPhotos, onBusy }:
       saving = true;
       const r = await fetch(`/api/cases/${row.id}/files`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ files: done }) });
       if (r.status === 402) { setErr(t("new.noCredits")); return; } // a zip of several cars (or cars at different levels) was refunded: reading it again takes a credit
-      // 409 = the case is no longer waiting for a file: an earlier try DID land (only its answer was lost), or a colleague sent
-      // it. Not an error: show what the server has now
-      if (!r.ok && r.status !== 409) throw new Error("not saved");
+      // 409 = the case is no longer waiting for a file: an earlier try landed (only its answer was lost), or another tab or a
+      // colleague sent one first. THIS file may not be in, so never say "received": show what the server has now and say so
+      if (r.status === 409) { setErr(t("dash.d.moved")); router.refresh(); return; }
+      if (!r.ok) throw new Error("not saved");
       onSent(row.id, "files");
       router.refresh();
     } catch (e) {

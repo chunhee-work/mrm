@@ -39,7 +39,7 @@ export function planConfig(full) {
   }
 }
 
-// ── Pure rules (test/plan-review.test.mjs) ───────────────────────────────────────────────────────────────────────────────
+// ── Pure rules (scripts/plan-review.test.mjs) ───────────────────────────────────────────────────────────────────────────────
 
 const NAMES = { grok: 'Grok', dots: 'Dots' }
 const PREFIX = { grok: 'G', dots: 'D' }
@@ -115,7 +115,18 @@ export function planLine(body) {
  * The gate. `comments` are the plan issue's comments. Green when every enabled reviewer's newest review is clean or at the
  * round cap, and a trusted «Reviews resolved» comment follows the newest review of each.
  */
-export function judgeGate({ prBody, prLabels, comments, issue, pcfg }) {
+/**
+ * The gate's switch. The config says the gate is on; the repository variable PLAN_REVIEW_ENABLED can turn it off, but only with
+ * the exact word `false`. A missing or mistyped variable (deleted, renamed, `True`) is 'bad' and fails the check: it used to
+ * read as "gate off" and turned the required check green on every PR with no sign (review 2026-12-18).
+ */
+export function gateSwitch(value, pcfg) {
+  if (!pcfg.enabled || !pcfg.gate) return 'off'
+  const v = String(value ?? '').trim()
+  return v === 'true' ? 'on' : v === 'false' ? 'off' : 'bad'
+}
+
+export function judgeGate({ prBody, prLabels, comments, issue, pcfg, planIssue }) {
   const line = planLine(prBody)
   if (line.kind === 'missing') return { green: false, why: 'the PR body needs one line «Plan: #N», or «Plan: none (reason)» with a fix label' }
   if (line.kind === 'none') {
@@ -124,6 +135,13 @@ export function judgeGate({ prBody, prLabels, comments, issue, pcfg }) {
     return { green: true, why: 'a fix, exempt from plan review' }
   }
   if (issue !== undefined && line.n !== issue) return { green: false, why: 'internal: wrong plan issue' }
+  if (planIssue !== undefined) {
+    // the number must name a real plan: an open issue with the plan label, not any issue that was once reviewed and resolved
+    const labels = (planIssue?.labels ?? []).map((l) => (typeof l === 'string' ? l : l?.name))
+    if (!planIssue || planIssue.pull_request) return { green: false, why: `#${line.n} is not a plan issue` }
+    if (!labels.includes(pcfg.planLabel)) return { green: false, why: `#${line.n} does not carry the «${pcfg.planLabel}» label` }
+    if (planIssue.state !== 'open') return { green: false, why: `#${line.n} is closed: a plan covers the PR that builds it, open a new plan issue` }
+  }
   let newest = 0
   for (const who of pcfg.reviewers) {
     const rs = reviewsOf(who, comments, line.n, [REVIEW_BOT, ...pcfg.trusted])
@@ -246,12 +264,19 @@ async function review(full, which) {
 async function gate(full) {
   const pcfg = planConfig(full)
   const out = (k, v) => env.GITHUB_OUTPUT && appendFileSync(env.GITHUB_OUTPUT, `${k}=${v}\n`)
-  if (env.PLAN_REVIEW_ENABLED !== 'true' || !pcfg.enabled || !pcfg.gate) return log('gate off: green')
+  const sw = gateSwitch(env.PLAN_REVIEW_ENABLED, pcfg)
+  if (sw === 'off') return log('gate off: green')
+  if (sw === 'bad') {
+    console.log('❌ the repository variable PLAN_REVIEW_ENABLED must be exactly «true» (or «false» to turn the gate off); it is missing or mistyped')
+    out('why', 'PLAN_REVIEW_ENABLED is missing or mistyped')
+    process.exit(1)
+  }
   const ev = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'))
   const pr = ev.pull_request ?? (await gh(`/pulls/${ev.issue?.number}`))
   const line = planLine(pr.body)
   const comments = line.kind === 'plan' ? await all(`/issues/${line.n}/comments`) : []
-  const v = judgeGate({ prBody: pr.body, prLabels: pr.labels.map((l) => l.name), comments, pcfg })
+  const planIssue = line.kind === 'plan' ? await gh(`/issues/${line.n}`).catch(() => null) : undefined
+  const v = judgeGate({ prBody: pr.body, prLabels: pr.labels.map((l) => l.name), comments, pcfg, planIssue })
   console.log(`${v.green ? '✅' : '❌'} ${v.why}`)
   out('why', v.why)
   if (!v.green) process.exit(1)

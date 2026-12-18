@@ -669,3 +669,15 @@ test("continue looks at every Merimen tab and the expiry warning window, nothing
   ];
   assert.deepEqual(merimenTabs(list).map((t) => list.indexOf(t)), [0, 1, 2]);
 });
+
+test("a code box is seen by a camelCase or prefixed field name, and plain words are not one (review 2026-12-18)", async () => {
+  const { otpName } = await import("./cdp.mjs");
+  for (const n of ["txtOTP", "sleOTP", "sleTAC", "otpCode", "userOtp", "otp_code", "txtTACCode", "tac", "TAC", "user-tac"]) assert.ok(otpName(n), n);
+  for (const n of ["contact", "CONTACT", "attachment", "sleREGNO", "ddlbLABTYPE", "username", "", "tactic"]) assert.ok(!otpName(n), n);
+  // the page expression itself: a visible input named txtOTP makes hasOtp true; a hidden one or one named contact does not
+  const page = (inputs) => ({ location: { href: "https://x/" }, document: { readyState: "complete", querySelector: () => null, querySelectorAll: () => inputs } });
+  const run = (inputs) => JSON.parse(vm.runInNewContext(LOGIN_SIGNALS, page(inputs))).hasOtp;
+  assert.equal(run([{ type: "text", offsetWidth: 10, name: "txtOTP" }]), true);
+  assert.equal(run([{ type: "text", offsetWidth: 10, name: "", id: "sleTAC" }]), true);
+  assert.equal(run([{ type: "hidden", offsetWidth: 0, name: "txtOTP" }, { type: "text", offsetWidth: 10, name: "contact" }]), false);
+});

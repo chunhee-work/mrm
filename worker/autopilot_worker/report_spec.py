@@ -98,7 +98,7 @@ def phone(raw: str) -> str:
 
 
 _FRONT = re.compile(r"\b(front|bonnet|grille|grill|radiator|head\s*lamp|headlamp|fog\s*lamp)\b")
-_REAR = re.compile(r"\b(rear|tail|boot|trunk|back\s*door|tailgate)\b")
+_REAR = re.compile(r"\b(rear|tail|boot|trunk|back\s*door|door\s*back|tailgate)\b")
 _SIDE = re.compile(r"\b(door|fender|wing|side|quarter|sill|mirror|lh|rh)\b")
 
 
@@ -112,7 +112,7 @@ def _direction(name: str) -> str | None:
     t = (name or "").lower()
     if _OVERVIEW.search(t):
         return None
-    if _DOOR.search(t) and not re.search(r"back\s*door|tailgate", t):
+    if _DOOR.search(t) and not re.search(r"back\s*door|door\s*back|tailgate", t):  # names.json: "Door Back ..." is the tailgate too
         return "side"
     if _FRONT.search(t):
         return "front"

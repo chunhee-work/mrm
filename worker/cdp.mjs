@@ -192,13 +192,20 @@ export function loginFillExpression(user, pass) {
   })()`;
 }
 
+// A code box by its field name or id: "otp" anywhere, "tac" as its own word. Names are split at camelCase first (txtOTP, sleTAC,
+// txtTACCode), which a case-blind [^a-z] test cannot see (review 2026-12-18). Not: contact, attachment.
+export const otpName = (s) => {
+  const w = String(s || "").replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2").toLowerCase();
+  return w.includes("otp") || /(^|[^a-z])tac([^a-z]|$)/.test(w);
+};
+
 // Read only: what the page looks like after the submit. Never clicks anything (also not on a "Continue Session" page).
 export const LOGIN_SIGNALS = `(() => JSON.stringify({
   href: location.href,
   ready: document.readyState,
   hasPassword: !!document.querySelector("input[type=password]"),
   hasOtp: [...document.querySelectorAll("input")].some((e) => e.type !== "hidden" && !!(e.offsetWidth || e.offsetHeight) &&
-    (e.autocomplete === "one-time-code" || /(^|[^a-z])(otp|tac)([^a-z]|$)/i.test(e.name || ""))),
+    (e.autocomplete === "one-time-code" || (${otpName.toString()})(e.name || "") || (${otpName.toString()})(e.id || ""))),
   text: (((document.querySelector(".error, .err, #msg, .alert, .warning") || {}).innerText) || "").replace(/\\s+/g, " ").slice(0, 500)
 }))()`;
 

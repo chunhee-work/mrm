@@ -115,3 +115,44 @@ Resolution key: **FIX** = changed in this branch, **ACCEPT** = settled, stays as
 | S13 | Major | CI has no lint step (no lint script exists) | ACCEPT: adding a linter is a new dependency and a large unrelated diff |
 | S14 | Major | Fix-loop PRs carry no `Plan:` line | ACCEPT: the Codex fix loop is switched off (owner 2026-12-11) |
 | S15 | Nit | Dead OTP route and states; `add_missing.py` needs the owner's own `caselist.mjs`; admin count details; migration journal; cron for the unused remote-browser sweep; other Nits listed by the reviewers | ACCEPT: no user-visible fault |
+
+## Round 3
+
+Ten fresh reviewers (8 code areas, design, zoom-out). Result: NOT clean. No Blocker; 19 Major, fixed below.
+
+### Earlier fixes that had to be corrected
+
+| # | Finding | Resolution |
+|---|---|---|
+| 12 (again) | The "claim answer lost" take-back also took restart orphans and jobs whose result could not be written, and gave their try back | Only a row locked during that very claim is taken back; run on the engine in a test |
+| 16 (again) | A login check whose database answer was lost typed nothing, yet 15 minutes later the firm got the "no clear answer" stop | A mark is written before anything may be typed; a stale check without it is simply asked again. A result that arrives after the login was saved again pauses and writes nothing |
+| 31 (again) | The new code-box test missed camelCase field names (`txtOTP`, `sleTAC`); notice text on a logged-in page could still block | Names are split at camelCase; a logged-in page wins before any text test |
+| 33 (again) | The file keeper resumed by position, so a changed file list skipped a file; a killed run left no mark | Resumes after the last PATH done, marks after each batch late in the run |
+| 34 (again) | "No longer waiting" closed the popup before the message was read | Message stays, row refreshes |
+| 35 (again) | Start-up switch report left out `MERIMEN_DRYRUN`, `WORKER_LOGIN_ONLY`, `WORKER_CHROME_AUTO`, `STEP2_AI` | Added; the worker refuses to start on a mistyped value of the two hold-back switches |
+| R1 new-case | A platform 502 (function died) was read as "nothing was made", so a retry could make a second, charged case | Only our own 502 with the body `store` means that |
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 39 | Major (security) | The Step 2 planner could open another firm's case folder on the Mac mini, and its last line is shown on the caller's case page | FIX (partial): every other case folder and case file present at start is denied by name, plus the login user's hidden home files. See S16 |
+| 40 | Major | A worker restart (every deploy) used a try of each running Phase job; a third try became a stop for a person; a planner killed by the restart became "plan not written" | FIX: put back with the try given back |
+| 41 | Major | "Plan beside the photos" planned from the draft of the model's names, not the final names | FIX: the draft is made again on the final names first |
+| 42 | Major | Case folders of deleted cases stayed on the Mac mini for ever | FIX: hourly sweep purges folders of deleted, done or gone cases |
+| 43 | Major | Plan gate went green when its switch variable was missing or mistyped; `Plan: #N` accepted any old resolved issue | FIX: fails closed; the issue must be open and carry the plan label |
+| 44 | Major | A photo name replaced by the rules kept the dropped name's confidence, so nobody was asked to confirm it | FIX: capped below "sure" |
+| 45 | Major | "Door Back ..." photos counted as side impact; a tight `KIA/CERATO` gave a wrong make | FIX |
+| 46 | Major | A catalogue twin row kept its first price after the person settled a different price on its manual copy row | FIX: settled before the price fill; the twin is written with the settled price in its own forced write. See S17 |
+| 47 | Major | `applyall.mjs` could print the session in an error line; `relabel` / `reorder` printed "saved" with no Save button; `chkorder` read a logged-out page as "0 photos" | FIX |
+| 48 | Major | Admin cost page showed an ended credit as available | FIX |
+| 49 | Minor | Puchong postcodes read as Petaling Jaya; a photo job's "worker error" overwrote the case's stop reason; tests that could not fail (`and`/`or` order) | FIX |
+
+### Settled in round 3, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S16 | Major | Rest of #39: a case folder made while a planner runs is not in its deny list, and web search could carry text out | ESCALATE: web search is the owner's choice (2026-12-15); a full fix needs the planner's read access limited to its own case by allow rules, which must be tried on the Mac mini's Claude Code first |
+| S17 | Major | #46 changes a live Merimen write (`setprices.mjs` with FORCE for the twin) | Needs a live test on spare case 22322366 before it is trusted, with S1-S3 |
+| S18 | Nit | Stop texts say "press 完成 again" where only Try again (or Undo + 完成) starts a new Phase B | ACCEPT: the stop popup's button is Try again; texts are matched by `case-stop.ts` |
+| S19 | Nit | Other Nits listed by the reviewers (labour regex order, dead name-map rules, health port on all interfaces, heartbeat throttle, relogin tab on time-out, launchd plist not in the repo, `run_job` load outside the retry, CI `--if-present`, Strix skipped on fork PRs) | ACCEPT: no user-visible fault on the live path |

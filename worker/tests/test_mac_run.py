@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from autopilot_worker import mac_phase, mac_plan, mac_run
+from autopilot_worker import mac_phase, mac_plan, mac_run, store
 from test_create_spec import PROFILE, WORKSHOP
 from test_merimen_report import report_case
 
@@ -247,6 +247,7 @@ def test_model_text_from_phase_a_is_kept_for_phase_b(tmp_path):
 
 def test_switch_reads_the_env():
     assert mac_phase.enabled({"WORKER_MAC_SCRIPTS": "on"}) and not mac_phase.enabled({})
+    assert all(mac_phase.enabled({"WORKER_MAC_SCRIPTS": v}) for v in ("On", "1", "true")) and not mac_phase.enabled({"WORKER_MAC_SCRIPTS": "off"})
 
 
 def test_a_test_run_on_a_new_case_does_not_stop_on_the_worklist_line(tmp_path):
@@ -402,7 +403,7 @@ def test_live_phase_a_needs_the_report_saved_and_no_pink_fields(tmp_path):
         assert not run.ok and why in run.stops[-1]
 
 
-def test_a_run_cut_off_or_crashed_is_put_back_while_tries_are_left_then_is_a_stop(tmp_path):
+def test_a_run_cut_off_or_crashed_is_put_back_while_tries_are_left_then_is_a_stop(tmp_path, monkeypatch):
     """A worker restart kills the batch scripts (code -15); an empty page read makes a script raise. Neither waits for a person
     while the job has tries left; an unclear create still does."""
     for run_, why in ((mac_run.MacRun(phase="A", code=-15, stops=["phase_a.py ended with code -15"]), "restarted"),
@@ -414,6 +415,14 @@ def test_a_run_cut_off_or_crashed_is_put_back_while_tries_are_left_then_is_a_sto
         d.attempts = 3
         o = mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path / why), runner=lambda *a, **k: run_)
         assert o.job_state == "failed" and o.case_status == "waiting_user" and o.event.startswith("Phase A stopped")
+    # the worker itself stopped the script (a deploy): never a try, also on the third claim, and the case's error is left alone
+    monkeypatch.setattr(mac_run, "STOPPING", True)
+    d = FakeDriver()
+    d.attempts = 3
+    killed = mac_run.MacRun(phase="A", code=-15, stops=["phase_a.py ended with code -15"])
+    o = mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path / "k"), runner=lambda *a, **k: killed)
+    assert o.job_state == "requeue" and o.error == "worker_restart" and o.error in store.WAITS
+    monkeypatch.setattr(mac_run, "STOPPING", False)
     unclear = mac_run.MacRun(phase="A", code=-15, stops=["STOP: BNN6055 not created again: an earlier submit of this batch did not report its result"])
     d = FakeDriver()
     d.attempts = 1
