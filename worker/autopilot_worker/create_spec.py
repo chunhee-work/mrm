@@ -297,9 +297,10 @@ def build_spec(case_data: dict | None, plate: str, profile: dict | None, worksho
     if ins_name == "Liberty":
         reg, src = liberty_region(_s(police.get("place"))), ""
         if reg is None:  # owner 2026-11-29: not a stop while the bundle still tells where it happened
-            from .my_postcode import lookup
+            from .my_postcode import address_postcode, lookup
 
-            pc = (re.search(r"\b\d{5}\b", _s(police.get("loss_postcode")) + " " + _s(police.get("place"))) or [""])[0]
+            # review r14: the place's number only through address_postcode (never a lot number: "LOT 10234 KG X, KEMAMAN" is not Penang)
+            pc = (re.search(r"\b\d{5}\b", _s(police.get("loss_postcode"))) or [""])[0] or address_postcode(_s(police.get("place")), _s(police.get("loss_state")))
             hit = lookup(pc) if pc else None
             for txt, what in ((hit[1] if hit else "", "the accident postcode"), (_s(police.get("loss_state")), "the accident state"),
                               (_s(police.get("station")), "the police station")):

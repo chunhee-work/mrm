@@ -1,4 +1,4 @@
-// listprice.mjs <cid> <ext> <session file> (owner 2026-12-11 "it should never change the price, when the car got price for those";
+// listprice.mjs <session file> <cid> <ext> (owner 2026-12-11 "it should never change the price, when the car got price for those";
 // web WUH1984 + 7 b16 cases had catalogue price boxes shifted down after manual rows inserted mid-table). every catalogue row whose price box differs from its catalogue (list) price gets the
 // list price back, in ONE page load (row numbers cannot move between the read and the write), one Save, then a fresh read to verify.
 // Rows with no list price (manual rows, N/A rows priced by us) are never touched. Prints {set, after_mismatch}.

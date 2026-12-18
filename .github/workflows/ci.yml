@@ -1,5 +1,5 @@
 # CI: the check the fix loop watches (fix-loop-ci-failure.yml listens for this exact name, "CI").
-# Autopilotclaim website only: checks run inside web/. Passes while web/package.json does not exist yet.
+# The website (web/), the worker and the Mac batch scripts. A missing web/package.json fails the run (review r12).
 name: CI
 
 on:
@@ -62,7 +62,7 @@ jobs:
         run: |
           python -m pip install -r worker/requirements.txt
           # review r12: the production Merimen scripts are compiled / parsed even where their browser tests skip (no Chromium in CI)
-          python -m py_compile tools/batch/*.py tools/step2/*.py typesafe/photo_train/predict_case.py typesafe/photo_train/zones.py typesafe/photo_train/build_priors.py typesafe/photo_train/name_rules.py typesafe/photo_train/name_map.py tools/naming-desk/naming.py
+          python -m py_compile tools/batch/*.py tools/step2/*.py typesafe/photo_train/predict_case.py typesafe/photo_train/zones.py typesafe/photo_train/build_priors.py typesafe/photo_train/name_rules.py typesafe/photo_train/name_map.py tools/naming-desk/naming.py typesafe/step2_plan.py typesafe/partmatch.py
           for f in tools/mrm-bot/*.mjs worker/*.mjs; do node --check "$f"; done
           python -m pytest worker/tests -q
           node --test worker/cdp.test.mjs

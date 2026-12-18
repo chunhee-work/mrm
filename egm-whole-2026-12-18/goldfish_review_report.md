@@ -480,3 +480,32 @@ Ten fresh reviewers. Result: NOT clean (0 Blocker, 7 Major). All fixed.
 | # | Sev | Finding | Resolution |
 |---|---|---|---|
 | S32 | Nit | Accepted: wait lines for chrome_wait/create_busy each minute (auto Chrome off in production); downloads before the session check; 404 retries; doorbell keeps Neon awake for non-claimable queued jobs; bare int() errors in config; manual_price.py is old-path only; agent settings folder owner check (per-user temp on the Mac); Jev rows in the Users AI cost; Jev `in` check; migrate.ts without a transaction (hand-run with the owner's OK); read-try count over the case's life; Replace files + Read again in the same instant; zip-split lock by size; discard of another tab's in-flight upload; import name order on early returns; unreachable branches in case-detail / view; LOGGEDOUT first chunk resume; intake.py legacy imports; rc_api page index; manual-prices test name; apply_plan CP value without "@"; plan-gate `labeled`/`reopened` issue events; PICKUP_RE 4WD/DC; NaN guard (S31); stale mac_headstart comments and its second backdating; give-back retries in the pipeline's gate race | ACCEPTED |
+
+## Round 14
+
+Ten fresh reviewers. Result: NOT clean (0 Blocker, 9 Major). All fixed.
+
+### Earlier fixes that had to be corrected
+
+| # | Finding | Fix |
+|---|---|---|
+| 102 (again) | The address-postcode rule still took "LOT PT 12345", "HS(D) 23456", "12345 KG BUKIT" as postcodes, dropped a real KL-block postcode written with "SELANGOR", and the Liberty branch still read any 5-digit group in the place (a lot number in Kemaman gave "Northern") | Title words (PT, PTD, HS(D), GERAN, PLOT, …) before the number and street words after it refuse it; KL, Selangor and Putrajaya count as one area; the Liberty branch uses the same rule. Tested |
+| 104 (again) | Two car folders beside a loose file were still sent as ONE case when the drop was re-sent with the button; a wrapper folder (X/X/CAR1, X/X/CAR2) was one case; a loose document in a car folder with two document sub-folders split it | A loose document makes that folder the case; loose photos are looked through and the form refuses to send cars beside loose files (new wording in three languages); a lone wrapper folder is looked through only when a split follows. Tested |
+| 103 (again) | A waiting_user page polled every 30 s with no end (the naming turn and every stop), keeping Neon awake; after 完成 it said "creating the case" | It polls only once 完成 is pressed; the line says the Phase B step then |
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 106 | Major | The same-plate wait wrote its put-back without the "still ours" guard and without the resend on a lost answer | FIX: through apply_outcome like every outcome. Tested |
+| 107 | Major | A failing Step 2 draft (step2_plan.py) in Phase A/B left the previous draft in place as if made on these names; CI never compiled step2_plan.py / partmatch.py | FIX: the old tick/miss files are removed and a NOTE line printed; both compiled in CI |
+| 108 | Major | The Mac estimate filler set Grille Front = Broken (owner correction FB438: Cut); the worker port already had it | FIX: the rule in estfill (and so fillempty/applyall), playbook 08 list updated |
+| 109 | Major | A Paint Manufacturer popup that never opened left the paint unset with no word (playbook 08: first on the check-before-submit list) | FIX: "PAINT NOT SET" line, shown as a note on the "Ready to submit" event |
+| 110 | Minor | worker_restart read as a possible logout; keepalive crash when node is missing; Phase B re-upload time-out crash and no "docs now" check; upload time-out crash in photos.py; naming.py build crash on a row with no name; the NEEDS A NAME stop line cut off past 400 characters; a second open Phase B could be queued; listprice usage line; dead Anthropic constants; stale CI / DECISIONS comments | FIX |
+
+### Settled in round 14, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S33 | Major | The "spare case 22322366" named in CLAUDE.md for Merimen tests is a real claim (TAP9700); the scripts use sandbox 21499064 | ESCALATED to the owner: which case is allowed for tests; the instructions are the owner's to change |
+| S34 | Nit | Accepted: a `failed` case with a Merimen case does not hold the plate for the same firm (a deliberate, tested rule; the close-case button follows); pwset calls PWEdit directly instead of clicking the Miscellaneous tab (needs a live Merimen test; now reported when it fails); checkout bookkeeping after a created bill; plan-review concurrency from a stranger's comment; price_lookup exit code; tight make text; Rear Lamp inner/outer; LOGGEDOUT in selcheck/gonext/tickall; crash hook in relabel/reorder; killed re-upload tab; same-name manual rows on re-apply; setqty #n prefix keys; mac_plan folder made before the try; head-start s2_runs location; MANUAL_PRICES strip; cost-report and credit-route nits; save_consent order; email throw in production | ACCEPTED |

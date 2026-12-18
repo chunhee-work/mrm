@@ -1,3 +1,4 @@
+import types
 """Owner 2026-12-05: a second case of one plate waits until the first is finished, and a finished case's customer files leave
 the Mac mini at once."""
 import os
@@ -112,12 +113,12 @@ def test_run_job_waits_without_opening_anything_when_another_case_of_the_plate_g
     monkeypatch.setenv("WORKER_MAC_SCRIPTS", "on")
     monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path))
     repo = _Repo(ahead=("ABC1", True))
-    assert loop.run_job(None, repo, JOBA, inspect=None, namer=None, driver=None, download=None) == "phase_a"
+    assert loop.run_job(types.SimpleNamespace(worker_id="w1"), repo, JOBA, inspect=None, namer=None, driver=None, download=None) == "phase_a"
     o = repo.applied[0]
     assert o.error == PLATE_BUSY and "ABC1" in o.event and "完成" in o.event and "Claude" not in o.event
     # another firm's case: no fix this user cannot do, nothing about that case
     other = _Repo(ahead=("ABC1", False))
-    loop.run_job(None, other, {**JOBA, "id": 5}, inspect=None, namer=None, driver=None, download=None)
+    loop.run_job(types.SimpleNamespace(worker_id="w1"), other, {**JOBA, "id": 5}, inspect=None, namer=None, driver=None, download=None)
     assert "完成" not in other.applied[0].event and "account" not in other.applied[0].event
 
 

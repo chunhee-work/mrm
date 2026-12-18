@@ -369,7 +369,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
   async function send(files: File[]) {
     if (busy) return; // a second click while uploading does nothing
     if (askWs && !wsNow.current) { setMsg(t("new.pickWs")); return; }
-    { const gs = groupsOf(files, (f) => pathOfFile.get(f) ?? [], isDocFile); if (gs.length >= 2 && gs.every((g) => g.name)) return sendGroups(files, gs); } // several folders: one case each
+    { const gs = groupsOf(files, (f) => pathOfFile.get(f) ?? [], isDocFile); if (gs.length >= 2 && gs.every((g) => g.name)) return sendGroups(files, gs); if (gs.length >= 3 && gs.some((g) => !g.name)) { setMsg(t("new.groupMixed")); return; } } // several folders: one case each
     if (!files.some((f) => kindOf(f) === "pdf" || (kindOf(f) === "bundle_zip" && zipPdf.current.get(keyOf(f)) !== false))) {
       const photoZip = files.find((f) => kindOf(f) === "bundle_zip");
       setMsg(photoZip ? t("new.zipNoPdf", { name: photoZip.name }) : t("new.noDocs")); return;

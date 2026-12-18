@@ -493,3 +493,9 @@ def test_r13_a_lot_number_in_an_address_is_never_taken_as_its_postcode():
     assert mp.address_postcode("NO 5, JALAN A, 10234 KEMAMAN, TERENGGANU", "Terengganu") == ""  # a Penang number with a Terengganu state
     # no city read: the address's own town, never George Town / Butterworth from the lot number
     assert mp.guess_city(postcode="", state="", address="LOT 10234 KG X, KEMAMAN, TERENGGANU")[0] == "Kemaman"
+    # review r14: title words, street words after the number, and the KL/Selangor block
+    assert mp.address_postcode("LOT PT 12345, KG BUKIT, KEMAMAN", "") == ""
+    assert mp.address_postcode("HS(D) 23456 MUKIM X", "") == ""
+    assert mp.address_postcode("GERAN 24000, KEMAMAN", "") == ""
+    assert mp.address_postcode("12345 KG BUKIT BESAR", "") == ""
+    assert mp.address_postcode("NO 3, JALAN B, 53100 GOMBAK, SELANGOR", "Selangor") == "53100"

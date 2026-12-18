@@ -30,6 +30,7 @@ function cond(name){var n=(name||'').toLowerCase().replace(/sensor holes?/g,'hol
  if(/glass|window/.test(n))return'Cracked';
  if(/sensor/.test(n))return'Necessary';
  if(/clip|retainer|\bguide\b|nozzle|grommet|washer/.test(n))return'Necessary';
+ if(/^(grille front|front grille)$/.test(n.replace(/\s*\[.*$/,'').trim()))return'Cut'; // review r14 / user FB438: Grille Front = Cut, not Broken (as merimen_estimate.py)
  if(/trim|finisher|garnish|moulding|spoiler|skirt|extractor vent|\bvent\b|badge|emblem|grille|\bmask\b|valance|\bcover\b|cladding|\bflap\b|deflector/.test(n))return'Broken';
  if(/rim|tyre|wheel/.test(n))return'Bent';
  if(/absorber|control arm|tie rod|crossmember|drive ?shaft|stabilizer|\blink\b|knuckle/.test(n))return'Bent';
@@ -90,4 +91,5 @@ await page.waitForLoadState('networkidle',{timeout:1500}).catch(()=>{}); // the 
 await page.goto(url,{waitUntil:'domcontentloaded'}); await page.waitForTimeout(3500);
 const vr=await page.evaluate(()=>{var pn=+(document.querySelector('[name=PROWCNT]')||{}).value||0;var filled=0,empty=0;for(var i=1;i<=pn;i++){var e=document.querySelector('[name=PDC'+i+']');if(!e)continue;var ppt=document.querySelector('[name=PPT'+i+']');if(!ppt)continue;var tr=ppt.closest('tr');var hasName=tr&&[...tr.querySelectorAll('td')].some(td=>{var t=(td.innerText||'').trim();return t&&!/^[<>=*]$/.test(t);});if(!hasName)continue;if((e.value||'').trim())filled++;else empty++;}var g=(window.gPWM||{})[0]||{};var pwv=[];var mn2=+(document.querySelector('[name=MROWCNT]')||{}).value||0;for(var k=1;k<=mn2;k++){var m=document.querySelector('[name=MMI'+k+']');if(!m)continue;var tr=m.closest('tr');var t=(tr?tr.textContent:'').replace(/\s+/g,' ');if(/Paintwork/i.test(t))pwv.push(t.trim().slice(0,28)+'='+m.value);}return 'PDC filled='+filled+' empty='+empty+' | PW['+pwv.join('; ')+'] | PaintMan='+((document.getElementById('pwm_man0')||{}).innerText||'?')+' custom='+(g.manCustom||'')+' consum='+(g.csmb||0);});
 console.log(PLATE+' VERIFY '+vr);
+if(!/^man=/.test(String(paintRes)))console.log(PLATE+' PAINT NOT SET ('+paintRes+'): Paint Manufacturer not chosen, check by hand'); // review r14: playbook 08 - first on the check-before-submit list, never silent
 await page.close().catch(()=>{});await b.close();

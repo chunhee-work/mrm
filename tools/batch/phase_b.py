@@ -100,8 +100,11 @@ def redrop(p, ids, old, new, lf, b):
         js.append(j[0])
     open(mark, "w").close()
     for j in js:   # photoplan.json holds the final plan by now: slice [j, j+1) = that file with its final name
-        o = run("uploadphotos.mjs", p, *ids, str(j), str(j + 1), timeout=1200)  # review r13: above the script's 900 s wait
-        if any(x in o for x in LOGOUT) or "reading 'value'" in o:   # never sent again blind
+        try:
+            o = run("uploadphotos.mjs", p, *ids, str(j), str(j + 1), timeout=1200)  # review r13: above the script's 900 s wait
+        except subprocess.TimeoutExpired:  # review r14: a run over its limit is a cut upload, never a crash of Phase B
+            o = "ABORT batch (ran over)"
+        if any(x in o for x in LOGOUT) or "reading 'value'" in o or "docs now" not in o:   # never sent again blind; r14: only a finished upload counts
             print(f"   {p}: re-upload of the dropped photo stopped (logout or page not loaded)"); return None
     time.sleep(10)
     M2 = read()
@@ -178,7 +181,10 @@ def main():
                 # Merimen holds exactly the plan file (a hand fix, or a put-back whose relabel had finished): that is the old plan now
                 oldplan[p] = fileplan[p]; json.dump(oldplan[p], open(os.path.join(b, f"oldplan_{p}.json"), "w"))
     o = subprocess.run([sys.executable, ND, "final", rep, db, *plates], capture_output=True, text=True)
-    print("1 final names:", (o.stdout + o.stderr).strip()[-400:])
+    fo = (o.stdout + o.stderr).strip()
+    print("1 final names:", fo[-400:])
+    for l in fo.splitlines():  # review r14: the NEEDS A NAME stop line in full, however long the cut above is
+        if "NEEDS A NAME" in l and l not in fo[-400:]: print(l)
     if o.returncode != 0:   # review 2026-12-18: the old final_<P>.json (model names) must never stand in for the user's final names
         print(f"STOP: {' '.join(plates)} naming.py final failed (exit {o.returncode}): no final names, nothing was changed in Merimen"); sys.exit(1)
     o = subprocess.run([sys.executable, ND, "plan", rep, b, *plates], capture_output=True, text=True)
@@ -255,6 +261,13 @@ def main():
                                 f"s2/tick_{p}{SUF}.json", f"s2/miss_{p}{SUF}.json"], cwd=H, capture_output=True, text=True,
                                env={**os.environ, "VEHICLE": data[p]["case"]["veh"].get("modelText", "")})
             open(os.path.join(H, "s2", f"plan_{p}{SUF}.log"), "w").write(r.stdout + r.stderr)
+            if r.returncode != 0:  # review r14: an older draft must not stay as if it were made on these names
+                for n in (f"tick_{p}{SUF}.json", f"miss_{p}{SUF}.json"):
+                    try:
+                        os.remove(os.path.join(H, "s2", n))
+                    except OSError:
+                        pass
+                print(f"   NOTE {p}: draft plan failed (exit {r.returncode}): {(r.stderr or r.stdout).strip()[-120:]}")
         print(f"4 {p}: new names {changed or '-'} | removed {gone or '-'}" + ("" if os.path.exists(cat) else " | NO head-start catalogue"))
         json.dump({"new": changed, "removed": gone}, open(os.path.join(b, f"revise_{p}.json"), "w"), indent=1)
 

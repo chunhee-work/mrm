@@ -267,7 +267,7 @@ def _may_come_from_logout(job: dict, outcome: Outcome, seen_login: bool) -> bool
     single exception: Phase A's photo step that itself found the login form (an upload cut off by the logout)."""
     if outcome.job_state not in ("failed", "requeue") or _not_merimen(outcome):
         return False
-    if outcome.error in ("create_busy", "chrome_wait", "chrome_restarted"):  # no Merimen page, or the Chrome itself went away (plan #254): no logout
+    if outcome.error in ("create_busy", "chrome_wait", "chrome_restarted", "worker_restart"):  # no Merimen page, or the Chrome itself went away (plan #254): no logout
         return False
     if outcome.job_state == "requeue" or outcome.error == "worker error":
         return True
@@ -1138,7 +1138,7 @@ def run_job(cfg: Config, repo: PgRepo, job: dict, **kw) -> str:
     case = repo.load(job["case_id"])
     wait, lock = _plate_wait(repo, job, case if isinstance(case, dict) else None)
     if wait:
-        repo.apply(job, Outcome("requeue", error=PLATE_BUSY, event=wait))
+        apply_outcome(repo, job, Outcome("requeue", error=PLATE_BUSY, event=wait), cfg.worker_id)  # review r14: guarded and resent like every outcome
         return job["step"]
     try:
         return _run_job(cfg, repo, job, case=case, **kw)

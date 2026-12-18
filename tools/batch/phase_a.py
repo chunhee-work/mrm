@@ -714,6 +714,13 @@ def main():
                                 f"s2/tick_{p}.json", f"s2/miss_{p}.json"], cwd=H, capture_output=True, text=True,
                                env={**os.environ, "VEHICLE": data[p]["case"]["veh"].get("modelText", "")})
             open(os.path.join(H, "s2", f"plan_{p}.log"), "w").write(r.stdout + r.stderr)
+            if r.returncode != 0:  # review r14: never leave an older draft behind as if it were this one
+                for n in (f"tick_{p}.json", f"miss_{p}.json"):
+                    try:
+                        os.remove(os.path.join(H, "s2", n))
+                    except OSError:
+                        pass
+                return f"{p}: NOTE draft plan failed (exit {r.returncode}): {(r.stderr or r.stdout).strip()[-120:]}"
             return f"{p}: catalogue {len(json.load(open(os.path.join(H, 's2', f'cat_{p}.json')))['cat'])} items, draft plan ok"
         for l in par(cat, ok):
             print("   " + l)

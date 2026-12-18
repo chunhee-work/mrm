@@ -72,7 +72,8 @@ export default function CaseView({ c }: { c: CaseDetail }) {
   const yourTurn = photoTurn || wsTurn;
   // poll while the case moves by itself (read, then the worker's steps); stop when it waits for a person or is done
   // review r13: waiting_user too (a Merimen-login pause puts Phase A/B cases there): the page sees the worker go on by itself
-  const moving = working || ["naming", "phase_a", "phase_b", "checking", "waiting_user"].includes(c.status);
+  // review r14: only once the photos are done (before that a waiting_user page waits for a person and polling keeps Neon awake)
+  const moving = working || ["naming", "phase_a", "phase_b", "checking"].includes(c.status) || (c.status === "waiting_user" && !!c.desk?.doneAt);
   // Fast only while something is in progress: the system is working, or "Read again" was pressed and its answer is still out.
   // On the user's turn nothing here waits for the system, but it still works behind (photos are still being brought in, the
   // worker makes the case in Merimen): a look now and then is enough, and the photo count can be up to SLOW_MS behind.
@@ -138,7 +139,7 @@ export default function CaseView({ c }: { c: CaseDetail }) {
   // where the case is and what comes next (owner 2026-11-27: after "Read" the page said nothing about what happens now,
   // whose turn it is, or what comes after). The system's turn says "nothing for you to do"; the user's turn has the button.
   const later = !working && !failed && !pending && c.status !== "done"; // read, and the work goes on after it
-  const nowKey = wsTurn ? "case.now.ws" : yourTurn ? "case.now.you" : ({ naming: "case.now.naming", phase_a: "case.now.phase_a", waiting_user: "case.now.phase_a", phase_b: "case.now.phase_b", checking: "case.now.checking" } as Record<string, string>)[c.status];
+  const nowKey = wsTurn ? "case.now.ws" : yourTurn ? "case.now.you" : ({ naming: "case.now.naming", phase_a: "case.now.phase_a", waiting_user: c.desk?.doneAt ? "case.now.phase_b" : "case.now.phase_a", phase_b: "case.now.phase_b", checking: "case.now.checking" } as Record<string, string>)[c.status];
   const nextKey = yourTurn ? (c.status === "waiting_user" ? "case.next.phase_b" : "case.next.phase_a")
     : c.status === "naming" ? "case.next.you"
     : c.status === "phase_a" ? (c.desk?.doneAt ? "case.next.phase_b" : "case.next.you")

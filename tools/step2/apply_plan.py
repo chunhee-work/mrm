@@ -350,6 +350,8 @@ def one(p):
         o=run('estfill.mjs',p,'session_base.txt','extmap_b4.json','v'); est=[l[:120] for l in o.splitlines() if 'set PDC' in l or 'PDC filled' in l][:2]
         if any('PDC filled' in l for l in est): break
     print('  est',est)
+    for l in o.splitlines():
+        if 'PAINT NOT SET' in l: print(l.strip()[:160],flush=True)   # review r14: a note on the ready event (mac_run)
     if P.get('qty'): o=run('setqty.mjs',c,e,'session_base.txt',json.dumps(P['qty'])); print('  qty',o.strip()[-120:])
     if P.get('cmt'):
         # 2026-11-11 TBH3142: a manual COPY row has the same display name as its catalogue row (Bumper Clips, Door Striker…);

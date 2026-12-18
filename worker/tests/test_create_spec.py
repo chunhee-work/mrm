@@ -91,6 +91,12 @@ def test_liberty_region_comes_from_the_postcode_state_or_station_and_says_so():
         cd["police"].update(police)
         s = build_spec(cd, "BNN6055", PROFILE, WORKSHOP)
         assert s.branch_match == want and any(said in w for w in s.warnings)
+    # review r14: a lot number in the place is not the accident postcode (10234 would be Penang, "Northern")
+    cd = case_data()
+    cd["at_fault"]["policy"]["insurer"] = "Liberty General Insurance Berhad"
+    cd["police"].update({"place": "LOT 10234 KG X, KEMAMAN", "loss_postcode": "", "loss_state": "Terengganu"})
+    s = build_spec(cd, "BNN6055", PROFILE, WORKSHOP)
+    assert s.branch_match == "^East\\ Coast"
 
 
 def test_no_claimant_insurance_is_blank_but_an_unusable_one_stops():

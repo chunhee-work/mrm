@@ -704,9 +704,12 @@ class PgRepo:
             pm = " AND (coalesce(car_model, '') NOT IN ('', 'OTHER') OR coalesce(case_data->'client_vehicle'->>'model', '') <> '')" \
                 " AND (photos_claude_at IS NULL OR NOT EXISTS (SELECT 1 FROM organizations o WHERE o.id = cases.org_id AND o.photo_fallback = 'ask')) AND NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = cases.id AND step = 'photo_model' AND state = 'queued')" if step == "photo_model" else \
                 " AND photos_done_at IS NOT NULL" if step == "phase_b" else ""  # 完成 taken back while Phase A ran: the next press queues it
+            # review r14: never a second open Phase B of the case (a Try again re-queued the stopped one while Phase A ran)
+            one = " AND NOT EXISTS (SELECT 1 FROM jobs WHERE case_id = cases.id AND step = 'phase_b' AND id <> %s AND state IN ('queued', 'running'))" \
+                if step == "phase_b" else ""
             st.append((
-                "INSERT INTO jobs (case_id, step, state) SELECT %s, %s, 'queued' WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + pm + ")",
-                (job["case_id"], step, job["case_id"]) + final_args,
+                "INSERT INTO jobs (case_id, step, state) SELECT %s, %s, 'queued' WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s" + final_sql + pm + one + ")",
+                (job["case_id"], step, job["case_id"]) + final_args + ((job["id"],) if one else ()),
             ))
         ok_ids = [int(r["id"]) for r in outcome.photo_rows or [] if not r.get("failed") and r.get("id") is not None]
         if ok_ids:

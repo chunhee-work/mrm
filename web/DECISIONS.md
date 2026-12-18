@@ -160,7 +160,7 @@ Cloudflare Turnstile checks **sign-up, log-in and forgot-password** for bots (ow
 - **`PLATFORMS_FIXTURE`** (JSON file) replaces readings for local screenshots only; ignored when `NODE_ENV=production` or on Vercel.
 - **Logos** are the owner's set (2026-12-08), 128 px PNGs in `public/admin/platforms/`.
 
-- 2026-12-08 (owner, later): Platforms sits under Workflow in the admin menu. Anthropic shows "API" and a US$200 monthly free credit bar; cost = only the part above US$200. TypeSafe (Jev) is free. No plan subtitle repeats "Free". Vercel has no meters (its call/server-time numbers are only in its own dashboard). Mac mini ring is always green; the (i) still explains offline / disk full. Summary: cost card is the big one; "Needs a look" and "How to read this" are two small cards beside it.
+- 2026-12-08 (owner, later): Platforms sits under Workflow in the admin menu. Anthropic shows "API" and a US$200 monthly free credit bar; cost = only the part above US$200 (review r14: the US$200 is a one-off grant that ends on its expiry date, `creditConfig()`; after it the whole month counts). TypeSafe (Jev) is free. No plan subtitle repeats "Free". Vercel has no meters (its call/server-time numbers are only in its own dashboard). Mac mini ring is always green; the (i) still explains offline / disk full. Summary: cost card is the big one; "Needs a look" and "How to read this" are two small cards beside it.
 
 ## Doorbell: the Mac mini stops keeping Neon awake (2026-12-08, plan #273)
 - Owner 2026-12-08 17:32 MYT chose "门铃" (doorbell) instead of paying for Neon Launch. Neon free compute ran at 24/7 because the worker asked Neon every 2 s.

@@ -78,9 +78,7 @@ export type Readings = {
 
 const GB = 1024 ** 3;
 const DB_DOWN = "Could not read our database";
-/** Anthropic gave us a ONE-OFF US$200 API credit (granted 20 Nov, ends 23 Dec 2026; owner Console check 2026-12-10); we pay only above it. */
-export const ANTHROPIC_FREE_USD = 200;
-export const ANTHROPIC_EXPIRES = "2026-12-23";
+// Anthropic gave us a ONE-OFF US$200 API credit (granted 20 Nov, ends 23 Dec 2026; owner Console check 2026-12-10): see creditConfig().
 
 /** Share of the plan used, 0-100+, or null when either side is unknown or there is no limit. */
 export function pctOf(m: Pick<Meter, "used" | "limit">): number | null {

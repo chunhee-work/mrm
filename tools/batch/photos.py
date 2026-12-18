@@ -144,7 +144,10 @@ def upload(b, plates):
         def send1(frm, to):
             """Upload plan[frm:to] once. A logout is NEVER answered by running the same upload again (that re-sends what landed before it,
             DCD4004): after the relogin the list is read and the upload goes on from what is there. -> False when it had to stop."""
-            o = run("uploadphotos.mjs", p, c, e, str(frm), str(to), timeout=3600)
+            try:
+                o = run("uploadphotos.mjs", p, c, e, str(frm), str(to), timeout=3600)
+            except subprocess.TimeoutExpired:  # review r14: a cut upload, read again and resumed like any other
+                o = "ABORT batch (ran over)"
             # review r12: done only when the script reached its closing "docs now" line (a crash before its handler, or a kill,
             # prints neither ABORT nor a logout and is a cut upload too)
             if not any(x in o for x in LOGOUT) and "reading 'value'" not in o and "ABORT batch" not in o and "docs now" in o:

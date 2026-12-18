@@ -139,20 +139,34 @@ def lookup(postcode: str) -> tuple[str, str] | None:
     return None
 
 
+_LOT_BEFORE = re.compile(r"\b(?:LOT|NO|JALAN|JLN|BATU|KM|BLOK|BLOCK|UNIT|LORONG|LRG|PT|PTD|PTB|HS\s*\(?[DM]\)?|HSD|HSM|GERAN|GRN|PLOT|PN|GM|LADANG)\b[\s.:#-]*$", re.I)
+_STREET_AFTER = re.compile(r"\b(?:JALAN|JLN|LORONG|LRG|TAMAN|TMN|KAMPUNG|KAMPONG|KG|BATU|LOT|NO|BLOK|BLOCK|UNIT|LEBUH|PERSIARAN|SIMPANG|BT|KM|MUKIM|DAERAH)\b", re.I)
+
+
 def address_postcode(address: str, state: str = "") -> str:
-    """review r13: the postcode written inside an address, or "". Only the LAST 5-digit group counts, and only when nothing but town
-    or state words follows it ("LOT 10234 KG X, KEMAMAN" holds a lot number, not a postcode); when a state was read, the number's
-    own state must agree with it."""
+    """review r13/r14: the postcode written inside an address, or "". Only the LAST 5-digit group counts, never one right after a
+    lot / title word (LOT, PT, PTD, HS(D), GERAN, PLOT, NO, JALAN, ...), and only when what follows it is a short place name: no
+    digits, no street words, at most five words ("LOT 10234 KG X, KEMAMAN" and "12345 KG BUKIT" hold a lot number, not a postcode).
+    When a state was read, the number's own state must agree with it; Kuala Lumpur, Selangor and Putrajaya count as one
+    (53100 is a KL block that covers Gombak, Selangor)."""
     ms = list(re.finditer(r"\b(\d{5})\b", address or ""))
     if not ms:
         return ""
     m = ms[-1]
-    if re.search(r"\d", address[m.end():]) or re.search(r"\b(?:LOT|NO|JALAN|JLN|BATU|KM|BLOK|BLOCK|UNIT|LORONG|LRG)\b\.?\s*$", address[:m.start()], re.I):
+    tail = address[m.end():]
+    if re.search(r"\d", tail) or _STREET_AFTER.search(tail) or len(re.findall(r"[A-Za-z]+", tail)) > 5:
+        return ""
+    if _LOT_BEFORE.search(address[:m.start()]):
         return ""
     got = lookup(m.group(1))
-    if not got or (state and _key(got[1]) != _key(state)):
+    if not got or (state and _area(got[1]) != _area(state)):
         return ""
     return m.group(1)
+
+
+def _area(state: str) -> str:
+    k = _key(state)
+    return "klang valley" if k in ("kuala lumpur", "selangor", "putrajaya") else k
 
 
 def guess_city(*, postcode: str, state: str, address: str) -> tuple[str, str, str]:
