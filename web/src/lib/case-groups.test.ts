@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { groupsOf } from "./case-groups";
+import { groupsOf, mixedRefused } from "./case-groups";
 
 const f = (name: string) => new File(["x"], name);
 const run = (rows: [string, string[]][]) => {
@@ -56,4 +56,19 @@ test("review r15: a loose photo beside a wrapper does not merge the cars below i
 });
 test("review r16: a PDF beside a photo folder is one named group plus the loose PDF (the form keeps it one case)", () => {
   assert.deepEqual(run([["claim.pdf", []], ["x.jpg", ["Photos"]]]), [["", 1], ["Photos", 1]]);
+});
+const refused = (rows: [string, string[]][]) => {
+  const map = new Map<File, string[]>();
+  const files = rows.map(([n, p]) => { const x = f(n); map.set(x, p); return x; });
+  return mixedRefused(groupsOf(files, (x) => map.get(x) ?? []), (x) => /\.(pdf|zip)$/i.test(x.name));
+};
+test("review r17: a loose PDF beside a Photos folder is one case (not refused)", () => {
+  assert.equal(refused([["claim.pdf", []], ["x.jpg", ["Photos"]]]), false);
+});
+test("review r17: a car folder with a PDF beside a loose PDF of another car is refused", () => {
+  assert.equal(refused([["claim.pdf", ["CFE4197"]], ["JMS1491.pdf", []]]), true);
+});
+test("review r17: two car folders beside a loose file are refused; folders alone are not", () => {
+  assert.equal(refused([["a.pdf", ["CFE4197"]], ["b.pdf", ["JMS1491"]], ["x.jpg", []]]), true);
+  assert.equal(refused([["a.pdf", ["CFE4197"]], ["b.pdf", ["JMS1491"]]]), false);
 });

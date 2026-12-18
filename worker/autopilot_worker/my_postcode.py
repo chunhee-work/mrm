@@ -152,7 +152,8 @@ def address_postcode(address: str, state: str = "") -> str:
     lot / title word (LOT, PT, PTD, HS(D), GERAN, PLOT, NO, JALAN, ...), and only when what follows it is a short place name: no
     digits, no street words, at most five words ("LOT 10234 KG X, KEMAMAN" and "12345 KG BUKIT" hold a lot number, not a postcode).
     When a state was read, the number's own state must agree with it; Kuala Lumpur, Selangor and Putrajaya count as one
-    (53100 is a KL block that covers Gombak, Selangor)."""
+    (53100 is a KL block that covers Gombak, Selangor). The postcode is kept for the address; guess_city still names the city
+    only by the exact state, so a Selangor address with 53100 falls back to the state's main town (flagged on the case)."""
     ms = list(re.finditer(r"\b(\d{5})\b", address or ""))
     if not ms:
         return ""
@@ -161,7 +162,10 @@ def address_postcode(address: str, state: str = "") -> str:
     town_first = any(re.match(r"[\s,]*" + re.escape(t.upper()) + r"\b", tail.upper()) for t in _TOWNS)  # r15: a known town ("BATU PAHAT")
     # r16: a town not in the table ("68100 BATU CAVES, SELANGOR") is kept when the number's own state agrees with the state read
     got0 = lookup(m.group(1))
-    town_first = town_first or bool(state and got0 and _area(got0[1]) == _area(state) and not _LOT_BEFORE.search(address[:m.start()]))
+    # r17: but never a street word first ("24123 KG BUKIT BESAR" stays a lot number); BATU counts only before a name ("BATU CAVES")
+    w = [x.upper() for x in re.findall(r"[A-Za-z]+", tail)]
+    street_first = bool(w) and bool(_STREET_AFTER.fullmatch(w[0])) and not (w[0] == "BATU" and len(w) > 1 and not _STREET_AFTER.fullmatch(w[1]))
+    town_first = town_first or bool(state and got0 and _area(got0[1]) == _area(state) and not street_first and not _LOT_BEFORE.search(address[:m.start()]))
     if re.search(r"\d", tail) or (_STREET_AFTER.search(tail) and not town_first) or len([w for w in re.findall(r"[A-Za-z]+", tail) if w.upper() not in _STATE_WORDS]) > 5:
         return ""
     if _LOT_BEFORE.search(address[:m.start()]):

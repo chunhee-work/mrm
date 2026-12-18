@@ -352,7 +352,12 @@ def one(p):
     print('  est',est)
     for l in o.splitlines():
         if 'PAINT NOT SET' in l: print(l.strip()[:160],flush=True)   # review r14: a note on the ready event (mac_run)
-    if P.get('qty'): o=run('setqty.mjs',c,e,'session_base.txt',json.dumps(P['qty'])); print('  qty',o.strip()[-120:])
+    if not any('PDC filled' in l for l in est):   # review r17: the details page never loaded twice: conditions, misc and paint were not written
+        for l in o.splitlines():
+            if 'NOTLOADED' in l: print(p,'ESTIMATE DETAILS NOT SET:',l.strip()[:120],flush=True); break
+    if P.get('qty'):
+        o=run('setqty.mjs',c,e,'session_base.txt',json.dumps(P['qty'])); print('  qty',o.strip()[-120:])
+        for k in re.findall(r'NOT SET ([^,\n\]\'"]+)',o): print(p,'QTY NOT SET',k.strip(),flush=True)   # review r17: a plan quantity that matched no row
     if P.get('cmt'):
         # 2026-11-11 TBH3142: a manual COPY row has the same display name as its catalogue row (Bumper Clips, Door Striker…);
         # a plain name key gave BOTH rows the same comment -> use setcmt's 'Name#n' keys (#1 = catalogue row, #2 = the later manual copy).

@@ -635,7 +635,7 @@ def main():
             r.update({k: v for k, v in rep.get(p, {}).items() if k == "betterment"}); rep[p] = r
         json.dump(rep, open(rf, "w"), indent=1)
         out = safe("reportpar.mjs", ",".join(ok), "session_base.txt", rf, *([] if TEST else ["save"]), timeout=2400)
-        print("\n".join("   " + l for l in out.splitlines() if re.match(r"^\S+: ", l)))
+        print("\n".join("   " + l for l in out.splitlines() if re.match(r"^\S+: ", l) or "REPORT FIELD GUESSED" in l))  # review r17: a note
         # Mac b19 2026-12-16: a save that did not reach the next page -> show Merimen's own message (was hidden: "JPJ Log Book No should be specified.")
         al = list(dict.fromkeys(l.strip() for l in out.splitlines() if re.match(r"^\s+\[\d+\] ", l)))
         if al:
@@ -709,6 +709,10 @@ def main():
             return
         os.makedirs(os.path.join(H, "s2"), exist_ok=True)
         def cat(p):
+            try:  # review r17: an old catalogue file is never read as this run's (selcat2 writes none on a page that did not load)
+                os.remove(os.path.join(H, "s2", f"cat_{p}.json"))
+            except OSError:
+                pass
             o = safe("selcat2.mjs", *I[p], "session_base.txt", f"s2/cat_{p}.json")
             fin = os.path.join(b, "report", f"final_{p}.json")
             if not os.path.exists(os.path.join(H, "s2", f"cat_{p}.json")) or not os.path.exists(fin):
@@ -729,7 +733,7 @@ def main():
                         os.remove(os.path.join(H, "s2", n))
                     except OSError:
                         pass
-                return f"{p}: NOTE draft plan failed (exit {r.returncode}): {(r.stderr or r.stdout).strip()[-120:]}"
+                return f"{p}: NOTE draft plan failed (exit {r.returncode}): {" ".join((r.stderr or r.stdout or "").split())[-120:]}"
             return f"{p}: catalogue {len(json.load(open(os.path.join(H, 's2', f'cat_{p}.json')))['cat'])} items, draft plan ok"
         for l in par(cat, ok):
             print("   " + l)

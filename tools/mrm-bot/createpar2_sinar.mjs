@@ -84,6 +84,8 @@ async function createOne(ctx,PLATE){
   await T('sleCURINSCOID',D.insCOID);
   const chk=await page.evaluate(()=>{function g(n){var e=document.querySelector('[name='+n+']');return e?e.value:'?';}return {repName:g('ddlbREPCOIDTEXT'),rep:g('ddlbREPCOID'),man:g('ddlbMan'),model:g('ddlbModel'),cur:g('sleCURINSCOID')};});
   if(!DO){ await page.close(); return PLATE+' FILL v=next2 '+log.join(' ')+' '+JSON.stringify(chk); } // v=next2: this copy writes create_next_<PLATE> and reports only Merimen's ANSWER in MSG (phase_a.py asks for it)
+  // review r17: the submit run looks the workshop up again; a Lookup that found nothing this time never presses Next with no repairer
+  if(!/^\d+$/.test(String(chk.rep||'').trim())){await page.close();return PLATE+': ERR workshop not selected on the submit form, Next not pressed';}
   // website worker: the form's own hints as they stand before Next, so MSG below holds only what Merimen ANSWERED (a page still
   // loading after Next shows the same hints and must not read as a rejection: phase_a.py retries only on a real message)
   const MSGS=()=>page.evaluate(()=>{var o=[];document.querySelectorAll('*').forEach(e=>{var t=(e.childNodes[0]&&e.childNodes[0].nodeValue||'').trim();if(t&&/should|required|must|invalid|specified|cannot|please|exist|duplicate/i.test(t)&&e.offsetParent!==null&&t.length<160)o.push(t);});return [...new Set(o)];});

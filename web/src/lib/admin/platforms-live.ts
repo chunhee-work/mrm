@@ -8,6 +8,7 @@ import { hostOf, pickWorker, ONLINE_SEC } from "./flow-place";
 import { ANTHROPIC_ONLY } from "./queries";
 import { r2Config, r2ListSized } from "@/lib/store/r2";
 import { cycleOf, monthOf, NEON_CU, RESEND_CYCLE_DAY, RESEND_CYCLE_MINUTE, type Readings } from "./platforms";
+import { paymentsMode } from "@/lib/payments/packs"; // review r17: one reading of PAYMENTS_MODE
 
 // The live numbers behind /admin/platforms. Read-only. Every source is independent: one that fails or has no key
 // gives null with a short reason, never an error page. Nothing here prints or returns a key.
@@ -170,7 +171,7 @@ export async function readPlatforms(db: Db = defaultDb, now = new Date()): Promi
     anthropic: { monthUsd: fromBill ?? (ownRow === null ? null : n(own.ai_usd)), missing: fromBill === null && ownRow === null ? "Could not read our database" : undefined, source: fromBill !== null ? "live" : "ours", credit: credit ? { used: credit.used, total: credit.total, expires: credit.expires, purchasedLeft: credit.purchasedLeft, purchasedAsOf: credit.purchasedAsOf, expired: credit.expired, purchasedNow: credit.purchasedNow } : null },
     jev: { monthCalls: n(own.jev_n), monthUsd: own.jev_usd === null || own.jev_usd === undefined ? (n(own.jev_n) ? null : 0) : n(own.jev_usd) },
     resend: { month: n(own.em_month), today: n(own.em_today) },
-    payments: { lsSales: n(own.ls_n), lsUsd: n(own.ls_cents) / 100, toyyibSales: n(own.ty_n), mode: process.env.PAYMENTS_MODE === "live" ? "live" : "test" },
+    payments: { lsSales: n(own.ls_n), lsUsd: n(own.ls_cents) / 100, toyyibSales: n(own.ty_n), mode: paymentsMode() },
     github: gh,
     dbDown,
     mac: { online, cpu: host.cpu, memUsedGb: host.memUsedGb, memTotalGb: host.memTotalGb, diskUsedGb: host.diskUsedGb, diskTotalGb: host.diskTotalGb, busy, slots: host.slots },

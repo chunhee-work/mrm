@@ -19,6 +19,9 @@ from . import agent, progress, rules
 
 STUCK_MIN = 15
 CAR_WAIT_H = 4
+# review r17: orgs whose login check was put back because no Chrome of their own is set up (loop.verify_once): their cases wait
+# with no end, so WORKER_ALERT_EMAIL is mailed once per org (org id only)
+NO_CHROME: dict[str, str] = {}
 
 
 def _state_path() -> str:
@@ -27,12 +30,14 @@ def _state_path() -> str:
 
 def _load() -> dict:
     try:
-        d = json.load(open(_state_path(), encoding="utf-8"))
+        with open(_state_path(), encoding="utf-8") as f:  # review r17: the file is closed at once
+            d = json.load(f)
         return {"stuck": [int(x) for x in d.get("stuck", [])][-200:], "billing": float(d.get("billing") or 0), "pull": bool(d.get("pull")),
                 "pull_at": float(d.get("pull_at") or 0), "car": [str(x) for x in d.get("car", [])][-200:],
-                "car_seen": {str(k): float(v) for k, v in dict(d.get("car_seen") or {}).items()}}
+                "car_seen": {str(k): float(v) for k, v in dict(d.get("car_seen") or {}).items()},
+                "nochrome": [str(x) for x in d.get("nochrome", [])][-200:]}
     except (OSError, ValueError, TypeError):
-        return {"stuck": [], "billing": 0.0, "pull": False, "pull_at": 0.0, "car": [], "car_seen": {}}
+        return {"stuck": [], "billing": 0.0, "pull": False, "pull_at": 0.0, "car": [], "car_seen": {}, "nochrome": []}
 
 
 def _save(st: dict) -> None:
@@ -40,7 +45,8 @@ def _save(st: dict) -> None:
         p = _state_path()
         with open(p + ".tmp", "w", encoding="utf-8") as f:
             json.dump({"stuck": st["stuck"][-200:], "billing": st["billing"], "pull": st["pull"], "pull_at": st.get("pull_at", 0.0),
-                       "car": st.get("car", [])[-200:], "car_seen": st.get("car_seen", {})}, f)
+                       "car": st.get("car", [])[-200:], "car_seen": st.get("car_seen", {}),
+                       "nochrome": st.get("nochrome", [])[-200:]}, f)
         os.replace(p + ".tmp", p)
     except OSError:
         pass
@@ -178,6 +184,17 @@ def _check(cfg, repo, *, now=time.time) -> list[str]:
                       "finish it (its user can delete it only once it has failed; never delete it by hand in the database)."):
                 st["car"].append(case_id)
                 done.append(f"car:{case_id}")
+    fixed = (os.environ.get("WORKER_ALERT_EMAIL") or "").strip()
+    for org, why in list(NO_CHROME.items()):
+        if org in st["nochrome"] or not fixed:
+            continue
+        if _send(cfg, fixed, "一个账号没有自己的工作浏览器 / An account has no worker Chrome of its own",
+                  f"账号 {org} 的 Merimen 登录检查一直被放回（{why}）：工作电脑上没有给它开的 Chrome，它的案子会一直排队。"
+                  "请按「每个账号一个 Chrome」的上线步骤给它开好（WORKER_CHROME_AUTO 或 WORKER_ORG_ACCOUNTS）。"
+                  f" / The Merimen login check of account {org} keeps being put back ({why}): no Chrome of its own is set up on the worker "
+                  "computer, so its cases wait with no end. Please set one up (WORKER_CHROME_AUTO or WORKER_ORG_ACCOUNTS)."):
+            st["nochrome"].append(org)
+            done.append(f"nochrome:{org}")
     if done:
         _save(st)
     return done

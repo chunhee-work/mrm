@@ -67,10 +67,12 @@ page.on('dialog',async d=>{await d.accept().catch(()=>{});});
 // price field (PPT) can still be empty — same race as addparts.mjs. Keep
 // the original fixed wait here instead of the element-presence poll.
 await page.goto(url,{waitUntil:'domcontentloaded'}); await page.waitForTimeout(4000);
+// review r17: a login page, or a Session Timeout / Not Logged page without a password box (as chkorder.mjs reads it)
+const outPage=async()=>(await page.locator('input[type=password]').count().catch(()=>0))>0||/session\s*time\s*out|not\s*logged/i.test(await page.evaluate(()=>document.body?document.body.innerText.slice(0,2000):'').catch(()=>''));
 const paintRes=await paintStep(page);
 await page.goto(url,{waitUntil:'domcontentloaded'}); await page.waitForTimeout(4000);
 // review r16: a details page that did not load is never "filled" (no PDC filled line -> apply_plan.py runs estfill once more)
-if(!(await page.evaluate(()=>!!document.querySelector('[name=PROWCNT]')).catch(()=>false))){console.log(PLATE+' '+((await page.locator('input[type=password]').count().catch(()=>0))?'LOGGEDOUT':'NOTLOADED')+' estimate details page did not load: nothing set');await page.close().catch(()=>{});process.exit(1);}
+if(!(await page.evaluate(()=>!!document.querySelector('[name=PROWCNT]')).catch(()=>false))){console.log(PLATE+' '+((await outPage())?'LOGGEDOUT':'NOTLOADED')+' estimate details page did not load: nothing set');await page.close().catch(()=>{});process.exit(1);}
 const plan=await page.evaluate(({condSrc,miscSrc})=>{
   var cond=eval('('+condSrc+')'); var misc=eval('('+miscSrc+')');
   function rowName(el){var tr=el.closest('tr');if(!tr)return'';var tds=tr.querySelectorAll('td');for(var j=0;j<tds.length;j++){var t=(tds[j].innerText||'').trim();if(t&&!/^[<>=*]$/.test(t))return t;}return'';}
@@ -91,6 +93,8 @@ await clickOks(page,{max:3,gap:1200}); // a second confirm dialog may follow the
 await page.waitForLoadState('networkidle',{timeout:1500}).catch(()=>{}); // the save round-trip may still be in flight after the OK dialog is gone
 // same reason as the two gotos above: element presence isn't proof the price field settled
 await page.goto(url,{waitUntil:'domcontentloaded'}); await page.waitForTimeout(3500);
+// review r17: the reload after the Save did not load: nothing could be checked (no PDC filled line -> apply_plan runs estfill once more)
+if(!(await page.evaluate(()=>!!document.querySelector('[name=PROWCNT]')).catch(()=>false))){console.log(PLATE+' '+((await outPage())?'LOGGEDOUT':'NOTLOADED')+' VERIFY: PAINT NOT SET (not checked, the page did not load after Save)');await page.close().catch(()=>{});process.exit(1);}
 const vr=await page.evaluate(()=>{var pn=+(document.querySelector('[name=PROWCNT]')||{}).value||0;var filled=0,empty=0;for(var i=1;i<=pn;i++){var e=document.querySelector('[name=PDC'+i+']');if(!e)continue;var ppt=document.querySelector('[name=PPT'+i+']');if(!ppt)continue;var tr=ppt.closest('tr');var hasName=tr&&[...tr.querySelectorAll('td')].some(td=>{var t=(td.innerText||'').trim();return t&&!/^[<>=*]$/.test(t);});if(!hasName)continue;if((e.value||'').trim())filled++;else empty++;}var g=(window.gPWM||{})[0]||{};var pwv=[];var mn2=+(document.querySelector('[name=MROWCNT]')||{}).value||0;for(var k=1;k<=mn2;k++){var m=document.querySelector('[name=MMI'+k+']');if(!m)continue;var tr=m.closest('tr');var t=(tr?tr.textContent:'').replace(/\s+/g,' ');if(/Paintwork/i.test(t))pwv.push(t.trim().slice(0,28)+'='+m.value);}return 'PDC filled='+filled+' empty='+empty+' | PWEDIT='+(typeof PWEdit==='function'?1:0)+' | PW['+pwv.join('; ')+'] | PaintMan='+((document.getElementById('pwm_man0')||{}).innerText||'?')+' custom='+(g.manCustom||'')+' consum='+(g.csmb||0);});
 console.log(PLATE+' VERIFY '+vr);
 {const pm=vr.match(/PaintMan=(.*) custom=(\S*)/)||[];if(/PWEDIT=1/.test(vr)&&(!pm[1]||pm[1].trim()==='?'||pm[2]!=='anything'))console.log(PLATE+' PAINT NOT SET ('+paintRes+', page: '+(pm[1]||'?').trim()+'/'+(pm[2]||'')+'): Paint Manufacturer not saved as Other/anything, check by hand');} // review r15/r16: judged only from the page after the reload // review r14: playbook 08 - first on the check-before-submit list, never silent

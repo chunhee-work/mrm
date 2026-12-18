@@ -470,6 +470,10 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
         before = _verify_wait.get(org) or {"n": 0, "reason": None}
         n = before["n"] + 1
         _verify_wait[org] = {"until": t + verify_wait_seconds(n), "n": n, "reason": reason}
+        if reason in ("shared_chrome", "no_account"):  # review r17: this org has no Chrome of its own: the operator is mailed (alerts)
+            from . import alerts
+
+            alerts.NO_CHROME[str(org)] = reason
         if before["reason"] != reason:
             decision = {**decision, "audit": reason}
             print(f"login check put back, no try counted: reason={reason}", file=sys.stderr, flush=True)

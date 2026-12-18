@@ -567,3 +567,33 @@ Late round-16 report (Merimen scripts): 2 more Major, fixed in the same commit.
 |---|---|---|---|
 | 109 (again) | Major | PAINT NOT SET was skipped whenever the first page load had no paint editor, even when the reloaded page showed the paint unset; a popup that failed on a re-run gave a false note | Judged only from the page after the reload (paint editor present, manufacturer read, custom = "anything") |
 | 114 | Major | A details page that did not load was reported as "filled" (every read null-guarded), so misc prices and paint were never written and estfill was never run again | estfill prints NOTLOADED / LOGGEDOUT and saves nothing; apply_plan then runs it once more; the code-only condition rules are now listed in playbook 08 |
+
+## Round 17
+
+10 fresh reviewers (8 code areas, design, zoom-out). Not clean: 7 Major, all fixed below.
+
+### Earlier fixes corrected
+
+| # | Finding | Fix |
+|---|---|---|
+| 104 (again) | Round 16 let one car folder holding a PDF plus a loose PDF of another car go through as one charged case | One rule `mixedRefused` (case-groups.ts) used by the send, the drop hand-off and the warning: refused when two or more folders sit beside loose files, or one folder with a document sits beside a loose document; a Photos folder plus a loose PDF stays one case. Tested |
+| 112 (again) | `bash -n a b` parses only `a`: the Mac setup script was never syntax-checked | One `bash -n` per file |
+| 102 (again) | Round 16's "state agrees" branch let "24123 KG BUKIT BESAR" (Terengganu) pass as a postcode | A street word right after the number is a lot number, state or not; BATU counts only before a name ("BATU CAVES"). Tested |
+| 109 (again) | The reload after the details Save that did not load printed no PAINT NOT SET and no LOGGEDOUT | estfill checks that page too: NOTLOADED / LOGGEDOUT, exit 1, apply_plan runs it once more; a Session Timeout page counts as logged out |
+| 103 (again) | The step line said "enter the login again" when the details were incomplete or a phone code was asked | Same key as the login banner (`pf.needTitle`, else `loginLine`) |
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 115 | Major | A plan quantity matching no row (`NOT SET <key>` from setqty) was silent: wrong quantity, no note | apply_plan prints `<P> QTY NOT SET <key>`; QTY NOT SET, comment NOT SET and ESTIMATE DETAILS NOT SET are notes on the ready event (carried over a finish-only run). Tested |
+| 116 | Major | reportpar's red-box filler picked the first option of an empty required dropdown (labour type, city, state) and the report showed ✅ | Still saved (owner: never stop at a Merimen step), but `<P> REPORT FIELD GUESSED: <field>` is printed and becomes a note on the case |
+| 117 | Major | The create submit run pressed Next even when its own workshop Lookup found nothing | Refused with `: ERR workshop not selected on the submit form, Next not pressed` before the create mark |
+| 118 | Major | A second firm with no Chrome of its own waits for ever in silence (login check put back as shared_chrome / no_account) | WORKER_ALERT_EMAIL is mailed once per org; the real fix (WORKER_CHROME_AUTO rollout, plan #254) is for the owner. Tested |
+| 119 | Minor | platforms-live read PAYMENTS_MODE raw; draft-plan failure notes kept a broken tail; `_fresh_draft` could delete a newer draft; head start could plan from an old catalogue file; toyyibPay used only the first success row; brief.md price order; roof lining rule missing from playbook 08; alerts file handle; test fuse not reset; dead `photosTodo`; MRM_PORT_ACCOUNTS missing from .env.example; rollback command without HOME | Fixed as described |
+
+### Settled in round 17, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S37 | Nit | Accepted: apply-path phase_b status over a paused Phase B (display only); enqueue guard test; sync.sh collect leak pattern and npm install (hand-run); model swaps with an empty vehicle (tests pin today's naming); waiting_user with 0 photos; case-credit races (S10); Phase B put back after 完成 undone (ms window, scripts are re-runnable); selcheck/tickall/gonext LOGGEDOUT words; narrpar saves twice; applyall paint check (flag off); worker-beat pagination; LEASE_SEC duplicated; agent retry sleep vs STOPPING; settings file pile-up; relogin int cast; the postcode rules should later be frozen behind a table of real addresses | ACCEPTED |

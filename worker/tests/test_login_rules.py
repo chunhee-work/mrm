@@ -226,3 +226,17 @@ def test_a_long_same_car_wait_mails_the_host_address_once(monkeypatch):
     alerts.check(cfg, R({"o1"}), now=lambda: 1000.0 + 10 * h)  # it no longer waits: forgotten, a new wait is timed afresh
     waiting.append(("case-7", "case-1"))
     assert alerts.check(cfg, R({"o1"}), now=lambda: 1000.0 + 11 * h) == []
+
+
+def test_an_org_with_no_chrome_of_its_own_mails_the_operator_once(monkeypatch):
+    """review r17: a login check put back as shared_chrome waits with no end: WORKER_ALERT_EMAIL is told once per org."""
+    from autopilot_worker import alerts
+
+    mails = []
+    monkeypatch.setenv("WORKER_ALERT_EMAIL", "ops@x")
+    monkeypatch.setattr(alerts, "NO_CHROME", {"org-b": "shared_chrome"})
+    cfg = SimpleNamespace(mailer=lambda to, subj, html: mails.append((to, subj)))
+    r = _Repo(set())
+    assert alerts.check(cfg, r, now=lambda: 1e6) == ["nochrome:org-b"]
+    assert alerts.check(cfg, r, now=lambda: 1e6 + 1) == []
+    assert mails and mails[0][0] == "ops@x"

@@ -1291,6 +1291,16 @@ def test_a_paint_not_set_line_is_a_note_not_a_stop(tmp_path):
     assert mac_run._APPLY_NOTE.search(out)
 
 
+def test_qty_and_estimate_details_not_set_are_notes(tmp_path):
+    """review r17: a plan quantity that matched no row, and a details page that never loaded, reach the ready event as notes."""
+    for i, line in enumerate(("BNN6055 QTY NOT SET Grille Clips", "BNN6055 ESTIMATE DETAILS NOT SET: BNN6055 NOTLOADED estimate details page did not load",
+                 "BNN6055 comment NOT SET Bumper Front", "BNN6055 REPORT FIELD GUESSED: ddlbLABTYPE (no match)")):
+        (tmp_path / str(i)).mkdir()
+        run = mac_run.parse("B", "BNN6055", 0, line + "\n", _batch(tmp_path / str(i)))
+        assert run.stops == [] and any(line.split()[1] in n for n in run.notes), line
+        assert "GUESSED" in line or mac_run._APPLY_NOTE.search(line)  # the report line is Phase A, not the apply stage
+
+
 def test_draft_and_naming_build_failures_are_notes(tmp_path):
     """review r16: the round-14/15 lines reach the ready event as notes."""
     for i, out in enumerate(("   NOTE BNN6055: draft plan failed (exit 1): x\n", "   NOTE BNN6055: naming page build failed (exit 1): x\n")):

@@ -95,12 +95,12 @@ _STOP = [
 # tried once and could not do is a NOTE on the "ready to submit" event, never a case stop
 # finish.py: a planned / Thatcham delete still on the page after the automatic second delrow; apply_plan.py: a planned part with no
 # catalogue name (left out), Thatcham labour Merimen kept ticked, a misc Merimen does not keep / list (review round 11)
-_NOTE = [re.compile(r"PRICES NOT WRITTEN|NOT DELETED|AUTO MANUAL ROW NOT ADDED|AUTO MANUAL ROWS \(|THATCHAM LABOUR STILL TICKED|MISC NOT TICKED|PAINT NOT SET|draft plan failed|naming page build failed")]
+_NOTE = [re.compile(r"PRICES NOT WRITTEN|NOT DELETED|AUTO MANUAL ROW NOT ADDED|AUTO MANUAL ROWS \(|THATCHAM LABOUR STILL TICKED|MISC NOT TICKED|PAINT NOT SET|QTY NOT SET|comment NOT SET|ESTIMATE DETAILS NOT SET|draft plan failed|naming page build failed|REPORT FIELD GUESSED")]
 # notes of the apply stage (Select Parts, manual rows, estimate details): a finish-only run of the same names does not run that
 # stage again, so these carry over to its ready event; every other note (final checks, NOT DELETED, ADD?) comes from finish.py,
 # which runs again and says it afresh (review round 12)
 _APPLY_NOTE = re.compile(r"did not fully land|not confirmed twice|AUTO MANUAL ROW NOT ADDED|AUTO MANUAL ROWS \(|THATCHAM LABOUR STILL TICKED|"
-                         r"MISC NOT TICKED|PAINT NOT SET|Select Parts ticking printed nothing|the manual rows printed nothing|"
+                         r"MISC NOT TICKED|PAINT NOT SET|QTY NOT SET|comment NOT SET|ESTIMATE DETAILS NOT SET|Select Parts ticking printed nothing|the manual rows printed nothing|"
                          r"the estimate details \(conditions, misc, paint\) printed nothing")
 # naming.py prints these without the plate (one case = one batch, so they are this case's): the photo list was not built
 _PRICE_STOP = re.compile(r"^(?:PRICE|HINGE) STOP (\S+) (.+)$")  # tools/step2/manual_prices.py, finish.py (plan #246)
@@ -702,6 +702,7 @@ def _fresh_draft(batch: str, plate: str) -> bool:
     does after the photo work. The planner beside the photos starts before that step, so without this its DRAFT and its list of
     names with no catalogue item still came from the model's names (review 2026-12-18). No catalogue = nothing to draft from.
     False = the draft could not be made: the plan then runs in the normal order."""
+    t0 = time.time()
     h = os.path.expanduser("~/mrm-bot")
     if not os.path.exists(os.path.join(h, "s2", f"cat_{plate}.json")):
         return True
@@ -719,7 +720,9 @@ def _fresh_draft(batch: str, plate: str) -> bool:
         pass
     for n in (f"tick_{plate}.json", f"miss_{plate}.json"):  # review r16: never an older draft left as if made on these names
         try:
-            os.remove(os.path.join(h, "s2", n))
+            f = os.path.join(h, "s2", n)
+            if os.path.getmtime(f) < t0:  # r17: a draft phase_b.py wrote meanwhile stays
+                os.remove(f)
         except OSError:
             pass
     return False

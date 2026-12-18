@@ -12,6 +12,14 @@ from autopilot_worker.pipeline import Driver
 from test_claim import claim, needs_pg, run
 
 
+@pytest.fixture(autouse=True)
+def _fuse_reset():
+    """review r17: a test that trips the case-mismatch fuse never leaves it tripped for the next one."""
+    yield
+    from autopilot_worker import case_guard
+    case_guard.FUSE.clear()
+
+
 # ---------- the switch ----------
 
 def test_slots_default_one_and_org_limit_follows(tmp_path):

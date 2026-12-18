@@ -3,6 +3,7 @@ import { WorkshopChoice, type WorkshopOpt, type WorkshopState } from "@/componen
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { needsUser } from "@/lib/ext/login-state";
+import { loginLine } from "@/components/app/login-alert";
 import { useRouter } from "next/navigation";
 import { useT } from "@/components/lang-provider";
 import ScanEdge from "@/components/scan-edge";
@@ -34,7 +35,6 @@ export type CaseDetail = {
   orgId: string;
   error: string | null;
   photos: number;
-  photosTodo: number;
   facts: { owner: string; policyNo: string | null; policeReport: string | null; accidentAt: string | null; atFaultPlate: string | null; atFaultInsurer: string | null } | null;
   events: { at: string; message: string }[];
   stale: boolean; // reading, but no news for 6 minutes: the server is already restarting it
@@ -139,7 +139,7 @@ export default function CaseView({ c }: { c: CaseDetail }) {
   // where the case is and what comes next (owner 2026-11-27: after "Read" the page said nothing about what happens now,
   // whose turn it is, or what comes after). The system's turn says "nothing for you to do"; the user's turn has the button.
   const later = !working && !failed && !pending && c.status !== "done"; // read, and the work goes on after it
-  const nowKey = wsTurn ? "case.now.ws" : yourTurn ? "case.now.you" : ({ naming: "case.now.naming", phase_a: "case.now.phase_a", waiting_user: c.desk?.doneAt ? (merimenAsk ? "w.banner" : "case.now.login") : "case.now.phase_a", /* r15/r16: after 完成 it waits for the login; one the user must fix says so */ phase_b: "case.now.phase_b", checking: "case.now.checking" } as Record<string, string>)[c.status];
+  const nowKey = wsTurn ? "case.now.ws" : yourTurn ? "case.now.you" : ({ naming: "case.now.naming", phase_a: "case.now.phase_a", waiting_user: c.desk?.doneAt ? (merimenAsk ? (!c.cred?.complete ? "pf.needTitle" : loginLine(c.cred)) : "case.now.login") : "case.now.phase_a", /* r15/r16: after 完成 it waits for the login; one the user must fix says so */ phase_b: "case.now.phase_b", checking: "case.now.checking" } as Record<string, string>)[c.status];
   const nextKey = yourTurn ? (c.status === "waiting_user" ? "case.next.phase_b" : "case.next.phase_a")
     : c.status === "naming" ? "case.next.you"
     : c.status === "phase_a" ? (c.desk?.doneAt ? "case.next.phase_b" : "case.next.you")
