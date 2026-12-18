@@ -31,7 +31,9 @@ _KEEP_LINE = re.compile(r"^(== \d|.*Step 2 plan|.*closest match \()")
 
 
 def enabled(env=None) -> bool:
-    return (env if env is not None else os.environ).get("WORKER_MAC_SCRIPTS") == "on"
+    # "On", "1", "true" count too (review 2026-12-18): a mistyped value silently sent every case to the old in-worker Merimen
+    # steps, which do not read the scripts' own marks
+    return str((env if env is not None else os.environ).get("WORKER_MAC_SCRIPTS") or "").strip().lower() in ("on", "1", "true")
 
 
 def root(env=None) -> str:

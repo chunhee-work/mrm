@@ -124,3 +124,12 @@ def test_python_ciphertext_opens_in_node():
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout == "zz-secret"
     assert open_secret(master_key(KEY), "org-9", sealed, "user") == "zzname"
+
+
+def test_a_code_prompt_at_the_save_check_is_a_stop_not_a_wait_for_a_code():
+    # review 2026-12-18: 'otp' left the website at "checking" for ever (nothing reads a typed code): it stops like the re-login does
+    from autopilot_worker.login_page import RESULT_OTP, RESULT_UNKNOWN, finish_verify
+
+    d = finish_verify(RESULT_OTP)
+    assert d["verify_state"] == RESULT_UNKNOWN and d["blocked"] and d["pause"] and not d["resume"]
+    assert "Connection page" in d["event"]

@@ -47,12 +47,18 @@ const PREFIX = { grok: 'G', dots: 'D' }
 /** The review comment's heading id, e.g. «Grok plan review GPR-12-2». */
 export const reviewId = (who, issue, round) => `${who === 'grok' ? 'GPR' : 'DPR'}-${issue}-${round}`
 
+/** The account the plan-review workflow posts as (its GITHUB_TOKEN). */
+export const REVIEW_BOT = 'github-actions[bot]'
+
 /** A reviewer's reviews on an issue, oldest first: { id, round, clean, at }. */
 export function reviewsOf(who, comments, issue) {
   const re = new RegExp(`^${NAMES[who]} plan review (${who === 'grok' ? 'GPR' : 'DPR'}-${issue}-(\\d+))`, 'm')
   const out = []
   const seen = new Set()
   for (const c of comments) {
+    // only the reviews this workflow posted itself: on a public repository anyone can write a comment that looks like a clean
+    // review (and use up the rounds). Review 2026-12-18.
+    if (c.user?.login !== REVIEW_BOT) continue
     const m = re.exec(String(c.body ?? ''))
     if (!m || seen.has(m[1])) continue
     seen.add(m[1])

@@ -67,6 +67,18 @@ const TAB = {
  * One case, no tab strip, no step bar (the line has one), the page address is left alone, keys work only while the focus is inside
  * the desk, and the photos scroll in a box of their own. `onDone` runs after 完成 went through, so the first page reads the case again.
  */
+/** The on-site model is not available and the user did not choose the other way: nothing names the waiting photos now. */
+function noNamer(raw: CaseState): boolean {
+  const claude = !!raw.model?.claude && raw.model?.fallback === "ask";
+  return raw.model?.state === "unavailable" && !claude && raw.photos.some((p) => (p.state === "pending" || p.state === "running") && !p.finalName);
+}
+/** ...so those photos ask the adjuster for a name. The same view for what the page shows AND for what 完成 and its jump act on:
+ * with the raw states 完成 said "still being named" and never walked to them (review 2026-12-18). */
+function askForNames(raw: CaseState): CaseState {
+  return { ...raw, photos: raw.photos.map((p) => ((p.state === "pending" || p.state === "running") && !p.finalName ? { ...p, state: "failed", error: "worker: not available" } : p)) };
+}
+const asShown = (raw: CaseState): CaseState => (noNamer(raw) ? askForNames(raw) : raw);
+
 export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial, embedded = false, onDone, onFinished, barExtra }: { orgId: string; tabs: DeskTab[]; initialId: string; initial?: CaseState; embedded?: boolean; onDone?: () => void; onFinished?: (said: string, status: string) => void; barExtra?: React.ReactNode }) {
   const { lang } = useT();
   const t = useMemo(() => photoT(lang), [lang]);
@@ -203,8 +215,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
     const claude = !!raw.model?.claude && raw.model?.fallback === "ask";
     // the on-site model is not available and the user did not choose Claude: nothing names the waiting photos now, so they ask the
     // adjuster for a name (Done walks to them) until Retry brings the model back
-    if (raw.model?.state === "unavailable" && !claude && raw.photos.some((p) => (p.state === "pending" || p.state === "running") && !p.finalName))
-      return { ...raw, photos: raw.photos.map((p) => ((p.state === "pending" || p.state === "running") && !p.finalName ? { ...p, state: "failed", error: "worker: not available" } : p)) };
+    if (noNamer(raw)) return askForNames(raw);
     // shown as waiting only where the loop really tries them again (with the on-site model: only after the user chose Claude)
     return retrying && (!raw.model || claude) && raw.photos.some((p) => canRetry(p, !!raw.model)) ? { ...raw, photos: raw.photos.map((p) => (canRetry(p, !!raw.model) ? { ...p, state: "pending" } : p)) } : raw;
   }, [raw, retrying]);
@@ -518,8 +529,9 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   // ───────────── done: ONE click. Unnamed photos block it and the page walks you to them ─────────────
   const jumpUnnamed = useCallback(() => {
     const cid = caseRef.current;
-    const c = statesRef.current[cid];
-    if (!c) return;
+    const c0 = statesRef.current[cid];
+    if (!c0) return;
+    const c = asShown(c0);
     const target = nextUnnamed(c.photos, lastJump.current); // first click: the first unnamed photo; the next click: the next one
     if (!target) return;
     lastJump.current = target.id;
@@ -564,8 +576,9 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
       if (caseRef.current === cid && e && !(e.guard !== undefined && e.text === e.guard)) commitEdit(false);
       const failedBefore = failed(cid);
       await settle(cid);
-      const c = statesRef.current[cid];
-      if (!c) return false;
+      const c0 = statesRef.current[cid];
+      if (!c0) return false;
+      const c = asShown(c0);
       // The press counts for the case it was made on, also when another case has been opened while the saves finished:
       // only the steps on the screen are for the case in front (donePress).
       const here = () => caseRef.current === cid;

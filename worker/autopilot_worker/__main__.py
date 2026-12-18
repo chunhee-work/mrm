@@ -582,6 +582,33 @@ def _creates_one_at_a_time() -> bool:
     return not mac_phase.enabled()
 
 
+def _say_merimen_path(cfg, env=None, out=None) -> list[str]:
+    """One start line that says which code will touch Merimen, and a loud line for the two host mistakes that send work the wrong
+    way with no other trace (review 2026-12-18): the Mac-scripts switch off while writes are on (every case would run the old
+    in-worker steps), and a worker Chrome on the owner's own port 9222-9225 with no account mapped to it (the scripts would then
+    use the owner's hand-run window). It only prints: the host's switches stay the owner's."""
+    from . import mac_phase
+
+    e = env if env is not None else os.environ
+    say = out or (lambda m: print(m, file=sys.stderr, flush=True))
+    lines = []
+    mac = mac_phase.enabled(e)
+    lines.append("Merimen steps: " + ("the Mac batch scripts (WORKER_MAC_SCRIPTS on)" if mac else "the worker's OWN old steps (WORKER_MAC_SCRIPTS is not on)"))
+    if not mac and getattr(cfg, "live_writes", False):
+        lines.append("WARNING: Merimen writes are ON and WORKER_MAC_SCRIPTS is not on: every case will run the old in-worker steps, "
+                     "which do not read the batch scripts' marks. Set WORKER_MAC_SCRIPTS=on unless this rollback is meant.")
+    if mac:
+        mapped = {p.split(":")[0].strip() for p in str(e.get("MRM_PORT_ACCOUNTS") or "").split(",") if ":" in p}
+        for name, port in sorted((getattr(cfg, "accounts", None) or {}).items()):
+            if 9222 <= int(port) <= 9225 and str(port) not in mapped:
+                lines.append(f"WARNING: worker Chrome '{name}' is on port {port}, the owner's own hand-run port range, and MRM_PORT_ACCOUNTS "
+                             "does not map it: the scripts would use the owner's window. Give the worker its own port (9322) in "
+                             "WORKER_ACCOUNTS and map it in MRM_PORT_ACCOUNTS.")
+    for ln in lines:
+        say(ln)
+    return lines
+
+
 def fill_slots(cfg, repo, pool, stopping, *, relogin_ready: bool, skip_orgs) -> None:
     """One pass of the slots main loop: claim a job for every free slot, the case uploaded first in front (the claim order)."""
     while pool.free() > 0 and not stopping.is_set():
@@ -591,7 +618,8 @@ def fill_slots(cfg, repo, pool, stopping, *, relogin_ready: bool, skip_orgs) -> 
         t0 = time.monotonic()
         # after a case_mismatch or home_tab_write the fuse is set: no Merimen step is claimed again until a restart (egm r16)
         job = repo.claim(ext_connect=cfg.ext_connect and not case_guard.FUSE.is_set(), worker_id=cfg.worker_id, org_limit=cfg.org_limit, skip_orgs=skip_orgs(),
-                         one_chrome=True, no_create=_creates_one_at_a_time() and (pool.create_running() or _CREATE_LOCK.locked()))
+                         one_chrome=True, no_create=_creates_one_at_a_time() and (pool.create_running() or _CREATE_LOCK.locked()),
+                         no_photo=any(j.get("step") == "photo_model" for j in (pool.running() if hasattr(pool, "running") else ())))
         took = time.monotonic() - t0
         if took > SLOW_CLAIM_S:  # the claim's cost grows with the queue: a slow one shows here long before a DB timeout (egm r15)
             print(f"slow claim {took:.1f} s", file=sys.stderr, flush=True)
@@ -1154,6 +1182,7 @@ def main() -> None:
     except Exception as e:  # noqa: BLE001
         print(f"leftover check failed: {type(e).__name__}", file=sys.stderr, flush=True)
     _close_left_step_tabs(cfg)
+    _say_merimen_path(cfg)
     if cfg.login_only:
         # WORKER_LOGIN_ONLY=on (2026-12-02, Mac migration login test): run only housekeeping (heartbeat, Merimen login/re-login,
         # reclaim, cleanup) forever, never repo.claim() / fill_slots() / tick()'s job run, so testing login never takes a real case

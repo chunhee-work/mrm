@@ -999,7 +999,9 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
             applied.stops = [x for x in applied.stops if "CP not in catalogue" not in x]
             applied.lines.append("the plan named a part code this case's catalogue does not have: the plan is made again and "
                                  "Phase B runs once more by itself")
-    elif done_branch is False and code == 0 and not cut and not clean:
+    elif done_branch is False and code == 0 and not cut and not clean and not (unloaded and applied.hard):
+        # (review 2026-12-18: a page that never loaded in a run that also stops for a price writes no done mark: design §9 item 1,
+        # Try again after the price is still the first apply)
         # never applied again by itself: a cause that repeats (a part code not on the page, a row Merimen stores in other words) would
         # tick back what a person removed and add the manual row once more on every press -> the next 完成 runs only the final checks
         applied.notes.insert(0, f"{plate}: Step 2 did not fully land in Merimen (ticks, manual rows, PDC, misc or paint), the worker "

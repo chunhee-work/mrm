@@ -66,7 +66,7 @@ export type Readings = {
   now: Date;
   neon: { dbBytes: number | null; cuHours: number | null; periodStart: string | null; periodEnd: string | null; missing?: string; /** "estimate" = no API key: 0.25 CU for every hour of the month so far */ estimated?: boolean };
   r2: { bytes: number | null; objects: number | null; missing?: string };
-  anthropic: { monthUsd: number | null; source: Source; credit: { used: number; total: number; expires: string; purchasedLeft: number; purchasedAsOf: string } | null; missing?: string };
+  anthropic: { monthUsd: number | null; source: Source; credit: { used: number; total: number; expires: string; purchasedLeft: number; purchasedAsOf: string; expired?: boolean } | null; missing?: string };
   jev: { monthCalls: number; monthUsd: number | null };
   resend: { month: number; today: number };
   payments: { lsSales: number; lsUsd: number; toyyibSales: number; mode: "test" | "live" };
@@ -203,7 +203,7 @@ export function platforms(r: Readings): Platform[] {
     {
       id: "anthropic", name: "Anthropic (Claude)", job: "ai", plan: "API",
       does: "The AI (Claude) that reads the claim documents on the website, and plans the parts and labour on the Mac mini. The nightly security scan of the code uses it too.",
-      monthlyUsd: ac ? Math.max(0, ac.used - ac.total) : r.anthropic.monthUsd === null ? null : Math.max(0, r.anthropic.monthUsd - ANTHROPIC_FREE_USD), costSource: r.anthropic.source,
+      monthlyUsd: ac ? (ac.expired ? r.anthropic.monthUsd ?? Math.max(0, ac.used - ac.total) : Math.max(0, ac.used - ac.total)) : r.anthropic.monthUsd === null ? null : Math.max(0, r.anthropic.monthUsd - ANTHROPIC_FREE_USD), costSource: r.anthropic.source,
       costNote: ac
         ? `Same numbers as the Claude Console. Free credit: US$${ac.used.toFixed(2)} of US$${ac.total.toFixed(2)} used since the grant, one-off, ends ${countdown(`${ac.expires}T00:00:00+08:00`, r.now).day}${r.anthropic.source === "live" ? " (Anthropic's own bill, a few hours behind)" : ""}. We pay only above it. Bought credit left: about US$${ac.purchasedLeft.toFixed(2)} (read in the Console on ${ac.purchasedAsOf}; Anthropic's API cannot read it).`
         : `${r.anthropic.monthUsd === null ? "Spend this month unknown." : `US$${r.anthropic.monthUsd.toFixed(2)} used this month so far${r.anthropic.source === "live" ? ", from Anthropic's own bill (a few hours behind)" : ", counted by our app"}.`} The free credit is a one-off US$${ANTHROPIC_FREE_USD} that ends ${countdown(`${ANTHROPIC_EXPIRES}T00:00:00+08:00`, r.now).day}; we pay only above it.`,

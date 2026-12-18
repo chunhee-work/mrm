@@ -6,13 +6,14 @@ _here=os.path.dirname(os.path.abspath(__file__)); MP=None
 for _c in (os.path.join(_here,"..","..","worker","autopilot_worker","my_postcode.py"),os.path.join(_here,"..","batch","my_postcode.py"),os.path.join(_here,"my_postcode.py")):
     if os.path.exists(_c):
         _sp=importlib.util.spec_from_file_location("my_postcode",_c);MP=importlib.util.module_from_spec(_sp);_sp.loader.exec_module(MP);break
+import datetime;_YEAR=datetime.date.today().year
 C=json.load(open(sys.argv[1]));X=json.load(open(sys.argv[2]));E=json.load(open(sys.argv[3]))
 def dg(n):
     n=''.join(c for c in str(n) if c.isdigit())
     if len(n)!=12: return "",""
-    yy=int(n[:2]);y=2000+yy if yy<=8 else 1900+yy
+    yy=int(n[:2]);y=2000+yy if yy<=_YEAR%100 else 1900+yy
     return f"{n[4:6]}/{n[2:4]}/{y}",("Male" if int(n[-1])%2 else "Female")
-def ex(d): return "10" if not d else str(max(1,min(2026-int(d[-4:])-17,60)))
+def ex(d): return "10" if not d else str(max(1,min(_YEAR-int(d[-4:])-18,60)))   # playbook 04: age - 18 (same as worker report_spec.py)
 R={}
 for p,c in C.items():
     if p not in E: continue

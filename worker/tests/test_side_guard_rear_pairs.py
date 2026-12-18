@@ -13,3 +13,15 @@ import unittest
 for _n, _c in vars(_m).items():
     if isinstance(_c, type) and issubclass(_c, unittest.TestCase) and _c.__module__ == _m.__name__:
         globals()[_n] = _c
+
+
+def test_a_door_photo_is_not_a_front_or_rear_end_photo():
+    # review 2026-12-18 (playbook 07, WYN5733): a pure side hit with only door photos must not let front-end lines through
+    import side_guard as sg
+
+    ph = sg.photos_of(["Door Front RH", "Door Rear RH"])
+    assert sg.why_not("Number plate, front", "CM", ph) == "no front photo (the hit is not at the front)"
+    assert sg.why_not("Bumper Front R&R", "N", ph)
+    assert sg.why_not("Door Front RH", "CP", ph) is None           # the door itself still has its photo
+    ph2 = sg.photos_of(["Bumper Front", "Door Front RH"])
+    assert sg.why_not("Number plate, front", "CM", ph2) is None    # a real front photo lets it through

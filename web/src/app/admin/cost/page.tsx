@@ -26,8 +26,12 @@ export default async function Cost({ searchParams }: { searchParams: Sp }) {
   const appKey = orgKeys.find((k) => k.isApp);
   // With the app's own key known, compare like with like (that key vs our count); otherwise the whole organization vs our count.
   const compareTo = appKey ? appKey.usd : orgTotal;
-  const diff = compareTo - total;
-  const credit = org.state === "not_connected" ? null : creditLeft(orgDays);
+  // Anthropic's bill covers every account, so it is compared with our count of every account (the tiles keep the chosen scope);
+  // else the owner's own test spend showed as "not counted by this app"
+  const totalAll = scope.includeInternal ? total : (await costPage({ ...scope, includeInternal: true }).catch(() => null))?.byDay.reduce((a, d) => a + d.usd, 0) ?? total;
+  const diff = compareTo - totalAll;
+  // no days at all = Anthropic did not answer and no kept copy: unknown, never "the whole credit is left"
+  const credit = org.state === "not_connected" || !orgDays.length ? null : creditLeft(orgDays);
   // Anthropic lags by hours: add what this app has spent since its numbers stopped being complete, so the balance moves at once (an estimate).
   const pending = credit && refreshedAt ? await ownSpendSince(new Date(refreshedAt)).catch(() => 0) : 0;
   const creditNow = credit ? Math.max(0, credit.left - pending) : 0;

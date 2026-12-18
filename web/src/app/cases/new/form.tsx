@@ -447,7 +447,15 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
       }
       if (!alive.current) return; // left while the split looked at a zip it then handed back (`empty`): no case, no credit
       reached.current = true;
-      const r = await fetch("/api/cases", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ files: done, ...wsBody() }) });
+      let r: Response | null;
+      try { r = await fetch("/api/cases", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ files: done, ...wsBody() }) }); } catch { r = null; }
+      if (!r || r.status >= 500) {
+        // the answer was lost or the server failed: the case may exist and its credit may be taken. Never offer a blind retry (a
+        // second, charged case): the box is emptied and the list is read again, as the many-folders path does (review 2026-12-18)
+        if (!alive.current) return;
+        setFiles([]); setMsg(t("new.maybe")); setFailed(null); setStep(-1); setBusy(false); router.refresh();
+        return;
+      }
       if (r.status === 402) { setNoCredit(true); setStep(-1); setBusy(false); return; }
       if (r.status === 400 && ((await r.clone().json().catch(() => null)) as { error?: string } | null)?.error === "workshop_unknown") { wsGone(); return; }
       if (!r.ok) throw new Error(t("new.fail"));

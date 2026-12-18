@@ -302,3 +302,14 @@ def test_a_rows_unread_stop_is_never_reused_and_a_recorded_price_survives_it(tmp
     mp.apply(plan, plate="TST2", batch=b, case_id="1", model=MYVI, rows=[], out=lambda l: None,
              lookup=lambda n, m: {"price": "33.00", "rows": 9, "label": "same model", "other_tier": None})
     assert plan["manual"][0][2] == "33.00"
+
+
+def test_a_price_the_person_already_settled_is_not_asked_again_on_the_next_apply(tmp_path):
+    # review 2026-12-18: a second apply of the same case (photo names changed, 完成 again) copied the old stop and wrote 0.00 again
+    manual = [["10", "Wiper Cowl", "", "1", ""]]
+    plan, stops, lines, st = _apply(tmp_path, manual, [])
+    assert stops and st["rows"]["manual|Wiper Cowl|10"]["stop"]
+    assert mp.settle(str(tmp_path), "TST1", [_row("Wiper Cowl", "88.00", "manual")], pressed_at=200.0, out=lambda l: None) == []
+    plan, stops, lines, st = _apply(tmp_path, manual, [_row("Wiper Cowl", "88.00", "manual")])
+    ent = st["rows"]["manual|Wiper Cowl|10"]
+    assert stops == [] and plan["manual"][0][2] == "88.00" and ent["settled"] and ent["applied"] == "88.00" and not ent["stop"]

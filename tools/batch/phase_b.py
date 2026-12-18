@@ -174,8 +174,12 @@ def main():
                 oldplan[p] = fileplan[p]; json.dump(oldplan[p], open(os.path.join(b, f"oldplan_{p}.json"), "w"))
     o = subprocess.run([sys.executable, ND, "final", rep, db, *plates], capture_output=True, text=True)
     print("1 final names:", (o.stdout + o.stderr).strip()[-400:])
+    if o.returncode != 0:   # review 2026-12-18: the old final_<P>.json (model names) must never stand in for the user's final names
+        print(f"STOP: {' '.join(plates)} naming.py final failed (exit {o.returncode}): no final names, nothing was changed in Merimen"); sys.exit(1)
     o = subprocess.run([sys.executable, ND, "plan", rep, b, *plates], capture_output=True, text=True)
     print("2 photoplan:", (o.stdout + o.stderr).strip()[-200:])
+    if o.returncode != 0:
+        print(f"STOP: {' '.join(plates)} naming.py plan failed (exit {o.returncode}): no photo plan, nothing was changed in Merimen"); sys.exit(1)
     newplan = {p: json.load(open(PPF)).get(p, []) for p in plates}
     up = [p for p in plates if not TEST and have[p][0] == 0]
     if WORKER and not TEST:  # an upload of this Phase B cut off by a logout: photos.py resumes after the photos already there
@@ -210,7 +214,9 @@ def main():
             print(f"   {p}: {bad} photos were out of order after the upload -> matched by label: relabel {len(lab)} · reorder {sum(1 for k, v in ordm.items() if int(k) != v[1])}")
         relabelled = not lab
         if lab:   # one case at a time: parallel relabel windows close each other's popups (batch 8)
+            os.environ["EXPECT_ROWS"] = str(n or len(oldplan[p]))   # the photo list is the Relabel page with exactly this many rows (also under 21 photos)
             ro = (safe("relabel_ui.mjs", *I[p], json.dumps(lab), "save") or "").strip().splitlines()
+            os.environ.pop("EXPECT_ROWS", None)
             print("   " + (ro[-1:] or [""])[0][:150])
             relabelled = bool(ro) and ro[-1].strip() == "saved" and any(re.match(r"set \d+ bad \[\]$", l.strip()) for l in ro)
             if WORKER and relabelled and sorted(v[1] for v in ordm.values()) == list(range(1, len(newplan[p]) + 1)) \
@@ -219,7 +225,9 @@ def main():
                 # plan, so a put-back after a logout in the reorder below only reorders (maps() by file: no relabel)
                 json.dump([newplan[p][ordm[str(i)][1] - 1] for i in range(1, len(ordm) + 1)], open(os.path.join(b, f"oldplan_{p}.json"), "w"))
         if any(int(k) != v[1] for k, v in ordm.items()):
-            print("   " + safe("reorder_ui.mjs", *I[p], os.path.join(b, f"reorder_{p}.json"), "save").strip().splitlines()[-1][:150])
+            os.environ["EXPECT_ROWS"] = str(len(ordm))
+            print("   " + ((safe("reorder_ui.mjs", *I[p], os.path.join(b, f"reorder_{p}.json"), "save")or "").strip().splitlines() or [""])[-1][:150])
+            os.environ.pop("EXPECT_ROWS", None)
         lf = os.path.join(b, f"merimen_labels_{p}.json")
         if WORKER: os.environ["LABELS_OUT"] = lf
         last = safe("chkorder.mjs", p, *I[p])

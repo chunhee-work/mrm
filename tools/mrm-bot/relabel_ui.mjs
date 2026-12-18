@@ -2,7 +2,7 @@
 // node relabel_ui.mjs <cid> <extid> '{"9":["General View","Side View"]}' [save]
 import { chromium } from 'playwright-core'; import { readFileSync } from 'fs';
 const [,,CID,EXT,JS,MODE]=process.argv;const J=JSON.parse(JS);const SESS=readFileSync(process.env.SESSF||'session_base.txt','utf8').trim();
-const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));const ctx=b.contexts()[0];const page=await ctx.newPage();let pop=null;page.on('popup',p=>{pop=p;});page.on('dialog',d=>d.accept().catch(()=>{}));
+const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));const ctx=b.contexts()[0];const page=await ctx.newPage();let pop=null;const mine=[page];page.on('popup',p=>{pop=p;mine.push(p);});page.on('dialog',d=>d.accept().catch(()=>{}));
 try{
  await page.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRdoc&fuseaction=dsp_docview&domainid=1&objid=${CID}&extid=${EXT}&corole=4&${SESS}`,{waitUntil:'domcontentloaded'});await page.waitForTimeout(2500);
  const links=page.locator('a:has-text("Relabel/Reorder")');const n=await links.count();
@@ -12,7 +12,7 @@ try{
   const tp=pop||page;await tp.waitForTimeout(2500);
   const c=await tp.evaluate(()=>[...document.querySelectorAll('input[name^=ONM]')].map(e=>e.value)).catch(()=>[]);
   console.log('link',i,'popup',!!pop,'ONM',c.length,c.slice(0,3));
-  if(c.length>20){target=tp;break;} if(pop)await pop.close();else await page.goBack();await page.waitForTimeout(1500);}
+  if(process.env.EXPECT_ROWS?c.length===+process.env.EXPECT_ROWS:c.length>20){target=tp;break;} if(pop)await pop.close();else await page.goBack();await page.waitForTimeout(1500);}
  if(!target){console.log('no photo relabel page');}
  else{
   const r=await target.evaluate((J)=>{const onm=[...document.querySelectorAll('input[name^=ONM]')];const out=[],bad=[];
@@ -23,4 +23,4 @@ try{
    for(let i=0;i<3;i++){const ok=await target.evaluate(()=>{const t=[...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null);if(t){t.click();return true;}return false;}).catch(()=>false);if(!ok)break;await target.waitForTimeout(1200);}
    console.log('saved');}
  }
-}finally{for(const p of ctx.pages().slice(1))await p.close().catch(()=>{});await b.close();}
+}finally{for(const p of mine)await p.close().catch(()=>{});await b.close();}   // only this script's own tabs: other cases share this Chrome

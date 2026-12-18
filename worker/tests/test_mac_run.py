@@ -1227,3 +1227,15 @@ def test_thatcham_labour_still_ticked_is_a_note(tmp_path):
     # review round 21: the line sel_lines prints for applyall's untickLeft reaches the ready event as a note
     run = mac_run.parse("B", "BNN6055", 0, 'BNN6055 THATCHAM LABOUR STILL TICKED (Merimen kept it): ["Door Rear RH"]\n', _batch(tmp_path))
     assert any("THATCHAM LABOUR STILL TICKED" in n for n in run.notes) and not run.stops
+
+
+def test_a_page_that_never_loaded_in_a_run_that_stops_for_money_writes_no_done_mark(tmp_path):
+    # review 2026-12-18 (design §9 item 1): no unloaded mark, no done mark: Try again after the price applies the plan for the first time
+    b = _nc_batch(tmp_path)
+    out = ("BNN6055 tick ['ticked 0|0|0|0']\nPRICE STOP BNN6055 Door Striker: an auto manual row has no price\n")
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                          runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    assert not run.again and not run.ok and run.hard
+    assert not os.path.exists(os.path.join(b, "plan_unloaded_BNN6055.txt"))
+    assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+    assert not any("did not fully land" in n for n in run.notes)

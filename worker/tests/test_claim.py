@@ -389,3 +389,40 @@ def test_a_mac_checks_job_is_taken_while_the_org_is_held_capped_or_has_no_gate()
     assert run([claim_mode(False)], seed=seed) == [[]]
     r = run([claim_mode(True), claim_mode(True)], seed=seed)
     assert len(r[0]) == 1 and r[0][0][2] == "checks" and r[1] == []
+
+
+def test_an_outcome_whose_write_dropped_is_sent_again_only_while_the_job_is_still_ours():
+    # review 2026-12-18: one lost database answer left a finished phase running for the whole lease, then ran it again in Merimen
+    from autopilot_worker import loop
+    from autopilot_worker.db import DbError
+
+    class Repo:
+        def __init__(self, fails, mine):
+            self.fails, self.mine, self.calls = fails, mine, 0
+
+        def apply(self, job, outcome):
+            self.calls += 1
+            if self.calls <= self.fails:
+                raise DbError("database unreachable")
+
+        def still_mine(self, job_id, worker_id):
+            return self.mine
+
+    r = Repo(fails=2, mine=True)
+    loop.apply_outcome(r, {"id": 7}, object(), "w", sleep=lambda s: None)
+    assert r.calls == 3  # the batch had not landed: sent until it does
+    r = Repo(fails=1, mine=False)
+    loop.apply_outcome(r, {"id": 7}, object(), "w", sleep=lambda s: None)
+    assert r.calls == 1  # the batch landed and only its answer was lost: never written twice
+    r = Repo(fails=9, mine=True)
+    try:
+        loop.apply_outcome(r, {"id": 7}, object(), "w", sleep=lambda s: None)
+        raise AssertionError("must raise")
+    except DbError:
+        assert r.calls == 4
+
+
+def test_a_running_photo_job_keeps_the_claim_from_taking_a_second_one():
+    from autopilot_worker.jobs import claim_params
+
+    assert claim_params(True, photo=True)["photo"] is True and claim_params(True, photo=False)["photo"] is False

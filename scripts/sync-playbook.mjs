@@ -4,9 +4,9 @@
 //   node scripts/sync-playbook.mjs           write the copies
 //   node scripts/sync-playbook.mjs --check   exit 1 when a copy differs from the repo (CI)
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // The playbook files the site's AI prompts use (01 documents, 03 + 11 photo names, 06 upload, 07 + 08 Step 2, 10 car models).
@@ -75,7 +75,9 @@ export function diff(out = build()) {
   return bad;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// pathToFileURL: with a space or a non-ASCII letter in the checkout path the plain string never matched, and both the write and
+// --check did nothing and exited 0 (review 2026-12-18)
+if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const out = build();
   if (process.argv.includes("--check")) {
     const bad = diff(out);

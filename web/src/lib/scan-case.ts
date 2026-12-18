@@ -167,6 +167,11 @@ export async function scanCase(id: string, mode: ScanMode = "retry", seen: strin
     // model, read beside the full read, lets the photo model start now instead of after it (~30 s sooner to Phase A)
     const early = earlyVehicleOn() ? earlyVehicleStart(id, claimed[0], files, photos, mine, started) : Promise.resolve(null);
     const { data, usage, costUsd, notes } = await readCaseDocs(files, { userId: claimed[0].createdBy, orgId: claimed[0].orgId, caseId: id }, { deadline: started + READ_BUDGET_MS });
+    // review 2026-12-18: the status write below makes the queued intake job claimable by the worker (jobs.py), whose intake step
+    // queues Phase A at once, before the photos are in and the photo model is queued further down. The job is held back for the
+    // length of this function (it is closed at the end); if this function dies half way, the worker still takes it after the wait.
+    await db.update(schema.jobs).set({ notBefore: sql`now() + interval '6 minutes'` })
+      .where(and(eq(schema.jobs.caseId, id), eq(schema.jobs.step, "intake"), eq(schema.jobs.state, "queued"))).catch(() => {});
     const done = await db.update(schema.cases).set({
       status: data.missing.length ? "pending_doc" : "phase_a",
       error: null,

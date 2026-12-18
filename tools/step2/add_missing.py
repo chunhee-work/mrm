@@ -42,8 +42,14 @@ def model_text(p):
 def submitted():
     """caseids in the worklist's stat=3 list (submitted, Pending for Approval) — read-only caselist.mjs"""
     f = os.path.join(H, "state", "caselist_now.json")
+    try: os.remove(f)   # review 2026-12-18: never read LAST time's list when this run's read wrote nothing
+    except OSError: pass
     safe("caselist.mjs", "session_base.txt", f, timeout=600)
-    return {c for c, v in json.load(open(f)).items() if v.get("st") == 3}
+    try:
+        return {c for c, v in json.load(open(f)).items() if v.get("st") == 3}
+    except (OSError, ValueError):
+        print("STOP: the worklist could not be read (caselist.mjs wrote no list): nothing was ticked, so no submitted case is touched", flush=True)
+        sys.exit(3)
 
 
 def main():

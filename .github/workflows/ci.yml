@@ -43,6 +43,9 @@ jobs:
           npm run typecheck --if-present
           if [ -f scripts/migrate.ts ]; then npx tsx scripts/migrate.ts; fi
           npm test --if-present
+          # the admin numbers and the account wipe: they TRUNCATE, so they run alone, after the other tests (review 2026-12-18:
+          # they were skipped in every CI run)
+          WIPE_DB_TESTS=1 ADMIN_DB_TESTS=1 npx tsx --conditions=react-server --test --test-concurrency=1 src/lib/admin/wipe-user.test.ts src/lib/admin/db.test.ts
           SKIP_ENV_VALIDATION=1 npm run build --if-present
       - name: reader output schema is accepted by the API (real call, no document)
         # PR #282 broke every read with "compiled grammar is too large"; mocked tests cannot see that. Skipped when the secret is absent (fork PRs).
@@ -59,3 +62,4 @@ jobs:
           python -m pytest worker/tests -q
           node --test worker/cdp.test.mjs
           node --test tools/mrm-bot/waitready.test.mjs
+          python -m pytest tools/step2/test_side_guard.py -q

@@ -148,7 +148,11 @@ def pause_statements(org_id: str, event: str, *, only_if_state: str | None = Non
             """
             WITH moved AS (
               UPDATE cases SET status = 'waiting_user'
-              WHERE org_id = %(org)s AND deleted_at IS NULL AND status IN """ + moved + guard + """
+              WHERE org_id = %(org)s AND deleted_at IS NULL AND status IN """ + moved + """
+                -- only a case with a Merimen job to resume: one without (just read, its Phase A not queued yet) would sit at
+                -- waiting_user for ever, since the resume only wakes paused jobs (review 2026-12-18). Its Phase A is queued by the
+                -- follow-up and waits for the login in the claim.
+                AND EXISTS (SELECT 1 FROM jobs pj WHERE pj.case_id = cases.id AND pj.state IN ('paused', 'queued', 'running') AND pj.step IN """ + steps + """)""" + guard + """
               RETURNING id
             )
             INSERT INTO case_events (case_id, step, message) SELECT id, 'login', %(event)s FROM moved
@@ -215,8 +219,11 @@ class PgRepo:
             """SELECT MIN(w) FROM (
                  SELECT GREATEST(0, EXTRACT(EPOCH FROM (COALESCE(not_before, now()) - now()))) AS w FROM jobs WHERE state = 'queued'
                  UNION ALL
-                 SELECT 0 FROM jobs WHERE state = 'running' AND (locked_at IS NULL OR locked_at < now() - (%s || ' seconds')::interval)
-               ) t""", (int(lease_seconds),))
+                 -- a running row counts with the time left on its lease (0 when stale): a job orphaned by a crash or a lost
+                 -- answer is picked up when the lease ends, not at the 30-minute sweep (review 2026-12-18)
+                 SELECT GREATEST(0, EXTRACT(EPOCH FROM (COALESCE(locked_at, now() - (%s || ' seconds')::interval) + (%s || ' seconds')::interval - now())))
+                 FROM jobs WHERE state = 'running'
+               ) t""", (int(lease_seconds), int(lease_seconds)))
         v = rows[0][0] if rows else None
         return None if v is None else float(v)
 
@@ -266,11 +273,14 @@ class PgRepo:
             return worker_gate(env_on=True, enabled=False, consent_reference=None, consented=False)
         return worker_gate(env_on=True, enabled=bool(row[0]), consent_reference=row[1], consented=bool(row[2]))
 
-    def claim(self, *, ext_connect: bool, worker_id: str, org_limit: int = 1, skip_orgs=(), one_chrome: bool = False, no_create: bool = False):
+    def claim(self, *, ext_connect: bool, worker_id: str, org_limit: int = 1, skip_orgs=(), one_chrome: bool = False, no_create: bool = False, no_photo: bool = False):
+        """no_photo: a photo model job already runs in this process (one at a time: each run loads the model on the CPU), so no second
+        one is claimed. Else 20 uploads at once filled every slot with photo jobs waiting on that lock and no Phase A / B of any firm
+        got a slot (review 2026-12-18)."""
         from .mac_phase import enabled as _mac
 
         params = claim_params(ext_connect, org_limit, worker_id, skip_orgs, one_chrome, no_create, getattr(self, "ports", None),
-                              mac=_mac(), photo=os.environ.get("PHOTO_WORKER", "") == "on")
+                              mac=_mac(), photo=os.environ.get("PHOTO_WORKER", "") == "on" and not no_photo)
         try:
             rows = self.db.execute(CLAIM_SQL, params)
         except Exception as e:  # migration 0019/0014 not applied: claim as before (nothing can be confirmed without it)
@@ -291,6 +301,20 @@ class PgRepo:
         """running: ids this process still runs (slot threads); their rows are never put back or failed under them."""
         keep = ",".join(str(int(i)) for i in running)
         return len(self.db.execute(RECLAIM_SQL, (max_attempts, int(lease_seconds), keep)))
+
+    def reclaim_orphans(self, worker_id: str, running=(), older_than: int = 60) -> int:
+        """Rows this worker id holds as running that no slot of this process runs (the worker was restarted in the middle of a job,
+        or the answer to a claim was lost): back to the queue at once with the try given back, not after the whole lease. Only one
+        worker process runs per id (the start lock), so such a row has no owner. Review 2026-12-18."""
+        from .jobs import ORPHAN_SQL
+
+        keep = ",".join(str(int(i)) for i in running)
+        return len(self.db.execute(ORPHAN_SQL, (worker_id, int(older_than), keep)))
+
+    def still_mine(self, job_id, worker_id: str) -> bool:
+        """The job row is still running under this worker: the outcome batch did not land."""
+        rows = self.db.execute("SELECT 1 FROM jobs WHERE id = %s AND state = 'running' AND locked_by = %s", (job_id, worker_id))
+        return bool(rows)
 
     def chrome_taken_by_other(self, org_id: str, port: int) -> bool:
         """jobs.CHROME_TAKEN_SQL: another org owns the Chrome port this org is given (WORKER_SLOTS > 1)."""
@@ -597,7 +621,10 @@ class PgRepo:
                   pending_doc = COALESCE(%s, pending_doc),
                   error = """ + ("COALESCE(%s, error)" if outcome.session_lost or (outcome.error in GIVE_BACK + ("chrome_restarted",) and state == "queued") else "%s") + """,
                   done_at = CASE WHEN %s THEN now() ELSE done_at END
-                WHERE id = %s AND deleted_at IS NULL""" + final_sql,
+                WHERE id = %s AND deleted_at IS NULL""" + (
+                    # the website keeps its read lease and the read's failure reason in cases.error while it reads: a photo job's
+                    # error never overwrites those (review 2026-12-18)
+                    " AND status NOT IN ('uploaded', 'reading', 'failed', 'pending_doc')" if job.get("step") == "photo_model" else "") + final_sql,
                 (
                     status, outcome.merimen_caseid, outcome.merimen_extid, outcome.total_rm,
                     outcome.pending_doc, error, bool(outcome.done), job["case_id"],
@@ -1012,7 +1039,10 @@ class PgRepo:
         SET verify_state = 'checking', login_attempts = login_attempts + 1, updated_at = now()
         WHERE m.org_id = (
           SELECT org_id FROM merimen_credentials
-          WHERE verify_state = 'queued' AND login_attempts = 0
+          WHERE ((verify_state = 'queued' AND login_attempts = 0)
+                 -- a check whose result was never written (the database dropped right after the login): taken again, or the
+                 -- firm's jobs wait for ever with no stop shown (review 2026-12-18). No check runs this long.
+                 OR (verify_state = 'checking' AND updated_at < now() - interval '10 minutes'))
             AND NOT (org_id = ANY(string_to_array(%s::text, %s::text)))
           ORDER BY updated_at
           FOR UPDATE SKIP LOCKED

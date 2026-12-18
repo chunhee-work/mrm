@@ -351,6 +351,12 @@ def apply(plan, *, plate, batch, case_id, model, rows, photo_names=None, lookup=
         elif stop_all and not prev:
             res = {"price": "0.00", "qty": str(m[3]) if m[3] else None, "source": "rows unread", "rows": 0, "twin": None,
                    "twin_price": None, "stop": stop_all, "note": None}
+        elif prev and prev.get("settled") and prev.get("applied") and norm(m[1]) not in nop:
+            # review 2026-12-18: a stop the person already answered (typed / confirmed the price, 完成) is not asked again on the next
+            # apply of the same case: their price is the value, and the row stays settled
+            res = {"price": prev["applied"], "qty": prev.get("qty") or (str(m[3]) if m[3] else None), "source": prev.get("source"),
+                   "rows": prev.get("rows", 0), "twin": prev.get("twin"), "twin_price": prev.get("twin_price"), "stop": None,
+                   "note": "price settled by the person reused", "settled": True}
         elif prev and prev.get("written") and norm(m[1]) not in nop:
             res = {"price": prev["written"], "qty": prev.get("qty") or (str(m[3]) if m[3] else None), "source": prev.get("source"),
                    "rows": prev.get("rows", 0), "twin": prev.get("twin"), "twin_price": prev.get("twin_price"), "stop": prev.get("stop"),
@@ -370,6 +376,8 @@ def apply(plan, *, plate, batch, case_id, model, rows, photo_names=None, lookup=
         data["rows"][k] = {"agent": agent, "written": res["price"], "applied": None, "source": res["source"], "rows": res["rows"],
                            "twin": res["twin"], "twin_price": res["twin_price"], "qty": res["qty"], "count": 1,
                            "stop": res["stop"], "stop_at": now() if res["stop"] else None}
+        if res.get("settled"):
+            data["rows"][k]["applied"], data["rows"][k]["settled"] = res["price"], True
         tail = f" (agent wrote {agent}, ignored)" if agent and agent != res["price"] else ""
         out(f"PRICE {plate} {m[1]}: {res['price']} ({res['source']}, {res['rows']} rows){tail}" + (f" [{res['note']}]" if res["note"] else ""))
         if res["stop"]:

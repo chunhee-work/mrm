@@ -408,8 +408,18 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
             with SESSION_LOCK:  # the saved login is accepted, a typed login or a session already live: the old logout is over
                 FORCE_RELOGIN.pop(org, None)
                 NO_LOGIN.discard(org)
-    email = repo.owner_email(org) if decision.get("email") else None
-    repo.finish_verify(org, decision, email_to=email, poster=cfg.mailer)
+    try:
+        email = repo.owner_email(org) if decision.get("email") else None
+    except DbError:
+        email = None  # the result must still be written: a mail is not worth a check left at `checking`
+    for i in range(3):
+        try:
+            repo.finish_verify(org, decision, email_to=email, poster=cfg.mailer)
+            break
+        except DbError:
+            if i == 2:
+                raise  # claim_verify takes a check left at `checking` again after 10 minutes
+            time.sleep(2.0 * (i + 1))
 
 
 # port -> when this process last started Chrome on it. Chrome needs a few seconds before its debugging port answers; starting it a
@@ -851,6 +861,10 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
                 break
 
 
+_STARTED = time.monotonic()
+ORPHAN_WINDOW = 300.0
+
+
 def housekeeping(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _port: None, fetch_page=None, master: bytes = b"", delete_blob=None, now=time.monotonic, relogin_fetch=None, busy_orgs=None, running_ids=None, step_tabs=None):
     """Everything of one pass except the job: heartbeat, login check, reclaim, cleanup, session sync (and re-login), follow-up jobs.
     Main thread only. Returns the re-login function (None when re-login is off). `busy_orgs()` -> orgs with a job running in this
@@ -863,6 +877,13 @@ def housekeeping(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _por
         _relogin_mod.in_flight(verify_once, cfg, repo, fetch_page, master, now=now)  # a stop waits for the check (egm r15)
     _at("reclaim_stale")
     repo.reclaim_stale(cfg.lease_seconds, **({"running": running_ids()} if running_ids else {}))
+    # only in the first minutes of this process: that is "the worker was restarted under a job". Later a row without a slot means
+    # a slot failed under it, and that keeps its try and waits for the lease (reclaim_stale), so it cannot loop for ever
+    if running_ids and hasattr(repo, "reclaim_orphans") and time.monotonic() - _STARTED < ORPHAN_WINDOW:
+        try:
+            repo.reclaim_orphans(cfg.worker_id, running_ids())
+        except DbError:
+            pass  # the next pass asks again
     _at("cleanup")
     maybe_cleanup(cfg, repo, delete_blob)
     _at("session_sync")
@@ -1163,5 +1184,25 @@ def _run_job(cfg: Config, repo: PgRepo, job: dict, *, case, inspect, namer, driv
     outcome = check_session_after(cfg, repo, job, outcome, inspect=inspect, page_for=page_for or getattr(driver, "page_for", None), now=now,
                                   relogin_ready=relogin is not None, seen_login=login_seen.seen())
     _at("apply")
-    repo.apply(job, outcome)
+    apply_outcome(repo, job, outcome, cfg.worker_id)
     return job["step"]
+
+
+def apply_outcome(repo, job: dict, outcome, worker_id: str, *, tries: int = 4, sleep=time.sleep) -> None:
+    """repo.apply, sent again when the database call dropped and the job row shows the batch did not land (one transaction: the row
+    is still running under this worker). Without this, one lost answer left a finished phase `running` for the whole lease and then
+    ran it again in Merimen (review 2026-12-18)."""
+    for i in range(tries):
+        try:
+            repo.apply(job, outcome)
+            return
+        except DbError:
+            still = getattr(repo, "still_mine", None)
+            if still is None or i == tries - 1:
+                raise
+            sleep(2.0 * (i + 1))
+            try:
+                if not still(job["id"], worker_id):
+                    return  # the batch landed; only its answer was lost
+            except DbError:
+                continue

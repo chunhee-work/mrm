@@ -9,7 +9,10 @@ const U=JSON.parse(readFileSync(process.argv[4],'utf8'));
 const DOCVIEW=D=>`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRdoc&fuseaction=dsp_docview&domainid=1&objid=${D.cid}&extid=${D.ext}&corole=4&${SESS}`;
 async function pdfRows(pg,D,wait){
   await pg.goto(DOCVIEW(D),{waitUntil:'domcontentloaded'}).catch(()=>{});
-  await pg.waitForFunction(()=>/\d+\s[^]*Load (PDF|JPG)/.test(document.body.innerText),null,{timeout:wait}).catch(()=>{}); await pg.waitForTimeout(800);
+  // review 2026-12-18: a list that has not loaded yet must read as -1 (unknown), never as 0 rows: with 0 the old rows of a put-back
+  // case counted as "the new file landed". Loaded = a file row shows, or the page's own Upload Documents button (an empty list has it too)
+  const loaded=await pg.waitForFunction(()=>/\d+\s[^]*Load (PDF|JPG)/.test(document.body.innerText)||/Upload Documents/i.test(document.body.innerText)||[...document.querySelectorAll('input')].some(e=>/Upload Documents/i.test(e.value||'')),null,{timeout:wait}).then(()=>true).catch(()=>false); await pg.waitForTimeout(800);
+  if(!loaded) return -1;
   return pg.evaluate(()=>[...document.querySelectorAll('tr')].filter(tr=>(/^\s*\d+\s/.test(tr.innerText)&&/Load PDF/.test(tr.innerText))).length).catch(()=>-1);
 }
 async function uploadOne(ctx,PLATE){
@@ -35,7 +38,7 @@ async function uploadOne(ctx,PLATE){
       await pop.waitForTimeout(3000);
       let ok=false; const t0=Date.now(), lim=1000*Number(process.env.UPLOAD_WAIT_S||90);
       if(before<0){ ok=true; } // the list did not read before: old behaviour (phase_a's verify after this script still counts)
-      while(!ok && Date.now()-t0<lim){ const n=await pdfRows(chk,D,6000); if(n>before){ before=n; ok=true; break; } await chk.waitForTimeout(3000); }
+      while(!ok && Date.now()-t0<lim){ const n=await pdfRows(chk,D,6000); if(n>=0&&n>before){ before=n; ok=true; break; } await chk.waitForTimeout(3000); }
       if(ok) done++; else unconf.push(file.fdesc);
     }catch(e){}
     await page.close().catch(()=>{});

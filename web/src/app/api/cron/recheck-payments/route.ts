@@ -1,0 +1,30 @@
+// Daily (vercel.json crons): asks toyyibPay about every order still pending from the last 3 days. toyyibPay calls us once per
+// payment and not again, and the billing page only asks while its owner looks at it within 48 hours: a paid order whose one
+// callback was missed (a deploy, a lookup timeout) would otherwise never be credited (review 2026-12-18).
+// Crediting stays exactly-once (recheckToyyibPayOrder -> creditOrder). Vercel calls it with `Authorization: Bearer $CRON_SECRET`.
+import { NextResponse } from "next/server";
+import { createHash, timingSafeEqual } from "node:crypto";
+import { and, eq, gt } from "drizzle-orm";
+import { db, schema } from "@/db";
+import { recheckToyyibPayOrder } from "@/lib/payments/providers/toyyibpay";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+export async function GET(req: Request) {
+  const secret = process.env.CRON_SECRET;
+  const got = req.headers.get("authorization") ?? "";
+  const dig = (v: string) => createHash("sha256").update(v).digest();
+  if (!secret || !timingSafeEqual(dig(got), dig(`Bearer ${secret}`))) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const since = new Date(Date.now() - 72 * 3600_000);
+  const rows = await db.select({ id: schema.paymentOrders.id }).from(schema.paymentOrders)
+    .where(and(eq(schema.paymentOrders.provider, "toyyibpay"), eq(schema.paymentOrders.status, "pending"), gt(schema.paymentOrders.createdAt, since)))
+    .limit(60);
+  let asked = 0, failed = 0;
+  const end = Date.now() + 45_000;
+  for (const o of rows) {
+    if (Date.now() > end) break; // the rest is asked tomorrow (3 days of tries)
+    asked++;
+    await recheckToyyibPayOrder(o.id).catch(() => { failed++; });
+  }
+  return NextResponse.json({ pending: rows.length, asked, failed }, { status: failed ? 500 : 200 }); // a failure shows in the cron log
+}
