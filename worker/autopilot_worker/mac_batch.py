@@ -196,7 +196,7 @@ def fix_lone_sides(desk: list[dict]) -> tuple[list[dict], list[tuple[str, str]]]
     [(old, new)] changes); a flipped row gets the new name as its final name, so Phase B relabels the photo and plans from it."""
     rows = [r for r in desk or [] if r.get("src_name")]
     eff = [r.get("final_name") or r.get("model_name") or "" for r in rows]
-    typed = [bool(r.get("final_name")) and r["final_name"] != (r.get("model_name") or r["final_name"]) for r in rows]
+    typed = [bool(r.get("final_name")) and (not r.get("model_name") or r["final_name"] != r["model_name"]) for r in rows]  # review r23: as desk_layout
     sided = [i for i, nm in enumerate(eff) if _side(nm)]
     flip: dict[int, str] = {}
     k = 0

@@ -3,13 +3,13 @@
 //   node phone_test_naming.mjs <dir> <page.html>
 import { chromium, devices } from 'playwright-core';
 import { readFileSync, existsSync } from 'fs';
-import { join } from 'path';
+import { join, resolve, sep } from 'path';
 const [DIR, PAGE] = process.argv.slice(2);
 const b = await chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
 const ctx = await b.newContext({ ...devices['iPhone 13'] });
 await ctx.route('https://t.test/**', r => {
   const p = join(DIR, decodeURIComponent(new URL(r.request().url()).pathname));
-  if (!existsSync(p)) return r.fulfill({ status: 404, body: '' });
+  if (!resolve(p).startsWith(resolve(DIR) + sep) || !existsSync(p)) return r.fulfill({ status: 404, body: '' });   // review r23: never outside DIR
   r.fulfill({ status: 200, body: readFileSync(p), contentType: p.endsWith('.html') ? 'text/html; charset=utf-8' : p.endsWith('.js') ? 'text/javascript' : 'application/json' });
 });
 const page = await ctx.newPage();

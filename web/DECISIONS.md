@@ -53,7 +53,7 @@
 ## Two hosts, one deployment (2026-11-15)
 - The system is on the app host (env `BETTER_AUTH_URL`, `https://app.<domain>`); the bare domain and `www.` are the marketing site. Better Auth refuses a sign-in posted from the bare domain (wrong origin, 403) and a session made on one host does not exist on the other.
 - So `src/middleware.ts` sends log in, sign up, password reset, the case pages, billing and admin asked for on the bare domain to the same path on the app host (`lib/hosts.ts`, tested), and the public top bar and the landing's Sign up button link straight to the app host there. Previews (`*.vercel.app`) and localhost are left alone. No new env variable.
-- Case list (owner, 2026-11-15): one line per case. A case that stopped reads "On hold" and has no button (the team picks it up); the words "Try again" and "rejected" are not shown to users.
+- ~~Case list (owner, 2026-11-15): one line per case. A case that stopped reads "On hold" and has no button (the team picks it up); the words "Try again" and "rejected" are not shown to users.~~ Superseded (owner 2026-11-30, stopped-case UX): a stopped case shows one sentence and one button (Try again, or the page that fixes it); `lib/case-stop.ts` decides which.
 - Dates a signed-in page prints are formatted in `Asia/Kuala_Lumpur`, so the server and the browser write the same day.
 
 ## Merimen connection by browser extension, P1 (plan #38)

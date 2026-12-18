@@ -213,7 +213,7 @@ def note(org_id: str, word: str, now=time.monotonic) -> None:
 _shared_since: dict[str, float] = {}  # org -> when sync_sessions first held it as shared_chrome, while it stays held
 SHARED_MAIL_AFTER = 600.0
 _shared_last: dict[str, float] = {}  # org -> when it was last held (sessions are synced about once a minute)
-SHARED_BREAK = 300.0
+SHARED_BREAK = 1900.0  # review r23: above the doorbell's idle full-pass gap (IDLE_FULL 1800 s), so idle passes are not a break
 
 
 def _held_shared(org_id: str, now=time.monotonic) -> None:
@@ -236,11 +236,12 @@ def _shared_live(org_id: str) -> None:
     """review r21/r22: an org seen logged in has its Chrome now: its no-Chrome filing is cleared (left in NO_CHROME it was mailed
     again every minute, since CHROME_OK drops it from the mailed list)."""
     _shared_last.pop(str(org_id), None)
-    if _shared_since.pop(str(org_id), None) is not None:
-        from . import alerts
+    _shared_since.pop(str(org_id), None)
+    from . import alerts
 
-        alerts.NO_CHROME.pop(str(org_id), None)
-        alerts.CHROME_OK.add(str(org_id))
+    # review r23: always, not only after a hold this process saw: the "mailed" mark outlives a restart, and seen live is the proof
+    alerts.NO_CHROME.pop(str(org_id), None)
+    alerts.CHROME_OK.add(str(org_id))
 
 
 def _forced(org_id: str, now) -> bool:

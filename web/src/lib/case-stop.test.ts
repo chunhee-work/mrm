@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyStop, STOP_LINE, stopHref } from "./case-stop";
+import { classifyStop, STOP_LINE, stopHref, stopSay } from "./case-stop";
 
 // the sentences as the worker writes them (worker/autopilot_worker/mac_phase.py, mac_run.py, loop.py, tools/batch/phase_a.py)
 const LINES: [string, string, string | null][] = [
@@ -86,6 +86,7 @@ test("a stop the user mends on the Details page has no Try again (saving the det
     const c = classifyStop(m, "phase_b");
     assert.equal(c.kind, "check", m);
     assert.equal(c.retry, true, m);
+    assert.equal(stopSay(c), "stop.checkRetry", m); // review r23: never the "nothing to press" sentence above a Try again
   }
   assert.equal(classifyStop("Phase B stopped. NCH5773: apply_plan.py crashed: IndexError", "phase_b").retry, true);
 });

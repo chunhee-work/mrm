@@ -12,7 +12,7 @@ export type StopKind =
   | "merimen" // a step in Merimen did not go through -> Try again
   | "hand" // something to mend in Merimen by hand first (the worker's own sentence says what: also what the final checks found) -> then Try again
   | "check" // only we can sort it out (a possible second case, no Chrome set up for this account, the rules copy or the planner on
-  //    the worker host, the account out of credit): nothing for the user to press
+  //    the worker host, the account out of credit): nothing for the user to press, or (retry: true, review r22) Try again once fixed
   | "ours"; // our side broke -> Try again
 export type Stop = { kind: StopKind; step: "phase_a" | "phase_b" | "checks"; field?: "manager" | "adjuster" | "workshop"; slot?: number; note?: string; retry: boolean };
 
@@ -39,4 +39,4 @@ export function classifyStop(message: string | null | undefined, step: Stop["ste
 export const stopHref = (s: Stop): string | null => (s.field ? `/details?fix=${s.field}${s.field === "workshop" && s.slot ? `&slot=${s.slot}` : ""}` : null);
 
 /** One short sentence key for a stopped case: what stopped it, in the words of its button (the first page and the case table). */
-export const stopSay = (s: Stop) => `stop.${s.kind === "names" ? s.field ?? "manager" : s.kind}`;
+export const stopSay = (s: Stop) => `stop.${s.kind === "names" ? s.field ?? "manager" : s.kind === "check" && s.retry ? "checkRetry" : s.kind}`; // review r23: a check with Try again never says "nothing to press"

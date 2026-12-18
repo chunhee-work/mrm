@@ -44,9 +44,9 @@ def _keyed(out: str) -> dict | None:
 
 
 def unread(out: str) -> bool:
-    """review r22: the page was not read back after the Save (VERIFY NOTLOADED, or setcmt died first): the comments are unknown,
+    """review r22/r23: the page was not read back after the Save (VERIFY NOTLOADED only; setcmt dying first is "not written"): the comments are unknown,
     which callers must not treat as "not written" (a note, never a stop)."""
-    return _keyed(out) is None and _rows(out) is None
+    return bool(re.search(r"^VERIFY NOTLOADED\s*$", out or "", re.M)) and _keyed(out) is None   # review r23: no VERIFY at all = setcmt died, not "unread"
 
 
 def _ok(k: str, want: str, val, side_ok: bool) -> bool:
@@ -62,9 +62,12 @@ def missing(planned: dict, out: str) -> list[str]:
     rewrites (door hinge, door regulator motor)."""
     keyed = _keyed(out)
     if keyed is not None:   # review r22: each key against the very row setcmt wrote
+        def vals(k):   # review r23: a plain key writes every row of that text: each row it wrote must show it
+            x = keyed.get(k)
+            return x if isinstance(x, list) else [x]
         return [k for k, v in planned.items()
                 if not (k not in keyed and str(v or "").strip() == "")   # a take-off whose row is gone
-                and not _ok(k, str(v or "").strip(), keyed.get(k), bool(_REWRITTEN.search(_name(k))))]
+                and not all(_ok(k, str(v or "").strip(), x, bool(_REWRITTEN.search(_name(k)))) for x in vals(k))]
     rows = _rows(out)
     if rows is None:
         return list(planned)

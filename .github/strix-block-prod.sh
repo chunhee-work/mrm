@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deep scan only. Two layers, then a quick check (the full proof is .github/strix-prove-block.sh, run after the app is up):
+# Quick and deep scans (strix-security.yml and strix-deep.yml). Two layers, then a quick check (the full proof is .github/strix-prove-block.sh, run after the app is up):
 # 1) Containers (the Strix sandbox) FAIL CLOSED: in DOCKER-USER only replies, DNS and private Docker/runner
 #    addresses are allowed; every other outbound connection is dropped (IPv4 and IPv6).
 # 2) The runner itself: the live site, Vercel, payment, email and Merimen names point to 0.0.0.0 in /etc/hosts and

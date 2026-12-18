@@ -498,8 +498,9 @@ class _HostLock:
                     _PULL_TRY["at"] = time.time()
                     try:
                         line = self.refresh()
-                    except rules.RulesMissing:
-                        _PULL_TRY["at"] = 0.0  # review r22: the next job is due again and redoes the sync, not a 2 h run on old scripts
+                    except rules.RulesMissing as e:
+                        if e.transient:  # review r22/r23: a passing failure makes the next job due again (redoes the sync); a lasting one does not stall the host
+                            _PULL_TRY["at"] = 0.0
                         raise
                 finally:
                     self._drop_want()

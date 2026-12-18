@@ -10,7 +10,8 @@ export type PurgeResult = { cases: number; files: number; failed: number; skippe
 const BUDGET_MS = 45_000; // the route may run 60 s: no new case is started after this
 const PARALLEL = 5;
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const U = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const UUID = new RegExp(`^${U}(-add-${U})?$`, "i"); // review r23: the added-files folders (<case id>-add-<uuid>) are compared decoded too
 /** The case or upload folder inside `<org>/<folder>/…` or `screenshots/<user>/<folder>/…` (not the organisation's own id); "" when there is none. */
 const folderOf = (bare: string) => { const seg = bare.split("/"); return [seg[1], seg[2]].find((x) => x && UUID.test(x) && x !== seg[0]) ?? ""; };
 const bareOf = (p: string) => { try { return /^https?:\/\//.test(p) ? decodeURIComponent(new URL(p).pathname.replace(/^\//, "")) : p; } catch { return p; } };

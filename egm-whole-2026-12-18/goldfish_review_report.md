@@ -742,3 +742,31 @@ Late round-16 report (Merimen scripts): 2 more Major, fixed in the same commit.
 | # | Sev | Finding | Resolution |
 |---|---|---|---|
 | S42 | Nit | Accepted: rules-checkout lines kept "ours" with Try again (after the owner fixes the host the user needs a way to restart without the database); addparts VERIFY line (nothing parses it); wipe refusal on a dead worker's job (safe side); files-route double submit on a refunded case (no money lost, S10); upload token counted twice near the cap; checks-job crash deletable case and test-run Phase B status (production writes on, worker restarts take back); sync.sh npm install on package.json change; Front Panel Upper rule with no vehicle (matches the model); 3.9 compile list for hand-run mrm-bot .py; add_missing hand-run fillprices folder; take-off on a row the page never showed; finish.py hinge tests beyond cmt_verify |
+
+## Round 23
+
+10 fresh reviewers. Not clean: 7 Major (several found by two or three reviewers), all half fixes of round 22, fixed below.
+
+### Earlier fixes corrected
+
+| # | Finding | Fix |
+|---|---|---|
+| 115 / 132 (again) | "Not read back" also covered setcmt dying before it wrote anything, so a missing door hinge comment reached Ready with only a note; Front Panel Upper got two contradicting notes; a plain key's read-back checked only its first row | Only an explicit `VERIFY NOTLOADED` is "not checked"; no VERIFY line is "not written" again (HINGE STOP for hinge keys). VERIFYK lists every row a key wrote and each must show it; one note per key. Tested |
+| 118 (again) | The mailed mark outlives a restart, so an org seen live after the fix was never cleared and a later loss was not mailed; the 5-minute break was shorter than the doorbell's idle pass gap | Seen live always clears; the break is above the 30-minute idle pass. Tested |
+| 135 (again) | A make Merimen does not list ended as "did not load" with a Try again that can never work; a page with no make list printed NOOPTION | phase_a reads NOOPTION and leaves those makes to the "pick it by hand" stop; only a real missing make prints NOOPTION |
+| 136 (again) | The pull timer was reset on lasting rules faults too, stalling a busy host | Reset only for a passing failure |
+| 138 (again) | A check stop with Try again still said "nothing for you to press" | Its own sentence in all three languages ("press Try again once we have told you it is fixed"). Tested |
+| 140 (again) | The lone-side flip still rewrote a hand-named photo (the other place that decides who named it) | Same rule in both places. Tested |
+| 104 (again) | Inside a plate folder, W88/ and VCE12/ (two short plates) went up as one case | Only numbered paper folders (KP1, RC 1, IC2, PR1) are papers; other plate names stay cars. Tested |
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 142 | Minor | A large photo-model job was mailed as "stuck for 15 minutes" (it never ticks); the purge's decoded compare skipped added-files folders; a stale DECISIONS line said stops have no button; CI did not parse .github/*.sh or scripts/*.mjs; the retired fix loop took a skipped check as a pass; a hand-run test server could read outside its folder | Fixed |
+
+### Settled in round 23, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S43 | Nit | Accepted: a Phase B running while 完成 is taken back can be put back as queued (it waits harmlessly until the next 完成); a put-back that runs out shows the generic "Stopped after N tries" line (Try again works; cause in the case error); dead login_result / cred_blocked branches (S15/S27/S36); Phase A gate-not-ready race requeue counts a try; desk take-back failure message wording; admin switch drops query params, authorisations/errors lists unfiltered, todo lines stale, price table twice, db.test over-long id assert; strix block-prod/paths-ignore comments |

@@ -260,6 +260,17 @@ def test_a_shared_chrome_org_seen_live_again_is_not_mailed_every_minute(monkeypa
     r = _Repo(set())
     assert alerts.check(cfg, r, now=lambda: 1e6) == ["nochrome:org-b"]
     loop._shared_live("org-b")
+    assert "org-b" not in alerts.NO_CHROME and "org-b" in alerts.CHROME_OK
     assert alerts.check(cfg, r, now=lambda: 1e6 + 60) == []
     assert alerts.check(cfg, r, now=lambda: 1e6 + 120) == []
     assert len(mails) == 1
+
+
+def test_a_mailed_org_seen_live_after_a_restart_is_cleared(monkeypatch):
+    """review r23: the mailed mark outlives a restart (the hold timer does not): seen live clears it anyway, so a later loss mails."""
+    from autopilot_worker import alerts, loop
+
+    monkeypatch.setattr(alerts, "NO_CHROME", {"org-b": "shared_chrome"})
+    loop._shared_since.clear()
+    loop._shared_live("org-b")
+    assert "org-b" not in alerts.NO_CHROME and "org-b" in alerts.CHROME_OK

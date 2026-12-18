@@ -125,7 +125,7 @@ def _check(cfg, repo, *, now=time.time) -> list[str]:
     """One pass (housekeeping). -> what was mailed, as fixed words (for tests and the log)."""
     done = []
     st = _load()
-    rows = progress.quiet(STUCK_MIN * 60)
+    rows = [j for j in progress.quiet(STUCK_MIN * 60) if j.get("step") != "photo_model"]  # review r23: it has its own time limit and never ticks
     for j in rows:
         if j["id"] in st["stuck"]:
             continue

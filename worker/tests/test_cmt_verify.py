@@ -49,5 +49,12 @@ def test_keyed_read_back_checks_each_key_against_the_row_setcmt_wrote():
 
 
 def test_a_page_not_read_back_is_unread_not_missing_proof():
-    assert cmt_verify.unread("comments set on Bonnet\nVERIFY NOTLOADED") and cmt_verify.unread("comments set on Bonnet")
+    assert cmt_verify.unread("comments set on Bonnet\nVERIFY NOTLOADED")
+    assert not cmt_verify.unread("TypeError: reading 'value'")   # review r23: setcmt died before writing: not written, keeps the stop
     assert not cmt_verify.unread("VERIFY ") and not cmt_verify.unread('VERIFYK {}\nVERIFY ')
+
+
+def test_keyed_lists_check_every_row_a_plain_key_wrote():
+    """review r23: setcmt writes a plain key into every row of that text; one row that did not take it is missing."""
+    out = 'VERIFYK {"Sensor Rear": ["Rear LH & Rear RH", ""], "Bonnet": ["LH"]}\nVERIFY '
+    assert cmt_verify.missing({"Sensor Rear": "Rear LH & Rear RH", "Bonnet": "LH"}, out) == ["Sensor Rear"]

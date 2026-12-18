@@ -18,7 +18,7 @@ for(const mk of MAKES){
   // A list that never loads (or a logged-out page) is left out of the merge, so a later case asks for it again instead of keeping [] or a lone placeholder.
   let got=[];for(let w=0;w<40&&ok===1;w++){await page.waitForTimeout(500);got=await page.evaluate(()=>{var s=document.querySelector('select[name=ddlbModel]');return s?[...s.options].map(o=>({v:o.value,t:o.text.trim(),c:o.className})):[];});if(got.some(o=>o.v))break;}
   if(got.some(o=>o.v)){out[mk]=got;console.log(mk,ok,got.length);}
-  else if(ok!==1)console.log('NOOPTION',mk,ok);   // review r22: the make is not in Merimen's list (or no make list): not a load failure
+  else if(ok==='noOpt')console.log('NOOPTION',mk);   // review r22/r23: the make is not in Merimen's list (a person picks); no make list at all (noMan) is a load failure
   else{const lo=await page.evaluate(()=>!!document.querySelector('input[type=password]')||/not logged in|session (has )?expired|please log ?in/i.test(document.body?document.body.innerText:''));console.log(lo?'LOGGEDOUT':'NOTLOADED',mk,ok);}
 }
 out.__ins3=await page.evaluate(()=>{var s=document.querySelector('select[name=ddlb3INSCOID]');return s?[...s.options].map(o=>o.value+'='+o.text.trim()):[];});{const fs=await import('fs');const {execFileSync}=await import('child_process');const T=`model_opts_sinar.json.${process.pid}.new`;writeFileSync(T,JSON.stringify(out));

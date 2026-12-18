@@ -190,10 +190,10 @@ def one(p):
         if cmt_verify.unread(o2):   # review r22: the page was not read back: unknown, told as a note, never "taken off"
             for k in fpu:
                 if k not in left: print(f"{p} comment not checked {k.lstrip('=')} (the page did not load after Save)", flush=True)
-            left |= set(fpu)
+            gone = []
         else:
             left |= set(cmt_verify.missing(fpu, o2))
-        gone = [k.lstrip("=") for k in fpu if k not in left and not cmt_verify.unread(o2)]
+            gone = [k.lstrip("=") for k in fpu if k not in left]
         if gone: out.append("side comment taken off: " + ", ".join(gone))
         for k in left: print(f"{p} comment NOT SET {k.lstrip('=')} (side comment not taken off)", flush=True)
     # playbook 07/08 (user 2026-12-11, web WUH1984: both Bumper Clips rows left at 1): every Bumper Clips row = 15, one set per bumper
