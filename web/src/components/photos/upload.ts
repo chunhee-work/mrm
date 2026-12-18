@@ -122,7 +122,9 @@ export async function uploadPhotos(
     // only a lost request or a fault on the server is tried again (the server takes the same photos twice without harm); a "no" is final
     for (let attempt = 0; attempt < 2 && !(r && r.status < 500); attempt++) r = await post(`/api/cases/${caseId}/photos`, { photos: chunk }).catch(() => null);
     if (r?.ok) {
-      const b = (await r.json()) as { added: Photo[]; duplicates: string[]; rejected: string[] };
+      // review r10: the server took the photos; a lost answer body is not "N photos failed" (the reload counts them)
+      const b = (await r.json().catch(() => null)) as { added: Photo[]; duplicates: string[]; rejected: string[] } | null;
+      if (!b) continue;
       report.added.push(...b.added);
       report.duplicates.push(...b.duplicates);
       for (const name of b.rejected) report.failed.push({ name, reason: "upload" });

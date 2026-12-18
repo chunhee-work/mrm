@@ -330,7 +330,7 @@ def apply(plan, *, plate, batch, case_id, model, rows, photo_names=None, lookup=
     old = load(batch, plate)
     reuse = old.get("case_id") == str(case_id) and old.get("rules_hash") == rh
     if old and not reuse:
-        out(f"PRICE {plate}: recorded prices not reused ({'other case' if old.get('case_id') != str(case_id) else 'rules changed'})")
+        out(f"PRICE {plate}: recorded prices not reused ({'other case' if old.get('case_id') != str(case_id) else 'rules changed; settled answers kept'})")
     data = {"case_id": str(case_id), "rules_hash": rh, "rows": {}, "hinge": old.get("hinge", {}) if reuse else {}}
     stops = []
     for m in list(manual):
@@ -340,7 +340,9 @@ def apply(plan, *, plate, batch, case_id, model, rows, photo_names=None, lookup=
             m.append("" if len(m) != 3 else "1")
         k = key("manual", m[1], m[0])
         agent = money(m[2])
-        prev = (old.get("rows") or {}).get(k) if reuse else None
+        prev = (old.get("rows") or {}).get(k) if reuse or old.get("case_id") == str(case_id) else None
+        if prev and not reuse and not (prev.get("settled") and (prev.get("applied") or prev.get("source") == "removed in Merimen")):
+            prev = None  # review r10: after a rules change only the person's settled answers are kept; every other value is priced again
         if prev and prev.get("settled") and not prev.get("applied") and prev.get("source") == "removed in Merimen" and norm(m[1]) not in nop:
             # the person answered the stop by deleting the row: it is not added again (and not asked again) on a later apply
             manual.remove(m)

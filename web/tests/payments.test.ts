@@ -411,20 +411,27 @@ test("delete: a customer's bad file is not our side, a zip with several cars or 
     assert.deepEqual(await deleteCase(org, "u1", await failedWith(e, fault)), { ok: true, refunded: false }, e);
 });
 
-test("delete: a photo-model crash is mended once the case went on without it (r9)", async () => {
+test("delete: a photo-model crash is mended once the case went on without it (r9, r10)", async () => {
   const { canDeleteSql } = await import("../src/lib/case-delete");
-  const mk = async (done: boolean, phaseA: boolean) => {
+  const mk = async (after: { step: string; state: string } | null, merimen = false, before = false) => {
     const id = await mkCase("waiting_user", { fault: null });
+    // a Phase A made BEFORE the crash and stopped before Merimen does not mend it (the timing rule)
+    if (before) await db.insert(schema.jobs).values({ caseId: id, step: "phase_a", state: "failed", createdAt: new Date(Date.now() - 60_000) });
     await db.insert(schema.jobs).values({ caseId: id, step: "photo_model", state: "failed" });
     await db.insert(schema.caseEvents).values({ caseId: id, step: "photo_model", message: "Worker error" });
-    if (done) await db.update(schema.cases).set({ photosDoneAt: new Date() }).where(sql`${schema.cases.id} = ${id}`);
-    if (phaseA) await db.insert(schema.jobs).values({ caseId: id, step: "phase_a", state: "done" });
+    if (after) await db.insert(schema.jobs).values({ caseId: id, step: after.step, state: after.state });
+    if (merimen) await db.update(schema.cases).set({ merimenCaseId: "x1" }).where(sql`${schema.cases.id} = ${id}`);
+    // r10: editing a name after 完成 clears photos_done_at; that must not bring the crash back
+    await db.update(schema.cases).set({ photosDoneAt: null }).where(sql`${schema.cases.id} = ${id}`);
     return id;
   };
-  const still = await mk(false, false), named = await mk(true, false), worked = await mk(false, true);
-  const r = await db.execute(sql`SELECT c.id, ${canDeleteSql()} AS ok FROM cases c WHERE c.id IN (${still}, ${named}, ${worked})`);
+  const still = await mk(null), named = await mk({ step: "phase_b", state: "queued" }), worked = await mk({ step: "phase_a", state: "done" });
+  const stopped = await mk({ step: "phase_a", state: "failed" }), inMerimen = await mk(null, true), early = await mk(null, false, true);
+  const pressed = await mk(null, false, true); // r10: Create pressed in Merimen, no id came back: a Merimen case may exist
+  await db.insert(schema.caseEvents).values({ caseId: pressed, step: "create_submitted", message: "Create pressed" });
+  const r = await db.execute(sql`SELECT c.id, ${canDeleteSql()} AS ok FROM cases c WHERE c.id IN (${still}, ${named}, ${worked}, ${stopped}, ${inMerimen}, ${early}, ${pressed})`);
   const rows = ((r as { rows?: unknown[] }).rows ?? r) as { id: string; ok: boolean }[];
-  assert.deepEqual(Object.fromEntries(rows.map((x) => [x.id, x.ok])), { [still]: true, [named]: false, [worked]: false });
+  assert.deepEqual(Object.fromEntries(rows.map((x) => [x.id, x.ok])), { [still]: true, [named]: false, [worked]: false, [stopped]: false, [inMerimen]: false, [early]: true, [pressed]: false });
 });
 
 test("delete: the list's flag is the same rule, one answer per case with many lines and jobs", async () => {

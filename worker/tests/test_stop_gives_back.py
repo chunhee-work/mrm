@@ -77,3 +77,22 @@ def test_a_stop_during_a_save_time_check_waits_for_it(monkeypatch):
     assert "_relogin_mod.in_flight(verify_once," in src
     relogin.in_flight(loop.verify_once)
     assert seen == [True] and not relogin.IN_FLIGHT[0]
+
+
+
+def test_a_slots_stop_gives_back_every_cut_off_job_even_after_one_fails_r10():
+    from autopilot_worker.__main__ import _give_back_cut_off
+
+    calls = []
+
+    class Repo:
+        def give_back(self, jid, wid):
+            calls.append((jid, wid))
+            if jid == 2:
+                raise RuntimeError("db down")
+
+    assert _give_back_cut_off(Repo(), [1, 2, 3], "w1") == [1, 3]
+    assert calls == [(1, "w1"), (2, "w1"), (3, "w1")]
+    t = iter([0.0, 0.0, 30.0, 30.0])
+    calls.clear()
+    assert _give_back_cut_off(Repo(), [1, 3], "w1", budget=25.0, clock=lambda: next(t)) == [1]

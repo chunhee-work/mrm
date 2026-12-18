@@ -11,7 +11,7 @@ Per case, in parallel:
      door hinge rows with no Upper/Lower comment -> "Upper LH & Lower LH" / "Upper RH"... (07, 08; tools/step2/hinge_cmt.py)
 Then checkall.py and sync_check.py (when NAMES_DIR is given), and the Google Sheet rows (09) to paste.
 """
-import datetime, json, os, re, signal, subprocess, sys
+import datetime, json, os, re, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "tools", "batch"))
 from mrm import safe, par, ids, wait_login, H
@@ -94,20 +94,24 @@ def one(p):
         at = os.environ.get("DONE_PRESSED_AT")
         manual_prices.settle(B, p, rows(c, e), pressed_at=float(at) if at else None, out=lambda l: print(l, flush=True))
     reuse = bool(F) and p not in DIRTY   # nothing changed since applyall's read-back: fillprices takes the rows file (ROWS_STATE)
-    # r9: its own process group, so a time-out also ends the setprices.mjs it started (never two saves on one page)
-    fp = subprocess.Popen([sys.executable, os.path.join(REPO, "tools/batch/fillprices.py"), B, p],
-                          env={**os.environ, "APPLY": "1", **({"ROWS_STATE": "1"} if reuse else {})},
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=REPO, start_new_session=True)
-    try:
-        so, se = fp.communicate(timeout=1800)
-        o, rc, err = (so or "").strip(), fp.returncode, (se or "").strip()
-    except subprocess.TimeoutExpired:
+    # r9/r10: it stays in the worker's process group (a worker stop kills it with the rest); on its own time-out the setprices.mjs it
+    # started is killed first, then fillprices itself (never two saves on one page)
+    def fill(state):
+        fp = subprocess.Popen([sys.executable, os.path.join(REPO, "tools/batch/fillprices.py"), B, p],
+                              env={**os.environ, "APPLY": "1", **({"ROWS_STATE": "1"} if state else {})},
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=REPO)
         try:
-            os.killpg(fp.pid, signal.SIGKILL)
-        except OSError:
-            pass
-        fp.communicate()
-        o, rc, err = "", -1, "ran over 1800 s"
+            so, se = fp.communicate(timeout=1800)
+            return (so or "").strip(), fp.returncode, (se or "").strip()
+        except subprocess.TimeoutExpired:
+            subprocess.run(["pkill", "-KILL", "-P", str(fp.pid)], check=False)
+            fp.kill()
+            fp.communicate()
+            return "", -1, "ran over 1800 s"
+    o, rc, err = fill(reuse)
+    if rc not in (0, 75, -1):   # review r10: a crash is tried once more (owner 2026-12-06: try once, then pass with a note)
+        o2, rc, err = fill(False)   # the page may have changed: read it afresh
+        o = "\n".join(x for x in (o, o2) if x)
     if rc == 75:   # r9: fillprices gave up on a logout: this run ends too, so the worker logs in and runs it again (never "ready" unpriced)
         print("LOGGEDOUT: Merimen logged out while the prices were written (fillprices.py)", flush=True); sys.exit(75)
     if o:

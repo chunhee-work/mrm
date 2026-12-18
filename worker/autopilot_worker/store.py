@@ -560,9 +560,9 @@ class PgRepo:
                 (job["id"], guard),
             ))
         gave_up = False
+        attempts = int(job.get("attempts") or 1)  # review r10: the "queued" branch below uses it too
         if outcome.job_state == "requeue":
             # put back with a wait (jobs.not_before, migration 0007), and only so many times: `attempts` is the number of claims so far
-            attempts = int(job.get("attempts") or 1)
             # only waited for another case's create or plate, the org's re-login, or the account's own Chrome (plan #254): never a try
             busy = outcome.error in WAITS
             gave_up = attempts >= REQUEUE_MAX_ATTEMPTS and not outcome.session_lost and not busy

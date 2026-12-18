@@ -8,7 +8,8 @@ import ConfirmDelete from "./confirm-delete";
 import BackLink from "./back-link";
 import { bucketOf, inView, type View } from "./status";
 import { whenOf } from "@/lib/fmt-when";
-import type { Stop } from "@/lib/case-stop";
+import { systemBusy } from "@/lib/case-steps";
+import { stopSay, type Stop } from "@/lib/case-stop";
 
 /** One case as the first page and the table need it. */
 export type CaseRow = {
@@ -93,12 +94,15 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
     const b = bucketOf(r);
     if (b === "closed") return <><Tick className="h-4 w-4 shrink-0 text-go" /><span className="min-w-0 truncate">{t("dash.done")}</span></>;
     const wait = (say: string) => <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-amber" /><span className="min-w-0 truncate font-semibold">{say}</span></>;
+    if (b === "hold") return wait(t("dash.d.failed")); // r10: a failed read first, as the first page does
     // review r9: a stopped or crashed case is never shown as being worked on (the same words as the first page's line)
-    if (r.stop) return wait(t(`stop.${r.stop.kind === "names" ? r.stop.field ?? "manager" : r.stop.kind}`));
+    if (r.stop) return wait(t(stopSay(r.stop)));
     if (r.canDelete) return wait(t("ev.w.error"));
+    // review r10: the same order as the first page: the workshop Confirm, then "Waiting..." when nothing runs (owner 2026-11-29)
+    if (r.wsAsk && (b === "photos" || b === "active")) return wait(t("tray.act.ws"));
+    if (b === "active" && r.status !== "checking" && !r.chromeWait && !systemBusy(r)) return wait(t("list.s.waitingAlone"));
     if (b === "active" && r.status === "checking") return <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" /><span className="min-w-0 truncate">{t(alone ? "list.s.checkingAlone" : "list.s.checking")}</span></>;
     if (b === "active") return <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" /><span className="min-w-0 truncate">{t(r.chromeWait === "full" ? "list.s.chromeFull" : r.chromeWait === "broken" ? "list.s.chromeBroken" : r.chromeWait === "car" ? "list.s.chromeCar" : alone ? "list.s.merimenAlone" : "list.s.merimen")}</span></>;
-    if (b === "hold") return wait(t("dash.d.failed"));
     if (b === "docs") {
       if (r.status !== "pending_doc") return <><Working className="shrink-0 text-scan" /><span className="min-w-0 truncate">{t("list.s.reading")}</span></>;
       const docs = (r.pendingDoc ?? "").split("; ").filter((d) => d.trim()).length;

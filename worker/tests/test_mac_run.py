@@ -1275,4 +1275,12 @@ def test_the_body_family_table_is_committed_and_names_the_myvi_a_tailgate():
     root = os.path.join(os.path.dirname(__file__), "..", "..", "typesafe", "photo_train")
     table = _j.load(open(os.path.join(root, "body_families.json")))
     assert table["PERODUA MYVI"] == "tail"
-    assert "body_families.json" in open(os.path.join(root, "predict_case.py")).read()
+    src = open(os.path.join(root, "predict_case.py")).read()
+    assert src.index("\"body_families.json\")") < src.index("\"lamp_models.json\")")   # r10: the committed table is read first
+    import sys as _s
+    _s.path.insert(0, root)
+    try:
+        from build_priors import family   # r10: the RC text maps to the table's key (the wiring, not only the value)
+        assert table.get(family("PERODUA MYVI - 1500 X (CVT)")) == "tail"
+    finally:
+        _s.path.remove(root)

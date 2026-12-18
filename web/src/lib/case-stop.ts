@@ -33,3 +33,6 @@ export function classifyStop(message: string | null | undefined, step: Stop["ste
 
 /** Where the button of a stop leads (null: it is a "Try again" press, or nothing to press). */
 export const stopHref = (s: Stop): string | null => (s.field ? `/details?fix=${s.field}${s.field === "workshop" && s.slot ? `&slot=${s.slot}` : ""}` : null);
+
+/** One short sentence key for a stopped case: what stopped it, in the words of its button (the first page and the case table). */
+export const stopSay = (s: Stop) => `stop.${s.kind === "names" ? s.field ?? "manager" : s.kind}`;

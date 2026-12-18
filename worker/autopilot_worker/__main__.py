@@ -1303,12 +1303,7 @@ def main() -> None:
             _mr.stop_scripts()
             # review r9: a job cut off by a stop is given back with its try not counted (as the one-slot stop does); otherwise three
             # deploys in a row would fail it with the crash line (the restart take-back gives up a row on its third counted try)
-            for jid in pool.running_ids():
-                try:
-                    repo.give_back(jid, cfg.worker_id)
-                    print(f"worker stop: job {jid} given back to the queue", flush=True)
-                except Exception as e:  # noqa: BLE001  (not given back: the restart take-back returns it, try counted)
-                    print(f"worker stop: job {jid} not given back ({e})", file=sys.stderr, flush=True)
+            _give_back_cut_off(repo, pool.running_ids(), cfg.worker_id)
         print(f"worker stopped: {'all jobs ended' if left else 'jobs still running were cut off'}", flush=True)
         return
 
@@ -1346,6 +1341,23 @@ def main() -> None:
         except Exception as e:
             print(tick_error_line(e), file=sys.stderr)
         time.sleep(cfg.poll_seconds)
+
+
+def _give_back_cut_off(repo, ids, worker_id, *, budget=25.0, clock=time.monotonic) -> list:
+    """Review r9/r10: the jobs a slots stop cut off go back to the queue, try not counted. One failure never stops the rest, and the
+    loop ends within `budget` seconds (the supervisor kills the process soon after: what is left, the restart take-back returns)."""
+    end, given = clock() + budget, []
+    for jid in ids:
+        if clock() > end:
+            print(f"worker stop: no time left to give back job {jid} (the restart take-back returns it)", file=sys.stderr, flush=True)
+            continue
+        try:
+            repo.give_back(jid, worker_id)
+            given.append(jid)
+            print(f"worker stop: job {jid} given back to the queue", flush=True)
+        except Exception as e:  # noqa: BLE001  (not given back: the restart take-back returns it, try counted)
+            print(f"worker stop: job {jid} not given back ({e})", file=sys.stderr, flush=True)
+    return given
 
 
 def _give_back_on_stop(cfg, repo, *, exit_=os._exit) -> None:

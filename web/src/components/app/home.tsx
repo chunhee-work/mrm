@@ -13,7 +13,7 @@ import { keepOrder } from "@/app/dashboard/line-order";
 import { LOOK_MS, readAgain } from "@/app/cases/[id]/read-again";
 import { useFileDrag } from "./drop-zone";
 import { bucketOf, OPEN_BUCKETS, type Bucket } from "./status";
-import { stopHref, type Stop } from "@/lib/case-stop";
+import { stopHref, stopSay, type Stop } from "@/lib/case-stop";
 import { StepHeads, StepTrack } from "./case-steps";
 import type { CaseRow } from "./case-table";
 import { DESK_WAITS, systemBusy } from "@/lib/case-steps";
@@ -47,9 +47,6 @@ function sortCases(rows: CaseRow[]) {
  * null: nothing for the user to do, the line says why.
  */
 type Act = { kind: "here"; say: string; tone: "red" | "amber"; icon: "retry" | "upload" | "photo" | "tick" } | { kind: "stop"; say: string; stop: Stop } | { kind: null; say: string; busy: boolean };
-
-/** One short sentence for a stopped case: what stopped it, in the words of its button. */
-const stopSay = (s: Stop) => `stop.${s.kind === "names" ? s.field ?? "manager" : s.kind}`;
 
 /**
  * The one button of a stopped case (owner 2026-11-30: "by clicking it will lead them to the page that they need to edit ...
@@ -484,6 +481,11 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
   const [order, setOrder] = useState<string[] | null>(null);
   // the line whose photo window is open from its own "See photo names" (kept open whatever the line turns into)
   const [deskFor, setDeskFor] = useState<string | null>(asked && photoJob(asked) ? asked.id : null);
+  // review r10: ?open= is read once; take it out of the address so a reload does not open the case again
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("open")) { url.searchParams.delete("open"); window.history.replaceState(null, "", url.pathname + url.search); }
+  }, []);
   // a search typed while a line is open keeps that line (and the photo desk in it) on screen
   const kept = open && !found.some((x) => x.id === open) ? all.find((x) => x.id === open) : undefined;
   const rows = kept ? [...found, kept] : found;

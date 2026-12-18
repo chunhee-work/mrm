@@ -255,7 +255,9 @@ async function review(full, which) {
     }
     // dots
     if (!env.OPENAI_API_KEY) { log('OPENAI_API_KEY not set'); continue }
-    const spent = monthSpend(await all(`/issues/comments?since=${new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString()}`))
+    const month = await all(`/issues/comments?since=${new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString()}`)
+    // review r10: a full 1,000-comment read may miss later spend markers: fail closed (count it as the ceiling reached)
+    const spent = month.length >= 1000 ? pcfg.dots.monthlyCeilingUsd : monthSpend(month)
     if (spent >= pcfg.dots.monthlyCeilingUsd) {
       await gh(`/issues/${n}/comments`, { method: 'POST', body: { body: `Dots is paused: this month's reviews have used US$${spent} of the US$${pcfg.dots.monthlyCeilingUsd} ceiling.` } })
       continue

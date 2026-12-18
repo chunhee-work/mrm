@@ -28,9 +28,13 @@ export const faultedSql = (c = sql.raw("c")) => sql`EXISTS (SELECT 1 FROM case_e
   AND e.id > COALESCE((SELECT max(a.id) FROM case_events a WHERE a.case_id = ${c}.id AND a.message LIKE 'Trying again%'), 0)
   AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.case_id = ${c}.id AND j.step = e.step AND j.state IN ('done', 'queued', 'running', 'paused')
     AND j.id >= COALESCE((SELECT max(k.id) FROM jobs k WHERE k.case_id = ${c}.id AND k.step = e.step AND k.created_at <= e.at), 0))
-  -- review r9: a photo-model crash is mended once the case went on without it (the user named the photos and pressed 完成, or
-  -- Phase A ran): a case worked in Merimen is never offered for delete + refund because of the photo model
-  AND NOT (e.step = 'photo_model' AND (${c}.photos_done_at IS NOT NULL OR EXISTS (SELECT 1 FROM jobs j2 WHERE j2.case_id = ${c}.id AND j2.step = 'phase_a' AND j2.state = 'done'))))`;
+  -- review r9/r10: a photo-model crash is mended once the case went on without it: it is in Merimen, or a Phase A job was made after
+  -- the crash (whatever became of it), or a Phase B job (the user pressed 完成). Not photos_done_at: editing a name after 完成 clears it. A case worked in Merimen is never
+  -- offered for delete + refund because of the photo model.
+  AND NOT (e.step = 'photo_model' AND (${c}.merimen_caseid IS NOT NULL
+    OR EXISTS (SELECT 1 FROM case_events s WHERE s.case_id = ${c}.id AND s.step = 'create_submitted'
+      AND NOT EXISTS (SELECT 1 FROM case_events x WHERE x.case_id = s.case_id AND x.step = 'create_cleared' AND x.id > s.id))
+    OR EXISTS (SELECT 1 FROM jobs j2 WHERE j2.case_id = ${c}.id AND j2.step IN ('phase_a', 'phase_b') AND j2.created_at >= e.at))))`;
 /** SQL: something works on the case now: a document read, or a worker job. */
 export const busySql = (c = sql.raw("c")) => sql`(${c}.status = 'reading' OR EXISTS (SELECT 1 FROM jobs j WHERE j.case_id = ${c}.id AND j.state = 'running'))`;
 /** SQL: the whole rule, one boolean per case, used by the list (no join, so no duplicate rows) and by deleteCase. */

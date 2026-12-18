@@ -816,6 +816,7 @@ def main():
             out = safe("uploadpar.mjs", ",".join(send), "session_base.txt", uf, timeout=2400)
         except subprocess.TimeoutExpired:   # review r8: ran over: unconfirmed, the verify below decides (never a crash)
             out, over = "uploadpar ran over 2400 s: files unconfirmed", True
+        over = over or "RANOVER" in out   # review r10: the run stopped itself at its own limit: the same rule (no second send)
         print("\n".join("   " + l for l in out.splitlines() if "uploaded" in l or "skip" in l.lower()))
         # verify: every case must now list all its PDF rows (docsInList counts photos too, so check PDF rows only).
         # owner 2026-12-14: still short -> ONE more try with only the missing ones, then carry on (never a stop)
@@ -847,7 +848,7 @@ def main():
         # 2026-11-29 website worker: a case marked 完成 is still checked, so an upload cut off by a logout is finished (with the
         # model's names; Phase B then relabels) instead of leaving Phase B a short list it cannot fix. On the Mac unchanged.
         for p in [x for x in ok if worker or x not in done]:
-            have = safe("chkorder.mjs", p, *I[p]).strip().splitlines()[-1]
+            have = (safe("chkorder.mjs", p, *I[p]).strip().splitlines() or [""])[-1]
             m = re.search(r"photos (\d+) plan (\d+)", have)
             if not TEST and worker and m and 0 < int(m.group(1)) < int(m.group(2)):
                 # 2026-11-29 website worker: an upload cut off by a logout is put back and run again: resume after a clean first k
@@ -875,7 +876,8 @@ def main():
 
     @step("11 car-model report")
     def s11():
-        vm = json.loads(re.search(r"\{.*\}", safe("vmodel.mjs", os.path.join(b, "_ids_ok.txt")), re.S).group(0))
+        vmm = re.search(r"\{.*\}", safe("vmodel.mjs", os.path.join(b, "_ids_ok.txt")), re.S)
+        vm = json.loads(vmm.group(0)) if vmm else {}   # review r10: no JSON (Chrome not reached) is an empty report, not a crash
         rows = ["| 车牌 | Registration Date | RC 资料 | Merimen 选的车型 | 车型年份范围 | 选择理由 |", "|---|---|---|---|---|---|"]
         for p in ok:
             v = data[p]["case"]["veh"]; reg = data[p]["report"]["veh"].get("jpjReg", "")

@@ -94,7 +94,7 @@ Read this at the start of every session/batch. Newer rules override older ones; 
 - Exception: copy-box label lines in "send me data" output are English/Malay only. [claim-extraction-output-format]
 
 ## Automation Chrome + login
-- ⭐ **Website host (user 2026-11-30, option B, 24/7):** on the website's worker machine the WORKER CODE logs in to Merimen with the stored encrypted password when a job needs it (max 2 tries, never while the user is using the account). The agent itself (Claude Code / Agent SDK) still never types, reads or prints a password. On the Mac nothing changes: the user logs in.
+- ⭐ **Website host (user 2026-11-30, option B, 24/7):** on the website's worker machine the WORKER CODE logs in to Merimen with the stored encrypted password when a job needs it ~~(max 2 tries, never while the user is using the account)~~ (superseded: re-login at once, no limit, hold or cool-down; see 06 "no limit", owner 2026-12-15). The agent itself (Claude Code / Agent SDK) still never types, reads or prints a password. On the Mac nothing changes: the user logs in.
 - Start the automation Chrome: `open -na "Google Chrome" --args --remote-debugging-port=9222 --user-data-dir="$HOME/.agent-browser-chrome"`. [merimen-batch-workflow]
 - Keep one window open; with no window CDP fails with "Browser context management is not supported" → reopen with the same command. [merimen-batch-workflow]
 - Keep one Merimen tab (dsp_home) open in it and never close its window (closing it loses the session cookies). [merimen-logout-causes]

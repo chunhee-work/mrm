@@ -19,7 +19,10 @@ async function pdfRows(pg,D,wait){
 async function uploadOne(ctx,PLATE){
   const D=U[PLATE]; let done=0; const unconf=[];
   const chk=await ctx.newPage(); let before=await pdfRows(chk,D,8000);
-  for(const file of D.files){
+  for(const [fi,file] of D.files.entries()){
+    // review r10: past the run's own limit no new upload is started (one closed after Start upload could still land): the rest are
+    // left unconfirmed and RANOVER tells phase_a not to send any of them a second time
+    if(Date.now()-RUN_T0>2200000){ for(const f of D.files.slice(fi)) unconf.push(f.fdesc); console.log(PLATE,'RANOVER: the upload run passed its 2200 s limit'); break; }
     if(before<0) before=await pdfRows(chk,D,8000);   // the first read did not load: read again before every file, never guess
     const page=await ctx.newPage();
     let pop=null; page.on('popup',p=>{pop=p;});

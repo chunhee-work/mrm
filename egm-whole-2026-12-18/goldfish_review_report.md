@@ -363,3 +363,35 @@ Ten fresh reviewers. Result: NOT clean (13 Major, no Blocker). All fixed.
 | # | Sev | Finding | Resolution |
 |---|---|---|---|
 | S26 | Nit | Accepted: PLATE_AHEAD vs SAME_CAR on a failed case with a Merimen case (within one org); stuck mail keyed by job id / long photo run; keepalive child env; settings dir in /tmp; systemd unit is the old host's; Pending-for-Approval check before finish writes (needs a person acting out of order); retry limit / time budgets in two places; uploadphotos UNFINISHED line; hand-run scripts (deldocs_ui, editpol); paste tick; fixCaseData change list; admin nits (hard-test /admin, platforms time zone, wipe-user window, to-do text); keep-open/purge 200 on a cut run; credentials consent count; toyyibPay host in live mode; discard vs import; seal round-trip test; smoke login bot check; CI re-run `|| true`, title edits, 4WD token, loop-ui switch, Dots spend cap | ACCEPTED |
+
+## Round 10
+
+Ten fresh reviewers. Result: NOT clean (11 Major, no Blocker). All fixed.
+
+### Earlier fixes that had to be corrected
+
+| # | Finding | Fix |
+|---|---|---|
+| 72 (again) | The photo-model crash rule still let a case already made in Merimen (Phase A stopped, or 完成 taken back) be deleted with a refund | Mended once the case has a Merimen id, a Create was pressed with no "nothing made" answer, or a Phase A/B job was made after the crash; never by `photos_done_at` |
+| 80 (again) | fillprices in its own process group escaped the worker's stop: two saves could hit one estimate after a deploy | Back in the worker's group; on its own time-out its children are killed, then it |
+| 61 (again) | uploadpar past its 2200 s limit still started new uploads and closed them 3 s later; phase_a did not know and sent again | No new upload past the limit; RANOVER makes phase_a skip the second try |
+| 79 (again) | The case table said "Working…" for cases waiting for the workshop Confirm or a login | Same order as the first page: Confirm the workshop, then "Waiting…" |
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 87 | Major | A rules change threw away the person's settled price answers (typed price, row removed in Merimen): the deleted row came back, the price was asked again | FIX: settled answers of the same case are kept; only other values are priced again |
+| 88 | Major | A logout while reading the worklist became a person stop with a wrong instruction | FIX: wl.mjs prints LOGGEDOUT (re-login and read again) |
+| 89 | Major | An upload chunk the form showed short was skipped and the next chunk uploaded past the gap | FIX: an aborted chunk is read again and resumed like a cut upload |
+| 90 | Major | The plan gate stayed green after a later Grok/Dots review that was not clean | FIX: a new review comment re-runs the gate |
+| 91 | Major | The Dots monthly cap stopped counting after 1,000 comments in a month | FIX: a full read counts as the cap reached (fail closed) |
+| 92 | Major | Playbook 00 still said "max 2 login tries" against the owner's no-limit rule | FIX: struck through, pointing at 06; copies synced |
+| 93 | Major | A fillprices crash passed with only a note, no second try | FIX: tried once more (rows read afresh), then the note (owner 2026-12-06 rule), recorded in DECISIONS.md |
+| 94 | Minor | Stop sentence rule copied in two pages; give-back on stop untested and unbounded; `attempts` unbound in a queued outcome; empty chkorder / vmodel output crashed Phase A; photo register with a lost body said "failed"; `?open=` stayed in the address; README 9222 line, .env.example lines; body-family test now checks the wiring | FIX |
+
+### Settled in round 10, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S27 | Nit | Accepted: hung job given back uncounted on each deploy; give-back racing a finishing outcome (scripts may run twice, S9); dead OTP hold branches; recheck-payments pages only 60 (500 alerts); third import clash throws; queued/cancelled later job blocks delete; read-again 20 s false "could not start"; dead NeedCard branch; import leftover copies (30-day purge); planner tests; doomed planner join; photo_stage with tampered; save-time OTP email text; slim_brief lock; brief.md hinge clause; photos.py upload time-out; rc_api unbound err; setqty/emptycond guards; uploadpar crash hook; relabel exit code; dumpmodels logout; listprice usage line; backfill-qc; platforms credit time zone; wipe email in URL (the lookup is a GET by design); Anthropic truncated reading; CI key exposure to same-repo writers; run re-run by branch name; heading regex; guessed city from street; fix-loop token (switched off) | ACCEPTED |

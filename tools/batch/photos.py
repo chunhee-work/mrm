@@ -145,19 +145,23 @@ def upload(b, plates):
             """Upload plan[frm:to] once. A logout is NEVER answered by running the same upload again (that re-sends what landed before it,
             DCD4004): after the relogin the list is read and the upload goes on from what is there. -> False when it had to stop."""
             o = run("uploadphotos.mjs", p, c, e, str(frm), str(to), timeout=3600)
-            if not any(x in o for x in LOGOUT) and "reading 'value'" not in o:
+            if not any(x in o for x in LOGOUT) and "reading 'value'" not in o and "ABORT batch" not in o:
                 return True
-            wait_login(); seen["cut"] = True   # after a cut upload the final check always reads again (never a kept read)
+            # review r10: an aborted chunk (the form showed fewer rows than files) is read again and resumed like a cut upload,
+            # never skipped while the next chunk uploads past the gap
+            if any(x in o for x in LOGOUT):
+                wait_login()
+            seen["cut"] = True   # after a cut upload the final check always reads again (never a kept read)
             k = resume_point(False)  # after an upload ran, a 0 read is the page blip, never "upload from 0" (a hand fix instead)
             if k is None:
                 return False
             if k >= min(to, len(names)):  # all there after all: the checks below still run
                 return True
             o = run("uploadphotos.mjs", p, c, e, str(k), str(to), timeout=3600)
-            if any(x in o for x in LOGOUT) or "reading 'value'" in o:
+            if any(x in o for x in LOGOUT) or "reading 'value'" in o or "ABORT batch" in o:
                 if any(x in o for x in LOGOUT):
                     wait_login()
-                print(p, "the resumed upload stopped again (logout or page not loaded): NOT re-sent, run again (playbook 06)", flush=True); return False
+                print(p, "the resumed upload stopped again (logout, page not loaded or form short): NOT re-sent, run again (playbook 06)", flush=True); return False
             return True
         if m.group(1) != "0" and not resume_ok():   # 2026-11-04: never upload twice (batch 8 duplicated 3 cases)
             print(p, "already has", m.group(1), "photos -> skipped (FORCE=1 to resume after them)", flush=True); return
