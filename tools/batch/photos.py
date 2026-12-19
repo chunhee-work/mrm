@@ -144,20 +144,36 @@ def upload(b, plates):
         def send1(frm, to):
             """Upload plan[frm:to] once. A logout is NEVER answered by running the same upload again (that re-sends what landed before it,
             DCD4004): after the relogin the list is read and the upload goes on from what is there. -> False when it had to stop."""
-            o = run("uploadphotos.mjs", p, c, e, str(frm), str(to), timeout=3600)
-            if not any(x in o for x in LOGOUT) and "reading 'value'" not in o:
+            try:
+                o = run("uploadphotos.mjs", p, c, e, str(frm), str(to), timeout=3600)
+            except subprocess.TimeoutExpired:  # review r15: the killed script's popup may still be sending: never resumed (round 9 rule)
+                seen["cut"] = True
+                print(p, "the upload ran over its time limit: unconfirmed, NOT re-sent, run again (playbook 06)", flush=True); return False
+            # review r12: done only when the script reached its closing "docs now" line (a crash before its handler, or a kill,
+            # prints neither ABORT nor a logout and is a cut upload too)
+            if not any(x in o for x in LOGOUT) and "reading 'value'" not in o and "ABORT batch" not in o and "docs now" in o:
                 return True
-            wait_login(); seen["cut"] = True   # after a cut upload the final check always reads again (never a kept read)
-            k = resume_point(False)  # after an upload ran, a 0 read is the page blip, never "upload from 0" (a hand fix instead)
+            # review r10: an aborted chunk (the form showed fewer rows than files) is read again and resumed like a cut upload,
+            # never skipped while the next chunk uploads past the gap
+            out_ = any(x in o for x in LOGOUT)
+            if out_:
+                wait_login()
+            seen["cut"] = True   # after a cut upload the final check always reads again (never a kept read)
+            # after an upload ran, a 0 read is the page blip, never "upload from 0" (a hand fix instead). r11/r12: only a FIRST chunk
+            # that says "nothing sent" (closed or crashed before any Start upload) trusts two agreeing reads of 0, as on the first read
+            k = resume_point(frm == 0 and not out_ and "ABORT batch (nothing sent)" in o and "reading 'value'" not in o)
             if k is None:
                 return False
             if k >= min(to, len(names)):  # all there after all: the checks below still run
                 return True
-            o = run("uploadphotos.mjs", p, c, e, str(k), str(to), timeout=3600)
-            if any(x in o for x in LOGOUT) or "reading 'value'" in o:
+            try:
+                o = run("uploadphotos.mjs", p, c, e, str(k), str(to), timeout=3600)
+            except subprocess.TimeoutExpired:  # review r15: as the first call, never a crash of photos.py
+                o = "ABORT batch (ran over)"
+            if any(x in o for x in LOGOUT) or "reading 'value'" in o or "ABORT batch" in o or "docs now" not in o:
                 if any(x in o for x in LOGOUT):
                     wait_login()
-                print(p, "the resumed upload stopped again (logout or page not loaded): NOT re-sent, run again (playbook 06)", flush=True); return False
+                print(p, "the resumed upload stopped again (logout, page not loaded or form short): NOT re-sent, run again (playbook 06)", flush=True); return False
             return True
         if m.group(1) != "0" and not resume_ok():   # 2026-11-04: never upload twice (batch 8 duplicated 3 cases)
             print(p, "already has", m.group(1), "photos -> skipped (FORCE=1 to resume after them)", flush=True); return
@@ -191,11 +207,16 @@ def upload(b, plates):
         elif miss:
             sent = []
             for i in miss:
-                o = run("uploadphotos.mjs", p, c, e, i, str(int(i) + 1), timeout=600)
-                if any(x in o for x in LOGOUT) or "reading 'value'" in o:  # never sent again blind: the check below says what is short
+                # review r13: above the script's own 900 s wait (a kill at 600 s left its tab open and crashed this run), and
+                # done only with the closing line, as in send1
+                try:
+                    o = run("uploadphotos.mjs", p, c, e, i, str(int(i) + 1), timeout=1200)
+                except subprocess.TimeoutExpired:
+                    o = "ABORT batch (ran over)"
+                if any(x in o for x in LOGOUT) or "reading 'value'" in o or "ABORT batch" in o or "docs now" not in o:  # never sent again blind: the check below says what is short
                     if any(x in o for x in LOGOUT):
                         wait_login()
-                    print(p, "re-upload stopped at", i, "(logout or page not loaded): the rest NOT sent", flush=True); break
+                    print(p, "re-upload stopped at", i, "(logout, page not loaded or form short): the rest NOT sent", flush=True); break
                 sent.append(i)
             resent = sent; wrote = True   # a re-upload round ran (even a cut one): the final check reads again
             print(p, "re-uploaded missing photos", ",".join(sent) or "none", "(once; anything still short = hand fix)", flush=True)

@@ -6,7 +6,8 @@
 #                                   relogin.mjs (holds the login) or case data. Add a NEW script to the repo by copying it by hand.
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")" && pwd)"; LIVE="$HOME/mrm-bot"
-names() { (cd "$REPO" && ls -1 | grep -vxE 'README\.md|sync\.sh|doctor\.sh|relogin\.example\.mjs|node_modules|package-lock\.json'); }
+# files only (review r16: a folder such as a stray __pycache__/ made `cp` fail and, with set -e, stopped every Phase job)
+names() { (cd "$REPO" && for f in *; do [ -f "$f" ] && echo "$f"; done | grep -vxE 'README\.md|sync\.sh|doctor\.sh|relogin\.example\.mjs|node_modules|package-lock\.json'); }
 
 case "${1:-diff}" in
 diff)

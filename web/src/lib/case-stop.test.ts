@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyStop, STOP_LINE, stopHref } from "./case-stop";
+import { classifyStop, STOP_LINE, stopHref, stopSay } from "./case-stop";
 
 // the sentences as the worker writes them (worker/autopilot_worker/mac_phase.py, mac_run.py, loop.py, tools/batch/phase_a.py)
 const LINES: [string, string, string | null][] = [
@@ -13,10 +13,11 @@ const LINES: [string, string, string | null][] = [
   ["Phase A stopped. STOP: NCH5773 not created again: an earlier submit of this batch did not report its result", "check", null],
   ["Phase A stopped. This account has no worker Chrome the batch scripts know (9222-9225)", "check", null], // only we can set that up
   ["Phase A stopped. This account has no worker Chrome yet: on the worker host map its Chrome port to a Merimen account in MRM_PORT_ACCOUNTS (for example 9322:TC0607), or list the org in WORKER_ORG_ACCOUNTS, and restart the worker", "check", null],
-  ["Phase A stopped. the rules checkout has local changes, so its commit would not say what ran. Rules: abc1234", "check", null],
-  ["Phase B stopped. the rules checkout is not on main (dev), so the owner's rules would not arrive.", "check", null],
+  ["Phase A stopped. the rules checkout has local changes, so its commit would not say what ran. Rules: abc1234", "ours", null],
+  ["Phase B stopped. the rules checkout is not on main (dev), so the owner's rules would not arrive.", "ours", null],
   ["Phase B stopped. XX1: Step 2 plan not written (the planning agent is not installed on the worker host)", "check", null],
-  ["Phase A stopped. ~/mrm-bot could not be brought to the rules commit. Rules: abc1234 (sync.sh install failed: TimeoutExpired)", "check", null],
+  ["Phase A stopped. STOP: XX1 the Merimen model list of PROTON did not load (tried twice)", "ours", null],
+  ["Phase A stopped. ~/mrm-bot could not be brought to the rules commit. Rules: abc1234 (sync.sh install failed: TimeoutExpired)", "ours", null],
   ["Phase B stopped. XX1: Step 2 plan not written (the planning agent ran over its time)", "ours", null],
   ["Phase B stopped. XX1: Step 2 plan not written (the planning agent wrote no final plan)", "ours", null],
   ["Phase A stopped. XX1: Step 2 catalogue not written by phase_a.py (step 12)", "ours", null],
@@ -80,6 +81,13 @@ test("a stop the user mends on the Details page has no Try again (saving the det
   assert.equal(classifyStop(LINES[4][0], "phase_a").retry, false);
   assert.equal(classifyStop(LINES[6][0], "phase_a").retry, false); // a possible second case: we look first
   assert.equal(classifyStop("Worker error", "phase_b").retry, true);
+  // review r22: a stop the owner fixes on the worker host or the account keeps its "check" sentence and gets Try again
+  for (const m of ["Phase A stopped. This account has no worker Chrome the batch scripts know (9222-9225)", "Phase B stopped. XX1: the planning agent ended with code 1: usage limit reached"]) {
+    const c = classifyStop(m, "phase_b");
+    assert.equal(c.kind, "check", m);
+    assert.equal(c.retry, true, m);
+    assert.equal(stopSay(c), "stop.checkRetry", m); // review r23: never the "nothing to press" sentence above a Try again
+  }
   assert.equal(classifyStop("Phase B stopped. NCH5773: apply_plan.py crashed: IndexError", "phase_b").retry, true);
 });
 

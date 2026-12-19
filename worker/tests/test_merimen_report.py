@@ -484,3 +484,29 @@ def test_a_city_pattern_from_the_read_is_one_town_in_the_report_and_the_address(
     d["client_vehicle"]["owner"].update(address="NO 5 JALAN SATU, 24000")
     D = build_report(d, case_id="1234", ext_id="5678", workshop=WS, photo_names=NAMES, today=TODAY)
     assert D["claimant"]["city"] == "Kemaman" and "|" not in D["claimant"]["addr"]  # none printed: the first one
+
+
+def test_r13_a_lot_number_in_an_address_is_never_taken_as_its_postcode():
+    from autopilot_worker import my_postcode as mp
+    assert mp.address_postcode("LOT 10234 KG X, KEMAMAN, TERENGGANU", "Terengganu") == ""
+    assert mp.address_postcode("NO 5, JALAN A, 24000 KEMAMAN, TERENGGANU", "Terengganu") == "24000"
+    assert mp.address_postcode("NO 5, JALAN A, 10234 KEMAMAN, TERENGGANU", "Terengganu") == ""  # a Penang number with a Terengganu state
+    # no city read: the address's own town, never George Town / Butterworth from the lot number
+    assert mp.guess_city(postcode="", state="", address="LOT 10234 KG X, KEMAMAN, TERENGGANU")[0] == "Kemaman"
+    # review r14: title words, street words after the number, and the KL/Selangor block
+    assert mp.address_postcode("LOT PT 12345, KG BUKIT, KEMAMAN", "") == ""
+    assert mp.address_postcode("HS(D) 23456 MUKIM X", "") == ""
+    assert mp.address_postcode("HS(D) 23456, KEMAMAN, TERENGGANU", "Terengganu") == ""  # r15: the bracket form itself
+    assert mp.address_postcode("HS (M) 23456, KEMAMAN", "") == ""
+    assert mp.address_postcode("NO 4, JALAN E, 83000 BATU PAHAT, JOHOR", "Johor") == "83000"
+    assert mp.address_postcode("NO 3, JALAN X, 68100 BATU CAVES, SELANGOR", "Selangor") == "68100"  # r16: a town not in the table
+    assert mp.address_postcode("24123 KG BUKIT BESAR", "Terengganu") == ""  # r17: a street word first is a lot number, state or not
+    assert mp.address_postcode("NO 9, 45000 TAMAN MAJU", "Selangor") == ""
+    assert mp.address_postcode("12345 KG BUKIT BESAR", "") == ""  # still refused with no state to agree
+    # review r16: the city keeps its exact state (a road named after a Selangor town is not a KL city)
+    assert mp.guess_city(postcode="58100", state="Kuala Lumpur", address="NO 12, JALAN KLANG LAMA, 58100")[0] != "Klang"  # r15: a town that starts with BATU
+    assert mp.address_postcode("GERAN 24000, KEMAMAN", "") == ""
+    assert mp.address_postcode("12345 KG BUKIT BESAR", "") == ""
+    assert mp.address_postcode("NO 3, JALAN B, 53100 GOMBAK, SELANGOR", "Selangor") == "53100"
+    assert mp.address_postcode("NO 1, JALAN C, 50480 KUALA LUMPUR, WILAYAH PERSEKUTUAN KUALA LUMPUR", "") == "50480"
+    assert mp.address_postcode("NO 2, JALAN D, 43000 KAJANG, HULU LANGAT, SELANGOR DARUL EHSAN", "Selangor") == "43000"

@@ -37,7 +37,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   // S-U4: as for a new case, the sizes the browser sent are replaced by the ones the file store really holds, and the limits
   // are checked again on those, before a credit is taken or anything is written.
   const files = await withStoredSizes(parsed.data.files).catch((e) => { console.error("add files: asking the file store failed", id, errLine(e)); return "down" as const; });
-  if (files === "down") return NextResponse.json({ error: "failed" }, { status: 502 });
+  if (files === "down") return NextResponse.json({ error: "store" }, { status: 502 }); // our own 502, with this body: nothing was written (the form tells it from a platform 502 by the body)
   if (!files || files.some((f) => f.size > MAX_FILE_BYTES)) return NextResponse.json({ error: "invalid" }, { status: 400 });
   const real = bodyProblem({ files }, me.orgId);
   if (real && real !== "no_docs") return NextResponse.json({ error: real }, { status: 400 });

@@ -18,7 +18,12 @@ import time
 from . import agent, progress, rules
 
 STUCK_MIN = 15
+PHOTO_STUCK_MIN = 90  # review r24/r25: above predict_timeout (300 + 8 s a photo) for ~600 photos plus the weights download
 CAR_WAIT_H = 4
+# review r17: orgs whose login check was put back because no Chrome of their own is set up (loop.verify_once): their cases wait
+# with no end, so WORKER_ALERT_EMAIL is mailed once per org (org id only)
+NO_CHROME: dict[str, str] = {}
+CHROME_OK: set[str] = set()  # review r18: orgs whose login check passed since: their saved "mailed" mark is cleared (positive evidence only)
 
 
 def _state_path() -> str:
@@ -27,12 +32,14 @@ def _state_path() -> str:
 
 def _load() -> dict:
     try:
-        d = json.load(open(_state_path(), encoding="utf-8"))
+        with open(_state_path(), encoding="utf-8") as f:  # review r17: the file is closed at once
+            d = json.load(f)
         return {"stuck": [int(x) for x in d.get("stuck", [])][-200:], "billing": float(d.get("billing") or 0), "pull": bool(d.get("pull")),
                 "pull_at": float(d.get("pull_at") or 0), "car": [str(x) for x in d.get("car", [])][-200:],
-                "car_seen": {str(k): float(v) for k, v in dict(d.get("car_seen") or {}).items()}}
+                "car_seen": {str(k): float(v) for k, v in dict(d.get("car_seen") or {}).items()},
+                "nochrome": [str(x) for x in d.get("nochrome", [])][-200:]}
     except (OSError, ValueError, TypeError):
-        return {"stuck": [], "billing": 0.0, "pull": False, "pull_at": 0.0, "car": [], "car_seen": {}}
+        return {"stuck": [], "billing": 0.0, "pull": False, "pull_at": 0.0, "car": [], "car_seen": {}, "nochrome": []}
 
 
 def _save(st: dict) -> None:
@@ -40,7 +47,8 @@ def _save(st: dict) -> None:
         p = _state_path()
         with open(p + ".tmp", "w", encoding="utf-8") as f:
             json.dump({"stuck": st["stuck"][-200:], "billing": st["billing"], "pull": st["pull"], "pull_at": st.get("pull_at", 0.0),
-                       "car": st.get("car", [])[-200:], "car_seen": st.get("car_seen", {})}, f)
+                       "car": st.get("car", [])[-200:], "car_seen": st.get("car_seen", {}),
+                       "nochrome": st.get("nochrome", [])[-200:]}, f)
         os.replace(p + ".tmp", p)
     except OSError:
         pass
@@ -118,16 +126,26 @@ def _check(cfg, repo, *, now=time.time) -> list[str]:
     """One pass (housekeeping). -> what was mailed, as fixed words (for tests and the log)."""
     done = []
     st = _load()
-    rows = progress.quiet(STUCK_MIN * 60)
+    # review r23/r24: the photo job never ticks while the model runs (its subprocess has its own limit), but its download and
+    # file locks have none: it gets a longer limit, not none
+    photo_ids = {j["id"] for j in progress.quiet(PHOTO_STUCK_MIN * 60)}
+    rows = [j for j in progress.quiet(STUCK_MIN * 60) if j.get("step") != "photo_model" or j["id"] in photo_ids]
     for j in rows:
         if j["id"] in st["stuck"]:
             continue
+        mins = PHOTO_STUCK_MIN if j.get("step") == "photo_model" else STUCK_MIN  # review r25: the limit actually used
+        if j.get("step") == "photo_model":  # review r26: the photo step's own limits, not the reading/script ones
+            limit = ("照片模型本身约 5 分钟加每张照片 8 秒（至少 10 分钟）会被结束，但下载模型没有时间上限，所以可能一直卡着，请重启 worker。",
+                     "The photo model itself is ended after about 5 minutes plus 8 s a photo (at least 10 minutes), but the model download has no "
+                     "limit, so it may stay stuck: please restart the worker.")
+        else:
+            limit = ("这一步到了时间上限会被结束（读文件和规划 15 分钟，脚本 2 小时），期间其他案子要排队；如果一直这样，请看一下工作电脑或重启 worker。",
+                     "It is ended at its time limit (15 minutes for reading and planning, 2 hours for a script), and other cases "
+                     "wait meanwhile; if it keeps happening, please check the worker computer or restart the worker.")
         if not _send(cfg, _owner_to(repo, j["org_id"] or None),
-              f"{j.get('plate') or ''} 卡住超过 {STUCK_MIN} 分钟 / stuck for over {STUCK_MIN} minutes".strip(),
-              f"这个案子的「{j.get('step')}」已经 {STUCK_MIN} 分钟以上没有任何进度。这一步到了时间上限会被结束（读文件和规划 15 分钟，脚本 2 小时），期间其他案子要排队；如果一直这样，请看一下工作电脑或重启 worker。"
-              f" / This case's {j.get('step')} step has shown no progress for over {STUCK_MIN} minutes. It is ended at its time "
-              "limit (15 minutes for reading and planning, 2 hours for a script), and other cases wait meanwhile; if it keeps "
-              "happening, please check the worker computer or restart the worker."):
+              f"{j.get('plate') or ''} 卡住超过 {mins} 分钟 / stuck for over {mins} minutes".strip(),
+              f"这个案子的「{j.get('step')}」已经 {mins} 分钟以上没有任何进度。{limit[0]}"
+              f" / This case's {j.get('step')} step has shown no progress for over {mins} minutes. {limit[1]}"):
             continue
         st["stuck"].append(j["id"])
         done.append(f"stuck:{j['id']}")
@@ -178,6 +196,21 @@ def _check(cfg, repo, *, now=time.time) -> list[str]:
                       "finish it (its user can delete it only once it has failed; never delete it by hand in the database)."):
                 st["car"].append(case_id)
                 done.append(f"car:{case_id}")
+    fixed = (os.environ.get("WORKER_ALERT_EMAIL") or "").strip()
+    kept = [o for o in st["nochrome"] if o not in CHROME_OK]  # review r18: an org whose Chrome works again may be mailed again later
+    if kept != st["nochrome"]:
+        st["nochrome"] = kept
+        _save(st)
+    for org, why in list(NO_CHROME.items()):
+        if org in st["nochrome"] or not fixed:
+            continue
+        if _send(cfg, fixed, "一个账号没有自己的工作浏览器 / An account has no worker Chrome of its own",
+                  f"账号 {org} 的 Merimen 登录检查或案子一直在等（{why}）：工作电脑上没有给它开的 Chrome，它的案子会一直排队。"
+                  "请按「每个账号一个 Chrome」的上线步骤给它开好（WORKER_CHROME_AUTO 或 WORKER_ORG_ACCOUNTS）。"
+                  f" / The Merimen login check or the cases of account {org} keep being held ({why}): no Chrome of its own is set up on the worker "
+                  "computer, so its cases wait with no end. Please set one up (WORKER_CHROME_AUTO or WORKER_ORG_ACCOUNTS)."):
+            st["nochrome"].append(org)
+            done.append(f"nochrome:{org}")
     if done:
         _save(st)
     return done

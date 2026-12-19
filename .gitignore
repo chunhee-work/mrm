@@ -27,6 +27,7 @@ typesafe/photo_train/train
 typesafe/photo_train/train2
 !typesafe/photo_train/requirements*.txt
 !typesafe/photo_train/name_decisions.json
+!typesafe/photo_train/body_families.json
 typesafe/photo_train/sam3_src/
 
 *.npy.part
@@ -54,3 +55,6 @@ tools/mrm-bot/photoplan.json
 # batch data with personal details (local only)
 typesafe/cases10.py
 typesafe/rdata10.py
+
+# review r32: every live session file name, wherever a script is run
+**/session_*.txt

@@ -67,8 +67,8 @@ _RULES = None
 
 
 def load_rules():
-    """(name_map.final, name_rules). They ship in the same image, so a failed import is a deploy bug: fail the job (the website then
-    names the photos with Claude) instead of storing raw, unmerged or banned names. Loaded once; the lock keeps two job threads from
+    """(name_map.final, name_rules). They ship in the same image, so a failed import is a deploy bug: fail the job (it shows as failed
+    and the photos can be named by hand on the desk) instead of storing raw, unmerged or banned names. Loaded once; the lock keeps two job threads from
     changing sys.path at the same time."""
     global _RULES  # noqa: PLW0603
     with _RULES_LOCK:
@@ -105,8 +105,8 @@ def apply_name_rules(preds: list[Prediction], vehicle: str, final=None) -> list[
         if p.model_name is None or not top:  # no name from the model: stays empty (the website shows it unnamed)
             rows.append(None)
             continue
-        name, alts = nr.pick(top, final)
-        rows.append({"n": i, "name": name, "conf": 0.0 if p.confidence is None else p.confidence, "alts": alts})
+        name, alts, conf = nr.pick_conf(top, final, 0.0 if p.confidence is None else p.confidence)
+        rows.append({"n": i, "name": name, "conf": conf, "alts": alts})
     for line in nr.apply_case([r for r in rows if r], vehicle, final):
         print(f"name rules: {line}", file=sys.stderr)
     out = []

@@ -14,6 +14,7 @@
 !typesafe/photo_train/build_dataset.py
 !typesafe/photo_train/name_rules.py
 !typesafe/photo_train/name_decisions.json
+!typesafe/photo_train/body_families.json
 !tools/price_lookup.py
 !tools/merimen-part-prices-data.md
 # local secrets, caches and tests: not needed to run the worker

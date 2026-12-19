@@ -569,7 +569,9 @@ def test_followup_cases_skips_deleted_cases():
             return [("c1", "o1", "phase_a", None, None, None, None)] if len(seen) == 1 else []
 
     PgRepo("x", db=Db()).followup_cases()
-    assert len(seen) == 3 and all("deleted_at IS NULL" in q for q in seen)  # the cases, the jobs and the waiting-photos query
+    # the cases and the waiting-photos query; the jobs are read by the ids the first query returned, never by status again (review r4)
+    assert len(seen) == 3 and "deleted_at IS NULL" in seen[0] and "deleted_at IS NULL" in seen[2]
+    assert "ANY(string_to_array" in seen[1] and "status IN" not in seen[1]
 
 
 def test_a_resent_photo_at_the_end_is_left_for_phase_b_to_reorder():

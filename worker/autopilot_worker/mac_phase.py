@@ -31,7 +31,9 @@ _KEEP_LINE = re.compile(r"^(== \d|.*Step 2 plan|.*closest match \()")
 
 
 def enabled(env=None) -> bool:
-    return (env if env is not None else os.environ).get("WORKER_MAC_SCRIPTS") == "on"
+    # "On", "1", "true" count too (review 2026-12-18): a mistyped value silently sent every case to the old in-worker Merimen
+    # steps, which do not read the scripts' own marks
+    return str((env if env is not None else os.environ).get("WORKER_MAC_SCRIPTS") or "").strip().lower() in ("on", "1", "true")
 
 
 def root(env=None) -> str:
@@ -42,7 +44,7 @@ def root(env=None) -> str:
 
 # no customer details, only plate, Merimen case ids, the account name and the Step 2 plan (parts): the duplicate guard
 # (ids.txt, create_*) and the "same estimate on a re-run" / ticked-names guards (plan_* marks, final_plan_ copy), egm-mac r5
-KEEP_AFTER_DONE = re.compile(r"^(ids\.txt|create_submitted_.+|create_next_.+|plan_(made|applied|done|unloaded|notconfirmed|cpcat)_.+|plan_notes_.+\.json|final_plan_.+\.json)$")
+KEEP_AFTER_DONE = re.compile(r"^(ids\.txt|create_submitted_.+|create_next_.+|plan_(made|applied|done|unloaded|notconfirmed|cpcat)_.+|plan_notes_.+\.json|phase_a_notes_.+\.json|final_plan_.+\.json)$")
 
 
 def _stop_other_head_starts(batch: str, case: dict) -> None:
@@ -87,6 +89,17 @@ def purge(case: dict, env=None) -> list[str]:
                 gone.append(f)
             except OSError:
                 left.append(f)
+    # review r7: the full-page shots reportpar / createpar2_sinar keep after a failed save (names, NRIC, addresses, phones)
+    plate = _plate(case)
+    shots = [os.path.join(mac_plan.MRM_BOT, f"{x}_{plate}.png") for x in ("rep", "creg")] if plate and "/" not in plate else []
+    for f in shots:
+        try:
+            os.remove(f)
+            gone.append(f)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            left.append(f)
     for x in ("cases", "report", "uploads"):
         f = os.path.join(mac_plan.MRM_BOT, f"{x}_{cid}.json")
         try:
@@ -102,7 +115,56 @@ def purge(case: dict, env=None) -> list[str]:
     return gone
 
 
+_CASE_ID = re.compile(r"^[A-Za-z0-9_-]{6,80}$")
+
+
+def left_batches(env=None, *, older_than: float = 3600.0, now=None) -> list[str]:
+    """Case folders under the batch root that still hold customer files (anything but the KEEP_AFTER_DONE marks) and were not
+    touched for an hour: the ones a finished or deleted case may have left behind."""
+    import time as _t
+
+    r, out = root(env), []
+    t = _t.time() if now is None else now
+    try:
+        names = sorted(os.listdir(r))
+    except OSError:
+        return out
+    for cid in names:
+        b = os.path.join(r, cid)
+        try:
+            if not _CASE_ID.match(cid) or os.path.islink(b) or not os.path.isdir(b) or t - os.path.getmtime(b) < older_than:
+                continue
+            if any(not KEEP_AFTER_DONE.match(n) for n in os.listdir(b)):
+                out.append(cid)
+        except OSError:
+            continue
+    return out
+
+
+def sweep_batches(repo, env=None, **kw) -> int:
+    """Review 2026-12-18: purge() ran only in the checks step, so a case the user deleted (or one whose purge failed) kept its
+    documents and photos on the Mac mini for ever. Hourly: every left folder whose case is deleted, done, or no longer in the
+    database (and has no running job) is purged the same way. A case that is only waiting keeps its files. -> folders purged."""
+    ids = left_batches(env, **kw)
+    if not ids:
+        return 0
+    known = repo.case_ends(ids)  # {id: (plate, ended)}
+    n = 0
+    for cid in ids:
+        if cid in known:
+            plate, ended = known[cid]
+        else:
+            # not in the database: purged only when the database knows at least one of the other folders (a worker pointed at
+            # another database must not empty every waiting case's folder) and the folder was untouched for a week
+            plate, ended = "", bool(known) and cid in left_batches(env, older_than=7 * 86400.0, now=kw.get("now"))
+        if ended and purge({"id": cid, "plate": plate}, env):
+            n += 1
+    return n
+
+
 def _plate(case: dict) -> str:
+    # the same cleaning as mac_batch, loop._plate_wait and PLATE_AHEAD_SQL (one plate key per case: review r6); build() refuses
+    # anything that is not letters and digits, so no path is ever made from it
     return str(case.get("plate") or "").upper().replace(" ", "")
 
 
@@ -188,7 +250,10 @@ def _extras(driver, case: dict, batch: str | None = None) -> dict:
             with open(cache, encoding="utf-8") as f:
                 kept = json.load(f)
             if kept.get("key") == key and isinstance(kept.get("got"), dict):
-                return kept["got"]
+                # review r21: what the documents say now always wins over a kept photo reading (an RC uploaded after a
+                # pending_doc stop brings the real colour)
+                veh = (case.get("case_data") or {}).get("client_vehicle") or {}
+                return {**kept["got"], **{k: veh[k] for k in ("colour", "odometer") if veh.get(k)}}
         except (OSError, ValueError):
             pass
     got = _extras_read(driver, case)
@@ -344,6 +409,7 @@ def _chrome_gone(driver, case: dict, port_at_start: int | None, run, phase: str,
 # written under their own file lock by the scripts (naming.py, apply_plan.py); everything else they write is per plate.
 # The rules pull is the one thing that never runs beside a script: it changes the checkout and ~/mrm-bot under it.
 PULL_DUE = 7200.0  # RULES_DIR set: a pull older than this waits for the running scripts (and holds new ones back); fresher = skipped
+PULL_WAIT_MAX = 600.0  # review r7: a due pull waits this long for the running scripts at most, then runs on the current commit
 WANT_MAX = 3 * 3600.0  # a pull-wanted mark not touched for this long is a leftover (its waiter touches it; scripts stop at 2 h)
 _PULL_TRY = {"at": 0.0}  # when this process last ran rules.refresh() (worked or not: a failing pull must not hold every run back)
 
@@ -410,6 +476,8 @@ class _HostLock:
             except BlockingIOError:
                 if not wait or (until and until()):
                     return False
+                if mac_run.STOPPING:  # a deploy restart: this wait must not outlive the stop (review r4)
+                    raise WorkerStopping()
                 progress.tick()  # waiting for another case's script is not "stuck" (egm r5)
                 time.sleep(2)
 
@@ -428,12 +496,19 @@ class _HostLock:
             if self._take(fcntl.LOCK_EX, wait=False) or (self._due() and self._wait_pull()):
                 try:
                     _PULL_TRY["at"] = time.time()
-                    line = self.refresh()
+                    try:
+                        line = self.refresh()
+                    except rules.RulesMissing as e:
+                        if e.transient:  # review r22/r23: a passing failure makes the next job due again (redoes the sync); a lasting one does not stall the host
+                            _PULL_TRY["at"] = 0.0
+                        raise
                 finally:
                     self._drop_want()
                     self._take(fcntl.LOCK_SH, wait=True)  # not atomic: another pull may slip in between, so the commit is read again
                 return self._same(line)
             while _want_holder():  # a due pull waits for the running scripts: no new one starts before it
+                if mac_run.STOPPING:
+                    raise WorkerStopping()
                 progress.tick()
                 time.sleep(2)
             self._take(fcntl.LOCK_SH, wait=True)
@@ -455,11 +530,17 @@ class _HostLock:
         if not _want_holder():
             with open(_state("worker_pull.want"), "w", encoding="utf-8") as w:
                 w.write(self.tok)
+        t0 = time.time()
         def stop() -> bool:
             try:
                 os.utime(_state("worker_pull.want"))  # still waiting: never taken for a leftover
             except OSError:
                 pass
+            if time.time() - t0 >= PULL_WAIT_MAX:
+                # review r7: one long or hung script must not hold every other case of the host back: give up, run on the current
+                # commit, and try the pull again only after another PULL_DUE (the mark is dropped by the caller)
+                _PULL_TRY["at"] = time.time()
+                return True
             return not self._due()
 
         got = False
@@ -566,6 +647,10 @@ def build(case: dict, *, driver, lock: bool, base: str | None = None, need_docs:
     # report/side_fixes_<PLATE>.json for the report (playbook 03)
     desk, flips = mac_batch.fix_lone_sides(case.get("desk") or [])
     names = [d.get("final_name") or d.get("model_name") or "" for d in desk]
+    if not re.fullmatch(r"[A-Z0-9]{1,20}", _plate(case)):
+        # review r5: the plate becomes a folder and file name on this Mac ("../.." or "N/A" would leave the case folder or crash):
+        # only letters and digits ever reach a path
+        raise SpecError("missing_data", "plate") if not _plate(case) else SpecError("plate_unusable", _plate(case)[:30])
     prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
     ws = _workshop(driver, lock)
     b = os.path.join(base or root(), str(case["id"]))
@@ -632,6 +717,10 @@ def _spec_stop(e: SpecError, case: dict, phase: str, driver=None):
     if e.code in ("colour_unknown", "colour_final"):  # the reason and the fix in words (owner 2026-11-30), shown as a hand note
         return Outcome("failed", case_status="waiting_user", error=e.code,
                        event=f"Phase {phase} stopped. The car colour was not found in the photos: add a clear photo of the whole car, then press Try again")
+    if e.code == "plate_unusable":  # review r6: a plate is there but is not letters and digits: not a missing RC
+        return Outcome("failed", case_status="waiting_user", error=e.code,
+                       event=f"Phase {phase} stopped. The plate {e.detail!r} has characters other than letters and digits, so it cannot be used "
+                             "for this case's files. Our side: we fix the plate and run it again"[:EVENT_MAX])
     doc = pending_doc(e.code, e.detail, case.get("case_data"))
     if doc:
         return Outcome("failed", case_status="pending_doc", pending_doc=doc, error="documents", event=f"{_plate(case)} pending {doc}".strip())
@@ -652,6 +741,18 @@ def _logged_out(run: mac_run.MacRun, phase: str, common: dict):
 RETRY_TRIES = 3  # as the loop's own "worker error" retries
 
 
+class WorkerStopping(Exception):
+    """The worker is stopping (a deploy restart) while this job waited for the host lock: no script was started."""
+
+
+def _restart_outcome(phase: str):
+    """A job that only waited when the worker stopped: given back like a script the stop cut off, its try not counted."""
+    from .pipeline import Outcome
+
+    return Outcome("requeue", error="worker_restart",
+                   event=f"Phase {phase} interrupted (the worker was restarted). It runs again by itself from where it stopped."[:EVENT_MAX])
+
+
 def _cut_off(run: mac_run.MacRun, phase: str, driver, common: dict):
     """A run that was cut off or broke on something passing is put back, not left for a person (owner: the worker stops only for a
     missing document and for 完成): the script was killed by a signal (a worker restart also ends the batch scripts), or a script
@@ -670,6 +771,11 @@ def _cut_off(run: mac_run.MacRun, phase: str, driver, common: dict):
         # own marks (oldplan_<PLATE>, phase_b_upload_<PLATE>), as after a logout.
         run.stops.insert(0, f"{run.plate}: the photo work in Merimen broke half way: look at the case's photos in Merimen, then press Try again (playbook 06)")
         return None
+    if killed and mac_run.STOPPING:
+        # the worker itself stopped the script (a deploy restart): not a try of the job, whatever its count, as in the one-slot
+        # worker (GIVE_BACK_SQL). store.WAITS gives the try back and leaves the case's error alone (review 2026-12-18)
+        return Outcome("requeue", error="worker_restart",
+                       event=f"Phase {phase} interrupted (the worker was restarted). It runs again by itself from where it stopped."[:EVENT_MAX], **common)
     if int(getattr(driver, "attempts", RETRY_TRIES) or 0) >= RETRY_TRIES:
         return None
     why = "the worker was restarted" if killed else crashed
@@ -736,6 +842,9 @@ def phase_b(case: dict, **k):
     return _with_odo(case, _phase_b(case, **k))
 
 
+PRESSED_LINE = "Create was pressed in Merimen and no case id came back: a Merimen case may exist"
+
+
 def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runner=mac_run.phase_a):
     from .pipeline import Outcome
 
@@ -759,7 +868,11 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
     try:
         lock = _lock(acc, rules.refresh)
         rules_line = lock.__enter__()  # the rules are pulled before any script of this host runs again (or the pull is skipped)
+    except WorkerStopping:
+        return _restart_outcome("A")
     except rules.RulesMissing as e:
+        if e.transient:  # review r21: one host hiccup must not stop the case for good: put back (normal tries, then Try again)
+            return Outcome("requeue", stop_error="rules_missing", event=f"Phase A paused. {e}. It runs again by itself."[:EVENT_MAX])
         odo = _odo_cost.pop(str(case.get("id") or ""), "")
         return Outcome("failed", case_status="waiting_user", error="rules_missing", event=f"Phase A stopped. {e}"[:EVENT_MAX],
                        script_lines=[odo] if odo else [])
@@ -780,7 +893,27 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
             pass
     odo = _odo_cost.pop(str(case.get("id") or ""), "")
     guesses = _guesses(batch, _plate(case))  # their rows come out of the script lines' share, so SCRIPT_ROWS still holds
-    common = dict(script_lines=[prep, rules_line] + ([odo] if odo else []) + guesses + _lines(run, TIMELINE_LINES - len(guesses)),
+    # review r18: a report field Phase A had to guess is kept for the Phase B ready event (mac_run.phase_b reads
+    # phase_a_notes_<P>.json), on every outcome and never shrunk: a later run finds the field filled and cannot see the guess again
+    nf = os.path.join(batch, f"phase_a_notes_{_plate(case)}.json")
+    try:
+        guessed = [str(n) for n in json.load(open(nf, encoding="utf-8")) or []]
+    except (OSError, ValueError, TypeError):
+        guessed = []
+    new_g = [n for n in run.notes if "REPORT FIELD GUESSED" in n and n not in guessed] if writes else []  # r19: never a test run's
+    guessed += new_g
+    if new_g:
+        try:
+            with open(nf, "w", encoding="utf-8") as f:
+                json.dump(guessed, f)
+        except OSError:
+            pass
+    # review r11: phase_a.py keeps its Create press in the batch folder (create_submitted_<P>); with no case id back, the case says
+    # so in its events, which the website reads (case-delete.ts MAY_EXIST: never deleted with a refund, the pop-up warns)
+    pressed = [PRESSED_LINE] if writes and not run.case_id and not case.get("merimen_caseid") \
+        and os.path.exists(os.path.join(batch, f"create_submitted_{_plate(case)}")) \
+        and os.path.exists(os.path.join(batch, f"create_next_{_plate(case)}")) else []   # r12: Next was really pressed (phase_a.py next_pressed)
+    common = dict(script_lines=[prep, rules_line] + pressed + ([odo] if odo else []) + guesses + _lines(run, TIMELINE_LINES - len(guesses) - len(pressed)),
                   browser_minutes=_minutes(run), **ids)
     if run.logged_out:
         return _logged_out(run, "A", common)
@@ -803,7 +936,7 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
     moves = case.get("status") in ("phase_a", None)
     nxt = ("phase_b" if done else "waiting_user") if moves else None
     return Outcome("done", case_status=nxt, enqueue=(["phase_b"] if nxt == "phase_b" else []), partial=False,
-                   event="Phase A done by the batch scripts. 照片命名台 ready.", **common)
+                   event=("Phase A done by the batch scripts. 照片命名台 ready." + (" Check: " + "; ".join(guessed) if guessed else ""))[:EVENT_MAX], **common)
 
 
 def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runner=mac_run.phase_b, planner=mac_headstart.plan):
@@ -829,7 +962,11 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
     try:
         lock = _lock(acc, rules.refresh)
         rules_line = lock.__enter__()  # the rules are pulled before any script of this host runs again (or the pull is skipped)
+    except WorkerStopping:
+        return _restart_outcome("B")
     except rules.RulesMissing as e:
+        if e.transient:  # review r21: one host hiccup must not stop the case for good: put back (normal tries, then Try again)
+            return Outcome("requeue", stop_error="rules_missing", event=f"Phase B paused. {e}. It runs again by itself."[:EVENT_MAX])
         odo = _odo_cost.pop(str(case.get("id") or ""), "")
         return Outcome("failed", case_status="waiting_user", error="rules_missing", event=f"Phase B stopped. {e}"[:EVENT_MAX],
                        script_lines=[odo] if odo else [])
@@ -840,7 +977,7 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
         prep = _prep_line(case, (t_build, t_wait), (t_wait, time.monotonic()))
         run = runner(batch, _plate(case), planner=planner, account=acc, port=port, test=not writes,
                      manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "",
-                     guard=getattr(driver, "guard", None) or (lambda: True))
+                     guard=getattr(driver, "guard", None) or (lambda: True), **({"pressed_at": case["seen_at"]} if case.get("seen_at") else {}))
     odo = _odo_cost.pop(str(case.get("id") or ""), "")  # a read made while building Phase B's batch (egm r5: every cost shown)
     common = dict(script_lines=[prep, rules_line] + ([odo] if odo else []) + _lines(run))
     if run.undone:  # not a stop for a person: the next 完成 press is a new Phase B (followup_steps: Done later than this job)

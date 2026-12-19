@@ -101,3 +101,37 @@ def test_switched_off_and_a_second_phase_b_keep_the_old_order(tmp_path, monkeypa
     open(os.path.join(b2, "plan_made_BNN6055.txt"), "w").write("x")  # a plan was made before (a put-back of this Phase B)
     mac_run.phase_b(b2, "BNN6055", planner=_planner(log2), runner=_runner(b2, log2))
     assert all(w != "plan start" or t > _t(log2, "photos done") for w, t in log2)
+
+
+def test_the_plan_beside_the_photos_is_made_on_a_draft_of_the_final_names(tmp_path, monkeypatch):
+    # review 2026-12-18: the planner started before phase_b.py's own draft step, so its DRAFT came from the model's names
+    b, log = _batch(tmp_path), []
+    monkeypatch.setattr(mac_run, "_fresh_draft", lambda batch, plate: log.append(("draft", time.time())) or True)
+    run = mac_run.phase_b(b, "BNN6055", planner=_planner(log), runner=_runner(b, log))
+    assert _t(log, "names") < _t(log, "draft") < _t(log, "plan start") < _t(log, "photos done")
+    assert any("planned beside the photo work" in l for l in run.lines)
+    # the draft could not be made: nothing is planned beside the photos, the plan runs in the normal order
+    (tmp_path / "2").mkdir()
+    b2, log2 = _batch(tmp_path / "2"), []
+    monkeypatch.setattr(mac_run, "_fresh_draft", lambda batch, plate: False)
+    run2 = mac_run.phase_b(b2, "BNN6055", planner=_planner(log2), runner=_runner(b2, log2))
+    assert [w for w, _ in log2].count("plan start") == 1 and _t(log2, "plan start") > _t(log2, "photos done")
+    assert not any("planned beside" in l for l in run2.lines)
+
+
+def test_no_catalogue_means_no_draft_to_make(tmp_path):
+    assert mac_run._fresh_draft(str(tmp_path), "BNN6055") is True
+
+
+def test_a_planner_killed_by_a_worker_stop_is_a_cut_off_run_not_a_stop_for_a_person(tmp_path, monkeypatch):
+    b, log = _batch(tmp_path), []
+    open(os.path.join(b, "headstart_snap_BNN6055.json"), "w").write("{}")
+
+    def killed(batch, plate, out, test=False):
+        monkeypatch.setattr(mac_run, "STOPPING", True)
+        return False, "the worker is stopping"
+    run = mac_run.phase_b(b, "BNN6055", planner=killed, runner=_runner(b, log, photo_work=0.2))
+    assert run.code < 0 and "plan not written" in run.stops[-1]
+    monkeypatch.setattr(mac_run, "STOPPING", False)
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (False, "no"), runner=_runner(b, log, photo_work=0.2))
+    assert run.code == 0  # a plain planner failure stays a stop

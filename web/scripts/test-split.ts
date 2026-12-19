@@ -408,7 +408,7 @@ async function main() {
       // the store cannot be asked: no case is made on the request's word
       stored.set(pdfUrl, "down");
       const quiet = console.error; console.error = () => {};
-      try { const down = await create(newBody()); assert.deepEqual([down.status, down.j.error], [502, "failed"]); } finally { console.error = quiet; }
+      try { const down = await create(newBody()); assert.deepEqual([down.status, down.j.error], [502, "store"]); } finally { console.error = quiet; }
       assert.equal((await cases()).length, 1); assert.equal(await bal(), 1000); assert.equal(afters.length, 1); // only the first one
     }],
     ["S-U4 added files: the same check before the case is queued again; a refused file leaves the case waiting as it was", async () => {

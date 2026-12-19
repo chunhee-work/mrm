@@ -138,6 +138,38 @@ def test_fillprices_uses_the_shared_table_and_twin_values():
     assert out["Bumper Clips [FRT]"][0] == "10.00" and out["Door Striker [All]"][0] == "120.00"
 
 
+def test_a_priced_catalogue_twin_takes_the_price_settled_on_its_manual_copy_row():
+    # review 2026-12-18 round 3: the twin kept the first run's price, so the two rows of one part differed after the person settled
+    spec = importlib.util.spec_from_file_location("fillprices", ROOT / "tools" / "batch" / "fillprices.py")
+    sys.path.insert(0, str(ROOT / "tools" / "batch"))
+    fp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fp)
+    rows = [_row("Door Striker [All]", "95.00"), _row("Bonnet", "300.00")]
+    tw = {"Door Striker [All]": "120.00"}
+    out = fp.plan("TST1", [], rows, [], MYVI, tw, tw)
+    assert out == {"Door Striker [All]": ("120.00", fp.SETTLED, 99)}  # its own forced write; a row with no twin is left alone
+    assert fp.plan("TST1", [], [_row("Door Striker [All]", "120.00")], [], MYVI, tw, tw) == {}  # already the same
+    assert fp.plan("TST1", [], [_row("Door Striker [All]", "95.00")], [], MYVI, {"Door Striker [All]": "0.00"}, {"Door Striker [All]": "0.00"}) == {}
+    # round 4: a twin the code only recorded (no price stop, nobody settled it) never overwrites a price a person typed
+    assert fp.plan("TST1", [], rows, [], MYVI, tw) == {} and fp.plan("TST1", [], rows, [], MYVI, tw, {}) == {}
+
+
+def test_only_a_twin_whose_price_a_person_settled_is_a_settled_twin(tmp_path):
+    b = str(tmp_path)
+    mp.save(b, "TST1", {"case_id": "1", "rules_hash": "x", "rows": {
+        "manual|A|10": {"twin": "A [All]", "twin_price": "50.00", "applied": "50.00"},  # priced by the code, no stop
+        "manual|B|10": {"twin": "B [All]", "twin_price": "70.00", "applied": "70.00", "settled": True},
+        "manual|C|10": {"twin": "C [All]", "twin_price": "40.00", "applied": "45.00", "settled": True},  # twin value is not the settled one
+    }})
+    assert mp.twin_prices(b, "TST1") == {"A [All]": "50.00", "B [All]": "70.00", "C [All]": "40.00"}
+    assert mp.settled_twins(b, "TST1") == {"B [All]": "70.00"}
+    # review r5: forced once. After the write a price typed on the twin later is the person's and is never written over again
+    mp.mark_twins_forced(b, "TST1", {"B [All]"})
+    assert mp.settled_twins(b, "TST1") == {}
+    d = mp.load(b, "TST1"); d["rows"]["manual|B|10"]["applied"] = d["rows"]["manual|B|10"]["twin_price"] = "80.00"; mp.save(b, "TST1", d)
+    assert mp.settled_twins(b, "TST1") == {"B [All]": "80.00"}   # a new settled price is written once more
+
+
 def test_agent_price_is_ignored_and_switch_off_keeps_it(tmp_path):
     assert mp.on({}) and not mp.on({"MANUAL_PRICES": "off"})
 
@@ -175,6 +207,14 @@ def test_missing_manual_row_right_after_apply_is_a_stop():
     assert gone == ["Wiper Cowl"] and lines[0].startswith("PRICE STOP TST1 Wiper Cowl")
 
 
+def test_a_second_manual_copy_of_one_name_is_counted():
+    """review r20 (WUH1984): two plan copies of Door Striker need two manual rows on the page."""
+    plan = {"manual": [["10", "Door Striker", "1", "1", "Rear LH"], ["10", "Door Striker", "1", "1", "Rear RH"]]}
+    one = [_row("Door Striker", "30.00", "manual")]
+    assert mp.missing_after_apply(plan, one, plate="TST1", out=lambda l: None) == ["Door Striker"]
+    assert mp.missing_after_apply(plan, one + [_row("Door Striker", "30.00", "manual")], plate="TST1", out=lambda l: None) == []
+
+
 def test_copy_row_and_twin_with_the_same_name_keep_separate_keys(tmp_path):
     rows = [_row("Weather Sheeting", "25.00")]
     _, _, _, st = _apply(tmp_path, [["50", "Weather Sheeting", "", "1", "Rear LH"]], rows)
@@ -200,7 +240,7 @@ def test_record_is_read_by_a_fresh_process(tmp_path):
 
 
 def test_rules_hash_needs_no_git_and_ignores_untracked_files(tmp_path):
-    for rel in ("tools/price_lookup.py", "tools/step2/manual_prices.py", "tools/step2/hinge_cmt.py"):
+    for rel in ("tools/price_lookup.py", "tools/step2/manual_prices.py"):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / rel, tmp_path / rel)
     (tmp_path / "tools" / "merimen-part-prices-data.md").write_text("## X (case 1)\n- a | b | 1.00\n")
@@ -302,3 +342,112 @@ def test_a_rows_unread_stop_is_never_reused_and_a_recorded_price_survives_it(tmp
     mp.apply(plan, plate="TST2", batch=b, case_id="1", model=MYVI, rows=[], out=lambda l: None,
              lookup=lambda n, m: {"price": "33.00", "rows": 9, "label": "same model", "other_tier": None})
     assert plan["manual"][0][2] == "33.00"
+
+
+def test_a_price_the_person_already_settled_is_not_asked_again_on_the_next_apply(tmp_path):
+    # review 2026-12-18: a second apply of the same case (photo names changed, 完成 again) copied the old stop and wrote 0.00 again
+    manual = [["10", "Wiper Cowl", "", "1", ""]]
+    plan, stops, lines, st = _apply(tmp_path, manual, [])
+    assert stops and st["rows"]["manual|Wiper Cowl|10"]["stop"]
+    assert mp.settle(str(tmp_path), "TST1", [_row("Wiper Cowl", "88.00", "manual")], pressed_at=200.0, out=lambda l: None) == []
+    plan, stops, lines, st = _apply(tmp_path, manual, [_row("Wiper Cowl", "88.00", "manual")])
+    ent = st["rows"]["manual|Wiper Cowl|10"]
+    assert stops == [] and plan["manual"][0][2] == "88.00" and ent["settled"] and ent["applied"] == "88.00" and not ent["stop"]
+    # review r6: the "forced once" mark of its twin survives the next full apply (else the person's twin price is written over again)
+    d = mp.load(str(tmp_path), "TST1"); d["rows"]["manual|Wiper Cowl|10"]["twin_forced"] = "88.00"; mp.save(str(tmp_path), "TST1", d)
+    plan, stops, lines, st = _apply(tmp_path, manual, [_row("Wiper Cowl", "88.00", "manual")])
+    assert st["rows"]["manual|Wiper Cowl|10"].get("twin_forced") == "88.00"
+
+
+def test_an_unreadable_page_settles_nothing(tmp_path):
+    # review 2026-12-18: rows.mjs gave nothing -> every open stop was recorded "removed in Merimen" and the case went to Ready
+    manual = [["10", "Wiper Cowl", "", "1", ""]]
+    _apply(tmp_path, manual, [])
+    said = []
+    left = mp.settle(str(tmp_path), "TST1", [], pressed_at=200.0, out=said.append)
+    ent = mp.load(str(tmp_path), "TST1")["rows"]["manual|Wiper Cowl|10"]
+    assert left == ["manual|Wiper Cowl|10"] and not ent.get("settled") and ent["stop"]
+    assert any(l.startswith("PRICE STOP TST1 Wiper Cowl") for l in said)
+
+
+def test_a_row_the_person_deleted_is_not_added_or_asked_again(tmp_path):
+    manual = [["10", "Wiper Cowl", "", "1", ""], ["130", "Door Striker", "", "1", ""]]
+    _apply(tmp_path, [list(m) for m in manual], [])
+    # the person answered the stop by deleting the Wiper Cowl row; another row is still on the page
+    assert "manual|Wiper Cowl|10" not in mp.settle(str(tmp_path), "TST1", [_row("Door Striker", "55.00", "manual")], pressed_at=200.0, out=lambda l: None)
+    ent = mp.load(str(tmp_path), "TST1")["rows"]["manual|Wiper Cowl|10"]
+    assert ent["settled"] and ent["source"] == "removed in Merimen"
+    plan, stops, lines, st = _apply(tmp_path, [list(m) for m in manual], [_row("Door Striker", "55.00", "manual")])
+    assert [m[1] for m in plan["manual"]] == ["Door Striker"]
+    assert not any("Wiper Cowl" in s for s in stops) and any("removed by the person" in l for l in lines)
+
+
+def test_a_reference_price_never_comes_from_a_different_part_with_extra_words():
+    # review r6/r7: only position words may be extra ("Radiator" never took "Radiator Hose Upper" / "Radiator Fan")
+    import price_lookup as pl
+    same = [{"model": "PERODUA Myvi 2011", "case": "1", "parts": [["Radiator Hose Upper", "x", "40.00"], ["Radiator Fan", "x", "150.00"]], "totals": ""}]
+    other = [{"model": "PERODUA Axia 2016", "case": "2", "parts": [["Radiator", "x", "300.00"]], "totals": ""}]
+    info = pl.ref_info(same + other, "Radiator", MYVI)
+    assert info is None or info[0] not in (40.0, 150.0, 95.0)
+    lh = [{"model": "PERODUA Myvi 2011", "case": "3", "parts": [["Front Bumper Upper", "x", "200.00"]], "totals": ""}]
+    assert pl.ref_info(lh, "Front Bumper", MYVI)[0] == 200.0   # a position word is still allowed
+
+
+def test_a_row_missing_before_anybody_saw_the_stop_stays_a_stop(tmp_path):
+    # review r6/r7: a 完成 pressed before the stop was shown does not turn a missing row into "removed by the person"
+    manual = [["10", "Wiper Cowl", "", "1", ""]]
+    _apply(tmp_path, manual, [], now=lambda: 300.0)
+    page = [_row("Door Striker", "55.00", "manual")]  # review r8: a readable page, so the "removed" branch itself is what runs
+    assert mp.settle(str(tmp_path), "TST1", page, pressed_at=200.0, out=lambda l: None) == ["manual|Wiper Cowl|10"]
+    ent = mp.load(str(tmp_path), "TST1")["rows"]["manual|Wiper Cowl|10"]
+    assert not ent.get("settled") and ent.get("source") != "removed in Merimen"
+
+
+def test_a_twin_counts_as_written_only_when_the_read_back_shows_its_price():
+    # review r7: setprices.mjs does not check its own save; its VERIFY line is the proof
+    spec = importlib.util.spec_from_file_location("fillprices", ROOT / "tools" / "batch" / "fillprices.py")
+    sys.path.insert(0, str(ROOT / "tools" / "batch"))
+    fp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fp)
+    out = "prices set 2\nVERIFY Door Striker [All] x1 @120.00 | Bonnet x1 @1,095.00\nunpriced: none"
+    assert fp.landed(out, {"Door Striker [All]": "120.00", "Bonnet": "1095"}) == {"Door Striker [All]", "Bonnet"}
+    assert fp.landed(out.replace("@120.00", "@95.00"), {"Door Striker [All]": "120.00"}) == set()
+    assert fp.landed("page.goto: Timeout 30000ms exceeded.", {"Door Striker [All]": "120.00"}) == set()
+    # review r8: the manual copy row with the same text already shows the settled price; the twin itself did not take it
+    assert fp.landed("VERIFY Wiper Cowl x1 @40.00 | Wiper Cowl x1 @55.00", {"Wiper Cowl": "55.00"}) == set()
+    assert fp.landed("VERIFY Wiper Cowl x1 @55.00 | Wiper Cowl x1 @55.00", {"Wiper Cowl": "55.00"}) == {"Wiper Cowl"}
+
+
+def test_a_rules_change_keeps_the_persons_settled_answers_and_prices_the_rest_again_r10(tmp_path):
+    lk = _lookup({"Wiper Cowl": {"price": "50.00", "rows": 9, "label": "m"}, "Door Seal": {"price": "20.00", "rows": 9, "label": "m"}})
+    names = {"wiper cowl", "door seal"}
+    _apply(tmp_path, [["10", "Wiper Cowl", "", "1", ""], ["20", "Door Seal", "", "1", ""]], [], lookup=lk, names=names)
+    st = mp.load(str(tmp_path), "TST1")
+    st["rules_hash"] = "older rules"
+    st["rows"]["manual|Wiper Cowl|10"].update({"settled": True, "applied": "66.00", "twin_forced": "66.00"})
+    mp.save(str(tmp_path), "TST1", st)
+    lk2 = _lookup({"Wiper Cowl": {"price": "70.00", "rows": 9, "label": "m"}, "Door Seal": {"price": "30.00", "rows": 9, "label": "m"}})
+    plan, _, lines, st2 = _apply(tmp_path, [["10", "Wiper Cowl", "", "1", ""], ["20", "Door Seal", "", "1", ""]], [], lookup=lk2, names=names)
+    assert "settled answers kept" in lines[0]
+    assert plan["manual"][0][2] == "66.00" and st2["rows"]["manual|Wiper Cowl|10"]["twin_forced"] == "66.00"
+    assert plan["manual"][1][2] == "30.00"   # not settled: priced again with the new rules
+
+
+def test_fillprices_never_copies_a_manual_rows_price_to_the_other_side():
+    """review r22: a manual row's 88.00 may be an unconfirmed other-tier PRICE STOP value: the RH catalogue row is not filled
+    from it as "other side in this case"."""
+    spec = importlib.util.spec_from_file_location("fillprices", ROOT / "tools" / "batch" / "fillprices.py")
+    sys.path.insert(0, str(ROOT / "tools" / "batch"))
+    fp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fp)
+    rows = [["Lamp Head LH", "1", "88.00", "", "Lamp Head LH", "manual", ""], ["Lamp Head RH", "1", "N/A", "", "Lamp Head RH", "catalogue", ""]]
+    out = fp.plan("TST1", [], rows, [], MYVI, {})
+    assert out.get("Lamp Head RH", ("", "", 0))[1] != "other side in this case"
+
+
+def test_review_r27_hinge_only_record_is_kept_by_the_first_apply(tmp_path):
+    """review r27/r28: finish.py's first record holds only the person's hinge comments (no case id): it is not "another case"."""
+    mp.save(str(tmp_path), "TST1", {"hinge": {"catalogue|Door Hinge|": {"cmt": "Upper LH"}}})
+    _, _, lines, st = _apply(tmp_path, [["10", "Bumper Clips", "", "1", "Front Bumper"]], [])
+    assert not any("not reused" in l for l in lines)
+    assert st["hinge"] == {"catalogue|Door Hinge|": {"cmt": "Upper LH"}} and st["case_id"] == "999"

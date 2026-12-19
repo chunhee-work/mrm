@@ -3,7 +3,8 @@
 Merimen's pages carry an inactivity timer that counts only real mouse and key input. The worker drives pages from code, so the
 timer counts a busy session as idle and logs it out about 30 minutes after each login: the re-login log showed one re-login every
 ~30 minutes all day, two of them in the middle of one Phase B run (05:45 and 06:17 UTC). The housekeeping pass clicks
-"Continue Session" only between jobs, and with one slot a job blocks that pass for its whole length. This thread clicks it
+"Continue Session" only between jobs, and with one slot a job blocks that pass for its whole length. This thread (always
+started, every slot count, with or without the doorbell, busy orgs too: review r26/r27) clicks it
 every EVERY seconds on every Chrome the housekeeping pass has kept alive, whether a job is running or not.
 """
 from __future__ import annotations

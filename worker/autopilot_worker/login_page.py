@@ -82,17 +82,34 @@ def _has(blob: str, phrases: tuple[str, ...]) -> bool:
     return False
 
 
-def classify_login(*, url: str = "", text: str = "", has_password: bool = False, has_otp: bool = False) -> str:
+# Read in the whole page text too (not only the message boxes), and only while the password box is still there: a rejection or a
+# lock shown as plain text must stop the next try (review r4). The loose phrases stay out: "user id or password" is also what a
+# "forgot your user id or password?" link says.
+_BODY_BAD = tuple(p for p in _BAD if p not in ("user id or password", "userid or password", "username or password", "tidak sah"))
+_BODY_LOCKED = tuple(p for p in _LOCKED if p != "locktime")
+
+
+def classify_login(*, url: str = "", text: str = "", has_password: bool = False, has_otp: bool = False, body: str = "") -> str:
     """One of success, bad_credentials, locked, otp, unknown. Input text is not copied into the result."""
     blob = (text or "").lower()
+    if _logged_in(url) and not has_password:
+        # a logged-in page is logged in, whatever input names or notice text it carries (a field named like a code box, a home
+        # page notice that says "locked" or "security code")
+        return RESULT_OK
     if _has(blob, _LOCKED):
         return RESULT_LOCKED
-    if has_otp or _has(blob, _OTP):
+    if _has(blob, _OTP):
         return RESULT_OTP
     if _has(blob, _BAD):
         return RESULT_BAD
-    if _logged_in(url) and not has_password:
-        return RESULT_OK
+    if has_otp:
+        return RESULT_OTP
+    if has_password and body:
+        whole = body.lower()
+        if _has(whole, _BODY_LOCKED):
+            return RESULT_LOCKED
+        if _has(whole, _BODY_BAD):
+            return RESULT_BAD
     return RESULT_UNKNOWN
 
 
@@ -100,6 +117,7 @@ def classify_login(*, url: str = "", text: str = "", has_password: bool = False,
 EVENT_BAD = "Merimen 拒绝了登录（用户名或密码不对）。请先确认用户名和密码在 Merimen 能用，再到「连接」页重新填写。 / Merimen rejected the login (wrong user name or password). Check that the user name and password work on Merimen, then enter them again on the Connection page."
 EVENT_LOCKED = "Merimen 已锁定此账号。请先等 Merimen 解锁（或请 Merimen 解锁），确认能登录后再到「连接」页更新登录信息；我们不会再自动尝试。 / Merimen locked this account. Wait until Merimen unlocks it (or ask Merimen to), check that the login works, then update it on the Connection page. We will not try again automatically."
 EVENT_OTP = "Merimen 需要验证码。请在连接页输入。 / Merimen needs a verification code. Enter it on the Connection page."
+EVENT_OTP_STOP = "Merimen 显示了验证码。请先确认登录在 Merimen 能用，再到「连接」页重新保存。 / Merimen showed a code prompt. Check that the login works on Merimen, then save it again on the Connection page."
 EVENT_OK = "Merimen 登录已通过，暂停的工作会继续。 / Merimen login succeeded. Paused work will continue."
 # The form was sent once and the answer could not be read. Not "wrong password": we do not know. Same meaning as the site's own line (w.unknown).
 EVENT_UNKNOWN = "Merimen 没有明确回复这次登录。请先确认用户名和密码在 Merimen 能用，再到「连接」页重新保存；我们不会自动再试。 / Merimen did not give a clear answer about this login. Check that the user name and password work on Merimen, then save the login again on the Connection page. We will not try again automatically."
@@ -110,7 +128,10 @@ def finish_verify(result: str) -> dict:
     if result == RESULT_OK:
         return {"verify_state": "ok", "blocked": False, "pause": False, "resume": True, "event": EVENT_OK, "email": None}
     if result == RESULT_OTP:
-        return {"verify_state": "otp", "blocked": False, "pause": False, "resume": False, "event": EVENT_OTP, "email": None}
+        # review 2026-12-18: never 'otp'. No worker code reads a code the user types, so the website showed "checking" for ever and
+        # every job of the firm stayed queued with no stop. Same as the re-login path (relogin.py): unknown + blocked + paused, and
+        # saving the login again on the Connection page starts a new check (owner 2026-12-15: a code prompt is a stop)
+        return {"verify_state": RESULT_UNKNOWN, "blocked": True, "pause": True, "resume": False, "event": EVENT_OTP_STOP, "email": "unknown"}
     if result == RESULT_LOCKED:
         return {"verify_state": "locked", "blocked": True, "pause": True, "resume": False, "event": EVENT_LOCKED, "email": "locked"}
     if result == RESULT_BAD:

@@ -3,6 +3,7 @@ import { WorkshopChoice, type WorkshopOpt, type WorkshopState } from "@/componen
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { needsUser } from "@/lib/ext/login-state";
+import { loginLine } from "@/components/app/login-alert";
 import { useRouter } from "next/navigation";
 import { useT } from "@/components/lang-provider";
 import ScanEdge from "@/components/scan-edge";
@@ -34,7 +35,6 @@ export type CaseDetail = {
   orgId: string;
   error: string | null;
   photos: number;
-  photosTodo: number;
   facts: { owner: string; policyNo: string | null; policeReport: string | null; accidentAt: string | null; atFaultPlate: string | null; atFaultInsurer: string | null } | null;
   events: { at: string; message: string }[];
   stale: boolean; // reading, but no news for 6 minutes: the server is already restarting it
@@ -58,23 +58,26 @@ export default function CaseView({ c }: { c: CaseDetail }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(""); // the message key of what went wrong with "Read again"
   const [allLog, setAllLog] = useState(false);
+  const [moved, setMoved] = useState(false); // a file was sent to a case that had moved on: said here, the upload card goes with the refresh
 
   const working = c.status === "uploaded" || c.status === "reading";
   const failed = c.status === "failed";
   const pending = c.status === "pending_doc";
   // whose turn it is (owner 2026-11-27): the user's when the photo names wait for them, or the worker asks for them
   const photosOpen = c.desk != null && c.desk.total > 0 && !c.desk.doneAt;
-  const photoTurn = !working && !failed && !pending && (c.status === "waiting_user" || (photosOpen && ["naming", "phase_a"].includes(c.status)));
+  const photoTurn = !working && !failed && !pending && ((c.status === "waiting_user" && !c.desk?.doneAt) || (photosOpen && ["naming", "phase_a"].includes(c.status)));
   // owner 2026-11-29: the worker does not make the case in Merimen before the workshop is confirmed, so that is the user's turn too
   // (the same rule as the list's wsTurn); like the list's button, the banner names the workshop first (the desk button stays)
   const wsTurn = !working && !failed && !pending && !!c.workshop?.needsConfirm && ["naming", "phase_a", "waiting_user"].includes(c.status);
   const yourTurn = photoTurn || wsTurn;
   // poll while the case moves by itself (read, then the worker's steps); stop when it waits for a person or is done
-  const moving = working || ["naming", "phase_a", "phase_b", "checking"].includes(c.status);
+  // review r13: waiting_user too (a Merimen-login pause puts Phase A/B cases there): the page sees the worker go on by itself
+  // review r14: only once the photos are done (before that a waiting_user page waits for a person and polling keeps Neon awake)
+  const moving = working || ["naming", "phase_a", "phase_b", "checking"].includes(c.status) || (c.status === "waiting_user" && !!c.desk?.doneAt);
   // Fast only while something is in progress: the system is working, or "Read again" was pressed and its answer is still out.
   // On the user's turn nothing here waits for the system, but it still works behind (photos are still being brought in, the
   // worker makes the case in Merimen): a look now and then is enough, and the photo count can be up to SLOW_MS behind.
-  const everyMs = busy ? REFRESH_MS : !moving ? 0 : yourTurn ? SLOW_MS : REFRESH_MS;
+  const everyMs = busy ? REFRESH_MS : !moving ? 0 : yourTurn || c.status === "waiting_user" ? SLOW_MS : REFRESH_MS;
   useEffect(() => {
     if (!everyMs) return;
     // stop at any other status, pause in a hidden tab and while offline (a refresh that cannot reach the server makes Next
@@ -136,7 +139,7 @@ export default function CaseView({ c }: { c: CaseDetail }) {
   // where the case is and what comes next (owner 2026-11-27: after "Read" the page said nothing about what happens now,
   // whose turn it is, or what comes after). The system's turn says "nothing for you to do"; the user's turn has the button.
   const later = !working && !failed && !pending && c.status !== "done"; // read, and the work goes on after it
-  const nowKey = wsTurn ? "case.now.ws" : yourTurn ? "case.now.you" : ({ naming: "case.now.naming", phase_a: "case.now.phase_a", waiting_user: "case.now.phase_a", phase_b: "case.now.phase_b", checking: "case.now.checking" } as Record<string, string>)[c.status];
+  const nowKey = wsTurn ? "case.now.ws" : yourTurn ? "case.now.you" : ({ naming: "case.now.naming", phase_a: "case.now.phase_a", waiting_user: c.desk?.doneAt ? (merimenAsk ? (!c.cred?.complete ? "pf.needTitle" : loginLine(c.cred)) : "case.now.login") : "case.now.phase_a", /* r15/r16: after 完成 it waits for the login; one the user must fix says so */ phase_b: "case.now.phase_b", checking: "case.now.checking" } as Record<string, string>)[c.status];
   const nextKey = yourTurn ? (c.status === "waiting_user" ? "case.next.phase_b" : "case.next.phase_a")
     : c.status === "naming" ? "case.next.you"
     : c.status === "phase_a" ? (c.desk?.doneAt ? "case.next.phase_b" : "case.next.you")
@@ -169,7 +172,7 @@ export default function CaseView({ c }: { c: CaseDetail }) {
   const needsFiles = c.status === "pending_doc" || (c.status === "failed" && userFixable(c.error));
   const MissingList = () => needsFiles ? (
     <ul className="min-w-0">
-      <NeedCard row={{ id: c.id, plate: c.plate, carModel: c.carModel, insurer: c.insurer, status: c.status, pendingDoc: c.missing.join("; "), error: c.error, deskConfirm: c.desk?.confirm }} orgId={c.orgId} onSent={() => router.refresh()} />
+      <NeedCard row={{ id: c.id, plate: c.plate, carModel: c.carModel, insurer: c.insurer, status: c.status, pendingDoc: c.missing.join("; "), error: c.error, deskConfirm: c.desk?.confirm }} orgId={c.orgId} onSent={() => { setMoved(false); router.refresh(); }} onMoved={() => setMoved(true)} />
     </ul>
   ) : null;
 
@@ -245,7 +248,7 @@ export default function CaseView({ c }: { c: CaseDetail }) {
         <div className="min-w-0">
           <p className="font-display text-[17px] font-semibold leading-snug tracking-tight text-fg">{t(nowKey!)}</p>
           {nextKey && <p className="mt-1 text-[14px] text-mute">{t(nextKey)}</p>}
-          {!yourTurn && <p className="mt-1 text-[14px] text-mute">{t("case.idle")}</p>}
+          {!yourTurn && !merimenAsk && <p className="mt-1 text-[14px] text-mute">{t("case.idle")}</p>}
         </div>
       </div>
       {photoTurn && deskBtn}
@@ -300,6 +303,7 @@ export default function CaseView({ c }: { c: CaseDetail }) {
           <Link href="/details" className="btn-primary !h-11">{t("pf.edit")}</Link>
         </div>
       )}
+      {moved && !needsFiles && <p role="alert" className="field-error mx-5 mt-3 sm:mx-8" data-testid="case-moved">{t("dash.d.moved")}</p>}
       {needsFiles ? (
         // what is missing and the button that sends it, once, right under the title (it used to be said four times on this page)
         MissingList()

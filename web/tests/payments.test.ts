@@ -217,6 +217,13 @@ test("toyyibPay: many success rows credit once; malformed or down answers 503 an
   assert.equal((await getOrder(p.id))?.status, "pending");
 });
 
+test("review r19: a wrong-amount success row before the right one still credits (the matching row is used)", async () => {
+  const o = await tOrder();
+  txFetch([row(o.id, { billpaymentAmount: "1.00", billpaymentInvoiceNo: "TPx" }), row(o.id)]);
+  assert.equal((await recheckToyyibPayOrder(o.id)).note, "credited");
+  assert.equal(await creditBalance(org), pack.credits);
+});
+
 test("unapproved packs are refused in live mode, allowed in test mode", () => {
   const unapproved = { ...pack, approved: false };
   process.env.PAYMENTS_MODE = "live";
@@ -411,6 +418,39 @@ test("delete: a customer's bad file is not our side, a zip with several cars or 
     assert.deepEqual(await deleteCase(org, "u1", await failedWith(e, fault)), { ok: true, refunded: false }, e);
 });
 
+test("delete: a photo-model crash is mended once the case went on without it (r9, r10)", async () => {
+  const { canDeleteSql } = await import("../src/lib/case-delete");
+  const mk = async (after: { step: string; state: string } | null, merimen = false, before = false) => {
+    const id = await mkCase("waiting_user", { fault: null });
+    // a Phase A made BEFORE the crash and stopped before Merimen does not mend it (the timing rule)
+    if (before) await db.insert(schema.jobs).values({ caseId: id, step: "phase_a", state: "failed", createdAt: new Date(Date.now() - 60_000) });
+    await db.insert(schema.jobs).values({ caseId: id, step: "photo_model", state: "failed" });
+    await db.insert(schema.caseEvents).values({ caseId: id, step: "photo_model", message: "Worker error" });
+    if (after) await db.insert(schema.jobs).values({ caseId: id, step: after.step, state: after.state });
+    if (merimen) await db.update(schema.cases).set({ merimenCaseId: "x1" }).where(sql`${schema.cases.id} = ${id}`);
+    // r10: editing a name after 完成 clears photos_done_at; that must not bring the crash back
+    await db.update(schema.cases).set({ photosDoneAt: null }).where(sql`${schema.cases.id} = ${id}`);
+    return id;
+  };
+  const still = await mk(null), named = await mk({ step: "phase_b", state: "queued" }), worked = await mk({ step: "phase_a", state: "done" });
+  const stopped = await mk({ step: "phase_a", state: "failed" }), inMerimen = await mk(null, true), early = await mk(null, false, true);
+  const pressed = await mk(null, false, true); // r10: Create pressed in Merimen, no id came back: a Merimen case may exist
+  await db.insert(schema.caseEvents).values({ caseId: pressed, step: "create_submitted", message: "Create pressed" });
+  // r11: the Mac scripts say it in the stop sentence (no create_submitted event on that path)
+  const macPressed = await mk(null, false, true);
+  await db.insert(schema.caseEvents).values({ caseId: macPressed, step: "phase_a", message: "Phase A stopped. STOP: XX1 not created again: an earlier submit of this batch did not report its result. Check Merimen by hand (playbook 02): a case without an adjuster may exist." });
+  // r12: the sibling's stop ("another website case ... pressed Create for this plate") made nothing, and a may-exist line the admin
+  // cleared (create_cleared after it) no longer blocks the delete
+  const sibling = await mk(null, false, true);
+  await db.insert(schema.caseEvents).values({ caseId: sibling, step: "phase_a", message: "Phase A stopped. STOP: XX2 not created: another website case (abc) pressed Create for this plate and its result is not known" });
+  const cleared = await mk(null, false, true);
+  await db.insert(schema.caseEvents).values({ caseId: cleared, step: "phase_a", message: "Create was pressed in Merimen and no case id came back: a Merimen case may exist" });
+  await db.insert(schema.caseEvents).values({ caseId: cleared, step: "create_cleared", message: "nothing in Merimen" });
+  const r = await db.execute(sql`SELECT c.id, ${canDeleteSql()} AS ok FROM cases c WHERE c.id IN (${still}, ${named}, ${worked}, ${stopped}, ${inMerimen}, ${early}, ${pressed}, ${macPressed}, ${sibling}, ${cleared})`);
+  const rows = ((r as { rows?: unknown[] }).rows ?? r) as { id: string; ok: boolean }[];
+  assert.deepEqual(Object.fromEntries(rows.map((x) => [x.id, x.ok])), { [still]: true, [named]: false, [worked]: false, [stopped]: false, [inMerimen]: false, [early]: true, [pressed]: false, [macPressed]: false, [sibling]: true, [cleared]: true });
+});
+
 test("delete: the list's flag is the same rule, one answer per case with many lines and jobs", async () => {
   const { canDeleteSql, deletableIds, createPendingIds } = await import("../src/lib/case-delete");
   const yes = await mkCase("waiting_user");
@@ -581,14 +621,17 @@ test("keep: a moving open case older than 20 days gets its files written again, 
     if (o.eventDaysAgo != null) await db.insert(schema.caseEvents).values({ caseId: id, step: "x", message: "m", at: new Date(Date.now() - o.eventDaysAgo * 86_400_000) });
     return id;
   };
-  const old = await mkOpen(25, { eventDaysAgo: 1 }), young = await mkOpen(10, { eventDaysAgo: 1 }), stuck = await mkOpen(25, { eventDaysAgo: 12 });
+  const old = await mkOpen(25, { eventDaysAgo: 1 }), young = await mkOpen(10, { eventDaysAgo: 1 }), stuck = await mkOpen(25, { eventDaysAgo: 22 });
+  const quiet = await mkOpen(25, { eventDaysAgo: 12 }); // never written yet: the first write looks back 20 days, so its files do not expire 20 days after its last activity
   const closed = await mkOpen(25, { status: "done", eventDaysAgo: 1 }), gone = await mkOpen(25, { deleted: true, eventDaysAgo: 1 });
   const written: string[] = [];
   const r = await keepOpenCaseFiles(async (p) => { written.push(p); return true; });
-  assert.deepEqual({ cases: r.cases, files: r.files, failed: r.failed }, { cases: 1, files: 2, failed: 0 });
-  assert.ok(written.every((p) => p.includes(old)) && ![young, stuck, closed, gone].some((id) => written.some((p) => p.includes(id))));
+  assert.deepEqual({ cases: r.cases, files: r.files, failed: r.failed }, { cases: 2, files: 4, failed: 0 });
+  assert.ok(written.every((p) => p.includes(old) || p.includes(quiet)) && written.some((p) => p.includes(quiet)) && ![young, stuck, closed, gone].some((id) => written.some((p) => p.includes(id))));
   assert.equal((await keepOpenCaseFiles(async () => { throw new Error("already done today"); })).cases, 0); // a second run the same day does nothing
   await db.insert(schema.caseEvents).values({ caseId: stuck, step: "x", message: "back", at: new Date(Date.now() + 10.5 * 86_400_000) }); // the stuck case moves again
+  // review r13: activity 4.9 days after a write, then nothing: it is followed by a write (it was "not in the last 5 days" on day 11 before)
+  await db.insert(schema.caseEvents).values({ caseId: old, step: "x", message: "late", at: new Date(Date.now() + 4.9 * 86_400_000) });
   const later = await keepOpenCaseFiles(async () => true, { now: new Date(Date.now() + 11 * 86_400_000) });
-  assert.equal(later.cases, 1); // 11 days later: only the case that moved (the old one is idle by now)
+  assert.equal(later.cases, 3); // 11 days later: the case that moved, the one active after its write, and the young one's first write (now 21 days old); the quiet one is idle by now
 });

@@ -11,7 +11,7 @@ Per case, in parallel:
      door hinge rows with no Upper/Lower comment -> "Upper LH & Lower LH" / "Upper RH"... (07, 08; tools/step2/hinge_cmt.py)
 Then checkall.py and sync_check.py (when NAMES_DIR is given), and the Google Sheet rows (09) to paste.
 """
-import datetime, json, os, re, subprocess, sys
+import datetime, json, os, re, signal, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "tools", "batch"))
 from mrm import safe, par, ids, wait_login, H
@@ -20,6 +20,7 @@ from hinge_cmt import door_hinge_cmts, hinge_rule, regulator_rule, rule_on as hi
 sys.path.insert(0, HERE)
 import manual_prices  # noqa: E402
 import side_guard  # noqa: E402
+import cmt_verify  # noqa: E402
 
 B = os.environ["BATCH_DIR"]; I = ids(os.path.join(B, "ids.txt")); plates = sys.argv[1:] or list(I)
 
@@ -87,17 +88,53 @@ def one(p):
         o = safe("delrow.mjs", c, e, "session_base.txt", "|".join(gone)); DIRTY.add(p)
         last = next((l for l in reversed(o.splitlines()) if l.startswith("deleted rows")), "")
         out.append(("Thatcham add with no photo " + json.dumps(tx) + "; " if tx else "") + (last[:160] or "delrow printed nothing"))
+    if manual_prices.on() and os.environ.get("FINISH_FROM_APPLY") != "1" and manual_prices.load(B, p).get("rows"):
+        # plan #246 A: the next 完成 after a price stop (finish-only branch): settle every stopped manual price from the page.
+        # Before fillprices.py (review 2026-12-18): the N/A catalogue twin must be written with the price the person just settled,
+        # not once more with the stopped 0.00
+        at = os.environ.get("DONE_PRESSED_AT")
+        manual_prices.settle(B, p, rows(c, e), pressed_at=float(at) if at else None, out=lambda l: print(l, flush=True))
     reuse = bool(F) and p not in DIRTY   # nothing changed since applyall's read-back: fillprices takes the rows file (ROWS_STATE)
-    o = subprocess.run([sys.executable, os.path.join(REPO, "tools/batch/fillprices.py"), B, p],
-                       env={**os.environ, "APPLY": "1", **({"ROWS_STATE": "1"} if reuse else {})},
-                       capture_output=True, text=True, cwd=REPO).stdout.strip()
+    # r9/r10: it stays in the worker's process group (a worker stop kills it with the rest); on its own time-out the setprices.mjs it
+    # started is killed first, then fillprices itself (never two saves on one page)
+    def fill(state):
+        fp = subprocess.Popen([sys.executable, os.path.join(REPO, "tools/batch/fillprices.py"), B, p],
+                              env={**os.environ, "APPLY": "1", **({"ROWS_STATE": "1"} if state else {})},
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=REPO)
+        try:
+            so, se = fp.communicate(timeout=1800)
+            return (so or "").strip(), fp.returncode, (se or "").strip()
+        except subprocess.TimeoutExpired:
+            fp.send_signal(signal.SIGSTOP)   # r11: frozen first, so it cannot start a new setprices.mjs between the two kills
+            subprocess.run(["pkill", "-KILL", "-P", str(fp.pid)], check=False)
+            fp.kill()
+            fp.communicate()
+            return "", -1, "ran over 1800 s"
+    o, rc, err = fill(reuse)
+    if rc not in (0, 75, -1):   # review r10: a crash is tried once more (owner 2026-12-06: try once, then pass with a note)
+        o2, rc, err = fill(False)   # the page may have changed: read it afresh
+        o = "\n".join(x for x in (o, o2) if x)
+    if rc == 75:   # r9: fillprices gave up on a logout: this run ends too, so the worker logs in and runs it again (never "ready" unpriced)
+        print("LOGGEDOUT: Merimen logged out while the prices were written (fillprices.py)", flush=True); sys.exit(75)
     if o:
         out.append("prices: " + " | ".join(o.splitlines())); DIRTY.add(p)
+    if rc != 0:   # review r8: a crash of fillprices is said on the case, never silent
+        last = (err.splitlines() or ["?"])[-1][:160]
+        out.append(f"prices: fillprices.py failed (exit {rc}): {last}"); DIRTY.add(p)
+        print(f"PRICES NOT WRITTEN {p}: fillprices.py failed ({last}): check the N/A rows and the settled prices in Merimen", flush=True)  # a note (mac_run _NOTE)
     reuse = bool(F) and p not in DIRTY
-    try:
-        cm = F["cmt"] if reuse else json.loads(safe("cmtread.mjs", c, e) or "[]")
-    except ValueError:
-        cm = []
+    cm = F["cmt"] if reuse else None
+    for _ in range(2):   # review r4: a page that did not load prints NOTLOADED, not "[]": read once more, then "not read"
+        if isinstance(cm, list):
+            break
+        try:
+            cm = json.loads(safe("cmtread.mjs", c, e) or "null")
+        except ValueError:
+            cm = None
+    cm_read = isinstance(cm, list)
+    if not cm_read:
+        # the comments on the page are not known: nothing here may write a comment where one could already stand
+        cm = []; out.append("⚠ row comments not read (page did not load twice): pair / hinge comments NOT written, check before submitting")
     has = {n for n, v in cm if v.strip()}
     fix = {}
     R = R0 if reuse else rows(c, e)
@@ -121,7 +158,7 @@ def one(p):
     # axle and no LH / RH sensor row there -> qty 2 (the comment below then adds "Rear LH & Rear RH")
     sq = {}
     for ax in ("Front", "Rear"):
-        one = [x for x in R if re.match(rf"^(Bumper {ax} Sensor|{ax} Bumper Sensor)\b(?!.*\b(LH|RH)\b)", x[0], re.I)]
+        one = [x for x in R if re.match(rf"^(Bumper {ax} Sensor|{ax} Bumper Sensor)\b(?!.*\b(LH|RH)\b)", x[0], re.I) and str(x[1]).strip() != "0"]   # r30: a row left at qty 0 stays 0
         sided = [x for x in R if re.search(r"Sensor", x[0], re.I) and re.search(rf"\b{ax}\b", x[0], re.I) and re.search(r"\b(LH|RH)\b", x[0])]
         if len(one) == 1 and not sided and str(one[0][1]).strip() != "2":
             sq[re.sub(r"\s*\[.*$", "", one[0][0]).strip()] = 2
@@ -137,41 +174,58 @@ def one(p):
         if lpr.get("set"):
             out.append(f"catalogue prices put back: {lpr['set']} rows" + (f", STILL OFF {lpr['after_mismatch']}" if lpr.get("after_mismatch") else ""))
             DIRTY.add(p)
+        if lpr.get("after_mismatch"):   # review r18: a note on the ready event (mac_run _NOTE), never only in the summary
+            print(p, "CATALOGUE PRICES STILL OFF:", str(lpr["after_mismatch"])[:160], flush=True)
     except ValueError:
-        out.append("catalogue price check did not run (listprice.mjs)")
+        out.append("catalogue price check gave no result (listprice.mjs)")
+        DIRTY.add(p)   # review r19: it may have saved part of it before the page broke
+        print(p, "CATALOGUE PRICES NOT CHECKED: listprice.mjs gave no result (it may have saved part of it)", flush=True)
     # user 2026-12-11 (JMS1491): Front Panel Upper is ONE part: no side comment
-    fpu = {x[0]: "" for x in R if re.match(r"^Front Panel Upper\b(?!.*\b(LH|RH)\b)", x[0]) and len(x) > 6 and str(x[6] or "").strip()}
+    # review r20: keyed by the row's full text ("=" in setcmt.mjs, as the hinge rule): a plain key only matches the cell's first text
+    fpu = {("=" + x[4] if len(x) > 4 and x[4] else x[0]): "" for x in R if re.match(r"^Front Panel Upper\b(?!.*\b(LH|RH)\b)", x[0]) and len(x) > 6 and str(x[6] or "").strip()}
     if fpu:
         f2 = f"{H}/s2/fpu_{p}.json"; json.dump(fpu, open(f2, "w"))
-        safe("setcmt.mjs", c, e, "session_base.txt", f2); out.append("side comment taken off: " + ", ".join(fpu))
+        o2 = safe("setcmt.mjs", c, e, "session_base.txt", f2) or ""; DIRTY.add(p)
+        left = set(k.strip() for k in re.findall(r"^NOT SET (.+)$", o2, re.M))
+        if cmt_verify.unread(o2):   # review r22: the page was not read back: unknown, told as a note, never "taken off"
+            for k in fpu:
+                if k not in left: print(f"{p} comment not checked {k.lstrip('=')} (the page did not load after Save)", flush=True)
+            gone = []
+        else:
+            left |= set(cmt_verify.missing(fpu, o2))
+            gone = [k.lstrip("=") for k in fpu if k not in left]
+        if gone: out.append("side comment taken off: " + ", ".join(gone))
+        for k in left: print(f"{p} comment NOT SET {k.lstrip('=')} (side comment not taken off)", flush=True)
     # playbook 07/08 (user 2026-12-11, web WUH1984: both Bumper Clips rows left at 1): every Bumper Clips row = 15, one set per bumper
-    cq = [x for x in R if re.match(r"^Bumper Clips\b", x[0], re.I) and str(x[1]).strip() != "15"]
+    cq = [x for x in R if re.match(r"^Bumper Clips\b", x[0], re.I) and str(x[1]).strip() not in ("15", "0")]
     if cq:
-        o = safe("setqty.mjs", c, e, "session_base.txt", json.dumps({"Bumper Clips": "15"})); out.append("clips qty 15: " + (o.strip()[-120:] or str(len(cq))))
+        o = safe("setqty.mjs", c, e, "session_base.txt", json.dumps({"Bumper Clips": "15"})); out.append("clips qty 15: " + (o.strip()[-120:] or str(len(cq)))); DIRTY.add(p)
         for x in cq:
             x[1] = "15"
     # user 2026-12-11: every Cowl Grille Clips row = 9
-    wq = [x for x in R if re.search(r"Cowl.*Clip|Clip.*Cowl", x[0], re.I) and str(x[1]).strip() != "9"]
+    wq = [x for x in R if re.search(r"Cowl.*Clip|Clip.*Cowl", x[0], re.I) and str(x[1]).strip() not in ("9", "0")]
     if wq:
-        o = safe("setqty.mjs", c, e, "session_base.txt", json.dumps({_key(x): "9" for x in wq})); out.append("cowl clips qty 9: " + (o.strip()[-120:] or str(len(wq))))
+        o = safe("setqty.mjs", c, e, "session_base.txt", json.dumps({_key(x): "9" for x in wq})); out.append("cowl clips qty 9: " + (o.strip()[-120:] or str(len(wq)))); DIRTY.add(p)
         for x in wq:
             x[1] = "9"
     # b19 2026-12-17 (Mac QCL288 Yaris, catalogue = ONE value "Tailgate Hinge LH"): playbook 07: one Boot Lid / Tailgate Hinge row (or one
     # Tailgate Support Strut row) = qty 2 + "Rear LH & Rear RH", even when its name says LH or RH
     rp = side_guard.rear_pairs(R, {n: v for n, v in cm if str(v).strip()})
     rq = {k: "2" for k, d in rp.items() if d["qty"]}
-    for k in [k for k in rq if sum(1 for x in R if str(x[0]).startswith(k)) > 1]:   # review 2026-12-18: setqty matches by prefix
+    # review 2026-12-18: setqty matched by prefix. Since r5 it takes the exact name first (r6: so only a name with no exact row and
+    # several rows starting with it is left alone)
+    for k in [k for k in rq if not any(_key(x) == k for x in R) and sum(1 for x in R if _key(x).startswith(k)) > 1]:   # r7: setqty's bracket-free name
         rq.pop(k); out.append(f"⚠ {k}: qty 2 NOT set (another row starts with the same name, e.g. a Cover/Bracket; setqty would change it too) -> set by hand")
     if rq:
         o = safe("setqty.mjs", c, e, "session_base.txt", json.dumps(rq)); out.append("hinge/strut qty 2: " + (o.strip()[-120:] or json.dumps(rq))); DIRTY.add(p)
         for x in R:
             if _key(x) in rq: x[1] = "2"
     for k, d in rp.items():
-        if d["cmt"]: fix[k] = d["cmt"]
+        if d["cmt"] and cm_read: fix[k] = d["cmt"]
         if d.get("note"): out.append(f"⚠ {k} {d['note']}")
     for x in R:
         key = re.sub(r"\s*\[.*$", "", x[0]).strip()
-        if x[1] == "2" and re.search(CMT_RX, key) and not re.search(r"Door .*Hinge", key) and key not in has:
+        if x[1] == "2" and re.search(CMT_RX, key) and not re.search(r"Door .*Hinge", key) and key not in has and cm_read:
             ax = "Front" if re.search(r"\bF(ro)?nt\b|Front", key) else "Rear" if re.search(r"\bRe?a?r\b|Rear|Tailgate|Boot", key) else None
             if ax: fix[key] = f"{ax} LH & {ax} RH"
     # Mac b19 2026-12-16 (WSS2376): the two checks below need the full rows shape (field 5 catalogue/manual, field 6 comment); a short
@@ -218,7 +272,7 @@ def one(p):
         for l in hlines: print(f"{p} {l}", flush=True)
         for s_ in hstops: print(f"HINGE STOP {p} {s_}", flush=True)
         fix.update({"=" + k: v for k, v in hfix.items()}); hk = {"=" + k for k in hfix}   # "=" = full-text key in setcmt.mjs
-    else:
+    elif cm_read:
         fix.update(door_hinge_cmts(R, cm))
     # 2026-12-06 (WYP5152): Door Regulator Motor [LHF & RHR same] / [RHF & LHR same]: Front/Rear from the row's own bracket
     rfix, rlines = regulator_rule(R)
@@ -228,19 +282,26 @@ def one(p):
         f = f"{H}/s2/autocmt_{p}.json"; json.dump(fix, open(f, "w"))
         DIRTY.add(p)
         o = safe("setcmt.mjs", c, e, "session_base.txt", f) or ""; out.append("comments: " + json.dumps(fix, ensure_ascii=False))
+        told = set()
         for k in re.findall(r"^NOT SET (.+)$", o, re.M):
-            k = k.strip()
+            k = k.strip(); told.add(k)
             print(f"{p} comment NOT SET {k}", flush=True)
             if k in hk:
                 k = k[1:]
                 print(f"HINGE STOP {p} door hinge comment could not be written: {k}. Write it in Merimen, then press 完成 again", flush=True)
                 if rec is not None: rec.pop(f"catalogue|{re.sub(r'#[0-9]+$', '', k)}|", None)
+        if cmt_verify.unread(o):   # review r22: the page did not load after the Save (setcmt reloads twice): unknown, a note, never a stop
+            for k in fix:
+                if k not in told: print(f"{p} comment not checked {k.lstrip('=')} (the page did not load after Save)", flush=True)
+        for k in ([] if cmt_verify.unread(o) else cmt_verify.missing(fix, o)):   # review r20: not on the page after the Save: it did not land
+            if k in told:
+                continue
+            print(f"{p} comment NOT SET {k.lstrip('=')} (not on the page after Save)", flush=True)
+            if k in hk:   # review r21: the same as a hinge key setcmt could not write: a stop, and its record is not kept as written
+                print(f"HINGE STOP {p} door hinge comment could not be written: {k[1:]}. Write it in Merimen, then press 完成 again", flush=True)
+                if rec is not None: rec.pop(f"catalogue|{re.sub(r'#[0-9]+$', '', k[1:])}|", None)
     if rec is not None:
         st = manual_prices.load(B, p); st["hinge"] = rec; manual_prices.save(B, p, st)
-    if manual_prices.on() and os.environ.get("FINISH_FROM_APPLY") != "1" and manual_prices.load(B, p).get("rows"):
-        # plan #246 A: the next 完成 after a price stop (finish-only branch): settle every stopped manual price from the page
-        at = os.environ.get("DONE_PRESSED_AT")
-        manual_prices.settle(B, p, rows(c, e), pressed_at=float(at) if at else None, out=lambda l: print(l, flush=True))
     if not (F and p not in DIRTY):   # applyall's read-back is still what the page shows: no second read
         Rn = R if R and DIRTY.n.get(p, 0) == nR else rows(c, e)   # no change since R was read: R is current
         side_guard.save_rows(rf, Rn)   # a failed read is never handed to checkall as "no rows" (ROWS_STATE): checkall reads the page

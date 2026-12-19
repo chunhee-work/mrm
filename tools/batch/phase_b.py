@@ -100,8 +100,11 @@ def redrop(p, ids, old, new, lf, b):
         js.append(j[0])
     open(mark, "w").close()
     for j in js:   # photoplan.json holds the final plan by now: slice [j, j+1) = that file with its final name
-        o = run("uploadphotos.mjs", p, *ids, str(j), str(j + 1), timeout=600)
-        if any(x in o for x in LOGOUT) or "reading 'value'" in o:   # never sent again blind
+        try:
+            o = run("uploadphotos.mjs", p, *ids, str(j), str(j + 1), timeout=1200)  # review r13: above the script's 900 s wait
+        except subprocess.TimeoutExpired:  # review r14: a run over its limit is a cut upload, never a crash of Phase B
+            o = "ABORT batch (ran over)"
+        if any(x in o for x in LOGOUT) or "reading 'value'" in o or "ABORT batch" in o or "docs now" not in o:   # never sent again blind; r14: only a finished upload counts
             print(f"   {p}: re-upload of the dropped photo stopped (logout or page not loaded)"); return None
     time.sleep(10)
     M2 = read()
@@ -160,22 +163,34 @@ def main():
         wait_login()
         for p in plates:   # Merimen vs the OLD plan, before the plan file changes
             lf = os.path.join(b, f"merimen_labels_{p}.json"); os.environ["LABELS_OUT"] = lf
-            o = [l for l in safe("chkorder.mjs", p, *I[p]).strip().splitlines() if " photos " in l][-1]; m = re.search(r"photos (\d+) plan (\d+) mismatch (\d+)", o)
+            o = ([l for l in safe("chkorder.mjs", p, *I[p]).strip().splitlines() if " photos " in l] or [""])[-1]; m = re.search(r"photos (\d+) plan (\d+) mismatch (\d+)", o)
             os.environ.pop("LABELS_OUT", None)
+            if not m:   # no count line (a logged-out or broken page): unreadable, never "0 photos". Raised with a clear reason: the
+                # worker puts a crashed run back by itself (nothing was changed yet), where a STOP would wait for a person
+                raise RuntimeError(f"{p}: the photo list in Merimen could not be read (chkorder.mjs printed no count line)")
             have[p] = (int(m.group(1)), int(m.group(3))) if m else (0, 0)
             if m and int(m.group(1)) == 0:   # 2026-11-12: a flaky page load reads 0 photos -> read once more before deciding "upload"
                 os.environ["LABELS_OUT"] = lf
-                o = [l for l in safe("chkorder.mjs", p, *I[p]).strip().splitlines() if " photos " in l][-1]; m = re.search(r"photos (\d+) plan (\d+) mismatch (\d+)", o)
+                o = ([l for l in safe("chkorder.mjs", p, *I[p]).strip().splitlines() if " photos " in l] or [""])[-1]; m = re.search(r"photos (\d+) plan (\d+) mismatch (\d+)", o)
                 os.environ.pop("LABELS_OUT", None)
-                have[p] = (int(m.group(1)), int(m.group(3))) if m else (0, 0)
+                if not m:  # review r4: the second read printed no count line: not read is never "0 photos" (a second upload)
+                    raise RuntimeError(f"{p}: the photo list in Merimen could not be read (chkorder.mjs printed no count line)")
+                have[p] = (int(m.group(1)), int(m.group(3)))
             if WORKER and m and int(m.group(1)) == int(m.group(2)) == len(fileplan[p]) > 0 and int(m.group(3)) == 0 \
                     and [x[2] for x in oldplan[p]] != [x[2] for x in fileplan[p]]:  # chkorder reads labels only: they must tell the plans apart
                 # Merimen holds exactly the plan file (a hand fix, or a put-back whose relabel had finished): that is the old plan now
                 oldplan[p] = fileplan[p]; json.dump(oldplan[p], open(os.path.join(b, f"oldplan_{p}.json"), "w"))
     o = subprocess.run([sys.executable, ND, "final", rep, db, *plates], capture_output=True, text=True)
-    print("1 final names:", (o.stdout + o.stderr).strip()[-400:])
+    fo = (o.stdout + o.stderr).strip()
+    print("1 final names:", fo[-400:])
+    for l in fo.splitlines():  # review r14: the NEEDS A NAME stop line in full, however long the cut above is
+        if "NEEDS A NAME" in l and l not in fo[-400:]: print(l)
+    if o.returncode != 0:   # review 2026-12-18: the old final_<P>.json (model names) must never stand in for the user's final names
+        print(f"STOP: {' '.join(plates)} naming.py final failed (exit {o.returncode}): no final names, nothing was changed in Merimen"); sys.exit(1)
     o = subprocess.run([sys.executable, ND, "plan", rep, b, *plates], capture_output=True, text=True)
     print("2 photoplan:", (o.stdout + o.stderr).strip()[-200:])
+    if o.returncode != 0:
+        print(f"STOP: {' '.join(plates)} naming.py plan failed (exit {o.returncode}): no photo plan, nothing was changed in Merimen"); sys.exit(1)
     newplan = {p: json.load(open(PPF)).get(p, []) for p in plates}
     up = [p for p in plates if not TEST and have[p][0] == 0]
     if WORKER and not TEST:  # an upload of this Phase B cut off by a logout: photos.py resumes after the photos already there
@@ -210,7 +225,9 @@ def main():
             print(f"   {p}: {bad} photos were out of order after the upload -> matched by label: relabel {len(lab)} · reorder {sum(1 for k, v in ordm.items() if int(k) != v[1])}")
         relabelled = not lab
         if lab:   # one case at a time: parallel relabel windows close each other's popups (batch 8)
+            os.environ["EXPECT_ROWS"] = str(n or len(oldplan[p]))   # the photo list is the Relabel page with exactly this many rows (also under 21 photos)
             ro = (safe("relabel_ui.mjs", *I[p], json.dumps(lab), "save") or "").strip().splitlines()
+            os.environ.pop("EXPECT_ROWS", None)
             print("   " + (ro[-1:] or [""])[0][:150])
             relabelled = bool(ro) and ro[-1].strip() == "saved" and any(re.match(r"set \d+ bad \[\]$", l.strip()) for l in ro)
             if WORKER and relabelled and sorted(v[1] for v in ordm.values()) == list(range(1, len(newplan[p]) + 1)) \
@@ -219,7 +236,9 @@ def main():
                 # plan, so a put-back after a logout in the reorder below only reorders (maps() by file: no relabel)
                 json.dump([newplan[p][ordm[str(i)][1] - 1] for i in range(1, len(ordm) + 1)], open(os.path.join(b, f"oldplan_{p}.json"), "w"))
         if any(int(k) != v[1] for k, v in ordm.items()):
-            print("   " + safe("reorder_ui.mjs", *I[p], os.path.join(b, f"reorder_{p}.json"), "save").strip().splitlines()[-1][:150])
+            os.environ["EXPECT_ROWS"] = str(len(ordm))
+            print("   " + ((safe("reorder_ui.mjs", *I[p], os.path.join(b, f"reorder_{p}.json"), "save")or "").strip().splitlines() or [""])[-1][:150])
+            os.environ.pop("EXPECT_ROWS", None)
         lf = os.path.join(b, f"merimen_labels_{p}.json")
         if WORKER: os.environ["LABELS_OUT"] = lf
         last = safe("chkorder.mjs", p, *I[p])
@@ -242,6 +261,13 @@ def main():
                                 f"s2/tick_{p}{SUF}.json", f"s2/miss_{p}{SUF}.json"], cwd=H, capture_output=True, text=True,
                                env={**os.environ, "VEHICLE": data[p]["case"]["veh"].get("modelText", "")})
             open(os.path.join(H, "s2", f"plan_{p}{SUF}.log"), "w").write(r.stdout + r.stderr)
+            if r.returncode != 0:  # review r14: an older draft must not stay as if it were made on these names
+                for n in (f"tick_{p}{SUF}.json", f"miss_{p}{SUF}.json"):
+                    try:
+                        os.remove(os.path.join(H, "s2", n))
+                    except OSError:
+                        pass
+                print(f"   NOTE {p}: draft plan failed (exit {r.returncode}): {' '.join((r.stderr or r.stdout or '').split())[-120:]}")
         print(f"4 {p}: new names {changed or '-'} | removed {gone or '-'}" + ("" if os.path.exists(cat) else " | NO head-start catalogue"))
         json.dump({"new": changed, "removed": gone}, open(os.path.join(b, f"revise_{p}.json"), "w"), indent=1)
 

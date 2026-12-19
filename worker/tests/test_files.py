@@ -125,7 +125,7 @@ class Repo:
     def claim(self, **k): return {"id": 7, "case_id": "case1", "step": self.step, "attempts": 1, "org_id": "o1"}
     def gate(self, org, env_on): return "off"
     def session_status(self, org): return "idle"
-    def apply(self, job, outcome): self.applied.append(outcome)
+    def apply(self, job, outcome, guard=None): self.applied.append(outcome)
 
     def load(self, case_id):
         return {"id": "case1", "org_id": "o1", "status": "phase_a", "plate": "A1", "case_data": {}, "photos_done_at": None, "merimen_caseid": None,

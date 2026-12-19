@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """2026-11-10 (user: test Jev on part conditions). Truth = the conditions in Merimen after the user's review
 (~/mrm-bot/state/rows_<PLATE>_user.json, else rows_<PLATE>_now.json: [[part, qty, price, condition], ...]).
-Compares our rules (estfill.mjs cond(), ported 1:1) with Jev (judgments.damage_conditions, part name only).
+Compares our rules (estfill.mjs cond(), ported 1:1 at the time; production now also ignores the [bracket] text (review r28)) with Jev (judgments.damage_conditions, part name only).
   python3 typesafe/jev_cond_test.py      -> prints accuracy, writes jev_cond_test.json"""
 import json, os, re, sys, glob, time, collections
 from concurrent.futures import ThreadPoolExecutor

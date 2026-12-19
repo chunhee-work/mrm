@@ -103,6 +103,14 @@ _DOORS = "tail" if re.search(PICKUP_RE, _V, re.I) else \
 # user 2026-11-29 (TCT5203 Myvi got "Boot Lid"): the RC text ("PERODUA MYVI - 1500 X (CVT)") names no body -> take the body
 # that past cases of the same make + model family had (lamp_models.json; Myvi 1150/1150 Tailgate), when >= 90% agree.
 if _DOORS is None and _V:
+    # review r9: lamp_models.json is the owner's case list (not in git, not on the worker), so the worker never had it: the families
+    # already worked out are committed in body_families.json and read first
+    try:
+        from build_priors import family as _fam
+        _DOORS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "body_families.json"))).get(_fam(_V))
+    except Exception as e:
+        print("body family table skipped:", e, file=sys.stderr)
+if _DOORS is None and _V:
     try:
         from build_priors import family as _fam
         _C = collections.Counter()
@@ -135,7 +143,7 @@ _fm2 = fix_make
 def fix_make(p):
     global _PV
     p = _fm2(p); p[MULTI] = 0
-    if _PV is None: _PV = _prior_vec() if True else None; _PV = _PV if _PV is not None else False
+    if _PV is None: _PV = _prior_vec(); _PV = _PV if _PV is not None else False
     if _PV is not False: p = p * _PV
     return p / p.sum()
 # user idea 2026-10-16: which car model has which parts -> soft prior from vehicle_priors.json (build_priors.py).

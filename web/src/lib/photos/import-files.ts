@@ -9,6 +9,7 @@ import { savePhoto } from "./store";
 import { clearDone } from "./server";
 import { runPool } from "@/lib/pool";
 import { readUpTo } from "@/lib/stored-size";
+import { isUniqueViolation } from "@/lib/ext/pairing";
 
 /** Why photos of the upload did not reach the naming desk, as counts: HEIC, over the size cap, past the photo limit, not a readable picture. */
 export type LeftOut = { heic: number; big: number; limit: number; unreadable: number };
@@ -44,7 +45,10 @@ export async function importCasePhotos(caseId: string, orgId: string): Promise<P
   await runPool(files.length, 8, async (i) => {
     const f = files[i];
     let done!: () => void;
-    decided[i] = new Promise<void>((r) => { done = r; });
+    // review r21: a file is decided only once the file before it is, so a file that returns early (already on the desk, a skip)
+    // never lets the next one take a place ahead of an earlier one still on its way
+    const before = decided[i - 1] ?? Promise.resolve();
+    decided[i] = new Promise<void>((r) => { done = () => { void before.then(() => r()); }; });
     try {
       if (/\.(heic|heif)$/i.test(f.originalName)) return skip(f, "heic");
       if (f.size > MAX_BYTES) return skip(f, "big");
@@ -83,15 +87,35 @@ export async function importCasePhotos(caseId: string, orgId: string): Promise<P
       done();
     }
   });
-  for (const d of results) {
-    if (!d || hashes.has(d.hash)) continue; // the same picture twice is one photo
-    await db.insert(schema.casePhotos).values({ caseId, origN: ++n, position: pos++, srcName: d.f.originalName.slice(0, 200), blobPath: d.blobPath, thumbPath: d.thumbPath, contentHash: d.hash, nameState: "pending" });
-    hashes.add(d.hash); added++;
-  }
-  if (added) {
-    // new photos to name, as with a desk upload: the opening order is looked at again and a 完成 already pressed is taken back
-    await db.execute(sql`UPDATE cases SET photos_arranged_at = NULL, photos_arranged_rev = NULL WHERE id = ${caseId}`);
-    await clearDone(caseId);
+  // review r9: a desk upload can take a number or the same picture between the first read and these inserts. On a clash the
+  // desk's rows are read again and the photo is tried once more (as registerPhotos does); the photos added so far always take
+  // 完成 back, even when a later insert throws.
+  const again = async () => {
+    const now = await db.select({ hash: schema.casePhotos.contentHash, n: schema.casePhotos.origN, pos: schema.casePhotos.position }).from(schema.casePhotos).where(eq(schema.casePhotos.caseId, caseId));
+    for (const h of now) if (h.hash) hashes.add(h.hash);
+    n = now.reduce((m, h) => Math.max(m, h.n), n);
+    pos = now.reduce((m, h) => Math.max(m, h.pos + 1), pos);
+  };
+  try {
+    for (const d of results) {
+      for (let attempt = 0; ; attempt++) {
+        if (!d || hashes.has(d.hash)) break; // the same picture twice is one photo
+        try {
+          await db.insert(schema.casePhotos).values({ caseId, origN: n + 1, position: pos, srcName: d.f.originalName.slice(0, 200), blobPath: d.blobPath, thumbPath: d.thumbPath, contentHash: d.hash, nameState: "pending" });
+          n++; pos++; hashes.add(d.hash); added++;
+          break;
+        } catch (e) {
+          if (!isUniqueViolation(e) || attempt === 2) throw e;
+          await again();
+        }
+      }
+    }
+  } finally {
+    if (added) {
+      // new photos to name, as with a desk upload: the opening order is looked at again and a 完成 already pressed is taken back
+      await db.execute(sql`UPDATE cases SET photos_arranged_at = NULL, photos_arranged_rev = NULL WHERE id = ${caseId}`);
+      await clearDone(caseId);
+    }
   }
   return { added, skipped, leftOut };
 }

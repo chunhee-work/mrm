@@ -147,3 +147,18 @@ test("anthropic credit is a one-off grant that ends on its expiry date, with the
   assert.match(a.costNote, /17\.73/);
   assert.match(a.meters[0].resetsAt ?? "", /^2026-12-23/);
 });
+
+test("review r12: bought credit under US$5 marks the Anthropic tile itself, not only its cost note", () => {
+  const low = get(base({ now: new Date("2026-12-10T05:00:00Z"), anthropic: { monthUsd: 90, source: "live", credit: { used: 10, total: 200, expires: "2026-12-23", purchasedLeft: 3.2, purchasedAsOf: "2026-12-10" } } }), "anthropic");
+  assert.equal(low.status, "act"); assert.match(low.warn ?? "", /almost used up/);
+  const fine = get(base({ now: new Date("2026-12-10T05:00:00Z"), anthropic: { monthUsd: 90, source: "live", credit: { used: 10, total: 200, expires: "2026-12-23", purchasedLeft: 17.73, purchasedAsOf: "2026-12-10" } } }), "anthropic");
+  assert.equal(fine.warn, undefined); assert.equal(fine.status, "ok");
+});
+
+test("review r13: with no credit reading after the grant ended, the whole month is paid and the tile asks to check the balance", () => {
+  const a = get(base({ now: new Date("2026-12-24T05:00:00Z"), anthropic: { monthUsd: 90, source: "ours", credit: null } }), "anthropic");
+  assert.equal(a.monthlyUsd, 90); assert.equal(a.status, "watch"); assert.match(a.warn ?? "", /could not be read/);
+  assert.equal(a.meters.length, 0); assert.doesNotMatch(a.costNote, /we pay only above it/);
+  const before = get(base({ now: new Date("2026-12-10T05:00:00Z"), anthropic: { monthUsd: 90, source: "ours", credit: null } }), "anthropic");
+  assert.equal(before.monthlyUsd, 0); assert.equal(before.meters.length, 1);
+});

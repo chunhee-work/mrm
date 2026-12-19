@@ -148,7 +148,7 @@ def test_script_output_is_read_line_by_line():
     assert read_login_output(MARK + '{"result":"not_login_page","submitted":false}\n') == {"result": "not_login_page", "submitted": False}
     assert read_login_output(MARK + '{"result":"unknown","submitted":true}\n') == {"result": "unknown", "submitted": True}
     page = read_login_output(MARK + '{"submitted":true,"url":"https://www.merimen.com.my/claims/x.cfm?CFID=1&RID=2","text":"hi","has_password":false,"has_otp":false}\n')
-    assert page == {"submitted": True, "url": "https://www.merimen.com.my/claims/x.cfm?CFID=1&RID=2", "text": "hi", "has_password": False, "has_otp": False}
+    assert page == {"submitted": True, "url": "https://www.merimen.com.my/claims/x.cfm?CFID=1&RID=2", "text": "hi", "body": "", "has_password": False, "has_otp": False}
 
 
 def test_session_live_output_is_passed_on_unless_the_mark_was_written():
@@ -415,7 +415,7 @@ def test_session_live_gives_the_try_back_and_its_audit_row_is_not_part_of_the_st
     # a login that really went through is unchanged: the try stays counted and login_ok is written with the state
     real = Rec()
     PgRepo("", db=real).finish_verify("o1", finish_verify("success"))
-    assert "login_attempts" not in real.batches[0][0][0] and real.batches[0][1][1] == ("o1", "login_ok") and real.calls == []
+    assert "login_attempts" not in real.batches[0][0][0] and real.batches[0][1][1][:2] == ("o1", "login_ok") and real.calls == []
 
 
 CRED = ("INSERT INTO merimen_credentials (org_id, username_hint, wrapped_dek, dek_nonce, username_ct, username_nonce, password_ct, password_nonce, verify_state, login_attempts, updated_at) "
@@ -447,7 +447,9 @@ def test_claim_verify_skips_the_waiting_orgs_and_a_release_runs_on_postgres():
 def test_session_live_on_postgres_ends_ok_with_no_try_counted_and_resumes_paused_work():
     rec = Rec()
     PgRepo("", db=rec).finish_verify("o1", {**finish_verify("success"), "session_live": True})
-    steps = [dict(zip(("sql", "params"), to_numbered(*st))) for st in rec.batches[0]] + [dict(zip(("sql", "params"), to_numbered(*c))) for c in rec.calls]
+    # db.batch is one transaction: the statements after the guarded UPDATE run only when it changed the row in that transaction
+    steps = [{"sql": "BEGIN"}] + [dict(zip(("sql", "params"), to_numbered(*st))) for st in rec.batches[0]] + [{"sql": "COMMIT"}] \
+        + [dict(zip(("sql", "params"), to_numbered(*c))) for c in rec.calls]
     seed = SEED[:2] + [
         "INSERT INTO merimen_credentials (org_id, username_hint, wrapped_dek, dek_nonce, username_ct, username_nonce, password_ct, password_nonce, verify_state, login_attempts) "
         "VALUES ('o1','u','a','b','c','d','e','f','checking',1)",
@@ -460,6 +462,21 @@ def test_session_live_on_postgres_ends_ok_with_no_try_counted_and_resumes_paused
     assert r[-3] == [["ok", 0, False]]
     assert r[-2] == [["login_session_live"]]
     assert r[-1] == [["queued"]]
+    # the login was saved again while the check ran (the row is queued): the old result pauses or resumes nothing, writes no line
+    rec2 = Rec()
+    PgRepo("", db=rec2).finish_verify("o1", finish_verify("unknown"))
+    steps2 = [{"sql": "BEGIN"}] + [dict(zip(("sql", "params"), to_numbered(*st))) for st in rec2.batches[0]] + [{"sql": "COMMIT"}]
+    seed2 = seed[:-2] + [seed[-2].replace("'checking',1", "'queued',0"), "INSERT INTO jobs (id, case_id, step, state) VALUES (101,'c2','phase_a','queued')"]
+    r = run([*steps2,
+             {"sql": "SELECT verify_state, blocked FROM merimen_credentials WHERE org_id = 'o1'"},
+             {"sql": "SELECT count(*)::int FROM merimen_cred_audit WHERE org_id = 'o1'"},
+             {"sql": "SELECT state FROM jobs WHERE id = 101"},
+             {"sql": "SELECT count(*)::int FROM case_events"}], seed=seed2)
+    assert r[-4:] == [[["queued", False]], [[0]], [["queued"]], [[0]]]
+    # and a check still at `checking` is stopped as before: blocked, its queued Merimen jobs paused
+    r = run([*steps2, {"sql": "SELECT verify_state, blocked FROM merimen_credentials WHERE org_id = 'o1'"},
+             {"sql": "SELECT state FROM jobs WHERE id = 101"}], seed=seed[:-1] + ["INSERT INTO jobs (id, case_id, step, state) VALUES (101,'c2','phase_a','queued')"])
+    assert r[-2:] == [[["unknown", True]], [["paused"]]]
 
 
 # ---- R3: the check runs on the Chrome of the org's own account ----

@@ -2,12 +2,13 @@ import "server-only";
 import { mergeBeats, r2Beats } from "@/lib/worker-beat";
 import { sql } from "drizzle-orm";
 import { db as defaultDb } from "@/db";
-import { orgSpend } from "./anthropic-admin";
+import { orgSpend, keptOrgSpend } from "./anthropic-admin";
 import { creditLeft } from "./credit";
 import { hostOf, pickWorker, ONLINE_SEC } from "./flow-place";
 import { ANTHROPIC_ONLY } from "./queries";
 import { r2Config, r2ListSized } from "@/lib/store/r2";
 import { cycleOf, monthOf, NEON_CU, RESEND_CYCLE_DAY, RESEND_CYCLE_MINUTE, type Readings } from "./platforms";
+import { paymentsMode } from "@/lib/payments/packs"; // review r17: one reading of PAYMENTS_MODE
 
 // The live numbers behind /admin/platforms. Read-only. Every source is independent: one that fails or has no key
 // gives null with a short reason, never an error page. Nothing here prints or returns a key.
@@ -138,7 +139,7 @@ export async function readPlatforms(db: Db = defaultDb, now = new Date()): Promi
     within(neonCompute(), SOURCE_MS, { cuHours: null, periodStart: null, periodEnd: null, missing: "Neon is slow to answer" }),
     within(r2Usage(), SOURCE_MS, { bytes: null, objects: null, missing: "Still counting the files (try again in a minute)" }),
     within(githubMinutes(now), SOURCE_MS, { minutes: null, runs: null, isPrivate: null, missing: "Still counting (try again in a minute)" }),
-    within(orgSpend(), SOURCE_MS, { state: "unavailable", reason: "slow", staleAt: null } as Awaited<ReturnType<typeof orgSpend>>),
+    within(orgSpend(), SOURCE_MS, keptOrgSpend("slow")),
     r2Beats(), // plan #273: the worker's heartbeat file in R2 (Neon may be asleep while the worker is up)
   ]);
   // a failed query means "unknown", never "0 emails, 0 sales, Mac mini offline"
@@ -158,7 +159,7 @@ export async function readPlatforms(db: Db = defaultDb, now = new Date()): Promi
   const monthDays = fresh ? orgDays.filter((d) => d.date >= monthKey) : [];
   const fromBill = monthDays.length ? monthDays.reduce((a, d) => a + d.usd, 0) : null;
   // no Anthropic days at all (not connected, or down with nothing kept): the credit is unknown, not "US$0 used"
-  const credit = orgDays.length ? creditLeft(orgDays, now) : null;
+  const credit = orgDays.length ? creditLeft((org.state !== "not_connected" && org.creditDays) || orgDays, now) : null;
 
   const out: Readings = {
     now,
@@ -167,10 +168,10 @@ export async function readPlatforms(db: Db = defaultDb, now = new Date()): Promi
       ? { cuHours: (NEON_CU * (now.getTime() - start.getTime())) / 3600_000, periodStart: startIso, periodEnd: monthOf(now).end.toISOString(), estimated: true }
       : neonC) },
     r2,
-    anthropic: { monthUsd: fromBill ?? (ownRow === null ? null : n(own.ai_usd)), missing: fromBill === null && ownRow === null ? "Could not read our database" : undefined, source: fromBill !== null ? "live" : "ours", credit: credit ? { used: credit.used, total: credit.total, expires: credit.expires, purchasedLeft: credit.purchasedLeft, purchasedAsOf: credit.purchasedAsOf } : null },
+    anthropic: { monthUsd: fromBill ?? (ownRow === null ? null : n(own.ai_usd)), missing: fromBill === null && ownRow === null ? "Could not read our database" : undefined, source: fromBill !== null ? "live" : "ours", credit: credit ? { used: credit.used, total: credit.total, expires: credit.expires, purchasedLeft: credit.purchasedLeft, purchasedAsOf: credit.purchasedAsOf, expired: credit.expired, purchasedNow: credit.purchasedNow } : null },
     jev: { monthCalls: n(own.jev_n), monthUsd: own.jev_usd === null || own.jev_usd === undefined ? (n(own.jev_n) ? null : 0) : n(own.jev_usd) },
     resend: { month: n(own.em_month), today: n(own.em_today) },
-    payments: { lsSales: n(own.ls_n), lsUsd: n(own.ls_cents) / 100, toyyibSales: n(own.ty_n), mode: process.env.PAYMENTS_MODE === "live" ? "live" : "test" },
+    payments: { lsSales: n(own.ls_n), lsUsd: n(own.ls_cents) / 100, toyyibSales: n(own.ty_n), mode: paymentsMode() },
     github: gh,
     dbDown,
     mac: { online, cpu: host.cpu, memUsedGb: host.memUsedGb, memTotalGb: host.memTotalGb, diskUsedGb: host.diskUsedGb, diskTotalGb: host.diskTotalGb, busy, slots: host.slots },

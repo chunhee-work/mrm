@@ -210,6 +210,47 @@ def note(org_id: str, word: str, now=time.monotonic) -> None:
     print(f"session_lost: {word} org={org}", file=sys.stderr, flush=True)
 
 
+_shared_since: dict[str, float] = {}  # org -> when sync_sessions first held it as shared_chrome, while it stays held
+SHARED_MAIL_AFTER = 600.0
+_shared_last: dict[str, float] = {}  # org -> when it was last held (sessions are synced about once a minute)
+SHARED_BREAK = 1900.0  # review r23: above the doorbell's idle full-pass gap (IDLE_FULL 1800 s), so idle passes are not a break
+
+
+def _shared_break() -> float:
+    """review r24: the gap is settable (WORKER_IDLE_FULL_SECONDS): stay above the one in use."""
+    from . import doorbell
+    g = getattr(doorbell, "GATE", None)
+    return max(SHARED_BREAK, float(getattr(g, "idle_full", 0) or 0) + 100.0)
+
+
+def _held_shared(org_id: str, now=time.monotonic) -> None:
+    """review r21: an org whose login is already ok is held as shared_chrome by sync_sessions (verify_once never sees it): held
+    for 10 minutes without a break, it is filed for the operator's "no Chrome of its own" mail like a login check is."""
+    note(org_id, "shared_chrome", now)
+    t = now()
+    if t - _shared_last.get(str(org_id), t) > _shared_break():  # review r22: a break in the hold starts the 10 minutes again
+        _shared_since.pop(str(org_id), None)
+    _shared_last[str(org_id)] = t
+    first = _shared_since.setdefault(str(org_id), t)
+    if t - first >= SHARED_MAIL_AFTER:
+        from . import alerts
+
+        alerts.NO_CHROME[str(org_id)] = "shared_chrome"
+        alerts.CHROME_OK.discard(str(org_id))
+
+
+def _shared_live(org_id: str) -> None:
+    """review r21/r22: an org seen logged in has its Chrome now: its no-Chrome filing is cleared (left in NO_CHROME it was mailed
+    again every minute, since CHROME_OK drops it from the mailed list)."""
+    _shared_last.pop(str(org_id), None)
+    _shared_since.pop(str(org_id), None)
+    from . import alerts
+
+    # review r23: always, not only after a hold this process saw: the "mailed" mark outlives a restart, and seen live is the proof
+    alerts.NO_CHROME.pop(str(org_id), None)
+    alerts.CHROME_OK.add(str(org_id))
+
+
 def _forced(org_id: str, now) -> bool:
     with SESSION_LOCK:
         return _forced_locked(org_id, now)
@@ -267,7 +308,7 @@ def _may_come_from_logout(job: dict, outcome: Outcome, seen_login: bool) -> bool
     single exception: Phase A's photo step that itself found the login form (an upload cut off by the logout)."""
     if outcome.job_state not in ("failed", "requeue") or _not_merimen(outcome):
         return False
-    if outcome.error in ("create_busy", "chrome_wait", "chrome_restarted"):  # no Merimen page, or the Chrome itself went away (plan #254): no logout
+    if outcome.error in ("create_busy", "chrome_wait", "chrome_restarted", "worker_restart"):  # no Merimen page, or the Chrome itself went away (plan #254): no logout
         return False
     if outcome.job_state == "requeue" or outcome.error == "worker error":
         return True
@@ -331,6 +372,26 @@ def check_session_after(cfg: Config, repo, job: dict, outcome: Outcome, *, inspe
     return got
 
 
+_last_batch_sweep = [float("-inf")]
+
+
+def maybe_sweep_batches(cfg: Config, repo, *, every: float = 3600.0, now=time.monotonic) -> int:
+    """Hourly, on the Mac-script path: the customer files of deleted and finished cases leave the host (mac_phase.sweep_batches)."""
+    from . import mac_phase
+
+    if getattr(cfg, "login_only", False) or not mac_phase.enabled() or not hasattr(repo, "case_ends") or now() - _last_batch_sweep[0] < every:
+        return 0
+    _last_batch_sweep[0] = now()
+    try:
+        n = mac_phase.sweep_batches(repo)
+        if n:
+            print(f"left case folders purged: {n}", flush=True)
+        return n
+    except Exception as e:  # noqa: BLE001  (never stops housekeeping; asked again next hour)
+        print("case folder sweep skipped:", type(e).__name__, file=sys.stderr, flush=True)
+        return 0
+
+
 def maybe_cleanup(cfg: Config, repo: PgRepo, delete, *, every: float = 3600.0, now=time.monotonic) -> int:
     if not (cfg.worker_ui and delete) or now() - _last_cleanup[0] < every:
         return 0
@@ -346,6 +407,36 @@ def verify_wait_seconds(n: int) -> int:
     return min(VERIFY_WAIT_MAX, 2 ** max(n, 1))
 
 
+# org -> a put-back (nothing typed) whose write failed three times. Written first on the next pass.
+_unwritten_release: dict[str, dict] = {}
+
+
+def _close_stale_checks(cfg: Config, repo) -> None:
+    """A check left at `checking` long ago has no result and never will. The password is not typed again: the firm gets the
+    "no clear answer" stop and saves its login again."""
+    from . import login_page
+
+    stale = getattr(repo, "stale_checks", None)
+    if stale is None:
+        return
+    import inspect
+
+    never = stale(typed=False) if "typed" in inspect.signature(stale).parameters else []  # a repo without the split
+    for org in never:
+        # the check never reached Merimen (the claim's answer was lost, or its put-back could not be written): nothing was typed,
+        # so it is simply asked again. No stop, no mail (review 2026-12-18)
+        repo.finish_verify(org, login_page.release_verify("offline"), email_to=None, poster=None)
+        print("login check never started: put back, no try counted", file=sys.stderr, flush=True)
+    for org in stale():
+        decision = login_page.finish_verify(login_page.RESULT_UNKNOWN)
+        try:
+            email = repo.owner_email(org)
+        except DbError:
+            email = None
+        repo.finish_verify(org, decision, email_to=email, poster=cfg.mailer)
+        print("login check had no result: stopped, the login must be saved again", file=sys.stderr, flush=True)
+
+
 def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=time.monotonic) -> None:
     """At most one login check per tick, against the Chrome of the org's own account (fetch_page(user, password, port)).
     A check that is put back (key_mismatch, not_login_page, offline, no_account) waits before it is taken again, and its reason goes
@@ -353,6 +444,14 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
     from .login_flow import run_verify
     from .login_page import release_verify
 
+    try:
+        for o, d in list(_unwritten_release.items()):  # a put-back that could not be written: before anything is called stale
+            if getattr(repo, "verify_state", lambda _o: "checking")(o) == "checking":
+                repo.finish_verify(o, d, email_to=None, poster=None)
+            _unwritten_release.pop(o, None)
+        _close_stale_checks(cfg, repo)
+    except DbError:
+        pass  # the next pass asks again
     t = now()
     skip = sorted({org for org, w in _verify_wait.items() if t < w["until"]})
     claimed = repo.claim_verify(skip=skip) if skip else repo.claim_verify()
@@ -372,7 +471,7 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
         decision = release_verify("no_account")
     else:
         port = pm.accounts[account]
-        taken = False
+        taken = unknown = False
         if getattr(cfg, "slots", 1) > 1 and hasattr(repo, "chrome_taken_by_other"):
             try:  # another org is already on this Chrome (one Merimen login per Chrome, plan #150): a new login is never checked
                 # here, owner or not. The check would meet the other org's live session and pass without testing this password (egm r7)
@@ -382,34 +481,81 @@ def verify_once(cfg: Config, repo: PgRepo, fetch_page, master: bytes, *, now=tim
                 taken = taken or holder_other(port, org)  # that Chrome still holds another org's session (egm r17)
                 if not taken and port not in SESSION_HOLDER:  # no record, and another org's login may sit there (egm r20)
                     others = others_on_port(cfg, repo, org, port)
-                    taken = True if others is None else others
+                    if others is None:  # review r20: not known this pass (a DB error): its own reason, never "no Chrome"
+                        taken = unknown = True
+                    else:
+                        taken = others
             except Exception:  # noqa: BLE001  (not known: nothing is typed now, the check comes back later)
-                taken = True
-        if taken:
-            decision = release_verify("shared_chrome")
+                taken = unknown = True
+        if taken:  # r19: a failed holder check (a DB blip) is its own reason, so it never mails "no Chrome of its own"
+            decision = release_verify("holder_unknown" if unknown else "shared_chrome")
         else:
             if chrome_ports.same_browser(port):
-                decision = run_verify(claimed, master, lambda user, password: fetch_page(user, password, port))
+                # the mark must land before anything may be typed: without it a check left at `checking` counts as never typed.
+                # It is written at the last moment (the login is already decrypted), so a check that never reaches the page
+                # (key_mismatch) carries no mark; a mark that cannot be written means nothing is typed (review r4)
+                failed: list[bool] = []
+
+                def fetch(user, password):
+                    try:
+                        getattr(repo, "mark_typing", lambda _o: None)(org)
+                    except DbError:
+                        failed.append(True)
+                        return {"offline": True, "submitted": False}
+                    return fetch_page(user, password, port)
+
+                decision = run_verify(claimed, master, fetch)
+                if failed:
+                    decision = release_verify("offline")
             else:  # another Chrome answers on this auto port now: the login is never typed into it
                 decision = release_verify("offline")
     if decision.get("release"):
         reason = str(decision.get("reason") or "offline")
         before = _verify_wait.get(org) or {"n": 0, "reason": None}
         n = before["n"] + 1
-        _verify_wait[org] = {"until": t + verify_wait_seconds(n), "n": n, "reason": reason}
+        streak = (before.get("streak") or 0) + 1 if before["reason"] == reason else 1  # review r20: put-backs of THIS reason in a row
+        _verify_wait[org] = {"until": t + verify_wait_seconds(n), "n": n, "reason": reason, "streak": streak}
+        if reason in ("shared_chrome", "no_account") and streak >= 3:  # r17-r20: put back 3 times in a row for this same reason (not one blip): the operator is mailed
+            from . import alerts
+
+            alerts.NO_CHROME[str(org)] = reason
+            alerts.CHROME_OK.discard(str(org))
         if before["reason"] != reason:
             decision = {**decision, "audit": reason}
             print(f"login check put back, no try counted: reason={reason}", file=sys.stderr, flush=True)
     else:
         _verify_wait.pop(org, None)
         if decision.get("verify_state") == "ok":
+            from . import alerts
+
+            alerts.NO_CHROME.pop(str(org), None)  # review r18: its Chrome works now: a later loss may be mailed again
+            alerts.CHROME_OK.add(str(org))
             if not decision.get("session_live"):
                 RELOGIN_OK[org] = t  # a check that logged in is a worker login too (a logout right after it is a new one)
             with SESSION_LOCK:  # the saved login is accepted, a typed login or a session already live: the old logout is over
                 FORCE_RELOGIN.pop(org, None)
                 NO_LOGIN.discard(org)
-    email = repo.owner_email(org) if decision.get("email") else None
-    repo.finish_verify(org, decision, email_to=email, poster=cfg.mailer)
+    try:
+        email = repo.owner_email(org) if decision.get("email") else None
+    except DbError:
+        email = None  # the result must still be written: a mail is not worth a check left at `checking`
+    for i in range(3):
+        try:
+            repo.finish_verify(org, decision, email_to=email, poster=cfg.mailer)
+            _unwritten_release.pop(org, None)
+            break
+        except DbError:
+            if decision.get("release") or decision.get("session_live"):
+                # nothing was typed, and the row may carry a typing mark: this result is written first on the next pass, so the
+                # check never becomes the "no clear answer" stop. Kept from the first failure on: the read below can fail too (r5)
+                _unwritten_release[org] = decision
+            if i == 2:
+                raise  # a typed check left at `checking` becomes the "no clear answer" stop 15 minutes later (_close_stale_checks)
+            time.sleep(2.0 * (i + 1))
+            state = getattr(repo, "verify_state", lambda _o: "checking")(org)
+            if state != "checking":
+                _unwritten_release.pop(org, None)
+                break  # the result landed; only its answer was lost (sending it again would repeat the timeline lines)
 
 
 # port -> when this process last started Chrome on it. Chrome needs a few seconds before its debugging port answers; starting it a
@@ -713,7 +859,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
                 continue
             if taken:  # one Chrome holds one Merimen login: never log it in as this org, never count it connected (plan #150)
                 repo.set_session(org, status="waiting_login", wanted="start", account=account, port=port, detail="shared_chrome")
-                note(org, "shared_chrome", now)
+                _held_shared(org, now)
                 continue
         profile = profile_dir(cfg.state_dir, account)
         argv = chrome_argv(cfg.chrome_bin, port, profile)
@@ -723,7 +869,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
             if holder_other(port, org):
                 # that Chrome holds the other org's session: never this org's, whatever its tab addresses say (egm r20)
                 repo.set_session(org, status="waiting_login", wanted="start", account=account, port=port, detail="shared_chrome")
-                note(org, "shared_chrome", now)
+                _held_shared(org, now)
                 continue
             if port not in SESSION_HOLDER:
                 others = others_on_port(cfg, repo, org, port)
@@ -734,7 +880,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
                     # no record, and another org's login may sit in that Chrome (e.g. typed in at 1 slot): whose session it is
                     # cannot be read, so nobody is counted connected or logged in there until each org has its own Chrome
                     repo.set_session(org, status="waiting_login", wanted="start", account=account, port=port, detail="shared_chrome")
-                    note(org, "shared_chrome", now)
+                    _held_shared(org, now)
                     continue
         if info is None and not auto_org and not running(profile):  # nor one that holds the profile but is slow to answer (an auto Chrome is started by chrome_ports only)
             t = now()
@@ -758,12 +904,12 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
         status = next_status(row["status"] or "idle", reason is None)
         if reason is None:
             seen_live.add(org)
+            _shared_live(org)
             if getattr(cfg, "slots", 1) > 1 and port not in SESSION_HOLDER:
                 _set_holder(port, org)  # the first org found logged in on this Chrome holds its session from now on
-            # the keep-alive script clicks "Continue session" in the first Merimen tab it finds; with slots that can be a running
-            # job's step tab, so it waits while the org has a Merimen step running (that step keeps the session in use anyway)
-            if not (getattr(cfg, "slots", 1) > 1 and busy_orgs and org in set(busy_orgs())):
-                to_keep.append(port)  # run after this loop, within the tick's keepalive budget (plan #254 r41)
+            # review r26: kept whether or not a step runs: the keep-alive clicks only a visible "Continue Session" button, so a
+            # click in a running step's tab is harmless, and a busy org left out was logged out mid-run
+            to_keep.append(port)  # run after this loop, within the tick's keepalive budget (plan #254 r41); review r26: busy orgs too
             if relogin and row.get("status") != "connected":
                 # ends an open put-back streak, however Chrome was fixed
                 repo.seen_connected(org)
@@ -798,7 +944,7 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
             try:
                 if repo.chrome_taken_by_other(org, port):
                     repo.set_session(org, status="waiting_login", wanted="start", account=pm.account(org), port=port, detail="shared_chrome")
-                    note(org, "shared_chrome", now)
+                    _held_shared(org, now)
                     continue
             except Exception:  # noqa: BLE001  (not known: no login for it this pass)
                 continue
@@ -851,6 +997,10 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
                 break
 
 
+_STARTED = time.monotonic()
+ORPHAN_WINDOW = 300.0
+
+
 def housekeeping(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _port: None, fetch_page=None, master: bytes = b"", delete_blob=None, now=time.monotonic, relogin_fetch=None, busy_orgs=None, running_ids=None, step_tabs=None):
     """Everything of one pass except the job: heartbeat, login check, reclaim, cleanup, session sync (and re-login), follow-up jobs.
     Main thread only. Returns the re-login function (None when re-login is off). `busy_orgs()` -> orgs with a job running in this
@@ -863,8 +1013,17 @@ def housekeeping(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _por
         _relogin_mod.in_flight(verify_once, cfg, repo, fetch_page, master, now=now)  # a stop waits for the check (egm r15)
     _at("reclaim_stale")
     repo.reclaim_stale(cfg.lease_seconds, **({"running": running_ids()} if running_ids else {}))
+    # only in the first minutes of this process: that is "the worker was restarted under a job". Later a row without a slot means
+    # a slot failed under it, and that keeps its try and waits for the lease (reclaim_stale), so it cannot loop for ever
+    if running_ids and hasattr(repo, "reclaim_orphans") and time.monotonic() - _STARTED < ORPHAN_WINDOW:
+        try:
+            if repo.reclaim_orphans(cfg.worker_id, running_ids()):
+                print("took back jobs left running by the last worker process", file=sys.stderr, flush=True)
+        except DbError:
+            pass  # the next pass asks again
     _at("cleanup")
     maybe_cleanup(cfg, repo, delete_blob)
+    maybe_sweep_batches(cfg, repo)
     _at("session_sync")
     relogin = None
     if cfg.merimen_relogin and cfg.merimen_login and relogin_fetch and master:
@@ -1033,7 +1192,7 @@ def run_job(cfg: Config, repo: PgRepo, job: dict, **kw) -> str:
     case = repo.load(job["case_id"])
     wait, lock = _plate_wait(repo, job, case if isinstance(case, dict) else None)
     if wait:
-        repo.apply(job, Outcome("requeue", error=PLATE_BUSY, event=wait))
+        apply_outcome(repo, job, Outcome("requeue", error=PLATE_BUSY, event=wait), cfg.worker_id)  # review r14: guarded and resent like every outcome
         return job["step"]
     try:
         return _run_job(cfg, repo, job, case=case, **kw)
@@ -1147,7 +1306,10 @@ def _run_job(cfg: Config, repo: PgRepo, job: dict, *, case, inspect, namer, driv
                 case_guard.trip("case_mismatch")
                 outcome = _case_mismatch()
             else:
-                outcome = Outcome("requeue" if job["attempts"] < 3 else "failed", error="worker error", event=WORKER_ERROR)
+                # review r7: the crash line only when the job is given up, as RECLAIM_SQL: on a requeue the SAME job row runs again,
+                # and a later stop of that row would make the website read the mended crash as ours (delete + refund of a worked case)
+                last = job["attempts"] >= 3
+                outcome = Outcome("failed" if last else "requeue", error="worker error", event=WORKER_ERROR if last else None)
             if job["step"] in ("phase_a", "phase_b", "checks"):
                 shoot("failed")
     finally:
@@ -1163,5 +1325,26 @@ def _run_job(cfg: Config, repo: PgRepo, job: dict, *, case, inspect, namer, driv
     outcome = check_session_after(cfg, repo, job, outcome, inspect=inspect, page_for=page_for or getattr(driver, "page_for", None), now=now,
                                   relogin_ready=relogin is not None, seen_login=login_seen.seen())
     _at("apply")
-    repo.apply(job, outcome)
+    apply_outcome(repo, job, outcome, cfg.worker_id)
     return job["step"]
+
+
+def apply_outcome(repo, job: dict, outcome, worker_id: str, *, tries: int = 4, sleep=time.sleep) -> None:
+    """repo.apply, sent again when the database call dropped and the job row shows the batch did not land (one transaction: the row
+    is still running under this worker). Without this, one lost answer left a finished phase `running` for the whole lease and then
+    ran it again in Merimen (review 2026-12-18)."""
+    for i in range(tries):
+        try:
+            # every send carries the "still ours" guard (review r5): a first send given up by its deadline can still reach the
+            # database after the second one landed, and without the guard its inserts (timeline, the next phase's job) ran twice
+            repo.apply(job, outcome, guard=worker_id)
+            return
+        except DbError:
+            still = getattr(repo, "still_mine", None)
+            if still is None or i == tries - 1:
+                raise
+            sleep(2.0 * (i + 1))
+            # never send the batch again without a clear "the row is still ours": its inserts (the next phase's job, the timeline
+            # lines) have no guard of their own. A lost answer here raises, and the lease takes the row back.
+            if not still(job["id"], worker_id):
+                return  # the batch landed; only its answer was lost

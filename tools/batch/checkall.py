@@ -64,18 +64,21 @@ def main():
             pass
         if empty not in ("[]", ""):
             probs.append("EMPTY COND " + empty)
-        na = [x[0] for x in rows if x[2] in ("", "N/A", "0.00")]
+        na = [x[0] for x in rows if x[2] in ("", "N/A", "0.00") and str(x[1]).strip() != "0"]   # r31: a row left at qty 0 costs nothing
         if na:
             probs.append("NO PRICE " + ", ".join(na))
         try:
-            cm = F["cmt"] if F else json.loads(safe("cmtread.mjs", c, e) or "[]")
+            cm = F["cmt"] if F else json.loads(safe("cmtread.mjs", c, e) or "null")
         except ValueError:
-            cm = []
+            cm = None
+        if not isinstance(cm, list):   # review r5: the page did not load (NOTLOADED): not read is not "no comments"
+            cm = None; probs.append("COMMENTS NOT READ (the page did not load): comment checks skipped")
+        cm_read = cm is not None
         has = {}
-        for n, v in cm:
+        for n, v in cm or []:
             has.setdefault(n, []).append(v.strip())
         for x in rows:
-            if x[1] == "2" and re.search(CMT_RX, x[0]) and not re.search(r"Door .*Hinge", x[0]):
+            if cm_read and x[1] == "2" and re.search(CMT_RX, x[0]) and not re.search(r"Door .*Hinge", x[0]):
                 key = re.sub(r"\s*\[.*$", "", x[0]).strip()
                 if not any(v for k, vs in has.items() if k == key or k.startswith(key) for v in vs):
                     probs.append(f"QTY2 NO CMT {x[0]}")
@@ -115,7 +118,7 @@ def main():
         for x in rows:   # user 2026-12-11: Cowl Grille Clips qty 9
             if re.search(r"Cowl.*Clip|Clip.*Cowl", x[0], re.I) and str(x[1]).strip() not in ("9", "0"):
                 probs.append(f"CLIPS QTY {x[0]} qty {x[1]} (must be 9)")
-        hinges = [x for x in rows if re.search(r"(Boot Lid|Tailgate)( Upper| Lower)? Hinge", x[0])]   # b16 VNF4385 Axia: "Tailgate Upper Hinge LH" (LH/RH share one part no.)
+        hinges = [x for x in rows if re.search(r"(Boot Lid|Tailgate)( Upper| Lower)? Hinge", x[0]) and str(x[1]).strip() != "0"]   # b16 VNF4385 Axia: "Tailgate Upper Hinge LH" (LH/RH share one part no.)
         if len(hinges) == 1 and hinges[0][1] != "2":
             probs.append(f"HINGE {hinges[0][0]} qty {hinges[0][1]} (must be 2 + Rear LH & Rear RH)")
         # user 2026-10-30 (batch 5 review)
@@ -123,12 +126,14 @@ def main():
             key = re.sub(r"\s*\[.*$", "", x[0]).strip()
             if re.search(r"\b(LH|RH)\b", key) and x[1] != "2" and not re.search(r"Door .*Hinge", key) and any(v for v in has.get(key, [])):   # qty 2 keeps "LH & RH" (08)
                 probs.append(f"CMT NOT NEEDED {key} ({has[key]})")
-            if re.search(r"Door .*Hinge", key) and not re.search(r"Upper|Lower", key) and not any(re.search(r"Upper|Lower", v) for v in has.get(key, [])):
+            if cm_read and re.search(r"Door .*Hinge", key) and not re.search(r"Upper|Lower", key) and not any(re.search(r"Upper|Lower", v) for v in has.get(key, [])):
                 probs.append(f"HINGE NO CMT {key} (needs Upper LH & Lower LH etc.)")
         try:
             sel = json.load(open(os.path.join(H, "state", f"sel_{p}_now.json")))
-        except ValueError:
+        except (ValueError, OSError):  # review r15: a missing file is "not read" too
             sel = {}
+        if not isinstance(sel, dict) or not sel:   # NOTLOADED / an empty file: the misc ticks were not read
+            sel = {}; probs.append("SELECT PARTS NOT READ (the page did not load): misc checks skipped")
         if not any(re.search(r"Radiator|Condenser", x[0]) for x in rows):   # air-cond / coolant misc only with Radiator / A/C Condenser
             bad = [m for m in sel.get("CM", []) if re.search(r"Air.cond|Radiator coolant", m)]
             if bad:

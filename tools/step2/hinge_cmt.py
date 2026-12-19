@@ -84,6 +84,8 @@ def bracket_entries(full):
     for part in m.group(1).split(","):
         s = re.findall(r"\b(LH|RH)\b", part)
         p = re.findall(r"\b(Upper|Upr|Lower|Lwr)\b\.?", part, re.I)
+        if len(s) == 1 and any(x.lower().startswith("up") for x in p) and any(x.lower().startswith(("lo", "lw")) for x in p):
+            return None   # review r26: "[LH Upper & Lower]" is one part for both hinges of that side: the count rule decides
         if len(s) != 1 or len(p) != 1:
             return _paired_entries(m.group(1))
         out.append((s[0], "Upper" if p[0].lower().startswith("up") else "Lower"))
@@ -120,14 +122,20 @@ def hinge_rule(rows, record=None):
     """rows: rows.mjs rows (field 4 = full text, field 6 = the row's comment). record: {"catalogue|<full>|": {"written": [...]}}.
     -> (fix {setcmt key: comment}, stops [sentence], lines [printed], record)."""
     record = dict(record or {})
-    full = [(_norm(r[4]) if len(r) > 4 and r[4] else _norm(r[0]), (_norm(r[6]) if len(r) > 6 and r[6] is not None else None))
+    # review r25: a qty-0 row (left in, not deleted) is not part of the estimate, as for checkall and side_guard: it is neither
+    # counted in the group nor given a comment. Its place still counts for setcmt's "#n" (setcmt numbers every row of that text).
+    full = [(_norm(r[4]) if len(r) > 4 and r[4] else _norm(r[0]), (_norm(r[6]) if len(r) > 6 and r[6] is not None else None),
+             str(r[1]).strip() not in ("0", "") if len(r) > 1 else True)
             for r in rows if r and _norm(r[0])]
-    supports = [_base(f) for f, _ in full if _door_support(_base(f))]
-    groups = {}
-    for f, c in full:
+    supports = [_base(f) for f, _, live in full if live and _door_support(_base(f))]
+    groups, pos, total = {}, {}, {}
+    for f, c, live in full:
         b = _base(f)
         if HINGE.search(b) and not re.search(r"Upper|Lower|Upr|Lwr", b, re.I):
-            groups.setdefault(f, []).append(c)
+            total[f] = total.get(f, 0) + 1
+            if live:
+                groups.setdefault(f, []).append(c)
+                pos.setdefault(f, []).append(total[f])
     fix, stops, lines = {}, [], []
     for f, cmts in groups.items():
         b, n = _base(f), len(cmts)
@@ -145,6 +153,12 @@ def hinge_rule(rows, record=None):
                 want = [f"Upper {side}", f"Lower {side}"]
             elif n == 2 and len(sides) == 2:
                 want = ["Upper LH & Lower LH", "Upper RH & Lower RH"]
+        typed = [c for c in cmts if c and re.search(r"Upper|Lower", c, re.I) and re.search(r"\b(LH|RH)\b", c)]
+        if want is None and len(typed) == n:
+            # review r5: the stop asks the person to write the comment; once every row of the group has one, that is the answer
+            # (before, the same stop came back on every 完成 and the case could never reach Ready)
+            lines.append(f"HINGE CMT kept, typed in Merimen: {f} {sorted(typed)}")
+            continue
         if want is None:
             lines.append(f"HINGE SIDE UNKNOWN {f}")
             stops.append(f"door hinge side unclear: {f}. Write Upper/Lower and the side in its comment in Merimen, then press 完成 again")
@@ -152,10 +166,11 @@ def hinge_rule(rows, record=None):
         k = f"catalogue|{f}|"
         have = sorted(c for c in cmts if c)
         rec = record.get(k)
-        if rec is not None and have and have != sorted(rec.get("written") or []):
+        # review r24: fewer comments than rows is a half-written group, not the person's answer: write it again
+        if rec is not None and have and len(have) == n and have != sorted(rec.get("written") or []):
             lines.append(f"HINGE CMT kept, typed in Merimen: {f} {have}")
             continue
-        if rec is None and have:
+        if rec is None and have and len(have) == n:
             dup = n == 2 and len(set(have)) == 1 and len(have) == 2 and re.search(r"Upper|Lower", have[0], re.I)
             if not dup:
                 lines.append(f"HINGE CMT kept, no record: {f} {have}")
@@ -164,7 +179,7 @@ def hinge_rule(rows, record=None):
             record[k] = {"written": sorted(want), "count": n}
             continue
         for i, w in enumerate(want, 1):
-            kk = f if n == 1 else f"{f}#{i}"
+            kk = f if total[f] == 1 else f"{f}#{pos[f][i - 1]}"
             fix[kk] = w
             old = cmts[i - 1] if i - 1 < len(cmts) else None
             lines.append(f'HINGE CMT {kk}: "{old or ""}" -> "{w}"')

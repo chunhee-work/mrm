@@ -164,7 +164,7 @@ export async function hard({ chromium, origin, local, email, password, add, shot
   if (password) for (const size of Object.keys(SIZES)) {
     const ctx = await newCtx(size, "en");
     await login(ctx, email, password);
-    for (const path of [...PUBLIC.filter((p) => p !== "/login" && p !== "/signup" ? true : true), ...AUTH_PAGES]) {
+    for (const path of [...PUBLIC.filter((p) => p !== "/login" && p !== "/signup"), ...AUTH_PAGES]) {
       const page = await ctx.newPage();
       await page.goto(origin + path, { waitUntil: "load", timeout: 30000 }).catch(() => {});
       const items = await page.evaluate(() => [...document.querySelectorAll("a[href],button,[role=tab],summary")].map((e, i) => ({ i, tag: e.tagName.toLowerCase(), href: e.getAttribute("href"), text: (e.innerText || e.getAttribute("aria-label") || "").trim().slice(0, 40), vis: !!(e.offsetWidth || e.offsetHeight) })));
@@ -402,7 +402,7 @@ async function writeTests({ browser, origin, email, password, add, newCtx, login
       const anon = await (await browser.newContext()).request.get(origin + `/api/cases/hard-case-a/screenshots/${shotA}`, { failOnStatusCode: false });
       if (anon.status() !== 401) bad.push(`signed out → ${anon.status()}, want 401`);
       // the page: A sees the timeline, C (same org) and B do not see the case's pictures at all
-      const pageHas = async (who, id) => { const p = await U[who].c.newPage(); await p.goto(origin + `/cases/${id}`, { waitUntil: "networkidle" }); const n = await p.locator("#case-shots").count(); const thumbs = await p.locator("#case-shots ~ ol img, section[aria-labelledby=case-shots] img").count(); const status = p.url(); if (who === "A") await shot(p, "timeline-owner"); await p.close(); return { n, thumbs }; };
+      const pageHas = async (who, id) => { const p = await U[who].c.newPage(); await p.goto(origin + `/cases/${id}`, { waitUntil: "networkidle" }); const n = await p.locator("#case-shots").count(); const thumbs = await p.locator("#case-shots ~ ol img, section[aria-labelledby=case-shots] img").count(); if (who === "A") await shot(p, "timeline-owner"); await p.close(); return { n, thumbs }; };
       const a = await pageHas("A", "hard-case-a"); if (!a.n || a.thumbs !== 1) bad.push(`owner timeline: heading ${a.n}, thumbnails ${a.thumbs}`);
       const c = await pageHas("C", "hard-case-a"); if (c.n) bad.push("same-org other user sees the screenshots section");
       const b = await pageHas("B", "hard-case-a"); if (b.n) bad.push("other-org user sees the screenshots section");

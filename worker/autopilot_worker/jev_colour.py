@@ -33,6 +33,8 @@ COLOURS = {c: f"The car body is {c.lower()}." for c in (
 _cache: dict[str, dict] = {}
 
 OVERVIEW = re.compile(r"overview|full|front\s*view|rear\s*view|view|45|plate|number\s*plate|whole", re.I)
+WHOLE = re.compile(r"^(general view|front view|rear view|fr(on)?t full view|rear full view|front end view|rear end view)\b|overview|whole|45", re.I)
+NOT_BODY = re.compile(r"interior|inner|suspension|undercarriage|tread\s*plate|plate|lamp|holder|engine|chassis|closed view", re.I)
 ODO = re.compile(r"odo|mileage", re.I)
 
 
@@ -40,7 +42,12 @@ def pick_photos(desk: list[dict]) -> tuple[dict | None, dict | None]:
     """(overview photo, dashboard photo) from the desk rows. Overview: a name that says so, else the first photo."""
     rows = [d for d in desk or [] if d.get("blob_path")]
     name = lambda d: d.get("final_name") or d.get("model_name") or ""  # noqa: E731
-    over = next((d for d in rows if OVERVIEW.search(name(d))), rows[0] if rows else None)
+    # review r4: "Interior View", "Front Suspension View", "Bumper Rear Treadplate", "Front Number Plate" also match OVERVIEW and
+    # show no body colour. A whole-car name first (Front View Left, General View Rear RH, ...), then any other overview name that
+    # is not one of those close-ups, else the first photo.
+    whole = [d for d in rows if WHOLE.search(name(d)) and not NOT_BODY.search(name(d))]
+    loose = [d for d in rows if OVERVIEW.search(name(d)) and not NOT_BODY.search(name(d))]
+    over = (whole or loose or rows or [None])[0]
     # only "Odometer Reading" (playbook 03's name for it): "Dashboard" / "Meter" are also damaged-part names (a broken dashboard shows
     # no reading, and 8 Jev questions on it are wasted); no odometer photo -> 0 with the "check it" note
     dash = next((d for d in rows if ODO.search(name(d))), None)

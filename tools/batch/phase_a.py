@@ -159,8 +159,14 @@ def submit_result(p, lines):
         except (OSError, ValueError): m = []
         m = m if isinstance(m, dict) else {"before": m}
         m["made"] = made; json.dump(m, open(_mark(p), "w"))
+    elif not_pressed(p, lines) and not os.path.exists(_next(p)):
+        # review r26: refused before Next on its last try, so nothing went out: the marks go, and a case of the plate made later
+        # (by hand, or the car's next claim) is never taken as this batch's
+        for f in (_mark(p), _next(p)):
+            try: os.remove(f)
+            except OSError: pass
     elif mine and all("caseid=?" in l and "MSG=" in l and "MSG=[]" not in l and "DUPCONFIRM" not in l and "dsp_clmreg" in l for l in mine) \
-            and not any(re.match(rf"\s*{re.escape(p)}:+\s*ERR", l) for l in lines):   # a try that ended in ERR may have saved
+            and not err_maybe_sent(p, lines):   # a try that ended in ERR may have saved
         for f in (_mark(p), _next(p)):
             try: os.remove(f)
             except OSError: pass
@@ -181,6 +187,18 @@ def _mine(p, lines):
     return [l for l in lines if " => " in l and re.match(rf"\s*{re.escape(p)}:?\s", l)]
 
 
+def not_pressed(p, lines):
+    """review r26: the plate's LAST line is createpar2's own refusal before Next ("ERR … Next not pressed"): nothing of it was sent."""
+    mine = [l for l in lines if re.match(rf"\s*{re.escape(p)}:*\s", l)]
+    return bool(mine) and re.match(rf"\s*{re.escape(p)}:+\s*ERR .*Next not pressed", mine[-1]) is not None
+
+
+def err_maybe_sent(p, lines):
+    """review r27: a try of the plate ended in ERR after Next may have been pressed (it may have saved). createpar2's own refusal
+    before Next ("ERR … Next not pressed") sent nothing, so it never counts."""
+    return any(re.match(rf"\s*{re.escape(p)}:+\s*ERR", l) and "Next not pressed" not in l for l in lines)
+
+
 def form_refused(l):
     """A create line where Merimen answered the form with a message and stayed on it (no duplicate-warning page): no case was made."""
     return "caseid=?" in l and "MSG=" in l and "MSG=[]" not in l and "DUPCONFIRM" not in l and "dsp_clmreg" in l
@@ -191,14 +209,14 @@ def handling_insurer_refused(p, lines):
     line of it ended in ERR (a try that ended in ERR may have saved)."""
     mine = _mine(p, lines)
     return bool(mine) and all(form_refused(l) and HANDLING_INSURER.search(l.split("MSG=", 1)[1]) for l in mine) \
-        and not any(re.match(rf"\s*{re.escape(p)}:+\s*ERR", l) for l in lines)
+        and not err_maybe_sent(p, lines)
 
 
-def retry_handling_insurer(todo, out, submit, read_wl, sleep=time.sleep, tries=CREATE_TRIES):
+def retry_handling_insurer(todo, out, submit, read_wl, sleep=time.sleep, tries=CREATE_TRIES, sent=None):
     """Website worker: submits the plates whose create Merimen refused with "must have Handling Insurer indicated" again, CREATE_WAIT_S
     apart, until they go through or `tries` tries were made. `submit(plates)` -> the createpar2 output of one submit, `read_wl()` ->
     wl.mjs output. Returns (the lines of every try, {plate: tries made})."""
-    lines = out.splitlines(); n = {p: 1 for p in todo}
+    lines = out.splitlines(); n = {p: (sent or {}).get(p, 1) for p in todo}   # review r27: the at-once resubmit counts as a try
     wait = [p for p in todo if handling_insurer_refused(p, lines)]
     while True:
         wait = [p for p in wait if n[p] < tries]
@@ -236,9 +254,12 @@ def create_stops(todo, lines, n):
     out = []
     for p in todo:
         mine = _mine(p, lines)
+        last = [l for l in lines if re.match(rf"\s*{re.escape(p)}:*\s", l)]
+        if last and re.match(rf"\s*{re.escape(p)}:+\s*ERR", last[-1]):   # review r26: a later try ended in ERR: s4 says that one
+            continue
         if mine and form_refused(mine[-1]):
             msg = mine[-1].split("MSG=", 1)[1].split(" => ")[0][:200]
-            out.append(f"   STOP: {p} not created: Merimen did not accept the form: {msg}" + (f" (retried {n[p]} times, {CREATE_WAIT_S} s apart)" if n.get(p, 1) > 1 else ""))
+            out.append(f"   STOP: {p} not created: Merimen did not accept the form: {msg}" + (f" ({n[p]} tries)" if n.get(p, 1) > 1 else ""))   # review r28: n counts tries (an at-once resubmit too)
     return out
 
 
@@ -314,7 +335,10 @@ def main():
         try: os.remove(os.path.join(sys.argv[1], "phase_a_timing.json"))
         except OSError: pass
     b = sys.argv[1]; data = {os.path.basename(f)[:-5]: json.load(open(os.path.join(b, "data", f)))
-                             for f in os.listdir(os.path.join(b, "data")) if f.endswith(".json") and re.fullmatch(r"[A-Z]{1,3}\d{1,4}[A-Z]?\.json", f)}   # 2026-11-12: only plate-named files (a _TEMPLATE file once created a duplicate case)
+                             for f in os.listdir(os.path.join(b, "data")) if f.endswith(".json") and (
+                                 f[:-5] in sys.argv[2:] if sys.argv[2:] else re.fullmatch(r"[A-Z]{1,3}\d{1,4}[A-Z]?\.json", f))}
+    # 2026-11-12: only plate-named files (a _TEMPLATE file once created a duplicate case). Review r6: plates given on the command line
+    # (the worker always gives one) are loaded by name, so a plate outside the old pattern (PUTRAJAYA1, 1M4U12) is not dropped
     # 2026-11-04: a missing CLAIMANT own insurance is not a blocker (playbook 01) -> never skip a case for it (VDV9302 was skipped)
     blocking = lambda d: [m for m in d.get("missing", []) if not re.search(r"own insurance|claimant.*insurance|\bINS\b", m, re.I)]
     plates = sys.argv[2:] or [p for p, d in data.items() if "case" in d and not blocking(d)]
@@ -323,12 +347,22 @@ def main():
         print(f"   SKIPPED {p}: missing {blocking(data[p]) or 'no case key'}  (notes that are not missing documents go in 'notes')", flush=True)
     opts = json.load(open(os.path.join(H, "model_opts_sinar.json")))
     # 2026-11-04: a make with no model list (batch 9 SUZUKI) made the create fail -> dump it first (dumpmodels merges makes)
-    need = sorted({data[p]["case"]["veh"]["make"].upper() for p in plates} - {k for k, v in opts.items() if v})
+    # review r22: a list counts only with a real option (non-empty value), the same test dumpmodels' merge uses; a placeholder-only
+    # list stored before is asked for again. A list still not loaded after two dumps ends the case as "did not load", never "pick it by hand".
+    real = lambda o: {k for k, v in o.items() if k != "__ins3" and isinstance(v, list) and any(isinstance(x, dict) and x.get("v") for x in v)}
+    need = sorted({data[p]["case"]["veh"]["make"].upper() for p in plates} - real(opts))
+    unloaded = set()
     if need and not TEST:
         # 2026-12-14 (Mac b17): dumped while logged out -> an empty BMW list and WUH8189 got no model; wait for the login first
-        wait_login()
-        print("   dumping model lists for", need, flush=True); safe("dumpmodels_sinar.mjs", ",".join(need), timeout=900)
-        opts = json.load(open(os.path.join(H, "model_opts_sinar.json")))
+        for _ in range(2):
+            wait_login()
+            print("   dumping model lists for", need, flush=True); dump = safe("dumpmodels_sinar.mjs", ",".join(need), timeout=900) or ""
+            opts = json.load(open(os.path.join(H, "model_opts_sinar.json")))
+            noopt = set(re.findall(r"^NOOPTION (\S.*?)\s*$", dump, re.M))   # review r23: not offered by Merimen: a person picks, never "did not load"
+            need = sorted(set(need) - real(opts) - noopt)
+            if not need:
+                break
+        unloaded = set(need)
     tag = os.path.basename(os.path.normpath(b))
     cf, rf, uf = (os.path.join(H, f"{x}_{tag}.json") for x in ("cases", "report", "uploads"))
     t_all = time.time()
@@ -411,6 +445,9 @@ def main():
             # confidence >= 0.70 it was right 7/7; low-confidence answers were often wrong -> only a high-confidence DISAGREEMENT is flagged.
             jo = jev_options(data[p]["case"], data[p]["report"])
             if jo: print("   " + p + ": " + jo)
+            if WORKER and not v.get("modelValue") and v.get("make", "").upper() in unloaded:   # review r22: not a missing option
+                print(f"   STOP: {p} the Merimen model list of {v.get('make', '')} did not load (tried twice)")
+                sys.exit(1)
             if WORKER and not v.get("modelValue"):   # no Merimen option in the family at all: a person picks it (never a guess)
                 print(f"   STOP: {p} no Merimen model option in the {v.get('make', '')} {v.get('rcModel', '')} family, pick it by hand (playbook 12)")
                 sys.exit(1)
@@ -529,18 +566,32 @@ def main():
                 except OSError: pass
         out = safe("createpar2_sinar.mjs", ",".join(todo), "session_base.txt", cf, "submit", timeout=2400)
         print("\n".join("   " + l for l in out.splitlines() if "=>" in l))
-        for l in out.splitlines() if WORKER else []:
+        np_ = [p for p in todo if WORKER and not_pressed(p, out.splitlines())]
+        if np_:   # review r26 (owner: a failed Merimen step is tried once more): refused before Next, nothing sent: submit once more at once
+            for p in np_:
+                try: os.remove(_next(p))
+                except OSError: pass
+            print(f"   create again (a field did not take, Next was not pressed, nothing sent): {', '.join(np_)}", flush=True)
+            o1 = safe("createpar2_sinar.mjs", ",".join(np_), "session_base.txt", cf, "submit", timeout=2400) or ""
+            print("\n".join("   " + l for l in o1.splitlines() if "=>" in l))   # review r27: its ERR goes through the create note below
+            out += "\n" + o1
+        def notes(text):
             # why a submit shows no case (not a stop of its own: the case may be made and found in the worklist below; s4 says it
-            # when the case is not there)
-            m_ = re.match(r"\s*(\S+?):+\s", l)
-            if not m_ or m_.group(1) not in todo: continue
-            if ": ERR " in l:
-                print("   create note:", l.strip().replace(": ERR ", ": error: ")[:200])
-                CREATE_NOTE[m_.group(1)] = l.split(": ERR ", 1)[1].strip()[:160]
-            elif "=>" in l and "caseid=?" in l and " D=[" in l:
-                CREATE_NOTE[m_.group(1)] = "Merimen showed: " + l.split(" D=", 1)[1].strip()[:160]
-            elif "=>" in l and "caseid=?" in l and " HINT=[" in l:
-                CREATE_NOTE[m_.group(1)] = "the form says: " + l.split(" HINT=", 1)[1].split(" => ")[0].strip()[:160]
+            # when the case is not there). Read in order over every try: the last try's answer is the reason (review r27/r28)
+            for l in text.splitlines():
+                m_ = re.match(r"\s*(\S+?):+\s", l)
+                if not m_ or m_.group(1) not in todo: continue
+                if ": ERR " in l:
+                    print("   create note:", l.strip().replace(": ERR ", ": error: ")[:200])
+                    CREATE_NOTE[m_.group(1)] = l.split(": ERR ", 1)[1].strip()[:160]
+                elif "=>" in l and "caseid=?" in l and " D=[" in l:
+                    CREATE_NOTE[m_.group(1)] = "Merimen showed: " + l.split(" D=", 1)[1].strip()[:160]
+                elif "=>" in l and "caseid=?" in l and " HINT=[" in l:
+                    CREATE_NOTE[m_.group(1)] = "the form says: " + l.split(" HINT=", 1)[1].split(" => ")[0].strip()[:160]
+                elif "=>" in l:   # review r27: a later try got an answer: an earlier try's note no longer says why
+                    CREATE_NOTE.pop(m_.group(1), None)
+        if WORKER:
+            notes(out)
         # 2026-11-04: retry a failed create once at once (batch 9 TDG7387 failed then worked on a manual re-run, ~10 min lost).
         # Only when Merimen REJECTED the form (MSG=... and still on dsp_clmreg): no case was made, so a retry cannot duplicate one.
         # Mac 2026-12-10 b16: TBG379 + TBW2429 (Zurich General Takaful) came back "must have Handling Insurer indicated" while Merimen was still
@@ -564,8 +615,9 @@ def main():
             fail = [l.split()[0].rstrip(":") for l in o2.splitlines() if "=>" in l and form_refused(l) and HANDLING_INSURER.search(l)]
         if WORKER:
             every, tried = retry_handling_insurer(todo, out, lambda ps: safe("createpar2_sinar.mjs", ",".join(ps), "session_base.txt", cf, "submit", timeout=2400),
-                                                  lambda: safe("wl.mjs"))
+                                                  lambda: safe("wl.mjs"), sent={p: 2 for p in np_})
             out2 = "\n".join(every[len(out.splitlines()):])
+            notes(out2)   # review r26/r28: a retry's own answer is the reason s4 gives, not the first try's
             for l in create_stops(todo, every, tried): print(l)
             for p in todo: submit_result(p, out.splitlines() + out2.splitlines())
     s3()
@@ -632,7 +684,7 @@ def main():
             r.update({k: v for k, v in rep.get(p, {}).items() if k == "betterment"}); rep[p] = r
         json.dump(rep, open(rf, "w"), indent=1)
         out = safe("reportpar.mjs", ",".join(ok), "session_base.txt", rf, *([] if TEST else ["save"]), timeout=2400)
-        print("\n".join("   " + l for l in out.splitlines() if re.match(r"^\S+: ", l)))
+        print("\n".join("   " + l for l in out.splitlines() if re.match(r"^\S+: ", l) or "REPORT FIELD GUESSED" in l))  # review r17: a note
         # Mac b19 2026-12-16: a save that did not reach the next page -> show Merimen's own message (was hidden: "JPJ Log Book No should be specified.")
         al = list(dict.fromkeys(l.strip() for l in out.splitlines() if re.match(r"^\s+\[\d+\] ", l)))
         if al:
@@ -680,14 +732,21 @@ def main():
         if photo_proc:
             photo_proc.wait()
         nd = os.path.join(REPO, "tools", "naming-desk", "naming.py")
-        print("   " + (subprocess.run([sys.executable, nd, "build", os.path.join(b, "report"), os.path.join(b, "meta.json")], capture_output=True, text=True).stdout.strip().splitlines() or ["naming page not built"])[-1][:120])
+        rb = subprocess.run([sys.executable, nd, "build", os.path.join(b, "report"), os.path.join(b, "meta.json")], capture_output=True, text=True)
+        print("   " + (rb.stdout.strip().splitlines() or ["naming page not built"])[-1][:120])
+        if rb.returncode != 0:  # review r15: never silent (the worker's own names stand; the build only re-applies the rules)
+            tail_ = " ".join((rb.stderr or rb.stdout or "").split())[-120:]  # r16: one line, with the plates, so the case sees it
+            print(f"   NOTE {' '.join(ok)}: naming page build failed (exit {rb.returncode}): {tail_}")
         db0 = os.path.join(b, "db0"); os.makedirs(os.path.join(db0, "names"), exist_ok=True); os.makedirs(os.path.join(db0, "orders"), exist_ok=True)
         open(os.path.join(db0, "orders", ".listed"), "w").close()   # 2026-11-04: Phase A has no user edits yet; naming.py final refuses to run without this (batch 8 photo upload crashed)
         # website worker: no plate left (a STOP above) -> naming.py with no plates would mean EVERY rows_*.json and rewrite
         # ~/mrm-bot/photoplan.json for a plate whose case belongs to another batch
         if not TEST and ok:   # Mac 2026-12-16 (review): on the owner's runs too, no plate left = never naming.py for EVERY case
-            subprocess.run([sys.executable, nd, "final", os.path.join(b, "report"), db0, *ok], capture_output=True)
-            subprocess.run([sys.executable, nd, "plan", os.path.join(b, "report"), b, *ok], capture_output=True)
+            for what, args in (("final", [os.path.join(b, "report"), db0]), ("plan", [os.path.join(b, "report"), b])):
+                o = subprocess.run([sys.executable, nd, what, *args, *ok], capture_output=True, text=True)
+                if o.returncode != 0:   # review 2026-12-18 (same as phase_b.py): never upload from an older photoplan.json
+                    print(f"STOP: {' '.join(ok)} naming.py {what} failed (exit {o.returncode}): {((o.stderr or o.stdout or '').strip().splitlines() or ['no output'])[-1]}", flush=True)
+                    sys.exit(1)
         print("   -> Claude publishes report/naming.html to the 照片命名台 URL (Artifact tool)")
 
     @step("12 Step 2 head start (read-only)")
@@ -699,15 +758,31 @@ def main():
             return
         os.makedirs(os.path.join(H, "s2"), exist_ok=True)
         def cat(p):
+            try:  # review r17: an old catalogue file is never read as this run's (selcat2 writes none on a page that did not load)
+                os.remove(os.path.join(H, "s2", f"cat_{p}.json"))
+            except OSError:
+                pass
             o = safe("selcat2.mjs", *I[p], "session_base.txt", f"s2/cat_{p}.json")
             fin = os.path.join(b, "report", f"final_{p}.json")
             if not os.path.exists(os.path.join(H, "s2", f"cat_{p}.json")) or not os.path.exists(fin):
+                for n in (f"tick_{p}.json", f"miss_{p}.json"):  # review r15: no older draft left behind here either
+                    try:
+                        os.remove(os.path.join(H, "s2", n))
+                    except OSError:
+                        pass
                 return f"{p}: no catalogue/final ({o.strip()[-80:]})"
             imp = data[p].get("report", {}).get("impact") or data[p]["case"]["acc"].get("impact", "front")
             r = subprocess.run([sys.executable, os.path.join(REPO, "typesafe", "step2_plan.py"), f"s2/cat_{p}.json", fin, imp,
                                 f"s2/tick_{p}.json", f"s2/miss_{p}.json"], cwd=H, capture_output=True, text=True,
                                env={**os.environ, "VEHICLE": data[p]["case"]["veh"].get("modelText", "")})
             open(os.path.join(H, "s2", f"plan_{p}.log"), "w").write(r.stdout + r.stderr)
+            if r.returncode != 0:  # review r14: never leave an older draft behind as if it were this one
+                for n in (f"tick_{p}.json", f"miss_{p}.json"):
+                    try:
+                        os.remove(os.path.join(H, "s2", n))
+                    except OSError:
+                        pass
+                return f"{p}: NOTE draft plan failed (exit {r.returncode}): {' '.join((r.stderr or r.stdout or '').split())[-120:]}"
             return f"{p}: catalogue {len(json.load(open(os.path.join(H, 's2', f'cat_{p}.json')))['cat'])} items, draft plan ok"
         for l in par(cat, ok):
             print("   " + l)
@@ -793,7 +868,7 @@ def main():
                     n, rows = _pdf_rows(p)
                 if n >= len(U[p]["files"]):
                     print(f"   {p}: {n} PDF rows already in Merimen, not uploaded again"); send.remove(p)
-                elif n < 0:
+                elif n < 0:  # review r6: no upload on a list that did not load (the case may hold its PDFs from another batch folder)
                     print(f"   {p}: the Merimen document list did not read twice: not uploaded again (a duplicate is worse), carrying on"); send.remove(p)
                 elif n > 0:
                     # owner 2026-12-14 (DBB1830 had 1 of 2): upload ONLY the missing PDFs, never the ones already there
@@ -805,7 +880,12 @@ def main():
                     json.dump(U, open(uf, "w"), indent=1)
         if not send:
             return
-        out = safe("uploadpar.mjs", ",".join(send), "session_base.txt", uf, timeout=2400)
+        over = False
+        try:
+            out = safe("uploadpar.mjs", ",".join(send), "session_base.txt", uf, timeout=2400)
+        except subprocess.TimeoutExpired:   # review r8: ran over: unconfirmed, the verify below decides (never a crash)
+            out, over = "uploadpar ran over 2400 s: files unconfirmed", True
+        over = over or "RANOVER" in out   # review r10: the run stopped itself at its own limit: the same rule (no second send)
         print("\n".join("   " + l for l in out.splitlines() if "uploaded" in l or "skip" in l.lower()))
         # verify: every case must now list all its PDF rows (docsInList counts photos too, so check PDF rows only).
         # owner 2026-12-14: still short -> ONE more try with only the missing ones, then carry on (never a stop)
@@ -815,9 +895,14 @@ def main():
                 miss = _missing_files(full[p], rows)
                 if not miss:
                     print(f"   {p}: PDF rows in Merimen = {n} [short, not clear which: not blocking, carrying on]"); continue
+                if over:   # r9: the killed run's popup may still be uploading: a second try could send the same PDF twice
+                    print(f"   {p}: upload ran over 2400 s: unconfirmed, not sent again [carrying on]"); continue
                 U[p]["files"] = miss; json.dump(U, open(uf, "w"), indent=1)
                 print(f"   {p}: {n} of {len(full[p])} PDF rows after the upload: one more try with the missing {len(miss)}")
-                safe("uploadpar.mjs", p, "session_base.txt", uf, timeout=2400)
+                try:
+                    safe("uploadpar.mjs", p, "session_base.txt", uf, timeout=2400)
+                except subprocess.TimeoutExpired:
+                    print(f"   {p}: the second upload ran over 2400 s")
                 n, rows = _pdf_rows(p)
             print(f"   {p}: PDF rows in Merimen = {n}" + ("" if n >= len(full[p]) else "   [short: not blocking, carrying on]"))
 
@@ -832,7 +917,7 @@ def main():
         # 2026-11-29 website worker: a case marked 完成 is still checked, so an upload cut off by a logout is finished (with the
         # model's names; Phase B then relabels) instead of leaving Phase B a short list it cannot fix. On the Mac unchanged.
         for p in [x for x in ok if worker or x not in done]:
-            have = safe("chkorder.mjs", p, *I[p]).strip().splitlines()[-1]
+            have = (safe("chkorder.mjs", p, *I[p]).strip().splitlines() or [""])[-1]
             m = re.search(r"photos (\d+) plan (\d+)", have)
             if not TEST and worker and m and 0 < int(m.group(1)) < int(m.group(2)):
                 # 2026-11-29 website worker: an upload cut off by a logout is put back and run again: resume after a clean first k
@@ -860,7 +945,10 @@ def main():
 
     @step("11 car-model report")
     def s11():
-        vm = json.loads(re.search(r"\{.*\}", safe("vmodel.mjs", os.path.join(b, "_ids_ok.txt")), re.S).group(0))
+        vmm = re.search(r"\{.*\}", safe("vmodel.mjs", os.path.join(b, "_ids_ok.txt")), re.S)
+        if not vmm:   # review r10/r11: no JSON (Chrome not reached): no crash, and the rows already in the report stay as they are
+            print("   car-model report not read (vmodel.mjs printed nothing)"); return
+        vm = json.loads(vmm.group(0))
         rows = ["| 车牌 | Registration Date | RC 资料 | Merimen 选的车型 | 车型年份范围 | 选择理由 |", "|---|---|---|---|---|---|"]
         for p in ok:
             v = data[p]["case"]["veh"]; reg = data[p]["report"]["veh"].get("jpjReg", "")

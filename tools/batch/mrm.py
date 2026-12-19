@@ -7,7 +7,7 @@
 - par(fn, items, n)     run fn(item) for many cases at once (PAR env, default 5)
 - ids(path)             {PLATE: (cid, ext)} from an ids.txt (lines: PLATE cid ext)
 """
-import os, re, subprocess, sys, time
+import os, re, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
 H = os.path.expanduser("~/mrm-bot")
@@ -175,7 +175,7 @@ def sync_session():
     q = newest_session(tabs)
     if q and (q["CFID"], q["CFTOKEN"]) != (old.get("CFID"), old.get("CFTOKEN")):
         # 2026-12-02: swapped in whole (several cases' scripts sync at once after a re-login: a node script must never read half a file)
-        tmp = f"{f}.{os.getpid()}.tmp"
+        tmp = f"{f}.{os.getpid()}.{threading.get_ident()}.tmp"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # a live Merimen session: only this user may read it
         with os.fdopen(fd, "w") as out:
             out.write("&".join(f"{k}={q[k]}" for k in ("CFID", "CFTOKEN", "USID", "RID") if k in q))
@@ -211,13 +211,22 @@ def logged_in():
     # PASSIVE check first: the window's own tab + its own session, no new page, no saved file (never kicks a fresh login out)
     sync_session()
     _stagger()   # 2026-12-06: the login checks start node too (every apply_plan / finish / checkall starts with them)
-    r = subprocess.run(["node", "chklogin_passive.mjs"], cwd=H, capture_output=True, text=True, timeout=60, env=acc_env()).stdout.strip()
+    try:
+        r = subprocess.run(["node", "chklogin_passive.mjs"], cwd=H, capture_output=True, text=True, timeout=60, env=acc_env()).stdout.strip()
+    except subprocess.TimeoutExpired:   # review r7: a hung check is "not read", never a crash of the script that asked
+        r = ""
     if r.endswith("OK") or r.endswith("LOGGEDOUT"):
         return r.endswith("OK")
     # 2026-11-06: one Chrome window per account -> always test TC0607 (session_base) in its own window, never the newest other session
-    _stagger()
-    return subprocess.run(["node", "chklogin.mjs"], cwd=H, capture_output=True, text=True, timeout=120,
-                          env=acc_env()).stdout.strip().endswith("OK")
+    for _ in range(2):   # review r6: NOTLOADED / no answer = the page did not load, not a logout: read once more first
+        _stagger()
+        try:
+            r = subprocess.run(["node", "chklogin.mjs"], cwd=H, capture_output=True, text=True, timeout=120, env=acc_env()).stdout.strip()
+        except subprocess.TimeoutExpired:
+            r = ""
+        if r.endswith("OK") or r.endswith("LOGGEDOUT"):
+            break
+    return r.endswith("OK")
 
 
 def wait_login(start=False):

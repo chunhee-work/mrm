@@ -18,12 +18,13 @@ for(let pos=+TO;pos>=+FROM;pos--){
  let p2=null; const h=p=>{p2=p}; tp.on('popup',h);
  await tp.locator('img[onclick*="docinfo"]').nth(pos-1).click().catch(()=>{}); for(let k=0;k<30&&!p2;k++) await tp.waitForTimeout(250); tp.off('popup',h);
  if(!p2){skip.push(pos+':nopopup');continue;}
+ let clicked=false,sent=false;
  try{ await p2.waitForLoadState('domcontentloaded'); await p2.waitForTimeout(800);
   const nm=await p2.evaluate(()=>((document.body.innerText.match(/\(JPG file\)\s*(.+?) \(\d+ bytes\)/)||[])[1]||'').trim());
   if(nm!==names[pos-1]){skip.push(pos+':'+nm+'≠'+names[pos-1]);await p2.close();continue;}
   await p2.evaluate(()=>{window.confirm=()=>true});
-  await p2.locator('input[value="Remove"]').first().click(); await p2.waitForTimeout(1500); ok++;
- }catch(e){ ok++; }   // the popup closes itself after the submit
+  clicked=true; await p2.locator('input[value="Remove"]').first().click({timeout:10000}); sent=true; await p2.waitForTimeout(1500); ok++;
+ }catch(e){ if(sent)ok++; else skip.push(pos+(clicked?':remove not clicked':':error')); }   // the popup closes itself after the submit: only an error AFTER the click counts as removed
  try{await p2.close()}catch(e){}
 }
 console.log('removed',ok,'skipped',JSON.stringify(skip)); try{await tp.close()}catch(e){}; await page.close(); process.exit(0);

@@ -91,6 +91,14 @@ def test_unknown_side_is_a_stop():
         assert fix == {} and len(stops) == 1 and any(l.startswith("HINGE SIDE UNKNOWN") for l in lines)
 
 
+def test_unknown_side_with_the_comment_the_stop_asked_for_is_no_stop():
+    r = _full("Door Front Hinge [RH Upper,LH Lower]"); r[6] = "Upper RH"   # what the person wrote after the stop (review r5)
+    fix, stops, lines, _ = hc.hinge_rule([r])
+    assert fix == {} and stops == [] and any(l.startswith("HINGE CMT kept, typed in Merimen") for l in lines)
+    r[6] = "see photo"   # not an answer: still the stop
+    assert len(hc.hinge_rule([r])[1]) == 1
+
+
 def test_typed_comment_is_kept_and_no_record_keeps_the_page_comment():
     rec = {"catalogue|Door Front Hinge [RH Lower,LH Upper]|": {"written": ["Lower RH"], "count": 1}}
     rows = [_full("Door Front RH"), _full("Door Front Hinge [RH Lower,LH Upper]", "Lower RH (bent)")]
@@ -133,3 +141,34 @@ def test_regulator_rule_writes_only_wrong_rows_with_full_keys():
          ["Door Regulator Motor", "1", "1", "Broken", "Door Regulator Motor", "manual", "Rear RH"]]
     fix, lines = regulator_rule(R)
     assert fix == {"=Door Regulator Motor [LHF & RHR same]": "Rear RH"} and len(lines) == 1
+
+
+def test_review_r24_half_written_pair_is_written_again_not_kept():
+    """review r24: #1 landed, #2 did not, the record was dropped by the HINGE STOP: one comment for two rows is not the person's answer."""
+    rows = [_full("Door Front LH"), _full("Door Front Hinge", "Upper LH"), _full("Door Front Hinge")]
+    fix, _, lines, _ = hc.hinge_rule(rows)
+    assert sorted(fix.values()) == ["Lower LH", "Upper LH"]
+    assert not any("kept" in l for l in lines)
+    rec = {"catalogue|Door Front Hinge|": {"written": ["Lower LH", "Upper LH"], "count": 2}}
+    assert sorted(hc.hinge_rule(rows, rec)[0].values()) == ["Lower LH", "Upper LH"]
+    both = [_full("Door Front LH"), _full("Door Front Hinge", "Upper LH & Lower LH"), _full("Door Front Hinge", "x LH Upper")]
+    assert hc.hinge_rule(both)[0] == {}  # two comments on two rows, typed by a person: kept
+
+
+def test_review_r25_qty_zero_row_is_not_part_of_the_hinge_group():
+    """review r25: a row left at qty 0 is not in the estimate: a typed answer on the real row is kept, and a first run comments
+    only the real row, keyed by its own place among rows of that text."""
+    dead = ["Door Front Hinge", "0", "100.00", "", "Door Front Hinge", "catalogue", ""]
+    typed = [_full("Door Front LH"), _full("Door Front Hinge", "Upper LH & Lower LH"), dead]
+    fix, _, lines, _ = hc.hinge_rule(typed)
+    assert fix == {} and any("kept" in l for l in lines)
+    fresh = [_full("Door Front LH"), dead, _full("Door Front Hinge")]
+    assert hc.hinge_rule(fresh)[0] == {"Door Front Hinge#2": "Upper LH & Lower LH"}
+
+
+def test_review_r26_one_side_upper_and_lower_bracket_is_both_hinges():
+    """review r26: "[LH Upper & Lower]" is one part for both LH hinges: one row gets the pair comment, never "Upper LH" alone."""
+    assert hc.hinge_rule([_full("Door Front LH"), _full("Door Front Hinge [LH Upper & Lower]")])[0] == {
+        "Door Front Hinge [LH Upper & Lower]": "Upper LH & Lower LH"}
+    two = hc.hinge_rule([_full("Door Front LH"), _full("Door Front Hinge [LH Upper & Lower]"), _full("Door Front Hinge [LH Upper & Lower]")])[0]
+    assert sorted(two.values()) == ["Lower LH", "Upper LH"]

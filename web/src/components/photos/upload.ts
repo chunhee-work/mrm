@@ -6,7 +6,7 @@ import { MAX_BYTES, MAX_REGISTER, photoPath } from "@/lib/photos/rules";
 // Photo intake in the browser (plan #9, M / AO): per file a ~900 px JPEG copy, then the original, straight to the private
 // store; 3 files at a time; each upload retried twice (never after the server said no); one registration per 40 files.
 
-export type UploadReport = { added: Photo[]; duplicates: string[]; failed: { name: string; reason: string }[]; unchecked: number };
+export type UploadReport = { added: Photo[]; duplicates: string[]; failed: { name: string; reason: string }[]; unchecked: number; maybe: number };
 type Ready = { blobPath: string; thumbPath: string; name: string; size: number; hash: string | null };
 
 async function thumbOf(file: File): Promise<Blob> {
@@ -68,7 +68,7 @@ const post = (url: string, body: unknown) => fetch(url, { method: "POST", header
 export async function uploadPhotos(
   caseId: string, orgId: string, files: File[], onProgress: (done: number, total: number) => void,
 ): Promise<UploadReport> {
-  const report: UploadReport = { added: [], duplicates: [], failed: [], unchecked: 0 };
+  const report: UploadReport = { added: [], duplicates: [], failed: [], unchecked: 0, maybe: 0 };
   const ready: (Ready | null)[] = new Array(files.length).fill(null);
   let done = 0, next = 0;
   const digest = globalThis.crypto?.subtle ? (a: string, d: ArrayBuffer) => globalThis.crypto.subtle.digest(a, d) : null;
@@ -122,14 +122,23 @@ export async function uploadPhotos(
     // only a lost request or a fault on the server is tried again (the server takes the same photos twice without harm); a "no" is final
     for (let attempt = 0; attempt < 2 && !(r && r.status < 500); attempt++) r = await post(`/api/cases/${caseId}/photos`, { photos: chunk }).catch(() => null);
     if (r?.ok) {
-      const b = (await r.json()) as { added: Photo[]; duplicates: string[]; rejected: string[] };
+      // review r10: the server took the photos; a lost answer body is not "N photos failed" (the reload counts them)
+      const b = (await r.json().catch(() => null)) as { added: Photo[]; duplicates: string[]; rejected: string[]; limited?: string[] } | null;
+      if (!b) { report.maybe += chunk.length; continue; }
       report.added.push(...b.added);
       report.duplicates.push(...b.duplicates);
       for (const name of b.rejected) report.failed.push({ name, reason: "upload" });
+      for (const name of b.limited ?? []) report.failed.push({ name, reason: "limit" }); // review r27: past the cap (the server removed their files)
+    } else if (!r || r.status >= 500) {
+      // review r11/r12: no answer at all, or a server fault (e.g. a time-out after the rows were written): the server may have
+      // taken them (never "failed", files kept); the reload shows what arrived
+      report.maybe += chunk.length;
     } else {
-      const why = r && r.status < 500 ? ((await r.json().catch(() => ({}))) as { error?: string }).error : null;
+      const why = ((await r.json().catch(() => ({}))) as { error?: string }).error;
       const reason = why === "limit" || why === "status" ? why : "register";
-      for (const c of chunk) { report.failed.push({ name: c.name, reason }); strays.push(c.blobPath, c.thumbPath); }
+      // only a clear "no" makes the files strays. With no answer (or a server fault) the register may still be running on the
+      // server: deleting its files now would leave photos with no picture behind them. The 24-hour sweep removes real strays.
+      for (const c of chunk) { report.failed.push({ name: c.name, reason }); if (r && r.status < 500) strays.push(c.blobPath, c.thumbPath); }
     }
   }
   for (let i = 0; i < strays.length; i += 80) await post(`/api/cases/${caseId}/photos/discard`, { paths: strays.slice(i, i + 80) }).catch(() => null);

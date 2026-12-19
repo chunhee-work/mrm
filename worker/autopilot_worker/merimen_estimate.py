@@ -49,7 +49,7 @@ CONDITIONS = ("Bent", "Broken", "Cracked", "Cut", "Damage", "Necessary", "Bracke
 
 
 def cond(name: str) -> str:
-    n = (name or "").lower().strip()
+    n = re.sub(r"\s*\[.*$", "", (name or "").lower()).strip()  # review r28: the [bracket] only says where the part sits (DBB1830)
     for rx, v in _COND:
         if re.search(rx, n):
             return v
@@ -454,7 +454,7 @@ class MerimenEstimate:
             self._reload(page)
             r = self._settled(page)
             plan = plan_details(r["parts"], r["miscs"])
-            names = {str(k): n for k, n, _ro, _v in r["miscs"]}
+            misc_names = {str(k): n for k, n, _ro, _v in r["miscs"]}
             page.evaluate(_SET, plan)
             if plan["PDC"]:
                 first_i = next(iter(plan["PDC"]))
@@ -463,7 +463,7 @@ class MerimenEstimate:
                 except Exception:  # noqa: BLE001
                     self.typed = "?"
             self._save(page)
-            res.parts, res.misc = len(plan["PDC"]), {names[k][:28]: v for k, v in plan["MMI"].items()}
+            res.parts, res.misc = len(plan["PDC"]), {misc_names[k][:28]: v for k, v in plan["MMI"].items()}
             self._reload(page)
             r = self._settled(page)
             again = plan_details(r["parts"], [], only_empty=True)

@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def _load(monkeypatch, tmp_path, reads, poll="3"):
+def _load(monkeypatch, tmp_path, reads, poll="3", outs=None):
     monkeypatch.setenv("SETTLE_POLL", poll)
     monkeypatch.syspath_prepend(str(ROOT / "tools" / "batch"))
     spec = importlib.util.spec_from_file_location("photos_settle_test", ROOT / "tools" / "batch" / "photos.py")
@@ -31,7 +31,7 @@ def _load(monkeypatch, tmp_path, reads, poll="3"):
 
     def run(script, *a, **k):
         calls["up"].append(a[3:5])
-        return "uploaded"
+        return outs.pop(0) if outs else "uploaded\ndocs now 5"
     monkeypatch.setattr(ph, "safe", safe)
     monkeypatch.setattr(ph, "run", run)
     monkeypatch.setattr(ph, "wait_login", lambda *a, **k: None)
@@ -93,3 +93,29 @@ def test_b18_upload_chunk_0_is_one_window_as_before(monkeypatch, tmp_path):
     _plan(tmp_path, 70)
     ph.upload(b, ["ABC1"])
     assert calls["up"] == [("0", "999")]
+
+
+# ---- review r12: which cut chunk may be uploaded again from 0 (a duplicate photo in Merimen otherwise, DCD4004) ----
+def test_r12_a_first_chunk_that_sent_nothing_is_resumed_from_0(monkeypatch, tmp_path):
+    ph, b, clock, calls = _load(monkeypatch, tmp_path, [EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, FULL],
+                                outs=["ABORT batch (nothing sent)\ndocs now 0"])
+    ph.upload(b, ["ABC1"])
+    assert calls["up"] == [("0", "999"), ("0", "999")]
+
+
+def test_r12_a_first_chunk_that_crashed_after_start_upload_is_never_sent_again_from_0(monkeypatch, tmp_path, capsys):
+    for n, cut in enumerate(("ABORT batch (crashed)", "ABORT batch (upload state not read)\ndocs now 0", "ABORT batch (form short)\ndocs now 0")):
+        (tmp_path / str(n)).mkdir()
+        ph, b, clock, calls = _load(monkeypatch, tmp_path / str(n), [EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY], outs=[cut])
+        ph.upload(b, ["ABC1"])
+        assert calls["up"] == [("0", "999")], cut
+        assert "NOT re-sent" in capsys.readouterr().out
+
+
+def test_r12_a_chunk_with_no_closing_line_is_a_cut_upload_not_a_done_one(monkeypatch, tmp_path):
+    # a crash before the script's handler (or a kill) prints no ABORT: without "docs now" the next chunk never uploads past the gap
+    e70 = "ABC1 photos 0 plan 70 mismatch 70"
+    ph, b, clock, calls = _load(monkeypatch, tmp_path, [e70] * 8, outs=["Error: connect ECONNREFUSED"])
+    _plan(tmp_path, 70)
+    ph.upload(b, ["ABC1"])
+    assert calls["up"] == [("0", "30")]

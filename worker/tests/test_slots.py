@@ -1305,7 +1305,7 @@ def _run_one(tmp_path, monkeypatch, behaviour):
         def gate(self, org, env_on): return "off"
         def session_status(self, org): return "idle"
         def touch(self, *a, **k): return True
-        def apply(self, job, outcome): applied.append(outcome)
+        def apply(self, job, outcome, guard=None): applied.append(outcome)
         def __getattr__(self, name): return lambda *a, **k: None
 
     def fake_handle(*a, **k):
@@ -1705,6 +1705,12 @@ def test_the_slots_main_loop_fills_free_slots_and_gives_back_a_claim_it_cannot_s
         def create_running(self):
             return self.creating
 
+        def running(self):
+            return []
+
+        def running_ids(self):
+            return []
+
         def has(self, jid):
             return jid in self.held
 
@@ -1807,6 +1813,12 @@ def test_a_slow_claim_is_logged(tmp_path, monkeypatch, capsys):
         def create_running(self):
             return False
 
+        def running(self):
+            return []
+
+        def running_ids(self):
+            return []
+
         def has(self, jid):
             return False
 
@@ -1862,6 +1874,12 @@ def test_after_the_fuse_no_merimen_step_is_claimed(tmp_path, capsys):
 
         def create_running(self):
             return False
+
+        def running(self):
+            return []
+
+        def running_ids(self):
+            return []
 
     class Repo:
         def claim(self, **k):
@@ -2029,6 +2047,114 @@ def test_a_login_check_never_runs_on_a_chrome_holding_another_orgs_session(tmp_p
     loop._verify_wait.clear()
     loop.verify_once(cfg, VRepo(), lambda user, password, port: typed.append(port), b"k" * 32)
     assert typed == [] and VRepo.finished["reason"] == "shared_chrome"
+    loop._verify_wait.clear()
+
+
+def test_a_holder_check_that_fails_is_its_own_reason_and_never_files_no_chrome(tmp_path, fresh):
+    """review r19: a DB blip during the holder check puts the login check back as holder_unknown, never as shared_chrome, so three
+    blips never mail the operator that the firm has no Chrome of its own."""
+    from autopilot_worker import alerts
+
+    cfg = Config.from_env({"EXT_CONNECT": "on", "WORKER_STATE": str(tmp_path), "CHROME_BIN": "/usr/bin/true", "WORKER_SLOTS": "2"})
+    loop.load_holders(cfg)
+
+    class VRepo:
+        finished = None
+
+        def claim_verify(self, skip=()):
+            return {"org_id": "oA"}
+
+        def chrome_used_by_other(self, org, port):
+            raise RuntimeError("db blip")
+
+        def chrome_taken_by_other(self, org, port):
+            raise RuntimeError("db blip")
+
+        def owner_email(self, org):
+            return None
+
+        def finish_verify(self, org, decision, **k):
+            VRepo.finished = decision
+
+    loop._verify_wait.clear()
+    for _ in range(4):
+        loop._verify_wait.get("oA", {})["until"] = 0
+        loop.verify_once(cfg, VRepo(), lambda user, password, port: None, b"k" * 32)
+        assert VRepo.finished["reason"] == "holder_unknown"
+    assert "oA" not in alerts.NO_CHROME
+    loop._verify_wait.clear()
+
+
+def test_a_holder_lookup_whose_login_list_fails_is_holder_unknown(tmp_path, fresh):
+    """review r20: others_on_port swallows a failed login_orgs read (None): that too is holder_unknown, never shared_chrome."""
+    from autopilot_worker import alerts
+
+    cfg = Config.from_env({"EXT_CONNECT": "on", "WORKER_STATE": str(tmp_path), "CHROME_BIN": "/usr/bin/true", "WORKER_SLOTS": "2"})
+    loop.load_holders(cfg)
+    loop.SESSION_HOLDER.clear()
+
+    class VRepo:
+        finished = None
+
+        def claim_verify(self, skip=()):
+            return {"org_id": "oA"}
+
+        def chrome_used_by_other(self, org, port):
+            return False
+
+        def chrome_taken_by_other(self, org, port):
+            return False
+
+        def login_orgs(self):
+            raise RuntimeError("db blip")
+
+        def owner_email(self, org):
+            return None
+
+        def finish_verify(self, org, decision, **k):
+            VRepo.finished = decision
+
+    loop._verify_wait.clear()
+    for _ in range(4):
+        loop._verify_wait.get("oA", {})["until"] = 0
+        loop.verify_once(cfg, VRepo(), lambda user, password, port: None, b"k" * 32)
+        assert VRepo.finished["reason"] == "holder_unknown"
+    assert "oA" not in alerts.NO_CHROME
+    loop._verify_wait.clear()
+
+
+def test_no_chrome_needs_three_put_backs_of_the_same_reason(tmp_path, fresh):
+    """review r20: two holder_unknown then two shared_chrome is not three in a row; a third shared_chrome is."""
+    from autopilot_worker import alerts
+
+    cfg = Config.from_env({"EXT_CONNECT": "on", "WORKER_STATE": str(tmp_path), "CHROME_BIN": "/usr/bin/true", "WORKER_SLOTS": "2"})
+    loop.load_holders(cfg)
+    answers = iter(["boom", "boom", True, True, True])
+
+    class VRepo:
+        def claim_verify(self, skip=()):
+            return {"org_id": "oZ"}
+
+        def chrome_used_by_other(self, org, port):
+            a = next(answers)
+            if a == "boom":
+                raise RuntimeError("db blip")
+            return a
+
+        def chrome_taken_by_other(self, org, port):
+            return False
+
+        def owner_email(self, org):
+            return None
+
+        def finish_verify(self, org, decision, **k):
+            pass
+
+    loop._verify_wait.clear()
+    for i in range(5):
+        loop._verify_wait.get("oZ", {})["until"] = 0
+        loop.verify_once(cfg, VRepo(), lambda user, password, port: None, b"k" * 32)
+        assert ("oZ" in alerts.NO_CHROME) == (i == 4), i
     loop._verify_wait.clear()
 
 
@@ -2529,6 +2655,16 @@ def test_the_same_car_in_another_org_waits_for_the_earlier_case():
     # an earlier case that can never run (its org has no saved login) holds nobody back (rule 4)
     nologin = both + ["DELETE FROM merimen_credentials WHERE org_id = 'o1'"]
     assert claimed(nologin)[0] == ["c3"]
+    # review r19: an earlier case still waiting for its own user's workshop Confirm (two workshops, none confirmed) can never run
+    # until then: it holds nobody back either
+    unconfirmed = both + ["INSERT INTO merimen_workshops (org_id, slot, name) VALUES ('o1', 1, 'W1'), ('o1', 2, 'W2')"]
+    assert claimed(unconfirmed)[0] == ["c3"]
+    confirmed = unconfirmed + ["INSERT INTO merimen_case_workshop (case_id, slot, confirmed_at) VALUES ('c1', 1, now())"]
+    assert claimed(confirmed)[0] == ["c1"]
+    # review r20: nor one whose firm waits for a Chrome of its own (another firm owns that Chrome, or none is mapped)
+    for why in ("shared_chrome", "no_account"):
+        held = both + [f"INSERT INTO worker_sessions (org_id, account_key, port, status, wanted, detail) VALUES ('o1','default',NULL,'waiting_login','start','{why}') ON CONFLICT ON CONSTRAINT worker_sessions_pkey DO UPDATE SET status = EXCLUDED.status, detail = EXCLUDED.detail"]
+        assert claimed(held)[0] == ["c3"], why
     # empty plates never match
     assert claimed(both + ["UPDATE cases SET plate = '' WHERE id IN ('c1', 'c3')"], 2)[0] == ["c1", "c3"]
     # the long-wait mail's read: each waiting case with the case that goes first
@@ -2566,3 +2702,57 @@ def _same_car_waits_sql():
 
     PgRepo("", db=Db()).same_car_waits()
     return got[0]
+
+
+def test_a_verified_org_held_as_shared_chrome_for_ten_minutes_is_filed():
+    """review r21: sync_sessions holds an org whose login is already ok; after 10 minutes without a break the operator is told,
+    and seeing it connected clears it."""
+    from autopilot_worker import alerts
+
+    t = [1000.0]
+    loop._shared_since.clear()
+    for _ in range(10):  # held at every sync pass (about once a minute) for 9 min 59 s
+        loop._held_shared("oB", now=lambda: t[0])
+        t[0] += 59.9
+    t[0] -= 59.9
+    assert "oB" not in alerts.NO_CHROME
+    t[0] += 61
+    loop._held_shared("oB", now=lambda: t[0])
+    assert alerts.NO_CHROME.get("oB") == "shared_chrome"
+    loop._shared_since.clear()
+    alerts.NO_CHROME.clear()
+    loop._shared_last.clear()
+
+
+def test_a_break_in_the_shared_chrome_hold_starts_the_ten_minutes_again():
+    """review r22: an org held once, then not held for a while, is not filed at once when it is held again days later."""
+    from autopilot_worker import alerts
+
+    t = [1000.0]
+    loop._held_shared("oB", now=lambda: t[0])
+    t[0] += 86400
+    loop._held_shared("oB", now=lambda: t[0])
+    assert "oB" not in alerts.NO_CHROME
+    loop._shared_since.clear()
+    loop._shared_last.clear()
+
+
+
+def test_review_r24_shared_break_follows_the_doorbell_idle_gap(monkeypatch):
+    """review r24: WORKER_IDLE_FULL_SECONDS can be raised: an idle full pass at that gap is not a break in the hold."""
+    from types import SimpleNamespace
+
+    from autopilot_worker import alerts, doorbell
+
+    monkeypatch.setattr(doorbell, "GATE", SimpleNamespace(idle_full=3600.0), raising=False)
+    assert loop._shared_break() == 3700.0
+    t = [1000.0]
+    for _ in range(4):
+        loop._held_shared("oC", now=lambda: t[0])
+        t[0] += 3600
+    assert alerts.NO_CHROME.get("oC") == "shared_chrome"
+    monkeypatch.setattr(doorbell, "GATE", None, raising=False)
+    assert loop._shared_break() == loop.SHARED_BREAK
+    loop._shared_since.clear()
+    alerts.NO_CHROME.clear()
+    loop._shared_last.clear()

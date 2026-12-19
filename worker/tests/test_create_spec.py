@@ -91,6 +91,12 @@ def test_liberty_region_comes_from_the_postcode_state_or_station_and_says_so():
         cd["police"].update(police)
         s = build_spec(cd, "BNN6055", PROFILE, WORKSHOP)
         assert s.branch_match == want and any(said in w for w in s.warnings)
+    # review r14: a lot number in the place is not the accident postcode (10234 would be Penang, "Northern")
+    cd = case_data()
+    cd["at_fault"]["policy"]["insurer"] = "Liberty General Insurance Berhad"
+    cd["police"].update({"place": "LOT 10234 KG X, KEMAMAN", "loss_postcode": "", "loss_state": "Terengganu"})
+    s = build_spec(cd, "BNN6055", PROFILE, WORKSHOP)
+    assert s.branch_match == "^East\\ Coast"
 
 
 def test_no_claimant_insurance_is_blank_but_an_unusable_one_stops():
@@ -200,3 +206,31 @@ def test_front_corner_loss_text_is_head_to_side():
     assert loss_text("front-left") == "COLLISION- HEAD TO SIDE (INSURED HIT TP)"
     assert loss_text("front") == "COLLISION- HEAD TO ON (INSURED HIT TP)"
     assert loss_text("rear-left") == "COLLISION- HEAD TO REAR (INSURED HIT TP)"
+
+
+def test_round_3_review_small_rules():
+    # review 2026-12-18
+    from autopilot_worker import create_spec, my_postcode, report_spec
+
+    assert create_spec.make_and_model("KIA/CERATO 1.6") == ("KIA", "CERATO 1.6")  # a 3-letter make written tight
+    assert create_spec.make_and_model("BMW/320I")[0] == "BMW" and create_spec.make_and_model("PERODUA/MYVI")[0] == "PERODUA"
+    # names.json "Door Back ..." is the tailgate: rear, not side
+    assert report_spec._direction("Door Back Trimboard") == "rear" and report_spec._direction("Door Back Lock") == "rear"
+    assert report_spec._direction("Door Front LH") == "side" and report_spec._direction("Back Door Glass") == "rear"
+    assert "Puchong" in str(my_postcode.lookup("47100")) and "Petaling Jaya" in str(my_postcode.lookup("47300"))
+    assert "Batu Caves" in str(my_postcode.lookup("68100")) and "Ampang" in str(my_postcode.lookup("68000"))  # review r24/r25
+
+
+def test_a_name_the_rules_replaced_never_keeps_the_dropped_names_score():
+    import os
+    import sys
+
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "typesafe", "photo_train"))
+    import name_rules as nr
+
+    final = lambda n: None if n == "Banned Part" else n  # noqa: E731
+    assert nr.pick_conf(["Bonnet", "Fender LH"], final, 0.92) == ("Bonnet", nr.alts_of(["Bonnet", "Fender LH"], "Bonnet", final), 0.92)
+    name, _alts, conf = nr.pick_conf(["Banned Part", "Fender LH"], final, 0.92)
+    assert name == "Fender LH" and conf == 0.59  # the second name was taken: unsure, a person confirms
+    name, _alts, conf = nr.pick_conf(["Banned Part"], final, 0.92)
+    assert name == "Banned Part" and conf == 0.59

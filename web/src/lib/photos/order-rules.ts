@@ -72,11 +72,17 @@ export type RuleChange = { id: number; modelName: string; confidence: number | n
 
 /** The make: first word of the vehicle line, or the first two for two-word makes (Land Rover, Great Wall). */
 export function brandOf(vehicle: string): string {
-  const w = vehicle.toUpperCase().trim().split(/\s+/).filter(Boolean);
+  // same as name_rules.brand_of on the worker: "KIA/CERATO" is KIA, "MERCEDES BENZ C200" is MERCEDES-BENZ
+  const w = vehicle.toUpperCase().trim().split(/[\s/]+/).filter(Boolean);
   if (!w.length) return "";
   const two = w.slice(0, 2).join(" ");
-  return (R.badge.twoWordBrands as readonly string[]).includes(two) ? two : w[0];
+  if ((R.badge.twoWordBrands as readonly string[]).includes(two)) return two;
+  if (w[0] === "BMW" && w[1] === "MINI") return "MINI"; // review r18: the RC writes a MINI as "BMW MINI ..."
+  return MAKE_ALIAS[w[0]] ?? w[0];
 }
+// review r18 (playbook 11: the logo on the car): these makes sell other makes' cars with that make's badge (name_rules._REBADGE)
+const REBADGE: Record<string, string[]> = { INOKOM: ["HYUNDAI"], NAZA: ["KIA", "PEUGEOT"] };
+const MAKE_ALIAS: Record<string, string> = { MERCEDES: "MERCEDES-BENZ", MERC: "MERCEDES-BENZ", BENZ: "MERCEDES-BENZ", VW: "VOLKSWAGEN" };
 const BADGE = new RegExp(`^(${R.badge.families.join("|")}) \\((.*)\\)$`, "i");
 const cap = (s: string) => s.toUpperCase();
 // badge text -> the make it belongs to: brand logos + model badges (same data as name_rules._BADGE_MAKE on the worker)
@@ -99,8 +105,8 @@ export function badgeFix(name: string, vehicle: string): { name: string; unsure:
   // car's brand; another make's model badge becomes the car's model word when it has one (VELLFIRE), else its brand (playbook 11).
   const owner = MAKE_OF.get(text);
   let unsure = false;
-  if (brand && owner && text !== brand && owner !== brand) {
-    const word = vehicle.toUpperCase().trim().split(/\s+/).slice(1).find((w) => MAKE_OF.get(w) === brand);
+  if (brand && owner && text !== brand && owner !== brand && !(REBADGE[brand] ?? []).includes(owner)) {
+    const word = vehicle.toUpperCase().trim().split(/[\s/]+/).slice(1).find((w) => MAKE_OF.get(w) === brand);
     text = owner === text ? brand : (word ?? brand);
     unsure = true;
   }

@@ -21,7 +21,7 @@ export type Sent = "files";
  */
 /** `onPhotos`: the photo desk opens on the same page (the first page's line) instead of on its own page.
  * `onBusy`: told while files are going up, so the page around it does not read itself again in the middle of the upload. */
-export default function NeedCard({ row, orgId, sent, onSent, onPhotos, onBusy }: { row: CaseRow; orgId: string; sent?: Sent; onSent: (id: string, what: Sent) => void; onPhotos?: () => void; onBusy?: (busy: boolean) => void }) {
+export default function NeedCard({ row, orgId, sent, onSent, onPhotos, onBusy, onMoved }: { row: CaseRow; orgId: string; sent?: Sent; onSent: (id: string, what: Sent) => void; onPhotos?: () => void; onBusy?: (busy: boolean) => void; /** the case moved on under this card (409): the host keeps the message, since the refresh takes this card away */ onMoved?: () => void }) {
   const { t } = useT();
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
@@ -53,6 +53,9 @@ export default function NeedCard({ row, orgId, sent, onSent, onPhotos, onBusy }:
       saving = true;
       const r = await fetch(`/api/cases/${row.id}/files`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ files: done }) });
       if (r.status === 402) { setErr(t("new.noCredits")); return; } // a zip of several cars (or cars at different levels) was refunded: reading it again takes a credit
+      // 409 = the case is no longer waiting for a file: an earlier try landed (only its answer was lost), or another tab or a
+      // colleague sent one first. THIS file may not be in, so never say "received": show what the server has now and say so
+      if (r.status === 409) { setErr(t("dash.d.moved")); onMoved?.(); router.refresh(); return; }
       if (!r.ok) throw new Error("not saved");
       onSent(row.id, "files");
       router.refresh();

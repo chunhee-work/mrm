@@ -68,6 +68,8 @@ export async function rewritePhoto(p: string): Promise<boolean> {
   const r = await get(p, { access: "private" });
   if (!r || r.statusCode !== 200) return false;
   const bytes = Buffer.from(await new Response(r.stream).arrayBuffer());
+  // review r26: this is the only copy: a download cut short is never written back over it (the night's run counts it failed)
+  if (typeof r.blob.size === "number" && bytes.length !== r.blob.size) throw new Error("short read");
   await put(p, bytes, { access: "private", contentType: r.blob.contentType || "application/octet-stream", addRandomSuffix: false, allowOverwrite: true });
   return true;
 }

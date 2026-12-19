@@ -63,13 +63,14 @@ _RANGES: list[tuple[int, int, str, str]] = [
     (43300, 43399, "Seri Kembangan", "Selangor Darul Ehsan"),
     (43650, 43699, "Bandar Baru Bangi", "Selangor Darul Ehsan"),
     (45000, 45099, "Kuala Selangor", "Selangor Darul Ehsan"),
+    (47100, 47199, "Puchong", "Selangor Darul Ehsan"),  # before Petaling Jaya: the first row that fits wins
     (46000, 47399, "Petaling Jaya", "Selangor Darul Ehsan"),
     (47500, 47699, "Subang Jaya", "Selangor Darul Ehsan"),
-    (47100, 47199, "Puchong", "Selangor Darul Ehsan"),
     (48000, 48099, "Rawang", "Selangor Darul Ehsan"),
     (63000, 63999, "Cyberjaya", "Selangor Darul Ehsan"),
     (64000, 64999, "Sepang", "Selangor Darul Ehsan"),
-    (68000, 68199, "Ampang", "Selangor Darul Ehsan"),
+    (68100, 68199, "Batu Caves", "Selangor Darul Ehsan"),  # review r24: 68100 is Batu Caves / Gombak
+    (68000, 68099, "Ampang", "Selangor Darul Ehsan"),
     (43100, 48999, "Shah Alam", "Selangor Darul Ehsan"),
     # Kuala Lumpur, Putrajaya
     (50000, 60999, "Kuala Lumpur", "Wilayah Persekutuan Kuala Lumpur"),
@@ -139,14 +140,56 @@ def lookup(postcode: str) -> tuple[str, str] | None:
     return None
 
 
+_LOT_BEFORE = re.compile(r"\b(?:LOT|NO|JALAN|JLN|BATU|KM|BLOK|BLOCK|UNIT|LORONG|LRG|PT|PTD|PTB|HS\s*\(?[DM]\)?|HSD|HSM|GERAN|GRN|PLOT|PN|GM|LADANG)(?!\w)[\s.:#)-]*$", re.I)
+_STREET_AFTER = re.compile(r"\b(?:JALAN|JLN|LORONG|LRG|TAMAN|TMN|KAMPUNG|KAMPONG|KG|BATU|LOT|NO|BLOK|BLOCK|UNIT|LEBUH|PERSIARAN|SIMPANG|BT|KM|MUKIM|DAERAH)\b", re.I)
+
+
+_STATE_WORDS = {"WILAYAH", "PERSEKUTUAN", "DARUL", "DAROL", "EHSAN", "MAKMUR", "TAKZIM", "RIDZUAN", "AMAN", "NAIM", "IMAN", "KHUSUS",
+                "MALAYSIA", "D", "T", "E"}  # r15: a state's long name after the town is not counted
+
+
+def address_postcode(address: str, state: str = "") -> str:
+    """review r13/r14: the postcode written inside an address, or "". Only the LAST 5-digit group counts, never one right after a
+    lot / title word (LOT, PT, PTD, HS(D), GERAN, PLOT, NO, JALAN, ...), and only when what follows it is a short place name: no
+    digits, no street words, at most five words ("LOT 10234 KG X, KEMAMAN" and "12345 KG BUKIT" hold a lot number, not a postcode).
+    When a state was read, the number's own state must agree with it; Kuala Lumpur, Selangor and Putrajaya count as one
+    (53100 is a KL block that covers Gombak, Selangor). The postcode is kept for the address; guess_city still names the city
+    only by the exact state, so a Selangor address with 53100 falls back to the state's main town (flagged on the case)."""
+    ms = list(re.finditer(r"\b(\d{5})\b", address or ""))
+    if not ms:
+        return ""
+    m = ms[-1]
+    tail = address[m.end():]
+    town_first = any(re.match(r"[\s,]*" + re.escape(t.upper()) + r"\b", tail.upper()) for t in _TOWNS)  # r15: a known town ("BATU PAHAT")
+    # r16: a town not in the table ("43900 SEPANG, SELANGOR") is kept when the number's own state agrees with the state read
+    got0 = lookup(m.group(1))
+    # r17: but never a street word first ("24123 KG BUKIT BESAR" stays a lot number); BATU counts only before a name ("BATU CAVES")
+    w = [x.upper() for x in re.findall(r"[A-Za-z]+", tail)]
+    street_first = bool(w) and bool(_STREET_AFTER.fullmatch(w[0])) and not (w[0] == "BATU" and len(w) > 1 and not _STREET_AFTER.fullmatch(w[1]))
+    town_first = town_first or bool(state and got0 and _area(got0[1]) == _area(state) and not street_first and not _LOT_BEFORE.search(address[:m.start()]))
+    if re.search(r"\d", tail) or (_STREET_AFTER.search(tail) and not town_first) or len([w for w in re.findall(r"[A-Za-z]+", tail) if w.upper() not in _STATE_WORDS]) > 5:
+        return ""
+    if _LOT_BEFORE.search(address[:m.start()]):
+        return ""
+    got = lookup(m.group(1))
+    if not got or (state and _area(got[1]) != _area(state)):
+        return ""
+    return m.group(1)
+
+
+def _area(state: str) -> str:
+    k = _key(state)
+    return "klang valley" if k in ("kuala lumpur", "selangor", "putrajaya") else k
+
+
 def guess_city(*, postcode: str, state: str, address: str) -> tuple[str, str, str]:
     """(city, state, how) for an address with no city: a town the address names, else the postcode's town, else the state's main town.
     `how` is "" when nothing could be guessed. A postcode in another state than the one given is not used for the city."""
     addr = (address or "").upper()
-    hit = lookup(postcode or address)
+    hit = lookup(postcode or address_postcode(address, state))  # review r13: never a lot or house number
     st = state or (hit[1] if hit else "")
     for town in _TOWNS:  # "..., 21300 KUALA TERENGGANU": the longest name first, so "Kuala Terengganu" wins over a shorter one
-        if re.search(r"\b" + re.escape(town.upper()) + r"\b", addr) and (not st or _key(_TOWN_STATE[town]) == _key(st)):
+        if re.search(r"\b" + re.escape(town.upper()) + r"\b", addr) and (not st or _key(_TOWN_STATE[town]) == _key(st)):  # r16: the city by its exact state (Klang is not KL)
             return town, st or _TOWN_STATE[town], "address"
     if hit and (not st or _key(hit[1]) == _key(st)):
         return hit[0], st or hit[1], "postcode"

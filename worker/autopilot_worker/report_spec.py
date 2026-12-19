@@ -12,6 +12,7 @@ from datetime import date
 
 from .create_spec import SpecError, date_dmy, hour_of, insurer_of, is_company, _s
 from .my_postcode import fix_city, guess_city, postcode_for
+from . import my_postcode
 
 DEFAULT_PHONE = "0123456789"  # user rule 2026-08-17: never NOPHONE, a valid MY mobile placeholder
 
@@ -98,7 +99,7 @@ def phone(raw: str) -> str:
 
 
 _FRONT = re.compile(r"\b(front|bonnet|grille|grill|radiator|head\s*lamp|headlamp|fog\s*lamp)\b")
-_REAR = re.compile(r"\b(rear|tail|boot|trunk|back\s*door|tailgate)\b")
+_REAR = re.compile(r"\b(rear|tail|boot|trunk|back\s*door|door\s*back|tailgate)\b")
 _SIDE = re.compile(r"\b(door|fender|wing|side|quarter|sill|mirror|lh|rh)\b")
 
 
@@ -112,7 +113,7 @@ def _direction(name: str) -> str | None:
     t = (name or "").lower()
     if _OVERVIEW.search(t):
         return None
-    if _DOOR.search(t) and not re.search(r"back\s*door|tailgate", t):
+    if _DOOR.search(t) and not re.search(r"back\s*door|door\s*back|tailgate", t):  # names.json: "Door Back ..." is the tailgate too
         return "side"
     if _FRONT.search(t):
         return "front"
@@ -193,6 +194,8 @@ def labour_rx(body: str) -> str | None:
     b = (body or "").lower()
     if re.search(r"mpv|multi\s*purpose|van", b):
         return "MPV"
+    if re.search(r"pick\s*-?\s*up|double\s*cab|d/c|4x4|suv|wagon|estate", b):  # before the door counts: "5 Dr SUV" is an SUV (review r5)
+        return "4X4|SUV|ESTATE|PICK"
     if re.search(r"3\s*d(?:r|oor)?\b.*hatch|three\s*door", b):
         return "3 DR HATCH"
     if re.search(r"hatch|5\s*d|five\s*door", b):  # RC "4 Dr Hatch" (Myvi) is a five-door hatch in Thatcham terms
@@ -213,11 +216,27 @@ _MODEL_LABOUR = (
 )
 
 
+def _labour_in_model(m: str) -> str | None:
+    """A body named inside a model text, whole words only (review r4): labour_rx is written for the RC body-type field, and on a
+    model text its loose "van" / "5 d" / "4 d" read ADVANCE as MPV and a "D/C 4 DR" pick-up as a saloon. Pick-up words first."""
+    if re.search(r"pick\s*-?\s*up|double\s*cab|\bd/c\b|\b4x4\b|\bsuv\b|\bwagon\b|\bestate\b", m):
+        return "4X4|SUV|ESTATE|PICK"
+    if re.search(r"\bmpv\b|multi\s*purpose|\b(mini)?van\b", m):
+        return "MPV"
+    if re.search(r"\b3\s*d(?:r|oors?)\b.*hatch|three\s*door", m):
+        return "3 DR HATCH"
+    if re.search(r"hatch|\b5\s*d(?:r|oors?)\b|five\s*door", m):
+        return "5 DR HATCH"
+    if re.search(r"saloon|sedan|\b4\s*d(?:r|oors?)\b|four\s*door", m):
+        return "4 DR|SALOON"
+    return None
+
+
 def labour_from_model(model: str) -> str | None:
     m = (model or "").lower()
     if not m:
         return None
-    hit = labour_rx(m)  # a model text that names the body ("Myvi 2011 On 5 Dr Hatch") wins
+    hit = _labour_in_model(m)  # a model text that names the body ("Myvi 2011 On 5 Dr Hatch") wins
     if hit:
         return hit
     for rx, lab in _MODEL_LABOUR:
@@ -309,7 +328,12 @@ def address_set(report: dict, policy: dict) -> tuple[dict, list[str]]:
 
 
 _AREA_STOP = {"jalan", "jln", "lorong", "lebuh", "persiaran", "kampung", "kg", "taman", "tmn", "batu", "kilometer", "bandar", "pekan", "simpang",
-              "lebuhraya", "highway", "depan", "berhampiran", "bertentangan", "hadapan", "dekat", "arah", "dari", "ke", "dan", "kuala", "bukit", "sungai", "sg"}
+              "lebuhraya", "highway", "depan", "berhampiran", "bertentangan", "hadapan", "dekat", "arah", "dari", "ke", "dan", "kuala", "bukit", "sungai", "sg",
+              # review r6: state names and common street words are shared by places far apart (an address always ends with its state)
+              "johor", "kedah", "kelantan", "melaka", "malacca", "negeri", "sembilan", "pahang", "perak", "perlis", "pinang", "penang", "pulau",
+              "sabah", "sarawak", "selangor", "terengganu", "lumpur", "putrajaya", "labuan", "wilayah", "persekutuan", "darul", "ehsan", "makmur",
+              "takzim", "aman", "naim", "ridzuan", "khusus", "iman", "raya", "baru", "besar", "jaya", "lama", "utama", "indah", "kota", "timur",
+              "barat", "utara", "selatan", "tengah", "seksyen", "section"}
 
 
 def _area_words(text: str) -> set[str]:
@@ -326,7 +350,11 @@ def loss_postcode_pick(place: str, printed: str, party_addrs: list[str], office_
     words = _area_words(place)
     if words:
         for addr in party_addrs:
-            m = re.search(r"\b\d{5}\b", addr or "")
+            pc_a = my_postcode.address_postcode(addr or "")  # review r13: the address's own postcode, never a lot number
+            m = [pc_a] if pc_a else None
+            got = my_postcode.lookup(m[0]) if m else None
+            if state and got and my_postcode._area(got[1]) != my_postcode._area(state):  # r15: KL / Selangor / Putrajaya as one
+                continue  # review r6: a party living in another state is never "the same area"
             if m and words & _area_words(re.sub(r"\b\d{5}\b", " ", addr)):
                 return m[0], "a party's address in the same area as the accident place"
     pc = (re.search(r"\b\d{5}\b", office_pc or "") or [""])[0]
@@ -397,7 +425,7 @@ def _person(p: dict | None, today: date) -> dict:
     passport = bool(re.search(r"[A-Za-z]", nric)) and not is_company(_s(p.get("name")))
     addr, state = _s(p.get("address")), state_name(_s(p.get("state")))
     city = city_name(_s(p.get("city")), addr)
-    postcode = (re.search(r"\b\d{5}\b", _s(p.get("postcode"))) or re.search(r"\b\d{5}\b", addr) or [""])[0]
+    postcode = (re.search(r"\b\d{5}\b", _s(p.get("postcode"))) or [""])[0] or my_postcode.address_postcode(addr, state)  # r13: never a lot number
     guessed = ""
     if not city and (addr or postcode):  # owner 2026-11-28: never stop on a missing city; the guess is said on the case
         city, state, guessed = guess_city(postcode=postcode, state=state, address=addr)

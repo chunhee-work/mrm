@@ -16,6 +16,18 @@ import { uploadPhotos } from "./upload";
 import { loginUrl } from "@/lib/next-path";
 
 /** `at` = when the case was uploaded (ISO); `dup` = another tab has the same plate, so the time tells them apart (shown in the page language, R3-B08). */
+// Photos going up, per case, for the life of the page (review r7): closing the photo window does not stop an upload, and its
+// registration takes 完成 back when it lands. So the guard and the leave warning live here, not in one desk.
+const UPLOADING = new Map<string, number>(); // uploads going up per case (review r8: two desks of one case can each run one)
+const leaveWarn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+function uploading(cid: string, on: boolean) {
+  const n = (UPLOADING.get(cid) ?? 0) + (on ? 1 : -1);
+  if (n > 0) UPLOADING.set(cid, n); else UPLOADING.delete(cid);
+  if (typeof window === "undefined") return;
+  window.removeEventListener("beforeunload", leaveWarn);
+  if (UPLOADING.size) window.addEventListener("beforeunload", leaveWarn);
+}
+
 export type DeskTab = { id: string; plate: string; carModel: string | null; done: boolean; photos: number; at: string; dup: boolean; edited: number; workshop?: string | null };
 type Reply = { ok: boolean; status: number; body: Record<string, unknown> };
 
@@ -67,6 +79,18 @@ const TAB = {
  * One case, no tab strip, no step bar (the line has one), the page address is left alone, keys work only while the focus is inside
  * the desk, and the photos scroll in a box of their own. `onDone` runs after 完成 went through, so the first page reads the case again.
  */
+/** The on-site model is not available and the user did not choose the other way: nothing names the waiting photos now. */
+function noNamer(raw: CaseState): boolean {
+  const claude = !!raw.model?.claude && raw.model?.fallback === "ask";
+  return raw.model?.state === "unavailable" && !claude && raw.photos.some((p) => (p.state === "pending" || p.state === "running") && !p.finalName);
+}
+/** ...so those photos ask the adjuster for a name. The same view for what the page shows AND for what 完成 and its jump act on:
+ * with the raw states 完成 said "still being named" and never walked to them (review 2026-12-18). */
+function askForNames(raw: CaseState): CaseState {
+  return { ...raw, photos: raw.photos.map((p) => ((p.state === "pending" || p.state === "running") && !p.finalName ? { ...p, state: "failed", error: "worker: not available", modelName: null } : p)) };
+}
+const asShown = (raw: CaseState): CaseState => (noNamer(raw) ? askForNames(raw) : raw);
+
 export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial, embedded = false, onDone, onFinished, barExtra }: { orgId: string; tabs: DeskTab[]; initialId: string; initial?: CaseState; embedded?: boolean; onDone?: () => void; onFinished?: (said: string, status: string) => void; barExtra?: React.ReactNode }) {
   const { lang } = useT();
   const t = useMemo(() => photoT(lang), [lang]);
@@ -203,8 +227,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
     const claude = !!raw.model?.claude && raw.model?.fallback === "ask";
     // the on-site model is not available and the user did not choose Claude: nothing names the waiting photos now, so they ask the
     // adjuster for a name (Done walks to them) until Retry brings the model back
-    if (raw.model?.state === "unavailable" && !claude && raw.photos.some((p) => (p.state === "pending" || p.state === "running") && !p.finalName))
-      return { ...raw, photos: raw.photos.map((p) => ((p.state === "pending" || p.state === "running") && !p.finalName ? { ...p, state: "failed", error: "worker: not available" } : p)) };
+    if (noNamer(raw)) return askForNames(raw);
     // shown as waiting only where the loop really tries them again (with the on-site model: only after the user chose Claude)
     return retrying && (!raw.model || claude) && raw.photos.some((p) => canRetry(p, !!raw.model)) ? { ...raw, photos: raw.photos.map((p) => (canRetry(p, !!raw.model) ? { ...p, state: "pending" } : p)) } : raw;
   }, [raw, retrying]);
@@ -377,10 +400,21 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
     w.busy = true;
     let job: { target: string | null; session?: string } = { target, session };
     let saved = true;
+    try {
     for (;;) {
       const base = server.current.get(id) ?? p;
       w.by = job.session;
       const r = await api("PATCH", `/api/cases/${cid}/photos/${id}`, { finalName: job.target, version: base.version });
+      if (r.ok && !r.body?.photo) {
+        // review r7: saved, but the answer was lost after its headers: what is stored is not known, so it counts as not saved
+        // (完成 then waits) and the page reads the case again instead of trusting the name on screen
+        w.next = undefined;
+        saved = false;
+        patchPhoto(cid, id, () => base);
+        say(tRef.current(failKey(r)));
+        void load(cid, true);
+        break;
+      }
       if (r.ok) {
         const row = r.body.photo as Photo;
         if (job.session) savedBy.current = { session: job.session, name: row.finalName };
@@ -411,8 +445,10 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
       }
       break;
     }
-    w.busy = false;
-    w.by = undefined;
+    } finally {   // review r7: a throw never leaves this photo's saves held for the rest of the visit
+      w.busy = false;
+      w.by = undefined;
+    }
     return saved;
   }, [patchPhoto, cancelDone, setDoneLocal, touch, say, load, foreignName]);
   const rename = useCallback((cid: string, id: number, target: string | null, session?: string) => track(cid, renameNow(cid, id, target, session)), [track, renameNow]);
@@ -427,13 +463,16 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
     if (!base) { undo.current.dropPhoto(e.caseId, e.photoId); say(tRef.current("undoNone")); return; }
     w.busy = true;
     const req = api("PATCH", `/api/cases/${e.caseId}/photos/${e.photoId}`, { finalName: e.prev, version: base.version });
-    void track(e.caseId, req.then((x) => x.ok));
+    void track(e.caseId, req.then((x) => x.ok && !!x.body?.photo)); // review r8: a 200 whose answer was lost is not a known save
     const r = await req;
     w.busy = false;
     const queued = w.next; // a name picked while the undo was on its way: it goes out next, on top of the undo
     w.next = undefined;
     if (r.ok || (r.status === 409 && r.body.photo)) touch(e.caseId);
-    if (r.ok) {
+    if (r.ok && !r.body?.photo) {
+      say(tRef.current("undoFailed")); // review r8: saved or not is unknown: the stored names come back, the queued pick still goes
+      await load(e.caseId, true).catch(() => {}); // r9: awaited, so the queued pick goes on the stored version, not a stale one
+    } else if (r.ok) {
       const row = r.body.photo as Photo;
       undo.current.done(e, row.version);
       server.current.set(row.id, row);
@@ -518,8 +557,9 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
   // ───────────── done: ONE click. Unnamed photos block it and the page walks you to them ─────────────
   const jumpUnnamed = useCallback(() => {
     const cid = caseRef.current;
-    const c = statesRef.current[cid];
-    if (!c) return;
+    const c0 = statesRef.current[cid];
+    if (!c0) return;
+    const c = asShown(c0);
     const target = nextUnnamed(c.photos, lastJump.current); // first click: the first unnamed photo; the next click: the next one
     if (!target) return;
     lastJump.current = target.id;
@@ -554,18 +594,20 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
       if (!statesRef.current[cid]) return false;
       // photos still going up: they are registered after the upload and that takes Done back, so a Done now would say
       // "confirmed" and then quietly not be (the case never reaches the worker)
-      if (upRef.current && cid === caseRef.current) { say(tt("doneUpWait")); return false; }
       // What the button said when it was pressed decides between "finish" and "take back": a failed save reloads the case
       // while this press waits, and a "Finished" that reload brings back must not turn a press on 完成 into taking it back.
       const wasDone = statesRef.current[cid].done;
+      // review r19: only a send waits for the upload; taking 完成 back is always safe
+      if (!wasDone && UPLOADING.has(cid)) { say(tt("doneUpWait")); return false; } // that case's own upload, even from a desk since closed
       // What is still on its way goes first: a name left in the box, then every save of this case. 完成 is pressed on what is stored;
       // a save that reached the server after it would take it back while the page still said "Finished".
       const e = editingRef.current;
       if (caseRef.current === cid && e && !(e.guard !== undefined && e.text === e.guard)) commitEdit(false);
       const failedBefore = failed(cid);
       await settle(cid);
-      const c = statesRef.current[cid];
-      if (!c) return false;
+      const c0 = statesRef.current[cid];
+      if (!c0) return false;
+      const c = asShown(c0);
       // The press counts for the case it was made on, also when another case has been opened while the saves finished:
       // only the steps on the screen are for the case in front (donePress).
       const here = () => caseRef.current === cid;
@@ -604,8 +646,9 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
           // a save that hung past the first wait and failed only now: 完成 went out on the old name. It is taken back and the
           // failure stays on screen, as when the save fails before 完成 is sent.
           if (failed(cid) !== failedBefore) {
-            await api("PUT", `/api/cases/${cid}/photos/done`, { done: false }, 60_000);
-            setDoneLocal(cid, false);
+            const back = await api("PUT", `/api/cases/${cid}/photos/done`, { done: false }, 60_000);
+            if (back.ok) setDoneLocal(cid, false); // review r22: a take-back that failed too leaves the done state to the reload below
+            else say(tt("saveFailed"));
             void load(cid, true);
             onDoneRef.current?.();
             return false;
@@ -818,10 +861,12 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
     const cid = caseRef.current;
     const tt = tRef.current;
     upRef.current = true;
+    uploading(cid, true);
     setUp({ done: 0, total: files.length });
     let rep;
     try { rep = await uploadPhotos(cid, orgId, files, (done, total) => setUp({ done, total })); }
-    catch { rep = { added: [], duplicates: [], failed: files.map((f) => ({ name: f.name, reason: "upload" })), unchecked: 0 }; }
+    catch { rep = { added: [], duplicates: [], failed: files.map((f) => ({ name: f.name, reason: "upload" })), unchecked: 0, maybe: 0 }; }
+    finally { uploading(cid, false); }
     upRef.current = false;
     setUp(null);
     await load(cid, true);
@@ -836,8 +881,9 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
       parts.push(`${tt("up.failed", { n: rep.failed.length })}${["heic", "type", "size", "limit"].includes(why) ? `: ${tt(`up.${why}`)}` : why === "status" ? `: ${tt("block.status")}` : ""}`);
     }
     if (rep.unchecked) parts.push(tt("up.unchecked", { n: rep.unchecked }));
+    if (rep.maybe) parts.push(tt("up.maybe", { n: rep.maybe }));
     say(parts.length ? parts.join(" · ") : tt("up.none"));
-    if (rep.added.length) onDoneRef.current?.(); // inside a first-page line: the line's counts and step dots follow the new photos
+    if (rep.added.length || rep.maybe) onDoneRef.current?.(); // inside a first-page line: the line's counts and step dots follow the new photos
   }, [up, orgId, load, say]);
   useEffect(() => {
     if (!up) return;

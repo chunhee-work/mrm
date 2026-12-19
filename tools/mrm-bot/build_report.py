@@ -6,13 +6,21 @@ _here=os.path.dirname(os.path.abspath(__file__)); MP=None
 for _c in (os.path.join(_here,"..","..","worker","autopilot_worker","my_postcode.py"),os.path.join(_here,"..","batch","my_postcode.py"),os.path.join(_here,"my_postcode.py")):
     if os.path.exists(_c):
         _sp=importlib.util.spec_from_file_location("my_postcode",_c);MP=importlib.util.module_from_spec(_sp);_sp.loader.exec_module(MP);break
+import datetime;_YEAR=datetime.date.today().year
 C=json.load(open(sys.argv[1]));X=json.load(open(sys.argv[2]));E=json.load(open(sys.argv[3]))
 def dg(n):
     n=''.join(c for c in str(n) if c.isdigit())
     if len(n)!=12: return "",""
-    yy=int(n[:2]);y=2000+yy if yy<=8 else 1900+yy
+    yy=int(n[:2]);y=2000+yy if 2000+yy<=_YEAR-16 else 1900+yy   # a driver is at least 16 (worker report_spec.nric_dob_gender)
     return f"{n[4:6]}/{n[2:4]}/{y}",("Male" if int(n[-1])%2 else "Female")
-def ex(d): return "10" if not d else str(max(1,min(2026-int(d[-4:])-17,60)))
+def ex(d,on=None):
+    # playbook 04: full years of age ON THE ACCIDENT DATE - 18 (worker report_spec.driving_exp); no accident date -> today
+    m=re.match(r"(\d{2})/(\d{2})/(\d{4})$",d or "")
+    if not m: return "10"
+    a=re.match(r"(\d{2})/(\d{2})/(\d{4})$",str(on or ""));t=datetime.date.today()
+    ty,tm,td=(int(a.group(3)),int(a.group(2)),int(a.group(1))) if a else (t.year,t.month,t.day)
+    age=ty-int(m.group(3))-((tm,td)<(int(m.group(2)),int(m.group(1))))
+    return str(max(1,min(age-18,60)))
 R={}
 for p,c in C.items():
     if p not in E: continue
@@ -53,9 +61,9 @@ for p,c in C.items():
      "police":c["police"]["reportno"],"policeDate":ac["date"],"policeTimeBand":str(min(int(ac["time"][:2])+2,22)).zfill(2),"policeStation":c["police"]["station"],
      "lossDescCat":"Motor Collision" if tm else ("Head to Rear" if "rear" in ac["impact"] else "Head to Side"),
      "accPlace":ac["place"],"lossState":ac["state"],"lossCity":ac["city"],"lossPostcode":ac["postcode"],
-     "insured":ins,"insDriver":dict(drv,exp=ex(idob)),
+     "insured":ins,"insDriver":dict(drv,exp=ex(idob,ac.get("date"))),
      "claimant":{"isCompany":bool(cl.get("isCompany")),"name":cl["name"],"nric":cl["nric"],"dob":cdob,"gender":cg,"addr":cl["addr"],"state":cl["state"],"city":cl["city"],"postcode":cl["postcode"],"phone":cl["phone"]},
-     "clmDriver":{"name":dn,"nric":dnr,"idType":"NRIC","dob":mdob,"gender":mg,"exp":ex(mdob)},
+     "clmDriver":{"name":dn,"nric":dnr,"idType":"NRIC","dob":mdob,"gender":mg,"exp":ex(mdob,ac.get("date"))},
      "veh":{"eng":ve["engine"],"jpjLogbook":"-","jpjReg":xv["regDate"],"manYear":ve["year"],"cc":ve["cc"],"assembly":"Locally Assembled","vehClass":"Private","colour":ve["colour"],"fuel":"Petrol","odo":odo,"body":xv["body"]},
      "afplate":af["plate"],"impact":ac["impact"],"betterment":"","isCompanyInsured":False}
     if tm: R[p].update(damType="THIRD PARTY PROPERTY DAMAGE",lossSelect="Collision")

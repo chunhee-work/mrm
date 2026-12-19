@@ -8,7 +8,8 @@ import ConfirmDelete from "./confirm-delete";
 import BackLink from "./back-link";
 import { bucketOf, inView, type View } from "./status";
 import { whenOf } from "@/lib/fmt-when";
-import type { Stop } from "@/lib/case-stop";
+import { systemBusy } from "@/lib/case-steps";
+import { stopSay, type Stop } from "@/lib/case-stop";
 
 /** One case as the first page and the table need it. */
 export type CaseRow = {
@@ -65,7 +66,7 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
   const [ask, setAsk] = useState<CaseRow | null>(null); // the row the pop-up asks about
 
   const mine = (view ? rows.filter((r) => inView(r, view)) : rows).filter((r) => !gone.has(r.id));
-  const live = mine.some((r) => ["uploaded", "reading", "phase_a", "phase_b", "checking"].includes(r.status));
+  const live = mine.some((r) => !r.stop && !r.canDelete && ["uploaded", "reading", "phase_a", "phase_b", "checking"].includes(r.status));
   useEffect(() => {
     if (!live) return;
     // not in a hidden tab, and not while offline: a refresh that cannot reach the server makes Next load the whole page again,
@@ -93,16 +94,26 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
     const b = bucketOf(r);
     if (b === "closed") return <><Tick className="h-4 w-4 shrink-0 text-go" /><span className="min-w-0 truncate">{t("dash.done")}</span></>;
     const wait = (say: string) => <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-amber" /><span className="min-w-0 truncate font-semibold">{say}</span></>;
-    if (b === "active" && r.status === "checking") return <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" /><span className="min-w-0 truncate">{t(alone ? "list.s.checkingAlone" : "list.s.checking")}</span></>;
-    if (b === "active") return <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" /><span className="min-w-0 truncate">{t(r.chromeWait === "full" ? "list.s.chromeFull" : r.chromeWait === "broken" ? "list.s.chromeBroken" : r.chromeWait === "car" ? "list.s.chromeCar" : alone ? "list.s.merimenAlone" : "list.s.merimen")}</span></>;
+    // review r9-r11: the SAME order as the first page's line (home.tsx useAct; keep the two in step): a failed read, the missing
+    // documents, a stop with a fix, the workshop Confirm, the photos, then any other stop or our-side failure, then the worker's state
     if (b === "hold") return wait(t("dash.d.failed"));
     if (b === "docs") {
       if (r.status !== "pending_doc") return <><Working className="shrink-0 text-scan" /><span className="min-w-0 truncate">{t("list.s.reading")}</span></>;
       const docs = (r.pendingDoc ?? "").split("; ").filter((d) => d.trim()).length;
       return wait(docs ? t("dash.d.missingN", { n: String(docs) }) : t("dash.d.missingAny"));
     }
-    if (!r.deskTotal) return wait(t(alone ? "list.s.photosAddAlone" : "list.s.photosAdd"));
-    return wait(r.deskConfirm ? t(alone ? "list.s.photosN" : "dash.d.photosN", { n: String(r.deskConfirm), total: String(r.deskTotal) }) : t(alone ? "list.s.photosPress" : "dash.d.photosPress", { total: String(r.deskTotal) }));
+    if (r.stop && (r.stop.retry || r.stop.field)) return wait(t(stopSay(r.stop)));
+    if (r.wsAsk && (b === "photos" || b === "active")) return wait(t("tray.act.ws"));
+    if (b === "photos") {
+      if (!r.deskTotal) return wait(t(alone ? "list.s.photosAddAlone" : "list.s.photosAdd"));
+      return wait(r.deskConfirm ? t(alone ? "list.s.photosN" : "dash.d.photosN", { n: String(r.deskConfirm), total: String(r.deskTotal) }) : t(alone ? "list.s.photosPress" : "dash.d.photosPress", { total: String(r.deskTotal) }));
+    }
+    if (r.stop) return wait(t(stopSay(r.stop)));
+    if (r.canDelete) return wait(t("ev.w.error"));
+    // review r12: a Chrome wait comes before "checking", as on the first page (home.tsx useAct)
+    if (r.status === "checking" && !r.chromeWait) return <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" /><span className="min-w-0 truncate">{t(alone ? "list.s.checkingAlone" : "list.s.checking")}</span></>;
+    if (!r.chromeWait && !systemBusy(r)) return wait(t("list.s.waitingAlone"));
+    return <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" /><span className="min-w-0 truncate">{t(r.chromeWait === "full" ? "list.s.chromeFull" : r.chromeWait === "broken" ? "list.s.chromeBroken" : r.chromeWait === "car" ? "list.s.chromeCar" : alone ? "list.s.merimenAlone" : "list.s.merimen")}</span></>;
   };
 
   return (

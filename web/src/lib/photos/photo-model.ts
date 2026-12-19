@@ -233,6 +233,6 @@ async function noteUnavailable(c: CaseLike): Promise<void> {
   const plate = (c.plate || "").replace(/[<>&"]/g, "");
   // one try per job (a failed send is logged by the caller; the timeline line and the banner still tell the user)
   await sendEmail(owner.email, `Photo model not available${plate ? `: ${plate}` : ""}`,
-    `<p>The on-site photo model could not name the photos of case ${plate || c.id}. Nothing was named by Claude.</p>` +
+    `<p>The on-site photo model could not name the photos of case ${plate || c.id}.</p>` +
     `<p>Open the photos of the case and press Retry.${link ? ` <a href="${link}">${link}</a>` : ""}</p>`, "other");
 }

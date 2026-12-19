@@ -1,6 +1,6 @@
 import "server-only";
 import { r2PhotoAlive } from "@/lib/worker-beat";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import {
   canonName, doneBlock, isPermutation, pathInCase, statusAfterRegister,
@@ -375,6 +375,7 @@ export async function registerPhotos(c: CaseRow, orgId: string, raw: unknown): P
 
   let added: PhotoRow[] = [];
   const strays: string[] = []; // blobs of identical files: not kept
+  const limited: string[] = []; // past the photo cap: not kept
   for (let attempt = 0; attempt < 3 && items.length; attempt++) {
     const have = await db.select({ hash: P.contentHash, blobPath: P.blobPath, origN: P.origN, position: P.position }).from(P).where(eq(P.caseId, c.id));
     const hashes = new Set(have.map((h) => h.hash).filter(Boolean) as string[]);
@@ -392,7 +393,13 @@ export async function registerPhotos(c: CaseRow, orgId: string, raw: unknown): P
     }
     items = fresh;
     if (!items.length) break;
-    if (have.length + items.length > MAX_PHOTOS) return fail(400, "limit", { max: MAX_PHOTOS });
+    if (have.length + items.length > MAX_PHOTOS) {
+      // review r27: the photos that still fit go in (in file order); only the ones past the cap are refused, named, and not kept
+      const room = Math.max(0, MAX_PHOTOS - have.length); // a full case (or one another tab filled meanwhile) has none: every new photo is refused, what was stored stays (review r28)
+      for (const it of items.slice(room)) { limited.push(it.name); strays.push(it.blobPath, it.thumbPath); }
+      items = items.slice(0, room);
+      if (!items.length) break;
+    }
     const baseN = have.reduce((m, h) => Math.max(m, h.origN), 0);
     const basePos = have.reduce((m, h) => Math.max(m, h.position + 1), 0);
     try {
@@ -441,8 +448,14 @@ export async function registerPhotos(c: CaseRow, orgId: string, raw: unknown): P
   const all = [...before, ...added];
   // a file that a photo kept in this request points at is never cleaned up
   const kept = new Set(all.flatMap((p) => [p.blobPath, p.thumbPath]));
+  // review r27: nor one any stored photo of the case uses (the same picture as IMG_1.jpeg and IMG_1.jpg shares its small copy)
+  const strayList = [...new Set(strays)].filter((p) => !kept.has(p));
+  if (strayList.length) {
+    for (const r of await db.select({ b: P.blobPath, t: P.thumbPath }).from(P)
+      .where(and(eq(P.caseId, c.id), or(inArray(P.blobPath, strayList), inArray(P.thumbPath, strayList))))) { kept.add(r.b); if (r.t) kept.add(r.t); }
+  }
   await Promise.all([...new Set(strays)].filter((p) => !kept.has(p)).map((p) => deletePhoto(p).catch(() => {})));
-  return ok({ added: all.map(photoDto), inserted: added.length, duplicates, rejected }); // inserted: new rows of this call (not a retry's)
+  return ok({ added: all.map(photoDto), inserted: added.length, duplicates, rejected, limited }); // inserted: new rows of this call (not a retry's)
 }
 
 /** Deletes blobs that were uploaded but will not be registered. A path that belongs to a stored photo is refused. */

@@ -39,7 +39,7 @@ export function planConfig(full) {
   }
 }
 
-// ── Pure rules (test/plan-review.test.mjs) ───────────────────────────────────────────────────────────────────────────────
+// ── Pure rules (scripts/plan-review.test.mjs) ───────────────────────────────────────────────────────────────────────────────
 
 const NAMES = { grok: 'Grok', dots: 'Dots' }
 const PREFIX = { grok: 'G', dots: 'D' }
@@ -47,12 +47,18 @@ const PREFIX = { grok: 'G', dots: 'D' }
 /** The review comment's heading id, e.g. «Grok plan review GPR-12-2». */
 export const reviewId = (who, issue, round) => `${who === 'grok' ? 'GPR' : 'DPR'}-${issue}-${round}`
 
+/** The account the plan-review workflow posts as (its GITHUB_TOKEN). */
+export const REVIEW_BOT = 'github-actions[bot]'
+
 /** A reviewer's reviews on an issue, oldest first: { id, round, clean, at }. */
-export function reviewsOf(who, comments, issue) {
+export function reviewsOf(who, comments, issue, authors = [REVIEW_BOT]) {
   const re = new RegExp(`^${NAMES[who]} plan review (${who === 'grok' ? 'GPR' : 'DPR'}-${issue}-(\\d+))`, 'm')
   const out = []
   const seen = new Set()
   for (const c of comments) {
+    // only reviews by the workflow itself or a trusted account (the Grok routine comments as the owner): on a public repository
+    // anyone can write a comment that looks like a clean review (and use up the rounds). Review 2026-12-18.
+    if (!authors.includes(c.user?.login)) continue
     const m = re.exec(String(c.body ?? ''))
     if (!m || seen.has(m[1])) continue
     seen.add(m[1])
@@ -73,7 +79,7 @@ export function monthSpend(comments, now = Date.now()) {
   const start = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)
   let usd = 0
   for (const c of comments) {
-    if (Date.parse(c.created_at) < start) continue
+    if (Date.parse(c.created_at) < start || c.user?.login !== REVIEW_BOT) continue  // a stranger's marker must not pause Dots
     const m = /<!-- plan-review:dots usd=([\d.]+) -->/.exec(String(c.body ?? ''))
     if (m) usd += Number(m[1])
   }
@@ -109,7 +115,18 @@ export function planLine(body) {
  * The gate. `comments` are the plan issue's comments. Green when every enabled reviewer's newest review is clean or at the
  * round cap, and a trusted «Reviews resolved» comment follows the newest review of each.
  */
-export function judgeGate({ prBody, prLabels, comments, issue, pcfg }) {
+/**
+ * The gate's switch. The config says the gate is on; the repository variable PLAN_REVIEW_ENABLED can turn it off, but only with
+ * the exact word `false`. A missing or mistyped variable (deleted, renamed, `True`) is 'bad' and fails the check: it used to
+ * read as "gate off" and turned the required check green on every PR with no sign (review 2026-12-18).
+ */
+export function gateSwitch(value, pcfg) {
+  if (!pcfg.enabled || !pcfg.gate) return 'off'
+  const v = String(value ?? '').trim()
+  return v === 'true' ? 'on' : v === 'false' ? 'off' : 'bad'
+}
+
+export function judgeGate({ prBody, prLabels, comments, issue, pcfg, planIssue }) {
   const line = planLine(prBody)
   if (line.kind === 'missing') return { green: false, why: 'the PR body needs one line «Plan: #N», or «Plan: none (reason)» with a fix label' }
   if (line.kind === 'none') {
@@ -118,12 +135,24 @@ export function judgeGate({ prBody, prLabels, comments, issue, pcfg }) {
     return { green: true, why: 'a fix, exempt from plan review' }
   }
   if (issue !== undefined && line.n !== issue) return { green: false, why: 'internal: wrong plan issue' }
-  let newest = 0
+  if (planIssue !== undefined) {
+    // the number must name a real plan: an open issue with the plan label, not any issue that was once reviewed and resolved
+    const labels = (planIssue?.labels ?? []).map((l) => (typeof l === 'string' ? l : l?.name))
+    if (!planIssue || planIssue.pull_request) return { green: false, why: `#${line.n} is not a plan issue` }
+    if (!labels.includes(pcfg.planLabel)) return { green: false, why: `#${line.n} does not carry the «${pcfg.planLabel}» label` }
+    if (planIssue.state !== 'open') return { green: false, why: `#${line.n} is closed: a plan covers the PR that builds it, open a new plan issue` }
+  }
+  // review r8: a plan whose text changed after its reviews is not the plan that was reviewed (lastEditedAt: the body's last edit;
+  // REST updated_at moves with every comment). The gate passes the edit time, or false when it could not be read (fails closed).
+  const edited = planIssue?.lastEditedAt
+  if (edited === false) return { green: false, why: `could not read when #${line.n} was last edited: run the check again` }
+  let newest = edited ? Date.parse(edited) : 0
   for (const who of pcfg.reviewers) {
-    const rs = reviewsOf(who, comments, line.n)
+    const rs = reviewsOf(who, comments, line.n, [REVIEW_BOT, ...pcfg.trusted])
     if (!rs.length) return { green: false, why: `#${line.n} has no ${NAMES[who]} review yet` }
     const last = rs.at(-1)
     if (!last.clean && last.round < pcfg.maxRounds) return { green: false, why: `${last.id} is not clean (round ${last.round} of ${pcfg.maxRounds}): answer it, fix the plan, ask again` }
+    if (edited && Date.parse(last.at) < Date.parse(edited)) return { green: false, why: `#${line.n} was edited after its newest ${NAMES[who]} review: ask for a review again` }
     newest = Math.max(newest, Date.parse(last.at))
   }
   const resolved = comments.some(
@@ -198,7 +227,7 @@ async function review(full, which) {
   const answers = comments.filter((c) => pcfg.trusted.includes(c.user?.login) && /^\s*\**Answers to/i.test(c.body ?? '')).map((c) => c.body).join('\n\n---\n\n')
   const who = which === 'both' ? pcfg.reviewers : [which].filter((w) => pcfg.reviewers.includes(w))
   for (const w of who) {
-    const round = reviewsOf(w, comments, n).length + 1
+    const round = reviewsOf(w, comments, n, [REVIEW_BOT, ...pcfg.trusted]).length + 1
     if (round > pcfg.maxRounds) {
       await gh(`/issues/${n}/comments`, { method: 'POST', body: { body: `${NAMES[w]} has reviewed this plan ${pcfg.maxRounds} times (the cap); no further round.` } })
       continue
@@ -226,9 +255,13 @@ async function review(full, which) {
     }
     // dots
     if (!env.OPENAI_API_KEY) { log('OPENAI_API_KEY not set'); continue }
-    const spent = monthSpend(await all(`/issues/comments?since=${new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString()}`))
+    const month = await all(`/issues/comments?since=${new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString()}`)
+    // review r10: a full 1,000-comment read may miss later spend markers: fail closed (count it as the ceiling reached)
+    const spent = month.length >= 1000 ? pcfg.dots.monthlyCeilingUsd : monthSpend(month)
     if (spent >= pcfg.dots.monthlyCeilingUsd) {
-      await gh(`/issues/${n}/comments`, { method: 'POST', body: { body: `Dots is paused: this month's reviews have used US$${spent} of the US$${pcfg.dots.monthlyCeilingUsd} ceiling.` } })
+      await gh(`/issues/${n}/comments`, { method: 'POST', body: { body: month.length >= 1000
+        ? `Dots is paused: this month's spend could not be counted (over 1,000 comments in the repository this month).`
+        : `Dots is paused: this month's reviews have used US$${spent} of the US$${pcfg.dots.monthlyCeilingUsd} ceiling.` } })
       continue
     }
     const out = await chat('https://api.openai.com/v1/chat/completions', env.OPENAI_API_KEY, pcfg.dots.model, prompt)
@@ -237,15 +270,40 @@ async function review(full, which) {
   }
 }
 
+/** When the plan's text was last edited (null: never), or false when GitHub did not answer. GraphQL only: REST has no such field. */
+async function lastEdited(n) {
+  const [owner, name] = REPO.split('/')
+  try {
+    const r = await fetch('https://api.github.com/graphql', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${env.GITHUB_TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ query: 'query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){lastEditedAt}}}', variables: { o: owner, r: name, n } }),
+    })
+    const j = await r.json()
+    const issue = j?.data?.repository?.issue
+    return r.ok && issue ? (issue.lastEditedAt ?? null) : false
+  } catch {
+    return false
+  }
+}
+
 async function gate(full) {
   const pcfg = planConfig(full)
   const out = (k, v) => env.GITHUB_OUTPUT && appendFileSync(env.GITHUB_OUTPUT, `${k}=${v}\n`)
-  if (env.PLAN_REVIEW_ENABLED !== 'true' || !pcfg.enabled || !pcfg.gate) return log('gate off: green')
+  const sw = gateSwitch(env.PLAN_REVIEW_ENABLED, pcfg)
+  if (sw === 'off') return log('gate off: green')
+  if (sw === 'bad') {
+    console.log('❌ the repository variable PLAN_REVIEW_ENABLED must be exactly «true» (or «false» to turn the gate off); it is missing or mistyped')
+    out('why', 'PLAN_REVIEW_ENABLED is missing or mistyped')
+    process.exit(1)
+  }
   const ev = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'))
   const pr = ev.pull_request ?? (await gh(`/pulls/${ev.issue?.number}`))
   const line = planLine(pr.body)
   const comments = line.kind === 'plan' ? await all(`/issues/${line.n}/comments`) : []
-  const v = judgeGate({ prBody: pr.body, prLabels: pr.labels.map((l) => l.name), comments, pcfg })
+  const planIssue = line.kind === 'plan' ? await gh(`/issues/${line.n}`).catch(() => null) : undefined
+  if (planIssue) planIssue.lastEditedAt = await lastEdited(line.n)
+  const v = judgeGate({ prBody: pr.body, prLabels: pr.labels.map((l) => l.name), comments, pcfg, planIssue })
   console.log(`${v.green ? '✅' : '❌'} ${v.why}`)
   out('why', v.why)
   if (!v.green) process.exit(1)

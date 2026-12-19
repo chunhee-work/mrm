@@ -38,9 +38,20 @@ _BADGE_MAKE.update({m: "HONDA" for m in ("CITY", "JAZZ", "CIVIC", "ACCORD", "I-V
 _BADGE_MAKE.update({m: "NISSAN" for m in ("ALMERA", "LIVINA", "X-TRAIL", "NAVARA")})
 
 
+# review r18 (playbook 11: write the logo on the car): these makes sell other makes' cars with that make's badge on them
+_REBADGE = {"INOKOM": {"HYUNDAI"}, "NAZA": {"KIA", "PEUGEOT"}}
+_MAKE_ALIAS = {"MERCEDES": "MERCEDES-BENZ", "MERC": "MERCEDES-BENZ", "BENZ": "MERCEDES-BENZ", "VW": "VOLKSWAGEN"}
+
+
 def brand_of(vehicle):
-    w = (vehicle or "").upper().split()
-    return " ".join(w[:2]) if w[:2] in _TWO_WORD else (w[0] if w else "")
+    """The car's make as the badge names write it. review r4: "KIA/CERATO" gave the brand "KIA/CERATO" and "MERCEDES BENZ C200"
+    gave "MERCEDES" (the badge is "MERCEDES-BENZ"): split at a slash too, and the two-word Mercedes is one make."""
+    w = [x for x in re.split(r"[\s/]+", (vehicle or "").upper()) if x]
+    if w[:2] in _TWO_WORD:
+        return " ".join(w[:2])
+    if w[:2] == ["BMW", "MINI"]:   # review r18: the RC writes a MINI as "BMW MINI ..." (create_spec.make_and_model); its logo is MINI
+        return "MINI"
+    return _MAKE_ALIAS.get(w[0], w[0]) if w else ""
 
 
 def pick(top, final):
@@ -48,6 +59,16 @@ def pick(top, final):
     allowed alternatives from the next three."""
     name = next((n for n in (final(FIX.get(t, t)) for t in top) if n), None) or FIX.get(top[0], top[0])
     return name, alts_of(top, name, final)
+
+
+def pick_conf(top, final, conf):
+    """pick, plus the score that belongs to the picked name: the model's score is the top-1 name's. When the rules dropped that
+    name and a lower one was taken (or none was allowed), the row is unsure, never above the "sure" line (review 2026-12-18:
+    a 0.04 second name was stored at the banned top name's 0.92, so nobody was asked to confirm it)."""
+    name, alts = pick(top, final)
+    if name != final(FIX.get(top[0], top[0])):
+        conf = min(conf or 0, 0.59)
+    return name, alts, conf
 
 
 def alts_of(top, name, final):
@@ -69,6 +90,8 @@ def apply_case(rows, vehicle, norm, save=None):
                 alt = next((a for a in r.get("alts", []) if a and not any(re.search(b, a) for b in bans)), None)
                 if alt:
                     r["name"], r["conf"] = alt, min(r.get("conf", 0), 0.3)
+                else:
+                    r["conf"] = 0.0   # review r4: a name this car does not have, with nothing to take its place: the user looks
         save()
     # user 2026-11-30 (b13: 11 of 15 engine-bay shots came out "Engine Number" at 4-33%): a photo that shows the whole engine is
     # Engine Compartment; Engine Number only for the zoomed-in shot where the number can be read -> a low-confidence
@@ -120,16 +143,20 @@ def apply_case(rows, vehicle, norm, save=None):
             if n0:
                 r["conf"] = min(r.get("conf", 0), 0.59)
                 log.append(f"#{r.get('n', '?')}: banned {r['name']} -> {n0}")
+            else:   # no allowed name at all: the banned one stays as a placeholder, at no confidence (a person names it)
+                r["conf"] = 0.0
         r["name"] = n0 or r["name"]
         if brand and r["name"].endswith("Badge (LOGO)"):   # playbook 11: a bare logo badge = the car's brand, in CAPITALS
             r["name"] = r["name"].replace("(LOGO)", "(" + brand + ")")
+            if brand in _REBADGE:   # review r19: an Inokom / Naza may wear the Hyundai H / KIA / Peugeot logo: a person confirms
+                r["conf"] = min(r.get("conf", 0), 0.59)
         # user 2026-12-15 (b18 CDT2000 Vellfire got "Tailgate Badge (PERODUA)" x4): the badge follows the car model -> another
         # make's logo or another make's model badge becomes the car's own (its model word when that badge exists, else its brand)
         mb = re.match(r"^(Grille|Boot Lid|Tailgate) Badge \((.+)\)$", r["name"])
         if brand and mb and mb.group(2) != brand:
             owner = _BADGE_MAKE.get(mb.group(2))
-            if owner and owner != brand:
-                mw = next((w for w in vehicle.upper().split()[1:] if w in _BADGE_MAKE and _BADGE_MAKE[w] == brand), None)
+            if owner and owner != brand and owner not in _REBADGE.get(brand, ()):
+                mw = next((w for w in re.split(r"[\s/]+", vehicle.upper())[1:] if w in _BADGE_MAKE and _BADGE_MAKE[w] == brand), None)
                 is_logo = _BADGE_MAKE.get(mb.group(2)) == mb.group(2)   # another make's LOGO -> our logo; its MODEL badge -> our model word
                 new = "%s Badge (%s)" % (mb.group(1), brand if is_logo else (mw or brand))
                 log.append(f"#{r.get('n', '?')}: {r['name']} -> {new} (badge follows the car)")

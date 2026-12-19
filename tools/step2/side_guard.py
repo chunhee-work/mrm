@@ -46,6 +46,13 @@ def door_pos(s):
     return m.group(1).lower() if m else None
 
 
+def _end(n, pz):
+    """The END of the car a photo proves. A door or a front / centre pillar photo ("Door Front RH", "Front Pillar LH") names a
+    position along the side, not the front end: it never lets a front / rear END line through on its own (playbook 07, WYN5733:
+    side hit got front misc). A "Quarter Pillar RH" or "Door Back" photo IS a rear photo and keeps its zone. Review 2026-12-18."""
+    return None if (DOOR.search(n or "") or PILLAR.search(n or "")) else pz  # DOOR leaves out "Door Back" and "Door Mirror"
+
+
 def photos_of(names):
     """[(name, side, zone)] for the damage photos (views and ID shots left out)."""
     return [(n, side(n), zone(n)) for n in names if n and not VIEW.search(n)]
@@ -67,13 +74,13 @@ def why_not(item, kind, ph):
         if not any(SIDE_WALL.search(n) and (not s or ps == s) for n, ps, _ in ph):
             return f"no door / pillar photo on {s or 'that'} side"
         return None
-    if z and not any(pz == z for _, _, pz in ph):
+    if z and not any(_end(n, pz) == z for n, _, pz in ph):
         return f"no {z} photo (the hit is not at the {z})"
     if not s:
         return None
     if any(ps == s and (not z or not pz or pz == z) for _, ps, pz in ph):
         return None
-    hit_end = z and any(pz == z for _, _, pz in ph)
+    hit_end = z and any(_end(n, pz) == z for n, _, pz in ph)
     if kind == "R" and hit_end and (z == "front" or STRUCT.search(item)):
         return None   # rear hit: rear inner panels R on both sides; front hit: front R list on both sides (playbook 07)
     if kind == "N" and re.search(r"R\s*&\s*R", item):
@@ -285,8 +292,13 @@ def parse_rows(fetch, tries=3, sleep=None):
     for _ in range(tries):
         o = (fetch() or "").strip()
         try:
-            if "[" in o:
-                r = json.loads(o[o.index("["):])
+            # r30: a Node warning with a "[" may come first: try the last line that starts with "[", then the old cut
+            ln = [l for l in o.splitlines() if l.lstrip().startswith("[")]
+            for cand in list(reversed(ln)) + ([o[o.index("["):]] if "[" in o else []):
+                try:
+                    r = json.loads(cand)
+                except ValueError:
+                    continue
                 if isinstance(r, list):
                     return r
         except ValueError:

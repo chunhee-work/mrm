@@ -36,7 +36,7 @@ export const GET = photoRoute("cases.file", async ({ c, me, params }) => {
     status: 200,
     headers: {
       "Content-Type": type ?? "application/octet-stream",
-      "Content-Disposition": `${type ? "inline" : "attachment"}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(f.name)}`,
+      "Content-Disposition": `${type ? "inline" : "attachment"}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(f.name).replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase())}`,
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
       // a PDF or photo may show inside the Files window of our own page, never inside another site's

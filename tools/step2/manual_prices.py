@@ -261,8 +261,9 @@ def key(kind, desc, group) -> str:
 
 
 # ---- rules hash -------------------------------------------------------------------------------------------------------------------
+# review r25: hinge_cmt.py is not a price rule (its record survives a rules change on its own): left out
 RULE_FILES = ["tools/merimen-part-prices-data.md", "tools/price_lookup.py", "tools/price-refs/*.tsv", "tools/step2/manual_prices.py",
-              "tools/step2/hinge_cmt.py", "tools/step2/labour_table.json", "tools/step2/labour_table.py"]
+              "tools/step2/labour_table.json", "tools/step2/labour_table.py"]
 
 
 def rules_hash(root=REPO, files=RULE_FILES, data=None) -> str:
@@ -329,18 +330,26 @@ def apply(plan, *, plate, batch, case_id, model, rows, photo_names=None, lookup=
     rh = rules_hash(root)
     old = load(batch, plate)
     reuse = old.get("case_id") == str(case_id) and old.get("rules_hash") == rh
-    if old and not reuse:
-        out(f"PRICE {plate}: recorded prices not reused ({'other case' if old.get('case_id') != str(case_id) else 'rules changed'})")
-    data = {"case_id": str(case_id), "rules_hash": rh, "rows": {}, "hinge": old.get("hinge", {}) if reuse else {}}
+    if old and not reuse and old.get("case_id"):   # review r27: finish.py's hinge-only record has no case id: not another case
+        out(f"PRICE {plate}: recorded prices not reused ({'other case' if old.get('case_id') != str(case_id) else 'rules changed; settled answers kept'})")
+    data = {"case_id": str(case_id), "rules_hash": rh, "rows": {}, "hinge": old.get("hinge", {}) if old.get("case_id") in (str(case_id), None) else {}}  # r11: the person's hinge comments survive a rules change
     stops = []
-    for m in manual:
+    for m in list(manual):
         if not isinstance(m, list) or len(m) < 2:
             continue
         while len(m) < 5:
             m.append("" if len(m) != 3 else "1")
         k = key("manual", m[1], m[0])
         agent = money(m[2])
-        prev = (old.get("rows") or {}).get(k) if reuse else None
+        prev = (old.get("rows") or {}).get(k) if reuse or old.get("case_id") == str(case_id) else None
+        if prev and not reuse and not (prev.get("settled") and (prev.get("applied") or prev.get("source") == "removed in Merimen")):
+            prev = None  # review r10: after a rules change only the person's settled answers are kept; every other value is priced again
+        if prev and prev.get("settled") and not prev.get("applied") and prev.get("source") == "removed in Merimen" and norm(m[1]) not in nop:
+            # the person answered the stop by deleting the row: it is not added again (and not asked again) on a later apply
+            manual.remove(m)
+            data["rows"].setdefault(k, {**prev, "stop": None})
+            out(f"PRICE {plate} {m[1]}: removed by the person in Merimen, not added again")
+            continue
         if prev and prev.get("source") == "rows unread":
             prev = None  # a stop written only because the rows could not be read is never reused: price it again
         if prev and not prev.get("written"):
@@ -351,6 +360,12 @@ def apply(plan, *, plate, batch, case_id, model, rows, photo_names=None, lookup=
         elif stop_all and not prev:
             res = {"price": "0.00", "qty": str(m[3]) if m[3] else None, "source": "rows unread", "rows": 0, "twin": None,
                    "twin_price": None, "stop": stop_all, "note": None}
+        elif prev and prev.get("settled") and prev.get("applied") and norm(m[1]) not in nop:
+            # review 2026-12-18: a stop the person already answered (typed / confirmed the price, 完成) is not asked again on the next
+            # apply of the same case: their price is the value, and the row stays settled
+            res = {"price": prev["applied"], "qty": prev.get("qty") or (str(m[3]) if m[3] else None), "source": prev.get("source"),
+                   "rows": prev.get("rows", 0), "twin": prev.get("twin"), "twin_price": prev["applied"] if prev.get("twin") else None, "stop": None,
+                   "note": "price settled by the person reused", "settled": True}
         elif prev and prev.get("written") and norm(m[1]) not in nop:
             res = {"price": prev["written"], "qty": prev.get("qty") or (str(m[3]) if m[3] else None), "source": prev.get("source"),
                    "rows": prev.get("rows", 0), "twin": prev.get("twin"), "twin_price": prev.get("twin_price"), "stop": prev.get("stop"),
@@ -370,6 +385,10 @@ def apply(plan, *, plate, batch, case_id, model, rows, photo_names=None, lookup=
         data["rows"][k] = {"agent": agent, "written": res["price"], "applied": None, "source": res["source"], "rows": res["rows"],
                            "twin": res["twin"], "twin_price": res["twin_price"], "qty": res["qty"], "count": 1,
                            "stop": res["stop"], "stop_at": now() if res["stop"] else None}
+        if res.get("settled"):
+            data["rows"][k]["applied"], data["rows"][k]["settled"] = res["price"], True
+            if prev and prev.get("twin_forced"):  # a full apply keeps the mark: the settled twin price is never forced a second time (r6)
+                data["rows"][k]["twin_forced"] = prev["twin_forced"]
         tail = f" (agent wrote {agent}, ignored)" if agent and agent != res["price"] else ""
         out(f"PRICE {plate} {m[1]}: {res['price']} ({res['source']}, {res['rows']} rows){tail}" + (f" [{res['note']}]" if res["note"] else ""))
         if res["stop"]:
@@ -383,10 +402,17 @@ def apply(plan, *, plate, batch, case_id, model, rows, photo_names=None, lookup=
 def missing_after_apply(plan, rows, *, plate, out=print):
     """A plan manual row with no manual row on the page right after apply: a stop, never a silent fall-through."""
     page = page_rows(rows)
-    have = {r["full"].lower() for r in page if r["kind"] in ("manual", None)} | {r["name"].lower() for r in page if r["kind"] is None}
+    # review r20: counted per row, so two plan copies of one name (Door Striker Rear LH + Rear RH) need two rows on the page
+    have = [{r["full"].lower()} | ({r["name"].lower()} if r["kind"] is None else set()) for r in page if r["kind"] in ("manual", None)]
     gone = []
     for m in plan.get("manual") or []:
-        if isinstance(m, list) and len(m) > 1 and norm(m[1]).lower() not in have and norm(m[1])[:45].strip().lower() not in have:
+        if not (isinstance(m, list) and len(m) > 1):
+            continue
+        keys = {norm(m[1]).lower(), norm(m[1])[:45].strip().lower()}
+        at = next((i for i, h in enumerate(have) if h & keys), None)
+        if at is not None:
+            have.pop(at)
+        else:
             gone.append(norm(m[1]))
             out(f"PRICE STOP {plate} {norm(m[1])}: the manual row is not on the estimate after apply. Add it in Merimen, then press 完成 again")
     return gone
@@ -399,6 +425,14 @@ def settle(batch, plate, rows, *, pressed_at=None, out=print):
         return []
     page = page_rows(rows)
     left = []
+    if not page:
+        # the estimate rows could not be read (rows.mjs gave nothing): an empty page proves nothing. Every open stop stays open and
+        # is shown again; nothing is recorded as "removed in Merimen". Review 2026-12-18.
+        for k, ent in sorted(data["rows"].items()):
+            if ent.get("stop") and not ent.get("settled"):
+                left.append(k)
+                out(f"PRICE STOP {plate} {(k.split('|', 2) + [''])[1]}: {ent['stop']}. Check and type its price in Merimen, then press 完成 again")
+        return left
     for k, ent in sorted(data["rows"].items()):
         if not ent.get("stop") or ent.get("settled"):
             continue
@@ -421,7 +455,11 @@ def settle(batch, plate, rows, *, pressed_at=None, out=print):
             else:
                 res["confirmed"] += 1
                 ent["applied"], ent["source"] = p, "confirmed by 完成"
-        if res["removed"] and not got:
+        if ent.get("twin") and ent.get("applied"):
+            ent["twin_price"] = ent["applied"]  # the N/A catalogue twin follows the price the person settled (fillprices.py writes it)
+        if res["removed"] and not got and early:
+            res["zero"] += 1  # review r6: a row missing before anybody saw the stop was not removed by a person: the stop stays
+        elif res["removed"] and not got:
             ent["source"] = "removed in Merimen"
         out(f"PRICE SETTLE {plate} {desc}: written {written}, page {got or 'none'} -> " + ", ".join(f"{v} {n}" for n, v in res.items() if v))
         if res["zero"]:
@@ -440,6 +478,28 @@ def twin_prices(batch, plate) -> dict:
         if ent.get("twin") and ent.get("twin_price"):
             out[ent["twin"]] = ent["twin_price"]
     return out
+
+
+def settled_twins(batch, plate) -> dict:
+    """twin_prices, but only for a manual row whose price a PERSON settled (a price stop answered with 完成). Only these may be
+    written over a catalogue twin that already holds a price: a twin priced by the first run with no stop keeps whatever a person
+    typed over it later (playbook 08: a price the user gives wins). Review 2026-12-18 round 4."""
+    out = {}
+    for ent in (load(batch, plate).get("rows") or {}).values():
+        if ent.get("twin") and ent.get("twin_price") and ent.get("settled") and ent.get("applied") and money(ent["twin_price"]) == money(ent["applied"]) \
+                and ent.get("twin_forced") != money(ent["applied"]):   # written once: what a person types on the twin later stays (r5)
+            out[ent["twin"]] = ent["twin_price"]
+    return out
+
+
+def mark_twins_forced(batch, plate, twins) -> None:
+    """The settled price was written over these catalogue twins: never forced a second time for the same price."""
+    data = load(batch, plate); hit = False
+    for ent in (data.get("rows") or {}).values():
+        if ent.get("twin") in twins and ent.get("applied"):
+            ent["twin_forced"] = money(ent["applied"]); hit = True
+    if hit:
+        save(batch, plate, data)
 
 
 def main(argv):

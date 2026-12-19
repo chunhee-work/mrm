@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import hashlib
+import http.client
 import hmac
 import os
 import re
@@ -221,7 +222,8 @@ def fetch_private(target: str, req_url: str, headers: dict, *, opener=None, time
         try:
             write_private(target, within(once, deadline if deadline is not None else timeout * 3))
             return target
-        except OSError as e:  # URLError, a time-out, a reset connection and a hung read (TimeoutError) are all OSError
+        except (OSError, http.client.IncompleteRead) as e:  # URLError, a time-out, a reset connection, a hung read (TimeoutError) and a
+            # body cut off part-way (IncompleteRead: review r27) are all passing blips
             if not_there_final and getattr(e, "code", None) == 404:
                 raise  # another place is tried next (fetch_first): no point waiting for this one
             if wait is None:

@@ -248,7 +248,7 @@ Env var names (set in Vercel / worker env by the owner):
 From `CLAUDE.md` (they protect the owner's live Merimen accounts):
 - Never log in to Merimen with a password, never type a password anywhere. Users log in themselves in the live view.
 - Never build Merimen URLs for `dsp_docmanage` / `act_docinfo`, and never fetch files of other accounts' cases — both log the session out.
-- Don't close the owner's automation Chrome on the Mac mini (port 9222) or stop `keepalive.mjs`; the manual service uses it. Use your own Browserbase sessions for website work.
+- Don't close the Chrome windows on the Mac mini: the worker's automation Chrome is on port 9322, the owner's own hand-run Chrome on 9222. (Browserbase is dropped, see the status table at the top.)
 - Never pipe a script that saves into `| head` (it dies before Save).
 - Never touch a case in "Pending for Approval" without the owner's OK. Never send WhatsApp messages.
 - Write tests on Merimen only on the spare case **22322366** (extid 9812654; a "WRONG CASE" Lonpac case kept for reuse) and restore it afterwards — or on a real case the owner names. Never create new Merimen cases for testing (they cannot be deleted).

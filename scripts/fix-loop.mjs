@@ -56,7 +56,7 @@ export function loadConfig(text) {
   return c
 }
 
-// ── Pure rules (test/fix-loop.test.mjs covers each) ──────────────────────────────────────────────────────────────────────
+// ── Pure rules (no test file: the loop is retired, review r23) ──────────────────────────────────────────────────────────────────────
 
 /** A glob as a RegExp: `**` any depth, `*` within one segment, `?` one character. */
 export function globToRegExp(glob) {
@@ -414,7 +414,8 @@ export async function handlePr(cfg, n) {
     for (const name of cfg.requiredChecks) {
       const latest = runs.filter((r) => r.name === name).sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at))[0]
       if (!latest || latest.status !== 'completed') return log(`#${n}: waiting for check ${name}`)
-      if (!['success', 'neutral', 'skipped'].includes(latest.conclusion)) return stuck(cfg, n, `the check \`${name}\` is ${latest.conclusion} on ${head.slice(0, 7)}`)
+      if (latest.conclusion !== 'success')   // review r23: a skipped or neutral required check is not a pass
+         return stuck(cfg, n, `the check \`${name}\` is ${latest.conclusion} on ${head.slice(0, 7)}`)
     }
   }
   if (pr.draft) ghCli(['pr', 'ready', String(n), '-R', REPO])

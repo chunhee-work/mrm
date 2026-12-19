@@ -1,5 +1,6 @@
 """Owner 2026-12-05: a second case of one plate waits until the first is finished, and a finished case's customer files leave
 the Mac mini at once."""
+import types
 import os
 
 from autopilot_worker import loop, mac_phase, mac_plan, pipeline
@@ -101,8 +102,9 @@ class _Repo:
             raise RuntimeError("db down")
         return self.ahead
 
-    def apply(self, job, outcome):
+    def apply(self, job, outcome, guard=None):
         self.applied.append(outcome)
+        self.guards = getattr(self, "guards", []) + [guard]  # review r15: the plate wait goes through apply_outcome (guarded)
 
 
 JOBA = {"id": 1, "case_id": "c2", "step": "phase_a", "org_id": "o1", "attempts": 1}
@@ -112,12 +114,13 @@ def test_run_job_waits_without_opening_anything_when_another_case_of_the_plate_g
     monkeypatch.setenv("WORKER_MAC_SCRIPTS", "on")
     monkeypatch.setenv("WORKER_LOCK_DIR", str(tmp_path))
     repo = _Repo(ahead=("ABC1", True))
-    assert loop.run_job(None, repo, JOBA, inspect=None, namer=None, driver=None, download=None) == "phase_a"
+    assert loop.run_job(types.SimpleNamespace(worker_id="w1"), repo, JOBA, inspect=None, namer=None, driver=None, download=None) == "phase_a"
     o = repo.applied[0]
     assert o.error == PLATE_BUSY and "ABC1" in o.event and "完成" in o.event and "Claude" not in o.event
+    assert repo.guards == ["w1"]
     # another firm's case: no fix this user cannot do, nothing about that case
     other = _Repo(ahead=("ABC1", False))
-    loop.run_job(None, other, {**JOBA, "id": 5}, inspect=None, namer=None, driver=None, download=None)
+    loop.run_job(types.SimpleNamespace(worker_id="w1"), other, {**JOBA, "id": 5}, inspect=None, namer=None, driver=None, download=None)
     assert "完成" not in other.applied[0].event and "account" not in other.applied[0].event
 
 
@@ -171,8 +174,12 @@ def test_a_finished_case_leaves_the_mac_at_once(tmp_path, monkeypatch):
     (b / "plan_applied_ABC1.txt").write_text("h")
     (b / "final_plan_ABC1.json").write_text("{}")
     (b / "oldplan_ABC1.json").write_text("{}")
+    (home / "rep_ABC1.png").write_bytes(b"png")   # review r7: the failed-save screenshots hold personal data
+    (home / "creg_ABC1.png").write_bytes(b"png")
+    (home / "rep_OTHER1.png").write_bytes(b"png")
     gone = mac_phase.purge({"id": "case1", "plate": "ABC1"}, env)
-    assert len(gone) == 6
+    assert len(gone) == 8
+    assert not (home / "rep_ABC1.png").exists() and not (home / "creg_ABC1.png").exists() and (home / "rep_OTHER1.png").exists()
     # only the duplicate guard's marks and the Step 2 plan guards stay (no customer details)
     assert sorted(os.listdir(b)) == ["create_submitted_ABC1", "final_plan_ABC1.json", "ids.txt", "plan_applied_ABC1.txt"]
     assert not any((home / f"{x}_case1.json").exists() for x in ("cases", "report", "uploads"))
@@ -361,3 +368,57 @@ def test_a_blocked_login_never_parks_a_mac_checks_job(monkeypatch):
     o = pipeline.handle_job({"step": "checks"}, {"id": "c1"}, [], gate="off", session="none", photo_worker=False, writes=True,
                             namer=None, driver=None, login_result="otp", cred_blocked=True)
     assert o.case_status == "done"
+
+
+def test_left_folders_of_deleted_done_and_gone_cases_are_purged_hourly(tmp_path, monkeypatch):
+    # review 2026-12-18: only the checks step purged, so a deleted case kept its documents on the Mac mini for ever
+    import time
+
+    root = tmp_path / "batches"
+    for cid in ("deleted1", "done0001", "waiting1", "gone0001", "fresh001", "purged01", "running1"):
+        (root / cid / "data").mkdir(parents=True)
+        (root / cid / "data" / "P1.json").write_text("{}")
+        (root / cid / "ids.txt").write_text("P1 1 2\n")
+    import shutil
+
+    shutil.rmtree(root / "purged01" / "data")  # already purged: only the kept marks
+    old = time.time() - 7200
+    for cid in os.listdir(root):
+        if cid != "fresh001":
+            os.utime(root / cid, (old, old))
+    (root / "gone0002" / "data").mkdir(parents=True)  # not in the database, but only two hours old: kept (a week first)
+    (root / "gone0002" / "data" / "P1.json").write_text("{}")
+    os.utime(root / "gone0002", (old, old))
+    os.utime(root / "gone0001", (old - 8 * 86400, old - 8 * 86400))
+    monkeypatch.setenv("WORKER_BATCH_ROOT", str(root))
+    monkeypatch.setattr(mac_plan, "MRM_BOT", str(tmp_path / "bot"))
+    asked = []
+
+    class Repo:
+        def case_ends(self, ids):
+            asked.append(sorted(ids))
+            return {"deleted1": ("P1", True), "done0001": ("P1", True), "waiting1": ("P1", False), "running1": ("P1", False)}
+
+    assert mac_phase.sweep_batches(Repo()) == 3
+    assert asked == [["deleted1", "done0001", "gone0001", "gone0002", "running1", "waiting1"]]  # not the fresh one, not the purged one
+    left = {c: sorted(os.listdir(root / c)) for c in os.listdir(root)}
+    assert left["deleted1"] == left["done0001"] == left["gone0001"] == ["ids.txt"]  # the duplicate guard's marks stay
+    assert left["waiting1"] == left["running1"] == left["fresh001"] == ["data", "ids.txt"] and left["gone0002"] == ["data"]
+
+    class Other:  # a database that knows none of the folders (the worker points at another one): nothing is purged
+        def case_ends(self, ids):
+            return {}
+
+    (root / "gone0003" / "data").mkdir(parents=True)
+    os.utime(root / "gone0003", (old - 8 * 86400, old - 8 * 86400))
+    assert mac_phase.sweep_batches(Other()) == 0 and os.path.isdir(root / "gone0003" / "data")
+    sql = []
+
+    class Db:
+        def execute(self, q, params=()):
+            sql.append(q)
+            return [("a", "P1", True)]
+
+    repo = PgRepo.__new__(PgRepo)
+    repo.db = Db()
+    assert repo.case_ends(["a"]) == {"a": ("P1", True)} and "state = 'running'" in sql[0] and "deleted_at IS NOT NULL" in sql[0]

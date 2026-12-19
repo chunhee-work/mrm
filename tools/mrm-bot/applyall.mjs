@@ -203,7 +203,7 @@ const set=await page.evaluate(({COND,MISC,T})=>{eval(COND);eval(MISC);const o={p
   for(const r of rows){const i=r.i;
     if(D.includes(r.full)||(D.includes(r.key)&&!exactW.has(r.key))){try{PQty(String(i),0);o.del.push(r.full);}catch(e){o.del.push('ERR '+r.full);}continue;}
     const p=document.querySelector('[name=PDC'+i+']');if(p&&!p.readOnly&&r.full){p.value=cond(r.full);p.dispatchEvent(new Event('input',{bubbles:true}));p.dispatchEvent(new Event('change',{bubbles:true}));o.pdc++;}
-    qseen[r.key]=(qseen[r.key]||0)+1;for(const k in Q){const mq=k.match(/^(.*)#(\d+)$/);if(r.key.startsWith(mq?mq[1]:k)&&(!mq||+mq[2]===qseen[r.key])){const q=document.querySelector('[name=PBT'+i+']');if(q&&String(q.value)!==String(Q[k])){q.readOnly=false;q.value=Q[k];q.dispatchEvent(new Event('input',{bubbles:true}));q.dispatchEvent(new Event('change',{bubbles:true}));if(q.onchange)q.onchange();}if(q)o.qty.push(r.key+'='+Q[k]);}}
+    qseen[r.key]=(qseen[r.key]||0)+1;for(const k in Q){const mq=k.match(/^(.*)#(\d+)$/);const qb=mq?mq[1]:k;/* review r5: exact name first; the prefix only when no row has that exact name */if((rows.some(x=>x.key===qb)?r.key===qb:r.key.startsWith(qb))&&(!mq||+mq[2]===qseen[r.key])){const q=document.querySelector('[name=PBT'+i+']');if(q&&String(q.value)!==String(Q[k])){q.readOnly=false;q.value=Q[k];q.dispatchEvent(new Event('input',{bubbles:true}));q.dispatchEvent(new Event('change',{bubbles:true}));if(q.onchange)q.onchange();}if(q)o.qty.push(r.key+'='+Q[k]);}}
     // comment: catalogue row -> plan cmt[name]; manual row -> its own manual[4], else cmt[name]. A planner's explicit 'Name#n' key still counts rows in page order.
     seen[r.key]=(seen[r.key]||0)+1;let c;const ml=man[r.key.toLowerCase()]||[];let m=ml[0];if(r.isMan&&ml.length){const lk=r.key.toLowerCase();mseen[lk]=(mseen[lk]||0)+1;m=ml[Math.min(mseen[lk],ml.length)-1];}
     if((r.key+'#'+seen[r.key]) in C)c=C[r.key+'#'+seen[r.key]];
@@ -225,14 +225,16 @@ console.log('set PDC='+set.pdc,'MISC='+set.misc.length,'qty',JSON.stringify(set.
 await saveDetails();lap('details saved');
 // ---------- 4 read back once: rows, comments, empty conditions ----------
 await open(DET,'[name=PROWCNT]');
-const rd=await page.evaluate(()=>{const n=+document.querySelector('[name=PROWCNT]').value;const rows=[],empty=[],man=[];
+const rd=await page.evaluate(()=>{const n=+document.querySelector('[name=PROWCNT]').value;const rows=[],empty=[],man=[],keys=[];
   for(let i=1;i<=n;i++){const pt=document.querySelector('[name=PPT'+i+']');const e=document.getElementById('PDS'+i)||document.getElementById('PTDS'+i);const pdc=document.querySelector('[name=PDC'+i+']');
-    if(pt){const tr=pt.closest('tr');let d=e?(e.tagName==='INPUT'?e.value:e.textContent):tr.cells[1].textContent;rows.push([d.replace(/\s+/g,' ').trim().slice(0,45),(document.querySelector('[name=PBT'+i+']')||{}).value,pt.value,(pdc||{}).value]);}
+    if(pt){const tr=pt.closest('tr');let d=e?(e.tagName==='INPUT'?e.value:e.textContent):tr.cells[1].textContent;rows.push([d.replace(/\s+/g,' ').trim().slice(0,45),(document.querySelector('[name=PBT'+i+']')||{}).value,pt.value,(pdc||{}).value]);
+      // the row's name WITHOUT its bracket, the same text the fill above counts 'Name#n' by (r.key)
+      keys.push(((e?(e.tagName==='INPUT'?e.value:(e.childNodes[0]||{}).textContent):d)||'').replace(/\s+/g,' ').trim());}
     // after the save a manual row is text (td) + PPN<i> (2026-12-06: it was looked for as an input -> every case with a manual row read "manual row not saved" and fell to the old chain)
     if(e&&e.tagName==='INPUT'&&e.value)man.push(e.value.trim().toLowerCase());else if(e&&document.querySelector('[name=PPN'+i+']'))man.push(((e.childNodes[0]||{}).textContent||'').replace(/\s+/g,' ').trim().toLowerCase());
     if(pdc&&e){const d=(e.tagName==='INPUT'?e.value:((e.childNodes[0]||{}).textContent||'')).trim();if(!(pdc.value||'').trim())empty.push(d+(pdc.readOnly?' (readonly)':''));}}
-  const cmt=[...document.querySelectorAll('input.clsCmmt')].map(c=>{const td=c.closest('td');return [((td.childNodes[0]||{}).textContent||'').trim(),c.value]});
-  return {rows,empty,cmt,man,paint:((window.gPWM||{})[0]||{}).manCustom||''};});
+  const cmt=[...document.querySelectorAll('input.clsCmmt')].map(c=>{const td=c.closest('td');return [(((td&&td.childNodes[0])||{}).textContent||'').trim(),c.value]});
+  return {keys,rows,empty,cmt,man,paint:((window.gPWM||{})[0]||{}).manCustom||''};});
 // Mac 2026-12-10 (b16: 10 of 11 cases went to the old chain with "empty conditions" on the manual rows added in this run; after this fix
 // VQC4489 applied clean in 34 s): a new manual row gets its condition field only after the save, so the first pass could not fill it.
 // Fill the empty ones now and save once more, instead of falling to the old chain (~2-3 min per case, and that chain doubled manual rows).
@@ -252,7 +254,11 @@ if(!rd.rows.length)why.push('no rows after save');
 else if(!Array.isArray(R.rows)||R.rows.length!==rd.rows.length)why.push('rows read-back '+(Array.isArray(R.rows)?R.rows.length:'none')+' of '+rd.rows.length);
 for(const m of (T.manual||[]))if(!rd.man.includes(String(m[1]).toLowerCase()))why.push('manual row not saved: '+m[1]);
 if(rd.empty.filter(x=>!/\(readonly\)$/.test(x)).length)why.push('empty conditions: '+rd.empty.join(', '));
-for(const k in (T.qty||{})){const hit=rd.rows.filter(r=>r[0].startsWith(k));if(hit.length&&!hit.some(r=>String(r[1])===String(T.qty[k])))why.push('qty not saved: '+k);}
+// a 'Name#n' key is the n-th row of that name (the same count as the fill above): compare THAT row, not a name with '#n' in it
+for(const k in (T.qty||{})){const mq=k.match(/^(.*)#(\d+)$/);const base=mq?mq[1]:k;const kk=(rd.keys||[]);const exq=rd.rows.some((r,ix)=>(kk[ix]||r[0])===base);const hit=rd.rows.filter((r,ix)=>exq?(kk[ix]||r[0])===base:r[0].startsWith(base));
+ if(!mq){if(hit.length&&!hit.some(r=>String(r[1])===String(T.qty[k])))why.push('qty not saved: '+k);continue;}
+ const sn={};let found=false,ok=false;rd.rows.forEach((r,ix)=>{const key=(rd.keys||[])[ix]||r[0];sn[key]=(sn[key]||0)+1;if((exq?key===base:key.startsWith(base))&&sn[key]===+mq[2]){found=true;if(String(r[1])===String(T.qty[k]))ok=true;}});
+ if(found&&!ok)why.push('qty not saved: '+k);}
 // Mac b19 2026-12-16: a manual row's own comment (manual[4]) must be on the page too, once per copy (a warning only: never sends the case to the old chain)
 {const want={};for(const m of (T.manual||[]))if(m[4]){const k=String(m[1]);(want[k]=want[k]||[]).push(String(m[4]));}
  for(const k in want){const got=rd.cmt.filter(c=>c[0]===k).map(c=>c[1]);for(const w of want[k])if(!got.includes(w)&&!got.includes((set.alt||{})[k]))console.log('MANUAL COMMENT MISSING '+k+' "'+w+'" (checkall COPY NO CMT; fix with setcmt #n)');}}
@@ -265,10 +271,12 @@ if(process.env.APPLYALL_FORCE_FAIL==='det')why.push('APPLYALL_FORCE_FAIL=det (af
 R.ok=!why.length;lap('done');
 }
 }catch(e){
+// a failed page.goto carries the whole address, with the live session in it: never printed (CLAUDE.md), first line only
+const emsg=(x)=>String(x&&x.message||x).split('\n')[0].replace(/https?:\S+/g,'<url>');
 // a Select Parts Save happened and was not confirmed: the case stops here like the old chain's nostop (no fallback = no more Saves);
 // a part not kept is no stop (cpStill: apply_plan.py makes it a manual row)
-if(selSaved&&!nextOk&&e.message!=='selfail')why.push('error: '+String(e.message).slice(0,200));
+if(selSaved&&!nextOk&&e.message!=='selfail')why.push('error: '+emsg(e).slice(0,200));
 const asw=why.find(w=>/Apply & Submit still showing/.test(w));
 if(e.message==='selfail'||(selSaved&&!nextOk))R.stop='STOP: applyall Select Parts not confirmed: '+(asw||why.join('; ').slice(0,200));
-if(!['nosel','nosave','selfail'].includes(e.message)&&!(selSaved&&!nextOk))why.push('error: '+String(e.message).slice(0,200));console.log('ERROR',String(e.message).slice(0,300));}
+if(!['nosel','nosave','selfail'].includes(e.message)&&!(selSaved&&!nextOk))why.push('error: '+emsg(e).slice(0,200));console.log('ERROR',emsg(e).slice(0,300));}
 finally{console.log('RESULT '+JSON.stringify(R));await page.close().catch(()=>{});await b.close();}

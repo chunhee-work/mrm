@@ -100,6 +100,7 @@ def test_crash_line_is_the_one_the_web_matches():
     assert WORKER_ERROR == "Worker error"
     loop = (HERE.parent / "autopilot_worker" / "loop.py").read_text()
     assert 'event=WORKER_ERROR' in loop and '"Worker error"' not in loop
+    assert 'event=WORKER_ERROR if last else None' in loop  # review r7: never on a requeue (the same job row runs again)
     web = (HERE.parent.parent / "web" / "src" / "lib" / "case-delete.ts").read_text()
     assert 'FAULT_LINE = "Worker error"' in web
 
@@ -389,3 +390,185 @@ def test_a_mac_checks_job_is_taken_while_the_org_is_held_capped_or_has_no_gate()
     assert run([claim_mode(False)], seed=seed) == [[]]
     r = run([claim_mode(True), claim_mode(True)], seed=seed)
     assert len(r[0]) == 1 and r[0][0][2] == "checks" and r[1] == []
+
+
+def test_an_outcome_whose_write_dropped_is_sent_again_only_while_the_job_is_still_ours():
+    # review 2026-12-18: one lost database answer left a finished phase running for the whole lease, then ran it again in Merimen
+    from autopilot_worker import loop
+    from autopilot_worker.db import DbError
+
+    class Repo:
+        def __init__(self, fails, mine):
+            self.fails, self.mine, self.calls, self.guards = fails, mine, 0, []
+
+        def apply(self, job, outcome, guard=None):
+            self.calls += 1
+            self.guards.append(guard)
+            if self.calls <= self.fails:
+                raise DbError("database unreachable")
+
+        def still_mine(self, job_id, worker_id):
+            if isinstance(self.mine, Exception):
+                raise self.mine
+            return self.mine
+
+    r = Repo(fails=2, mine=True)
+    loop.apply_outcome(r, {"id": 7}, object(), "w", sleep=lambda s: None)
+    assert r.calls == 3  # the batch had not landed: sent until it does
+    assert r.guards == ["w", "w", "w"]  # every send carries the "still ours" guard, so two sends can never both land
+    r = Repo(fails=1, mine=False)
+    loop.apply_outcome(r, {"id": 7}, object(), "w", sleep=lambda s: None)
+    assert r.calls == 1  # the batch landed and only its answer was lost: never written twice
+    r = Repo(fails=9, mine=True)
+    try:
+        loop.apply_outcome(r, {"id": 7}, object(), "w", sleep=lambda s: None)
+        raise AssertionError("must raise")
+    except DbError:
+        assert r.calls == 4
+    # the "is it still ours" question itself got no answer: never sent again blind
+    r = Repo(fails=9, mine=DbError("database unreachable"))
+    try:
+        loop.apply_outcome(r, {"id": 7}, object(), "w", sleep=lambda s: None)
+        raise AssertionError("must raise")
+    except DbError:
+        assert r.calls == 1
+
+
+def test_the_second_send_of_an_outcome_starts_with_the_ownership_guard():
+    from autopilot_worker.pipeline import Outcome
+    from autopilot_worker.store import PgRepo
+
+    sent = []
+
+    class Db:
+        def batch(self, st):
+            sent.append(st)
+            return []
+
+    repo = PgRepo.__new__(PgRepo)
+    repo.db = Db()
+    job = {"id": 7, "case_id": 1, "org_id": "o", "step": "checks", "attempts": 1}
+    repo.apply(job, Outcome(job_state="done"))
+    repo.apply(job, Outcome(job_state="done"), guard="w1")
+    assert "FOR UPDATE" not in sent[0][0][0]
+    assert "FOR UPDATE" in sent[1][0][0] and sent[1][0][1] == (7, "w1") and len(sent[1]) == len(sent[0]) + 1
+
+
+def _fill(repo, running):
+    import threading
+
+    from autopilot_worker import __main__ as m
+
+    class Pool:
+        def free(self):
+            return 1
+
+        def create_running(self):
+            return False
+
+        def running(self):
+            return running
+
+        def running_ids(self):
+            return [j["id"] for j in running]
+
+    class Cfg:
+        ext_connect, worker_id, org_limit = True, "w1", 5
+
+    m.fill_slots(Cfg(), repo, Pool(), threading.Event(), relogin_ready=False, skip_orgs=list)
+
+
+def test_a_running_photo_job_keeps_the_claim_from_taking_a_second_one():
+    seen = []
+
+    class Repo:
+        def claim(self, **k):
+            seen.append(k["no_photo"])
+            return None
+
+    _fill(Repo(), [{"id": 3, "step": "photo_model"}])
+    _fill(Repo(), [{"id": 3, "step": "phase_a"}])
+    assert seen == [True, False]
+
+
+def test_a_claim_whose_answer_was_lost_is_taken_back_at_once():
+    from autopilot_worker.db import DbError
+
+    calls, fresh = [], []
+
+    class Repo:
+        def claim(self, **k):
+            raise DbError("database unreachable")
+
+        def reclaim_orphans(self, worker_id, running, older_than=60, give_back=False, fresh_within=-1):
+            calls.append((worker_id, list(running), older_than, give_back))
+            fresh.append(fresh_within)
+            return 1
+
+    try:
+        _fill(Repo(), [{"id": 3, "step": "phase_a"}])
+        raise AssertionError("must raise")
+    except DbError:
+        pass
+    assert calls == [("w1", [3], 0, True)]  # the try is given back: nothing ran
+    assert 5 <= fresh[0] <= 10  # only a row locked during this very claim, not a restart orphan or an unwritten outcome
+
+
+def test_a_restart_orphan_keeps_its_try_counted():
+    # a job that kills the worker must still fail on its third claim, and its second run stays the strict one
+    from autopilot_worker.store import PgRepo
+
+    sent = []
+
+    class Db:
+        def execute(self, sql, params=()):
+            sent.append(params)
+            return []
+
+    repo = PgRepo.__new__(PgRepo)
+    repo.db = Db()
+    repo.reclaim_orphans("w1", [4, 5])
+    repo.reclaim_orphans("w1", [], older_than=0, give_back=True)
+    repo.reclaim_orphans("w1", [], older_than=0, give_back=True, fresh_within=6)
+    assert sent == [(0, "w1", 60, -1, 0, "4,5"), (1, "w1", 0, -1, 0, ""), (1, "w1", 0, 6, 6, "")]
+
+
+@needs_pg
+def test_the_lost_claim_take_back_leaves_older_orphans_alone_on_the_engine():
+    from autopilot_worker.jobs import ORPHAN_SQL
+
+    seed = [
+        "INSERT INTO organizations (id, name) VALUES ('o1', 'One')",
+        "INSERT INTO cases (id, org_id, plate, status) VALUES ('c1','o1','A1','phase_a'), ('c2','o1','A2','phase_a'), ('c3','o1','A3','phase_a')",
+        # 1: locked this second (the lost claim). 2: locked 40 s ago (restart orphan / unwritten outcome). 3: locked 5 minutes ago
+        "INSERT INTO jobs (case_id, step, state, locked_by, locked_at, attempts) VALUES "
+        "('c1','phase_a','running','w1', now(), 2), ('c2','phase_a','running','w1', now() - interval '40 seconds', 2), "
+        "('c3','phase_a','running','w1', now() - interval '5 minutes', 2)",
+    ]
+
+    def orphan(give, older, fresh, keep=""):
+        sql, args = to_numbered(ORPHAN_SQL, (give, "w1", older, fresh, max(fresh, 0), keep))
+        return {"sql": sql, "params": args}
+
+    look = {"sql": "SELECT case_id, state, attempts FROM jobs ORDER BY case_id"}
+    r = run([orphan(1, 0, 6), look, orphan(0, 60, -1), look], seed=seed)
+    assert [list(x) for x in r[1]] == [["c1", "queued", 1], ["c2", "running", 2], ["c3", "running", 2]]  # only the fresh claim, try back
+    assert [list(x) for x in r[3]] == [["c1", "queued", 1], ["c2", "running", 2], ["c3", "queued", 2]]  # housekeeping: older than 60 s, try kept
+
+
+@needs_pg
+def test_a_job_that_kills_the_worker_is_given_up_on_its_third_try_on_the_engine():
+    """review r8: the restart take-back fails a row whose third try was counted, with the crash line, instead of queueing it for ever."""
+    from autopilot_worker.jobs import ORPHAN_SQL
+
+    seed = [
+        "INSERT INTO organizations (id, name) VALUES ('o1', 'One')",
+        "INSERT INTO cases (id, org_id, plate, status) VALUES ('c1','o1','A1','phase_a'), ('c2','o1','A2','phase_a')",
+        "INSERT INTO jobs (case_id, step, state, locked_by, locked_at, attempts) VALUES "
+        "('c1','phase_a','running','w1', now() - interval '5 minutes', 3), ('c2','phase_a','running','w1', now() - interval '5 minutes', 2)",
+    ]
+    sql, args = to_numbered(ORPHAN_SQL, (0, "w1", 60, -1, 0, ""))
+    r = run([{"sql": sql, "params": args}, {"sql": "SELECT case_id, state, attempts FROM jobs ORDER BY case_id"},
+             {"sql": "SELECT case_id, message FROM case_events ORDER BY case_id"}], seed=seed)
+    assert [list(x) for x in r[1]] == [["c1", "failed", 3], ["c2", "queued", 2]]
+    assert [list(x) for x in r[2]] == [["c1", "Worker error"]]

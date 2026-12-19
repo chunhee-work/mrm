@@ -119,3 +119,10 @@ def test_tailgate_kept_when_photographed():
     P = {"CP": ["1@1", "1@2"], "N": ["Tailgate"], "R": [], "CM": []}
     cat = {"cat": [["1@1", "Tailgate", False], ["1@2", "Tailgate Lock", False]]}
     assert sg.guard(P, cat, ["Boot Lid", "Rear Bumper"]) == [] and P["N"] == ["Tailgate"]
+
+
+def test_point3_a_hand_named_photo_with_no_model_name_is_never_flipped():
+    """review r23: a photo the model never named and the user named RH is the user's name (as desk_layout counts it)."""
+    lh = [("Door Rear LH", None), ("Quarter Panel LH", None)]
+    desk, flips = mac_batch.fix_lone_sides(_desk(lh + [(None, "Rear Lamp RH")] + [("Rear Bumper LH Bracket", None), ("Quarter Liner LH", None)]))
+    assert flips == [] and desk[2]["final_name"] == "Rear Lamp RH"

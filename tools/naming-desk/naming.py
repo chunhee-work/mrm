@@ -49,7 +49,7 @@ def build(out, meta_file):
         for line in apply_case(rs, meta.get(plate, ""), norm, save=save):   # saved back so `final` agrees
             print(f"{plate} {line}")
         for r in rs:
-            names.add(r["name"]); names.update(r["alts"])
+            names.add(r["name"]); names.update(r.get("alts", []))  # review r14: a row with no name has no alts
     names = {n for n in map(norm, names) if n}
     js = lambda o: json.dumps(o, ensure_ascii=False).replace("</", "<\\/")
     tpl = open(os.path.join(HERE, "template.html"), encoding="utf-8").read()

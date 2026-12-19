@@ -20,6 +20,7 @@ from .loop import _at, housekeeping, run_job, tick, tick_error_line
 from .photos import (ModelError, apply_name_rules, ensure_weights, model_revision, names_for_photos, parse_predict_stdout, predict_command,
                      load_rules, predict_env, predict_slot, predict_timeout)
 from .store import PgRepo
+from .db import DbError
 
 
 # Making a NEW case in Merimen (duplicate warnings, the workshop popup, the "Next pressed" mark) runs one at a time in this process,
@@ -582,6 +583,79 @@ def _creates_one_at_a_time() -> bool:
     return not mac_phase.enabled()
 
 
+def _say_merimen_path(cfg, env=None, out=None) -> list[str]:
+    """One start line that says which code will touch Merimen, and a loud line for the two host mistakes that send work the wrong
+    way with no other trace (review 2026-12-18): the Mac-scripts switch off while writes are on (every case would run the old
+    in-worker steps), and a worker Chrome on the owner's own port 9222-9225 with no account mapped to it (the scripts would then
+    use the owner's hand-run window). It only prints: the host's switches stay the owner's."""
+    from . import mac_phase
+
+    e = env if env is not None else os.environ
+    say = out or (lambda m: print(m, file=sys.stderr, flush=True))
+    lines = []
+    mac = mac_phase.enabled(e)
+    lines.append("Merimen steps: " + ("the Mac batch scripts (WORKER_MAC_SCRIPTS on)" if mac else "the worker's OWN old steps (WORKER_MAC_SCRIPTS is not on)"))
+    if not mac and getattr(cfg, "live_writes", False):
+        lines.append("WARNING: Merimen writes are ON and WORKER_MAC_SCRIPTS is not on: every case will run the old in-worker steps, "
+                     "which do not read the batch scripts' marks. Set WORKER_MAC_SCRIPTS=on unless this rollback is meant.")
+    if mac:
+        mapped = {p.split(":")[0].strip() for p in str(e.get("MRM_PORT_ACCOUNTS") or "").split(",") if ":" in p}
+        for name, port in sorted((getattr(cfg, "accounts", None) or {}).items()):
+            if 9222 <= int(port) <= 9225 and str(port) not in mapped:
+                lines.append(f"WARNING: worker Chrome '{name}' is on port {port}, the owner's own hand-run port range, and MRM_PORT_ACCOUNTS "
+                             "does not map it: the scripts would use the owner's window. Give the worker its own port (9322) in "
+                             "WORKER_ACCOUNTS and map it in MRM_PORT_ACCOUNTS.")
+    # the plain switches count only as the exact word "on": say what each one came out as, and shout at a value that is set but
+    # is not "on" (On, 1, true, yes): it silently means off
+    names = ("EXT_CONNECT", "PHOTO_WORKER", "MERIMEN_LOGIN", "MERIMEN_RELOGIN", "MERIMEN_WRITES", "WORKER_SUBMIT", "WORKER_UI",
+             "MERIMEN_DRYRUN", "WORKER_LOGIN_ONLY", "WORKER_CHROME_AUTO", "STEP2_AI")
+    from . import chrome_ports as _cp
+
+    # WORKER_CHROME_AUTO has its own, looser reader (On, " on "): the line says what that reader says (review r4)
+    is_on = lambda n: _cp.auto_on(e) if n == "WORKER_CHROME_AUTO" else e.get(n, "") == "on"  # noqa: E731
+    lines.append("switches: " + " ".join(f"{n}={'on' if is_on(n) else 'off'}" for n in names))
+    from . import mac_headstart as _hs
+
+    hs = _hs.enabled(e)  # review r25/r26: the same reader as the planner
+    lines.append(f"head-start planner: WORKER_HEADSTART={'on' if hs else 'off'}")
+    for n in names:
+        v = str(e.get(n) or "")
+        if n == "WORKER_CHROME_AUTO" and is_on(n):
+            continue
+        if v and v != "on" and v.strip().lower() not in ("off", "0", "false", "no"):
+            lines.append(f"WARNING: {n} is set to a value that is not exactly \"on\", so it counts as OFF. Write {n}=on.")
+    if str(e.get("MERIMEN_CREATE_ONLY_CASE") or "").strip():  # review r30: a leftover from the first live case runs every OTHER case as TEST
+        lines.append("WARNING: MERIMEN_CREATE_ONLY_CASE is set: every case except that one runs as a TEST (Merimen is not changed) and Phase A "
+                     "is not queued again after its dry run. Delete it unless the supervised first case is still meant.")
+    if e.get("MERIMEN_RELOGIN", "") == "on" and e.get("MERIMEN_LOGIN", "") != "on":
+        lines.append("WARNING: MERIMEN_RELOGIN is on but MERIMEN_LOGIN is not on: no re-login will run.")
+    if e.get("MERIMEN_LOGIN", "") == "on" and not str(e.get("MERIMEN_CRED_KEY") or "").strip():
+        lines.append("WARNING: MERIMEN_LOGIN is on and MERIMEN_CRED_KEY is not set: no saved login can be opened, so no login or re-login will run.")
+    r2 = [n for n in ("R2_ACCOUNT_ID", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY") if not str(e.get(n) or "").strip()]
+    if len(r2) == 4:
+        lines.append("WARNING: no R2_* name is set: case files would be read from Vercel Blob, which production no longer uses.")
+    if r2 and str(e.get("WORKER_DOORBELL") or "").strip().lower() in ("on", "1", "true"):
+        lines.append("WARNING: WORKER_DOORBELL is on but " + ", ".join(r2) + " is missing: the doorbell stays off and the worker asks the database all the time.")
+    if not str(e.get("WORKER_ALERT_EMAIL") or "").strip():  # review r18: the operator mails (no Chrome for an org, same car) need it
+        lines.append("WARNING: WORKER_ALERT_EMAIL is not set: the operator is not mailed when a firm has no Chrome of its own or a case waits for the same car.")
+    missing = [n for n in ("RESEND_API_KEY", "EMAIL_FROM") if not str(e.get(n) or "").strip()]
+    if missing:  # review r19: without these every mail (operator alerts, stuck jobs, no Chrome, same car) fails quietly
+        lines.append("WARNING: " + " and ".join(missing) + " not set: the worker sends no email at all.")
+    for ln in lines:
+        say(ln)
+    return lines
+
+
+def refuse_mistyped_safety(env=None) -> None:
+    """MERIMEN_DRYRUN and WORKER_LOGIN_ONLY are the two switches somebody sets to hold the worker back. A value that is set but is
+    not exactly "on" (On, 1, true) silently means off, so the worker would write to Merimen or take real jobs: refuse to start."""
+    e = os.environ if env is None else env
+    for n in ("MERIMEN_DRYRUN", "WORKER_LOGIN_ONLY"):
+        v = str(e.get(n) or "")  # the raw value, as every reader compares it: "on " (a trailing space or a CR) is not "on" either
+        if v and v != "on" and v.strip().lower() not in ("off", "0", "false", "no", ""):
+            raise SystemExit(f'{n} is set to {v!r}, which is not exactly "on" and would count as OFF. Write {n}=on (or {n}=off) and start again.')
+
+
 def fill_slots(cfg, repo, pool, stopping, *, relogin_ready: bool, skip_orgs) -> None:
     """One pass of the slots main loop: claim a job for every free slot, the case uploaded first in front (the claim order)."""
     while pool.free() > 0 and not stopping.is_set():
@@ -590,8 +664,20 @@ def fill_slots(cfg, repo, pool, stopping, *, relogin_ready: bool, skip_orgs) -> 
         _at("claim")  # a failed claim logs `tick … step=claim`, not the last housekeeping step
         t0 = time.monotonic()
         # after a case_mismatch or home_tab_write the fuse is set: no Merimen step is claimed again until a restart (egm r16)
-        job = repo.claim(ext_connect=cfg.ext_connect and not case_guard.FUSE.is_set(), worker_id=cfg.worker_id, org_limit=cfg.org_limit, skip_orgs=skip_orgs(),
-                         one_chrome=True, no_create=_creates_one_at_a_time() and (pool.create_running() or _CREATE_LOCK.locked()))
+        try:
+            job = repo.claim(ext_connect=cfg.ext_connect and not case_guard.FUSE.is_set(), worker_id=cfg.worker_id, org_limit=cfg.org_limit, skip_orgs=skip_orgs(),
+                             one_chrome=True, no_create=_creates_one_at_a_time() and (pool.create_running() or _CREATE_LOCK.locked()),
+                             no_photo=any(j.get("step") == "photo_model" for j in pool.running()))
+        except DbError:
+            # the claim may have landed with its answer lost: that row is running under this worker with no slot. Only a row locked
+            # during this very claim is that one (a restart orphan, or a job whose outcome could not be written, is older and
+            # keeps its try): back at once, try given back
+            try:
+                repo.reclaim_orphans(cfg.worker_id, pool.running_ids(), older_than=0, give_back=True,
+                                     fresh_within=int(time.monotonic() - t0) + 5)
+            except (DbError, AttributeError):
+                pass
+            raise
         took = time.monotonic() - t0
         if took > SLOW_CLAIM_S:  # the claim's cost grows with the queue: a slow one shows here long before a DB timeout (egm r15)
             print(f"slow claim {took:.1f} s", file=sys.stderr, flush=True)
@@ -1070,15 +1156,17 @@ def main() -> None:
         else:
             print("jev page check off: PyMuPDF is not installed", flush=True)
 
+    from .mac_run import script_env as _script_env
+
     def _keep(port: int) -> None:
         try:
             subprocess.run(
                 ["node", script, "continue"],
-                env={**os.environ, "CDP_PORT": str(port)},
+                env={**_script_env(), "CDP_PORT": str(port)},  # review r16: never the worker's own keys
                 timeout=10, capture_output=True, text=True,
             )
-        except subprocess.TimeoutExpired:  # a slow tab: try again next tick, never stop the tick (claims and the lease reclaim follow)
-            print("keepalive: timeout", file=sys.stderr, flush=True)
+        except (subprocess.TimeoutExpired, OSError) as ex:  # review r14: node missing too; a slow tab: try again next tick, never stop the tick (claims and the lease reclaim follow)
+            print(f"keepalive: {type(ex).__name__}", file=sys.stderr, flush=True)
 
     # plan #273: the doorbell. Quiet passes never reach housekeeping, so the Merimen "Continue Session" click runs from its own thread
     # over the Chromes the last full pass kept (the same thread as with one slot)
@@ -1100,14 +1188,14 @@ def main() -> None:
         return out
 
     gate = _doorbell.start(cfg, repo, health=_chromes_out)
-    alive = _KeepAlive(_keep) if gate else None
+    # review r26: the keep-alive thread runs with or without the doorbell (20 slots with WORKER_DOORBELL unset had none, so a busy
+    # org's session was logged out mid-run)
+    alive = _KeepAlive(_keep)
     alive_box[0] = alive
-    if alive:
-        alive.start()
+    alive.start()
 
     def keep_fn(port: int) -> None:
-        if alive:
-            alive.add(port)
+        alive.add(port)
         _keep(port)
 
     master = b""
@@ -1154,6 +1242,8 @@ def main() -> None:
     except Exception as e:  # noqa: BLE001
         print(f"leftover check failed: {type(e).__name__}", file=sys.stderr, flush=True)
     _close_left_step_tabs(cfg)
+    refuse_mistyped_safety()
+    _say_merimen_path(cfg)
     if cfg.login_only:
         # WORKER_LOGIN_ONLY=on (2026-12-02, Mac migration login test): run only housekeeping (heartbeat, Merimen login/re-login,
         # reclaim, cleanup) forever, never repo.claim() / fill_slots() / tick()'s job run, so testing login never takes a real case
@@ -1161,7 +1251,7 @@ def main() -> None:
         while True:
             sweep_files()
             try:
-                housekeeping(cfg, repo, launch=_launch, inspect=_inspect, keep=_keep, fetch_page=fetch_page, master=master, step_tabs=_step_tab_ids,
+                housekeeping(cfg, repo, launch=_launch, inspect=_inspect, keep=keep_fn, fetch_page=fetch_page, master=master, step_tabs=_step_tab_ids,
                              delete_blob=delete_blob if shots else None, relogin_fetch=relogin_fetch)
             except Exception as e:
                 print(tick_error_line(e), file=sys.stderr)
@@ -1227,20 +1317,13 @@ def main() -> None:
             from . import mac_run as _mr
 
             _mr.stop_scripts()
+            # review r9: a job cut off by a stop is given back with its try not counted (as the one-slot stop does); otherwise three
+            # deploys in a row would fail it with the crash line (the restart take-back gives up a row on its third counted try)
+            _give_back_cut_off(repo, pool.running_ids(), cfg.worker_id)
         print(f"worker stopped: {'all jobs ended' if left else 'jobs still running were cut off'}", flush=True)
         return
 
     _give_back_on_stop(cfg, repo)
-
-    # one slot: a job blocks the housekeeping pass for its whole length, so "Continue Session" is clicked from a thread too
-    # (Merimen logged a busy session out ~30 min after each login: keepalive.py)
-    if alive is None:
-        alive = _KeepAlive(_keep)
-        alive.start()
-
-    def _keep_and_track(port: int) -> None:
-        alive.add(port)
-        _keep(port)
 
     while True:
         sweep_files()
@@ -1252,7 +1335,7 @@ def main() -> None:
                 continue
             ran = True  # a tick that raised counts as activity too (a job may have run long before it)
             try:
-                ran = tick(cfg, repo, launch=_launch, inspect=_inspect, namer=namer, driver=driver, download=download, keep=_keep_and_track, fetch_page=fetch_page, master=master,
+                ran = tick(cfg, repo, launch=_launch, inspect=_inspect, namer=namer, driver=driver, download=download, keep=keep_fn, fetch_page=fetch_page, master=master,
                            page_for=page_for if shots else None, put_blob=put_blob if shots else None, delete_blob=delete_blob if shots else None, side_check=side_check,
                            forget_files=forget_files, relogin_fetch=relogin_fetch)
             finally:
@@ -1264,6 +1347,23 @@ def main() -> None:
         except Exception as e:
             print(tick_error_line(e), file=sys.stderr)
         time.sleep(cfg.poll_seconds)
+
+
+def _give_back_cut_off(repo, ids, worker_id, *, budget=20.0, clock=time.monotonic) -> list:
+    """Review r9/r10: the jobs a slots stop cut off go back to the queue, try not counted. One failure never stops the rest, and the
+    loop ends within `budget` seconds (the supervisor kills the process soon after: what is left, the restart take-back returns)."""
+    end, given = clock() + budget, []
+    for jid in ids:
+        if clock() > end - 5.0:   # r11: a call that cannot end in time is not started
+            print(f"worker stop: no time left to give back job {jid} (the restart take-back returns it)", file=sys.stderr, flush=True)
+            continue
+        try:
+            repo.give_back(jid, worker_id)
+            given.append(jid)
+            print(f"worker stop: job {jid} given back to the queue", flush=True)
+        except Exception as e:  # noqa: BLE001  (not given back: the restart take-back returns it, try counted)
+            print(f"worker stop: job {jid} not given back ({e})", file=sys.stderr, flush=True)
+    return given
 
 
 def _give_back_on_stop(cfg, repo, *, exit_=os._exit) -> None:

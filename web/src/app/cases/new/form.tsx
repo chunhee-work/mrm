@@ -5,7 +5,7 @@ import { uploadGuarded, UploadStalled } from "@/lib/upload-guard";
 import { fetchTickets } from "@/lib/store/client";
 import { useT } from "@/components/lang-provider";
 import DropZone, { accepted, pathOfFile } from "@/components/app/drop-zone";
-import { groupsOf } from "@/lib/case-groups";
+import { groupsOf, mixedRefused, sendPlan } from "@/lib/case-groups";
 import { Cross, Tick } from "@/components/app/marks";
 import ScanEdge from "@/components/scan-edge";
 import { kindOf, type FileKind as Kind } from "@/lib/file-kind";
@@ -18,6 +18,12 @@ import { DROPPED_PARAM, takeDropped } from "@/lib/dropped-files";
 import { useRouter } from "next/navigation";
 
 const keyOf = (f: File) => `${(pathOfFile.get(f) ?? []).join("/")}/${f.name}:${f.size}`; // the folder is part of the key: two folders may hold the same file name and size
+// Our own "the file store did not answer" (api/cases, sent before anything is written): status 502 AND the body { error: "store" }.
+// A 502 the platform sends when the function died or timed out has no such body, and then the case may already exist.
+async function storeDown(r: Response): Promise<boolean> {
+  if (r.status !== 502) return false;
+  return ((await r.clone().json().catch(() => null)) as { error?: string } | null)?.error === "store";
+}
 function sizeOf(n: number) {
   if (n < 1e6) return `${Math.max(1, Math.round(n / 1e3))} KB`;
   if (n < 1e9) return `${(n / 1e6).toFixed(1)} MB`;
@@ -165,7 +171,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
       // a zip whose list could not be read may still hold several cars, so it waits too
       const unsure = ok.some((x) => carsOf(x) > 1 || (kindOf(x) === "bundle_zip" && zipCars.current.get(keyOf(x)) === null));
       // several folders will make several cases and charge each: the user sees the list of cases and presses Upload
-      const gs = groupsOf(ok, (x) => pathOfFile.get(x) ?? [], isDocFile); const several = gs.length >= 2; // folders, or folders with loose files: the user looks first
+      const gs = groupsOf(ok, (x) => pathOfFile.get(x) ?? [], isDocFile); const several = sendPlan(gs, isDocFile, (x) => pathOfFile.get(x) ?? []) !== "one"; // r17: several cases, or a refused mix: the user looks first
       if (ok.length && !leftOut && !unsure && !several && !askWs) void send(ok); // two or more workshops: waits for the pick and its Confirm
     }, () => { setBusy(false); setMsg(t("new.dropLost")); }); // the files could not be looked at: the box is free again, never left busy
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -335,7 +341,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
           wsGone(); return;
         }
         if (r && r.ok) { made.push(...fs); madeN++; continue; }
-        if (r && r.status < 500) { left.push(`${g.name}: ${t("new.fail")}`); continue; } // refused: no case was made, the folder stays
+        if (r && (r.status < 500 || (await storeDown(r)))) { left.push(`${g.name}: ${t("new.fail")}`); continue; } // refused (or our own 502 { error: "store" }: the file store did not answer, sent before anything is written): no case was made, the folder stays
         // the answer was lost or the server failed: the case may exist. Never offer a blind retry (a second, charged case)
         made.push(...fs); maybe.push(g.name);
       }
@@ -363,7 +369,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
   async function send(files: File[]) {
     if (busy) return; // a second click while uploading does nothing
     if (askWs && !wsNow.current) { setMsg(t("new.pickWs")); return; }
-    { const gs = groupsOf(files, (f) => pathOfFile.get(f) ?? [], isDocFile); if (gs.length >= 2 && gs.every((g) => g.name)) return sendGroups(files, gs); } // several folders: one case each
+    { const gs = groupsOf(files, (f) => pathOfFile.get(f) ?? [], isDocFile); const how = sendPlan(gs, isDocFile, (x) => pathOfFile.get(x) ?? []); if (how === "refuse") { setMsg(t("new.groupMixed")); return; } if (how === "groups") return sendGroups(files, gs); /* r16/r17: a Photos folder + a loose PDF stays one case */ } // several folders: one case each (review r20: the refusal is asked first)
     if (!files.some((f) => kindOf(f) === "pdf" || (kindOf(f) === "bundle_zip" && zipPdf.current.get(keyOf(f)) !== false))) {
       const photoZip = files.find((f) => kindOf(f) === "bundle_zip");
       setMsg(photoZip ? t("new.zipNoPdf", { name: photoZip.name }) : t("new.noDocs")); return;
@@ -436,7 +442,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
           if (sp.status === 409) { setMsg(t("new.splitBusy")); setStep(-1); setBusy(false); return; }
           if (sp.status === 400 && j?.error === "workshop_unknown") { wsGone(); return; }
           // 400/401/502: no case was made; 500 with nothing kept: all were rolled back; else (time-out, kept cases) some cars may be made
-          const undone = sp.status === 400 || sp.status === 401 || sp.status === 502 || (sp.status === 500 && j?.error === "failed" && !(j as { kept?: number }).kept);
+          const undone = sp.status === 400 || sp.status === 401 || (sp.status === 502 && j?.error === "download") || (sp.status === 500 && j?.error === "failed" && !(j as { kept?: number }).kept);
           if (!sp.ok) { setMsg(j?.why ? t(zipWhyKey(j.why)) : undone ? t(sp.status === 500 ? "new.splitUndone" : "new.fail") : t("new.splitFail")); setStep(-1); setBusy(false); return; }
           if (!alive.current) return; // left meanwhile: the cases exist, but the user is not pulled back
           leaving.current = true;
@@ -447,11 +453,30 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
       }
       if (!alive.current) return; // left while the split looked at a zip it then handed back (`empty`): no case, no credit
       reached.current = true;
-      const r = await fetch("/api/cases", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ files: done, ...wsBody() }) });
+      let r: Response | null;
+      try { r = await fetch("/api/cases", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ files: done, ...wsBody() }) }); } catch { r = null; }
+      if (!r || (r.status >= 500 && !(await storeDown(r)))) {
+        // the answer was lost or the server failed: the case may exist and its credit may be taken. Never offer a blind retry (a
+        // second, charged case): the box is emptied and the message stays (review 2026-12-18). No router.refresh() here: with the
+        // server unreachable Next reloads the whole page and the message would be gone; the embedded list reads itself again
+        // (reached -> onEnded). Our own 502 { error: "store" } is "the file store did not answer", sent before anything is written: the
+        // plain retry below. A 502 from the platform (the function died or timed out) has no such body: the case may exist.
+        if (!alive.current) return;
+        setFiles([]); setMsg(t("new.maybe")); setFailed(null); setStep(-1); setBusy(false);
+        return;
+      }
       if (r.status === 402) { setNoCredit(true); setStep(-1); setBusy(false); return; }
       if (r.status === 400 && ((await r.clone().json().catch(() => null)) as { error?: string } | null)?.error === "workshop_unknown") { wsGone(); return; }
       if (!r.ok) throw new Error(t("new.fail"));
-      const { id } = (await r.json()) as { id: string };
+      const made = (await r.json().catch(() => null)) as { id?: string } | null;
+      if (!made?.id) {
+        // the server said yes and its answer could not be read (the line dropped after the headers): the case exists. Never
+        // "could not create": a second try would make, and charge, a second case
+        if (!alive.current) return;
+        setFiles([]); setMsg(t("new.maybe")); setFailed(null); setStep(-1); setBusy(false);
+        return;
+      }
+      const id = made.id;
       if (!alive.current) return; // left meanwhile: the case exists, but the user is not pulled back
       leaving.current = true;
       if (embed) { setBusy(false); embed.onMade(id); return; } // the first page lists it; nothing navigates away
@@ -465,7 +490,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
 
   const n = files.length;
   const groups = groupsOf(files, (f) => pathOfFile.get(f) ?? [], isDocFile);
-  const manyCases = groups.length >= 2 && groups.every((g) => g.name);
+  const manyCases = sendPlan(groups, isDocFile, (x) => pathOfFile.get(x) ?? []) === "groups"; // review r21: as Upload will do it
   const total = files.reduce((s, f) => s + f.size, 0);
   const nZip = files.filter((f) => kindOf(f) === "bundle_zip").length;
   const nPdf = files.filter((f) => kindOf(f) === "pdf").length;
@@ -522,7 +547,7 @@ export default function NewCaseForm({ orgId, workshops = [], embed }: { orgId: s
             )}
 
   </>;
-  const mixedNote = groups.length >= 2 && groups.some((g) => !g.name) && <p role="status" data-testid="new-mixed" className="rounded-[18px] bg-ambertint px-5 py-3 text-[14px] text-fg">{t("new.groupMixed")}</p>;
+  const mixedNote = mixedRefused(groups, isDocFile, (x) => pathOfFile.get(x) ?? []) && <p role="status" data-testid="new-mixed" className="rounded-[18px] bg-ambertint px-5 py-3 text-[14px] text-fg">{t("new.groupMixed")}</p>;
   const progress = <>
             {n === 1 && (zipCars.current.get(keyOf(files[0]))?.length ?? 0) > 1 && (
               <p role="status" className="text-[14px] text-fg">{t("new.zipSplit", { name: files[0].name, n: String(zipCars.current.get(keyOf(files[0]))!.length), list: zipCars.current.get(keyOf(files[0]))!.slice(0, 4).join(", ") + (zipCars.current.get(keyOf(files[0]))!.length > 4 ? "…" : "") })}</p>

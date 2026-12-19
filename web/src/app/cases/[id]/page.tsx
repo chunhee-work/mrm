@@ -24,6 +24,7 @@ import { credKeyReady } from "@/lib/crypto/merimen-cred";
 import { timelineFor } from "@/lib/screenshots/server";
 import { missingRelation } from "@/lib/ext/worker-gate";
 import { notDeleted } from "@/lib/case-delete";
+import { stopsOf } from "@/lib/case-stop-server";
 
 /** R4-B04: the tab says which case it is ("WXY9999 · Case · Autopilotclaim"), so several open cases can be told apart.
  * `absolute`: the layout above sets a plain title, which drops the root "%s · brand" template for everything below it. */
@@ -63,11 +64,17 @@ export default async function CasePage({ params, searchParams }: { params: Promi
   }
   // an open case is never shown as a closed one (the side bar and the New case button follow ?view=closed)
   if ((await searchParams).view === "closed") redirect(`/cases/${id}`);
+  // review r8: a case the worker stopped has its sentence and its fix button only on the first page (StopCard); this page would
+  // show "Nothing for you to do now" with a spinner, or send a price stop to the photo desk. The same rule as the first page.
+  if (c.status !== "failed") {
+    const stop = (await stopsOf([id]).catch((e) => { console.error("stop flag failed", id, e); return new Map(); })).get(id);
+    if (stop) redirect(`/dashboard?open=${encodeURIComponent(id)}`); // r9: the case's own window opens there
+  }
 
   // the newest 100, oldest first; rows written in one transaction share `at`, so the id keeps their order
   const events = (await db.select().from(schema.caseEvents).where(and(eq(schema.caseEvents.caseId, id), sql`${schema.caseEvents.step} IS DISTINCT FROM 'workshop_place'`)).orderBy(desc(schema.caseEvents.at), desc(schema.caseEvents.id)).limit(100)).reverse();
   const files = await db.select({ id: schema.caseFiles.id, name: schema.caseFiles.originalName, kind: schema.caseFiles.kind, size: schema.caseFiles.size }).from(schema.caseFiles).where(eq(schema.caseFiles.caseId, id)).orderBy(asc(schema.caseFiles.id)).limit(400);
-  const [ph] = await db.select({ n: sql<number>`count(*)::int`, todo: sql<number>`count(*) filter (where final_name is null and (name_state <> 'named' or confidence is null or confidence < (case when named_by = 'dinov2' then 0.6 else 0.9 end)))::int` }).from(schema.casePhotos).where(eq(schema.casePhotos.caseId, id));
+  const [ph] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.casePhotos).where(eq(schema.casePhotos.caseId, id));
   // Self-heal, so no case waits forever: a dead read is started again (max 3 reads per case), and a case that never
   // got its first read (the after-upload trigger did not run) is claimed here.
   const lastEvent = events.length ? events[events.length - 1].at.getTime() : c.createdAt.getTime();
@@ -102,7 +109,6 @@ export default async function CasePage({ params, searchParams }: { params: Promi
     orgId,
     error: c.status === "failed" ? c.error : null,
     photos: Number(ph?.n ?? 0),
-    photosTodo: Number(ph?.todo ?? 0),
     facts: d && {
       owner: d.client_vehicle.owner.name,
       policyNo: d.client_policy?.policy_no || null,

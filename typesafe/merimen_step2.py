@@ -35,7 +35,7 @@ _COND = [
 ]
 
 def _legacy_cond(name):
-    n = re.sub(r"sensor holes?", "hole", (name or "").lower())  # web DBB1830 2026-12-14: a cover "[w/out Rev. sensor hole]" is not a sensor
+    n = re.sub(r"\s*\[.*$", "", re.sub(r"sensor holes?", "hole", (name or "").lower()))  # review r28: bracket = where it sits; web DBB1830 2026-12-14: a cover "[w/out Rev. sensor hole]" is not a sensor
     for rx, v in _COND:
         if re.search(rx, n):
             return v

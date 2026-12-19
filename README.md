@@ -1,3 +1,5 @@
+> **2026-12-18：这个文件讲的是旧的 Mac 终端流程。** 现在的产品是网站（`web/`）加 worker（`worker/`）：先读 `CLAUDE.md`，现状看 `plan.md` 顶部的状态表和 `worker/README.md` 第一段。下面的内容只在新装一台 Mac 时才需要。
+
 # MRM — Merimen motor-claim automation
 
 An AI agent (Claude Code) keys third-party motor claims into Merimen e-Claims end-to-end:

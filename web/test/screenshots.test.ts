@@ -31,6 +31,7 @@ test("owner: list 200 and image 200 from the private store", async () => {
   assert.equal(i.status, 200);
   assert.equal(i.headers.get("content-type"), "image/jpeg");
   assert.match(i.headers.get("cache-control") ?? "", /private/);
+  assert.equal((await h.image("case1", "nope")).status, 404); // review r7: an unknown shot is a 404, never a crash
   assert.deepEqual(opened, [row().blobPathname]);
 });
 test("same organisation, other user: 404 for the list and for the picture", async () => {

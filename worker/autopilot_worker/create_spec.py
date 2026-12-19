@@ -196,7 +196,7 @@ def is_company(name: str, ident: str = "") -> bool:
 def make_and_model(rc_model: str) -> tuple[str, str]:
     """"PERODUA / MYVI - 1500 SE (AUTO)" -> ("PERODUA", "MYVI - 1500 SE (AUTO)"). No " / ": the first word is tried as the make."""
     t = re.sub(r"\s+", " ", rc_model or "").strip()
-    tight = re.match(r"^([A-Za-z\-]{4,12})/(.+)$", t)  # "PERODUA/MYVI": a make written tight; "D/C" inside a model is not a make separator
+    tight = re.match(r"^([A-Za-z\-]{3,12})/(.+)$", t)  # "PERODUA/MYVI", "KIA/CERATO": a make written tight; "D/C" inside a model is not a make separator
     sp = re.split(r"\s+/\s+", t, maxsplit=1) if re.search(r"\s/\s", t) else (list(tight.groups()) if tight else [t])
     if len(sp) == 2:
         a, b = sp
@@ -297,9 +297,10 @@ def build_spec(case_data: dict | None, plate: str, profile: dict | None, worksho
     if ins_name == "Liberty":
         reg, src = liberty_region(_s(police.get("place"))), ""
         if reg is None:  # owner 2026-11-29: not a stop while the bundle still tells where it happened
-            from .my_postcode import lookup
+            from .my_postcode import address_postcode, lookup
 
-            pc = (re.search(r"\b\d{5}\b", _s(police.get("loss_postcode")) + " " + _s(police.get("place"))) or [""])[0]
+            # review r14: the place's number only through address_postcode (never a lot number: "LOT 10234 KG X, KEMAMAN" is not Penang)
+            pc = (re.search(r"\b\d{5}\b", _s(police.get("loss_postcode"))) or [""])[0] or address_postcode(_s(police.get("place")), _s(police.get("loss_state")))
             hit = lookup(pc) if pc else None
             for txt, what in ((hit[1] if hit else "", "the accident postcode"), (_s(police.get("loss_state")), "the accident state"),
                               (_s(police.get("station")), "the police station")):

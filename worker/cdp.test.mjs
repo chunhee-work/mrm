@@ -271,7 +271,7 @@ test("the submitted mark is written before the one evaluate that types", async (
   const out = await runLogin(h.deps);
   assert.deepEqual(order.slice(0, 3), ["read", "mark", "fill"]);
   assert.equal(order.filter((x) => x === "fill").length, 1);
-  assert.deepEqual(out, { submitted: true, url: LOGIN_URL, text: "Invalid User ID or password", has_password: true, has_otp: false });
+  assert.deepEqual(out, { submitted: true, url: LOGIN_URL, text: "Invalid User ID or password", body: "", has_password: true, has_otp: false });
   assert.equal(JSON.stringify(out).includes("s3cret"), false);
 });
 
@@ -281,7 +281,7 @@ test("after the submit the page is watched read-only until it changes, and nothi
   const done = seen({ href: LIVE_URL, hasPassword: false });
   const h = harness({ answers: [PROBE_LOGIN, "sent", SAME, SAME, SAME, loading, done, done] });
   const out = await runLogin(h.deps);
-  assert.deepEqual(out, { submitted: true, url: LIVE_URL, text: "", has_password: false, has_otp: false });
+  assert.deepEqual(out, { submitted: true, url: LIVE_URL, text: "", body: "", has_password: false, has_otp: false });
   assert.equal(h.log.waited, 6000); // five looks one second apart, one more second to settle
   assert.equal(typing(h.log), 1);
   for (const e of h.log.evals.slice(2)) {
@@ -293,7 +293,7 @@ test("after the submit the page is watched read-only until it changes, and nothi
 test("a page that never changes is handed back as it is after about 15 seconds (Python calls that unknown)", async () => {
   const h = harness({ answers: [PROBE_LOGIN, "sent", SAME] });
   const out = await runLogin(h.deps);
-  assert.deepEqual(out, { submitted: true, url: LOGIN_URL, text: "", has_password: true, has_otp: false });
+  assert.deepEqual(out, { submitted: true, url: LOGIN_URL, text: "", body: "", has_password: true, has_otp: false });
   assert.equal(h.log.waited, AFTER_SUBMIT_MS);
   assert.equal(typing(h.log), 1);
 });
@@ -463,14 +463,16 @@ test("end to end: the login page is filled once; the mark comes first; the page 
   const f = loginForm();
   const page = fakePage({ elements: f.elements });
   const chrome = await fakeChrome(page, {
-    onSent: (pg) => setTimeout(() => { pg.document.querySelector = (sel) => (sel.startsWith(".error") ? { innerText: "Invalid User ID or password" } : sel === "input[type=password]" ? f.pass : null); }, 1500),
+    onSent: (pg) => setTimeout(() => { pg.document.querySelector = (sel) => (sel.startsWith(".error") ? { innerText: "Invalid User ID or password" } : sel === "input[type=password]" ? f.pass : null);
+      const all = pg.document.querySelectorAll;
+      pg.document.querySelectorAll = (sel) => (sel.startsWith(".error") ? [{ innerText: "hidden old text", offsetWidth: 0 }, { innerText: "Invalid User ID or password", offsetWidth: 10 }] : all(sel)); }, 1500),
   });
   try {
     const r = await runLoginCommand(chrome.port);
     assert.equal(r.status, 0);
     assert.deepEqual(r.lines[0], { submitted: true });
     assert.equal(r.lines.length, 2);
-    assert.deepEqual(r.lines[1], { submitted: true, url: LOGIN_URL, text: "Invalid User ID or password", has_password: true, has_otp: false });
+    assert.deepEqual(r.lines[1], { submitted: true, url: LOGIN_URL, text: "Invalid User ID or password", body: "", has_password: true, has_otp: false });
     assert.equal(f.user.value, "abuser");
     assert.equal(f.pass.value, "s3cret");
     assert.equal(f.button.clicks, 1);
@@ -668,4 +670,54 @@ test("continue looks at every Merimen tab and the expiry warning window, nothing
     { type: "service_worker", url: "https://www.merimen.com.my/sw.js", webSocketDebuggerUrl: ws },
   ];
   assert.deepEqual(merimenTabs(list).map((t) => list.indexOf(t)), [0, 1, 2]);
+});
+
+test("a code box is seen by a camelCase or prefixed field name, and plain words are not one (review 2026-12-18)", async () => {
+  const { otpName } = await import("./cdp.mjs");
+  for (const n of ["txtOTP", "sleOTP", "sleTAC", "otpCode", "userOtp", "otp_code", "txtTACCode", "tac", "TAC", "user-tac"]) assert.ok(otpName(n), n);
+  for (const n of ["contact", "CONTACT", "attachment", "sleREGNO", "ddlbLABTYPE", "username", "", "tactic"]) assert.ok(!otpName(n), n);
+  // the page expression itself: a visible input named txtOTP makes hasOtp true; a hidden one or one named contact does not
+  const page = (inputs) => ({ location: { href: "https://x/" }, document: { readyState: "complete", querySelector: () => null, querySelectorAll: () => inputs } });
+  const run = (inputs) => JSON.parse(vm.runInNewContext(LOGIN_SIGNALS, page(inputs))).hasOtp;
+  assert.equal(run([{ type: "text", offsetWidth: 10, name: "txtOTP" }]), true);
+  assert.equal(run([{ type: "text", offsetWidth: 10, name: "", id: "sleTAC" }]), true);
+  assert.equal(run([{ type: "hidden", offsetWidth: 0, name: "txtOTP" }, { type: "text", offsetWidth: 10, name: "contact" }]), false);
+});
+
+test("the page text is read for a rejection outside the message boxes, and only the first box counts as 'the page changed' (review r4/r5)", () => {
+  const box = (t, w) => ({ innerText: t, offsetWidth: w });
+  const page = { location: { href: "https://x/" }, document: { readyState: "complete", body: { innerText: "Login\n Invalid   password" },
+    querySelector: (s) => (s.startsWith(".error") ? box("", 0) : null), querySelectorAll: (s) => (s.startsWith(".error") ? [box("", 0), box("Notice: maintenance", 10)] : []) } };
+  const seen = JSON.parse(vm.runInNewContext(LOGIN_SIGNALS, page));
+  assert.equal(seen.body, "Login Invalid password");
+  assert.equal(seen.text, "Notice: maintenance");
+  assert.equal(seen.first, ""); // a static notice in a later box does not end the watch
+  const hidden = { ...page, document: { ...page.document, querySelector: (s) => (s.startsWith(".error") ? box("Please log in", 0) : null) } };
+  assert.equal(JSON.parse(vm.runInNewContext(LOGIN_SIGNALS, hidden)).first, ""); // review r6: a hidden first box with text does not either
+});
+
+test("review r24: the keepalive finds a visible 'Continue Session' button (the regex survives the template literal)", async () => {
+  const { CONTINUE } = await import("./cdp.mjs");
+  const vm = await import("node:vm");
+  let clicked = 0;
+  const btn = { innerText: "Continue\n  Session", offsetParent: {}, click: () => clicked++ };
+  const hidden = { innerText: "Continue Session", offsetParent: null, click: () => { throw new Error("hidden"); } };
+  const document = { querySelectorAll: () => [hidden, btn] };
+  assert.equal(vm.runInNewContext(CONTINUE, { document }), "clicked");
+  assert.equal(clicked, 1);
+  assert.equal(vm.runInNewContext(CONTINUE, { document: { querySelectorAll: () => [hidden] } }), "none");
+});
+
+// review r29: the production Damage Condition rules (tools/mrm-bot/estfill.mjs, also run by fillempty.mjs) ignore the [bracket] text.
+test("estfill cond(): a word in the [bracket] never decides the condition", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../tools/mrm-bot/estfill.mjs", import.meta.url), "utf8");
+  const fn = src.match(/function cond\(name\)\{[\s\S]*?return'Bent';\}/)[0];
+  const cond = vm.runInNewContext(`(${fn})`);
+  assert.equal(cond("Rear Panel Upper Section LH [Below Rr. Lamp Assy]"), "Bent");
+  assert.equal(cond("Bumper Rear Section RH [Below Rear Lamp]"), "Broken");
+  assert.equal(cond("Quarter Panel Extension LH [Rear Lamp Housing]"), "Bent");
+  assert.equal(cond("Bumper Rear Cover [w/out Rev. sensor hole]"), "Broken");
+  assert.equal(cond("Tail Lamp LH [Outer]"), "Cracked");
+  assert.equal(cond("Grille Front [Upper]"), "Cut");
 });

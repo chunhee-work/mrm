@@ -31,6 +31,8 @@ def test_otp_page_and_not_a_word_inside_contact():
     assert classify_login(text="Enter the verification code", has_password=False) == "otp"
     assert classify_login(text="Please contact support", has_password=True) == "unknown"
     assert classify_login(text="", has_otp=True, has_password=True) == "otp"
+    # a logged-in page is logged in, whatever a field on it is named (review 2026-12-18: a false code box blocked the firm)
+    assert classify_login(url="https://www.merimen.com.my/claims/index.cfm?CFID=1&CFTOKEN=2&RID=3", has_otp=True, has_password=False) == "success"
 
 
 def test_success_is_a_claims_address_without_a_password_box():
@@ -44,7 +46,7 @@ def test_one_failure_stops_further_logins():
     assert bad["blocked"] is True and bad["pause"] is True and bad["resume"] is False
     assert should_login(verify_state=bad["verify_state"], blocked=True, session="expired") is False
     locked = finish_verify("locked")
-    assert locked["verify_state"] == "locked" and "lock" in locked["event"].lower() or "锁定" in locked["event"]
+    assert locked["verify_state"] == "locked" and ("lock" in locked["event"].lower() or "锁定" in locked["event"])
     ok = finish_verify("success")
     assert ok["resume"] is True and ok["blocked"] is False
     assert should_login(verify_state="ok", blocked=False, session="expired") is True
@@ -124,3 +126,245 @@ def test_python_ciphertext_opens_in_node():
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout == "zz-secret"
     assert open_secret(master_key(KEY), "org-9", sealed, "user") == "zzname"
+
+
+def test_a_code_prompt_at_the_save_check_is_a_stop_not_a_wait_for_a_code():
+    # review 2026-12-18: 'otp' left the website at "checking" for ever (nothing reads a typed code): it stops like the re-login does
+    from autopilot_worker.login_page import RESULT_OTP, RESULT_UNKNOWN, finish_verify
+
+    d = finish_verify(RESULT_OTP)
+    assert d["verify_state"] == RESULT_UNKNOWN and d["blocked"] and d["pause"] and not d["resume"]
+    assert "Connection page" in d["event"]
+
+
+def test_a_check_left_at_checking_becomes_the_no_clear_answer_stop_and_is_never_typed_again():
+    # review 2026-12-18 round 2: taking it again typed the same (maybe rejected) password every 10 minutes
+    from autopilot_worker import loop, login_page
+
+    done = []
+
+    class Repo:
+        def stale_checks(self):
+            return ["org1"]
+
+        def owner_email(self, org):
+            return "o@x.test"
+
+        def finish_verify(self, org, decision, email_to=None, poster=None):
+            done.append((org, decision["verify_state"], decision["blocked"], decision["pause"], email_to))
+
+        def claim_verify(self, skip=()):
+            return None
+
+    class Cfg:
+        mailer = None
+
+    loop.verify_once(Cfg(), Repo(), fetch_page=lambda *a, **k: (_ for _ in ()).throw(AssertionError("typed")), master=b"k")
+    assert done == [("org1", login_page.RESULT_UNKNOWN, True, True, "o@x.test")]
+
+
+def test_the_claim_takes_only_a_queued_check():
+    import inspect
+
+    from autopilot_worker.store import PgRepo
+
+    sql = inspect.getsource(PgRepo.claim_verify)
+    assert "verify_state = 'queued' AND login_attempts = 0" in sql and "'checking'" not in sql.split("WHERE m.org_id")[1].split("RETURNING")[0]
+
+
+def test_the_start_lines_name_a_switch_that_is_set_but_not_on():
+    from autopilot_worker import __main__ as m
+
+    class Cfg:
+        live_writes, accounts = True, {}
+
+    env = {"WORKER_MAC_SCRIPTS": "on", "PHOTO_WORKER": "On", "EXT_CONNECT": "on", "MERIMEN_LOGIN": "on", "WORKER_DOORBELL": "on", "R2_BUCKET": "b"}
+    lines = m._say_merimen_path(Cfg(), env=env, out=lambda l: None)
+    text = "\n".join(lines)
+    assert "PHOTO_WORKER=off" in text and "EXT_CONNECT=on" in text
+    assert "WARNING: PHOTO_WORKER is set to a value" in text and "WARNING: EXT_CONNECT" not in text
+    assert "MERIMEN_CRED_KEY is not set" in text and "WORKER_DOORBELL is on but" in text
+    assert "RESEND_API_KEY and EMAIL_FROM not set" in text  # review r19: no mail at all is said at start
+    env.update(RESEND_API_KEY="k", EMAIL_FROM="a@example.invalid")
+    assert "sends no email" not in "\n".join(m._say_merimen_path(Cfg(), env=env, out=lambda l: None))
+    env.update(MERIMEN_CREATE_ONLY_CASE="123", MERIMEN_RELOGIN="on", MERIMEN_LOGIN="")  # review r30
+    t2 = "\n".join(m._say_merimen_path(Cfg(), env=env, out=lambda l: None))
+    assert "MERIMEN_CREATE_ONLY_CASE is set" in t2 and "MERIMEN_RELOGIN is on but MERIMEN_LOGIN is not on" in t2
+
+
+def test_a_check_that_never_reached_merimen_is_put_back_not_stopped():
+    # review 2026-12-18 round 3: a claim whose database answer was lost typed nothing, yet 15 minutes later the firm got the
+    # "no clear answer" stop with every job paused
+    from autopilot_worker import loop
+
+    done = []
+
+    class Repo:
+        def stale_checks(self, minutes=15, typed=True):
+            return ["typed1"] if typed else ["never1"]
+
+        def owner_email(self, org):
+            return "o@x.test"
+
+        def finish_verify(self, org, decision, email_to=None, poster=None):
+            done.append((org, bool(decision.get("release")), decision["blocked"], decision["pause"], email_to))
+
+        def claim_verify(self, skip=()):
+            return None
+
+    class Cfg:
+        mailer = None
+
+    loop.verify_once(Cfg(), Repo(), fetch_page=lambda *a, **k: (_ for _ in ()).throw(AssertionError("typed")), master=b"k")
+    assert done == [("never1", True, False, False, None), ("typed1", False, True, True, "o@x.test")]
+
+
+def test_the_typing_mark_and_the_guards_of_a_check_result():
+    import inspect
+
+    from autopilot_worker.store import PgRepo
+
+    sent = []
+
+    class Db:
+        def execute(self, sql, params=()):
+            sent.append(("execute", sql, params))
+            return []
+
+        def batch(self, st):
+            sent.append(("batch", st))
+
+    repo = PgRepo.__new__(PgRepo)
+    repo.db = Db()
+    repo.mark_typing("o1")
+    assert "login_typing" in sent[-1][1] and "self._audit(" not in inspect.getsource(PgRepo.mark_typing)  # strict: a DbError reaches the caller
+    repo.stale_checks(typed=False)
+    assert "NOT EXISTS" in sent[-1][1] and "login_typing" in sent[-1][1]
+    repo.stale_checks()
+    assert "NOT EXISTS" not in sent[-1][1] and "EXISTS" in sent[-1][1]
+    from autopilot_worker.login_page import finish_verify
+
+    repo.finish_verify("o1", finish_verify("unknown"))
+    st = sent[-1][1]
+    # every statement after the guarded UPDATE runs only when that UPDATE changed the row in this transaction
+    assert all("updated_at = now()" in sql for sql, _ in st[1:]), [sql for sql, _ in st[1:] if "updated_at = now()" not in sql]
+    repo.finish_verify("o1", finish_verify("success"))
+    st = sent[-1][1]
+    assert all("updated_at = now()" in sql for sql, _ in st[1:])
+
+
+def test_a_typing_mark_that_cannot_be_written_types_nothing(monkeypatch):
+    from autopilot_worker import chrome_ports, loop
+    from autopilot_worker.db import DbError
+
+    done = []
+
+    class Repo:
+        def stale_checks(self, minutes=15, typed=True):
+            return []
+
+        def claim_verify(self, skip=()):
+            return {"org_id": "o1"}
+
+        def mark_typing(self, org):
+            raise DbError("away")
+
+        def owner_email(self, org):
+            return None
+
+        def finish_verify(self, org, decision, email_to=None, poster=None):
+            done.append(decision)
+
+    class PM:
+        accounts = {"acc": 9322}
+
+        def account(self, org): return "acc"
+        def is_auto(self, org): return False
+
+    class Cfg:
+        mailer = None
+        slots = 1
+
+    monkeypatch.setattr(chrome_ports, "current", lambda cfg: PM())
+    monkeypatch.setattr(chrome_ports, "same_browser", lambda port: True)
+    from autopilot_worker import login_flow
+
+    monkeypatch.setattr(login_flow, "open_secret", lambda *a, **k: "x")
+    loop._verify_wait.clear()
+    loop.verify_once(Cfg(), Repo(), fetch_page=lambda *a, **k: (_ for _ in ()).throw(AssertionError("typed")), master=b"k")
+    loop._verify_wait.clear()
+    assert done and done[0].get("release") and done[0]["reason"] == "offline"
+
+
+def test_a_put_back_whose_write_failed_is_written_first_on_the_next_pass_and_a_wrong_key_is_never_marked(monkeypatch):
+    """review r4: nothing was typed (wrong key), the put-back could not be written; the check must not become the stop."""
+    import pytest
+
+    from autopilot_worker import chrome_ports, loop
+    from autopilot_worker.db import DbError
+
+    calls, marks = [], []
+
+    class Repo:
+        down = True
+
+        def stale_checks(self, minutes=15, typed=True):
+            return []
+
+        def claim_verify(self, skip=()):
+            return {"org_id": "o1"} if self.down else None
+
+        def mark_typing(self, org):
+            marks.append(org)
+
+        def owner_email(self, org):
+            return None
+
+        def verify_state(self, org):
+            return "checking"
+
+        def finish_verify(self, org, decision, email_to=None, poster=None):
+            if self.down:
+                raise DbError("away")
+            calls.append(decision)
+
+    class PM:
+        accounts = {"acc": 9322}
+
+        def account(self, org): return "acc"
+        def is_auto(self, org): return False
+
+    class Cfg:
+        mailer = None
+        slots = 1
+
+    monkeypatch.setattr(chrome_ports, "current", lambda cfg: PM())
+    monkeypatch.setattr(chrome_ports, "same_browser", lambda port: True)
+    monkeypatch.setattr(loop.time, "sleep", lambda s: None)
+    loop._verify_wait.clear(); loop._unwritten_release.clear()
+    repo = Repo()
+    with pytest.raises(DbError):
+        loop.verify_once(Cfg(), repo, fetch_page=lambda *a, **k: (_ for _ in ()).throw(AssertionError("typed")), master=b"k")
+    assert marks == [] and "o1" in loop._unwritten_release
+    repo.down = False
+    loop.verify_once(Cfg(), repo, fetch_page=None, master=b"k")
+    loop._verify_wait.clear()
+    assert calls and calls[0].get("release") and calls[0]["reason"] == "key_mismatch" and not loop._unwritten_release
+
+
+def test_a_rejection_shown_as_plain_page_text_is_read_and_a_help_link_is_not(monkeypatch):
+    from autopilot_worker.login_page import classify_login
+
+    u = "https://www.merimen.com.my/claims/index.cfm"
+    assert classify_login(url=u, has_password=True, body="Login. Invalid password. Try again") == "bad_credentials"
+    assert classify_login(url=u, has_password=True, body="Your account has been locked for 15 minutes") == "locked"
+    assert classify_login(url=u, has_password=True, body="Forgot your User ID or Password? Enter the security code OTP") == "unknown"
+    assert classify_login(url=u, has_password=False, body="invalid password") == "unknown"
+
+
+def test_parse_rows_skips_a_node_warning_before_the_json():  # review r30
+    import sys
+    sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[2] / "tools/step2"))
+    import side_guard
+    out = '(node:1) [DEP0040] DeprecationWarning: x\n[["Bumper Clips","0"]]'
+    assert side_guard.parse_rows(lambda: out, tries=1, sleep=lambda s: None) == [["Bumper Clips", "0"]]

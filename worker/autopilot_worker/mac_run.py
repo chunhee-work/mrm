@@ -95,12 +95,12 @@ _STOP = [
 # tried once and could not do is a NOTE on the "ready to submit" event, never a case stop
 # finish.py: a planned / Thatcham delete still on the page after the automatic second delrow; apply_plan.py: a planned part with no
 # catalogue name (left out), Thatcham labour Merimen kept ticked, a misc Merimen does not keep / list (review round 11)
-_NOTE = [re.compile(r"NOT DELETED|AUTO MANUAL ROW NOT ADDED|AUTO MANUAL ROWS \(|THATCHAM LABOUR STILL TICKED|MISC NOT TICKED")]
+_NOTE = [re.compile(r"PRICES NOT WRITTEN|NOT DELETED|AUTO MANUAL ROW NOT ADDED|AUTO MANUAL ROWS \(|THATCHAM LABOUR STILL TICKED|MISC NOT TICKED|PAINT NOT SET|QTY NOT SET|comment NOT SET|comment not checked|ESTIMATE DETAILS NOT SET|draft plan failed|naming page build failed|REPORT FIELD GUESSED|CATALOGUE PRICES STILL OFF|CATALOGUE PRICES NOT CHECKED")]
 # notes of the apply stage (Select Parts, manual rows, estimate details): a finish-only run of the same names does not run that
 # stage again, so these carry over to its ready event; every other note (final checks, NOT DELETED, ADD?) comes from finish.py,
 # which runs again and says it afresh (review round 12)
 _APPLY_NOTE = re.compile(r"did not fully land|not confirmed twice|AUTO MANUAL ROW NOT ADDED|AUTO MANUAL ROWS \(|THATCHAM LABOUR STILL TICKED|"
-                         r"MISC NOT TICKED|Select Parts ticking printed nothing|the manual rows printed nothing|"
+                         r"MISC NOT TICKED|PAINT NOT SET|QTY NOT SET|APPLY comment NOT SET|APPLY comment not checked|ESTIMATE DETAILS NOT SET|Select Parts ticking printed nothing|the manual rows printed nothing|"
                          r"the estimate details \(conditions, misc, paint\) printed nothing")
 # naming.py prints these without the plate (one case = one batch, so they are this case's): the photo list was not built
 _PRICE_STOP = re.compile(r"^(?:PRICE|HINGE) STOP (\S+) (.+)$")  # tools/step2/manual_prices.py, finish.py (plan #246)
@@ -456,14 +456,16 @@ def _ids_timing(run: MacRun, phase: str, batch: str) -> MacRun:
     plate = run.plate
     ids = os.path.join(batch, "ids.txt")
     if os.path.exists(ids):
-        for l in open(ids, encoding="utf-8"):
-            x = l.split()
-            if len(x) == 3 and x[0] == plate:
-                run.case_id, run.ext_id = x[1], x[2]
+        with open(ids, encoding="utf-8") as fh:  # review r25: closed, not left to the garbage collector
+            for l in fh:
+                x = l.split()
+                if len(x) == 3 and x[0] == plate:
+                    run.case_id, run.ext_id = x[1], x[2]
     t = os.path.join(batch, "phase_a_timing.json")
     if phase == "A" and os.path.exists(t):
         try:
-            run.timing = json.load(open(t, encoding="utf-8"))
+            with open(t, encoding="utf-8") as fh:
+                run.timing = json.load(fh)
         except ValueError:
             run.timing = {}
     return run
@@ -697,6 +699,37 @@ def old_select_parts_copies(home: str | None = None) -> list:
     return old
 
 
+def _fresh_draft(batch: str, plate: str) -> bool:
+    """The Step 2 draft (s2/tick_<P>.json, miss_<P>.json) made again on this run's final names, exactly as phase_b.py's step 4
+    does after the photo work. The planner beside the photos starts before that step, so without this its DRAFT and its list of
+    names with no catalogue item still came from the model's names (review 2026-12-18). No catalogue = nothing to draft from.
+    False = the draft could not be made: the plan then runs in the normal order."""
+    t0 = time.time()
+    h = os.path.expanduser("~/mrm-bot")
+    if not os.path.exists(os.path.join(h, "s2", f"cat_{plate}.json")):
+        return True
+    try:
+        with open(os.path.join(batch, "data", plate + ".json"), encoding="utf-8") as f:
+            d = json.load(f)
+        imp = (d.get("report") or {}).get("impact") or ((d.get("case") or {}).get("acc") or {}).get("impact") or "front"
+        veh = ((d.get("case") or {}).get("veh") or {}).get("modelText") or ""
+        r = subprocess.run([sys.executable, os.path.join(rules.root(), "typesafe", "step2_plan.py"), f"s2/cat_{plate}.json",
+                            os.path.join(batch, "report", f"final_{plate}.json"), imp, f"s2/tick_{plate}.json", f"s2/miss_{plate}.json"],
+                           cwd=h, capture_output=True, text=True, timeout=120, env={**script_env(), "VEHICLE": veh})  # never the worker's own keys (review r4)
+        if r.returncode == 0:
+            return True
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    for n in (f"tick_{plate}.json", f"miss_{plate}.json"):  # review r16: never an older draft left as if made on these names
+        try:
+            f = os.path.join(h, "s2", n)
+            if os.path.getmtime(f) < t0:  # r17: a draft phase_b.py wrote meanwhile stays
+                os.remove(f)
+        except OSError:
+            pass
+    return False
+
+
 class _PlanBeside:
     """2026-12-11 (playbook 07, Mac TBH3142 2026-11-11: "Launch the planning agent the MOMENT its inputs exist"): with NO head start
     for this case (none started, LIVE_MAX reached, an earlier failure), Phase B planned only after phase_b.py's photo work (upload
@@ -706,8 +739,9 @@ class _PlanBeside:
     plan runs as before. Always joined before Phase B goes on (a late write must never land on a later plan).
     WORKER_PLAN_BESIDE_PHOTOS=off = the old order."""
 
-    def __init__(self, batch: str, plate: str, planner, mark: str, done: str):
+    def __init__(self, batch: str, plate: str, planner, mark: str, done: str, drafter=None):
         self.batch, self.plate, self.planner, self.mark, self.done = batch, plate, planner, mark, done
+        self.drafter = drafter or _fresh_draft
         self.result: tuple[bool, str] | None = None
         self.names = ""
         self.clean = False
@@ -737,9 +771,14 @@ class _PlanBeside:
         if self.stop.is_set() and not self._names_ready():
             return
         time.sleep(1)  # phase_b.py writes final + extras one after the other: let both land
+        if self.stop.is_set():  # r9: phase_b.py already ended (a stop, a logout): no planner run is started and thrown away
+            return
         self.names = _names_hash(self.batch, self.plate)
         kept = {f: _bytes(f) for f in _control_files(self.batch, self.plate, self.mark, done=self.done)}
         try:
+            if not self.drafter(self.batch, self.plate):
+                self.result = (False, "the draft on the final names could not be made")
+                return
             self.result = self.planner(self.batch, self.plate, "", test=False)
         except Exception as e:  # noqa: BLE001  (the plan then runs as before)
             self.result = (False, f"plan beside the photos failed: {type(e).__name__}")
@@ -766,14 +805,18 @@ class _PlanBeside:
 
 
 def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: int | None = None, test: bool = False, manager: str = "", adjuster: str = "",
-            timeout: int = 7200, runner=_run, guard=lambda: True) -> MacRun:
+            timeout: int = 7200, runner=_run, guard=lambda: True, pressed_at: float | None = None) -> MacRun:
     """phase_b.py, then the planner (REVISE on the changed names, or the full plan when Phase A wrote none), then apply_plan.py.
     `planner(batch, plate, phase_b_output) -> (ok, note)` writes ~/mrm-bot/s2/final_plan_<PLATE>.json."""
     env = _env(batch=batch, account=account, test=test, done=True, plate=plate, manager=manager, adjuster=adjuster, port=port)
     env["NAMES_DIR"] = os.path.join(batch, "db", "names")
-    # never DONE_PRESSED_AT (egm-mac r18): "Try again" re-queues Phase B without a new 完成 time, so with it a person who checked a
-    # PRICE STOP's price and pressed Try again would get the same stop back each time; unset = a later Phase B confirms the page price
-    env.pop("DONE_PRESSED_AT", None)
+    # DONE_PRESSED_AT = when a person last asked for this Phase B: the newer of 完成 and "Try again". A PRICE STOP shown after that
+    # moment is not confirmed by this run (a Phase B that started by itself must not confirm a price nobody looked at); a Try again
+    # pressed on the stop is newer than it, so it still confirms the page price (egm-mac r18).
+    if pressed_at is not None:
+        env["DONE_PRESSED_AT"] = repr(float(pressed_at))
+    else:
+        env.pop("DONE_PRESSED_AT", None)
     if test:  # TEST never changes the real photo plan: a copy in the batch folder (phase_b.py and naming.py read PHOTOPLAN)
         env["PHOTOPLAN"] = test_photoplan(batch)
     # `guard()` is False once the user took 完成 back or changed a name (the website cancels only a job still queued and counts on
@@ -850,6 +893,10 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
             return run
         if not ok:
             run.stops.append(f"{plate}: Step 2 plan not written ({note})"[:400])
+            if STOPPING and run.code >= 0:
+                # the worker is stopping (a deploy restart) and killed the planner: this is a cut-off run, put back by
+                # mac_phase._cut_off, not a stop for a person (review 2026-12-18)
+                run.code = -signal.SIGTERM
             return run
         if not test and names:
             shutil.copyfile(live, copy)
@@ -999,7 +1046,9 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
             applied.stops = [x for x in applied.stops if "CP not in catalogue" not in x]
             applied.lines.append("the plan named a part code this case's catalogue does not have: the plan is made again and "
                                  "Phase B runs once more by itself")
-    elif done_branch is False and code == 0 and not cut and not clean:
+    elif done_branch is False and code == 0 and not cut and not clean and not (unloaded and applied.hard):
+        # (review 2026-12-18: a page that never loaded in a run that also stops for a price writes no done mark: design §9 item 1,
+        # Try again after the price is still the first apply)
         # never applied again by itself: a cause that repeats (a part code not on the page, a row Merimen stores in other words) would
         # tick back what a person removed and add the manual row once more on every press -> the next 完成 runs only the final checks
         applied.notes.insert(0, f"{plate}: Step 2 did not fully land in Merimen (ticks, manual rows, PDC, misc or paint), the worker "
@@ -1043,9 +1092,14 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         # review round 12: only what the APPLY stage could not do carries over (it is not run again); the final checks and the
         # delete ran again just now, so their old notes are replaced by this run's (a problem fixed by hand clears)
         applied.notes = [n for n in old if _APPLY_NOTE.search(n) and n not in applied.notes] + applied.notes
+    try:  # review r18: Phase A's guessed report fields (mac_phase) are told on the ready event too, never stored with the plan notes
+        pa = [str(n) for n in json.load(open(os.path.join(batch, f"phase_a_notes_{plate}.json"), encoding="utf-8")) or []]
+    except (OSError, ValueError, TypeError):
+        pa = []
     if names and not applied.again:
         with open(nf, "w", encoding="utf-8") as f:
             json.dump({"names": names, "notes": applied.notes}, f)
+    applied.notes = applied.notes + [n for n in pa if n not in applied.notes]  # r19: after the Step 2 notes the code puts first
     applied.lines += [f"NOTE {n}"[:400] for n in applied.notes]
     run.code = applied.code
     run.lines += applied.lines
@@ -1056,7 +1110,28 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     run.again = applied.again
     run.again_why = applied.again_why
     run.hard += applied.hard
+    if not test and applied.hard:   # review r7: parse() rewrites "PRICE STOP" lines, so the money stops (hard) are the signal
+        _stamp_price_stops(batch, plate)
     return run
+
+
+def _stamp_price_stops(batch: str, plate: str, now=time.time) -> None:
+    """The person sees a PRICE STOP only when this run ends, minutes after apply_plan priced the row: an unsettled stop's time is
+    moved to now, so a 完成 pressed during the run (an automatic next Phase B) never counts as having seen it (review r6)."""
+    f = os.path.join(batch, f"manual_prices_{plate}.json")
+    try:
+        with open(f, encoding="utf-8") as fh:
+            d = json.load(fh)
+        hit = False
+        for ent in (d.get("rows") or {}).values():
+            if isinstance(ent, dict) and ent.get("stop") and not ent.get("settled"):
+                ent["stop_at"] = now(); hit = True
+        if hit:
+            with open(f + ".tmp", "w", encoding="utf-8") as fh:
+                json.dump(d, fh, ensure_ascii=False, indent=1, sort_keys=True)
+            os.replace(f + ".tmp", f)
+    except (OSError, ValueError, AttributeError):
+        pass   # no record: settle() then has no stop to confirm either
 
 
 __all__ = ["ACCOUNT_OF_PORT", "MacRun", "parse", "phase_a", "phase_b"]

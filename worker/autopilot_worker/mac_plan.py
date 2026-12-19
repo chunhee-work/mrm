@@ -11,7 +11,9 @@ WORKER_PLANNER_CMD (default "claude") is the command; WORKER_PLANNER_TIMEOUT sec
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
+import re
 import time
 
 from . import agent, rules
@@ -32,7 +34,50 @@ def _price() -> str:
 def _batch_deny(batch: str, plate: str) -> list[str]:
     """The batch files the next scripts trust; mac_run.phase_b also checks them after the run."""
     b = agent._abs(batch)
-    return [f"{v}({b}/{f})" for f in ("ids.txt", "meta.json", "plan_*", "final_plan_*", "headstart_*", "data/**", "db/**", "report/**") for v in ("Edit", "Write")] + PLANNER_DENY
+    return [f"{v}({b}/{f})" for f in ("ids.txt", "meta.json", "plan_*", "final_plan_*", "headstart_*", "data/**", "db/**", "report/**") for v in ("Edit", "Write")] \
+        + _others_deny(batch) + PLANNER_DENY
+
+
+_CASE_FILE = re.compile(r"^(cases|report|uploads)_(.+)\.json$")
+
+
+def _others_deny(batch: str) -> list[str]:
+    """Review 2026-12-18: the planner reads text that comes from a user's own documents and its last line is shown on that user's
+    case page, so it must not be able to open another firm's case: every OTHER case's batch folder and ~/mrm-bot case file that
+    exists when it starts is denied by name (a deny rule wins over the bare Read), and so are the hidden files of the login
+    user's real home (the worker's HOME is its own folder, so agent.DENY's ~/ rules do not reach it)."""
+    own = os.path.basename(os.path.abspath(batch))
+    root = os.path.dirname(os.path.abspath(batch))
+    out: list[str] = []
+    try:
+        from . import mac_phase  # only folders that still hold customer files: a purged case keeps just its marks, for ever
+
+        def holds_files(d):
+            try:
+                return any(not mac_phase.KEEP_AFTER_DONE.match(n) for n in os.listdir(os.path.join(root, d)))
+            except OSError:
+                return True  # a folder that cannot be listed is denied, and never drops the rule for the others (review r5)
+
+        out += [f"Read({agent._abs(os.path.join(root, d))}/**)" for d in sorted(os.listdir(root))
+                if d != own and os.path.isdir(os.path.join(root, d)) and holds_files(d)]
+    except OSError:
+        pass
+    try:
+        out += [f"Read({agent._abs(os.path.join(MRM_BOT, f))})" for f in sorted(os.listdir(MRM_BOT))
+                if (m := _CASE_FILE.match(f)) and m.group(2) != own]
+    except OSError:
+        pass
+    # review r8: the failed-save screenshots (rep_/creg_<PLATE>.png, full forms with names and NRIC) of any case, its own included
+    out += [f"Read({agent._abs(MRM_BOT)}/{x}_*.png)" for x in ("rep", "creg")]
+    try:
+        import pwd
+
+        real = pwd.getpwuid(os.getuid()).pw_dir
+        if real and os.path.abspath(real) != os.path.abspath(os.path.expanduser("~")):
+            out += [f"Read({agent._abs(real)}/.*)", f"Read({agent._abs(real)}/.*/**)"]
+    except (ImportError, KeyError, OSError):
+        pass
+    return out
 
 
 # egm-mac r9: the planner runs in the rules checkout with its project settings (owner brief 2026-11-30), so an allow rule there
@@ -119,20 +164,44 @@ def plan(batch: str, plate: str, _phase_b_out: str = "", *, test: bool = False, 
     file and prompt (the head start and REVISE runs, mac_headstart)."""
     out = out or plan_path(plate, test)
     t0 = now()
-    # only the plan's folder is a working folder (acceptEdits writes there); the batch folder is read, never written (egm r12)
-    res = agent.run(text or prompt(batch, plate, out), tools=tools(), add_dirs=(os.path.dirname(out),),
-                    timeout=int(os.environ.get("WORKER_PLANNER_TIMEOUT") or 900), runner=runner,
-                    extra_deny=_batch_deny(batch, plate), writes=True)
-    if res.code in (124, 127):
-        why = "the planning agent ran over its time" if res.code == 124 else "the planning agent (claude) is not installed on the worker host"
-        return False, why + agent.cost_note(res)
-    last = (res.text.strip().splitlines() or [""])[-1][:300]
-    if res.code != 0:
-        # claude -p prints its own failures (not signed in, usage limit) on stdout, so fall back to it when stderr is empty
-        return False, f"the planning agent ended with code {res.code}: {' '.join(x for x in (res.error, last) if x)[:300]}" + agent.cost_note(res)
-    if not os.path.exists(out) or os.path.getmtime(out) < t0 - 2:  # 2 s: a file time can read a few ms older than the clock that took t0
-        return False, "the planning agent wrote no final plan" + agent.cost_note(res)  # a failed run is billed too (egm r12)
-    return True, (last or "plan written") + agent.cost_note(res)
+    # review r11/r12: the planner writes only inside a private folder of this run (its one working folder), never the shared s2 folder
+    # where other cases' plans and catalogues sit (another firm's text must not reach their files): every file directly in s2 is
+    # denied, and the finished plan is moved to `out` here. A REVISE edits a copy of the live plan.
+    own = private_path(out)
+    os.makedirs(os.path.dirname(own), exist_ok=True)
+    if os.path.exists(out):
+        shutil.copy2(out, own)
+        os.utime(own, (t0 - 60, t0 - 60))   # r12: dated before this run, so a run that writes nothing never counts as a new plan
+    elif os.path.exists(own):
+        os.remove(own)
+    task = (text or prompt(batch, plate, out)).replace(out, own)
+    # review r12: the brief's own text (REVISE) still names ~/mrm-bot/s2/final_plan_<P>.json, which is read-only for this run
+    task += (f"\n\nYour plan file for this run is {own}: read and write the plan only there. Files directly in "
+             f"{os.path.abspath(os.path.dirname(out))} are read-only for you; any s2 final_plan path in the brief means this file.")
+    try:
+        res = agent.run(task, tools=tools(), add_dirs=(os.path.dirname(own),),
+                        timeout=int(os.environ.get("WORKER_PLANNER_TIMEOUT") or 900), runner=runner,
+                        extra_deny=_batch_deny(batch, plate) + [f"Write({agent._abs(os.path.dirname(out))}/*)", f"Edit({agent._abs(os.path.dirname(out))}/*)"], writes=True)
+        if res.code in (124, 127):
+            why = "the planning agent ran over its time" if res.code == 124 else "the planning agent (claude) is not installed on the worker host"
+            return False, why + agent.cost_note(res)
+        last = (res.text.strip().splitlines() or [""])[-1][:300]
+        if res.code != 0:
+            # claude -p prints its own failures (not signed in, usage limit) on stdout, so fall back to it when stderr is empty
+            return False, f"the planning agent ended with code {res.code}: {' '.join(x for x in (res.error, last) if x)[:300]}" + agent.cost_note(res)
+        if not os.path.exists(own) or os.path.getmtime(own) < t0 - 2:  # 2 s: a file time can read a few ms older than the clock that took t0
+            return False, "the planning agent wrote no final plan" + agent.cost_note(res)  # a failed run is billed too (egm r12)
+        os.replace(own, out)
+        return True, (last or "plan written") + agent.cost_note(res)
+    finally:
+        shutil.rmtree(os.path.dirname(own), ignore_errors=True)   # review r13: no copy of a plan is left behind in s2_runs
+
+
+def private_path(out: str) -> str:
+    """The run's own copy of `out`: s2_runs/run_<name>/<name>.json beside s2 (review r11/r12: outside the denied s2 folder, so a
+    deny rule on s2/* can never reach it)."""
+    name = os.path.basename(out)
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(out))), "s2_runs", "run_" + os.path.splitext(name)[0], name)
 
 
 __all__ = ["plan", "prompt", "slim_prompt"]

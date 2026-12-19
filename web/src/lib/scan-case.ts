@@ -167,22 +167,35 @@ export async function scanCase(id: string, mode: ScanMode = "retry", seen: strin
     // model, read beside the full read, lets the photo model start now instead of after it (~30 s sooner to Phase A)
     const early = earlyVehicleOn() ? earlyVehicleStart(id, claimed[0], files, photos, mine, started) : Promise.resolve(null);
     const { data, usage, costUsd, notes } = await readCaseDocs(files, { userId: claimed[0].createdBy, orgId: claimed[0].orgId, caseId: id }, { deadline: started + READ_BUDGET_MS });
+    // review 2026-12-18: the status write below makes the queued intake job claimable by the worker (jobs.py), whose intake step
+    // queues Phase A at once, before the photos are in and the photo model is queued further down. The job is held back for the
+    // length of this function (it is closed at the end); if this function dies half way, the worker still takes it after the wait.
+    const hold = () => db.update(schema.jobs).set({ notBefore: sql`now() + interval '6 minutes'` })
+      .where(and(eq(schema.jobs.caseId, id), eq(schema.jobs.step, "intake"), eq(schema.jobs.state, "queued"))).returning({ id: schema.jobs.id }).catch(() => null);
+    // review r12: a failed hold is tried once more (a new held row beside an unheld queued one would not hold anything back)
+    const held = (await hold()) ?? (await hold());
+    // review r5: "Read again" on a failed case has no queued intake job any more (the failed read closed it), so nothing held the
+    // worker back and it could queue Phase A before the photo model below. A held intake job is made for it; closeIntakeJobs at
+    // the end closes it like any other.
+    if (held && !held.length) await db.insert(schema.jobs).values({ caseId: id, step: "intake", state: "queued", notBefore: sql`now() + interval '6 minutes'` }).catch(() => {});
     const done = await db.update(schema.cases).set({
       status: data.missing.length ? "pending_doc" : "phase_a",
       error: null,
       pendingDoc: data.missing.join("; ") || null,
       caseData: data,
       // a case uploaded without a typed plate gets the one read from its documents
-      ...(claimed[0].plate ? {} : { plate: (data.plate ?? "").toUpperCase().replace(/\s+/g, "").slice(0, 20) }),
+      ...(claimed[0].plate ? {} : { plate: (data.plate ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20) }),
       insurer: data.client_policy?.insurer || null,
       carModel: data.client_vehicle.model || null,
     }).where(mine).returning({ id: cid });
     // The Claude call was paid for either way, so the usage row is written even if a newer attempt took over.
+    // the case is already moved on: a hiccup on these two rows must not come back as "the read failed" (the caller would then
+    // skip the row that lets the worker start Phase A, and the case would sit at "Working…")
     await db.insert(schema.usage).values({
       caseId: id, inputTokens: usage.input_tokens, outputTokens: usage.output_tokens,
       cacheTokens: usage.cache_read_input_tokens ?? 0, costUsd: costUsd.toFixed(4),
-    });
-    if (done.length) await db.insert(schema.caseEvents).values({ caseId: id, step: "read_docs", message: data.missing.length ? `Pending: ${data.missing.join("; ")}` : "Documents read" });
+    }).catch((e) => console.error("usage row not written", id, e));
+    if (done.length) await db.insert(schema.caseEvents).values({ caseId: id, step: "read_docs", message: data.missing.length ? `Pending: ${data.missing.join("; ")}` : "Documents read" }).catch((e) => console.error("read event not written", id, e));
     // what the code fixed and what the automatic second check changed or was unsure of (playbook 01): each on the case's activity, no personal data in the text
     if (done.length) for (const message of (notes ?? []).slice(0, 20)) await db.insert(schema.caseEvents).values({ caseId: id, step: "second_check", message }).catch(() => {});
     await notePhotosLeftOut(id, await photos); // the result is shown first; the case page and the desk pick the photos up when they are in

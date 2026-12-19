@@ -13,7 +13,7 @@ import { keepOrder } from "@/app/dashboard/line-order";
 import { LOOK_MS, readAgain } from "@/app/cases/[id]/read-again";
 import { useFileDrag } from "./drop-zone";
 import { bucketOf, OPEN_BUCKETS, type Bucket } from "./status";
-import { stopHref, type Stop } from "@/lib/case-stop";
+import { stopHref, stopSay, type Stop } from "@/lib/case-stop";
 import { StepHeads, StepTrack } from "./case-steps";
 import type { CaseRow } from "./case-table";
 import { DESK_WAITS, systemBusy } from "@/lib/case-steps";
@@ -47,9 +47,6 @@ function sortCases(rows: CaseRow[]) {
  * null: nothing for the user to do, the line says why.
  */
 type Act = { kind: "here"; say: string; tone: "red" | "amber"; icon: "retry" | "upload" | "photo" | "tick" } | { kind: "stop"; say: string; stop: Stop } | { kind: null; say: string; busy: boolean };
-
-/** One short sentence for a stopped case: what stopped it, in the words of its button. */
-const stopSay = (s: Stop) => `stop.${s.kind === "names" ? s.field ?? "manager" : s.kind}`;
 
 /**
  * The one button of a stopped case (owner 2026-11-30: "by clicking it will lead them to the page that they need to edit ...
@@ -344,6 +341,7 @@ function More({ r, orgId, onDesk, workshops, ctl }: { r: CaseRow; orgId: string;
   const { t } = useT();
   const router = useRouter();
   const [sent, setSent] = useState(false);
+  const [moved, setMoved] = useState(false); // a file was sent to a case that had moved on: said here, the card itself goes with the refresh
   const [ask, setAsk] = useState(false);
   // "Received" stays a moment after the upload (the case has moved on by then), then the card is back to what the case needs
   useEffect(() => { if (!sent) return; const id = window.setTimeout(() => setSent(false), 4000); return () => window.clearTimeout(id); }, [sent]);
@@ -361,10 +359,15 @@ function More({ r, orgId, onDesk, workshops, ctl }: { r: CaseRow; orgId: string;
   const [finished, setFinished] = useState("");
   const bucket = bucketOf(r);
   const stopped = !!r.stop; // the stop comes first: the desk does not open over it by itself
-  useEffect(() => { if (bucket === "photos" && !r.wsAsk && !stopped) setDeskOpen(true); else if (DESK_WAITS.includes(r.status)) setDeskOpen(false); }, [bucket, r.status, r.wsAsk, stopped]);
-  // while the desk is open, a dropped file goes to the desk and does not start a new case (the page-wide drop is off)
-  const takesFiles = deskOpen;
-  useEffect(() => { if (!takesFiles) return; onDesk(true); return () => onDesk(false); }, [onDesk, takesFiles]);
+  // review r19: it opens by itself once per window; a refresh inside the photos step never reopens a desk the user closed
+  const autoOpened = useRef(false);
+  useEffect(() => {
+    if (bucket === "photos" && !r.wsAsk && !stopped) { if (!autoOpened.current) { autoOpened.current = true; setDeskOpen(true); } }
+    else if (DESK_WAITS.includes(r.status)) setDeskOpen(false);
+  }, [bucket, r.status, r.wsAsk, stopped]);
+  // while a case's window is open, a dropped file never starts a new (charged) case: the page-wide drop is off (review r11; the
+  // desk takes drops itself; a window asking for a document is uploaded through its own button)
+  useEffect(() => { onDesk(true); return () => onDesk(false); }, [onDesk]);
   // the case's files, read by Brief below: they sit in the desk's bar (the Files button), not in a second list
   const [files, setFiles] = useState<CaseFile[]>([]);
   const plate = r.plate || t("dash.noPlate");
@@ -386,7 +389,7 @@ function More({ r, orgId, onDesk, workshops, ctl }: { r: CaseRow; orgId: string;
   const job = sent || r.status === "pending_doc" || (r.status === "failed" && userFixable(r.error ?? null))
     ? (
       <>
-        <ul className="overflow-hidden rounded-[18px]"><NeedCard row={r} orgId={orgId} sent={sent ? "files" : undefined} onSent={() => setSent(true)} onBusy={ctl.onUpload} onPhotos={() => { if (!DESK_WAITS.includes(r.status)) setDeskOpen((v) => !v); }} /></ul>
+        <ul className="overflow-hidden rounded-[18px]"><NeedCard row={r} orgId={orgId} sent={sent ? "files" : undefined} onSent={() => { setMoved(false); setSent(true); }} onMoved={() => setMoved(true)} onBusy={ctl.onUpload} onPhotos={() => { if (!DESK_WAITS.includes(r.status)) setDeskOpen((v) => !v); }} /></ul>
       </>
     )
     : r.status === "failed" ? <RetryHere r={r} look={ctl.look} relist={ctl.relist} />
@@ -404,6 +407,7 @@ function More({ r, orgId, onDesk, workshops, ctl }: { r: CaseRow; orgId: string;
         </div>
       )}
       {r.stop && <StopCard r={r} stop={r.stop} relist={ctl.relist} onNames={folded && namesCard ? () => setDeskOpen(true) : undefined} onDelete={folded && r.canDelete ? () => setAsk(true) : undefined} />}
+      {moved && !(r.status === "pending_doc" || (r.status === "failed" && userFixable(r.error ?? null))) && <p role="alert" className="field-error mt-3" data-testid="case-moved">{t("dash.d.moved")}</p>}
       {!(folded && job === namesCard) && job}
       {deskOpen && desk}
       <Brief r={r} workshops={workshops} relist={ctl.relist} onFiles={setFiles} filesInDesk={hasDesk} />
@@ -482,6 +486,11 @@ function StepTable({ rows: found, all, needle, orgId, total, onDesk, blocked, wo
   const [order, setOrder] = useState<string[] | null>(null);
   // the line whose photo window is open from its own "See photo names" (kept open whatever the line turns into)
   const [deskFor, setDeskFor] = useState<string | null>(asked && photoJob(asked) ? asked.id : null);
+  // review r10: ?open= is read once; take it out of the address so a reload does not open the case again
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("open")) { url.searchParams.delete("open"); window.setTimeout(() => window.history.replaceState(null, "", url.pathname + url.search), 0); } // after Next patches history (as the hand-off below)
+  }, []);
   // a search typed while a line is open keeps that line (and the photo desk in it) on screen
   const kept = open && !found.some((x) => x.id === open) ? all.find((x) => x.id === open) : undefined;
   const rows = kept ? [...found, kept] : found;

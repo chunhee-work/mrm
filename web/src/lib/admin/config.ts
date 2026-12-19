@@ -22,7 +22,13 @@ export function internalEmails(adminRaw = process.env.ADMIN_EMAILS, excludeRaw =
 export const REQUIRED_CONFIG = [
   "DATABASE_URL", "BETTER_AUTH_SECRET", "ANTHROPIC_API_KEY_APP", "ANTHROPIC_ADMIN_KEY",
   "RESEND_API_KEY", "EMAIL_FROM", "BLOB_READ_WRITE_TOKEN", "ADMIN_SECRET_KEY",
+  "CRON_SECRET", // without it every scheduled run (file keeper, purge, payment recheck) answers 401 and nothing shows it
+  "MERIMEN_CRED_KEY",
 ] as const;
+
+/** Switches that must be the exact word "on" in production; a missing or mistyped one sends work the way the owner ruled out
+ * (photos to the other model, the old remote browser window, no Merimen step). Health shows them like a missing name. */
+export const REQUIRED_ON = ["PHOTO_WORKER", "WORKER_UI", "EXT_CONNECT"] as const;
 const R2_KEYS = ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET"] as const;
 export function missingConfig(env: Record<string, string | undefined> = process.env): string[] {
   // the file store is either Cloudflare R2 (all four R2_* names) or Vercel Blob; a half-set R2 is reported by its missing names
@@ -38,5 +44,6 @@ export function missingConfig(env: Record<string, string | undefined> = process.
   const storeOk = r2Ok || !!env.BLOB_READ_WRITE_TOKEN?.trim();
   // R2 without the Vercel token: the old files' URLs are only ours with the Vercel store id (blob-url.ts)
   if (r2Ok && !vercelTok && !/^[a-z0-9]+$/i.test((env.VERCEL_BLOB_STORE_ID ?? "").trim().replace(/^store_/i, ""))) r2Missing.push("VERCEL_BLOB_STORE_ID");
-  return [...REQUIRED_CONFIG.filter((k) => !env[k]?.trim() && !(k === "BLOB_READ_WRITE_TOKEN" && storeOk)), ...r2Missing];
+  return [...REQUIRED_CONFIG.filter((k) => !env[k]?.trim() && !(k === "BLOB_READ_WRITE_TOKEN" && storeOk)), ...r2Missing,
+    ...REQUIRED_ON.filter((k) => env[k] !== "on").map((k) => `${k} (must be "on")`)];
 }

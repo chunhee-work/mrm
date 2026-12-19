@@ -35,6 +35,41 @@ def _start(x: str) -> str:
             f"CASE WHEN {x}.merimen_caseid IS NOT NULL THEN {x}.created_at END) END)")
 
 
+WS_GATE = """-- owner 2026-11-29: with two or more workshops the user confirms the case's workshop once (migration 0019) before Phase A.
+-- The same rule as the page (web/src/lib/ext/workshop-rules.ts workshopState: a Confirm is asked when the block is shown and the
+-- workshop is neither fixed nor confirmed on a workshop that still exists). Here: the job may go when no Confirm is asked.
+AND (
+  c.merimen_caseid IS NOT NULL
+  OR EXISTS (
+    SELECT 1 FROM merimen_case_workshop cw
+    WHERE cw.case_id = c.id AND (
+      (cw.locked_at IS NOT NULL AND (cw.locked_name IS NOT NULL OR EXISTS (SELECT 1 FROM merimen_workshops w WHERE w.org_id = c.org_id AND w.slot = cw.slot)))
+      OR (cw.confirmed_at IS NOT NULL AND EXISTS (SELECT 1 FROM merimen_workshops w WHERE w.org_id = c.org_id AND w.slot = cw.slot))
+    )
+  )
+  -- no block shown: fewer than two workshops and the case's own one still exists (or only the old single name is saved)
+  OR (
+    (SELECT count(*) FROM merimen_workshops w WHERE w.org_id = c.org_id) < 2
+    AND (
+      NOT EXISTS (SELECT 1 FROM merimen_workshops w WHERE w.org_id = c.org_id)
+      OR EXISTS (
+        SELECT 1 FROM merimen_workshops w WHERE w.org_id = c.org_id
+          AND w.slot = COALESCE((SELECT cw.slot FROM merimen_case_workshop cw WHERE cw.case_id = c.id), 1)
+      )
+    )
+  )
+)
+"""
+
+
+def _ws_gate_of(x: str) -> str:
+    """WS_GATE for the case alias `x` (review r19: the same-car rule asks it of the other firm's case), one line, no comments."""
+    import re as _re
+
+    body = " ".join(ln.strip() for ln in WS_GATE.splitlines() if ln.strip() and not ln.strip().startswith("--"))
+    return _re.sub(r"(?<![\w.])c\.", x + ".", body)
+
+
 PLATE_KEY = "regexp_replace(upper({x}.plate), '[^A-Z0-9]', '', 'g')"
 SAME_CAR_COND = f"""cq.org_id <> c.org_id AND cq.deleted_at IS NULL AND cq.status <> 'done'
           AND (cq.status <> 'failed' OR {_start("cq")} IS NOT NULL)
@@ -48,10 +83,20 @@ SAME_CAR_COND = f"""cq.org_id <> c.org_id AND cq.deleted_at IS NULL AND cq.statu
                    AND EXISTS (SELECT 1 FROM ext_org_settings gq WHERE gq.org_id = cq.org_id AND gq.enabled
                                AND btrim(coalesce(gq.consent_reference, '')) <> '')
                    AND EXISTS (SELECT 1 FROM ext_consents kq WHERE kq.org_id = cq.org_id)
-                   AND NOT EXISTS (SELECT 1 FROM worker_sessions sq WHERE sq.org_id = cq.org_id AND sq.status = 'stopped')))"""
+                   AND NOT EXISTS (SELECT 1 FROM worker_sessions sq WHERE sq.org_id = cq.org_id AND sq.status = 'stopped')
+                   AND NOT EXISTS (SELECT 1 FROM worker_sessions sx WHERE sx.org_id = cq.org_id AND sx.detail IN ('shared_chrome', 'no_account'))
+                   {{ws_gate_cq}}))"""
+# review r19: rule 4's earlier case holds the other firm's case only when it can run: one still waiting for its own user's workshop
+# Confirm never holds anybody (the claim's WS_GATE, asked of cq), nor one whose firm waits for a Chrome of its own (review r20:
+# another firm owns that Chrome, or none is mapped). Before migration 0019 there is no gate (CLAIM_SQL_NO_WORKSHOPS).
+SAME_CAR_COND_NO_WS = SAME_CAR_COND.replace("\n                   {ws_gate_cq}", "")
+SAME_CAR_COND = SAME_CAR_COND.replace("{ws_gate_cq}", _ws_gate_of("cq"))
 SAME_CAR = f"""EXISTS (
         SELECT 1 FROM cases cq
         WHERE {SAME_CAR_COND})"""
+SAME_CAR_NO_WS = f"""EXISTS (
+        SELECT 1 FROM cases cq
+        WHERE {SAME_CAR_COND_NO_WS})"""
 
 _CLAIM_TEMPLATE = """
 UPDATE jobs SET state = 'running', locked_by = %(worker)s, locked_at = now(), attempts = attempts + 1
@@ -190,36 +235,11 @@ RETURNING id, case_id, step, attempts, (SELECT c3.org_id FROM cases c3 WHERE c3.
   (SELECT c9.merimen_caseid IS NULL FROM cases c9 WHERE c9.id = jobs.case_id)
 """
 
-WS_GATE = """-- owner 2026-11-29: with two or more workshops the user confirms the case's workshop once (migration 0019) before Phase A.
--- The same rule as the page (web/src/lib/ext/workshop-rules.ts workshopState: a Confirm is asked when the block is shown and the
--- workshop is neither fixed nor confirmed on a workshop that still exists). Here: the job may go when no Confirm is asked.
-AND (
-  c.merimen_caseid IS NOT NULL
-  OR EXISTS (
-    SELECT 1 FROM merimen_case_workshop cw
-    WHERE cw.case_id = c.id AND (
-      (cw.locked_at IS NOT NULL AND (cw.locked_name IS NOT NULL OR EXISTS (SELECT 1 FROM merimen_workshops w WHERE w.org_id = c.org_id AND w.slot = cw.slot)))
-      OR (cw.confirmed_at IS NOT NULL AND EXISTS (SELECT 1 FROM merimen_workshops w WHERE w.org_id = c.org_id AND w.slot = cw.slot))
-    )
-  )
-  -- no block shown: fewer than two workshops and the case's own one still exists (or only the old single name is saved)
-  OR (
-    (SELECT count(*) FROM merimen_workshops w WHERE w.org_id = c.org_id) < 2
-    AND (
-      NOT EXISTS (SELECT 1 FROM merimen_workshops w WHERE w.org_id = c.org_id)
-      OR EXISTS (
-        SELECT 1 FROM merimen_workshops w WHERE w.org_id = c.org_id
-          AND w.slot = COALESCE((SELECT cw.slot FROM merimen_case_workshop cw WHERE cw.case_id = c.id), 1)
-      )
-    )
-  )
-)
-"""
 
 CLAIM_SQL = _CLAIM_TEMPLATE.replace("{same_car}", SAME_CAR).replace("{ws_gate}", "\n      ".join(WS_GATE.strip().splitlines()) + "\n")
 # Before migration 0019 (or 0014) the gate's table or column is not there: the whole statement would fail and stop every job,
 # not only Phase A. Without those there is nothing to confirm either, so the store falls back to the claim without the gate.
-CLAIM_SQL_NO_WORKSHOPS = _CLAIM_TEMPLATE.replace("{same_car}", SAME_CAR).replace("{ws_gate}", "")
+CLAIM_SQL_NO_WORKSHOPS = _CLAIM_TEMPLATE.replace("{same_car}", SAME_CAR_NO_WS).replace("{ws_gate}", "")
 
 
 # Another org with a verified Merimen login (or a Merimen step running) shares this org's Chrome port and has a Merimen step running (or, when neither or both
@@ -283,6 +303,7 @@ def claim_params(ext_connect: bool, org_limit: int = 1, worker_id: str = "worker
 # The case line the worker writes when it crashed on a job (our fault). The web app's delete rule matches it exactly
 # (web/src/lib/case-delete.ts FAULT_LINE; both sides have a test that pins it), so change both together or not at all.
 WORKER_ERROR = "Worker error"
+ORPHAN_MAX_TRIES = 3  # loop.py gives a crashing job up on its third try (attempts >= 3)
 
 # A running job whose lease ran out goes back to the queue (or to failed after too many tries). One statement.
 # A job given up this way (the worker hung or died on it) gets the crash line too, so the case can be deleted (plan #159).
@@ -293,6 +314,27 @@ WHERE state = 'running' AND (locked_at IS NULL OR locked_at < now() - (%s || ' s
   -- a job this worker process still runs keeps its row, however long the DB was away (WORKER_SLOTS > 1, plan #150 I2)
   AND NOT (id::text = ANY(string_to_array(%s, ',')))
 RETURNING id, case_id, step, state
+), lost AS (
+INSERT INTO case_events (case_id, step, message) SELECT case_id, step, '""" + WORKER_ERROR + """' FROM moved WHERE state = 'failed'
+)
+SELECT id FROM moved
+"""
+
+# A running row of this worker id that no slot of the process runs (PgRepo.reclaim_orphans). The age guard keeps a claim made a
+# moment ago, whose slot is still starting, out of it. The second age (fresh_within, -1 = no limit) keeps the take-back of a claim
+# whose answer was lost to the row locked during that very claim: a restart orphan or a job whose outcome could not be written is
+# older and waits for housekeeping with its try counted.
+# Review r8: a row whose third try was counted (a job that kills the worker process each time) is given up here, as RECLAIM_SQL does,
+# with the crash line; before, it went back to the queue for ever and took the whole host down on every claim.
+ORPHAN_SQL = """
+WITH p AS (SELECT %s::int AS give), moved AS (
+UPDATE jobs SET state = CASE WHEN p.give = 0 AND jobs.attempts >= """ + str(ORPHAN_MAX_TRIES) + """ THEN 'failed' ELSE 'queued' END,
+  locked_by = NULL, locked_at = NULL, attempts = GREATEST(jobs.attempts - p.give, 0)
+FROM p
+WHERE jobs.state = 'running' AND jobs.locked_by = %s AND jobs.locked_at < now() - (%s || ' seconds')::interval
+  AND (%s::int < 0 OR jobs.locked_at >= now() - (%s || ' seconds')::interval)
+  AND NOT (jobs.id::text = ANY(string_to_array(%s, ',')))
+RETURNING jobs.id, jobs.case_id, jobs.step, jobs.state
 ), lost AS (
 INSERT INTO case_events (case_id, step, message) SELECT case_id, step, '""" + WORKER_ERROR + """' FROM moved WHERE state = 'failed'
 )

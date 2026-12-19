@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from autopilot_worker import mac_phase, mac_plan, mac_run
+from autopilot_worker import mac_phase, mac_plan, mac_run, store
 from test_create_spec import PROFILE, WORKSHOP
 from test_merimen_report import report_case
 
@@ -122,6 +122,18 @@ def test_phase_b_runs_the_planner_then_apply_and_stops_when_no_plan(tmp_path):
     assert run.ok and calls == ["phase_b.py"]  # TEST: the plan is not applied
 
 
+def test_phase_a_guesses_reach_the_ready_event_but_not_the_plan_notes(tmp_path):
+    """review r18/r19: phase_a_notes_<P>.json is added to the Phase B ready event (after the Step 2 notes), never stored as a plan note."""
+    b = _batch(tmp_path)
+    g = "BNN6055 REPORT FIELD GUESSED: ddlbLABTYPE (left empty)"
+    with open(os.path.join(b, "phase_a_notes_BNN6055.json"), "w") as f:
+        json.dump([g], f)
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=lambda cmd, env, timeout: (0, B_OK))
+    assert run.ok and g in run.notes
+    pn = os.path.join(b, "plan_notes_BNN6055.json")
+    assert not os.path.exists(pn) or g not in open(pn).read()
+
+
 def test_planner_is_ok_only_when_it_wrote_the_plan_file(tmp_path, monkeypatch):
     monkeypatch.setattr(mac_plan, "MRM_BOT", str(tmp_path))
     (tmp_path / "s2").mkdir()
@@ -136,13 +148,23 @@ def test_planner_is_ok_only_when_it_wrote_the_plan_file(tmp_path, monkeypatch):
         # the dev-machine literal in brief.md (mac_plan._brief) must be gone, replaced by THIS host's own repo path -
         # not "no /Users/ substring survives": on a real Mac host (2026-12-02) that replacement is itself a /Users/ path
         assert "BNN6055" in prompt_ and "/Users/chunhee/Documents/VS Code/gacha-smm-playbook/mrm" not in prompt_
-        out.write_text("{}")
+        own = mac_plan.private_path(str(out))   # review r11: the planner writes only its private copy; plan() moves it
+        assert own in prompt_ and str(out) not in prompt_.replace(own, "")
+        os.makedirs(os.path.dirname(own), exist_ok=True)
+        open(own, "w").write("{}")
         return R()
 
     ok, note = mac_plan.plan("/b", "BNN6055", runner=writes)
+    assert out.read_text() == "{}"
     assert ok and note.startswith("12 parts")
     ok, note = mac_plan.plan("/b", "BNN6055", runner=lambda cmd, **k: R(), now=lambda: 4e9)  # the file is older than this run
     assert not ok and "no final plan" in note
+    # review r13: the live plan was just written (dated now) and the run writes nothing: its private copy is dated before the run,
+    # so this is still "no final plan", never the old plan passed off as new
+    out.write_text('{"old": 1}')
+    ok, note = mac_plan.plan("/b", "BNN6055", runner=lambda cmd, **k: R())
+    assert not ok and "no final plan" in note and out.read_text() == '{"old": 1}'
+    assert not os.path.exists(os.path.dirname(mac_plan.private_path(str(out))))  # the run folder is removed
 
 
 
@@ -208,6 +230,26 @@ def test_mac_phase_a_done_already_queues_phase_b_and_a_stop_waits_for_a_person(t
     assert o.job_state == "failed" and o.case_status == "waiting_user" and "Lonpac" in o.event
 
 
+def test_a_guessed_report_field_is_told_on_phase_a_and_kept_for_the_ready_event(tmp_path):
+    """review r18: REPORT FIELD GUESSED (reportpar, Phase A) is on the Phase A event and in phase_a_notes_<P>.json for Phase B."""
+    out = A_OUT + "   BNN6055 REPORT FIELD GUESSED: ddlbLABTYPE (no match, the first option was picked: check in Merimen)\n"
+    seen = {}
+
+    def ok(batch, plate, **k):
+        seen["b"] = batch
+        return mac_run.parse("A", plate, 0, out, _batch_ids(batch))
+
+    o = mac_phase.phase_a(_case(), writes=True, driver=FakeDriver(), base=str(tmp_path), runner=ok)
+    assert o.job_state == "done" and "ddlbLABTYPE" in o.event
+    assert "ddlbLABTYPE" in open(os.path.join(seen["b"], "phase_a_notes_BNN6055.json")).read()
+    assert mac_phase.KEEP_AFTER_DONE.match("phase_a_notes_BNN6055.json")
+    # a second Phase A finds the field filled (no line): the note is kept, never shrunk
+    plain = lambda batch, plate, **k: mac_run.parse("A", plate, 0, A_OUT, _batch_ids(batch))  # noqa: E731
+    o = mac_phase.phase_a(_case(), writes=True, driver=FakeDriver(), base=str(tmp_path), runner=plain)
+    assert o.job_state == "done" and "ddlbLABTYPE" in o.event
+    assert "ddlbLABTYPE" in open(os.path.join(seen["b"], "phase_a_notes_BNN6055.json")).read()
+
+
 def test_mac_phase_a_missing_field_waits_for_its_document(tmp_path):
     case = _case()
     case["case_data"]["client_vehicle"]["chassis_no"] = ""
@@ -247,6 +289,7 @@ def test_model_text_from_phase_a_is_kept_for_phase_b(tmp_path):
 
 def test_switch_reads_the_env():
     assert mac_phase.enabled({"WORKER_MAC_SCRIPTS": "on"}) and not mac_phase.enabled({})
+    assert all(mac_phase.enabled({"WORKER_MAC_SCRIPTS": v}) for v in ("On", "1", "true")) and not mac_phase.enabled({"WORKER_MAC_SCRIPTS": "off"})
 
 
 def test_a_test_run_on_a_new_case_does_not_stop_on_the_worklist_line(tmp_path):
@@ -402,7 +445,7 @@ def test_live_phase_a_needs_the_report_saved_and_no_pink_fields(tmp_path):
         assert not run.ok and why in run.stops[-1]
 
 
-def test_a_run_cut_off_or_crashed_is_put_back_while_tries_are_left_then_is_a_stop(tmp_path):
+def test_a_run_cut_off_or_crashed_is_put_back_while_tries_are_left_then_is_a_stop(tmp_path, monkeypatch):
     """A worker restart kills the batch scripts (code -15); an empty page read makes a script raise. Neither waits for a person
     while the job has tries left; an unclear create still does."""
     for run_, why in ((mac_run.MacRun(phase="A", code=-15, stops=["phase_a.py ended with code -15"]), "restarted"),
@@ -414,6 +457,14 @@ def test_a_run_cut_off_or_crashed_is_put_back_while_tries_are_left_then_is_a_sto
         d.attempts = 3
         o = mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path / why), runner=lambda *a, **k: run_)
         assert o.job_state == "failed" and o.case_status == "waiting_user" and o.event.startswith("Phase A stopped")
+    # the worker itself stopped the script (a deploy): never a try, also on the third claim, and the case's error is left alone
+    monkeypatch.setattr(mac_run, "STOPPING", True)
+    d = FakeDriver()
+    d.attempts = 3
+    killed = mac_run.MacRun(phase="A", code=-15, stops=["phase_a.py ended with code -15"])
+    o = mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path / "k"), runner=lambda *a, **k: killed)
+    assert o.job_state == "requeue" and o.error == "worker_restart" and o.error in store.WAITS
+    monkeypatch.setattr(mac_run, "STOPPING", False)
     unclear = mac_run.MacRun(phase="A", code=-15, stops=["STOP: BNN6055 not created again: an earlier submit of this batch did not report its result"])
     d = FakeDriver()
     d.attempts = 1
@@ -529,6 +580,8 @@ def test_phase_a_takes_only_the_worklist_row_new_since_its_own_submit(tmp_path, 
         pa = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(pa)
     except Exception as e:  # noqa: BLE001  (needs the scripts' own imports)
+        if os.environ.get("CI"):  # review r12: in CI a broken phase_a.py fails, never a silent skip
+            raise
         pytest.skip(f"phase_a.py does not import here: {e}")
     tmp_path = tmp_path / "c1"
     tmp_path.mkdir()
@@ -748,6 +801,21 @@ def test_rules_that_cannot_be_refreshed_stop_phase_a_and_phase_b_for_a_person(tm
     assert (o.job_state, o.case_status, o.error) == ("failed", "waiting_user", "rules_missing") and o.event.startswith("Phase B stopped.")
 
 
+def test_a_passing_rules_hiccup_puts_the_job_back_instead_of_stopping_it(tmp_path, monkeypatch):
+    """review r21: a git status timeout or a failed sync.sh install clears by itself: the job is put back (normal tries)."""
+    from autopilot_worker import rules
+
+    def hiccup():
+        raise rules.RulesMissing("the rules checkout could not be checked for local changes. Rules: abc (git status failed: TimeoutExpired)", transient=True)
+    monkeypatch.setattr(rules, "refresh", hiccup)
+    boom = lambda *a, **k: 1 / 0  # noqa: E731
+    o = mac_phase.phase_a(_case(), writes=True, driver=FakeDriver(), base=str(tmp_path / "a"), runner=boom)
+    assert (o.job_state, o.case_status, o.stop_error) == ("requeue", None, "rules_missing") and o.event.startswith("Phase A paused.")
+    o = mac_phase.phase_b(_case(status="phase_b", merimen_caseid="22549300"), writes=True, driver=FakeDriver(),
+                          base=str(tmp_path / "b"), runner=boom, planner=boom)
+    assert o.job_state == "requeue" and o.event.startswith("Phase B paused.")
+
+
 def test_an_odometer_cost_shows_on_any_outcome_of_the_phase(tmp_path, monkeypatch):
     """egm r6: a stop before the scripts (no account here) still shows the odometer read's cost, and it is not kept for later."""
     mac_phase._odo_cost["c1"] = "Odometer photo read a second time (agent cost US$0.05)"
@@ -840,12 +908,14 @@ def test_the_planner_runs_the_price_script_only_by_its_path_in_the_rules_checkou
     assert "tools/price_lookup.py:*)" not in mac_plan.tools().replace("/opt/mrm-rules/tools/price_lookup.py:*)", "")
     seen = {}
     monkeypatch.setattr(agent, "run", lambda task, **k: seen.update(k) or agent.Result(1, "", None, "x"))
-    mac_plan.plan(str(tmp_path / "B"), "BNN6055", out=str(tmp_path / "p.json"), text="t")
+    mac_plan.plan(str(tmp_path / "B"), "BNN6055", out=str(tmp_path / "s2" / "p.json"), text="t")
     deny = seen["extra_deny"]
     assert seen["writes"] is True  # the plan file is written, so Write and Edit are not taken away (egm r17)
     for f in ("ids.txt", "plan_*", "final_plan_*", "data/**", "report/**", "headstart_*"):
         assert f"Write(/{tmp_path}/B/{f})" in deny and f"Edit(/{tmp_path}/B/{f})" in deny
-    assert seen["add_dirs"] == (str(tmp_path),)  # egm r12: only the plan's folder is a working folder, the batch is not
+    # egm r12 / review r11: only the run's private folder is a working folder; the batch and the shared plan folder are not
+    assert seen["add_dirs"] == (str(tmp_path / "s2_runs" / "run_p"),)
+    assert f"Write(/{tmp_path}/s2/*)" in deny and f"Edit(/{tmp_path}/s2/*)" in deny
 
 
 def test_the_workers_own_chrome_port_reaches_the_scripts(tmp_path, monkeypatch):
@@ -1166,6 +1236,18 @@ def test_a_not_confirmed_run_that_also_stops_for_money_is_not_put_back(tmp_path)
     assert not any("runs once more by itself" in x for x in run.lines)
 
 
+def test_the_price_stop_time_moves_to_the_end_of_the_run_that_shows_it(tmp_path):
+    # review r7: parse() rewrites the "PRICE STOP" line, so the stamp keys on the money stop itself
+    import json
+    b = _nc_batch(tmp_path)
+    f = os.path.join(b, "manual_prices_BNN6055.json")
+    json.dump({"rows": {"manual|Door Striker|10": {"stop": "an auto manual row has no price", "stop_at": 1.0}}}, open(f, "w"))
+    out = "BNN6055 tick ['ticked 3|1|1|0']\nPRICE STOP BNN6055 Door Striker: an auto manual row has no price\n"
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                          runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    assert run.hard and json.load(open(f))["rows"]["manual|Door Striker|10"]["stop_at"] > 1000
+
+
 def test_a_finish_failure_names_its_cause_in_the_stop(tmp_path):
     # review round 12: finish.py's own stop line goes into the stop, not only "ended with code 124"
     b = _nc_batch(tmp_path)
@@ -1227,3 +1309,79 @@ def test_thatcham_labour_still_ticked_is_a_note(tmp_path):
     # review round 21: the line sel_lines prints for applyall's untickLeft reaches the ready event as a note
     run = mac_run.parse("B", "BNN6055", 0, 'BNN6055 THATCHAM LABOUR STILL TICKED (Merimen kept it): ["Door Rear RH"]\n', _batch(tmp_path))
     assert any("THATCHAM LABOUR STILL TICKED" in n for n in run.notes) and not run.stops
+
+
+def test_a_page_that_never_loaded_in_a_run_that_stops_for_money_writes_no_done_mark(tmp_path):
+    # review 2026-12-18 (design §9 item 1): no unloaded mark, no done mark: Try again after the price applies the plan for the first time
+    b = _nc_batch(tmp_path)
+    out = ("BNN6055 tick ['ticked 0|0|0|0']\nPRICE STOP BNN6055 Door Striker: an auto manual row has no price\n")
+    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
+                          runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
+    assert not run.again and not run.ok and run.hard
+    assert not os.path.exists(os.path.join(b, "plan_unloaded_BNN6055.txt"))
+    assert not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+    assert not any("did not fully land" in n for n in run.notes)
+
+
+def test_a_prices_not_written_line_is_a_note_not_a_stop(tmp_path):
+    """review r9: finish.py's fillprices failure line (round 8) must reach the ready event as a note."""
+    out = "PRICES NOT WRITTEN BNN6055: fillprices.py failed (boom): check the N/A rows and the settled prices in Merimen\n"
+    run = mac_run.parse("B", "BNN6055", 0, out, _batch(tmp_path))
+    assert run.stops == [] and any("PRICES NOT WRITTEN" in n for n in run.notes)
+
+
+def test_a_paint_not_set_line_is_a_note_not_a_stop(tmp_path):
+    """review r15: estfill's PAINT NOT SET (round 14) reaches the ready event as a note, never a stop."""
+    out = "BNN6055 PAINT NOT SET (man=?, page: ?/): Paint Manufacturer not saved as Other/anything, check by hand\n"
+    run = mac_run.parse("B", "BNN6055", 0, out, _batch(tmp_path))
+    assert run.stops == [] and any("PAINT NOT SET" in n for n in run.notes)
+    assert mac_run._APPLY_NOTE.search(out)
+
+
+def test_qty_and_estimate_details_not_set_are_notes(tmp_path):
+    """review r17: a plan quantity that matched no row, and a details page that never loaded, reach the ready event as notes."""
+    for i, line in enumerate(("BNN6055 QTY NOT SET Grille Clips", "BNN6055 ESTIMATE DETAILS NOT SET: BNN6055 NOTLOADED estimate details page did not load",
+                 "BNN6055 APPLY comment NOT SET Bumper Front", "BNN6055 APPLY comment not checked Bumper Front (the page did not load after Save)",
+                 "BNN6055 comment not checked Door Front Hinge (the page did not load after Save)", "BNN6055 REPORT FIELD GUESSED: ddlbLABTYPE (no match)",
+                 "BNN6055 CATALOGUE PRICES STILL OFF: [[3, 'Bonnet']]", "BNN6055 CATALOGUE PRICES NOT CHECKED: listprice.mjs gave no result")):
+        (tmp_path / str(i)).mkdir()
+        run = mac_run.parse("B", "BNN6055", 0, line + "\n", _batch(tmp_path / str(i)))
+        assert run.stops == [] and any(line.split()[1] in n for n in run.notes), line
+        assert "GUESSED" in line or "CATALOGUE" in line or "Door Front Hinge" in line or mac_run._APPLY_NOTE.search(line)  # Phase A / finish.py lines are not apply notes
+
+
+def test_draft_and_naming_build_failures_are_notes(tmp_path):
+    """review r16: the round-14/15 lines reach the ready event as notes."""
+    for i, out in enumerate(("   NOTE BNN6055: draft plan failed (exit 1): x\n", "   NOTE BNN6055: naming page build failed (exit 1): x\n")):
+        (tmp_path / str(i)).mkdir()
+        run = mac_run.parse("B", "BNN6055", 0, out, _batch(tmp_path / str(i)))
+        assert run.stops == [] and run.notes, out
+
+
+def test_the_body_family_table_is_committed_and_names_the_myvi_a_tailgate():
+    """review r9: lamp_models.json never reaches the worker; the committed table carries the TCT5203 rule."""
+    import json as _j
+    root = os.path.join(os.path.dirname(__file__), "..", "..", "typesafe", "photo_train")
+    table = _j.load(open(os.path.join(root, "body_families.json")))
+    assert table["PERODUA MYVI"] == "tail"
+    src = open(os.path.join(root, "predict_case.py")).read()
+    assert src.index("\"body_families.json\")") < src.index("\"lamp_models.json\")")   # r10: the committed table is read first
+    import sys as _s
+    _s.path.insert(0, root)
+    try:
+        from build_priors import family   # r10: the RC text maps to the table's key (the wiring, not only the value)
+        assert table.get(family("PERODUA MYVI - 1500 X (CVT)")) == "tail"
+    finally:
+        _s.path.remove(root)
+
+
+def test_the_create_pressed_line_is_one_the_website_reads_as_may_exist_r11():
+    """review r11: the Mac path's Create press reaches the website only through this line (case-delete.ts MAY_EXIST)."""
+    import re as _re
+
+    from autopilot_worker import mac_phase
+
+    src = open(os.path.join(os.path.dirname(__file__), "..", "..", "web", "src", "lib", "case-delete.ts")).read()
+    pat = _re.search(r'export const MAY_EXIST = "([^"]+)"', src).group(1)
+    assert _re.search(pat, mac_phase.PRESSED_LINE, _re.I)
+    assert "pressed = [PRESSED_LINE]" in open(mac_phase.__file__).read()

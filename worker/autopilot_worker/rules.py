@@ -8,7 +8,7 @@ always pulls; otherwise the job keeps the checked-out commit and says "not pulle
 (the .mjs scripts run from ~/mrm-bot), and the commit the job ran on goes on the case timeline.
 RULES_DIR unset = this repo (the website repo's own copy of the scripts), as before: nothing changes until the host has the clone.
 A pull that fails (network) keeps the checkout as it is and says so on the timeline (and the owner is mailed after 3 in a row);
-a RULES_DIR that is not a git checkout, a checkout with local changes, or a sync.sh that fails or skips a script, stops the job. refresh() runs with the host's script-run lock held EXCLUSIVELY (mac_phase._HostLock: other cases'
+a RULES_DIR that is not a git checkout, a checkout with local changes or off main, or a sync.sh that skips a script, stops the job; a git status timeout or a failed sync.sh install puts it back (review r21/r23). refresh() runs with the host's script-run lock held EXCLUSIVELY (mac_phase._HostLock: other cases'
 scripts hold it shared), so a pulled job never mixes two commits (a "not pulled" job uses whatever ~/mrm-bot holds)."""
 
 from __future__ import annotations
@@ -21,7 +21,9 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 
 class RulesMissing(RuntimeError):
-    pass
+    def __init__(self, msg: str, transient: bool = False):
+        super().__init__(msg)
+        self.transient = transient  # review r21: a git status timeout or a failed sync clears by itself: the job is put back, not stopped
 
 
 def root(env=None) -> str:
@@ -71,11 +73,11 @@ def _refresh(d: str, runner) -> str:
     notes = []
     try:
         r = runner(["git", "-C", d, "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True, timeout=20)
-        bad = None if r.returncode == 0 else f"git status failed: {_tail(r)}"
+        bad, hiccup = (None if r.returncode == 0 else f"git status failed: {_tail(r)}"), False
     except (OSError, subprocess.SubprocessError) as x:
-        r, bad = None, f"git status failed: {type(x).__name__}"
+        r, bad, hiccup = None, f"git status failed: {type(x).__name__}", True  # review r22: only a timeout / no start is passing
     if bad:  # egm r7: a checkout that cannot be checked is not taken as clean
-        raise RulesMissing(f"the rules checkout could not be checked for local changes. Rules: {_sha(d, runner) or '?'} ({bad})")
+        raise RulesMissing(f"the rules checkout could not be checked for local changes. Rules: {_sha(d, runner) or '?'} ({bad})", transient=hiccup)
     if (r.stdout or "").strip():
         # egm r5: the commit on the timeline would not say what ran; the checkout is read-only by design, so a person looks
         raise RulesMissing("the rules checkout has local changes, so its commit would not say what ran. "
@@ -107,7 +109,7 @@ def _refresh(d: str, runner) -> str:
     if any(n.startswith(("sync.sh", "no tools/mrm-bot/sync.sh")) for n in notes):
         # egm r4: ~/mrm-bot/*.mjs would stay on the old commit while tools/*.py run from the new one: a job never runs on two
         # commits, so it stops (waiting_user, the line says why) and the next job tries the sync again.
-        raise RulesMissing(f"~/mrm-bot could not be brought to the rules commit. {line}")
+        raise RulesMissing(f"~/mrm-bot could not be brought to the rules commit. {line}", transient=any(n.startswith("sync.sh install failed") for n in notes))
     return line
 
 

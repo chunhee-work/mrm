@@ -14,7 +14,7 @@ Seed (ids start with `cc`, so they never meet real rows):
 - orgs cc1, cc2, cc3, each with an ok saved login and website settings on with consent;
 - 100 cases per org, status `phase_a`, one queued `phase_a` job each (creates: no Merimen case number), all 300 reach the per-job
   subqueries and are stopped there:
-  - cc1 is `connected` on 9222 and owns it (a running `phase_a` on cc1_1), but already runs 2 jobs (also a `photo_model` on
+  - cc1 is `connected` on 9222 and owns it (a running `phase_a` on cc1_1), but already runs 2 jobs (also a `phase_b` on
     cc1_2): the jobs-per-org count stops it;
   - cc2 is `connected` on 9222 too: the Chrome-ownership subqueries stop it (cc1 owns that Chrome);
   - cc3 is `connected` alone on 9223 with two workshops and no case confirmed: the workshop gate stops it.

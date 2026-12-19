@@ -39,7 +39,7 @@ export async function POST(req: Request) {
   // known to be our own by now), the limits are checked again on those, and those are what the case keeps. A file that is
   // not there is refused like any bad body; one that is larger than it claimed gets the answer a file too large gets.
   const files = await withStoredSizes(parsed.data.files).catch((e) => { console.error("case create: asking the file store failed", errLine(e)); return "down" as const; });
-  if (files === "down") return NextResponse.json({ error: "failed" }, { status: 502 });
+  if (files === "down") return NextResponse.json({ error: "store" }, { status: 502 }); // our own 502, with this body: nothing was written (the form tells it from a platform 502 by the body)
   if (!files || files.some((f) => f.size > MAX_FILE_BYTES)) return NextResponse.json({ error: "invalid" }, { status: 400 });
   const real = bodyProblem({ files }, me.orgId);
   if (real) return NextResponse.json({ error: real }, { status: 400 });

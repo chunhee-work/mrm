@@ -337,6 +337,9 @@ async function main() {
         assert.equal((await scanCase(free, "auto")).ok, true); assert.equal(reads, 4);
         const old = await newCase("uploaded", null, { caseData: { missing: ["Police report"] } }); await readEvent(old); // read once, no ledger row at all
         assert.equal((await scanCase(old, "auto")).ok, true); assert.equal(reads, 5);
+        // its "Read again" takes nothing either (no debit, but read before: paid for, as scanCase counts it)
+        const bal = async () => Number(((await db.execute(sql`SELECT COALESCE(SUM(delta),0)::int AS b FROM credits_ledger WHERE org_id = 'o'`)) as any).rows[0].b);
+        const b0 = await bal(); assert.equal(await debitRetry("o", old), "free"); assert.equal(await bal(), b0);
         // 6. charging off: nothing is asked of the ledger
         delete process.env.CREDITS_ENFORCE;
         const off = await newCase("uploaded"); assert.equal((await scanCase(off, "auto")).ok, true); assert.equal(reads, 6);

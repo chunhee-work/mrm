@@ -24,6 +24,13 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
     .where(and(eq(schema.paymentOrders.orgId, orgId), eq(schema.paymentOrders.provider, "toyyibpay"), eq(schema.paymentOrders.status, "pending"),
       gt(schema.paymentOrders.createdAt, since)))
     .orderBy(desc(schema.paymentOrders.createdAt)).limit(5);
+  // the order the user came back with is always asked about, also when 5 newer pending ones push it off the list above
+  if (order && !pending.some((o) => o.id === order)) {
+    const mine = await db.select({ id: schema.paymentOrders.id }).from(schema.paymentOrders)
+      .where(and(eq(schema.paymentOrders.id, order), eq(schema.paymentOrders.orgId, orgId), eq(schema.paymentOrders.provider, "toyyibpay"), eq(schema.paymentOrders.status, "pending")))
+      .limit(1).catch(() => []);
+    pending.push(...mine);
+  }
   // the page refreshes itself every few seconds while it waits: ask toyyibPay at most every 20 s for the order the user came
   // back with, every 2 minutes for the others
   const due = pending.filter((o) => Date.now() - (lastAsked.get(o.id) ?? 0) > (o.id === order ? 20_000 : 120_000));

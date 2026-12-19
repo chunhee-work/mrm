@@ -11,6 +11,7 @@ SLIM=0 in autorun.py goes back to the old brief.
 Website worker (2026-12-11, web WUH1984: the brief.md prompt took 4 min 40 s; this one ~70 s, A/B on 6 b16 cases recall 95% vs 91%):
 worker/autopilot_worker/mac_plan.py builds its prompt with build(..., names_file=, revise_lines=, price_cmd=, extra=). WORKER_SLIM=off = brief.md.
 """
+import threading
 import json, os, re, subprocess, sys
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -122,14 +123,22 @@ def precedent(p, meta):
     """N / R / CM of the latest plans for the same make + model (index ~/mrm-bot/s2/models.json, kept by this script)."""
     f = os.path.join(H, "s2", "models.json"); M = jload(f, {}) or {}
     if meta and M.get(p) != meta:
-        M[p] = meta; json.dump(M, open(f, "w"), ensure_ascii=False, indent=0)
+        M[p] = meta
+        tmp = f"{f}.{os.getpid()}.{threading.get_ident()}.tmp"   # up to 20 planners at once: never a half-written index (a broken read would wipe it)
+        json.dump(M, open(tmp, "w"), ensure_ascii=False, indent=0); os.replace(tmp, f)
     key = lambda t: " ".join(t.lower().split()[:2])
-    same = [q for q, t in M.items() if q != p and meta and key(t) == key(meta) and os.path.exists(os.path.join(H, "s2", f"final_plan_{q}.json"))]
-    same.sort(key=lambda q: -os.path.getmtime(os.path.join(H, "s2", f"final_plan_{q}.json")))
+    def _mt(q):   # review r19: another case's plan may be purged between the look and the read (20 planners at once)
+        try:
+            return os.path.getmtime(os.path.join(H, "s2", f"final_plan_{q}.json"))
+        except OSError:
+            return None
+    same = [(q, m) for q, t in M.items() if q != p and meta and key(t) == key(meta) for m in [_mt(q)] if m is not None]
+    same = [q for q, _ in sorted(same, key=lambda x: -x[1])]
     out = []
     for q in same[:2]:
         P = jload(os.path.join(H, "s2", f"final_plan_{q}.json"), {}) or {}
-        out.append(f"- {q} ({M[q]}): N {json.dumps(P.get('N', []))} | R {json.dumps(P.get('R', []))} | CM {json.dumps(P.get('CM', []))}")
+        # no plate: the other case may be another firm's, and this text goes to an agent whose last line is shown on the case page
+        out.append(f"- an earlier case ({M[q]}): N {json.dumps(P.get('N', []))} | R {json.dumps(P.get('R', []))} | CM {json.dumps(P.get('CM', []))}")
     # the user's FINAL labour for cases of this model in memory/labour-diff-log.md (plates from the playbook-10 headings of this model)
     mk, md = (meta.split() + ["", ""])[:2]
     pl = set()
@@ -195,10 +204,12 @@ comment "Rear LH & Rear RH"); every N / R / CM text is copied exactly from the L
          + (f"\nNotes: {json.dumps(notes, ensure_ascii=False)[:600]}" if notes else ""),
          "## Photo names (the names decide the parts; n = photo number)\n" + "\n".join(names),
          "## Parts the user added with Space (no photo; select them exactly like a photo name)\n" + (json.dumps(ext, ensure_ascii=False) if ext else "none"),
-         "## DRAFT from step2_plan.py (often wrong: wrong group, same value twice, one side only, missed items — fix it)\n"
+         ("## DRAFT: none (step2_plan.py failed or had no catalogue): plan every name from the photo names and the catalogue below"
+          if not os.path.exists(os.path.join(H, "s2", f"tick_{p}.json")) else  # review r15/r16: no empty draft that looks real
+          "## DRAFT from step2_plan.py (often wrong: wrong group, same value twice, one side only, missed items — fix it)\n"
          + "CP:\n" + "\n".join(f"{v} | {lab.get(v, '?? NOT IN CATALOGUE')} | {why.get(v, '')}" for v in tick.get("CP", []))
          + "\nN: " + json.dumps(tick.get("N", [])) + "\nR: " + json.dumps(tick.get("R", [])) + "\nCM: " + json.dumps(tick.get("CM", []))
-         + "\nNames the draft found no catalogue item for: " + json.dumps(miss.get("missing") or []),
+         + "\nNames the draft found no catalogue item for: " + json.dumps(miss.get("missing") or [])),
          "## Earlier cases of the same model (precedent for labour and misc — e.g. which R&R jobs and inner panels the user keeps; NOT rules, "
          "the photo names of THIS case decide)\n" + (prec or "none"),
          "## PRICES already looked up for those names (same model -> same brand -> all)\n" + ("\n".join(prices) or "none"),

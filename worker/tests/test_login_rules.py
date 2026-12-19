@@ -47,6 +47,28 @@ def test_a_logout_long_after_our_login_is_an_idle_drop():
     assert loop._relogin_wanted(SimpleNamespace(), _Repo({"o1"}), [("o1", 9222)], lambda: t[0]) == [("o1", 9222)]
 
 
+def test_review_r24_photo_job_mails_after_its_own_longer_limit():
+    """review r24: a photo job hung in the weights download or a file lock still mails, after PHOTO_STUCK_MIN, not STUCK_MIN."""
+    from autopilot_worker import alerts, progress
+
+    mails = []
+
+    class R(_Repo):
+        def owner_email(self, org):
+            return "o@x"
+    progress.start(71, org_id="o1", plate="PH1", step="photo_model")
+    cfg = SimpleNamespace(mailer=lambda to, subj, html: mails.append(subj + "\n" + html))
+    r = R({"o1"})
+    progress._JOBS[71]["last"] -= (alerts.PHOTO_STUCK_MIN - 1) * 60
+    assert alerts.check(cfg, r, now=lambda: 1e6) == []
+    progress._JOBS[71]["last"] -= 2 * 60
+    assert alerts.check(cfg, r, now=lambda: 1e6) == ["stuck:71"]
+    subj, body = mails[0].split("\n", 1)
+    assert "90" in subj and "15" not in subj  # review r26: the subject states the photo limit
+    assert "15 minutes" not in body and "5 minutes plus 8 s a photo" in body  # review r27: the body states the real model limit
+    progress.end(71)
+
+
 def test_stuck_job_mails_once_and_billing_once_a_day():
     from autopilot_worker import agent, alerts
 
@@ -226,3 +248,51 @@ def test_a_long_same_car_wait_mails_the_host_address_once(monkeypatch):
     alerts.check(cfg, R({"o1"}), now=lambda: 1000.0 + 10 * h)  # it no longer waits: forgotten, a new wait is timed afresh
     waiting.append(("case-7", "case-1"))
     assert alerts.check(cfg, R({"o1"}), now=lambda: 1000.0 + 11 * h) == []
+
+
+def test_an_org_with_no_chrome_of_its_own_mails_the_operator_once(monkeypatch):
+    """review r17: a login check put back as shared_chrome waits with no end: WORKER_ALERT_EMAIL is told once per org."""
+    from autopilot_worker import alerts
+
+    mails = []
+    monkeypatch.setenv("WORKER_ALERT_EMAIL", "ops@x")
+    monkeypatch.setattr(alerts, "NO_CHROME", {"org-b": "shared_chrome"})
+    cfg = SimpleNamespace(mailer=lambda to, subj, html: mails.append((to, subj)))
+    r = _Repo(set())
+    assert alerts.check(cfg, r, now=lambda: 1e6) == ["nochrome:org-b"]
+    assert alerts.check(cfg, r, now=lambda: 1e6 + 1) == []
+    assert mails and mails[0][0] == "ops@x"
+
+
+def test_a_shared_chrome_org_seen_live_again_is_not_mailed_every_minute(monkeypatch):
+    """review r22: sync_sessions' live path takes a filed org out of NO_CHROME too; left there it was mailed again each pass."""
+    from autopilot_worker import alerts, loop
+
+    mails = []
+    monkeypatch.setenv("WORKER_ALERT_EMAIL", "ops@x")
+    monkeypatch.setattr(alerts, "NO_CHROME", {})
+    t = [1000.0]
+    loop._held_shared("org-b", now=lambda: t[0])
+    t[0] += 30
+    for _ in range(25):
+        t[0] += 30
+        loop._held_shared("org-b", now=lambda: t[0])
+    assert alerts.NO_CHROME == {"org-b": "shared_chrome"}
+    cfg = SimpleNamespace(mailer=lambda to, subj, html: mails.append((to, subj)))
+    r = _Repo(set())
+    assert alerts.check(cfg, r, now=lambda: 1e6) == ["nochrome:org-b"]
+    loop._shared_live("org-b")
+    assert "org-b" not in alerts.NO_CHROME and "org-b" in alerts.CHROME_OK
+    assert alerts.check(cfg, r, now=lambda: 1e6 + 60) == []
+    assert alerts.check(cfg, r, now=lambda: 1e6 + 120) == []
+    assert len(mails) == 1
+
+
+def test_a_mailed_org_seen_live_after_a_restart_is_cleared(monkeypatch):
+    """review r23: the mailed mark outlives a restart (the hold timer does not): seen live clears it anyway, so a later loss mails."""
+    from autopilot_worker import alerts, loop
+
+    monkeypatch.setattr(alerts, "NO_CHROME", {"org-b": "shared_chrome"})
+    loop._shared_since.clear()
+    loop._shared_live("org-b")
+    assert "org-b" not in alerts.NO_CHROME and "org-b" in alerts.CHROME_OK

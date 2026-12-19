@@ -19,3 +19,5 @@ echo "$line"
 [ "$read_ok" = 0 ] || { echo "findings.sarif missing or unreadable: treat as a failed scan." >&2; exit 1; }
 echo "$counts" | grep -q "unknown" && { echo "a finding has no Strix severity: treat as failed." >&2; exit 1; }
 [ "$status" = "completed" ] || { echo "Strix run status is '$status', not completed (budget used up?)." >&2; exit 1; }
+echo "$counts" | grep -qE "(high|critical): [1-9]" && { echo "high or critical findings (checked here too, not only by the Strix exit code)." >&2; exit 1; }
+exit 0

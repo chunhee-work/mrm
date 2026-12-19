@@ -24,6 +24,8 @@ def pa(tmp_path, monkeypatch):
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
     except Exception as e:  # noqa: BLE001  (needs the scripts' own imports)
+        if os.environ.get("CI"):  # review r12: in CI a broken phase_a.py fails, never a silent skip
+            raise
         pytest.skip(f"phase_a.py does not import here: {e}")
     batch = tmp_path / "case1"
     batch.mkdir()
@@ -59,7 +61,7 @@ def test_always_refused_stops_after_5_tries_with_the_message(pa):
     assert n[PLATE] == 5 and len(subs) == 4 and waits == [20] * 4
     stops = pa.create_stops([PLATE], lines, n)
     assert len(stops) == 1 and "not created: Merimen did not accept the form" in stops[0]
-    assert "must have Handling Insurer indicated" in stops[0] and "retried 5 times" in stops[0]
+    assert "must have Handling Insurer indicated" in stops[0] and "5 tries" in stops[0]
     pa.submit_result(PLATE, lines)
     assert pa.new_rows(PLATE, {}) is None  # every try refused: the marks go, as before
 
@@ -68,7 +70,7 @@ def test_another_message_is_never_retried(pa):
     lines, n, subs, waits = run(pa, OTHER, [MADE])
     assert subs == [] and waits == [] and n[PLATE] == 1
     stops = pa.create_stops([PLATE], lines, n)
-    assert len(stops) == 1 and "Branch is required" in stops[0] and "retried" not in stops[0]
+    assert len(stops) == 1 and "Branch is required" in stops[0] and "tries" not in stops[0]
 
 
 def test_an_err_or_a_duplicate_page_is_never_retried(pa):
@@ -93,3 +95,50 @@ def test_each_new_submit_starts_without_the_next_mark(pa):
 
     pa.retry_handling_insurer([PLATE], REFUSED, submit, lambda: WL, sleep=lambda s: None)
     assert seen == [False]
+
+
+NOTPRESSED = f"{PLATE}: ERR branch not set on the submit form, Next not pressed"
+
+
+def test_review_r26_refused_before_next_drops_the_marks_and_the_stop_names_that_try(pa, tmp_path):
+    """review r26: a last try that createpar2 refused before Next sent nothing: the marks go (a case of the plate made later is
+    never taken as this batch's), and create_stops leaves the reason to s4 instead of quoting an older Merimen answer."""
+    batch = tmp_path / "case1"
+    os.remove(batch / f"create_next_{PLATE}")  # this try never pressed Next
+    lines = [REFUSED, NOTPRESSED]
+    assert pa.not_pressed(PLATE, lines) and not pa.not_pressed(PLATE, [NOTPRESSED, MADE])
+    assert pa.create_stops([PLATE], lines, {PLATE: 2}) == []
+    pa.submit_result(PLATE, lines)
+    assert not os.path.exists(batch / f"create_submitted_{PLATE}")
+    assert pa.new_rows(PLATE, {PLATE: {"999": "1"}}) is None  # no mark: a later case of the plate is not ours
+
+
+def test_review_r26_next_mark_kept_when_a_try_pressed_next(pa, tmp_path):
+    pa.submit_result(PLATE, [NOTPRESSED])  # create_next still there (fixture): something may have gone out
+    assert os.path.exists(tmp_path / "case1" / f"create_submitted_{PLATE}")
+
+
+def test_review_r27_refused_before_next_then_handling_insurer_is_still_retried(pa):
+    """review r27: try 1 refused before Next (nothing sent), the at-once resubmit got "must have Handling Insurer indicated": the
+    owner's retry still runs, counting the resubmit as a try, and its success makes one case."""
+    first = NOTPRESSED + "\n" + REFUSED
+    subs, waits = [], []
+
+    def submit(plates):
+        subs.append(list(plates))
+        return MADE
+
+    lines, n = pa.retry_handling_insurer([PLATE], first, submit, lambda: WL, sleep=waits.append, sent={PLATE: 2})
+    assert subs == [[PLATE]] and n[PLATE] == 3
+    assert pa.create_stops([PLATE], lines, n) == []
+    pa.submit_result(PLATE, lines)
+    assert pa.new_rows(PLATE, {}) == ["777"]
+
+
+def test_review_r27_refused_before_next_then_any_refusal_drops_the_marks(pa, tmp_path):
+    """review r27: try 1 refused before Next, try 2 refused by Merimen: nothing was made, so the marks go (Try again can run)."""
+    lines = [NOTPRESSED, OTHER]
+    assert not pa.err_maybe_sent(PLATE, lines) and pa.err_maybe_sent(PLATE, [f"{PLATE}: ERR timeout after Next"])
+    pa.submit_result(PLATE, lines)
+    assert not os.path.exists(tmp_path / "case1" / f"create_submitted_{PLATE}")
+    assert not os.path.exists(tmp_path / "case1" / f"create_next_{PLATE}")

@@ -24,9 +24,9 @@ export function isLoggedInUrl(raw) {
 }
 
 const PASSWORD_PROBE = `(() => !!document.querySelector("input[type=password]"))()`;
-const CONTINUE = `(() => {
+export const CONTINUE = `(() => {
   const b = [...document.querySelectorAll("button,input[type=button],input[type=submit],a")]
-    .find((e) => /^continue session$/i.test((e.innerText || e.value || "").replace(/\s+/g, " ").trim()) && e.offsetParent);
+    .find((e) => /^continue session$/i.test((e.innerText || e.value || "").replace(/\\s+/g, " ").trim()) && e.offsetParent); // review r24: "\\s" (a template literal turns "\s" into "s")
   if (!b) return "none";
   b.click();
   return "clicked";
@@ -192,13 +192,27 @@ export function loginFillExpression(user, pass) {
   })()`;
 }
 
+// A code box by its field name or id: "otp" anywhere, "tac" as its own word. Names are split at camelCase first (txtOTP, sleTAC,
+// txtTACCode), which a case-blind [^a-z] test cannot see (review 2026-12-18). Not: contact, attachment.
+export const otpName = (s) => {
+  const w = String(s || "").replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2").toLowerCase();
+  return w.includes("otp") || /(^|[^a-z])tac([^a-z]|$)/.test(w);
+};
+
 // Read only: what the page looks like after the submit. Never clicks anything (also not on a "Continue Session" page).
 export const LOGIN_SIGNALS = `(() => JSON.stringify({
   href: location.href,
   ready: document.readyState,
   hasPassword: !!document.querySelector("input[type=password]"),
-  hasOtp: !!document.querySelector("input[autocomplete='one-time-code'], input[name*=otp i], input[name*=tac i]"),
-  text: (((document.querySelector(".error, .err, #msg, .alert, .warning") || {}).innerText) || "").replace(/\\s+/g, " ").slice(0, 500)
+  hasOtp: [...document.querySelectorAll("input")].some((e) => e.type !== "hidden" && !!(e.offsetWidth || e.offsetHeight) &&
+    (e.autocomplete === "one-time-code" || (${otpName.toString()})(e.name || "") || (${otpName.toString()})(e.id || ""))),
+  text: [...document.querySelectorAll(".error, .err, #msg, .alert, .warning")].filter((e) => !!(e.offsetWidth || e.offsetHeight))
+    .map((e) => e.innerText || "").join(" ").replace(/\\s+/g, " ").trim().slice(0, 500),
+  // what the watch after the submit counts as "the page changed" (the first box, as before review r4): a static notice in a
+  // later box must not end the watch on the old login page
+  first: (((f) => (f && (f.offsetWidth || f.offsetHeight) ? f.innerText || "" : ""))(document.querySelector(".error, .err, #msg, .alert, .warning"))).trim().slice(0, 50),  // the first box, only while shown (r6)
+  // the whole page, for a rejection or lock message shown outside those boxes; read for those two answers only (review r4)
+  body: (((document.body || {}).innerText) || "").replace(/\\s+/g, " ").slice(0, 2000)
 }))()`;
 
 export const AFTER_SUBMIT_MS = 15000; // how long the page is watched after the one submit
@@ -272,7 +286,7 @@ export async function runLogin({ port, cred, tabs = listTabs, attach = attachTab
     const seen = await read();
     if (seen) {
       last = seen;
-      const changed = seen.href !== before || !seen.hasPassword || !!seen.hasOtp || !!seen.text;
+      const changed = seen.href !== before || !seen.hasPassword || !!seen.hasOtp || !!seen.first;
       if (changed && seen.ready === "complete") {
         await wait(AFTER_SUBMIT_EVERY_MS); // let the new page settle, then take the picture that is classified
         last = (await read()) || last;
@@ -282,7 +296,7 @@ export async function runLogin({ port, cred, tabs = listTabs, attach = attachTab
     if (now() >= end) break;
   }
   if (!last) return UNKNOWN;
-  return { submitted: true, url: last.href, text: String(last.text || ""), has_password: !!last.hasPassword, has_otp: !!last.hasOtp };
+  return { submitted: true, url: last.href, text: String(last.text || ""), body: String(last.body || ""), has_password: !!last.hasPassword, has_otp: !!last.hasOtp };
 }
 
 // ---- re-login (MERIMEN_RELOGIN, plan #133): the worker's own fresh tab, never anyone else's ----
@@ -378,7 +392,7 @@ export async function runRelogin({ port, cred, open = openTab, close = closeTab,
           try {
             const seen = JSON.parse(await a.eval(LOGIN_SIGNALS));
             if (seen && typeof seen.href === "string" && isLoggedInUrl(seen.href) && !seen.hasPassword) {
-              out = { submitted: true, url: seen.href, text: String(seen.text || ""), has_password: false, has_otp: !!seen.hasOtp };
+              out = { submitted: true, url: seen.href, text: String(seen.text || ""), body: "", has_password: false, has_otp: !!seen.hasOtp };
             }
           } finally { a.close(); }
         }

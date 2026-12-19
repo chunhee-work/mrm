@@ -1,4 +1,15 @@
-# Autopilot Linux worker
+# Autopilot worker
+
+## 现在线上是什么样（2026-12-18，先读这一段）
+- 只有一台机器：owner 的 Mac mini，用 launchd 跑，不是 Linux / systemd / Docker。下面凡是讲 Linux、pm2、Fly、Browserbase、「几台机器」的段落都是旧笔记，不是线上现状。
+- `WORKER_MAC_SCRIPTS=on`：Phase A / Phase B / Step 2 跑 repo 里的 Mac 批次脚本（`tools/batch`、`tools/step2`、`tools/mrm-bot`）。worker 自己的 Merimen 步骤（`merimen_*.py`、`step2*.py`）不在线上跑；已经用批次脚本开始的案子不能靠关掉这个开关回滚。
+- `WORKER_SLOTS=20`：最多 20 个案子同时跑，每个 Merimen 账号一个 Chrome（自动化 Chrome 的端口是 9322 起，9222 是 owner 自己手动用的）。
+- 案件文件在 Cloudflare R2（`R2_*`），不是 Vercel Blob。
+- 开关只认 `on`（`WORKER_MAC_SCRIPTS`、`WORKER_DOORBELL` 也认 `1` / `true`）。启动时 worker 会把每个开关的结果打印一行；写错的值会有一行 WARNING。
+- 合并之后：在 `~/apc-worker/mrm` 里 `git pull`，然后 `HOME=~/apc-worker/home bash worker/mac_host/setup.sh`，再重启 worker。不带 `HOME=` 会被脚本拒绝（那样更新的是 owner 自己的 `~/mrm-bot`）。
+- 保存登录时遇到验证码：按「没有明确回复」停下，等用户重新保存登录（不再有输入验证码这一步）。
+
+（以下是较早的说明。）
 
 网站仍然负责登录、上传和读文件。这台机器负责：从 Neon 领取 `jobs`、从私有 Blob 取文件、用店里的 DINOv2 模型给照片起名、在本机 Chrome 里登录 Merimen 并做 Phase A / Phase B。Browserbase 的代码还在，`WORKER_UI` 不打开时网站仍走原来的窗口。
 
@@ -15,7 +26,7 @@
 只要 Chrome 回答了但没有任何标签页登录着 Merimen（例如 worker 或 Chrome 重启后，或 Merimen 把会话踢回登录页）（没有 `/claims/…` 加 `CFID` 和 `RID` 的页面），worker 就用用户在网站上保存的登录**自己**再登录一次。没有人需要手动登录（开关打开、而且 worker 能读到 `MERIMEN_CRED_KEY` 时，worker 不再写「请手动登录」的 `NEED_LOGIN` 提示，开关打开前留下的旧提示也会在 Chrome 没登录或调试口不回应时被删掉；`WORKER_STATE` 不要设成 `~/mrm-bot/state`，否则会删掉 mrm-bot 自己的同名提示；开关打开后它又出现，就去查 `MERIMEN_LOGIN=on` 和 `MERIMEN_CRED_KEY`（没设或格式不对都会这样）。默认关；还要 `MERIMEN_LOGIN=on`。代码在 `relogin.py` 和 `cdp.mjs login --relogin`。
 
 - 只在 worker **自己新开的一个标签页**里打字（打开 `https://www.merimen.com.my/claims/index.cfm?skip_browsertest=1`，不带这个参数时新标签页只会看到浏览器检测页、没有登录框），别的标签页不导航、不打字、不关（唯一例外：打开自己的标签页失败时，会关掉这期间新出现、地址正好是起始页的那个标签页）。没登录成功（成功或已登录着都会留下）就把自己的标签页关掉（但绝不关最后一个标签页，那会关掉 Chrome 窗口）；超时被杀时 worker 按标签页 id 关掉它。上次成功留下的自己的标签页，下次重试前如果已经退出登录（仍是 Merimen `/claims/` 页面）会被关掉；但它只记在当前 worker 进程里（重启后就不记得），而且是最后一个标签页时也不关。
-- 只有保存的登录是 `ok` 且没被封、机构的 gate 是 ready（设置 + 同意书）、`EXT_CONNECT=on`、这个机构在 `WORKER_ACCOUNTS` / `WORKER_ORG_ACCOUNTS` 里有账号和端口、worker 能读到 `MERIMEN_CRED_KEY`（密钥不对时照样会试，每 60 秒写一对 `relogin_try` + `relogin_key_mismatch`，什么都不打）、`worker_sessions` 里这个机构的行是 `wanted='start'`（用户停掉的机构不会试）、Chrome 回答、0 个已登录标签页时才会试。机构映射到 9222（默认，也是现在生产上的情况）时也照样在 9222 那个自动化 Chrome 里试：只用自己新开的标签页，不关窗口；所以不要再在那个窗口里跑 `relogin.mjs` 或手动输密码，那些失败不算在 worker 的限制里。每个 tick 最多一次真正的尝试；被拒的机构把机会让给下一个。
+- 只有保存的登录是 `ok` 且没被封、机构的 gate 是 ready（设置 + 同意书）、`EXT_CONNECT=on`、这个机构在 `WORKER_ACCOUNTS` / `WORKER_ORG_ACCOUNTS` 里有账号和端口、worker 能读到 `MERIMEN_CRED_KEY`（密钥不对时照样会试，每 60 秒写一对 `relogin_try` + `relogin_key_mismatch`，什么都不打）、`worker_sessions` 里这个机构的行是 `wanted='start'`（用户停掉的机构不会试）、Chrome 回答、0 个已登录标签页时才会试。机构映射到 9222（旧的默认值；生产上的自动化 Chrome 用 9322 起的端口，9222 是 owner 自己的 Chrome）时也照样在 9222 那个 Chrome 里试：只用自己新开的标签页，不关窗口；所以不要再在那个窗口里跑 `relogin.mjs` 或手动输密码，那些失败不算在 worker 的限制里。每个 tick 最多一次真正的尝试；被拒的机构把机会让给下一个。
 - 限制（2026-12-15 老板：被踢出后立刻重新登录，没有上限，一直试到成功）：没有冷却、没有每日次数上限、没有「没有明确回复」的封锁、没有连续放回的限制。唯一的等待：3 分钟内刚打过字、还没写下结果行的那一次（比如 worker 在打字后被杀死），会让下一次预约等一等，避免把可能被拒的密码立刻再打一遍。每次尝试之间 loop 至少隔 5 秒；打不了字的情况（密钥不对、保存的登录读不出来）隔 60 秒再问。
 - 没有明确回复：写下 `relogin_typed` + `relogin_unclear`，不封、不停、不发邮件，下一个 tick 再试。密钥不对时 detail 显示 `relogin_stopped`（什么都没打）。
 - **自动重新登录只要开过一次，就绝不要手动用 SQL 把保存时检查重新排队**（`verify_state='queued'`），关掉回退以后也一样：那会在所有限制之外再打一次密码（第一次没读到结果之后，登录行还是 `ok`）。要重试就让用户在网站上重新保存登录。
@@ -69,7 +80,7 @@ HTTP 方式下没有长连接，所以：领取 job 是**一条** `UPDATE … WH
 
 ### 同时做几单（`WORKER_SLOTS`，计划 #150）
 
-- `WORKER_SLOTS=1`（默认）：一次一单，和以前一样（主要不同点：按案子上传顺序领；同一案子不同时跑两个 job；启动时关掉上次开槽位留下的步骤标签页；记下的步骤标签页不算会话标签页；同一个 state 文件夹或同一个 Chrome 上已有 worker 在跑时拒绝启动；打开写入且 `ORG_CONCURRENCY` 大于 1 时拒绝启动；会话同步找已登录地址时不算记下的步骤标签页；worker 自己启动的 Chrome 带三个后台不降速参数；保存的登录被判错误时只暂停排队中的 job）。`2` 到 `8`：一个 worker 进程同时跑这么多 job，每个 job 一个线程，自己的 Playwright 连接，每个 Merimen 步骤开自己的标签页（playbook 00「one tab per case」）。
+- `WORKER_SLOTS=1`（默认）：一次一单，和以前一样（主要不同点：按案子上传顺序领；同一案子不同时跑两个 job；启动时关掉上次开槽位留下的步骤标签页；记下的步骤标签页不算会话标签页；同一个 state 文件夹或同一个 Chrome 上已有 worker 在跑时拒绝启动；打开写入且 `ORG_CONCURRENCY` 大于 1 时拒绝启动；会话同步找已登录地址时不算记下的步骤标签页；worker 自己启动的 Chrome 带三个后台不降速参数；保存的登录被判错误时只暂停排队中的 job）。`2` 到 `200`（生产用 20）：一个 worker 进程同时跑这么多 job，每个 job 一个线程，自己的 Playwright 连接，每个 Merimen 步骤开自己的标签页（playbook 00「one tab per case」）。
 - 顺序：**先上传的案子先做**，包括它后面的步骤（`ORDER BY cases.created_at, cases.id, jobs.created_at, jobs.id`）。用户 1 先上传，用户 1 的案子先占满空位；用户 2 的照片模型可以用剩下的空位。
 - 同一个案子永远不会同时跑两个 job。
 - 一个 Chrome 只装一个 Merimen 登录（只在开槽位时检查）：几个有 Merimen 登录的机构共用同一个 Chrome 端口时，只有拥有它的机构能跑 Merimen 步骤：现在正有 Merimen 步骤在跑的机构优先（跑着的时候归属不会换，就算它保存的登录在这期间被锁、或者会话行丢了端口也一样），都没有或都有时，第一个（未删除）案子最早的那个（还没有案子的排最后，时间一样按机构 id；做完的案子也算，所以实际上第一个机构一直拥有）；别的机构不会被自动登录到这个 Chrome（会话 `waiting_login`，detail `shared_chrome`），登录检查也跳过它（不输入密码、不算一次尝试；只要这个 Chrome 上已经有别的机构，不管谁拥有，新保存的登录都不在这里检查，免得碰上别人还活着的会话就算通过；别的机构的会话行还没写端口时（刚启动，端口在登录检查之后才写），只要配置会把它放到这个 Chrome（只有这一个 Chrome，或者 `WORKER_ORG_ACCOUNTS` 把它对到这个端口）就算在这个 Chrome 上，等它有了端口再说；用别的 Chrome 的机构不会挡住这里；领 job 和会话同步对「没有端口但有 Merimen 步骤在跑」的机构也用同一条配置规则）；会话已停止（stopped）的机构会话行还留着旧端口，但只在它还有 Merimen 步骤在跑时才算在这个 Chrome 上，跑完就把 Chrome 让出来），它的 Merimen 步骤一直排队，直到它有自己的 Chrome 配置（`WORKER_ACCOUNTS` + `WORKER_ORG_ACCOUNTS`）。不会把一个用户的案子写进另一个用户的 Merimen 账号。
@@ -82,7 +93,7 @@ HTTP 方式下没有长连接，所以：领取 job 是**一条** `UPDATE … WH
 - Relabel/Reorder 页面整个进程一次只开一个（`merimen_photos.RELABEL_LOCK`）：同时开的改名窗口会互相关掉对方的弹窗（手工流程 batch 8 出过）。读照片、上传不受影响。这个页面的弹出窗口一拿到就记下它的标签页 id（上传文件的弹窗、建案时找工作坊的弹窗也一样），所以中途停掉 worker 也不会留下一个认不出的标签页。
 - 主标签页只读（白名单）：步骤只能读 `url`、`is_closed`，以及用 `context.new_page()` 开自己的标签页；其它一切（goto、click、locator、keyboard、frames、`context.pages`、`context.close` …）都报 `home_tab_write`，job 改为 `failed`，案子 `waiting_user`，等人看。
 - 会话标签页：开槽位时，记下的步骤标签页和由它们一层层弹出的窗口不算；其它标签页都算（人从主标签页点开的弹出窗口也算，两个就是 `several_tabs`）。`WORKER_SLOTS=1` 时弹出窗口照旧算标签页。只剩步骤标签页 = 已登出。步骤标签页弹出的窗口（和它们再弹出的）都记在这个 job 名下，job 结束时一起关掉，步骤自己先关了标签页也一样；它们的 id 在步骤下一次用标签页时读出来，也写进 `step_tabs.json`（worker 被 kill 也不会留下一个被当成主标签页的弹出窗口）。
-- 有 Merimen 步骤（Phase A、Phase B；`checks` 只是在等，不算）在跑的机构不跑 worker 自己的 keepalive（`cdp.mjs continue`，步骤自己就让会话保持活跃），所以它不会点到步骤标签页。`~/mrm-bot/keepalive.mjs`（CLAUDE.md：必须一直开着）也只按看得见的「Continue Session」按钮，点到步骤标签页上也只是保持会话，不会把标签页带去别的地方，照旧开着。一个卡住的步骤会让这个机构的 keepalive 一直停着，看 `still running` 那一行。
+- 有 Merimen 步骤在跑的机构也照样跑 worker 自己的 keepalive（`cdp.mjs continue`；review r26：以前不跑，20 槽时会话在跑到一半被登出）。它只按看得见的「Continue Session」按钮，点到步骤标签页上也无害。`~/mrm-bot/keepalive.mjs`（CLAUDE.md：必须一直开着）也只按看得见的「Continue Session」按钮，点到步骤标签页上也只是保持会话，不会把标签页带去别的地方，照旧开着。
 - 开槽位时每个 job 在 stdout 写两行：`slot-N job <id> <step> start <时间>` 和 `slot-N job <id> <step> end <时间> after <秒> s`，试运行看两个案子是否同时在跑就看这两行。
 - 截图（开槽位）：只截 job 自己还开着的标签页（显示的就是这个案子）；没有开着的、或者这个 job 的标签页跳到过别的案子，就不截，stderr 写一行 `screenshot skipped`。从不截主标签页、从不截别的 job 的标签页。
 - 照片模型（DINOv2 在 CPU 上）一次只跑一个。
@@ -91,7 +102,7 @@ HTTP 方式下没有长连接，所以：领取 job 是**一条** `UPDATE … WH
 - 从日志里的 job id 找到案子（只在 Neon 里查，日志不写案子和机构）：`SELECT j.id, j.step, c.id AS case_id, c.org_id, c.plate FROM jobs j JOIN cases c ON c.id = j.case_id WHERE j.id = <job id>;`
 - driver 的每个属性都要写进 `pool.SHARED`（所有槽位共用，线程安全）或 `pool.PER_JOB`（每个 job 重新设置）；有新属性没写进去，测试会失败。
 - 停止（SIGTERM）：不再领新 job（收到信号时正在领的那个也马上放回队列，不开始），正在跑的最多再等 `WORKER_STOP_SECONDS`（默认 80 秒，最多 85 秒，从收到信号算起），还没完的被切断，随进程结束，租约到期（900 秒）回到队列，再跑时从已经保存的地方接着做（建案靠「按过 Next」标记，绝不建第二个；报告重新填；文件和照片跳过 Merimen 已有的，读不全清单就停下等人，不会传两次）。停止信号如果在重新登录或登录检查那一步（通常最多约 70 秒，卡住时 90 秒被杀，再加最多 15 秒读输出）里到，要等那一步做完才算，所以可能超过 85 秒，管进程的工具会直接 kill，结果一样是切断。Phase A 要几分钟，所以想不切断，就在每个槽位日志最后一行都是 `end` 时再重启。管进程的工具给的停止时间要比它长：mrm-worker.service 设了 130 秒（只开一个槽位时，停止会等正在做的重新登录或登录检查写完结果再停，不会把登录卡住）；systemd 默认 90 秒不够；pm2 要加 `--kill-timeout 90000`；`kill` 只发 TERM，然后等 90 秒再看。
-- 每个槽位多一个 Playwright 连接（node 进程）和一个 Chrome 标签页。先开 2，看机器内存（Chrome + worker 的 RSS）再开 3；最多 8。启动时 stdout 打印 `worker slots: N, jobs per org: M`；env 里只要有写了数字的 `ORG_CONCURRENCY` 这一行，它就盖过默认值（空的 `ORG_CONCURRENCY=` 不算）：写成 1，同一个用户还是一次一单。开槽位之前把这一行删掉，启动行要显示 `jobs per org: N`（N = 槽位数）。
+- 每个槽位多一个 Playwright 连接（node 进程）和一个 Chrome 标签页。先开 2，看机器内存（Chrome + worker 的 RSS）再开 3；代码上限 200，生产是 20。启动时 stdout 打印 `worker slots: N, jobs per org: M`；env 里只要有写了数字的 `ORG_CONCURRENCY` 这一行，它就盖过默认值（空的 `ORG_CONCURRENCY=` 不算）：写成 1，同一个用户还是一次一单。开槽位之前把这一行删掉，启动行要显示 `jobs per org: N`（N = 槽位数）。
 - 一个 state 文件夹只跑一个 worker 进程（同一个案子不同时跑两个 job，这一点只在一个进程里保证）：每个 worker（不管开不开槽位）启动时锁住 `<state>/worker_slots.lock`，再按它用的每个 Chrome 端口锁住 `autopilot-worker-chrome-<port>.lock`（在 `WORKER_LOCK_DIR`，默认临时文件夹；同一台机器上的所有 worker 要看到同一个文件夹，不要开 systemd 的 `PrivateTmp`；用容器（Docker、Fly）时，除非这个文件夹是共享挂载，否则不支持开槽位），第二个（同一个 state 文件夹或同一个 Chrome）就拒绝启动，报错里写出被占住的那个锁文件（不然它启动时会关掉第一个的步骤标签页）；进程结束（包括被 kill）锁自动放开；锁文件本身打不开（例如临时文件夹里有别的用户建的同名文件）时，启动报 `cannot open the worker lock file …`，不是「另一个 worker 在跑」，把 `WORKER_LOCK_DIR` 设到这个用户自己的文件夹。不开槽位、打开写入且 `ORG_CONCURRENCY` 大于 1：启动时就拒绝（每个 job 的 `concurrency_unsafe` 还留着当第二道保险）。
 - 步骤开的标签页 id 记在 `<state>/step_tabs.json`；job 结束时关掉自己的；重启时按 id 关掉上次留下的（`WORKER_SLOTS=1` 也关，回滚之后不会因为旧标签页变成 `several_tabs`；Chrome 里已经没有的 id 直接删掉），从不关主标签页、从不关窗口的最后一个标签页。
 
@@ -155,13 +166,13 @@ Worker 用本机 Chrome 里已登录的 Merimen 标签页（Playwright 连本机
 
 停下来的情况（案子进入 `waiting_user`，时间线写明原因，不自动重试）：缺资料（写明缺哪项）、用户信息不全、工坊缺失或查到的不是恰好一行、保险公司不在表里（Lonpac 和 Tune 已在表里，2026-12-09）、Liberty 看不出地区、车型没把握（前两名太接近）、某个下拉选项找不到、Merimen 出现“已有进行中的案子”提示（**不会自动确认**，因为崩溃后重试也会碰到同一个提示，会建出第二个案子）、Merimen 拒绝表单（显示它自己的话）、保存后落地页不明（重试前先看 worklist）。没有已登录标签页或表单打不开：稍后重试（见「队列」：30 秒、2 分钟、10 分钟，第 4 次为止）。
 
-**放行一个被「按过 Next」标记挡住的案子**：先在 Merimen 工作清单（worklist）按车牌搜，确认真的没有这个案子，然后由人在 `case_events` 里给该案子插一行 `step = 'create_cleared'`（之后才可以重跑）。如果搜到了案子，把案号写进该案子的 `merimen_caseid` 即可，不要放行。
+**放行一个被「按过 Next」标记挡住的案子**：先在 Merimen 工作清单（worklist）按车牌搜，确认真的没有这个案子，然后两件事都要做（review r13）：① 在 Mac mini 上该案子的批次文件夹里删掉 `create_submitted_<车牌>` 和 `create_next_<车牌>`（生产走 Mac 脚本，phase_a.py 只看这两个文件）；② 在 `case_events` 里给该案子插一行 `step = 'create_cleared'`（网站的「Merimen 里可能已有案子」提示和删除规则看这一行）。之后才可以重跑。如果搜到了案子，把案号写进该案子的 `merimen_caseid` 即可，不要放行。
 
 只自动化了建案这一步。建好之后案子进入 `waiting_user`，时间线写明 Adjuster Report、文件和照片还没有自动化，截图里程碑只记“案件已打开”。已有 Merimen 编号的案子不会再建第二个。manager 或 adjuster 在 Merimen 里匹配不上：案子照样记下编号，时间线请人手动补。
 
 **已知限制（建案子）**：
 - 选择器没在真实网站上验证过，APC bot 的演练就是验证；演练通过标准写在 `/mnt/project-files/merimen-login/APC-BOT-ADDENDUM-3-create-case.md`，没过标准不开写入开关。
-- 一次只建一个：同一个 worker 进程里建案子这一步用锁排队（`WORKER_SLOTS` 大于 1 也一样，计划 #150）。「按过 Next」标记用事务里的 advisory lock 加条件写入，第二个 worker 拿不到标记就到不了 Next。
+- 一次只建一个（只限旧的进程内建案路径）：建案子这一步用锁排队（`WORKER_SLOTS` 大于 1 也一样，计划 #150）。生产用 Mac 脚本（`WORKER_MAC_SCRIPTS=on`）时不排队，多个案子同时建（主人 2026-12-05；review r16）。「按过 Next」标记用事务里的 advisory lock 加条件写入，第二个 worker 拿不到标记就到不了 Next。
 - Next 之前不会去 worklist 搜重复；Merimen 只在 1 天内有进行中的案子时才弹重复警告。出现 `create_unclear` / `duplicate_warning` / `unexpected_dialog` 都要先在 worklist 搜车牌。
 - 「预计费用」固定选 `10,000 - 12,500`（和主人的脚本一样）；创建时还不知道撞击方向，损失描述先用中性文字。
 - 点 OK 只点保险公司 API 提示和积分框（有白名单）；任何别的框、任何在问问题的框都不点，案子停下。
@@ -185,17 +196,17 @@ Worker 用本机 Chrome 里已登录的 Merimen 标签页（Playwright 连本机
 - 用户的最终名字写进 `photo_learning`（改过的标 `changed`）。取走：`python -m autopilot_worker.learning export`（JSON lines，取走的行会标记）。
 
 ## 跑 Mac 的批次脚本（`WORKER_MAC_SCRIPTS=on`，计划 egm-mac，owner 2026-11-29）
-开着时 phase_a / phase_b 不用 worker 自己的 Merimen 步骤，而是跑 repo 里的 `tools/batch/phase_a.py`、`phase_b.py`、`tools/step2/apply_plan.py`（结尾跑 `finish.py`），和 Mac 上一模一样。关掉（不设）就回到 worker 自己的步骤，回滚只要改这个变量再重启。
-- 先在这台机器跑一次 `bash worker/mac_host/setup.sh`：把 `tools/mrm-bot` 装到 `~/mrm-bot`、放好车型清单，并检查 node、playwright-core、PyMuPDF、`claude`（Step 2 规划用）和 Chrome。全部 OK 才开。
-- 每个案子一个批次文件夹：`<WORKER_BATCH_ROOT>/<case id>/`（默认 `~/mrm-bot/worker_batches`，一台机器一个：同一台机器上的几个 worker 进程要用同一个，脚本靠它看到同车牌的其它案子）。同一台机器同时只跑一个脚本（`~/mrm-bot/state/worker_run.lock`）。Phase B 要在做 Phase A 的那台机器上跑（照片计划和目录在那台机器的 `~/mrm-bot`）。两个 phase 之间保留，`ids.txt` 保证一个案子不会建两次。
+开着时 phase_a / phase_b 不用 worker 自己的 Merimen 步骤，而是跑 repo 里的 `tools/batch/phase_a.py`、`phase_b.py`、`tools/step2/apply_plan.py`（结尾跑 `finish.py`），和 Mac 上一模一样。关掉（不设）就回到 worker 自己的步骤；注意已经用批次脚本开始的案子不能这样回滚（旧步骤不读批次脚本留下的记号）。
+- 先在这台机器跑一次 `HOME=~/apc-worker/home bash worker/mac_host/setup.sh`：把 `tools/mrm-bot` 装到 `~/mrm-bot`、放好车型清单，并检查 node、playwright-core、PyMuPDF、`claude`（Step 2 规划用）和 Chrome。全部 OK 才开。
+- 每个案子一个批次文件夹：`<WORKER_BATCH_ROOT>/<case id>/`（默认 `~/mrm-bot/worker_batches`，一台机器一个：同一台机器上的几个 worker 进程要用同一个，脚本靠它看到同车牌的其它案子）。Phase B 要在做 Phase A 的那台机器上跑（照片计划和目录在那台机器的 `~/mrm-bot`）。两个 phase 之间保留，`ids.txt` 保证一个案子不会建两次。
 - Step 2 规划：`WORKER_PLANNER_CMD`（默认 `claude`）按 `tools/step2/brief.md` 写 `~/mrm-bot/s2/final_plan_<车牌>.json`，`WORKER_PLANNER_TIMEOUT` 秒（默认 900）。
 - 没开写入（或 `MERIMEN_DRYRUN=on`）时脚本以 `TEST=1` 跑：不建案子、报告只演练、不上传、不应用 Step 2 计划。
 - 脚本打印的这个案子的行会写进案子时间线（每次最多 20 行）。STOP、文件缺失、旁白没验证过、照片要手动处理，案子就停下等人。不会提交给保险公司。
 - 已知限制：Phase A 上传文件之后用户再加一份文件，Phase A 重跑时会停下等人（Merimen 已有一部分 PDF），不会自己补传。同一组名字已经勾过零件后，再按「完成」只跑最后的自动修正和检查，不会把整份计划再勾一次（人手改过的地方不会被覆盖）。Step 2 没有完全落进 Merimen（勾选、手动行或 PDC 少了）也一样：停下，人手补上，再按「完成」只跑检查，不会自己再套一次计划。
-- 开关打开前已经由 worker 旧步骤做过 Phase A 的案子，这台机器上没有它的照片计划和目录：Phase B 会停下等人（这种案子要从 Phase A 重新跑）。每次 `git pull` 之后都要重跑 `bash worker/mac_host/setup.sh`：脚本跑的是 `~/mrm-bot` 里的副本，不是 repo 里的文件。
+- 开关打开前已经由 worker 旧步骤做过 Phase A 的案子，这台机器上没有它的照片计划和目录：Phase B 会停下等人（这种案子要从 Phase A 重新跑）。每次 `git pull` 之后都要重跑 `HOME=~/apc-worker/home bash worker/mac_host/setup.sh`：脚本跑的是 `~/mrm-bot` 里的副本，不是 repo 里的文件。
 
 ### 门铃（`WORKER_DOORBELL=on`，计划 #273）
 - 网站每次写数据库之后，往 R2 的 `doorbell/ring` 放一个新对象；worker 每个轮询（`POLL_SECONDS`）只对它做一次 HEAD。门铃变了、有 job 在跑、最近 180 秒内有动静、还有排队的 job（最多 30 分钟）、或每 `WORKER_IDLE_FULL_SECONDS`（默认 1800）一次保底巡检，才走完整的一轮（问 Neon）；其余是安静轮：不碰 Neon，只写 R2 心跳（`heartbeat/<WORKER_ID>.json`，每 20 秒）。Neon 因此可以自动休眠。
-- 需要 R2 已配置（`R2_*`）。不设 `WORKER_DOORBELL`，行为和以前完全一样。R2 出错一律当作门铃响了（走完整一轮）。
-- Merimen 的「Continue Session」点击在这个模式下由独立线程负责（两种槽数都一样）。
+- 需要 R2 已配置（`R2_*`）。不设 `WORKER_DOORBELL`，行为和以前完全一样（只有 keepalive 线程例外：review r26 起一直在跑）。R2 出错一律当作门铃响了（走完整一轮）。
+- Merimen 的「Continue Session」点击一直由独立线程负责（两种槽数、开不开门铃都一样；review r26）。
 - 回滚：去掉 `WORKER_DOORBELL`，重启 worker。

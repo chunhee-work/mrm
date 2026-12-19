@@ -56,14 +56,23 @@ def test_an_alert_to_an_org_owner_never_names_the_vendor(monkeypatch):
 
 
 
-def test_phase_b_never_sets_the_done_press_time():
-    """egm-mac r18: Try again re-queues Phase B with the old 完成 time; a PRICE STOP must clear on Try again, so no DONE_PRESSED_AT."""
-    import inspect
-
+def test_phase_b_passes_the_time_a_person_last_asked(tmp_path, monkeypatch):
+    """A PRICE STOP is confirmed only by a 完成 or Try again pressed after it was shown: the scripts get that time."""
     from autopilot_worker import mac_run
 
-    src = inspect.getsource(mac_run.phase_b)
-    assert "pressed_at" not in src and 'env.pop("DONE_PRESSED_AT", None)' in src
+    seen = []
+    monkeypatch.setenv("DONE_PRESSED_AT", "1")
+
+    def runner(cmd, env, *a, **k):
+        seen.append(env.get("DONE_PRESSED_AT"))
+        raise RuntimeError("stop here")
+
+    for at in (1234.5, None):
+        try:
+            mac_run.phase_b(str(tmp_path), "TST1", planner=lambda *a, **k: (True, ""), runner=runner, pressed_at=at)
+        except Exception:  # noqa: BLE001
+            pass
+    assert seen[:1] == ["1234.5"] and seen[-1] is None
 
 
 @pytest.mark.real_catalogue

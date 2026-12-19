@@ -14,7 +14,8 @@ async function createOne(ctx,PLATE){
 // Manager / Adjuster by name (playbook 02: exact text, first match; the plain name, not the alternate spelling). 1 = set, 0 = no such name.
 // A name typed on the website is plain text, never a pattern. The Mac (no MRM_WORKER) falls back to the old loose match.
  const SVname=(n,name)=>page.evaluate(({n,name,loose})=>{var s=document.querySelector('select[name='+n+']');if(!s)return 0;var norm=x=>(''+x).replace(/\s+/g,' ').trim().toLowerCase();var bare=x=>norm(x).replace(/^(\([^)]*\)\s*)+/,'');var os=[...s.options].filter(x=>x.value!=='');var o=os.find(x=>norm(x.text)===norm(name))||(norm(name)===bare(name)?os.find(x=>bare(x.text)===bare(name)):null);if(!o&&loose){try{o=os.find(x=>new RegExp(name,'i').test(x.text.trim()));}catch(e){}}if(!o)return 0;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return 1;},{n,name,loose:process.env.MRM_WORKER!=='1'});
- const SVval=(n,v)=>page.evaluate(({n,v})=>{var s=document.querySelector('select[name='+n+']');if(!s)return 0;s.value=v;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return 1;},{n,v});
+ // review r20: a list filled by AJAX (the model list after the make) may still be loading: wait up to 20 s for the option; 0 = not there
+ const SVval=async(n,v)=>{for(let i=0;i<40;i++){const r=await page.evaluate(({n,v})=>{var s=document.querySelector('select[name='+n+']');if(!s)return -1;if(![...s.options].some(x=>x.value===String(v)))return 0;s.value=String(v);s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return s.value===String(v)?1:0;},{n,v});if(r===1)return 1;if(r===-1)return 0;await page.waitForTimeout(500);}return 0;};
  const SVhour=(n,hh)=>page.evaluate(({n,hh})=>{var s=document.querySelector('select[name='+n+']');if(!s){var t=document.querySelector('input[name='+n+']');if(!t)return 0;t.value=(hh.length>2?hh:hh+':00');t.dispatchEvent(new Event('change',{bubbles:true}));if(t.onblur)t.onblur();return 'txt';}var o=[...s.options].find(x=>new RegExp('^'+hh+':').test(x.text.trim()));if(!o)return 0;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return 1;},{n,hh});
  const log=[];
  try{
@@ -24,9 +25,9 @@ async function createOne(ctx,PLATE){
   if(RU) log.push('reuse='+RU[1]);
   await page.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRclaim&fuseaction=dsp_clmreg${RUQ}&${SESS}`,{waitUntil:'domcontentloaded'});
   await page.waitForTimeout(3000);
-  await SVval('ddlbInsurer',D.insCOID); await page.waitForTimeout(2800);
-  log.push('branch='+await SV('ddlbINSCOID',D.branchMatch||'HQ|Head')); await page.waitForTimeout(1500);
-  await SVval('ddlbCLAIMTYPE','TP'); await page.waitForTimeout(2800);
+  const insOk=await SVval('ddlbInsurer',D.insCOID); await page.waitForTimeout(2800);
+  let brOk=0;{let b=0;for(let i=0;i<8&&!b;i++){b=await SV('ddlbINSCOID',D.branchMatch||'HQ|Head');if(!b)await page.waitForTimeout(1500);}log.push('branch='+b);brOk=b;} await page.waitForTimeout(1500); // review r20: the branch list loads after the insurer
+  const ctOk=await SVval('ddlbCLAIMTYPE','TP'); await page.waitForTimeout(2800);
   if(D.insCOID==='64') await SV('ddlbVehClass_TMI','Private');
   await T('sleCURINSCOID',D.insCOID);
   await T('sleACCDATE',D.acc.date); log.push('time='+await SVhour('sleACCTIME',(await page.evaluate(()=>!!document.querySelector('input[name=sleACCTIME]')))?D.acc.time:D.acc.time.slice(0,2)));
@@ -56,12 +57,12 @@ async function createOne(ctx,PLATE){
       const rows=await pop.evaluate(()=>[...document.querySelectorAll('tr')].map(r=>(r.innerText||'').replace(/\s+/g,' ').trim()).filter(t=>t&&t.length<120).slice(0,12)).catch(()=>[]);
       log.push('ws_rows='+JSON.stringify(rows));
     }
-    log.push('ws='+sel); await page.waitForTimeout(2500); pop=null;
+    log.push('ws='+sel); await page.waitForTimeout(2500); if(sel!=='clicked'&&!pop.isClosed()) await pop.close().catch(()=>{}); pop=null;   // review r7: a Lookup with no match is not left open in the shared Chrome
   } else log.push('ws=NOPOPUP');
   log.push('rep='+await page.evaluate(()=>(document.querySelector('[name=ddlbREPCOID]')||{}).value));
   await T('slePOLNO',D.atfault.policy);
   if(D.atfault.isCoverNote){await page.evaluate(()=>{var c=document.querySelector('input[name=siISCOVERNOTE]');if(c&&!c.checked)c.click();});}
-  await T('slePOLFROM',D.atfault.from); await T('slePOLTO',D.atfault.to); await SVval('ddlbNEWPOL','1');
+  await T('slePOLFROM',D.atfault.from); await T('slePOLTO',D.atfault.to); const npOk=await SVval('ddlbNEWPOL','1');
   var insId=D.atfault.ownerNric||D.atfault.driverNric, insName=D.atfault.ownerNric?D.atfault.ownerName:D.atfault.driverName;
   if(D.atfault.ownerIsCompany){await page.evaluate(()=>{var r=document.querySelector('input[name=sleInmsel][value="1"]');if(r)r.click();var c=document.querySelector('input[name=sleIID1cel][value="1"]');if(c){c.checked=true;c.click();c.dispatchEvent(new Event('change',{bubbles:true}));}});await page.waitForTimeout(400);await T('sleInm',insName);await T('sleIID1',insId);}else{
   await T('sleInm',insName); var isPass=/[A-Za-z]/.test(insId); await T('sleIID1',isPass?insId:fmtIC(insId));
@@ -69,6 +70,9 @@ async function createOne(ctx,PLATE){
   await T('sleIPhone1',(D.client.phone||'').replace(/[^0-9]/g,''));
   if(D.client.isCompany){await page.evaluate(()=>{var r=document.querySelector('input[name=sleTPnmsel][value="1"]');if(r)r.click();var c=document.querySelector('input[name=sleTPID1cel][value="1"]');if(c){c.checked=true;c.click();c.dispatchEvent(new Event('change',{bubbles:true}));}});await T('sleTPnm',D.client.name);await T('sleTPID1',D.client.nric);}
   else{await T('sleTPnm',D.client.name);await T('sleTPID1',fmtIC(D.client.nric));}
+  // review r25 (playbook 02): the two claimant-insurance fields ship DISABLED and a disabled field is not sent: tick TPOWN first
+  const TPOWN=()=>page.evaluate(()=>{var c=document.getElementById('TPOWN');if(c&&!c.checked)c.click();return !!(c&&c.checked);});
+  if(D.client.insCOID) log.push('tpown='+Number(await TPOWN()));
   await T('sleTPREGNO',D.atfault.plate); if(D.client.policy) await T('sleTPPOLNO',D.client.policy);
   if(D.client.insCOID) log.push('3ins='+await SVval('ddlb3INSCOID',D.client.insCOID));
   else { log.push('3ins=SKIP'); // user rule 2026-08-18: Claimant's Insurance Co NOT required when claimant has none — don't tick TPOWN, strip the chkrequired so create proceeds
@@ -77,13 +81,26 @@ async function createOne(ctx,PLATE){
   await SV('ddlbDAMTYPE','Collision');
   var lp=/rear/i.test(D.acc.impact)?'REAR':/^front$|front(?!.*side)/i.test(D.acc.impact)?'ON':'SIDE';
   await T('mleLossDesc','COLLISION- HEAD TO '+lp+' (INSURED HIT TP)');
-  await SV('sleINITIALEST_DD','10,000 - 12,500'); await SV('ddlbPOLCOVER',D.polcover||'Comprehensive');
+  const SVw=async(n,rx)=>{for(let i=0;i<20;i++){if(await SV(n,rx))return 1;await page.waitForTimeout(500);}return 0;}; // review r26: the lists can redraw late
+  const ieOk=await SVw('sleINITIALEST_DD','10,000 - 12,500'); const pcOk=await SVw('ddlbPOLCOVER',D.polcover||'Comprehensive');
   await SV('ddlbMan','^'+D.veh.make+'$'); await page.waitForTimeout(2800);
   log.push('model='+await SVval('ddlbModel',D.veh.modelValue));
-  if(D.client.insCOID){await page.evaluate(()=>{var c=document.querySelector('#TPOWN,input[name=TPOWN]');if(c&&!c.checked)c.click();});}
+  // review r25: the model and cover pick re-draw that part of the form, so the claimant insurance is set again after them
+  if(D.client.insCOID){await TPOWN();if(D.client.policy)await T('sleTPPOLNO',D.client.policy);await SVval('ddlb3INSCOID',D.client.insCOID);}
+  log.push('set='+[insOk,brOk,ctOk,ieOk,pcOk].map(Number).join(''));
   await T('sleCURINSCOID',D.insCOID);
-  const chk=await page.evaluate(()=>{function g(n){var e=document.querySelector('[name='+n+']');return e?e.value:'?';}return {repName:g('ddlbREPCOIDTEXT'),rep:g('ddlbREPCOID'),man:g('ddlbMan'),model:g('ddlbModel'),cur:g('sleCURINSCOID')};});
-  if(!DO){ await page.close(); return PLATE+' FILL v=next2 '+log.join(' ')+' '+JSON.stringify(chk); } // v=next2: this copy writes create_next_<PLATE> and reports only Merimen's ANSWER in MSG (phase_a.py asks for it)
+  const chk=await page.evaluate(()=>{function g(n){var e=document.querySelector('[name='+n+']');return e?e.value:'?';}return {repName:g('ddlbREPCOIDTEXT'),rep:g('ddlbREPCOID'),man:g('ddlbMan'),model:g('ddlbModel'),cur:g('sleCURINSCOID'),ins3:g('ddlb3INSCOID'),tppol:g('sleTPPOLNO'),ins3off:!!(document.querySelector('[name=ddlb3INSCOID]')||{}).disabled,tppoloff:!!(document.querySelector('[name=sleTPPOLNO]')||{}).disabled};});
+  if(!DO){ await page.close(); return PLATE+' FILL v=next2 '+log.join(' ')+' '+JSON.stringify({...chk,tppol:undefined}); } // review r26: no policy number in the log // v=next2: this copy writes create_next_<PLATE> and reports only Merimen's ANSWER in MSG (phase_a.py asks for it)
+  // review r17: the submit run looks the workshop up again; a Lookup that found nothing this time never presses Next with no repairer
+  if(!/^\d+$/.test(String(chk.rep||'').trim())){await page.close();return PLATE+': ERR workshop not selected on the submit form, Next not pressed';}
+  // review r20: the car model list loads after the make; a model that did not take is never submitted blank or wrong
+  if(D.veh.modelValue&&String(chk.model)!==String(D.veh.modelValue)){await page.close();return PLATE+': ERR car model not set on the submit form (the model list did not load), Next not pressed';}
+  // review r25 (playbook 02: the branch is locked after save, the initial estimate cannot change after notification): a field the
+  // script could not set is never submitted with Merimen's default in it
+  {const miss=[['insurer',insOk],['branch',brOk],['claim type',ctOk],['initial estimate',ieOk],['policy cover',pcOk],['new policy',npOk]].filter(x=>!x[1]).map(x=>x[0]);
+   if(D.client.insCOID&&(String(chk.ins3)!==String(D.client.insCOID)||chk.ins3off))miss.push("claimant's insurer");
+   if(D.client.insCOID&&D.client.policy&&(String(chk.tppol).trim()!==String(D.client.policy).trim()||chk.tppoloff))miss.push("claimant's policy");
+   if(miss.length){await page.close();return PLATE+': ERR '+miss.join(', ')+' not set on the submit form, Next not pressed';}}
   // website worker: the form's own hints as they stand before Next, so MSG below holds only what Merimen ANSWERED (a page still
   // loading after Next shows the same hints and must not read as a rejection: phase_a.py retries only on a real message)
   const MSGS=()=>page.evaluate(()=>{var o=[];document.querySelectorAll('*').forEach(e=>{var t=(e.childNodes[0]&&e.childNodes[0].nodeValue||'').trim();if(t&&/should|required|must|invalid|specified|cannot|please|exist|duplicate/i.test(t)&&e.offsetParent!==null&&t.length<160)o.push(t);});return [...new Set(o)];});
@@ -125,7 +142,7 @@ async function createOne(ctx,PLATE){
   log.push('MSG='+JSON.stringify(same?[]:fresh)); if(same&&fresh.length) log.push('HINT='+JSON.stringify(fresh));} // HINT: what the page itself wrote, for the person who looks (never read as an answer)
   const res=PLATE+': '+log.join(' ')+' => '+((page.url().match(/fuseaction=([a-z_]+)/i)||[])[1])+' caseid='+cid+(dialogs.length?' D='+JSON.stringify(dialogs.slice(0,3)):'');
   await page.close(); return res;
- }catch(e){await page.close().catch(()=>{});return PLATE+': ERR '+e.message.slice(0,50);}
+ }catch(e){if(pop&&!pop.isClosed())await pop.close().catch(()=>{});await page.close().catch(()=>{});return PLATE+': ERR '+e.message.slice(0,50);}   // r8: the Lookup popup too
 }
 const b=await chromium.connectOverCDP(process.env.CDP||'http://127.0.0.1:9222');
 const ctx=b.contexts()[0];

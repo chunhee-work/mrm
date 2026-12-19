@@ -8,6 +8,7 @@ import manual_prices
 import hinge_cmt
 import labour_table
 import tick_check
+import cmt_verify
 B=os.environ.get("BATCH_DIR", os.path.dirname(os.path.abspath(__file__))); H=os.path.expanduser('~/mrm-bot')
 ids={l.split()[0]:l.split()[1:] for l in open(B+'/ids.txt') if l.strip()}
 # write every case of this batch into extmap ONCE, merged with the file (batch 7: two apply runs each wrote their own copy
@@ -296,6 +297,7 @@ def one(p):
     # earlier auto rows must not come back past the new names' guard); '_file' = the bytes only, for side_guard.cp_labels
     import hashlib; P['_file']=hashlib.sha1(raw).hexdigest()[:16]
     P['_hash']=hashlib.sha1(raw+json.dumps(sorted(side_guard.names_for(B,p,H) or [])).encode()).hexdigest()[:16]
+    for k in ('CP','N','R'): P[k]=P.get(k) or []   # a plan file without one of them (or with null) is an empty list, never a crash below
     pair_rule(p,P)
     # 2026-11-29 (b13 PPT5678/TDA3796): a planning agent wrote 52155BZ270 for catalogue 52155BZ250 -> tickall skipped it silently.
     # Every CP value must exist in the catalogue; a wrong suffix with ONE catalogue value of the same group + 5-char part root is
@@ -304,10 +306,11 @@ def one(p):
         CV=[v for v,l,_ in json.load(open(f'{H}/s2/cat_{p}.json'))['cat']]
         for i,v in enumerate(list(P['CP'])):
             if v in CV: continue
-            g,pn=v.split('@',1); m=[x for x in CV if x.split('@')[0]==g and x.split('@',1)[1][:5]==pn[:5] and x not in P['CP']]
+            g,_,pn=str(v).partition('@'); m=[x for x in CV if pn and x.split('@')[0]==g and x.split('@',1)[1][:5]==pn[:5] and x not in P['CP']]
             if len(m)==1: print(p,'CP fixed',v,'->',m[0],flush=True); P['CP'][i]=m[0]
-            else: print(p,'STOP: CP not in catalogue',v,'candidates',m,flush=True); return
-    except OSError: pass
+            # NO_NEXT: finish.py must not write on an estimate this plan was never applied to
+            else: print(p,'STOP: CP not in catalogue',v,'candidates',m,flush=True); NO_NEXT.add(p); return
+    except (OSError, ValueError, KeyError): pass   # no / unreadable catalogue file: the check is skipped, never a crash of the whole run
     # owner 2026-11-30 (NCH5773, playbook 07 "Same side as the photo"): every line needs a photo on the SAME side / end of the car;
     # the rest is taken out here, before anything is ticked, and printed. Then one side-less bumper sensor row = qty 2 + comment.
     try: C=json.load(open(f'{H}/s2/cat_{p}.json'))
@@ -348,7 +351,16 @@ def one(p):
         o=run('estfill.mjs',p,'session_base.txt','extmap_b4.json','v'); est=[l[:120] for l in o.splitlines() if 'set PDC' in l or 'PDC filled' in l][:2]
         if any('PDC filled' in l for l in est): break
     print('  est',est)
-    if P.get('qty'): o=run('setqty.mjs',c,e,'session_base.txt',json.dumps(P['qty'])); print('  qty',o.strip()[-120:])
+    for l in o.splitlines():
+        if 'PAINT NOT SET' in l: print(l.strip()[:160],flush=True)   # review r14: a note on the ready event (mac_run)
+    if not any('PDC filled' in l for l in est):   # review r17: the details page never loaded twice: conditions, misc and paint were not written
+        for l in o.splitlines():
+            if 'estimate details page did not load' in l: print(p,'ESTIMATE DETAILS NOT SET:',l.strip()[:120],flush=True); break   # r18: not the after-Save check
+    if P.get('qty'):
+        o=run('setqty.mjs',c,e,'session_base.txt',json.dumps(P['qty'])); print('  qty',o.strip()[-120:])
+        if not re.search(r'^set ',o,re.M):   # review r18: setqty did not run to its end (page not loaded, crash): no quantity was set
+            for k in P['qty']: print(p,'QTY NOT SET',k,'(setqty did not run)',flush=True)
+        for k in re.findall(r'^NOT SET (.+)$',o,re.M): print(p,'QTY NOT SET',k.strip(),flush=True)   # r25: one line each, commas kept   # review r17: a plan quantity that matched no row
     if P.get('cmt'):
         # 2026-11-11 TBH3142: a manual COPY row has the same display name as its catalogue row (Bumper Clips, Door Striker…);
         # a plain name key gave BOTH rows the same comment -> use setcmt's 'Name#n' keys (#1 = catalogue row, #2 = the later manual copy).
@@ -357,8 +369,18 @@ def one(p):
             for k in [k for k in C if hinge_cmt.HINGE.search(k)]: print(p,'hinge comment left to the code rule:',k,'=',C.pop(k))
         for m in P.get('manual',[]):
             if len(m)>4 and m[4] and m[1] in C and C[m[1]]!=m[4]: C[m[1]+'#1']=C.pop(m[1]); C[m[1]+'#2']=m[4]
-        json.dump(C,open(f'{H}/s2/cmt_{p}.json','w')); o=run('setcmt.mjs',c,e,'session_base.txt',f'{H}/s2/cmt_{p}.json'); print('  cmt',[l[:200] for l in o.splitlines() if 'VERIFY' in l][:1])
-        for k in re.findall(r'^NOT SET (.+)$',o,re.M): print(p,'comment NOT SET',k,flush=True)   # a key that matched no row is never silent
+        json.dump(C,open(f'{H}/s2/cmt_{p}.json','w')); o=run('setcmt.mjs',c,e,'session_base.txt',f'{H}/s2/cmt_{p}.json'); print('  cmt',[l[:200] for l in o.splitlines() if l.startswith('VERIFY ') or l=='VERIFY'][:1])
+        for k in re.findall(r'^NOT SET (.+)$',o,re.M): print(p,'APPLY comment NOT SET',k,flush=True)   # a key that matched no row is never silent
+        told=set(k.strip() for k in re.findall(r'^NOT SET (.+)$',o,re.M))
+        if not re.search(r'^VERIFY',o,re.M):   # review r19: setcmt did not run to its end (page not loaded, crash): no comment was saved
+            for k in C:
+                if k not in told: print(p,'APPLY comment NOT SET',k,'(setcmt did not run)',flush=True)
+        elif cmt_verify.unread(o):   # review r22: VERIFY NOTLOADED: the page was not read back, so nothing is known either way
+            for k in C:
+                if k not in told: print(p,'APPLY comment not checked',k,'(the page did not load after Save)',flush=True)
+        else:   # review r20: a comment the page does not show after the Save did not land
+            for k in cmt_verify.missing(C,o):
+                if k not in told: print(p,'APPLY comment NOT SET',k,'(not on the page after Save)',flush=True)
     o=run('fillempty.mjs',c,e,'session_base.txt')
     if os.environ.get('MRM_WORKER')=='1': print('  fillempty',[l.strip()[:80] for l in o.splitlines() if 'empty left' in l][-1:])   # 2026-11-29 website worker: the PDC state after the last fill
     R=_rows(c,e)
