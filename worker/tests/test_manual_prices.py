@@ -443,3 +443,11 @@ def test_fillprices_never_copies_a_manual_rows_price_to_the_other_side():
     rows = [["Lamp Head LH", "1", "88.00", "", "Lamp Head LH", "manual", ""], ["Lamp Head RH", "1", "N/A", "", "Lamp Head RH", "catalogue", ""]]
     out = fp.plan("TST1", [], rows, [], MYVI, {})
     assert out.get("Lamp Head RH", ("", "", 0))[1] != "other side in this case"
+
+
+def test_review_r27_hinge_only_record_is_kept_by_the_first_apply(tmp_path):
+    """review r27/r28: finish.py's first record holds only the person's hinge comments (no case id): it is not "another case"."""
+    mp.save(str(tmp_path), "TST1", {"hinge": {"catalogue|Door Hinge|": {"cmt": "Upper LH"}}})
+    _, _, lines, st = _apply(tmp_path, [["10", "Bumper Clips", "", "1", "Front Bumper"]], [])
+    assert not any("not reused" in l for l in lines)
+    assert st["hinge"] == {"catalogue|Door Hinge|": {"cmt": "Upper LH"}} and st["case_id"] == "999"

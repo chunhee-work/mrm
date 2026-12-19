@@ -5,7 +5,7 @@ import { pollUntil, clickOks } from './waitready.mjs';
 const PLATE=process.argv[2];
 const SESS=readFileSync(process.argv[3],'utf8').trim();
 const D=JSON.parse(readFileSync(process.argv[4],'utf8'))[PLATE];
-function cond(name){var n=(name||'').toLowerCase().replace(/sensor holes?/g,'hole'); // web DBB1830 2026-12-14: "Bumper Rear Cover [w/out Rev. sensor hole]" is a cover (Broken), not a sensor (Cut)
+function cond(name){var n=(name||'').toLowerCase().replace(/sensor holes?/g,'hole').replace(/\s*\[.*$/,''); // review r28: the [bracket] only says where the part sits ("Rear Panel Upper [Below Rear Lamp]" is a panel, Bent), as DBB1830; // web DBB1830 2026-12-14: "Bumper Rear Cover [w/out Rev. sensor hole]" is a cover (Broken), not a sensor (Cut)
  if(/roof ?lining/.test(n))return'Broken'; // user 2026-10-24
  if(/bumper.*retainer/.test(n))return'Bracket cracked';
  if(/bracket/.test(n))return'Bracket cracked';

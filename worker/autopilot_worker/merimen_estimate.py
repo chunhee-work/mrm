@@ -49,7 +49,7 @@ CONDITIONS = ("Bent", "Broken", "Cracked", "Cut", "Damage", "Necessary", "Bracke
 
 
 def cond(name: str) -> str:
-    n = (name or "").lower().strip()
+    n = re.sub(r"\s*\[.*$", "", (name or "").lower()).strip()  # review r28: the [bracket] only says where the part sits (DBB1830)
     for rx, v in _COND:
         if re.search(rx, n):
             return v

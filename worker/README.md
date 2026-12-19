@@ -207,6 +207,6 @@ Worker 用本机 Chrome 里已登录的 Merimen 标签页（Playwright 连本机
 
 ### 门铃（`WORKER_DOORBELL=on`，计划 #273）
 - 网站每次写数据库之后，往 R2 的 `doorbell/ring` 放一个新对象；worker 每个轮询（`POLL_SECONDS`）只对它做一次 HEAD。门铃变了、有 job 在跑、最近 180 秒内有动静、还有排队的 job（最多 30 分钟）、或每 `WORKER_IDLE_FULL_SECONDS`（默认 1800）一次保底巡检，才走完整的一轮（问 Neon）；其余是安静轮：不碰 Neon，只写 R2 心跳（`heartbeat/<WORKER_ID>.json`，每 20 秒）。Neon 因此可以自动休眠。
-- 需要 R2 已配置（`R2_*`）。不设 `WORKER_DOORBELL`，行为和以前完全一样。R2 出错一律当作门铃响了（走完整一轮）。
+- 需要 R2 已配置（`R2_*`）。不设 `WORKER_DOORBELL`，行为和以前完全一样（只有 keepalive 线程例外：review r26 起一直在跑）。R2 出错一律当作门铃响了（走完整一轮）。
 - Merimen 的「Continue Session」点击一直由独立线程负责（两种槽数、开不开门铃都一样；review r26）。
 - 回滚：去掉 `WORKER_DOORBELL`，重启 worker。

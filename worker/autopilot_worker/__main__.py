@@ -1320,10 +1320,6 @@ def main() -> None:
 
     _give_back_on_stop(cfg, repo)
 
-    def _keep_and_track(port: int) -> None:
-        alive.add(port)
-        _keep(port)
-
     while True:
         sweep_files()
         try:
@@ -1334,7 +1330,7 @@ def main() -> None:
                 continue
             ran = True  # a tick that raised counts as activity too (a job may have run long before it)
             try:
-                ran = tick(cfg, repo, launch=_launch, inspect=_inspect, namer=namer, driver=driver, download=download, keep=_keep_and_track, fetch_page=fetch_page, master=master,
+                ran = tick(cfg, repo, launch=_launch, inspect=_inspect, namer=namer, driver=driver, download=download, keep=keep_fn, fetch_page=fetch_page, master=master,
                            page_for=page_for if shots else None, put_blob=put_blob if shots else None, delete_blob=delete_blob if shots else None, side_check=side_check,
                            forget_files=forget_files, relogin_fetch=relogin_fetch)
             finally:

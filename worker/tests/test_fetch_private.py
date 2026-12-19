@@ -78,3 +78,21 @@ def test_within_cuts_off_a_hung_call_and_passes_results_and_errors():
     assert within(lambda: 7, 1) == 7
     with pytest.raises(ValueError):
         within(lambda: (_ for _ in ()).throw(ValueError("x")), 1)
+
+
+def test_review_r27_a_body_cut_off_part_way_is_tried_again(tmp_path):
+    """review r27/r28: IncompleteRead (an HTTPException, not an OSError) is a passing blip like the others."""
+    import http.client
+    calls, slept = [], []
+
+    class Cut(Resp):
+        def read(self, *a):
+            raise http.client.IncompleteRead(b"x")
+
+    def op(req, timeout):
+        calls.append(timeout)
+        return Cut(b"") if len(calls) <= 2 else Resp(b"%PDF data")
+
+    target = str(tmp_path / "c" / "j" / "f1-a.pdf")
+    assert fetch_private(target, "https://x", {}, opener=op, sleep=slept.append) == target
+    assert open(target, "rb").read() == b"%PDF data" and slept == [3, 10]

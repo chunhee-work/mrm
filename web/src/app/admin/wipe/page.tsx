@@ -46,7 +46,7 @@ export default async function WipePage({ searchParams }: { searchParams: Sp }) {
           <Card title={`Will be emptied: ${p.name || p.email}`}>
             <Table rowKey={(r) => r.k} rows={rowsOf(p.counts)} empty="" cols={[{ label: "What", cell: (r) => r.k }, { label: "How many", cell: (r) => r.v, right: true }]} />
             <ul className="mt-3 grid gap-1 text-[13px] text-mute">
-              <li><span className="font-medium text-fg">Also erased:</span> the saved Merimen username and password, one-time codes and extension pairing (for the Merimen connection). Queued or paused jobs are cancelled; the white-out is blocked while a job is running.</li>
+              <li><span className="font-medium text-fg">Also erased:</span> the saved Merimen username and password, one-time codes and extension pairing (for the Merimen connection). The signed login authorisation is ended (kept as history): the firm signs it again before it can save a Merimen login. Queued or paused jobs are cancelled; the white-out is blocked while a job is running.</li>
               <li><span className="font-medium text-fg">Stays:</span> the user's own sign-in (email, password, verification), the company account and its membership, the Merimen consent on file, the worker connection row, the email log, the credit balance and ledger ({int(p.counts.ledgerRows)} rows), payment orders ({int(p.counts.paymentOrders)}), AI cost records (per-case usage figures go with the cases) and the audit history. Only files in this user's own storage folders are removed; a file saved anywhere else is not.</li>
               <li>Nothing is changed inside Merimen itself, only what is saved here. The user stays signed in and will see an empty account.</li>
             </ul>

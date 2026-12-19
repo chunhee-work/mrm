@@ -879,3 +879,20 @@ Late round-16 report (Merimen scripts): 2 more Major, fixed in the same commit.
 | # | Sev | Finding | Resolution |
 |---|---|---|---|
 | S47 | Nit | Accepted: more createpar2 pre-Next checks (time, date, damage type, loss text, TMI class) need the live form (E1/S33); chklogin fallback OK on an error page; hand-run grabsess / relogin.example file mode; estfill re-apply overwrites a hand-corrected damage condition (owner rule: the plan is applied as planned); billing banner after 2 min; Anthropic cost_report fallback 30 days (production uses analytics); plan-gate start-of-comment / rerun-in-progress / Strix run file / dropped queued review (S27, same-repo writers only); keep-alive keeps a dead port when the doorbell is off (node run only); planner beside photos ignores a withdrawn 完成 (cost only); head-start tests use the default lock dir (dead pids dropped); CREDITS_ENFORCE switch-on window (CREDITS_ENFORCE is off, escalated with it); store short-read test |
+
+## Round 28
+
+10 fresh reviewers. Not clean: 1 Major, fixed below. Nine reviewers found no Blocker or Major.
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 155 | Major | The Damage Condition rules read the whole row text, so a word in the [bracket] that only says where the part sits decided the condition: `Rear Panel Upper [Below Rear Lamp]` got Cracked (lamp) instead of Bent, `Bumper Rear Section RH [Below Rear Lamp]` Cracked instead of Broken | The rules match the part name without its bracket (the owner's DBB1830 ruling, made general), in estfill.mjs (production, also used by fillempty), merimen_estimate.py and merimen_step2.py; playbook 08 says so. Tested |
+| 156 | Minor | The Handling Insurer retry's answer did not clear try 1's note; the stop said "retried N times, 20 s apart" when n counts tries; a full case returned a bare "limit" and skipped a retry's stored photos; the download retry caught every HTTPException (now IncompleteRead only); a duplicate keep-alive closure; the wipe page did not say the login authorisation ends; test-bundle-photos kept VERCEL_BLOB_STORE_ID; Strix high findings relied only on the exit code; untested r27 fixes (cut-off download, hinge-only record) | Fixed and tested |
+
+### Settled in round 28, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S48 | Nit | Accepted: one create retry loop instead of three (design drift, behaviour right); checkall hinge checks count qty-0 rows (a soft note only); one unreadable photo fails model naming for the case (sharp filters first); loop-ui webhook secret (loop off, S27); keep-alive thread start has no unit test (the sync_sessions half is tested); json.load(open()) left in mac_run / mac_phase; a signal kill named "worker restarted"; relogin_fetch shared `seen` (one caller); fetch_bytes old path not retried; plate lock folder error worded as busy; popup left open after a non-selecting workshop click (dry run stops); parallel tabs in multi-plate Mac runs (production runs one plate); hand-run read scripts; retry of a lost answer reports cut photos as "upload"; one failure reason shown per batch; stopped case's photos page shows the desk; case-fixes changes not logged; keep-open with an old Vercel token; replaced files' blobs kept until purge; timestamp columns rely on the UTC session zone; hard-test fakeUser id; migrate.ts file names in SQL |

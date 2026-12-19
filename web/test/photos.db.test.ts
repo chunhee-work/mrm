@@ -369,7 +369,7 @@ test("upload near the cap: the photos that still fit go in, the rest are named a
   assert.deepEqual(r.body.limited, ["cap3.jpg", "cap4.jpg"]);
   assert.ok(!existsSync(fileOf(items[2].blobPath)) && existsSync(fileOf(items[0].blobPath)), "only the refused photos' files go");
   const full = await s.registerPhotos(await caseNow(orgId, id), orgId, [await mk("cap5")]);
-  assert.deepEqual([full.status, full.body.error], [400, "limit"], "a full case refuses the whole request");
+  assert.deepEqual([full.status, full.body.limited], [200, ["cap5.jpg"]], "a full case refuses every new photo by name");
 });
 
 test("cleanup: an upload never registered is removed after a day; a fresh one stays", opts, async () => {

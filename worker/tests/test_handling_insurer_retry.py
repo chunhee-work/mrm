@@ -61,7 +61,7 @@ def test_always_refused_stops_after_5_tries_with_the_message(pa):
     assert n[PLATE] == 5 and len(subs) == 4 and waits == [20] * 4
     stops = pa.create_stops([PLATE], lines, n)
     assert len(stops) == 1 and "not created: Merimen did not accept the form" in stops[0]
-    assert "must have Handling Insurer indicated" in stops[0] and "retried 5 times" in stops[0]
+    assert "must have Handling Insurer indicated" in stops[0] and "5 tries" in stops[0]
     pa.submit_result(PLATE, lines)
     assert pa.new_rows(PLATE, {}) is None  # every try refused: the marks go, as before
 
@@ -70,7 +70,7 @@ def test_another_message_is_never_retried(pa):
     lines, n, subs, waits = run(pa, OTHER, [MADE])
     assert subs == [] and waits == [] and n[PLATE] == 1
     stops = pa.create_stops([PLATE], lines, n)
-    assert len(stops) == 1 and "Branch is required" in stops[0] and "retried" not in stops[0]
+    assert len(stops) == 1 and "Branch is required" in stops[0] and "tries" not in stops[0]
 
 
 def test_an_err_or_a_duplicate_page_is_never_retried(pa):

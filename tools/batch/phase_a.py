@@ -259,7 +259,7 @@ def create_stops(todo, lines, n):
             continue
         if mine and form_refused(mine[-1]):
             msg = mine[-1].split("MSG=", 1)[1].split(" => ")[0][:200]
-            out.append(f"   STOP: {p} not created: Merimen did not accept the form: {msg}" + (f" (retried {n[p]} times, {CREATE_WAIT_S} s apart)" if n.get(p, 1) > 1 else ""))
+            out.append(f"   STOP: {p} not created: Merimen did not accept the form: {msg}" + (f" ({n[p]} tries)" if n.get(p, 1) > 1 else ""))   # review r28: n counts tries (an at-once resubmit too)
     return out
 
 
@@ -575,20 +575,23 @@ def main():
             o1 = safe("createpar2_sinar.mjs", ",".join(np_), "session_base.txt", cf, "submit", timeout=2400) or ""
             print("\n".join("   " + l for l in o1.splitlines() if "=>" in l))   # review r27: its ERR goes through the create note below
             out += "\n" + o1
-        for l in out.splitlines() if WORKER else []:
+        def notes(text):
             # why a submit shows no case (not a stop of its own: the case may be made and found in the worklist below; s4 says it
-            # when the case is not there)
-            m_ = re.match(r"\s*(\S+?):+\s", l)
-            if not m_ or m_.group(1) not in todo: continue
-            if ": ERR " in l:
-                print("   create note:", l.strip().replace(": ERR ", ": error: ")[:200])
-                CREATE_NOTE[m_.group(1)] = l.split(": ERR ", 1)[1].strip()[:160]
-            elif "=>" in l and "caseid=?" in l and " D=[" in l:
-                CREATE_NOTE[m_.group(1)] = "Merimen showed: " + l.split(" D=", 1)[1].strip()[:160]
-            elif "=>" in l and "caseid=?" in l and " HINT=[" in l:
-                CREATE_NOTE[m_.group(1)] = "the form says: " + l.split(" HINT=", 1)[1].split(" => ")[0].strip()[:160]
-            elif "=>" in l:   # review r27: a later try got an answer: an earlier try's note no longer says why
-                CREATE_NOTE.pop(m_.group(1), None)
+            # when the case is not there). Read in order over every try: the last try's answer is the reason (review r27/r28)
+            for l in text.splitlines():
+                m_ = re.match(r"\s*(\S+?):+\s", l)
+                if not m_ or m_.group(1) not in todo: continue
+                if ": ERR " in l:
+                    print("   create note:", l.strip().replace(": ERR ", ": error: ")[:200])
+                    CREATE_NOTE[m_.group(1)] = l.split(": ERR ", 1)[1].strip()[:160]
+                elif "=>" in l and "caseid=?" in l and " D=[" in l:
+                    CREATE_NOTE[m_.group(1)] = "Merimen showed: " + l.split(" D=", 1)[1].strip()[:160]
+                elif "=>" in l and "caseid=?" in l and " HINT=[" in l:
+                    CREATE_NOTE[m_.group(1)] = "the form says: " + l.split(" HINT=", 1)[1].split(" => ")[0].strip()[:160]
+                elif "=>" in l:   # review r27: a later try got an answer: an earlier try's note no longer says why
+                    CREATE_NOTE.pop(m_.group(1), None)
+        if WORKER:
+            notes(out)
         # 2026-11-04: retry a failed create once at once (batch 9 TDG7387 failed then worked on a manual re-run, ~10 min lost).
         # Only when Merimen REJECTED the form (MSG=... and still on dsp_clmreg): no case was made, so a retry cannot duplicate one.
         # Mac 2026-12-10 b16: TBG379 + TBW2429 (Zurich General Takaful) came back "must have Handling Insurer indicated" while Merimen was still
@@ -614,10 +617,7 @@ def main():
             every, tried = retry_handling_insurer(todo, out, lambda ps: safe("createpar2_sinar.mjs", ",".join(ps), "session_base.txt", cf, "submit", timeout=2400),
                                                   lambda: safe("wl.mjs"), sent={p: 2 for p in np_})
             out2 = "\n".join(every[len(out.splitlines()):])
-            for l in out2.splitlines():   # review r26: a retry's own ERR is the reason s4 gives, not the first try's
-                m_ = re.match(r"\s*(\S+?):+\s", l)
-                if m_ and m_.group(1) in todo and ": ERR " in l:
-                    CREATE_NOTE[m_.group(1)] = l.split(": ERR ", 1)[1].strip()[:160]
+            notes(out2)   # review r26/r28: a retry's own answer is the reason s4 gives, not the first try's
             for l in create_stops(todo, every, tried): print(l)
             for p in todo: submit_result(p, out.splitlines() + out2.splitlines())
     s3()

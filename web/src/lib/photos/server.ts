@@ -393,11 +393,12 @@ export async function registerPhotos(c: CaseRow, orgId: string, raw: unknown): P
     }
     items = fresh;
     if (!items.length) break;
-    if (have.length >= MAX_PHOTOS) return fail(400, "limit", { max: MAX_PHOTOS });
     if (have.length + items.length > MAX_PHOTOS) {
       // review r27: the photos that still fit go in (in file order); only the ones past the cap are refused, named, and not kept
-      for (const it of items.slice(MAX_PHOTOS - have.length)) { limited.push(it.name); strays.push(it.blobPath, it.thumbPath); }
-      items = items.slice(0, MAX_PHOTOS - have.length);
+      const room = Math.max(0, MAX_PHOTOS - have.length); // a full case (or one another tab filled meanwhile) has none: every new photo is refused, what was stored stays (review r28)
+      for (const it of items.slice(room)) { limited.push(it.name); strays.push(it.blobPath, it.thumbPath); }
+      items = items.slice(0, room);
+      if (!items.length) break;
     }
     const baseN = have.reduce((m, h) => Math.max(m, h.origN), 0);
     const basePos = have.reduce((m, h) => Math.max(m, h.position + 1), 0);

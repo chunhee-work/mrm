@@ -9,7 +9,7 @@ import { db } from "@/db";
  * (ext_org_settings, ext_consents) and the worker_sessions row (account key and port set by the operator; without these the worker would not run
  * this account's jobs again).
  * Erased: the Merimen username and password, workshops, every case with its files, photos, screenshots, read text, jobs, events and
- * per-case usage rows, extension pairing codes and installs, and every stored file (Blob) under
+ * per-case usage rows, extension pairing codes and installs, the signed login authorisation (ended, its row kept as history), and every stored file (Blob) under
  * `<company id>/` and `screenshots/<user id>/` (only paths under those two folders are ever removed).
  * Nothing is changed inside Merimen itself.
  * Refused (nothing touched): unknown e-mail, the company account has another member, a job is running (also re-checked after

@@ -354,3 +354,11 @@ def test_rates_already_set_are_left_alone(browser):  # noqa: F811
     assert r.ok, r.line() and r.rates == "ok"
     assert r.rates == "ok"
     ctx.close()
+
+
+def test_review_r28_bracket_text_never_decides_the_condition():
+    from autopilot_worker.merimen_estimate import cond
+    assert cond("Rear Panel Upper Section LH [Below Rr. Lamp Assy]") == "Bent"
+    assert cond("Bumper Rear Section RH [Below Rear Lamp]") == "Broken"
+    assert cond("Quarter Panel Extension LH [Rear Lamp Housing]") == "Bent"
+    assert cond("Tail Lamp LH [Outer]") == "Cracked"
