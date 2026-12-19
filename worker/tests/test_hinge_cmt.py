@@ -141,3 +141,15 @@ def test_regulator_rule_writes_only_wrong_rows_with_full_keys():
          ["Door Regulator Motor", "1", "1", "Broken", "Door Regulator Motor", "manual", "Rear RH"]]
     fix, lines = regulator_rule(R)
     assert fix == {"=Door Regulator Motor [LHF & RHR same]": "Rear RH"} and len(lines) == 1
+
+
+def test_review_r24_half_written_pair_is_written_again_not_kept():
+    """review r24: #1 landed, #2 did not, the record was dropped by the HINGE STOP: one comment for two rows is not the person's answer."""
+    rows = [_full("Door Front LH"), _full("Door Front Hinge", "Upper LH"), _full("Door Front Hinge")]
+    fix, _, lines, _ = hc.hinge_rule(rows)
+    assert sorted(fix.values()) == ["Lower LH", "Upper LH"]
+    assert not any("kept" in l for l in lines)
+    rec = {"catalogue|Door Front Hinge|": {"written": ["Lower LH", "Upper LH"], "count": 2}}
+    assert sorted(hc.hinge_rule(rows, rec)[0].values()) == ["Lower LH", "Upper LH"]
+    both = [_full("Door Front LH"), _full("Door Front Hinge", "Upper LH & Lower LH"), _full("Door Front Hinge", "x LH Upper")]
+    assert hc.hinge_rule(both)[0] == {}  # two comments on two rows, typed by a person: kept

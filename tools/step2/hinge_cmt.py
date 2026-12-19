@@ -158,10 +158,11 @@ def hinge_rule(rows, record=None):
         k = f"catalogue|{f}|"
         have = sorted(c for c in cmts if c)
         rec = record.get(k)
-        if rec is not None and have and have != sorted(rec.get("written") or []):
+        # review r24: fewer comments than rows is a half-written group, not the person's answer: write it again
+        if rec is not None and have and len(have) == n and have != sorted(rec.get("written") or []):
             lines.append(f"HINGE CMT kept, typed in Merimen: {f} {have}")
             continue
-        if rec is None and have:
+        if rec is None and have and len(have) == n:
             dup = n == 2 and len(set(have)) == 1 and len(have) == 2 and re.search(r"Upper|Lower", have[0], re.I)
             if not dup:
                 lines.append(f"HINGE CMT kept, no record: {f} {have}")

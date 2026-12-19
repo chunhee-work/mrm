@@ -695,3 +695,15 @@ test("the page text is read for a rejection outside the message boxes, and only 
   const hidden = { ...page, document: { ...page.document, querySelector: (s) => (s.startsWith(".error") ? box("Please log in", 0) : null) } };
   assert.equal(JSON.parse(vm.runInNewContext(LOGIN_SIGNALS, hidden)).first, ""); // review r6: a hidden first box with text does not either
 });
+
+test("review r24: the keepalive finds a visible 'Continue Session' button (the regex survives the template literal)", async () => {
+  const { CONTINUE } = await import("./cdp.mjs");
+  const vm = await import("node:vm");
+  let clicked = 0;
+  const btn = { innerText: "Continue\n  Session", offsetParent: {}, click: () => clicked++ };
+  const hidden = { innerText: "Continue Session", offsetParent: null, click: () => { throw new Error("hidden"); } };
+  const document = { querySelectorAll: () => [hidden, btn] };
+  assert.equal(vm.runInNewContext(CONTINUE, { document }), "clicked");
+  assert.equal(clicked, 1);
+  assert.equal(vm.runInNewContext(CONTINUE, { document: { querySelectorAll: () => [hidden] } }), "none");
+});

@@ -2736,3 +2736,23 @@ def test_a_break_in_the_shared_chrome_hold_starts_the_ten_minutes_again():
     loop._shared_since.clear()
     loop._shared_last.clear()
 
+
+
+def test_review_r24_shared_break_follows_the_doorbell_idle_gap(monkeypatch):
+    """review r24: WORKER_IDLE_FULL_SECONDS can be raised: an idle full pass at that gap is not a break in the hold."""
+    from types import SimpleNamespace
+
+    from autopilot_worker import alerts, doorbell
+
+    monkeypatch.setattr(doorbell, "GATE", SimpleNamespace(idle_full=3600.0), raising=False)
+    assert loop._shared_break() == 3700.0
+    t = [1000.0]
+    for _ in range(4):
+        loop._held_shared("oC", now=lambda: t[0])
+        t[0] += 3600
+    assert alerts.NO_CHROME.get("oC") == "shared_chrome"
+    monkeypatch.setattr(doorbell, "GATE", None, raising=False)
+    assert loop._shared_break() == loop.SHARED_BREAK
+    loop._shared_since.clear()
+    alerts.NO_CHROME.clear()
+    loop._shared_last.clear()

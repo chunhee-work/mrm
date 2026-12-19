@@ -69,7 +69,8 @@ _RANGES: list[tuple[int, int, str, str]] = [
     (48000, 48099, "Rawang", "Selangor Darul Ehsan"),
     (63000, 63999, "Cyberjaya", "Selangor Darul Ehsan"),
     (64000, 64999, "Sepang", "Selangor Darul Ehsan"),
-    (68000, 68199, "Ampang", "Selangor Darul Ehsan"),
+    (68100, 68199, "Batu Caves", "Selangor Darul Ehsan"),  # review r24: 68100 is Batu Caves / Gombak
+    (68000, 68099, "Ampang", "Selangor Darul Ehsan"),
     (43100, 48999, "Shah Alam", "Selangor Darul Ehsan"),
     # Kuala Lumpur, Putrajaya
     (50000, 60999, "Kuala Lumpur", "Wilayah Persekutuan Kuala Lumpur"),

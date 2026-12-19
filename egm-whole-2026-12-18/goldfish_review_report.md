@@ -770,3 +770,30 @@ Late round-16 report (Merimen scripts): 2 more Major, fixed in the same commit.
 | # | Sev | Finding | Resolution |
 |---|---|---|---|
 | S43 | Nit | Accepted: a Phase B running while 完成 is taken back can be put back as queued (it waits harmlessly until the next 完成); a put-back that runs out shows the generic "Stopped after N tries" line (Try again works; cause in the case error); dead login_result / cred_blocked branches (S15/S27/S36); Phase A gate-not-ready race requeue counts a try; desk take-back failure message wording; admin switch drops query params, authorisations/errors lists unfiltered, todo lines stale, price table twice, db.test over-long id assert; strix block-prod/paths-ignore comments |
+
+## Round 24
+
+10 fresh reviewers (9 resumed after the weekly usage limit). Not clean: 5 Major, fixed below.
+
+### Earlier fixes corrected
+
+| # | Finding | Fix |
+|---|---|---|
+| 104 (again) | The round-23 paper-folder list made P1/ P2/, TP1/ TP2/ or JPJ1/ inside one plate folder two or three charged cases, while the same layout as a zip was one case | Back to the zip rule (a sub-folder is another car only when plate-like with 3+ digits), so a drop and a zip agree. Tested (P1/P2, TP1/TP2, W88/VCE12 one case; two real plates two) |
+| 142 (again) | Photo-model jobs were dropped from the stuck mail entirely; a hang in the weights download or a file lock (no time limit) blocked all photo naming on the host with no mail | Photo jobs mail after their own 60-minute limit. Tested both sides |
+| 118 (again) | The hold's break was fixed at 1900 s while the doorbell idle gap is settable | The break follows the gap in use. Tested |
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 143 | Major | The keepalive's "Continue Session" check sat in a template literal, so `\s` became `s` and the button never matched: Merimen sessions timed out instead of being kept alive | `\\s`; the expression is exported and run in a test against a visible and a hidden button |
+| 144 | Major | Two identical door hinge rows with a two-entry same-side bracket ([LH Upper,LH Lower]) were both saved as "Upper LH" by setcmt's bracket rewrite, and the side-only read-back passed it | The bracket only rewrites when it names exactly one Upper/Lower for that side |
+| 145 | Major | A hinge pair where only #1 landed (HINGE STOP dropped the record) passed silently on the next 完成 with one row commentless | Fewer comments than rows is not the person's answer: the group is written again. Tested |
+| 146 | Minor | 68100 (Batu Caves) gave the city Ampang; .env.example described WORKER_ALERT_EMAIL wrongly; a make list that filled late printed NOOPTION (a "pick by hand" stop with no Try again); setqty counted a row with no quantity box as set | Fixed |
+
+### Settled in round 24, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S44 | Nit | Accepted: wipe late-file race with a case created mid-wipe (admin-run, seconds); home page refresh while a case is stopped; billing banner for an order older than the newest 30; reset-link 5xx with JSON reads as expired; toyyibPay test/live host chosen at recheck (only if the mode is switched with orders pending); failed re-read after Phase A refunds (owner money policy, escalated); paused Phase A not counted in open_steps (no path today); a mailed no-Chrome mark kept for a firm never seen live; restart test of the nochrome state file; unreachable `_rows` branch in cmt_verify; Dots spend race across two issues; JEV RC page count on error (JEV_PAGES off); setqty `#n` counting matches setcmt's plain keys; listprice has no NOTLOADED line; narrpar dead `isTL` |

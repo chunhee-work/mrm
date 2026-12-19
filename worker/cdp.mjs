@@ -24,9 +24,9 @@ export function isLoggedInUrl(raw) {
 }
 
 const PASSWORD_PROBE = `(() => !!document.querySelector("input[type=password]"))()`;
-const CONTINUE = `(() => {
+export const CONTINUE = `(() => {
   const b = [...document.querySelectorAll("button,input[type=button],input[type=submit],a")]
-    .find((e) => /^continue session$/i.test((e.innerText || e.value || "").replace(/\s+/g, " ").trim()) && e.offsetParent);
+    .find((e) => /^continue session$/i.test((e.innerText || e.value || "").replace(/\\s+/g, " ").trim()) && e.offsetParent); // review r24: "\\s" (a template literal turns "\s" into "s")
   if (!b) return "none";
   b.click();
   return "clicked";

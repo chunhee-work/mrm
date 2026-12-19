@@ -111,5 +111,8 @@ test("review r22: a plate folder with its photos loose beside Police/ and Claim/
   assert.equal(plan([["rc.pdf", ["CFE4197"]], ["r.pdf", ["CFE4197", "Police"]], ["f.pdf", ["CFE4197", "Claim"]]]), "one");
   assert.equal(plan([["a.pdf", ["WA1234B", "KP1"]], ["b.pdf", ["WA1234B", "KP2"]], ["x.jpg", ["WA1234B", "Photos"]]]), "one");
   assert.equal(plan([["a.pdf", ["WA1234B", "RC 1"]], ["b.pdf", ["WA1234B", "Police"]]]), "one");
-  assert.notEqual(plan([["a.pdf", ["CFE4197", "W88"]], ["b.pdf", ["CFE4197", "VCE12"]]]), "one"); // review r23: two short plates are two cars
+  assert.equal(plan([["a.pdf", ["CFE4197", "W88"]], ["b.pdf", ["CFE4197", "VCE12"]]]), "one"); // review r24: the zip rule (3+ digits), as a zip of the same layout
+  assert.equal(plan([["a.pdf", ["CFE4197", "P1"]], ["b.pdf", ["CFE4197", "P2"]]]), "one"); // review r24: numbered parts of one car
+  assert.equal(plan([["a.pdf", ["CFE4197", "TP1"]], ["b.pdf", ["CFE4197", "TP2"]], ["x.jpg", ["CFE4197", "Photos"]]]), "one");
+  assert.notEqual(plan([["a.pdf", ["CFE4197", "WXY123"]], ["b.pdf", ["CFE4197", "VCE1234"]]]), "one"); // two real plates stay two cars
 });

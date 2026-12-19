@@ -47,6 +47,25 @@ def test_a_logout_long_after_our_login_is_an_idle_drop():
     assert loop._relogin_wanted(SimpleNamespace(), _Repo({"o1"}), [("o1", 9222)], lambda: t[0]) == [("o1", 9222)]
 
 
+def test_review_r24_photo_job_mails_after_its_own_longer_limit():
+    """review r24: a photo job hung in the weights download or a file lock still mails, after PHOTO_STUCK_MIN, not STUCK_MIN."""
+    from autopilot_worker import alerts, progress
+
+    mails = []
+
+    class R(_Repo):
+        def owner_email(self, org):
+            return "o@x"
+    progress.start(71, org_id="o1", plate="PH1", step="photo_model")
+    cfg = SimpleNamespace(mailer=lambda to, subj, html: mails.append(subj))
+    r = R({"o1"})
+    progress._JOBS[71]["last"] -= (alerts.PHOTO_STUCK_MIN - 1) * 60
+    assert alerts.check(cfg, r, now=lambda: 1e6) == []
+    progress._JOBS[71]["last"] -= 2 * 60
+    assert alerts.check(cfg, r, now=lambda: 1e6) == ["stuck:71"]
+    progress.end(71)
+
+
 def test_stuck_job_mails_once_and_billing_once_a_day():
     from autopilot_worker import agent, alerts
 

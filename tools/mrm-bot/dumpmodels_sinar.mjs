@@ -12,8 +12,10 @@ const SV=(n,v)=>page.evaluate(({n,v})=>{var s=document.querySelector('select[nam
 await SV('ddlbInsurer','46');await page.waitForTimeout(2500);
 await page.evaluate(()=>{var s=document.querySelector('select[name=ddlbINSCOID]');if(s){var o=[...s.options].find(x=>/HQ|Head/i.test(x.text));if(o){s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();}}});await page.waitForTimeout(2500);
 await page.evaluate(()=>{var s=document.querySelector('select[name=ddlbCLAIMTYPE]');if(s){var o=[...s.options].find(x=>/^TP/i.test(x.text.trim()));if(o){s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();}}});await page.waitForTimeout(3000);
+// review r24: the make list can fill late too: wait up to 20 s for a real option; a list with none is a load failure (noMan), never NOOPTION
+for(let w=0;w<40;w++){if(await page.evaluate(()=>{var s=document.querySelector('select[name=ddlbMan]');return !!s&&[...s.options].some(o=>o.value);}))break;await page.waitForTimeout(500);}
 for(const mk of MAKES){
-  const ok=await page.evaluate((mk)=>{var s=document.querySelector('select[name=ddlbMan]');if(!s)return 'noMan';var o=[...s.options].find(x=>x.text.trim().toUpperCase()===mk);if(!o)return 'noOpt';s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return 1;},mk);
+  const ok=await page.evaluate((mk)=>{var s=document.querySelector('select[name=ddlbMan]');if(!s||![...s.options].some(o=>o.value))return 'noMan';var o=[...s.options].find(x=>x.text.trim().toUpperCase()===mk);if(!o)return 'noOpt';s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return 1;},mk);
   // review r21: the model list loads by AJAX and can take longer than a fixed 3 s; poll up to 20 s for a real option (non-empty value).
   // A list that never loads (or a logged-out page) is left out of the merge, so a later case asks for it again instead of keeping [] or a lone placeholder.
   let got=[];for(let w=0;w<40&&ok===1;w++){await page.waitForTimeout(500);got=await page.evaluate(()=>{var s=document.querySelector('select[name=ddlbModel]');return s?[...s.options].map(o=>({v:o.value,t:o.text.trim(),c:o.className})):[];});if(got.some(o=>o.v))break;}

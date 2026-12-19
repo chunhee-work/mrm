@@ -80,6 +80,6 @@ export function oneCarFolder(gs: CaseGroup[], isDoc: (f: File) => boolean, pathO
   // review r22: files loose in the plate folder itself (the camera dump beside Police/ and Claim/) are that car's too; and inside a
   // plate folder a plate-like name is another car unless it is a numbered paper folder: KP1/, KP2/, "RC 1/" are its papers
   const ownLoose = (g: CaseGroup) => g.files.every((f) => pathOf(f).length === 1 && pathOf(f)[0] === top);
-  const innerCar = (n: string) => isPlate(n) && !/^(KP|RC|IC|PR)[\s-]?\d{1,2}$/i.test(n); // review r23: only known paper names; W88/ VCE12/ stay cars
+  const innerCar = (n: string) => isPlate(n) && /\d{3}/.test(n); // review r24: the zip rule (peek-files vehicleLayout), so a drop and a zip agree
   return gs.every((g) => g.name || ownLoose(g)) && isPlate(top) && docs.length >= 2 && docs.every((g) => !innerCar(g.name));
 }

@@ -216,12 +216,19 @@ _shared_last: dict[str, float] = {}  # org -> when it was last held (sessions ar
 SHARED_BREAK = 1900.0  # review r23: above the doorbell's idle full-pass gap (IDLE_FULL 1800 s), so idle passes are not a break
 
 
+def _shared_break() -> float:
+    """review r24: the gap is settable (WORKER_IDLE_FULL_SECONDS): stay above the one in use."""
+    from . import doorbell
+    g = getattr(doorbell, "GATE", None)
+    return max(SHARED_BREAK, float(getattr(g, "idle_full", 0) or 0) + 100.0)
+
+
 def _held_shared(org_id: str, now=time.monotonic) -> None:
     """review r21: an org whose login is already ok is held as shared_chrome by sync_sessions (verify_once never sees it): held
     for 10 minutes without a break, it is filed for the operator's "no Chrome of its own" mail like a login check is."""
     note(org_id, "shared_chrome", now)
     t = now()
-    if t - _shared_last.get(str(org_id), t) > SHARED_BREAK:  # review r22: a break in the hold starts the 10 minutes again
+    if t - _shared_last.get(str(org_id), t) > _shared_break():  # review r22: a break in the hold starts the 10 minutes again
         _shared_since.pop(str(org_id), None)
     _shared_last[str(org_id)] = t
     first = _shared_since.setdefault(str(org_id), t)

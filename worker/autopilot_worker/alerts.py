@@ -18,6 +18,7 @@ import time
 from . import agent, progress, rules
 
 STUCK_MIN = 15
+PHOTO_STUCK_MIN = 60  # review r24: above predict_timeout for ~300 photos plus the weights download
 CAR_WAIT_H = 4
 # review r17: orgs whose login check was put back because no Chrome of their own is set up (loop.verify_once): their cases wait
 # with no end, so WORKER_ALERT_EMAIL is mailed once per org (org id only)
@@ -125,7 +126,10 @@ def _check(cfg, repo, *, now=time.time) -> list[str]:
     """One pass (housekeeping). -> what was mailed, as fixed words (for tests and the log)."""
     done = []
     st = _load()
-    rows = [j for j in progress.quiet(STUCK_MIN * 60) if j.get("step") != "photo_model"]  # review r23: it has its own time limit and never ticks
+    # review r23/r24: the photo job never ticks while the model runs (its subprocess has its own limit), but its download and
+    # file locks have none: it gets a longer limit, not none
+    photo_ids = {j["id"] for j in progress.quiet(PHOTO_STUCK_MIN * 60)}
+    rows = [j for j in progress.quiet(STUCK_MIN * 60) if j.get("step") != "photo_model" or j["id"] in photo_ids]
     for j in rows:
         if j["id"] in st["stuck"]:
             continue
