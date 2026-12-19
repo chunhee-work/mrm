@@ -941,3 +941,7 @@ Reviewers with no Blocker or Major: worker-merimen, mrm-bot, web-api, web-pages,
 - Settled (S50, not changed): delete `MERIMEN_CREATE_ONLY_CASE` entirely (warning kept), stale `ev.w.logoutStop` text, platforms-live failure cache 15 min, migrate.ts re-run guard.
 - #166 (Nit) checkall NO PRICE / HINGE ignore qty-0 rows; test path made absolute.
 - Round 31 result: ten reviewers; the only Major (#164) was the qty-0 half-fix, fixed in setqty.mjs. #166 checkall qty-0 notes. Settled (S51): debitCase last-credit burst, files route does not start the read, intake requeue wording, profile-card password cleared, billing banner after 2 min, mac_headstart `_alive` waitpid, LeaseKeeper heartbeat count, test isolation nits, hand-run script nits, CI node --check coverage.
+
+## Round 32
+
+All ten reviewers: no Blocker or Major (first clean round). Change: `.gitignore` now ignores every `session_*.txt`. Settled (S52): setqty qty-0 skip is silent, setqty has no node test, whitespace-only MERIMEN_CREATE_ONLY_CASE, payment-duplicate alerts, parse() substring plate, dead `hold` branch, postcode range table, Penang island default, comment-triggered plan-gate runs, strix_runs on PR, model-swap conf, doorbell float, loop/keep nits, test nits, flag-off code maintenance cost (owner call).

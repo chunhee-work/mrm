@@ -55,3 +55,6 @@ tools/mrm-bot/photoplan.json
 # batch data with personal details (local only)
 typesafe/cases10.py
 typesafe/rdata10.py
+
+# review r32: every live session file name, wherever a script is run
+**/session_*.txt
