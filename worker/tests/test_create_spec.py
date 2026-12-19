@@ -218,6 +218,7 @@ def test_round_3_review_small_rules():
     assert report_spec._direction("Door Back Trimboard") == "rear" and report_spec._direction("Door Back Lock") == "rear"
     assert report_spec._direction("Door Front LH") == "side" and report_spec._direction("Back Door Glass") == "rear"
     assert "Puchong" in str(my_postcode.lookup("47100")) and "Petaling Jaya" in str(my_postcode.lookup("47300"))
+    assert "Batu Caves" in str(my_postcode.lookup("68100")) and "Ampang" in str(my_postcode.lookup("68000"))  # review r24/r25
 
 
 def test_a_name_the_rules_replaced_never_keeps_the_dropped_names_score():

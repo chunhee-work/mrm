@@ -360,7 +360,7 @@ def one(p):
         o=run('setqty.mjs',c,e,'session_base.txt',json.dumps(P['qty'])); print('  qty',o.strip()[-120:])
         if not re.search(r'^set ',o,re.M):   # review r18: setqty did not run to its end (page not loaded, crash): no quantity was set
             for k in P['qty']: print(p,'QTY NOT SET',k,'(setqty did not run)',flush=True)
-        for k in re.findall(r'NOT SET ([^,\n\]\'"]+)',o): print(p,'QTY NOT SET',k.strip(),flush=True)   # review r17: a plan quantity that matched no row
+        for k in re.findall(r'^NOT SET (.+)$',o,re.M): print(p,'QTY NOT SET',k.strip(),flush=True)   # r25: one line each, commas kept   # review r17: a plan quantity that matched no row
     if P.get('cmt'):
         # 2026-11-11 TBH3142: a manual COPY row has the same display name as its catalogue row (Bumper Clips, Door Striker…);
         # a plain name key gave BOTH rows the same comment -> use setcmt's 'Name#n' keys (#1 = catalogue row, #2 = the later manual copy).

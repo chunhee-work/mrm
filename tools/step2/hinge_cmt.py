@@ -120,14 +120,20 @@ def hinge_rule(rows, record=None):
     """rows: rows.mjs rows (field 4 = full text, field 6 = the row's comment). record: {"catalogue|<full>|": {"written": [...]}}.
     -> (fix {setcmt key: comment}, stops [sentence], lines [printed], record)."""
     record = dict(record or {})
-    full = [(_norm(r[4]) if len(r) > 4 and r[4] else _norm(r[0]), (_norm(r[6]) if len(r) > 6 and r[6] is not None else None))
+    # review r25: a qty-0 row (left in, not deleted) is not part of the estimate, as for checkall and side_guard: it is neither
+    # counted in the group nor given a comment. Its place still counts for setcmt's "#n" (setcmt numbers every row of that text).
+    full = [(_norm(r[4]) if len(r) > 4 and r[4] else _norm(r[0]), (_norm(r[6]) if len(r) > 6 and r[6] is not None else None),
+             str(r[1]).strip() not in ("0", "") if len(r) > 1 else True)
             for r in rows if r and _norm(r[0])]
-    supports = [_base(f) for f, _ in full if _door_support(_base(f))]
-    groups = {}
-    for f, c in full:
+    supports = [_base(f) for f, _, live in full if live and _door_support(_base(f))]
+    groups, pos, total = {}, {}, {}
+    for f, c, live in full:
         b = _base(f)
         if HINGE.search(b) and not re.search(r"Upper|Lower|Upr|Lwr", b, re.I):
-            groups.setdefault(f, []).append(c)
+            total[f] = total.get(f, 0) + 1
+            if live:
+                groups.setdefault(f, []).append(c)
+                pos.setdefault(f, []).append(total[f])
     fix, stops, lines = {}, [], []
     for f, cmts in groups.items():
         b, n = _base(f), len(cmts)
@@ -171,7 +177,7 @@ def hinge_rule(rows, record=None):
             record[k] = {"written": sorted(want), "count": n}
             continue
         for i, w in enumerate(want, 1):
-            kk = f if n == 1 else f"{f}#{i}"
+            kk = f if total[f] == 1 else f"{f}#{pos[f][i - 1]}"
             fix[kk] = w
             old = cmts[i - 1] if i - 1 < len(cmts) else None
             lines.append(f'HINGE CMT {kk}: "{old or ""}" -> "{w}"')

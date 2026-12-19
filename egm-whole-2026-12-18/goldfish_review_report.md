@@ -797,3 +797,30 @@ Late round-16 report (Merimen scripts): 2 more Major, fixed in the same commit.
 | # | Sev | Finding | Resolution |
 |---|---|---|---|
 | S44 | Nit | Accepted: wipe late-file race with a case created mid-wipe (admin-run, seconds); home page refresh while a case is stopped; billing banner for an order older than the newest 30; reset-link 5xx with JSON reads as expired; toyyibPay test/live host chosen at recheck (only if the mode is switched with orders pending); failed re-read after Phase A refunds (owner money policy, escalated); paused Phase A not counted in open_steps (no path today); a mailed no-Chrome mark kept for a firm never seen live; restart test of the nochrome state file; unreachable `_rows` branch in cmt_verify; Dots spend race across two issues; JEV RC page count on error (JEV_PAGES off); setqty `#n` counting matches setcmt's plain keys; listprice has no NOTLOADED line; narrpar dead `isTL` |
+
+## Round 25
+
+10 fresh reviewers. Not clean: 3 Major (one a half fix of round 24), fixed below.
+
+### Earlier fixes corrected
+
+| # | Finding | Fix |
+|---|---|---|
+| 145 (again) | The hinge group counted rows left at qty 0, so since round 24 a typed answer on the real row was overwritten and the qty-0 row got half of the pair | Qty-0 rows are not in the group (as checkall and side_guard); keys keep each row's own place for setcmt. Tested |
+| 104 (again) | A plate folder holding one third-party plate folder, or files of its own beside plate folders, was refused as a drop but one case as a zip | Exactly the zip rule: own loose files make it that car; otherwise two or more different real inner plates. Tested |
+| 144 (again) | "[LH Upper & Lower]" still rewrote both rows to Upper | The bracket part naming the side must hold exactly one Upper/Lower |
+| 142 (again) | The photo stuck mail said "15 minutes" and fired at 60 for a healthy 450-photo run | 90 minutes, and the mail states the limit used |
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 147 | Major | createpar2 wrote the claimant's insurer and policy while the fields were still disabled (TPOWN ticked later, after the model pick redraws the form), against playbook 02, and nothing checked them before Next | TPOWN first, both fields set again after the model and cover; Next is not pressed when they do not hold the values |
+| 148 | Major | Insurer, branch, claim type, initial estimate and policy cover results were ignored before Next (the branch and initial estimate cannot be changed after) | Each is checked; a field not set stops before Next with its name ("ERR … not set on the submit form, Next not pressed") |
+| 149 | Minor | fillprices printed nothing and exited 0 when rows.mjs gave no rows (no note); hinge_cmt.py in the price-rules hash re-priced open cases; setqty NOT SET keys with a comma were cut; a mistyped WORKER_HEADSTART kept the paid planner on (now in the start-up report); smoke.mjs ran nothing from a path with a space; checkout's error path could throw; stale comments (folder rule, keepalive, postcode, claim_cost); open file handles in mac_run; a 68100/68000 city test | Fixed |
+
+### Settled in round 25, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S45 | Nit | Accepted: PLATE_AHEAD vs failed case (S26/S34, again); keepalive output not logged and its 10 s kill (the r24 fix makes it click; a longer kill would hold the tick); session_live audit row twice on a replay; head-start pid reuse (S29); keep-open ignores desk-only work; 401 for a session whose org cannot be made; split route org-wide id check; reset-token GET kept for an hour; step list cache per status; 120 s per-try photo upload on slow links; credit pre-check error says "upload failed"; Strix DNS egress; plan gate body-only edits; sync.sh spaces; the authorisations page "not set up" text; check-schema column list; flow.ts comment places; SMOKE_EMAIL copy; narrpar slot 550 not unticked; phase_a step 11 before `_ids_ok.txt` on a first run (prints "not read"); late-job log twice; the shared-Chrome mail machinery is large for one host (to be replaced by a start-up check if touched again) |

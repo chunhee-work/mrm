@@ -240,7 +240,7 @@ def test_record_is_read_by_a_fresh_process(tmp_path):
 
 
 def test_rules_hash_needs_no_git_and_ignores_untracked_files(tmp_path):
-    for rel in ("tools/price_lookup.py", "tools/step2/manual_prices.py", "tools/step2/hinge_cmt.py"):
+    for rel in ("tools/price_lookup.py", "tools/step2/manual_prices.py"):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / rel, tmp_path / rel)
     (tmp_path / "tools" / "merimen-part-prices-data.md").write_text("## X (case 1)\n- a | b | 1.00\n")

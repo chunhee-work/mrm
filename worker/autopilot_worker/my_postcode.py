@@ -161,7 +161,7 @@ def address_postcode(address: str, state: str = "") -> str:
     m = ms[-1]
     tail = address[m.end():]
     town_first = any(re.match(r"[\s,]*" + re.escape(t.upper()) + r"\b", tail.upper()) for t in _TOWNS)  # r15: a known town ("BATU PAHAT")
-    # r16: a town not in the table ("68100 BATU CAVES, SELANGOR") is kept when the number's own state agrees with the state read
+    # r16: a town not in the table ("43900 SEPANG, SELANGOR") is kept when the number's own state agrees with the state read
     got0 = lookup(m.group(1))
     # r17: but never a street word first ("24123 KG BUKIT BESAR" stays a lot number); BATU counts only before a name ("BATU CAVES")
     w = [x.upper() for x in re.findall(r"[A-Za-z]+", tail)]

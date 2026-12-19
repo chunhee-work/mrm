@@ -153,3 +153,14 @@ def test_review_r24_half_written_pair_is_written_again_not_kept():
     assert sorted(hc.hinge_rule(rows, rec)[0].values()) == ["Lower LH", "Upper LH"]
     both = [_full("Door Front LH"), _full("Door Front Hinge", "Upper LH & Lower LH"), _full("Door Front Hinge", "x LH Upper")]
     assert hc.hinge_rule(both)[0] == {}  # two comments on two rows, typed by a person: kept
+
+
+def test_review_r25_qty_zero_row_is_not_part_of_the_hinge_group():
+    """review r25: a row left at qty 0 is not in the estimate: a typed answer on the real row is kept, and a first run comments
+    only the real row, keyed by its own place among rows of that text."""
+    dead = ["Door Front Hinge", "0", "100.00", "", "Door Front Hinge", "catalogue", ""]
+    typed = [_full("Door Front LH"), _full("Door Front Hinge", "Upper LH & Lower LH"), dead]
+    fix, _, lines, _ = hc.hinge_rule(typed)
+    assert fix == {} and any("kept" in l for l in lines)
+    fresh = [_full("Door Front LH"), dead, _full("Door Front Hinge")]
+    assert hc.hinge_rule(fresh)[0] == {"Door Front Hinge#2": "Upper LH & Lower LH"}

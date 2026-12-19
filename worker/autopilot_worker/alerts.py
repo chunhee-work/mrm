@@ -18,7 +18,7 @@ import time
 from . import agent, progress, rules
 
 STUCK_MIN = 15
-PHOTO_STUCK_MIN = 60  # review r24: above predict_timeout for ~300 photos plus the weights download
+PHOTO_STUCK_MIN = 90  # review r24/r25: above predict_timeout (300 + 8 s a photo) for ~600 photos plus the weights download
 CAR_WAIT_H = 4
 # review r17: orgs whose login check was put back because no Chrome of their own is set up (loop.verify_once): their cases wait
 # with no end, so WORKER_ALERT_EMAIL is mailed once per org (org id only)
@@ -133,10 +133,11 @@ def _check(cfg, repo, *, now=time.time) -> list[str]:
     for j in rows:
         if j["id"] in st["stuck"]:
             continue
+        mins = PHOTO_STUCK_MIN if j.get("step") == "photo_model" else STUCK_MIN  # review r25: the limit actually used
         if not _send(cfg, _owner_to(repo, j["org_id"] or None),
-              f"{j.get('plate') or ''} 卡住超过 {STUCK_MIN} 分钟 / stuck for over {STUCK_MIN} minutes".strip(),
-              f"这个案子的「{j.get('step')}」已经 {STUCK_MIN} 分钟以上没有任何进度。这一步到了时间上限会被结束（读文件和规划 15 分钟，脚本 2 小时），期间其他案子要排队；如果一直这样，请看一下工作电脑或重启 worker。"
-              f" / This case's {j.get('step')} step has shown no progress for over {STUCK_MIN} minutes. It is ended at its time "
+              f"{j.get('plate') or ''} 卡住超过 {mins} 分钟 / stuck for over {mins} minutes".strip(),
+              f"这个案子的「{j.get('step')}」已经 {mins} 分钟以上没有任何进度。这一步到了时间上限会被结束（读文件和规划 15 分钟，脚本 2 小时），期间其他案子要排队；如果一直这样，请看一下工作电脑或重启 worker。"
+              f" / This case's {j.get('step')} step has shown no progress for over {mins} minutes. It is ended at its time "
               "limit (15 minutes for reading and planning, 2 hours for a script), and other cases wait meanwhile; if it keeps "
               "happening, please check the worker computer or restart the worker."):
             continue

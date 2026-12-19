@@ -25,9 +25,9 @@ async function createOne(ctx,PLATE){
   if(RU) log.push('reuse='+RU[1]);
   await page.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRclaim&fuseaction=dsp_clmreg${RUQ}&${SESS}`,{waitUntil:'domcontentloaded'});
   await page.waitForTimeout(3000);
-  await SVval('ddlbInsurer',D.insCOID); await page.waitForTimeout(2800);
-  {let b=0;for(let i=0;i<8&&!b;i++){b=await SV('ddlbINSCOID',D.branchMatch||'HQ|Head');if(!b)await page.waitForTimeout(1500);}log.push('branch='+b);} await page.waitForTimeout(1500); // review r20: the branch list loads after the insurer
-  await SVval('ddlbCLAIMTYPE','TP'); await page.waitForTimeout(2800);
+  const insOk=await SVval('ddlbInsurer',D.insCOID); await page.waitForTimeout(2800);
+  let brOk=0;{let b=0;for(let i=0;i<8&&!b;i++){b=await SV('ddlbINSCOID',D.branchMatch||'HQ|Head');if(!b)await page.waitForTimeout(1500);}log.push('branch='+b);brOk=b;} await page.waitForTimeout(1500); // review r20: the branch list loads after the insurer
+  const ctOk=await SVval('ddlbCLAIMTYPE','TP'); await page.waitForTimeout(2800);
   if(D.insCOID==='64') await SV('ddlbVehClass_TMI','Private');
   await T('sleCURINSCOID',D.insCOID);
   await T('sleACCDATE',D.acc.date); log.push('time='+await SVhour('sleACCTIME',(await page.evaluate(()=>!!document.querySelector('input[name=sleACCTIME]')))?D.acc.time:D.acc.time.slice(0,2)));
@@ -70,6 +70,9 @@ async function createOne(ctx,PLATE){
   await T('sleIPhone1',(D.client.phone||'').replace(/[^0-9]/g,''));
   if(D.client.isCompany){await page.evaluate(()=>{var r=document.querySelector('input[name=sleTPnmsel][value="1"]');if(r)r.click();var c=document.querySelector('input[name=sleTPID1cel][value="1"]');if(c){c.checked=true;c.click();c.dispatchEvent(new Event('change',{bubbles:true}));}});await T('sleTPnm',D.client.name);await T('sleTPID1',D.client.nric);}
   else{await T('sleTPnm',D.client.name);await T('sleTPID1',fmtIC(D.client.nric));}
+  // review r25 (playbook 02): the two claimant-insurance fields ship DISABLED and a disabled field is not sent: tick TPOWN first
+  const TPOWN=()=>page.evaluate(()=>{var c=document.getElementById('TPOWN');if(c&&!c.checked)c.click();return !!(c&&c.checked);});
+  if(D.client.insCOID) await TPOWN();
   await T('sleTPREGNO',D.atfault.plate); if(D.client.policy) await T('sleTPPOLNO',D.client.policy);
   if(D.client.insCOID) log.push('3ins='+await SVval('ddlb3INSCOID',D.client.insCOID));
   else { log.push('3ins=SKIP'); // user rule 2026-08-18: Claimant's Insurance Co NOT required when claimant has none — don't tick TPOWN, strip the chkrequired so create proceeds
@@ -78,17 +81,25 @@ async function createOne(ctx,PLATE){
   await SV('ddlbDAMTYPE','Collision');
   var lp=/rear/i.test(D.acc.impact)?'REAR':/^front$|front(?!.*side)/i.test(D.acc.impact)?'ON':'SIDE';
   await T('mleLossDesc','COLLISION- HEAD TO '+lp+' (INSURED HIT TP)');
-  await SV('sleINITIALEST_DD','10,000 - 12,500'); await SV('ddlbPOLCOVER',D.polcover||'Comprehensive');
+  const ieOk=await SV('sleINITIALEST_DD','10,000 - 12,500'); const pcOk=await SV('ddlbPOLCOVER',D.polcover||'Comprehensive');
   await SV('ddlbMan','^'+D.veh.make+'$'); await page.waitForTimeout(2800);
   log.push('model='+await SVval('ddlbModel',D.veh.modelValue));
-  if(D.client.insCOID){await page.evaluate(()=>{var c=document.querySelector('#TPOWN,input[name=TPOWN]');if(c&&!c.checked)c.click();});}
+  // review r25: the model and cover pick re-draw that part of the form, so the claimant insurance is set again after them
+  if(D.client.insCOID){await TPOWN();if(D.client.policy)await T('sleTPPOLNO',D.client.policy);await SVval('ddlb3INSCOID',D.client.insCOID);}
+  log.push('set='+[insOk,brOk,ctOk,ieOk,pcOk].map(Number).join(''));
   await T('sleCURINSCOID',D.insCOID);
-  const chk=await page.evaluate(()=>{function g(n){var e=document.querySelector('[name='+n+']');return e?e.value:'?';}return {repName:g('ddlbREPCOIDTEXT'),rep:g('ddlbREPCOID'),man:g('ddlbMan'),model:g('ddlbModel'),cur:g('sleCURINSCOID')};});
+  const chk=await page.evaluate(()=>{function g(n){var e=document.querySelector('[name='+n+']');return e?e.value:'?';}return {repName:g('ddlbREPCOIDTEXT'),rep:g('ddlbREPCOID'),man:g('ddlbMan'),model:g('ddlbModel'),cur:g('sleCURINSCOID'),ins3:g('ddlb3INSCOID'),tppol:g('sleTPPOLNO'),ins3off:!!(document.querySelector('[name=ddlb3INSCOID]')||{}).disabled,tppoloff:!!(document.querySelector('[name=sleTPPOLNO]')||{}).disabled};});
   if(!DO){ await page.close(); return PLATE+' FILL v=next2 '+log.join(' ')+' '+JSON.stringify(chk); } // v=next2: this copy writes create_next_<PLATE> and reports only Merimen's ANSWER in MSG (phase_a.py asks for it)
   // review r17: the submit run looks the workshop up again; a Lookup that found nothing this time never presses Next with no repairer
   if(!/^\d+$/.test(String(chk.rep||'').trim())){await page.close();return PLATE+': ERR workshop not selected on the submit form, Next not pressed';}
   // review r20: the car model list loads after the make; a model that did not take is never submitted blank or wrong
   if(D.veh.modelValue&&String(chk.model)!==String(D.veh.modelValue)){await page.close();return PLATE+': ERR car model not set on the submit form (the model list did not load), Next not pressed';}
+  // review r25 (playbook 02: the branch is locked after save, the initial estimate cannot change after notification): a field the
+  // script could not set is never submitted with Merimen's default in it
+  {const miss=[['insurer',insOk],['branch',brOk],['claim type',ctOk],['initial estimate',ieOk],['policy cover',pcOk]].filter(x=>!x[1]).map(x=>x[0]);
+   if(D.client.insCOID&&(String(chk.ins3)!==String(D.client.insCOID)||chk.ins3off))miss.push("claimant's insurer");
+   if(D.client.insCOID&&D.client.policy&&(String(chk.tppol).trim()!==String(D.client.policy).trim()||chk.tppoloff))miss.push("claimant's policy");
+   if(miss.length){await page.close();return PLATE+': ERR '+miss.join(', ')+' not set on the submit form, Next not pressed';}}
   // website worker: the form's own hints as they stand before Next, so MSG below holds only what Merimen ANSWERED (a page still
   // loading after Next shows the same hints and must not read as a rejection: phase_a.py retries only on a real message)
   const MSGS=()=>page.evaluate(()=>{var o=[];document.querySelectorAll('*').forEach(e=>{var t=(e.childNodes[0]&&e.childNodes[0].nodeValue||'').trim();if(t&&/should|required|must|invalid|specified|cannot|please|exist|duplicate/i.test(t)&&e.offsetParent!==null&&t.length<160)o.push(t);});return [...new Set(o)];});

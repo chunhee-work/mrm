@@ -456,14 +456,16 @@ def _ids_timing(run: MacRun, phase: str, batch: str) -> MacRun:
     plate = run.plate
     ids = os.path.join(batch, "ids.txt")
     if os.path.exists(ids):
-        for l in open(ids, encoding="utf-8"):
-            x = l.split()
-            if len(x) == 3 and x[0] == plate:
-                run.case_id, run.ext_id = x[1], x[2]
+        with open(ids, encoding="utf-8") as fh:  # review r25: closed, not left to the garbage collector
+            for l in fh:
+                x = l.split()
+                if len(x) == 3 and x[0] == plate:
+                    run.case_id, run.ext_id = x[1], x[2]
     t = os.path.join(batch, "phase_a_timing.json")
     if phase == "A" and os.path.exists(t):
         try:
-            run.timing = json.load(open(t, encoding="utf-8"))
+            with open(t, encoding="utf-8") as fh:
+                run.timing = json.load(fh)
         except ValueError:
             run.timing = {}
     return run

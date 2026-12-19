@@ -115,4 +115,6 @@ test("review r22: a plate folder with its photos loose beside Police/ and Claim/
   assert.equal(plan([["a.pdf", ["CFE4197", "P1"]], ["b.pdf", ["CFE4197", "P2"]]]), "one"); // review r24: numbered parts of one car
   assert.equal(plan([["a.pdf", ["CFE4197", "TP1"]], ["b.pdf", ["CFE4197", "TP2"]], ["x.jpg", ["CFE4197", "Photos"]]]), "one");
   assert.notEqual(plan([["a.pdf", ["CFE4197", "WXY123"]], ["b.pdf", ["CFE4197", "VCE1234"]]]), "one"); // two real plates stay two cars
+  assert.equal(plan([["a.pdf", ["CFE4197", "Police"]], ["b.pdf", ["CFE4197", "VCE1234"]]]), "one"); // review r25: one third-party plate folder, as the zip
+  assert.equal(plan([["c.pdf", ["WA1234B"]], ["a.pdf", ["WA1234B", "NCH5773"]], ["b.pdf", ["WA1234B", "DCD4004"]]]), "one"); // own files loose: that car, as the zip
 });

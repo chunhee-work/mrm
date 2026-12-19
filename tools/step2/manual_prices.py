@@ -261,8 +261,9 @@ def key(kind, desc, group) -> str:
 
 
 # ---- rules hash -------------------------------------------------------------------------------------------------------------------
+# review r25: hinge_cmt.py is not a price rule (its record survives a rules change on its own): left out
 RULE_FILES = ["tools/merimen-part-prices-data.md", "tools/price_lookup.py", "tools/price-refs/*.tsv", "tools/step2/manual_prices.py",
-              "tools/step2/hinge_cmt.py", "tools/step2/labour_table.json", "tools/step2/labour_table.py"]
+              "tools/step2/labour_table.json", "tools/step2/labour_table.py"]
 
 
 def rules_hash(root=REPO, files=RULE_FILES, data=None) -> str:

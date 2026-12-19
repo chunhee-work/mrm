@@ -16,6 +16,7 @@ import { createRequire } from "node:module";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const require = createRequire(import.meta.url);
 
@@ -43,7 +44,7 @@ const SIZES = { desktop: { viewport: { width: 1440, height: 900 } }, phone: { vi
 const ERROR_PAGE = /Application error|This page could not be found|\b404\b/i;
 const IGNORED = /(^|\.)vercel\.(live|com)$|va\.vercel-scripts\.com|vitals\.vercel-insights\.com/;
 
-if (import.meta.url === `file://${process.argv[1]}`) await run();
+if (import.meta.url === pathToFileURL(process.argv[1]).href) await run(); // review r25: a path with a space ran nothing and passed
 
 async function run() {
   const args = process.argv.slice(2);

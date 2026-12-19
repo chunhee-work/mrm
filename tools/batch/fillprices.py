@@ -122,6 +122,10 @@ def main():
         rows = side_guard.load_rows(rf) if os.environ.get("ROWS_STATE") == "1" else None   # None: missing, empty or unreadable
         if rows is None:
             rows = side_guard.parse_rows(lambda: safe("rows.mjs", c, e, "session_base.txt"))
+        if not rows:  # review r25: it printed nothing and exited 0; now the run ends non-zero, so finish.py tries once more, then notes it
+            print(f"{p} rows.mjs gave no rows: no price written", file=sys.stderr, flush=True)
+            EMPTY.append(p)
+            return
         cat = json.load(open(os.path.join(H, "s2", f"cat_{p}.json")))["cat"]
         pl = plan(p, cat, rows, R, META.get(p, ""), manual_prices.twin_prices(b, p) if manual_prices.on() else None,
                   manual_prices.settled_twins(b, p) if manual_prices.on() else None)
@@ -147,7 +151,11 @@ def main():
             if (done := landed(fo, forced)):
                 manual_prices.mark_twins_forced(b, p, done)   # once: a price typed on the twin afterwards is the person's
     par(one, plates)
+    if EMPTY:
+        sys.exit(3)
 
+
+EMPTY = []
 
 if __name__ == "__main__":
     main()

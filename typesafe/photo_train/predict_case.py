@@ -143,7 +143,7 @@ _fm2 = fix_make
 def fix_make(p):
     global _PV
     p = _fm2(p); p[MULTI] = 0
-    if _PV is None: _PV = _prior_vec() if True else None; _PV = _PV if _PV is not None else False
+    if _PV is None: _PV = _prior_vec(); _PV = _PV if _PV is not None else False
     if _PV is not False: p = p * _PV
     return p / p.sum()
 # user idea 2026-10-16: which car model has which parts -> soft prior from vehicle_priors.json (build_priors.py).

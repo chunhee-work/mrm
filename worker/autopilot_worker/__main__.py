@@ -614,6 +614,8 @@ def _say_merimen_path(cfg, env=None, out=None) -> list[str]:
     # WORKER_CHROME_AUTO has its own, looser reader (On, " on "): the line says what that reader says (review r4)
     is_on = lambda n: _cp.auto_on(e) if n == "WORKER_CHROME_AUTO" else e.get(n, "") == "on"  # noqa: E731
     lines.append("switches: " + " ".join(f"{n}={'on' if is_on(n) else 'off'}" for n in names))
+    hs = str(e.get("WORKER_HEADSTART") or "on").strip().lower() not in ("off", "0", "false", "no")  # review r25: as mac_headstart.enabled
+    lines.append(f"head-start planner: WORKER_HEADSTART={'on' if hs else 'off'}")
     for n in names:
         v = str(e.get(n) or "")
         if n == "WORKER_CHROME_AUTO" and is_on(n):

@@ -908,7 +908,9 @@ def sync_sessions(cfg: Config, repo: PgRepo, *, launch, inspect, keep=lambda _po
             if getattr(cfg, "slots", 1) > 1 and port not in SESSION_HOLDER:
                 _set_holder(port, org)  # the first org found logged in on this Chrome holds its session from now on
             # the keep-alive script clicks "Continue session" in the first Merimen tab it finds; with slots that can be a running
-            # job's step tab, so it waits while the org has a Merimen step running (that step keeps the session in use anyway)
+            # job's step tab, so this per-pass list waits while the org has a Merimen step running (that step keeps the session in use
+            # anyway). review r25: with the doorbell on, the KeepAlive thread (keepalive.py) clicks every kept port each minute
+            # regardless; that is harmless, it clicks only a visible "Continue Session" button
             if not (getattr(cfg, "slots", 1) > 1 and busy_orgs and org in set(busy_orgs())):
                 to_keep.append(port)  # run after this loop, within the tick's keepalive budget (plan #254 r41)
             if relogin and row.get("status") != "connected":

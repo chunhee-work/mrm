@@ -26,7 +26,8 @@ from . import mac_plan, progress, rules
 
 
 def enabled() -> bool:
-    return os.environ.get("WORKER_HEADSTART", "on") != "off"
+    # review r25: "Off", "0", "false", "no" count as off too (a mistyped value kept the paid planner on)
+    return str(os.environ.get("WORKER_HEADSTART") or "on").strip().lower() not in ("off", "0", "false", "no")
 
 
 def _p(batch: str, kind: str, plate: str, ext: str = "json") -> str:

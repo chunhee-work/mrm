@@ -1,4 +1,4 @@
-import { isPlate } from "@/lib/peek-files";
+import { isPlate, normPlate } from "@/lib/peek-files";
 
 /**
  * Several folders dropped together are several cases: group the files by the folder each one came from.
@@ -78,8 +78,11 @@ export function oneCarFolder(gs: CaseGroup[], isDoc: (f: File) => boolean, pathO
   const top = [...tops][0];
   const docs = gs.filter((g) => g.name && g.files.some(isDoc));
   // review r22: files loose in the plate folder itself (the camera dump beside Police/ and Claim/) are that car's too; and inside a
-  // plate folder a plate-like name is another car unless it is a numbered paper folder: KP1/, KP2/, "RC 1/" are its papers
+  // plate folder a sub-folder is another car only when it is plate-like with 3+ digits (the zip rule, review r24): KP1/, P2/ are papers
   const ownLoose = (g: CaseGroup) => g.files.every((f) => pathOf(f).length === 1 && pathOf(f)[0] === top);
   const innerCar = (n: string) => isPlate(n) && /\d{3}/.test(n); // review r24: the zip rule (peek-files vehicleLayout), so a drop and a zip agree
-  return gs.every((g) => g.name || ownLoose(g)) && isPlate(top) && docs.length >= 2 && docs.every((g) => !innerCar(g.name));
+  // review r25: exactly the zip rule (vehicleLayout): files loose in the plate folder make it that car whatever it holds; otherwise
+  // it is another car only with two or more DIFFERENT real inner plates (one third-party plate folder stays this car's papers)
+  const inner = new Set(docs.filter((g) => innerCar(g.name)).map((g) => normPlate(g.name)));
+  return gs.every((g) => g.name || ownLoose(g)) && isPlate(top) && docs.length >= 2 && (gs.some(ownLoose) || inner.size < 2);
 }

@@ -37,7 +37,7 @@ export async function POST(req: Request) {
     await auditPayment("payment.checkout", order.id);
     return NextResponse.json({ url: out.url, orderId: order.id });
   } catch (e) {
-    if (orderId) await markFailed(orderId);
+    if (orderId) await markFailed(orderId).catch(() => {}); // review r25: the 502 still goes out on a database blip
     if (e instanceof PaymentError) {
       const status = e.code === "rate_limited" ? 429 : e.code === "bad_request" ? 400 : 502;
       return NextResponse.json({ error: e.code }, { status });
