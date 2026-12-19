@@ -159,6 +159,12 @@ def submit_result(p, lines):
         except (OSError, ValueError): m = []
         m = m if isinstance(m, dict) else {"before": m}
         m["made"] = made; json.dump(m, open(_mark(p), "w"))
+    elif not_pressed(p, lines) and not os.path.exists(_next(p)):
+        # review r26: refused before Next on its last try, so nothing went out: the marks go, and a case of the plate made later
+        # (by hand, or the car's next claim) is never taken as this batch's
+        for f in (_mark(p), _next(p)):
+            try: os.remove(f)
+            except OSError: pass
     elif mine and all("caseid=?" in l and "MSG=" in l and "MSG=[]" not in l and "DUPCONFIRM" not in l and "dsp_clmreg" in l for l in mine) \
             and not any(re.match(rf"\s*{re.escape(p)}:+\s*ERR", l) for l in lines):   # a try that ended in ERR may have saved
         for f in (_mark(p), _next(p)):
@@ -179,6 +185,12 @@ CREATE_WAIT_S = 20
 
 def _mine(p, lines):
     return [l for l in lines if " => " in l and re.match(rf"\s*{re.escape(p)}:?\s", l)]
+
+
+def not_pressed(p, lines):
+    """review r26: the plate's LAST line is createpar2's own refusal before Next ("ERR … Next not pressed"): nothing of it was sent."""
+    mine = [l for l in lines if re.match(rf"\s*{re.escape(p)}:*\s", l)]
+    return bool(mine) and re.match(rf"\s*{re.escape(p)}:+\s*ERR .*Next not pressed", mine[-1]) is not None
 
 
 def form_refused(l):
@@ -236,6 +248,9 @@ def create_stops(todo, lines, n):
     out = []
     for p in todo:
         mine = _mine(p, lines)
+        last = [l for l in lines if re.match(rf"\s*{re.escape(p)}:*\s", l)]
+        if last and re.match(rf"\s*{re.escape(p)}:+\s*ERR", last[-1]):   # review r26: a later try ended in ERR: s4 says that one
+            continue
         if mine and form_refused(mine[-1]):
             msg = mine[-1].split("MSG=", 1)[1].split(" => ")[0][:200]
             out.append(f"   STOP: {p} not created: Merimen did not accept the form: {msg}" + (f" (retried {n[p]} times, {CREATE_WAIT_S} s apart)" if n.get(p, 1) > 1 else ""))
@@ -545,6 +560,15 @@ def main():
                 except OSError: pass
         out = safe("createpar2_sinar.mjs", ",".join(todo), "session_base.txt", cf, "submit", timeout=2400)
         print("\n".join("   " + l for l in out.splitlines() if "=>" in l))
+        np_ = [p for p in todo if WORKER and not_pressed(p, out.splitlines())]
+        if np_:   # review r26 (owner: a failed Merimen step is tried once more): refused before Next, nothing sent: submit once more at once
+            for p in np_:
+                try: os.remove(_next(p))
+                except OSError: pass
+            print(f"   create again (a field did not take, Next was not pressed, nothing sent): {', '.join(np_)}", flush=True)
+            o1 = safe("createpar2_sinar.mjs", ",".join(np_), "session_base.txt", cf, "submit", timeout=2400) or ""
+            print("\n".join("   " + l for l in o1.splitlines() if "=>" in l or ": ERR " in l))
+            out += "\n" + o1
         for l in out.splitlines() if WORKER else []:
             # why a submit shows no case (not a stop of its own: the case may be made and found in the worklist below; s4 says it
             # when the case is not there)
@@ -582,6 +606,10 @@ def main():
             every, tried = retry_handling_insurer(todo, out, lambda ps: safe("createpar2_sinar.mjs", ",".join(ps), "session_base.txt", cf, "submit", timeout=2400),
                                                   lambda: safe("wl.mjs"))
             out2 = "\n".join(every[len(out.splitlines()):])
+            for l in out2.splitlines():   # review r26: a retry's own ERR is the reason s4 gives, not the first try's
+                m_ = re.match(r"\s*(\S+?):+\s", l)
+                if m_ and m_.group(1) in todo and ": ERR " in l:
+                    CREATE_NOTE[m_.group(1)] = l.split(": ERR ", 1)[1].strip()[:160]
             for l in create_stops(todo, every, tried): print(l)
             for p in todo: submit_result(p, out.splitlines() + out2.splitlines())
     s3()

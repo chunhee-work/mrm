@@ -164,3 +164,11 @@ def test_review_r25_qty_zero_row_is_not_part_of_the_hinge_group():
     assert fix == {} and any("kept" in l for l in lines)
     fresh = [_full("Door Front LH"), dead, _full("Door Front Hinge")]
     assert hc.hinge_rule(fresh)[0] == {"Door Front Hinge#2": "Upper LH & Lower LH"}
+
+
+def test_review_r26_one_side_upper_and_lower_bracket_is_both_hinges():
+    """review r26: "[LH Upper & Lower]" is one part for both LH hinges: one row gets the pair comment, never "Upper LH" alone."""
+    assert hc.hinge_rule([_full("Door Front LH"), _full("Door Front Hinge [LH Upper & Lower]")])[0] == {
+        "Door Front Hinge [LH Upper & Lower]": "Upper LH & Lower LH"}
+    two = hc.hinge_rule([_full("Door Front LH"), _full("Door Front Hinge [LH Upper & Lower]"), _full("Door Front Hinge [LH Upper & Lower]")])[0]
+    assert sorted(two.values()) == ["Lower LH", "Upper LH"]

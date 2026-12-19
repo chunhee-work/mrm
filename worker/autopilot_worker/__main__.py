@@ -614,7 +614,9 @@ def _say_merimen_path(cfg, env=None, out=None) -> list[str]:
     # WORKER_CHROME_AUTO has its own, looser reader (On, " on "): the line says what that reader says (review r4)
     is_on = lambda n: _cp.auto_on(e) if n == "WORKER_CHROME_AUTO" else e.get(n, "") == "on"  # noqa: E731
     lines.append("switches: " + " ".join(f"{n}={'on' if is_on(n) else 'off'}" for n in names))
-    hs = str(e.get("WORKER_HEADSTART") or "on").strip().lower() not in ("off", "0", "false", "no")  # review r25: as mac_headstart.enabled
+    from . import mac_headstart as _hs
+
+    hs = _hs.enabled(e)  # review r25/r26: the same reader as the planner
     lines.append(f"head-start planner: WORKER_HEADSTART={'on' if hs else 'off'}")
     for n in names:
         v = str(e.get(n) or "")
@@ -1181,10 +1183,11 @@ def main() -> None:
         return out
 
     gate = _doorbell.start(cfg, repo, health=_chromes_out)
-    alive = _KeepAlive(_keep) if gate else None
+    # review r26: the keep-alive thread runs with or without the doorbell (20 slots with WORKER_DOORBELL unset had none, so a busy
+    # org's session was logged out mid-run)
+    alive = _KeepAlive(_keep)
     alive_box[0] = alive
-    if alive:
-        alive.start()
+    alive.start()
 
     def keep_fn(port: int) -> None:
         if alive:

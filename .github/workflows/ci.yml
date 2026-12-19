@@ -74,7 +74,7 @@ jobs:
           # review r12: the production Merimen scripts are compiled / parsed even where their browser tests skip (no Chromium in CI)
           for f in tools/mrm-bot/sync.sh worker/mac_host/setup.sh .github/*.sh; do bash -n "$f"; done  # r17: bash -n parses only its first file
           python -m py_compile tools/batch/*.py tools/step2/*.py typesafe/photo_train/predict_case.py typesafe/photo_train/zones.py typesafe/photo_train/build_priors.py typesafe/photo_train/name_rules.py typesafe/photo_train/name_map.py tools/naming-desk/naming.py tools/naming-desk/sync_check.py typesafe/step2_plan.py typesafe/partmatch.py
-          for f in tools/mrm-bot/*.mjs worker/*.mjs scripts/*.mjs; do node --check "$f"; done
+          for f in tools/mrm-bot/*.mjs worker/*.mjs scripts/*.mjs web/scripts/*.mjs; do node --check "$f"; done
           python -m pytest worker/tests -q
           node --test worker/cdp.test.mjs
           node --test tools/mrm-bot/waitready.test.mjs

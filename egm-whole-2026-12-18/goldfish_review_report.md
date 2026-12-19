@@ -824,3 +824,34 @@ Late round-16 report (Merimen scripts): 2 more Major, fixed in the same commit.
 | # | Sev | Finding | Resolution |
 |---|---|---|---|
 | S45 | Nit | Accepted: PLATE_AHEAD vs failed case (S26/S34, again); keepalive output not logged and its 10 s kill (the r24 fix makes it click; a longer kill would hold the tick); session_live audit row twice on a replay; head-start pid reuse (S29); keep-open ignores desk-only work; 401 for a session whose org cannot be made; split route org-wide id check; reset-token GET kept for an hour; step list cache per status; 120 s per-try photo upload on slow links; credit pre-check error says "upload failed"; Strix DNS egress; plan gate body-only edits; sync.sh spaces; the authorisations page "not set up" text; check-schema column list; flow.ts comment places; SMOKE_EMAIL copy; narrpar slot 550 not unticked; phase_a step 11 before `_ids_ok.txt` on a first run (prints "not read"); late-job log twice; the shared-Chrome mail machinery is large for one host (to be replaced by a start-up check if touched again) |
+
+## Round 26
+
+10 fresh reviewers. Not clean: 5 Major (four on the round-25 create checks and hinge rule), fixed below, one escalated.
+
+### Earlier fixes corrected
+
+| # | Finding | Fix |
+|---|---|---|
+| 147/148 (again) | A refusal before Next (nothing sent) stopped the case at once with no retry; the create mark kept its old "before" list, so a case of the plate made later (by hand, or the next claim) could be taken over as this batch's; after a Handling Insurer retry the stop quoted try 1's reason; the initial-estimate and cover lists were read once with no wait; New Policy was not checked; the policy number went into the FILL log | A plate refused before Next is submitted once more at once; when its last try still refused before Next, its marks go; the stop gives the last try's reason; the two lists are polled 10 s; New Policy joins the checks; TPOWN is logged and the policy number is left out. Tested |
+| 144 (again) | hinge_cmt read "[LH Upper & Lower]" as "LH Upper" and wrote "Upper LH" for a part covering both hinges | A bracket part with one side and both positions is no entry: the count rule decides (pair comment for one row). Tested |
+| 142 (again) | The photo stuck mail body quoted the 15-minute / 2-hour limits | Its own sentence (model limit, the download has none: restart) ; the test checks the subject |
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 150 | Major | With more than one slot and the doorbell off (the default and the rollback), no keep-alive thread ran, and the per-pass keep skipped every org with a step running: a busy org's session was logged out mid-run | The keep-alive thread always runs; busy orgs are kept too (the click only hits a visible "Continue Session" button) |
+| 151 | Minor | keep-open could write a short download back over the only copy; the start-up line copied the WORKER_HEADSTART reader; CI did not syntax-check web/scripts | Fixed |
+
+### Escalated, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| E1 | Major | Playbook 02: "re-open the form to verify" after the create. Nothing reads the saved claimant insurance back | A new read-back step needs a live Merimen test (spare case only); escalated to the owner with S33 (the spare case is a real claim). The fields are now set in the playbook's order and checked before Next |
+
+### Settled in round 26, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S46 | Nit | Accepted: labour_table files in the price-rules hash (labour prices); the hash changes once at this deploy; drop rule counts zip groups like PDFs (no differing case found); photo limit fixed at 90 min (about 700 photos); checks in the submit run only (a dry-run ERR would stop without a retry); ddlbInjury / Settlement Type / chkCOVERNOTE / TPOWN double-click need the live form; reportpar phone numbers in a failed-save line; MANUAL_PRICES / WORKER_PLAN_BESIDE_PHOTOS / WORKER_SLIM readers without strip; relogin tab left open when the 70 s deadline fires inside open() or the output is unreadable; authorisation double-sign on a lost answer; retryModel double click; Ctrl+Z dropped while saving; NeedCard dead branch; workshop upsert after a delete; late claim held for the lease; R2 404 retried; needs_pg skips without CI raise; claim_cost seed guard; smoke.mjs symlink path; admin isMarked fail-open; platforms monthly overage and busy count; labour round-24→25 window (never ran in production); fillprices / apply_plan parse tests |

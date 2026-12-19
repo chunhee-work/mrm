@@ -84,6 +84,8 @@ def bracket_entries(full):
     for part in m.group(1).split(","):
         s = re.findall(r"\b(LH|RH)\b", part)
         p = re.findall(r"\b(Upper|Upr|Lower|Lwr)\b\.?", part, re.I)
+        if len(s) == 1 and any(x.lower().startswith("up") for x in p) and any(x.lower().startswith(("lo", "lw")) for x in p):
+            return None   # review r26: "[LH Upper & Lower]" is one part for both hinges of that side: the count rule decides
         if len(s) != 1 or len(p) != 1:
             return _paired_entries(m.group(1))
         out.append((s[0], "Upper" if p[0].lower().startswith("up") else "Lower"))

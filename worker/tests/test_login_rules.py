@@ -63,6 +63,7 @@ def test_review_r24_photo_job_mails_after_its_own_longer_limit():
     assert alerts.check(cfg, r, now=lambda: 1e6) == []
     progress._JOBS[71]["last"] -= 2 * 60
     assert alerts.check(cfg, r, now=lambda: 1e6) == ["stuck:71"]
+    assert "90" in mails[0] and "15" not in mails[0]  # review r26: the subject states the photo limit
     progress.end(71)
 
 

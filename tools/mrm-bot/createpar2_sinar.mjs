@@ -62,7 +62,7 @@ async function createOne(ctx,PLATE){
   log.push('rep='+await page.evaluate(()=>(document.querySelector('[name=ddlbREPCOID]')||{}).value));
   await T('slePOLNO',D.atfault.policy);
   if(D.atfault.isCoverNote){await page.evaluate(()=>{var c=document.querySelector('input[name=siISCOVERNOTE]');if(c&&!c.checked)c.click();});}
-  await T('slePOLFROM',D.atfault.from); await T('slePOLTO',D.atfault.to); await SVval('ddlbNEWPOL','1');
+  await T('slePOLFROM',D.atfault.from); await T('slePOLTO',D.atfault.to); const npOk=await SVval('ddlbNEWPOL','1');
   var insId=D.atfault.ownerNric||D.atfault.driverNric, insName=D.atfault.ownerNric?D.atfault.ownerName:D.atfault.driverName;
   if(D.atfault.ownerIsCompany){await page.evaluate(()=>{var r=document.querySelector('input[name=sleInmsel][value="1"]');if(r)r.click();var c=document.querySelector('input[name=sleIID1cel][value="1"]');if(c){c.checked=true;c.click();c.dispatchEvent(new Event('change',{bubbles:true}));}});await page.waitForTimeout(400);await T('sleInm',insName);await T('sleIID1',insId);}else{
   await T('sleInm',insName); var isPass=/[A-Za-z]/.test(insId); await T('sleIID1',isPass?insId:fmtIC(insId));
@@ -72,7 +72,7 @@ async function createOne(ctx,PLATE){
   else{await T('sleTPnm',D.client.name);await T('sleTPID1',fmtIC(D.client.nric));}
   // review r25 (playbook 02): the two claimant-insurance fields ship DISABLED and a disabled field is not sent: tick TPOWN first
   const TPOWN=()=>page.evaluate(()=>{var c=document.getElementById('TPOWN');if(c&&!c.checked)c.click();return !!(c&&c.checked);});
-  if(D.client.insCOID) await TPOWN();
+  if(D.client.insCOID) log.push('tpown='+Number(await TPOWN()));
   await T('sleTPREGNO',D.atfault.plate); if(D.client.policy) await T('sleTPPOLNO',D.client.policy);
   if(D.client.insCOID) log.push('3ins='+await SVval('ddlb3INSCOID',D.client.insCOID));
   else { log.push('3ins=SKIP'); // user rule 2026-08-18: Claimant's Insurance Co NOT required when claimant has none — don't tick TPOWN, strip the chkrequired so create proceeds
@@ -81,7 +81,8 @@ async function createOne(ctx,PLATE){
   await SV('ddlbDAMTYPE','Collision');
   var lp=/rear/i.test(D.acc.impact)?'REAR':/^front$|front(?!.*side)/i.test(D.acc.impact)?'ON':'SIDE';
   await T('mleLossDesc','COLLISION- HEAD TO '+lp+' (INSURED HIT TP)');
-  const ieOk=await SV('sleINITIALEST_DD','10,000 - 12,500'); const pcOk=await SV('ddlbPOLCOVER',D.polcover||'Comprehensive');
+  const SVw=async(n,rx)=>{for(let i=0;i<20;i++){if(await SV(n,rx))return 1;await page.waitForTimeout(500);}return 0;}; // review r26: the lists can redraw late
+  const ieOk=await SVw('sleINITIALEST_DD','10,000 - 12,500'); const pcOk=await SVw('ddlbPOLCOVER',D.polcover||'Comprehensive');
   await SV('ddlbMan','^'+D.veh.make+'$'); await page.waitForTimeout(2800);
   log.push('model='+await SVval('ddlbModel',D.veh.modelValue));
   // review r25: the model and cover pick re-draw that part of the form, so the claimant insurance is set again after them
@@ -89,14 +90,14 @@ async function createOne(ctx,PLATE){
   log.push('set='+[insOk,brOk,ctOk,ieOk,pcOk].map(Number).join(''));
   await T('sleCURINSCOID',D.insCOID);
   const chk=await page.evaluate(()=>{function g(n){var e=document.querySelector('[name='+n+']');return e?e.value:'?';}return {repName:g('ddlbREPCOIDTEXT'),rep:g('ddlbREPCOID'),man:g('ddlbMan'),model:g('ddlbModel'),cur:g('sleCURINSCOID'),ins3:g('ddlb3INSCOID'),tppol:g('sleTPPOLNO'),ins3off:!!(document.querySelector('[name=ddlb3INSCOID]')||{}).disabled,tppoloff:!!(document.querySelector('[name=sleTPPOLNO]')||{}).disabled};});
-  if(!DO){ await page.close(); return PLATE+' FILL v=next2 '+log.join(' ')+' '+JSON.stringify(chk); } // v=next2: this copy writes create_next_<PLATE> and reports only Merimen's ANSWER in MSG (phase_a.py asks for it)
+  if(!DO){ await page.close(); return PLATE+' FILL v=next2 '+log.join(' ')+' '+JSON.stringify({...chk,tppol:undefined}); } // review r26: no policy number in the log // v=next2: this copy writes create_next_<PLATE> and reports only Merimen's ANSWER in MSG (phase_a.py asks for it)
   // review r17: the submit run looks the workshop up again; a Lookup that found nothing this time never presses Next with no repairer
   if(!/^\d+$/.test(String(chk.rep||'').trim())){await page.close();return PLATE+': ERR workshop not selected on the submit form, Next not pressed';}
   // review r20: the car model list loads after the make; a model that did not take is never submitted blank or wrong
   if(D.veh.modelValue&&String(chk.model)!==String(D.veh.modelValue)){await page.close();return PLATE+': ERR car model not set on the submit form (the model list did not load), Next not pressed';}
   // review r25 (playbook 02: the branch is locked after save, the initial estimate cannot change after notification): a field the
   // script could not set is never submitted with Merimen's default in it
-  {const miss=[['insurer',insOk],['branch',brOk],['claim type',ctOk],['initial estimate',ieOk],['policy cover',pcOk]].filter(x=>!x[1]).map(x=>x[0]);
+  {const miss=[['insurer',insOk],['branch',brOk],['claim type',ctOk],['initial estimate',ieOk],['policy cover',pcOk],['new policy',npOk]].filter(x=>!x[1]).map(x=>x[0]);
    if(D.client.insCOID&&(String(chk.ins3)!==String(D.client.insCOID)||chk.ins3off))miss.push("claimant's insurer");
    if(D.client.insCOID&&D.client.policy&&(String(chk.tppol).trim()!==String(D.client.policy).trim()||chk.tppoloff))miss.push("claimant's policy");
    if(miss.length){await page.close();return PLATE+': ERR '+miss.join(', ')+' not set on the submit form, Next not pressed';}}

@@ -95,3 +95,24 @@ def test_each_new_submit_starts_without_the_next_mark(pa):
 
     pa.retry_handling_insurer([PLATE], REFUSED, submit, lambda: WL, sleep=lambda s: None)
     assert seen == [False]
+
+
+NOTPRESSED = f"{PLATE}: ERR branch not set on the submit form, Next not pressed"
+
+
+def test_review_r26_refused_before_next_drops_the_marks_and_the_stop_names_that_try(pa, tmp_path):
+    """review r26: a last try that createpar2 refused before Next sent nothing: the marks go (a case of the plate made later is
+    never taken as this batch's), and create_stops leaves the reason to s4 instead of quoting an older Merimen answer."""
+    batch = tmp_path / "case1"
+    os.remove(batch / f"create_next_{PLATE}")  # this try never pressed Next
+    lines = [REFUSED, NOTPRESSED]
+    assert pa.not_pressed(PLATE, lines) and not pa.not_pressed(PLATE, [NOTPRESSED, MADE])
+    assert pa.create_stops([PLATE], lines, {PLATE: 2}) == []
+    pa.submit_result(PLATE, lines)
+    assert not os.path.exists(batch / f"create_submitted_{PLATE}")
+    assert pa.new_rows(PLATE, {PLATE: {"999": "1"}}) is None  # no mark: a later case of the plate is not ours
+
+
+def test_review_r26_next_mark_kept_when_a_try_pressed_next(pa, tmp_path):
+    pa.submit_result(PLATE, [NOTPRESSED])  # create_next still there (fixture): something may have gone out
+    assert os.path.exists(tmp_path / "case1" / f"create_submitted_{PLATE}")
