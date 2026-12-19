@@ -64,7 +64,7 @@ def main():
             pass
         if empty not in ("[]", ""):
             probs.append("EMPTY COND " + empty)
-        na = [x[0] for x in rows if x[2] in ("", "N/A", "0.00")]
+        na = [x[0] for x in rows if x[2] in ("", "N/A", "0.00") and str(x[1]).strip() != "0"]   # r31: a row left at qty 0 costs nothing
         if na:
             probs.append("NO PRICE " + ", ".join(na))
         try:
@@ -118,7 +118,7 @@ def main():
         for x in rows:   # user 2026-12-11: Cowl Grille Clips qty 9
             if re.search(r"Cowl.*Clip|Clip.*Cowl", x[0], re.I) and str(x[1]).strip() not in ("9", "0"):
                 probs.append(f"CLIPS QTY {x[0]} qty {x[1]} (must be 9)")
-        hinges = [x for x in rows if re.search(r"(Boot Lid|Tailgate)( Upper| Lower)? Hinge", x[0])]   # b16 VNF4385 Axia: "Tailgate Upper Hinge LH" (LH/RH share one part no.)
+        hinges = [x for x in rows if re.search(r"(Boot Lid|Tailgate)( Upper| Lower)? Hinge", x[0]) and str(x[1]).strip() != "0"]   # b16 VNF4385 Axia: "Tailgate Upper Hinge LH" (LH/RH share one part no.)
         if len(hinges) == 1 and hinges[0][1] != "2":
             probs.append(f"HINGE {hinges[0][0]} qty {hinges[0][1]} (must be 2 + Rear LH & Rear RH)")
         # user 2026-10-30 (batch 5 review)

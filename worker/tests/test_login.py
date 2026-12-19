@@ -364,7 +364,7 @@ def test_a_rejection_shown_as_plain_page_text_is_read_and_a_help_link_is_not(mon
 
 def test_parse_rows_skips_a_node_warning_before_the_json():  # review r30
     import sys
-    sys.path.insert(0, "tools/step2")
+    sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[2] / "tools/step2"))
     import side_guard
     out = '(node:1) [DEP0040] DeprecationWarning: x\n[["Bumper Clips","0"]]'
     assert side_guard.parse_rows(lambda: out, tries=1, sleep=lambda s: None) == [["Bumper Clips", "0"]]

@@ -933,3 +933,11 @@ Escalated to the owner (not counted): E3 `tools/merimen-part-prices-data.md` car
 
 Settled (S50): the other Nits (Python 3.10 `fromisoformat`, pre-work DbError counts a try, stuck-mail wording, health `chrome: True`, debitCase last-credit burst, check stops without a button, stale `cases.error`, four Damage Condition copies, Claude naming fallback code, `RELOGIN_BUSY_WAIT`, price_lookup first candidate path, `rc_api` / `intake` legacy scripts).
 Reviewers with no Blocker or Major: worker-merimen, mrm-bot, web-api, web-pages, web-admin-db, rules-ci, worker-core, design.
+
+## Round 31 (so far)
+
+- #164 (Major) round-30 fix #159 was half done: `setqty.mjs` with a name-wide key (`{"Bumper Clips":"15"}`) still raised a sibling row left at qty 0. It now skips a row at qty 0 when the key has no `#n` and the new value is not 0.
+- #165 (Nit) `side_guard.parse_rows` tries every `[` line, newest first.
+- Settled (S50, not changed): delete `MERIMEN_CREATE_ONLY_CASE` entirely (warning kept), stale `ev.w.logoutStop` text, platforms-live failure cache 15 min, migrate.ts re-run guard.
+- #166 (Nit) checkall NO PRICE / HINGE ignore qty-0 rows; test path made absolute.
+- Round 31 result: ten reviewers; the only Major (#164) was the qty-0 half-fix, fixed in setqty.mjs. #166 checkall qty-0 notes. Settled (S51): debitCase last-credit burst, files route does not start the read, intake requeue wording, profile-card password cleared, billing banner after 2 min, mac_headstart `_alive` waitpid, LeaseKeeper heartbeat count, test isolation nits, hand-run script nits, CI node --check coverage.

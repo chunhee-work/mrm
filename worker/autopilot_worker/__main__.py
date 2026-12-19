@@ -626,7 +626,7 @@ def _say_merimen_path(cfg, env=None, out=None) -> list[str]:
             lines.append(f"WARNING: {n} is set to a value that is not exactly \"on\", so it counts as OFF. Write {n}=on.")
     if str(e.get("MERIMEN_CREATE_ONLY_CASE") or "").strip():  # review r30: a leftover from the first live case runs every OTHER case as TEST
         lines.append("WARNING: MERIMEN_CREATE_ONLY_CASE is set: every case except that one runs as a TEST (Merimen is not changed) and Phase A "
-                     "is never queued again. Delete it unless the supervised first case is still meant.")
+                     "is not queued again after its dry run. Delete it unless the supervised first case is still meant.")
     if e.get("MERIMEN_RELOGIN", "") == "on" and e.get("MERIMEN_LOGIN", "") != "on":
         lines.append("WARNING: MERIMEN_RELOGIN is on but MERIMEN_LOGIN is not on: no re-login will run.")
     if e.get("MERIMEN_LOGIN", "") == "on" and not str(e.get("MERIMEN_CRED_KEY") or "").strip():

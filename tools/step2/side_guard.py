@@ -294,7 +294,7 @@ def parse_rows(fetch, tries=3, sleep=None):
         try:
             # r30: a Node warning with a "[" may come first: try the last line that starts with "[", then the old cut
             ln = [l for l in o.splitlines() if l.lstrip().startswith("[")]
-            for cand in ([ln[-1]] if ln else []) + ([o[o.index("["):]] if "[" in o else []):
+            for cand in list(reversed(ln)) + ([o[o.index("["):]] if "[" in o else []):
                 try:
                     r = json.loads(cand)
                 except ValueError:
