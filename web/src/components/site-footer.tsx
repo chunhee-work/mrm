@@ -45,8 +45,7 @@ export default async function SiteFooter() {
           </address>
         )}
 
-        <div className="mt-6 flex flex-col gap-3 text-[13px] leading-relaxed text-mute lg:flex-row lg:justify-between lg:gap-10">
-          <p className="max-w-[72ch]">{t("footer.disclaimer")}</p>
+        <div className="mt-6 flex flex-col gap-3 text-[13px] leading-relaxed text-mute lg:flex-row lg:justify-end lg:gap-10">
           <p className="num shrink-0">© {SITE.year} {company ? SITE.legalName : SITE.brand}</p>
         </div>
       </div>
