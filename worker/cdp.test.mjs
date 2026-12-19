@@ -707,3 +707,17 @@ test("review r24: the keepalive finds a visible 'Continue Session' button (the r
   assert.equal(clicked, 1);
   assert.equal(vm.runInNewContext(CONTINUE, { document: { querySelectorAll: () => [hidden] } }), "none");
 });
+
+// review r29: the production Damage Condition rules (tools/mrm-bot/estfill.mjs, also run by fillempty.mjs) ignore the [bracket] text.
+test("estfill cond(): a word in the [bracket] never decides the condition", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../tools/mrm-bot/estfill.mjs", import.meta.url), "utf8");
+  const fn = src.match(/function cond\(name\)\{[\s\S]*?return'Bent';\}/)[0];
+  const cond = vm.runInNewContext(`(${fn})`);
+  assert.equal(cond("Rear Panel Upper Section LH [Below Rr. Lamp Assy]"), "Bent");
+  assert.equal(cond("Bumper Rear Section RH [Below Rear Lamp]"), "Broken");
+  assert.equal(cond("Quarter Panel Extension LH [Rear Lamp Housing]"), "Bent");
+  assert.equal(cond("Bumper Rear Cover [w/out Rev. sensor hole]"), "Broken");
+  assert.equal(cond("Tail Lamp LH [Outer]"), "Cracked");
+  assert.equal(cond("Grille Front [Upper]"), "Cut");
+});

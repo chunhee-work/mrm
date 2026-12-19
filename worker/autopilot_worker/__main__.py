@@ -1246,7 +1246,7 @@ def main() -> None:
         while True:
             sweep_files()
             try:
-                housekeeping(cfg, repo, launch=_launch, inspect=_inspect, keep=_keep, fetch_page=fetch_page, master=master, step_tabs=_step_tab_ids,
+                housekeeping(cfg, repo, launch=_launch, inspect=_inspect, keep=keep_fn, fetch_page=fetch_page, master=master, step_tabs=_step_tab_ids,
                              delete_blob=delete_blob if shots else None, relogin_fetch=relogin_fetch)
             except Exception as e:
                 print(tick_error_line(e), file=sys.stderr)

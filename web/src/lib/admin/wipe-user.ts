@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
+import { missingRelation } from "@/lib/ext/worker-gate";
 
 /**
  * Admin "white out": empties one account, by e-mail. One way, no undo. THE ACCOUNT STAYS (owner 2026-11-27).
@@ -152,11 +153,12 @@ export async function wipeUser(rawEmail: string, confirm: string, store: WipeSto
       if (left > 0) throw new Error("a job started during the wipe"); // files, photos, jobs, events, usage, ext jobs, screenshots, plans... follow (ON DELETE CASCADE)
       // kept on purpose: ext_org_settings and ext_consents (the owner's written consent, the worker needs it for this account to work again)
       // and merimen_cred_audit (audit history, and the rate limit of credential saves)
+      // the signed authorisation ends FIRST (plan #330, as the credentials DELETE route does): if this fails the wipe stops with the login
+      // still saved, so a login never outlives its ended authorisation (review r29). The row stays as history. Before migration 0024 there is no table.
+      await db.execute(sql`UPDATE login_authorisations SET revoked_at = now(), revoke_reason = 'admin wipe' WHERE org_id IN ${arr} AND revoked_at IS NULL`).catch((e) => { if (!missingRelation(e)) throw e; });
       for (const t of ["merimen_credentials", "merimen_workshops", "merimen_connections", "merimen_otp", "ext_pairing_codes", "ext_installs"]) {
         await db.execute(sql`DELETE FROM ${sql.raw(t)} WHERE org_id IN ${arr}`);
       }
-      // the saved login is gone, so the signed authorisation ends too (plan #330); the row stays as history
-      await db.execute(sql`UPDATE login_authorisations SET revoked_at = now(), revoke_reason = 'admin wipe' WHERE org_id IN ${arr} AND revoked_at IS NULL`).catch((e) => console.error("wipe: authorisation revoke", errorKind(e)));
     }
   } catch (e) {
     console.error("wipe: database step failed", "user", userId, errorKind(e));

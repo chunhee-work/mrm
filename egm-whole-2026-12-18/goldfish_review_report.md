@@ -896,3 +896,26 @@ Late round-16 report (Merimen scripts): 2 more Major, fixed in the same commit.
 | # | Sev | Finding | Resolution |
 |---|---|---|---|
 | S48 | Nit | Accepted: one create retry loop instead of three (design drift, behaviour right); checkall hinge checks count qty-0 rows (a soft note only); one unreadable photo fails model naming for the case (sharp filters first); loop-ui webhook secret (loop off, S27); keep-alive thread start has no unit test (the sync_sessions half is tested); json.load(open()) left in mac_run / mac_phase; a signal kill named "worker restarted"; relogin_fetch shared `seen` (one caller); fetch_bytes old path not retried; plate lock folder error worded as busy; popup left open after a non-selecting workshop click (dry run stops); parallel tabs in multi-plate Mac runs (production runs one plate); hand-run read scripts; retry of a lost answer reports cut photos as "upload"; one failure reason shown per batch; stopped case's photos page shows the desk; case-fixes changes not logged; keep-open with an old Vercel token; replaced files' blobs kept until purge; timestamp columns rely on the UTC session zone; hard-test fakeUser id; migrate.ts file names in SQL |
+
+## Round 29
+
+10 fresh reviewers (Sonnet). Not clean: 1 Major fixed, 1 Major escalated to the owner.
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 157 | Major | The admin white-out deleted the saved Merimen login first and ended the signed authorisation after it, swallowing a failure of that second step: a database blip left an active authorisation with no login, so the firm could save a new login without signing again | The authorisation is ended first, in the same step; only a missing table is ignored (as the credentials DELETE route does); a failure stops the wipe. Tested (the row ends, another firm's stays) |
+| 158 | Minor | No test ran the production `cond()` in estfill.mjs; the Grille Front rule stripped the bracket twice; the login-only loop passed `_keep` not `keep_fn`; DECISIONS.md lacked the rounds 11-29 choices | A node test runs the real function; the rest fixed |
+
+### Escalated, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| E2 | Major | `price_lookup.py ref` returns `v[len(v)//2]`: for an even number of reference rows that is the UPPER middle value, not the median the log line and plan #246 say (2 rows RM20 / RM400 give RM400). It pushes manual prices up on about half of all lookups | Changing it moves real estimate prices, and the owner's confirmed prices (for example Mazda 3 Rear Wheelhouse RH RM1,356.58) were set against today's behaviour. The owner decides: true median, or keep "upper middle" and say so in the log line and docstring |
+
+### Settled in round 29, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S49 | Nit | Accepted: `4WD` in the pick-up words (a 4WD saloon becomes Tailgate, naming runs on the website photo model, the owner sees the names); alternatives list repeats the row's own name on the Mac naming.py path; Dependabot PRs skip the Strix scan; the post-submit watch ends early on a static error box (needs Merimen's real page); photo bytes held in memory per job; traceback wording; keep-alive visits ports one by one; fixed-position Continue button; rename / merimen_caseid COALESCE / recheck window 72 h / OTP double row / rewritePhoto race / profile block on a database error / credentials save order (all need a rare race or a second failure); dead `cap_reached` branch; downloads before the session check; stop_scripts then give-back drops the interrupted event text; uploadpar prints no LOGGEDOUT (phase_a reads the list next); env example names; DECISIONS gaps |

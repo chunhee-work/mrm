@@ -256,3 +256,11 @@ What the owner's Mac repo learned on 2026-12-09/10, brought here in the website'
 - A job cut off by a worker stop (deploy, restart) is given back with its try not counted, within a 20 s budget (no new call started in its last 5 s); what is left is returned by the restart take-back with its try counted.
 - After a rules change, recorded manual prices are priced again, except the person's settled answers (a typed price, a row removed in Merimen), which are kept.
 - A photo-model crash no longer makes a case deletable once the case is in Merimen or a Phase A/B job was made after the crash.
+
+## 2026-12-19: whole-project review (rounds 11-29) policy choices
+- The Merimen "Continue Session" keep-alive thread always runs (every slot count, with or without the doorbell) and also covers orgs with a step running: the click only hits a visible button, so it is harmless in a step's tab, and a busy org left out was logged out mid-run.
+- A create that createpar2 refused before pressing Next ("ERR … Next not pressed", nothing sent) is submitted once more at once (owner 2026-12-06: try once, then stop); such a line never counts as "may have saved" and a refused create drops its marks so Try again can run. The Handling Insurer retry counts that resubmit as a try.
+- The Damage Condition rules match the part name without its [bracket] (the bracket only says where the part sits; DBB1830 made general).
+- Near the 300-photo cap the photos that still fit are registered in file order; only the ones past the cap are refused, named as over the limit and removed.
+- The admin white-out ends the signed login authorisation BEFORE it deletes the saved login (as the credentials DELETE route does); a failure stops the wipe.
+- A blob download cut off part-way (IncompleteRead) is retried like any passing network blip.

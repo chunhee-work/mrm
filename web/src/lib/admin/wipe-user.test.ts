@@ -45,6 +45,7 @@ before(async () => {
   await db.execute(sql`INSERT INTO merimen_workshops (org_id, slot, name) VALUES ('orgA',1,'W'), ('orgB',1,'W')`);
   await db.execute(sql`INSERT INTO worker_sessions (org_id, wanted) VALUES ('orgA','run')`);
   await db.execute(sql`INSERT INTO merimen_cred_audit (org_id, user_id, action) VALUES ('orgA','ua','save')`);
+  await db.execute(sql`INSERT INTO login_authorisations (org_id, user_id, firm_name, signer_name, signer_position, account_email, locale, wording_version, wording_text) VALUES ('orgA','ua','Firm','Signer','Owner','target@example.com','en','v1','text'), ('orgB','ub','Firm B','Signer','Owner','other@example.com','en','v1','text')`);
   await db.insert(schema.jobs).values({ caseId: "ca1", step: "phase_a", state: "queued" });
   await db.insert(schema.paymentOrders).values({ id: "p1", orgId: "orgA", userId: "ua", provider: "mock", packId: "p", packTitle: "P", packVersion: 1, credits: 10, amountMinor: 1000, currency: "MYR", status: "paid" });
   await db.insert(schema.creditsLedger).values({ orgId: "orgA", delta: 10, reason: "purchase:p1" });
@@ -103,6 +104,9 @@ t("white-out empties the account but keeps the account, login, balance and the o
   assert.equal(await n(sql`SELECT count(*)::int AS n FROM worker_sessions WHERE org_id = 'orgA'`), 1); // the operator's worker row stays
   assert.equal(await n(sql`SELECT count(*)::int AS n FROM merimen_cred_audit WHERE org_id = 'orgA'`), 1); // audit history stays
   assert.equal(await n(sql`SELECT count(*)::int AS n FROM llm_calls WHERE user_id = 'ua'`), 1);
+  // review r29: the signed authorisation ends (the row stays as history); another firm's stays active
+  assert.equal(await n(sql`SELECT count(*)::int AS n FROM login_authorisations WHERE org_id = 'orgA' AND revoked_at IS NOT NULL AND revoke_reason = 'admin wipe'`), 1);
+  assert.equal(await n(sql`SELECT count(*)::int AS n FROM login_authorisations WHERE org_id = 'orgB' AND revoked_at IS NULL`), 1);
   assert.equal(await n(sql`SELECT count(*)::int AS n FROM audit_log WHERE action = 'user.wipe' AND detail NOT ILIKE '%example.com%'`), 1);
   // the other users are intact
   assert.equal(await n(sql`SELECT count(*)::int AS n FROM cases WHERE org_id = 'orgB'`), 1);

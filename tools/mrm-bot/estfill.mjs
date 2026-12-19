@@ -30,7 +30,7 @@ function cond(name){var n=(name||'').toLowerCase().replace(/sensor holes?/g,'hol
  if(/glass|window/.test(n))return'Cracked';
  if(/sensor/.test(n))return'Necessary';
  if(/clip|retainer|\bguide\b|nozzle|grommet|washer/.test(n))return'Necessary';
- if(/^(grille front|front grille)$/.test(n.replace(/\s*\[.*$/,'').trim()))return'Cut'; // review r14 / user FB438: Grille Front = Cut, not Broken (as merimen_estimate.py)
+ if(/^(grille front|front grille)$/.test(n.trim()))return'Cut'; // review r14 / user FB438: Grille Front = Cut, not Broken (as merimen_estimate.py)
  if(/trim|finisher|garnish|moulding|spoiler|skirt|extractor vent|\bvent\b|badge|emblem|grille|\bmask\b|valance|\bcover\b|cladding|\bflap\b|deflector/.test(n))return'Broken';
  if(/rim|tyre|wheel/.test(n))return'Bent';
  if(/absorber|control arm|tie rod|crossmember|drive ?shaft|stabilizer|\blink\b|knuckle/.test(n))return'Bent';
