@@ -123,11 +123,12 @@ export async function uploadPhotos(
     for (let attempt = 0; attempt < 2 && !(r && r.status < 500); attempt++) r = await post(`/api/cases/${caseId}/photos`, { photos: chunk }).catch(() => null);
     if (r?.ok) {
       // review r10: the server took the photos; a lost answer body is not "N photos failed" (the reload counts them)
-      const b = (await r.json().catch(() => null)) as { added: Photo[]; duplicates: string[]; rejected: string[] } | null;
+      const b = (await r.json().catch(() => null)) as { added: Photo[]; duplicates: string[]; rejected: string[]; limited?: string[] } | null;
       if (!b) { report.maybe += chunk.length; continue; }
       report.added.push(...b.added);
       report.duplicates.push(...b.duplicates);
       for (const name of b.rejected) report.failed.push({ name, reason: "upload" });
+      for (const name of b.limited ?? []) report.failed.push({ name, reason: "limit" }); // review r27: past the cap (the server removed their files)
     } else if (!r || r.status >= 500) {
       // review r11/r12: no answer at all, or a server fault (e.g. a time-out after the rows were written): the server may have
       // taken them (never "failed", files kept); the reload shows what arrived

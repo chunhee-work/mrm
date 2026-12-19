@@ -914,3 +914,11 @@ def test_a_try_that_typed_nothing_for_a_bad_key_is_not_asked_every_five_seconds(
     finally:
         crypto.open_secret = orig
     assert (out, again, later) == ("key_mismatch", None, "key_mismatch")
+
+
+def test_review_r27_busy_org_still_gets_the_keepalive(tmp_path):
+    """review r26/r27: an org with a step running is kept alive too (left out, its session was logged out mid-run)."""
+    kept = []
+    sync_sessions(cfg(tmp_path, WORKER_SLOTS="2"), SessRepo([row("o1", "connected")]), launch=lambda a: None,
+                  inspect=lambda p: {"urls": [LOGGED_IN], "has_password": False}, keep=kept.append, busy_orgs=lambda: {"o1"})
+    assert kept == [9222]

@@ -93,7 +93,7 @@ HTTP 方式下没有长连接，所以：领取 job 是**一条** `UPDATE … WH
 - Relabel/Reorder 页面整个进程一次只开一个（`merimen_photos.RELABEL_LOCK`）：同时开的改名窗口会互相关掉对方的弹窗（手工流程 batch 8 出过）。读照片、上传不受影响。这个页面的弹出窗口一拿到就记下它的标签页 id（上传文件的弹窗、建案时找工作坊的弹窗也一样），所以中途停掉 worker 也不会留下一个认不出的标签页。
 - 主标签页只读（白名单）：步骤只能读 `url`、`is_closed`，以及用 `context.new_page()` 开自己的标签页；其它一切（goto、click、locator、keyboard、frames、`context.pages`、`context.close` …）都报 `home_tab_write`，job 改为 `failed`，案子 `waiting_user`，等人看。
 - 会话标签页：开槽位时，记下的步骤标签页和由它们一层层弹出的窗口不算；其它标签页都算（人从主标签页点开的弹出窗口也算，两个就是 `several_tabs`）。`WORKER_SLOTS=1` 时弹出窗口照旧算标签页。只剩步骤标签页 = 已登出。步骤标签页弹出的窗口（和它们再弹出的）都记在这个 job 名下，job 结束时一起关掉，步骤自己先关了标签页也一样；它们的 id 在步骤下一次用标签页时读出来，也写进 `step_tabs.json`（worker 被 kill 也不会留下一个被当成主标签页的弹出窗口）。
-- 有 Merimen 步骤（Phase A、Phase B；`checks` 只是在等，不算）在跑的机构不跑 worker 自己的 keepalive（`cdp.mjs continue`，步骤自己就让会话保持活跃），所以它不会点到步骤标签页。`~/mrm-bot/keepalive.mjs`（CLAUDE.md：必须一直开着）也只按看得见的「Continue Session」按钮，点到步骤标签页上也只是保持会话，不会把标签页带去别的地方，照旧开着。一个卡住的步骤会让这个机构的 keepalive 一直停着，看 `still running` 那一行。
+- 有 Merimen 步骤在跑的机构也照样跑 worker 自己的 keepalive（`cdp.mjs continue`；review r26：以前不跑，20 槽时会话在跑到一半被登出）。它只按看得见的「Continue Session」按钮，点到步骤标签页上也无害。`~/mrm-bot/keepalive.mjs`（CLAUDE.md：必须一直开着）也只按看得见的「Continue Session」按钮，点到步骤标签页上也只是保持会话，不会把标签页带去别的地方，照旧开着。
 - 开槽位时每个 job 在 stdout 写两行：`slot-N job <id> <step> start <时间>` 和 `slot-N job <id> <step> end <时间> after <秒> s`，试运行看两个案子是否同时在跑就看这两行。
 - 截图（开槽位）：只截 job 自己还开着的标签页（显示的就是这个案子）；没有开着的、或者这个 job 的标签页跳到过别的案子，就不截，stderr 写一行 `screenshot skipped`。从不截主标签页、从不截别的 job 的标签页。
 - 照片模型（DINOv2 在 CPU 上）一次只跑一个。
@@ -208,5 +208,5 @@ Worker 用本机 Chrome 里已登录的 Merimen 标签页（Playwright 连本机
 ### 门铃（`WORKER_DOORBELL=on`，计划 #273）
 - 网站每次写数据库之后，往 R2 的 `doorbell/ring` 放一个新对象；worker 每个轮询（`POLL_SECONDS`）只对它做一次 HEAD。门铃变了、有 job 在跑、最近 180 秒内有动静、还有排队的 job（最多 30 分钟）、或每 `WORKER_IDLE_FULL_SECONDS`（默认 1800）一次保底巡检，才走完整的一轮（问 Neon）；其余是安静轮：不碰 Neon，只写 R2 心跳（`heartbeat/<WORKER_ID>.json`，每 20 秒）。Neon 因此可以自动休眠。
 - 需要 R2 已配置（`R2_*`）。不设 `WORKER_DOORBELL`，行为和以前完全一样。R2 出错一律当作门铃响了（走完整一轮）。
-- Merimen 的「Continue Session」点击在这个模式下由独立线程负责（两种槽数都一样）。
+- Merimen 的「Continue Session」点击一直由独立线程负责（两种槽数、开不开门铃都一样；review r26）。
 - 回滚：去掉 `WORKER_DOORBELL`，重启 worker。

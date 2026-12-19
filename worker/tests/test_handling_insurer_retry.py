@@ -116,3 +116,29 @@ def test_review_r26_refused_before_next_drops_the_marks_and_the_stop_names_that_
 def test_review_r26_next_mark_kept_when_a_try_pressed_next(pa, tmp_path):
     pa.submit_result(PLATE, [NOTPRESSED])  # create_next still there (fixture): something may have gone out
     assert os.path.exists(tmp_path / "case1" / f"create_submitted_{PLATE}")
+
+
+def test_review_r27_refused_before_next_then_handling_insurer_is_still_retried(pa):
+    """review r27: try 1 refused before Next (nothing sent), the at-once resubmit got "must have Handling Insurer indicated": the
+    owner's retry still runs, counting the resubmit as a try, and its success makes one case."""
+    first = NOTPRESSED + "\n" + REFUSED
+    subs, waits = [], []
+
+    def submit(plates):
+        subs.append(list(plates))
+        return MADE
+
+    lines, n = pa.retry_handling_insurer([PLATE], first, submit, lambda: WL, sleep=waits.append, sent={PLATE: 2})
+    assert subs == [[PLATE]] and n[PLATE] == 3
+    assert pa.create_stops([PLATE], lines, n) == []
+    pa.submit_result(PLATE, lines)
+    assert pa.new_rows(PLATE, {}) == ["777"]
+
+
+def test_review_r27_refused_before_next_then_any_refusal_drops_the_marks(pa, tmp_path):
+    """review r27: try 1 refused before Next, try 2 refused by Merimen: nothing was made, so the marks go (Try again can run)."""
+    lines = [NOTPRESSED, OTHER]
+    assert not pa.err_maybe_sent(PLATE, lines) and pa.err_maybe_sent(PLATE, [f"{PLATE}: ERR timeout after Next"])
+    pa.submit_result(PLATE, lines)
+    assert not os.path.exists(tmp_path / "case1" / f"create_submitted_{PLATE}")
+    assert not os.path.exists(tmp_path / "case1" / f"create_next_{PLATE}")

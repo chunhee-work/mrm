@@ -166,7 +166,7 @@ def submit_result(p, lines):
             try: os.remove(f)
             except OSError: pass
     elif mine and all("caseid=?" in l and "MSG=" in l and "MSG=[]" not in l and "DUPCONFIRM" not in l and "dsp_clmreg" in l for l in mine) \
-            and not any(re.match(rf"\s*{re.escape(p)}:+\s*ERR", l) for l in lines):   # a try that ended in ERR may have saved
+            and not err_maybe_sent(p, lines):   # a try that ended in ERR may have saved
         for f in (_mark(p), _next(p)):
             try: os.remove(f)
             except OSError: pass
@@ -193,6 +193,12 @@ def not_pressed(p, lines):
     return bool(mine) and re.match(rf"\s*{re.escape(p)}:+\s*ERR .*Next not pressed", mine[-1]) is not None
 
 
+def err_maybe_sent(p, lines):
+    """review r27: a try of the plate ended in ERR after Next may have been pressed (it may have saved). createpar2's own refusal
+    before Next ("ERR … Next not pressed") sent nothing, so it never counts."""
+    return any(re.match(rf"\s*{re.escape(p)}:+\s*ERR", l) and "Next not pressed" not in l for l in lines)
+
+
 def form_refused(l):
     """A create line where Merimen answered the form with a message and stayed on it (no duplicate-warning page): no case was made."""
     return "caseid=?" in l and "MSG=" in l and "MSG=[]" not in l and "DUPCONFIRM" not in l and "dsp_clmreg" in l
@@ -203,14 +209,14 @@ def handling_insurer_refused(p, lines):
     line of it ended in ERR (a try that ended in ERR may have saved)."""
     mine = _mine(p, lines)
     return bool(mine) and all(form_refused(l) and HANDLING_INSURER.search(l.split("MSG=", 1)[1]) for l in mine) \
-        and not any(re.match(rf"\s*{re.escape(p)}:+\s*ERR", l) for l in lines)
+        and not err_maybe_sent(p, lines)
 
 
-def retry_handling_insurer(todo, out, submit, read_wl, sleep=time.sleep, tries=CREATE_TRIES):
+def retry_handling_insurer(todo, out, submit, read_wl, sleep=time.sleep, tries=CREATE_TRIES, sent=None):
     """Website worker: submits the plates whose create Merimen refused with "must have Handling Insurer indicated" again, CREATE_WAIT_S
     apart, until they go through or `tries` tries were made. `submit(plates)` -> the createpar2 output of one submit, `read_wl()` ->
     wl.mjs output. Returns (the lines of every try, {plate: tries made})."""
-    lines = out.splitlines(); n = {p: 1 for p in todo}
+    lines = out.splitlines(); n = {p: (sent or {}).get(p, 1) for p in todo}   # review r27: the at-once resubmit counts as a try
     wait = [p for p in todo if handling_insurer_refused(p, lines)]
     while True:
         wait = [p for p in wait if n[p] < tries]
@@ -567,7 +573,7 @@ def main():
                 except OSError: pass
             print(f"   create again (a field did not take, Next was not pressed, nothing sent): {', '.join(np_)}", flush=True)
             o1 = safe("createpar2_sinar.mjs", ",".join(np_), "session_base.txt", cf, "submit", timeout=2400) or ""
-            print("\n".join("   " + l for l in o1.splitlines() if "=>" in l or ": ERR " in l))
+            print("\n".join("   " + l for l in o1.splitlines() if "=>" in l))   # review r27: its ERR goes through the create note below
             out += "\n" + o1
         for l in out.splitlines() if WORKER else []:
             # why a submit shows no case (not a stop of its own: the case may be made and found in the worklist below; s4 says it
@@ -581,6 +587,8 @@ def main():
                 CREATE_NOTE[m_.group(1)] = "Merimen showed: " + l.split(" D=", 1)[1].strip()[:160]
             elif "=>" in l and "caseid=?" in l and " HINT=[" in l:
                 CREATE_NOTE[m_.group(1)] = "the form says: " + l.split(" HINT=", 1)[1].split(" => ")[0].strip()[:160]
+            elif "=>" in l:   # review r27: a later try got an answer: an earlier try's note no longer says why
+                CREATE_NOTE.pop(m_.group(1), None)
         # 2026-11-04: retry a failed create once at once (batch 9 TDG7387 failed then worked on a manual re-run, ~10 min lost).
         # Only when Merimen REJECTED the form (MSG=... and still on dsp_clmreg): no case was made, so a retry cannot duplicate one.
         # Mac 2026-12-10 b16: TBG379 + TBW2429 (Zurich General Takaful) came back "must have Handling Insurer indicated" while Merimen was still
@@ -604,7 +612,7 @@ def main():
             fail = [l.split()[0].rstrip(":") for l in o2.splitlines() if "=>" in l and form_refused(l) and HANDLING_INSURER.search(l)]
         if WORKER:
             every, tried = retry_handling_insurer(todo, out, lambda ps: safe("createpar2_sinar.mjs", ",".join(ps), "session_base.txt", cf, "submit", timeout=2400),
-                                                  lambda: safe("wl.mjs"))
+                                                  lambda: safe("wl.mjs"), sent={p: 2 for p in np_})
             out2 = "\n".join(every[len(out.splitlines()):])
             for l in out2.splitlines():   # review r26: a retry's own ERR is the reason s4 gives, not the first try's
                 m_ = re.match(r"\s*(\S+?):+\s", l)

@@ -57,13 +57,15 @@ def test_review_r24_photo_job_mails_after_its_own_longer_limit():
         def owner_email(self, org):
             return "o@x"
     progress.start(71, org_id="o1", plate="PH1", step="photo_model")
-    cfg = SimpleNamespace(mailer=lambda to, subj, html: mails.append(subj))
+    cfg = SimpleNamespace(mailer=lambda to, subj, html: mails.append(subj + "\n" + html))
     r = R({"o1"})
     progress._JOBS[71]["last"] -= (alerts.PHOTO_STUCK_MIN - 1) * 60
     assert alerts.check(cfg, r, now=lambda: 1e6) == []
     progress._JOBS[71]["last"] -= 2 * 60
     assert alerts.check(cfg, r, now=lambda: 1e6) == ["stuck:71"]
-    assert "90" in mails[0] and "15" not in mails[0]  # review r26: the subject states the photo limit
+    subj, body = mails[0].split("\n", 1)
+    assert "90" in subj and "15" not in subj  # review r26: the subject states the photo limit
+    assert "15 minutes" not in body and "5 minutes plus 8 s a photo" in body  # review r27: the body states the real model limit
     progress.end(71)
 
 

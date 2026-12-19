@@ -353,6 +353,25 @@ test("upload: only noted, existing files are registered; identical files are ski
   assert.equal((await s.registerPhotos(c, orgId, Array(41).fill(a))).status, 400);
 });
 
+test("upload near the cap: the photos that still fit go in, the rest are named as over the limit and not kept (review r27)", opts, async () => {
+  const { s } = await kit();
+  const { MAX_PHOTOS } = await import("../src/lib/photos/rules");
+  const { orgId, id, c } = await newCase("uploaded", MAX_PHOTOS - 2);
+  const mk = async (tag: string) => {
+    const blobPath = `${orgId}/${id}/photos/${tag}-f-IMG.jpg`, thumbPath = `${orgId}/${id}/photos/${tag}-s-IMG.jpg`;
+    for (const p of [blobPath, thumbPath]) { await s.noteUpload(c, orgId, p, null); writeFileSync(fileOf(p), "jpeg"); }
+    return { blobPath, thumbPath, name: `${tag}.jpg`, size: 4, hash: null };
+  };
+  const items = [await mk("cap1"), await mk("cap2"), await mk("cap3"), await mk("cap4")];
+  const r = await s.registerPhotos(c, orgId, items);
+  assert.equal(r.status, 200);
+  assert.deepEqual((r.body.added as { srcName: string }[]).map((p) => p.srcName), ["cap1.jpg", "cap2.jpg"], "the first ones, in file order");
+  assert.deepEqual(r.body.limited, ["cap3.jpg", "cap4.jpg"]);
+  assert.ok(!existsSync(fileOf(items[2].blobPath)) && existsSync(fileOf(items[0].blobPath)), "only the refused photos' files go");
+  const full = await s.registerPhotos(await caseNow(orgId, id), orgId, [await mk("cap5")]);
+  assert.deepEqual([full.status, full.body.error], [400, "limit"], "a full case refuses the whole request");
+});
+
 test("cleanup: an upload never registered is removed after a day; a fresh one stays", opts, async () => {
   const { s, db, schema, sql, eq } = await kit();
   const { orgId, id, c } = await newCase("naming", 0);

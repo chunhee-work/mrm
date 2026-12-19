@@ -855,3 +855,27 @@ Late round-16 report (Merimen scripts): 2 more Major, fixed in the same commit.
 | # | Sev | Finding | Resolution |
 |---|---|---|---|
 | S46 | Nit | Accepted: labour_table files in the price-rules hash (labour prices); the hash changes once at this deploy; drop rule counts zip groups like PDFs (no differing case found); photo limit fixed at 90 min (about 700 photos); checks in the submit run only (a dry-run ERR would stop without a retry); ddlbInjury / Settlement Type / chkCOVERNOTE / TPOWN double-click need the live form; reportpar phone numbers in a failed-save line; MANUAL_PRICES / WORKER_PLAN_BESIDE_PHOTOS / WORKER_SLIM readers without strip; relogin tab left open when the 70 s deadline fires inside open() or the output is unreadable; authorisation double-sign on a lost answer; retryModel double click; Ctrl+Z dropped while saving; NeedCard dead branch; workshop upsert after a delete; late claim held for the lease; R2 404 retried; needs_pg skips without CI raise; claim_cost seed guard; smoke.mjs symlink path; admin isMarked fail-open; platforms monthly overage and busy count; labour round-24→25 window (never ran in production); fillprices / apply_plan parse tests |
+
+## Round 27
+
+10 fresh reviewers. Not clean: 3 Major (one found by five reviewers), all fixed below.
+
+### Earlier fixes corrected
+
+| # | Finding | Fix |
+|---|---|---|
+| 147/148 (again) | After the at-once resubmit, try 1's "ERR … Next not pressed" line (nothing sent) still counted as "may have saved": a Handling Insurer refusal on try 2 was never retried, the marks of a create Merimen refused stayed, the stop quoted try 1's reason and said "a case may exist", and Try again stopped for good ("remove create_submitted") | One rule (`err_maybe_sent`): a refusal before Next never counts as sent. The Handling Insurer retry runs and counts the resubmit as a try; a refused create drops its marks; a later answer clears the older note; the resubmit's raw ERR line is no longer printed as a stop. Playbook 02 states the one retry. Tested both orders |
+
+### New findings fixed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 152 | Major | A document or photo download cut off part-way (IncompleteRead, an HTTPException) was not retried: three blips failed the case with "Worker error" | The download retry catches it too |
+| 153 | Major | Near the 300-photo cap a whole 40-photo chunk was refused and its files deleted, while a later smaller chunk went in: the opening photos of a batch were lost | The photos that fit go in in file order; only the ones past the cap are refused, named and removed. Tested |
+| 154 | Minor | A duplicate's clean-up could delete another stored photo's small copy (IMG_1.jpeg / IMG_1.jpg); finish.py's hinge-only record was read as "other case"; the photo mail gave the wrong model limit; dead keep-alive code; stale keep-alive docs; the busy-org keep-alive and the mail body had no test; hard-test filter did nothing; photo rules comment said "names with Claude" | Fixed and tested |
+
+### Settled in round 27, not changed
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S47 | Nit | Accepted: more createpar2 pre-Next checks (time, date, damage type, loss text, TMI class) need the live form (E1/S33); chklogin fallback OK on an error page; hand-run grabsess / relogin.example file mode; estfill re-apply overwrites a hand-corrected damage condition (owner rule: the plan is applied as planned); billing banner after 2 min; Anthropic cost_report fallback 30 days (production uses analytics); plan-gate start-of-comment / rerun-in-progress / Strix run file / dropped queued review (S27, same-repo writers only); keep-alive keeps a dead port when the doorbell is off (node run only); planner beside photos ignores a withdrawn 完成 (cost only); head-start tests use the default lock dir (dead pids dropped); CREDITS_ENFORCE switch-on window (CREDITS_ENFORCE is off, escalated with it); store short-read test |

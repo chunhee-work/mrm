@@ -135,8 +135,8 @@ def _check(cfg, repo, *, now=time.time) -> list[str]:
             continue
         mins = PHOTO_STUCK_MIN if j.get("step") == "photo_model" else STUCK_MIN  # review r25: the limit actually used
         if j.get("step") == "photo_model":  # review r26: the photo step's own limits, not the reading/script ones
-            limit = ("照片模型本身约 10 分钟加每张照片 8 秒会被结束，但下载模型没有时间上限，所以可能一直卡着，请重启 worker。",
-                     "The photo model itself is ended after about 10 minutes plus 8 s a photo, but the model download has no "
+            limit = ("照片模型本身约 5 分钟加每张照片 8 秒（至少 10 分钟）会被结束，但下载模型没有时间上限，所以可能一直卡着，请重启 worker。",
+                     "The photo model itself is ended after about 5 minutes plus 8 s a photo (at least 10 minutes), but the model download has no "
                      "limit, so it may stay stuck: please restart the worker.")
         else:
             limit = ("这一步到了时间上限会被结束（读文件和规划 15 分钟，脚本 2 小时），期间其他案子要排队；如果一直这样，请看一下工作电脑或重启 worker。",

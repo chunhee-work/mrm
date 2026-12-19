@@ -67,8 +67,8 @@ _RULES = None
 
 
 def load_rules():
-    """(name_map.final, name_rules). They ship in the same image, so a failed import is a deploy bug: fail the job (the website then
-    names the photos with Claude) instead of storing raw, unmerged or banned names. Loaded once; the lock keeps two job threads from
+    """(name_map.final, name_rules). They ship in the same image, so a failed import is a deploy bug: fail the job (it shows as failed
+    and the photos can be named by hand on the desk) instead of storing raw, unmerged or banned names. Loaded once; the lock keeps two job threads from
     changing sys.path at the same time."""
     global _RULES  # noqa: PLW0603
     with _RULES_LOCK:

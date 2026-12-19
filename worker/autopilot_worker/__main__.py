@@ -1190,8 +1190,7 @@ def main() -> None:
     alive.start()
 
     def keep_fn(port: int) -> None:
-        if alive:
-            alive.add(port)
+        alive.add(port)
         _keep(port)
 
     master = b""
@@ -1320,12 +1319,6 @@ def main() -> None:
         return
 
     _give_back_on_stop(cfg, repo)
-
-    # one slot: a job blocks the housekeeping pass for its whole length, so "Continue Session" is clicked from a thread too
-    # (Merimen logged a busy session out ~30 min after each login: keepalive.py)
-    if alive is None:
-        alive = _KeepAlive(_keep)
-        alive.start()
 
     def _keep_and_track(port: int) -> None:
         alive.add(port)
