@@ -158,7 +158,7 @@ def one(p):
     # axle and no LH / RH sensor row there -> qty 2 (the comment below then adds "Rear LH & Rear RH")
     sq = {}
     for ax in ("Front", "Rear"):
-        one = [x for x in R if re.match(rf"^(Bumper {ax} Sensor|{ax} Bumper Sensor)\b(?!.*\b(LH|RH)\b)", x[0], re.I)]
+        one = [x for x in R if re.match(rf"^(Bumper {ax} Sensor|{ax} Bumper Sensor)\b(?!.*\b(LH|RH)\b)", x[0], re.I) and str(x[1]).strip() != "0"]   # r30: a row left at qty 0 stays 0
         sided = [x for x in R if re.search(r"Sensor", x[0], re.I) and re.search(rf"\b{ax}\b", x[0], re.I) and re.search(r"\b(LH|RH)\b", x[0])]
         if len(one) == 1 and not sided and str(one[0][1]).strip() != "2":
             sq[re.sub(r"\s*\[.*$", "", one[0][0]).strip()] = 2
@@ -197,13 +197,13 @@ def one(p):
         if gone: out.append("side comment taken off: " + ", ".join(gone))
         for k in left: print(f"{p} comment NOT SET {k.lstrip('=')} (side comment not taken off)", flush=True)
     # playbook 07/08 (user 2026-12-11, web WUH1984: both Bumper Clips rows left at 1): every Bumper Clips row = 15, one set per bumper
-    cq = [x for x in R if re.match(r"^Bumper Clips\b", x[0], re.I) and str(x[1]).strip() != "15"]
+    cq = [x for x in R if re.match(r"^Bumper Clips\b", x[0], re.I) and str(x[1]).strip() not in ("15", "0")]
     if cq:
         o = safe("setqty.mjs", c, e, "session_base.txt", json.dumps({"Bumper Clips": "15"})); out.append("clips qty 15: " + (o.strip()[-120:] or str(len(cq)))); DIRTY.add(p)
         for x in cq:
             x[1] = "15"
     # user 2026-12-11: every Cowl Grille Clips row = 9
-    wq = [x for x in R if re.search(r"Cowl.*Clip|Clip.*Cowl", x[0], re.I) and str(x[1]).strip() != "9"]
+    wq = [x for x in R if re.search(r"Cowl.*Clip|Clip.*Cowl", x[0], re.I) and str(x[1]).strip() not in ("9", "0")]
     if wq:
         o = safe("setqty.mjs", c, e, "session_base.txt", json.dumps({_key(x): "9" for x in wq})); out.append("cowl clips qty 9: " + (o.strip()[-120:] or str(len(wq)))); DIRTY.add(p)
         for x in wq:

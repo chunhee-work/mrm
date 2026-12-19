@@ -187,6 +187,9 @@ def test_the_start_lines_name_a_switch_that_is_set_but_not_on():
     assert "RESEND_API_KEY and EMAIL_FROM not set" in text  # review r19: no mail at all is said at start
     env.update(RESEND_API_KEY="k", EMAIL_FROM="a@example.invalid")
     assert "sends no email" not in "\n".join(m._say_merimen_path(Cfg(), env=env, out=lambda l: None))
+    env.update(MERIMEN_CREATE_ONLY_CASE="123", MERIMEN_RELOGIN="on", MERIMEN_LOGIN="")  # review r30
+    t2 = "\n".join(m._say_merimen_path(Cfg(), env=env, out=lambda l: None))
+    assert "MERIMEN_CREATE_ONLY_CASE is set" in t2 and "MERIMEN_RELOGIN is on but MERIMEN_LOGIN is not on" in t2
 
 
 def test_a_check_that_never_reached_merimen_is_put_back_not_stopped():
@@ -357,3 +360,11 @@ def test_a_rejection_shown_as_plain_page_text_is_read_and_a_help_link_is_not(mon
     assert classify_login(url=u, has_password=True, body="Your account has been locked for 15 minutes") == "locked"
     assert classify_login(url=u, has_password=True, body="Forgot your User ID or Password? Enter the security code OTP") == "unknown"
     assert classify_login(url=u, has_password=False, body="invalid password") == "unknown"
+
+
+def test_parse_rows_skips_a_node_warning_before_the_json():  # review r30
+    import sys
+    sys.path.insert(0, "tools/step2")
+    import side_guard
+    out = '(node:1) [DEP0040] DeprecationWarning: x\n[["Bumper Clips","0"]]'
+    assert side_guard.parse_rows(lambda: out, tries=1, sleep=lambda s: None) == [["Bumper Clips", "0"]]

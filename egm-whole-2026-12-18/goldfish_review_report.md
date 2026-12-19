@@ -919,3 +919,17 @@ Late round-16 report (Merimen scripts): 2 more Major, fixed in the same commit.
 | # | Sev | Finding | Resolution |
 |---|---|---|---|
 | S49 | Nit | Accepted: `4WD` in the pick-up words (a 4WD saloon becomes Tailgate, naming runs on the website photo model, the owner sees the names); alternatives list repeats the row's own name on the Mac naming.py path; Dependabot PRs skip the Strix scan; the post-submit watch ends early on a static error box (needs Merimen's real page); photo bytes held in memory per job; traceback wording; keep-alive visits ports one by one; fixed-position Continue button; rename / merimen_caseid COALESCE / recheck window 72 h / OTP double row / rewritePhoto race / profile block on a database error / credentials save order (all need a rare race or a second failure); dead `cap_reached` branch; downloads before the session check; stop_scripts then give-back drops the interrupted event text; uploadpar prints no LOGGEDOUT (phase_a reads the list next); env example names; DECISIONS gaps |
+
+## Round 30 (10 Sonnet reviewers)
+
+Fixed:
+- #159 (Major) `finish.py`: a Bumper Clips / Cowl Grille Clips / lone side-less sensor row left at qty 0 was reset to 15 / 9 / 2 on every 完成 (about RM150 extra). Rows at qty 0 are now left alone, as checkall.py already accepts them.
+- #160 (Major) `MERIMEN_CREATE_ONLY_CASE` left in the worker env would run every other case as TEST with no stop. The start-up lines now warn when it is set; `.env.example` names it as "do not set".
+- #161 (Nit) a `MERIMEN_RELOGIN=on` with `MERIMEN_LOGIN` not on now warns at start-up.
+- #162 (Nit) `side_guard.parse_rows` survives a Node warning with a "[" before the JSON.
+- #163 (Nit) `closetabs.mjs` prints host + path + fuseaction only, never the query string.
+
+Escalated to the owner (not counted): E3 `tools/merimen-part-prices-data.md` carries real claim plates in a public repo (7,173 headings); the fix is a hash or running number instead of the plate plus a history-rewrite decision.
+
+Settled (S50): the other Nits (Python 3.10 `fromisoformat`, pre-work DbError counts a try, stuck-mail wording, health `chrome: True`, debitCase last-credit burst, check stops without a button, stale `cases.error`, four Damage Condition copies, Claude naming fallback code, `RELOGIN_BUSY_WAIT`, price_lookup first candidate path, `rc_api` / `intake` legacy scripts).
+Reviewers with no Blocker or Major: worker-merimen, mrm-bot, web-api, web-pages, web-admin-db, rules-ci, worker-core, design.
