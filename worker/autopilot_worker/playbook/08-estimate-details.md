@@ -33,6 +33,7 @@
 
 ## Damage conditions — never empty (user 2026-10-24)
 - ⭐⭐ **Every part row must have a Damage Condition. Never leave one empty.** Check every case with `node emptycond.mjs ids.txt` (prints rows with an empty condition) and fill them (`fillempty.mjs`) until every case prints `[]`.
+- **Front Pillar Inner LH/RH → "Broken"** (user 2026-12-20, JMS1491; estfill.mjs cond()).
 - **Rooflining → "Broken"** (KCM8604 was left empty; estfill.mjs cond() now has it).
 
 ## Row comments
