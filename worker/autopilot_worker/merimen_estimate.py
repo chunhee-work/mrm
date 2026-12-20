@@ -20,6 +20,7 @@ from .merimen_create import CLAIMS, redact, session_query
 _COND = [
     (r"spare wheel retainer", "Bent"),  # user 2026-11-04
     (r"roof ?lining", "Broken"),  # user 2026-10-24
+    (r"front pillar inner", "Broken"),  # user 2026-12-20 JMS1491
     (r"bumper.*retainer", "Bracket cracked"),
     (r"bracket", "Bracket cracked"),
     (r"weather sheeting|wheel hub|wheel bearing", "Necessary"),
