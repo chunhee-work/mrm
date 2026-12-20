@@ -294,11 +294,9 @@ function edit(r,f,paste){const nm=f.querySelector(".nm");if(!nm)return;const inp
  inp.addEventListener("paste",ev=>{const tx=(ev.clipboardData&&ev.clipboardData.getData("text")||"").replace(/\s+/g," ").trim();if(!tx)return;ev.preventDefault();inp.value=tx;fin(true)});
  inp.onkeydown=ev=>{if(ev.key==="ArrowDown"&&SL.length){ev.preventDefault();SI=Math.min(SI+1,SL.length-1);sug()}
   else if(ev.key==="ArrowUp"&&SL.length){ev.preventDefault();SI=Math.max(SI-1,0);sug()}
-  else if(ev.key==="Enter"){ev.preventDefault();if(!box.hidden&&SL[SI])inp.value=SL[SI];fin(true)}else if(ev.key==="Escape"){ev.preventDefault();fin(false)}};inp.onblur=()=>fin(true);
- // save without Enter: a name picked from the list saves at once; typed text saves 3 s after the last key (user 2026-10-23)
- let tm;inp.addEventListener("input",ev=>{clearTimeout(tm);SI=0;sug();const v=inp.value.replace(/\s+/g," ").trim();if(!v)return;
-  // the 3 s auto-save only when nothing else is offered (a new name or an exact one), never while choosing from the list
-  if(SL.length>1||(SL.length===1&&SL[0].toLowerCase()!==v.toLowerCase()))return;tm=setTimeout(()=>fin(true),3000)})}
+  else if(ev.key==="Enter"){ev.preventDefault();if(!box.hidden&&SL[SI])inp.value=SL[SI];fin(true)}else if(ev.key==="Escape"){ev.preventDefault();fin(false)}};inp.onblur=()=>fin(false);
+ // user 2026-12-20: no auto-save while typing (the old 3 s timer is gone) and none on leaving the box; a typed name saves only with Enter (or a click on a list item)
+ inp.addEventListener("input",()=>{SI=0;sug()})}
 let CLIP="",UNDO=[];
 // 2026-11-04 (user: faster naming) keyboard on a computer: the card under the mouse (or moved to with J/K) is "current".
 // user 2026-11-04: J/↑ previous · K/↓ next · 1/2/3 = pick that "其他可能" option · E edit · Enter Enter = 完成 this case and go right · C copy · V paste · ⌘Z / Ctrl+Z undo the last change · < / > previous / next case
