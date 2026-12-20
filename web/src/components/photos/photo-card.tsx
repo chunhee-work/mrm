@@ -160,7 +160,7 @@ function PhotoCardInner({ p, n, total, src, eager, current, editing: editing0, c
                   if (e.key === "Enter") { e.preventDefault(); a.commitEdit(true, true); }
                   else if (e.key === "Escape") { e.preventDefault(); a.cancelEdit(); }
                 }}
-                onBlur={() => a.commitEdit(true)}
+                onBlur={() => a.cancelEdit()} // user 2026-12-20: leaving the box does not save; only Enter does
                 onClick={(e) => e.stopPropagation()}
                 className={`${compact ? "min-h-[42px]" : "min-h-[48px]"} w-full rounded-[12px] border border-ice bg-panel px-3.5 text-[16px] font-semibold text-fg outline-none ring-2 ring-ice/20 placeholder:font-normal placeholder:text-mute/60`}
               />

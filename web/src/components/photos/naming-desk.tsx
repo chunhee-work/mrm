@@ -761,7 +761,7 @@ export default function NamingDesk({ orgId, tabs: firstTabs, initialId, initial,
       setEditing({ ...e, text, hint: null, guard: undefined });
       if (idle.current) clearTimeout(idle.current);
       if (picked && inList(text.trim())) { commitEdit(true); return; } // chosen from the list: saved at once
-      idle.current = setTimeout(() => commitEdit(false), 1000); // typing: saved a second after the last key
+      // user 2026-12-20: typing never saves by itself (the 1 s auto-save is gone); Enter or a pick from the list saves
     },
     commitEdit: (close, confirmed) => {
       const e = editingRef.current;
