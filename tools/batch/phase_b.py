@@ -251,16 +251,14 @@ def main():
     o = subprocess.run([sys.executable, ND, "final", rep, db, *plates], capture_output=True, text=True)
     fo = (o.stdout + o.stderr).strip()
     print("1 final names:", fo[-400:])
-    for l in fo.splitlines():  # review r14: the NEEDS A NAME stop line in full, however long the cut above is
+    for l in fo.splitlines():  # review r14: the NEEDS A NAME line in full, however long the cut above is (a note on the case)
         if "NEEDS A NAME" in l and l not in fo[-400:]: print(l)
     if o.returncode != 0:   # review 2026-12-18: the old final_<P>.json (model names) must never stand in for the user's final names
         print(f"STOP: {' '.join(plates)} naming.py final failed (exit {o.returncode}): no final names, nothing was changed in Merimen"); sys.exit(1)
-    stop = "STOP" in fo   # no names_ready_<P> below when a name is still open
     o = subprocess.run([sys.executable, ND, "plan", rep, b, *plates], capture_output=True, text=True)
     print("2 photoplan:", (o.stdout + o.stderr).strip()[-200:])
     if o.returncode != 0:
         print(f"STOP: {' '.join(plates)} naming.py plan failed (exit {o.returncode}): no photo plan, nothing was changed in Merimen"); sys.exit(1)
-    stop = stop or "STOP" in (o.stdout + o.stderr)
     newplan = {p: json.load(open(PPF)).get(p, []) for p in plates}
     # 2026-12-22 speed job: the Step 2 draft needs only the final names, never the photos in Merimen, so it is built BEFORE the photo work
     # (it used to wait for the whole upload / relabel). Then names_ready_<P> says: final names, extras, photoplan and draft are written.
@@ -284,10 +282,10 @@ def main():
                         os.remove(os.path.join(H, "s2", n))
                     except OSError:
                         pass
-                print(f"   NOTE {p}: draft plan failed (exit {r.returncode}): {' '.join((r.stderr or r.stdout or '').split())[-120:]}")
+                print(f"   {p}: draft plan failed (exit {r.returncode}): {' '.join((r.stderr or r.stdout or '').split())[-120:]}")
         print(f"4 {p}: new names {changed or '-'} | removed {gone or '-'}" + ("" if os.path.exists(cat) else " | NO head-start catalogue"))
         json.dump({"new": changed, "removed": gone}, open(os.path.join(b, f"revise_{p}.json"), "w"), indent=1)
-        if not TEST and not stop and after and newplan[p] and os.path.exists(os.path.join(rep, f"extras_{p}.json")):
+        if not TEST and after and newplan[p] and os.path.exists(os.path.join(rep, f"extras_{p}.json")):
             os.makedirs(os.path.join(b, "db"), exist_ok=True)
             mk = os.path.join(b, "db", f"names_ready_{p}"); tmp = mk + f".{os.getpid()}.tmp"
             open(tmp, "w").write(str(int(time.time()))); os.replace(tmp, mk)   # one atomic write

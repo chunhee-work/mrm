@@ -842,7 +842,7 @@ def main():
         print("   " + (rb.stdout.strip().splitlines() or ["naming page not built"])[-1][:120])
         if rb.returncode != 0:  # review r15: never silent (the worker's own names stand; the build only re-applies the rules)
             tail_ = " ".join((rb.stderr or rb.stdout or "").split())[-120:]  # r16: one line, with the plates, so the case sees it
-            print(f"   NOTE {' '.join(ok)}: naming page build failed (exit {rb.returncode}): {tail_}")
+            print(f"   {' '.join(ok)}: naming page build failed (exit {rb.returncode}): {tail_}")
         db0 = os.path.join(b, "db0"); os.makedirs(os.path.join(db0, "names"), exist_ok=True); os.makedirs(os.path.join(db0, "orders"), exist_ok=True)
         open(os.path.join(db0, "orders", ".listed"), "w").close()   # 2026-11-04: Phase A has no user edits yet; naming.py final refuses to run without this (batch 8 photo upload crashed)
         # website worker: no plate left (a STOP above) -> naming.py with no plates would mean EVERY rows_*.json and rewrite
@@ -888,7 +888,7 @@ def main():
                         os.remove(os.path.join(H, "s2", n))
                     except OSError:
                         pass
-                return f"{p}: NOTE draft plan failed (exit {r.returncode}): {' '.join((r.stderr or r.stdout or '').split())[-120:]}"
+                return f"{p}: draft plan failed (exit {r.returncode}): {' '.join((r.stderr or r.stdout or '').split())[-120:]}"
             return f"{p}: catalogue {len(json.load(open(os.path.join(H, 's2', f'cat_{p}.json')))['cat'])} items, draft plan ok"
         for l in par(cat, ok):
             print("   " + l)

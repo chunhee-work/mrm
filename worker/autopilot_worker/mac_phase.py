@@ -30,6 +30,7 @@ from .jobs import MAX_TRIES, tried
 TIMELINE_HEADERS = 4
 TIMELINE_LINES = 36
 AGAIN_LINES = 8  # of a later try that failed too: the case page shows the newest 100 rows; the whole output stays in <batch>/logs/
+NOTE_LINES = 24  # inside TIMELINE_LINES: the rows of _note_rows
 _KEEP_LINE = re.compile(r"^(== \d|.*Step 2 plan|.*closest match \()")
 
 
@@ -623,9 +624,9 @@ class NoDocuments(Exception):
 
 
 # What a run printed that waits for the firm's user: only they can answer it, so it shows at once and first (owner 2026-11-29,
-# 2026-11-30, 2026-12-18). The Manager / Adjuster / workshop name saved on the website is not in Merimen, a photo has no name, or
-# Merimen may already hold this claim.
-_USER = re.compile(r"Merimen's list has no |workshop not matched|NEEDS A NAME|another website case already made|new open cases of this plate")
+# 2026-11-30, 2026-12-18). The Manager / Adjuster / workshop name saved on the website is not in Merimen, or Merimen may already hold
+# this claim.
+_USER = re.compile(r"Merimen's list has no |workshop not matched|another website case already made|new open cases of this plate")
 # Create was pressed and Merimen's answer is not known: the case is looked for again a few times and never made a second time; then a
 # person looks in Merimen, because a second case there cannot be undone
 _UNCLEAR = re.compile(r"not created again|no case in the worklist after the submit|pressed Create for this plate and its result is not known")
@@ -869,9 +870,24 @@ def _no_colour(batch: str, plate: str) -> bool:
         return False
 
 
-def _lines(run: mac_run.MacRun, limit: int = TIMELINE_LINES, driver=None) -> list[str]:
-    # owner 2026-12-01: users never see "Claude"; the scripts' own lines can name it (phase_a.py's car-model row), egm-mac r8
-    lines = list(run.lines)
+def _note_rows(notes: list[str], plate: str) -> list[str]:
+    """What the worker tried and could not do, one timeline row `NOTE <note>` each, in the same write as the event that says how many.
+    The website shows the rows beside the ready event to the person who submits (web/src/lib/case-notes.ts), so none is cut in half; the
+    first ones matter most, and the last row says how many had no room."""
+    rows = [n if n.startswith("NOTE ") else f"NOTE {n}" for n in notes]
+    if len(rows) > NOTE_LINES:
+        rows[NOTE_LINES - 1:] = [f"NOTE {plate}: {len(rows) - NOTE_LINES + 1} more to check: look over the whole estimate in Merimen before submitting"]
+    return [mac_run.no_vendor(r)[:400] for r in rows]
+
+
+def _to_check(notes: list[str]) -> str:
+    return f" {len(notes)} to check in Merimen before submitting, one line each." if notes else ""
+
+
+def _lines(run: mac_run.MacRun, limit: int = TIMELINE_LINES, driver=None, notes=()) -> list[str]:
+    # owner 2026-12-01: users never see "Claude"; the scripts' own lines can name it (phase_a.py's car-model row), egm-mac r8.
+    # `notes` have their own rows (_note_rows), so the script's line that says the same goes
+    lines = [x for x in run.lines if x not in notes]
     if not run.ok and (getattr(driver, "attempts", None) or 1) > 1:
         return [mac_run.no_vendor(x)[:EVENT_MAX] for x in lines[-AGAIN_LINES:]]
     keep = [i for i, l in enumerate(lines) if _KEEP_LINE.match(l)][-limit:]
@@ -982,8 +998,8 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
     pressed = [PRESSED_LINE] if writes and not run.case_id and not case.get("merimen_caseid") \
         and os.path.exists(os.path.join(batch, f"create_submitted_{_plate(case)}")) \
         and os.path.exists(os.path.join(batch, f"create_next_{_plate(case)}")) else []   # r12: Next was really pressed (phase_a.py next_pressed)
-    common = dict(script_lines=[prep, rules_line] + pressed + ([odo] if odo else []) + guesses + _lines(run, TIMELINE_LINES - len(guesses) - len(pressed), driver),
-                  browser_minutes=_minutes(run), **ids)
+    head, room = [prep, rules_line] + pressed + ([odo] if odo else []) + guesses, TIMELINE_LINES - len(guesses) - len(pressed)
+    common = dict(script_lines=head + _lines(run, room, driver), browser_minutes=_minutes(run), **ids)
     if run.logged_out:
         return _logged_out(run, "A", common)
     if (gone := _chrome_gone(driver, case, port, run, "A", common)):
@@ -999,8 +1015,10 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
     done = bool(case.get("photos_done_at"))
     moves = case.get("status") in ("phase_a", None)
     nxt = ("phase_b" if done else "waiting_user") if moves else None
+    rows = _note_rows(now, _plate(case))
+    common["script_lines"] = head + _lines(run, room - len(rows), notes=now) + rows
     return Outcome("done", case_status=nxt, enqueue=(["phase_b"] if nxt == "phase_b" else []), partial=False,
-                   event=("Phase A done by the batch scripts. 照片命名台 ready." + (" Check: " + "; ".join(now) if now else ""))[:EVENT_MAX], **common)
+                   event="Phase A done by the batch scripts. 照片命名台 ready." + _to_check(now), **common)
 
 
 def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runner=mac_run.phase_b, planner=mac_headstart.plan):
@@ -1039,7 +1057,8 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
                      manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "",
                      guard=getattr(driver, "guard", None) or (lambda: True))
     odo = _photo_cost.pop(str(case.get("id") or ""), "")  # a read made while building Phase B's batch (egm r5: every cost shown)
-    common = dict(script_lines=[prep, rules_line] + ([odo] if odo else []) + _lines(run, driver=driver))
+    head = [prep, rules_line] + ([odo] if odo else [])
+    common = dict(script_lines=head + _lines(run, driver=driver))
     if run.undone:  # not a stop for a person: the next 完成 press is a new Phase B (followup_steps: Done later than this job)
         return Outcome("done", event="Phase B not continued: 完成 was taken back or a photo name changed during the run. "
                                      "It starts again when 完成 is pressed.", **common)
@@ -1051,18 +1070,17 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
         why = run.again_why or "Select Parts did not go through (a save not confirmed, or the page did not load)"
         return Outcome("requeue", event=f"Phase B interrupted ({why}). It runs once more by itself.", **common)
     if not run.ok:
-        # review round 12: the notes stay OFF the stop event (they are NOTE lines on the timeline and come back on the ready event
-        # of the next run of these names): the web reads the stop kind from the event's words (case-stop.ts), and a note's words
-        # ("check the estimate", ADD?) would change that kind
+        # review round 12: a stop never carries the notes (the next run of these names says them again): the web reads the stop kind
+        # from the event's words (case-stop.ts), and a note's words ("check the estimate", ADD?) would change that kind
         return _failed(run, "B", driver, common)
     if not writes:
         return Outcome("done", event="Phase B test run (TEST=1): the plan was made, Merimen was not changed.", **common)
     # owner 2026-12-06 14:40: what Step 2 tried once and could not do is shown with the result, never a stop
-    notes = ("" if not run.notes else f" The worker tried these once and went on, check them in Merimen before submitting "
-             f"({len(run.notes)}): " + " | ".join(run.notes))
+    rows = _note_rows(run.notes, _plate(case))
+    common["script_lines"] = head + _lines(run, TIMELINE_LINES - len(rows), notes=run.notes) + rows
     return Outcome(
         "done", case_status="checking", enqueue=["checks"],
-        event=f"Ready to submit in Merimen by hand (Phase B done by the batch scripts).{notes}"[:EVENT_MAX],
+        event="Ready to submit in Merimen by hand (Phase B done by the batch scripts)." + _to_check(run.notes),
         require_snapshot=case.get("photos_snapshot"),
         stale_event="Phase B saved, but the names changed meanwhile. A new Phase B runs once 完成 is pressed on the new names", **common,
     )

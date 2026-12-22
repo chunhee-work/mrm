@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import time
+from pathlib import Path
 
 import pytest
 
@@ -230,8 +231,9 @@ def test_mac_phase_a_done_already_queues_phase_b_and_a_stop_waits_for_a_person(t
 
 
 def test_a_guessed_report_field_is_told_on_phase_a_and_kept_for_the_ready_event(tmp_path):
-    """review r18: REPORT FIELD GUESSED (reportpar, Phase A) is on the Phase A event and in phase_a_notes_<P>.json for Phase B."""
-    out = A_OUT + "   BNN6055 REPORT FIELD GUESSED: ddlbLABTYPE (no match, the first option was picked: check in Merimen)\n"
+    """review r18: REPORT FIELD GUESSED (reportpar, Phase A) is a row beside the Phase A event and in phase_a_notes_<P>.json for Phase B."""
+    line = "BNN6055 REPORT FIELD GUESSED: ddlbLABTYPE (no match, the first option was picked: check in Merimen)"
+    out = A_OUT + f"   {line}\n"
     seen = {}
 
     def ok(batch, plate, **k):
@@ -239,13 +241,15 @@ def test_a_guessed_report_field_is_told_on_phase_a_and_kept_for_the_ready_event(
         return mac_run.parse("A", plate, 0, out, _batch_ids(batch))
 
     o = mac_phase.phase_a(_case(), writes=True, driver=FakeDriver(), base=str(tmp_path), runner=ok)
-    assert o.job_state == "done" and "ddlbLABTYPE" in o.event
+    assert o.job_state == "done" and o.event.endswith(" 1 to check in Merimen before submitting, one line each.")
+    assert o.script_lines[-1] == f"NOTE {line}" and line not in o.script_lines
     assert "ddlbLABTYPE" in open(os.path.join(seen["b"], "phase_a_notes_BNN6055.json")).read()
     assert mac_phase.KEEP_AFTER_DONE.match("phase_a_notes_BNN6055.json")
     # a second Phase A finds the field filled (no line): the note is kept, never shrunk
     plain = lambda batch, plate, **k: mac_run.parse("A", plate, 0, A_OUT, _batch_ids(batch))  # noqa: E731
     o = mac_phase.phase_a(_case(), writes=True, driver=FakeDriver(), base=str(tmp_path), runner=plain)
-    assert o.job_state == "done" and "ddlbLABTYPE" in o.event
+    assert o.job_state == "done" and o.event.endswith(" 1 to check in Merimen before submitting, one line each.")
+    assert o.script_lines[-1] == f"NOTE {line}" and line not in o.script_lines
     assert "ddlbLABTYPE" in open(os.path.join(seen["b"], "phase_a_notes_BNN6055.json")).read()
 
 
@@ -263,9 +267,9 @@ def test_a_model_merimen_does_not_list_is_told_until_the_run_that_makes_the_case
     o = go(say.format("FORTUNER X") + "STOP: BNN6055 not created: Merimen did not accept the form: x\n", code=1, made=False)
     assert o.job_state == "failed" and "FORTUNER X" in notes.read_text()
     o = go(say.format("FORTUNER") + A_OUT)       # the RC was replaced: the first pick's note is gone with it
-    assert o.job_state == "done" and 'the RC says "FORTUNER"' in o.event and "FORTUNER X" not in notes.read_text()
+    assert o.job_state == "done" and 'the RC says "FORTUNER"' in o.script_lines[-1] and "FORTUNER X" not in notes.read_text()
     o = go(A_OUT)
-    assert o.job_state == "done" and 'the RC says "FORTUNER"' in o.event and 'the RC says \\"FORTUNER\\"' in notes.read_text()
+    assert o.job_state == "done" and 'the RC says "FORTUNER"' in o.script_lines[-1] and 'the RC says \\"FORTUNER\\"' in notes.read_text()
 
 
 def test_a_make_merimen_does_not_offer_is_said_at_once_as_ours(tmp_path):
@@ -292,7 +296,7 @@ def test_what_phase_a_could_not_do_is_told_on_its_event_and_kept_for_the_ready_e
         with open(os.path.join(seen["b"], "phase_a_notes_BNN6055.json"), encoding="utf-8") as f:
             return o, json.load(f)
     o, kept = run(A_OUT + guess, left=[off])
-    assert o.job_state == "done" and off in o.event and [n for n in kept if n == off] and "ddlbLABTYPE" in kept[0] and len(kept) == 2
+    assert o.job_state == "done" and "2 to check" in o.event and f"NOTE {off}" in o.script_lines and [n for n in kept if n == off] and "ddlbLABTYPE" in kept[0] and len(kept) == 2
     (tmp_path / "b").mkdir()
     b = _batch(tmp_path / "b")
     shutil.copy(os.path.join(seen["b"], "phase_a_notes_BNN6055.json"), b)
@@ -302,7 +306,7 @@ def test_what_phase_a_could_not_do_is_told_on_its_event_and_kept_for_the_ready_e
     o, kept = run("== 5 Adjuster Report\n", code=1)
     assert o.job_state != "done" and off in kept
     o, kept = run(A_OUT)
-    assert o.job_state == "done" and off not in o.event and len(kept) == 1 and "ddlbLABTYPE" in kept[0]
+    assert o.job_state == "done" and f"NOTE {off}" not in o.script_lines and "1 to check" in o.event and len(kept) == 1 and "ddlbLABTYPE" in kept[0]
 
 
 def test_mac_phase_a_missing_field_waits_for_its_document(tmp_path):
@@ -400,7 +404,7 @@ def test_a_phase_a_step_that_did_not_go_through_is_done_once_more_then_it_is_a_n
     assert run.timing["TOTAL"] == 444.0 and run.case_id == "22549300"
     note = f"BNN6055: {words}: check this in Merimen before submitting"
     run, redo = _phase_a_runs(b, bad, bad)
-    assert run.ok and redo == [None, steps] and run.left == [note] and run.lines[-1] == f"NOTE {note}"
+    assert run.ok and redo == [None, steps] and run.left == [note]
     # the second try breaks: the case has the step from the first run or it is a note, never a stop
     run, redo = _phase_a_runs(b, bad, "Traceback (most recent call last):\n  File x\nKeyError: 'x'\n", code=(0, 1))
     assert run.ok and run.left == [note]
@@ -435,7 +439,7 @@ def test_a_phase_a_that_broke_or_was_cut_off_is_not_judged(tmp_path):
         assert not run.ok and redo == [None] and getattr(run, what) and not run.left
         # the same while a step is done once more: the job is put back, nothing is said about the step
         run, redo = _phase_a_runs(b, GOOD_A.replace("540:✓T", "540:✓0"), "== 7 narratives\n", code=(0, code))
-        assert not run.ok and redo == [None, "7"] and getattr(run, what) and not run.left and not any(l.startswith("NOTE") for l in run.lines)
+        assert not run.ok and redo == [None, "7"] and getattr(run, what) and not run.left
 
 
 def test_apply_lines_that_did_not_land_stop_the_case(tmp_path):
@@ -660,7 +664,6 @@ def test_a_create_whose_answer_is_not_known_is_looked_for_again_and_never_made_t
 def test_what_only_the_user_can_answer_shows_at_once_and_before_anything_else(tmp_path):
     for line in ("STOP: workshop not matched -> ['BNN6055 FILL rep=0']",
                  "BNN6055: Merimen's list has no Manager with the name saved on the Details page",
-                 "BNN6055 3 photos NEEDS A NAME (banned): A.jpg",
                  "STOP: BNN6055 not created: another website case already made open case 1 of this plate",
                  "STOP: BNN6055 not created: 2 new open cases of this plate since this batch's submit"):
         d = FakeDriver()
@@ -734,10 +737,10 @@ def test_photos_that_stay_off_are_one_note_and_the_case_goes_on(tmp_path):
         (tmp_path / str(i)).mkdir()
         run, calls = _photo_runs(tmp_path / str(i), (0, _photo_line(2, 3, 1)), second)
         assert run.ok and calls == ["phase_b.py", "phase_b.py", "apply_plan.py"], (i, run)
-        assert said in run.notes[0] and len(run.notes) == 1 and sum(l.startswith("NOTE BNN6055: ") for l in run.lines) == 1, run.notes
+        assert said in run.notes[0] and len(run.notes) == 1, run.notes
     o = mac_phase.phase_b({**_case(), "merimen_caseid": "123", "photos_done_at": "2026-11-30"}, writes=True, driver=FakeDriver(),
                           base=str(tmp_path / "pb"), runner=lambda *a, **k: run)
-    assert o.job_state == "done" and o.case_status == "checking" and "only 2 of 3 photos" in o.event
+    assert o.job_state == "done" and o.case_status == "checking" and o.script_lines[-1].startswith("NOTE BNN6055: only 2 of 3 photos")
 
 
 def test_photo_lines_on_the_way_do_not_matter_when_the_list_is_right_at_the_end(tmp_path):
@@ -1402,16 +1405,22 @@ def test_parse_keeps_the_thatcham_delete_line_on_the_timeline(tmp_path):
     assert not any("THATCHAM" in s for s in run.stops)
 
 
-def test_phase_b_puts_a_not_confirmed_run_back_once_and_shows_notes_on_the_ready_event(tmp_path):
+def test_phase_b_puts_a_not_confirmed_run_back_once_and_says_each_note_beside_the_ready_event(tmp_path):
     """Owner 2026-12-06 14:40 ("never stop at a step ... try for 1 time only, if can't then just pass")."""
     case = {**_case(), "merimen_caseid": "123", "photos_done_at": "2026-11-30"}
     again = mac_run.MacRun(phase="B", code=0, plate="BNN6055", again=True)
     o = mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path / "a"), runner=lambda *a, **k: again)
     assert o.job_state == "requeue" and "runs once more by itself" in o.event
-    noted = mac_run.MacRun(phase="B", code=0, plate="BNN6055", notes=["BNN6055 NOT DELETED after the automatic second delete: [\"Door Rear RH\"]"])
+    nd = "BNN6055 NOT DELETED after the automatic second delete: [\"Door Rear RH\"]"
+    noted = mac_run.MacRun(phase="B", code=0, plate="BNN6055", lines=["== 9 finish", nd, "BNN6055: OK"], notes=["BNN6055: only 2 of 3 photos are in Merimen", nd])
     o = mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path / "b"), runner=lambda *a, **k: noted)
-    assert o.job_state == "done" and o.event.startswith("Ready to submit in Merimen by hand") and "Door Rear RH" in o.event
-    assert "tried these once and went on" in o.event
+    ready = "Ready to submit in Merimen by hand (Phase B done by the batch scripts)."   # web/src/lib/case-notes.ts reads both
+    assert o.job_state == "done" and o.event == ready + " 2 to check in Merimen before submitting, one line each."
+    # one row per note, in their order, after the run's own lines; the script's copy of a note is not told twice
+    assert o.script_lines[-4:] == ["== 9 finish", "BNN6055: OK", "NOTE BNN6055: only 2 of 3 photos are in Merimen", "NOTE " + nd]
+    clean = mac_run.MacRun(phase="B", code=0, plate="BNN6055", lines=["BNN6055: OK"])
+    o = mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path / "ok"), runner=lambda *a, **k: clean)
+    assert o.event == ready and not any(l.startswith("NOTE") for l in o.script_lines)
     stop = mac_run.MacRun(phase="B", code=0, plate="BNN6055", stops=["BNN6055: something only a person can answer"])
     assert mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path / "c"), runner=lambda *a, **k: stop).job_state == "failed"
 
@@ -1423,7 +1432,6 @@ def test_final_checks_are_read_and_kept_as_notes_next_to_a_soft_line(tmp_path):
     run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
                           runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
     assert run.ok and any("ADD?" in n for n in run.notes) and any("EMPTY COND" in n for n in run.notes)
-    assert any(l.startswith("NOTE ") and "EMPTY COND" in l for l in run.lines)   # on the timeline too
 
 
 def test_notes_come_back_on_the_finish_only_run_of_the_same_names(tmp_path):
@@ -1460,7 +1468,7 @@ def test_finish_off_is_a_note(tmp_path, monkeypatch):
     ok = lambda: mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=lambda c, e, t: (0, B_OK))  # noqa: E731
     monkeypatch.setenv("FINISH", "0")
     for run in (ok(), ok()):   # the apply, then the finish-only run of the same names
-        assert run.ok and any("FINISH=0" in n for n in run.notes) and any(x.startswith("NOTE ") and "FINISH=0" in x for x in run.lines)
+        assert run.ok and any("FINISH=0" in n for n in run.notes)
 
 
 def test_a_stop_event_does_not_carry_the_notes(tmp_path):
@@ -1494,11 +1502,11 @@ def test_a_price_to_check_does_not_keep_a_not_confirmed_save_from_its_second_try
     run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
                           runner=lambda c, e, t: (0, out) if "apply_plan" in " ".join(c) else (0, B_OK))
     assert run.ok and run.again and os.path.exists(os.path.join(b, "plan_notconfirmed_BNN6055.txt"))
-    # the run that goes through carries it on the ready event, and as one timeline line
+    # the run that goes through carries it as a note, without the script's tag
     run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"),
                           runner=lambda c, e, t: (0, B_OK + line) if "apply_plan" in " ".join(c) else (0, B_OK))
     note = "BNN6055: Door Striker: no price for this car, 0.00 on the estimate: type its price before submitting"
-    assert run.ok and not run.again and run.notes == [note] and run.lines.count("NOTE " + note) == 1
+    assert run.ok and not run.again and run.notes == [note]
     assert not any(x.startswith("PRICE CHECK") for x in run.lines)
 
 
@@ -1617,12 +1625,60 @@ def test_prices_that_did_not_land_are_notes_of_the_apply_stage(tmp_path):
         assert mac_run._APPLY_NOTE.search(line)
 
 
-def test_draft_and_naming_build_failures_are_notes(tmp_path):
-    """review r16: the round-14/15 lines reach the ready event as notes."""
-    for i, out in enumerate(("   NOTE BNN6055: draft plan failed (exit 1): x\n", "   NOTE BNN6055: naming page build failed (exit 1): x\n")):
+def test_draft_and_naming_build_failures_are_on_the_timeline_only(tmp_path):
+    """The planner makes the plan without the draft and the website has its own naming page: nothing of it is to be checked in Merimen."""
+    for i, out in enumerate(("   BNN6055: draft plan failed (exit 1): x\n", "   BNN6055: naming page build failed (exit 1): x\n")):
         (tmp_path / str(i)).mkdir()
         run = mac_run.parse("B", "BNN6055", 0, out, _batch(tmp_path / str(i)))
-        assert run.stops == [] and run.notes, out
+        assert run.stops == [] and run.notes == [] and run.lines == [out.strip()], out
+
+
+def test_only_a_note_line_of_the_scripts_starts_with_the_tag(tmp_path):
+    """The website shows every timeline row `NOTE …` of a finished case to the person who submits (web/src/lib/case-notes.ts): a script
+    prints the tag only for them (labour_table.py), and then it is counted and carried over like the other notes."""
+    line = "NOTE BNN6055 labour added: Remove Door Trim (photo 3 shows it)"
+    run = mac_run.parse("B", "BNN6055", 0, line + "\n", _batch(tmp_path))
+    assert run.stops == [] and run.notes == [line] and mac_run._APPLY_NOTE.search(line)
+    assert mac_phase._note_rows(run.notes, "BNN6055") == [line]
+    tools = Path(__file__).resolve().parents[2] / "tools"
+    tagged = [f.name for d in ("batch", "step2", "naming-desk", "mrm-bot") for f in sorted((tools / d).iterdir())
+              if f.suffix in (".py", ".mjs") and not f.name.startswith("test_")
+              for l in f.read_text(encoding="utf-8").splitlines() if re.search(r"""(print|console\.log|return|=>)\s*\(?\s*f?["'`]\s*NOTE """, l)]
+    assert tagged == ["apply_plan.py"]
+
+
+def test_a_photo_name_our_rules_never_use_is_kept_and_noted_never_a_stop(tmp_path):
+    """naming.py keeps the name as the user typed it (Merimen has that name). Phase A runs on the photo model's own names, which the user
+    is about to change: nothing to say there."""
+    line = "BNN6055 3 photos  NEEDS A NAME (banned): #2 General View"
+    for i, first in enumerate(("", "1 final names: ")):   # phase_b.py prints the end of naming.py's output on its own line
+        (tmp_path / str(i)).mkdir()
+        run, calls = _photo_runs(tmp_path / str(i), (0, first + line + "\n" + B_START + _photo_line(3, 3, 0)))
+        assert run.ok and run.notes == [first + line] and calls[-1] == "apply_plan.py", run
+    a = mac_run.MacRun(phase="A", code=0, plate="BNN6055", case_id="1", ext_id="2", lines=[line], notes=[line])
+    o = mac_phase.phase_a(_case(), writes=True, driver=FakeDriver(), base=str(tmp_path / "a"), runner=lambda *x, **k: a)
+    assert o.job_state == "done" and o.event == "Phase A done by the batch scripts. 照片命名台 ready."
+
+
+def test_a_name_typed_in_capitals_with_the_word_stop_is_no_stop(tmp_path):
+    for i, line in enumerate(("  BNN6055 #3  model: Lamp  ->  user: HIGH STOP LAMP", "4 BNN6055: new names ['STOP LAMP'] | removed -",
+                              "BNN6055 parts with no photo (Space): STOP LAMP")):
+        (tmp_path / str(i)).mkdir()
+        run = mac_run.parse("B", "BNN6055", 0, line + "\n", _batch(tmp_path / str(i)))
+        assert run.ok and not run.notes, line
+    for line in (("BNN6055 STOP: Next did not reach the estimate page", "   STOP: BNN6055 not created: x", "BNN6055: STOP no betterment read from Merimen",
+                              "BNN6055: no report built (build_report.py said STOP)")):   # what the scripts print
+        assert mac_run.parse("B", "BNN6055", 0, line + "\n", str(tmp_path / "0" / "c1")).stops == [line.strip()], line
+
+
+def test_more_notes_than_rows_keep_the_first_ones_and_say_how_many_more(tmp_path):
+    run = mac_run.MacRun(phase="B", code=0, plate="BNN6055", notes=[f"BNN6055: note {i} " + "x" * 420 for i in range(40)], lines=[f"line {i}" for i in range(60)])
+    o = mac_phase.phase_b({**_case(), "merimen_caseid": "123", "photos_done_at": "2026-11-30"}, writes=True, driver=FakeDriver(),
+                          base=str(tmp_path), runner=lambda *a, **k: run)
+    rows = [x for x in o.script_lines if x.startswith("NOTE ")]
+    assert len(rows) == mac_phase.NOTE_LINES and rows[0].startswith("NOTE BNN6055: note 0 ") and max(map(len, rows)) == 400
+    assert rows[-1] == f"NOTE BNN6055: {40 - mac_phase.NOTE_LINES + 1} more to check: look over the whole estimate in Merimen before submitting"
+    assert "40 to check" in o.event and len(o.script_lines) <= store.SCRIPT_ROWS and "line 59" in o.script_lines
 
 
 def test_the_body_family_table_is_committed_and_names_the_myvi_a_tailgate():

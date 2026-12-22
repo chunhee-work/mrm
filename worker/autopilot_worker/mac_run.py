@@ -85,9 +85,8 @@ ACCOUNT_OF_PORT.update(EXTRA_PORTS)
 _PHOTO_OFF = re.compile(r"NOT (?:re-)?uploaded|NOT re-sent|the rest NOT sent|photos still short|\(.*playbook 06\)")
 PHOTO_START = "3 photos: start"  # phase_b.py prints it right before its first write to Merimen
 _STOP = [
-    re.compile(r"\bSTOP\b"),
+    re.compile(r"\bSTOP:|: STOP no |said STOP\)"),  # as the scripts write it: a photo name typed in capitals ("STOP LAMP") is no stop
     re.compile(r"not in the worklist"),
-    re.compile(r"NEEDS A NAME"),
     re.compile(r"Traceback \(most recent call last\)"),
     _PHOTO_OFF,
     re.compile(r"by hand \(.*playbook"),
@@ -97,12 +96,14 @@ _STOP = [
 # tried once and could not do is a NOTE on the "ready to submit" event, never a case stop
 # finish.py: a planned / Thatcham delete still on the page after the automatic second delrow; apply_plan.py: what only the photo names
 # before a change needed and could not be taken off (or the new names leave no part at all: nothing is taken off), a planned part with no
-# catalogue name (left out), Thatcham labour Merimen kept ticked, a misc Merimen does not keep / list (review round 11)
-_NOTE = [re.compile(r"PRICES NOT WRITTEN|NOT DELETED|NOT TAKEN OFF|EMPTY PLAN|AUTO MANUAL ROW NOT ADDED|AUTO MANUAL ROWS \(|THATCHAM LABOUR STILL TICKED|no row for:|MISC NOT TICKED|MISC PRICE NOT SET|MANUAL PRICE NOT SET|PAINT NOT SET|QTY NOT SET|quantity NOT SET|comment NOT SET|comment not checked|ESTIMATE DETAILS NOT SET|draft plan failed|naming page build failed|REPORT FIELD GUESSED|MODEL NOT IN MERIMEN|CATALOGUE PRICES STILL OFF|CATALOGUE PRICES NOT CHECKED")]
+# catalogue name (left out), Thatcham labour Merimen kept ticked, a misc Merimen does not keep / list (review round 11); naming.py: a
+# typed photo name our rules never use, kept as typed (a stop until 2026-12-22). A script's line `NOTE <plate> …` is a note by itself; a
+# failure inside our own work (the draft plan, the naming page) is printed without the tag: nobody can check it in Merimen
+_NOTE = [re.compile(r"^NOTE |PRICES NOT WRITTEN|NOT DELETED|NOT TAKEN OFF|EMPTY PLAN|AUTO MANUAL ROW NOT ADDED|AUTO MANUAL ROWS \(|THATCHAM LABOUR STILL TICKED|no row for:|MISC NOT TICKED|MISC PRICE NOT SET|MANUAL PRICE NOT SET|PAINT NOT SET|QTY NOT SET|quantity NOT SET|comment NOT SET|comment not checked|ESTIMATE DETAILS NOT SET|NEEDS A NAME|REPORT FIELD GUESSED|MODEL NOT IN MERIMEN|CATALOGUE PRICES STILL OFF|CATALOGUE PRICES NOT CHECKED")]
 # notes of the apply stage (Select Parts, manual rows, estimate details): a finish-only run of the same names does not run that
 # stage again, so these carry over to its ready event; every other note (final checks, NOT DELETED, ADD?) comes from finish.py,
 # which runs again and says it afresh (review round 12)
-_APPLY_NOTE = re.compile(r"did not fully land|not confirmed twice|NOT TAKEN OFF|EMPTY PLAN|AUTO MANUAL ROW NOT ADDED|AUTO MANUAL ROWS \(|THATCHAM LABOUR STILL TICKED|"
+_APPLY_NOTE = re.compile(r"^NOTE |did not fully land|not confirmed twice|NOT TAKEN OFF|EMPTY PLAN|AUTO MANUAL ROW NOT ADDED|AUTO MANUAL ROWS \(|THATCHAM LABOUR STILL TICKED|"
                          r"no row for:|MISC NOT TICKED|MISC PRICE NOT SET|MANUAL PRICE NOT SET|PAINT NOT SET|QTY NOT SET|APPLY comment NOT SET|APPLY comment not checked|ESTIMATE DETAILS NOT SET|Select Parts ticking printed nothing|the manual rows printed nothing|"
                          r"the estimate details \(conditions, misc, paint\) printed nothing")
 # a price / door hinge comment a person should look at before submitting (tools/step2/manual_prices.py, finish.py, apply_plan.py,
@@ -423,7 +424,7 @@ def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool
             run.lines.append(line[:400])
             run.stops.append(f"{plate}: {script or 'script'} crashed: {line}"[:400])
             continue
-        if (chk := _CHECK.match(line)):   # said as a NOTE line (phase_b), so not a second time as the script's own line
+        if (chk := _CHECK.match(line)):   # said as a note, so not a second time as the script's own line
             if chk.group(1) == plate and (note := f"{plate}: {chk.group(2)}"[:400]) not in run.notes:
                 run.notes.append(note)
             continue
@@ -675,7 +676,6 @@ def phase_a(batch: str, plate: str, *, account: str = "TC0607", port: int | None
                 run.lines.append(f"{plate}: {words}: Phase B finishes it after 完成")
             else:
                 run.left.append(f"{plate}: {words}: check this in Merimen before submitting"[:400])
-                run.lines.append(f"NOTE {run.left[-1]}"[:400])
     return run
 
 
@@ -883,7 +883,6 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         run.code, run.stops = 0, []
         if off:
             run.notes.insert(0, f"{plate}: {off}")
-            run.lines.append(f"NOTE {plate}: {off}")
     if not run.ok:
         return run
     names = _names_hash(batch, plate)
@@ -950,7 +949,6 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         run.lines.append("Step 2: the plan is already in Merimen for these names, only the final checks run again")
         if os.environ.get("FINISH", "1") != "1":
             run.notes.append(f"{plate}: {_FINISH_OFF}")
-            run.lines.append(f"NOTE {run.notes[-1]}")
             return run
         code, out = runner([sys.executable, _script("step2", "finish.py"), plate], env, timeout)
     else:
@@ -1110,7 +1108,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     applied.notes = list(dict.fromkeys(applied.notes))   # review round 15: a line printed by both paths (det fallback) shows once
     applied.stops = [x for x in applied.stops if keep(x)]
     # review round 11: notes are kept per names (plan_notes_<P>.json): a finish-only run of the same names (after a put-back, a
-    # price confirmed, a crash in the pass) shows them again; every note also goes on the timeline
+    # price confirmed, a crash in the pass) shows them again
     nf = os.path.join(batch, f"plan_notes_{plate}.json")
     try:
         old = json.load(open(nf, encoding="utf-8"))
@@ -1129,7 +1127,6 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         with open(nf, "w", encoding="utf-8") as f:
             json.dump({"names": names, "notes": applied.notes}, f)
     applied.notes = applied.notes + [n for n in pa if n not in applied.notes]  # r19: after the Step 2 notes the code puts first
-    applied.lines += [f"NOTE {n}"[:400] for n in applied.notes]
     run.code = applied.code
     run.lines += applied.lines
     run.stops += applied.stops

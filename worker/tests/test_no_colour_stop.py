@@ -107,14 +107,14 @@ def test_no_answer_is_tried_again_twice_and_then_the_case_goes_on_without_a_colo
     d.attempts = mac_phase.COLOUR_TRIES
     o = mac_phase.phase_a(_no_colour_case(), writes=True, driver=d, base=str(tmp_path), runner=_runner(seen))
     note = "BNN6055: the car's colour could not be read from the photos: check it in the Adjuster Report before submitting"
-    assert o.job_state == "done" and o.event.endswith(f"Check: {note}") and seen[0]["report"]["veh"]["colour"] == ""
+    assert o.job_state == "done" and "1 to check" in o.event and o.script_lines[-1] == f"NOTE {note}" and seen[0]["report"]["veh"]["colour"] == ""
     assert "colour left empty (could not be read from the photos: check it)" in seen[0]["notes"]
     notes = tmp_path / "c1" / "phase_a_notes_BNN6055.json"
     assert json.loads(notes.read_text()) == [note]       # Phase B puts it on the ready event
     # a later run that knows the colour takes the note back
     monkeypatch.setattr(mac_phase, "_extras_read", lambda driver, case: {"colour": "Silver", "colour_conf": 0.9, "odometer": "5"})
     o = mac_phase.phase_a(_no_colour_case(), writes=True, driver=d, base=str(tmp_path), runner=_runner(seen))
-    assert o.job_state == "done" and "colour could not" not in o.event and json.loads(notes.read_text()) == []
+    assert o.job_state == "done" and "to check" not in o.event and json.loads(notes.read_text()) == []
 
 
 def test_a_colour_no_photo_shows_goes_on_at_the_first_try_and_a_test_run_leaves_no_note(tmp_path, monkeypatch):
@@ -122,9 +122,9 @@ def test_a_colour_no_photo_shows_goes_on_at_the_first_try_and_a_test_run_leaves_
     d, seen = FakeDriver(), []
     d.attempts = 1
     o = mac_phase.phase_a(_no_colour_case(), writes=True, driver=d, base=str(tmp_path / "live"), runner=_runner(seen))
-    assert o.job_state == "done" and "colour could not be read" in o.event
+    assert o.job_state == "done" and "colour could not be read" in o.script_lines[-1]
     o = mac_phase.phase_a(_no_colour_case(), writes=False, driver=d, base=str(tmp_path / "test"), runner=_runner(seen))
-    assert o.job_state == "done" and "colour could not be read" not in o.event and not (tmp_path / "test" / "c1" / "phase_a_notes_BNN6055.json").exists()
+    assert o.job_state == "done" and "to check" not in o.event and not (tmp_path / "test" / "c1" / "phase_a_notes_BNN6055.json").exists()
 
 
 def test_phase_b_never_asks_for_a_colour(tmp_path, monkeypatch):
