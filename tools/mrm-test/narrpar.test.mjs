@@ -47,6 +47,8 @@ describe('narrpar', { concurrency: 8 }, () => {
     assertFull(r);
     assert.ok(r.out.split('\n').includes(`${r.plate} VERIFY: ${ALLOK}`), r.note);
     assert.ok(r.c.loads >= 2, 'the final check must reload the page' + r.note);
+    assert.ok(!r.out.includes('WAIT TIMEOUT'), 'a wait ran to its ceiling' + r.note);
+    for (const s of [500, 510, 520, 540]) assert.equal(r.c.titles[s], 'PRESET TITLE ' + s, 'a title that is not ours was changed' + r.note);
     console.log(`# narrpar normal case: ${r.seconds.toFixed(1)} s (today about 34 s of fixed waits)`);
     assert.ok(r.seconds < 15, `took ${r.seconds} s` + r.note);
   });
@@ -61,6 +63,35 @@ describe('narrpar', { concurrency: 8 }, () => {
     assert.equal(r.c.saves, 2, r.note);
     assertFull(r);
     assert.ok(r.out.includes(`${r.plate} VERIFY: ${ALLOK}`), r.note);
+  });
+  const OTHER = Object.fromEntries([500, 510, 520, 530, 540].map((s) => [s, `Text ${s} of an earlier run, about another car.`]));
+  test('other texts of an earlier run are there and the first save does not stick: not taken for ours, saved again', async () => {
+    const r = await run({ stored: { ...OTHER }, checked: new Set(['500', '510', '520', '530', '540']), titles: { 530: 'WITHOUT PREJUDICE' }, drop: 1 });
+    assert.equal(r.c.saves, 2, r.note); assertFull(r);
+    for (const s of [500, 510, 520, 530, 540]) assert.equal(r.c.stored[s], TEXT[s], r.note);
+    assert.ok(r.out.split('\n').includes(`${r.plate} VERIFY: ${ALLOK}`), r.note);
+  });
+  test('the texts never land and other texts stand there: the VERIFY line says so', async () => {
+    const r = await run({ stored: { ...OTHER }, checked: new Set(['500', '510', '520', '530', '540']), titles: { 530: 'MARKET VALUE' }, drop: 99 });
+    assert.ok(r.out.split('\n').includes(`${r.plate} VERIFY: 500:✓0 510:✓0 520:✓0 530:✓0 540:✓0`), r.note);
+  });
+  test('a save that keeps the ticks and loses the texts: the template text ("xxx") is not ours, saved again', async () => {
+    const r = await run({ tickOnly: 1 });
+    assert.equal(r.c.saves, 2, r.note); assertFull(r);
+    assert.ok(r.out.split('\n').includes(`${r.plate} VERIFY: ${ALLOK}`), r.note);
+  });
+  test('Merimen stores the texts in capitals: new since the save, so it counts as saved, once, and the line says it', async () => {
+    const r = await run({ upper: true });
+    assert.equal(r.c.saves, 1, r.note);
+    assert.ok(r.out.split('\n').includes(`${r.plate} VERIFY: ${ALLOK} (reads back changed: 500, 510, 520, 530, 540)`), r.note);
+  });
+  test('the title of the Without Prejudice slot never lands: said in the VERIFY line, no stop', async () => {
+    const r = await run({ stored: { ...TEXT }, checked: new Set(['500', '510', '520', '530', '540']), titles: { 530: 'MARKET VALUE' }, drop: 99 });
+    assert.equal(r.c.saves, 2, r.note); assert.ok(r.out.split('\n').includes(`${r.plate} VERIFY: ${ALLOK} (not our title: 530)`), r.note);
+  });
+  test('the title of the Without Prejudice slot did not land: saved again', async () => {
+    const r = await run({ stored: { ...TEXT }, checked: new Set(['500', '510', '520', '530', '540']), titles: { 530: 'MARKET VALUE' }, drop: 1 });
+    assert.equal(r.c.saves, 2, r.note); assert.equal(r.c.titles[530], 'WITHOUT PREJUDICE', r.note);
   });
   test('a save that never sticks: reported as today (VERIFY with the empty marks), no endless retry', async () => {
     const r = await run({ drop: 99 });

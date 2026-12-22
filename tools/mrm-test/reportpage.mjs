@@ -6,6 +6,7 @@
 //   - ddlbCollType gets its list `collLate` ms after ddlbDAMTYPE changes; ddlbLossDesc gets its list `lossLate` ms after ddlbCollType
 //     changes (an empty list before that: nothing to select); a City list comes `cityLate` ms after its State changes;
 //     `keep` = a report filled before: every City list already holds its cities and stays until the refill, which drops the pick (guess);
+//   - choosing a City empties the postcode of that address (playbook 04: "a city change clears the postcode");
 //   - AddLD copies the chosen loss description into mleLossDesc after 250 ms;
 //   - SaveReport(1) asks the server: no loss description = refused "Circumstances of Accident/Loss should be specified." (b19 text);
 //     `bounce` = the first n saves are refused with an OK message, Merimen empties sleODO and it turns red (a save that does not
@@ -16,8 +17,8 @@ export function newRepCase(o = {}) {
   return { init: 400, collLate: 300, lossLate: 300, cityLate: 300, bounce: 0, bounced: 0, posts: [], saved: null, saves: 0, lat: 100, ...o };
 }
 const STATES = { Selangor: ['Shah Alam', 'Klang'], Johor: ['Johor Bahru', 'Muar'] };
-const PAIRS = [['ddlbIState', 'ddlbICity'], ['ddlbDState', 'ddlbDCity'], ['ddlbCLMState', 'ddlbCLMCity'], ['ddlbCMDState', 'ddlbCMDCity'], ['ddlbLossState', 'ddlbLOSSCITY']];
-const TEXTS = ['sleFILENO', 'sleASGMT', 'sleINSPECT', 'sleNUM_REPDAYS', 'sleRESERVE', 'slePoliceRef', 'slePOLICERPTDT', 'vaCDPOLICESTATION', 'sleAccPlace', 'sleInm', 'sleIID1', 'sleODO', 'sleENGNO'];
+const PAIRS = [['ddlbIState', 'ddlbICity', 'sleIPostCode'], ['ddlbDState', 'ddlbDCity', 'sleDPostCode'], ['ddlbCLMState', 'ddlbCLMCity', 'sleCLMPostCode'], ['ddlbCMDState', 'ddlbCMDCity', 'sleCMDPostCode'], ['ddlbLossState', 'ddlbLOSSCITY', 'sleAPcode']];
+const TEXTS = [...PAIRS.map((p) => p[2]), 'sleFILENO', 'sleASGMT', 'sleINSPECT', 'sleNUM_REPDAYS', 'sleRESERVE', 'slePoliceRef', 'slePOLICERPTDT', 'vaCDPOLICESTATION', 'sleAccPlace', 'sleInm', 'sleIID1', 'sleODO', 'sleENGNO'];
 const url = (fa, id) => `/claims/index.cfm?fusebox=MTRadjuster&fuseaction=${fa}&caseid=${id}`;
 const RED = 'style="background:rgb(255,153,153)"';
 
@@ -35,7 +36,8 @@ var C=${JSON.stringify({ ...c, posts: undefined })},STATES=${JSON.stringify(STAT
 function opts(n,list){var s=Q(n);s.innerHTML='<option value=""></option>'+list.map(function(x){return '<option value="'+x+'">'+x+'</option>';}).join('');}
 opts('ddlbFault',['Third Party','Insured']);opts('ddlbDAMTYPE',['Collision','Others']);opts('ddlbLocClaim',['City Road','Highway']);
 PAIRS.forEach(function(p){opts(p[0],Object.keys(STATES));opts(p[1],C.keep?[].concat.apply([],Object.keys(STATES).map(function(k){return STATES[k];})):[]);
-  Q(p[0]).addEventListener('change',function(){var st=Q(p[0]).value;if(!C.keep)opts(p[1],[]);setTimeout(function(){opts(p[1],STATES[st]||[]);},C.cityLate);});});
+  Q(p[0]).addEventListener('change',function(){var st=Q(p[0]).value;if(!C.keep)opts(p[1],[]);setTimeout(function(){opts(p[1],STATES[st]||[]);},C.cityLate);});
+  Q(p[1]).addEventListener('change',function(){Q(p[2]).value='';});});
 opts('ddlbCollType',[]);opts('ddlbLossDesc',[]);
 Q('ddlbDAMTYPE').addEventListener('change',function(){opts('ddlbCollType',[]);opts('ddlbLossDesc',[]);setTimeout(function(){opts('ddlbCollType',['Private','Commercial']);},C.collLate);});
 Q('ddlbCollType').addEventListener('change',function(){opts('ddlbLossDesc',[]);setTimeout(function(){opts('ddlbLossDesc',['Hit from rear','Hit from side']);},C.lossLate);});

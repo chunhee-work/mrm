@@ -152,6 +152,19 @@ describe('createpar2', { concurrency: 8 }, () => {
     assert.deepEqual(new Set(r.q.posts.map((p) => p.sleREGNO)), new Set(r.names), r.note);
   });
 
+  test('the workshop choice asks the damage list again (1.5 s): Damage Type is still Collision at Next', async () => {
+    const r = await run({ dam: 300, damWs: 1500 });
+    one(r); sent(r); assert.equal(r.q.posts[0].ddlbDAMTYPE, 'C', 'Damage Type' + r.note);
+  });
+  test('two messages in a row in the same box (Zurich): both are answered, one case', async () => {
+    const r = await run({ okBefore: 'Policy not found!', okThen: 'Vehicle is charged 14 pts' });
+    one(r); assert.match(r.line(r.plate), /=> dsp_clmheader caseid=\d+$/, r.note);
+  });
+  test('website worker: no page comes back after Next: MSG=[] (not an answer), the hints of the form stand in HINT', async () => {
+    const r = await run({ answer: 'none' }, { worker: true });
+    assert.equal(r.q.posts.length, 1, r.note); assert.match(r.line(r.plate), /MSG=\[\] => dsp_clmreg caseid=\?/, r.note);
+  });
+
   // ---- "go" (Mac, phase_a.py step 3): one run fills every form, compares every workshop and sends them. A plate ends with `=> …`, `: ERR …`
   // (its form went out) or `: NOTSENT …` (nothing of it was sent, so it may be tried again); `<PLATE> SENDING` stands before its press of Next.
   const res = (r, n) => r.lines.find((l) => l.startsWith(n + ': ') && !l.startsWith(n + ': WAIT ')) || '';
@@ -187,6 +200,20 @@ describe('createpar2', { concurrency: 8 }, () => {
   test('go: the login page instead of the form: NOTSENT LOGGEDOUT, nothing sent', async () => {
     const r = await run({ login: true }, { mode: 'go' });
     assert.equal(r.q.posts.length, 0, r.note); assert.match(res(r, r.plate), /: NOTSENT LOGGEDOUT$/, r.note); assert.ok(r.seconds < 12, `took ${r.seconds} s` + r.note);
+  });
+  // the fixed hints of the form ("must have Handling Insurer indicated") read as Merimen's answer would make phase_a.py send the form again: a second case
+  test('go: no page comes back after Next: the form\'s own hints are no refusal (MSG=[]), a case may exist', async () => {
+    const r = await run({ answer: 'none' }, { mode: 'go', want: all('29709') });
+    assert.equal(r.q.made.length, 1, r.note); assert.equal(r.q.posts.length, 1, r.note);
+    assert.match(res(r, r.plate), /MSG=\[\] HINT=\["[^\]]*must have Handling Insurer indicated.* => dsp_clmreg caseid=\?/, r.note);
+  });
+  test('go: Next did not send the form at all: the hints stay the reason, so it may be sent again', async () => {
+    const r = await run({ mute: true }, { mode: 'go', want: all('29709') });
+    assert.equal(r.q.posts.length, 0, r.note); assert.match(res(r, r.plate), /MSG=\["[^\]]*must have Handling Insurer indicated.* => dsp_clmreg caseid=\?/, r.note);
+  });
+  test('go: refused with a page (the form again): the hint on it is the answer, as before', async () => {
+    const r = await run({ answer: 'msg', msg: 'Please check the insurer.' }, { mode: 'go', want: all('29709') });
+    assert.equal(r.q.made.length, 0, r.note); assert.match(res(r, r.plate), /MSG=\[[^\]]*must have Handling Insurer indicated[^\]]*\] => dsp_clmreg caseid=\?/, r.note);
   });
   test('go: an error after the form went out is an ERR (a case may exist), never NOTSENT', async () => {
     const r = await run({ broken: true }, { mode: 'go', want: all('29709') });

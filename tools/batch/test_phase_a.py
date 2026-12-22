@@ -68,6 +68,14 @@ class Unsure(unittest.TestCase):
                       "TST1F: WAIT ceiling page after Next", "", "some other text => x"])
         self.assertEqual(sorted(U), ["TST1A", "TST1D", "TST1E"])
 
+    def test_the_forms_own_hint_is_not_merimens_answer(self):
+        """createpar2 go: something was sent and no page came back. The form's fixed hint stands in HINT=, never in MSG=: not a refusal
+        (sending it again would make a second case), so the plate stops for a look."""
+        l = 'TST1A: branch=1 MSG=[] HINT=["must have Handling Insurer indicated"] => dsp_clmreg caseid=?'
+        self.assertFalse(A.form_refused(l)); self.assertEqual(sorted(A.unsure([l])), ["TST1A"])
+        l = 'TST1A: branch=1 MSG=["must have Handling Insurer indicated"] => dsp_clmreg caseid=?'
+        self.assertTrue(A.form_refused(l)); self.assertEqual(A.unsure([l]), {})
+
     def test_the_last_try_counts(self):
         U = A.unsure(["TST1A: MSG=[] => act_clmreg caseid=?", "TST1A: mgr=1 adj=1 => dsp_clmheader caseid=7000001",
                       'TST1B: MSG=["must have Handling Insurer"] => dsp_clmreg caseid=?', "TST1B: ERR timeout"])

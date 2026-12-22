@@ -30,8 +30,8 @@ async function createOne(ctx,PLATE){
  // a ceiling that is hit prints one "<PLATE>: WAIT ceiling <what>" line (no "=>", so the caller ignores it) and the script goes on as before.
  // On the way = Merimen's own pages, scripts and lists. Pictures, fonts and other hosts do not count: one that hangs must not hold the form up.
  const own=r=>/(^|\.)merimen\.com\.my$/i.test((()=>{try{return new URL(r.url()).hostname;}catch(e){return '';}})())&&/^(document|script|xhr|fetch|other)$/.test(r.resourceType());
- let lastNet=Date.now(),actReq=0; const way=new Set(); const done=r=>{if(way.delete(r))lastNet=Date.now();};
- page.on('request',r=>{if(/fuseaction=act_/i.test(r.url()))actReq++;if(own(r)){way.add(r);lastNet=Date.now();}}); page.on('requestfinished',done); page.on('requestfailed',done);
+ let lastNet=Date.now(),actReq=0,sentReq=0; const way=new Set(); const done=r=>{if(way.delete(r))lastNet=Date.now();};
+ page.on('request',r=>{if(/fuseaction=act_/i.test(r.url()))actReq++;if(r.method()!=='GET')sentReq++;if(own(r)){way.add(r);lastNet=Date.now();}}); page.on('requestfinished',done); page.on('requestfailed',done);
  const sleep=ms=>page.waitForTimeout(ms);
  const hit=(ok,what)=>{if(!ok)console.log(PLATE+': WAIT ceiling '+what);return ok;};
  const poll=async(fn,arg,ceil,what,settle=250)=>hit(await pollUntil(page,fn,{timeout:ceil,interval:80,settle,arg}),what);
@@ -48,13 +48,15 @@ async function createOne(ctx,PLATE){
  // a fill that must still stand: the page may empty a field when it re-asks its list
  const stands=(n,rx)=>page.evaluate(({n,rx})=>{var s=document.querySelector('select[name='+n+']');if(!s||s.value==='')return false;var o=s.options[s.selectedIndex];return !rx||new RegExp(rx,'i').test(o.text.trim());},{n,rx});
  // After Next / after an OK-page / after Save: wait for Merimen's answer. OK boxes are pressed ONCE each (the mark data-mrm-ok): an OK that is
- // still on screen is waited for, never pressed again (a second press of the box that sends the form sends it twice). Done when a NEW document
+ // still on screen is waited for, never pressed again (a second press of the box that sends the form sends it twice). A button that went off
+ // the screen loses its mark: shown again it is the next message in the same box (Zurich: "Policy not found!", then "charged 14 pts"). Done when a NEW document
  // (the one marked by navWatch is gone) stands still: no OK, no "Contacting ...", nothing on the way. A page that never navigates ends after
  // `idle` ms with no sign of life (the old fixed 4500 + 2500), the whole wait after `ceil`.
  const answer=async(what,{idle=4500,ceil=45000}={})=>{
   const t0=Date.now(); let last=Date.now(),nd=dialogs.length,rest=0,oks=0;
   while(Date.now()-t0<ceil){
    const s=await page.evaluate(()=>{const v=e=>(e.value||e.innerText||'').trim()==='OK'&&e.offsetParent!==null;const all=[...document.querySelectorAll('input,button')].filter(v);
+    document.querySelectorAll('[data-mrm-ok]').forEach(e=>{if(e.offsetParent===null)e.removeAttribute('data-mrm-ok');});
     const t=all.find(e=>!e.hasAttribute('data-mrm-ok'));if(t){t.setAttribute('data-mrm-ok','1');t.click();window.__mrmOld=1;}
     return {fresh:!window.__mrmOld,ready:document.readyState==='complete',pressed:!!t,okAny:all.length>0,contact:/Contacting .*for policy|please wait/i.test(document.body.innerText||'')};}).catch(()=>null);
    if(!s){last=Date.now();rest=0;await sleep(100);continue;}   // the page is changing under us
@@ -119,6 +121,7 @@ async function createOne(ctx,PLATE){
     pop=null;
   } else log.push('ws=NOPOPUP');
   log.push('rep='+await page.evaluate(()=>(document.querySelector('[name=ddlbREPCOID]')||{}).value));
+  await quiet(350,4000,'after workshop');   // the choice draws part of the form again, the Damage Type list with it (playbook 02)
   await T('slePOLNO',D.atfault.policy);
   if(D.atfault.isCoverNote){await page.evaluate(()=>{var c=document.querySelector('input[name=siISCOVERNOTE]');if(c&&!c.checked)c.click();});}
   await T('slePOLFROM',D.atfault.from); await T('slePOLTO',D.atfault.to); const npOk=await SVval('ddlbNEWPOL','1');
@@ -163,6 +166,7 @@ async function createOne(ctx,PLATE){
   }
   // a list the page sent again after our choice empties it: the choices must still stand when Next is pressed
   if(!await stands('ddlbINSCOID',BR)){await waitList('ddlbINSCOID',BR,null,'branch list again'); brOk=await SV('ddlbINSCOID',BR); log.push('branch=again');}
+  if(await page.evaluate(()=>!!document.querySelector('select[name=ddlbDAMTYPE]'))&&!await stands('ddlbDAMTYPE','Collision')){await poll(LISTED,{n:'ddlbDAMTYPE',rx:'Collision'},6000,'damage type list again'); log.push('damage='+(await SV('ddlbDAMTYPE','Collision')?'again':0));}
   if(MV&&!await page.evaluate(mv=>(document.querySelector('[name=ddlbModel]')||{}).value===mv,MV)){await waitList('ddlbModel',null,MV,'model list again'); await SVval('ddlbModel',MV); await claimIns(); log.push('model=again');}
   log.push('set='+[insOk,brOk,ctOk,ieOk,pcOk].map(Number).join(''));
   const chk=await page.evaluate(()=>{function g(n){var e=document.querySelector('[name='+n+']');return e?e.value:'?';}return {repName:g('ddlbREPCOIDTEXT'),rep:g('ddlbREPCOID'),man:g('ddlbMan'),model:g('ddlbModel'),cur:g('sleCURINSCOID'),ins3:g('ddlb3INSCOID'),tppol:g('sleTPPOLNO'),ins3off:!!(document.querySelector('[name=ddlb3INSCOID]')||{}).disabled,tppoloff:!!(document.querySelector('[name=sleTPPOLNO]')||{}).disabled};});
@@ -182,8 +186,8 @@ async function createOne(ctx,PLATE){
   // website worker: the form's own hints as they stand before Next, so MSG below holds only what Merimen ANSWERED (a page still
   // loading after Next shows the same hints and must not read as a rejection: phase_a.py retries only on a real message)
   const MSGS=()=>page.evaluate(()=>{var o=[];document.querySelectorAll('*').forEach(e=>{var t=(e.childNodes[0]&&e.childNodes[0].nodeValue||'').trim();if(t&&/should|required|must|invalid|specified|cannot|please|exist|duplicate/i.test(t)&&e.offsetParent!==null&&t.length<160)o.push(t);});return [...new Set(o)];});
-  let before=[];
-  if(process.env.MRM_WORKER==='1'){try{before=await MSGS();await page.evaluate(()=>{window.__mrm_form=1;});}catch(e){await page.close();return PLATE+NO+'form hints not read, Next not pressed';}}
+  let before=[]; const WK=process.env.MRM_WORKER==='1';
+  if(WK||GO){try{if(WK)before=await MSGS();await page.evaluate(()=>{window.__mrm_form=1;});}catch(e){await page.close();return PLATE+NO+'form hints not read, Next not pressed';}}
   // website worker: from here a case may exist in Merimen. phase_a.py reads this file on a re-run and never submits twice blind.
   // The mark not written = Next is not pressed (a submit nobody could tell from a cut-off one).
   if(process.env.MRM_WORKER==='1'&&process.env.BATCH_DIR){try{writeFileSync(process.env.BATCH_DIR+'/create_next_'+PLATE,new Date().toISOString());}catch(e){await page.close();return PLATE+NO+'create_next mark not written, Next not pressed';}}
@@ -194,7 +198,7 @@ async function createOne(ctx,PLATE){
   const wentOut=async()=>w.started||actReq>0||dialogs.length>0||way.size>0||await page.evaluate(()=>!window.__mrmOld||[...document.querySelectorAll('input,button')].some(e=>(e.value||e.innerText||'').trim()==='OK'&&e.offsetParent!==null)||/Contacting .*for policy/i.test(document.body.innerText||'')).catch(()=>true);
   // The click failed but something shows that the form may be on its way (the page hung while it asked the insurer): not pressed again, the
   // answer is waited for as always, so a case made this way still gets its Manager / Adjuster (without them the worklist never shows it).
-  out=true; if(GO)console.log(PLATE+' SENDING');
+  out=true; if(GO)console.log(PLATE+' SENDING'); const act0=actReq, sent0=sentReq;
   let pressed=false;
   if(await page.locator(NEXT).count()>0){
     try{ await page.locator(NEXT).first().click({force:true,timeout:4000,noWaitAfter:true}); pressed=true; }
@@ -226,9 +230,13 @@ async function createOne(ctx,PLATE){
     const readCid=()=>page.evaluate(()=>{var m=location.href.match(/caseid=(\d+)/i)||document.body.innerHTML.match(/caseid=(\d+)/i);return m?m[1]:'?';});
     cid=await readCid(); if(cid==='?'){await poll(()=>/caseid=\d+/i.test(location.href+document.body.innerHTML),undefined,2500,'case number',150); cid=await readCid();}
   }
-  if(/clmreg/.test(page.url())){await page.screenshot({path:process.env.HOME+'/mrm-bot/creg_'+PLATE+'.png',fullPage:true}).catch(()=>{});// website worker: an answer only when the page is a NEW document (the mark set before Next is gone). The same document still
-  // showing = Merimen has not answered yet (or the page stopped the submit itself): MSG=[] and the marks stay, a person looks.
-  const same=process.env.MRM_WORKER==='1'&&await page.evaluate(()=>window.__mrm_form===1).catch(()=>true);
+  if(/clmreg/.test(page.url())){await page.screenshot({path:process.env.HOME+'/mrm-bot/creg_'+PLATE+'.png',fullPage:true}).catch(()=>{});
+  // An answer only when the page is a NEW document (the mark set before Next is gone). The same document still showing = Merimen has not
+  // answered yet (or the page stopped the submit itself): MSG=[] and, for the website worker, the marks stay: a person looks.
+  // go (Mac, review 2026-12-22): its phase_a.py sends a form again when MSG holds a message, and the form's own fixed hints read as one. So
+  // MSG=[] there too once anything went out since Next (a navigation, an act_ request, a POST, a window): a case may exist. With nothing
+  // sent the form is still here unsent, its hints stay the reason, and sending it again is safe.
+  const same=await page.evaluate(()=>window.__mrm_form===1).catch(()=>true)&&(WK||GO&&(w.started||actReq>act0||sentReq>sent0||!!pop));
   const fresh=(await MSGS().catch(()=>[])).filter(t=>!before.includes(t)).slice(0,6);
   log.push('MSG='+JSON.stringify(same?[]:fresh)); if(same&&fresh.length) log.push('HINT='+JSON.stringify(fresh));} // HINT: what the page itself wrote, for the person who looks (never read as an answer)
   const res=PLATE+': '+log.join(' ')+' => '+((page.url().match(/fuseaction=([a-z_]+)/i)||[])[1])+' caseid='+cid+(dialogs.length?' D='+JSON.stringify(dialogs.slice(0,3)):'');

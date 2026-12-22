@@ -31,6 +31,7 @@ export function newForm(o = {}) {
     init: 0,                    // >0: the insurer list is put in by the page's own script this long after load
     branch: 300, model: 300,    // server time of the list that depends on the insurer / on the make
     dam: 0,                     // >0: the Damage Type and Loss Description rows exist and the damage list takes this long
+    damWs: 0,                   // >0: choosing the workshop asks the damage list again, which comes this much later (playbook 02: the choice is gone then)
     twice: 0,                   // >0: the BRANCH list comes a second time this long after the first (the choice made in between is gone)
     vehClass: false, branches: null,   // branches: another branch list
     nextTag: 'a',               // 'input': Next is a real button
@@ -41,7 +42,9 @@ export function newForm(o = {}) {
     enquiry: 0,                 // how long "Contacting ZURICH ..." stays after Next
     block: 0,                   // Next asks the server with a request that holds the whole page for this long, then sends the form
     okBefore: '', okStays: false,      // a box with OK before the form goes out; okStays: it stays on the screen after the press
-    answer: 'ok',               // 'ok' | 'msg' (refused) | 'dup' | '500' | 'okAfter' (an OK page before the Manager page) | 'between' (a page that moves on by itself after `between` ms)
+    okThen: '',                 // a second message after that OK, in the SAME box (the same button, hidden in between)
+    mute: false,                // Next does nothing at all: the form is never sent
+    answer: 'ok',               // 'ok' | 'msg' (refused) | 'dup' | '500' | 'okAfter' (an OK page before the Manager page) | 'between' (a page that moves on by itself after `between` ms) | 'none' (the case is made, no page comes back)
     between: 2500,
     msg: 'Policy number is invalid.', next: 300, confirm: 300, onPost: null,
     names: 300, save: 300, idIn: 'url',   // 'body': the case number stands in a link only
@@ -63,18 +66,21 @@ function opts(n,l){var s=Q(n);if(s)s.innerHTML='<option value=""></option>'+l.ma
 function ask(list,key,ms){return fetch(C.list+'&list='+list+'&key='+encodeURIComponent(key)+'&ms='+ms).then(function(r){return r.json();});}
 function chain(n,key,ms){ask(n,key,ms).then(function(l){opts(n,l);if(C.twice&&n==='ddlbINSCOID')setTimeout(function(){opts(n,l);},C.twice);});}
 function rep(id,t){Q('ddlbREPCOID').value=id;Q('ddlbREPCOIDTEXT').value=t;}
-function setWs(id,t){setTimeout(function(){rep(id,t);},C.wsFill);}
+function setWs(id,t){setTimeout(function(){rep(id,t);if(C.damWs)chain('ddlbDAMTYPE',Q('ddlbCLAIMTYPE').value,C.damWs);},C.wsFill);}
 function ws(){if(!C.noPopup)window.open(C.popup,'_blank','width=500,height=400');}
 function own(on){Q('ddlb3INSCOID').disabled=!on;Q('sleTPPOLNO').disabled=!on;}
 function box(t,ok){var d=document.createElement('div');d.innerHTML='<b>Note</b><div></div>';d.lastChild.textContent=t;
   if(ok){var b=document.createElement('input');b.type='button';b.value='OK';b.onclick=function(){if(!C.okStays)d.remove();ok();};d.appendChild(b);}
   document.body.appendChild(d);return d;}
+function sameBox(t,ok){var d=document.getElementById('mb');
+  if(!d){d=document.createElement('div');d.id='mb';d.innerHTML='<b>Note</b><div></div><input type=button value=OK>';document.body.appendChild(d);}
+  d.children[1].textContent=t;d.style.display='';d.lastChild.onclick=function(){d.style.display='none';ok();};}
 function send(){document.getElementById('f').submit();}
-function SubmitEntry(){if(busy)return;
+function SubmitEntry(){if(busy||C.mute)return;
   var bad=[].slice.call(document.querySelectorAll('[chkrequired]')).find(function(e){return !e.disabled&&!e.value;});
   if(bad){bad.focus();alert(bad.getAttribute('chkrequired')+' is required.');return;}
   if(C.block){var x=new XMLHttpRequest();x.open('GET',C.list+'&list=enquiry&key=&ms='+C.block,false);x.send();}
-  var go=function(){if(C.okBefore)box(C.okBefore,send);else send();};
+  var go=function(){if(C.okThen)sameBox(C.okBefore,function(){setTimeout(function(){sameBox(C.okThen,send);},400);});else if(C.okBefore)box(C.okBefore,send);else send();};
   if(!C.enquiry){go();return;}
   busy=1;var d=box('Contacting ZURICH for policy enquiries, please wait for a moment...');
   ask('enquiry','',C.enquiry).then(function(){busy=0;d.remove();go();});}
@@ -152,6 +158,7 @@ export function createRoutes(forms) {
       const id = q.id; await sleep(again ? q.confirm : q.next);
       if (how === 'msg') return { location: at('dsp_clmreg', sid, '&err=1') };
       if (how === 'dup') return DUP(sid);
+      if (how === 'none') return { status: 204, html: '' };   // the browser keeps the page it has: the form stays on the screen
       if (how === '500') return { status: 500, html: '<html><body>Error Occurred While Processing Request</body></html>' };
       if (how === 'okAfter') return `<html><body><div>Claim registered.</div><input type=button value="OK" onclick="location.href='${go(q, sid, id)}'"></body></html>`;
       if (how === 'between') return `<html><body>Saving the claim<script>setTimeout(function(){location.href='${go(q, sid, id)}';},${q.between});</script></body></html>`;

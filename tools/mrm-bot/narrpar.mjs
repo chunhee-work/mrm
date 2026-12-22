@@ -24,19 +24,27 @@ async function one(ctx,PLATE){
     await page.goto(url,{waitUntil:'domcontentloaded'});
     if(!(await pollUntil(page,OPEN,{timeout:10000,arg:slots,settle:300}))) console.log(PLATE+': WAIT TIMEOUT narrative boxes not all drawn (10 s), going on as before');
   }
-  // what FILL set is still there (a box the page redraws would lose it); pollUntil reads twice, 300 ms apart
-  const SAME=(N)=>Object.keys(N).every(function(slot){var cb=document.querySelector('input[name=cbxNarr][value="'+slot+'"]');var para=document.querySelector('[name=mlePara'+slot+']');var tt=document.querySelector('[name=AWTitle'+slot+']');
-    return !!cb&&cb.checked&&!!para&&para.value===N[slot]&&(!tt||tt.value===(slot==='530'?'WITHOUT PREJUDICE':'TOTAL LOSS'));});
-  // the same test as the VERIFY line: ticked + more than 5 characters
-  const FILLED=(slots)=>slots.every(function(slot){var cb=document.querySelector('input[name=cbxNarr][value="'+slot+'"]');var para=document.querySelector('[name=mlePara'+slot+']');return !!cb&&cb.checked&&!!para&&para.value.trim().length>5;});
+  // The slots as they stand on the page. "ours" = ticked, our text (spaces and line breaks do not count) and, for 530 / 550, our title; the
+  // other slots keep their own title.
+  const TITLE={530:'WITHOUT PREJUDICE',550:'TOTAL LOSS'}, sp=x=>(x||'').replace(/\s+/g,' ').trim();
+  const READ=(slots)=>slots.map(function(s){var q=function(x){return document.querySelector(x);},cb=q('input[name=cbxNarr][value="'+s+'"]'),p=q('[name=mlePara'+s+']'),t=q('[name=AWTitle'+s+']');return {s:s,on:!!cb&&cb.checked,text:p?p.value:'',title:t?t.value:null};});
+  const read=async()=>(await page.evaluate(READ,slots)).map(r=>({...r,text:sp(r.text),title:r.title===null?null:sp(r.title)}));
+  const titled=r=>!TITLE[r.s]||r.title===null||r.title===TITLE[r.s], ours=r=>r.on&&r.text===sp(N[r.s])&&titled(r);
+  // all ours, and still 300 ms later (a box the page redraws would lose it)
+  const holds=async(ms)=>{const t=Date.now();let n=0;while(Date.now()-t<ms){if((await read().catch(()=>[{}])).every(ours)){if(++n>1)return true;await page.waitForTimeout(300);}else{n=0;await page.waitForTimeout(150);}}return false;};
   try{
     await load();
     let chk='';
+    // What stands there before our save: every slot ships with a template text ("... xxx ..."), and an earlier run may have left its own. After the
+    // save a slot counts as saved ("T") when it holds our text, or a text that is new since then (Merimen may store it a little differently);
+    // the old text again = the save did not stick (review 2026-12-22: "more than 5 characters" also passed the template)
+    const before={}; for(const r of await read())before[r.s]=r.text;
+    const saved=r=>r.text===sp(N[r.s])||r.text.length>5&&r.text!==before[r.s];
     for(let attempt=0;attempt<2;attempt++){
       // save once; save again only when the reload check below says it did not stick
       const FILL=(N)=>{var isTL=!N[540];Object.keys(N).forEach(function(slot){var cb=document.querySelector('input[name=cbxNarr][value="'+slot+'"]');if(cb&&!cb.checked)cb.click();var para=document.querySelector('[name=mlePara'+slot+']');if(para){para.value=N[slot];para.dispatchEvent(new Event('change',{bubbles:true}));}if(slot==='530'){var tt=document.querySelector('[name=AWTitle530]');if(tt){tt.value='WITHOUT PREJUDICE';tt.dispatchEvent(new Event('change',{bubbles:true}));}}if(slot==='550'){var t5=document.querySelector('[name=AWTitle550]');if(t5){t5.value='TOTAL LOSS';t5.dispatchEvent(new Event('change',{bubbles:true}));}}});};
       let same=false;
-      for(let k=0;k<3&&!same;k++){await page.evaluate(FILL,N); same=await pollUntil(page,SAME,{timeout:1500,arg:N,settle:300});}
+      for(let k=0;k<3&&!same;k++){await page.evaluate(FILL,N); same=await holds(1500);}
       if(!same) console.log(PLATE+': WAIT TIMEOUT narrative boxes do not hold the text (3 tries), saving as before');
       await page.evaluate(()=>{try{SaveReport(1);}catch(e){}});
       if(!(await pollUntil(page,()=>!![...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null),{timeout:6000,settle:0}))) console.log(PLATE+': WAIT TIMEOUT no OK after Save (6 s), checked on the reload below');
@@ -44,9 +52,10 @@ async function one(ctx,PLATE){
       await page.waitForLoadState('networkidle',{timeout:1200}).catch(()=>{}); // the save round-trip may still be in flight once the OK is gone
       // reload check (kept): every text must be there again, ticked
       await load();
-      await pollUntil(page,FILLED,{timeout:2200,arg:slots,settle:300}); // texts may be drawn a moment after their boxes; after a save that did not stick this ends at 2.2 s
-      chk=await page.evaluate((slots)=>{return slots.map(function(slot){var cb=document.querySelector('input[name=cbxNarr][value="'+slot+'"]');var para=document.querySelector('[name=mlePara'+slot+']');return slot+':'+(cb&&cb.checked?'✓':'✗')+(para&&para.value.trim().length>5?'T':'0');}).join(' ');},slots);
-      if(slots.every(s=>chk.indexOf(s+':✓T')>=0)) break;
+      await holds(2200); // texts may be drawn a moment after their boxes; after a save that did not stick this ends at 2.2 s
+      const now=await read(), odd=now.filter(r=>saved(r)&&r.text!==sp(N[r.s])).map(r=>r.s), other=now.filter(r=>saved(r)&&!titled(r)).map(r=>r.s);
+      chk=now.map(r=>r.s+':'+(r.on?'✓':'✗')+(saved(r)?'T':'0')).join(' ')+(odd.length?' (reads back changed: '+odd.join(', ')+')':'')+(other.length?' (not our title: '+other.join(', ')+')':'');
+      if(now.every(r=>r.on&&saved(r)&&titled(r))) break;
     }
     await page.close(); return PLATE+' VERIFY: '+chk;
   }catch(e){await page.close().catch(()=>{});return PLATE+': ERR '+e.message.slice(0,45);}

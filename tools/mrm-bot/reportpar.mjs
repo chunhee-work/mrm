@@ -106,7 +106,8 @@ async function reportOne(ctx,PLATE){
   // all five states first, then the cities: the city lists load side by side instead of one after the other
   await SV('ddlbIState',D.insured.state);await SV('ddlbDState',D.insDriver.state||D.insured.state);await SV('ddlbCLMState',D.claimant.state);await SV('ddlbCMDState',D.claimant.state);await SV('ddlbLossState',D.lossState);const tState=Date.now();
   await SVwait('ddlbICity',D.insured.city);await SVwait('ddlbDCity',D.insDriver.city||D.insured.city);await SVwait('ddlbCLMCity',D.claimant.city);await SVwait('ddlbCMDCity',D.claimant.city);await SVwait('ddlbLOSSCITY',D.lossCity);
-  await T('sleIPostCode',D.insured.postcode);await T('sleDPostCode',D.insDriver.postcode||D.insured.postcode);await T('sleCLMPostCode',D.claimant.postcode);await T('sleCMDPostCode',D.claimant.postcode);await T('sleAPcode',D.lossPostcode);
+  const POSTCODES={sleIPostCode:D.insured.postcode,sleDPostCode:D.insDriver.postcode||D.insured.postcode,sleCLMPostCode:D.claimant.postcode,sleCMDPostCode:D.claimant.postcode,sleAPcode:D.lossPostcode};
+  for(const n in POSTCODES)await T(n,POSTCODES[n]);
   // Some templates (e.g. Takaful Malaysia) require Driver License No + Address 2 for all parties — fill "-" (user 2026-08-17)
   for(const f of ['sleILicenseNo','sleDLicenseNo','sleCLMLicenseNo','sleCMDLicenseNo'])await T(f,'-');
   for(const f of ['sleIAddr2','sleDAddr2','sleCLMAddr2','sleCMDAddr2'])await T(f,'-');
@@ -122,11 +123,13 @@ async function reportOne(ctx,PLATE){
   // user rule 2026-09-16: any missing/empty RED required text box -> fill "-" (e.g. company-claimant sleCLMLicenseNo, SALPERC that engine's explicit list didn't cover)
   await page.evaluate(()=>{document.querySelectorAll('input[type=text][chkrequired],textarea[chkrequired]').forEach(function(e){if(e.offsetParent!==null&&!((e.value||'').trim())){e.value='-';e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}});});await page.waitForTimeout(300);
   const guessed=new Set();
-  // the boxes typed first must still hold their text (a page script that clears boxes late must not make Save post them empty): retype what is not, at most 2 times
-  for(let k=0;k<2;k++){const bad=await page.evaluate((C)=>Object.keys(C).filter(function(n){var e=document.querySelector('[name='+n+']');return e&&C[n]!=null&&C[n]!==''&&e.value!==String(C[n]);}),CORE);if(!bad.length)break;for(const n of bad)await T(n,CORE[n]);}
+  // these boxes must still hold their text (a page script that clears boxes late must not make Save post them empty): retype what is not, at most 2 times
+  const typed=async(C)=>{for(let k=0;k<2;k++){const bad=await page.evaluate((C)=>Object.keys(C).filter(function(n){var e=document.querySelector('[name='+n+']');return e&&C[n]!=null&&C[n]!==''&&e.value!==String(C[n]);}),C);if(!bad.length)break;for(const n of bad)await T(n,C[n]);}};
+  await typed(CORE);
   // same for the picks of the dependent lists, not earlier than 1.5 s after the last state change (the lists refill within that time; the fields in between usually take longer)
   {const left=1500-(Date.now()-tState);if(left>0)await page.waitForTimeout(left);}
   for(let k=0;k<2;k++){const lost=await page.evaluate((P)=>P.filter(function(p){var s=document.querySelector('select[name='+p.n+']');var o=s&&s.options[s.selectedIndex];return s&&!(o&&o.value!==''&&new RegExp(p.rx,'i').test(o.text.trim()));}),PICKS);if(!lost.length)break;for(const p of lost)await SVwait(p.n,p.rx);}
+  await typed(POSTCODES);   // last: a city picked again just above empties its postcode (playbook 04: postcodes after cities)
   for(let attempt=0;attempt<7;attempt++){
     await page.evaluate(()=>{try{SaveReport(1);}catch(e){}});
     // answered = the page moved on, or a message with OK is showing. Ceiling 6 s (was 3.2 s fixed)

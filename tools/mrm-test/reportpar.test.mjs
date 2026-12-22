@@ -31,7 +31,8 @@ function assertSaved(r) {
   const s = r.c.saved; assert.ok(s, 'no accepted save' + r.note);
   const want = { sleFILENO: REP.adjFile, sleRESERVE: '1500', slePoliceRef: 'KL/123/26', mleINSPECTAT: 'WORKSHOP A', sleInm: 'INSURED ONE', sleIID1: '800101-01-5555', sleODO: '12000', sleENGNO: 'ENG123',
     ddlbMGRNAME: 'VINCENT KANG', ddlbADJNAME: 'Terrence Chia', ddlbFault: 'Third Party', ddlbDAMTYPE: 'Collision', ddlbCollType: 'Private', ddlbLossDesc: 'Hit from side', mleLossDesc: 'Hit from side',
-    ddlbLocClaim: 'City Road', ddlbIState: 'Selangor', ddlbICity: 'Klang', ddlbDState: 'Selangor', ddlbDCity: 'Klang', ddlbCLMState: 'Selangor', ddlbCLMCity: 'Klang', ddlbCMDState: 'Selangor', ddlbCMDCity: 'Klang', ddlbLossState: 'Selangor', ddlbLOSSCITY: 'Klang' };
+    ddlbLocClaim: 'City Road', ddlbIState: 'Selangor', ddlbICity: 'Klang', ddlbDState: 'Selangor', ddlbDCity: 'Klang', ddlbCLMState: 'Selangor', ddlbCLMCity: 'Klang', ddlbCMDState: 'Selangor', ddlbCMDCity: 'Klang', ddlbLossState: 'Selangor', ddlbLOSSCITY: 'Klang',
+    sleIPostCode: '40000', sleDPostCode: '40000', sleCLMPostCode: '40000', sleCMDPostCode: '40000', sleAPcode: '40000' };
   for (const [k, v] of Object.entries(want)) assert.equal(s[k], v, `${k} posted as "${s[k]}"` + r.note);
 }
 const OK = (r) => assert.equal(r.lines[0], `${r.plate}: dsp_selection ✅`, r.note);
@@ -60,7 +61,7 @@ describe('reportpar', { concurrency: 8 }, () => {
     const r = await run({ cityLate: 900 });
     OK(r); assertSaved(r); assert.equal(r.c.posts.length, 1, r.note);
   });
-  test('a report filled before: its old city lists are refilled after the pick, the pick is made again before Save', async () => {
+  test('a report filled before: its old city lists are refilled after the pick, the pick is made again before Save, the postcodes it empties too', async () => {
     const r = await run({ cityLate: 900, keep: 1 });
     OK(r); assertSaved(r); assert.equal(r.c.posts.length, 1, r.note);
   });

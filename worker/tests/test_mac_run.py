@@ -298,6 +298,17 @@ def test_a_test_run_on_a_new_case_does_not_stop_on_the_worklist_line(tmp_path):
     assert not mac_run.parse("A", "BNN6055", 0, out, str(tmp_path / "c1")).ok  # a live create that is not in the worklist stops
 
 
+def test_the_remarks_behind_a_verify_line_do_not_change_the_answer(tmp_path):
+    """narrpar.mjs (review 2026-12-22) says behind the five slots what a person may look at. Only the slots decide."""
+    b = _batch(tmp_path)
+    ok = "== 7 narratives\n   BNN6055 VERIFY: 500:✓T 510:✓T 520:✓T 530:✓T 540:✓T (reads back changed: 500, 540) (not our title: 530)\n"
+    run = mac_run.parse("A", "BNN6055", 0, ok, b)
+    assert run.ok and run.narratives_ok is True
+    bad = "== 7 narratives\n   BNN6055 VERIFY: 500:✓T 510:✓0 520:✓T 530:✓T 540:✓T (reads back changed: 500)\n"
+    run = mac_run.parse("A", "BNN6055", 0, bad, b)
+    assert not run.ok and run.narratives_ok is False
+
+
 def test_a_broken_narrative_page_or_no_verify_line_is_a_stop(tmp_path):
     b = _batch(tmp_path)
     run = mac_run.parse("A", "BNN6055", 0, "== 7 narratives\n   BNN6055: ERR page closed\n", b)
