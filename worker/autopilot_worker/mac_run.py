@@ -536,24 +536,37 @@ def _checks_a(plate: str, out: str) -> tuple[list[str], dict[str, str]]:
     """What a live Phase A must show for the case: the Adjuster Report saved (reportpar: "PLATE: dsp_… ✅") by a copy of the script that says
     whom it picked, an empty pink-box list (pinkchk: 'PLATE {"pink": []…}'), the rates of playbook 05 on reload and every narrative ticked
     with its text (narrpar: "PLATE VERIFY: 500:✓T …"), and every PDF in Merimen's list (phase_a.py: "PLATE: PDF rows in Merimen = 3 of 3").
-    A check that printed nothing did not run: never a pass. The last line of each counts, so `out` may hold the run and its second try.
+    A check that printed nothing did not run: never a pass. `out` may hold the run and its second try: the last line of each counts, and a
+    report that was saved once stays saved (a second save that Merimen refused changes nothing in it).
     -> (the stops, {a key of _REDO_A: what did not go through, in words})."""
     p = re.escape(plate)
     stops, left = [], {}
-    rep = re.findall(rf"^\s*{p}: (dsp_\w+ (?:✅|⛔))", out, re.M)
-    saved = bool(rep) and rep[-1].endswith("✅")
-    # reportpar picks the Manager and Adjuster by the exact names the user saved; 0 = Merimen's list has no such name (owner
-    # 2026-11-30: never carry on with the wrong or no person): the one thing here the user can mend, so it stops the case at once
-    names = re.findall(rf"^\s*{p}: names mgr=(\d) adj=(\d)", out, re.M)
-    if names and (miss := [w for w, v in zip(("Manager", "Adjuster"), names[-1]) if v == "0"]):
+    # one run of reportpar.mjs = where its Save ended ("dsp_selection ✅", "dsp_estmain ⛔", "undefined ⛔"), then whom it picked
+    reports: list[list] = []  # [saved, (Manager, Adjuster) or None]
+    for m in re.finditer(rf"^\s*{p}: (?:(?:dsp_\w+|undefined) (✅|⛔)|names mgr=([\d?]) adj=([\d?]))", out, re.M):
+        if m[1]:
+            reports.append([m[1] == "✅", None])
+        elif reports and reports[-1][1] is None:
+            reports[-1][1] = (m[2], m[3])
+        else:
+            reports.append([False, (m[2], m[3])])
+    done = [r for r in reports if r[0]]
+    saved = bool(done)
+    who = (done or reports or [[False, None]])[-1][1]
+    # The Manager and Adjuster are picked by the exact names the user saved; 0 = Merimen's list has no such name (owner 2026-11-30: never
+    # carry on with the wrong or no person): the one thing here the user can mend, so it stops the case at once. ? = the list itself did
+    # not load: nobody's wrong name, the report is done once more
+    if who and (miss := [w for w, v in zip(("Manager", "Adjuster"), who) if v == "0"]):
         stops.append(f"{plate}: Merimen's list has no {' or '.join(miss)} with the name saved on the Details page: "
                      "correct the name there, then run the case again")
-    elif saved and not names:
+    elif saved and not who:
         # a report saved by a copy that does not say whom it picked: the old script takes the first near match, never judged here
         stops.append(f"{plate}: reportpar.mjs in ~/mrm-bot is an old copy (no names line): FORCE=1 bash tools/mrm-bot/sync.sh install")
     if not saved:
         said = re.findall(r"\[\d+\] (.*?) ->", (re.findall(rf"^\s*{p}: Merimen said: (.+)$", out, re.M) or [""])[-1])
         left["report"] = "the Adjuster Report was not saved" + (f" (Merimen said: {said[-1][:140]})" if said else "")
+    elif who and "?" in who:
+        left["report"] = "the Adjuster Report was saved without its Manager and Adjuster (their list did not load)"
     else:
         pink = re.findall(rf"^\s*{p} (\{{.*\}})\s*$", out, re.M)
         try:

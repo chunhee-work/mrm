@@ -50,6 +50,7 @@ const RULES: Rule[] = [
   // the Adjuster Report and the car (mac_run.py _checks_a, reportpar.mjs, mac_phase.py, phase_a.py)
   [/^the Adjuster Report was not saved \(Merimen said: (.+?)\): check this/, "note.reportSaid", (m) => ({ vars: { said: m[1] } })],
   [/^the Adjuster Report was not saved/, "note.report"],
+  [/^the Adjuster Report was saved without its Manager and Adjuster/, "note.reportPeople"],
   [/^the check for empty Adjuster Report fields did not run/, "note.reportUnchecked"],
   [/^Adjuster Report fields are still empty \((.+?)\)(?:: check this|$)/, "note.reportEmpty", (m) => ({ vars: { what: m[1] } })],
   [/^REPORT FIELD GUESSED: (.+?)(?: \(left empty.*)?$/, "note.reportGuessed", (m) => ({ vars: { what: m[1] } })],

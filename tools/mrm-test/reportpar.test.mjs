@@ -19,11 +19,11 @@ const REP = {
   veh: { body: 'Sedan', odo: '12000', cc: '1500', manYear: '2018', eng: 'ENG123', jpjLogbook: 'LB1', jpjReg: 'REG1', colour: 'White' },
   lossPostcode: '40000', lossState: 'Selangor', lossCity: 'Klang',
 };
-async function run(o = {}, mode = 'save', rep = REP) {
+async function run(o = {}, mode = 'save', rep = REP, env = {}) {
   const id = String(++seq), plate = 'TST' + id;
   cases[id] = newRepCase(o);
   const rf = f.file(`R_${id}.json`, { [plate]: { ...rep, cid: id, extid: '1' } });
-  const r = await f.run('reportpar.mjs', [plate, 'sess.txt', rf, ...(mode ? [mode] : [])]);
+  const r = await f.run('reportpar.mjs', [plate, 'sess.txt', rf, ...(mode ? [mode] : [])], env);
   return { ...r, plate, c: cases[id], lines: r.out.split('\n'), note: `\n${r.out}${r.err}\nposts ${JSON.stringify(cases[id].posts.map((p) => ({ ok: p.ok, LD: p.ddlbLossDesc, ICity: p.ddlbICity, ODO: p.sleODO })))}` };
 }
 // what the accepted save must carry: nothing empty that today's script (with enough waiting) fills
@@ -36,6 +36,7 @@ function assertSaved(r) {
   for (const [k, v] of Object.entries(want)) assert.equal(s[k], v, `${k} posted as "${s[k]}"` + r.note);
 }
 const OK = (r) => assert.equal(r.lines[0], `${r.plate}: dsp_selection ✅`, r.note);
+const OK2 = (r) => assert.ok(r.lines.includes(`${r.plate}: dsp_selection ✅`), r.note);   // after a WAIT TIMEOUT line
 
 describe('reportpar', { concurrency: 8 }, () => {
   test('normal case: one save accepted at once, all values in, lines as today, and it is fast', async () => {
@@ -51,6 +52,29 @@ describe('reportpar', { concurrency: 8 }, () => {
     OK(r); assertSaved(r); assert.equal(r.c.posts.length, 1, r.note);
     assert.ok(r.lines.includes(`${r.plate}: names mgr=1 adj=1`), r.note);
   });
+  test('Manager / Adjuster lists that come after 8 s: waited for, both are the ones asked for', async () => {
+    const r = await run({ init: 8000, people: 1 });
+    OK(r); assertSaved(r); assert.equal(r.c.posts.length, 1, r.note);
+    assert.ok(r.lines.includes(`${r.plate}: names mgr=1 adj=1`), r.note);
+  });
+  test('lists that never fill: said as not known (?), never as a name the list does not have, and nobody else is picked', async () => {
+    const r = await run({ noLists: 1, people: 1 });
+    assert.equal(r.lines[0].replace(/^.*WAIT TIMEOUT.*$/, ''), '', r.note);
+    assert.ok(r.lines.includes(`${r.plate}: dsp_estmain ⛔`), r.note);
+    assert.ok(r.lines.some((l) => l.startsWith(`${r.plate}: names mgr=? adj=?`)), r.note);
+    assert.equal(r.c.saves, 0, r.note);
+  });
+  test('a name the list does not have: said as 0, and the first person of the list is never saved for it', async () => {
+    const r = await run({ people: 1 }, 'save', REP, { MGR: 'Nobody Known', MRM_WORKER: '1' });
+    assert.ok(r.lines.some((l) => l.startsWith(`${r.plate}: names mgr=0 adj=1`)), r.note);
+    assert.ok(r.c.posts.length && r.c.posts.every((p) => p.ddlbMGRNAME === '' && p.ddlbADJNAME === 'Terrence Chia'), r.note + JSON.stringify(r.c.posts.map((p) => p.ddlbMGRNAME)));
+    assert.equal(r.c.saves, 0, r.note); assert.ok(!/GUESSED/.test(r.out), r.note);
+  });
+  test('an error page instead of the form: an ERR line at once, no names line', async () => {
+    const r = await run({ broken: 1 });
+    assert.ok(r.lines.some((l) => l.startsWith(`${r.plate}: ERR the report page did not load`)), r.note);
+    assert.ok(!/names mgr/.test(r.out), r.note); quick(r, 10, r.note);
+  });
   test('loss description list that comes late: selected as asked, first save accepted (b19: refused, wrong value filled)', async () => {
     const r = await run({ collLate: 1000, lossLate: 1500 });
     OK(r); assertSaved(r);
@@ -60,6 +84,10 @@ describe('reportpar', { concurrency: 8 }, () => {
   test('city lists that come late: every city is the one asked for, never empty or the first of the list', async () => {
     const r = await run({ cityLate: 900 });
     OK(r); assertSaved(r); assert.equal(r.c.posts.length, 1, r.note);
+  });
+  test('city lists later than the first wait: looked at again right before Save, every city is the one asked for', async () => {
+    const r = await run({ cityLate: 5000 });
+    OK2(r); assertSaved(r); assert.equal(r.c.posts.length, 1, r.note); assert.ok(!/GUESSED/.test(r.out), r.note);
   });
   test('a report filled before: its old city lists are refilled after the pick, the pick is made again before Save, the postcodes it empties too', async () => {
     const r = await run({ cityLate: 900, keep: 1 });

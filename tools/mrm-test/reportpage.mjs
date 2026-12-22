@@ -8,6 +8,8 @@
 //     `keep` = a report filled before: every City list already holds its cities and stays until the refill, which drops the pick (guess);
 //   - choosing a City empties the postcode of that address (playbook 04: "a city change clears the postcode");
 //   - `colour` = the colour the page already holds (picked by a person or an earlier save);
+//   - `people` = Merimen refuses a save with no Manager or Adjuster and shows the empty one red; `noLists` = the two lists never fill;
+//     `broken` = Merimen answers with an error page instead of the form;
 //   - AddLD copies the chosen loss description into mleLossDesc after 250 ms;
 //   - SaveReport(1) asks the server: no loss description = refused "Circumstances of Accident/Loss should be specified." (b19 text);
 //     `bounce` = the first n saves are refused with an OK message, Merimen empties sleODO and it turns red (a save that does not
@@ -28,7 +30,8 @@ function page(c, id) {
   return `<html><body><form id=f>
 ${TEXTS.map((n) => `<input type=text name=${n} value="" ${n === 'sleODO' ? RED : ''}>`).join('\n')}
 <textarea name=mleINSPECTAT></textarea><textarea name=mleLossDesc></textarea><input type=button name=AddLD value=Add>
-${['ddlbMGRNAME', 'ddlbADJNAME', 'ddlbFault', 'ddlbDAMTYPE', 'ddlbCollType', 'ddlbLocClaim', 'ddlbCOLORID'].map((n) => sel(n)).join('</select>\n')}</select>
+${['ddlbMGRNAME', 'ddlbADJNAME'].map((n) => sel(n, c.people)).join('</select>\n')}</select>
+${['ddlbFault', 'ddlbDAMTYPE', 'ddlbCollType', 'ddlbLocClaim', 'ddlbCOLORID'].map((n) => sel(n)).join('</select>\n')}</select>
 ${sel('ddlbLossDesc', true)}</select>
 ${PAIRS.map(([s, t]) => sel(s, true) + '</select>' + sel(t, true) + '</select>').join('\n')}
 </form>
@@ -43,7 +46,7 @@ opts('ddlbCollType',[]);opts('ddlbLossDesc',[]);
 Q('ddlbDAMTYPE').addEventListener('change',function(){opts('ddlbCollType',[]);opts('ddlbLossDesc',[]);setTimeout(function(){opts('ddlbCollType',['Private','Commercial']);},C.collLate);});
 Q('ddlbCollType').addEventListener('change',function(){opts('ddlbLossDesc',[]);setTimeout(function(){opts('ddlbLossDesc',['Hit from rear','Hit from side']);},C.lossLate);});
 Q('AddLD').addEventListener('click',function(){setTimeout(function(){var s=Q('ddlbLossDesc');if(s.value)Q('mleLossDesc').value=s.value;},250);});
-setTimeout(function(){opts('ddlbMGRNAME',['VINCENT KANG','Other Manager']);opts('ddlbADJNAME',['Terrence Chia','Other Adjuster']);
+setTimeout(function(){if(!C.noLists){opts('ddlbMGRNAME',['Other Manager','VINCENT KANG']);opts('ddlbADJNAME',['Other Adjuster','Terrence Chia']);}
   document.querySelectorAll('input[type=text],textarea').forEach(function(e){e.value='';});},C.init);
 function show(msg){var d=document.createElement('div');d.id='dlg';d.innerHTML='<table><tr><td>'+msg+'</td></tr><tr><td><input type=button value="OK"></td></tr></table>';document.body.appendChild(d);
   d.querySelector('input').onclick=function(){d.remove();};}
@@ -56,12 +59,13 @@ function SaveReport(n){var p=new URLSearchParams();document.querySelectorAll('in
 export function repRoutes(cases) {
   const get = (u) => cases[u.searchParams.get('caseid')];
   return [
-    { match: (u) => fuse(u) === 'dsp_estmain' && get(u), handle: ({ url: u }) => page(get(u), u.searchParams.get('caseid')) },
+    { match: (u) => fuse(u) === 'dsp_estmain' && get(u), handle: ({ url: u }) => get(u).broken ? '<html><body>An error occurred while processing your request.</body></html>' : page(get(u), u.searchParams.get('caseid')) },
     { match: (u) => fuse(u) === 'dsp_selection' && get(u), handle: () => '<html><body>Select Parts</body></html>' },
     { match: (u, m) => fuse(u) === 'act_report' && m === 'POST' && get(u), handle: async ({ url: u, body }) => {
       const c = get(u), q = Object.fromEntries(new URLSearchParams(body.toString())); await sleep(c.lat);
       let j;
-      if (!q.ddlbLossDesc) j = { ok: 0, msg: 'Circumstances of Accident/Loss should be specified.', clear: [] };
+      if (c.people && !(q.ddlbMGRNAME && q.ddlbADJNAME)) j = { ok: 0, msg: 'Manager and Adjuster should be specified.', clear: [] };
+      else if (!q.ddlbLossDesc) j = { ok: 0, msg: 'Circumstances of Accident/Loss should be specified.', clear: [] };
       else if (c.bounced < c.bounce) { c.bounced++; j = { ok: 0, msg: 'Save failed, a box was emptied.', clear: ['sleODO'] }; }
       else { c.saved = q; c.saves++; j = { ok: 1 }; }
       c.posts.push({ ok: j.ok, ...q }); return { json: j };

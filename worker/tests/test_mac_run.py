@@ -822,15 +822,51 @@ def test_phase_b_stops_writing_once_done_is_taken_back(tmp_path):
                            runner=lambda c, e, t: (0, B_OK), guard=lambda: False).ok
 
 
+def _who(out, line):
+    """The report's names line of one run, as reportpar.mjs prints it behind the answer to Save."""
+    assert out.count("names mgr=1 adj=1") == 1
+    return out.replace("names mgr=1 adj=1", f"names {line}")
+
+
 def test_live_phase_a_stops_when_merimen_has_no_manager_or_adjuster_of_that_name(tmp_path):
     """Owner 2026-11-30: a name typed on the Details page that Merimen's list does not have must stop the case, never be skipped."""
     b = _batch(tmp_path)
-    assert _phase_a_runs(b, GOOD_A + "   BNN6055: names mgr=1 adj=1\n")[0].ok
-    for line, who in (("mgr=0 adj=1", "Manager"), ("mgr=1 adj=0", "Adjuster"), ("mgr=0 adj=0", "Manager or Adjuster")):
-        for out in (GOOD_A, GOOD_A.replace("dsp_selection ✅", "dsp_estmain ⛔"), GOOD_A.replace("540:✓T", "540:✓0")):
-            run, redo = _phase_a_runs(b, out + f"   BNN6055: names {line}\n")   # at once, also beside a step that did not go through
+    assert _phase_a_runs(b, GOOD_A)[0].ok
+    for line, who in (("mgr=0 adj=1", "Manager"), ("mgr=1 adj=0", "Adjuster"), ("mgr=0 adj=0", "Manager or Adjuster"), ("mgr=0 adj=?", "Manager")):
+        for out in (GOOD_A, GOOD_A.replace("dsp_selection ✅", "dsp_estmain ⛔"), GOOD_A.replace("dsp_selection ✅", "undefined ⛔"),
+                    GOOD_A.replace("540:✓T", "540:✓0")):
+            run, redo = _phase_a_runs(b, _who(out, line))   # at once, also beside a step that did not go through
             assert not run.ok and redo == [None] and f"no {who} with the name" in run.stops[0] and "Details page" in run.stops[0]
             assert mac_phase._USER.search(run.stops[0])
+
+
+def test_a_manager_and_adjuster_list_that_did_not_load_is_nobodys_wrong_name(tmp_path):
+    """Review 2026-12-22: "?" = the page had no list to look in. The report is done once more; still none = a note, never the stop that asks
+    the firm's user to correct a name that is right."""
+    b = _batch(tmp_path)
+    saved = _who(GOOD_A, "mgr=? adj=?")
+    refused = saved.replace("dsp_selection ✅", "dsp_estmain ⛔")
+    again = SAVED + RATES
+    for first in (saved, refused, _who(GOOD_A, "mgr=1 adj=?")):
+        run, redo = _phase_a_runs(b, first, again)
+        assert run.ok and redo == [None, "5,6,12,7"] and run.left == [], (first, run)
+    run, redo = _phase_a_runs(b, saved, _who(again, "mgr=? adj=?"))
+    assert run.ok and redo == [None, "5,6,12,7"] and not run.stops
+    assert [x.split(": ", 1)[1] for x in run.left] == ["the Adjuster Report was saved without its Manager and Adjuster (their list did not load): "
+                                                       "check this in Merimen before submitting"]
+    run, _ = _phase_a_runs(b, refused, _who(again, "mgr=? adj=?").replace("dsp_selection ✅", "undefined ⛔"))
+    assert run.ok and not run.stops and "the Adjuster Report was not saved" in run.left[0]
+    run, _ = _phase_a_runs(b, refused, _who(again, "mgr=0 adj=1"))   # the list did load the second time and has no such name
+    assert not run.ok and "no Manager with the name" in run.stops[0]
+
+
+def test_a_report_that_was_saved_once_stays_saved(tmp_path):
+    """The second run is only for the boxes that were still empty: a Save it could not finish changes nothing in the report that is there."""
+    b = _batch(tmp_path)
+    pink = GOOD_A.replace('"pink":[]', '"pink":["sleX"]')
+    again = _who(SAVED + RATES, "mgr=? adj=?").replace("dsp_selection ✅", "undefined ⛔").replace('"pink":[]', '"pink":["sleX"]')
+    run, redo = _phase_a_runs(b, pink, again)
+    assert run.ok and redo == [None, "5,6,7"] and len(run.left) == 1 and "Adjuster Report fields are still empty (sleX)" in run.left[0]
 
 
 def test_live_phase_b_needs_the_final_photos_and_clean_final_checks(tmp_path):
