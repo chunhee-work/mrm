@@ -117,6 +117,15 @@ def test_every_stop_line_of_the_batch_scripts_stops_the_case(tmp_path):
     assert seen >= 20  # the reader above still finds them
 
 
+def test_a_line_that_is_no_stop_is_not_read_as_one(tmp_path):
+    """Review round 2, 2026-12-22: "case N is not in the worklist yet, going on ..." held the words of a stop: a Phase A that had done all
+    its work was counted as interrupted and run again."""
+    for rel in [*BATCH[:2], "tools/batch/mrm.py"]:
+        for line, text in _texts(rel):
+            if not re.search(r"\bSTOP\b|^(LOGGEDOUT|CHROMECHANGED)", text):
+                assert mac_run.parse("B" if rel.endswith("phase_b.py") else "A", PLATE, 0, text + "\n", str(tmp_path)).stops == [], f"{rel}:{line}: {text}"
+
+
 def test_every_photo_line_that_leaves_photos_out_is_read(tmp_path):
     """photos.py: a photo it would not guess about is said with "playbook 06" or in capitals, a case without a photo plan in words. Each of
     these lines is found; the lines about photos that are fine are not."""

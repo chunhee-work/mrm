@@ -75,6 +75,17 @@ def wl_rows(wl):
     return rows
 
 
+def worklist():
+    """(wl.mjs output, it is an answer) for the website worker. A page without a row says nothing by itself: it may be blank or still loading.
+    wl.mjs says EMPTY only when the page is the worklist and its own list is empty (a firm with no open case, 2026-12-22: without this no
+    case of such a firm could ever be created); it counts when a second read 8 s later says the same."""
+    rows = lambda o: any(len(l.split()) == 3 for l in o.splitlines())
+    o = safe("wl.mjs") or ""
+    if rows(o) or not o.strip().startswith("EMPTY"): return o, rows(o)
+    time.sleep(8); o = safe("wl.mjs") or ""
+    return o, rows(o) or o.strip().startswith("EMPTY")
+
+
 def new_ids_mac(plates, b, I, wl, read, never=()):
     """Step 4 on the Mac: {plate: (caseid, extid)} of the case this batch made. `wl` = the worklist read just now, `read` = read it again.
     ids.txt wins; else the ONE case of the plate that is new since its first create try (create_before_<P>.json).
@@ -204,7 +215,10 @@ def sibling_cases(p, rows):
     for d, o, age in _others(p):
         try: got = {c for q, (c, _) in ids(os.path.join(root, d, "ids.txt")).items() if q == p}
         except (OSError, ValueError): got = set()
-        if o and o.get("made"): got.add(o["made"])
+        if o and o.get("made"):
+            # made, but its second number was never known (no ids.txt line) and the worklist does not show it: held like an unknown result
+            if age is not None and age < OPEN_DAYS * 86400 and not got and o["made"] not in rows.get(p, {}): out["?"] = d
+            got.add(o["made"])
         elif o and age is not None:
             # that batch pressed Next and its result is not known: a row new since its submit is its case. With no such row its
             # case may still be on the way, or sit in Merimen without an adjuster ("?"): the plate is held back for OPEN_DAYS,
@@ -241,12 +255,31 @@ def new_rows(p, rows):
     return new + ["?"] if new and open_ else new
 
 
-def submit_result(p, lines):
+def foreign(p, made, rows):
+    """whose case `made` is when it is not this submit's (else None). The create reads the number from the page Merimen shows after it, so a
+    page that is a list would give somebody else's: `rows` (the worklist) holding it under another plate says so. A plate the list writes a
+    little differently (one is the beginning of the other) is the same car."""
+    return next((q for q, r in rows.items() if made in r and not q.startswith(p) and not p.startswith(q)), None)
+
+
+def forget(p, made, whose):
+    """the mark drops a number that is not this case's: the result counts as not known (only a new row of the plate settles it) and s4 says why"""
+    try: m = json.load(open(_mark(p)))
+    except (OSError, ValueError): m = []
+    m = m if isinstance(m, dict) else {"before": m}
+    m.pop("made", None); m.pop("ext", None); json.dump(m, open(_mark(p), "w"))
+    CREATE_NOTE[p] = f"the page after Next named case {made}, which is {whose}"
+
+
+def submit_result(p, lines, rows=None):
     """After the submit (and its retry): the printed case id (and ext id) -> kept in the mark; every try rejected by Merimen (still the
-    form, with a message) -> the mark is removed, so a case of the plate that appears later is never taken as this batch's."""
+    form, with a message) -> the mark is removed, so a case of the plate that appears later is never taken as this batch's.
+    `rows` = the worklist from BEFORE the submit: a case that was in it is not the one this submit made."""
     mine = [l for l in lines if " => " in l and re.match(rf"\s*{re.escape(p)}:?\s", l)]
     made = next((m.groups() for l in mine for m in [re.search(r"caseid=(\d+)(?: extid=(\d+))?", l)] if m), None)
-    if made:
+    if made and any(made[0] in r for r in (rows or {}).values()):
+        forget(p, made[0], "an older one of this plate" if made[0] in rows.get(p, {}) else f"the one of {foreign(p, made[0], rows) or 'another plate'}")
+    elif made:
         try: m = json.load(open(_mark(p)))
         except (OSError, ValueError): m = []
         m = m if isinstance(m, dict) else {"before": m}
@@ -309,7 +342,7 @@ def handling_insurer_refused(p, lines):
 def retry_handling_insurer(todo, out, submit, read_wl, sleep=time.sleep, tries=CREATE_TRIES, sent=None):
     """Website worker: submits the plates whose create Merimen refused with "must have Handling Insurer indicated" again, CREATE_WAIT_S
     apart, until they go through or `tries` tries were made. `submit(plates)` -> the createpar2 output of one submit, `read_wl()` ->
-    wl.mjs output. Returns (the lines of every try, {plate: tries made})."""
+    worklist(). Returns (the lines of every try, {plate: tries made})."""
     lines = out.splitlines(); n = {p: (sent or {}).get(p, 1) for p in todo}   # review r27: the at-once resubmit counts as a try
     wait = [p for p in todo if handling_insurer_refused(p, lines)]
     while True:
@@ -317,8 +350,8 @@ def retry_handling_insurer(todo, out, submit, read_wl, sleep=time.sleep, tries=C
         if not wait:
             break
         sleep(CREATE_WAIT_S)
-        wl = read_wl() or ""
-        if not any(len(l.split()) == 3 for l in wl.splitlines()):   # no worklist, no proof that no case was made: no new submit
+        wl, read = read_wl()
+        if not read:   # no worklist, no proof that no case was made: no new submit
             print(f"   {', '.join(wait)}: not submitted again: the worklist could not be read", flush=True); break
         rows = wl_rows(wl); go = []
         for p in wait:
@@ -594,8 +627,8 @@ def main():
             # never again. The submit records the plate's worklist rows from BEFORE it (create_submitted_<P>); a row that is new since
             # then is this batch's case. Rows that were there before (an older claim on the car, another website case of the plate)
             # are never taken over: the case is created as on the Mac (createpar2 confirms Merimen's "already an active claim").
-            wl = safe("wl.mjs")
-            if not any(len(l.split()) == 3 for l in wl.splitlines()):   # a blank page prints nothing; the accounts always have open cases
+            wl, read = worklist()
+            if not read:
                 print(f"   STOP: {', '.join(todo)} not created: the worklist could not be read ({wl.strip()[-80:]})"); sys.exit(1)
             rows = wl_rows(wl)
             for p in list(todo):
@@ -636,9 +669,24 @@ def main():
             old = [p for p in todo if p in have_wl]
             if old:
                 print(f"   already in the worklist, not created again: {', '.join(old)}")
+            for p in list(todo):
+                f = os.path.join(b, f"create_unsure_{p}")
+                if not os.path.exists(f): continue
+                if p in have_wl: os.remove(f); continue   # it shows now: step 4 takes it
+                print(f"   STOP: {p} not created again: the last create of this batch had no known result, a case without an Adjuster may exist (not in the worklist). Check Merimen by hand; no case there -> delete {f} and run again")
+                todo.remove(p); plates.remove(p)
             todo = [p for p in todo if p not in have_wl]
             if not todo: return
         dry = safe("createpar2_sinar.mjs", ",".join(todo), "session_base.txt", cf, timeout=1800) if WORKER else ""   # the Mac: one run, create_go below
+        # 2026-12-22 (owner: a failed Merimen step is done once more, never a question): a form that was not filled, or has no workshop, is
+        # filled once more before anybody is told. A Lookup that did not answer is an ERR line (ours, tried again later); only one that
+        # answered twice without this name (FILL with no rep=) asks the firm's user for the right workshop.
+        again = [p for p in todo if WORKER and not re.search(rf"^{re.escape(p)} FILL .*rep=\d", dry, re.M)]
+        if again:
+            why = "; ".join(l.strip().replace(": ERR ", ": error: ")[:120] for l in dry.splitlines() if ": ERR " in l) or "no workshop chosen"
+            print(f"   the form is filled once more ({why}): {', '.join(again)}", flush=True)
+            dry = "\n".join([l for l in dry.splitlines() if l.split(":")[0].split(" ")[0] not in again]
+                            + (safe("createpar2_sinar.mjs", ",".join(again), "session_base.txt", cf, timeout=1800) or "").splitlines())
         # the Mac checks the owner's four workshops by COID (create_go). The website worker (any firm) matches the user's whole workshop name
         # instead (mac_batch.workshop_keys), so there only "a repairer was chosen" is checked: another firm's "Sinar Motor" must not stop.
         bad = [l for l in dry.splitlines() if "FILL" in l and not re.search(r"rep=(\d+)", l)]
@@ -716,11 +764,11 @@ def main():
             fail = [l.split()[0].rstrip(":") for l in o2.splitlines() if "=>" in l and form_refused(l) and HANDLING_INSURER.search(l)]
         if WORKER:
             every, tried = retry_handling_insurer(todo, out, lambda ps: safe("createpar2_sinar.mjs", ",".join(ps), "session_base.txt", cf, "submit", timeout=2400),
-                                                  lambda: safe("wl.mjs"), sent={p: 2 for p in np_})
+                                                  worklist, sent={p: 2 for p in np_})
             out2 = "\n".join(every[len(out.splitlines()):])
             notes(out2)   # review r26/r28: a retry's own answer is the reason s4 gives, not the first try's
             for l in create_stops(todo, every, tried): print(l)
-            for p in todo: submit_result(p, out.splitlines() + out2.splitlines())
+            for p in todo: submit_result(p, out.splitlines() + out2.splitlines(), rows)
         else: UNSURE.update(unsure(out.splitlines() + out2.splitlines())); UNSURE.update(uns)
     s3()
 
@@ -732,6 +780,10 @@ def main():
             # another open case of the plate, and nothing in TEST (no submit)
             for again in (False, True):
                 for p in plates:
+                    if p not in I and not TEST:
+                        try: made = json.load(open(_mark(p))).get("made")
+                        except (OSError, ValueError, AttributeError): made = None
+                        if made and (whose := foreign(p, made, wl_rows(wl))): forget(p, made, f"the one of {whose}")
                     new = None if p in I or TEST else new_rows(p, wl_rows(wl))
                     if new and len(new) == 1 and new[0] in wl_rows(wl).get(p, {}):
                         I[p] = (new[0], wl_rows(wl)[p][new[0]])
@@ -745,7 +797,7 @@ def main():
                 try: m = json.load(open(_mark(p)))
                 except (OSError, ValueError): continue
                 if isinstance(m, dict) and m.get("made") and m.get("ext"):
-                    I[p] = (m["made"], m["ext"]); print(f"   {p}: case {m['made']} is not in the worklist yet, going on with the numbers the create gave")
+                    I[p] = (m["made"], m["ext"]); print(f"   {p}: case {m['made']} does not show in the worklist yet, going on with the numbers the create gave")
         else:
             new_ids_mac([p for p in plates if p not in NOT_SENT], b, I, wl, lambda: safe("wl.mjs"))
         if not (WORKER and TEST):   # a worker TEST run never leaves ids for a later live run to trust
@@ -762,6 +814,7 @@ def main():
                 print(f"   STOP: {p} no case in the worklist after the submit: {CREATE_NOTE.get(p) or 'Merimen gave no answer'} (a case may exist, playbook 02)")
             elif CREATE_NOTE.get(p): print(f"   STOP: {p} not created: {CREATE_NOTE[p]}")
         for p in [p for p in miss if p in UNSURE]:   # Mac
+            with open(os.path.join(b, f"create_unsure_{p}"), "w") as f: f.write(UNSURE[p] + "\n")   # the next run of this batch never sends it again by itself (step 3)
             print(f"   STOP: {p} a case may exist (a case without an Adjuster is not in the worklist): check Merimen by hand before any re-run, playbook 02. The create script said: {UNSURE[p]}")
         if miss:
             print("   not in the worklist (create failed?):", miss)

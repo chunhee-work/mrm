@@ -80,6 +80,18 @@ export async function navSettled(page, w, { grace = 2000, timeout = 30000, inter
   return ok && !(w.failed && w.ended);
 }
 
+// Close every window `page` opened, also one Merimen has not answered yet: Playwright tells of a window only when its answer begins. Left open in
+// the shared Chrome such a window holds every script that starts there: a new connection waits for each page that is still on its way, and gives
+// up after 30 s (measured 2026-12-22). Call it before the page itself is closed.
+export async function closeWindows(page) {
+  try {
+    const own = await page.context().newCDPSession(page), all = await page.context().browser().newBrowserCDPSession();
+    const { targetInfo } = await own.send('Target.getTargetInfo'), { targetInfos } = await all.send('Target.getTargets');
+    for (const t of targetInfos) if (t.openerId === targetInfo.targetId) await all.send('Target.closeTarget', { targetId: t.targetId });
+    await all.detach();
+  } catch (e) { /* the page or its Chrome is gone */ }
+}
+
 // Runs IN the page (page.evaluate(PRESS_AS, n)): presses the first visible Apply & Submit not pressed yet and marks it
 // data-mrm-pressed=n. Returns 1 when one was pressed, else 0. Shared by gonext.mjs and tickall.mjs and tested on a fake page
 // (review round 18: a page function must use only its argument, never a variable of the script).

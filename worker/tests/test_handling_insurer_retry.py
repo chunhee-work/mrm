@@ -43,7 +43,7 @@ def run(pa, first, answers, wl=WL):
         subs.append(list(plates))
         return answers[len(subs) - 1] if len(subs) <= len(answers) else answers[-1]
 
-    lines, n = pa.retry_handling_insurer([PLATE], first, submit, lambda: wl, sleep=waits.append)
+    lines, n = pa.retry_handling_insurer([PLATE], first, submit, lambda: (wl, bool(wl)), sleep=waits.append)
     return lines, n, subs, waits
 
 
@@ -79,11 +79,15 @@ def test_an_err_or_a_duplicate_page_is_never_retried(pa):
         assert subs == [] and waits == [] and n[PLATE] == 1
 
 
-def test_no_new_submit_when_the_worklist_shows_a_new_case_or_cannot_be_read(pa):
+def test_no_new_submit_when_the_worklist_shows_a_new_case_or_cannot_be_read(pa, monkeypatch):
     _, n, subs, waits = run(pa, REFUSED, [MADE], wl=WL + f"{PLATE} 555 9005\n")  # a case of the plate appeared since the submit
     assert subs == [] and waits == [20] and n[PLATE] == 1
     _, n, subs, _ = run(pa, REFUSED, [MADE], wl="")  # unreadable worklist: no proof that no case was made
     assert subs == [] and n[PLATE] == 1
+    monkeypatch.setattr(pa.time, "sleep", lambda s: None)  # a firm whose list is empty (wl.mjs says so twice): nothing was made, sent again
+    monkeypatch.setattr(pa, "safe", lambda name: "EMPTY: the worklist page shows no case\n")
+    lines, n = pa.retry_handling_insurer([PLATE], REFUSED, lambda ps: MADE, pa.worklist, sleep=lambda s: None)
+    assert n[PLATE] == 2 and MADE in lines
 
 
 def test_each_new_submit_starts_without_the_next_mark(pa):
@@ -93,7 +97,7 @@ def test_each_new_submit_starts_without_the_next_mark(pa):
         seen.append(pa.next_pressed(PLATE))
         return MADE
 
-    pa.retry_handling_insurer([PLATE], REFUSED, submit, lambda: WL, sleep=lambda s: None)
+    pa.retry_handling_insurer([PLATE], REFUSED, submit, lambda: (WL, True), sleep=lambda s: None)
     assert seen == [False]
 
 
@@ -128,7 +132,7 @@ def test_review_r27_refused_before_next_then_handling_insurer_is_still_retried(p
         subs.append(list(plates))
         return MADE
 
-    lines, n = pa.retry_handling_insurer([PLATE], first, submit, lambda: WL, sleep=waits.append, sent={PLATE: 2})
+    lines, n = pa.retry_handling_insurer([PLATE], first, submit, lambda: (WL, True), sleep=waits.append, sent={PLATE: 2})
     assert subs == [[PLATE]] and n[PLATE] == 3
     assert pa.create_stops([PLATE], lines, n) == []
     pa.submit_result(PLATE, lines)

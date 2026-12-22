@@ -6,5 +6,8 @@ await page.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRadjuster
 // review r10: a logged-out page says so (mrm.safe logs in again), never an empty worklist that reads as "case not there"
 if(await page.evaluate(()=>!!document.querySelector('input[type=password]')||/Not Logged|Session Timeout|Please login|User Not Logged/i.test(document.body.innerText)).catch(()=>false)){console.log('LOGGEDOUT: the worklist shows the Merimen login');await page.close();await b.close();process.exit(0);}
 const r=await page.evaluate(()=>[...document.querySelectorAll('tr')].map(t=>{const a=t.querySelector('a[href*="caseid="]');if(!a)return null;const m=a.href.match(/caseid=(\d+)&(?:amp;)?extid=(\d+)/);const pl=(t.innerText.match(/\*([A-Z0-9]+)/)||[])[1];return m&&pl?pl+' '+m[1]+' '+m[2]:null}).filter(Boolean));
-console.log([...new Set(r)].join('\n'));if(new Set(r).size>=500)console.error('wl TRUNCATED: 500 rows read, the worklist may hold more');// review r4: was 60 rows, a busy account has more open cases
+// 2026-12-22: no row at all = "EMPTY" only when this is the worklist (its title, the same test as chklogin_passive.mjs) and its own list, written in the
+// page as c.G(<case id>, ...) calls, is empty: a firm with no open case. Anything else prints nothing, as before: nobody knows then (phase_a.py worklist())
+if(!r.length&&await page.evaluate(()=>document.readyState==='complete'&&/Pending for Survey Report|Personal In-Tray/i.test(document.body.innerText)&&!/caseid=\d|\bc\.G\(\s*\d/.test(document.documentElement.innerHTML)).catch(()=>false))console.log('EMPTY: the worklist page shows no case');
+else console.log([...new Set(r)].join('\n'));if(new Set(r).size>=500)console.error('wl TRUNCATED: 500 rows read, the worklist may hold more');// review r4: was 60 rows, a busy account has more open cases
 await page.close();await b.close();

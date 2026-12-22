@@ -87,6 +87,30 @@ class LoggedIn(unittest.TestCase):
                         self.assertTrue("LOGOUT" in near or "out_" in near or "BaseException" in near, f"{f}:{i + 1}: {l.strip()}")
 
 
+class NeverReachedChrome(unittest.TestCase):
+    """2026-12-22: a page of another case that waits for Merimen holds every new connection to the same Chrome; after 30 s the script gives up. It did
+    nothing yet, so it is started again (also one that saves), at most twice; every other error is the script's own answer."""
+    HELD = "node:internal\n  browserType.connectOverCDP: Timeout 30000ms exceeded.\nCall log:\n"
+
+    def go(self, *answers):
+        ans, ran, said = list(answers), [], []
+        def node(cmd, **k): ran.append(cmd[1:]); out, err = ans.pop(0); return types.SimpleNamespace(stdout=out, stderr=err)
+        with mock.patch.object(mrm.subprocess, "run", node), mock.patch.object(mrm, "sync_session", lambda: None), mock.patch.object(mrm, "_stagger", lambda: None), \
+             mock.patch.object(mrm, "_log_time", lambda *a: None), mock.patch("builtins.print", lambda *a, **k: said.append(a[0])):
+            return mrm.run("setqty.mjs", "1", "2", "session_base.txt"), ran, said
+
+    def test_it_is_started_again_with_the_same_words(self):
+        out, ran, said = self.go(("", self.HELD), ("", self.HELD), ("done\n", ""))
+        self.assertEqual(out, "done\n"); self.assertEqual(ran, [["setqty.mjs", "1", "2", mrm.SESSF]] * 3); self.assertEqual(len(said), 2)
+
+    def test_the_third_time_is_the_answer(self):
+        out, ran, _ = self.go(*[("", self.HELD)] * 3); self.assertIn("connectOverCDP", out); self.assertEqual(len(ran), 3)
+
+    def test_any_other_error_is_never_run_again(self):
+        for err in ("page.goto: Timeout 30000ms exceeded.", "browserType.connectOverCDP: connect ECONNREFUSED 127.0.0.1:9322", ""):
+            out, ran, said = self.go(("P: half\n", err)); self.assertEqual((out, len(ran), said), ("P: half\n" + err, 1, []), err)
+
+
 class CountLine(unittest.TestCase):
     """what chkorder said about the photo list, also when something is printed after it (stderr comes last)"""
     def test_the_count_line_is_found_under_a_later_line(self):

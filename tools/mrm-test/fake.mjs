@@ -41,7 +41,8 @@ export async function startFake(routes) {
     const url = new URL(rq.url, 'https://www.merimen.com.my');
     const chunks = []; for await (const c of rq) chunks.push(c);
     const body = Buffer.concat(chunks);
-    log.push({ t: Date.now(), method: rq.method, url: url.pathname + url.search, bytes: body.length });
+    const seen = { t: Date.now(), method: rq.method, url: url.pathname + url.search, bytes: body.length, cut: false };   // cut: the browser went away before its answer
+    log.push(seen); rs.on('close', () => { seen.cut = !rs.writableFinished; });
     const route = routes.find((r) => r.match(url, rq.method));
     if (!route) { const icon = url.pathname === '/favicon.ico'; rs.writeHead(icon ? 204 : 404, { 'content-type': 'text/html' }); return rs.end(icon ? undefined : 'fake: no route'); }
     let o;

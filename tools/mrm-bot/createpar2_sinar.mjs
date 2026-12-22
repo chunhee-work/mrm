@@ -1,6 +1,6 @@
 import { chromium } from 'playwright-core';
 import { readFileSync, writeFileSync } from 'fs';
-import { pollUntil, navWatch } from './waitready.mjs';
+import { pollUntil, navWatch, closeWindows } from './waitready.mjs';
 const PLATES=process.argv[2].split(',');
 const SESS=readFileSync(process.argv[3],'utf8').trim();
 const ALL=JSON.parse(readFileSync(process.argv[4],'utf8'));
@@ -13,7 +13,7 @@ const tell={}, filled=PLATES.map(p=>new Promise(r=>{tell[p]=r;}));   // per plat
 function fmtIC(s){s=(''+(s||'')).replace(/[^0-9]/g,'');return s.length==12?s.slice(0,6)+'-'+s.slice(6,8)+'-'+s.slice(8):(s||'-');}
 async function createOne(ctx,PLATE){
  const D=ALL[PLATE]; const page=await ctx.newPage();
- let pop=null; page.on('popup',p=>{pop=p;});
+ let pop=null; const popWay=new Set(); page.on('popup',p=>{pop=p;const off=r=>popWay.delete(r);p.on('request',r=>{if(own(r))popWay.add(r);});p.on('requestfinished',off);p.on('requestfailed',off);});
  const dialogs=[]; page.on('dialog',async d=>{dialogs.push(d.message().slice(0,80));await d.accept().catch(()=>{});});
  const T=(n,v)=>page.evaluate(({n,v})=>{var e=document.querySelector('[name='+n+']');if(!e)return 0;e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return 1;},{n,v});
  const SV=(n,rx)=>page.evaluate(({n,rx})=>{var s=document.querySelector('select[name='+n+']');if(!s)return 0;var o=[...s.options].find(x=>new RegExp(rx,'i').test(x.text.trim()));if(!o)return 0;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return 1;},{n,rx});
@@ -24,7 +24,7 @@ async function createOne(ctx,PLATE){
  const SVval=async(n,v)=>{for(let i=0;i<40;i++){const r=await page.evaluate(({n,v})=>{var s=document.querySelector('select[name='+n+']');if(!s)return -1;if(![...s.options].some(x=>x.value===String(v)))return 0;s.value=String(v);s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return s.value===String(v)?1:0;},{n,v});if(r===1)return 1;if(r===-1)return 0;await page.waitForTimeout(500);}return 0;};
  const SVhour=(n,hh)=>page.evaluate(({n,hh})=>{var s=document.querySelector('select[name='+n+']');if(!s){var t=document.querySelector('input[name='+n+']');if(!t)return 0;t.value=(hh.length>2?hh:hh+':00');t.dispatchEvent(new Event('change',{bubbles:true}));if(t.onblur)t.onblur();return 'txt';}var o=[...s.options].find(x=>new RegExp('^'+hh+':').test(x.text.trim()));if(!o)return 0;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();return 1;},{n,hh});
  const log=[]; let out=false;   // out: the press of Next has begun, a case may exist
- // go: Merimen's login form instead of its page
+ // Merimen's login form instead of its page: said as LOGGEDOUT in every mode, as long as Next was not pressed (the caller logs in and starts again)
  const loggedOut=()=>page.evaluate(()=>!document.querySelector('[name=ddlbInsurer]')&&(!!document.querySelector('input[type=password]')||/Not Logged|Please login|Session Timeout|Session not matched/i.test((document.body||{}).innerText||''))).catch(()=>false);
  // Waits (speed job 2026-12-22): every fixed wait is a wait for what the next line needs. Each ceiling is at least the old fixed wait;
  // a ceiling that is hit prints one "<PLATE>: WAIT ceiling <what>" line (no "=>", so the caller ignores it) and the script goes on as before.
@@ -49,19 +49,22 @@ async function createOne(ctx,PLATE){
  const stands=(n,rx)=>page.evaluate(({n,rx})=>{var s=document.querySelector('select[name='+n+']');if(!s||s.value==='')return false;var o=s.options[s.selectedIndex];return !rx||new RegExp(rx,'i').test(o.text.trim());},{n,rx});
  // After Next / after an OK-page / after Save: wait for Merimen's answer. OK boxes are pressed ONCE each (the mark data-mrm-ok): an OK that is
  // still on screen is waited for, never pressed again (a second press of the box that sends the form sends it twice). A button that went off
- // the screen loses its mark: shown again it is the next message in the same box (Zurich: "Policy not found!", then "charged 14 pts"). Done when a NEW document
+ // the screen loses its mark: shown again it is the next message in the same box (Zurich: "Policy not found!", then "charged 14 pts"). So does one whose box
+ // says something else by now, once nothing was on the way for 0.6 s (a box that says "please wait" is no message). Done when a NEW document
  // (the one marked by navWatch is gone) stands still: no OK, no "Contacting ...", nothing on the way. A page that never navigates ends after
  // `idle` ms with no sign of life (the old fixed 4500 + 2500), the whole wait after `ceil`.
  const answer=async(what,{idle=4500,ceil=45000}={})=>{
-  const t0=Date.now(); let last=Date.now(),nd=dialogs.length,rest=0,oks=0;
+  const t0=Date.now(); let last=Date.now(),nd=dialogs.length,rest=0,oks=0,okAt=0;
   while(Date.now()-t0<ceil){
-   const s=await page.evaluate(()=>{const v=e=>(e.value||e.innerText||'').trim()==='OK'&&e.offsetParent!==null;const all=[...document.querySelectorAll('input,button')].filter(v);
-    document.querySelectorAll('[data-mrm-ok]').forEach(e=>{if(e.offsetParent===null)e.removeAttribute('data-mrm-ok');});
-    const t=all.find(e=>!e.hasAttribute('data-mrm-ok'));if(t){t.setAttribute('data-mrm-ok','1');t.click();window.__mrmOld=1;}
-    return {fresh:!window.__mrmOld,ready:document.readyState==='complete',pressed:!!t,okAny:all.length>0,contact:/Contacting .*for policy|please wait/i.test(document.body.innerText||'')};}).catch(()=>null);
+   const calm=way.size===0&&Date.now()-Math.max(lastNet,okAt)>600;
+   const s=await page.evaluate((calm)=>{const v=e=>(e.value||e.innerText||'').trim()==='OK'&&e.offsetParent!==null;const all=[...document.querySelectorAll('input,button')].filter(v);
+    const says=e=>((e.closest('div,table,form')||e.parentElement).innerText||'').replace(/\s+/g,' ').trim().slice(0,300);
+    document.querySelectorAll('[data-mrm-ok]').forEach(e=>{if(e.offsetParent===null||calm&&says(e)!==e.getAttribute('data-mrm-ok')&&!/wait|contacting|saving|processing|loading/i.test(says(e)))e.removeAttribute('data-mrm-ok');});
+    const t=all.find(e=>!e.hasAttribute('data-mrm-ok'));if(t){t.setAttribute('data-mrm-ok',says(t));t.click();window.__mrmOld=1;}
+    return {fresh:!window.__mrmOld,ready:document.readyState==='complete',pressed:!!t,okAny:all.length>0,contact:/Contacting .*for policy|please wait/i.test(document.body.innerText||'')};},calm).catch(()=>null);
    if(!s){last=Date.now();rest=0;await sleep(100);continue;}   // the page is changing under us
    if(dialogs.length!==nd){nd=dialogs.length;last=Date.now();}
-   if(s.pressed){oks++;last=Date.now();rest=0;await sleep(100);continue;}
+   if(s.pressed){oks++;last=okAt=Date.now();rest=0;await sleep(100);continue;}
    if(s.contact||s.okAny||way.size>0){last=Date.now();rest=0;}
    else if(s.fresh&&s.ready){if(!rest)rest=Date.now();if(Date.now()-rest>=300)return 'new';}
    else rest=0;
@@ -74,9 +77,11 @@ async function createOne(ctx,PLATE){
   const RUQ=RU?`&caseid=${RU[1].split(':')[0]}&extid=${RU[1].split(':')[1]}`:'';
   if(RU) log.push('reuse='+RU[1]);
   await page.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRclaim&fuseaction=dsp_clmreg${RUQ}&${SESS}`,{waitUntil:'domcontentloaded'});
-  if(GO&&await loggedOut())throw new Error('LOGGEDOUT');
+  if(await loggedOut())throw new Error('LOGGEDOUT');
   // the page's own script is ready when the insurer list holds the wanted insurer (and stays so); nothing is on the way
-  if(!await poll(LISTED,{n:'ddlbInsurer',val:String(D.insCOID)},8000,'insurer list')&&GO&&await loggedOut())throw new Error('LOGGEDOUT');
+  if(!await poll(LISTED,{n:'ddlbInsurer',val:String(D.insCOID)},8000,'insurer list')){
+    if(await loggedOut())throw new Error('LOGGEDOUT');
+    if(!await page.evaluate(()=>!!document.querySelector('[name=ddlbInsurer]')))throw new Error('the create form did not load');}
   await quiet(300,3000,'form load');
   const BR=D.branchMatch||'HQ|Head';
   await tagOld('ddlbINSCOID'); const insOk=await SVval('ddlbInsurer',D.insCOID); await waitList('ddlbINSCOID',BR,null,'branch list');
@@ -89,17 +94,25 @@ async function createOne(ctx,PLATE){
   if(D.client.isCompany){await page.evaluate(()=>{var r=document.querySelector('input[name=sleCLMnmsel][value="1"]');if(r)r.click();var c=document.querySelector('input[name=sleCLMID1cel][value="1"]');if(c){c.checked=true;c.click();c.dispatchEvent(new Event('change',{bubbles:true}));}});await quiet(250,2000,'claimant radio');await T('sleCLMnm',D.client.name);await T('sleCLMID1',D.client.nric);}
   else{await page.evaluate(()=>{var r=document.querySelector('input[name=sleCLMnmsel][value="2"]');if(r)r.click();});await T('sleCLMnm',D.client.name);await T('sleCLMID1',fmtIC(D.client.nric));}
   await T('sleREGNO',PLATE); await T('sleCHANO',D.veh.chassis);
-  // WORKSHOP via Lookup popup
+  // WORKSHOP via Lookup popup. rep= empty in the FILL line = the Lookup ANSWERED and has no such workshop (the caller asks the firm's user for the
+  // right name). A Lookup that did not answer (no window, still loading, a row pressed that never reached the form) ends the plate here
+  // instead: nothing was sent, and nobody's name is wrong.
+  const silent=(what)=>{throw new Error('the workshop Lookup did not answer ('+what+')');};
   await page.locator('#MTRworkshopbtn').click({force:true,timeout:6000}).catch(()=>{});
-  for(let i=0;i<140 && !pop;i++) await page.waitForTimeout(50);
-  if(pop){
+  for(let i=0;i<400 && !pop;i++) await page.waitForTimeout(50);
+  if(!pop) silent('its window did not open');
+  {
     await pop.waitForLoadState('domcontentloaded').catch(()=>{});
-    hit(await pollUntil(pop,()=>!!document.querySelector('input[name=MTRworkshopslcFilter],input[type=text]'),{timeout:6000,interval:80,settle:200}),'workshop popup');
+    if(!hit(await pollUntil(pop,()=>!!document.querySelector('input[name=MTRworkshopslcFilter],input[type=text]'),{timeout:15000,interval:80,settle:200}),'workshop popup')) silent('no search box');
+    if(await pop.evaluate(()=>!!document.querySelector('input[type=password]'))) throw new Error('LOGGEDOUT');
     await pop.evaluate((kw)=>{var t=document.querySelector('input[name=MTRworkshopslcFilter],input[type=text]');t.value=kw;t.dispatchEvent(new Event('input',{bubbles:true}));t.dispatchEvent(new Event('change',{bubbles:true}));},D.workshopKeyword);
     await pop.evaluate(()=>{var b=[...document.querySelectorAll('input[type=button],button')].find(x=>/^\s*Search\s*$/i.test(x.value||x.innerText||''));if(b)b.click();});
     // the answer to Search = a row that the click below will find (same text as the click looks for)
     const rowsIn=(ms)=>pollUntil(pop,(mt)=>{const rx=new RegExp(mt.replace(/[-]/g,'.'),'i');return [...document.querySelectorAll('tr,a,td')].some(e=>rx.test((e.innerText||'').replace(/\s+/g,' ').trim()));},{timeout:ms,interval:80,settle:250,arg:D.workshopMatch});
-    hit(await rowsIn(8000),'workshop rows');
+    // the Lookup is still at work: its page is not complete or its answer is on the way. Then the rows get 12 s more
+    const busy=async()=>popWay.size>0||await pop.evaluate(()=>document.readyState!=='complete').catch(()=>true);
+    const rows=async(ms,what)=>{if(!hit(await rowsIn(ms)||await busy()&&await rowsIn(12000),what)&&await busy())silent('still loading');};
+    await rows(8000,'workshop rows');
     // 2026-12-11 (WUH1984 "Workshop not found"): the result list can still be empty 2.5 s after Search (slow Lookup). Try the click once more
     // after a longer wait (owner rule: retry once), and on a miss log the rows the Lookup did show (names only) so a real name mismatch is visible.
     // The Lookup row reads "Motor Repairer - <name> - <town>" (playbook 04), so the match is looked for in the LEAF rows first (a row with no
@@ -108,18 +121,18 @@ async function createOne(ctx,PLATE){
     let sel=await pick();
     if(sel==='no'){
       await pop.evaluate(()=>{var b=[...document.querySelectorAll('input[type=button],button')].find(x=>/^\s*Search\s*$/i.test(x.value||x.innerText||''));if(b)b.click();}).catch(()=>{});
-      hit(await rowsIn(5000),'workshop rows, second Search');
+      await rows(5000,'workshop rows, second Search');
       sel=await pick(); if(sel==='clicked') log.push('ws_retry=1');
     }
     if(sel==='no'){
-      const rows=await pop.evaluate(()=>[...document.querySelectorAll('tr')].map(r=>(r.innerText||'').replace(/\s+/g,' ').trim()).filter(t=>t&&t.length<120).slice(0,12)).catch(()=>[]);
-      log.push('ws_rows='+JSON.stringify(rows));
+      const shown=await pop.evaluate(()=>[...document.querySelectorAll('tr')].map(r=>(r.innerText||'').replace(/\s+/g,' ').trim()).filter(t=>t&&t.length<120).slice(0,12)).catch(()=>[]);
+      log.push('ws_rows='+JSON.stringify(shown));
     }
     log.push('ws='+sel);
-    if(sel==='clicked') await poll(()=>{var e=document.querySelector('[name=ddlbREPCOID]');return !!(e&&e.value);},undefined,6000,'workshop filled in',300);
+    if(sel==='clicked'){if(!await poll(()=>{var e=document.querySelector('[name=ddlbREPCOID]');return !!(e&&e.value);},undefined,12000,'workshop filled in',300)) silent('its row was pressed, the form got no workshop');}
     else if(!pop.isClosed()) await pop.close().catch(()=>{});   // review r7: a Lookup with no match is not left open in the shared Chrome
     pop=null;
-  } else log.push('ws=NOPOPUP');
+  }
   log.push('rep='+await page.evaluate(()=>(document.querySelector('[name=ddlbREPCOID]')||{}).value));
   await quiet(350,4000,'after workshop');   // the choice draws part of the form again, the Damage Type list with it (playbook 02)
   await T('slePOLNO',D.atfault.policy);
@@ -245,8 +258,10 @@ async function createOne(ctx,PLATE){
   await page.close(); return res;
  }catch(e){
   if(pop&&!pop.isClosed())await pop.close().catch(()=>{});   // r8: the Lookup popup too
-  const lo=GO&&!out&&await loggedOut(); await page.close().catch(()=>{});
-  return GO&&!out?PLATE+': NOTSENT '+(lo?'LOGGEDOUT':e.message.replace(/\s+/g,' ').slice(0,120)):PLATE+': ERR '+e.message.slice(0,50);}
+  await closeWindows(page);   // also a Lookup window Merimen has not answered yet
+  const lo=!out&&await loggedOut(), why=lo?'LOGGEDOUT':e.message.replace(/\s+/g,' ').slice(0,out?50:120); await page.close().catch(()=>{});
+  // out: a case may exist. Before Next nothing of the plate was sent, and the line says so
+  return PLATE+(GO&&!out?': NOTSENT ':': ERR ')+why+(DO&&!GO&&!out?', Next not pressed':'');}
 }
 const b=await chromium.connectOverCDP(process.env.CDP||'http://127.0.0.1:9222');
 const ctx=b.contexts()[0];

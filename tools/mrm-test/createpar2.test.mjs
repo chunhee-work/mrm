@@ -30,7 +30,7 @@ async function run(form = {}, { plates = 1, mode = 'submit', worker = false, dat
   const r = await f.run('createpar2_sinar.mjs', [names.join(','), sess, js, ...(mode === 'submit' ? ['submit'] : mode === 'go' ? ['go', JSON.stringify(want(names))] : [])], { ...(worker ? { MRM_WORKER: '1', BATCH_DIR: batch } : {}), ...env });
   const lines = r.out.split('\n').filter(Boolean);
   const line = (n) => lines.find((l) => (l.startsWith(n + ':') || l.startsWith(n + ' ')) && !l.includes(': WAIT ceiling '));   // phase_a.py skips those lines too
-  return { ...r, q, names, plate: names[0], lines, line, batch, note: `\n${r.out}${r.err}\nposts ${q.posts.length} confirms ${q.confirms.length} made ${q.made.length}` };
+  return { ...r, q, sid, names, plate: names[0], lines, line, batch, note: `\n${r.out}${r.err}\nposts ${q.posts.length} confirms ${q.confirms.length} made ${q.made.length}` };
 }
 const one = (r) => { assert.equal(r.q.made.length, 1, 'cases made: ' + r.q.made.length + r.note); assert.equal(r.q.posts.length + r.q.confirms.length, r.q.answer === 'dup' ? 2 : 1, 'POSTs' + r.note); };
 // what the accepted create must carry
@@ -164,6 +164,46 @@ describe('createpar2', { concurrency: 8 }, () => {
   test('two messages in a row in the same box (Zurich): both are answered, one case', async () => {
     const r = await run({ okBefore: 'Policy not found!', okThen: 'Vehicle is charged 14 pts' });
     one(r); assert.match(r.line(r.plate), /=> dsp_clmheader caseid=\d+ extid=1$/, r.note);
+  });
+  test('two messages in one box that never goes away (its OK stays on the screen): both are answered, one case', async () => {
+    const r = await run({ okBefore: 'Policy not found!', okThen: 'Vehicle is charged 14 pts', okGap: 0 });
+    one(r); assert.match(r.line(r.plate), /=> dsp_clmheader caseid=\d+ extid=1$/, r.note);
+  });
+  test('the box only says "please wait" after its OK, and the form goes out later: the OK is not pressed again', async () => {
+    const r = await run({ okBefore: 'Policy not found!', okBusy: 'Please wait for a moment ...' });
+    one(r); assert.match(r.line(r.plate), /=> dsp_clmheader caseid=\d+ extid=1$/, r.note);
+  });
+  // The workshop Lookup. `rep=` empty in the FILL line = it answered and has no such workshop: only then is the firm's user asked for another
+  // name (phase_a.py). A Lookup that did not answer is an ERR line without a FILL line: nobody's name is wrong.
+  const dry = (o, more = {}) => run(o, { mode: 'dry', worker: true, ...more });
+  test('Lookup: it has no such workshop: FILL with ws=no and an empty rep=, no ERR', async () => {
+    const r = await dry({}, { data: { workshopKeyword: 'NOSUCH', workshopMatch: 'NOSUCH' } });
+    assert.match(r.line(r.plate), new RegExp(`^${r.plate} FILL v=next2 .*ws_rows=\\[\\] ws=no rep= `), r.note); assert.doesNotMatch(r.out, /: ERR /, r.note);
+  });
+  for (const [what, o, why] of [
+    ['its window never opens', { noPopup: true }, 'its window did not open'],
+    ['its window comes later than every wait', { pop: 24000 }, 'its window did not open'],
+    ['its Search answers later than every wait', { search: 40000 }, 'still loading'],
+    ['the row is pressed, the form never gets the workshop', { wsFill: 60000 }, 'its row was pressed, the form got no workshop'],
+  ]) test(`Lookup: ${what}: ERR, no FILL line, nothing is sent`, async () => {
+    const r = await dry(o);
+    assert.equal(r.line(r.plate), `${r.plate}: ERR the workshop Lookup did not answer (${why})`, r.note); assert.doesNotMatch(r.out, / FILL /, r.note); assert.equal(r.q.posts.length, 0, r.note);
+    // a window still waiting for its answer holds every script that starts in the same Chrome: it is closed, never left behind
+    if (o.pop) assert.ok(f.log.find((l) => l.url.includes('dsp_workshop&sid=' + r.sid)).cut, 'the unanswered window was left open' + r.note);
+  });
+  for (const [what, o] of [['a window after 9 s and a Search that takes 12 s', { pop: 9000, search: 12000 }], ['a Search that is a new page and takes 22 s', { search: 22000, reload: true }]])
+    test(`Lookup: ${what} still give the workshop`, async () => {
+      const r = await dry(o); assert.match(r.line(r.plate), / FILL v=next2 .*ws=clicked rep=29709 /, r.note);
+    });
+  test('the login page instead of the form, or in the Lookup window: LOGGEDOUT in the dry run and in the submit run too', async () => {
+    for (const [o, mode, want] of [[{ login: true }, 'dry', ': ERR LOGGEDOUT'], [{ popLogin: true }, 'dry', ': ERR LOGGEDOUT'], [{ login: true }, 'submit', ': ERR LOGGEDOUT, Next not pressed']]) {
+      const r = await run(o, { mode, worker: true }); assert.equal(r.line(r.plate), r.plate + want, r.note); assert.equal(r.q.posts.length, 0, r.note);
+    }
+  });
+  test('an error page instead of the form: said as that, nothing sent (submit run: it may be sent again at once)', async () => {
+    for (const [mode, want] of [['dry', ': ERR the create form did not load'], ['submit', ': ERR the create form did not load, Next not pressed'], ['go', ': NOTSENT the create form did not load']]) {
+      const r = await run({ noForm: true }, { mode, worker: mode !== 'go' }); assert.equal(r.line(r.plate), r.plate + want, r.note);
+    }
   });
   test('website worker: no page comes back after Next: MSG=[] (not an answer), the hints of the form stand in HINT', async () => {
     const r = await run({ answer: 'none' }, { worker: true });

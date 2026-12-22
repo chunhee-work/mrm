@@ -1,5 +1,5 @@
 // reorder photos via the docview "Relabel/Reorder" page (UI click, sets the order boxes SDO*). node reorder_ui.mjs <cid> <ext> <map.json {"<current pos>":["<name now>",<new pos>]}> [save]
-import { chromium } from 'playwright-core'; import { readFileSync } from 'fs'; import { pollUntil, clickOks } from './waitready.mjs';
+import { chromium } from 'playwright-core'; import { readFileSync } from 'fs'; import { pollUntil, clickOks, closeWindows } from './waitready.mjs';
 const [,,CID,EXT,MF,MODE]=process.argv;const J=JSON.parse(readFileSync(MF,'utf8'));const SESS=readFileSync(process.env.SESSF||'session_base.txt','utf8').trim();
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));const ctx=b.contexts()[0];const page=await ctx.newPage();let pop=null;
 // 2026-12-22 speed job: only the pages THIS run opened are closed (it used to close every page but pages()[0], other cases' tabs too);
@@ -28,4 +28,4 @@ try{await page.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRdoc&
    await clickOks(target,{max:3,gap:1200}).catch(()=>{});console.log('saved');}
   else{console.log('NOT SAVED: no Save button on the page');process.exitCode=1;}}
  }
-}finally{for(const p of mine)await p.close().catch(()=>{});await b.close();}   // only this script's own tabs: other cases share this Chrome
+}finally{await closeWindows(page);for(const p of mine)await p.close().catch(()=>{});await b.close();}   // only this script's own tabs: other cases share this Chrome

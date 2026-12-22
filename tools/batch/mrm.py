@@ -166,15 +166,23 @@ def _log_time(a, secs, wait):
         pass
 
 
+# 2026-12-22 (measured): a script that connects to the shared Chrome waits there for every page of every other script that still has no answer from
+# Merimen, and gives up after 30 s. It had no page yet, so it did nothing: started again is safe for every script, also for one that saves.
+HELD = re.compile(r"connectOverCDP: Timeout")
+
+
 def run(*a, timeout=900, env=None):
-    sync_session()  # checks same_chrome first   # a newer login in the window always wins over the saved file, before ANY script touches Merimen
-    t0 = time.time(); _stagger(); t1 = time.time()   # never two Merimen scripts in the same instant (0.5 s apart)
     a = [SESSF if x == "session_base.txt" else x for x in a]
-    try:
-        r = subprocess.run(["node", *a], capture_output=True, text=True, cwd=H, timeout=timeout, env={**acc_env(), **(env or {})})
-    finally:
-        _log_time(a, time.time() - t1, t1 - t0)
-    return r.stdout + r.stderr
+    for left in (2, 1, 0):
+        sync_session()  # checks same_chrome first   # a newer login in the window always wins over the saved file, before ANY script touches Merimen
+        t0 = time.time(); _stagger(); t1 = time.time()   # never two Merimen scripts in the same instant (0.5 s apart)
+        try:
+            r = subprocess.run(["node", *a], capture_output=True, text=True, cwd=H, timeout=timeout, env={**acc_env(), **(env or {})})
+        finally:
+            _log_time(a, time.time() - t1, t1 - t0)
+        if not left or not HELD.search(r.stderr):
+            return r.stdout + r.stderr
+        print(f"   {os.path.basename(str(a[0]))}: Chrome was held by a page without an answer, started again", flush=True)
 
 
 def sync_session():

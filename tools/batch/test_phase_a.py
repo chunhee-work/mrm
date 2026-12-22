@@ -191,6 +191,8 @@ class Step3(unittest.TestCase):
             if name != "wl.mjs": raise self.Reached(name)
             reads.append(1); return "\n".join(lists[min(len(reads), len(lists)) - 1]) + "\n"
         def run(name, *a, **k):
+            if worker and a[-1] == "submit":      # the create script's own mark, written the moment before it presses Next
+                for p in a[0].split(","): open(os.path.join(b, "create_next_" + p), "w").close()
             runs.append((a[0],) + a[3:]); return "\n".join(creates[min(len(runs), len(creates)) - 1]) + "\n"
         stubs = {"H": H, "safe": safe, "run": run, "wait_login": lambda *a, **k: None, "pick": lambda *a: {"pick": "1", "status": "OK", "text": "VIOS", "top": []},
                  "UNSURE": {}, "NOT_SENT": set(), "T": {}, "LANES": False, "WORKER": worker, "CREATE_NOTE": {}}
@@ -251,6 +253,50 @@ class Step3(unittest.TestCase):
     def test_website_worker_without_the_second_number_the_run_stops_and_asks_for_nothing(self):
         self.assertEqual(self.main([[self.DRY], [self.NOADJ]], [[self.OTHER]], ("AAA1",), worker=True), "exit 1"); self.assertEqual(self.ids, [])
         self.assertIn("   STOP: AAA1 case 7000001 was made by this batch, but the worklist does not show it", self.out); self.assertNotIn("by hand", self.out)
+
+
+    SILENT, NOWS = "AAA1: ERR the workshop Lookup did not answer (still loading)", 'AAA1 FILL v=next2 branch=1 ws_rows=["Motor Repairer - A1"] ws=no rep= {}'
+    BAD = "the worklist could not be read"
+
+    def one(self, creates, lists, **k):
+        return self.main(creates, lists, ("AAA1",), worker=True, **k)
+
+    def test_website_worker_a_form_without_a_workshop_is_filled_once_more_before_anybody_is_told(self):
+        for first in (self.SILENT, self.NOWS, "Error: connect ECONNREFUSED"):
+            self.assertEqual(self.one([[first], [self.DRY], [self.G.OK1]], [[self.OTHER], [self.OTHER, self.W1]]), "step 5", self.out)
+            self.assertEqual((self.runs, self.ids), ([("AAA1",), ("AAA1",), ("AAA1", "submit")], [self.W1])); self.assertNotIn("STOP", self.out); self.assertNotIn(": ERR ", self.out)
+        self.assertEqual(self.one([[self.DRY], [self.G.OK1]], [[self.OTHER], [self.OTHER, self.W1]]), "step 5"); self.assertEqual(len(self.runs), 2)
+
+    def test_website_worker_only_a_lookup_that_answered_twice_without_the_name_asks_for_another_workshop(self):
+        self.assertEqual(self.one([[self.NOWS]], [[self.OTHER]]), "exit 1"); self.assertEqual(self.runs, [("AAA1",)] * 2); self.assertIn("STOP: workshop not matched -> ['AAA1 FILL", self.out)
+        for creates in ([[self.SILENT]], [[self.NOWS], [self.SILENT]]):
+            self.assertEqual(self.one(creates, [[self.OTHER]]), "exit 1"); self.assertEqual(self.runs, [("AAA1",)] * 2); self.assertNotIn("workshop not matched", self.out)
+            self.assertIn("STOP: AAA1 not created: the form could not be filled in the dry run (AAA1: ERR the workshop Lookup did not answer (still loading)), nothing was submitted", self.out)
+
+    def test_website_worker_a_firm_without_an_open_case_gets_its_first_one(self):
+        E = ["EMPTY: the worklist page shows no case"]
+        self.assertEqual(self.one([[self.DRY], [self.G.OK1]], [E, E, [self.W1]]), "step 5"); self.assertEqual((self.ids, self.sleeps), ([self.W1], [8]))
+        for lists in ([E, [""]], [[""]], [E, ["Error: the page crashed"]]):      # said once only, or not at all: nobody knows, so no create
+            self.assertEqual(self.one([["never"]], lists), "exit 1"); self.assertEqual(self.runs, []); self.assertIn(self.BAD, self.out)
+        self.assertEqual(self.main([["never"]], [E]), "exit 1"); self.assertEqual(self.runs, []); self.assertIn(self.BAD, self.out)      # the owner's account always has open cases
+
+    def test_website_worker_a_number_that_is_somebody_elses_case_is_never_taken(self):
+        said = "AAA1: mgr=1 adj=1 => dsp_maindtl caseid=6000000 extid=5"; why = "STOP: AAA1 no case in the worklist after the submit: the page after Next named case 6000000, which is "
+        self.assertEqual(self.one([[self.DRY], [said]], [[self.OTHER], [self.OTHER, self.W1]]), "step 5"); self.assertEqual(self.ids, [self.W1])      # its own new row counts
+        self.assertEqual(self.one([[self.DRY], [said]], [[self.OTHER]]), "exit 1"); self.assertEqual(self.ids, []); self.assertIn(why + "the one of ZZZ9 (a case may exist", self.out)
+        self.assertEqual(self.one([[self.DRY], [said]], [["AAA1 6000000 e0"]]), "exit 1"); self.assertIn(why + "an older one of this plate (a case may exist", self.out)
+        self.assertEqual(self.one([[self.DRY], [said]], [["YYY8 5000000 e0"], ["YYY8 5000000 e0", self.OTHER]]), "exit 1"); self.assertEqual(self.ids, []); self.assertIn(why + "the one of ZZZ9", self.out)      # it shows only after the submit
+        # the next run looks and never sends the form again
+        self.assertEqual(self.one([["never"]], [[self.OTHER]], marks={"create_submitted_AAA1": {"before": []}, "create_next_AAA1": 1}), "exit 1"); self.assertEqual(self.runs, []); self.assertIn("AAA1 not created again", self.out)
+
+    def test_a_create_without_a_known_result_is_not_sent_again_by_the_next_run_of_the_batch(self):
+        self.main([[self.G.F1, self.G.F2, self.G.S1, self.G.S2, self.G.OK1]], [[self.OTHER], [self.OTHER, self.W1]]); f = "create_unsure_BBB2"; self.assertTrue(os.path.exists(os.path.join(self.b, f)))
+        self.assertFalse(os.path.exists(os.path.join(self.b, "create_unsure_AAA1")))
+        self.assertEqual(self.main([["never"]], [[self.OTHER]], ("BBB2",), marks={f: "x", "create_before_BBB2.json": []}), "exit 1"); self.assertEqual(self.runs, []); self.assertIn("STOP: BBB2 not created again", self.out)
+        self.assertEqual(self.main([[self.G.F1, self.G.S1, self.G.OK1]], [[self.OTHER], [self.OTHER, self.W1]], marks={f: "x", "create_before_BBB2.json": []}), "step 5")      # the other plate goes on
+        self.assertEqual(([r[0] for r in self.runs], self.ids), (["AAA1"], [self.W1]))
+        self.assertEqual(self.main([["never"]], [[self.OTHER, self.W2]], ("BBB2",), marks={f: "x", "create_before_BBB2.json": []}), "step 5"); self.assertEqual((self.runs, self.ids), ([], [self.W2]))
+        self.assertFalse(os.path.exists(os.path.join(self.b, f)))
 
 
 class Model(unittest.TestCase):

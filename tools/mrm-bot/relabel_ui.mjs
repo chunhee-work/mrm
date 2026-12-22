@@ -1,6 +1,6 @@
 // relabel photos via the docview "Relabel/Reorder" link (UI click, no hand-built URL)
 // node relabel_ui.mjs <cid> <extid> '{"9":["General View","Side View"]}' [save]
-import { chromium } from 'playwright-core'; import { readFileSync } from 'fs'; import { pollUntil, clickOks } from './waitready.mjs';
+import { chromium } from 'playwright-core'; import { readFileSync } from 'fs'; import { pollUntil, clickOks, closeWindows } from './waitready.mjs';
 const [,,CID,EXT,JS,MODE]=process.argv;const J=JSON.parse(JS);const SESS=readFileSync(process.env.SESSF||'session_base.txt','utf8').trim();
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));const ctx=b.contexts()[0];const page=await ctx.newPage();let pop=null;
 // 2026-12-22 speed job: only the pages THIS run opened (its own page and every popup of it) are closed at the end. It used to close
@@ -34,4 +34,4 @@ try{
     await clickOks(target,{max:3,gap:1200}).catch(()=>{});console.log('saved');}
    else{console.log('NOT SAVED: no Save button on the page');process.exitCode=1;}}
  }
-}finally{for(const p of mine)await p.close().catch(()=>{});await b.close();}   // only this script's own tabs: other cases share this Chrome
+}finally{await closeWindows(page);for(const p of mine)await p.close().catch(()=>{});await b.close();}   // only this script's own tabs: other cases share this Chrome

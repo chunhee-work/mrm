@@ -16,8 +16,8 @@ const later = (steps, one, box) => `var n=0;${steps.map(([ms, k]) => `setTimeout
 
 // ---- worklist ----
 const ROW = `function(n){return '<tr><td>*TST'+n+'</td><td><a href="https://www.merimen.com.my/claims/index.cfm?fusebox=MTRroot&fuseaction=dsp_clmheader&caseid=700000'+n+'&extid=80000'+n+'">open</a></td></tr>';}`;
-const worklist = (steps) => [{ match: (u) => fuse(u) === 'dsp_maindtl', handle: async () => { await sleep(80); return page('<table><tbody id=t></tbody></table>', later(steps, ROW, 't')); } }];
-const wl = (steps) => serve(worklist(steps), (f) => f.run('wl.mjs', [], { SESSF: S }));
+const worklist = (steps, more = '', js = '') => [{ match: (u) => fuse(u) === 'dsp_maindtl', handle: async () => { await sleep(80); return page(more + '<table><tbody id=t></tbody></table>', js + later(steps, ROW, 't')); } }];
+const wl = (steps, more, js) => serve(worklist(steps, more, js), (f) => f.run('wl.mjs', [], { SESSF: S }));
 const lines = (r) => r.out.trim().split('\n').filter(Boolean);
 
 test('worklist: read as soon as its rows stand still', async () => {
@@ -37,6 +37,14 @@ test('worklist: an empty list ends after the old 5 s with no line', async () => 
   const r = await wl([]);
   assert.equal(r.out.trim(), '', r.err); assert.equal(r.code, 0, r.err);
   assert.ok(r.seconds > 5, `took ${r.seconds} s`); soon(r, 7);
+});
+
+test('worklist: a firm with no open case: EMPTY, but only from the worklist page itself with an empty list in it', async () => {
+  const T = '<h3>Pending for Survey Report</h3>', C = 'var c={G:function(){}};';
+  const [none, undrawn, late] = await Promise.all([wl([], T, C), wl([], T, C + 'c.G(7000001,"*TST1","x");'), wl([[4000, 1]], T, C)]);
+  assert.deepEqual(lines(none), ['EMPTY: the worklist page shows no case'], none.err); assert.equal(none.code, 0, none.err);
+  assert.deepEqual(lines(undrawn), [], 'the list has a case that was not drawn');
+  assert.deepEqual(lines(late), ['TST1 7000001 800001'], late.out + late.err);
 });
 
 // ---- catalogue ----

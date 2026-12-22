@@ -973,8 +973,16 @@ def test_phase_a_takes_only_the_worklist_row_new_since_its_own_submit(tmp_path, 
     os.utime(other / "create_next_BNN6055", (old, old))
     assert pa.sibling_cases("BNN6055", {}) == {}  # held back for 3 days, not for ever
     assert pa.sibling_cases("BNN6055", pa.wl_rows("BNN6055 333 9003\n" + wl)) == {"333": "c2"}  # a case that shows always counts
+    # the other case was made, but nobody knows its second number (no ids.txt line) and the worklist does not show it: held the same way
+    open(other / "create_next_BNN6055", "w").write("1")
+    json.dump({"before": [], "made": "333"}, open(other / "create_submitted_BNN6055", "w"))
+    assert pa.sibling_cases("BNN6055", {}) == {"?": "c2"}
+    assert pa.sibling_cases("BNN6055", pa.wl_rows("BNN6055 333 9003\n" + wl)) == {"333": "c2"}
+    os.utime(other / "create_next_BNN6055", (old, old))
+    assert pa.sibling_cases("BNN6055", {}) == {}
     os.remove(other / "create_next_BNN6055")
     (other / "ids.txt").write_text("BNN6055 333 9003\n")
+    assert pa.sibling_cases("BNN6055", {}) == {}  # both numbers were known, so it was worked on: closed since then
     json.dump({"before": []}, open(other / "create_submitted_BNN6055", "w"))
     # ... also when this batch's own submit stopped BEFORE Next (mark written, Next not pressed): it would be submitted now
     assert not pa.next_pressed("BNN6055") and pa.new_rows("BNN6055", pa.wl_rows("BNN6055 333 9003\n" + wl)) == []

@@ -1,7 +1,7 @@
 import { chromium } from 'playwright-core';
 const RUN_T0=Date.now();   // review r8: the start of this run (the popup drains share one budget)
 import { readFileSync } from 'fs';
-import { pollUntil } from './waitready.mjs';
+import { pollUntil, closeWindows } from './waitready.mjs';
 const PLATES=process.argv[2].split(',');
 const SESS=readFileSync(process.argv[3],'utf8').trim();
 const U=JSON.parse(readFileSync(process.argv[4],'utf8'));
@@ -52,7 +52,7 @@ async function uploadOne(ctx,PLATE){
       if(!await page.evaluate(()=>[...document.querySelectorAll('input,button,a')].some(e=>/Upload Documents/i.test(e.value||e.innerText||''))).catch(()=>false)){ note(); await page.close().catch(()=>{}); continue; }
       await page.getByRole('button',{name:/Upload Documents/i}).first().click({force:true,timeout:6000}).catch(()=>{});
       for(let i=0;i<24 && !pop;i++) await page.waitForTimeout(300);
-      if(!pop){ note(); await page.close(); continue; }
+      if(!pop){ note(); await closeWindows(page); await page.close(); continue; }
       pop.on('dialog',async d=>{await d.accept().catch(()=>{});});
       // the old 2 s, then setInputFiles' own 30 s wait for the file box: ends at once when the box is there or the login form shows
       if(!await pollUntil(pop,()=>!!document.querySelector('input[type=password],input[type=file]'),{timeout:32000,settle:200}))ceil('the upload popup',32000);

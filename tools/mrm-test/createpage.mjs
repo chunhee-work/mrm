@@ -26,6 +26,8 @@ export function newForm(o = {}) {
   return {
     lat: 60,                    // server time of a page, ms
     login: false,               // the register page answers with the login form (the session is gone)
+    noForm: false,              // the register page answers with an error page
+    popLogin: false,            // the workshop popup answers with the login form
     slow: {},                   // {key: ms}: the list asked with this key (insurer, make, text typed in the workshop search) comes this much later
     broken: false,              // the Manager page breaks every look-up in it: the script fails AFTER the form went out
     init: 0,                    // >0: the insurer list is put in by the page's own script this long after load
@@ -42,7 +44,8 @@ export function newForm(o = {}) {
     enquiry: 0,                 // how long "Contacting ZURICH ..." stays after Next
     block: 0,                   // Next asks the server with a request that holds the whole page for this long, then sends the form
     okBefore: '', okStays: false,      // a box with OK before the form goes out; okStays: it stays on the screen after the press
-    okThen: '',                 // a second message after that OK, in the SAME box (the same button, hidden in between)
+    okThen: '', okGap: 400,     // a second message after that OK, in the SAME box (the same button, hidden in between for okGap ms; 0 = never hidden)
+    okBusy: '',                 // after that OK the box says this (its OK stays) while the form is sent only 1.5 s later
     mute: false,                // Next does nothing at all: the form is never sent
     answer: 'ok',               // 'ok' | 'msg' (refused) | 'dup' | '500' | 'okAfter' (an OK page before the Manager page) | 'between' (a page that moves on by itself after `between` ms) | 'none' (the case is made, no page comes back)
     between: 2500,
@@ -80,7 +83,8 @@ function SubmitEntry(){if(busy||C.mute)return;
   var bad=[].slice.call(document.querySelectorAll('[chkrequired]')).find(function(e){return !e.disabled&&!e.value;});
   if(bad){bad.focus();alert(bad.getAttribute('chkrequired')+' is required.');return;}
   if(C.block){var x=new XMLHttpRequest();x.open('GET',C.list+'&list=enquiry&key=&ms='+C.block,false);x.send();}
-  var go=function(){if(C.okThen)sameBox(C.okBefore,function(){setTimeout(function(){sameBox(C.okThen,send);},400);});else if(C.okBefore)box(C.okBefore,send);else send();};
+  var go=function(){if(C.okBusy)sameBox(C.okBefore,function(){setTimeout(send,1500);sameBox(C.okBusy,send);});
+    else if(C.okThen)sameBox(C.okBefore,function(){var next=function(){sameBox(C.okThen,send);};if(C.okGap)setTimeout(next,C.okGap);else next();});else if(C.okBefore)box(C.okBefore,send);else send();};
   if(!C.enquiry){go();return;}
   busy=1;var d=box('Contacting ZURICH for policy enquiries, please wait for a moment...');
   ask('enquiry','',C.enquiry).then(function(){busy=0;d.remove();go();});}
@@ -135,6 +139,7 @@ const adjPage = (q, sid, id) => `<html><body>${q.idIn === 'body' ? link(sid, id)
 ${sel('ddlbMGRNAME')}${sel('ddlbADJNAME')}</form><script>${q.broken ? "document.querySelector=function(){throw new Error('page broken');};" : ''}function SaveReport(n){document.getElementById('f').submit();}
 setTimeout(function(){document.querySelector('[name=ddlbMGRNAME]').innerHTML='${options(MGR)}';document.querySelector('[name=ddlbADJNAME]').innerHTML='${options(ADJ)}';},${q.names});</script></body></html>`;
 
+const ERROR = '<html><body>Error Occurred While Processing Request</body></html>';
 const LOGIN = '<html><body><div>Please login</div><form><input type=text name=UserID><input type=password name=Password></form></body></html>';
 
 export function createRoutes(forms) {
@@ -145,12 +150,12 @@ export function createRoutes(forms) {
   const field = (body) => Object.fromEntries(new URLSearchParams(body.toString()));
   const go = (q, sid, id) => at('dsp_adjclmref', sid, q.idIn === 'body' ? `&ref=${id}` : `&caseid=${id}&extid=1`);
   return [
-    on('dsp_clmreg', 'GET', async (q, sid, p) => { q.loads.push(p.toString()); await sleep(q.lat); return q.login ? LOGIN : formPage(q, sid, p.get('err')); }),
+    on('dsp_clmreg', 'GET', async (q, sid, p) => { q.loads.push(p.toString()); await sleep(q.lat); return q.login ? LOGIN : q.noForm ? ERROR : formPage(q, sid, p.get('err')); }),
     on('ajx_list', 'GET', async (q, sid, p) => {
       const n = p.get('list'), key = p.get('key'); await sleep(+p.get('ms') + (q.slow[key] || 0));
       return { json: n === 'ws' ? found(q, key) : (n === 'ddlbINSCOID' && q.branches) || LISTS[n]?.[key] || [] };
     }),
-    on('dsp_workshop', 'GET', async (q, sid, p) => { const kw = p.get('kw'); await sleep(kw === null ? q.pop : q.search); return popupPage(q, sid, kw); }),
+    on('dsp_workshop', 'GET', async (q, sid, p) => { const kw = p.get('kw'); await sleep(kw === null ? q.pop : q.search); return q.popLogin ? LOGIN : popupPage(q, sid, kw); }),
     on('act_clmreg', 'POST', async (q, sid, p, body) => {
       const again = p.has('confirm'), how = again ? 'ok' : q.answer, data = field(body);
       (again ? q.confirms : q.posts).push(data); q.onPost?.(q, data);
@@ -159,7 +164,7 @@ export function createRoutes(forms) {
       if (how === 'msg') return { location: at('dsp_clmreg', sid, '&err=1') };
       if (how === 'dup') return DUP(sid);
       if (how === 'none') return { status: 204, html: '' };   // the browser keeps the page it has: the form stays on the screen
-      if (how === '500') return { status: 500, html: '<html><body>Error Occurred While Processing Request</body></html>' };
+      if (how === '500') return { status: 500, html: ERROR };
       if (how === 'okAfter') return `<html><body><div>Claim registered.</div><input type=button value="OK" onclick="location.href='${go(q, sid, id)}'"></body></html>`;
       if (how === 'between') return `<html><body>Saving the claim<script>setTimeout(function(){location.href='${go(q, sid, id)}';},${q.between});</script></body></html>`;
       return { location: go(q, sid, id) };
