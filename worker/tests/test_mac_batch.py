@@ -221,7 +221,7 @@ def test_a_png_or_webp_photo_goes_to_merimen_as_a_jpg(tmp_path):
     raw = [img("PNG"), img("WEBP"), img("JPEG"), img("PNG", "RGBA", (0, 0, 0, 0)), b"not a picture"]
     names = [photo_file(d) for d in desk]
     assert names == ["1_front.jpg", "2_IMG 0002.jpg", "3_c.JPG", "4_see.through.jpg", "5_broken.jpg"]
-    b = write_batch(str(tmp_path), _case(), data_json(_case(), profile=PROFILE, workshop=WORKSHOP), desk=desk, files=[], photos=dict(zip(names, raw)))
+    b = write_batch(str(tmp_path), _case(), data_json(_case(), profile=PROFILE, workshop=WORKSHOP, photo_names=NAMES), desk=desk, files=[], photos=dict(zip(names, raw)))
     got = [open(os.path.join(b, "BNN6055", n), "rb").read() for n in names]
     assert [r["src"] for r in json.load(open(os.path.join(b, "report", "rows_BNN6055.json")))] == names
     assert all(x[:2] == b"\xff\xd8" for x in got[:4]) and got[2] == raw[2] and got[4] == raw[4]   # a JPEG is not saved a second time
