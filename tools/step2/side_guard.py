@@ -166,6 +166,14 @@ REAR_PAIR = (re.compile(r"(Boot Lid|Tailgate)( Upper| Lower)? Hinge\b" + _NOT_PA
              re.compile(r"(Boot Lid|Tailgate) (Support Strut|Support|Strut)\b" + _NOT_PART, re.I))
 
 
+def row_comments(rows):
+    """[[name without its bracket, comment], ...] taken from rows.mjs rows (field 7 = the comment), the same text cmtread.mjs reads on the
+    same page (2026-12-22, one page load less). None = no rows, or rows in the old short form without comments: run cmtread.mjs then."""
+    if not rows or any(len(x) < 7 for x in rows):
+        return None
+    return [[re.sub(r"\s*\[.*$", "", str(x[0])).strip(), str(x[6] or "")] for x in rows]
+
+
 def rear_pairs(rows, cmts=None):
     """Playbook 07 (user 2026-10-29; b19 QCL288 Yaris: catalogue had ONE value "Tailgate Hinge LH", apply left qty 1, no comment): ONE
     Boot Lid / Tailgate Hinge row (or ONE Tailgate Support Strut row), even if its name says LH or RH -> qty 2 + "Rear LH & Rear RH".

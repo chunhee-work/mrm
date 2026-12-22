@@ -152,11 +152,28 @@ def _stagger(clock=time.time, sleep=time.sleep):
             fcntl.flock(fh, fcntl.LOCK_UN)
 
 
+TIMES = os.path.join(H, "state", "script_times.tsv")
+
+
+def _log_time(a, secs, wait):
+    """2026-12-22: one line per script (when, which run, script, plates or case id, seconds, seconds waited for its turn), so a slow step is found after a
+    batch. Only plates and case ids are written, never another argument. A problem with the log never stops a run."""
+    try:
+        key = next((x for x in map(str, a[1:]) if re.fullmatch(r"\d{6,9}|[A-Z]{1,10}\d{1,5}[A-Z]{0,2}(,[A-Z]{1,10}\d{1,5}[A-Z]{0,2})*", x)), "-")
+        with open(TIMES, "a") as f:
+            f.write("\t".join((time.strftime("%Y-%m-%dT%H:%M:%S"), os.path.basename(sys.argv[0]) or "-", os.path.basename(str(a[0])), key[:80], f"{secs:.1f}", f"{wait:.1f}")) + "\n")
+    except Exception:
+        pass
+
+
 def run(*a, timeout=900, env=None):
     sync_session()  # checks same_chrome first   # a newer login in the window always wins over the saved file, before ANY script touches Merimen
-    _stagger()       # never two Merimen scripts in the same instant (0.5 s apart)
+    t0 = time.time(); _stagger(); t1 = time.time()   # never two Merimen scripts in the same instant (0.5 s apart)
     a = [SESSF if x == "session_base.txt" else x for x in a]
-    r = subprocess.run(["node", *a], capture_output=True, text=True, cwd=H, timeout=timeout, env={**acc_env(), **(env or {})})
+    try:
+        r = subprocess.run(["node", *a], capture_output=True, text=True, cwd=H, timeout=timeout, env={**acc_env(), **(env or {})})
+    finally:
+        _log_time(a, time.time() - t1, t1 - t0)
     return r.stdout + r.stderr
 
 
@@ -217,6 +234,9 @@ def logged_in():
         r = ""
     if r.endswith("OK") or r.endswith("LOGGEDOUT"):
         return r.endswith("OK")
+    # 2026-12-22: no answer (no Merimen tab with a session, Chrome away) = not known. Opening a page to find out can log the user out (playbook 00).
+    if os.environ.get("MRM_WORKER") != "1":
+        return None
     # 2026-11-06: one Chrome window per account -> always test TC0607 (session_base) in its own window, never the newest other session
     for _ in range(2):   # review r6: NOTLOADED / no answer = the page did not load, not a logout: read once more first
         _stagger()
@@ -239,7 +259,10 @@ def wait_login(start=False):
                 return
         except ValueError:
             pass
-    if logged_in():
+    ok = logged_in()
+    if ok is None and start:   # not known: go on, every script says so itself when Merimen is logged out
+        return
+    if ok:
         os.environ["LOGIN_OK"] = str(time.time())
         return
     if os.environ.get("MRM_WORKER") == "1":
@@ -260,7 +283,9 @@ def wait_login(start=False):
         time.sleep(10)
         n += 1
         # 2026-11-19: the user may log in straight in the window (session file unchanged) -> passive check every 60 s too
-        if (os.path.getmtime(f) != t0 or n % 6 == 0) and logged_in():
+        new = os.path.getmtime(f) != t0
+        ok = logged_in() if new or n % 6 == 0 else False
+        if ok or (new and ok is None):   # None = no Merimen tab to read it from; the new session file says the login worked
             try: os.remove(nf)
             except OSError: pass
             os.environ["LOGIN_OK"] = str(time.time())
@@ -288,6 +313,12 @@ def safe(*a, retries=2, timeout=900, env=None):
     return o
 
 
+def count_line(out):
+    """chkorder.mjs: its "<PLATE> photos N plan N mismatch N" line, also when a warning (stderr) follows it; without one the last line."""
+    L = (out or "").strip().splitlines()
+    return ([l for l in L if " photos " in l] or L or [""])[-1]
+
+
 def par(fn, items, n=None):
     n = int(n or os.environ.get("PAR", "5"))
     with ThreadPoolExecutor(n) as ex:
@@ -304,7 +335,7 @@ def ids(path):
 
 
 if __name__ == "__main__":
-    print("login:", "OK" if logged_in() else "LOGGEDOUT")
+    print("login:", {True: "OK", False: "LOGGEDOUT"}.get(logged_in(), "NOT KNOWN (no Merimen tab)"))
 
 
 # 2026-11-12 batch 11: closetabs.mjs at the end of one run closed the tabs of another run working at the same time

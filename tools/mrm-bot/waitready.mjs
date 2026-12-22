@@ -88,3 +88,59 @@ export const PRESS_AS = (n) => {
   if (t) { t.setAttribute('data-mrm-pressed', String(n)); t.click(); return 1; }
   return 0;
 };
+
+// Read-only scripts (2026-12-22): the page's list is there = the document is complete, at least one `sel`, and their number unchanged for
+// `still` ms. An EMPTY list is never believed before `timeout`, the fixed wait this replaces (an empty worklist can lead to a second create).
+// Returns the last count.
+export async function listReady(page, sel, { timeout = 5000, still = 700, interval = 150 } = {}) {
+  const t0 = Date.now(); let n = -1, since = t0;
+  while (Date.now() - t0 < timeout) {
+    const k = await page.evaluate((s) => (document.readyState === 'complete' ? document.querySelectorAll(s).length : 0), sel).catch(() => 0);
+    if (k !== n) { n = k; since = Date.now(); } else if (n > 0 && Date.now() - since >= still) return n;
+    await page.waitForTimeout(interval);
+  }
+  return n;
+}
+
+// The estimate page (dsp_details) is filled (2026-12-22; the small scripts slept 3.5-5 s and then read). Filled = the same prices, conditions,
+// quantities and comments for `still` ms, at least one price, and no empty price box beside a catalogue price ("98.50 F"): Merimen's own script
+// fills the boxes after the rows are there. An estimate that looks empty or has no price at all is believed only after `timeout`, never
+// shorter than the wait this replaces (an "empty" answer can add parts twice). Returns false when it went on at the ceiling.
+export async function detailsReady(page, { timeout = 5000, still = 700, interval = 150 } = {}) {
+  const t0 = Date.now(); let v = null, since = t0;
+  while (Date.now() - t0 < timeout) {
+    const r = await page.evaluate(() => {
+      if (document.readyState !== 'complete') return null;
+      const P = [...document.querySelectorAll('[name^=PPT]')].filter((e) => /^PPT\d+$/.test(e.name));
+      if (!P.some((p) => p.value) || P.some((p) => !p.value && p.closest('tr') && [...p.closest('tr').querySelectorAll('td')].some((c) => /^\d[\d,]*\.\d\d\s*F$/.test(c.innerText.trim())))) return null;
+      return [...document.querySelectorAll('[name^=PPT],[name^=PDC],[name^=PBT],input.clsCmmt,input.clsDtlQty')].map((e) => e.value).join('|');
+    }).catch(() => null);
+    if (r === null || r !== v) { v = r; since = Date.now(); } else if (Date.now() - since >= still) return true;
+    await page.waitForTimeout(interval);
+  }
+  return false;
+}
+
+// The Save of the estimate page, shared by the small writers (2026-12-22; they slept 6 s and then looked for an OK box). Same rule as applyall.mjs:
+// an OK box is pressed when it shows (at most 3, never while the form is on its way: a second press posts it twice), done when the page that came
+// back has been quiet for `quiet` ms. No new page = the old fixed time (`nonav`) and one line. Returns true when a new page loaded.
+export async function saveDetails(page, { quiet = 1500, nonav = 6500, max = 40000 } = {}) {
+  await page.evaluate(() => { document.querySelectorAll('img').forEach((im) => { im.style.pointerEvents = 'none'; }); });
+  const w = await navWatch(page), t0 = Date.now(); let last = t0, oks = 0, lastOk = 0;
+  await page.getByText('Save', { exact: true }).first().click({ force: true }).catch(() => {});
+  try {
+    while (Date.now() - t0 < max) {
+      const s = await page.evaluate(({ sent, press }) => {
+        const old = !!window.__mrmOld;
+        if (press && !(old && sent)) { const ok = [...document.querySelectorAll('input,button')].find((e) => /^OK$/i.test((e.value || e.innerText || '').trim()) && e.offsetParent !== null); if (ok) { ok.click(); return 'ok'; } }
+        return !old && document.readyState === 'complete' ? 'new' : 'old';
+      }, { sent: w.started, press: oks < 3 && Date.now() - lastOk > 1000 }).catch(() => 'nav');
+      if (s === 'ok') { oks++; lastOk = Date.now(); }
+      if (s !== 'new') last = Date.now(); else if (Date.now() - last >= quiet) return true;
+      if (w.failed && w.ended) { console.log('WAIT save: the request failed'); return false; }
+      if (!w.started && Date.now() - t0 >= nonav && Date.now() - lastOk > 1200) { console.log(`WAIT save: no new page after ${nonav / 1000} s`); return false; }
+      await page.waitForTimeout(150);
+    }
+    console.log(`WAIT save: ceiling ${max / 1000} s`); return false;
+  } finally { w.off(); }
+}

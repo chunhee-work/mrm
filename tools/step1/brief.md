@@ -28,6 +28,7 @@ Open the page pngs you need; re-render at ~230 dpi with PyMuPDF when a number is
   names. Pick from these. A value not in the list only when the document clearly needs it, and say so in `notes`.
 - City / postcode: when the address has no city, `python3 -c "import sys; sys.path.insert(0,'tools/batch'); import my_postcode as m; print(m.guess_city(postcode='<pc>', state='<state>', address='<addr>'))"`
   (city lists are regexes: `Kemaman|Chukai`).
+- Long numbers (policy / cover note, police report, NRIC, chassis, engine): read each one TWICE from an upright zoom (re-rendered at 300 dpi), the second time without looking at the first, and count the digits, above all a run of zeros. The two readings or the counts differ → zoom closer; still unsure → `notes`. (TBD5045: one zero too many in the at-fault policy number.)
 - Address fields (`addr`): the FULL address as printed, ending `, <postcode> <TOWN>, <STATE>`, plus the split `state` / `city` / `postcode`.
 - Which document gives which address: claimant = the RC "Alamat"; insured AND insured driver = the at-fault DRIVER's police report (never the policy) — playbook 04.
 - `case.veh.schedModel` = the vehicle model text exactly as OUR client's insurance schedule prints it (e.g. `HONDA CITY S`, `PROTON PERSONA SV MT`); `""` if none. The model picker takes the grade from it when the RC names none (user 2026-12-10).
@@ -37,4 +38,4 @@ Open the page pngs you need; re-render at ~230 dpi with PyMuPDF when a number is
 - Unknown value = `""` + one line in `notes` saying why. `missing` = ONLY a document that blocks the case (playbook 01); everything else goes to `notes`.
 
 ## 4. Reply
-One line: `<PLATE> ok` or `<PLATE> pending <doc>`, then the fields you are unsure of. Never print names, IC numbers, phones or addresses.
+Exactly one line: `<PLATE> ok` or `<PLATE> pending <doc>`. Every doubt is already a line in `notes`; do not repeat it here. Never print names, IC numbers, phones or addresses.

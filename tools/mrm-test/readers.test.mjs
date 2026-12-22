@@ -1,0 +1,61 @@
+// The small read-only scripts: selcat2 (catalogue), wl (worklist), rows / cmtread / selstate / listprice (what the estimate holds now).
+// They used to sleep 4.5-5 s after every page. Now they read as soon as the page has what they read, and still wait the old time when it
+// does not come. Guess about the live pages: rows / boxes may be written by the page's own script a moment after the page is there, in steps.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { startFake, fuse, sleep } from './fake.mjs';
+import { newCase, step2Routes } from './step2pages.mjs';
+
+const S = 'sess.txt';
+const page = (body, js = '') => `<html><body>${body}<script>${js}</script></body></html>`;
+async function serve(routes, fn) { const f = await startFake(routes); try { return await fn(f); } finally { await f.close(); } }
+// `steps`: [[ms after the page is there, how many rows / boxes to add], ...]
+const later = (steps, one, box) => `var n=0;${steps.map(([ms, k]) => `setTimeout(function(){for(var i=0;i<${k};i++){n++;document.getElementById('${box}').insertAdjacentHTML('beforeend',(${one})(n));}},${ms});`).join('')}`;
+
+// ---- worklist ----
+const ROW = `function(n){return '<tr><td>*TST'+n+'</td><td><a href="https://www.merimen.com.my/claims/index.cfm?fusebox=MTRroot&fuseaction=dsp_clmheader&caseid=700000'+n+'&extid=80000'+n+'">open</a></td></tr>';}`;
+const worklist = (steps) => [{ match: (u) => fuse(u) === 'dsp_maindtl', handle: async () => { await sleep(80); return page('<table><tbody id=t></tbody></table>', later(steps, ROW, 't')); } }];
+const wl = (steps) => serve(worklist(steps), (f) => f.run('wl.mjs', [], { SESSF: S }));
+const lines = (r) => r.out.trim().split('\n').filter(Boolean);
+
+test('worklist: read as soon as its rows stand still', async () => {
+  const r = await wl([[0, 3]]);
+  assert.deepEqual(lines(r), ['TST1 7000001 800001', 'TST2 7000002 800002', 'TST3 7000003 800003'], r.out + r.err);
+  assert.ok(r.seconds < 3.2, `took ${r.seconds} s`);
+});
+test('worklist: rows that come in two steps are all read', async () => {
+  const r = await wl([[300, 2], [1100, 3]]);
+  assert.equal(lines(r).length, 5, r.out + r.err);
+});
+test('worklist: a list that looks empty is waited for the full 5 s (an empty answer can make a second case)', async () => {
+  const r = await wl([[4000, 1]]);
+  assert.deepEqual(lines(r), ['TST1 7000001 800001'], r.out + r.err);
+});
+test('worklist: an empty list ends after the old 5 s with no line', async () => {
+  const r = await wl([]);
+  assert.equal(r.out.trim(), '', r.err); assert.equal(r.code, 0, r.err);
+  assert.ok(r.seconds > 5 && r.seconds < 8, `took ${r.seconds} s`);
+});
+
+// ---- catalogue ----
+const BOX = `function(n){return '<span><input type=checkbox name=CP value="40@'+n+'"'+(n===2?' checked':'')+'> Part '+n+' (x)</span><br>';}`;
+const catalogue = (steps) => [{ match: (u) => fuse(u) === 'dsp_selection', handle: async () => { await sleep(80); return page('<div>Vehicle Model: TEST CAR 1.5</div><div id=t></div><div><input type=checkbox name=CL value=1> R/R bumper<br><input type=checkbox name=CM value=1> Other items<br></div>', later(steps, BOX, 't')); } }];
+const cat = (steps) => serve(catalogue(steps), async (f) => { const r = await f.run('selcat2.mjs', ['7000001', '800001', S, 'cat.json']); return { ...r, cat: JSON.parse(readFileSync(path.join(f.bot, 'cat.json'), 'utf8')) }; });
+
+test('catalogue: read as soon as the part boxes stand still, same file and same line as before', async () => {
+  const r = await cat([[0, 4]]);
+  assert.equal(r.out.trim(), '4 1 TEST CAR 1.5 1 already', r.out + r.err);
+  assert.deepEqual(r.cat.cat.map((c) => [c[0], c[2]]), [['40@1', false], ['40@2', true], ['40@3', false], ['40@4', false]]);
+  assert.deepEqual([r.cat.labs, r.cat.misc, r.cat.veh], [[['R/R bumper', false]], ['Other items'], 'TEST CAR 1.5']);
+  assert.ok(r.seconds < 3, `took ${r.seconds} s`);
+});
+test('catalogue: boxes that come in two steps are all read', async () => {
+  const r = await cat([[300, 4], [900, 3]]);
+  assert.equal(r.cat.cat.length, 7, r.out + r.err);
+});
+test('catalogue: a page with no part boxes still gets the old 5 s', async () => {
+  const r = await cat([[4000, 2]]);
+  assert.equal(r.cat.cat.length, 2, r.out + r.err);
+});

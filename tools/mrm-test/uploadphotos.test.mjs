@@ -1,0 +1,161 @@
+// uploadphotos.mjs against the fake upload + list pages:  node --test tools/mrm-test/uploadphotos.test.mjs
+// RED today: the timing asserts (3 s + 3 s + 80 ms per photo + 2 s + 3 s of fixed waiting around a 30-photo window). The others pin what must not change.
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { startFake } from './fake.mjs';
+import { newDocCase, docRoutes } from './docpages.mjs';
+
+const cases = {}, PLAN = {}; let f, seq = 500;
+before(async () => { f = await startFake(docRoutes(cases)); });
+after(async () => { await f?.close(); });
+
+const TYPE = (i) => (i < 4 ? '4 angles of vehicle photos' : 'Photographs of Damaged Parts');
+// a case + its plan [path, type, name] (the script reads photoplan.json in its own folder: every test adds its plate, the file always holds all)
+function mk(n, o = {}, badType = -1) {
+  const cid = String(++seq), plate = 'PH' + cid;
+  cases[cid] = newDocCase(o);
+  PLAN[plate] = Array.from({ length: n }, (_, i) => [f.file(`img_${plate}_${i}.jpg`, 'jpeg ' + i), i === badType ? 'No such type' : TYPE(i), `Photo ${i}`]);
+  f.file('photoplan.json', PLAN);
+  return { cid, plate, c: cases[cid], names: PLAN[plate].map((x) => x[2]) };
+}
+const go = async (k, from = 0, to = 999, win = '', env = {}) => {
+  const r = await f.run('uploadphotos.mjs', [k.plate, k.cid, k.cid, from, to, ...(win ? [win] : [])], { SESSF: 'sess.txt', ...env });
+  return { ...r, note: `\n${r.out}${r.err}` };
+};
+
+describe('uploadphotos', { concurrency: 4 }, () => {
+  test('one window of 30: all land in plan order, none twice, the list is read', async () => {
+    const k = mk(30), r = await go(k);
+    assert.ok(r.out.includes(`${k.plate} batch 0 {"rows":30,"bad":[]}`), r.note);
+    assert.ok(/^docs now 30$/m.test(r.out), r.note);
+    assert.deepEqual(k.c.photos.map((x) => x.desc), k.names, r.note);
+    assert.deepEqual(k.c.photos.map((x) => x.type), k.names.map((_, i) => TYPE(i)), r.note);
+    assert.equal(k.c.posts.length, 30, r.note);
+    assert.ok(r.seconds < 8, `fixed waits are still there: ${r.seconds.toFixed(1)} s` + r.note);
+  });
+  test('a slow upload (250 ms per photo) with a list that shows them 1.5 s late: waits for the real result, then reads all 30', async () => {
+    const k = mk(30, { rowMs: 250, listLag: 1500 }), r = await go(k);
+    assert.ok(/^docs now 30$/m.test(r.out), r.note);
+    assert.deepEqual(k.c.photos.map((x) => x.desc), k.names, r.note);
+    assert.equal(k.c.posts.length, 30, r.note);
+    assert.ok(r.seconds < 13.5, `${r.seconds.toFixed(1)} s (upload alone ~7.5 s)` + r.note);
+  });
+  test('FROM/TO: only that slice of the plan, printed as batch <FROM>', async () => {
+    const k = mk(70), r = await go(k, 30, 60);
+    assert.ok(r.out.includes(`${k.plate} batch 30 {"rows":30,"bad":[]}`), r.note);
+    assert.deepEqual(k.c.photos.map((x) => x.desc), k.names.slice(30, 60), r.note);
+    assert.ok(/^docs now 30$/m.test(r.out), r.note);
+  });
+  test('a photo that does not arrive: the list says 29, nothing is sent again, no crash', async () => {
+    const k = mk(30, { dropFiles: new Set(['img_PH' + (seq + 1) + '_7.jpg']) }), r = await go(k);
+    assert.equal(r.code, 0, r.note);
+    assert.ok(/^docs now 29$/m.test(r.out), r.note);
+    assert.deepEqual(k.c.photos.map((x) => x.desc), k.names.filter((_, i) => i !== 7), r.note);
+    assert.equal(k.c.posts.length, 30, r.note);
+  });
+  test('a photo type the page does not know: ABORT batch, nothing is uploaded', async () => {
+    const k = mk(5, {}, 2), r = await go(k);
+    assert.ok(r.out.includes('"bad":["type2"]') && r.out.includes('ABORT batch'), r.note);
+    assert.equal(k.c.posts.length, 0, r.note);
+  });
+  test('the footer text is there 0.7 s before the rows of the first list: the photos already there are counted right, the late new ones are waited for', async () => {
+    const old = Array.from({ length: 10 }, (_, i) => ({ desc: 'Old ' + i, type: 'x', file: 'o' + i, t: 0 }));
+    const k = mk(5, { photos: old, paintFirst: [[700, 99]], listLag: 1500 }), r = await go(k);
+    assert.ok(/^docs now 15$/m.test(r.out), r.note);
+    assert.equal(k.c.posts.length, 5, r.note);
+  });
+  // 2026-12-22: photos.py gave every 30 photos an own run of the script (own start, own list read before and after). WIN = the windows inside ONE run.
+  test('WIN 30 with 70 photos: three windows one after the other in one run, plan order, the list is read once before and once after', async () => {
+    const k = mk(70), r = await go(k, 0, 999, 30);
+    for (const x of ['batch 0 {"rows":30,"bad":[]}', 'batch 30 {"rows":30,"bad":[]}', 'batch 60 {"rows":10,"bad":[]}']) assert.ok(r.out.includes(`${k.plate} ${x}`), r.note);
+    assert.deepEqual(k.c.photos.map((x) => x.desc), k.names, r.note);
+    assert.equal(k.c.posts.length, 70, r.note);
+    assert.equal(k.c.reads, 2, `list pages opened: ${k.c.reads}` + r.note);
+    assert.ok(/^docs now 70$/m.test(r.out), r.note);
+  });
+  test('WIN 30, the session lapses in the second window: 40 are in, the third window is not sent, LOGGEDOUT is said', async () => {
+    const k = mk(70, { logoutAfterPosts: 40 }), r = await go(k, 0, 999, 30);
+    assert.ok(r.out.includes(`${k.plate} LOGGEDOUT`), r.note);
+    assert.equal(k.c.photos.length, 40, r.note);
+    assert.equal(k.c.posts.length, 60, r.note);
+    assert.equal(r.code, 0, r.note);
+  });
+  test('WIN 30, a photo type the page does not know in the second window: the run stops there, nothing is sent behind the gap and "docs now" is not said (website behaviour)', async () => {
+    const k = mk(70, {}, 35), r = await go(k, 0, 999, 30);
+    assert.ok(r.out.includes('"bad":["type5"]') && r.out.includes('ABORT batch'), r.note);
+    assert.ok(!/docs now/.test(r.out), r.note);
+    assert.deepEqual(k.c.photos.map((x) => x.desc), k.names.slice(0, 30), r.note);
+  });
+  test('WIN 30, the upload page of the second window does not load the first time: opened once more (nothing was sent yet), all 70 in plan order', async () => {
+    const k = mk(70, { failUpload: [2] }), r = await go(k, 0, 999, 30);
+    assert.deepEqual(k.c.photos.map((x) => x.desc), k.names, r.note);
+    assert.equal(k.c.posts.length, 70, r.note);
+    assert.ok(/^docs now 70$/m.test(r.out), r.note);
+  });
+  test('WIN 30, the upload page does not load twice: the run ends with an error and without "docs now", the third window is not sent', async () => {
+    const k = mk(70, { failUpload: [2, 3] }), r = await go(k, 0, 999, 30);
+    assert.notEqual(r.code, 0, r.note);
+    assert.ok(!/docs now/.test(r.out), r.note);
+    assert.deepEqual(k.c.photos.map((x) => x.desc), k.names.slice(0, 30), r.note);
+  });
+  test('WIN 30, Merimen stops answering in the second window: the run ends there without "docs now", the third window is not sent behind the gap', async () => {
+    const k = mk(70, { stallAfterPosts: 40 }), r = await go(k, 0, 999, 30, { UPLOAD_STALL_S: "3" });
+    assert.notEqual(r.code, 0, r.note);
+    assert.ok(!/docs now/.test(r.out), r.note);
+    assert.equal(k.c.photos.length, 40, r.note);
+    assert.equal(k.c.uploads, 2, r.note);
+    assert.ok(/20 of 30 photos .*still waiting/.test(r.err), r.note);
+    assert.match(r.err, /^uploadphotos: \S+ finished in order: 40$/m, r.note);   // counted over all windows
+  });
+  test('the rows are drawn before the page has read every photo (TBD5045: 9 of 30 sent, then 15 min of nothing): waits until every row can be sent', async () => {
+    const k = mk(30, { readyEach: 100 }), r = await go(k, 0, 999, '', { UPLOAD_STALL_S: '4' });
+    assert.ok(/^docs now 30$/m.test(r.out), r.note);
+    assert.deepEqual(k.c.photos.map((x) => x.desc), k.names, r.note);
+    assert.equal(k.c.posts.length, 30, r.note);
+  });
+  test('one Start button never works: nothing of that window is sent, the page is opened once more and all go up in order', async () => {
+    const k = mk(6, { neverReady: [1, 3] }), r = await go(k, 0, 999, '', { UPLOAD_STALL_S: '4' });
+    assert.ok(/^docs now 6$/m.test(r.out), r.note);
+    assert.deepEqual(k.c.photos.map((x) => x.desc), k.names, r.note);
+    assert.equal(k.c.uploads, 2, r.note);
+  });
+  test('one Start button never works on the second page either: the run ends, nothing was sent', async () => {
+    const k = mk(6, { neverReady: [0, 3] }), r = await go(k, 0, 999, '', { UPLOAD_STALL_S: '4' });
+    assert.notEqual(r.code, 0, r.note); assert.ok(!/docs now/.test(r.out), r.note);
+    assert.equal(k.c.posts.length, 0, r.note);
+  });
+  test('"finished in order" compares whole file names: 11.jpg is not 1.jpg', async () => {
+    const k = mk(3, { skipFrom: 1 });
+    PLAN[k.plate][0][0] = f.file(`x1${k.plate}.jpg`, 'a'); f.file('photoplan.json', PLAN);
+    k.c.finishAs = `1x1${k.plate}.jpg`;
+    const r = await go(k, 0, 999, '', { UPLOAD_IDLE_S: '2', UPLOAD_STALL_S: '25' });
+    assert.ok(/2 of 3 photos were never sent/.test(r.err), r.note);
+    assert.ok(!/finished in order/.test(r.err), r.note);
+  });
+  test('rows that were never sent and nothing under way: the run ends soon, not after the long wait, without "docs now"', async () => {
+    const k = mk(12, { skipFrom: 5 }), r = await go(k, 0, 999, '', { UPLOAD_IDLE_S: '2', UPLOAD_STALL_S: '25' });
+    assert.ok(/7 of 12 photos were never sent/.test(r.err), r.note);
+    assert.match(r.err, /^uploadphotos: \S+ finished in order: 5$/m, r.note);
+    assert.ok(!/docs now/.test(r.out), r.note);
+    assert.equal(k.c.posts.length, 5, r.note);
+    assert.ok(r.seconds < 15, `${r.seconds.toFixed(1)} s` + r.note);
+  });
+  test('WIN 30 says how long each window took (photos.py prints it)', async () => {
+    const k = mk(45), r = await go(k, 0, 999, 30);
+    assert.deepEqual([...r.err.matchAll(/window (\d+): (\d+) photos in [\d.]+ s/g)].map((m) => [m[1], m[2]]), [['0', '30'], ['30', '15']], r.note);
+  });
+  test('session lapsed before the upload: LOGGEDOUT line, nothing sent', async () => {
+    const k = mk(5, { loggedOut: true }), r = await go(k);
+    assert.ok(r.out.includes(`${k.plate} LOGGEDOUT: the upload page shows the Merimen login`), r.note);
+    assert.equal(k.c.posts.length, 0, r.note);
+    assert.equal(r.code, 0, r.note);
+  });
+  test('session lapses during the upload: the list page says LOGGEDOUT after the upload, 10 photos are in, none is sent again', async () => {
+    const k = mk(30, { logoutAfterPosts: 10 }), r = await go(k);
+    assert.ok(r.out.includes(`${k.plate} LOGGEDOUT: the photo list shows the Merimen login after the upload`), r.note);
+    assert.ok(!/docs now/.test(r.out), r.note);
+    assert.equal(k.c.photos.length, 10, r.note);
+    assert.equal(k.c.posts.length, 30, r.note);   // the page tried all 30 rows once; the server refused 20
+    assert.equal(r.code, 0, r.note);
+  });
+});

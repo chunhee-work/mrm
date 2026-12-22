@@ -6,10 +6,10 @@
 - ⭐ **The case PDF can sit at the TOP of the zip, next to the folder** (`LKH .zip`: `PRY826/` photos + `PRY826 adj.pdf` at the root). List with `unzip -Z1 <zip>` (full names — names contain spaces) and move every PDF into its case folder before saying a document is missing (user 2026-10-30; I wrongly reported PRY826 pending). [case-photo-naming-artifact]
 - Folder named `(TOTALOST)` / `TOTAL LOSS` (e.g. `BGF2916 (TOTALOST)`) = TOTAL LOSS case; PDF usually `<plate> DOC - total loss ….pdf`. [workshop-from-desktop-folder]
 - Count the cases first; read ALL cases' PDFs + photos up front (names, NRIC, policies, vehicle, accident, odo, colour, damage zone) before touching Merimen. [merimen-create-case-procedure]
-- ~~If the source folder is gone, pull the uploaded PDFs back from Merimen via dsp_getfile~~ **No longer allowed (00-start-and-rules, 2026-11-29: never fetch dsp_getfile at all, it logged TC0607 out).** If the source folder is gone, the user uploads the files again. [merimen-document-upload-naming]
+- If the source folder is gone, the user uploads the files again. Never fetch dsp_getfile, not even for our own case (00-start-and-rules, 2026-11-29: it logged TC0607 out). [merimen-document-upload-naming]
 
 ## Page index first (user 2026-11-10, Jev page triage v2)
-- `intake.py` starts `tools/batch/page_index.py` in the background (~10-30 s) -> `<batch_dir>/page_index.json` (log `page_index.log`; not there → run `python3 tools/batch/page_index.py <batch_dir>` or read pages by hand as below).
+- `intake.py` starts `tools/batch/page_index.py` in the background (~10-30 s) -> `<batch_dir>/page_index.json` (log `page_index.log`; not there → run `python3 tools/batch/page_index.py <batch_dir>` or read pages by hand as below). Read this file while intake runs; the reading must not hold up the case.
 - Per case: every page with `doc_type` / `conf` / `ours` (our side; for police reports = "complainant drives our plate") / `blamed` + `png_path` (100 dpi, `<batch_dir>/pages/<PLATE>/`).
 - Step 1 opens page_index.json FIRST, then reads only the pages it needs (RC, our INS, Keputusan, both police reports, I-search) **plus every `needs_check` page** (conf < 0.7 — e.g. RC back page, police photo page). Re-render at ~230 dpi to read numbers.
 - `maybe_missing` is a DRAFT hint only. Never send `<PLATE> pending` from it: open the pages yourself first (playbook 00 "Before calling anything missing").
@@ -42,6 +42,7 @@
 ## Data-conflict rules
 - Document content beats file/folder names (folder `PMV7499`, docs `PMW7499` → case is PMW7499). [merimen-data-conflict-rules]
 - Claimant's own policy/cover note: always key the number in the bundle; never date-match it to the accident. [merimen-data-conflict-rules] [merimen-claimant-insurance-fields]
+- ⭐ **Count the digits of every long number** (policy, cover note, police report, NRIC, chassis), above all a run of zeros, on an upright 300-dpi zoom; the at-fault policy number is checked the same way once more before the create (Mac: by the main session; website worker: by the reader itself) (TBD5045 2026-12-22: the reader wrote one zero too many).
 - At-fault policy: pick the policy whose period covers the accident date (I-SEARCH may list several). [claim-extraction-output-format]
 - ⭐⭐ **mySIKAP shows only the NEXT policy (starts after the accident) but an NCD page gives the current period → use it (user 2026-12-10, TAU1771 / TBW6157):** insurer + policy no. from the mySIKAP page, period = the NCD page's "Current Policy Period of Cover" (e.g. 11/12/2025 - 10/12/2026). Not pending.
 - Policy-number conflict between I-SEARCH and another doc for the same period → use the I-SEARCH number. [claim-extraction-output-format]

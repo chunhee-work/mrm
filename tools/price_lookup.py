@@ -5,6 +5,7 @@ Usage:
   price_lookup.py part <keyword>    # show a part's price across all models (compare)
   price_lookup.py part <keyword> --model <kw>   # same, only models matching <kw> (e.g. "PERODUA Myvi 2017")
   price_lookup.py ref <part> --model "<Merimen model text>"   # ONE recommended price: same model -> same brand -> all (user 2026-10-31)
+  price_lookup.py refs "<part 1>" "<part 2>" ... --model "<Merimen model text>"   # the same, several parts in ONE call (one turn for the planner)
   price_lookup.py brands [brand]    # brand -> model family -> number of cases (what the data covers)
   price_lookup.py models [keyword]  # list model names (optionally filtered)
   price_lookup.py                   # interactive
@@ -248,6 +249,10 @@ def main():
     if "--model" in args:
         i = args.index("--model"); mkw = " ".join(args[i+1:]); args = args[:i]
     cmd, kw = args[0], " ".join(args[1:])
+    if cmd == "refs":   # each part is its own argument; same output as `ref`, one block per part, in the order given
+        for part in args[1:]:
+            ref(blocks, part, mkw)
+        return
     if cmd == "brands":
         return brands(blocks, kw or None)
     if cmd == "part":

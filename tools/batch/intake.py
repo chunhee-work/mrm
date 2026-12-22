@@ -14,7 +14,7 @@
   printed; else the command to run once meta_rc.json is complete is printed. DUPLICATE? plates are never sent to the model.
   RC_AUTO=0 = off (read the RC pages by hand, as before). Whatever goes wrong in 6, intake still ends well and says what to do.
 7 (2026-12-09 user "do all 1-5") starts step1_auto.py in the background: one headless reader per case, all at once, as soon as
-  page_index.json is there -> <batch_dir>/data/<PLATE>.json (log step1.log, `STEP1 ALL DONE`). DUPLICATE? plates are read too (2026-12-16: dup_check.py compares their JPJ SEARCH).
+  page_index.json AND `rc_done` (written when step 6 ends, 2026-12-22: the readers get the RC values) are there -> <batch_dir>/data/<PLATE>.json (log step1.log, `STEP1 ALL DONE`). DUPLICATE? plates are read too (2026-12-16: dup_check.py compares their JPJ SEARCH).
   STEP1_AUTO=0 = off (Claude launches the reading agents by hand, as before).
 Prints one line per case: plate · photos · PDFs · pages. Next (only for what 6 left): read the RC pages -> meta_rc.json ->
 photos.py model (playbook 00).
@@ -22,6 +22,16 @@ photos.py model (playbook 00).
 import json, os, re, shutil, subprocess, sys, time, zipfile
 PLATE = re.compile(r"^[A-Z]{1,3}\d{1,4}[A-Z]?$")
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+WORKSHOPS = {"HL2U"}   # workshop names that look like a plate ("hl2u.zip" is a batch, not a case)
+
+
+def case_root(root, top):
+    """(folder, its entries) that hold the case folders: a zip with one wrapper folder (e.g. "sinar/<PLATE>/...") -> go one level down.
+    2026-12-22: a workshop whose name looks like a plate ("hl2u/<PLATE>/...", WORKSHOPS) is a wrapper too, not a case HL2U."""
+    def wrapper(n): return not re.match(r"^[A-Z]{1,3}\s?\d", n, re.I) or re.split(r"[\s(]", n.strip())[0].upper() in WORKSHOPS
+    while len(top) == 1 and os.path.isdir(os.path.join(root, top[0])) and wrapper(top[0]):
+        root = os.path.join(root, top[0]); top = sorted(x for x in os.listdir(root) if not x.startswith("."))
+    return root, top
 
 
 def main():
@@ -39,9 +49,7 @@ def main():
     z = zipfile.ZipFile(src); names = z.namelist(); print(f"zip {os.path.basename(src)}: {len(names)} entries")
     z.extractall(os.path.join(b, "src"))
     root = os.path.join(b, "src"); top = sorted(set(n.split("/")[0] for n in names if not n.startswith("__MACOSX")))
-    # a zip that holds one wrapper folder (e.g. "sinar/<PLATE>/...") -> go one level down
-    while len(top) == 1 and os.path.isdir(os.path.join(root, top[0])) and not re.match(r"^[A-Z]{1,3}\s?\d", top[0], re.I):
-        root = os.path.join(root, top[0]); top = sorted(x for x in os.listdir(root) if not x.startswith("."))
+    root, top = case_root(root, top)
     plates = {}
     for t in top:
         p = os.path.join(root, t)
@@ -113,13 +121,24 @@ def main():
     loose = [f for f in os.listdir(root) if os.path.isfile(os.path.join(root, f)) and not any(re.sub(r"\s+", "", f).upper().startswith(p) for p in plates)]
     if loose:
         print("NOT MATCHED to a case (check by hand):", loose)
+    try: os.remove(os.path.join(b, "rc_done"))   # a marker of an earlier run must not let the readers start early
+    except OSError: pass
     start_page_index(b)
     start_step1(b, list(plates))   # 2026-12-16: DUPLICATE? plates too: dup_check.py needs their JPJ SEARCH at-fault plate
+    run_rc(b, list(plates), dup)
+    tl(b, "intake_end")
+
+
+def run_rc(b, plates, dup):
+    """step 6 never breaks intake, and `rc_done` is written however it ends (finished, failed, or off): the step-1 readers wait for it
+    (step1_auto.wait_inputs) so their context holds meta_rc.json / rc_api.json. Before 2026-12-22 they started 3-5 s earlier and got {}."""
     try:
-        rc_auto(b, list(plates), dup)
+        rc_auto(b, plates, dup)
     except Exception as e:   # step 6 must never break intake
         print(f"RC AUTO failed ({type(e).__name__}: {hide(e)}) -> read the RC pages by hand -> meta_rc.json -> {model_cmd(b)}")
-    tl(b, "intake_end")
+    finally:
+        try: open(os.path.join(b, "rc_done"), "w").write(time.strftime("%H:%M:%S"))
+        except OSError: pass
 
 
 def tl(b, name):

@@ -1,0 +1,94 @@
+// The small estimate scripts: rows, cmtread, selstate, emptycond, listprice (read) and setqty, setcmt, setprices, delrow, fillempty,
+// listprice (write). They used to sleep 3.5-5 s after a page and 6 s after a Save. Now: read when the price boxes stand still, go on when the
+// page after the Save is back. Fake page: step2pages.mjs (the boxes are filled `fill` ms after the page is there).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { startFake, fuse, sleep } from './fake.mjs';
+import { newCase, step2Routes } from './step2pages.mjs';
+
+const ID = '7000001', EXT = '800001', S = 'sess.txt';
+const row = (name, o = {}) => ({ v: `40@${name}`, g: 40, name, bracket: '', list: 100, price: 100, qty: '1', cond: 'Dented', cmt: '', manual: false, part: 'X1', ...o });
+async function est(o, fn) {
+  const c = newCase({ rows: [row('Bumper Front'), row('Headlamp', { bracket: 'LH', cond: 'Broken', cmt: 'LH', price: 250, list: 250 })], ...o });
+  const f = await startFake(step2Routes({ [ID]: c })); try { return await fn(f, c); } finally { await f.close(); }
+}
+const last = (r) => r.out.trim().split('\n').pop();
+const quick = (r, s) => assert.ok(r.seconds < s, `took ${r.seconds} s, limit ${s}`);
+const ROWS = [['Bumper Front', '1', '100', 'Dented', 'Bumper Front', 'catalogue', ''], ['Headlamp [LH]', '1', '250', 'Broken', 'Headlamp [LH]', 'catalogue', 'LH']];
+
+// ---- readers ----
+test('rows: read as soon as the prices stand still', () => est({}, async (f) => {
+  const r = await f.run('rows.mjs', [ID, EXT, S]); assert.deepEqual(JSON.parse(last(r)), ROWS, r.out + r.err); quick(r, 2.6);
+}));
+test('rows: prices that come late are read, not taken as empty', () => est({ fill: 3000 }, async (f) => {
+  const r = await f.run('rows.mjs', [ID, EXT, S]); assert.deepEqual(JSON.parse(last(r)), ROWS, r.out + r.err);
+}));
+test('rows: an estimate that looks empty is waited for the full 5 s (an empty answer can add parts twice)', () => est({ rows: [] }, async (f) => {
+  const r = await f.run('rows.mjs', [ID, EXT, S]); assert.equal(last(r), '[]', r.err); assert.ok(r.seconds > 5, `took ${r.seconds} s`);
+}));
+test('cmtread: same output, no fixed wait', () => est({}, async (f) => {
+  const r = await f.run('cmtread.mjs', [ID, EXT], { SESSF: S }); assert.equal(last(r), '[["Headlamp","LH"]]', r.out + r.err); quick(r, 2.6);
+}));
+test('selstate: same output, no fixed wait', () => est({ cat: [['40@1', 'Bumper Front', '', 100], ['40@2', 'Headlamp', 'LH', 250]], CP: new Set(['40@2']), lab: ['R/R bumper'], CL: new Set(['R/R bumper']) }, async (f) => {
+  const r = await f.run('selstate.mjs', [ID, EXT, S]), o = JSON.parse(last(r));
+  assert.deepEqual([o.CP, o.CL, o.CLR, o.CM, o.btns], [['Headlamp [LH] (2)'], ['R/R bumper'], [], [], ['Save', 'Next >>']], r.out + r.err); quick(r, 2.6);
+}));
+test('emptycond: same output, no fixed wait', () => est({ rows: [row('Bumper Front', { cond: '' }), row('Headlamp')] }, async (f) => {
+  f.file('ids.txt', `TST1 ${ID} ${EXT}\nTST2 ${ID} ${EXT}\n`);
+  const r = await f.run('emptycond.mjs', ['ids.txt'], { SESSF: S }); assert.equal(r.out.trim(), 'TST1 ["Bumper Front"]\nTST2 ["Bumper Front"]', r.err); quick(r, 4);
+}));
+test('listprice: nothing to fix, no fixed wait', () => est({}, async (f, c) => {
+  const r = await f.run('listprice.mjs', [S, ID, EXT]); assert.equal(last(r), '{"set":0,"after_mismatch":[]}', r.out + r.err); assert.equal(c.saves.det, 0); quick(r, 2.6);
+}));
+test('listprice: a box that is only not filled yet is not a wrong price', () => est({ fill: 3000 }, async (f, c) => {
+  const r = await f.run('listprice.mjs', [S, ID, EXT]); assert.equal(last(r), '{"set":0,"after_mismatch":[]}', r.out + r.err); assert.equal(c.saves.det, 0);
+}));
+
+// ---- writers ----
+test('setqty: saved, no fixed wait', () => est({}, async (f, c) => {
+  const r = await f.run('setqty.mjs', [ID, EXT, S, '{"Bumper":2}']); assert.equal(r.out.trim(), 'set Bumper Front=2', r.err); assert.deepEqual(c.rows.map((x) => x.qty), ['2', '1']); quick(r, 5.5);
+}));
+test('setcmt: saved and read back, no fixed wait', () => est({}, async (f, c) => {
+  f.file('c.json', { 'Bumper Front': 'Lower', Nothing: 'x' });
+  const r = await f.run('setcmt.mjs', [ID, EXT, S, 'c.json']);
+  assert.match(r.out, /NOT SET Nothing/); assert.equal(last(r), 'VERIFY Bumper Front -> Lower | Headlamp -> LH', r.out + r.err); assert.equal(c.saves.det, 1); quick(r, 7);
+}));
+test('setcmt: a save that takes 8 s is waited for before the page is read back', () => est({ latSave: 8000 }, async (f) => {
+  f.file('c.json', { 'Bumper Front': 'Lower' });
+  const r = await f.run('setcmt.mjs', [ID, EXT, S, 'c.json']); assert.equal(last(r), 'VERIFY Bumper Front -> Lower | Headlamp -> LH', r.out + r.err);
+}));
+test('setprices: saved and read back, no fixed wait', () => est({ rows: [row('Bumper Front', { list: null, price: '' }), row('Headlamp', { list: null, price: '' }), row('Hood')] }, async (f) => {
+  f.file('p.json', { 'Bumper Front': '88.50' });
+  const r = await f.run('setprices.mjs', [ID, EXT, S, 'p.json']);
+  assert.match(r.out, /prices set 1\nVERIFY Bumper Front x\S* @88\.50\nunpriced: Headlamp\s*$/, r.out + r.err); quick(r, 7);
+}));
+test('delrow: the row is gone, no fixed wait', () => est({}, async (f, c) => {
+  const r = await f.run('delrow.mjs', [ID, EXT, S, 'Headlamp']); assert.match(r.out, /deleted rows \[ '2:Headlamp \[LH\]' \]/, r.err); assert.deepEqual(c.rows.map((x) => x.name), ['Bumper Front']); quick(r, 5.5);
+}));
+test('fillempty: filled and read back, no fixed wait', () => est({ rows: [row('Bumper Front', { cond: '' }), row('Headlamp')] }, async (f, c) => {
+  const r = await f.run('fillempty.mjs', [ID, EXT, S]); assert.match(r.out, /^filled Bumper Front=\S+/, r.err); assert.equal(last(r), 'empty left 0'); assert.ok(c.rows[0].cond); quick(r, 7);
+}));
+test('fillempty: nothing empty = no save, no fixed wait', () => est({}, async (f, c) => {
+  const r = await f.run('fillempty.mjs', [ID, EXT, S]); assert.equal(last(r), 'empty left 0', r.out + r.err); assert.equal(c.saves.det, 0); quick(r, 4);
+}));
+test('listprice: a wrong price is put back and read back, no fixed wait', () => est({ rows: [row('Bumper Front', { price: 250 }), row('Headlamp')] }, async (f, c) => {
+  const r = await f.run('listprice.mjs', [S, ID, EXT]), o = JSON.parse(last(r)); assert.deepEqual([o.set, o.after_mismatch], [1, []], r.out + r.err); assert.equal(+c.rows[0].price, 100); quick(r, 7);
+}));
+
+// ---- the shared Save (waitready.mjs saveDetails), on a page of its own ----
+const PROBE = `import { chromium } from 'playwright-core'; import { saveDetails } from './waitready.mjs';
+const b=await chromium.connectOverCDP(process.env.CDP);const page=await b.contexts()[0].newPage();await page.goto('https://www.merimen.com.my/claims/index.cfm?fuseaction=probe');
+const t=Date.now();const r=await saveDetails(page);console.log(JSON.stringify({r,ms:Date.now()-t,title:await page.title()}));await page.close();await b.close();`;
+async function probe(body, after) {
+  const seen = []; const at = (fa, h) => ({ match: (u) => fuse(u) === fa, handle: async (q) => { seen.push(fa); return h(q); } });
+  const f = await startFake([at('probe', () => `<html><title>old</title><body>${body}</body></html>`), at('back', async () => { await sleep(300); return `<html><title>new</title><body>${after}</body></html>`; }), at('ok', () => '<html><title>ok</title></html>')]);
+  try { f.file('probe.mjs', PROBE); const r = await f.run('probe.mjs'); return { ...JSON.parse(last(r) || '{}'), err: r.err, seen }; } finally { await f.close(); }
+}
+const GO = '<td onclick="location.href=\'?fuseaction=back\'">Save</td>';
+test('save: an OK box on the page that comes back is pressed', async () => {
+  const r = await probe(`<table><tr>${GO}</tr></table>`, '<script>setTimeout(function(){document.body.insertAdjacentHTML("beforeend","<input type=button value=OK onclick=\\"fetch(\'?fuseaction=ok\');this.remove()\\">")},900)</script>');
+  assert.deepEqual([r.title, r.seen.includes('ok')], ['new', true], JSON.stringify(r)); assert.ok(r.ms < 5500, `took ${r.ms} ms`);
+});
+test('save: nothing navigates = the old fixed time, not shorter', async () => {
+  const r = await probe('<table><tr><td onclick="1">Save</td></tr></table>', ''); assert.equal(r.title, 'old', JSON.stringify(r)); assert.ok(r.ms >= 6000 && r.ms < 9000, `took ${r.ms} ms`);
+});

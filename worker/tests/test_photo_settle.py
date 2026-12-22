@@ -22,7 +22,7 @@ def _load(monkeypatch, tmp_path, reads, poll="3", outs=None):
         clock["t"] += s
         clock["slept"] += s
     monkeypatch.setattr(ph.time, "sleep", sleep)
-    calls = {"chk": 0, "up": []}
+    calls = {"chk": 0, "up": [], "win": []}
 
     def safe(script, *a, **k):
         calls["chk"] += 1
@@ -31,6 +31,7 @@ def _load(monkeypatch, tmp_path, reads, poll="3", outs=None):
 
     def run(script, *a, **k):
         calls["up"].append(a[3:5])
+        calls["win"].append(a[5:])
         return outs.pop(0) if outs else "uploaded\ndocs now 5"
     monkeypatch.setattr(ph, "safe", safe)
     monkeypatch.setattr(ph, "run", run)
@@ -77,13 +78,14 @@ def _plan(tmp_path, n):
     (tmp_path / "photoplan.json").write_text(json.dumps({"ABC1": [[f"/x/{i}.jpg", "", f"Part {i}"] for i in range(n)]}))
 
 
-def test_b18_a_long_plan_goes_up_in_chunks_of_30(monkeypatch, tmp_path):
-    # Mac b18 2026-12-15: 10 cases each sending its whole plan in one window stalled; chunks of 30 per call, one after the other per case
+def test_b18_a_long_plan_goes_up_in_windows_of_30(monkeypatch, tmp_path):
+    # Mac b18 2026-12-15: 10 cases each sending its whole plan in one window stalled. 2026-12-22: still windows of 30, one after the other,
+    # but in ONE uploadphotos.mjs run (its last argument), no longer one run per 30 photos
     e70, f70 = "ABC1 photos 0 plan 70 mismatch 70", "ABC1 photos 70 plan 70 mismatch 0"
     ph, b, clock, calls = _load(monkeypatch, tmp_path, [e70, e70, e70, f70])
     _plan(tmp_path, 70)
     ph.upload(b, ["ABC1"])
-    assert calls["up"] == [("0", "30"), ("30", "60"), ("60", "70")]
+    assert calls["up"] == [("0", "999")] and calls["win"] == [("30",)]
 
 
 def test_b18_upload_chunk_0_is_one_window_as_before(monkeypatch, tmp_path):
@@ -113,9 +115,9 @@ def test_r12_a_first_chunk_that_crashed_after_start_upload_is_never_sent_again_f
 
 
 def test_r12_a_chunk_with_no_closing_line_is_a_cut_upload_not_a_done_one(monkeypatch, tmp_path):
-    # a crash before the script's handler (or a kill) prints no ABORT: without "docs now" the next chunk never uploads past the gap
+    # a crash before the script's handler (or a kill) prints no ABORT: without "docs now" nothing is ever sent after it
     e70 = "ABC1 photos 0 plan 70 mismatch 70"
     ph, b, clock, calls = _load(monkeypatch, tmp_path, [e70] * 8, outs=["Error: connect ECONNREFUSED"])
     _plan(tmp_path, 70)
     ph.upload(b, ["ABC1"])
-    assert calls["up"] == [("0", "30")]
+    assert calls["up"] == [("0", "999")]

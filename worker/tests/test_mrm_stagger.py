@@ -74,6 +74,7 @@ def test_processes_started_together_are_spread(tmp_path):
 
 def test_login_checks_are_staggered_too(tmp_path, monkeypatch):
     m = load(tmp_path, monkeypatch)
+    monkeypatch.setenv("MRM_WORKER", "1")   # 2026-12-22: only the worker opens a page to find out; on the Mac no answer = not known
     order = []
     monkeypatch.setattr(m, "sync_session", lambda: None)
     monkeypatch.setattr(m, "_stagger", lambda: order.append("gap"))
@@ -85,6 +86,8 @@ def test_login_checks_are_staggered_too(tmp_path, monkeypatch):
     assert m.logged_in() is False
     # review r6: no clear answer (a page that did not load) is read once more, each start spaced like any other
     assert order == ["gap", "chklogin_passive.mjs", "gap", "chklogin.mjs", "gap", "chklogin.mjs"]
+    monkeypatch.delenv("MRM_WORKER"); order.clear()
+    assert m.logged_in() is None and order == ["gap", "chklogin_passive.mjs"]
 
 
 def test_an_unusable_lock_falls_back_to_the_home_lock_then_a_full_gap(tmp_path, monkeypatch):

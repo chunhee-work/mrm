@@ -1,7 +1,7 @@
 # 09 · Finish the batch + report (steps 11–12, re-sync, learning)
 
 ## Final re-check of every case
-- Re-read each case (`rows.mjs`, `selstate.mjs`, `chkorder.mjs`) before reporting. [merimen-batch-workflow]
+- Re-read each case (`rows.mjs`, `selstate.mjs`, `chkorder.mjs`) before reporting. Automatic: `finish.py` runs `checkall.py` (reads all pages of a case at once, rows again up to 3 times). A line `ROWS NOT READ (rows.mjs gave no rows after 3 tries; nothing below was checked: run checkall.py again)` (or `rows.mjs gave no rows for <cid> after 3 tries`) means nothing was checked: run `checkall.py` again, never report from that output. [merimen-batch-workflow]
 - Self-check: create ✓ · report all fields (police station, claimant insurance, occupation, phones, postcodes) ✓ · rates ✓ · 5 narratives ✓ · DOC upload ✓ · photo upload + order ✓ · Step 2 parts/labour/misc ✓ · details (0 empty conditions, paint 500, qty, comments) ✓ · total ≥ RM6,000 ✓. [merimen-az-progress] [merimen-batch-workflow] [merimen-step2-estimate-detail-fill]
 - Close leftover tabs (keep one Merimen tab). [merimen-logout-causes]
 

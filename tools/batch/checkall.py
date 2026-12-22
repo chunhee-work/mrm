@@ -17,8 +17,12 @@ Needs <batch_dir>/ids.txt; photo names from <batch_dir>/report/final_<P>.json + 
 2026-12-06, no second read of what was just read: ROWS_STATE=1 = ~/mrm-bot/state/rows_<P>_now.json is fresh (finish.py wrote it);
 REUSE=P1,P2 = applyall.mjs read those cases back seconds ago and nothing changed since (state/fresh_<P>.json: comments, empty
 conditions, total; state/sel_<P>_now.json) -> no Merimen page is opened for them.
+2026-12-22: the pages of one case are read at the same time, and the comments come from the rows (cmtread.mjs only for old short rows).
+ROWS_LIVE=P1,P2 = finish.py changed those cases after the rows file was written -> read the rows here, even with ROWS_STATE=1;
+SEL_STATE=P1,P2 = state/sel_<P>_now.json is what Select Parts shows now -> selstate.mjs is not run for them.
 """
-import json, os, re, subprocess, sys
+import json, os, re, subprocess, sys, time
+from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mrm import safe, par, ids, wait_login, H, close_tabs_if_alone
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "step2"))
@@ -26,12 +30,23 @@ import side_guard  # noqa: E402
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 CMT_RX = r"Sensor|Bracket|Hinge|Spring|Shock|Driveshaft|Strut|Retainer"
+PAUSE = float(os.environ.get("ROWS_PAUSE", "5"))
+
+
+def read_rows(c, e):
+    # 2026-11-29 (b13 TBD8129/TCT5203): rows.mjs sometimes prints nothing while other runs use Chrome -> read again, never crash.
+    # The one reader is side_guard.parse_rows (Node noise before the rows, 3 tries); [] = not read.
+    rows = side_guard.parse_rows(lambda: safe("rows.mjs", c, e, "session_base.txt"), sleep=lambda _: time.sleep(PAUSE))
+    if not rows:
+        print(f"   rows.mjs gave no rows for {c} after 3 tries", flush=True)
+    return rows
 
 
 def main():
     b = sys.argv[1]; I = ids(os.path.join(b, "ids.txt")); plates = sys.argv[2:] or list(I)
     wait_login(True)
-    reuse = {x for x in os.environ.get("REUSE", "").split(",") if x}; rows_state = os.environ.get("ROWS_STATE") == "1"
+    named = lambda k: {x for x in os.environ.get(k, "").split(",") if x}
+    reuse, rows_live, sel_state = named("REUSE"), named("ROWS_LIVE"), named("SEL_STATE"); rows_state = os.environ.get("ROWS_STATE") == "1"
     tmp = os.path.join(b, "_one_ids")
     os.makedirs(tmp, exist_ok=True)
 
@@ -42,21 +57,32 @@ def main():
         if p in reuse:
             try:
                 F = json.load(open(os.path.join(H, "state", f"fresh_{p}.json")))
-                if __import__("time").time() - F["t"] >= 900: F = None   # same 15-min boundary as finish.py
+                if time.time() - F["t"] >= 900: F = None   # same 15-min boundary as finish.py
             except (OSError, ValueError, KeyError):
                 F = None
-        rf = os.path.join(H, "state", f"rows_{p}_now.json")
-        rows = None
-        if (F or rows_state) and os.path.exists(rf):
-            rows = side_guard.load_rows(rf)   # missing, empty or unreadable = "not read", never "no rows"
+        rf = os.path.join(H, "state", f"rows_{p}_now.json"); sf = os.path.join(H, "state", f"sel_{p}_now.json")
+        # every page this case still needs, all at the same time (mrm.run keeps the script starts 0.5 s apart)
+        need = {}
+        # a missing, empty or unreadable rows file = "not read", never "no rows"
+        rows = side_guard.load_rows(rf) if F or (rows_state and p not in rows_live) else None
         if rows is None:
-            rows = side_guard.parse_rows(lambda: safe("rows.mjs", c, e, "session_base.txt"))
-            side_guard.save_rows(rf, rows)   # a failed read is never written: finish.py's last check reads the page again
-            if not rows:
-                probs.append("ROWS NOT READ (rows.mjs gave no rows after 3 tries)")
+            need["rows"] = lambda: read_rows(c, e)
         if not F:
-            open(os.path.join(H, "state", f"sel_{p}_now.json"), "w").write(safe("selstate.mjs", c, e, "session_base.txt"))
-        empty = json.dumps(F["empty"]) if F else safe("emptycond.mjs", f1).strip().split(" ", 1)[-1]
+            need["empty"] = lambda: safe("emptycond.mjs", f1)
+            if p not in sel_state:
+                need["sel"] = lambda: safe("selstate.mjs", c, e, "session_base.txt")
+        if not (F and F.get("total")):
+            need["total"] = lambda: safe("adjtotal.mjs", f1)
+        with ThreadPoolExecutor(4) as ex:
+            got = dict(zip(need, ex.map(lambda f: f(), need.values())))
+        if "rows" in got:
+            rows = got["rows"]
+            side_guard.save_rows(rf, rows)   # a failed read is never written: finish.py's last check reads the page again
+        if "sel" in got:
+            open(sf, "w").write(got["sel"])
+        if not rows:
+            probs.append("ROWS NOT READ (rows.mjs gave no rows after 3 tries; nothing below was checked: run checkall.py again)")
+        empty = json.dumps(F["empty"]) if F else got["empty"].strip().split(" ", 1)[-1]
         try:   # a locked row ("... (readonly)") cannot take a condition: not a problem here, as in applyall and finish.py
             el = [x for x in json.loads(empty) if not str(x).endswith("(readonly)")]
             empty = json.dumps(el) if el else "[]"
@@ -67,10 +93,12 @@ def main():
         na = [x[0] for x in rows if x[2] in ("", "N/A", "0.00") and str(x[1]).strip() != "0"]   # r31: a row left at qty 0 costs nothing
         if na:
             probs.append("NO PRICE " + ", ".join(na))
-        try:
-            cm = F["cmt"] if F else json.loads(safe("cmtread.mjs", c, e) or "null")
-        except ValueError:
-            cm = None
+        cm = F["cmt"] if F else side_guard.row_comments(rows)
+        if cm is None:   # rows without the comment field (old short form): the comment page
+            try:
+                cm = json.loads(safe("cmtread.mjs", c, e) or "null")
+            except ValueError:
+                cm = None
         if not isinstance(cm, list):   # review r5: the page did not load (NOTLOADED): not read is not "no comments"
             cm = None; probs.append("COMMENTS NOT READ (the page did not load): comment checks skipped")
         cm_read = cm is not None
@@ -129,7 +157,7 @@ def main():
             if cm_read and re.search(r"Door .*Hinge", key) and not re.search(r"Upper|Lower", key) and not any(re.search(r"Upper|Lower", v) for v in has.get(key, [])):
                 probs.append(f"HINGE NO CMT {key} (needs Upper LH & Lower LH etc.)")
         try:
-            sel = json.load(open(os.path.join(H, "state", f"sel_{p}_now.json")))
+            sel = json.load(open(sf))
         except (ValueError, OSError):  # review r15: a missing file is "not read" too
             sel = {}
         if not isinstance(sel, dict) or not sel:   # NOTLOADED / an empty file: the misc ticks were not read
@@ -152,7 +180,7 @@ def main():
         for nm in side_guard.thatcham_extra(rows, side_guard.names_for(b, p, H), side_guard.cp_labels(H, p)):
             probs.append(("WINDSCREEN? " if nm.startswith(("Windscreen", "Front Windscreen")) else "LAMP? " if nm.startswith("Lamp") else "DOOR? ") + nm
                          + " has no photo (Thatcham add? delete it in Merimen, or add a photo of it)")
-        tot = [p, str(F["total"])] if F and F.get("total") else safe("adjtotal.mjs", f1).strip().split()
+        tot = [p, str(F["total"])] if "total" not in got else got["total"].strip().split()
         t = tot[1] if len(tot) > 1 else "?"
         try:
             low = float(t.replace(",", "")) < 6000

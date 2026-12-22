@@ -1,0 +1,83 @@
+// narrpar.mjs against the fake Narratives tab:  node --test tools/mrm-test/narrpar.test.mjs
+// Wanted (speed job 2026-12-22): ONE save in the normal case, a second only when the reload check fails; waits for what the page
+// draws late; the Betterment STOP and the final reload check stay. Lines phase_a.py parses: "<PLATE> VERIFY: ...", "<PLATE>: STOP ...", ": ERR ".
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { startFake } from './fake.mjs';
+import { newNarrCase, narrRoutes, SLOTS } from './narrpage.mjs';
+
+const cases = {}; let f, seq = 100;
+before(async () => { f = await startFake(narrRoutes(cases)); });
+after(async () => { await f?.close(); });
+
+const D = { impact: 'rear', afplate: 'WXY1234', police: 'KL/123/26', betterment: '5 yr(s) - 30%' };
+const TEXT = { // what narrs() in narrpar.mjs writes for D (copied by hand from that function)
+  500: 'The accident occurred due to the subject vehicle was said to have knocked by a third party m/car reg. no. WXY1234 on the rear portion.',
+  510: 'Our visual inspection of the subject vehicle upon sighting the police report No: KL/123/26 revealed that the damage noted is consistent with the reported accident.',
+  520: 'We have recommended the parts pricing based on franchise parts prices where in a discount of 10% have been applied.',
+  530: 'This report is strictly on a Without Prejudice basis.',
+  540: 'In view that the age of the subject vehicle is 5 years, we have applied 30% betterment on all franchise parts recommended.',
+};
+async function run(o = {}, d = {}) {
+  const id = String(++seq), plate = 'TST' + id;
+  cases[id] = newNarrCase(o);
+  const rf = f.file(`R_${id}.json`, { [plate]: { cid: id, extid: '1', ...D, ...d } });
+  const r = await f.run('narrpar.mjs', [plate, 'sess.txt', rf]);
+  return { ...r, plate, c: cases[id], note: `\n${r.out}${r.err}\nposts ${JSON.stringify(cases[id].posts)}` };
+}
+// a save may never post an empty or half-filled form: every slot in the case's narratives, exact text, ticked
+const wantSlots = (tl) => SLOTS.filter((s) => s < 550 || tl);
+function assertFull(r, tl = false) {
+  assert.ok(r.c.posts.length >= 1, 'no save' + r.note);
+  for (const p of r.c.posts) {
+    for (const s of wantSlots(tl).filter((s) => s < 550)) {
+      assert.equal(p.para[s], TEXT[s], `slot ${s} posted empty or wrong` + r.note);
+      assert.ok(p.checked.includes(String(s)), `slot ${s} not ticked in a save` + r.note);
+    }
+    assert.equal(p.title[530], 'WITHOUT PREJUDICE', r.note);
+    if (tl) { assert.ok(p.para[550].includes('TOTAL LOSS'), r.note); assert.equal(p.title[550], 'TOTAL LOSS', r.note); }
+  }
+}
+const ALLOK = '500:✓T 510:✓T 520:✓T 530:✓T 540:✓T';
+
+describe('narrpar', { concurrency: 8 }, () => {
+  test('normal case: exactly one save, the reload check is the VERIFY line, and it is fast', async () => {
+    const r = await run();
+    assert.equal(r.c.saves, 1, 'the same text is saved twice today' + r.note);
+    assertFull(r);
+    assert.ok(r.out.split('\n').includes(`${r.plate} VERIFY: ${ALLOK}`), r.note);
+    assert.ok(r.c.loads >= 2, 'the final check must reload the page' + r.note);
+    console.log(`# narrpar normal case: ${r.seconds.toFixed(1)} s (today about 34 s of fixed waits)`);
+    assert.ok(r.seconds < 15, `took ${r.seconds} s` + r.note);
+  });
+  test('a paragraph the page draws late is never skipped: no save posts a missing or empty slot', async () => {
+    const r = await run({ tabInit: 1800, gap: 500 });   // tab dead for 1.8 s, last slot drawn at 1.8 + 3.0 s
+    assertFull(r);
+    assert.equal(r.c.saves, 1, r.note);
+    assert.ok(r.out.includes(`${r.plate} VERIFY: ${ALLOK}`), r.note);
+  });
+  test('a first save that does not stick is saved again, and the answer is the second check', async () => {
+    const r = await run({ drop: 1 });
+    assert.equal(r.c.saves, 2, r.note);
+    assertFull(r);
+    assert.ok(r.out.includes(`${r.plate} VERIFY: ${ALLOK}`), r.note);
+  });
+  test('a save that never sticks: reported as today (VERIFY with the empty marks), no endless retry', async () => {
+    const r = await run({ drop: 99 });
+    assert.ok(r.c.saves >= 2 && r.c.saves <= 2, `saves ${r.c.saves}` + r.note);   // today: always two
+    assert.ok(r.out.split('\n').includes(`${r.plate} VERIFY: 500:✗0 510:✗0 520:✗0 530:✗0 540:✗0`), r.note);
+  });
+  test('Betterment not read from Merimen: STOP line, nothing opened or saved', async () => {
+    const r = await run({}, { betterment: '' });
+    assert.ok(r.out.split('\n').includes(`${r.plate}: STOP no betterment read from Merimen (narratives not saved)`), r.note);
+    assert.equal(r.c.saves, 0, r.note); assert.equal(r.c.loads, 0, r.note);
+    const r2 = await run({}, { betterment: '? yr(s)' });
+    assert.ok(r2.out.includes(': STOP no betterment'), r2.note); assert.equal(r2.c.saves, 0, r2.note);
+  });
+  test('total loss adds slot 550 with its title, in one save', async () => {
+    const r = await run({}, { TL: 'Yes' });
+    assert.equal(r.c.saves, 1, r.note);
+    assertFull(r, true);
+    assert.ok(r.out.includes(`${r.plate} VERIFY: ${ALLOK} 550:✓T`), r.note);
+  });
+});

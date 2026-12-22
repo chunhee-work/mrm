@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+"""Tests of phase_a.py: python3 tools/batch/test_phase_a.py   (nothing reaches Merimen: every read is a stub)"""
+import contextlib, io, json, os, shutil, subprocess, sys, tempfile, types, unittest
+from unittest import mock
+_TMP = tempfile.TemporaryDirectory(); os.makedirs(os.path.join(_TMP.name, "mrm-bot", "state"))
+os.environ["HOME"] = _TMP.name   # mrm.py opens ~/mrm-bot/state/run.lock at import: keep it out of the real home
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import phase_a as A
+
+
+class NewIdsMac(unittest.TestCase):
+    """step 4 on the Mac: the case this batch made, taken from the worklist"""
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory(); self.b = self.d.name; self.sleeps = []; self.reads = 0
+        self.old = A.time.sleep; A.time.sleep = self.sleeps.append
+
+    def tearDown(self):
+        A.time.sleep = self.old; self.d.cleanup()
+
+    def before(self, p, cases):
+        with open(os.path.join(self.b, f"create_before_{p}.json"), "w") as f: json.dump(cases, f)
+
+    def go(self, plates, lists, I=None, **k):
+        """lists[0] = the read s4 has already made, the others = what the next reads give (the last one repeats)"""
+        def read():
+            self.reads += 1; return lists[min(self.reads, len(lists) - 1)]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out): I = A.new_ids_mac(plates, self.b, dict(I or {}), lists[0], read, **k)
+        self.out = out.getvalue(); return I
+
+    def test_case_that_shows_late_is_found(self):
+        self.before("AAA1", ["11"])
+        I = self.go(["AAA1"], ["AAA1 11 e1\nZZZ9 5 e5", "AAA1 11 e1", "AAA1 11 e1\nAAA1 12 e2"])
+        self.assertEqual(I, {"AAA1": ("12", "e2")}); self.assertEqual(self.reads, 2); self.assertEqual(len(self.sleeps), 2)
+
+    def test_case_already_there_costs_no_second_read(self):
+        self.before("AAA1", []); self.before("BBB2", [])
+        I = self.go(["AAA1", "BBB2"], ["AAA1 12 e2\nBBB2 13 e3"])
+        self.assertEqual(I, {"AAA1": ("12", "e2"), "BBB2": ("13", "e3")}); self.assertEqual((self.reads, self.sleeps), (0, []))
+
+    def test_earlier_claim_is_never_taken_and_the_wait_ends(self):
+        self.before("AAA1", ["11"])
+        self.assertEqual(self.go(["AAA1"], ["AAA1 11 e1"]), {})
+        self.assertTrue(3 <= self.reads <= 8, self.reads); self.assertLessEqual(sum(self.sleeps), 30)
+
+    def test_two_new_cases_stop_once_and_are_not_waited_for(self):
+        self.before("AAA1", []); self.before("BBB2", [])
+        I = self.go(["AAA1", "BBB2"], ["AAA1 12 e2\nAAA1 14 e4", "AAA1 12 e2\nAAA1 14 e4\nBBB2 13 e3"])
+        self.assertEqual(I, {"BBB2": ("13", "e3")}); self.assertEqual(self.out.count("STOP: AAA1 2 new open cases"), 1, self.out); self.assertEqual(self.reads, 1)
+
+    def test_ids_file_wins_and_a_plate_without_a_create_try_is_not_waited_for(self):
+        I = self.go(["AAA1", "BBB2", "CCC3"], ["AAA1 99 e9\nBBB2 20 e0\nBBB2 21 e1"], I={"AAA1": ("12", "e2")})
+        self.assertEqual(I, {"AAA1": ("12", "e2"), "BBB2": ("21", "e1")}); self.assertEqual(self.reads, 0)
+
+    def test_no_record_and_a_second_accident_is_never_guessed(self):
+        self.assertEqual(self.go(["AAA1"], ["AAA1 11 e1"], never={"AAA1"}), {})
+
+
+class Unsure(unittest.TestCase):
+    """A plate whose Next may have gone out but whose result nobody knows: phase_a must say "a case may exist" (a case without an Adjuster
+    is not in the worklist, so a re-run would make a second one)."""
+    def test_only_an_unknown_result_is_unsure(self):
+        U = A.unsure(["TST1A: branch=1 rep=1 MSG=[] => act_clmreg caseid=?",
+                      'TST1B: branch=1 MSG=["must have Handling Insurer indicated"] HINT=[] => dsp_clmreg caseid=?',
+                      "TST1C: branch=1 mgr=1 adj=1 => dsp_clmheader caseid=7000001",
+                      "TST1D: ERR page.goto: net::ERR_CONNECTION_RESET",
+                      'TST1E: branch=1 MSG=["x"] DUPCONFIRM => dsp_clmreg caseid=?',
+                      "TST1F: WAIT ceiling page after Next", "", "some other text => x"])
+        self.assertEqual(sorted(U), ["TST1A", "TST1D", "TST1E"])
+
+    def test_the_last_try_counts(self):
+        U = A.unsure(["TST1A: MSG=[] => act_clmreg caseid=?", "TST1A: mgr=1 adj=1 => dsp_clmheader caseid=7000001",
+                      'TST1B: MSG=["must have Handling Insurer"] => dsp_clmreg caseid=?', "TST1B: ERR timeout"])
+        self.assertEqual(sorted(U), ["TST1B"])
+
+
+class CreateGo(unittest.TestCase):
+    """step 3 on the Mac: ONE run of the create script fills, checks and sends every form; only a plate whose form never went out is tried again (once)"""
+    OK1, OK2 = "AAA1: mgr=1 adj=1 => dsp_clmheader caseid=7000001", "BBB2: mgr=1 adj=1 => dsp_clmheader caseid=7000002"
+    F1, F2 = "AAA1 FILL v=next2 branch=1 rep=29709 {}", "BBB2 FILL v=next2 branch=1 rep=29709 {}"
+    S1, S2 = "AAA1 SENDING", "BBB2 SENDING"
+
+    def setUp(self):
+        self.old = (A.run, A.wait_login); self.calls = []; self.logins = 0; self.started = False; A.wait_login = self._login
+
+    def tearDown(self):
+        A.run, A.wait_login = self.old
+
+    def _login(self, *a, **k):
+        self.logins += 1
+
+    def go(self, *outs):
+        """outs[n] = the lines the n-th run of the script prints, or an exception it raises"""
+        def run(*a, **k):
+            self.calls.append(a); o = outs[min(len(self.calls), len(outs)) - 1]
+            if isinstance(o, Exception): raise o
+            return "\n".join(o) + "\n"
+        A.run = run; buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            try: r = A.create_go(["AAA1", "BBB2"], "cases.json", {"AAA1": "29709", "BBB2": None}, started=self.started)
+            except SystemExit as e: r = "STOP"; self.assertNotIn(e.code, (0, None))
+        self.out = buf.getvalue(); return r
+
+    def plates(self):
+        return [c[1] for c in self.calls]
+
+    def test_one_run_when_all_is_well(self):
+        res, uns, left = self.go([self.F1, self.F2, self.S1, self.S2, self.OK2, self.OK1])
+        self.assertEqual(self.plates(), ["AAA1,BBB2"]); self.assertEqual(self.calls[0][3:5], ("cases.json", "go"))
+        self.assertEqual(json.loads(self.calls[0][5]), {"AAA1": "29709"})      # no known workshop = nothing asked for
+        self.assertEqual(sorted(res), [self.OK1, self.OK2]); self.assertEqual(uns, {})
+
+    def test_only_the_plate_that_was_not_sent_goes_again_after_a_logout(self):
+        res, uns, left = self.go([self.F1, self.S1, "BBB2: NOTSENT LOGGEDOUT", self.OK1], [self.F2, self.S2, self.OK2])
+        self.assertEqual(self.plates(), ["AAA1,BBB2", "BBB2"]); self.assertEqual(self.logins, 1); self.assertEqual(uns, {})
+        self.assertIn(self.OK1, res); self.assertIn(self.OK2, res)
+
+    def test_a_sent_plate_without_a_result_is_unsure_and_never_sent_again(self):
+        res, uns, left = self.go([self.F1, self.F2, self.S1, self.S2, self.OK1])
+        self.assertEqual(self.plates(), ["AAA1,BBB2"]); self.assertEqual(list(uns), ["BBB2"]); self.assertIn("no result line", uns["BBB2"])
+
+    def test_a_run_that_is_cut_off_still_counts_what_it_printed(self):
+        cut = subprocess.TimeoutExpired(["node"], 2400, output="\n".join([self.F1, self.F2, self.S1, self.S2, self.OK1]).encode())
+        res, uns, left = self.go(cut)
+        self.assertEqual(self.plates(), ["AAA1,BBB2"]); self.assertEqual(res, [self.OK1]); self.assertEqual(list(uns), ["BBB2"])
+
+    def test_an_old_copy_of_the_script_only_fills_and_stops(self):
+        for out in ([self.F1, self.F2], [self.F1, "BBB2: ERR page.goto: Timeout"], ["AAA1: ERR x", "BBB2: ERR x"]):
+            self.calls = []
+            self.assertEqual(self.go(out), "STOP", out); self.assertEqual(len(self.calls), 1); self.assertIn("sync.sh install", self.out)
+
+    def test_a_wrong_workshop_stops_the_batch(self):
+        bad = "NOTSENT workshop not matched: BBB2 rep=88888"
+        self.assertEqual(self.go(["AAA1: " + bad, "BBB2: " + bad]), "STOP"); self.assertEqual(len(self.calls), 1); self.assertIn("STOP: workshop not matched", self.out)
+
+    def test_a_wrong_workshop_found_after_another_plate_was_sent_stops_only_its_plate(self):
+        bad = "BBB2: NOTSENT workshop not matched: BBB2 rep=88888"
+        res, uns, left = self.go([self.F1, self.S1, "BBB2: NOTSENT LOGGEDOUT", self.OK1], [bad])
+        self.assertEqual(left, ["BBB2"]); self.assertEqual(uns, {}); self.assertIn(self.OK1, res); self.assertIn("STOP: BBB2 not created, nothing was sent: workshop not matched", self.out)
+        self.calls = []; self.started = True      # the retry of a rejected form: the other cases of the batch are made already
+        res, uns, left = self.go(["AAA1: " + bad[6:], bad]); self.assertEqual(left, ["AAA1", "BBB2"]); self.assertEqual(len(self.calls), 1)
+
+    def test_a_run_cut_off_before_any_press_is_tried_again(self):
+        cut = subprocess.TimeoutExpired(["node"], 2400, output=self.F1)
+        res, uns, left = self.go(cut, [self.F1, self.F2, self.S1, self.S2, self.OK1, self.OK2])
+        self.assertEqual(self.plates(), ["AAA1,BBB2", "AAA1,BBB2"]); self.assertEqual((uns, left), ({}, []))
+
+    def test_waits_are_shown_but_are_no_result(self):
+        w = "AAA1: WAIT ceiling model list"; res, uns, left = self.go([w, self.F1, self.F2, self.S1, self.S2, self.OK2])
+        self.assertIn(w, res); self.assertEqual(list(uns), ["AAA1"]); self.assertEqual(left, [])
+
+    def test_the_workshops_the_owner_uses(self):
+        self.assertEqual(A.wanted({"workshopMatch": "Extreme Auto Car Care"}), "72619"); self.assertEqual(A.wanted({"workshopMatch": "Sinar"}), "29709")
+        for c in ({}, {"workshopMatch": None}, {"workshopMatch": "Another Motor"}): self.assertIsNone(A.wanted(c))
+
+    def test_not_sent_twice_is_reported_and_the_others_go_on(self):
+        res, uns, left = self.go([self.F2, self.S2, "AAA1: NOTSENT page.goto: Timeout", self.OK2], ["AAA1: NOTSENT page.goto: Timeout"])
+        self.assertEqual(self.plates(), ["AAA1,BBB2", "AAA1"]); self.assertEqual((uns, left), ({}, ["AAA1"])); self.assertIn(self.OK2, res)
+        self.assertIn("STOP: AAA1 not created, nothing was sent", self.out); self.assertIn("Timeout", self.out)
+
+    def test_a_crash_before_any_line_is_tried_again(self):
+        res, uns, left = self.go(["Error: connect ECONNREFUSED"], [self.F1, self.F2, self.S1, self.S2, self.OK1, self.OK2])
+        self.assertEqual(self.plates(), ["AAA1,BBB2", "AAA1,BBB2"]); self.assertEqual(uns, {}); self.assertEqual(len(res), 2)
+
+
+class Step3(unittest.TestCase):
+    """main() on the Mac up to step 4 with stubs: what is sent to Merimen, what is written to ids.txt, what is said"""
+    class Reached(Exception):
+        """step 5 was reached: the test ends here"""
+
+    def main(self, creates, lists, plates=("AAA1", "BBB2")):
+        """creates[n] = the lines of the n-th create run; lists[n] = the n-th worklist read (the last one repeats)"""
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d); self.b = b = os.path.join(d, "batch"); H = os.path.join(d, "h"); runs, reads, sleeps = [], [], []
+        for x in (os.path.join(b, "data"), os.path.join(b, "report"), os.path.join(H, "s2")): os.makedirs(x)
+        with open(os.path.join(H, "model_opts_sinar.json"), "w") as f: json.dump({"TOYOTA": [{"v": "1", "t": "VIOS"}]}, f)
+        for p in plates:
+            with open(os.path.join(b, "data", p + ".json"), "w") as f: json.dump({"case": {"veh": {"make": "TOYOTA"}, "workshopMatch": "Sinar"}, "report": {"veh": {}}}, f)
+            open(os.path.join(b, "report", f"rows_{p}.json"), "w").close()
+        def safe(name, *a, **k):
+            if name == "createpar2_sinar.mjs": return run(name, *a)
+            if name != "wl.mjs": raise self.Reached(name)
+            reads.append(1); return "\n".join(lists[min(len(reads), len(lists)) - 1]) + "\n"
+        def run(name, *a, **k):
+            runs.append((a[0],) + a[3:]); return "\n".join(creates[min(len(runs), len(creates)) - 1]) + "\n"
+        stubs = {"H": H, "safe": safe, "run": run, "wait_login": lambda *a, **k: None, "pick": lambda *a: {"pick": "1", "status": "OK", "text": "VIOS", "top": []},
+                 "UNSURE": {}, "NOT_SENT": set(), "T": {}, "LANES": False}
+        jev = types.ModuleType("judgments"); jev.ask = jev.answer = None      # never the outside service
+        with contextlib.ExitStack() as st:
+            for k, v in stubs.items(): st.enter_context(mock.patch.object(A, k, v, create=True))
+            st.enter_context(mock.patch.object(A.time, "sleep", sleeps.append))
+            st.enter_context(mock.patch.dict(sys.modules, {"judgments": jev}))
+            st.enter_context(mock.patch.object(sys, "argv", ["phase_a.py", b, *plates])); out = io.StringIO(); st.enter_context(contextlib.redirect_stdout(out))
+            try: A.main(); end = "ended"
+            except self.Reached as e: end = "step 5"
+            except SystemExit as e: end = f"exit {e.code}"
+        self.runs, self.reads, self.sleeps, self.out = runs, len(reads), sleeps, out.getvalue()
+        self.ids = None
+        if os.path.exists(os.path.join(b, "ids.txt")):
+            with open(os.path.join(b, "ids.txt")) as f: self.ids = f.read().split("\n")[:-1]
+        return end
+
+    G = CreateGo; OTHER = "ZZZ9 6000000 e0"; W1, W2 = "AAA1 7000001 e1", "BBB2 7000002 e2"
+    FULL = [G.F1, G.F2, G.S1, G.S2, G.OK1, G.OK2]
+    NO = "BBB2: mgr=? adj=? MSG=[must have Handling Insurer indicated] => dsp_clmreg caseid=?"
+
+    def test_two_plates_one_run_of_the_create_script(self):
+        self.assertEqual(self.main([self.FULL], [[self.OTHER], [self.OTHER, self.W1, self.W2]]), "step 5")
+        self.assertEqual(self.runs, [("AAA1,BBB2", "go", '{"AAA1": "29709", "BBB2": "29709"}')]); self.assertEqual(self.ids, [self.W1, self.W2]); self.assertEqual(self.reads, 2)
+
+    def test_a_form_merimen_did_not_accept_goes_again_alone_after_20_s(self):
+        end = self.main([[self.G.F1, self.G.F2, self.G.S1, self.G.S2, self.G.OK1, self.NO], [self.G.F2, self.G.S2, self.G.OK2]], [[self.OTHER], [self.OTHER, self.W1, self.W2]])
+        self.assertEqual(end, "step 5"); self.assertEqual([r[0] for r in self.runs], ["AAA1,BBB2", "BBB2"]); self.assertEqual(self.sleeps, [20]); self.assertEqual(self.ids, [self.W1, self.W2]); self.assertNotIn("STOP", self.out)
+
+    def test_nothing_sent_ends_the_run_without_waiting_for_the_worklist(self):
+        no = [p + ": NOTSENT page.goto: Timeout" for p in ("AAA1", "BBB2")]
+        self.assertEqual(self.main([no], [[self.OTHER]]), "exit 1"); self.assertEqual(len(self.runs), 2); self.assertEqual(self.reads, 2); self.assertEqual(self.ids, [])
+        for p in ("AAA1", "BBB2"): self.assertIn(f"STOP: {p} not created, nothing was sent: page.goto: Timeout", self.out)
+
+    def test_a_form_that_went_out_without_an_answer_is_never_sent_again(self):
+        end = self.main([[self.G.F1, self.G.F2, self.G.S1, self.G.S2, self.G.OK1]], [[self.OTHER], [self.OTHER, self.W1]])
+        self.assertEqual(end, "step 5"); self.assertEqual(len(self.runs), 1); self.assertEqual(self.ids, [self.W1]); self.assertIn("STOP: BBB2 a case may exist", self.out)
+
+    def test_a_logout_after_the_forms_went_out_sends_nothing_again(self):
+        end = self.main([[self.G.F1, self.G.F2, self.G.S1, self.G.S2, self.G.OK1, "BBB2: ERR LOGGEDOUT"]], [[self.OTHER], [self.OTHER, self.W1, self.W2]])
+        self.assertEqual(end, "step 5"); self.assertEqual(len(self.runs), 1); self.assertEqual(self.ids, [self.W1, self.W2])
+
+
+if __name__ == "__main__":
+    unittest.main()

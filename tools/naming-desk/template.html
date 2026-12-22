@@ -309,7 +309,7 @@ document.addEventListener("keydown",ev=>{const t=ev.target;const inField=t&&(t.t
  if(ev.key.toLowerCase()==="a"){ev.preventDefault();xopen();return}   // user 2026-12-16: A (was Space) opens 加零件
  if(ev.key==="Enter"&&!(t&&t.tagName==="BUTTON")){ev.preventDefault();const now=Date.now();   // user 2026-11-04: Enter Enter = this case 完成 + go to the right case
   if(now-(window.__ent||0)<700){window.__ent=0;if(!db){toast("还没连上，请稍等");return}const c=CASE,i=CASES.indexOf(c);
-   (DONEC[c]?Promise.resolve(true):setDone(c,true)).then(ok=>{if(!ok)return;DONEC[c]=true;tabs();doneUI();if(i<CASES.length-1)q("#tabR").click();else toast("最后一个案件了："+(CASES.every(x=>DONEC[x])?"全部标记完成（Claude 5 分钟内会看到）":c+" 已标记完成"))})}
+   (DONEC[c]?Promise.resolve(true):(tellClaude(c),setDone(c,true))).then(ok=>{if(!ok)return;DONEC[c]=true;tabs();doneUI();if(i<CASES.length-1)q("#tabR").click();else toast("最后一个案件了："+(CASES.every(x=>DONEC[x])?"全部标记完成（Claude 5 分钟内会看到）":c+" 已标记完成"))})}
   else{window.__ent=now;toast("再按一次 Enter：完成 "+CASE+" 并到右边的案件")}return}
  if(ev.key==="ArrowLeft"||ev.key==="<"||ev.key===","){ev.preventDefault();q("#tabL").click();return}   // user 2026-11-04: < left case, > right case
  if(ev.key==="ArrowRight"||ev.key===">"||ev.key==="."){ev.preventDefault();q("#tabR").click();return}
@@ -349,6 +349,8 @@ tabs();render();
 // 2026-11-04 user: one 「完成」 per case -> db status/case_<PLATE> {key,case,done,at}; when every case is done also status/done (old form).
 // 2026-12-16 (user): Claude checks status every 5 min and stops after a check with no new press; then the user says it in chat. Editing a done case undoes its 完成.
 let askT=null;const KEY=CASES.slice().sort().join(",");
+// 2026-12-22 (speed job): the press that marks a case done also sends Claude a short comment, so it starts at once; when none can be sent the 5-min check reads the status row
+let cm=null;function tellClaude(c){if(!cm)return;cm.canSendToClaude().then(v=>v==="available"?cm.anchorFor(q("#doneBtn")).then(a=>cm.sendToClaude({anchor:a,text:"完成 "+c+"（只是通知，不用改页面）"})):0).catch(()=>{})}
 function doneUI(){const b=q("#doneBtn");if(!b)return;const ok=!!DONEC[CASE];b.classList.toggle("ok",ok);b.classList.remove("ask");
  const n=CASES.filter(c=>DONEC[c]).length;
  const NR=matchMedia("(max-width:560px)").matches;b.textContent=(ok?(NR?"":CASE+" ")+"已完成 ✓":"完成"+(NR?"":" "+CASE))+"  ("+n+"/"+CASES.length+")";  // phone: the plate is in the tab, keep the button short
@@ -360,9 +362,9 @@ async function setDone(c,v,quiet){try{await db.collection("status").doc("case_"+
 function undone(c){if(DONEC[c]&&db){DONEC[c]=false;setDone(c,false,true);toast(c+" 改了，改好后请再按「完成」");tabs();doneUI();return true}return false}
 q("#doneBtn").onclick=()=>{const b=q("#doneBtn");if(!db){toast("还没连上，请稍等");return}const ok=!!DONEC[CASE];
  if(!b.classList.contains("ask")){b.classList.add("ask");b.textContent=ok?"再按一次撤销":(matchMedia("(max-width:560px)").matches?"再按一次确认":"再按一次确认 "+CASE+" 完成");clearTimeout(askT);askT=setTimeout(doneUI,4000);return}
- clearTimeout(askT);setDone(CASE,!ok)};
+ clearTimeout(askT);if(!ok)tellClaude(CASE);setDone(CASE,!ok)};
 new MutationObserver(doneUI).observe(q("#tabs"),{childList:true});
-(async()=>{if(!window.claude||!window.claude.use)return;db=await window.claude.use("db");if(!db)return;
+(async()=>{if(!window.claude||!window.claude.use)return;db=await window.claude.use("db");if(!db)return;window.claude.use("comments").then(x=>{cm=x});
  db.collection("status").onSnapshot(s=>{DONEC={};s.docs.forEach(d=>{const x=d.data();if(x&&x.key===KEY&&x.case&&x.done)DONEC[x.case]=true});tabs();doneUI()},()=>{});doneUI();
  db.collection("extras").onSnapshot(s=>{XTR={};s.docs.forEach(d=>{const x=d.data();if(x&&x.case&&x.name)(XTR[x.case]=XTR[x.case]||[]).push({...x,id:x.id||xid(x.case,x.name)})});Object.values(XTR).forEach(a=>a.sort((p,r)=>p.at-r.at));xstrip()},()=>{});
  db.collection("orders").onSnapshot(s=>{ORD={};s.docs.forEach(d=>{const x=d.data();if(x&&x.case&&Array.isArray(x.order))ORD[x.case]=x.order});render()},()=>{});
