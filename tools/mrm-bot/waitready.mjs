@@ -124,20 +124,23 @@ export async function detailsReady(page, { timeout = 5000, still = 700, interval
 // The Save of the estimate page, shared by the small writers (2026-12-22; they slept 6 s and then looked for an OK box). Same rule as applyall.mjs:
 // an OK box is pressed when it shows (at most 3, never while the form is on its way: a second press posts it twice), done when the page that came
 // back has been quiet for `quiet` ms. No new page = the old fixed time (`nonav`) and one line. Returns true when a new page loaded.
-export async function saveDetails(page, { quiet = 1500, nonav = 6500, max = 40000 } = {}) {
+// Options for narrpar / disclabourpar: `press` = how to press Save (default: the text "Save"), `okDone` = an OK was pressed, nothing is on its
+// way and no other OK came for this many ms: answered on the same page (more than the 1 s between two presses).
+export async function saveDetails(page, { quiet = 1500, nonav = 6500, max = 40000, press, okDone = 0 } = {}) {
   await page.evaluate(() => { document.querySelectorAll('img').forEach((im) => { im.style.pointerEvents = 'none'; }); });
   const w = await navWatch(page), t0 = Date.now(); let last = t0, oks = 0, lastOk = 0;
-  await page.getByText('Save', { exact: true }).first().click({ force: true }).catch(() => {});
+  await (press ? press(page) : page.getByText('Save', { exact: true }).first().click({ force: true })).catch(() => {});
   try {
     while (Date.now() - t0 < max) {
-      const s = await page.evaluate(({ sent, press }) => {
+      const s = await page.evaluate(({ sent, ok1 }) => {
         const old = !!window.__mrmOld;
-        if (press && !(old && sent)) { const ok = [...document.querySelectorAll('input,button')].find((e) => /^OK$/i.test((e.value || e.innerText || '').trim()) && e.offsetParent !== null); if (ok) { ok.click(); return 'ok'; } }
+        if (ok1 && !(old && sent)) { const ok = [...document.querySelectorAll('input,button')].find((e) => /^OK$/i.test((e.value || e.innerText || '').trim()) && e.offsetParent !== null); if (ok) { ok.click(); return 'ok'; } }
         return !old && document.readyState === 'complete' ? 'new' : 'old';
-      }, { sent: w.started, press: oks < 3 && Date.now() - lastOk > 1000 }).catch(() => 'nav');
+      }, { sent: w.started, ok1: oks < 3 && Date.now() - lastOk > 1000 }).catch(() => 'nav');
       if (s === 'ok') { oks++; lastOk = Date.now(); }
       if (s !== 'new') last = Date.now(); else if (Date.now() - last >= quiet) return true;
       if (w.failed && w.ended) { console.log('WAIT save: the request failed'); return false; }
+      if (okDone && oks && !w.started && Date.now() - lastOk >= okDone) return true;
       if (!w.started && Date.now() - t0 >= nonav && Date.now() - lastOk > 1200) { console.log(`WAIT save: no new page after ${nonav / 1000} s`); return false; }
       await page.waitForTimeout(150);
     }

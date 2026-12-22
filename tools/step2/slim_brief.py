@@ -199,6 +199,7 @@ Everything you need is in this message: the user's rules (cut from the playbooks
 whole catalogue. Do NOT read the playbooks, brief.md, the catalogue JSON or tools/price-refs. Allowed tool use, only when needed:
 - open a photo when a name is ambiguous (side, how many sensors, replaced or repaired, steel or alloy wheel):
   {B}/report/photos/{p}/NN.jpg  (NN = the photo number below, two digits);
+- a bumper is on the list and no name says Sensor: open that bumper photo once. Sensors or sensor holes in it -> both sensors; none -> no sensor row;
 - a price for a manual row that is not listed under PRICES (run from {REPO}):
   {pc} refs "<part 1>" "<part 2>" ... --model "{meta}"   -> one price per part, ALL names in ONE call;
   note the row count, flag < 5 rows.

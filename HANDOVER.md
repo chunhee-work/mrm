@@ -190,7 +190,7 @@ Already written into the playbook; listed here so you know they are deliberate.
   2. Total Loss = Yes when the folder or file says so.
   3. The agent picks the Police Station and IPD code.
   4. Occupation: "Unemployed" or "Others", whichever the insurer's list has.
-  5. A bumper always brings Sensor + Bracket LH & RH.
+  5. A bumper always brings its Bracket LH & RH; the Sensors only when the photos show them.
   6. Door sets include Regulator Motor + Handle Outer Release.
   7. Zips may be extracted.
   8. Every case total ≥ RM6,000.
@@ -212,7 +212,7 @@ Already written into the playbook; listed here so you know they are deliberate.
   - not every photographed item was added;
   - loose catalogue matches;
   - wrong side or group;
-  - companions missing (clips per bumper, sensors + brackets, door sets, crossmember → hub);
+  - companions missing (clips per bumper, brackets, sensors seen in a photo, door sets, crossmember → hub);
   - quantities and comments;
   - misc not matching the impact;
   - **far too few labour R ticks**: the user adds the inner structure on both sides.

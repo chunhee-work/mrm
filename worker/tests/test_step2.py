@@ -52,9 +52,17 @@ CASE = {"id": "c1", "org_id": "o1", "car_model": "Perodua Myvi", "case_data": {}
 def test_plan_picks_photo_items_and_their_companions():
     p = build_plan(["Front Bumper", "Bonnet", "Door Mirror RH", "Front View"], CAT, "front", labour())
     assert {"10@1", "20@6", "40@9"} <= set(p["CP"])  # photographed items
-    assert {"10@5", "10@2", "10@3", "10@4", "20@7", "20@8"} <= set(p["CP"])  # clips, sensor, retainers, hinges
+    assert {"10@5", "10@3", "10@4", "20@7", "20@8"} <= set(p["CP"])  # clips, retainers, hinges
     assert p["why"]["10@1"] == "photo: Front Bumper" and p["why"]["20@7"].startswith("companion")
     assert "Bonnet" in p["N"] and p["missing"] == []  # a view photo is never a part
+
+
+def test_bumper_sensors_only_when_a_photo_shows_them():
+    """2026-11-11 TBH3142, user 2026-12-22: a bumper alone brings its brackets, never a sensor"""
+    p = build_plan(["Front Bumper"], CAT, "front", labour())
+    assert "10@2" not in p["CP"] and {"10@3", "10@4"} <= set(p["CP"]) and not [m for m in p["missing"] if "Sensor" in m]
+    p = build_plan(["Front Bumper", "Front Bumper Sensor RH"], CAT, "front", labour())
+    assert "10@2" in p["CP"] and p["why"]["10@2"].startswith("photo: sensor")
 
 
 def test_plan_names_a_missing_catalogue_item_as_a_manual_row():

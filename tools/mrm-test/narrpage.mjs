@@ -1,21 +1,25 @@
 // Fake Merimen estimate page, Narratives tab (dsp_estmain), for narrpar.mjs.
 // Element names come from narrpar.mjs: tab = [onclick*="mseClick"] with text "Narratives", cbxNarr (checkbox, value = slot),
-// mlePara<slot> (textarea), AWTitle<slot> on every slot (playbook 05; only 530 and 550 get another title), SaveReport(1), an OK button after a save.
+// mlePara<slot> (textarea), AWTitle<slot> on every slot (playbook 05; only 530 and 550 get another title), SaveReport(1).
+// SEEN in the live run of b20 (2026-12-22): our own titles never stood in every slot's title box, and after SaveReport(1) no OK box came. That
+// every slot has a preset title of its own (530: MARKET VALUE; the other texts below are examples) and that the page moves on to dsp_selection
+// is taken from that and from reportpar.mjs (same call, same site).
 // GUESSES about the live page (not seen by me; they stand for "the page's own script fills the form late"):
 //   - the tab does nothing before the page's script is ready (`tabInit` ms after load);
 //   - after the tab opens, each slot's checkbox + textarea is drawn one by one, `gap` ms apart (the page script, not the script
 //     under test, draws them), and a paragraph drawn late shows the STORED text. Today's script skips a slot whose textarea is
 //     not there yet (`if(para)`), so a save made too early posts a half-filled form: this fake records exactly what is posted.
-//   - a save answers after `lat` ms and then shows an OK button;
+//   - a save answers after `lat` ms: answer 'page' = the page moves on (live), 'ok' = an OK box on the same page (how a refusal shows), 'none' = nothing shows;
 //   - an empty slot shows its template text ("... xxx ...", memory notes) until something is stored; `upper` = Merimen stores the text in capitals.
 import { fuse, sleep } from './fake.mjs';
 
 export const SLOTS = [500, 510, 520, 530, 540, 550];
+export const PRESET = { 500: 'ACCIDENT', 510: 'INSPECTION', 520: 'PARTS', 530: 'MARKET VALUE', 540: 'BETTERMENT', 550: 'SETTLEMENT' };
 export function newNarrCase(o = {}) {
   return {
     stored: {}, checked: new Set(), titles: {},   // what Merimen holds
     saves: 0, posts: [], loads: 0,                // posts: every form a SaveReport sent, as {checked:[...], para:{slot:text}, title:{...}}
-    tabInit: 500, gap: 250, lat: 80,
+    tabInit: 500, gap: 250, lat: 80, answer: 'page',
     drop: 0,                                      // the first n saves are answered "saved" but not stored (a save that does not stick)
     tickOnly: 0,                                  // the first n saves keep the ticks and lose the texts and titles
     upper: false,
@@ -28,18 +32,20 @@ function page(c, id) {
   return `<html><body><div><span onclick="mseClick('narr')">Narratives</span> <span onclick="mseClick('other')">Other tab</span></div>
 <div id=panel style="display:none"></div>
 <script>
-var STORED=${JSON.stringify(c.stored)},CHK=${JSON.stringify([...c.checked])},TIT=${JSON.stringify(c.titles)},SLOTS=${JSON.stringify(SLOTS)},INIT=false,SHOWN=false;
+var STORED=${JSON.stringify(c.stored)},CHK=${JSON.stringify([...c.checked])},TIT=${JSON.stringify({ ...PRESET, ...c.titles })},ANSWER=${JSON.stringify(c.answer)},SLOTS=${JSON.stringify(SLOTS)},INIT=false,SHOWN=false;
 setTimeout(function(){INIT=true;},${c.tabInit});
 function mseClick(w){if(!INIT||w!=='narr'||SHOWN)return;SHOWN=true;document.getElementById('panel').style.display='block';
   SLOTS.forEach(function(s,i){setTimeout(function(){draw(s);},${c.gap}*(i+1));});}
 function draw(s){var d=document.createElement('div');
   d.innerHTML='<input type=checkbox name=cbxNarr value="'+s+'"'+(CHK.indexOf(String(s))>=0?' checked':'')+'> <textarea name=mlePara'+s+'></textarea>'+
-    '<input type=text name=AWTitle'+s+' value="PRESET TITLE '+s+'">';
-  document.getElementById('panel').appendChild(d);d.querySelector('textarea').value=STORED[s]||'Template text of slot '+s+': xxx ...';if(TIT[s])d.querySelector('[name=AWTitle'+s+']').value=TIT[s];}
+    '<input type=text name=AWTitle'+s+' value="">';
+  document.getElementById('panel').appendChild(d);d.querySelector('textarea').value=STORED[s]||'Template text of slot '+s+': xxx ...';d.querySelector('[name=AWTitle'+s+']').value=TIT[s];}
 function SaveReport(n){var p=new URLSearchParams();
   document.querySelectorAll('input[name=cbxNarr]').forEach(function(e){if(e.checked)p.append('cbxNarr',e.value);});
   document.querySelectorAll('textarea,input[name^=AWTitle]').forEach(function(e){p.append(e.name,e.value);});
-  fetch('${url('act_save', id)}',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:p.toString()}).then(function(){
+  if(ANSWER==='page'){var f=document.createElement('form');f.method='POST';f.action='${url('act_save', id)}';p.forEach(function(v,k){var h=document.createElement('input');h.type='hidden';h.name=k;h.value=v;f.appendChild(h);});
+    document.body.appendChild(f);f.submit();return;}
+  fetch('${url('act_save', id)}',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:p.toString()}).then(function(){if(ANSWER==='none')return;
     var b=document.createElement('input');b.type='button';b.value='OK';b.onclick=function(){b.remove();};document.body.appendChild(b);});}
 </script></body></html>`;
 }
@@ -57,7 +63,8 @@ export function narrRoutes(cases) {
         c.checked = new Set(post.checked);
         if (c.saves > c.tickOnly) { Object.assign(c.stored, c.upper ? Object.fromEntries(Object.entries(post.para).map(([k, v]) => [k, v.toUpperCase()])) : post.para); Object.assign(c.titles, post.title); }
       }
-      return { json: { ok: 1 } };
+      return c.answer === 'page' ? { location: url('dsp_selection', u.searchParams.get('caseid')) } : { json: { ok: 1 } };
     } },
+    { match: (u) => fuse(u) === 'dsp_selection' && get(u), handle: () => '<html><body>Parts selection</body></html>' },
   ];
 }
