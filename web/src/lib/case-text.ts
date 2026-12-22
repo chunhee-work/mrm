@@ -1,6 +1,7 @@
 // B09 / U13 / U6: what the case page shows for the text that used to be stored and shown as English sentences.
 // Old and new rows both go through here, so a Chinese or Malay page never shows an English event or a long AI sentence.
 import { classifyStop, stopSay } from "./case-stop";
+import { notesTr } from "./case-notes";
 
 export type Tr = { key: string; vars?: Record<string, string> };
 /** An activity line as the page shows it: a short title (`key`), and under it at most a few short grey facts (`sub`). */
@@ -40,7 +41,7 @@ export function eventTr(message: string): EventTr {
   const noDoc: Record<string, string> = { "RC": "ev.jevNoRc", "our insurance": "ev.jevNoIns", "I-SEARCH": "ev.jevNoIsearch", "our police report": "ev.jevNoReport", "Keputusan": "ev.jevNoKep" };
   if ((m = message.match(/^Jev check: no (RC|our insurance|I-SEARCH|our police report|Keputusan) page found in the files$/))) return { key: noDoc[m[1]] };
   if ((m = message.match(/^Jev check: RC (model|cc|registration date) "(.*)" not seen on the RC card by Jev$/))) return { key: m[1] === "model" ? "ev.jevRcModel" : m[1] === "cc" ? "ev.jevRcCc" : "ev.jevRcDate", vars: { v: m[2] } };
-  const w = workerTr(message);
+  const w = workerTr(message) ?? notesTr([message])[0];
   if (w) return w;
   // anything else that is long (a new worker sentence nobody mapped yet): its first sentence only, the rest stays in the database
   if (message.length > LONG) return { key: "", raw: firstSentence(message) };

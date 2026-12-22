@@ -31,7 +31,7 @@ TIMELINE_HEADERS = 4
 TIMELINE_LINES = 36
 AGAIN_LINES = 8  # of a later try that failed too: the case page shows the newest 100 rows; the whole output stays in <batch>/logs/
 NOTE_LINES = 24  # inside TIMELINE_LINES: the rows of _note_rows
-_KEEP_LINE = re.compile(r"^(== \d|.*Step 2 plan|.*closest match \()")
+_KEEP_LINE = re.compile(r"^(== \d|.*Step 2 plan|.*closest match \(|.*(?:LABOUR NOT TICKED|planned but not on the page))")
 
 
 def enabled(env=None) -> bool:

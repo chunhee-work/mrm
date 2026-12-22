@@ -265,7 +265,8 @@ def test_a_copy_part_is_printed_and_not_kept_as_an_auto_row_item(tmp_path, capsy
     P = {"manual": [["2", "Door Striker", "", "1", ""]], "CP": ["10@2"]}
     C = {"cat": [["10@2", "DS001 [All] Door Striker (123)"]]}
     assert f("X1", "1", "2", "X1 tick ['ticked 1|1|0|0']", P, C) is True
-    assert "AUTO MANUAL ROW NOT ADDED (the plan already has a manual copy row" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "AUTO MANUAL ROW NOT ADDED (the plan already has a manual copy row" in out and '["CP 10@2"] -> ["Door Striker"]' in out   # named, not only its code
     assert "CP 10@2" not in P["_auto"]["items"]
 
 
@@ -303,7 +304,7 @@ def test_auto_manual_prints_a_dup_and_keeps_it_out_of_the_auto_items(tmp_path, c
     C = {"cat": [["10@2", "BC001 [All] Bumper Clips [FRT] (1)"], ["11@2", "BC002 [All] Bumper Clips [RR] (2)"]]}
     am("X1", P, C, ["CP 10@2", "CP 11@2"], [])
     out = capsys.readouterr().out
-    assert 'AUTO MANUAL ROW NOT ADDED (same name as another auto row' in out and '"CP 11@2"' in out
+    assert 'AUTO MANUAL ROW NOT ADDED (same name as another auto row' in out and '["CP 11@2"] -> ["Bumper Clips"]' in out
     assert P["_auto"]["items"] == ["CP 10@2"]
     assert 'AUTO MANUAL ROWS (not kept on / not on Select Parts): ["CP 10@2"] -> ["Bumper Clips"]' in out   # round 24
 

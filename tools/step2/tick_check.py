@@ -9,6 +9,23 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import side_guard  # noqa: E402
 
 
+def _labels(cat):
+    return {str(r[0]): str(r[1]) for r in (cat or {}).get("cat") or [] if len(r) > 1}
+
+
+def _row_name(label):
+    """A catalogue label -> its name, the same without the bracket, and the name its manual row gets ("" when there is no label)."""
+    full = re.sub(r"\s+", " ", _name(label or "")).strip()
+    cut = re.sub(r"\s*\[.*$", "", full).strip()
+    return full, cut, _playbook_name(cut)
+
+
+def names(items, cat):
+    """"CP <value>" items as the names a person reads; an item the catalogue file does not name stays its code."""
+    lab = _labels(cat)
+    return [_row_name(lab.get(i.partition(" ")[2]))[2] or i for i in items]
+
+
 def manual_rows(items, cat, plan, copies=None, dups=None):
     """Owner 2026-12-06 ("all automated", playbook 07 "a catalogue miss becomes a MANUAL row, never a drop"): a planned part (CP)
     that does not stay ticked, or is not on Select Parts at all, is added as a manual estimate row instead of a hand fix.
@@ -22,7 +39,7 @@ def manual_rows(items, cat, plan, copies=None, dups=None):
     copies (a list, filled when given): the items whose name the PLAN itself has as a manual row (playbook 07 "Same catalogue item
     needed twice": the catalogue row + a manual copy). Only the copy is on the estimate then, one of the two planned rows: the
     caller prints them (review round 12), and they are not auto rows (a re-apply ticks the catalogue row again)."""
-    lab = {str(r[0]): str(r[1]) for r in (cat or {}).get("cat") or [] if len(r) > 1}
+    lab = _labels(cat)
     have = {_playbook_name(str(m[1])).lower() for m in plan.get("manual") or [] if len(m) > 1}
     auto = {_playbook_name(str(m[1])).lower() for m in ((plan.get("_auto") or {}).get("manual") or []) if len(m) > 1}
     own = have - auto   # the plan's own manual rows, before this call adds any (review round 13)
@@ -33,9 +50,7 @@ def manual_rows(items, cat, plan, copies=None, dups=None):
         k, _, v = it.partition(" ")
         if k != "CP":
             continue
-        full = re.sub(r"\s+", " ", _name(lab.get(v, ""))).strip()
-        cut = re.sub(r"\s*\[.*$", "", full).strip()
-        name = _playbook_name(cut)
+        full, cut, name = _row_name(lab.get(v))
         if not name:
             skipped.append(it)
             continue

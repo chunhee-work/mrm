@@ -13,6 +13,7 @@ narrative that did not verify). Nothing here submits to the insurer (owner 2026-
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
@@ -210,7 +211,7 @@ def no_vendor(text: str) -> str:
 
 
 DOUBT_LINES = 10   # one plan's doubts on the case page
-DOUBT_LEN = 120    # a longer line is cut to its first sentence there (web case-text.ts LONG)
+DOUBT_LEN = 120    # one short line each (slim_brief.py asks for at most 12 words)
 
 
 def _plan_doubts(plan_file: str) -> list[str]:
@@ -222,7 +223,7 @@ def _plan_doubts(plan_file: str) -> list[str]:
     except (OSError, ValueError, AttributeError):
         return []
     said = [no_vendor(" ".join(x.split())) for x in ([flags] if isinstance(flags, str) else flags if isinstance(flags, list) else []) if isinstance(x, str)]
-    said = [x for x in dict.fromkeys(said) if x and not re.fullmatch(r"(none|no|n/?a|-)\.?", x, re.I)]
+    said = [x for x in dict.fromkeys(said) if x and not re.fullmatch(r"(none|no|n/?a|-)\.?|misc: .* combined\.?", x, re.I)]   # "combined" is what it did, no doubt
     if len(said) > DOUBT_LINES:
         said[DOUBT_LINES - 1:] = [f"{len(said) - DOUBT_LINES + 1} more doubts"]
     lines = ["Step 2 plan to check: " + x for x in said]
@@ -613,24 +614,25 @@ def _plain(note: str) -> str:
 
 
 def _checks_b_finish(plate: str, out: str) -> list[str]:
-    """finish.py's checks (checkall.py, sync_check.py) each print "PLATE: OK" when clean; problems, "N to check", or a check that
-    printed nothing (it broke) stop the case: a person looks before it is submitted."""
+    """finish.py's checks (checkall.py, sync_check.py) each print "PLATE: OK" when clean. Everything else they find, and a check that
+    printed nothing (it broke), is said to the person who submits: one line per finding, which the website puts in plain words by its
+    first words (web/src/lib/case-notes.ts)."""
     p = re.escape(plate)
-    L = out.splitlines(); stops = []
+    L = out.splitlines(); said = []
     for i, l in enumerate(L):
-        if not re.match(rf"^\s*{p}:(\s{{2,}}\S| \d+ to check)", l): continue
-        what = []   # "N to check" says what on the lines under it (REMOVE? / ADD? ...): the person must read which
-        if re.search(r" \d+ to check\s*$", l):
-            for m in L[i + 1:i + 9]:
-                if not re.match(r"^\s+\S", m) or re.match(rf"^\s*{p}:", m): break
-                what.append(m.strip())
-        stops.append((f"{plate}: final check: {l.strip()}" + (": " + "; ".join(what) if what else ""))[:400])
-    if not stops and len(re.findall(rf"^\s*{p}: OK\b", out, re.M)) < 2:
-        stops.append(f"{plate}: the final checks did not run (finish.py)")
-    # the full photo-vs-estimate check (FULL=1 sync_check): its ADD? lines stop in parse(); its header must be there
+        m = re.match(rf"^\s*{p}:(?:\s{{2,}}(\S.*)|( \d+ to check.*))$", l)
+        if not m: continue
+        if m[1]:  # checkall.py: "PLATE:   NO PRICE a, b | DUP ROW c | TOTAL RM9,000"; the total is a finding only when it is too low ("!")
+            found = [x for x in m[1].split(" | ") if not x.startswith("TOTAL RM") or "!" in x]
+        else:     # sync_check.py: "PLATE: 2 to check", then one line each (REMOVE? / ADD? ...)
+            found = list(itertools.takewhile(lambda x: re.match(r"^\s+\S", x) and not re.match(rf"^\s*{p}:", x), L[i + 1:]))
+        said += [f"{plate}: final check: {x.strip()}"[:400] for x in found or [m[1] or m[2]]]
+    if not said and len(re.findall(rf"^\s*{p}: OK\b", out, re.M)) < 2:
+        said.append(f"{plate}: the final checks did not run (finish.py)")
+    # the full photo-vs-estimate check (FULL=1 sync_check): its ADD? lines are read in parse(); its header must be there
     if "PHOTO ITEMS NOT ON THE ESTIMATE" not in out or f"FULL CHECK {plate}: ran" not in out:
-        stops.append(f"{plate}: the photo-vs-estimate check did not run (finish.py)")
-    return stops
+        said.append(f"{plate}: the photo-vs-estimate check did not run (finish.py)")
+    return said
 
 
 def _left_a(run: MacRun, out: str) -> dict[str, str]:
@@ -931,13 +933,13 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
                 run.code = -signal.SIGTERM
             return run
         if not test and names:
-            run.lines += _plan_doubts(live)
             shutil.copyfile(live, copy)
             with open(mark, "w", encoding="utf-8") as f:
                 f.write(names)
     if test:
         run.lines.append("TEST: the plan is not applied in Merimen")
         return run
+    run.lines += _plan_doubts(live)   # also when the plan was used again: the website shows the lines of the run that finished the case
     if (early := _undone("the parts and labour")):  # the plan took minutes: asked again before anything is ticked
         early.lines = run.lines + early.lines
         return early

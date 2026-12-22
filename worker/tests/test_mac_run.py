@@ -584,7 +584,8 @@ def test_what_is_left_of_the_earlier_photo_names_is_a_note_that_stays_until_the_
 
 def test_the_planners_doubts_are_lines_of_the_case(tmp_path, monkeypatch):
     """review 2026-12-22: the planner writes its doubts only into the plan file (`flags`) and replies one line of counts; each doubt is
-    a line on the case page, short enough to be shown whole there (120 characters, case-text.ts), once per plan."""
+    a short line on the case page. A run that uses the plan again says them again: the page of a finished case shows the lines of the
+    run that finished it. "misc: ... combined" is what the plan did, not a doubt."""
     home = tmp_path / "home"
     (home / "mrm-bot" / "s2").mkdir(parents=True)
     monkeypatch.setenv("HOME", str(home))
@@ -602,9 +603,9 @@ def test_the_planners_doubts_are_lines_of_the_case(tmp_path, monkeypatch):
     runner = lambda cmd, env, t: (0, B_OK)  # noqa: E731
     flags = ["price Grille Clips 3 rows", "  misc: front +\n rear combined ", "", "Claude is not sure of the side " + "x" * 200]
     run = mac_run.phase_b(b, "BNN6055", planner=planner(flags), runner=runner)
-    assert run.ok and told(run)[:2] == ["Step 2 plan to check: price Grille Clips 3 rows", "Step 2 plan to check: misc: front + rear combined"]
-    assert len(told(run)) == 3 and all(len(x) <= 120 for x in told(run)) and "Claude" not in " ".join(told(run))
-    assert told(mac_run.phase_b(b, "BNN6055", planner=planner(flags), runner=runner)) == []   # the same plan again: said once
+    assert run.ok and told(run)[0] == "Step 2 plan to check: price Grille Clips 3 rows"
+    assert len(told(run)) == 2 and all(len(x) <= 120 for x in told(run)) and "Claude" not in " ".join(told(run))
+    assert told(mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: 1 / 0, runner=runner)) == told(run)   # the same plan, used again
     # many doubts: ten lines at most, and the last one says how many are left out; a plan without the key, or a wrong kind, adds none
     for n, (flags, want) in enumerate((([f"doubt {i}" for i in range(14)], 10), (None, 0), ("one doubt", 1), ({"a": 1}, 0))):
         d = tmp_path / str(n)
@@ -1039,10 +1040,21 @@ def test_lease_keeper_says_why_a_renewal_failed(capsys):
     assert err.count("lease renewal failed: TimeoutError: call took over 90 s") == 1  # once a minute, not every 10 ms
 
 
-def test_final_check_stop_says_what_is_to_check():
-    out = "XX1: OK\nXX1: 1 to check\n  REMOVE? 'BONNET' no photo any more, still selected\nXX1: OK\nPHOTO ITEMS NOT ON THE ESTIMATE\nFULL CHECK XX1: ran\n"
-    stops = mac_run._checks_b_finish("XX1", out)
-    assert stops[0] == "XX1: final check: XX1: 1 to check: REMOVE? 'BONNET' no photo any more, still selected"
+def test_every_finding_of_the_final_checks_is_a_note_of_its_own():
+    """checkall.py joins its findings with " | " and adds the total; sync_check.py says "N to check" and lists them under it. One row
+    each: no finding is cut off at 400 characters, and the website knows each by its first words (web/src/lib/case-notes.ts)."""
+    end = "PHOTO ITEMS NOT ON THE ESTIMATE\n  none\nFULL CHECK XX1: ran\n"
+    many = [f"  ADD?    'Part {i}' has a photo but no estimate row" for i in range(12)]
+    out = ("XX1:   NO PRICE Bonnet, Fender LH | DUP ROW Grille x2 at 90.00 (node dedup_rows.mjs) | TOTAL RM9,000.00\n"
+           "XX1: 13 to check\n" + "\n".join(many) + "\n  REMOVE? 'BONNET' no photo any more, still selected: ['Bonnet']\n\n" + end)
+    said = mac_run._checks_b_finish("XX1", out)
+    assert said[:2] == ["XX1: final check: NO PRICE Bonnet, Fender LH", "XX1: final check: DUP ROW Grille x2 at 90.00 (node dedup_rows.mjs)"]
+    assert said[2] == "XX1: final check: ADD?    'Part 0' has a photo but no estimate row" and len(said) == 2 + 13
+    assert said[-1] == "XX1: final check: REMOVE? 'BONNET' no photo any more, still selected: ['Bonnet']"
+    # a total under RM6,000 is a finding, the plain total is not; a line that says only the number of findings is kept as it is
+    assert mac_run._checks_b_finish("XX1", "XX1:   TOTAL RM5,100.00  < 6000 !\nXX1: OK\n" + end) == ["XX1: final check: TOTAL RM5,100.00  < 6000 !"]
+    assert mac_run._checks_b_finish("XX1", "XX1: OK  TOTAL RM9,000.00\nXX1: 1 to check\n" + end) == ["XX1: final check: 1 to check"]
+    assert mac_run._checks_b_finish("XX1", "XX1: OK  TOTAL RM9,000.00\nXX1: OK\n" + end) == []
 
 
 def test_rules_that_cannot_be_refreshed_never_run_a_script(tmp_path, monkeypatch):
@@ -1586,7 +1598,7 @@ def test_a_planned_row_that_is_not_on_the_page_is_a_note(tmp_path):
 
 def test_a_paint_not_set_line_is_a_note_not_a_stop(tmp_path):
     """review r15: estfill's PAINT NOT SET (round 14) reaches the ready event as a note, never a stop."""
-    out = "BNN6055 PAINT NOT SET (man=?, page: ?/): Paint Manufacturer not saved as Other/anything, check by hand\n"
+    out = "BNN6055 PAINT NOT SET (man=?, page: ?/): Paint Manufacturer not saved as Other/anything\n"
     run = mac_run.parse("B", "BNN6055", 0, out, _batch(tmp_path))
     assert run.stops == [] and any("PAINT NOT SET" in n for n in run.notes)
     assert mac_run._APPLY_NOTE.search(out)
@@ -1609,7 +1621,7 @@ def test_what_finish_could_not_do_is_a_note_of_its_own_run(tmp_path):
     them afresh, so they are not carried over (a person may have fixed it in between)."""
     for i, line in enumerate(("BNN6055 quantity NOT SET Bumper Clips (setqty did not run)",
                               "BNN6055 comment not checked (the page did not load twice): pair and hinge comments not written, check before submitting",
-                              "BNN6055 comment NOT SET Tailgate Hinge LH (it says 'left one', not LH & RH: kept, check by hand)")):
+                              "BNN6055 comment NOT SET Tailgate Hinge LH (it says 'left one', not LH & RH: kept)")):
         (tmp_path / str(i)).mkdir()
         run = mac_run.parse("B", "BNN6055", 0, line + "\n", _batch(tmp_path / str(i)))
         assert run.stops == [] and run.notes == [line] and not mac_run._APPLY_NOTE.search(line), line

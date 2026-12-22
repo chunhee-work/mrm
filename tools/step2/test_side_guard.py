@@ -33,7 +33,7 @@ class RearPairs(unittest.TestCase):
     def test_user_comment_kept(self):   # review 2026-12-17: never overwrite the user's own comment (playbook 07)
         r = side_guard.rear_pairs([row("Tailgate Hinge LH")], {"Tailgate Hinge LH": "Upper RH"})
         self.assertEqual(r["Tailgate Hinge LH"]["cmt"], None); self.assertEqual(r["Tailgate Hinge LH"]["qty"], "2")
-        self.assertIn("check by hand", r["Tailgate Hinge LH"]["note"])
+        self.assertEqual(r["Tailgate Hinge LH"]["note"], "it says 'Upper RH', not LH & RH: kept")
 
     def test_not_the_hinge_itself(self):   # Hinge Cover / Support Bracket are other parts
         self.assertEqual(side_guard.rear_pairs([row("Tailgate Hinge Cover")], {}), {})

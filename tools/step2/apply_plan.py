@@ -111,9 +111,9 @@ def auto_manual(p,P,C,cp,gone):
     if skipped: print(p,'AUTO MANUAL ROW NOT ADDED (no name in the catalogue file, left out):',json.dumps(skipped),flush=True)
     # review round 12 (playbook 07 "Same catalogue item needed twice"): the plan's manual copy is on the estimate, the catalogue row
     # is not: one of the two planned rows is missing -> a note, never silent
-    if copies: print(p,'AUTO MANUAL ROW NOT ADDED (the plan already has a manual copy row of this name; the catalogue row did not stay ticked, so only one of the two rows is on the estimate):',json.dumps(copies),flush=True)
+    if copies: print(p,'AUTO MANUAL ROW NOT ADDED (the plan already has a manual copy row of this name; the catalogue row did not stay ticked, so only one of the two rows is on the estimate):',json.dumps(copies),'->',json.dumps(tick_check.names(copies,C)),flush=True)
     # review rounds 22-23: two parts of one name are never one silent row: the second is a note (the person adds or checks it)
-    if dups: print(p,'AUTO MANUAL ROW NOT ADDED (same name as another auto row of this case; the row is on the estimate once, check the qty / add the second part):',json.dumps(dups),flush=True)
+    if dups: print(p,'AUTO MANUAL ROW NOT ADDED (same name as another auto row of this case; the row is on the estimate once, check the qty / add the second part):',json.dumps(dups),'->',json.dumps(tick_check.names(dups,C)),flush=True)
     made=[i for i in cp if i not in skipped and i not in copies and i not in dups]   # review round 24: only the parts that became rows
     if rows: print(p,'AUTO MANUAL ROWS (not kept on / not on Select Parts):',json.dumps(made),'->',json.dumps([m[1] for m in rows]),flush=True)
     if rows and not manual_prices.on():

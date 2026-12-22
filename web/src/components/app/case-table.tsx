@@ -36,6 +36,7 @@ export type CaseRow = {
   wsName?: string | null; // the workshop name the worker fixed once the case was made in Merimen
   workshop?: string | null; // the workshop to show in the table: the fixed name, else the account's workshop in that slot (owner 2026-11-30)
   again?: boolean; // a step of ours failed and its next try comes by itself (a document read, or a Merimen step from the third try on): "Trying again by itself"
+  check?: boolean; // a finished case with notes of the worker: the closed list says to look at them before submitting (case-notes-server.ts)
   chromeWait?: "full" | "broken" | "car"; // plan #254: its Merimen step waits (worker busy with other accounts / cannot open the Chrome now / an earlier case of the same car in another account)
 };
 
@@ -93,9 +94,9 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
   const label = (r: CaseRow) => r.plate || r.firstFile || "";
   const status = (r: CaseRow) => {
     const b = bucketOf(r);
-    if (b === "closed") return <><Tick className="h-4 w-4 shrink-0 text-go" /><span className="min-w-0 truncate">{t("dash.done")}</span></>;
     const wait = (say: string) => <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-amber" /><span className="min-w-0 truncate font-semibold">{say}</span></>;
     const calm = (say: string) => <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" /><span className="min-w-0 truncate">{say}</span></>;
+    if (b === "closed") return r.check ? wait(t("list.s.check")) : <><Tick className="h-4 w-4 shrink-0 text-go" /><span className="min-w-0 truncate">{t("dash.done")}</span></>;
     // review r9-r11: the SAME order as the first page's line (home.tsx useAct; keep the two in step): a failed read, the missing
     // documents, a stop the user can mend, the workshop Confirm, the photos, then any other stop or our-side failure, then the worker's state
     if (b === "hold") return wait(t("dash.d.failed"));

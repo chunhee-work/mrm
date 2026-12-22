@@ -1,5 +1,6 @@
-// A case the worker stopped on (owner 2026-11-30): its line says why in one sentence and has ONE button that leads straight to
-// the fix; saving the corrected details runs the case again by itself. Runs against a LOCAL server started WITH a
+// A case the worker stopped on (owner 2026-11-30): when the user can mend it, its line says why in one sentence and has ONE button that
+// leads straight to the fix; saving the corrected details runs the case again by itself. Any other stop is ours: a calm sentence that asks
+// for nothing (owner 2026-12-22). A finished case lists what to look at in Merimen before submitting. Runs against a LOCAL server started WITH a
 // MERIMEN_CRED_KEY (the Details save needs it) and a LOCAL database. Nothing here talks to Merimen.
 //   DATABASE_URL=postgresql://... E2E_URL=http://localhost:3101 [E2E_SHOTS=dir] node e2e/stops.e2e.mjs
 import assert from "node:assert/strict";
@@ -46,9 +47,19 @@ const C = {
   ours: await seed("STP1003", "phase_a", "phase_a", "Phase A stopped. STP1003: createpar2 crashed: Target closed"),
   check: await seed("STP1004", "phase_a", "phase_a", "Phase A stopped. STP1004 not created again: an earlier submit of this batch did not report its result", { done: true }),
   merimen: await seed("STP1005", "phase_b", "phase_b", "Phase B stopped. Parts and labour could not be ticked (x). Check the Select Parts page in Merimen.", { done: true }),
-  hand: await seed("STP1008", "phase_b", "phase_b", "Phase B stopped. STP1008: the photo work in Merimen broke half way: look at the case's photos in Merimen, then press Try again (playbook 06)", { done: true }),
+  late: await seed("STP1008", "phase_b", "phase_b", "Phase B stopped on our side after 9 tries over about 12 hours. STP1008: phase_b.py ended with code 1", { done: true }),
   working: await seed("STP1006", "phase_a", "phase_a", null, { state: "running" }),
 };
+// a finished case: its last run left notes, and Phase A worked a value out by itself (each run is one write, so its rows share their time)
+C.notes = await seed("STP1009", "done");
+C.clean = await seed("STP1010", "done");
+await db.query(`UPDATE cases SET done_at = now() WHERE id = ANY($1)`, [[C.notes, C.clean]]);
+const READY = "Ready to submit in Merimen by hand (Phase B done by the batch scripts).";
+for (const [id, ago, rows] of [
+  [C.notes, 30, ["Guessed: colour White (from the photo, Jev 83% sure)", "Guessed: claimant city Kajang (from the postcode)", "Phase A done by the batch scripts. 照片命名台 ready."]],
+  [C.notes, 10, ["Step 2 plan to check: price Grille Clips 3 rows", 'NOTE STP1009 AUTO MANUAL ROWS (not kept on / not on Select Parts): ["CP 10@2"] -> ["Door Striker"]', "NOTE STP1009: final check: NO PRICE Bonnet, Fender LH", `${READY} 2 to check in Merimen before submitting, one line each.`]],
+  [C.clean, 10, [READY]],
+]) await db.query(`INSERT INTO case_events (case_id, step, message, at) SELECT $1, 'phase_b', m, now() - ($3 || ' minutes')::interval FROM unnest($2::text[]) WITH ORDINALITY u(m, n) ORDER BY n`, [id, rows, String(ago)]);
 const jobs = async (id) => (await db.query(`SELECT step, state FROM jobs WHERE case_id = $1 ORDER BY id`, [id])).rows.map((j) => `${j.step}:${j.state}`);
 
 let passed = 0, failed = 0;
@@ -80,20 +91,26 @@ try {
   await page.goto(`${BASE}/dashboard`);
   await page.getByTestId("home-list").waitFor();
 
-  await step("every stopped case says so on its line; a working case does not", async () => {
-    for (const [k, kind] of [["manager", "names"], ["workshop", "workshop"], ["ours", "ours"], ["merimen", "merimen"]])
+  await step("a stop the user can mend is a button on its line; any other stop is a calm sentence with nothing to press", async () => {
+    for (const [k, kind] of [["manager", "names"], ["workshop", "workshop"]])
       assert.equal(await line(page, C[k]).getByTestId("home-stop").getAttribute("data-stop"), kind, k);
+    for (const [k, say] of [["merimen", /我们这边停下了/], ["late", /我们这边停下了/], ["check", /由我们检查/]]) {
+      assert.equal(await line(page, C[k]).getByTestId("home-stop").count(), 0, k);
+      assert.match(await line(page, C[k]).innerText(), say, k);
+    }
     assert.equal(await line(page, C.working).getByTestId("home-stop").count(), 0);
-    // stopped for a check on our side: a sentence, nothing to press
-    assert.equal(await line(page, C.check).getByTestId("home-stop").count(), 0);
-    assert.match(await line(page, C.check).innerText(), /由我们检查/);
     await shot(page, "stops-desktop");
   });
 
-  await step("a name or workshop stop is a link straight to that box on the Details page; the others are a button on the page", async () => {
+  await step("a stop on our side while the user still has photos to do: their own button stays, with the reason in small above it", async () => {
+    assert.equal(await line(page, C.ours).getByTestId("home-stop").count(), 0);
+    assert.match(await line(page, C.ours).getByTestId("home-stop-why").innerText(), /我们这边停下了/);
+    assert.equal(await line(page, C.ours).getByTestId("home-act").count(), 1);
+  });
+
+  await step("a name or workshop stop is a link straight to that box on the Details page", async () => {
     assert.equal(await line(page, C.manager).getByTestId("home-stop").getAttribute("href"), "/details?fix=manager");
     assert.equal(await line(page, C.workshop).getByTestId("home-stop").getAttribute("href"), "/details?fix=workshop");
-    assert.equal(await line(page, C.ours).getByTestId("home-stop").evaluate((e) => e.tagName), "BUTTON");
   });
 
   await step("the opened line says the reason in a full sentence, with the same button", async () => {
@@ -106,23 +123,23 @@ try {
     await line(page, C.manager).getByTestId("case-window-close").click();
   });
 
-  await step("something to mend in Merimen by hand: the line's button only opens it, the worker's sentence is shown, Try again is under it", async () => {
-    const btn = line(page, C.hand).getByTestId("home-stop");
-    assert.equal(await btn.getAttribute("data-stop"), "hand");
-    await btn.click();
-    const card = line(page, C.hand).getByTestId("home-stop-card");
+  await step("a stop on our side, opened: it asks for nothing, Try again is only in here, and opening is not a retry", async () => {
+    await line(page, C.late).getByTestId("home-row").click({ position: { x: 6, y: 6 } });
+    const card = line(page, C.late).getByTestId("home-stop-card");
     await card.waitFor();
-    assert.deepEqual(await jobs(C.hand), ["phase_b:failed"]); // opening is not a retry
-    assert.match(await card.getByTestId("home-stop-note").innerText(), /photos in Merimen/);
-    await shot(page, "stop-hand-desktop");
+    assert.deepEqual(await jobs(C.late), ["phase_b:failed"]);
+    assert.match(await card.innerText(), /你不用做什么/);
+    assert.doesNotMatch(await card.innerText(), /phase_b\.py/); // the worker's own words are for us
+    await shot(page, "stop-ours-desktop");
     await card.getByTestId("home-stop").click();
-    await line(page, C.hand).getByTestId("home-stop-card").waitFor({ state: "detached", timeout: 15000 });
-    assert.deepEqual(await jobs(C.hand), ["phase_b:queued"]);
+    await line(page, C.late).getByTestId("home-stop-card").waitFor({ state: "detached", timeout: 15000 });
+    assert.deepEqual(await jobs(C.late), ["phase_b:queued"]);
   });
 
   await step("Try again: the job is queued again, the line stops saying stopped, a second press cannot make a second job", async () => {
-    await line(page, C.ours).getByTestId("home-stop").click();
-    await line(page, C.ours).getByTestId("home-stop").waitFor({ state: "detached", timeout: 15000 });
+    await page.goto(`${BASE}/dashboard?open=${C.ours}`);
+    await line(page, C.ours).getByTestId("home-stop-card").getByTestId("home-stop").click();
+    await line(page, C.ours).getByTestId("home-stop-why").waitFor({ state: "detached", timeout: 15000 });
     assert.deepEqual(await jobs(C.ours), ["phase_a:queued"]);
     const again = await desk.request.post(`${BASE}/api/cases/${C.ours}/again`, { headers: { Origin: BASE } });
     assert.equal(again.status(), 200);
@@ -179,7 +196,7 @@ try {
     await page.getByTestId("home-list").waitFor();
     assert.equal(await line(page, C.manager).getByTestId("home-stop").count(), 0);
     assert.equal(await line(page, C.workshop).getByTestId("home-stop").count(), 0);
-    assert.equal(await line(page, C.merimen).getByTestId("home-stop").count(), 1);
+    assert.match(await line(page, C.merimen).innerText(), /我们这边停下了/); // not a name stop: it stays
     await shot(page, "stops-after-desktop");
   });
 
@@ -227,6 +244,39 @@ try {
     await page.waitForFunction(() => document.activeElement?.getAttribute("data-testid") === "pf-workshop-2");
     assert.match(await page.getByTestId("pf-workshop-2").getAttribute("class"), /ring-2/);
     assert.doesNotMatch(await page.getByTestId("pf-workshop").getAttribute("class"), /ring-2/);
+  });
+
+  await step("Closed cases: a finished case with notes says to look first, a clean one says Done", async () => {
+    for (const [ctx, name] of [[desk, "desktop"], [phone, "phone"]]) {
+      const p = await ctx.newPage();
+      await p.goto(`${BASE}/dashboard?view=closed`);
+      const row = (plate) => p.getByTestId("case-table").locator("li", { hasText: plate });
+      await row("STP1009").waitFor();
+      assert.match(await row("STP1009").innerText(), /提交前核对/);
+      assert.doesNotMatch(await row("STP1010").innerText(), /提交前核对/);
+      assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), name === "phone" ? 390 : 1440);
+      await shot(p, `closed-list-${name}`);
+      await p.close();
+    }
+  });
+
+  await step("the closed case page lists what to look at in Merimen, in the page's language; a clean case has no such box", async () => {
+    for (const [ctx, name] of [[desk, "desktop"], [phone, "phone"]]) {
+      const p = await ctx.newPage();
+      await p.goto(`${BASE}/cases/${C.notes}?view=closed`);
+      const box = p.getByTestId("closed-check");
+      await box.waitFor();
+      const lines = await box.locator("li").allInnerTexts();
+      assert.equal(lines.length, 4, lines.join(" / ")); // the doubt, two notes, and both guesses in one line at the end
+      assert.match(lines.join("\n"), /Door Striker[\s\S]*Bonnet, Fender LH[\s\S]*colour White \(from the photo, 83% sure\), claimant city Kajang/);
+      assert.doesNotMatch(await box.innerText(), /NOTE|STP1009|note\.|Jev/);
+      assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), name === "phone" ? 390 : 1440);
+      await shot(p, `closed-case-${name}`);
+      await p.goto(`${BASE}/cases/${C.clean}?view=closed`);
+      await p.getByTestId("closed-note").waitFor();
+      assert.equal(await p.getByTestId("closed-check").count(), 0);
+      await p.close();
+    }
   });
   assert.deepEqual(errs, [], "no page errors");
 } finally {

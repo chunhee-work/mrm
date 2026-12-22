@@ -195,7 +195,7 @@ def rear_pairs(rows, cmts=None):
         need_q = str(hit[0][1]).strip() == "1"   # only qty 1 -> 2 (a qty 3/4 row was set on purpose: leave it)
         old = str(cmts.get(k, "")).strip()
         need_c = not old   # playbook 07: never strip or overwrite a comment the user already put on a row
-        note = None if not old or re.search(r"\bLH\b\s*&.*\bRH\b", old) else f"it says '{old}', not LH & RH: kept, check by hand"
+        note = None if not old or re.search(r"\bLH\b\s*&.*\bRH\b", old) else f"it says '{old}', not LH & RH: kept"
         if need_q or need_c or note:
             out[k] = {"qty": "2" if need_q else None, "cmt": "Rear LH & Rear RH" if need_c else None}
             if note: out[k]["note"] = note
@@ -403,7 +403,7 @@ def save_rows(path, rows):
 
 def delete_left(gone, after, before):
     """The NOT DELETED list after delrow.mjs: wanted deletes still on the page (not_deleted); every wanted delete plus a note when
-    the rows could not be read after the delete. The note avoids "could not be read" (web case-stop reads that as our side)."""
+    the rows could not be read after the delete."""
     if not gone:
         return []
     if not after:

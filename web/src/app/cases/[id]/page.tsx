@@ -25,6 +25,7 @@ import { timelineFor } from "@/lib/screenshots/server";
 import { missingRelation } from "@/lib/ext/worker-gate";
 import { notDeleted } from "@/lib/case-delete";
 import { stopsOf } from "@/lib/case-stop-server";
+import { checksOf } from "@/lib/case-notes-server";
 
 /** R4-B04: the tab says which case it is ("WXY9999 · Case · Autopilotclaim"), so several open cases can be told apart.
  * `absolute`: the layout above sets a plain title, which drops the root "%s · brand" template for everything below it. */
@@ -47,20 +48,21 @@ export default async function CasePage({ params, searchParams }: { params: Promi
   if (!c) notFound();
   if (c.status === "done") {
     // a closed case (owner 2026-11-30): it belongs to Closed cases (the side bar keeps that one lit, and there is no New case),
-    // and the page only shows the photo names as the user left them, with nothing to change
+    // and the page only shows the photo names as the user left them, with nothing to change, and what to look at in Merimen before submitting
     const sp = await searchParams;
     if (sp.view !== "closed") redirect(`/cases/${id}?view=closed`);
-    const [photos, extras, ws, wsList] = await Promise.all([
+    const [photos, extras, ws, wsList, checks] = await Promise.all([
       db.select().from(schema.casePhotos).where(eq(schema.casePhotos.caseId, id)).orderBy(asc(schema.casePhotos.position), asc(schema.casePhotos.id)),
       db.select({ id: schema.caseExtras.id, name: schema.caseExtras.name }).from(schema.caseExtras).where(eq(schema.caseExtras.caseId, id)).orderBy(asc(schema.caseExtras.createdAt), asc(schema.caseExtras.id)),
       caseSlot(id),
       orgWorkshops(orgId),
+      checksOf(id),
     ]);
     // only the one the case went to: the name it was locked with, else the account's workshop in that slot
     const [lockedRow] = await db.select({ name: schema.merimenCaseWorkshop.lockedName }).from(schema.merimenCaseWorkshop).where(eq(schema.merimenCaseWorkshop.caseId, id)).limit(1)
       .catch((e) => { if (missingRelation(e)) return []; throw e; });
     const workshop = lockedRow?.name || wsList.find((w) => w.slot === ws.slot)?.name || null;
-    return <ClosedPhotos caseId={c.id} plate={c.plate} carModel={c.carModel} workshop={workshop} photos={photos.map(photoDto)} extras={extras} />;
+    return <ClosedPhotos caseId={c.id} plate={c.plate} carModel={c.carModel} workshop={workshop} photos={photos.map(photoDto)} extras={extras} checks={checks} />;
   }
   // an open case is never shown as a closed one (the side bar and the New case button follow ?view=closed)
   if ((await searchParams).view === "closed") redirect(`/cases/${id}`);
