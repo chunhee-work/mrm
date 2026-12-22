@@ -26,7 +26,7 @@ disagree with §A, §A wins.
 
 ### A3. Owner rules added since 2026-11-14 (they bind every change)
 - Never submit to the insurer; a person submits in Merimen (2026-11-28).
-- The case waits for the user only for a missing document, the user's 「完成」, a name Merimen's list does not have, a login Merimen rejected and a possible second case of the same car, each shown in the UI with reason and fix (2026-11-29, 2026-11-30, 2026-12-15; narrowed 2026-12-22: "It all should be automatic, should never stop and ask user"; the safety stops kept on 2026-12-05 are notes now).
+- The case waits for the user only for a missing document, the user's 「完成」, a name Merimen's list does not have and a login Merimen rejected, each shown in the UI with reason and fix; a possible second case of the same car is looked at on our side (2026-11-29, 2026-11-30, 2026-12-15; narrowed 2026-12-22: "It all should be automatic, should never stop and ask user"; the safety stops kept on 2026-12-05 are notes now).
 - Never stop at a Merimen step: do it once more, then pass, and put a note on "Ready to submit" (2026-12-06, 2026-12-22). What cannot be passed is our failure: tried again by itself for about 12 hours. The full table is in `egm-mac/design.md`, "What stops a case". The duplicate-case stop stays (an open Merimen case of the plate stops case creation; Merimen cases cannot be deleted). On 2026-12-15 the owner decided to widen it to cases anyone made (to build, N1.2).
 - Photo naming by the on-site photo model only; the UI never mentions Claude (2026-12-01).
 - Re-login at once after a logout, until it works (2026-12-01, 2026-12-11); one Merimen account can be logged in from several places.
