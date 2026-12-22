@@ -445,7 +445,7 @@ def main():
     if need and not TEST:
         # 2026-12-14 (Mac b17): dumped while logged out -> an empty BMW list and WUH8189 got no model; wait for the login first
         for _ in range(2):
-            wait_login()
+            wait_login(unsure_ok=True)
             print("   dumping model lists for", need, flush=True); dump = safe("dumpmodels_sinar.mjs", ",".join(need), timeout=900) or ""
             opts = json.load(open(os.path.join(H, "model_opts_sinar.json")))
             noopt = set(re.findall(r"^NOOPTION (\S.*?)\s*$", dump, re.M))   # review r23: not offered by Merimen: a person picks, never "did not load"

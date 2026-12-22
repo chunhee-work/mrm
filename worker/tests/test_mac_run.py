@@ -431,6 +431,41 @@ def test_a_put_back_phase_b_applies_the_same_plan_again_not_a_new_one(tmp_path, 
     assert made == [1, 1] and not any("apply_plan" in " ".join(c) for c in calls) and any("finish.py" in " ".join(c) for c in calls)
 
 
+def test_the_planners_doubts_are_lines_of_the_case(tmp_path, monkeypatch):
+    """review 2026-12-22: the planner writes its doubts only into the plan file (`flags`) and replies one line of counts; each doubt is
+    a line on the case page, short enough to be shown whole there (120 characters, case-text.ts), once per plan."""
+    home = tmp_path / "home"
+    (home / "mrm-bot" / "s2").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    b = _batch(tmp_path)
+    os.makedirs(os.path.join(b, "report"), exist_ok=True)
+    open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+
+    def planner(flags):
+        def go(*a, **k):
+            (home / "mrm-bot" / "s2" / "final_plan_BNN6055.json").write_text(json.dumps({"CP": ["a", "b", "c"], "flags": flags}))
+            return True, "BNN6055 ok CP 3 N 0 R 0 CM 0 manual 0"
+        return go
+
+    told = lambda run: [x for x in run.lines if x.startswith("Step 2 plan to check: ")]  # noqa: E731
+    runner = lambda cmd, env, t: (0, B_OK)  # noqa: E731
+    flags = ["price Grille Clips 3 rows", "  misc: front +\n rear combined ", "", "Claude is not sure of the side " + "x" * 200]
+    run = mac_run.phase_b(b, "BNN6055", planner=planner(flags), runner=runner)
+    assert run.ok and told(run)[:2] == ["Step 2 plan to check: price Grille Clips 3 rows", "Step 2 plan to check: misc: front + rear combined"]
+    assert len(told(run)) == 3 and all(len(x) <= 120 for x in told(run)) and "Claude" not in " ".join(told(run))
+    assert told(mac_run.phase_b(b, "BNN6055", planner=planner(flags), runner=runner)) == []   # the same plan again: said once
+    # many doubts: ten lines at most, and the last one says how many are left out; a plan without the key, or a wrong kind, adds none
+    for n, (flags, want) in enumerate((([f"doubt {i}" for i in range(14)], 10), (None, 0), ("one doubt", 1), ({"a": 1}, 0))):
+        d = tmp_path / str(n)
+        d.mkdir()
+        c = _batch(d)
+        os.makedirs(os.path.join(c, "report"), exist_ok=True)
+        open(os.path.join(c, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+        run = mac_run.phase_b(c, "BNN6055", planner=planner(flags), runner=runner)
+        assert run.ok and len(told(run)) == want, (flags, told(run))
+        assert want < 10 or told(run)[-1] == "Step 2 plan to check: 5 more doubts"
+
+
 def test_live_phase_a_needs_the_report_saved_and_no_pink_fields(tmp_path):
     b = _batch(tmp_path)
     good = A_OUT + '   BNN6055: dsp_selection ✅\n   BNN6055 {"pink":[]}\n' + RATES
@@ -479,18 +514,20 @@ def test_a_phase_b_that_broke_in_its_photo_work_is_never_put_back(tmp_path):
     case = {**_case(), "merimen_caseid": "123", "photos_done_at": "2026-11-30"}
     d = FakeDriver()
     d.attempts = 1
-    broke = "1 final names: ok\n2 photoplan: ok\nTraceback (most recent call last):\n  File \"x.py\", line 1\nIndexError: list index out of range\n"
+    crash = "Traceback (most recent call last):\n  File \"x.py\", line 1\nIndexError: list index out of range\n"
+    broke = "1 final names: ok\n2 photoplan: ok\n4 BNN6055: new names - | removed -\n3 photos: start\n" + crash
     run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "x"), runner=lambda c, e, t: (1, broke))
     assert run.photo_stage
     o = mac_phase.phase_b(case, writes=True, driver=d, base=str(tmp_path / "pb"), runner=lambda *a, **k: run)
     assert o.job_state == "failed" and "broke half way" in o.event and "Try again" in o.event
-    # before any photo write (the first read of the order printed nothing): put back, nothing was changed
-    early = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "x"),
-                            runner=lambda c, e, t: (1, "Traceback (most recent call last):\n  File \"x.py\", line 1\nIndexError: list index out of range\n"))
-    assert not early.photo_stage
-    assert mac_phase.phase_b(case, writes=True, driver=d, base=str(tmp_path / "pb1"), runner=lambda *a, **k: early).job_state == "requeue"
+    # before any photo write (the first read of the order printed nothing; the draft, built between the photo plan and the photos since
+    # 2026-12-22, crashed): put back, nothing was changed
+    for i, before in enumerate(("", "1 final names: ok\n2 photoplan: ok\n")):
+        early = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "x"), runner=lambda c, e, t, before=before: (1, before + crash))
+        assert not early.photo_stage
+        assert mac_phase.phase_b(case, writes=True, driver=d, base=str(tmp_path / f"pb1{i}"), runner=lambda *a, **k: early).job_state == "requeue"
     # a worker restart during the photo work: given back, as the one-slot worker does (the script goes on from its own marks)
-    killed = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "x"), runner=lambda c, e, t: (-15, "2 photoplan: ok\n"))
+    killed = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "x"), runner=lambda c, e, t: (-15, "2 photoplan: ok\n3 photos: start\n"))
     assert mac_phase.phase_b(case, writes=True, driver=d, base=str(tmp_path / "pb2"), runner=lambda *a, **k: killed).job_state == "requeue"
 
 

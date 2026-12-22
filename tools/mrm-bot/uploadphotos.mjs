@@ -1,6 +1,6 @@
 import { chromium } from 'playwright-core'; import { readFileSync, statSync } from 'fs'; import { pollUntil } from './waitready.mjs';
 // WHY = the ABORT line of a stop whose reason is known; without one the line below tells whether any Start upload was pressed.
-const OPEN=new Set();let STARTED=false,WHY='';process.on('uncaughtException',async e=>{console.error(String((e&&e.message)||e).split('\n')[0].replace(/https?:\S+/g,'<url>'));console.log(WHY||(STARTED?'ABORT batch (crashed)':'ABORT batch (nothing sent)'));/* review r11/r12: photos.py reads the list again and resumes; registered first so a CDP connect or photoplan failure is caught too, and "nothing sent" only before any Start upload */for(const p of OPEN)await p.close().catch(()=>{});process.exit(1);});// review r6: a throw never leaves an upload tab open
+const OPEN=new Set();let STARTED=false,WHY='';process.on('uncaughtException',async e=>{console.error('uploadphotos: '+String((e&&e.message)||e).split('\n')[0].replace(/https?:\S+/g,'<url>'));console.log(WHY||(STARTED?'ABORT batch (crashed)':'ABORT batch (nothing sent)'));/* review r11/r12: photos.py reads the list again and resumes; registered first so a CDP connect or photoplan failure is caught too, and "nothing sent" only before any Start upload */for(const p of OPEN)await p.close().catch(()=>{});process.exit(1);});// review r6: a throw never leaves an upload tab open
 // WIN (2026-12-22, optional): photos per upload window. The run then sends the plan in windows of WIN, one after the other, and reads the list once before and
 // once after (photos.py started this script anew for every 30 photos before). Without WIN: one window of up to 250, as before.
 const [,,PLATE,CID,EXT,FROM,TO,WIN]=process.argv;const LIM=+WIN>0?Math.min(+WIN,250):250;const SESS=readFileSync(process.env.SESSF||'session_base.txt','utf8').trim();
@@ -26,7 +26,9 @@ let stored=0;
 // CDP DOM.setFileInputFiles (Chrome reads the disk itself, no size limit) -> one batch of up to 250 files. SIZE_SPLIT=1 = old 45 MB batches.
 const GROUPS=[];{let g=[],sz=0,st=0;ALL.forEach((x,i)=>{const f=statSync(x[0]).size;if(g.length&&(g.length>=LIM||(process.env.SIZE_SPLIT==='1'&&sz+f>45*1048576))){GROUPS.push([st,g]);g=[];sz=0;st=i;}g.push(x);sz+=f;});if(g.length)GROUPS.push([st,g]);}
 // The photos in Merimen must stay a clean start of the plan (photos.py resumes from Merimen's count): a window that did not go through ends the run with an
-// ABORT batch line and WITHOUT "docs now", nothing is sent behind the gap (review r13). That holds for a window whose rows or photo types do not fit too.
+// ABORT batch line and WITHOUT "docs now", nothing is sent behind the gap (review r13). That holds for a window whose rows or photo types do not fit too,
+// and for photos refused at the END of a window (25 of 30 in: photos.py goes on from 25). One photo refused in the middle is no clean start to go on
+// from: the rest is sent, and photos.py sends that one once more at the end, as for a photo Merimen dropped (review 2026-12-22).
 const STALL=(+process.env.UPLOAD_STALL_S||900)*1000;
 const IDLE=(+process.env.UPLOAD_IDLE_S||10)*1000;
 const gone=(p)=>p.evaluate(()=>!!document.querySelector('input[type=password]')||/Not Logged|Session Timeout|Please login|User Not Logged/i.test(document.body.innerText)).catch(()=>false);
@@ -35,6 +37,8 @@ const prepare=async(pop,s,B)=>{
  pop.on('dialog',d=>d.accept().catch(()=>{}));
  await pop.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=SVCdoc&fuseaction=dsp_docupload&domainid=1&objid=${CID}&corole=4&docclassid=2&maxno=250&picwidth=&picheight=&picfixort=&BCO_FLAGMODE=ADD&BCOREAD=&BCOCONTROL=&SHOWLABEL=0&DEFAULTSEL=&nolayout=1&${SESS}`,{waitUntil:'domcontentloaded'});
  if(!await pollUntil(pop,()=>!!document.querySelector('input[type=password],input[type=file]'),{timeout:3000,settle:200}))ceil('the upload page',3000);
+ // the file box is in the page before the script that listens for the chosen files: files set too early are never seen (no row; review 2026-12-22)
+ if(!await pollUntil(pop,()=>document.readyState==='complete',{timeout:3000,settle:0}))ceil('the script of the upload page',3000);
  // 2026-12-02: a lapsed session shows the login page: say so (photos.py logs in again and resumes from Merimen's count), never wait on it
  if(await gone(pop))return null;
  try{const cdp=await ctx.newCDPSession(pop);const {root}=await cdp.send('DOM.getDocument',{depth:-1,pierce:true});const {nodeId}=await cdp.send('DOM.querySelector',{nodeId:root.nodeId,selector:'input[type=file]'});await cdp.send('DOM.setFileInputFiles',{files:B.map(x=>x[0]),nodeId});}
@@ -51,13 +55,14 @@ const prepare=async(pop,s,B)=>{
   return {rows:T.length,bad};},B);
 };
 // a run that stops halfway says how many photos the page itself finished, in the plan's order and without a gap: with that photos.py may go on
-// although the names repeat (12 x Tailgate). A gap = nothing is said, and the photos are looked at by hand.
+// although the names repeat (12 x Tailgate). A gap = nothing is said, and the photos are looked at by hand. -> true when it was said.
 let order=true;
 const inOrder=async(page,s,B)=>{
  const d=order?await page.evaluate(()=>[...document.querySelectorAll('.template-download')].map(e=>[!/error|fail/i.test(e.className)&&!/^\s*(error|fail)/i.test(e.innerText||''),e.innerText||''])).catch(()=>null):null;
  const k=d?d.filter(x=>x[0]).length:0,base=(x)=>String(x[0]).split('/').pop();
- if(!d||!B.slice(0,k).every((x,i)=>d[i]&&d[i][0]&&new RegExp('(^|\\s)'+base(x).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(\\s|$)').test(d[i][1]))){order=false;return;}
- if(k<B.length){order=false;console.error(`uploadphotos: ${PLATE} finished in order: ${FROM*1+s+k}`);}
+ if(!d||!B.slice(0,k).every((x,i)=>d[i]&&d[i][0]&&new RegExp('(^|\\s)'+base(x).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(\\s|$)').test(d[i][1]))){order=false;return false;}
+ if(k===B.length)return false;
+ order=false;console.error(`uploadphotos: ${PLATE} finished in order: ${FROM*1+s+k}`);return true;
 };
 for(const [s,B] of GROUPS){
  const at=FROM*1+s,tw=Date.now();let page,r;
@@ -88,7 +93,12 @@ for(const [s,B] of GROUPS){
   if(!await pollUntil(page,(w)=>{const dn=document.querySelectorAll('.template-download').length;return document.querySelectorAll('.template-upload').length===0&&(dn===0||dn>=w);},{timeout:2000,settle:300,arg:B.length}))ceil('the finished rows',2000);
   const ok=await page.evaluate(()=>{const d=[...document.querySelectorAll('.template-download')];return d.length?d.filter(e=>!/error|fail/i.test(e.className)&&!/^\s*(error|fail)/i.test(e.innerText||'')).length:-1;}).catch(()=>-1);
   stored+=ok>=0?ok:B.length;
-  if(ok>=0&&ok<B.length)await inOrder(page,s,B);
+  // refused at the end of the window: stop here (above). One photo sent on its own (photos.py's second try) ends as before, and a lapsed session is no
+  // refusal: the next upload page or the list below says LOGGEDOUT
+  if(ok>=0&&ok<B.length&&await inOrder(page,s,B)&&ALL.length>1){
+   await page.goto(DV,{waitUntil:'domcontentloaded'}).catch(()=>{});
+   if(!await gone(page)){WHY='ABORT batch (upload not finished)';throw new Error(`window ${at}: ${B.length-ok} of ${B.length} photos were refused`);}
+  }
  }catch(e){await inOrder(page,s,B);throw e;}
  finally{await page.close().catch(()=>{});}
  console.error(`uploadphotos: ${PLATE} window ${at}: ${B.length} photos in ${((Date.now()-tw)/1000).toFixed(1)} s`);

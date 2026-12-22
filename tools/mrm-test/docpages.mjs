@@ -24,6 +24,8 @@ export function newDocCase(o = {}) {
     neverReady: [],            // [upload page, row]: on that upload page (1 = the first; 0 = every one) that row's Start button never works
     skipFrom: 0,               // Start upload leaves the rows from this one on unsent, though their Start buttons work
     dropFiles: new Set(),      // file base names that are never stored (and nobody says so)
+    refuseFiles: new Set(),    // file base names the server refuses while the session is alive: their rows end as an error
+    scriptMs: 0,               // ms until the upload page's own script is there (the file box is in the page before it)
     paint: null,               // [[ms, rows shown]]: the list is drawn by script, step by step
     paintFirst: null,          // the same, for the first list page only (the footer text is there before the rows)
     logoutAfterListed: false,  // the list page that first shows a document is the last good one: the session lapses after it
@@ -77,8 +79,7 @@ function uploadPage(c, cid, cls) {
   if (c.logoutAtUpload && c.uploads >= c.logoutAtUpload) c.loggedOut = true;
   if (c.loggedOut) return LOGIN;
   const opts = (cls === '1' ? DOC_TYPES : PHOTO_TYPES).map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join('');
-  return `<html><body><input type=file id=FilesID multiple><button class="start" onclick="go()">Start upload</button><div id=rows></div>
-<script>var OPTS=${JSON.stringify(opts)},CLS=${JSON.stringify(cls)},CID=${JSON.stringify(cid)};
+  const js = `var OPTS=${JSON.stringify(opts)},CLS=${JSON.stringify(cls)},CID=${JSON.stringify(cid)};
 var inp=document.querySelector('input[type=file]');
 inp.addEventListener('change',function(){setTimeout(function(){var fl=inp.files,i=0;(function nx(){if(i>=fl.length)return;var d=document.createElement('div');d.className='template-upload';d.setAttribute('data-name',fl[i].name);
   d.innerHTML='<select name="FTYPE">'+OPTS+'</select><input name="FDESC"><button class="start" disabled>Start</button>';(function(b,ms){if(ms)setTimeout(function(){b.disabled=false;},ms);else b.disabled=${JSON.stringify(c.neverReady)}[1]===i&&${!c.neverReady[0] || c.neverReady[0] === c.uploads};})(d.querySelector('.start'),(i+1)*${c.readyEach});document.getElementById('rows').appendChild(d);i++;setTimeout(nx,${c.fillEach});})();},${c.formMs});});
@@ -86,8 +87,10 @@ async function go(){var rows=[].slice.call(document.querySelectorAll('.template-
   rows.forEach(function(r){r.querySelector('.start').disabled=true;});
   for(var i=0;i<rows.length;i++){var r=rows[i],s=r.querySelector('select[name=FTYPE]'),t=s.options[s.selectedIndex].text.trim(),d=r.querySelector('input[name=FDESC]').value,nm=r.getAttribute('data-name');
     var res=await fetch('/claims/up?cid='+CID+'&cls='+CLS,{method:'POST',body:JSON.stringify({type:t,desc:d,file:nm})}).then(function(x){return x.json();}).catch(function(){return {ok:false};});
-    var n=document.createElement('div');n.className='template-download'+(res.ok?'':' error');n.textContent=(res.ok?'Ok ':'Error ')+(${JSON.stringify(c.finishAs)}||nm)+(res.ok?' Successful':'');r.replaceWith(n);}}
-</script></body></html>`;
+    var n=document.createElement('div');n.className='template-download'+(res.ok?'':' error');n.textContent=(res.ok?'Ok ':'Error ')+(${JSON.stringify(c.finishAs)}||nm)+(res.ok?' Successful':'');r.replaceWith(n);}}`;
+  if (c.scriptMs) c.uploadJs = js;
+  return `<html><body><input type=file id=FilesID multiple><button class="start" onclick="go()">Start upload</button><div id=rows></div>
+${c.scriptMs ? `<script async src="/claims/up.js?cid=${esc(cid)}"></script>` : `<script>${js}</script>`}</body></html>`;
 }
 
 export function docRoutes(cases) {
@@ -99,12 +102,15 @@ export function docRoutes(cases) {
         c.posts.push({ cls, ...q });
         if (c.stallAfterPosts && c.photos.length >= c.stallAfterPosts) await new Promise(() => {});
         if (c.loggedOut) return { json: { ok: false, login: true } };
+        if (c.refuseFiles.has(q.file)) { await sleep(cls === '1' ? c.landMs : c.rowMs); return { json: { ok: false } }; }
         if (c.dropFiles.has(q.file)) { await sleep(cls === '1' ? c.landMs : c.rowMs); return { json: { ok: true } }; }   // "Successful", never stored
         await sleep(cls === '1' ? c.landMs : c.rowMs);
         (cls === '1' ? c.pdfs : c.photos).push({ desc: q.desc, type: q.type, file: q.file, t: Date.now() });
         if (cls === '2' && c.logoutAfterPosts && c.photos.length >= c.logoutAfterPosts) c.loggedOut = true;
         return { json: { ok: true } };
       } },
+    { match: (u) => u.pathname === '/claims/up.js',
+      handle: async ({ url }) => { const c = cases[cid(url)]; await sleep(c.scriptMs); return { html: c.uploadJs, headers: { 'content-type': 'text/javascript' } }; } },
     { match: (u, m) => u.pathname === '/claims/rl' && m === 'POST',
       handle: ({ url, body }) => {   // Save: new names, then the items in the order of the SDO boxes (stable)
         const c = cases[cid(url)], q = JSON.parse(body.toString()), xs = url.searchParams.get('which') === 'photos' ? c.photos : c.pdfs;

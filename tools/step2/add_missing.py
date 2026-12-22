@@ -61,7 +61,7 @@ def main():
     if old and not DRY:   # review round 23: the same check as apply_plan.py, before anything is ticked
         print(f"OLD COPIES: ~/mrm-bot has old copies of {', '.join(old)}: {OLD_COPIES_FIX}, then run add_missing.py again", flush=True)
         sys.exit(3)
-    if not DRY: wait_login()
+    if not DRY: wait_login(unsure_ok=True)
     st = submitted()
     for p in plates:
         t0 = __import__("time").time()

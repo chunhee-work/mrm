@@ -155,11 +155,12 @@ class Upload(unittest.TestCase):
     def repeated(self, says, held=None):
         """TBD5045: the names of the photos that landed come again later in the plan; the upload stops after 9 of them."""
         N = ["Tailgate"] * 20 + names(20) + ["Tailgate"] * 5
-        w = World({"P1": N}, held); w.cut = {0: (9, "Error: window 0: 21 of 30 photos were never sent\n" + says)}
+        w = World({"P1": N}, held); w.cut = {0: (9, "uploadphotos: window 0: 21 of 30 photos were never sent\n" + says)}   # what the script prints when it stops
         return N, w, go(w)
 
     def test_a_cut_upload_with_repeated_names_goes_on_when_the_page_says_the_same_count(self):
         N, w, out = self.repeated("uploadphotos: P1 finished in order: 9\n")
+        self.assertIn("window 0: 21 of 30 photos were never sent", out)      # why it stopped is in the log
         self.assertEqual(w.ups("P1"), [(0, 999), (9, 999)], out); self.assertEqual(w.lab["P1"], N)
         self.assertIn("photos 45 plan 45 mismatch 0", out)
 

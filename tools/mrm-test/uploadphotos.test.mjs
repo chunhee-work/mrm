@@ -104,8 +104,36 @@ describe('uploadphotos', { concurrency: 4 }, () => {
     assert.ok(!/docs now/.test(r.out), r.note);
     assert.equal(k.c.photos.length, 40, r.note);
     assert.equal(k.c.uploads, 2, r.note);
-    assert.ok(/20 of 30 photos .*still waiting/.test(r.err), r.note);
+    assert.match(r.err, /^uploadphotos: window 30: 20 of 30 photos .*still waiting/m, r.note);   // photos.py puts its "uploadphotos: " lines in the log
     assert.match(r.err, /^uploadphotos: \S+ finished in order: 40$/m, r.note);   // counted over all windows
+  });
+  // review 2026-12-22: the server refuses photos while the session is alive (their rows end as an error)
+  test('WIN 30, the last 5 photos of the first window are refused: nothing is sent behind them, the run says where it stopped, so photos.py goes on from 25', async () => {
+    const plate = 'PH' + (seq + 1), k = mk(70, { refuseFiles: new Set([25, 26, 27, 28, 29].map((i) => `img_${plate}_${i}.jpg`)) }), r = await go(k, 0, 999, 30);
+    assert.notEqual(r.code, 0, r.note);
+    assert.match(r.out, /^ABORT batch \(upload not finished\)$/m, r.note);
+    assert.match(r.err, /^uploadphotos: \S+ finished in order: 25$/m, r.note);
+    assert.ok(!/docs now/.test(r.out), r.note);
+    assert.deepEqual(k.c.photos.map((x) => x.desc), k.names.slice(0, 25), r.note);
+    assert.equal(k.c.uploads, 1, r.note);
+  });
+  test('WIN 30, one photo in the middle of the first window is refused: the rest goes up, the list is one short and photos.py sends that one again', async () => {
+    const plate = 'PH' + (seq + 1), k = mk(45, { refuseFiles: new Set([`img_${plate}_12.jpg`]) }), r = await go(k, 0, 999, 30);
+    assert.equal(r.code, 0, r.note);
+    assert.ok(/^docs now 44$/m.test(r.out), r.note);
+    assert.deepEqual(k.c.photos.map((x) => x.desc), k.names.filter((_, i) => i !== 12), r.note);
+    assert.equal(k.c.posts.length, 45, r.note);
+  });
+  test('one photo sent on its own and refused: the run ends as before (photos.py goes on with the next missing one)', async () => {
+    const plate = 'PH' + (seq + 1), k = mk(3, { refuseFiles: new Set([`img_${plate}_1.jpg`]) }), r = await go(k, 1, 2);
+    assert.equal(r.code, 0, r.note);
+    assert.ok(/^docs now 0$/m.test(r.out) && !/ABORT/.test(r.out), r.note);
+  });
+  test('the file box is there 1.2 s before the page script: the files are chosen once the script listens, one upload page is enough', async () => {
+    const k = mk(6, { scriptMs: 1200 }), r = await go(k, 0, 999, '', { UPLOAD_STALL_S: '4' });
+    assert.ok(/^docs now 6$/m.test(r.out), r.note);
+    assert.equal(k.c.uploads, 1, 'the page was opened again' + r.note);
+    assert.equal(k.c.posts.length, 6, r.note);
   });
   test('the rows are drawn before the page has read every photo (TBD5045: 9 of 30 sent, then 15 min of nothing): waits until every row can be sent', async () => {
     const k = mk(30, { readyEach: 100 }), r = await go(k, 0, 999, '', { UPLOAD_STALL_S: '4' });

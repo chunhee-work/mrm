@@ -63,6 +63,22 @@ describe('uploadpar', { concurrency: 4 }, () => {
     const r = await upload([spec], { UPLOAD_WAIT_S: '6' });
     assert.equal(r.line(p), `${p}: uploaded 0/1 docsInList=1 UNCONFIRMED DOC`, r.note);
   });
+  test('the rows of the first list are drawn in two steps 0.6 s apart: an OLD document never counts as the new one', async () => {
+    const p = plate(), old = (d) => ({ desc: d, type: 'Other', file: d + '.pdf', t: 0 }), spec = [p, ['DOC'], { paintFirst: [[0, 1], [600, 99]], dropFiles: new Set([`${p}_0.pdf`]), pdfs: [old('OLD1'), old('OLD2')] }];
+    const r = await upload([spec], { UPLOAD_WAIT_S: '6' });
+    assert.equal(r.line(p), `${p}: uploaded 0/1 docsInList=2 UNCONFIRMED DOC`, r.note);
+  });
+  test('the file box is there 1.5 s before the page script: the file is chosen once the script listens, and it lands', async () => {
+    const p = plate(), r = await upload([[p, ['DOC'], { scriptMs: 1500 }]], { UPLOAD_WAIT_S: '6' });
+    assert.equal(r.line(p), `${p}: uploaded 1/1 docsInList=1`, r.note);
+    assert.equal(r.c[p].posts.length, 1, r.note);
+  });
+  test('the popup never shows a row for the file: Start upload is not pressed, the file is UNCONFIRMED without the long confirm wait', async () => {
+    const p = plate(), r = await upload([[p, ['DOC'], { formMs: 60000 }]], { UPLOAD_WAIT_S: '30' });
+    assert.equal(r.line(p), `${p}: uploaded 0/1 docsInList=0 UNCONFIRMED DOC`, r.note);
+    assert.equal(r.c[p].posts.length, 0, r.note);
+    assert.ok(r.seconds < 25, `${r.seconds.toFixed(1)} s` + r.note);
+  });
   test('the same header row and no document yet: one file, confirmed, no long wait', async () => {
     const p = plate(), r = await upload([[p, ['DOC'], { header: true }]]);
     assert.equal(r.line(p), `${p}: uploaded 1/1 docsInList=1`, r.note);

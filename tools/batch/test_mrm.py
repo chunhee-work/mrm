@@ -58,6 +58,34 @@ class LoggedIn(unittest.TestCase):
             with self.assertRaisesRegex(TimeoutError, "still waiting"): self.wait(answer, changed)
 
 
+    def test_a_check_that_cannot_tell_goes_on_unless_a_script_said_logged_out(self):
+        """review 2026-12-22: a valid login with no Merimen tab open waited for ever for a login nobody needed"""
+        for out, waits in (("Cannot read properties of null (reading 'value')\n", 0), ("P LOGGEDOUT: the login page\n", 1)):
+            outs, asked = [out, "fine\n"], []
+            def slept(n): asked.append(n); raise TimeoutError("waits for the login")
+            with mock.patch.object(mrm, "run", lambda *a, **k: outs.pop(0)), mock.patch.object(mrm, "logged_in", lambda: None), \
+                 mock.patch.object(mrm.subprocess, "run", lambda *a, **k: None), mock.patch.object(mrm, "_stagger", lambda: None), \
+                 mock.patch.object(mrm.os.path, "getmtime", lambda f: 1.0), mock.patch.object(mrm.time, "sleep", slept), \
+                 mock.patch.dict(os.environ, {"LOGIN_OK": "0"}):
+                os.environ.pop("MRM_WORKER", None)
+                if waits:
+                    with self.assertRaises(TimeoutError): mrm.safe("rows.mjs")
+                else:
+                    self.assertEqual(mrm.safe("rows.mjs"), "fine\n")
+            self.assertEqual(len(asked), waits, out)
+
+    def test_only_a_script_that_said_logged_out_makes_the_run_wait_without_more(self):
+        """every wait_login() with no argument stands behind a LOGOUT test (the others pass start / unsure_ok)"""
+        tools = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+        for d in ("batch", "step2"):
+            for f in sorted(os.listdir(os.path.join(tools, d))):
+                if not f.endswith(".py") or f.startswith("test_") or f == "mrm.py": continue
+                with open(os.path.join(tools, d, f), encoding="utf-8") as fh: L = fh.read().splitlines()
+                for i, l in enumerate(L):
+                    if "wait_login()" in l.split("#")[0] and not l.lstrip().startswith("def "):
+                        near = " ".join(L[max(0, i - 1):i + 1])
+                        self.assertTrue("LOGOUT" in near or "out_" in near or "BaseException" in near, f"{f}:{i + 1}: {l.strip()}")
+
 
 class CountLine(unittest.TestCase):
     """what chkorder said about the photo list, also when something is printed after it (stderr comes last)"""

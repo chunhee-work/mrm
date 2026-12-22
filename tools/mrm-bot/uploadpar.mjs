@@ -13,7 +13,9 @@ const DOCVIEW=D=>`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRdoc&fus
 // The list counts as loaded when its footer text, a document row or the login form is there (the old test needed a "Load PDF/JPG" row,
 // so a case with no document waited the whole 8 s on the very first read).
 const ceil=(what,ms)=>console.error('uploadpar: '+what+' not ready after '+ms+' ms, going on');
-async function pdfRows(pg,D,wait){
+// hold: how long the row count must stand still. 1 s for the count BEFORE an upload (rows drawn in two steps: a short count would let an OLD document
+// count as the new one); 0.3 s while waiting for the new row, where only a count ABOVE that one ends the wait (review 2026-12-22)
+async function pdfRows(pg,D,wait,hold=300){
   await pg.goto(DOCVIEW(D),{waitUntil:'domcontentloaded'}).catch(()=>{});
   // review 2026-12-18: a list that has not loaded yet must read as -1 (unknown), never as 0 rows: with 0 the old rows of a put-back
   // case counted as "the new file landed". Loaded = a file row shows, or the page's own Upload Documents button (an empty list has it too).
@@ -25,19 +27,19 @@ async function pdfRows(pg,D,wait){
     const [n,drawn,login]=await pg.evaluate(()=>[[...document.querySelectorAll('tr')].filter(tr=>/^\s*\d+\s/.test(tr.innerText)&&/Load (PDF|JPG)/.test(tr.innerText)).length,/Documentation 1 per page|Upload Documents/i.test(document.body.innerText)||[...document.querySelectorAll('input')].some(e=>/Upload Documents/i.test(e.value||'')),!!document.querySelector('input[type=password]')]).catch(()=>[-1,false,false]);
     if(n!==last){last=n;same=Date.now();}
     if(login)return -1;   // the login form is no list: unknown
-    if((n>0&&Date.now()-same>=300)||(drawn&&n===0&&Date.now()-same>=1000)){ok=true;break;}
+    if((n>0&&Date.now()-same>=hold)||(drawn&&n===0&&Date.now()-same>=1000)){ok=true;break;}
   }
   if(!ok){ceil('the document list',wait);return -1;}
   return pg.evaluate(()=>[...document.querySelectorAll('tr')].filter(tr=>(/^\s*\d+\s/.test(tr.innerText)&&/Load PDF/.test(tr.innerText))).length).catch(()=>-1);
 }
 async function uploadOne(ctx,PLATE){
   const D=U[PLATE]; let done=0; const unconf=[];
-  const chk=await ctx.newPage(); let before=await pdfRows(chk,D,8000);
+  const chk=await ctx.newPage(); let before=await pdfRows(chk,D,8000,1000);
   for(const [fi,file] of D.files.entries()){
     // review r10: past the run's own limit no new upload is started (one closed after Start upload could still land): the rest are
     // left unconfirmed and RANOVER tells phase_a not to send any of them a second time
     if(Date.now()-RUN_T0>2200000){ for(const f of D.files.slice(fi)) unconf.push(f.fdesc); console.log(PLATE,'RANOVER: the upload run passed its 2200 s limit'); break; }
-    if(before<0) before=await pdfRows(chk,D,8000);   // the first read did not load: read again before every file, never guess
+    if(before<0) before=await pdfRows(chk,D,8000,1000);   // the first read did not load: read again before every file, never guess
     const page=await ctx.newPage();
     let pop=null, counted=false; page.on('popup',p=>{pop=p;});
     const note=()=>{counted=true; unconf.push(file.fdesc);};   // 2026-12-22: a file that was skipped is never silent (phase_a prints every line with "uploaded")
@@ -54,12 +56,16 @@ async function uploadOne(ctx,PLATE){
       pop.on('dialog',async d=>{await d.accept().catch(()=>{});});
       // the old 2 s, then setInputFiles' own 30 s wait for the file box: ends at once when the box is there or the login form shows
       if(!await pollUntil(pop,()=>!!document.querySelector('input[type=password],input[type=file]'),{timeout:32000,settle:200}))ceil('the upload popup',32000);
+      // the file box is in the page before the script that listens for the chosen file: a file set too early is never seen (no row; review 2026-12-22)
+      if(!await pollUntil(pop,()=>document.readyState==='complete',{timeout:3000,settle:0}))ceil('the script of the upload popup',3000);
       await pop.locator('input[type=file]').first().setInputFiles(file.path,{timeout:2000});
       // the old 2.5 s: the popup draws the type and name boxes after the file is chosen; filling them before they exist loses the values
       if(!await pollUntil(pop,()=>!!document.querySelector('select[name=FTYPE]')&&!!document.querySelector('[name=FDESC]'),{timeout:2500,settle:300}))ceil('the type and name boxes',2500);
       await pop.evaluate((fdesc)=>{var ft=document.querySelector('select[name=FTYPE]');if(ft)for(var i=0;i<ft.options.length;i++){if(/^Other$/i.test(ft.options[i].text.trim())){ft.value=ft.options[i].value;ft.dispatchEvent(new Event('change',{bubbles:true}));break;}}var fd=document.querySelector('[name=FDESC]');if(fd){fd.value=fdesc;fd.dispatchEvent(new Event('change',{bubbles:true}));}},file.fdesc);
       // 2026-12-22: a row's own Start button is disabled while the page still reads the file, and "Start upload" skips such a row for good
       if(!await pollUntil(pop,()=>{const b=document.querySelector('.template-upload .start');return !!b&&!b.disabled;},{timeout:10000,settle:200}))ceil('the Start button of the file',10000);
+      // no row for the file: nothing would be sent, so Start is not pressed and the long confirm wait is skipped (UNCONFIRMED, phase_a reads the list)
+      if(!await pop.evaluate(()=>!!document.querySelector('.template-upload')).catch(()=>true)){ console.error('uploadpar: the popup shows no row for the file, not sent'); throw new Error('no row'); }
       let st=false;
       try{ await pop.getByRole('button',{name:/Start upload/i}).first().click({force:true,timeout:3000}); st=true;}catch(e){}
       if(!st) await pop.evaluate(()=>{var b=[...document.querySelectorAll('button,a,input')].find(e=>/Start upload/i.test((e.innerText||e.value||'')));if(b)b.click();});
@@ -82,7 +88,7 @@ async function uploadOne(ctx,PLATE){
     if(pop) await pop.close().catch(()=>{});   // review r6: the upload popup is never left in the shared Chrome
     await page.close().catch(()=>{});
     // r9: an unconfirmed file may have landed during the drain: count again, or the next file would be "confirmed" by its row
-    if(unconf.includes(file.fdesc)) before=await pdfRows(chk,D,8000);
+    if(unconf.includes(file.fdesc)) before=await pdfRows(chk,D,8000,1000);
   }
   await chk.close().catch(()=>{});
   const page2=await ctx.newPage();

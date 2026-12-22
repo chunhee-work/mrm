@@ -192,6 +192,26 @@ def no_vendor(text: str) -> str:
     return re.sub(r"\s{2,}", " ", _VENDOR.sub("planner", t)).replace("planner planner", "planner")
 
 
+DOUBT_LINES = 10   # one plan's doubts on the case page
+DOUBT_LEN = 120    # a longer line is cut to its first sentence there (web case-text.ts LONG)
+
+
+def _plan_doubts(plan_file: str) -> list[str]:
+    """What the planner was not sure of (`flags` in its plan file), one line each for the case page: its reply is only a line of
+    counts, so without these the person who submits never sees them (review 2026-12-22)."""
+    try:
+        with open(plan_file, encoding="utf-8") as f:
+            flags = json.load(f).get("flags")
+    except (OSError, ValueError, AttributeError):
+        return []
+    said = [no_vendor(" ".join(x.split())) for x in ([flags] if isinstance(flags, str) else flags if isinstance(flags, list) else []) if isinstance(x, str)]
+    said = [x for x in dict.fromkeys(said) if x and not re.fullmatch(r"(none|no|n/?a|-)\.?", x, re.I)]
+    if len(said) > DOUBT_LINES:
+        said[DOUBT_LINES - 1:] = [f"{len(said) - DOUBT_LINES + 1} more doubts"]
+    lines = ["Step 2 plan to check: " + x for x in said]
+    return [x if len(x) <= DOUBT_LEN else x[:DOUBT_LEN - 1].rstrip() + "…" for x in lines]
+
+
 def _past_create(line: str) -> bool:
     """phase_a.py started a step after "4 ids" (its step headers are "== <n> <name>"): this case's create in Merimen is over (made,
     or stopped). Used only when creates are one at a time (the worker's own create step, __main__._creates_one_at_a_time); on
@@ -700,9 +720,10 @@ def old_select_parts_copies(home: str | None = None) -> list:
 
 
 def _fresh_draft(batch: str, plate: str) -> bool:
-    """The Step 2 draft (s2/tick_<P>.json, miss_<P>.json) made again on this run's final names, exactly as phase_b.py's step 4
-    does after the photo work. The planner beside the photos starts before that step, so without this its DRAFT and its list of
-    names with no catalogue item still came from the model's names (review 2026-12-18). No catalogue = nothing to draft from.
+    """The Step 2 draft (s2/tick_<P>.json, miss_<P>.json) made on this run's final names, exactly as phase_b.py's step 4 makes it.
+    The planner beside the photos starts about a second after the final names are written, maybe before that step has ended, so
+    without this its DRAFT and its list of names with no catalogue item could still come from the model's names (review 2026-12-18).
+    step2_plan.py writes each file whole, so both making it at once is no torn read. No catalogue = nothing to draft from.
     False = the draft could not be made: the plan then runs in the normal order."""
     t0 = time.time()
     h = os.path.expanduser("~/mrm-bot")
@@ -851,7 +872,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
                          f"plan by hand"[:400])
         return run
     if not run.ok:
-        run.photo_stage = not test and "2 photoplan:" in out  # phase_b.py's last line before its first write to Merimen
+        run.photo_stage = not test and "3 photos: start" in out  # phase_b.py's line right before its first write to Merimen
         return run
     names = _names_hash(batch, plate)
     if not test and not names:  # every guard below is per names: without them a second plan would be ticked on top of the first
@@ -899,6 +920,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
                 run.code = -signal.SIGTERM
             return run
         if not test and names:
+            run.lines += _plan_doubts(live)
             shutil.copyfile(live, copy)
             with open(mark, "w", encoding="utf-8") as f:
                 f.write(names)

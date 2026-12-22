@@ -249,7 +249,7 @@ def logged_in():
     return r.endswith("OK")
 
 
-def wait_login(start=False):
+def wait_login(start=False, unsure_ok=False):
     # 2026-12-06 Mac (ported 2026-12-11): start=True = the check at the top of a script. A parent script that checked less than 2 min ago
     # passes LOGIN_OK=<time> to its children (apply_plan -> finish -> checkall -> fillprices each checked again: ~2 s x 4 per case).
     # safe() after a logout in a script's output always checks for real (start=False); under MRM_WORKER that still ends the run (exit 75).
@@ -259,8 +259,10 @@ def wait_login(start=False):
                 return
         except ValueError:
             pass
+    # unsure_ok (2026-12-22): the same for a check that cannot tell (no Merimen tab with a session open): go on, every script says so itself when
+    # Merimen is logged out. Only after a script SAID that is "not known" a reason to wait: else a run with a good login waited for ever.
     ok = logged_in()
-    if ok is None and start:   # not known: go on, every script says so itself when Merimen is logged out
+    if ok is None and (start or unsure_ok):
         return
     if ok:
         os.environ["LOGIN_OK"] = str(time.time())
@@ -303,9 +305,10 @@ def safe(*a, retries=2, timeout=900, env=None):
     """run a script; if the output shows a logout, wait for the user's relogin and run it again"""
     for _ in range(retries + 1):
         o = run(*a, timeout=timeout, env=env)
-        if not any(x in o for x in LOGOUT) and "reading 'value'" not in o:
+        said = any(x in o for x in LOGOUT)
+        if not said and "reading 'value'" not in o:
             return o
-        wait_login()   # under MRM_WORKER a logout ends the run here (exit 75)
+        wait_login(unsure_ok=not said)   # under MRM_WORKER a logout ends the run here (exit 75)
         if os.environ.get("MRM_WORKER") == "1" and a and a[0] not in READ_ONLY:
             # 2026-11-29 website worker: never run a script again inside the same run (a create or an upload that broke after it
             # wrote would write twice); a put-back runs the whole phase again, with its worklist / PDF / photo checks first

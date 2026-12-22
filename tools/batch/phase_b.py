@@ -5,12 +5,17 @@
   TEST=1 ...   no Merimen writes: builds the final names + photoplan (PHOTOPLAN=<file> to write elsewhere) and the new draft plan only
 
 <db_dir> = ArtifactData dump of the 照片命名台 collections `names` and `orders` (naming.py final reads it).
-Steps per case: 1 final names (user edits + rules) -> 2 photoplan in the final order -> 3 photos (user 2026-11-04):
-  - not in Merimen yet (the user pressed 完成 before Phase A reached the upload) -> upload with the final names and order;
-  - already uploaded in Phase A with the model's names -> check Merimen = old plan, relabel_ui (changed names), reorder_ui
-    (changed order), check Merimen = new plan -> 4 new Step 2 draft from the final names, and the list of
-photo names that changed since the head start (= what the REVISE planning agent must look at). Then Claude: REVISE agent (only if
-something changed) -> apply_plan.py for these plates (ends with finish.py).
+Steps per case, in the order they run (the numbers are the ones in the printed lines; 4 runs before 3 since 2026-12-22):
+  1 final names (user edits + rules)
+  2 photoplan in the final order
+  4 new Step 2 draft from the final names, and the list of photo names that changed since the head start (= what the REVISE planning
+    agent must look at); then the marker db/names_ready_<PLATE> (all files the planner reads are written)
+  3 photos (user 2026-11-04). "3 photos: start" is printed first: nothing was written in Merimen before that line, so the worker puts
+    a run that crashed before it back by itself, and leaves one that broke after it for a person (playbook 06)
+    - not in Merimen yet (the user pressed 完成 before Phase A reached the upload) -> upload with the final names and order;
+    - already uploaded in Phase A with the model's names -> check Merimen = old plan, relabel_ui (changed names), reorder_ui
+      (changed order), check Merimen = new plan
+Then Claude: REVISE agent (only if something changed) -> apply_plan.py for these plates (ends with finish.py).
 """
 import json, os, re, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -227,6 +232,7 @@ def main():
             os.makedirs(os.path.join(b, "db"), exist_ok=True)
             mk = os.path.join(b, "db", f"names_ready_{p}"); tmp = mk + f".{os.getpid()}.tmp"
             open(tmp, "w").write(str(int(time.time()))); os.replace(tmp, mk)   # one atomic write
+    print("3 photos: start", flush=True)   # read by the worker (mac_run.photo_stage): the first write to Merimen of this run comes after this line
     up = [p for p in plates if not TEST and have[p][0] == 0]
     if WORKER and not TEST:  # an upload of this Phase B cut off by a logout: photos.py resumes after the photos already there
         up += [p for p in plates if p not in up and os.path.exists(os.path.join(b, f"phase_b_upload_{p}"))]
