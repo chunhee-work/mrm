@@ -80,6 +80,7 @@ async function ctxFor(view, lang) {
   return ctx;
 }
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: false }); };
+const whole = async (el) => assert.equal(await el.evaluate((b) => [...b.querySelectorAll("*")].some((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).textOverflow === "ellipsis")), false, "the button's words are cut off");
 const line = (page, id) => page.locator(`li[data-line="${id}"]`);
 
 try {
@@ -99,6 +100,7 @@ try {
       assert.match(await line(page, C[k]).innerText(), say, k);
     }
     assert.equal(await line(page, C.working).getByTestId("home-stop").count(), 0);
+    for (const k of ["manager", "workshop"]) await whole(line(page, C[k]).getByTestId("home-stop"));
     await shot(page, "stops-desktop");
   });
 
@@ -144,6 +146,8 @@ try {
     const again = await desk.request.post(`${BASE}/api/cases/${C.ours}/again`, { headers: { Origin: BASE } });
     assert.equal(again.status(), 200);
     assert.deepEqual(await jobs(C.ours), ["phase_a:queued"]);
+    await page.goto(`${BASE}/dashboard`); // the opened case window lies over the other lines
+    await page.getByTestId("home-list").waitFor();
   });
 
   await step("Try again is refused for a case of another account, without saying it exists", async () => {
@@ -226,6 +230,7 @@ try {
       await p.getByTestId("home-list").waitFor();
       const text = await p.getByTestId("home-list").innerText();
       assert.doesNotMatch(text, /stop\.[a-z]+/, lang);
+      await whole(line(p, C.manager).getByTestId("home-stop"));
       await line(p, C.merimen).getByTestId("home-row").click({ position: { x: 6, y: 6 } });
       assert.doesNotMatch(await line(p, C.merimen).getByTestId("home-stop-card").innerText(), /stop\.[a-z.]+/, lang);
       await c.close();
