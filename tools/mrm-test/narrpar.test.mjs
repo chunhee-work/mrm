@@ -4,7 +4,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startFake } from './fake.mjs';
-import { newNarrCase, narrRoutes, SLOTS } from './narrpage.mjs';
+import { newNarrCase, narrRoutes, SLOTS, PRESET } from './narrpage.mjs';
 
 const cases = {}; let f, seq = 100;
 before(async () => { f = await startFake(narrRoutes(cases)); });
@@ -35,6 +35,7 @@ function assertFull(r, tl = false) {
       assert.ok(p.checked.includes(String(s)), `slot ${s} not ticked in a save` + r.note);
     }
     assert.equal(p.title[530], 'WITHOUT PREJUDICE', r.note);
+    for (const s of [500, 510, 520, 540]) assert.equal(p.title[s], PRESET[s], `the preset title of ${s} was changed` + r.note);
     if (tl) { assert.ok(p.para[550].includes('TOTAL LOSS'), r.note); assert.equal(p.title[550], 'TOTAL LOSS', r.note); }
   }
 }
@@ -47,8 +48,27 @@ describe('narrpar', { concurrency: 8 }, () => {
     assertFull(r);
     assert.ok(r.out.split('\n').includes(`${r.plate} VERIFY: ${ALLOK}`), r.note);
     assert.ok(r.c.loads >= 2, 'the final check must reload the page' + r.note);
-    console.log(`# narrpar normal case: ${r.seconds.toFixed(1)} s (today about 34 s of fixed waits)`);
-    assert.ok(r.seconds < 15, `took ${r.seconds} s` + r.note);
+    assert.ok(!r.out.includes('WAIT TIMEOUT'), 'a wait ran to its ceiling in a good save' + r.note);   // b20: two of them in every case
+    console.log(`# narrpar normal case: ${r.seconds.toFixed(1)} s (13.4 s live in b20)`);
+    assert.ok(r.seconds < 12, `took ${r.seconds} s` + r.note);
+  });
+  test('a slow answer to Save is waited for: the reload never cuts it off, so there is no second save', async () => {
+    const r = await run({ lat: 8000 });
+    assert.equal(r.c.saves, 1, r.note); assertFull(r);
+    assert.ok(r.out.split('\n').includes(`${r.plate} VERIFY: ${ALLOK}`), r.note);
+    assert.ok(!r.out.includes('WAIT TIMEOUT'), r.note);
+  });
+  test('an OK box on the same page is pressed and the check goes on at once', async () => {
+    const r = await run({ answer: 'ok' });
+    assert.equal(r.c.saves, 1, r.note); assertFull(r);
+    assert.ok(r.out.split('\n').includes(`${r.plate} VERIFY: ${ALLOK}`), r.note);
+    assert.ok(!r.out.includes('WAIT TIMEOUT'), r.note);
+  });
+  test('nothing shows after Save: one WAIT TIMEOUT line, and the reload check still gives the answer', async () => {
+    const r = await run({ answer: 'none' });
+    assert.equal(r.c.saves, 1, r.note); assertFull(r);
+    assert.ok(r.out.includes(`${r.plate}: WAIT TIMEOUT no answer to Save in time`), r.note);
+    assert.ok(r.out.split('\n').includes(`${r.plate} VERIFY: ${ALLOK}`), r.note);
   });
   test('a paragraph the page draws late is never skipped: no save posts a missing or empty slot', async () => {
     const r = await run({ tabInit: 1800, gap: 500 });   // tab dead for 1.8 s, last slot drawn at 1.8 + 3.0 s
