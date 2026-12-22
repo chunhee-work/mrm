@@ -1,6 +1,8 @@
 """APPLYALL=1 end to end against a stand-in Merimen (fake_merimen.py): apply_plan.py -> applyall.mjs (Select Parts + Next) ->
 rows.mjs -> code prices (manual_prices.py) -> applyall.mjs (details, one Save) -> read-back. Run twice: the second run adds no row
-(2026-12-06 WYP5152: saved manual rows were not seen and were added again). Skipped where node's playwright-core or Chromium is missing."""
+(2026-12-06 WYP5152: saved manual rows were not seen and were added again). Skipped where node's playwright-core or Chromium is missing;
+.github/workflows/merimen-forms.yml runs all of it, the slow ones too (review 2026-12-22: no workflow did)."""
+import copy
 import json
 import os
 import shutil
@@ -27,6 +29,11 @@ def _pw_core():
     return None
 
 
+def _skip(why):
+    """Not available here: skipped, but a failure where all of the file was asked for (the workflow would be green over nothing)."""
+    (pytest.fail if os.environ.get("FAKE_MERIMEN_SLOW") == "1" else pytest.skip)(why)
+
+
 def _free_port():
     s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
 
@@ -35,8 +42,11 @@ def _free_port():
 def env(tmp_path):
     core = _pw_core()
     if not core or not shutil.which("node") or not shutil.which("openssl"):
-        pytest.skip("node playwright-core / openssl not available")
-    sync_api = pytest.importorskip("playwright.sync_api")
+        _skip("node playwright-core / openssl not available")
+    try:
+        from playwright import sync_api
+    except ImportError:
+        _skip("no playwright for Python")
     srv, port = fake_merimen.serve(str(tmp_path))
     cdp = _free_port()
     pw = sync_api.sync_playwright().start()
@@ -50,7 +60,7 @@ def env(tmp_path):
         except Exception:  # noqa: BLE001
             continue
     if b is None:
-        pw.stop(); srv.shutdown(); pytest.skip("no chromium")
+        pw.stop(); srv.shutdown(); _skip("no chromium")
     b.new_context().new_page()  # a context for connectOverCDP's contexts()[0]
     home = tmp_path / "home"; bot = home / "mrm-bot"
     (bot / "s2").mkdir(parents=True); (bot / "state").mkdir()
@@ -122,7 +132,7 @@ def test_applyall_delete_takes_only_the_exact_row_next_to_its_bracketed_twin(env
     assert ("Door Regulator Motor [LHF & RHR same]", "catalogue") in full, out
 
 
-@pytest.mark.skipif(os.environ.get("FAKE_MERIMEN_SLOW") != "1", reason="the old chain's fixed waits take ~4 min: FAKE_MERIMEN_SLOW=1")
+@pytest.mark.skipif(os.environ.get("FAKE_MERIMEN_SLOW") != "1", reason="two runs of the old chain, about 1 min: FAKE_MERIMEN_SLOW=1")
 def test_old_chain_reads_back_ticks_and_does_not_add_saved_manual_rows_twice(env):
     env["env"]["APPLYALL"] = "0"
     out, _ = _run(env)
@@ -136,7 +146,24 @@ def test_old_chain_reads_back_ticks_and_does_not_add_saved_manual_rows_twice(env
     assert len(st.rows) == n, out2
 
 
-@pytest.mark.skipif(os.environ.get("FAKE_MERIMEN_SLOW") != "1", reason="one run of the old chain, about 2 min: FAKE_MERIMEN_SLOW=1")
+@pytest.mark.skipif(os.environ.get("FAKE_MERIMEN_SLOW") != "1", reason="two runs of the old chain, about 1 min: FAKE_MERIMEN_SLOW=1")
+def test_the_same_plan_again_on_the_worker_changes_nothing(env):
+    """Review 2026-12-22: a case that was put back runs all of Step 2 again with the same plan. What Thatcham ticked by itself, a row a
+    person added and a price they typed stay, nothing is added twice, and no line says that something was taken off."""
+    env["env"].update(MRM_WORKER="1", MRM_ACCOUNT="TC0607")
+    st = env["state"]; st.thatcham = {"CLR": ["Door Front RH"]}
+    out, _ = _run(env)
+    assert st.sel["CLR"] == {"Door Front RH"} and "STOP" not in out, out
+    st.rows.append({"name": "Badge", "full": "Badge", "kind": "manual", "price": "20.00", "qty": "1", "cond": "Broken", "cmt": "by hand", "group": "10", "cp": None})
+    next(r for r in st.rows if r["full"] == "Bumper Clips")["price"] = "12.00"
+    before = copy.deepcopy((st.sel, st.rows, st.misc))
+    out, t = _run(env)
+    assert (st.sel, st.rows, st.misc) == before, out
+    assert "STOP" not in out and "TAKEN OFF" not in out, out
+    print(f"timing: {t:.1f} s")
+
+
+@pytest.mark.skipif(os.environ.get("FAKE_MERIMEN_SLOW") != "1", reason="two runs of the old chain, about 1 min: FAKE_MERIMEN_SLOW=1")
 def test_a_plan_made_again_for_new_photo_names_leaves_the_estimate_as_if_it_had_been_the_first_one(env):
     """Owner 2026-12-22 ("should never stop and ask user"): 完成 taken back, names changed, 完成 again. The worker takes off what only the
     earlier plan needed (tools/step2/replan.py); a tick and a row a person added in between stay."""

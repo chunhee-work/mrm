@@ -16,11 +16,12 @@ def safe(*a, env=None, **k):
     k = sum(1 for l in open(os.environ["CALLS"]) if json.loads(l)[0] == n)
     if n == "applyall.mjs": n += ":" + (env or {}).get("STAGE", "?")
     v = json.load(open(os.environ["ANSWERS"])).get(n, "")
+    if isinstance(v, int): raise SystemExit(v)   # Merimen logged out: the real safe() ends the run with 75 on the worker
     return v[min(k, len(v)) - 1] if isinstance(v, list) else v   # a list = one answer per call
 run = safe
 '''
 LOOKUP = 'DATA, OTHER_TIER = "", "other"\ndef load(): return []\ndef ref_info(*a): return None\n'   # no reference prices: only the fixed ones
-FIN = 'import os\nopen(os.environ["CALLS"] + ".fresh", "w").write(os.environ.get("FRESH", "?"))\n'
+FIN = 'import os, sys\nopen(os.environ["CALLS"] + ".fresh", "w").write(os.environ.get("FRESH", "?"))\nopen(os.environ["CALLS"] + ".plates", "w").write(" ".join(sys.argv[1:]))\n'
 SEL = {"CP": ["Bumper Front (1)"], "CL": ["N Bumper Front"], "CLR": [], "CM": [], "btns": ["Save"]}
 ROW = [["Bumper Front", "1", "100", "Dented", "Bumper Front", "catalogue", ""]]
 TWO = ["applyall.mjs", "applyall.mjs"]   # Select Parts + Next, then the details page
@@ -51,13 +52,13 @@ class Case(unittest.TestCase):
              "MANUAL_PRICES": "off", "LABOUR_TABLE": "off", **(env or {})}
         e.pop("MRM_WORKER", None); self.env = {**e, "MRM_WORKER": "1"} if worker else e
         return self.again()
-    def again(self):
-        """apply_plan.py on the case of the last go() (its files stay)"""
+    def again(self, plates=("TST1234",), code=0):
+        """apply_plan.py on the case of the last go() (its files stay); with an exit code other than 0 the text has what went to stderr too"""
         t = self.t; open(f"{t}/calls", "w").close()
-        r = subprocess.run([sys.executable, f"{t}/tools/step2/apply_plan.py", "TST1234"], capture_output=True, text=True, cwd=t, env=self.env)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = subprocess.run([sys.executable, f"{t}/tools/step2/apply_plan.py", *plates], capture_output=True, text=True, cwd=t, env=self.env)
+        self.assertEqual(r.returncode, code, r.stdout + r.stderr)
         calls = [json.loads(l) for l in open(f"{t}/calls")]
-        return [c[0] for c in calls], calls, r.stdout
+        return [c[0] for c in calls], calls, r.stdout + (r.stderr if code else "")
     def js(self, f): return json.load(open(f"{self.t}/mrm-bot/{f}"))
     def fresh(self): return open(f"{self.t}/calls.fresh").read()
     def then(self, plan, answers):
@@ -77,6 +78,16 @@ class ApplyPlan(Case):
     def test_a_select_parts_save_not_confirmed_stops_the_case(self):
         n, _, out = self.go({"ok": True}, sel={"ok": False, "stop": "STOP: Save not confirmed"}); self.assertEqual(n, TWO[:1], out)
         self.assertFalse(os.path.exists(f"{self.t}/calls.fresh"), "finish.py must not run on a stopped case")
+    # review 2026-12-22: a batch of the owner's own Mac; the website worker runs one case per run
+    def test_a_case_that_breaks_does_not_keep_the_others_from_finish(self):
+        self.go({"ok": True}, env={"APPLYALL": ""}); open(f"{self.t}/batch/ids.txt", "a").write("TST9999 7000002 800002\n")   # no plan file: one() raises
+        _, _, out = self.again(["TST9999", "TST1234"], 1)
+        self.assertEqual(open(f"{self.t}/calls.plates").read(), "TST1234"); self.assertIn("TST9999 broke in apply_plan.py", out)
+        self.assertRegex(out, r"(?m)^Traceback \(most recent call last\):\n(?:\s.*\n)+FileNotFoundError: ", "mac_run.parse reads it as Python prints it")
+    def test_a_logout_ends_the_whole_run_with_its_own_code(self):
+        self.go({"ok": True}, env={"APPLYALL": ""}); os.remove(f"{self.t}/calls.plates")
+        a = json.load(open(f"{self.t}/answers.json")); json.dump({**a, "tickall.mjs": 75}, open(f"{self.t}/answers.json", "w"))
+        n, _, _ = self.again(code=75); self.assertEqual(n, ["tickall.mjs"]); self.assertFalse(os.path.exists(f"{self.t}/calls.plates"), "finish.py must not run")
     def test_empty_conditions_only_fillempty(self):
         n, _, out = self.go({"why": ['empty conditions: ["Bumper Front"]']}); self.assertEqual(n, TWO + ["fillempty.mjs", "rows.mjs"], out)
         self.assertEqual(self.js("state/sel_TST1234_mine.json"), SEL); self.assertEqual(self.js("state/rows_TST1234_now.json"), ROW)

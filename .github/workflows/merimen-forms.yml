@@ -1,14 +1,15 @@
-# The tools/mrm-bot scripts against the fake Merimen pages of tools/mrm-test, in the runner's own Chrome (review 2026-12-22: these tests ran
-# only where someone thought of them; ci.yml cannot run them, it has no browser). Its own workflow, so it runs only when one of these files
-# changed and costs nothing on every other PR. Nothing here can reach the real Merimen: fake.mjs sends every host name to a local server.
+# The tools/mrm-bot scripts against the fake Merimen pages of tools/mrm-test, and tools/step2/apply_plan.py with those scripts on one whole
+# fake estimate (worker/tests/test_applyall_fake.py), in the runner's own Chrome (review 2026-12-22: these tests ran only where someone
+# thought of them; ci.yml cannot run them, it has no browser). Its own workflow, so it runs only when one of these files changed and costs
+# nothing on every other PR. Nothing here can reach the real Merimen: every host name goes to a local server.
 name: Merimen form tests
 
 on:
   push:
     branches: [main]
-    paths: ["tools/mrm-bot/**", "tools/mrm-test/**", "tools/naming-desk/template.html", ".github/workflows/merimen-forms.yml"]
+    paths: ["tools/mrm-bot/**", "tools/mrm-test/**", "tools/step2/**", "tools/batch/mrm.py", "tools/naming-desk/template.html", "worker/tests/fake_merimen.py", "worker/tests/test_applyall_fake.py", ".github/workflows/merimen-forms.yml"]
   pull_request:
-    paths: ["tools/mrm-bot/**", "tools/mrm-test/**", "tools/naming-desk/template.html", ".github/workflows/merimen-forms.yml"]
+    paths: ["tools/mrm-bot/**", "tools/mrm-test/**", "tools/step2/**", "tools/batch/mrm.py", "tools/naming-desk/template.html", "worker/tests/fake_merimen.py", "worker/tests/test_applyall_fake.py", ".github/workflows/merimen-forms.yml"]
 
 permissions:
   contents: read
@@ -16,12 +17,15 @@ permissions:
 jobs:
   forms:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
       - name: playwright-core where the scripts look for it (~/mrm-bot, as on the Mac)
         run: |
           mkdir -p ~/mrm-bot && cp tools/mrm-bot/package.json ~/mrm-bot/
@@ -31,3 +35,9 @@ jobs:
           FAKE_BROWSER="$(command -v google-chrome)" || { echo "no Google Chrome on this runner"; exit 1; }
           export FAKE_BROWSER
           node --test --test-concurrency=3 tools/mrm-test/*.test.mjs
+      - name: a whole estimate on the fake page (apply_plan.py)
+        env:
+          FAKE_MERIMEN_SLOW: "1"  # all of the file, and a missing browser is a failure here, never a skip
+        run: |
+          python -m pip install -r worker/requirements.txt
+          CHROME_BIN="$(command -v google-chrome)" PW_CORE_DIR="$HOME/mrm-bot/node_modules/playwright-core" python -m pytest worker/tests/test_applyall_fake.py -q

@@ -25,6 +25,7 @@ class State:
         self.rows = []  # {"name","full","kind","price","qty","cond","cmt","group","cp"}
         self.misc = {m: "0.00" for m in MISC}
         self.saves = {"sel": 0, "det": 0}
+        self.thatcham = {}  # {"CLR": [...]}: what Thatcham's Apply & Submit ticks by itself at the next Save of Select Parts, once
 
     def sync_rows(self):
         have = {r["cp"] for r in self.rows if r["cp"]}
@@ -130,6 +131,9 @@ def make_handler(st):
                     st.sel[k] = set(data.get(k) or [])
                 if "Bodyside Section Front RH" in st.sel["CL"]:
                     st.sel["CL"].discard("Front Pillar Outer RH")  # Merimen takes it off again (WYP5152)
+                for k, more in st.thatcham.items():
+                    st.sel[k] |= set(more)
+                st.thatcham = {}
             elif self.path == "/save_det":
                 st.saves["det"] += 1
                 keep = []

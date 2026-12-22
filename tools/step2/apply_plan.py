@@ -542,10 +542,19 @@ if _old:
     print(f"OLD COPIES: ~/mrm-bot has old copies of {', '.join(_old)}: {OLD_COPIES_FIX}, then run apply_plan.py again",flush=True)
     sys.exit(3)
 wait_login(True)
+CRASHED=[]
+def alone(p):
+    """one(); a case that breaks does not keep the other cases of the batch from finish.py (review 2026-12-22). Its traceback is printed as
+    Python prints it (mac_run makes it a stop of that case), finish.py leaves it out and this run ends with exit 1. A logout (SystemExit)
+    still ends the whole run."""
+    import traceback
+    try: one(p)
+    except Exception: NO_NEXT.add(p); CRASHED.append(p); print(f'{traceback.format_exc()}{p} broke in apply_plan.py: finish.py leaves it out',file=sys.stderr,flush=True)
 with ThreadPoolExecutor(int(os.environ.get('PAR', '5'))) as ex:
-    list(ex.map(one, sys.argv[1:]))
+    list(ex.map(alone, sys.argv[1:]))
 close_tabs_if_alone()
 # auto-fix + checks + sheet rows (tools/step2/finish.py); FINISH=0 to skip
 fin=[p for p in sys.argv[1:] if p not in NO_NEXT]
 if os.environ.get('FINISH','1')=='1' and fin:
     subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)),'finish.py')]+fin,env={**os.environ,'FINISH_FROM_APPLY':'1','FRESH':','.join(x for x in FRESH if x in fin)})
+if CRASHED: sys.exit(1)
