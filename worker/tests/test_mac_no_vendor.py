@@ -61,8 +61,9 @@ def test_phase_a_without_a_fresh_catalogue_runs_again_then_stops(tmp_path, monke
     import os
     import time as _t
 
-    from autopilot_worker import mac_phase, mac_plan
+    from autopilot_worker import mac_phase, mac_plan, mac_run
     from autopilot_worker.jobs import MAX_TRIES
+    from test_mac_run import FakeDriver, _case
 
     monkeypatch.setattr(mac_plan, "MRM_BOT", str(tmp_path))
     batch = tmp_path / "b"
@@ -71,29 +72,32 @@ def test_phase_a_without_a_fresh_catalogue_runs_again_then_stops(tmp_path, monke
     final = batch / "report" / "final_XX1.json"
     final.write_text("{}")
     monkeypatch.delenv("SPEC", raising=False)
-
-    class D:
-        attempts = 1
-
-    o = mac_phase._no_catalogue(str(batch), "XX1", D(), {})
-    assert o.job_state == "requeue" and "Step 2 catalogue not written" in o.event
-    D.attempts = MAX_TRIES
-    o = mac_phase._no_catalogue(str(batch), "XX1", D(), {})
-    assert o.job_state == "failed" and "Step 2 catalogue not written" in o.event and o.event.startswith("Phase A stopped on our side")
+    why = lambda *left: mac_phase._no_catalogue(str(batch), "XX1", left)  # noqa: E731
+    assert why() == "XX1: Step 2 catalogue not written by phase_a.py (step 12)"
+    # a report Merimen did not save leaves no catalogue: that is the reason the case shows
+    assert why("XX1: the Adjuster Report was not saved (Merimen said: x): check this in Merimen before submitting") == "XX1: the Adjuster Report was not saved (Merimen said: x)"
     final.unlink()
-    o = mac_phase._no_catalogue(str(batch), "XX1", D(), {})
-    assert o.job_state == "failed" and "wrote no final photo names" in o.event
+    assert why() == "XX1: phase_a.py wrote no final photo names (step 9)"
     final.write_text("{}")
     cat = tmp_path / "s2" / "cat_XX1.json"
     cat.write_text("{}")
     old = _t.time() - 3600
     os.utime(cat, (old, old))  # an older catalogue (an earlier case of the plate) is not this run's
-    assert mac_phase._no_catalogue(str(batch), "XX1", D(), {}) is not None
+    assert why()
     os.utime(cat, None)
-    assert mac_phase._no_catalogue(str(batch), "XX1", D(), {}) is None
+    assert why() is None
     cat.unlink()
     monkeypatch.setenv("SPEC", "0")
-    assert mac_phase._no_catalogue(str(batch), "XX1", D(), {}) is None
+    assert why() is None
+    monkeypatch.delenv("SPEC")
+
+    d = FakeDriver()
+    for d.attempts, state in ((1, "requeue"), (MAX_TRIES, "failed")):
+        o = mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path / "w"),
+                              runner=lambda *a, **k: mac_run.MacRun(phase="A", code=0, plate="BNN6055", lines=[f"== {n} step" for n in range(1, 13)]))
+        assert o.job_state == state and "wrote no final photo names" in o.event
+        assert len([x for x in o.script_lines if x.startswith("== ")]) == (12 if d.attempts == 1 else mac_phase.AGAIN_LINES)
+    assert o.event.startswith("Phase A stopped on our side")
 
 
 def test_create_data_gaps_wait_for_their_document_and_a_jev_outage_is_put_back():

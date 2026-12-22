@@ -233,5 +233,53 @@ class Step3(unittest.TestCase):
         self.assertEqual(end, "step 5"); self.assertEqual(len(self.runs), 1); self.assertEqual(self.ids, [self.W1, self.W2])
 
 
+class Redo(unittest.TestCase):
+    """The website worker's second try (REDO=5,6,7 ...): steps 1-4 find the case and make none, then only the steps named run."""
+    GOOD = "AAA1: PD=10.00 SP=0.00 L=30/30/30/30 | Betterment=5 yr(s) - 15%"
+
+    def main(self, redo, out=None, lanes=True):
+        """out = {script: its output}; -> how main() ended"""
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d); self.b = b = os.path.join(d, "batch"); H = os.path.join(d, "h"); self.ran = ran = []
+        for x in (os.path.join(b, "data"), os.path.join(b, "report"), os.path.join(b, "AAA1"), os.path.join(H, "s2")): os.makedirs(x)
+        for path, what in ((os.path.join(H, "model_opts_sinar.json"), {"TOYOTA": [{"v": "1", "t": "VIOS"}]}), (os.path.join(b, "report", "rows_AAA1.json"), []),
+                           (os.path.join(H, "report_batch.json"), {"AAA1": {"veh": {}}}),      # step 5 of the first run wrote it
+                           (os.path.join(b, "data", "AAA1.json"), {"case": {"veh": {"make": "TOYOTA", "modelValue": "1"}, "acc": {}}, "report": {"veh": {}}})):
+            with open(path, "w") as f: json.dump(what, f)
+        with open(os.path.join(b, "ids.txt"), "w") as f: f.write("AAA1 7000001 e1\n")
+        said = {"wl.mjs": "AAA1 7000001 e1\n", "disclabourpar.mjs": self.GOOD, "reportpar.mjs": "AAA1: dsp_selection ✅\nAAA1: names mgr=1 adj=1", **(out or {})}
+        def safe(name, *a, **k):
+            ran.append(name); return said.get(name, "")
+        stubs = {"H": H, "safe": safe, "wait_login": lambda *a, **k: None, "pick": lambda *a: {"pick": "1", "status": "OK", "text": "VIOS", "top": []},
+                 "WORKER": True, "REDO": redo, "LANES": lanes, "T": {}}
+        jev = types.ModuleType("judgments"); jev.ask = jev.answer = None      # never the outside service
+        done = types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        with contextlib.ExitStack() as st:
+            for k, v in stubs.items(): st.enter_context(mock.patch.object(A, k, v, create=True))
+            st.enter_context(mock.patch.object(A.subprocess, "run", lambda *a, **k: ran.append("python") or done))
+            st.enter_context(mock.patch.dict(sys.modules, {"judgments": jev}))
+            st.enter_context(mock.patch.object(sys, "argv", ["phase_a.py", b, "AAA1"])); o = io.StringIO(); st.enter_context(contextlib.redirect_stdout(o))
+            try: A.main(); end = "ended"
+            except SystemExit as e: end = f"exit {e.code}"
+        self.out = o.getvalue(); return end
+
+    def test_only_the_steps_named_run_in_the_order_of_lane_1(self):
+        for redo, want in ((["7"], ["wl.mjs", "narrpar.mjs"]), (["6", "7"], ["wl.mjs", "disclabourpar.mjs", "narrpar.mjs"]),
+                           (["7", "12", "6", "5"], ["wl.mjs", "reportpar.mjs", "pinkchk.mjs", "disclabourpar.mjs", "selcat2.mjs", "python", "narrpar.mjs"]),
+                           (["10"], ["wl.mjs", "chkorder.mjs", "python"])):
+            self.assertEqual(self.main(redo), "ended"); self.assertEqual([x for x in self.ran if x != "python" or "python" in want], want, self.out)
+            self.assertIn("already in ids.txt, not created again", self.out); self.assertIn("TIMING", self.out)
+
+    def test_rates_that_stay_wrong_are_said_and_the_run_goes_on(self):
+        self.assertEqual(self.main(["6", "7"], {"disclabourpar.mjs": "AAA1: PD=? SP=0 L=30/30/30/30 | Betterment=5 yr(s) - 15%"}), "ended")
+        self.assertEqual(self.ran, ["wl.mjs", "disclabourpar.mjs", "disclabourpar.mjs", "narrpar.mjs"]); self.assertNotIn("STOP", self.out)
+        self.assertIn("AAA1 rates still not as playbook 05 after two tries\n", self.out)
+        with open(os.path.join(os.path.dirname(self.b), "h", "report_batch.json")) as f: self.assertEqual(json.load(f)["AAA1"]["betterment"], "5 yr(s) - 15%")
+
+    def test_what_merimen_said_to_a_report_it_did_not_save_names_the_case(self):
+        rounds = "".join(f'\n   [{n}] {what} should be specified. -> []' for n, what in enumerate(("A", "B", "C", "JPJ Log Book No")))
+        self.assertEqual(self.main(["5"], {"reportpar.mjs": "AAA1: dsp_estmain ⛔" + rounds}), "ended")
+        self.assertIn("   AAA1: Merimen said: [1] B should be", self.out); self.assertIn("[3] JPJ Log Book No should be specified. -> []\n", self.out)
+
+
 if __name__ == "__main__":
     unittest.main()

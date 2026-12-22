@@ -812,14 +812,15 @@ def _fresh_catalogue(batch: str, plate: str) -> bool:
         return False
 
 
-def _no_catalogue(batch: str, plate: str, driver, common: dict):
-    """A live Phase A (SPEC on) that left no fresh catalogue runs again (the scripts skip what Merimen has). None = the catalogue is
-    there, or SPEC is not 1."""
+def _no_catalogue(batch: str, plate: str, left=()) -> str | None:
+    """Why a live Phase A (SPEC on) left no fresh catalogue: without it nothing can be ticked in Phase B, so the run did not end well. The
+    reason in Merimen comes first: a report that was not saved (run.left) leaves none. None = it is there, or SPEC is not 1."""
     if os.environ.get("SPEC", "1") != "1" or _fresh_catalogue(batch, plate):  # as phase_a.py: any value but 1 skips step 12
         return None
-    why = ("Step 2 catalogue not written by phase_a.py (step 12)" if os.path.exists(os.path.join(batch, "report", f"final_{plate}.json"))
-           else "phase_a.py wrote no final photo names (step 9)")
-    return _ours("A", f"{plate}: {why}", driver, "mac_phase_a", common)
+    if (report := next((x for x in left if "Adjuster Report was not saved" in x), None)):
+        return report.rsplit(": ", 1)[0]
+    return f"{plate}: " + ("Step 2 catalogue not written by phase_a.py (step 12)" if os.path.exists(os.path.join(batch, "report", f"final_{plate}.json"))
+                           else "phase_a.py wrote no final photo names (step 9)")
 
 
 def _lines(run: mac_run.MacRun, limit: int = TIMELINE_LINES, driver=None) -> list[str]:
@@ -904,21 +905,25 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
             driver.record(run.case_id, run.ext_id)
         except Exception:  # noqa: BLE001  (the outcome below stores the ids too)
             pass
+    if writes and run.ok and (why := _no_catalogue(batch, _plate(case), run.left)):
+        run.stops.append(why)
     odo = _odo_cost.pop(str(case.get("id") or ""), "")
     guesses = _guesses(batch, _plate(case))  # their rows come out of the script lines' share, so SCRIPT_ROWS still holds
-    # review r18: a report field Phase A had to guess is kept for the Phase B ready event (mac_run.phase_b reads
-    # phase_a_notes_<P>.json), on every outcome and never shrunk: a later run finds the field filled and cannot see the guess again
+    # kept for the Phase B ready event (mac_run.phase_b reads phase_a_notes_<P>.json): every report field Phase A had to guess, on every
+    # outcome and never shrunk, because a later run finds the field filled and cannot see the guess again (review r18); and what the
+    # last whole run could not put into Merimen in two tries (run.left). Never a test run's (r19)
     nf = os.path.join(batch, f"phase_a_notes_{_plate(case)}.json")
     try:
-        guessed = [str(n) for n in json.load(open(nf, encoding="utf-8")) or []]
+        kept = [str(n) for n in json.load(open(nf, encoding="utf-8")) or []]
     except (OSError, ValueError, TypeError):
-        guessed = []
-    new_g = [n for n in run.notes if "REPORT FIELD GUESSED" in n and n not in guessed] if writes else []  # r19: never a test run's
-    guessed += new_g
-    if new_g:
+        kept = []
+    guess = lambda n: "REPORT FIELD GUESSED" in n  # noqa: E731
+    now = kept if not writes else (list(dict.fromkeys([n for n in kept + run.notes if guess(n)]))
+                                   + (run.left if run.ok else [n for n in kept if not guess(n)]))
+    if now != kept:
         try:
             with open(nf, "w", encoding="utf-8") as f:
-                json.dump(guessed, f)
+                json.dump(now, f)
         except OSError:
             pass
     # review r11: phase_a.py keeps its Create press in the batch folder (create_submitted_<P>); with no case id back, the case says
@@ -936,8 +941,6 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
         return _failed(run, "A", driver, common)
     if not writes:
         return Outcome("done", event="Phase A test run (TEST=1): Merimen was not changed.", **common)
-    if (late := _no_catalogue(batch, _plate(case), driver, common)):
-        return late
     try:  # playbook 07 Step 2 head start: plan on the names the desk has now, while the user names (or Phase B's photo work runs)
         mac_headstart.start(batch, _plate(case))
     except Exception:  # noqa: BLE001  (no head start: Phase B plans in full, as before)
@@ -946,7 +949,7 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
     moves = case.get("status") in ("phase_a", None)
     nxt = ("phase_b" if done else "waiting_user") if moves else None
     return Outcome("done", case_status=nxt, enqueue=(["phase_b"] if nxt == "phase_b" else []), partial=False,
-                   event=("Phase A done by the batch scripts. 照片命名台 ready." + (" Check: " + "; ".join(guessed) if guessed else ""))[:EVENT_MAX], **common)
+                   event=("Phase A done by the batch scripts. 照片命名台 ready." + (" Check: " + "; ".join(now) if now else ""))[:EVENT_MAX], **common)
 
 
 def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runner=mac_run.phase_b, planner=mac_headstart.plan):

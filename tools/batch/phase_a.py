@@ -28,6 +28,10 @@ WORKER = os.environ.get("MRM_WORKER") == "1"   # 2026-11-29 website worker: the 
 # whole (_LaneOut), so the two lanes never cut into each other's lines.
 LANES = os.environ.get("LANES", "1") != "0"
 LANE_TAGS = not WORKER   # `L1| ` / `L2| ` in front of a lane's lines on the Mac only
+# website worker, 2026-12-22 (owner: "try for 1 time only, if can't then just pass"): REDO=5,6,7 = the steps 1-4 as always (they find the case
+# that is there and make none), then only these of 5, 6, 12, 7, 10, once more, one after the other. The worker asks for it at once after a
+# run whose lines say that such a step did not go through (mac_run.phase_a), then goes on with a note.
+REDO = [x for x in os.environ.get("REDO", "").split(",") if x]
 _TL = threading.local()   # .lane = "L1"/"L2" inside a lane thread, .step = the step it is in (for the error line)
 
 
@@ -779,7 +783,7 @@ def main():
         # Mac b19 2026-12-16: a save that did not reach the next page -> show Merimen's own message (was hidden: "JPJ Log Book No should be specified.")
         al = list(dict.fromkeys(l.strip() for l in out.splitlines() if re.match(r"^\s+\[\d+\] ", l)))
         if al:
-            print("   Merimen said: " + " | ".join(al[:3]), flush=True)
+            print("   " + (f"{ok[0]}: " if len(ok) == 1 else "") + "Merimen said: " + " | ".join(al[-3:]), flush=True)   # the last ones are what still held the save
         f = os.path.join(b, "_ids_ok.txt"); open(f, "w").write("".join(f"{p} {I[p][0]} {I[p][1]}\n" for p in ok))
         print("\n".join("   " + l for l in safe("pinkchk.mjs", f).splitlines()))
 
@@ -789,7 +793,8 @@ def main():
             print("   TEST: rates not saved"); return
         out = safe("disclabourpar.mjs", ",".join(ok), "session_base.txt", rf, timeout=1800)
         # playbook 05: verify by reload PD 10 / SP 0 / L 30x4 (without the Part Discount every later Save fails). A plate whose
-        # read-back is not that is set once more; still wrong -> the worker stops it with the reason (review 2026-12-05)
+        # read-back is not that is set once more; still wrong -> said, and the run goes on (owner 2026-12-06, 2026-12-22: the worker
+        # puts it on the case as a note)
         good = lambda l: re.search(r"PD=10(\.0+)? SP=0(\.0+)? L=30(\.0+)?/30(\.0+)?/30(\.0+)?/30(\.0+)?\b", l)  # noqa: E731
         # every plate of the step needs a good read-back line: one with no line at all (the script crashed before it) counts too
         fine = lambda txt, p: any(l.strip().startswith(p + ":") and good(l) for l in txt.splitlines())  # noqa: E731
@@ -803,10 +808,7 @@ def main():
             still = [p for p in bad if not fine(again, p)]
             if still:
                 print("\n".join("   " + l.strip() for l in again.splitlines() if l.strip()))
-                if WORKER:
-                    print(f"   STOP: {', '.join(still)} rates not saved (Part Discount 10 / Special 0 / Labour 30 not read back after two tries)")
-                    sys.exit(1)
-                print(f"   ⚠️ {', '.join(still)} rates still not as playbook 05 after two tries: set them in Merimen")
+                print(f"   ⚠️ {', '.join(still)} rates still not as playbook 05 after two tries" + ("" if WORKER else ": set them in Merimen"))
         rep = json.load(open(rf))
         for l in out.splitlines():
             m = re.match(r"(\S+): .*Betterment=(.+)$", l.strip())
@@ -1054,7 +1056,10 @@ def main():
         rows = rows[:2] + keep + list(new.values())
         open(f, "w").write("\n".join(rows) + "\n"); print("\n".join(rows))
 
-    if not LANES:
+    if REDO:
+        for n, fn in (("5", s5), ("6", s6), ("12", lambda: (s12(), headstart_early())), ("7", s7), ("10", s10)):
+            if n in REDO: fn()
+    elif not LANES:
         # LANES=0: one step after the other, the order before the lanes
         s5(); s6(); s9(); s12(); headstart_early(); s7(); s8(); s10(); s11()
     else:

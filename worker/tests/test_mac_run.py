@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shutil
 import time
 
 import pytest
@@ -24,7 +25,8 @@ A_OUT = """
 """
 
 
-RATES = "   BNN6055: names mgr=1 adj=1\n   BNN6055: PD=15 SP=0 L=30/30/30/30 | Betterment=5 yr(s) - 15%\n"
+RATES = "   BNN6055: names mgr=1 adj=1\n   BNN6055: PD=10.00 SP=0.00 L=30.00/30.00/30.00/30.00 | Betterment=5 yr(s) - 15%\n"
+SAVED = '   BNN6055: dsp_selection ✅\n   BNN6055 {"pink":[]}\n'
 B_OK = """4 BNN6055: new names ['Bonnet'] | removed -
    BNN6055 photos 3 plan 3 mismatch 0
 BNN6055: OK
@@ -59,20 +61,17 @@ def _batch(tmp_path, ids=True):
     return str(b)
 
 
-def test_parse_keeps_this_cases_lines_ids_timing_and_narratives(tmp_path):
+def test_parse_keeps_this_cases_lines_ids_and_timing(tmp_path):
     b = _batch(tmp_path)
     run = mac_run.parse("A", "BNN6055", 0, A_OUT, b)
     assert run.ok and run.case_id == "22549300" and run.ext_id == "998877" and run.timing["TOTAL"] == 222.0
-    assert run.narratives_ok is True
     assert not any("OTHER1" in l for l in run.lines) and any(l.startswith("== 3 create") for l in run.lines)
 
 
-def test_parse_stops_on_a_failed_narrative_a_missing_doc_and_a_stop_line(tmp_path):
+def test_parse_stops_on_a_stop_line_and_never_on_a_short_document_list(tmp_path):
     b = _batch(tmp_path)
-    bad = A_OUT.replace("540:✓T", "540:✗T").replace("Merimen = 3", "Merimen = 1   <-- MISSING, re-upload!")
-    run = mac_run.parse("A", "BNN6055", 0, bad, b)
-    assert not run.ok and run.narratives_ok is False
-    assert any("MISSING" in s for s in run.stops) and any("narratives did not verify" in s for s in run.stops)
+    # owner 2026-12-14: documents never stop a case
+    assert mac_run.parse("A", "BNN6055", 0, A_OUT.replace("Merimen = 3", "Merimen = 1   [short: not blocking, carrying on]"), b).ok
     run = mac_run.parse("A", "BNN6055", 1, "   STOP: workshop not matched -> ['BNN6055 FILL rep=1']\n", b)
     assert not run.ok and run.stops[0].startswith("STOP: workshop")
 
@@ -250,6 +249,35 @@ def test_a_guessed_report_field_is_told_on_phase_a_and_kept_for_the_ready_event(
     assert "ddlbLABTYPE" in open(os.path.join(seen["b"], "phase_a_notes_BNN6055.json")).read()
 
 
+def test_what_phase_a_could_not_do_is_told_on_its_event_and_kept_for_the_ready_event_until_a_clean_run(tmp_path):
+    """owner 2026-12-22 (never stop and ask): a Phase A step off after its second try is a note of the case, also on the ready event."""
+    off, seen = "BNN6055: the narratives (500-540) were not confirmed: check this in Merimen before submitting", {}
+    guess = "   BNN6055 REPORT FIELD GUESSED: ddlbLABTYPE (no match, the first option was picked: check in Merimen)\n"
+
+    def run(out, code=0, left=(), **outcome):
+        def runner(batch, plate, **k):
+            seen["b"] = batch
+            r = mac_run.parse("A", plate, code, out, _batch_ids(batch))
+            r.left = list(left)
+            r.notes += r.left
+            return r
+        o = mac_phase.phase_a(_case(), writes=True, driver=FakeDriver(), base=str(tmp_path), runner=runner)
+        with open(os.path.join(seen["b"], "phase_a_notes_BNN6055.json"), encoding="utf-8") as f:
+            return o, json.load(f)
+    o, kept = run(A_OUT + guess, left=[off])
+    assert o.job_state == "done" and off in o.event and [n for n in kept if n == off] and "ddlbLABTYPE" in kept[0] and len(kept) == 2
+    (tmp_path / "b").mkdir()
+    b = _batch(tmp_path / "b")
+    shutil.copy(os.path.join(seen["b"], "phase_a_notes_BNN6055.json"), b)
+    ready = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=lambda cmd, env, timeout: (0, B_OK))
+    assert ready.ok and off in ready.notes and any("ddlbLABTYPE" in n for n in ready.notes)
+    # a run that broke says nothing about the step: the note stays; the next whole run without it takes it away, the guess stays
+    o, kept = run("== 5 Adjuster Report\n", code=1)
+    assert o.job_state != "done" and off in kept
+    o, kept = run(A_OUT)
+    assert o.job_state == "done" and off not in o.event and len(kept) == 1 and "ddlbLABTYPE" in kept[0]
+
+
 def test_mac_phase_a_missing_field_waits_for_its_document(tmp_path):
     case = _case()
     case["case_data"]["client_vehicle"]["chassis_no"] = ""
@@ -298,24 +326,89 @@ def test_a_test_run_on_a_new_case_does_not_stop_on_the_worklist_line(tmp_path):
     assert not mac_run.parse("A", "BNN6055", 0, out, str(tmp_path / "c1")).ok  # a live create that is not in the worklist stops
 
 
+def _phase_a_runs(b, *outs, code=(0, 0), **k):
+    """mac_run.phase_a with a fake phase_a.py: the n-th run prints outs[n] and ends with code[n]. -> (the MacRun, the REDO of each run)"""
+    redo = []
+
+    def runner(cmd, env, timeout):
+        n = len(redo)
+        assert cmd[1].endswith("phase_a.py") and n < len(outs), redo
+        redo.append(env.get("REDO"))
+        return code[n], outs[n]
+
+    return mac_run.phase_a(b, "BNN6055", runner=runner, **k), redo
+
+
+GOOD_A = A_OUT + SAVED + RATES
+
+
 def test_the_remarks_behind_a_verify_line_do_not_change_the_answer(tmp_path):
     """narrpar.mjs (review 2026-12-22) says behind the five slots what a person may look at. Only the slots decide."""
     b = _batch(tmp_path)
-    ok = "== 7 narratives\n   BNN6055 VERIFY: 500:✓T 510:✓T 520:✓T 530:✓T 540:✓T (reads back changed: 500, 540) (not our title: 530)\n"
-    run = mac_run.parse("A", "BNN6055", 0, ok, b)
-    assert run.ok and run.narratives_ok is True
-    bad = "== 7 narratives\n   BNN6055 VERIFY: 500:✓T 510:✓0 520:✓T 530:✓T 540:✓T (reads back changed: 500)\n"
-    run = mac_run.parse("A", "BNN6055", 0, bad, b)
-    assert not run.ok and run.narratives_ok is False
+    said = GOOD_A.replace("540:✓T\n", "540:✓T (reads back changed: 500, 540) (not our title: 530)\n", 1)
+    run, redo = _phase_a_runs(b, said)
+    assert run.ok and redo == [None] and run.left == []
+    run, redo = _phase_a_runs(b, said.replace("510:✓T", "510:✓0", 1), "== 7 narratives\n   BNN6055 VERIFY: 500:✓T 510:✓T 520:✓T 530:✓T 540:✓T\n")
+    assert run.ok and redo == [None, "7"] and run.left == []
 
 
-def test_a_broken_narrative_page_or_no_verify_line_is_a_stop(tmp_path):
+@pytest.mark.parametrize("bad, steps, words", [
+    (A_OUT + '   BNN6055: dsp_estmain ⛔\n   BNN6055 {"pink":["sleX"]}\n   BNN6055: Merimen said: [0] Postcode should be specified. -> ["a=-"] | [1] JPJ Log Book No should be specified. -> []\n' + RATES,
+     "5,6,12,7", "the Adjuster Report was not saved (Merimen said: JPJ Log Book No should be specified.)"),
+    (A_OUT + "   BNN6055: ERR page closed\n" + RATES.split("\n", 1)[1], "5,6,12,7", "the Adjuster Report was not saved"),
+    (GOOD_A.replace('"pink":[]', '"pink":["sleX","sleTINTBRAND"]'), "5,6,7", "Adjuster Report fields are still empty (sleX)"),
+    (GOOD_A.replace('   BNN6055 {"pink":[]}\n', ""), "5,6,7", "the check for empty Adjuster Report fields did not run"),
+    (GOOD_A.replace("540:✓T", "540:✓0"), "7", "the narratives (500-540) were not confirmed"),
+    (GOOD_A.replace("   BNN6055 VERIFY: 500:✓T 510:✓T 520:✓T 530:✓T 540:✓T\n", "   BNN6055: ERR page closed\n"), "7", "the narratives (500-540) were not confirmed"),
+    (GOOD_A.replace("   BNN6055 VERIFY: 500:✓T 510:✓T 520:✓T 530:✓T 540:✓T\n", ""), "7", "the narratives (500-540) were not confirmed"),
+    (GOOD_A.replace("BNN6055 VERIFY: 500:✓T 510:✓T 520:✓T 530:✓T 540:✓T", "BNN6055: STOP no betterment read from Merimen (narratives not saved)"),
+     "6,7", "the narratives (500-540) were not saved, Merimen showed no betterment"),
+])
+def test_a_phase_a_step_that_did_not_go_through_is_done_once_more_then_it_is_a_note(tmp_path, bad, steps, words):
+    """Owner 2026-12-06 ("try for 1 time only, if can't then just pass") and 2026-12-22 ("never stop and ask user"): only the steps that did
+    not go through run again, at once; when they still do not, the case goes on and the note says what to look at."""
     b = _batch(tmp_path)
-    run = mac_run.parse("A", "BNN6055", 0, "== 7 narratives\n   BNN6055: ERR page closed\n", b)
-    assert not run.ok and "ERR" in run.stops[0]
-    run = mac_run.parse("A", "BNN6055", 0, "== 7 narratives\n   (12.0 s)\n", b)
-    assert not run.ok and run.narratives_ok is False
-    assert mac_run.parse("A", "BNN6055", 0, "== 7 narratives\n   TEST: narratives not saved\n", b, test=True).ok
+    run, redo = _phase_a_runs(b, bad, GOOD_A)
+    assert run.ok and redo == [None, steps] and run.left == [] and any(l == f"BNN6055: {words}: the worker does it once more" for l in run.lines)
+    assert run.timing["TOTAL"] == 444.0 and run.case_id == "22549300"
+    note = f"BNN6055: {words}: check this in Merimen before submitting"
+    run, redo = _phase_a_runs(b, bad, bad)
+    assert run.ok and redo == [None, steps] and run.left == [note] and run.lines[-1] == f"NOTE {note}"
+    # the second try breaks: the case has the step from the first run or it is a note, never a stop
+    run, redo = _phase_a_runs(b, bad, "Traceback (most recent call last):\n  File x\nKeyError: 'x'\n", code=(0, 1))
+    assert run.ok and run.left == [note]
+
+
+def test_rates_that_merimen_did_not_keep_are_a_note_without_a_third_try(tmp_path):
+    """phase_a.py's rates step sets them twice by itself."""
+    b, names = _batch(tmp_path), "   BNN6055: names mgr=1 adj=1\n   BNN6055: "
+    for line, shown in (("PD=? SP=0 L=30/30/30/30 | Betterment=5 yr(s) - 15%", " (Merimen shows PD=? SP=0 L=30/30/30/30)"),
+                        ("PD=0.00 SP=0.00 L=30/30/30/30 | Betterment=5 yr(s) - 15%", " (Merimen shows PD=0.00 SP=0.00 L=30/30/30/30)"),
+                        ("ERR page closed", "")):
+        run, redo = _phase_a_runs(b, A_OUT + SAVED + names + line + "\n")
+        assert run.ok and redo == [None]
+        assert run.left == [f"BNN6055: the discount and labour rates were not confirmed{shown}: check this in Merimen before submitting"]
+
+
+def test_a_photo_list_that_is_not_finished_after_phase_a_is_left_to_phase_b(tmp_path):
+    b = _batch(tmp_path)
+    short = GOOD_A + "BNN6055 photos 2 plan 3 mismatch 0\nBNN6055 photos still short (playbook 06)\n"
+    run, redo = _phase_a_runs(b, short, "BNN6055 re-uploaded missing photos 3 (once)\nBNN6055 photos 3 plan 3 mismatch 0\n")
+    assert run.ok and redo == [None, "10"] and not run.left and not any("Phase B finishes" in l for l in run.lines)
+    run, redo = _phase_a_runs(b, short, short)
+    assert run.ok and redo == [None, "10"] and not run.left and run.lines[-1] == "BNN6055: the photo list in Merimen is not finished: Phase B finishes it after 完成"
+
+
+def test_a_phase_a_that_broke_or_was_cut_off_is_not_judged(tmp_path):
+    b = _batch(tmp_path)
+    run, redo = _phase_a_runs(b, "== 5 Adjuster Report\nTraceback (most recent call last):\n  File x\nKeyError: 'x'\n", code=(1,))
+    assert not run.ok and redo == [None] and "crashed: KeyError" in run.stops[0] and not run.left
+    for code, what in ((mac_run.LOGGED_OUT, "logged_out"), (mac_run.CHROME_CHANGED, "chrome_changed"), (-15, "cut")):
+        run, redo = _phase_a_runs(b, "== 5 Adjuster Report\n", code=(code,))
+        assert not run.ok and redo == [None] and getattr(run, what) and not run.left
+        # the same while a step is done once more: the job is put back, nothing is said about the step
+        run, redo = _phase_a_runs(b, GOOD_A.replace("540:✓T", "540:✓0"), "== 7 narratives\n", code=(0, code))
+        assert not run.ok and redo == [None, "7"] and getattr(run, what) and not run.left and not any(l.startswith("NOTE") for l in run.lines)
 
 
 def test_apply_lines_that_did_not_land_stop_the_case(tmp_path):
@@ -478,18 +571,9 @@ def test_the_planners_doubts_are_lines_of_the_case(tmp_path, monkeypatch):
         assert want < 10 or told(run)[-1] == "Step 2 plan to check: 5 more doubts"
 
 
-def test_live_phase_a_needs_the_report_saved_and_no_pink_fields(tmp_path):
-    b = _batch(tmp_path)
-    good = A_OUT + '   BNN6055: dsp_selection ✅\n   BNN6055 {"pink":[]}\n' + RATES
-    assert mac_run.phase_a(b, "BNN6055", runner=lambda c, e, t: (0, good)).ok
-    old_copy = A_OUT + '   BNN6055: dsp_selection ✅\n   BNN6055 {"pink":[]}\n' + RATES.split("\n", 1)[1]  # a report saved, nobody named
-    assert "old copy" in mac_run.phase_a(b, "BNN6055", runner=lambda c, e, t: (0, old_copy)).stops[0]
-    for bad, why in ((A_OUT + '   BNN6055: dsp_estmain ⛔\n   BNN6055 {"pink":[]}\n' + RATES, "not saved"),
-                     (A_OUT + '   BNN6055: dsp_selection ✅\n   BNN6055 {"pink":[]}\n   BNN6055: PD=? SP=0 L=30/30/30/30 | Betterment=x\n', "rates"),
-                     (A_OUT + '   BNN6055: dsp_selection ✅\n   BNN6055 {"pink":["sleX"]}\n' + RATES, "pink"),
-                     (A_OUT + '   BNN6055: dsp_selection ✅\n' + RATES, "did not run")):
-        run = mac_run.phase_a(b, "BNN6055", runner=lambda c, e, t, o=bad: (0, o))
-        assert not run.ok and why in run.stops[-1]
+def test_a_report_saved_by_an_old_copy_of_the_script_is_a_stop_on_our_side(tmp_path):
+    run, redo = _phase_a_runs(_batch(tmp_path), A_OUT + SAVED + RATES.split("\n", 1)[1])  # a report saved, nobody named
+    assert not run.ok and redo == [None] and "old copy" in run.stops[0] and not mac_phase._USER.search(run.stops[0])
 
 
 def test_what_fails_on_our_side_is_put_back_until_the_last_try_and_then_asks_the_user_for_nothing(tmp_path, monkeypatch):
@@ -674,11 +758,12 @@ def test_phase_b_stops_writing_once_done_is_taken_back(tmp_path):
 def test_live_phase_a_stops_when_merimen_has_no_manager_or_adjuster_of_that_name(tmp_path):
     """Owner 2026-11-30: a name typed on the Details page that Merimen's list does not have must stop the case, never be skipped."""
     b = _batch(tmp_path)
-    good = A_OUT + '   BNN6055: dsp_selection ✅\n   BNN6055 {"pink":[]}\n' + RATES
-    assert mac_run.phase_a(b, "BNN6055", runner=lambda c, e, t: (0, good + "   BNN6055: names mgr=1 adj=1\n")).ok
+    assert _phase_a_runs(b, GOOD_A + "   BNN6055: names mgr=1 adj=1\n")[0].ok
     for line, who in (("mgr=0 adj=1", "Manager"), ("mgr=1 adj=0", "Adjuster"), ("mgr=0 adj=0", "Manager or Adjuster")):
-        run = mac_run.phase_a(b, "BNN6055", runner=lambda c, e, t, o=good + f"   BNN6055: names {line}\n": (0, o))
-        assert not run.ok and f"no {who} with the name" in run.stops[-1] and "Details page" in run.stops[-1]
+        for out in (GOOD_A, GOOD_A.replace("dsp_selection ✅", "dsp_estmain ⛔"), GOOD_A.replace("540:✓T", "540:✓0")):
+            run, redo = _phase_a_runs(b, out + f"   BNN6055: names {line}\n")   # at once, also beside a step that did not go through
+            assert not run.ok and redo == [None] and f"no {who} with the name" in run.stops[0] and "Details page" in run.stops[0]
+            assert mac_phase._USER.search(run.stops[0])
 
 
 def test_live_phase_b_needs_the_final_photos_and_clean_final_checks(tmp_path):
@@ -698,8 +783,8 @@ def test_fields_that_never_save_do_not_count_as_pink(tmp_path):
     from autopilot_worker.merimen_report import NEVER_SAVES
 
     f = sorted(NEVER_SAVES)[0]
-    out = A_OUT + '   BNN6055: dsp_selection ✅\n   BNN6055 {"pink":["%s"]}\n' % f + RATES
-    assert mac_run.phase_a(_batch(tmp_path), "BNN6055", runner=lambda c, e, t: (0, out)).ok
+    run, redo = _phase_a_runs(_batch(tmp_path), GOOD_A.replace('"pink":[]', '"pink":["%s"]' % f))
+    assert run.ok and redo == [None] and not run.left
 
 
 def test_mac_phase_a_stops_on_no_pdf_and_puts_back_an_unreadable_file_with_its_own_error(tmp_path):
@@ -1056,7 +1141,7 @@ def test_the_workers_own_chrome_port_reaches_the_scripts(tmp_path, monkeypatch):
 
     def runner(cmd, env, timeout):
         seen.setdefault("env", []).append(env)
-        return 0, A_OUT
+        return 0, GOOD_A
 
     b = _batch(tmp_path)
     mac_run.phase_a(b, "BNN6055", account="TC0607", runner=runner)

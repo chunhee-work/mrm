@@ -87,7 +87,6 @@ PHOTO_START = "3 photos: start"  # phase_b.py prints it right before its first w
 _STOP = [
     re.compile(r"\bSTOP\b"),
     re.compile(r"not in the worklist"),
-    re.compile(r"<-- MISSING"),
     re.compile(r"NEEDS A NAME"),
     re.compile(r"Traceback \(most recent call last\)"),
     _PHOTO_OFF,
@@ -109,6 +108,14 @@ _APPLY_NOTE = re.compile(r"did not fully land|not confirmed twice|AUTO MANUAL RO
 # plan #246; a stop until 2026-12-22): a note, without the tag
 _CHECK = re.compile(r"^(?:PRICE|HINGE) CHECK (\S+) (.+)$")
 _FINISH_OFF = "the final checks were switched off (FINISH=0): check the estimate before submitting"
+# Phase A's steps on a case Merimen has already. What did not go through is done once more at once (phase_a.py with REDO = only these
+# steps), then it is a note and the case goes on (owner 2026-12-06 14:40 "try for 1 time only, if can't then just pass", 2026-12-22 "it
+# all should be automatic, should never stop and ask user"). The rates step (6) has its own second try; a report that was not saved
+# leaves no catalogue (12). _checks_a says each of them in words.
+_REDO_A = {"report": ("5", "6", "12", "7"), "fields": ("5", "6", "7"), "rates": (), "betterment": ("6", "7"), "narratives": ("7",), "photos": ("10",)}
+_STEPS_A = ("5", "6", "12", "7", "10")  # the order they are done in
+_SOFT_A = re.compile(r": ERR |STOP no betterment read")  # a page that broke in one of these steps
+_RATES_OK = re.compile(r"10(\.0+)? 0(\.0+)? 30(\.0+)?(/30(\.0+)?){3}")  # playbook 05: Part Discount 10, Special 0, labour 30 x 4
 # naming.py prints these without the plate (one case = one batch, so they are this case's): the photo list was not built
 _SOFT_PHOTOS = re.compile(r"original photos not found|run `final` first")
 LOGGED_OUT = 75  # tools/batch/mrm.py wait_login under MRM_WORKER=1
@@ -131,7 +138,7 @@ class MacRun:
     case_id: str | None = None
     ext_id: str | None = None
     timing: dict = field(default_factory=dict)
-    narratives_ok: bool | None = None  # phase A: narrpar printed VERIFY with every slot ✓ and text
+    left: list[str] = field(default_factory=list)  # phase A: what did not go through in two tries, in words (told again on the ready event)
     undone: bool = False  # phase B: 完成 was taken back (or a name changed) during the run: nothing further was written
     logged_out: bool = False  # Merimen logged out during the run (tools/batch/mrm.py wait_login with MRM_WORKER=1: exit 75)
     chrome_changed: bool = False  # the account's own auto Chrome went away under the run (exit 76): put back, plan #254
@@ -141,8 +148,12 @@ class MacRun:
 
     @property
     def ok(self) -> bool:
-        return (self.code == 0 and not self.stops and self.narratives_ok is not False and not self.logged_out and not self.undone
-                and not self.chrome_changed)
+        return self.code == 0 and not self.stops and not self.undone and not self.cut
+
+    @property
+    def cut(self) -> bool:
+        """cut off half way (a logout, the account's Chrome gone, killed from outside): put back, nothing to judge"""
+        return self.logged_out or self.chrome_changed or self.code < 0
 
 
 # The worker's own keys, which no batch script reads (the scripts use the Chrome debug port, ~/mrm-bot sessions and TYPESAFE_API_KEY):
@@ -395,7 +406,6 @@ def stop_scripts() -> int:
 def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool = False, script: str = "") -> MacRun:
     run = MacRun(phase=phase, code=code, plate=plate)
     _keep_log(batch, phase, script, out)
-    narr_step = False
     in_tb = False
     for raw in out.splitlines():
         line = raw.strip()
@@ -425,8 +435,6 @@ def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool
         if line.startswith("CHROMECHANGED"):
             run.chrome_changed = True
             continue
-        if line.startswith("== 7 narratives"):
-            narr_step = True
         worklist = "not in the worklist" in line
         if any(rx.search(line) for rx in _NOTE) and plate in line:
             run.notes.append(line[:400])
@@ -437,10 +445,6 @@ def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool
         elif _SOFT_PHOTOS.search(line) or (any(rx.search(line) for rx in _SOFT) and not _SOFT_OK.search(line)):
             run.stops.append(f"{plate}: {line}"[:400])
             run.lines.append(line[:400])
-        m = _NARR.search(line)
-        if m and plate in line:
-            slots = re.findall(r"(\d{3}):(\S)(\S)", m.group(1))
-            run.narratives_ok = bool(slots) and all(c == "✓" and t == "T" for _, c, t in slots)
     if any(" crashed: " in x for x in run.stops):  # the error line says more than the bare "Traceback" header
         run.stops = [x for x in run.stops if not x.startswith("Traceback")]
     if code == LOGGED_OUT:
@@ -451,10 +455,6 @@ def parse(phase: str, plate: str, code: int, out: str, batch: str, *, test: bool
         return _ids_timing(run, phase, batch)  # not a stop for a person: the worker logs in again and puts the job back
     if code not in (0,) and not run.stops:
         run.stops.append(f"{script or ('phase_a.py' if phase == 'A' else 'phase_b.py')} ended with code {code}")
-    if phase == "A" and not test and narr_step and run.narratives_ok is None and not run.stops:
-        run.narratives_ok = False  # a live run reached the narratives and printed no VERIFY for this case
-    if phase == "A" and run.narratives_ok is False and not any("narrative" in s.lower() for s in run.stops):
-        run.stops.append(f"{plate}: narratives did not verify (500-540)")
     return _ids_timing(run, phase, batch)
 
 
@@ -528,51 +528,58 @@ def test_photoplan(batch: str) -> str:
     return path
 
 
-def _checks_a(plate: str, out: str) -> list[str]:
-    """A live Phase A must show the Adjuster Report saved (reportpar: "PLATE: dsp_… ✅") and an empty pink-box list (pinkchk:
-    'PLATE {"pink": []…}'). A check that printed nothing did not run: that is a stop too, never a pass."""
+def _checks_a(plate: str, out: str) -> tuple[list[str], dict[str, str]]:
+    """What a live Phase A must show for the case: the Adjuster Report saved (reportpar: "PLATE: dsp_… ✅") by a copy of the script that says
+    whom it picked, an empty pink-box list (pinkchk: 'PLATE {"pink": []…}'), the rates of playbook 05 on reload and every narrative ticked
+    with its text (narrpar: "PLATE VERIFY: 500:✓T …"). A check that printed nothing did not run: never a pass. The last line of each
+    counts, so `out` may hold the run and its second try. -> (the stops, {a key of _REDO_A: what did not go through, in words})."""
     p = re.escape(plate)
-    stops = []
+    stops, left = [], {}
     rep = re.findall(rf"^\s*{p}: (dsp_\w+ (?:✅|⛔))", out, re.M)
-    if not rep or not rep[-1].endswith("✅"):
-        stops.append(f"{plate}: Adjuster Report not saved ({rep[-1] if rep else 'no save line'})")
+    saved = bool(rep) and rep[-1].endswith("✅")
     # reportpar picks the Manager and Adjuster by the exact names the user saved; 0 = Merimen's list has no such name (owner
-    # 2026-11-30: never carry on with the wrong or no person).
+    # 2026-11-30: never carry on with the wrong or no person): the one thing here the user can mend, so it stops the case at once
     names = re.findall(rf"^\s*{p}: names mgr=(\d) adj=(\d)", out, re.M)
-    if not names and rep and rep[-1].endswith("✅"):
+    if names and (miss := [w for w, v in zip(("Manager", "Adjuster"), names[-1]) if v == "0"]):
+        stops.append(f"{plate}: Merimen's list has no {' or '.join(miss)} with the name saved on the Details page: "
+                     "correct the name there, then run the case again")
+    elif saved and not names:
         # a report saved by a copy that does not say whom it picked: the old script takes the first near match, never judged here
         stops.append(f"{plate}: reportpar.mjs in ~/mrm-bot is an old copy (no names line): FORCE=1 bash tools/mrm-bot/sync.sh install")
-    if names:
-        miss = [w for w, v in zip(("Manager", "Adjuster"), names[-1]) if v == "0"]
-        if miss:
-            # first: the case's line shows the first stop, and this is the one the user can mend (a report Merimen refused to save
-            # for want of the person would otherwise hide it)
-            stops.insert(0, f"{plate}: Merimen's list has no {' or '.join(miss)} with the name saved on the Details page: "
-                         "correct the name there, then run the case again")
-    rates = re.findall(rf"^\s*{p}: PD=(\S*) SP=(\S*) L=(\S*)", out, re.M)
-    if not rates or any(not v or "?" in v for v in rates[-1]):
-        stops.append(f"{plate}: discount and labour rates not read back (" + (" ".join(rates[-1]) if rates else "no rates line") + ")")
-    pink = re.findall(rf"^\s*{p} (\{{.*\}})\s*$", out, re.M)
-    try:
-        left = json.loads(pink[-1]).get("pink") if pink else None
-    except ValueError:
-        left = None
-    if left is None:
-        stops.append(f"{plate}: the pink-box check did not run")
+    if not saved:
+        said = re.findall(r"\[\d+\] (.*?) ->", (re.findall(rf"^\s*{p}: Merimen said: (.+)$", out, re.M) or [""])[-1])
+        left["report"] = "the Adjuster Report was not saved" + (f" (Merimen said: {said[-1][:140]})" if said else "")
     else:
-        from .merimen_report import NEVER_SAVES  # playbook 04: these stay pink whatever is saved
+        pink = re.findall(rf"^\s*{p} (\{{.*\}})\s*$", out, re.M)
+        try:
+            empty = json.loads(pink[-1]).get("pink") if pink else None
+        except ValueError:
+            empty = None
+        if empty is None:
+            left["fields"] = "the check for empty Adjuster Report fields did not run"
+        else:
+            from .merimen_report import NEVER_SAVES  # playbook 04: these stay pink whatever is saved
 
-        left = [f for f in left if f not in NEVER_SAVES]
-    if left:
-        stops.append(f"{plate}: Adjuster Report fields still pink: {', '.join(map(str, left))[:200]}")
-    return stops
+            if (empty := [f for f in empty if f not in NEVER_SAVES]):
+                left["fields"] = f"Adjuster Report fields are still empty ({', '.join(map(str, empty))[:200]})"
+    rates = re.findall(rf"^\s*{p}: PD=(\S*) SP=(\S*) L=(\S*)", out, re.M)
+    if not rates or not _RATES_OK.fullmatch(" ".join(rates[-1])):
+        left["rates"] = "the discount and labour rates were not confirmed" + (" (Merimen shows PD={} SP={} L={})".format(*rates[-1]) if rates else "")
+    seen = [m.group(1) for l in out.splitlines() if plate in l and (m := _NARR.search(l))]
+    slots = re.findall(r"(\d{3}):(\S)(\S)", seen[-1]) if seen else []
+    if not slots or not all(c == "✓" and t == "T" for _, c, t in slots):
+        if re.search(rf"^\s*{p}: STOP no betterment read", out, re.M) and not seen:
+            left["betterment"] = "the narratives (500-540) were not saved, Merimen showed no betterment"
+        else:
+            left["narratives"] = "the narratives (500-540) were not confirmed"
+    return stops, left
 
 
 def _photos_off(run: MacRun, out: str) -> str | None:
     """What is still wrong with the case's photos in Merimen after phase_b.py, in words for the case page ("" = nothing). None = the run
     did not end over its photos (a logout, a kill, a script that broke before the photo work, another stop beside them): it is judged like
     any other run. The last "PLATE photos N plan N mismatch N" line (chkorder.mjs) decides."""
-    if run.logged_out or run.chrome_changed or run.code < 0 or run.code == 124 or (run.code and PHOTO_START not in out):
+    if run.cut or run.code == 124 or (run.code and PHOTO_START not in out):
         return None
     broke = [s for s in run.stops if " crashed: " in s or "ended with code" in s]
     if [s for s in run.stops if s not in broke and not _PHOTO_OFF.search(s)]:
@@ -624,15 +631,50 @@ def _checks_b_finish(plate: str, out: str) -> list[str]:
     return stops
 
 
+def _left_a(run: MacRun, out: str) -> dict[str, str]:
+    """_checks_a and the photo lines of a live Phase A: what it finds of _REDO_A comes back in words and is no stop, the stops stay."""
+    stops, left = _checks_a(run.plate, out)
+    if any(_PHOTO_OFF.search(x) for x in run.stops):
+        left["photos"] = "the photo list in Merimen is not finished"
+    soft = [x for x in run.stops if _PHOTO_OFF.search(x) or _SOFT_A.search(x)]
+    hard = [x for x in run.stops if x not in soft]
+    run.stops = stops + hard + (soft if hard or run.code else [])
+    return left
+
+
 def phase_a(batch: str, plate: str, *, account: str = "TC0607", port: int | None = None, test: bool = False, done: bool = False, manager: str = "",
             adjuster: str = "", timeout: int = 7200, runner=_run) -> MacRun:
+    """phase_a.py; then once more only the steps that did not go through on a case that is in Merimen (_REDO_A), then the case goes on with
+    a note for each that still did not. A run that stopped before those steps, broke or was cut off is judged by mac_phase."""
     env = _env(batch=batch, account=account, test=test, done=done, plate=plate, manager=manager, adjuster=adjuster, port=port)
-    code, out = runner([sys.executable, _script("batch", "phase_a.py"), batch, plate], env, timeout)
+    cmd = [sys.executable, _script("batch", "phase_a.py"), batch, plate]
+    code, out = runner(cmd, env, timeout)
     run = parse("A", plate, code, out, batch, test=test)
-    if not test and run.ok:
-        run.stops += _checks_a(plate, out)
-    elif not test and (names := [x for x in _checks_a(plate, out) if "Merimen's list has no" in x]):
-        run.stops = names + run.stops  # the stop the user can mend shows first, whatever else stopped the run
+    if test or run.cut:
+        return run
+    left = _left_a(run, out)
+    if not run.ok:
+        return run
+    if (steps := [n for n in _STEPS_A if any(n in _REDO_A[k] for k in left)]):
+        code, more = runner(cmd, {**env, "REDO": ",".join(steps)}, timeout)
+        again = parse("A", plate, code, more, batch)
+        again.lines = run.lines + [f"{plate}: {w}: the worker does it once more" for k, w in left.items() if _REDO_A[k]] + again.lines
+        again.notes = run.notes + [n for n in again.notes if n not in run.notes]
+        both = [float(t.get("TOTAL") or 0) for t in (run.timing, again.timing)]
+        again.timing = {**run.timing, **again.timing, "TOTAL": round(sum(both), 1)}  # the browser minutes of both runs
+        run = again
+        if run.cut:
+            return run
+        left = _left_a(run, out + "\n" + more)
+        # what broke while a step was done once more stops nothing: the case has it from the first run, or it is in `left`
+        run.code, run.stops = 0, [x for x in run.stops if "Merimen's list has no " in x]
+    if run.ok:
+        for k, words in left.items():
+            if k == "photos":  # nobody has to look: phase_b.py finishes them and says what is still off then
+                run.lines.append(f"{plate}: {words}: Phase B finishes it after 完成")
+            else:
+                run.left.append(f"{plate}: {words}: check this in Merimen before submitting"[:400])
+                run.lines.append(f"NOTE {run.left[-1]}"[:400])
     return run
 
 
