@@ -22,6 +22,16 @@ Accepted with the change of 2026-12-22, not findings (each is written down where
 - With no page of the website open, only the document reads inside the upload's own request run; the others start when a page is opened.
 - The content of planner doubts and guesses stays English on a Chinese page; the heading is translated.
 - The first case page of a done case made before this change shows only the line of guesses.
+- Parts the worker takes off again after changed photo names (`tools/step2/replan.py`): a row a person added with the same name as one of the
+  worker's own cannot be told apart; of two catalogue rows with the same text the first one goes; with `APPLYALL=1` only the ticks of the plan
+  are recorded. `APPLYALL` stays off until a clean live run.
+- A newly saved login is checked at most 3 times (at once, after 1 minute, after 20 minutes). The Connection card asks for the state only during
+  the first 3 minutes after a save; later it shows the state at the next page load. A save of names only during a check renews its time stamp.
+- `retryStopped` starts the count of tries at 1 again. A stop of kind `check` has no button; the "close case" button has its own plan.
+- The old in-worker Merimen steps (`WORKER_MAC_SCRIPTS=off`) are not touched and not reviewed: whether they are removed is an open question for
+  the owner.
+- Not proven on the live site, only on fake pages and in unit tests: photos sent again in Phase B, the take-off of ticked parts, a create whose
+  case the worklist does not show. The pull request says so.
 
 Measured, so not to be raised again without a new measurement: in Chromium a page function waits while a form is on its way (a pending
 main-frame navigation), so a script can neither give up nor press OK again in that time. The tests that show it are in `tools/mrm-test`.
