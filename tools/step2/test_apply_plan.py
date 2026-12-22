@@ -208,9 +208,10 @@ class ChangedNames(Case):
         return self.then(NEW, {**ticked([LAMP], ["Headlamp Assembly LH"], [BUM, LAMP], ["Bumper Front", "Fender Front LH"], "off 1|2|0|0\n"), "rows.mjs": [json.dumps(r) for r in rows], **answers})
 
     def test_the_first_run_writes_down_what_it_brought_in(self):
-        r = self.first(); self.assertEqual(r["ours"], {"CP": [BUM, LAMP], "N": ["Bumper Front", "Fender Front LH"], "R": [], "CM": []})
+        r = self.first(); self.assertEqual((r["plan"], r["added"]), ({"CP": [BUM, LAMP], "N": ["Bumper Front"], "R": [], "CM": []}, {"CP": [], "N": ["Fender Front LH"], "R": [], "CM": []}))
         self.assertEqual((r["others"]["CP"], r["manual"], r["qty"]), ([], OLD["manual"], OLD["qty"])); self.assertNotIn("OFF", self.js("s2/apply_TST1234.json"))
         n, _, out = self.again(); self.assertNotIn("delrow.mjs", n); self.assertNotIn("TAKEN OFF", out); self.assertEqual(self.rec(), r, "the same plan again: nothing comes off")
+        self.assertNotIn("OFF", self.js("s2/apply_TST1234.json"), "not even what Thatcham added")
 
     def test_only_what_the_earlier_names_needed_comes_off(self):
         self.first(); n, calls, out = self.second([ALL[1:], CLEAN[:1] + ALL[2:], CLEAN[:1] + ALL[3:], CLEAN])   # Next took the bumper's row away, its clips stayed
@@ -218,7 +219,7 @@ class ChangedNames(Case):
         self.assertEqual(n, ["tickall.mjs", "selcheck.mjs", "gonext.mjs", "rows.mjs", "setqty.mjs", "rows.mjs", "delrow.mjs", "rows.mjs", "addparts.mjs", "estfill.mjs", "fillempty.mjs", "rows.mjs"], out)
         by = {c[0]: c for c in calls}; self.assertEqual(json.loads(by["setqty.mjs"][4]), {"Headlamp Assembly LH#1": "1"}); self.assertEqual(by["delrow.mjs"][4], "=Bumper Clips#1")
         self.assertIn("TST1234 TAKEN OFF (only the earlier photo names needed it): Bumper Front, Bumper Clips", out); self.assertNotIn("NOT TAKEN OFF", out); self.assertNotIn("STOP", out)
-        r = self.rec(); self.assertEqual(r["ours"], {"CP": [LAMP], "N": ["Headlamp Assembly LH"], "R": [], "CM": []}); self.assertEqual((r["manual"], r["qty"]), (NEW["manual"], {}))
+        r = self.rec(); self.assertEqual(r["plan"], {"CP": [LAMP], "N": ["Headlamp Assembly LH"], "R": [], "CM": []}); self.assertEqual((r["manual"], r["qty"], r["added"]["N"]), (NEW["manual"], {}, []))
 
     def test_a_row_that_stays_is_deleted_once_more_then_said(self):
         self.first(); stuck = CLEAN[:1] + ALL[2:]
@@ -236,9 +237,51 @@ class ChangedNames(Case):
 
     def test_a_save_that_did_not_go_through_leaves_both_plans_in_the_record(self):
         self.first(); n, _, out = self.second([ALL], **{"tickall.mjs": "STOP: Save not confirmed"}); self.assertEqual(n, ["tickall.mjs"], out)
-        self.assertEqual(self.rec()["ours"]["CP"], [BUM, LAMP]); self.assertEqual(self.rec()["manual"], OLD["manual"] + NEW["manual"])
+        self.assertEqual(self.rec()["plan"]["CP"], [BUM, LAMP]); self.assertEqual(self.rec()["manual"], OLD["manual"] + NEW["manual"])
         _, _, out = self.second([ALL[1:], CLEAN[:1] + ALL[2:], CLEAN[:1] + ALL[3:], CLEAN]); self.assertEqual(self.js("s2/apply_TST1234.json")["OFF"]["CP"], [BUM])
-        self.assertIn("TAKEN OFF", out); self.assertEqual(self.rec()["ours"]["CP"], [LAMP])
+        self.assertIn("TAKEN OFF", out); self.assertEqual(self.rec()["plan"]["CP"], [LAMP])
+
+    def test_a_run_that_stops_half_way_keeps_what_it_saw(self):
+        """before Next: what Thatcham added; right after the tick: what somebody else had ticked by then"""
+        self.first(); two = {**ticked([LAMP], ["Headlamp Assembly LH", "Roof Panel"], [BUM, LAMP]), "gonext.mjs": "STOP: Next did not load"}
+        n, _, out = self.second([ALL], **two); self.assertEqual(n, ["tickall.mjs", "selcheck.mjs", "gonext.mjs"], out)
+        self.assertEqual(self.rec()["added"]["N"], ["Fender Front LH", "Roof Panel"]); self.assertEqual(self.rec()["others"]["CP"], [])
+        self.first(); self.second([ALL], **{"tickall.mjs": 'before {"CP": ["99@1"], "N": ["Bumper Front"]}\nSTOP: Save not confirmed'}); self.assertEqual(self.rec()["others"], {"CP": ["99@1"], "N": [], "R": [], "CM": []})
+
+    def test_a_tick_that_stays_is_taken_off_once_more_then_said(self):
+        self.first(); on = lambda *a: ticked(*a)["selcheck.mjs"]; both = on([BUM, LAMP], ["Bumper Front", "Headlamp Assembly LH"])
+        n, _, out = self.second([ALL[1:], CLEAN[:1] + ALL[2:], CLEAN[:1] + ALL[3:], CLEAN], **{"selcheck.mjs": [both, on([LAMP], ["Headlamp Assembly LH"])]})
+        self.assertEqual(self.js("s2/untick_TST1234.json"), {"CP": [], "N": [], "R": [], "CM": [], "UN": [], "OFF": {"CP": [BUM], "N": ["Bumper Front"], "R": [], "CM": []}})
+        self.assertEqual(n[:5], ["tickall.mjs", "selcheck.mjs", "tickall.mjs", "selcheck.mjs", "gonext.mjs"], out); self.assertNotIn("NOT TAKEN OFF", out)
+        self.first(); n, _, out = self.second([ALL, ALL, ALL[:2] + ALL[3:]], **{"selcheck.mjs": both}); self.assertEqual(n.count("tickall.mjs"), 2, "once more, never a third time")
+        self.assertIn('TST1234 NOT TAKEN OFF (only the earlier photo names needed it; left on the estimate, check before submitting): ["Bumper Front", "N Bumper Front"]', out)
+        self.assertIn("TAKEN OFF (only the earlier photo names needed it): Bumper Clips\n", out); self.assertEqual(self.rec()["plan"]["CP"], [BUM, LAMP], "the record keeps both")
+
+    # playbook 07: a manual row carries its own comment, and addparts.mjs looks at the names only
+    REAR, FRONT = ["100", "Door Striker", "8.80", "1", "Rear RH"], ["100", "Door Striker", "8.80", "1", "Front RH"]
+    def test_a_second_row_of_a_name_is_added_beside_the_one_that_stands(self):
+        P = {**OLD, "manual": [self.FRONT, self.REAR], "qty": {}}; self.first(P, answers={**ticked([BUM, LAMP], ["Bumper Front"]), "rows.mjs": json.dumps(ALL[:2])})
+        for one in (self.REAR, self.FRONT):   # the run was put back after it had added one of the two
+            _, _, out = self.then(P, {**ticked([BUM, LAMP], ["Bumper Front"], [BUM, LAMP], ["Bumper Front"]), "rows.mjs": json.dumps(ALL[:2] + [row("Door Striker", "manual", cmt=one[4])])})
+            self.assertEqual([m[4] for m in self.js("s2/man_TST1234.json")], [one[4], "Front RH" if one is self.REAR else "Rear RH"], out)
+    def test_a_row_of_the_same_name_with_another_comment_is_replaced(self):
+        A, B = ({**NEW, "manual": [m]} for m in (self.FRONT, self.REAR)); page = lambda m: json.dumps(CLEAN[:1] + ([row("Door Striker", "manual", cmt=m[4])] if m else []))
+        now = ticked([LAMP], NEW["N"], [LAMP], NEW["N"])
+        for stop in ({}, {"gonext.mjs": "STOP: Next did not load"}):   # also when the run in between was cut off before the row was changed
+            with self.subTest(stop=stop):
+                self.first(A, answers={**ticked([LAMP], NEW["N"]), "rows.mjs": page(self.FRONT)})
+                if stop: self.then(B, {**now, **stop})
+                n, calls, out = self.then(B, {**now, "gonext.mjs": "at x", "rows.mjs": [page(self.FRONT), page(None), page(self.REAR)]})
+                self.assertEqual({c[0]: c for c in calls}["delrow.mjs"][4], "=Door Striker#1", out); self.assertEqual([m[4] for m in self.js("s2/man_TST1234.json")], ["Rear RH"])
+                self.assertLess(n.index("delrow.mjs"), n.index("addparts.mjs")); self.assertEqual([m[4] for m in self.rec()["manual"]], ["Rear RH"])
+
+    def test_what_a_person_typed_is_not_written_over(self):
+        P = {**OLD, "cmt": {"Bumper Front": "Lower"}}; mine = [row("Bumper Front", cmt="Lower"), *ALL[1:]]; self.first(P, answers={**ticked([BUM, LAMP], ["Bumper Front"]), "rows.mjs": json.dumps(mine)})
+        now = ticked([BUM, LAMP], ["Bumper Front"], [BUM, LAMP], ["Bumper Front"])
+        n, calls, out = self.then(P, {**now, "rows.mjs": json.dumps(mine)}); self.assertEqual((n.count("setqty.mjs"), n.count("setcmt.mjs")), (1, 1), out); self.assertNotIn("a person typed", out)
+        typed = [row("Bumper Front", cmt="Lower, cracked"), row("Headlamp Assembly LH", qty="5"), *ALL[2:]]
+        n, _, out = self.then(P, {**now, "rows.mjs": json.dumps(typed)}); self.assertEqual((n.count("setqty.mjs"), n.count("setcmt.mjs")), (0, 0), out)
+        self.assertIn('TST1234 kept the quantity a person typed: ["Headlamp Assembly LH 5"]', out); self.assertIn('TST1234 kept the comment a person typed: ["Bumper Front Lower, cracked"]', out)
 
     def test_a_tick_that_is_set_again_also_takes_the_old_ones_off_again(self):
         self.first(); two = ticked([LAMP], ["Headlamp Assembly LH"]); sc = json.loads(two["selcheck.mjs"])
@@ -252,13 +295,14 @@ class ChangedNames(Case):
 
     def test_what_was_ticked_before_the_worker_stays(self):
         P = {**OLD, "CP": [LAMP]}; self.first(P, answers={**ticked([BUM, LAMP], ["Bumper Front"], [BUM]), "rows.mjs": json.dumps(ALL)})
-        r = self.rec(); self.assertEqual((r["ours"]["CP"], r["others"]["CP"]), ([LAMP], [BUM]))
+        r = self.rec(); self.assertEqual((r["plan"]["CP"], r["others"]["CP"]), ([LAMP], [BUM]))
         self.then({**NEW, "CP": [], "N": []}, {**ticked([BUM], [], [BUM, LAMP]), "rows.mjs": json.dumps(CLEAN)}); self.assertEqual(self.js("s2/apply_TST1234.json")["OFF"]["CP"], [LAMP])
 
     def test_a_new_plan_with_no_part_takes_nothing_off(self):
         r = self.first(); n, _, out = self.then({"CP": [], "N": [], "R": [], "manual": []}, {})
         self.assertIn("TST1234 EMPTY PLAN: the new plan has no part, what the earlier photo names put on the estimate is left there", out)
         self.assertNotIn("delrow.mjs", n); self.assertNotIn("OFF", self.js("s2/apply_TST1234.json")); self.assertEqual(self.rec(), r)
+        self.second([ALL[1:], CLEAN[:1] + ALL[2:], CLEAN[:1] + ALL[3:], CLEAN]); self.assertEqual(self.js("s2/apply_TST1234.json")["OFF"]["CP"], [BUM], "a later plan with parts takes it off after all")
 
     def test_the_owners_own_run_keeps_no_record_and_takes_nothing_off(self):
         self.go({"ok": True}, OLD, cat=CATALOGUE, env={"APPLYALL": ""}, answers={**ticked([BUM, LAMP], ["Bumper Front"]), "rows.mjs": json.dumps(ALL)})
@@ -266,7 +310,7 @@ class ChangedNames(Case):
         self.assertFalse(os.path.exists(f"{self.t}/batch/ticked_TST1234.json"))
 
     def test_with_applyall_on_the_changed_names_go_the_way_of_the_old_chain(self):
-        self.first(env={"APPLYALL": "1"}); self.assertEqual(self.rec()["ours"]["CP"], [BUM, LAMP])
+        self.first(env={"APPLYALL": "1"}); self.assertEqual(self.rec()["plan"]["CP"], [BUM, LAMP])
         n, _, out = self.second([ALL[1:], CLEAN[:1] + ALL[2:], CLEAN[:1] + ALL[3:], CLEAN]); self.assertNotIn("applyall.mjs", n); self.assertIn("delrow.mjs", n); self.assertIn("TAKEN OFF", out)
 
     def test_the_price_record_follows_the_new_plan(self):   # else finish.py takes the worker's own delete for a person's, and the row is never added again

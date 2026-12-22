@@ -21,9 +21,10 @@ const got=await page.evaluate((T)=>{const lab=c=>{let t='';let n=c.nextSibling;w
  let u=0;document.querySelectorAll('input[type=checkbox][name=CL]').forEach(c=>{if((T.UN||[]).includes(lab(c))&&c.checked){c.click();u++;}});
  return {r:p+'|'+n+'|'+r+'|'+m+(T.UN?' untick '+u:''),before,off};},T),r=got.r;
 console.log('ticked',r);console.log('before',JSON.stringify(got.before));if(got.off)console.log('off',got.off);
-// review round 12: an untick-only run (apply_plan passes empty CP/N/R/CM with UN) that found nothing to untick saves nothing: no
-// Select Parts Save and no Thatcham round for nothing (the labels read differently, or Merimen already had them off)
-if(T.UN&&/^0\|0\|0\|0 untick 0$/.test(r)){console.log('untick nothing to save');await page.close().catch(()=>{});await b.close().catch(()=>{});console.log('at dsp_selection');process.exit(0);}
+// review round 12: an untick-only run (apply_plan passes empty CP/N/R/CM with UN, and OFF for what the first Save did not take off) that
+// found nothing to untick saves nothing: no Select Parts Save and no Thatcham round for nothing (the labels read differently, or Merimen
+// already had them off)
+if(T.UN&&/^0\|0\|0\|0 untick 0$/.test(r)&&!/[1-9]/.test(got.off)){console.log('untick nothing to save');await page.close().catch(()=>{});await b.close().catch(()=>{});console.log('at dsp_selection');process.exit(0);}
 const clk=async rx=>page.evaluate((rx)=>{const t=[...document.querySelectorAll('td[onclick]')].filter(e=>/MClk/.test(e.getAttribute('onclick'))).find(e=>new RegExp(rx).test((e.value||e.textContent||'').trim()));if(t){t.click();return 1}return 0},rx);
 const ok=async()=>{for(let i=0;i<3;i++){const o=await page.evaluate(()=>{const t=[...document.querySelectorAll('input,button')].find(e=>/^OK$/.test((e.value||e.innerText||'').trim())&&e.offsetParent!==null);if(t){t.click();return true;}return false;});if(!o)break;await page.waitForTimeout(1200);}};
 const sv=await clk('^Save$');console.log('save',sv);if(!sv)await stop('Select Parts has no Save button (the ticks were not saved)');await page.waitForTimeout(3500);

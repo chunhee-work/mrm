@@ -283,7 +283,8 @@ again and what becomes a note is in `egm-mac/design.md`, "What stops a case". Th
   only: the first live Phase B with a missing photo has to be watched.
 - **PNG and WebP photos** are made JPG by the worker: Merimen's photo list only counts JPG.
 - **Names changed after the parts were ticked:** plan again; the estimate ends as if the new plan had been the first one. Only what the
-  worker's own record (`ticked_<P>.json`) says it brought in is taken off, never what a person added. Worker only, not on the owner's Mac.
+  worker's own record (`ticked_<P>.json`) says it brought in is taken off, never what a person added. A quantity or comment a person typed since the
+  worker last read the rows is not written over either. Worker only, not on the owner's Mac.
 - **A car model Merimen does not list:** the nearest family name of the make, else the make's closest option, with a note. An unknown make
   stops on our side at once. **Colour nobody can read:** a second reader on up to 3 photos, two more tries, then left as it is with a note.
 - **A case made without an Adjuster** (not in our worklist) goes on with the two numbers the create printed.

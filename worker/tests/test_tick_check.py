@@ -88,14 +88,16 @@ def _tick_readback(tmp_path, reads, retick_out="at dsp_selection\n", prices_on=T
     import json as _json
     import re as _re
     src = (ROOT / "tools/step2/apply_plan.py").read_text()
-    body = src[src.index("def _tickall"):src.index("def price_manual")]
+    body = src[src.index("def off_of"):src.index("def price_manual")]
     _sg = importlib.util.spec_from_file_location("side_guard_tc", ROOT / "tools/step2/side_guard.py")
     sg = importlib.util.module_from_spec(_sg); _sg.loader.exec_module(sg)
+    _rp = importlib.util.spec_from_file_location("replan_tc", ROOT / "tools/step2/replan.py")
+    rp = importlib.util.module_from_spec(_rp); _rp.loader.exec_module(rp)
     (tmp_path / "state").mkdir(exist_ok=True)
     (tmp_path / "s2").mkdir(exist_ok=True)
     calls, stops = [], []
     ns = {"json": _json, "re": _re, "H": str(tmp_path), "B": str(tmp_path / "batch"), "os": os, "side_guard": sg,
-          "tick_check": tc, "time": __import__("time"),
+          "tick_check": tc, "replan": rp, "time": __import__("time"),
           "manual_prices": __import__("types").SimpleNamespace(on=lambda: prices_on),
           "_selcheck": lambda c, e, p: reads.pop(0) if reads else None,
           "run": lambda *a, **k: (calls.append(a[0]), retick_out)[1],   # a[3] = the apply file tickall gets

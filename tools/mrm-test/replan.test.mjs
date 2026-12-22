@@ -36,6 +36,12 @@ describe('the plan was made again for new photo names', { concurrency: 8 }, () =
     assert.equal(line(r, 'off '), '1|2|0|0', r.out + r.err); assert.match(r.out, /^thatcham (?!0)/m);
     assert.deepEqual([sorted(c.CP), sorted(c.CL)], [['10@1'], ['Bumper Front']]);
   });
+  test('tickall: what is still ticked after that Save goes in a second one; when nothing of it is ticked any more there is no Save', async () => {
+    const { c, tick } = make({ CP: new Set(['10@1', '20@2']), CL: new Set(['Bumper Front', 'Headlamp LH']) }), T = { UN: [], OFF: { CP: ['20@2'], N: ['Headlamp LH'], R: [], CM: [] } };
+    let r = await tick(T); assert.deepEqual([line(r, 'ticked '), line(r, 'off '), line(r, 'untick ')], ['0|0|0|0 untick 0', '1|1|0|0', undefined], r.out + r.err);
+    assert.deepEqual([sorted(c.CP), sorted(c.CL), c.saves.sel], [['10@1'], ['Bumper Front'], 1]);
+    r = await tick(T); assert.deepEqual([line(r, 'off '), line(r, 'untick '), line(r, 'at ')], ['0|0|0|0', 'nothing to save', 'dsp_selection'], r.out + r.err); assert.equal(c.saves.sel, 1);
+  });
   test('tickall: a first run says what was ticked before it and takes nothing off', async () => {
     const { c, tick } = make({ CP: new Set(['30@4']) });
     const r = await tick({ CP: ['10@1'], N: ['Bumper Front'] });

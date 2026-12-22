@@ -82,6 +82,9 @@ def _selcheck(c,e,p):
                 except ValueError: break
         __import__('time').sleep(2)
     return None
+def off_of(P):
+    """tickall.mjs' T.OFF: what only the earlier photo names needed (replan.py), when there is something."""
+    return {'OFF':P['_off']} if any((P.get('_off') or {}).values()) else {}
 def _tickall(p,c,e,T,name):
     """One tickall.mjs run on a retry / untick file: its STOP line, or a STOP when it printed no "at" line (Save not confirmed)."""
     json.dump(T,open(f'{H}/s2/{name}_{p}.json','w'))
@@ -145,10 +148,11 @@ def tick_readback(p,c,e,o,P=None,C=None):
     """After tickall (2026-12-06 Mac live test): read Select Parts back, tick once more what did not stick, read again.
     Owner 2026-12-06 ("all automated", no hand step in Merimen): a part that still does not stick, or is not on Select Parts,
     becomes a manual estimate row (auto_manual, added to P['manual'] before addparts; a misc is a printed line); the N labour Thatcham ticked for a
-    door / windscreen no photo asks for is unticked (one more Save). Labour Merimen takes off = a note. A Save that did not land
+    door / windscreen no photo asks for is unticked (one more Save), and with it what only the earlier photo names needed and is still
+    ticked. Labour Merimen takes off = a note. A Save that did not land
     (nothing of any kind ticked), or a page that cannot be read (after the tick or the untick Save) = a STOP (nostop; the worker puts the job back once by itself, §9). False = stop."""
     P=P if P is not None else {}
-    st=_selcheck(c,e,p)
+    st=_selcheck(c,e,p); twice=False
     # review round 16: the lost-Save rule on the FIRST read-back, before any re-tick: a re-tick that lands would hide a lost Save
     # (labour never saved, reported as "Merimen took it off"), and it is one more Save after one that did not land (PR 251)
     s1=(st or {}).get('sel') or {}
@@ -165,7 +169,7 @@ def tick_readback(p,c,e,o,P=None,C=None):
         # the retry file holds only the missing parts / misc: labour is never clicked a second time (N/R column swap)
         mv=lambda k:[m[len(k)+1:] for m in st['miss'] if m.startswith(k+' ')]
         # 'OFF' again: a Save that lost the new ticks may have lost the unticks too (what Thatcham needs it adds again)
-        o2,ts=_tickall(p,c,e,{'CP':mv('CP'),'N':[],'R':[],'CM':mv('CM'),**({'OFF':P['_off']} if P.get('_off') else {})},'apply2')
+        o2,ts=_tickall(p,c,e,{'CP':mv('CP'),'N':[],'R':[],'CM':mv('CM'),**off_of(P)},'apply2'); twice=True
         if ts: nostop(p,ts); return False
         o=o2   # the lost-Save check below counts the boxes of the last tickall
         st=_selcheck(c,e,p)
@@ -190,8 +194,11 @@ def tick_readback(p,c,e,o,P=None,C=None):
     un=side_guard.labour_to_untick(sel.get('CL'),side_guard.names_for(B,p,H),P.get('N') or [],side_guard.cp_labels(H,p))
     if un and not untick_on():   # review round 14: switch off -> the labour stays, but the person is told (a note)
         print(p,'THATCHAM LABOUR STILL TICKED (untick off):',json.dumps(un),flush=True); un=[]
-    if un:   # owner 2026-12-06: Thatcham's N labour for a door / windscreen with no photo is unticked here, not by a person
-        o3,ts=_tickall(p,c,e,{'CP':[],'N':[],'R':[],'CM':[],'UN':un},'untick')
+    now=lambda: {'CP':st.get('cp',P.get('CP')) or [],'N':sel.get('CL') or [],'R':sel.get('CLR') or [],'CM':sel.get('CM') or []}   # for replan.py
+    # 2026-12-22: a tick only the earlier photo names needed that is still there after one Save goes once more, in this same Save
+    stay=replan.common(P.get('_gone'),now()); keep=replan.minus(replan.minus(now(),stay),{'N':un})
+    if un or (any(stay.values()) and not twice):   # owner 2026-12-06: Thatcham's N labour for a door / windscreen with no photo is unticked here, not by a person
+        o3,ts=_tickall(p,c,e,{'CP':[],'N':[],'R':[],'CM':[],'UN':un,**({'OFF':stay} if any(stay.values()) else {})},'untick')
         # review round 13: a STOP of the untick run is a STOP, as on applyall's path (PR 251: no further Select Parts Save or
         # Thatcham press after a Save that was not confirmed; gonext would be both). §9 then runs it once more by itself
         if ts: nostop(p,ts); return False
@@ -200,7 +207,7 @@ def tick_readback(p,c,e,o,P=None,C=None):
             nostop(p,"STOP: selcheck.mjs gave no result or Select Parts did not load (the untick after Save could not be read back)"); return False
         if (P.get('CP') or P.get('CM')) and st3.get('n')==0:   # round 19: a misc-only plan too (as the first read-back)
             nostop(p,"STOP: Select Parts did not load (no part boxes on the page after the untick Save)"); return False
-        if not any(sel3.get(k) for k in ('CP','CL','CLR','CM')):   # review round 10: the lost-Save rule after the untick Save too
+        if any(keep.values()) and not any(sel3.get(k) for k in ('CP','CL','CLR','CM')):   # review round 10: the lost-Save rule after the untick Save too
             nostop(p,"STOP: Select Parts Save did not keep the ticks (nothing ticked after the untick Save)"); return False
         # review round 15: a planned part the untick Save dropped becomes a manual row too (never a silent drop)
         cp3=[m for m in (st3.get('miss') or []) if m.startswith('CP ') and m not in cp]
@@ -210,7 +217,7 @@ def tick_readback(p,c,e,o,P=None,C=None):
         if left: print(p,'THATCHAM LABOUR STILL TICKED (Merimen kept it):',json.dumps(left),flush=True)
         st,sel=st3,sel3
     open(f'{H}/state/sel_{p}_mine.json','w').write(json.dumps(sel))
-    P['_now']={'CP':st.get('cp',P.get('CP')) or [],'N':sel.get('CL') or [],'R':sel.get('CLR') or [],'CM':sel.get('CM') or []}   # for replan.py
+    P['_now']=now()
     return True
 def price_manual(p,c,e,P,C,rows=None):
     if P.get('_priced'): return   # applyall priced them before its det stage failed: the old chain keeps those prices
@@ -333,12 +340,20 @@ def copy_keys(C,manual,rows):
             if k!='manual': C.setdefault(f'{n}#{i}',plain)
             elif mine: C.setdefault(f'{n}#{i}',mine.pop(0) or plain)   # a manual row that is not the plan's (a person added it) is left alone
     return C
-def set_cmt(p,c,e,P,only=None,rows=None):
-    """The plan's comments; `only`: just these keys; `rows`: the page's rows when they are known already."""
+def typed_stays(p,rows,want,f,was,P,seen):
+    """Playbook 07: a quantity (f 'qty') or comment ('cmt') a person typed since the worker last read the rows (seen) is not written over."""
+    if not (was and rows): return want
+    out,typed=replan.keep_typed(rows,want,f,was,P,seen)
+    if typed: print(p,'kept the '+{'qty':'quantity','cmt':'comment'}[f]+' a person typed:',json.dumps(typed),flush=True)
+    return out
+def set_cmt(p,c,e,P,only=None,rows=None,keep=None):
+    """The plan's comments; `only`: just these keys; `rows`: the page's rows when they are known already; `keep`: takes out what must not be written."""
     C={k:v for k,v in P['cmt'].items() if only is None or k in only}
     if hinge_cmt.rule_on():   # plan #246 E: door hinge comments come from code (finish.py), never from the agent
         for k in [k for k in C if hinge_cmt.HINGE.search(k)]: print(p,'hinge comment left to the code rule:',k,'=',C.pop(k))
     C=copy_keys(C,P.get('manual') or [],lambda: rows or _rows(c,e))
+    if keep: C=keep(C)
+    if not C: return
     json.dump(C,open(f'{H}/s2/cmt_{p}.json','w')); o=run('setcmt.mjs',c,e,'session_base.txt',f'{H}/s2/cmt_{p}.json'); print('  cmt',[l[:200] for l in o.splitlines() if l.startswith('VERIFY ') or l=='VERIFY'][:1])
     for k in re.findall(r'^NOT SET (.+)$',o,re.M): print(p,'APPLY comment NOT SET',k,flush=True)   # a key that matched no row is never silent
     told=set(k.strip() for k in re.findall(r'^NOT SET (.+)$',o,re.M))
@@ -362,7 +377,7 @@ def fill_and_read(p,c,e,P,fill=True):
         # Only when the page has fewer manual rows than the plan: a row Merimen stores in other words would be billed twice
         on_page=sum(1 for r in manual_prices.page_rows(R) if r['kind']=='manual')
         if on_page<len(P['manual']) and manual_prices.missing_after_apply(P,R,plate=p,out=lambda l: None):
-            json.dump(P['manual'],open(f'{H}/s2/man_{p}.json','w'))
+            json.dump(replan.standing_first(R,P),open(f'{H}/s2/man_{p}.json','w'))
             run('addparts.mjs',c,e,'session_base.txt',f'{H}/s2/man_{p}.json','save'); fillempty(); R=_rows(c,e) or R
         manual_prices.missing_after_apply(_plan_manual(P),R,plate=p)
     side_guard.save_rows(f'{H}/state/rows_{p}_now.json',R)   # a failed read is never written (finish / checkall read the page)
@@ -375,26 +390,33 @@ def gonext(p,c,e):
     if not gs and not any(l.startswith('at ') for l in g.splitlines()): gs=['STOP: gonext.mjs gave no result (Next not confirmed)']
     if gs: nostop(p,gs[0])
     return not gs
-def take_off(p,c,e,P,was,R,lab):
+def take_off(p,c,e,P,was,R,lab,seen,b4):
     """2026-12-22: the photo names changed after the parts were ticked. Select Parts holds only the new plan by now (tickall.mjs OFF); here the
-    estimate follows (replan.py): the quantities and comments only the earlier plan gave, then its rows. Deleted once more by itself; what is
-    still there then is a note. True = the rows were read and nothing of the earlier plan is left."""
+    estimate follows (replan.py): the quantities and comments only the earlier plan gave, then its rows. Deleted once more by itself. A note
+    on the case: what is still there or still ticked then, and a row of the earlier plan that a person changed (it is left alone).
+    -> (nothing of the earlier plan is left, the rows as they are now)"""
     U=replan.undo(R,was,P)
     if U['qty']: set_qty(p,c,e,U['qty'])
     if U['cmt']: set_cmt(p,c,e,{'cmt':U['cmt']})
     if U['qty'] or U['cmt']: R=_rows(c,e)
-    go=replan.stay(R,was,P,P['_now'],lab); keys=replan.surplus(R,go)
+    now,name=P['_now'],lambda k: k[1:].rpartition('#')[0]
+    first,of,typed=replan.leftover(R,was,P,now,lab,seen); keys=first
     for _ in range(2):
         if not keys: break
         o=run('delrow.mjs',c,e,'session_base.txt','|'.join(keys)); print('  delrow',[l[:300] for l in o.splitlines() if l.startswith('deleted rows')][-1:])
-        R=_rows(c,e); keys=replan.surplus(R,go)
-    left=[k[1:].rpartition('#')[0] for k in keys] if R or not go else [x[0] for x in go.values()]+['(rows unreadable after the delete)']
-    off=[n for n in [lab.get(v,v) for v in replan.minus(was.get('ours'),P['_now'])['CP']]+[m[1] for m in replan.rows_gone(was,P)] if n not in left]
+        R=_rows(c,e); keys=replan.surplus(R,of)
+    left=[name(k) for k in keys]
+    if not R:   # nothing is known to be gone: every row the earlier plan had
+        left=[lab.get(v,v) for v in replan.minus(P['_gone'],now)['CP']]+[m[1] for m in replan.rows_gone(was,P)]
+        if left: left.append('(rows unreadable after the delete)')
+    came=replan.minus(replan.common(P['_gone'],b4),now)['CP']   # the ticks that were there and are off now; a row Merimen took away with them needs no delete
+    off=[n for n in dict.fromkeys([lab.get(v,v) for v in came]+[name(k) for k in first]) if n not in left]
     if off: print(p,'TAKEN OFF (only the earlier photo names needed it):',', '.join(off),flush=True)
+    still=replan.common(P['_gone'],now)
+    left+=typed+[lab.get(v,v) for v in still['CP']]+['N '+l for l in still['N']]+['R '+l for l in still['R']]+still['CM']
     if left: print(p,'NOT TAKEN OFF (only the earlier photo names needed it; left on the estimate, check before submitting):',json.dumps(left),flush=True)
     if '_had' in P: P['_had']=_manual_names(R)
-    P['manual']=replan.standing_first(was,P)
-    return bool(R) and not left
+    return bool(R) and not left,R
 SMALL=('empty conditions: ','qty not saved: ','comment not saved: ')   # each is put right by one script on the details page
 def short_repair(p,c,e,P,R):
     """2026-12-22: parts, labour, manual rows and paint are saved and read back; only conditions / quantities / comments did not stick ->
@@ -455,16 +477,14 @@ def one(p):
     # the photo names changed after the parts were ticked (replan.py): what only the earlier plan needed is taken off. The worker only: the
     # owner's own runs keep no record, so nothing is taken off there
     rec=f'{B}/ticked_{p}.json' if os.environ.get('MRM_WORKER')=='1' else None; was=replan.load(rec); more=replan.changed(was,P)
-    if more and not (P['CP'] or P.get('manual')):
-        print(p,'EMPTY PLAN: the new plan has no part, what the earlier photo names put on the estimate is left there',flush=True); more=False; rec=None; was={}; P['_empty']=True
-    if more: P['_off']=replan.minus(was.get('ours'),P)
+    seen=replan.last_read(f'{H}/state/rows_{p}_now.json',was)   # before this run writes the file
+    P['_gone'],P['_off']=replan.gone(was,P),replan.off(was,P)
+    if more and not (P['CP'] or P.get('manual')):   # the record keeps both plans, so a later plan with parts takes this one's leftovers off
+        print(p,'EMPTY PLAN: the new plan has no part, what the earlier photo names put on the estimate is left there',flush=True); more=False; P['_empty']=True; P['_gone']=P['_off']={}
     replan.save(rec,replan.both(was,P))
-    def ticks(): json.dump({'CP':P['CP'],'N':P['N'],'R':P['R'],'CM':P.get('CM',[]),**({'OFF':P['_off']} if more else {})},open(f'{H}/s2/apply_{p}.json','w'))   # parts + labour + misc in ONE save
+    def ticks(): json.dump({'CP':P['CP'],'N':P['N'],'R':P['R'],'CM':P.get('CM',[]),**off_of(P)},open(f'{H}/s2/apply_{p}.json','w'))   # parts + labour + misc in ONE save
     ticks(); one_tab=applyall_on() and not more   # applyall.mjs takes nothing off
-    if one_tab:
-        done=applyall(p,c,e,P,C)
-        if done is True: replan.save(rec,replan.after(was,P,{},P))
-        if done: return
+    if one_tab and applyall(p,c,e,P,C): return
     if (P.get('_auto') or {}).get('items'):
         # review round 11: applyall's sel stage made manual rows of some parts and its det stage failed: the old chain must not tick
         # those parts again (Merimen may keep the tick this time: catalogue row + manual row = billed twice)
@@ -475,16 +495,21 @@ def one(p):
     # STOP like gonext's: gonext (another save) does not run and nothing more is written; selstate reads the ticks back below
     ts=[l.strip() for l in o.splitlines() if l.strip().startswith('STOP')]
     if not ts and not any(l.startswith('at ') for l in o.splitlines()): ts=['STOP: tickall.mjs gave no result (Save not confirmed)']
+    b4=replan.before(o)   # what was ticked before this run goes into the record also when it stops here
+    if one_tab: b4=replan.minus(b4,P)   # applyall.mjs' first stage ticked them in this same run
+    replan.save(rec,replan.both(was,P,b4))
     if ts: nostop(p,ts[0]); return
-    if not tick_readback(p,c,e,o,P,C) or not gonext(p,c,e): return
-    lab={v:side_guard.label(l) for v,l,*_ in C.get('cat') or []}; R=_rows(c,e) if was else None
-    if R and replan.missing(R,P,P['_now'],lab):   # a second save of Select Parts can lose a row (playbook 08): Next once more
+    if not tick_readback(p,c,e,o,P,C): return
+    replan.save(rec,replan.both(was,P,b4,P['_now']))   # with what Thatcham added; before Next, which can stop too
+    if not gonext(p,c,e): return
+    lab=tick_check.full_names(C); R=_rows(c,e) if was else None
+    if R and replan.missing(R,was,P,P['_now'],lab):   # a second save of Select Parts can lose a row (playbook 08): Next once more
         if not gonext(p,c,e): return
         R=_rows(c,e)
     price_manual(p,c,e,P,C,R)
-    done=not more or take_off(p,c,e,P,was,R,lab); b4=replan.before(o)
-    if one_tab: b4=replan.minus(b4,P)   # applyall.mjs' first stage ticked them in this same run
-    replan.save(rec,replan.after(was,P,b4,P['_now']) if done else replan.both(was,P))   # not all of it is off: the record keeps both plans, so the next run tries again
+    done,R=take_off(p,c,e,P,was,R,lab,seen,b4) if more else (not P.get('_empty'),R)
+    replan.save(rec,replan.after(was,P,b4,P['_now']) if done else replan.both(was,P,b4,P['_now']))   # not all of it is off: the record keeps both plans, so a later run (other names, or put back) tries again
+    if R: P['manual']=replan.standing_first(R,P)
     if P.get('manual'):
         json.dump(P['manual'],open(f'{H}/s2/man_{p}.json','w'))
         for _try in range(2):   # 2026-11-12 batch 11: TCH1133/VGL7278 came back 'manual []' (tab closed by another run) -> retry once
@@ -500,8 +525,10 @@ def one(p):
     if not any('PDC filled' in l for l in est):   # review r17: the details page never loaded twice: conditions, misc and paint were not written
         for l in o.splitlines():
             if 'estimate details page did not load' in l: print(p,'ESTIMATE DETAILS NOT SET:',l.strip()[:120],flush=True); break   # r18: not the after-Save check
-    if P.get('qty'): set_qty(p,c,e,P['qty'])
-    if P.get('cmt'): set_cmt(p,c,e,P)
+    T=_rows(c,e) if was and (P.get('qty') or P.get('cmt')) else None
+    Q=typed_stays(p,T,P.get('qty') or {},'qty',was,P,seen)
+    if Q: set_qty(p,c,e,Q)
+    if P.get('cmt'): set_cmt(p,c,e,P,rows=T,keep=lambda K: typed_stays(p,T,K,'cmt',was,P,seen))
     fill_and_read(p,c,e,P)
 
 # several cases at once (one tab each). PAR=5 by default; lower it if Merimen gets unstable.

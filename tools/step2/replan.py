@@ -1,20 +1,25 @@
 """Step 2 on a case the worker already ticked: the photo names changed after 「完成」, so the plan was made again. Ticking only adds, so what
 only the earlier plan needed would stay on the claim. Owner 2026-12-22 ("it all should be automatic, should never stop and ask user"):
-apply_plan.py takes it off, so the estimate ends as if the new plan had been the first one. What a person added is never touched.
+apply_plan.py takes it off, so the estimate ends as if the new plan had been the first one. What a person added or typed is never touched
+(playbook 07).
 
-<batch>/ticked_<PLATE>.json (written by apply_plan.py under the worker only) says what stands in Merimen because of the worker:
-  ours     what is ticked on Select Parts because of the worker: the plan's ticks and what Thatcham added for them. Thatcham's own adds
-           go off too: its next Apply & Submit adds again what the new plan's parts need (playbook 07: such an untick does not stick)
-  others   what was ticked before a run of the worker and is not its own
+<batch>/ticked_<PLATE>.json (written by apply_plan.py under the worker only) says what stands on Select Parts because of the worker:
+  plan     the plan's own ticks
+  added    what Thatcham added for them. It goes off only together with a tick of the plan: Thatcham's next Apply & Submit adds again what
+           the new plan's parts need (playbook 07: such an untick does not stick)
+  others   what was ticked before a run of the worker and is neither of the two
   manual, qty, cmt   the plan's manual rows, quantities and comments
-ours / others = {"CP": [catalogue values], "N": [labels], "R": [labels], "CM": [labels]}.
-Written twice in a run: before anything is ticked (earlier plan + new plan: a run cut off half way must still know both), and when the
-earlier plan's things are off. A run cut off between its Save and the read-back does not know what Thatcham added: that counts as others.
-APPLYALL=1 (off by default): applyall.mjs does not say what was ticked before it, only the plan's own ticks are recorded then."""
+  since    when the record was begun
+plan / added / others = {"CP": [catalogue values], "N": [labels], "R": [labels], "CM": [labels]}.
+While a run is under way it holds the earlier plan and the new one (a run cut off half way must still know both); the new one alone once
+the earlier plan's things are off. What stands on the estimate is read from the page, never taken from the record.
+Not known: what Thatcham added in a run that was cut off between its Save and the read-back, and in gonext.mjs's own round (both count as
+others on a later run). APPLYALL=1 (off by default): applyall.mjs does not say what was ticked before it."""
 import json
 import os
 import re
-from collections import Counter
+import time
+from collections import Counter, namedtuple
 
 KINDS = ("CP", "N", "R", "CM")
 
@@ -36,17 +41,25 @@ def save(path, rec):
     os.replace(path + ".tmp", path)
 
 
+def _list(d, k):
+    return (d or {}).get(k) or []
+
+
 def minus(a, b):
     """{kind: what a has and b has not}; None = nothing."""
-    return {k: [x for x in (a or {}).get(k) or [] if x not in ((b or {}).get(k) or [])] for k in KINDS}
+    return {k: [x for x in _list(a, k) if x not in _list(b, k)] for k in KINDS}
+
+
+def common(a, b):
+    return {k: [x for x in _list(a, k) if x in _list(b, k)] for k in KINDS}
 
 
 def plus(a, b):
-    return {k: list(dict.fromkeys(((a or {}).get(k) or []) + ((b or {}).get(k) or []))) for k in KINDS}
+    return {k: list(dict.fromkeys(_list(a, k) + _list(b, k))) for k in KINDS}
 
 
 def _norm(t):
-    return " ".join(str(t or "").split())
+    return " ".join(str(t if t is not None else "").split())
 
 
 def _same(t):
@@ -54,21 +67,40 @@ def _same(t):
     return "".join(str(t or "").split()).lower()
 
 
+def _cut(name):
+    return re.sub(r"\s*\[.*$", "", name)
+
+
 def _row(m):
-    """A manual row of a plan as the page shows it: (name, qty, comment)."""
+    """A manual row of a plan as the page shows it: (name, quantity, comment)."""
     m = list(m) + [""] * 5
     return _same(m[1]), _norm(m[3]) or "1", _norm(m[4])
 
 
 def _manual(d):
-    return [m for m in (d or {}).get("manual") or [] if len(m) > 1]
+    return [m for m in _list(d, "manual") if len(m) > 1]
+
+
+# ---- the plan against the record ----
+def gone(was, P):
+    """The earlier plan's own ticks this plan does not have. Not one of them: what was ticked before the worker came, and a part of this
+    plan that is a manual row by now (apply_plan.py auto_manual took it out of the ticks)."""
+    auto = [str(i)[3:] for i in _list(P.get("_auto"), "items") if str(i).startswith("CP ")]
+    return minus(minus(was.get("plan"), was.get("others")), {**P, "CP": _list(P, "CP") + auto})
+
+
+def off(was, P):
+    """What tickall.mjs unticks first (its T.OFF): nothing while every tick of the earlier plan is in this one (the same plan once more must
+    not take off what Thatcham added for it), else those and everything Thatcham added that this plan does not have."""
+    if not any(gone(was, P).values()):
+        return {}
+    return minus(minus(plus(was.get("plan"), was.get("added")), was.get("others")), P)
 
 
 def rows_gone(was, P):
     """The recorded manual rows the plan does not have (a row with another quantity or comment is another row: addparts.mjs never
     changes one that is there)."""
-    left = Counter(_row(m) for m in _manual(P))
-    out = []
+    left, out = Counter(_row(m) for m in _manual(P)), []
     for m in _manual(was):
         if left[_row(m)] > 0:
             left[_row(m)] -= 1
@@ -77,28 +109,26 @@ def rows_gone(was, P):
     return out
 
 
-def standing_first(was, P):
-    """The plan's manual rows, those that stand on the estimate already first: addparts.mjs takes a row that is there for the first one of
-    that name in its list, so the others are the ones it adds."""
-    have = Counter(_row(m) for m in _manual(was))
-
-    def new(m):
-        have[_row(m)] -= 1
-        return have[_row(m)] < 0
-
-    return sorted(_manual(P), key=new)
+def changed(was, P):
+    """Something of the earlier plan is not in this one."""
+    return bool(any(gone(was, P).values()) or rows_gone(was, P)
+                or any(k not in (P.get(f) or {}) for f in ("qty", "cmt") for k in was.get(f) or {}))
 
 
-def both(was, P):
-    """The record before anything is ticked: the earlier plan and this one."""
-    return {"ours": plus(was.get("ours"), P), "others": plus(was.get("others"), None), "manual": rows_gone(was, P) + _manual(P),
-            "qty": {**(was.get("qty") or {}), **(P.get("qty") or {})}, "cmt": {**(was.get("cmt") or {}), **(P.get("cmt") or {})}}
+def both(was, P, before=None, now=None):
+    """The record while a run is under way: the earlier plan and this one. before / now = ticked when tickall.mjs opened Select Parts / after
+    its Save (None: not known yet)."""
+    plan, others = plus(was.get("plan"), P), plus(was.get("others"), minus(minus(before, was.get("plan")), was.get("added")))
+    return {"plan": plan, "added": plus(was.get("added"), minus(minus(now, plan), others)), "others": others, "manual": rows_gone(was, P) + _manual(P),
+            "qty": {**(was.get("qty") or {}), **(P.get("qty") or {})}, "cmt": {**(was.get("cmt") or {}), **(P.get("cmt") or {})},
+            "since": was.get("since") or time.time()}
 
 
 def after(was, P, before, now):
-    """The record once only this plan is left. before / now = ticked when tickall.mjs opened Select Parts / after its Save."""
-    others = plus(was.get("others"), minus(before, was.get("ours")))
-    return {"ours": minus(now, others), "others": others, "manual": _manual(P), "qty": dict(P.get("qty") or {}), "cmt": dict(P.get("cmt") or {})}
+    """The record once only this plan is left."""
+    others = both(was, P, before)["others"]
+    return {"plan": common(P, now), "added": minus(minus(now, P), others), "others": others, "manual": _manual(P),
+            "qty": dict(P.get("qty") or {}), "cmt": dict(P.get("cmt") or {}), "since": was.get("since") or time.time()}
 
 
 def before(out):
@@ -112,88 +142,178 @@ def before(out):
     return {}
 
 
-def changed(was, P):
-    """Something of the earlier plan is not in this one."""
-    return bool(any(minus(was.get("ours"), P).values()) or rows_gone(was, P)
-                or any(k not in (P.get(f) or {}) for f in ("qty", "cmt") for k in was.get(f) or {}))
+# ---- the plan against the estimate rows (rows.mjs: [name cut at 45, quantity, price, condition, full name, kind, comment]) ----
+# key = the row for delrow.mjs, `=<full name>#<n>`: the n-th row of exactly that text; first, nth = the row for setqty.mjs / setcmt.mjs:
+# the n-th row of that first text (the [bracket] of a catalogue row is no part of it)
+Row = namedtuple("Row", "name kind qty cmt key first nth")
 
 
-# ---- the estimate rows (rows.mjs: [name cut at 45, qty, price, condition, full name, kind, comment]) ----
-def _full(r):
-    return _norm(r[4] if len(r) > 4 and r[4] else r[0])
+def page(rows):
+    full_n, first_n, out = Counter(), Counter(), []
+    for r in rows or []:
+        full, kind = _norm(r[4] if len(r) > 4 and r[4] else r[0]), r[5] if len(r) > 5 else None
+        first = full if kind == "manual" else _cut(full)
+        full_n[full] += 1
+        first_n[first] += 1
+        out.append(Row(_same(full), kind, _norm(r[1]) if len(r) > 1 else "", _norm(r[6]) if len(r) > 6 else "", f"={full}#{full_n[full]}", first, first_n[first]))
+    return out
 
 
-def _kind(r):
-    return r[5] if len(r) > 5 else None
+def last_read(path, was):
+    """The estimate rows as the worker last read them on this case (state/rows_<P>_now.json); [] when it has not read them yet: a file from
+    before the record was begun is of another case of the plate."""
+    try:
+        if not was.get("since") or os.path.getmtime(path) + 1 < was["since"]:   # + 1: a file's time can be a few ms behind the clock
+            return []
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, list) else []
+    except (OSError, ValueError):
+        return []
 
 
-def missing(rows, P, now, lab):
-    """Names of the plan's ticked catalogue parts with no row of their own. Playbook 08: after Select Parts is saved again, a row whose
-    N/A price was set can vanish; one more gonext.mjs brings it back."""
-    have = Counter(_same(_full(r)) for r in rows if _kind(r) != "manual")
-    want = [lab[v] for v in P.get("CP") or [] if v in lab and v in (now.get("CP") or [])]
-    n = Counter(_same(x) for x in want)
-    return sorted({x for x in want if have[_same(x)] < n[_same(x)]})
+def name_of(r):
+    """The row's full name, from its key."""
+    return r.key[1:].rpartition("#")[0]
+
+
+def _pair(want, have):
+    """Rows of one name, [(quantity, comment)] each: {index in want: index in have}. The closest first: the same comment before none on the
+    page (it did not stick) before another one, then the same quantity; at a tie the first in `want`."""
+    near = lambda w, h: (4 if w[1] == h[1] else 0 if h[1] else 2) + (w[0] == h[0])
+    hit = {}
+    for least in range(5, -1, -1):
+        for i, w in enumerate(want):
+            j = None if i in hit else next((j for j, h in enumerate(have) if j not in hit.values() and near(w, h) >= least), None)
+            if j is not None:
+                hit[i] = j
+    return hit
+
+
+def leftover(rows, was, P, now, lab, seen=()):
+    """The rows only the earlier plan needed -> (delrow.mjs keys, {(name, kind): [(quantity, comment, goes)] of all rows of a name that loses
+    one}, names of rows a person changed: they are left). lab = {catalogue value: full name}, now = what is ticked, seen = the rows as the
+    worker last read them.
+    A catalogue row goes with its part, never one of a part that is still ticked. A manual row goes when it stands as the plan had it (its
+    comment may be missing) or as the worker last read it; a row of that name that is neither is somebody else's."""
+    pg, go, left = page(rows), [], []
+    on = [v for v in _list(now, "CP") if v in lab]
+    out = [v for v in gone(was, P)["CP"] if v in lab and v not in on]
+    unknown, last = {r.name for r in pg if r.kind is None}, {(r.name, r.qty, r.cmt) for r in page(seen)}
+    # rows.mjs calls a row manual when it has no part number, so a catalogue part without one is looked for there (not verified live)
+    as_manual = lambda v: not str(v).partition("@")[2].strip() or _same(lab[v]) in unknown
+    group = lambda v: int(str(v).split("@")[0]) if str(v).split("@")[0].isdigit() else 0
+    given = lambda d, n: (_norm((d.get("qty") or {}).get(_cut(n))) or "1", _norm((d.get("cmt") or {}).get(_cut(n))))
+    for name in dict.fromkeys(_same(lab[v]) for v in out if not as_manual(v)):
+        mine = [r for r in pg if r.name == name and r.kind == "catalogue"]
+        vals = sorted((v for v in on + out if _same(lab[v]) == name and not as_manual(v)), key=group)   # the page has them in group order
+        i = [k for k, v in enumerate(vals) if v in out]
+        n = min(len(i), len(mine) - len(vals) + len(i))   # two ticked parts can share one row (playbook 07): it stays
+        go += [mine[k] for k in (i if len(mine) == len(vals) else range(len(mine)))][:max(0, n)]
+    stay = [(m[1], _row(m)[1:]) for m in _manual(P)] + [(lab[v], given(P, lab[v])) for v in on if as_manual(v)]
+    drop = [(m[1], _row(m)[1:]) for m in rows_gone(was, P)] + [(lab[v], given(was, lab[v])) for v in out if as_manual(v)]
+    for name in dict.fromkeys(_same(n) for n, _ in drop):
+        mine, keep = [r for r in pg if r.name == name and r.kind != "catalogue"], [x for n, x in stay if _same(n) == name]
+        want = keep + [x for n, x in drop if _same(n) == name]
+        for i, j in _pair(want, [(r.qty, r.cmt) for r in mine]).items():
+            r = mine[j]
+            if i < len(keep):
+                continue
+            if (r.qty, r.cmt) in (want[i], (want[i][0], "")) or (r.name, r.qty, r.cmt) in last:
+                go.append(r)
+            else:
+                left.append(name_of(r))
+    of = {(r.name, r.kind): [] for r in go}
+    for r in pg:
+        if (r.name, r.kind) in of:
+            of[(r.name, r.kind)].append((r.qty, r.cmt, r in go))
+    return [r.key for r in pg if r in go], of, left
+
+
+def surplus(rows, of):
+    """After a delete: the delrow.mjs keys of the rows that are still too many (of = leftover()'s second answer)."""
+    pg, out = page(rows), []
+    for k, had in of.items():
+        mine = [r for r in pg if (r.name, r.kind) == k]
+        if len(mine) == len(had):   # not one of them was deleted: the same places again
+            out += [r for r, h in zip(mine, had) if h[2]]
+        else:
+            stay = _pair([h[:2] for h in had if not h[2]], [(r.qty, r.cmt) for r in mine]).values()
+            out += [r for j, r in enumerate(mine) if j not in stay]
+    return [r.key for r in pg if r in out]
+
+
+def missing(rows, was, P, now, lab):
+    """Names of the plan's ticked catalogue parts with no row on the page. Playbook 08: after Select Parts is saved again, a row whose N/A
+    price was set can vanish; one more gonext.mjs brings it back. By name: one item ticked in two groups is one row. A part without a number
+    is a manual row to rows.mjs: it is there when the page has more of them than the worker added."""
+    pg = page(rows)
+    have, man = {r.name for r in pg if r.kind != "manual"}, Counter(r.name for r in pg if r.kind == "manual")
+    man.subtract(Counter(_row(m)[0] for m in _manual(was)))
+    return sorted({lab[v] for v in _list(P, "CP") if v in lab and v in _list(now, "CP") and _same(lab[v]) not in have and man[_same(lab[v])] <= 0})
+
+
+def standing_first(rows, P):
+    """The plan's manual rows, those that stand on the estimate already first: addparts.mjs takes a row that is there for the first one of
+    that name in its list (it looks at the name only), so the others are the ones it adds."""
+    man, pg, there = _manual(P), page(rows), set()
+    for name in {_row(m)[0] for m in man}:
+        i = [k for k, m in enumerate(man) if _row(m)[0] == name]
+        there |= {i[k] for k in _pair([_row(man[k])[1:] for k in i], [(r.qty, r.cmt) for r in pg if r.name == name and r.kind != "catalogue"])}
+    return [man[k] for k in sorted(range(len(man)), key=lambda k: k not in there)]
+
+
+def _hits(k, r, names, begins):
+    """Row r is one the key k sets, by setqty.mjs' / setcmt.mjs' rule: `Name` or `Name#n`; for a quantity (begins) a key that is no row's name
+    is the beginning of one."""
+    m = re.match(r"^(.*)#(\d+)$", str(k))
+    base, n = (m.group(1), int(m.group(2))) if m else (str(k), 0)
+    return (r.first == base or (begins and base not in names and r.first.startswith(base))) and n in (0, r.nth)
+
+
+FIELDS = {"qty": "1", "cmt": ""}   # what a row has when nobody set anything
 
 
 def undo(rows, was, P):
     """The quantities and comments only the earlier plan gave a catalogue row that stays, while the row still shows them:
-    {"qty": {"Name#n": "1"}, "cmt": {"Name#n": ""}} for setqty.mjs / setcmt.mjs. #n = the n-th row of that first text on the page (the
-    [bracket] of a catalogue row is no part of it)."""
-    first = [_full(r) if _kind(r) == "manual" else re.sub(r"\s*\[.*$", "", _full(r)) for r in rows]
-    names, own = set(first), {_row(m)[0] for m in _manual(P)}
-
-    def given(d, name, n, begins):
-        d = {str(k): _norm(v) for k, v in (d or {}).items()}
-        if f"{name}#{n}" in d:
-            return d[f"{name}#{n}"]
-        # setqty.mjs only: a key that is no row's name is the beginning of one
-        return d.get(name) if name in d else next((v for k, v in d.items() if begins and k not in names and "#" not in k and name.startswith(k)), None)
-
-    out, seen = {"qty": {}, "cmt": {}}, Counter()
-    for r, name in zip(rows, first):
-        seen[name] += 1
-        if _kind(r) == "manual" or (_kind(r) is None and _same(_full(r)) in own):   # a manual row carries its own (rows_gone); it has no [bracket]
+    {"qty": {"Name#n": "1"}, "cmt": {"Name#n": ""}} for setqty.mjs / setcmt.mjs."""
+    pg, own, out = page(rows), {_row(m)[0] for m in _manual(P)}, {f: {} for f in FIELDS}
+    names = {r.first for r in pg}
+    for r in pg:
+        if r.kind == "manual" or (r.kind is None and r.name in own):   # a manual row carries its own (rows_gone); it has no [bracket]
             continue
-        for f, col, none in (("qty", 1, "1"), ("cmt", 6, "")):
-            old, shown = given(was.get(f), name, seen[name], f == "qty"), _norm(r[col]) if len(r) > col else none
-            if old is not None and old != none and shown == old and given(P.get(f), name, seen[name], f == "qty") is None:
-                out[f][f"{name}#{seen[name]}"] = none
+        for f, none in FIELDS.items():
+            def given(d):
+                keys = [k for k in d.get(f) or {} if _hits(k, r, names, f == "qty")]
+                keys.sort(key=lambda k: "#" not in str(k))   # Name#n wins over Name
+                return _norm(d[f][keys[0]]) if keys else None
+            old = given(was)
+            if old not in (None, none) and getattr(r, f) == old and given(P) is None:
+                out[f][f"{r.first}#{r.nth}"] = none
     return out
 
 
-def stay(rows, was, P, now, lab):
-    """What the earlier plan left on the estimate and how many rows of that name stay there: {key: (name, count, comments of the rows to go,
-    comments of the rows to stay)}. One row goes per part that is not ticked any more and per manual row the plan does not have; more
-    rows of that name than the worker put there are somebody else's and stay."""
-    known = any(_kind(r) for r in rows)
-    key = lambda name, kind: (_same(name), kind if known else None)
-    page = Counter(key(_full(r), _kind(r)) for r in rows)
-    name, on, go, bad, good = {}, Counter(), Counter(), {}, {}
-    for v in now.get("CP") or []:
-        on[key(lab.get(v), "catalogue")] += 1
-    for v in minus(was.get("ours"), P)["CP"]:
-        if v in lab and v not in (now.get("CP") or []):
-            k = key(lab[v], "catalogue"); go[k] += 1; name[k] = lab[v]
-    left = Counter(_row(m) for m in _manual(was))
-    for m in rows_gone(was, P):
-        k = key(m[1], "manual"); go[k] += 1; name[k] = _norm(m[1])
-        bad.setdefault(k, set()).add(_row(m)[2]); left[_row(m)] -= 1
-    for (n, _q, cmt), i in left.items():
-        if i > 0:
-            on[key(n, "manual")] += i; good.setdefault(key(n, "manual"), set()).add(cmt)
-    return {k: (name[k], max(on[k], page[k] - n), bad.get(k, set()), good.get(k, set())) for k, n in go.items()}
+def keep_typed(rows, want, f, was, P, seen):
+    """want = the quantities (f "qty") or comments ("cmt") to write -> (those without the rows a person typed another value on, names of these
+    rows). A person's value = the worker last read the row (seen) with another one, and it is neither the default nor one a plan of the
+    worker gives that row."""
+    pg, last, out, typed = page(rows), {}, {}, []
+    names = {r.first for r in pg}
+    for r in page(seen):
+        last.setdefault(r.first, set()).add(getattr(r, f))
 
+    def mine(r, v):
+        ours = {_row(m)[1 if f == "qty" else 2] for m in _manual(was) + _manual(P) if _row(m)[0] == r.name}
+        ours |= {_norm(x) for d in (was, P) for k, x in (d.get(f) or {}).items() if _hits(k, r, names, f == "qty")}
+        return r.first not in last or getattr(r, f) in {FIELDS[f], _norm(v)} | ours | last[r.first]
 
-def surplus(rows, stays):
-    """delrow.mjs keys (`=<name>#<n>`: the n-th row of exactly that text) of the rows that are too many."""
-    known = any(_kind(r) for r in rows)
-    seen, mine = Counter(), {}
-    for r in rows:
-        seen[_full(r)] += 1
-        mine.setdefault((_same(_full(r)), _kind(r) if known else None), []).append((f"={_full(r)}#{seen[_full(r)]}", _norm(r[6]) if len(r) > 6 else ""))
-    out = []
-    for k, (_name, n, bad, good) in stays.items():
-        have = mine.get(k, [])   # the row with the earlier plan's comment goes first, one whose comment stays last
-        out += [x[0] for x in sorted(have, key=lambda x: (x[1] not in bad, x[1] in good))[:max(0, len(have) - n)]]
-    return out
+    for k, v in want.items():
+        hit = [r for r in pg if _hits(k, r, names, f == "qty")]
+        if all(mine(r, v) for r in hit):
+            out[k] = v
+            continue
+        typed += [f"{r.first} {getattr(r, f)}" for r in hit if not mine(r, v)]
+        for r in hit:
+            if mine(r, v) and f"{r.first}#{r.nth}" not in want:
+                out[f"{r.first}#{r.nth}"] = v
+    return out, typed

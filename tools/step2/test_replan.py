@@ -28,28 +28,48 @@ CLIPS, STRIKER = ["40", "Bumper Clips", "10.00", "15", ""], ["100", "Door Strike
 
 
 class Record(unittest.TestCase):
-    def test_a_first_run_owns_its_ticks_and_what_thatcham_added_and_nothing_that_was_there(self):
+    def test_the_plans_ticks_what_thatcham_added_and_what_was_there_are_kept_apart(self):
         P = plan([BUMPER], ["Bumper Front"], manual=[CLIPS], qty={"Bumper Front": "2"}, cmt={"Bumper Front": "Lower"})
         rec = replan.both({}, P)
-        self.assertEqual(rec["ours"], ticks([BUMPER], ["Bumper Front"])); self.assertEqual(rec["others"], ticks())
-        now = ticks([BUMPER, LAMP], ["Bumper Front", "Fender Front LH"], CM=["Other items"])   # Thatcham added the N labour, a person had ticked the lamp
-        rec = replan.after({}, P, ticks([LAMP]), now)
-        self.assertEqual(rec["ours"], ticks([BUMPER], ["Bumper Front", "Fender Front LH"], CM=["Other items"])); self.assertEqual(rec["others"], ticks([LAMP]))
-        self.assertEqual((rec["manual"], rec["qty"], rec["cmt"]), ([CLIPS], {"Bumper Front": "2"}, {"Bumper Front": "Lower"}))
+        self.assertEqual((rec["plan"], rec["added"], rec["others"]), (ticks([BUMPER], ["Bumper Front"]), ticks(), ticks()))
+        now = ticks([BUMPER, LAMP], ["Bumper Front", "Fender Front LH"], CM=["Other items"])   # Thatcham added the N labour and the misc, a person had ticked the lamp
+        for rec in (replan.both({}, P, ticks([LAMP]), now), replan.after({}, P, ticks([LAMP]), now)):
+            self.assertEqual((rec["plan"], rec["added"], rec["others"]), (ticks([BUMPER], ["Bumper Front"]), ticks(N=["Fender Front LH"], CM=["Other items"]), ticks([LAMP])))
+            self.assertEqual((rec["manual"], rec["qty"], rec["cmt"]), ([CLIPS], {"Bumper Front": "2"}, {"Bumper Front": "Lower"}))
+
+    def test_the_same_plan_once_more_takes_nothing_off(self):   # a case that was put back: what Thatcham added for it is no leftover
+        A = plan([BUMPER], ["Bumper Front"], manual=[CLIPS]); now = ticks([BUMPER], ["Bumper Front", "Fender Front LH"], CM=["Other items"])
+        was = replan.after({}, A, ticks(), now)
+        self.assertFalse(replan.changed(was, A)); self.assertEqual(replan.off(was, A), {})
+        self.assertEqual({k: v for k, v in replan.after(was, A, now, now).items()}, was, "and the record stays as it is")
+        self.assertEqual(replan.off(was, plan([BUMPER, LAMP], ["Bumper Front"])), {}, "only more parts: nothing to take off")
+
+    def test_what_thatcham_added_goes_together_with_a_tick_of_the_plan(self):   # what the new plan's parts need, it adds again
+        A = plan([BUMPER, LAMP], ["Bumper Front"]); was = replan.after({}, A, ticks([GRILLE]), ticks([BUMPER, LAMP, GRILLE], ["Bumper Front", "Fender Front LH"]))
+        self.assertEqual(replan.off(was, plan([LAMP], ["Headlamp Assembly LH"])), ticks([BUMPER], ["Bumper Front", "Fender Front LH"]))
+        self.assertEqual(replan.gone(was, plan([LAMP], ["Headlamp Assembly LH"])), ticks([BUMPER], ["Bumper Front"]))
+        self.assertEqual(replan.off(was, plan([LAMP], ["Fender Front LH"])), ticks([BUMPER], ["Bumper Front"]), "labour the new plan asks for itself")
 
     def test_a_run_cut_off_half_way_leaves_both_plans_in_the_record(self):
         A, B = plan([BUMPER, LAMP], manual=[CLIPS, STRIKER]), plan([LAMP, GRILLE], manual=[STRIKER])
-        a = replan.after({}, A, ticks(), ticks([BUMPER, LAMP]))
+        a = replan.after({}, A, ticks(), ticks([BUMPER, LAMP], ["Fender Front LH"]))
         rec = replan.both(a, B)
-        self.assertEqual(rec["ours"]["CP"], [BUMPER, LAMP, GRILLE]); self.assertEqual(rec["manual"], [CLIPS, STRIKER])
-        self.assertTrue(replan.changed(rec, B)); self.assertEqual(replan.minus(rec["ours"], B)["CP"], [BUMPER])   # the next run still takes it off
+        self.assertEqual(rec["plan"]["CP"], [BUMPER, LAMP, GRILLE]); self.assertEqual(rec["manual"], [CLIPS, STRIKER])
+        self.assertTrue(replan.changed(rec, B)); self.assertEqual(replan.off(rec, B), ticks([BUMPER], ["Fender Front LH"]))   # the next run still takes it off
         self.assertEqual(replan.both(rec, B), rec, "a second cut-off run changes nothing")
+        self.assertTrue(replan.changed(rec, A)); self.assertEqual(replan.gone(rec, A)["CP"], [GRILLE], "and back to the first names")
 
     def test_what_a_person_ticked_between_two_runs_is_not_ours(self):
         A = plan([BUMPER]); a = replan.after({}, A, ticks(), ticks([BUMPER]))
         B = plan([GRILLE]); b = replan.after(a, B, ticks([BUMPER, LAMP]), ticks([LAMP, GRILLE]))
-        self.assertEqual(b["others"]["CP"], [LAMP]); self.assertEqual(b["ours"]["CP"], [GRILLE])
-        self.assertEqual(replan.minus(b["ours"], plan())["CP"], [GRILLE])
+        self.assertEqual((b["others"]["CP"], b["plan"]["CP"], b["added"]["CP"]), ([LAMP], [GRILLE], []))
+        self.assertEqual(replan.off(b, plan())["CP"], [GRILLE])
+        self.assertEqual(replan.both(a, B, ticks([BUMPER, LAMP]))["others"]["CP"], [LAMP], "known also when the run stops right after the tick")
+
+    def test_a_part_that_is_a_manual_row_by_now_is_not_gone(self):   # apply_plan.py auto_manual: Merimen did not keep its tick
+        was = replan.both({}, plan([BUMPER, LAMP]))
+        self.assertEqual(replan.gone(was, {**plan([LAMP]), "_auto": {"items": ["CP " + BUMPER]}})["CP"], [])
+        self.assertEqual(replan.gone(was, {**plan([LAMP]), "_auto": {"items": []}})["CP"], [BUMPER])
 
     def test_changed_only_when_something_of_the_earlier_plan_is_not_in_this_one(self):
         A = plan([BUMPER], ["Bumper Front"], manual=[CLIPS], qty={"Bumper Front": "2"}); was = replan.both({}, A)
@@ -65,9 +85,21 @@ class Record(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             f = os.path.join(t, "ticked_TST1234.json")
             self.assertEqual(replan.load(f), {}); self.assertEqual(replan.load(None), {}); replan.save(None, {"x": 1})   # the owner's own run: no record
-            replan.save(f, {"ours": ticks([BUMPER])}); self.assertEqual(replan.load(f)["ours"]["CP"], [BUMPER]); self.assertEqual(os.listdir(t), ["ticked_TST1234.json"])
+            replan.save(f, {"plan": ticks([BUMPER])}); self.assertEqual(replan.load(f)["plan"]["CP"], [BUMPER]); self.assertEqual(os.listdir(t), ["ticked_TST1234.json"])
             for bad in ("", "[1]", "{"):
                 open(f, "w").write(bad); self.assertEqual(replan.load(f), {}, bad)
+
+    def test_the_last_read_of_the_rows_is_one_of_this_case(self):   # the file is named by the plate, and a plate can have an older case
+        with tempfile.TemporaryDirectory() as t:
+            f = os.path.join(t, "rows_TST1234_now.json"); first = replan.both({}, plan([BUMPER]))
+            self.assertEqual(replan.last_read(f, first), [], "never read")
+            json.dump([cat("Bumper Front")], open(f, "w")); self.assertEqual(replan.last_read(f, first), [cat("Bumper Front")])
+            later = replan.both(replan.after(first, plan([BUMPER]), ticks(), ticks([BUMPER])), plan([LAMP]))
+            self.assertEqual(later["since"], first["since"]); self.assertEqual(replan.last_read(f, later), [cat("Bumper Front")], "still the case's own after a run that was cut off")
+            self.assertEqual(replan.last_read(f, {}), [], "no record: not known whose rows they are")
+            os.utime(f, (first["since"] - 60,) * 2); self.assertEqual(replan.last_read(f, first), [])
+            for bad in ("", '{"a": 1}'):
+                open(f, "w").write(bad); self.assertEqual(replan.last_read(f, first), [], bad)
 
     def test_the_line_tickall_prints(self):
         self.assertEqual(replan.before('ticked 1|0|0|0\nbefore {"CP":["10@1111"],"N":[],"R":[],"CM":[]}\noff 1|0|0|0\nat x'), ticks([BUMPER]))
@@ -75,10 +107,14 @@ class Record(unittest.TestCase):
 
 
 class Rows(unittest.TestCase):
-    def go(self, rows, A, B, now):
-        """keys delrow.mjs gets for these rows"""
-        was = replan.after({}, A, ticks(), ticks(A["CP"], A["N"]))
-        return replan.surplus(rows, replan.stay(rows, was, B, now, LAB))
+    def left(self, rows, A, B, now, seen=(), lab=LAB):
+        """replan.leftover() for these rows: A = the earlier plan, B = this one"""
+        return replan.leftover(rows, replan.after({}, A, ticks(), ticks(A["CP"], A["N"])), B, now, lab, seen)
+
+    def go(self, *a, **k):
+        """keys delrow.mjs gets; nothing is named as changed by a person"""
+        keys, of, typed = self.left(*a, **k); self.assertEqual(typed, []); self.assertEqual(replan.surplus(a[0], of), keys, "not one was deleted: the same ones again")
+        return keys
 
     def test_only_the_rows_of_the_earlier_plan_go(self):
         A = plan([BUMPER, LAMP], manual=[CLIPS, STRIKER]); B = plan([LAMP], manual=[STRIKER])
@@ -103,6 +139,13 @@ class Rows(unittest.TestCase):
         A = plan([BUMPER]); rows = [cat("Bumper Front"), man("Bumper Front")]
         self.assertEqual(self.go(rows, A, plan([LAMP]), ticks([LAMP])), ["=Bumper Front#1"])
 
+    def test_a_row_a_person_changed_is_left_and_named(self):   # playbook 07: what a person typed is never touched
+        A, B, now = plan(manual=[CLIPS, STRIKER]), plan([LAMP]), ticks([LAMP]); rows = [man("Bumper Clips", "20"), man("Door Striker", cmt="Front RH, cracked")]
+        self.assertEqual(self.left(rows, A, B, now), ([], {}, ["Bumper Clips", "Door Striker"]))
+        self.assertEqual(self.left(rows, A, B, now, seen=[man("Bumper Clips", "15"), man("Door Striker", cmt="Front RH")])[2], ["Bumper Clips", "Door Striker"])
+        self.assertEqual(self.go(rows, A, B, now, seen=rows), ["=Bumper Clips#1", "=Door Striker#1"], "so it stood when the worker last read it: finish.py's own change")
+        self.assertEqual(self.go([man("Door Striker")], A, B, now), ["=Door Striker#1"], "a comment that never stuck is no change")
+
     def test_two_rows_of_one_name_and_the_new_plan_keeps_one(self):
         rear = ["100", "Door Striker", "8.80", "1", "Rear RH"]
         A = plan(manual=[STRIKER, rear]); rows = [man("Door Striker", cmt="Front RH"), man("Door Striker", cmt="Rear RH")]
@@ -110,30 +153,77 @@ class Rows(unittest.TestCase):
         self.assertEqual(self.go(rows, A, plan(manual=[rear]), ticks()), ["=Door Striker#1"])
         self.assertEqual(self.go(rows[:1], A, plan(manual=[STRIKER]), ticks()), [], "one was gone already: the one that stays is not touched")
 
+    def test_two_parts_of_one_name_stand_in_the_order_of_their_groups(self):   # playbook 07: the same item in two groups
+        front, rear = "100@7777", "40@7777"; lab = {front: "Door Striker", rear: "Door Striker"}; rows = [cat("Door Striker"), cat("Door Striker")]
+        A = plan([front, rear]); go = lambda B, r=rows: self.go(r, A, plan([B]), ticks([B]), lab=lab)
+        self.assertEqual(go(rear), ["=Door Striker#2"]); self.assertEqual(go(front), ["=Door Striker#1"])
+        self.assertEqual(go(front, rows[:1]), [], "both ticks share one row: it is the one that stays")
+
+    def test_a_part_without_a_number_is_a_manual_row_to_the_page_reader(self):
+        mould = "20@"; lab = {**LAB, mould: "Roof Moulding"}; rows = [man("Roof Moulding"), cat("Bumper Front")]; A = plan([mould, BUMPER])
+        self.assertEqual(self.go(rows, A, plan([BUMPER]), ticks([BUMPER]), lab=lab), ["=Roof Moulding#1"])
+        self.assertEqual(self.go(rows, A, plan([mould]), ticks([mould]), lab=lab), ["=Bumper Front#1"])
+
     def test_the_page_writes_the_bracket_without_the_space(self):
         self.assertEqual(self.go([cat("Grille Front[Upper]")], plan([GRILLE]), plan([LAMP]), ticks([LAMP])), ["=Grille Front[Upper]#1"])
 
     def test_old_row_reads_have_no_kind(self):   # rows.mjs before 2026-12-06: [name, qty, price, condition]
         rows = [["Bumper Front", "1", "100", "Dented"], ["Bumper Front", "1", "100", "Dented"]]
         A = plan([BUMPER], manual=[["10", "Bumper Front", "100", "1", ""]])
-        self.assertEqual(self.go(rows, A, plan([BUMPER]), ticks([BUMPER])), ["=Bumper Front#1"], "one row of the two stays")
+        self.assertEqual(self.go(rows, A, plan([BUMPER]), ticks([BUMPER])), ["=Bumper Front#2"], "one row of the two stays")
         self.assertEqual(self.go(rows, A, plan([LAMP]), ticks([LAMP])), ["=Bumper Front#1", "=Bumper Front#2"])
 
     def test_a_label_that_is_not_in_the_catalogue_file_deletes_nothing(self):
-        was = replan.after({}, plan(["99@9999"]), ticks(), ticks(["99@9999"]))
-        self.assertEqual(replan.surplus([cat("Something")], replan.stay([cat("Something")], was, plan([LAMP]), ticks([LAMP]), LAB)), [])
+        self.assertEqual(self.go([cat("Something")], plan(["99@9999"]), plan([LAMP]), ticks([LAMP])), [])
+
+    def test_after_a_delete_only_what_is_still_too_many_goes_again(self):
+        A = plan([BUMPER], manual=[CLIPS]); rows = [cat("Bumper Front"), man("Bumper Clips", "15"), man("Bumper Clips", "4", "Upper")]
+        keys, of, _ = self.left(rows, A, plan([LAMP]), ticks([LAMP])); self.assertEqual(keys, ["=Bumper Front#1", "=Bumper Clips#1"])
+        self.assertEqual(replan.surplus(rows[1:], of), ["=Bumper Clips#1"]); self.assertEqual(replan.surplus(rows[2:], of), []); self.assertEqual(replan.surplus([], of), [])
+        two = [man("Bumper Clips", "15"), man("Bumper Clips", "15")]; keys, of, _ = self.left(two, plan(manual=[CLIPS, CLIPS]), plan([LAMP]), ticks([LAMP]))
+        self.assertEqual(keys, ["=Bumper Clips#1", "=Bumper Clips#2"]); self.assertEqual(replan.surplus(two[:1], of), ["=Bumper Clips#1"], "one of the two is still there")
 
     def test_a_ticked_part_without_a_row(self):
-        P = plan([BUMPER, LAMP]); now = ticks([BUMPER, LAMP])
-        self.assertEqual(replan.missing([cat("Bumper Front"), cat("Headlamp Assembly LH")], P, now, LAB), [])
-        self.assertEqual(replan.missing([cat("Headlamp Assembly LH"), man("Bumper Front")], P, now, LAB), ["Bumper Front"])
-        self.assertEqual(replan.missing([cat("Headlamp Assembly LH")], P, ticks([LAMP]), LAB), [], "Merimen did not keep the tick: it is a manual row then")
-        self.assertEqual(replan.missing([cat("Bumper Front")], plan([BUMPER]), ticks([BUMPER, LAMP]), LAB), [], "Thatcham's own part is not looked for")
+        P = plan([BUMPER, LAMP]); now = ticks([BUMPER, LAMP]); miss = lambda rows, P=P, now=now, was=None, lab=LAB: replan.missing(rows, was or {}, P, now, lab)
+        self.assertEqual(miss([cat("Bumper Front"), cat("Headlamp Assembly LH")]), [])
+        clip = [["10", "Bumper Front", "1", "1", ""]]
+        self.assertEqual(miss([cat("Headlamp Assembly LH"), man("Bumper Front")], was={"manual": clip}), ["Bumper Front"], "the manual row is the worker's own copy")
+        self.assertEqual(miss([cat("Headlamp Assembly LH")], now=ticks([LAMP])), [], "Merimen did not keep the tick: it is a manual row then")
+        self.assertEqual(miss([cat("Bumper Front")], plan([BUMPER])), [], "Thatcham's own part is not looked for")
+        self.assertEqual(miss([man("Roof Moulding")], plan(["20@"]), ticks(["20@"]), lab={"20@": "Roof Moulding"}), [], "a part without a number is a manual row to rows.mjs")
 
-    def test_rows_that_stand_already_come_first_for_addparts(self):
-        rear = ["100", "Door Striker", "8.80", "1", "Rear RH"]
-        was = replan.both({}, plan(manual=[rear])); P = plan(manual=[STRIKER, CLIPS, rear])
-        self.assertEqual(replan.standing_first(was, P), [rear, STRIKER, CLIPS]); self.assertEqual(replan.standing_first({}, P), P["manual"])
+    def test_rows_that_stand_already_come_first_for_addparts(self):   # it takes the first plan rows of a name for the ones that are there
+        rear = ["100", "Door Striker", "8.80", "1", "Rear RH"]; P = plan(manual=[STRIKER, CLIPS, rear])
+        self.assertEqual(replan.standing_first([man("Door Striker", cmt="Rear RH")], P), [rear, STRIKER, CLIPS])
+        self.assertEqual(replan.standing_first([], P), P["manual"]); self.assertEqual(replan.standing_first([cat("Door Striker", cmt="Rear RH")], P), P["manual"], "the catalogue row is not the copy")
+        self.assertEqual(replan.standing_first([man("Door Striker")], P), [STRIKER, CLIPS, rear], "the comment did not stick: the first one")
+
+
+class KeepTyped(unittest.TestCase):
+    """playbook 07: a quantity or comment a person typed is not written over by a later run"""
+    A = plan([BUMPER, LAMP], qty={"Bumper Front": "2"}, cmt={"Bumper Front": "Lower"})
+
+    def go(self, rows, want, seen, f="qty", B=None, A=None): return replan.keep_typed(rows, want, f, replan.both({}, A or self.A), B or self.A, seen)
+
+    def test_a_value_the_worker_did_not_leave_there_stays(self):
+        self.assertEqual(self.go([cat("Bumper Front", "5")], {"Bumper Front": "2"}, [cat("Bumper Front", "2")]), ({}, ["Bumper Front 5"]))
+        self.assertEqual(self.go([cat("Bumper Front", "1", "Lower, cracked")], {"Bumper Front": "Lower"}, [cat("Bumper Front", "1", "Lower")], "cmt"), ({}, ["Bumper Front Lower, cracked"]))
+
+    def test_everything_else_is_written(self):
+        want, seen = {"Bumper Front": "4"}, [cat("Bumper Front", "3")]
+        for q, why in (("1", "the default"), ("2", "the plan's"), ("3", "finish.py's own: it stood there at the last read"), ("4", "there already")):
+            with self.subTest(why): self.assertEqual(self.go([cat("Bumper Front", q)], want, seen), (want, []))
+        self.assertEqual(self.go([cat("Bumper Front", "5")], want, []), (want, []), "never read: nobody knows who typed it")
+        self.assertEqual(self.go([cat("Bumper Front", "5")], want, [cat("Headlamp Assembly LH")]), (want, []), "a new row: Merimen's own value")
+        self.assertEqual(self.go([], want, seen), (want, []), "setqty.mjs says itself that no row has that name")
+
+    def test_only_the_row_that_was_typed_on_is_left(self):
+        rows, seen = [cat("Bumper Front", "5"), cat("Bumper Front", "1")], [cat("Bumper Front", "2"), cat("Bumper Front", "2")]
+        self.assertEqual(self.go(rows, {"Bumper Front": "2"}, seen), ({"Bumper Front#2": "2"}, ["Bumper Front 5"]))
+        self.assertEqual(self.go(rows, {"Bumper Front": "2", "Bumper Front#2": "6"}, seen), ({"Bumper Front#2": "6"}, ["Bumper Front 5"]), "the key for that row wins")
+
+    def test_a_manual_row_has_the_quantity_of_its_plan_row(self):
+        A = plan(manual=[CLIPS]); self.assertEqual(self.go([man("Bumper Clips", "15")], {"Bumper Clips": "20"}, [man("Bumper Clips", "20")], A=A, B=plan(manual=[CLIPS])), ({"Bumper Clips": "20"}, []))
 
 
 class Undo(unittest.TestCase):

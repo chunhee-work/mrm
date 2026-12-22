@@ -167,8 +167,9 @@ as Merimen has it. What the worker worked out by itself is listed on the case as
 A second run for the same photo names applies nothing twice: marks say which names the plan was made for, applied for and finished for.
 
 When the user changes photo names after the parts were ticked, the plan is made again, and the worker takes off what its own earlier run
-put there and the new plan does not have (`tools/step2/replan.py`). This take-off leaves what a person ticked or added. The rules of
-`finish.py` still apply to every row, a person's too: the deletes above, the fixed quantities, and the catalogue price on catalogue rows.
+put there and the new plan does not have (`tools/step2/replan.py`). This take-off leaves what a person ticked, added or changed, and what
+Thatcham added for a part that stays. The rules of `finish.py` still apply to every row, a person's too: the deletes above, the fixed
+quantities, and the catalogue price on catalogue rows.
 
 ### How the worker drives a script
 

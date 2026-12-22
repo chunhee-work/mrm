@@ -20,6 +20,12 @@ def _row_name(label):
     return full, cut, _playbook_name(cut)
 
 
+def full_names(cat):
+    """{catalogue value: its full name, the [bracket] included, as the estimate row shows it}; a value without a name is left out."""
+    got = {v: _row_name(l)[0] for v, l in _labels(cat).items()}
+    return {v: n for v, n in got.items() if n}
+
+
 def names(items, cat):
     """"CP <value>" items as the names a person reads; an item the catalogue file does not name stays its code."""
     lab = _labels(cat)

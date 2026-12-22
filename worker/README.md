@@ -225,7 +225,7 @@ Worker 用本机 Chrome 里已登录的 Merimen 标签页（Playwright 连本机
 - Step 2 规划：`WORKER_PLANNER_CMD`（默认 `claude`）按 `tools/step2/slim_brief.py` 的短提示（`WORKER_SLIM=off` 时按 `tools/step2/brief.md`）写 `~/mrm-bot/s2/final_plan_<车牌>.json`，`WORKER_PLANNER_TIMEOUT` 秒（默认 900）。
 - 没开写入（或 `MERIMEN_DRYRUN=on`）时脚本以 `TEST=1` 跑：不建案子、报告只演练、不上传、不应用 Step 2 计划。
 - 脚本打印的这个案子的行会写进案子时间线（每次最多 36 行）。只有缺文件、名字不在 Merimen 名单里才等用户；可能是同一部车的第二个案子由我们这边的人看，不问用户；其它没成功的步骤 worker 自己再做一次，还不行就留一条提醒（`NOTE …`）继续；我们这边的失败按「稍后再试」自己一直试。完整的表在 `egm-mac/design.md` 的 “What stops a case”。不会提交给保险公司。
-- 同一组名字已经勾过零件后，再按「完成」只跑最后的自动修正和检查，不会把整份计划再勾一次（人手改过的地方不会被覆盖）；名字改过就重新规划，只拿掉 worker 自己上次放进去的东西（`tools/step2/replan.py`）。Step 2 没有完全落进 Merimen（勾选、手动行或 PDC 少了）是一条提醒，不会停。
+- 同一组名字已经勾过零件后，再按「完成」只跑最后的自动修正和检查，不会把整份计划再勾一次（人手改过的地方不会被覆盖）；名字改过就重新规划，只拿掉 worker 自己上次放进去的东西；人手加的、人手改过数量或评语的那一行不动（`tools/step2/replan.py`）。Step 2 没有完全落进 Merimen（勾选、手动行或 PDC 少了）是一条提醒，不会停。
 - 每次手动 `git pull` 之后都要重跑 `HOME=~/apc-worker/home bash worker/mac_host/setup.sh`：脚本跑的是 `~/mrm-bot` 里的副本，不是 repo 里的文件。
 
 ### 门铃（`WORKER_DOORBELL=on`，计划 #273）
