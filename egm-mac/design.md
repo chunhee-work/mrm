@@ -167,9 +167,10 @@ as Merimen has it. What the worker worked out by itself is listed on the case as
 A second run for the same photo names applies nothing twice: marks say which names the plan was made for, applied for and finished for.
 
 When the user changes photo names after the parts were ticked, the plan is made again, and the worker takes off what its own earlier run
-put there and the new plan does not have (`tools/step2/replan.py`). This take-off leaves what a person ticked, added or changed, and what
-Thatcham added for a part that stays. The rules of `finish.py` still apply to every row, a person's too: the deletes above, the fixed
-quantities, and the catalogue price on catalogue rows.
+put there and the new plan does not have (`tools/step2/replan.py`). A row that stood for both sides goes back to one side when the other
+side gets its own row. This take-off leaves what a person ticked, added or changed, and what Thatcham added for a part that stays. A price
+a person typed goes with a row that is added again. The rules of `finish.py` still apply to every row, a person's too: the deletes above,
+the fixed quantities, and the catalogue price on catalogue rows.
 
 ### How the worker drives a script
 
@@ -233,8 +234,8 @@ no button.
   labour type and other values the worker worked out stand in the list of guesses.
 - **Phase B photos:** a photo that is short, out of order or not renamed after the second run.
 - **Phase B estimate:** a Select Parts save Merimen did not confirm; a part code the catalogue does not have (planned again once, then
-  left out); a row, quantity, comment or price that was not written; a price that differs from the fixed one (`PRICE CHECK`); a door
-  hinge whose side no photo shows (`HINGE CHECK`); the findings of the last checks; the planner's doubts.
+  left out); a row, quantity, comment or price that was not written; a price with no exact reference, or from fewer than 5 reference
+  rows (`PRICE CHECK`); a door hinge whose side no photo shows (`HINGE CHECK`); the findings of the last checks; the planner's doubts.
 
 ### What the pages show
 

@@ -3,7 +3,8 @@ Run: python3 tools/step2/test_apply_plan.py
 Differs from the Mac's test: applyall.mjs runs in two stages here (STAGE=sel, then STAGE=det), it is off by default, and the old chain
 reads the ticks back with selcheck.mjs."""
 import json, os, shutil, subprocess, sys, tempfile, unittest
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+import manual_prices  # noqa: E402
 MRM = '''import json, os
 OLD_COPIES_FIX = ""
 def old_select_parts_copies(): return []
@@ -274,6 +275,14 @@ class ChangedNames(Case):
                 n, calls, out = self.then(B, {**now, "gonext.mjs": "at x", "rows.mjs": [page(self.FRONT), page(None), page(self.REAR)]})
                 self.assertEqual({c[0]: c for c in calls}["delrow.mjs"][4], "=Door Striker#1", out); self.assertEqual([m[4] for m in self.js("s2/man_TST1234.json")], ["Rear RH"])
                 self.assertLess(n.index("delrow.mjs"), n.index("addparts.mjs")); self.assertEqual([m[4] for m in self.rec()["manual"]], ["Rear RH"])
+
+    def test_a_price_a_person_typed_goes_with_the_row_that_is_added_again(self):   # review 2026-12-22 (M6)
+        A, B = ({**NEW, "manual": [m]} for m in (self.FRONT, self.REAR)); now = ticked([LAMP], NEW["N"], [LAMP], NEW["N"]); f = lambda *a: self.js("s2/man_TST1234.json")
+        page = lambda cmt, price: [CLEAN[0], [*(m := row("Door Striker", "manual", cmt=cmt))[:2], price, *m[3:]]]
+        self.first(A, env={"APPLYALL": "", "MANUAL_PRICES": "on"}, answers={**ticked([LAMP], NEW["N"]), "rows.mjs": json.dumps(page("Front RH", "0.00"))}); self.assertEqual(f()[0][2], "0.00")
+        manual_prices.settle(f"{self.t}/batch", "TST1234", page("Front RH", "0.00"), out=lambda l: None)   # finish.py's look at the end of that run
+        n, _, out = self.then(B, {**now, "rows.mjs": [json.dumps(r) for r in (page("Front RH", "95.00"), CLEAN[:1], page("Rear RH", "95.00"))]})
+        self.assertIn("delrow.mjs", n, out); self.assertEqual(f(), [["100", "Door Striker", "95.00", "1", "Rear RH"]]); self.assertNotIn("PRICE NOT SET", out)
 
     def test_what_a_person_typed_is_not_written_over(self):
         P = {**OLD, "cmt": {"Bumper Front": "Lower"}}; mine = [row("Bumper Front", cmt="Lower"), *ALL[1:]]; self.first(P, answers={**ticked([BUM, LAMP], ["Bumper Front"]), "rows.mjs": json.dumps(mine)})

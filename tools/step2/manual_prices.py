@@ -10,8 +10,10 @@ order, shared with tools/batch/fillprices.py:
      without side / position words, the one with more reference rows wins, the full name on a tie)
   4. the owner's price lists tools/price-refs/<Brand>_*.tsv, same brand only
   5. nothing exact: the reference price of the name, else of the name without side / position words (this model before another tier),
-     else 0.00. The row is then one to check: never a stop (owner 2026-12-22: "never stop and ask user"), a PRICE CHECK line on the case
-     at the end of every run (settle()) until a person types a price over it or takes the row off
+     else 0.00
+A price of step 5, of catalogue rows that differ, or of fewer than 5 reference rows is one to check: never a stop (owner 2026-12-22:
+"never stop and ask user"), a PRICE CHECK line on the case at the end of every run (settle()) until a person types a price over it or
+takes the row off.
 
 Everything is written to <batch>/manual_prices_<P>.json (case id + rules hash, one entry per "<kind>|<description>|<group>").
 `MANUAL_PRICES=off` keeps the agent's prices (today's behaviour, rollback without a revert).
@@ -48,6 +50,7 @@ FIXED = [
      "sample": "Wooden Carrier Rear Support Stainless Steel"},
     {"pattern": r"^wooden carrier step panel\b", "price": "450.00", "qty": None, "model": COMMERCIAL, "sample": "Wooden Carrier Step Panel"},
 ]
+FEW = 5   # playbook 08: "Never trust a median of 2-3 rows. Flag any price with fewer than 5 reference rows"
 POS_WORDS = re.compile(r"\b(LH|RH|Front|Rear|Frt|Rr|Upper|Lower|Upr|Lwr)\b\.?", re.I)
 BAD = ("", "N/A", "0.00", "0", "0.0")
 
@@ -67,6 +70,10 @@ def base(t) -> str:
 
 def strip_pos(t) -> str:
     return norm(POS_WORDS.sub(" ", base(t)))
+
+
+def few(n) -> str:
+    return f"only {n} reference row{'s' if n != 1 else ''}"
 
 
 def money(v) -> str | None:
@@ -234,6 +241,7 @@ def price_row(row, *, model, page, photo_names=None, lookup=None, lists=None, br
                 return res
             res["twin"] = pick["full"]  # N/A catalogue twin: both rows get the value found below
             priced_name = pick["full"]
+    also = f" (also {res['twin']})" if res["twin"] else ""
     tie = bool(res["check"])   # a copy-row tie: which catalogue row is its twin is not known, so step 5 with its own name
     if not tie:
         r, note = _ref_price(priced_name, model, photo_names, lookup)
@@ -245,8 +253,8 @@ def price_row(row, *, model, page, photo_names=None, lookup=None, lists=None, br
                        rows=r.get("rows", 0))
             if res["twin"]:
                 res["twin_price"] = res["price"]
-            if 0 < res["rows"] < 5 and res["source"] == "ref":
-                res["note"] = (res["note"] + "; " if res["note"] else "") + f"< 5 reference rows ({res['rows']})"
+            if 0 < res["rows"] < FEW and res["source"] == "ref":
+                res["check"] = few(res["rows"]) + also
             return res
     near = _nearest_ref(priced_name, model, lookup)   # step 5: no exact price
     if near:
@@ -255,7 +263,7 @@ def price_row(row, *, model, page, photo_names=None, lookup=None, lists=None, br
         res.update(price="0.00", source="none", rows=0)
     if res["twin"]:
         res["twin_price"] = res["price"]
-    res["check"] = res["check"] or ("no price for this car" + (f" (also {res['twin']})" if res["twin"] else ""))
+    res["check"] = res["check"] or "no price for this car" + also
     return res
 
 
@@ -318,10 +326,13 @@ def test_na(case_id, env=None):
 
 
 def apply(plan, *, plate, batch, case_id, model, rows, photo_names=None, lookup=None, lists=None, brand=None, env=None,
-          out=print, root=REPO, unread=False):
+          out=print, root=REPO, unread=False, replaced=()):
     """Set the price (and FIXED qty) of every plan manual row in place, write the batch file, print one line per row. Why a row needs a
     look stays in its record ("check"): settle() says it at the end of the run. `unread`: the estimate rows could not be read, so no
-    copy row is known: the row is priced by the other steps, is one to check, and is priced again by the next apply."""
+    copy row is known: the row is priced by the other steps, is one to check, and is priced again by the next apply that adds it.
+    A row that stands on the page keeps its recorded price and check: nobody writes another price on it (addparts.mjs only adds). The price
+    a person typed on it since the last look is the row's price from now on, also when this run takes the row off and adds it again.
+    `replaced`: the names of the rows this run takes off itself (replan.rows_gone: another quantity or comment in this plan)."""
     manual = plan.get("manual") or []
     if not manual:
         old = load(batch, plate)
@@ -338,33 +349,38 @@ def apply(plan, *, plate, batch, case_id, model, rows, photo_names=None, lookup=
     reuse = old.get("case_id") == str(case_id) and old.get("rules_hash") == rh
     if old and not reuse and old.get("case_id"):   # review r27: finish.py's hinge-only record has no case id: not another case
         out(f"PRICE {plate}: recorded prices not reused ({'other case' if old.get('case_id') != str(case_id) else 'rules changed; settled answers kept'})")
-    data = {"case_id": str(case_id), "rules_hash": rh, "rows": {}, "hinge": old.get("hinge", {}) if old.get("case_id") in (str(case_id), None) else {}}  # r11: the person's hinge comments survive a rules change
+    same = old.get("case_id") == str(case_id)
+    known, anew = {k: dict(e) for k, e in (old.get("rows") or {}).items()} if same else {}, {norm(n).lower() for n in replaced}
+    here = _shares(known, page)
+    for k, got in here.items():
+        _take_typed(known[k], got)
+    keep = old if old.get("case_id") in (str(case_id), None) else {}   # r11: the person's hinge comments survive a rules change
+    data = {"case_id": str(case_id), "rules_hash": rh, "rows": {}, "hinge": keep.get("hinge", {}), "filled": keep.get("filled", {})}
     for m in list(manual):
         if not isinstance(m, list) or len(m) < 2:
             continue
         while len(m) < 5:
             m.append("" if len(m) != 3 else "1")
-        k = key("manual", m[1], m[0])
+        k, off = key("manual", m[1], m[0]), norm(m[1]).lower() in anew
         agent = money(m[2])
-        prev = (old.get("rows") or {}).get(k) if reuse or old.get("case_id") == str(case_id) else None
-        if prev and not reuse and not (prev.get("settled") and (prev.get("applied") or prev.get("source") == "removed in Merimen")):
-            prev = None  # review r10: after a rules change only the person's settled answers are kept; every other value is priced again
+        prev = known.get(k)
         if prev and prev.get("settled") and not prev.get("applied") and prev.get("source") == "removed in Merimen" and norm(m[1]) not in nop:
             # a person took the row off: it is not added again on a later apply
             manual.remove(m)
             data["rows"].setdefault(k, prev)
             out(f"PRICE {plate} {m[1]}: removed by the person in Merimen, not added again")
             continue
-        if prev and (prev.get("unread") or not prev.get("written")):
-            prev = None  # priced without the page's rows, or a record without a value: priced again
+        stands = (unread or here.get(k)) and not off
+        if prev and not prev.get("applied") and (not prev.get("written") or (not stands and (not reuse or prev.get("unread")))):
+            prev = None  # other rules now (review r10), or priced without the page's rows: priced again when this run adds the row
         if norm(m[1]) in nop:
             res = {"price": "0.00", "qty": str(m[3]) if m[3] else None, "source": "none", "rows": 0, "twin": None, "twin_price": None,
                    "check": "no price for this car", "note": "TEST HOOK MRM_TEST_NOPRICE"}
         elif prev:   # a price a person typed (settled) is the value and stays settled; else the recorded one
-            typed, f = prev.get("applied") if prev.get("settled") else None, fixed(m[1], model)
+            typed, f = prev.get("applied"), fixed(m[1], model)
             # the quantity is this plan's (made again it may ask for another one), never the record's
             res = {"price": typed or prev["written"], "qty": str((f and f[1]) or m[3] or prev.get("qty") or "") or None, "source": prev.get("source"),
-                   "rows": prev.get("rows", 0), "twin": prev.get("twin"), "twin_price": (typed if prev.get("twin") else None) or prev.get("twin_price"),
+                   "rows": prev.get("rows", 0), "twin": prev.get("twin"), "twin_price": prev.get("twin_price"),
                    "check": None if typed else _why(prev), "note": "price settled by the person reused" if typed else "recorded value reused"}
         else:
             res = price_row(m, model=model, page=page, photo_names=photo_names, lookup=lookup, lists=lists, brand=brand)
@@ -379,10 +395,10 @@ def apply(plan, *, plate, batch, case_id, model, rows, photo_names=None, lookup=
             continue
         ent = data["rows"][k] = {"agent": agent, "written": res["price"], "applied": None, "source": res["source"], "rows": res["rows"],
                                  "twin": res["twin"], "twin_price": res["twin_price"], "qty": res["qty"], "count": 1, "check": res["check"]}
-        if not prev and unread and res["source"] != "fixed":
+        if res["source"] != "fixed" and (prev.get("unread") and not prev.get("applied") if prev else unread):
             ent["unread"] = True
-        if prev and _seen(prev):
-            ent["seen"] = True
+        if prev and prev.get("seen") and not off:   # a row the worker takes off itself is a new row next: not seen yet
+            ent["seen"] = prev["seen"]
         if prev and prev.get("settled") and prev.get("applied"):
             ent["applied"], ent["settled"] = res["price"], True
             if prev.get("twin_forced"):  # a full apply keeps the mark: the settled twin price is never forced a second time (r6)
@@ -398,8 +414,45 @@ def _why(ent):
 
 
 def _seen(ent) -> bool:
-    """An earlier run left the row on the page, so another price or no row there now is a person's doing."""
+    """An earlier run left the row on the page, so another price or no row there now is a person's doing. "seen" = its prices at the last
+    look (True in a record from before 2026-12-23)."""
     return bool(ent.get("seen") or ent.get("stop_at"))
+
+
+def _name(k):
+    return norm((k.split("|", 2) + [""])[1]).lower()
+
+
+def _shares(rows, page) -> dict:
+    """{key: the prices on the page of this recorded row}. Rows of one name (two groups, two copies) cannot be told apart on the page:
+    first each takes its own price, then what is left; a row more than recorded is somebody else's."""
+    out = {}
+    for d in dict.fromkeys(_name(k) for k in sorted(rows)):   # same tolerance as missing_after_apply: case, spaces, Merimen's 45-character cut
+        got = sorted(money(r["price"]) or "0.00" for r in page if (norm(r["full"]).lower() == d or r["name"].lower() == d[:45].strip())
+                     and r["kind"] in ("manual", None))
+        mine = [k for k in sorted(rows) if _name(k) == d and not (rows[k].get("settled") and not rows[k].get("applied"))]   # a row a person took off has none
+        out.update({k: [] for k in mine})
+        for own in (True, False):
+            for k in mine:
+                for p in list(got):
+                    if len(out[k]) < (rows[k].get("count") or 1) and (not own or p == (rows[k].get("applied") or rows[k].get("written") or "0.00")):
+                        out[k].append(p)
+                        got.remove(p)
+    return out
+
+
+def _take_typed(ent, got) -> bool:
+    """A price a person typed on the row (got = its prices on the page) settles it for good. Not one: a price that stood there at the last
+    look already, and any price while a copy of the row still shows the worker's."""
+    own = {"0.00", ent.get("applied") or ent.get("written") or "0.00"}
+    last = ent["seen"] if isinstance(ent.get("seen"), list) else []
+    typed = [p for p in got if p not in last] if _seen(ent) and not own & set(got) else []
+    if not typed:
+        return False
+    ent.update(applied=typed[-1], source="typed in Merimen", settled=True)
+    if ent.get("twin") and _why(ent):
+        ent["twin_price"] = ent["applied"]  # the line names the N/A catalogue twin too: it follows the typed price (fillprices.py writes it)
+    return True
 
 
 def _say(plate, name, text, out):
@@ -445,40 +498,46 @@ def not_landed(plan, rows, had=()):
 
 
 def settle(batch, plate, rows, *, out=print):
-    """finish.py, at the end of every run: each row that needs a look, against the page (any page order). A price a person typed over it,
-    or a row a person took off, settles it for good; anything else is said (again). Returns the keys still to check."""
+    """finish.py, at the end of every run: each recorded row against the page (any page order). A price a person typed over it settles it for
+    good, and so does a person who took a row off that needs a look; every other row that needs one is said (again). Returns their keys."""
     data = load(batch, plate)
     page = page_rows(rows)
     left = []
-    for k, ent in sorted((data.get("rows") or {}).items()):
-        if not _why(ent) or ent.get("settled"):
-            continue
-        kind, desc, _g = (k.split("|", 2) + ["", ""])[:3]
-        d = desc.lower()  # same tolerance as missing_after_apply: case, spaces and Merimen's 45-character cut
-        got = sorted(money(r["price"]) or "0.00" for r in page if (norm(r["full"]).lower() == d or r["name"].lower() == d[:45].strip())
-                     and r["kind"] in (kind, None))
-        written = ent.get("written") or "0.00"
-        typed = [p for p in got if p not in ("0.00", written)] if _seen(ent) else []
-        if typed and "0.00" not in got:
-            ent.update(applied=typed[-1], source="typed in Merimen", settled=True)
-            if ent.get("twin"):
-                ent["twin_price"] = ent["applied"]  # the N/A catalogue twin follows the price the person typed (fillprices.py writes it)
-        elif page and not got and _seen(ent):
-            ent.update(source="removed in Merimen", settled=True)
-        else:
-            left.append(k)
-            price = next(iter(got), written)
-            if page and not got:
+    for k, got in sorted(_shares(data.get("rows") or {}, page).items()):
+        ent = data["rows"][k]
+        desc, written, was = k.split("|", 2)[1], ent.get("written") or "0.00", ent.get("settled")
+        new = _take_typed(ent, got)
+        if not new and _why(ent) and not was:
+            if page and not got and _seen(ent):
+                new = True
+                ent.update(source="removed in Merimen", settled=True)
+            elif page and not got:
+                left.append(k)
                 _say(plate, desc, "the manual row is not on the estimate: add it", out)
             else:
+                left.append(k)
+                price = next((p for p in got if p in ("0.00", written)), next(iter(got), written))
                 _say(plate, desc, f"{_why(ent)}, {price} on the estimate: {'type its price' if price == '0.00' else 'check it'}", out)
-        if ent.get("settled"):
+        if new:
             out(f"PRICE SETTLE {plate} {desc}: {ent['source']}, written {written}, page {got or 'none'}")
-        elif got:
-            ent["seen"] = True
+        if got:
+            ent["seen"] = got
+    for name, (price, n) in sorted((data.get("filled") or {}).items()):   # an earlier run's; fillprices.py says its own
+        if any(r["full"] == name and r["kind"] != "manual" and money(r["price"]) == price for r in page):
+            _say(plate, name, f"{few(n)}, {price} on the estimate: check it", out)
     if data.get("rows"):
         save(batch, plate, data)
     return left
+
+
+def note_filled(batch, plate, got, out=print) -> None:
+    """fillprices.py wrote these N/A catalogue rows ({full name: [price, reference rows]}) from fewer than 5 reference rows: said now, and
+    by settle() in a later run while the row still shows that price."""
+    data = load(batch, plate)
+    data["filled"] = {**(data.get("filled") or {}), **got}
+    save(batch, plate, data)
+    for name, (price, n) in sorted(got.items()):
+        _say(plate, name, f"{few(n)}, {price} on the estimate: check it", out)
 
 
 def twin_prices(batch, plate) -> dict:

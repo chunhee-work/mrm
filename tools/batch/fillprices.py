@@ -7,7 +7,7 @@
 Price order (playbook 08): 1) same row elsewhere in this case (e.g. LH priced, RH N/A), 2) tools/price_lookup.py ref --model,
 3) ONLY when there is no reference price: the user's price lists tools/price-refs/*.tsv (same brand; part number, then name),
 0) FIRST the owner's fixed prices (tools/step2/manual_prices.py FIXED, plan #246), and an N/A twin of a manual copy row takes the
-value recorded for it. Prices with < 5 reference rows are marked "FLAG".
+value recorded for it. Prices with < 5 reference rows are marked "FLAG", and said in a PRICE CHECK line once they are on the page.
 """
 import glob, json, os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -143,6 +143,9 @@ def main():
             done = landed(po, {k: plain[k] for k in plain if k in st and manual_prices.money(plain[k]) == manual_prices.money(st[k])})
             if done:
                 manual_prices.mark_twins_forced(b, p, done)
+            thin = {k: v for k, (v, src, n) in pl.items() if src.startswith("price_lookup") and n < manual_prices.FEW}
+            if manual_prices.on() and (got := landed(po, thin)):
+                manual_prices.note_filled(b, p, {k: [manual_prices.money(thin[k]), pl[k][2]] for k in got})
         if apply and forced:
             # only these keys, with FORCE=1: the catalogue twin already holds the first run's price and must take the settled one
             f = os.path.join(H, "s2", f"autoprice_settled_{p}.json"); json.dump(forced, open(f, "w"))

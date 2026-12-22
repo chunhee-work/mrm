@@ -115,7 +115,8 @@ def one(p):
     if left:   # owner 2026-12-06 14:40 ("try for 1 time only, if can't then just pass"): a note on the case, never a stop
         print(f"{p} NOT DELETED after the automatic second delete (left on the estimate, check before submitting): {json.dumps(left)}", flush=True)
         out.append("NOT DELETED after 2 tries: " + json.dumps(left))
-    if manual_prices.on() and manual_prices.load(B, p).get("rows"):
+    st = manual_prices.load(B, p)
+    if manual_prices.on() and (st.get("rows") or st.get("filled")):
         # plan #246 A: the manual prices a person should look at, against the page: said once per run (never a stop, owner 2026-12-22).
         # Before fillprices.py (review 2026-12-18): the N/A catalogue twin must be written with the price a person typed on the copy row
         R = R or rows(c, e)
@@ -146,7 +147,9 @@ def one(p):
     if rc == 75:   # r9: fillprices gave up on a logout: this run ends too, so the worker logs in and runs it again (never "ready" unpriced)
         print("LOGGEDOUT: Merimen logged out while the prices were written (fillprices.py)", flush=True); sys.exit(75)
     if o:
-        out.append("prices: " + " | ".join(o.splitlines())); DIRTY.add(p)
+        chk = [l for l in dict.fromkeys(o.splitlines()) if l.startswith("PRICE CHECK ")]   # each on a line of its own: a note on the case
+        for l in chk: print(l, flush=True)
+        out.append("prices: " + " | ".join(l for l in o.splitlines() if l not in chk)); DIRTY.add(p)
     if rc != 0:   # review r8: a crash of fillprices is said on the case, never silent
         last = (err.splitlines() or ["?"])[-1][:160]
         out.append(f"prices: fillprices.py failed (exit {rc}): {last}"); DIRTY.add(p)

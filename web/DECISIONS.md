@@ -275,8 +275,10 @@ again and what becomes a note is in `egm-mac/design.md`, "What stops a case". Th
   `disclabourpar.mjs` itself), then a note. The exception is a report that is still not saved: Select Parts has no parts without it, so the job is put back.
 - **Documents Merimen's list does not show after the upload** are sent once more (all of them only when two reads show none), then a note
   names what is missing. A list nobody could read is a note too, and nothing is sent on it.
-- **Prices:** a manual price that differs from the reference, or a part without one, is a `PRICE CHECK` note. The planner never invents a price. A
-  plan code that is not in the catalogue is planned again once, the second time it is left out with a note.
+- **Prices:** `PRICE CHECK` is the note for a price to look at: no exact price for this car, catalogue rows with different prices, fewer than 5
+  reference rows, or a manual row that is missing. A page that shows another price than the one just set is `MANUAL PRICE NOT SET`. The planner
+  never invents a price, and a price a person typed in Merimen stays the row's price in every later run (`manual_prices_<P>.json`). A plan code
+  that is not in the catalogue is planned again once, the second time it is left out with a note.
 - **Photos in Phase B:** one record per case of what Merimen holds and how often each file was sent (`oldplan_<P>.json`, written before every
   write), so a photo is never sent more than twice and a run cut off half way goes on. Photos dropped by Merimen or added on the desk after
   Phase A are sent with the final names. A photo that cannot be told by its name keeps its name, the others are done. Proven on fake pages

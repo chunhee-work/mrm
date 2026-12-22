@@ -232,7 +232,7 @@ def price_manual(p,c,e,P,C,rows=None):
         known=None if pn is None else {manual_prices.base(n).lower() for n in pn}|{manual_prices.base(side_guard.label(l)).lower() for _,l,_ in (C.get('cat') or [])}
         R0=_rows(c,e) if rows is None else rows   # no page rows = no copy-row prices: priced without them, one to check, and priced again by the next apply
         P['_had']=_manual_names(R0)
-        manual_prices.apply(P,plate=p,batch=B,case_id=c,model=model,rows=R0,photo_names=known,unread=not R0)
+        manual_prices.apply(P,plate=p,batch=B,case_id=c,model=model,rows=R0,photo_names=known,unread=not R0,replaced=P.get('_replaced') or ())
     for m in P.get('manual',[]):   # user 2026-11-04: Suspension Crossmember Front / Rear ALWAYS in group 130 Undercarriage
         if re.search(r'suspension crossmember|crossmember.*suspension',m[1],re.I) and m[0]!='130': print(p,'group',m[0],'-> 130 for',m[1]); m[0]='130'
 FRESH=[]   # cases applyall.mjs finished cleanly: finish.py / checkall.py reuse its read-back instead of reading Merimen again
@@ -479,7 +479,7 @@ def one(p):
     # owner's own runs keep no record, so nothing is taken off there
     rec=f'{B}/ticked_{p}.json' if os.environ.get('MRM_WORKER')=='1' else None; was=replan.load(rec); more=replan.changed(was,P) or replan.pairs_old(was,P)
     seen=replan.last_read(f'{H}/state/rows_{p}_now.json',was)   # before this run writes the file
-    P['_gone'],P['_off']=replan.gone(was,P),replan.off(was,P)
+    P['_gone'],P['_off']=replan.gone(was,P),replan.off(was,P); P['_replaced']=[m[1] for m in replan.rows_gone(was,P)]   # manual rows this run takes off
     if more and not (P['CP'] or P.get('manual')):   # the record keeps both plans, so a later plan with parts takes this one's leftovers off
         print(p,'EMPTY PLAN: the new plan has no part, what the earlier photo names put on the estimate is left there',flush=True); more=False; P['_empty']=True; P['_gone']=P['_off']={}
     replan.save(rec,replan.both(was,P))

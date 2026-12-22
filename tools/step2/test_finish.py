@@ -103,6 +103,11 @@ class Finish(unittest.TestCase):
         self.assertEqual(got, {**rec, "pairs": {"qty": {k: "2" for k in pair}, "cmt": pair}}, "the clips are no pair")
         for kw in ({"env": W}, {"ticked": rec}):   # no record of this case, or the owner's own run
             self.go(R, **kw); f = f"{self.t}/batch/ticked_{P1}.json"; self.assertEqual(json.load(open(f)) if os.path.exists(f) else None, kw.get("ticked"))
+    # review 2026-12-22 (M4): fillprices.py runs inside finish.py, and its lines went into the one-line summary nobody reads
+    def test_a_price_to_check_of_fillprices_is_a_line_of_its_own(self):
+        line = f"PRICE CHECK {P1} Bonnet: only 2 reference rows, 900.00 on the estimate: check it before submitting"
+        _, _, out = self.go([BUMPER], env={"PRICES": f"{P1}  Bonnet -> 900.00  (price_lookup median of 2)  FLAG <5 refs\n{line}\n"})
+        self.assertEqual(out.splitlines().count(line), 1, out); self.assertEqual(out.count(line), 1); self.assertIn("  prices: " + f"{P1}  Bonnet -> 900.00", out)
     def test_front_panel_upper_comment_off_then_read_again(self):
         n, _, out = self.go([BUMPER, row("Front Panel Upper", cmt="LH")]); self.assertEqual(n, ["setcmt.mjs"], out)
         self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {"=Front Panel Upper#1": ""}); self.assertIn("side comment taken off: Front Panel Upper", out); self.changed(out)

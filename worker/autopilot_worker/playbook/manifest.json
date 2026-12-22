@@ -1,11 +1,11 @@
 {
- "version": "f58b4ab268de",
+ "version": "757c025fe21d",
  "files": {
   "01-read-documents.md": "727263c7d55d7493895ab669e1a2399d7450d40df5373b39fea9601ca8081ab6",
   "03-photo-naming.md": "08b155a3f8e48358ff0f2a276849ae00238238af96481b97c985fceca0548b0a",
   "06-upload-docs-and-photos.md": "3bf9ad4e79b8bb7b0ca726525c1c75e88b3bb9eaca4350a669935f7437a1cd17",
   "07-select-parts-and-labour.md": "928fdf94fba7071b970290d166bca1f72eba9c698fdb8ad9e753ffdb2de1a9cb",
-  "08-estimate-details.md": "58c0364e3d0510ac45c9694fc74dbe03b05b9bec0eb3493add5597e57116d82a",
+  "08-estimate-details.md": "27a462ba420c78e02ea03a73a901f4f239d14de2523d54155b3491ded7869427",
   "10-car-models.md": "14d748bdc07ec2afada3f2e3b45be7d1732200894e6ee28b5c79a005808f87d7",
   "11-car-logos.md": "45a7d31e529da8d98c22119fe2654bc551d2af38ea0ef40c66a7924c8e5caccf",
   "02-create-case.md": "60fc58cad1ea12059d85f1defdb2a3511ca0efb1feb84e503dfde22b5abb2ce3",

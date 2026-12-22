@@ -29,12 +29,12 @@ def _row(full, price, kind="catalogue", qty="1", cmt=""):
     return [full[:45], qty, price, "", full, kind, cmt]
 
 
-def _apply(tmp_path, manual, rows, *, lookup=None, names=None, case_id="999", env=None, unread=False):
+def _apply(tmp_path, manual, rows, *, lookup=None, names=None, case_id="999", env=None, unread=False, replaced=()):
     """-> (plan, why each row's price needs a look, printed lines, the batch file)"""
     lines = []
     plan = {"manual": [list(m) for m in manual]}
     mp.apply(plan, plate="TST1", batch=str(tmp_path), case_id=case_id, model=MYVI, rows=rows, photo_names=names,
-             lookup=lookup or _lookup({}), lists=[], brand="PERODUA", env=env or {}, unread=unread, out=lines.append)
+             lookup=lookup or _lookup({}), lists=[], brand="PERODUA", env=env or {}, unread=unread, replaced=replaced, out=lines.append)
     st = mp.load(str(tmp_path), "TST1")
     return plan, [e["check"] for e in st.get("rows", {}).values() if e.get("check") and not e.get("settled")], lines, st
 
@@ -355,7 +355,7 @@ def test_fillprices_leaves_stopped_manual_rows_and_keys_by_the_full_name():
 
 def test_unread_estimate_rows_still_get_a_price_and_a_line(tmp_path):
     """owner 2026-11-19 / 2026-12-22: the rows of the page could not be read, so no copy row is known: the reference price is written, the
-    row is one to check, and the next apply prices it again. A fixed price needs no page."""
+    row is one to check, and the next apply that adds the row prices it again. A fixed price needs no page."""
     lk = _lookup({"Door Striker": {"price": "50.00", "rows": 9, "label": "same model"}})
     plan, checks, _, st = _apply(tmp_path, [["130", "Door Striker", "99.00", "1", ""], ["10", "Bumper Clips", "", "1", ""], ["10", "Grille Net", "", "1", ""]],
                                  [], lookup=lk, unread=True)
@@ -410,6 +410,133 @@ def test_a_price_typed_before_a_full_apply_is_found_at_its_end(tmp_path):
     _apply(tmp_path, manual, [_row("Wiper Cowl", "88.00", "manual")])
     left, said, st = _settle(tmp_path, [_row("Wiper Cowl", "88.00", "manual")])
     assert left == [] and said == [] and st["manual|Wiper Cowl|10"]["applied"] == "88.00"
+
+
+# review 2026-12-22: the record is what stands on the page. addparts.mjs only adds rows, so a row that stands keeps the price and the line it
+# has: another price in the record would read as "typed by a person" at the next look
+COWL = [["10", "Wiper Cowl", "", "1", ""]]
+def _cowl(price, rows=9): return _lookup({"Wiper Cowl": {"price": price, "rows": rows, "label": "m"}})
+def _made(tmp_path, price="88.00", rows=9, **kw):
+    """the run that added the row, and the look at its end"""
+    _apply(tmp_path, COWL, [], lookup=_cowl(price, rows), **kw)
+    return _settle(tmp_path, [_row("Wiper Cowl", price, "manual")])
+
+
+def test_a_row_that_stands_keeps_its_price_and_line_after_a_rules_change(tmp_path):
+    left, said, st = _made(tmp_path, rows=3)
+    assert said == ["PRICE CHECK TST1 Wiper Cowl: only 3 reference rows, 88.00 on the estimate: check it before submitting"]
+    d = mp.load(str(tmp_path), "TST1"); d["rules_hash"] = "older rules"; mp.save(str(tmp_path), "TST1", d)
+    plan, checks, _, st = _apply(tmp_path, COWL, [_row("Wiper Cowl", "88.00", "manual")], lookup=_cowl("70.00"))
+    assert plan["manual"][0][2] == "88.00" and checks == ["only 3 reference rows"] and st["rules_hash"] == mp.rules_hash()
+    left, again, st = _settle(tmp_path, [_row("Wiper Cowl", "88.00", "manual")])
+    assert again == said and not st["manual|Wiper Cowl|10"].get("settled")
+
+
+def test_a_row_priced_without_the_page_keeps_that_price_while_it_stands(tmp_path):
+    left, said, _ = _made(tmp_path, unread=True)
+    twin = _row("Wiper Cowl [All]", "384.20")
+    plan, checks, _, st = _apply(tmp_path, COWL, [twin, _row("Wiper Cowl", "88.00", "manual")])
+    assert plan["manual"][0][2] == "88.00" and checks == ["the catalogue rows could not be read"]
+    assert _settle(tmp_path, [twin, _row("Wiper Cowl", "88.00", "manual")])[1] == said
+    # the worker takes the row off and adds it again: priced again, now with the page
+    plan, checks, _, st = _apply(tmp_path, COWL, [twin, _row("Wiper Cowl", "88.00", "manual")], replaced=["Wiper Cowl"])
+    assert plan["manual"][0][2] == "384.20" and checks == [] and "unread" not in st["rows"]["manual|Wiper Cowl|10"]
+
+
+def test_a_typed_price_goes_with_the_row_the_worker_adds_again(tmp_path):
+    """The photo names changed and the row gets another comment: it is taken off and added again (replan.py). Also a row without a line."""
+    for rows in (9, 3):
+        left, said, st = _made(tmp_path / "a", rows=rows)
+        assert len(said) == (rows < 5)
+        plan, checks, _, st = _apply(tmp_path / "a", COWL, [_row("Wiper Cowl", "95.00", "manual")], lookup=_cowl("88.00", rows), replaced=["wiper cowl"])
+        ent = st["rows"]["manual|Wiper Cowl|10"]
+        assert plan["manual"][0][2] == "95.00" and checks == [] and (ent["applied"], ent["settled"]) == ("95.00", True) and "seen" not in ent
+        assert _settle(tmp_path / "a", [_row("Wiper Cowl", "95.00", "manual")])[:2] == ([], [])
+        # a run that could not read the page keeps it too
+        assert _apply(tmp_path / "a", COWL, [], unread=True)[0]["manual"][0][2] == "95.00"
+        os.remove(mp.store_path(str(tmp_path / "a"), "TST1"))
+
+
+def test_a_price_that_stood_there_at_the_last_look_is_not_typed(tmp_path):
+    """The price of the worker did not land (a line of its own says so): what the page shows then is Merimen's, in every later run."""
+    _apply(tmp_path, COWL, [], lookup=_cowl("88.00"))
+    _settle(tmp_path, [_row("Wiper Cowl", "17.00", "manual")])
+    plan, _, _, st = _apply(tmp_path, COWL, [_row("Wiper Cowl", "17.00", "manual")], replaced=["Wiper Cowl"])
+    assert plan["manual"][0][2] == "88.00" and not st["rows"]["manual|Wiper Cowl|10"].get("settled")
+
+
+def test_the_last_price_a_person_typed_counts(tmp_path):
+    _made(tmp_path)
+    for typed in ("95.00", "88.00", "91.00"):   # the second one is the worker's own again
+        _, _, st = _settle(tmp_path, [_row("Wiper Cowl", typed, "manual")])
+        assert st["manual|Wiper Cowl|10"].get("applied") == typed
+
+
+def test_the_workers_own_delete_is_not_a_persons(tmp_path):
+    _apply(tmp_path, COWL, [])
+    _settle(tmp_path, [_row("Wiper Cowl", "0.00", "manual")])
+    _apply(tmp_path, COWL, [_row("Wiper Cowl", "0.00", "manual")], replaced=["Wiper Cowl"])
+    left, said, st = _settle(tmp_path, [_row("Bonnet", "900.00")])   # the new row did not land
+    assert said == ["PRICE CHECK TST1 Wiper Cowl: the manual row is not on the estimate: add it before submitting"]
+    assert not st["manual|Wiper Cowl|10"].get("settled")
+
+
+def test_a_typed_price_reaches_the_catalogue_twin_only_when_the_line_named_it(tmp_path):
+    for page, rows, twin in (([_row("Wiper Cowl [All]", "40.00")], 9, {}), ([_row("Wiper Cowl [All]", "N/A")], 9, {"Wiper Cowl [All]": "88.00"}),
+                             ([_row("Wiper Cowl [All]", "N/A")], 3, {"Wiper Cowl [All]": "95.00"})):
+        _, checks, _, st = _apply(tmp_path / "a", COWL, page, lookup=_cowl("88.00", rows))
+        assert checks == (["only 3 reference rows (also Wiper Cowl [All])"] if rows == 3 else [])
+        own = st["rows"]["manual|Wiper Cowl|10"]["written"]
+        _settle(tmp_path / "a", [*page, _row("Wiper Cowl", own, "manual")])
+        _settle(tmp_path / "a", [*page, _row("Wiper Cowl", "95.00", "manual")])
+        assert mp.twin_prices(str(tmp_path / "a"), "TST1") == twin and mp.settled_twins(str(tmp_path / "a"), "TST1") == ({} if rows == 9 else twin)
+        os.remove(mp.store_path(str(tmp_path / "a"), "TST1"))
+
+
+def test_two_rows_of_one_name_each_have_their_own_price(tmp_path):
+    """Two groups, one name: the page does not say which row is which. The price of one was taken for a person's on the other."""
+    b, ent = str(tmp_path), {"count": 1, "check": "no price"}
+    mp.save(b, "TST1", {"rows": {"manual|Door Striker|50": {**ent, "written": "40.00"}, "manual|Door Striker|130": {**ent, "written": "88.00"}}})
+    page = lambda *p: [_row("Door Striker", x, "manual") for x in p]  # noqa: E731
+    for _ in range(2):
+        left, said, st = _settle(tmp_path, page("88.00", "40.00"))
+        assert len(left) == 2 and [x.split(" on the")[0].split(", ")[1] for x in said] == ["88.00", "40.00"] and not any(e.get("settled") for e in st.values())
+    left, said, st = _settle(tmp_path, page("40.00", "95.00"))
+    assert left == ["manual|Door Striker|50"] and st["manual|Door Striker|130"]["applied"] == "95.00"
+    # two copies of one row, one of them typed: the line stays, and the price it says is the worker's
+    mp.save(b, "TST2", {"rows": {"manual|Door Striker|50": {**ent, "written": "40.00", "count": 2, "seen": ["40.00", "40.00"]}}})
+    left, said, _ = _settle(tmp_path, page("40.00", "35.00"), "TST2")
+    assert left and "40.00 on the estimate: check it" in said[0]
+
+
+def test_a_price_from_fewer_than_five_reference_rows_is_one_to_check():
+    """playbook 08: "Never trust a median of 2-3 rows. Flag any price with fewer than 5 reference rows"."""
+    row = lambda n, lists=(): mp.price_row(["10", "Wiper Cowl", "", "1", ""], model=MYVI, page=[], photo_names={"wiper cowl"}, lookup=_cowl("88.00", n) if n else _lookup({}), lists=list(lists), brand="PERODUA")  # noqa: E731
+    assert [row(n)["check"] for n in (1, 4, 5)] == ["only 1 reference row", "only 4 reference rows", None] and row(1)["price"] == "88.00"
+    assert row(0, [("Perodua_Myvi_2017.tsv", "Wiper Cowl", "x", "70.00")])["check"] is None   # the owner's own price list
+
+
+def test_fillprices_says_a_price_from_few_reference_rows_once_it_is_on_the_page(tmp_path, monkeypatch, capsys):
+    """The catalogue rows Merimen shows as N/A: the line is said when the price has landed, and again by a later run while it stands."""
+    spec = importlib.util.spec_from_file_location("fillprices", ROOT / "tools" / "batch" / "fillprices.py")
+    sys.path.insert(0, str(ROOT / "tools" / "batch"))
+    fp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fp)
+    rows = [_row("Wiper Cowl [All]", "N/A"), _row("Grille Net", "N/A"), _row("Bonnet", "N/A")]
+    refs = {"Wiper Cowl": ("88.00", 3), "Grille Net": ("30.00", 9), "Bonnet": ("900.00", 2)}
+    seen = "VERIFY Wiper Cowl [All] x1 @88.00 | Grille Net x1 @30.00 | Bonnet x1 @N/A"   # the last one did not take it
+    (tmp_path / "s2").mkdir(), (tmp_path / "s2" / "cat_TST1.json").write_text('{"cat": []}'), (tmp_path / "meta.json").write_text(json.dumps({"TST1": MYVI}))
+    for name, f in {"H": str(tmp_path), "ids": lambda f: {"TST1": ("1", "2")}, "par": lambda f, l: [f(x) for x in l], "wait_login": lambda *a: True, "refs": lambda: [],
+                    "lookup": lambda n, m="": refs[n], "safe": lambda *a, **k: json.dumps(rows) if a[0] == "rows.mjs" else seen}.items():
+        monkeypatch.setattr(fp, name, f)
+    monkeypatch.setattr(sys, "argv", ["fillprices.py", str(tmp_path), "TST1"]); monkeypatch.setenv("APPLY", "1"); monkeypatch.delenv("MANUAL_PRICES", raising=False)
+    fp.main()
+    line = "PRICE CHECK TST1 Wiper Cowl [All]: only 3 reference rows, 88.00 on the estimate: check it before submitting"
+    assert [x for x in capsys.readouterr().out.splitlines() if x.startswith("PRICE CHECK")] == [line]
+    assert _settle(tmp_path, [_row("Wiper Cowl [All]", "88.00")])[1] == [line]
+    _apply(tmp_path, COWL, [])   # a plan made again keeps it
+    assert line in _settle(tmp_path, [_row("Wiper Cowl [All]", "88.00")])[1]
+    assert line not in _settle(tmp_path, [_row("Wiper Cowl [All]", "91.00")])[1]   # typed by a person, or N/A again: fillprices.py says that one
 
 
 def test_an_unreadable_page_settles_nothing(tmp_path):
