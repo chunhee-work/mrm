@@ -384,12 +384,6 @@ def _chrome_gone(driver, case: dict, port_at_start: int | None, run, phase: str,
 
     from . import chrome_ports
 
-    if run.photo_stage and run.code != 0:
-        # playbook 06: a Phase B photo write that broke half way is never put back, a person looks. The Chrome usually goes away
-        # while a photo script is writing; the next script then sees it (exit 76), so a 76 here is such a break too (plan #254 r7)
-        if getattr(run, "chrome_changed", False):
-            run.stops.insert(0, f"{run.plate}: the photo work in Merimen broke half way (the account's Chrome was restarted): look at the case's photos in Merimen, then press Try again (playbook 06)")
-        return None
     if getattr(run, "chrome_changed", False):  # the script itself saw another Chrome (or none) on the port: never a stop
         return Outcome("requeue", error="chrome_restarted", stop_error="chrome_restarted",
                        event=f"Phase {phase} interrupted (the account's Chrome was restarted). It runs again by itself from where it stopped."[:EVENT_MAX],
@@ -803,11 +797,6 @@ def _failed(run: mac_run.MacRun, phase: str, driver, common: dict):
         return stop(user)
     if (unclear := next((s for s in run.stops if _UNCLEAR.search(s)), None)):
         return _again(phase, unclear, driver, common, tries=UNCLEAR_TRIES) or stop(unclear)
-    if run.photo_stage and any(" crashed: " in s for s in run.stops) and not killed:
-        # playbook 06: "A Phase B photo write (upload, relabel, reorder) that broke half way is never put back: a person looks".
-        # A worker restart is not such a break: the job is given back as in the one-slot worker, and phase_b.py goes on from its
-        # own marks (oldplan_<PLATE>, phase_b_upload_<PLATE>), as after a logout.
-        return stop(f"{run.plate}: the photo work in Merimen broke half way: look at the case's photos in Merimen, then press Try again (playbook 06)")
     why = "a script was stopped from outside" if killed else run.stops[0] if run.stops else f"phase_{phase.lower()}.py ended with code {run.code}"
     return _ours(phase, why, driver, error, common)
 
@@ -1014,11 +1003,6 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
         return _failed(run, "B", driver, common)
     if not writes:
         return Outcome("done", event="Phase B test run (TEST=1): the plan was made, Merimen was not changed.", **common)
-    for f in (f"oldplan_{_plate(case)}.json", f"phase_b_upload_{_plate(case)}"):  # this Phase B ended clean: a new 完成 starts fresh
-        try:
-            os.remove(os.path.join(batch, f))
-        except OSError:
-            pass
     # owner 2026-12-06 14:40: what Step 2 tried once and could not do is shown with the result, never a stop
     notes = ("" if not run.notes else f" The worker tried these once and went on, check them in Merimen before submitting "
              f"({len(run.notes)}): " + " | ".join(run.notes))

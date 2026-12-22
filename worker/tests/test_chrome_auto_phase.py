@@ -68,8 +68,7 @@ def test_account_port_switch_off_hands_no_port(monkeypatch):
 
 
 def _run(code=1, **kw):
-    return SimpleNamespace(code=code, photo_stage=kw.get("photo_stage", False), chrome_changed=kw.get("chrome_changed", False),
-                           stops=[], plate="ABC1")
+    return SimpleNamespace(code=code, chrome_changed=kw.get("chrome_changed", False), stops=[], plate="ABC1")
 
 
 def test_chrome_gone_requeues_only_on_positive_evidence():
@@ -84,15 +83,10 @@ def test_chrome_gone_requeues_only_on_positive_evidence():
     _publish(51009)
     assert mac_phase._chrome_gone(Driver(0), {"org_id": "org2"}, 51000, _run(code=0), "A", common) is None
     assert mac_phase._chrome_gone(Driver(0), {"org_id": "org2"}, None, _run(), "A", common) is None
-    assert mac_phase._chrome_gone(Driver(0), {"org_id": "org2"}, 51000, _run(photo_stage=True), "B", common) is None  # playbook 06
     # the script itself saw another Chrome on its port (exit 76)
     _publish(51000)
     out = mac_phase._chrome_gone(Driver(0), {"org_id": "org2"}, 51000, _run(code=76, chrome_changed=True), "A", common)
     assert out.error == "chrome_restarted" and out.stop_error == "chrome_restarted"  # the last try waits for a person
-    # a 76 during the photo stage: the photo script before it was cut off half way, so a person looks (playbook 06)
-    photo = _run(code=76, chrome_changed=True, photo_stage=True)
-    assert mac_phase._chrome_gone(Driver(0), {"org_id": "org2"}, 51000, photo, "B", common) is None
-    assert photo.stops and "playbook 06" in photo.stops[0]
 
 
 def test_chrome_restarted_on_the_last_try_waits_for_a_person():

@@ -77,8 +77,8 @@ def test_parse_stops_on_a_failed_narrative_a_missing_doc_and_a_stop_line(tmp_pat
     assert not run.ok and run.stops[0].startswith("STOP: workshop")
 
 
-def test_parse_a_photo_list_left_for_a_hand_fix_is_a_stop(tmp_path):
-    out = "BNN6055 photos already there are not a clean start of the plan: NOT uploaded, check by hand (playbook 06)\n"
+def test_parse_a_photo_list_that_was_not_finished_is_a_stop(tmp_path):
+    out = "BNN6055 photos already there are not a clean start of the plan: NOT uploaded (playbook 06)\n"
     run = mac_run.parse("B", "BNN6055", 0, out, _batch(tmp_path))
     assert not run.ok and "NOT uploaded" in run.stops[0]
 
@@ -374,7 +374,7 @@ def test_a_photo_that_cannot_be_read_puts_the_job_back(tmp_path):
 
 def test_photo_plan_lines_that_skip_photos_stop_the_case(tmp_path):
     b = _batch(tmp_path)
-    for line in ("BNN6055 photos still short: hand fix (playbook 06)", "BNN6055 not in photoplan.json: skipped", "original photos not found: BNN6055", "4 BNN6055: new names - | removed - | NO head-start catalogue"):
+    for line in ("BNN6055 photos still short (playbook 06)", "BNN6055 not in photoplan.json: skipped", "original photos not found: BNN6055", "4 BNN6055: new names - | removed - | NO head-start catalogue"):
         assert not mac_run.parse("B", "BNN6055", 0, line + "\n", b).ok, line
 
 
@@ -565,27 +565,80 @@ def test_a_case_that_is_not_in_merimen_yet_or_a_worker_without_its_chrome_waits_
     assert o.job_state == "requeue" and "no worker Chrome" in o.event
 
 
-def test_a_phase_b_that_broke_in_its_photo_work_is_never_put_back(tmp_path):
-    """playbook 06: "A Phase B photo write (upload, relabel, reorder) that broke half way is never put back: a person looks"."""
-    b = _batch(tmp_path)
+CRASH = "Traceback (most recent call last):\n  File \"x.py\", line 1\nIndexError: list index out of range\n"
+B_START = "1 final names: ok\n2 photoplan: ok\n4 BNN6055: new names - | removed -\n3 photos: start\n"   # phase_b.py up to its first write to Merimen
+
+
+def _photo_runs(tmp_path, *photos, planner=lambda *a, **k: (True, "ok"), guard=lambda: True):
+    """Phase B on a case whose phase_b.py answers these (code, output) in turn; what the other scripts print is all right."""
+    b, calls, left = _batch(tmp_path), [], list(photos)
+
+    def runner(cmd, env, timeout):
+        calls.append(os.path.basename(cmd[1]))
+        return left.pop(0) if calls[-1] == "phase_b.py" else (0, B_OK)
+
+    return mac_run.phase_b(b, "BNN6055", planner=planner, runner=runner, guard=guard), calls
+
+
+def _photo_line(n, plan, bad):
+    return B_START + f"   BNN6055 photos {n} plan {plan} mismatch {bad}\n"
+
+
+def test_photos_that_are_not_right_are_done_once_more_by_itself(tmp_path):
+    """Owner 2026-12-06 and 2026-12-22 ("it all should be automatic, should never stop and ask user"): phase_b.py goes on from the list
+    Merimen shows, so the worker runs it once more, and the case goes on."""
+    for i, (first, said) in enumerate((((0, _photo_line(2, 3, 1)), "only 2 of 3 photos are in Merimen"),
+                                       ((0, _photo_line(3, 3, 2)), "2 of 3 photos in Merimen differ from the naming page"),
+                                       ((0, _photo_line(4, 3, 1)), "4 photos in Merimen for 3 files"),
+                                       ((0, B_START), "the photo list in Merimen could not be checked"),
+                                       ((0, B_START + "BNN6055 a missing photo shares its name with another: NOT re-uploaded (playbook 06)\n"
+                                         + _photo_line(2, 3, 1)), "only 2 of 3 photos are in Merimen"),
+                                       ((1, B_START + CRASH), "the photos in Merimen could not be finished"))):
+        (tmp_path / str(i)).mkdir()
+        run, calls = _photo_runs(tmp_path / str(i), first, (0, _photo_line(3, 3, 0)))
+        assert run.ok and not run.notes and calls == ["phase_b.py", "phase_b.py", "apply_plan.py"], (i, run)
+        line = next(l for l in run.lines if "once more" in l)
+        assert said in line and "before submitting" not in line, line   # it is dealt with: nobody has to look
+
+
+def test_photos_that_stay_off_are_one_note_and_the_case_goes_on(tmp_path):
+    for i, (second, said) in enumerate((((0, _photo_line(2, 3, 1)), "only 2 of 3 photos are in Merimen, check the photos before submitting"),
+                                        ((1, B_START + CRASH), "the photos in Merimen could not be finished, check them before submitting"),
+                                        ((0, B_START + "BNN6055 photos still short (playbook 06)\n" + _photo_line(2, 3, 1)), "only 2 of 3 photos"))):
+        (tmp_path / str(i)).mkdir()
+        run, calls = _photo_runs(tmp_path / str(i), (0, _photo_line(2, 3, 1)), second)
+        assert run.ok and calls == ["phase_b.py", "phase_b.py", "apply_plan.py"], (i, run)
+        assert said in run.notes[0] and len(run.notes) == 1 and sum(l.startswith("NOTE BNN6055: ") for l in run.lines) == 1, run.notes
+    o = mac_phase.phase_b({**_case(), "merimen_caseid": "123", "photos_done_at": "2026-11-30"}, writes=True, driver=FakeDriver(),
+                          base=str(tmp_path / "pb"), runner=lambda *a, **k: run)
+    assert o.job_state == "done" and o.case_status == "checking" and "only 2 of 3 photos" in o.event
+
+
+def test_photo_lines_on_the_way_do_not_matter_when_the_list_is_right_at_the_end(tmp_path):
+    out = B_START + "BNN6055 photo list unreadable or still moving: NOT uploaded (playbook 06)\n" + _photo_line(3, 3, 0)
+    run, calls = _photo_runs(tmp_path, (0, out))
+    assert run.ok and not run.notes and calls == ["phase_b.py", "apply_plan.py"]
+
+
+def test_the_photos_are_not_done_again_once_done_is_taken_back(tmp_path):
+    asked = []
+    run, calls = _photo_runs(tmp_path, (0, _photo_line(2, 3, 1)), guard=lambda: asked.append(1) or len(asked) < 2)
+    assert run.undone and calls == ["phase_b.py"] and not run.stops
+
+
+def test_a_phase_b_cut_off_in_its_photo_work_runs_again_by_itself(tmp_path):
+    """Its record of what Merimen holds (oldplan_<P>.json) is written before every write, so the next run goes on from there. A logout, a
+    kill, the account's Chrome going away and a script that broke before the photo work are not judged as photos."""
     case = {**_case(), "merimen_caseid": "123", "photos_done_at": "2026-11-30"}
     d = FakeDriver()
     d.attempts = 1
-    crash = "Traceback (most recent call last):\n  File \"x.py\", line 1\nIndexError: list index out of range\n"
-    broke = "1 final names: ok\n2 photoplan: ok\n4 BNN6055: new names - | removed -\n3 photos: start\n" + crash
-    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "x"), runner=lambda c, e, t: (1, broke))
-    assert run.photo_stage
-    o = mac_phase.phase_b(case, writes=True, driver=d, base=str(tmp_path / "pb"), runner=lambda *a, **k: run)
-    assert o.job_state == "failed" and "broke half way" in o.event and "Try again" in o.event
-    # before any photo write (the first read of the order printed nothing; the draft, built between the photo plan and the photos since
-    # 2026-12-22, crashed): put back, nothing was changed
-    for i, before in enumerate(("", "1 final names: ok\n2 photoplan: ok\n")):
-        early = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "x"), runner=lambda c, e, t, before=before: (1, before + crash))
-        assert not early.photo_stage
-        assert mac_phase.phase_b(case, writes=True, driver=d, base=str(tmp_path / f"pb1{i}"), runner=lambda *a, **k: early).job_state == "requeue"
-    # a worker restart during the photo work: given back, as the one-slot worker does (the script goes on from its own marks)
-    killed = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "x"), runner=lambda c, e, t: (-15, "2 photoplan: ok\n3 photos: start\n"))
-    assert mac_phase.phase_b(case, writes=True, driver=d, base=str(tmp_path / "pb2"), runner=lambda *a, **k: killed).job_state == "requeue"
+    for i, first in enumerate(((1, CRASH), (1, "1 final names: ok\n2 photoplan: ok\n" + CRASH), (-15, B_START), (75, B_START), (76, B_START),
+                               (0, "4 BNN6055: new names - | removed - | NO head-start catalogue\n" + _photo_line(3, 3, 1)))):
+        (tmp_path / str(i)).mkdir()
+        run, calls = _photo_runs(tmp_path / str(i), first, planner=lambda *a, **k: pytest.fail("no plan"))
+        assert not run.ok and calls == ["phase_b.py"], (i, run)
+        o = mac_phase.phase_b(case, writes=True, driver=d, base=str(tmp_path / f"pb{i}"), runner=lambda *a, **k: run)
+        assert o.job_state == "requeue" and "by hand" not in o.event and "press" not in o.event, (i, o.event)
 
 
 def test_no_script_is_started_once_the_worker_is_stopping(tmp_path, monkeypatch):
@@ -631,8 +684,8 @@ def test_live_phase_a_stops_when_merimen_has_no_manager_or_adjuster_of_that_name
 def test_live_phase_b_needs_the_final_photos_and_clean_final_checks(tmp_path):
     b = _batch(tmp_path)
     ok = lambda *a, **k: (True, "ok")  # noqa: E731
-    run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=lambda c, e, t: (0, B_OK.replace("mismatch 0", "mismatch 4")))
-    assert not run.ok and "do not match" in run.stops[0]
+    run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=lambda c, e, t: (0, B_OK.replace("mismatch 0", "mismatch 2")))
+    assert run.ok and "2 of 3 photos in Merimen differ" in run.notes[0]   # owner 2026-12-22: done once more, then a note, no stop
     run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=lambda c, e, t: (0, B_OK.replace("BNN6055: OK\nBNN6055: OK\n", "BNN6055:   EMPTY COND Bonnet\n")))
     assert run.ok and "EMPTY COND" in run.notes[-1]   # owner 2026-12-06: a final check is a note on the ready event, no stop
     run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=lambda c, e, t: (0, B_OK.replace("BNN6055: OK\nBNN6055: OK\n", "")))
@@ -827,28 +880,6 @@ def test_no_final_names_never_starts_step2(tmp_path):
     assert not run.ok and "no final photo names" in run.stops[-1]
 
 
-def test_an_out_of_order_phase_b_says_whether_the_next_done_fixes_it(tmp_path):
-    b = _batch(tmp_path)
-    ok = lambda *a, **k: (True, "ok")  # noqa: E731
-    bad = B_OK.replace("mismatch 0", "mismatch 2")
-    run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=lambda c, e, t: (0, bad))
-    assert not run.ok and "fix by hand" in run.stops[0] and "取消完成" not in run.stops[0]
-    healed = bad.replace("   BNN6055 photos 3 plan 3 mismatch 2\n",
-                         "BNN6055 has as many photos as the plan but 2 do not match it: check by hand (playbook 06)\n"
-                         "   BNN6055 photos 3 plan 3 mismatch 2\n   HEALABLE BNN6055\n")
-    run = mac_run.phase_b(b, "BNN6055", planner=ok, runner=lambda c, e, t: (0, healed))
-    assert not run.ok and len([s for s in run.stops if "do not match" in s]) == 1
-    assert "取消完成" in run.stops[0] and "check by hand" not in " ".join(run.stops)
-
-
-def test_the_done_twice_advice_comes_first_beside_other_stops(tmp_path):
-    b = _batch(tmp_path)
-    out = B_OK.replace("   BNN6055 photos 3 plan 3 mismatch 0\n", "   BNN6055 photos 3 plan 3 mismatch 2\n   HEALABLE BNN6055\n")
-    out = out.replace("4 BNN6055: new names ['Bonnet'] | removed -", "4 BNN6055: new names ['Bonnet'] | removed - | NO head-start catalogue")
-    run = mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=lambda c, e, t: (0, out))
-    assert not run.ok and "取消完成" in run.stops[0]
-
-
 def test_traceback_is_kept_and_named_in_the_stop(tmp_path):
     out = ("NCH5773 tick ['ticked 29|0|7|0']\n"
            "Traceback (most recent call last):\n"
@@ -961,27 +992,40 @@ def test_each_printed_line_of_a_script_is_a_sign_of_life(monkeypatch):
     progress.clear()
 
 
-def test_a_planner_that_changes_ids_txt_or_a_mark_is_put_back_and_nothing_is_ticked(tmp_path):
+def test_a_planner_that_changes_ids_txt_or_a_mark_is_put_back_and_the_plan_is_made_again(tmp_path):
     """egm r11: ids.txt picks the Merimen case apply_plan.py ticks, and the marks decide what runs; the planner may write in the
-    batch folder, so an injected instruction could aim the ticking at another case. Changed files are put back, nothing is ticked."""
-    b = _batch(tmp_path)
-    ids = os.path.join(b, "ids.txt")
-    open(ids, "w").write("BNN6055 22549300 998877\n")
-    calls = []
+    batch folder, so an injected instruction could aim the ticking at another case. Changed files are put back and that plan is not used:
+    the plan is made once more; when that one does it too nothing is ticked and the job runs again by itself (owner 2026-12-22)."""
+    for bad_times in (1, 2):
+        (tmp_path / str(bad_times)).mkdir()
+        b = _batch(tmp_path / str(bad_times))
+        ids = os.path.join(b, "ids.txt")
+        calls, plans = [], []
 
-    def runner(cmd, env, timeout):
-        calls.append(os.path.basename(cmd[1]))
-        return 0, B_OK
+        def runner(cmd, env, timeout):
+            calls.append(os.path.basename(cmd[1]))
+            return 0, B_OK
 
-    def bad_planner(*a, **k):
-        open(ids, "w").write("BNN6055 11111111 222222\n")
-        open(os.path.join(b, "plan_done_BNN6055.txt"), "w").write("forged")
-        return True, "ok"
+        def planner(*a, **k):
+            plans.append(open(ids).read())
+            if len(plans) <= bad_times:
+                open(ids, "w").write("BNN6055 11111111 222222\n")
+                open(os.path.join(b, "plan_done_BNN6055.txt"), "w").write("forged")
+            return True, "ok"
 
-    run = mac_run.phase_b(b, "BNN6055", planner=bad_planner, runner=runner)
-    assert calls == ["phase_b.py"] and not run.ok
-    assert "ids.txt" in run.stops[-1] and "plan_done_BNN6055.txt" in run.stops[-1]
-    assert open(ids).read() == "BNN6055 22549300 998877\n" and not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+        run = mac_run.phase_b(b, "BNN6055", planner=planner, runner=runner)
+        assert plans == ["BNN6055 22549300 998877\n"] * 2 and open(ids).read() == plans[0]
+        assert any("made again" in l and "ids.txt" in l and "plan_done_BNN6055.txt" in l for l in run.lines)
+        if bad_times == 1:
+            assert run.ok and calls == ["phase_b.py", "apply_plan.py"]
+            continue
+        assert calls == ["phase_b.py"] and not run.ok and not os.path.exists(os.path.join(b, "plan_done_BNN6055.txt"))
+        assert "ids.txt" in run.stops[-1] and "plan_done_BNN6055.txt" in run.stops[-1] and "by hand" not in run.stops[-1]
+        d = FakeDriver()
+        d.attempts = 1
+        o = mac_phase.phase_b({**_case(), "merimen_caseid": "123", "photos_done_at": "2026-11-30"}, writes=True, driver=d,
+                              base=str(tmp_path / "pb"), runner=lambda *a, **k: run)
+        assert o.job_state == "requeue"
 
 
 def test_the_planner_runs_the_price_script_only_by_its_path_in_the_rules_checkout(tmp_path, monkeypatch):

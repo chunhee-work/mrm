@@ -71,7 +71,8 @@ for(const [s,B] of GROUPS){
   try{r=await prepare(page,s,B);break;}
   catch(e){await page.close().catch(()=>{});console.error(`uploadphotos: window ${at}: the upload page failed before anything was sent, ${first?'once more':'the run ends here'}: `+String(e).split('\n')[0].slice(0,160));if(!first)throw e;}
  }
- if(!r){console.log(PLATE,'LOGGEDOUT: the upload page shows the Merimen login');await page.close().catch(()=>{});await b.close();process.exit(0);}
+ if(!r){if(STARTED&&order)console.error(`uploadphotos: ${PLATE} finished in order: ${at}`);   // every window before this one went in whole
+  console.log(PLATE,'LOGGEDOUT: the upload page shows the Merimen login');await page.close().catch(()=>{});await b.close();process.exit(0);}
  console.log(PLATE,'batch',at,JSON.stringify(r));
  // review r12: only a form closed before any Start upload of this call sent nothing
  if(r.rows!==B.length||r.bad.length){console.log(STARTED?'ABORT batch (form short)':'ABORT batch (nothing sent)');await page.close().catch(()=>{});await b.close();process.exit(0);}

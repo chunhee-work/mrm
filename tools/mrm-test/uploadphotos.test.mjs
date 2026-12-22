@@ -79,6 +79,13 @@ describe('uploadphotos', { concurrency: 4 }, () => {
     assert.equal(k.c.photos.length, 40, r.note);
     assert.equal(k.c.posts.length, 60, r.note);
     assert.equal(r.code, 0, r.note);
+    assert.match(r.err, /^uploadphotos: \S+ finished in order: 40$/m, r.note);   // the next run goes on after 40 although names repeat
+  });
+  test('WIN 30, the session lapses between two windows: 30 are in and the run says so', async () => {
+    const k = mk(70, { logoutAfterPosts: 30 }), r = await go(k, 0, 999, 30);
+    assert.ok(r.out.includes(`${k.plate} LOGGEDOUT`), r.note);
+    assert.equal(k.c.photos.length, 30, r.note);
+    assert.match(r.err, /^uploadphotos: \S+ finished in order: 30$/m, r.note);
   });
   test('WIN 30, a photo type the page does not know in the second window: the run stops there, nothing is sent behind the gap and "docs now" is not said (website behaviour)', async () => {
     const k = mk(70, {}, 35), r = await go(k, 0, 999, 30);

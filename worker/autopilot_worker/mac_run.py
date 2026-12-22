@@ -80,16 +80,19 @@ def _extra_ports(raw: str) -> dict[str, str]:
 EXTRA_PORTS = _extra_ports(os.environ.get("MRM_PORT_ACCOUNTS", ""))
 ACCOUNT_OF_PORT.update(EXTRA_PORTS)
 
+# photos.py / phase_b.py: photos it did not guess about (playbook 06). In Phase B the photo list Merimen shows at the end decides, not
+# these lines on the way there (_photos_off)
+_PHOTO_OFF = re.compile(r"NOT (?:re-)?uploaded|NOT re-sent|the rest NOT sent|photos still short|\(.*playbook 06\)")
+PHOTO_START = "3 photos: start"  # phase_b.py prints it right before its first write to Merimen
 _STOP = [
     re.compile(r"\bSTOP\b"),
     re.compile(r"not in the worklist"),
     re.compile(r"<-- MISSING"),
     re.compile(r"NEEDS A NAME"),
     re.compile(r"Traceback \(most recent call last\)"),
-    # the photo scripts (photos.py, phase_b.py) never guess: a list they could not match is left for a hand fix (playbook 06)
-    re.compile(r"NOT (re-)?uploaded|NOT relabelled|NOT re-sent|by hand \(.*playbook"),
+    _PHOTO_OFF,
+    re.compile(r"by hand \(.*playbook"),
     re.compile(r"not in photoplan\.json|NO head-start catalogue"),
-    re.compile(r"photos still short|hand fix \(playbook"),
 ]
 # owner 2026-12-06 14:40 MYT ("never stop at a step, all automated, try for 1 time only, if can't then just pass"): what Step 2
 # tried once and could not do is a NOTE on the "ready to submit" event, never a case stop
@@ -131,7 +134,6 @@ class MacRun:
     narratives_ok: bool | None = None  # phase A: narrpar printed VERIFY with every slot ✓ and text
     undone: bool = False  # phase B: 完成 was taken back (or a name changed) during the run: nothing further was written
     logged_out: bool = False  # Merimen logged out during the run (tools/batch/mrm.py wait_login with MRM_WORKER=1: exit 75)
-    photo_stage: bool = False  # phase B: the run ended inside phase_b.py after its photo writes began (playbook 06)
     chrome_changed: bool = False  # the account's own auto Chrome went away under the run (exit 76): put back, plan #254
     again_why: str = ""   # review round 16: the requeue event's cause when it is not a Select Parts save / page (CP not in catalogue)
     notes: list[str] = field(default_factory=list)  # phase B: what Step 2 tried once and could not do (owner 2026-12-06): shown, no stop
@@ -566,18 +568,26 @@ def _checks_a(plate: str, out: str) -> list[str]:
     return stops
 
 
-def _checks_b_photos(plate: str, out: str) -> list[str]:
-    """After phase_b.py the photos in Merimen must be the final plan: the last "PLATE photos N plan N mismatch 0" (chkorder)."""
-    got = re.findall(rf"{re.escape(plate)} photos (\d+) plan (\d+)(?: mismatch (\d+))?", out)
+def _photos_off(run: MacRun, out: str) -> str | None:
+    """What is still wrong with the case's photos in Merimen after phase_b.py, in words for the case page ("" = nothing). None = the run
+    did not end over its photos (a logout, a kill, a script that broke before the photo work, another stop beside them): it is judged like
+    any other run. The last "PLATE photos N plan N mismatch N" line (chkorder.mjs) decides."""
+    if run.logged_out or run.chrome_changed or run.code < 0 or run.code == 124 or (run.code and PHOTO_START not in out):
+        return None
+    broke = [s for s in run.stops if " crashed: " in s or "ended with code" in s]
+    if [s for s in run.stops if s not in broke and not _PHOTO_OFF.search(s)]:
+        return None
+    if run.code:
+        return "the photos in Merimen could not be finished, check them before submitting"
+    got = re.findall(rf"{re.escape(run.plate)} photos (\d+) plan (\d+) mismatch (\d+)", out)
     if not got:
-        return [f"{plate}: the photo list in Merimen could not be checked after the final names"]
-    n, plan, bad = got[-1]
-    if n != plan or int(bad or 0):
-        msg = f"{plate}: photos in Merimen do not match the final names ({n} of {plan}, {bad or 0} out of place)"
-        if re.search(rf"HEALABLE {re.escape(plate)}\b", out):
-            return [msg + ": press 完成 twice (取消完成, then 完成) and the order is fixed by photo name on its own"]
-        return [msg + ": fix by hand in Merimen, then press 完成 again"]
-    return []
+        return "the photo list in Merimen could not be checked, check the photos before submitting"
+    n, plan, bad = map(int, got[-1])
+    if n < plan:
+        return f"only {n} of {plan} photos are in Merimen, check the photos before submitting"
+    if n > plan:
+        return f"{n} photos in Merimen for {plan} files (some are there twice), check the photos before submitting"
+    return f"{bad} of {n} photos in Merimen differ from the naming page (name or order), check them before submitting" if bad else ""
 
 
 _PLAIN = [(re.compile(r"(?:^|: )\S+ tick \[\]$"), "Select Parts ticking printed nothing (tickall)"),
@@ -719,50 +729,17 @@ def old_select_parts_copies(home: str | None = None) -> list:
     return old
 
 
-def _fresh_draft(batch: str, plate: str) -> bool:
-    """The Step 2 draft (s2/tick_<P>.json, miss_<P>.json) made on this run's final names, exactly as phase_b.py's step 4 makes it.
-    The planner beside the photos starts about a second after the final names are written, maybe before that step has ended, so
-    without this its DRAFT and its list of names with no catalogue item could still come from the model's names (review 2026-12-18).
-    step2_plan.py writes each file whole, so both making it at once is no torn read. No catalogue = nothing to draft from.
-    False = the draft could not be made: the plan then runs in the normal order."""
-    t0 = time.time()
-    h = os.path.expanduser("~/mrm-bot")
-    if not os.path.exists(os.path.join(h, "s2", f"cat_{plate}.json")):
-        return True
-    try:
-        with open(os.path.join(batch, "data", plate + ".json"), encoding="utf-8") as f:
-            d = json.load(f)
-        imp = (d.get("report") or {}).get("impact") or ((d.get("case") or {}).get("acc") or {}).get("impact") or "front"
-        veh = ((d.get("case") or {}).get("veh") or {}).get("modelText") or ""
-        r = subprocess.run([sys.executable, os.path.join(rules.root(), "typesafe", "step2_plan.py"), f"s2/cat_{plate}.json",
-                            os.path.join(batch, "report", f"final_{plate}.json"), imp, f"s2/tick_{plate}.json", f"s2/miss_{plate}.json"],
-                           cwd=h, capture_output=True, text=True, timeout=120, env={**script_env(), "VEHICLE": veh})  # never the worker's own keys (review r4)
-        if r.returncode == 0:
-            return True
-    except (OSError, ValueError, subprocess.SubprocessError):
-        pass
-    for n in (f"tick_{plate}.json", f"miss_{plate}.json"):  # review r16: never an older draft left as if made on these names
-        try:
-            f = os.path.join(h, "s2", n)
-            if os.path.getmtime(f) < t0:  # r17: a draft phase_b.py wrote meanwhile stays
-                os.remove(f)
-        except OSError:
-            pass
-    return False
-
-
 class _PlanBeside:
     """2026-12-11 (playbook 07, Mac TBH3142 2026-11-11: "Launch the planning agent the MOMENT its inputs exist"): with NO head start
     for this case (none started, LIVE_MAX reached, an earlier failure), Phase B planned only after phase_b.py's photo work (upload
-    with the final names / relabel + reorder: 2-5 min). This starts the same planner the moment phase_b.py has written this run's
-    final names, beside the photo work. Only on a case's first Phase B (no plan made, nothing ticked yet). Its plan is used only when
-    the names are still the same after phase_b.py and no guarded batch file changed while it planned; else it is thrown away and the
-    plan runs as before. Always joined before Phase B goes on (a late write must never land on a later plan).
-    WORKER_PLAN_BESIDE_PHOTOS=off = the old order."""
+    with the final names / relabel + reorder: 2-5 min). This starts the same planner beside the photo work, the moment phase_b.py says
+    that everything the planner reads is written (db/names_ready_<PLATE>: final names, Space parts, photo plan, Step 2 draft). Only on a
+    case's first Phase B (no plan made, nothing ticked yet). Its plan is used only when the names are still the same after phase_b.py and
+    no guarded batch file changed while it planned; else it is thrown away and the plan runs as before. Always joined before Phase B
+    goes on (a late write must never land on a later plan). WORKER_PLAN_BESIDE_PHOTOS=off = the old order."""
 
-    def __init__(self, batch: str, plate: str, planner, mark: str, done: str, drafter=None):
+    def __init__(self, batch: str, plate: str, planner, mark: str, done: str):
         self.batch, self.plate, self.planner, self.mark, self.done = batch, plate, planner, mark, done
-        self.drafter = drafter or _fresh_draft
         self.result: tuple[bool, str] | None = None
         self.names = ""
         self.clean = False
@@ -780,30 +757,23 @@ class _PlanBeside:
         return not (_read(mark) or _read(applied_mark(batch, plate)) or _read(os.path.join(batch, f"plan_done_{plate}.txt")))
 
     def _names_ready(self) -> bool:
-        fin = os.path.join(self.batch, "report", f"final_{self.plate}.json")
         try:
-            return os.path.getmtime(fin) > self.t0 and bool(_names_hash(self.batch, self.plate))  # written by THIS run's phase_b.py
+            return os.path.getmtime(os.path.join(self.batch, "db", f"names_ready_{self.plate}")) > self.t0  # written by THIS run's phase_b.py
         except OSError:
             return False
 
     def _go(self) -> None:
         while not self.stop.is_set() and not self._names_ready():
             self.stop.wait(0.5)
-        if self.stop.is_set() and not self._names_ready():
-            return
-        time.sleep(1)  # phase_b.py writes final + extras one after the other: let both land
         if self.stop.is_set():  # r9: phase_b.py already ended (a stop, a logout): no planner run is started and thrown away
             return
         self.names = _names_hash(self.batch, self.plate)
         kept = {f: _bytes(f) for f in _control_files(self.batch, self.plate, self.mark, done=self.done)}
         try:
-            if not self.drafter(self.batch, self.plate):
-                self.result = (False, "the draft on the final names could not be made")
-                return
             self.result = self.planner(self.batch, self.plate, "", test=False)
         except Exception as e:  # noqa: BLE001  (the plan then runs as before)
             self.result = (False, f"plan beside the photos failed: {type(e).__name__}")
-        # the same last guard as the plan below (egm r11): a guarded batch file the planner changed is put back, and Phase B stops
+        # the same last guard as the plan below (egm r11): a guarded batch file the planner changed is put back, and the plan is made again
         self.tampered = [os.path.basename(f) for f, b in kept.items() if _bytes(f) != b]
         for f, b in kept.items():
             if _bytes(f) != b:
@@ -847,25 +817,31 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
     mark = os.path.join(batch, f"plan_made_{plate}.txt")
     beside = _PlanBeside(batch, plate, planner, mark, os.path.join(batch, f"plan_done_{plate}.txt")).start() \
         if _PlanBeside.wanted(batch, plate, mark, test) else None
+    photos = [sys.executable, _script("batch", "phase_b.py"), batch, os.path.join(batch, "db"), plate]
     try:
-        code, out = runner([sys.executable, _script("batch", "phase_b.py"), batch, os.path.join(batch, "db"), plate], env, timeout)
+        code, out = runner(photos, env, timeout)
     finally:
         if beside:
             beside.finish()  # joined on every path: its plan file never lands after Phase B went on
     run = parse("B", plate, code, out, batch, test=test)
-    if re.search(rf"HEALABLE {re.escape(plate)}\b", out):  # every photo is in with the final names: only the order is off, and the
-        # stop from _checks_b_photos says the next 完成 fixes it, so photos.py's "do not match ... check by hand" would mislead
-        run.stops = [s for s in run.stops if not ("do not match" in s and "check by hand" in s)]
-    if not test and re.search(rf"HEALABLE {re.escape(plate)}\b", out):  # the 完成-twice advice first: the case event shows stops[0]
-        run.stops = _checks_b_photos(plate, out) + run.stops
-    elif not test and run.ok:
-        run.stops += _checks_b_photos(plate, out)
-    if beside and beside.tampered:
-        run.stops.append(f"{plate}: the planning agent changed {', '.join(beside.tampered)} (put back): Step 2 not applied, check the "
-                         f"plan by hand"[:400])
-        return run
+    off = None if test else _photos_off(run, out)
+    if off:
+        # owner 2026-12-06 and 2026-12-22 ("never stop and ask user"): once more by itself, then a note. phase_b.py goes on from the list
+        # Merimen shows, so a second run repeats nothing that is there
+        if (early := _undone("the photos were done once more")):
+            early.lines = run.lines + early.lines
+            return early
+        said = run.lines + [f"{plate}: {off.split(', check')[0]}: the worker does the photos once more"]
+        code, again = runner(photos, env, timeout)
+        run = parse("B", plate, code, again, batch)
+        run.lines = said + run.lines
+        off = _photos_off(run, again)
+    if off is not None:  # the photo lines on the way there (and a script that broke in the photo work twice) stop nothing
+        run.code, run.stops = 0, []
+        if off:
+            run.notes.insert(0, f"{plate}: {off}")
+            run.lines.append(f"NOTE {plate}: {off}")
     if not run.ok:
-        run.photo_stage = not test and "3 photos: start" in out  # phase_b.py's line right before its first write to Merimen
         return run
     names = _names_hash(batch, plate)
     if not test and not names:  # every guard below is per names: without them a second plan would be ticked on top of the first
@@ -892,21 +868,25 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         return early
     else:
         # the batch is not a working folder of the planner and its files are denied by name (egm r12); as a last guard the files the next scripts trust (ids.txt picks the Merimen case
-        # apply_plan.py ticks, the marks decide what runs) are kept as they were and checked after it (egm r11)
-        kept = {f: _bytes(f) for f in _control_files(batch, plate, mark, done=os.path.join(batch, f"plan_done_{plate}.txt"))}
-        early_plan = beside.usable(names) if beside else None
-        ok, note = early_plan or planner(batch, plate, out, test=test)
-        note = no_vendor(note)  # these lines go on the case page: never "Claude" there (owner 2026-12-01)
-        run.lines.append(f"Step 2 plan: {note}"[:400])
-        changed = [os.path.basename(f) for f, b in kept.items() if _bytes(f) != b]
-        if changed:
+        # apply_plan.py ticks, the marks decide what runs) are kept as they were and checked after it (egm r11). A plan of an agent that changed one of
+        # them is never used: it is made once more, then the job runs again by itself (a failure on our side)
+        changed, ready = beside.tampered if beside else [], beside.usable(names) if beside else None
+        for _ in range(1 if changed else 2):
+            if changed:
+                run.lines.append(f"Step 2 plan: made again (the first one changed {', '.join(changed)}, put back)"[:400])
+            kept = {f: _bytes(f) for f in _control_files(batch, plate, mark, done=os.path.join(batch, f"plan_done_{plate}.txt"))}
+            ok, note = ready or planner(batch, plate, out, test=test)
+            note = no_vendor(note)  # these lines go on the case page: never "Claude" there (owner 2026-12-01)
+            changed = [os.path.basename(f) for f, b in kept.items() if _bytes(f) != b]
             for f, b in kept.items():
-                _put_back(f, b)
-            run.stops.append(f"{plate}: the planning agent changed {', '.join(changed)} (put back): Step 2 not applied, check the "
-                             f"plan by hand"[:400])
-            return run
-        if not ok:
-            run.stops.append(f"{plate}: Step 2 plan not written ({note})"[:400])
+                if _bytes(f) != b:
+                    _put_back(f, b)
+            if not changed or STOPPING:
+                break
+        run.lines.append(f"Step 2 plan: {note}"[:400])
+        if changed or not ok:
+            run.stops.append((f"{plate}: the planning agent changed {', '.join(changed)} twice (put back): Step 2 not applied" if changed
+                              else f"{plate}: Step 2 plan not written ({note})")[:400])
             if STOPPING and run.code >= 0:
                 # the worker is stopping (a deploy restart) and killed the planner: this is a cut-off run, put back by
                 # mac_phase._failed without using a try (review 2026-12-18)
@@ -939,8 +919,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
             # review round 22: apply_plan.py runs from the rules checkout but its node scripts from ~/mrm-bot; an old copy there has no
             # STOP / "at" contract, so every save would read as "not confirmed" (or an old one pass unchecked): nothing is ticked
             run.stops.append(f"{plate}: the Merimen scripts in ~/mrm-bot are old copies ({', '.join(old)}): the rules refresh "
-                             "installs them on a pull, so check that RULES_DIR is set and sync.sh on the Mac mini, then press 取消完成 and 完成 again "
-                             "(nothing was ticked)")
+                             "installs them on a pull, so check that RULES_DIR is set and sync.sh on the Mac mini (nothing was ticked)")
             return run
         if names:  # before the run: a run cut off half way has ticked some parts too
             with open(applied_mark(batch, plate), "w", encoding="utf-8") as f:

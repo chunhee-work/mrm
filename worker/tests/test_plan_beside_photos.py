@@ -1,9 +1,8 @@
 """2026-12-11 (playbook 07, Mac TBH3142): with no Step 2 head start, Phase B started the planner only after phase_b.py's photo work.
-mac_run.phase_b now starts it the moment phase_b.py wrote this run's final names, beside the photo work, and uses its plan only when
-the names did not change and no guarded batch file did."""
+mac_run.phase_b now starts it beside the photo work, the moment phase_b.py says that everything the planner reads is written
+(db/names_ready_<PLATE>), and uses its plan only when the names did not change and no guarded batch file did."""
 import json
 import os
-import threading
 import time
 
 import pytest
@@ -20,9 +19,10 @@ def _home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(home))
 
 
-def _runner(b, log, names=('[{"name": "Bonnet"}]',), photo_work=6):
-    """phase_b.py: writes the final names first, then does the photo work; then apply_plan.py."""
+def _runner(b, log, names=('[{"name": "Bonnet"}]',), photo_work=2, marker=True):
+    """phase_b.py: writes the final names, then the draft and its marker, then does the photo work; then apply_plan.py."""
     fin = os.path.join(b, "report", "final_BNN6055.json")
+    os.makedirs(os.path.join(b, "db"), exist_ok=True)
 
     def runner(cmd, env, timeout):
         script = os.path.basename(cmd[1])
@@ -30,7 +30,10 @@ def _runner(b, log, names=('[{"name": "Bonnet"}]',), photo_work=6):
             time.sleep(0.2)
             with open(fin, "w") as f:
                 f.write(names[0])
-            log.append(("names", time.time()))
+            time.sleep(0.7)   # the photo plan and the Step 2 draft: longer than the worker's look every 0.5 s
+            log.append(("draft", time.time()))
+            if marker:
+                open(os.path.join(b, "db", "names_ready_BNN6055"), "w").write("1")
             time.sleep(photo_work / 2)
             if len(names) > 1:  # the names change during the run (a second naming.py final)
                 with open(fin, "w") as f:
@@ -78,16 +81,20 @@ def test_names_changed_during_the_photo_work_plan_again(tmp_path):
     assert len(starts) == 2 and starts[1] > _t(log, "photos done")  # the early plan was for the old names: planned again
 
 
-def test_a_planner_that_changes_a_guarded_file_is_put_back_and_stops(tmp_path):
+def test_a_planner_that_changes_a_guarded_file_is_put_back_and_the_plan_is_made_again(tmp_path):
     b, log = _batch(tmp_path), []
     ids = os.path.join(b, "ids.txt")
+    good = _planner(log)
 
-    def bad(batch, plate, out, test=False):
-        open(ids, "w").write("BNN6055 11111111 222222\n")
-        return True, "ok"
-    run = mac_run.phase_b(b, "BNN6055", planner=bad, runner=_runner(b, log))
+    def bad_first(batch, plate, out, test=False):
+        if not [w for w, _ in log if w == "plan start"]:
+            open(ids, "w").write("BNN6055 11111111 222222\n")
+        return good(batch, plate, out)
+    run = mac_run.phase_b(b, "BNN6055", planner=bad_first, runner=_runner(b, log))
     assert open(ids).read() == "BNN6055 22549300 998877\n"
-    assert not run.ok and "ids.txt" in run.stops[-1] and "apply_plan.py" not in [w for w, _ in log]
+    starts = [t for w, t in log if w == "plan start"]
+    assert len(starts) == 2 and starts[0] < _t(log, "photos done") < starts[1]   # its plan is not used: made again after the photos
+    assert run.ok and any("made again" in l and "ids.txt" in l for l in run.lines) and "apply_plan.py" in [w for w, _ in log]
 
 
 def test_switched_off_and_a_second_phase_b_keep_the_old_order(tmp_path, monkeypatch):
@@ -103,24 +110,22 @@ def test_switched_off_and_a_second_phase_b_keep_the_old_order(tmp_path, monkeypa
     assert all(w != "plan start" or t > _t(log2, "photos done") for w, t in log2)
 
 
-def test_the_plan_beside_the_photos_is_made_on_a_draft_of_the_final_names(tmp_path, monkeypatch):
+def test_the_plan_beside_the_photos_waits_for_everything_the_planner_reads(tmp_path):
     # review 2026-12-18: the planner started before phase_b.py's own draft step, so its DRAFT came from the model's names
     b, log = _batch(tmp_path), []
-    monkeypatch.setattr(mac_run, "_fresh_draft", lambda batch, plate: log.append(("draft", time.time())) or True)
+    os.makedirs(os.path.join(b, "db"))
+    old = os.path.join(b, "db", "names_ready_BNN6055")
+    open(old, "w").write("1")
+    os.utime(old, (time.time() - 60,) * 2)   # a marker an earlier run left says nothing about this one
     run = mac_run.phase_b(b, "BNN6055", planner=_planner(log), runner=_runner(b, log))
-    assert _t(log, "names") < _t(log, "draft") < _t(log, "plan start") < _t(log, "photos done")
+    assert _t(log, "draft") < _t(log, "plan start") < _t(log, "photos done")
     assert any("planned beside the photo work" in l for l in run.lines)
-    # the draft could not be made: nothing is planned beside the photos, the plan runs in the normal order
+    # no marker (no plan of photos, a name still open): nothing is planned beside the photos, the plan runs in the normal order
     (tmp_path / "2").mkdir()
     b2, log2 = _batch(tmp_path / "2"), []
-    monkeypatch.setattr(mac_run, "_fresh_draft", lambda batch, plate: False)
-    run2 = mac_run.phase_b(b2, "BNN6055", planner=_planner(log2), runner=_runner(b2, log2))
+    run2 = mac_run.phase_b(b2, "BNN6055", planner=_planner(log2), runner=_runner(b2, log2, marker=False))
     assert [w for w, _ in log2].count("plan start") == 1 and _t(log2, "plan start") > _t(log2, "photos done")
     assert not any("planned beside" in l for l in run2.lines)
-
-
-def test_no_catalogue_means_no_draft_to_make(tmp_path):
-    assert mac_run._fresh_draft(str(tmp_path), "BNN6055") is True
 
 
 def test_a_planner_killed_by_a_worker_stop_is_a_cut_off_run_not_a_stop_for_a_person(tmp_path, monkeypatch):

@@ -1012,7 +1012,7 @@ def main():
             m = re.search(r"photos (\d+) plan (\d+)", have)
             if not TEST and worker and m and 0 < int(m.group(1)) < int(m.group(2)):
                 # 2026-11-29 website worker: an upload cut off by a logout is put back and run again: resume after a clean first k
-                # photos (photos.py FORCE=1), else it stops for a hand fix (playbook 06). Never a silent short list
+                # photos (photos.py FORCE=1), else a line says what is short and Phase B sends it (playbook 06). Never a silent short list
                 print(f"   {p}: {have.strip()[:70]} — resuming after them"); resume.append(p)
             elif p in done:
                 print(f"   {p}: marked 完成 — left for phase_b.py (final names)")

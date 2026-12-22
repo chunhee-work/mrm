@@ -10,11 +10,11 @@ Steps per case, in the order they run (the numbers are the ones in the printed l
   2 photoplan in the final order
   4 new Step 2 draft from the final names, and the list of photo names that changed since the head start (= what the REVISE planning
     agent must look at); then the marker db/names_ready_<PLATE> (all files the planner reads are written)
-  3 photos (user 2026-11-04). "3 photos: start" is printed first: nothing was written in Merimen before that line, so the worker puts
-    a run that crashed before it back by itself, and leaves one that broke after it for a person (playbook 06)
+  3 photos (user 2026-11-04). "3 photos: start" is printed first: nothing was written in Merimen before that line (the worker reads it)
     - not in Merimen yet (the user pressed 完成 before Phase A reached the upload) -> upload with the final names and order;
-    - already uploaded in Phase A with the model's names -> check Merimen = old plan, relabel_ui (changed names), reorder_ui
-      (changed order), check Merimen = new plan
+    - already uploaded in Phase A with the model's names -> Merimen's list is matched to the plan by name, photos that are not there are
+      sent (dropped at the upload, or added on the website since), relabel_ui (changed names), reorder_ui (changed order), check
+    Merimen's own list decides at every step (class Photos), so a run that was cut off is simply run again
 Then Claude: REVISE agent (only if something changed) -> apply_plan.py for these plates (ends with finish.py).
 """
 import json, os, re, subprocess, sys, time
@@ -34,163 +34,220 @@ def names(f):
 
 def maps(old, new):
     """relabel map {pos: [old name, new name]} on the CURRENT (old) order, and reorder map {pos: [name after relabel, new pos]}
-    for every photo, matched by the original file (src)."""
+    for every photo, matched by the original file (src). A photo that is stored twice: both get the same. One that is not in `new` keeps its
+    name and place."""
     lab = {}; ordm = {}; pos = {}
     for j, x in enumerate(new):
         pos.setdefault(x[0], []).append((j + 1, x[2]))
     for i, x in enumerate(old):
-        j, nm = pos[x[0]].pop(0) if pos.get(x[0]) else (i + 1, x[2])
+        q = pos.get(x[0])
+        j, nm = (q.pop(0) if len(q) > 1 else q[0]) if q else (i + 1, x[2])
         if nm != x[2]:
             lab[str(i + 1)] = [x[2], nm]
         ordm[str(i + 1)] = [nm, j]
     return lab, ordm
 
 
-def heal(p, old, new, labels_file):
-    """2026-11-12 batch 11 (TCG9645, VGL7278): photos whose upload was retried land at the END in Merimen, so the order
-    no longer matches the Phase A plan. Labels were set per file at upload, so match Merimen's photos to the plan by label:
-    in-order blocks first (difflib), the moved photos by label. Refuse (None) when a moved photo's label is shared by
-    photos that get different final names - then it really is ambiguous and needs a hand fix."""
+def fit(M, labels):
+    """The plan places of Merimen's photos when its list is the plan's, in the plan's order, with some photos gone, and fits in exactly ONE way
+    (the rule of photos.py one_way), else None: which of two photos with the same name is gone would be a guess."""
+    def walk(ms, ls):
+        at = []
+        for i, l in enumerate(ls):
+            if len(at) < len(ms) and ms[len(at)] == l: at.append(i)
+        return at if len(at) == len(ms) else None
+    first, last = walk(M, labels), walk(M[::-1], labels[::-1])
+    return first if first is not None and first == [len(labels) - 1 - i for i in last[::-1]] else None
+
+
+def match(M, old, new, own=None):
+    """Which photo is which in Merimen: M = the names in its list, old = the plan it was given -> (rows, gone).
+    rows: for each photo, in Merimen's order, its plan row [file, type, name]. One that cannot be told is [None, "", name], and with a 4th field when
+    that makes no difference: every photo it can be gets the same final name (the field is one of these files, for the name and the place).
+    gone: the plan rows that are certainly not in Merimen; None = nothing is certain (a name the plan does not have, or has less often).
+    A name was set per file at the upload, so a photo that was sent again and landed at the end (2026-11-12 batch 11, TCG9645, VGL7278) is found
+    by its name: in-order blocks first (difflib), then the moved ones. A photo that is there twice: the copy goes with it.
+    Not to be told: a name the plan does not have (someone changed it in Merimen or added a photo there), and photos that share a name when one of
+    them moved, is gone or is there twice. Before 2026-12-22 one such photo, or one that was missing, left every new name of the case undone.
+    own: the upload page's own count (photos.py keep_own): exactly so many photos are there = the first ones of the plan, although names repeat."""
     import difflib
-    try: M = json.load(open(labels_file))
-    except (OSError, ValueError): return None
-    oldl = [x[2] for x in old]
-    if sorted(M) != sorted(oldl): return None
-    lab0, ordm0 = maps(old, new)          # keyed by OLD plan position
-    newname = {i: ordm0[str(i + 1)][0] for i in range(len(old))}; newpos = {i: ordm0[str(i + 1)][1] for i in range(len(old))}
-    assign = {}
-    for a, b2, size in difflib.SequenceMatcher(None, M, oldl, autojunk=False).get_matching_blocks():
-        for k in range(size): assign[a + k] = b2 + k
-    free = [i for i in range(len(oldl)) if i not in assign.values()]
-    for m in range(len(M)):
-        if m in assign: continue
-        cand = [i for i in free if oldl[i] == M[m]]
-        if len({newname[i] for i in cand}) > 1: return None
-        assign[m] = cand[0]; free.remove(cand[0])
-    lab, ordm = {}, {}
-    for m, i in assign.items():
-        if newname[i] != M[m]: lab[str(m + 1)] = [M[m], newname[i]]
-        ordm[str(m + 1)] = [newname[i], newpos[i]]
-    if sorted(v[1] for v in ordm.values()) != list(range(1, len(M) + 1)): return None
-    return lab, ordm
-
-
-def redrop(p, ids, old, new, lf, b):
-    """2026-12-06: Merimen holds FEWER photos than the Phase A plan (a photo dropped at upload and the one re-upload round of
-    photos.py did not bring it back). Before: "NOT relabelled, fix by hand". Now the dropped photo is sent once more, with its
-    final name, and the old plan is rewritten to what Merimen then holds, so heal() below relabels and reorders by label.
-    Which photo is absent comes from the label COUNTS (not from chkorder's order walk, which reads a photo that was re-sent to
-    the end as MISSING again: DCD4004, 7 photos stored twice). It is refused (None) when the labels in Merimen are not a part
-    of the plan's labels, when an absent label belongs to more than one photo, when a file is in the plan twice, when two reads
-    of the list differ, and after the one try (marker redrop_<P>). Mac only."""
     from collections import Counter
-    mark = os.path.join(b, f"redrop_{p}")
-    def read():
-        os.environ["LABELS_OUT"] = lf
-        try: safe("chkorder.mjs", p, *ids)
-        finally: os.environ.pop("LABELS_OUT", None)
-        try: return json.load(open(lf))
-        except (OSError, ValueError): return None
-    try: M = json.load(open(lf))
-    except (OSError, ValueError): return None
-    oldl = [x[2] for x in old]
-    gone = Counter(oldl) - Counter(M)
-    if os.path.exists(mark) or not M or Counter(M) - Counter(oldl) or sum(gone.values()) != len(old) - len(M) \
-            or any(oldl.count(l) != 1 for l in gone) or read() != M:
-        return None
-    idx = [i for i, l in enumerate(oldl) if l in gone]; js = []
-    for i in idx:
-        j = [k for k, x in enumerate(new) if x[0] == old[i][0]]
-        if len(j) != 1 or sum(1 for x in old if x[0] == old[i][0]) != 1: return None
-        js.append(j[0])
-    open(mark, "w").close()
-    for j in js:   # photoplan.json holds the final plan by now: slice [j, j+1) = that file with its final name
-        try:
-            o = run("uploadphotos.mjs", p, *ids, str(j), str(j + 1), timeout=1200)  # review r13: above the script's 900 s wait
-        except subprocess.TimeoutExpired:  # review r14: a run over its limit is a cut upload, never a crash of Phase B
-            o = "ABORT batch (ran over)"
-        if any(x in o for x in LOGOUT) or "reading 'value'" in o or "ABORT batch" in o or "docs now" not in o:   # never sent again blind; r14: only a finished upload counts
-            print(f"   {p}: re-upload of the dropped photo stopped (logout or page not loaded)"); return None
-    time.sleep(10)
-    M2 = read()
-    old2 = [x for i, x in enumerate(old) if i not in idx] + [list(new[j]) for j in js]
-    if M2 is None or sorted(M2) != sorted(x[2] for x in old2):
-        print(f"   {p}: after the re-upload Merimen has {len(M2 or [])} photos, the plan {len(old2)}"); return None
-    print(f"   {p}: {len(js)} dropped photo(s) sent again with the final name (once): {[new[j][2] for j in js]}")
-    return old2, (len(M2), sum(1 for a, x in zip(M2, old2) if a != x[2]))
+    labels = [x[2] for x in old]; at = list(range(len(M))) if own == len(M) and M == labels[:own] else fit(M, labels)
+    if at is not None: return [old[i] for i in at], [x for i, x in enumerate(old) if i not in at]
+    name = [v[0] for v in maps(old, new)[1].values()]; who = {}   # the final name of every plan row, and the plan places of every name
+    for i, l in enumerate(labels): who.setdefault(l, []).append(i)
+    got = {}
+    for a, b, size in difflib.SequenceMatcher(None, M, labels, autojunk=False).get_matching_blocks():
+        for k in range(size): got[a + k] = b + k
+    odd = {l for m, l in enumerate(M) if m not in got} | {l for i, l in enumerate(labels) if i not in got.values()}   # moved, there twice or gone
+    rows = []
+    for m, l in enumerate(M):
+        w = who.get(l, [])
+        if m not in got and w: got[m] = ([i for i in w if i not in got.values()] or w)[0]
+        if len(w) == 1 or (w and l not in odd): rows.append(old[got[m]]); continue
+        guess = old[got[m]][0] if len({name[i] for i in w}) == 1 else None
+        rows.append([None, "", l] + ([guess] if guess else []))
+    if Counter(M) - Counter(labels): return rows, None
+    return rows, [x for i, x in enumerate(old) if len(who[x[2]]) == 1 and i not in got.values()]
 
 
-def done_clean(p, chk, n):
-    """Website worker: Merimen now holds exactly the new plan -> the kept pre-Phase-B plan and the upload marker are spent (a later
-    完成 starts from photoplan.json). Kept when it does not match, so a put-back still compares with what Merimen had."""
-    m = re.search(r"photos (\d+) plan (\d+) mismatch (\d+)", chk or "")
-    if m and int(m.group(1)) == int(m.group(2)) == n and int(m.group(3)) == 0:
-        for f in (f"oldplan_{p}.json", f"phase_b_upload_{p}"):
-            try: os.remove(os.path.join(sys.argv[1], f))
-            except OSError: pass
+def moves(rows, new):
+    """For the photos Merimen holds (rows, in its order): the relabel map, the reorder map (new places 1..n without a hole: a photo that is
+    not in Merimen has none), and the rows as they stand after the relabel and after the reorder."""
+    lab, ordm = maps([[x[3] if len(x) > 3 else x[0], x[1], x[2]] for x in rows], new)
+    order = sorted(range(len(rows)), key=lambda i: ordm[str(i + 1)][1])
+    for k, i in enumerate(order, 1): ordm[str(i + 1)][1] = k
+    named = [[x[0], x[1], ordm[str(i + 1)][0]] for i, x in enumerate(rows)]
+    return lab, ordm, named, [named[i] for i in order]
 
 
-def healable(p, chk, lf, newplan):
-    """Website worker: every photo is in but out of order, and Merimen already carries the FINAL names (a re-sent upload that
-    landed at the end, or a reorder that did not fully land): keep the final plan as the old plan, so the next 完成 reorders by
-    label (heal) instead of stopping for a hand fix. Prints HEALABLE <P> for the worker's stop text."""
-    m = re.search(r"photos (\d+) plan (\d+) mismatch (\d+)", chk or "")
-    try: ML = json.load(open(lf))
-    except (OSError, ValueError): ML = None
-    if m and int(m.group(1)) == int(m.group(2)) == len(newplan) and int(m.group(3)) > 0 \
-            and ML is not None and sorted(ML) == sorted(x[2] for x in newplan):
-        json.dump(newplan, open(os.path.join(sys.argv[1], f"oldplan_{p}.json"), "w"))
-        try: os.remove(os.path.join(sys.argv[1], f"phase_b_upload_{p}"))
+def holds(M, plans):
+    """Which of `plans` Merimen's list shows: the one that has most of its names, then the one in the same order, then the newest -> (the plan, its
+    files). A run that was cut off in a write never knows whether it landed, so the list decides. When two plans are both exactly this list (photos
+    of one name were to change places), the photos in which they differ cannot be told: no file in their rows."""
+    from collections import Counter
+    best = max(plans, key=lambda x: (sum((Counter(M) & Counter(r[2] for r in x)).values()), [r[2] for r in x] == M))
+    same = [x for x in plans if [r[2] for r in x] == M]
+    return [r if all(x[i][0] == r[0] for x in same) else [None, "", r[2]] for i, r in enumerate(best)], {r[0] for r in best} - {None}
+
+
+def before_plan(b, p, ppf):
+    """The photo plan Phase A uploaded, from this batch's own report/final_<P>.json. photoplan.json is keyed by plate, so another case of the same
+    car may have written it since: it is used only when it names this batch's photos."""
+    d = os.path.join(b, p)
+    try: return [[os.path.join(d, r["src"]), "", r["name"]] for r in json.load(open(os.path.join(b, "report", f"final_{p}.json")))]
+    except (OSError, ValueError, KeyError): pass
+    try: rows = json.load(open(ppf)).get(p, [])
+    except (OSError, ValueError): rows = []
+    return rows if all(os.path.dirname(x[0]) == d for x in rows) else []
+
+
+SENDS = 2   # how often Phase B sends one photo that Merimen does not have
+
+
+class Photos:
+    """What Merimen holds for one case. <batch>/oldplan_<P>.json = {"plans": what the list can be, the newest first (holds() tells which), "sent":
+    {file: times}}. It is written BEFORE every write to Merimen, so the next run (after a logout, a restart, a crash) goes on from Merimen's own
+    list: no photo is sent twice and no name lands on another photo."""
+    def __init__(self, p, ids, b, plan, keep):
+        self.p, self.ids, self.b, self.keep = p, ids, b, keep
+        self.f = os.path.join(b, f"oldplan_{p}.json"); self.own = os.path.join(b, f"photos_own_{p}"); self.M = None; self.count = None; self.line = ""; self.unsure = ()
+        try: r = json.load(open(self.f))
+        except (OSError, ValueError): r = None
+        self.first = r is None   # no Phase B of this case ran before
+        if self.first or isinstance(r, list): r = {"plans": [x for x in (r, plan) if x]}   # a list = the file of a run before 2026-12-22, which may have written `plan` since
+        self.sent = r.get("sent") or {}; self.note(r.get("plans") or [[]])
+
+    def note(self, plans):
+        self.plans = plans; self.now = False   # now = the last read is still what Merimen holds
+        self.sent.update(dict.fromkeys(self.unsure, SENDS))   # may be there although it could not be told: never a second copy by a guess
+        if not self.keep: return   # TEST writes nothing
+        with open(self.f + ".tmp", "w") as h: json.dump({"plans": plans, "sent": self.sent}, h)
+        os.replace(self.f + ".tmp", self.f)
+
+    def look(self):
+        """Reads the photo list -> count = (photos, plan, mismatch) against photoplan.json, None when it could not be read (never "0 photos")."""
+        lf = os.path.join(self.b, f"merimen_labels_{self.p}.json")
+        try: os.remove(lf)   # an older list is never taken for this read
         except OSError: pass
-        print(f"   HEALABLE {p}")
+        self.line = count_line(safe("chkorder.mjs", self.p, *self.ids, env={"LABELS_OUT": lf}))
+        m = re.search(r"photos (\d+) plan (\d+) mismatch (\d+)", self.line)
+        try: self.M = json.load(open(lf)) if m else None
+        except (OSError, ValueError): self.M = None
+        self.count = tuple(int(x) for x in m.groups()) if m else None; self.now = True
+        return self.count
+
+    def rows(self, new):
+        """match() for the list as last read; no rows when it is empty or was not read."""
+        try: own = int(open(self.own).read())
+        except (OSError, ValueError): own = None
+        plan, files = holds(self.M or [], self.plans)
+        rows, gone = match(self.M, plan, new, own) if self.M else ([], None)
+        self.there = None if gone is None else files - {x[0] for x in gone}   # the photos that are or may be in Merimen; None = nothing is certain
+        self.unsure = files - {x[0] for x in rows + (gone or [])} if rows else ()
+        return rows
+
+    def send(self, frm, to):
+        """photoplan.json [frm, to) = photos of the final plan with their final names, in windows of 30. "" when the script says it ended, else why not."""
+        try: o = run("uploadphotos.mjs", self.p, *self.ids, str(frm), str(to), "30", timeout=1200 * -(-(to - frm) // 30))   # above the script's own 900 s wait
+        except subprocess.TimeoutExpired: o = "ABORT batch (ran over)"   # review r14: a run over its limit is a cut upload, never a crash of Phase B
+        if any(x in o for x in LOGOUT): wait_login(); return "Merimen logged out"   # the worker's run ends here (exit 75): the next one goes on from the list
+        why = [l for l in o.splitlines() if "ABORT batch" in l or "reading 'value'" in l] or ([] if "docs now" in o else ["it did not end"])
+        return why[0][:150] if why else ""
+
+    def add(self, rows, new):
+        """Photos of the final plan that Merimen does not have are sent with their final name (at the end; the reorder puts them in place):
+        - dropped at the upload (2026-12-06; photos.py sent it once more already), or the rest of an upload that was cut off. Which ones they are
+          comes from the list itself (match), never from chkorder's order walk, which reads a photo that was re-sent to the end as MISSING again
+          (DCD4004, 7 photos stored twice);
+        - added on the website after Phase A's upload (2026-12-22): its file is not in the old plan, so it was never sent.
+        Only when two reads 10 s apart agree, and never when the list has a name nobody knows. -> the rows Merimen then holds."""
+        if self.there is None: return rows
+        todo = [j for j, x in enumerate(new) if x[0] not in self.there and self.sent.get(x[0], 0) < SENDS]
+        if not todo: return rows
+        M = self.M; time.sleep(10); self.look()
+        if self.M != M: return self.rows(new)
+        if os.path.exists(self.own): os.remove(self.own)   # the list changes now
+        parts = []
+        for j in todo:
+            if parts and parts[-1][1] == j: parts[-1][1] = j + 1
+            else: parts.append([j, j + 1])
+        for frm, to in parts:
+            part = new[frm:to]; self.note([rows + part, rows])
+            print(f"   {self.p}: {to - frm} photo(s) not in Merimen, sent with the final name: {[x[2] for x in part][:6]}", flush=True)
+            why = self.send(frm, to)
+            if why: print(f"   {self.p}: that upload stopped before its end: {why}", flush=True); break
+            for x in part: self.sent[x[0]] = self.sent.get(x[0], 0) + 1   # sent to the end: when Merimen still does not have it, once more, then never again
+            rows = rows + part; self.note([rows])
+        time.sleep(10); self.look()
+        return self.rows(new)
+
+    def finish(self, new):
+        """What Merimen lacks, then the final names, then the final order, then the check line (the last one printed for this case)."""
+        p = self.p; rows = self.rows(new)
+        if rows: rows = self.add(rows, new)
+        if rows:
+            lab, ordm, named, placed = moves(rows, new); moved = sum(1 for k, v in ordm.items() if int(k) != v[1])
+            left = [x[2] for x in rows if not x[0] and len(x) < 4]
+            print(f"3 {p}: relabel {len(lab)} · reorder {moved}" + ("" if len(rows) == len(new) else f" ({len(rows)} photos in Merimen, {len(new)} on the naming page)"))
+            if left: print(f"   {p}: {len(left)} photo(s) in Merimen cannot be told by name, left as they are: {left[:6]}")
+            rf = os.path.join(self.b, f"reorder_{p}.json"); env = {"EXPECT_ROWS": str(len(rows))}   # the photo list = the Relabel page with exactly this many rows
+            json.dump(lab, open(os.path.join(self.b, f"relabel_{p}.json"), "w")); json.dump(ordm, open(rf, "w"))
+            def saved(*a):   # the page said that every name it has is the one we think, and that it was saved
+                ro = (safe(*a, "save", env=env) or "").strip().splitlines(); print("   " + (ro[-1:] or [""])[0][:150])
+                return bool(ro) and ro[-1].strip() == "saved" and any(re.match(r"(set|rows) \d+ bad \[\]$", l.strip()) for l in ro)
+            ok = True
+            if lab:   # one case at a time: parallel relabel windows close each other's popups (batch 8)
+                self.note([named, rows]); ok = saved("relabel_ui.mjs", *self.ids, json.dumps(lab))
+            if moved and ok:   # reorder_ui.mjs checks every name first: when the names did not land after all, it saves nothing
+                self.note([placed, named, rows]); ok = saved("reorder_ui.mjs", *self.ids, rf)
+        if not self.now: self.look()
+        if rows and ok and self.M == [x[2] for x in placed]: self.note([placed])   # both writes are in: a later 完成 starts from exactly this
+        print("   " + self.line[:150])
 
 
 def main():
-    b, db, plates = sys.argv[1], sys.argv[2], sys.argv[3:]
+    b, db, plates = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]), sys.argv[3:]   # the node scripts run in ~/mrm-bot
     rep = os.path.join(b, "report")
     data = {p: json.load(open(os.path.join(b, "data", p + ".json"))) for p in plates}
     before = {p: names(os.path.join(rep, f"final_{p}.json")) for p in plates}       # Phase A = the model's names
     PPF = os.environ.get("PHOTOPLAN") or os.path.join(H, "photoplan.json")
-    oldplan = {p: json.load(open(PPF)).get(p, []) for p in plates}
-    fileplan = dict(oldplan)
-    WORKER = os.environ.get("MRM_WORKER") == "1"
-    if WORKER:
-        # 2026-11-29 website worker: a run put back after a logout must compare Merimen with the plan from BEFORE this Phase B
-        # (step 2 below already rewrote photoplan.json with the final names). Kept per case until the worker's Phase B ends clean.
-        for p in plates:
-            f = os.path.join(b, f"oldplan_{p}.json")
-            if os.path.exists(f):
-                oldplan[p] = json.load(open(f))
-            elif not TEST:
-                json.dump(oldplan[p], open(f, "w"))
-    I = ids(os.path.join(b, "ids.txt")); have = {}
-    zero2 = set()   # 2026-12-22: plates whose list THIS run read as 0 twice (both reads readable): photos.py need not read it a third and fourth time
+    I = ids(os.path.join(b, "ids.txt"))
+    C = {p: Photos(p, I.get(p, ()), b, before_plan(b, p, PPF), not TEST) for p in plates}
+    zero = []   # plates whose list THIS run read as 0 twice (both reads readable)
     if not TEST:   # a marker from an earlier run says nothing about this one (names_ready_<P> = final names, photo plan and draft of this run are written)
         for p in plates:
             try: os.remove(os.path.join(b, "db", f"names_ready_{p}"))
             except OSError: pass
         wait_login(start=True)
-        for p in plates:   # Merimen vs the OLD plan, before the plan file changes
-            lf = os.path.join(b, f"merimen_labels_{p}.json"); os.environ["LABELS_OUT"] = lf
-            o = ([l for l in safe("chkorder.mjs", p, *I[p]).strip().splitlines() if " photos " in l] or [""])[-1]; m = re.search(r"photos (\d+) plan (\d+) mismatch (\d+)", o)
-            os.environ.pop("LABELS_OUT", None)
-            if not m:   # no count line (a logged-out or broken page): unreadable, never "0 photos". Raised with a clear reason: the
-                # worker puts a crashed run back by itself (nothing was changed yet), where a STOP would wait for a person
-                raise RuntimeError(f"{p}: the photo list in Merimen could not be read (chkorder.mjs printed no count line)")
-            have[p] = (int(m.group(1)), int(m.group(3))) if m else (0, 0)
-            if m and int(m.group(1)) == 0:   # 2026-11-12: a flaky page load reads 0 photos -> read once more before deciding "upload"
-                os.environ["LABELS_OUT"] = lf
-                o = ([l for l in safe("chkorder.mjs", p, *I[p]).strip().splitlines() if " photos " in l] or [""])[-1]; m = re.search(r"photos (\d+) plan (\d+) mismatch (\d+)", o)
-                os.environ.pop("LABELS_OUT", None)
-                if not m:  # review r4: the second read printed no count line: not read is never "0 photos" (a second upload)
+        for p in plates:   # what Merimen holds, before anything changes
+            for _ in range(2):   # 2026-11-12: a flaky page load reads 0 photos -> read once more before deciding "upload"
+                if C[p].look() is None:   # no count line (a logged-out or broken page): unreadable, never "0 photos" (a second upload, review r4).
+                    # Raised with a clear reason: the worker puts a crashed run back by itself, nothing was changed yet
                     raise RuntimeError(f"{p}: the photo list in Merimen could not be read (chkorder.mjs printed no count line)")
-                have[p] = (int(m.group(1)), int(m.group(3)))
-                # an upload was cut off here before: photos may be there, so photos.py keeps its own full check
-                if have[p][0] == 0 and not os.path.exists(os.path.join(b, f"phase_b_upload_{p}")): zero2.add(p)
-            if WORKER and m and int(m.group(1)) == int(m.group(2)) == len(fileplan[p]) > 0 and int(m.group(3)) == 0 \
-                    and [x[2] for x in oldplan[p]] != [x[2] for x in fileplan[p]]:  # chkorder reads labels only: they must tell the plans apart
-                # Merimen holds exactly the plan file (a hand fix, or a put-back whose relabel had finished): that is the old plan now
-                oldplan[p] = fileplan[p]; json.dump(oldplan[p], open(os.path.join(b, f"oldplan_{p}.json"), "w"))
+                if C[p].count[0]: break
+            else:
+                zero.append(p)
     o = subprocess.run([sys.executable, ND, "final", rep, db, *plates], capture_output=True, text=True)
     fo = (o.stdout + o.stderr).strip()
     print("1 final names:", fo[-400:])
@@ -213,6 +270,8 @@ def main():
         changed = sorted({n for n in after if n} - {n for n in before[p] if n})
         gone = sorted({n for n in before[p] if n} - {n for n in after if n})
         cat = os.path.join(H, "s2", f"cat_{p}.json")
+        if not os.path.exists(cat) and not TEST:   # Phase A's head start left none: read it here, once (reads only)
+            os.makedirs(os.path.dirname(cat), exist_ok=True); safe("selcat2.mjs", *I[p], "session_base.txt", f"s2/cat_{p}.json")
         if os.path.exists(cat):
             imp = data[p].get("report", {}).get("impact") or data[p]["case"]["acc"].get("impact", "front")
             r = subprocess.run([sys.executable, os.path.join(REPO, "typesafe", "step2_plan.py"), f"s2/cat_{p}.json", fin, imp,
@@ -232,66 +291,19 @@ def main():
             os.makedirs(os.path.join(b, "db"), exist_ok=True)
             mk = os.path.join(b, "db", f"names_ready_{p}"); tmp = mk + f".{os.getpid()}.tmp"
             open(tmp, "w").write(str(int(time.time()))); os.replace(tmp, mk)   # one atomic write
-    print("3 photos: start", flush=True)   # read by the worker (mac_run.photo_stage): the first write to Merimen of this run comes after this line
-    up = [p for p in plates if not TEST and have[p][0] == 0]
-    if WORKER and not TEST:  # an upload of this Phase B cut off by a logout: photos.py resumes after the photos already there
-        up += [p for p in plates if p not in up and os.path.exists(os.path.join(b, f"phase_b_upload_{p}"))]
-        for p in up:
-            open(os.path.join(b, f"phase_b_upload_{p}"), "w").close()
-    if up:   # PHOTOS_ZERO_READ: the plates this run read as 0 twice (photos.py then skips its own two extra reads, see photos.py resume_point)
-        subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "photos.py"), "upload", b, *up],
-                       env={**os.environ, "PHOTOS_ZERO_READ": ",".join(p for p in up if p in zero2)})
+    print("3 photos: start", flush=True)   # read by the worker (mac_run.PHOTO_START): the first write to Merimen of this run comes after this line
+    if zero:   # PHOTOS_ZERO_READ (2026-12-22): photos.py need not read these lists a third and fourth time. Never for a case a Phase B before this
+        # one worked on (it may have sent photos): photos.py keeps its own full check there
+        for p in zero: C[p].note([newplan[p]])
+        subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "photos.py"), "upload", b, *zero],
+                       env={**os.environ, "PHOTOS_ZERO_READ": ",".join(p for p in zero if C[p].first)})
     for p in plates:
-        if not TEST and not WORKER and p not in up and 0 < have[p][0] < len(oldplan[p]):
-            r = redrop(p, I[p], oldplan[p], newplan[p], os.path.join(b, f"merimen_labels_{p}.json"), b)
-            if r: oldplan[p], have[p] = r
-        lab, ordm = maps(oldplan[p], newplan[p])
-        print(f"3 {p}: " + ("upload with final names" if p in up else f"relabel {len(lab)} · reorder {sum(1 for k, v in ordm.items() if int(k) != v[1])}"))
-        json.dump(lab, open(os.path.join(b, f"relabel_{p}.json"), "w")); json.dump(ordm, open(os.path.join(b, f"reorder_{p}.json"), "w"))
-        if p in up and WORKER and not TEST:
-            lf = os.path.join(b, f"merimen_labels_{p}.json"); os.environ["LABELS_OUT"] = lf
-            last = safe("chkorder.mjs", p, *I[p])
-            os.environ.pop("LABELS_OUT", None)
-            print("   " + count_line(last)[:150])
-            done_clean(p, last, len(newplan[p]))
-            healable(p, last, lf, newplan[p])   # the marker goes with it, so the next 完成 takes the relabel/reorder path below
-        if TEST or p in up:
-            continue
-        n, bad = have[p]
-        if bad or n != len(oldplan[p]):
-            healed = heal(p, oldplan[p], newplan[p], os.path.join(b, f"merimen_labels_{p}.json"))
-            if healed is None:
-                print(f"   {p}: Merimen has {n} photos / {bad} mismatches vs the Phase A plan -> NOT relabelled, fix by hand (playbook 06)"); continue
-            lab, ordm = healed
-            json.dump(lab, open(os.path.join(b, f"relabel_{p}.json"), "w")); json.dump(ordm, open(os.path.join(b, f"reorder_{p}.json"), "w"))
-            print(f"   {p}: {bad} photos were out of order after the upload -> matched by label: relabel {len(lab)} · reorder {sum(1 for k, v in ordm.items() if int(k) != v[1])}")
-        relabelled = not lab
-        if lab:   # one case at a time: parallel relabel windows close each other's popups (batch 8)
-            os.environ["EXPECT_ROWS"] = str(n or len(oldplan[p]))   # the photo list is the Relabel page with exactly this many rows (also under 21 photos)
-            ro = (safe("relabel_ui.mjs", *I[p], json.dumps(lab), "save") or "").strip().splitlines()
-            os.environ.pop("EXPECT_ROWS", None)
-            print("   " + (ro[-1:] or [""])[0][:150])
-            relabelled = bool(ro) and ro[-1].strip() == "saved" and any(re.match(r"set \d+ bad \[\]$", l.strip()) for l in ro)
-            if WORKER and relabelled and sorted(v[1] for v in ordm.values()) == list(range(1, len(newplan[p]) + 1)) \
-                    and sorted(x[0] for x in oldplan[p]) == sorted(x[0] for x in newplan[p]):  # every photo matched by its own file
-                # the names are saved, the order not yet: Merimen now holds the final names in its current order. Kept as the old
-                # plan, so a put-back after a logout in the reorder below only reorders (maps() by file: no relabel)
-                json.dump([newplan[p][ordm[str(i)][1] - 1] for i in range(1, len(ordm) + 1)], open(os.path.join(b, f"oldplan_{p}.json"), "w"))
-        if any(int(k) != v[1] for k, v in ordm.items()):
-            os.environ["EXPECT_ROWS"] = str(len(ordm))
-            print("   " + ((safe("reorder_ui.mjs", *I[p], os.path.join(b, f"reorder_{p}.json"), "save")or "").strip().splitlines() or [""])[-1][:150])
-            os.environ.pop("EXPECT_ROWS", None)
-        lf = os.path.join(b, f"merimen_labels_{p}.json")
-        if WORKER: os.environ["LABELS_OUT"] = lf
-        last = safe("chkorder.mjs", p, *I[p])
-        os.environ.pop("LABELS_OUT", None)
-        print("   " + count_line(last)[:150])
-        if WORKER:
-            done_clean(p, last, len(newplan[p]))
-            # only when every label really is the final one (the relabel saved), and not again after a heal that did not land
-            # (the old plan was already this final plan): then the reorder cannot land on its own -> the stop says fix by hand
-            if relabelled and oldplan[p] != newplan[p]:
-                healable(p, last, lf, newplan[p])
+        if TEST:
+            lab, ordm, *_ = moves(C[p].plans[0], newplan[p]); print(f"3 {p}: relabel {len(lab)} · reorder {sum(1 for k, v in ordm.items() if int(k) != v[1])}"); continue
+        if p in zero: print(f"3 {p}: upload with final names"); C[p].look()
+        else: C[p].now = False   # read against the plan file before this run changed it: the check line is read again
+        C[p].finish(newplan[p])
+
 
 if __name__ == "__main__":
     main()

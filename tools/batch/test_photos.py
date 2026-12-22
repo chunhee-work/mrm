@@ -84,9 +84,9 @@ class World:
 def names(n, tag="Photo"): return [f"{tag} {i}" for i in range(n)]
 
 
-def go(world, env=None):
-    """photos.upload for every plate of the world; returns what it printed."""
-    b = tempfile.mkdtemp(dir=TMP)
+def go(world, env=None, b=None):
+    """photos.upload for every plate of the world (in batch folder b, default a new one); returns what it printed."""
+    b = b or tempfile.mkdtemp(dir=TMP)
     open(os.path.join(b, "ids.txt"), "w").write("".join(f"{p} {i}1 {i}2\n" for i, p in enumerate(world.plans)))
     json.dump({p: [[f"/x/{n}.jpg", "Photographs of Damaged Parts", n] for n in ns] for p, ns in world.plans.items()},
               open(os.path.join(photos.H, "photoplan.json"), "w"))
@@ -140,7 +140,7 @@ class Upload(unittest.TestCase):
         self.assertEqual(w.ups("P1"), [(0, 999), (3, 4)], out)               # one window, then ONE re-upload of position 3
         self.assertEqual(w.wins, [None, None])                               # 10 photos fit in one window: no window size
         self.assertIn("re-uploaded missing photos 3", out)
-        self.assertIn("photos still short: hand fix", out)
+        self.assertIn("photos still short (playbook 06)", out)
         self.assertNotIn("nothing to upload", out)
         self.assertEqual(len(w.lab["P1"]), 9)
 
@@ -168,6 +168,18 @@ class Upload(unittest.TestCase):
         for says in ("", "uploadphotos: P1 finished in order: 7\n"):     # nothing said / another count than Merimen's list
             N, w, out = self.repeated(says)
             self.assertEqual(w.ups("P1"), [(0, 999)], out); self.assertIn("NOT uploaded", out)
+
+    def test_a_logout_ends_the_worker_run_and_the_next_one_goes_on_although_the_names_repeat(self):
+        N = ["Tailgate"] * 20 + names(20) + ["Tailgate"] * 5; b = tempfile.mkdtemp(dir=TMP); W = {"MRM_WORKER": "1"}
+        for says, ups in (("uploadphotos: P1 finished in order: 9\n", [(0, 999), (9, 999)]), ("", [(0, 999)])):   # nothing said = a guess, as before
+            w = World({"P1": N}); w.cut = {0: (9, says + LOGOUT_TEXT)}
+            def exit75(start=False):
+                if not start: raise SystemExit(75)
+            w.wait_login = exit75
+            with self.assertRaises(SystemExit): go(w, W, b)
+            out = go(w, W, b)                                                # the worker logged in and put the job back
+            self.assertEqual(w.ups("P1"), ups, out); self.assertEqual(w.lab["P1"], N if says else N[:9])
+            self.assertFalse([f for f in os.listdir(b) if f.startswith("photos_own")])   # the count is used once
 
     def test_a_logout_then_a_list_that_reads_0_is_not_resent(self):
         N = names(65); w = World({"P1": N}); w.cut = {0: (0, LOGOUT_TEXT)}
@@ -255,7 +267,7 @@ class ZeroReadHandOver(unittest.TestCase):
     def test_the_handed_over_case_still_checks_everything_after_the_upload(self):
         N = names(10); w = World({"P1": N}); w.drop = {"Photo 3"}; out = go(w, {VAR: "P1"})
         self.assertEqual(w.ups("P1"), [(0, 999), (3, 4)], out)              # same re-upload round and the same final word
-        self.assertIn("photos still short: hand fix", out)
+        self.assertIn("photos still short (playbook 06)", out)
 
 
 if __name__ == "__main__":
