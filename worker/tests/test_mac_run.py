@@ -249,6 +249,33 @@ def test_a_guessed_report_field_is_told_on_phase_a_and_kept_for_the_ready_event(
     assert "ddlbLABTYPE" in open(os.path.join(seen["b"], "phase_a_notes_BNN6055.json")).read()
 
 
+
+def test_a_model_merimen_does_not_list_is_told_until_the_run_that_makes_the_case_and_kept_from_then_on(tmp_path):
+    """Owner 2026-12-22: the closest option of the make is used and the case goes on. Step 1 picks again until the case is made; after
+    that the case keeps its model and the script does not say it again, so the note stays for the ready event."""
+    say = "   BNN6055 MODEL NOT IN MERIMEN'S LIST: the RC says \"{}\", the closest TOYOTA was used (Vios 2019): check the model in Merimen before submitting\n"
+    notes = tmp_path / "c1" / "phase_a_notes_BNN6055.json"
+
+    def go(out, code=0, made=True):
+        run = lambda batch, plate, **k: mac_run.parse("A", plate, code, out, _batch_ids(batch) if made else batch)  # noqa: E731
+        return mac_phase.phase_a(_case(), writes=True, driver=FakeDriver(), base=str(tmp_path), runner=run)
+
+    o = go(say.format("FORTUNER X") + "STOP: BNN6055 not created: Merimen did not accept the form: x\n", code=1, made=False)
+    assert o.job_state == "failed" and "FORTUNER X" in notes.read_text()
+    o = go(say.format("FORTUNER") + A_OUT)       # the RC was replaced: the first pick's note is gone with it
+    assert o.job_state == "done" and 'the RC says "FORTUNER"' in o.event and "FORTUNER X" not in notes.read_text()
+    o = go(A_OUT)
+    assert o.job_state == "done" and 'the RC says "FORTUNER"' in o.event and 'the RC says \\"FORTUNER\\"' in notes.read_text()
+
+
+def test_a_make_merimen_does_not_offer_is_said_at_once_as_ours(tmp_path):
+    d = FakeDriver()
+    d.attempts = 1
+    line = "STOP: BNN6055 not created: the car make BUGATTI is not in Merimen's list of makes"
+    o = mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path), runner=lambda *a, **k: mac_run.MacRun(phase="A", code=1, stops=[line]))
+    assert (o.job_state, o.case_status) == ("failed", "waiting_user") and o.event == f"Phase A stopped on our side. {line}"
+
+
 def test_what_phase_a_could_not_do_is_told_on_its_event_and_kept_for_the_ready_event_until_a_clean_run(tmp_path):
     """owner 2026-12-22 (never stop and ask): a Phase A step off after its second try is a note of the case, also on the ready event."""
     off, seen = "BNN6055: the narratives (500-540) were not confirmed: check this in Merimen before submitting", {}
@@ -1034,11 +1061,11 @@ def test_rules_that_cannot_be_refreshed_never_run_a_script(tmp_path, monkeypatch
 
 def test_an_odometer_cost_shows_on_any_outcome_of_the_phase(tmp_path, monkeypatch):
     """egm r6: a stop before the scripts (no account here) still shows the odometer read's cost, and it is not kept for later."""
-    mac_phase._odo_cost["c1"] = "Odometer photo read a second time (agent cost US$0.05)"
+    mac_phase._photo_cost["c1"] = "Odometer photo read a second time (agent cost US$0.05)"
     drv = FakeDriver()
     drv.cdp_port_for = lambda org: None
     o = mac_phase.phase_a(_case(), writes=True, driver=drv, base=str(tmp_path), runner=lambda *a, **k: 1 / 0)
-    assert o.script_lines[0].startswith("Odometer photo read a second time") and "c1" not in mac_phase._odo_cost
+    assert o.script_lines[0].startswith("Odometer photo read a second time") and "c1" not in mac_phase._photo_cost
 
 
 def test_a_crashed_worker_s_scripts_are_ended_by_the_next_worker_but_a_live_head_start_s_are_not(tmp_path, monkeypatch):

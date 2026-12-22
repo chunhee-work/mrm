@@ -140,17 +140,21 @@ def test_missing_data_waits_for_its_document_on_the_mac_path():
 
     o = mac_phase._spec_stop(SpecError("missing_data", "chassis"), {"plate": "XX1", "case_data": {}}, "A")
     assert o.case_status == "pending_doc" and o.pending_doc == "RC"
-    o = mac_phase._spec_stop(SpecError("colour_final", ""), {"plate": "XX1"}, "A")
-    assert o.job_state == "failed" and "car colour was not found" in o.event
 
 
-def test_a_final_jev_answer_with_no_colour_stops_at_once():
+def test_a_data_stop_names_the_user_only_for_what_the_user_can_give():
+    """Owner 2026-12-22: the Manager / Adjuster names and the workshop are the firm's; anything else in the data is ours to fix, and the
+    case says so at the first try, because another try reads the same data."""
     from autopilot_worker import mac_phase
     from autopilot_worker.create_spec import SpecError
 
     class D:
         attempts = 1
 
-    mac_phase._colour_final.add("c1")
-    o = mac_phase._spec_stop(SpecError("colour_unknown", ""), {"id": "c1", "plate": "XX1"}, "A", D())
-    assert o.job_state == "failed" and "car colour was not found" in o.event and "c1" not in mac_phase._colour_final
+    for code, detail in (("profile_incomplete", "manager"), ("workshop_missing", "")):
+        o = mac_phase._spec_stop(SpecError(code, detail), {"plate": "XX1", "case_data": {}}, "A", D())
+        assert (o.job_state, o.case_status, o.error) == ("failed", "waiting_user", code) and o.event.startswith(f"Phase A stopped. {code}")
+    for code, detail, said in (("plate_unusable", "XX 1/2", "The plate 'XX 1/2' has characters other than letters and digits"), ("no_case", "", "no_case"),
+                               ("missing_data", "a field no document has", "missing_data (a field no document has)")):
+        o = mac_phase._spec_stop(SpecError(code, detail), {"plate": "XX1", "case_data": {}}, "A", D())
+        assert (o.job_state, o.case_status, o.error) == ("failed", "waiting_user", code) and o.event.startswith(f"Phase A stopped on our side. {said}")

@@ -7,6 +7,7 @@
 //     changes (an empty list before that: nothing to select); a City list comes `cityLate` ms after its State changes;
 //     `keep` = a report filled before: every City list already holds its cities and stays until the refill, which drops the pick (guess);
 //   - choosing a City empties the postcode of that address (playbook 04: "a city change clears the postcode");
+//   - `colour` = the colour the page already holds (picked by a person or an earlier save);
 //   - AddLD copies the chosen loss description into mleLossDesc after 250 ms;
 //   - SaveReport(1) asks the server: no loss description = refused "Circumstances of Accident/Loss should be specified." (b19 text);
 //     `bounce` = the first n saves are refused with an OK message, Merimen empties sleODO and it turns red (a save that does not
@@ -27,14 +28,14 @@ function page(c, id) {
   return `<html><body><form id=f>
 ${TEXTS.map((n) => `<input type=text name=${n} value="" ${n === 'sleODO' ? RED : ''}>`).join('\n')}
 <textarea name=mleINSPECTAT></textarea><textarea name=mleLossDesc></textarea><input type=button name=AddLD value=Add>
-${['ddlbMGRNAME', 'ddlbADJNAME', 'ddlbFault', 'ddlbDAMTYPE', 'ddlbCollType', 'ddlbLocClaim'].map((n) => sel(n)).join('</select>\n')}</select>
+${['ddlbMGRNAME', 'ddlbADJNAME', 'ddlbFault', 'ddlbDAMTYPE', 'ddlbCollType', 'ddlbLocClaim', 'ddlbCOLORID'].map((n) => sel(n)).join('</select>\n')}</select>
 ${sel('ddlbLossDesc', true)}</select>
 ${PAIRS.map(([s, t]) => sel(s, true) + '</select>' + sel(t, true) + '</select>').join('\n')}
 </form>
 <script>
 var C=${JSON.stringify({ ...c, posts: undefined })},STATES=${JSON.stringify(STATES)},PAIRS=${JSON.stringify(PAIRS)},Q=function(n){return document.querySelector('[name='+n+']');};
 function opts(n,list){var s=Q(n);s.innerHTML='<option value=""></option>'+list.map(function(x){return '<option value="'+x+'">'+x+'</option>';}).join('');}
-opts('ddlbFault',['Third Party','Insured']);opts('ddlbDAMTYPE',['Collision','Others']);opts('ddlbLocClaim',['City Road','Highway']);
+opts('ddlbFault',['Third Party','Insured']);opts('ddlbDAMTYPE',['Collision','Others']);opts('ddlbLocClaim',['City Road','Highway']);opts('ddlbCOLORID',['Blue','Silver','White']);Q('ddlbCOLORID').value=C.colour||'';
 PAIRS.forEach(function(p){opts(p[0],Object.keys(STATES));opts(p[1],C.keep?[].concat.apply([],Object.keys(STATES).map(function(k){return STATES[k];})):[]);
   Q(p[0]).addEventListener('change',function(){var st=Q(p[0]).value;if(!C.keep)opts(p[1],[]);setTimeout(function(){opts(p[1],STATES[st]||[]);},C.cityLate);});
   Q(p[1]).addEventListener('change',function(){Q(p[2]).value='';});});

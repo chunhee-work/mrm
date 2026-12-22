@@ -16,7 +16,7 @@ Timing of every step is printed and written to <batch_dir>/phase_a_timing.json.
 import json, os, re, subprocess, sys, threading, time, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mrm import run, safe, count_line, wait_login, ids, par, H, LOGOUT
-from pick_model import pick
+from pick_model import closest_of_make, pick
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 TEST = os.environ.get("TEST") == "1"
@@ -242,15 +242,15 @@ def new_rows(p, rows):
 
 
 def submit_result(p, lines):
-    """After the submit (and its retry): the printed case id -> kept in the mark; every try rejected by Merimen (still the form,
-    with a message) -> the mark is removed, so a case of the plate that appears later is never taken as this batch's."""
+    """After the submit (and its retry): the printed case id (and ext id) -> kept in the mark; every try rejected by Merimen (still the
+    form, with a message) -> the mark is removed, so a case of the plate that appears later is never taken as this batch's."""
     mine = [l for l in lines if " => " in l and re.match(rf"\s*{re.escape(p)}:?\s", l)]
-    made = next((m.group(1) for l in mine for m in [re.search(r"caseid=(\d+)", l)] if m), None)
+    made = next((m.groups() for l in mine for m in [re.search(r"caseid=(\d+)(?: extid=(\d+))?", l)] if m), None)
     if made:
         try: m = json.load(open(_mark(p)))
         except (OSError, ValueError): m = []
         m = m if isinstance(m, dict) else {"before": m}
-        m["made"] = made; json.dump(m, open(_mark(p), "w"))
+        m["made"], m["ext"] = made; json.dump(m, open(_mark(p), "w"))
     elif not_pressed(p, lines) and not os.path.exists(_next(p)):
         # review r26: refused before Next on its last try, so nothing went out: the marks go, and a case of the plate made later
         # (by hand, or the car's next claim) is never taken as this batch's
@@ -442,7 +442,7 @@ def main():
     opts = json.load(open(os.path.join(H, "model_opts_sinar.json")))
     # 2026-11-04: a make with no model list (batch 9 SUZUKI) made the create fail -> dump it first (dumpmodels merges makes)
     # review r22: a list counts only with a real option (non-empty value), the same test dumpmodels' merge uses; a placeholder-only
-    # list stored before is asked for again. A list still not loaded after two dumps ends the case as "did not load", never "pick it by hand".
+    # list stored before is asked for again. A list still not loaded after two dumps ends the case as "did not load", never as a make Merimen has not.
     real = lambda o: {k for k, v in o.items() if k != "__ins3" and isinstance(v, list) and any(isinstance(x, dict) and x.get("v") for x in v)}
     need = sorted({data[p]["case"]["veh"]["make"].upper() for p in plates} - real(opts))
     unloaded = set()
@@ -452,7 +452,7 @@ def main():
             wait_login(unsure_ok=True)
             print("   dumping model lists for", need, flush=True); dump = safe("dumpmodels_sinar.mjs", ",".join(need), timeout=900) or ""
             opts = json.load(open(os.path.join(H, "model_opts_sinar.json")))
-            noopt = set(re.findall(r"^NOOPTION (\S.*?)\s*$", dump, re.M))   # review r23: not offered by Merimen: a person picks, never "did not load"
+            noopt = set(re.findall(r"^NOOPTION (\S.*?)\s*$", dump, re.M))   # review r23: not offered by Merimen, never "did not load"
             need = sorted(set(need) - real(opts) - noopt)
             if not need:
                 break
@@ -512,17 +512,20 @@ def main():
         meta = {}
         for p in plates:
             v = data[p]["case"]["veh"]; r = data[p]["report"]["veh"]
-            res = pick(opts, {"make": v["make"], "rcModel": v.get("rcModel", ""), "cc": v.get("cc", ""), "transmission": v.get("transmission", ""),
-                              "body": v.get("body", ""), "jpjReg": r.get("jpjReg", ""), "year": v.get("year") or r.get("manYear", ""),
-                              # Mac b16 2026-12-10: RC without a grade -> the schedule's grade; a used import is bracketed by the year made
-                              "schedModel": v.get("schedModel", ""), "status": v.get("status", ""), "chassis": v.get("chassis", "")}, stats)   # Mac b18: Japanese chassis no. -> model code
+            rc = {"make": v["make"], "rcModel": v.get("rcModel", ""), "cc": v.get("cc", ""), "transmission": v.get("transmission", ""),
+                  "body": v.get("body", ""), "jpjReg": r.get("jpjReg", ""), "year": v.get("year") or r.get("manYear", ""),
+                  # Mac b16 2026-12-10: RC without a grade -> the schedule's grade; a used import is bracketed by the year made
+                  "schedModel": v.get("schedModel", ""), "status": v.get("status", ""), "chassis": v.get("chassis", "")}   # Mac b18: Japanese chassis no. -> model code
+            res = pick(opts, rc, stats)
+            if not (res.get("pick") or res.get("closest")):   # owner 2026-12-22: no option of the RC's family is never a stop
+                res = closest_of_make(opts, rc, stats)
             if TEST and v.get("modelValue"):
                 ok = "same as before" if res["pick"] == v["modelValue"] else f"DIFFERENT (before {v['modelValue']})"
                 print(f"   {p}: {res['status']} {res.get('text')}  -> {ok}")
             else:
                 print(f"   {p}: {res['status']} {res.get('text')}" + ("" if res["status"] == "OK" else f"   top3 {res['top']}"))
-                # user/owner 2026-11-29 (playbook 12 rule 9): an UNSURE / CLOSEST model is never a stop; the closest option of the
-                # family is taken, said and flagged ⚠️ in the car-model report (modelStatus). Website worker: never over a model
+                # user/owner 2026-11-29 (playbook 12 rule 9): an UNSURE / CLOSEST model is never a stop; the closest option
+                # is taken, said and flagged ⚠️ in the car-model report (modelStatus). Website worker: never over a model
                 # already chosen for this case (a put-back keeps the value the case was created with)
                 # an UNSURE pick takes `closest` (it may be the history pick), not the RC-only winner (plan #178 §1)
                 best = res["pick"] if res["status"] == "OK" else (res.get("closest") or res["pick"])
@@ -534,6 +537,9 @@ def main():
                     if res["status"] != "OK":
                         nxt = ", ".join(t for t, sc, val in (res.get("top") or []) if val != chosen and sc > -99)[:160]
                         print(f"   {p}: closest match ({res.get('basis', 'RC')}) {res.get('closest_text') or ''}" + (f"; also close: {nxt}" if nxt else ""))
+                        if res.get("basis") == "facts":   # another car's catalogue and price: it must be seen at the end too (the worker's ready note)
+                            print(f"   {p} MODEL NOT IN MERIMEN'S LIST: the RC says \"{v.get('rcModel', '')}\", the closest {v['make']} was used "
+                                  f"({res.get('closest_text')}): check the model in Merimen before submitting")
                 v["modelStatus"] = res["status"]
             # 2026-11-10 (user: "jev is fast and cheap, add it in"): Jev second vote, ~0.3 s. Test on 16 past cases: when Jev's
             # confidence >= 0.70 it was right 7/7; low-confidence answers were often wrong -> only a high-confidence DISAGREEMENT is flagged.
@@ -542,8 +548,8 @@ def main():
             if WORKER and not v.get("modelValue") and v.get("make", "").upper() in unloaded:   # review r22: not a missing option
                 print(f"   STOP: {p} the Merimen model list of {v.get('make', '')} did not load (tried twice)")
                 sys.exit(1)
-            if WORKER and not v.get("modelValue"):   # no Merimen option in the family at all: a person picks it (never a guess)
-                print(f"   STOP: {p} no Merimen model option in the {v.get('make', '')} {v.get('rcModel', '')} family, pick it by hand (playbook 12)")
+            if WORKER and not v.get("modelValue"):   # Merimen has no such make: nothing to choose from
+                print(f"   STOP: {p} not created: the car make {v.get('make', '')} is not in Merimen's list of makes")
                 sys.exit(1)
             mk = v["make"].upper(); txt = next((o["t"] for o in opts.get(mk, []) if o["v"] == v["modelValue"]), res.get("text") or "")
             v["modelText"] = f"{mk} {txt}"; meta[p] = v["modelText"]
@@ -600,9 +606,9 @@ def main():
                     sib = sibling_cases(p, rows)
                     if sib:   # the same claim uploaded twice: createpar2 would click through Merimen's "already an active claim"
                         if list(sib) == ["?"]:
-                            print(f"   STOP: {p} not created: another website case ({sib['?']}) pressed Create for this plate and its result is not known, check Merimen by hand (playbook 02). To create this one, remove create_submitted_{p} from that batch folder")
+                            print(f"   STOP: {p} not created: another website case ({sib['?']}) pressed Create for this plate and its result is not known: this one may be the same claim (playbook 02)")
                             todo.remove(p); plates.remove(p); continue
-                        print(f"   STOP: {p} not created: another website case already made open case {', '.join(f'{c} ({d})' for c, d in sib.items())} of this plate, check by hand (playbook 02)")
+                        print(f"   STOP: {p} not created: another website case already made open case {', '.join(f'{c} ({d})' for c, d in sib.items())} of this plate (playbook 02)")
                         todo.remove(p); plates.remove(p)
                     continue
                 if len(new) == 1:
@@ -612,10 +618,10 @@ def main():
                     # after Next), and no new row shows. The case may still exist: it is in the personal worklist only once its
                     # adjuster is saved, a few seconds after Next. Submitting again would make a second case (createpar2 clicks
                     # through Merimen's "already an active claim"), so a person looks first (playbook 00: stop at an unclear create).
-                    print(f"   STOP: {p} not created again: an earlier submit of this batch did not report its result and the worklist shows no new case of this plate. Check Merimen by hand (playbook 02): a case without an adjuster may exist. To submit again, remove create_submitted_{p} from the batch folder")
+                    print(f"   STOP: {p} not created again: an earlier submit of this batch did not report its result and the worklist shows no new case of this plate: a case without an Adjuster may exist (playbook 02)")
                     todo.remove(p); plates.remove(p)
                 elif len(new) > 1:
-                    print(f"   STOP: {p} not created: {len(new)} new open cases of this plate since this batch's submit ({', '.join(new)}), check by hand (playbook 02)")
+                    print(f"   STOP: {p} not created: {len(new)} new open cases of this plate since this batch's submit ({', '.join(new)}) (playbook 02)")
                     todo.remove(p); plates.remove(p)
             if not todo: return
         # 2026-11-29: the spare Lonpac case 22322366 was used for TAP9700 (REUSE=PLATE=cid:ext in createpar2_sinar.mjs); no spare
@@ -733,6 +739,13 @@ def main():
                         m["made"] = new[0]; json.dump(m, open(_mark(p), "w"))   # settled: other batches of the plate now see it as ours
                 if again or TEST or all(p in I for p in plates): break
                 time.sleep(8); wl = safe("wl.mjs")   # a case just made shows in the worklist a few seconds late (or one read came back empty): read once more
+            for p in [p for p in plates if p not in I and not TEST]:
+                # made, but not in the worklist: Merimen shows a case there only once its Adjuster is set, and the create form's list had no such
+                # name. The create printed both numbers of the case: step 5 sets the names on it, or says which one Merimen does not have
+                try: m = json.load(open(_mark(p)))
+                except (OSError, ValueError): continue
+                if isinstance(m, dict) and m.get("made") and m.get("ext"):
+                    I[p] = (m["made"], m["ext"]); print(f"   {p}: case {m['made']} is not in the worklist yet, going on with the numbers the create gave")
         else:
             new_ids_mac([p for p in plates if p not in NOT_SENT], b, I, wl, lambda: safe("wl.mjs"))
         if not (WORKER and TEST):   # a worker TEST run never leaves ids for a later live run to trust
@@ -741,12 +754,12 @@ def main():
         for p in miss if WORKER and not TEST else []:
             n = new_rows(p, {})
             if n and len(n) == 1:
-                print(f"   STOP: {p} case {n[0]} was made by this batch but is not in the worklist: set the case's Adjuster in Merimen by hand (correct the name on the Details page too if Merimen does not have it), then press Try again (playbook 02)")
+                print(f"   STOP: {p} case {n[0]} was made by this batch, but the worklist does not show it and the create did not say its second number (playbook 02)")
         for p in miss if WORKER and not TEST else []:
             n = new_rows(p, {})
             if n and len(n) == 1: continue   # said above
             if next_pressed(p):   # Next went out: nobody knows yet whether Merimen made the case
-                print(f"   STOP: {p} no case in the worklist after the submit: {CREATE_NOTE.get(p) or 'Merimen gave no answer'} (a case may exist: check Merimen by hand, playbook 02)")
+                print(f"   STOP: {p} no case in the worklist after the submit: {CREATE_NOTE.get(p) or 'Merimen gave no answer'} (a case may exist, playbook 02)")
             elif CREATE_NOTE.get(p): print(f"   STOP: {p} not created: {CREATE_NOTE[p]}")
         for p in [p for p in miss if p in UNSURE]:   # Mac
             print(f"   STOP: {p} a case may exist (a case without an Adjuster is not in the worklist): check Merimen by hand before any re-run, playbook 02. The create script said: {UNSURE[p]}")

@@ -219,7 +219,7 @@ async function createOne(ctx,PLATE){
     }
   }
   w.off();
-  let url=page.url(), cid='?';
+  let url=page.url(), cid='?', ext='';
   if(/adjclmref/.test(url)){
     // Manager / Adjuster lists are filled by the page's own script: wait until both hold names (and stay so)
     await poll(()=>['ddlbMGRNAME','ddlbADJNAME'].every(n=>{var s=document.querySelector('select[name='+n+']');return s&&[...s.options].filter(o=>o.value!=='').length>0;}),undefined,8000,'manager / adjuster lists',300);
@@ -229,6 +229,8 @@ async function createOne(ctx,PLATE){
     await answer('save'); w3.off();
     const readCid=()=>page.evaluate(()=>{var m=location.href.match(/caseid=(\d+)/i)||document.body.innerHTML.match(/caseid=(\d+)/i);return m?m[1]:'?';});
     cid=await readCid(); if(cid==='?'){await poll(()=>/caseid=\d+/i.test(location.href+document.body.innerHTML),undefined,2500,'case number',150); cid=await readCid();}
+    // the case's second number, from the same links: a case whose Adjuster is not in Merimen's list never shows in the worklist (phase_a.py step 4)
+    if(cid!=='?')ext=await page.evaluate((cid)=>((location.href+' '+document.body.innerHTML).match(new RegExp('caseid='+cid+'&(?:amp;)?extid=(\\d+)','i'))||[])[1]||'',cid).catch(()=>'');
   }
   if(/clmreg/.test(page.url())){await page.screenshot({path:process.env.HOME+'/mrm-bot/creg_'+PLATE+'.png',fullPage:true}).catch(()=>{});
   // An answer only when the page is a NEW document (the mark set before Next is gone). The same document still showing = Merimen has not
@@ -239,7 +241,7 @@ async function createOne(ctx,PLATE){
   const same=await page.evaluate(()=>window.__mrm_form===1).catch(()=>true)&&(WK||GO&&(w.started||actReq>act0||sentReq>sent0||!!pop));
   const fresh=(await MSGS().catch(()=>[])).filter(t=>!before.includes(t)).slice(0,6);
   log.push('MSG='+JSON.stringify(same?[]:fresh)); if(same&&fresh.length) log.push('HINT='+JSON.stringify(fresh));} // HINT: what the page itself wrote, for the person who looks (never read as an answer)
-  const res=PLATE+': '+log.join(' ')+' => '+((page.url().match(/fuseaction=([a-z_]+)/i)||[])[1])+' caseid='+cid+(dialogs.length?' D='+JSON.stringify(dialogs.slice(0,3)):'');
+  const res=PLATE+': '+log.join(' ')+' => '+((page.url().match(/fuseaction=([a-z_]+)/i)||[])[1])+' caseid='+cid+(ext?' extid='+ext:'')+(dialogs.length?' D='+JSON.stringify(dialogs.slice(0,3)):'');
   await page.close(); return res;
  }catch(e){
   if(pop&&!pop.isClosed())await pop.close().catch(()=>{});   // r8: the Lookup popup too

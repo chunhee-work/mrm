@@ -96,7 +96,7 @@ async function reportOne(ctx,PLATE){
   // VEHICLE
   await T('sleENGNO',D.veh.eng);await T('sleJPJNO',D.veh.jpjLogbook);await T('sleJPJREG',D.veh.jpjReg);await T('sleVHMANYEAR',D.veh.manYear);await T('sleVehCC',D.veh.cc);
   await SV('ddlbAssemType','Locally Assembled');await SV('ddlbVehClass',D.veh.vehClass||'Private');await SV('sleFUELTYPE',D.veh.fuel||'Petrol');
-  await SV('ddlbCOLORID','^'+D.veh.colour+'$');await T('sleODO',D.veh.odo);await SV('ddlbODOUNITS','km|Kilo');
+  if(D.veh.colour)await SV('ddlbCOLORID','^'+D.veh.colour+'$');await T('sleODO',D.veh.odo);await SV('ddlbODOUNITS','km|Kilo'); // a colour nobody could read: the field is left as it is
   // CONDITION
   await SV('ddlbGENCON','Good');await SV('ddlbDRIVEABLE','Yes');await SV('ddlbConDamage','Moderate');await SV('ddlbPREDAMAGE','^No');
   for(const f of ['sleSTEERCON','sleFOOTCON','sleHANDCON','sleFSUSP','sleRSUSP'])await T(f,'Serviceable');await T('slePAINTCON','Good');

@@ -176,14 +176,16 @@ class Step3(unittest.TestCase):
     class Reached(Exception):
         """step 5 was reached: the test ends here"""
 
-    def main(self, creates, lists, plates=("AAA1", "BBB2")):
-        """creates[n] = the lines of the n-th create run; lists[n] = the n-th worklist read (the last one repeats)"""
+    def main(self, creates, lists, plates=("AAA1", "BBB2"), worker=False, marks=None):
+        """creates[n] = the lines of the n-th create run; lists[n] = the n-th worklist read (the last one repeats); marks = files an earlier run left in the batch folder"""
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d); self.b = b = os.path.join(d, "batch"); H = os.path.join(d, "h"); runs, reads, sleeps = [], [], []
         for x in (os.path.join(b, "data"), os.path.join(b, "report"), os.path.join(H, "s2")): os.makedirs(x)
         with open(os.path.join(H, "model_opts_sinar.json"), "w") as f: json.dump({"TOYOTA": [{"v": "1", "t": "VIOS"}]}, f)
         for p in plates:
             with open(os.path.join(b, "data", p + ".json"), "w") as f: json.dump({"case": {"veh": {"make": "TOYOTA"}, "workshopMatch": "Sinar"}, "report": {"veh": {}}}, f)
             open(os.path.join(b, "report", f"rows_{p}.json"), "w").close()
+        for name, what in (marks or {}).items():
+            with open(os.path.join(b, name), "w") as f: json.dump(what, f)
         def safe(name, *a, **k):
             if name == "createpar2_sinar.mjs": return run(name, *a)
             if name != "wl.mjs": raise self.Reached(name)
@@ -191,7 +193,7 @@ class Step3(unittest.TestCase):
         def run(name, *a, **k):
             runs.append((a[0],) + a[3:]); return "\n".join(creates[min(len(runs), len(creates)) - 1]) + "\n"
         stubs = {"H": H, "safe": safe, "run": run, "wait_login": lambda *a, **k: None, "pick": lambda *a: {"pick": "1", "status": "OK", "text": "VIOS", "top": []},
-                 "UNSURE": {}, "NOT_SENT": set(), "T": {}, "LANES": False}
+                 "UNSURE": {}, "NOT_SENT": set(), "T": {}, "LANES": False, "WORKER": worker, "CREATE_NOTE": {}}
         jev = types.ModuleType("judgments"); jev.ask = jev.answer = None      # never the outside service
         with contextlib.ExitStack() as st:
             for k, v in stubs.items(): st.enter_context(mock.patch.object(A, k, v, create=True))
@@ -231,6 +233,69 @@ class Step3(unittest.TestCase):
     def test_a_logout_after_the_forms_went_out_sends_nothing_again(self):
         end = self.main([[self.G.F1, self.G.F2, self.G.S1, self.G.S2, self.G.OK1, "BBB2: ERR LOGGEDOUT"]], [[self.OTHER], [self.OTHER, self.W1, self.W2]])
         self.assertEqual(end, "step 5"); self.assertEqual(len(self.runs), 1); self.assertEqual(self.ids, [self.W1, self.W2])
+
+    # website worker: Merimen's worklist shows a case only once it has an Adjuster, and the name saved on the website was not in its list
+    DRY, NOADJ = "AAA1 FILL v=next2 rep=29709 {}", "AAA1: mgr=1 adj=0 => dsp_clmheader caseid=7000001"
+
+    def test_website_worker_a_case_the_worklist_does_not_show_goes_on_with_the_numbers_the_create_gave(self):
+        self.assertEqual(self.main([[self.DRY], [self.NOADJ + " extid=88"]], [[self.OTHER]], ("AAA1",), worker=True), "step 5")
+        self.assertEqual((self.ids, len(self.runs), self.reads, self.sleeps), (["AAA1 7000001 88"], 2, 3, [8])); self.assertNotIn("STOP", self.out)
+        # the run was cut off right after the create: the next one finds both numbers in its mark and makes no second case
+        self.assertEqual(self.main([["never"]], [[self.OTHER]], ("AAA1",), worker=True, marks={"create_submitted_AAA1": {"before": [], "made": "7000001", "ext": "88"}, "create_next_AAA1": 1}), "step 5")
+        self.assertEqual((self.ids, self.runs), (["AAA1 7000001 88"], [])); self.assertIn("AAA1: case 7000001 made by this batch, not created again", self.out)
+
+    def test_website_worker_the_worklists_own_numbers_come_first(self):
+        self.assertEqual(self.main([[self.DRY], [self.NOADJ + " extid=88"]], [[self.OTHER], [self.OTHER, self.W1]], ("AAA1",), worker=True), "step 5")
+        self.assertEqual((self.ids, self.sleeps), ([self.W1], []))
+
+    def test_website_worker_without_the_second_number_the_run_stops_and_asks_for_nothing(self):
+        self.assertEqual(self.main([[self.DRY], [self.NOADJ]], [[self.OTHER]], ("AAA1",), worker=True), "exit 1"); self.assertEqual(self.ids, [])
+        self.assertIn("   STOP: AAA1 case 7000001 was made by this batch, but the worklist does not show it", self.out); self.assertNotIn("by hand", self.out)
+
+
+class Model(unittest.TestCase):
+    """Step 1 on the website worker: a car whose name is not in Merimen's list takes the closest option and the case goes on (owner 2026-12-22)."""
+    LIST = {"TOYOTA": [{"v": "11", "t": "Vios 2019 To 2023 4 Dr Sal 1.5 G (A) [01/19-12/23]"}, {"v": "12", "t": "Hilux 2016 On 4 Dr Pickup 2.4 G (A) [05/16-]"}], "SUZUKI": [{"v": "", "t": "--"}]}
+
+    def main(self, make, name, dump="", **veh):
+        """-> how main() ended: the script it asked for after step 1, or its exit code. `dump` = what dumpmodels_sinar.mjs prints"""
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d); b = os.path.join(d, "batch"); H = os.path.join(d, "h"); asked = []
+        for x in (os.path.join(b, "data"), os.path.join(b, "report"), H): os.makedirs(x)
+        with open(os.path.join(H, "model_opts_sinar.json"), "w") as f: json.dump(self.LIST, f)
+        with open(os.path.join(b, "data", "AAA1.json"), "w") as f: json.dump({"case": {"veh": {"make": make, "rcModel": name, **veh}}, "report": {"veh": {}}}, f)
+        open(os.path.join(b, "report", "rows_AAA1.json"), "w").close()
+        def safe(script, *a, **k):
+            asked.append(script)
+            if script != "dumpmodels_sinar.mjs": raise Step3.Reached(script)
+            return dump
+        jev = types.ModuleType("judgments"); jev.ask = jev.answer = None      # never the outside service
+        with contextlib.ExitStack() as st:
+            for k, v in {"H": H, "safe": safe, "run": safe, "wait_login": lambda *a, **k: None, "WORKER": True, "T": {}, "LANES": False}.items(): st.enter_context(mock.patch.object(A, k, v, create=True))
+            st.enter_context(mock.patch.dict(sys.modules, {"judgments": jev}))
+            st.enter_context(mock.patch.object(sys, "argv", ["phase_a.py", b, "AAA1"])); out = io.StringIO(); st.enter_context(contextlib.redirect_stdout(out))
+            try: A.main(); end = "ended"
+            except Step3.Reached as e: end = str(e)
+            except SystemExit as e: end = f"exit {e.code}"
+        self.out, self.dumps = out.getvalue(), asked.count("dumpmodels_sinar.mjs"); self.veh = {}
+        if os.path.exists(os.path.join(H, "cases_batch.json")):
+            with open(os.path.join(H, "cases_batch.json")) as f: self.veh = json.load(f)["AAA1"]["veh"]
+        return end
+
+    def test_a_misread_name_takes_the_family_of_nearly_that_name(self):
+        self.assertEqual(self.main("TOYOTA", "TOYOTA / NEW VI0S 1.5G", cc="1496", body="4 DR SALOON", year="2020"), "wl.mjs")
+        self.assertEqual((self.veh["modelValue"], self.veh["modelStatus"]), ("11", "CLOSEST")); self.assertIn("AAA1: closest match (name) Vios 2019", self.out)
+        self.assertNotIn("STOP", self.out); self.assertNotIn("NOT IN MERIMEN'S LIST", self.out)
+
+    def test_a_car_merimen_does_not_list_takes_the_option_that_fits_best_and_says_so(self):
+        self.assertEqual(self.main("TOYOTA", "TOYOTA / FORTUNER 2.4 VRZ", cc="2393", body="PICKUP", year="2018"), "wl.mjs")
+        self.assertEqual(self.veh["modelValue"], "12"); self.assertEqual(self.veh["modelText"], "TOYOTA " + self.LIST["TOYOTA"][1]["t"])
+        self.assertIn('   AAA1 MODEL NOT IN MERIMEN\'S LIST: the RC says "TOYOTA / FORTUNER 2.4 VRZ", the closest TOYOTA was used (Hilux 2016', self.out); self.assertNotIn("STOP", self.out)
+
+    def test_a_make_without_options_is_said_as_what_it_is(self):
+        self.assertEqual(self.main("BUGATTI", "VEYRON", dump="NOOPTION BUGATTI\n"), "exit 1"); self.assertEqual(self.dumps, 1)
+        self.assertIn("   STOP: AAA1 not created: the car make BUGATTI is not in Merimen's list of makes\n", self.out)
+        self.assertEqual(self.main("SUZUKI", "SWIFT"), "exit 1"); self.assertEqual(self.dumps, 2)      # the list did not load: tried again by the worker
+        self.assertIn("   STOP: AAA1 the Merimen model list of SUZUKI did not load (tried twice)\n", self.out)
 
 
 class Redo(unittest.TestCase):

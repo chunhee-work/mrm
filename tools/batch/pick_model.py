@@ -10,6 +10,7 @@ User 2026-11-29: never stop on the model: UNSURE/CLOSEST still return the closes
 ⚠️ in the car-model report.
 """
 import json, os, re, sys
+from difflib import SequenceMatcher
 
 SYN = {"AV": ["ADVANCE", "ADVANCED", "AV"], "ADVANCE": ["ADVANCE", "ADVANCED", "AV"], "BASE": ["B-LINE", "BASE"],
        "BASELINE": ["B-LINE", "BASE LINE"], "HIGH": ["GLS", "HIGH"], "STD": ["STANDARD"], "STANDARD": ["STANDARD"]}
@@ -268,6 +269,41 @@ def pick(opts, c, stats=None):
                 res.update(closest=best["v"], closest_text=best["t"], top=top3(again, extra),
                            basis="history" if best["v"] != o1["v"] else "RC")
     return res
+
+
+def _alike(word, fam, make):
+    """How near a word of the RC is to a family of Merimen's list: 1 = the same name (written another way, or a misread O/0, I/1, S/5, B/8),
+    0.85 and more = a letter or two off, 0 = another name. A name with a number in it is that number: CX-60 is not nearly CX-30."""
+    a, b = (re.sub(r"[^A-Z0-9]", "", x.upper()) for x in (word, fam))
+    if len(a) < 3 and not re.search(r"\d", a):   # GL, SE, V: a grade, not a name
+        return 0.0
+    fold = str.maketrans("OISB", "0158")
+    if a.translate(fold) == b.translate(fold) or family_alias(word, fam, make):
+        return 1.0
+    r = 0.0 if len(b) < 3 or re.search(r"\d", a + b) else SequenceMatcher(None, a, b).ratio()
+    return r if r >= 0.85 else 0.0
+
+
+def closest_of_make(opts, c, stats=None):
+    """The option to use when pick() finds none of the RC's family (owner 2026-12-22: "it all should be automatic, should never stop and ask
+    user"): the family whose name is nearest to a word of the RC ("NEW VIOS 1.5G", "PERSNA 1.6"; basis "name"), else the option of any
+    family that fits engine, body, gearbox and year best (basis "facts": Merimen does not list the car, the case says so). As pick(),
+    status CLOSEST; `closest` is None only when the make has no option at all."""
+    make, fams = c["make"].upper(), {}
+    for o in opts.get(make, []):
+        if o.get("v") and o.get("t"):
+            fams.setdefault(o["t"].split()[0], []).append(o)
+    words = [w for w in toks(strip_make(c.get("rcModel") or "", make)) if w not in STOP]
+    best = None
+    for f, group in fams.items():
+        near, i = max(((_alike(w, f, make), -i) for i, w in enumerate(words)), default=(0.0, 0))
+        name = words[-i] if near and family_alias(words[-i], f, make) else f   # C200 -> C-Class: the RC's own code still decides the variant
+        r = pick({make: group}, {**c, "rcModel": " ".join([name] + words[1 - i if near else 1:])}, stats)
+        if r["closest"] and (best is None or (near, r["score"]) > best[0]):
+            best = (near, r["score"]), r
+    if best is None:
+        return {"pick": None, "status": "UNSURE", "top": [], "closest": None, "basis": ""}
+    return {**best[1], "pick": None, "status": "CLOSEST", "basis": "name" if best[0][0] else "facts"}
 
 
 # answers the user changed later: KER815 RC "SAGA 1.3L CVT" was taken as Standard in batch 3; user 2026-12-15: Saga CVT = Executive

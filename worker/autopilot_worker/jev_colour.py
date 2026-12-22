@@ -10,8 +10,9 @@ the photo shows exactly that total. Only a reading that passes both is used; any
 
 Results are kept for this process so repeated dry runs do not pay again. Colour (plan #178 §3, owner 2026-11-29: the worker stops only
 for a missing document and 「完成」): Jev's top answer is used at any confidence and returned with it (`colour_conf`), so the report line
-says how sure Jev was. No answer at all (an error, Jev off) returns no colour: the job is put back and tries again; a final answer
-with no colour on the list, or no stored photo, sets colour_final and the case stops for a person at once."""
+says how sure Jev was. No answer at all (an error, Jev off) returns no colour; a final answer with no colour on the list, or no stored
+photo, also sets colour_final (asking Jev again cannot help). mac_phase then has a second reader look at up to COLOUR_PHOTOS photos, and
+a colour no photo shows is left empty and said on the case: never a stop (owner 2026-12-22)."""
 
 from __future__ import annotations
 
@@ -36,21 +37,36 @@ OVERVIEW = re.compile(r"overview|full|front\s*view|rear\s*view|view|45|plate|num
 WHOLE = re.compile(r"^(general view|front view|rear view|fr(on)?t full view|rear full view|front end view|rear end view)\b|overview|whole|45", re.I)
 NOT_BODY = re.compile(r"interior|inner|suspension|undercarriage|tread\s*plate|plate|lamp|holder|engine|chassis|closed view", re.I)
 ODO = re.compile(r"odo|mileage", re.I)
+COLOUR_PHOTOS = 3  # the second reader looks at this many at once
+
+
+def _name(d: dict) -> str:
+    return d.get("final_name") or d.get("model_name") or ""
+
+
+def _overviews(rows: list[dict]) -> list[dict]:
+    """The photos whose name says they show the car's body, the whole-car names first (Front View Left, General View Rear RH, ...).
+    review r4: "Interior View", "Front Suspension View", "Bumper Rear Treadplate", "Front Number Plate" also match OVERVIEW and show no
+    body colour."""
+    body = [d for d in rows if not NOT_BODY.search(_name(d))]
+    whole = [d for d in body if WHOLE.search(_name(d))]
+    return whole + [d for d in body if OVERVIEW.search(_name(d)) and d not in whole]
+
+
+def colour_photos(desk: list[dict]) -> list[dict]:
+    """The photos for the second colour reader: the overview photos, then any photo that is not a close-up without body paint."""
+    rows = [d for d in desk or [] if d.get("blob_path")]
+    over = _overviews(rows)
+    return (over + [d for d in rows if d not in over and not NOT_BODY.search(_name(d)) and not ODO.search(_name(d))])[:COLOUR_PHOTOS]
 
 
 def pick_photos(desk: list[dict]) -> tuple[dict | None, dict | None]:
     """(overview photo, dashboard photo) from the desk rows. Overview: a name that says so, else the first photo."""
     rows = [d for d in desk or [] if d.get("blob_path")]
-    name = lambda d: d.get("final_name") or d.get("model_name") or ""  # noqa: E731
-    # review r4: "Interior View", "Front Suspension View", "Bumper Rear Treadplate", "Front Number Plate" also match OVERVIEW and
-    # show no body colour. A whole-car name first (Front View Left, General View Rear RH, ...), then any other overview name that
-    # is not one of those close-ups, else the first photo.
-    whole = [d for d in rows if WHOLE.search(name(d)) and not NOT_BODY.search(name(d))]
-    loose = [d for d in rows if OVERVIEW.search(name(d)) and not NOT_BODY.search(name(d))]
-    over = (whole or loose or rows or [None])[0]
+    over = (_overviews(rows) or rows or [None])[0]
     # only "Odometer Reading" (playbook 03's name for it): "Dashboard" / "Meter" are also damaged-part names (a broken dashboard shows
     # no reading, and 8 Jev questions on it are wasted); no odometer photo -> 0 with the "check it" note
-    dash = next((d for d in rows if ODO.search(name(d))), None)
+    dash = next((d for d in rows if ODO.search(_name(d))), None)
     return over, dash
 
 
@@ -139,7 +155,7 @@ def read(jev: Jev | None, case: dict, fetch, *, want: tuple[str, ...] = ("colour
             have[f] = kept[k]
             continue
         if f == "colour" and not d and (case.get("desk") or []):
-            final = True  # no photo to read: asking again cannot help, the report stops for a person (plan #178 §3)
+            final = True  # no photo to read: asking again cannot help
         if jev is None or not d:
             continue
         try:
@@ -157,7 +173,7 @@ def read(jev: Jev | None, case: dict, fetch, *, want: tuple[str, ...] = ("colour
                 conf = a.get("confidence")
                 val = (a["choice"] if a.get("choice") in COLOURS else None,
                        float(conf) if isinstance(conf, (int, float)) and not isinstance(conf, bool) else None)  # a real answer, kept
-        except Exception:  # noqa: BLE001  (nothing here may stop a case: no colour -> the report tries again; odometer 0 + check by hand)
+        except Exception:  # noqa: BLE001  (nothing here may stop a case: no colour -> the second reader; odometer 0 + check by hand)
             continue
         if cid:
             kept[k] = val

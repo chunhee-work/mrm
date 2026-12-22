@@ -99,7 +99,7 @@ class _R:
 
 
 def test_point1_odometer_read_again_by_claude(monkeypatch):
-    mac_phase._odo_seen.clear()
+    mac_phase._photo_seen.clear()
     case = {"desk": [{"src_name": "a", "model_name": "Front View", "blob_path": "b/0"},
                      {"src_name": "b", "model_name": "Odometer Reading", "blob_path": "b/5"}]}
     seen = []
@@ -110,7 +110,7 @@ def test_point1_odometer_read_again_by_claude(monkeypatch):
     assert mac_phase._odo_by_claude(case, lambda k: b"jpg", runner=run) == "234326"
     assert mac_phase._odo_by_claude(case, lambda k: b"jpg", runner=run) == "234326" and len(seen) == 1  # asked once
     assert "Read" in seen[0]
-    mac_phase._odo_seen.clear()
+    mac_phase._photo_seen.clear()
     assert mac_phase._odo_by_claude(case, lambda k: b"jpg", runner=lambda c, **k: _R("0")) == ""   # unreadable -> 0 + check by hand
     assert mac_phase._odo_by_claude({"desk": []}, lambda k: b"jpg", runner=run) == ""
 

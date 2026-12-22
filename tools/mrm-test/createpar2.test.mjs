@@ -1,6 +1,6 @@
 // createpar2_sinar.mjs against the fake create form (createpage.mjs):  node --test tools/mrm-test/createpar2.test.mjs
 // Wanted (speed job 2026-12-22): no fixed waits, but the same checks and never a second case. phase_a.py reads: ` FILL ` + ` v=next2 ` + `rep=<id>`
-// (dry run), and lines with `=>` carrying `MSG=`, `caseid=`, `DUPCONFIRM`, ` D=[`, `HINT=[`, `: ERR `. The fake counts every POST: `made` = cases created.
+// (dry run), and lines with `=>` carrying `MSG=`, `caseid=`, `extid=`, `DUPCONFIRM`, ` D=[`, `HINT=[`, `: ERR `. The fake counts every POST: `made` = cases created.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, existsSync } from 'node:fs';
@@ -19,7 +19,7 @@ const caseData = (plate, o = {}) => ({
   atfault: { policy: 'POL1', from: '01/01/2026', to: '31/12/2026', ownerNric: '700101015555', ownerName: 'OWNER ONE', plate: 'WAA1111' }, ...o,
 });
 // plates: one or two; `form` = what the fake page does; mode 'submit' | 'dry' | 'go' (`want(names)` = {PLATE: workshop COID}); `data` may be a function of the plate's index
-async function run(form = {}, { plates = 1, mode = 'submit', worker = false, data = {}, want = () => ({}) } = {}) {
+async function run(form = {}, { plates = 1, mode = 'submit', worker = false, data = {}, want = () => ({}), env = {} } = {}) {
   const sid = 's' + (++seq), names = Array.from({ length: plates }, (_, i) => 'TST' + seq + String.fromCharCode(65 + i));
   const batch = path.join(f.dir, 'batch_' + seq); mkdirSync(batch);
   const q = forms[sid] = newForm({ ...form });
@@ -27,7 +27,7 @@ async function run(form = {}, { plates = 1, mode = 'submit', worker = false, dat
   q.onPost = (_q, d) => { q.markAtPost.push(names.map((n) => existsSync(path.join(batch, 'create_next_' + n)))); };
   const sess = f.file(`S_${sid}.txt`, 'sid=' + sid);
   const js = f.file(`C_${sid}.json`, Object.fromEntries(names.map((n, i) => [n, caseData(n, typeof data === 'function' ? data(i) : data)])));
-  const r = await f.run('createpar2_sinar.mjs', [names.join(','), sess, js, ...(mode === 'submit' ? ['submit'] : mode === 'go' ? ['go', JSON.stringify(want(names))] : [])], worker ? { MRM_WORKER: '1', BATCH_DIR: batch } : {});
+  const r = await f.run('createpar2_sinar.mjs', [names.join(','), sess, js, ...(mode === 'submit' ? ['submit'] : mode === 'go' ? ['go', JSON.stringify(want(names))] : [])], { ...(worker ? { MRM_WORKER: '1', BATCH_DIR: batch } : {}), ...env });
   const lines = r.out.split('\n').filter(Boolean);
   const line = (n) => lines.find((l) => (l.startsWith(n + ':') || l.startsWith(n + ' ')) && !l.includes(': WAIT ceiling '));   // phase_a.py skips those lines too
   return { ...r, q, names, plate: names[0], lines, line, batch, note: `\n${r.out}${r.err}\nposts ${q.posts.length} confirms ${q.confirms.length} made ${q.made.length}` };
@@ -44,7 +44,7 @@ describe('createpar2', { concurrency: 8 }, () => {
   test('normal case: one case, same result line as today, and it is fast', async () => {
     const r = await run();
     one(r); sent(r);
-    assert.match(r.line(r.plate), new RegExp(`^${r.plate}: branch=1 time=1 ws=clicked rep=29709 3ins=SKIP model=1 set=11111 mgr=1 adj=1 => dsp_clmheader caseid=${r.q.made[0]}$`), r.note);
+    assert.match(r.line(r.plate), new RegExp(`^${r.plate}: branch=1 time=1 ws=clicked rep=29709 3ins=SKIP model=1 set=11111 mgr=1 adj=1 => dsp_clmheader caseid=${r.q.made[0]} extid=1$`), r.note);
     assert.equal(r.q.saves.length, 1, 'adjuster saved once' + r.note);
     assert.deepEqual([r.q.saves[0].ddlbMGRNAME, r.q.saves[0].ddlbADJNAME], ['902', '912'], 'the plain names, not the (ALT) ones' + r.note);
     console.log(`# createpar2 normal case: ${r.seconds.toFixed(1)} s (today about 28 s of fixed waits)`);
@@ -63,12 +63,17 @@ describe('createpar2', { concurrency: 8 }, () => {
     assert.deepEqual(r.q.markAtPost[0], [true], 'Next was pressed before the mark was written' + r.note);
     assert.ok(!/MSG=/.test(r.line(r.plate)), r.note);
   });
+  test('an Adjuster Merimen does not have (adj=0): the case is made, and its line still says both numbers (its worklist never shows it)', async () => {
+    const r = await run({}, { worker: true, env: { ADJ: 'NOBODY OF THIS NAME' } });
+    one(r); assert.match(r.line(r.plate), new RegExp(`mgr=1 adj=0 => dsp_clmheader caseid=${r.q.made[0]} extid=1$`), r.note);
+    assert.deepEqual([r.q.saves.length, r.q.saves[0].ddlbMGRNAME, r.q.saves[0].ddlbADJNAME], [1, '902', ''], r.note);
+  });
   test('slow pages (every answer 3 s late): still one correct case', async () => {
     const r = await run({ lat: 3000, init: 2500, branch: 3000, model: 3000, dam: 3000, pop: 3000, search: 3000, wsFill: 3000, next: 3000, names: 3000, save: 3000 });
     one(r); sent(r);
     assert.equal(r.q.posts[0].ddlbDAMTYPE, 'C', 'Damage Type' + r.note);
     assert.match(r.q.posts[0].mleLossDesc, /^COLLISION- HEAD TO ON \(INSURED HIT TP\)$/, r.note);
-    assert.match(r.line(r.plate), /mgr=1 adj=1 => dsp_clmheader caseid=\d+$/, r.note);
+    assert.match(r.line(r.plate), /mgr=1 adj=1 => dsp_clmheader caseid=\d+ extid=1$/, r.note);
     assert.equal(r.q.saves.length, 1, r.note);
   });
   test('lists that fill late (branch 4 s, damage 4 s, model 4 s): the right choice in each', async () => {
@@ -106,7 +111,7 @@ describe('createpar2', { concurrency: 8 }, () => {
   test('duplicate warning page: DUPCONFIRM, Next (Enter Details) pressed once, one case', async () => {
     const r = await run({ answer: 'dup' });
     assert.equal(r.q.posts.length, 1, r.note); assert.equal(r.q.confirms.length, 1, 'the confirmation was not sent exactly once' + r.note); assert.equal(r.q.made.length, 1, r.note);
-    assert.match(r.line(r.plate), /DUPCONFIRM.* => dsp_clmheader caseid=\d+$/, r.note);
+    assert.match(r.line(r.plate), /DUPCONFIRM.* => dsp_clmheader caseid=\d+ extid=1$/, r.note);
   });
   test('duplicate warning and a slow confirmation (5 s): still one confirmation', async () => {
     const r = await run({ answer: 'dup', confirm: 5000 });
@@ -114,7 +119,7 @@ describe('createpar2', { concurrency: 8 }, () => {
   });
   test('a box with OK that stays on screen while a slow POST (6 s) runs: the OK is pressed once, one case', async () => {
     const r = await run({ okBefore: 'Policy not found!', okStays: true, next: 6000 });
-    one(r); assert.match(r.line(r.plate), /=> dsp_clmheader caseid=\d+$/, r.note);
+    one(r); assert.match(r.line(r.plate), /=> dsp_clmheader caseid=\d+ extid=1$/, r.note);
   });
   test('Next is a real button and Merimen answers slowly (6 s): the click is not repeated', async () => {
     const r = await run({ nextTag: 'input', next: 6000 });
@@ -122,23 +127,23 @@ describe('createpar2', { concurrency: 8 }, () => {
   });
   test('Next is a real button and the page hangs 6 s after the click: not pressed again, and the case still gets its Manager / Adjuster', async () => {
     const r = await run({ nextTag: 'input', block: 6000 });
-    one(r); assert.match(r.line(r.plate), new RegExp(`mgr=1 adj=1 => dsp_clmheader caseid=${r.q.made[0]}$`), r.note);
+    one(r); assert.match(r.line(r.plate), new RegExp(`mgr=1 adj=1 => dsp_clmheader caseid=${r.q.made[0]} extid=1$`), r.note);
   });
   test('"Contacting ... for policy enquiries" (6 s) then a box with OK: waited out, one case', async () => {
     const r = await run({ enquiry: 6000, okBefore: 'Policy not found!' });
-    one(r); assert.match(r.line(r.plate), /=> dsp_clmheader caseid=\d+$/, r.note);
+    one(r); assert.match(r.line(r.plate), /=> dsp_clmheader caseid=\d+ extid=1$/, r.note);
   });
   test('an OK page between the POST and the Manager page: OK pressed, one case, case number found', async () => {
     const r = await run({ answer: 'okAfter' });
-    one(r); assert.match(r.line(r.plate), new RegExp(`mgr=1 adj=1 => dsp_clmheader caseid=${r.q.made[0]}$`), r.note);
+    one(r); assert.match(r.line(r.plate), new RegExp(`mgr=1 adj=1 => dsp_clmheader caseid=${r.q.made[0]} extid=1$`), r.note);
   });
   test('a page in between that moves on by itself (2.5 s): waited for, Manager / Adjuster saved, case number found', async () => {
     const r = await run({ answer: 'between' });
-    one(r); assert.match(r.line(r.plate), new RegExp(`mgr=1 adj=1 => dsp_clmheader caseid=${r.q.made[0]}$`), r.note);
+    one(r); assert.match(r.line(r.plate), new RegExp(`mgr=1 adj=1 => dsp_clmheader caseid=${r.q.made[0]} extid=1$`), r.note);
   });
   test('the case number only in a link of the page: caseid is still read', async () => {
     const r = await run({ idIn: 'body', save: 1500 });
-    one(r); assert.match(r.line(r.plate), new RegExp(`caseid=${r.q.made[0]}$`), r.note);
+    one(r); assert.match(r.line(r.plate), new RegExp(`caseid=${r.q.made[0]} extid=1$`), r.note);
   });
   test('Manager / Adjuster lists that fill late (3 s): the plain names are saved, once', async () => {
     const r = await run({ names: 3000 });
@@ -147,7 +152,7 @@ describe('createpar2', { concurrency: 8 }, () => {
   test('two plates at once: both made, each line has its own case number (today\'s behaviour)', async () => {
     const r = await run({}, { plates: 2 });
     assert.equal(r.q.made.length, 2, r.note); assert.equal(r.q.posts.length, 2, r.note);
-    const ids = r.names.map((n) => (r.line(n)?.match(/caseid=(\d+)$/) || [])[1]);
+    const ids = r.names.map((n) => (r.line(n)?.match(/caseid=(\d+) extid=1$/) || [])[1]);
     assert.ok(ids.every(Boolean) && ids[0] !== ids[1], 'case numbers ' + ids + r.note);
     assert.deepEqual(new Set(r.q.posts.map((p) => p.sleREGNO)), new Set(r.names), r.note);
   });
@@ -158,7 +163,7 @@ describe('createpar2', { concurrency: 8 }, () => {
   });
   test('two messages in a row in the same box (Zurich): both are answered, one case', async () => {
     const r = await run({ okBefore: 'Policy not found!', okThen: 'Vehicle is charged 14 pts' });
-    one(r); assert.match(r.line(r.plate), /=> dsp_clmheader caseid=\d+$/, r.note);
+    one(r); assert.match(r.line(r.plate), /=> dsp_clmheader caseid=\d+ extid=1$/, r.note);
   });
   test('website worker: no page comes back after Next: MSG=[] (not an answer), the hints of the form stand in HINT', async () => {
     const r = await run({ answer: 'none' }, { worker: true });
@@ -174,7 +179,7 @@ describe('createpar2', { concurrency: 8 }, () => {
     assert.equal(r.q.posts.length, 2, r.note); assert.equal(r.q.made.length, 2, r.note); assert.equal(r.q.loads.length, 2, 'the form is opened once per plate' + r.note);
     assert.deepEqual(new Set(r.q.posts.map((p) => p.sleREGNO)), new Set(r.names), r.note);
     for (const n of r.names) {
-      assert.match(res(r, n), /=> dsp_clmheader caseid=\d+$/, r.note);
+      assert.match(res(r, n), /=> dsp_clmheader caseid=\d+ extid=1$/, r.note);
       const at = (x) => r.lines.findIndex((l) => l.startsWith(x)); assert.ok(at(n + ' FILL v=next2 ') >= 0 && at(n + ' FILL') < at(n + ' SENDING') && at(n + ' SENDING') < at(n + ': branch='), 'FILL, SENDING, result in this order' + r.note);
     }
   });
@@ -190,7 +195,7 @@ describe('createpar2', { concurrency: 8 }, () => {
   });
   test('go: a plate that cannot be filled is left out, the other one is made', async () => {
     const r = await run({}, { plates: 2, mode: 'go', want: all('29709'), data: (i) => (i ? { acc: null } : {}) });
-    assert.equal(r.q.made.length, 1, r.note); assert.match(res(r, r.names[1]), /: NOTSENT /, r.note); assert.match(res(r, r.names[0]), /caseid=\d+$/, r.note);
+    assert.equal(r.q.made.length, 1, r.note); assert.match(res(r, r.names[1]), /: NOTSENT /, r.note); assert.match(res(r, r.names[0]), /caseid=\d+ extid=1$/, r.note);
     assert.ok(!r.lines.includes(r.names[1] + ' SENDING'), r.note);
   });
   test('go: a slow plate holds the others before Next (its workshop may still be the wrong one)', async () => {

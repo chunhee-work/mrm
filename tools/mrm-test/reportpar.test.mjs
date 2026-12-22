@@ -19,10 +19,10 @@ const REP = {
   veh: { body: 'Sedan', odo: '12000', cc: '1500', manYear: '2018', eng: 'ENG123', jpjLogbook: 'LB1', jpjReg: 'REG1', colour: 'White' },
   lossPostcode: '40000', lossState: 'Selangor', lossCity: 'Klang',
 };
-async function run(o = {}, mode = 'save') {
+async function run(o = {}, mode = 'save', rep = REP) {
   const id = String(++seq), plate = 'TST' + id;
   cases[id] = newRepCase(o);
-  const rf = f.file(`R_${id}.json`, { [plate]: { ...REP, cid: id, extid: '1' } });
+  const rf = f.file(`R_${id}.json`, { [plate]: { ...rep, cid: id, extid: '1' } });
   const r = await f.run('reportpar.mjs', [plate, 'sess.txt', rf, ...(mode ? [mode] : [])]);
   return { ...r, plate, c: cases[id], lines: r.out.split('\n'), note: `\n${r.out}${r.err}\nposts ${JSON.stringify(cases[id].posts.map((p) => ({ ok: p.ok, LD: p.ddlbLossDesc, ICity: p.ddlbICity, ODO: p.sleODO })))}` };
 }
@@ -31,7 +31,7 @@ function assertSaved(r) {
   const s = r.c.saved; assert.ok(s, 'no accepted save' + r.note);
   const want = { sleFILENO: REP.adjFile, sleRESERVE: '1500', slePoliceRef: 'KL/123/26', mleINSPECTAT: 'WORKSHOP A', sleInm: 'INSURED ONE', sleIID1: '800101-01-5555', sleODO: '12000', sleENGNO: 'ENG123',
     ddlbMGRNAME: 'VINCENT KANG', ddlbADJNAME: 'Terrence Chia', ddlbFault: 'Third Party', ddlbDAMTYPE: 'Collision', ddlbCollType: 'Private', ddlbLossDesc: 'Hit from side', mleLossDesc: 'Hit from side',
-    ddlbLocClaim: 'City Road', ddlbIState: 'Selangor', ddlbICity: 'Klang', ddlbDState: 'Selangor', ddlbDCity: 'Klang', ddlbCLMState: 'Selangor', ddlbCLMCity: 'Klang', ddlbCMDState: 'Selangor', ddlbCMDCity: 'Klang', ddlbLossState: 'Selangor', ddlbLOSSCITY: 'Klang',
+    ddlbLocClaim: 'City Road', ddlbCOLORID: 'White', ddlbIState: 'Selangor', ddlbICity: 'Klang', ddlbDState: 'Selangor', ddlbDCity: 'Klang', ddlbCLMState: 'Selangor', ddlbCLMCity: 'Klang', ddlbCMDState: 'Selangor', ddlbCMDCity: 'Klang', ddlbLossState: 'Selangor', ddlbLOSSCITY: 'Klang',
     sleIPostCode: '40000', sleDPostCode: '40000', sleCLMPostCode: '40000', sleCMDPostCode: '40000', sleAPcode: '40000' };
   for (const [k, v] of Object.entries(want)) assert.equal(s[k], v, `${k} posted as "${s[k]}"` + r.note);
 }
@@ -79,6 +79,14 @@ describe('reportpar', { concurrency: 8 }, () => {
     assert.ok(r.lines.some((l) => l.includes('PHONES:')) && r.lines.some((l) => l.includes('VIS:')), r.note);
     assert.equal(r.c.posts.length, 7, r.note); assert.equal(r.c.saves, 0, r.note);
     assert.ok(r.lines.includes(`${r.plate}: names mgr=1 adj=1`), r.note);
+  });
+  test('a colour nobody could read (owner 2026-12-22): the field stays as it is, everything else is saved, nothing is guessed', async () => {
+    for (const colour of ['', 'Silver']) {
+      const r = await run({ colour }, 'save', { ...REP, veh: { ...REP.veh, colour: '' } });
+      OK(r); assert.equal(r.c.posts.length, 1, r.note);
+      assert.equal(r.c.saved.ddlbCOLORID, colour, r.note); assert.equal(r.c.saved.sleODO, '12000', r.note);
+      assert.ok(!/GUESSED/.test(r.out), r.note);
+    }
   });
   test('dry run (no "save"): filled, nothing posted', async () => {
     const r = await run({}, '');

@@ -449,7 +449,8 @@ def _person(p: dict | None, today: date) -> dict:
 
 def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop: dict | None, photo_names: list[str], extras: dict | None = None,
                  today: date | None = None) -> dict:
-    """The report JSON reportpar.mjs reads (same keys), for one case. `extras` may carry what only a photo shows: colour, odometer."""
+    """The report JSON reportpar.mjs reads (same keys), for one case. `extras` may carry what only a photo shows: colour, odometer;
+    `no_colour_ok`: go on without a colour (reportpar.mjs then leaves the field alone)."""
     d = case_data or {}
     # owner 2026-12-09: driving experience = full years of age ON THE ACCIDENT DATE - 18 (not on the day the report is built)
     today = today or _dmy_to_date(date_dmy(_s((d.get("police") or {}).get("accident_datetime")))) or date.today()
@@ -524,10 +525,10 @@ def build_report(case_data: dict | None, *, case_id: str, ext_id: str, workshop:
         lab_guessed = f"labour type {lab} (from the model)" if lab else "labour type 4 DR|SALOON (body type and model unknown)"
         lab = lab or "4 DR|SALOON"
     colour = _s(ex.get("colour")) or _s(veh.get("colour"))
-    if not colour:  # Jev gave no answer at all (down or no photo): the job tries again like any passing failure (plan #178 §3)
+    if not colour and not ex.get("no_colour_ok"):  # no answer at all (the reader is down): the job tries again like any passing failure (plan #178 §3)
         raise SpecError("colour_unknown", "the car colour comes from the photos and Jev gave no answer")
     conf = ex.get("colour_conf")
-    colour_guess = "" if _s(veh.get("colour")) else (
+    colour_guess = "" if _s(veh.get("colour")) else "colour left empty (could not be read from the photos: check it)" if not colour else (
         f"colour {colour} (from the photo, Jev {float(conf):.0%} sure)" if isinstance(conf, (int, float)) and not isinstance(conf, bool)
         else f"colour {colour} (from the photo)")
     # whole km: decimals after a point ("169199.5", "169,199.50 km") are cut; a point before 3 digits ("169.199") is a thousands mark

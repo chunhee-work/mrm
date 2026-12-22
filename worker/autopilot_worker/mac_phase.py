@@ -226,9 +226,7 @@ def _workshop(driver, lock: bool):
     return w
 
 
-_colour_final: set[str] = set()  # case ids whose colour Jev answered as final with none (plan #178 addendum)
-
-
+COLOUR_TRIES = 3  # Phase A tries this often while no reader gives a colour (30 s and 2 min apart), then goes on without one
 EXTRAS_FILE = "colour_odometer.json"  # in the case's batch folder (2026-12-11, see _extras)
 
 
@@ -274,6 +272,8 @@ def _extras(driver, case: dict, batch: str | None = None) -> dict:
 
 
 def _extras_read(driver, case: dict) -> dict:
+    """{"colour", "colour_conf", "odometer"} for what the documents lack: Jev first, then a second reader for what Jev did not give.
+    `no_colour`: the second reader answered that no photo shows the colour, so asking again cannot help."""
     veh = (case.get("case_data") or {}).get("client_vehicle") or {}
     want = tuple(k for k in ("colour", "odometer") if not veh.get(k))
     fetch = getattr(driver, "fetch_bytes", None)
@@ -281,62 +281,92 @@ def _extras_read(driver, case: dict) -> dict:
         from . import jev_colour
 
         try:
-            got = jev_colour.read(getattr(driver, "jev", None), case, fetch, want=want)
-            veh = {**veh, **got}
-            if got.get("colour_final") and not got.get("colour"):  # Jev answered, no colour on the list / no photo: a retry cannot help
-                _colour_final.add(str(case.get("id") or ""))
-        except Exception:  # noqa: BLE001  (Jev down: build_report says which field is missing)
+            veh = {**veh, **jev_colour.read(getattr(driver, "jev", None), case, fetch, want=want)}
+        except Exception:  # noqa: BLE001  (Jev down: the second reader)
             pass
     if "odometer" in want and not veh.get("odometer") and fetch:
-        veh["odometer"] = _odo_by_claude(case, fetch) or ""
-    return {"colour": veh.get("colour") or "", "colour_conf": veh.get("colour_conf"), "odometer": veh.get("odometer") or ""}
+        veh["odometer"] = _odo_by_claude(case, fetch)
+    seen = _colour_by_claude(case, fetch) if "colour" in want and not veh.get("colour") and fetch else ""
+    out = {"colour": veh.get("colour") or (seen if seen != NO_COLOUR else ""), "colour_conf": veh.get("colour_conf"), "odometer": veh.get("odometer") or ""}
+    return {**out, "no_colour": True} if seen == NO_COLOUR else out
 
 
-_odo_seen: dict[str, str] = {}
-_odo_cost: dict[str, str] = {}  # case id -> its odometer read's cost line, put on the Phase A timeline (egm r3: every agent cost shown)
+NO_COLOUR = "None"
+_photo_seen: dict[tuple, str] = {}  # (what, photos) -> the answer: a real answer is not paid for again in this process
+_photo_cost: dict[str, str] = {}  # case id -> the cost line of its second photo reads, put on this phase's timeline (egm r3: every agent cost shown)
+
+
+def _look_again(case: dict, fetch, photos: list[dict], what: str, ask, answer, runner=None) -> str:
+    """One more look at a case's desk photos by the planner's `claude -p` (Read tool only, these photos only). `ask(paths)` is the
+    question, `answer(last line)` its reading; "" when it gave none (no such photo, a photo that did not load, a run that failed)."""
+    key = (what, *[d["blob_path"] for d in photos])
+    if key in _photo_seen:
+        return _photo_seen[key]
+    import tempfile
+
+    from . import agent
+
+    with tempfile.TemporaryDirectory() as d:
+        paths = []
+        for n, blob in enumerate(key[1:], 1):
+            try:
+                raw = fetch(blob)
+            except Exception:  # noqa: BLE001
+                raw = None
+            if raw:
+                paths.append(os.path.join(d, f"photo{n}.jpg"))
+                with open(paths[-1], "wb") as f:
+                    f.write(mac_batch._jpeg(raw))
+        if not paths:
+            return ""
+        r = agent.run(ask(paths), tools="Read", add_dirs=(d,), cwd=d, timeout=180, runner=runner)
+    if r.cost_usd is not None:
+        cid = str(case.get("id") or "")
+        _photo_cost[cid] = "; ".join(x for x in (_photo_cost.get(cid), f"{what} read a second time" + agent.cost_note(r)) if x)  # no "Claude" on the case page (owner 2026-12-01)
+    if r.code != 0:
+        return ""
+    lines = r.text.strip().splitlines()
+    _photo_seen[key] = got = answer(lines[-1]) if lines else ""
+    return got
 
 
 def _odo_by_claude(case: dict, fetch, *, runner=None) -> str:
     """Owner 2026-11-30 (NCH5773 left at 0, photo #6 read 234,326 km; DCD4004 the same): when Jev's digit reading is not sure, the
-    "Odometer Reading" photo is read once more by Claude (the planner's `claude -p`, Read tool only, this one photo). Playbook 04:
-    0 only when the number really cannot be read. '' when there is no such photo or no clear reading (the report then says 0 + check)."""
+    "Odometer Reading" photo is read once more. Playbook 04: 0 only when the number really cannot be read. '' when there is no such
+    photo or no clear reading (the report then says 0 + check)."""
     from . import jev_colour
     from .report_spec import odo_number
 
     _, dash = jev_colour.pick_photos(case.get("desk") or [])
-    key = (dash or {}).get("blob_path")
-    if not key:
-        return ""
-    if key in _odo_seen:
-        return _odo_seen[key]
-    try:
-        raw = fetch(key)
-    except Exception:  # noqa: BLE001
-        raw = None
-    if not raw:
-        return ""
-    import tempfile
 
-    with tempfile.TemporaryDirectory() as d:
-        path = os.path.join(d, "odometer.jpg")
-        with open(path, "wb") as f:
-            f.write(raw)
-        ask = (f"Read the image {path}. It is a car's instrument cluster. Reply with ONLY the TOTAL odometer reading (ODO) in whole km, "
-               "digits only, no separators (not the trip meter, speed, rpm, fuel or clock; leave out a tenths digit). "
-               "If the total odometer number cannot be read for sure, reply 0.")
-        from . import agent
+    def answer(line: str) -> str:
+        got = odo_number(line)
+        return got if got and len(got) <= 7 else ""
 
-        r = agent.run(ask, tools="Read", add_dirs=(d,), cwd=d, timeout=180, runner=runner)
-        if r.cost_usd is not None:
-            _odo_cost[str(case.get("id") or "")] = "Odometer photo read a second time" + agent.cost_note(r)  # no "Claude" on the case page (owner 2026-12-01)
-        if r.code in (124, 127):
-            return ""
-    lines = r.text.strip().splitlines()
-    got = odo_number(lines[-1]) if r.code == 0 and lines else ""
-    got = got if got and len(got) <= 7 else ""
-    if r.code == 0:
-        _odo_seen[key] = got  # a real answer (a number or "cannot read") is not asked again in this process
-    return got
+    return _look_again(case, fetch, [dash], "Odometer photo", lambda paths: (
+        f"Read the image {paths[0]}. It is a car's instrument cluster. Reply with ONLY the TOTAL odometer reading (ODO) in whole km, "
+        "digits only, no separators (not the trip meter, speed, rpm, fuel or clock; leave out a tenths digit). "
+        "If the total odometer number cannot be read for sure, reply 0."), answer, runner) if dash else ""
+
+
+def _colour_by_claude(case: dict, fetch, *, runner=None) -> str:
+    """Owner 2026-12-22 (never stop and ask the user): Jev gave no colour -> a second reader looks at the photos that show the car's
+    body. One of jev_colour.COLOURS, NO_COLOUR when no photo shows it, "" for no answer (tried again)."""
+    from . import jev_colour
+
+    photos = jev_colour.colour_photos(case.get("desk") or [])
+    if not photos:
+        return NO_COLOUR if case.get("desk") else ""
+    words = re.compile(r"\b(" + "|".join([*jev_colour.COLOURS, "Gray", NO_COLOUR]) + r")\b", re.I)
+
+    def answer(line: str) -> str:
+        m = words.search(line)
+        return "" if not m else "Grey" if m.group(1).lower() == "gray" else m.group(1).capitalize()
+
+    return _look_again(case, fetch, photos, "Colour photos", lambda paths: (
+        f"Read the image{'s' if len(paths) > 1 else ''} {', '.join(paths)}. They show one car from a motor claim. What is the main body colour of "
+        f"that car? Reply with ONLY one of these words: {', '.join(jev_colour.COLOURS)}. If no image shows the car's painted body, reply {NO_COLOUR}."),
+        answer, runner)
 
 
 def _account_port(driver, case: dict) -> tuple[str | None, int | None]:
@@ -595,11 +625,13 @@ class NoDocuments(Exception):
 # What a run printed that waits for the firm's user: only they can answer it, so it shows at once and first (owner 2026-11-29,
 # 2026-11-30, 2026-12-18). The Manager / Adjuster / workshop name saved on the website is not in Merimen, a photo has no name, or
 # Merimen may already hold this claim.
-_USER = re.compile(r"Merimen's list has no |workshop not matched|NEEDS A NAME|another website case already made|new open cases of this plate|set the case's Adjuster")
+_USER = re.compile(r"Merimen's list has no |workshop not matched|NEEDS A NAME|another website case already made|new open cases of this plate")
 # Create was pressed and Merimen's answer is not known: the case is looked for again a few times and never made a second time; then a
 # person looks in Merimen, because a second case there cannot be undone
 _UNCLEAR = re.compile(r"not created again|no case in the worklist after the submit|pressed Create for this plate and its result is not known")
 UNCLEAR_TRIES = 4  # 30 s, 2 min and 10 min apart
+# ours to look at, and said at once: trying again finds the same (phase_a.py step 1)
+_NEVER = re.compile(r"is not in Merimen's list of makes")
 WHY_MAX = 200
 
 
@@ -684,7 +716,12 @@ def build(case: dict, *, driver, lock: bool, base: str | None = None, need_docs:
     prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
     ws = _workshop(driver, lock)
     b = os.path.join(base or root(), str(case["id"]))
-    data = mac_batch.data_json(case, profile=prof, workshop=ws or {}, photo_names=names, extras=_extras(driver, case, b))
+    extras = _extras(driver, case, b)
+    # a colour nobody could read never stops the case (owner 2026-12-22): no answer at all is tried again twice, then the field stays
+    # empty and the case says so (_phase_a). Phase B does not need the colour
+    n = getattr(driver, "attempts", None)
+    extras["no_colour_ok"] = not need_docs or bool(extras.get("no_colour")) or n is None or n >= COLOUR_TRIES
+    data = mac_batch.data_json(case, profile=prof, workshop=ws or {}, photo_names=names, extras=extras)
     if case.get("merimen_caseid") or plate in _ids_file(os.path.join(b, "ids.txt")):  # after the create only: before it, s1 picks the model again (the RC may have been replaced)
         data = _keep_model(b, plate, data)
     fetch = getattr(driver, "fetch_bytes", None)
@@ -731,28 +768,25 @@ def _guesses(batch: str, plate: str) -> list[str]:
     return out
 
 
+_USER_CODES = ("profile_incomplete", "workshop_missing")  # the Manager / Adjuster names on the Details page, the case's workshop
+
+
 def _spec_stop(e: SpecError, case: dict, phase: str, driver=None):
-    """A create / report field the documents lack (plan #178 §3): every code pending_doc names a document for (missing_data,
-    insurer_unknown, client_insurance, liberty_branch) waits for that document; Jev giving no colour at all (colour_unknown, Jev
-    down) is put back like any failure on our side; the rest stop with their code (egm-178 r1)."""
+    """A field the case data lacks (plan #178 §3). Every code pending_doc names a document for waits for that document; no colour from
+    either photo reader is put back (build() stops asking after COLOUR_TRIES); what only the firm's user can give (_USER_CODES) stops
+    and says so; the rest is ours to fix, and shows at once because trying again would read the same data."""
     from .pipeline import Outcome
 
-    final = str(case.get("id") or "") in _colour_final
-    _colour_final.discard(str(case.get("id") or ""))
-    if e.code == "colour_unknown" and not final:  # Jev never answered: ours to look at, not the photo's fault
+    if e.code == "colour_unknown":
         return _ours(phase, "The car colour could not be read: the photo reader gave no answer", driver, e.code)
-    if e.code in ("colour_unknown", "colour_final"):  # the reason and the fix in words (owner 2026-11-30), shown as a hand note
-        return Outcome("failed", case_status="waiting_user", error=e.code,
-                       event=f"Phase {phase} stopped. The car colour was not found in the photos: add a clear photo of the whole car, then press Try again")
-    if e.code == "plate_unusable":  # review r6: a plate is there but is not letters and digits: not a missing RC
-        return Outcome("failed", case_status="waiting_user", error=e.code,
-                       event=f"Phase {phase} stopped. The plate {e.detail!r} has characters other than letters and digits, so it cannot be used "
-                             "for this case's files. Our side: we fix the plate and run it again"[:EVENT_MAX])
     doc = pending_doc(e.code, e.detail, case.get("case_data"))
     if doc:
         return Outcome("failed", case_status="pending_doc", pending_doc=doc, error="documents", event=f"{_plate(case)} pending {doc}".strip())
-    return Outcome("failed", case_status="waiting_user", error=e.code,
-                   event=(f"Phase {phase} stopped. {e.code}" + (f" ({e.detail})" if e.detail else ""))[:EVENT_MAX])
+    why = e.code + (f" ({e.detail})" if e.detail else "")
+    if e.code == "plate_unusable":  # review r6: a plate is there but is not letters and digits: not a missing RC
+        why = f"The plate {e.detail!r} has characters other than letters and digits, so it cannot be used for this case's files"
+    side = "" if e.code in _USER_CODES else " on our side"
+    return Outcome("failed", case_status="waiting_user", error=e.code, event=f"Phase {phase} stopped{side}. {why}"[:EVENT_MAX])
 
 
 def _logged_out(run: mac_run.MacRun, phase: str, common: dict):
@@ -791,11 +825,13 @@ def _failed(run: mac_run.MacRun, phase: str, driver, common: dict):
         return Outcome("requeue", error="worker_restart",
                        event=f"Phase {phase} interrupted (the worker was restarted). It runs again by itself from where it stopped."[:EVENT_MAX], **common)
 
-    def stop(why: str):
-        return Outcome("failed", case_status="waiting_user", error=error, event=f"Phase {phase} stopped. {why}"[:EVENT_MAX], **common)
+    def stop(why: str, side: str = ""):
+        return Outcome("failed", case_status="waiting_user", error=error, event=f"Phase {phase} stopped{side}. {why}"[:EVENT_MAX], **common)
 
     if (user := next((s for s in run.stops if _USER.search(s)), None)):
         return stop(user)
+    if (never := next((s for s in run.stops if _NEVER.search(s)), None)):
+        return stop(never, " on our side")
     if (unclear := next((s for s in run.stops if _UNCLEAR.search(s)), None)):
         return _again(phase, unclear, driver, common, tries=UNCLEAR_TRIES) or stop(unclear)
     why = "a script was stopped from outside" if killed else run.stops[0] if run.stops else f"phase_{phase.lower()}.py ended with code {run.code}"
@@ -824,6 +860,15 @@ def _no_catalogue(batch: str, plate: str, left=()) -> str | None:
                            else "phase_a.py wrote no final photo names (step 9)")
 
 
+def _no_colour(batch: str, plate: str) -> bool:
+    """build() went on without a car colour: the report's colour field was left alone."""
+    try:
+        with open(os.path.join(batch, "data", f"{plate}.json"), encoding="utf-8") as f:
+            return not json.load(f)["report"]["veh"]["colour"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def _lines(run: mac_run.MacRun, limit: int = TIMELINE_LINES, driver=None) -> list[str]:
     # owner 2026-12-01: users never see "Claude"; the scripts' own lines can name it (phase_a.py's car-model row), egm-mac r8
     lines = list(run.lines)
@@ -847,7 +892,7 @@ def _with_odo(case: dict, o):
     stopped-case popup (owner 2026-12-01: users never see "Claude", egm-mac r9)."""
     from dataclasses import replace
 
-    odo = _odo_cost.pop(str(case.get("id") or ""), "")
+    odo = _photo_cost.pop(str(case.get("id") or ""), "")
     o = replace(o, script_lines=[odo] + list(o.script_lines or [])) if odo else o
     scrub = {k: mac_run.no_vendor(v)[:EVENT_MAX] for k in ("event", "stale_event") if isinstance(v := getattr(o, k, None), str) and v}
     return replace(o, **scrub) if scrub else o
@@ -879,6 +924,7 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
         return Outcome("failed", case_status="pending_doc", pending_doc="documents", error="documents", event=f"{_plate(case)} pending documents".strip())
     except PhotoUnreadable as e:
         return _unreadable(e, "A", driver)
+    made = bool(case.get("merimen_caseid")) or _plate(case) in _ids_file(os.path.join(batch, "ids.txt"))
     acc, port = _account_port(driver, case)
     if not acc:
         return _no_account(case, "A", driver)
@@ -908,18 +954,22 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
             pass
     if writes and run.ok and (why := _no_catalogue(batch, _plate(case), run.left)):
         run.stops.append(why)
-    odo = _odo_cost.pop(str(case.get("id") or ""), "")
+    if writes and _no_colour(batch, _plate(case)):
+        run.left.append(f"{_plate(case)}: the car's colour could not be read from the photos: check it in the Adjuster Report before submitting")
+    odo = _photo_cost.pop(str(case.get("id") or ""), "")
     guesses = _guesses(batch, _plate(case))  # their rows come out of the script lines' share, so SCRIPT_ROWS still holds
-    # kept for the Phase B ready event (mac_run.phase_b reads phase_a_notes_<P>.json): every report field Phase A had to guess, on every
-    # outcome and never shrunk, because a later run finds the field filled and cannot see the guess again (review r18); and what the
-    # last whole run could not put into Merimen in two tries (run.left). Never a test run's (r19)
+    # kept for the Phase B ready event (mac_run.phase_b reads phase_a_notes_<P>.json): every report field Phase A had to guess and a car
+    # model Merimen does not list, on every outcome and never shrunk, because a later run finds the field filled, the case made with that
+    # model, and cannot say it again (review r18; a run before the create picks the model again); and what the last whole run could not
+    # put into Merimen in two tries (run.left). Never a test run's (r19)
     nf = os.path.join(batch, f"phase_a_notes_{_plate(case)}.json")
     try:
         kept = [str(n) for n in json.load(open(nf, encoding="utf-8")) or []]
     except (OSError, ValueError, TypeError):
         kept = []
-    guess = lambda n: "REPORT FIELD GUESSED" in n  # noqa: E731
-    now = kept if not writes else (list(dict.fromkeys([n for n in kept + run.notes if guess(n)]))
+    guess = lambda n: "REPORT FIELD GUESSED" in n or "MODEL NOT IN MERIMEN" in n  # noqa: E731
+    now = kept if not writes else (list(dict.fromkeys([n for n in kept if guess(n) and (made or "MODEL NOT IN MERIMEN" not in n)]
+                                                      + [n for n in run.notes if guess(n)]))
                                    + (run.left if run.ok else [n for n in kept if not guess(n)]))
     if now != kept:
         try:
@@ -988,7 +1038,7 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
         run = runner(batch, _plate(case), planner=planner, account=acc, port=port, test=not writes,
                      manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "",
                      guard=getattr(driver, "guard", None) or (lambda: True))
-    odo = _odo_cost.pop(str(case.get("id") or ""), "")  # a read made while building Phase B's batch (egm r5: every cost shown)
+    odo = _photo_cost.pop(str(case.get("id") or ""), "")  # a read made while building Phase B's batch (egm r5: every cost shown)
     common = dict(script_lines=[prep, rules_line] + ([odo] if odo else []) + _lines(run, driver=driver))
     if run.undone:  # not a stop for a person: the next 完成 press is a new Phase B (followup_steps: Done later than this job)
         return Outcome("done", event="Phase B not continued: 完成 was taken back or a photo name changed during the run. "
