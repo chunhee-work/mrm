@@ -909,7 +909,7 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
             run.stops.append(f"{plate}: Step 2 plan not written ({note})"[:400])
             if STOPPING and run.code >= 0:
                 # the worker is stopping (a deploy restart) and killed the planner: this is a cut-off run, put back by
-                # mac_phase._cut_off, not a stop for a person (review 2026-12-18)
+                # mac_phase._failed without using a try (review 2026-12-18)
                 run.code = -signal.SIGTERM
             return run
         if not test and names:

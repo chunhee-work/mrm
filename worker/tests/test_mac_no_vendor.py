@@ -62,6 +62,7 @@ def test_phase_a_without_a_fresh_catalogue_runs_again_then_stops(tmp_path, monke
     import time as _t
 
     from autopilot_worker import mac_phase, mac_plan
+    from autopilot_worker.jobs import MAX_TRIES
 
     monkeypatch.setattr(mac_plan, "MRM_BOT", str(tmp_path))
     batch = tmp_path / "b"
@@ -75,10 +76,10 @@ def test_phase_a_without_a_fresh_catalogue_runs_again_then_stops(tmp_path, monke
         attempts = 1
 
     o = mac_phase._no_catalogue(str(batch), "XX1", D(), {})
-    assert o.job_state == "requeue"
-    D.attempts = mac_phase.RETRY_TRIES
+    assert o.job_state == "requeue" and "Step 2 catalogue not written" in o.event
+    D.attempts = MAX_TRIES
     o = mac_phase._no_catalogue(str(batch), "XX1", D(), {})
-    assert o.job_state == "failed" and "Step 2 catalogue not written" in o.event
+    assert o.job_state == "failed" and "Step 2 catalogue not written" in o.event and o.event.startswith("Phase A stopped on our side")
     final.unlink()
     o = mac_phase._no_catalogue(str(batch), "XX1", D(), {})
     assert o.job_state == "failed" and "wrote no final photo names" in o.event
@@ -98,6 +99,7 @@ def test_phase_a_without_a_fresh_catalogue_runs_again_then_stops(tmp_path, monke
 def test_create_data_gaps_wait_for_their_document_and_a_jev_outage_is_put_back():
     from autopilot_worker import mac_phase
     from autopilot_worker.create_spec import SpecError
+    from autopilot_worker.jobs import MAX_TRIES
 
     case = {"plate": "XX1", "case_data": {}}
     for code, doc in (("client_insurance", "claimant insurance policy"), ("liberty_branch", "police report (accident place)")):
@@ -109,9 +111,9 @@ def test_create_data_gaps_wait_for_their_document_and_a_jev_outage_is_put_back()
         attempts = 1
 
     assert mac_phase._spec_stop(SpecError("colour_unknown", ""), case, "A", D()).job_state == "requeue"
-    D.attempts = mac_phase.RETRY_TRIES
+    D.attempts = MAX_TRIES
     o = mac_phase._spec_stop(SpecError("colour_unknown", ""), case, "A", D())
-    assert o.job_state == "failed" and "photo reader gave no answer" in o.event
+    assert o.job_state == "failed" and "photo reader gave no answer" in o.event and "press" not in o.event  # nothing to do for the user
 
 
 def test_the_guesses_reach_the_timeline_within_its_rows(tmp_path):

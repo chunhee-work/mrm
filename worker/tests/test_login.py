@@ -6,7 +6,7 @@ from autopilot_worker.crypto import master_key, open_secret, seal
 from autopilot_worker.jobs import CLAIM_SQL
 from autopilot_worker.login_flow import run_verify
 from autopilot_worker.login_page import (
-    EVENT_BAD, backoff_seconds, can_claim_verify, classify_login, finish_verify,
+    EVENT_BAD, can_claim_verify, classify_login, finish_verify,
     login_email, pause_ids, resume_ids, should_login,
 )
 from autopilot_worker.pipeline import Driver, handle_job
@@ -112,7 +112,6 @@ def test_claim_sql_skips_locked_rows_and_bad_logins():
     assert "not_before" in CLAIM_SQL
     assert "merimen_credentials" in CLAIM_SQL
     assert "org_limit" in CLAIM_SQL
-    assert [backoff_seconds(n) for n in (0, 1, 2, 3, 4, 10)] == [30, 30, 120, 600, 600, 600]
 
 
 def test_python_ciphertext_opens_in_node():

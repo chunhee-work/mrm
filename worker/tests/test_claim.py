@@ -70,28 +70,31 @@ def test_not_before_is_respected():
 
 
 @needs_pg
-def test_lease_expiry_requeues_and_gives_up_after_three_tries():
+def test_lease_expiry_requeues_with_a_wait_and_gives_up_after_the_last_try():
     seed = SEED[:2] + [
         "INSERT INTO jobs (id, case_id, step, state, attempts, locked_by, locked_at) VALUES "
         "(10,'c1','intake','running',1,'dead', now() - interval '30 minutes'),"
         "(11,'c1','photo_model','running',3,'dead', now() - interval '30 minutes'),"
-        "(12,'c2','intake','running',1,'alive', now() - interval '1 minute')",
+        "(12,'c2','intake','running',1,'alive', now() - interval '1 minute'),"
+        "(13,'c1','phase_a','running',8,'dead', now() - interval '30 minutes'),"
+        "(14,'c1','phase_b','running',9,'dead', now() - interval '30 minutes')",
     ]
-    reclaim, rargs = to_numbered(RECLAIM_SQL, (3, 900, ""))
+    reclaim, rargs = to_numbered(RECLAIM_SQL, (900, ""))
     touch, targs = to_numbered(TOUCH_SQL, (12, "alive"))
     wrong, wargs = to_numbered(TOUCH_SQL, (12, "someone-else"))
     r = run([
         {"sql": reclaim, "params": [str(a) for a in rargs]},
         {"sql": touch, "params": [str(a) for a in targs]},
         {"sql": wrong, "params": [str(a) for a in wargs]},
-        {"sql": "SELECT id, state, locked_by FROM jobs ORDER BY id"},
-        {"sql": "SELECT case_id, step, message FROM case_events ORDER BY id"},
+        {"sql": "SELECT id, state, locked_by, round(extract(epoch FROM not_before - now()) / 10) * 10 FROM jobs ORDER BY id"},
+        {"sql": "SELECT case_id, step, message FROM case_events ORDER BY step"},
     ], seed=seed)
-    assert sorted(x[0] for x in r[0]) == [10, 11]
+    assert sorted(x[0] for x in r[0]) == [10, 11, 13, 14]
     assert r[1] == [[12]] and r[2] == []  # only the holder can renew
-    assert r[3] == [[10, "queued", None], [11, "failed", None], [12, "running", "alive"]]
+    assert [[*x[:3], x[3] and int(float(x[3]))] for x in r[3]] == [
+        [10, "queued", None, 30], [11, "failed", None, None], [12, "running", "alive", None], [13, "queued", None, 14400], [14, "failed", None, None]]
     # the job given up (the worker hung or died on it) gets the crash line, so its case can be deleted (plan #159); the requeued one not
-    assert r[4] == [["c1", "photo_model", "Worker error"]]
+    assert r[4] == [["c1", "phase_b", "Worker error"], ["c1", "photo_model", "Worker error"]]
 
 
 def test_crash_line_is_the_one_the_web_matches():
@@ -100,7 +103,7 @@ def test_crash_line_is_the_one_the_web_matches():
     assert WORKER_ERROR == "Worker error"
     loop = (HERE.parent / "autopilot_worker" / "loop.py").read_text()
     assert 'event=WORKER_ERROR' in loop and '"Worker error"' not in loop
-    assert 'event=WORKER_ERROR if last else None' in loop  # review r7: never on a requeue (the same job row runs again)
+    assert 'event=WORKER_ERROR if last else again' in loop  # review r7: never on a requeue (the same job row runs again)
     web = (HERE.parent.parent / "web" / "src" / "lib" / "case-delete.ts").read_text()
     assert 'FAULT_LINE = "Worker error"' in web
 
@@ -113,7 +116,7 @@ def test_a_job_this_worker_still_runs_keeps_its_row_after_a_long_db_outage():
         "(10,'c1','intake','running',1,'w', now() - interval '30 minutes'),"
         "(11,'c2','intake','running',3,'w', now() - interval '30 minutes')",
     ]
-    reclaim, rargs = to_numbered(RECLAIM_SQL, (3, 900, "10,11"))
+    reclaim, rargs = to_numbered(RECLAIM_SQL, (900, "10,11"))
     r = run([{"sql": reclaim, "params": [str(a) for a in rargs]}, {"sql": "SELECT id, state FROM jobs ORDER BY id"}], seed=seed)
     assert r[0] == [] and r[1] == [[10, "running"], [11, "running"]]
 
@@ -550,25 +553,28 @@ def test_the_lost_claim_take_back_leaves_older_orphans_alone_on_the_engine():
         sql, args = to_numbered(ORPHAN_SQL, (give, "w1", older, fresh, max(fresh, 0), keep))
         return {"sql": sql, "params": args}
 
-    look = {"sql": "SELECT case_id, state, attempts FROM jobs ORDER BY case_id"}
+    look = {"sql": "SELECT case_id, state, attempts, not_before > now() FROM jobs ORDER BY case_id"}
     r = run([orphan(1, 0, 6), look, orphan(0, 60, -1), look], seed=seed)
-    assert [list(x) for x in r[1]] == [["c1", "queued", 1], ["c2", "running", 2], ["c3", "running", 2]]  # only the fresh claim, try back
-    assert [list(x) for x in r[3]] == [["c1", "queued", 1], ["c2", "running", 2], ["c3", "queued", 2]]  # housekeeping: older than 60 s, try kept
+    # only the fresh claim, its try given back and no wait: nothing ran
+    assert [list(x) for x in r[1]] == [["c1", "queued", 1, None], ["c2", "running", 2, None], ["c3", "running", 2, None]]
+    # housekeeping: older than 60 s, the try kept, so it waits
+    assert [list(x) for x in r[3]] == [["c1", "queued", 1, None], ["c2", "running", 2, None], ["c3", "queued", 2, True]]
 
 
 @needs_pg
-def test_a_job_that_kills_the_worker_is_given_up_on_its_third_try_on_the_engine():
-    """review r8: the restart take-back fails a row whose third try was counted, with the crash line, instead of queueing it for ever."""
+def test_a_job_that_kills_the_worker_waits_and_is_given_up_after_its_last_try_on_the_engine():
+    """review r8: the restart take-back fails a row whose last try was counted, with the crash line, instead of queueing it for ever.
+    Before that such a job waits like any failed one, so it does not take the worker down again at once."""
     from autopilot_worker.jobs import ORPHAN_SQL
 
     seed = [
         "INSERT INTO organizations (id, name) VALUES ('o1', 'One')",
         "INSERT INTO cases (id, org_id, plate, status) VALUES ('c1','o1','A1','phase_a'), ('c2','o1','A2','phase_a')",
         "INSERT INTO jobs (case_id, step, state, locked_by, locked_at, attempts) VALUES "
-        "('c1','phase_a','running','w1', now() - interval '5 minutes', 3), ('c2','phase_a','running','w1', now() - interval '5 minutes', 2)",
+        "('c1','phase_a','running','w1', now() - interval '5 minutes', 9), ('c2','phase_a','running','w1', now() - interval '5 minutes', 2)",
     ]
     sql, args = to_numbered(ORPHAN_SQL, (0, "w1", 60, -1, 0, ""))
-    r = run([{"sql": sql, "params": args}, {"sql": "SELECT case_id, state, attempts FROM jobs ORDER BY case_id"},
+    r = run([{"sql": sql, "params": args}, {"sql": "SELECT case_id, state, attempts, round(extract(epoch FROM not_before - now()) / 10) * 10 FROM jobs ORDER BY case_id"},
              {"sql": "SELECT case_id, message FROM case_events ORDER BY case_id"}], seed=seed)
-    assert [list(x) for x in r[1]] == [["c1", "failed", 3], ["c2", "queued", 2]]
+    assert [[*x[:3], x[3] and int(float(x[3]))] for x in r[1]] == [["c1", "failed", 9, None], ["c2", "queued", 2, 120]]
     assert [list(x) for x in r[2]] == [["c1", "Worker error"]]

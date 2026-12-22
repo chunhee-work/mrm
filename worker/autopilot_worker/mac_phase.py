@@ -5,8 +5,9 @@ Phase A: the case laid out as a batch folder (mac_batch) -> tools/batch/phase_a.
 phase_b.py -> the Step 2 planner (mac_plan) -> apply_plan.py. The folder of a case stays at <WORKER_BATCH_ROOT>/<case id>/ between the
 two phases (its ids.txt keeps a made case from being made twice). Nothing submits to the insurer (owner 2026-11-28).
 
-Stops (owner 2026-11-29): a field the bundle lacks -> pending_doc naming the document; a script STOP line -> the case waits for a
-person with that line. Everything the scripts print for the case goes on its timeline."""
+A run that does not end clean (owner 2026-12-22, "it all should be automatic, should never stop and ask user"): a field the bundle lacks
+-> pending_doc naming the document; what only the firm's user can answer -> the case waits with that line; everything else is our side:
+the job runs again by itself (jobs.BACKOFF) and says so only after its last try. The scripts' lines for the case go on its timeline."""
 
 from __future__ import annotations
 
@@ -21,12 +22,14 @@ import time
 from . import mac_batch, mac_headstart, mac_plan, mac_run, rules
 from .case_lines import EVENT_MAX
 from .create_spec import SpecError, pending_doc
+from .jobs import MAX_TRIES, tried
 
 # Rows a run may add to the case timeline: header rows (prep, rules, one odometer cost row; 4 kept as room) + TIMELINE_LINES script lines,
 # all inside store.SCRIPT_ROWS so the newest lines are never cut (egm-mac r9). The script lines keep every step header
 # ("== <n> ...") and the Step 2 planner line first, then fill with the newest lines.
 TIMELINE_HEADERS = 4
 TIMELINE_LINES = 36
+AGAIN_LINES = 8  # of a later try that failed too: the case page shows the newest 100 rows; the whole output stays in <batch>/logs/
 _KEEP_LINE = re.compile(r"^(== \d|.*Step 2 plan|.*closest match \()")
 
 
@@ -374,9 +377,9 @@ def _account(driver, case: dict) -> str | None:
 
 def _chrome_gone(driver, case: dict, port_at_start: int | None, run, phase: str, common: dict):
     """Plan #254: a run that did not finish cleanly while the org's own Chrome went away or was started again on another port (an
-    auto Chrome after a crash) is put back, not left as a stop for a person. It uses one of the job's tries (review r2): a run that
-    keeps losing its Chrome ends after REQUEUE_MAX_ATTEMPTS like any other retry, never in an endless loop. It is not counted as a
-    logout. None = not such a run (a normal failure)."""
+    auto Chrome after a crash) is put back with its own error, so it is not looked at as a logout. It uses one of the job's tries
+    (review r2): a run that keeps losing its Chrome ends after the last one like any other, never in an endless loop. None = not such
+    a run (a normal failure)."""
     from .pipeline import Outcome
 
     from . import chrome_ports
@@ -594,14 +597,46 @@ class NoDocuments(Exception):
     """The case has no PDF: Phase A would end clean with no documents in Merimen (the worker's own run_docs stops: no_documents)."""
 
 
-def _unreadable(e: PhotoUnreadable, phase: str):
+# What a run printed that waits for the firm's user: only they can answer it, so it shows at once and first (owner 2026-11-29,
+# 2026-11-30, 2026-12-18). The Manager / Adjuster / workshop name saved on the website is not in Merimen, a photo has no name, or
+# Merimen may already hold this claim.
+_USER = re.compile(r"Merimen's list has no |workshop not matched|NEEDS A NAME|another website case already made|new open cases of this plate|set the case's Adjuster")
+# Create was pressed and Merimen's answer is not known: the case is looked for again a few times and never made a second time; then a
+# person looks in Merimen, because a second case there cannot be undone
+_UNCLEAR = re.compile(r"not created again|no case in the worklist after the submit|pressed Create for this plate and its result is not known")
+UNCLEAR_TRIES = 4  # 30 s, 2 min and 10 min apart
+WHY_MAX = 200
+
+
+def _again(phase: str, why: str, driver, common: dict | None = None, *, tries: int = MAX_TRIES):
+    """The put-back of a job that failed on our side or at a step in Merimen: it runs again by itself after a growing wait
+    (jobs.BACKOFF); every script skips what Merimen already has. None = this was the last try (or a driver that does not know its
+    try: a test, a tool)."""
     from .pipeline import Outcome
 
-    return Outcome("requeue", error="mac_file_read", stop_error="mac_file_read",
-                   event=f"Phase {phase} paused. A {e.what} could not be read ({e}); trying again shortly"[:EVENT_MAX])
+    n = getattr(driver, "attempts", None)
+    if n is None or n >= tries:
+        return None
+    why = re.sub(r"^STOP: ", "", why).rstrip(". ")
+    why = why if len(why) <= WHY_MAX else why[: WHY_MAX - 1].rstrip() + "…"
+    return Outcome("requeue", event=f"Phase {phase} interrupted ({why}). It runs again by itself from where it stopped.", **(common or {}))
 
 
-def _no_account(case: dict, phase: str):
+def _ours(phase: str, why: str, driver, error: str, common: dict | None = None):
+    """_again until the last try; then the case says that our side stopped, with the reason, and asks the user for nothing."""
+    from .pipeline import Outcome
+
+    n = getattr(driver, "attempts", None)
+    return _again(phase, why, driver, common) or Outcome(
+        "failed", case_status="waiting_user", error=error,
+        event=(f"Phase {phase} stopped" + (f" on our side after {tried(n)}" if n else "") + f". {why}")[:EVENT_MAX], **(common or {}))
+
+
+def _unreadable(e: PhotoUnreadable, phase: str, driver):
+    return _ours(phase, f"a {e.what} could not be read: {e}", driver, "mac_file_read")
+
+
+def _no_account(case: dict, phase: str, driver=None):
     from . import chrome_ports
     from .pipeline import Outcome
 
@@ -610,8 +645,8 @@ def _no_account(case: dict, phase: str):
     if pm.is_auto(org) or (pm.on and org not in pm.org_accounts):  # an auto org, or one this tick has not listed yet
         # plan #254: the org's own Chrome is not up (yet) or the worker computer is full: the job waits, it is not a stop
         return Outcome("requeue", error="chrome_wait", event=f"Phase {phase} waits for this account's Chrome on the worker computer")
-    return Outcome("failed", case_status="waiting_user", error="no_account",
-                   event=f"Phase {phase} stopped. This account has no worker Chrome yet: on the worker host map its Chrome port to a Merimen account in MRM_PORT_ACCOUNTS (for example 9322:TC0607), or list the org in WORKER_ORG_ACCOUNTS, and restart the worker")
+    return _ours(phase, "This account has no worker Chrome yet: on the worker host map its Chrome port to a Merimen account in MRM_PORT_ACCOUNTS "
+                        "(for example 9322:TC0607), or list the org in WORKER_ORG_ACCOUNTS, and restart the worker", driver, "no_account")
 
 
 def _keep_model(batch: str, plate: str, data: dict) -> dict:
@@ -704,16 +739,13 @@ def _guesses(batch: str, plate: str) -> list[str]:
 def _spec_stop(e: SpecError, case: dict, phase: str, driver=None):
     """A create / report field the documents lack (plan #178 §3): every code pending_doc names a document for (missing_data,
     insurer_unknown, client_insurance, liberty_branch) waits for that document; Jev giving no colour at all (colour_unknown, Jev
-    down) is put back like any passing failure, up to RETRY_TRIES tries; the rest stop with their code (egm-178 r1)."""
+    down) is put back like any failure on our side; the rest stop with their code (egm-178 r1)."""
     from .pipeline import Outcome
 
     final = str(case.get("id") or "") in _colour_final
     _colour_final.discard(str(case.get("id") or ""))
-    if e.code == "colour_unknown" and not final and int(getattr(driver, "attempts", RETRY_TRIES) or 0) < RETRY_TRIES:
-        return Outcome("requeue", event=f"Phase {phase} interrupted (the car colour could not be read from the photos yet). It runs again by itself.")
-    if e.code == "colour_unknown" and not final:  # Jev never answered in 3 tries: ours to look at, Retry (not the photo's fault)
-        return Outcome("failed", case_status="waiting_user", error=e.code,
-                       event=f"Phase {phase} stopped. The car colour could not be read: the photo reader gave no answer, press Retry")
+    if e.code == "colour_unknown" and not final:  # Jev never answered: ours to look at, not the photo's fault
+        return _ours(phase, "The car colour could not be read: the photo reader gave no answer", driver, e.code)
     if e.code in ("colour_unknown", "colour_final"):  # the reason and the fix in words (owner 2026-11-30), shown as a hand note
         return Outcome("failed", case_status="waiting_user", error=e.code,
                        event=f"Phase {phase} stopped. The car colour was not found in the photos: add a clear photo of the whole car, then press Try again")
@@ -738,9 +770,6 @@ def _logged_out(run: mac_run.MacRun, phase: str, common: dict):
     return Outcome("requeue", stop_error="session", event=f"Phase {phase} paused. Merimen logged out during the batch scripts", **common)
 
 
-RETRY_TRIES = 3  # as the loop's own "worker error" retries
-
-
 class WorkerStopping(Exception):
     """The worker is stopping (a deploy restart) while this job waited for the host lock: no script was started."""
 
@@ -753,33 +782,34 @@ def _restart_outcome(phase: str):
                    event=f"Phase {phase} interrupted (the worker was restarted). It runs again by itself from where it stopped."[:EVENT_MAX])
 
 
-def _cut_off(run: mac_run.MacRun, phase: str, driver, common: dict):
-    """A run that was cut off or broke on something passing is put back, not left for a person (owner: the worker stops only for a
-    missing document and for 完成): the script was killed by a signal (a worker restart also ends the batch scripts), or a script
-    crashed (a page that printed nothing: an empty read raises in the batch script). Every script skips what Merimen already has
-    and a made case is never made again (ids.txt, create_submitted / create_next), as after a logout. After RETRY_TRIES tries of
-    the job it is a stop with its reason, like any other. None = not such a run."""
+def _failed(run: mac_run.MacRun, phase: str, driver, common: dict):
+    """A run that did not end clean (owner 2026-12-22: "it all should be automatic, should never stop and ask user"). Only what the
+    firm's user alone can answer stops the case at once (_USER); a script that was killed, crashed, ran out of time or met a step that
+    did not go through runs again by itself. Every script skips what Merimen already has and a made case is never made again (ids.txt,
+    create_submitted / create_next), as after a logout."""
     from .pipeline import Outcome
 
-    killed = run.code < 0
-    crashed = next((s for s in run.stops if " crashed: " in s), None)
-    if not (killed or crashed) or any("not created again" in s for s in run.stops):
-        return None
-    if run.photo_stage and crashed and not killed:
-        # playbook 06: "A Phase B photo write (upload, relabel, reorder) that broke half way is never put back: a person looks".
-        # A worker restart is not such a break: the job is given back as in the one-slot worker, and phase_b.py goes on from its
-        # own marks (oldplan_<PLATE>, phase_b_upload_<PLATE>), as after a logout.
-        run.stops.insert(0, f"{run.plate}: the photo work in Merimen broke half way: look at the case's photos in Merimen, then press Try again (playbook 06)")
-        return None
+    error, killed = f"mac_phase_{phase.lower()}", run.code < 0
     if killed and mac_run.STOPPING:
         # the worker itself stopped the script (a deploy restart): not a try of the job, whatever its count, as in the one-slot
         # worker (GIVE_BACK_SQL). store.WAITS gives the try back and leaves the case's error alone (review 2026-12-18)
         return Outcome("requeue", error="worker_restart",
                        event=f"Phase {phase} interrupted (the worker was restarted). It runs again by itself from where it stopped."[:EVENT_MAX], **common)
-    if int(getattr(driver, "attempts", RETRY_TRIES) or 0) >= RETRY_TRIES:
-        return None
-    why = "the worker was restarted" if killed else crashed
-    return Outcome("requeue", event=f"Phase {phase} interrupted ({why}). It runs again by itself from where it stopped."[:EVENT_MAX], **common)
+
+    def stop(why: str):
+        return Outcome("failed", case_status="waiting_user", error=error, event=f"Phase {phase} stopped. {why}"[:EVENT_MAX], **common)
+
+    if (user := next((s for s in run.stops if _USER.search(s)), None)):
+        return stop(user)
+    if (unclear := next((s for s in run.stops if _UNCLEAR.search(s)), None)):
+        return _again(phase, unclear, driver, common, tries=UNCLEAR_TRIES) or stop(unclear)
+    if run.photo_stage and any(" crashed: " in s for s in run.stops) and not killed:
+        # playbook 06: "A Phase B photo write (upload, relabel, reorder) that broke half way is never put back: a person looks".
+        # A worker restart is not such a break: the job is given back as in the one-slot worker, and phase_b.py goes on from its
+        # own marks (oldplan_<PLATE>, phase_b_upload_<PLATE>), as after a logout.
+        return stop(f"{run.plate}: the photo work in Merimen broke half way: look at the case's photos in Merimen, then press Try again (playbook 06)")
+    why = "a script was stopped from outside" if killed else run.stops[0] if run.stops else f"phase_{phase.lower()}.py ended with code {run.code}"
+    return _ours(phase, why, driver, error, common)
 
 
 def _fresh_catalogue(batch: str, plate: str) -> bool:
@@ -794,22 +824,20 @@ def _fresh_catalogue(batch: str, plate: str) -> bool:
 
 
 def _no_catalogue(batch: str, plate: str, driver, common: dict):
-    """A live Phase A (SPEC on) that left no fresh catalogue runs again (the scripts skip what Merimen has), up to RETRY_TRIES
-    tries, then stops with a sentence only we can act on ("ours": Retry). None = the catalogue is there, or SPEC is not 1."""
-    from .pipeline import Outcome
-
+    """A live Phase A (SPEC on) that left no fresh catalogue runs again (the scripts skip what Merimen has). None = the catalogue is
+    there, or SPEC is not 1."""
     if os.environ.get("SPEC", "1") != "1" or _fresh_catalogue(batch, plate):  # as phase_a.py: any value but 1 skips step 12
         return None
-    if int(getattr(driver, "attempts", RETRY_TRIES) or 0) < RETRY_TRIES:
-        return Outcome("requeue", event="Phase A interrupted (the Step 2 catalogue was not written). It runs again by itself.", **common)
     why = ("Step 2 catalogue not written by phase_a.py (step 12)" if os.path.exists(os.path.join(batch, "report", f"final_{plate}.json"))
            else "phase_a.py wrote no final photo names (step 9)")
-    return Outcome("failed", case_status="waiting_user", error="mac_phase_a", event=f"Phase A stopped. {plate}: {why}"[:EVENT_MAX], **common)
+    return _ours("A", f"{plate}: {why}", driver, "mac_phase_a", common)
 
 
-def _lines(run: mac_run.MacRun, limit: int = TIMELINE_LINES) -> list[str]:
+def _lines(run: mac_run.MacRun, limit: int = TIMELINE_LINES, driver=None) -> list[str]:
     # owner 2026-12-01: users never see "Claude"; the scripts' own lines can name it (phase_a.py's car-model row), egm-mac r8
     lines = list(run.lines)
+    if not run.ok and (getattr(driver, "attempts", None) or 1) > 1:
+        return [mac_run.no_vendor(x)[:EVENT_MAX] for x in lines[-AGAIN_LINES:]]
     keep = [i for i, l in enumerate(lines) if _KEEP_LINE.match(l)][-limit:]
     room = limit - len(keep)
     rest = [i for i in range(len(lines)) if i not in set(keep)]
@@ -859,10 +887,10 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
     except NoDocuments:
         return Outcome("failed", case_status="pending_doc", pending_doc="documents", error="documents", event=f"{_plate(case)} pending documents".strip())
     except PhotoUnreadable as e:
-        return _unreadable(e, "A")
+        return _unreadable(e, "A", driver)
     acc, port = _account_port(driver, case)
     if not acc:
-        return _no_account(case, "A")
+        return _no_account(case, "A", driver)
     prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
     t_wait = time.monotonic()
     try:
@@ -871,15 +899,11 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
     except WorkerStopping:
         return _restart_outcome("A")
     except rules.RulesMissing as e:
-        if e.transient:  # review r21: one host hiccup must not stop the case for good: put back (normal tries, then Try again)
-            return Outcome("requeue", stop_error="rules_missing", event=f"Phase A paused. {e}. It runs again by itself."[:EVENT_MAX])
-        odo = _odo_cost.pop(str(case.get("id") or ""), "")
-        return Outcome("failed", case_status="waiting_user", error="rules_missing", event=f"Phase A stopped. {e}"[:EVENT_MAX],
-                       script_lines=[odo] if odo else [])
+        return _ours("A", str(e), driver, "rules_missing")
     with lock:
         _stop_other_head_starts(batch, case)
         if _scripts_old_now(case):  # checked again after the pull above: an old mrm.py would use TC0607's session file
-            return _no_account(case, "A")
+            return _no_account(case, "A", driver)
         prep = _prep_line(case, (t_build, t_wait), (t_wait, time.monotonic()))
         run = runner(batch, _plate(case), account=acc, port=port, test=not writes, done=bool(case.get("photos_done_at")),
                      manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "")
@@ -913,17 +937,14 @@ def _phase_a(case: dict, *, writes: bool, driver, base: str | None = None, runne
     pressed = [PRESSED_LINE] if writes and not run.case_id and not case.get("merimen_caseid") \
         and os.path.exists(os.path.join(batch, f"create_submitted_{_plate(case)}")) \
         and os.path.exists(os.path.join(batch, f"create_next_{_plate(case)}")) else []   # r12: Next was really pressed (phase_a.py next_pressed)
-    common = dict(script_lines=[prep, rules_line] + pressed + ([odo] if odo else []) + guesses + _lines(run, TIMELINE_LINES - len(guesses) - len(pressed)),
+    common = dict(script_lines=[prep, rules_line] + pressed + ([odo] if odo else []) + guesses + _lines(run, TIMELINE_LINES - len(guesses) - len(pressed), driver),
                   browser_minutes=_minutes(run), **ids)
     if run.logged_out:
         return _logged_out(run, "A", common)
     if (gone := _chrome_gone(driver, case, port, run, "A", common)):
         return gone
-    if (again := _cut_off(run, "A", driver, common)):
-        return again
     if not run.ok:
-        why = run.stops[0] if run.stops else f"phase_a.py ended with code {run.code}"
-        return Outcome("failed", case_status="waiting_user", error="mac_phase_a", event=f"Phase A stopped. {why}"[:EVENT_MAX], **common)
+        return _failed(run, "A", driver, common)
     if not writes:
         return Outcome("done", event="Phase A test run (TEST=1): Merimen was not changed.", **common)
     if (late := _no_catalogue(batch, _plate(case), driver, common)):
@@ -946,17 +967,17 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
     if writes and only and str(case.get("id")) != only:
         writes = False  # the supervised first live case: every other case is only tested in Phase B too
     if not case.get("merimen_caseid"):
-        return Outcome("failed", case_status="waiting_user", error="mac_phase_b", event="Phase B stopped. The case is not in Merimen yet (Phase A did not finish).")
+        return _ours("B", "The case is not in Merimen yet (Phase A did not finish)", driver, "mac_phase_b")
     t_build = time.monotonic()
     try:
         batch = build(case, driver=driver, lock=False, base=base)
     except SpecError as e:
         return _spec_stop(e, case, "B", driver)
     except PhotoUnreadable as e:
-        return _unreadable(e, "B")
+        return _unreadable(e, "B", driver)
     acc, port = _account_port(driver, case)
     if not acc:
-        return _no_account(case, "B")
+        return _no_account(case, "B", driver)
     prof = (driver.profile() if getattr(driver, "profile", None) else None) or {}
     t_wait = time.monotonic()
     try:
@@ -965,21 +986,17 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
     except WorkerStopping:
         return _restart_outcome("B")
     except rules.RulesMissing as e:
-        if e.transient:  # review r21: one host hiccup must not stop the case for good: put back (normal tries, then Try again)
-            return Outcome("requeue", stop_error="rules_missing", event=f"Phase B paused. {e}. It runs again by itself."[:EVENT_MAX])
-        odo = _odo_cost.pop(str(case.get("id") or ""), "")
-        return Outcome("failed", case_status="waiting_user", error="rules_missing", event=f"Phase B stopped. {e}"[:EVENT_MAX],
-                       script_lines=[odo] if odo else [])
+        return _ours("B", str(e), driver, "rules_missing")
     with lock:
         _stop_other_head_starts(batch, case)
         if _scripts_old_now(case):  # checked again after the pull above: an old mrm.py would use TC0607's session file
-            return _no_account(case, "B")
+            return _no_account(case, "B", driver)
         prep = _prep_line(case, (t_build, t_wait), (t_wait, time.monotonic()))
         run = runner(batch, _plate(case), planner=planner, account=acc, port=port, test=not writes,
                      manager=prof.get("manager") or "", adjuster=prof.get("adjuster") or "",
                      guard=getattr(driver, "guard", None) or (lambda: True))
     odo = _odo_cost.pop(str(case.get("id") or ""), "")  # a read made while building Phase B's batch (egm r5: every cost shown)
-    common = dict(script_lines=[prep, rules_line] + ([odo] if odo else []) + _lines(run))
+    common = dict(script_lines=[prep, rules_line] + ([odo] if odo else []) + _lines(run, driver=driver))
     if run.undone:  # not a stop for a person: the next 完成 press is a new Phase B (followup_steps: Done later than this job)
         return Outcome("done", event="Phase B not continued: 完成 was taken back or a photo name changed during the run. "
                                      "It starts again when 完成 is pressed.", **common)
@@ -987,17 +1004,14 @@ def _phase_b(case: dict, *, writes: bool, driver, base: str | None = None, runne
         return _logged_out(run, "B", common)
     if (gone := _chrome_gone(driver, case, port, run, "B", common)):
         return gone
-    if (again := _cut_off(run, "B", driver, common)):
-        return again
     if run.again and run.ok:   # owner 2026-12-06 ("try for 1 time only"): a Select Parts save not confirmed / page not loaded
         why = run.again_why or "Select Parts did not go through (a save not confirmed, or the page did not load)"
-        return Outcome("requeue", event=f"Phase B: {why}. It runs once more by itself.", **common)
+        return Outcome("requeue", event=f"Phase B interrupted ({why}). It runs once more by itself.", **common)
     if not run.ok:
-        why = run.stops[0] if run.stops else f"phase_b ended with code {run.code}"
         # review round 12: the notes stay OFF the stop event (they are NOTE lines on the timeline and come back on the ready event
         # of the next run of these names): the web reads the stop kind from the event's words (case-stop.ts), and a note's words
         # ("check the estimate", ADD?) would change that kind
-        return Outcome("failed", case_status="waiting_user", error="mac_phase_b", event=f"Phase B stopped. {why}"[:EVENT_MAX], **common)
+        return _failed(run, "B", driver, common)
     if not writes:
         return Outcome("done", event="Phase B test run (TEST=1): the plan was made, Merimen was not changed.", **common)
     for f in (f"oldplan_{_plate(case)}.json", f"phase_b_upload_{_plate(case)}"):  # this Phase B ended clean: a new 完成 starts fresh

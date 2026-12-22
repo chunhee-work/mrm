@@ -94,22 +94,22 @@ class Rec:
 
 def test_a_put_back_gives_the_try_back_and_marks_the_session_logged_out():
     rec = Rec()
-    PgRepo("", db=rec).apply({**JOB, "attempts": 4}, session_lost_outcome(JOB, Outcome("requeue", event="x"), count=0))
+    PgRepo("", db=rec).apply({**JOB, "attempts": 9}, session_lost_outcome(JOB, Outcome("requeue", event="x"), count=0))
     sqls = [s[0] for s in rec.batches[0]]
     assert any("attempts = GREATEST(attempts - 1, 0)" in s for s in sqls)
     assert any("UPDATE worker_sessions SET status = 'expired'" in s for s in sqls)
-    assert not any("Stopped after" in str(s[1]) for s in rec.batches[0])  # the 4th claim is not "the last try" here
+    assert not any("Stopped after" in str(s[1]) for s in rec.batches[0])  # the 9th claim is not "the last try" here
 
 
 @needs_pg
 def test_on_postgres_the_put_back_keeps_the_attempts_and_the_cap_counts_the_events():
     seed = SEED[:2] + [
-        "INSERT INTO jobs (id, case_id, step, state, attempts, locked_by, locked_at) VALUES (100,'c1','phase_b','running',4,'w1',now())",
+        "INSERT INTO jobs (id, case_id, step, state, attempts, locked_by, locked_at) VALUES (100,'c1','phase_b','running',9,'w1',now())",
         "INSERT INTO worker_sessions (org_id, account_key, port, status, wanted) VALUES ('o1','default',9222,'connected','start')",
     ]
     rec = Rec()
     repo = PgRepo("", db=rec)
-    repo.apply({**JOB, "attempts": 4}, session_lost_outcome(JOB, Outcome("failed", event="x"), count=0))
+    repo.apply({**JOB, "attempts": 9}, session_lost_outcome(JOB, Outcome("failed", event="x"), count=0))
     steps = [dict(zip(("sql", "params"), to_numbered(*st))) for st in rec.batches[0]]
     count = Rec2()
     PgRepo("", db=count).session_lost_count("c1")
@@ -132,7 +132,7 @@ def test_on_postgres_the_put_back_keeps_the_attempts_and_the_cap_counts_the_even
              {"sql": "INSERT INTO case_events (case_id, step, message, at) VALUES ('c1','phase_b','Merimen logged out during Phase B. old', now() - interval '7 hours')"},
              {"sql": csql, "params": cargs}], seed=seed)
     n = len(steps)
-    assert r[n] == [["queued", 3, True]]
+    assert r[n] == [["queued", 8, True]]
     assert r[n + 1] == [["expired", "not_logged_in"]]
     assert r[n + 2] == [[1]] and r[n + 4] == [[1]]  # an event older than 6 h is not counted
 
@@ -605,10 +605,10 @@ def test_a_photo_list_that_stays_unreadable_still_lets_phase_b_follow():
     out = _photo_stop("A", Rep())
     assert out.job_state == "requeue" and out.error is None and out.stop_error == "photos"
     assert not [1 for s, p in applied(job(3), out) if "UPDATE cases SET" in s]  # a retry still leaves the case alone
-    case_update = [p for s, p in applied(job(4), out) if "UPDATE cases SET" in s]
-    assert case_update[0][5] == "photos: gave up after 4 tries" and case_update[0][0] == "waiting_user"  # a first Phase A was phase_a
+    case_update = [p for s, p in applied(job(9), out) if "UPDATE cases SET" in s]
+    assert case_update[0][5] == "photos: gave up after 9 tries" and case_update[0][0] == "waiting_user"  # a first Phase A was phase_a
     assert session_lost_outcome({**JOB, "step": "phase_a"}, out, count=3).stop_error == "photos"  # put back: the photo stop stays for when the job ends
-    case = {"status": "waiting_user", "photos_done_at": "x", "done_epoch": 100, "photos_snapshot": "s", "error": "photos: gave up after 4 tries"}
+    case = {"status": "waiting_user", "photos_done_at": "x", "done_epoch": 100, "photos_snapshot": "s", "error": "photos: gave up after 9 tries"}
     assert followup_steps(case, [{"step": "phase_a", "state": "failed", "created_epoch": 50}], writes=True) == ["phase_b"]
 
 

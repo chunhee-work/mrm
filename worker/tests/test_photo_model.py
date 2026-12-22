@@ -354,6 +354,34 @@ def test_photo_model_step_says_which_model_revision_named_the_photos():
     assert off.job_state == "failed" and off.photo_fail.startswith("worker:")
 
 
+def test_a_photo_model_that_gives_no_name_is_run_again_by_itself_before_the_desk_shows_retry():
+    """Owner 2026-12-22 ("it all should be automatic"): the photos stay waiting while tries are left; only the last try marks them failed."""
+    from autopilot_worker.jobs import PHOTO_TRIES
+    from autopilot_worker.photos import ModelError
+    from autopilot_worker.pipeline import handle_job
+
+    def broken(photos, vehicle):
+        raise ModelError("cannot load the weights")
+
+    def nothing(photos, vehicle):
+        return [{"id": 1, "failed": True, "name_error": "worker: no prediction"}]
+
+    def some(photos, vehicle):
+        return [{"id": 1, "failed": False, "model_name": "Bonnet"}, {"id": 2, "failed": True}]
+
+    def go(namer, attempts, photos=({"id": 1}, {"id": 2})):
+        return handle_job({"step": "photo_model", "attempts": attempts}, {"photo_count": 2}, list(photos), gate="x", session="x", photo_worker=True,
+                          writes=False, namer=namer, driver=None)
+
+    for namer in (broken, nothing):
+        for attempts in range(1, PHOTO_TRIES):
+            o = go(namer, attempts)
+            assert (o.job_state, o.event, o.photo_fail, o.photo_rows) == ("requeue", None, None, None), attempts
+        o = go(namer, PHOTO_TRIES)
+        assert o.job_state == "failed" and o.event == "Photo model failed"
+    assert go(some, 1).job_state == "done"  # the model ran: the one photo it could not name has its own Retry
+
+
 def test_followup_queues_the_photo_model_for_photos_without_a_name():
     from autopilot_worker.pipeline import followup_steps
     case = {"id": "c1", "status": "waiting_user", "merimen_caseid": "M1", "photos_done_at": None, "waiting_photos": 3}

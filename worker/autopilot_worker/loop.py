@@ -17,7 +17,7 @@ from .cdp_client import page_block
 from .chrome import chrome_argv, chrome_running, clear_login_notice, login_notice, next_status, profile_dir
 from .config import Config, account_for  # noqa: F401  (kept for callers that import it from here)
 from .db import DbError
-from .jobs import WORKER_ERROR
+from .jobs import WORKER_ERROR, max_tries
 from .pipeline import Driver, Outcome, followup_steps, handle_job
 from .screens import CODE_TO_STEP, Screenshotter, cleanup, milestones_after
 from . import host_stats
@@ -1308,8 +1308,9 @@ def _run_job(cfg: Config, repo: PgRepo, job: dict, *, case, inspect, namer, driv
             else:
                 # review r7: the crash line only when the job is given up, as RECLAIM_SQL: on a requeue the SAME job row runs again,
                 # and a later stop of that row would make the website read the mended crash as ours (delete + refund of a worked case)
-                last = job["attempts"] >= 3
-                outcome = Outcome("failed" if last else "requeue", error="worker error", event=WORKER_ERROR if last else None)
+                last = job["attempts"] >= max_tries(job["step"])
+                again = f"Phase {job['step'][-1].upper()} interrupted (something broke on our side). It runs again by itself." if job["step"] in ("phase_a", "phase_b") else None
+                outcome = Outcome("failed" if last else "requeue", error="worker error", event=WORKER_ERROR if last else again)
             if job["step"] in ("phase_a", "phase_b", "checks"):
                 shoot("failed")
     finally:

@@ -1019,7 +1019,7 @@ def test_waiting_for_another_create_gives_its_try_back():
 
     repo = PgRepo.__new__(PgRepo)
     repo.db = Db()
-    repo.apply({"id": 7, "case_id": "c", "org_id": "o", "attempts": 4, "step": "phase_a"},
+    repo.apply({"id": 7, "case_id": "c", "org_id": "o", "attempts": 9, "step": "phase_a"},
                Outcome("requeue", error="create_busy", event="Waiting for another case to be created in Merimen first"))
     text = " ".join(s for s, _ in repo.db.sql)
     assert "attempts = GREATEST(attempts - 1, 0)" in text and "'failed'" not in text
@@ -1289,7 +1289,7 @@ def test_every_driver_attribute_has_a_threading_model():
 
 # ---------- egm round 3 ----------
 
-def _run_one(tmp_path, monkeypatch, behaviour):
+def _run_one(tmp_path, monkeypatch, behaviour, step="phase_a", attempts=1):
     """run_job with a step that does `behaviour()` (a fake handle_job): what outcome is written."""
 
     from autopilot_worker import loop
@@ -1314,9 +1314,22 @@ def _run_one(tmp_path, monkeypatch, behaviour):
 
     monkeypatch.setattr(loop, "handle_job", fake_handle)
     c = Config.from_env({"WORKER_STATE": str(tmp_path), "CHROME_BIN": "/usr/bin/true"})
-    loop.run_job(c, Repo(), {"id": 7, "case_id": "c1", "step": "phase_a", "attempts": 1, "org_id": "o1"}, inspect=lambda p: None,
+    loop.run_job(c, Repo(), {"id": 7, "case_id": "c1", "step": step, "attempts": attempts, "org_id": "o1"}, inspect=lambda p: None,
                  namer=None, driver=Driver(), download=lambda *a: None)
     return applied[-1]
+
+
+def test_a_crash_of_the_worker_s_own_code_is_tried_again_and_only_the_last_one_is_the_crash_line(tmp_path, monkeypatch):
+    """Owner 2026-12-22: nothing waits for a person because our code broke. The web lets a case be deleted by the exact crash line
+    (case-delete.ts), so a run that is put back never writes it."""
+    from autopilot_worker.jobs import MAX_TRIES, PHOTO_TRIES, WORKER_ERROR
+
+    for step, last, line in (("phase_a", MAX_TRIES, "Phase A interrupted (something broke on our side). It runs again by itself."),
+                             ("phase_b", MAX_TRIES, "Phase B interrupted (something broke on our side). It runs again by itself."),
+                             ("checks", MAX_TRIES, None), ("photo_model", PHOTO_TRIES, None)):
+        for attempts, state, event in ((1, "requeue", line), (last - 1, "requeue", line), (last, "failed", WORKER_ERROR)):
+            o = _run_one(tmp_path, monkeypatch, lambda: 1 / 0, step=step, attempts=attempts)
+            assert (o.job_state, o.event) == (state, event), (step, attempts)
 
 
 def test_run_job_ends_a_job_whose_tab_was_sent_to_another_case(tmp_path, monkeypatch):

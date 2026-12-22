@@ -366,6 +366,7 @@ def test_a_desk_edit_undone_is_not_kept_in_the_db_dump(tmp_path):
 
 def test_a_photo_that_cannot_be_read_puts_the_job_back(tmp_path):
     drv = FakeDriver()
+    drv.attempts = 1
     drv.fetch_bytes = lambda url: None if url.startswith("b/") else b"%PDF"
     o = mac_phase.phase_a(_case(), writes=True, driver=drv, base=str(tmp_path), runner=lambda *a, **k: 1 / 0)
     assert o.job_state == "requeue" and "a.jpg" in o.event
@@ -491,32 +492,77 @@ def test_live_phase_a_needs_the_report_saved_and_no_pink_fields(tmp_path):
         assert not run.ok and why in run.stops[-1]
 
 
-def test_a_run_cut_off_or_crashed_is_put_back_while_tries_are_left_then_is_a_stop(tmp_path, monkeypatch):
-    """A worker restart kills the batch scripts (code -15); an empty page read makes a script raise. Neither waits for a person
-    while the job has tries left; an unclear create still does."""
-    for run_, why in ((mac_run.MacRun(phase="A", code=-15, stops=["phase_a.py ended with code -15"]), "restarted"),
-                      (mac_run.MacRun(phase="A", code=1, stops=["BNN6055: phase_a.py crashed: AttributeError: 'NoneType'"]), "crashed")):
+def test_what_fails_on_our_side_is_put_back_until_the_last_try_and_then_asks_the_user_for_nothing(tmp_path, monkeypatch):
+    """Owner 2026-12-22 ("it all should be automatic, should never stop and ask user"): a script that was killed, crashed, ran out of time
+    or met a step that did not go through runs again by itself; only after the last try the case says that our side stopped."""
+    for n, (code, line, why) in enumerate((
+            (-15, "phase_a.py ended with code -15", "a script was stopped from outside"),
+            (1, "BNN6055: phase_a.py crashed: AttributeError: 'NoneType'", "crashed"),
+            (124, "phase_a.py: narrpar.mjs ran over 1800 s", "ran over 1800 s"),
+            (1, "STOP: BNN6055 not created: the worklist could not be read", "(BNN6055 not created: the worklist could not be read)"),
+            (0, "STOP: createpar2_sinar.mjs in ~/mrm-bot is an old copy", "old copy"))):
         d = FakeDriver()
-        d.attempts = 1
-        o = mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path / why), runner=lambda *a, **k: run_)
-        assert o.job_state == "requeue" and o.event.startswith("Phase A interrupted") and why in o.event and o.case_status is None
-        d.attempts = 3
-        o = mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path / why), runner=lambda *a, **k: run_)
-        assert o.job_state == "failed" and o.case_status == "waiting_user" and o.event.startswith("Phase A stopped")
-    # the worker itself stopped the script (a deploy): never a try, also on the third claim, and the case's error is left alone
+        for d.attempts in (1, 8):
+            o = mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path / str(n)), runner=lambda *a, **k: mac_run.MacRun(phase="A", code=code, stops=[line]))
+            assert o.job_state == "requeue" and o.event.startswith("Phase A interrupted") and why in o.event and o.case_status is None and o.error is None
+        d.attempts = 9
+        o = mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path / str(n)), runner=lambda *a, **k: mac_run.MacRun(phase="A", code=code, stops=[line]))
+        assert (o.job_state, o.case_status, o.error) == ("failed", "waiting_user", "mac_phase_a")
+        assert o.event.startswith("Phase A stopped on our side after 9 tries over about 12 hours. ") and "press" not in o.event
+    # the worker itself stopped the script (a deploy): never a try, also on the last claim, and the case's error is left alone
     monkeypatch.setattr(mac_run, "STOPPING", True)
     d = FakeDriver()
-    d.attempts = 3
+    d.attempts = 9
     killed = mac_run.MacRun(phase="A", code=-15, stops=["phase_a.py ended with code -15"])
     o = mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path / "k"), runner=lambda *a, **k: killed)
     assert o.job_state == "requeue" and o.error == "worker_restart" and o.error in store.WAITS
     monkeypatch.setattr(mac_run, "STOPPING", False)
-    unclear = mac_run.MacRun(phase="A", code=-15, stops=["STOP: BNN6055 not created again: an earlier submit of this batch did not report its result"])
+
+
+def test_a_create_whose_answer_is_not_known_is_looked_for_again_and_never_made_twice(tmp_path):
+    """The next run only looks in the worklist (phase_a.py create_submitted_<PLATE>); after the fourth look a person looks in Merimen."""
+    for line in ("STOP: BNN6055 not created again: an earlier submit of this batch did not report its result",
+                 "STOP: BNN6055 no case in the worklist after the submit: no answer (a case may exist, look in Merimen)",
+                 "STOP: BNN6055 not created: another website case (c9) pressed Create for this plate and its result is not known"):
+        d = FakeDriver()
+        for d.attempts, want in ((1, "requeue"), (3, "requeue"), (4, "failed")):
+            o = mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path / "u"), runner=lambda *a, **k: mac_run.MacRun(phase="A", code=1, stops=[line]))
+            assert o.job_state == want and line[6:60] in o.event, (d.attempts, o.event)
+        assert o.case_status == "waiting_user" and o.event.startswith("Phase A stopped. STOP: BNN6055")
+
+
+def test_what_only_the_user_can_answer_shows_at_once_and_before_anything_else(tmp_path):
+    for line in ("STOP: workshop not matched -> ['BNN6055 FILL rep=0']",
+                 "BNN6055: Merimen's list has no Manager with the name saved on the Details page",
+                 "BNN6055 3 photos NEEDS A NAME (banned): A.jpg",
+                 "STOP: BNN6055 not created: another website case already made open case 1 of this plate",
+                 "STOP: BNN6055 not created: 2 new open cases of this plate since this batch's submit"):
+        d = FakeDriver()
+        d.attempts = 1
+        run = mac_run.MacRun(phase="A", code=1, stops=["BNN6055: phase_a.py crashed: KeyError: 'x'", line])
+        o = mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path / "s"), runner=lambda *a, **k: run)
+        assert (o.job_state, o.case_status) == ("failed", "waiting_user") and o.event == f"Phase A stopped. {line}"
+
+
+def test_a_later_try_that_fails_too_adds_only_its_last_lines_to_the_timeline(tmp_path):
+    """The case page shows the newest 100 rows: nine tries of forty lines each would push everything else out."""
+    d = FakeDriver()
+    lines = [f"== {i} step" for i in range(30)]
+    for d.attempts, n in ((1, 30), (2, mac_phase.AGAIN_LINES)):
+        run = mac_run.MacRun(phase="A", code=1, lines=list(lines), stops=["BNN6055: phase_a.py crashed: KeyError: 'x'"])
+        o = mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path / "s"), runner=lambda *a, **k: run)
+        got = [x for x in o.script_lines if x.startswith("== ")]
+        assert len(got) == n and got[-1] == "== 29 step"
+
+
+def test_a_case_that_is_not_in_merimen_yet_or_a_worker_without_its_chrome_waits_by_itself(tmp_path):
     d = FakeDriver()
     d.attempts = 1
-    assert mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path / "u"), runner=lambda *a, **k: unclear).job_state == "failed"
-    stop = mac_run.MacRun(phase="A", code=0, stops=["BNN6055: Adjuster Report not saved (dsp_estmain ⛔)"])  # a real stop is never retried
-    assert mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path / "s"), runner=lambda *a, **k: stop).job_state == "failed"
+    o = mac_phase.phase_b({**_case(), "photos_done_at": "x"}, writes=True, driver=d, base=str(tmp_path), runner=lambda *a, **k: 1 / 0)
+    assert o.job_state == "requeue" and "not in Merimen yet" in o.event
+    d.cdp_port_for = lambda org: None
+    o = mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path), runner=lambda *a, **k: 1 / 0)
+    assert o.job_state == "requeue" and "no worker Chrome" in o.event
 
 
 def test_a_phase_b_that_broke_in_its_photo_work_is_never_put_back(tmp_path):
@@ -608,12 +654,16 @@ def test_mac_phase_a_stops_on_no_pdf_and_puts_back_an_unreadable_file_with_its_o
     o = mac_phase.phase_a(_case(files=[]), writes=True, driver=FakeDriver(), base=str(tmp_path), runner=never)
     assert o.job_state == "failed" and o.case_status == "pending_doc" and o.pending_doc == "documents"
     drv = FakeDriver()
+    drv.attempts = 1
     drv.fetch_bytes = lambda url: None if url == "u1" else b"x"
     o = mac_phase.phase_a(_case(), writes=True, driver=drv, base=str(tmp_path / "d"), runner=never)
-    assert o.job_state == "requeue" and o.error == o.stop_error == "mac_file_read" and "document" in o.event
+    assert o.job_state == "requeue" and o.error is None and "document" in o.event
     drv.fetch_bytes = lambda url: None if url == "b/a.jpg" else b"x"
     o = mac_phase.phase_a(_case(), writes=True, driver=drv, base=str(tmp_path / "p"), runner=never)
-    assert o.job_state == "requeue" and o.error == "mac_file_read" and "photo" in o.event and "a.jpg" in o.event
+    assert o.job_state == "requeue" and "photo" in o.event and "a.jpg" in o.event
+    drv.attempts = 9
+    o = mac_phase.phase_a(_case(), writes=True, driver=drv, base=str(tmp_path / "p"), runner=never)
+    assert o.job_state == "failed" and o.error == "mac_file_read" and "photo" in o.event and "a.jpg" in o.event
     assert not o.error.startswith("photos")  # followup_steps would let Phase B start on a Phase A that never ran
 
 
@@ -834,34 +884,21 @@ def test_final_check_stop_says_what_is_to_check():
     assert stops[0] == "XX1: final check: XX1: 1 to check: REMOVE? 'BONNET' no photo any more, still selected"
 
 
-def test_rules_that_cannot_be_refreshed_stop_phase_a_and_phase_b_for_a_person(tmp_path, monkeypatch):
-    """egm r4: rules.RulesMissing (no checkout, or ~/mrm-bot not brought to its commit) never runs a script: the case waits."""
+def test_rules_that_cannot_be_refreshed_never_run_a_script(tmp_path, monkeypatch):
+    """egm r4: rules.RulesMissing (no checkout, or ~/mrm-bot not brought to its commit) never runs a script: the job is tried again by
+    itself (a mended checkout is picked up without anybody pressing a button); after the last try the case says so."""
     from autopilot_worker import rules
 
     def broken():
         raise rules.RulesMissing("sync.sh skipped a script")
     monkeypatch.setattr(rules, "refresh", broken)
     boom = lambda *a, **k: 1 / 0  # noqa: E731  (a script start would fail the test)
-    o = mac_phase.phase_a(_case(), writes=True, driver=FakeDriver(), base=str(tmp_path / "a"), runner=boom)
-    assert (o.job_state, o.case_status, o.error) == ("failed", "waiting_user", "rules_missing") and "sync.sh skipped" in o.event
-    case = _case(status="phase_b", merimen_caseid="22549300")
-    o = mac_phase.phase_b(case, writes=True, driver=FakeDriver(), base=str(tmp_path / "b"), runner=boom, planner=boom)
-    assert (o.job_state, o.case_status, o.error) == ("failed", "waiting_user", "rules_missing") and o.event.startswith("Phase B stopped.")
-
-
-def test_a_passing_rules_hiccup_puts_the_job_back_instead_of_stopping_it(tmp_path, monkeypatch):
-    """review r21: a git status timeout or a failed sync.sh install clears by itself: the job is put back (normal tries)."""
-    from autopilot_worker import rules
-
-    def hiccup():
-        raise rules.RulesMissing("the rules checkout could not be checked for local changes. Rules: abc (git status failed: TimeoutExpired)", transient=True)
-    monkeypatch.setattr(rules, "refresh", hiccup)
-    boom = lambda *a, **k: 1 / 0  # noqa: E731
-    o = mac_phase.phase_a(_case(), writes=True, driver=FakeDriver(), base=str(tmp_path / "a"), runner=boom)
-    assert (o.job_state, o.case_status, o.stop_error) == ("requeue", None, "rules_missing") and o.event.startswith("Phase A paused.")
-    o = mac_phase.phase_b(_case(status="phase_b", merimen_caseid="22549300"), writes=True, driver=FakeDriver(),
-                          base=str(tmp_path / "b"), runner=boom, planner=boom)
-    assert o.job_state == "requeue" and o.event.startswith("Phase B paused.")
+    d, case = FakeDriver(), _case(status="phase_b", merimen_caseid="22549300")
+    for d.attempts, want in ((1, "requeue"), (9, "failed")):
+        o = mac_phase.phase_a(_case(), writes=True, driver=d, base=str(tmp_path / "a"), runner=boom)
+        assert o.job_state == want and "sync.sh skipped" in o.event and o.error == (None if want == "requeue" else "rules_missing")
+        o = mac_phase.phase_b(case, writes=True, driver=d, base=str(tmp_path / "b"), runner=boom, planner=boom)
+        assert o.job_state == want and o.event.startswith("Phase B interrupted (" if want == "requeue" else "Phase B stopped on our side after 9 tries")
 
 
 def test_an_odometer_cost_shows_on_any_outcome_of_the_phase(tmp_path, monkeypatch):

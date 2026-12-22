@@ -11,8 +11,8 @@ from .case_lines import event_rows
 SCRIPT_ROWS = 40  # rows a Mac script run may add to the case timeline (mac_phase.TIMELINE_HEADERS + TIMELINE_LINES fit inside)
 from .db import make_db
 from .gate import worker_gate
-from .jobs import CLAIM_SQL, SAME_CAR, SAME_CAR_COND, SAME_CAR_NO_WS, SAME_CAR_COND_NO_WS, CLAIM_SQL_NO_WORKSHOPS, GIVE_BACK_SQL, RECLAIM_SQL, TOUCH_SQL, claim_params
-from .login_page import backoff_seconds
+from .jobs import (CLAIM_SQL, SAME_CAR, SAME_CAR_COND, SAME_CAR_NO_WS, SAME_CAR_COND_NO_WS, CLAIM_SQL_NO_WORKSHOPS, GIVE_BACK_SQL, RECLAIM_SQL, TOUCH_SQL,
+                   backoff_seconds, claim_params, max_tries, tried)
 from .pipeline import Outcome
 
 LOST_EVENT = "Merimen logged out during"  # the event every logout put-back writes (loop.session_lost_outcome); its own count of these is only for the log
@@ -35,15 +35,10 @@ PLATE_BUSY = "plate_busy"
 # a Phase job claimed while the org waits for the automatic re-login (another job's logout): never a try (egm-mac r13)
 SESSION_WAIT = "session_wait"
 # requeues that give the claim's try back: they never ran anything in Merimen. A Chrome restart under a run
-# ("chrome_restarted") uses a try, so a run that keeps losing its Chrome ends after REQUEUE_MAX_ATTEMPTS like any other retry
+# ("chrome_restarted") uses a try, so a run that keeps losing its Chrome ends after the job's last try like any other retry
 RESTARTED = "worker_restart"  # the worker was stopped (a deploy) and killed the job's script: put back at once, the try given back
 WAITS = ("create_busy", PLATE_BUSY, SESSION_WAIT, "chrome_wait", RESTARTED)
 GIVE_BACK = WAITS  # plan #254's name
-
-MAX_ATTEMPTS = 3  # a lease that ran out (jobs.RECLAIM_SQL) or a worker error (loop.py): the third claim is the last
-# "Try again later" (Outcome "requeue"): try 1 -> wait 30 s -> try 2 -> wait 2 min -> try 3 -> wait 10 min -> try 4 -> failed.
-# jobs.attempts counts every claim of the job, whatever ended it, so the three waits are backoff_seconds(1), (2), (3).
-REQUEUE_MAX_ATTEMPTS = 4
 
 _DETAIL_BAD = ("cfid", "cftoken", "http", "password=")
 
@@ -298,15 +293,15 @@ class PgRepo:
             job["create"] = bool(r[5]) and r[2] == "phase_a"
         return job
 
-    def reclaim_stale(self, lease_seconds: int = 900, max_attempts: int = MAX_ATTEMPTS, running=()) -> int:
+    def reclaim_stale(self, lease_seconds: int = 900, running=()) -> int:
         """running: ids this process still runs (slot threads); their rows are never put back or failed under them."""
         keep = ",".join(str(int(i)) for i in running)
-        return len(self.db.execute(RECLAIM_SQL, (max_attempts, int(lease_seconds), keep)))
+        return len(self.db.execute(RECLAIM_SQL, (int(lease_seconds), keep)))
 
     def reclaim_orphans(self, worker_id: str, running=(), older_than: int = 60, give_back: bool = False, fresh_within: int = -1) -> int:
         """Rows this worker id holds as running that no slot of this process runs: back to the queue at once, not after the whole
         lease. Only one worker process runs per id (the start lock), so such a row has no owner. After a restart the try stays
-        counted (a job that kills the worker must still fail on its third claim, and the second run stays the strict one);
+        counted (a job that kills the worker must still end after its last try, and the second run stays the strict one);
         give_back is for a claim whose answer was lost, where nothing ran: fresh_within (seconds) limits it to a row locked during that
         claim. Review 2026-12-18."""
         from .jobs import ORPHAN_SQL
@@ -570,7 +565,7 @@ class PgRepo:
             # put back with a wait (jobs.not_before, migration 0007), and only so many times: `attempts` is the number of claims so far
             # only waited for another case's create or plate, the org's re-login, or the account's own Chrome (plan #254): never a try
             busy = outcome.error in WAITS
-            gave_up = attempts >= REQUEUE_MAX_ATTEMPTS and not outcome.session_lost and not busy
+            gave_up = attempts >= max_tries(job.get("step")) and not outcome.session_lost and not busy
             state = "failed" if gave_up else "queued"
         if outcome.session_lost and state == "queued":
             # Merimen logged out half way: the claim's try is given back, and the session waits for the re-login before the next claim
@@ -691,7 +686,7 @@ class PgRepo:
         if gave_up:
             st.append((
                 "INSERT INTO case_events (case_id, step, message) SELECT %s, %s, %s WHERE EXISTS (SELECT 1 FROM cases WHERE id = %s)",
-                (job["case_id"], job["step"], "Stopped after %d tries (it waited 30 s, 2 min and 10 min in between). It will not be tried again by itself." % attempts, job["case_id"]),
+                (job["case_id"], job["step"], f"Stopped after {tried(attempts)}. It will not be tried again by itself.", job["case_id"]),
             ))
         for line in (outcome.extra_events or [])[:4]:
             st.append((

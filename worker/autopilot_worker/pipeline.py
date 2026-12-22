@@ -8,6 +8,7 @@ import time
 from dataclasses import dataclass, field
 
 from . import learning, photo_sync, step2_run
+from .jobs import PHOTO_TRIES
 from .photos import ModelError
 from .case_lines import EVENT_MAX, completion_line, took
 from .plan import plan_case, steps_for
@@ -437,9 +438,14 @@ def handle_job(job: dict, case: dict, photos: list[dict], *, gate: str, session:
         if not photo_worker:
             # the website queued it, so the website has PHOTO_WORKER=on and this worker does not: say so (Retry, owner email)
             return Outcome("failed", photo_fail="worker: photo model off on this worker", event="Photo model failed")
+        # a run that gave no name at all is tried again by itself (owner 2026-12-22): the photos stay waiting and the desk goes on saying
+        # that they are being named; only the last try marks them failed, with the desk's Retry
+        again = int(job.get("attempts") or PHOTO_TRIES) < PHOTO_TRIES
         try:
             rows = namer(photos, case_vehicle(case))
         except ModelError as e:
+            if again:
+                return Outcome("requeue")
             waits = any(p.get("waiting", True) and not p.get("by_hand") for p in photos) or not photos
             return Outcome("failed", photo_fail=f"worker: {str(e)[:160]}", event="Photo model failed" if waits else "Photo model failed, names kept")
         rev = next((str(r.get("model_rev")) for r in rows if r.get("model_rev")), "unknown")
@@ -455,6 +461,8 @@ def handle_job(job: dict, case: dict, photos: list[dict], *, gate: str, session:
         if not any(not r.get("failed") for r in mine):
             # nothing came back: with photos waiting the model did not run (Retry, email); else every photo already had a name (Claude's),
             # the model could not replace them, and those names stay (no Retry to press)
+            if again:
+                return Outcome("requeue")
             return Outcome("failed", photo_rows=rows, event="Photo model failed" if waiting else "Photo model failed, names kept")
         # the model ran (some names came back): the photos it could not name are marked failed on their own (Retry for those, no email)
         return Outcome("done", photo_rows=rows, event=f"Photos named by the on-site model (rev {rev[:12]})")

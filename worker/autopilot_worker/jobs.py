@@ -3,6 +3,35 @@ returns it, so two workers (or two HTTP requests) cannot take the same job and n
 
 from __future__ import annotations
 
+# How often a job is taken, and how long it waits before it is taken again: one rule for every way a try can end badly (a step that puts
+# its job back, a batch script that failed, a crash of the worker's own code, a worker process that died). jobs.attempts counts every
+# claim. Owner 2026-12-22 ("it all should be automatic, should never stop and ask user"): what fails on our side is tried again by itself
+# for about 12 hours before the case says that our side stopped; nobody has to press anything meanwhile.
+BACKOFF = (30, 120, 600, 1800, 3600, 7200, 14400, 14400)  # 30 s, 2 min, 10 min, 30 min, 1 h, 2 h, 4 h, 4 h
+MAX_TRIES = len(BACKOFF) + 1
+PHOTO_TRIES = 3  # the photo model: the user at the naming desk and Phase A both wait for it, so its failure is said there after 2.5 minutes
+
+
+def max_tries(step: str | None) -> int:
+    """The claim of a job of this step that is its last."""
+    return PHOTO_TRIES if step == "photo_model" else MAX_TRIES
+
+
+def backoff_seconds(attempts: int) -> int:
+    """How long a job waits after its try number `attempts` failed."""
+    return BACKOFF[min(max(int(attempts), 1), len(BACKOFF)) - 1]
+
+
+def tried(attempts: int) -> str:
+    """"9 tries over about 12 hours": the waits between so many tries, rounded up."""
+    minutes = -(-sum(BACKOFF[: max(int(attempts) - 1, 0)]) // 60)
+    return f"{attempts} tries over about " + (f"{minutes} minutes" if minutes < 60 else f"{-(-minutes // 60)} hours")
+
+
+# the same two rules on the jobs row, for the statements below
+_LAST = f"jobs.attempts >= CASE WHEN jobs.step = 'photo_model' THEN {PHOTO_TRIES} ELSE {MAX_TRIES} END"
+_AGAIN_AT = f"now() + (ARRAY{list(BACKOFF)})[LEAST(GREATEST(jobs.attempts, 1), {len(BACKOFF)})] * interval '1 second'"
+
 # the same car in another org (plan #254 section F; owner 2026-12-05 "same plate running twice: the second waits for the first").
 # The batch scripts keep some files by plate only, so two orgs' cases of one plate never run batch-script steps side by side.
 # A case that has started holds the car until it is done or deleted (a failed one too: it may be read again and carry on);
@@ -303,13 +332,13 @@ def claim_params(ext_connect: bool, org_limit: int = 1, worker_id: str = "worker
 # The case line the worker writes when it crashed on a job (our fault). The web app's delete rule matches it exactly
 # (web/src/lib/case-delete.ts FAULT_LINE; both sides have a test that pins it), so change both together or not at all.
 WORKER_ERROR = "Worker error"
-ORPHAN_MAX_TRIES = 3  # loop.py gives a crashing job up on its third try (attempts >= 3)
 
-# A running job whose lease ran out goes back to the queue (or to failed after too many tries). One statement.
+# A running job whose lease ran out goes back to the queue and waits like any failed try (or to failed after its last one). One statement.
 # A job given up this way (the worker hung or died on it) gets the crash line too, so the case can be deleted (plan #159).
 RECLAIM_SQL = """
 WITH moved AS (
-UPDATE jobs SET state = CASE WHEN attempts >= %s THEN 'failed' ELSE 'queued' END, locked_by = NULL, locked_at = NULL
+UPDATE jobs SET state = CASE WHEN """ + _LAST + """ THEN 'failed' ELSE 'queued' END, locked_by = NULL, locked_at = NULL,
+  not_before = CASE WHEN """ + _LAST + """ THEN jobs.not_before ELSE """ + _AGAIN_AT + """ END
 WHERE state = 'running' AND (locked_at IS NULL OR locked_at < now() - (%s || ' seconds')::interval)
   -- a job this worker process still runs keeps its row, however long the DB was away (WORKER_SLOTS > 1, plan #150 I2)
   AND NOT (id::text = ANY(string_to_array(%s, ',')))
@@ -324,12 +353,14 @@ SELECT id FROM moved
 # moment ago, whose slot is still starting, out of it. The second age (fresh_within, -1 = no limit) keeps the take-back of a claim
 # whose answer was lost to the row locked during that very claim: a restart orphan or a job whose outcome could not be written is
 # older and waits for housekeeping with its try counted.
-# Review r8: a row whose third try was counted (a job that kills the worker process each time) is given up here, as RECLAIM_SQL does,
-# with the crash line; before, it went back to the queue for ever and took the whole host down on every claim.
+# Review r8: a row whose last try was counted (a job that kills the worker process each time) is given up here, as RECLAIM_SQL does,
+# with the crash line; before, it went back to the queue for ever and took the whole host down on every claim. A try that is counted
+# waits like any failed one, so such a job does not take the host down again at once, together with the healthy jobs beside it.
 ORPHAN_SQL = """
 WITH p AS (SELECT %s::int AS give), moved AS (
-UPDATE jobs SET state = CASE WHEN p.give = 0 AND jobs.attempts >= """ + str(ORPHAN_MAX_TRIES) + """ THEN 'failed' ELSE 'queued' END,
-  locked_by = NULL, locked_at = NULL, attempts = GREATEST(jobs.attempts - p.give, 0)
+UPDATE jobs SET state = CASE WHEN p.give = 0 AND """ + _LAST + """ THEN 'failed' ELSE 'queued' END,
+  locked_by = NULL, locked_at = NULL, attempts = GREATEST(jobs.attempts - p.give, 0),
+  not_before = CASE WHEN p.give = 1 OR """ + _LAST + """ THEN jobs.not_before ELSE """ + _AGAIN_AT + """ END
 FROM p
 WHERE jobs.state = 'running' AND jobs.locked_by = %s AND jobs.locked_at < now() - (%s || ' seconds')::interval
   AND (%s::int < 0 OR jobs.locked_at >= now() - (%s || ' seconds')::interval)

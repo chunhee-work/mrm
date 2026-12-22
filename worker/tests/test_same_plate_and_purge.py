@@ -67,7 +67,7 @@ class _Rec:
 
 def test_a_plate_wait_is_not_a_try_and_comes_back_in_2_minutes():
     repo = PgRepo("", db=_Rec())
-    repo.apply({"id": 7, "case_id": "c", "org_id": "o", "attempts": 4, "step": "phase_a"},
+    repo.apply({"id": 7, "case_id": "c", "org_id": "o", "attempts": 9, "step": "phase_a"},
                Outcome("requeue", error=PLATE_BUSY, event="Waiting: another case of plate X is still open."))
     sts = repo.db.batches[0]
     text = " ".join(s for s, _ in sts)
@@ -353,7 +353,7 @@ def test_waiting_for_the_automatic_re_login_is_not_a_try_and_asks_nothing_of_the
     from autopilot_worker.store import SESSION_WAIT
 
     repo = PgRepo("", db=_Rec())
-    repo.apply({"id": 7, "case_id": "c", "org_id": "o", "attempts": 4, "step": "phase_a"},
+    repo.apply({"id": 7, "case_id": "c", "org_id": "o", "attempts": 9, "step": "phase_a"},
                Outcome("requeue", error=SESSION_WAIT, event="Waiting for Merimen to be logged in again on the worker"))
     text = " ".join(s for s, _ in repo.db.batches[0])
     assert "attempts = GREATEST(attempts - 1, 0)" in text and "'failed'" not in text

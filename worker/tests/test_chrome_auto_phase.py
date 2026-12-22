@@ -98,13 +98,14 @@ def test_chrome_gone_requeues_only_on_positive_evidence():
 def test_chrome_restarted_on_the_last_try_waits_for_a_person():
     """Plan D: a job that keeps losing its Chrome ends after its tries with the case waiting for a person, never left in phase_a."""
     from autopilot_worker import store
+    from autopilot_worker.jobs import MAX_TRIES
     from autopilot_worker.pipeline import Outcome
 
     from test_store_sql import Rec
 
     rec = Rec()
     out = Outcome("requeue", error="chrome_restarted", stop_error="chrome_restarted", event="x")
-    store.PgRepo("", db=rec).apply({"id": "j", "case_id": "c", "attempts": store.REQUEUE_MAX_ATTEMPTS, "step": "phase_a", "org_id": "o"}, out)
+    store.PgRepo("", db=rec).apply({"id": "j", "case_id": "c", "attempts": MAX_TRIES, "step": "phase_a", "org_id": "o"}, out)
     sent = [x for batch in rec.batches for x in batch]
     text = " ".join(str(x) for x in sent)
     assert "failed" in text and "waiting_user" in text
@@ -117,6 +118,10 @@ def test_no_account_waits_for_an_auto_org_and_stops_a_static_one():
     assert out.job_state == "requeue"  # unmapped org in auto mode is an auto org too
     cp.publish(cp.make_map({"main": 9322}, {"owner": "main"}, {}, on=False))
     assert mac_phase._no_account({"org_id": "x"}, "A").job_state == "failed"
+    # a job that knows its try waits for the operator by itself (owner 2026-12-22); only after the last try the case says so
+    assert mac_phase._no_account({"org_id": "x"}, "A", SimpleNamespace(attempts=8)).job_state == "requeue"
+    last = mac_phase._no_account({"org_id": "x"}, "A", SimpleNamespace(attempts=9))
+    assert last.job_state == "failed" and last.error == "no_account" and last.event.startswith("Phase A stopped on our side after 9 tries over about 12 hours. ")
 
 
 def test_env_sends_the_proven_browser_and_refuses_a_foreign_port():

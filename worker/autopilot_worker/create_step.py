@@ -20,7 +20,7 @@ from .create_spec import SpecError, build_spec, pending_doc
 from .merimen_create import MerimenCreate
 from .pipeline import DriveResult
 
-# failures before Next, or where nothing was changed: tried again later (the job's 3 attempts). Everything else is for a person.
+# failures before Next, or where nothing was changed: tried again later (jobs.MAX_TRIES). Everything else is for a person.
 RETRY = {"not_logged_in", "form_not_open", "form_error", "workshop_changed"}
 
 FOR_WS = " · case workshop: "  # timeline: "Workshop in Merimen: <name>, <town> · case workshop: <our name>"
