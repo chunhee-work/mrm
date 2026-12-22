@@ -15,6 +15,7 @@ document that holds it (create_spec.pending_doc)."""
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
@@ -172,8 +173,29 @@ def _id_key(r: dict) -> tuple:
 
 def photo_file(r: dict) -> str:
     """The photo's file name in <batch>/<PLATE>/: the desk id in front, so two photos the web kept (different content) that share a
-    name (iOS image.jpg, WhatsApp WA0001 from two chats) never overwrite each other and upload as one image twice."""
-    return f"{r.get('id')}_{os.path.basename(str(r['src_name']))}"
+    name (iOS image.jpg, WhatsApp WA0001 from two chats) never overwrite each other and upload as one image twice. Always a JPG
+    name: write_batch makes the photo one (_jpeg)."""
+    stem, ext = os.path.splitext(os.path.basename(str(r["src_name"])))
+    return f"{r.get('id')}_{stem}{ext if ext.lower() in ('.jpg', '.jpeg') else '.jpg'}"
+
+
+def _jpeg(raw: bytes) -> bytes:
+    """The website takes PNG and WebP photos too, Merimen's photo list (and chkorder.mjs, which counts its "Load JPG" rows) only JPG:
+    such a photo is made a JPEG (review 2026-12-22). A JPEG goes on as it is, and so does a file no picture can be read from: the
+    photo check after the upload then says what is missing."""
+    if raw[:2] == b"\xff\xd8":
+        return raw
+    from PIL import Image, ImageOps
+
+    try:
+        im = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGBA")
+        page = Image.new("RGB", im.size, "white")  # a see-through part would turn black
+        page.paste(im, mask=im.getchannel("A"))
+        out = io.BytesIO()
+        page.save(out, "JPEG", quality=92)
+        return out.getvalue()
+    except Exception:  # noqa: BLE001  (whatever Pillow says about a file it cannot read)
+        return raw
 
 
 _SIDE = re.compile(r"\b(LH|RH)\b")
@@ -251,7 +273,7 @@ def write_batch(root: str, case: dict, data: dict, *, desk: list[dict], files: l
         if f.lower().endswith(".pdf"):
             os.remove(os.path.join(b, plate, f))
     used: set[str] = set()
-    for name, raw in list(files) + list(photos.items()):
+    for name, raw in list(files) + [(n, _jpeg(r) if r else r) for n, r in photos.items()]:
         safe = os.path.basename(name)
         if safe and raw:
             stem, ext = os.path.splitext(safe)

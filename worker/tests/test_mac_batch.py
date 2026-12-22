@@ -7,7 +7,7 @@ import os
 import pytest
 
 from autopilot_worker.create_spec import SpecError
-from autopilot_worker.mac_batch import city_pattern, data_json, desk_layout, side_of, workshop_keys, write_batch
+from autopilot_worker.mac_batch import city_pattern, data_json, desk_layout, photo_file, side_of, workshop_keys, write_batch
 from test_create_spec import PROFILE, WORKSHOP
 from test_merimen_report import NAMES, report_case
 
@@ -202,3 +202,27 @@ def test_client_phone_falls_back_to_our_drivers_phone():
     out = data_json({"plate": "ABC1234", "case_data": d}, profile=PROFILE, workshop=WORKSHOP, photo_names=[])
     assert out["case"]["client"]["phone"] == "0197776666"
     assert out["report"]["claimant"]["phone"] == "0197776666"
+
+
+def test_a_png_or_webp_photo_goes_to_merimen_as_a_jpg(tmp_path):
+    """Review 2026-12-22: the website takes PNG and WebP, Merimen's photo list only "Load JPG" rows: such a photo was never counted."""
+    import io
+
+    from PIL import Image
+
+    def img(fmt, mode="RGB", colour=(200, 30, 30)):
+        f = io.BytesIO()
+        Image.new(mode, (40, 20), colour).save(f, fmt)
+        return f.getvalue()
+
+    desk = [{"id": 1, "src_name": "front.PNG", "model_name": "Bonnet"}, {"id": 2, "src_name": "IMG 0002.webp", "model_name": "Tailgate"},
+            {"id": 3, "src_name": "c.JPG", "model_name": "Fender LH"}, {"id": 4, "src_name": "see.through.png", "model_name": "Grille"},
+            {"id": 5, "src_name": "broken.png", "model_name": "Grille"}]
+    raw = [img("PNG"), img("WEBP"), img("JPEG"), img("PNG", "RGBA", (0, 0, 0, 0)), b"not a picture"]
+    names = [photo_file(d) for d in desk]
+    assert names == ["1_front.jpg", "2_IMG 0002.jpg", "3_c.JPG", "4_see.through.jpg", "5_broken.jpg"]
+    b = write_batch(str(tmp_path), _case(), data_json(_case(), profile=PROFILE, workshop=WORKSHOP), desk=desk, files=[], photos=dict(zip(names, raw)))
+    got = [open(os.path.join(b, "BNN6055", n), "rb").read() for n in names]
+    assert [r["src"] for r in json.load(open(os.path.join(b, "report", "rows_BNN6055.json")))] == names
+    assert all(x[:2] == b"\xff\xd8" for x in got[:4]) and got[2] == raw[2] and got[4] == raw[4]   # a JPEG is not saved a second time
+    assert Image.open(io.BytesIO(got[0])).size == (40, 20) and Image.open(io.BytesIO(got[3])).getpixel((5, 5)) == (255, 255, 255)
