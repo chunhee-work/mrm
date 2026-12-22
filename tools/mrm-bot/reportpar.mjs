@@ -1,5 +1,6 @@
 import { chromium } from 'playwright-core';
 import { readFileSync } from 'fs';
+import { pollUntil } from './waitready.mjs';
 const PLATES=process.argv[2].split(',');
 const SESS=readFileSync(process.argv[3],'utf8').trim();
 const ALL=JSON.parse(readFileSync(process.argv[4],'utf8'));
@@ -33,15 +34,31 @@ async function reportOne(ctx,PLATE){
    sleCDDRVEXP:D.insDriver.exp,sleCMDDRVEXP:D.clmDriver.exp,sleNUM_REPDAYS:'25'};
  const fillRedBoxes=()=>page.evaluate((FM)=>{var filled=[],unknown=[];function isRed(e){var bg=getComputedStyle(e).backgroundColor||'';var m=bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);if(!m)return false;var r=+m[1],g=+m[2],b=+m[3];return r>200&&(r-g>15||r-b>15)&&g<235;}
    document.querySelectorAll('input[type=text],input:not([type]),textarea,select').forEach(function(e){if(e.offsetParent===null)return;var v=(e.value||'').trim();if(v)return;if(!isRed(e))return;if(e.tagName==='SELECT'){var o=[...e.options].find(x=>x.value&&x.value!=='');if(o){e.value=o.value;e.dispatchEvent(new Event('change',{bubbles:true}));if(e.onchange)e.onchange();filled.push(e.name+'=sel?');/* review r18: every guessed dropdown is told, not a fixed list */}return;}if(FM[e.name]!=null&&FM[e.name]!==''){e.value=FM[e.name];e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));filled.push(e.name);}else{unknown.push(e.name);}});return {filled,unknown};},FM);
+ // Dependent pick (collision type, loss description, city): the page fills such a list some time after its parent changed, and a pick made
+ // before that finds no option (SV returns 0 and nobody looked: b19, ddlbLossDesc, first save refused). Wait until the list has the option,
+ // pick it, check the pick holds (a list refilled after the pick resets it), up to 3 tries of 4 s. An absent select returns at once.
+ const PICKS=[]; // [select, wanted text] of every pick that held; looked at once more right before Save (a report filled before: the old city list stays until the refill, which drops the pick)
+ const SVwait=async(n,rx)=>{
+  if(rx==null||rx==='')return SV(n,rx);
+  for(let k=0;k<3;k++){
+   const has=await pollUntil(page,({n,rx})=>{var s=document.querySelector('select[name='+n+']');return !s||[...s.options].some(x=>x.value!==''&&new RegExp(rx,'i').test(x.text.trim()));},{timeout:4000,arg:{n,rx},settle:100});
+   if(!has){console.log(PLATE+': WAIT TIMEOUT '+n+' has no option '+rx+' (4 s), going on as before');return 0;}
+   if(!(await SV(n,rx)))return 0;
+   if(await pollUntil(page,({n,rx})=>{var s=document.querySelector('select[name='+n+']');var o=s&&s.options[s.selectedIndex];return !!o&&o.value!==''&&new RegExp(rx,'i').test(o.text.trim());},{timeout:600,arg:{n,rx},settle:150})){if(!PICKS.some(p=>p.n===n))PICKS.push({n,rx});return 1;}
+  }
+  console.log(PLATE+': WAIT TIMEOUT '+n+' pick did not hold ('+rx+'), going on as before');return 0;
+ };
  try{
   await page.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRadjuster&fuseaction=dsp_estmain&caseid=${D.cid}&extid=${D.extid}&${SESS}`,{waitUntil:'domcontentloaded'});
-  await page.waitForTimeout(4500);
+  // ready = the page's own script has filled the Manager / Adjuster lists (it clears typed boxes when it runs). Ceiling 6 s (was 4.5 s fixed).
+  if(!(await pollUntil(page,()=>{var m=document.querySelector('select[name=ddlbMGRNAME]'),a=document.querySelector('select[name=ddlbADJNAME]');return document.readyState==='complete'&&!!m&&m.options.length>1&&!!a&&a.options.length>1;},{timeout:6000,settle:300}))) console.log(PLATE+': WAIT TIMEOUT Manager / Adjuster lists not filled (6 s), going on as before');
   await T('sleFILENO',D.adjFile);await T('sleASGMT',TODAY);await T('sleINSPECT',TODAY);await T('sleNUM_REPDAYS','25');await T('mleINSPECTAT',D.inspectAt);await T('sleRESERVE',D.reserve);
   const NM='mgr='+await SVname('ddlbMGRNAME',(process.env.MGR||'VINCENT KANG'))+' adj='+await SVname('ddlbADJNAME',(process.env.ADJ||'Terrence Chia'));
   await T('slePoliceRef',D.police);await T('slePOLICERPTDT',D.policeDate);await SVhour('slePOLICERPTTM',D.policeTimeBand);
   await T('vaCDPOLICESTATION',D.policeStation);await SVany('slePOLICEDCODE');
-  await SV('ddlbFault','Third Party');await SV('ddlbDAMTYPE',D.damType||'Collision');await page.waitForTimeout(1200);await SV('ddlbCollType',D.collType||'Private');await page.waitForTimeout(800);await SV('ddlbLossDesc',D.lossDescCat);
-  await page.evaluate(()=>{var e=document.querySelector('[name=mleLossDesc]');if(e)e.value='';var a=document.querySelector('[name=AddLD]');if(a)a.click();});await page.waitForTimeout(600);
+  await SV('ddlbFault','Third Party');await SVwait('ddlbDAMTYPE',D.damType||'Collision');await SVwait('ddlbCollType',D.collType||'Private');await SVwait('ddlbLossDesc',D.lossDescCat);
+  await page.evaluate(()=>{var e=document.querySelector('[name=mleLossDesc]');if(e)e.value='';var a=document.querySelector('[name=AddLD]');if(a)a.click();});await pollUntil(page,()=>!!((document.querySelector('[name=mleLossDesc]')||{}).value),{timeout:1000,settle:100}); // AddLD copies the chosen text in a moment; none = the fallback text below
+
   const ld=await page.evaluate(()=>(document.querySelector('[name=mleLossDesc]')||{}).value);if(!ld){var lp=/rear/i.test(D.impact||D.lossDescCat)?'REAR':/front|(^|[^a-z])on([^a-z]|$)/i.test(D.impact||D.lossDescCat)?'ON':'SIDE';await T('mleLossDesc','COLLISION- HEAD TO '+lp+' (INSURED HIT TP)');}
   // Takaful template: mleLossDesc is a SELECT of cause phrases ("our vehicle/driver" = at-fault) — pick D.lossSelect
   if(D.lossSelect)await page.evaluate((v)=>{var s=document.querySelector('[name=mleLossDesc]');if(s&&s.tagName==='SELECT'){var o=[...s.options].find(x=>new RegExp(v,'i').test(x.text));if(o){s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();}}},D.lossSelect);
@@ -63,7 +80,7 @@ async function reportOne(ctx,PLATE){
   else{
     // 1) switch claimant name-type radio to Company (value 1) -> re-renders ID options to include Co Reg No
     await page.evaluate(function(){var r=document.querySelector('input[name=sleCLMnmsel][value="1"]');if(r){r.checked=true;if(r.click)r.click();r.dispatchEvent(new Event('change',{bubbles:true}));}});
-    await page.waitForTimeout(1200);
+    await pollUntil(page,()=>{var s=document.querySelector('select[name=sleCLMID1sel]');return !s||[...s.options].some(function(o){return o.value==='1'||/co\.?\s*reg|company|business|roc|ssm/i.test(o.text);});},{timeout:3000,settle:100}); // the ID list is redrawn for a company
     // 2) name + ID-type = Co Reg No (value 1) + raw company reg
     await T('sleCLMnm',D.claimant.name);
     await page.evaluate(function(){var s=document.querySelector('select[name=sleCLMID1sel]');if(s){var co=[...s.options].find(function(o){return o.value==='1'||/co\.?\s*reg|company|business|roc|ssm/i.test(o.text)});if(co){s.value=co.value;s.dispatchEvent(new Event('change',{bubbles:true}));if(s.onchange)s.onchange();}}});
@@ -86,16 +103,16 @@ async function reportOne(ctx,PLATE){
   for(const f of ['ddlbFLTTYPEID','ddlbFRTTYPEID','ddlbRLTTYPEID','ddlbRRTTYPEID'])await SV(f,'Michelin');
   await T('sleFTYRESIZE','175/65 R17');await T('sleRTYRESIZE','175/65 R17');for(const f of ['sleFLTREAD','sleFRTREAD','sleRLTREAD','sleRRTREAD'])await T(f,'6.00');await T('sleSPTREAD','8.00');
   await SV('cbxTL',(D.TL==='Yes'||D.TL===true)?'^Yes':'^No');(await SV('ddlbLABTYPE',D.veh.body.replace(/[()]/g,'.')))||await SVonly('ddlbLABTYPE');await SV('ddlbPATYPEID','Solid');await T('LIABLEPC','100.00');
-  await SV('ddlbIState',D.insured.state);await page.waitForTimeout(500);await SV('ddlbICity',D.insured.city);await page.waitForTimeout(400);
-  await SV('ddlbDState',D.insDriver.state||D.insured.state);await page.waitForTimeout(500);await SV('ddlbDCity',D.insDriver.city||D.insured.city);await page.waitForTimeout(400);
-  await SV('ddlbCLMState',D.claimant.state);await page.waitForTimeout(500);await SV('ddlbCLMCity',D.claimant.city);await page.waitForTimeout(400);await SV('ddlbCMDState',D.claimant.state);await page.waitForTimeout(500);await SV('ddlbCMDCity',D.claimant.city);await page.waitForTimeout(400);
-  await SV('ddlbLossState',D.lossState);await page.waitForTimeout(600);await SV('ddlbLOSSCITY',D.lossCity);await page.waitForTimeout(500);
+  // all five states first, then the cities: the city lists load side by side instead of one after the other
+  await SV('ddlbIState',D.insured.state);await SV('ddlbDState',D.insDriver.state||D.insured.state);await SV('ddlbCLMState',D.claimant.state);await SV('ddlbCMDState',D.claimant.state);await SV('ddlbLossState',D.lossState);const tState=Date.now();
+  await SVwait('ddlbICity',D.insured.city);await SVwait('ddlbDCity',D.insDriver.city||D.insured.city);await SVwait('ddlbCLMCity',D.claimant.city);await SVwait('ddlbCMDCity',D.claimant.city);await SVwait('ddlbLOSSCITY',D.lossCity);
   await T('sleIPostCode',D.insured.postcode);await T('sleDPostCode',D.insDriver.postcode||D.insured.postcode);await T('sleCLMPostCode',D.claimant.postcode);await T('sleCMDPostCode',D.claimant.postcode);await T('sleAPcode',D.lossPostcode);
   // Some templates (e.g. Takaful Malaysia) require Driver License No + Address 2 for all parties — fill "-" (user 2026-08-17)
   for(const f of ['sleILicenseNo','sleDLicenseNo','sleCLMLicenseNo','sleCMDLicenseNo'])await T(f,'-');
   for(const f of ['sleIAddr2','sleDAddr2','sleCLMAddr2','sleCMDAddr2'])await T(f,'-');
   if(!DO){await page.close();return PLATE+': filled (dry)\n'+PLATE+': names '+NM;}
   let fa='',rounds=[];
+  const CORE={sleFILENO:D.adjFile,sleRESERVE:D.reserve,slePoliceRef:D.police,mleINSPECTAT:D.inspectAt};if(!D.isCompanyInsured)CORE.sleInm=D.insured.name;
   // GST Registered? = No for both Insured and TP/Claimant (user rule 2026-08-10)
   await radio('rdInsuredGstReg','No');await radio('rdTPGstReg','No');
   // minimal claimant-driver form (no phone field, e.g. chain-collision cases): tick COPYCLAIMANT so CMD inherits claimant contact
@@ -105,15 +122,20 @@ async function reportOne(ctx,PLATE){
   // user rule 2026-09-16: any missing/empty RED required text box -> fill "-" (e.g. company-claimant sleCLMLicenseNo, SALPERC that engine's explicit list didn't cover)
   await page.evaluate(()=>{document.querySelectorAll('input[type=text][chkrequired],textarea[chkrequired]').forEach(function(e){if(e.offsetParent!==null&&!((e.value||'').trim())){e.value='-';e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}});});await page.waitForTimeout(300);
   const guessed=new Set();
+  // the boxes typed first must still hold their text (a page script that clears boxes late must not make Save post them empty): retype what is not, at most 2 times
+  for(let k=0;k<2;k++){const bad=await page.evaluate((C)=>Object.keys(C).filter(function(n){var e=document.querySelector('[name='+n+']');return e&&C[n]!=null&&C[n]!==''&&e.value!==String(C[n]);}),CORE);if(!bad.length)break;for(const n of bad)await T(n,CORE[n]);}
+  // same for the picks of the dependent lists, not earlier than 1.5 s after the last state change (the lists refill within that time; the fields in between usually take longer)
+  {const left=1500-(Date.now()-tState);if(left>0)await page.waitForTimeout(left);}
+  for(let k=0;k<2;k++){const lost=await page.evaluate((P)=>P.filter(function(p){var s=document.querySelector('select[name='+p.n+']');var o=s&&s.options[s.selectedIndex];return s&&!(o&&o.value!==''&&new RegExp(p.rx,'i').test(o.text.trim()));}),PICKS);if(!lost.length)break;for(const p of lost)await SVwait(p.n,p.rx);}
   for(let attempt=0;attempt<7;attempt++){
-    await page.waitForTimeout(500);
     await page.evaluate(()=>{try{SaveReport(1);}catch(e){}});
-    await page.waitForTimeout(3200);
+    // answered = the page moved on, or a message with OK is showing. Ceiling 6 s (was 3.2 s fixed)
+    if(!(await pollUntil(page,()=>/fuseaction=dsp_(selection|details)/i.test(location.href)||!![...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null),{timeout:6000,settle:200}))) console.log(PLATE+': WAIT TIMEOUT no answer to Save (6 s), going on as before');
     fa=(page.url().match(/fuseaction=([a-z_]+)/i)||[])[1];
     if(fa==='dsp_selection'||fa==='dsp_details')break;
     const msg=await page.evaluate(()=>{var ok=[...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null);if(ok){var box=ok.closest('div,table,form')||ok.parentElement;return (box.innerText||'').replace(/\s+/g,' ').trim().slice(0,140);}return '';});
     await page.evaluate(()=>{var t=[...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null);if(t)t.click();});
-    await page.waitForTimeout(1200);
+    await pollUntil(page,()=>![...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null),{timeout:1200,settle:0});
     const rb=await fillRedBoxes();
     rb.filled.filter(x=>/=sel\?$/.test(x)).forEach(x=>guessed.add(x.replace(/=sel\?$/,'')));   // review r17: a labour type / city / state picked as the first option is told
     rounds.push('['+attempt+'] '+(msg||'?')+' -> '+JSON.stringify(rb.filled)+(rb.unknown.length?' UNK:'+JSON.stringify(rb.unknown):''));

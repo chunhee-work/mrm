@@ -1,5 +1,6 @@
 import { chromium } from 'playwright-core';
 import { readFileSync } from 'fs';
+import { pollUntil, clickOks } from './waitready.mjs';
 const PLATES=process.argv[2].split(',');
 const SESS=readFileSync(process.argv[3],'utf8').trim();
 const R=JSON.parse(readFileSync(process.argv[4],'utf8'));
@@ -11,23 +12,42 @@ async function one(ctx,PLATE){
   if(!/([\d.]+)\s*yr\(s\)\s*-\s*(\d+)%/.test(D.betterment||'')) return PLATE+': STOP no betterment read from Merimen (narratives not saved)';
   const N=narrs(D); const url=`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRadjuster&fuseaction=dsp_estmain&caseid=${D.cid}&extid=${D.extid}&${SESS}`;
   const page=await ctx.newPage(); page.on('dialog',async d=>{await d.accept().catch(()=>{});});
+  const slots=Object.keys(N);
+  // runs IN the page: open the Narratives tab and wait until every slot's tick box and text box is drawn (the page draws them after its own
+  // script is ready; a slot not drawn yet used to be skipped silently = a half-filled save). A tab clicked before the page is ready does
+  // nothing, so it is clicked again every 1.5 s while no slot is there. Ceiling 10 s (was 4 s + 2.2 s fixed).
+  const OPEN=(slots)=>{var have=slots.filter(function(s){return document.querySelector('[name=mlePara'+s+']')&&document.querySelector('input[name=cbxNarr][value="'+s+'"]');});
+    if(have.length===slots.length)return true;
+    if(!have.length&&(!window.__nc||Date.now()-window.__nc>1500)){window.__nc=Date.now();var t=[...document.querySelectorAll('[onclick*="mseClick"]')].find(e=>/Narratives/.test(e.innerText||''));if(t)t.click();}
+    return false;};
+  async function load(){
+    await page.goto(url,{waitUntil:'domcontentloaded'});
+    if(!(await pollUntil(page,OPEN,{timeout:10000,arg:slots,settle:300}))) console.log(PLATE+': WAIT TIMEOUT narrative boxes not all drawn (10 s), going on as before');
+  }
+  // what FILL set is still there (a box the page redraws would lose it); pollUntil reads twice, 300 ms apart
+  const SAME=(N)=>Object.keys(N).every(function(slot){var cb=document.querySelector('input[name=cbxNarr][value="'+slot+'"]');var para=document.querySelector('[name=mlePara'+slot+']');var tt=document.querySelector('[name=AWTitle'+slot+']');
+    return !!cb&&cb.checked&&!!para&&para.value===N[slot]&&(!tt||tt.value===(slot==='530'?'WITHOUT PREJUDICE':'TOTAL LOSS'));});
+  // the same test as the VERIFY line: ticked + more than 5 characters
+  const FILLED=(slots)=>slots.every(function(slot){var cb=document.querySelector('input[name=cbxNarr][value="'+slot+'"]');var para=document.querySelector('[name=mlePara'+slot+']');return !!cb&&cb.checked&&!!para&&para.value.trim().length>5;});
   try{
+    await load();
+    let chk='';
     for(let attempt=0;attempt<2;attempt++){
-      await page.goto(url,{waitUntil:'domcontentloaded'}); await page.waitForTimeout(4000);
-      await page.evaluate(()=>{var t=[...document.querySelectorAll('[onclick*="mseClick"]')].find(e=>/Narratives/.test(e.innerText||''));if(t)t.click();});
-      await page.waitForTimeout(2200);
-      await page.evaluate((N)=>{var isTL=!N[540];Object.keys(N).forEach(function(slot){var cb=document.querySelector('input[name=cbxNarr][value="'+slot+'"]');if(cb&&!cb.checked)cb.click();var para=document.querySelector('[name=mlePara'+slot+']');if(para){para.value=N[slot];para.dispatchEvent(new Event('change',{bubbles:true}));}if(slot==='530'){var tt=document.querySelector('[name=AWTitle530]');if(tt){tt.value='WITHOUT PREJUDICE';tt.dispatchEvent(new Event('change',{bubbles:true}));}}if(slot==='550'){var t5=document.querySelector('[name=AWTitle550]');if(t5){t5.value='TOTAL LOSS';t5.dispatchEvent(new Event('change',{bubbles:true}));}}});},N);
-      await page.waitForTimeout(700);
+      // save once; save again only when the reload check below says it did not stick
+      const FILL=(N)=>{var isTL=!N[540];Object.keys(N).forEach(function(slot){var cb=document.querySelector('input[name=cbxNarr][value="'+slot+'"]');if(cb&&!cb.checked)cb.click();var para=document.querySelector('[name=mlePara'+slot+']');if(para){para.value=N[slot];para.dispatchEvent(new Event('change',{bubbles:true}));}if(slot==='530'){var tt=document.querySelector('[name=AWTitle530]');if(tt){tt.value='WITHOUT PREJUDICE';tt.dispatchEvent(new Event('change',{bubbles:true}));}}if(slot==='550'){var t5=document.querySelector('[name=AWTitle550]');if(t5){t5.value='TOTAL LOSS';t5.dispatchEvent(new Event('change',{bubbles:true}));}}});};
+      let same=false;
+      for(let k=0;k<3&&!same;k++){await page.evaluate(FILL,N); same=await pollUntil(page,SAME,{timeout:1500,arg:N,settle:300});}
+      if(!same) console.log(PLATE+': WAIT TIMEOUT narrative boxes do not hold the text (3 tries), saving as before');
       await page.evaluate(()=>{try{SaveReport(1);}catch(e){}});
-      await page.waitForTimeout(6000);
-      for(let i=0;i<4;i++){const ok=await page.evaluate(()=>{const t=[...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null);if(t){t.click();return true;}return false;});if(!ok)break;await page.waitForTimeout(1300);}
-      await page.waitForTimeout(1200);
+      if(!(await pollUntil(page,()=>!![...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null),{timeout:6000,settle:0}))) console.log(PLATE+': WAIT TIMEOUT no OK after Save (6 s), checked on the reload below');
+      await clickOks(page,{max:4,gap:1300});
+      await page.waitForLoadState('networkidle',{timeout:1200}).catch(()=>{}); // the save round-trip may still be in flight once the OK is gone
+      // reload check (kept): every text must be there again, ticked
+      await load();
+      await pollUntil(page,FILLED,{timeout:2200,arg:slots,settle:300}); // texts may be drawn a moment after their boxes; after a save that did not stick this ends at 2.2 s
+      chk=await page.evaluate((slots)=>{return slots.map(function(slot){var cb=document.querySelector('input[name=cbxNarr][value="'+slot+'"]');var para=document.querySelector('[name=mlePara'+slot+']');return slot+':'+(cb&&cb.checked?'✓':'✗')+(para&&para.value.trim().length>5?'T':'0');}).join(' ');},slots);
+      if(slots.every(s=>chk.indexOf(s+':✓T')>=0)) break;
     }
-    // verify
-    await page.goto(url,{waitUntil:'domcontentloaded'}); await page.waitForTimeout(4000);
-    await page.evaluate(()=>{var t=[...document.querySelectorAll('[onclick*="mseClick"]')].find(e=>/Narratives/.test(e.innerText||''));if(t)t.click();});
-    await page.waitForTimeout(2200);
-    const chk=await page.evaluate((slots)=>{return slots.map(function(slot){var cb=document.querySelector('input[name=cbxNarr][value="'+slot+'"]');var para=document.querySelector('[name=mlePara'+slot+']');return slot+':'+(cb&&cb.checked?'✓':'✗')+(para&&para.value.trim().length>5?'T':'0');}).join(' ');},Object.keys(N));
     await page.close(); return PLATE+' VERIFY: '+chk;
   }catch(e){await page.close().catch(()=>{});return PLATE+': ERR '+e.message.slice(0,45);}
 }

@@ -1,10 +1,11 @@
 // Step 2 + estimate details for ONE case in ONE tab (2026-12-06, replaces the chain tickall -> selstate -> gonext -> addparts ->
-// estfill -> setqty -> setcmt -> fillempty -> delrow -> rows/cmtread/emptycond/adjtotal: 9+ tabs and 7 saves became 1 tab, 3 saves).
+// estfill -> setqty -> setcmt -> fillempty -> delrow -> rows/cmtread/emptycond/adjtotal: 9+ tabs and 7 saves became 1 tab, 3 saves;
+// Mac 2026-12-22: 1 selection save + 2 details saves, and it repairs itself once, see part 3).
 // usage: node applyall.mjs <cid> <extid> session_base.txt <s2/applyall_<P>.json> <PLATE>
 //   the JSON: {CP,N,R,CM, manual:[[group,desc,price,qty,cmt]], qty:{name:n}, cmt:{name:text}, delete:[row names]}
 // Waits end on a condition (page loaded, button gone), not on fixed sleeps. The last line is `RESULT {json}`:
 //   {ok, why:[...], sel:{CP,CL,CLR,CM,btns}, notTicked, notOnPage, keptOther, labourNotTicked, rows:[7 fields as rows.mjs], cmt:[[name,comment]],
-//    empty:[...], total}
+//    empty:[...], noRow:[plan keys with no row], priceOff:[...], notDeleted:[...], total}
 // ok=false or no RESULT line -> apply_plan.py runs the old chain for that case (every step of it skips what is already there).
 // Website repo (chunhee-work/mrm, 2026-12-06): used only with APPLYALL=1 (apply_plan.py). STAGE=sel does steps 1-2 only (tick +
 // read-back + Next), STAGE=det steps 3-5 only (details, read-back, total): apply_plan.py prices the manual rows by code
@@ -68,9 +69,11 @@ const state=()=>page.evaluate(({T,LAB})=>{const lab=eval(LAB);const o={};const a
   for(const [k,nm] of [['N','CL'],['R','CLR'],['CM','CM']]){const pg=new Set(all[nm].map(lab));for(const l of (T[k]||[]))if(!pg.has(l))gone.push(k+' '+l);}
   return {sel:o,miss,gone,n:all.CP.length};},{T,LAB});
 const clk=rx=>page.evaluate((rx)=>{const t=[...document.querySelectorAll('td[onclick]')].filter(e=>/MClk/.test(e.getAttribute('onclick'))).find(e=>new RegExp(rx).test((e.value||e.textContent||'').trim()));if(t){t.click();return 1}return 0},rx);
+// one key for a manual row's name, on the page and in the plan: a double or trailing space in the plan looked like a lost row (it was added again)
+const mkey=(s)=>String(s).replace(/\s+/g,' ').trim().toLowerCase();
 const saveDetails=async()=>{const n0=navs;await page.evaluate(()=>{document.querySelectorAll('img').forEach(im=>im.style.pointerEvents='none');});
   await page.getByText('Save',{exact:true}).first().click({force:true}).catch(()=>{});await settle(n0,{quiet:1500,nonav:6500});};
-let R={ok:false,why,sel:{},notTicked:[],rows:[],cmt:[],empty:[],total:null};
+let R={ok:false,why,sel:{},notTicked:[],rows:[],cmt:[],empty:[],noRow:[],priceOff:[],notDeleted:[],total:null};
 try{
 if(DO_SEL){
 // ---------- 1 Select Parts: tick parts + labour + misc, Save, Thatcham ----------
@@ -91,7 +94,9 @@ if(st.n&&st.miss.some(m=>/^(CP|CM) /.test(m))){   // review round 17: no re-tick
     // 2026-12-05 b14 review (Door Mirror planned, never ticked): read back, tick what is missing, save again with the old slow waits
   console.log('not ticked after save 1:',JSON.stringify(st.miss));
   // the retry ticks only the missing parts / misc: a second click on labour could swap the N/R column Merimen kept
-  const mv=k=>st.miss.filter(m=>m.startsWith(k+' ')).map(m=>m.slice(k.length+1));await tick({CP:mv('CP'),N:[],R:[],CM:mv('CM')});n0=navs;if(!await clk('^Save$'))why.push('no Save button for the re-tick');await settle(n0,{quiet:6000,nonav:11000});if(await asShowing())why.push('Thatcham Apply & Submit still showing after the second Save');
+  const mv=k=>st.miss.filter(m=>m.startsWith(k+' ')).map(m=>m.slice(k.length+1));await tick({CP:mv('CP'),N:[],R:[],CM:mv('CM')});
+  // Mac 2026-12-22: saved again only when a missing part / misc could be ticked now (a Save with nothing new cost 17 s)
+  const s2=await state();if(st.miss.some(m=>/^(CP|CM) /.test(m)&&!s2.miss.includes(m))){n0=navs;if(!await clk('^Save$'))why.push('no Save button for the re-tick');await settle(n0,{quiet:6000,nonav:11000});if(await asShowing())why.push('Thatcham Apply & Submit still showing after the second Save');}
   await open(SEL,'input[type=checkbox][name=CP]');st=await state();}
 if(!st.n){why.push('Select Parts did not load after the Save (logged out?)');st.gone=[];st.miss=[];}   // a blank page is not "everything gone"
 R.sel=st.sel;R.notTicked=st.miss;R.notOnPage=st.gone;
@@ -147,9 +152,28 @@ if(why.length)throw new Error('selfail');
 }
 if(DO_SEL&&!DO_DET){R.ok=!why.length;lap('done (sel)');}
 if(DO_DET){
-// ---------- 3 details: paint popup (own Save), then everything else in ONE Save ----------
-await open(DET,'[name=PROWCNT]');
-const paint=await (async()=>{const pre=await page.evaluate(()=>({f:typeof PWEdit==='function',c:((window.gPWM||{})[0]||{}).manCustom||''}));
+// ---------- 3 details ----------
+// 2026-12-22 (b19 QCL288: new manual rows lost condition and comment, the case went to the old chain). Save 1 = new manual rows + paint popup;
+// save 2 = conditions, comments, qty, prices, misc, set on rows the server already knows. Then the same rules read everything back; what did not
+// stick is set once more in ONE repair save. Only what is still wrong after that goes to `why`.
+const ready=async()=>{if(SLOW)return;const rd=()=>page.evaluate(()=>{const n=+(document.querySelector('[name=PROWCNT]')||{}).value||0;const v=[];let late=0;
+    for(let i=1;i<=n;i++){const p=document.querySelector('[name=PPT'+i+']');if(!p)continue;v.push(p.value);if(!p.value&&[...p.closest('tr').querySelectorAll('td')].some(c=>/^\d[\d,]*\.\d\d\s*F$/.test(c.innerText.trim())))late++;}
+    return {v:v.join('|'),ok:!late&&(!v.length||v.some(Boolean))};}).catch(()=>null);
+  let a=await rd();for(let k=0;k<10;k++){await page.waitForTimeout(500);const z=await rd();if(a&&z&&z.ok&&z.v===a.v)return;a=z;}console.log('details: prices still filling after 5 s');};
+const openDet=async()=>{await open(DET,'[name=PROWCNT]');await ready();};
+const readRows=()=>page.evaluate(()=>{const n=+(document.querySelector('[name=PROWCNT]')||{}).value||0;const o=[],x=[];   // row format of rows.mjs
+  const parseArgs=s=>{const o=[];let i=0;while(i<s.length){while(s[i]===','||s[i]===' ')i++;if(s[i]==='"'){let j=i+1,v='';while(j<s.length&&s[j]!=='"'){if(s[j]==='\\'){v+=s[j+1];j+=2;continue}v+=s[j++];}o.push(v);i=j+1;}else{let j=i;while(j<s.length&&s[j]!==',')j++;o.push(s.slice(i,j).trim());i=j;}}return o;};
+  const tx=document.createElement('textarea');const dec=t=>{tx.innerHTML=t;return tx.value.replace(/\s+/g,' ').trim();};
+  const pg={};for(const sc of document.querySelectorAll('script'))for(const m of (sc.textContent||'').matchAll(/\bPG\(((?:"(?:[^"\\]|\\.)*"|[^;"])*)\);/g)){const a=parseArgs(m[1]);if(a.length<14)continue;(pg[dec(a[4])]=pg[dec(a[4])]||[]).push(!String(a[7]||'').trim());}
+  const seenK={};for(let i=1;i<=n;i++){const pt=document.querySelector('[name=PPT'+i+']');if(!pt)continue;const tr=pt.closest('tr');
+    const e=document.getElementById('PDS'+i)||document.getElementById('PTDS'+i);const full=(e?(e.tagName==='INPUT'?e.value:e.textContent):tr.cells[1].textContent).replace(/\s+/g,' ').trim();
+    const d0=(e?(e.tagName==='INPUT'?e.value:((e.childNodes[0]||{}).textContent||'')):full).replace(/\s+/g,' ').trim();const sk=(seenK[d0]=(seenK[d0]||0)+1)-1;
+    const kind=(e&&e.tagName==='INPUT')||((pg[d0]||[])[sk])?'manual':(Object.keys(pg).length?'catalogue':null);
+    const td=(e&&e.closest('td'))||tr.cells[1];const cm=(td&&td.querySelector('input.clsCmmt'))||tr.querySelector('input.clsCmmt');
+    o.push([full.slice(0,45),(document.querySelector('[name=PBT'+i+']')||{}).value,pt.value,(document.querySelector('[name=PDC'+i+']')||{}).value,full,kind,cm?cm.value:'']);
+    x.push({key:d0,man:(e&&e.tagName==='INPUT')||!!document.querySelector('[name=PPN'+i+']'),list:[...tr.querySelectorAll('td')].map(c=>c.innerText.trim()).find(t=>/^\d[\d,]*\.\d\d\s*F$/.test(t))||'',cmt:cm?cm.value:''});}
+  return {rows:o,x,cmt:[...document.querySelectorAll('input.clsCmmt')].map(c=>{const td=c.closest('td');return [(((td&&td.childNodes[0])||{}).textContent||'').trim(),c.value];}),paint:((window.gPWM||{})[0]||{}).manCustom||''};});
+const paintPopup=async()=>{const pre=await page.evaluate(()=>({f:typeof PWEdit==='function',c:((window.gPWM||{})[0]||{}).manCustom||''}));
   if(!pre.f)return 'noPWEdit';if(pre.c==='anything')return 'already';
   await page.evaluate(()=>PWEdit(0,0));await page.waitForSelector('#slePNTMAN',{state:'attached',timeout:8000}).catch(()=>{});await page.waitForTimeout(300);
   const s=await page.evaluate(()=>{const m=document.getElementById('slePNTMAN');if(!m)return 'noPopup';m.value='-1';m.dispatchEvent(new Event('change',{bubbles:true}));
@@ -157,112 +181,112 @@ const paint=await (async()=>{const pre=await page.evaluate(()=>({f:typeof PWEdit
     const k=document.getElementById('slePNTCONSUM');if(k&&k.checked)k.click();
     const sb=[...document.querySelectorAll('input[type=button]')].find(e=>e.value==='Submit'&&/PWSubmitConfirm/.test(e.getAttribute('onclick')||''));if(!sb)return 'noSubmit';sb.click();return 'submitted';});
   if(s!=='submitted')return s;
-  await settle(navs,{quiet:1500,nonav:SLOW?6000:3500});
+  // Submit -> confirm box -> retrieval -> "Retrieval completed!" box. 2026-12-22: go on as soon as the row reads "anything", nothing is left to press and
+  // that has held for 1 s (was 3.5 s every time). When the row never says so, the old limit (3.5 s, the last 1.5 s of them quiet) ends the wait.
+  // A page without that row (TBD5045) gets 6 s, the time estfill.mjs gives it.
+  {const t0=Date.now();let n=navs,last=t0,since=0;const row=await page.evaluate(()=>!!document.getElementById('pwm_man0')).catch(()=>true);
+   while(Date.now()-t0<40000){await page.waitForTimeout(200);
+     const st=await page.evaluate(()=>{const ok=[...document.querySelectorAll('input,button')].find(e=>/^(OK|Ok)$/.test((e.value||e.innerText||'').trim())&&e.offsetParent!==null);if(ok){ok.click();return 'ok';}
+       return document.readyState!=='complete'?'load':/anything/.test((document.getElementById('pwm_man0')||{}).innerText||'')?'set':'idle';}).catch(()=>'load');
+     if(navs!==n||st==='ok'||st==='load'){n=navs;last=Date.now();since=0;continue;}
+     if(st==='set'){since=since||Date.now();if(Date.now()-since>=(SLOW?3000:1000))break;continue;}
+     since=0;if(Date.now()-t0>=(SLOW||!row?6000:3500)&&Date.now()-last>=1500){console.log('paint: the row does not read "anything" after',((Date.now()-t0)/1000).toFixed(1)+' s');break;}}}
   const man=await page.evaluate(()=>(document.getElementById('pwm_man0')||{}).innerText||'?');
-  await saveDetails();await open(DET,'[name=PROWCNT]');return 'man='+man;})();
-console.log('paint',paint);lap('paint');
-// manual rows (skip the ones already there)
+  return 'man='+man;};
+await openDet();const d0=await readRows();let paint=await paintPopup();console.log('paint',paint);
+// manual rows (skip the ones already there; two planned copies of one name = two rows)
 // 2026-12-06 (WYP5152 test): a SAVED manual row is plain text (td PTDS<i>) + a part-number input PPN<i>, no PDS<i> input ->
-// it was not seen and a second run added the row again. Manual row = PDS<i> input (not saved yet) or PPN<i> (saved).
-const existing=await page.evaluate(()=>{const n=+document.querySelector('[name=PROWCNT]').value;const o=[];for(let i=1;i<=n;i++){const d=document.getElementById('PDS'+i),td=document.getElementById('PTDS'+i);if(d&&d.value)o.push(d.value.trim().toLowerCase());else if(td&&document.querySelector('[name=PPN'+i+']'))o.push(((td.childNodes[0]||{}).textContent||'').replace(/\s+/g,' ').trim().toLowerCase());}return o;});
+// it was not seen and a second run added the row again. Manual row = PDS<i> input (not saved yet) or PPN<i> (saved): readRows' `man`.
 // playbook 07 "Same catalogue item needed twice": the manual copy takes the catalogue row's price
-// (2026-12-06 WYP5152 test: the planner priced the Door Striker copy 8.80, the catalogue row is 384.20)
-const catPrice=await page.evaluate(()=>{const n=+document.querySelector('[name=PROWCNT]').value;const o={};for(let i=1;i<=n;i++){const td=document.getElementById('PTDS'+i),pt=document.querySelector('[name=PPT'+i+']');
-  if(!td||!pt||document.querySelector('[name=PPN'+i+']'))continue;const k=((td.childNodes[0]||{}).textContent||'').replace(/\s*\[.*$/,'').replace(/\s+/g,' ').trim().toLowerCase();
-  const v=parseFloat(String(pt.value).replace(/,/g,''));if(k&&v>0&&!(k in o))o[k]=String(pt.value).replace(/,/g,'');}return o;});
-let added=0;
-for(const [g,desc,price0,qty,cmt] of (T.manual||[])){if(existing.includes(String(desc).toLowerCase()))continue;
-  const cp=T.codePrices?undefined:catPrice[String(desc).toLowerCase()],price=cp||price0;if(cp&&parseFloat(cp)!==parseFloat(price0))console.log('manual copy price',desc,price0,'->',cp);
+// (2026-12-06 WYP5152 test: the planner priced the Door Striker copy 8.80, the catalogue row is 384.20); not with T.codePrices
+const grp=(a,b)=>(parseInt(a[0])||0)-(parseInt(b[0])||0);const MP={},todo=[];
+{const cat={},ex={},pl={};d0.x.forEach((r,i)=>{const pr=d0.rows[i][2];if(r.man){const k=mkey(r.key);(ex[k]=ex[k]||[]).push({cmt:r.cmt,price:pr});}
+   else{const k=r.key.replace(/\s*\[.*$/,'').toLowerCase(),v=(r.list||pr||'').replace(/[^\d.]/g,'');if(parseFloat(v)>0&&!(k in cat))cat[k]=v;}});
+ for(const m of (T.manual||[]).slice().sort(grp)){const k=mkey(m[1]);(pl[k]=pl[k]||[]).push(m);}
+ for(const k in pl){const e=(ex[k]||[]).slice(),slot=pl[k].map(m=>{const j=e.findIndex(y=>m[4]&&y.cmt===String(m[4]));return j<0?null:e.splice(j,1)[0];});
+  MP[k]=pl[k].map((m,j)=>{const s=slot[j]||e.shift();if(s)return s.price;const cp=T.codePrices?undefined:cat[k],p=cp||m[2];if(cp&&parseFloat(cp)!==parseFloat(m[2]))console.log('manual copy price',m[1],m[2],'->',cp);todo.push([m[0],m[1],p,m[3],m[4]]);return String(p==null?'':p);});}
+ if(!todo.length)for(const k in MP)delete MP[k];}
+todo.sort(grp);let added=0;
+// The row never read "anything": manual rows added on this page are not saved (TBD5045, 3 of 3 lost). Save the paint, add them on a fresh page.
+if(todo.length&&paint.startsWith('man=')&&!/anything/.test(paint)){await saveDetails();lap('paint saved');await openDet();}
+const addRows=async list=>{for(const [g,desc,price,qty,cmt] of list){
   const r=await page.evaluate(({g,desc,price,qty,cmt})=>{const gp=document.getElementById('PADDGP');gp.setAttribute('KEY',g);gp.value=oest.PGrp[g];
     document.getElementById('PADDDS').value=desc;document.getElementById('PADDPT').value=price;
     try{PCloneRow(null,true);}catch(e){return 'ERR '+e.message;}
     const row=document.getElementById('PROWCNT').value;
     if(qty&&qty!=='1'){const q=document.getElementsByName('PBT'+row)[0];if(q){q.value=qty;if(typeof FormStoreUpdate==='function')FormStoreUpdate(q);q.dispatchEvent(new Event('change',{bubbles:true}));}}
-    if(cmt){const c=document.getElementById('PCM'+row);if(c){c.value=cmt;if(c.onblur)c.onblur();}}
     return 'ok';},{g:String(g),desc,price:String(price==null?'':price),qty:String(qty||'1'),cmt:cmt||''});
   if(r!=='ok'){console.log(desc,r);why.push('manual row failed: '+desc+' '+r);}else added++;await page.waitForTimeout(200);
-  for(let i=0;i<2;i++){const ok=await page.evaluate(()=>{const t=[...document.querySelectorAll('input,button')].find(e=>/^OK$/.test((e.value||e.innerText||'').trim())&&e.offsetParent!==null);if(t){t.click();return true;}return false;});if(!ok)break;await page.waitForTimeout(400);}}
-console.log('added',added,'of',(T.manual||[]).length,'(existing',existing.length+')');
-// conditions + misc prices + qty + comments (by ROW TYPE, not by page order) + deletes, all on the open page
-const set=await page.evaluate(({COND,MISC,T})=>{eval(COND);eval(MISC);const o={pdc:0,misc:[],qty:[],cmt:[],del:[]};
-  const n=+document.querySelector('[name=PROWCNT]').value;const norm=s=>(s||'').replace(/\s+/g,' ').trim();
-  const man={};for(const m of (T.manual||[]).slice().sort((a,b)=>(parseInt(a[0])||0)-(parseInt(b[0])||0))){const k=String(m[1]).toLowerCase();(man[k]=man[k]||[]).push(m);}const mseen={};// WUH1984 (2026-12-11): two manual copies of one name (Door Striker 50 Rear LH + 90 Rear RH) -> a list in group order; the map kept only the last, both rows got "Rear RH"
-  const C=T.cmt||{},Q=T.qty||{},D=(T.delete||[]).map(norm);
-  const rows=[];for(let i=1;i<=n;i++){const pt=document.querySelector('[name=PPT'+i+']');if(!pt)continue;const inp=document.getElementById('PDS'+i),td=document.getElementById('PTDS'+i);const e=td||inp;if(!e)continue;
-    const isMan=(!td&&!!inp&&inp.tagName==='INPUT')||(!!td&&!!document.querySelector('[name=PPN'+i+']'));const full=norm(e.tagName==='INPUT'?e.value:e.textContent);const key=norm(e.tagName==='INPUT'?e.value:(e.childNodes[0]||{}).textContent);rows.push({i,isMan,full,key});}
+  for(let i=0;i<2;i++){const ok=await page.evaluate(()=>{const t=[...document.querySelectorAll('input,button')].find(e=>/^OK$/.test((e.value||e.innerText||'').trim())&&e.offsetParent!==null);if(t){t.click();return true;}return false;});if(!ok)break;await page.waitForTimeout(400);}}};
+await addRows(todo);
+console.log('added',added,'of',(T.manual||[]).length,'(already there',(T.manual||[]).length-todo.length+')');
+if(added||paint.startsWith('man=')){await saveDetails();lap('manual rows + paint saved');await openDet();}
+// Read back: what the save lost is added once more on this fresh page; still missing after that = reported below.
+if(added){const missing=async()=>{const have={},want={},lost=[];for(const x of (await readRows()).x)if(x.man){const k=mkey(x.key);have[k]=(have[k]||0)+1;}
+  for(const m of (T.manual||[])){const k=mkey(m[1]);want[k]=(want[k]||0)+1;}
+  for(const m of todo.slice().reverse()){const k=mkey(m[1]);if((want[k]||0)>(have[k]||0)){lost.unshift(m);want[k]--;}}return lost;};
+ let lost=await missing();
+ if(lost.length){await page.waitForTimeout(5000);await openDet();lost=await missing();}   // read twice before a row is added again: a late page must not give it twice
+ if(lost.length){console.log('manual rows not saved, once more:',lost.map(m=>m[1]).join(' | '));await addRows(lost);await saveDetails();await openDet();}}
+if(!/^(already|noPWEdit)$/.test(paint)&&(await page.evaluate(()=>((window.gPWM||{})[0]||{}).manCustom||''))!=='anything'){console.log('paint did not stick:',paint,'-> once more');paint=await paintPopup();if(paint.startsWith('man=')){await saveDetails();await openDet();}}
+// one function sets (write=true) and checks (write=false) every row by the same rules
+const pass=write=>page.evaluate(({COND,MISC,T,MP,write})=>{eval(COND);eval(MISC);const norm=s=>(s||'').replace(/\s+/g,' ').trim(),num=s=>parseFloat(String(s==null?'':s).replace(/,/g,''))||0;
+  const box=(a,i)=>document.querySelector('[name='+a+i+']'),put=(e,v)=>{e.readOnly=false;e.value=v;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));};
+  const C=T.cmt||{},Q=T.qty||{},D=(T.delete||[]).map(norm),o={pdc:0,misc:[],qtySet:[],cmtSet:[],alt:{},noRow:[],empty:[],qty:[],cmt:[],mcmt:[],price:[],del:[]};
+  const man={};for(const m of (T.manual||[]).slice().sort((a,b)=>(parseInt(a[0])||0)-(parseInt(b[0])||0))){const k=String(m[1]).replace(/\s+/g,' ').trim().toLowerCase();(man[k]=man[k]||[]).push(m);}// WUH1984 (2026-12-11): two manual copies of one name (Door Striker 50 Rear LH + 90 Rear RH) -> a list in group order; the map kept only the last, both rows got "Rear RH"
   // 2026-12-06 (WYP5152 test: the planner guessed 'Door Rear Hinge#1' = Lower RH from the catalogue order; the page order is the other way round):
   // the row's OWN bracket decides Upper/Lower (door hinge) and Front/Rear (regulator motor); the plan's comment only gives the side.
   const fixc=(full,c)=>{c=String(c);if(/&/.test(c))return c;const sd=(c.match(/\b(LH|RH)\b/)||[])[1],br=(full.match(/\[([^\]]*)\]/)||[])[1]||'';if(!sd||!br)return c;
     // door hinge comments: finish.py's hinge rule / door_hinge_cmts only, as on the old chain (one rule for both paths)
     if(/Door Regulator Motor/i.test(full)){const m=br.match(new RegExp('\\b'+sd+'([FR])\\b'));if(m)return (m[1]==='F'?'Front ':'Rear ')+sd;}
-    return c;};o.alt={};
-  const catKeys=new Set(rows.filter(r=>!r.isMan).map(r=>r.key));const seen={};const qseen={};   // 2026-12-11 web WUH1984: qty keys 'Bumper Clips#1' / '#2' (n-th row of that name, page order) were never matched, both clips rows stayed at 1
-  
+    return c;};
   // delrow's rule (§3): a wanted name with an exact row deletes only that row; the bracket-free name counts only when no row has it exactly
-  const exactW=new Set(D.filter(w=>rows.some(r=>r.full===w)));
-  for(const r of rows){const i=r.i;
-    if(D.includes(r.full)||(D.includes(r.key)&&!exactW.has(r.key))){try{PQty(String(i),0);o.del.push(r.full);}catch(e){o.del.push('ERR '+r.full);}continue;}
-    const p=document.querySelector('[name=PDC'+i+']');if(p&&!p.readOnly&&r.full){p.value=cond(r.full);p.dispatchEvent(new Event('input',{bubbles:true}));p.dispatchEvent(new Event('change',{bubbles:true}));o.pdc++;}
-    qseen[r.key]=(qseen[r.key]||0)+1;for(const k in Q){const mq=k.match(/^(.*)#(\d+)$/);const qb=mq?mq[1]:k;/* review r5: exact name first; the prefix only when no row has that exact name */if((rows.some(x=>x.key===qb)?r.key===qb:r.key.startsWith(qb))&&(!mq||+mq[2]===qseen[r.key])){const q=document.querySelector('[name=PBT'+i+']');if(q&&String(q.value)!==String(Q[k])){q.readOnly=false;q.value=Q[k];q.dispatchEvent(new Event('input',{bubbles:true}));q.dispatchEvent(new Event('change',{bubbles:true}));if(q.onchange)q.onchange();}if(q)o.qty.push(r.key+'='+Q[k]);}}
-    // comment: catalogue row -> plan cmt[name]; manual row -> its own manual[4], else cmt[name]. A planner's explicit 'Name#n' key still counts rows in page order.
-    seen[r.key]=(seen[r.key]||0)+1;let c;const ml=man[r.key.toLowerCase()]||[];let m=ml[0];if(r.isMan&&ml.length){const lk=r.key.toLowerCase();mseen[lk]=(mseen[lk]||0)+1;m=ml[Math.min(mseen[lk],ml.length)-1];}
-    if((r.key+'#'+seen[r.key]) in C)c=C[r.key+'#'+seen[r.key]];
-    else if(r.isMan)c=(m&&m[4])?m[4]:((r.key in C)&&!(m&&catKeys.has(r.key)&&Object.keys(C).some(k=>k.startsWith(r.key+'#')))?C[r.key]:undefined);
-    else if(r.key in C)c=C[r.key];
-    if(c!==undefined&&c!==null){const c2=fixc(r.full,c);if(c2!==String(c)){const ck=((r.key+'#'+seen[r.key]) in C)?r.key+'#'+seen[r.key]:r.key;o.alt[ck]=c2;}c=c2;}
-    // Mac b19 2026-12-16 (BHX8151/CCJ5558: every manual copy came out blank): a new manual row already has its comment box (filled right after PCloneRow);
-    // AddCmmt on a row that has one is not needed and may clear it -> use the existing box, AddCmmt only when there is none
-    if(c!==undefined&&c!==null){let cm=document.getElementById('PCM'+i);if(!cm){try{cm=AddCmmt('P',String(i));}catch(e){}cm=cm||document.getElementById('PCM'+i);}
-      if(cm){cm.value=c;if(typeof FormStoreUpdate==='function')FormStoreUpdate(cm);if(cm.onblur)cm.onblur();o.cmt.push(r.key+(r.isMan?' (manual)':''));}}}
+  const nameEl=i=>{const inp=document.getElementById('PDS'+i),td=document.getElementById('PTDS'+i);return inp&&inp.tagName==='INPUT'?inp:td||inp;};
+  const exactW=new Set();if(D.length)for(let i=1;i<=(+(document.querySelector('[name=PROWCNT]')||{}).value||0);i++){const e=nameEl(i);if(!e||!box('PPT',i))continue;const f=norm(e.tagName==='INPUT'?e.value:e.textContent);if(D.includes(f))exactW.add(f);}
+  const rows=[],cn={},mn={},n=+(document.querySelector('[name=PROWCNT]')||{}).value||0;
+  for(let i=1;i<=n;i++){const pt=box('PPT',i),e=nameEl(i);if(!pt||!e)continue;
+    const isIn=e.tagName==='INPUT',full=norm(isIn?e.value:e.textContent),key=norm(isIn?e.value:(e.childNodes[0]||{}).textContent),lk=key.toLowerCase();
+    if(D.includes(full)||(D.includes(key)&&!exactW.has(key))){if(write)try{PQty(String(i),0);}catch(x){o.del.push('ERR '+full);continue;}o.del.push(full);continue;}
+    const r={i,pt,full,key,isMan:isIn||!!box('PPN',i),n:cn[key]=(cn[key]||0)+1};if(r.isMan){r.mn=mn[lk]=(mn[lk]||0)+1;const ml=man[lk];if(ml)r.m=ml[Math.min(r.mn,ml.length)-1];}rows.push(r);}
+  const wq=new Map();for(const r of rows)if(r.m&&r.m[3])wq.set(r,[r.m[3],r.key]);
+  // 2026-12-11 web WUH1984: qty keys 'Bumper Clips#1' / '#2' = the n-th row of that name in page order; review r5: exact name first, the prefix only when no row has that exact name
+  for(const k of Object.keys(Q).sort((a,b)=>/#\d+$/.test(a)-/#\d+$/.test(b))){const h=k.match(/^(.*)#(\d+)$/),b=h?h[1]:k;let l=rows.filter(r=>r.key===b);if(!l.length)l=rows.filter(r=>r.key.startsWith(b));if(h)l=l.filter(r=>r.n===+h[2]);if(!l.length)o.noRow.push('qty '+k);for(const r of l)wq.set(r,[Q[k],k]);}
+  const cat=new Set(rows.filter(r=>!r.isMan).map(r=>r.key));
+  // comment: catalogue row -> plan cmt[name]; manual row -> its own manual[4] (3rd field true), else cmt[name]. A planner's explicit 'Name#n' key still counts rows in page order.
+  const wc=r=>{const k=r.key+'#'+r.n;if(k in C)return [C[k],k];if(r.m&&r.m[4])return [r.m[4],r.key,true];if(!(r.key in C)||(r.m&&cat.has(r.key)&&Object.keys(C).some(x=>x.startsWith(r.key+'#'))))return null;return [C[r.key],r.key];};
+  for(const k in C){const h=k.match(/^(.*)#(\d+)$/);if(rows.filter(r=>r.key===(h?h[1]:k)).length<(h?+h[2]:1))o.noRow.push('cmt '+k);}
+  for(const r of rows){const p=box('PDC',r.i);if(p&&!p.readOnly&&r.full&&write){put(p,cond(r.full));o.pdc++;}if(p&&!norm(p.value))o.empty.push(r.key+(p.readOnly?' (readonly)':''));
+    const q=box('PBT',r.i),w=wq.get(r);if(q&&w){o.qtySet.push(r.key+'='+w[0]);if(num(q.value)!==num(w[0])){if(write){put(q,w[0]);if(q.onchange)q.onchange();}else o.qty.push(w[1]);}}
+    const tr=r.pt.closest('tr'),li=[...tr.querySelectorAll('td')].map(c=>c.innerText.trim()).find(t=>/^\d[\d,]*\.\d\d\s*F$/.test(t));const lp=li?li.replace(/[^\d.]/g,''):'';const wp=parseFloat(lp)>0?lp:r.isMan?(MP[r.key.toLowerCase()]||[])[r.mn-1]:'';
+    if(wp&&Math.abs(num(wp)-num(r.pt.value))>0.005){if(write){put(r.pt,wp);if(r.pt.onblur)r.pt.onblur();}else o.price.push(r.full);}
+    const c0=wc(r);if(!c0||c0[0]==null)continue;const c=fixc(r.full,c0[0]);if(c!==String(c0[0]))o.alt[c0[1]]=c;let cm=document.getElementById('PCM'+r.i)||tr.querySelector('input.clsCmmt');
+    if(!write){if(norm(cm?cm.value:'')!==norm(c)){if(c0[2])o.mcmt.push([c0[1],c]);else o.cmt.push(c0[1]);}continue;}
+    // Mac b19 2026-12-16 (BHX8151/CCJ5558: every manual copy came out blank): AddCmmt on a row that has a comment box may clear it -> the existing box, AddCmmt only when there is none
+    if(!cm&&c!==''){try{cm=AddCmmt('P',String(r.i));}catch(x){}cm=cm||document.getElementById('PCM'+r.i);}
+    if(cm){cm.value=c;if(typeof FormStoreUpdate==='function')FormStoreUpdate(cm);if(cm.onblur)cm.onblur();o.cmtSet.push(r.key+(r.isMan?' (manual)':''));}}
+  if(write){
   const rowName=el=>{const tr=el.closest('tr');if(!tr)return'';const tds=tr.querySelectorAll('td');for(let j=0;j<tds.length;j++){const t=(tds[j].innerText||'').trim();if(t&&!/^[<>=*]$/.test(t))return t;}return'';};
   const mn=+(document.querySelector('[name=MROWCNT]')||{}).value||0;let hasSolvent=false;
   for(let k=1;k<=mn;k++){const m0=document.querySelector('[name=MMI'+k+']');if(m0&&/paintwork material.*solvent/i.test(rowName(m0)))hasSolvent=true;}
   for(let k=1;k<=mn;k++){const m=document.querySelector('[name=MMI'+k+']');if(!m)continue;const nm=rowName(m);const isPW=/paintwork/i.test(nm);if(m.readOnly&&!isPW)continue;if(isPW&&!/solvent|water/i.test(nm)&&hasSolvent)continue;
     const p=misc(nm);if(p==null)continue;if(isPW)m.readOnly=false;m.value=p;m.dispatchEvent(new Event('input',{bubbles:true}));m.dispatchEvent(new Event('change',{bubbles:true}));o.misc.push(nm.slice(0,28)+'='+p);}
-  return o;},{COND,MISC,T});
-if(Object.keys(set.alt||{}).length)console.log('comment from the row bracket',JSON.stringify(set.alt));
-console.log('set PDC='+set.pdc,'MISC='+set.misc.length,'qty',JSON.stringify(set.qty),'cmt',JSON.stringify(set.cmt),'deleted',JSON.stringify(set.del));
-await saveDetails();lap('details saved');
-// ---------- 4 read back once: rows, comments, empty conditions ----------
-await open(DET,'[name=PROWCNT]');
-const rd=await page.evaluate(()=>{const n=+document.querySelector('[name=PROWCNT]').value;const rows=[],empty=[],man=[],keys=[];
-  for(let i=1;i<=n;i++){const pt=document.querySelector('[name=PPT'+i+']');const e=document.getElementById('PDS'+i)||document.getElementById('PTDS'+i);const pdc=document.querySelector('[name=PDC'+i+']');
-    if(pt){const tr=pt.closest('tr');let d=e?(e.tagName==='INPUT'?e.value:e.textContent):tr.cells[1].textContent;rows.push([d.replace(/\s+/g,' ').trim().slice(0,45),(document.querySelector('[name=PBT'+i+']')||{}).value,pt.value,(pdc||{}).value]);
-      // the row's name WITHOUT its bracket, the same text the fill above counts 'Name#n' by (r.key)
-      keys.push(((e?(e.tagName==='INPUT'?e.value:(e.childNodes[0]||{}).textContent):d)||'').replace(/\s+/g,' ').trim());}
-    // after the save a manual row is text (td) + PPN<i> (2026-12-06: it was looked for as an input -> every case with a manual row read "manual row not saved" and fell to the old chain)
-    if(e&&e.tagName==='INPUT'&&e.value)man.push(e.value.trim().toLowerCase());else if(e&&document.querySelector('[name=PPN'+i+']'))man.push(((e.childNodes[0]||{}).textContent||'').replace(/\s+/g,' ').trim().toLowerCase());
-    if(pdc&&e){const d=(e.tagName==='INPUT'?e.value:((e.childNodes[0]||{}).textContent||'')).trim();if(!(pdc.value||'').trim())empty.push(d+(pdc.readOnly?' (readonly)':''));}}
-  const cmt=[...document.querySelectorAll('input.clsCmmt')].map(c=>{const td=c.closest('td');return [(((td&&td.childNodes[0])||{}).textContent||'').trim(),c.value]});
-  return {keys,rows,empty,cmt,man,paint:((window.gPWM||{})[0]||{}).manCustom||''};});
-// Mac 2026-12-10 (b16: 10 of 11 cases went to the old chain with "empty conditions" on the manual rows added in this run; after this fix
-// VQC4489 applied clean in 34 s): a new manual row gets its condition field only after the save, so the first pass could not fill it.
-// Fill the empty ones now and save once more, instead of falling to the old chain (~2-3 min per case, and that chain doubled manual rows).
-if(rd.empty.filter(x=>!/\(readonly\)$/.test(x)).length){
-  const n2=await page.evaluate(({COND})=>{eval(COND);let k=0;const n=+document.querySelector('[name=PROWCNT]').value;
-    for(let i=1;i<=n;i++){const pdc=document.querySelector('[name=PDC'+i+']');const e=document.getElementById('PDS'+i)||document.getElementById('PTDS'+i);
-      if(!pdc||pdc.readOnly||!e||(pdc.value||'').trim())continue;const full=(e.tagName==='INPUT'?e.value:e.textContent).replace(/\s+/g,' ').trim();
-      pdc.value=cond(full);pdc.dispatchEvent(new Event('input',{bubbles:true}));pdc.dispatchEvent(new Event('change',{bubbles:true}));k++;}return k;},{COND});
-  console.log('second pass: conditions set on',n2,'new manual rows');
-  if(n2){await saveDetails();await open(DET,'[name=PROWCNT]');
-    rd.empty=await page.evaluate(()=>{const n=+document.querySelector('[name=PROWCNT]').value;const empty=[];for(let i=1;i<=n;i++){const pdc=document.querySelector('[name=PDC'+i+']');const e=document.getElementById('PDS'+i)||document.getElementById('PTDS'+i);
-      if(pdc&&e){const d=(e.tagName==='INPUT'?e.value:((e.childNodes[0]||{}).textContent||'')).trim();if(!(pdc.value||'').trim())empty.push(d+(pdc.readOnly?' (readonly)':''));}}return empty;});
-    lap('conditions 2nd pass');}}
-R.rows=await page.evaluate('('+ROWS_FN+')()').catch(()=>[]);R.cmt=rd.cmt;R.empty=rd.empty;
+  }
+  return o;},{COND,MISC,T,MP,write});
+const set=await pass(true);if(Object.keys(set.alt).length)console.log('comment from the row bracket',JSON.stringify(set.alt));
+console.log('set PDC='+set.pdc,'MISC='+set.misc.length,'qty',JSON.stringify(set.qtySet),'cmt',JSON.stringify(set.cmtSet),'deleted',JSON.stringify(set.del));if(set.noRow.length)console.log('no row for:',JSON.stringify(set.noRow));
+await saveDetails();lap('details saved');await openDet();let chk=await pass(false);
+const real=c=>c.empty.filter(x=>!/\(readonly\)$/.test(x)),off=c=>[...real(c).map(x=>'condition '+x),...c.qty.map(x=>'qty '+x),...c.cmt.map(x=>'comment '+x),...c.mcmt.map(x=>'manual comment '+x[0]),...c.price.map(x=>'price '+x),...c.del.map(x=>'delete '+x)];
+if(off(chk).length){console.log('repair pass:',JSON.stringify(off(chk)));await pass(true);await saveDetails();lap('repair saved');await openDet();chk=await pass(false);}
+// ---------- 4 what the page says now ----------
+const rd=await readRows();R.rows=await page.evaluate('('+ROWS_FN+')()').catch(()=>[]);R.cmt=rd.cmt;R.empty=chk.empty;R.noRow=set.noRow;R.priceOff=chk.price;R.notDeleted=chk.del;
 if(!rd.rows.length)why.push('no rows after save');
 // the rows finish.py / checkall.py reuse must be the page's rows: rows.mjs's function read nothing or a different count -> old chain
 else if(!Array.isArray(R.rows)||R.rows.length!==rd.rows.length)why.push('rows read-back '+(Array.isArray(R.rows)?R.rows.length:'none')+' of '+rd.rows.length);
-for(const m of (T.manual||[]))if(!rd.man.includes(String(m[1]).toLowerCase()))why.push('manual row not saved: '+m[1]);
-if(rd.empty.filter(x=>!/\(readonly\)$/.test(x)).length)why.push('empty conditions: '+rd.empty.join(', '));
-// a 'Name#n' key is the n-th row of that name (the same count as the fill above): compare THAT row, not a name with '#n' in it
-for(const k in (T.qty||{})){const mq=k.match(/^(.*)#(\d+)$/);const base=mq?mq[1]:k;const kk=(rd.keys||[]);const exq=rd.rows.some((r,ix)=>(kk[ix]||r[0])===base);const hit=rd.rows.filter((r,ix)=>exq?(kk[ix]||r[0])===base:r[0].startsWith(base));
- if(!mq){if(hit.length&&!hit.some(r=>String(r[1])===String(T.qty[k])))why.push('qty not saved: '+k);continue;}
- const sn={};let found=false,ok=false;rd.rows.forEach((r,ix)=>{const key=(rd.keys||[])[ix]||r[0];sn[key]=(sn[key]||0)+1;if((exq?key===base:key.startsWith(base))&&sn[key]===+mq[2]){found=true;if(String(r[1])===String(T.qty[k]))ok=true;}});
- if(found&&!ok)why.push('qty not saved: '+k);}
 // Mac b19 2026-12-16: a manual row's own comment (manual[4]) must be on the page too, once per copy (a warning only: never sends the case to the old chain)
-{const want={};for(const m of (T.manual||[]))if(m[4]){const k=String(m[1]);(want[k]=want[k]||[]).push(String(m[4]));}
- for(const k in want){const got=rd.cmt.filter(c=>c[0]===k).map(c=>c[1]);for(const w of want[k])if(!got.includes(w)&&!got.includes((set.alt||{})[k]))console.log('MANUAL COMMENT MISSING '+k+' "'+w+'" (checkall COPY NO CMT; fix with setcmt #n)');}}
-for(const k in (T.cmt||{})){const base=k.replace(/#\d+$/,'');if(rd.rows.some(r=>r[0].startsWith(base))&&!rd.cmt.some(c=>c[0]===base&&(c[1]===T.cmt[k]||c[1]===(set.alt||{})[k])))why.push('comment not saved: '+k);}
+for(const [k,w] of chk.mcmt)console.log('MANUAL COMMENT MISSING '+k+' "'+w+'" (checkall COPY NO CMT; fix with setcmt #n)');
+{const cnt={},pl={};for(const x of rd.x)if(x.man){const k=mkey(x.key);cnt[k]=(cnt[k]||0)+1;}for(const m of (T.manual||[])){const k=mkey(m[1]);pl[k]=(pl[k]||0)+1;if(pl[k]>(cnt[k]||0))why.push('manual row not saved: '+m[1]);}
+ for(const k in pl)if(cnt[k]>pl[k])why.push('manual row there twice: '+T.manual.find(m=>mkey(m[1])===k)[1]);}
+if(real(chk).length)why.push('empty conditions: '+chk.empty.join(', '));for(const k of new Set(chk.qty))why.push('qty not saved: '+k);for(const k of new Set(chk.cmt))why.push('comment not saved: '+k);
 if(paint!=='already'&&paint!=='noPWEdit'&&rd.paint!=='anything')why.push('paint popup not saved ('+paint+')');
 // ---------- 5 the Adj Rpt total ----------
 await page.goto(HDR,{waitUntil:'domcontentloaded'});await page.waitForLoadState('load',{timeout:10000}).catch(()=>{});await page.waitForTimeout(SLOW?3500:600);

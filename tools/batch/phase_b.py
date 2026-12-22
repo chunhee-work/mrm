@@ -14,7 +14,7 @@ something changed) -> apply_plan.py for these plates (ends with finish.py).
 """
 import json, os, re, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from mrm import H, safe, ids, wait_login, run, LOGOUT
+from mrm import H, safe, count_line, ids, wait_login, run, LOGOUT
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ND = os.path.join(REPO, "tools", "naming-desk", "naming.py")
@@ -159,8 +159,12 @@ def main():
             elif not TEST:
                 json.dump(oldplan[p], open(f, "w"))
     I = ids(os.path.join(b, "ids.txt")); have = {}
-    if not TEST:
-        wait_login()
+    zero2 = set()   # 2026-12-22: plates whose list THIS run read as 0 twice (both reads readable): photos.py need not read it a third and fourth time
+    if not TEST:   # a marker from an earlier run says nothing about this one (names_ready_<P> = final names, photo plan and draft of this run are written)
+        for p in plates:
+            try: os.remove(os.path.join(b, "db", f"names_ready_{p}"))
+            except OSError: pass
+        wait_login(start=True)
         for p in plates:   # Merimen vs the OLD plan, before the plan file changes
             lf = os.path.join(b, f"merimen_labels_{p}.json"); os.environ["LABELS_OUT"] = lf
             o = ([l for l in safe("chkorder.mjs", p, *I[p]).strip().splitlines() if " photos " in l] or [""])[-1]; m = re.search(r"photos (\d+) plan (\d+) mismatch (\d+)", o)
@@ -176,6 +180,8 @@ def main():
                 if not m:  # review r4: the second read printed no count line: not read is never "0 photos" (a second upload)
                     raise RuntimeError(f"{p}: the photo list in Merimen could not be read (chkorder.mjs printed no count line)")
                 have[p] = (int(m.group(1)), int(m.group(3)))
+                # an upload was cut off here before: photos may be there, so photos.py keeps its own full check
+                if have[p][0] == 0 and not os.path.exists(os.path.join(b, f"phase_b_upload_{p}")): zero2.add(p)
             if WORKER and m and int(m.group(1)) == int(m.group(2)) == len(fileplan[p]) > 0 and int(m.group(3)) == 0 \
                     and [x[2] for x in oldplan[p]] != [x[2] for x in fileplan[p]]:  # chkorder reads labels only: they must tell the plans apart
                 # Merimen holds exactly the plan file (a hand fix, or a put-back whose relabel had finished): that is the old plan now
@@ -187,18 +193,48 @@ def main():
         if "NEEDS A NAME" in l and l not in fo[-400:]: print(l)
     if o.returncode != 0:   # review 2026-12-18: the old final_<P>.json (model names) must never stand in for the user's final names
         print(f"STOP: {' '.join(plates)} naming.py final failed (exit {o.returncode}): no final names, nothing was changed in Merimen"); sys.exit(1)
+    stop = "STOP" in fo   # no names_ready_<P> below when a name is still open
     o = subprocess.run([sys.executable, ND, "plan", rep, b, *plates], capture_output=True, text=True)
     print("2 photoplan:", (o.stdout + o.stderr).strip()[-200:])
     if o.returncode != 0:
         print(f"STOP: {' '.join(plates)} naming.py plan failed (exit {o.returncode}): no photo plan, nothing was changed in Merimen"); sys.exit(1)
+    stop = stop or "STOP" in (o.stdout + o.stderr)
     newplan = {p: json.load(open(PPF)).get(p, []) for p in plates}
+    # 2026-12-22 speed job: the Step 2 draft needs only the final names, never the photos in Merimen, so it is built BEFORE the photo work
+    # (it used to wait for the whole upload / relabel). Then names_ready_<P> says: final names, extras, photoplan and draft are written.
+    # Nothing the planner or apply_plan reads is written after this point (photo work only talks to Merimen and writes relabel_/reorder_/oldplan_ files).
+    for p in plates:
+        fin = os.path.join(rep, f"final_{p}.json"); after = names(fin)
+        changed = sorted({n for n in after if n} - {n for n in before[p] if n})
+        gone = sorted({n for n in before[p] if n} - {n for n in after if n})
+        cat = os.path.join(H, "s2", f"cat_{p}.json")
+        if os.path.exists(cat):
+            imp = data[p].get("report", {}).get("impact") or data[p]["case"]["acc"].get("impact", "front")
+            r = subprocess.run([sys.executable, os.path.join(REPO, "typesafe", "step2_plan.py"), f"s2/cat_{p}.json", fin, imp,
+                                f"s2/tick_{p}{SUF}.json", f"s2/miss_{p}{SUF}.json"], cwd=H, capture_output=True, text=True,
+                               env={**os.environ, "VEHICLE": data[p]["case"]["veh"].get("modelText", "")})
+            open(os.path.join(H, "s2", f"plan_{p}{SUF}.log"), "w").write(r.stdout + r.stderr)
+            if r.returncode != 0:  # review r14: an older draft must not stay as if it were made on these names
+                for n in (f"tick_{p}{SUF}.json", f"miss_{p}{SUF}.json"):
+                    try:
+                        os.remove(os.path.join(H, "s2", n))
+                    except OSError:
+                        pass
+                print(f"   NOTE {p}: draft plan failed (exit {r.returncode}): {' '.join((r.stderr or r.stdout or '').split())[-120:]}")
+        print(f"4 {p}: new names {changed or '-'} | removed {gone or '-'}" + ("" if os.path.exists(cat) else " | NO head-start catalogue"))
+        json.dump({"new": changed, "removed": gone}, open(os.path.join(b, f"revise_{p}.json"), "w"), indent=1)
+        if not TEST and not stop and after and newplan[p] and os.path.exists(os.path.join(rep, f"extras_{p}.json")):
+            os.makedirs(os.path.join(b, "db"), exist_ok=True)
+            mk = os.path.join(b, "db", f"names_ready_{p}"); tmp = mk + f".{os.getpid()}.tmp"
+            open(tmp, "w").write(str(int(time.time()))); os.replace(tmp, mk)   # one atomic write
     up = [p for p in plates if not TEST and have[p][0] == 0]
     if WORKER and not TEST:  # an upload of this Phase B cut off by a logout: photos.py resumes after the photos already there
         up += [p for p in plates if p not in up and os.path.exists(os.path.join(b, f"phase_b_upload_{p}"))]
         for p in up:
             open(os.path.join(b, f"phase_b_upload_{p}"), "w").close()
-    if up:
-        subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "photos.py"), "upload", b, *up])
+    if up:   # PHOTOS_ZERO_READ: the plates this run read as 0 twice (photos.py then skips its own two extra reads, see photos.py resume_point)
+        subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "photos.py"), "upload", b, *up],
+                       env={**os.environ, "PHOTOS_ZERO_READ": ",".join(p for p in up if p in zero2)})
     for p in plates:
         if not TEST and not WORKER and p not in up and 0 < have[p][0] < len(oldplan[p]):
             r = redrop(p, I[p], oldplan[p], newplan[p], os.path.join(b, f"merimen_labels_{p}.json"), b)
@@ -210,7 +246,7 @@ def main():
             lf = os.path.join(b, f"merimen_labels_{p}.json"); os.environ["LABELS_OUT"] = lf
             last = safe("chkorder.mjs", p, *I[p])
             os.environ.pop("LABELS_OUT", None)
-            print("   " + ((last or "").strip().splitlines() or [""])[-1][:150])
+            print("   " + count_line(last)[:150])
             done_clean(p, last, len(newplan[p]))
             healable(p, last, lf, newplan[p])   # the marker goes with it, so the next 完成 takes the relabel/reorder path below
         if TEST or p in up:
@@ -243,34 +279,13 @@ def main():
         if WORKER: os.environ["LABELS_OUT"] = lf
         last = safe("chkorder.mjs", p, *I[p])
         os.environ.pop("LABELS_OUT", None)
-        print("   " + ((last or "").strip().splitlines() or [""])[-1][:150])
+        print("   " + count_line(last)[:150])
         if WORKER:
             done_clean(p, last, len(newplan[p]))
             # only when every label really is the final one (the relabel saved), and not again after a heal that did not land
             # (the old plan was already this final plan): then the reorder cannot land on its own -> the stop says fix by hand
             if relabelled and oldplan[p] != newplan[p]:
                 healable(p, last, lf, newplan[p])
-    for p in plates:
-        fin = os.path.join(rep, f"final_{p}.json"); after = names(fin)
-        changed = sorted({n for n in after if n} - {n for n in before[p] if n})
-        gone = sorted({n for n in before[p] if n} - {n for n in after if n})
-        cat = os.path.join(H, "s2", f"cat_{p}.json")
-        if os.path.exists(cat):
-            imp = data[p].get("report", {}).get("impact") or data[p]["case"]["acc"].get("impact", "front")
-            r = subprocess.run([sys.executable, os.path.join(REPO, "typesafe", "step2_plan.py"), f"s2/cat_{p}.json", fin, imp,
-                                f"s2/tick_{p}{SUF}.json", f"s2/miss_{p}{SUF}.json"], cwd=H, capture_output=True, text=True,
-                               env={**os.environ, "VEHICLE": data[p]["case"]["veh"].get("modelText", "")})
-            open(os.path.join(H, "s2", f"plan_{p}{SUF}.log"), "w").write(r.stdout + r.stderr)
-            if r.returncode != 0:  # review r14: an older draft must not stay as if it were made on these names
-                for n in (f"tick_{p}{SUF}.json", f"miss_{p}{SUF}.json"):
-                    try:
-                        os.remove(os.path.join(H, "s2", n))
-                    except OSError:
-                        pass
-                print(f"   NOTE {p}: draft plan failed (exit {r.returncode}): {' '.join((r.stderr or r.stdout or '').split())[-120:]}")
-        print(f"4 {p}: new names {changed or '-'} | removed {gone or '-'}" + ("" if os.path.exists(cat) else " | NO head-start catalogue"))
-        json.dump({"new": changed, "removed": gone}, open(os.path.join(b, f"revise_{p}.json"), "w"), indent=1)
-
 
 if __name__ == "__main__":
     main()

@@ -3,7 +3,8 @@
 Side mapping: INSURED / Insured Driver = the AT-FAULT party; CLAIMANT = OUR client. [merimen-adjuster-report-fields]
 
 ## Script path (current)
-- Build the report JSON (template `~/mrm-bot/report_mdp.json`; `build_report.py` helps). [merimen-batch-workflow]
+- Automatic: `phase_a.py` (lane 1) builds the report JSON (`build_report.py`) and runs `reportpar.mjs` (dry, then `save`); by hand only when it stops. [merimen-batch-workflow]
+- By hand: build the report JSON (template `~/mrm-bot/report_mdp.json`; `build_report.py` helps). [merimen-batch-workflow]
 - Keys reportpar reads: `cid`, `extid`, `adjFile`, `inspectAt`, `reserve`, `police`, `policeDate`, `policeTimeBand`, `policeStation`, `damType`, `collType`, `lossDescCat`, `lossSelect`, `impact`, `accPlace`, `lossState`, `lossCity`, `lossPostcode`, `TL`, `isCompanyInsured`, `insured{name,nric,idType,dob,gender,addr,state,city,postcode,phone}`, `insDriver{…+exp}`, `claimant{name,nric,dob,gender,addr,state,city,postcode,phone,isCompany}`, `clmDriver{name,nric,idType,dob,gender,exp}`, `veh{eng,jpjLogbook,jpjReg,manYear,cc,colour,odo,body}`. [merimen-batch-workflow]
 - Run `node reportpar.mjs <PLATE[,PLATE…]> session_base.txt <json>` (dry), then again with `save` → must end `dsp_selection ✅`. `MGR`/`ADJ` env default to the fixed Manager/Adjuster. [merimen-batch-workflow]
 - reportpar sets Assignment + Inspection date = TODAY (real date, Asia/Kuala_Lumpur). [merimen-batch-workflow]
@@ -76,7 +77,7 @@ Side mapping: INSURED / Insured Driver = the AT-FAULT party; CLAIMANT = OUR clie
 - Assembly Type from Status Asal (see 01); Vehicle Class = Private/Company Vehicle; Fuel = Petrol. [merimen-adjuster-report-fields] [merimen-az-progress]
 - Colour `ddlbCOLORID` = what the photo shows. [merimen-missing-photo-data-rules]
 - Worker (owner 2026-11-27): Jev reads the colour from ONE overview photo of the case. Plan #178 (owner 2026-11-29): Jev's top answer is used at any confidence and the report line says how sure Jev was (`colour Silver (from the photo, Jev 42% sure)`); only no answer at all (Jev down, no photo) makes the report step try again.
-- Odometer `sleODO` from the dashboard photo; unreadable → 0; units km. [merimen-missing-photo-data-rules] [merimen-az-progress]
+- Odometer `sleODO` from the photo named "Odometer Reading" (see the next line); unreadable → 0; units km. [merimen-missing-photo-data-rules] [merimen-az-progress]
 - **0 ONLY when the photo is really unreadable (owner 2026-11-29, DCD4004 was 0 while the photo read 169,199 km).** Worker: Jev reads the total (ODO, not TRIP) digit by digit from the photo named "Odometer Reading" (playbook 03's name for it; "Dashboard" / "Meter" are damaged-part names and are never read), then confirms the whole number once; only a confirmed reading is used, else 0 + "check by hand: odometer". `jev_colour.read_odometer`.
 - **Owner 2026-11-30 (NCH5773 was 0 again; photo #6 read 234,326 km):** when Jev is not sure, the worker has Claude read the same "Odometer Reading" photo once more (`mac_phase._odo_by_claude`: Read tool only, digits only, "0" when it cannot be read for sure). Only when both give nothing is it 0 + "check by hand: odometer".
 - Road Tax expiry `sleRoadTax` from the road-tax disc photo. [merimen-adjuster-report-fields]

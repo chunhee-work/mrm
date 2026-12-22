@@ -1330,6 +1330,14 @@ def test_a_prices_not_written_line_is_a_note_not_a_stop(tmp_path):
     assert run.stops == [] and any("PRICES NOT WRITTEN" in n for n in run.notes)
 
 
+def test_a_planned_row_that_is_not_on_the_page_is_a_note(tmp_path):
+    """applyall.mjs: a quantity or comment whose row is not on the details page ("no row for:") reaches the ready event as a note."""
+    out = 'BNN6055 applyall det set PDC=1 MISC=6 qty [] | no row for: ["qty Bumper Clips"]\n'
+    run = mac_run.parse("B", "BNN6055", 0, out, _batch(tmp_path))
+    assert run.stops == [] and any("no row for:" in n for n in run.notes)
+    assert mac_run._APPLY_NOTE.search(out)
+
+
 def test_a_paint_not_set_line_is_a_note_not_a_stop(tmp_path):
     """review r15: estfill's PAINT NOT SET (round 14) reaches the ready event as a note, never a stop."""
     out = "BNN6055 PAINT NOT SET (man=?, page: ?/): Paint Manufacturer not saved as Other/anything, check by hand\n"

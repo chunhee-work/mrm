@@ -1,4 +1,7 @@
-"""apply ~/mrm-bot/s2/final_plan_<P>.json in Merimen: tick -> misc -> snapshot -> details -> manual -> estfill -> qty/cmt -> fillempty"""
+"""apply ~/mrm-bot/s2/final_plan_<P>.json in Merimen: tick -> misc -> snapshot -> details -> manual -> estfill -> qty/cmt -> fillempty
+(every step skips what is already there). APPLYALL=1 (default off): ONE script / ONE tab per case instead (applyall.mjs, two stages);
+a case whose read-back is not clean falls back to the chain above. 2026-12-22: when ONLY conditions / quantities / comments did not
+stick there, just those are set again (short_repair) instead of the whole chain."""
 import json,subprocess,sys,os,time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'batch'))
 from mrm import run as mrm_run, safe, wait_login, close_tabs_if_alone, old_select_parts_copies, OLD_COPIES_FIX
@@ -229,7 +232,7 @@ def _applyall_run(p,c,e,stage,log):
     open(log,'w').write(o)
     try: R=json.loads([l for l in o.splitlines() if l.startswith('RESULT ')][-1][7:])
     except (IndexError,ValueError): R={'ok':False,'why':['applyall printed no RESULT line']}
-    keep=[l[:220] for l in o.splitlines() if re.match(r'(ticked|thatcham|not ticked|planned but|paint|added|set PDC|comment from|manual copy)',l) or re.search(r' done',l)]
+    keep=[l[:220] for l in o.splitlines() if re.match(r'(ticked|thatcham|not ticked|planned but|paint|added|set PDC|comment from|manual copy|manual rows not saved|repair pass|no row for|details: prices still|MANUAL COMMENT MISSING)',l) or re.search(r' done',l)]
     print(p,'applyall',stage,' | '.join(keep),flush=True)
     return R
 def applyall(p,c,e,P,C):
@@ -263,12 +266,13 @@ def applyall(p,c,e,P,C):
     auto_manual(p,P,C,cp,[m[3:] for m in R1.get('notOnPage') or [] if m.startswith('CP ')])
     price_manual(p,c,e,P,C); write()
     R=_applyall_run(p,c,e,'det',f'{H}/s2/applyall_det_{p}.log'); R['sel']=R1.get('sel') or {}
+    if not R.get('ok') and short_repair(p,c,e,P,R): return True
     if not R.get('ok') or not R.get('rows'):   # no rows to reuse = nothing finish.py / checkall.py could trust
         print(p,'applyall not clean -> the old chain:',R.get('why') or ['no rows in RESULT'],flush=True); return False
     for n in ('mine','now'): json.dump(R.get('sel') or {},open(f'{H}/state/sel_{p}_{n}.json','w'))
     json.dump(R['rows'],open(f'{H}/state/rows_{p}_now.json','w'))
     # locked rows "(readonly)" never count as empty (applyall's ok, emptycond / fillempty on the old chain): not handed to checkall
-    json.dump({'t':time.time(),'cmt':R.get('cmt') or [],'empty':[x for x in R.get('empty') or [] if not str(x).endswith('(readonly)')],'total':R.get('total')},open(f'{H}/state/fresh_{p}.json','w'))
+    json.dump({'t':time.time(),'cmt':R.get('cmt') or [],'empty':[x for x in R.get('empty') or [] if not str(x).endswith('(readonly)')],'total':R.get('total'),'priceOff':R.get('priceOff')},open(f'{H}/state/fresh_{p}.json','w'))
     if _plan_manual(P).get('manual') and manual_prices.on() and R['rows']: manual_prices.missing_after_apply(_plan_manual(P),R['rows'],plate=p)
     print(p,f'applyall done in {time.time()-t0:.0f} s',flush=True)
     FRESH.append(p); return True
@@ -290,6 +294,55 @@ def sel_lines(p,R):
     if R.get('untickLeft'): print(p,'THATCHAM LABOUR STILL TICKED (Merimen kept it):',json.dumps(R['untickLeft']),flush=True)
     if R.get('keptOther'): print(p,'kept the N/R already ticked:',json.dumps(R['keptOther']),flush=True)
     if R.get('labourNotTicked'): print(p,'LABOUR NOT TICKED (Merimen took it off, check):',json.dumps(R['labourNotTicked']),flush=True)
+def set_qty(p,c,e,P):
+    o=run('setqty.mjs',c,e,'session_base.txt',json.dumps(P['qty'])); print('  qty',o.strip()[-120:])
+    if not re.search(r'^set ',o,re.M):   # review r18: setqty did not run to its end (page not loaded, crash): no quantity was set
+        for k in P['qty']: print(p,'QTY NOT SET',k,'(setqty did not run)',flush=True)
+    for k in re.findall(r'^NOT SET (.+)$',o,re.M): print(p,'QTY NOT SET',k.strip(),flush=True)   # r25: one line each, commas kept   # review r17: a plan quantity that matched no row
+def set_cmt(p,c,e,P):
+    # 2026-11-11 TBH3142: a manual COPY row has the same display name as its catalogue row (Bumper Clips, Door Striker…);
+    # a plain name key gave BOTH rows the same comment -> use setcmt's 'Name#n' keys (#1 = catalogue row, #2 = the later manual copy).
+    C=dict(P['cmt'])
+    if hinge_cmt.rule_on():   # plan #246 E: door hinge comments come from code (finish.py), never from the agent
+        for k in [k for k in C if hinge_cmt.HINGE.search(k)]: print(p,'hinge comment left to the code rule:',k,'=',C.pop(k))
+    for m in P.get('manual',[]):
+        if len(m)>4 and m[4] and m[1] in C and C[m[1]]!=m[4]: C[m[1]+'#1']=C.pop(m[1]); C[m[1]+'#2']=m[4]
+    json.dump(C,open(f'{H}/s2/cmt_{p}.json','w')); o=run('setcmt.mjs',c,e,'session_base.txt',f'{H}/s2/cmt_{p}.json'); print('  cmt',[l[:200] for l in o.splitlines() if l.startswith('VERIFY ') or l=='VERIFY'][:1])
+    for k in re.findall(r'^NOT SET (.+)$',o,re.M): print(p,'APPLY comment NOT SET',k,flush=True)   # a key that matched no row is never silent
+    told=set(k.strip() for k in re.findall(r'^NOT SET (.+)$',o,re.M))
+    if not re.search(r'^VERIFY',o,re.M):   # review r19: setcmt did not run to its end (page not loaded, crash): no comment was saved
+        for k in C:
+            if k not in told: print(p,'APPLY comment NOT SET',k,'(setcmt did not run)',flush=True)
+    elif cmt_verify.unread(o):   # review r22: VERIFY NOTLOADED: the page was not read back, so nothing is known either way
+        for k in C:
+            if k not in told: print(p,'APPLY comment not checked',k,'(the page did not load after Save)',flush=True)
+    else:   # review r20: a comment the page does not show after the Save did not land
+        for k in cmt_verify.missing(C,o):
+            if k not in told: print(p,'APPLY comment NOT SET',k,'(not on the page after Save)',flush=True)
+def fill_and_read(p,c,e,P,fill=True):
+    if fill:
+        o=run('fillempty.mjs',c,e,'session_base.txt')
+        if os.environ.get('MRM_WORKER')=='1': print('  fillempty',[l.strip()[:80] for l in o.splitlines() if 'empty left' in l][-1:])   # 2026-11-29 website worker: the PDC state after the last fill
+    R=_rows(c,e)
+    side_guard.save_rows(f'{H}/state/rows_{p}_now.json',R)   # a failed read is never written (finish / checkall read the page)
+    if _plan_manual(P).get('manual') and manual_prices.on() and R: manual_prices.missing_after_apply(_plan_manual(P),R,plate=p)
+    return bool(R)
+SMALL=('empty conditions: ','qty not saved: ','comment not saved: ')   # each is put right by one script on the details page
+def short_repair(p,c,e,P,R):
+    """2026-12-22: parts, labour, manual rows and paint are saved and read back; only conditions / quantities / comments did not stick ->
+    set just those, then read the rows. True = done. The case is NOT put in FRESH: finish.py reads Merimen again.
+    A name the plan's qty / cmt do not hold (a manual row's own quantity or comment) is not one setqty / setcmt can set -> False, the old chain."""
+    why=[str(w) for w in R.get('why') or []]
+    if not why or not all(w.startswith(SMALL) for w in why) or not (R.get('sel') or {}).get('CP'): return False
+    q=[w[len(SMALL[1]):] for w in why if w.startswith(SMALL[1])]; t=[w[len(SMALL[2]):] for w in why if w.startswith(SMALL[2])]
+    if any(k not in (P.get('qty') or {}) for k in q) or any(k not in (P.get('cmt') or {}) for k in t): return False
+    print(p,'applyall: only this did not stick, set again:',json.dumps(why),flush=True)
+    for n in ('mine','now'): json.dump(R['sel'],open(f'{H}/state/sel_{p}_{n}.json','w'))
+    if q: set_qty(p,c,e,P)
+    if t: set_cmt(p,c,e,P)
+    if not fill_and_read(p,c,e,P,any(w.startswith(SMALL[0]) for w in why)): return False   # the rows could not be read back: nothing proves the case, the old chain
+    # the worker's landing check (mac_run _apply_clean) looks for this line, and checks the manual rows against the rows read just now
+    print(p,'applyall done after a short repair',flush=True); return True
 def one(p):
     c,e=ids[p]
     raw=open(f'{H}/s2/final_plan_{p}.json','rb').read(); P=json.loads(raw)
@@ -319,6 +372,11 @@ def one(p):
         for n in labour_table.plan_labour(P,C,plate=p,out=lambda l: print(l,flush=True)): print(f"NOTE {p} {n}",flush=True)
     for k,l,why in side_guard.guard(P,C,side_guard.names_for(B,p,H)): print(p,'SIDE GUARD removed',k,l,'-',why,flush=True)
     for l in side_guard.sensor_pairs(P,C): print(p,'sensor',l,'qty 2 +',P['cmt'][l],flush=True)
+    for m in P.get('manual') or []:   # 2026-12-22: Merimen shows one space: another spelling looked like a missing row and was added again
+        if len(m)<2: continue
+        old,m[1]=str(m[1]),' '.join(str(m[1]).split())
+        for D in (P.get('cmt') or {},P.get('qty') or {}):   # its comment / qty key ('Name' or 'Name#n') follows the name
+            for k in [k for k in D if old!=m[1] and re.fullmatch(re.escape(old)+r'(#\d+)?',k)]: D.setdefault(m[1]+k[len(old):],D.pop(k))
     prev_auto(p,P)
     json.dump({'CP':P['CP'],'N':P['N'],'R':P['R'],'CM':P.get('CM',[])},open(f'{H}/s2/apply_{p}.json','w'))   # parts + labour + misc in ONE save
     if applyall_on() and applyall(p,c,e,P,C): return
@@ -356,36 +414,9 @@ def one(p):
     if not any('PDC filled' in l for l in est):   # review r17: the details page never loaded twice: conditions, misc and paint were not written
         for l in o.splitlines():
             if 'estimate details page did not load' in l: print(p,'ESTIMATE DETAILS NOT SET:',l.strip()[:120],flush=True); break   # r18: not the after-Save check
-    if P.get('qty'):
-        o=run('setqty.mjs',c,e,'session_base.txt',json.dumps(P['qty'])); print('  qty',o.strip()[-120:])
-        if not re.search(r'^set ',o,re.M):   # review r18: setqty did not run to its end (page not loaded, crash): no quantity was set
-            for k in P['qty']: print(p,'QTY NOT SET',k,'(setqty did not run)',flush=True)
-        for k in re.findall(r'^NOT SET (.+)$',o,re.M): print(p,'QTY NOT SET',k.strip(),flush=True)   # r25: one line each, commas kept   # review r17: a plan quantity that matched no row
-    if P.get('cmt'):
-        # 2026-11-11 TBH3142: a manual COPY row has the same display name as its catalogue row (Bumper Clips, Door Striker…);
-        # a plain name key gave BOTH rows the same comment -> use setcmt's 'Name#n' keys (#1 = catalogue row, #2 = the later manual copy).
-        C=dict(P['cmt'])
-        if hinge_cmt.rule_on():   # plan #246 E: door hinge comments come from code (finish.py), never from the agent
-            for k in [k for k in C if hinge_cmt.HINGE.search(k)]: print(p,'hinge comment left to the code rule:',k,'=',C.pop(k))
-        for m in P.get('manual',[]):
-            if len(m)>4 and m[4] and m[1] in C and C[m[1]]!=m[4]: C[m[1]+'#1']=C.pop(m[1]); C[m[1]+'#2']=m[4]
-        json.dump(C,open(f'{H}/s2/cmt_{p}.json','w')); o=run('setcmt.mjs',c,e,'session_base.txt',f'{H}/s2/cmt_{p}.json'); print('  cmt',[l[:200] for l in o.splitlines() if l.startswith('VERIFY ') or l=='VERIFY'][:1])
-        for k in re.findall(r'^NOT SET (.+)$',o,re.M): print(p,'APPLY comment NOT SET',k,flush=True)   # a key that matched no row is never silent
-        told=set(k.strip() for k in re.findall(r'^NOT SET (.+)$',o,re.M))
-        if not re.search(r'^VERIFY',o,re.M):   # review r19: setcmt did not run to its end (page not loaded, crash): no comment was saved
-            for k in C:
-                if k not in told: print(p,'APPLY comment NOT SET',k,'(setcmt did not run)',flush=True)
-        elif cmt_verify.unread(o):   # review r22: VERIFY NOTLOADED: the page was not read back, so nothing is known either way
-            for k in C:
-                if k not in told: print(p,'APPLY comment not checked',k,'(the page did not load after Save)',flush=True)
-        else:   # review r20: a comment the page does not show after the Save did not land
-            for k in cmt_verify.missing(C,o):
-                if k not in told: print(p,'APPLY comment NOT SET',k,'(not on the page after Save)',flush=True)
-    o=run('fillempty.mjs',c,e,'session_base.txt')
-    if os.environ.get('MRM_WORKER')=='1': print('  fillempty',[l.strip()[:80] for l in o.splitlines() if 'empty left' in l][-1:])   # 2026-11-29 website worker: the PDC state after the last fill
-    R=_rows(c,e)
-    side_guard.save_rows(f'{H}/state/rows_{p}_now.json',R)   # a failed read is never written (finish / checkall read the page)
-    if _plan_manual(P).get('manual') and manual_prices.on() and R: manual_prices.missing_after_apply(_plan_manual(P),R,plate=p)
+    if P.get('qty'): set_qty(p,c,e,P)
+    if P.get('cmt'): set_cmt(p,c,e,P)
+    fill_and_read(p,c,e,P)
 
 # several cases at once (one tab each). PAR=5 by default; lower it if Merimen gets unstable.
 from concurrent.futures import ThreadPoolExecutor

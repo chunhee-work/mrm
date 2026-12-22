@@ -1,7 +1,8 @@
 # 05 · Discount / labour rates + narratives (steps 5–6)
 
 ## Discount + labour rates
-- Run `node disclabourpar.mjs <PLATE[,PLATE…]> session_base.txt <json>` (JSON per plate: `cid`, `extid`) → Part Discount 10 / Special Discount 0 / Labour 30×4. [merimen-batch-workflow]
+- Automatic: `phase_a.py` (lane 1) runs `disclabourpar.mjs`, after the report and before the narratives; by hand only when it stops. By hand: run `node disclabourpar.mjs <PLATE[,PLATE…]> session_base.txt <json>` (JSON per plate: `cid`, `extid`) → Part Discount 10 / Special Discount 0 / Labour 30×4. [merimen-batch-workflow]
+- Set the rates before any Save of the estimate (also by hand): with no Part Discount set, Merimen refuses every Save ("Std Parts Discount (%) must be specified.").
 - Fill these on EVERY case, even with an empty estimate. [merimen-az-progress]
 - Route: dsp_selection → "Next (Save & Edit Estimates) >>" without selecting parts → Parts tab. [merimen-create-case-procedure]
 - Parts tab: `PARTDISCPC` (Part Discount on P Items %) = 10; `SPCDISCPC` (Special Discount on S Items %) = 0 — the right/pink boxes; the left R-prefixed ones are display. Leave Std Betterment % as shown. [merimen-az-progress] [merimen-create-case-procedure]
@@ -18,7 +19,7 @@
 
 ## Narratives
 - Put `betterment` (the exact `X yr(s) - Y%` string) and, for a motorcycle TP, `tpKind: "m/cycle"` (default "m/car") into the JSON with `afplate`, `police`, `impact` (rear / front / right-side / left-side / rear-left / front-right / rear-right / front-left; anything else → "side"), `TL`. [merimen-batch-workflow]
-- Run `node narrpar.mjs <PLATE[,PLATE…]> session_base.txt <json>` → must print VERIFY 500–540 ✓. [merimen-batch-workflow]
+- Automatic: `phase_a.py` (lane 1) runs `narrpar.mjs` after every case's betterment is read; by hand only when it stops. By hand: run `node narrpar.mjs <PLATE[,PLATE…]> session_base.txt <json>` → must print VERIFY 500–540 ✓. [merimen-batch-workflow]
 - Fill narratives only after a clean Save & Adjust Estimates and after the betterment is known. Route back: Claim Subfolder → "Edit Std Prt" / Edit Adj Rpt → Narratives tab (`mseClick(…,1)`, wait ~1.8 s). [merimen-adjuster-report-fields] [merimen-az-progress]
 - Exactly 5 narratives, every case: [merimen-az-progress]
   - 500 BRIEF CIRCUMSTANCES OF ACCIDENT: "The accident occurred due to the subject vehicle was said to have knocked by a third party <m/car|m/cycle> reg. no. <AT-FAULT PLATE> on the <impact> portion." [merimen-adjuster-report-fields] [merimen-batch-workflow]

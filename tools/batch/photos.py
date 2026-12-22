@@ -47,7 +47,7 @@ def resume_ok():
 
 def upload(b, plates):
     I = ids(os.path.join(b, "ids.txt")); plates = plates or list(I)
-    wait_login()
+    wait_login(start=True)   # not known (no Merimen tab open) = go on
     def one(p):
         c, e = I[p]
         def key(out):  # only chkorder's own lines: stderr noise (a Node warning with a pid) must not make two reads differ
@@ -58,19 +58,21 @@ def upload(b, plates):
             s = "\n".join(out or ())
             k = re.search(r"photos (\d+) plan (\d+) mismatch (\d+)", s)
             return bool(k) and expect is not None and "MISSING" not in s and int(k.group(1)) == int(k.group(2)) == expect and k.group(3) == "0"
-        def settled(expect=None):
+        def settled(expect=None, now=False):
             """Two chkorder reads 10 s apart that agree (max 4 reads) -> that read, else None (playbook 06: two agreeing reads decide).
             2026-12-06 Mac (photo upload 127 s for 1 case, ~90 s of it these waits): with expect = the plan's photo count, a quick read
             ~SETTLE_POLL s (3) into each 10 s wait may answer at once, but ONLY when the whole plan is there in order (exact()).
             A short, empty, odd or unreadable list is never taken earlier than before: the read that counts still comes 10 s after
-            the last one and two of those must agree, with the same maximum wait. SETTLE_POLL=0 = the old waits exactly."""
+            the last one and two of those must agree, with the same maximum wait. SETTLE_POLL=0 = the old waits exactly.
+            now (2026-12-22): the upload's own last look already counted the whole plan, so the first quick read needs no wait before it."""
             last = None
             if POLL <= 0:
-                expect = None
-            for _ in range(4):
+                expect = None   # SETTLE_POLL=0: no early answer at all
+            for i in range(4):
                 t0 = time.time()
                 if expect is not None:
-                    time.sleep(min(POLL, 10))
+                    if i or not now:
+                        time.sleep(min(POLL, 10))
                     out = key(safe("chkorder.mjs", p, c, e))
                     if exact(out, expect):
                         return "\n".join(out)
@@ -89,7 +91,7 @@ def upload(b, plates):
         if not plan:
             print(p, "not in photoplan.json: skipped", flush=True); return
         names = [x[2] for x in plan]
-        seen = {"out": None, "cut": False}   # 2026-12-06 Mac: resume_point's last settled read / an upload was cut by a logout
+        seen = {"out": None, "cut": False, "now": False}   # 2026-12-06 Mac: resume_point's last settled read / an upload was cut by a logout / the upload counted every photo
         once = lambda i: names.count(names[i]) == 1  # noqa: E731  a same-name photo that is short is never guessed (playbook 06)
         have = [l for l in key(safe("chkorder.mjs", p, c, e)) if l.startswith(p + " photos ")]  # never a stderr line read as "0 photos"
         m = re.search(r"photos (\d+)", have[-1] if have else "")
@@ -103,11 +105,16 @@ def upload(b, plates):
                     if have[j - 1] == n:
                         ways[j] = min(2, ways[j] + ways[j - 1])
             return ways[len(have)] == 1
-        def resume_point(zero_ok):
+        def resume_point(zero_ok, own=None, first=False):
             """Where to go on when Merimen already holds photos: k when it holds exactly the first k in order and none of those k names comes
-            again later (else which copy is there is a guess), 0 when two reads agree it holds none, else None (said why)."""
-            # a first read of 0 (zero_ok) keeps the plain two-agreeing-reads rule (0 is what a badly loaded page reads too);
+            again later (else which copy is there is a guess; own = the count the upload page itself finished in order: the same count is no
+            guess, TBD5045), 0 when two reads agree it holds none, else None (said why)."""
+            # 2026-12-06: a first read of 0 (zero_ok) keeps the plain two-agreeing-reads rule (0 is what a badly loaded page reads too);
             # when photos were there or an upload ran, the whole plan in order may answer at once (exact())
+            # 2026-12-22 speed job: phase_b.py has just read this case's list twice, both 0, and says so in PHOTOS_ZERO_READ (its plates).
+            # With our own first read also 0 that is three reads: the ~30 s of settled(None) before the first photo is not repeated.
+            if first and zero_ok and p in os.environ.get("PHOTOS_ZERO_READ", "").split(","):
+                seen["out"] = None; return 0
             out = settled(None if zero_ok else len(names)); seen["out"] = out
             k = re.search(r"photos (\d+) plan (\d+)", out or "")
             mm = re.search(r"MISSING ([\d,]+)", out or "")
@@ -126,59 +133,57 @@ def upload(b, plates):
             if k == 0 and not zero_ok:  # photos were there (or were just sent): a 0 now is a page that loaded badly, never "upload from 0"
                 print(p, "the photo list reads 0 after photos were there or an upload ran (a logout cut it): NOT re-sent. If Merimen really has none, run again (a first read of 0 confirmed twice uploads from 0), else check by hand (playbook 06)", flush=True); return None
             tail = [str(i) for i in range(k, len(names))]
-            if k and ((mm.group(1).split(",") if mm else []) != tail or not one_way(names[:k])):
+            if k and ((mm.group(1).split(",") if mm else []) != tail or not (k == own or one_way(names[:k]))):
                 print(p, "photos already there are not a clean start of the plan: NOT uploaded, check by hand (playbook 06)", flush=True); return None
             return k
         def send(frm, to):
-            """Mac 2026-12-15 (b18: 10 cases at once, each with its whole plan in one window, stalled - 17-49 photos in 930 s, then
-            uploadphotos.mjs's 900 s wait cut them; chunks of 30 photos per call took ~23 s each, every case at once): upload
-            plan[frm:to] in chunks of UPLOAD_CHUNK (default 30, 0 = one window as before), one after the other per case."""
-            ch = int(os.environ.get("UPLOAD_CHUNK", "30"))
-            end = min(to, len(names))
-            if ch <= 0 or end - frm <= ch:
-                return send1(frm, to)
-            for a in range(frm, end, ch):
-                if not send1(a, min(a + ch, end)):
-                    return False
-            return True
-        def send1(frm, to):
-            """Upload plan[frm:to] once. A logout is NEVER answered by running the same upload again (that re-sends what landed before it,
-            DCD4004): after the relogin the list is read and the upload goes on from what is there. -> False when it had to stop."""
-            try:
-                o = run("uploadphotos.mjs", p, c, e, str(frm), str(to), timeout=3600)
-            except subprocess.TimeoutExpired:  # review r15: the killed script's popup may still be sending: never resumed (round 9 rule)
-                seen["cut"] = True
-                print(p, "the upload ran over its time limit: unconfirmed, NOT re-sent, run again (playbook 06)", flush=True); return False
-            # review r12: done only when the script reached its closing "docs now" line (a crash before its handler, or a kill,
-            # prints neither ABORT nor a logout and is a cut upload too)
-            if not any(x in o for x in LOGOUT) and "reading 'value'" not in o and "ABORT batch" not in o and "docs now" in o:
-                return True
-            # review r10: an aborted chunk (the form showed fewer rows than files) is read again and resumed like a cut upload,
-            # never skipped while the next chunk uploads past the gap
-            out_ = any(x in o for x in LOGOUT)
-            if out_:
-                wait_login()
-            seen["cut"] = True   # after a cut upload the final check always reads again (never a kept read)
-            # after an upload ran, a 0 read is the page blip, never "upload from 0" (a hand fix instead). r11/r12: only a FIRST chunk
-            # that says "nothing sent" (closed or crashed before any Start upload) trusts two agreeing reads of 0, as on the first read
-            k = resume_point(frm == 0 and not out_ and "ABORT batch (nothing sent)" in o and "reading 'value'" not in o)
-            if k is None:
-                return False
-            if k >= min(to, len(names)):  # all there after all: the checks below still run
-                return True
-            try:
-                o = run("uploadphotos.mjs", p, c, e, str(k), str(to), timeout=3600)
-            except subprocess.TimeoutExpired:  # review r15: as the first call, never a crash of photos.py
-                o = "ABORT batch (ran over)"
-            if any(x in o for x in LOGOUT) or "reading 'value'" in o or "ABORT batch" in o or "docs now" not in o:
-                if any(x in o for x in LOGOUT):
+            """Upload plan[frm:to]: ONE run of uploadphotos.mjs, windows of UPLOAD_CHUNK photos (default 30, 0 = one window) one after the other.
+            2026-12-15 (b18: 10 cases at once, each with its whole plan in one window, stalled - 17-49 photos in 930 s, then the 900 s wait cut
+            them; 30 per window took ~23 s each, every case at once): that is why 30. 2026-12-22: one run instead of one per window (b19: six
+            starts, each with its own two looks at the list, 128 s for 180 photos).
+            A logout, an aborted window (review r10) or a run that ended early (no "docs now" line, review r12) is NEVER answered by running the
+            same upload again (that re-sends what landed before it, DCD4004): the list is read and the upload goes on from what is there. A second
+            time only when at least one whole window went in since (before: one resume per window). -> False when it had to stop."""
+            ch = int(os.environ.get("UPLOAD_CHUNK", "30")); end = min(to, len(names)); at = frm; resumed = False
+            while True:
+                win = [str(ch)] if 0 < ch < end - at else []
+                t0 = time.time()
+                try:
+                    o = run("uploadphotos.mjs", p, c, e, str(at), str(to), *win, timeout=3600 * (-(-(end - at) // ch) if win else 1))
+                except subprocess.TimeoutExpired:  # review r15: the killed script's popup may still be sending: never resumed (round 9 rule)
+                    seen["cut"] = True
+                    print(p, "the upload ran over its time limit: unconfirmed, NOT re-sent, run again (playbook 06)", flush=True); return False
+                for l in o.splitlines():   # why a window failed, was left out or waited to its limit (the times go into the line below)
+                    if re.match(r"uploadphotos: (?!\S+ window \d+: \d+ photos in )|Error:|ABORT", l):
+                        print(p, l[:300], flush=True)
+                try:   # upload speed per case in the log (is the line or Merimen the limit when every case uploads at once?)
+                    mb = sum(os.path.getsize(x[0]) for x in plan[at:to] if os.path.exists(str(x[0]))) / 1e6; dt = time.time() - t0
+                    w = ", ".join("".join(x) for x in re.findall(r"window \d+: (\d+) photos( in [\d.]+ s)", o))
+                    print(p, "UPLOAD_SPEED %.0f MB in %.0f s = %.1f MB/s" % (mb, dt, mb / max(dt, 0.1)), f"({w})" if w else "", flush=True)
+                except Exception: pass
+                out_ = any(x in o for x in LOGOUT); n = re.search(r"docs now (\d+)", o)
+                if n and not out_ and "reading 'value'" not in o and "ABORT batch" not in o:
+                    seen["now"] = int(n.group(1)) == len(names); return True
+                if out_:
                     wait_login()
-                print(p, "the resumed upload stopped again (logout, page not loaded or form short): NOT re-sent, run again (playbook 06)", flush=True); return False
-            return True
+                seen["cut"] = True   # after a cut upload the final check always reads again (never a kept read)
+                own = re.search(r"finished in order: (\d+)", o)
+                # after an upload ran, a 0 read is the page blip, never "upload from 0" (a hand fix instead). r11/r12: only an upload from 0
+                # that says "nothing sent" (closed or crashed before any Start upload) trusts two agreeing reads of 0, as on the first read
+                k = resume_point(at == 0 and not out_ and "ABORT batch (nothing sent)" in o and "reading 'value'" not in o, int(own.group(1)) if own else None)
+                if k is None:
+                    return False
+                if k >= end:  # all there after all: the checks below still run
+                    return True
+                if k < at:    # a list that was not all there: going on from it would store photos twice
+                    print(p, f"the list shows {k} photos, fewer photos than before this upload ({at}): NOT re-sent, check by hand (playbook 06)", flush=True); return False
+                if resumed and k - at < (ch if ch > 0 else len(names)):
+                    print(p, "the resumed upload stopped again (logout, page not loaded or form short): NOT re-sent, run again (playbook 06)", flush=True); return False
+                at = k; resumed = True
         if m.group(1) != "0" and not resume_ok():   # 2026-11-04: never upload twice (batch 8 duplicated 3 cases)
             print(p, "already has", m.group(1), "photos -> skipped (FORCE=1 to resume after them)", flush=True); return
         # a page that loaded badly also reads 0, and FORCE=1 never starts from 0 over photos that are there: two reads that agree decide
-        start = resume_point(m.group(1) == "0")
+        start = resume_point(m.group(1) == "0", first=True)
         if start is None:
             return
         if start and not resume_ok():  # the first read's 0 was a blip: photos ARE there, and only FORCE=1 resumes after them
@@ -189,8 +194,8 @@ def upload(b, plates):
         # 2026-11-29 (DCD4004: 7 photos up twice): ONE re-upload round, only from a chkorder read that two reads 10 s apart agree on,
         # never from an empty read. A re-sent photo lands at the end, so a second round would read it as MISSING again and send it
         # twice: whatever is still short after the one round is for a hand fix (playbook 06)
-        resent = []; wrote = False   # wrote: a re-upload ran after the read `out` (decides whether `out` may be kept)
-        out = settled(len(names)) if start < len(names) else None
+        resent = []; wrote = False   # wrote: a re-upload script ran after the read `out` (2026-12-06, decides whether `out` may be kept)
+        out = settled(len(names), now=seen["now"]) if start < len(names) else None
         n = re.search(r"photos (\d+) plan (\d+)", out or "")
         m = re.search(r"MISSING ([\d,]+)", out or "")
         miss = m.group(1).split(",") if m else []
@@ -208,7 +213,7 @@ def upload(b, plates):
             sent = []
             for i in miss:
                 # review r13: above the script's own 900 s wait (a kill at 600 s left its tab open and crashed this run), and
-                # done only with the closing line, as in send1
+                # done only with the closing line, as in send()
                 try:
                     o = run("uploadphotos.mjs", p, c, e, i, str(int(i) + 1), timeout=1200)
                 except subprocess.TimeoutExpired:

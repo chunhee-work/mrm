@@ -2,7 +2,7 @@
 """Step 2 plan from photo names (+ rules in memory/estimate-select-parts-rules-2026-10-17.md).
   python3 step2_plan.py <cat.json from selcat2.mjs> <rows.json> <impact> <out tick.json> <out add.json>
 Prints matched / companion / missing so the result can be reviewed."""
-import json, re, sys, collections
+import json, os, re, sys, collections
 sys.path.insert(0, __import__('os').path.dirname(__file__))
 import partmatch as pm
 CAT = json.load(open(sys.argv[1])); rows = json.load(open(sys.argv[2])); impact = sys.argv[3]
@@ -209,7 +209,11 @@ def fam(a):
 N = {a for a in N if fam(a)}; R = {a for a in R if fam(a) or any(re.search(x, a) for x in EXTRA_R)}  # extras: side checked by ok()
 N = sorted(a for a in N if a in labs and ok(a) and not re.match(r"^(Bonnet|Door Mirror)", a) or (a in labs and a in labels))
 R = sorted(a for a in R if a in labs and ok(a) and a not in N)
-json.dump({"CP": list(pick), "N": N, "R": R}, open(sys.argv[4], "w"))
-json.dump({"missing": missing, "why": why}, open(sys.argv[5], "w"))
+def save(o, f):   # whole file or nothing: a planner may read it while a second draft of the same case is written
+    t = f"{f}.{os.getpid()}.tmp"
+    with open(t, "w") as h: json.dump(o, h)
+    os.replace(t, f)
+save({"CP": list(pick), "N": N, "R": R}, sys.argv[4])
+save({"missing": missing, "why": why}, sys.argv[5])
 for v, l in pick.items(): print("  +", l, " <-", why[v])
 print("  MISSING:", missing); print("  N:", N); print("  R:", R)

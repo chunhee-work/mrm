@@ -201,6 +201,7 @@ Open: Saga 2019–22 sensors (our 4 vs web 2) and Jazz GK after 2017 — trust t
 - ✅ User-confirmed: photo **Front Chassis Member RH** = catalogue **Fender Front Inner Wheel House & Chassis Member RH** (one combined part, as on Kenari); no separate chassis member / End Plate / Section items. In sync_check ALIAS.
 
 ### Viva 2007 On 5 Dr Hatch · TAW8095, WUE6407
+- **Viva 850 EX (M) TBD5045 (2026-12-22, hit front and rear, RM10,962.97, 157 photos):** the owner's 12 name corrections: open bonnet = Engine Compartment (not Tailgate Striker); whole front of the car = Front View (not Headlamp / Front Panel Upper); the side rail behind the headlamp = Front Chassis Member RH (not Headlamp Panel); the metal bar behind the front bumper = **Front Bumper Reinforcement** (not Suspension Crossmember Front Cross Bar, not Bumper Front Bracket Centre). Not in the catalogue, manual rows: Headlamp Panel LH / RH 109.10 each, Front Bumper Reinforcement 180.00 (one price reference only).
 - ⭐ Enforced in code now (user repeated 2026-10-30, WUE6407 #21/22): `name_rules.py` (naming.py build and the worker) replaces any "Quarter Liner" on a Viva with the next alternative and marks it unsure (modelBans in `playbook/photo-rules.json`); `step2_plan.py` never adds the quarter-liner companion on a Viva.
 - ⭐ **Viva lessons (user 2026-11-11, TBH3142):** **Bodyside LH/RH (61112) = Quarter Panel ONLY** (user correction 2026-11-11: "Centre Pillar / Front Pillar / Bodyside are different things") — Centre Pillar Outer and Front Pillar get their OWN rows (manual when the catalogue has no outer pillar: Centre Pillar Outer ~912.80, Front Pillar Outer ~570.60 Myvi list). "Floor Panel" (cabin floor) = **Floor Pan Front** (58111), not Boot Floor. **No Bumper Rear Sensor** when the bumper has no sensor holes (pick Bumper Rear Cover [w/o Reverse Sensor Hole]). **No Suspension Lower Arm Rear** (torsion beam = Suspension Crossmember Rear). Wheel rim: the catalogue steel rim is fine even for alloy photos (user: no manual alloy row). Proton price refs are fine for Perodua manual rows (same price tier).
 - Photo "Quarter Panel LH/RH" = catalogue **Bodyside LH/RH** (60@/80@, 612.10); not the small Quarter Pnl Lower/Upper Extension. Heavy rear crush → also Rear Panel Inner [Assembly] + Rear Panel Inner Section LH/RH.
@@ -304,7 +305,7 @@ Open: Saga 2019–22 sensors (our 4 vs web 2) and Jazz GK after 2017 — trust t
 - Never N Quarter Panel without a quarter photo (pulls both panels in) → R only.
 
 ### Wira 1993 On 4 Dr Sal 1.5 GL · JJL6007
-- Rear lamps: Inner = Lamp Assembly Rear Reverse LH/RH [Inner (at Bootlid)], Outer = Lamp Assembly Rear LH/RH (tts) [outer]. Rear Lamp Mask Panel LH/RH [Inner(Short)] exists. Bootlid Finisher: no catalogue item → manual 361.23 (Saga ref). No Bumper Rear R&R / Lamp (tts) labour labels. Parts total low (~RM4,253).
+- Rear lamps: Inner = Lamp Assembly Rear Reverse LH/RH [Inner (at Bootlid)], Outer = Lamp Assembly Rear LH/RH (tts) [outer]. Rear Lamp Mask Panel LH/RH [Inner(Short)] exists. Boot Lid Finisher: no catalogue item → manual 361.23 (Saga ref). No Bumper Rear R&R / Lamp (tts) labour labels. Parts total low (~RM4,253).
 
 ### Axia 2019 On 1.0 E (2026) · TDG4394
 - Bumper Bracket Front RH, Bumper Clips [FRT], Bumper Front Sensor [W09] come with NO price (N/A) → set 21.60 / 10.00 / 62.90.

@@ -1,0 +1,130 @@
+"""finish.py without Merimen: a temp HOME, a stub mrm.py that records every script call, stubs for fillprices / checkall / sync_check that
+record their environment. Run: python3 tools/step2/test_finish.py
+Differs from the Mac's test: finish.py ticks no planned part again here (apply_plan.py reads the ticks back after tickall and turns a part
+that does not stick into a manual row), so there is no selstate.mjs / add_missing.py call; side comments use full-text "=" keys."""
+import json, os, re, shutil, subprocess, sys, tempfile, time, unittest
+HERE = os.path.dirname(os.path.abspath(__file__)); TOOLS = os.path.dirname(HERE)
+P1 = "TST1234"
+MRM = '''import json, os
+H = os.path.join(os.environ["HOME"], "mrm-bot")
+def wait_login(*a, **k): return True
+def ids(f): return {l.split()[0]: tuple(l.split()[1:3]) for l in open(f)}
+def par(f, l):
+    for x in l: f(x)
+def note(n, *a): open(os.environ["CALLS"], "a").write(json.dumps([n] + [str(x) for x in a]) + "\\n")
+def safe(*a, **k):
+    n = os.path.basename(str(a[0])); note(n, *a[1:])
+    v = json.load(open(os.environ["ANSWERS"])).get(n, "")
+    if n == "setcmt.mjs" and not v: v = "VERIFYK " + open(str(a[-1])).read()   # every comment is on the page after the Save
+    if isinstance(v, list):   # one answer per call
+        k = sum(1 for l in open(os.environ["CALLS"]) if json.loads(l)[0] == n); v = v[min(k, len(v)) - 1]
+    return v
+'''
+NOTE = 'import os, sys\nsys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "batch"))\nfrom mrm import note\n'
+REAL = open(f"{TOOLS}/batch/checkall.py", encoding="utf-8").read()   # the real rule and the real rows reader, without the rest
+CMT_RX = "import json, os, sys, time\nfrom mrm import safe\nsys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'step2'))\nimport side_guard\n" +"".join(re.search(rx, REAL, re.M | re.S).group(0) for rx in (r"^CMT_RX = [^\n]*\n", r"^PAUSE = [^\n]*\n", r"^def read_rows.*?(?=^def )"))
+STUBS = {"batch/mrm.py": MRM,
+         "batch/fillprices.py": NOTE + 'print(os.environ.get("PRICES", ""), end="")\n',
+         "batch/checkall.py": CMT_RX + "\nif __name__ == '__main__':\n    import os\n    print(' '.join(k + '=' + os.environ[k] for k in ('REUSE', 'ROWS_LIVE', 'SEL_STATE', 'ROWS_STATE')))\n",
+         "naming-desk/sync_check.py": "import sys\nprint(sys.argv[2] + ': OK')\n"}
+
+
+def row(name, qty="1", price="100", src="catalogue", cmt="", full=None):
+    return [name, qty, price, "Dented", full or name, src, cmt]
+
+
+BUMPER = row("Bumper Front")
+SEL = {"CP": ["Bumper Front (111)"], "CL": [], "CLR": [], "CM": [], "btns": ["Save"]}
+
+
+class Finish(unittest.TestCase):
+    def go(self, rows, plan=None, fresh=True, sel=SEL, answers=None, env=None, off=(), page=None):
+        """run finish.py for one plate. rows = applyall's read-back (fresh) and, unless `page` is given, what rows.mjs reads.
+        -> (names of the scripts called, all calls, printed text)"""
+        t = self.t = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, t, True)
+        for d in ("tools/step2", "tools/batch", "tools/naming-desk", "mrm-bot/s2", "mrm-bot/state", "batch/db"): os.makedirs(f"{t}/{d}")
+        for f in ("finish.py", "side_guard.py", "hinge_cmt.py", "manual_prices.py", "cmt_verify.py"): shutil.copy(f"{HERE}/{f}", f"{t}/tools/step2/{f}")
+        for f, s in STUBS.items(): open(f"{t}/tools/{f}", "w").write(s)
+        open(f"{t}/batch/ids.txt", "w").write(f"{P1} 7000001 800001\n"); open(f"{t}/calls", "w").close()
+        js = lambda f, d: json.dump(d, open(f"{t}/mrm-bot/{f}", "w"))
+        js(f"s2/final_plan_{P1}.json", {"CP": ["1@111"], "N": [], "R": [], "CM": [], "manual": [], "qty": {}, "cmt": {}, **(plan or {})})
+        cmt = [[x[0], x[6] if len(x) > 6 else ""] for x in rows]
+        if fresh:
+            js(f"state/rows_{P1}_now.json", rows); js(f"state/sel_{P1}_now.json", sel)
+            js(f"state/fresh_{P1}.json", {"t": time.time(), "cmt": cmt, "empty": [], "total": "TOTAL RM100", **({} if off is None else {"priceOff": list(off)})})
+        json.dump({"rows.mjs": json.dumps(page or rows), "cmtread.mjs": json.dumps(cmt), "setqty.mjs": "set ok",
+                   "listprice.mjs": 'prices {"set":0,"after_mismatch":0}', **(answers or {})}, open(f"{t}/answers.json", "w"))
+        r = subprocess.run([sys.executable, f"{t}/tools/step2/finish.py", P1], capture_output=True, text=True, cwd=t,
+                           env={**os.environ, "HOME": t, "BATCH_DIR": f"{t}/batch", "CALLS": f"{t}/calls", "ANSWERS": f"{t}/answers.json", "FRESH": P1 if fresh else "", "NAMES_DIR": "", **(env or {})})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr); self.assertNotIn("Traceback", r.stdout + r.stderr)
+        calls = [json.loads(l) for l in open(f"{t}/calls")]
+        return [c[0] for c in calls], calls, r.stdout
+    def js(self, f): return json.load(open(f"{self.t}/mrm-bot/{f}"))
+    def reused(self, out): return f"REUSE={P1} ROWS_LIVE= " in out
+    def changed(self, out, ticks=True):
+        """checkall reads the rows again; the saved ticks still count unless rows were deleted or ticked"""
+        self.assertIn(f"REUSE= ROWS_LIVE={P1} SEL_STATE={P1 if ticks else ''} ", out)
+
+    def test_clean_fresh_case_opens_no_page(self):
+        n, _, out = self.go([BUMPER]); self.assertEqual(n, [], out); self.assertIn("nothing to fix", out); self.assertTrue(self.reused(out), out)
+    def test_prices_are_checked_when_applyall_did_not_say(self):
+        n, _, out = self.go([BUMPER], off=None); self.assertEqual(n, ["listprice.mjs"], out); self.assertTrue(self.reused(out), out)
+    def test_prices_are_checked_when_applyall_saw_one_off(self):
+        n, _, out = self.go([BUMPER], off=["Bumper Front"], answers={"listprice.mjs": 'x {"set":1,"after_mismatch":0}'})
+        self.assertEqual(n, ["listprice.mjs"], out); self.assertIn("catalogue prices put back: 1 rows", out); self.changed(out)
+    def test_all_quantities_and_comments_in_one_save_each(self):
+        R = [BUMPER, row("Bumper Clips"), row("Cowl Grille Clips"), row("Bumper Rear Sensor"), row("Tailgate Hinge LH")]
+        n, calls, out = self.go(R); self.assertEqual(n, ["setqty.mjs", "setcmt.mjs"], out)
+        self.assertEqual(json.loads(calls[0][4]), {"Bumper Clips": "15", "Cowl Grille Clips": "9", "Bumper Rear Sensor": "2", "Tailgate Hinge LH": "2"})
+        self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {"Bumper Rear Sensor": "Rear LH & Rear RH", "Tailgate Hinge LH": "Rear LH & Rear RH"}); self.changed(out)
+        for l in ("sensor qty 2", "clips qty 15", "cowl clips qty 9", "hinge/strut qty 2"): self.assertIn(l, out)
+    def test_front_panel_upper_comment_off_then_read_again(self):
+        n, _, out = self.go([BUMPER, row("Front Panel Upper", cmt="LH")]); self.assertEqual(n, ["setcmt.mjs"], out)
+        self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {"=Front Panel Upper": ""}); self.assertIn("side comment taken off: Front Panel Upper", out); self.changed(out)
+    def test_cowl_clips_alone_are_read_again(self):
+        n, _, out = self.go([BUMPER, row("Cowl Grille Clips")]); self.assertEqual(n, ["setqty.mjs"], out); self.changed(out)
+    def test_no_saved_ticks_leaves_the_ticks_to_checkall(self):
+        n, _, out = self.go([BUMPER], sel={"CP": []}); self.assertEqual(n, [], out); self.assertIn("SEL_STATE= ", out)
+    def test_case_that_is_not_fresh_is_read_live(self):
+        n, _, out = self.go([BUMPER], fresh=False); self.assertEqual(n, ["rows.mjs", "listprice.mjs"], out)   # the comments are in the rows
+        self.assertIn("REUSE= ROWS_LIVE= SEL_STATE= ", out)
+    def test_short_rows_are_read_once_before_anything_changes(self):
+        full = [BUMPER, row("Bumper Clips"), row("Mirror Cover LH", src="manual")]
+        n, calls, out = self.go([x[:4] for x in full], {"manual": [["40", "Mirror Cover LH", "100", "1", "Lower"]]}, page=full)
+        self.assertEqual(n, ["rows.mjs", "setqty.mjs", "setcmt.mjs"], out); self.assertEqual(json.loads(calls[1][4]), {"Bumper Clips": "15"})
+        self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {"Mirror Cover LH#1": "Lower"})
+    def test_comment_that_found_no_row_is_shown(self):
+        _, _, out = self.go([BUMPER, row("Front Panel Upper", cmt="LH")], answers={"setcmt.mjs": "NOT SET =Front Panel Upper\nVERIFYK {}"})
+        self.assertIn("comment NOT SET Front Panel Upper", out); self.assertNotIn("side comment taken off", out)
+    def test_comment_still_on_the_page_after_the_save_is_shown(self):
+        _, _, out = self.go([BUMPER, row("Front Panel Upper", cmt="LH")], answers={"setcmt.mjs": 'VERIFYK {"=Front Panel Upper": ["LH"]}'})
+        self.assertIn("comment NOT SET Front Panel Upper (side comment not taken off)", out); self.assertNotIn("side comment taken off", out)
+    def test_page_not_loaded_after_the_comment_save_is_unknown_not_lost(self):
+        _, _, out = self.go([BUMPER, row("Front Panel Upper", cmt="LH")], answers={"setcmt.mjs": "VERIFY NOTLOADED"})
+        self.assertIn("comment not checked Front Panel Upper", out); self.assertNotIn("NOT SET", out)
+    def test_deleted_rows_make_the_ticks_a_live_read(self):
+        n, _, out = self.go([BUMPER, row("Tyre")], {"delete": ["Tyre"]}, answers={"delrow.mjs": 'deleted rows ["Tyre"]'}, page=[BUMPER])
+        self.assertEqual(n, ["delrow.mjs", "rows.mjs", "listprice.mjs"], out); self.changed(out, ticks=False); self.assertNotIn("NOT DELETED", out)
+    def test_a_row_still_there_is_deleted_once_more_and_then_a_note(self):
+        R = [BUMPER, row("Tyre")]
+        n, _, out = self.go(R, {"delete": ["Tyre"]}); self.assertEqual(n, ["delrow.mjs", "rows.mjs", "delrow.mjs", "rows.mjs", "listprice.mjs"], out); self.assertIn(f"{P1} NOT DELETED", out)
+    def test_a_planned_comment_wins_over_taking_the_comment_off(self):
+        R = [BUMPER, row("Front Panel Upper", cmt="LH", src="manual")]
+        _, _, out = self.go(R, {"manual": [["40", "Front Panel Upper", "100", "1", "Lower"]]}); self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {"=Front Panel Upper#1": "Lower"}, out)
+    def test_a_planned_side_comment_never_goes_back_on_front_panel_upper(self):
+        m = {"manual": [["40", "Front Panel Upper", "100", "1", "LH"]]}   # user 2026-12-11 (JMS1491): one part, no side comment
+        n, _, out = self.go([BUMPER, row("Front Panel Upper", src="manual")], m); self.assertEqual(n, [], out)
+        _, _, out = self.go([BUMPER, row("Front Panel Upper", cmt="LH", src="manual")], m); self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {"=Front Panel Upper": ""}, out)
+    def test_two_front_panel_rows_one_planned_comment(self):
+        R = [BUMPER, row("Front Panel Upper", cmt="LH"), row("Front Panel Upper", cmt="RH", src="manual")]
+        _, _, out = self.go(R, {"manual": [["40", "Front Panel Upper", "100", "1", "Lower"]]}); self.assertEqual(self.js(f"s2/autocmt_{P1}.json"), {"=Front Panel Upper": "", "=Front Panel Upper#2": "Lower"}, out)
+    def test_long_name_with_a_comment_gets_no_second_one(self):
+        nm = "Bumper Rear Bracket Reinforcement Support Upper Outer Long"   # rows.mjs cuts the name at 45
+        n, _, out = self.go([BUMPER, row(nm[:45], "2", cmt="Rear RH", full=nm)], fresh=False); self.assertNotIn("setcmt.mjs", n, out)
+    def test_rows_that_come_back_empty_are_read_again(self):
+        n, _, out = self.go([BUMPER], fresh=False, env={"ROWS_PAUSE": "0"}, answers={"rows.mjs": ["", json.dumps([BUMPER])]}); self.assertEqual(n.count("rows.mjs"), 2, out); self.assertIn("nothing to fix", out)
+    def test_short_rows_everywhere_fall_back_to_the_comment_page(self):
+        n, _, out = self.go([BUMPER[:4]], fresh=False, page=[BUMPER[:4]]); self.assertIn("cmtread.mjs", n, out)
+
+
+if __name__ == "__main__": unittest.main()

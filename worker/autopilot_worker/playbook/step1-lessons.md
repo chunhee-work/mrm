@@ -41,3 +41,8 @@ each batch: what the readers wrote vs the final value (after Claude's check and 
 
 ## 2026-12-15 batch b18b: 352/352 fields as final
 - every field as final
+
+## 2026-12-22 batch b20: 115/118 fields as final
+- TBD5045 `case.veh.odo`: reader's value was wrong (personal field, value not shown) — check which document it came from
+- TBD5045 `case.atfault.policy`: reader's value was wrong (personal field, value not shown) — check which document it came from
+- TBD5045 `report.veh.odo`: reader's value was wrong (personal field, value not shown) — check which document it came from

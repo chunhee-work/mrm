@@ -1,0 +1,57 @@
+// Fake Merimen estimate page, Narratives tab (dsp_estmain), for narrpar.mjs.
+// Element names come from narrpar.mjs: tab = [onclick*="mseClick"] with text "Narratives", cbxNarr (checkbox, value = slot),
+// mlePara<slot> (textarea), AWTitle530 / AWTitle550, SaveReport(1), an OK button after a save.
+// GUESSES about the live page (not seen by me; they stand for "the page's own script fills the form late"):
+//   - the tab does nothing before the page's script is ready (`tabInit` ms after load);
+//   - after the tab opens, each slot's checkbox + textarea is drawn one by one, `gap` ms apart (the page script, not the script
+//     under test, draws them), and a paragraph drawn late shows the STORED text. Today's script skips a slot whose textarea is
+//     not there yet (`if(para)`), so a save made too early posts a half-filled form: this fake records exactly what is posted.
+//   - a save answers after `lat` ms and then shows an OK button.
+import { fuse, sleep } from './fake.mjs';
+
+export const SLOTS = [500, 510, 520, 530, 540, 550];
+export function newNarrCase(o = {}) {
+  return {
+    stored: {}, checked: new Set(), titles: {},   // what Merimen holds
+    saves: 0, posts: [], loads: 0,                // posts: every form a SaveReport sent, as {checked:[...], para:{slot:text}, title:{...}}
+    tabInit: 500, gap: 250, lat: 80,
+    drop: 0,                                      // the first n saves are answered "saved" but not stored (a save that does not stick)
+    ...o,
+  };
+}
+const url = (fa, id) => `/claims/index.cfm?fusebox=MTRadjuster&fuseaction=${fa}&caseid=${id}`;
+
+function page(c, id) {
+  return `<html><body><div><span onclick="mseClick('narr')">Narratives</span> <span onclick="mseClick('other')">Other tab</span></div>
+<div id=panel style="display:none"></div>
+<script>
+var STORED=${JSON.stringify(c.stored)},CHK=${JSON.stringify([...c.checked])},TIT=${JSON.stringify(c.titles)},SLOTS=${JSON.stringify(SLOTS)},INIT=false,SHOWN=false;
+setTimeout(function(){INIT=true;},${c.tabInit});
+function mseClick(w){if(!INIT||w!=='narr'||SHOWN)return;SHOWN=true;document.getElementById('panel').style.display='block';
+  SLOTS.forEach(function(s,i){setTimeout(function(){draw(s);},${c.gap}*(i+1));});}
+function draw(s){var d=document.createElement('div');
+  d.innerHTML='<input type=checkbox name=cbxNarr value="'+s+'"'+(CHK.indexOf(String(s))>=0?' checked':'')+'> <textarea name=mlePara'+s+'></textarea>'+
+    (s===530||s===550?'<input type=text name=AWTitle'+s+' value="">':'');
+  document.getElementById('panel').appendChild(d);d.querySelector('textarea').value=STORED[s]||'';var t=d.querySelector('[name=AWTitle'+s+']');if(t)t.value=TIT[s]||'';}
+function SaveReport(n){var p=new URLSearchParams();
+  document.querySelectorAll('input[name=cbxNarr]').forEach(function(e){if(e.checked)p.append('cbxNarr',e.value);});
+  document.querySelectorAll('textarea,input[name^=AWTitle]').forEach(function(e){p.append(e.name,e.value);});
+  fetch('${url('act_save', id)}',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:p.toString()}).then(function(){
+    var b=document.createElement('input');b.type='button';b.value='OK';b.onclick=function(){b.remove();};document.body.appendChild(b);});}
+</script></body></html>`;
+}
+
+export function narrRoutes(cases) {
+  const get = (u) => cases[u.searchParams.get('caseid')];
+  return [
+    { match: (u) => fuse(u) === 'dsp_estmain' && get(u), handle: ({ url: u }) => { const c = get(u); c.loads++; return page(c, u.searchParams.get('caseid')); } },
+    { match: (u, m) => fuse(u) === 'act_save' && m === 'POST' && get(u), handle: async ({ url: u, body }) => {
+      const c = get(u), q = new URLSearchParams(body.toString()); await sleep(c.lat);
+      const post = { checked: q.getAll('cbxNarr'), para: {}, title: {} };
+      for (const [k, v] of q) { if (k.startsWith('mlePara')) post.para[k.slice(7)] = v; else if (k.startsWith('AWTitle')) post.title[k.slice(7)] = v; }
+      c.posts.push(post); c.saves++;
+      if (c.saves > c.drop) { Object.assign(c.stored, post.para); Object.assign(c.titles, post.title); c.checked = new Set(post.checked); }
+      return { json: { ok: 1 } };
+    } },
+  ];
+}

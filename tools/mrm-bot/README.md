@@ -32,8 +32,11 @@ session from `session_base.txt` (written by the user's `relogin.mjs`).
 
 ```bash
 node dumpmodels_sinar.mjs PERODUA,TOYOTA          # -> model_opts_sinar.json {MAKE:[{v,t,c}]}; c=clsMTRModelLevel1 = green (has parts data)
-node createpar2_sinar.mjs BRS8642,SK64A session_base.txt cases.json            # dry run: fills, screenshots, no save
-node createpar2_sinar.mjs BRS8642,SK64A session_base.txt cases.json submit     # creates; also sets Manager/Adjuster
+node createpar2_sinar.mjs BRS8642,SK64A session_base.txt cases.json go '{"BRS8642":"72619","SK64A":"72619"}'   # Mac: ONE run creates all; also sets Manager/Adjuster
+#   fills every form and compares the workshop id (2nd JSON = plate -> COID) before any form goes out; lines
+#   `<P> FILL`, `<P> SENDING`, `<P>: … caseid=…`, `<P>: ERR …` (after it went out), `<P>: NOTSENT …` (nothing went out)
+node createpar2_sinar.mjs BRS8642,SK64A session_base.txt cases.json            # dry run (website worker, by hand): fills, no save
+node createpar2_sinar.mjs BRS8642,SK64A session_base.txt cases.json submit     # website worker, by hand: creates
 node getext_one.mjs <cid> session_base.txt
 ```
 Failed create → screenshot `~/mrm-bot/creg_<PLATE>.png` plus the Merimen message. `MGR`/`ADJ` env override the
@@ -104,7 +107,7 @@ node uploadpar.mjs BRS8642,SK64A session_base.txt uploads.json
 
 ```bash
 python3 "$MRM/tools/naming-desk/naming.py" plan <out_dir> <cases_root> ABC1234   # writes photoplan.json
-node uploadphotos.mjs ABC1234 <cid> <ext> 0 999      # one shot, maxno=250, originals, FDESC = final name
+node uploadphotos.mjs ABC1234 <cid> <ext> 0 999 [WIN]  # ONE run sends all windows of WIN photos (default 30), originals, FDESC = final name; last line `docs now <n>`
 node chkorder.mjs ABC1234 <cid> <ext>                 # must print "mismatch 0" and photos = plan
 node relabel_ui.mjs <cid> <ext> '{"9":["General View","Side View"]}' save   # fix captions (position: [old, new])
 ```
@@ -135,7 +138,7 @@ node applyall.mjs <cid> <ext> session_base.txt s2/apply_ABC1234.json ABC1234
 #   apply json: {"CP":[values],"N":[labels],"R":[labels],"CM":[misc labels],"manual":[[group,desc,price,qty,comment]],
 #                "qty":{"<row name prefix>":2},"cmt":{"<row name>":"text"},"delete":["<row name>"]}
 #   tick + Save + Thatcham -> read back, tick again what is missing -> Next -> paint popup -> manual rows + conditions +
-#   misc prices + qty + comments + deletes in ONE Save -> read back -> total.
+#   misc prices + qty + comments + deletes in TWO details saves -> read back -> total.
 #   last line: RESULT {"ok":true|false,"why":[...],"sel":{...},"notTicked":[...],"notOnPage":[...],"rows":[...],"cmt":[...],"empty":[...],"total":"…"}
 #   env: SLOW=1 fixed waits · LIFT=1 misc lift prices (Paintwork 700, Car-O-Liner 600)
 ```

@@ -13,6 +13,7 @@ worker/autopilot_worker/mac_plan.py builds its prompt with build(..., names_file
 """
 import threading
 import json, os, re, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 H = os.path.expanduser("~/mrm-bot")
@@ -165,6 +166,15 @@ def price(name, model):
         return f"lookup failed ({type(e).__name__})"
 
 
+def prices(names, model):
+    """one price_lookup per name, all at once (each is its own python start + file load, ~1-2 s; 3-6 names were 6-10 s one after another).
+    The order of `names` is kept."""
+    names = list(names)
+    if not names: return []
+    with ThreadPoolExecutor(min(8, len(names))) as ex:
+        return [f"- {n}: {r}" for n, r in zip(names, ex.map(lambda n: price(n, model), names))]
+
+
 def build(B, p, revise=False, out=None, names_file=None, revise_lines=None, price_cmd=None, extra="", lookup=True):
     """names_file: the names to plan on (website head start: headstart_names_<P>.json); revise_lines: the changed names as lines
     (website REVISE); price_cmd: the price script as the planner may run it; extra: host lines (MANUAL_PRICES / LABOUR_TABLE);
@@ -181,7 +191,7 @@ def build(B, p, revise=False, out=None, names_file=None, revise_lines=None, pric
     why = miss.get("why") or {}
     rules, rev = brief_rules()
     names = [f"{x.get('n')}. {x.get('name')}" for x in fin]
-    prices = [f"- {n}: {price(n, meta)}" for n in (miss.get("missing") or []) if not VIEW.search(n)] if lookup else []
+    prices_ = prices([n for n in (miss.get("missing") or []) if not VIEW.search(n)], meta) if lookup else []
     S = [f"""You are a Step 2 PLANNING agent for ONE Merimen motor-claim case: {p} ({meta}; impact: {imp or '?'}).
 PLANNING ONLY. Never touch Merimen, never run any .mjs or anything that talks to Chrome. You write ONE file: {out}
 
@@ -190,7 +200,8 @@ whole catalogue. Do NOT read the playbooks, brief.md, the catalogue JSON or tool
 - open a photo when a name is ambiguous (side, how many sensors, replaced or repaired, steel or alloy wheel):
   {B}/report/photos/{p}/NN.jpg  (NN = the photo number below, two digits);
 - a price for a manual row that is not listed under PRICES (run from {REPO}):
-  {pc} ref "<part name>" --model "{meta}"   -> one price; note the row count, flag < 5 rows.
+  {pc} refs "<part 1>" "<part 2>" ... --model "{meta}"   -> one price per part, ALL names in ONE call;
+  note the row count, flag < 5 rows.
 Decide from the names first and write the file once. Before writing, check: every CP value is in the catalogue below and in a
 group that fits the part (07 Group codes: a Boot Lid Hinge under 100@ Front Door is wrong -> the other side's value, qty 2,
 comment "Rear LH & Rear RH"); every N / R / CM text is copied exactly from the LABOUR / MISC lists below."""
@@ -212,7 +223,7 @@ comment "Rear LH & Rear RH"); every N / R / CM text is copied exactly from the L
          + "\nNames the draft found no catalogue item for: " + json.dumps(miss.get("missing") or [])),
          "## Earlier cases of the same model (precedent for labour and misc — e.g. which R&R jobs and inner panels the user keeps; NOT rules, "
          "the photo names of THIS case decide)\n" + (prec or "none"),
-         "## PRICES already looked up for those names (same model -> same brand -> all)\n" + ("\n".join(prices) or "none"),
+         "## PRICES already looked up for those names (same model -> same brand -> all)\n" + ("\n".join(prices_) or "none"),
          "## CATALOGUE (every item). Line = partno|label ; the CP value is <group>@<partno> with the group header above the line. "
          "Copy values exactly.\n" + cat,
          "## LABOUR labels (N and R use ONLY these exact texts)\n" + "\n".join(labs),
@@ -226,9 +237,11 @@ comment "Rear LH & Rear RH"); every N / R / CM text is copied exactly from the L
 "qty": {{"<row name>": "<n>"}}                row name = the catalogue label's part name
 "cmt": {{"<row name>": "<comment>"}}
 "delete": ["<display name>", ...]           Thatcham auto-added rows with no photo (Door Rear LH, Windscreen Front ...)
-"after": [notes for the person applying], "flags": [every doubt, every price with < 5 rows],
-"coverage": {{"<photo name>": "<what covers it: label value / manual / evidence only>"}}   EVERY non-view photo name
-Then reply in 5 lines or fewer: counts (CP/N/R/CM/manual), flags."""]
+"flags": [one short line each (max 12 words): a doubt, a price with < 5 rows, `misc: <areas> combined`]   nothing else; no prose
+"coverage": {{"<photo name>": "<what covers it>"}}   ONLY a photo name whose covering row has a DIFFERENT name (alias, part-number match,
+                                              manual row, evidence only); a name that equals its row's name is left out
+Write the file ONCE, compact (no indentation, no blank lines). Then reply exactly one line: `{p} ok CP <n> N <n> R <n> CM <n> manual <n>`.
+Only when you could NOT write a valid plan (a STOP): say why, in at most 5 lines."""]
     if revise:
         rv = jload(os.path.join(B, f"revise_{p}.json"), {}) or {}
         old = open(out).read() if os.path.exists(out) else "{}"
@@ -240,8 +253,8 @@ Then reply in 5 lines or fewer: counts (CP/N/R/CM/manual), flags."""]
 
 The existing plan (made from the MODEL's names) is below. The user's final names differ ONLY in:
 {changed}
-Remove what only a removed name needed, add what each new name needs (companions, labour, misc, qty/cmt, price), fix
-"coverage" for those names, keep everything else as it is, and overwrite {out}.
+Remove what only a removed name needed, add what each new name needs (companions, labour, misc, qty/cmt, price), keep
+"coverage" (only names whose covering row has a different name) and "flags" right for those names, keep everything else as it is, and overwrite {out}.
 
 EXISTING PLAN:
 {old}""")

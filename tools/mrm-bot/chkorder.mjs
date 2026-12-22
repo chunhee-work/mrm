@@ -1,8 +1,11 @@
-import { chromium } from 'playwright-core'; import { readFileSync } from 'fs';
+import { chromium } from 'playwright-core'; import { readFileSync } from 'fs'; import { pollUntil } from './waitready.mjs';
 const [,,PLATE,CID,EXT]=process.argv;const SESS=readFileSync(process.env.SESSF||'session_base.txt','utf8').trim();const P=JSON.parse(readFileSync('photoplan.json','utf8'))[PLATE].map(x=>x[2]);
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));const page=await b.contexts()[0].newPage();
 process.on('uncaughtException',async e=>{console.error(String((e&&e.message)||e).split('\n')[0].replace(/https?:\S+/g,'<url>'));try{await page.close();}catch{}process.exit(1);});// a throw must not leave this tab open in the shared Chrome (review r5)
-await page.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRdoc&fuseaction=dsp_docview&domainid=1&objid=${CID}&extid=${EXT}&corole=4&${SESS}`,{waitUntil:'domcontentloaded'});await page.waitForTimeout(3000);
+await page.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRdoc&fuseaction=dsp_docview&domainid=1&objid=${CID}&extid=${EXT}&corole=4&${SESS}`,{waitUntil:'domcontentloaded'});
+// 2026-12-22 speed job: the fixed 3 s wait became a poll. It ends early ONLY when the login form shows or the whole plan is on the page in order
+// (a half-drawn, short or empty list is never believed earlier: the 3 s ceiling is the old wait). Nothing is printed about it: callers read the last line of stdout + stderr.
+await pollUntil(page,(P)=>{if(document.querySelector('input[type=password]'))return true;const t=document.body.innerText.replace(/\s+/g,' ');const seg=t.slice(t.indexOf('Thumbnail Print'),t.indexOf('Documentation 1 per page'));const L=[...seg.matchAll(/\d+ \d\d\/\d\d\/\d\d \d\d:\d\d (.+?) Load JPG/g)].map(m=>m[1]);return L.length===P.length&&P.every((n,i)=>n===L[i]);},{timeout:3000,settle:200,arg:P});
 // 2026-12-02 (WYP5152 test: 4 photos in Merimen read as 0): a lapsed session shows the login page, which has no photo list and read
 // as "0 photos". Say LOGGEDOUT instead (mrm.safe logs in again / the worker puts the job back), never a count.
 if(await page.evaluate(()=>!!document.querySelector('input[type=password]')).catch(()=>false)){console.log(PLATE,'LOGGEDOUT: the photo list page shows the Merimen login');await page.close();await b.close();process.exit(0);}
