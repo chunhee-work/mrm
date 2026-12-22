@@ -131,9 +131,9 @@ def build_plan(names_in: list[str], cat_json: dict, impact: str, labour_rules: d
             if c: add(c[0][0], c[0][1], f"{pos.lower()} bumper -> clips x15 (QTY=15)")
             else: missing.append(f"Bumper Clips  ({pos.lower()} bumper, manual 15 x 10.00)")
     comp(re.search(r"Spoiler Bumper Rear|Bumper Rear Spoiler", txt), "Bumper Rear Cover", "bumper spoiler -> bumper")
-    for pos in ("Front", "Rear"):     # user 2026-10-20: bumper -> ALWAYS sensors + brackets LH & RH
+    for pos in ("Front", "Rear"):     # user 2026-10-20: bumper -> ALWAYS brackets LH & RH; sensors only when a photo shows them (2026-11-11 TBH3142, user 2026-12-22)
         if re.search(rf"Bumper {pos} Cover", " | ".join(key(l) for l in pick.values())):
-            for x in ("Sensor", "Retainer LH", "Retainer RH"):
+            for x in ("Retainer LH", "Retainer RH"):
                 q = f"Bumper {pos} {x}"
                 if not any(re.search(q.replace(' ', '.*'), key(l)) for l in pick.values()):
                     if not find(q, f"{pos.lower()} bumper -> {x.lower()}", photo=f"{pos} Bumper"): missing.append(q + f"  (companion: {pos.lower()} bumper)")

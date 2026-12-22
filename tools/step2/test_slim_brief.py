@@ -60,6 +60,14 @@ class BriefRulesAllInPrompt(unittest.TestCase):
         self.assertNotIn("in the plan's notes", s)   # there is no `notes` key; flags is the key that is kept
 
 
+class BumperSensors(unittest.TestCase):
+    def test_the_planner_is_told_to_look_for_sensors_in_the_bumper_photo(self):
+        """sensors only when the photos show them (user 2026-12-22): the draft no longer adds them, so the planner has to look"""
+        p = fake_build(); allowed = p[p.index("Allowed tool use"):p.index("Decide from the names first")]
+        line = [l for l in allowed.splitlines() if "no name says Sensor" in l]
+        self.assertEqual(len(line), 1, allowed); self.assertIn("open that bumper photo", line[0]); self.assertIn("sensor holes", line[0])
+
+
 class Prices(unittest.TestCase):
     def test_lookups_run_in_parallel_and_keep_order(self):
         sb = slim_brief; n = 3; bar = threading.Barrier(n, timeout=3)

@@ -31,7 +31,7 @@ Also fill a price for every row (reference prices; flag estimates) and run step 
 ## ⭐ MUST-CHOOSE when the part is in the photos (user 2026-10-10)
 - **Fender** (LH/RH) → **Fender Liner** (same side)
 - **Bonnet** → **Bonnet Hinge** (LH+RH; catalogue separate → tick both, else 1 row x2 "Front LH & Front RH")
-- **Bumper** (front/rear) → **Bumper Sensor LH & RH** + **Bumper Bracket (LH & RH)** (+ Bumper Clips x15)
+- **Bumper** (front/rear) → **Bumper Bracket (LH & RH)** (+ Bumper Clips x15); **Bumper Sensor LH & RH** only when the photos show sensors or sensor holes, or the bumper is already off the car (2026-11-11 TBH3142, confirmed by the user 2026-12-22; before: always)
 - **Quarter Panel** (LH/RH) → **Quarter Panel Liner** (LH & RH per user wording — same side as the quarter panel; both if both quarters)
 - **Boot Lid** → **Boot Lid Lock + Boot Lid Striker + Boot Lid Hinge + Boot Lid Aperture Weatherstrip** (+ Rear Number Plate misc)
 - **Tailgate** → same set: **Tailgate Lock + Striker + Hinge + Aperture Weatherstrip** (+ Tailgate Support Strut LH&RH + Rear Number Plate)

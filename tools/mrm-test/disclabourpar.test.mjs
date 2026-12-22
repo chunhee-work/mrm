@@ -19,25 +19,41 @@ async function run(o = {}) {
   return { ...r, plate, c: cases[id], note: `\n${r.out}${r.err}\nposts ${JSON.stringify(cases[id].posts)}` };
 }
 const WANT = { PARTDISCPC: '10', SPCDISCPC: '0', LRPRATE: '30', LMTRATE: '30', LPNRATE: '30', LPARATE: '30' };
+const EMPTY = Object.fromEntries(Object.keys(WANT).map((k) => [k, '']));
 const LINE = (p) => `${p}: PD=10 SP=0 L=30/30/30/30 | Betterment=5.0 yr(s) - 30%`;
 // no save may post a box the page's script had not filled yet, or an empty one
-const allFull = (r) => { assert.ok(r.c.posts.length >= 1, 'no save' + r.note); for (const p of r.c.posts) assert.deepEqual(p, WANT, 'a save posted wrong or empty boxes' + r.note); };
+const allFull = (r) => { assert.ok(r.c.posts.length >= 1, 'no save' + r.note); for (const p of r.c.posts) assert.deepEqual(p, r.c.price ? { ...WANT, PPT1: r.c.price } : WANT, 'a save posted wrong or empty boxes' + r.note); };
 
 describe('disclabourpar', { concurrency: 8 }, () => {
   test('normal case: one save, the readback line, and it is fast', async () => {
     const r = await run({ fill: 600 });
     assert.equal(r.c.saves, 1, r.note); allFull(r);
     assert.ok(r.out.split('\n').includes(LINE(r.plate)), r.note);
-    console.log(`# disclabourpar normal case: ${r.seconds.toFixed(1)} s (today about 10 s on the fake, 12.8 s live)`);
-    assert.ok(r.seconds < 8, `took ${r.seconds} s` + r.note);
+    assert.ok(!r.out.includes('WAIT TIMEOUT'), 'a wait ran to its ceiling in a good save' + r.note);
+    console.log(`# disclabourpar normal case: ${r.seconds.toFixed(1)} s`);
+    assert.ok(r.seconds < 7, `took ${r.seconds} s` + r.note);
   });
-  test('boxes the page fills late (over anything typed before): the rates are typed after, never before', async () => {
-    const r = await run({ fill: 3000 });
+  test('a new case: nothing is stored, the boxes stay empty; no wait runs to its ceiling', async () => {
+    const r = await run({ fill: 200, vals: EMPTY });
+    assert.equal(r.c.saves, 1, r.note); allFull(r);
+    assert.ok(r.out.split('\n').includes(LINE(r.plate)), r.note);
+    assert.ok(!r.out.includes('WAIT TIMEOUT'), r.note);   // b20: 3.8 s for the boxes + 4.5 s for an OK, in every case
+    console.log(`# disclabourpar new case: ${r.seconds.toFixed(1)} s (11.1 s live in b20)`);
+    assert.ok(r.seconds < 7, `took ${r.seconds} s` + r.note);
+  });
+  test('an OK box on the same page is pressed and the readback goes on at once', async () => {
+    const r = await run({ fill: 200, vals: EMPTY, answer: 'ok' });
+    assert.equal(r.c.saves, 1, r.note); allFull(r);
+    assert.ok(r.out.split('\n').includes(LINE(r.plate)), r.note);
+    assert.ok(!r.out.includes('WAIT TIMEOUT'), r.note);
+  });
+  test('a case with parts: Save posts the whole form, so nothing is typed or saved before the page has filled its boxes', async () => {
+    const r = await run({ fill: 3000, price: '980.00' });
     assert.equal(r.c.saves, 1, r.note); allFull(r);
     assert.ok(r.out.split('\n').includes(LINE(r.plate)), r.note);
   });
-  test('a page that resets the boxes late to EMPTY: still no empty or wrong save', async () => {
-    const r = await run({ fill: 2500, vals: { PARTDISCPC: '', SPCDISCPC: '', LRPRATE: '', LMTRATE: '', LPNRATE: '', LPARATE: '' } });
+  test('a page that resets the boxes to EMPTY while the rates are typed: still no empty or wrong save', async () => {
+    const r = await run({ fill: 1500, vals: EMPTY });
     allFull(r);
     assert.ok(r.out.split('\n').includes(LINE(r.plate)), r.note);   // the readback waits for the late fill too
   });

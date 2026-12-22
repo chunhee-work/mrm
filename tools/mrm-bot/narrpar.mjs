@@ -1,6 +1,6 @@
 import { chromium } from 'playwright-core';
 import { readFileSync } from 'fs';
-import { pollUntil, clickOks } from './waitready.mjs';
+import { pollUntil, saveDetails } from './waitready.mjs';
 const PLATES=process.argv[2].split(',');
 const SESS=readFileSync(process.argv[3],'utf8').trim();
 const R=JSON.parse(readFileSync(process.argv[4],'utf8'));
@@ -24,9 +24,11 @@ async function one(ctx,PLATE){
     await page.goto(url,{waitUntil:'domcontentloaded'});
     if(!(await pollUntil(page,OPEN,{timeout:10000,arg:slots,settle:300}))) console.log(PLATE+': WAIT TIMEOUT narrative boxes not all drawn (10 s), going on as before');
   }
-  // what FILL set is still there (a box the page redraws would lose it); pollUntil reads twice, 300 ms apart
+  // what FILL set is still there (a box the page redraws would lose it); pollUntil reads twice, 300 ms apart. Every slot has a title box with
+  // Merimen's own title; FILL sets only those of 530 and 550, so only those are compared (b20: the others never matched = 3 tries, 5 s, every case)
   const SAME=(N)=>Object.keys(N).every(function(slot){var cb=document.querySelector('input[name=cbxNarr][value="'+slot+'"]');var para=document.querySelector('[name=mlePara'+slot+']');var tt=document.querySelector('[name=AWTitle'+slot+']');
-    return !!cb&&cb.checked&&!!para&&para.value===N[slot]&&(!tt||tt.value===(slot==='530'?'WITHOUT PREJUDICE':'TOTAL LOSS'));});
+    var want={530:'WITHOUT PREJUDICE',550:'TOTAL LOSS'}[slot];
+    return !!cb&&cb.checked&&!!para&&para.value===N[slot]&&(!tt||!want||tt.value===want);});
   // the same test as the VERIFY line: ticked + more than 5 characters
   const FILLED=(slots)=>slots.every(function(slot){var cb=document.querySelector('input[name=cbxNarr][value="'+slot+'"]');var para=document.querySelector('[name=mlePara'+slot+']');return !!cb&&cb.checked&&!!para&&para.value.trim().length>5;});
   try{
@@ -38,10 +40,9 @@ async function one(ctx,PLATE){
       let same=false;
       for(let k=0;k<3&&!same;k++){await page.evaluate(FILL,N); same=await pollUntil(page,SAME,{timeout:1500,arg:N,settle:300});}
       if(!same) console.log(PLATE+': WAIT TIMEOUT narrative boxes do not hold the text (3 tries), saving as before');
-      await page.evaluate(()=>{try{SaveReport(1);}catch(e){}});
-      if(!(await pollUntil(page,()=>!![...document.querySelectorAll('input,button')].find(e=>((e.value||e.innerText||'').trim()==='OK')&&e.offsetParent!==null),{timeout:6000,settle:0}))) console.log(PLATE+': WAIT TIMEOUT no OK after Save (6 s), checked on the reload below');
-      await clickOks(page,{max:4,gap:1300});
-      await page.waitForLoadState('networkidle',{timeout:1200}).catch(()=>{}); // the save round-trip may still be in flight once the OK is gone
+      // answered = the page moves on to Select Parts (what Merimen does; it was waited 6 s for an OK that never came), or an OK box shows here. A slow
+      // answer is waited for (30 s): the reload below must not cut the save off
+      if(!(await saveDetails(page,{press:(p)=>p.evaluate(()=>{try{SaveReport(1);}catch(e){}}),quiet:500,okDone:1300,nonav:6000,max:30000}))) console.log(PLATE+': WAIT TIMEOUT no answer to Save in time, checked on the reload below');
       // reload check (kept): every text must be there again, ticked
       await load();
       await pollUntil(page,FILLED,{timeout:2200,arg:slots,settle:300}); // texts may be drawn a moment after their boxes; after a save that did not stick this ends at 2.2 s
