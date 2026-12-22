@@ -2,6 +2,7 @@
 // It serves the pages a script opens from a local HTTPS server, in a PRIVATE headless browser (own port, own temporary profile) that
 // Playwright opens for the test and closes with its own close(). Nothing here ends a browser process or knows the automation window. Every host name resolves to that local server, so a script under test can reach neither the real Merimen nor
 // the automation Chrome. The scripts run unchanged: copied from tools/mrm-bot to a temp folder, with CDP pointing at the private browser.
+import assert from 'node:assert/strict';
 import https from 'node:https';
 import net from 'node:net';
 import path from 'node:path';
@@ -9,14 +10,19 @@ import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync, cpSync, symlinkSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const { chromium } = createRequire(path.join(homedir(), 'mrm-bot', 'package.json'))('playwright-core');
 export const BOT = path.join(HERE, '..', 'mrm-bot');
+const SLEPT = pathToFileURL(path.join(HERE, 'slept.mjs')).href;
 const SHELL = path.join(homedir(), 'Library/Caches/ms-playwright/chromium_headless_shell-1148/chrome-mac/headless_shell');
 const BROWSER = process.env.FAKE_BROWSER || (existsSync(SHELL) ? SHELL : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
 
+// `r` = what run() gives back. It ended by itself, before its longest time: all waits of the script together are at most `most` seconds
+export const soon = (r, most, note = '') => assert.ok(r.slept <= most, `${r.slept} s of waits, at most ${most} s expected (${r.seconds} s on the clock)${note}`);
+// no fixed wait is back: no wait longer than half a second, and all waits together at most `most` seconds
+export const quick = (r, most, note = '') => { assert.equal(r.fixed, 0, `${r.fixed} s of waits longer than half a second${note}`); soon(r, most, note); };
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 export const fuse = (u) => (u.searchParams.get('fuseaction') || '').toLowerCase();
@@ -59,15 +65,19 @@ export async function startFake(routes) {
   symlinkSync(path.join(homedir(), 'mrm-bot', 'node_modules'), path.join(bot, 'node_modules'));
   writeFileSync(path.join(bot, 'sess.txt'), 'sid=fake');
 
+  // `seconds` = on the clock, longer on a busy machine. `slept` = what the script chose to wait, `fixed` = its waits longer than half a second
+  // (slept.mjs): the speed tests judge by these two
+  let runs = 0;
   const run = (script, args = [], env = {}) => new Promise((res) => {
-    const t0 = Date.now();
-    const p = spawn(process.execPath, [script, ...args.map(String)], { cwd: bot, env: { ...process.env, HOME: dir, CDP: cdp, ...env } });
+    const t0 = Date.now(), sf = path.join(dir, `slept_${++runs}`);
+    const p = spawn(process.execPath, ['--import', SLEPT, script, ...args.map(String)], { cwd: bot, env: { ...process.env, HOME: dir, CDP: cdp, SLEPT_FILE: sf, ...env } });
     let out = '', err = '';
     p.stdout.on('data', (d) => { out += d; }); p.stderr.on('data', (d) => { err += d; });
     p.on('close', (code) => {
       const line = out.split('\n').filter((x) => x.startsWith('RESULT ')).pop();
       let result = null; try { result = line ? JSON.parse(line.slice(7)) : null; } catch { /* no RESULT line */ }
-      res({ code, out, err, result, seconds: (Date.now() - t0) / 1000 });
+      const [slept, fixed] = existsSync(sf) ? readFileSync(sf, 'utf8').split(' ').map((x) => x / 1000) : [NaN, NaN];   // NaN (ended by a signal) is under no limit
+      res({ code, out, err, result, seconds: (Date.now() - t0) / 1000, slept, fixed });
     });
   });
   const file = (name, data) => { const f = path.join(bot, name); writeFileSync(f, typeof data === 'string' || Buffer.isBuffer(data) ? data : JSON.stringify(data)); return f; };

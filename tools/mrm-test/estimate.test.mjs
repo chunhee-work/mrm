@@ -3,7 +3,7 @@
 // page after the Save is back. Fake page: step2pages.mjs (the boxes are filled `fill` ms after the page is there).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { startFake, fuse, sleep } from './fake.mjs';
+import { startFake, fuse, sleep, quick, soon } from './fake.mjs';
 import { newCase, step2Routes } from './step2pages.mjs';
 
 const ID = '7000001', EXT = '800001', S = 'sess.txt';
@@ -13,7 +13,6 @@ async function est(o, fn) {
   const f = await startFake(step2Routes({ [ID]: c })); try { return await fn(f, c); } finally { await f.close(); }
 }
 const last = (r) => r.out.trim().split('\n').pop();
-const quick = (r, s) => assert.ok(r.seconds < s, `took ${r.seconds} s, limit ${s}`);
 const ROWS = [['Bumper Front', '1', '100', 'Dented', 'Bumper Front', 'catalogue', ''], ['Headlamp [LH]', '1', '250', 'Broken', 'Headlamp [LH]', 'catalogue', 'LH']];
 
 // ---- readers ----
@@ -90,13 +89,13 @@ const t=Date.now();const r=await saveDetails(page);console.log(JSON.stringify({r
 async function probe(body, after) {
   const seen = []; const at = (fa, h) => ({ match: (u) => fuse(u) === fa, handle: async (q) => { seen.push(fa); return h(q); } });
   const f = await startFake([at('probe', () => `<html><title>old</title><body>${body}</body></html>`), at('back', async () => { await sleep(300); return `<html><title>new</title><body>${after}</body></html>`; }), at('ok', () => '<html><title>ok</title></html>')]);
-  try { f.file('probe.mjs', PROBE); const r = await f.run('probe.mjs'); return { ...JSON.parse(last(r) || '{}'), err: r.err, seen }; } finally { await f.close(); }
+  try { f.file('probe.mjs', PROBE); const r = await f.run('probe.mjs'); return { ...r, ...JSON.parse(last(r) || '{}'), seen }; } finally { await f.close(); }
 }
 const GO = '<td onclick="location.href=\'?fuseaction=back\'">Save</td>';
 test('save: an OK box on the page that comes back is pressed', async () => {
   const r = await probe(`<table><tr>${GO}</tr></table>`, '<script>setTimeout(function(){document.body.insertAdjacentHTML("beforeend","<input type=button value=OK onclick=\\"fetch(\'?fuseaction=ok\');this.remove()\\">")},900)</script>');
-  assert.deepEqual([r.title, r.seen.includes('ok')], ['new', true], JSON.stringify(r)); assert.ok(r.ms < 5500, `took ${r.ms} ms`);
+  assert.deepEqual([r.title, r.seen.includes('ok')], ['new', true], JSON.stringify(r)); quick(r, 4);
 });
 test('save: nothing navigates = the old fixed time, not shorter', async () => {
-  const r = await probe('<table><tr><td onclick="1">Save</td></tr></table>', ''); assert.equal(r.title, 'old', JSON.stringify(r)); assert.ok(r.ms >= 6000 && r.ms < 9000, `took ${r.ms} ms`);
+  const r = await probe('<table><tr><td onclick="1">Save</td></tr></table>', ''); assert.equal(r.title, 'old', JSON.stringify(r)); assert.ok(r.ms >= 6000, `took ${r.ms} ms`); soon(r, 7);
 });

@@ -4,7 +4,7 @@
 // The "saved again" test asks for NEW behaviour (re-save when the readback differs); drop it if the owner does not want that.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startFake } from './fake.mjs';
+import { startFake, quick } from './fake.mjs';
 import { newRateCase, rateRoutes } from './ratepage.mjs';
 
 const cases = {}; let f, seq = 200;
@@ -29,7 +29,7 @@ describe('disclabourpar', { concurrency: 8 }, () => {
     assert.equal(r.c.saves, 1, r.note); allFull(r);
     assert.ok(r.out.split('\n').includes(LINE(r.plate)), r.note);
     console.log(`# disclabourpar normal case: ${r.seconds.toFixed(1)} s (today about 10 s on the fake, 12.8 s live)`);
-    assert.ok(r.seconds < 8, `took ${r.seconds} s` + r.note);
+    quick(r, 10, r.note);
   });
   test('boxes the page fills late (over anything typed before): the rates are typed after, never before', async () => {
     const r = await run({ fill: 3000 });

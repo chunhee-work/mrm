@@ -4,7 +4,7 @@
 // the save loop, the URL check and the output lines keep their form. phase_a.py parses "<PLATE>: ..." lines and "   [n] ..." lines.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startFake } from './fake.mjs';
+import { startFake, quick } from './fake.mjs';
 import { newRepCase, repRoutes } from './reportpage.mjs';
 
 const cases = {}; let f, seq = 300;
@@ -44,7 +44,7 @@ describe('reportpar', { concurrency: 8 }, () => {
     assert.equal(r.c.posts.length, 1, r.note);
     assert.ok(r.lines.includes(`${r.plate}: names mgr=1 adj=1`), r.note);
     console.log(`# reportpar normal case: ${r.seconds.toFixed(1)} s (today 16.7 s of fixed waits)`);
-    assert.ok(r.seconds < 12, `took ${r.seconds} s` + r.note);
+    quick(r, 9, r.note);
   });
   test('the page script ready late (it clears the boxes and fills Manager / Adjuster): nothing typed before it is lost', async () => {
     const r = await run({ init: 2500 });

@@ -2,7 +2,7 @@
 // RED today: the timing asserts (fixed waits: 8 s first read of an empty list, 2.5 + 2 + 2.5 + 3 s per file). The others pin what must not change.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startFake } from './fake.mjs';
+import { startFake, soon } from './fake.mjs';
 import { newDocCase, docRoutes } from './docpages.mjs';
 
 const cases = {}; let f, seq = 100;
@@ -30,7 +30,7 @@ describe('uploadpar', { concurrency: 4 }, () => {
     assert.equal(r.line(p), `${p}: uploaded 1/1 docsInList=1`, r.note);
     assert.deepEqual(r.c[p].pdfs.map((x) => [x.desc, x.type]), [['DOC', 'Other']], r.note);
     assert.equal(r.c[p].posts.length, 1, 'sent more than once' + r.note);
-    assert.ok(r.seconds < 9, `fixed waits are still there: ${r.seconds.toFixed(1)} s` + r.note);
+    soon(r, 9, r.note);
   });
   test('two files: each confirmed before the next goes, none sent twice, in order', async () => {
     const p = plate(), r = await upload([[p, ['DOC', 'RC']]]);
@@ -43,7 +43,7 @@ describe('uploadpar', { concurrency: 4 }, () => {
     const p = plate(), r = await upload([[p, ['DOC'], { landMs: 6000, formMs: 1500 }]]);
     assert.equal(r.line(p), `${p}: uploaded 1/1 docsInList=1`, r.note);
     assert.equal(r.c[p].posts.length, 1, r.note);
-    assert.ok(r.seconds < 14, `${r.seconds.toFixed(1)} s` + r.note);
+    soon(r, 14, r.note);
   });
   test('a file Merimen drops (page says Successful, the list never grows): UNCONFIRMED after the ceiling, never counted', async () => {
     const p = plate(), spec = [p, ['DOC'], { dropFiles: new Set([`${p}_0.pdf`]), pdfs: [{ desc: 'OLD', type: 'Other', file: 'old.pdf', t: 0 }] }];
@@ -77,12 +77,12 @@ describe('uploadpar', { concurrency: 4 }, () => {
     const p = plate(), r = await upload([[p, ['DOC'], { formMs: 60000 }]], { UPLOAD_WAIT_S: '30' });
     assert.equal(r.line(p), `${p}: uploaded 0/1 docsInList=0 UNCONFIRMED DOC`, r.note);
     assert.equal(r.c[p].posts.length, 0, r.note);
-    assert.ok(r.seconds < 25, `${r.seconds.toFixed(1)} s` + r.note);
+    soon(r, 24, r.note);
   });
   test('the same header row and no document yet: one file, confirmed, no long wait', async () => {
     const p = plate(), r = await upload([[p, ['DOC'], { header: true }]]);
     assert.equal(r.line(p), `${p}: uploaded 1/1 docsInList=1`, r.note);
-    assert.ok(r.seconds < 9, `${r.seconds.toFixed(1)} s` + r.note);
+    soon(r, 9, r.note);
   });
   test('first file dropped, second lands: only the second is counted', async () => {
     const p = plate(), r = await upload([[p, ['DOC', 'RC'], { dropFiles: new Set([`${p}_0.pdf`]) }]], { UPLOAD_WAIT_S: '5' });
@@ -100,7 +100,7 @@ describe('uploadpar', { concurrency: 4 }, () => {
     assert.equal(r.line(p), `${p}: uploaded 1/2 docsInList=0 UNCONFIRMED RC`, r.note);
     assert.equal(r.c[p].posts.length, 1, r.note);
     assert.ok(!/LOGGEDOUT/.test(r.out), 'phase_a would re-run the whole script on LOGGEDOUT' + r.note);
-    assert.ok(r.seconds < 15, `${r.seconds.toFixed(1)} s` + r.note);
+    soon(r, 12, r.note);
   });
   test('the page still reads the file when its row is there: Start upload is pressed only when the file can be sent', async () => {
     const p = plate(), r = await upload([[p, ['DOC'], { readyEach: 1500 }]], { UPLOAD_WAIT_S: '6' });

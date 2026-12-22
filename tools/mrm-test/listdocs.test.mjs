@@ -3,7 +3,7 @@
 // just created has none: the very first read of every new case cost the whole 30 s. The last printed line must stay a plain number.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startFake } from './fake.mjs';
+import { startFake, quick, soon } from './fake.mjs';
 import { newDocCase, docRoutes } from './docpages.mjs';
 
 const cases = {}; let f, seq = 500;
@@ -18,10 +18,10 @@ async function list(o = {}) {
 
 describe('listdocs_pdf', { concurrency: 3 }, () => {
   test('a new case (empty list): 0, without the 30 s wait for a first row', async () => {
-    const r = await list(); assert.equal(r.last, '0', r.note); assert.ok(r.seconds < 6, r.note);
+    const r = await list(); assert.equal(r.last, '0', r.note); quick(r, 5, r.note);
   });
   test('three documents: 3, as soon as the list stands still', async () => {
-    const r = await list({ pdfs: pdfs(3) }); assert.equal(r.last, '3', r.note); assert.ok(r.seconds < 3, r.note);
+    const r = await list({ pdfs: pdfs(3) }); assert.equal(r.last, '3', r.note); quick(r, 2, r.note);
   });
   test('photos are not counted', async () => {
     const r = await list({ pdfs: pdfs(1), photos: [{ desc: 'a', type: 'x', file: 'a.jpg', t: 0 }, { desc: 'b', type: 'x', file: 'b.jpg', t: 0 }] }); assert.equal(r.last, '1', r.note);
@@ -31,12 +31,12 @@ describe('listdocs_pdf', { concurrency: 3 }, () => {
   });
   test('a header row with the words "Load PDF" is no document, and does not make the list count as drawn', async () => {
     const r = await list({ header: true, pdfs: pdfs(2), paint: [[1500, 2]] }); assert.equal(r.last, '2', r.note);
-    const e = await list({ header: true }); assert.equal(e.last, '0', e.note); assert.ok(e.seconds < 6, e.note);
+    const e = await list({ header: true }); assert.equal(e.last, '0', e.note); quick(e, 5, e.note);
   });
   test('a page without the footer text and without rows: 0, but only after 5 s of standing still', async () => {
-    const r = await list({ nofoot: true }); assert.equal(r.last, '0', r.note); assert.ok(r.seconds >= 5 && r.seconds < 9, r.note);
+    const r = await list({ nofoot: true }); assert.equal(r.last, '0', r.note); assert.ok(r.seconds >= 5, r.note); soon(r, 7, r.note);
   });
   test('the login form is not an empty list: LOGGEDOUT (mrm.py waits for the login and reads again), at once', async () => {
-    const r = await list({ loggedOut: true }); assert.match(r.last, /LOGGEDOUT/, r.note); assert.ok(r.seconds < 4, r.note);
+    const r = await list({ loggedOut: true }); assert.match(r.last, /LOGGEDOUT/, r.note); soon(r, 1.5, r.note);
   });
 });

@@ -3,7 +3,7 @@
 // draws late; the Betterment STOP and the final reload check stay. Lines phase_a.py parses: "<PLATE> VERIFY: ...", "<PLATE>: STOP ...", ": ERR ".
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startFake } from './fake.mjs';
+import { startFake, quick } from './fake.mjs';
 import { newNarrCase, narrRoutes, SLOTS } from './narrpage.mjs';
 
 const cases = {}; let f, seq = 100;
@@ -50,7 +50,7 @@ describe('narrpar', { concurrency: 8 }, () => {
     assert.ok(!r.out.includes('WAIT TIMEOUT'), 'a wait ran to its ceiling' + r.note);
     for (const s of [500, 510, 520, 540]) assert.equal(r.c.titles[s], 'PRESET TITLE ' + s, 'a title that is not ours was changed' + r.note);
     console.log(`# narrpar normal case: ${r.seconds.toFixed(1)} s (today about 34 s of fixed waits)`);
-    assert.ok(r.seconds < 15, `took ${r.seconds} s` + r.note);
+    quick(r, 13, r.note);
   });
   test('a paragraph the page draws late is never skipped: no save posts a missing or empty slot', async () => {
     const r = await run({ tabInit: 1800, gap: 500 });   // tab dead for 1.8 s, last slot drawn at 1.8 + 3.0 s

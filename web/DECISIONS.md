@@ -298,5 +298,8 @@ again and what becomes a note is in `egm-mac/design.md`, "What stops a case". Th
 - **Merimen's narrative boxes are read back** after the save; a typed text that did not land is typed once more, then a note.
 - **No guard against a slow Save is needed:** measured in Chromium, page functions wait while a form is on its way, so a script can neither give up
   nor press OK twice in that time. The tests that show it stay (`tools/mrm-test`).
+- **A planner that changed one of the case's files:** the worker puts the file back and plans once more; the second time it is our failure.
+- **Several missing documents** are joined with "; " in the worker's line, so the page can name and count each one.
+- **Naming desk:** closing the page while a typed name is not saved asks first.
 - **CI:** the batch and Step 2 script tests run in the worker job; the slow form tests (`tools/mrm-test`) have their own workflow and run when the
-  form scripts change.
+  form scripts change. Their speed checks judge by the waits a script chose (`slept.mjs`), not by the clock: a busy machine made six of them fail.

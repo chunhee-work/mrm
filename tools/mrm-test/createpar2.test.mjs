@@ -5,7 +5,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, existsSync } from 'node:fs';
 import path from 'node:path';
-import { startFake } from './fake.mjs';
+import { startFake, quick, soon } from './fake.mjs';
 import { newForm, createRoutes } from './createpage.mjs';
 
 const forms = {}; let f, seq = 500;
@@ -48,14 +48,14 @@ describe('createpar2', { concurrency: 8 }, () => {
     assert.equal(r.q.saves.length, 1, 'adjuster saved once' + r.note);
     assert.deepEqual([r.q.saves[0].ddlbMGRNAME, r.q.saves[0].ddlbADJNAME], ['902', '912'], 'the plain names, not the (ALT) ones' + r.note);
     console.log(`# createpar2 normal case: ${r.seconds.toFixed(1)} s (today about 28 s of fixed waits)`);
-    assert.ok(r.seconds < 14, `took ${r.seconds} s` + r.note);   // about 7 s alone, 11 s beside two other test files; the old script needed 36 s
+    quick(r, 12, r.note);
   });
   test('dry run (no submit): FILL line with rep and v=next2, nothing sent, and it is fast', async () => {
     const r = await run({}, { mode: 'dry' });
     assert.equal(r.q.posts.length + r.q.made.length, 0, 'a dry run sent the form' + r.note);
     const l = r.line(r.plate); assert.match(l, new RegExp(`^${r.plate} FILL v=next2 branch=1 time=1 ws=clicked rep=29709 3ins=SKIP model=1 set=11111 \\{`), r.note);
     assert.match(l, /"man":"31","model":"M1"/, r.note);
-    assert.ok(r.seconds < 12, `took ${r.seconds} s` + r.note);
+    quick(r, 10, r.note);
   });
   test('website worker: the create_next mark is there before the first POST; success prints no MSG', async () => {
     const r = await run({}, { worker: true });
@@ -204,7 +204,7 @@ describe('createpar2', { concurrency: 8 }, () => {
   });
   test('go: the login page instead of the form: NOTSENT LOGGEDOUT, nothing sent', async () => {
     const r = await run({ login: true }, { mode: 'go' });
-    assert.equal(r.q.posts.length, 0, r.note); assert.match(res(r, r.plate), /: NOTSENT LOGGEDOUT$/, r.note); assert.ok(r.seconds < 12, `took ${r.seconds} s` + r.note);
+    assert.equal(r.q.posts.length, 0, r.note); assert.match(res(r, r.plate), /: NOTSENT LOGGEDOUT$/, r.note); soon(r, 4, r.note);
   });
   // the fixed hints of the form ("must have Handling Insurer indicated") read as Merimen's answer would make phase_a.py send the form again: a second case
   test('go: no page comes back after Next: the form\'s own hints are no refusal (MSG=[]), a case may exist', async () => {

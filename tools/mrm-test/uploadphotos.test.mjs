@@ -2,7 +2,7 @@
 // RED today: the timing asserts (3 s + 3 s + 80 ms per photo + 2 s + 3 s of fixed waiting around a 30-photo window). The others pin what must not change.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startFake } from './fake.mjs';
+import { startFake, quick, soon } from './fake.mjs';
 import { newDocCase, docRoutes } from './docpages.mjs';
 
 const cases = {}, PLAN = {}; let f, seq = 500;
@@ -31,14 +31,14 @@ describe('uploadphotos', { concurrency: 4 }, () => {
     assert.deepEqual(k.c.photos.map((x) => x.desc), k.names, r.note);
     assert.deepEqual(k.c.photos.map((x) => x.type), k.names.map((_, i) => TYPE(i)), r.note);
     assert.equal(k.c.posts.length, 30, r.note);
-    assert.ok(r.seconds < 8, `fixed waits are still there: ${r.seconds.toFixed(1)} s` + r.note);
+    quick(r, 7, r.note);
   });
   test('a slow upload (250 ms per photo) with a list that shows them 1.5 s late: waits for the real result, then reads all 30', async () => {
     const k = mk(30, { rowMs: 250, listLag: 1500 }), r = await go(k);
     assert.ok(/^docs now 30$/m.test(r.out), r.note);
     assert.deepEqual(k.c.photos.map((x) => x.desc), k.names, r.note);
     assert.equal(k.c.posts.length, 30, r.note);
-    assert.ok(r.seconds < 13.5, `${r.seconds.toFixed(1)} s (upload alone ~7.5 s)` + r.note);
+    quick(r, 16, r.note);
   });
   test('FROM/TO: only that slice of the plan, printed as batch <FROM>', async () => {
     const k = mk(70), r = await go(k, 30, 60);
@@ -173,7 +173,7 @@ describe('uploadphotos', { concurrency: 4 }, () => {
     assert.match(r.err, /^uploadphotos: \S+ finished in order: 5$/m, r.note);
     assert.ok(!/docs now/.test(r.out), r.note);
     assert.equal(k.c.posts.length, 5, r.note);
-    assert.ok(r.seconds < 15, `${r.seconds.toFixed(1)} s` + r.note);
+    soon(r, 12, r.note);
   });
   test('WIN 30 says how long each window took (photos.py prints it)', async () => {
     const k = mk(45), r = await go(k, 0, 999, 30);

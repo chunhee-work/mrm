@@ -4,7 +4,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { startFake } from './fake.mjs';
+import { startFake, quick, soon } from './fake.mjs';
 import { newDocCase, docRoutes } from './docpages.mjs';
 
 const cases = {}, PLAN = {}; let f, seq = 800;
@@ -28,12 +28,12 @@ describe('chkorder', { concurrency: 4 }, () => {
   test('the whole plan is there in order: one summary line, and no 3 s wait', async () => {
     const k = mk(['A', 'B', 'C'], ['A', 'B', 'C']), r = await go(k);
     assert.deepEqual(r.lines, [`${k.plate} photos 3 plan 3 mismatch 0`], r.note);
-    assert.ok(r.seconds < 2.5, `fixed wait is still there: ${r.seconds.toFixed(1)} s` + r.note);
+    quick(r, 1.5, r.note);
   });
   test('rows drawn in two steps (2 at 0.3 s, the third at 1.0 s): reads 3, never the half-drawn list', async () => {
     const k = mk(['A', 'B', 'C'], ['A', 'B', 'C'], { paint: [[300, 2], [1000, 3]] }), r = await go(k);
     assert.deepEqual(r.lines, [`${k.plate} photos 3 plan 3 mismatch 0`], r.note);
-    assert.ok(r.seconds < 2.9, `${r.seconds.toFixed(1)} s` + r.note);
+    soon(r, 2.3, r.note);   // not the 3 s ceiling
   });
   test('a really short list: MISSING + counts in the old form, and the 3 s ceiling is kept before a short list is believed', async () => {
     const k = mk(['A', 'B', 'C'], ['A', 'C']), r = await go(k);

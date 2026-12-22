@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { startFake, fuse, sleep } from './fake.mjs';
+import { startFake, fuse, sleep, quick, soon } from './fake.mjs';
 import { newCase, step2Routes } from './step2pages.mjs';
 
 const S = 'sess.txt';
@@ -23,7 +23,7 @@ const lines = (r) => r.out.trim().split('\n').filter(Boolean);
 test('worklist: read as soon as its rows stand still', async () => {
   const r = await wl([[0, 3]]);
   assert.deepEqual(lines(r), ['TST1 7000001 800001', 'TST2 7000002 800002', 'TST3 7000003 800003'], r.out + r.err);
-  assert.ok(r.seconds < 3.2, `took ${r.seconds} s`);
+  quick(r, 2.5);
 });
 test('worklist: rows that come in two steps are all read', async () => {
   const r = await wl([[300, 2], [1100, 3]]);
@@ -36,7 +36,7 @@ test('worklist: a list that looks empty is waited for the full 5 s (an empty ans
 test('worklist: an empty list ends after the old 5 s with no line', async () => {
   const r = await wl([]);
   assert.equal(r.out.trim(), '', r.err); assert.equal(r.code, 0, r.err);
-  assert.ok(r.seconds > 5 && r.seconds < 8, `took ${r.seconds} s`);
+  assert.ok(r.seconds > 5, `took ${r.seconds} s`); soon(r, 7);
 });
 
 // ---- catalogue ----
@@ -49,7 +49,7 @@ test('catalogue: read as soon as the part boxes stand still, same file and same 
   assert.equal(r.out.trim(), '4 1 TEST CAR 1.5 1 already', r.out + r.err);
   assert.deepEqual(r.cat.cat.map((c) => [c[0], c[2]]), [['40@1', false], ['40@2', true], ['40@3', false], ['40@4', false]]);
   assert.deepEqual([r.cat.labs, r.cat.misc, r.cat.veh], [[['R/R bumper', false]], ['Other items'], 'TEST CAR 1.5']);
-  assert.ok(r.seconds < 3, `took ${r.seconds} s`);
+  quick(r, 2.5);
 });
 test('catalogue: boxes that come in two steps are all read', async () => {
   const r = await cat([[300, 4], [900, 3]]);

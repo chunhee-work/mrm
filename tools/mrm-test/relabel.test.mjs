@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { homedir } from 'node:os';
 import { createRequire } from 'node:module';
-import { startFake } from './fake.mjs';
+import { startFake, quick } from './fake.mjs';
 import { newDocCase, docRoutes } from './docpages.mjs';
 
 const { chromium } = createRequire(path.join(homedir(), 'mrm-bot', 'package.json'))('playwright-core');
@@ -46,7 +46,7 @@ describe('relabel_ui', { concurrency: 3 }, () => {
     assert.deepEqual(k.c.photos.map((x) => x.desc), Array.from({ length: 25 }, (_, i) => (i === 2 ? 'Front Bumper' : `Photo ${i}`)), r.note);
     assert.equal(k.c.saves, 1, r.note);
     assert.deepEqual(r.alive, [true, true], 'a tab of another case was closed' + r.note);
-    assert.ok(r.seconds < 8, `fixed waits are still there: ${r.seconds.toFixed(1)} s` + r.note);
+    quick(r, 5, r.note);
   });
   test('a name that is not what the map says: set 0 bad [...], nothing saved', async () => {
     const k = mk(25), r = await relabel(k, { 3: ['Photo 9', 'Front Bumper'] });
@@ -71,7 +71,7 @@ describe('reorder_ui', { concurrency: 3 }, () => {
     assert.deepEqual(k.c.photos.slice(0, 3).map((x) => x.desc), ['Photo 1', 'Photo 0', 'Photo 2'], r.note);
     assert.equal(k.c.photos.length, 25, r.note);
     assert.deepEqual(r.alive, [true, true], 'a tab of another case was closed' + r.note);
-    assert.ok(r.seconds < 8, `fixed waits are still there: ${r.seconds.toFixed(1)} s` + r.note);
+    quick(r, 5, r.note);
   });
   test('a map that does not fit the page: rows 25 bad [...], nothing saved', async () => {
     const m = swap(25); m['1'][0] = 'Other';
