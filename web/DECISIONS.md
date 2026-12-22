@@ -272,6 +272,8 @@ again and what becomes a note is in `egm-mac/design.md`, "What stops a case". Th
   1 h, 2 h, 4 h, 4 h), whatever broke (put back, script failed, worker crash, lease ran out); the photo model keeps 3, because the user waits
   for it at the naming desk. Only the last try shows a stop, and it asks for nothing. The line says "Trying again by itself" from the third try.
 - **A report, rates or narrative step that did not go through** is run once more at once in the same job (`phase_a.py` `REDO=…`), then a note.
+- **Documents Merimen's list does not show after the upload** are sent once more (all of them only when two reads show none), then a note
+  names what is missing. A list nobody could read is a note too, and nothing is sent on it.
 - **Prices:** a manual price that differs from the reference, or a part without one, is a `PRICE CHECK` note. The planner never invents a price. A
   plan code that is not in the catalogue is planned again once, the second time it is left out with a note.
 - **Photos in Phase B:** one record per case of what Merimen holds and how often each file was sent (`oldplan_<P>.json`, written before every
@@ -295,6 +297,8 @@ again and what becomes a note is in `egm-mac/design.md`, "What stops a case". Th
 - **Delete button** of a case that failed on our side: only after the worker gave up (about 12 h), and now also for a stop "on our side", not only
   for a crash.
 - **A photo name our rules ban, or one with the word STOP in it,** no longer stops the case.
+- **The planner writes no transcript** (`CLAUDE_CODE_SKIP_PROMPT_HISTORY=1`): a transcript holds every file the planner read, and the owner's rule of
+  2026-12-05 is that a case's customer files leave the host when the case is done.
 - **Merimen's narrative boxes are read back** after the save; a typed text that did not land is typed once more, then a note.
 - **No guard against a slow Save is needed:** measured in Chromium, page functions wait while a form is on its way, so a script can neither give up
   nor press OK twice in that time. The tests that show it stay (`tools/mrm-test`).

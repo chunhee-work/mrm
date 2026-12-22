@@ -1,4 +1,4 @@
-"""mac_batch: a website case as a Mac batch folder (plan egm-mac §1). The shape check runs against the key shapes of a real Mac pair
+"""mac_batch: a website case as a Mac batch folder (egm-mac/design.md). The shape check runs against the key shapes of a real Mac pair
 (~/mrm-bot/cases_b12.json + report_b12.json, values replaced by their types, no case data)."""
 
 import json

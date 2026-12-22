@@ -72,7 +72,7 @@ def test_guard_hook_exit_codes(tmp_path):
 def test_agent_gets_no_worker_keys_and_cannot_edit_the_rules(monkeypatch, tmp_path):
     e = agent.agent_env({"PATH": "/bin", "HOME": "/h", "ANTHROPIC_API_KEY": "a", "MERIMEN_CRED_KEY": "m", "DATABASE_URL": "d",
                          "PGPASSWORD": "p", "BLOB_READ_WRITE_TOKEN": "b", "RESEND_API_KEY": "r", "GH_TOKEN": "g", "WORKER_AGENT_MODEL": "x"})
-    assert set(e) == {"PATH", "HOME", "ANTHROPIC_API_KEY", "WORKER_AGENT_MODEL"}
+    assert set(e) == {"PATH", "HOME", "ANTHROPIC_API_KEY", "WORKER_AGENT_MODEL", "CLAUDE_CODE_SKIP_PROMPT_HISTORY"}
     seen = {}
 
     def runner(cmd, **k):
@@ -81,6 +81,8 @@ def test_agent_gets_no_worker_keys_and_cannot_edit_the_rules(monkeypatch, tmp_pa
     monkeypatch.setenv("MERIMEN_CRED_KEY", "m")
     agent.run("x", tools="Read", runner=runner)
     assert "MERIMEN_CRED_KEY" not in seen["env"]
+    # review 2026-12-22: no transcript of the run stays in ~/.claude (it holds the case data the run read)
+    assert seen["env"]["CLAUDE_CODE_SKIP_PROMPT_HISTORY"] == "1"
     d = agent.deny(str(tmp_path))
     assert f"Write(/{tmp_path}/**)" in d and f"Edit(/{tmp_path}/**)" in d and any(x.endswith("/mrm-bot/*.mjs)") for x in d)
 

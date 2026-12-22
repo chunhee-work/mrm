@@ -19,6 +19,10 @@ const ROWS: [string, string, string, string][] = [
   [M + "mac_run.py", "(some are there twice), check the photos before submitting", "NOTE BNN6055: 44 photos in Merimen for 42 files (some are there twice), check the photos before submitting", "Photos: 44 in Merimen for 42 files, so some are there twice"],
   [M + "mac_run.py", "photos in Merimen differ from the naming page (name or order), check them before submitting", "NOTE BNN6055: 2 of 42 photos in Merimen differ from the naming page (name or order), check them before submitting", "Photos: 2 of 42 have another name or place than you gave"],
   [N + "naming.py", "NEEDS A NAME (banned)", "NOTE 1 final names: BNN6055 42 photos  NEEDS A NAME (banned): #2 General View, #7 STOP Sign", "Unusual photo names: #2 General View, #7 STOP Sign"],
+  // documents
+  [M + "mac_run.py", " PDF documents are in Merimen", "NOTE BNN6055: only 1 of 3 PDF documents are in Merimen (missing DOC, P.REPORT): check this in Merimen before submitting", "Documents: still missing in Merimen: DOC, P.REPORT"],
+  [M + "mac_run.py", " PDF documents are in Merimen", "NOTE BNN6055: only 2 of 3 PDF documents are in Merimen: check this in Merimen before submitting", "Documents: only 2 of 3 are in Merimen"],
+  [M + "mac_run.py", "Merimen's list of documents could not be read", "NOTE BNN6055: Merimen's list of documents could not be read: check this in Merimen before submitting", "Documents: Merimen's document list could not be read"],
   // the Adjuster Report and the car
   [M + "mac_run.py", "the Adjuster Report was not saved", "NOTE BNN6055: the Adjuster Report was not saved: check this in Merimen before submitting", "Adjuster Report: not saved"],
   [M + "mac_run.py", "(Merimen said: ", "NOTE BNN6055: the Adjuster Report was not saved (Merimen said: Please select Vehicle Colour): check this in Merimen before submitting", "Adjuster Report: not saved. Merimen said: Please select Vehicle Colour"],

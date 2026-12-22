@@ -22,7 +22,7 @@ A_OUT = """
    BNN6055 VERIFY: 500:✓T 510:✓T 520:✓T 530:✓T 540:✓T
    OTHER1 VERIFY: 500:✗0
 == 8 DOC upload
-   BNN6055: PDF rows in Merimen = 3
+   BNN6055: PDF rows in Merimen = 3 of 3
 """
 
 
@@ -72,7 +72,7 @@ def test_parse_keeps_this_cases_lines_ids_and_timing(tmp_path):
 def test_parse_stops_on_a_stop_line_and_never_on_a_short_document_list(tmp_path):
     b = _batch(tmp_path)
     # owner 2026-12-14: documents never stop a case
-    assert mac_run.parse("A", "BNN6055", 0, A_OUT.replace("Merimen = 3", "Merimen = 1   [short: not blocking, carrying on]"), b).ok
+    assert mac_run.parse("A", "BNN6055", 0, A_OUT.replace("Merimen = 3 of 3", "Merimen = 1 of 3, missing DOC, P.REPORT   [not blocking, carrying on]"), b).ok
     run = mac_run.parse("A", "BNN6055", 1, "   STOP: workshop not matched -> ['BNN6055 FILL rep=1']\n", b)
     assert not run.ok and run.stops[0].startswith("STOP: workshop")
 
@@ -419,6 +419,27 @@ def test_rates_that_merimen_did_not_keep_are_a_note_without_a_third_try(tmp_path
         run, redo = _phase_a_runs(b, A_OUT + SAVED + names + line + "\n")
         assert run.ok and redo == [None]
         assert run.left == [f"BNN6055: the discount and labour rates were not confirmed{shown}: check this in Merimen before submitting"]
+
+
+@pytest.mark.parametrize("line, words", [
+    ("PDF rows in Merimen = 1 of 3, missing DOC, P.REPORT   [not blocking, carrying on]", "only 1 of 3 PDF documents are in Merimen (missing DOC, P.REPORT)"),
+    ("PDF rows in Merimen = 2 of 3   [not blocking, carrying on]", "only 2 of 3 PDF documents are in Merimen"),  # it is not known which one
+    ("PDF rows in Merimen = 0 of 1, missing DOC   [not blocking, carrying on]", "only 0 of 1 PDF documents are in Merimen (missing DOC)"),
+    ("PDF rows in Merimen = ? of 3   [not blocking, carrying on]", "Merimen's list of documents could not be read"),
+    ("the second upload ran over 2400 s", "Merimen's list of documents could not be read"),  # no count: the check did not run
+    ("PDF rows in Merimen = 4 of 3", ""),
+])
+def test_a_document_that_did_not_arrive_is_a_note_without_a_third_try(tmp_path, line, words):
+    """Owner 2026-12-14 (a short list never stops a case) and 2026-11-30 (never skip silently). phase_a.py sends what is missing once more by itself."""
+    run, redo = _phase_a_runs(_batch(tmp_path), GOOD_A.replace("PDF rows in Merimen = 3 of 3", line))
+    assert run.ok and redo == [None] and run.left == ([f"BNN6055: {words}: check this in Merimen before submitting"] if words else [])
+
+
+def test_the_document_line_of_the_first_run_counts_when_other_steps_run_again(tmp_path):
+    b, short = _batch(tmp_path), GOOD_A.replace("Merimen = 3 of 3", "Merimen = 2 of 3, missing RC   [not blocking, carrying on]")
+    run, redo = _phase_a_runs(b, short.replace("540:✓T", "540:✓0"), "== 7 narratives\n   BNN6055 VERIFY: 500:✓T 510:✓T 520:✓T 530:✓T 540:✓T\n")
+    assert run.ok and redo == [None, "7"]
+    assert run.left == ["BNN6055: only 2 of 3 PDF documents are in Merimen (missing RC): check this in Merimen before submitting"]
 
 
 def test_a_photo_list_that_is_not_finished_after_phase_a_is_left_to_phase_b(tmp_path):

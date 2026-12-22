@@ -1,4 +1,4 @@
-"""Run the owner's Mac batch scripts on one case's batch folder and read back what they did (plan egm-mac §2-3).
+"""Run the owner's Mac batch scripts on one case's batch folder and read back what they did (egm-mac/design.md).
 
 phase A: tools/batch/phase_a.py <batch> <PLATE>
          (model pick, create, Adjuster Report + pink check, rates + betterment, narratives, documents, photos, car-model report,
@@ -7,9 +7,10 @@ phase B: tools/batch/phase_b.py <batch> <batch>/db <PLATE>  (final names, photo 
          -> the Step 2 planner (mac_plan.py, prompt tools/step2/slim_brief.py) writes ~/mrm-bot/s2/final_plan_<PLATE>.json
          -> tools/step2/apply_plan.py <PLATE> (tick, misc, manual rows, estimate details, qty / comments; ends with finish.py)
 
-The scripts are run as they are, from the repo. Everything they print is kept for the case timeline; `stops` are the lines that
-mean the case must not go on (a STOP line, a create that did not land in the worklist, a document missing after the upload, a
-narrative that did not verify). Nothing here submits to the insurer (owner 2026-11-28): apply_plan / finish end before it."""
+The scripts are run as they are, from the repo. Everything they print is kept for the case timeline. `stops` are the lines that mean
+the case must not go on (a STOP line, a create that did not land in the worklist); what is only wrong in Merimen after the second run
+is a note (egm-mac/design.md, "What stops a case"). Nothing here submits to the insurer (owner 2026-11-28): apply_plan / finish end
+before it."""
 
 from __future__ import annotations
 
@@ -113,9 +114,9 @@ _CHECK = re.compile(r"^(?:PRICE|HINGE) CHECK (\S+) (.+)$")
 _FINISH_OFF = "the final checks were switched off (FINISH=0): check the estimate before submitting"
 # Phase A's steps on a case Merimen has already. What did not go through is done once more at once (phase_a.py with REDO = only these
 # steps), then it is a note and the case goes on (owner 2026-12-06 14:40 "try for 1 time only, if can't then just pass", 2026-12-22 "it
-# all should be automatic, should never stop and ask user"). The rates step (6) has its own second try; a report that was not saved
-# leaves no catalogue (12). _checks_a says each of them in words.
-_REDO_A = {"report": ("5", "6", "12", "7"), "fields": ("5", "6", "7"), "rates": (), "betterment": ("6", "7"), "narratives": ("7",), "photos": ("10",)}
+# all should be automatic, should never stop and ask user"). The rates step (6) and the documents step (8) have their own second try; a
+# report that was not saved leaves no catalogue (12). _checks_a says each of them in words.
+_REDO_A = {"report": ("5", "6", "12", "7"), "fields": ("5", "6", "7"), "rates": (), "betterment": ("6", "7"), "narratives": ("7",), "photos": ("10",), "documents": ()}
 _STEPS_A = ("5", "6", "12", "7", "10")  # the order they are done in
 _SOFT_A = re.compile(r": ERR |STOP no betterment read")  # a page that broke in one of these steps
 _RATES_OK = re.compile(r"10(\.0+)? 0(\.0+)? 30(\.0+)?(/30(\.0+)?){3}")  # playbook 05: Part Discount 10, Special 0, labour 30 x 4
@@ -534,8 +535,9 @@ def test_photoplan(batch: str) -> str:
 def _checks_a(plate: str, out: str) -> tuple[list[str], dict[str, str]]:
     """What a live Phase A must show for the case: the Adjuster Report saved (reportpar: "PLATE: dsp_… ✅") by a copy of the script that says
     whom it picked, an empty pink-box list (pinkchk: 'PLATE {"pink": []…}'), the rates of playbook 05 on reload and every narrative ticked
-    with its text (narrpar: "PLATE VERIFY: 500:✓T …"). A check that printed nothing did not run: never a pass. The last line of each
-    counts, so `out` may hold the run and its second try. -> (the stops, {a key of _REDO_A: what did not go through, in words})."""
+    with its text (narrpar: "PLATE VERIFY: 500:✓T …"), and every PDF in Merimen's list (phase_a.py: "PLATE: PDF rows in Merimen = 3 of 3").
+    A check that printed nothing did not run: never a pass. The last line of each counts, so `out` may hold the run and its second try.
+    -> (the stops, {a key of _REDO_A: what did not go through, in words})."""
     p = re.escape(plate)
     stops, left = [], {}
     rep = re.findall(rf"^\s*{p}: (dsp_\w+ (?:✅|⛔))", out, re.M)
@@ -575,6 +577,12 @@ def _checks_a(plate: str, out: str) -> tuple[list[str], dict[str, str]]:
             left["betterment"] = "the narratives (500-540) were not saved, Merimen showed no betterment"
         else:
             left["narratives"] = "the narratives (500-540) were not confirmed"
+    docs = re.findall(rf"^\s*{p}: PDF rows in Merimen = (\d+|\?) of (\d+)(?:, missing (.+?))?(?:\s+\[.*)?$", out, re.M)
+    if not docs or docs[-1][0] == "?":
+        left["documents"] = "Merimen's list of documents could not be read"
+    elif int(docs[-1][0]) < int(docs[-1][1]):
+        n, m, miss = docs[-1]
+        left["documents"] = f"only {n} of {m} PDF documents are in Merimen" + (f" (missing {miss})" if miss else "")
     return stops, left
 
 

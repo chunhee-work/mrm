@@ -1,10 +1,9 @@
-"""The Step 2 planning agent of the Mac flow, run on the worker host (plan egm-mac §3).
+"""The Step 2 planning agent of the Mac flow, run on the worker host (egm-mac/design.md, "The planner").
 
-On the Mac, Claude starts a planning agent with tools/step2/brief.md for each case; it reads the catalogue, the draft plan and the
-final photo names and writes ~/mrm-bot/s2/final_plan_<PLATE>.json, which apply_plan.py then applies. Here the same brief is handed
-to a headless Claude Code (`claude -p`, the same agent with the same tools) in the repo folder. The brief's Mac paths are given as
-this host's paths. The agent only plans: it never runs a .mjs script or touches Merimen (the brief says so; the allowed tools
-leave no way to).
+A headless Claude Code (`claude -p`) in the rules checkout, with the short prompt of tools/step2/slim_brief.py (the rules, the final photo
+names, the draft and the catalogue inside it). tools/step2/brief.md is used when the short one cannot be built or WORKER_SLIM=off. The
+agent writes the plan in a folder of this run only; plan() then puts it at ~/mrm-bot/s2/final_plan_<PLATE>.json, which apply_plan.py
+applies. The agent only plans: it never runs a .mjs script or touches Merimen (the brief says so; the allowed tools leave no way to).
 
 WORKER_PLANNER_CMD (default "claude") is the command; WORKER_PLANNER_TIMEOUT seconds (default 900)."""
 

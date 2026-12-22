@@ -943,14 +943,19 @@ def main():
         json.dump(U, open(uf, "w"), indent=1)
         if TEST:
             print("   TEST: upload list built, nothing uploaded:", {p: [x["fdesc"] for x in U[p]["files"]] for p in ok}); return
+        last = {}   # plate -> what its document list held when it was read last: (number of PDF rows, -1 = not read; the rows' texts)
         def _pdf_rows(p):
             o = safe("listdocs_pdf.mjs", *I[p], env={"LISTROWS": "1"}).strip().splitlines()
             n = int(o[-1]) if o and o[-1].strip().isdigit() else -1
-            return n, [l[5:] for l in o if l.startswith("ROW: ")]
+            last[p] = n, [l[5:] for l in o if l.startswith("ROW: ")]
+            return last[p]
 
-        def _missing_files(files, rows):
-            """files not yet in the list, matched by description or by the uploaded file name. When no row can be matched to any file
-            it is not known which one is missing: [] (upload nothing, a duplicate is worse; the case carries on with a note)"""
+        def _missing_files(files, n, rows):
+            """files not yet in the list of n PDF rows, matched by description or by the uploaded file name. An empty list lacks all of
+            them. When no row can be matched to any file it is not known which one is missing: [] (upload nothing, a duplicate is worse;
+            the case carries on with a note)"""
+            if n == 0:
+                return list(files)
             low = [r.lower() for r in rows]
             def key(f):
                 return {f["fdesc"].lower(), os.path.splitext(os.path.basename(f["path"]))[0].lower()}
@@ -978,40 +983,46 @@ def main():
                     print(f"   {p}: the Merimen document list did not read twice: not uploaded again (a duplicate is worse), carrying on"); send.remove(p)
                 elif n > 0:
                     # owner 2026-12-14 (DBB1830 had 1 of 2): upload ONLY the missing PDFs, never the ones already there
-                    miss = _missing_files(U[p]["files"], rows)
+                    miss = _missing_files(U[p]["files"], n, rows)
                     if not miss:
                         print(f"   {p}: {n} of {len(U[p]['files'])} PDF rows in Merimen and it is not clear which is missing: not uploaded again (a duplicate is worse), carrying on"); send.remove(p); continue
                     print(f"   {p}: {n} of {len(U[p]['files'])} PDF rows in Merimen: uploading only the missing {len(miss)} ({', '.join(x['fdesc'] for x in miss)})")
                     U[p]["files"] = miss
                     json.dump(U, open(uf, "w"), indent=1)
-        if not send:
-            return
-        over = False
-        try:
-            out = safe("uploadpar.mjs", ",".join(send), "session_base.txt", uf, timeout=2400)
-        except subprocess.TimeoutExpired:   # review r8: ran over: unconfirmed, the verify below decides (never a crash)
-            out, over = "uploadpar ran over 2400 s: files unconfirmed", True
-        over = over or "RANOVER" in out   # review r10: the run stopped itself at its own limit: the same rule (no second send)
-        print("\n".join("   " + l for l in out.splitlines() if "uploaded" in l or "skip" in l.lower()))
-        # verify: every case must now list all its PDF rows (docsInList counts photos too, so check PDF rows only).
-        # owner 2026-12-14: still short -> ONE more try with only the missing ones, then carry on (never a stop)
-        for p in ok:
-            n, rows = _pdf_rows(p)
-            if 0 <= n < len(full[p]) and p in send and os.environ.get("MRM_WORKER") == "1":
-                miss = _missing_files(full[p], rows)
-                if not miss:
-                    print(f"   {p}: PDF rows in Merimen = {n} [short, not clear which: not blocking, carrying on]"); continue
+        if send:
+            over = False
+            try:
+                out = safe("uploadpar.mjs", ",".join(send), "session_base.txt", uf, timeout=2400)
+            except subprocess.TimeoutExpired:   # review r8: ran over: unconfirmed, the verify below decides (never a crash)
+                out, over = "uploadpar ran over 2400 s: files unconfirmed", True
+            over = over or "RANOVER" in out   # review r10: the run stopped itself at its own limit: the same rule (no second send)
+            print("\n".join("   " + l for l in out.splitlines() if "uploaded" in l or "skip" in l.lower()))
+            # verify: every case must now list all its PDF rows (docsInList counts photos too, so check PDF rows only).
+            # owner 2026-12-14: still short -> ONE more try with only the missing ones, then carry on (never a stop)
+            for p in send:
+                n, rows = _pdf_rows(p)
+                if n == 0:  # playbook 06: the whole set goes again only when two reads show no document at all
+                    n, rows = _pdf_rows(p)
+                if not 0 <= n < len(full[p]) or os.environ.get("MRM_WORKER") != "1":
+                    continue
                 if over:   # r9: the killed run's popup may still be uploading: a second try could send the same PDF twice
-                    print(f"   {p}: upload ran over 2400 s: unconfirmed, not sent again [carrying on]"); continue
+                    print(f"   {p}: upload ran over 2400 s: unconfirmed, not sent again"); continue
+                miss = _missing_files(full[p], n, rows)
+                if not miss:
+                    print(f"   {p}: {n} of {len(full[p])} PDF rows after the upload and it is not clear which is missing: not sent again"); continue
                 U[p]["files"] = miss; json.dump(U, open(uf, "w"), indent=1)
                 print(f"   {p}: {n} of {len(full[p])} PDF rows after the upload: one more try with the missing {len(miss)}")
                 try:
                     safe("uploadpar.mjs", p, "session_base.txt", uf, timeout=2400)
                 except subprocess.TimeoutExpired:
                     print(f"   {p}: the second upload ran over 2400 s")
-                n, rows = _pdf_rows(p)
-            print(f"   {p}: PDF rows in Merimen = {n}" + ("" if n >= len(full[p]) else "   [short: not blocking, carrying on]"))
-
+                _pdf_rows(p)
+        # what each case's list holds in the end. Short or not read never stops the case; the website worker makes this line a note on the
+        # finished case (mac_run.py _checks_a; playbook 06 "carries on with a note")
+        for p in ok:
+            n, rows = last[p]; want = len(full[p]); miss = _missing_files(full[p], n, rows) if 0 <= n < want else []
+            print(f"   {p}: PDF rows in Merimen = {'?' if n < 0 else n} of {want}" + (f", missing {', '.join(x['fdesc'] for x in miss)}" if miss else "")
+                  + ("" if n >= want else "   [not blocking, carrying on]"))
 
     @step("10 photo upload")
     def s10():

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Sets up the owner's Mac batch scripts on the worker host, for WORKER_MAC_SCRIPTS=on (plan egm-mac). Run once per host, and again
+# Sets up the owner's Mac batch scripts on the worker host, for WORKER_MAC_SCRIPTS=on (egm-mac/design.md). Run once per host, and again
 # after a pull that changed tools/mrm-bot:   HOME=~/apc-worker/home bash worker/mac_host/setup.sh   (the worker's own HOME)
 # It copies tools/mrm-bot to ~/mrm-bot (sync.sh install), adds the Merimen model lists, and checks what the scripts need.
 # Never touches Merimen, never logs in, never prints a session (the worker's own login is read from its Chrome tab by the scripts).

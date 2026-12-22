@@ -88,8 +88,10 @@ _KEEP = {"ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN"}
 
 
 def agent_env(env=None) -> dict:
+    """The environment of an agent run: without the worker's keys, and with the CLI's transcript off. A transcript under ~/.claude holds
+    the prompt and every file the run read, and a case's customer files leave this host when the case is done (owner 2026-12-05)."""
     e = env if env is not None else os.environ
-    return {k: v for k, v in e.items() if k in _KEEP or not _SECRET.search(k)}
+    return {**{k: v for k, v in e.items() if k in _KEEP or not _SECRET.search(k)}, "CLAUDE_CODE_SKIP_PROMPT_HISTORY": "1"}
 
 
 def settings(extra_deny=()) -> dict:

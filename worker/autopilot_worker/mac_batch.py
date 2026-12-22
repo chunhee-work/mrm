@@ -1,4 +1,4 @@
-"""One website case laid out as a Mac batch folder, so the owner's batch scripts run on it unchanged (plan egm-mac §1, owner 2026-11-29:
+"""One website case laid out as a Mac batch folder, so the owner's batch scripts run on it unchanged (egm-mac/design.md, owner 2026-11-29:
 "the worker runs the Mac scripts, not a rewritten workflow").
 
 <root>/<case id>/            the batch folder (one case = one batch: a batch-level stop never touches another case)

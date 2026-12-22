@@ -1,5 +1,6 @@
-"""A phase_a / phase_b job done by the owner's Mac scripts (plan egm-mac §3, owner 2026-11-29), switched on per worker host with
-WORKER_MAC_SCRIPTS=on. Off = the worker's own steps (pipeline.run_phase), so a rollback is one env change and a restart.
+"""A phase_a / phase_b job done by the owner's Mac scripts (egm-mac/design.md, owner 2026-11-29), switched on per worker host with
+WORKER_MAC_SCRIPTS=on. Off = the worker's own older steps (pipeline.run_phase). They follow outdated rules and do not know the scripts'
+marks, so off is no rollback.
 
 Phase A: the case laid out as a batch folder (mac_batch) -> tools/batch/phase_a.py. Phase B (on 「完成」): the desk written again ->
 phase_b.py -> the Step 2 planner (mac_plan) -> apply_plan.py. The folder of a case stays at <WORKER_BATCH_ROOT>/<case id>/ between the

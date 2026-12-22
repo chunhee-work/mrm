@@ -302,8 +302,8 @@ class Redo(unittest.TestCase):
     """The website worker's second try (REDO=5,6,7 ...): steps 1-4 find the case and make none, then only the steps named run."""
     GOOD = "AAA1: PD=10.00 SP=0.00 L=30/30/30/30 | Betterment=5 yr(s) - 15%"
 
-    def main(self, redo, out=None, lanes=True):
-        """out = {script: its output}; -> how main() ended"""
+    def main(self, redo, out=None, lanes=True, safe=None, files=()):
+        """out = {script: its output}; safe(name, ...) answers before it (None = it does not); files = PDFs in the case folder -> how main() ended"""
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d); self.b = b = os.path.join(d, "batch"); H = os.path.join(d, "h"); self.ran = ran = []
         for x in (os.path.join(b, "data"), os.path.join(b, "report"), os.path.join(b, "AAA1"), os.path.join(H, "s2")): os.makedirs(x)
         for path, what in ((os.path.join(H, "model_opts_sinar.json"), {"TOYOTA": [{"v": "1", "t": "VIOS"}]}), (os.path.join(b, "report", "rows_AAA1.json"), []),
@@ -311,9 +311,12 @@ class Redo(unittest.TestCase):
                            (os.path.join(b, "data", "AAA1.json"), {"case": {"veh": {"make": "TOYOTA", "modelValue": "1"}, "acc": {}}, "report": {"veh": {}}})):
             with open(path, "w") as f: json.dump(what, f)
         with open(os.path.join(b, "ids.txt"), "w") as f: f.write("AAA1 7000001 e1\n")
+        for x in files:
+            with open(os.path.join(b, "AAA1", x), "w") as f: f.write("%PDF-1.4")
         said = {"wl.mjs": "AAA1 7000001 e1\n", "disclabourpar.mjs": self.GOOD, "reportpar.mjs": "AAA1: dsp_selection ✅\nAAA1: names mgr=1 adj=1", **(out or {})}
+        first = safe
         def safe(name, *a, **k):
-            ran.append(name); return said.get(name, "")
+            ran.append(name); r = first and first(name, *a, **k); return said.get(name, "") if r is None else r
         stubs = {"H": H, "safe": safe, "wait_login": lambda *a, **k: None, "pick": lambda *a: {"pick": "1", "status": "OK", "text": "VIOS", "top": []},
                  "WORKER": True, "REDO": redo, "LANES": lanes, "T": {}}
         jev = types.ModuleType("judgments"); jev.ask = jev.answer = None      # never the outside service
@@ -344,6 +347,63 @@ class Redo(unittest.TestCase):
         rounds = "".join(f'\n   [{n}] {what} should be specified. -> []' for n, what in enumerate(("A", "B", "C", "JPJ Log Book No")))
         self.assertEqual(self.main(["5"], {"reportpar.mjs": "AAA1: dsp_estmain ⛔" + rounds}), "ended")
         self.assertIn("   AAA1: Merimen said: [1] B should be", self.out); self.assertIn("[3] JPJ Log Book No should be specified. -> []\n", self.out)
+
+
+class Documents(unittest.TestCase):
+    """step 8 on the website worker: only what Merimen's list lacks is sent, what is still missing is sent once more, and the last line of
+    every case says what its list holds (the worker makes a short or unread list a note: worker/autopilot_worker/mac_run.py _checks_a)."""
+    FILES = ("AAA1 GERAN.pdf", "AAA1 POLICE REPORT.pdf", "JPJ SEARCH AAA1.pdf")      # sent as DOC, P.REPORT, JPJ SEARCH
+
+    def step8(self, lists, uploads=("",), files=FILES):
+        """lists = what each read of the document list prints (the last one repeats), uploads = what each uploadpar.mjs run prints (an
+        exception is raised) -> [the names each upload sent]"""
+        t = Redo(); self.addCleanup(t.doCleanups); lists, uploads, self.sent, self.reads = list(lists), list(uploads), [], 0
+        def safe(name, *a, **k):
+            if name == "listdocs_pdf.mjs":
+                self.reads += 1; return lists.pop(0) if len(lists) > 1 else lists[0]
+            if name == "uploadpar.mjs":
+                with open(a[2]) as f: self.sent.append([x["fdesc"] for x in json.load(f)[a[0]]["files"]])
+                r = uploads.pop(0) if len(uploads) > 1 else uploads[0]
+                if isinstance(r, Exception): raise r
+                return r
+            return None
+        with mock.patch.dict(os.environ, {"MRM_WORKER": "1", "TEST": ""}):
+            self.assertEqual(t.main([], lanes=False, safe=safe, files=files), "ended", t.out)
+        said = [l.strip() for l in t.out.splitlines() if "PDF rows in Merimen = " in l]
+        self.assertEqual(len(said), 1, t.out); self.last = said[0].split("AAA1: PDF rows in Merimen = ")[1]; self.out = t.out
+        return self.sent
+
+    @staticmethod
+    def rows(*names):
+        return "".join(f"ROW: {i} 22/12/2026 {n} Load PDF\n" for i, n in enumerate(names, 1)) + f"{len(names)}\n"
+
+    def test_a_complete_list_sends_nothing(self):
+        self.assertEqual(self.step8([self.rows("DOC", "P.REPORT", "JPJ SEARCH")]), []); self.assertEqual((self.last, self.reads), ("3 of 3", 1))
+
+    def test_a_new_case_sends_all_and_the_list_after_it_is_said(self):
+        self.assertEqual(self.step8(["0\n", self.rows("DOC", "P.REPORT", "JPJ SEARCH")]), [["DOC", "P.REPORT", "JPJ SEARCH"]]); self.assertEqual(self.last, "3 of 3")
+
+    def test_only_the_missing_one_is_sent_and_once_more_when_it_does_not_arrive(self):
+        short = self.rows("DOC", "JPJ SEARCH")
+        self.assertEqual(self.step8([short, short, self.rows("DOC", "JPJ SEARCH", "P.REPORT")]), [["P.REPORT"], ["P.REPORT"]]); self.assertEqual(self.last, "3 of 3")
+        self.assertEqual(self.step8([short]), [["P.REPORT"], ["P.REPORT"]]); self.assertEqual(self.last, "2 of 3, missing P.REPORT   [not blocking, carrying on]")
+
+    def test_an_upload_that_left_nothing_is_sent_again_only_after_a_second_read(self):
+        full = self.rows("DOC", "P.REPORT", "JPJ SEARCH")
+        self.assertEqual(self.step8(["0\n", "0\n", "0\n", full]), [["DOC", "P.REPORT", "JPJ SEARCH"]] * 2); self.assertEqual(self.last, "3 of 3")
+        self.assertEqual(self.step8(["0\n", "0\n", full]), [["DOC", "P.REPORT", "JPJ SEARCH"]]); self.assertEqual(self.last, "3 of 3")   # the second read shows them
+        self.step8(["0\n"]); self.assertEqual((len(self.sent), self.last), (2, "0 of 3, missing DOC, P.REPORT, JPJ SEARCH   [not blocking, carrying on]"))
+
+    def test_an_upload_that_ran_over_is_never_sent_again(self):
+        for up in (subprocess.TimeoutExpired("uploadpar.mjs", 2400), "AAA1 RANOVER: the upload run passed its 2200 s limit"):
+            self.assertEqual(len(self.step8(["0\n", self.rows("DOC")], [up])), 1); self.assertEqual(self.last, "1 of 3, missing P.REPORT, JPJ SEARCH   [not blocking, carrying on]")
+
+    def test_a_list_nobody_could_read_sends_nothing_and_says_so(self):
+        self.assertEqual(self.step8(["-1\n"]), []); self.assertEqual((self.last, self.reads), ("? of 3   [not blocking, carrying on]", 2))
+        self.assertEqual(self.step8(["0\n", "-1\n"]), [["DOC", "P.REPORT", "JPJ SEARCH"]]); self.assertEqual(self.last, "? of 3   [not blocking, carrying on]")
+
+    def test_rows_that_match_no_file_leave_it_open_which_one_is_missing(self):
+        self.assertEqual(self.step8([self.rows("SCAN")]), []); self.assertEqual(self.last, "1 of 3   [not blocking, carrying on]")
 
 
 if __name__ == "__main__":

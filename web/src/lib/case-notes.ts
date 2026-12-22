@@ -42,6 +42,10 @@ const RULES: Rule[] = [
   [/^only (\d+) of (\d+) photos are in Merimen/, "note.photosShort", (m) => ({ vars: { n: m[1], m: m[2] } })],
   [/^(\d+) photos in Merimen for (\d+) files/, "note.photosTwice", (m) => ({ vars: { n: m[1], m: m[2] } })],
   [/^(\d+) of (\d+) photos in Merimen differ from the naming page/, "note.photosDiffer", (m) => ({ vars: { k: m[1], n: m[2] } })],
+  // the documents in Merimen (mac_run.py _checks_a)
+  [/^only \d+ of \d+ PDF documents are in Merimen \(missing (.+?)\)/, "note.docsMissing", (m) => ({ vars: { list: m[1] } })],
+  [/^only (\d+) of (\d+) PDF documents are in Merimen/, "note.docsShort", (m) => ({ vars: { n: m[1], m: m[2] } })],
+  [/^Merimen's list of documents could not be read/, "note.docsUnread"],
   [/NEEDS A NAME \(banned\): (.+)$/, "note.nameBanned", (m) => ({ vars: { list: m[1] } })],
   // the Adjuster Report and the car (mac_run.py _checks_a, reportpar.mjs, mac_phase.py, phase_a.py)
   [/^the Adjuster Report was not saved \(Merimen said: (.+?)\): check this/, "note.reportSaid", (m) => ({ vars: { said: m[1] } })],
