@@ -63,7 +63,7 @@ def test_apply_plan_rereads_and_reticks_once():
 
 def test_selcheck_reads_values_and_labels(browser):  # noqa: F811
     src = (ROOT / "tools/mrm-bot/selcheck.mjs").read_text()
-    fn = re.search(r"const r=await page\.evaluate\((\(T\)=>\{.*?return \{sel:o,miss,gone,n:all\.CP\.length\};\}),T\);", src, re.S).group(1)
+    fn = re.search(r"const r=await page\.evaluate\((\(T\)=>\{.*?return \{sel:o,miss,gone,n:all\.CP\.length,cp:\[\.\.\.cv\]\};\}),T\);", src, re.S).group(1)
     p = browser.new_page()
     p.set_content("""<span><input type=checkbox name=CP value="10@1" checked>Bumper Front</span><br>
       <span><input type=checkbox name=CP value="10@2">Grille</span><br>
@@ -72,7 +72,7 @@ def test_selcheck_reads_values_and_labels(browser):  # noqa: F811
     r = p.evaluate(fn, {"CP": ["10@1", "10@2", "10@9"], "N": ["Front Pillar Outer RH", "Bodyside Section Front RH"],
                         "R": ["Bodyside Section Front RH"], "CM": []})
     assert r["miss"] == ["CP 10@2", "N Front Pillar Outer RH", "R Bodyside Section Front RH"]
-    assert r["gone"] == ["CP 10@9"] and r["n"] == 2 and r["sel"]["CL"] == ["Bodyside Section Front RH"]
+    assert r["gone"] == ["CP 10@9"] and r["n"] == 2 and r["cp"] == ["10@1"] and r["sel"]["CL"] == ["Bodyside Section Front RH"]
     p.close()
 
 

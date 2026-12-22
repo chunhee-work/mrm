@@ -7,15 +7,20 @@ const stop=async(msg)=>{console.log('STOP: '+msg);await page?.close().catch(()=>
 try{
 page=await b.contexts()[0].newPage();page.on('dialog',async d=>{await d.accept().catch(()=>{});});
 await page.goto(`https://www.merimen.com.my/claims/index.cfm?fusebox=MTRestinterface&fuseaction=dsp_selection&caseid=${CID}&extid=${EXT}&${SESS}`,{waitUntil:'domcontentloaded'});await page.waitForTimeout(5000);
-const r=await page.evaluate((T)=>{const lab=c=>{let t='';let n=c.nextSibling;while(n&&!(n.tagName==='INPUT'||n.tagName==='BR')){t+=n.textContent||'';n=n.nextSibling;}if(!t.trim()){const s=c.closest('span,td');t=s?s.textContent:'';}return t.replace(/\s+/g,' ').trim();};
+const got=await page.evaluate((T)=>{const lab=c=>{let t='';let n=c.nextSibling;while(n&&!(n.tagName==='INPUT'||n.tagName==='BR')){t+=n.textContent||'';n=n.nextSibling;}if(!t.trim()){const s=c.closest('span,td');t=s?s.textContent:'';}return t.replace(/\s+/g,' ').trim();};
+ // 2026-12-22 (the photo names changed after the parts were ticked): what is ticked now goes on a line of its own (apply_plan.py's record), and
+ // T.OFF = what an earlier plan of the worker brought in and this plan does not have comes off before anything is ticked
+ const box=nm=>[...document.querySelectorAll('input[type=checkbox][name='+nm+']')],K=[['CP','CP',c=>c.value],['N','CL',lab],['R','CLR',lab],['CM','CM',lab]];
+ const before=Object.fromEntries(K.map(([k,nm,id])=>[k,[...new Set(box(nm).filter(c=>c.checked).map(id))]]));
+ const off=T.OFF?K.map(([k,nm,id])=>{let x=0;for(const c of box(nm))if(c.checked&&(T.OFF[k]||[]).includes(id(c))){c.click();x++;}return x;}).join('|'):'';
  let p=0,n=0,r=0,seen={};document.querySelectorAll('input[type=checkbox][name=CP]').forEach(c=>{if(T.CP.includes(c.value)&&!seen[c.value]){seen[c.value]=1;if(!c.checked)c.click();p++;}});
  document.querySelectorAll('input[type=checkbox][name=CL]').forEach(c=>{if(T.N.includes(lab(c))&&!c.checked){c.click();n++;}});
  document.querySelectorAll('input[type=checkbox][name=CLR]').forEach(c=>{if(T.R.includes(lab(c))&&!c.checked){c.click();r++;}});
  let m=0;document.querySelectorAll('input[type=checkbox][name=CM]').forEach(c=>{if((T.CM||[]).includes(lab(c))&&!c.checked){c.click();m++;}});
  // owner 2026-12-06 ("all automated"): T.UN = N labels to UNtick (the labour Thatcham ticked for a door / windscreen no photo asks for)
  let u=0;document.querySelectorAll('input[type=checkbox][name=CL]').forEach(c=>{if((T.UN||[]).includes(lab(c))&&c.checked){c.click();u++;}});
- return p+'|'+n+'|'+r+'|'+m+(T.UN?' untick '+u:'');},T);
-console.log('ticked',r);
+ return {r:p+'|'+n+'|'+r+'|'+m+(T.UN?' untick '+u:''),before,off};},T),r=got.r;
+console.log('ticked',r);console.log('before',JSON.stringify(got.before));if(got.off)console.log('off',got.off);
 // review round 12: an untick-only run (apply_plan passes empty CP/N/R/CM with UN) that found nothing to untick saves nothing: no
 // Select Parts Save and no Thatcham round for nothing (the labels read differently, or Merimen already had them off)
 if(T.UN&&/^0\|0\|0\|0 untick 0$/.test(r)){console.log('untick nothing to save');await page.close().catch(()=>{});await b.close().catch(()=>{});console.log('at dsp_selection');process.exit(0);}

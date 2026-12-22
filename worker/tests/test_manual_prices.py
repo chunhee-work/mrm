@@ -492,3 +492,27 @@ def test_review_r27_hinge_only_record_is_kept_by_the_first_apply(tmp_path):
     _, _, lines, st = _apply(tmp_path, [["10", "Bumper Clips", "", "1", "Front Bumper"]], [])
     assert not any("not reused" in l for l in lines)
     assert st["hinge"] == {"catalogue|Door Hinge|": {"cmt": "Upper LH"}} and st["case_id"] == "999"
+
+
+def test_a_plan_made_again_gives_its_own_quantity_and_its_price_is_the_recorded_one(tmp_path):
+    """2026-12-22 (the photo names changed, the plan was made again): the record gives the price, never the quantity of the earlier plan; the
+    quantity of a fixed row stays the fixed one."""
+    _apply(tmp_path, [["130", "Door Striker", "", "2", ""], ["10", "Bumper Clips", "", "4", ""]], [], lookup=_lookup({"Door Striker": {"price": "50.00", "rows": 9, "label": "m"}}))
+    plan, _, lines, _ = _apply(tmp_path, [["130", "Door Striker", "", "1", ""], ["10", "Bumper Clips", "", "3", ""]], [])
+    assert [m[2:4] for m in plan["manual"]] == [["50.00", "1"], ["10.00", "15"]] and any("recorded value reused" in x for x in lines)
+
+
+def test_a_plan_with_no_manual_row_leaves_no_row_of_the_earlier_plan_in_the_record(tmp_path):
+    """The worker takes the rows of the earlier plan off itself: with the record kept, settle() would take that for a person's delete and the
+    part would never be added again. The person's hinge comments stay."""
+    _apply(tmp_path, [["130", "Door Striker", "", "1", ""]], [])
+    mp.save(str(tmp_path), "TST1", {**mp.load(str(tmp_path), "TST1"), "hinge": {"catalogue|Door Hinge|": {"cmt": "Upper LH"}}})
+    _settle(tmp_path, [_row("Door Striker", "0.00", "manual")])
+    _, _, _, st = _apply(tmp_path, [], [])
+    assert st["rows"] == {} and st["hinge"] == {"catalogue|Door Hinge|": {"cmt": "Upper LH"}}
+    assert _settle(tmp_path, []) == ([], [], {})
+    plan, _, _, _ = _apply(tmp_path, [["130", "Door Striker", "", "1", ""]], [])   # the names changed back: the row is wanted again
+    assert [m[1] for m in plan["manual"]] == ["Door Striker"]
+    # nothing recorded yet: nothing is written
+    mp.apply({"manual": []}, plate="NEW1", batch=str(tmp_path), case_id="999", model=MYVI, rows=[], out=print)
+    assert mp.load(str(tmp_path), "NEW1") == {}

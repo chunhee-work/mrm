@@ -173,6 +173,7 @@ def test_a_finished_case_leaves_the_mac_at_once(tmp_path, monkeypatch):
     (b / "create_submitted_ABC1").write_text("{}")
     (b / "plan_applied_ABC1.txt").write_text("h")
     (b / "final_plan_ABC1.json").write_text("{}")
+    (b / "ticked_ABC1.json").write_text("{}")
     (b / "oldplan_ABC1.json").write_text("{}")
     (home / "rep_ABC1.png").write_bytes(b"png")   # review r7: the failed-save screenshots hold personal data
     (home / "creg_ABC1.png").write_bytes(b"png")
@@ -181,7 +182,7 @@ def test_a_finished_case_leaves_the_mac_at_once(tmp_path, monkeypatch):
     assert len(gone) == 8
     assert not (home / "rep_ABC1.png").exists() and not (home / "creg_ABC1.png").exists() and (home / "rep_OTHER1.png").exists()
     # only the duplicate guard's marks and the Step 2 plan guards stay (no customer details)
-    assert sorted(os.listdir(b)) == ["create_submitted_ABC1", "final_plan_ABC1.json", "ids.txt", "plan_applied_ABC1.txt"]
+    assert sorted(os.listdir(b)) == ["create_submitted_ABC1", "final_plan_ABC1.json", "ids.txt", "plan_applied_ABC1.txt", "ticked_ABC1.json"]
     assert not any((home / f"{x}_case1.json").exists() for x in ("cases", "report", "uploads"))
     assert (home / "s2" / "cat_ABC1.json").exists() and (home / "worker_batches" / "case2").exists()
     assert mac_phase.purge({"id": "case1", "plate": "ABC1"}, env) == []  # twice is fine

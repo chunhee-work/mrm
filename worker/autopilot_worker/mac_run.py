@@ -95,13 +95,14 @@ _STOP = [
 ]
 # owner 2026-12-06 14:40 MYT ("never stop at a step, all automated, try for 1 time only, if can't then just pass"): what Step 2
 # tried once and could not do is a NOTE on the "ready to submit" event, never a case stop
-# finish.py: a planned / Thatcham delete still on the page after the automatic second delrow; apply_plan.py: a planned part with no
+# finish.py: a planned / Thatcham delete still on the page after the automatic second delrow; apply_plan.py: what only the photo names
+# before a change needed and could not be taken off (or the new names leave no part at all: nothing is taken off), a planned part with no
 # catalogue name (left out), Thatcham labour Merimen kept ticked, a misc Merimen does not keep / list (review round 11)
-_NOTE = [re.compile(r"PRICES NOT WRITTEN|NOT DELETED|AUTO MANUAL ROW NOT ADDED|AUTO MANUAL ROWS \(|THATCHAM LABOUR STILL TICKED|no row for:|MISC NOT TICKED|MISC PRICE NOT SET|MANUAL PRICE NOT SET|PAINT NOT SET|QTY NOT SET|quantity NOT SET|comment NOT SET|comment not checked|ESTIMATE DETAILS NOT SET|draft plan failed|naming page build failed|REPORT FIELD GUESSED|CATALOGUE PRICES STILL OFF|CATALOGUE PRICES NOT CHECKED")]
+_NOTE = [re.compile(r"PRICES NOT WRITTEN|NOT DELETED|NOT TAKEN OFF|EMPTY PLAN|AUTO MANUAL ROW NOT ADDED|AUTO MANUAL ROWS \(|THATCHAM LABOUR STILL TICKED|no row for:|MISC NOT TICKED|MISC PRICE NOT SET|MANUAL PRICE NOT SET|PAINT NOT SET|QTY NOT SET|quantity NOT SET|comment NOT SET|comment not checked|ESTIMATE DETAILS NOT SET|draft plan failed|naming page build failed|REPORT FIELD GUESSED|CATALOGUE PRICES STILL OFF|CATALOGUE PRICES NOT CHECKED")]
 # notes of the apply stage (Select Parts, manual rows, estimate details): a finish-only run of the same names does not run that
 # stage again, so these carry over to its ready event; every other note (final checks, NOT DELETED, ADD?) comes from finish.py,
 # which runs again and says it afresh (review round 12)
-_APPLY_NOTE = re.compile(r"did not fully land|not confirmed twice|AUTO MANUAL ROW NOT ADDED|AUTO MANUAL ROWS \(|THATCHAM LABOUR STILL TICKED|"
+_APPLY_NOTE = re.compile(r"did not fully land|not confirmed twice|NOT TAKEN OFF|EMPTY PLAN|AUTO MANUAL ROW NOT ADDED|AUTO MANUAL ROWS \(|THATCHAM LABOUR STILL TICKED|"
                          r"no row for:|MISC NOT TICKED|MISC PRICE NOT SET|MANUAL PRICE NOT SET|PAINT NOT SET|QTY NOT SET|APPLY comment NOT SET|APPLY comment not checked|ESTIMATE DETAILS NOT SET|Select Parts ticking printed nothing|the manual rows printed nothing|"
                          r"the estimate details \(conditions, misc, paint\) printed nothing")
 # a price / door hinge comment a person should look at before submitting (tools/step2/manual_prices.py, finish.py, apply_plan.py,
@@ -728,11 +729,11 @@ def _apply_clean(plate: str, out: str, plan: dict | None = None, rows: list | No
 
 def _control_files(batch: str, plate: str, made: str, *, done: str) -> list[str]:
     """The batch files the planner must not change (it may not write in the batch folder at all; this checks it): ids.txt,
-    meta.json, this case's plan marks, data file, final names, Space parts and head-start snapshot and names."""
+    meta.json, this case's plan marks, data file, final names, Space parts, head-start snapshot and names, and what the worker ticked."""
     return [os.path.join(batch, "ids.txt"), os.path.join(batch, "meta.json"), made, done, applied_mark(batch, plate),
             os.path.join(batch, "data", f"{plate}.json"), os.path.join(batch, "report", f"final_{plate}.json"),
             os.path.join(batch, "report", f"extras_{plate}.json"), os.path.join(batch, f"headstart_snap_{plate}.json"),
-            os.path.join(batch, f"headstart_names_{plate}.json")]
+            os.path.join(batch, f"headstart_names_{plate}.json"), os.path.join(batch, f"ticked_{plate}.json")]
 
 
 def _bytes(path: str) -> bytes | None:
@@ -753,7 +754,7 @@ def _put_back(path: str, data: bytes | None) -> None:
 
 
 def applied_mark(batch: str, plate: str) -> str:
-    """The names hash apply_plan.py last ran with, or that a person was asked to fix the estimate for (the stop below)."""
+    """The names hash apply_plan.py last ran with."""
     return os.path.join(batch, f"plan_applied_{plate}.txt")
 
 
@@ -897,14 +898,6 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         # Put back first: another case of the plate (or a planner run that failed half way) may have written the plate's file since
         shutil.copyfile(copy, live)
         run.lines.append("Step 2 plan: the plan made for these names is used again")
-    elif not test and names and _read(applied_mark(batch, plate)) not in ("", names):
-        # the parts were already ticked for OTHER names (a second 完成 after a check stop, names changed during the run): ticking only
-        # adds and a plan made in full again would leave what only the old names needed on the estimate -> a person fixes it
-        run.stops.append(f"{plate}: the photo names changed after the parts were already ticked in Merimen: remove what the old names "
-                         f"needed by hand, then press 完成 again (playbook 07)")
-        with open(applied_mark(batch, plate), "w", encoding="utf-8") as f:
-            f.write(names)  # the next 完成 (a new press, after that hand fix) plans and ticks these names
-        return run
     elif (early := _undone("the Step 2 plan")):
         early.lines = run.lines + early.lines
         return early
@@ -912,6 +905,10 @@ def phase_b(batch: str, plate: str, *, planner, account: str = "TC0607", port: i
         # the batch is not a working folder of the planner and its files are denied by name (egm r12); as a last guard the files the next scripts trust (ids.txt picks the Merimen case
         # apply_plan.py ticks, the marks decide what runs) are kept as they were and checked after it (egm r11). A plan of an agent that changed one of
         # them is never used: it is made once more, then the job runs again by itself (a failure on our side)
+        if not test and names and _read(applied_mark(batch, plate)) not in ("", names):
+            # the parts were already ticked for OTHER names (完成 taken back, a name changed, 完成 again). Until 2026-12-22 a person had to
+            # remove what the old names needed; now apply_plan.py takes it off itself (tools/step2/replan.py), what a person added stays
+            run.lines.append("Step 2 plan: made again for the changed photo names, what only the earlier names needed is taken off")
         changed, ready = beside.tampered if beside else [], beside.usable(names) if beside else None
         for _ in range(1 if changed else 2):
             if changed:

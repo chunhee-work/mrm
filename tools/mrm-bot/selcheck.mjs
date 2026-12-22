@@ -1,7 +1,7 @@
 // READ-ONLY read-back of dsp_selection after tickall.mjs (2026-12-06, WYP5152 live test + b14 review "Door Mirror planned, never ticked").
 // usage: node selcheck.mjs <cid> <extid> session_base.txt <s2/apply_<P>.json>
 // prints ONE line: {"sel":{CP,CL,CLR,CM,btns} (as selstate.mjs), "miss":["CP <value>"|"N <label>"|"R <label>"|"CM <label>"],
-//   "gone":[planned but not on the page], "n":<CP checkboxes>}. miss = planned, on the page, not ticked. Nothing is clicked or saved.
+//   "gone":[planned but not on the page], "n":<CP checkboxes>, "cp":[ticked CP values]}. miss = planned, on the page, not ticked. Nothing is clicked or saved.
 import { chromium } from 'playwright-core'; import { readFileSync } from 'fs';
 const [,,CID,EXT,SESSF,TF]=process.argv;const SESS=readFileSync(SESSF,'utf8').trim();const T=JSON.parse(readFileSync(TF,'utf8'));
 const b=await chromium.connectOverCDP((process.env.CDP||'http://127.0.0.1:9222'));const page=await b.contexts()[0].newPage();page.on('dialog',async d=>{await d.accept().catch(()=>{});});
@@ -16,7 +16,7 @@ const r=await page.evaluate((T)=>{const lab=c=>{let t='';let n=c.nextSibling;whi
   for(const v of (T.CP||[])){if(!pv.has(v))gone.push('CP '+v);else if(!cv.has(v))miss.push('CP '+v);}
   for(const [k,nm] of [['N','CL'],['R','CLR'],['CM','CM']]){const on=new Set(o[nm]);const pg=new Set(all[nm].map(lab));
     for(const l of (T[k]||[])){if(!pg.has(l))gone.push(k+' '+l);else if(!on.has(l))miss.push(k+' '+l);}}
-  return {sel:o,miss,gone,n:all.CP.length};},T);
+  return {sel:o,miss,gone,n:all.CP.length,cp:[...cv]};},T);
 console.log(JSON.stringify(r));
 }catch(e){console.log('ERR selcheck '+String(e&&e.message||e).split('\n')[0].slice(0,120));}
 await page.close().catch(()=>{});await b.close().catch(()=>{});

@@ -520,20 +520,35 @@ def test_a_put_back_phase_b_applies_the_same_plan_again_not_a_new_one(tmp_path, 
     mac_run.phase_b(b, "BNN6055", planner=planner, runner=runner)
     assert made == [1]
     open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bumper Front"}]')  # the user changed a name
-    run = mac_run.phase_b(b, "BNN6055", planner=planner, runner=runner)
-    # the parts were already ticked for "Bonnet": a person removes what only it needed, then 完成 again plans the new names
-    assert made == [1] and not run.ok and "already ticked" in run.stops[-1]
     calls = []
     applied = B_OK.replace("empty left 0", "empty left 1")
     run = mac_run.phase_b(b, "BNN6055", planner=planner, runner=lambda cmd, env, t: (calls.append(cmd), (0, applied if "apply_plan" in " ".join(cmd) else B_OK))[1])
+    # the parts were already ticked for "Bonnet": owner 2026-12-22 ("should never stop and ask user") -> the new names get a plan of their own
+    # and apply_plan.py takes off what only the old ones needed (tools/step2/replan.py); the case says so and nobody has to do anything
+    assert made == [1, 1] and any("apply_plan" in " ".join(c) for c in calls) and run.ok and not run.stops
+    assert any(x == "Step 2 plan: made again for the changed photo names, what only the earlier names needed is taken off" for x in run.lines)
     # PDC not filled: owner 2026-12-06 ("try 1 time, then pass") -> no stop, a note on the ready event
-    assert made == [1, 1] and any("apply_plan" in " ".join(c) for c in calls) and run.ok
     assert any("did not fully land" in x and "went on" in x for x in run.notes)
     # a cause that repeats must not tick back a person's fix or add a manual row again: the next 完成 only runs the checks
     # a person fixed the estimate by hand and pressed 完成 again with the same names: only finish.py runs, nothing is ticked again
     calls.clear()
     run = mac_run.phase_b(b, "BNN6055", planner=planner, runner=lambda cmd, env, t: (calls.append(cmd), (0, B_OK))[1])
     assert made == [1, 1] and not any("apply_plan" in " ".join(c) for c in calls) and any("finish.py" in " ".join(c) for c in calls)
+
+
+def test_what_is_left_of_the_earlier_photo_names_is_a_note_that_stays_until_the_next_apply(tmp_path):
+    """apply_plan.py could not take a row off (tried twice): the case goes on and says so, also when 完成 is pressed again for the same names."""
+    b = _batch(tmp_path)
+    os.makedirs(os.path.join(b, "report"), exist_ok=True)
+    open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bonnet"}]')
+    left = 'BNN6055 NOT TAKEN OFF (only the earlier photo names needed it; left on the estimate, check before submitting): ["Fender LH"]\n'
+    go = lambda out: mac_run.phase_b(b, "BNN6055", planner=lambda *a, **k: (True, "ok"), runner=lambda c, e, t: (0, out if "apply_plan" in " ".join(c) else B_OK))  # noqa: E731
+    for _ in range(2):   # the second run only does the final checks
+        run = go(B_OK + left)
+        assert run.ok and not run.stops and any("Fender LH" in x for x in run.notes), run.notes
+    open(os.path.join(b, "report", "final_BNN6055.json"), "w").write('[{"name": "Bumper Front"}]')
+    run = go(B_OK + "BNN6055 TAKEN OFF (only the earlier photo names needed it): Fender LH\n")
+    assert run.ok and not run.notes and any("TAKEN OFF" in x for x in run.lines)
 
 
 def test_the_planners_doubts_are_lines_of_the_case(tmp_path, monkeypatch):

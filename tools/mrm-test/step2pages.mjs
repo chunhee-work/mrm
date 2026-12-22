@@ -16,6 +16,9 @@ export function newCase(o = {}) {
     shift: true,         // a manual row added in the middle moves the prices of the rows below it
     thatcham: true,      // a save with new ticks comes back with "Apply & Submit"
     reject: [],          // [['CP','40@1111']]: ticks that never stick
+    needs: {},           // {'40@1111': [['CL','Door']]}: a Save without them brings Thatcham's round; its "Apply & Submit" ticks them (playbook 07: an untick of them does not stick)
+    offGone: false,      // true: Next takes the row of a part that is not ticked any more off the estimate (not known from the live page; false: the row stays)
+    lostNa: 0,           // the first n times Next opens an estimate that is there already, the rows without a list price are gone (playbook 08); the next Next adds them again
     // paint popup, as noted from the live page (memory/step2-paint-popup-method.md): Submit -> "Unsaved values will be reset. Confirm to proceed?"
     // OK -> retrieval (what was typed but not saved is gone) -> the row reads "anything" + "Retrieval completed!" OK
     popOk: 200,          // the first OK box comes this late, ms
@@ -46,6 +49,8 @@ ${apply ? '<div><input type=button value="Apply &amp; Submit" onclick="MClk(\'ap
 <script>function MClk(a){document.getElementById('act').value=a;document.getElementById('f').submit();}</script></body></html>`;
 }
 function buildRows(c) {   // Next: one row per ticked catalogue part, in group order; rows already there stay
+  if (c.offGone) c.rows = c.rows.filter((r) => r.manual || c.CP.has(r.v));
+  if (c.lostNa > 0 && c.rows.length) { c.lostNa--; c.rows = c.rows.filter((r) => r.manual || r.list); return; }
   for (const [v, n, b, p] of c.cat) if (c.CP.has(v) && !c.rows.some((r) => r.v === v)) c.rows.push({ v, g: +v.split('@')[0], name: n, bracket: b || '', list: p, price: p || '', qty: '1', cond: '', cmt: '', manual: false, part: v.split('@')[1] });
   c.rows = c.rows.map((r, i) => [r, i]).sort((a, b) => a[0].g - b[0].g || a[1] - b[1]).map((x) => x[0]);
 }
@@ -127,7 +132,11 @@ export function step2Routes(cases) {
       c.forms.push({ act, ...Object.fromEntries(Object.entries(t).map(([k, v]) => [k, [...v]])) });
       for (const l of [...t.CL]) if (t.CLR.has(l)) (c.CL.has(l) ? t.CLR : t.CL).delete(l);   // one of the two per label: the older tick stays
       for (const [k, v] of c.reject) t[k].delete(v);
-      if (act === 'save') { c.saves.sel++; if (c.thatcham && [...t.CP].some((v) => !c.CP.has(v))) return selectionPage({ ...c, ...t }, id, true); }
+      if (act === 'save') {
+        c.saves.sel++; const need = [...t.CP].flatMap((v) => c.needs[v] || []).filter(([k, v]) => !t[k].has(v));
+        for (const [k, v] of need) t[k].add(v);
+        if (c.thatcham && (need.length || [...t.CP].some((v) => !c.CP.has(v)))) return selectionPage({ ...c, ...t }, id, true);
+      }
       Object.assign(c, t);
       if (act === 'next') { buildRows(c); return { location: url('dsp_details', id) }; }
       return selectionPage(c, id, false);

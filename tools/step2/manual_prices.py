@@ -324,6 +324,9 @@ def apply(plan, *, plate, batch, case_id, model, rows, photo_names=None, lookup=
     copy row is known: the row is priced by the other steps, is one to check, and is priced again by the next apply."""
     manual = plan.get("manual") or []
     if not manual:
+        old = load(batch, plate)
+        if old.get("rows"):   # an earlier plan's rows (the plan was made again): settle() would take their delete for a person's
+            save(batch, plate, {**old, "rows": {}})
         return
     page = page_rows(rows)
     na, nop = test_na(case_id, env)
@@ -358,8 +361,9 @@ def apply(plan, *, plate, batch, case_id, model, rows, photo_names=None, lookup=
             res = {"price": "0.00", "qty": str(m[3]) if m[3] else None, "source": "none", "rows": 0, "twin": None, "twin_price": None,
                    "check": "no price for this car", "note": "TEST HOOK MRM_TEST_NOPRICE"}
         elif prev:   # a price a person typed (settled) is the value and stays settled; else the recorded one
-            typed = prev.get("applied") if prev.get("settled") else None
-            res = {"price": typed or prev["written"], "qty": prev.get("qty") or (str(m[3]) if m[3] else None), "source": prev.get("source"),
+            typed, f = prev.get("applied") if prev.get("settled") else None, fixed(m[1], model)
+            # the quantity is this plan's (made again it may ask for another one), never the record's
+            res = {"price": typed or prev["written"], "qty": str((f and f[1]) or m[3] or prev.get("qty") or "") or None, "source": prev.get("source"),
                    "rows": prev.get("rows", 0), "twin": prev.get("twin"), "twin_price": (typed if prev.get("twin") else None) or prev.get("twin_price"),
                    "check": None if typed else _why(prev), "note": "price settled by the person reused" if typed else "recorded value reused"}
         else:

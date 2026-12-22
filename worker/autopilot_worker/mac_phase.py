@@ -46,8 +46,9 @@ def root(env=None) -> str:
 
 
 # no customer details, only plate, Merimen case ids, the account name and the Step 2 plan (parts): the duplicate guard
-# (ids.txt, create_*) and the "same estimate on a re-run" / ticked-names guards (plan_* marks, final_plan_ copy), egm-mac r5
-KEEP_AFTER_DONE = re.compile(r"^(ids\.txt|create_submitted_.+|create_next_.+|plan_(made|applied|done|unloaded|notconfirmed|cpcat)_.+|plan_notes_.+\.json|phase_a_notes_.+\.json|final_plan_.+\.json)$")
+# (ids.txt, create_*), the "same estimate on a re-run" guards (plan_* marks, final_plan_ copy, egm-mac r5) and what the worker ticked
+# (ticked_: a later change of the photo names takes only that off)
+KEEP_AFTER_DONE = re.compile(r"^(ids\.txt|create_submitted_.+|create_next_.+|plan_(made|applied|done|unloaded|notconfirmed|cpcat)_.+|plan_notes_.+\.json|phase_a_notes_.+\.json|final_plan_.+\.json|ticked_.+\.json)$")
 
 
 def _stop_other_head_starts(batch: str, case: dict) -> None:
@@ -63,7 +64,7 @@ def purge(case: dict, env=None) -> list[str]:
     photos, up/ copies, data/<PLATE>.json, logs, head-start files) and ~/mrm-bot/{cases,report,uploads}_<case id>.json. Kept: the
     folder's ids.txt and create_submitted_/create_next_ marks (KEEP_AFTER_DONE: no customer details), which phase_a.py's
     duplicate guard reads so the same claim uploaded again stops as a duplicate instead of making a second Merimen case, and the
-    Step 2 plan marks and plan copy that keep a re-run from ticking a second plan; and the
+    Step 2 plan marks, plan copy and list of ticked parts that keep a re-run from ticking a second plan on top of the first; and the
     plate-keyed files in ~/mrm-bot (s2/, photoplan.json, extmap_b4.json, state/) shared with the owner's own runs and rewritten by
     the next case of the plate. A still running head start of the case is ended first. Returns what was removed; what would not go
     is printed to the worker log."""

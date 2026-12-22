@@ -134,3 +134,26 @@ def test_old_chain_reads_back_ticks_and_does_not_add_saved_manual_rows_twice(env
     n = len(st.rows)
     out2, _ = _run(env)
     assert len(st.rows) == n, out2
+
+
+@pytest.mark.skipif(os.environ.get("FAKE_MERIMEN_SLOW") != "1", reason="one run of the old chain, about 2 min: FAKE_MERIMEN_SLOW=1")
+def test_a_plan_made_again_for_new_photo_names_leaves_the_estimate_as_if_it_had_been_the_first_one(env):
+    """Owner 2026-12-22 ("should never stop and ask user"): 完成 taken back, names changed, 完成 again. The worker takes off what only the
+    earlier plan needed (tools/step2/replan.py); a tick and a row a person added in between stay."""
+    env["env"].update(MRM_WORKER="1", MRM_ACCOUNT="TC0607")
+    st, pf = env["state"], env["bot"] / "s2" / f"final_plan_{PLATE}.json"
+    out, _ = _run(env)
+    assert f"{PLATE} applyall done in" in out, out
+    st.rows.append({"name": "Badge", "full": "Badge", "kind": "manual", "price": "20.00", "qty": "1", "cond": "Broken", "cmt": "by hand", "group": "10", "cp": None})
+    st.sel["CLR"].add("Front Pillar Outer RH")
+    plan = json.load(open(pf))
+    plan.update(CP=["100@1", "100@2"], N=["Bodyside Section Front RH"], CM=[], manual=[["100", "Door Striker", "8.80", "1", "Front RH"], ["100", "Door Clip", "", "2", ""]], cmt={})
+    pf.write_text(json.dumps(plan))
+    out, t = _run(env)
+    assert "STOP" not in out and "NOT TAKEN OFF" not in out and "TAKEN OFF (only the earlier photo names needed it): " in out, out
+    assert st.sel == {"CP": {"100@1", "100@2"}, "CL": {"Bodyside Section Front RH"}, "CLR": {"Front Pillar Outer RH"}, "CM": set()}, out
+    rows = {(r["full"], r["kind"]): r for r in st.rows}
+    assert set(rows) == {("Door Front RH", "catalogue"), ("Door Striker [FRT & RR Same]", "catalogue"), ("Door Striker", "manual"), ("Door Clip", "manual"), ("Badge", "manual")}, out
+    assert rows[("Door Striker [FRT & RR Same]", "catalogue")]["cmt"] == "" and rows[("Door Striker", "manual")]["cmt"] == "Front RH", out
+    assert (rows[("Badge", "manual")]["price"], rows[("Badge", "manual")]["cmt"], rows[("Door Clip", "manual")]["qty"]) == ("20.00", "by hand", "2"), out
+    print(f"timing: {t:.1f} s")
