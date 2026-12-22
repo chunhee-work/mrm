@@ -61,7 +61,7 @@ export default function CaseLog({ events, live, waiting = false }: { events: Ev[
     const head = tr.key ? t(tr.key, tr.key === "ev.pending" ? { docs: (tr.vars?.docs ?? "").split("; ").map((d) => t(`doc.${docKey(d)}`)).join("; ") } : tr.vars) : tr.raw ?? e.message;
     const sub = (tr.sub ?? []).map((f) => t(f.key, f.vars)).filter(Boolean).join(" · ");
     let kind = eventKind(e.message, live && i === 0);
-    if (isWorkerStop(e.message)) { kind = waiting && !stopSeen ? "wait" : "note"; stopSeen = true; }
+    if (isWorkerStop(e.message)) { if (!waiting || stopSeen) kind = "note"; stopSeen = true; }
     return { ...e, head, sub, kind, word: t(`ev.s.${kind}`) };
   });
   return (

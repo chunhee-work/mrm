@@ -2,6 +2,7 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { refundCase } from "@/lib/payments/case-credit";
 import { userFixable, zipRefunded } from "@/lib/case-text";
+import { OUR_STOP } from "@/lib/case-stop";
 
 /** The condition every read of a case adds: a case the user deleted is hidden everywhere (the row, files and audit stay). */
 export const notDeleted = isNull(schema.cases.deletedAt);
@@ -9,8 +10,8 @@ export const notDeleted = isNull(schema.cases.deletedAt);
 /**
  * Where a case may be deleted (plan #159, owner 2026-11-29: "only if there come out issue on our part"): an open case that hit a
  * problem on our side, with nothing working on it now. Our side = the read failed (`failed`: set by scan-case.ts, and by the worker when case details are missing) or the
- * worker crashed on it and that step did not go on ("Worker error"; see faultedSql), minus a customer's own bad file (customerFile).
- * Not counted: "Stopped after N tries" and "Scan failed" (also written for login waits, person stops and a customer's bad file),
+ * worker gave up on it and that step did not go on ("Worker error", or a stop it calls ours: OUR_STOP in case-stop.ts; see faultedSql), minus a customer's own bad file (customerFile).
+ * Not counted: "Stopped after N tries" as written before 2026-12-22 and "Scan failed" (also written for login waits, person stops and a customer's bad file),
  * jobs' `failed` state (also a stop meant for a person). A case made
  * in Merimen may be deleted too: only our copy is hidden, nothing is sent to Merimen. Never `done`; never while a read (`reading`) or a
  * worker job (`running`) is on it. Queued and paused jobs do not block: they are cancelled with the delete.
@@ -25,13 +26,13 @@ const notCleared = (m: string) => `AND NOT EXISTS (SELECT 1 FROM case_events x W
 export const FAULT_LINE = "Worker error"; // = WORKER_ERROR in worker/autopilot_worker/jobs.py (loop.py crash, lease give-up); both sides pin it in a test
 
 /**
- * SQL: the case (`c`, an alias of cases) has an unresolved crash. A crash line belongs to the newest job of its step made at or before
+ * SQL: the case (`c`, an alias of cases) has an unresolved crash, or another failure of ours the worker gave up on. Such a line belongs to the newest job of its step made at or before
  * the line (the job that was running; jobs.id is serial). It is resolved when that job or a later one of the same step went on
  * (done, queued, running or paused), so a case that crashed once and then carried on normally shows no delete icon, and a later
  * unrelated stop of that step (a person stop, a cancel) does not bring an old, mended crash back. A crash from before the last
  * "Trying again" (case-stop-server.ts puts the SAME job back) is mended too: what stopped the new run is another matter.
  */
-export const faultedSql = (c = sql.raw("c")) => sql`EXISTS (SELECT 1 FROM case_events e WHERE e.case_id = ${c}.id AND e.message = ${FAULT_LINE}
+export const faultedSql = (c = sql.raw("c")) => sql`EXISTS (SELECT 1 FROM case_events e WHERE e.case_id = ${c}.id AND (e.message = ${FAULT_LINE} OR e.message ~ ${OUR_STOP})
   AND e.id > COALESCE((SELECT max(a.id) FROM case_events a WHERE a.case_id = ${c}.id AND a.message LIKE 'Trying again%'), 0)
   AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.case_id = ${c}.id AND j.step = e.step AND j.state IN ('done', 'queued', 'running', 'paused')
     AND j.id >= COALESCE((SELECT max(k.id) FROM jobs k WHERE k.case_id = ${c}.id AND k.step = e.step AND k.created_at <= e.at), 0))

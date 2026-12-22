@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { flowNow, OPEN_LIMIT, DONE_LINES, NOT_MOVING } from "./flow";
 import { merimenDone } from "@/lib/step-tasks";
+import { READ_AGAIN } from "@/lib/case-text";
 import { pickWorker, ONLINE_SEC, HOST_ROW_DAYS, STATIONS, STATION_INFO } from "./flow-place";
 
 // flowNow asks the database in a fixed order: cases, workers, done count, running jobs per worker, open count, then (if any case is with the worker) its events
@@ -105,7 +106,7 @@ test("the API answers 404 and reads nothing without the admin session; with it: 
 
 test("a case that stopped at a Merimen step with no job left keeps the ticks of what was already done", async () => {
   const stopped = kase({ status: "waiting_user", active_job: null });
-  const stops = (async () => new Map([["c1", { kind: "merimen", step: "phase_a" }]])) as unknown as Parameters<typeof flowNow>[2];
+  const stops = (async () => new Map([["c1", { kind: "ours", step: "phase_a", retry: true }]])) as unknown as Parameters<typeof flowNow>[2];
   const d = await flowNow(scope, fakeDb([[stopped], [{ id: "mac", ago: 3, chrome_ok: true, host: null }], [{ n: 0 }], [], [{ n: 1 }], [{ case_id: "c1", message: "Case created in Merimen" }]]) as never, stops);
   assert.deepEqual({ station: d.cases[0].station, state: d.cases[0].state, done: d.cases[0].jobsDone }, { station: "create", state: "stop", done: ["created"] });
 });
@@ -143,7 +144,8 @@ test("the database filter lets through every sentence that ticks a job, for ever
 
 test("a retry or a failure line is not movement; a line that ticks a job always is", () => {
   const no = new RegExp(NOT_MOVING);
-  for (const l of ["Trying again", "Trying again: the details were corrected", "Scan failed", "Worker error", "Phase B stopped. Parts and labour could not be ticked (Error 500)"]) assert.ok(no.test(l), l);
+  for (const l of ["Trying again", "Trying again: the details were corrected", "Scan failed", "Worker error", "Phase B stopped. Parts and labour could not be ticked (Error 500)",
+    "Phase A interrupted (XX1: createpar2 crashed: boom). It runs again by itself from where it stopped.", READ_AGAIN]) assert.ok(no.test(l), l);
   for (const l of ["Reading documents", "Received 1 file(s)", "Case created in Merimen", "Adjuster Report saved", "Documents uploaded", "Photos: upload 78 of 78", "42 parts ticked", "Estimate details saved", "== 8 DOC upload"]) assert.ok(!no.test(l), l);
 });
 

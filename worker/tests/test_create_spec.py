@@ -161,7 +161,7 @@ def test_a_missing_field_names_the_document_that_holds_it():
     assert pending_doc("missing_data", "chassis, vehicle model", d) == "RC"
     assert pending_doc("missing_data", "accident time", d) == "police report"
     assert pending_doc("missing_data", "at-fault policy, policy end", d) == "ABC123 JPJ SEARCH"
-    assert pending_doc("missing_data", "chassis, at-fault insurer", {}) == "RC + at-fault JPJ SEARCH"
+    assert pending_doc("missing_data", "chassis, at-fault insurer", {}) == "RC; at-fault JPJ SEARCH"
     assert pending_doc("insurer_unknown", "Some Insurer", d) == "ABC123 insurer name"
     assert pending_doc("client_insurance", "", d) == "claimant insurance policy"
     assert pending_doc("liberty_branch", "", d) == "police report (accident place)"

@@ -33,6 +33,20 @@ export async function stopsOf(ids: string[]): Promise<Map<string, Stop>> {
   return new Map(rowsOf<Row>(r).map((x) => { const st = classifyStop(x.message, x.step); return [x.id, st.kind === "workshop" && x.slot ? { ...st, slot: Number(x.slot) } : st]; }));
 }
 
+const AGAIN_FROM = 3; // failed tries before the line says so: the first two waits are 30 s and 2 min (worker jobs.py BACKOFF)
+/**
+ * The cases whose Merimen step failed on our side a few times and starts again later by itself (the worker waits longer after each try):
+ * the line then says "Trying again by itself", not "Working..." for hours. jobs.attempts counts the tries that began. A Phase B before 完成
+ * waits for its user, not for its next try.
+ */
+export async function tryingAgain(ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const r = await db.execute(sql`SELECT DISTINCT c.id FROM cases c JOIN jobs j ON j.case_id = c.id
+    WHERE c.id IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)}) AND c.deleted_at IS NULL AND j.state = 'queued' AND j.attempts >= ${AGAIN_FROM} AND j.not_before > now()
+      AND (j.step = 'phase_a' OR (j.step = 'phase_b' AND c.photos_done_at IS NOT NULL))`);
+  return new Set(rowsOf<{ id: string }>(r).map((x) => x.id));
+}
+
 export const AGAIN_LINE = "Trying again"; // the timeline line of a retry (case-text.ts shows it); also what the hourly limit counts
 const AGAIN_PER_HOUR = 4;
 

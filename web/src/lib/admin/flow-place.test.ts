@@ -32,7 +32,8 @@ test("a worker stop stands at the step that broke, with its reason", () => {
   assert.deepEqual(at({ status: "phase_a", stop: { kind: "workshop", step: "phase_a" } }), { station: "create", state: "stop", why: "Workshop not found in Merimen" });
   assert.equal(at({ status: "phase_b", stop: { kind: "names", step: "phase_b" } }).station, "parts");
   assert.equal(at({ status: "checking", stop: { kind: "check", step: "checks" } }).station, "check");
-  assert.equal(at({ status: "phase_b", stop: { kind: "hand", step: "phase_b", note: "Fix the paint line" } }).why, "Fix the paint line");
+  assert.equal(at({ status: "phase_b", stop: { kind: "ours", step: "phase_b", note: "XX1: finish.py crashed: boom" } }).why, "XX1: finish.py crashed: boom"); // the worker's own words, for us
+  assert.equal(at({ status: "phase_b", stop: { kind: "ours", step: "phase_b" } }).why, "Our side broke (worker error)"); // a job that failed without a line
 });
 
 test("a failed read is stuck at the reading station", () => {

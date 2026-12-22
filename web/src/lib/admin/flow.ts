@@ -16,7 +16,7 @@ export const OPEN_LIMIT = 500;
 const LEASE_SEC = 900;
 /** only the worker's "this job is done" sentences are read (a loose net; step-tasks.ts merimenDone decides), so a chatty case cannot push another case's lines out of the limit */
 /** lines that are NOT movement: a retry, a failure, an error. A case that only repeats these still goes red after SLOW_MIN (plan review round 5) */
-export const NOT_MOVING = "^Trying again|[Ff]ailed|[Ee]rror|[Rr]etry";
+export const NOT_MOVING = "^Trying again|[Ff]ailed|[Ee]rror|[Rr]etry|^Phase [AB] interrupted|did not finish";
 export const DONE_LINES = "Case created in Merimen|already exists in Merimen|Adjuster Report saved|Documents uploaded|Documents already in Merimen|Photos: upload|[0-9]+ parts|Estimate details";
 const safeJson = (s: string): unknown => { try { return JSON.parse(s); } catch { return null; } };
 

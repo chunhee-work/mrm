@@ -72,20 +72,17 @@ export const SLOW_MIN = 30;
 const STOP_WHY: Record<StopKind, string> = {
   names: "Manager or Adjuster name is not in Merimen's list",
   workshop: "Workshop not found in Merimen",
-  login: "Merimen kept logging out",
-  merimen: "A step in Merimen did not go through",
-  hand: "Needs a fix in Merimen by hand",
   check: "Needs our check before it can go on",
   ours: "Our side broke (worker error)",
 };
-/** who can get a stopped case moving: the user has a button for these on the case line; the rest is ours */
-const STOP_ACT: Record<StopKind, "user" | "us"> = { names: "user", workshop: "user", login: "user", merimen: "user", hand: "us", check: "us", ours: "us" };
+/** who can get a stopped case moving: the user corrects a name Merimen does not have; the rest is ours */
+const STOP_ACT: Record<StopKind, "user" | "us"> = { names: "user", workshop: "user", check: "us", ours: "us" };
 const STEP_STATION = { phase_a: "create", phase_b: "parts", checks: "check" } as const;
 const WORKER_STATIONS: StationId[] = ["create", "parts", "check"];
 
 export function placeCase(c: FlowCaseIn): Placed {
   if (c.status === "done") return { station: "ready", state: "done", why: null, act: null };
-  if (c.stop) return { station: STEP_STATION[c.stop.step], state: "stop", why: c.stop.kind === "hand" && c.stop.note ? c.stop.note : STOP_WHY[c.stop.kind], act: STOP_ACT[c.stop.kind] };
+  if (c.stop) return { station: STEP_STATION[c.stop.step], state: "stop", why: c.stop.note || STOP_WHY[c.stop.kind], act: STOP_ACT[c.stop.kind] };
   // only a Merimen job that is queued or running again lifts the pause (a queued photo job does not)
   if (c.pausedJob && !(c.activeJob && c.activeJob in STEP_STATION) && c.pausedJob in STEP_STATION) return { station: STEP_STATION[c.pausedJob as keyof typeof STEP_STATION], state: "stop", why: "Paused: the Merimen login does not work", act: "user" };
   if (c.status === "failed") return { station: "read", state: "stop", why: c.error || "The documents could not be read", act: "us" };

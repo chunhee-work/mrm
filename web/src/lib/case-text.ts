@@ -1,9 +1,13 @@
 // B09 / U13 / U6: what the case page shows for the text that used to be stored and shown as English sentences.
 // Old and new rows both go through here, so a Chinese or Malay page never shows an English event or a long AI sentence.
+import { classifyStop, stopSay } from "./case-stop";
 
 export type Tr = { key: string; vars?: Record<string, string> };
 /** An activity line as the page shows it: a short title (`key`), and under it at most a few short grey facts (`sub`). */
 export type EventTr = Tr & { raw?: string; sub?: Tr[] };
+
+/** The line of a document read that failed on our side and is tried again by itself (written by scan-case.ts; it lives here because this file also runs in the browser). */
+export const READ_AGAIN = "Reading did not finish. It starts again by itself";
 
 /** Activity event (stored as an English sentence) -> i18n key + params. Unknown text is kept as it is (key ""). */
 export function eventTr(message: string): EventTr {
@@ -14,12 +18,16 @@ export function eventTr(message: string): EventTr {
   if (message === "Reading documents") return { key: "ev.reading" };
   if (message === "Documents read") return { key: "ev.read" };
   if (message === "Scan failed") return { key: "ev.failed" };
+  if (message === READ_AGAIN) return { key: "ev.readAgain" };
   // the on-site photo model (owner 2026-12-01): which model revision named the photos, or that it could not
   if ((m = message.match(/^Photos named by the on-site model(?: \(rev ([0-9a-f]{4,40}|unknown)\))?$/))) return m[1] ? { key: "ev.photosModelRev", vars: { rev: m[1].slice(0, 7) } } : { key: "ev.photosModel" };
   if (message === "Photo model not available" || message === "Photo model failed") return { key: "ev.photoModelDown" };
   if (message === "Photo model failed, names kept") return { key: "ev.photoModelKept" };
   if ((m = message.match(/^Opened (.+): (\d+) file\(s\)$/))) return { key: "ev.opened", vars: { name: m[1], n: m[2] } };
   if ((m = message.match(/^Pending: (.*)$/))) return { key: "ev.pending", vars: { docs: m[1] } };
+  // the same from the worker: "NCH5773 pending RC; TAY6075 JPJ SEARCH" (" + " between two documents until 2026-12-22)
+  if ((m = message.match(/^(?:[A-Z0-9]{2,10} )?pending (.+)$/))) return { key: "ev.pending", vars: { docs: m[1].replaceAll(" + ", "; ") } };
+  if (message === "Intake stopped: documents still missing" || message === "Phase stopped: document missing") return { key: "dash.d.missingAny" };
   // photos that could not go into the case (photos/import-files.ts): how many, and why
   if ((m = message.match(/^Photos left out: (\d+) \((?:(HEIC)|over (\d+) MB|more than (\d+) photos|(cannot be opened))\)$/))) {
     return m[2] ? { key: "ev.photosHeic", vars: { n: m[1] } } : m[3] ? { key: "ev.photosBig", vars: { n: m[1], mb: m[3] } }
@@ -48,13 +56,12 @@ export type EventKind = "ok" | "work" | "wait" | "fail" | "note";
 export function eventKind(message: string, live = false): EventKind {
   const { key } = eventTr(message);
   if (key === "ev.failed") return "fail";
-  if (key === "ev.pending") return "wait";
+  if (key === "ev.pending" || key === "dash.d.missingAny") return "wait";
   if (key === "ev.reading" || key === "ev.queued") return live ? "work" : "ok";
   if (key === "ev.received" || key === "ev.receivedMore" || key === "ev.opened" || key === "ev.read" || key === "ev.workshopOk") return "ok";
   if (key === "ev.photosModel" || key === "ev.photosModelRev") return "ok";
   if (key === "ev.photoModelDown" || key === "ev.photoModelKept") return "wait";
-  if (WORKER_KIND[key]) return WORKER_KIND[key];
-  return "note";
+  return workerKind(key) ?? "note";
 }
 
 export const DOC_KEYS = ["police_result", "atfault_report", "isearch", "insurance", "jpj_rc", "client_report", "other"] as const;
@@ -64,7 +71,7 @@ export type DocKey = (typeof DOC_KEYS)[number];
 export function docKey(text: string): DocKey {
   const s = text.toLowerCase();
   if (/keputusan|investigation result|penyiasatan/.test(s)) return "police_result";
-  if (/i-?search/.test(s)) return "isearch";
+  if (/i-?search|jpj search/.test(s)) return "isearch"; // "JPJ SEARCH" = the worker's and the playbook's name for it
   if (/jpj|rc\b|sijil pemilikan|log ?book|chassis|registration/.test(s)) return "jpj_rc";
   if (/insurance|schedule|policy|cover note|polisi/.test(s)) return "insurance";
   if (/at-?fault.*(police|report)|(police|report).*at-?fault|disalahkan/.test(s)) return "atfault_report";
@@ -160,29 +167,34 @@ export function firstSentence(s: string): string {
 
 /** Title key of each worker line -> its status mark. Lines that wait for a person get the question mark. */
 const WORKER_KIND: Record<string, EventKind> = {
-  "ev.w.dryA": "ok", "ev.w.dryB": "ok", "ev.w.created": "ok", "ev.w.exists": "ok", "ev.w.saved": "ok", "ev.w.checking": "ok",
-  "ev.w.checked": "ok", "ev.w.namesChanged": "wait", "ev.w.notSaved": "wait", "ev.w.stopped": "wait", "ev.w.dryFailed": "wait",
+  "ev.w.dryA": "ok", "ev.w.dryB": "ok", "ev.w.created": "ok", "ev.w.exists": "ok", "ev.w.saved": "ok", "ev.w.checking": "ok", "ev.w.ready": "ok",
+  "ev.w.checked": "ok", "ev.w.namesChanged": "wait", "ev.w.notSaved": "wait", "ev.w.dryFailed": "wait", "ev.w.filesReady": "ok", "dash.done": "ok",
   "ev.w.blocked": "fail", "ev.w.logoutStop": "wait", "ev.w.relogin": "note", "ev.w.error": "note", "ev.w.toFix": "wait",
-  "ev.w.gaveUp": "wait", "ev.w.checkedPhotos": "ok", "ev.w.again": "note", "ev.w.cutOff": "note", "ev.w.undone": "note",
+  "ev.w.checkedPhotos": "ok", "ev.w.again": "note", "ev.w.cutOff": "note", "ev.w.samePlate": "note", "ev.w.undone": "note",
 };
+/** Of the stops, only the ones the user can mend ask for something; any other stop is ours (case-stop.ts): a note. */
+const workerKind = (key: string): EventKind | undefined => (/^stop\.(manager|adjuster|workshop)$/.test(key) ? "wait" : WORKER_KIND[key]);
 
 const TITLES: [RegExp, string][] = [
-  [/^Phase A dry-run only\b/, "ev.w.dryA"],
-  [/^Phase B dry-run only\b/, "ev.w.dryB"],
+  [/^Phase A (dry-run only|test run)\b/, "ev.w.dryA"],
+  [/^Phase B (dry-run only|test run)\b/, "ev.w.dryB"],
   [/^Case created in Merimen\b/, "ev.w.created"],
   [/^The case already exists in Merimen\b/, "ev.w.exists"],
   [/^Phase B saved, but the names changed/, "ev.w.namesChanged"],
   [/^Phase [AB]: .*\b(Not submitted, \d+ to fix|Check before submit \(\d+\))/, "ev.w.toFix"],
-  [/^(Phase A saved|Phase [AB]: )/, "ev.w.saved"],
+  [/^(Phase A saved|Phase A done by the batch scripts|Phase [AB]: )/, "ev.w.saved"],
+  [/^Ready to submit in Merimen\b/, "ev.w.ready"],
+  [/^Files ready for Phase A$/, "ev.w.filesReady"],
+  [/^Case finished$/, "dash.done"],
   [/^Checking\b/, "ev.w.checking"],
   [/^Phase [AB] not saved\b/, "ev.w.notSaved"],
-  [/^Phase [AB] stopped\b/, "ev.w.stopped"],
   [/^Phase [AB] dry-run failed\b/, "ev.w.dryFailed"],
   [/^Phase [AB] blocked\b/, "ev.w.blocked"],
   [/^Phase [AB] checked\. Merimen was not saved \(photos were relabelled\)/, "ev.w.checkedPhotos"],
   [/^Phase [AB] checked\b/, "ev.w.checked"],
-  [/^Stopped after \d+ tries\b/, "ev.w.gaveUp"],
-  [/^Merimen logged out during\b/, "ev.w.relogin"],
+  [/^(Merimen logged out during|Phase [AB] paused\. Merimen logged out|Waiting for Merimen to be logged in)\b/, "ev.w.relogin"],
+  [/^Phase [AB] waits for this account's Chrome\b/, "list.s.chromeFull"],
+  [/^Waiting(:| for) another case\b/, "ev.w.samePlate"],
   [/^Merimen logged out \d+ times\b/, "ev.w.logoutStop"],
   [/^Worker error$/, "ev.w.error"],
   [/^Trying again\b/, "ev.w.again"],
@@ -221,7 +233,9 @@ function facts(m: string): Tr[] {
   if (/Estimate details stopped/.test(m)) out.push({ key: "ev.f.estStopped" });
   else if ((x = m.match(/Not submitted, (\d+) to fix|Check before submit \((\d+)\)/))) out.push({ key: "ev.f.toFix", vars: { n: x[1] ?? x[2] } });
   else if (!dry && /Estimate details (set|saved)/.test(m)) out.push({ key: "ev.f.estSet" });
-  if ((x = m.match(/^Stopped after (\d+) tries/))) out.push({ key: "ev.f.tries", vars: { n: x[1] } });
+  if ((x = m.match(/^(?:Stopped|Phase [AB] stopped on our side) after (\d+) tries/))) out.push({ key: "ev.f.tries", vars: { n: x[1] } });
+  // the case is ready: how many things its notes ask to look at (now, and in the lines written before 2026-12-22)
+  if ((x = m.match(/^(?:Ready to submit|Phase A done)\b.*?(?:(\d+) to check in Merimen|before submitting \((\d+)\))/))) out.push({ key: "ev.f.toCheck", vars: { n: x[1] ?? x[2] } });
   if (/names changed meanwhile/.test(m)) out.push({ key: "ev.f.pressDone" });
   // what is missing for a blocked phase
   if (/^Phase [AB] blocked\b/.test(m)) out.push({ key: "ev.f.missingData" });
@@ -241,13 +255,15 @@ export function workerTr(message: string): EventTr | null {
     const zhSub = firstSentence(zh.slice(zhHead.length).trim()), enSub = firstSentence(en.slice(enHead.length).trim());
     return { key: "ev.w.bi", vars: { zh: zhHead, en: enHead }, sub: zhSub || enSub ? [{ key: "ev.w.bi", vars: { zh: zhSub, en: enSub } }] : [] };
   }
+  // a stop: the sentence its line on the first page has (case-stop.ts)
+  if (/^(Phase [AB] stopped|Stopped after \d+ tries|Stopped:)/.test(message)) return { key: stopSay(classifyStop(message, "phase_a")), sub: facts(message) };
   const hit = TITLES.find(([re]) => re.test(message));
   if (!hit) return null;
   return { key: hit[1], sub: facts(message) };
 }
 
-/** A worker stop that still waits: only the newest stop of a case that waits for the user keeps its mark, older ones were followed by more work. */
+/** A worker stop: only the newest stop of a case that waits for the user keeps its mark, older ones were followed by more work. */
 export function isWorkerStop(message: string): boolean {
-  const k = WORKER_KIND[eventTr(message).key];
-  return k === "wait";
+  const { key } = eventTr(message);
+  return key.startsWith("stop.") || workerKind(key) === "wait";
 }

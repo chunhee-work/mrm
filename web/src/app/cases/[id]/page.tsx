@@ -8,7 +8,7 @@ import { db, schema } from "@/db";
 import { requireUser } from "@/lib/session";
 import CaseView, { type CaseDetail } from "./view";
 import { normalizeCaseData } from "@/lib/read-docs";
-import { leaseTime, scanCase, STALE_MS } from "@/lib/scan-case";
+import { leaseTime, readWaits, scanCase, STALE_MS } from "@/lib/scan-case";
 
 import { sidesForCases } from "@/lib/case-sides";
 import { CONFIRM_COUNT } from "@/lib/photos/confirm-sql";
@@ -65,7 +65,7 @@ export default async function CasePage({ params, searchParams }: { params: Promi
   // an open case is never shown as a closed one (the side bar and the New case button follow ?view=closed)
   if ((await searchParams).view === "closed") redirect(`/cases/${id}`);
   // review r8: a case the worker stopped has its sentence and its fix button only on the first page (StopCard); this page would
-  // show "Nothing for you to do now" with a spinner, or send a price stop to the photo desk. The same rule as the first page.
+  // show "Nothing for you to do now" with a spinner. The same rule as the first page.
   if (c.status !== "failed") {
     const stop = (await stopsOf([id]).catch((e) => { console.error("stop flag failed", id, e); return new Map(); })).get(id);
     if (stop) redirect(`/dashboard?open=${encodeURIComponent(id)}`); // r9: the case's own window opens there
@@ -75,7 +75,7 @@ export default async function CasePage({ params, searchParams }: { params: Promi
   const events = (await db.select().from(schema.caseEvents).where(and(eq(schema.caseEvents.caseId, id), sql`${schema.caseEvents.step} IS DISTINCT FROM 'workshop_place'`)).orderBy(desc(schema.caseEvents.at), desc(schema.caseEvents.id)).limit(100)).reverse();
   const files = await db.select({ id: schema.caseFiles.id, name: schema.caseFiles.originalName, kind: schema.caseFiles.kind, size: schema.caseFiles.size }).from(schema.caseFiles).where(eq(schema.caseFiles.caseId, id)).orderBy(asc(schema.caseFiles.id)).limit(400);
   const [ph] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.casePhotos).where(eq(schema.casePhotos.caseId, id));
-  // Self-heal, so no case waits forever: a dead read is started again (max 3 reads per case), and a case that never
+  // Self-heal, so no case waits forever: a dead read, or one that failed on our side and has waited, is started again, and a case that never
   // got its first read (the after-upload trigger did not run) is claimed here.
   const lastEvent = events.length ? events[events.length - 1].at.getTime() : c.createdAt.getTime();
   const since = leaseTime(c.error) ?? lastEvent;
@@ -103,7 +103,8 @@ export default async function CasePage({ params, searchParams }: { params: Promi
     carModel: c.carModel,
     totalRm: c.totalRm,
     sides: c.status === "done" ? await sidesForCases([c.id]).then((m) => m.get(c.id) ?? []).catch(() => undefined) : undefined,
-    missing: d?.missing ?? (c.pendingDoc ? c.pendingDoc.split("; ") : []),
+    // the read's own list (its sentences may hold a "; "); empty when the worker found out later: then the case row names the document
+    missing: d?.missing?.length ? d.missing : (c.pendingDoc ?? "").split("; ").filter(Boolean),
     fileCount: files.length,
     files: files.map((f) => ({ id: f.id, name: f.name, kind: f.kind, size: Number(f.size) })),
     orgId,
@@ -120,7 +121,7 @@ export default async function CasePage({ params, searchParams }: { params: Promi
     desk: dk ? { total: Number(dk.total), confirm: Number(dk.confirm), edited: Number(dk.edited), doneAt: c.photosDoneAt ? c.photosDoneAt.toISOString() : null } : null,
     photoPlan: plan ? { mode: plan.mode, action: plan.action, upload: plan.would.upload ?? 0, relabel: plan.would.relabel ?? 0, reorder: plan.would.reorder ?? 0 } : null,
     events: events.map((e) => ({ at: e.at.toISOString(), message: e.message })),
-    stale,
+    stale: stale || (c.status === "reading" && readWaits(c.error)),
     cred: await credView(orgId),
     credConfigured: credKeyReady(),
     workshops: wsList,

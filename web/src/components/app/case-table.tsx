@@ -28,13 +28,14 @@ export type CaseRow = {
   firstFile?: string | null; // name of the first uploaded file, so a case without a plate can be told apart
   canDelete?: boolean; // plan #159: an open case that hit a problem on our side, nothing running: it can be deleted from the list
   inMerimen?: boolean; // made in Merimen: the delete pop-up says the Merimen case is not changed
-  stop?: Stop; // the worker stopped on this case and nothing is running: the line says why, with one button to the fix (case-stop.ts)
+  stop?: Stop; // the worker stopped on this case and nothing is running: the line says why, with one button when the user can mend it (case-stop.ts)
   wsAsk?: boolean; // the workshop waits for the user's Confirm: the case is not started in Merimen before it
   tpPlate?: string | null; // the other car (at fault), shown as [TDG1378] under the plate, as in Merimen's case list
   tpInsurer?: string | null; // the at-fault party's insurer: the one the claim goes to in Merimen
   wsSlot?: number; // the workshop (1..3) the case goes to
   wsName?: string | null; // the workshop name the worker fixed once the case was made in Merimen
   workshop?: string | null; // the workshop to show in the table: the fixed name, else the account's workshop in that slot (owner 2026-11-30)
+  again?: boolean; // a step of ours failed and its next try comes by itself (a document read, or a Merimen step from the third try on): "Trying again by itself"
   chromeWait?: "full" | "broken" | "car"; // plan #254: its Merimen step waits (worker busy with other accounts / cannot open the Chrome now / an earlier case of the same car in another account)
 };
 
@@ -94,15 +95,16 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
     const b = bucketOf(r);
     if (b === "closed") return <><Tick className="h-4 w-4 shrink-0 text-go" /><span className="min-w-0 truncate">{t("dash.done")}</span></>;
     const wait = (say: string) => <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-amber" /><span className="min-w-0 truncate font-semibold">{say}</span></>;
+    const calm = (say: string) => <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" /><span className="min-w-0 truncate">{say}</span></>;
     // review r9-r11: the SAME order as the first page's line (home.tsx useAct; keep the two in step): a failed read, the missing
-    // documents, a stop with a fix, the workshop Confirm, the photos, then any other stop or our-side failure, then the worker's state
+    // documents, a stop the user can mend, the workshop Confirm, the photos, then any other stop or our-side failure, then the worker's state
     if (b === "hold") return wait(t("dash.d.failed"));
     if (b === "docs") {
-      if (r.status !== "pending_doc") return <><Working className="shrink-0 text-scan" /><span className="min-w-0 truncate">{t("list.s.reading")}</span></>;
+      if (r.status !== "pending_doc") return r.again ? calm(t("list.s.again")) : <><Working className="shrink-0 text-scan" /><span className="min-w-0 truncate">{t("list.s.reading")}</span></>;
       const docs = (r.pendingDoc ?? "").split("; ").filter((d) => d.trim()).length;
       return wait(docs ? t("dash.d.missingN", { n: String(docs) }) : t("dash.d.missingAny"));
     }
-    if (r.stop && (r.stop.retry || r.stop.field)) return wait(t(stopSay(r.stop)));
+    if (r.stop?.field) return wait(t(stopSay(r.stop)));
     if (r.wsAsk && (b === "photos" || b === "active")) return wait(t("tray.act.ws"));
     if (b === "photos") {
       if (!r.deskTotal) return wait(t(alone ? "list.s.photosAddAlone" : "list.s.photosAdd"));
@@ -111,9 +113,10 @@ export default function CaseTable({ rows, view, q0 }: { rows: CaseRow[]; view: V
     if (r.stop) return wait(t(stopSay(r.stop)));
     if (r.canDelete) return wait(t("ev.w.error"));
     // review r12: a Chrome wait comes before "checking", as on the first page (home.tsx useAct)
-    if (r.status === "checking" && !r.chromeWait) return <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" /><span className="min-w-0 truncate">{t(alone ? "list.s.checkingAlone" : "list.s.checking")}</span></>;
+    if (r.again && !r.chromeWait) return calm(t("list.s.again"));
+    if (r.status === "checking" && !r.chromeWait) return calm(t(alone ? "list.s.checkingAlone" : "list.s.checking"));
     if (!r.chromeWait && !systemBusy(r)) return wait(t("list.s.waitingAlone"));
-    return <><span aria-hidden="true" className="h-[9px] w-[9px] shrink-0 rounded-full bg-mute" /><span className="min-w-0 truncate">{t(r.chromeWait === "full" ? "list.s.chromeFull" : r.chromeWait === "broken" ? "list.s.chromeBroken" : r.chromeWait === "car" ? "list.s.chromeCar" : alone ? "list.s.merimenAlone" : "list.s.merimen")}</span></>;
+    return calm(t(r.chromeWait === "full" ? "list.s.chromeFull" : r.chromeWait === "broken" ? "list.s.chromeBroken" : r.chromeWait === "car" ? "list.s.chromeCar" : alone ? "list.s.merimenAlone" : "list.s.merimen"));
   };
 
   return (

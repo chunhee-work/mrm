@@ -37,7 +37,7 @@ export type CaseDetail = {
   photos: number;
   facts: { owner: string; policyNo: string | null; policeReport: string | null; accidentAt: string | null; atFaultPlate: string | null; atFaultInsurer: string | null } | null;
   events: { at: string; message: string }[];
-  stale: boolean; // reading, but no news for 6 minutes: the server is already restarting it
+  stale: boolean; // reading, but the last read died or failed on our side: the server starts it again by itself
   cred?: Cred | null;
   credConfigured?: boolean;
   workshops?: WorkshopOpt[]; // the account's workshops (a choice is shown from two on)

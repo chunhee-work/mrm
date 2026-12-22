@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { eventTr, eventKind, isWorkerStop, docKey, failTr, userFixable, ZIP_WHY, badFileName, zipRefunded } from "./case-text";
+import { readFileSync } from "node:fs";
+import { eventTr, eventKind, isWorkerStop, docKey, failTr, READ_AGAIN, userFixable, ZIP_WHY, badFileName, zipRefunded } from "./case-text";
 import { DICTS } from "./i18n";
 
 test("B09 events: every stored sentence maps to a key that exists in EN, 中文 and BM", () => {
-  const msgs = ["Received 62 file(s)", "Received 2 more file(s)", "Queued again", "Reading documents", "Documents read", "Scan failed", "Opened a.zip: 3 file(s)", "Pending: x; y"];
+  const msgs = ["Received 62 file(s)", "Received 2 more file(s)", "Queued again", "Reading documents", "Documents read", "Scan failed", READ_AGAIN, "Opened a.zip: 3 file(s)", "Pending: x; y"];
   for (const m of msgs) {
     const { key } = eventTr(m);
     assert.ok(key, m);
@@ -18,6 +19,7 @@ test("B09 missing docs: long AI sentences collapse to the fixed list", () => {
   assert.equal(docKey("police investigation result (Keputusan Penyiasatan Kes) naming the disalahkan plate"), "police_result");
   assert.equal(docKey("at-fault party police report"), "atfault_report");
   assert.equal(docKey("at-fault I-SEARCH page"), "isearch");
+  assert.equal(docKey("TAY6075 JPJ SEARCH"), "isearch"); // the worker's name for it: never the RC
   assert.equal(docKey("client insurance schedule (policy no., period, cover type)"), "insurance");
   assert.equal(docKey("full JPJ RC (Sijil Pemilikan Kenderaan) with chassis/engine, registration date, owner NRIC and address"), "jpj_rc");
   assert.equal(docKey("something odd"), "other");
@@ -156,7 +158,7 @@ test("worker lines: a short title and at most three short grey facts, never fiel
   assert.deepEqual(show(W.exists), { key: "ev.w.exists", head: "Case already in Merimen, not made again", sub: "Adjuster Report saved · 1 document uploaded · Some fields to check" });
   assert.deepEqual(show(W.bodyType), { key: "ev.w.notSaved", head: "Stopped, not saved in Merimen", sub: "Adjuster Report: body type not clear on the RC · Some fields to check" });
   assert.equal(show(W.missing).sub, "Adjuster Report: at-fault city missing · Some fields to check");
-  assert.deepEqual(show(W.mismatch), { key: "ev.w.stopped", head: "Stopped, needs a look in Merimen", sub: "Photos: 33 of 85 in Merimen do not match" });
+  assert.deepEqual(show(W.mismatch), { key: "stop.ours", head: "Stopped on our side", sub: "Photos: 33 of 85 in Merimen do not match" });
   assert.deepEqual(show(W.login), { key: "ev.w.bi", head: "Merimen rejected the login (wrong user name or password).", sub: "Enter it again on the Connection page." });
   assert.deepEqual(show(W.login, "zh"), { key: "ev.w.bi", head: "Merimen 拒绝了登录（用户名或密码不对）。", sub: "请在「连接」页重新填写。" });
   for (const m of Object.values(W)) for (const l of ["en", "zh", "ms"] as const) {
@@ -178,7 +180,7 @@ test("worker lines: the other sentences the worker writes get a short title too"
     ["Phase A saved. Photos: upload 2 · relabel 1 · reorder 0", "ev.w.saved"],
     ["Phase B: Parts and labour: 12 parts · 1 manual · labour N 3 R 2. Estimate details set: conditions on 12 part rows, misc 2.", "ev.w.saved"],
     ["Checking. Parts and labour: 9 parts · 0 manual · labour N 2 R 1", "ev.w.checking"],
-    ["Phase B stopped. Parts and labour could not be ticked (Timeout). Check the Select Parts page in Merimen.", "ev.w.stopped"],
+    ["Phase B stopped. Parts and labour could not be ticked (Timeout). Check the Select Parts page in Merimen.", "stop.ours"],
     ["Phase A dry-run failed. no case data", "ev.w.dryFailed"],
     ["Phase A blocked: insurer, plate", "ev.w.blocked"],
     ["Phase B checked. Merimen was not changed.", "ev.w.checked"],
@@ -199,6 +201,56 @@ test("worker lines: the other sentences the worker writes get a short title too"
   assert.equal(eventTr("Reading documents").key, "ev.reading");
 });
 
+test("worker lines: what the batch-script worker writes now (2026-12-22), with a title in every language", () => {
+  const T = "9 tries over about 12 hours";
+  const cases: [string, string, string, string, string][] = [ // line, key, title, facts, mark
+    ["Phase A done by the batch scripts. 照片命名台 ready.", "ev.w.saved", "Saved in Merimen", "", "ok"],
+    ["Phase A done by the batch scripts. 照片命名台 ready. 1 to check in Merimen before submitting, one line each.", "ev.w.saved", "Saved in Merimen", "1 to check before you submit", "ok"],
+    ["Ready to submit in Merimen by hand (Phase B done by the batch scripts).", "ev.w.ready", "Ready. Submit it in Merimen", "", "ok"],
+    ["Ready to submit in Merimen by hand (Phase B done by the batch scripts). 12 to check in Merimen before submitting, one line each.", "ev.w.ready", "Ready. Submit it in Merimen", "12 to check before you submit", "ok"],
+    ["Ready to submit in Merimen by hand (Phase B done by the batch scripts). The worker tried these once and went on, check them in Merimen before submitting (2): XX1: a; XX1: b", "ev.w.ready", "Ready. Submit it in Merimen", "2 to check before you submit", "ok"],
+    ["Phase A test run (TEST=1): Merimen was not changed.", "ev.w.dryA", "Practice run done, nothing saved", "", "ok"],
+    ["Phase B test run (TEST=1): the plan was made, Merimen was not changed.", "ev.w.dryB", "Practice run done, nothing saved", "", "ok"],
+    ["Phase A paused. Merimen logged out during the batch scripts", "ev.w.relogin", "Merimen logged out, logging in again", "", "note"],
+    ["Waiting for Merimen to be logged in again on the worker", "ev.w.relogin", "Merimen logged out, logging in again", "", "note"],
+    ["Phase B waits for this account's Chrome on the worker computer", "list.s.chromeFull", "Queued", "", "note"],
+    ["Waiting: another case of plate XX1 is being worked on. This case starts by itself once that one is finished", "ev.w.samePlate", "Waiting for another case of this car. It starts by itself when that one is finished", "", "note"],
+    ["Files ready for Phase A", "ev.w.filesReady", "Files ready", "", "ok"],
+    ["Case finished", "dash.done", "Done", "", "ok"],
+    ["Phase A interrupted (XX1: createpar2 crashed: boom). It runs again by itself from where it stopped.", "ev.w.cutOff", "Interrupted. It runs again by itself", "", "note"],
+    ["Phase B interrupted (something broke on our side). It runs again by itself.", "ev.w.cutOff", "Interrupted. It runs again by itself", "", "note"],
+    ["Phase B not continued: 完成 was taken back or a photo name changed during the run. ", "ev.w.undone", "", "", "note"],
+    [`Phase A stopped on our side after ${T}. STOP: XX1 not created: Merimen did not accept the form: ["Branch is required"]`, "stop.ours", "Stopped on our side", "Tried 9 times", "note"],
+    ["Phase A stopped on our side. STOP: XX1 not created: the car make ACME is not in Merimen's list of makes", "stop.ours", "Stopped on our side", "", "note"],
+    [`Stopped after ${T}. It will not be tried again by itself.`, "stop.ours", "Stopped on our side", "Tried 9 times", "note"],
+    ["Phase A stopped. STOP: XX1 not created: 2 new open cases of this plate since this batch's submit (1, 2) (playbook 02)", "stop.check", "Stopped for a check by us", "", "note"],
+    ["Phase A stopped. XX1: Merimen's list has no Adjuster with the name saved on the Details page: correct the name there, then run the case again", "stop.adjuster", "", "", "wait"],
+    ["Phase A stopped. STOP: workshop not matched -> ['XX1 FILL ws=no rep=']", "stop.workshop", "Workshop not found in Merimen", "", "wait"],
+    ["XX1 pending RC; TAY6075 JPJ SEARCH", "ev.pending", "Waiting for: RC; TAY6075 JPJ SEARCH", "", "wait"],
+    ["XX1 pending RC + TAY6075 JPJ SEARCH", "ev.pending", "Waiting for: RC; TAY6075 JPJ SEARCH", "", "wait"], // a row from before
+    ["Intake stopped: documents still missing", "dash.d.missingAny", "A document is missing.", "", "wait"],
+  ];
+  for (const [m, key, head, sub, kind] of cases) {
+    const got = show(m);
+    assert.equal(got.key, key, m);
+    if (head) assert.equal(got.head, head, m);
+    assert.equal(got.sub, sub, m);
+    assert.equal(eventKind(m), kind, m);
+    for (const l of ["en", "zh", "ms"] as const) { assert.ok(show(m, l).head, `${l} ${m}`); assert.equal(!!show(m, l).sub, !!sub, `${l} ${m}`); }
+  }
+  // any stop ends the mark of an older one, also a stop of ours (which asks for nothing and has no question mark itself)
+  assert.ok(isWorkerStop(`Phase A stopped on our side after ${T}. x`) && isWorkerStop("Phase A stopped. profile_incomplete (manager)") && !isWorkerStop("Phase A interrupted (x). It runs again by itself from where it stopped."));
+});
+
+test("every sentence mac_phase.py and loop.py can put on a case has a title: a new one is never raw English on a Chinese page", () => {
+  const src = (f: string) => readFileSync(new URL(`../../../worker/autopilot_worker/${f}`, import.meta.url), "utf8");
+  const found = ["mac_phase.py", "loop.py"].flatMap((f) => [...src(f).matchAll(/\bevent=\(?\s*f?"([^"]+)"/g)].map((m) => m[1]))
+    .concat([...src("loop.py").matchAll(/^WAIT_[A-Z_]+ = \(?\s*"([^"]+)"/gm)].map((m) => m[1]), [...src("store.py").matchAll(/f"(Stopped after [^"]+)"/g)].map((m) => m[1]))
+    .map((s) => s.replace("{LOST_EVENT}", "Merimen logged out during Phase").replace(/\{tried\([^}]*\}/, "9 tries over about 12 hours").replace(/^\{[^}]*\}/, "NCH5773").replaceAll("{phase}", "A").replace(/\{(side|_[^}]*)\}/g, "").replace(/\{[^}]*\}/g, "x"));
+  assert.ok(found.length >= 20, `found ${found.length}`);
+  for (const line of found) assert.ok(eventTr(line).key, line);
+});
+
 test("any other long line shows its first sentence only", () => {
   const long = "Something new happened in Merimen today. " + "x".repeat(200);
   assert.deepEqual(eventTr(long), { key: "", raw: "Something new happened in Merimen today." });
@@ -215,7 +267,7 @@ test("worker lines: review findings (a stop is never shown as done, a practice r
   const relabel = "Phase B checked. Merimen was not saved (photos were relabelled).";
   assert.deepEqual(show(relabel), { key: "ev.w.checkedPhotos", head: "Checked, photos renamed in Merimen", sub: "" });
   const gaveUp = "Stopped after 3 tries (it waited 30 s, 2 min and 10 min in between). It will not be tried again by itself.";
-  assert.deepEqual(show(gaveUp), { key: "ev.w.gaveUp", head: "Stopped after a few tries, needs you", sub: "Tried 3 times" });
+  assert.deepEqual(show(gaveUp), { key: "stop.ours", head: "Stopped on our side", sub: "Tried 3 times" });
   assert.equal(eventKind("Phase A blocked: insurer"), "fail");
   const locked = "Merimen 已锁定此账号。请先等 Merimen 解锁（或请 Merimen 解锁），确认能登录后再到「连接」页更新登录信息；我们不会再自动尝试。 / Merimen locked this account. Wait until Merimen unlocks it (or ask Merimen to), check that the login works, then update it on the Connection page. We will not try again automatically.";
   for (const l of ["en", "zh", "ms"] as const) assert.ok(show(locked, l).sub.length <= 100, show(locked, l).sub);

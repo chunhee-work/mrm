@@ -355,6 +355,21 @@ test("delete: no problem of ours, or a done case, is refused as not_allowed and 
   assert.equal(await deletedAt(done), null);
 });
 
+test("delete: a step the worker gave up on after its tries is our side; a stop the user mends, or one we look at first, is not", async () => {
+  const T = "9 tries over about 12 hours", ours = [`Phase A stopped on our side after ${T}. STOP: XX1 not created: Merimen did not accept the form`, `Phase B stopped on our side after ${T}. XX1: Step 2 plan not written`,
+    "Phase A stopped on our side. STOP: XX1 not created: the car make ACME is not in Merimen's list of makes", `Stopped after ${T}. It will not be tried again by itself.`];
+  const stopped = async (fault: string) => { const id = await mkCase("waiting_user", { fault: null }); const step = fault.startsWith("Phase B") ? "phase_b" : "phase_a";
+    await db.insert(schema.jobs).values({ caseId: id, step, state: "failed" }); await db.insert(schema.caseEvents).values({ caseId: id, step, message: fault }); return id; };
+  for (const fault of ours) assert.deepEqual(await deleteCase(org, "u1", await stopped(fault)), { ok: true, refunded: false }, fault);
+  for (const fault of ["Phase A stopped. XX1: Merimen's list has no Manager with the name saved on the Details page: correct the name there, then run the case again", "Phase A stopped. STOP: workshop not matched -> ['XX1 FILL ws=no rep=']",
+    "Phase A stopped. STOP: XX1 not created again: an earlier submit of this batch did not report its result and the worklist shows no new case of this plate: a case without an Adjuster may exist (playbook 02)"])
+    assert.deepEqual(await deleteCase(org, "u1", await stopped(fault)), { ok: false, reason: "not_allowed" }, fault);
+  // "Try again" was pressed after it: what stopped the new run counts, not the old stop
+  const again = await stopped(ours[0]);
+  await db.insert(schema.caseEvents).values([{ caseId: again, step: "phase_a", message: "Trying again" }, { caseId: again, step: "phase_a", message: "Phase A stopped. profile_incomplete (manager)" }]);
+  assert.deepEqual(await deleteCase(org, "u1", again), { ok: false, reason: "not_allowed" });
+});
+
 test("delete: a crash the worker got past does not count; one its step never got past does", async () => {
   const one = async (jobs: [string, string][], st = "waiting_user") => {
     const id = await mkCase(st, { fault: null });

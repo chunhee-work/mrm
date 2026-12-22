@@ -109,7 +109,7 @@ def pending_doc(code: str, detail: str, case_data: dict | None) -> str | None:
             doc = jpj if doc == "JPJ SEARCH" else doc
             if doc not in docs:
                 docs.append(doc)
-        return " + ".join(docs) or None
+        return "; ".join(docs) or None  # as the website lists them: one line per document
     if code == "insurer_unknown":
         return f"{afplate or 'at-fault'} insurer name"
     if code == "client_insurance":

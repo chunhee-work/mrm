@@ -80,7 +80,7 @@ def test_two_missing_fields_name_each_document_once():
     cd = case_data()
     cd["client_vehicle"].update(chassis_no="", model="")
     cd["at_fault"]["policy"].update(policy_no="")
-    assert create(cd).pending_doc == "RC + TAY6075 JPJ SEARCH"
+    assert create(cd).pending_doc == "RC; TAY6075 JPJ SEARCH"
 
 
 def test_no_create_stop_waits_for_a_person_except_the_kept_guards():

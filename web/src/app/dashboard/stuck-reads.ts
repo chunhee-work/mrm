@@ -3,7 +3,7 @@ import { after } from "next/server";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { notDeleted } from "@/lib/case-delete";
-import { leaseTime, scanCase, STALE_MS } from "@/lib/scan-case";
+import { leaseTime, readWaits, scanCase, STALE_MS } from "@/lib/scan-case";
 import { splitRunning } from "@/lib/split-marks";
 
 export const HEAL_PER_VISIT = 3; // a zip of many cars makes many cases at once: each visit starts a few more of those still waiting
@@ -13,12 +13,14 @@ export type HealRow = { id: string; status: string; error: string | null; create
 
 /**
  * Which cases need their read started (again), in the order given. `stale`: a read cut off by its time limit stays `reading`,
- * after STALE_MS it is started again. `late`: still `uploaded` a minute after it was made, so its read never started.
- * `room`: at most HEAL_PER_VISIT reads of one organisation run at once, counting the ones that are alive.
+ * after STALE_MS it is started again; so is a read that failed on our side, once its wait is over (its lease is dated for that:
+ * scan-case.ts). `late`: still `uploaded` a minute after it was made, so its read never started.
+ * `room`: at most HEAL_PER_VISIT reads of one organisation run at once, counting the ones that are alive (a case that still waits
+ * for its next read runs nothing).
  */
 export function pickStuck<T extends HealRow>(rows: T[], now: number): { stale: T[]; late: T[]; room: number } {
   const dead = (c: T) => c.status === "reading" && now - (leaseTime(c.error) ?? c.createdAt.getTime()) > STALE_MS;
-  const live = rows.filter((c) => c.status === "reading" && !dead(c)).length;
+  const live = rows.filter((c) => c.status === "reading" && !dead(c) && !readWaits(c.error)).length;
   return {
     stale: rows.filter(dead),
     late: rows.filter((c) => c.status === "uploaded" && now - c.createdAt.getTime() > 60_000),

@@ -23,6 +23,7 @@ const noneLeftOut = { heic: 0, big: 0, limit: 0, unreadable: 0 };
 let photoImport: () => Promise<any> = async () => ({ added: 0, skipped: [], leftOut: noneLeftOut });
 let unzip: () => Promise<number> = async () => 0;
 let signedIn = "o"; // the organisation of the signed-in user, for the routes imported below
+let later: (() => Promise<unknown>)[] = []; // what `after` of next/server was given: run by a test that wants it, else dropped
 const stubs: Record<string, unknown> = {
   "server-only": {},
   "@/lib/session": { getUserOrNull: async () => ({ user: { id: "u" }, orgId: signedIn }) },
@@ -33,6 +34,7 @@ const stubs: Record<string, unknown> = {
 };
 const origLoad = (Module as any)._load;
 (Module as any)._load = function (request: string, ...rest: unknown[]) {
+  if (request === "next/server") return { ...origLoad.call(this, request, ...rest), after: (fn: () => Promise<unknown>) => { later.push(fn); } };
   return request in stubs ? stubs[request] : origLoad.call(this, request, ...rest);
 };
 
@@ -59,7 +61,14 @@ async function main() {
     for (const s of readFileSync(path.join(dir, f), "utf8").split("--> statement-breakpoint")) if (s.trim()) await pg.exec(s);
   await pg.exec("set session_replication_role = replica"); // no org/user rows needed for these tests
 
-  const { scanCase, leaseTime, safeError, leftOutLines } = await import("../src/lib/scan-case");
+  const { scanCase, leaseTime, safeError, leftOutLines, readWaits, READ_WAITS_MS, STALE_MS } = await import("../src/lib/scan-case");
+  const { READ_AGAIN } = await import("../src/lib/case-text");
+  /** What the pages do for a case whose read failed on our side: start the next one with the lease it has now, until the case is no longer reading. -> how many reads that took */
+  const heal = async (id: string) => {
+    let k = 0;
+    for (let c = await get(id); c.status === "reading"; c = await get(id)) { assert.ok(k++ < 20, "never ends"); await scanCase(id, "recover", c.error); }
+    return k;
+  };
   const { dropBadFiles } = await import("../src/lib/drop-bad-files");
   const tests: [string, () => Promise<void>][] = [
     ["R2-B02 Replace files: the bad file leaves the case, the good ones stay; other failures remove nothing", async () => {
@@ -157,12 +166,59 @@ async function main() {
       const id = await newCase("reading", "lease:2026-01-01T00:00:00.000Z|x");
       assert.equal((await scanCase(id, "retry")).claimed, false);
     }],
-    ["failed read -> failed + 'Scan failed' event, no usage row, old case_data kept", async () => {
+    ["a read that fails on our side starts again by itself: the case keeps reading, says so, and the next good read ends it as any other", async () => {
       claude = async () => { throw new Error("api down"); };
       const id = await newCase("uploaded", null, { caseData: { keep: true } });
-      await scanCase(id, "auto"); const c = await get(id);
-      assert.equal(c.status, "failed"); assert.equal(c.error, "Reading failed"); assert.deepEqual(c.caseData, { keep: true }); // U11: never the exception's own words
-      assert.equal(await usageRows(id), 0); assert.deepEqual(await events(id), ["Reading documents", "Scan failed"]);
+      const t0 = Date.now();
+      assert.deepEqual(await scanCase(id, "auto"), { ok: false, missing: [], claimed: true });
+      let c = await get(id);
+      assert.equal(c.status, "reading"); assert.ok(readWaits(c.error)); assert.deepEqual(c.caseData, { keep: true });
+      assert.ok(!c.error!.includes("api down")); // U11: never the exception's own words
+      // the pages take it when it is STALE_MS old: right after the first wait
+      const due = leaseTime(c.error)! + STALE_MS;
+      assert.ok(due >= t0 + READ_WAITS_MS[0] && due <= Date.now() + READ_WAITS_MS[0], `due in ${due - t0} ms`);
+      assert.equal(await usageRows(id), 0); assert.deepEqual(await events(id), ["Reading documents", READ_AGAIN]);
+      assert.equal((await scanCase(id, "retry")).claimed, false); // nothing to press meanwhile
+      claude = ok(); assert.equal((await scanCase(id, "recover", c.error)).ok, true);
+      c = await get(id); assert.deepEqual([c.status, c.error], ["phase_a", null]);
+      assert.deepEqual(await events(id), ["Reading documents", READ_AGAIN, "Reading documents", "Documents read"]);
+    }],
+    ["our failure again and again: 6 reads in a row on growing waits, then failed + 'Scan failed'; 'Read again' starts a new count", async () => {
+      claude = async () => { throw new Error("api down"); };
+      const id = await newCase("uploaded", null, { caseData: { keep: true } });
+      await scanCase(id, "auto");
+      for (const wait of READ_WAITS_MS) {
+        const c = await get(id), now = Date.now();
+        assert.equal(c.status, "reading"); const due = leaseTime(c.error)! + STALE_MS - now;
+        assert.ok(due > wait - 5_000 && due <= wait, `${due} ms, not ${wait}`);
+        await scanCase(id, "recover", c.error);
+      }
+      const c = await get(id);
+      assert.equal(c.status, "failed"); assert.equal(c.error, "Reading failed"); assert.deepEqual(c.caseData, { keep: true });
+      assert.equal(READ_WAITS_MS.length, 5); assert.equal(await usageRows(id), 0);
+      assert.deepEqual(await events(id), [...Array(5).fill(["Reading documents", READ_AGAIN]).flat(), "Reading documents", "Scan failed"]);
+      await db.execute(sql`update case_events set at = now() - interval '61 minutes' where case_id = ${id}`); // not over the hourly limit
+      assert.equal((await scanCase(id, "retry")).claimed, true); assert.equal((await get(id)).status, "reading");
+      assert.equal(await heal(id), 5); assert.equal((await get(id)).status, "failed");
+    }],
+    ["the next read runs in the same function while there is time for one: a case nobody looks at is read all the same", async () => {
+      const waits = [...READ_WAITS_MS]; later = [];
+      try {
+        READ_WAITS_MS.splice(0, 2, 0, 0);
+        let reads = 0; claude = async () => { if (++reads < 3) throw new Error("api down"); return ok()(); };
+        const id = await newCase("uploaded");
+        await scanCase(id, "auto"); assert.equal(reads, 1); assert.equal(later.length, 1); // the caller has its answer; the next read comes after it
+        await later.shift()!(); assert.equal(reads, 2); await later.shift()!(); assert.equal(reads, 3); assert.equal(later.length, 0);
+        assert.equal((await get(id)).status, "phase_a");
+        // a page that was quicker took it: the read of the function finds another lease and leaves the case alone
+        reads = 0; const two = await newCase("uploaded"); await scanCase(two, "auto");
+        claude = ok(); assert.equal((await scanCase(two, "recover", (await get(two)).error)).ok, true); assert.equal(await usageRows(two), 1);
+        await later.shift()!(); assert.equal(await usageRows(two), 1);
+        // no time left for a whole read (a long wait here; a slow first read counts the same): it is left to the pages
+        READ_WAITS_MS.splice(0, 1, 10 * 60_000); claude = async () => { throw new Error("api down"); };
+        const slow = await newCase("uploaded"); await scanCase(slow, "auto");
+        assert.equal(later.length, 0); assert.ok(readWaits((await get(slow)).error));
+      } finally { READ_WAITS_MS.splice(0, READ_WAITS_MS.length, ...waits); later = []; }
     }],
     ["no PDF -> failed with a message", async () => {
       claude = async () => { throw new Error("no PDF in this case"); };
@@ -181,13 +237,20 @@ async function main() {
       const r = await Promise.all([1, 2, 3, 4].map(() => scanCase(id, "recover", lease)));
       assert.equal(r.filter((x) => x.claimed).length, 1); assert.equal(await usageRows(id), 1);
     }],
-    ["recover: after 3 reads -> failed 'Reading timed out', never read a 4th time", async () => {
+    ["recover: after 3 dead reads in a row -> failed 'Reading timed out', never read a 4th time; reads that ended before do not count", async () => {
       claude = ok(); const lease = "lease:2026-01-01T00:00:00.000Z|abc"; const id = await newCase("reading", lease);
       for (let i = 0; i < 3; i++) await readEvent(id);
       const r = await scanCase(id, "recover", lease);
       const c = await get(id);
       assert.equal(r.claimed, false); assert.equal(c.status, "failed"); assert.equal(c.error, "Reading timed out");
-      assert.equal(await usageRows(id), 0);
+      assert.equal(await usageRows(id), 0); assert.equal((await events(id)).at(-1), "Scan failed");
+      // "Read again" dies too: that is the first dead read of a new count, so it is started again
+      await db.update(schema.cases).set({ status: "reading", error: lease }).where(eq(schema.cases.id, id)); await readEvent(id);
+      assert.equal((await scanCase(id, "recover", lease)).ok, true);
+      // a case read three times over the days (a document added twice) is not given up on at its first dead read
+      const old = await newCase("reading", lease);
+      for (const end of ["Pending: police report", "Pending: I-SEARCH", "Documents read"]) { await readEvent(old); await db.insert(schema.caseEvents).values({ caseId: old, step: "read_docs", message: end }); }
+      await readEvent(old); assert.equal((await scanCase(old, "recover", lease)).ok, true);
     }],
     ["lease-guarded write: a slow old attempt cannot overwrite the newer attempt", async () => {
       let release!: () => void; const gate = new Promise<void>((r) => (release = r));
@@ -211,10 +274,15 @@ async function main() {
       await scanCase(id, "auto");
       const js = await db.select().from(schema.jobs).where(eq(schema.jobs.caseId, id));
       assert.deepEqual(js.map((j) => [j.step, j.state]).sort(), [["intake", "done"], ["photo_model", "queued"]]);
-      claude = async () => { throw new Error("boom"); };
+      claude = async () => { throw new Error("no PDF in this case"); };
       const id2 = await newCase("uploaded"); await db.insert(schema.jobs).values({ caseId: id2, step: "intake", state: "queued" });
       await scanCase(id2, "auto");
       assert.equal((await db.select().from(schema.jobs).where(eq(schema.jobs.caseId, id2)))[0].state, "done");
+      // our failure: closed once the case is given up on
+      claude = async () => { throw new Error("boom"); };
+      const id3 = await newCase("uploaded"); await db.insert(schema.jobs).values({ caseId: id3, step: "intake", state: "queued" });
+      await scanCase(id3, "auto"); await heal(id3); assert.equal((await get(id3)).status, "failed");
+      assert.equal((await db.select().from(schema.jobs).where(eq(schema.jobs.caseId, id3)))[0].state, "done");
     }],
     ["B03: our failure gives the credit back once; a bad file does not", async () => {
       process.env.CREDITS_ENFORCE = "on"; delete process.env.CREDITS_EXEMPT_ORGS;
@@ -224,7 +292,8 @@ async function main() {
       const before = await bal();
       claude = async () => { throw new Error("Connection error"); };
       const id = await newCase("uploaded"); assert.equal(await debitCase("o", id), true); assert.equal(await bal(), before - 1000);
-      await scanCase(id, "auto"); assert.equal(await bal(), before); // failed on our side: refunded
+      await scanCase(id, "auto"); assert.equal(await bal(), before - 1000); // read again by itself: the credit stays with the case
+      await heal(id); assert.equal((await get(id)).status, "failed"); assert.equal(await bal(), before); // given up on, our side: refunded
       assert.equal(await refundCase("o", id), false); assert.equal(await bal(), before); // never twice
       claude = async () => { throw new (stubs["@/lib/read-docs"] as any).BadFile("bad_file:a.pdf|empty"); };
       const id2 = await newCase("uploaded"); await debitCase("o", id2); const mid = await bal();
@@ -275,12 +344,12 @@ async function main() {
       assert.equal(failTr("Reading failed").key, "case.err.other"); assert.equal(userFixable("Reading failed"), false);
       // through a real read: the stored text and the credit rule agree
       claude = async () => { throw new Error('Failed query: select 1\nparams: secret'); };
-      const id = await newCase("uploaded"); await scanCase(id, "auto");
+      const id = await newCase("uploaded"); await scanCase(id, "auto"); assert.ok(!(await get(id)).error!.includes("secret")); await heal(id);
       assert.equal((await get(id)).error, "Reading failed");
       unzip = async () => { throw new Error(`cars.zip: ${ZIP_WHY.corrupt}`); };
       try { const z = await newCase("uploaded"); await scanCase(z, "auto"); assert.equal((await get(z)).error, `cars.zip: ${ZIP_WHY.corrupt}`); } finally { unzip = async () => 0; }
     }],
-    ["U10: the read is given a deadline under the function limit; a read that runs out of time fails as 'Reading timed out' and the credit goes back", async () => {
+    ["U10: the read is given a deadline under the function limit; a read that runs out of time is started again, at the third in a row the case fails as 'Reading timed out' and the credit goes back", async () => {
       process.env.CREDITS_ENFORCE = "on"; delete process.env.CREDITS_EXEMPT_ORGS;
       const { debitCase } = await import("../src/lib/payments/case-credit");
       await db.insert(schema.creditsLedger).values({ orgId: "o", delta: 1000, reason: "purchase:u10" });
@@ -290,9 +359,11 @@ async function main() {
       claude = async () => { throw new Error("Reading timed out"); }; // what readCaseDocs throws when its deadline passes
       await scanCase(id, "auto");
       assert.ok(readOpts?.deadline && readOpts.deadline - t0 > 200_000 && readOpts.deadline - t0 < 290_000, `deadline ${readOpts?.deadline && readOpts.deadline - t0} ms after the start`);
+      assert.equal((await get(id)).status, "reading"); assert.equal(await bal(), paid); // started again by itself
+      assert.equal(await heal(id), 2); // a read that ran out of time cost a whole model call: 3 in a row, not 6
       const c = await get(id);
       assert.equal(c.status, "failed"); assert.equal(c.error, "Reading timed out");
-      assert.deepEqual(await events(id), ["Reading documents", "Scan failed"]);
+      assert.deepEqual(await events(id), ["Reading documents", READ_AGAIN, "Reading documents", READ_AGAIN, "Reading documents", "Scan failed"]);
       assert.equal(await bal(), paid + 1000);
       delete process.env.CREDITS_ENFORCE;
     }],
@@ -358,11 +429,11 @@ async function main() {
         photoImport = async () => ({ added: 0, skipped: [], leftOut: { heic: 6, big: 0, limit: 0, unreadable: 4 } });
         claude = ok(); await scanCase(id, "retry");
         assert.deepEqual((await events(id)).filter((m) => m.startsWith("Photos")), ["Photos left out: 6 (HEIC)", "Photos left out: 3 (cannot be opened)", "Photos left out: 4 (cannot be opened)"]);
-        // a failed read says it too, after the failure line
+        // a read that failed says it too, after its own line
         photoImport = async () => ({ added: 1, skipped: [], leftOut: { heic: 0, big: 2, limit: 0, unreadable: 0 } });
         claude = async () => { throw new Error("api down"); }; const bad = await newCase("uploaded");
         await scanCase(bad, "auto");
-        assert.deepEqual(await events(bad), ["Reading documents", "Scan failed", "Photos left out: 2 (over 25 MB)"]);
+        assert.deepEqual(await events(bad), ["Reading documents", READ_AGAIN, "Photos left out: 2 (over 25 MB)"]);
         // an import that itself fails adds nothing and never fails the read
         photoImport = async () => { throw new Error("store down"); };
         claude = ok(); const fine = await newCase("uploaded");
@@ -480,7 +551,7 @@ async function main() {
           assert.equal(await bal(org), 2000); // one credit for the one read, not none and not two
           assert.equal((await get(id)).status, "phase_a");
         }
-        // the same, when the read then fails on our side: its credit goes back once, as before
+        // the same, when the read then fails on our side: its credit stays with the case while it is read again by itself, and goes back once when the case is given up on
         signedIn = "race-fail";
         await db.insert(schema.creditsLedger).values({ orgId: "race-fail", delta: 1000, reason: "purchase:race-fail" });
         const bad = await refunded("race-fail");
@@ -488,6 +559,8 @@ async function main() {
         const failed = await Promise.all([press(bad), press(bad), press(bad)]);
         assert.equal(reads, 1);
         assert.deepEqual(failed.map((a) => a.status).sort(), [200, 409, 409]);
+        assert.deepEqual(await ledger(bad), { debits: 2, refunds: 1 }); assert.equal((await get(bad)).status, "reading");
+        await heal(bad); assert.equal(reads, 6);
         assert.deepEqual(await ledger(bad), { debits: 2, refunds: 2 }); assert.equal(await bal("race-fail"), 1000);
         assert.equal((await get(bad)).status, "failed");
         // no credit left: nothing is read, nothing is taken, and the case is exactly as it was (also the documents it waits for)

@@ -1,5 +1,5 @@
 import { orgWorkshops, slotState } from "@/lib/ext/workshops";
-import { stopsOf } from "@/lib/case-stop-server";
+import { stopsOf, tryingAgain } from "@/lib/case-stop-server";
 import type { Stop } from "@/lib/case-stop";
 import { workshopState } from "@/lib/ext/workshop-rules";
 import { db, schema } from "@/db";
@@ -13,6 +13,7 @@ import Home, { type HomeCounts } from "@/components/app/home";
 import { bucketOf, VIEWS, type View } from "@/components/app/status";
 import { systemBusy } from "@/lib/case-steps";
 import { createPendingIds, deletableIds, notDeleted } from "@/lib/case-delete";
+import { readWaits } from "@/lib/scan-case";
 import { healWaiting } from "./stuck-reads";
 import { merimenLine } from "./merimen-line";
 
@@ -107,8 +108,9 @@ async function caseRows(rows: LineCase[]): Promise<CaseRow[]> {
   // plan #159: the delete icon only on an open case that hit a problem on our side (one EXISTS rule per case, shared with deleteCase)
   const deletable = await deletableIds(rows.map((c) => c.id)).catch((e) => { console.error("delete flags failed", e); return new Set<string>(); }); // a failure hides the icons, not the list
   const pendingCreate = await createPendingIds(rows.filter((c) => deletable.has(c.id) && !c.merimenCaseId).map((c) => c.id)).catch((e) => { console.error("merimen pending flags failed", e); return new Set<string>(); }); // only rows that show the icon
-  // owner 2026-11-30: a case the worker stopped on says so on its line, with one button that leads to the fix
-  const stops = await stopsOf(rows.filter((c) => c.status !== "done" && c.status !== "failed").map((c) => c.id)).catch((e) => { console.error("stop flags failed", e); return new Map<string, Stop>(); });
+  // owner 2026-11-30: a case the worker stopped on says so on its line, with one button that leads to the fix (when it is the user's to fix)
+  const stops = await stopsOf(open).catch((e) => { console.error("stop flags failed", e); return new Map<string, Stop>(); });
+  const again = await tryingAgain(open).catch((e) => { console.error("try again flags failed", e); return new Set<string>(); });
   const confirm = new Map(todo.map((x) => [x.caseId, Number(x.n)]));
   // every row is of the signed-in user's organisation (the page reads one org), so one workshop list serves them all
   const list = rows.length ? await orgWorkshops(rows[0].orgId).catch(() => []) : [];
@@ -137,7 +139,8 @@ async function caseRows(rows: LineCase[]): Promise<CaseRow[]> {
     pendingDoc: c.pendingDoc,
     totalRm: c.totalRm,
     wsAsk: wsAsk(c),
-    stop: stops.get(c.id),
+    stop: stops.has(c.id) ? { ...stops.get(c.id)!, note: undefined } : undefined, // the worker's own words are for us (admin Workflow page), not for the page's data
+    again: again.has(c.id) || (c.status === "reading" && readWaits(c.error)),
     ...merimenLine(c.caseData),
     wsSlot: wsOf.get(c.id)?.slot ?? 1,
     wsName: wsOf.get(c.id)?.lockedName ?? null,

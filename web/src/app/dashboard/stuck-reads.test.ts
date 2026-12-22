@@ -50,3 +50,11 @@ test("heal: while a zip split runs its new cases are left alone, a dead read is 
   assert.deepEqual(pickReads(rows, now, true).map((r) => r.id), ["dead"]);
   assert.deepEqual(pickReads(rows, now, false).map((r) => r.id), ["dead", "w1", "w2"]);
 });
+
+test("heal: a case that waits for its next read takes no room from the others, and is started once its wait is over", () => {
+  // scan-case.ts dates that lease so that it is 6 minutes old when the wait ends: here in 24 minutes, and one minute ago
+  const waits = (min: number) => `lease:${ago(min).toISOString()}|wait:x`;
+  const rows = [row("later", "reading", 90, waits(-18)), row("w1", "uploaded", 50), row("due", "reading", 40, waits(7)), row("alive", "reading", 30, lease(1))];
+  assert.equal(pickStuck(rows, now).room, HEAL_PER_VISIT - 1); // only "alive" is being read
+  assert.deepEqual(pickReads(rows, now, false).map((r) => `${r.mode} ${r.id}`), ["recover due", "auto w1"]);
+});

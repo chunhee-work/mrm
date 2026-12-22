@@ -1,4 +1,5 @@
 import "server-only";
+import { after } from "next/server";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { readCaseDocs, BadFile } from "@/lib/read-docs";
@@ -9,14 +10,22 @@ import { earlyVehicleOn, readEarlyVehicle, sameVehicleClass } from "@/lib/early-
 import { fitsInline, loadPdf } from "@/lib/read-docs";
 import { splitTallPages } from "@/lib/tall-pages";
 import { MAX_BYTES, MAX_PHOTOS } from "@/lib/photos/rules";
-import { userFixable, zipRefunded, zipRejectedName, eventTr } from "@/lib/case-text";
+import { READ_AGAIN, userFixable, zipRefunded, zipRejectedName, eventTr } from "@/lib/case-text";
 import { enforcing, exempt, refundCase } from "@/lib/payments/case-credit";
 import { notDeleted } from "@/lib/case-delete";
 import { jevInsurerWarnings } from "@/lib/jev-checks";
 import { UNDER_READ_CAPS } from "@/lib/read-cap";
 
 export const STALE_MS = 6 * 60_000; // one read runs at most 5 minutes; a "reading" case with no news for 6 is dead
-const MAX_ATTEMPTS = 3; // automatic recovery gives up after this many reads of the same case
+/**
+ * A read that fails on our side (the model, the network, storage, the database) starts again by itself; nobody has to press "Read
+ * again" (owner 2026-12-22: "should never stop and ask user"). The wait after the 1st, 2nd, … failed read in a row: 6 reads over
+ * about 1 h 45 min. Then the case shows as failed and its credit goes back: a longer list would hold the user's credit, and keep
+ * their open page (and the database) asking, for half a day.
+ */
+export const READ_WAITS_MS = [30_000, 2 * 60_000, 10 * 60_000, 30 * 60_000, 60 * 60_000];
+const MAX_LONG = 3; // a read that ran out of time, or died with its function, may have cost a whole model call: given up at this many reads in a row
+const READ_NEEDS_MS = 120_000; // 9 of 10 reads end within 76 s (live cases, Nov-Dec 2026): with less time than this left in the function, the next read waits for the pages
 const LEASE = "lease:";
 // U10: the model call must be over this long after the read began. Every caller runs inside a 300 s function, and the outcome
 // still has to be written after it; without a limit a hung call left the case on "Reading documents" until the platform killed it.
@@ -28,8 +37,8 @@ const waitUpTo = (p: Promise<unknown>, ms: number) => new Promise<void>((done) =
   const end = () => { clearTimeout(t); done(); };
   p.then(end, end);
 });
-const TIMED_OUT = "Reading timed out"; // shown as "Reading took too long. Press Read again."
-const READ_FAILED = "Reading failed"; // shown as "We could not read this case. Press Read again. …"
+const TIMED_OUT = "Reading timed out"; // cases.error of a read given up on because it took too long (case-text.ts case.err.timeout)
+const READ_FAILED = "Reading failed"; // … because of anything else on our side (case.err.other)
 // A case nobody paid for, found by a read that starts by itself. Shown like READ_FAILED; "Read again" takes the credit and reads.
 export const NOT_PAID = "Reading failed (no credit taken)";
 
@@ -81,6 +90,42 @@ export function leaseTime(error: string | null): number | null {
 }
 
 /**
+ * A case whose read failed on our side and starts again later stays `reading`, with a lease that belongs to no read:
+ * "lease:<ISO time>|wait:<id>". Its time is set so that the lease is STALE_MS old exactly when the wait is over: the pages then
+ * start the next read the way they start a dead one again (case page, first page, POST /api/cases/heal).
+ */
+export const readWaits = (error: string | null) => !!error?.startsWith(LEASE) && error.includes("|wait:");
+const waitLease = (at: number) => `${LEASE}${new Date(at - STALE_MS).toISOString()}|wait:${crypto.randomUUID()}`;
+
+/** How many reads of the case (`cases` of the statement around it) began since its last finished one. "Read again" and new files come after a finished read, so they start a new count. */
+const READS = sql`(select count(*)::int from case_events e where e.case_id = cases.id and e.step = 'read_docs' and e.message = 'Reading documents'
+  and e.id > coalesce((select max(f.id) from case_events f where f.case_id = cases.id and f.step = 'read_docs' and (f.message in ('Documents read', 'Scan failed') or f.message like 'Pending: %')), 0))`;
+
+type Scan = { ok: boolean; missing: string[]; claimed: boolean; noCredits?: true };
+/** The next read of the case: when it may start, and the lease it takes over. */
+type Again = { at: number; lease: string };
+
+/**
+ * Reads one case (see readOnce). When that read fails on our side, the next one runs in this same function if there is time for it:
+ * most failures come within seconds, and a case whose page nobody has open is read all the same. With too little time left the
+ * case waits for the pages (readWaits). The caller gets the result of the first read only.
+ */
+export async function scanCase(id: string, mode: ScanMode = "retry", seen: string | null = null, retry?: RetryPay): Promise<Scan> {
+  const began = Date.now();
+  const { again, ...r } = await readOnce(id, mode, seen, retry, began);
+  if (again) goOn(id, again, began);
+  return r;
+}
+function goOn(id: string, next: Again, began: number) {
+  if (next.at + READ_NEEDS_MS > began + READ_BUDGET_MS) return;
+  after(async () => {
+    await new Promise((done) => setTimeout(done, Math.max(0, next.at - Date.now())));
+    const { again } = await readOnce(id, "recover", next.lease, undefined, began); // the claim takes it only while the case still waits with this lease
+    if (again) goOn(id, again, began);
+  });
+}
+
+/**
  * Step 1 "System scans it": Claude reads the uploaded documents of one case.
  * Status flow: reading -> phase_a (nothing missing) | pending_doc (documents missing) | failed.
  *
@@ -88,9 +133,9 @@ export function leaseTime(error: string | null): number | null {
  * triggers can never both read, and a dead attempt can never overwrite the result of the attempt that replaced it.
  *   auto    (after upload; page self-heal for a case still `uploaded`)   from uploaded, and only a case that is paid for
  *   retry   (the "Read again" button)                                    from uploaded | failed | pending_doc
- *   recover (case page self-heal)                                        from reading, only if `error` still equals the
- *                                                                        lease the caller saw (`seen`) and fewer than
- *                                                                        MAX_ATTEMPTS reads so far
+ *   recover (a dead read, or one that waits to start again)              from reading, only if `error` still equals the
+ *                                                                        lease the caller saw (`seen`); a dead read only
+ *                                                                        while fewer than MAX_LONG reads in a row began
  * S-U1b: "Read again" takes its credit AFTER the claim is won (`retry.pay`), never before. Taken before, two presses at the same
  * moment gave a free read: the first was charged, the second found the case paid for and won the claim, and the first, left
  * without the claim, took its credit back. Now only the one request that holds the case touches the ledger for that press,
@@ -99,12 +144,13 @@ export function leaseTime(error: string | null): number | null {
  * and the case stays as it is, so a read that starts by itself is simply tried again later.
  * A new attempt clears the old error and missing list; the old case_data stays until the new read succeeds.
  * Each attempt appends a "Reading documents" event; each successful read appends one usage row.
+ * `started`: when the function this runs in began (a second read of the same function has only what is left of its time).
  */
-export async function scanCase(id: string, mode: ScanMode = "retry", seen: string | null = null, retry?: RetryPay): Promise<{ ok: boolean; missing: string[]; claimed: boolean; noCredits?: true }> {
+async function readOnce(id: string, mode: ScanMode, seen: string | null, retry: RetryPay | undefined, started: number): Promise<Scan & { again?: Again }> {
   const cid = schema.cases.id;
-  const started = Date.now();
   const lease = `${LEASE}${new Date().toISOString()}|${crypto.randomUUID()}`;
-  const tries = sql`(select count(*) from ${schema.caseEvents} e where e.case_id = ${cid} and e.step = 'read_docs' and e.message = 'Reading documents') < ${sql.raw(String(MAX_ATTEMPTS))}`;
+  // a case that waits for its next read was judged when that read failed (below); a dead read says nothing, so it is counted here
+  const tries = readWaits(seen) ? sql`true` : sql`${READS} < ${sql.raw(String(MAX_LONG))}`;
   const sameLease = sql`${schema.cases.error} is not distinct from ${seen}`;
   const where =
     mode === "auto" ? and(eq(cid, id), eq(schema.cases.status, "uploaded")) :
@@ -118,12 +164,16 @@ export async function scanCase(id: string, mode: ScanMode = "retry", seen: strin
     debits: sql<number>`(select count(*)::int from credits_ledger l where l.case_id = ${id} and l.delta < 0 and (l.reason = ${"case:" + id} or l.reason like 'case-retry:%'))`,
     refunds: sql<number>`(select count(*)::int from credits_ledger l where l.case_id = ${id} and l.reason like 'case-refund:%')`,
     triedBefore: sql<boolean>`exists (select 1 from case_events e where e.case_id = ${id} and e.step = 'read_docs' and e.message = 'Reading documents')`, // the id as a value: a column here is written without its table
+    reads: sql<number>`${READS}`, // reads in a row before this one
   });
   if (!claimed.length) {
-    if (mode === "recover") { // out of attempts: stop waiting, show Failed + the retry button
+    if (mode === "recover") { // it died too often: stop waiting, show Failed + the retry button
       const gaveUp = await db.update(schema.cases).set({ status: "failed", error: TIMED_OUT })
-        .where(and(eq(cid, id), eq(schema.cases.status, "reading"), sameLease, sql`not ${tries}`)).returning({ orgId: schema.cases.orgId });
-      if (gaveUp.length) await refundCase(gaveUp[0].orgId, id).catch(() => {}); // a timeout is our failure: the credit goes back
+        .where(and(eq(cid, id), eq(schema.cases.status, "reading"), sameLease, sql`not (${tries})`)).returning({ orgId: schema.cases.orgId });
+      if (gaveUp.length) {
+        await refundCase(gaveUp[0].orgId, id).catch(() => {}); // a timeout is our failure: the credit goes back
+        await db.insert(schema.caseEvents).values({ caseId: id, step: "read_docs", message: "Scan failed" }).catch(() => {}); // the line on the page, and the end of this count of reads
+      }
     }
     return { ok: false, missing: [], claimed: false };
   }
@@ -227,6 +277,17 @@ export async function scanCase(id: string, mode: ScanMode = "retry", seen: strin
     // never leave the import running behind a failed read; but after a read that ran out of time the failed state must still be
     // written before the function's own limit, so the wait ends at OUTCOME_BY_MS
     await waitUpTo(photos, started + OUTCOME_BY_MS - Date.now());
+    const nth = Number(claimed[0].reads) + 1; // how many reads in a row have failed now
+    if (!(e instanceof BadFile) && !userFixable(error) && nth <= READ_WAITS_MS.length && (error !== TIMED_OUT || nth < MAX_LONG)) {
+      // our failure, and nothing the user could do about it: the case keeps waiting (its credit stays with it) and is read again
+      const at = Date.now() + READ_WAITS_MS[nth - 1];
+      const next = waitLease(at);
+      const waits = await db.update(schema.cases).set({ error: next }).where(mine).returning({ id: cid });
+      if (waits.length) await db.insert(schema.caseEvents).values({ caseId: id, step: "read_docs", message: READ_AGAIN });
+      await notePhotosLeftOut(id, await photos);
+      await queuePhotoModelSafe(id, await photos);
+      return { ok: false, missing: [], claimed: true, ...(waits.length ? { again: { at, lease: next } } : {}) };
+    }
     const failed = await db.update(schema.cases).set({ status: "failed", error }).where(mine).returning({ id: cid });
     if (failed.length) {
       await db.insert(schema.caseEvents).values({ caseId: id, step: "read_docs", message: "Scan failed" });
